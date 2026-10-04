@@ -68,6 +68,15 @@ ARMS = {
         "bench_qwen35",
         {"endpoint": "http://192.168.1.76:8008/graphql", "model": "qwen3.5-9b-3060"},
     ),
+    # the same weights with thinking on (the box serves one config at a time:
+    # swap to it first)
+    "qwen35_think": (
+        "bench_qwen35",
+        {
+            "endpoint": "http://192.168.1.76:8008/graphql",
+            "model": "qwen3.5-9b-3060-think",
+        },
+    ),
 }
 
 
