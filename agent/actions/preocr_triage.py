@@ -62,8 +62,11 @@ SHOT_DIR = "databank/_preocr"
 #: 160 dpi was measured against 220: 220 costs ~1.5x for no accuracy gain on
 #: a title block, which is all this reads.
 RENDER_DPI = int(os.environ.get("OUROBOROS_PREOCR_DPI", "160"))
-#: Paddle is a hot secondary in the same LLMVP; this routes to it.
-OCR_MODEL = os.environ.get("OUROBOROS_PREOCR_OCR_MODEL", "paddle-ocr-vl")
+#: Paddle's registry name on the default server. An ocr lane routed to
+#: another box reads the page on THAT box's paddle, under the name its route
+#: gives (ocr_model); the env var, when set, overrides both.
+_OCR_MODEL_ENV = os.environ.get("OUROBOROS_PREOCR_OCR_MODEL", "").strip()
+OCR_MODEL = _OCR_MODEL_ENV or "paddle-ocr-vl"
 #: 0 disables triage entirely and the queue keeps its existing order.
 TRIAGE_BUDGET = int(os.environ.get("OUROBOROS_PREOCR_PAPERS", "4"))
 
@@ -177,6 +180,16 @@ async def render_first_page(effects, pdf_rel: str, out_rel: str) -> tuple[bool, 
     return await loop.run_in_executor(None, _render)
 
 
+def ocr_model(effects) -> str:
+    """The paddle this lane reads page one on: the env override, else the
+    model the lane's ocr route names, else the default server's name."""
+    if _OCR_MODEL_ENV:
+        return _OCR_MODEL_ENV
+    from agent.actions.extraction_actions import ocr_route
+
+    return str(ocr_route(effects).get("model") or "").strip() or OCR_MODEL
+
+
 async def triage_one(effects, paper_key: str, pdf_rel: str) -> dict:
     """{'verdict': ..., 'bin': ..., 'reason': ...} for one paper.
 
@@ -199,13 +212,14 @@ async def triage_one(effects, paper_key: str, pdf_rel: str) -> dict:
         }
 
     png_abs = os.path.join(getattr(effects, "working_directory", ""), out_rel)
+    model = ocr_model(effects)
     ocr = None
     for attempt in (1, 2):
         try:
             ocr = await effects.run_vision(
                 _OCR_PROMPT,
                 png_abs,
-                model=OCR_MODEL,
+                model=model,
                 max_tokens=1600,
                 temperature=0.0,
             )
@@ -225,11 +239,22 @@ async def triage_one(effects, paper_key: str, pdf_rel: str) -> dict:
         # doing nothing. It cost a wrong conclusion about a prompt fix on
         # 2026-08-25. Retry once; the second call lands on a warm model.
         if attempt == 1 and "not hot" in err.lower():
-            logger.info("🚦 %s was cold — that call warmed it, retrying", OCR_MODEL)
+            logger.info("🚦 %s was cold — that call warmed it, retrying", model)
             continue
         break
     page = (getattr(ocr, "text", "") or "").strip()
-    if getattr(ocr, "error", None) or len(page) < 120:
+    err = str(getattr(ocr, "error", "") or "")
+    if err:
+        # Named, not folded into "too short": a read that FAILED says nothing
+        # about the page, and "page text too short (0 chars)" hid a wrong
+        # model name on the routed lanes until 2026-10-04.
+        return {
+            "verdict": "unknown",
+            "bin": "",
+            "priority": PRIO_NORMAL,
+            "reason": f"ocr error ({model}): {err}"[:140],
+        }
+    if len(page) < 120:
         # Too little text to judge on. Fall THROUGH to OCR: a page that
         # transcribes poorly is often a scan, which is exactly the kind of
         # paper the full pipeline exists for.

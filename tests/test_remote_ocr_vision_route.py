@@ -87,6 +87,74 @@ async def test_triage_reads_on_the_lane_and_judges_on_the_default(monkeypatch):
     assert parent.calls == [("vision", "ocr"), ("text", DEFAULT_DOMAIN)]
 
 
+class _ModelRecorder(_Recorder):
+    """Records the model each vision call named; answers like a server that
+    holds only `served` hot."""
+
+    def __init__(self, served):
+        super().__init__()
+        self.served = served
+        self.models: list[str | None] = []
+
+    async def run_vision(self, prompt, image_path, model=None, **kw):
+        self.models.append(model)
+        if model != self.served:
+            return types.SimpleNamespace(
+                text="", error=f"model '{model}' is a local config but is not hot"
+            )
+        return types.SimpleNamespace(
+            text="Raman spectra of calcite and aragonite. " * 10, error=None
+        )
+
+    async def run_inference(self, prompt, config_overrides=None, **kw):
+        return types.SimpleNamespace(
+            text="TYPE: research\nTECHNIQUE: raman\nGEOLOGICAL: yes", error=None
+        )
+
+
+@pytest.mark.asyncio
+async def test_triage_reads_on_the_paddle_the_ocr_route_names(monkeypatch):
+    """The 3060 serves paddle as "paddle-ocr-vl-3060"; triage asked it for the
+    local name, got "not hot" twice, and booked every paper `unknown`."""
+
+    async def _rendered(effects, pdf_rel, out_rel):
+        return True, ""
+
+    monkeypatch.setattr(pt, "render_first_page", _rendered)
+    monkeypatch.setattr(pt, "_OCR_MODEL_ENV", "")
+    parent = _ModelRecorder("paddle-ocr-vl-3060")
+    parent._llmvp_domains = {
+        "ocr": {
+            "endpoint": "http://192.168.1.76:8008/graphql",
+            "model": "paddle-ocr-vl-3060",
+        }
+    }
+    v = await pt.triage_one(
+        ChildEffects(parent, "ocr", inference_domain="ocr"), "k1", "pdfs/k1.pdf"
+    )
+    assert parent.models == ["paddle-ocr-vl-3060"]
+    assert v["verdict"] == "ok"
+    # an unrouted lane keeps the default server's name
+    unrouted = _ModelRecorder("paddle-ocr-vl")
+    unrouted._llmvp_domains = parent._llmvp_domains
+    await pt.triage_one(ChildEffects(unrouted, "ocr2"), "k2", "pdfs/k2.pdf")
+    assert unrouted.models == ["paddle-ocr-vl"]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_page_read_is_named_not_called_short(monkeypatch):
+    async def _rendered(effects, pdf_rel, out_rel):
+        return True, ""
+
+    monkeypatch.setattr(pt, "render_first_page", _rendered)
+    monkeypatch.setattr(pt, "_OCR_MODEL_ENV", "")
+    parent = _ModelRecorder("nothing-is-hot")
+    v = await pt.triage_one(ChildEffects(parent, "ocr"), "k1", "pdfs/k1.pdf")
+    assert v["verdict"] == "unknown"
+    assert v["reason"].startswith("ocr error (paddle-ocr-vl): ")
+    assert len(parent.models) == 2, "a cold model is retried once"
+
+
 def test_default_domain_resolves_to_the_default_client(tmp_path):
     fx = LocalEffects(
         str(tmp_path),

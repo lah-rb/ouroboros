@@ -540,17 +540,16 @@ _TOOL_SCRIPT = "tools/pdf_extract/extract_batch.py"
 _VL_BACKEND = os.environ.get("OUROBOROS_VL_BACKEND", "llmvp")
 
 
-def _ocr_route_argv(effects) -> list[str]:
-    """Extra tool argv when the ocr lane is routed to another fleet.
+def ocr_route(effects) -> dict:
+    """The ocr lane's route to another fleet, or {} when it stays local.
 
     The lane's domain is stamped on its ChildEffects (`_inference_domain`)
     and resolved against the mission's `llmvp_domains` — the same two reads
-    curation makes to name the model a remote pack was produced on. The
-    tool gets the BASE url (LLMVP's GraphQL lives at /graphql on it) and the
-    remote's registry name for paddle, passed EXPLICITLY rather than via
-    inherited env: a subprocess that reads OUROBOROS_LLMVP_URL from the
-    agent's environment cannot be routed per lane. No domain -> [] and the
-    argv is byte-identical to before.
+    curation makes to name the model a remote pack was produced on. Every
+    reader of paddle on that lane takes the box AND the box's registry name
+    from here: the OCR tool (_ocr_route_argv) and the pre-OCR triage
+    (preocr_triage.ocr_model), which asked the 3060 for the local name
+    "paddle-ocr-vl" and judged nothing until 2026-10-04.
     """
     domain = str(getattr(effects, "_inference_domain", "") or "")
     routes = getattr(effects, "_llmvp_domains", None) or {}
@@ -559,12 +558,27 @@ def _ocr_route_argv(effects) -> list[str]:
     # stamped with any other domain (or none) leave the tool on the default
     # fleet, so a curate-routed caller can never redirect paddle by accident.
     if domain != "ocr" or not isinstance(routes, dict):
-        return []
+        return {}
     route = routes.get(domain) or {}
+    if not isinstance(route, dict) or not str(route.get("endpoint") or "").strip():
+        return {}
+    return route
+
+
+def _ocr_route_argv(effects) -> list[str]:
+    """Extra tool argv when the ocr lane is routed to another fleet.
+
+    The tool gets the BASE url (LLMVP's GraphQL lives at /graphql on it) and
+    the remote's registry name for paddle, passed EXPLICITLY rather than via
+    inherited env: a subprocess that reads OUROBOROS_LLMVP_URL from the
+    agent's environment cannot be routed per lane. No route -> [] and the
+    argv is byte-identical to before.
+    """
+    route = ocr_route(effects)
+    if not route:
+        return []
     endpoint = str(route.get("endpoint") or "").strip()
     model = str(route.get("model") or "").strip()
-    if not endpoint:
-        return []
     base = endpoint.removesuffix("/graphql").rstrip("/")
     out = ["--llmvp-url", base]
     if model:
