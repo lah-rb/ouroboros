@@ -303,7 +303,9 @@ async def test_a_patch_without_a_plan_for_its_source_stands_down():
     assert side["translated"] is True
 
 
-def test_patches_queue_behind_papers_with_no_english_at_all():
+def test_patches_go_ahead_of_papers_with_no_english_at_all():
+    """Operator ruling 2026-10-05: the repair's patches leave the pipeline
+    before new full translations (seven theses had queued ahead of them)."""
     db = {
         "patch": {
             "retranslate": True,
@@ -319,6 +321,6 @@ def test_patches_queue_behind_papers_with_no_english_at_all():
     }
     _clear()
     assert _retranslation_pending(db["patch"])
-    assert select_translation_paper(db) == "first"
-    del db["first"]
     assert select_translation_paper(db) == "patch"
+    del db["patch"]
+    assert select_translation_paper(db) == "first"

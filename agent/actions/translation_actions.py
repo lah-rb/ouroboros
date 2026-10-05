@@ -753,7 +753,8 @@ def select_translation_paper(databank: dict) -> str | None:
 
     Post-acceptance by design (see _translation_pending): curation reads
     originals, so only papers the curator accepted spend translate seats.
-    Ordered by (tag strength, size, key): relevance first, then SMALLEST
+    Re-translation PATCHES first (operator, 2026-10-05; see below), then
+    ordered by (tag strength, size, key): relevance first, then SMALLEST
     first, then deterministic -- which still doubles as finish-first: a
     partially translated paper keeps being selected until it completes.
     Smallest-first is the throughput policy (2026-09-06): translation time
@@ -776,12 +777,17 @@ def select_translation_paper(databank: dict) -> str | None:
     ]
     if not eligible:
         return None
-    # Patches of finished translations go AFTER papers with no English at all:
-    # a first translation unlocks a pack, a patch only cleans text.
+    # Patches of finished translations go FIRST (operator ruling, 2026-10-05):
+    # they are the injection repair's tail, and the re-check of the translated
+    # packs waits on them, so they leave the pipeline before new work enters.
+    # (Until then patches went last -- "a first translation unlocks a pack, a
+    # patch only cleans text" -- and seven accepted theses, ~1,500 chunks, sat
+    # ahead of 102 patches.) A full translation started earlier keeps its
+    # banked chunks and resumes when the patches are done.
     return min(
         eligible,
         key=lambda k: (
-            _retranslation_pending(databank[k]),
+            not _retranslation_pending(databank[k]),
             k in _TRANSLATE_DEFERRED,
             _tag_priority(databank[k]),
             _doc_size_hint(databank[k]),
