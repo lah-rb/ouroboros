@@ -55,6 +55,13 @@ COMMON_ENV = {
     "OUROBOROS_SCRAPER_OVERLAP_PDFS": "4",
     "OUROBOROS_CURATE_SEAT_TOKENS": "131072",
     "OUROBOROS_REMOTE_TRANSLATE_LANES": "1",
+    # Pre-OCR triage OFF on this fleet (operator ruling 2026-10-04). Its page
+    # read is a whole-page paddle transcription, and paddle -- a region
+    # recognizer -- is not a general reader; triage on the 3060 belongs to
+    # gemma (or qwen3.5-9b, benched 2026-10-05), which only hold the box when
+    # the OCR lanes are off. Every read on the box had been failing on a
+    # wrong model name anyway, so off changes nothing in practice.
+    "OUROBOROS_PREOCR_PAPERS": "0",
 }
 #: Lanes switched off on EVERY profile, merged into each start's
 #: DISABLE_LANES so a profile switch does not bring them back. Operator

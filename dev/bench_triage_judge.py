@@ -45,10 +45,16 @@ HEAD_CHARS = 6000
 DOMAINS = {
     "muse": "",
     "gemma": "triage_gemma",
+    "qwen35": "triage_qwen35",
+    "qwen35_think": "triage_qwen35_think",
 }
-GEMMA_ROUTE = {
-    "endpoint": "http://192.168.1.76:8008/graphql",
-    "model": "gemma-4-12b-3060",
+_BOX = "http://192.168.1.76:8008/graphql"
+#: The 3060 serves one config at a time: swap it to the arm's model first.
+#: The think arm needs BENCH_MAX_TOKENS well above 400 (its reasoning counts).
+ROUTES = {
+    "triage_gemma": {"endpoint": _BOX, "model": "gemma-4-12b-3060"},
+    "triage_qwen35": {"endpoint": _BOX, "model": "qwen3.5-9b-3060"},
+    "triage_qwen35_think": {"endpoint": _BOX, "model": "qwen3.5-9b-3060-think"},
 }
 
 PROMPT = """You are screening scientific papers for a research corpus. This is what the corpus collects, in its curator's words:
@@ -131,7 +137,7 @@ def _verdict(text: str) -> str:
 async def run(arm: str, concurrency: int) -> None:
     items = json.load(open(ITEMS))
     cfg = json.load(open(f"{ROOT}/.agent/mission.json"))["config"]
-    domains = dict(cfg.get("llmvp_domains") or {}, triage_gemma=GEMMA_ROUTE)
+    domains = dict(cfg.get("llmvp_domains") or {}, **ROUTES)
     parent = LocalEffects(ROOT, llmvp_domains=domains)
     fx = ChildEffects(parent, branch="bench:triage", inference_domain=DOMAINS[arm])
     charter = str(cfg.get("objective") or "")
@@ -182,7 +188,7 @@ def report() -> None:
 
         secs = sorted(r["seconds"] for r in rows.values())
         print(
-            f"{arm:<6} n={len(rows)} | ACCEPTED kept {share(acc, 'yes', 'unclear'):.0%} "
+            f"{arm:<12} n={len(rows)} | ACCEPTED kept {share(acc, 'yes', 'unclear'):.0%} "
             f"(yes {share(acc, 'yes'):.0%}, unclear {share(acc, 'unclear'):.0%}, no {share(acc, 'no'):.0%}) "
             f"| DENIED caught {share(den, 'no'):.0%} (unclear {share(den, 'unclear'):.0%}) "
             f"| unparsed {share(list(rows.values()), 'unparsed'):.0%} | median {secs[len(secs) // 2] if secs else 0}s"
