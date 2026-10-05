@@ -429,7 +429,15 @@ def _span_problem(text_src: str, text: str) -> str:
 
 
 def _output_language_problem(out: str) -> str:
-    """'' when the translation reads as English; otherwise why not."""
+    """'' when the translation reads as English; otherwise why not.
+
+    The SCRIPT share is judged on everything -- table cells included, so a
+    table whose Japanese labels came back untranslated still fails. The
+    FUNCTION-WORD ratio is judged on PROSE only, tables (and their pre-
+    2026-10-02 cell style) removed: a correct English table of sample ids or
+    isotope ratios has almost none, and the 2026-10-05 bench failed every
+    table-only chunk on it, for both translators (the re-bank's unit check
+    had already learned this; operator: apply the same rule to the drain)."""
     letters = sum(1 for ch in out if ch.isalpha()) or 1
     cjk = sum(
         1 for ch in out if "\u3040" <= ch <= "\u30ff" or "\u4e00" <= ch <= "\u9fff"
@@ -439,10 +447,11 @@ def _output_language_problem(out: str) -> str:
     for name, n in (("CJK", cjk), ("Cyrillic", cyr), ("Hangul", hangul)):
         if n / letters >= 0.15:
             return f"output not English: {name} is {n / letters:.0%} of letters"
-    words = _LATIN_WORD_RE.findall(out)
+    prose = _TABLE_BLOCK_RE.sub(" ", strip_table_decoration(out))
+    words = _LATIN_WORD_RE.findall(prose)
     if len(words) < 200:
         return ""  # too short to judge by function words
-    tokens = re.findall(r"\S+", out)
+    tokens = re.findall(r"\S+", prose)
     digit_tokens = sum(1 for t in tokens if any(ch.isdigit() for ch in t))
     if tokens and digit_tokens / len(tokens) > 0.5:
         return ""  # a table; function words are legitimately scarce

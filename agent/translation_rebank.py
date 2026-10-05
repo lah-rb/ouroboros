@@ -243,9 +243,6 @@ def group_runs(runs: list[dict]) -> list[tuple[int, int]]:
     return groups
 
 
-_TABLE_RE = re.compile(r"<table\b.*?</table>", re.IGNORECASE | re.DOTALL)
-
-
 def unit_problem(src: str, en: str, *, in_references: bool = False) -> str:
     """The drain's span check (image tags, numeric preservation, English) with
     the language judged on PROSE: a table's cells and the cell style paddle
@@ -260,10 +257,9 @@ def unit_problem(src: str, en: str, *, in_references: bool = False) -> str:
     problem = _span_problem(src, en)
     if in_references and problem == "numeric":
         problem = _output_language_problem(_strip_img_tags(en))
-    if not problem.startswith("output not English"):
-        return problem
-    prose = _TABLE_RE.sub(" ", _strip_img_tags(strip_table_decoration(en)))
-    return _output_language_problem(prose)
+    # (Judging the language on prose used to happen here; since 2026-10-05
+    # _output_language_problem does it for every caller, the drain included.)
+    return problem
 
 
 class _Pages:
