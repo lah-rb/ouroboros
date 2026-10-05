@@ -77,6 +77,21 @@ ARMS = {
             "model": "qwen3.5-9b-3060-think",
         },
     ),
+    # multi-seat: N pool slots of 24k (run with --concurrency N)
+    "qwen35_pool2": (
+        "bench_qwen35",
+        {
+            "endpoint": "http://192.168.1.76:8008/graphql",
+            "model": "qwen3.5-9b-3060-pool2",
+        },
+    ),
+    "qwen35_pool3": (
+        "bench_qwen35",
+        {
+            "endpoint": "http://192.168.1.76:8008/graphql",
+            "model": "qwen3.5-9b-3060-pool3",
+        },
+    ),
 }
 
 

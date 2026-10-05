@@ -1,0 +1,25 @@
+# Qwen 3.5 9B on the 3060 as a MULTI-SEAT translate server: 2 pool slots of
+# 24,576 tokens over one copy of the weights (operator, 2026-10-05: does the
+# single-stream setup leave throughput on the table?).
+#
+# WHY 24k. Every queued translation chunk measured on the Qwen tokenizer
+# (2026-10-05) needs prompt + 1.5x output + template <= 21,307 tokens (p99
+# 17.9k): 270 patch chunks, 414 full-translation chunks, the 34-chunk bench.
+# Packs (~38k) do NOT fit -- this is a translate-only config; repacks stay on
+# the single 49k seat.
+#
+# MEMORY (estimated, replace with the first load's nvidia-smi): Qwen 3.5 is a
+# GatedDeltaNet hybrid -- 8 attention layers x 32 KB/token, so each 24k slot
+# holds 0.75 GiB of KV plus its own compute buffer and recurrent state. The
+# single 49k seat measured 8.8 GB with the layout server (1.5 GiB KV).
+# Pool mode (not batched): the batched engine refuses hybrids, and pool slots
+# are full contexts sharing the weights (the copy.copy reload fix, c938664).
+extends: qwen3.5-9b-3060
+model:
+  name: qwen3.5-9b-3060-pool2
+  n_ctx: 24576
+knowledge:
+  tokens_bin: "./data/qwen3.5-9b-3060-pool2.tokens.bin"
+resources:
+  decode_mode: pool
+  max_concurrent_requests: 2
