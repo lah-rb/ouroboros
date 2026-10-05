@@ -122,3 +122,11 @@ def test_a_non_channel_family_is_untouched_by_channel_logic():
     """chatml has no recipient channels; nothing should be invented for it."""
     answer = "a plain answer"
     assert clean(answer, "chatml") == answer
+
+
+def test_newlines_survive_for_families_whose_content_marker_is_a_newline():
+    """qwen and gemma declare msg_content "\\n"; the marker strip deleted every
+    newline from their vision answers (2026-10-05: "FIT: yesTYPE: research")."""
+    for family in ("qwen", "gemma"):
+        out = clean("FIT: yes\nTYPE: research\nTECHNIQUE: raman", family)
+        assert out == "FIT: yes\nTYPE: research\nTECHNIQUE: raman", family

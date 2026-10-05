@@ -155,8 +155,15 @@ def clean(text: str, family: str) -> str:
         content_head,
         reasoning_head,
     }
+    # WHITESPACE IS NEVER A MARKER. qwen and gemma declare msg_content "\n"
+    # (the line break after the role name); replacing it deleted EVERY newline
+    # from every qwen/gemma vision answer -- "FIT: yesTYPE: research…"
+    # (2026-10-05, the 3060 triage bench). Template whitespace around a real
+    # marker goes with that marker's own entry (msg_close carries its "\n").
     for m in sorted(
-        (m for m in markers if m and len(m) <= _MAX_MARKER), key=len, reverse=True
+        (m for m in markers if m and m.strip() and len(m) <= _MAX_MARKER),
+        key=len,
+        reverse=True,
     ):
         text = text.replace(m, "")
 

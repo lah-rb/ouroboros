@@ -154,7 +154,9 @@ def parse_verdict(text: str) -> dict:
     return out
 
 
-async def render_first_page(effects, pdf_rel: str, out_rel: str) -> tuple[bool, str]:
+async def render_first_page(
+    effects, pdf_rel: str, out_rel: str, dpi: int | None = None
+) -> tuple[bool, str]:
     """Page 1 -> PNG inside the workspace. In-process: pymupdf is a root
     dependency, so this needs no subprocess and costs ~0.05 s."""
     import asyncio
@@ -171,7 +173,7 @@ async def render_first_page(effects, pdf_rel: str, out_rel: str) -> tuple[bool, 
             doc = pymupdf.open(pdf_abs)
             if doc.page_count == 0:
                 return False, "no pages"
-            doc[0].get_pixmap(dpi=RENDER_DPI).save(out_abs)
+            doc[0].get_pixmap(dpi=dpi or RENDER_DPI).save(out_abs)
             return True, ""
         except Exception as e:  # noqa: BLE001 — a bad PDF is data, not a crash
             return False, str(e)[:140]
@@ -378,6 +380,8 @@ _VL_PROMPT = """You are doing a quick TOPIC screen of scientific papers before t
 
 The image is the FIRST PAGE of one paper, in any language. This is NOT the acceptance decision: a curator reads every paper that passes in full and judges its data then. So ignore the charter's requirements about measured spectra, tables and evidence -- one page cannot show them. Judge only whether the paper's TOPIC is reasonably close to what the corpus collects: its techniques, its kinds of material, or the foundations it names. A paper on such a subject is on topic whether it is experimental, computational, theoretical, a review, a method or a software paper, and whether or not this page shows data.
 
+If the page carries no paper content -- a cover, a copyright or legal notice, a table of contents -- the topic cannot be judged: FIT unclear.
+
 FIT yes: plausibly on topic.
 FIT no: clearly about something else -- another field, or a subject none of the charter's techniques, materials or foundations touch.
 FIT unclear: you cannot tell from this page.
@@ -388,7 +392,22 @@ TYPE: research | review | unclear
 TECHNIQUE: raman | ftir | libs | xrd | reflectance | xrf | other | none
 REASON: one sentence"""
 
-_VL_LINE = re.compile(r"^\W*(FIT|TYPE|TECHNIQUE|REASON)\W*:\s*(.+?)\s*$", re.I | re.M)
+#: The verdict is four short lines; a model that THINKS first in the vision
+#: path (gemma: the dial is a prefill there is no vision equivalent of) needs
+#: room for its thought channel -- set it per run.
+_VL_MAX_TOKENS = int(os.environ.get("OUROBOROS_TRIAGE_VL_MAX_TOKENS", "300"))
+#: Under LLMVP's vision_max_image_bytes (32 MiB): one poster-sized page came
+#: out at 58 MB and was refused (2026-10-05); such a page re-renders smaller.
+_VL_MAX_IMAGE_BYTES = 24 * 1024 * 1024
+#: A key and its value, ending where the next key starts -- not at a line end:
+#: LLMVP's vision cleaner stripped EVERY newline from qwen and gemma answers
+#: (their schemas declare msg_content "\n" as a marker; 2026-10-05), so
+#: "FIT: yesTYPE: research…" must parse like four lines.
+_VL_FIELD = re.compile(
+    r"(FIT|TYPE|TECHNIQUE|REASON)[*_`\s]*:\s*(.*?)"
+    r"(?=[*_`\-\s]*(?:FIT|TYPE|TECHNIQUE|REASON)[*_`\s]*:|\Z)",
+    re.S,
+)  # keys are UPPER CASE (the prompt's); no \b -- "yesTYPE:" has none
 _VL_VALID = {"fit": {"yes", "no", "unclear"}, **_VALID}
 
 
@@ -397,7 +416,8 @@ def parse_fit(text: str) -> dict:
     A line carrying "|" is the template echoed back ("FIT: yes | no |
     unclear"), whose first word would otherwise read as a "yes"."""
     out: dict[str, str] = {}
-    for key, raw in _VL_LINE.findall(text or ""):
+    text = re.sub(r"<think>.*?</think>", " ", text or "", flags=re.S)
+    for key, raw in _VL_FIELD.findall(text):
         key = key.lower()
         if "|" in raw:
             continue
@@ -478,6 +498,13 @@ async def triage_page_vl(
         return {"verdict": "corrupt", "bin": "", "priority": PRIO_LOW,
                 "reason": f"render failed: {note}", "fit": "", "judge": model}  # fmt: skip
     png_abs = os.path.join(getattr(effects, "working_directory", ""), out_rel)
+    dpi = RENDER_DPI
+    for _ in range(3):
+        size = os.path.getsize(png_abs) if os.path.exists(png_abs) else 0
+        if size <= _VL_MAX_IMAGE_BYTES:
+            break
+        dpi = max(50, int(dpi * (_VL_MAX_IMAGE_BYTES / size) ** 0.5 * 0.9))
+        await render_first_page(effects, pdf_rel, out_rel, dpi=dpi)
     try:
         res = None
         for attempt in (1, 2):
@@ -485,7 +512,7 @@ async def triage_page_vl(
                 _VL_PROMPT.format(charter=charter),
                 png_abs,
                 model=model,
-                max_tokens=300,
+                max_tokens=_VL_MAX_TOKENS,
                 temperature=0.0,
             )
             err = str(getattr(res, "error", "") or "")

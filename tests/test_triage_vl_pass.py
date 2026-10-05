@@ -22,6 +22,20 @@ from agent.actions.scholarly_actions import read_databank
 from agent.effects.mock import MockEffects
 
 
+def test_parse_fit_reads_an_answer_whose_newlines_were_stripped():
+    """LLMVP's vision cleaner deleted every newline from qwen/gemma answers
+    (2026-10-05); an older server still will."""
+    v = pt.parse_fit(
+        "<think></think>FIT: yesTYPE: researchTECHNIQUE: ramanREASON: rock art."
+    )
+    assert v == {
+        "fit": "yes",
+        "type": "research",
+        "technique": "raman",
+        "reason": "rock art.",
+    }
+
+
 def test_parse_fit_ignores_the_echoed_template_and_markdown():
     assert pt.parse_fit("FIT: yes | no | unclear\nTYPE: research | review") == {}
     assert pt.parse_fit("**FIT:** Unclear.\n**REASON:** a review.") == {
