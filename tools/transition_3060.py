@@ -11,8 +11,10 @@ here (operator ruling 2026-10-01: schedule the swap; it falls late at night).
     tools/transition_3060.py to ocr [--wait-repack-idle] [--triage-pass MODEL]
     tools/transition_3060.py to repack --quiet-local   (free this box's GPUs)
 
-  repack: box -> gemma-4-12b-3060; mission lanes: ocr OFF, repack_r1 ON
-  ocr:    box -> paddle-ocr-vl-3060; mission lanes: ocr + ocr2 ON, repack OFF
+  repack:    box -> gemma-4-12b-3060; mission lanes: ocr OFF, repack_r1 ON
+  ocr:       box -> paddle-ocr-vl-3060; mission lanes: ocr + ocr2 ON, repack OFF
+  translate: box -> qwen3.5-9b-3060; mission lanes: ocr OFF, repack OFF,
+             translate_b1 ON (beside the Mac's translate_r1)
 
 --wait-ocr-drained polls until nothing is pending OCR (the agent's own
 _extraction_pending) and no OCR tool runs for the open workspace.
@@ -80,11 +82,32 @@ STANDING_OFF = ("translate", "translate2", "translate3", "translate4")
 PROFILES = {
     "repack": {
         "model": "gemma-4-12b-3060",
-        "env": {"OUROBOROS_DISABLE_LANES": "ocr", "OUROBOROS_REMOTE_REPACK_LANES": "1"},
+        "env": {
+            "OUROBOROS_DISABLE_LANES": "ocr",
+            "OUROBOROS_REMOTE_REPACK_LANES": "1",
+            "OUROBOROS_BOX_TRANSLATE_LANES": "0",
+        },
     },
     "ocr": {
         "model": "paddle-ocr-vl-3060",
-        "env": {"OUROBOROS_OCR_LANES": "2", "OUROBOROS_REMOTE_REPACK_LANES": "0"},
+        "env": {
+            "OUROBOROS_OCR_LANES": "2",
+            "OUROBOROS_REMOTE_REPACK_LANES": "0",
+            "OUROBOROS_BOX_TRANSLATE_LANES": "0",
+        },
+    },
+    # TRANSLATE (operator, 2026-10-05): qwen3.5-9b-3060 beside the Mac's
+    # qwen3-next -- benched on par (91 % vs 88 % pass, numeric 0.999) at 44
+    # chunks/h single stream; 2 seats bought only +10 %. One lane on
+    # llmvp_domains["translate_3060"] (seats 1). Needs the route in the
+    # mission's llmvp_domains; without it the lane is never built.
+    "translate": {
+        "model": "qwen3.5-9b-3060",
+        "env": {
+            "OUROBOROS_DISABLE_LANES": "ocr",
+            "OUROBOROS_REMOTE_REPACK_LANES": "0",
+            "OUROBOROS_BOX_TRANSLATE_LANES": "1",
+        },
     },
 }
 
@@ -353,7 +376,7 @@ def main() -> int:
     )
     a = ap.parse_args()
     target = PROFILES[a.profile]
-    back = "ocr" if a.profile == "repack" else "repack"
+    back = "ocr" if a.profile in ("repack", "translate") else "repack"
     if a.wait_ocr_drained:
         wait_ocr_drained()
     if a.wait_repack_idle:

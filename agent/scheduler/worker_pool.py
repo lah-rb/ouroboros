@@ -129,6 +129,9 @@ DEFAULT_LANE_MAX_INFLIGHT: Dict[str, int] = {
     # gemma-4-12b): ONE seat (max_concurrent_requests: 1). A second stream
     # only queues there and times out as a transport fault.
     "remote_repack_seat": 1,
+    # The box's TRANSLATE engine (llmvp_domains["translate_3060"],
+    # qwen3.5-9b-3060): one seat, the same single-stream engine as repack.
+    "box_translate_seat": 1,
 }
 
 
@@ -726,6 +729,43 @@ def _translate_remote_lanes(domains: Optional[dict]) -> List[Lane]:
     ]
 
 
+#: The 3060 box's translate route (2026-10-05, operator: once its tests are
+#: done the box helps translate with qwen3.5-9b-3060 -- benched on par with
+#: the Mac's qwen3-next, 91 % pass, 44 chunks/h, single stream).
+BOX_TRANSLATE_DOMAIN = "translate_3060"
+
+
+def _box_translate_lane_count() -> int:
+    """OUROBOROS_BOX_TRANSLATE_LANES, default 0 (opt-in): the box serves ONE
+    model at a time, so tools/transition_3060.py sets this only on the profile
+    that puts qwen3.5-9b on the box."""
+    raw = os.environ.get("OUROBOROS_BOX_TRANSLATE_LANES", "").strip()
+    try:
+        return max(0, min(2, int(raw))) if raw else 0
+    except ValueError:
+        return 0
+
+
+def _translate_box_lanes(domains: Optional[dict]) -> List[Lane]:
+    """translate_b1.. on the box's translate route, built only when the
+    mission routes BOX_TRANSLATE_DOMAIN -- the translate_r* construction
+    with the box's own one-seat resource."""
+    if not (isinstance(domains, dict) and BOX_TRANSLATE_DOMAIN in domains):
+        return []
+    return [
+        Lane(
+            name=f"translate_b{i}",
+            flow="translate_drain",
+            resource="box_translate_seat",
+            est_kv=0,
+            seats=0,
+            domain=BOX_TRANSLATE_DOMAIN,
+            idle_backoff_s=60.0,
+        )
+        for i in range(1, _box_translate_lane_count() + 1)
+    ]
+
+
 def _disabled_lanes() -> set:
     """Lane names switched off for THIS run: OUROBOROS_DISABLE_LANES, a
     comma-separated list (e.g. "ocr"). Empty means every lane runs.
@@ -1073,6 +1113,7 @@ def _all_scraper_lanes(domains: Optional[dict] = None) -> List[Lane]:
         *_repack_lanes(domains),
         # Remote TRANSLATE lanes: the translation tail on the Mac's qwen3-next.
         *_translate_remote_lanes(domains),
+        *_translate_box_lanes(domains),
         # OA recovery: pure network I/O (Wayback / CORE / meta-tag routes)
         # — no muse seat, no KV, paced by the shared per-host politeness
         # state. Long idle backoff: each record is walked ONCE (stamped),

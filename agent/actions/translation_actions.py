@@ -67,6 +67,24 @@ _CHUNK_CHARS = 12_000
 # refine_queries turn and the engine's slack keep the rest.
 _TRANSLATE_SEATS = 2
 
+
+def _lane_seats(effects) -> int:
+    """Chunks a round sends at once: the lane's route `seats` when it declares
+    one (the 3060 box's translate route serves ONE stream -- a second request
+    only queues there toward a timeout), else _TRANSLATE_SEATS."""
+    domain = str(getattr(effects, "_inference_domain", "") or "")
+    routes = getattr(effects, "_llmvp_domains", None) or {}
+    route = routes.get(domain) if (domain and isinstance(routes, dict)) else None
+    try:
+        return (
+            max(1, int((route or {}).get("seats") or 0))
+            if (route or {}).get("seats")
+            else _TRANSLATE_SEATS
+        )
+    except (TypeError, ValueError):
+        return _TRANSLATE_SEATS
+
+
 # Language-code → name for the prompt's source hint. Codes the corpus has
 # actually produced (the extraction-side stopword vote + catalog metadata);
 # an unknown code passes through verbatim — a code beats "cyrillic"-by-bug.
@@ -997,7 +1015,7 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
         # Retry rounds run warmer: the first failure is often a too-literal
         # decode loop or an omitted passage; temperature is the lever.
         temperature = 0.3 if attempts == 0 else 0.7
-        sem = asyncio.Semaphore(_TRANSLATE_SEATS)
+        sem = asyncio.Semaphore(_lane_seats(effects))
 
         def _end_patch(why: str) -> str:
             """A patch that cannot finish leaves the paper exactly as it was:
