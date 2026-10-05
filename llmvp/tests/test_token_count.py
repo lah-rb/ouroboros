@@ -55,6 +55,22 @@ def test_unknown_resident_model_is_an_error_not_a_wrong_answer(monkeypatch):
     assert out.counts == [], "no count at all beats a count from the wrong model"
 
 
+def test_the_primary_s_own_name_counts_with_the_primary(monkeypatch):
+    """A route names the model the remote server is serving; that used to be
+    looked up among the RESIDENTS only and refused as unknown."""
+    import types
+
+    _patch(monkeypatch, resident=lambda name: None)
+    monkeypatch.setattr(
+        gql,
+        "get_config",
+        lambda: types.SimpleNamespace(model=types.SimpleNamespace(name="primary-x")),
+    )
+    out = gql._token_count(["abc"], model="primary-x")
+    assert out.counts == [3] and not out.error
+    assert gql._token_count(["abc"], model="other").error
+
+
 def test_an_absurd_payload_is_refused_rather_than_tokenized(monkeypatch):
     _patch(monkeypatch)
     out = gql._token_count(["x" * (gql._MAX_TOKENIZE_CHARS + 1)])

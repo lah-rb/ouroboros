@@ -922,7 +922,9 @@ async def test_translate_budget_uses_exact_tokens_when_the_server_answers(monkey
 @pytest.mark.asyncio
 async def test_translate_budget_degrades_to_the_char_heuristic(monkeypatch):
     """[] means "the server would not say" — the documented degrade path,
-    not an error. The old formula survives exactly there and only there."""
+    not an error. The estimate there is curation's SCRIPT-AWARE one (the old
+    len/2 gave dense CJK about a third of what its English needs) times the
+    margin, as the exact path multiplies the exact count (2026-10-05)."""
     from agent.actions.translation_actions import action_translate_drain_batch
     from agent.models import FlowMeta, StepInput
 
@@ -937,7 +939,13 @@ async def test_translate_budget_degrades_to_the_char_heuristic(monkeypatch):
             effects=fx,
         )
     )
-    assert _budgets_sent(fx) == [max(1024, len(c) // 2) for c in chunks]
+    from agent.actions.curation_actions import _estimate_doc_tokens
+    from agent.actions.translation_actions import _TRANSLATE_OUT_MARGIN
+
+    want = [
+        max(1024, int(_estimate_doc_tokens(c) * _TRANSLATE_OUT_MARGIN)) for c in chunks
+    ]
+    assert _budgets_sent(fx) == want
 
 
 @pytest.mark.asyncio
@@ -960,7 +968,13 @@ async def test_a_short_count_answer_falls_back_whole_not_half(monkeypatch):
             effects=fx,
         )
     )
-    assert _budgets_sent(fx) == [max(1024, len(c) // 2) for c in chunks]
+    from agent.actions.curation_actions import _estimate_doc_tokens
+    from agent.actions.translation_actions import _TRANSLATE_OUT_MARGIN
+
+    want = [
+        max(1024, int(_estimate_doc_tokens(c) * _TRANSLATE_OUT_MARGIN)) for c in chunks
+    ]
+    assert _budgets_sent(fx) == want
 
 
 # ── chunk-failure deferral ────────────────────────────────────────────

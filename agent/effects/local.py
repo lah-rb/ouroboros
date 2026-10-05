@@ -1600,14 +1600,22 @@ class LocalEffects:
             logger.debug("cache_health failed: %s", e)
             return {}
 
-    async def token_count(self, texts: list[str], model: str = "") -> list[int]:
+    async def token_count(
+        self, texts: list[str], model: str = "", domain: str = ""
+    ) -> list[int]:
         """Exact token counts from the serving model's own tokenizer.
 
         [] means "the server would not say" — callers fall back to their
         character estimate rather than blocking on a sizing hint.
+
+        ``domain`` counts on THAT lane's server (2026-10-05): the remote
+        translate lane sized qwen3-next's output with muse's tokenizer
+        (~10-20 % fewer tokens on the same text). Leave ``model`` empty for
+        a routed server -- it counts with its primary, and an older LLMVP
+        rejects the primary's own name in tokenCount.
         """
         try:
-            return await self._get_inference().token_count(texts, model)
+            return await self._get_inference(domain).token_count(texts, model)
         except Exception as e:  # noqa: BLE001
             logger.debug("token_count failed: %s", e)
             return []

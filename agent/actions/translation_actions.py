@@ -452,6 +452,49 @@ def _output_language_problem(out: str) -> str:
     return ""
 
 
+#: Smallest output budget a span is offered, and the tokens kept free of the
+#: window beside the prompt (chat-template wrapping the count cannot see).
+_MIN_OUT_TOKENS = 1024
+_WINDOW_SAFETY_TOKENS = 512
+
+
+async def span_budgets(effects, spans: list[str], hint: str) -> list[tuple[int, int]]:
+    """(budget, ceiling) output tokens per span, sized against the span ON
+    THE LANE'S OWN SERVER and bounded by that lane's window.
+
+    budget  = margin x the span's tokens -- counted by the tokenizer of the
+              server the lane's calls go to (ChildEffects stamps the domain;
+              the remote lane used to count with muse's), else curation's
+              script-aware estimate (the old len/2 fallback gave dense CJK
+              about a third of what its English needs);
+    ceiling = what the lane's window holds after the prompt: the room a
+              truncated output is retried with. The context_fit idiom the
+              curate and figure flows already size with (2026-10-05).
+    """
+    from agent.actions.curation_actions import _estimate_doc_tokens
+    from agent.context_fit import lane_window
+
+    counts: list[int] = []
+    counter = getattr(effects, "token_count", None)
+    if counter is not None and spans:
+        try:
+            counts = await counter(list(spans))
+        except Exception:  # noqa: BLE001 — sizing never fails the round
+            counts = []
+    exact = len(counts) == len(spans)
+    window, _how = await lane_window(effects)
+    overhead = _estimate_doc_tokens(_render_translate_prompt("", hint))
+    out = []
+    for j, span in enumerate(spans):
+        src_tok = int(counts[j]) if exact else _estimate_doc_tokens(span)
+        ceiling = max(
+            _MIN_OUT_TOKENS, window - src_tok - overhead - _WINDOW_SAFETY_TOKENS
+        )
+        want = max(_MIN_OUT_TOKENS, int(src_tok * _TRANSLATE_OUT_MARGIN))
+        out.append((min(want, ceiling), ceiling))
+    return out
+
+
 def translation_gate(src: str, out: str) -> dict:
     """Deterministic verdict on one assembled translation.
 
@@ -987,27 +1030,19 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
         tryable, _gapped = _missing()
         todo = tryable[:budget]
 
-        # EXACT-TOKEN OUTPUT BUDGETS, one batched call for the round's
-        # slice. The char heuristic it replaces (len/2) was a moving
-        # target that erred in BOTH directions by script: ~1.75x source
-        # tokens for Latin/Cyrillic (measured live: a 13,236-token chunk
-        # entitled max_gen=22,686 and starved the pool), and BELOW the
-        # expected English output length for dense CJK (~1.7 chars/tok),
-        # i.e. silent truncation — which drops trailing numbers and reads
-        # as a numeric-gate failure. [] or a short answer means "the
-        # server would not say": every chunk falls back to the heuristic,
-        # never a mix (a half-zipped dict would misbudget silently).
-        tok_counts: dict[int, int] = {}
-        counter = getattr(effects, "token_count", None)
-        if counter is not None and todo:
-            try:
-                counts = await counter([chunks[i] for i in todo])
-            except Exception:  # noqa: BLE001 — sizing never fails the round
-                counts = []
-            if counts and len(counts) == len(todo):
-                tok_counts = {i: int(c) for i, c in zip(todo, counts)}
+        # OUTPUT BUDGETS, one batched sizing call for the round's slice: the
+        # chunk's tokens on the lane's own server x margin, bounded by the
+        # lane's window (span_budgets). The char heuristic before it (len/2)
+        # erred both ways by script -- a 13,236-token chunk entitled
+        # max_gen=22,686 and starved the pool; dense CJK got less than its
+        # English needs, i.e. silent truncation.
+        budgets = dict(
+            zip(todo, await span_budgets(effects, [chunks[i] for i in todo], hint))
+        )
 
-        async def translate_text(text_src: str, out_tokens: int) -> str:
+        async def translate_text(
+            text_src: str, out_tokens: int, ceiling: int | None = None
+        ) -> str:
             """One source span → English: the two-temperature per-span loop.
 
             Span-level defect checks with ONE warmer retry: a dropped <img>
@@ -1036,10 +1071,14 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
                 text, _ = reinsert_missing_imgs(text_src, text)
                 # THE SERVER SAYS WHEN IT CUT THE OUTPUT AT max_tokens, and the
                 # drain never read it: the English simply ended mid-table
-                # (2026-10-05 audit). The retry gets twice the room.
+                # (2026-10-05 audit). The retry gets ALL the room the lane's
+                # window has after the prompt; already there, nothing helps.
                 if getattr(result, "truncated", False):
                     problem = "output truncated at the token budget"
-                    budget *= 2
+                    room = ceiling if ceiling is not None else budget * 2
+                    if room <= budget:
+                        break
+                    budget = room
                     continue
                 problem = _span_problem(text_src, text)
                 if not problem:
@@ -1053,19 +1092,10 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
                 raise RuntimeError(problem)
             return text
 
-        def _out_budget(idx: int, text_src: str) -> int:
-            return (
-                max(1024, int(tok_counts[idx] * _TRANSLATE_OUT_MARGIN))
-                if idx in tok_counts
-                else max(1024, int(len(text_src) / 2))
-            )
-
         async def one(idx: int):
             async with sem:
                 try:
-                    text = await translate_text(
-                        chunks[idx], _out_budget(idx, chunks[idx])
-                    )
+                    text = await translate_text(chunks[idx], *budgets[idx])
                 except Exception as exc:  # noqa: BLE001 — a chunk failure is data
                     # BANK THE FAILURE: the reason and the chunk, so the next
                     # round tries the untried chunks first and a repair pass
@@ -1211,11 +1241,10 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
             )
             out_pieces: list[str] = []
             salvage_err = ""
-            for piece in pieces:
+            piece_budgets = await span_budgets(effects, pieces, hint)
+            for piece, (p_budget, p_ceiling) in zip(pieces, piece_budgets):
                 try:
-                    out_pieces.append(
-                        await translate_text(piece, max(1024, int(len(piece) / 2)))
-                    )
+                    out_pieces.append(await translate_text(piece, p_budget, p_ceiling))
                 except Exception as exc:  # noqa: BLE001 — recorded, not raised
                     salvage_err = str(exc)[:120]
                     break

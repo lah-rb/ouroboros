@@ -127,7 +127,7 @@ def _fx(cls_kw: dict) -> _Cutting:
 
 
 @pytest.mark.asyncio
-async def test_a_truncated_chunk_is_retried_with_twice_the_budget():
+async def test_a_truncated_chunk_is_retried_with_the_whole_room():
     fx = _fx({"room": 0})  # sized at first, cut off: the retry has room
     fx.room = None  # set after the first call below
     first: list[int] = []
@@ -142,7 +142,7 @@ async def test_a_truncated_chunk_is_retried_with_twice_the_budget():
 
     fx.run_inference = _ri  # type: ignore[method-assign]
     await action_translate_drain_batch(_si(fx))
-    assert first[1] == 2 * first[0]
+    assert first[1] > first[0]  # the retry asked for the window's room
     # the retry came back whole, so the paper assembled (and its bank cleared)
     en = fx.written_files.get("databank/markdown/p1.en.md", "")
     assert "row 3.5" in en and table_problem(_src(), en) == ""

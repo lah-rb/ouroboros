@@ -110,6 +110,21 @@ async def serving_window(effects: Any) -> tuple[int, bool]:
     return UNKNOWN_WINDOW, False
 
 
+async def lane_window(effects: Any) -> tuple[int, str]:
+    """(window, how) for the server THIS lane's calls go to: a routed lane's
+    declared seat (llmvp_domains[domain].seat_tokens -- a remote server's
+    health is not this host's), else the default server's reported window.
+    The window an output budget is bounded by (translation, 2026-10-05)."""
+    domain = str(getattr(effects, "_inference_domain", "") or "")
+    routes = getattr(effects, "_llmvp_domains", None) or {}
+    route = routes.get(domain) if (domain and isinstance(routes, dict)) else None
+    if route:
+        seat = int((route or {}).get("seat_tokens") or 0)
+        return (seat, "route seat") if seat > 0 else (UNKNOWN_WINDOW, "assumed")
+    window, reported = await serving_window(effects)
+    return window, ("reported" if reported else "assumed")
+
+
 def known_window() -> int:
     """The window last reported in this process, else the assumed one."""
     return _last_window or UNKNOWN_WINDOW

@@ -279,7 +279,11 @@ def _token_count(texts: List[str], model: str = "") -> TokenCount:
                 error=f"payload too large ({total_chars} chars)", model=model
             )
         cfg = get_config()
-        if model:
+        # The PRIMARY's own name counts with the primary (2026-10-05): only
+        # residents were looked up, so a client naming the model a server is
+        # serving -- the remote translate lane's route names it -- got
+        # "unknown model" and sized its output from an estimate.
+        if model and model != getattr(getattr(cfg, "model", None), "name", None):
             from core import resident_models
 
             entry = resident_models.get_resident(model)
