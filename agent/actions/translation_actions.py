@@ -375,15 +375,54 @@ def reinsert_missing_imgs(src: str, out: str) -> tuple[str, int]:
     return out, added
 
 
+_TABLE_OPEN_RE = re.compile(r"<table\b", re.IGNORECASE)
+_TABLE_CLOSE_RE = re.compile(r"</table\s*>", re.IGNORECASE)
+_TABLE_BLOCK_RE = re.compile(r"<table\b.*?</table\s*>", re.IGNORECASE | re.DOTALL)
+_TABLE_ROW_RE = re.compile(r"<tr\b", re.IGNORECASE)
+
+
+def table_problem(src: str, out: str) -> str:
+    """'' when the English carries the source's HTML tables whole: none cut
+    off, none dropped or merged, every table with its rows (in order).
+
+    WHY (audit 2026-10-05): 43 of 531 translated papers had fewer table rows
+    than their source. 33 of them -- 84 % of the 520 rows -- were a chunk's
+    output stopping MID-TABLE, mid-tag (`<tr><td>Cl II</td` and then the next
+    chunk's prose); two dropped a whole table with its caption (one the cell
+    dimensions of BaZnGeO4 at five temperatures). None was a superfluous row
+    pruned. The numeric checks miss it in number-dense papers. Tables are
+    reliable HTML out of OCR, so the structure itself is the check."""
+    s_open, s_close = len(_TABLE_OPEN_RE.findall(src)), len(
+        _TABLE_CLOSE_RE.findall(src)
+    )
+    o_open, o_close = len(_TABLE_OPEN_RE.findall(out)), len(
+        _TABLE_CLOSE_RE.findall(out)
+    )
+    if o_open - o_close > s_open - s_close:
+        return "table cut off (unclosed <table>)"
+    if o_open != s_open:
+        return f"tables {o_open} != source {s_open}"
+    if s_open != s_close:
+        return ""  # the source's own markup is broken: counts are all we can hold
+    s_rows = [len(_TABLE_ROW_RE.findall(t)) for t in _TABLE_BLOCK_RE.findall(src)]
+    o_rows = [len(_TABLE_ROW_RE.findall(t)) for t in _TABLE_BLOCK_RE.findall(out)]
+    if s_rows != o_rows:
+        return f"table rows {sum(o_rows)} != source {sum(s_rows)}"
+    return ""
+
+
 def _span_problem(text_src: str, text: str) -> str:
     """The per-span verdict the two-temperature loop retries on: image
-    census, numeric recall, and — since 2026-09-19 — the source script. An
-    echoed chunk (the Russian NdF3 paper came back 70 % Cyrillic on two of
-    six chunks) preserves every number and every tag, so the old checks let
-    it bank and the paper only failed at assembly, where the warmer retry
-    re-translates everything. Judged on prose (tag paths stripped)."""
+    census, table structure (2026-10-05), numeric recall, and — since
+    2026-09-19 — the source script. An echoed chunk (the Russian NdF3 paper
+    came back 70 % Cyrillic on two of six chunks) preserves every number and
+    every tag, so the old checks let it bank and the paper only failed at
+    assembly, where the warmer retry re-translates everything. Judged on
+    prose (tag paths stripped)."""
     if len(_IMG_RE.findall(text)) != len(_IMG_RE.findall(text_src)):
         return "img tags"
+    if problem := table_problem(text_src, text):
+        return problem
     if _numeric_preservation(text_src, text) < _CHUNK_MIN_NUMERIC:
         return "numeric"
     return _output_language_problem(_strip_img_tags(text))
@@ -980,12 +1019,11 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
             chunks strip to zero body tokens and score 1.0, so citation
             reformatting never churns retries. Raises RuntimeError with the
             engine's or the check's reason — the caller banks that."""
-            want_imgs = len(_IMG_RE.findall(text_src))
-            text = ""
+            text, problem, budget = "", "", out_tokens
             for temp in (temperature, 0.7):
                 result = await effects.run_inference(
                     _render_translate_prompt(text_src, hint),
-                    {"temperature": temp, "max_tokens": out_tokens},
+                    {"temperature": temp, "max_tokens": budget},
                 )
                 if getattr(result, "error", None):
                     raise RuntimeError(str(result.error))
@@ -996,8 +1034,23 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
                 # span is judged (see reinsert_missing_imgs); the retry is
                 # for what cannot be repaired — numbers and an echoed script.
                 text, _ = reinsert_missing_imgs(text_src, text)
-                if not _span_problem(text_src, text):
+                # THE SERVER SAYS WHEN IT CUT THE OUTPUT AT max_tokens, and the
+                # drain never read it: the English simply ended mid-table
+                # (2026-10-05 audit). The retry gets twice the room.
+                if getattr(result, "truncated", False):
+                    problem = "output truncated at the token budget"
+                    budget *= 2
+                    continue
+                problem = _span_problem(text_src, text)
+                if not problem:
                     break
+            # A CUT-OFF OUTPUT OR A BROKEN TABLE IS NEVER BANKED. The other
+            # span problems still bank and leave the verdict to the assembly
+            # gate; these two lose content no gate downstream can see, so the
+            # chunk is a recorded FAILURE: retried behind untried chunks, then
+            # the salvage pass, then the gap policy (source kept, flagged).
+            if problem.startswith(("output truncated", "table", "tables")):
+                raise RuntimeError(problem)
             return text
 
         def _out_budget(idx: int, text_src: str) -> int:

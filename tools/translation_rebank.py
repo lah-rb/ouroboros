@@ -24,8 +24,16 @@ Writes, per paper: the parts file (atomic replace; the old one kept under
 databank/translations/_rebank_backup/) and one full extraction record. A parts
 file touched in the last 10 minutes is skipped: the drain may be on it.
 
+  TABLE AUDIT (--audit-tables, 2026-10-05): the source did NOT change, the
+  English is short -- a chunk's output cut off mid-table, or a table dropped.
+  Finished translations re-bank onto the SAME source with a tables-only
+  judge, so exactly the units whose tables broke become the patch. Banks in
+  progress (pending translations, patches in flight) lose only their banked
+  chunks with a broken table; the drain re-translates those.
+
     .venv/bin/python tools/translation_rebank.py --finished [--dry-run]
     .venv/bin/python tools/translation_rebank.py --stale-banks [--dry-run]
+    .venv/bin/python tools/translation_rebank.py --audit-tables [--dry-run]
     .venv/bin/python tools/translation_rebank.py --keys K1 K2 [--dry-run]
 """
 
@@ -48,11 +56,18 @@ from agent.actions.scholarly_actions import (  # noqa: E402
     append_extraction_records,
     read_databank,
 )
-from agent.actions.translation_actions import chunk_markdown  # noqa: E402
+from agent.actions.translation_actions import (  # noqa: E402
+    chunk_markdown,
+    collapse_source_loops,
+    strip_table_decoration,
+    table_problem,
+)
 from agent.effects.local import LocalEffects  # noqa: E402
 from agent.translation_rebank import (  # noqa: E402
     chunks_from_plan,
+    plan_fits,
     plan_rebank,
+    tables_only,
     units_from_bank,
     units_from_translation,
 )
@@ -138,6 +153,93 @@ def rebank_finished(ws: Path, key: str, rec: dict) -> dict:
     }
 
 
+def _tables(text: str) -> str:
+    return strip_table_decoration(text)
+
+
+def rebank_tables(ws: Path, key: str, rec: dict) -> dict:
+    """FINISHED translation, SAME source: patch the units whose tables broke."""
+    md = ws / "databank" / "markdown" / f"{key}.md"
+    en = ws / str(rec.get("md_en_path") or f"databank/markdown/{key}.en.md")
+    src, en_md = _read(md), _read(en)
+    if not (src and en_md):
+        return {"key": key, "skip": "no source or no English"}
+    whole = table_problem(_tables(src), _tables(en_md))
+    if not whole:
+        return {"key": key, "skip": "tables intact"}
+    units, stats = units_from_translation(src, en_md, judge=tables_only)
+    if not units:
+        return {"key": key, "skip": stats.get("error", "no units"), "tables": whole}
+    if all(u[2] is not None for u in units):
+        return {"key": key, "skip": f"no unit to blame ({whole})", "align": stats}
+    res = plan_rebank(src, src, units)
+    if "error" in res:
+        return {"key": key, "skip": res["error"], "align": stats}
+    return {"key": key, "mode": "table_audit", "old": "same source", "src": src,
+            "align": stats, "tables": whole, **res}  # fmt: skip
+
+
+def audit_bank_tables(ws: Path, key: str, rec: dict, dry_run: bool) -> dict:
+    """A bank IN PROGRESS: drop this epoch's banked chunks whose table broke,
+    so the drain re-translates them. Chunks as the drain cuts them (the plan,
+    else chunk_markdown), judged on the cleaned chunk it translated."""
+    src = _read(ws / "databank" / "markdown" / f"{key}.md")
+    path = ws / "databank" / "translations" / f"{key}.parts.jsonl"
+    lines = _bank_lines(path)
+    if not (src and lines):
+        return {"key": key, "skip": "no source or no bank"}
+    plan = None
+    for d in lines:
+        if (
+            "plan" in d
+            and int(d.get("src_len", -1)) == len(src)
+            and plan_fits(src, d["plan"])
+        ):
+            plan = [int(x) for x in d["plan"]]
+    chunks = chunks_from_plan(src, plan) if plan else chunk_markdown(src)
+    epoch, n = _epoch(rec), len(chunks)
+    text: dict[int, str] = {}
+    for d in lines:
+        if ("idx" in d and not d.get("failed") and str(d.get("text") or "").strip()
+                and int(d.get("n", -1)) == n and int(d.get("src_len", -1)) == len(src)
+                and int(d.get("attempt", -1)) == epoch):  # fmt: skip
+            text[int(d["idx"])] = str(d["text"])
+    bad = {}
+    for i, t in text.items():
+        clean = strip_table_decoration(collapse_source_loops(chunks[i])[0])
+        if why := table_problem(clean, _tables(t)):
+            bad[i] = why
+    if not bad:
+        return {"key": key, "skip": "banked tables intact"}
+    if not dry_run:
+        bdir = path.parent / "_rebank_backup"
+        bdir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, bdir / f"{key}.{int(time.time())}.parts.jsonl")
+        raw = _read(path).splitlines()
+        keep = []
+        for x in raw:
+            try:
+                d = json.loads(x)
+            except json.JSONDecodeError:
+                keep.append(x)
+                continue
+            drop = (isinstance(d, dict) and "idx" in d and int(d["idx"]) in bad
+                    and not d.get("failed") and int(d.get("attempt", -1)) == epoch
+                    and int(d.get("n", -1)) == n)  # fmt: skip
+            if not drop:
+                keep.append(x)
+        tmp = path.with_suffix(".jsonl.tmp")
+        tmp.write_text("\n".join(keep) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+    return {
+        "key": key,
+        "mode": "bank_table_audit",
+        "dropped": bad,
+        "banked": len(text),
+        "chunks": n,
+    }
+
+
 def rebank_stale(ws: Path, key: str, rec: dict) -> dict:
     md = ws / "databank" / "markdown" / f"{key}.md"
     src = _read(md)
@@ -191,6 +293,17 @@ async def main_async(a) -> int:
         ):
             continue
         en = ws / str(rec.get("md_en_path") or f"databank/markdown/{key}.en.md")
+        if a.audit_tables:
+            bank = ws / "databank" / "translations" / f"{key}.parts.jsonl"
+            in_flight = rec.get("retranslate") or (
+                rec.get("extraction_status") == "extract_lingual"
+                and not rec.get("translated")
+            )
+            if in_flight and bank.is_file() and bank.stat().st_size:
+                todo.append(("bank_tables", key, rec))
+            elif rec.get("translated") and en.is_file():
+                todo.append(("tables", key, rec))
+            continue
         if rec.get("translated") and en.is_file() and (a.finished or a.keys):
             todo.append(("finished", key, rec))
         elif (
@@ -209,13 +322,27 @@ async def main_async(a) -> int:
             report.append({"key": key, "skip": "bank touched in the last 10 min"})
             totals["skipped"] += 1
             continue
+        if mode == "bank_tables":
+            res = audit_bank_tables(ws, key, rec, a.dry_run)
+            if "skip" not in res:
+                report.append(res)
+                totals["bank_chunks_dropped"] = totals.get(
+                    "bank_chunks_dropped", 0
+                ) + len(res["dropped"])
+            continue
         res = (
             rebank_finished(ws, key, rec)
             if mode == "finished"
-            else rebank_stale(ws, key, rec)
+            else (
+                rebank_tables(ws, key, rec)
+                if mode == "tables"
+                else rebank_stale(ws, key, rec)
+            )
         )
         if "skip" in res:
-            if not res["skip"].startswith(("source unchanged", "bank already valid")):
+            if not res["skip"].startswith(
+                ("source unchanged", "bank already valid", "tables intact")
+            ):
                 report.append(res)
                 totals["skipped"] += 1
             continue
@@ -246,7 +373,7 @@ async def main_async(a) -> int:
         totals["src_chars"] = totals.get("src_chars", 0) + len(src)
         if a.dry_run:
             continue
-        if mode == "finished":
+        if mode in ("finished", "tables"):
             epoch = _epoch(rec) + 1
             _write_bank(ws, key, src, plan, parts, epoch)
             ext = dict(rec)
@@ -284,10 +411,15 @@ def main() -> int:
     ap.add_argument("--keys", nargs="*", default=None)
     ap.add_argument("--finished", action="store_true", help="finished translations")
     ap.add_argument("--stale-banks", action="store_true", help="pending papers")
+    ap.add_argument(
+        "--audit-tables",
+        action="store_true",
+        help="same-source patches for translations whose tables broke",
+    )
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
-    if not (a.keys or a.finished or a.stale_banks):
-        ap.error("say which: --finished, --stale-banks or --keys")
+    if not (a.keys or a.finished or a.stale_banks or a.audit_tables):
+        ap.error("say which: --finished, --stale-banks, --audit-tables or --keys")
     return asyncio.run(main_async(a))
 
 

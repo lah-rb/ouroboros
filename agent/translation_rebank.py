@@ -390,11 +390,26 @@ def plan_rebank(
     }
 
 
-def units_from_translation(old_src: str, en_md: str) -> tuple[list, dict]:
+def tables_only(src: str, en: str, *, in_references: bool = False) -> str:
+    """A unit judge for the table audit: distrust a unit only for a broken
+    table (translation_actions.table_problem), nothing else."""
+    from agent.actions.translation_actions import strip_table_decoration, table_problem
+
+    return table_problem(strip_table_decoration(src), strip_table_decoration(en))
+
+
+def units_from_translation(
+    old_src: str, en_md: str, *, judge=None
+) -> tuple[list, dict]:
     """Units of a FINISHED translation: English segments aligned onto runs of
     old-source pages, grouped into units the alignment vouches for
     (group_runs), each carried only if its length is plausible and it passes
-    the span check against its own source (unit_problem)."""
+    the span check against its own source (unit_problem).
+
+    ``judge`` replaces both trust tests (length ratio and unit_problem) with
+    one ``judge(src, en, in_references=...) -> reason`` -- the table audit
+    passes ``tables_only`` so a re-bank onto the SAME source re-translates
+    exactly the units whose tables broke (2026-10-05)."""
     geo = _Pages(old_src)
     pages, segs = geo.pages, en_md.split(PAGE_SEP)
     runs = align_pages(pages, segs)
@@ -413,14 +428,13 @@ def units_from_translation(old_src: str, en_md: str) -> tuple[list, dict]:
         if a > 0:
             en = SEP_BLOCK + BLOCK_SEP + en  # the unit owns the separator before it
         r = (_size(en) + 50) / ((_size(src_text) + 50) * ratio)
+        in_refs = any(bs <= start and end <= be for bs, be in bib)
         why = ""
-        if not (UNIT_RATIO_BAND[0] <= r <= UNIT_RATIO_BAND[1]):
+        if judge is not None:
+            why = judge(src_text, en, in_references=in_refs)
+        elif not (UNIT_RATIO_BAND[0] <= r <= UNIT_RATIO_BAND[1]):
             why = "length ratio"
-        elif problem := unit_problem(
-            src_text,
-            en,
-            in_references=any(bs <= start and end <= be for bs, be in bib),
-        ):
+        elif problem := unit_problem(src_text, en, in_references=in_refs):
             why = problem
         stats["units"] += 1
         stats["merged_stretches"] += gk - gi > 1
