@@ -737,22 +737,27 @@ class LlamaCppBackend(BaseBackend):
             # binding's prefix-match restore, and draft models are skipped on
             # hybrids. Turn rollback uses its own session-owned checkpoint
             # (inference/turn_checkpoint.py), taken exactly where it is needed.
-            ctx_checkpoints=_FORK_CTX_CHECKPOINTS,
+            # ONE source for the value (_ctx_checkpoints): the 2026-10-04 merge
+            # kept this default AND the config knob's **kwargs, so every config
+            # that set the knob (all three 3060 text configs) died in Llama()
+            # with "got multiple values for keyword argument" and the box could
+            # swap to nothing but paddle.
+            ctx_checkpoints=self._ctx_checkpoints(),
             # RoPE/YaRN overrides — omitted entirely unless a config sets them,
             # so the default path is byte-identical to before this existed.
             **self._rope_kwargs(),
-            **self._checkpoint_kwargs(),
         )
 
-    def _checkpoint_kwargs(self) -> dict:
-        """``ctx_checkpoints`` for the binding's hybrid checkpoint cache, only
-        when a config sets it (see core/config.py). Unset passes nothing, so
-        every config that does not ask keeps the binding's default."""
+    def _ctx_checkpoints(self) -> int:
+        """The binding's hybrid checkpoint FIFO depth: the config's
+        ``ctx_checkpoints`` when set (core/config.py; the 3060 configs set 0
+        for the 10 GB VM's host RAM), else _FORK_CTX_CHECKPOINTS (0 —
+        nothing here reads them)."""
         n = getattr(self.config.model, "ctx_checkpoints", None)
         if n is None:
-            return {}
+            return _FORK_CTX_CHECKPOINTS
         log.info("🧷 hybrid context checkpoints: %d (config)", int(n))
-        return {"ctx_checkpoints": int(n)}
+        return int(n)
 
     # RoPE/YaRN params llama.cpp accepts. Each maps a config field of the same
     # name to the Llama() kwarg; unset (None) means "don't pass it", which
