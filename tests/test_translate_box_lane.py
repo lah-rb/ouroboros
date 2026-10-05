@@ -54,3 +54,22 @@ def test_only_the_translate_profile_turns_the_box_lane_on():
     assert PROFILES["translate"]["env"]["OUROBOROS_BOX_TRANSLATE_LANES"] == "1"
     for other in ("ocr", "repack"):
         assert PROFILES[other]["env"]["OUROBOROS_BOX_TRANSLATE_LANES"] == "0"
+
+
+def test_the_ocr_switch_waits_for_two_quiet_polls(monkeypatch):
+    """--wait-translate-drained: the box leaves translation only when the
+    drain's own selector finds nothing owed twice running."""
+    import tools.transition_3060 as t
+
+    answers = iter(["paper-a", "", "paper-b", "", ""])
+    calls = []
+
+    async def owed():
+        calls.append(1)
+        return next(answers)
+
+    monkeypatch.setattr(t, "translate_owed", owed)
+    monkeypatch.setattr(t.time, "sleep", lambda s: None)
+    monkeypatch.setattr(t, "log", lambda m: None)
+    t.wait_translate_drained(poll_s=0)
+    assert len(calls) == 5  # a lone quiet poll between two owed ones resets

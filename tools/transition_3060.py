@@ -18,6 +18,8 @@ here (operator ruling 2026-10-01: schedule the swap; it falls late at night).
 
 --wait-ocr-drained polls until nothing is pending OCR (the agent's own
 _extraction_pending) and no OCR tool runs for the open workspace.
+--wait-translate-drained polls the translate drain's own selector until it finds
+nothing owed twice running (the translate profile's box lane has run dry).
 --wait-repack-idle polls the newest mission log until the repack lane has
 logged REPACK_LANE_IDLE three rounds running (no pack owed, no missed window
 owed that it may take), so the box returns to OCR when the lane runs dry.
@@ -264,6 +266,32 @@ def wait_ocr_drained(poll_s: int = 300) -> None:
         time.sleep(poll_s)
 
 
+async def translate_owed() -> str:
+    """The paper the translate drain would pick next, or "" when none is owed
+    (no armed patch, no accepted lingual paper waiting) -- the drain's own
+    selector, so this agrees with the lanes by construction."""
+    from agent.actions.scholarly_actions import read_databank
+    from agent.actions.translation_actions import select_translation_paper
+    from agent.effects.local import LocalEffects
+
+    bank = await read_databank(LocalEffects(WORKDIR))
+    return select_translation_paper(bank) or ""
+
+
+def wait_translate_drained(poll_s: int = 300) -> None:
+    """Until the translate selector finds nothing twice running. A patch in
+    flight stays armed (retranslate) until it books or ends, so an empty
+    selector means the box's lane has nothing left to take."""
+    quiet = 0
+    while True:
+        nxt = asyncio.run(translate_owed())
+        quiet = quiet + 1 if not nxt else 0
+        log(f"translate owed next: {nxt[:60] or '-'} (quiet polls {quiet}/2)")
+        if quiet >= 2:
+            return
+        time.sleep(poll_s)
+
+
 def wait_repack_idle(poll_s: int = 600, rounds: int = 3) -> None:
     from agent.actions.curation_actions import REPACK_LANE_IDLE
 
@@ -364,6 +392,11 @@ def main() -> int:
     ap.add_argument("--bench-triage", action="store_true")
     ap.add_argument("--wait-repack-idle", action="store_true")
     ap.add_argument(
+        "--wait-translate-drained",
+        action="store_true",
+        help="wait until no translation or patch is owed (the box's translate lane is idle)",
+    )
+    ap.add_argument(
         "--triage-pass",
         metavar="MODEL",
         default="",
@@ -381,6 +414,8 @@ def main() -> int:
         wait_ocr_drained()
     if a.wait_repack_idle:
         wait_repack_idle()
+    if a.wait_translate_drained:
+        wait_translate_drained()
     stop_mission()
     if a.triage_pass and a.profile == "ocr":
         triage_pass(a.triage_pass)
