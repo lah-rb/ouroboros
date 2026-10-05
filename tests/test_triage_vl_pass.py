@@ -173,3 +173,52 @@ async def test_a_dry_run_books_nothing(monkeypatch):
     counts = await pt.run_triage_pass(fx, model="m", dry_run=True)
     assert counts["judged"] == 1 and counts["booked"] == 0
     assert "databank/extraction.jsonl" not in fx.written_files
+
+
+@pytest.mark.asyncio
+async def test_the_pass_rescreens_the_old_lanes_off_topic_removals(monkeypatch):
+    """The paddle -> muse lane's "is it geological?" rule was narrower than the
+    charter; its removals are re-judged on the topic question, the kept ones
+    return to the OCR queue, and a re-judged paper is never re-screened."""
+    base = {"access_status": "oa_pdf", "pdf_path": "pdfs/x.pdf"}
+    old = {"extraction_status": "extract_off_topic", "content_bin": "off_topic",
+           "content_priority": 2, "failure_reason": "first page is not geological"}  # fmt: skip
+    records = [
+        {**base, "paper_key": "pending"},
+        {**base, **old, "paper_key": "pigment"},
+        {**base, **old, "paper_key": "cows"},
+        {**base, **old, "paper_key": "rejudged", "content_judge": "gemma"},
+    ]
+
+    async def fake_vl(effects, key, pdf, *, model, charter):
+        if key == "cows":
+            return {"verdict": "off_topic", "bin": "off_topic", "priority": 2,
+                    "reason": "page-one fit judge (m): no -- cattle", "judge": model}  # fmt: skip
+        return {"verdict": "ok", "bin": "raman", "priority": 0, "reason": "",
+                "judge": model}  # fmt: skip
+
+    monkeypatch.setattr(pt, "triage_page_vl", fake_vl)
+    fx = MockEffects(
+        files=_bank(records), mission=types.SimpleNamespace(objective="minerals")
+    )
+    counts = await pt.run_triage_pass(fx, model="m")
+    assert counts["candidates"] == 1 and counts["rescreen"] == 2
+    assert counts["rescued"] == 1 and counts["booked"] == 3
+    bank = await read_databank(fx)
+    assert bank["pigment"]["extraction_status"] == ""  # back on the OCR queue
+    assert bank["pigment"]["failure_reason"] == ""
+    assert bank["pigment"]["content_bin"] == "raman"
+    assert bank["cows"]["extraction_status"] == "extract_off_topic"
+    assert bank["cows"]["failure_reason"].endswith("cattle")
+    assert bank["cows"]["content_judge"] == "m"
+    assert bank["rejudged"]["failure_reason"] == "first page is not geological"
+    # a second pass finds nothing left to re-screen
+    again = await pt.run_triage_pass(fx, model="m")
+    assert again["rescreen"] == 0 and again["candidates"] == 0
+    # and --no-rescreen leaves the off-topic queue alone
+    fx2 = MockEffects(
+        files=_bank(records), mission=types.SimpleNamespace(objective="minerals")
+    )
+    assert (await pt.run_triage_pass(fx2, model="m", rescreen_off_topic=False))[
+        "rescreen"
+    ] == 0

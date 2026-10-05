@@ -12,10 +12,12 @@ while the mission is stopped, before the box returns to paddle.
 
 Judges every paper still waiting for OCR that has no REAL verdict (a non-empty
 content_bin; a bare content_priority was a failed read), except supplements and
-the preapproved shelves. A confident FIT "no" moves the paper to
-extract_off_topic -- the review queue, clearable by hand -- with the judge's
-reason; anything else keeps its place, binned and prioritised. The box must
-already serve --model (swap it first).
+the preapproved shelves; then re-judges the old paddle -> muse lane's off-topic
+removals (its "is it geological?" rule was narrower than the charter) and sends
+every one the topic screen keeps back to the OCR queue. A confident FIT "no"
+moves the paper to extract_off_topic -- the review queue, clearable by hand --
+with the judge's reason; anything else keeps its place, binned and
+prioritised. The box must already serve --model (swap it first).
 """
 
 from __future__ import annotations
@@ -49,6 +51,7 @@ async def main_async(a) -> dict:
         limit=a.limit,
         deadline_s=a.max_minutes * 60,
         dry_run=a.dry_run,
+        rescreen_off_topic=not a.no_rescreen,
     )
 
 
@@ -62,6 +65,11 @@ def main() -> int:
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--max-minutes", type=float, default=0.0)
     ap.add_argument("--dry-run", action="store_true", help="judge, book nothing")
+    ap.add_argument(
+        "--no-rescreen",
+        action="store_true",
+        help="skip re-judging the old lane's off-topic removals",
+    )
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     for noisy in ("httpx", "httpcore"):

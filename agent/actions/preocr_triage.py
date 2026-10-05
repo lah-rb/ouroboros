@@ -370,13 +370,17 @@ async def triage_one(effects, paper_key: str, pdf_rel: str) -> dict:
 # its reasoning into the answer until the 2026-10-02 reasoning channel, and a
 # vision request that names no level now gets the content channel raw.
 
-_VL_PROMPT = """You are screening scientific papers for a research corpus. This is what the corpus collects, in its curator's words:
+_VL_PROMPT = """You are doing a quick TOPIC screen of scientific papers before they are processed for a research corpus. This is what the corpus collects, in its curator's words:
 
 <charter>
 {charter}
 </charter>
 
-The image is the FIRST PAGE of one paper. Judge from this page alone whether a careful curator applying the charter above would ACCEPT this paper into the corpus.
+The image is the FIRST PAGE of one paper, in any language. This is NOT the acceptance decision: a curator reads every paper that passes in full and judges its data then. So ignore the charter's requirements about measured spectra, tables and evidence -- one page cannot show them. Judge only whether the paper's TOPIC is reasonably close to what the corpus collects: its techniques, its kinds of material, or the foundations it names. A paper on such a subject is on topic whether it is experimental, computational, theoretical, a review, a method or a software paper, and whether or not this page shows data.
+
+FIT yes: plausibly on topic.
+FIT no: clearly about something else -- another field, or a subject none of the charter's techniques, materials or foundations touch.
+FIT unclear: you cannot tell from this page.
 
 Answer in exactly four lines:
 FIT: yes | no | unclear
@@ -527,6 +531,18 @@ def verdict_row(rec: dict, key: str, v: dict) -> dict | None:
     return row
 
 
+def old_lane_off_topic(rec: dict) -> bool:
+    """Removed by the paddle -> muse lane ("first page is not geological"):
+    off-topic with no `content_judge`. That rule was narrower than the
+    charter -- it said no for polymers, dyes and biological material, and
+    any technique outside six named ones counted as "other" (UV-vis band
+    gaps, luminescence, chemometrics) -- so its 439 removals are re-screened
+    on the topic question (operator, 2026-10-05)."""
+    return rec.get("extraction_status") == "extract_off_topic" and not rec.get(
+        "content_judge"
+    )
+
+
 async def run_triage_pass(
     effects,
     *,
@@ -535,8 +551,11 @@ async def run_triage_pass(
     deadline_s: float = 0.0,
     dry_run: bool = False,
     book_every: int = 10,
+    rescreen_off_topic: bool = True,
 ) -> dict:
-    """Judge every paper WAITING FOR OCR that has no real verdict, on `model`.
+    """Judge every paper WAITING FOR OCR that has no real verdict, on `model`;
+    then (`rescreen_off_topic`) re-judge the old lane's off-topic removals,
+    returning every one the topic screen keeps to the OCR queue.
 
     Sequential (the box serves one request at a time). Books in batches of
     `book_every` against a FRESH read of the databank, re-checking that each
@@ -553,8 +572,9 @@ async def run_triage_pass(
     )
 
     t0 = time.monotonic()
-    counts = {"candidates": 0, "judged": 0, "kept": 0, "off_topic": 0,
-              "unknown": 0, "corrupt": 0, "exempt": 0, "booked": 0}  # fmt: skip
+    counts = {"candidates": 0, "rescreen": 0, "judged": 0, "kept": 0,
+              "off_topic": 0, "rescued": 0, "unknown": 0, "corrupt": 0,
+              "exempt": 0, "booked": 0}  # fmt: skip
     bank = await read_databank(effects)
     todo = []
     for key in sorted(bank):
@@ -567,6 +587,17 @@ async def run_triage_pass(
         if rec.get("pdf_path"):
             todo.append(key)
     counts["candidates"] = len(todo)
+    rescreen = set()
+    if rescreen_off_topic:
+        rescreen = {
+            k
+            for k in sorted(bank)
+            if old_lane_off_topic(bank[k])
+            and bank[k].get("pdf_path")
+            and not triage_exempt(bank[k])
+        }
+        counts["rescreen"] = len(rescreen)
+        todo += sorted(rescreen)  # after the papers about to be OCR'd
     if limit:
         todo = todo[:limit]
     mission = await effects.load_mission()
@@ -584,9 +615,19 @@ async def run_triage_pass(
         rows = []
         for key, v in pending.items():
             rec = fresh.get(key) or {}
-            if not _extraction_pending(rec):
-                continue  # OCR'd or settled meanwhile: the verdict is moot
-            row = verdict_row(rec, key, v)
+            if key in rescreen:
+                if not old_lane_off_topic(rec):
+                    continue  # cleared or re-judged meanwhile
+                row = verdict_row(rec, key, v)
+                if row and v.get("verdict") == "ok":
+                    # back to the OCR queue ("" is pending, as the failed-pile
+                    # requeue used); the old lane's reason goes with it
+                    row["extraction_status"] = ""
+                    row["failure_reason"] = ""
+            else:
+                if not _extraction_pending(rec):
+                    continue  # OCR'd or settled meanwhile: the verdict is moot
+                row = verdict_row(rec, key, v)
             if row:
                 rows.append(row)
         if rows:
@@ -603,6 +644,8 @@ async def run_triage_pass(
         )
         counts["judged"] += 1
         verdict = v.get("verdict")
+        if key in rescreen and verdict == "ok":
+            counts["rescued"] += 1  # judged back onto the OCR queue
         if verdict == "off_topic":
             counts["off_topic"] += 1
         elif verdict in ("unknown", "corrupt"):

@@ -159,6 +159,14 @@ async def run(arm: str, concurrency: int) -> None:
     lock = asyncio.Lock()
     vl = arm.endswith("_vl")
     if vl:
+        # Hand-labelled extras for the TOPIC screen (2026-10-05): papers the
+        # curator never saw because the old triage removed them, labelled by
+        # eye -- clear_off (another field entirely), on_topic_hand (on topic,
+        # wrongly removed), borderline. Curator labels alone cannot score a
+        # topic screen: most "denied" papers are on topic but thin on data.
+        extra = os.path.join(OUT, "items_vl_extra.json")
+        if os.path.exists(extra):
+            items = items + json.load(open(extra))
         from agent.actions import preocr_triage as pt
         from agent.actions.scholarly_actions import read_databank
 
@@ -229,6 +237,10 @@ def report() -> None:
             f"| DENIED caught {share(den, 'no'):.0%} (unclear {share(den, 'unclear'):.0%}) "
             f"| unparsed {share(list(rows.values()), 'unparsed'):.0%} | median {secs[len(secs) // 2] if secs else 0}s"
         )
+        for label in sorted({r["label"] for r in rows.values()} - {"accepted", "denied"}):
+            rs = [r for r in rows.values() if r["label"] == label]
+            print(f"{'':<12} {label}: n={len(rs)} no {share(rs, 'no'):.0%} "
+                  f"unclear {share(rs, 'unclear'):.0%} yes {share(rs, 'yes'):.0%}")  # fmt: skip
 
 
 def main() -> None:
