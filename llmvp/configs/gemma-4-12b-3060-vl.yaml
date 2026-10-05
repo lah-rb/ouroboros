@@ -1,0 +1,33 @@
+# Gemma 4 12B on the 3060 WITH its vision projector — the box's page-one
+# triage reader, and a candidate to replace gemma-4-12b-3060 for the whole
+# gemma phase if repack still fits beside it.
+#
+# WHY (operator, 2026-10-04). Pre-OCR triage read page one with paddle, a
+# region recognizer driven off its lab prompts by a whole-page "transcribe"
+# request, and handed the text to muse. Ruling: triage on the 3060 is gemma's
+# (or qwen3.5-9b's), reading the page IMAGE in one call — single-page VL. The
+# box holds gemma only while the OCR lanes are off, so the triage runs as a
+# pass over pending-OCR papers before the box returns to paddle
+# (tools/triage_pass.py, tools/transition_3060.py `to ocr`).
+#
+# ── MEMORY ──────────────────────────────────────────────────────────
+# The projector is 175 MB (q4_0, google/gemma-4-12B-it-qat-q4_0-gguf,
+# mmproj-gemma-4-12b-it-qat-q4_0.gguf, sha256 cb018338a753...). Vision runs
+# in a PRIVATE single-seq context of vision_n_ctx beside the text context:
+# its sliding layers cost the same fixed ~480 MiB as the text context's, its
+# global layers 16 KB/token. Base config: ~8.4 GB (weights 6,638 MiB + KV
+# 1,248 + compute 527) + the layout server's 0.8 GB. Estimated here: +0.2 GB
+# projector, ~+0.6 GB vision KV, +compute -> ~10.5 of 12 GB. ESTIMATED, not
+# measured: the first load on the box replaces this line (nvidia-smi).
+#
+# A page at 160 dpi + the mission charter (~0.9k tokens) + a short verdict
+# fits 8,192 with room; vision requests ask for no reasoning level, so the
+# server forces the content channel (thinking off) and the verdict is raw.
+extends: gemma-4-12b-3060
+model:
+  name: gemma-4-12b-3060-vl
+  mmproj_path: /home/lah-rb/models/gemma-4-12b-it-qat/mmproj-gemma-4-12b-it-qat-q4_0.gguf
+  vision_n_ctx: 8192
+  vision_pool_size: 1
+  vision_projector_gpu: true
+  vision_projector_device: "CUDA0"

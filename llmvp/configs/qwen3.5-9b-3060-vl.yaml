@@ -1,0 +1,26 @@
+# Qwen 3.5 9B on the 3060 WITH its vision projector — the second candidate
+# page-one triage reader (operator, 2026-10-04: triage on the 3060 is gemma's
+# or qwen3.5-9b's, single-page VL, never paddle's). See gemma-4-12b-3060-vl
+# for the pass this serves.
+#
+# ── MEMORY ──────────────────────────────────────────────────────────
+# mmproj-F16.gguf from unsloth/Qwen3.5-9B-GGUF (918 MB, sha256
+# f70dc3509053...). With the base's 49,152-token text context the card would
+# hold 6.7 GB weights + 1.5 GiB KV + compute + 0.9 GB projector + the vision
+# context + the layout server's 0.8 GB — too close to 12 GB for a model
+# whose job here is one image and a verdict. So the text context drops to
+# 16,384 (0.5 GiB): this variant is the TRIAGE config, not a translate or
+# pack one. If it wins triage AND a lane, size a combined config by
+# measurement, not by this estimate.
+#
+# Thinking stays OFF (the base); vision requests ask for no reasoning level,
+# so the verdict comes back raw on the content channel.
+extends: qwen3.5-9b-3060
+model:
+  name: qwen3.5-9b-3060-vl
+  n_ctx: 16384
+  mmproj_path: /home/lah-rb/models/unsloth/Qwen3.5-9B-GGUF/mmproj-F16.gguf
+  vision_n_ctx: 8192
+  vision_pool_size: 1
+  vision_projector_gpu: true
+  vision_projector_device: "CUDA0"

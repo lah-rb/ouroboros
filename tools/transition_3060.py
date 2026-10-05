@@ -8,7 +8,7 @@ request asking a gemma box to load paddle, orphaned tool processes), so it lives
 here (operator ruling 2026-10-01: schedule the swap; it falls late at night).
 
     tools/transition_3060.py to repack [--wait-ocr-drained] [--bench-triage]
-    tools/transition_3060.py to ocr [--wait-repack-idle]
+    tools/transition_3060.py to ocr [--wait-repack-idle] [--triage-pass MODEL]
     tools/transition_3060.py to repack --quiet-local   (free this box's GPUs)
 
   repack: box -> gemma-4-12b-3060; mission lanes: ocr OFF, repack_r1 ON
@@ -22,6 +22,11 @@ owed that it may take), so the box returns to OCR when the lane runs dry.
 --bench-triage runs dev/bench_triage_judge.py's gemma arm on the idle box
 BETWEEN the swap and the repack lane's start (operator ruling: bench it in the
 OCR -> packing transition); the mission's muse lanes keep running meanwhile.
+--triage-pass MODEL (to ocr) judges every paper waiting for OCR from its page-one
+image on the box's VL model (tools/triage_pass.py) while the mission is stopped,
+before the box swaps to paddle (operator ruling 2026-10-04: triage on the 3060 is
+gemma's or qwen3.5-9b's, never paddle's). A failed swap or pass is logged and
+the transition carries on to OCR.
 
 The box is driven over its GraphQL API (swapModel), so no SSH is needed; a
 swap persists the box's active_config.txt, so a reboot agrees with it. If the
@@ -288,6 +293,46 @@ def swap_box(model: str) -> bool:
     return bool(out.get("ok")) and active == model
 
 
+def canary(model: str) -> bool:
+    """A freshly swapped LLMVP reports no capacity until its first request
+    (the idle-server deadlock); one short completion also proves it serves."""
+    q = (
+        'query { completion(request: {prompt: "Reply with the word ready.", '
+        f'maxTokens: 400, model: "{model}"}}) {{ text }} }}'
+    )
+    try:
+        res = gql(q, timeout=300)
+    except Exception as e:  # noqa: BLE001
+        log(f"canary {model}: {e}")
+        return False
+    text = ((res.get("data") or {}).get("completion") or {}).get("text")
+    log(f"canary {model}: {str(text)[:60]!r} errors={res.get('errors')}")
+    return text is not None and not res.get("errors")
+
+
+#: Wall-clock cap on a transition's triage pass: page one takes seconds, and
+#: a slow pass must not hold OCR back for long.
+TRIAGE_PASS_MINUTES = 90
+
+
+def triage_pass(model: str) -> None:
+    """Swap the box to `model` and judge the papers waiting for OCR. The
+    mission must be stopped (the pass rewrites whole sidecar records)."""
+    if not (swap_box(model) and canary(model)):
+        log(f"triage pass SKIPPED: the box did not come up on {model}")
+        return
+    log(f"triage pass on {model} (cap {TRIAGE_PASS_MINUTES} min)")
+    try:
+        rc = subprocess.run(
+            [PY, "-u", "tools/triage_pass.py", "--model", model,
+             "--max-minutes", str(TRIAGE_PASS_MINUTES)],
+            cwd=REPO, timeout=(TRIAGE_PASS_MINUTES + 15) * 60,
+        ).returncode  # fmt: skip
+    except subprocess.TimeoutExpired:
+        rc = -9
+    log(f"triage pass done (rc {rc})")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("to", choices=("to",))
@@ -295,6 +340,12 @@ def main() -> int:
     ap.add_argument("--wait-ocr-drained", action="store_true")
     ap.add_argument("--bench-triage", action="store_true")
     ap.add_argument("--wait-repack-idle", action="store_true")
+    ap.add_argument(
+        "--triage-pass",
+        metavar="MODEL",
+        default="",
+        help="to ocr: judge the OCR queue's page ones on this box VL model first",
+    )
     ap.add_argument(
         "--quiet-local",
         action="store_true",
@@ -308,6 +359,8 @@ def main() -> int:
     if a.wait_repack_idle:
         wait_repack_idle()
     stop_mission()
+    if a.triage_pass and a.profile == "ocr":
+        triage_pass(a.triage_pass)
     if not swap_box(target["model"]):
         log(f"SWAP FAILED -- restarting the mission on '{back}' as it was")
         start_mission(back)

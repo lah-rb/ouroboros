@@ -47,6 +47,11 @@ DOMAINS = {
     "gemma": "triage_gemma",
     "qwen35": "triage_qwen35",
     "qwen35_think": "triage_qwen35_think",
+    # SINGLE-PAGE VL arms (operator, 2026-10-04): the page-one IMAGE through
+    # the production reader, preocr_triage.triage_page_vl -- its prompt adds
+    # TYPE/TECHNIQUE lines to this bench's FIT question. Books nothing.
+    "gemma_vl": "triage_gemma_vl",
+    "qwen35_vl": "triage_qwen35_vl",
 }
 _BOX = "http://192.168.1.76:8008/graphql"
 #: The 3060 serves one config at a time: swap it to the arm's model first.
@@ -55,6 +60,8 @@ ROUTES = {
     "triage_gemma": {"endpoint": _BOX, "model": "gemma-4-12b-3060"},
     "triage_qwen35": {"endpoint": _BOX, "model": "qwen3.5-9b-3060"},
     "triage_qwen35_think": {"endpoint": _BOX, "model": "qwen3.5-9b-3060-think"},
+    "triage_gemma_vl": {"endpoint": _BOX, "model": "gemma-4-12b-3060-vl"},
+    "triage_qwen35_vl": {"endpoint": _BOX, "model": "qwen3.5-9b-3060-vl"},
 }
 
 PROMPT = """You are screening scientific papers for a research corpus. This is what the corpus collects, in its curator's words:
@@ -150,13 +157,42 @@ async def run(arm: str, concurrency: int) -> None:
         done = {json.loads(line)["key"] for line in open(out_path) if line.strip()}
     sem = asyncio.Semaphore(concurrency)
     lock = asyncio.Lock()
+    vl = arm.endswith("_vl")
+    if vl:
+        from agent.actions import preocr_triage as pt
+        from agent.actions.scholarly_actions import read_databank
+
+        bank = await read_databank(parent)
+        model = ROUTES[DOMAINS[arm]]["model"]
+
+    async def one_vl(item):
+        pdf = (bank.get(item["key"]) or {}).get("pdf_path")
+        if not pdf:
+            return
+        async with sem:
+            t0 = time.time()
+            v = await pt.triage_page_vl(
+                fx, item["key"], pdf, model=model, charter=charter
+            )
+            row = {"key": item["key"], "label": item["label"],
+                   "verdict": v.get("fit") or "unparsed", "text": v.get("text", ""),
+                   "error": v["reason"] if v.get("verdict") in ("unknown", "corrupt") else None,
+                   "bin": v.get("bin"), "seconds": round(time.time() - t0, 1)}  # fmt: skip
+            async with lock:
+                with open(out_path, "a", encoding="utf-8") as fh:
+                    fh.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     async def one(item):
+        if vl:
+            return await one_vl(item)
         async with sem:
             t0 = time.time()
             r = await fx.run_inference(
                 PROMPT.format(charter=charter, head=item["head"]),
-                {"max_tokens": int(os.environ.get("BENCH_MAX_TOKENS", "400")), "temperature": 0.0},
+                {
+                    "max_tokens": int(os.environ.get("BENCH_MAX_TOKENS", "400")),
+                    "temperature": 0.0,
+                },
             )
             row = {"key": item["key"], "label": item["label"], "verdict": _verdict(r.text),
                    "text": (r.text or "")[:400], "error": r.error,

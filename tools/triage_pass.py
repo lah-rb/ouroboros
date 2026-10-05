@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Judge the papers waiting for OCR from their first page, on the 3060's VLM.
+
+Operator ruling (2026-10-04): triage on the 3060 is gemma's or qwen3.5-9b's,
+reading the page-one IMAGE against the corpus charter -- never paddle's. The
+box holds that model only while the OCR lanes are off, so the triage is this
+pass, run at the `to ocr` transition (tools/transition_3060.py --triage-pass)
+while the mission is stopped, before the box returns to paddle.
+
+    .venv/bin/python tools/triage_pass.py --model gemma-4-12b-3060-vl
+    .venv/bin/python tools/triage_pass.py --model qwen3.5-9b-3060-vl --limit 5 --dry-run
+
+Judges every paper still waiting for OCR that has no REAL verdict (a non-empty
+content_bin; a bare content_priority was a failed read), except supplements and
+the preapproved shelves. A confident FIT "no" moves the paper to
+extract_off_topic -- the review queue, clearable by hand -- with the judge's
+reason; anything else keeps its place, binned and prioritised. The box must
+already serve --model (swap it first).
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from agent.actions import preocr_triage as pt  # noqa: E402
+from agent.effects.child import ChildEffects  # noqa: E402
+from agent.effects.local import LocalEffects  # noqa: E402
+
+BOX = "http://192.168.1.76:8008/graphql"
+
+
+async def main_async(a) -> dict:
+    wd = os.path.expanduser(a.working_dir)
+    cfg = json.load(open(os.path.join(wd, ".agent", "mission.json")))["config"]
+    domains = dict(cfg.get("llmvp_domains") or {})
+    domains["triage"] = {"endpoint": a.endpoint, "model": a.model}
+    parent = LocalEffects(wd, llmvp_domains=domains)
+    fx = ChildEffects(parent, branch="triage_pass", inference_domain="triage")
+    return await pt.run_triage_pass(
+        fx,
+        model=a.model,
+        limit=a.limit,
+        deadline_s=a.max_minutes * 60,
+        dry_run=a.dry_run,
+    )
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument("--model", required=True, help="the box's VL config name")
+    ap.add_argument("--endpoint", default=BOX)
+    ap.add_argument("--working-dir", default="~/corpora/ouroboros-spectra")
+    ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--max-minutes", type=float, default=0.0)
+    ap.add_argument("--dry-run", action="store_true", help="judge, book nothing")
+    a = ap.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    for noisy in ("httpx", "httpcore"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+    counts = asyncio.run(main_async(a))
+    print(json.dumps(counts))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

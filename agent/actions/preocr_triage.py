@@ -352,3 +352,268 @@ async def triage_one(effects, paper_key: str, pdf_rel: str) -> dict:
             f" -> priority {prio}"
         ),
     }
+
+
+# ── SINGLE-PAGE VL TRIAGE (operator ruling, 2026-10-04) ──────────────────
+#
+# The page read above is a whole-page paddle transcription, and paddle is a
+# region recognizer driven off its lab prompts by that request -- not a
+# general reader. Ruling: triage on the 3060 is gemma's (or qwen3.5-9b's),
+# reading the page IMAGE in one call against the corpus charter, the judge
+# dev/bench_triage_judge.py measured (gemma: 97% of accepted papers kept, 50%
+# of denied caught, ~3 s, on the text of the opening). The box holds that
+# model only while the OCR lanes are off, so this runs as a PASS over the
+# papers waiting for OCR (run_triage_pass; tools/triage_pass.py), before the
+# box returns to paddle -- not inside an OCR round.
+#
+# The old reasons against one vision call are gone: muse's vision path leaked
+# its reasoning into the answer until the 2026-10-02 reasoning channel, and a
+# vision request that names no level now gets the content channel raw.
+
+_VL_PROMPT = """You are screening scientific papers for a research corpus. This is what the corpus collects, in its curator's words:
+
+<charter>
+{charter}
+</charter>
+
+The image is the FIRST PAGE of one paper. Judge from this page alone whether a careful curator applying the charter above would ACCEPT this paper into the corpus.
+
+Answer in exactly four lines:
+FIT: yes | no | unclear
+TYPE: research | review | unclear
+TECHNIQUE: raman | ftir | libs | xrd | reflectance | xrf | other | none
+REASON: one sentence"""
+
+_VL_LINE = re.compile(r"^\W*(FIT|TYPE|TECHNIQUE|REASON)\W*:\s*(.+?)\s*$", re.I | re.M)
+_VL_VALID = {"fit": {"yes", "no", "unclear"}, **_VALID}
+
+
+def parse_fit(text: str) -> dict:
+    """FIT / TYPE / TECHNIQUE / REASON off the reply, LAST occurrence wins.
+    A line carrying "|" is the template echoed back ("FIT: yes | no |
+    unclear"), whose first word would otherwise read as a "yes"."""
+    out: dict[str, str] = {}
+    for key, raw in _VL_LINE.findall(text or ""):
+        key = key.lower()
+        if "|" in raw:
+            continue
+        if key == "reason":
+            out["reason"] = raw.strip().strip("*` ").strip()[:200]
+            continue
+        words = re.findall(r"[a-z]+", raw.lower())
+        val = words[0] if words else ""
+        if val in _VL_VALID[key]:
+            out[key] = val
+    return out
+
+
+def has_content_verdict(rec: dict) -> bool:
+    """A REAL triage verdict is a non-empty `content_bin`. `content_priority`
+    alone is not one: the lane booked priority 1 with an empty bin for every
+    read that FAILED, and 1,230 of 2,876 booked papers carried only that
+    (2026-10-04) -- skipped forever as "already judged"."""
+    return bool(str(rec.get("content_bin") or "").strip())
+
+
+def triage_exempt(rec: dict) -> str:
+    """Why this record is never triaged, or "" when it is."""
+    if rec.get("record_kind") == "supplement":
+        return "supplement"  # inherits its parent's acceptance (see the lane)
+    if rec.get("binder") or str(rec.get("curation_method") or "").startswith(
+        ("binder_preapproved", "closed_preapproved")
+    ):
+        return "preapproved"  # hand-assembled shelf: OCR -> pack
+    return ""
+
+
+def fit_verdict(v: dict, judge: str) -> dict:
+    """Map a parsed FIT reply onto the lane's verdict shape. A confident "no"
+    leaves the queue for the off-topic REVIEW queue; doubt keeps its place."""
+    fit = v.get("fit")
+    if not fit:
+        return {"verdict": "unknown", "bin": "", "priority": PRIO_NORMAL,
+                "reason": "no parseable FIT line", "fit": ""}  # fmt: skip
+    tech = v.get("technique") or "none"
+    kind = v.get("type") or "unclear"
+    why = v.get("reason") or ""
+    if fit == "no":
+        return {
+            "verdict": "off_topic",
+            "bin": "off_topic",
+            "priority": PRIO_LOW,
+            "reason": f"page-one fit judge ({judge}): no -- {why}"[:200],
+            "fit": fit,
+        }
+    is_review = kind == "review"
+    bin_ = "review" if is_review and tech in ("none", "other") else tech
+    if is_review:
+        prio = PRIO_LOW
+    elif fit == "yes" and tech in _THIN_BIN_TECHNIQUES:
+        prio = PRIO_THIN_BIN
+    else:
+        prio = PRIO_NORMAL
+    return {
+        "verdict": "ok",
+        "bin": bin_,
+        "priority": prio,
+        "reason": f"fit={fit}, {kind}, tech={tech} -> priority {prio}",
+        "fit": fit,
+    }
+
+
+async def triage_page_vl(
+    effects, paper_key: str, pdf_rel: str, *, model: str, charter: str
+) -> dict:
+    """One page-one image -> one verdict (fit_verdict's shape + `judge`).
+
+    A page that will not render is the one terminal case, as in the lane; any
+    model failure is `unknown` and books nothing."""
+    out_rel = f"{SHOT_DIR}/{paper_key[:80].replace('/', '_')}.png"
+    ok, note = await render_first_page(effects, pdf_rel, out_rel)
+    if not ok:
+        return {"verdict": "corrupt", "bin": "", "priority": PRIO_LOW,
+                "reason": f"render failed: {note}", "fit": "", "judge": model}  # fmt: skip
+    png_abs = os.path.join(getattr(effects, "working_directory", ""), out_rel)
+    try:
+        res = None
+        for attempt in (1, 2):
+            res = await effects.run_vision(
+                _VL_PROMPT.format(charter=charter),
+                png_abs,
+                model=model,
+                max_tokens=300,
+                temperature=0.0,
+            )
+            err = str(getattr(res, "error", "") or "")
+            if attempt == 1 and "not hot" in err.lower():
+                continue  # a resident secondary is cold after a bounce
+            break
+    except Exception as e:  # noqa: BLE001
+        return {"verdict": "unknown", "bin": "", "priority": PRIO_NORMAL,
+                "reason": f"vision error ({model}): {e}"[:140], "fit": "", "judge": model}  # fmt: skip
+    finally:
+        try:
+            os.remove(png_abs)
+        except OSError:
+            pass
+    err = str(getattr(res, "error", "") or "")
+    if err:
+        return {"verdict": "unknown", "bin": "", "priority": PRIO_NORMAL,
+                "reason": f"vision error ({model}): {err}"[:140], "fit": "", "judge": model}  # fmt: skip
+    out = fit_verdict(parse_fit(getattr(res, "text", "") or ""), model)
+    out["judge"] = model
+    out["text"] = (getattr(res, "text", "") or "")[:400]
+    return out
+
+
+def verdict_row(rec: dict, key: str, v: dict) -> dict | None:
+    """The FULL merged sidecar record booking verdict `v` on `rec`, or None
+    when there is nothing to book (unknown). Full, never a 3-field row:
+    within extraction.jsonl the last row for a key REPLACES the earlier ones,
+    and the lane's partial rows wiped 113 papers' extraction state that way
+    (page cursors, statuses, markdown paths; 2026-10-04)."""
+    if v.get("verdict") not in ("ok", "off_topic", "corrupt"):
+        return None
+    row = {**rec, "paper_key": key, "content_bin": v.get("bin") or "",
+           "content_priority": int(v.get("priority", PRIO_NORMAL))}  # fmt: skip
+    if v.get("judge"):
+        row["content_judge"] = v["judge"]
+    if v["verdict"] == "off_topic":
+        row["extraction_status"] = "extract_off_topic"
+        row["failure_reason"] = str(v.get("reason", ""))[:200]
+    elif v["verdict"] == "corrupt":
+        row["extraction_status"] = "extract_failed"
+        row["failure_reason"] = str(v.get("reason", ""))[:200]
+    return row
+
+
+async def run_triage_pass(
+    effects,
+    *,
+    model: str,
+    limit: int = 0,
+    deadline_s: float = 0.0,
+    dry_run: bool = False,
+    book_every: int = 10,
+) -> dict:
+    """Judge every paper WAITING FOR OCR that has no real verdict, on `model`.
+
+    Sequential (the box serves one request at a time). Books in batches of
+    `book_every` against a FRESH read of the databank, re-checking that each
+    paper still waits for OCR, so a pass cut short by its deadline keeps
+    everything it judged. Meant to run while the mission is stopped (the
+    `to ocr` transition): the pass rewrites whole sidecar records.
+    """
+    import time
+
+    from agent.actions.extraction_actions import _extraction_pending
+    from agent.actions.scholarly_actions import (
+        append_extraction_records,
+        read_databank,
+    )
+
+    t0 = time.monotonic()
+    counts = {"candidates": 0, "judged": 0, "kept": 0, "off_topic": 0,
+              "unknown": 0, "corrupt": 0, "exempt": 0, "booked": 0}  # fmt: skip
+    bank = await read_databank(effects)
+    todo = []
+    for key in sorted(bank):
+        rec = bank[key]
+        if not _extraction_pending(rec) or has_content_verdict(rec):
+            continue
+        if triage_exempt(rec):
+            counts["exempt"] += 1
+            continue
+        if rec.get("pdf_path"):
+            todo.append(key)
+    counts["candidates"] = len(todo)
+    if limit:
+        todo = todo[:limit]
+    mission = await effects.load_mission()
+    charter = str(getattr(mission, "objective", "") or "")
+    if not charter:
+        raise RuntimeError("triage pass: the mission has no objective to judge against")
+
+    pending: dict[str, dict] = {}
+
+    async def _book() -> None:
+        if dry_run or not pending:
+            pending.clear()
+            return
+        fresh = await read_databank(effects)
+        rows = []
+        for key, v in pending.items():
+            rec = fresh.get(key) or {}
+            if not _extraction_pending(rec):
+                continue  # OCR'd or settled meanwhile: the verdict is moot
+            row = verdict_row(rec, key, v)
+            if row:
+                rows.append(row)
+        if rows:
+            await append_extraction_records(effects, rows)
+            counts["booked"] += len(rows)
+        pending.clear()
+
+    for key in todo:
+        if deadline_s and time.monotonic() - t0 > deadline_s:
+            logger.info("🚦 triage pass: deadline reached")
+            break
+        v = await triage_page_vl(
+            effects, key, bank[key]["pdf_path"], model=model, charter=charter
+        )
+        counts["judged"] += 1
+        verdict = v.get("verdict")
+        if verdict == "off_topic":
+            counts["off_topic"] += 1
+        elif verdict in ("unknown", "corrupt"):
+            counts[verdict] += 1
+        else:
+            counts["kept"] += 1
+        logger.info("🚦 triage pass: %s -> %s (%s)", key, verdict, v.get("reason", ""))
+        pending[key] = v
+        if len(pending) >= book_every:
+            await _book()
+    await _book()
+    counts["seconds"] = round(time.monotonic() - t0, 1)
+    logger.info("🚦 triage pass on %s: %s", model, counts)
+    return counts

@@ -1222,8 +1222,10 @@ async def _triage_claimed(step_input, effects, databank: dict, keys: list[str]) 
         if rec.get("record_kind") == "supplement":
             keep.append(key)
             continue
-        # Already judged in an earlier round — do not pay for it twice.
-        if rec.get("content_priority") not in (None, ""):
+        # Already judged in an earlier round — do not pay for it twice. A REAL
+        # verdict is a bin: a bare content_priority is what a failed read
+        # used to book, and it must not count as judged (pt.has_content_verdict).
+        if pt.has_content_verdict(rec):
             keep.append(key)
             continue
         if counts["triaged"] >= budget:
@@ -1241,26 +1243,23 @@ async def _triage_claimed(step_input, effects, databank: dict, keys: list[str]) 
             continue
         counts["triaged"] += 1
         verdict = v.get("verdict")
-        row = {
-            "paper_key": key,
-            "content_bin": v.get("bin") or "",
-            "content_priority": int(v.get("priority", 1)),
-        }
         if verdict == "off_topic":
             counts["off_topic"] += 1
-            row["extraction_status"] = "extract_off_topic"
-            row["failure_reason"] = v.get("reason", "")[:200]
             logger.info("🚦 triage: %s -> off_topic (%s)", key, v.get("reason", ""))
         elif verdict == "corrupt":
             counts["corrupt"] += 1
-            row["extraction_status"] = "extract_failed"
-            row["failure_reason"] = v.get("reason", "")[:200]
             logger.warning("🚦 triage: %s -> corrupt (%s)", key, v.get("reason", ""))
         else:
             if verdict == "unknown":
                 counts["unknown"] += 1
             keep.append(key)
-        records.append(row)
+        # The FULL merged record, never a 3-field row — the last sidecar row
+        # for a key replaces the earlier ones, and the 3-field form wiped 113
+        # papers' extraction state (cursors, statuses, paths; 2026-10-04). An
+        # `unknown` books nothing, so the paper is judged again next time.
+        row = pt.verdict_row(rec, key, v)
+        if row:
+            records.append(row)
 
     # ALWAYS report, even when every paper was kept. A round that logs only
     # its removals is indistinguishable from a round that never ran — which
