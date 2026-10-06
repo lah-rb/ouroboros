@@ -315,8 +315,10 @@ def load_asd_lines(element: str, top: int = 12) -> list[dict]:
     rows: list[dict] = []
     with open(path, errors="ignore") as fh:
         header = fh.readline().rstrip("\n").split("\t")
-        # Column names differ across the 92 files: 50 use `_vac`, 42 use
-        # `_air`. Resolving one fixed name returned [] for the other 42 —
+        # Column names differed across the 92 files: 50 used `_vac`, 42 `_air`
+        # (the 50 were relabelled `_air` on 2026-10-06 — every file is NIST
+        # air, vacuum < 200 nm; see nist_asd/CONVENTION.md — but older copies
+        # keep `_vac`, so both spellings stay accepted). Resolving one fixed name returned [] for the other 42 —
         # Ca, Li, H and 39 more contributed NO lines to any LIBS record.
         i_wl = next(
             (

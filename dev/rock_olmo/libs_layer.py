@@ -35,8 +35,8 @@ hidden, which is the point — it is the one thing a flat wavelength list
 cannot teach.
 
 COLUMN NAMES ARE NOT CONSISTENT ACROSS THE 92 FILES, and this matters
-more than it sounds. 50 files head their wavelength columns `_vac` and
-42 head them `_air`; hydrogen alone has neither an `element` nor an
+more than it sounds. (Until 2026-10-06) 50 files head their wavelength columns
+`_vac` and 42 head them `_air`; hydrogen alone has neither an `element` nor an
 `sp_num` column. Any loader that resolves one fixed name silently
 returns NOTHING for the other 42 — which is exactly what
 `reference_layer.load_asd_lines` did, dropping Ca, Li, H and 39 others
@@ -50,6 +50,16 @@ AIR values (vacuum is 589.158 / 589.756), and K I 766.4899 and O I
 777.194 agree. NIST reports air between 200 nm and 2 um and vacuum
 outside. Records say "air (NIST convention)" and never repeat the
 header's claim.
+
+HEADERS CORRECTED 2026-10-06 (history above kept: it is why both spellings are
+still accepted). The 50 `_vac` files were two ASD queries concatenated (a
+190-200 nm slice under a vacuum label, then the rest under an air label — a
+second header row sits mid-file); every file is in NIST's mixed convention, so
+line 1 of those 50 was rewritten `_vac` -> `_air` (data untouched; see
+`~/corpora/mineral-refs/nist_asd/CONVENTION.md`, backup `nist_asd.bak-20261006/`).
+Older copies of the data still carry `_vac`, hence the loaders keep accepting
+either name. The mid-file header row is skipped because its wavelength field is
+not a number.
 
 OBSERVED vs RITZ. A Ritz wavelength is computed from energy levels, not
 measured. Preferring observed values alone would drop Ca II entirely —
