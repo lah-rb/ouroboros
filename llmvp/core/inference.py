@@ -1477,64 +1477,74 @@ async def _run_vision_private(
             handler = getattr(inst, "chat_handler", None)
             if handler is None or not hasattr(handler, "_init_mtmd_context"):
                 return None
-            enc = getattr(inst, "_private_mtmd", None)
-            if enc is None:
-                await run_in_threadpool(handler._init_mtmd_context, inst)
-                enc = MtmdEncoder(str(mcfg.mmproj_path))
-                enc._ctx = handler.mtmd_ctx
-                enc._marker = handler.media_marker
-                inst._private_mtmd = enc
-            media_open, media_close = _vision_media_wrappers(mcfg.family)
-            intake = _vision_intake(messages, mcfg, enc.marker, media_open, media_close)
-            if intake is None:
-                return None
-            system_text, user_text, images = intake
-            prompt_text = render_vision_prompt(
-                mcfg.family,
-                system_text,
-                user_text,
-                enc.marker,
-                len(images),
-                reasoning=reasoning,
-            )
-            n_embd = int(inst._model.n_embd_inp())
-            n_batch = int(getattr(inst, "n_batch", 512) or 512)
+            # THE WHOLE REQUEST IS GPU WORK, so the guard covers all of it --
+            # mtmd init, the install's llama_decode calls, generation and the
+            # scrub -- exactly as the handler path's does. Refreshes and latch
+            # heals drain on _active_generations alone; an unguarded install
+            # was invisible to them, and a proactive refresh freed Metal under
+            # a live decode: SIGSEGV in llama_decode on the Mac, 2026-10-06
+            # 07:48Z, 2 s after `ggml_metal_free` (the first overlap, at
+            # 00:08:45, happened to survive).
+            async with backend.generation_guard():
+                enc = getattr(inst, "_private_mtmd", None)
+                if enc is None:
+                    await run_in_threadpool(handler._init_mtmd_context, inst)
+                    enc = MtmdEncoder(str(mcfg.mmproj_path))
+                    enc._ctx = handler.mtmd_ctx
+                    enc._marker = handler.media_marker
+                    inst._private_mtmd = enc
+                media_open, media_close = _vision_media_wrappers(mcfg.family)
+                intake = _vision_intake(
+                    messages, mcfg, enc.marker, media_open, media_close
+                )
+                if intake is None:
+                    return None
+                system_text, user_text, images = intake
+                prompt_text = render_vision_prompt(
+                    mcfg.family,
+                    system_text,
+                    user_text,
+                    enc.marker,
+                    len(images),
+                    reasoning=reasoning,
+                )
+                n_embd = int(inst._model.n_embd_inp())
+                n_batch = int(getattr(inst, "n_batch", 512) or 512)
 
-            def _scrub() -> None:
-                inst._ctx.memory_seq_rm(0, 0, -1)
-                inst.n_tokens = 0
+                def _scrub() -> None:
+                    inst._ctx.memory_seq_rm(0, 0, -1)
+                    inst.n_tokens = 0
 
-            def _install() -> List[int]:
-                _scrub()  # a fresh request on a single-seq private context
-                split = enc.split_prompt(prompt_text, images, True)
-                try:
-                    for seg in split.pre:
-                        if isinstance(seg, MediaChunk):
-                            embd = enc.encode(seg, n_embd)
-                            before = int(inst.n_tokens)
-                            # The atomic helper serves causal, non-causal and
-                            # M-RoPE media alike and returns the position
-                            # authority (paddle: 1,240 cells move n_past 40).
-                            new_past = enc.decode_image_atomic(
-                                inst._ctx, seg, embd, before, 0, n_batch
-                            )
-                            if new_past <= before:
-                                raise VisionInstallError(
-                                    f"image decode moved n_past {before} -> {new_past}"
+                def _install() -> List[int]:
+                    _scrub()  # a fresh request on a single-seq private context
+                    split = enc.split_prompt(prompt_text, images, True)
+                    try:
+                        for seg in split.pre:
+                            if isinstance(seg, MediaChunk):
+                                embd = enc.encode(seg, n_embd)
+                                before = int(inst.n_tokens)
+                                # The atomic helper serves causal, non-causal and
+                                # M-RoPE media alike and returns the position
+                                # authority (paddle: 1,240 cells move n_past 40).
+                                new_past = enc.decode_image_atomic(
+                                    inst._ctx, seg, embd, before, 0, n_batch
                                 )
-                            inst.input_ids[before:new_past] = 0  # media sentinels
-                            inst.n_tokens = new_past
-                        elif seg:
-                            inst.eval(list(seg))
-                    return list(split.text2)
-                finally:
-                    split.free()
+                                if new_past <= before:
+                                    raise VisionInstallError(
+                                        f"image decode moved n_past {before} -> {new_past}"
+                                    )
+                                inst.input_ids[before:new_past] = 0  # media sentinels
+                                inst.n_tokens = new_past
+                            elif seg:
+                                inst.eval(list(seg))
+                        return list(split.text2)
+                    finally:
+                        split.free()
 
-            try:
-                text2 = await run_in_threadpool(_install)
-                stats["install_ms_last"] = round((_time.time() - t0) * 1000.0, 1)
-                prompt_tokens_total = int(inst.n_tokens) + len(text2)
-                async with backend.generation_guard():
+                try:
+                    text2 = await run_in_threadpool(_install)
+                    stats["install_ms_last"] = round((_time.time() - t0) * 1000.0, 1)
+                    prompt_tokens_total = int(inst.n_tokens) + len(text2)
                     answer = await run_in_threadpool(
                         lambda: backend.generate_sync(
                             inst,
@@ -1545,12 +1555,14 @@ async def _run_vision_private(
                             static_in_prompt=False,
                         )
                     )
-                generated = len(getattr(inst, "_last_completion_tokens", None) or [])
-            finally:
-                try:
-                    await run_in_threadpool(_scrub)  # never hand on a used context
-                except Exception:  # noqa: BLE001
-                    log.exception("private vision: context scrub failed")
+                    generated = len(
+                        getattr(inst, "_last_completion_tokens", None) or []
+                    )
+                finally:
+                    try:
+                        await run_in_threadpool(_scrub)  # never hand on a used context
+                    except Exception:  # noqa: BLE001
+                        log.exception("private vision: context scrub failed")
         text = _vision_answer(answer or "", mcfg.family, reasoning, fsm=True)
         stats["served"] += 1
         return VisionOutcome(

@@ -268,3 +268,43 @@ def test_the_bitmap_helper_matches_either_binding_signature():
 
     assert _bitmap_from_buf(_Old, None, b"x", 1) == ("old", 1, False)
     assert _bitmap_from_buf(_New, None, b"x", 1) == ("new", 1, False, "OPT")
+
+
+@pytest.mark.asyncio
+async def test_the_whole_request_runs_under_the_generation_guard(monkeypatch):
+    """Refreshes and latch heals drain on _active_generations alone. The
+    install ran outside the guard, a proactive refresh freed Metal under a
+    live llama_decode, and the Mac's LLMVP died of SIGSEGV (2026-10-06)."""
+    r = _rig(monkeypatch)
+    depth = {"n": 0}
+    calls = []
+
+    @contextlib.asynccontextmanager
+    async def _guard():
+        depth["n"] += 1
+        try:
+            yield
+        finally:
+            depth["n"] -= 1
+
+    r.backend.generation_guard = _guard
+    rm, ev, init = r.inst._ctx.memory_seq_rm, r.inst.eval, r.inst._init
+
+    def _rm(*a):
+        calls.append(("scrub", depth["n"]))
+        return rm(*a)
+
+    def _ev(toks):
+        calls.append(("eval", depth["n"]))
+        return ev(toks)
+
+    def _init(inst):
+        calls.append(("mtmd init", depth["n"]))
+        return init(inst)
+
+    r.inst._ctx.memory_seq_rm, r.inst.eval = _rm, _ev
+    r.inst.chat_handler._init_mtmd_context = _init
+    out = await r.ci._run_vision_private(r.backend, r.mcfg, r.msgs, None, [], 400, 0.0)
+    assert out is not None
+    assert [c for c, _ in calls] == ["mtmd init", "scrub", "eval", "scrub"]
+    assert all(d == 1 for _, d in calls), calls
