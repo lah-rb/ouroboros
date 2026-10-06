@@ -244,3 +244,27 @@ def test_the_shared_intake_serves_one_user_message_and_refuses_history(monkeypat
     assert ci._vision_intake(history, mcfg, "<m>", "", "") is None
     no_image = [{"role": "user", "content": [{"type": "text", "text": "x"}]}]
     assert ci._vision_intake(no_image, mcfg, "<m>", "", "") is None
+
+
+def test_the_bitmap_helper_matches_either_binding_signature():
+    """The Mac's binding (video support) takes a trailing init option; the
+    Linux one stops at `placeholder`. A 4-argument call on the Mac raised
+    TypeError and sent every private request to the handler fallback."""
+    from inference.vision_batched import _bitmap_from_buf
+
+    class _Old:
+        @staticmethod
+        def mtmd_helper_bitmap_init_from_buf(ctx, buf, n, placeholder, /):
+            return ("old", n, placeholder)
+
+    class _New:
+        @staticmethod
+        def mtmd_helper_init_opt_default():
+            return "OPT"
+
+        @staticmethod
+        def mtmd_helper_bitmap_init_from_buf(ctx, buf, n, placeholder, opt, /):
+            return ("new", n, placeholder, opt)
+
+    assert _bitmap_from_buf(_Old, None, b"x", 1) == ("old", 1, False)
+    assert _bitmap_from_buf(_New, None, b"x", 1) == ("new", 1, False, "OPT")

@@ -39,6 +39,19 @@ from typing import Any, List, Optional
 log = logging.getLogger(__name__)
 
 
+def _bitmap_from_buf(M: Any, ctx: Any, buf: Any, n: int) -> Any:
+    """mtmd_helper_bitmap_init_from_buf across binding versions: newer
+    builds (video support, the Mac's 2026-10) take a trailing
+    mtmd_helper_init_opt, older ones (Linux) stop at `placeholder`. The
+    4-argument call raised TypeError on the Mac and sent every private
+    vision request to the handler fallback (2026-10-06)."""
+    if hasattr(M, "mtmd_helper_init_opt_default"):
+        return M.mtmd_helper_bitmap_init_from_buf(
+            ctx, buf, n, False, M.mtmd_helper_init_opt_default()
+        )
+    return M.mtmd_helper_bitmap_init_from_buf(ctx, buf, n, False)
+
+
 class VisionInstallError(RuntimeError):
     """The batched install could not complete; the caller falls back to
     the dedicated vision-pool path for this request."""
@@ -163,7 +176,7 @@ class MtmdEncoder:
         try:
             for data in images:
                 buf = (ctypes.c_uint8 * len(data)).from_buffer_copy(data)
-                w = M.mtmd_helper_bitmap_init_from_buf(self._ctx, buf, len(data), False)
+                w = _bitmap_from_buf(M, self._ctx, buf, len(data))
                 if not w.bitmap:
                     raise VisionInstallError("bitmap init failed (bad image?)")
                 wrappers.append(w)
@@ -217,6 +230,8 @@ class MtmdEncoder:
                 try:
                     if w.bitmap:
                         M.mtmd_bitmap_free(w.bitmap)
+                    if getattr(w, "video_ctx", None):
+                        M.mtmd_helper_video_free(w.video_ctx)
                 except Exception:  # noqa: BLE001 — never break intake
                     log.exception("bitmap free failed")
 
