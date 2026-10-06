@@ -566,6 +566,9 @@ class BatchedEngine:
         self.h_final_channel_stops = 0
         self.h_decode_failures = 0
         self.h_latch_heals = 0
+        # Streams failed ALONE by the seq/KV agreement check in _step instead
+        # of taking the whole shared batch down with them.
+        self.h_seq_conflicts = 0
         # Occupied-seat clears refused — each one is a PREVENTED seq-wedge;
         # a nonzero count means some caller's seat bookkeeping went stale.
         self.h_clear_refusals = 0
@@ -1071,6 +1074,7 @@ class BatchedEngine:
         rows = 0
 
         active = [s for s in self._streams.values() if s.phase is not StreamPhase.DONE]
+        active = self._drop_inconsistent_seqs(active)
         for s in active:
             s.mark = (s.n_past, s.prompt_pos)
             s.i_batch = -1
@@ -1508,6 +1512,78 @@ class BatchedEngine:
                 "abandoned by consumer (watchdog cancel or disconnect)"
             )
         self._retire(s, reason="abandoned")
+
+    def _drop_inconsistent_seqs(self, active: List[StreamState]) -> List[StreamState]:
+        """SEQ/KV AGREEMENT, per stream, before the batch is built.
+
+        llama.cpp rejects the WHOLE batch when any seq's first position is
+        not that seq's KV end + 1 ("inconsistent sequence positions"), and
+        a rejected batch is a fatal decode: every stream on the context
+        dies. 2026-10-06 08:12 local: 19 s after a proactive refresh rebuilt
+        the context with three session seats held, seq 7 carried 22,334
+        positions while a new stream on it started at 1,855; the failure
+        recurred on seq 7 alone 148 times over four hours, ~50-110 batch
+        failures an hour, each retiring every vision and text stream. The
+        vision install has guarded its own seat since 2026-08-26 (the
+        install preflight); this is the same check for every stream, with
+        the rule ggml applies (only a non-empty seq is checked). A stream
+        that would break the batch fails ALONE with a retriable error; its
+        seq is scrubbed unless another live stream on it agrees with the KV
+        (two owners of one seq: the consistent one keeps its cells)."""
+        pos_max = getattr(self._llama._ctx, "memory_seq_pos_max", None)
+        if pos_max is None:
+            return active
+        keep: List[StreamState] = []
+        bad: List[tuple] = []
+        for s in active:
+            if s.phase is StreamPhase.DECODING and s.last_token is None:
+                keep.append(s)  # adds no row this step
+                continue
+            p0 = int(pos_max(s.slot.seq))
+            if p0 >= 0 and s.n_past != p0 + 1:
+                bad.append((s, p0))
+            else:
+                keep.append(s)
+        for s, p0 in bad:
+            seq = s.slot.seq
+            owner = next((o for o in keep if o.slot.seq == seq), None)
+            self.h_seq_conflicts += 1
+            logger.error(
+                "🧯 seq %d KV ends at %d but stream %s (%s, phase %s) starts at %d "
+                "-- failing that stream ALONE (conflict #%d); %s",
+                seq,
+                p0,
+                s.stream_id,
+                getattr(s.slot, "persona", "?"),
+                s.phase.name,
+                s.n_past,
+                self.h_seq_conflicts,
+                (
+                    f"stream {owner.stream_id} owns the seq's KV, kept"
+                    if owner
+                    else "seq scrubbed"
+                ),
+            )
+            s.phase = StreamPhase.DONE
+            s.req.out.finish(
+                RetriableEngineError(
+                    f"seq {seq} KV ends at {p0}, stream starts at {s.n_past}: "
+                    "the seat disagreed with the cache; retry lands on a clean seat"
+                )
+            )
+            self._streams.pop(s.stream_id, None)
+            if owner is None:
+                self._llama._ctx.memory_seq_rm(seq, 0, -1)
+                s.slot.n_tokens = 0
+                s.slot.input_ids = []
+                s.slot.has_media = False
+                s.slot.cell_debt = 0
+                # re-prepared (head re-forked) before the seat serves again
+                s.slot._needs_context_refresh = True
+            elif owner.slot is not s.slot:
+                # Two seats on one seq: the intruder's seat is the stale one.
+                s.slot._needs_context_refresh = True
+        return keep
 
     def _on_fatal(self, exc: BaseException) -> None:
         """A fatal decode on the shared context (Metal error latch): every
@@ -2062,6 +2138,7 @@ class BatchedEngine:
             "kv_forced_windows": self._h_forced_windows,
             "kv_evictions": self._h_evictions,
             "decode_failures": self.h_decode_failures,
+            "seq_conflicts": self.h_seq_conflicts,
             "latch_heals": self.h_latch_heals,
             "clear_refusals": self.h_clear_refusals,
             "engine_fatal": str(self._fatal) if self._fatal else None,

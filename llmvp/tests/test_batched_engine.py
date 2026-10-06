@@ -943,3 +943,69 @@ def test_start_publishes_the_empty_pool_before_any_request(monkeypatch):
         assert snap.seats_free == snap.seats_total, "a fresh pool is fully available"
     finally:
         eng.shutdown()
+
+
+class _PosCtx(FakeCtx):
+    """FakeCtx plus the KV end per seq (memory_seq_pos_max)."""
+
+    def __init__(self, pos):
+        super().__init__()
+        self.pos = dict(pos)
+
+    def memory_seq_pos_max(self, seq):
+        return self.pos.get(seq, -1)
+
+
+def test_a_stream_whose_seq_disagrees_with_the_kv_fails_alone():
+    """2026-10-06: seq 7 held 22,334 positions while a new stream on it
+    started at 1,855; llama.cpp rejected the whole batch 148 times over four
+    hours, each failure retiring every stream. Now only that stream fails,
+    its seq is scrubbed, and the rest of the batch decodes."""
+    from inference.batched_engine import RetriableEngineError
+
+    ctx = _PosCtx({0: 1, 1: 500})  # seq 0 ends at the head (n_tokens 2); seq 1 is stale
+    eng = _engine_with(
+        ctx, samplers={"a": FakeSampler([10, EOG]), "b": FakeSampler([20])}
+    )
+    a = _req("a", [100], slot=_slot(0))
+    b = _req("b", [200], slot=_slot(1))
+    for r in (a, b):
+        r._stream_id = r.request_id
+        eng._admit(r)
+    eng._step()
+    assert b.out.done and isinstance(b.out.error, RetriableEngineError)
+    assert "seq 1 KV ends at 500" in str(b.out.error)
+    assert (1, 0, -1) in ctx.seq_rm_calls and b.slot.n_tokens == 0
+    assert b.slot._needs_context_refresh is True
+    assert all(row[2] == (0,) for row in ctx.decoded_batches[0])  # only seq 0 rows
+    assert not a.out.done and eng.h_seq_conflicts == 1
+    assert eng.health()["seq_conflicts"] == 1
+
+
+def test_two_seats_on_one_seq_fail_the_intruder_and_keep_the_owner_kv():
+    from inference.batched_engine import RetriableEngineError
+
+    ctx = _PosCtx({0: 1})  # the KV agrees with the seat holding 2 tokens
+    eng = _engine_with(ctx, samplers={"a": FakeSampler([10]), "b": FakeSampler([20])})
+    owner = _req("a", [100], slot=_slot(0))
+    intruder_slot = _slot(0, n_tokens=2)
+    intruder_slot.n_tokens = 10  # this seat believes the seq holds 10
+    intruder = _req("b", [200], slot=intruder_slot)
+    for r in (owner, intruder):
+        r._stream_id = r.request_id
+        eng._admit(r)
+    eng._step()
+    assert isinstance(intruder.out.error, RetriableEngineError)
+    assert ctx.seq_rm_calls == []  # the owner's cells are untouched
+    assert intruder_slot._needs_context_refresh is True
+    assert not owner.out.done
+
+
+def test_an_empty_seq_is_never_a_conflict():
+    ctx = _PosCtx({})  # every seq empty: ggml checks only non-empty seqs
+    eng = _engine_with(ctx, samplers={"a": FakeSampler([10])})
+    a = _req("a", [100], slot=_slot(0))
+    a._stream_id = "a"
+    eng._admit(a)
+    eng._step()
+    assert not a.out.done and eng.h_seq_conflicts == 0
