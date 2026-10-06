@@ -320,7 +320,7 @@ async def test_the_report_loop_survives_a_failing_snapshot():
     pool._report_every_s = 0.01
     boom = {"n": 0}
 
-    def bad_report():
+    def bad_report(*_vision):
         boom["n"] += 1
         raise RuntimeError("snapshot exploded")
 

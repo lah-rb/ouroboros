@@ -1614,6 +1614,7 @@ async def _run_vision_batched(
     from fastapi.concurrency import run_in_threadpool
 
     from inference.vision_batched import (
+        MediaChunk,
         MtmdEncoderPool,
         VisionInstallError,
         install_multimodal_prefix,
@@ -1659,102 +1660,135 @@ async def _run_vision_batched(
         return None
     system_text, user_text, images = intake
 
-    sem = _vision_batched_semaphore(mcfg)
-    async with sem:
-        stats["active"] += 1
-        instance = None
-        t0 = _time.time()
-        try:
-            prompt_text = render_vision_prompt(
-                mcfg.family,
-                system_text,
-                user_text,
-                marker,
-                len(images),
-                reasoning=reasoning,
-            )
-            instance = await _acquire_vision_seat(backend, mcfg)
-            # Visible to the seat reaper for the whole install window —
-            # without this the reaper reclaims the seat mid-install (19
-            # double-checkouts on 2026-08-27; see _seat_reaper_sweep).
-            backend._vision_installing.add(id(instance))
-            # THE LEASE COVERS tokenize+encode+install, then releases
-            # BEFORE generation: the encoder is only needed while media
-            # moves, and holding it through a 30-60 s muse figure
-            # description would serialize the whole pool behind decode.
-            t_lease = _time.time()
-            async with enc_pool.lease() as encoder:
-                stats["encoder_wait_ms_last"] = round(
-                    (_time.time() - t_lease) * 1000.0, 1
-                )
-                split = await run_in_threadpool(
-                    encoder.split_prompt,
-                    prompt_text,
-                    images,
-                    instance.n_tokens == 0,
-                )
-                try:
-                    n_embd_inp = backend._primary_instance._model.n_embd_inp()
-                    await install_multimodal_prefix(
-                        engine,
-                        encoder,
-                        instance,
-                        split,
-                        n_embd_inp,
-                        int(getattr(backend._primary_instance, "n_batch", 512)),
-                    )
-                    install_ms = (_time.time() - t0) * 1000.0
-                    stats["install_ms_last"] = round(install_ms, 1)
-                    prompt_tokens_total = instance.n_tokens + len(split.text2)
-                    text2 = list(split.text2)
-                finally:
-                    split.free()
-            answer = await backend.generate_async(
-                instance=instance,
-                prompt_tokens=text2,
-                max_tokens=resolved_max,
-                temperature=resolved_temp,
-                stop_texts=list(stops) if stops else None,
-                static_in_prompt=False,
-            )
-            text = _vision_answer(answer or "", mcfg.family, reasoning, fsm=True)
-            generated = len(getattr(instance, "_last_completion_tokens", None) or [])
-            stats["served"] += 1
-            return VisionOutcome(
-                text=text,
-                generated_tokens=generated,
-                prompt_tokens=int(prompt_tokens_total),
-                image_count=len(images),
-                vision_model=mcfg.name,
-                handler="batched-engine",
-                decode_ms=round((_time.time() - t0) * 1000.0, 1),
-            )
-        except DegenerateGenerationError:
-            raise
-        except VisionInstallError as exc:
-            log.warning("batched vision install failed (%s) — pool fallback", exc)
-            stats["fallbacks"] += 1
-            return None
-        except Exception:  # noqa: BLE001 — never worse than the pool path
-            log.exception("batched vision failed — pool fallback")
-            stats["fallbacks"] += 1
-            return None
-        finally:
-            stats["active"] -= 1
-            if instance is not None:
-                backend._vision_installing.discard(id(instance))
-                # A partial install leaves media KV on the seq; prepare_seat
-                # through the engine strips it back to the bare vision head
-                # before the seat returns to the pool.
-                try:
-                    import asyncio as _aio
+    from inference.vision_phases import TRACKER as _PHASES
+    from inference.vision_phases import RequestPhases
 
-                    await _aio.wrap_future(
-                        engine.control(lambda: engine.prepare_seat(instance, "vision"))
+    sem = _vision_batched_semaphore(mcfg)
+    # Where this request's time goes (inference/vision_phases.py): every
+    # phase below is opened by `begin` and the finally at the bottom closes
+    # whichever is open, so a cancelled request never leaves a live count.
+    phases = RequestPhases()
+    phases.begin("sem_wait")
+    try:
+        async with sem:
+            phases.begin("seat_wait")
+            stats["active"] += 1
+            instance = None
+            t0 = _time.time()
+            try:
+                prompt_text = render_vision_prompt(
+                    mcfg.family,
+                    system_text,
+                    user_text,
+                    marker,
+                    len(images),
+                    reasoning=reasoning,
+                )
+                instance = await _acquire_vision_seat(backend, mcfg)
+                # Visible to the seat reaper for the whole install window —
+                # without this the reaper reclaims the seat mid-install (19
+                # double-checkouts on 2026-08-27; see _seat_reaper_sweep).
+                backend._vision_installing.add(id(instance))
+                # THE LEASE COVERS tokenize+encode+install, then releases
+                # BEFORE generation: the encoder is only needed while media
+                # moves, and holding it through a 30-60 s muse figure
+                # description would serialize the whole pool behind decode.
+                t_lease = _time.time()
+                phases.begin("encoder_wait")
+                async with enc_pool.lease() as encoder:
+                    phases.begin("install")
+                    stats["encoder_wait_ms_last"] = round(
+                        (_time.time() - t_lease) * 1000.0, 1
                     )
-                except Exception:  # noqa: BLE001
-                    log.exception("batched vision: seat scrub failed")
-                await backend.release_instance(instance)
+                    split = await run_in_threadpool(
+                        encoder.split_prompt,
+                        prompt_text,
+                        images,
+                        instance.n_tokens == 0,
+                    )
+                    try:
+                        n_embd_inp = backend._primary_instance._model.n_embd_inp()
+                        await install_multimodal_prefix(
+                            engine,
+                            encoder,
+                            instance,
+                            split,
+                            n_embd_inp,
+                            int(getattr(backend._primary_instance, "n_batch", 512)),
+                        )
+                        install_ms = (_time.time() - t0) * 1000.0
+                        stats["install_ms_last"] = round(install_ms, 1)
+                        prompt_tokens_total = instance.n_tokens + len(split.text2)
+                        text2 = list(split.text2)
+                        image_tokens = sum(
+                            seg.n_tokens
+                            for seg in getattr(split, "pre", ())  # telemetry only
+                            if isinstance(seg, MediaChunk)
+                        )
+                    finally:
+                        split.free()
+                phases.begin("decode")
+                answer = await backend.generate_async(
+                    instance=instance,
+                    prompt_tokens=text2,
+                    max_tokens=resolved_max,
+                    temperature=resolved_temp,
+                    stop_texts=list(stops) if stops else None,
+                    static_in_prompt=False,
+                )
+                phases.end()
+                text = _vision_answer(answer or "", mcfg.family, reasoning, fsm=True)
+                generated = len(
+                    getattr(instance, "_last_completion_tokens", None) or []
+                )
+                stats["served"] += 1
+                _PHASES.served()
+                log.info(
+                    "👁  vision phases: %s | gen %d, max_gen %d, image tokens %d",
+                    phases.summary(),
+                    generated,
+                    resolved_max,
+                    image_tokens,
+                )
+                return VisionOutcome(
+                    text=text,
+                    generated_tokens=generated,
+                    prompt_tokens=int(prompt_tokens_total),
+                    image_count=len(images),
+                    vision_model=mcfg.name,
+                    handler="batched-engine",
+                    decode_ms=round((_time.time() - t0) * 1000.0, 1),
+                )
+            except DegenerateGenerationError:
+                raise
+            except VisionInstallError as exc:
+                log.warning("batched vision install failed (%s) — pool fallback", exc)
+                stats["fallbacks"] += 1
+                return None
+            except Exception:  # noqa: BLE001 — never worse than the pool path
+                log.exception("batched vision failed — pool fallback")
+                stats["fallbacks"] += 1
+                return None
+            finally:
+                stats["active"] -= 1
+                if instance is not None:
+                    backend._vision_installing.discard(id(instance))
+                    # A partial install leaves media KV on the seq; prepare_seat
+                    # through the engine strips it back to the bare vision head
+                    # before the seat returns to the pool.
+                    try:
+                        import asyncio as _aio
+
+                        await _aio.wrap_future(
+                            engine.control(
+                                lambda: engine.prepare_seat(instance, "vision")
+                            )
+                        )
+                    except Exception:  # noqa: BLE001
+                        log.exception("batched vision: seat scrub failed")
+                    await backend.release_instance(instance)
+    finally:
+        phases.end()
 
 
 @dataclass

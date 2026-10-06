@@ -201,6 +201,9 @@ class WorkerPool:
         # round — none complete in under a second.
         self._min_unit_s = 1.0
         self._last_refusal = ""
+        # The previous vision_phases() read: each report prints the averages
+        # between two reads (agent/effects/capacity.vision_phase_brief).
+        self._vision_prev: Optional[dict] = None
         self._now = time.monotonic
 
     # -- lifecycle -------------------------------------------------------
@@ -232,7 +235,7 @@ class WorkerPool:
             except asyncio.TimeoutError:
                 pass
             try:
-                snap = self._emit_report()
+                snap = self._emit_report(await self._vision_brief())
                 await self._emit_capacity_trace(snap)
             except asyncio.CancelledError:
                 raise
@@ -243,13 +246,36 @@ class WorkerPool:
                 # mode for the one thing whose job is to tell us otherwise.
                 logger.exception("lane report failed (continuing)")
 
-    def _emit_report(self):
+    async def _vision_brief(self) -> str:
+        """Average batched-vision requests per phase since the last report
+        ("" when the server has no phase counters). WHY: muse's four vision
+        streams averaged 2.7 decoding while five lanes were live; the gap was
+        inside the server -- seat, encoder, install -- and only these
+        counters say which (2026-10-06)."""
+        feed = getattr(self.model, "_feed", None) if self.model else None
+        read = getattr(feed, "vision_phases", None)
+        if read is None:
+            return ""
+        try:
+            cur = await read()
+        except Exception:  # noqa: BLE001 — telemetry never stops the report
+            return ""
+        if cur is None:
+            return ""
+        prev, self._vision_prev = self._vision_prev, cur
+        if prev is None:
+            return ""
+        from agent.effects.capacity import vision_phase_brief
+
+        return vision_phase_brief(prev, cur)
+
+    def _emit_report(self, vision: str = ""):
         """Log one lane/capacity line. Returns the snapshot for the tracer."""
         snap = (
             self.model._feed.snapshot() if getattr(self.model, "_feed", None) else None
         )
         logger.info(
-            "lanes %s | capacity %s | last refusal: %s",
+            "lanes %s | capacity %s%s | last refusal: %s",
             {
                 n: f"{s.units_done}d/{s.units_idle}i/{s.units_failed}f"
                 + (f" [{s.inflight} live]" if s.inflight else "")
@@ -261,6 +287,7 @@ class WorkerPool:
                 if snap
                 else "no signal (degraded)"
             ),
+            f" | vision {vision}" if vision else "",
             self._last_refusal or "none",
         )
         return snap

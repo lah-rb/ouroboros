@@ -234,6 +234,55 @@ class Capacity:
     decode_failures: int = 0
     engine_fatal: Optional[str] = None
 
+    # -- batched vision phases (inference/vision_phases.py, 2026-10-06) --
+    # Live requests in each phase now, and the phase counts integrated over
+    # time (request-seconds): d(vision_*_s) / d(wall seconds) between two
+    # reads is the AVERAGE number of requests in that phase over the window.
+    vision_streams_cap: int = 0
+    vision_requests: int = 0
+    vision_sem_waiting: int = 0
+    vision_seat_waiting: int = 0
+    vision_encoder_waiting: int = 0
+    vision_installing: int = 0
+    vision_decoding: int = 0
+    vision_sem_wait_s: float = 0.0
+    vision_seat_wait_s: float = 0.0
+    vision_encoder_wait_s: float = 0.0
+    vision_install_s: float = 0.0
+    vision_decode_s: float = 0.0
+
+
+def _vision_phase_fields() -> dict:
+    """The Capacity type's vision fields; empty when vision is not batched
+    or the tracker is unreadable (health must never fail on telemetry)."""
+    try:
+        from core.config import get_config
+        from inference.vision_phases import TRACKER
+
+        mcfg = get_config().model
+        if not getattr(mcfg, "vision_batched", False):
+            return {}
+        snap = TRACKER.snapshot()
+        live, secs = snap["live"], snap["seconds"]
+        return {
+            "vision_streams_cap": int(
+                getattr(mcfg, "vision_batched_max_streams", 0) or 0
+            ),
+            "vision_requests": int(snap["requests"]),
+            "vision_sem_waiting": live["sem_wait"],
+            "vision_seat_waiting": live["seat_wait"],
+            "vision_encoder_waiting": live["encoder_wait"],
+            "vision_installing": live["install"],
+            "vision_decoding": live["decode"],
+            "vision_sem_wait_s": round(secs["sem_wait"], 3),
+            "vision_seat_wait_s": round(secs["seat_wait"], 3),
+            "vision_encoder_wait_s": round(secs["encoder_wait"], 3),
+            "vision_install_s": round(secs["install"], 3),
+            "vision_decode_s": round(secs["decode"], 3),
+        }
+    except Exception:  # noqa: BLE001
+        return {}
+
 
 @strawberry.type
 class TokenCount:
@@ -375,6 +424,7 @@ def _capacity_from_snapshot(snap) -> "Capacity":
         kv_evictions=snap.kv_evictions,
         decode_failures=snap.decode_failures,
         engine_fatal=snap.engine_fatal,
+        **_vision_phase_fields(),
     )
 
 

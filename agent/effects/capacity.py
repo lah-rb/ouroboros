@@ -73,6 +73,53 @@ query CapacityHealth {
 }
 """
 
+# Where batched vision requests spend their time (LLMVP
+# inference/vision_phases.py, 2026-10-06): integrated request-seconds per
+# phase, so the difference between two reads over the wall time between them
+# is the AVERAGE number of requests in each phase. A SEPARATE best-effort
+# query, never part of the subscription: a server that predates these fields
+# answers with an error, and the capacity feed must not lose its push channel
+# over telemetry.
+VISION_PHASES_QUERY = """
+query VisionPhases {
+  health {
+    capacity {
+      visionStreamsCap visionRequests
+      visionSemWaitS visionSeatWaitS visionEncoderWaitS visionInstallS visionDecodeS
+    }
+  }
+}
+"""
+
+#: (report label, GraphQL field) in the order a request walks them.
+VISION_PHASE_FIELDS = (
+    ("sem", "visionSemWaitS"),
+    ("seat", "visionSeatWaitS"),
+    ("encoder", "visionEncoderWaitS"),
+    ("install", "visionInstallS"),
+    ("decode", "visionDecodeS"),
+)
+
+
+def vision_phase_brief(prev: dict, cur: dict) -> str:
+    """Average requests per phase between two vision_phases() reads, e.g.
+    "4 streams: decode 2.71 install 0.32 encoder 0.05 seat 0.61 sem 0.80 | 41 req (492/h)".
+    "" when the reads cannot be compared (no time passed, server restarted)."""
+    dt = float(cur.get("t", 0)) - float(prev.get("t", 0))
+    if dt <= 0 or cur.get("visionRequests", 0) < prev.get("visionRequests", 0):
+        return ""
+    avg = {
+        label: max(0.0, (cur.get(f, 0.0) - prev.get(f, 0.0)) / dt)
+        for label, f in VISION_PHASE_FIELDS
+    }
+    n = int(cur.get("visionRequests", 0) - prev.get("visionRequests", 0))
+    order = ("decode", "install", "encoder", "seat", "sem")
+    return (
+        f"{int(cur.get('visionStreamsCap', 0))} streams: "
+        + " ".join(f"{k} {avg[k]:.2f}" for k in order)
+        + f" | {n} req ({n * 3600 / dt:.0f}/h)"
+    )
+
 
 @dataclass
 class Snapshot:
@@ -233,6 +280,26 @@ class CapacityFeed:
             pass
 
     # -- reading ---------------------------------------------------------
+
+    async def vision_phases(self) -> Optional[dict]:
+        """One VISION_PHASES_QUERY read plus its local monotonic time, or
+        None (no poster, unreachable, or a server without the fields).
+        Never raises: this is telemetry."""
+        if self._post_fn is None:
+            return None
+        try:
+            data = await self._post_fn(VISION_PHASES_QUERY)
+            if not data or data.get("errors"):
+                return None
+            cap = ((data.get("data") or {}).get("health") or {}).get("capacity")
+            if not cap or not cap.get("visionStreamsCap"):
+                return None  # vision is not batched on this server
+            out = {k: float(v or 0) for k, v in cap.items()}
+            out["t"] = time.monotonic()
+            return out
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("vision phases read failed: %s", exc)
+            return None
 
     def snapshot(self) -> Optional[Snapshot]:
         """The freshest reading, or None when we cannot vouch for it.
