@@ -268,10 +268,42 @@ async def test_the_drain_patches_only_the_changed_span_and_leaves_the_pack(monke
     assert fx._files["databank/papers.jsonl"].count("\n") == 1
 
 
+async def _run_until_settled(fx) -> str:
+    status = ""
+    for _ in range(8):  # rounds until the chunk exhausts retries and salvage
+        _clear()
+        out = await action_translate_drain_batch(_si(fx))
+        status = out.result.get("status", "")
+        if status in ("patch_failed", "patched", "patched_with_gaps"):
+            break
+    return status
+
+
 @pytest.mark.asyncio
-async def test_a_patch_that_cannot_finish_keeps_the_english_it_would_replace(
+async def test_a_patch_keeps_its_good_chunks_and_flags_the_bad_one(monkeypatch):
+    """Operator, 2026-10-05: keep the good chunks, flag the bad for inspection
+    -- a patch books with up to _PATCH_MAX_GAPS gaps, each kept in the source
+    language behind gap markers and listed in translation_quality.gaps."""
+    _clear()
+    monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "8")
+    fx, new, _ = _patched_paper("BAD " + _page(3, 110))
+    assert await _run_until_settled(fx) == "patched_with_gaps"
+    en = fx._files["databank/markdown/p1.en.md"]
+    assert "translation gap: chunk" in en and "BAD" in en
+    side = _side(fx)
+    assert side["retranslate"] is False and not side["retranslate_failed"]
+    assert side["translation_quality"]["gap_chunks"] == 1
+    assert side["translation_quality"]["gaps"][0]["reason"]
+    assert fx._files["databank/papers.jsonl"].count("\n") == 1  # no repack queued
+
+
+@pytest.mark.asyncio
+async def test_a_patch_over_its_gap_limit_keeps_the_english_it_would_replace(
     monkeypatch,
 ):
+    import agent.actions.translation_actions as ta
+
+    monkeypatch.setattr(ta, "_PATCH_MAX_GAPS", 0)
     _clear()
     monkeypatch.setenv("OUROBOROS_TRANSLATE_CHUNKS", "8")
     fx, new, _ = _patched_paper("BAD " + _page(3, 110))

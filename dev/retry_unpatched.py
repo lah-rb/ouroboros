@@ -132,8 +132,12 @@ async def main(a) -> None:
         with open(tmp, "w", encoding="utf-8") as fh:
             fh.write("\n".join(keep) + "\n")
         os.replace(tmp, parts_p)
+        # translate_attempts back to 0: the drain counts rounds without
+        # progress against it, and a re-armed patch that kept its old count
+        # was ended after ONE failed round (the 2026-10-05 retry of 14).
         rearm.append(
-            {**rec, "paper_key": key, "retranslate": True, "retranslate_failed": ""}
+            {**rec, "paper_key": key, "retranslate": True, "retranslate_failed": "",
+             "translate_attempts": 0}  # fmt: skip
         )
     if rearm:
         await append_extraction_records(fx, rearm)

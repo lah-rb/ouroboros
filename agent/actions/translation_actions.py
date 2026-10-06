@@ -158,6 +158,13 @@ _SALVAGE_PIECES = 3
 #: A paper whose gaps would exceed this share of its chunks is retired
 #: instead of booked — the pack must be (mostly) English.
 _GAP_MAX_FRACTION = 0.5
+#: A PATCH books with at most this many gap chunks (operator, 2026-10-05:
+#: "keep the good chunks and flag the bad for inspection"). The five patches
+#: that stalled were each one or two chunks an OCR loop, a run of sample
+#: labels, author bios or a number-only table would not let through, in
+#: papers of 8-397 chunks; all-or-nothing threw the rest away. More gaps
+#: than this still keeps the English already on disk.
+_PATCH_MAX_GAPS = 2
 _GAP_OPEN = (
     "<!-- translation gap: chunk {idx} of {n} kept in the source language "
     "({reason}) -->"
@@ -1186,16 +1193,10 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
             attempts += 1
             rec["translate_attempts"] = attempts
             rec["translate_epoch"] = epoch
-            if patch and attempts >= TRANSLATE_MAX_ATTEMPTS:
-                _TRANSLATE_DEFERRED.discard(key)
-                status = _end_patch(f"no progress after {attempts} rounds: {what}")
-                await append_extraction_records(effects, [rec])
-                summary = {"paper": key, "chunks": n, "status": status, "reason": what}
-                return StepOutput(
-                    result=summary,
-                    observations=f"translate patch ended {key}: {what}",
-                    context_updates={"translate_summary": summary},
-                )
+            # (A patch used to END here after TRANSLATE_MAX_ATTEMPTS rounds
+            # without progress. It now goes the way a full translation does:
+            # a chunk past its failure cap is salvaged in pieces, and what
+            # still fails becomes a flagged gap -- see _PATCH_MAX_GAPS.)
             if not done and attempts >= TRANSLATE_MAX_ATTEMPTS:
                 # Nothing of this paper has ever translated: retire it. The
                 # failures stay banked (parts file kept) for a repair pass.
@@ -1379,15 +1380,16 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
 
         rec["translate_attempts"] = attempts + 1  # an assembly is an attempt
         rec["translate_epoch"] = epoch
-        if patch and (gaps or not gate["passed"]):
+        if patch and (len(gaps) > _PATCH_MAX_GAPS or not gate["passed"]):
             # A patch gets one assembly: its carried parts are bound to this
             # epoch, and the warmer retry would re-translate the whole paper.
-            # Nor may it book a GAP: a source-language span where English
-            # stood is worse than the English it replaces. Either way the
-            # English already on disk stays.
+            # Up to _PATCH_MAX_GAPS gaps it BOOKS -- the good chunks kept, each
+            # bad one in the source language behind gap markers and listed in
+            # translation_quality.gaps for inspection (operator, 2026-10-05).
+            # Beyond that, or on a failed gate, the English on disk stays.
             status = _end_patch(
                 "; ".join(gate["problems"])
-                or f"{len(gaps)} of {n} chunks would be gaps"
+                or f"{len(gaps)} of {n} chunks would be gaps (patch limit {_PATCH_MAX_GAPS})"
             )
         elif gate["passed"] and not too_gappy:
             en_rel = (
@@ -1421,6 +1423,15 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
                     timezone.utc
                 ).isoformat()
                 status = "patched"
+                if gaps:
+                    status = "patched_with_gaps"
+                    logger.info(
+                        "translate drain: %s patched with %d gap chunk(s) flagged "
+                        "for inspection: %s",
+                        key,
+                        len(gaps),
+                        [(g["idx"], g["reason"][:60]) for g in gaps],
+                    )
             else:
                 await _book_pack_state_after_translation(effects, rec, "translated", "")
         elif gate["passed"]:
