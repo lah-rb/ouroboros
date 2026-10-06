@@ -23,11 +23,18 @@
 # A page at 160 dpi + the mission charter (~0.9k tokens) + a short verdict
 # fits 8,192 with room; vision requests ask for no reasoning level, so the
 # server forces the content channel (thinking off) and the verdict is raw.
+#
+# 32,768 (2026-10-06) for TABLE TRIAGE: a ~1.2k-token page + table prompt,
+# reasoning "medium" and, on a fix, the whole corrected table. At 8,192 the
+# server cut every request to ~7k generated tokens and 34 of 48 bench tables
+# ended inside the thought with an empty answer -- a measurement of the
+# window, not of gemma. Measured at 8,192: 9,363 MiB on the box; the global
+# layers' 16 KB/token adds ~0.4 GB at 32,768.
 extends: gemma-4-12b-3060
 model:
   name: gemma-4-12b-3060-vl
   mmproj_path: /home/lah-rb/models/gemma-4-12b-it-qat/mmproj-gemma-4-12b-it-qat-q4_0.gguf
-  vision_n_ctx: 8192
+  vision_n_ctx: 32768
   vision_pool_size: 1
   vision_projector_gpu: true
   vision_projector_device: "CUDA0"
