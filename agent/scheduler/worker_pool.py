@@ -957,9 +957,11 @@ def _all_scraper_lanes(domains: Optional[dict] = None) -> List[Lane]:
         #
         # Both drains share vision_ctx admission, and turns hand a freed slot
         # to the lane that has waited longest, so each drain's share of muse's
-        # vision streams follows its LANE COUNT -- and decode bandwidth, not
-        # stream count, is the wall (4 streams measured flat against 3). The
-        # counts are therefore the balance knob: OUROBOROS_FIGTEXT_LANES and
+        # vision streams follows its LANE COUNT. (Stream count itself: 4
+        # measured flat against 3 on ONE 3090 with the projector on the 3060,
+        # 2026-08-27; the raise to 4 on the two-3090 tensor split, 2026-10-03,
+        # rested on a DFlash text bench and was never re-measured for vision.)
+        # The counts are the balance knob: OUROBOROS_FIGTEXT_LANES and
         # OUROBOROS_TABLE_TRIAGE_LANES (operator, 2026-10-06: favour table
         # triage until its backlog clears).
         *_vision_drain_lanes("figtext", "figtext_drain", "OUROBOROS_FIGTEXT_LANES", 4),

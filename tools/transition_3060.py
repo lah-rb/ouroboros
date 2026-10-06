@@ -75,8 +75,9 @@ COMMON_ENV = {
     # 2026-10-05). Built only when llmvp_domains routes table_triage_remote.
     "OUROBOROS_REMOTE_TABLE_TRIAGE_LANES": "1",
     # Favour table triage until its backlog clears (operator, 2026-10-06).
-    # Both drains share muse's 4 vision streams and decode bandwidth is the
-    # wall, so each drain's share follows its lane count: 2 figtext + 5 table
+    # Both drains share muse's 4 vision streams, so each drain's share
+    # follows its lane count (whether MORE streams would help on the two-3090
+    # split is unmeasured -- the "flat" verdict was one 3090): 2 figtext + 5 table
     # triage lanes on 5 vision slots gives table triage ~5/7 of the streams
     # (was 3/7). Figtext's 83 papers still clear in ~20 h, well inside the
     # table-triage drain. Back to 4 + 3 (unset both) once the backlog clears.
