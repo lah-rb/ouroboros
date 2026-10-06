@@ -906,6 +906,26 @@ def _ocr_lane(domains: Optional[dict]) -> Lane:
     return Lane(name="ocr", flow="ocr_drain", resource="paddle", est_kv=0, seats=0)
 
 
+def _vision_drain_lanes(base: str, flow: str, env: str, default: int) -> List[Lane]:
+    """`base`, `base2`, ... on vision_ctx: `env` lanes (0-8), default `default`.
+    Lane names are stable, so the first lane keeps its historical name."""
+    raw = os.environ.get(env, "").strip()
+    try:
+        n = max(0, min(8, int(raw))) if raw else default
+    except ValueError:
+        n = default
+    return [
+        Lane(
+            name=base if i == 1 else f"{base}{i}",
+            flow=flow,
+            resource="vision_ctx",
+            est_kv=0,
+            seats=0,
+        )
+        for i in range(1, n + 1)
+    ]
+
+
 def _all_scraper_lanes(domains: Optional[dict] = None) -> List[Lane]:
     """The scraper's four drains as lanes.
 
@@ -917,78 +937,34 @@ def _all_scraper_lanes(domains: Optional[dict] = None) -> List[Lane]:
         # Figure reads run on muse's vision contexts, which are separate
         # from the batched text cell (measured vision/text serialization
         # 0.068 — effectively free against text).
-        Lane(
-            name="figtext",
-            flow="figtext_drain",
-            resource="vision_ctx",
-            est_kv=0,
-            seats=0,
-        ),
-        # Second figtext lane (2026-08-26 campaign): same drain, and safe
-        # by the same construction as curate2 — _FIGTEXT_CLAIMS is shared
-        # in-process, so the lanes claim disjoint papers; each round's
-        # tool process feeds one of the two server-side vision contexts.
-        Lane(
-            name="figtext2",
-            flow="figtext_drain",
-            resource="vision_ctx",
-            est_kv=0,
-            seats=0,
-        ),
-        # Third lane (P5 ramp, 2026-08-26 22:05): with the server at
-        # vision_batched_max_streams 3, TWO lanes were the limiter — each
-        # sends one figure at a time, so effective concurrency was 2 and
-        # the third engine stream idled (427 vs 420 figs/h). Same shared-
-        # claims construction; the server semaphore is the ceiling.
-        Lane(
-            name="figtext3",
-            flow="figtext_drain",
-            resource="vision_ctx",
-            est_kv=0,
-            seats=0,
-        ),
-        # Fourth lane (P5 ramp step 2, 2026-08-27): feeds the 4th server
-        # stream. Encode duty measured 21-26% — decode bandwidth is the
-        # contended stage, so this step is expect-modest / revert-if-flat.
-        Lane(
-            name="figtext4",
-            flow="figtext_drain",
-            resource="vision_ctx",
-            est_kv=0,
-            seats=0,
-        ),
-        # TABLE TRIAGE LANES (2026-10-03, operator: "plumb the proper lane").
-        # Muse reads each OCR'd table against its page and the gate applies a
-        # correction only when it keeps every number and the grid's shape
-        # (fresh 60-table validation: 26 applied, 125 -> 8 wrong rows). An
-        # accepted paper with tables waits for these lanes before its pack
-        # (table_triage_actions). Two lanes: ~170 owed packs and ~840 tables
-        # were waiting the day they opened; _TRIAGE_CLAIMS keeps them on
-        # different papers. Vision work, so they share vision_ctx admission
-        # with figtext.
-        Lane(
-            name="table_triage",
-            flow="table_triage_drain",
-            resource="vision_ctx",
-            est_kv=0,
-            seats=0,
-        ),
-        Lane(
-            name="table_triage2",
-            flow="table_triage_drain",
-            resource="vision_ctx",
-            est_kv=0,
-            seats=0,
-        ),
-        # Third lane (2026-10-03, operator): the local translate lane closed
-        # in favour of the job furthest from completion -- table triage, 4,194
-        # tables owed at 15.7/h (~11 days) against hours for every other job.
-        Lane(
-            name="table_triage3",
-            flow="table_triage_drain",
-            resource="vision_ctx",
-            est_kv=0,
-            seats=0,
+        #
+        # FIGTEXT LANES (default 4). figtext2 (2026-08-26 campaign): same
+        # drain, safe by the same construction as curate2 — _FIGTEXT_CLAIMS
+        # is shared in-process, so the lanes claim disjoint papers. figtext3
+        # (P5 ramp, 2026-08-26 22:05): at vision_batched_max_streams 3, TWO
+        # lanes were the limiter — each sends one figure at a time. figtext4
+        # (P5 ramp step 2, 2026-08-27): feeds the 4th server stream; decode
+        # bandwidth is the contended stage, so expect-modest / revert-if-flat.
+        #
+        # TABLE TRIAGE LANES (default 3; 2026-10-03, operator: "plumb the
+        # proper lane"). Muse reads each OCR'd table against its page and the
+        # gate applies a correction only when it keeps every number and the
+        # grid's shape (fresh 60-table validation: 26 applied, 125 -> 8 wrong
+        # rows). An accepted paper with tables waits for these lanes before
+        # its pack (table_triage_actions); _TRIAGE_CLAIMS keeps them on
+        # different papers. The third lane took the local translate lane's
+        # seat (4,194 tables owed at 15.7/h, ~11 days).
+        #
+        # Both drains share vision_ctx admission, and turns hand a freed slot
+        # to the lane that has waited longest, so each drain's share of muse's
+        # vision streams follows its LANE COUNT -- and decode bandwidth, not
+        # stream count, is the wall (4 streams measured flat against 3). The
+        # counts are therefore the balance knob: OUROBOROS_FIGTEXT_LANES and
+        # OUROBOROS_TABLE_TRIAGE_LANES (operator, 2026-10-06: favour table
+        # triage until its backlog clears).
+        *_vision_drain_lanes("figtext", "figtext_drain", "OUROBOROS_FIGTEXT_LANES", 4),
+        *_vision_drain_lanes(
+            "table_triage", "table_triage_drain", "OUROBOROS_TABLE_TRIAGE_LANES", 3
         ),
         # ── TRANSLATE LANES REOPENED (2026-08-29, operator) — as the
         # POST-ACCEPT gated lanes the 2026-08-22 closure prescribed. The
