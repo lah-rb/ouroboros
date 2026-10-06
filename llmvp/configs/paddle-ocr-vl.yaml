@@ -107,6 +107,11 @@ graphql:
   introspection_enabled: true
 
 model:
+  # Handler path kept (2026-10-06): the renderer-driven private path is the
+  # default elsewhere, but paddle's OCR (greedy, the injection guard, the
+  # truth-oracle rates) was tuned on the handler's GGUF-template prompt.
+  # Switch after an A/B on real crops.
+  vision_path: handler
   name: "paddle-ocr-vl"
   family: "paddleocr"
   path: /home/lah-rb/models/PaddleOCR-VL-1.6.Q8_0.gguf

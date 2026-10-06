@@ -439,6 +439,14 @@ class ModelConfig(BaseModel):
     # leading explanation for qwen3.6-35b-a3 returning zero tokens under
     # Generic in the 2026-08-11 bake-off.
     vision_handler: Optional[str] = None
+    # WHICH PATH serves vision when the batched engine does not (2026-10-06).
+    # "auto"/"private": the RENDERER-DRIVEN private path -- the repo's own
+    # family prompt (reasoning heads, forced or open content channel), media
+    # installed through the instance's mtmd context, LLMVP's generate loop,
+    # the shared answer finisher -- with the mtmd handler as its fallback.
+    # "handler": the handler path only (its GGUF chat template and decode
+    # loop): paddle keeps it until an A/B against the OCR it was tuned on.
+    vision_path: Literal["auto", "private", "handler"] = "auto"
     # Window for the vision context. Small on purpose — it is per-request and
     # carries no static prefix, so it needs room for one image plus a turn,
     # not a session.

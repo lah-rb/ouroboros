@@ -1336,6 +1336,244 @@ async def _acquire_vision_seat(backend, mcfg):
             await asyncio.sleep(_VISION_SEAT_RETRY_PAUSE_S)
 
 
+def _vision_media_wrappers(family: str) -> Tuple[str, str]:
+    """The family's media wrappers (paddleocr: <|IMAGE_START|>…<|IMAGE_END|>).
+    The mtmd marker itself must stay bare for mtmd_tokenize to find; the
+    wrappers are ordinary template text around it."""
+    try:
+        from formats.registry import load_schema
+
+        tok = load_schema(family).tokens
+        return (
+            getattr(tok, "media_open", "") or "",
+            getattr(tok, "media_close", "") or "",
+        )
+    except Exception:  # noqa: BLE001 — no schema, no wrappers
+        return "", ""
+
+
+def _vision_intake(
+    messages: list, mcfg, marker: str, media_open: str, media_close: str
+):
+    """(system_text, user_text, images) for the request shape the RENDERER-
+    DRIVEN paths serve -- one user message (text + images) and an optional
+    system message -- or None for anything else (multi-turn, assistant
+    history, unknown parts), which keeps the mtmd handler path. Images come
+    back as raw BYTES (the encoder wants buffers, not data URIs); the media
+    marker stands where each image sat. ImageIntakeError raises straight
+    through: it is the shared 4xx shape.
+
+    ONE intake for the batched and the private path (2026-10-06): the two
+    used to be written separately, and a fix landed in only one of them."""
+    from inference.vision_images import resolve_image_part
+
+    roots = list(getattr(mcfg, "vision_image_roots", []) or [])
+    limit = int(getattr(mcfg, "vision_max_image_bytes", 33_554_432))
+    system_text = ""
+    user_text_parts: list = []
+    images: list = []
+    user_seen = False
+    for msg in messages:
+        role = msg.get("role")
+        content = msg.get("content")
+        if role == "system" and isinstance(content, str):
+            system_text = content
+            continue
+        if role != "user":
+            return None
+        if user_seen:
+            return None
+        user_seen = True
+        if isinstance(content, str):
+            user_text_parts.append(content)
+            continue
+        for part in content or []:
+            ptype = (part or {}).get("type")
+            if ptype in ("image_url", "image_path"):
+                images.append(resolve_image_part(part, roots, limit))
+                user_text_parts.append(media_open + marker + media_close)
+            elif ptype == "text":
+                user_text_parts.append(str(part.get("text") or ""))
+            else:
+                return None
+    if not images or not user_seen:
+        return None
+    return system_text, " ".join(user_text_parts), images
+
+
+def _vision_answer(
+    raw: str, family: str, reasoning: Optional[str], *, fsm: bool
+) -> str:
+    """THE ONE place a vision reply becomes the caller's text, on EVERY path.
+
+    With a reasoning level the model thought in its own channel, and the text
+    path's FSM (_strip_delimiter) keeps the content phase only -- forwarding
+    the reasoning to the tracker, exactly as run_completion does. Then
+    vision_clean strips whatever scaffolding still arrives. `fsm` is False
+    for a hot secondary: _strip_delimiter reads the ACTIVE config's family.
+
+    Before 2026-10-06 the FSM step lived only in the batched path; the pool
+    path returned muse's reasoning as the answer (the Mac, table triage)."""
+    from inference.vision_text import clean as vision_clean
+
+    if reasoning is not None and fsm:
+        raw = _strip_delimiter(raw)
+    return vision_clean(raw, family)
+
+
+async def _run_vision_private(
+    backend,
+    mcfg,
+    messages: list,
+    reasoning: Optional[str],
+    stops: list,
+    resolved_max: int,
+    resolved_temp: float,
+):
+    """THE RENDERER-DRIVEN PRIVATE PATH (2026-10-06): the batched path's
+    prompt, install and generation, on a private vision context instead of an
+    engine seat. Returns a VisionOutcome, or None to fall back to the mtmd
+    handler path -- same contract as _run_vision_batched.
+
+    WHY. The pool path handed the whole request to llama-cpp-python's MTMD
+    handler: ITS prompt (the GGUF chat template), ITS decode loop (stopping on
+    any end-of-generation token) and only vision_clean on the way out. So a
+    reasoning level opened the model's thinking and nothing brought it back
+    out: muse on the Mac reasoned its way to the right table defects, ended
+    "Let's produce final." -- and stopped. Here the prompt comes from the
+    repo's OWN family renderer (render_vision_prompt: reasoning heads, forced
+    or open content channel, gemma's pre-closed thought), the media go in
+    through the instance's own mtmd context, and generate_sync drives the
+    decode with the family's stop text and guards. Only WHERE the tokens
+    decode differs from the batched path.
+
+    The handler's mtmd context is ADOPTED, not duplicated: each private
+    vision instance owns one handler (one projector copy), and the instance
+    checkout makes it exclusive."""
+    import time as _time
+
+    from fastapi.concurrency import run_in_threadpool
+
+    from inference.vision_batched import (
+        MediaChunk,
+        MtmdEncoder,
+        VisionInstallError,
+        render_vision_prompt,
+    )
+    from inference.vision_images import ImageIntakeError
+
+    if not hasattr(backend, "acquire_vision_instance") or not hasattr(
+        backend, "generate_sync"
+    ):
+        return None
+    stats = getattr(backend, "_vision_private_stats", None)
+    if stats is None:
+        stats = {"served": 0, "fallbacks": 0, "install_ms_last": 0.0}
+        backend._vision_private_stats = stats
+
+    t0 = _time.time()
+    try:
+        async with backend.acquire_vision_instance() as inst:
+            handler = getattr(inst, "chat_handler", None)
+            if handler is None or not hasattr(handler, "_init_mtmd_context"):
+                return None
+            enc = getattr(inst, "_private_mtmd", None)
+            if enc is None:
+                await run_in_threadpool(handler._init_mtmd_context, inst)
+                enc = MtmdEncoder(str(mcfg.mmproj_path))
+                enc._ctx = handler.mtmd_ctx
+                enc._marker = handler.media_marker
+                inst._private_mtmd = enc
+            media_open, media_close = _vision_media_wrappers(mcfg.family)
+            intake = _vision_intake(messages, mcfg, enc.marker, media_open, media_close)
+            if intake is None:
+                return None
+            system_text, user_text, images = intake
+            prompt_text = render_vision_prompt(
+                mcfg.family,
+                system_text,
+                user_text,
+                enc.marker,
+                len(images),
+                reasoning=reasoning,
+            )
+            n_embd = int(inst._model.n_embd_inp())
+            n_batch = int(getattr(inst, "n_batch", 512) or 512)
+
+            def _scrub() -> None:
+                inst._ctx.memory_seq_rm(0, 0, -1)
+                inst.n_tokens = 0
+
+            def _install() -> List[int]:
+                _scrub()  # a fresh request on a single-seq private context
+                split = enc.split_prompt(prompt_text, images, True)
+                try:
+                    for seg in split.pre:
+                        if isinstance(seg, MediaChunk):
+                            embd = enc.encode(seg, n_embd)
+                            before = int(inst.n_tokens)
+                            # The atomic helper serves causal, non-causal and
+                            # M-RoPE media alike and returns the position
+                            # authority (paddle: 1,240 cells move n_past 40).
+                            new_past = enc.decode_image_atomic(
+                                inst._ctx, seg, embd, before, 0, n_batch
+                            )
+                            if new_past <= before:
+                                raise VisionInstallError(
+                                    f"image decode moved n_past {before} -> {new_past}"
+                                )
+                            inst.input_ids[before:new_past] = 0  # media sentinels
+                            inst.n_tokens = new_past
+                        elif seg:
+                            inst.eval(list(seg))
+                    return list(split.text2)
+                finally:
+                    split.free()
+
+            try:
+                text2 = await run_in_threadpool(_install)
+                stats["install_ms_last"] = round((_time.time() - t0) * 1000.0, 1)
+                prompt_tokens_total = int(inst.n_tokens) + len(text2)
+                async with backend.generation_guard():
+                    answer = await run_in_threadpool(
+                        lambda: backend.generate_sync(
+                            inst,
+                            text2,
+                            resolved_max,
+                            resolved_temp,
+                            stop_texts=list(stops) if stops else None,
+                            static_in_prompt=False,
+                        )
+                    )
+                generated = len(getattr(inst, "_last_completion_tokens", None) or [])
+            finally:
+                try:
+                    await run_in_threadpool(_scrub)  # never hand on a used context
+                except Exception:  # noqa: BLE001
+                    log.exception("private vision: context scrub failed")
+        text = _vision_answer(answer or "", mcfg.family, reasoning, fsm=True)
+        stats["served"] += 1
+        return VisionOutcome(
+            text=text,
+            generated_tokens=generated,
+            prompt_tokens=int(prompt_tokens_total),
+            image_count=len(images),
+            vision_model=mcfg.name,
+            handler="private-renderer",
+            decode_ms=round((_time.time() - t0) * 1000.0, 1),
+        )
+    except (DegenerateGenerationError, ImageIntakeError):
+        raise
+    except VisionInstallError as exc:
+        log.warning("private vision install failed (%s) — handler fallback", exc)
+        stats["fallbacks"] += 1
+        return None
+    except Exception:  # noqa: BLE001 — never worse than the handler path
+        log.exception("private vision failed — handler fallback")
+        stats["fallbacks"] += 1
+        return None
+
+
 async def _run_vision_batched(
     backend,
     mcfg,
@@ -1369,8 +1607,6 @@ async def _run_vision_batched(
         install_multimodal_prefix,
         render_vision_prompt,
     )
-    from inference.vision_images import resolve_image_part
-    from inference.vision_text import clean as vision_clean
 
     engine = getattr(backend, "_engine", None)
     if engine is None:
@@ -1389,13 +1625,6 @@ async def _run_vision_batched(
         }
         backend._vision_batched_stats = stats
 
-    # ── shape check + intake (raw BYTES — the encoder wants buffers, not
-    # data URIs). ImageIntakeError raises straight through.
-    roots = list(getattr(mcfg, "vision_image_roots", []) or [])
-    limit = int(getattr(mcfg, "vision_max_image_bytes", 33_554_432))
-    system_text = ""
-    user_text_parts: list = []
-    images: list = []
     enc_pool = getattr(backend, "_vision_batched_encoder_pool", None)
     if enc_pool is None:
         enc_pool = MtmdEncoderPool(
@@ -1412,45 +1641,11 @@ async def _run_vision_batched(
         stats["fallbacks"] += 1
         return None
     marker = enc_pool.marker
-    # Family media wrappers (paddleocr: <|IMAGE_START|>…<|IMAGE_END|>) —
-    # the marker itself must stay bare for mtmd_tokenize to find; the
-    # wrappers are ordinary template text around it.
-    media_open = media_close = ""
-    try:
-        from formats.registry import load_schema
-
-        _tok = load_schema(mcfg.family).tokens
-        media_open = getattr(_tok, "media_open", "") or ""
-        media_close = getattr(_tok, "media_close", "") or ""
-    except Exception:  # noqa: BLE001 — no schema, no wrappers
-        pass
-
-    user_seen = False
-    for msg in messages:
-        role = msg.get("role")
-        content = msg.get("content")
-        if role == "system" and isinstance(content, str):
-            system_text = content
-            continue
-        if role != "user":
-            return None  # multi-turn / assistant history: pool path
-        if user_seen:
-            return None
-        user_seen = True
-        if isinstance(content, str):
-            user_text_parts.append(content)
-            continue
-        for part in content or []:
-            ptype = (part or {}).get("type")
-            if ptype in ("image_url", "image_path"):
-                images.append(resolve_image_part(part, roots, limit))
-                user_text_parts.append(media_open + marker + media_close)
-            elif ptype == "text":
-                user_text_parts.append(str(part.get("text") or ""))
-            else:
-                return None
-    if not images or not user_seen:
+    media_open, media_close = _vision_media_wrappers(mcfg.family)
+    intake = _vision_intake(messages, mcfg, marker, media_open, media_close)
+    if intake is None:
         return None
+    system_text, user_text, images = intake
 
     sem = _vision_batched_semaphore(mcfg)
     async with sem:
@@ -1461,7 +1656,7 @@ async def _run_vision_batched(
             prompt_text = render_vision_prompt(
                 mcfg.family,
                 system_text,
-                " ".join(user_text_parts),
+                user_text,
                 marker,
                 len(images),
                 reasoning=reasoning,
@@ -1510,13 +1705,7 @@ async def _run_vision_batched(
                 stop_texts=list(stops) if stops else None,
                 static_in_prompt=False,
             )
-            raw = answer or ""
-            if reasoning is not None:
-                # The thinking channel was opened (render_vision_prompt): the
-                # text path's FSM keeps the content phase only and forwards
-                # the reasoning to the tracker, exactly as run_completion does.
-                raw = _strip_delimiter(raw)
-            text = vision_clean(raw, mcfg.family)
+            text = _vision_answer(answer or "", mcfg.family, reasoning, fsm=True)
             generated = len(getattr(instance, "_last_completion_tokens", None) or [])
             stats["served"] += 1
             return VisionOutcome(
@@ -1750,6 +1939,24 @@ async def run_vision_completion(
         if outcome is not None:
             return outcome
 
+    # ── THE RENDERER-DRIVEN PRIVATE PATH (model.vision_path) ──────────────
+    # The batched path's prompt, install and generation on a private vision
+    # context; the mtmd handler path below is its fallback. The PRIMARY only:
+    # _strip_delimiter and the static machinery read the active config.
+    is_primary = (not model) or backend is await _get_backend(None)
+    if str(getattr(mcfg, "vision_path", "auto") or "auto") != "handler" and is_primary:
+        outcome = await _run_vision_private(
+            backend,
+            mcfg,
+            messages,
+            reasoning,
+            stops,
+            resolved_max,
+            resolved_temp,
+        )
+        if outcome is not None:
+            return outcome
+
     # TWO DIFFERENT GUARDS, doing two different jobs — the comment here used
     # to say this "serializes with text generation", which is wrong and was
     # worth catching: generation_guard is a COUNTING guard. It holds off drains,
@@ -1779,7 +1986,9 @@ async def run_vision_completion(
     msg_out = choice.get("message") or {}
     # Then repair what still arrives: a stop string fires on an exact match,
     # and a family with two closers has more than one way to leak.
-    text = vision_clean(msg_out.get("content") or "", mcfg.family)
+    text = _vision_answer(
+        msg_out.get("content") or "", mcfg.family, reasoning, fsm=is_primary
+    )
     usage = result.get("usage") or {}
     generated = int(usage.get("completion_tokens") or 0)
 

@@ -508,6 +508,15 @@ model:
   # paddleocr|minicpm|llava15|llava16|moondream) or the class name.
   # Default: unset (auto by family)
   vision_handler: qwen3vl
+  # [O] Type: "auto"|"private"|"handler" — which path serves vision when the
+  # batched engine does not (2026-10-06). auto/private: the RENDERER-DRIVEN
+  # private path — the repo's own family prompt (reasoning heads, forced or
+  # open content channel, gemma's pre-closed thought), media installed
+  # through the instance's mtmd context, LLMVP's generate loop and the shared
+  # answer finisher — with the mtmd handler as its fallback. handler: the
+  # mtmd handler only (its GGUF chat template and decode loop); paddle keeps
+  # it until an A/B on real crops. Default: auto
+  vision_path: auto
   # [O] Type: int — window for the vision context. The 8192 default is a
   # CONSERVATIVE INTAKE VALUE, not a recommendation: it is enough for one
   # image plus a turn, because the vision context is per-request and carries
