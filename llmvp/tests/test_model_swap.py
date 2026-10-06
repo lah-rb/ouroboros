@@ -216,6 +216,22 @@ def test_swap_double_failure_reports_modelless(catalog, active_alpha, monkeypatc
 # ── Drain ────────────────────────────────────────────────────────────
 
 
+def test_a_generation_still_decoding_refuses_the_swap(
+    catalog, swap_harness, monkeypatch
+):
+    """Teardown under a live decode SIGSEGV'd the 3060 box (2026-10-06):
+    the swap is refused and nothing is torn down."""
+    monkeypatch.setattr(model_swap, "_FORCE_CLEAR_SETTLE_S", 0.0)
+    busy = SimpleNamespace(_checked_out=0, _active_generations=1)
+    monkeypatch.setattr(model_swap, "get_backend", lambda: busy)
+    result = asyncio.run(model_swap.swap_model("beta", drain_s=0))
+    assert not result["ok"] and not result["rolled_back"]
+    assert "swap refused" in result["error"]
+    assert swap_harness == []  # no teardown, no re-init
+    assert model_registry.active_name() == "alpha"
+    assert model_swap.swap_in_progress() is None
+
+
 def test_drain_clean_when_quiet():
     backend = SimpleNamespace(_checked_out=0, _active_generations=0)
     info = asyncio.run(model_swap._drain(backend, None, drain_s=5))

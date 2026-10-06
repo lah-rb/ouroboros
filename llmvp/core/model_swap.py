@@ -15,7 +15,9 @@ full-restart windows).
 
 Contract for callers (the GraphQL mutation): ``swap_model`` may RAISE only
 before any teardown begins (unknown name, invalid config, concurrent
-swap, no-op is a normal return). From teardown onward every failure is
+swap, no-op is a normal return). A generation still decoding after the
+drain REFUSES the swap (``ok`` False, ``error`` "swap refused", nothing
+torn down). From teardown onward every failure is
 reported in the returned dict (``ok``/``rolled_back``/``error``) — the
 caller can therefore rebuild its session manager whenever ``ok`` or
 ``rolled_back`` is set, and keep its existing one when the call raises.
@@ -112,7 +114,7 @@ async def _drain(backend: Any, session_manager: Any, drain_s: float) -> Dict[str
     else:
         log.warning(
             "⚠️ model swap: backend still busy after force-clear "
-            "(checked_out=%d, active=%d) — proceeding with teardown",
+            "(checked_out=%d, active=%d) — live generations refuse the swap",
             *_busy_counts(backend),
         )
     return {"forced": True, "expired_sessions": expired, "evicted_streams": evicted}
@@ -189,6 +191,24 @@ async def swap_model(
             backend = get_backend()
             if backend is not None:
                 result.update(await _drain(backend, session_manager, drain_s))
+                _, live = _busy_counts(backend)
+                if live:
+                    # A generation that outlived the drain and the force-clear
+                    # is still DECODING on this model's contexts (a private
+                    # vision request cannot be evicted like a batched
+                    # stream). Tearing down under it frees memory a live
+                    # llama_decode is using: the 3060 box died of SIGSEGV
+                    # mid-swap, 2026-10-06 16:47 (gemma, a 7-minute table
+                    # read). Refuse instead -- nothing has been torn down,
+                    # the old model keeps serving, the caller retries.
+                    result["error"] = (
+                        f"swap refused: {live} generation(s) still decoding "
+                        "after the drain -- nothing torn down; retry when idle"
+                    )
+                    log.error(
+                        "❌ model swap %s -> %s %s", previous, name, result["error"]
+                    )
+                    return result
 
             t0 = time.perf_counter()
             if session_manager is not None:

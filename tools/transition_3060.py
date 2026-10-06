@@ -341,8 +341,12 @@ def swap_box(model: str) -> bool:
         return True
     log(f"swapModel -> {model}")
     try:
+        # drainS 600: a gemma/muse vision read can decode for ~7 minutes; a
+        # swap that outlives its drain is REFUSED (nothing torn down) rather
+        # than torn down under the live decode, which SIGSEGV'd the box.
         res = gql(
-            f'mutation {{ swapModel(name: "{model}", drainS: 60) {{ ok name previous rolledBack error }} }}'
+            f'mutation {{ swapModel(name: "{model}", drainS: 600) {{ ok name previous rolledBack error }} }}',
+            timeout=1200,
         )
     except Exception as e:  # noqa: BLE001
         log(f"swap request failed: {e}")
