@@ -411,6 +411,16 @@ V2 = Path(os.path.expanduser(os.environ.get("BENCH_V2_DIR", str(OUT / "v2"))))
 ITEMS = OUT / "items.json"
 
 
+def _reasoning(tt) -> str | None:
+    """BENCH_REASONING: unset = the production level; "none" = no level (the
+    content channel raw). Pool-path vision servers (the Mac's muse, the 3060)
+    returned only the reasoning with a level set -- the final never came."""
+    raw = os.environ.get("BENCH_REASONING", "").strip()
+    if not raw:
+        return tt.TRIAGE_REASONING
+    return None if raw == "none" else raw
+
+
 def _one_v2(it: dict, max_tokens: int) -> dict:
     from agent import table_triage as tt
 
@@ -420,14 +430,14 @@ def _one_v2(it: dict, max_tokens: int) -> dict:
     t0 = time.time()
     try:
         r = vision(tt.TRIAGE_PROMPT.format(table=tt.slim(ocr)), png, max_tokens,
-                   reasoning=tt.TRIAGE_REASONING, temperature=None)  # fmt: skip
+                   reasoning=_reasoning(tt), temperature=None)  # fmt: skip
         text = r.get("text") or ""
         if not text.strip():
             # EMPTY IS RETRYABLE, never a verdict: on a busy server the engine
             # can admit the stream with a shrunk budget and thinking eats it
             # (5 of 48 first reads, 2026-10-03). One more read.
             r = vision(tt.TRIAGE_PROMPT.format(table=tt.slim(ocr)), png, max_tokens,
-                       reasoning=tt.TRIAGE_REASONING, temperature=None)  # fmt: skip
+                       reasoning=_reasoning(tt), temperature=None)  # fmt: skip
             text = r.get("text") or ""
             row["retried_empty"] = True
         d = tt.parse_triage(text)
