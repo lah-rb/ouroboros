@@ -118,29 +118,61 @@ def numbers_outcome(before: str, after: str) -> dict:
     return {"kind": kind, "missing": unexplained[:20], "added": pool[:20]}
 
 
+#: A stated verdict -- never the prompt's format line read back.
+_VERDICT_RE = re.compile(r"VERDICT:\s*\**\s*(ok|fixed|unfixable)\b(?!\s*\|)", re.I)
+#: The format line copied verbatim ("VERDICT: ok | fixed | unfixable"):
+#: gemma-4-12b on the 3060 answered every table that way and went on to list
+#: real problems and tables (2026-10-06), and the first-word read scored them
+#: all "ok". It names no verdict; the answer's shape does (below).
+_VERDICT_ECHO_RE = re.compile(
+    r"VERDICT:\s*\**\s*ok\s*\|\s*fixed\s*\|\s*unfixable\b[^\n]*", re.I
+)
+
+
 def parse_triage(text: str) -> dict:
     """{verdict, problems, html} from the VERDICT / PROBLEMS / TABLE answer.
     The LAST verdict line wins (an answer can restate itself); the table is
     the last one after the last VERDICT. ``verdict`` is "unparsed" when no
-    line carries one."""
-    found = list(re.finditer(r"VERDICT:\s*\**\s*(ok|fixed|unfixable)\b", text, re.I))
-    if not found:
-        return {"verdict": "unparsed", "problems": [], "html": ""}
-    last = found[-1]
-    verdict = last.group(1).lower()
-    tail = text[last.end() :]
+    line carries one.
+
+    An answer that only echoes the format line is read by the contract the
+    prompt states: a corrected TABLE is "fixed", PROBLEMS without a table is
+    "unfixable", neither is "ok" -- and the word "unfixable" in its prose
+    wins over a table. Such answers carry ``verdict_from: "shape"``."""
+    found = list(_VERDICT_RE.finditer(text))
+    if found:
+        verdict = found[-1].group(1).lower()
+        tail = text[found[-1].end() :]
+    else:
+        echo = list(_VERDICT_ECHO_RE.finditer(text))
+        if not echo:
+            return {"verdict": "unparsed", "problems": [], "html": ""}
+        verdict = ""
+        tail = text[echo[-1].end() :]
     probs = re.search(r"PROBLEMS:\s*(.*?)(?:\n\s*TABLE:|\Z)", tail, re.S | re.I)
     problems = [
         ln.strip().lstrip("-* ").strip()
         for ln in (probs.group(1).splitlines() if probs else [])
         if ln.strip().lstrip("-* ").strip()
     ]
+    shape = not verdict
+    if shape:
+        prose = re.sub(r"<table\b.*?(?:</table>|\Z)", " ", tail, flags=re.S | re.I)
+        if re.search(r"\bunfixable\b", prose, re.I):
+            verdict = "unfixable"
+        elif "<table" in tail.lower():
+            verdict = "fixed"
+        else:
+            verdict = "unfixable" if problems else "ok"
     html = ""
     if verdict == "fixed" and "<table" in tail:
         t = tail[tail.rindex("<table") :]
         end = t.find("</table>")
         html = t[: end + len("</table>")] if end != -1 else ""
-    return {"verdict": verdict, "problems": problems, "html": html}
+    out = {"verdict": verdict, "problems": problems, "html": html}
+    if shape:
+        out["verdict_from"] = "shape"
+    return out
 
 
 def grid_widths(table_html: str) -> list[int]:

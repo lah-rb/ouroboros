@@ -33,6 +33,27 @@ def test_parse_takes_the_last_verdict_and_its_table():
     assert tt.parse_triage("looks fine")["verdict"] == "unparsed"
 
 
+def test_an_echoed_format_line_is_read_by_the_answer_shape():
+    """gemma-4-12b (2026-10-06) answered "VERDICT: ok | fixed | unfixable"
+    and went on to list problems and tables; the first word scored them ok."""
+    echo = "VERDICT: ok | fixed | unfixable\n"
+    table = "TABLE:\n<table><tr><td>Sample</td></tr></table>"
+    fixed = tt.parse_triage(echo + "PROBLEMS:\n- header shifted left\n" + table)
+    assert fixed["verdict"] == "fixed" and fixed["verdict_from"] == "shape"
+    assert fixed["html"] == "<table><tr><td>Sample</td></tr></table>"
+    no_table = tt.parse_triage(echo + "PROBLEMS:\n- two tables merged into one\n")
+    assert no_table["verdict"] == "unfixable"
+    said = tt.parse_triage(
+        echo + "PROBLEMS:\n- two tables merged\nSo it is unfixable.\n" + table
+    )
+    assert said["verdict"] == "unfixable" and said["html"] == ""
+    assert tt.parse_triage(echo)["verdict"] == "ok"
+    # a stated verdict always wins, and carries no shape mark
+    stated = tt.parse_triage(echo + "VERDICT: fixed\nPROBLEMS:\n- x\n" + table)
+    assert stated["verdict"] == "fixed" and "verdict_from" not in stated
+    assert tt.parse_triage("VERDICT: ok")["verdict"] == "ok"
+
+
 def test_numbers_outcome_kinds():
     assert tt.numbers_outcome(OCR, SHIFTED)["kind"] == "structure-only"
     fused = "<table><tr><td>123,728</td></tr></table>"
