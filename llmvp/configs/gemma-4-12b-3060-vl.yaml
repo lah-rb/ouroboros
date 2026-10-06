@@ -34,6 +34,11 @@ extends: gemma-4-12b-3060
 model:
   name: gemma-4-12b-3060-vl
   mmproj_path: /home/lah-rb/models/gemma-4-12b-it-qat/mmproj-gemma-4-12b-it-qat-q4_0.gguf
+  # The TEXT context is idle while this config reads pages: 16,384 (not the
+  # repack config's 49,152) keeps the 32k vision window inside the box's KV
+  # preflight (49,152 + vision was refused: 9.3 GB > 9.0 GB, 2026-10-06).
+  # Repacks stay on gemma-4-12b-3060.
+  n_ctx: 16384
   vision_n_ctx: 32768
   vision_pool_size: 1
   vision_projector_gpu: true
