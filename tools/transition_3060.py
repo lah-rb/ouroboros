@@ -71,6 +71,9 @@ COMMON_ENV = {
     # the OCR lanes are off. Every read on the box had been failing on a
     # wrong model name anyway, so off changes nothing in practice.
     "OUROBOROS_PREOCR_PAPERS": "0",
+    # Table triage on the Mac's muse beside the local lanes (operator,
+    # 2026-10-05). Built only when llmvp_domains routes table_triage_remote.
+    "OUROBOROS_REMOTE_TABLE_TRIAGE_LANES": "1",
 }
 #: Lanes switched off on EVERY profile, merged into each start's
 #: DISABLE_LANES so a profile switch does not bring them back. Operator

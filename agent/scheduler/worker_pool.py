@@ -132,6 +132,9 @@ DEFAULT_LANE_MAX_INFLIGHT: Dict[str, int] = {
     # The box's TRANSLATE engine (llmvp_domains["translate_3060"],
     # qwen3.5-9b-3060): one seat, the same single-stream engine as repack.
     "box_translate_seat": 1,
+    # The Mac's muse (llmvp_domains["table_triage_remote"], muse-glimmer-30b-mac):
+    # one dedicated vision context there (vision_pool_size 1).
+    "remote_table_triage_seat": 1,
 }
 
 
@@ -766,6 +769,43 @@ def _translate_box_lanes(domains: Optional[dict]) -> List[Lane]:
     ]
 
 
+#: Table triage on ANOTHER host's muse (operator, 2026-10-05: the Mac moves to
+#: its muse config to help). Same model as the local lanes, so the validated
+#: prompt and gate carry over unchanged; table triage is the drain's critical
+#: path (~4.6 papers/h on the local vision seats it shares with figtext).
+TABLE_TRIAGE_REMOTE_DOMAIN = "table_triage_remote"
+
+
+def _remote_table_triage_lane_count() -> int:
+    """OUROBOROS_REMOTE_TABLE_TRIAGE_LANES, default 0 (opt-in)."""
+    raw = os.environ.get("OUROBOROS_REMOTE_TABLE_TRIAGE_LANES", "").strip()
+    try:
+        return max(0, min(4, int(raw))) if raw else 0
+    except ValueError:
+        return 0
+
+
+def _table_triage_remote_lanes(domains: Optional[dict]) -> List[Lane]:
+    """table_triage_r1.. on TABLE_TRIAGE_REMOTE_DOMAIN, built only when the
+    mission routes it. The drain's vision call follows the lane's domain
+    (ChildEffects.run_vision) and a remote server gets the page inline;
+    _TRIAGE_CLAIMS keeps local and remote lanes on different papers."""
+    if not (isinstance(domains, dict) and TABLE_TRIAGE_REMOTE_DOMAIN in domains):
+        return []
+    return [
+        Lane(
+            name=f"table_triage_r{i}",
+            flow="table_triage_drain",
+            resource="remote_table_triage_seat",
+            est_kv=0,
+            seats=0,
+            domain=TABLE_TRIAGE_REMOTE_DOMAIN,
+            idle_backoff_s=60.0,
+        )
+        for i in range(1, _remote_table_triage_lane_count() + 1)
+    ]
+
+
 def _disabled_lanes() -> set:
     """Lane names switched off for THIS run: OUROBOROS_DISABLE_LANES, a
     comma-separated list (e.g. "ocr"). Empty means every lane runs.
@@ -1114,6 +1154,7 @@ def _all_scraper_lanes(domains: Optional[dict] = None) -> List[Lane]:
         # Remote TRANSLATE lanes: the translation tail on the Mac's qwen3-next.
         *_translate_remote_lanes(domains),
         *_translate_box_lanes(domains),
+        *_table_triage_remote_lanes(domains),
         # OA recovery: pure network I/O (Wayback / CORE / meta-tag routes)
         # — no muse seat, no KV, paced by the shared per-host politeness
         # state. Long idle backoff: each record is walked ONCE (stamped),

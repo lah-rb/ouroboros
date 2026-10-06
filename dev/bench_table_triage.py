@@ -405,7 +405,9 @@ def cmd_judge_score(a) -> int:
 # the blind A/B read so the gate and the verify-everything policy can both be
 # scored from one run.
 
-V2 = OUT / "v2"
+#: BENCH_V2_DIR runs another model's arm beside muse's v2 results
+#: (the 3060 table triage test, 2026-10-05), e.g. ~/tmp/table_triage/v2_qwen35.
+V2 = Path(os.path.expanduser(os.environ.get("BENCH_V2_DIR", str(OUT / "v2"))))
 ITEMS = OUT / "items.json"
 
 
