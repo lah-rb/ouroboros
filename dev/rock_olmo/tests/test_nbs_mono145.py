@@ -215,8 +215,7 @@ def test_align_panel_pairs_by_wavelength_then_position():
     assert got[id(pads[2][1])] is olds[2]
 
 
-def test_paddle_never_overwrites_a_validated_row_and_adopts_a_failing_one(tmp_path, monkeypatch):
-    monkeypatch.setattr(m, "PADDLE_PAGES", frozenset({1}))
+def test_paddle_never_overwrites_a_validated_row_and_adopts_a_failing_one(tmp_path):
     pd = tmp_path / "p1_paddle"
     pd.mkdir()
     # page 1: two rows. Row A validated (Part II has it); row B misread by tesseract (9500 instead of 5500 Ca II K-like)
@@ -289,13 +288,95 @@ def test_ruling_with_wrong_old_value_is_reported_not_applied(tmp_path):
     assert st["applied"] == 0 and st["unmatched"] == ["M145-000001"]
 
 
-def test_paddle_pages_outside_the_merged_set_are_ignored(tmp_path):
+def test_paddle_pages_without_tesseract_rows_are_ignored(tmp_path):
     pd = tmp_path / "p1_paddle"
     pd.mkdir()
     (pd / "0200_p0_h0.txt").write_text("<fcel>9<fcel>3933.66<fcel>II<fcel>0 - 25414<nl>")  # page 200 is not merged yet
     prelim = []
     new, info, review = m.merge_paddle(prelim, {}, str(pd))
     assert info["pages"] == [] and info["rows_parsed"] == 0 and new == []
+
+
+def test_paddle_dashless_level_pair_gets_its_dash():
+    rows = m.paddle_rows("<fcel>19<fcel>7748.89<fcel>I<fcel>29888 42790<nl><fcel>7<fcel>8000.10<fcel>II<fcel>0 - 5<nl>")
+    assert rows[0] == "19 7748.89 I 29888 - 42790"
+    p = m.parse_part1_row(rows[0])
+    assert (p["lo"], p["hi"]) == ("29888", "42790")
+    assert m.paddle_rows("<fcel>5<fcel>3000.00<fcel>I<fcel>10 - 20 10 - 20<nl>") == ["5 3000.00 I 10 - 20"]
+
+
+def test_truncated_paddle_piece_loses_its_last_row_and_loops():
+    text = "".join(f"<fcel>{10 + i}<fcel>{3000 + i}.00<fcel>I<ecel><nl>" for i in range(4))
+    assert len(m.paddle_rows(text)) == 4
+    capped = m.paddle_rows(text, capped=True)
+    assert [r.split()[1] for r in capped] == ["3000.00", "3001.00", "3002.00"]      # last row dropped
+    looped = text + "<fcel>7<fcel>2100.00<fcel>I<ecel><nl>" + text
+    assert [r.split()[1] for r in m.paddle_rows(looped, capped=True)][-1] == "3002.00"  # cut at the wavelength restart
+    # a wavelength copied down a whole column is a hallucination: rows sharing it are dropped
+    same = "".join(f"<fcel>{i}<fcel>2133.63<fcel>I<fcel>{i} - 99<nl>" for i in range(1, 5))
+    assert m.paddle_rows(same) == []
+
+
+def _ca_page(tmp_path, tess_rows, paddle_text, part2):
+    """One calcium page: tesseract rows (int, wl, spec, lo, hi, char) + a paddle piece + Part II rows."""
+    prelim = []
+    for iv, wl, spec, lo, hi, ch in tess_rows:
+        r = m._resolve_row({"int": iv, "ch": ch, "wl": wl, "rest_ok": True, "spec_raw": spec, "lo": lo, "hi": hi,
+                            "element": "Calcium", "symbol": "Ca", "page": 1, "panel": 0, "y": 1, "raw": "t"})
+        r["ocr_row"] = f"{iv} {wl} {spec}"
+        prelim.append(r)
+    idx, _ = m.build_part2_index([{"int": i, "ch": None, "wl": w, "el": "Ca", "spec_raw": s} for i, w, s in part2])
+    pd = tmp_path / "p1_paddle"
+    pd.mkdir()
+    (pd / "0001_p0_h0.txt").write_text(paddle_text)
+    m.finalize(prelim, idx)
+    return prelim, idx, str(pd)
+
+
+def test_check_d_validates_without_part2_when_two_engines_agree(tmp_path):
+    prelim, idx, pd = _ca_page(tmp_path, [("9000", "3933.66", "II", "0", "25414", None)],
+                               "<fcel>9000<fcel>h<fcel>3933.66<fcel>II<fcel>0 25414<nl>", part2=[])
+    assert prelim[0]["validated"] == "no" and prelim[0]["check_a_part2_join"] == "fail"   # Part II lacks the line
+    new, info, _ = m.merge_paddle(prelim, idx, pd)
+    r = new[0]
+    assert r["check_d_two_engine"] == "pass" and r["check_a_part2_join"] == "fail" and r["validated"] == "yes"
+    assert r["char_codes"] == "" and info["d_agree"] == 1        # the invented 'h' was not applied, and is not compared
+
+
+def test_check_d_does_not_rescue_a_row_whose_levels_fail(tmp_path):
+    prelim, idx, pd = _ca_page(tmp_path, [("9000", "3933.66", "II", "0", "25999", None)],
+                               "<fcel>9000<fcel>3933.66<fcel>II<fcel>0 - 25999<nl>", part2=[])
+    new, _, _ = m.merge_paddle(prelim, idx, pd)
+    assert new[0]["check_d_two_engine"] == "pass" and new[0]["check_b_levels"] == "fail" and new[0]["validated"] == "no"
+
+
+def test_contested_when_paddle_disagrees_on_intensity_and_passes_b_and_c(tmp_path):
+    p2 = [("9000", "3933.66", "II")]
+    prelim, idx, pd = _ca_page(tmp_path, [("9000", "3933.66", "II", "0", "25414", None)],
+                               "<fcel>5500<fcel>3933.66<fcel>II<fcel>0 - 25414<nl>", part2=p2)
+    assert prelim[0]["validated"] == "yes"
+    new, info, _ = m.merge_paddle(prelim, idx, pd)
+    r = new[0]
+    assert r["validated"] == "contested" and "contested" in r["reasons"] and info["contested"] == 1
+    assert r["intensity_printed"] == "9000" and r["paddle_row"] == "5500 3933.66 II 0 - 25414"   # nothing overwritten
+
+
+def test_character_only_disagreement_keeps_tesseracts_read(tmp_path):
+    p2 = [("9000", "3933.66", "II")]
+    prelim, idx, pd = _ca_page(tmp_path, [("9000", "3933.66", "II", "0", "25414", "h")],
+                               "<fcel>9000<fcel>3933.66<fcel>II<fcel>0 - 25414<nl>", part2=p2)
+    new, info, _ = m.merge_paddle(prelim, idx, pd)
+    assert new[0]["validated"] == "yes" and new[0]["char_codes"] == "h" and info["contested"] == 0
+
+
+def test_blank_tesseract_intensity_is_not_contested_by_a_shifted_paddle_number(tmp_path):
+    p2 = [("9000", "3933.66", "II"), (None, "3933.70", "II")]
+    prelim, idx, pd = _ca_page(tmp_path, [("9000", "3933.66", "II", "0", "25414", "d"),
+                                           (None, "3933.70", "II", "0", "25414", None)],
+                               "<fcel>9000<fcel>d<fcel>3933.66<fcel>II<fcel>0 - 25414<nl>"
+                               "<fcel>9000<fcel>3933.70<fcel>II<fcel>0 - 25414<nl>", part2=p2)
+    new, info, _ = m.merge_paddle(prelim, idx, pd)
+    assert info["contested"] == 0 and new[1]["validated"] == "yes"
 
 
 def test_main_writes_outputs(tmp_path):
