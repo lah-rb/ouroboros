@@ -698,23 +698,274 @@ def build_all(root: str):
                                 "panel": c["panel"], "y": round(c["y"]), "raw": " || ".join(data)})
         else:
             furniture += 1
+    finalize(prelim, idx)
+    paddle = {}
+    baseline = _page_stats(prelim)
+    paddle_dir = os.path.join(ocr, "p1_paddle")
+    paddle_review = []
+    if os.path.isdir(paddle_dir):
+        prelim, paddle, paddle_review = merge_paddle(prelim, idx, paddle_dir)
+        paddle["pages_before"] = {p: baseline[p] for p in paddle.pop("pages")}
+        paddle["pages_after"] = {p: _page_stats(prelim).get(p, [0, 0]) for p in paddle["pages_before"]}
     n_repaired = sum(1 for r in prelim if r.get("ocr_repair"))
+    for n, rec in enumerate(prelim, 1):
+        rec["line_id"] = f"M145-{n:06d}"
+    stats = {"clusters_with_two_reads": n_two_reads, "clusters_where_psm11_read_won": n_alt_won}
+    return prelim, p1_unparsed, furniture, p2_rows, p2_unparsed, p2_ok, n_repaired, stats, paddle, paddle_review
+
+
+def finalize(prelim, idx):
+    """Neighbour-dependent evidence + all three checks for every row (idempotent)."""
+    for rec in prelim:
+        rec["_reasons"] = list(rec.setdefault("_base_reasons", list(rec["_reasons"])))
+        rec.pop("_second_component_ok", None)
     mark_second_components(prelim)
     by_el = defaultdict(list)
     for i, rec in enumerate(prelim):
         by_el[(rec["element"], rec["_symbol"])].append(i)
     for idxs in by_el.values():
-        wls = [prelim[i]["_wl"] for i in idxs]
-        mem = lnds_members(wls)
+        mem = lnds_members([prelim[i]["_wl"] for i in idxs])
         for k, i in enumerate(idxs):
             if k not in mem:
                 prelim[i]["_reasons"].append("wl_out_of_order")
     for rec in prelim:
         _finish(rec, idx)
-    for n, rec in enumerate(prelim, 1):
-        rec["line_id"] = f"M145-{n:06d}"
-    stats = {"clusters_with_two_reads": n_two_reads, "clusters_where_psm11_read_won": n_alt_won}
-    return prelim, p1_unparsed, furniture, p2_rows, p2_unparsed, p2_ok, n_repaired, stats
+
+
+def _page_stats(recs):
+    d = defaultdict(lambda: [0, 0])
+    for r in recs:
+        d[r["pdf_page"]][0] += 1
+        d[r["pdf_page"]][1] += r["validated"] == "yes"
+    return dict(d)
+
+
+# ---------------------------------------------------------------- PaddleOCR-VL third read
+PADDLE_TAG = re.compile(r"(<[a-z]+cel>|<nl>)")
+PADDLE_NAME = re.compile(r"^(\d{4})_p(\d)_h(\d)\.txt$")
+
+
+def paddle_rows(text: str):
+    """PaddleOCR-VL 'Table Recognition' markup -> row strings shaped like a tesseract row.
+
+    <nl> ends a row; <fcel> starts a filled cell, <ecel>/<lcel>/<ucel>/<xcel> are empty or
+    merged cells (dropped). Header/furniture rows have no 'dddd.dd' wavelength and are
+    skipped. A spectrum such as 'Be O' is closed up to 'BeO'.
+    """
+    rows = []
+    for chunk in text.split("<nl>"):
+        parts = PADDLE_TAG.split(chunk)
+        cells, tag = [], None
+        for part in parts:
+            if PADDLE_TAG.fullmatch(part):
+                tag = part
+            elif tag == "<fcel>" and part.strip():
+                cells.append(part.strip())
+        row = " ".join(cells)
+        row = re.sub(r"\b([A-Z][a-z]?) (O)\b", r"\1\2", row)
+        row = row.replace("\u2014", "-").replace("\u2013", "-")
+        if re.search(r"(?<![\d.])\d{4}\.\d\d\b", row) and len(row) < 80:
+            rows.append(row)
+    return rows
+
+
+def _fields(rec):
+    return (rec["_int"], round(rec["_wl"], 2), rec["_spec"], rec["e_lower_cm1"], rec["e_upper_cm1"], rec["char_codes"])
+
+
+def _similar(old, prec):
+    """Same intensity and the same spectrum or a shared energy level."""
+    if old["_int"] != prec["_int"]:
+        return False
+    return (old["_spec"] == prec["_spec"] or old["e_lower_cm1"] == prec["e_lower_cm1"] != ""
+            or old["e_upper_cm1"] == prec["e_upper_cm1"] != "")
+
+
+def align_panel(olds, pads):
+    """Pair tesseract rows (reading order) with paddle rows (wavelength order) of one panel.
+
+    1. anchors: wavelength within 0.02 A, or an identical level pair when the wavelength was misread;
+       anchors that break the shared order are dropped;
+    2. between consecutive anchors the unmatched rows of the two reads occupy the same gap, so they are
+       paired in order when the counts agree, else greedily by similarity (intensity + ion/level).
+    Returns {id(paddle rec): tesseract rec}.
+    """
+    pair = {}
+    taken = set()
+    for j, (_, prec, _) in enumerate(pads):
+        best = None
+        for i, o in enumerate(olds):
+            if i in taken:
+                continue
+            d = abs(o["_wl"] - prec["_wl"])
+            if d <= 0.0201 and (best is None or d < best[0]):
+                best = (d, i)
+        if best is None and prec["e_lower_cm1"] != "":
+            same = [i for i, o in enumerate(olds) if i not in taken and o["_symbol"] == prec["_symbol"] and
+                    (o["e_lower_cm1"], o["e_upper_cm1"]) == (prec["e_lower_cm1"], prec["e_upper_cm1"])]
+            if len(same) == 1:
+                best = (0, same[0])
+        if best is not None:
+            pair[j] = best[1]
+            taken.add(best[1])
+    # keep a monotone chain of anchors
+    chain, last = {}, -1
+    for j in sorted(pair):
+        if pair[j] > last:
+            chain[j] = pair[j]
+            last = pair[j]
+    anchors = sorted(chain.items())
+    bounds = [(-1, -1)] + anchors + [(len(pads), len(olds))]
+    result = dict(chain)
+    for (j0, i0), (j1, i1) in zip(bounds, bounds[1:]):
+        pj = list(range(j0 + 1, j1))
+        oi = [i for i in range(i0 + 1, i1)]
+        if not pj or not oi:
+            continue
+        if len(pj) == len(oi):
+            result.update(dict(zip(pj, oi)))
+            continue
+        free = list(oi)
+        for j in pj:
+            hit = next((i for i in free if _similar(olds[i], pads[j][1])), None)
+            if hit is not None:
+                result[j] = hit
+                free.remove(hit)
+    return {id(pads[j][1]): olds[i] for j, i in result.items()}
+
+
+def _tesseract_saw_char(old) -> bool:
+    """Did either tesseract read of this row show a character-code letter?"""
+    if old["char_codes"]:
+        return True
+    alt = parse_part1_row(clean_row_text(old.get("ocr_row_alt", ""))) if old.get("ocr_row_alt") else None
+    return bool(alt and alt.get("ch") and norm_chars(alt["ch"])[0])
+
+
+def merge_paddle(prelim, idx, paddle_dir):
+    """Adopt PaddleOCR-VL reads where tesseract's best read fails and paddle's passes.
+
+    Rules: never overwrite an already-validated row (disagreements are listed); a paddle
+    read is adopted only if it passes checks a, b (where levels are printed) and c, in
+    context (reverted if the wavelength order breaks); paddle-only rows are kept if they
+    pass, else routed to needs_review as 'paddle_only'.
+    """
+    by_page = defaultdict(lambda: defaultdict(list))
+    for name in sorted(os.listdir(paddle_dir)):
+        m = PADDLE_NAME.match(name)
+        if not m:
+            continue
+        with open(os.path.join(paddle_dir, name), encoding="utf-8", errors="replace") as fh:
+            by_page[int(m[1])][int(m[2])].append(paddle_rows(fh.read()))
+    out = {"pages": sorted(by_page), "rows_parsed": 0, "rows_after_overlap_dedupe": 0, "matched": 0,
+           "matched_validated_agree": 0, "matched_validated_disagree": 0, "matched_not_validated": 0,
+           "adopted": 0, "paddle_char_dropped": 0, "paddle_char_restored": 0, "adopt_reverted_order": 0, "not_adopted_paddle_failed": 0, "paddle_only_total": 0,
+           "paddle_only_kept_validated": 0, "paddle_only_to_review": 0, "disagreements": [], "adopted_rows": []}
+    review, adopted, only_new = [], [], []
+    for pg in out["pages"]:
+        page_recs = [r for r in prelim if r["_page"] == pg]
+        if not page_recs:
+            continue
+        info = {"element": page_recs[0]["element"], "symbol": page_recs[0]["_symbol"], "page": pg}
+        cands = []
+        for panel, halves in by_page[pg].items():
+            for rows in halves:
+                for text in rows:
+                    p = parse_part1_row(clean_row_text(text))
+                    if p is None or "wl" not in p:
+                        continue
+                    out["rows_parsed"] += 1
+                    p.update(info, panel=panel, y=0, raw=text)
+                    rec = _resolve_row(p)
+                    try_repair(rec)
+                    cands.append((panel, rec, _local_score(rec, idx)))
+        kept = []   # de-duplicate the h0/h1 overlap on panel + wavelength (+-0.01 A), keep the better read
+        for panel, rec, sc in sorted(cands, key=lambda c: (c[0], c[1]["_wl"])):
+            dup = next((k for k in kept if k[0] == panel and abs(k[1]["_wl"] - rec["_wl"]) <= 0.0101
+                        and k[1]["_spec"] == rec["_spec"] and k[1]["_int"] == rec["_int"]), None)
+            if dup is None:
+                kept.append((panel, rec, sc))
+            elif sc > dup[2]:
+                kept[kept.index(dup)] = (panel, rec, sc)
+        out["rows_after_overlap_dedupe"] += len(kept)
+        used = set()
+        pairs = {}   # id(paddle rec) -> old rec
+        for panel in sorted({k[0] for k in kept}):
+            olds = [r for r in page_recs if r["panel"] == panel]
+            pads = sorted((k for k in kept if k[0] == panel), key=lambda k: k[1]["_wl"])
+            pairs.update(align_panel(olds, pads))
+        for panel, prec, sc in kept:
+            best = (0, pairs[id(prec)]) if id(prec) in pairs else None
+            if best is None:
+                out["paddle_only_total"] += 1
+                prec["ocr_pass"], prec["ocr_row_alt"] = "paddle", ""
+                if sc[0]:
+                    only_new.append(prec)
+                else:
+                    _finish(prec, idx)
+                    prec["reasons"] += ",paddle_only"
+                    review.append(prec)
+                    out["paddle_only_to_review"] += 1
+                continue
+            old = best[1]
+            used.add(id(old))
+            out["matched"] += 1
+            if old["validated"] == "yes":
+                if _fields(old) == _fields(prec):
+                    out["matched_validated_agree"] += 1
+                else:
+                    out["matched_validated_disagree"] += 1
+                    out["disagreements"].append({"pdf_page": pg, "symbol": old["symbol"], "tesseract": old["ocr_row"],
+                                                 "paddle": prec["ocr_row"], "paddle_passes_local": bool(sc[0]),
+                                                 "row_y_px300": old["row_y_px300"], "panel": old["panel"]})
+                continue
+            out["matched_not_validated"] += 1
+            if not sc[0]:
+                out["not_adopted_paddle_failed"] += 1
+                continue
+            if prec["char_codes"] and not _tesseract_saw_char(old):
+                # paddle sometimes invents a character letter (Eu p101: 'h' on rows printed without one);
+                # a letter neither tesseract read shows is dropped, the numbers are kept
+                prec["char_codes"] = ""
+                prec["_reasons"] = [x for x in prec["_reasons"] if x != "bad_char_code"]
+                out["paddle_char_dropped"] += 1
+            if not prec["char_codes"] and old["char_codes"]:
+                prec["char_codes"] = old["char_codes"]   # paddle drops letters too: keep the one tesseract saw
+                out["paddle_char_restored"] += 1
+            prec["ocr_pass"], prec["ocr_row_alt"] = "paddle", old["ocr_row"]
+            prec["row_y_px300"], prec["panel"] = old["row_y_px300"], old["panel"]
+            adopted.append((old, prec))
+    # apply: replacements in place, paddle-only rows inserted by (page, panel, wavelength)
+    pos = {id(r): i for i, r in enumerate(prelim)}
+    new = list(prelim)
+    for old, prec in adopted:
+        new[pos[id(old)]] = prec
+    for prec in only_new:
+        key = (prec["_page"], prec["panel"])
+        at = -1
+        for i, r in enumerate(new):
+            rk = (r["_page"], r["panel"])
+            if rk < key or (rk == key and r["_wl"] <= prec["_wl"]):
+                at = i
+        new.insert(at + 1, prec)
+    finalize(new, idx)
+    # in context some adopted rows may break the wavelength order: revert those; drop failing paddle-only rows
+    bad_old = {id(prec): old for old, prec in adopted if prec["validated"] != "yes"}
+    bad_only = [p for p in only_new if p["validated"] != "yes"]
+    if bad_old or bad_only:
+        drop = {id(p) for p in bad_only}
+        new = [bad_old.get(id(r), r) for r in new if id(r) not in drop]
+        finalize(new, idx)
+        for p in bad_only:
+            p["reasons"] += ",paddle_only"
+            review.append(p)
+        out["paddle_only_to_review"] += len(bad_only)
+    out["adopt_reverted_order"] = len(bad_old)
+    out["adopted"] = len(adopted) - len(bad_old)
+    out["paddle_only_kept_validated"] = len(only_new) - len(bad_only)
+    out["adopted_rows"] = [(prec["pdf_page"], prec["row_y_px300"], prec["panel"]) for _, prec in adopted
+                           if id(prec) not in bad_old]
+    return new, out, review
 
 
 def write_tsv(path, cols, rows):
@@ -740,14 +991,19 @@ def main(argv=None):
     ap.add_argument("--root", default=ROOT_DEFAULT)
     a = ap.parse_args(argv)
     root = a.root
-    recs, unparsed, furniture, p2_rows, p2_unparsed, p2_ok, n_repaired, stats = build_all(root)
+    recs, unparsed, furniture, p2_rows, p2_unparsed, p2_ok, n_repaired, stats, paddle, paddle_review = build_all(root)
     write_tsv(os.path.join(root, "intensity_lines.tsv"), OUT_COLS, recs)
     review = [dict(r, kind="line") for r in recs if r["validated"] != "yes"]
+    review += [dict(r, kind="paddle_only") for r in paddle_review]
     for u in unparsed:
         review.append({"kind": "unparsed", "element": u["element"], "symbol": u["symbol"] or "", "pdf_page": u["page"],
                        "panel": u["panel"], "row_y_px300": u["y"], "ocr_row": u["raw"], "reasons": "no_wavelength_found",
                        "validated": "no"})
     write_tsv(os.path.join(root, "needs_review.tsv"), ["kind"] + OUT_COLS, review)
+    if paddle:
+        write_tsv(os.path.join(root, "paddle_disagreements.tsv"),
+                  ["pdf_page", "symbol", "panel", "row_y_px300", "paddle_passes_local", "tesseract", "paddle"],
+                  paddle["disagreements"])
     write_tsv(os.path.join(root, "part2_lines.tsv"), ["pdf_page", "panel", "pass", "int", "ch", "wl", "el", "spec_raw", "raw"],
               p2_rows)
     # pages whose validated share is low: the candidates for a GPU/vision re-read later
@@ -777,7 +1033,8 @@ def main(argv=None):
     per_el_val = Counter(r["symbol"] or r["element"] for r in recs if r["validated"] == "yes")
     summary = {"part1_lines": n, "unparsed_fragments": len(unparsed), "furniture_rows_ignored": furniture,
                "part2_rows_parsed": len(p2_rows), "part2_rows_usable_for_join": p2_ok,
-               "part2_unparsed_fragments": len(p2_unparsed), "rows_repaired_by_check_b": n_repaired, **stats, "low_yield_pages": len(low), "counts": dict(ctr),
+               "part2_unparsed_fragments": len(p2_unparsed), "rows_repaired_by_check_b": n_repaired, **stats, "low_yield_pages": len(low),
+               "paddle": {k: v for k, v in paddle.items() if k not in ("disagreements", "adopted_rows")}, "counts": dict(ctr),
                "per_element": {k: [per_el[k], per_el_val[k]] for k in sorted(per_el)},
                "source_sha256": {os.path.basename(p): sha256(p)
                                  for p in sorted(glob.glob(os.path.join(root, "source", "*.pdf")))}}

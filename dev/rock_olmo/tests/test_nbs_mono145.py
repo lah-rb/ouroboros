@@ -119,7 +119,7 @@ def test_build_all_validates_matching_row_and_flags_bad_ones(tmp_path):
     p2 += _row(4, 520, [(100, "20"), (300, "4226.73"), (500, "Ca"), (650, "I")])
     (root / "ocr" / "p2" / "0002.tsv").write_text(_tsv(p2))
 
-    recs, unparsed, _fur, p2_rows, _p2u, p2_ok, _nrep, _st = m.build_all(str(root))
+    recs, unparsed, _fur, p2_rows, _p2u, p2_ok, _nrep, _st, _pad, _padrev = m.build_all(str(root))
     by = {r["wavelength_A_air_printed"]: r for r in recs}
     assert len(recs) == 5 and p2_ok == 3
     k = by["3933.66"]
@@ -178,6 +178,66 @@ def test_scandium_is_indexed_under_se_alias():
     # spectrum 'I]' is the Roman numeral II
     assert m.part2_join(idx, "Sc", "II", 3590.48, 4000) and m.part2_join(idx, "Se", "II", 3590.49, 4000)
     assert not m.part2_join(idx, "Sc", "II", 3590.48, 4001)
+
+
+PADDLE_SNIPPET = (
+    "<fcel>Intensity and Character<fcel>Wavelength in \\(\\mathring{A}\\}<fcel>Spectrum<fcel>Energy levels in \\(cm^{-1}\\)<nl>"
+    "<fcel>35<fcel>5475.90<fcel>I<ecel><nl>"
+    "<fcel>7800<fcel>5506.49<fcel>I<fcel>10768 - 28924<nl>"
+    "<fcel>26<fcel>h<fcel>5503.54<fcel>II<lcel><nl>"
+    "<fcel>21 bl<fcel>5814.96<fcel>Ti O<ecel><nl>"
+    "<fcel>Molybdenum — all observed lines<nl>"
+)
+
+
+def test_paddle_markup_rows():
+    rows = m.paddle_rows(PADDLE_SNIPPET)
+    assert rows == ["35 5475.90 I", "7800 5506.49 I 10768 - 28924", "26 h 5503.54 II", "21 bl 5814.96 TiO"]
+    p = m.parse_part1_row(rows[1])
+    assert (p["int"], p["wl"], p["spec_raw"], p["lo"], p["hi"]) == ("7800", "5506.49", "I", "10768", "28924")
+    assert m.parse_part1_row(rows[3])["spec_raw"] == "TiO"
+    assert m.parse_part1_row(rows[2])["ch"] == "h"
+
+
+def _rec(wl, iv, spec, lo, hi, sym="Mo", page=1, panel=0, y=0):
+    return m._resolve_row({"int": iv, "ch": None, "wl": wl, "rest_ok": True, "spec_raw": spec, "lo": lo, "hi": hi,
+                           "element": "Molybdenum", "symbol": sym, "page": page, "panel": panel, "y": y, "raw": "x"})
+
+
+def test_align_panel_pairs_by_wavelength_then_position():
+    olds = [_rec("5000.00", "10", "I", None, None), _rec("1547.85", "24", "I", "9043", "31026"),
+            _rec("5100.00", "30", "I", None, None)]
+    pads = [(0, _rec("5000.00", "10", "I", None, None), None), (0, _rec("4547.85", "24", "I", "9043", "31026"), None),
+            (0, _rec("5100.01", "30", "I", None, None), None)]
+    got = m.align_panel(olds, pads)
+    assert got[id(pads[0][1])] is olds[0]
+    assert got[id(pads[1][1])] is olds[1]      # tesseract misread the wavelength: matched by the level pair
+    assert got[id(pads[2][1])] is olds[2]
+
+
+def test_paddle_never_overwrites_a_validated_row_and_adopts_a_failing_one(tmp_path):
+    pd = tmp_path / "p1_paddle"
+    pd.mkdir()
+    # page 1: two rows. Row A validated (Part II has it); row B misread by tesseract (9500 instead of 5500 Ca II K-like)
+    good = _rec("3933.66", "9000", "II", "0", "25414", sym="Ca")
+    bad = _rec("8968.47", "5000", "II", "0", "25192", sym="Ca")   # real line is 3968.47
+    for r in (good, bad):
+        r["element"] = "Calcium"
+    idx, _ = m.build_part2_index([{"int": "9000", "ch": None, "wl": "3933.66", "el": "Ca", "spec_raw": "II"},
+                                  {"int": "5000", "ch": None, "wl": "3968.47", "el": "Ca", "spec_raw": "II"}])
+    prelim = [good, bad]
+    for r in prelim:
+        r["pdf_page"] = 1
+        r["ocr_row"] = "tess"
+    m.finalize(prelim, idx)
+    assert good["validated"] == "yes" and bad["validated"] == "no"
+    (pd / "0001_p0_h0.txt").write_text("<fcel>9000<fcel>3933.66<fcel>II<fcel>0 - 25414<nl>"
+                                        "<fcel>5000<fcel>3968.47<fcel>II<fcel>0 - 25192<nl>")
+    new, info, review = m.merge_paddle(prelim, idx, str(pd))
+    by = {r["wavelength_A_air_printed"]: r for r in new}
+    assert info["adopted"] == 1 and info["matched_validated_agree"] == 1 and not review
+    assert by["3968.47"]["ocr_pass"] == "paddle" and by["3968.47"]["validated"] == "yes"
+    assert by["3968.47"]["ocr_row_alt"] == "tess" and by["3933.66"].get("ocr_pass") != "paddle"
 
 
 def test_main_writes_outputs(tmp_path):
