@@ -179,12 +179,17 @@ async def test_missing_or_blank_provenance_falls_back_rather_than_empty(files):
 
 
 def _pending(**counts) -> dict:
+    # Accepted, so the figure-heavy ones are owed figure reads: since
+    # 2026-10-07 a paper with >= FIGS_AFTER_REVIEW_MIN figures is reviewed on
+    # its text first (tests/test_figs_after_review.py); these tests are about
+    # batch packing, not that order.
     return {
         k: {
             "paper_key": k,
             "extraction_status": "extracted",
             "figure_count": n,
             "md_path": f"m/{k}.md",
+            "review_status": "accepted",
         }
         for k, n in counts.items()
     }

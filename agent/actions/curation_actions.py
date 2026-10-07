@@ -1093,13 +1093,52 @@ def _prompts_dir():
 _EXTRACTION_USABLE = ("extracted", "extract_unverified", "extract_lingual")
 
 
-def _fig_pending(record: dict) -> bool:
-    """A record the fig-review pass still owes work to."""
+#: TEXT-FIRST CURATION FOR FIGURE-HEAVY PAPERS (operator, 2026-10-07). A paper
+#: with at least this many figures is reviewed on its TEXT first, and its
+#: figures are read only once it is accepted (the pack still reads them).
+#: History: of 5,141 reviewed papers whose figures were read, papers with
+#: 50-99 figures were denied 59 % of the time, 100-199 80 %, 200+ 69 %
+#: (against ~40 % below 50); reading the figures of denied papers at or above
+#: 50 cost 38,066 of 128,327 figure reads, ~30 % of all figure reading. On
+#: 2026-10-07 the queue owing figures was 69 books/theses (9,686 figures),
+#: figure reading had become the drain's critical path, and a 306-figure
+#: science-policy report was waiting to be read in full before its denial.
+#: OUROBOROS_FIGS_AFTER_REVIEW overrides; 0 restores figures-before-review.
+FIGS_AFTER_REVIEW_MIN = 50
+
+
+def _figs_after_review_min() -> int:
+    raw = os.environ.get("OUROBOROS_FIGS_AFTER_REVIEW", "").strip()
+    try:
+        return max(0, int(raw)) if raw else FIGS_AFTER_REVIEW_MIN
+    except ValueError:
+        return FIGS_AFTER_REVIEW_MIN
+
+
+def _figs_after_review(record: dict) -> bool:
+    """Is this record reviewed on its text before its figures are read?
+    Supplement children are never curated, so they keep figures-first."""
+    n = _figs_after_review_min()
     return (
+        n > 0
+        and record.get("record_kind") != "supplement"
+        and int(record.get("figure_count") or 0) >= n
+    )
+
+
+def _fig_pending(record: dict) -> bool:
+    """A record the fig-review pass still owes work to. A figure-heavy paper
+    (_figs_after_review) is owed figure reads only once it is ACCEPTED: a
+    denial never reads them, an unreviewed paper waits for its verdict."""
+    if not (
         record.get("extraction_status") in _EXTRACTION_USABLE
         and int(record.get("figure_count") or 0) > 0
         and record.get("figtext_status") not in ("figtext_done", "figtext_failed")
-    )
+    ):
+        return False
+    if _figs_after_review(record) and record.get("review_status") != "accepted":
+        return False
+    return True
 
 
 def _figtext_ready(record: dict) -> bool:
@@ -1125,9 +1164,13 @@ def _curation_pending(record: dict) -> bool:
         return False
     if record.get("extraction_status") not in _EXTRACTION_USABLE:
         return False
-    if not _figtext_ready(record):
-        return False
     review = record.get("review_status") or ""
+    if not _figtext_ready(record):
+        # Figures unread: only an UNREVIEWED figure-heavy paper is owed work
+        # here (its text-first review); once accepted it waits for its
+        # figure reads before the pack, like the translation wait below.
+        if review or not _figs_after_review(record):
+            return False
     if review in ("denied", "review_failed"):
         return False
     if review == "accepted":
@@ -1170,6 +1213,8 @@ def _pack_waiting(record: dict) -> bool:
         "pack_failed",
     ):
         return False
+    if not _figtext_ready(record):
+        return True  # accepted on its text; its figures are being read
     if record.get("extraction_status") == "extract_lingual" and not record.get(
         "translated"
     ):
@@ -2413,6 +2458,19 @@ async def _curate_stateless(
         state["pack"] = {
             "status": "awaiting_translation",
             "reason": "accepted; pack deferred until an English translation exists",
+            "attempts": 0,
+            "quality": {},
+        }
+        return state
+
+    # A FIGURE-HEAVY PAPER IS REVIEWED ON ITS TEXT (2026-10-07,
+    # FIGS_AFTER_REVIEW_MIN): accepted, it books the review and the pack waits
+    # for the figtext lane, which reads its figures only now; the pack is
+    # selected again once they are read (_curation_pending).
+    if rec is not None and not _figtext_ready(rec):
+        state["pack"] = {
+            "status": "awaiting_figtext",
+            "reason": "accepted on its text; pack deferred until its figures are read",
             "attempts": 0,
             "quality": {},
         }
@@ -4471,6 +4529,16 @@ async def action_curate_book_result(step_input):
             )
             rec["failure_reason"] = str(pack.get("reason") or "")
             outcome = "accepted; pack awaiting table triage"
+        elif pack.get("status") == "awaiting_figtext":
+            # Not a failure: reviewed on its text (figure-heavy), the pack
+            # waits for the figtext lane. An empty pack_status keeps it owed.
+            rec["pack_status"] = (
+                "needs_repack" if rec.get("pack_status") == "needs_repack" else ""
+            )
+            rec["failure_reason"] = str(
+                pack.get("reason") or "pack deferred: awaiting figure reads"
+            )
+            outcome = "accepted; pack awaiting figure reads"
         elif pack.get("status") == "awaiting_translation":
             # Not a failure: the review stands, the pack waits for English text.
             # An EMPTY pack_status is what the translation gate in
