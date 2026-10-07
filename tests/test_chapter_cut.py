@@ -170,3 +170,63 @@ def test_greek_bibliography_heading_is_recognised():
     md = "# Αποτελέσματα\nκείμενο\n## Βιβλιογραφία\nΑ. Συγγραφέας 2010.\n# Επόμενο\nx"
     ((a, b),) = bibliography_spans(md)
     assert md[a:b].startswith("## Βιβλιογραφία") and "Επόμενο" not in md[a:b]
+
+
+def _table(n: int, rows: int) -> str:
+    body = "".join(
+        f"<tr><td>Sc-{n}-{i}</td><td>{i * 1.5:.2f}</td><td>{i * 7}</td></tr>"
+        for i in range(rows)
+    )
+    return f"<table><tr><th>Sample</th><th>Sc2O3</th><th>ppm</th></tr>{body}</table>"
+
+
+def test_large_tables_leave_the_text_with_a_marker_small_ones_stay():
+    text = (
+        "## Results\nTable 3. Scandium in laterite profiles\n"
+        + _table(3, 200)
+        + "\nprose between\nTable 4. Small\n"
+        + _table(4, 2)
+        + "\nafter"
+    )
+    out, tables = cc.split_tables(text, min_chars=2000)
+    assert len(tables) == 1 and tables[0]["rows"] == 201 and tables[0]["cols"] == 3
+    assert tables[0]["caption"] == "Table 3. Scandium in laterite profiles"
+    assert tables[0]["section"] == "## Results"
+    assert (
+        "[Table T001 moved to the dataset staging: Table 3. Scandium in laterite profiles]"
+        in out
+    )
+    assert "Sc-4-1" in out and "Sc-3-150" not in out and "prose between" in out
+
+
+def test_split_handling_stages_dataset_units_and_tables(tmp_path):
+    md = _doc(repeat=900)
+    md = md.replace("Body of chapter 1. ", "Body of chapter 1. " + _table(1, 300), 1)
+    db = _workspace(tmp_path, md)
+    units = cc.split_units(md)
+    ch = {
+        u["unit"]: next(
+            (h for h in u["headings"] if h.startswith("# Chapter")), u["headings"][0]
+        )
+        for u in units
+    }
+    plan = {"paper_key": "k", "md_sha256": cc.sha256(md), "by": "test",
+            "table_split_min_chars": 3000, "staging_root": str(tmp_path / "staging"),
+            "units": [{"unit": n, "keep": "dataset" if "Chapter 5" in h else ("Chapter 1" in h)}
+                      for n, h in ch.items()]}  # fmt: skip
+    res = asyncio.run(cc.apply_plan(plan, tmp_path, apply=True))
+    assert res["written"] and res["to_dataset"] == 1 and res["tables_moved"] == 1
+    reduced = (db / "markdown" / "k.md").read_text()
+    assert "[Section moved to the dataset staging: Chapter 5]" in reduced
+    assert "[Table T001 moved to the dataset staging" in reduced
+    assert "Sc-1-200" not in reduced and "Body of chapter 1." in reduced
+    staged = tmp_path / "staging" / "k"
+    (unit_md,) = staged.glob("unit_*.md")
+    assert "Body of chapter 5." in unit_md.read_text()
+    assert (staged / "figures" / "fig_05.png").exists()  # copied before the move
+    (row,) = [json.loads(x) for x in (staged / "tables.jsonl").read_text().splitlines()]
+    assert row["rows"] == 301 and "Sc-1-200" in row["html"]
+    assert "not in any training build" in (staged / "README.md").read_text()
+    prov = json.loads((db / "chapter_cuts" / "k.json").read_text())
+    assert prov["dataset_staging"] == str(staged) and prov["dataset_units"]
+    assert {u["keep"] for u in prov["units"]} >= {True, False, "dataset"}

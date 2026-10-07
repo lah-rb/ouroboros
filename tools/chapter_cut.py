@@ -27,6 +27,15 @@ Translation then translates only what is kept, and the pack windows only that.
          Refuses when the markdown no longer matches the plan's sha256, when a
          translation exists or is in progress, or when a plan keeps nothing.
 
+  SPLIT HANDLING (operator, 2026-10-07): a document whose text is corpus
+  material but whose bulk is data tables keeps the text and STAGES the data.
+  A unit with "keep": "dataset" leaves the text under its own marker
+  ("[Section moved to the dataset staging: ...]"); a plan-level
+  "table_split_min_chars" moves every <table> at least that long out of the
+  kept text ("[Table Tnnn moved to the dataset staging: caption]"). Both land
+  in mineral-refs/_dataset_staging/<key>/ (unit_NN.md + cited figures,
+  tables.jsonl, README.md): a potential dataset, in no training build.
+
     .venv/bin/python tools/chapter_cut.py units --key K --out DIR
     .venv/bin/python tools/chapter_cut.py apply --plan PLAN.json            # dry run
     .venv/bin/python tools/chapter_cut.py apply --plan PLAN.json --apply
@@ -126,8 +135,16 @@ def write_units(md: str, out_tsv: Path) -> list[dict]:
     return units
 
 
-def reduce(md: str, units: list[dict], keep: set[int], key: str) -> tuple[str, dict]:
-    """The reduced markdown and its provenance record."""
+def reduce(
+    md: str,
+    units: list[dict],
+    keep: set[int],
+    key: str,
+    dataset: frozenset = frozenset(),
+) -> tuple[str, dict]:
+    """The reduced markdown and its provenance record. Units in `dataset` leave
+    the text like cut ones, under their own marker: their content goes to the
+    dataset staging (apply_plan), not away."""
     out, cut, kept = [], [], []
     run: list[dict] = []
 
@@ -137,7 +154,12 @@ def reduce(md: str, units: list[dict], keep: set[int], key: str) -> tuple[str, d
         first = next((h for u in run for h in u["headings"]), "")
         label = re.sub(r"^#+\s*", "", first)[:120] or "untitled section"
         more = f" and {len(run) - 1} following unit(s)" if len(run) > 1 else ""
-        out.append(f"\n\n[Section omitted from this corpus copy: {label}{more}]\n\n")
+        where = (
+            "moved to the dataset staging"
+            if run[0]["unit"] in dataset
+            else "omitted from this corpus copy"
+        )
+        out.append(f"\n\n[Section {where}: {label}{more}]\n\n")
         run.clear()
 
     for u in units:
@@ -147,6 +169,8 @@ def reduce(md: str, units: list[dict], keep: set[int], key: str) -> tuple[str, d
             out.append(text)
             kept.append(u)
         else:
+            if run and (run[0]["unit"] in dataset) != (u["unit"] in dataset):
+                flush()
             run.append(u)
             cut.append(u)
     flush()
@@ -154,8 +178,87 @@ def reduce(md: str, units: list[dict], keep: set[int], key: str) -> tuple[str, d
         "paper_key": key, "original_sha256": sha256(md), "original_chars": len(md),
         "kept_units": [u["unit"] for u in kept], "cut_units": [u["unit"] for u in cut],
         "kept_tokens": sum(u["est_tokens"] for u in kept), "cut_tokens": sum(u["est_tokens"] for u in cut),
+        "dataset_units": sorted(dataset & {u["unit"] for u in cut}),
     }  # fmt: skip
     return re.sub(r"\n{4,}", "\n\n\n", "".join(out)), prov
+
+
+_TABLE_BLOCK = re.compile(r"<table\b.*?</table>", re.S | re.I)
+
+
+def split_tables(text: str, min_chars: int) -> tuple[str, list[dict]]:
+    """Move every table of at least `min_chars` out of the text: each leaves a
+    one-line marker naming its id and its caption (the last non-empty line
+    before it), and comes back as a record for the dataset staging."""
+    out, tables, pos = [], [], 0
+    for m in _TABLE_BLOCK.finditer(text):
+        html = m.group(0)
+        if len(html) < min_chars:
+            continue
+        before = text[max(0, m.start() - 600) : m.start()]
+        cap = next(
+            (ln.strip() for ln in reversed(before.splitlines()) if ln.strip()), ""
+        )
+        cap = re.sub(r"<[^>]+>", " ", re.sub(r"^#+\s*", "", cap)).strip()[:200]
+        heads = re.findall(r"^#{1,6} .*$", text[: m.start()], re.M)
+        rows = re.findall(r"<tr\b.*?</tr>", html, re.S | re.I)
+        tid = f"T{len(tables) + 1:03d}"
+        tables.append({
+            "id": tid, "caption": cap, "section": heads[-1].strip()[:200] if heads else "",
+            "chars": len(html), "rows": len(rows),
+            "cols": max((len(re.findall(r"<t[dh]\b", r, re.I)) for r in rows), default=0), "html": html,
+        })  # fmt: skip
+        out += [
+            text[pos : m.start()],
+            f"[Table {tid} moved to the dataset staging: {cap or 'untitled'}]",
+        ]
+        pos = m.end()
+    out.append(text[pos:])
+    return "".join(out), tables
+
+
+def write_staging(
+    root: Path,
+    key: str,
+    title: str,
+    md: str,
+    units: list[dict],
+    dataset_units: list[int],
+    tables: list[dict],
+    plan: dict,
+    fig_dir: Path | None = None,
+) -> Path:
+    """Databank-independent staging of a document's data: the moved units as
+    markdown (with copies of the figures they cite), every moved table as one
+    JSON record, and a README."""
+    d = root / key[:120]
+    d.mkdir(parents=True, exist_ok=True)
+    for u in units:
+        if u["unit"] in dataset_units:
+            (d / f"unit_{u['unit']:02d}.md").write_text(
+                md[u["char_start"] : u["char_end"]], encoding="utf-8"
+            )
+            for f in u["images"]:
+                if fig_dir and (fig_dir / f).exists():
+                    (d / "figures").mkdir(exist_ok=True)
+                    shutil.copy2(fig_dir / f, d / "figures" / f)
+    with open(d / "tables.jsonl", "w", encoding="utf-8") as fh:
+        for t in tables:
+            fh.write(json.dumps(t, ensure_ascii=False) + "\n")
+    rows = sum(t["rows"] for t in tables)
+    (d / "README.md").write_text(
+        f"# Potential dataset: {title}\n\n"
+        f"Source: `{key}` (corpus markdown), staged {datetime.now(timezone.utc).date()} by tools/chapter_cut.py "
+        f"(operator ruling: split handling -- the text goes to the corpus, the tables come here).\n\n"
+        f"- {len(dataset_units)} whole unit(s) moved (unit_NN.md): {', '.join(map(str, dataset_units)) or 'none'}\n"
+        f"- {len(tables)} table(s) of >= {plan.get('table_split_min_chars', '-')} chars moved from kept text "
+        f"(tables.jsonl: id, caption, section, rows, cols, html; ~{rows} rows in all)\n"
+        f"- the text carries a marker at each table's place: [Table Tnnn moved to the dataset staging: caption]\n\n"
+        f"STATUS: potential dataset -- not parsed, not validated, not in any training build.\n\n"
+        f"Notes: {plan.get('notes', '')}\n",
+        encoding="utf-8",
+    )
+    return d
 
 
 def orphan_figures(units: list[dict], keep: set[int]) -> list[str]:
@@ -206,13 +309,23 @@ async def apply_plan(plan: dict, ws: Path, apply: bool) -> dict:
     decisions = {int(u["unit"]): u for u in plan["units"]}
     if set(decisions) != {u["unit"] for u in units}:
         return {"key": key, "refused": "the plan's units do not match the document's"}
-    keep = {n for n, d in decisions.items() if d.get("keep")}
+    keep = {n for n, d in decisions.items() if d.get("keep") is True}
+    to_dataset = frozenset(
+        n for n, d in decisions.items() if d.get("keep") == "dataset"
+    )
     if not keep:
         return {
             "key": key,
             "refused": "the plan keeps nothing (deny the document instead)",
         }
-    reduced, prov = reduce(md, units, keep, key)
+    reduced, prov = reduce(md, units, keep, key, to_dataset)
+    tables: list[dict] = []
+    if plan.get("table_split_min_chars"):
+        reduced, tables = split_tables(reduced, int(plan["table_split_min_chars"]))
+        prov["tables_moved"] = [
+            {k: t[k] for k in ("id", "caption", "chars", "rows", "cols")}
+            for t in tables
+        ]
     # Reference lists never train anything, and coarse units carry them into
     # kept text (a thesis's chapter bibliographies, an article's closing list):
     # every reference-list SECTION left in the reduced text is replaced by one
@@ -237,7 +350,7 @@ async def apply_plan(plan: dict, ws: Path, apply: bool) -> dict:
         "at": datetime.now(timezone.utc).isoformat(), "by": plan.get("by", ""),
         "notes": plan.get("notes", ""), "figures_moved": figs, "target": target,
         "units": [{**{k: u[k] for k in ("unit", "line_start", "line_end", "chars", "est_tokens", "headings")},
-                   "keep": u["unit"] in keep, "category": decisions[u["unit"]].get("category", ""),
+                   "keep": "dataset" if u["unit"] in to_dataset else u["unit"] in keep, "category": decisions[u["unit"]].get("category", ""),
                    "reason": decisions[u["unit"]].get("reason", "")} for u in units],
     })  # fmt: skip
     fig_dir = ws / "databank" / "figures" / key
@@ -246,7 +359,8 @@ async def apply_plan(plan: dict, ws: Path, apply: bool) -> dict:
         if fig_dir.is_dir() else 0
     )  # fmt: skip
     prov["kept_tokens_after_references"] = int(len(reduced) / CHARS_PER_TOKEN)
-    summary = {"key": key, "units": len(units), "kept": len(keep), "kept_tokens": prov["kept_tokens_after_references"],
+    summary = {"key": key, "units": len(units), "kept": len(keep), "to_dataset": len(to_dataset), "tables_moved": len(tables),
+               "kept_tokens": prov["kept_tokens_after_references"],
                "cut_tokens": prov["cut_tokens"], "figures_moved": len(figs), "figures_kept": kept_figs}  # fmt: skip
     if not apply:
         return {**summary, "dry_run": True}
@@ -256,6 +370,24 @@ async def apply_plan(plan: dict, ws: Path, apply: bool) -> dict:
     if backup.exists():
         return {"key": key, "refused": f"{backup} exists (already cut once)"}
     shutil.copy2(md_path, backup)
+    if to_dataset or tables:
+        # the data leaves the text but is staged, never dropped: whole units
+        # as markdown, tables as records (mineral-refs/_dataset_staging)
+        root = Path(
+            plan.get("staging_root") or ws.parent / "mineral-refs" / "_dataset_staging"
+        )
+        staged = write_staging(
+            root,
+            key,
+            rec.get("title") or key,
+            md,
+            units,
+            sorted(to_dataset),
+            tables,
+            plan,
+            fig_dir,
+        )
+        prov["dataset_staging"] = str(staged)
     prov_path = ws / "databank" / "chapter_cuts" / f"{key}.json"
     prov_path.parent.mkdir(parents=True, exist_ok=True)
     prov_path.write_text(
