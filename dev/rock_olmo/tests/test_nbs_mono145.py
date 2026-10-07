@@ -919,3 +919,13 @@ def test_a_later_reading_clears_an_earlier_unreadable(tmp_path):
     idx, _ = m.build_part2_index([])
     m.apply_rulings(recs, idx, str(tmp_path / "rulings.tsv"))
     assert "image_unreadable" not in recs[0]["flags"] and recs[0]["validated"] == "yes"
+
+
+def test_a_ruling_moves_a_misplaced_row_position(tmp_path):
+    recs = _unconfirmed_recs([1])
+    (tmp_path / "rulings.tsv").write_text(RULING_HDR)
+    (tmp_path / "rulings_batch_4.tsv").write_text(
+        RULING_HDR + "M145-000001\t1\t4001.00\trow_y_px300\t101\t168\tneither\tf\ts\tprints at y~168\n")
+    idx, _ = m.build_part2_index([])
+    st = m.apply_rulings(recs, idx, str(tmp_path / "rulings.tsv"))
+    assert st["applied"] == 1 and recs[0]["row_y_px300"] == 168

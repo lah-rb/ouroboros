@@ -865,7 +865,7 @@ def build_all(root: str):
 # ---------------------------------------------------------------- rulings (human page-image decisions)
 ROW_FLAGS = {"damaged_glyph", "printed_out_of_order"}
 RULING_FIELDS = {"char_codes", "intensity", "ion_stage", "wavelength_A", "e_lower_cm1", "e_upper_cm1",
-                 "e2_lower_cm1", "e2_upper_cm1", "ion_stage_2"}
+                 "e2_lower_cm1", "e2_upper_cm1", "ion_stage_2", "row_y_px300"}   # row_y: where the line prints
 # e2_* / ion_stage_2: the second classification of a doubly classified line, printed on the next row as
 # "<spectrum> <lower> - <upper>"; ion_stage_2 is set only when that spectrum differs from the first (Nb 3804.74: I, II)
 
@@ -1021,13 +1021,16 @@ def _get_field(rec, field):
             "ion_stage": lambda: rec["ion_stage"], "wavelength_A": lambda: rec["wavelength_A_air_printed"],
             "e_lower_cm1": lambda: str(rec["e_lower_cm1"]), "e_upper_cm1": lambda: str(rec["e_upper_cm1"]),
             "e2_lower_cm1": lambda: str(rec["e2_lower_cm1"]), "e2_upper_cm1": lambda: str(rec["e2_upper_cm1"]),
-            "ion_stage_2": lambda: rec.get("ion_stage_2", "")}[field]()
+            "ion_stage_2": lambda: rec.get("ion_stage_2", ""), "row_y_px300": lambda: str(rec.get("row_y_px300", ""))}[field]()
 
 
 def _set_field(rec, field, value):
     base = rec["_base_reasons"]
     if field == "ion_stage_2":
         rec["ion_stage_2"] = value
+        return
+    if field == "row_y_px300":     # a position, not a printed value: no check depends on it
+        rec["row_y_px300"] = int(value)
         return
     if field == "char_codes":
         rec["char_codes"] = value
