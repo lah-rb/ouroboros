@@ -202,6 +202,19 @@ async def test_a_non_english_raw_doc_is_declined_without_a_turn():
     out = await action_repack_drain_batch(_si(fx))
     assert "non-English" in out.result["outcomes"][0]["outcome"]
     assert not [c for c in base.calls if c.method == "run_inference"]
+    # ...and it goes to translation, not just away (2026-10-07)
+    assert (await read_databank(fx))["p"]["extraction_status"] == "extract_lingual"
+
+
+@pytest.mark.asyncio
+async def test_foreign_table_labels_send_a_repack_to_translation():
+    from tests.test_foreign_labels import ENGLISH_PROSE, GERMAN_TABLE
+
+    base, fx = _lane([_accepted("p")], {"p": ENGLISH_PROSE + "\n\n" + GERMAN_TABLE})
+    out = await action_repack_drain_batch(_si(fx))
+    assert "table labels not English" in out.result["outcomes"][0]["outcome"]
+    assert not [c for c in base.calls if c.method == "run_inference"]
+    assert (await read_databank(fx))["p"]["extraction_status"] == "extract_lingual"
 
 
 @pytest.mark.asyncio

@@ -2373,6 +2373,46 @@ async def _curate_turn(effects, prompt: str, max_tokens: int):
     return text
 
 
+def _non_english_reason(doc: str) -> str:
+    """Why a document cannot be packed as it is: its prose is not English, or
+    its TABLES are labelled in another language ('' when neither). The second
+    test exists because the first reads prose only (operator ruling
+    2026-10-07: labels must be translated for training too)."""
+    from agent.actions.translation_actions import (
+        _output_language_problem,
+        foreign_label_problem,
+    )
+
+    return _output_language_problem(doc) or foreign_label_problem(doc)
+
+
+async def _flag_for_translation(effects, paper_key: str, why: str) -> None:
+    """Mark an untranslated paper extract_lingual so the translate lane takes
+    it and every pack path waits (_curation_pending); best-effort. The
+    extraction row is the LAST row + the change, never a partial row."""
+    try:
+        from agent.actions.scholarly_actions import (
+            EXTRACTION_PATH,
+            _read_jsonl_records,
+            append_extraction_records,
+        )
+
+        current = (await _read_jsonl_records(effects, EXTRACTION_PATH)).get(
+            paper_key
+        ) or {}
+        row = dict(current)
+        row.update(
+            paper_key=paper_key,
+            extraction_status="extract_lingual",
+            translated=False,
+            failure_reason="",
+        )
+        await append_extraction_records(effects, [row])
+    except Exception:  # noqa: BLE001 -- flagging is best-effort
+        logger.exception("could not flag %s as lingual", paper_key)
+    logger.info("curate: %s reads as non-English (%s); pack deferred", paper_key, why)
+
+
 async def _curate_stateless(
     effects, paper_key: str, doc: str, rec: dict | None = None
 ) -> dict:
@@ -2426,34 +2466,10 @@ async def _curate_stateless(
         rec.get("extraction_status") == "extract_lingual" and not rec.get("translated")
     )
     if not lingual and rec is not None and not rec.get("translated"):
-        from agent.actions.translation_actions import _output_language_problem
-
-        why = _output_language_problem(doc)
+        why = _non_english_reason(doc)
         if why:
             lingual = True
-            try:  # the flag missed it: mark the extraction row so translation queues
-                from agent.actions.scholarly_actions import (
-                    EXTRACTION_PATH,
-                    _read_jsonl_records,
-                    append_extraction_records,
-                )
-
-                current = (await _read_jsonl_records(effects, EXTRACTION_PATH)).get(
-                    paper_key
-                ) or {}
-                row = dict(current)
-                row.update(
-                    paper_key=paper_key,
-                    extraction_status="extract_lingual",
-                    translated=False,
-                    failure_reason="",
-                )
-                await append_extraction_records(effects, [row])
-            except Exception:  # noqa: BLE001 -- flagging is best-effort
-                logger.exception("could not flag %s as lingual", paper_key)
-            logger.info(
-                "curate: %s reads as non-English (%s); pack deferred", paper_key, why
-            )
+            await _flag_for_translation(effects, paper_key, why)
     if lingual:
         state["pack"] = {
             "status": "awaiting_translation",
@@ -3018,6 +3034,24 @@ async def action_curate_drain_batch(step_input):
             return _summary_out(outcomes, "nothing unclaimed fits the seat budget")
         rec = databank.get(key) or {}
         pack_only = not doc and rec.get("review_status") == "accepted"
+        if pack_only and not rec.get("translated"):
+            # A PACK-ONLY paper never passes _curate_stateless's language test
+            # (a preapproved binder paper is never reviewed): check the raw doc
+            # here, prose AND table labels, and send it to translation instead
+            # (the Poellmann binder volume, 2026-10-07).
+            why = _non_english_reason(await _raw_curator_doc(effects, key))
+            if why:
+                await _flag_for_translation(effects, key, why)
+                _CURATE_DOC_CACHE.pop(key, None)
+                release_curate_keys([key])
+                outcomes.append(
+                    {
+                        "paper_key": key,
+                        "outcome": "awaiting_translation",
+                        "doc_chars": 0,
+                    }
+                )
+                continue
         if claim is not None:
             # Hand back what this document did not need. A 20k-token paper
             # must not hold a 55k claim for the length of the unit, or the
@@ -3630,7 +3664,14 @@ async def _repack_drain_batch(step_input):
     rec = databank.get(key) or {}
     try:
         doc = await _raw_curator_doc(effects, key)
-        why = _output_language_problem(doc)
+        if rec.get("translated"):
+            why = _output_language_problem(
+                doc
+            )  # a translation that is still not English
+        else:
+            why = _non_english_reason(doc)
+            if why:  # untranslated: send it to translation, not just away (2026-10-07)
+                await _flag_for_translation(effects, key, why)
         if why:
             return _out([_decline_repack(key, f"raw doc reads as non-English ({why})")])
         target, cap = _pack_window_sizes()

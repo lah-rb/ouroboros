@@ -486,6 +486,69 @@ def _output_language_problem(out: str) -> str:
     return ""
 
 
+#: Words that mark a TABLE as written in another language: distinctive ones only.
+#: Short words that are also English, element symbols, exponents or "et al."
+#: (e, as, do, os, et, il, com, de, la) gave ~100 false hits over 1,518 accepted
+#: papers; one repeated place name ("Las Pilas") or an OCR split ("pow der")
+#: must not count either, hence the distinct-word floor below.
+_LABEL_WORDS = {
+    "de": set(
+        "und der mit für oder nicht eine einer eines zwischen probe proben gehalt "
+        "mittelwert elementarzelle raumgruppe farbe fundort härte dichte glanz "
+        "strich spaltbarkeit bildbreite kristallsystem formel vorkommen "
+        "begleitminerale ausbildung".split()
+    ),
+    "pt": set(
+        "amostra amostras média teor aquecidas ambiente com dos para não são também "
+        "através análise análises espectro espectros composição química valores "
+        "região temperatura suas".split()
+    ),
+    "es": set(
+        "muestra muestras promedio contenido para los las análisis espectro "
+        "composición química valores región temperatura sus también".split()
+    ),
+    "fr": set(
+        "avec pour échantillon échantillons moyenne teneur couleur dureté mesure "
+        "mesures valeurs analyse analyses spectre spectres région également "
+        "température".split()
+    ),
+    "it": set(
+        "campione campioni della delle degli contenuto durezza valori analisi "
+        "spettro composizione chimica regione temperatura".split()
+    ),
+}
+LABEL_MIN_DISTINCT, LABEL_MIN_HITS = 4, 10
+
+
+def foreign_label_problem(
+    doc: str, min_distinct: int = LABEL_MIN_DISTINCT, min_hits: int = LABEL_MIN_HITS
+) -> str:
+    """'' unless the document's TABLES are labelled in another language.
+
+    _output_language_problem judges function words on prose only, so a paper
+    with English prose (or long English reference lists) and German or
+    Portuguese table headers, row labels and captions passed it -- and the
+    labels are what a model trains on (operator ruling 2026-10-07: "we will
+    need to translate the label for effective training on OLMo"). Seen on the
+    Poellmann Halle Beiheft 50 binder volume (Elementarzelle, Raumgruppe,
+    Bildbreite) and a USP thesis (Portuguese captions). Calibrated over 3,982
+    accepted documents: at 4 distinct words and 10 hits, no English original
+    and no other untranslated paper fires."""
+    tables = " ".join(m.group(0) for m in _TABLE_BLOCK_RE.finditer(doc))
+    if not tables:
+        return ""
+    text = re.sub(r"\$[^$]*\$", " ", re.sub(r"<[^>]+>", " ", tables))
+    words = [w.lower() for w in re.findall(r"[A-Za-zÀ-ÿ]+", text)]
+    best = (0, 0, "")
+    for lang, vocab in _LABEL_WORDS.items():
+        hits = [w for w in words if w in vocab]
+        best = max(best, (len(set(hits)), len(hits), lang))
+    distinct, hits, lang = best
+    if distinct >= min_distinct and hits >= min_hits:
+        return f"table labels not English: {hits} {lang} words ({distinct} distinct)"
+    return ""
+
+
 #: Smallest output budget a span is offered, and the tokens kept free of the
 #: window beside the prompt (chat-template wrapping the count cannot see).
 _MIN_OUT_TOKENS = 1024

@@ -1,0 +1,128 @@
+"""Foreign TABLE LABELS send a paper to translation (operator ruling 2026-10-07).
+
+_output_language_problem judges function words on prose only, so a document
+with English prose or English reference lists and German or Portuguese table
+headers, row labels and captions passed it -- and preapproved binder papers,
+which go straight to the pack-only path, were never tested at all (the
+Poellmann Halle Beiheft 50 volume). foreign_label_problem reads the tables;
+every path that can pack an untranslated paper now runs both tests.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from agent.actions import curation_actions as ca
+from agent.actions.curation_actions import action_curate_drain_batch
+from agent.actions.scholarly_actions import read_databank
+from agent.actions.translation_actions import foreign_label_problem
+from agent.effects.mock import MockEffects
+from tests.test_curate_drain import _bank_files, _clear_state, _rec, _si
+
+GERMAN_TABLE = (
+    "<table><tr><td>Mineral</td><td>Formel</td><td>Raumgruppe</td><td>Elementarzelle</td></tr>"
+    + "".join(
+        f"<tr><td>Granat {i}</td><td>Ca3Al2[SiO4]3</td><td>Ia3d</td><td>a = 11.85 mit Farbe und Dichte</td></tr>"
+        for i in range(6)
+    )
+    + "</table>"
+)
+ENGLISH_PROSE = (
+    "Garnets of the grossular-andradite series were measured by Raman spectroscopy. "
+    * 30
+)
+
+
+def test_german_table_labels_are_caught_where_the_prose_test_is_blind():
+    from agent.actions.translation_actions import _output_language_problem
+
+    doc = ENGLISH_PROSE + "\n\n" + GERMAN_TABLE
+    assert _output_language_problem(doc) == ""  # the prose test passes it
+    assert "de" in foreign_label_problem(doc)
+
+
+def test_place_names_and_ocr_splits_are_not_labels():
+    """One repeated foreign word is a place name or an OCR split, not a label."""
+    rows = "".join(
+        f"<tr><td>Las Pilas {i}</td><td>pow der</td><td>{i * 3}.2</td></tr>"
+        for i in range(20)
+    )
+    assert foreign_label_problem(ENGLISH_PROSE + f"<table>{rows}</table>") == ""
+    # German only in the reference list (prose) is no table label either
+    refs = (
+        "Neues Jahrbuch für Mineralogie, Zeitschrift für Kristallographie und Mineralogie. "
+        * 20
+    )
+    assert foreign_label_problem(ENGLISH_PROSE + refs) == ""
+
+
+@pytest.mark.asyncio
+async def test_a_pack_only_paper_with_foreign_labels_goes_to_translation(monkeypatch):
+    _clear_state()
+    fx = MockEffects(
+        files=_bank_files(
+            [
+                _rec(
+                    "binder",
+                    review_status="accepted",
+                    binder=True,
+                    figtext_status="figtext_done",
+                )
+            ],
+            {"binder": ENGLISH_PROSE + "\n\n" + GERMAN_TABLE},
+        ),
+        pool_health={"kvPoolTokens": 65536},
+    )
+
+    async def fake_select(effects, databank, budget):
+        ca._CURATE_CLAIMS.add("binder")
+        return "binder", ""  # the pack-only signal
+
+    async def never_pack(*a, **k):
+        raise AssertionError(
+            "an untranslated foreign-labelled paper must not be packed"
+        )
+
+    monkeypatch.setattr(ca, "select_curate_paper", fake_select)
+    monkeypatch.setattr(ca, "_pack_only_raw", never_pack)
+    out = await action_curate_drain_batch(_si(fx))
+    assert out.result["outcomes"][0]["outcome"] == "awaiting_translation"
+    rec = (await read_databank(fx))["binder"]
+    assert rec["extraction_status"] == "extract_lingual" and rec["translated"] is False
+    assert "binder" not in ca._CURATE_CLAIMS, "the claim is released"
+
+
+@pytest.mark.asyncio
+async def test_an_accept_with_foreign_labels_defers_the_pack():
+    _clear_state()
+    rec = _rec("p")
+    fx = MockEffects(
+        files={
+            "databank/papers.jsonl": json.dumps(rec) + "\n",
+            "databank/extraction.jsonl": json.dumps(
+                {"paper_key": "p", "extraction_status": "extracted"}
+            )
+            + "\n",
+        },
+        pool_health={"kvPoolTokens": 65536},
+        inference_responses=[
+            json.dumps({"verdict": "accept", "summary": "ok", "issues": []})
+        ],
+    )
+    state = await ca._curate_stateless(fx, "p", ENGLISH_PROSE + GERMAN_TABLE, rec=rec)
+    assert state["review"]["status"] == "accepted"
+    assert state["pack"]["status"] == "awaiting_translation"
+    assert (await read_databank(fx))["p"]["extraction_status"] == "extract_lingual"
+
+
+def test_the_label_audit_distrusts_only_a_unit_whose_english_kept_foreign_labels():
+    from agent.translation_rebank import labels_only
+
+    spanish_cells = "<table><tr><td>muestra</td><td>los valores para la temperatura</td></tr></table>"
+    english_cells = (
+        "<table><tr><td>sample</td><td>the values for the temperature</td></tr></table>"
+    )
+    assert labels_only("src", ENGLISH_PROSE + spanish_cells)
+    assert labels_only("src", ENGLISH_PROSE + english_cells) == ""

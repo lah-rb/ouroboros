@@ -546,7 +546,10 @@ def test_requeue_moves_the_partial_and_refuses_booked_records(tmp_path, monkeypa
 
     def run(*argv):
         import argparse  # the parser lives in main(); call the command directly
-        ns = argparse.Namespace(key=argv[0], why="pp. 18-46 missing", partial=argv[1], apply=True)
+
+        ns = argparse.Namespace(
+            key=argv[0], why="pp. 18-46 missing", partial=argv[1], apply=True
+        )
         return intake.cmd_requeue(ns)
 
     assert run("k2", None) == 2, "a booked record is not requeued"
@@ -554,4 +557,7 @@ def test_requeue_moves_the_partial_and_refuses_booked_records(tmp_path, monkeypa
     assert not part.exists()
     assert (corpus / "manual_intake" / "partials" / "k1" / "Grot_05.pdf").exists()
     ev = intake.read_ledger()[-1]
-    assert ev["event"] == "requeue" and ev["partial"] == "manual_intake/partials/k1/Grot_05.pdf"
+    assert (
+        ev["event"] == "requeue"
+        and ev["partial"] == "manual_intake/partials/k1/Grot_05.pdf"
+    )

@@ -27,6 +27,11 @@ sections:
       - Preserve every <img ...> tag and every file path EXACTLY as-is.
       - Preserve markdown structure: headings stay headings, tables stay
         tables with the same rows and columns, lists stay lists.
+      - Translate the WORDS inside tables too: column headers, row labels,
+        units spelled as words, and every cell that holds text, plus
+        figure and table captions. Keep numbers, formulas, sample and
+        specimen codes, and place names exactly as printed. Give mineral
+        names in their standard English form (e.g. Uwarowit -> uvarovite).
       - Translate prose completely — do not summarize, condense, or skip
         passages. Author names stay in their original form (add a
         romanization in parentheses only where one is standard).

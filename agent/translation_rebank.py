@@ -394,6 +394,24 @@ def tables_only(src: str, en: str, *, in_references: bool = False) -> str:
     return table_problem(strip_table_decoration(src), strip_table_decoration(en))
 
 
+#: A translation UNIT is a few pages: its table labels are judged on a lower
+#: floor than a whole document (translation_actions.foreign_label_problem).
+UNIT_LABEL_MIN_DISTINCT, UNIT_LABEL_MIN_HITS = 3, 4
+
+
+def labels_only(src: str, en: str, *, in_references: bool = False) -> str:
+    """A unit judge for the label audit (operator ruling 2026-10-07: labels
+    must be English for training): distrust a unit only when its ENGLISH
+    still carries table labels in another language -- the translate prompt
+    had asked to translate prose and to keep tables' structure, and some
+    translations left the cell words as they were."""
+    from agent.actions.translation_actions import foreign_label_problem
+
+    return foreign_label_problem(
+        en, min_distinct=UNIT_LABEL_MIN_DISTINCT, min_hits=UNIT_LABEL_MIN_HITS
+    )
+
+
 def units_from_translation(
     old_src: str, en_md: str, *, judge=None
 ) -> tuple[list, dict]:
