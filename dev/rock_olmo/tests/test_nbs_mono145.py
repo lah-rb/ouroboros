@@ -929,3 +929,18 @@ def test_a_ruling_moves_a_misplaced_row_position(tmp_path):
     idx, _ = m.build_part2_index([])
     st = m.apply_rulings(recs, idx, str(tmp_path / "rulings.tsv"))
     assert st["applied"] == 1 and recs[0]["row_y_px300"] == 168
+
+
+def test_line_ids_are_permanent_when_the_parser_reads_one_more_row(tmp_path):
+    _two_row_tree(tmp_path, RULING_HDR)
+    first = {r["wavelength_A_air_printed"]: r["line_id"] for r in m.build_all(str(tmp_path))[0]}
+    assert first == {"3933.66": "M145-000001", "3968.47": "M145-000002"}       # the old position numbering
+    # the next build reads one more row ABOVE them: their ids must not move
+    page = (tmp_path / "ocr" / "p1" / "0002.tsv").read_text().splitlines()
+    page.insert(5, "5\t1\t1\t1\t9\t1\t200\t250\t90\t30\t90.0\t50")
+    page.insert(6, "5\t1\t1\t1\t9\t2\t450\t250\t90\t30\t90.0\t3900.00")
+    page.insert(7, "5\t1\t1\t1\t9\t3\t700\t250\t90\t30\t90.0\tI")
+    (tmp_path / "ocr" / "p1" / "0002.tsv").write_text("\n".join(page) + "\n")
+    second = {r["wavelength_A_air_printed"]: r["line_id"] for r in m.build_all(str(tmp_path))[0]}
+    assert second["3933.66"] == "M145-000001" and second["3968.47"] == "M145-000002"
+    assert second.get("3900.00") == "M145-000003"

@@ -836,8 +836,7 @@ def build_all(root: str):
         paddle["pages_before"] = {p: baseline[p] for p in paddle.pop("pages")}
         paddle["pages_after"] = {p: _page_stats(prelim).get(p, [0, 0]) for p in paddle["pages_before"]}
     n_repaired = sum(1 for r in prelim if r.get("ocr_repair"))
-    for n, rec in enumerate(prelim, 1):
-        rec["line_id"] = f"M145-{n:06d}"
+    assign_line_ids(prelim, root)
     stats = {"clusters_with_two_reads": n_two_reads, "clusters_where_psm11_read_won": n_alt_won}
     stats["blank_rules"] = settle_blanks(prelim, idx)
     finalize(prelim, idx)
@@ -860,6 +859,45 @@ def build_all(root: str):
     stats["duplicates_removed"] = len(removed)
     stats["_duplicates"] = removed
     return prelim, p1_unparsed, furniture, p2_rows, p2_unparsed, p2_ok, n_repaired, stats, paddle, paddle_review
+
+
+def assign_line_ids(prelim, root):
+    """PERMANENT line_ids for parsed lines (2026-10-07). They were the build position, so any parser change that
+    reads one more row renumbered every later line -- and rulings, audits and added-line ids all cite them.
+    line_ids.tsv maps (page, panel, wavelength as parsed before any ruling, occurrence on that panel) -> id,
+    append-only. The first run writes it with exactly the old position numbering, so no id moves; later a new
+    parsed row takes the next number and a row the parser no longer produces leaves its id unused."""
+    path = os.path.join(root, "line_ids.tsv")
+    seen = Counter()
+    keys = []
+    for rec in prelim:
+        k0 = (int(rec["_page"]), int(rec["panel"]), rec["wavelength_A_air_printed"])
+        seen[k0] += 1
+        keys.append(k0 + (seen[k0],))
+    reg = {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8", newline="") as fh:
+            for row in csv.DictReader(fh, delimiter="\t"):
+                reg[(int(row["pdf_page"]), int(row["panel"]), row["wavelength_parsed"], int(row["occurrence"]))] = row["line_id"]
+    first = not reg
+    nxt = 1 + max((int(v.split("-")[1]) for v in reg.values()), default=0)
+    fresh = []
+    for rec, k in zip(prelim, keys):
+        if first:
+            reg[k] = f"M145-{len(fresh) + 1:06d}"
+            fresh.append(k)
+        elif k not in reg:
+            reg[k] = f"M145-{nxt:06d}"
+            nxt += 1
+            fresh.append(k)
+        rec["line_id"] = reg[k]
+    if fresh:
+        with open(path, "a", encoding="utf-8", newline="") as fh:
+            if first:
+                fh.write("line_id\tpdf_page\tpanel\twavelength_parsed\toccurrence\n")
+            for k in fresh:
+                fh.write(f"{reg[k]}\t{k[0]}\t{k[1]}\t{k[2]}\t{k[3]}\n")
+    return len(fresh)
 
 
 # ---------------------------------------------------------------- rulings (human page-image decisions)
