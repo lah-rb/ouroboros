@@ -596,7 +596,7 @@ def part2_join(idx, sym, spec, wl, iv):
 LOW_YIELD_SHARE = 0.60
 OUT_COLS = ["line_id", "element", "symbol", "ion_stage", "spectrum_printed", "wavelength_A_air_printed",
             "wavelength_nm_air", "wavelength_A_vac", "intensity_printed", "intensity_value", "char_codes",
-            "e_lower_cm1", "e_upper_cm1", "e2_lower_cm1", "e2_upper_cm1", "b_residual_cm1",
+            "e_lower_cm1", "e_upper_cm1", "e2_lower_cm1", "e2_upper_cm1", "ion_stage_2", "b_residual_cm1",
             "check_a_part2_join", "check_d_two_engine", "check_b_levels", "check_c_parse", "validated", "reasons", "flags", "intensity_note", "prev_row_has_d", "ocr_repair", "ruling",
             "pdf_page", "panel", "row_y_px300", "ocr_pass", "ocr_row", "ocr_row_alt", "paddle_row"]
 
@@ -626,7 +626,7 @@ def _resolve_row(r):
     return {"element": r["element"], "symbol": r["symbol"] or "", "_symbol": r["symbol"], "ion_stage": spec or "",
             "spectrum_printed": r["spec_raw"] or "", "wavelength_A_air_printed": r["wl"], "_wl": wl, "_int": iv,
             "intensity_printed": r["int"] or "", "char_codes": chars, "e_lower_cm1": lo, "e_upper_cm1": hi,
-            "e2_lower_cm1": "", "e2_upper_cm1": "", "pdf_page": r["page"], "panel": r["panel"],
+            "e2_lower_cm1": "", "e2_upper_cm1": "", "ion_stage_2": "", "pdf_page": r["page"], "panel": r["panel"],
             "row_y_px300": r["y"], "ocr_row": r["raw"], "_page": r["page"], "_reasons": reasons, "_spec": spec}
 
 
@@ -862,7 +862,10 @@ def build_all(root: str):
 
 # ---------------------------------------------------------------- rulings (human page-image decisions)
 ROW_FLAGS = {"damaged_glyph", "printed_out_of_order"}
-RULING_FIELDS = {"char_codes", "intensity", "ion_stage", "wavelength_A", "e_lower_cm1", "e_upper_cm1"}
+RULING_FIELDS = {"char_codes", "intensity", "ion_stage", "wavelength_A", "e_lower_cm1", "e_upper_cm1",
+                 "e2_lower_cm1", "e2_upper_cm1", "ion_stage_2"}
+# e2_* / ion_stage_2: the second classification of a doubly classified line, printed on the next row as
+# "<spectrum> <lower> - <upper>"; ion_stage_2 is set only when that spectrum differs from the first (Nb 3804.74: I, II)
 
 
 def apply_rulings(recs, idx, path):
@@ -1004,11 +1007,16 @@ def apply_rulings(recs, idx, path):
 def _get_field(rec, field):
     return {"char_codes": lambda: rec["char_codes"], "intensity": lambda: rec["intensity_printed"],
             "ion_stage": lambda: rec["ion_stage"], "wavelength_A": lambda: rec["wavelength_A_air_printed"],
-            "e_lower_cm1": lambda: str(rec["e_lower_cm1"]), "e_upper_cm1": lambda: str(rec["e_upper_cm1"])}[field]()
+            "e_lower_cm1": lambda: str(rec["e_lower_cm1"]), "e_upper_cm1": lambda: str(rec["e_upper_cm1"]),
+            "e2_lower_cm1": lambda: str(rec["e2_lower_cm1"]), "e2_upper_cm1": lambda: str(rec["e2_upper_cm1"]),
+            "ion_stage_2": lambda: rec.get("ion_stage_2", "")}[field]()
 
 
 def _set_field(rec, field, value):
     base = rec["_base_reasons"]
+    if field == "ion_stage_2":
+        rec["ion_stage_2"] = value
+        return
     if field == "char_codes":
         rec["char_codes"] = value
         base[:] = [x for x in base if x != "bad_char_code"]
@@ -1592,6 +1600,7 @@ def apply_paddle_only_rulings(recs, review, unparsed, root):
                                 "page": page, "panel": panel, "y": int(ru["row_y_px300"] or 0), "raw": ""})
             for f in ("e2_lower_cm1", "e2_upper_cm1"):
                 rec[f] = int(ru[f]) if ru[f].strip() else ""
+            rec["_base_reasons"] = list(rec["_reasons"])   # built after finalize: _accept_page_blanks edits these
             rec.update({"ocr_pass": "image", "ocr_row_alt": "", "ocr_repair": "", "_image_ok": True,
                         "_image_added": True, "_extra_flags": ["image_added"],
                         "paddle_row": src.get("paddle_row") or src.get("raw", ""),

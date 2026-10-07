@@ -790,3 +790,31 @@ def test_header_text_in_the_intensity_cell_is_not_a_missing_line(tmp_path):
                                "<fcel>Character<fcel>3934.20<fcel>II<fcel>0 - 25414<nl>", part2=[])
     _, info, review = m.merge_paddle(prelim, idx, pd)
     assert info["paddle_only_no_intensity_to_review"] == 0 and review == []
+
+
+def test_a_new_line_with_a_blank_spectrum_takes_the_page_blank(tmp_path):
+    """Slice 3 (2026-10-07): new lines are built after finalize, so _accept_page_blanks found no _base_reasons."""
+    recs = _unconfirmed_recs([1, 1])
+    (tmp_path / "paddle_only_rulings_1.tsv").write_text(
+        PO_HDR + _po_row(item="paddle_only", pdf_page=1, panel=0, paddle_wavelength_A="4001.50", outcome="new_line",
+                         row_y_px300=101, intensity=5, wavelength_A="4001.50", evidence_note="no spectrum printed"))
+    m.apply_paddle_only_rulings(recs, [], [], str(tmp_path))
+    new = recs[1]
+    m._accept_page_blanks(new)
+    idx, _ = m.build_part2_index([])
+    m.finalize(recs, idx)
+    assert new["ion_stage"] == "unclassified" and new["validated"] == "yes"
+
+
+def test_a_ruling_adds_the_second_classification(tmp_path):
+    recs = _unconfirmed_recs([1])
+    (tmp_path / "rulings.tsv").write_text(RULING_HDR)
+    (tmp_path / "rulings_batch_4.tsv").write_text(
+        RULING_HDR
+        + "M145-000001\t1\t4001.00\te2_lower_cm1\t\t695\tneither\ttail\ts\tsecond pair printed\n"
+        + "M145-000001\t1\t4001.00\te2_upper_cm1\t\t25683\tneither\ttail\ts\tsecond pair printed\n"
+        + "M145-000001\t1\t4001.00\tion_stage_2\t\tII\tneither\ttail\ts\tsecond pair is spectrum II\n")
+    idx, _ = m.build_part2_index([])
+    st = m.apply_rulings(recs, idx, str(tmp_path / "rulings.tsv"))
+    assert st["applied"] == 3 and (recs[0]["e2_lower_cm1"], recs[0]["e2_upper_cm1"]) == (695, 25683)
+    assert recs[0]["ion_stage_2"] == "II" and recs[0]["ion_stage"] == "I"
