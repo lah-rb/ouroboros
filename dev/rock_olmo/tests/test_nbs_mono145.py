@@ -908,3 +908,14 @@ def test_a_ruling_keyed_by_a_wavelength_an_earlier_ruling_corrected_still_lands(
     idx, _ = m.build_part2_index([])
     st = m.apply_rulings(recs, idx, str(tmp_path / "rulings.tsv"))
     assert st["unmatched"] == [] and recs[1]["e2_lower_cm1"] == 695 and recs[1]["wavelength_A_air_printed"] == "4002.00"
+
+
+def test_a_later_reading_clears_an_earlier_unreadable(tmp_path):
+    recs = _unconfirmed_recs([1])
+    (tmp_path / "rulings.tsv").write_text(RULING_HDR)
+    (tmp_path / "rulings_batch_3.tsv").write_text(RULING_HDR + "M145-000001\t1\t4001.00\t-\t\t\tunreadable\tb\ts\tsmudge\n")
+    (tmp_path / "rulings_batch_9.tsv").write_text(
+        RULING_HDR + "M145-000001\t1\t4001.00\twavelength_A\t4001.00\t4001.30\tneither\ttail\ts\tread at 600 dpi\n")
+    idx, _ = m.build_part2_index([])
+    m.apply_rulings(recs, idx, str(tmp_path / "rulings.tsv"))
+    assert "image_unreadable" not in recs[0]["flags"] and recs[0]["validated"] == "yes"

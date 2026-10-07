@@ -955,6 +955,7 @@ def apply_rulings(recs, idx, path):
             else:
                 cands[0]["_image_ok"] = True
                 cands[0]["_contested"] = False
+                cands[0].pop("_image_unreadable", None)
                 st["image_confirmed"] += 1
             cands[0]["ruling"] = (cands[0].get("ruling", "") + f"; {ru['decision']} (page image)").lstrip("; ")
             settled.append(cands[0])
@@ -995,6 +996,7 @@ def apply_rulings(recs, idx, path):
         rec["_contested"] = False                      # a human reading of the page supersedes the contest
         if ru["_batch"] and ru["decision"].strip() in ("paddle", "neither", "tesseract"):
             rec["_image_ok"] = True                    # adjudicated corrections stand in for a/d (see docstring)
+            rec.pop("_image_unreadable", None)         # a later round read it (p372 3882.25 -> 3882.36)
         if rec.get("_prec") is not None:
             rec["_d"] = _agree(rec, rec["_prec"])      # does paddle now agree with the corrected read?
         note = f"{field}: {ru['old_value'] or '(blank)'} -> {ru['new_value'] or '(blank)'} ({ru['decision']}; page image)"
