@@ -27,6 +27,7 @@ Both writers are the agent's own (O_APPEND + lock + field filter).
   .venv/bin/python dev/book_binder_local_ocr.py --reports a.log b.log --method llamacpp          # dry run
   .venv/bin/python dev/book_binder_local_ocr.py --reports a.log b.log --method llamacpp --apply
   .venv/bin/python dev/book_binder_local_ocr.py --apply                                          # preapproval only
+  .venv/bin/python dev/book_binder_local_ocr.py --keys <key> --apply                             # one new binder paper
 """
 
 from __future__ import annotations
@@ -175,6 +176,12 @@ async def main() -> int:
     ap.add_argument(
         "--method", default="llamacpp", choices=list(ea._EXTRACTION_METHODS)
     )
+    ap.add_argument(
+        "--keys",
+        nargs="*",
+        default=None,
+        help="preapprove only these binder papers (default: every binder paper)",
+    )
     ap.add_argument("--apply", action="store_true")
     args = ap.parse_args()
 
@@ -206,6 +213,8 @@ async def main() -> int:
     now = datetime.now(timezone.utc).isoformat()
     pre_rows: list[dict] = []
     for key in sorted(binder):
+        if args.keys is not None and key not in args.keys:
+            continue
         status = (ext.get(key) or {}).get("extraction_status") or ""
         if status not in ("extracted", "extract_unverified"):
             continue
