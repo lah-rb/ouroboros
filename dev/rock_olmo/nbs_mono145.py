@@ -507,7 +507,7 @@ LOW_YIELD_SHARE = 0.60
 OUT_COLS = ["line_id", "element", "symbol", "ion_stage", "spectrum_printed", "wavelength_A_air_printed",
             "wavelength_nm_air", "wavelength_A_vac", "intensity_printed", "intensity_value", "char_codes",
             "e_lower_cm1", "e_upper_cm1", "e2_lower_cm1", "e2_upper_cm1", "b_residual_cm1",
-            "check_a_part2_join", "check_b_levels", "check_c_parse", "validated", "reasons", "ocr_repair",
+            "check_a_part2_join", "check_b_levels", "check_c_parse", "validated", "reasons", "ocr_repair", "ruling",
             "pdf_page", "panel", "row_y_px300", "ocr_pass", "ocr_row", "ocr_row_alt"]
 
 
@@ -711,7 +711,88 @@ def build_all(root: str):
     for n, rec in enumerate(prelim, 1):
         rec["line_id"] = f"M145-{n:06d}"
     stats = {"clusters_with_two_reads": n_two_reads, "clusters_where_psm11_read_won": n_alt_won}
+    stats["rulings"] = apply_rulings(prelim, idx, os.path.join(root, "rulings.tsv"))
     return prelim, p1_unparsed, furniture, p2_rows, p2_unparsed, p2_ok, n_repaired, stats, paddle, paddle_review
+
+
+# ---------------------------------------------------------------- rulings (human page-image decisions)
+RULING_FIELDS = {"char_codes", "intensity", "ion_stage", "wavelength_A", "e_lower_cm1", "e_upper_cm1"}
+
+
+def apply_rulings(recs, idx, path):
+    """Apply rulings.tsv LAST, so the build stays rerunnable.
+
+    Each row names a line (pdf_page + printed wavelength, line_id as a tie-break, the old value as
+    a final guard) and ONE field to change to the value read off the page image. Rows with
+    fields_changed '-' only record a decision. After the corrections everything is re-validated:
+    a ruled line stays validated=yes only if it still passes the join (a), level check (b) and
+    parse check (c); otherwise it is marked validated=ruled (the ruling is kept, the checks cannot
+    confirm it, e.g. because Part II's own OCR carries the old misread).
+    """
+    st = {"rows": 0, "decisions_only": 0, "applied": 0, "unmatched": [], "ruled_still_validated": 0,
+          "ruled_not_confirmed": 0}
+    if not os.path.exists(path):
+        return st
+    with open(path, encoding="utf-8", newline="") as fh:
+        rules = list(csv.DictReader(fh, delimiter="\t", quoting=csv.QUOTE_NONE))
+    touched = []
+    for ru in rules:
+        st["rows"] += 1
+        field = ru["fields_changed"].strip()
+        if field in ("", "-"):
+            st["decisions_only"] += 1
+            continue
+        if field not in RULING_FIELDS:
+            raise ValueError(f"rulings.tsv: unknown field {field!r} for {ru['line_id']}")
+        cands = [r for r in recs if str(r["pdf_page"]) == ru["pdf_page"].strip()
+                 and r["wavelength_A_air_printed"] == ru["wavelength_A"].strip()]
+        if len(cands) > 1:
+            cands = [r for r in cands if r.get("line_id") == ru["line_id"]] or cands
+        if len(cands) > 1:
+            cands = [r for r in cands if _get_field(r, field) == ru["old_value"]] or cands
+        if len(cands) != 1 or _get_field(cands[0], field) != ru["old_value"]:
+            st["unmatched"].append(ru["line_id"])
+            continue
+        rec = cands[0]
+        _set_field(rec, field, ru["new_value"])
+        note = f"{field}: {ru['old_value'] or '(blank)'} -> {ru['new_value'] or '(blank)'} ({ru['decision']}; page image)"
+        rec["ruling"] = (rec.get("ruling", "") + "; " + note).lstrip("; ")
+        touched.append(rec)
+        st["applied"] += 1
+    if touched:
+        finalize(recs, idx)
+        for rec in touched:
+            if rec["validated"] == "yes":
+                st["ruled_still_validated"] += 1
+            else:
+                rec["validated"] = "ruled"
+                st["ruled_not_confirmed"] += 1
+    return st
+
+
+def _get_field(rec, field):
+    return {"char_codes": lambda: rec["char_codes"], "intensity": lambda: rec["intensity_printed"],
+            "ion_stage": lambda: rec["ion_stage"], "wavelength_A": lambda: rec["wavelength_A_air_printed"],
+            "e_lower_cm1": lambda: str(rec["e_lower_cm1"]), "e_upper_cm1": lambda: str(rec["e_upper_cm1"])}[field]()
+
+
+def _set_field(rec, field, value):
+    base = rec["_base_reasons"]
+    if field == "char_codes":
+        rec["char_codes"] = value
+        base[:] = [x for x in base if x != "bad_char_code"]
+        if not all(c in CHAR_OK for c in value):
+            base.append("bad_char_code")
+    elif field == "intensity":
+        rec["_int"], rec["intensity_printed"] = int(value), value
+        base[:] = [x for x in base if x not in ("no_intensity", "intensity_range")]
+    elif field == "ion_stage":
+        rec["_spec"], rec["ion_stage"], rec["spectrum_printed"] = value, value, value
+        base[:] = [x for x in base if x != "bad_spectrum"]
+    elif field == "wavelength_A":
+        rec["wavelength_A_air_printed"], rec["_wl"] = value, float(value)
+    else:
+        rec[field] = int(value)
 
 
 def finalize(prelim, idx):
@@ -742,6 +823,11 @@ def _page_stats(recs):
 
 # ---------------------------------------------------------------- PaddleOCR-VL third read
 PADDLE_TAG = re.compile(r"(<[a-z]+cel>|<nl>)")
+# Pages whose paddle reads are merged. The first run covered the 23 pages that tesseract left
+# under 60 % validated; a later full-book run writes more files into ocr/p1_paddle/ and this set
+# is widened only when that run is finished.
+PADDLE_PAGES = frozenset({30, 31, 52, 73, 101, 126, 134, 142, 178, 189, 190, 196, 209, 219, 220, 234, 252, 295,
+                          313, 348, 349, 375, 395})
 PADDLE_NAME = re.compile(r"^(\d{4})_p(\d)_h(\d)\.txt$")
 
 
@@ -853,7 +939,7 @@ def merge_paddle(prelim, idx, paddle_dir):
     by_page = defaultdict(lambda: defaultdict(list))
     for name in sorted(os.listdir(paddle_dir)):
         m = PADDLE_NAME.match(name)
-        if not m:
+        if not m or int(m[1]) not in PADDLE_PAGES:
             continue
         with open(os.path.join(paddle_dir, name), encoding="utf-8", errors="replace") as fh:
             by_page[int(m[1])][int(m[2])].append(paddle_rows(fh.read()))

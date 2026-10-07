@@ -215,7 +215,8 @@ def test_align_panel_pairs_by_wavelength_then_position():
     assert got[id(pads[2][1])] is olds[2]
 
 
-def test_paddle_never_overwrites_a_validated_row_and_adopts_a_failing_one(tmp_path):
+def test_paddle_never_overwrites_a_validated_row_and_adopts_a_failing_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(m, "PADDLE_PAGES", frozenset({1}))
     pd = tmp_path / "p1_paddle"
     pd.mkdir()
     # page 1: two rows. Row A validated (Part II has it); row B misread by tesseract (9500 instead of 5500 Ca II K-like)
@@ -238,6 +239,63 @@ def test_paddle_never_overwrites_a_validated_row_and_adopts_a_failing_one(tmp_pa
     assert info["adopted"] == 1 and info["matched_validated_agree"] == 1 and not review
     assert by["3968.47"]["ocr_pass"] == "paddle" and by["3968.47"]["validated"] == "yes"
     assert by["3968.47"]["ocr_row_alt"] == "tess" and by["3933.66"].get("ocr_pass") != "paddle"
+
+
+def _two_row_tree(tmp_path, rulings):
+    (tmp_path / "ocr" / "p1").mkdir(parents=True)
+    (tmp_path / "ocr" / "p2").mkdir(parents=True)
+    (tmp_path / "source").mkdir()
+    title = [(1, 200, 100, "Calcium"), (2, 200, 200, "Ca,"), (2, 400, 200, "Z"), (2, 480, 200, "="),
+             (3, 200, 300, "Normal"), (3, 400, 300, "state"), (4, 200, 400, "Calcium—all"),
+             (4, 600, 400, "observed"), (4, 900, 400, "lines"), (9, 2400, 3000, "x")]
+    (tmp_path / "ocr" / "p1" / "0001.tsv").write_text(_tsv(title))
+    page = [(1, 300, 100, "Calcium—all"), (1, 700, 100, "observed"), (1, 1000, 100, "lines"), (9, 2400, 3000, "x")]
+    page += _row(2, 300, [(200, "9000"), (300, "hh"), (450, "3933.66"), (700, "II"), (900, "0"), (1000, "—"),
+                          (1100, "25414")])
+    page += _row(3, 360, [(200, "300"), (450, "3968.47"), (700, "II"), (900, "0"), (1000, "—"), (1100, "25192")])
+    (tmp_path / "ocr" / "p1" / "0002.tsv").write_text(_tsv(page))
+    (tmp_path / "ocr" / "p2" / "0001.tsv").write_text(_tsv([(1, 300, 100, "Table"), (1, 450, 100, "2."),
+                                                             (9, 2400, 3000, "x")]))
+    p2 = [(9, 2400, 3000, "x")]
+    p2 += _row(2, 400, [(100, "9000"), (300, "3933.66"), (500, "Ca"), (650, "II")])
+    p2 += _row(3, 460, [(100, "300"), (300, "3968.47"), (500, "Ca"), (650, "II")])
+    (tmp_path / "ocr" / "p2" / "0002.tsv").write_text(_tsv(p2))
+    (tmp_path / "rulings.tsv").write_text(rulings)
+
+
+RULING_HDR = "line_id\tpdf_page\twavelength_A\tfields_changed\told_value\tnew_value\tdecision\tgroup\tsource\tevidence_note\n"
+
+
+def test_rulings_apply_last_and_keep_validation_honest(tmp_path):
+    rulings = (RULING_HDR
+               + "M145-000001\t2\t3933.66\tchar_codes\thh\th\tpaddle\tg\tpage image\tprints one h\n"     # still passes
+               + "M145-000002\t2\t3968.47\tintensity\t300\t350\tpaddle\tg\tpage image\tprints 350\n"      # Part II says 300
+               + "M145-000009\t2\t3968.47\t-\t\t\ttesseract\tg\tpage image\tdecision only\n")
+    _two_row_tree(tmp_path, rulings)
+    out = m.build_all(str(tmp_path))
+    recs, stats = out[0], out[7]
+    by = {r["wavelength_A_air_printed"]: r for r in recs}
+    st = stats["rulings"]
+    assert st["applied"] == 2 and st["decisions_only"] == 1 and st["unmatched"] == []
+    a, b = by["3933.66"], by["3968.47"]
+    assert a["char_codes"] == "h" and a["validated"] == "yes" and "char_codes: hh -> h" in a["ruling"]
+    # corrected intensity no longer joins Part II (which still says 300): the ruling is kept, but not 'validated'
+    assert b["intensity_printed"] == "350" and b["validated"] == "ruled" and b["check_a_part2_join"] == "fail"
+
+
+def test_ruling_with_wrong_old_value_is_reported_not_applied(tmp_path):
+    _two_row_tree(tmp_path, RULING_HDR + "M145-000001\t2\t3933.66\tchar_codes\tXX\th\tpaddle\tg\ts\tn\n")
+    st = m.build_all(str(tmp_path))[7]["rulings"]
+    assert st["applied"] == 0 and st["unmatched"] == ["M145-000001"]
+
+
+def test_paddle_pages_outside_the_merged_set_are_ignored(tmp_path):
+    pd = tmp_path / "p1_paddle"
+    pd.mkdir()
+    (pd / "0200_p0_h0.txt").write_text("<fcel>9<fcel>3933.66<fcel>II<fcel>0 - 25414<nl>")  # page 200 is not merged yet
+    prelim = []
+    new, info, review = m.merge_paddle(prelim, {}, str(pd))
+    assert info["pages"] == [] and info["rows_parsed"] == 0 and new == []
 
 
 def test_main_writes_outputs(tmp_path):
