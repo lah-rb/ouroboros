@@ -145,3 +145,28 @@ def test_a_translated_document_is_cut_on_its_english(tmp_path):
     assert (db / "markdown" / "_chapter_cut" / "k.en.md").read_text() == md
     assert (db / "markdown" / "k.md").read_text() == "source text, untouched"
     assert len((db / "markdown" / "k.en.md").read_text()) < len(md)
+
+
+def test_reference_lists_inside_kept_units_are_removed(tmp_path):
+    md = (
+        _doc(repeat=900)
+        + "\n# References\n"
+        + "Adams, J. B. 1974. Some paper. J. Geophys. Res.\n" * 300
+    )
+    db = _workspace(tmp_path, md)
+    units = cc.split_units(md)
+    plan = {"paper_key": "k", "md_sha256": cc.sha256(md),
+            "units": [{"unit": u["unit"], "keep": True} for u in units]}  # fmt: skip
+    asyncio.run(cc.apply_plan(plan, tmp_path, apply=True))
+    reduced = (db / "markdown" / "k.md").read_text()
+    assert "Adams, J. B. 1974" not in reduced and "[References omitted" in reduced
+    prov = json.loads((db / "chapter_cuts" / "k.json").read_text())
+    assert prov["references_removed_sections"] == 1
+
+
+def test_greek_bibliography_heading_is_recognised():
+    from agent.bibliography import bibliography_spans
+
+    md = "# Αποτελέσματα\nκείμενο\n## Βιβλιογραφία\nΑ. Συγγραφέας 2010.\n# Επόμενο\nx"
+    ((a, b),) = bibliography_spans(md)
+    assert md[a:b].startswith("## Βιβλιογραφία") and "Επόμενο" not in md[a:b]

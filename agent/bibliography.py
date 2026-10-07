@@ -28,6 +28,7 @@ BIBLIOGRAPHY_HEADING = re.compile(
     r"|r[ée]f[ée]rences(?:[ \t]+bibliographiques)?|bibliograf[íi]a|literatur(?:verzeichnis)?"
     r"|参\s*考\s*文\s*献|引\s*用\s*文\s*献|文\s*献|참\s*고\s*문\s*헌"
     r"|список[ \t]+литературы|литература"
+    r"|βιβλιογραφ[ίι]α|αναφορ[έε]ς"  # Greek (a 2021 Athens NDT thesis, 2026-10-07)
     r")[ \t]*(?:\*\*)?[ \t]*[.:]?[ \t]*$",
     re.IGNORECASE | re.MULTILINE,
 )

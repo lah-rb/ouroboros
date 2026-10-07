@@ -213,6 +213,25 @@ async def apply_plan(plan: dict, ws: Path, apply: bool) -> dict:
             "refused": "the plan keeps nothing (deny the document instead)",
         }
     reduced, prov = reduce(md, units, keep, key)
+    # Reference lists never train anything, and coarse units carry them into
+    # kept text (a thesis's chapter bibliographies, an article's closing list):
+    # every reference-list SECTION left in the reduced text is replaced by one
+    # line (agent/bibliography.py, the shared heading definition).
+    from agent.bibliography import bibliography_spans
+
+    spans = bibliography_spans(reduced)
+    if spans:
+        parts, pos = [], 0
+        for a, b in spans:
+            parts += [
+                reduced[pos:a],
+                "\n\n[References omitted from this corpus copy]\n\n",
+            ]
+            pos = b
+        parts.append(reduced[pos:])
+        prov["references_removed_chars"] = sum(b - a for a, b in spans)
+        prov["references_removed_sections"] = len(spans)
+        reduced = re.sub(r"\n{4,}", "\n\n\n", "".join(parts))
     figs = orphan_figures(units, keep)
     prov.update({
         "at": datetime.now(timezone.utc).isoformat(), "by": plan.get("by", ""),
@@ -226,7 +245,8 @@ async def apply_plan(plan: dict, ws: Path, apply: bool) -> dict:
         len([f for f in os.listdir(fig_dir) if f.endswith(".png") and not f.startswith("._")]) - len(figs)
         if fig_dir.is_dir() else 0
     )  # fmt: skip
-    summary = {"key": key, "units": len(units), "kept": len(keep), "kept_tokens": prov["kept_tokens"],
+    prov["kept_tokens_after_references"] = int(len(reduced) / CHARS_PER_TOKEN)
+    summary = {"key": key, "units": len(units), "kept": len(keep), "kept_tokens": prov["kept_tokens_after_references"],
                "cut_tokens": prov["cut_tokens"], "figures_moved": len(figs), "figures_kept": kept_figs}  # fmt: skip
     if not apply:
         return {**summary, "dry_run": True}
