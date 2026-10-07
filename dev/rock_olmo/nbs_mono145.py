@@ -289,6 +289,52 @@ def level_ok(wl_air: float, lo: int, hi: int) -> bool:
     return abs(level_residual(wl_air, lo, hi)) <= level_tolerance(wl_air)
 
 
+def lnds_weighted(values: list[float], weights: list[int]) -> set[int]:
+    """Indices of the maximum-WEIGHT non-decreasing subsequence (Fenwick tree, O(n log n)).
+
+    Rows that are clean and independently confirmed weigh more than garbled leftovers, so when two
+    neighbours contradict each other the garbled one is the one reported out of order."""
+    n = len(values)
+    if n == 0:
+        return set()
+    ranks = {v: k + 1 for k, v in enumerate(sorted(set(values)))}
+    size = len(ranks)
+    tree = [(0, -1)] * (size + 1)
+
+    def query(r):
+        best = (0, -1)
+        while r > 0:
+            if tree[r][0] > best[0]:
+                best = tree[r]
+            r -= r & -r
+        return best
+
+    def update(r, val):
+        while r <= size:
+            if val[0] > tree[r][0]:
+                tree[r] = val
+            r += r & -r
+
+    parent = [-1] * n
+    score = [0] * n
+    for i, v in enumerate(values):
+        best = query(ranks[v])
+        score[i] = best[0] + weights[i]
+        parent[i] = best[1]
+        update(ranks[v], (score[i], i))
+    i = max(range(n), key=lambda k: score[k])
+    out = set()
+    while i >= 0:
+        out.add(i)
+        i = parent[i]
+    return out
+
+
+def row_weight(rec) -> int:
+    clean = not [x for x in rec["_reasons"] if x != "wl_out_of_order"]
+    return 1 + (2 if clean else 0) + (1 if rec.get("_image_ok") else 0)
+
+
 def lnds_members(values: list[float]) -> set[int]:
     """Indices of one longest non-decreasing subsequence (patience, O(n log n))."""
     tails: list[float] = []
@@ -688,6 +734,7 @@ def _finish(rec, p2_idx):
         flags.append("image_confirmed")
     if rec.get("_image_unreadable"):
         flags.append("image_unreadable")
+    flags.extend(f for f in rec.get("_extra_flags", []) if f not in flags)
     rec["flags"] = ";".join(flags)
     rec["validated"] = "yes" if ((a or d or img) and (rec["check_b_levels"] != "fail" or src_incons) and c) else "no"
     reasons = list(rec["_reasons"])
@@ -700,6 +747,8 @@ def _finish(rec, p2_idx):
         reasons.append("contested")
     if rec["check_b_levels"] == "fail" and not src_incons:
         reasons.append("levels_inconsistent")
+    if rec["validated"] == "no" and rec.get("_ruled"):
+        rec["validated"] = "ruled"     # corrected on the page image but the checks cannot confirm it
     rec["reasons"] = ",".join(reasons)
 
 
@@ -790,10 +839,20 @@ def build_all(root: str):
     stats["blank_rules"] = settle_blanks(prelim, idx)
     finalize(prelim, idx)
     stats["rulings"] = apply_rulings(prelim, idx, os.path.join(root, "rulings.tsv"))
+    prelim, removed = dedupe_lines(prelim, idx)
+    prelim, n_moved = reposition_corrected(prelim)
+    stats["rows_repositioned"] = n_moved
+    for rec in prelim:
+        if rec.get("_image_ok"):
+            _accept_page_blanks(rec)
+    finalize(prelim, idx, weighted=True)   # the weighted order check is only used once the rulings are in
+    stats["duplicates_removed"] = len(removed)
+    stats["_duplicates"] = removed
     return prelim, p1_unparsed, furniture, p2_rows, p2_unparsed, p2_ok, n_repaired, stats, paddle, paddle_review
 
 
 # ---------------------------------------------------------------- rulings (human page-image decisions)
+ROW_FLAGS = {"damaged_glyph", "printed_out_of_order"}
 RULING_FIELDS = {"char_codes", "intensity", "ion_stage", "wavelength_A", "e_lower_cm1", "e_upper_cm1"}
 
 
@@ -835,6 +894,24 @@ def apply_rulings(recs, idx, path):
     for ru in rules:
         st["rows"] += 1
         field = ru["fields_changed"].strip()
+        if field == "flag":
+            # annotate a row: new_value = damaged_glyph | printed_out_of_order (no value is changed)
+            cands = [r for r in recs if str(r["pdf_page"]) == ru["pdf_page"].strip()
+                     and r["wavelength_A_air_printed"] == ru["wavelength_A"].strip()]
+            if len(cands) > 1:
+                cands = [r for r in cands if r.get("line_id") == ru["line_id"]] or cands
+            if len(cands) != 1 or ru["new_value"] not in ROW_FLAGS:
+                st["unmatched"].append(ru["line_id"])
+                continue
+            rec = cands[0]
+            rec.setdefault("_extra_flags", [])
+            if ru["new_value"] not in rec["_extra_flags"]:
+                rec["_extra_flags"].append(ru["new_value"])
+            if ru["new_value"] == "printed_out_of_order":
+                rec["_printed_out_of_order"] = True     # the book itself prints this line out of order
+            st["flags_added"] = st.get("flags_added", 0) + 1
+            settled.append(rec)
+            continue
         if field in ("", "-") and ru["decision"].strip() in ("confirmed", "unreadable") or (
                 field in ("", "-") and ru["_batch"] and ru["decision"].strip() in ("tesseract", "paddle")):
             cands = [r for r in recs if str(r["pdf_page"]) == ru["pdf_page"].strip()
@@ -875,6 +952,14 @@ def apply_rulings(recs, idx, path):
             cands = [r for r in cands if r.get("line_id") == ru["line_id"]] or cands
         if len(cands) > 1:
             cands = [r for r in cands if _get_field(r, field) == ru["old_value"]] or cands
+        if len(cands) == 1 and _get_field(cands[0], field) == ru["new_value"] != ru["old_value"]:
+            # the record already holds the page's value (e.g. the paddle read was adopted for this row)
+            cands[0]["_contested"] = False
+            if ru["_batch"]:
+                cands[0]["_image_ok"] = True
+            settled.append(cands[0])
+            st["already_applied"] = st.get("already_applied", 0) + 1
+            continue
         if len(cands) != 1 or _get_field(cands[0], field) != ru["old_value"]:
             st["unmatched"].append(ru["line_id"])
             continue
@@ -887,11 +972,12 @@ def apply_rulings(recs, idx, path):
             rec["_d"] = _agree(rec, rec["_prec"])      # does paddle now agree with the corrected read?
         note = f"{field}: {ru['old_value'] or '(blank)'} -> {ru['new_value'] or '(blank)'} ({ru['decision']}; page image)"
         rec["ruling"] = (rec.get("ruling", "") + "; " + note).lstrip("; ")
+        rec["_ruled"] = True
         if not any(rec is t for t in touched):
             touched.append(rec)
         st["applied"] += 1
     if touched or settled:
-        finalize(recs, idx)
+        finalize(recs, idx, weighted=True)
         for rec in touched:
             if rec["validated"] == "yes":
                 st["ruled_still_validated"] += 1
@@ -922,21 +1008,33 @@ def _set_field(rec, field, value):
         base[:] = [x for x in base if x != "bad_spectrum"]
     elif field == "wavelength_A":
         rec["wavelength_A_air_printed"], rec["_wl"] = value, float(value)
+        rec["_wl_corrected"] = True
     else:
         rec[field] = int(value)
+        lo, hi = rec["e_lower_cm1"], rec["e_upper_cm1"]
+        base[:] = [x for x in base if x != "levels_not_ordered"]
+        if lo != "" and hi != "" and not hi > lo:
+            base.append("levels_not_ordered")
 
 
-def finalize(prelim, idx):
+def finalize(prelim, idx, weighted=False):
     """Neighbour-dependent evidence + all three checks for every row (idempotent)."""
     for rec in prelim:
         rec["_reasons"] = list(rec.setdefault("_base_reasons", list(rec["_reasons"])))
+        if rec.get("_image_ok"):
+            # a human read the whole row on the page: leftovers of the garbled OCR text are not defects any more
+            rec["_reasons"] = [x for x in rec["_reasons"] if x != "rest_unparsed"]
         rec.pop("_second_component_ok", None)
     mark_second_components(prelim)
     by_el = defaultdict(list)
     for i, rec in enumerate(prelim):
         by_el[(rec["element"], rec["_symbol"])].append(i)
     for idxs in by_el.values():
-        mem = lnds_members([prelim[i]["_wl"] for i in idxs])
+        idxs = [i for i in idxs if not prelim[i].get("_printed_out_of_order")]   # printed out of order by the book itself
+        if weighted:
+            mem = lnds_weighted([prelim[i]["_wl"] for i in idxs], [row_weight(prelim[i]) for i in idxs])
+        else:
+            mem = lnds_members([prelim[i]["_wl"] for i in idxs])
         for k, i in enumerate(idxs):
             if k not in mem:
                 prelim[i]["_reasons"].append("wl_out_of_order")
@@ -1332,6 +1430,105 @@ def merge_paddle(prelim, idx, paddle_dir):
     return new, out, review
 
 
+def _accept_page_blanks(rec):
+    """An image-confirmed row has had every printed field read off the page by the adjudicator, so a field that is
+    still blank after the corrections is blank on the page: no spectrum -> 'unclassified', no intensity ->
+    intensity shared with the previous line. (14 such rows were re-checked on the images: 14/14 print the blank.)"""
+    if rec["_spec"] is None and rec["spectrum_printed"] == "" and not rec.get("_blank_spec"):
+        rec["_spec"], rec["ion_stage"], rec["_blank_spec"] = UNCLASSIFIED, UNCLASSIFIED, True
+        rec["_base_reasons"][:] = [x for x in rec["_base_reasons"] if x != "bad_spectrum"]
+    if rec["_int"] is None:
+        rec["_blank_int_ok"] = True
+        rec["_base_reasons"][:] = [x for x in rec["_base_reasons"] if x != "no_intensity"]
+
+
+def reposition_corrected(recs):
+    """A row whose wavelength was corrected by a ruling keeps the table position of its garbled read, and a
+    paddle-only row has no OCR position at all (it was slotted in beside garbled neighbours): put both where their
+    wavelength belongs among the other rows of the same page, panel and element."""
+    def movable(r):
+        return (r.get("_wl_corrected") or (r.get("ocr_pass") == "paddle" and not r.get("ocr_row_alt"))) \
+            and not r.get("_printed_out_of_order")
+
+    groups = defaultdict(list)
+    for i, r in enumerate(recs):
+        groups[(r["_page"], r["panel"], r["element"])].append(i)
+    out = list(recs)
+    moved = 0
+    for idxs in groups.values():
+        rows = [recs[i] for i in idxs]
+        mv = [r for r in rows if movable(r)]
+        if not mv:
+            continue
+        others = [r for r in rows if not movable(r)]
+        for r in sorted(mv, key=lambda r: r["_wl"]):
+            pos = sum(1 for o in others if o["_wl"] <= r["_wl"])
+            others.insert(pos, r)
+        if others != rows:
+            moved += sum(1 for a, b in zip(others, rows) if a is not b)
+        for i, r in zip(idxs, others):
+            out[i] = r
+    return out, moved
+
+
+def _compatible(a, b) -> bool:
+    """Same printed line: wavelength within 0.01 A, intensity / spectrum / levels equal where both are present."""
+    if a["_symbol"] != b["_symbol"] or a["_page"] != b["_page"] or abs(a["_wl"] - b["_wl"]) > 0.0101:
+        return False
+    if a["_int"] is not None and b["_int"] is not None and a["_int"] != b["_int"]:
+        return False
+    sa, sb = a["_spec"], b["_spec"]
+    if sa and sb and sa != sb and UNCLASSIFIED not in (sa, sb):
+        return False
+    la, lb = (a["e_lower_cm1"], a["e_upper_cm1"]), (b["e_lower_cm1"], b["e_upper_cm1"])
+    if la[0] != "" and lb[0] != "" and la != lb:
+        return False
+    return True
+
+
+def _keep_score(r):
+    paddle_only = r.get("ocr_pass") == "paddle" and not r.get("ocr_row_alt")
+    return (bool(r.get("_image_ok")), r["validated"] == "yes", not paddle_only)
+
+
+def dedupe_lines(recs, idx):
+    """One record per printed line. Merging paddle-only rows into a tesseract row that pairing missed, and
+    image corrections of a garbled row, can leave two records for one line (same page, element, wavelength,
+    compatible fields). The better-supported one is kept (image-confirmed, then validated, then not paddle-only);
+    the other is removed and listed in duplicates_removed.tsv. Two rows that both validate independently with
+    different levels or intensities are different transitions and are never merged."""
+    removed = []
+    by_key = defaultdict(list)
+    for i, r in enumerate(recs):
+        by_key[(r["_page"], r["_symbol"])].append(i)
+    drop = set()
+    for idxs in by_key.values():
+        idxs.sort(key=lambda i: recs[i]["_wl"])
+        for a_pos, i in enumerate(idxs):
+            if i in drop:
+                continue
+            for j in idxs[a_pos + 1:]:
+                if recs[j]["_wl"] - recs[i]["_wl"] > 0.0101:
+                    break
+                if j in drop or not _compatible(recs[i], recs[j]):
+                    continue
+                a, b = recs[i], recs[j]
+                if a["validated"] == "yes" and b["validated"] == "yes" and not (a.get("_image_ok") or b.get("_image_ok")) \
+                        and not (a.get("ocr_pass") == "paddle" or b.get("ocr_pass") == "paddle"):
+                    continue          # two independently validated tesseract rows: leave alone
+                keep, gone = (i, j) if _keep_score(a) >= _keep_score(b) else (j, i)
+                drop.add(gone)
+                removed.append({"kept_line_id": recs[keep]["line_id"], "dropped_line_id": recs[gone]["line_id"],
+                                "pdf_page": recs[keep]["pdf_page"], "wavelength_A": recs[keep]["wavelength_A_air_printed"],
+                                "kept_validated": recs[keep]["validated"], "dropped_validated": recs[gone]["validated"],
+                                "dropped_ocr_row": recs[gone].get("ocr_row", ""), "kept_ocr_row": recs[keep].get("ocr_row", "")})
+                if gone == i:
+                    break
+    new = [r for k, r in enumerate(recs) if k not in drop]
+    return new, removed
+
+
+
 # ---------------------------------------------------------------- worklists for the image adjudicators
 WORK_COLS = ["line_id", "pdf_page", "panel", "row_y_px300", "printed_wavelength_A", "tesseract_read", "paddle_read",
              "part2_read", "fields_uncertain", "element", "current_record", "reasons"]
@@ -1421,6 +1618,7 @@ def write_worklists(root, recs, p2_rows):
         by_el[(r["element"], r["_symbol"])].append(i)
     prev_next = {}
     for idxs in by_el.values():
+        idxs = [i for i in idxs if not recs[i].get("_printed_out_of_order")]
         mem = lnds_members([recs[i]["_wl"] for i in idxs])
         okpos = sorted(mem)
         for k, i in enumerate(idxs):
@@ -1516,6 +1714,9 @@ def main(argv=None):
         write_tsv(os.path.join(root, "paddle_disagreements.tsv"),
                   ["pdf_page", "symbol", "panel", "row_y_px300", "paddle_passes_local", "contested", "tesseract", "paddle"],
                   paddle["disagreements"])
+    write_tsv(os.path.join(root, "duplicates_removed.tsv"),
+              ["kept_line_id", "dropped_line_id", "pdf_page", "wavelength_A", "kept_validated", "dropped_validated",
+               "kept_ocr_row", "dropped_ocr_row"], stats.pop("_duplicates", []))
     work = write_worklists(root, recs, p2_rows)
     write_tsv(os.path.join(root, "part2_lines.tsv"), ["pdf_page", "panel", "pass", "int", "ch", "wl", "el", "spec_raw", "raw"],
               p2_rows)

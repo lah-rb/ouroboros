@@ -593,6 +593,80 @@ def test_batch_wavelength_repair_restores_order_and_validates(tmp_path):
     assert st["applied"] == 1 and recs[1]["wavelength_A_air_printed"] == "4002.00" and recs[1]["validated"] == "yes"
 
 
+def _ca_rows(wls, tmp_path, part2=True):
+    recs = []
+    for n, wl in enumerate(wls, 1):
+        r = m._resolve_row({"int": "10", "ch": None, "wl": wl, "rest_ok": True, "spec_raw": "I", "lo": None, "hi": None,
+                            "element": "Calcium", "symbol": "Ca", "page": 1, "panel": 0, "y": 100 + n, "raw": "t"})
+        r["ocr_row"], r["line_id"], r["ocr_pass"] = f"10 {wl} I", f"M145-{n:06d}", "psm6"
+        recs.append(r)
+    idx, _ = m.build_part2_index([{"int": "10", "ch": None, "wl": w, "el": "Ca", "spec_raw": "I"} for w in wls] if part2 else [])
+    m.finalize(recs, idx)
+    return recs, idx
+
+
+def test_empty_old_value_is_accepted_only_when_the_field_is_blank(tmp_path):
+    recs, idx = _ca_rows(["4001.00", "4002.00"], tmp_path)
+    recs[0]["_int"], recs[0]["intensity_printed"] = None, ""             # blank intensity
+    path = tmp_path / "rulings.tsv"
+    path.write_text(RULING_HDR
+                    + "M145-000001\t1\t4001.00\tintensity\t\t12\tpaddle\tg\ts\tn\n"       # blank -> 12: accepted
+                    + "M145-000002\t1\t4002.00\tintensity\t\t33\tpaddle\tg\ts\tn\n")      # field holds 10: refused
+    st = m.apply_rulings(recs, idx, str(path))
+    assert recs[0]["intensity_printed"] == "12" and recs[1]["intensity_printed"] == "10"
+    assert st["applied"] == 1 and st["unmatched"] == ["M145-000002"]
+
+
+def test_printed_out_of_order_ruling_exempts_the_row_from_the_order_check(tmp_path):
+    recs, idx = _ca_rows(["4001.00", "4000.50", "4003.00", "4004.00"], tmp_path)
+    # the second row is printed out of order by the book itself; with weights equal one of the pair is reported
+    assert sum("wl_out_of_order" in r["reasons"] for r in recs) == 1
+    bad = next(r for r in recs if "wl_out_of_order" in r["reasons"])
+    path = tmp_path / "rulings.tsv"
+    path.write_text(RULING_HDR + f"{bad['line_id']}\t1\t{bad['wavelength_A_air_printed']}\tflag\t\tprinted_out_of_order\tconfirmed\tg\ts\tn\n"
+                    + f"{bad['line_id']}\t1\t{bad['wavelength_A_air_printed']}\tflag\t\tdamaged_glyph\tconfirmed\tg\ts\tn\n")
+    st = m.apply_rulings(recs, idx, str(path))
+    assert st["flags_added"] == 2
+    assert all("wl_out_of_order" not in r["reasons"] for r in recs)
+    assert bad["validated"] == "yes" and "printed_out_of_order" in bad["flags"] and "damaged_glyph" in bad["flags"]
+
+
+def test_duplicate_records_of_one_printed_line_collapse_but_distinct_transitions_do_not(tmp_path):
+    recs, idx = _ca_rows(["4001.00", "4001.00", "4005.00"], tmp_path)
+    recs[1]["ocr_pass"], recs[1]["ocr_row_alt"] = "paddle", ""             # a paddle-only twin of the first row
+    m.finalize(recs, idx)
+    kept, removed = m.dedupe_lines(recs, idx)
+    assert len(kept) == 2 and len(removed) == 1 and removed[0]["dropped_line_id"] == "M145-000002"
+    # same wavelength but different levels = two transitions: both stay
+    recs, idx = _ca_rows(["4001.00", "4001.00"], tmp_path)
+    recs[0]["e_lower_cm1"], recs[0]["e_upper_cm1"] = 0, 24990
+    recs[1]["e_lower_cm1"], recs[1]["e_upper_cm1"] = 100, 25090
+    recs[1]["ocr_pass"], recs[1]["ocr_row_alt"] = "paddle", ""
+    assert len(m.dedupe_lines(recs, idx)[0]) == 2
+
+
+def test_weighted_order_check_reports_the_garbled_neighbour(tmp_path):
+    vals = [4001.0, 4003.0, 4002.0, 4004.0]
+    assert m.lnds_weighted(vals, [3, 1, 3, 3]) == {0, 2, 3}                  # the weak row is the one dropped
+    assert m.lnds_weighted(vals, [3, 3, 1, 3]) == {0, 1, 3}
+
+
+def test_image_confirmed_row_accepts_the_blank_the_page_prints(tmp_path):
+    rec = m._resolve_row({"int": "10", "ch": None, "wl": "4001.00", "rest_ok": False, "spec_raw": None, "lo": None,
+                          "hi": None, "element": "Calcium", "symbol": "Ca", "page": 1, "panel": 0, "y": 1, "raw": "t"})
+    rec["line_id"], rec["ocr_row"], rec["ocr_pass"] = "M145-000001", "10 4001.00", "psm6"
+    idx, _ = m.build_part2_index([])
+    m.finalize([rec], idx)
+    assert rec["validated"] == "no"
+    path = tmp_path / "rulings.tsv"
+    (tmp_path / "rulings_batch_1.tsv").write_text(RULING_HDR + "M145-000001\t1\t4001.00\t-\t\t\tconfirmed\tg\ts\tn\n")
+    path.write_text(RULING_HDR)
+    m.apply_rulings([rec], idx, str(path))
+    m._accept_page_blanks(rec)
+    m.finalize([rec], idx)
+    assert rec["validated"] == "yes" and rec["ion_stage"] == "unclassified" and "image_confirmed" in rec["flags"]
+
+
 def test_main_writes_outputs(tmp_path):
     (tmp_path / "ocr" / "p1").mkdir(parents=True)
     (tmp_path / "ocr" / "p2").mkdir(parents=True)
