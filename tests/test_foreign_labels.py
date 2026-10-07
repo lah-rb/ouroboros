@@ -126,3 +126,39 @@ def test_the_label_audit_distrusts_only_a_unit_whose_english_kept_foreign_labels
     )
     assert labels_only("src", ENGLISH_PROSE + spanish_cells)
     assert labels_only("src", ENGLISH_PROSE + english_cells) == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "fields",
+    [{"curation_method": "operator_accept"},
+     {"curation_method": "operator+frontmatter_triage"},
+     {"curation_method": "binder_preapproved+claude-sonnet-5"},
+     {"binder": True, "curation_method": "muse-glimmer-30b-cuda+unknown"}],
+)  # fmt: skip
+async def test_an_operator_accept_that_fits_a_seat_is_never_re_reviewed(fields):
+    """Pack-only, not a model review whose verdict would overwrite the ruling
+    (operator split handling, 2026-10-07)."""
+    _clear_state()
+    rec = _rec("op", review_status="accepted", figtext_status="figtext_done", **fields)
+    fx = MockEffects(
+        files=_bank_files([rec], {"op": ENGLISH_PROSE}),
+        pool_health={"kvPoolTokens": 65536},
+    )
+    db = await read_databank(fx)
+    assert ca._operator_accepted(db["op"])
+    assert await ca.select_curate_paper(fx, db, 400_000) == ("op", "")
+
+
+@pytest.mark.asyncio
+async def test_a_model_accept_that_fits_a_seat_still_gets_its_doc():
+    _clear_state()
+    rec = _rec("m", review_status="accepted", figtext_status="figtext_done",
+               curation_method="muse-glimmer-30b-cuda+muse-glimmer-30b")  # fmt: skip
+    fx = MockEffects(
+        files=_bank_files([rec], {"m": ENGLISH_PROSE}),
+        pool_health={"kvPoolTokens": 65536},
+    )
+    db = await read_databank(fx)
+    key, doc = await ca.select_curate_paper(fx, db, 400_000)
+    assert key == "m" and doc

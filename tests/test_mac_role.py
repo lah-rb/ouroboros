@@ -58,3 +58,15 @@ def test_the_review_route_is_written_only_while_the_mission_is_stopped(
     assert route == {"model": "qwen3-next-80b-a3", "endpoint": "http://mac:8008/graphql",
                      "seat_tokens": 262144, "seats": 1}  # fmt: skip
     assert list(agent.glob("mission.json.bak-*")), "a backup is kept"
+
+
+@pytest.mark.parametrize("profile", sorted(t.PROFILES))
+def test_the_mac_role_overrides_common_env_on_every_profile(monkeypatch, profile):
+    """dict(**COMMON_ENV, **mac_role_env()) raised on the shared keys and left
+    the mission down after the 2026-10-07 transition."""
+    monkeypatch.setattr(t, "box_active", lambda endpoint=t.BOX: "qwen3-next-80b-a3")
+    env = t.mission_env(profile)
+    assert env["OUROBOROS_REMOTE_CURATE_LANES"] == "1"
+    assert env["OUROBOROS_REMOTE_TRANSLATE_LANES"] == "0"
+    assert env["OUROBOROS_REMOTE_TABLE_TRIAGE_LANES"] == "0"
+    assert env["OUROBOROS_FIGTEXT_LANES"] == t.COMMON_ENV["OUROBOROS_FIGTEXT_LANES"]

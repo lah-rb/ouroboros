@@ -315,13 +315,22 @@ def local_lane_names() -> list[str]:
     )
 
 
-def start_mission(
-    profile: str, *, repack_lanes: str | None = None, quiet_local: bool = False
-) -> str:
-    env = dict(os.environ, **COMMON_ENV, **PROFILES[profile]["env"], **mac_role_env())
+def mission_env(profile: str) -> dict:
+    """The start's environment, LATER LAYERS WINNING: the shell, COMMON_ENV,
+    the profile, then the Mac's role (it overrides COMMON_ENV's remote lane
+    counts by design -- dict(**a, **b) raised on exactly that overlap and
+    left the mission down after a transition, 2026-10-07 22:02Z)."""
+    env = {**os.environ, **COMMON_ENV, **PROFILES[profile]["env"], **mac_role_env()}
     for k in ("OUROBOROS_DISABLE_LANES", "OUROBOROS_OCR_LANES"):
         if k not in PROFILES[profile]["env"]:
             env.pop(k, None)
+    return env
+
+
+def start_mission(
+    profile: str, *, repack_lanes: str | None = None, quiet_local: bool = False
+) -> str:
+    env = mission_env(profile)
     if repack_lanes is not None:
         env["OUROBOROS_REMOTE_REPACK_LANES"] = repack_lanes
     off = {x for x in env.get("OUROBOROS_DISABLE_LANES", "").split(",") if x}

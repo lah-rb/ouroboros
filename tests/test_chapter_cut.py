@@ -230,3 +230,88 @@ def test_split_handling_stages_dataset_units_and_tables(tmp_path):
     prov = json.loads((db / "chapter_cuts" / "k.json").read_text())
     assert prov["dataset_staging"] == str(staged) and prov["dataset_units"]
     assert {u["keep"] for u in prov["units"]} >= {True, False, "dataset"}
+
+
+SEP = "\n\n---\n\n"
+
+
+def _paged_doc() -> str:
+    """Six chapters, one page each, tables in chapters 2 (cut) and 3, 4 (kept)."""
+    parts = []
+    for n in range(1, 7):
+        tab = _table(n, 20) if n in (2, 3, 4) else ""
+        parts.append(f"# Chapter {n}\n" + f"Body of chapter {n}. " * 900 + f"\n{tab}\n")
+    return SEP.join(parts)
+
+
+def test_a_cut_carries_triage_corrections_to_the_new_indices(tmp_path):
+    from agent.actions import table_triage_actions as tta
+
+    md = _paged_doc()
+    db = _workspace(tmp_path, md)
+    tabs = tta.doc_tables(md)
+    assert [t["page"] for t in tabs] == [2, 3, 4]
+    fixed = _table(4, 20).replace("Sc2O3", "Sc₂O₃")
+    side = {"paper_key": "k", "doc_sha": tta._sha(md), "tables": [
+        {"index": 0, "page": 2, "sha": tabs[0]["sha"], "verdict": "fixed", "apply": True, "html": "<table>c2</table>"},
+        {"index": 1, "page": 3, "sha": tabs[1]["sha"], "verdict": "ok", "apply": False},
+        {"index": 2, "page": 4, "sha": tabs[2]["sha"], "verdict": "fixed", "apply": True, "html": fixed}]}  # fmt: skip
+    (db / "table_triage").mkdir()
+    (db / "table_triage" / "k.json").write_text(json.dumps(side))
+    units = cc.split_units(md)
+    keep = {
+        u["unit"] for u in units if not any("Chapter 2" in h for h in u["headings"])
+    }
+    plan = {"paper_key": "k", "md_sha256": cc.sha256(md),
+            "units": [{"unit": u["unit"], "keep": u["unit"] in keep} for u in units]}  # fmt: skip
+    assert asyncio.run(cc.apply_plan(plan, tmp_path, apply=True))["written"]
+    reduced = (db / "markdown" / "k.md").read_text()
+    new_side = json.loads((db / "table_triage" / "k.json").read_text())
+    assert new_side["doc_sha"] == tta._sha(reduced)
+    assert [(e["index"], e["page"]) for e in new_side["tables"]] == [(0, 3), (1, 4)]
+    assert "Sc₂O₃" in tta.apply_corrections(reduced, new_side)
+    assert (db / "table_triage" / "_chapter_cut" / "k.json").exists()
+
+
+def test_staged_tables_carry_their_triage_correction(tmp_path):
+    from agent.actions import table_triage_actions as tta
+
+    md = _paged_doc()
+    db = _workspace(tmp_path, md)
+    tabs = tta.doc_tables(md)
+    fixed = _table(3, 20).replace("Sc2O3", "Sc₂O₃")
+    (db / "table_triage").mkdir()
+    (db / "table_triage" / "k.json").write_text(json.dumps({"doc_sha": tta._sha(md), "tables": [
+        {"index": 1, "sha": tabs[1]["sha"], "apply": True, "html": fixed, "verdict": "fixed"}]}))  # fmt: skip
+    units = cc.split_units(md)
+    plan = {"paper_key": "k", "md_sha256": cc.sha256(md), "table_split_min_chars": 500,
+            "staging_root": str(tmp_path / "st"),
+            "units": [{"unit": u["unit"], "keep": True} for u in units]}  # fmt: skip
+    asyncio.run(cc.apply_plan(plan, tmp_path, apply=True))
+    rows = [
+        json.loads(x)
+        for x in (tmp_path / "st" / "k" / "tables.jsonl").read_text().splitlines()
+    ]
+    assert [r["triage_corrected"] for r in rows] == [False, True, False]
+    assert "Sc₂O₃" in rows[1]["html"] and "Sc2O3" in rows[1]["html_ocr"]
+
+
+def test_triage_maps_a_cut_docs_tables_to_their_original_pages(tmp_path):
+    from agent.actions import table_triage_actions as tta
+    from agent.effects.local import LocalEffects
+
+    md = _paged_doc()
+    db = _workspace(tmp_path, md)
+    units = cc.split_units(md)
+    plan = {"paper_key": "k", "md_sha256": cc.sha256(md),
+            "units": [{"unit": u["unit"], "keep": not any("Chapter 1" in h or "Chapter 2" in h
+                                                          for h in u["headings"])} for u in units]}  # fmt: skip
+    asyncio.run(cc.apply_plan(plan, tmp_path, apply=True))
+    reduced = (db / "markdown" / "k.md").read_text()
+    assert reduced.count(SEP) + 1 < 6  # the cut lost pages
+    fx = LocalEffects(str(tmp_path))
+    rec = {"chapter_cut": {"provenance": "x"}}
+    n_pages, page_of = asyncio.run(tta.cut_page_map(fx, "databank/markdown/k.md", rec))
+    assert n_pages == 6
+    assert [page_of[t["sha"]] for t in tta.doc_tables(reduced)] == [3, 4]
+    assert asyncio.run(tta.cut_page_map(fx, "databank/markdown/k.md", {})) is None

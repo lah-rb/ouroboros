@@ -186,6 +186,12 @@ def reduce(
 _TABLE_BLOCK = re.compile(r"<table\b.*?</table>", re.S | re.I)
 
 
+def _triage_sha(html: str) -> str:
+    from agent.actions.table_triage_actions import _sha
+
+    return _sha(html)
+
+
 def split_tables(text: str, min_chars: int) -> tuple[str, list[dict]]:
     """Move every table of at least `min_chars` out of the text: each leaves a
     one-line marker naming its id and its caption (the last non-empty line
@@ -217,6 +223,38 @@ def split_tables(text: str, min_chars: int) -> tuple[str, list[dict]]:
     return "".join(out), tables
 
 
+def remap_triage(sidecar: dict, new_md: str) -> dict:
+    """The table-triage sidecar re-indexed onto the cut document.
+
+    Corrections apply by table INDEX while the table keeps its sha
+    (table_triage_actions.apply_corrections); a cut shifts every index after
+    it, so without this each correction would silently stop applying. Kept
+    tables are verbatim, so each entry follows its sha to the table's new
+    index (duplicates in order); entries of tables that left the text drop."""
+    from agent.actions.table_triage_actions import _sha, doc_tables
+
+    pool: dict[str, list[dict]] = {}
+    for e in sidecar.get("tables") or []:
+        pool.setdefault(e.get("sha", ""), []).append(e)
+    tables = []
+    for t in doc_tables(new_md):
+        if pool.get(t["sha"]):
+            tables.append({**pool[t["sha"]].pop(0), "index": t["index"]})
+    return {
+        **sidecar, "doc_sha": _sha(new_md), "tables": tables,
+        "chapter_cut": {"from_doc_sha": sidecar.get("doc_sha"), "entries_before": len(sidecar.get("tables") or []),
+                        "entries_after": len(tables)},
+    }  # fmt: skip
+
+
+def corrected(text: str, by_sha: dict[str, str]) -> str:
+    """`text` with every table that has an applied triage correction replaced
+    by it (matched by the OCR table's sha)."""
+    return _TABLE_BLOCK.sub(
+        lambda m: by_sha.get(_triage_sha(m.group(0)), m.group(0)), text
+    )
+
+
 def write_staging(
     root: Path,
     key: str,
@@ -227,6 +265,7 @@ def write_staging(
     tables: list[dict],
     plan: dict,
     fig_dir: Path | None = None,
+    corrections: dict[str, str] | None = None,
 ) -> Path:
     """Databank-independent staging of a document's data: the moved units as
     markdown (with copies of the figures they cite), every moved table as one
@@ -236,7 +275,8 @@ def write_staging(
     for u in units:
         if u["unit"] in dataset_units:
             (d / f"unit_{u['unit']:02d}.md").write_text(
-                md[u["char_start"] : u["char_end"]], encoding="utf-8"
+                corrected(md[u["char_start"] : u["char_end"]], corrections or {}),
+                encoding="utf-8",
             )
             for f in u["images"]:
                 if fig_dir and (fig_dir / f).exists():
@@ -244,7 +284,11 @@ def write_staging(
                     shutil.copy2(fig_dir / f, d / "figures" / f)
     with open(d / "tables.jsonl", "w", encoding="utf-8") as fh:
         for t in tables:
-            fh.write(json.dumps(t, ensure_ascii=False) + "\n")
+            fix = (corrections or {}).get(_triage_sha(t["html"]))
+            rec = {**t, "triage_corrected": bool(fix)} | (
+                {"html_ocr": t["html"], "html": fix} if fix else {}
+            )
+            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
     rows = sum(t["rows"] for t in tables)
     (d / "README.md").write_text(
         f"# Potential dataset: {title}\n\n"
@@ -253,7 +297,9 @@ def write_staging(
         f"- {len(dataset_units)} whole unit(s) moved (unit_NN.md): {', '.join(map(str, dataset_units)) or 'none'}\n"
         f"- {len(tables)} table(s) of >= {plan.get('table_split_min_chars', '-')} chars moved from kept text "
         f"(tables.jsonl: id, caption, section, rows, cols, html; ~{rows} rows in all)\n"
-        f"- the text carries a marker at each table's place: [Table Tnnn moved to the dataset staging: caption]\n\n"
+        f"- the text carries a marker at each table's place: [Table Tnnn moved to the dataset staging: caption]\n"
+        f"- {sum(1 for t in tables if (corrections or {}).get(_triage_sha(t['html'])))} table(s) carry their "
+        f"page-image table-triage correction (html; the OCR original in html_ocr); unit markdown carries them in place\n\n"
         f"STATUS: potential dataset -- not parsed, not validated, not in any training build.\n\n"
         f"Notes: {plan.get('notes', '')}\n",
         encoding="utf-8",
@@ -370,6 +416,19 @@ async def apply_plan(plan: dict, ws: Path, apply: bool) -> dict:
     if backup.exists():
         return {"key": key, "refused": f"{backup} exists (already cut once)"}
     shutil.copy2(md_path, backup)
+    from agent.actions.table_triage_actions import SIDECAR_DIR
+
+    side_path = ws / SIDECAR_DIR / f"{key}.json"
+    sidecar = (
+        json.loads(side_path.read_text(encoding="utf-8")) if side_path.exists() else {}
+    )
+    if sidecar.get("doc_sha") != _triage_sha(md):
+        sidecar = {}  # triaged on another version (or never): nothing to carry
+    fixes = {
+        e["sha"]: e["html"]
+        for e in sidecar.get("tables") or []
+        if e.get("apply") and e.get("html")
+    }
     if to_dataset or tables:
         # the data leaves the text but is staged, never dropped: whole units
         # as markdown, tables as records (mineral-refs/_dataset_staging)
@@ -386,6 +445,7 @@ async def apply_plan(plan: dict, ws: Path, apply: bool) -> dict:
             tables,
             plan,
             fig_dir,
+            fixes,
         )
         prov["dataset_staging"] = str(staged)
     prov_path = ws / "databank" / "chapter_cuts" / f"{key}.json"
@@ -396,6 +456,14 @@ async def apply_plan(plan: dict, ws: Path, apply: bool) -> dict:
     tmp = md_path.with_suffix(".md.tmp")
     tmp.write_text(reduced, encoding="utf-8")
     os.replace(tmp, md_path)
+    if sidecar:
+        aside_side = ws / SIDECAR_DIR / "_chapter_cut" / f"{key}.json"
+        aside_side.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(side_path, aside_side)
+        side_path.write_text(
+            json.dumps(remap_triage(sidecar, reduced), indent=1, ensure_ascii=False),
+            encoding="utf-8",
+        )
     aside = ws / "databank" / "figures" / "_chapter_cut" / key
     for f in figs:
         src = fig_dir / f

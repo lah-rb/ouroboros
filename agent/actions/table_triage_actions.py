@@ -177,6 +177,28 @@ async def _save_sidecar(effects, paper_key: str, sidecar: dict) -> None:
     )
 
 
+#: The pre-cut original of a chapter-cut document (tools/chapter_cut.py).
+CUT_BACKUP_DIR = "databank/markdown/_chapter_cut"
+
+
+async def cut_page_map(effects, md_path: str, rec: dict) -> tuple[int, dict] | None:
+    """(PDF pages, {table sha: page}) for a chapter-cut document, else None.
+
+    A cut drops the page separators of the sections it removes, so the cut
+    doc's own page count no longer matches the PDF (every cut doc was booked
+    `skipped`); its kept tables are verbatim, so each takes its page from
+    the pre-cut original."""
+    if not rec.get("chapter_cut") or not md_path:
+        return None
+    fc = await effects.read_file(f"{CUT_BACKUP_DIR}/{os.path.basename(md_path)}")
+    if not getattr(fc, "exists", False):
+        return None
+    page_of: dict[str, int] = {}
+    for t in doc_tables(fc.content):
+        page_of.setdefault(t["sha"], t["page"])
+    return fc.content.count(PAGE_SEP) + 1, page_of
+
+
 def _pdf_pages(pdf_abs: str) -> int:
     import pymupdf
 
@@ -276,6 +298,11 @@ async def triage_paper(effects, paper_key: str, rec: dict, budget: int) -> dict:
     pdf_rel = str(rec.get("pdf_path") or "")
     pdf_abs = pdf_rel if os.path.isabs(pdf_rel) else os.path.join(root, pdf_rel)
     n_pages = md.count(PAGE_SEP) + 1
+    cut = await cut_page_map(effects, md_path, rec)
+    if cut:
+        n_pages, page_of = cut
+        for t in tables:
+            t["page"] = page_of.get(t["sha"], 0)  # 0: not in the original
     pdf_pages = _pdf_pages(pdf_abs) if pdf_rel else -1
     if pdf_pages != n_pages:
         why = f"page map: {n_pages} markdown pages vs {pdf_pages} PDF pages"
@@ -307,6 +334,12 @@ async def triage_paper(effects, paper_key: str, rec: dict, budget: int) -> dict:
             "page": t["page"],
             "sha": t["sha"],
         }
+        if t["page"] < 1:
+            entry.update(
+                verdict="unparsed", error="no page in the pre-cut original", at=stamp
+            )
+            by_index[t["index"]] = entry
+            continue
         out_rel = f"{SHOT_DIR}/{paper_key[:80].replace('/', '_')}_p{t['page']}.png"
         out_abs = os.path.join(root, out_rel)
         renders.add(out_abs)

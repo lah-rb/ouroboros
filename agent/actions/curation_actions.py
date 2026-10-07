@@ -2007,6 +2007,19 @@ def _largest_seat_tokens(effects) -> int:
     return max(seats)
 
 
+def _operator_accepted(rec: dict) -> bool:
+    """An acceptance an operator ruled (operator_accept, operator+... triage)
+    or a hand-assembled shelf preapproved (binder: true, binder_preapproved):
+    final, never re-reviewed by a model. A landed pack appends its model to
+    curation_method ("binder_preapproved+claude-sonnet-5"), hence the head."""
+    head = str(rec.get("curation_method") or "").split("+")[0]
+    return rec.get("review_status") == "accepted" and (
+        head.startswith("operator")
+        or head.endswith("_preapproved")
+        or bool(rec.get("binder"))
+    )
+
+
 async def select_curate_paper(
     effects, databank: dict, budget_chars: int
 ) -> tuple[str, str]:
@@ -2034,6 +2047,15 @@ async def select_curate_paper(
             continue
         # A paper the engine already refused on a smaller seat carries the
         # seat it needs (_book_curate_min_seat); lanes below it pass.
+        if _operator_accepted(rec):
+            # AN OPERATOR'S ACCEPT IS FINAL. A doc that fits a seat used to
+            # get a model review like any other, whose verdict overwrote the
+            # ruling (a deny would undo it); the pack never needs the seat
+            # either (_pack_only_raw windows the raw text). Pack-only, first
+            # in its tier like the over-every-seat accepts below.
+            pack_only.add(key)
+            sized.append((1, 0, 0, 0, key))
+            continue
         min_seat = int(rec.get("curate_min_seat_tokens") or 0)
         if min_seat and min_seat > lane_seat:
             continue
