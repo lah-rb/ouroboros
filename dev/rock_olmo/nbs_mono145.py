@@ -1261,6 +1261,9 @@ def _tesseract_saw_char(old) -> bool:
     return bool(alt and alt.get("ch") and norm_chars(alt["ch"])[0])
 
 
+HEADER_CELL = re.compile(r"\s*(Character|Intensity)\b")
+
+
 def merge_paddle(prelim, idx, paddle_dir):
     """Merge PaddleOCR-VL as a third, independent read of every table page.
 
@@ -1303,7 +1306,7 @@ def merge_paddle(prelim, idx, paddle_dir):
            "paddle_char_restored": 0, "adopt_reverted_order": 0, "not_adopted_paddle_failed": 0,
            "paddle_only_total": 0, "paddle_alt_reads_dropped": 0, "paddle_only_dropped_no_intensity": 0, "paddle_only_kept_validated": 0,
            "paddle_only_to_review": 0, "disagreements": [], "adopted_rows": []}
-    review, only = [], []
+    review, only, noint = [], [], []
     pairs_all = []
     page_index = defaultdict(list)
     for r in prelim:
@@ -1348,6 +1351,7 @@ def merge_paddle(prelim, idx, paddle_dir):
                 out["paddle_only_total"] += 1
                 if prec["_int"] is None:     # junk cells ('Character', 'Intensity and') read as rows
                     out["paddle_only_dropped_no_intensity"] += 1
+                    noint.append(prec)       # ...or a printed blank-intensity line tesseract also lost (see below)
                     continue
                 prec["ocr_pass"], prec["ocr_row_alt"], prec["paddle_row"] = "paddle", "", prec["ocr_row"]
                 only.append((prec, sc))
@@ -1439,6 +1443,25 @@ def merge_paddle(prelim, idx, paddle_dir):
     out["adopt_reverted_order"] = len(bad_old)
     out["adopted"] = len(adopted) - len(bad_old)
     out["paddle_only_kept_validated"] = len(only_new) - len(bad_only)
+    # A blank intensity is legal (the 2nd component of a 'd' double prints none), so a paddle row with a wavelength
+    # and no intensity may be a printed line that tesseract failed to parse: 2026-10-07, p31 4722.55 I was in no
+    # list at all. Those no record covers (same page and element, +-0.01 A) go to review for the page image.
+    have = defaultdict(list)
+    for r in new:
+        have[(r["_page"], r["_symbol"])].append(r["_wl"])
+    seen = set()
+    for p in noint:
+        if HEADER_CELL.match(p.get("ocr_row") or ""):
+            continue    # header text in the intensity cell: paddle's degenerate loop (p352 read 151 such rows, past the page)
+        k = (p["_page"], p["_symbol"], round(p["_wl"], 2))
+        if k in seen or any(abs(w - p["_wl"]) <= 0.0101 for w in have.get((p["_page"], p["_symbol"]), ())):
+            continue
+        seen.add(k)
+        p["ocr_pass"], p["ocr_row_alt"], p["paddle_row"] = "paddle", "", p["ocr_row"]
+        _finish(p, idx)
+        p["reasons"] += ",paddle_only,paddle_no_intensity"
+        review.append(p)
+    out["paddle_only_no_intensity_to_review"] = len(seen)
     out["adopted_rows"] = [(prec["pdf_page"], prec["row_y_px300"], prec["panel"]) for _, prec in adopted
                            if id(prec) not in bad_old]
     out["capped_pieces"] = [list(c) for c in out["capped_pieces"]]
@@ -1543,6 +1566,14 @@ def apply_paddle_only_rulings(recs, review, unparsed, root):
         else:
             cands = [r for r in review if int(r["pdf_page"]) == page and int(r["panel"]) == panel
                      and r["wavelength_A_air_printed"] == pwl and id(r) not in closed_review]
+        if not cands and outcome == "new_line":
+            # an adjudicator found a printed row beside a worklist row that no OCR list carried (p31 4722.55 I):
+            # its element is that of the dataset lines around it on the same page and panel
+            near = sorted((r for r in recs if r["_page"] == page and r["panel"] == panel),
+                          key=lambda r: abs(r["_wl"] - float(ru["wavelength_A"])))
+            if near:
+                cands = [{"element": near[0]["element"], "_symbol": near[0]["_symbol"], "paddle_row": ""}]
+                st["new_line_off_list"] += 1
         if not cands:
             st["unmatched"] += 1
             continue

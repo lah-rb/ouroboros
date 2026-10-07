@@ -761,3 +761,32 @@ def test_a_ruling_may_blank_a_field_the_page_prints_empty(tmp_path):
     m.finalize(recs, idx)
     assert recs[1]["validated"] == "yes" and recs[1]["intensity_note"] == "intensity_shared_with_previous"
     assert recs[1]["prev_row_has_d"] == "yes"
+
+
+def test_a_new_line_found_off_the_worklist_takes_its_neighbours_element(tmp_path):
+    recs = _unconfirmed_recs([1, 1])
+    (tmp_path / "paddle_only_rulings_1.tsv").write_text(
+        PO_HDR + _po_row(item="paddle_only", pdf_page=1, panel=0, paddle_wavelength_A="4001.55", outcome="new_line",
+                         row_y_px300=101, wavelength_A="4001.55", spectrum="I", evidence_note="blank intensity, beside"))
+    st, _, _, resolved = m.apply_paddle_only_rulings(recs, [], [], str(tmp_path))
+    assert st["new_line_off_list"] == 1 and st["lines_added"] == 1 and len(resolved) == 1
+    assert recs[1]["wavelength_A_air_printed"] == "4001.55" and recs[1]["element"] == "Calcium"
+
+
+def test_a_blank_intensity_paddle_row_no_line_covers_goes_to_review(tmp_path):
+    prelim, idx, pd = _ca_page(tmp_path, [("9000", "3933.66", "II", "0", "25414", None)],
+                               "<fcel>9000<fcel>3933.66<fcel>II<fcel>0 - 25414<nl>"
+                               "<fcel><fcel>3933.90<fcel>II<fcel><nl>"            # printed, tesseract lost it
+                               "<fcel><fcel>3933.66<fcel>II<fcel><nl>", part2=[])  # a re-read of a recorded line
+    new, info, review = m.merge_paddle(prelim, idx, pd)
+    assert info["paddle_only_no_intensity_to_review"] == 1
+    assert [r["wavelength_A_air_printed"] for r in review] == ["3933.90"]
+    assert "paddle_no_intensity" in review[0]["reasons"]
+
+
+def test_header_text_in_the_intensity_cell_is_not_a_missing_line(tmp_path):
+    prelim, idx, pd = _ca_page(tmp_path, [("9000", "3933.66", "II", "0", "25414", None)],
+                               "<fcel>9000<fcel>3933.66<fcel>II<fcel>0 - 25414<nl>"
+                               "<fcel>Character<fcel>3934.20<fcel>II<fcel>0 - 25414<nl>", part2=[])
+    _, info, review = m.merge_paddle(prelim, idx, pd)
+    assert info["paddle_only_no_intensity_to_review"] == 0 and review == []
