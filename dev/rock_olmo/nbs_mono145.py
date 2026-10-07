@@ -686,7 +686,7 @@ def try_repair(rec) -> bool:
     return True
 
 
-def _finish(rec, p2_idx):
+def _finish(rec, p2_idx, legend=False):
     wl, iv = rec["_wl"], rec["_int"]
     rec["wavelength_nm_air"] = f"{wl / 10:.3f}"
     rec["wavelength_A_vac"] = f"{air_to_vac(wl):.3f}"
@@ -717,6 +717,12 @@ def _finish(rec, p2_idx):
     else:
         rec["b_residual_cm1"] = ""
         rec["check_b_levels"] = "NA"
+    # every code is held to the legend at the end: a code restored from tesseract onto an adopted paddle read
+    # ('S' for the 5 of "15", 'WlG', 'ee') never met the parse check and validated unseen (2026-10-07)
+    # (only once the rulings are in -- legend=True from the weighted finalize -- so the paddle merge's adoption
+    # decisions are the same as before: there a restored junk letter would revert a good paddle read)
+    if legend and not all(ch in CHAR_OK for ch in rec["char_codes"]) and "bad_char_code" not in rec["_reasons"]:
+        rec["_reasons"].append("bad_char_code")
     # (c)
     c = not rec["_reasons"]
     rec["check_c_parse"] = "pass" if c else "fail"
@@ -1138,7 +1144,7 @@ def finalize(prelim, idx, weighted=False):
             if k not in mem:
                 prelim[i]["_reasons"].append("wl_out_of_order")
     for rec in prelim:
-        _finish(rec, idx)
+        _finish(rec, idx, legend=weighted)
     for i, rec in enumerate(prelim):
         shared = rec["_int"] is None and (rec.get("_second_component_ok") or rec.get("_blank_int_ok"))
         rec["intensity_note"] = "intensity_shared_with_previous" if shared else ""

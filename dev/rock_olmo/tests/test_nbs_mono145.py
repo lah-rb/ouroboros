@@ -971,3 +971,14 @@ def test_spectrum_printed_is_the_page_label_and_the_ocr_text_is_kept():
     assert m.canonical_spectrum_labels(recs) == 2
     assert [r["spectrum_printed"] for r in recs] == ["II", "II", "II", "", "HoO"]
     assert [r["spectrum_ocr"] for r in recs] == ["Il", "I]", "II", "", "HoO"]
+
+
+def test_a_code_restored_from_tesseract_is_held_to_the_legend(tmp_path):
+    prelim, idx, pd = _ca_page(tmp_path, [("15", "3933.66", "II", "0", "25414", "S")],
+                               "<fcel>15<fcel>3933.66<fcel>II<fcel>0 - 25415<nl>", part2=[])
+    assert prelim[0]["validated"] == "no"                     # tesseract's own row fails on the 'S'
+    new, _, _ = m.merge_paddle(prelim, idx, pd)
+    r = new[0]
+    assert r["char_codes"] == "S" and r["intensity_printed"] == "15"   # adopted paddle read, tesseract's letter restored
+    m.finalize(new, idx, weighted=True)                       # the final validation holds it to the legend
+    assert r["check_c_parse"] == "fail" and r["validated"] != "yes"
