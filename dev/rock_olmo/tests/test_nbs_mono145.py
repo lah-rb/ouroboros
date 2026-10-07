@@ -818,3 +818,14 @@ def test_a_ruling_adds_the_second_classification(tmp_path):
     st = m.apply_rulings(recs, idx, str(tmp_path / "rulings.tsv"))
     assert st["applied"] == 3 and (recs[0]["e2_lower_cm1"], recs[0]["e2_upper_cm1"]) == (695, 25683)
     assert recs[0]["ion_stage_2"] == "II" and recs[0]["ion_stage"] == "I"
+
+
+def test_a_level_pair_fragment_is_matched_by_position_and_closed(tmp_path):
+    recs = _unconfirmed_recs([1])
+    frag = {"element": "Calcium", "symbol": "Ca", "page": 1, "panel": 0, "y": 140, "raw": "II 4787 — 51408"}
+    hdr = PO_HDR.rstrip("\n") + "\tfragment_y\n"
+    row = _po_row(item="fragment", pdf_page=1, panel=0, outcome="part_of_line", line_id="M145-000001",
+                  evidence_note="second classification of 4001.00").rstrip("\n") + "\t140\n"
+    (tmp_path / "paddle_only_rulings_7.tsv").write_text(hdr + row)
+    st, _, unparsed, resolved = m.apply_paddle_only_rulings(recs, [], [frag], str(tmp_path))
+    assert unparsed == [] and st["part_of_line"] == 1 and resolved[0]["outcome"] == "part_of_line"

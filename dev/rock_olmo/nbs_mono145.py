@@ -1551,10 +1551,13 @@ def apply_paddle_only_rulings(recs, review, unparsed, root):
       off the page (the same parser rules as an OCR row), flagged image_added, given an id in its own series
       (M145-Innnnn, so no existing line_id moves) and inserted at its page/panel position by wavelength; checks
       b and c still apply, the image reading stands in for a/d.
-    * existing_line (the read is a second, worse read of a line already recorded) and not_printed (no printed
-      row corresponds): the review row is closed and listed in paddle_only_resolved.tsv.
+    * existing_line (the read is a second, worse read of a line already recorded), part_of_line (a fragment of
+      a recorded line's print, e.g. its second classification, entered on that line by rulings_batch rows),
+      not_printed (no printed row corresponds) and not_a_line (page furniture): the review row is closed and
+      listed in paddle_only_resolved.tsv.
     * unreadable: the review row stays.
-    Rows are matched by page, panel and paddle's wavelength (a fragment: by the wavelength in its raw text)."""
+    Rows are matched by page, panel and paddle's wavelength; a fragment by its row position (optional column
+    fragment_y) or else by the wavelength in its raw text."""
     st = Counter()
     rules = []
     for path in sorted(glob.glob(os.path.join(root, "paddle_only_rulings_*.tsv"))):
@@ -1568,7 +1571,12 @@ def apply_paddle_only_rulings(recs, review, unparsed, root):
         st["rows"] += 1
         item, outcome = ru["item"].strip(), ru["outcome"].strip()
         page, panel, pwl = int(ru["pdf_page"]), int(ru["panel"]), ru["paddle_wavelength_A"].strip()
-        if item == "fragment":
+        if item == "fragment" and (ru.get("fragment_y") or "").strip():
+            # phase 2: fragments are keyed by their position (a level-pair row carries no wavelength)
+            fy = int(float(ru["fragment_y"]))
+            cands = [u for u in unparsed if int(u["page"]) == page and int(u["panel"]) == panel
+                     and int(u["y"]) == fy and id(u) not in closed_frag]
+        elif item == "fragment":
             cands = [u for u in unparsed if int(u["page"]) == page and int(u["panel"]) == panel
                      and pwl and pwl in u["raw"] and id(u) not in closed_frag]
         else:
