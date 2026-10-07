@@ -894,3 +894,17 @@ def test_added_line_ids_are_permanent_across_rounds(tmp_path):
     # a later round adds a line on an EARLIER page: the published id does not move
     assert run([late, early]) == {"4003.50": "M145-I00001", "4001.50": "M145-I00002"}
     assert (tmp_path / "added_line_ids.tsv").read_text().count("M145-I") == 2
+
+
+def test_a_ruling_keyed_by_a_wavelength_an_earlier_ruling_corrected_still_lands(tmp_path):
+    recs = _unconfirmed_recs([1, 1])
+    recs[1]["wavelength_A_air_printed"], recs[1]["_wl"] = "9002.00", 9002.0      # the OCR'd (wrong) value
+    (tmp_path / "rulings.tsv").write_text(RULING_HDR)
+    (tmp_path / "rulings_batch_1.tsv").write_text(
+        RULING_HDR + "M145-000002\t1\t9002.00\twavelength_A\t9002.00\t4002.00\tpaddle\tg\ts\tprints 4002.00\n")
+    (tmp_path / "rulings_batch_10.tsv").write_text(        # a later round keyed by the corrected value
+        RULING_HDR + "M145-000002\t1\t4002.00\te2_lower_cm1\t\t695\tneither\tphase2\ts\tsecond pair\n"
+        + "M145-000002\t1\t4002.00\te2_upper_cm1\t\t25683\tneither\tphase2\ts\tsecond pair\n")
+    idx, _ = m.build_part2_index([])
+    st = m.apply_rulings(recs, idx, str(tmp_path / "rulings.tsv"))
+    assert st["unmatched"] == [] and recs[1]["e2_lower_cm1"] == 695 and recs[1]["wavelength_A_air_printed"] == "4002.00"

@@ -706,7 +706,7 @@ def _finish(rec, p2_idx):
     pairs = []
     if rec["e_lower_cm1"] != "" and rec["e_upper_cm1"] != "":
         pairs.append((rec["e_lower_cm1"], rec["e_upper_cm1"]))
-    if rec["e2_lower_cm1"] != "":
+    if rec["e2_lower_cm1"] != "" and rec["e2_upper_cm1"] != "":     # half a pair is not checkable
         pairs.append((rec["e2_lower_cm1"], rec["e2_upper_cm1"]))
     if pairs:
         res = [level_residual(wl, lo, hi) for lo, hi in pairs]
@@ -870,6 +870,17 @@ RULING_FIELDS = {"char_codes", "intensity", "ion_stage", "wavelength_A", "e_lowe
 # "<spectrum> <lower> - <upper>"; ion_stage_2 is set only when that spectrum differs from the first (Nb 3804.74: I, II)
 
 
+def _ruling_targets(recs, ru):
+    """The records a ruling names: page + printed wavelength; else its line_id on that page. The fallback is for a
+    ruling keyed by a wavelength an EARLIER ruling corrected (the build applies wavelength corrections last, so the
+    record still carries the old value when the later round's rows are matched: p112 9252.14 -> 5252.14)."""
+    page, wl = ru["pdf_page"].strip(), ru["wavelength_A"].strip()
+    cands = [r for r in recs if str(r["pdf_page"]) == page and r["wavelength_A_air_printed"] == wl]
+    if not cands and ru.get("line_id", "").strip():
+        cands = [r for r in recs if str(r["pdf_page"]) == page and r.get("line_id") == ru["line_id"].strip()]
+    return cands
+
+
 def apply_rulings(recs, idx, path):
     """Apply rulings.tsv (and every rulings_batch_N.tsv next to it) LAST, so the build stays rerunnable.
 
@@ -911,8 +922,7 @@ def apply_rulings(recs, idx, path):
         field = ru["fields_changed"].strip()
         if field == "flag":
             # annotate a row: new_value = damaged_glyph | printed_out_of_order (no value is changed)
-            cands = [r for r in recs if str(r["pdf_page"]) == ru["pdf_page"].strip()
-                     and r["wavelength_A_air_printed"] == ru["wavelength_A"].strip()]
+            cands = _ruling_targets(recs, ru)
             if len(cands) > 1:
                 cands = [r for r in cands if r.get("line_id") == ru["line_id"]] or cands
             if len(cands) != 1 or ru["new_value"] not in ROW_FLAGS:
@@ -929,8 +939,7 @@ def apply_rulings(recs, idx, path):
             continue
         if field in ("", "-") and ru["decision"].strip() in ("confirmed", "unreadable", "not_a_line") or (
                 field in ("", "-") and ru["_batch"] and ru["decision"].strip() in ("tesseract", "paddle")):
-            cands = [r for r in recs if str(r["pdf_page"]) == ru["pdf_page"].strip()
-                     and r["wavelength_A_air_printed"] == ru["wavelength_A"].strip()]
+            cands = _ruling_targets(recs, ru)
             if len(cands) > 1:
                 cands = [r for r in cands if r.get("line_id") == ru["line_id"]] or cands
             if len(cands) != 1:
@@ -965,8 +974,7 @@ def apply_rulings(recs, idx, path):
             continue
         if field not in RULING_FIELDS:
             raise ValueError(f"rulings.tsv: unknown field {field!r} for {ru['line_id']}")
-        cands = [r for r in recs if str(r["pdf_page"]) == ru["pdf_page"].strip()
-                 and r["wavelength_A_air_printed"] == ru["wavelength_A"].strip()]
+        cands = _ruling_targets(recs, ru)
         if len(cands) > 1:
             cands = [r for r in cands if r.get("line_id") == ru["line_id"]] or cands
         if len(cands) > 1:
