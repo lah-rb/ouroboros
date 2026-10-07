@@ -721,7 +721,8 @@ def _finish(rec, p2_idx):
     flags = []
     # printed levels that disagree with the printed wavelength, but a and d (Part II and a second engine) confirm
     # that the page really carries these numbers: a faithful transcription of an inconsistent source line
-    src_incons = rec["check_b_levels"] == "fail" and a and d and c
+    # (or an adjudicator read every field of the row on the page image: the image is what a and d stand in for)
+    src_incons = rec["check_b_levels"] == "fail" and c and ((a and d) or bool(rec.get("_image_ok")))
     if src_incons:
         flags.append("source_levels_inconsistent")
     if rec.get("_blank_spec"):
@@ -839,6 +840,14 @@ def build_all(root: str):
     stats["blank_rules"] = settle_blanks(prelim, idx)
     finalize(prelim, idx)
     stats["rulings"] = apply_rulings(prelim, idx, os.path.join(root, "rulings.tsv"))
+    st_po, paddle_review, p1_unparsed, resolved = apply_paddle_only_rulings(prelim, paddle_review, p1_unparsed, root)
+    stats["paddle_only_rulings"], stats["_paddle_only_resolved"] = st_po, resolved
+    junk = [r for r in prelim if r.get("_not_a_line") is not None]
+    prelim = [r for r in prelim if r.get("_not_a_line") is None]
+    stats["not_a_line_removed"] = len(junk)
+    stats["_not_a_line"] = [{"line_id": r["line_id"], "pdf_page": r["pdf_page"], "panel": r["panel"],
+                             "wavelength_A": r["wavelength_A_air_printed"], "ocr_row": r.get("ocr_row", ""),
+                             "evidence_note": r["_not_a_line"]} for r in junk]
     prelim, removed = dedupe_lines(prelim, idx)
     prelim, n_moved = reposition_corrected(prelim)
     stats["rows_repositioned"] = n_moved
@@ -866,9 +875,10 @@ def apply_rulings(recs, idx, path):
     parse check (c); otherwise it is marked validated=ruled (the ruling is kept, the checks cannot
     confirm it, e.g. because Part II's own OCR carries the old misread).
 
-    Batch files (rulings_batch_N.tsv, written by the image adjudicators) use the same schema plus two
-    decisions: 'confirmed' (fields '-': the page prints exactly the current record) and 'unreadable'
-    (the page cannot be read: the row stays unvalidated, flagged image_unreadable). In a batch file a
+    Batch files (rulings_batch_N.tsv, written by the image adjudicators) use the same schema plus three
+    decisions: 'confirmed' (fields '-': the page prints exactly the current record), 'unreadable'
+    (the page cannot be read: the row stays unvalidated, flagged image_unreadable) and 'not_a_line' (the
+    record is OCR junk, not a printed row: build_all removes it to not_a_line_removed.tsv). In a batch file a
     human reading of the page stands in for check a/d: a confirmed or corrected row validates if it
     passes b and c (flag image_confirmed).
     """
@@ -912,7 +922,7 @@ def apply_rulings(recs, idx, path):
             st["flags_added"] = st.get("flags_added", 0) + 1
             settled.append(rec)
             continue
-        if field in ("", "-") and ru["decision"].strip() in ("confirmed", "unreadable") or (
+        if field in ("", "-") and ru["decision"].strip() in ("confirmed", "unreadable", "not_a_line") or (
                 field in ("", "-") and ru["_batch"] and ru["decision"].strip() in ("tesseract", "paddle")):
             cands = [r for r in recs if str(r["pdf_page"]) == ru["pdf_page"].strip()
                      and r["wavelength_A_air_printed"] == ru["wavelength_A"].strip()]
@@ -924,6 +934,10 @@ def apply_rulings(recs, idx, path):
             if ru["decision"].strip() == "unreadable":
                 cands[0]["_image_unreadable"] = True
                 st["image_unreadable"] += 1
+            elif ru["decision"].strip() == "not_a_line":
+                # OCR junk read as a row (a header, furniture, a stray level fragment): build_all removes it
+                cands[0]["_not_a_line"] = ru.get("evidence_note", "")
+                st["not_a_line"] = st.get("not_a_line", 0) + 1
             else:
                 cands[0]["_image_ok"] = True
                 cands[0]["_contested"] = False
@@ -1001,16 +1015,17 @@ def _set_field(rec, field, value):
         if not all(c in CHAR_OK for c in value):
             base.append("bad_char_code")
     elif field == "intensity":
-        rec["_int"], rec["intensity_printed"] = int(value), value
+        # a blank cell is legal (a 'd' double prints its intensity once); _accept_page_blanks takes it
+        rec["_int"], rec["intensity_printed"] = (int(value) if value != "" else None), value
         base[:] = [x for x in base if x not in ("no_intensity", "intensity_range")]
     elif field == "ion_stage":
-        rec["_spec"], rec["ion_stage"], rec["spectrum_printed"] = value, value, value
+        rec["_spec"], rec["ion_stage"], rec["spectrum_printed"] = (value or None), value, value
         base[:] = [x for x in base if x != "bad_spectrum"]
     elif field == "wavelength_A":
         rec["wavelength_A_air_printed"], rec["_wl"] = value, float(value)
         rec["_wl_corrected"] = True
     else:
-        rec[field] = int(value)
+        rec[field] = int(value) if value != "" else ""
         lo, hi = rec["e_lower_cm1"], rec["e_upper_cm1"]
         base[:] = [x for x in base if x != "levels_not_ordered"]
         if lo != "" and hi != "" and not hi > lo:
@@ -1447,7 +1462,8 @@ def reposition_corrected(recs):
     paddle-only row has no OCR position at all (it was slotted in beside garbled neighbours): put both where their
     wavelength belongs among the other rows of the same page, panel and element."""
     def movable(r):
-        return (r.get("_wl_corrected") or (r.get("ocr_pass") == "paddle" and not r.get("ocr_row_alt"))) \
+        return (r.get("_wl_corrected") or r.get("_image_added")
+                or (r.get("ocr_pass") == "paddle" and not r.get("ocr_row_alt"))) \
             and not r.get("_printed_out_of_order")
 
     groups = defaultdict(list)
@@ -1489,6 +1505,82 @@ def _compatible(a, b) -> bool:
 def _keep_score(r):
     paddle_only = r.get("ocr_pass") == "paddle" and not r.get("ocr_row_alt")
     return (bool(r.get("_image_ok")), r["validated"] == "yes", not paddle_only)
+
+
+PO_COLS = ["item", "pdf_page", "panel", "paddle_wavelength_A", "outcome", "line_id", "row_y_px300", "intensity",
+           "char_codes", "wavelength_A", "spectrum", "e_lower_cm1", "e_upper_cm1", "e2_lower_cm1", "e2_upper_cm1",
+           "evidence_note"]
+
+
+def apply_paddle_only_rulings(recs, review, unparsed, root):
+    """paddle_only_rulings_N.tsv: an image adjudicator's outcome for each row only PaddleOCR reported (and each
+    unparsed fragment carrying a wavelength), none of which is in the dataset (tail round, 2026-10-07).
+
+    * new_line: the page prints a row no dataset line represents. It is built from the fields the adjudicator read
+      off the page (the same parser rules as an OCR row), flagged image_added, given an id in its own series
+      (M145-Innnnn, so no existing line_id moves) and inserted at its page/panel position by wavelength; checks
+      b and c still apply, the image reading stands in for a/d.
+    * existing_line (the read is a second, worse read of a line already recorded) and not_printed (no printed
+      row corresponds): the review row is closed and listed in paddle_only_resolved.tsv.
+    * unreadable: the review row stays.
+    Rows are matched by page, panel and paddle's wavelength (a fragment: by the wavelength in its raw text)."""
+    st = Counter()
+    rules = []
+    for path in sorted(glob.glob(os.path.join(root, "paddle_only_rulings_*.tsv"))):
+        with open(path, encoding="utf-8", newline="") as fh:
+            rules += list(csv.DictReader(fh, delimiter="\t", quoting=csv.QUOTE_NONE))
+    if not rules:
+        return dict(st), review, unparsed, []
+    known_ids = {r["line_id"] for r in recs}
+    closed_review, closed_frag, resolved, added = set(), set(), [], []
+    for ru in rules:
+        st["rows"] += 1
+        item, outcome = ru["item"].strip(), ru["outcome"].strip()
+        page, panel, pwl = int(ru["pdf_page"]), int(ru["panel"]), ru["paddle_wavelength_A"].strip()
+        if item == "fragment":
+            cands = [u for u in unparsed if int(u["page"]) == page and int(u["panel"]) == panel
+                     and pwl and pwl in u["raw"] and id(u) not in closed_frag]
+        else:
+            cands = [r for r in review if int(r["pdf_page"]) == page and int(r["panel"]) == panel
+                     and r["wavelength_A_air_printed"] == pwl and id(r) not in closed_review]
+        if not cands:
+            st["unmatched"] += 1
+            continue
+        src = cands[0]
+        st[outcome] += 1
+        if outcome == "unreadable":
+            continue
+        if outcome == "existing_line" and ru["line_id"].strip() not in known_ids:
+            st["existing_line_id_unknown"] += 1
+        if outcome == "new_line":
+            sym = src.get("_symbol") if item != "fragment" else src.get("symbol")
+            rec = _resolve_row({"int": ru["intensity"].strip() or None, "ch": ru["char_codes"].strip() or None,
+                                "wl": ru["wavelength_A"].strip(), "rest_ok": True,
+                                "spec_raw": ru["spectrum"].strip() or None, "lo": ru["e_lower_cm1"].strip() or None,
+                                "hi": ru["e_upper_cm1"].strip() or None, "element": src["element"], "symbol": sym or None,
+                                "page": page, "panel": panel, "y": int(ru["row_y_px300"] or 0), "raw": ""})
+            for f in ("e2_lower_cm1", "e2_upper_cm1"):
+                rec[f] = int(ru[f]) if ru[f].strip() else ""
+            rec.update({"ocr_pass": "image", "ocr_row_alt": "", "ocr_repair": "", "_image_ok": True,
+                        "_image_added": True, "_extra_flags": ["image_added"],
+                        "paddle_row": src.get("paddle_row") or src.get("raw", ""),
+                        "ruling": f"new line read off the page image ({ru['evidence_note'].strip()})"})
+            at = None
+            for i, r in enumerate(recs):
+                if r["_page"] == page and (r["panel"] < panel or (r["panel"] == panel and r["_wl"] <= rec["_wl"])):
+                    at = i + 1
+                elif at is None and r["_page"] > page:
+                    at = i
+                    break
+            recs.insert(len(recs) if at is None else at, rec)
+            added.append(rec)
+        (closed_frag if item == "fragment" else closed_review).add(id(src))
+        resolved.append({c: ru.get(c, "") for c in PO_COLS})
+    for n, rec in enumerate(sorted(added, key=lambda r: (r["_page"], r["panel"], r["_wl"])), 1):
+        rec["line_id"] = f"M145-I{n:05d}"
+    st["lines_added"] = len(added)
+    return (dict(st), [r for r in review if id(r) not in closed_review],
+            [u for u in unparsed if id(u) not in closed_frag], resolved)
 
 
 def dedupe_lines(recs, idx):
@@ -1717,6 +1809,9 @@ def main(argv=None):
     write_tsv(os.path.join(root, "duplicates_removed.tsv"),
               ["kept_line_id", "dropped_line_id", "pdf_page", "wavelength_A", "kept_validated", "dropped_validated",
                "kept_ocr_row", "dropped_ocr_row"], stats.pop("_duplicates", []))
+    write_tsv(os.path.join(root, "paddle_only_resolved.tsv"), PO_COLS, stats.pop("_paddle_only_resolved", []))
+    write_tsv(os.path.join(root, "not_a_line_removed.tsv"),
+              ["line_id", "pdf_page", "panel", "wavelength_A", "ocr_row", "evidence_note"], stats.pop("_not_a_line", []))
     work = write_worklists(root, recs, p2_rows)
     write_tsv(os.path.join(root, "part2_lines.tsv"), ["pdf_page", "panel", "pass", "int", "ch", "wl", "el", "spec_raw", "raw"],
               p2_rows)

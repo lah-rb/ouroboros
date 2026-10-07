@@ -674,3 +674,90 @@ def test_main_writes_outputs(tmp_path):
     m.main(["--root", str(tmp_path)])
     for f in ("intensity_lines.tsv", "needs_review.tsv", "part2_lines.tsv", "build_summary.json"):
         assert (tmp_path / f).exists()
+
+
+# ---- tail round (2026-10-07): not_a_line, paddle-only rulings, image-read levels, blank values ----------------
+PO_HDR = "\t".join(m.PO_COLS) + "\n"
+
+
+def _po_row(**kw):
+    return "\t".join(str(kw.get(c, "")) for c in m.PO_COLS) + "\n"
+
+
+def test_not_a_line_ruling_removes_the_record_and_lists_it(tmp_path):
+    _two_row_tree(tmp_path, RULING_HDR)
+    (tmp_path / "rulings_batch_4.tsv").write_text(
+        RULING_HDR + "M145-000002\t2\t3968.47\t-\t-\t-\tnot_a_line\ttail\ts\ta level fragment read as a row\n")
+    out = m.build_all(str(tmp_path))
+    recs, stats = out[0], out[7]
+    assert [r["wavelength_A_air_printed"] for r in recs] == ["3933.66"]
+    assert stats["not_a_line_removed"] == 1 and stats["rulings"]["not_a_line"] == 1
+    assert stats["_not_a_line"][0]["line_id"] == "M145-000002"
+
+
+def test_a_paddle_only_new_line_is_inserted_in_order_with_its_own_id(tmp_path):
+    recs = _unconfirmed_recs([1, 1, 1])                     # 4001.00, 4002.00, 4003.00
+    rev = []
+    for wl in ("4002.51", "4002.80"):
+        r = m._resolve_row({"int": "10", "ch": None, "wl": wl, "rest_ok": True, "spec_raw": "I", "lo": "0",
+                            "hi": "99999", "element": "Calcium", "symbol": "Ca", "page": 1, "panel": 0, "y": 0, "raw": "p"})
+        r["paddle_row"] = f"10 {wl} I"
+        rev.append(r)
+    (tmp_path / "paddle_only_rulings_1.tsv").write_text(
+        PO_HDR
+        + _po_row(item="paddle_only", pdf_page=1, panel=0, paddle_wavelength_A="4002.51", outcome="new_line",
+                  row_y_px300=150, intensity=12, wavelength_A="4002.50", spectrum="II", evidence_note="printed row")
+        + _po_row(item="paddle_only", pdf_page=1, panel=0, paddle_wavelength_A="4002.80", outcome="not_printed",
+                  evidence_note="nothing there"))
+    st, review, unparsed, resolved = m.apply_paddle_only_rulings(recs, rev, [], str(tmp_path))
+    assert st["lines_added"] == 1 and st["new_line"] == 1 and st["not_printed"] == 1
+    assert review == [] and len(resolved) == 2
+    new = recs[2]
+    assert [r["wavelength_A_air_printed"] for r in recs] == ["4001.00", "4002.00", "4002.50", "4003.00"]
+    assert new["line_id"] == "M145-I00001" and new["intensity_printed"] == "12" and new["ion_stage"] == "II"
+    assert new["e_lower_cm1"] == "" and new["paddle_row"] == "10 4002.51 I"   # paddle's wrong levels are not carried
+    idx, _ = m.build_part2_index([])
+    m.finalize(recs, idx)
+    assert new["validated"] == "yes" and "image_added" in new["flags"] and "image_confirmed" in new["flags"]
+
+
+def test_a_fragment_matched_to_an_existing_line_is_closed(tmp_path):
+    recs = _unconfirmed_recs([1])
+    frag = {"element": "Calcium", "symbol": "Ca", "page": 1, "panel": 0, "y": 5, "raw": "10 4001.00 I || junk"}
+    (tmp_path / "paddle_only_rulings_1.tsv").write_text(
+        PO_HDR + _po_row(item="fragment", pdf_page=1, panel=0, paddle_wavelength_A="4001.00", outcome="existing_line",
+                         line_id="M145-000001", evidence_note="same row"))
+    st, _, unparsed, _ = m.apply_paddle_only_rulings(recs, [], [frag], str(tmp_path))
+    assert unparsed == [] and st["existing_line"] == 1 and "existing_line_id_unknown" not in st
+
+
+def test_levels_an_adjudicator_read_on_the_page_validate_as_printed(tmp_path):
+    rec = m._resolve_row({"int": "9000", "ch": None, "wl": "3933.66", "rest_ok": True, "spec_raw": "II", "lo": "0",
+                          "hi": "25999", "element": "Calcium", "symbol": "Ca", "page": 1, "panel": 0, "y": 1, "raw": "t"})
+    rec["line_id"], rec["ocr_pass"] = "M145-000001", "psm6"
+    idx, _ = m.build_part2_index([])
+    m.finalize([rec], idx)
+    assert rec["validated"] == "no" and rec["check_b_levels"] == "fail"
+    (tmp_path / "rulings.tsv").write_text(RULING_HDR)
+    (tmp_path / "rulings_batch_4.tsv").write_text(
+        RULING_HDR + "M145-000001\t1\t3933.66\t-\t-\t-\tconfirmed\ttail\ts\tlevels printed as 0-25999\n")
+    m.apply_rulings([rec], idx, str(tmp_path / "rulings.tsv"))
+    assert rec["validated"] == "yes" and "source_levels_inconsistent" in rec["flags"]
+
+
+def test_a_ruling_may_blank_a_field_the_page_prints_empty(tmp_path):
+    recs = _unconfirmed_recs([1, 1])
+    recs[0]["char_codes"] = "d"                       # a 'd' double prints its intensity once, on the first row
+    recs[1]["e_lower_cm1"] = 5
+    (tmp_path / "rulings.tsv").write_text(RULING_HDR)
+    (tmp_path / "rulings_batch_4.tsv").write_text(
+        RULING_HDR
+        + "M145-000002\t1\t4002.00\tintensity\t10\t\tneither\ttail\ts\tno intensity printed\n"
+        + "M145-000002\t1\t4002.00\te_lower_cm1\t5\t\tneither\ttail\ts\tno levels printed\n")
+    idx, _ = m.build_part2_index([])
+    st = m.apply_rulings(recs, idx, str(tmp_path / "rulings.tsv"))
+    assert st["applied"] == 2 and recs[1]["intensity_printed"] == "" and recs[1]["e_lower_cm1"] == ""
+    m._accept_page_blanks(recs[1])
+    m.finalize(recs, idx)
+    assert recs[1]["validated"] == "yes" and recs[1]["intensity_note"] == "intensity_shared_with_previous"
+    assert recs[1]["prev_row_has_d"] == "yes"
