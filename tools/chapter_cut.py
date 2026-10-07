@@ -234,7 +234,11 @@ def split_tables(text: str, min_chars: int) -> tuple[str, list[dict]]:
         tables.append({
             "id": tid, "caption": cap, "section": heads[-1].strip()[:200] if heads else "",
             "chars": len(html), "rows": len(rows),
-            "cols": max((len(re.findall(r"<t[dh]\b", r, re.I)) for r in rows), default=0), "html": html,
+            "cols": max((len(re.findall(r"<t[dh]\b", r, re.I)) for r in rows), default=0),
+            # the caption is a guess (some theses caption BELOW the table):
+            # the text on both sides lets a parser settle it
+            "text_before": text[max(0, m.start() - 400) : m.start()].strip(),
+            "text_after": text[m.end() : m.end() + 400].strip(), "html": html,
         })  # fmt: skip
         out += [
             text[pos : m.start()],
@@ -313,12 +317,14 @@ def write_staging(
             fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
     rows = sum(t["rows"] for t in tables)
     (d / "README.md").write_text(
-        f"# Potential dataset: {title}\n\n"
+        f"# Potential dataset: {' '.join(title.split())}\n\n"
         f"Source: `{key}` (corpus markdown), staged {datetime.now(timezone.utc).date()} by tools/chapter_cut.py "
         f"(operator ruling: split handling -- the text goes to the corpus, the tables come here).\n\n"
         f"- {len(dataset_units)} whole unit(s) moved (unit_NN.md): {', '.join(map(str, dataset_units)) or 'none'}\n"
         f"- {len(tables)} table(s) of >= {plan.get('table_split_min_chars', '-')} chars moved from kept text "
-        f"(tables.jsonl: id, caption, section, rows, cols, html; ~{rows} rows in all)\n"
+        f"(tables.jsonl: id, caption GUESS, section, rows, cols, text_before/text_after, html; ~{rows} rows in all;\n"
+        f"  the caption is the nearest 'Table N' line above, else the nearest text line -- some documents caption\n"
+        f"  below the table, so check text_after)\n"
         f"- the text carries a marker at each table's place: [Table Tnnn moved to the dataset staging: caption]\n"
         f"- {sum(1 for t in tables if (corrections or {}).get(_triage_sha(t['html'])))} table(s) carry their "
         f"page-image table-triage correction (html; the OCR original in html_ocr); unit markdown carries them in place\n\n"
