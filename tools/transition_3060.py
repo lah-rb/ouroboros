@@ -10,6 +10,8 @@ here (operator ruling 2026-10-01: schedule the swap; it falls late at night).
     tools/transition_3060.py to repack [--wait-ocr-drained] [--bench-triage]
     tools/transition_3060.py to ocr [--wait-repack-idle] [--triage-pass MODEL]
     tools/transition_3060.py to repack --quiet-local   (free this box's GPUs)
+    tools/transition_3060.py to repack --wait-translate-drained --mac-reviews
+        (2026-10-07: box -> gemma repacks; the Mac -> qwen3-next 256k reviews)
 
   repack:    box -> gemma-4-12b-3060; mission lanes: ocr OFF, repack_r1 ON
   ocr:       box -> paddle-ocr-vl-3060; mission lanes: ocr + ocr2 ON, repack OFF
@@ -44,6 +46,7 @@ import asyncio
 import datetime as dt
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -55,6 +58,12 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 WORKDIR = os.path.expanduser("~/corpora/ouroboros-spectra")
 BOX = "http://192.168.1.76:8008/graphql"
+#: The Mac (M1 Ultra): muse-glimmer-30b-mac for translation + table triage, or
+#: the 256k qwen3-next for REVIEWS (operator, 2026-10-07). mac_role_env() reads
+#: which one is loaded, so every start builds only the lanes it can serve.
+MAC = "http://192.168.1.209:8008/graphql"
+MAC_REVIEW_MODEL = "qwen3-next-80b-a3"
+MAC_REVIEW_SEAT = 262144
 PY = str(REPO / ".venv" / "bin" / "python")
 
 COMMON_ENV = {
@@ -136,9 +145,9 @@ def log(msg: str) -> None:
     )
 
 
-def gql(query: str, timeout: float = 600) -> dict:
+def gql(query: str, timeout: float = 600, endpoint: str = BOX) -> dict:
     req = urllib.request.Request(
-        BOX,
+        endpoint,
         data=json.dumps({"query": query}).encode(),
         headers={"Content-Type": "application/json"},
     )
@@ -146,9 +155,84 @@ def gql(query: str, timeout: float = 600) -> dict:
         return json.load(r)
 
 
-def box_active() -> str:
-    models = gql("{ models { name state } }", timeout=30)["data"]["models"]
+def box_active(endpoint: str = BOX) -> str:
+    models = gql("{ models { name state } }", timeout=30, endpoint=endpoint)["data"][
+        "models"
+    ]
     return next((m["name"] for m in models if m["state"] == "active"), "")
+
+
+def mac_role_env() -> dict:
+    """The Mac's lanes follow the model it has LOADED: qwen3-next -> one remote
+    curate lane (reviews; its 262k seat takes the documents no local seat can)
+    and no translate / table-triage lanes (table triage needs muse's vision);
+    muse -> the COMMON_ENV defaults; unreachable -> no Mac lanes at all."""
+    try:
+        active = box_active(MAC)
+    except Exception as e:  # noqa: BLE001
+        log(f"Mac unreachable ({e}); no Mac lanes")
+        active = None
+    if active is None:
+        return {"OUROBOROS_REMOTE_CURATE_LANES": "0", "OUROBOROS_REMOTE_TRANSLATE_LANES": "0",
+                "OUROBOROS_REMOTE_TABLE_TRIAGE_LANES": "0"}  # fmt: skip
+    if active.startswith("qwen3-next"):
+        return {"OUROBOROS_REMOTE_CURATE_LANES": "1", "OUROBOROS_REMOTE_TRANSLATE_LANES": "0",
+                "OUROBOROS_REMOTE_TABLE_TRIAGE_LANES": "0"}  # fmt: skip
+    return {}
+
+
+def swap_mac(model: str) -> bool:
+    """swapModel on the Mac, then a canary (a fresh server reports no capacity
+    until its first request)."""
+    if box_active(MAC) != model:
+        log(f"Mac swapModel -> {model}")
+        try:
+            res = gql(
+                f'mutation {{ swapModel(name: "{model}", drainS: 600) {{ ok name previous rolledBack error }} }}',
+                timeout=1800, endpoint=MAC,
+            )  # fmt: skip
+        except Exception as e:  # noqa: BLE001
+            log(f"Mac swap failed: {e}")
+            return False
+        out = (res.get("data") or {}).get("swapModel") or {}
+        log(f"Mac swap result: {out}")
+        if not out.get("ok"):
+            return False
+    try:
+        res = gql(
+            'query { completion(request: {prompt: "Reply with the word ready.", '
+            f'maxTokens: 64, model: "{model}"}}) {{ text }} }}',
+            timeout=600, endpoint=MAC,
+        )  # fmt: skip
+    except Exception as e:  # noqa: BLE001
+        log(f"Mac canary failed: {e}")
+        return False
+    log(
+        f"Mac canary: {((res.get('data') or {}).get('completion') or {}).get('text')!r}"
+    )
+    return not res.get("errors")
+
+
+def set_curate_remote(model: str, seat_tokens: int) -> None:
+    """Point llmvp_domains["curate_remote"] (the Mac's curate AND translate
+    lanes) at `model`. mission.json is the canonical read path (the Loro journal
+    re-bootstraps from it), so this runs only while the mission is STOPPED,
+    atomically, with a backup (dev/set_ocr_domain.py's mechanics)."""
+    if loop_pids():
+        raise RuntimeError("mission is running; stop it before editing mission.json")
+    path = os.path.join(WORKDIR, ".agent", "mission.json")
+    with open(path, encoding="utf-8") as fh:
+        m = json.load(fh)
+    dom = m.setdefault("config", {}).setdefault("llmvp_domains", {})
+    dom["curate_remote"] = {**dom.get("curate_remote", {}), "model": model,
+                            "seat_tokens": seat_tokens, "seats": 1}  # fmt: skip
+    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
+    shutil.copy2(path, f"{path}.bak-{stamp}")
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(m, fh, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+    log(f"curate_remote -> {model} (seat {seat_tokens}); backup .bak-{stamp}")
 
 
 def mission(*args: str) -> str:
@@ -234,7 +318,7 @@ def local_lane_names() -> list[str]:
 def start_mission(
     profile: str, *, repack_lanes: str | None = None, quiet_local: bool = False
 ) -> str:
-    env = dict(os.environ, **COMMON_ENV, **PROFILES[profile]["env"])
+    env = dict(os.environ, **COMMON_ENV, **PROFILES[profile]["env"], **mac_role_env())
     for k in ("OUROBOROS_DISABLE_LANES", "OUROBOROS_OCR_LANES"):
         if k not in PROFILES[profile]["env"]:
             env.pop(k, None)
@@ -423,6 +507,11 @@ def main() -> int:
         help="to ocr: judge the OCR queue's page ones on this box VL model first",
     )
     ap.add_argument(
+        "--mac-reviews",
+        action="store_true",
+        help=f"also swap the Mac to {MAC_REVIEW_MODEL} for reviews (curate_remote, 262k seat)",
+    )
+    ap.add_argument(
         "--quiet-local",
         action="store_true",
         help="run no lane on this machine's GPUs (free them for a test)",
@@ -443,6 +532,16 @@ def main() -> int:
         log(f"SWAP FAILED -- restarting the mission on '{back}' as it was")
         start_mission(back)
         return 2
+    if a.mac_reviews:
+        # the Mac follows (operator, 2026-10-07): with translation dry, its muse
+        # lanes idle, so it reviews on the 256k qwen3-next -- the documents no
+        # local 131k seat can take go to it first (select_curate_paper). A
+        # failed swap leaves the route alone; mac_role_env() then builds the
+        # lanes the Mac's actual model can serve.
+        if swap_mac(MAC_REVIEW_MODEL):
+            set_curate_remote(MAC_REVIEW_MODEL, MAC_REVIEW_SEAT)
+        else:
+            log("Mac swap FAILED -- route unchanged; Mac lanes follow its loaded model")
     if a.bench_triage and a.profile == "repack":
         start_mission("repack", repack_lanes="0")
         log("running the triage bench's gemma arm on the idle box")
