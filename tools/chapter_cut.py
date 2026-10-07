@@ -192,6 +192,32 @@ def _triage_sha(html: str) -> str:
     return _sha(html)
 
 
+_CAPTION = re.compile(
+    r"^(?:\*\*)?(?:Table|Tableau|Tabla|Tabelle|Tabela|Tab\.)\s*[A-Z]?[\dIVX]", re.I
+)
+
+
+def table_caption(before: str) -> str:
+    """A moved table's caption: the nearest "Table N ..." line in the text
+    just before it, else the nearest line of text (page separators, markers
+    and bare markup skipped -- a "---" caption is what OCR'd page-top tables
+    got first)."""
+    lines = []
+    for ln in reversed(before.splitlines()):
+        ln = re.sub(r"<[^>]+>", " ", re.sub(r"^#+\s*", "", ln.strip())).strip()
+        if (
+            not ln
+            or ln == "---"
+            or ln.startswith("[Table T")
+            or not re.search(r"[A-Za-zÀ-ÿ]{3}", ln)
+        ):
+            continue
+        if _CAPTION.match(ln):
+            return ln[:200]
+        lines.append(ln)
+    return lines[0][:200] if lines else ""
+
+
 def split_tables(text: str, min_chars: int) -> tuple[str, list[dict]]:
     """Move every table of at least `min_chars` out of the text: each leaves a
     one-line marker naming its id and its caption (the last non-empty line
@@ -201,11 +227,7 @@ def split_tables(text: str, min_chars: int) -> tuple[str, list[dict]]:
         html = m.group(0)
         if len(html) < min_chars:
             continue
-        before = text[max(0, m.start() - 600) : m.start()]
-        cap = next(
-            (ln.strip() for ln in reversed(before.splitlines()) if ln.strip()), ""
-        )
-        cap = re.sub(r"<[^>]+>", " ", re.sub(r"^#+\s*", "", cap)).strip()[:200]
+        cap = table_caption(text[max(0, m.start() - 1500) : m.start()])
         heads = re.findall(r"^#{1,6} .*$", text[: m.start()], re.M)
         rows = re.findall(r"<tr\b.*?</tr>", html, re.S | re.I)
         tid = f"T{len(tables) + 1:03d}"
