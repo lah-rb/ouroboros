@@ -90,10 +90,14 @@ def build_record(
     rec["status"] = "acquired"
     rec["access_status"] = "oa_pdf"
     rec["oa_pdf_url"] = url
-    rec["oa_pdf_urls"] = list(dict.fromkeys([url] + list(rec.get("oa_pdf_urls") or [])))
-    rec["oa_attempted"] = list(
-        dict.fromkeys(list(rec.get("oa_attempted") or []) + [url])
-    )
+    # A document with no DOI and no recorded URL (a society volume handed over
+    # as a file) must not leave "" in the URL lists.
+    rec["oa_pdf_urls"] = [
+        u for u in dict.fromkeys([url] + list(rec.get("oa_pdf_urls") or [])) if u
+    ]
+    rec["oa_attempted"] = [
+        u for u in dict.fromkeys(list(rec.get("oa_attempted") or []) + [url]) if u
+    ]
     rec["pdf_path"] = f"pdfs/{key}.pdf"
     rec["failure_reason"] = ""
     rec["retrieval_method"] = "manual"

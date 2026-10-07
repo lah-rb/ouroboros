@@ -513,3 +513,45 @@ def test_compact_folds_accents():
         "GREFFAGE DE COPOLYMERES ANTIBACTERIENS"
     )
     assert intake.compact("ﬁbre") == "fibre", "ligatures still fold"
+
+
+def test_a_requeue_undoes_an_earlier_miss_but_not_a_later_one():
+    events = [
+        {"event": "miss", "key": "a"},
+        {"event": "miss", "key": "b"},
+        {"event": "requeue", "key": "a", "why": "partial PDF"},
+        {"event": "requeue", "key": "b", "why": "x"},
+        {"event": "miss", "key": "b"},  # missed again after the requeue
+    ]
+    assert intake.missed_keys(events) == {"b"}
+    assert intake.requeue_notes(events) == {"a": "partial PDF", "b": "x"}
+
+
+def test_requeue_moves_the_partial_and_refuses_booked_records(tmp_path, monkeypatch):
+    corpus = tmp_path / "corpus"
+    (corpus / "databank").mkdir(parents=True)
+    rows = [
+        {"paper_key": "k1", "title": "T1", "access_status": "oa_unresolved"},
+        {"paper_key": "k2", "title": "T2", "access_status": "oa_pdf"},
+    ]
+    (corpus / "databank" / "papers.jsonl").write_text(
+        "\n".join(json.dumps(r) for r in rows) + "\n"
+    )
+    monkeypatch.setattr(intake, "CORPUS", corpus)
+    monkeypatch.setattr(intake, "DATABANK", corpus / "databank")
+    monkeypatch.setattr(intake, "INTAKE", corpus / "manual_intake")
+    monkeypatch.setattr(intake, "LEDGER", corpus / "manual_intake" / "ledger.jsonl")
+    part = tmp_path / "Grot_05.pdf"
+    part.write_bytes(b"%PDF-1.4 partial")
+
+    def run(*argv):
+        import argparse  # the parser lives in main(); call the command directly
+        ns = argparse.Namespace(key=argv[0], why="pp. 18-46 missing", partial=argv[1], apply=True)
+        return intake.cmd_requeue(ns)
+
+    assert run("k2", None) == 2, "a booked record is not requeued"
+    assert run("k1", str(part)) == 0
+    assert not part.exists()
+    assert (corpus / "manual_intake" / "partials" / "k1" / "Grot_05.pdf").exists()
+    ev = intake.read_ledger()[-1]
+    assert ev["event"] == "requeue" and ev["partial"] == "manual_intake/partials/k1/Grot_05.pdf"

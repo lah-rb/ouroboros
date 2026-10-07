@@ -17,6 +17,8 @@ verifies what comes back.
   ingest  match every PDF / HTML file in the bundle to its record by its FIRST
           PAGE, then book the matches. --through N records items 1..N of the
           list that got no file as misses; misses are not listed again.
+  requeue undo a miss so a later list carries the paper again, with the
+          reason shown on its item; --partial keeps an incomplete copy.
 
 RANKING (operator ruling 2026-09-24): on-topic first; English first within a
 tier; bot-walled before dead links within that. "On-topic" is the curator's
@@ -196,6 +198,23 @@ def append_ledger(events: list[dict]) -> None:
     with open(LEDGER, "a", encoding="utf-8") as fh:
         for e in events:
             fh.write(json.dumps(e, ensure_ascii=False) + "\n")
+
+
+def missed_keys(events: list[dict]) -> set[str]:
+    """Keys an export leaves out: a miss stands until a LATER requeue undoes it
+    (the ledger is chronological)."""
+    out: set[str] = set()
+    for e in events:
+        if e.get("event") == "miss":
+            out.add(e["key"])
+        elif e.get("event") == "requeue":
+            out.discard(e["key"])
+    return out
+
+
+def requeue_notes(events: list[dict]) -> dict[str, str]:
+    """The latest requeue reason per key, shown on the item when it is listed again."""
+    return {e["key"]: e.get("why", "") for e in events if e.get("event") == "requeue"}
 
 
 # ── text helpers ───────────────────────────────────────────────────────
@@ -392,7 +411,9 @@ def cmd_export(args) -> int:
         "closed": ("closed",),
         "both": ("oa_unresolved", "closed"),
     }[args.pool]
-    missed = {e["key"] for e in read_ledger() if e.get("event") == "miss"}
+    ledger = read_ledger()
+    missed = missed_keys(ledger)
+    notes = requeue_notes(ledger)
     # WHO FETCHES IT comes from the one routes table (agent/acquisition_routes):
     # an operator list never carries a paper the browser fetcher still owns,
     # and a browser list carries only those (operator ruling 2026-10-02).
@@ -449,8 +470,10 @@ def cmd_export(args) -> int:
         L += [
             f"{i}. [{t}]({scholar_url(t)})",
             f"   {meta} · {doi} · p {it['p']:.2f} ({it['tier']}){lang} · {it['klass']} · `{r['paper_key']}`",
-            "",
         ]
+        if notes.get(r["paper_key"]):
+            L.append(f"   REQUEUED: {notes[r['paper_key']]}")
+        L.append("")
     out.write_text("\n".join(L), encoding="utf-8")
     append_ledger(
         [
@@ -1291,6 +1314,49 @@ def apply_ingest(book, papers, ext, batch, misses, n_hit, through, hits) -> int:
     return 0
 
 
+def cmd_requeue(args) -> int:
+    """Put a missed paper back in the export pool, with the reason it came back.
+
+    For a file that answered the record but could not be booked, e.g. a PDF
+    missing pages (Grotzinger et al. 2005, printed pp. 18-46 absent): the
+    record stays unresolved, the miss is undone so a later list carries it
+    again, and the partial copy is MOVED (never deleted) to
+    <corpus>/manual_intake/partials/<key>/ for the next attempt to compare."""
+    papers = last_rows(DATABANK / "papers.jsonl")
+    rec = papers.get(args.key)
+    if rec is None:
+        print(f"no record {args.key!r}")
+        return 2
+    if rec.get("access_status") not in ("oa_unresolved", "closed"):
+        print(f"{args.key}: access_status {rec.get('access_status')!r} is not an unresolved pool; nothing to requeue")
+        return 2
+    event = {"event": "requeue", "at": dt.datetime.now(dt.timezone.utc).isoformat(),
+             "key": args.key, "why": args.why}  # fmt: skip
+    src = Path(os.path.expanduser(args.partial)) if args.partial else None
+    if src is not None:
+        if not src.is_file():
+            print(f"--partial {src}: no such file")
+            return 2
+        dest = INTAKE / "partials" / args.key / src.name
+        if dest.exists():
+            print(f"{dest} exists; refusing to overwrite")
+            return 2
+        event["partial"] = str(dest.relative_to(CORPUS))
+    was_missed = args.key in missed_keys(read_ledger())
+    print(f"REQUEUE {args.key} ({'undoes a miss' if was_missed else 'no miss on record'}): {args.why}")
+    if src is not None:
+        print(f"  partial {src} -> {dest}")
+    if not args.apply:
+        print("DRY RUN — pass --apply to write.")
+        return 0
+    if src is not None:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src), dest)
+    append_ledger([event])
+    print(f"requeued; ledger {LEDGER}")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1340,8 +1406,13 @@ def main() -> int:
         "when no text check can match it, e.g. a scan with no text layer",
     )
     i.add_argument("--apply", action="store_true")
+    q = sub.add_parser("requeue", help="put a missed paper back in the export pool")
+    q.add_argument("key", help="the record's paper key")
+    q.add_argument("--why", required=True, help="shown on the item when it is listed again")
+    q.add_argument("--partial", help="a partial file to keep for the next attempt (moved)")
+    q.add_argument("--apply", action="store_true")
     args = ap.parse_args()
-    return cmd_export(args) if args.cmd == "export" else cmd_ingest(args)
+    return {"export": cmd_export, "ingest": cmd_ingest, "requeue": cmd_requeue}[args.cmd](args)
 
 
 if __name__ == "__main__":
