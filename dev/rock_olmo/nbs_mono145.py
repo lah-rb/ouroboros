@@ -182,7 +182,9 @@ def parse_head(head: str):
         if re.fullmatch(r"\W*[lI|]{2}\W*", head):  # the intensity 11 read as 'll'
             return "11", None
         return None, None
-    tail = mi.group(2)
+    # the code c printed after an intensity is read as a cent or copyright sign ('45 ¢ 6016.79'): 34 validated
+    # lines had lost it, and all five checked on the page print c (tail adjudication, 2026-10-07)
+    tail = mi.group(2).replace("¢", "c").replace("©", "c")
     letters = re.findall(r"[A-Za-z]+", tail)
     ch = letters[-1] if letters else ""
     if not ch and _LONE_L.search(tail):
@@ -1480,7 +1482,13 @@ def _accept_page_blanks(rec):
     """An image-confirmed row has had every printed field read off the page by the adjudicator, so a field that is
     still blank after the corrections is blank on the page: no spectrum -> 'unclassified', no intensity ->
     intensity shared with the previous line. (14 such rows were re-checked on the images: 14/14 print the blank.)"""
-    if rec["_spec"] is None and rec["spectrum_printed"] == "" and not rec.get("_blank_spec"):
+    # text in the spectrum cell that is no spectrum at all is a speck the adjudicator saw on a blank cell
+    # (p305 3762.74 'A'); with a real stage recorded (set by a ruling), the raw text was a misread of that stage
+    junk = rec["spectrum_printed"] != "" and norm_spectrum(rec["spectrum_printed"]) is None
+    if rec["_spec"] is not None and junk:
+        rec["spectrum_printed"] = rec["ion_stage"]
+    if rec["_spec"] is None and (rec["spectrum_printed"] == "" or junk) and not rec.get("_blank_spec"):
+        rec["spectrum_printed"] = ""
         rec["_spec"], rec["ion_stage"], rec["_blank_spec"] = UNCLASSIFIED, UNCLASSIFIED, True
         rec["_base_reasons"][:] = [x for x in rec["_base_reasons"] if x != "bad_spectrum"]
     if rec["_int"] is None:

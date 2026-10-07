@@ -829,3 +829,22 @@ def test_a_level_pair_fragment_is_matched_by_position_and_closed(tmp_path):
     (tmp_path / "paddle_only_rulings_7.tsv").write_text(hdr + row)
     st, _, unparsed, resolved = m.apply_paddle_only_rulings(recs, [], [frag], str(tmp_path))
     assert unparsed == [] and st["part_of_line"] == 1 and resolved[0]["outcome"] == "part_of_line"
+
+
+def test_a_c_code_read_as_a_cent_or_copyright_sign_is_kept():
+    assert m.parse_head("45 ¢ ") == ("45", "c")
+    assert m.parse_head("500. © ") == ("500", "c")
+
+
+def test_spectrum_junk_on_an_image_confirmed_row():
+    blank = m._resolve_row({"int": "10", "ch": None, "wl": "3762.74", "rest_ok": True, "spec_raw": "A", "lo": None,
+                            "hi": None, "element": "Terbium", "symbol": "Tb", "page": 1, "panel": 0, "y": 1, "raw": "t"})
+    blank["_base_reasons"] = list(blank["_reasons"])
+    m._accept_page_blanks(blank)
+    assert blank["ion_stage"] == "unclassified" and blank["spectrum_printed"] == ""
+    assert "bad_spectrum" not in blank["_base_reasons"]
+    staged = m._resolve_row({"int": "10", "ch": None, "wl": "1994.18", "rest_ok": True, "spec_raw": "I", "lo": None,
+                             "hi": None, "element": "Thorium", "symbol": "Th", "page": 1, "panel": 0, "y": 1, "raw": "t"})
+    staged["spectrum_printed"], staged["_base_reasons"] = "A", []   # a raw read that is no spectrum ('{' maps to I)
+    m._accept_page_blanks(staged)
+    assert staged["spectrum_printed"] == "I" and staged["ion_stage"] == "I"
