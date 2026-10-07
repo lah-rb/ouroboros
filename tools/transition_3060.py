@@ -78,11 +78,15 @@ COMMON_ENV = {
     # its lane count, and a figtext lane reads one figure at a time. The
     # table-triage backlog CLEARED on 2026-10-07 (0 pending) and figure reading
     # is the critical path (2,634 figures owed + ~9,700 behind text-first
-    # reviews, ~230-300 figs/h on 2 lanes), so (operator, 2026-10-07): 4 figtext
-    # lanes, one per stream, and 1 table-triage lane for new accepts (the Mac's
-    # table_triage_r1 is its overflow). Was 2 + 5 while the backlog drained.
-    "OUROBOROS_FIGTEXT_LANES": "4",
-    "OUROBOROS_TABLE_TRIAGE_LANES": "1",
+    # reviews). 4 figtext + 1 triage (18:03Z) lifted figures 230 -> 382/h but
+    # STARVED triage: a lane is refused while the vision queue is non-empty
+    # ("server queue depth 1"), and four figtext lanes keep it full -- 2.1
+    # papers/h against ~7.6/h of new accepts with tables (~8 tables each), 16
+    # papers / 12 held packs in 3 h. So 3 figtext + 2 triage (operator,
+    # 2026-10-07 21Z): triage needs ~1.5 of the 4 streams (~64 tables/h), and
+    # the Mac's table_triage_r1 joins once translation stops holding the Mac.
+    "OUROBOROS_FIGTEXT_LANES": "3",
+    "OUROBOROS_TABLE_TRIAGE_LANES": "2",
 }
 #: Lanes switched off on EVERY profile, merged into each start's
 #: DISABLE_LANES so a profile switch does not bring them back. Operator

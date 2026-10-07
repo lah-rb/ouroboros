@@ -44,8 +44,9 @@ def test_the_drain_profiles_favour_figure_reading_once_triage_cleared():
     one figtext lane per vision stream, one table-triage lane for new accepts."""
     from tools.transition_3060 import COMMON_ENV
 
-    assert COMMON_ENV["OUROBOROS_FIGTEXT_LANES"] == "4"
-    assert COMMON_ENV["OUROBOROS_TABLE_TRIAGE_LANES"] == "1"
+    # 4 + 1 starved triage (refused while the vision queue is non-empty): 3 + 2
+    assert COMMON_ENV["OUROBOROS_FIGTEXT_LANES"] == "3"
+    assert COMMON_ENV["OUROBOROS_TABLE_TRIAGE_LANES"] == "2"
 
 
 def test_the_vision_brief_reports_average_requests_per_phase():
