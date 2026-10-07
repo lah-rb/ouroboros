@@ -38,11 +38,14 @@ def test_the_env_rebalances_the_vision_lanes(monkeypatch):
     assert sum(n.startswith("figtext") for n in _vision_names()) == 4
 
 
-def test_the_drain_profiles_favour_table_triage():
+def test_the_drain_profiles_favour_figure_reading_once_triage_cleared():
+    """2026-10-06 the split favoured table triage (2 + 5) until its backlog
+    cleared; it cleared 2026-10-07 and figure reading is the critical path:
+    one figtext lane per vision stream, one table-triage lane for new accepts."""
     from tools.transition_3060 import COMMON_ENV
 
-    assert COMMON_ENV["OUROBOROS_FIGTEXT_LANES"] == "2"
-    assert COMMON_ENV["OUROBOROS_TABLE_TRIAGE_LANES"] == "5"
+    assert COMMON_ENV["OUROBOROS_FIGTEXT_LANES"] == "4"
+    assert COMMON_ENV["OUROBOROS_TABLE_TRIAGE_LANES"] == "1"
 
 
 def test_the_vision_brief_reports_average_requests_per_phase():
