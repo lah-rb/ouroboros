@@ -684,6 +684,11 @@ EXTRACTION_OWNED_FIELDS = frozenset(
         "retranslate_failed",
         "retranslate_info",
         "rebank_info",
+        # tools/chapter_cut.py (2026-10-07): the oversize document's markdown
+        # was cut to its kept chapters -- where the provenance record lives
+        # and how many tokens were kept and cut. Extraction-owned because the
+        # cut rewrote the extraction's own output (the markdown).
+        "chapter_cut",
     }
 )
 
