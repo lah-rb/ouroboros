@@ -31,8 +31,8 @@ LAYOUT (verified on the page images).
 CHECKS (each its own column; never merged silently):
   a  the Part I row joins to a Part II Table 2 row on element, spectrum,
      wavelength (+-0.01 A) and identical intensity (both blank counts as equal).
-  b  energy levels: |(E_upper - E_lower) - 1e8/lambda_vac| <= 1 cm-1 (+ the
-     0.005 A wavelength-rounding allowance, <= 0.013 cm-1). lambda_vac comes
+  b  energy levels: |(E_upper - E_lower) - 1e8/lambda_vac| <= level_tolerance(lambda): 1 cm-1
+     (two integer levels) + 1e8*0.005/lambda^2 (wavelength printed to 0.01 A) + 0.5 cm-1 measured slop. lambda_vac comes
      from the printed air wavelength with Edlen (1966) standard air:
         (n-1)*1e8 = 8342.13 + 2406030/(130-s^2) + 15997/(38.9-s^2),
         s = 1e4/lambda_vac[A]  (um^-1),  lambda_vac = n * lambda_air,
@@ -258,9 +258,27 @@ def level_residual(wl_air: float, lo: int, hi: int) -> float:
     return (hi - lo) - 1e8 / air_to_vac(wl_air)
 
 
+LEVEL_ROUNDING_CM1 = 1.0     # two integer levels, each +-0.5, so their difference is good to +-1
+WL_PRINT_A = 0.005           # wavelengths are printed to 0.01 A
+BOOK_SLOP_CM1 = 0.5          # empirical allowance, see level_tolerance
+
+
+def level_tolerance(wl_air: float) -> float:
+    """Per-row tolerance (cm-1) of check b, from the rounding budget plus a measured allowance.
+
+    budget = 1.0 (levels) + 1e8 * 0.005 / lambda^2 (wavelength printed to 0.01 A; 0.01 cm-1 at 9000 A,
+    0.08 cm-1 at 2500 A); the air->vacuum formula adds < 0.01 cm-1 (Edlen vs the older tables differ by
+    ~1e-8 in n) and is ignored. On the 26,910 lines that tesseract, paddle AND Part II all agree on, 0.6 %
+    exceed that budget (up to ~1 cm-1 beyond it; the book's own wavelengths and levels are not perfectly
+    mutually consistent), and 30 of 30 hand-checked lines at 1-2 cm-1 had correctly read levels. The
+    99.9th percentile of the excess over the budget is 0.43 cm-1, hence BOOK_SLOP_CM1 = 0.5. Larger
+    allowances (2 cm-1 fixed) would stop catching 2 cm-1 digit errors (about half would pass).
+    """
+    return LEVEL_ROUNDING_CM1 + 1e8 * WL_PRINT_A / (wl_air * wl_air) + BOOK_SLOP_CM1
+
+
 def level_ok(wl_air: float, lo: int, hi: int) -> bool:
-    tol = 1.0 + 0.005 * 1e8 / (wl_air * wl_air)
-    return abs(level_residual(wl_air, lo, hi)) <= tol
+    return abs(level_residual(wl_air, lo, hi)) <= level_tolerance(wl_air)
 
 
 def lnds_members(values: list[float]) -> set[int]:
@@ -738,7 +756,8 @@ def apply_rulings(recs, idx, path):
     parse check (c); otherwise it is marked validated=ruled (the ruling is kept, the checks cannot
     confirm it, e.g. because Part II's own OCR carries the old misread).
     """
-    st = {"rows": 0, "decisions_only": 0, "applied": 0, "unmatched": [], "ruled_still_validated": 0,
+    settled = []
+    st = {"rows": 0, "decisions_only": 0, "contests_settled_tesseract": 0, "applied": 0, "unmatched": [], "ruled_still_validated": 0,
           "ruled_not_confirmed": 0}
     if not os.path.exists(path):
         return st
@@ -750,6 +769,16 @@ def apply_rulings(recs, idx, path):
         field = ru["fields_changed"].strip()
         if field in ("", "-"):
             st["decisions_only"] += 1
+            if ru["decision"].strip() == "tesseract":      # the page supports tesseract's read: settle a contest
+                cands = [r for r in recs if str(r["pdf_page"]) == ru["pdf_page"].strip()
+                         and r["wavelength_A_air_printed"] == ru["wavelength_A"].strip() and r.get("_contested")]
+                if len(cands) > 1:
+                    cands = [r for r in cands if r.get("line_id") == ru["line_id"]] or cands
+                if len(cands) == 1:
+                    cands[0]["_contested"] = False
+                    cands[0]["ruling"] = (cands[0].get("ruling", "") + "; contest settled: tesseract (page image)").lstrip("; ")
+                    settled.append(cands[0])
+                    st["contests_settled_tesseract"] += 1
             continue
         if field not in RULING_FIELDS:
             raise ValueError(f"rulings.tsv: unknown field {field!r} for {ru['line_id']}")
@@ -769,9 +798,10 @@ def apply_rulings(recs, idx, path):
             rec["_d"] = _agree(rec, rec["_prec"])      # does paddle now agree with the corrected read?
         note = f"{field}: {ru['old_value'] or '(blank)'} -> {ru['new_value'] or '(blank)'} ({ru['decision']}; page image)"
         rec["ruling"] = (rec.get("ruling", "") + "; " + note).lstrip("; ")
-        touched.append(rec)
+        if not any(rec is t for t in touched):
+            touched.append(rec)
         st["applied"] += 1
-    if touched:
+    if touched or settled:
         finalize(recs, idx)
         for rec in touched:
             if rec["validated"] == "yes":

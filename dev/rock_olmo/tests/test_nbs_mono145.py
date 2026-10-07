@@ -379,6 +379,44 @@ def test_blank_tesseract_intensity_is_not_contested_by_a_shifted_paddle_number(t
     assert info["contested"] == 0 and new[1]["validated"] == "yes"
 
 
+def test_level_tolerance_is_the_rounding_budget_plus_the_measured_allowance():
+    # 1.0 (two integer levels) + 1e8*0.005/lambda^2 (wavelength printed to 0.01 A) + 0.5 (book slop)
+    assert abs(m.level_tolerance(5000.0) - (1.0 + 0.02 + 0.5)) < 1e-9
+    assert abs(m.level_tolerance(2500.0) - (1.0 + 0.08 + 0.5)) < 1e-9
+    assert m.level_tolerance(2500.0) > m.level_tolerance(9000.0) > 1.5
+
+
+def test_level_check_uses_it(monkeypatch):
+    for res, ok in ((1.3, True), (-1.45, True), (1.7, False), (2.5, False), (0.2, True)):
+        monkeypatch.setattr(m, "level_residual", lambda wl, lo, hi, r=res: r)
+        assert m.level_ok(4000.0, 0, 25000) is ok
+    monkeypatch.undo()
+    # a last-digit misread of 3 or more cm-1 is still caught: Ca II K 0 - 25414 vs 25418
+    assert m.level_ok(3933.66, 0, 25414) and not m.level_ok(3933.66, 0, 25418)
+
+
+def test_ruling_tesseract_settles_a_contest_and_paddle_ruling_corrects_and_validates(tmp_path):
+    p2 = [("9000", "3933.66", "II"), ("300", "3968.47", "II")]
+    prelim, idx, pd = _ca_page(tmp_path, [("9000", "3933.66", "II", "0", "25414", None),
+                                           ("300", "3968.47", "II", "0", "25192", None)],
+                               "<fcel>5500<fcel>3933.66<fcel>II<fcel>0 - 25414<nl>"
+                               "<fcel>350<fcel>3968.47<fcel>II<fcel>0 - 25192<nl>", part2=p2)
+    new, info, _ = m.merge_paddle(prelim, idx, pd)
+    assert info["contested"] == 2 and all(r["validated"] == "contested" for r in new)
+    path = tmp_path / "rulings.tsv"
+    path.write_text(RULING_HDR
+                    + "M145-000001\t1\t3933.66\t-\t\t\ttesseract\tc\tpage image\tprints 9000\n"
+                    + "M145-000002\t1\t3968.47\tintensity\t300\t350\tpaddle\tc\tpage image\tprints 350\n")
+    st = m.apply_rulings(new, idx, str(path))
+    by = {r["wavelength_A_air_printed"]: r for r in new}
+    assert st["contests_settled_tesseract"] == 1 and st["applied"] == 1
+    assert by["3933.66"]["validated"] == "yes" and by["3933.66"]["intensity_printed"] == "9000"
+    # the corrected row now agrees with paddle (check d) and passes b, though Part II still says 300
+    r = by["3968.47"]
+    assert r["intensity_printed"] == "350" and r["check_d_two_engine"] == "pass" and r["check_a_part2_join"] == "fail"
+    assert r["validated"] == "yes" and "intensity: 300 -> 350" in r["ruling"]
+
+
 def test_main_writes_outputs(tmp_path):
     (tmp_path / "ocr" / "p1").mkdir(parents=True)
     (tmp_path / "ocr" / "p2").mkdir(parents=True)
