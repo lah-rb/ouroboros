@@ -517,6 +517,9 @@ class LlamaCppBackend(BaseBackend):
         # acquire_instance() callers until scaling completes.
         self._scaling_gate: asyncio.Event = asyncio.Event()
         self._scaling_gate.set()  # Open by default
+        # Held for the whole life of every scaling operation — see
+        # _scaling_operation for why the gate alone is not enough.
+        self._scaling_lock: asyncio.Lock = asyncio.Lock()
         # Generation accounting: _active_generations counts GPU work
         # units (generate/eval/load_state/save_state spans inside
         # generation_guard). Scaling drains wait on THIS, so a pinned
@@ -2059,65 +2062,11 @@ class LlamaCppBackend(BaseBackend):
             return {"refreshed": 0, "reason": reason, "status": "not_initialized"}
         started = time.perf_counter()
         if self._decode_mode == "batched":
-            # Batched refresh: park the decode thread at a step boundary,
-            # rebuild the shared context + re-pin heads, resume. Only sound
-            # with no live streams; idle checked-out seats are fine (gate
-            # closed + generation_guard means they cannot start work, and
-            # session seq state demotes to cold / re-forks). When busy:
-            # - drain disabled (legacy): defer — the caller retries later.
-            # - drain enabled: close the admission gate, give in-flight work
-            #   the drain window to finish, then force-clear stragglers
-            #   (sessions expire through their normal listener path; streams
-            #   retire RETRIABLE — the same client recovery as KV eviction)
-            #   and refresh. This is what makes the timed cap actually land
-            #   under continuous multi-mission load (2026-07-16 souring:
-            #   two arms kept the pool busy for 8.5h and every refresh
-            #   deferred while both wedged on stub rewrites).
-            if self._checked_out > 0 or self._active_generations > 0:
-                if self._refresh_drain_s <= 0:
-                    self._h_refresh_deferred += 1
-                    return {
-                        "refreshed": 0,
-                        "reason": reason,
-                        "status": "deferred_busy",
-                    }
-                drained = await self._drain_for_refresh(reason)
-                if not drained:
-                    self._h_refresh_deferred += 1
-                    self._refresh_admission_gate.set()
-                    return {
-                        "refreshed": 0,
-                        "reason": reason,
-                        "status": "drain_timeout",
-                    }
-            engine = self._engine
-            try:
-                await run_in_threadpool(engine.pause)
-                try:
-                    await run_in_threadpool(self._rebuild_batched_context)
-                    engine._batch = None  # re-allocate against the fresh context
-                    self._h_requests_since_refresh = 0
-                    self._last_refresh_monotonic = time.monotonic()
-                finally:
-                    engine.resume()
-            finally:
-                # Reopen admissions whatever happened — queued acquirers
-                # must never starve behind a failed refresh.
-                self._refresh_admission_gate.set()
-            elapsed = time.perf_counter() - started
-            log.info(
-                "✅ Batched context refresh #%d in %.2fs (reason=%s)",
-                self._h_context_refreshes,
-                elapsed,
-                reason,
-            )
-            return {
-                "refreshed": 1,
-                "reason": reason,
-                "status": "ok",
-                "elapsed_s": round(elapsed, 3),
-                "total_refreshes": self._h_context_refreshes,
-            }
+            # One scaling operation at a time (see _scaling_operation): a
+            # recovery refresh and the proactive loop must not rebuild the
+            # shared context under each other.
+            async with self._scaling_lock:
+                return await self._refresh_batched(reason, started)
         async with self._scaling_operation():
             if not await self._drain_in_flight("context refresh"):
                 log.warning("⚠️ Context refresh aborted — generation drain timed out")
@@ -2138,6 +2087,68 @@ class LlamaCppBackend(BaseBackend):
         )
         return {
             "refreshed": len(targets),
+            "reason": reason,
+            "status": "ok",
+            "elapsed_s": round(elapsed, 3),
+            "total_refreshes": self._h_context_refreshes,
+        }
+
+    async def _refresh_batched(self, reason: str, started: float) -> dict:
+        """refresh_context's batched branch; the caller holds _scaling_lock."""
+        # Batched refresh: park the decode thread at a step boundary,
+        # rebuild the shared context + re-pin heads, resume. Only sound
+        # with no live streams; idle checked-out seats are fine (gate
+        # closed + generation_guard means they cannot start work, and
+        # session seq state demotes to cold / re-forks). When busy:
+        # - drain disabled (legacy): defer — the caller retries later.
+        # - drain enabled: close the admission gate, give in-flight work
+        #   the drain window to finish, then force-clear stragglers
+        #   (sessions expire through their normal listener path; streams
+        #   retire RETRIABLE — the same client recovery as KV eviction)
+        #   and refresh. This is what makes the timed cap actually land
+        #   under continuous multi-mission load (2026-07-16 souring:
+        #   two arms kept the pool busy for 8.5h and every refresh
+        #   deferred while both wedged on stub rewrites).
+        if self._checked_out > 0 or self._active_generations > 0:
+            if self._refresh_drain_s <= 0:
+                self._h_refresh_deferred += 1
+                return {
+                    "refreshed": 0,
+                    "reason": reason,
+                    "status": "deferred_busy",
+                }
+            drained = await self._drain_for_refresh(reason)
+            if not drained:
+                self._h_refresh_deferred += 1
+                self._refresh_admission_gate.set()
+                return {
+                    "refreshed": 0,
+                    "reason": reason,
+                    "status": "drain_timeout",
+                }
+        engine = self._engine
+        try:
+            await run_in_threadpool(engine.pause)
+            try:
+                await run_in_threadpool(self._rebuild_batched_context)
+                engine._batch = None  # re-allocate against the fresh context
+                self._h_requests_since_refresh = 0
+                self._last_refresh_monotonic = time.monotonic()
+            finally:
+                engine.resume()
+        finally:
+            # Reopen admissions whatever happened — queued acquirers
+            # must never starve behind a failed refresh.
+            self._refresh_admission_gate.set()
+        elapsed = time.perf_counter() - started
+        log.info(
+            "✅ Batched context refresh #%d in %.2fs (reason=%s)",
+            self._h_context_refreshes,
+            elapsed,
+            reason,
+        )
+        return {
+            "refreshed": 1,
             "reason": reason,
             "status": "ok",
             "elapsed_s": round(elapsed, 3),
@@ -2203,6 +2214,11 @@ class LlamaCppBackend(BaseBackend):
         end within minutes and the loop re-checks every 15s; the deferred
         counter makes starvation visible in health.
         """
+        if self._scaling_lock.locked():
+            # A heal, refresh or scale is rebuilding right now; its re-warm
+            # is not counted below, so "idle" would be a lie. Re-check next
+            # tick rather than queue a second rebuild behind it.
+            return None
         idle = self._checked_out == 0 and self._active_generations == 0
         since = self._h_requests_since_refresh
         elapsed = time.monotonic() - (self._last_refresh_monotonic or 0.0)
@@ -3616,12 +3632,24 @@ class LlamaCppBackend(BaseBackend):
         scale-up or scale-down is modifying the pool.
         A permanently-closed gate deadlocks the server, so the
         ``finally`` block guarantees reopening even on cancellation.
+
+        ONE AT A TIME. The gate holds off GENERATIONS, not other scaling
+        operations, and a rebuild's own GPU work (the re-warm decode) is not
+        a generation, so a second operation's drain saw nothing to wait for.
+        On the Mac, 2026-10-07 14:44Z, a latch heal was still re-warming slot
+        #0 when the proactive timed refresh fired (its idle check passed: no
+        checkout, no generation) and freed that same context: SIGSEGV in
+        llama_decode, with llama_free on the other thread. The first
+        operation's exit would also have reopened the gate under the second.
+        The lock serialises them; it is not re-entrant, and no operation's
+        body enters another.
         """
-        self._scaling_gate.clear()
-        try:
-            yield
-        finally:
-            self._scaling_gate.set()
+        async with self._scaling_lock:
+            self._scaling_gate.clear()
+            try:
+                yield
+            finally:
+                self._scaling_gate.set()
 
     async def _gate_generation(self) -> None:
         """Wait for the readiness + scaling gates before starting GPU work.
