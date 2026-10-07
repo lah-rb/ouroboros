@@ -199,6 +199,75 @@ ALL = {
         {},
         "SSHADE",
     ),
+    "trace_content": Fact(
+        "trace:sc_mantle_stats:B.1:clinopyroxene",
+        "trace_content",
+        "Clinopyroxene",
+        "",
+        {
+            "element": "Sc",
+            "element_name": "scandium",
+            "host": "clinopyroxene",
+            "host_ctx": " (mostly from mafic and ultramafic xenoliths)",
+            "unit": "ppm",
+            "n": "4351",
+            "p5": "15",
+            "q1": "43",
+            "median": "61",
+            "mean": "72",
+            "q3": "77",
+            "p95": "139",
+            "source_phrase": "the GEMOC–CCFS and GEOROC compilation of Chassé (2017)",
+            "citation": "Chassé (2017)",
+        },
+        {"table": "B.1"},
+        "sc_mantle_stats",
+    ),
+    "modal_content": Fact(
+        "modal:sc_mantle_stats:B.10:harzburgite:olivine",
+        "modal_content",
+        "Olivine",
+        "",
+        {
+            "mineral": "olivine",
+            "rock": "harzburgite",
+            "unit": "%",
+            "n": "120",
+            "p5": "60",
+            "q1": "75",
+            "median": "80",
+            "mean": "78",
+            "q3": "85",
+            "p95": "92",
+            "source_phrase": "the compilation of Chassé (2017)",
+            "citation": "Chassé (2017)",
+            "n_unit": "samples",
+        },
+        {},
+        "sc_mantle_stats",
+    ),
+    "phase_composition": Fact(
+        "phase:khao_wong_slag:5.16",
+        "phase_composition",
+        "Olivine",
+        "",
+        {
+            "phase": "olivine",
+            "phase_desc": "olivine crystals",
+            "material": "prehistoric copper-smelting slag",
+            "site": "Non Pa Wai",
+            "site_ctx": "NPW3/MeP2, Khao Wong Prachan Valley, central Thailand",
+            "method": "SEM-EDS",
+            "citation": "Pryce (2009)",
+            "comp": [["FeO", "62.6"], ["SiO2", "26.9"], ["CaO", "7.3"], ["MgO", "1.4"]],
+            "unit": "wt%",
+            "basis": "normalised",
+            "n": "12",
+            "n_unit": "samples",
+        },
+        {},
+        "khao_wong_slag",
+    ),
     "pack_fact": Fact(
         "pack:1",
         "pack_fact",
@@ -306,3 +375,60 @@ def test_derived_positions_always_carry_provenance():
         assert "{how}" in frame.prompt + frame.completion
     for frame in FRAMES["ir_troughs"]["statements"] + FRAMES["ir_troughs"]["questions"]:
         assert "{how}" in frame.prompt + frame.completion
+
+
+def test_curated_statistics_render_every_printed_number():
+    for kind in ("trace_content", "modal_content"):
+        fact = ALL[kind]
+        for frame in FRAMES[kind]["statements"] + [PROBE_FRAMES[kind]]:
+            text = frame.render(fields(fact))["text"]
+            for key in ("n", "q1", "median", "mean", "q3", "p5", "p95"):
+                assert fact.payload[key] in text, (kind, frame, key)
+    text = render(ALL["trace_content"], FRAMES["trace_content"]["statements"][0])[
+        "text"
+    ]
+    assert "a median of 61 ppm (mean 72 ppm; quartiles 43–77 ppm" in text
+    modal = render(ALL["modal_content"], FRAMES["modal_content"]["statements"][0])[
+        "text"
+    ]
+    assert "a median of 80% (mean 78%; quartiles 75–85%" in modal
+    for kind in ("trace_content", "modal_content", "phase_composition"):
+        fact = ALL[kind]
+        for frame in FRAMES[kind]["statements"] + FRAMES[kind]["questions"]:
+            assert ") (" not in render(fact, frame)["text"], (kind, frame)
+
+
+def test_phase_composition_lists_components_in_order_with_the_basis():
+    text = render(
+        ALL["phase_composition"], FRAMES["phase_composition"]["statements"][0]
+    )["text"]
+    assert text.endswith(
+        " FeO 62.6, SiO2 26.9, CaO 7.3 and MgO 1.4 wt% (12 samples, normalised)."
+    )
+    bare = dict(ALL["phase_composition"].payload, n="", basis="")
+    f = fields(Fact("p", "phase_composition", "Olivine", "", bare))
+    assert f["tail"] == "" and f["rel"] == "in"
+    assert "copper-smelting slag from Non Pa Wai (NPW3/MeP2" in text
+
+
+def test_curated_loader_reads_reference_facts_and_honours_exclusion(tmp_path):
+    import json
+
+    from facts import curated_table_facts
+
+    d = tmp_path / "sc_mantle_stats"
+    d.mkdir()
+    rows = [
+        {
+            "fact_id": "a",
+            "kind": "trace_content",
+            "species": "Clinopyroxene",
+            "payload": {},
+        },
+        {"fact_id": "b", "kind": "trace_content", "species": "Garnet", "payload": {}},
+    ]
+    (d / "reference_facts.jsonl").write_text(
+        "".join(json.dumps(r) + "\n" for r in rows)
+    )
+    got = list(curated_table_facts({"Garnet"}, root=str(tmp_path)))
+    assert [f.fact_id for f in got] == ["a"] and got[0].source == "sc_mantle_stats"

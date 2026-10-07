@@ -74,7 +74,14 @@ KINDS = (
     "corroboration",  # paper value beside reference value
     "ice_bandlist",  # SSHADE phase -> catalogued range/temperature
     "pack_fact",  # paper -> one packed key/value
+    "trace_content",  # element in a mineral / rock -> compiled distribution
+    "modal_content",  # mineral in a rock type -> compiled modal proportion
+    "phase_composition",  # phase in a material -> mean analysed composition
 )
+
+#: Curated table datasets (validated from page images; built by
+#: thesis_tables.py): each carries reference_facts.jsonl, one Fact per line.
+CURATED_DATASETS = ("sc_mantle_stats", "khao_wong_slag")
 
 
 @dataclass
@@ -587,6 +594,28 @@ def ice_facts() -> Iterator[Fact]:
             )
 
 
+def curated_table_facts(
+    exclude: set[str] | None = None, root: str = REF_ROOT
+) -> Iterator[Fact]:
+    """Facts from curated, page-image-validated table datasets: the
+    dataset's builder already wrote each fact single-valued and typed, so
+    this is a lookup (values as printed in the source)."""
+    for name in CURATED_DATASETS:
+        path = os.path.join(root, name, "reference_facts.jsonl")
+        if not os.path.exists(path):
+            continue
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                if line.strip():
+                    d = json.loads(line)
+                    if _skip(d["species"], exclude or set()):
+                        continue
+                    yield Fact(
+                        d["fact_id"], d["kind"], d["species"], d.get("formula", ""),
+                        d["payload"], d.get("provenance", {}), d.get("source", name),
+                    )  # fmt: skip
+
+
 def pack_facts(max_keys: int = 12) -> Iterator[Fact]:
     for path in sorted(glob.glob(os.path.join(DATASET, "*.json"))):
         if path.endswith("key_registry.json"):
@@ -666,6 +695,7 @@ def build_facts(
     facts += list(libs_facts([s for s in mods if s in ima], ima))
     facts += list(corroboration_facts(mods, ima, exclude, species_papers))
     facts += list(ice_facts())
+    facts += list(curated_table_facts(exclude))
     facts += list(pack_facts())
     return facts
 

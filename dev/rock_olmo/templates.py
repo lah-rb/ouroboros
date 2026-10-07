@@ -346,6 +346,71 @@ def fields(fact) -> dict:
                 else ""
             ),
         )
+    elif k in ("trace_content", "modal_content"):
+        # curated table statistics (mineral-refs/<dataset>/reference_facts.jsonl):
+        # one distribution per (host, compilation), every number as printed
+        u = p["unit"]
+        sp_u = "" if u.startswith("%") else " "
+        q = lambda key: f"{p[key]}{sp_u}{u}"  # noqa: E731
+        stats = (
+            f"a median of {q('median')} (mean {q('mean')}; quartiles {p['q1']}–{q('q3')};"
+            f" 5th–95th percentiles {p['p5']}–{q('p95')}; {p['n']} {p.get('n_unit', 'analyses')})"
+        )
+        f.update(
+            src=p["source_phrase"],
+            cite=p["citation"],
+            unit=u,
+            med=q("median"),
+            stats=stats,
+            stats_cap=stats[0].upper() + stats[1:],
+            stats_short=f"median {q('median')}, quartiles {p['q1']}–{q('q3')}, n = {p['n']}",
+        )
+        if k == "trace_content":
+            f.update(
+                elem=p["element_name"],
+                Elem=p["element_name"].capitalize(),
+                sym=p["element"],
+                host=p["host"],
+                Host=p["host"][0].upper() + p["host"][1:],
+                host_full=p["host"] + p.get("host_ctx", ""),
+            )
+        else:
+            f.update(
+                mineral=p["mineral"], rock=p["rock"], Mineral=p["mineral"].capitalize()
+            )
+    elif k == "phase_composition":
+        comp = p["comp"]  # [[oxide or element, value as printed], ...] by abundance
+        parts = [f"{c} {v}" for c, v in comp]
+        body = (
+            (", ".join(parts[:-1]) + " and " + parts[-1])
+            if len(parts) > 1
+            else parts[0]
+        )
+        mat = f"{p['material']} from {p['site']} ({p['site_ctx']})"
+        f.update(
+            phase=p["phase"],
+            phase_desc=p["phase_desc"],
+            Phase_desc=p["phase_desc"][0].upper() + p["phase_desc"][1:],
+            mat=mat,
+            method=p["method"],
+            cite=p["citation"],
+            comp=f"{body} {p['unit']}",
+            basis=p["basis"],
+            n=p["n"],
+            n_unit=p["n_unit"],
+            rel=p.get("rel", "in"),
+            tail=(
+                " ("
+                + ", ".join(
+                    x
+                    for x in (f"{p['n']} {p['n_unit']}" if p["n"] else "", p["basis"])
+                    if x
+                )
+                + ")"
+                if p["n"] or p["basis"]
+                else ""
+            ),
+        )
     elif k == "pack_fact":
         f.update(title=p["title"], key=p["key"], value=p["value"])
     for name in SYNTH_SLOTS:
@@ -1042,6 +1107,141 @@ FRAMES: dict[str, dict[str, list[Frame]]] = {
             S("Give the SSHADE band-list coverage of {phase}.", " {rng}{band}{temp}."),
         ],
     },
+    "trace_content": {
+        "statements": [
+            S("In {src}, {sym} in {host_full} has", " {stats}."),
+            S("{Elem} concentrations in {host_full}, from {src}, have", " {stats}."),
+            S(
+                "The analyses of {host_full} gathered in {src} show {elem} at",
+                " {stats}.",
+            ),
+            S("The {elem} ({sym}) content of {host_full}, from {src}:", " {stats}."),
+            S(
+                "Across the analyses in {src}, {elem} in {host_full} occurs at",
+                " {stats}.",
+            ),
+            S("{Host} and {elem}: the analyses in {src} show", " {stats}."),
+            S("Summary statistics for {sym} in {host_full}, from {src}:", " {stats}."),
+            S(
+                "How much {elem} is in {host}? In {src}, {sym} in {host_full} has",
+                " {stats}.",
+            ),
+            S("{cite} compiles {sym} in {host_full} with", " {stats}."),
+            S("Typical {elem} levels in {host_full}, according to {src}:", " {stats}."),
+        ],
+        "questions": [
+            S(
+                "Q: What is the median {elem} content of {host_full} in {src}?\nA:",
+                " {med} ({stats_short}).",
+            ),
+            S(
+                "How much {elem} is found in {host_full}, according to {src}?",
+                " {stats_cap}.",
+            ),
+            S(
+                "What range of {sym} concentrations does {src} report for {host_full}?",
+                " {stats_cap}.",
+            ),
+            S(
+                "Q: Give the {elem} statistics of {host_full} in {src}.\nA:",
+                " {stats_cap}.",
+            ),
+        ],
+    },
+    "modal_content": {
+        "statements": [
+            S("In {src}, the modal {mineral} content of {rock} has", " {stats}."),
+            S("Modal {mineral} in {rock}, from {src}, has", " {stats}."),
+            S("The proportion of {mineral} in {rock}, from {src}:", " {stats}."),
+            S("Across the {rock} samples in {src}, modal {mineral} has", " {stats}."),
+            S("Modal {mineral} in {rock}, according to {src}:", " {stats}."),
+            S(
+                "How much {mineral} is in {rock}? In {src}, its modal content has",
+                " {stats}.",
+            ),
+            S("{cite} reports the modal {mineral} of {rock} as", " {stats}."),
+            S(
+                "Summary statistics of modal {mineral} in {rock}, from {src}:",
+                " {stats}.",
+            ),
+            S("For {rock}, {src} gives a modal {mineral} content with", " {stats}."),
+            S("Typical modal {mineral} in {rock}, per {src}:", " {stats}."),
+        ],
+        "questions": [
+            S(
+                "Q: What is the median modal {mineral} content of {rock} in {src}?\nA:",
+                " {med} ({stats_short}).",
+            ),
+            S(
+                "How much {mineral} does {rock} contain, according to {src}?",
+                " {stats_cap}.",
+            ),
+            S(
+                "What modal {mineral} range does {src} report for {rock}?",
+                " {stats_cap}.",
+            ),
+            S(
+                "Q: Give the modal {mineral} statistics of {rock} from {src}.\nA:",
+                " {stats_cap}.",
+            ),
+        ],
+    },
+    "phase_composition": {
+        "statements": [
+            S(
+                "{method} analyses of {phase_desc} {rel} {mat} average",
+                " {comp}{tail}.",
+            ),
+            S(
+                "In {mat}, {phase_desc} analysed by {method} have a mean composition of",
+                " {comp}{tail}.",
+            ),
+            S(
+                "The mean {method} composition of {phase_desc} {rel} {mat} is",
+                " {comp}{tail}.",
+            ),
+            S(
+                "{Phase_desc} {rel} {mat}, as analysed by {cite}, average",
+                " {comp}{tail}.",
+            ),
+            S(
+                "Composition of {phase_desc} {rel} {mat}, by {method}:",
+                " {comp}{tail}.",
+            ),
+            S("{cite} reports {phase_desc} {rel} {mat} averaging", " {comp}{tail}."),
+            S(
+                "On average ({method}), {phase_desc} {rel} {mat} consist of",
+                " {comp}{tail}.",
+            ),
+            S(
+                "Averaged over their analyses, {phase_desc} {rel} {mat} contain",
+                " {comp}{tail}.",
+            ),
+            S("Mean {method} analysis of {phase_desc} {rel} {mat}:", " {comp}{tail}."),
+            S(
+                "In the study by {cite} of {mat}, the {phase_desc} average",
+                " {comp}{tail}.",
+            ),
+        ],
+        "questions": [
+            S(
+                "Q: What is the mean composition of {phase_desc} {rel} {mat}?\nA:",
+                " {comp}{tail}.",
+            ),
+            S(
+                "What do {method} analyses of {phase_desc} {rel} {mat} give on average?",
+                " {comp}{tail}.",
+            ),
+            S(
+                "Which components dominate {phase_desc} {rel} {mat}, and at what levels?",
+                " {comp}{tail}.",
+            ),
+            S(
+                "Q: Give the average {method} composition of {phase_desc} {rel} {mat}.\nA:",
+                " {comp}{tail}.",
+            ),
+        ],
+    },
     "pack_fact": {
         "statements": [
             S('In "{title}", the {key} is reported as', " {value}."),
@@ -1100,6 +1300,11 @@ PROBE_FRAMES: dict[str, Frame] = {
         " {reference}, {ref_desc}; {tol}.",
     ),
     "ice_bandlist": S("SSHADE card — {phase} ({desc}):", " {rng}{band}{temp}."),
+    "trace_content": S("{Elem} card — {host_full} ({src}):", " {stats}."),
+    "modal_content": S("Modal card — {mineral} in {rock} ({src}):", " {stats}."),
+    "phase_composition": S(
+        "Phase card — {phase_desc}, {mat} ({method}):", " {comp}{tail}."
+    ),
     "pack_fact": S('Pack card — "{title}" — {key}:', " {value}."),
 }
 
