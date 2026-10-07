@@ -843,6 +843,7 @@ def build_all(root: str):
     stats["rulings"] = apply_rulings(prelim, idx, os.path.join(root, "rulings.tsv"))
     st_po, paddle_review, p1_unparsed, resolved = apply_paddle_only_rulings(prelim, paddle_review, p1_unparsed, root)
     stats["paddle_only_rulings"], stats["_paddle_only_resolved"] = st_po, resolved
+    stats["added_line_flags"] = apply_added_line_flags(prelim, root)
     junk = [r for r in prelim if r.get("_not_a_line") is not None]
     prelim = [r for r in prelim if r.get("_not_a_line") is None]
     stats["not_a_line_removed"] = len(junk)
@@ -958,6 +959,9 @@ def apply_rulings(recs, idx, path):
     for ru in rules:
         st["rows"] += 1
         field = ru["fields_changed"].strip()
+        if field == "flag" and ru["line_id"].strip().startswith("M145-I"):
+            st["flags_deferred_to_added_lines"] = st.get("flags_deferred_to_added_lines", 0) + 1
+            continue        # an added line exists only after apply_paddle_only_rulings: apply_added_line_flags
         if field == "flag":
             # annotate a row: new_value = damaged_glyph | printed_out_of_order (no value is changed)
             cands = _ruling_targets(recs, ru)
@@ -1717,6 +1721,28 @@ def apply_paddle_only_rulings(recs, review, unparsed, root):
     st["lines_added"], st["ids_new"] = len(added), len(fresh)
     return (dict(st), [r for r in review if id(r) not in closed_review],
             [u for u in unparsed if id(u) not in closed_frag], resolved)
+
+
+def apply_added_line_flags(recs, root):
+    """Flag rulings for lines added from page readings (ids M145-I...), which apply_rulings defers because the
+    lines do not exist yet when it runs (p261 8348.98, M145-I00050: damaged print, 2026-10-07)."""
+    st = Counter()
+    by_id = {r["line_id"]: r for r in recs if str(r.get("line_id", "")).startswith("M145-I")}
+    for path in sorted(glob.glob(os.path.join(root, "rulings_batch_*.tsv"))):
+        with open(path, encoding="utf-8", newline="") as fh:
+            for ru in csv.DictReader(fh, delimiter="\t", quoting=csv.QUOTE_NONE):
+                if ru["fields_changed"].strip() != "flag" or not ru["line_id"].strip().startswith("M145-I"):
+                    continue
+                rec = by_id.get(ru["line_id"].strip())
+                if rec is None or rec["wavelength_A_air_printed"] != ru["wavelength_A"].strip() \
+                        or ru["new_value"] not in ROW_FLAGS:
+                    st["unmatched"] += 1
+                    continue
+                rec.setdefault("_extra_flags", [])
+                if ru["new_value"] not in rec["_extra_flags"]:
+                    rec["_extra_flags"].append(ru["new_value"])
+                st["applied"] += 1
+    return dict(st)
 
 
 def dedupe_lines(recs, idx):

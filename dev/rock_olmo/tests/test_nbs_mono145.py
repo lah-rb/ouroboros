@@ -944,3 +944,20 @@ def test_line_ids_are_permanent_when_the_parser_reads_one_more_row(tmp_path):
     second = {r["wavelength_A_air_printed"]: r["line_id"] for r in m.build_all(str(tmp_path))[0]}
     assert second["3933.66"] == "M145-000001" and second["3968.47"] == "M145-000002"
     assert second.get("3900.00") == "M145-000003"
+
+
+def test_a_flag_ruling_reaches_a_line_added_in_the_same_build(tmp_path):
+    recs = _unconfirmed_recs([1])
+    (tmp_path / "paddle_only_rulings_1.tsv").write_text(
+        PO_HDR + _po_row(item="paddle_only", pdf_page=1, panel=0, paddle_wavelength_A="4001.50", outcome="new_line",
+                         row_y_px300=101, intensity=11, wavelength_A="4001.50", spectrum="I", evidence_note="x"))
+    (tmp_path / "rulings.tsv").write_text(RULING_HDR)
+    (tmp_path / "rulings_batch_20.tsv").write_text(
+        RULING_HDR + "M145-I00001\t1\t4001.50\tflag\t\tdamaged_glyph\tconfirmed\tfinal\ts\tbroken type\n")
+    idx, _ = m.build_part2_index([])
+    st = m.apply_rulings(recs, idx, str(tmp_path / "rulings.tsv"))
+    assert st["unmatched"] == [] and st["flags_deferred_to_added_lines"] == 1
+    m.apply_paddle_only_rulings(recs, [], [], str(tmp_path))
+    assert m.apply_added_line_flags(recs, str(tmp_path)) == {"applied": 1}
+    m.finalize(recs, idx)
+    assert "damaged_glyph" in next(r for r in recs if r["line_id"] == "M145-I00001")["flags"]
