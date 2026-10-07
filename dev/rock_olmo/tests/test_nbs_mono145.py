@@ -946,7 +946,7 @@ def test_line_ids_are_permanent_when_the_parser_reads_one_more_row(tmp_path):
     assert second.get("3900.00") == "M145-000003"
 
 
-def test_a_flag_ruling_reaches_a_line_added_in_the_same_build(tmp_path):
+def test_a_ruling_reaches_a_line_added_in_the_same_build(tmp_path):
     recs = _unconfirmed_recs([1])
     (tmp_path / "paddle_only_rulings_1.tsv").write_text(
         PO_HDR + _po_row(item="paddle_only", pdf_page=1, panel=0, paddle_wavelength_A="4001.50", outcome="new_line",
@@ -956,8 +956,18 @@ def test_a_flag_ruling_reaches_a_line_added_in_the_same_build(tmp_path):
         RULING_HDR + "M145-I00001\t1\t4001.50\tflag\t\tdamaged_glyph\tconfirmed\tfinal\ts\tbroken type\n")
     idx, _ = m.build_part2_index([])
     st = m.apply_rulings(recs, idx, str(tmp_path / "rulings.tsv"))
-    assert st["unmatched"] == [] and st["flags_deferred_to_added_lines"] == 1
+    assert st["unmatched"] == [] and st["deferred_to_added_lines"] == 1
     m.apply_paddle_only_rulings(recs, [], [], str(tmp_path))
-    assert m.apply_added_line_flags(recs, str(tmp_path)) == {"applied": 1}
+    st2 = m.apply_rulings(recs, idx, str(tmp_path / "rulings.tsv"), only_added=True)
+    assert st2["unmatched"] == [] and st2["flags_added"] == 1
     m.finalize(recs, idx)
     assert "damaged_glyph" in next(r for r in recs if r["line_id"] == "M145-I00001")["flags"]
+
+
+def test_spectrum_printed_is_the_page_label_and_the_ocr_text_is_kept():
+    recs = []
+    for raw, stage in (("Il", "II"), ("I]", "II"), ("II", "II"), ("", m.UNCLASSIFIED), ("HoO", "HoO")):
+        recs.append({"spectrum_printed": raw, "ion_stage": stage})
+    assert m.canonical_spectrum_labels(recs) == 2
+    assert [r["spectrum_printed"] for r in recs] == ["II", "II", "II", "", "HoO"]
+    assert [r["spectrum_ocr"] for r in recs] == ["Il", "I]", "II", "", "HoO"]
