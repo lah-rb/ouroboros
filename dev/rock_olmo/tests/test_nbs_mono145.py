@@ -848,3 +848,49 @@ def test_spectrum_junk_on_an_image_confirmed_row():
     staged["spectrum_printed"], staged["_base_reasons"] = "A", []   # a raw read that is no spectrum ('{' maps to I)
     m._accept_page_blanks(staged)
     assert staged["spectrum_printed"] == "I" and staged["ion_stage"] == "I"
+
+
+def test_an_existing_line_ruling_fills_a_missing_row_position(tmp_path):
+    recs = _unconfirmed_recs([1, 1])
+    recs[0]["row_y_px300"], recs[1]["row_y_px300"] = 0, 777
+    (tmp_path / "paddle_only_rulings_1.tsv").write_text(
+        PO_HDR
+        + _po_row(item="paddle_only", pdf_page=1, panel=0, paddle_wavelength_A="4001.00", outcome="existing_line",
+                  line_id="M145-000001", row_y_px300=1234, evidence_note="same row")
+        + _po_row(item="paddle_only", pdf_page=1, panel=0, paddle_wavelength_A="4002.00", outcome="existing_line",
+                  line_id="M145-000002", row_y_px300=999, evidence_note="same row"))
+    rev = [dict(recs[0]), dict(recs[1])]          # stand-in review rows at those wavelengths
+    st, _, _, _ = m.apply_paddle_only_rulings(recs, rev, [], str(tmp_path))
+    assert recs[0]["row_y_px300"] == 1234 and recs[1]["row_y_px300"] == 777 and st["row_y_filled"] == 1
+
+
+def test_two_new_line_rulings_for_one_printed_row_collapse_to_one(tmp_path):
+    recs = _unconfirmed_recs([1, 1])
+    frag = {"element": "Calcium", "symbol": "Ca", "page": 1, "panel": 0, "y": 140, "raw": "4001.40 II"}
+    hdr = PO_HDR.rstrip("\n") + "\tfragment_y\n"
+    rows = (_po_row(item="fragment", pdf_page=1, panel=0, outcome="new_line", row_y_px300=140, wavelength_A="4001.40",
+                    spectrum="II", evidence_note="2nd component").rstrip("\n") + "\t140\n"
+            + _po_row(item="paddle_only", pdf_page=1, panel=0, paddle_wavelength_A="4001.40", outcome="new_line",
+                      row_y_px300=140, wavelength_A="4001.40", spectrum="II", evidence_note="same row").rstrip("\n") + "\t\n")
+    (tmp_path / "paddle_only_rulings_7.tsv").write_text(hdr + rows)
+    st, _, _, _ = m.apply_paddle_only_rulings(recs, [], [frag], str(tmp_path))
+    assert st["lines_added"] == 2
+    idx, _ = m.build_part2_index([])
+    new, removed = m.dedupe_lines(recs, idx)
+    assert [r["wavelength_A_air_printed"] for r in new].count("4001.40") == 1 and len(removed) == 1
+
+
+def test_added_line_ids_are_permanent_across_rounds(tmp_path):
+    def run(rows):
+        recs = _unconfirmed_recs([1, 1, 2])
+        (tmp_path / "paddle_only_rulings_1.tsv").write_text(PO_HDR + "".join(rows))
+        m.apply_paddle_only_rulings(recs, [], [], str(tmp_path))
+        return {r["wavelength_A_air_printed"]: r["line_id"] for r in recs if r["line_id"].startswith("M145-I")}
+    late = _po_row(item="paddle_only", pdf_page=2, panel=0, paddle_wavelength_A="4003.50", outcome="new_line",
+                   row_y_px300=150, intensity=3, wavelength_A="4003.50", spectrum="I", evidence_note="x")
+    early = _po_row(item="paddle_only", pdf_page=1, panel=0, paddle_wavelength_A="4001.50", outcome="new_line",
+                    row_y_px300=101, intensity=2, wavelength_A="4001.50", spectrum="I", evidence_note="x")
+    assert run([late]) == {"4003.50": "M145-I00001"}
+    # a later round adds a line on an EARLIER page: the published id does not move
+    assert run([late, early]) == {"4003.50": "M145-I00001", "4001.50": "M145-I00002"}
+    assert (tmp_path / "added_line_ids.tsv").read_text().count("M145-I") == 2

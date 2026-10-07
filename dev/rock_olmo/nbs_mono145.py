@@ -1543,7 +1543,7 @@ def _compatible(a, b) -> bool:
 
 def _keep_score(r):
     paddle_only = r.get("ocr_pass") == "paddle" and not r.get("ocr_row_alt")
-    return (bool(r.get("_image_ok")), r["validated"] == "yes", not paddle_only)
+    return (bool(r.get("_image_ok")), r.get("validated") == "yes", not paddle_only)   # new lines: not finalized yet
 
 
 PO_COLS = ["item", "pdf_page", "panel", "paddle_wavelength_A", "outcome", "line_id", "row_y_px300", "intensity",
@@ -1605,8 +1605,15 @@ def apply_paddle_only_rulings(recs, review, unparsed, root):
         st[outcome] += 1
         if outcome == "unreadable":
             continue
-        if outcome == "existing_line" and ru["line_id"].strip() not in known_ids:
-            st["existing_line_id_unknown"] += 1
+        lid = ru["line_id"].strip()
+        if outcome == "existing_line" and lid not in known_ids and not lid.startswith("M145-I"):
+            st["existing_line_id_unknown"] += 1      # (M145-I ids are assigned below, after this loop)
+        if outcome in ("existing_line", "part_of_line") and (ru.get("row_y_px300") or "").strip():
+            # paddle-adopted rows carry no position (y 0); the adjudicator located the printed row
+            tgt = next((r for r in recs if r.get("line_id") == ru["line_id"].strip()), None)   # new lines: no id yet
+            if tgt is not None and str(tgt.get("row_y_px300") or "0") in ("0", ""):
+                tgt["row_y_px300"] = int(float(ru["row_y_px300"]))
+                st["row_y_filled"] += 1
         if outcome == "new_line":
             sym = src.get("_symbol") if item != "fragment" else src.get("symbol")
             rec = _resolve_row({"int": ru["intensity"].strip() or None, "ch": ru["char_codes"].strip() or None,
@@ -1632,9 +1639,31 @@ def apply_paddle_only_rulings(recs, review, unparsed, root):
             added.append(rec)
         (closed_frag if item == "fragment" else closed_review).add(id(src))
         resolved.append({c: ru.get(c, "") for c in PO_COLS})
-    for n, rec in enumerate(sorted(added, key=lambda r: (r["_page"], r["panel"], r["_wl"])), 1):
-        rec["line_id"] = f"M145-I{n:05d}"
-    st["lines_added"] = len(added)
+    # ids are PERMANENT: added_line_ids.tsv maps (page, panel, printed wavelength) -> id, append-only, so a
+    # later round's additions never renumber an id already published (numbering by position did, 2026-10-07)
+    reg_path = os.path.join(root, "added_line_ids.tsv")
+    reg = {}
+    if os.path.exists(reg_path):
+        with open(reg_path, encoding="utf-8", newline="") as fh:
+            for row in csv.DictReader(fh, delimiter="\t"):
+                reg[(int(row["pdf_page"]), int(row["panel"]), row["wavelength_A"])] = row["line_id"]
+    nxt = 1 + max((int(v.rsplit("I", 1)[1]) for v in reg.values()), default=0)
+    fresh = []
+    for rec in sorted(added, key=lambda r: (r["_page"], r["panel"], r["_wl"])):
+        k = (rec["_page"], rec["panel"], rec["wavelength_A_air_printed"])
+        if k not in reg:
+            reg[k] = f"M145-I{nxt:05d}"
+            nxt += 1
+            fresh.append(k)
+        rec["line_id"] = reg[k]
+    if fresh:
+        new_file = not os.path.exists(reg_path)
+        with open(reg_path, "a", encoding="utf-8", newline="") as fh:
+            if new_file:
+                fh.write("line_id\tpdf_page\tpanel\twavelength_A\n")
+            for k in fresh:
+                fh.write(f"{reg[k]}\t{k[0]}\t{k[1]}\t{k[2]}\n")
+    st["lines_added"], st["ids_new"] = len(added), len(fresh)
     return (dict(st), [r for r in review if id(r) not in closed_review],
             [u for u in unparsed if id(u) not in closed_frag], resolved)
 
@@ -1661,14 +1690,14 @@ def dedupe_lines(recs, idx):
                 if j in drop or not _compatible(recs[i], recs[j]):
                     continue
                 a, b = recs[i], recs[j]
-                if a["validated"] == "yes" and b["validated"] == "yes" and not (a.get("_image_ok") or b.get("_image_ok")) \
+                if a.get("validated") == "yes" and b.get("validated") == "yes" and not (a.get("_image_ok") or b.get("_image_ok")) \
                         and not (a.get("ocr_pass") == "paddle" or b.get("ocr_pass") == "paddle"):
                     continue          # two independently validated tesseract rows: leave alone
                 keep, gone = (i, j) if _keep_score(a) >= _keep_score(b) else (j, i)
                 drop.add(gone)
                 removed.append({"kept_line_id": recs[keep]["line_id"], "dropped_line_id": recs[gone]["line_id"],
                                 "pdf_page": recs[keep]["pdf_page"], "wavelength_A": recs[keep]["wavelength_A_air_printed"],
-                                "kept_validated": recs[keep]["validated"], "dropped_validated": recs[gone]["validated"],
+                                "kept_validated": recs[keep].get("validated", ""), "dropped_validated": recs[gone].get("validated", ""),
                                 "dropped_ocr_row": recs[gone].get("ocr_row", ""), "kept_ocr_row": recs[keep].get("ocr_row", "")})
                 if gone == i:
                     break
