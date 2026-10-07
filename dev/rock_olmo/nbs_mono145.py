@@ -1,0 +1,790 @@
+"""NBS Monograph 145 (Meggers, Corliss & Scribner, 1975) -> intensity_lines.tsv.
+
+WHY. NIST ASD intensities are only comparable inside one species (see
+libs_layer.py). Monograph 145 prints ~39,000 lines of ~70 elements on ONE
+relative-radiant-power scale measured in a copper arc, so it is the only
+source here that ranks lines across elements. The authors caveat that scale:
+volatility and ease of excitation can shift it between elements, and the
+within-element error is 15-25 %.
+
+INPUT. The PDFs' own text layer is ~81 % right (scan OCR), so we re-OCR the
+embedded 300 ppi scan with tesseract (CPU, `--psm 6`, TSV output, see
+ocr/run_ocr.sh) and keep the raw output per page:
+    ocr/p1/NNNN.tsv   Part I (arranged by elements), PDF page NNNN
+    ocr/p2/NNNN.tsv   Part II (Table 2, all lines by wavelength)
+This module rebuilds EVERYTHING from ocr/ (+ source/ for hashes); it never
+re-runs OCR. stdlib only.
+
+LAYOUT (verified on the page images).
+  Part I  : two side-by-side panels per page, each Intensity+Character |
+            Wavelength (A, NORMAL AIR, 0.01 A) | Spectrum (I/II/III) |
+            Energy levels (lower - upper, vacuum cm-1; blank if unclassified).
+            Reading order: left panel top->bottom, then right panel.
+            One element per table; each element starts a new page with a title
+            block; a strong-line list may precede "<Name> - all observed lines".
+  Part II : three panels per page, Intensity+Character | Wavelength | Element
+            | Spectrum.
+  A 'd' (unresolved double) line prints its intensity once, before the first
+  component; the second component has a wavelength and NO intensity. A doubly
+  classified line prints its second level pair on the next row, alone.
+
+CHECKS (each its own column; never merged silently):
+  a  the Part I row joins to a Part II Table 2 row on element, spectrum,
+     wavelength (+-0.01 A) and identical intensity (both blank counts as equal).
+  b  energy levels: |(E_upper - E_lower) - 1e8/lambda_vac| <= 1 cm-1 (+ the
+     0.005 A wavelength-rounding allowance, <= 0.013 cm-1). lambda_vac comes
+     from the printed air wavelength with Edlen (1966) standard air:
+        (n-1)*1e8 = 8342.13 + 2406030/(130-s^2) + 15997/(38.9-s^2),
+        s = 1e4/lambda_vac[A]  (um^-1),  lambda_vac = n * lambda_air,
+     solved by fixed-point iteration. Rows with no printed levels get NA.
+     A row with two printed level pairs passes if either pair does.
+  c  the row parses cleanly: well-formed wavelength / intensity / character /
+     spectrum / levels AND it is on the longest non-decreasing wavelength
+     subsequence of its element's table (so one misread digit is isolated
+     instead of poisoning its neighbours).
+  validated = a AND (b is pass or NA) AND c.
+Rows that fail go to needs_review.tsv with the reason; fragments that look like
+data but yield no wavelength are listed there too (kind=unparsed). Nothing is
+dropped silently; build_summary.json carries every count.
+
+Run:  python nbs_mono145.py [--root ~/corpora/mineral-refs/nbs_mono145]
+"""
+from __future__ import annotations
+
+import argparse
+import bisect
+import csv
+import glob
+import hashlib
+import json
+import os
+import re
+from collections import Counter, defaultdict
+from difflib import get_close_matches
+
+ROOT_DEFAULT = os.path.expanduser("~/corpora/mineral-refs/nbs_mono145")
+
+# ---------------------------------------------------------------- elements
+_ELEMENTS = """H Hydrogen|He Helium|Li Lithium|Be Beryllium|B Boron|C Carbon|N Nitrogen|O Oxygen|F Fluorine|Ne Neon|
+Na Sodium|Mg Magnesium|Al Aluminum|Si Silicon|P Phosphorus|S Sulfur|Cl Chlorine|Ar Argon|K Potassium|Ca Calcium|
+Sc Scandium|Ti Titanium|V Vanadium|Cr Chromium|Mn Manganese|Fe Iron|Co Cobalt|Ni Nickel|Cu Copper|Zn Zinc|Ga Gallium|
+Ge Germanium|As Arsenic|Se Selenium|Br Bromine|Kr Krypton|Rb Rubidium|Sr Strontium|Y Yttrium|Zr Zirconium|
+Nb Niobium|Mo Molybdenum|Tc Technetium|Ru Ruthenium|Rh Rhodium|Pd Palladium|Ag Silver|Cd Cadmium|In Indium|Sn Tin|
+Sb Antimony|Te Tellurium|I Iodine|Xe Xenon|Cs Cesium|Ba Barium|La Lanthanum|Ce Cerium|Pr Praseodymium|Nd Neodymium|
+Pm Promethium|Sm Samarium|Eu Europium|Gd Gadolinium|Tb Terbium|Dy Dysprosium|Ho Holmium|Er Erbium|Tm Thulium|
+Yb Ytterbium|Lu Lutetium|Hf Hafnium|Ta Tantalum|W Tungsten|Re Rhenium|Os Osmium|Ir Iridium|Pt Platinum|Au Gold|
+Hg Mercury|Tl Thallium|Pb Lead|Bi Bismuth|Po Polonium|Ra Radium|Ac Actinium|Th Thorium|Pa Protactinium|U Uranium|
+Np Neptunium|Pu Plutonium|Am Americium|Cm Curium"""
+NAME2SYM: dict[str, str] = {}
+for _e in _ELEMENTS.replace("\n", "").split("|"):
+    _s, _n = _e.split()
+    NAME2SYM[_n.lower()] = _s
+SYMBOLS = set(NAME2SYM.values())
+# Part I OCR renders "Iridium"/"Iron" as "Tridium"/"Tron" (capital I -> T)
+NAME_FIXES = {"tridium": "iridium", "tron": "iron", "indlum": "indium"}
+
+
+def element_from_name(token: str):
+    """Return (name, symbol) for a (possibly OCR-damaged) element name token."""
+    t = re.sub(r"[^A-Za-z]", "", token).lower()
+    t = NAME_FIXES.get(t, t)
+    if t in NAME2SYM:
+        return t.capitalize(), NAME2SYM[t]
+    m = get_close_matches(t, list(NAME2SYM), n=1, cutoff=0.8)
+    if m:
+        return m[0].capitalize(), NAME2SYM[m[0]]
+    return None, None
+
+
+def element_symbol(token: str):
+    """Part II element column: 'Eu', "U'", 'u', 'Vv', 'WwW', 'Tbh' -> symbol or None.
+
+    The 'Vv'/'WwW'/'Yy' spellings are tesseract reading the capital + a stray
+    stroke; any rescue here is still gated by check (a), which also needs the
+    wavelength, intensity and spectrum to match.
+    """
+    t = re.sub(r"[^A-Za-z]", "", token)
+    if not t:
+        return None
+    cand = t[0].upper() + t[1:].lower()
+    if cand in SYMBOLS:
+        return cand
+    if len(set(t.lower())) == 1 and t[0].upper() in SYMBOLS:  # 'Vv', 'WwW', 'Yy'
+        return t[0].upper()
+    if len(t) == 3 and (t[:2].capitalize() in SYMBOLS) and t[2] in "hHkK":  # 'Tbh'
+        return t[:2].capitalize()
+    return None
+
+
+# ---------------------------------------------------------------- fields
+_ION_MAP = str.maketrans({c: "I" for c in "IiLl1|]!JjtTf[}{()/\\"})
+_BAND_RE = re.compile(r"^([A-Z][a-z]?)O$")
+
+
+def norm_spectrum(tok: str | None):
+    """OCR spectrum token -> 'I' | 'II' | 'III' | band head 'LuO' | None.
+
+    tesseract renders the Roman numerals as I, II, Il, I], 1], if, il ... and
+    sometimes prefixes a stray 'M'. Oxide band heads (LaO, TiO ...) are printed
+    in the Spectrum column in place of an ion stage.
+    """
+    if not tok:
+        return None
+    t = tok.strip()
+    if t in ("H", "n", "N", "u"):
+        return "II"
+    mb = _BAND_RE.match(t)
+    if mb and mb.group(1) in SYMBOLS:
+        return t
+    if len(t) > 1 and t[0] in "MN" and set(t[1:]) <= set("IiLl1|]!Jjf"):
+        t = t[1:]
+    t = t.translate(_ION_MAP)
+    return t if t in ("I", "II", "III") else None
+
+
+CHAR_OK = set("bcdhlsw")
+
+
+def norm_chars(ch: str | None):
+    """Character letters after the intensity -> (normalised, ok). I/i read for l."""
+    if not ch:
+        return "", True
+    c = ch.replace("I", "l").replace("i", "l").replace("o", "").replace("O", "")  # stray 'o' ('oh') is a speck
+    return c, all(x in CHAR_OK for x in c)
+
+
+_SEP = r"[^\d\s]{1,3}"
+_SPEC = r"[A-Za-z|\]\[!1{}()/\\]{1,5}"
+P1_ROW = re.compile(r"^(?P<head>.*?)(?<![\d.])(?P<wl>\d{4}\.\d\d)\b(?P<rest>.*)$")
+_PAIR = rf"(?P<lo>\d{{1,6}})(?:\s*{_SEP}\s*|\s+[17]\s+)(?P<hi>\d{{1,6}})"  # dash read as 7/1 too
+P1_REST = re.compile(rf"^[\s.,:;'`~]*(?P<spec>{_SPEC})?[\s.,:;'`~]*(?:{_PAIR})?\W*$")
+LEVELS_ONLY = re.compile(rf"^\W*{_PAIR}\W*$")
+P2_ROW = re.compile(
+    r"^(?P<head>.*?)(?<![\d.])(?P<wl>\d{4}\.\d\d)\s+(?P<el>[A-Za-z][A-Za-z'`.]{0,2})[\s_=~.:'`|-]*\s+"
+    r"(?P<spec>" + _SPEC + r")\W*$"
+)
+_HEAD_INT = re.compile(r"^\W*(\d{1,5})(?!\d)(.*)$")
+_LONE_L = re.compile(r"(?<![\w])[1|\]](?![\w])")
+PAGE_NUMBER = re.compile(r"^\W*\d{1,3}\W*$")
+
+
+def parse_head(head: str):
+    """Text left of the wavelength -> (intensity str|None, character letters str|None).
+
+    The intensity is the first number; the character code is the last letter run
+    after it. A lone '1' or '|' there is tesseract's reading of the letter 'l'.
+    """
+    mi = _HEAD_INT.match(head)
+    if not mi:
+        if re.fullmatch(r"\W*[lI|]{2}\W*", head):  # the intensity 11 read as 'll'
+            return "11", None
+        return None, None
+    tail = mi.group(2)
+    letters = re.findall(r"[A-Za-z]+", tail)
+    ch = letters[-1] if letters else ""
+    if not ch and _LONE_L.search(tail):
+        ch = "l"
+    return mi.group(1), (ch or None)
+
+
+_DEC_SPACE = re.compile(r"(\d{4})\s*\.\s*(\d\d)\b")
+
+
+_DIGIT_FIXES = (
+    (re.compile(r"(?<=\d)[\]\[|!]"), "1"),      # '4799.9]' '912]'  (the digit 1 read as a bracket)
+    (re.compile(r"[$§](?=\d)"), "5"),             # '$157.43'
+    (re.compile(r"\+(?=\d)"), "4"),               # '+1761' (the digit 4 read as a plus)
+    (re.compile(r"(?<=\d)O(?=\d|\b)|\bO(?=\d)"), "0"),
+)
+
+
+def clean_row_text(text: str) -> str:
+    """Undo systematic tesseract slips before parsing: split decimal points
+    ('4053 .96'), and bracket/dollar glyphs read for the digits 1 and 5. Each
+    rescued row is still held to checks a, b and c."""
+    text = _DEC_SPACE.sub(r"\1.\2", text.strip())
+    for rx, rep in _DIGIT_FIXES:
+        text = rx.sub(rep, text)
+    return text
+
+
+def parse_part1_row(text: str):
+    """One Part I row string -> dict, or None if it has no wavelength.
+
+    Keys: int, ch, wl, spec_raw, lo, hi (strings/None), rest_ok (bool).
+    A row that is only a level pair returns {'levels_only': (lo, hi)}.
+    """
+    text = clean_row_text(text)
+    m = LEVELS_ONLY.match(text)
+    if m:
+        return {"levels_only": (int(m["lo"]), int(m["hi"]))}
+    m = P1_ROW.match(text)
+    if not m:
+        return None
+    rest = m["rest"]
+    r = P1_REST.match(rest)
+    iv, ch = parse_head(m["head"])
+    d = {"int": iv, "ch": ch, "wl": m["wl"], "rest_ok": bool(r), "rest": rest.strip(),
+         "spec_raw": None, "lo": None, "hi": None}
+    if r:
+        d["spec_raw"], d["lo"], d["hi"] = r["spec"], r["lo"], r["hi"]
+    return d
+
+
+def parse_part2_row(text: str):
+    m = P2_ROW.match(clean_row_text(text))
+    if not m:
+        return None
+    iv, ch = parse_head(m["head"])
+    return {"int": iv, "ch": ch, "wl": m["wl"], "el": m["el"], "spec_raw": m["spec"]}
+
+
+# ---------------------------------------------------------------- physics
+def edlen_n_minus_1(sigma_um: float) -> float:
+    s2 = sigma_um * sigma_um
+    return (8342.13 + 2406030.0 / (130.0 - s2) + 15997.0 / (38.9 - s2)) * 1e-8
+
+
+def air_to_vac(wl_air_A: float) -> float:
+    """Edlen (1966) standard air -> vacuum wavelength in Angstrom."""
+    wv = wl_air_A
+    for _ in range(6):
+        wv = wl_air_A * (1.0 + edlen_n_minus_1(1e4 / wv))  # sigma in um^-1 = 1e4/lambda[A]
+    return wv
+
+
+def level_residual(wl_air: float, lo: int, hi: int) -> float:
+    """(E_hi - E_lo) - 1e8/lambda_vac, in cm-1."""
+    return (hi - lo) - 1e8 / air_to_vac(wl_air)
+
+
+def level_ok(wl_air: float, lo: int, hi: int) -> bool:
+    tol = 1.0 + 0.005 * 1e8 / (wl_air * wl_air)
+    return abs(level_residual(wl_air, lo, hi)) <= tol
+
+
+def lnds_members(values: list[float]) -> set[int]:
+    """Indices of one longest non-decreasing subsequence (patience, O(n log n))."""
+    tails: list[float] = []
+    tidx: list[int] = []
+    prev = [-1] * len(values)
+    for i, v in enumerate(values):
+        k = bisect.bisect_right(tails, v)
+        if k == len(tails):
+            tails.append(v)
+            tidx.append(i)
+        else:
+            tails[k] = v
+            tidx[k] = i
+        prev[i] = tidx[k - 1] if k else -1
+    out: set[int] = set()
+    i = tidx[-1] if tidx else -1
+    while i >= 0:
+        out.add(i)
+        i = prev[i]
+    return out
+
+
+# ---------------------------------------------------------------- TSV pages
+def read_tsv_words(path: str):
+    words = []
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        rd = csv.reader(fh, delimiter="\t", quoting=csv.QUOTE_NONE)
+        next(rd, None)
+        for r in rd:
+            if len(r) < 12 or r[0] != "5" or not r[11].strip():
+                continue
+            left, top, w, h = (int(x) for x in r[6:10])
+            words.append({"line": (int(r[2]), int(r[3]), int(r[4])), "left": left, "top": top, "w": w, "h": h,
+                          "conf": float(r[10]), "text": r[11].strip(),
+                          "xc": left + w / 2.0, "yc": top + h / 2.0})
+    return words
+
+
+def page_width(words):
+    return max((w["left"] + w["w"] for w in words), default=1)
+
+
+def cluster_rows(words, gap=18.0):
+    """Cluster words (one panel) into rows by vertical centre; returns [(y, text)]."""
+    rows, cur, cy = [], [], None
+    for w in sorted(words, key=lambda w: (w["yc"], w["left"])):
+        if cur and abs(w["yc"] - cy) > gap:
+            rows.append(cur)
+            cur = []
+        cur.append(w)
+        cy = sum(x["yc"] for x in cur) / len(cur)
+    if cur:
+        rows.append(cur)
+    out = []
+    for r in rows:
+        r.sort(key=lambda w: w["left"])
+        out.append((sum(x["yc"] for x in r) / len(r), " ".join(x["text"] for x in r)))
+    return out
+
+
+def split_panels(words, fractions, width):
+    edges = [f * width for f in fractions]
+    panels = [[] for _ in range(len(edges) + 1)]
+    for w in words:
+        panels[bisect.bisect_right(edges, w["xc"])].append(w)
+    return panels
+
+
+HEADER_RE = re.compile(r"observed\s*lines|all\s*observed", re.I)
+DATA_LIKE = re.compile(r"\d{3,}")
+P1_PANELS = (0.5,)
+P2_PANELS = (0.355, 0.66)
+
+
+def header_info(words):
+    """(y, name_token) of the '<Name> - all observed lines' header, else None."""
+    lines = defaultdict(list)
+    for w in words:
+        lines[w["line"]].append(w)
+    for key, ws in sorted(lines.items(), key=lambda kv: min(w["top"] for w in kv[1])):
+        ws.sort(key=lambda w: w["left"])
+        txt = " ".join(w["text"] for w in ws)
+        mo = re.match(r"\W*Observed\s+lines?\s+of\s+(\w+)", txt, re.I)  # tables of 1-2 lines (carbon)
+        if mo:
+            return min(w["yc"] for w in ws), mo.group(1)
+        if HEADER_RE.search(txt) and not re.search(r"\d", txt[:30]):
+            first = re.split(r"[—–\-\s]+", txt.strip())[0]
+            return min(w["yc"] for w in ws), first
+    return None
+
+
+def has_title(words):
+    txt = " ".join(w["text"] for w in words)
+    return bool(re.search(r"Normal\s+state", txt)) and bool(re.search(r"Z\s*[=:]", txt))
+
+
+# ---------------------------------------------------------------- Part I / II scan
+SPARSE_SUFFIX = "_sparse"   # ocr/p1_sparse = tesseract --psm 11, same render, recovers rows psm 6 drops
+MERGE_TOL_PX = 14           # same panel + vertical centres this close = the same printed row
+
+
+def _page_rows(words, width, fractions, ymin):
+    body = [w for w in words if w["yc"] > ymin]
+    out = []
+    for pi, panel in enumerate(split_panels(body, fractions, width)):
+        for y, text in cluster_rows(panel):
+            out.append((pi, y, text))
+    return out
+
+
+def merge_passes(primary, extra, tol=MERGE_TOL_PX):
+    """Align row clusters of two OCR passes of the SAME render by (panel, y).
+
+    Returns [{'panel', 'y', 'texts': [primary_text, extra_text]}] in reading order;
+    a row only one pass saw has one text.
+    """
+    out = [{"panel": p, "y": y, "texts": [t]} for p, y, t in primary]
+    for p, y, t in extra:
+        best = None
+        for c in out:
+            if c["panel"] == p and abs(c["y"] - y) <= tol and len(c["texts"]) == 1:
+                if best is None or abs(c["y"] - y) < abs(best["y"] - y):
+                    best = c
+        if best is not None:
+            best["texts"].append(t)
+        else:
+            out.append({"panel": p, "y": y, "texts": [t]})
+    out.sort(key=lambda c: (c["panel"], c["y"]))
+    return out
+
+
+def scan_part1(ocr_dir: str):
+    """Walk Part I pages in order -> row clusters (reading order) with 1-2 OCR texts each.
+
+    The element comes from the '<Name> - all observed lines' header of the psm-6 pass;
+    the psm-11 pass (if present) only contributes row texts at the same coordinates.
+    """
+    state = None  # (name, symbol) while inside a main table
+    clusters = []
+    for path in sorted(glob.glob(os.path.join(ocr_dir, "p1", "*.tsv"))):
+        pg = int(os.path.basename(path)[:4])
+        words = read_tsv_words(path)
+        if not words:
+            continue
+        if has_title(words):
+            state = None
+        hdr = header_info(words)
+        if state is None and not hdr:
+            continue
+        ymin = -1.0
+        if hdr:
+            ymin = hdr[0]
+            name, sym = element_from_name(hdr[1])
+            if sym:
+                state = (name, sym)
+            elif state is None:  # new element whose name OCR could not resolve: keep the raw token
+                state = (hdr[1], None)
+            # else: damaged header on a continuation page -> stay with the current element
+        if state is None:
+            continue
+        width = page_width(words)
+        rows_a = _page_rows(words, width, P1_PANELS, ymin + 20)
+        sp = os.path.join(ocr_dir, "p1" + SPARSE_SUFFIX, os.path.basename(path))
+        rows_b = _page_rows(read_tsv_words(sp), width, P1_PANELS, ymin + 20) if os.path.exists(sp) else []
+        for c in merge_passes(rows_a, rows_b):
+            c.update(element=state[0], symbol=state[1], page=pg)
+            clusters.append(c)
+    return clusters
+
+
+def scan_part2(ocr_dir: str):
+    """Part II Table 2 rows from both OCR passes (from the first page headed 'Table 2')."""
+    rows, unparsed = [], []
+    start = None
+    for path in sorted(glob.glob(os.path.join(ocr_dir, "p2", "*.tsv"))):
+        words = read_tsv_words(path)
+        first = " ".join(w["text"] for w in sorted(words, key=lambda w: (w["top"] // 40, w["left"]))[:6])
+        if re.match(r"\W*table\s*2\b", first, re.I):
+            start = int(os.path.basename(path)[:4])
+            break
+    if start is None:
+        return rows, unparsed
+    for suffix in ("", SPARSE_SUFFIX):
+        for path in sorted(glob.glob(os.path.join(ocr_dir, "p2" + suffix, "*.tsv"))):
+            pg = int(os.path.basename(path)[:4])
+            if pg <= start:
+                continue
+            words = read_tsv_words(path)
+            if not words:
+                continue
+            width = page_width(words)
+            for pi, y, text in _page_rows(words, width, P2_PANELS, 260):
+                p = parse_part2_row(text)
+                if p is None:
+                    if DATA_LIKE.search(text) and not PAGE_NUMBER.match(text):
+                        unparsed.append({"page": pg, "panel": pi, "raw": text, "pass": suffix or "psm6"})
+                    continue
+                p.update(page=pg, panel=pi, y=round(y), raw=text, **{"pass": suffix or "psm6"})
+                rows.append(p)
+    return rows, unparsed
+
+
+# ---------------------------------------------------------------- build
+# Part II prints Scandium's 'Sc' as 'Se' (Selenium, only 5 lines in the whole book) so
+# 'Se' rows are also indexed as 'Sc'; the join still needs wavelength+intensity+spectrum.
+ELEMENT_OCR_ALIASES = {"Se": ("Sc",)}
+
+
+def build_part2_index(rows):
+    idx = defaultdict(list)
+    n_ok = 0
+    for r in rows:
+        sym = element_symbol(r["el"])
+        spec = norm_spectrum(r["spec_raw"])
+        if not sym or not spec:
+            continue
+        n_ok += 1
+        iv = int(r["int"]) if r["int"] else None
+        idx[(sym, spec)].append((float(r["wl"]), iv))
+        for alias in ELEMENT_OCR_ALIASES.get(sym, ()):
+            idx[(alias, spec)].append((float(r["wl"]), iv))
+    for v in idx.values():
+        v.sort(key=lambda t: t[0])
+    return idx, n_ok
+
+
+def part2_join(idx, sym, spec, wl, iv):
+    """True if a Part II row of this element/spectrum is within 0.01 A with the same intensity."""
+    lst = idx.get((sym, spec))
+    if not lst:
+        return False
+    keys = [x[0] for x in lst]
+    i = bisect.bisect_left(keys, wl - 0.0101)
+    while i < len(lst) and lst[i][0] <= wl + 0.0101:
+        if lst[i][1] == iv:
+            return True
+        i += 1
+    return False
+
+
+LOW_YIELD_SHARE = 0.60
+OUT_COLS = ["line_id", "element", "symbol", "ion_stage", "spectrum_printed", "wavelength_A_air_printed",
+            "wavelength_nm_air", "wavelength_A_vac", "intensity_printed", "intensity_value", "char_codes",
+            "e_lower_cm1", "e_upper_cm1", "e2_lower_cm1", "e2_upper_cm1", "b_residual_cm1",
+            "check_a_part2_join", "check_b_levels", "check_c_parse", "validated", "reasons", "ocr_repair",
+            "pdf_page", "panel", "row_y_px300", "ocr_pass", "ocr_row", "ocr_row_alt"]
+
+
+def _resolve_row(r):
+    reasons = []
+    iv = int(r["int"]) if r["int"] else None
+    chars, ch_ok = norm_chars(r["ch"])
+    if not ch_ok:
+        reasons.append("bad_char_code")
+    spec = norm_spectrum(r["spec_raw"])
+    if spec is None:
+        reasons.append("bad_spectrum")
+    if not r["rest_ok"]:
+        reasons.append("rest_unparsed")
+    lo = int(r["lo"]) if r["lo"] else ""
+    hi = int(r["hi"]) if r["hi"] else ""
+    if lo != "" and hi != "" and not (hi > lo):
+        reasons.append("levels_not_ordered")
+    wl = float(r["wl"])
+    if not (1000.0 <= wl <= 12000.0):
+        reasons.append("wl_range")
+    if iv is not None and not (1 <= iv <= 90000):
+        reasons.append("intensity_range")
+    if r["symbol"] is None:
+        reasons.append("unknown_element")
+    return {"element": r["element"], "symbol": r["symbol"] or "", "_symbol": r["symbol"], "ion_stage": spec or "",
+            "spectrum_printed": r["spec_raw"] or "", "wavelength_A_air_printed": r["wl"], "_wl": wl, "_int": iv,
+            "intensity_printed": r["int"] or "", "char_codes": chars, "e_lower_cm1": lo, "e_upper_cm1": hi,
+            "e2_lower_cm1": "", "e2_upper_cm1": "", "pdf_page": r["page"], "panel": r["panel"],
+            "row_y_px300": r["y"], "ocr_row": r["raw"], "_page": r["page"], "_reasons": reasons, "_spec": spec}
+
+
+# ---------------------------------------------------------------- repair by check (b)
+_CONFUSED = {"1": "47", "4": "19", "7": "12", "2": "7", "3": "85", "5": "683", "6": "580", "8": "3569", "0": "689",
+             "9": "408"}
+
+
+def _digit_variants(num: str):
+    """All single-digit substitutions of a digit string with plausible OCR confusions."""
+    for i, c in enumerate(num):
+        for r in _CONFUSED.get(c, ""):
+            yield num[:i] + r + num[i + 1:]
+
+
+NEAR_MISS_CM1 = 5.0   # residuals up to this are genuine data slop; repair only bigger ones
+
+
+def try_repair(rec) -> bool:
+    """Fix ONE misread digit in wavelength / lower / upper level when that is the
+    unique single-digit change making check (b) pass.
+
+    Check (b) is independent evidence: a wrong substitution would have to land
+    within ~1 cm-1 of 1e8/lambda_vac by accident. Checks (a) and (c) still apply
+    afterwards. Only rows with exactly one printed level pair are considered.
+    """
+    lo, hi = rec["e_lower_cm1"], rec["e_upper_cm1"]
+    if lo == "" or hi == "" or rec["e2_lower_cm1"] != "":
+        return False
+    wl_s = rec["wavelength_A_air_printed"]
+    if hi > lo and abs(level_residual(rec["_wl"], lo, hi)) <= NEAR_MISS_CM1:
+        return False   # a near miss (rounding / improved wavelength), not a misread digit: leave it alone
+    hits = []
+    ip, fp = wl_s.split(".")
+    for v in _digit_variants(ip + fp):
+        w = float(v[:-2] + "." + v[-2:])
+        if hi > lo and level_ok(w, lo, hi):
+            hits.append(("wl", f"{v[:-2]}.{v[-2:]}", lo, hi))
+    for v in _digit_variants(str(lo)):
+        if hi > int(v) and level_ok(rec["_wl"], int(v), hi):
+            hits.append(("lo", wl_s, int(v), hi))
+    for v in _digit_variants(str(hi)):
+        if int(v) > lo and level_ok(rec["_wl"], lo, int(v)):
+            hits.append(("hi", wl_s, lo, int(v)))
+    if len(hits) != 1:
+        return False
+    what, wl_new, lo_new, hi_new = hits[0]
+    rec["ocr_repair"] = {"wl": f"wl {wl_s}->{wl_new}", "lo": f"E_lower {lo}->{lo_new}",
+                         "hi": f"E_upper {hi}->{hi_new}"}[what]
+    rec["wavelength_A_air_printed"], rec["_wl"] = wl_new, float(wl_new)
+    rec["e_lower_cm1"], rec["e_upper_cm1"] = lo_new, hi_new
+    rec["_reasons"] = [x for x in rec["_reasons"] if x not in ("levels_not_ordered", "wl_range")]
+    if not (1000.0 <= rec["_wl"] <= 12000.0):
+        rec["_reasons"].append("wl_range")
+    return True
+
+
+def _finish(rec, p2_idx):
+    wl, iv = rec["_wl"], rec["_int"]
+    rec["wavelength_nm_air"] = f"{wl / 10:.3f}"
+    rec["wavelength_A_vac"] = f"{air_to_vac(wl):.3f}"
+    rec["intensity_value"] = "" if iv is None else iv
+    # a missing intensity is legal only for the 2nd component of a 'd' double; judged vs previous in build order
+    # (handled by caller via _prev_d); here: flag, relaxed in build_all.
+    if iv is None and not rec.get("_second_component_ok"):
+        rec["_reasons"].append("no_intensity")
+    # (a)
+    a = bool(rec["_spec"]) and bool(rec["_symbol"]) and part2_join(p2_idx, rec["_symbol"], rec["_spec"], wl, iv)
+    rec["check_a_part2_join"] = "pass" if a else "fail"
+    # (b)
+    pairs = []
+    if rec["e_lower_cm1"] != "" and rec["e_upper_cm1"] != "":
+        pairs.append((rec["e_lower_cm1"], rec["e_upper_cm1"]))
+    if rec["e2_lower_cm1"] != "":
+        pairs.append((rec["e2_lower_cm1"], rec["e2_upper_cm1"]))
+    if pairs:
+        res = [level_residual(wl, lo, hi) for lo, hi in pairs]
+        best = min(res, key=abs)
+        rec["b_residual_cm1"] = f"{best:.2f}"
+        b = any(level_ok(wl, lo, hi) for lo, hi in pairs)
+        rec["check_b_levels"] = "pass" if b else "fail"
+    else:
+        rec["b_residual_cm1"] = ""
+        rec["check_b_levels"] = "NA"
+    # (c)
+    c = not rec["_reasons"]
+    rec["check_c_parse"] = "pass" if c else "fail"
+    rec["validated"] = "yes" if (a and rec["check_b_levels"] != "fail" and c) else "no"
+    reasons = list(rec["_reasons"])
+    if not a:
+        reasons.append("no_part2_match")
+    if rec["check_b_levels"] == "fail":
+        reasons.append("levels_inconsistent")
+    rec["reasons"] = ",".join(reasons)
+
+
+def mark_second_components(recs):
+    """A blank-intensity row directly after a 'd' row (same element) is the 2nd component."""
+    for i, rec in enumerate(recs):
+        if rec["_int"] is None and i > 0:
+            p = recs[i - 1]
+            if p["element"] == rec["element"] and "d" in p["char_codes"] and 0 < rec["_wl"] - p["_wl"] < 1.0:
+                rec["_second_component_ok"] = True
+
+
+def _local_score(rec, p2_idx):
+    """(all three local checks pass, #checks passing) for choosing between the two OCR reads.
+
+    Neighbour-dependent evidence (wavelength order) is NOT used here, so choosing
+    a read cannot hide an ordering error; every final flag is recomputed in _finish.
+    """
+    wl, iv = rec["_wl"], rec["_int"]
+    a = bool(rec["_spec"]) and bool(rec["_symbol"]) and part2_join(p2_idx, rec["_symbol"], rec["_spec"], wl, iv)
+    lo, hi = rec["e_lower_cm1"], rec["e_upper_cm1"]
+    b = None if (lo == "" or hi == "") else (hi > lo and level_ok(wl, lo, hi))
+    c = not rec["_reasons"]
+    n = int(a) + int(b is not False) + int(c)
+    return (a and c and b is not False, n)
+
+
+def build_all(root: str):
+    ocr = os.path.join(root, "ocr")
+    clusters = scan_part1(ocr)
+    p2_rows, p2_unparsed = scan_part2(ocr)
+    idx, p2_ok = build_part2_index(p2_rows)
+    prelim, p1_unparsed, furniture = [], [], 0
+    n_two_reads = n_alt_won = 0
+    for c in clusters:
+        info = {"element": c["element"], "symbol": c["symbol"], "page": c["page"], "panel": c["panel"],
+                "y": round(c["y"])}
+        reads = []
+        for k, text in enumerate(c["texts"]):
+            p = parse_part1_row(text)
+            if p is not None:
+                p.update(info, raw=text)
+            reads.append((k, text, p))
+        lines = [(k, t, p) for k, t, p in reads if p is not None and "wl" in p]
+        if lines:
+            recs = []
+            for k, t, p in lines:
+                rec = _resolve_row(p)
+                try_repair(rec)
+                rec["ocr_pass"] = "psm6" if k == 0 else "psm11"
+                rec["ocr_row_alt"] = next((tt for kk, tt, _ in reads if kk != k), "")
+                recs.append((_local_score(rec, idx), -k, rec))
+            n_two_reads += len(c["texts"]) == 2
+            best = max(recs, key=lambda r: (r[0], r[1]))
+            n_alt_won += best[2]["ocr_pass"] == "psm11" and len(c["texts"]) == 2
+            prelim.append(best[2])
+            continue
+        lv = [p for _, _, p in reads if p is not None and "levels_only" in p]
+        if lv:
+            if prelim and prelim[-1]["_page"] == c["page"] and prelim[-1]["e2_lower_cm1"] == "":
+                prelim[-1]["e2_lower_cm1"], prelim[-1]["e2_upper_cm1"] = lv[0]["levels_only"]
+            continue
+        data = [t for _, t, _ in reads if DATA_LIKE.search(t) and not PAGE_NUMBER.match(t)]
+        if data:
+            p1_unparsed.append({"element": c["element"], "symbol": c["symbol"], "page": c["page"],
+                                "panel": c["panel"], "y": round(c["y"]), "raw": " || ".join(data)})
+        else:
+            furniture += 1
+    n_repaired = sum(1 for r in prelim if r.get("ocr_repair"))
+    mark_second_components(prelim)
+    by_el = defaultdict(list)
+    for i, rec in enumerate(prelim):
+        by_el[(rec["element"], rec["_symbol"])].append(i)
+    for idxs in by_el.values():
+        wls = [prelim[i]["_wl"] for i in idxs]
+        mem = lnds_members(wls)
+        for k, i in enumerate(idxs):
+            if k not in mem:
+                prelim[i]["_reasons"].append("wl_out_of_order")
+    for rec in prelim:
+        _finish(rec, idx)
+    for n, rec in enumerate(prelim, 1):
+        rec["line_id"] = f"M145-{n:06d}"
+    stats = {"clusters_with_two_reads": n_two_reads, "clusters_where_psm11_read_won": n_alt_won}
+    return prelim, p1_unparsed, furniture, p2_rows, p2_unparsed, p2_ok, n_repaired, stats
+
+
+def write_tsv(path, cols, rows):
+    tmp = path + ".tmp"
+    with open(tmp, "w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh, delimiter="\t", lineterminator="\n", quoting=csv.QUOTE_NONE, escapechar="\\")
+        w.writerow(cols)
+        for r in rows:
+            w.writerow([str(r.get(c, "")).replace("\t", " ") for c in cols])
+    os.replace(tmp, path)
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for b in iter(lambda: fh.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--root", default=ROOT_DEFAULT)
+    a = ap.parse_args(argv)
+    root = a.root
+    recs, unparsed, furniture, p2_rows, p2_unparsed, p2_ok, n_repaired, stats = build_all(root)
+    write_tsv(os.path.join(root, "intensity_lines.tsv"), OUT_COLS, recs)
+    review = [dict(r, kind="line") for r in recs if r["validated"] != "yes"]
+    for u in unparsed:
+        review.append({"kind": "unparsed", "element": u["element"], "symbol": u["symbol"] or "", "pdf_page": u["page"],
+                       "panel": u["panel"], "row_y_px300": u["y"], "ocr_row": u["raw"], "reasons": "no_wavelength_found",
+                       "validated": "no"})
+    write_tsv(os.path.join(root, "needs_review.tsv"), ["kind"] + OUT_COLS, review)
+    write_tsv(os.path.join(root, "part2_lines.tsv"), ["pdf_page", "panel", "pass", "int", "ch", "wl", "el", "spec_raw", "raw"],
+              p2_rows)
+    # pages whose validated share is low: the candidates for a GPU/vision re-read later
+    pg = defaultdict(lambda: [0, 0, set()])
+    for r in recs:
+        pg[r["pdf_page"]][0] += 1
+        pg[r["pdf_page"]][1] += r["validated"] == "yes"
+        pg[r["pdf_page"]][2].add(r["symbol"])
+    low = [{"pdf_page": p, "elements": ",".join(sorted(v[2])), "lines": v[0], "validated": v[1],
+            "validated_share": f"{v[1] / v[0]:.2f}"} for p, v in sorted(pg.items())
+           if v[0] >= 8 and v[1] / v[0] < LOW_YIELD_SHARE]
+    write_tsv(os.path.join(root, "low_yield_pages.tsv"),
+              ["pdf_page", "elements", "lines", "validated", "validated_share"], low)
+    n = len(recs)
+    ctr = Counter()
+    for r in recs:
+        ctr["validated"] += r["validated"] == "yes"
+        ctr["a_pass"] += r["check_a_part2_join"] == "pass"
+        ctr["b_pass"] += r["check_b_levels"] == "pass"
+        ctr["b_fail"] += r["check_b_levels"] == "fail"
+        ctr["b_na"] += r["check_b_levels"] == "NA"
+        ctr["c_pass"] += r["check_c_parse"] == "pass"
+        for reason in r["reasons"].split(","):
+            if reason:
+                ctr["reason:" + reason] += 1
+    per_el = Counter(r["symbol"] or r["element"] for r in recs)
+    per_el_val = Counter(r["symbol"] or r["element"] for r in recs if r["validated"] == "yes")
+    summary = {"part1_lines": n, "unparsed_fragments": len(unparsed), "furniture_rows_ignored": furniture,
+               "part2_rows_parsed": len(p2_rows), "part2_rows_usable_for_join": p2_ok,
+               "part2_unparsed_fragments": len(p2_unparsed), "rows_repaired_by_check_b": n_repaired, **stats, "low_yield_pages": len(low), "counts": dict(ctr),
+               "per_element": {k: [per_el[k], per_el_val[k]] for k in sorted(per_el)},
+               "source_sha256": {os.path.basename(p): sha256(p)
+                                 for p in sorted(glob.glob(os.path.join(root, "source", "*.pdf")))}}
+    with open(os.path.join(root, "build_summary.json"), "w") as fh:
+        json.dump(summary, fh, indent=1)
+    print(json.dumps({k: v for k, v in summary.items() if k != "per_element"}, indent=1))
+
+
+if __name__ == "__main__":
+    main()

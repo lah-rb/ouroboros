@@ -1,0 +1,189 @@
+"""Tests for nbs_mono145 on literal snippets of real tesseract output (NBS Monograph 145)."""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+import nbs_mono145 as m  # noqa: E402
+
+
+# ---- row parsing (strings copied from ocr/p1 and ocr/p2) -------------------
+def test_part1_row_with_char_and_levels():
+    p = m.parse_part1_row("75 h 3505.30 II 1669 — 30189")
+    assert (p["int"], p["ch"], p["wl"], p["spec_raw"], p["lo"], p["hi"]) == ("75", "h", "3505.30", "II", "1669", "30189")
+
+
+def test_part1_row_ocr_junk_between_int_and_wavelength():
+    p = m.parse_part1_row("1400 ] 3891.78 Il 20262 - 45949")
+    assert p["int"] == "1400" and p["wl"] == "3891.78" and p["lo"] == "20262"
+    assert m.norm_spectrum(p["spec_raw"]) == "II"
+
+
+def test_part1_second_component_has_no_intensity():
+    p = m.parse_part1_row("2269.22 I 112 -— 44166")
+    assert p["int"] is None and p["wl"] == "2269.22" and (p["lo"], p["hi"]) == ("112", "44166")
+
+
+def test_part1_levels_only_row_is_second_pair():
+    assert m.parse_part1_row("112 — 38929") == {"levels_only": (112, 38929)}
+
+
+def test_part1_unclassified_line_has_no_levels():
+    p = m.parse_part1_row("85 3543.85 II")
+    assert p["lo"] is None and p["rest_ok"]
+
+
+def test_part1_garbage_row_is_none():
+    assert m.parse_part1_row("aio ae oa I OSES == BUS") is None
+
+
+def test_part1_five_digit_intensity_with_cw():
+    p = m.parse_part1_row("30000 cw 3971.96 II 1669 — 26838")
+    assert p["int"] == "30000" and p["ch"] == "cw"
+    assert m.norm_chars(p["ch"]) == ("cw", True)
+    assert m.norm_chars("x")[1] is False
+
+
+def test_part2_rows():
+    p = m.parse_part2_row("280 3396.58 Eu II")
+    assert (p["int"], p["wl"], p["el"], p["spec_raw"]) == ("280", "3396.58", "Eu", "II")
+    p = m.parse_part2_row("550 c 3397.21 Bi I")
+    assert p["ch"] == "c" and p["el"] == "Bi"
+    p = m.parse_part2_row("3397.32 Gd I")  # second component of a 'd' double
+    assert p["int"] is None and p["el"] == "Gd"
+    assert m.parse_part2_row("5600 3396.82 Rh") is None
+
+
+def test_spectrum_and_element_normalisation():
+    assert [m.norm_spectrum(t) for t in ("I", "II", "III", "Il", "I]", "1]", "ll", "H", "XX", None)] == \
+        ["I", "II", "III", "II", "II", "II", "II", "II", None, None]
+    assert m.element_from_name("Tridium") == ("Iridium", "Ir")
+    assert m.element_from_name("Tron") == ("Iron", "Fe")
+    assert m.element_symbol("U'") == "U" and m.element_symbol("Eu") == "Eu" and m.element_symbol("Qq") is None
+
+
+# ---- physics ---------------------------------------------------------------
+def test_air_to_vacuum_edlen():
+    assert abs(m.air_to_vac(5889.95) - 5891.58) < 0.01   # Na D2: air 5889.95 -> vac 5891.58
+    assert abs(m.air_to_vac(3933.66) - 3934.77) < 0.01   # Ca II K
+
+
+def test_level_consistency_ca_ii_k():
+    # Ca II K: 4s 2S1/2 (0) -> 4p 2P3/2 (25414.4 cm-1); printed 0 - 25414
+    assert abs(m.level_residual(3933.66, 0, 25414)) < 0.6
+    assert m.level_ok(3933.66, 0, 25414)
+    assert not m.level_ok(3933.66, 0, 25420)
+
+
+def test_lnds_isolates_one_misread():
+    v = [3000.1, 3001.2, 1002.3, 3003.4, 3004.5]  # '3' -> '1' misread
+    assert m.lnds_members(v) == {0, 1, 3, 4}
+    assert m.lnds_members([]) == set()
+
+
+# ---- end-to-end on a synthetic OCR tree -------------------------------------
+def _tsv(words):
+    hdr = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+    out = [hdr]
+    for (line, left, top, text) in words:
+        out.append(f"5\t1\t1\t1\t{line}\t1\t{left}\t{top}\t90\t30\t90.0\t{text}\n")
+    return "".join(out)
+
+
+def _row(line, top, left_cells):
+    return [(line, x, top, t) for x, t in left_cells]
+
+
+def test_build_all_validates_matching_row_and_flags_bad_ones(tmp_path):
+    root = tmp_path
+    (root / "ocr" / "p1").mkdir(parents=True)
+    (root / "ocr" / "p2").mkdir(parents=True)
+    (root / "source").mkdir()
+    title = [(1, 200, 100, "Calcium"), (2, 200, 200, "Ca,"), (2, 400, 200, "Z"), (2, 480, 200, "="),
+             (3, 200, 300, "Normal"), (3, 400, 300, "state"), (4, 200, 400, "Calcium—all"),
+             (4, 600, 400, "observed"), (4, 900, 400, "lines"), (9, 2400, 3000, "x")]
+    (root / "ocr" / "p1" / "0001.tsv").write_text(_tsv(title))
+    page = [(1, 300, 100, "Calcium—all"), (1, 700, 100, "observed"), (1, 1000, 100, "lines"),
+            (9, 2400, 3000, "x")]
+    page += _row(2, 300, [(200, "9000"), (450, "3933.66"), (700, "II"), (900, "0"), (1000, "—"), (1100, "25414")])
+    page += _row(3, 360, [(200, "300"), (450, "3968.47"), (700, "II"), (900, "0"), (1000, "—"), (1100, "25192")])
+    page += _row(4, 420, [(200, "50"), (450, "3009.99"), (700, "I")])        # out of order -> c fail
+    page += _row(5, 480, [(200, "20"), (450, "4226.73"), (700, "I"), (900, "0"), (1000, "—"), (1100, "23652")])
+    page += _row(6, 540, [(200, "7"), (450, "4302.53"), (700, "I")])          # absent from Part II -> a fail
+    (root / "ocr" / "p1" / "0002.tsv").write_text(_tsv(page))
+    (root / "ocr" / "p2" / "0001.tsv").write_text(_tsv([(1, 300, 100, "Table"), (1, 450, 100, "2."),
+                                                         (9, 2400, 3000, "x")]))
+    p2 = [(9, 2400, 3000, "x")]
+    p2 += _row(2, 400, [(100, "9000"), (300, "3933.66"), (500, "Ca"), (650, "II")])
+    p2 += _row(3, 460, [(100, "300"), (300, "3968.47"), (500, "Ca"), (650, "II")])
+    p2 += _row(4, 520, [(100, "20"), (300, "4226.73"), (500, "Ca"), (650, "I")])
+    (root / "ocr" / "p2" / "0002.tsv").write_text(_tsv(p2))
+
+    recs, unparsed, _fur, p2_rows, _p2u, p2_ok, _nrep, _st = m.build_all(str(root))
+    by = {r["wavelength_A_air_printed"]: r for r in recs}
+    assert len(recs) == 5 and p2_ok == 3
+    k = by["3933.66"]
+    assert k["symbol"] == "Ca" and k["ion_stage"] == "II" and k["validated"] == "yes"
+    assert k["check_a_part2_join"] == "pass" and k["check_b_levels"] == "pass"
+    assert by["4226.73"]["validated"] == "yes"
+    assert by["3009.99"]["check_c_parse"] == "fail" and "wl_out_of_order" in by["3009.99"]["reasons"]
+    assert by["4302.53"]["check_a_part2_join"] == "fail" and by["4302.53"]["check_b_levels"] == "NA"
+    assert by["4302.53"]["validated"] == "no"
+
+
+def test_digit_slips_are_undone_before_parsing():
+    assert m.clean_row_text("80 4799.9] I 19648 — 40476") == "80 4799.91 I 19648 — 40476"
+    assert m.clean_row_text("180 $157.43 II") == "180 5157.43 II"
+    assert m.clean_row_text("410 2358. 16 Ir I") == "410 2358.16 Ir I"
+    p = m.parse_part1_row("42000 3933.66 II 0 7 25414")  # the dash read as a lone '7'
+    assert (p["lo"], p["hi"]) == ("0", "25414")
+
+
+def test_head_parsing_letters_and_lone_l():
+    assert m.parse_head("130~—s hl ") == ("130", "hl")
+    assert m.parse_head("10 1 ") == ("10", "l")       # lone '1' = the letter l
+    assert m.parse_head("1400 ] ") == ("1400", "l")
+    assert m.parse_head("ll ") == ("11", None)        # the intensity 11 read as 'll'
+    assert m.parse_head("Ys) h ") == (None, None)
+
+
+def test_band_head_spectrum():
+    assert m.norm_spectrum("LuO") == "LuO" and m.norm_spectrum("XyO") is None
+    assert m.parse_part2_row("65 b 4654.03 Lu LuO")["spec_raw"] == "LuO"
+    assert m.element_symbol("Vv") == "V" and m.element_symbol("WwW") == "W" and m.element_symbol("Tbh") == "Tb"
+
+
+def test_repair_changes_one_digit_only_when_levels_confirm_it():
+    # Ca II K misread 3933.66 -> 8933.66 ; levels 0 - 25414 pin it back
+    rec = m._resolve_row({"int": "9000", "ch": None, "wl": "8933.66", "rest_ok": True, "spec_raw": "II",
+                          "lo": "0", "hi": "25414", "element": "Calcium", "symbol": "Ca", "page": 1,
+                          "panel": 0, "y": 1, "raw": "x"})
+    assert m.try_repair(rec) and rec["wavelength_A_air_printed"] == "3933.66" and "wl 8933.66->3933.66" in rec["ocr_repair"]
+    # a row whose levels are right is untouched
+    ok = m._resolve_row({"int": "9", "ch": None, "wl": "3933.66", "rest_ok": True, "spec_raw": "II", "lo": "0",
+                         "hi": "25414", "element": "Calcium", "symbol": "Ca", "page": 1, "panel": 0, "y": 1,
+                         "raw": "x"})
+    assert not m.try_repair(ok)
+
+
+def test_merge_passes_aligns_by_panel_and_y():
+    a = [(0, 100.0, "75 3505.30 II"), (1, 100.0, "9 4000.00 I")]
+    b = [(0, 108.0, "75 3505.30 II"), (0, 400.0, "20 5000.00 I")]
+    out = m.merge_passes(a, b)
+    assert [len(c["texts"]) for c in out] == [2, 1, 1] and out[1]["texts"] == ["20 5000.00 I"]
+
+
+def test_scandium_is_indexed_under_se_alias():
+    idx, n = m.build_part2_index([{"int": "4000", "ch": None, "wl": "3590.48", "el": "Se", "spec_raw": "I]"}])
+    # spectrum 'I]' is the Roman numeral II
+    assert m.part2_join(idx, "Sc", "II", 3590.48, 4000) and m.part2_join(idx, "Se", "II", 3590.49, 4000)
+    assert not m.part2_join(idx, "Sc", "II", 3590.48, 4001)
+
+
+def test_main_writes_outputs(tmp_path):
+    (tmp_path / "ocr" / "p1").mkdir(parents=True)
+    (tmp_path / "ocr" / "p2").mkdir(parents=True)
+    (tmp_path / "source").mkdir()
+    m.main(["--root", str(tmp_path)])
+    for f in ("intensity_lines.tsv", "needs_review.tsv", "part2_lines.tsv", "build_summary.json"):
+        assert (tmp_path / f).exists()
