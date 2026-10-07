@@ -163,6 +163,9 @@ P2_ROW = re.compile(
     r"^(?P<head>.*?)(?<![\d.])(?P<wl>\d{4}\.\d\d)\s+(?P<el>[A-Za-z][A-Za-z'`.]{0,2})[\s_=~.:'`|-]*\s+"
     r"(?P<spec>" + _SPEC + r")\W*$"
 )
+P2_ROW_NOSPEC = re.compile(
+    r"^(?P<head>.*?)(?<![\d.])(?P<wl>\d{4}\.\d\d)\s+(?P<el>[A-Za-z][A-Za-z'`.]{0,2})\W*$"
+)
 _HEAD_INT = re.compile(r"^\W*(\d{1,5})(?!\d)(.*)$")
 _LONE_L = re.compile(r"(?<![\w])[1|\]](?![\w])")
 PAGE_NUMBER = re.compile(r"^\W*\d{1,3}\W*$")
@@ -232,9 +235,14 @@ def parse_part1_row(text: str):
 
 
 def parse_part2_row(text: str):
-    m = P2_ROW.match(clean_row_text(text))
+    text = clean_row_text(text)
+    m = P2_ROW.match(text)
     if not m:
-        return None
+        m = P2_ROW_NOSPEC.match(text)       # the page prints no spectrum for this line
+        if not m or element_symbol(m["el"]) is None:
+            return None
+        iv, ch = parse_head(m["head"])
+        return {"int": iv, "ch": ch, "wl": m["wl"], "el": m["el"], "spec_raw": None}
     iv, ch = parse_head(m["head"])
     return {"int": iv, "ch": ch, "wl": m["wl"], "el": m["el"], "spec_raw": m["spec"]}
 
@@ -489,22 +497,40 @@ def scan_part2(ocr_dir: str):
 ELEMENT_OCR_ALIASES = {"Se": ("Sc",)}
 
 
+UNCLASSIFIED = "unclassified"     # the page prints no spectrum for the line
+
+
 def build_part2_index(rows):
     idx = defaultdict(list)
     n_ok = 0
     for r in rows:
         sym = element_symbol(r["el"])
-        spec = norm_spectrum(r["spec_raw"])
-        if not sym or not spec:
+        if not sym:
+            continue
+        spec = norm_spectrum(r["spec_raw"]) if r["spec_raw"] else UNCLASSIFIED
+        if not spec:
             continue
         n_ok += 1
         iv = int(r["int"]) if r["int"] else None
-        idx[(sym, spec)].append((float(r["wl"]), iv))
-        for alias in ELEMENT_OCR_ALIASES.get(sym, ()):
-            idx[(alias, spec)].append((float(r["wl"]), iv))
+        for sy in (sym,) + tuple(ELEMENT_OCR_ALIASES.get(sym, ())):
+            idx[(sy, spec)].append((float(r["wl"]), iv))
+            idx[("*", sy)].append((float(r["wl"]), iv, spec))      # every reading of this element, for twin lookups
     for v in idx.values():
         v.sort(key=lambda t: t[0])
     return idx, n_ok
+
+
+def part2_twins(idx, sym, wl, iv):
+    """Spectra of the Part II rows that are the same printed line (element, +-0.01 A, same intensity)."""
+    lst = idx.get(("*", sym), [])
+    keys = [x[0] for x in lst]
+    i = bisect.bisect_left(keys, wl - 0.0101)
+    out = []
+    while i < len(lst) and lst[i][0] <= wl + 0.0101:
+        if lst[i][1] == iv:
+            out.append(lst[i][2])
+        i += 1
+    return out
 
 
 def part2_join(idx, sym, spec, wl, iv):
@@ -525,7 +551,7 @@ LOW_YIELD_SHARE = 0.60
 OUT_COLS = ["line_id", "element", "symbol", "ion_stage", "spectrum_printed", "wavelength_A_air_printed",
             "wavelength_nm_air", "wavelength_A_vac", "intensity_printed", "intensity_value", "char_codes",
             "e_lower_cm1", "e_upper_cm1", "e2_lower_cm1", "e2_upper_cm1", "b_residual_cm1",
-            "check_a_part2_join", "check_d_two_engine", "check_b_levels", "check_c_parse", "validated", "reasons", "ocr_repair", "ruling",
+            "check_a_part2_join", "check_d_two_engine", "check_b_levels", "check_c_parse", "validated", "reasons", "flags", "intensity_note", "prev_row_has_d", "ocr_repair", "ruling",
             "pdf_page", "panel", "row_y_px300", "ocr_pass", "ocr_row", "ocr_row_alt", "paddle_row"]
 
 
@@ -619,7 +645,7 @@ def _finish(rec, p2_idx):
     rec["intensity_value"] = "" if iv is None else iv
     # a missing intensity is legal only for the 2nd component of a 'd' double; judged vs previous in build order
     # (handled by caller via _prev_d); here: flag, relaxed in build_all.
-    if iv is None and not rec.get("_second_component_ok"):
+    if iv is None and not (rec.get("_second_component_ok") or rec.get("_blank_int_ok")):
         rec["_reasons"].append("no_intensity")
     # (a)
     a = bool(rec["_spec"]) and bool(rec["_symbol"]) and part2_join(p2_idx, rec["_symbol"], rec["_spec"], wl, iv)
@@ -646,16 +672,33 @@ def _finish(rec, p2_idx):
     # (c)
     c = not rec["_reasons"]
     rec["check_c_parse"] = "pass" if c else "fail"
-    rec["validated"] = "yes" if ((a or d) and rec["check_b_levels"] != "fail" and c) else "no"
+    flags = []
+    # printed levels that disagree with the printed wavelength, but a and d (Part II and a second engine) confirm
+    # that the page really carries these numbers: a faithful transcription of an inconsistent source line
+    src_incons = rec["check_b_levels"] == "fail" and a and d and c
+    if src_incons:
+        flags.append("source_levels_inconsistent")
+    if rec.get("_blank_spec"):
+        flags.append("ion_stage_unclassified")
+    if rec.get("_blank_int_ok"):
+        flags.append("intensity_blank_three_reads")
+    rec["flags"] = ";".join(flags)
+    img = bool(rec.get("_image_ok"))     # a human read the page image (rulings_batch_N.tsv 'confirmed' / corrections)
+    if img:
+        flags.append("image_confirmed")
+    if rec.get("_image_unreadable"):
+        flags.append("image_unreadable")
+    rec["flags"] = ";".join(flags)
+    rec["validated"] = "yes" if ((a or d or img) and (rec["check_b_levels"] != "fail" or src_incons) and c) else "no"
     reasons = list(rec["_reasons"])
-    if not a and not d:
+    if not a and not d and not img:
         reasons.append("no_part2_match")
     if rec.get("_contested") and rec["validated"] == "yes":
         # tesseract's read validated, but paddle read intensity / wavelength / ion stage differently and its
         # own read passes b and c: neither is trusted until someone looks at the page
         rec["validated"] = "contested"
         reasons.append("contested")
-    if rec["check_b_levels"] == "fail":
+    if rec["check_b_levels"] == "fail" and not src_incons:
         reasons.append("levels_inconsistent")
     rec["reasons"] = ",".join(reasons)
 
@@ -716,8 +759,14 @@ def build_all(root: str):
             continue
         lv = [p for _, _, p in reads if p is not None and "levels_only" in p]
         if lv:
-            if prelim and prelim[-1]["_page"] == c["page"] and prelim[-1]["e2_lower_cm1"] == "":
+            # a second level pair belongs to the row above ONLY if that row printed a first pair; a lone
+            # level fragment under a row without levels (Dy p82 4176.60, Ho p135 7593.64) is not its levels
+            if (prelim and prelim[-1]["_page"] == c["page"] and prelim[-1]["e2_lower_cm1"] == ""
+                    and prelim[-1]["e_lower_cm1"] != ""):
                 prelim[-1]["e2_lower_cm1"], prelim[-1]["e2_upper_cm1"] = lv[0]["levels_only"]
+            else:
+                p1_unparsed.append({"element": c["element"], "symbol": c["symbol"], "page": c["page"],
+                                    "panel": c["panel"], "y": round(c["y"]), "raw": " || ".join(c["texts"])})
             continue
         data = [t for _, t, _ in reads if DATA_LIKE.search(t) and not PAGE_NUMBER.match(t)]
         if data:
@@ -738,6 +787,8 @@ def build_all(root: str):
     for n, rec in enumerate(prelim, 1):
         rec["line_id"] = f"M145-{n:06d}"
     stats = {"clusters_with_two_reads": n_two_reads, "clusters_where_psm11_read_won": n_alt_won}
+    stats["blank_rules"] = settle_blanks(prelim, idx)
+    finalize(prelim, idx)
     stats["rulings"] = apply_rulings(prelim, idx, os.path.join(root, "rulings.tsv"))
     return prelim, p1_unparsed, furniture, p2_rows, p2_unparsed, p2_ok, n_repaired, stats, paddle, paddle_review
 
@@ -747,7 +798,7 @@ RULING_FIELDS = {"char_codes", "intensity", "ion_stage", "wavelength_A", "e_lowe
 
 
 def apply_rulings(recs, idx, path):
-    """Apply rulings.tsv LAST, so the build stays rerunnable.
+    """Apply rulings.tsv (and every rulings_batch_N.tsv next to it) LAST, so the build stays rerunnable.
 
     Each row names a line (pdf_page + printed wavelength, line_id as a tie-break, the old value as
     a final guard) and ONE field to change to the value read off the page image. Rows with
@@ -755,18 +806,54 @@ def apply_rulings(recs, idx, path):
     a ruled line stays validated=yes only if it still passes the join (a), level check (b) and
     parse check (c); otherwise it is marked validated=ruled (the ruling is kept, the checks cannot
     confirm it, e.g. because Part II's own OCR carries the old misread).
+
+    Batch files (rulings_batch_N.tsv, written by the image adjudicators) use the same schema plus two
+    decisions: 'confirmed' (fields '-': the page prints exactly the current record) and 'unreadable'
+    (the page cannot be read: the row stays unvalidated, flagged image_unreadable). In a batch file a
+    human reading of the page stands in for check a/d: a confirmed or corrected row validates if it
+    passes b and c (flag image_confirmed).
     """
     settled = []
-    st = {"rows": 0, "decisions_only": 0, "contests_settled_tesseract": 0, "applied": 0, "unmatched": [], "ruled_still_validated": 0,
-          "ruled_not_confirmed": 0}
-    if not os.path.exists(path):
+    st = {"rows": 0, "decisions_only": 0, "contests_settled_tesseract": 0, "applied": 0, "unmatched": [],
+          "ruled_still_validated": 0, "ruled_not_confirmed": 0, "image_confirmed": 0, "image_unreadable": 0,
+          "batch_files": 0}
+    paths = [(path, False)] if os.path.exists(path) else []
+    base = os.path.dirname(path)
+    for bp in sorted(glob.glob(os.path.join(base, "rulings_batch_*.tsv"))):
+        paths.append((bp, True))
+        st["batch_files"] += 1
+    rules = []
+    for p, batch in paths:
+        with open(p, encoding="utf-8", newline="") as fh:
+            for ru in csv.DictReader(fh, delimiter="\t", quoting=csv.QUOTE_NONE):
+                ru["_batch"] = batch
+                rules.append(ru)
+    if not rules:
         return st
-    with open(path, encoding="utf-8", newline="") as fh:
-        rules = list(csv.DictReader(fh, delimiter="\t", quoting=csv.QUOTE_NONE))
+    rules.sort(key=lambda ru: ru["fields_changed"].strip() == "wavelength_A")   # wavelength last: it is the lookup key
     touched = []
     for ru in rules:
         st["rows"] += 1
         field = ru["fields_changed"].strip()
+        if field in ("", "-") and ru["decision"].strip() in ("confirmed", "unreadable") or (
+                field in ("", "-") and ru["_batch"] and ru["decision"].strip() in ("tesseract", "paddle")):
+            cands = [r for r in recs if str(r["pdf_page"]) == ru["pdf_page"].strip()
+                     and r["wavelength_A_air_printed"] == ru["wavelength_A"].strip()]
+            if len(cands) > 1:
+                cands = [r for r in cands if r.get("line_id") == ru["line_id"]] or cands
+            if len(cands) != 1:
+                st["unmatched"].append(ru["line_id"])
+                continue
+            if ru["decision"].strip() == "unreadable":
+                cands[0]["_image_unreadable"] = True
+                st["image_unreadable"] += 1
+            else:
+                cands[0]["_image_ok"] = True
+                cands[0]["_contested"] = False
+                st["image_confirmed"] += 1
+            cands[0]["ruling"] = (cands[0].get("ruling", "") + f"; {ru['decision']} (page image)").lstrip("; ")
+            settled.append(cands[0])
+            continue
         if field in ("", "-"):
             st["decisions_only"] += 1
             if ru["decision"].strip() == "tesseract":      # the page supports tesseract's read: settle a contest
@@ -794,6 +881,8 @@ def apply_rulings(recs, idx, path):
         rec = cands[0]
         _set_field(rec, field, ru["new_value"])
         rec["_contested"] = False                      # a human reading of the page supersedes the contest
+        if ru["_batch"] and ru["decision"].strip() in ("paddle", "neither", "tesseract"):
+            rec["_image_ok"] = True                    # adjudicated corrections stand in for a/d (see docstring)
         if rec.get("_prec") is not None:
             rec["_d"] = _agree(rec, rec["_prec"])      # does paddle now agree with the corrected read?
         note = f"{field}: {ru['old_value'] or '(blank)'} -> {ru['new_value'] or '(blank)'} ({ru['decision']}; page image)"
@@ -853,6 +942,51 @@ def finalize(prelim, idx):
                 prelim[i]["_reasons"].append("wl_out_of_order")
     for rec in prelim:
         _finish(rec, idx)
+    for i, rec in enumerate(prelim):
+        shared = rec["_int"] is None and (rec.get("_second_component_ok") or rec.get("_blank_int_ok"))
+        rec["intensity_note"] = "intensity_shared_with_previous" if shared else ""
+        if shared and i > 0 and prelim[i - 1]["element"] == rec["element"]:
+            rec["prev_row_has_d"] = "yes" if "d" in prelim[i - 1]["char_codes"] else "no"
+        else:
+            rec["prev_row_has_d"] = ""
+
+
+def settle_blanks(recs, idx):
+    """Rules 1-2: accept a blank spectrum / a blank intensity only when INDEPENDENT reads all show the blank.
+
+    * blank ion stage -> ion_stage 'unclassified': tesseract and paddle both read the spectrum blank, neither
+      shows levels, they agree on intensity and wavelength, the tesseract row is otherwise clean, and every Part II
+      twin (where one exists) has a blank spectrum too. A dropped glyph cannot satisfy that.
+    * blank intensity -> 'intensity_shared_with_previous' (the book prints a double line's intensity once, before
+      its first wavelength): tesseract, paddle AND a Part II twin all read the intensity blank. The number is
+      never invented; a column records whether the row above carries the 'd' code.
+    """
+    st = {"blank_spectrum_accepted": 0, "blank_intensity_accepted": 0}
+    for rec in recs:
+        prec = rec.get("_prec")
+        if prec is None or rec.get("ocr_pass") == "paddle" or not rec["_symbol"]:
+            continue
+        same_line = (abs(rec["_wl"] - prec["_wl"]) <= 0.0101 and rec["_int"] == prec["_int"] and
+                     (rec["e_lower_cm1"], rec["e_upper_cm1"]) == (prec["e_lower_cm1"], prec["e_upper_cm1"]))
+        if (rec["_spec"] is None and rec["spectrum_printed"] == "" and prec["spectrum_printed"] == ""
+                and prec["_spec"] is None and same_line and rec["e_lower_cm1"] == "" and rec["e2_lower_cm1"] == ""
+                and "rest_unparsed" not in rec["_base_reasons"]):
+            twins = part2_twins(idx, rec["_symbol"], rec["_wl"], rec["_int"])
+            if all(t == UNCLASSIFIED for t in twins):
+                rec["_spec"] = prec["_spec"] = UNCLASSIFIED
+                rec["_d"] = _agree(rec, prec)           # blank == blank now counts as agreement
+                rec["ion_stage"] = UNCLASSIFIED
+                rec["_blank_spec"] = True
+                rec["_base_reasons"][:] = [x for x in rec["_base_reasons"] if x != "bad_spectrum"]
+                st["blank_spectrum_accepted"] += 1
+        if (rec["_int"] is None and rec["_spec"] is not None and prec["_int"] is None and prec["_spec"] == rec["_spec"]
+                and same_line and UNCLASSIFIED is not None):
+            twins = part2_twins(idx, rec["_symbol"], rec["_wl"], None)
+            if rec["_spec"] in twins:
+                rec["_blank_int_ok"] = True
+                rec["_base_reasons"][:] = [x for x in rec["_base_reasons"] if x != "no_intensity"]
+                st["blank_intensity_accepted"] += 1
+    return st
 
 
 def _page_stats(recs):
@@ -1198,6 +1332,154 @@ def merge_paddle(prelim, idx, paddle_dir):
     return new, out, review
 
 
+# ---------------------------------------------------------------- worklists for the image adjudicators
+WORK_COLS = ["line_id", "pdf_page", "panel", "row_y_px300", "printed_wavelength_A", "tesseract_read", "paddle_read",
+             "part2_read", "fields_uncertain", "element", "current_record", "reasons"]
+
+
+def _fields_of(p):
+    if not p or "wl" not in p:
+        return None
+    return {"intensity": p["int"] or "", "wavelength": p["wl"], "ion_stage": norm_spectrum(p["spec_raw"]) or (p["spec_raw"] or ""),
+            "levels": f"{p['lo']}-{p['hi']}" if p["lo"] else ""}
+
+
+def _read_text(rec):
+    """(tesseract read, paddle read) text of a record."""
+    if rec.get("ocr_pass") == "paddle":
+        return rec.get("ocr_row_alt", ""), rec.get("ocr_row", "")
+    return rec.get("ocr_row", ""), rec.get("paddle_row", "")
+
+
+def uncertain_fields(rec, p2_by_el):
+    """Fields on which the independent reads do not all agree, or that only one read covers."""
+    t_txt, p_txt = _read_text(rec)
+    reads = {"tesseract": _fields_of(parse_part1_row(clean_row_text(t_txt))) if t_txt else None,
+             "paddle": _fields_of(parse_part1_row(clean_row_text(p_txt))) if p_txt else None}
+    twins = [r for r in p2_by_el.get(rec["_symbol"], []) if abs(float(r["wl"]) - rec["_wl"]) <= 0.0201]
+    out = []
+    for f in ("intensity", "wavelength", "ion_stage", "levels"):
+        vals = []
+        for src, d in reads.items():
+            if d is not None:
+                vals.append(d[f] if f != "wavelength" else f"{float(d[f]):.2f}")
+        if f != "levels":
+            for r in twins:
+                if f == "intensity":
+                    vals.append(r["int"] or "")
+                elif f == "ion_stage":
+                    vals.append(norm_spectrum(r["spec_raw"]) if r["spec_raw"] else UNCLASSIFIED)
+                else:
+                    vals.append(f"{float(r['wl']):.2f}")
+        if len(vals) < 2 or len(set(vals)) > 1:
+            out.append(f)
+    return out
+
+
+def part2_reads(rec, p2_by_el):
+    reads = []
+    for r in p2_by_el.get(rec["_symbol"], []):
+        if abs(float(r["wl"]) - rec["_wl"]) <= 0.0201:
+            reads.append(f"{r['int'] or ''} {r['ch'] or ''} {r['wl']} {r['el']} {r['spec_raw'] or ''}".replace("  ", " ").strip())
+    return " | ".join(dict.fromkeys(reads))
+
+
+def repair_candidates(rec, prev_wl, next_wl):
+    """Single-digit substitutions of the printed wavelength that restore table order (prev <= w <= next) and,
+    where levels are printed, make check b pass. Every candidate is listed."""
+    wl_s = rec["wavelength_A_air_printed"]
+    ip, fp = wl_s.split(".")
+    digits = ip + fp
+    lo, hi = rec["e_lower_cm1"], rec["e_upper_cm1"]
+    out = []
+    for i, c in enumerate(digits):
+        for r in "0123456789":
+            if r == c:
+                continue
+            v = digits[:i] + r + digits[i + 1:]
+            w = float(v[:-2] + "." + v[-2:])
+            if prev_wl is not None and w < prev_wl - 1e-9:
+                continue
+            if next_wl is not None and w > next_wl + 1e-9:
+                continue
+            if lo != "" and hi != "" and not (hi > lo and level_ok(w, lo, hi)):
+                continue
+            out.append(f"{v[:-2]}.{v[-2:]}")
+    return sorted(set(out), key=float)
+
+
+def write_worklists(root, recs, p2_rows):
+    """adjudicate_unconfirmed.tsv, adjudicate_order.tsv and three combined slices by page."""
+    p2_by_el = defaultdict(list)
+    for r in p2_rows:
+        sym = element_symbol(r["el"])
+        if sym:
+            for sy in (sym,) + tuple(ELEMENT_OCR_ALIASES.get(sym, ())):
+                p2_by_el[sy].append(r)
+    by_el = defaultdict(list)
+    for i, r in enumerate(recs):
+        by_el[(r["element"], r["_symbol"])].append(i)
+    prev_next = {}
+    for idxs in by_el.values():
+        mem = lnds_members([recs[i]["_wl"] for i in idxs])
+        okpos = sorted(mem)
+        for k, i in enumerate(idxs):
+            if k in mem:
+                continue
+            pv = max((p for p in okpos if p < k), default=None)
+            nx = min((p for p in okpos if p > k), default=None)
+            prev_next[id(recs[i])] = (recs[idxs[pv]]["_wl"] if pv is not None else None,
+                                      recs[idxs[nx]]["_wl"] if nx is not None else None)
+
+    def row(rec, kind):
+        t_txt, p_txt = _read_text(rec)
+        d = {"line_id": rec["line_id"], "pdf_page": rec["pdf_page"], "panel": rec["panel"],
+             "row_y_px300": rec["row_y_px300"], "printed_wavelength_A": rec["wavelength_A_air_printed"],
+             "tesseract_read": t_txt, "paddle_read": p_txt, "part2_read": part2_reads(rec, p2_by_el),
+             "fields_uncertain": ",".join(uncertain_fields(rec, p2_by_el)), "element": rec["element"],
+             "current_record": " ".join(str(x) for x in (rec["intensity_printed"], rec["char_codes"],
+                                                         rec["wavelength_A_air_printed"], rec["ion_stage"],
+                                                         rec["e_lower_cm1"], rec["e_upper_cm1"]) if x != ""),
+             "reasons": rec["reasons"], "source_list": kind}
+        return d
+
+    unconf = [row(r, "unconfirmed") for r in recs
+              if r["validated"] != "yes" and r["check_b_levels"] != "fail" and r["check_c_parse"] == "pass"
+              and r["check_a_part2_join"] != "pass" and r["check_d_two_engine"] != "pass"
+              and not r.get("_image_unreadable")]
+    order = []
+    ncand = Counter()
+    for r in recs:
+        if r["validated"] != "yes" and "wl_out_of_order" in r["reasons"] and not r.get("_image_unreadable"):
+            pv, nx = prev_next.get(id(r), (None, None))
+            d = row(r, "order")
+            cands = repair_candidates(r, pv, nx)
+            d["candidate_repairs"] = ";".join(cands)
+            ncand["none" if not cands else ("one" if len(cands) == 1 else "several")] += 1
+            order.append(d)
+    key = lambda d: (int(d["pdf_page"]), int(d["panel"]), int(d["row_y_px300"] or 0))
+    unconf.sort(key=key)
+    order.sort(key=key)
+    write_tsv(os.path.join(root, "adjudicate_unconfirmed.tsv"), WORK_COLS, unconf)
+    write_tsv(os.path.join(root, "adjudicate_order.tsv"), WORK_COLS + ["candidate_repairs"], order)
+    allrows = sorted(unconf + order, key=lambda d: (int(d["pdf_page"]), d["source_list"], int(d["panel"]), int(d["row_y_px300"] or 0)))
+    # three slices of roughly equal size, cut only at page boundaries
+    n = len(allrows)
+    boundaries = [i for i in range(1, n) if allrows[i]["pdf_page"] != allrows[i - 1]["pdf_page"]]
+    cuts = []
+    for k in (1, 2):
+        if boundaries:
+            cuts.append(min(boundaries, key=lambda i: abs(i - n * k / 3.0)))
+    cuts = sorted(set(cuts))
+    bounds = [0] + cuts + [n]
+    sizes = []
+    for k in range(3):
+        sl = allrows[bounds[k]:bounds[k + 1]] if k + 1 < len(bounds) else []
+        write_tsv(os.path.join(root, f"adjudicate_slice_{k + 1}.tsv"), ["source_list"] + WORK_COLS + ["candidate_repairs"], sl)
+        sizes.append((len(sl), sl[0]["pdf_page"] if sl else None, sl[-1]["pdf_page"] if sl else None))
+    return {"unconfirmed": len(unconf), "order": len(order), "order_candidates": dict(ncand), "slices": sizes}
+
+
 def write_tsv(path, cols, rows):
     tmp = path + ".tmp"
     with open(tmp, "w", newline="", encoding="utf-8") as fh:
@@ -1234,6 +1516,7 @@ def main(argv=None):
         write_tsv(os.path.join(root, "paddle_disagreements.tsv"),
                   ["pdf_page", "symbol", "panel", "row_y_px300", "paddle_passes_local", "contested", "tesseract", "paddle"],
                   paddle["disagreements"])
+    work = write_worklists(root, recs, p2_rows)
     write_tsv(os.path.join(root, "part2_lines.tsv"), ["pdf_page", "panel", "pass", "int", "ch", "wl", "el", "spec_raw", "raw"],
               p2_rows)
     # pages whose validated share is low: the candidates for a GPU/vision re-read later
@@ -1263,7 +1546,7 @@ def main(argv=None):
     per_el_val = Counter(r["symbol"] or r["element"] for r in recs if r["validated"] == "yes")
     summary = {"part1_lines": n, "unparsed_fragments": len(unparsed), "furniture_rows_ignored": furniture,
                "part2_rows_parsed": len(p2_rows), "part2_rows_usable_for_join": p2_ok,
-               "part2_unparsed_fragments": len(p2_unparsed), "rows_repaired_by_check_b": n_repaired, **stats, "low_yield_pages": len(low),
+               "part2_unparsed_fragments": len(p2_unparsed), "rows_repaired_by_check_b": n_repaired, **stats, "low_yield_pages": len(low), "worklists": work,
                "paddle": {k: v for k, v in paddle.items() if k not in ("disagreements", "adopted_rows")}, "counts": dict(ctr),
                "per_element": {k: [per_el[k], per_el_val[k]] for k in sorted(per_el)},
                "source_sha256": {os.path.basename(p): sha256(p)

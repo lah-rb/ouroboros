@@ -51,7 +51,9 @@ def test_part2_rows():
     assert p["ch"] == "c" and p["el"] == "Bi"
     p = m.parse_part2_row("3397.32 Gd I")  # second component of a 'd' double
     assert p["int"] is None and p["el"] == "Gd"
-    assert m.parse_part2_row("5600 3396.82 Rh") is None
+    p = m.parse_part2_row("5600 3396.82 Rh")      # no spectrum printed: kept, spec_raw None
+    assert p["spec_raw"] is None and p["el"] == "Rh" and p["int"] == "5600"
+    assert m.parse_part2_row("5600 3396.82 Qq") is None
 
 
 def test_spectrum_and_element_normalisation():
@@ -415,6 +417,180 @@ def test_ruling_tesseract_settles_a_contest_and_paddle_ruling_corrects_and_valid
     r = by["3968.47"]
     assert r["intensity_printed"] == "350" and r["check_d_two_engine"] == "pass" and r["check_a_part2_join"] == "fail"
     assert r["validated"] == "yes" and "intensity: 300 -> 350" in r["ruling"]
+
+
+def _settle(tmp_path, tess_rows, paddle_text, part2):
+    prelim, idx, pd = _ca_page(tmp_path, tess_rows, paddle_text, part2)
+    new, _info, _ = m.merge_paddle(prelim, idx, pd)
+    m.settle_blanks(new, idx)
+    m.finalize(new, idx)
+    return new
+
+
+def test_rule1_blank_ion_stage_needs_every_independent_read_blank(tmp_path):
+    row = [("50", "4000.00", None, None, None, None)]
+    pad = "<fcel>50<fcel>4000.00<nl>"
+    new = _settle(tmp_path / "a", row, pad, part2=[("50", "4000.00", None)]) if (tmp_path / "a").mkdir() is None else None
+    r = new[0]
+    assert r["ion_stage"] == "unclassified" and r["validated"] == "yes" and "ion_stage_unclassified" in r["flags"]
+    assert r["check_d_two_engine"] == "pass" and r["check_a_part2_join"] == "pass"    # blank == blank joins
+    # Part II twin prints a spectrum: the blank was a dropped glyph, not a legitimate blank
+    (tmp_path / "b").mkdir()
+    r = _settle(tmp_path / "b", row, pad, part2=[("50", "4000.00", "II")])[0]
+    assert r["validated"] == "no" and r["ion_stage"] == "" and "bad_spectrum" in r["reasons"]
+    # paddle read a spectrum
+    (tmp_path / "c").mkdir()
+    r = _settle(tmp_path / "c", row, "<fcel>50<fcel>4000.00<fcel>I<nl>", part2=[("50", "4000.00", None)])[0]
+    assert r["validated"] == "no"
+    # levels printed: never a blank-spectrum line
+    (tmp_path / "d").mkdir()
+    r = _settle(tmp_path / "d", [("50", "4000.00", None, "0", "24990", None)],
+                "<fcel>50<fcel>4000.00<fcel>0 - 24990<nl>", part2=[("50", "4000.00", None)])[0]
+    assert r["ion_stage"] != "unclassified"
+
+
+def test_rule2_blank_intensity_needs_tesseract_paddle_and_part2_blank(tmp_path):
+    rows = [("100", "4000.00", "II", None, None, None), (None, "4100.00", "II", None, None, None)]
+    pad = "<fcel>100<fcel>4000.00<fcel>II<nl><fcel>4100.00<fcel>II<nl>"
+    p2 = [("100", "4000.00", "II"), (None, "4100.00", "II")]
+    (tmp_path / "a").mkdir()
+    new = _settle(tmp_path / "a", rows, pad, p2)
+    r = new[1]
+    assert r["validated"] == "yes" and r["intensity_value"] == "" and r["intensity_note"] == "intensity_shared_with_previous"
+    assert r["prev_row_has_d"] == "no" and "intensity_blank_three_reads" in r["flags"]
+    # Part II prints a number for the line: the blank is OCR's
+    (tmp_path / "b").mkdir()
+    new = _settle(tmp_path / "b", rows, pad, [("100", "4000.00", "II"), ("40", "4100.00", "II")])
+    assert new[1]["validated"] == "no" and "no_intensity" in new[1]["reasons"]
+    # the row above carries 'd': recorded in the column (and accepted without the three-read rule too)
+    (tmp_path / "c").mkdir()
+    new = _settle(tmp_path / "c", [("100", "4000.00", "II", None, None, "d"), (None, "4000.50", "II", None, None, None)],
+                  "<fcel>100<fcel>d<fcel>4000.00<fcel>II<nl><fcel>4000.50<fcel>II<nl>",
+                  [("100", "4000.00", "II"), (None, "4000.50", "II")])
+    assert new[1]["prev_row_has_d"] == "yes" and new[1]["validated"] == "yes"
+
+
+def test_rule3_unknown_character_code_is_mapped_by_a_ruling(tmp_path):
+    prelim, idx, pd = _ca_page(tmp_path, [("9000", "3933.66", "II", "0", "25414", "ew")],
+                               "<fcel>9000<fcel>cw<fcel>3933.66<fcel>II<fcel>0 - 25414<nl>",
+                               part2=[("9000", "3933.66", "II")])
+    assert "bad_char_code" in prelim[0]["reasons"] and prelim[0]["validated"] == "no"
+    path = tmp_path / "rulings.tsv"
+    path.write_text(RULING_HDR + "M145-000001\t1\t3933.66\tchar_codes\tew\tcw\tneither\tg\tpage image\tprints cw\n")
+    st = m.apply_rulings(prelim, idx, str(path))
+    assert st["applied"] == 1 and prelim[0]["char_codes"] == "cw" and prelim[0]["validated"] == "yes"
+
+
+def test_rule4_inconsistent_source_levels_validate_only_when_a_and_d_confirm(tmp_path):
+    p2 = [("9000", "3933.66", "II")]
+    prelim, idx, pd = _ca_page(tmp_path, [("9000", "3933.66", "II", "0", "25999", None)],
+                               "<fcel>9000<fcel>3933.66<fcel>II<fcel>0 - 25999<nl>", part2=p2)
+    new, _, _ = m.merge_paddle(prelim, idx, pd)
+    r = new[0]
+    assert r["check_b_levels"] == "fail" and r["validated"] == "yes" and "source_levels_inconsistent" in r["flags"]
+    assert "levels_inconsistent" not in r["reasons"]
+    # without the paddle agreement (d) the same row stays unvalidated
+    (tmp_path / "x").mkdir()
+    prelim, idx, pd = _ca_page(tmp_path / "x", [("9000", "3933.66", "II", "0", "25999", None)],
+                               "<fcel>5500<fcel>3933.66<fcel>II<fcel>0 - 25999<nl>", part2=p2)
+    new, _, _ = m.merge_paddle(prelim, idx, pd)
+    assert new[0]["validated"] != "yes"
+
+
+def test_a_lone_level_fragment_is_not_attached_to_a_row_without_levels(tmp_path):
+    (tmp_path / "ocr" / "p1").mkdir(parents=True)
+    (tmp_path / "ocr" / "p2").mkdir(parents=True)
+    (tmp_path / "source").mkdir()
+    title = [(1, 200, 100, "Calcium"), (2, 200, 200, "Ca,"), (2, 400, 200, "Z"), (2, 480, 200, "="),
+             (3, 200, 300, "Normal"), (3, 400, 300, "state"), (4, 200, 400, "Calcium—all"),
+             (4, 600, 400, "observed"), (4, 900, 400, "lines"), (9, 2400, 3000, "x")]
+    (tmp_path / "ocr" / "p1" / "0001.tsv").write_text(_tsv(title))
+    page = [(1, 300, 100, "Calcium—all"), (1, 700, 100, "observed"), (1, 1000, 100, "lines"), (9, 2400, 3000, "x")]
+    page += _row(2, 300, [(200, "140"), (450, "4176.60"), (700, "I")])                       # no levels printed
+    page += _row(3, 360, [(900, "0"), (1000, "—"), (1100, "25999")])                         # stray fragment
+    (tmp_path / "ocr" / "p1" / "0002.tsv").write_text(_tsv(page))
+    out = m.build_all(str(tmp_path))
+    recs, unparsed = out[0], out[1]
+    assert recs[0]["e2_lower_cm1"] == "" and recs[0]["check_b_levels"] == "NA"
+    assert any("25999" in u["raw"] for u in unparsed)
+
+
+def test_repair_candidates_restore_order_and_level_fit():
+    rec = _rec("9547.85", "24", "I", None, None)
+    rec["wavelength_A_air_printed"] = "9547.85"
+    assert m.repair_candidates(rec, 4540.0, 4550.0) == ["4547.85"]          # only the first digit can fix it
+    k = _rec("8933.66", "9000", "II", "0", "25414", sym="Ca")
+    k["wavelength_A_air_printed"] = "8933.66"
+    assert m.repair_candidates(k, 3900.0, 4000.0) == ["3933.66"]            # order AND the level fit
+    assert m.repair_candidates(k, 5000.0, 6000.0) == []                      # no single digit does it
+    free = m.repair_candidates(_rec("4540.00", "5", "I", None, None) | {"wavelength_A_air_printed": "4540.00"}, 4500.0, 4600.0)
+    assert len(free) > 1 and "4541.00" in free                               # without levels every in-order digit is listed
+
+
+def _unconfirmed_recs(pages_per_row):
+    recs = []
+    for n, pg in enumerate(pages_per_row, 1):
+        r = m._resolve_row({"int": "10", "ch": None, "wl": f"{4000 + n}.00", "rest_ok": True, "spec_raw": "I", "lo": None,
+                            "hi": None, "element": "Calcium", "symbol": "Ca", "page": pg, "panel": 0, "y": 100 + n, "raw": "t"})
+        r["ocr_row"], r["line_id"], r["ocr_pass"] = f"10 {4000 + n}.00 I", f"M145-{n:06d}", "psm6"
+        recs.append(r)
+    idx, _ = m.build_part2_index([])
+    m.finalize(recs, idx)
+    return recs
+
+
+def test_worklists_and_three_page_slices(tmp_path):
+    recs = _unconfirmed_recs([1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6])
+    recs[3]["_wl"] = 4904.0                         # out of order -> goes to the order list
+    recs[3]["wavelength_A_air_printed"] = "4904.00"
+    idx, _ = m.build_part2_index([])
+    m.finalize(recs, idx)
+    info = m.write_worklists(str(tmp_path), recs, [])
+    assert info["unconfirmed"] == 11 and info["order"] == 1
+    sl = [list(csv_rows(tmp_path / f"adjudicate_slice_{k}.tsv")) for k in (1, 2, 3)]
+    assert sum(len(x) for x in sl) == 12 and all(len(x) >= 3 for x in sl)
+    pages = [{r["pdf_page"] for r in x} for x in sl]
+    assert not (pages[0] & pages[1]) and not (pages[1] & pages[2])           # cut only at page boundaries
+    assert {r["source_list"] for x in sl for r in x} == {"unconfirmed", "order"}
+    order = list(csv_rows(tmp_path / "adjudicate_order.tsv"))
+    assert order[0]["candidate_repairs"] == "4004.00" and "line_id" in order[0] and "fields_uncertain" in order[0]
+
+
+def csv_rows(path):
+    import csv
+    with open(path, newline="") as fh:
+        yield from csv.DictReader(fh, delimiter="\t", quoting=csv.QUOTE_NONE)
+
+
+def test_batch_rulings_confirm_correct_and_mark_unreadable(tmp_path):
+    recs = _unconfirmed_recs([1, 1, 2])
+    idx, _ = m.build_part2_index([])
+    assert all(r["validated"] == "no" for r in recs)                         # nothing confirms them
+    (tmp_path / "rulings.tsv").write_text(RULING_HDR)
+    (tmp_path / "rulings_batch_1.tsv").write_text(
+        RULING_HDR
+        + "M145-000001\t1\t4001.00\t-\t\t\tconfirmed\tb\tpage image\tprints it\n"
+        + "M145-000002\t1\t4002.00\tintensity\t10\t12\tneither\tb\tpage image\tprints 12\n"
+        + "M145-000003\t2\t4003.00\t-\t\t\tunreadable\tb\tpage image\tsmudge\n")
+    st = m.apply_rulings(recs, idx, str(tmp_path / "rulings.tsv"))
+    assert st["batch_files"] == 1 and st["image_confirmed"] == 1 and st["image_unreadable"] == 1
+    assert recs[0]["validated"] == "yes" and "image_confirmed" in recs[0]["flags"]
+    assert recs[1]["intensity_printed"] == "12" and recs[1]["validated"] == "yes"
+    assert recs[2]["validated"] == "no" and "image_unreadable" in recs[2]["flags"]
+
+
+def test_batch_wavelength_repair_restores_order_and_validates(tmp_path):
+    recs = _unconfirmed_recs([1, 1, 1])
+    recs[1]["_wl"] = 9002.0                          # table order broken by one misread digit
+    recs[1]["wavelength_A_air_printed"] = "9002.00"
+    idx, _ = m.build_part2_index([])
+    m.finalize(recs, idx)
+    assert recs[1]["validated"] == "no" and "wl_out_of_order" in recs[1]["reasons"]
+    (tmp_path / "rulings.tsv").write_text(RULING_HDR)
+    (tmp_path / "rulings_batch_2.tsv").write_text(
+        RULING_HDR + "M145-000002\t1\t9002.00\twavelength_A\t9002.00\t4002.00\tneither\tb\tpage image\t4002.00 printed\n")
+    st = m.apply_rulings(recs, idx, str(tmp_path / "rulings.tsv"))
+    assert st["applied"] == 1 and recs[1]["wavelength_A_air_printed"] == "4002.00" and recs[1]["validated"] == "yes"
 
 
 def test_main_writes_outputs(tmp_path):
