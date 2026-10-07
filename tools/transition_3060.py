@@ -74,15 +74,15 @@ COMMON_ENV = {
     # Table triage on the Mac's muse beside the local lanes (operator,
     # 2026-10-05). Built only when llmvp_domains routes table_triage_remote.
     "OUROBOROS_REMOTE_TABLE_TRIAGE_LANES": "1",
-    # Favour table triage until its backlog clears (operator, 2026-10-06).
-    # Both drains share muse's 4 vision streams, so each drain's share
-    # follows its lane count (whether MORE streams would help on the two-3090
-    # split is unmeasured -- the "flat" verdict was one 3090): 2 figtext + 5 table
-    # triage lanes on 5 vision slots gives table triage ~5/7 of the streams
-    # (was 3/7). Figtext's 83 papers still clear in ~20 h, well inside the
-    # table-triage drain. Back to 4 + 3 (unset both) once the backlog clears.
-    "OUROBOROS_FIGTEXT_LANES": "2",
-    "OUROBOROS_TABLE_TRIAGE_LANES": "5",
+    # Both drains share muse's 4 vision streams, so each drain's share follows
+    # its lane count, and a figtext lane reads one figure at a time. The
+    # table-triage backlog CLEARED on 2026-10-07 (0 pending) and figure reading
+    # is the critical path (2,634 figures owed + ~9,700 behind text-first
+    # reviews, ~230-300 figs/h on 2 lanes), so (operator, 2026-10-07): 4 figtext
+    # lanes, one per stream, and 1 table-triage lane for new accepts (the Mac's
+    # table_triage_r1 is its overflow). Was 2 + 5 while the backlog drained.
+    "OUROBOROS_FIGTEXT_LANES": "4",
+    "OUROBOROS_TABLE_TRIAGE_LANES": "1",
 }
 #: Lanes switched off on EVERY profile, merged into each start's
 #: DISABLE_LANES so a profile switch does not bring them back. Operator
