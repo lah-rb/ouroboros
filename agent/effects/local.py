@@ -315,9 +315,13 @@ class LocalEffects:
                 # Correlate on the session id for session turns and the
                 # client-minted request id for stateless calls; fall back to
                 # "the most recent generation" only when the id yields nothing.
+                # From the host that SERVED the turn: a routed turn asked the
+                # local server, got nothing for its id, then took the local
+                # server's most recent generation -- another request's thinking.
                 key = session_id or str(getattr(result, "request_id", "") or "")
-                thinking = await self.fetch_thinking(key) if key else ""
-                if not thinking and not session_id:
+                routed = bool(domain) and domain != "default"
+                thinking = await self.fetch_thinking(key, domain=domain) if key else ""
+                if not thinking and not session_id and not routed:
                     thinking = await self.fetch_thinking()
             await self.emit_trace(
                 build_inference_call(
@@ -1538,6 +1542,17 @@ class LocalEffects:
         route = (
             self._llmvp_domains.get(domain) if domain and domain != "default" else None
         )
+        if not route and domain and domain != "default":
+            # The fallback stays (a typo must not fail a round), but it is a
+            # lane meant for another host running HERE, so say so once.
+            warned = self.__dict__.setdefault("_unknown_domains_warned", set())
+            if domain not in warned:
+                warned.add(domain)
+                logger.warning(
+                    "inference domain %r is not routed (llmvp_domains has %s) -- "
+                    "its calls go to the default server %s",
+                    domain, sorted(self._llmvp_domains), self._llmvp_endpoint,
+                )  # fmt: skip
         if not route:
             if self._inference is None:
                 self._inference = InferenceEffect(
@@ -1746,7 +1761,10 @@ class LocalEffects:
                 start,
             )
 
-        await self._maybe_sample_server_health()
+        if not domain or domain == "default":
+            # the register sampled is the DEFAULT server's: a routed call says
+            # nothing about it (and used to sample it anyway)
+            await self._maybe_sample_server_health()
         await self._record_turn(
             result,
             prompt=prompt,
@@ -1828,14 +1846,15 @@ class LocalEffects:
         )
         return health
 
-    async def fetch_thinking(self, request_id: str = "") -> str:
+    async def fetch_thinking(self, request_id: str = "", domain: str = "") -> str:
         """Fetch chain-of-thought content from the last inference call.
 
-        Delegates to the LLMVP inference client's thinking endpoint.
-        Returns empty string if thinking is unavailable or the fetch fails.
+        Delegates to the thinking endpoint of the domain's server (default:
+        the mission's). Returns empty string if thinking is unavailable or
+        the fetch fails.
         """
         try:
-            inference = self._get_inference()
+            inference = self._get_inference(domain)
             return await inference.fetch_thinking(request_id)
         except Exception as e:
             logger.debug("fetch_thinking failed: %s", e)

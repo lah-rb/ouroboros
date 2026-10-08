@@ -541,21 +541,23 @@ async def test_a_network_lane_waits_its_full_backoff_whatever_the_feed_does():
             await asyncio.sleep(0)
             return self._snap  # "something changed" -- immediately
 
-    def pool_with(resource):
+    def pool_with(resource, domain):
         model = CapacityModel(_Chatty(_snap()))
         model._now = lambda: 0.0
-        return WorkerPool(
-            effects=None,
-            lanes=[Lane(name="x", flow="f", resource=resource, idle_backoff_s=0.2)],
-            capacity_model=model,
+        lane = Lane(
+            name="x", flow="f", resource=resource, idle_backoff_s=0.2, domain=domain
         )
+        return WorkerPool(effects=None, lanes=[lane], capacity_model=model)
 
-    for resource, slow in (
-        ("network", True),
-        ("remote_text_seat", True),
-        ("text_seat", False),
+    # remote = has a domain (2026-10-08): the box translate lane's resource has
+    # no "remote_" prefix and used to wake on the LOCAL feed
+    for resource, domain, slow in (
+        ("network", "", True),
+        ("remote_text_seat", "curate_remote", True),
+        ("box_translate_seat", "translate_3060", True),
+        ("text_seat", "", False),
     ):
-        pool = pool_with(resource)
+        pool = pool_with(resource, domain)
         t0 = asyncio.get_running_loop().time()
         await pool._idle(pool.lanes[0])
         took = asyncio.get_running_loop().time() - t0

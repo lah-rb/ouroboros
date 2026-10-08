@@ -497,6 +497,13 @@ _TOOLCHAIN_FAULT_MARKERS = (
     "traceback",
     "oserror",
     "brokenpipeerror",
+    # LLMVP refusing a named model it does not have resident (2026-10-08):
+    # a request routed to a host serving another model. The host's role is
+    # wrong, not the paper -- never book these as the paper's failure.
+    # remote_router: "... is a local config but X is resident -- run swapModel
+    # or loadModel first (a completion never loads weights)" / "unknown model".
+    "never loads weights",
+    "unknown model",
 )
 
 

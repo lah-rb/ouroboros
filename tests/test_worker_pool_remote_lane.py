@@ -16,9 +16,22 @@ from __future__ import annotations
 from agent.effects.child import ChildEffects
 from agent.scheduler.worker_pool import DEFAULT_LANE_MAX_INFLIGHT, lanes_for_scraper
 
+#: the route the curate_r lanes need (2026-10-08: built only when routed)
+ROUTED = {"curate_remote": {"endpoint": "http://mac:8008/graphql", "model": "m"}}
+
 
 def _lanes():
-    return {ln.name: ln for ln in lanes_for_scraper()}
+    return {ln.name: ln for ln in lanes_for_scraper(ROUTED)}
+
+
+def test_no_route_builds_no_remote_curate_lane():
+    """Without the route _get_inference falls back to the LOCAL server while
+    the lane skips local admission: unrouted curate_r lanes were four
+    unadmitted lanes on local muse."""
+    assert not [ln for ln in lanes_for_scraper() if ln.name.startswith("curate_r")]
+    assert not [
+        ln for ln in lanes_for_scraper({"ocr": {}}) if ln.name.startswith("curate_r")
+    ]
 
 
 def test_remote_curate_lanes_exist_and_are_additive():
@@ -181,17 +194,21 @@ def test_remote_lane_count_follows_the_environment(monkeypatch):
     single seat refuse three rounds in four and book them idle."""
     monkeypatch.delenv("OUROBOROS_REMOTE_CURATE_LANES", raising=False)
     assert (
-        len([ln for ln in lanes_for_scraper() if ln.name.startswith("curate_r")]) == 4
+        len([ln for ln in lanes_for_scraper(ROUTED) if ln.name.startswith("curate_r")])
+        == 4
     )
     monkeypatch.setenv("OUROBOROS_REMOTE_CURATE_LANES", "1")
-    remote = [ln for ln in lanes_for_scraper() if ln.name.startswith("curate_r")]
+    remote = [ln for ln in lanes_for_scraper(ROUTED) if ln.name.startswith("curate_r")]
     assert [ln.name for ln in remote] == ["curate_r1"]
     assert remote[0].domain == "curate_remote" and remote[0].est_kv == 0
     monkeypatch.setenv("OUROBOROS_REMOTE_CURATE_LANES", "0")
-    assert not [ln for ln in lanes_for_scraper() if ln.name.startswith("curate_r")]
+    assert not [
+        ln for ln in lanes_for_scraper(ROUTED) if ln.name.startswith("curate_r")
+    ]
     monkeypatch.setenv("OUROBOROS_REMOTE_CURATE_LANES", "junk")
     assert (
-        len([ln for ln in lanes_for_scraper() if ln.name.startswith("curate_r")]) == 4
+        len([ln for ln in lanes_for_scraper(ROUTED) if ln.name.startswith("curate_r")])
+        == 4
     )
 
 

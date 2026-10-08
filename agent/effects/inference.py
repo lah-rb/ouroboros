@@ -1123,6 +1123,12 @@ class InferenceEffect:
             request_vars["maxTokens"] = int(max_tokens)
         if temperature is not None:
             request_vars["temperature"] = float(temperature)
+        # The ROUTE'S model, as the text path does (per-call override first).
+        # Without it a routed vision call was answered by whatever the remote
+        # host had resident -- silently, if that was a different model. LLMVP
+        # refuses a named model that is not loaded ("a completion never loads
+        # weights"), which turns that silent swap into a declined round.
+        model = model or self._model
         if model:
             request_vars["model"] = str(model)
         if reasoning:

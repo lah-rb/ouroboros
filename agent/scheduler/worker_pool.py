@@ -135,6 +135,9 @@ DEFAULT_LANE_MAX_INFLIGHT: Dict[str, int] = {
     # The Mac's muse (llmvp_domains["table_triage_remote"], muse-glimmer-30b-mac):
     # one dedicated vision context there (vision_pool_size 1).
     "remote_table_triage_seat": 1,
+    # translate_r on the curate_remote route: one stream (its own route's
+    # `seats` sizes the in-round fan-out). Was absent -> .get(..., 1).
+    "remote_translate_seat": 1,
 }
 
 
@@ -479,7 +482,10 @@ class WorkerPool:
         """
         feed = getattr(self.model, "_feed", None)
         waited = None
-        local = not (lane.resource == "network" or lane.resource.startswith("remote_"))
+        # Local = served by THIS machine's engine: no domain and not a network
+        # lane. By resource name, translate_b's box_translate_seat (no
+        # "remote_" prefix) counted as local and woke on the local feed.
+        local = not lane.domain and lane.resource != "network"
         if local and feed is not None and hasattr(feed, "wait_for_change"):
             waited = await feed.wait_for_change(timeout=lane.idle_backoff_s)
         if waited is None:
@@ -681,6 +687,41 @@ def _remote_curate_lanes() -> int:
         return max(0, min(8, int(raw)))
     except ValueError:
         return 4
+
+
+def _curate_remote_lanes(domains: Optional[dict]) -> List[Lane]:
+    """curate_r1.. on llmvp_domains["curate_remote"] (2026-09-01).
+
+    These run the same curate_drain against another host's engine. They are
+    ADDITIVE: curate..curate5 keep the local seats, and _CURATE_CLAIMS is
+    shared in-process, so local and remote lanes claim different papers by
+    the same construction that makes curate2-5 safe.
+
+    est_kv=0 / seats=0 / their own `resource` is the load-bearing part, and
+    the lesson from the first attempt: routing the tokens alone changed
+    nothing, because the lanes were still admitted against local cells and
+    still held local seats they no longer spent.
+
+    BUILT ONLY WHEN ROUTED (2026-10-08), like every other remote family. They
+    used to be built unconditionally (default 4): without the route,
+    _get_inference falls back to the LOCAL server while the lane skips local
+    admission (it has a domain), so four unadmitted lanes would have run on
+    local muse.
+    """
+    if not (isinstance(domains, dict) and "curate_remote" in domains):
+        return []
+    return [
+        Lane(
+            name=f"curate_r{i}",
+            flow="curate_drain",
+            resource="remote_text_seat",
+            est_kv=0,
+            seats=0,
+            domain="curate_remote",
+            idle_backoff_s=30.0,
+        )
+        for i in range(1, _remote_curate_lanes() + 1)
+    ]
 
 
 def _remote_repack_lanes() -> int:
@@ -1127,33 +1168,9 @@ def _all_scraper_lanes(domains: Optional[dict] = None) -> List[Lane]:
             dynamic_kv=True,
             idle_backoff_s=30.0,
         ),
-        # ── Dedicated REMOTE curate lanes (2026-09-01) ──────────────────
-        #
-        # These run the same curate_drain against another host's engine.
-        # They are ADDITIVE: curate..curate5 keep the local seats, and
-        # _CURATE_CLAIMS is shared in-process, so local and remote lanes
-        # claim different papers by the same construction that makes
-        # curate2-5 safe. One mission is still one PROCESS — a second agent
-        # would need a flock'd claim file and would double-claim.
-        #
-        # est_kv=0 / seats=0 / their own `resource` is the load-bearing
-        # part, and the lesson from the first attempt: routing the tokens
-        # alone changed nothing, because the lanes were still admitted
-        # against local cells and still held local seats they no longer
-        # spent. A lane served by another engine must be gated on THAT
-        # engine, exactly as paddle and the vision lanes already are.
-        *[
-            Lane(
-                name=f"curate_r{i}",
-                flow="curate_drain",
-                resource="remote_text_seat",
-                est_kv=0,
-                seats=0,
-                domain="curate_remote",
-                idle_backoff_s=30.0,
-            )
-            for i in range(1, _remote_curate_lanes() + 1)
-        ],
+        # Dedicated REMOTE curate lanes (_curate_remote_lanes): additive,
+        # on the curate_remote route only.
+        *_curate_remote_lanes(domains),
         # Remote REPACK lanes: pack-only work on another engine (opt-in).
         *_repack_lanes(domains),
         # Remote TRANSLATE lanes: the translation tail on the Mac's qwen3-next.

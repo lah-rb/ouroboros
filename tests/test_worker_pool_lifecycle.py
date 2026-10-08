@@ -94,14 +94,10 @@ async def test_a_v2_mission_starts_lanes_and_stops_them_cleanly():
             "curate3",
             "curate4",
             "curate5",
-            # Dedicated REMOTE curate lanes (2026-09-01). Additive, and
-            # gated on their own resource with est_kv=0/seats=0 so they
-            # draw nothing from the local pool — routing alone was a no-op
-            # while the lanes still spent local cells.
-            "curate_r1",
-            "curate_r2",
-            "curate_r3",
-            "curate_r4",
+            # NO curate_r lanes: this mission routes no curate_remote, and an
+            # unrouted remote lane would run on the LOCAL server unadmitted
+            # (built only when routed since 2026-10-08; see
+            # tests/test_worker_pool_remote_lane.py for the routed roster).
             "recover",
             "biblio",
         }
