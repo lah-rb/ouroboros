@@ -339,6 +339,16 @@ TRANSLATE_MIN_EN_RATIO = (
     0.05  # calibrated on 1,890 English packs: p1 of true English ~0.07
 )
 _LATIN_WORD_RE = re.compile(r"[a-zA-Z]+")
+#: WORDS (3+ letters) in the alphabets _output_language_problem does not
+#: count by character. Words, because English science writes single Greek
+#: letters everywhere (μm, 2θ, α-quartz, Δν) but never Greek words; a table
+#: of "12 μm" cells is half Greek by character.
+_GREEK_WORD_RE = re.compile("[Ͱ-Ͽἀ-῿]{3,}")  # + polytonic
+_OTHER_SCRIPT_WORD_RE = (
+    re.compile(  # Hebrew, Arabic, Devanagari, Thai, Georgian, Armenian
+        "[֐-׿؀-ۿݐ-ݿऀ-ॿ" "฀-๿Ⴀ-ჿ԰-֏]{3,}"
+    )
+)
 
 
 _IMG_TAG_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
@@ -469,7 +479,19 @@ def _output_language_problem(out: str) -> str:
     )
     cyr = sum(1 for ch in out if "\u0400" <= ch <= "\u04ff")
     hangul = sum(1 for ch in out if "\uac00" <= ch <= "\ud7af")
-    for name, n in (("CJK", cjk), ("Cyrillic", cyr), ("Hangul", hangul)):
+    # Greek and the other alphabets count by WORD (_OTHER_SCRIPT_WORD_RE): a
+    # Greek thesis (doi_10.12681_eadd_49863, 63% Greek letters) read as
+    # English here on 2026-10-08 -- no script matched, and the function-word
+    # ratio below reads Latin words only, i.e. its English references.
+    greek = sum(len(w) for w in _GREEK_WORD_RE.findall(out))
+    other = sum(len(w) for w in _OTHER_SCRIPT_WORD_RE.findall(out))
+    for name, n in (
+        ("CJK", cjk),
+        ("Cyrillic", cyr),
+        ("Hangul", hangul),
+        ("Greek", greek),
+        ("non-Latin script", other),
+    ):
         if n / letters >= 0.15:
             return f"output not English: {name} is {n / letters:.0%} of letters"
     prose = _TABLE_BLOCK_RE.sub(" ", strip_table_decoration(out))
