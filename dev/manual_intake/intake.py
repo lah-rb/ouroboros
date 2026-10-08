@@ -731,6 +731,13 @@ def cmd_export(args) -> int:
         impact=impact,
         density_weight=args.density_weight,
     )
+    if args.label:
+        if not labels:
+            print(
+                "--label needs relevance labels (labels-merge) and the priority order"
+            )
+            return 2
+        items = [it for it in items if it["category"] in args.label]
     chosen = items[: args.n]
     stamp = dt.datetime.now().strftime("%Y-%m-%d_%H%M")
     LISTS.mkdir(parents=True, exist_ok=True)
@@ -770,7 +777,9 @@ def cmd_export(args) -> int:
         f"# Fetch list {stamp}: {len(chosen)} papers",
         "",
         f"Route: {args.route} ({routed_away:,} `{'/'.join(statuses)}` papers belong to another route). "
-        f"Pool: {len(pool):,} `{'/'.join(statuses)}` papers " + order_note,
+        f"Pool: {len(pool):,} `{'/'.join(statuses)}` papers "
+        + order_note
+        + (f" Listed: only {' / '.join(args.label)} papers." if args.label else ""),
         "",
         f"Save each hit to `{BUNDLE}` under any name. When you stop, note the number of the last item you tried "
         "and ingest with `--through` that number:",
@@ -841,6 +850,7 @@ def cmd_export(args) -> int:
                 "fetch_fit": fetch_fit,
                 "order": "priority" if labels else "yield",
                 "density_weight": args.density_weight if labels else None,
+                "label_filter": args.label or None,
             }
         ]
     )
@@ -1943,6 +1953,12 @@ def main() -> int:
         "--preview",
         action="store_true",
         help="print the list; write no file and no ledger event",
+    )
+    e.add_argument(
+        "--label",
+        action="append",
+        choices=CATEGORY_ORDER,
+        help="list only papers with this relevance label (repeatable)",
     )
     e.add_argument(
         "--density-weight",
