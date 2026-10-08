@@ -558,18 +558,16 @@ def ocr_route(effects) -> dict:
     (preocr_triage.ocr_model), which asked the 3060 for the local name
     "paddle-ocr-vl" and judged nothing until 2026-10-04.
     """
-    domain = str(getattr(effects, "_inference_domain", "") or "")
-    routes = getattr(effects, "_llmvp_domains", None) or {}
+    from agent.effects.route import lane_domain, lane_route
+
     # Only the ocr lane's OWN domain routes the OCR tool. worker_pool stamps
     # "ocr" on the lane exactly when llmvp_domains carries that key; effects
     # stamped with any other domain (or none) leave the tool on the default
     # fleet, so a curate-routed caller can never redirect paddle by accident.
-    if domain != "ocr" or not isinstance(routes, dict):
+    if lane_domain(effects) != "ocr":
         return {}
-    route = routes.get(domain) or {}
-    if not isinstance(route, dict) or not str(route.get("endpoint") or "").strip():
-        return {}
-    return route
+    route = lane_route(effects)
+    return route if str(route.get("endpoint") or "").strip() else {}
 
 
 def _ocr_route_argv(effects) -> list[str]:
@@ -581,21 +579,11 @@ def _ocr_route_argv(effects) -> list[str]:
     agent's environment cannot be routed per lane. No route -> [] and the
     argv is byte-identical to before.
     """
-    route = ocr_route(effects)
-    if not route:
-        return []
-    endpoint = str(route.get("endpoint") or "").strip()
-    model = str(route.get("model") or "").strip()
-    base = endpoint.removesuffix("/graphql").rstrip("/")
-    out = ["--llmvp-url", base]
-    if model:
-        out += ["--model", model]
+    from agent.effects.route import route_argv
+
     # The layout model can sit on the same box (layout_server.py), so a page
     # never touches this host's CPU beyond rendering (2026-09-30).
-    layout = str(route.get("layout_endpoint") or "").strip()
-    if layout:
-        out += ["--layout-url", layout.rstrip("/")]
-    return out
+    return route_argv(ocr_route(effects), layout=True)
 
 
 _EXTRACTION_METHODS = {

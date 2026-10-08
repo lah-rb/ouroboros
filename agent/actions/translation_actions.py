@@ -72,13 +72,13 @@ def _lane_seats(effects) -> int:
     """Chunks a round sends at once: the lane's route `seats` when it declares
     one (the 3060 box's translate route serves ONE stream -- a second request
     only queues there toward a timeout), else _TRANSLATE_SEATS."""
-    domain = str(getattr(effects, "_inference_domain", "") or "")
-    routes = getattr(effects, "_llmvp_domains", None) or {}
-    route = routes.get(domain) if (domain and isinstance(routes, dict)) else None
+    from agent.effects.route import lane_route
+
+    route = lane_route(effects)
     try:
         return (
-            max(1, int((route or {}).get("seats") or 0))
-            if (route or {}).get("seats")
+            max(1, int(route.get("seats") or 0))
+            if route.get("seats")
             else _TRANSLATE_SEATS
         )
     except (TypeError, ValueError):

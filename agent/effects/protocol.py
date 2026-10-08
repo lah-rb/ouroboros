@@ -464,9 +464,10 @@ class Effects(Protocol):
         """
         ...
 
-    async def inference_pool_health(self) -> dict:
+    async def inference_pool_health(self, domain: str = "") -> dict:
         """Pool-sizing facts from the inference server's health endpoint
-        (kvPoolTokens, decodeMode, poolSize).
+        (kvPoolTokens, decodeMode, poolSize) -- `domain`'s server, default
+        the mission's.
 
         Returns {} when the server is unreachable or predates the fields —
         callers (the swarm pool-fit gate) fall back to their static budget.
@@ -481,8 +482,11 @@ class Effects(Protocol):
         static_prefix: str | None = None,
         flow_key: str | None = None,
         from_snapshot: str | None = None,
+        domain: str = "",
     ) -> str:
-        """Start a memoryful inference session. Pins a pool instance.
+        """Start a memoryful inference session. Pins a pool instance on
+        `domain`'s server (default the mission's); the session's later calls
+        follow it.
 
         Args:
             config: Optional dict with 'ttl_seconds' (default 300).
@@ -565,7 +569,7 @@ class Effects(Protocol):
         """
         ...
 
-    async def purge_inference_snapshot(self, key: str) -> bool:
+    async def purge_inference_snapshot(self, key: str, domain: str = "") -> bool:
         """Free a pinned semi-permanent snapshot (the explicit release).
 
         Returns:

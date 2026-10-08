@@ -1049,13 +1049,10 @@ def _provenance_model(effects) -> str:
     ran on THAT domain's model; only a lane on the default server ran on the
     config named in llmvp/active_config.txt. Before this, every pack a remote
     lane produced was stamped with the LOCAL server's config."""
-    domain = str(getattr(effects, "_inference_domain", "") or "")
-    routes = getattr(effects, "_llmvp_domains", None) or {}
-    if domain and isinstance(routes, dict):
-        model = str((routes.get(domain) or {}).get("model") or "")
-        if model:
-            return model
-    return _active_text_model()
+    from agent.effects.route import lane_route
+
+    model = str(lane_route(effects).get("model") or "")
+    return model or _active_text_model()
 
 
 def _prompts_dir():
@@ -1855,12 +1852,10 @@ async def _curate_doc_budget_chars(effects, claim_tokens: int = 0) -> int:
     # the engine's per-stream window -- for kv_unified pools the health
     # field nCtxSeq reports the POOL and cannot be used); undeclared, it is
     # assumed to be shaped like ours.
-    domain = str(getattr(effects, "_inference_domain", "") or "")
-    if cells <= 0 and domain:
-        routes = getattr(effects, "_llmvp_domains", None) or {}
-        route = routes.get(domain) if isinstance(routes, dict) else None
-        seat = int((route or {}).get("seat_tokens") or 0) or _CURATE_SEAT_TOKENS
-        cells = seat
+    from agent.effects.route import lane_domain, route_seat_tokens
+
+    if cells <= 0 and lane_domain(effects):
+        cells = route_seat_tokens(effects) or _CURATE_SEAT_TOKENS
 
     if cells <= 0:  # rung 3
         snap = None
@@ -2334,10 +2329,9 @@ def _refusal_prompt_tokens(text: str) -> int:
 
 def _lane_seat_tokens(effects) -> int:
     """The per-stream seat THIS lane runs on: its remote route's, else local."""
-    domain = str(getattr(effects, "_inference_domain", "") or "")
-    routes = getattr(effects, "_llmvp_domains", None) or {}
-    route = routes.get(domain) if (domain and isinstance(routes, dict)) else None
-    return int((route or {}).get("seat_tokens") or 0) or _CURATE_SEAT_TOKENS
+    from agent.effects.route import route_seat_tokens
+
+    return route_seat_tokens(effects) or _CURATE_SEAT_TOKENS
 
 
 def _larger_seat_for(effects, prompt_tokens: int) -> int:
@@ -3954,6 +3948,12 @@ async def action_fig_review_batch(step_input):
         cmd += ["--max-figures", str(max_figures)]
     if _fig_backend() == "mlx" and _fig_mlx_model():
         cmd += ["--model", _fig_mlx_model()]
+    elif _fig_backend() == "llmvp":
+        # The lane's host (symmetric lanes P1): a routed figtext lane reads on
+        # THAT host's model; an unrouted lane's argv is byte-identical.
+        from agent.effects.route import lane_route, route_argv
+
+        cmd += route_argv(lane_route(effects))
     result = await effects.run_command(cmd, timeout=FIG_TIMEOUT_S)
 
     reports: dict[str, dict] = {}

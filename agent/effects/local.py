@@ -206,6 +206,8 @@ class LocalEffects:
         self._run_start_monotonic: float | None = None
         self._traced_mission_id: str = ""
         self._session_started_at: dict[str, float] = {}
+        # session id -> the routed domain it was opened on (absent = default)
+        self._session_domain: dict[str, str] = {}
         # --trace-thinking / --trace-prompts are retired: full capture is the
         # default and history_mode is the opt-out. Accepted for one epoch so
         # old constructors keep working; they change nothing.
@@ -1600,7 +1602,7 @@ class LocalEffects:
         for reads that land in a session."""
         return int(self._session_tokens.get(session_id, 0) or 0)
 
-    async def cache_health(self) -> dict:
+    async def cache_health(self, domain: str = "") -> dict:
         """The serving model's cache/feature register (``health``: nCtxSeq,
         decodeMode, …), or {} when the server will not say.
 
@@ -1610,7 +1612,7 @@ class LocalEffects:
         a 262k window (tier_20260924-191710, 45 of 45).
         """
         try:
-            return await self._get_inference().cache_health()
+            return await self._get_inference(domain).cache_health()
         except Exception as e:  # noqa: BLE001 — a health read never fails a step
             logger.debug("cache_health failed: %s", e)
             return {}
@@ -1654,10 +1656,16 @@ class LocalEffects:
             )
         return self._capacity
 
-    async def capacity_snapshot(self):
+    async def capacity_snapshot(self, domain: str = ""):
         """Freshest serving capacity, or None when there is no usable
         signal (unreachable, too old, or never started). None means "use
-        your conservative default" — never "the server is full"."""
+        your conservative default" — never "the server is full".
+
+        A ROUTED domain answers None: the one feed watches the default server,
+        and its numbers say nothing about another host (per-host feeds are
+        symmetric-lanes P3)."""
+        if domain and domain != "default" and domain in (self._llmvp_domains or {}):
+            return None
         try:
             return self._get_capacity().snapshot()
         except Exception as e:  # noqa: BLE001 — capacity never breaks a caller
@@ -1828,14 +1836,15 @@ class LocalEffects:
                     exc_info=True,
                 )
 
-    async def inference_pool_health(self) -> dict:
-        """Pool-sizing facts from the LLMVP health endpoint ({} when the
-        server is unreachable or predates the fields)."""
+    async def inference_pool_health(self, domain: str = "") -> dict:
+        """Pool-sizing facts from the LLMVP health endpoint of `domain`'s
+        server (default: the mission's) -- {} when the server is unreachable
+        or predates the fields."""
         start = time.monotonic()
-        health = await self._get_inference().pool_health()
+        health = await self._get_inference(domain).pool_health()
         self._log_entry(
             "inference_pool_health",
-            "",
+            f"domain={domain}" if domain else "",
             (
                 f"kvPoolTokens={health.get('kvPoolTokens')} "
                 f"decodeMode={health.get('decodeMode')}"
@@ -1860,7 +1869,9 @@ class LocalEffects:
             logger.debug("fetch_thinking failed: %s", e)
             return ""
 
-    async def fetch_runaway_capture(self, request_id: str) -> dict | None:
+    async def fetch_runaway_capture(
+        self, request_id: str, domain: str = ""
+    ) -> dict | None:
         """Partial text of an aborted generation, by correlation id.
 
         Delegates to the LLMVP runawayCapture endpoint; the batch slicer
@@ -1868,7 +1879,7 @@ class LocalEffects:
         None when nothing matched or the fetch failed. Never raises.
         """
         try:
-            inference = self._get_inference()
+            inference = self._get_inference(domain)
             return await inference.fetch_runaway_capture(request_id)
         except Exception as e:  # noqa: BLE001 — salvage is best-effort
             logger.debug("fetch_runaway_capture failed: %s", e)
@@ -1882,8 +1893,12 @@ class LocalEffects:
         static_prefix: str | None = None,
         flow_key: str | None = None,
         from_snapshot: str | None = None,
+        domain: str = "",
     ) -> str:
         """Start a memoryful session via LLMVP GraphQL.
+
+        ``domain`` opens it on that lane's server; every later call on the
+        session follows it (a session lives on ONE server).
 
         ``static_prefix`` + ``flow_key`` opt the session into the resident
         cross-session flow-fork (pins the invariant persona head so later
@@ -1896,7 +1911,7 @@ class LocalEffects:
         glance in the rendered trace.
         """
         start = time.monotonic()
-        inference = self._get_inference()
+        inference = self._get_inference(domain)
         session_id = await inference.start_session(
             config,
             static_prefix=static_prefix,
@@ -1906,6 +1921,8 @@ class LocalEffects:
         # Record the span start so SessionEnd can report the session lifetime
         # (its wall_ms is only the close RPC — see SessionEnd.span_ms).
         self._session_started_at[session_id] = time.monotonic()
+        if domain and domain != "default":
+            self._session_domain[session_id] = domain
         self._log_entry(
             "start_inference_session",
             f"config={config!r} from_snapshot={from_snapshot!r}",
@@ -1947,7 +1964,8 @@ class LocalEffects:
         """
         start = time.monotonic()
         prompt_preview = prompt[:80] + "..." if len(prompt) > 80 else prompt
-        inference = self._get_inference()
+        domain = self._session_domain.get(session_id, "")
+        inference = self._get_inference(domain)
         result = await inference.session_turn(
             session_id,
             prompt,
@@ -1981,7 +1999,11 @@ class LocalEffects:
             config_overrides=config_overrides,
             purpose="session_inference",
             session_id=session_id,
-            endpoint=self._llmvp_endpoint,
+            endpoint=str(
+                (self._llmvp_domains.get(domain) or {}).get("endpoint")
+                or self._llmvp_endpoint
+            ),
+            domain=domain,
         )
         return result
 
@@ -1991,7 +2013,7 @@ class LocalEffects:
         """Take back the session's last turn (see the protocol). Same client
         as session_inference — the server that holds the session."""
         start = time.monotonic()
-        inference = self._get_inference()
+        inference = self._get_inference(self._session_domain.get(session_id, ""))
         rewind = getattr(inference, "rewind_session_turn", None)
         if rewind is None:
             result = {"ok": False, "reason": "client has no rewind"}
@@ -2015,7 +2037,7 @@ class LocalEffects:
         visible at a glance.
         """
         start = time.monotonic()
-        inference = self._get_inference()
+        inference = self._get_inference(self._session_domain.pop(session_id, ""))
         success = await inference.end_session(session_id)
         self._session_tokens.pop(session_id, None)
         self._log_entry(
@@ -2078,7 +2100,7 @@ class LocalEffects:
         raise — the caller must never fork from a phantom.
         """
         start = time.monotonic()
-        inference = self._get_inference()
+        inference = self._get_inference(self._session_domain.get(session_id, ""))
         info = await inference.session_snapshot(session_id, key)
         self._log_entry(
             "session_snapshot",
@@ -2102,10 +2124,10 @@ class LocalEffects:
             )
         return info
 
-    async def purge_inference_snapshot(self, key: str) -> bool:
-        """Free a pinned semi-permanent snapshot (the explicit release)."""
+    async def purge_inference_snapshot(self, key: str, domain: str = "") -> bool:
+        """Free a pinned semi-permanent snapshot on `domain`'s server."""
         start = time.monotonic()
-        inference = self._get_inference()
+        inference = self._get_inference(domain)
         found = await inference.purge_snapshot(key)
         self._log_entry("purge_inference_snapshot", f"key={key!r}", str(found), start)
         return found

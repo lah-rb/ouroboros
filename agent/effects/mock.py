@@ -446,10 +446,16 @@ class MockEffects:
         except Exception:  # noqa: BLE001
             pass
 
-    async def inference_pool_health(self) -> dict:
-        """Return the canned pool-health facts ({} by default)."""
-        health = dict(self._pool_health)
-        self._record("inference_pool_health", {}, health)
+    async def inference_pool_health(self, domain: str = "") -> dict:
+        """Return the canned pool-health facts ({} by default); a test sets
+        `_pool_health_by_domain` to answer per routed server."""
+        by_domain = getattr(self, "_pool_health_by_domain", None) or {}
+        health = (
+            dict(by_domain[domain]) if domain in by_domain else dict(self._pool_health)
+        )
+        self._record(
+            "inference_pool_health", {"domain": domain} if domain else {}, health
+        )
         return health
 
     async def token_count(self, texts: list[str], model: str = "") -> list[int]:
@@ -482,6 +488,7 @@ class MockEffects:
         static_prefix: str | None = None,
         flow_key: str | None = None,
         from_snapshot: str | None = None,
+        domain: str = "",
     ) -> str:
         """Start a mock session — returns a sequential session ID.
 
@@ -496,6 +503,7 @@ class MockEffects:
         """
         self._last_session_flow_key = flow_key
         self._last_session_static_prefix = static_prefix
+        self._last_session_domain = domain
         # Ensure instance-level state
         if not hasattr(self, "_mock_sessions"):
             self._mock_sessions: dict[str, list[dict]] = {}
@@ -675,7 +683,7 @@ class MockEffects:
             )
         return info
 
-    async def purge_inference_snapshot(self, key: str) -> bool:
+    async def purge_inference_snapshot(self, key: str, domain: str = "") -> bool:
         """Free a mock snapshot; False when it never existed."""
         found = key in getattr(self, "_mock_snapshots", {})
         if found:

@@ -517,7 +517,10 @@ def main() -> int:
         help=f"which VLM reads the figures (default: {_DEFAULT_VL_BACKEND})",
     )
     ap.add_argument(
-        "--model", default="", help="MLX VLM model directory (--vl-backend mlx only)"
+        "--model",
+        default="",
+        help="--vl-backend mlx: the MLX VLM model directory; --vl-backend llmvp: "
+        "the routed host's registry model name (optional)",
     )
     ap.add_argument(
         "--llmvp-url", default=_LLMVP_URL, help="LLMVP base URL (--vl-backend llmvp)"
@@ -547,7 +550,11 @@ def main() -> int:
                 )
             )
             return 3
-        endpoint, send_model = f"{url}/graphql", False
+        # A ROUTED lane names the host's registry model (symmetric lanes,
+        # 2026-10-08): LLMVP answers with it or refuses ("a completion never
+        # loads weights") -- never with whatever else is resident. Unrouted,
+        # no --model is sent, exactly as before.
+        endpoint, send_model = f"{url}/graphql", bool(args.model)
     else:
         if not args.model:
             print(json.dumps({"error": "--model is required for --vl-backend mlx"}))

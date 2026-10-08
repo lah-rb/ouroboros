@@ -20,6 +20,7 @@ mission document has ONE owner, the parent flow. Concretely:
 
 from __future__ import annotations
 
+import inspect
 import logging
 from typing import Any
 
@@ -29,6 +30,33 @@ from agent.trace import branch_context
 logger = logging.getLogger(__name__)
 
 _BLOCKED = ("save_mission", "push_event", "clear_events")
+
+#: HOST-SCOPED reads (symmetric lanes P1, 2026-10-08). These fell through to
+#: the parent WITHOUT the lane's domain, so a routed lane's liveness probe,
+#: health read, thinking fetch, capacity read and session open all asked the
+#: LOCAL server. __getattr__ stamps the lane's domain on them -- only when the
+#: parent has the method and its signature takes `domain` (a parent without
+#: it is called exactly as before, and a missing method stays missing, so
+#: `getattr(effects, name, None)` probes keep their meaning).
+_HOST_SCOPED = frozenset({
+    "cache_health", "inference_pool_health", "capacity_snapshot", "fetch_thinking",
+    "fetch_runaway_capture", "start_inference_session", "purge_inference_snapshot",
+})  # fmt: skip
+
+_ACCEPTS_DOMAIN: dict[tuple[type, str], bool] = {}
+
+
+def _accepts_domain(owner: Any, name: str, method: Any) -> bool:
+    key = (type(owner), name)
+    if key not in _ACCEPTS_DOMAIN:
+        try:
+            params = inspect.signature(method).parameters.values()
+            _ACCEPTS_DOMAIN[key] = any(
+                p.name == "domain" or p.kind is p.VAR_KEYWORD for p in params
+            )
+        except (TypeError, ValueError):
+            _ACCEPTS_DOMAIN[key] = False
+    return _ACCEPTS_DOMAIN[key]
 
 
 #: Names the mission's DEFAULT endpoint explicitly. A lane's domain is stamped
@@ -64,7 +92,22 @@ class ChildEffects:
                 )
 
             return _blocked
-        return getattr(self._parent, name)
+        attr = getattr(self._parent, name)
+        domain = self._inference_domain
+        if (
+            name in _HOST_SCOPED
+            and domain
+            and callable(attr)
+            and _accepts_domain(self._parent, name, attr)
+        ):
+
+            async def _stamped(*a: Any, **kw: Any) -> Any:
+                if not kw.get("domain"):  # an explicit domain wins
+                    kw["domain"] = domain
+                return await attr(*a, **kw)
+
+            return _stamped
+        return attr
 
     async def run_inference(
         self,

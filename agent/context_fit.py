@@ -95,9 +95,17 @@ _last_window: int | None = None
 
 
 async def serving_window(effects: Any) -> tuple[int, bool]:
-    """(window, reported). The per-sequence window LLMVP reports, else the
-    smallest window any configured text model serves."""
+    """(window, reported). The per-sequence window of the server THIS lane's
+    calls go to: a routed lane's declared seat first (a kv_unified pool
+    reports its POOL as nCtxSeq), else that server's reported window, else
+    the smallest window any configured text model serves."""
     global _last_window
+    from agent.effects.route import lane_route, route_seat_tokens
+
+    seat = route_seat_tokens(effects)
+    if seat > 0:
+        return seat, True
+    routed = bool(lane_route(effects))
     health = getattr(effects, "cache_health", None)
     if health is not None:
         try:
@@ -105,7 +113,8 @@ async def serving_window(effects: Any) -> tuple[int, bool]:
         except Exception:  # noqa: BLE001 — sizing never fails a step
             n = 0
         if n > 0:
-            _last_window = n
+            if not routed:  # the process-wide reading is the DEFAULT server's
+                _last_window = n
             return n, True
     return UNKNOWN_WINDOW, False
 
@@ -115,11 +124,10 @@ async def lane_window(effects: Any) -> tuple[int, str]:
     declared seat (llmvp_domains[domain].seat_tokens -- a remote server's
     health is not this host's), else the default server's reported window.
     The window an output budget is bounded by (translation, 2026-10-05)."""
-    domain = str(getattr(effects, "_inference_domain", "") or "")
-    routes = getattr(effects, "_llmvp_domains", None) or {}
-    route = routes.get(domain) if (domain and isinstance(routes, dict)) else None
-    if route:
-        seat = int((route or {}).get("seat_tokens") or 0)
+    from agent.effects.route import lane_route, route_seat_tokens
+
+    if lane_route(effects):
+        seat = route_seat_tokens(effects)
         return (seat, "route seat") if seat > 0 else (UNKNOWN_WINDOW, "assumed")
     window, reported = await serving_window(effects)
     return window, ("reported" if reported else "assumed")

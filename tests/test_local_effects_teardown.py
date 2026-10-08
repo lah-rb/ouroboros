@@ -42,7 +42,7 @@ class _FakeInference:
 
 def _effects(tmp_path, inference):
     fx = LocalEffects(working_directory=str(tmp_path))
-    fx._get_inference = lambda: inference  # type: ignore[method-assign]
+    fx._get_inference = lambda domain="": inference  # type: ignore[method-assign]
     return fx
 
 
