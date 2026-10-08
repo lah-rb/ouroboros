@@ -495,3 +495,28 @@ def lanes_for_mission(effects) -> tuple[list[Lane], Optional[dict]]:
     caps = dict(DEFAULT_LANE_MAX_INFLIGHT)
     caps.update(plan.caps)
     return lanes, caps
+
+
+def host_models_for(effects, lanes: list[Lane]) -> dict:
+    """Per-host admission models (symmetric lanes P3): every remote host the
+    fleet runs lanes on whose `admission` is liveness|full gets a
+    CapacityModel on its OWN feed. Admission "none" hosts get none -- their
+    lanes are bounded by their resource cap only, as remote lanes always were.
+    Legacy missions (no fleet) get {}."""
+    from agent.scheduler.capacity_model import CapacityModel
+
+    fleet = getattr(effects, "_fleet", None) or {}
+    out: dict = {}
+    for host, h in (fleet.get("hosts") or {}).items():
+        adm = str((h or {}).get("admission") or "none")
+        if host in (LOCAL, NETWORK) or adm == "none":
+            continue
+        domain = next((ln.domain for ln in lanes if ln.host == host and ln.domain), "")
+        if not domain:
+            continue
+        starter = getattr(effects, "capacity_host_feed", None)
+        feed = starter(domain) if starter is not None else None
+        out[host] = CapacityModel(
+            feed, policy="liveness" if adm == "liveness" else "full"
+        )
+    return out

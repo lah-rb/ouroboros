@@ -1669,7 +1669,11 @@ class LocalEffects:
         and its numbers say nothing about another host (per-host feeds are
         symmetric-lanes P3)."""
         if domain and domain != "default" and domain in (self._llmvp_domains or {}):
-            return None
+            # a routed domain reads its HOST's feed when per-host admission
+            # started one (P3); else there is no signal for it
+            endpoint = str(self._llmvp_domains[domain].get("endpoint") or "")
+            feed = (self.__dict__.get("_host_feeds") or {}).get(endpoint)
+            return feed.snapshot() if feed is not None else None
         try:
             return self._get_capacity().snapshot()
         except Exception as e:  # noqa: BLE001 — capacity never breaks a caller
@@ -1723,10 +1727,36 @@ class LocalEffects:
         except Exception as e:  # noqa: BLE001
             logger.warning("capacity feed did not start: %s", e)
 
+    def capacity_host_feed(self, domain: str):
+        """A started capacity feed on `domain`'s server (symmetric lanes P3):
+        one per endpoint, built on that route's own client, so per-host
+        admission reads THAT host. None for an unrouted domain."""
+        route = self._llmvp_domains.get(domain) if domain else None
+        if not route:
+            return None
+        from agent.effects.capacity import CapacityFeed
+
+        endpoint = str(route.get("endpoint") or self._llmvp_endpoint)
+        feeds = self.__dict__.setdefault("_host_feeds", {})
+        feed = feeds.get(endpoint)
+        if feed is None:
+            client = self._get_inference(domain)
+            feed = CapacityFeed(
+                endpoint, pool_health_fn=client.pool_health, post_fn=client.raw_graphql
+            )
+            feeds[endpoint] = feed
+            try:
+                feed.start()
+            except Exception as e:  # noqa: BLE001 -- a feed never fails a start
+                logger.warning("capacity feed for %s did not start: %s", endpoint, e)
+        return feed
+
     async def capacity_stop(self) -> None:
         feed = getattr(self, "_capacity", None)
         if feed is not None:
             await feed.stop()
+        for host_feed in (self.__dict__.get("_host_feeds") or {}).values():
+            await host_feed.stop()
 
     async def run_inference(
         self,

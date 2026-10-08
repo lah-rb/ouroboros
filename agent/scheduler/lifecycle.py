@@ -88,7 +88,7 @@ async def worker_pool_for(
         # The lane set: the mission's FLEET when it has one (any drain on any
         # host, agent/scheduler/fleet.py), else the legacy builders reading
         # llmvp_domains off the effects, where LocalEffects already holds it.
-        from agent.scheduler.fleet import lanes_for_mission
+        from agent.scheduler.fleet import host_models_for, lanes_for_mission
 
         lanes, caps = lanes_for_mission(effects)
         pool = WorkerPool(
@@ -96,6 +96,8 @@ async def worker_pool_for(
             lanes=lanes,
             max_inflight=caps,
             capacity_model=CapacityModel(feed),
+            # per-host admission for fleet hosts at liveness|full (P3)
+            host_models=host_models_for(effects, lanes),
             flow_registry=_load_flows(flows_dir),
             action_registry=build_action_registry(),
             # Read off the effects rather than accepted from the caller.

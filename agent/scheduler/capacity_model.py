@@ -78,8 +78,14 @@ class Verdict:
 class CapacityModel:
     """Local view of remote capacity, minus what we have already spent."""
 
-    def __init__(self, feed=None) -> None:
+    def __init__(self, feed=None, policy: str = "full") -> None:
         self._feed = feed
+        #: "full" -- today's checks (serving, fatal, queue depth, seats,
+        #: cells); "liveness" -- refuse only when the host is unreachable,
+        #: not serving, or fatal (symmetric lanes P3: a remote host whose
+        #: capacity numbers are not yet trusted -- the Mac's unified pool
+        #: reports the POOL, not the seat).
+        self.policy = policy
         self._pending: Dict[str, Reservation] = {}
         self._counter = 0
         self._reservation_settle_s = 30.0
@@ -137,6 +143,8 @@ class CapacityModel:
 
     def admit(self, lane: str, est_kv: int, seats: int = 1) -> Verdict:
         """May this unit of work start now?"""
+        if self.policy == "liveness":
+            return self._admit_liveness()
         snap = self._feed.snapshot() if self._feed else None
 
         # No signal — the caller's own conservative default governs, and
@@ -197,6 +205,23 @@ class CapacityModel:
                 )
 
         return Verdict(True, "fits", free_cells, free_seats)
+
+    def _admit_liveness(self) -> Verdict:
+        feed = self._feed
+        state = (
+            feed.link_state()
+            if feed is not None and hasattr(feed, "link_state")
+            else "unknown"
+        )
+        if state == "down":
+            return Verdict(False, "host unreachable")
+        snap = feed.snapshot() if feed is not None else None
+        if snap is not None:
+            if not snap.serving:
+                return Verdict(False, "server not serving (paused or rebuilding)")
+            if snap.engine_fatal:
+                return Verdict(False, f"engine fatal: {snap.engine_fatal[:60]}")
+        return Verdict(True, f"liveness ({state})")
 
     def reserve(self, lane: str, est_kv: int, seats: int = 1) -> str:
         """Record what we are about to spend, before the server sees it."""

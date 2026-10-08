@@ -257,6 +257,13 @@ class CapacityFeed:
 
         self._connected = False
         self._disconnected_at: Optional[float] = None
+        # LINK STATE (symmetric lanes P3): when any rung last worked and when
+        # every rung last failed. A host is DOWN only when the link failed --
+        # a connected server that has published no snapshot yet (a freshly
+        # swapped or idle LLMVP) is UP, not down (the idle-server deadlock).
+        self._last_ok: Optional[float] = None
+        self._last_fail: Optional[float] = None
+        self._link_window_s = 60.0
 
         self._backoff = self._backoff_initial_s
         self._sleep = asyncio.sleep  # seam: tests record instead of sleeping
@@ -345,11 +352,28 @@ class CapacityFeed:
         since_drop = now - (self._disconnected_at or snap.received_at)
         return snap if since_drop <= self._snapshot_stale_s else None
 
+    def link_state(self, now: Optional[float] = None) -> str:
+        """ "up" | "down" | "unknown" -- reachability, not capacity."""
+        now = time.monotonic() if now is None else now
+        if self._connected:
+            return "up"
+        if self._last_ok is not None and now - self._last_ok <= self._link_window_s:
+            return "up"
+        if self._last_fail is not None and (
+            self._last_ok is None or self._last_fail >= self._last_ok
+        ):
+            return "down"
+        return "unknown"
+
     @property
     def source(self) -> str:
         return self._source
 
     def _publish(self, snap: Snapshot) -> None:
+        self._last_ok = time.monotonic()
+        self._publish_snapshot(snap)
+
+    def _publish_snapshot(self, snap: Snapshot) -> None:
         self._snapshot = snap
         if snap.source != self._source:
             logger.warning(
@@ -446,6 +470,7 @@ class CapacityFeed:
             # Subscribed and listening: from here, silence means "nothing
             # changed" rather than "we have lost track".
             self._connected = True
+            self._last_ok = time.monotonic()
             self._disconnected_at = None
             from websockets.exceptions import ConnectionClosedOK
 
@@ -530,4 +555,6 @@ class CapacityFeed:
             except Exception as exc:  # noqa: BLE001
                 logger.debug("legacy pool health failed: %s", exc)
         # Rung 4: nothing. snapshot() will go stale and return None, which
-        # is the caller's signal to use its conservative default.
+        # is the caller's signal to use its conservative default -- and the
+        # link is DOWN (link_state) until a rung works again.
+        self._last_fail = time.monotonic()

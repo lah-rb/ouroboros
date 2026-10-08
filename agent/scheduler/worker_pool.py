@@ -173,10 +173,15 @@ class WorkerPool:
         inputs: Optional[dict] = None,
         max_inflight: Optional[Dict[str, int]] = None,
         deadline: Optional[float] = None,
+        host_models: Optional[Dict[str, Any]] = None,
     ) -> None:
         self.effects = effects
         self.lanes = list(lanes)
         self.model = capacity_model
+        #: Per-host admission (symmetric lanes P3): fleet host -> its
+        #: CapacityModel (policy liveness|full). A remote host absent here is
+        #: admission "none" -- bounded by its resource cap only, as before.
+        self.host_models: Dict[str, Any] = dict(host_models or {})
         self.flow_registry = flow_registry or {}
         self.action_registry = action_registry
         self.inputs = dict(inputs or {})
@@ -281,8 +286,17 @@ class WorkerPool:
         snap = (
             self.model._feed.snapshot() if getattr(self.model, "_feed", None) else None
         )
+        hosts = (
+            " | hosts "
+            + ", ".join(
+                f"{h}[{m._feed.link_state() if getattr(m, '_feed', None) is not None and hasattr(m._feed, 'link_state') else 'no feed'} {getattr(m, 'policy', 'full')}]"
+                for h, m in sorted(self.host_models.items())
+            )
+            if self.host_models
+            else ""
+        )
         logger.info(
-            "lanes %s | capacity %s%s | last refusal: %s",
+            "lanes %s | capacity %s%s%s | last refusal: %s",
             {
                 n: f"{s.units_done}d/{s.units_idle}i/{s.units_failed}f"
                 + (f" [{s.inflight} live]" if s.inflight else "")
@@ -295,6 +309,7 @@ class WorkerPool:
                 else "no signal (degraded)"
             ),
             f" | vision {vision}" if vision else "",
+            hosts,
             self._last_refusal or "none",
         )
         return snap
@@ -408,6 +423,18 @@ class WorkerPool:
                 ", ".join(retired) or "-",
             )
         return {"started": started, "retired": retired}
+
+    def _model_for(self, lane: Lane):
+        """The capacity model that admits this lane: its fleet host's, the
+        local model for a local lane, none for an unadmitted remote lane."""
+        if lane.host and lane.host in self.host_models:
+            return self.host_models[lane.host]
+        # Unchanged for every lane on THIS machine's engine or none: network
+        # lanes have always been admitted against the local model (its queue
+        # depth gates them too -- a separate decision, kept out of this change).
+        if lane.host in ("", "local", "network") and not lane.domain:
+            return self.model
+        return None
 
     def _retiring(self, name: str) -> bool:
         ev = self._retire.get(name)
@@ -537,13 +564,21 @@ class WorkerPool:
         recover lane re-ran every ~60 s instead of every 300 s, re-checking
         papers against Wayback and CORE several times faster than intended).
         """
-        feed = getattr(self.model, "_feed", None)
+        # Wake on capacity changes only for a lane whose engine's FULL
+        # admission the feed drives; network lanes wait their full backoff
+        # (2026-10-02: waking on the local feed re-ran recover every ~60 s
+        # instead of every 300 s).
+        model = self._model_for(lane)
+        feed = (
+            getattr(model, "_feed", None)
+            if getattr(model, "policy", "full") == "full" and lane.resource != "network"
+            else None
+        )
         waited = None
         # Local = served by THIS machine's engine: no domain and not a network
         # lane. By resource name, translate_b's box_translate_seat (no
         # "remote_" prefix) counted as local and woke on the local feed.
-        local = not lane.domain and lane.resource != "network"
-        if local and feed is not None and hasattr(feed, "wait_for_change"):
+        if feed is not None and hasattr(feed, "wait_for_change"):
             waited = await feed.wait_for_change(timeout=lane.idle_backoff_s)
         if waited is None:
             # a stop OR this lane's retirement ends the wait (a retired idle
@@ -568,15 +603,17 @@ class WorkerPool:
             return False
 
         token = None
-        # A lane with a DOMAIN runs its tokens on another engine, so the local
-        # capacity model has no jurisdiction over it -- not for cells, not for
+        # Admission is PER HOST (_model_for, symmetric lanes P3). A lane with a
+        # DOMAIN and no host model runs its tokens on another engine, so the
+        # local capacity model has no jurisdiction over it -- not for cells, not for
         # seats, and not for the `waiting`/`serving` checks that admit() runs
         # BEFORE it looks at cells. Measured 2026-09-01: with est_kv=0/seats=0
         # alone, remote lanes were still refused whenever the LOCAL queue was
         # non-empty, because those early checks read the local feed. Such a
         # lane is bounded by max_inflight for its own resource, nothing else.
-        if self.model is not None and not lane.domain:
-            verdict = self.model.admit(lane.name, lane.est_kv, lane.seats)
+        model = self._model_for(lane)
+        if model is not None:
+            verdict = model.admit(lane.name, lane.est_kv, lane.seats)
             if not verdict.admitted:
                 # Kept for the periodic report: "nothing is moving" and
                 # "nothing is being ADMITTED" are different diagnoses, and
@@ -591,7 +628,7 @@ class WorkerPool:
                 # already spent rather than racing on a stale number. The
                 # unit trims this as soon as it knows its real cost.
                 claim_kv = max(lane.est_kv, int(verdict.free_cells or 0))
-            token = self.model.reserve(lane.name, claim_kv, lane.seats)
+            token = model.reserve(lane.name, claim_kv, lane.seats)
 
         st.inflight += 1
         st.last_dispatch_at = self._now()
@@ -599,9 +636,9 @@ class WorkerPool:
             self._resource_inflight.get(lane.resource, 0) + 1
         )
         claim = None
-        if token is not None and self.model is not None:
+        if token is not None and model is not None:
             claim = Claim(
-                tokens=int(claim_kv), lane=lane.name, _model=self.model, _token=token
+                tokens=int(claim_kv), lane=lane.name, _model=model, _token=token
             )
         try:
             with claim_scope(claim):
@@ -611,8 +648,8 @@ class WorkerPool:
             self._resource_inflight[lane.resource] = max(
                 0, self._resource_inflight.get(lane.resource, 1) - 1
             )
-            if token is not None and self.model is not None:
-                self.model.release(token)
+            if token is not None and model is not None:
+                model.release(token)
 
         # A drain that declined (nothing pending, tool missing, server
         # unreachable) did no work — treat it as idle so the lane backs off
