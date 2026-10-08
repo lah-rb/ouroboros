@@ -206,6 +206,44 @@ async def test_a_remote_lane_takes_the_papers_only_it_can_take_first(monkeypatch
 
 
 @pytest.mark.asyncio
+async def test_a_remote_lane_first_takes_a_raw_doc_a_local_lane_could_only_compress(
+    monkeypatch,
+):
+    """2026-10-07: three cut theses (586-618k raw chars) compressed under the
+    local seat, so every lane ranked them smallest-first -- last -- while the
+    262k Mac lane, which reads them whole, took small papers."""
+    from agent.actions import curation_actions as ca
+
+    _clear_state()
+    monkeypatch.setattr(ca, "_CURATE_SEAT_TOKENS", 15_000)  # local usable ~3,630 chars
+    fx = MockEffects(
+        files=_bank_files(
+            [_rec("small"), _rec("thesis")], {"small": "s" * 100, "thesis": "t" * 100}
+        )
+    )
+    fx._llmvp_domains = {"curate_remote": {"seat_tokens": 100_000}}
+    sizes = {
+        "small": (100, 100),
+        "thesis": (9_000, 3_000),
+    }  # thesis: raw over, floor under
+
+    async def fake_sizes(effects, key, rec):
+        return sizes[key]
+
+    monkeypatch.setattr(ca, "_cached_doc_sizes", fake_sizes)
+    bank = await read_databank(fx)
+    try:
+        key, _ = await select_curate_paper(fx, bank, 1_000_000)
+        assert key == "small", "a local lane keeps smallest-first"
+        release_curate_keys([key])
+        fx._inference_domain = "curate_remote"
+        key, _ = await select_curate_paper(fx, bank, 1_000_000)
+        assert key == "thesis"
+    finally:
+        _clear_state()
+
+
+@pytest.mark.asyncio
 async def test_drain_routes_an_accepted_oversize_paper_to_pack_only(monkeypatch):
     """When the selector hands back an accepted paper with an EMPTY doc, the
     drain must take the pack-only path and never the review path."""

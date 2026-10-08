@@ -2167,11 +2167,20 @@ async def select_curate_paper(
         # Tier 0 = beyond the local seat; local lanes are always tier 1, so
         # their ordering is untouched, and a remote lane with no remote-only
         # work left falls through to the same smallest-first as everyone else.
+        # A raw doc over the local seat counts as remote-only too (operator,
+        # 2026-10-07): a local lane can only review it COMPRESSED, the big
+        # seat reads it whole -- three cut theses (586-618k raw chars) sat at
+        # the tail of every lane's smallest-first order while the 262k Mac
+        # lane, which could read them uncompressed, took small papers.
         remote_first = (
             0
             if (
                 remote_lane
-                and (floor_chars > local_usable_chars or min_seat > _CURATE_SEAT_TOKENS)
+                and (
+                    floor_chars > local_usable_chars
+                    or raw_chars > local_usable_chars
+                    or min_seat > _CURATE_SEAT_TOKENS
+                )
             )
             else 1
         )

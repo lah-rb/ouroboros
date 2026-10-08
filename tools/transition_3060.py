@@ -64,6 +64,9 @@ BOX = "http://192.168.1.76:8008/graphql"
 MAC = "http://192.168.1.209:8008/graphql"
 MAC_REVIEW_MODEL = "qwen3-next-80b-a3"
 MAC_REVIEW_SEAT = 262144
+#: the Mac's muse config: translate_r1 + table_triage_r1 (mac_role_env -> {})
+MAC_MUSE_MODEL = "muse-glimmer-30b-mac"
+MAC_MUSE_SEAT = 32768
 PY = str(REPO / ".venv" / "bin" / "python")
 
 COMMON_ENV = {
@@ -401,6 +404,46 @@ def wait_translate_drained(poll_s: int = 300) -> None:
         time.sleep(poll_s)
 
 
+def reviewed(keys: list[str]) -> dict[str, str]:
+    """Each key's state for --wait-reviewed: a verdict, a park, or ''."""
+    from agent.actions.scholarly_actions import read_databank
+    from agent.effects.local import LocalEffects
+
+    db = asyncio.run(read_databank(LocalEffects(WORKDIR)))
+    out = {}
+    for k in keys:
+        r = db.get(k) or {}
+        if r.get("review_status") in ("accepted", "denied", "review_failed"):
+            out[k] = r["review_status"]
+        elif r.get("extraction_status") == "curate_oversize":
+            out[k] = "parked"
+        elif not r:
+            out[k] = "missing"
+        else:
+            out[k] = ""
+    return out
+
+
+def wait_reviewed(keys: list[str], poll_s: int = 300, max_h: float = 8.0) -> None:
+    """Until every key has a verdict or is parked (nothing left for the Mac's
+    review seat), or `max_h` hours pass (a review stuck in fault backoff must
+    not hold the Mac forever)."""
+    deadline = time.time() + max_h * 3600
+    while True:
+        st = reviewed(keys)
+        log(
+            "reviews: " + ", ".join(f"{k[:40]}={v or 'pending'}" for k, v in st.items())
+        )
+        if all(st.values()):
+            return
+        if time.time() > deadline:
+            log(
+                f"wait-reviewed: {max_h} h passed with reviews still pending -- proceeding"
+            )
+            return
+        time.sleep(poll_s)
+
+
 def wait_repack_idle(poll_s: int = 600, rounds: int = 3) -> None:
     from agent.actions.curation_actions import REPACK_LANE_IDLE
 
@@ -521,6 +564,18 @@ def main() -> int:
         help=f"also swap the Mac to {MAC_REVIEW_MODEL} for reviews (curate_remote, 262k seat)",
     )
     ap.add_argument(
+        "--mac-muse",
+        action="store_true",
+        help=f"also swap the Mac back to {MAC_MUSE_MODEL} (translate_r1 + table_triage_r1)",
+    )
+    ap.add_argument(
+        "--wait-reviewed",
+        nargs="+",
+        metavar="KEY",
+        default=[],
+        help="wait until these papers have a verdict (or are parked) before switching",
+    )
+    ap.add_argument(
         "--quiet-local",
         action="store_true",
         help="run no lane on this machine's GPUs (free them for a test)",
@@ -534,6 +589,8 @@ def main() -> int:
         wait_repack_idle()
     if a.wait_translate_drained:
         wait_translate_drained()
+    if a.wait_reviewed:
+        wait_reviewed(a.wait_reviewed)
     stop_mission()
     if a.triage_pass and a.profile == "ocr":
         triage_pass(a.triage_pass)
@@ -549,6 +606,13 @@ def main() -> int:
         # lanes the Mac's actual model can serve.
         if swap_mac(MAC_REVIEW_MODEL):
             set_curate_remote(MAC_REVIEW_MODEL, MAC_REVIEW_SEAT)
+        else:
+            log("Mac swap FAILED -- route unchanged; Mac lanes follow its loaded model")
+    elif a.mac_muse:
+        # back to muse (operator, 2026-10-07): once the oversize reviews are
+        # in, the Mac returns to translation + table triage
+        if swap_mac(MAC_MUSE_MODEL):
+            set_curate_remote(MAC_MUSE_MODEL, MAC_MUSE_SEAT)
         else:
             log("Mac swap FAILED -- route unchanged; Mac lanes follow its loaded model")
     if a.bench_triage and a.profile == "repack":
