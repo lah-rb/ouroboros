@@ -2482,6 +2482,57 @@ async def _recover_one(effects: Any, rec: dict, *, recheck_stored: bool = False)
     return outcome
 
 
+def _new_locations(rec: dict) -> list[str]:
+    """The record's NEW LEADS not yet attempted, off walled hosts: links a
+    tool added after its walks and marked in `oa_new_leads` (the OpenAlex
+    snapshot's, dev/openalex_local_enrich.py --unresolved, 2026-10-08). An
+    explicit mark, not "stored but not in oa_attempted": a stale retry's
+    re-arm clears oa_attempted, and every stored link would read as new."""
+    tried = set(rec.get("oa_attempted") or [])
+    return [
+        u
+        for u in _dedup_urls(rec.get("oa_new_leads") or [])
+        if u and u not in tried and not _is_walled(u)
+    ]
+
+
+async def _try_new_locations(effects: Any, rec: dict):
+    """Try exactly the record's never-attempted locations -- each as a
+    download, then (a landing page, e.g. a hdl.handle.net repository item) as
+    the page's declared citation_pdf_url. Every URL tried joins oa_attempted
+    so none is tried twice; books the record; returns the outcome or None."""
+    from agent.persistence.models import _now_iso
+
+    rec = dict(rec)
+    rec["oa_new_locations_at"] = _now_iso()
+    attempted = rec.setdefault("oa_attempted", [])
+    key = rec.get("paper_key") or paper_key(rec)
+    path = f"{PDF_DIR}/{key}.pdf"
+    outcome = None
+    for u in _new_locations(rec):
+        tries = [("new", u)]
+        dl = await effects.http_download(u, path)
+        attempted.append(u)
+        if not dl.success:
+            page = await polite_request(effects, "GET", u)
+            if page is not None and page.status == 200 and page.text:
+                meta = _meta_pdf_url(page.text, u)
+                if meta and meta not in attempted:
+                    tries = [("new-meta", meta)]
+                    dl = await effects.http_download(meta, path)
+                    attempted.append(meta)
+        if dl.success:
+            how, got = tries[-1]
+            rec["pdf_path"] = path
+            rec["oa_pdf_url"] = got
+            rec["access_status"] = "oa_pdf"
+            rec["failure_reason"] = ""
+            outcome = {"paper_key": key, "via": how}
+            break
+    await append_records(effects, [rec])
+    return outcome
+
+
 async def _retry_stale_acquisition(step_input: StepInput, rec: dict):
     """The catalog flow's resolve + download for one stale failure, booked here.
 
@@ -2519,6 +2570,11 @@ async def action_recover_oa_locations(step_input: StepInput) -> StepOutput:
     Drain-shaped (budgeted, claim-free, declines with a reason). Per round, in
     priority order:
 
+      0. NEW LOCATIONS (OUROBOROS_OA_NEW_LOCATIONS, default 6; 2026-10-08):
+         papers holding a stored link never attempted (leads added later,
+         e.g. the OpenAlex snapshot's) -- exactly those links, then a landing
+         page's declared PDF. Strong-tagged first.
+
       1. FIRST PASS (OUROBOROS_OA_RECOVER_PAPERS, default 6): never-walked
          unresolved papers, strong-tagged first -- Wayback snapshots of the
          stored locations, the landing page's citation_pdf_url (and its
@@ -2552,12 +2608,30 @@ async def action_recover_oa_locations(step_input: StepInput) -> StepOutput:
     if budget <= 0:
         return _decline("disabled (budget 0)")
     databank = await read_databank(effects)
+    # 0. NEW LOCATIONS (2026-10-08): links added after a record's walks --
+    # never attempted, so cheaper and likelier than any other door here.
+    fresh_leads = sorted(
+        (
+            r
+            for r in databank.values()
+            if r.get("access_status") == "oa_unresolved" and _new_locations(r)
+        ),
+        key=lambda r: (
+            not any(
+                isinstance(t, dict) and t.get("relevance") in ("exact", "close")
+                for t in (r.get("tags") or [])
+            ),
+            r.get("paper_key", ""),
+        ),
+    )[: _env_int("OUROBOROS_OA_NEW_LOCATIONS", 6)]
+    taken = {r.get("paper_key") for r in fresh_leads}
     pend = [
         r
         for r in databank.values()
         if r.get("access_status") == "oa_unresolved"
         and not r.get("oa_recover_attempted_at")
         and (r.get("oa_pdf_urls") or r.get("oa_pdf_url"))
+        and r.get("paper_key") not in taken
     ]
 
     def _prio(r: dict):
@@ -2570,23 +2644,35 @@ async def action_recover_oa_locations(step_input: StepInput) -> StepOutput:
     pend.sort(key=_prio)
     first = pend[:budget]
     stale = sorted(
-        (r for r in databank.values() if is_stale_retry_candidate(r)),
+        (
+            r
+            for r in databank.values()
+            if is_stale_retry_candidate(r) and r.get("paper_key") not in taken
+        ),
         key=lambda r: (
             RETRYABLE_BUCKETS.index(classify_failure(r.get("failure_reason", ""))),
             r.get("paper_key", ""),
         ),
     )[: _env_int("OUROBOROS_OA_RECHECK_STALE", 2)]
     repass = sorted(
-        (r for r in databank.values() if recovery_repass_due(r)),
+        (
+            r
+            for r in databank.values()
+            if recovery_repass_due(r) and r.get("paper_key") not in taken
+        ),
         key=lambda r: (
             str(r.get("oa_recover_attempted_at") or ""),
             r.get("paper_key", ""),
         ),
     )[: _env_int("OUROBOROS_OA_REPASS_PAPERS", 2)]
-    if not (first or stale or repass):
+    if not (fresh_leads or first or stale or repass):
         return _decline("nothing unrecovered pending, no retry or re-pass due")
 
     outcomes: list[dict] = []
+    for rec in fresh_leads:
+        hit = await _try_new_locations(effects, rec)
+        if hit:
+            outcomes.append(hit)
     for rec in first:
         hit = await _recover_one(effects, rec)
         if hit:
@@ -2609,12 +2695,14 @@ async def action_recover_oa_locations(step_input: StepInput) -> StepOutput:
         "remaining": max(0, len(pend) - len(first)),
         "stale_retried": retried,
         "repassed": len(repass),
+        "new_locations": len(fresh_leads),
     }
     return StepOutput(
         result=summary,
         observations=(
             f"oa recovery: {len(outcomes)} recovered "
-            f"({', '.join(o['via'] for o in outcomes) or 'none'}) from {len(first)} first "
+            f"({', '.join(o['via'] for o in outcomes) or 'none'}) from "
+            f"{len(fresh_leads)} new location(s), {len(first)} first "
             f"pass(es), {retried} stale retr{'y' if retried == 1 else 'ies'}, "
             f"{len(repass)} re-pass(es); {summary['remaining']} still unwalked"
         ),

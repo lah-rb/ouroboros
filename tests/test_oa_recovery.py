@@ -259,3 +259,57 @@ def test_meta_parser_handles_both_attribute_orders_and_relative_urls():
     assert a == "https://x.org/a.pdf"
     assert b == "https://x.org/rel/b.pdf"
     assert _meta_pdf_url("<html>no tag</html>", "https://x.org") == ""
+
+
+# ── new leads (2026-10-08) ────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_a_marked_new_lead_is_tried_first_and_recovers():
+    lead = "https://repo.example/bitstream/p1.pdf"
+    rec = _rec(oa_attempted=["https://pub.example/p1/pdf"],
+               oa_pdf_urls=["https://pub.example/p1/pdf", lead], oa_new_leads=[lead],
+               oa_recover_attempted_at="2026-10-01T00:00:00+00:00")  # fmt: skip
+    fx = _fx([rec], downloads={lead: DownloadResult(success=True, url=lead,
+                                                    path="pdfs/p1.pdf", bytes_written=9999)})  # fmt: skip
+    out = await action_recover_oa_locations(_si(fx))
+    assert (
+        out.result["new_locations"] == 1 and out.result["outcomes"][0]["via"] == "new"
+    )
+    bank = await read_databank(fx)
+    assert bank["p1"]["access_status"] == "oa_pdf" and bank["p1"]["oa_pdf_url"] == lead
+
+
+@pytest.mark.asyncio
+async def test_a_landing_page_lead_recovers_through_its_declared_pdf():
+    lead = "https://hdl.handle.net/1234/5678"
+    page = '<html><meta name="citation_pdf_url" content="https://repo.example/x.pdf"></html>'
+    rec = _rec(oa_attempted=["https://pub.example/p1/pdf"], oa_new_leads=[lead],
+               oa_recover_attempted_at="2026-10-01T00:00:00+00:00")  # fmt: skip
+    fx = _fx([rec],
+             http={lead: HttpResult(status=200, url=lead, text=page)},
+             downloads={
+                 lead: DownloadResult(success=False, url=lead, path="",
+                                      error="response is text/html, not a document"),
+                 "https://repo.example/x.pdf": DownloadResult(
+                     success=True, url="u", path="pdfs/p1.pdf", bytes_written=9999)})  # fmt: skip
+    out = await action_recover_oa_locations(_si(fx))
+    assert out.result["outcomes"][0]["via"] == "new-meta"
+    bank = await read_databank(fx)
+    assert {lead, "https://repo.example/x.pdf"} <= set(bank["p1"]["oa_attempted"])
+
+
+@pytest.mark.asyncio
+async def test_only_marked_untried_unwalled_leads_trigger_the_tier():
+    from agent.actions.scholarly_actions import _new_locations
+
+    # a stale retry's re-arm clears oa_attempted: stored links are NOT new leads
+    assert (
+        _new_locations(_rec(oa_attempted=[], oa_pdf_urls=["https://a.example/x.pdf"]))
+        == []
+    )
+    lead = "https://repo.example/y.pdf"
+    assert _new_locations(_rec(oa_new_leads=[lead])) == [lead]
+    assert _new_locations(_rec(oa_new_leads=[lead], oa_attempted=[lead])) == []
+    walled = "https://www.sciencedirect.com/science/article/pii/X/pdf"
+    assert _new_locations(_rec(oa_new_leads=[walled])) == []

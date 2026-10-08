@@ -111,6 +111,9 @@ LISTS = Path(__file__).resolve().parent / "lists"
 BUNDLE = Path(os.path.expanduser("~/Downloads/paper_bundle"))
 
 TIERS = ((0.75, "high"), (0.60, "good"), (0.45, "fair"), (0.0, "low"))
+#: Tiers on EXPECTED YIELD = p(accept) x p(fetch) (operator, 2026-10-08).
+YIELD_TIERS = ((0.60, "high"), (0.45, "good"), (0.30, "fair"), (0.0, "low"))
+OA_META_DB = Path(os.path.expanduser("~/corpora/openalex_meta.duckdb"))
 DOMAIN_TERMS = re.compile(
     r"raman|laser[- ]induced breakdown|\blibs\b|spectroscop|spectrometr|spectra\b|spectrum|"
     r"x-ray diffraction|\bxrd\b|x-ray fluorescence|\bxrf\b|\bftir\b|infrared|reflectance|mineral|"
@@ -358,8 +361,152 @@ def tier(p: float) -> str:
     return next(name for cut, name in TIERS if p >= cut)
 
 
-def rank_pool(papers: dict[str, dict], pool: list[dict]) -> tuple[list[dict], dict]:
-    """Score and order the pool; returns (ordered items, fit report)."""
+def yield_tier(y: float) -> str:
+    return next(name for cut, name in YIELD_TIERS if y >= cut)
+
+
+# ── fetch odds (operator, 2026-10-08) ───────────────────────────────
+#
+# WHY. The pool is not one kind of paper. Over the first 1,356 listed (as
+# they stood when listed) the operator fetched 96 % of OpenAlex-gold papers
+# and 53 % of OpenAlex-closed ones, 86 % behind a bot wall and 53 % behind a
+# dead link, 83 % from 2020 on and 40 % before 2000. A logistic fit on those
+# signals predicts a fetch at AUC ~0.77 (5-fold); lists rank by the EXPECTED
+# YIELD p(accept) x p(fetch), refit on every export as the ledger grows.
+
+_REPO_HOSTS = (
+    "ncbi.nlm.nih.gov", "europepmc", "arxiv.org", "hal.", "core.ac.uk", "zenodo",
+    "researchgate", "academia.edu", "semanticscholar", "repository", "repositorio",
+    "eprints", "dspace", "handle.net", "osti.gov", "scielo", "jstage", "cyberleninka",
+    "elibrary", "cnki", "researchsquare", "biorxiv", "chemrxiv", "preprints.org",
+    "ssrn", "web.archive.org",
+)  # fmt: skip
+
+
+def _norm_doi(d) -> str:
+    return str(d or "").lower().strip().removeprefix("https://doi.org/").rstrip(".,;")
+
+
+def oa_statuses(dois: list[str], db: Path = OA_META_DB) -> dict[str, str]:
+    """DOI -> OpenAlex oa_status from the local mirror ({} when unavailable)."""
+    try:
+        import duckdb
+
+        con = duckdb.connect(str(db), read_only=True)
+        con.execute("CREATE TEMP TABLE _q (doi VARCHAR)")
+        con.executemany("INSERT INTO _q VALUES (?)", [[d] for d in dois if d])
+        rows = con.execute(
+            "SELECT _q.doi, w.oa_status FROM _q JOIN works_meta w "
+            "ON lower(replace(w.doi, 'https://doi.org/', '')) = _q.doi"
+        ).fetchall()
+        return {d: str(st or "") for d, st in rows}
+    except Exception:  # noqa: BLE001 -- the ranking stands without it
+        return {}
+
+
+def link_kind(rec: dict) -> str:
+    urls = [u for u in (rec.get("oa_pdf_urls") or [rec.get("oa_pdf_url")]) if u]
+    hosts = [urllib.parse.urlparse(u).netloc.lower() for u in urls]
+    if not urls:
+        return "none"
+    if all(h.endswith("doi.org") for h in hosts):
+        return "doi_only"
+    if any(any(p in h for p in _REPO_HOSTS) for h in hosts):
+        return "repository"
+    if any(u.lower().endswith(".pdf") or "/pdf" in u.lower() for u in urls):
+        return "publisher_pdf"
+    return "page"
+
+
+def fetch_features(rec: dict, oa: dict[str, str]) -> dict[str, float]:
+    from agent.actions.scholarly_actions import classify_failure
+
+    doi = _norm_doi(rec.get("doi"))
+    y = str(rec.get("year") or "")[:4]
+    y = int(y) if y.isdigit() else 0
+    status = oa.get(doi) or ("absent" if doi else "nodoi")
+    return {
+        f"oa={status}": 1.0,
+        f"fail={classify_failure(rec.get('failure_reason') or '')}": 1.0,
+        f"link={link_kind(rec)}": 1.0,
+        "yr=" + ("<2000" if y < 2000 else "2000s" if y < 2010 else "2010s" if y < 2020 else "2020+"): 1.0,
+    }  # fmt: skip
+
+
+def listing_states(ledger: list[dict], papers_path: Path) -> list[tuple[dict, bool]]:
+    """(the record AS LISTED, fetched?) for every listed paper with an outcome:
+    the papers.jsonl row before its first export (a hit's row loses its
+    failure reason when the hit is booked)."""
+    hits = {
+        h["key"]
+        for e in ledger
+        if e.get("event") == "ingest"
+        for h in e.get("hits") or []
+    }
+    misses = missed_keys(ledger) - hits
+    listed_at: dict[str, str] = {}
+    for e in ledger:
+        if e.get("event") == "export":
+            for k in e.get("keys") or []:
+                listed_at.setdefault(k, str(e.get("at") or ""))
+    state: dict[str, dict] = {}
+    with open(papers_path, "rb") as fh:
+        for line in fh:
+            try:
+                r = json.loads(line)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                continue
+            k = r.get("paper_key") if isinstance(r, dict) else None
+            if k in listed_at and str(r.get("updated_at") or "") < listed_at[k]:
+                state[k] = r
+    return [(state[k], k in hits) for k in listed_at if k in state and (k in hits or k in misses)]  # fmt: skip
+
+
+def fit_fetch_model(
+    samples: list[tuple[dict, bool]], oa: dict[str, str], folds: int = 5
+):
+    """(predict(rec) -> p(fetch), report). Too few outcomes: a constant."""
+    import numpy as np
+
+    y = [bool(t) for _, t in samples]
+    base = sum(y) / len(y) if y else 1.0
+    if len(y) < 60 or base in (0.0, 1.0):
+        return (lambda rec: base), {"labelled": len(y), "auc_cv": None, "hit_rate": round(base, 3),
+                                    "note": "too few outcomes: a constant"}  # fmt: skip
+    feats = [fetch_features(r, oa) for r, _ in samples]
+    names = sorted({n for f in feats for n in f})
+
+    def vec(f):
+        return [1.0] + [f.get(n, 0.0) for n in names]
+
+    X = np.array([vec(f) for f in feats])
+    yy = np.array(y, dtype=float)
+    scores = [0.0] * len(y)
+    for k in range(folds):
+        test = [i for i in range(len(y)) if i % folds == k]
+        train = [i for i in range(len(y)) if i % folds != k]
+        w = fit_logistic(X[train], yy[train], ridge=1.0)
+        for i in test:
+            scores[i] = float(X[i] @ w)
+    w = fit_logistic(X, yy, ridge=1.0)
+    report = {"labelled": len(y), "hit_rate": round(base, 3),
+              "auc_cv": round(auc(scores, y), 3), "features": len(names)}  # fmt: skip
+
+    def predict(rec: dict) -> float:
+        return float(1 / (1 + math.exp(-(np.array(vec(fetch_features(rec, oa))) @ w))))
+
+    return predict, report
+
+
+def rank_pool(
+    papers: dict[str, dict], pool: list[dict], fetch=None
+) -> tuple[list[dict], dict]:
+    """Score and order the pool; returns (ordered items, fit report).
+
+    With `fetch` (a fit_fetch_model predictor) the order is the EXPECTED
+    YIELD: its tier, then English, then the yield itself (operator ruling
+    2026-10-08). Without, the 2026-09-24 order: accept tier, then English,
+    then bot-walled before dead links."""
     import numpy as np
 
     cites = cited_counts(papers)
@@ -379,16 +526,29 @@ def rank_pool(papers: dict[str, dict], pool: list[dict]) -> tuple[list[dict], di
     items = []
     for r in pool:
         p = float(1 / (1 + np.exp(-np.asarray(features(r, cites)) @ w)))
+        pf = fetch(r) if fetch is not None else None
         items.append(
             {
                 "rec": r,
                 "p": p,
-                "tier": tier(p),
+                "fetch": pf,
+                "yield": None if pf is None else p * pf,
+                "tier": tier(p) if pf is None else yield_tier(p * pf),
                 "english": is_english(r),
                 "klass": failure_class(r),
             }
         )
     order = {name: i for i, (_, name) in enumerate(TIERS)}
+    if fetch is not None:
+        items.sort(
+            key=lambda it: (
+                order[it["tier"]],
+                not it["english"],
+                -it["yield"],
+                it["rec"]["paper_key"],
+            )
+        )
+        return items, report
     items.sort(
         key=lambda it: (
             order[it["tier"]],
@@ -429,7 +589,14 @@ def cmd_export(args) -> int:
         if r.get("access_status") in statuses and r.get("record_kind") != "supplement"
         and acquirer(r, exhausted) != args.route
     )  # fmt: skip
-    items, fit = rank_pool(papers, pool)
+    # FETCH ODDS from every outcome so far (operator, 2026-10-08)
+    samples = listing_states(ledger, DATABANK / "papers.jsonl")
+    oa = oa_statuses(
+        sorted({_norm_doi(r.get("doi")) for r, _ in samples}
+               | {_norm_doi(r.get("doi")) for r in pool})  # fmt: skip
+    )
+    fetch, fetch_fit = fit_fetch_model(samples, oa)
+    items, fit = rank_pool(papers, pool, fetch=fetch)
     chosen = items[: args.n]
     stamp = dt.datetime.now().strftime("%Y-%m-%d_%H%M")
     LISTS.mkdir(parents=True, exist_ok=True)
@@ -441,9 +608,10 @@ def cmd_export(args) -> int:
         f"Route: {args.route} ({routed_away:,} `{'/'.join(statuses)}` papers belong to another route). "
         f"Pool: {len(pool):,} `{'/'.join(statuses)}` papers (tiers: "
         + ", ".join(f"{name} {dist.get(name, 0):,}" for _, name in TIERS)
-        + f"; {len(missed):,} earlier misses left out). Order: on-topic tier, then English, then bot-walled "
-        f"before dead links. p = predicted curator accept rate (fit on {fit['reviewed']:,} reviewed papers, "
-        f"AUC {fit['auc']}).",
+        + f"; {len(missed):,} earlier misses left out). Order: EXPECTED YIELD = p x fetch -- its tier, then "
+        f"English, then the yield. p = predicted curator accept rate (fit on {fit['reviewed']:,} reviewed papers, "
+        f"AUC {fit['auc']}); fetch = predicted chance you get the PDF (fit on {fetch_fit['labelled']:,} earlier "
+        f"list outcomes, AUC {fetch_fit['auc_cv']}, OpenAlex status for {len(oa):,} DOIs).",
         "",
         f"Save each hit to `{BUNDLE}` under any name. When you stop, note the number of the last item you tried "
         "and ingest with `--through` that number:",
@@ -467,9 +635,13 @@ def cmd_export(args) -> int:
         )
         doi = f"[doi](https://doi.org/{r['doi']})" if r.get("doi") else "no DOI"
         lang = "" if it["english"] else " · non-English"
+        oa_st = oa.get(_norm_doi(r.get("doi")))
         L += [
             f"{i}. [{t}]({scholar_url(t)})",
-            f"   {meta} · {doi} · p {it['p']:.2f} ({it['tier']}){lang} · {it['klass']} · `{r['paper_key']}`",
+            f"   {meta} · {doi} · p {it['p']:.2f} · fetch {it['fetch']:.2f} · yield {it['yield']:.2f} "
+            f"({it['tier']}){lang} · {it['klass']}"
+            + (f" · OpenAlex {oa_st}" if oa_st else "")
+            + f" · `{r['paper_key']}`",
         ]
         if notes.get(r["paper_key"]):
             L.append(f"   REQUEUED: {notes[r['paper_key']]}")
@@ -484,6 +656,7 @@ def cmd_export(args) -> int:
                 "keys": [it["rec"]["paper_key"] for it in chosen],
                 "pool": len(pool),
                 "fit": fit,
+                "fetch_fit": fetch_fit,
             }
         ]
     )
@@ -491,6 +664,11 @@ def cmd_export(args) -> int:
     print(f"-> {out}")
     print(
         f"pool {len(pool):,}; fit on {fit['reviewed']:,} reviewed (accept {fit['accept_rate']}), AUC {fit['auc']}"
+    )
+    print(
+        f"fetch odds: {fetch_fit['labelled']:,} earlier outcomes (hit rate {fetch_fit['hit_rate']}), "
+        f"AUC {fetch_fit['auc_cv']}; expected fetched papers in this list "
+        f"{sum(it['fetch'] for it in chosen):.0f} of {len(chosen)}"
     )
     print(
         "list tiers:",
@@ -1328,7 +1506,9 @@ def cmd_requeue(args) -> int:
         print(f"no record {args.key!r}")
         return 2
     if rec.get("access_status") not in ("oa_unresolved", "closed"):
-        print(f"{args.key}: access_status {rec.get('access_status')!r} is not an unresolved pool; nothing to requeue")
+        print(
+            f"{args.key}: access_status {rec.get('access_status')!r} is not an unresolved pool; nothing to requeue"
+        )
         return 2
     event = {"event": "requeue", "at": dt.datetime.now(dt.timezone.utc).isoformat(),
              "key": args.key, "why": args.why}  # fmt: skip
@@ -1343,7 +1523,9 @@ def cmd_requeue(args) -> int:
             return 2
         event["partial"] = str(dest.relative_to(CORPUS))
     was_missed = args.key in missed_keys(read_ledger())
-    print(f"REQUEUE {args.key} ({'undoes a miss' if was_missed else 'no miss on record'}): {args.why}")
+    print(
+        f"REQUEUE {args.key} ({'undoes a miss' if was_missed else 'no miss on record'}): {args.why}"
+    )
     if src is not None:
         print(f"  partial {src} -> {dest}")
     if not args.apply:
@@ -1408,11 +1590,17 @@ def main() -> int:
     i.add_argument("--apply", action="store_true")
     q = sub.add_parser("requeue", help="put a missed paper back in the export pool")
     q.add_argument("key", help="the record's paper key")
-    q.add_argument("--why", required=True, help="shown on the item when it is listed again")
-    q.add_argument("--partial", help="a partial file to keep for the next attempt (moved)")
+    q.add_argument(
+        "--why", required=True, help="shown on the item when it is listed again"
+    )
+    q.add_argument(
+        "--partial", help="a partial file to keep for the next attempt (moved)"
+    )
     q.add_argument("--apply", action="store_true")
     args = ap.parse_args()
-    return {"export": cmd_export, "ingest": cmd_ingest, "requeue": cmd_requeue}[args.cmd](args)
+    return {"export": cmd_export, "ingest": cmd_ingest, "requeue": cmd_requeue}[
+        args.cmd
+    ](args)
 
 
 if __name__ == "__main__":

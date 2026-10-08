@@ -561,3 +561,74 @@ def test_requeue_moves_the_partial_and_refuses_booked_records(tmp_path, monkeypa
         ev["event"] == "requeue"
         and ev["partial"] == "manual_intake/partials/k1/Grot_05.pdf"
     )
+
+
+# ── fetch odds and expected yield (operator, 2026-10-08) ─────────────
+
+
+def test_fetch_outcomes_are_learned_from_the_record_as_listed(tmp_path):
+    rows = [
+        {"paper_key": "a", "updated_at": "2026-09-01T00:00:00", "failure_reason": "HTTP 403"},
+        {"paper_key": "b", "updated_at": "2026-09-01T00:00:00", "failure_reason": "HTTP 404"},
+        # booked AFTER the listing: the hit clears the failure reason
+        {"paper_key": "a", "updated_at": "2026-09-30T00:00:00", "failure_reason": ""},
+    ]  # fmt: skip
+    papers = tmp_path / "papers.jsonl"
+    papers.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    ledger = [
+        {"event": "export", "at": "2026-09-24T00:00:00", "keys": ["a", "b", "c"]},
+        {"event": "ingest", "at": "2026-09-25T00:00:00", "hits": [{"key": "a"}]},
+        {"event": "miss", "at": "2026-09-25T00:00:01", "key": "b"},
+    ]  # fmt: skip
+    got = {r["paper_key"]: (r["failure_reason"], hit)
+           for r, hit in intake.listing_states(ledger, papers)}  # fmt: skip
+    assert got == {
+        "a": ("HTTP 403", True),
+        "b": ("HTTP 404", False),
+    }, "c has no outcome"
+
+
+def test_the_fetch_model_separates_gold_from_closed_and_needs_data():
+    def rec(i, doi):
+        return {
+            "paper_key": f"k{i}",
+            "doi": doi,
+            "year": "2021",
+            "failure_reason": "HTTP 403",
+        }
+
+    samples, oa = [], {}
+    for i in range(100):
+        oa[f"10.1/g{i}"], oa[f"10.1/c{i}"] = "gold", "closed"
+        samples += [
+            (rec(i, f"10.1/g{i}"), i % 10 < 9),
+            (rec(i, f"10.1/c{i}"), i % 10 < 3),
+        ]
+    predict, rep = intake.fit_fetch_model(samples, oa)
+    gold, closed = rec(0, "10.1/g0"), rec(0, "10.1/c0")
+    assert predict(gold) > 0.8 > 0.4 > predict(closed)
+    # the best any score can do here is AUC 0.81 (ties within each class)
+    assert rep["labelled"] == 200 and rep["auc_cv"] > 0.65
+    few, rep2 = intake.fit_fetch_model(samples[:20], oa)
+    assert rep2["auc_cv"] is None and few(gold) == few(closed), "a constant"
+
+
+def test_lists_rank_by_expected_yield_when_fetch_odds_exist():
+    exact = [{"aspect": "a", "relevance": "exact"}] * 3
+    reviewed = [{"paper_key": f"r{i}", "review_status": "accepted" if i % 10 < 9 else "denied",
+                 "tags": exact, "title": "Raman mineral spectra"} for i in range(100)] + [
+        {"paper_key": f"d{i}", "review_status": "denied" if i % 10 < 8 else "accepted",
+         "tags": [], "title": "Unrelated topic"} for i in range(100)]  # fmt: skip
+    pool = [
+        {"paper_key": "great_but_walled", "tags": exact, "title": "Raman spectra of minerals"},
+        {"paper_key": "good_and_open", "tags": exact[:1], "title": "Raman spectra of rocks"},
+    ]  # fmt: skip
+    papers = {r["paper_key"]: r for r in reviewed + pool}
+    odds = {"great_but_walled": 0.2, "good_and_open": 0.95}
+    items, _ = intake.rank_pool(papers, pool, fetch=lambda r: odds[r["paper_key"]])
+    assert [it["rec"]["paper_key"] for it in items] == [
+        "good_and_open",
+        "great_but_walled",
+    ]
+    assert items[0]["p"] < items[1]["p"], "the better paper, the worse bet"
+    assert items[0]["yield"] == items[0]["p"] * 0.95
