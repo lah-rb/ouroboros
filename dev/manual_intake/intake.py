@@ -498,8 +498,97 @@ def fit_fetch_model(
     return predict, report
 
 
+# ── three-prong priority (operator, 2026-10-08) ──────────────────────
+#
+# 1. RELEVANCE: a Sonnet pass labels the pool core / relevant / peripheral /
+#    off-topic (+ form; an erratum sinks) from title + abstract -- the first,
+#    rough filter: less corpus-relevant material goes to the bottom.
+# 2. INFORMATION DENSITY within a label: OpenAlex citation_normalized_
+#    percentile and FWCI (snapshot, dev/openalex_impact.py) as the proxy.
+# 3. RETRIEVAL: the fetch odds above, floored for a PubMed Central link (the
+#    PDF sits behind PMC's bot challenge, which a browser passes).
+# Within a label: priority = p(accept) x p(fetch) x density ** weight. The
+# accept model stays because it compounds with the labels: on 120 blind
+# reviewed papers the labels alone score AUC 0.82, p alone 0.85, label + p
+# 0.87, and p still separates accepts within a label (AUC 0.81 inside
+# relevant and peripheral, 0.90 inside off-topic).
+#
+# DENSITY WEIGHT DEFAULTS TO 0 (measured 2026-10-08, snapshot 12,059 DOIs):
+# the proxy runs against the corpus. Over 4,623 reviewed papers cnp / fwci /
+# citations predict a curator accept at AUC 0.45 / 0.47 / 0.44; the top
+# density quintile is accepted least (0.48 vs 0.61-0.68); within accept-model
+# quartiles it is AUC 0.36-0.51. Over 2,811 packs it tracks neither the
+# values packed (Spearman +0.04) nor values per character (-0.08). High
+# impact here means reviews, surveys, methods and neighbouring fields. It is
+# shown on every line; --density-weight 1 puts it in the order.
+
+PRIORITY_LABELS = INTAKE / "priority_labels.jsonl"
+IMPACT = INTAKE / "openalex_impact.json"
+BRIEF = Path(__file__).resolve().parent / "priority_brief.md"
+CATEGORY_ORDER = ("core", "relevant", "unlabeled", "peripheral", "off-topic")
+LABELS = ("core", "relevant", "peripheral", "off-topic")
+PMC_FETCH_FLOOR = 0.95  # reasoned: open content behind a challenge (2/2 listed fetched)
+_PMC = re.compile(
+    r"ncbi\.nlm\.nih\.gov/pmc|pmc\.ncbi\.nlm\.nih\.gov|europepmc\.org", re.I
+)
+
+
+def read_priority_labels(path: Path = PRIORITY_LABELS) -> dict[str, dict]:
+    """paper_key -> its latest relevance label row."""
+    out: dict[str, dict] = {}
+    if path.exists():
+        for line in open(path, encoding="utf-8"):
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict) and row.get("key") and row.get("label") in LABELS:
+                out[row["key"]] = row
+    return out
+
+
+def read_impact(path: Path = IMPACT) -> dict[str, dict]:
+    """DOI -> {fwci, cnp, top10, cites} from the snapshot ({} when absent)."""
+    try:
+        return dict(json.load(open(path)).get("works") or {})
+    except (OSError, ValueError):
+        return {}
+
+
+def density(rec: dict, impact: dict[str, dict]):
+    """The information-density proxy in [0, 1] (None: no OpenAlex metric):
+    the citation-normalised percentile and FWCI (4 x world average -> 1),
+    averaged over whichever exist."""
+    w = impact.get(_norm_doi(rec.get("doi"))) or {}
+    parts = []
+    if w.get("cnp") is not None:
+        parts.append(max(0.0, min(1.0, float(w["cnp"]))))
+    if w.get("fwci") is not None:
+        parts.append(min(1.0, math.log1p(max(0.0, float(w["fwci"]))) / math.log1p(4.0)))
+    return sum(parts) / len(parts) if parts else None
+
+
+def has_pmc(rec: dict) -> bool:
+    links = list(rec.get("oa_pdf_urls") or []) + list(rec.get("oa_new_leads") or [])
+    return any(_PMC.search(str(u)) for u in links + [rec.get("oa_pdf_url")])
+
+
+def category(rec: dict, labels: dict[str, dict]) -> str:
+    row = labels.get(rec.get("paper_key"))
+    if not row:
+        return "unlabeled"
+    if row.get("form") == "erratum":
+        return "off-topic"  # no data to fetch for
+    return row["label"]
+
+
 def rank_pool(
-    papers: dict[str, dict], pool: list[dict], fetch=None
+    papers: dict[str, dict],
+    pool: list[dict],
+    fetch=None,
+    labels: dict | None = None,
+    impact: dict | None = None,
+    density_weight: float = 0.0,
 ) -> tuple[list[dict], dict]:
     """Score and order the pool; returns (ordered items, fit report).
 
@@ -539,6 +628,35 @@ def rank_pool(
             }
         )
     order = {name: i for i, (_, name) in enumerate(TIERS)}
+    if labels:
+        # THREE PRONGS (operator, 2026-10-08): label, then density x retrieval
+        imp = impact or {}
+        dens = [density(it["rec"], imp) for it in items]
+        known = sorted(d for d in dens if d is not None)
+        neutral = known[len(known) // 2] if known else 0.5
+        for it, d in zip(items, dens):
+            r = it["rec"]
+            pf = it["fetch"] if it["fetch"] is not None else 1.0
+            if has_pmc(r):
+                pf = max(pf, PMC_FETCH_FLOOR)
+            it["fetch"] = pf
+            it["density"] = d
+            it["category"] = category(r, labels)
+            it["label_row"] = labels.get(r.get("paper_key")) or {}
+            it["priority"] = (
+                it["p"] * pf * (neutral if d is None else d) ** density_weight
+            )
+            it["tier"] = it["category"]
+        items.sort(
+            key=lambda it: (
+                CATEGORY_ORDER.index(it["category"]),
+                -it["priority"],
+                it["rec"]["paper_key"],
+            )
+        )
+        report["labelled_in_pool"] = sum(1 for it in items if it["label_row"])
+        report["density_known"] = len(known)
+        return items, report
     if fetch is not None:
         items.sort(
             key=lambda it: (
@@ -579,39 +697,80 @@ def cmd_export(args) -> int:
     # and a browser list carries only those (operator ruling 2026-10-02).
     exhausted = browser_exhausted(read_browser_log(CORPUS))
     pool = [
-        r for r in papers.values()
-        if r.get("access_status") in statuses and clean_title(r.get("title") or "")
-        and r.get("record_kind") != "supplement" and (args.retry_missed or r["paper_key"] not in missed)
+        r
+        for r in papers.values()
+        if r.get("access_status") in statuses
+        and clean_title(r.get("title") or "")
+        and r.get("record_kind") != "supplement"
+        and (args.retry_missed or r["paper_key"] not in missed)
         and acquirer(r, exhausted) == args.route
-    ]  # fmt: skip
+    ]
     routed_away = sum(
-        1 for r in papers.values()
-        if r.get("access_status") in statuses and r.get("record_kind") != "supplement"
+        1
+        for r in papers.values()
+        if r.get("access_status") in statuses
+        and r.get("record_kind") != "supplement"
         and acquirer(r, exhausted) != args.route
-    )  # fmt: skip
+    )
     # FETCH ODDS from every outcome so far (operator, 2026-10-08)
     samples = listing_states(ledger, DATABANK / "papers.jsonl")
     oa = oa_statuses(
-        sorted({_norm_doi(r.get("doi")) for r, _ in samples}
-               | {_norm_doi(r.get("doi")) for r in pool})  # fmt: skip
+        sorted(
+            {_norm_doi(r.get("doi")) for r, _ in samples}
+            | {_norm_doi(r.get("doi")) for r in pool}
+        )
     )
     fetch, fetch_fit = fit_fetch_model(samples, oa)
-    items, fit = rank_pool(papers, pool, fetch=fetch)
+    labels = {} if args.order == "yield" else read_priority_labels()
+    impact = read_impact() if labels else {}
+    items, fit = rank_pool(
+        papers,
+        pool,
+        fetch=fetch,
+        labels=labels,
+        impact=impact,
+        density_weight=args.density_weight,
+    )
     chosen = items[: args.n]
     stamp = dt.datetime.now().strftime("%Y-%m-%d_%H%M")
     LISTS.mkdir(parents=True, exist_ok=True)
     out = LISTS / f"fetch_{stamp}_n{len(chosen)}.md"
     dist = collections.Counter(it["tier"] for it in items)
+    fetch_note = (
+        f"fetch = predicted chance you get the PDF (fit on {fetch_fit['labelled']:,} earlier "
+        f"list outcomes, AUC {fetch_fit['auc_cv']}, OpenAlex status for {len(oa):,} DOIs)"
+    )
+    if labels:
+        dw = args.density_weight
+        order_note = (
+            f"(labels: {', '.join(f'{c} {dist.get(c, 0):,}' for c in CATEGORY_ORDER)}; "
+            f"{len(missed):,} earlier misses left out). Order: the RELEVANCE label (Sonnet, from the "
+            "abstract), then PRIORITY = p x fetch"
+            + (f" x density^{dw:g}" if dw else "")
+            + f". p = predicted curator accept rate (fit on {fit['reviewed']:,} reviewed papers, AUC "
+            f"{fit['auc']}); {fetch_note}, floored at {PMC_FETCH_FLOOR} for a PubMed Central link. "
+            "density = OpenAlex citation-normalised percentile and FWCI "
+            f"({fit['density_known']:,} of the pool have one"
+            + (
+                "; the rest take the pool median)."
+                if dw
+                else "), shown but not weighted: on the papers reviewed so far it runs "
+                "against acceptance (AUC 0.45) and tracks no pack yield."
+            )
+        )
+    else:
+        order_note = (
+            "(tiers: "
+            + ", ".join(f"{name} {dist.get(name, 0):,}" for _, name in TIERS)
+            + f"; {len(missed):,} earlier misses left out). Order: EXPECTED YIELD = p x fetch -- its tier, then "
+            f"English, then the yield. p = predicted curator accept rate (fit on {fit['reviewed']:,} reviewed "
+            f"papers, AUC {fit['auc']}); {fetch_note}."
+        )
     L = [
         f"# Fetch list {stamp}: {len(chosen)} papers",
         "",
         f"Route: {args.route} ({routed_away:,} `{'/'.join(statuses)}` papers belong to another route). "
-        f"Pool: {len(pool):,} `{'/'.join(statuses)}` papers (tiers: "
-        + ", ".join(f"{name} {dist.get(name, 0):,}" for _, name in TIERS)
-        + f"; {len(missed):,} earlier misses left out). Order: EXPECTED YIELD = p x fetch -- its tier, then "
-        f"English, then the yield. p = predicted curator accept rate (fit on {fit['reviewed']:,} reviewed papers, "
-        f"AUC {fit['auc']}); fetch = predicted chance you get the PDF (fit on {fetch_fit['labelled']:,} earlier "
-        f"list outcomes, AUC {fetch_fit['auc_cv']}, OpenAlex status for {len(oa):,} DOIs).",
+        f"Pool: {len(pool):,} `{'/'.join(statuses)}` papers " + order_note,
         "",
         f"Save each hit to `{BUNDLE}` under any name. When you stop, note the number of the last item you tried "
         "and ingest with `--through` that number:",
@@ -636,16 +795,39 @@ def cmd_export(args) -> int:
         doi = f"[doi](https://doi.org/{r['doi']})" if r.get("doi") else "no DOI"
         lang = "" if it["english"] else " · non-English"
         oa_st = oa.get(_norm_doi(r.get("doi")))
+        if labels:
+            lr = it["label_row"]
+            w = impact.get(_norm_doi(r.get("doi"))) or {}
+            dens = (
+                "density -" if it["density"] is None else f"density {it['density']:.2f}"
+            )
+            bits = [
+                f"cnp {w['cnp']:.2f}" if w.get("cnp") is not None else "",
+                f"fwci {w['fwci']:.1f}" if w.get("fwci") is not None else "",
+            ]
+            bits = ", ".join(b for b in bits if b)
+            score = (
+                f"{it['category']}"
+                + (f"/{lr['form']}" if lr.get("form") else "")
+                + (f" ({lr['reason']})" if lr.get("reason") else "")
+                + f" · p {it['p']:.2f} · {dens}"
+                + (f" ({bits})" if bits else "")
+                + f" · fetch {it['fetch']:.2f} · priority {it['priority']:.2f}"
+            )
+        else:
+            score = f"p {it['p']:.2f} · fetch {it['fetch']:.2f} · yield {it['yield']:.2f} ({it['tier']})"
         L += [
             f"{i}. [{t}]({scholar_url(t)})",
-            f"   {meta} · {doi} · p {it['p']:.2f} · fetch {it['fetch']:.2f} · yield {it['yield']:.2f} "
-            f"({it['tier']}){lang} · {it['klass']}"
+            f"   {meta} · {doi} · {score}{lang} · {it['klass']}"
             + (f" · OpenAlex {oa_st}" if oa_st else "")
             + f" · `{r['paper_key']}`",
         ]
         if notes.get(r["paper_key"]):
             L.append(f"   REQUEUED: {notes[r['paper_key']]}")
         L.append("")
+    if args.preview:  # nothing written: a listing is an outcome-bearing event
+        print("\n".join(L))
+        return 0
     out.write_text("\n".join(L), encoding="utf-8")
     append_ledger(
         [
@@ -657,6 +839,8 @@ def cmd_export(args) -> int:
                 "pool": len(pool),
                 "fit": fit,
                 "fetch_fit": fetch_fit,
+                "order": "priority" if labels else "yield",
+                "density_weight": args.density_weight if labels else None,
             }
         ]
     )
@@ -665,6 +849,11 @@ def cmd_export(args) -> int:
     print(
         f"pool {len(pool):,}; fit on {fit['reviewed']:,} reviewed (accept {fit['accept_rate']}), AUC {fit['auc']}"
     )
+    if labels:
+        print(
+            f"relevance labels for {fit['labelled_in_pool']:,} of the pool; density for "
+            f"{fit['density_known']:,}"
+        )
     print(
         f"fetch odds: {fetch_fit['labelled']:,} earlier outcomes (hit rate {fetch_fit['hit_rate']}), "
         f"AUC {fetch_fit['auc_cv']}; expected fetched papers in this list "
@@ -1330,6 +1519,201 @@ def extraction_html_row(key: str, rep: dict) -> dict:
     }
 
 
+# ── relevance labels: prep and merge (operator, 2026-10-08) ─────────
+
+
+def _label_files_ok(path: Path) -> tuple[list[dict], str]:
+    """(rows, "") for a clean labels file; ([], why) for one that looks
+    scripted: the first pass (2026-10-08) had 9 of 14 agents default whole
+    groups to one generic reason -- repeated reasons are the fingerprint."""
+    rows = []
+    for line in open(path, encoding="utf-8"):
+        try:
+            r = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(r, dict) and r.get("id") and r.get("label") in LABELS:
+            rows.append(r)
+    reasons = collections.Counter(r.get("reason") for r in rows)
+    repeated = sum(n for _, n in reasons.items() if n > 2)
+    if repeated > 3:
+        return [], f"{repeated} rows share a reason (scripted defaults?)"
+    return rows, ""
+
+
+def cmd_labels_prep(args) -> int:
+    """Batches for a relevance pass: every pool paper without a label (all with
+    --relabel) plus a blind calibration sample of reviewed papers, as ~60-paper
+    text batches with the brief and the charter beside them."""
+    import random
+
+    out = Path(args.out).expanduser()
+    out.mkdir(parents=True, exist_ok=True)
+    papers = last_rows(DATABANK / "papers.jsonl")
+    missed = missed_keys(read_ledger())
+    have = read_priority_labels()
+    pool = sorted(
+        k
+        for k, r in papers.items()
+        if r.get("access_status")
+        in ("oa_unresolved",) + (("closed",) if args.closed else ())
+        and k not in missed
+        and r.get("record_kind") != "supplement"
+        and clean_title(r.get("title") or "")
+        and (args.relabel or k not in have)
+    )
+    if not pool:
+        print("every pool paper has a label (--relabel labels them again)")
+        return 0
+    rng = random.Random(args.seed)
+
+    def reviewed(status):
+        return sorted(
+            k
+            for k, r in papers.items()
+            if r.get("review_status") == status
+            and str(r.get("abstract") or "").strip()
+            and r.get("record_kind") != "supplement"
+        )
+
+    half = args.calibration // 2
+    calib = rng.sample(reviewed("accepted"), half) + rng.sample(
+        reviewed("denied"), half
+    )
+    keys = pool + calib
+    rng.shuffle(keys)
+    ids = {k: f"i{n:04d}" for n, k in enumerate(keys)}
+    json.dump(
+        {"ids": ids, "calibration": {k: papers[k]["review_status"] for k in calib}},
+        open(out / "key_map.json", "w"),
+        indent=1,
+    )
+    for b in range(0, len(keys), args.size):
+        L = []
+        for k in keys[b : b + args.size]:
+            r = papers[k]
+            ab = (
+                " ".join(str(r.get("abstract") or "").split())[:1500] or "(no abstract)"
+            )
+            L += [
+                f"## {ids[k]}",
+                f"Title: {clean_title(r.get('title') or '')}",
+                f"Venue: {r.get('venue') or '-'} | Year: {r.get('year') or '-'}",
+                f"Abstract: {ab}",
+                "",
+            ]
+        (out / f"batch_{b // args.size:02d}.md").write_text(
+            "\n".join(L), encoding="utf-8"
+        )
+    shutil.copy(BRIEF, out / "brief.md")
+    mission = json.load(open(CORPUS / ".agent" / "mission.json"))
+    (out / "charter.md").write_text(
+        str(mission.get("objective") or ""), encoding="utf-8"
+    )
+    n = (len(keys) + args.size - 1) // args.size
+    print(
+        f"{len(pool):,} pool papers + {len(calib)} calibration -> {n} batches in {out}"
+    )
+    print(
+        "Give each batch to one Sonnet agent: read brief.md + charter.md, label batch_NN.md,"
+    )
+    print(
+        "write labels_NN.jsonl (Write tool only, no code). Then: intake.py labels-merge --pass",
+        out,
+    )
+    return 0
+
+
+def cmd_labels_merge(args) -> int:
+    """Fold a pass's labels into PRIORITY_LABELS (clean files only, the latest
+    label per paper) and score them on the blind calibration sample."""
+    import numpy as np
+
+    d = Path(args.pass_dir).expanduser()
+    km = json.load(open(d / "key_map.json"))
+    by_id = {v: k for k, v in km["ids"].items()}
+    calib = km.get("calibration") or {}
+    got: dict[str, dict] = {}
+    for f in sorted(d.glob("**/labels_*.jsonl"), key=lambda p: p.stat().st_mtime):
+        rows, why = _label_files_ok(f)
+        print(
+            f"  {f.relative_to(d)}: "
+            + (f"REJECTED -- {why}" if why else f"{len(rows)} rows")
+        )
+        for r in rows:
+            if r["id"] in by_id:
+                got[by_id[r["id"]]] = r
+    missing = [k for k in km["ids"] if k not in got]
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    rows = [
+        {
+            "key": k,
+            "label": r["label"],
+            "form": r.get("form") or "",
+            "reason": str(r.get("reason") or "")[:160],
+            "model": args.model,
+            "pass": d.name,
+            "at": now,
+        }
+        for k, r in got.items()
+        if k not in calib
+    ]
+    # calibration: the labels against the curator's verdicts, beside the
+    # catalog-only accept model on the same papers
+    score = {"core": 3, "relevant": 2, "peripheral": 1, "off-topic": 0}
+    cal = [
+        (score[got[k]["label"]], v == "accepted", k)
+        for k, v in calib.items()
+        if k in got
+    ]
+    rep: dict = {"labelled": len(got), "missing": len(missing), "calibration": len(cal)}
+    if cal:
+        rep["auc_labels"] = round(
+            auc([s for s, _, _ in cal], [y for _, y, _ in cal]), 3
+        )
+        rep["accept_rate_by_label"] = {
+            lab: f"{sum(1 for s, y, _ in cal if s == v and y)}/{sum(1 for s, _, _ in cal if s == v)}"
+            for lab, v in score.items()
+        }
+        papers = last_rows(DATABANK / "papers.jsonl")
+        cites = cited_counts(papers)
+        reviewed = [
+            r
+            for r in papers.values()
+            if r.get("review_status") in ("accepted", "denied")
+            and r["paper_key"] not in calib
+        ]
+        w = fit_logistic(
+            [features(r, cites) for r in reviewed],
+            [r["review_status"] == "accepted" for r in reviewed],
+        )
+        p = [
+            float(1 / (1 + np.exp(-np.asarray(features(papers[k], cites)) @ w)))
+            for _, _, k in cal
+        ]
+        rep["auc_catalog_model"] = round(auc(p, [y for _, y, _ in cal]), 3)
+    print(json.dumps(rep, indent=1))
+    if not args.apply:
+        print("(dry run: nothing written; --apply books the labels)")
+        return 0
+    with open(PRIORITY_LABELS, "a", encoding="utf-8") as fh:
+        for r in rows:
+            fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+    append_ledger(
+        [
+            {
+                "event": "priority_pass",
+                "at": now,
+                "pass": d.name,
+                "model": args.model,
+                **rep,
+            }
+        ]
+    )
+    print(f"booked {len(rows):,} labels -> {PRIORITY_LABELS}")
+    return 0
+
+
 def cmd_ingest(args) -> int:
     papers = last_rows(DATABANK / "papers.jsonl")
     ext = last_rows(DATABANK / "extraction.jsonl")
@@ -1556,6 +1940,25 @@ def main() -> int:
         "--retry-missed", action="store_true", help="list earlier misses again"
     )
     e.add_argument(
+        "--preview",
+        action="store_true",
+        help="print the list; write no file and no ledger event",
+    )
+    e.add_argument(
+        "--density-weight",
+        type=float,
+        default=0.0,
+        help="exponent on the OpenAlex density in the priority (0: shown, not weighted; "
+        "it ran against acceptance when measured 2026-10-08)",
+    )
+    e.add_argument(
+        "--order",
+        choices=("priority", "yield"),
+        default="priority",
+        help="priority: relevance label, then density x fetch (when labels exist); "
+        "yield: the accept x fetch order",
+    )
+    e.add_argument(
         "--route",
         choices=("operator", "browser"),
         default="operator",
@@ -1597,10 +2000,27 @@ def main() -> int:
         "--partial", help="a partial file to keep for the next attempt (moved)"
     )
     q.add_argument("--apply", action="store_true")
+    lp = sub.add_parser("labels-prep", help="batches for a Sonnet relevance pass")
+    lp.add_argument("--out", required=True)
+    lp.add_argument("--size", type=int, default=60, help="papers per batch")
+    lp.add_argument(
+        "--calibration", type=int, default=120, help="blind reviewed papers"
+    )
+    lp.add_argument("--relabel", action="store_true", help="include labelled papers")
+    lp.add_argument("--closed", action="store_true", help="the closed pool too")
+    lp.add_argument("--seed", type=int, default=20261008)
+    lm = sub.add_parser("labels-merge", help="book a pass's relevance labels")
+    lm.add_argument("--pass", dest="pass_dir", required=True)
+    lm.add_argument("--model", default="sonnet")
+    lm.add_argument("--apply", action="store_true")
     args = ap.parse_args()
-    return {"export": cmd_export, "ingest": cmd_ingest, "requeue": cmd_requeue}[
-        args.cmd
-    ](args)
+    return {
+        "export": cmd_export,
+        "ingest": cmd_ingest,
+        "requeue": cmd_requeue,
+        "labels-prep": cmd_labels_prep,
+        "labels-merge": cmd_labels_merge,
+    }[args.cmd](args)
 
 
 if __name__ == "__main__":

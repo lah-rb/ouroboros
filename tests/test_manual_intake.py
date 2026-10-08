@@ -632,3 +632,161 @@ def test_lists_rank_by_expected_yield_when_fetch_odds_exist():
     ]
     assert items[0]["p"] < items[1]["p"], "the better paper, the worse bet"
     assert items[0]["yield"] == items[0]["p"] * 0.95
+
+
+# ── three-prong priority (operator, 2026-10-08) ─────────────────────────
+
+
+def _reviewed():
+    exact = [{"aspect": "a", "relevance": "exact"}] * 3
+    return [{"paper_key": f"r{i}", "review_status": "accepted" if i % 10 < 9 else "denied",
+             "tags": exact, "title": "Raman mineral spectra"} for i in range(100)] + [
+        {"paper_key": f"d{i}", "review_status": "denied" if i % 10 < 8 else "accepted",
+         "tags": [], "title": "Unrelated topic"} for i in range(100)]  # fmt: skip
+
+
+def test_density_averages_percentile_and_fwci_and_knows_when_it_has_neither():
+    imp = {
+        "10.1/a": {"cnp": 0.9, "fwci": 4.0},
+        "10.1/b": {"cnp": None, "fwci": 0.0},
+        "10.1/c": {"cnp": 1.7, "fwci": None},  # clamped
+    }
+    assert intake.density({"doi": "https://doi.org/10.1/A"}, imp) == pytest.approx(0.95)
+    assert intake.density({"doi": "10.1/b"}, imp) == 0.0
+    assert intake.density({"doi": "10.1/c"}, imp) == 1.0
+    assert intake.density({"doi": "10.1/none"}, imp) is None
+    assert intake.density({"doi": ""}, imp) is None
+
+
+def test_labels_order_first_then_priority_within_a_label():
+    pool = [
+        {"paper_key": "core_low_density", "doi": "10.1/cl", "title": "Raman spectra of minerals"},
+        {"paper_key": "core_high_density", "doi": "10.1/ch", "title": "Raman spectra of rocks"},
+        {"paper_key": "peripheral_star", "doi": "10.1/ps", "title": "Raman spectra of ores"},
+        {"paper_key": "erratum", "doi": "10.1/er", "title": "Raman spectra of basalt"},
+        {"paper_key": "unlabelled", "doi": "10.1/un", "title": "Raman spectra of slag"},
+    ]  # fmt: skip
+    labels = {
+        "core_low_density": {"label": "core", "form": "research"},
+        "core_high_density": {"label": "core", "form": "research"},
+        "peripheral_star": {"label": "peripheral", "form": "research"},
+        "erratum": {"label": "core", "form": "erratum"},  # nothing to fetch for
+    }
+    impact = {
+        "10.1/cl": {"cnp": 0.1, "fwci": 0.1},
+        "10.1/ch": {"cnp": 0.95, "fwci": 3.0},
+        "10.1/ps": {"cnp": 1.0, "fwci": 20.0},
+    }
+    papers = {r["paper_key"]: r for r in _reviewed() + pool}
+    items, rep = intake.rank_pool(
+        papers,
+        pool,
+        fetch=lambda r: 0.8,
+        labels=labels,
+        impact=impact,
+        density_weight=1,
+    )
+    assert [it["rec"]["paper_key"] for it in items] == [
+        "core_high_density",
+        "core_low_density",
+        "unlabelled",  # above peripheral: no label is no verdict
+        "peripheral_star",  # the best density never lifts it over a better label
+        "erratum",
+    ]
+    assert rep["labelled_in_pool"] == 4 and rep["density_known"] == 3
+    un = items[2]
+    assert un["density"] is None and un["category"] == "unlabeled"
+    # no metric: the pool median, never zero (absence is not low impact)
+    assert un["priority"] == pytest.approx(un["p"] * items[0]["density"] * 0.8)
+
+
+def test_a_pubmed_central_link_floors_the_fetch_odds():
+    pool = [
+        {"paper_key": "pmc", "title": "Raman spectra of minerals",
+         "oa_new_leads": ["https://pmc.ncbi.nlm.nih.gov/articles/PMC123/"]},
+        {"paper_key": "plain", "title": "Raman spectra of minerals",
+         "oa_pdf_urls": ["https://publisher.example/x.pdf"]},
+    ]  # fmt: skip
+    labels = {k: {"label": "relevant"} for k in ("pmc", "plain")}
+    papers = {r["paper_key"]: r for r in _reviewed() + pool}
+    items, _ = intake.rank_pool(
+        papers, pool, fetch=lambda r: 0.3, labels=labels, impact={}
+    )
+    by = {it["rec"]["paper_key"]: it for it in items}
+    assert by["pmc"]["fetch"] == intake.PMC_FETCH_FLOOR and by["plain"]["fetch"] == 0.3
+    assert items[0]["rec"]["paper_key"] == "pmc"
+
+
+def test_without_labels_the_yield_order_stands():
+    pool = [{"paper_key": "a", "title": "Raman spectra of minerals"}]
+    papers = {r["paper_key"]: r for r in _reviewed() + pool}
+    items, rep = intake.rank_pool(papers, pool, fetch=lambda r: 0.5, labels={})
+    assert "category" not in items[0] and "labelled_in_pool" not in rep
+
+
+def test_latest_label_wins_and_unknown_labels_are_ignored(tmp_path):
+    f = tmp_path / "priority_labels.jsonl"
+    f.write_text(
+        "\n".join(
+            json.dumps(r)
+            for r in (
+                {"key": "k", "label": "peripheral"},
+                {"key": "k", "label": "core"},
+                {"key": "j", "label": "maybe"},
+            )
+        )
+        + "\n{torn",
+        encoding="utf-8",
+    )
+    got = intake.read_priority_labels(f)
+    assert got["k"]["label"] == "core" and "j" not in got
+
+
+def test_a_labels_file_with_scripted_reasons_is_rejected(tmp_path):
+    """The first pass (2026-10-08): 9 of 14 agents defaulted whole groups to
+    one generic reason. Repeated reasons are the fingerprint."""
+    good, bad = tmp_path / "labels_00.jsonl", tmp_path / "labels_01.jsonl"
+    good.write_text(
+        "\n".join(
+            json.dumps(
+                {"id": f"i{n}", "label": "core", "reason": f"Raman of mineral {n}"}
+            )
+            for n in range(40)
+        ),
+        encoding="utf-8",
+    )
+    bad.write_text(
+        "\n".join(
+            json.dumps(
+                {"id": f"i{n}", "label": "off-topic", "reason": "not spectroscopy"}
+            )
+            for n in range(40)
+        ),
+        encoding="utf-8",
+    )
+    rows, why = intake._label_files_ok(good)
+    assert len(rows) == 40 and why == ""
+    rows, why = intake._label_files_ok(bad)
+    assert rows == [] and "share a reason" in why
+
+
+def test_density_is_shown_but_not_weighted_by_default():
+    """Measured 2026-10-08: the proxy ran against acceptance (AUC 0.45) and
+    tracked no pack yield, so the default order is label, then p x fetch."""
+    pool = [
+        {"paper_key": "famous", "doi": "10.1/f", "title": "Raman spectra of minerals"},
+        {"paper_key": "obscure", "doi": "10.1/o", "title": "Raman spectra of minerals"},
+    ]  # fmt: skip
+    labels = {k: {"label": "core"} for k in ("famous", "obscure")}
+    impact = {
+        "10.1/f": {"cnp": 1.0, "fwci": 30.0},
+        "10.1/o": {"cnp": 0.05, "fwci": 0.1},
+    }
+    odds = {"famous": 0.5, "obscure": 0.9}
+    papers = {r["paper_key"]: r for r in _reviewed() + pool}
+    items, _ = intake.rank_pool(
+        papers, pool, fetch=lambda r: odds[r["paper_key"]], labels=labels, impact=impact
+    )
+    assert [it["rec"]["paper_key"] for it in items] == ["obscure", "famous"]
+    assert items[1]["density"] == 1.0, "still reported"
+    assert items[0]["priority"] == pytest.approx(items[0]["p"] * 0.9)
