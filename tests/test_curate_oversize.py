@@ -399,3 +399,48 @@ def test_greek_is_sized_like_the_engine_counts_it():
     assert (
         _effective_chars(greek) > 1.8 * len(greek) * 0.5
     ), "a Greek doc no longer fits as Latin"
+
+
+@pytest.mark.asyncio
+async def test_the_engine_count_overrides_the_estimate_when_it_disagrees():
+    """2026-10-08: a Greek thesis whose compressed form the char model put at
+    223k tokens counted ~310k on qwen3-next; the 262k seat refused it twice
+    and it was parked. The rung the estimate picks is confirmed with the
+    lane's own engine, and the ladder goes deeper while the engine says no."""
+    from agent.actions import curation_actions as ca
+    from agent.effects.mock import MockEffects
+
+    md = (
+        "## Results\n"
+        + "Η φασματοσκοπία Raman των ορυκτών μετρήθηκε. " * 400
+        + "\n<table>"
+        + "<tr><td style='text-align: center;'>12.3</td></tr>" * 200
+        + "</table>\n"
+    )
+    fx = MockEffects(files={"databank/markdown/k.md": md})
+    asked: list[int] = []
+
+    async def dense(texts, model=""):
+        asked.append(len(texts[0]))
+        return [len(texts[0])]  # one token per char: far denser than the estimate
+
+    fx.token_count = dense  # type: ignore[method-assign]
+    await ca._build_doc_for(fx, "k", 40_000)
+    assert asked, "the engine was asked"
+    assert ca._DOC_FORMS["k"] == "full-over", "no rung fits the engine's own count"
+
+    async def roomy(texts, model=""):
+        return [len(texts[0]) // 4]
+
+    fx.token_count = roomy  # type: ignore[method-assign]
+    await ca._build_doc_for(fx, "k", 40_000)
+    # the engine CONFIRMS the estimate's pick (it can only tighten it): the
+    # first rung both accept, never deeper than needed
+    assert ca._DOC_FORMS["k"] == "tables"
+
+    async def silent(texts, model=""):
+        return []  # a server that will not say: the estimate stands
+
+    fx.token_count = silent  # type: ignore[method-assign]
+    await ca._build_doc_for(fx, "k", 40_000)
+    assert ca._DOC_FORMS["k"] != "full-over"

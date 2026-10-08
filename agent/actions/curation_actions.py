@@ -4193,6 +4193,27 @@ async def _render_prompt(template_id: str, context: dict) -> str:
 _DOC_FORMS: dict[str, str] = {}
 
 
+async def _engine_fits(effects, doc: str, budget_chars: int) -> bool:
+    """Does `doc` fit the budget in the LANE ENGINE'S OWN tokens?
+
+    The char model is an estimate, and tokenizers differ by model: measured
+    2026-10-08, a Greek thesis's compressed form was 146k tokens on muse and
+    ~310k on qwen3-next (the Mac's 262k seat refused it twice and it was
+    parked). The rung the estimate picks is confirmed with the lane's server
+    (token_count is domain-stamped); a server that will not say ([]) leaves
+    the estimate standing, as before."""
+    counter = getattr(effects, "token_count", None)
+    if counter is None:
+        return True
+    try:
+        counts = await counter([doc])
+    except Exception:  # noqa: BLE001 -- sizing never fails a selection
+        return True
+    if not counts:
+        return True
+    return int(counts[0]) <= int(budget_chars / _CURATE_CHARS_PER_TOKEN)
+
+
 async def _build_doc_for(
     effects, paper_key: str, budget_chars: int | None = None
 ) -> str:
@@ -4220,7 +4241,12 @@ async def _build_doc_for(
     if budget_chars is None:
         budget_chars = await _curate_doc_budget_chars(effects)
     doc = build_curator_doc(md, figtext)
-    if budget_chars <= 0 or _effective_chars(doc) <= budget_chars:
+    if budget_chars <= 0:
+        _DOC_FORMS[paper_key] = "raw"
+        return doc
+    if _effective_chars(doc) <= budget_chars and await _engine_fits(
+        effects, doc, budget_chars
+    ):
         _DOC_FORMS[paper_key] = "raw"
         return doc
     import asyncio
@@ -4233,7 +4259,9 @@ async def _build_doc_for(
         # recovery would read the stall as a server wedge).
         compressed = await loop.run_in_executor(None, compress_rung, md, rung)
         doc = build_curator_doc(compressed, figtext)
-        if _effective_chars(doc) <= budget_chars:
+        if _effective_chars(doc) <= budget_chars and await _engine_fits(
+            effects, doc, budget_chars
+        ):
             _DOC_FORMS[paper_key] = rung
             return doc
     # Still over: return the deepest form; selection skips it (> budget)
