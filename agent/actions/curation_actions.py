@@ -2039,6 +2039,31 @@ def _operator_accepted(rec: dict) -> bool:
     )
 
 
+#: OPERATOR PRIORITY (2026-10-08). {"<lane domain>": [paper_key, ...]}, with
+#: "local" naming the unrouted lanes. Listed keys a lane may take go first, in
+#: list order, ahead of every tier -- for THAT domain's lanes only (the three
+#: raw-oversize theses for the Mac's 262k seat must not be taken compressed by
+#: a local lane). Re-read on every selection, so an edit applies live.
+CURATE_PRIORITY_PATH = ".agent/curate_priority.json"
+
+
+async def _curate_priority(effects) -> list[str]:
+    from agent.effects.route import lane_domain
+
+    try:
+        fc = await effects.read_file(CURATE_PRIORITY_PATH)
+        if not getattr(fc, "exists", False) or not fc.content.strip():
+            return []
+        data = json.loads(fc.content)
+    except Exception:  # noqa: BLE001 -- a bad priority file never stops a lane
+        logger.warning(
+            "curate priority: %s unreadable -- ignored", CURATE_PRIORITY_PATH
+        )
+        return []
+    keys = data.get(lane_domain(effects) or "local") if isinstance(data, dict) else None
+    return [str(k) for k in keys] if isinstance(keys, list) else []
+
+
 async def select_curate_paper(
     effects, databank: dict, budget_chars: int
 ) -> tuple[str, str]:
@@ -2200,8 +2225,13 @@ async def select_curate_paper(
     # then build. A key claimed by a sibling during our awaits is skipped for
     # the next candidate rather than returned empty -- an empty return costs
     # the lane a 30 s idle backoff for a queue that has work in it.
+    # Operator priority first (read BEFORE the synchronous claim loop below).
+    rank = {k: i for i, k in enumerate(await _curate_priority(effects))}
+    ordered = sorted(
+        sized, key=lambda t: ((0, rank[t[4]]) if t[4] in rank else (1, 0)) + t
+    )
     key = ""
-    for _, _, _, _, cand in sorted(sized):
+    for _, _, _, _, cand in ordered:
         if cand not in _CURATE_CLAIMS:
             _CURATE_CLAIMS.add(cand)
             key = cand

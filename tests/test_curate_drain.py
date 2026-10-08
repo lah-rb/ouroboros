@@ -1198,3 +1198,45 @@ async def test_a_failed_pack_still_books_its_window_diagnostics(monkeypatch):
     assert q["windows"] == 1 and q["windows_passed"] == 0 and q["parse_attempts"] == 2
     assert "UNGROUNDED" in q["window_outcomes"][0]["feedback"]
     _clear_state()
+
+
+@pytest.mark.asyncio
+async def test_an_operator_priority_list_goes_first_for_its_domain_only(monkeypatch):
+    """2026-10-08: "prioritise the 3 oversize" on the Mac lane. The raw-size
+    tier held 26 docs smallest-first, the theses last; the operator's list
+    puts them first -- for the curate_remote lanes only."""
+    from agent.actions import curation_actions as ca
+
+    _clear_state()
+    fx = MockEffects(
+        files={
+            **_bank_files(
+                [_rec("small"), _rec("thesis_a"), _rec("thesis_b")],
+                {"small": "s" * 100, "thesis_a": "a" * 300, "thesis_b": "b" * 200},
+            ),
+            ".agent/curate_priority.json": json.dumps(
+                {"curate_remote": ["thesis_a", "thesis_b"]}
+            ),
+        }
+    )
+    fx._llmvp_domains = {"curate_remote": {"seat_tokens": 100_000}}
+    bank = await read_databank(fx)
+    try:
+        key, _ = await select_curate_paper(fx, bank, 1_000_000)
+        assert key == "small", "a local lane ignores another domain's list"
+        release_curate_keys([key])
+        fx._inference_domain = "curate_remote"
+        key, _ = await select_curate_paper(fx, bank, 1_000_000)
+        assert key == "thesis_a", "list order, ahead of smallest-first"
+        key2, _ = await select_curate_paper(fx, bank, 1_000_000)
+        assert key2 == "thesis_b"
+    finally:
+        _clear_state()
+
+
+@pytest.mark.asyncio
+async def test_a_broken_priority_file_is_ignored():
+    from agent.actions import curation_actions as ca
+
+    fx = MockEffects(files={".agent/curate_priority.json": "{not json"})
+    assert await ca._curate_priority(fx) == []
