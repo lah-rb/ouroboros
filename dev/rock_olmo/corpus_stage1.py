@@ -54,9 +54,19 @@ import collections
 import hashlib
 import json
 import os
+import re
+import sys
 import time
 
 import emit
+
+# The language detectors are the pipeline's own (agent/language.py is
+# dependency-free, so this venv imports it): one test decides English for
+# packs, translation gates and this builder alike.
+sys.path.insert(
+    0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+)
+from agent.language import foreign_blocks, non_english_reason  # noqa: E402
 from figtext_inline import InlineStats, inline_figtext, read_sidecar
 
 CORPUS = os.path.expanduser("~/corpora/ouroboros-spectra")
@@ -159,6 +169,36 @@ def _last_rows(path: str) -> dict[str, dict]:
     return out
 
 
+#: A chunk the translator kept in the source language (translation_actions
+#: _GAP_OPEN / _GAP_CLOSE): flagged for repair, never training text.
+_GAP_BLOCK_RE = re.compile(
+    r"<!-- translation gap:.*?<!-- end translation gap -->", re.S
+)
+#: A document whose foreign passages are this share of it is a foreign
+#: document (it is owed a translation), not an English one with an abstract.
+FOREIGN_DOC_SHARE = 0.25
+
+
+def english_only(text: str) -> tuple[str, dict]:
+    """The text with its translation gaps and source-language passages
+    (agent.language.foreign_blocks) cut out, and what was cut.
+
+    WHY (leak scan 2026-10-08): this builder took every accepted paper's
+    markdown -- the original whenever no English existed -- so papers held
+    for translation entered training untranslated, and 1.57 MB of foreign
+    abstracts and untranslated chunks rode inside English documents."""
+    gaps = _GAP_BLOCK_RE.findall(text)
+    text = _GAP_BLOCK_RE.sub("", text)
+    runs = foreign_blocks(text)
+    for s, e, _ in reversed(runs):
+        text = text[:s] + text[e:]
+    return text, {
+        "gap_chars": sum(len(g) for g in gaps),
+        "foreign_chars": sum(e - s for s, e, _ in runs),
+        "passages": len(runs),
+    }
+
+
 def merged_databank(corpus: str | None = None) -> dict[str, dict]:
     corpus = corpus or CORPUS
     papers = _last_rows(os.path.join(corpus, "databank", "papers.jsonl"))
@@ -192,6 +232,14 @@ def render_papers(
         "supplements": 0,
         "en_md": 0,
         "missing_md": 0,
+        # ENGLISH ONLY (2026-10-08): what the language gate kept out
+        "held_untranslated": 0,
+        "foreign_doc": 0,
+        "non_english": 0,
+        "excluded_keys": [],
+        "docs_trimmed": 0,
+        "gap_chars_cut": 0,
+        "foreign_chars_cut": 0,
         "figtext": InlineStats().__dict__.copy(),
         "normalization": collections.Counter(),
     }
@@ -216,6 +264,36 @@ def render_papers(
         text = open(fp, errors="ignore").read()
         if not text.strip():
             continue
+        # ENGLISH ONLY (operator ruling 2026-09-06 for packs; this builder
+        # since 2026-10-08). A paper held for its translation, or whose
+        # translation failed, is not trained on in the original language.
+        status = rec.get("extraction_status")
+        if status == "translate_failed" or (
+            status == "extract_lingual" and not rec.get("translated")
+        ):
+            stats["held_untranslated"] += 1
+            stats["excluded_keys"].append(key)
+            continue
+        whole = len(text)
+        text, cut = english_only(text)
+        if cut["foreign_chars"] > FOREIGN_DOC_SHARE * whole:
+            stats["foreign_doc"] += 1
+            stats["excluded_keys"].append(key)
+            continue
+        # The function-word floor alone misreads English data supplements
+        # (XRD logs, SI tables: ten of them, 2026-10-08); it excludes a doc
+        # only when the doc ALSO carried a foreign passage. A script share or
+        # foreign table labels exclude on their own.
+        why = non_english_reason(text)
+        if why and (not why.startswith("output not English: function-word")
+                    or cut["passages"]):  # fmt: skip
+            stats["non_english"] += 1
+            stats["excluded_keys"].append(key)
+            continue
+        if cut["gap_chars"] or cut["foreign_chars"]:
+            stats["docs_trimmed"] += 1
+            stats["gap_chars_cut"] += cut["gap_chars"]
+            stats["foreign_chars_cut"] += cut["foreign_chars"]
         text = emit._drop_degenerate(text)
         text, st = inline_figtext(
             text, key, read_sidecar(corpus, key), cap_ratio=cap_ratio
@@ -503,7 +581,8 @@ def main() -> int:
         write(papers, "papers")
         manifest["papers"] = pstats
         print(
-            f"[{time.time()-t0:5.0f}s] papers: {len(papers)} docs (en {pstats['en_md']}, figtext inlined {pstats['figtext']['inlined']}, junk {pstats['figtext']['junk']}, echo {pstats['figtext']['echo_stripped']}, capped {pstats['figtext']['capped']})",
+            f"[{time.time()-t0:5.0f}s] papers: {len(papers)} docs (en {pstats['en_md']}, figtext inlined {pstats['figtext']['inlined']}, junk {pstats['figtext']['junk']}, echo {pstats['figtext']['echo_stripped']}, capped {pstats['figtext']['capped']}); "
+            f"English gate: held {pstats['held_untranslated']}, foreign {pstats['foreign_doc']}, non-English {pstats['non_english']}, trimmed {pstats['docs_trimmed']} ({(pstats['gap_chars_cut'] + pstats['foreign_chars_cut']) / 1e6:.2f} MB cut)",
             flush=True,
         )
         if "packs" not in args.skip:
