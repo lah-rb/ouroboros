@@ -350,6 +350,9 @@ def cmd_mission_fleet(args: argparse.Namespace) -> None:
         if pending:
             print(f"  {len(pending)} fleet change(s) queued, applied at the next cycle")
         return
+    if action == "eta":
+        _fleet_eta(args, pm, mission, fleet)
+        return
     if action == "assign":
         patch = {
             "op": "assign",
@@ -382,6 +385,51 @@ def cmd_mission_fleet(args: argparse.Namespace) -> None:
     print(
         f"Queued {patch}; the controller applies it at its next cycle (lanes follow, no restart)."
     )
+
+
+def _fleet_eta(args: argparse.Namespace, pm, mission, fleet: dict) -> None:
+    """`mission fleet eta`: hours left by the balancer's estimate -- the last
+    cycle's projection (aged by the time since), or a fresh one (--fresh)."""
+    import asyncio as _asyncio
+    import json as _json
+    import os as _os
+    import time as _time
+
+    from agent.scheduler.balancer import (
+        BALANCER_STATE,
+        RateBook,
+        eta_report,
+        explain,
+        format_eta,
+        measure_queues,
+        read_log,
+    )
+
+    root = getattr(pm, "_working_dir", ".")
+    rows = read_log(root)
+    if args.fresh:
+        if not fleet:
+            print("No fleet block: nothing to estimate.")
+            sys.exit(1)
+        from agent.effects.local import LocalEffects
+        from agent.scheduler.worker_pool import _disabled_lanes
+
+        try:
+            with open(_os.path.join(root, BALANCER_STATE)) as fh:
+                rates = RateBook(_json.load(fh).get("rates"))
+        except (OSError, ValueError):
+            rates = RateBook()
+        raw = _asyncio.run(measure_queues(LocalEffects(root)))
+        row = explain(fleet, raw, rates, disabled=set(_disabled_lanes()))
+        row["at"] = _time.time()
+        row["decision"] = "fresh estimate (no cycle ran)"
+        rows = rows + [row]
+    rep = eta_report(rows)
+    if args.json:
+        print(_json.dumps(rep, indent=1, default=str))
+        return
+    for line in format_eta(rep):
+        print(line)
 
 
 def _balancer_patch(args: argparse.Namespace, pm, fleet: dict):
@@ -1361,6 +1409,17 @@ def main() -> None:
     fs_adm.add_argument("host")
     fs_adm.add_argument("mode", choices=("none", "liveness", "full"))
     fs_adm.add_argument("--working-dir", help="Working directory (default: cwd)")
+    fs_eta = fleet_sub.add_parser(
+        "eta",
+        help="The balancer's estimate of the hours left until the owed work is done",
+    )
+    fs_eta.add_argument(
+        "--fresh",
+        action="store_true",
+        help="measure the queues now (~3 s) instead of reading the last cycle",
+    )
+    fs_eta.add_argument("--json", action="store_true", help="the raw report")
+    fs_eta.add_argument("--working-dir", help="Working directory (default: cwd)")
     fs_bal = fleet_sub.add_parser(
         "balancer",
         help="The makespan balancer: show | on | off | profile NAME | "

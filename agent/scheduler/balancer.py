@@ -1397,6 +1397,171 @@ def bursts(prev: dict, raw: dict) -> list[str]:
     return out
 
 
+def read_log(root: str, limit: int = 200) -> list[dict]:
+    """The last `limit` balancer cycles that carry a projection."""
+    try:
+        with open(os.path.join(root, BALANCER_LOG)) as fh:
+            lines = fh.readlines()[-limit * 2 :]
+    except OSError:
+        return []
+    rows = []
+    for line in lines:
+        try:
+            r = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(r, dict) and "current" in r and "at" in r:
+            rows.append(r)
+    return rows[-limit:]
+
+
+def eta_report(
+    rows: list[dict], now: Optional[float] = None, trend_h: float = 2.0
+) -> dict:
+    """The balancer's current estimate of the hours left (operator,
+    2026-10-08): the latest cycle's projection for the lanes RUNNING (with
+    expected intake, and the backlog alone), each queue's finish, the clock
+    time it implies, and the trend -- how much the estimate fell per hour
+    of wall clock over the last ~`trend_h` hours (1.0 = on pace; below 1 the
+    finish is slipping: intake arrived or the rates were optimistic)."""
+    now = time.time() if now is None else now
+    if not rows:
+        return {"error": "no balancer cycle with a projection yet"}
+    last = rows[-1]
+    cur = last.get("current") or {}
+    hours = cur.get("makespan_h")
+    finish = cur.get("finish_h") or {}
+    queues = last.get("queues") or {}
+    age_h = max(0.0, (now - float(last["at"])) / 3600.0)
+    left = None if hours is None else max(0.0, float(hours) - age_h)
+    out = {
+        "profile": last.get("profile"),
+        "estimated_at": float(last["at"]),
+        "age_h": round(age_h, 2),
+        "hours_at_estimate": hours,
+        "hours_left": None if left is None else round(left, 2),
+        "hours_left_backlog_only": (
+            None
+            if cur.get("makespan_backlog_h") is None
+            else round(max(0.0, float(cur["makespan_backlog_h"]) - age_h), 2)
+        ),
+        "finish_at": None if hours is None else float(last["at"]) + float(hours) * 3600,
+        "bottleneck": (
+            max((q for q in finish if finish[q] is not None), key=lambda q: finish[q])
+            if any(v is not None for v in finish.values())
+            else None
+        ),
+        "queues": {
+            q: {
+                "left": queues.get(q),
+                "unit": UNITS.get(q, ""),
+                "finish_h": finish.get(q),
+                "from_intake": (last.get("future") or {}).get(q, 0.0),
+            }
+            for q in queues
+        },
+        "best_plan_h": (last.get("best") or {}).get("makespan_h"),
+        "decision": last.get("decision"),
+        "never": sorted(q for q, v in finish.items() if v is None and queues.get(q)),
+    }
+    # TREND: the cycle nearest trend_h before the latest one (>= 40 min back),
+    # LIKE FOR LIKE -- the same profile, from the same estimator (one that
+    # reports the backlog-only projection, i.e. intake accounting): estimates
+    # from before a change of logic would read as progress or slippage.
+    older = [
+        r
+        for r in rows[:-1]
+        if float(last["at"]) - float(r["at"]) >= 2400
+        and r.get("profile") == last.get("profile")
+        and "makespan_backlog_h" in (r.get("current") or {})
+    ]
+    if older and hours is not None:
+        ref = min(
+            older,
+            key=lambda r: abs(float(last["at"]) - float(r["at"]) - trend_h * 3600),
+        )
+        then = (ref.get("current") or {}).get("makespan_h")
+        span = (float(last["at"]) - float(ref["at"])) / 3600.0
+        if then is not None and span > 0:
+            out["trend"] = {
+                "over_h": round(span, 2),
+                "estimate_then_h": then,
+                "fell_h": round(float(then) - float(hours), 2),
+                "pace": round((float(then) - float(hours)) / span, 2),
+            }
+    return out
+
+
+def format_eta(rep: dict) -> list[str]:
+    """Terminal lines for eta_report."""
+    if rep.get("error"):
+        return [rep["error"]]
+    lines = []
+    left = rep.get("hours_left")
+    if left is None:
+        lines.append(
+            "Hours left: NEVER on the lanes running now -- owed work has no lane "
+            f"({', '.join(rep.get('never') or [])}); the balancer acts on it."
+        )
+    else:
+        fin = datetime_strs(rep["finish_at"])
+        lines.append(f"Hours left: {left:.1f} h  (finishing ~{fin})")
+        b = rep.get("hours_left_backlog_only")
+        if b is not None and abs(b - left) >= 0.05:
+            lines.append(
+                f"  backlog alone: {b:.1f} h; the rest is work expected from intake"
+            )
+    lines.append(
+        f"  estimated {rep['age_h']:.1f} h ago by the {rep.get('profile')} balancer"
+        f" (cycle: {str(rep.get('decision'))[:70]})"
+    )
+    bn = rep.get("bottleneck")
+    for q, v in sorted(
+        (rep.get("queues") or {}).items(), key=lambda kv: -(kv[1].get("finish_h") or 0)
+    ):
+        if not v.get("left"):
+            continue
+        fh = v.get("finish_h")
+        intake = (
+            f", {v['from_intake']:,.0f} from intake" if v.get("from_intake") else ""
+        )
+        lines.append(
+            f"  {q:10} {v['left']:>12,.0f} {v['unit']:13} "
+            f"{'never' if fh is None else f'{fh:5.1f} h'}{intake}"
+            + ("   <- bottleneck" if q == bn else "")
+        )
+    t = rep.get("trend")
+    if t:
+        verdict = (
+            "on pace"
+            if 0.8 <= t["pace"] <= 1.25
+            else (
+                "ahead of the clock"
+                if t["pace"] > 1.25
+                else "slipping (intake or optimistic rates)"
+            )
+        )
+        lines.append(
+            f"  trend: the estimate fell {t['fell_h']:.1f} h over the last "
+            f"{t['over_h']:.1f} h of clock -- pace {t['pace']:.2f}, {verdict}"
+        )
+    best = rep.get("best_plan_h")
+    if best is not None and rep.get("hours_at_estimate") is not None:
+        if best < rep["hours_at_estimate"] - 0.05:
+            lines.append(
+                f"  the best plan would take {best:.1f} h (held: under the change bar)"
+            )
+    return lines
+
+
+def datetime_strs(ts: float) -> str:
+    import datetime as _dt
+
+    utc = _dt.datetime.fromtimestamp(ts, _dt.timezone.utc)
+    local = utc.astimezone()
+    return f"{utc:%a %H:%MZ} / {local:%H:%M %Z}"
+
+
 def explain(
     fleet: dict,
     raw: dict,

@@ -484,3 +484,70 @@ def test_the_rebalance_moves_lanes_to_the_bottleneck_within_limits():
     # 1 translate (3 h) + 3 curate (2.7 h) beats 3+1 (8 h) and 2+2 (4 h)
     assert fixed_up == {("translate", "local"): 1, ("curate", "local"): 3}
     assert B._feasible(fixed_up, opts, {"text@local": 9}, lim)
+
+
+# ── mission fleet eta (2026-10-08) ───────────────────────────────────
+
+
+def _cycle(at, ms, backlog_ms=None, profile="finish_all", finish=None, **extra):
+    cur = {"makespan_h": ms, "finish_h": finish or {"papers": ms, "figures": ms - 1}}
+    if backlog_ms is not None:
+        cur["makespan_backlog_h"] = backlog_ms
+    return {"at": at, "profile": profile, "current": cur, "decision": "hold: x",
+            "queues": {"papers": 50.0, "figures": 2000.0},
+            "future": {"papers": 4.0}, "best": {"makespan_h": ms}, **extra}  # fmt: skip
+
+
+def test_the_eta_ages_the_last_estimate_and_names_the_bottleneck():
+    rep = B.eta_report([_cycle(1e9, 11.0, 10.5)], now=1e9 + 1800)
+    assert rep["hours_left"] == 10.5 and rep["hours_left_backlog_only"] == 10.0
+    assert rep["bottleneck"] == "papers" and rep["finish_at"] == 1e9 + 11 * 3600
+    lines = B.format_eta(rep)
+    assert lines[0].startswith("Hours left: 10.5 h") and "<- bottleneck" in "\n".join(
+        lines
+    )
+
+
+def test_the_trend_compares_like_with_like():
+    rows = [
+        _cycle(1e9 - 7200, 30.0),  # an older estimator (no backlog-only field)
+        _cycle(1e9 - 7200, 13.0, 12.5, profile="corpus_ready"),  # another profile
+        _cycle(1e9 - 7000, 13.0, 12.6),  # comparable, ~2 h back
+        _cycle(1e9, 11.0, 10.6),
+    ]
+    t = B.eta_report(rows, now=1e9)["trend"]
+    assert t["estimate_then_h"] == 13.0 and t["fell_h"] == 2.0
+    assert t["pace"] == pytest.approx(2.0 / (7000 / 3600), abs=0.01)
+    assert "trend" not in B.eta_report(
+        rows[:2] + rows[3:], now=1e9
+    ), "nothing comparable"
+
+
+def test_owed_work_with_no_lane_reads_never():
+    row = _cycle(1e9, None, finish={"papers": None, "figures": 3.0})
+    rep = B.eta_report([row], now=1e9)
+    assert rep["hours_left"] is None and rep["never"] == ["papers"]
+    assert B.format_eta(rep)[0].startswith("Hours left: NEVER")
+    assert B.eta_report([], now=1e9) == {
+        "error": "no balancer cycle with a projection yet"
+    }
+
+
+def test_the_cli_reports_the_eta(tmp_path, capsys):
+    import argparse
+
+    from ouroboros import cmd_mission_fleet
+
+    from agent.persistence.manager import PersistenceManager
+    from agent.persistence.models import MissionConfig, MissionState
+
+    pm = PersistenceManager(str(tmp_path))
+    pm.save_mission(MissionState(objective="x", config=MissionConfig(
+        working_directory=str(tmp_path), fleet=_fleet())))  # fmt: skip
+    (tmp_path / ".agent" / "balancer.jsonl").write_text(
+        json.dumps(_cycle(__import__("time").time(), 9.0, 8.5)) + "\n"
+    )
+    cmd_mission_fleet(argparse.Namespace(working_dir=str(tmp_path), fleet_command="eta",
+                                         fresh=False, json=False))  # fmt: skip
+    out = capsys.readouterr().out
+    assert out.startswith("Hours left: 9.0 h") and "backlog alone: 8.5 h" in out
