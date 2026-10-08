@@ -151,7 +151,11 @@ async def test_an_operator_accept_that_fits_a_seat_is_never_re_reviewed(fields):
 
 
 @pytest.mark.asyncio
-async def test_a_model_accept_that_fits_a_seat_still_gets_its_doc():
+async def test_a_model_accept_owed_a_pack_is_pack_only_too():
+    """Operator, 2026-10-08: an accepted paper whose pack was deferred is
+    never reviewed a second time (a deny would undo the accept) and never
+    waits for a seat the pack does not need -- 20 accepted theses sat ready
+    for an hour with no lane able to take them."""
     _clear_state()
     rec = _rec("m", review_status="accepted", figtext_status="figtext_done",
                curation_method="muse-glimmer-30b-cuda+muse-glimmer-30b")  # fmt: skip
@@ -160,5 +164,53 @@ async def test_a_model_accept_that_fits_a_seat_still_gets_its_doc():
         pool_health={"kvPoolTokens": 65536},
     )
     db = await read_databank(fx)
-    key, doc = await ca.select_curate_paper(fx, db, 400_000)
-    assert key == "m" and doc
+    assert not ca._operator_accepted(db["m"])
+    assert await ca.select_curate_paper(fx, db, 400_000) == ("m", "")
+
+
+@pytest.mark.asyncio
+async def test_an_accepted_thesis_over_the_lane_seat_is_packed_not_left_waiting(
+    monkeypatch,
+):
+    """Between the local seat and the catalog's largest: it used to wait for
+    the big seat; the pack windows raw text on any lane."""
+    _clear_state()
+    rec = _rec("t", review_status="accepted", figtext_status="figtext_done")
+    fx = MockEffects(
+        files=_bank_files([rec], {"t": ENGLISH_PROSE}),
+        pool_health={"kvPoolTokens": 65536},
+    )
+    fx._fleet_view = {"assigned_curate_seats": {"local": 131072},
+                      "catalog_curate_max": 262144, "local_seat": 131072}  # fmt: skip
+    big = ca._largest_seat_budget_chars(200_000)
+
+    async def sizes(effects, key, rec):
+        return big, big
+
+    monkeypatch.setattr(ca, "_cached_doc_sizes", sizes)
+    db = await read_databank(fx)
+    assert await ca.select_curate_paper(fx, db, 100_000) == ("t", "")
+
+
+@pytest.mark.asyncio
+async def test_a_doc_that_grew_since_its_size_was_cached_releases_its_claim(
+    monkeypatch,
+):
+    """`_CURATE_CLAIMS.release` raised on the plain set and pinned the paper
+    for the process (a crashed round, 2026-10-08)."""
+    _clear_state()
+    rec = _rec("u")
+    fx = MockEffects(files=_bank_files([rec], {"u": ENGLISH_PROSE}),
+                     pool_health={"kvPoolTokens": 65536})  # fmt: skip
+
+    async def sizes(effects, key, rec):
+        return 100, 100
+
+    async def grown(effects, key, budget=None):
+        return "x" * 50_000
+
+    monkeypatch.setattr(ca, "_cached_doc_sizes", sizes)
+    monkeypatch.setattr(ca, "_build_doc_for", grown)
+    db = await read_databank(fx)
+    assert await ca.select_curate_paper(fx, db, 10_000) == ("", "")
+    assert "u" not in ca._CURATE_CLAIMS

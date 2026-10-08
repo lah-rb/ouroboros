@@ -1575,6 +1575,9 @@ async def action_figtext_drain_batch(step_input):
         "done": result.get("done", 0),
         "failed": result.get("failed", 0),
         "partial": result.get("partial", 0),
+        # the balancer's unit: figures actually described this round
+        # (`figures` is the round's budget -- it read 4x the truth, 2026-10-08)
+        "work_units": int(result.get("described") or 0),
     }
     return StepOutput(
         result=summary,
@@ -2216,12 +2219,17 @@ async def select_curate_paper(
             continue
         # A paper the engine already refused on a smaller seat carries the
         # seat it needs (_book_curate_min_seat); lanes below it pass.
-        if _operator_accepted(rec):
-            # AN OPERATOR'S ACCEPT IS FINAL. A doc that fits a seat used to
-            # get a model review like any other, whose verdict overwrote the
-            # ruling (a deny would undo it); the pack never needs the seat
-            # either (_pack_only_raw windows the raw text). Pack-only, first
-            # in its tier like the over-every-seat accepts below.
+        if _operator_accepted(rec) or rec.get("review_status") == "accepted":
+            # AN ACCEPT IS FINAL; THE PACK NEEDS NO SEAT. An accepted paper
+            # owed a pack (its pack deferred for figures, translation or table
+            # triage) used to come back through the REVIEW path: reviewed a
+            # second time -- a deny would undo the accept -- and, sized
+            # against this lane's seat, left waiting for a bigger one it never
+            # needed (_pack_only_raw windows the raw text). Measured
+            # 2026-10-08: 20 accepted theses (130-690k chars) sat ready with
+            # no pack for an hour, the local seat too small and the Mac's
+            # 262k curate seat not loaded. Operator accepts were already
+            # routed here (2026-10-07). Pack-only, first in its tier.
             pack_only.add(key)
             sized.append((1, 0, 0, 0, key))
             continue
@@ -2268,30 +2276,8 @@ async def select_curate_paper(
                 raw_chars = max(raw_chars, exact)
                 floor_tokens = int(floor_chars / _CURATE_CHARS_PER_TOKEN)
                 over_every_seat = floor_chars > _largest_seat_budget_chars(largest_seat)
-        if over_every_seat and rec.get("review_status") == "accepted":
-            # PACK-ONLY OVER RAW TEXT. The review needs the whole document
-            # under one seat; the pack does not -- _pack_windowed cuts
-            # section-bounded windows, and a window is seat-independent. Until
-            # now the pack windowed the COMPRESSED review doc, so an accepted
-            # paper whose deepest compression still exceeded every seat was
-            # parked as if it could never be judged. Measured 2026-09-06: six
-            # spectroscopy-rich theses (278k-443k-token floors, 107-677
-            # in-scope technique mentions) sat parked for exactly this reason.
-            # An operator accept now routes them here: no review turn, windows
-            # cut from the uncompressed curator doc, sorted LAST within the
-            # lane's tier (the most expensive work there is) and never
-            # remote-first (any lane can window raw; the local ones are faster).
-            pack_only.add(key)
-            # FIRST in its tier, not last. Pack-only work is pure yield: the
-            # review is already done and a 300-450k-token thesis carries
-            # thousands of numeric leaves (calibrated 2026-09-06 at ~1.25
-            # leaves per numeric table row; the two English theses ~4-6k
-            # between them for ~40 pack turns). Sorting it last -- the first
-            # cut -- parked that yield behind a day of ordinary reviews.
-            # aspect priority is a REVIEW-coverage ordering; it has no meaning for a
-            # paper already accepted, so pack-only outranks it within the tier.
-            sized.append((1, 0, 0, 0, key))
-            continue
+        # (An ACCEPTED paper never reaches here: it is pack-only above, at any
+        # size -- the over-every-seat pack-only of 2026-09-06, generalised.)
         if over_every_seat:
             await _book_curate_oversize(
                 effects,
@@ -2382,10 +2368,12 @@ async def select_curate_paper(
     try:
         doc = await _build_doc_for(effects, key, budget_chars)
     except BaseException:
-        _CURATE_CLAIMS.release([key])  # a failed build must not pin the paper
+        release_curate_keys([key])  # a failed build must not pin the paper
         raise
     if _effective_chars(doc) > budget_chars:  # doc changed since caching
-        _CURATE_CLAIMS.release([key])
+        # (_CURATE_CLAIMS is a set: `.release` raised here and PINNED the
+        # paper for the process -- a crashed round, 2026-10-08)
+        release_curate_keys([key])
         _CURATE_DOC_CACHE.pop(key, None)
         await _cached_doc_sizes(effects, key, databank.get(key) or {})
         return "", ""
@@ -4199,8 +4187,21 @@ async def action_fig_review_batch(step_input):
         + (f", {partial} partial" if partial else "")
         + (f", {skipped} deferred (toolchain fault)" if skipped else "")
     )
+    # Figures DESCRIBED by this call (the tool's per-paper `figs`): what the
+    # round moved, for the balancer's rates -- not the round's budget.
+    described = sum(
+        int((r or {}).get("figs") or 0)
+        for r in reports.values()
+        if r is not None and not r.get("error")
+    )
     return StepOutput(
-        result={"status": status, "done": done, "failed": failed, "partial": partial},
+        result={
+            "status": status,
+            "done": done,
+            "failed": failed,
+            "partial": partial,
+            "described": described,
+        },
         observations=summary,
         context_updates={
             "directive_report": {

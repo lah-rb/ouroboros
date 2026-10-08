@@ -671,6 +671,7 @@ class WorkerPool:
                 tokens=int(claim_kv), lane=lane.name, _model=model, _token=token
             )
         t_run = time.monotonic()
+        model_at = self._host_model(lane)  # the round's model, before any swap
         try:
             with claim_scope(claim):
                 result = await self._run_flow(lane)
@@ -691,24 +692,28 @@ class WorkerPool:
         did = bool(result)
         if did:
             st.units_done += 1
-            self._sample(lane, time.monotonic() - t_run)
+            self._sample(lane, time.monotonic() - t_run, model_at)
         else:
             st.units_idle += 1
         self._last_units.pop(lane.name, None)
         return did
 
-    def _sample(self, lane: Lane, seconds: float) -> None:
-        """Book a round that did work for the balancer's rates: units from the
-        drain's own summary (_work_units), the host's model now."""
+    def _host_model(self, lane: Lane) -> str:
         fleet = getattr(self.effects, "_fleet", None) or {}
-        h = (fleet.get("hosts") or {}).get(lane.host) or {}
+        return str(((fleet.get("hosts") or {}).get(lane.host) or {}).get("model") or "")
+
+    def _sample(self, lane: Lane, seconds: float, model: str = "") -> None:
+        """Book a round that did work for the balancer's rates: units from the
+        drain's own summary (_work_units), the model the round STARTED on (a
+        repack round finishing after its host swapped to paddle was booked
+        as paddle's, 2026-10-08)."""
         self._work_samples.append(
             WorkSample(
                 time.time(),
                 lane.name,
                 lane.flow,
                 lane.host,
-                str(h.get("model") or ""),
+                model or self._host_model(lane),
                 float(self._last_units.get(lane.name, 0.0)),
                 seconds,
             )

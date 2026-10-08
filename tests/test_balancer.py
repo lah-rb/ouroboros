@@ -240,6 +240,9 @@ def test_the_balancer_patch_merges_and_must_validate():
 
 def test_work_units_come_from_each_drains_summary():
     assert _work_units("figtext_drain", {}, {"figtext_summary": {"figures": 12}}) == 12
+    # the round's BUDGET is `figures`; what it described wins (it read 4x high)
+    real = {"figures": 12, "work_units": 3}
+    assert _work_units("figtext_drain", {}, {"figtext_summary": real}) == 3
     tt = {"outcomes": [{"paper_key": "a", "outcome": "progress", "read": 3},
                        {"paper_key": "b", "outcome": "done", "read": 1}]}  # fmt: skip
     assert _work_units("table_triage_drain", {}, {"table_triage_summary": tt}) == 4
@@ -365,3 +368,19 @@ def test_the_cli_queues_balancer_changes(tmp_path, capsys):
     assert len(pm.read_events()) == 3
     run("show")
     assert "balancer: ON" in capsys.readouterr().out
+
+
+def test_a_round_is_booked_to_the_model_it_started_on():
+    from agent.scheduler.worker_pool import Lane, WorkerPool
+
+    class _E:
+        _fleet = {"hosts": {"box": {"model": PADDLE}}}
+
+    pool = WorkerPool(effects=_E(), lanes=[])
+    lane = Lane(
+        "repack_r1", "repack_drain", "any@box", domain="repack_remote", host="box"
+    )
+    pool._last_units["repack_r1"] = 1.0
+    pool._sample(lane, 300.0, GEMMA)  # swapped to paddle while the pack ran
+    (s,) = pool.take_work_samples()
+    assert s.model == GEMMA and s.units == 1.0
