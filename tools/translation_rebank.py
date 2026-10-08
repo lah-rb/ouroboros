@@ -35,6 +35,13 @@ file touched in the last 10 minutes is skipped: the drain may be on it.
     .venv/bin/python tools/translation_rebank.py --stale-banks [--dry-run]
     .venv/bin/python tools/translation_rebank.py --audit-tables [--dry-run]
     .venv/bin/python tools/translation_rebank.py --audit-labels [--dry-run]   # 2026-10-07
+    .venv/bin/python tools/translation_rebank.py --audit-language [--dry-run] # 2026-10-08
+
+  LANGUAGE AUDIT (--audit-language, 2026-10-08): finished translations whose
+  English still carries source-language passages -- 153 of them in the leak
+  scan, the drain having banked chunks that stayed foreign after their retry
+  -- re-bank onto the SAME source with a language judge, so exactly the
+  units with a foreign passage (gap markers included) become the patch.
     .venv/bin/python tools/translation_rebank.py --keys K1 K2 [--dry-run]
 """
 
@@ -69,6 +76,7 @@ from agent.translation_rebank import (  # noqa: E402
     plan_fits,
     plan_rebank,
     labels_only,
+    language_only,
     tables_only,
     UNIT_LABEL_MIN_DISTINCT,
     UNIT_LABEL_MIN_HITS,
@@ -211,6 +219,33 @@ def rebank_labels(ws: Path, key: str, rec: dict) -> dict:
             "align": stats, "labels": whole, **res}  # fmt: skip
 
 
+def rebank_language(ws: Path, key: str, rec: dict) -> dict:
+    """FINISHED translation, SAME source: patch the units whose English still
+    carries a source-language passage (2026-10-08). The paper stays
+    translated with its current English until the patch books."""
+    from agent.actions.translation_actions import foreign_blocks
+
+    md = ws / "databank" / "markdown" / f"{key}.md"
+    en = ws / str(rec.get("md_en_path") or f"databank/markdown/{key}.en.md")
+    src, en_md = _read(md), _read(en)
+    if not (src and en_md):
+        return {"key": key, "skip": "no source or no English"}
+    runs = foreign_blocks(en_md)
+    if not runs:
+        return {"key": key, "skip": "language English"}
+    whole = f"{len(runs)} passage(s), {sum(e - s for s, e, _ in runs)} chars"
+    units, stats = units_from_translation(src, en_md, judge=language_only)
+    if not units:
+        return {"key": key, "skip": stats.get("error", "no units"), "language": whole}
+    if all(u[2] is not None for u in units):
+        return {"key": key, "skip": f"no unit to blame ({whole})", "align": stats}
+    res = plan_rebank(src, src, units)
+    if "error" in res:
+        return {"key": key, "skip": res["error"], "align": stats}
+    return {"key": key, "mode": "language_audit", "old": "same source", "src": src,
+            "align": stats, "language": whole, **res}  # fmt: skip
+
+
 def audit_bank_tables(ws: Path, key: str, rec: dict, dry_run: bool) -> dict:
     """A bank IN PROGRESS: drop this epoch's banked chunks whose table broke,
     so the drain re-translates them. Chunks as the drain cuts them (the plan,
@@ -329,6 +364,10 @@ async def main_async(a) -> int:
             if rec.get("translated") and en.is_file() and not rec.get("retranslate"):
                 todo.append(("labels", key, rec))
             continue
+        if a.audit_language:
+            if rec.get("translated") and en.is_file() and not rec.get("retranslate"):
+                todo.append(("language", key, rec))
+            continue
         if a.audit_tables:
             bank = ws / "databank" / "translations" / f"{key}.parts.jsonl"
             in_flight = rec.get("retranslate") or (
@@ -375,7 +414,11 @@ async def main_async(a) -> int:
                 else (
                     rebank_labels(ws, key, rec)
                     if mode == "labels"
-                    else rebank_stale(ws, key, rec)
+                    else (
+                        rebank_language(ws, key, rec)
+                        if mode == "language"
+                        else rebank_stale(ws, key, rec)
+                    )
                 )
             )
         )
@@ -386,6 +429,7 @@ async def main_async(a) -> int:
                     "bank already valid",
                     "tables intact",
                     "labels English",
+                    "language English",
                 )
             ):
                 report.append(res)
@@ -422,6 +466,7 @@ async def main_async(a) -> int:
             "finished",
             "tables",
             "labels",
+            "language",
         ):  # a patch of a finished translation
             epoch = _epoch(rec) + 1
             _write_bank(ws, key, src, plan, parts, epoch)
@@ -470,11 +515,24 @@ def main() -> int:
         action="store_true",
         help="same-source patches for translations whose tables kept foreign labels",
     )
+    ap.add_argument(
+        "--audit-language",
+        action="store_true",
+        help="same-source patches for translations that kept source-language passages",
+    )
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
-    if not (a.keys or a.finished or a.stale_banks or a.audit_tables or a.audit_labels):
+    if not (
+        a.keys
+        or a.finished
+        or a.stale_banks
+        or a.audit_tables
+        or a.audit_labels
+        or a.audit_language
+    ):
         ap.error(
-            "say which: --finished, --stale-banks, --audit-tables, --audit-labels or --keys"
+            "say which: --finished, --stale-banks, --audit-tables, --audit-labels, "
+            "--audit-language or --keys"
         )
     return asyncio.run(main_async(a))
 

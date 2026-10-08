@@ -2601,12 +2601,9 @@ def _non_english_reason(doc: str) -> str:
     its TABLES are labelled in another language ('' when neither). The second
     test exists because the first reads prose only (operator ruling
     2026-10-07: labels must be translated for training too)."""
-    from agent.actions.translation_actions import (
-        _output_language_problem,
-        foreign_label_problem,
-    )
+    from agent.language import non_english_reason
 
-    return _output_language_problem(doc) or foreign_label_problem(doc)
+    return non_english_reason(doc)
 
 
 async def _flag_for_translation(effects, paper_key: str, why: str) -> None:

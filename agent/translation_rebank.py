@@ -412,6 +412,19 @@ def labels_only(src: str, en: str, *, in_references: bool = False) -> str:
     )
 
 
+def language_only(src: str, en: str, *, in_references: bool = False) -> str:
+    """A unit judge for the language audit (leak scan 2026-10-08): distrust a
+    unit whose ENGLISH still carries source-language text -- a whole echoed
+    unit, or a passage under the paper gate's 15 % (foreign_passage), gap
+    markers included (their kept source is exactly such a passage). A
+    reference section is never blamed: its citations keep their titles."""
+    from agent.actions.translation_actions import foreign_passage
+
+    if in_references:
+        return ""
+    return _output_language_problem(_strip_img_tags(en)) or foreign_passage(en)
+
+
 def units_from_translation(
     old_src: str, en_md: str, *, judge=None
 ) -> tuple[list, dict]:

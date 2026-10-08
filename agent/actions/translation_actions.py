@@ -52,6 +52,30 @@ import re
 from agent.bibliography import BIBLIOGRAPHY_HEADING, strip_bibliography
 
 from agent.models import StepInput, StepOutput
+from agent.language import (  # noqa: E402 -- the detectors live there
+    FOREIGN_BLOCK_MIN_CHARS,
+    TRANSLATE_MIN_EN_RATIO,
+    _BLOCK_RE,
+    _BLOCK_STOPWORDS,
+    _CELL_STYLE_RE,
+    _CITATION_LINE_RE,
+    _EN_FUNCTION_WORDS,
+    _GREEK_WORD_RE,
+    _IMG_TAG_RE,
+    _LABEL_WORDS,
+    _LATIN_ANY_WORD_RE,
+    _LATIN_WORD_RE,
+    _OTHER_SCRIPT_WORD_RE,
+    _TABLE_BLOCK_RE,
+    _block_language,
+    _output_language_problem,
+    _script_letters,
+    _strip_img_tags,
+    foreign_blocks,
+    foreign_label_problem,
+    foreign_passage,
+    strip_table_decoration,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -268,26 +292,6 @@ def collapse_source_loops(text: str) -> tuple[str, dict]:
     return out, {"words": words, "chars": chars}
 
 
-#: PADDLE'S CELL DECORATION (2026-10-02). Every OCR'd table cell carries the
-#: same ``style='text-align: center; word-wrap: break-word;'``: 22.3 % of the
-#: untranslated queue's characters (5.5 M of 24.5 M, 58 of 63 documents).
-#: Sent verbatim, muse re-typed it cell by cell, and a big sparse table's
-#: faithful translation fell under the long-cycle guard's n-gram diversity
-#: floor: 13 aborted chunks in under three hours, each after 2-3k tokens.
-#: The style carries nothing (pack and figtext read cell text), so it is
-#: stripped before prompting -- the collapse precedent: chunks change, the
-#: parts binding (n, len(src)) stays on the original.
-_CELL_STYLE_RE = re.compile(
-    r"""(<(?:table|thead|tbody|tr|td|th)\b[^>]*?)\s+style=(['"])[^'"]*\2""",
-    re.IGNORECASE,
-)
-
-
-def strip_table_decoration(text: str) -> str:
-    """Drop style attributes from table tags (see _CELL_STYLE_RE)."""
-    return _CELL_STYLE_RE.sub(r"\1", text)
-
-
 def chunk_markdown(md: str, target_chars: int = _CHUNK_CHARS) -> list[str]:
     """Split on paragraph boundaries into ~target_chars chunks.
 
@@ -359,35 +363,7 @@ def _max_repeat_words(text: str, max_period: int = 12) -> int:
     return best
 
 
-_EN_FUNCTION_WORDS = frozenset(
-    "the and of to in is for with that this from were was are which by an be as on at "
-    "or these have has not also can between".split()
-)
-TRANSLATE_MIN_EN_RATIO = (
-    0.05  # calibrated on 1,890 English packs: p1 of true English ~0.07
-)
-_LATIN_WORD_RE = re.compile(r"[a-zA-Z]+")
-#: WORDS (3+ letters) in the alphabets _output_language_problem does not
-#: count by character. Words, because English science writes single Greek
-#: letters everywhere (μm, 2θ, α-quartz, Δν) but never Greek words; a table
-#: of "12 μm" cells is half Greek by character.
-_GREEK_WORD_RE = re.compile("[Ͱ-Ͽἀ-῿]{3,}")  # + polytonic
-_OTHER_SCRIPT_WORD_RE = (
-    re.compile(  # Hebrew, Arabic, Devanagari, Thai, Georgian, Armenian
-        "[֐-׿؀-ۿݐ-ݿऀ-ॿ" "฀-๿Ⴀ-ჿ԰-֏]{3,}"
-    )
-)
-
-
-_IMG_TAG_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
 _FIG_NUM_RE = re.compile(r"(?:Fig(?:ure)?\.?|図|Table|Tab\.|表)\s*(\d+)", re.IGNORECASE)
-
-
-def _strip_img_tags(text: str) -> str:
-    """Image tags carry the paper KEY in their path; a Cyrillic or kanji key
-    counted as letters made clean chunks read 6–10 % 'not English'
-    (2026-09-19, the NdF3 Raman paper). Language is judged on prose."""
-    return _IMG_TAG_RE.sub(" ", text)
 
 
 def reinsert_missing_imgs(src: str, out: str) -> tuple[str, int]:
@@ -440,7 +416,6 @@ def reinsert_missing_imgs(src: str, out: str) -> tuple[str, int]:
 
 _TABLE_OPEN_RE = re.compile(r"<table\b", re.IGNORECASE)
 _TABLE_CLOSE_RE = re.compile(r"</table\s*>", re.IGNORECASE)
-_TABLE_BLOCK_RE = re.compile(r"<table\b.*?</table\s*>", re.IGNORECASE | re.DOTALL)
 _TABLE_ROW_RE = re.compile(r"<tr\b", re.IGNORECASE)
 
 
@@ -488,115 +463,7 @@ def _span_problem(text_src: str, text: str) -> str:
         return problem
     if _numeric_preservation(text_src, text) < _CHUNK_MIN_NUMERIC:
         return "numeric"
-    return _output_language_problem(_strip_img_tags(text))
-
-
-def _output_language_problem(out: str) -> str:
-    """'' when the translation reads as English; otherwise why not.
-
-    The SCRIPT share is judged on everything -- table cells included, so a
-    table whose Japanese labels came back untranslated still fails. The
-    FUNCTION-WORD ratio is judged on PROSE only, tables (and their pre-
-    2026-10-02 cell style) removed: a correct English table of sample ids or
-    isotope ratios has almost none, and the 2026-10-05 bench failed every
-    table-only chunk on it, for both translators (the re-bank's unit check
-    had already learned this; operator: apply the same rule to the drain)."""
-    letters = sum(1 for ch in out if ch.isalpha()) or 1
-    cjk = sum(
-        1 for ch in out if "\u3040" <= ch <= "\u30ff" or "\u4e00" <= ch <= "\u9fff"
-    )
-    cyr = sum(1 for ch in out if "\u0400" <= ch <= "\u04ff")
-    hangul = sum(1 for ch in out if "\uac00" <= ch <= "\ud7af")
-    # Greek and the other alphabets count by WORD (_OTHER_SCRIPT_WORD_RE): a
-    # Greek thesis (doi_10.12681_eadd_49863, 63% Greek letters) read as
-    # English here on 2026-10-08 -- no script matched, and the function-word
-    # ratio below reads Latin words only, i.e. its English references.
-    greek = sum(len(w) for w in _GREEK_WORD_RE.findall(out))
-    other = sum(len(w) for w in _OTHER_SCRIPT_WORD_RE.findall(out))
-    for name, n in (
-        ("CJK", cjk),
-        ("Cyrillic", cyr),
-        ("Hangul", hangul),
-        ("Greek", greek),
-        ("non-Latin script", other),
-    ):
-        if n / letters >= 0.15:
-            return f"output not English: {name} is {n / letters:.0%} of letters"
-    prose = _TABLE_BLOCK_RE.sub(" ", strip_table_decoration(out))
-    words = _LATIN_WORD_RE.findall(prose)
-    if len(words) < 200:
-        return ""  # too short to judge by function words
-    tokens = re.findall(r"\S+", prose)
-    digit_tokens = sum(1 for t in tokens if any(ch.isdigit() for ch in t))
-    if tokens and digit_tokens / len(tokens) > 0.5:
-        return ""  # a table; function words are legitimately scarce
-    ratio = sum(1 for w in words if w.lower() in _EN_FUNCTION_WORDS) / len(words)
-    if ratio < TRANSLATE_MIN_EN_RATIO:
-        return f"output not English: function-word ratio {ratio:.3f} < {TRANSLATE_MIN_EN_RATIO}"
-    return ""
-
-
-#: Words that mark a TABLE as written in another language: distinctive ones only.
-#: Short words that are also English, element symbols, exponents or "et al."
-#: (e, as, do, os, et, il, com, de, la) gave ~100 false hits over 1,518 accepted
-#: papers; one repeated place name ("Las Pilas") or an OCR split ("pow der")
-#: must not count either, hence the distinct-word floor below.
-_LABEL_WORDS = {
-    "de": set(
-        "und der mit für oder nicht eine einer eines zwischen probe proben gehalt "
-        "mittelwert elementarzelle raumgruppe farbe fundort härte dichte glanz "
-        "strich spaltbarkeit bildbreite kristallsystem formel vorkommen "
-        "begleitminerale ausbildung".split()
-    ),
-    "pt": set(
-        "amostra amostras média teor aquecidas ambiente com dos para não são também "
-        "através análise análises espectro espectros composição química valores "
-        "região temperatura suas".split()
-    ),
-    "es": set(
-        "muestra muestras promedio contenido para los las análisis espectro "
-        "composición química valores región temperatura sus también".split()
-    ),
-    "fr": set(
-        "avec pour échantillon échantillons moyenne teneur couleur dureté mesure "
-        "mesures valeurs analyse analyses spectre spectres région également "
-        "température".split()
-    ),
-    "it": set(
-        "campione campioni della delle degli contenuto durezza valori analisi "
-        "spettro composizione chimica regione temperatura".split()
-    ),
-}
-LABEL_MIN_DISTINCT, LABEL_MIN_HITS = 4, 10
-
-
-def foreign_label_problem(
-    doc: str, min_distinct: int = LABEL_MIN_DISTINCT, min_hits: int = LABEL_MIN_HITS
-) -> str:
-    """'' unless the document's TABLES are labelled in another language.
-
-    _output_language_problem judges function words on prose only, so a paper
-    with English prose (or long English reference lists) and German or
-    Portuguese table headers, row labels and captions passed it -- and the
-    labels are what a model trains on (operator ruling 2026-10-07: "we will
-    need to translate the label for effective training on OLMo"). Seen on the
-    Poellmann Halle Beiheft 50 binder volume (Elementarzelle, Raumgruppe,
-    Bildbreite) and a USP thesis (Portuguese captions). Calibrated over 3,982
-    accepted documents: at 4 distinct words and 10 hits, no English original
-    and no other untranslated paper fires."""
-    tables = " ".join(m.group(0) for m in _TABLE_BLOCK_RE.finditer(doc))
-    if not tables:
-        return ""
-    text = re.sub(r"\$[^$]*\$", " ", re.sub(r"<[^>]+>", " ", tables))
-    words = [w.lower() for w in re.findall(r"[A-Za-zÀ-ÿ]+", text)]
-    best = (0, 0, "")
-    for lang, vocab in _LABEL_WORDS.items():
-        hits = [w for w in words if w in vocab]
-        best = max(best, (len(set(hits)), len(hits), lang))
-    distinct, hits, lang = best
-    if distinct >= min_distinct and hits >= min_hits:
-        return f"table labels not English: {hits} {lang} words ({distinct} distinct)"
-    return ""
+    return _output_language_problem(_strip_img_tags(text)) or foreign_passage(text)
 
 
 #: Smallest output budget a span is offered, and the tokens kept free of the
@@ -1236,14 +1103,34 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
                 problem = _span_problem(text_src, text)
                 if not problem:
                     break
-            # A CUT-OFF OUTPUT OR A BROKEN TABLE IS NEVER BANKED. The other
-            # span problems still bank and leave the verdict to the assembly
-            # gate; these two lose content no gate downstream can see, so the
-            # chunk is a recorded FAILURE: retried behind untried chunks, then
-            # the salvage pass, then the gap policy (source kept, flagged).
-            if problem.startswith(("output truncated", "table", "tables")):
+            # A CUT-OFF OUTPUT, A BROKEN TABLE OR SOURCE-LANGUAGE TEXT IS NEVER
+            # BANKED. The other span problems still bank and leave the verdict
+            # to the assembly gate; these lose content -- or keep the wrong
+            # language -- where no gate downstream can see it (the assembly
+            # gate judges the whole paper at 15 %, so one untranslated chunk
+            # passed: 153 finished translations kept such passages, leak scan
+            # 2026-10-08). The chunk is a recorded FAILURE: retried behind
+            # untried chunks, then the salvage pass, then the gap policy
+            # (source kept behind gap markers, flagged for repair).
+            if problem.startswith(
+                ("output truncated", "table", "tables", "output not English")
+            ):
                 raise RuntimeError(problem)
             return text
+
+        bank_rescued: list[int] = []
+
+        async def _rescue_from_bank(idx: int) -> str | None:
+            """An earlier epoch's version of chunk `idx` that passes the span
+            check: a chunk that echoes its source this pass often translated
+            cleanly before (the per-chunk form of the best-of-bank pass, which
+            a language failure no longer reaches)."""
+            bank = await _load_all_parts(effects, key, n, len(src))
+            for t in bank.get(idx, []):
+                t2, _ = reinsert_missing_imgs(chunks[idx], t)
+                if not _span_problem(chunks[idx], t2):
+                    return t2
+            return None
 
         async def one(idx: int):
             async with sem:
@@ -1254,6 +1141,14 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
                     # round tries the untried chunks first and a repair pass
                     # knows exactly what to redo.
                     reason = str(exc)[:200]
+                    if reason.startswith("output not English"):
+                        rescued = await _rescue_from_bank(idx)
+                        if rescued is not None:
+                            bank_rescued.append(idx)
+                            await _append_parts(
+                                effects, key, {idx: rescued}, n, len(src), epoch
+                            )
+                            return idx, rescued, None
                     if not _is_transport_failure(reason):
                         await _append_failure(
                             effects, key, idx, reason, n, len(src), epoch
@@ -1488,6 +1383,8 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
                 logger.info(
                     "translate drain: %s assembled from the best banked parts", key
                 )
+        if bank_rescued and not assembled_from:
+            assembled_from = "best_of_bank"  # chunk by chunk, this round
         too_gappy = len(gaps) / n > _GAP_MAX_FRACTION
         gap_quality = {"chunks": n, "gap_chunks": len(gaps), "gaps": gaps[:20]}
         if source_collapsed["words"] or source_collapsed["chars"]:
@@ -1496,6 +1393,8 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
             gap_quality["img_reinserted"] = img_reinserted
         if assembled_from:
             gap_quality["assembled_from"] = assembled_from
+        if bank_rescued:
+            gap_quality["bank_rescued"] = sorted(bank_rescued)
 
         rec["translate_attempts"] = attempts + 1  # an assembly is an attempt
         rec["translate_epoch"] = epoch
