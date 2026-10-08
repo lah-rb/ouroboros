@@ -1863,7 +1863,7 @@ async def _curate_doc_budget_chars(effects, claim_tokens: int = 0) -> int:
     from agent.effects.route import lane_domain, route_seat_tokens
 
     if cells <= 0 and lane_domain(effects):
-        cells = route_seat_tokens(effects) or _CURATE_SEAT_TOKENS
+        cells = route_seat_tokens(effects) or _local_seat_tokens(effects)
 
     if cells <= 0:  # rung 3
         snap = None
@@ -1966,6 +1966,61 @@ def _aspect_priority(record: dict) -> int:
     return 1
 
 
+#: paper_key -> is its curator doc script-dense (>= 20 % Greek/Cyrillic/CJK)?
+_SCRIPT_DENSE: dict[str, bool] = {}
+#: (paper_key, doc fingerprint, lane domain) -> the floor doc's size in
+#: effective chars by THAT lane engine's own token count
+_ENGINE_FLOOR: dict[tuple, int] = {}
+_SEAT_STARVATION_LOGGED = [0.0]
+
+
+def _is_script_dense(text: str) -> bool:
+    if not text:
+        return False
+    n = (
+        len(_CJK_CHAR_RE.findall(text))
+        + len(_CYRILLIC_CHAR_RE.findall(text))
+        + len(_GREEK_CHAR_RE.findall(text))
+    )
+    return n >= 0.2 * len(text)
+
+
+async def _engine_floor_chars(effects, paper_key: str, rec: dict) -> int:
+    """The deepest-rung doc's size by the lane engine's OWN tokenizer, in
+    effective chars (0 when the engine will not say). Cached per lane domain."""
+    from agent.effects.route import lane_domain
+
+    key = (paper_key, _doc_fingerprint(rec or {}), lane_domain(effects))
+    if key in _ENGINE_FLOOR:
+        return _ENGINE_FLOOR[key]
+    counter = getattr(effects, "token_count", None)
+    exact = 0
+    if counter is not None:
+        try:
+            doc = await _build_doc_for(effects, paper_key, 1)
+            counts = await counter([doc])
+            exact = int(counts[0] * _CURATE_CHARS_PER_TOKEN) if counts else 0
+        except Exception:  # noqa: BLE001 -- sizing never fails a selection
+            exact = 0
+    if exact:
+        _ENGINE_FLOOR[key] = exact
+    return exact
+
+
+def _log_seat_starvation(n: int, assigned_max: int, catalog_max: int) -> None:
+    """Papers no RUNNING curate lane can take, but a catalog model could --
+    they wait (never parked) for that model to be loaded. Every 30 min."""
+    now = time.monotonic()
+    if now - _SEAT_STARVATION_LOGGED[0] < 1800:
+        return
+    _SEAT_STARVATION_LOGGED[0] = now
+    logger.warning(
+        "curate: %d paper(s) wait for a curate seat over %s tokens that no running lane "
+        "offers (largest catalog seat %s) -- assign it to review them",
+        n, f"{assigned_max:,}", f"{catalog_max:,}",
+    )  # fmt: skip
+
+
 async def _curate_doc_sizes(effects, paper_key: str) -> tuple[int, int]:
     """(raw_chars, floor_chars) for one paper — independent of any budget.
 
@@ -1974,7 +2029,9 @@ async def _curate_doc_sizes(effects, paper_key: str) -> tuple[int, int]:
     asks — "can this ever fit?" and "how big will it be at this budget?" —
     without the answer depending on the budget it was measured under.
     """
-    raw = _effective_chars(await _build_doc_for(effects, paper_key, 0))  # raw form
+    raw_doc = await _build_doc_for(effects, paper_key, 0)  # raw form
+    _SCRIPT_DENSE[paper_key] = _is_script_dense(raw_doc)
+    raw = _effective_chars(raw_doc)
     if raw <= 0:
         return 0, 0
     # An unmeetable budget forces the walk to the deepest rung.
@@ -2018,11 +2075,40 @@ def _largest_seat_budget_chars(seat_tokens: int) -> int:
     return int((seat_tokens - _CURATE_TURN_OVERHEAD_TOKENS) * _CURATE_CHARS_PER_TOKEN)
 
 
+def _fleet_view(effects) -> dict:
+    """The fleet's curate seat facts (agent/scheduler/fleet.curate_view), or
+    {} for a legacy mission -- every reader below falls back to the legacy
+    rule then, byte for byte."""
+    view = getattr(effects, "_fleet_view", None)
+    return view if isinstance(view, dict) else {}
+
+
+def _local_seat_tokens(effects) -> int:
+    """This machine's curate seat: the fleet's local model, else the env."""
+    return int(_fleet_view(effects).get("local_seat") or 0) or _CURATE_SEAT_TOKENS
+
+
+def _smallest_curate_seat(effects) -> int:
+    """The smallest seat a RUNNING curate lane offers (fleet), else local."""
+    seats = list((_fleet_view(effects).get("assigned_curate_seats") or {}).values())
+    return min(seats) if seats else _local_seat_tokens(effects)
+
+
 def _largest_seat_tokens(effects) -> int:
-    """The biggest per-stream seat any curate lane can run on: the local seat
-    or the largest `seat_tokens` a declared inference domain advertises. The
-    oversize park compares against THIS, so a paper is parked only when no
-    lane at all could take it."""
+    """The biggest per-stream seat any curate lane can run on. The oversize
+    PARK compares against THIS, so a paper is parked only when no lane at all
+    could take it.
+
+    FLEET MODE: the CATALOG's largest curate seat -- a model a host can load,
+    not only the one loaded now. A role swap (the Mac from qwen3-next to muse)
+    must never park the 131k-262k papers the big seat will take back: parks do
+    not undo themselves. LEGACY: the local seat or the largest `seat_tokens`
+    any declared domain advertises."""
+    view = _fleet_view(effects)
+    if view:
+        return max(
+            int(view.get("catalog_curate_max") or 0), _local_seat_tokens(effects)
+        )
     seats = [_CURATE_SEAT_TOKENS]
     routes = getattr(effects, "_llmvp_domains", None) or {}
     if isinstance(routes, dict):
@@ -2085,13 +2171,28 @@ async def select_curate_paper(
     """
     sized: list[tuple[int, int, int, int, str]] = []
     pack_only: set[str] = set()
-    remote_lane = bool(getattr(effects, "_inference_domain", "") or "")
+    lane_seat = _lane_seat_tokens(effects)
+    view = _fleet_view(effects)
+    # The SMALL seat the remote-first tier compares against: fleet mode, the
+    # smallest seat a running curate lane offers (a lane is "remote-first"
+    # because its seat is BIGGER, not because it is remote -- the Mac on muse
+    # at 32k never is); legacy, the local seat and "any domain is bigger".
+    base_seat = _smallest_curate_seat(effects) if view else _CURATE_SEAT_TOKENS
+    remote_lane = (
+        lane_seat > base_seat
+        if view
+        else bool(getattr(effects, "_inference_domain", "") or "")
+    )
     local_usable_chars = int(
-        (_CURATE_SEAT_TOKENS - _CURATE_TURN_OVERHEAD_TOKENS)
+        (base_seat - _CURATE_TURN_OVERHEAD_TOKENS)
         * _CURATE_OVERSIZE_PARK_MARGIN
         * _CURATE_CHARS_PER_TOKEN
     )
-    lane_seat = _lane_seat_tokens(effects)
+    # papers waiting for a seat no running lane offers (starvation log)
+    assigned_max = max(
+        list((view.get("assigned_curate_seats") or {}).values()) or [base_seat]
+    )
+    waiting_for_seat = 0
     for key, rec in databank.items():
         if (
             key in _CURATE_CLAIMS
@@ -2143,6 +2244,19 @@ async def select_curate_paper(
         over_every_seat = floor_chars > 0 and floor_chars > _largest_seat_budget_chars(
             largest_seat
         )
+        # A SCRIPT-DENSE doc (Greek, Cyrillic, CJK) is sized by an estimate that
+        # is wrong in BOTH directions by model (2026-10-08: a Greek thesis is
+        # 146k tokens on muse, ~310k on qwen3-next). When the estimate says
+        # "park" or "too big for this lane", the lane's ENGINE decides with its
+        # own count; an engine that will not say leaves the estimate standing.
+        dense = _SCRIPT_DENSE.get(key, False)
+        if dense and (over_every_seat or floor_chars > budget_chars):
+            exact = await _engine_floor_chars(effects, key, rec)
+            if exact:
+                floor_chars = exact
+                raw_chars = max(raw_chars, exact)
+                floor_tokens = int(floor_chars / _CURATE_CHARS_PER_TOKEN)
+                over_every_seat = floor_chars > _largest_seat_budget_chars(largest_seat)
         if over_every_seat and rec.get("review_status") == "accepted":
             # PACK-ONLY OVER RAW TEXT. The review needs the whole document
             # under one seat; the pack does not -- _pack_windowed cuts
@@ -2180,6 +2294,8 @@ async def select_curate_paper(
         # budget will actually produce.
         if not (0 < floor_chars <= budget_chars):
             _CURATE_STARVED[key] = _CURATE_STARVED.get(key, 0) + 1
+            if view and floor_chars > _largest_seat_budget_chars(assigned_max):
+                waiting_for_seat += 1
             continue
         chars = raw_chars if 0 < raw_chars <= budget_chars else floor_chars
         # Aging: a paper repeatedly passed over for being too big is promoted
@@ -2207,12 +2323,16 @@ async def select_curate_paper(
                 and (
                     floor_chars > local_usable_chars
                     or raw_chars > local_usable_chars
-                    or min_seat > _CURATE_SEAT_TOKENS
+                    or min_seat > base_seat
                 )
             )
             else 1
         )
         sized.append((remote_first, _aspect_priority(rec), aged, chars, key))
+    if waiting_for_seat:
+        _log_seat_starvation(
+            waiting_for_seat, assigned_max, _largest_seat_tokens(effects)
+        )
     if not sized:
         return "", ""
 
@@ -2369,7 +2489,7 @@ def _lane_seat_tokens(effects) -> int:
     """The per-stream seat THIS lane runs on: its remote route's, else local."""
     from agent.effects.route import route_seat_tokens
 
-    return route_seat_tokens(effects) or _CURATE_SEAT_TOKENS
+    return route_seat_tokens(effects) or _local_seat_tokens(effects)
 
 
 def _larger_seat_for(effects, prompt_tokens: int) -> int:

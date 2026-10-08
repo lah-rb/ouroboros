@@ -184,3 +184,17 @@ def test_an_uncatalogued_model_idles_only_its_host():
     assert not [ln for ln in plan.lanes if ln.host == "mac"]
     assert [ln for ln in plan.lanes if ln.host == "local"]
     assert any("not in the host's catalog" in w for w in plan.warnings)
+
+
+def test_the_curate_view_separates_running_seats_from_the_catalog():
+    """With the Mac on muse (which does not review), the running curate seat
+    is the local 131k, but the catalog still knows qwen3-next's 262k: papers
+    between the two wait (and are named) instead of being parked."""
+    fleet = F.derive_fleet({}, _domains("qwen3-next-80b-a3", "repack"))
+    fleet["lanes"]["curate"] = {"local": 5, "mac": 1}
+    view = F.curate_view(fleet)
+    assert view["assigned_curate_seats"] == {"local": 131072, "mac": 262144}
+    fleet["hosts"]["mac"]["model"] = "muse-glimmer-30b-mac"
+    view = F.curate_view(fleet)
+    assert view["assigned_curate_seats"] == {"local": 131072}
+    assert view["catalog_curate_max"] == 262144 and view["local_seat"] == 131072

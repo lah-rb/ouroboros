@@ -479,6 +479,10 @@ def lanes_for_mission(effects) -> tuple[list[Lane], Optional[dict]]:
         return [], None
     if isinstance(domains, dict):
         domains.update(plan.routes)
+    try:  # curate selection's seat facts (P4); ChildEffects reach it by getattr
+        effects._fleet_view = curate_view(fleet)
+    except Exception:  # noqa: BLE001 -- never fail a start on a view
+        log.exception("fleet: curate view failed")
     ignored = fleet_env_knobs()
     if ignored:
         log.warning("fleet mode: lane-count env knobs ignored: %s", ", ".join(ignored))
@@ -520,3 +524,45 @@ def host_models_for(effects, lanes: list[Lane]) -> dict:
             feed, policy="liveness" if adm == "liveness" else "full"
         )
     return out
+
+
+def curate_view(fleet: dict) -> dict:
+    """The seat facts curate selection reads in fleet mode (P4).
+
+    assigned_curate_seats: {host: seat} for hosts whose curate lanes RUN now
+      (the remote-first tier compares against the smallest);
+    catalog_curate_max: the largest seat of ANY catalog model that serves
+      curate -- the oversize PARK compares against this, so a role swap (the
+      Mac to muse) can never park a paper the 262k seat will take back;
+    local_seat: the local model's seat (replaces OUROBOROS_CURATE_SEAT_TOKENS).
+    """
+    hosts = fleet.get("hosts") or {}
+    assigned: dict[str, int] = {}
+    for host, n in ((fleet.get("lanes") or {}).get("curate") or {}).items():
+        h = hosts.get(host) or {}
+        if not n or str(h.get("model") or "") not in (h.get("models") or {}):
+            continue
+        if "curate" not in _host_drains(h):
+            continue
+        seat = int(_model_spec_for(h, "curate").get("seat_tokens") or 0)
+        if seat:
+            assigned[host] = seat
+    catalog = [
+        int(spec.get("seat_tokens") or 0)
+        for h in hosts.values()
+        if isinstance(h, dict)
+        for spec in (h.get("models") or {}).values()
+        if isinstance(spec, dict) and "curate" in (spec.get("drains") or [])
+    ]
+    local = hosts.get(LOCAL) or {}
+    local_seat = int(
+        ((local.get("models") or {}).get(str(local.get("model") or "")) or {}).get(
+            "seat_tokens"
+        )
+        or 0
+    )
+    return {
+        "assigned_curate_seats": assigned,
+        "catalog_curate_max": max([s for s in catalog if s] or [local_seat or 0]),
+        "local_seat": local_seat,
+    }
