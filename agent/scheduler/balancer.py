@@ -462,9 +462,16 @@ def options_for(
     return opts, groups
 
 
-def finish_hours(lanes: dict, opts: list[Option], queues: dict[str, float]) -> dict:
-    """Projected hours until each queue is empty under `lanes` (inf: owed
-    work and no lane; 0: nothing owed)."""
+def finish_hours(
+    lanes: dict,
+    opts: list[Option],
+    queues: dict[str, float],
+    deferred: Optional[dict] = None,
+    swap_cost_h: float = 0.0,
+) -> dict:
+    """Projected hours until each queue is empty under `lanes` (0: nothing
+    owed; inf: owed work and no lane -- unless `deferred` says some host
+    could serve it after a swap, see below)."""
     rate_of = {(o.drain, o.host): o.rate for o in opts}
     out = {}
     for q, w in queues.items():
@@ -477,6 +484,25 @@ def finish_hours(lanes: dict, opts: list[Option], queues: dict[str, float]) -> d
             if n and QUEUE_OF.get(k[0]) == q
         )
         out[q] = w / cap if cap > 0 else math.inf
+    # A queue no lane of THIS plan serves, but a permitted model could after
+    # a swap, finishes LATER -- after the served work, a swap, and its own
+    # work at the best capacity on offer -- never "never": one OCR paper
+    # arriving inside the box's swap dwell made every plan infinite and froze
+    # every decision (2026-10-08 18:15Z). Swapping now and doing it last are
+    # then compared like any two plans.
+    # ONLY a queue this plan's MODELS cannot serve: one they serve but leave
+    # without lanes stays "never" -- that is an assignment to make now, and
+    # crediting it as deferred made doing nothing look nearly optimal.
+    if deferred:
+        here = {QUEUE_OF[o.drain] for o in opts if o.rate > 0}
+        served = [t for t in out.values() if math.isfinite(t)]
+        base = max(served) if served else 0.0
+        for q, t in out.items():
+            # "after the rest" needs a rest: with nothing else served, later
+            # is never (an idle box would otherwise tie with swapping and
+            # leave the OCR paper waiting forever)
+            if math.isinf(t) and q not in here and deferred.get(q, 0) > 0 and base > 0:
+                out[q] = base + swap_cost_h + queues[q] / deferred[q]
     return out
 
 
@@ -516,9 +542,12 @@ def allocate(
             return False
         return o.rate > 0
 
+    # only queues this plan's models can staff: a queue that needs another
+    # model is the deferral's business, and must not end the loop for all
+    here = {QUEUE_OF[o.drain] for o in opts if o.rate > 0}
     while True:
         t = finish_hours(lanes, opts, queues)
-        order = sorted((q for q in t if t[q] > 0), key=lambda q: -t[q])
+        order = sorted((q for q in t if t[q] > 0 and q in here), key=lambda q: -t[q])
         if not order:
             break
         top = order[0]
@@ -534,13 +563,24 @@ def allocate(
     return {k: n for k, n in lanes.items() if n}
 
 
-def plan_for(fleet, models, limits, rates, queues, disabled, fixed, now=None) -> Plan:
+def plan_for(
+    fleet,
+    models,
+    limits,
+    rates,
+    queues,
+    disabled,
+    fixed,
+    now=None,
+    deferred: Optional[dict] = None,
+    swap_cost_h: float = 0.0,
+) -> Plan:
     opts, groups = options_for(fleet, models, limits, rates, disabled, now)
     live = {(o.drain, o.host) for o in opts}
     lanes = allocate(
         opts, groups, queues, limits, {k: n for k, n in fixed.items() if k in live}
     )
-    t = finish_hours(lanes, opts, queues)
+    t = finish_hours(lanes, opts, queues, deferred, swap_cost_h)
     ms = max(t.values()) if t else 0.0
     return Plan(dict(models), lanes, t, ms)
 
@@ -611,7 +651,16 @@ def model_choices(fleet: dict, swappable: set[str]) -> list[dict[str, str]]:
 
 
 def best_plan(
-    fleet, limits, rates, queues, disabled, fixed, swappable, swap_cost_h, now=None
+    fleet,
+    limits,
+    rates,
+    queues,
+    disabled,
+    fixed,
+    swappable,
+    swap_cost_h,
+    now=None,
+    deferred: Optional[dict] = None,
 ) -> tuple[Plan, list[Plan]]:
     """The best plan over every model choice, and every candidate."""
     base = {
@@ -621,7 +670,18 @@ def best_plan(
     }
     cands = []
     for models in model_choices(fleet, swappable):
-        p = plan_for(fleet, models, limits, rates, queues, disabled, fixed, now)
+        p = plan_for(
+            fleet,
+            models,
+            limits,
+            rates,
+            queues,
+            disabled,
+            fixed,
+            now,
+            deferred,
+            swap_cost_h,
+        )
         p.swaps = sorted(h for h in models if models[h] != base.get(h))
         p.score_h = p.makespan_h + swap_cost_h * len(p.swaps)
         cands.append(p)
@@ -636,13 +696,20 @@ def _idle_hosts(fleet, models, limits, rates, queues, disabled, now) -> set[str]
     return {h for h in models if h not in busy}
 
 
-def _servable_queues(fleet, limits, rates, disabled, swappable, now) -> set[str]:
-    """Queues some permitted (host, catalog model) could staff."""
-    out: set[str] = set()
+def _best_capacity(fleet, limits, rates, disabled, swappable, now) -> dict[str, float]:
+    """Per queue, the most units per hour any one permitted model choice
+    could give it (its options at their caps): > 0 = servable, possibly only
+    after a swap (the deferral's rate in finish_hours)."""
+    best: dict[str, float] = {}
     for models in model_choices(fleet, set(swappable)):
-        opts, _ = options_for(fleet, models, limits, rates, disabled, now)
-        out |= {QUEUE_OF[o.drain] for o in opts if o.rate > 0}
-    return out
+        opts, groups = options_for(fleet, models, limits, rates, disabled, now)
+        cap: dict[str, float] = {}
+        for o in opts:
+            n = min(o.cap, groups.get(o.group, o.cap)) if o.group else o.cap
+            cap[QUEUE_OF[o.drain]] = cap.get(QUEUE_OF[o.drain], 0.0) + n * o.rate
+        for q, c in cap.items():
+            best[q] = max(best.get(q, 0.0), c)
+    return best
 
 
 def actions_for(plan: Plan, fleet: dict, fixed: dict) -> list[dict]:
@@ -734,14 +801,23 @@ def decide(
     }
     # Work NO permitted (host, model) can serve does not count: one queue the
     # limits shut out would make every plan "never" and freeze the balancer.
-    servable = _servable_queues(fleet, limits, rates, disabled, swappable, now)
-    unservable = {q: w for q, w in queues.items() if w > 0 and q not in servable}
-    queues = {q: w for q, w in queues.items() if q in servable}
+    deferred = _best_capacity(fleet, limits, rates, disabled, swappable, now)
+    unservable = {q: w for q, w in queues.items() if w > 0 and not deferred.get(q)}
+    queues = {q: w for q, w in queues.items() if deferred.get(q)}
     opts, _ = options_for(fleet, models_now, limits, rates, disabled, now)
-    cur_t = finish_hours(cur, opts, queues)
+    cur_t = finish_hours(cur, opts, queues, deferred, cfg["swap_cost_h"])
     cur_ms = max(cur_t.values()) if cur_t else 0.0
     best, cands = best_plan(
-        fleet, limits, rates, queues, disabled, fixed, may_swap, cfg["swap_cost_h"], now
+        fleet,
+        limits,
+        rates,
+        queues,
+        disabled,
+        fixed,
+        may_swap,
+        cfg["swap_cost_h"],
+        now,
+        deferred,
     )
     breaches = limit_breaches(cur, fleet, limits, disabled)
     gain = cur_ms - best.score_h

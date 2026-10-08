@@ -384,3 +384,26 @@ def test_a_round_is_booked_to_the_model_it_started_on():
     pool._sample(lane, 300.0, GEMMA)  # swapped to paddle while the pack ran
     (s,) = pool.take_work_samples()
     assert s.model == GEMMA and s.units == 1.0
+
+
+def test_ocr_arriving_inside_the_swap_dwell_never_freezes_other_decisions():
+    """18:15Z 2026-10-08: one OCR paper while the box translated inside its
+    swap dwell made every plan "never" -- the balancer held everything."""
+    f = _fleet(
+        box=Q35, lanes={"translate": {"box": 1, "local": 5}, "figtext": {"local": 1}}
+    )
+    raw = _raw(translate_chars=8_000_000, figures_all=3000, ocr_papers=1)
+    row = _decide(f, raw, last_swap={"box": 1e9 - 600})
+    assert row["current"]["finish_h"]["ocr"] is not None, "deferred, not never"
+    assert row["decision"].startswith("act"), row["decision"]
+    assert any(a.get("drain") == "figtext" for a in row["actions"])
+    assert not any(a["op"] == "set_model" for a in row["actions"])
+
+
+def test_one_ocr_paper_waits_rather_than_pulling_the_box_off_heavy_translation():
+    f = _fleet(box=Q35, lanes={"translate": {"box": 1, "local": 5}})
+    row = _decide(f, _raw(translate_chars=8_000_000, ocr_papers=1))
+    assert row["best"]["models"]["box"] == Q35 and not row["best"]["swaps"]
+    # ...and once translation is done the box is idle: it swaps for the OCR
+    done = _decide(f, _raw(ocr_papers=1), last_swap={"box": 1e9 - 600})
+    assert done["best"]["models"]["box"] == PADDLE
