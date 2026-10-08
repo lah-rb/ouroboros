@@ -1,0 +1,497 @@
+"""The fleet: which drains run on which inference hosts (symmetric lanes P2).
+
+WHY. Until 2026-10-08 every (drain, host) pair was hand-built: a lane builder
+per remote family, a hard-coded llmvp_domains key per builder, an env knob per
+count, and the host roles themselves living outside the agent
+(tools/transition_3060.py: COMMON_ENV, PROFILES, mac_role_env). Eleven pairs
+existed; figure reading could not run off this machine at all. The operator
+asked for local and remote lane handling to be merged "so that any task we
+make can be assigned the same way in either direction".
+
+THE MODEL. `mission.config.fleet` is the single source of truth:
+
+    hosts:  {name: {endpoint, admission, model, layout_endpoint, models: {
+               model_name: {seat_tokens, seats, pools | streams, drains, secondary}}}}
+    lanes:  {drain: {host: count}}
+
+A lane exists when it is ASSIGNED and the host's current model lists the drain
+(`drains` is operator policy as well as capability -- it replaces
+mac_role_env). The local host's endpoint is the mission's llmvp_endpoint; a
+`network` host carries the lanes that make no inference call.
+
+COMPAT. No `fleet` block -> the legacy builders run byte for byte as before.
+Pairs that exist today keep their lane names and route keys (LEGACY), so logs,
+OUROBOROS_DISABLE_LANES and every domain-keyed reader (ocr_route requires the
+literal "ocr") see the same lanes; new pairs are named `{drain}_{host}{i}` on
+the route key `{host}`. Remote lanes run unadmitted (admission "none") until
+per-host admission lands (P3), exactly like today's remote lanes.
+
+Standard library + the Lane type only.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from typing import Optional
+
+from agent.scheduler.worker_pool import Lane
+
+LOCAL = "local"
+NETWORK = "network"
+ADMISSION = ("none", "liveness", "full")
+MAX_LANES = 8
+
+
+@dataclass(frozen=True)
+class DrainSpec:
+    """One drain's lane shape. Values reproduce the legacy builders."""
+
+    flow: str
+    pool: str  # text | vision | ocr | network
+    local_resource: str = ""  # "" = no local lane (repack)
+    local_backoff: float = 20.0
+    remote_backoff: float = 60.0
+    est_kv: int = 0  # local lanes only; remote lanes are admitted elsewhere
+    seats: int = 0
+    dynamic_kv: bool = False
+
+
+DRAIN_SPECS: dict[str, DrainSpec] = {
+    "ocr": DrainSpec("ocr_drain", "ocr", "paddle", 20.0, 20.0),
+    "figtext": DrainSpec("figtext_drain", "vision", "vision_ctx", 20.0, 60.0),
+    "table_triage": DrainSpec("table_triage_drain", "vision", "vision_ctx", 20.0, 60.0),
+    "translate": DrainSpec("translate_drain", "text", "text_seat", 20.0, 60.0, 12_000, 1),
+    "curate": DrainSpec("curate_drain", "text", "text_seat", 30.0, 30.0, 18_000, 1, True),
+    "repack": DrainSpec("repack_drain", "text", "", 60.0, 60.0),
+    "recover": DrainSpec("oa_recover_drain", "network", "network", 300.0),
+    "biblio": DrainSpec("biblio_drain", "network", "network", 600.0),
+}  # fmt: skip
+
+#: (drain, host) pairs that exist today: lane-name prefix and route key kept
+#: so the switch to fleet mode changes no lane name and no domain.
+LEGACY: dict[tuple[str, str], tuple[str, str]] = {
+    ("curate", "mac"): ("curate_r", "curate_remote"),
+    ("translate", "mac"): ("translate_r", "curate_remote"),
+    ("table_triage", "mac"): ("table_triage_r", "table_triage_remote"),
+    ("repack", "box"): ("repack_r", "repack_remote"),
+    ("translate", "box"): ("translate_b", "translate_3060"),
+    ("ocr", "box"): ("ocr", "ocr"),
+}
+
+#: Local resources keep their legacy names; their caps come from the local
+#: model's pools (legacy DEFAULT_LANE_MAX_INFLIGHT values as the defaults).
+LOCAL_POOL_RESOURCE = {"text": "text_seat", "vision": "vision_ctx", "ocr": "paddle"}
+LOCAL_POOL_DEFAULT_CAP = {"text_seat": 9, "vision_ctx": 5, "paddle": 1, "network": 1}
+
+
+class FleetError(ValueError):
+    """An invalid fleet: never silently fall back to another lane set."""
+
+
+@dataclass
+class FleetPlan:
+    lanes: list[Lane]
+    caps: dict[str, int]
+    routes: dict[str, dict]
+    warnings: list[str] = field(default_factory=list)
+
+
+def _local_names(drain: str, n: int) -> list[str]:
+    return [drain if i == 1 else f"{drain}{i}" for i in range(1, n + 1)]
+
+
+def lane_names(drain: str, host: str, n: int) -> list[str]:
+    """Stable lane names for `n` lanes of `drain` on `host`."""
+    if host in (LOCAL, NETWORK):
+        return _local_names(drain, n)
+    legacy = LEGACY.get((drain, host))
+    if legacy and legacy[0] == "ocr":
+        return _local_names("ocr", n)  # remote ocr kept the local names
+    if legacy:
+        return [f"{legacy[0]}{i}" for i in range(1, n + 1)]
+    return [f"{drain}_{host}{i}" for i in range(1, n + 1)]
+
+
+def route_key(drain: str, host: str) -> str:
+    legacy = LEGACY.get((drain, host))
+    return legacy[1] if legacy else host
+
+
+def validate(fleet: dict) -> list[str]:
+    """Every problem with a fleet block (empty list = valid)."""
+    errs: list[str] = []
+    if not isinstance(fleet, dict):
+        return ["fleet is not a mapping"]
+    hosts = fleet.get("hosts")
+    lanes = fleet.get("lanes")
+    if not isinstance(hosts, dict) or not hosts:
+        errs.append("fleet.hosts is missing or empty")
+        hosts = {}
+    if not isinstance(lanes, dict):
+        errs.append("fleet.lanes is missing")
+        lanes = {}
+    for name, h in hosts.items():
+        if not isinstance(h, dict):
+            errs.append(f"host {name!r} is not a mapping")
+            continue
+        if name == NETWORK or h.get("kind") == NETWORK:
+            continue
+        if name != LOCAL and not str(h.get("endpoint") or "").strip():
+            errs.append(f"host {name!r} has no endpoint")
+        if str(h.get("admission") or "none") not in ADMISSION:
+            errs.append(f"host {name!r}: admission must be one of {ADMISSION}")
+        models = h.get("models")
+        if not isinstance(models, dict) or not models:
+            errs.append(f"host {name!r} has no model catalog")
+            continue
+        for m, spec in models.items():
+            if not isinstance(spec, dict):
+                errs.append(f"host {name!r} model {m!r} is not a mapping")
+                continue
+            bad = [d for d in spec.get("drains") or [] if d not in DRAIN_SPECS]
+            if bad:
+                errs.append(f"host {name!r} model {m!r}: unknown drains {bad}")
+    for drain, per_host in lanes.items():
+        if drain not in DRAIN_SPECS:
+            errs.append(f"lanes: unknown drain {drain!r}")
+            continue
+        if not isinstance(per_host, dict):
+            errs.append(f"lanes.{drain} is not a mapping")
+            continue
+        for host, n in per_host.items():
+            if host not in hosts:
+                errs.append(f"lanes.{drain}: unknown host {host!r}")
+            if not isinstance(n, int) or not 0 <= n <= MAX_LANES:
+                errs.append(f"lanes.{drain}.{host}: count must be 0..{MAX_LANES}")
+            if (
+                host != LOCAL
+                and DRAIN_SPECS[drain].pool == "network"
+                and host != NETWORK
+            ):
+                errs.append(f"lanes.{drain}: a network drain runs on the network host")
+            if host == LOCAL and not DRAIN_SPECS[drain].local_resource:
+                errs.append(f"lanes.{drain}: has no local lane shape")
+    return errs
+
+
+def _host_drains(h: dict) -> set[str]:
+    """Drains the host serves now: its current model's, plus every secondary
+    model's (loaded on demand, e.g. local paddle)."""
+    models = h.get("models") or {}
+    out = set((models.get(str(h.get("model") or "")) or {}).get("drains") or [])
+    for spec in models.values():
+        if isinstance(spec, dict) and spec.get("secondary"):
+            out |= set(spec.get("drains") or [])
+    return out
+
+
+def _route(host: str, h: dict, local_endpoint: str, drain: str = "") -> dict:
+    model = str(h.get("model") or "")
+    spec = (h.get("models") or {}).get(model) or {}
+    route = {
+        "endpoint": local_endpoint if host == LOCAL else str(h["endpoint"]),
+        "model": model,
+    }
+    for k in ("seat_tokens", "seats"):
+        if spec.get(k):
+            route[k] = int(spec[k])
+    if drain == "ocr" and h.get("layout_endpoint"):  # only the OCR tool reads it
+        route["layout_endpoint"] = str(h["layout_endpoint"])
+    return route
+
+
+def _model_spec_for(h: dict, drain: str) -> dict:
+    """The catalog entry that serves `drain` now (the current model, or the
+    secondary that lists it)."""
+    models = h.get("models") or {}
+    cur = models.get(str(h.get("model") or "")) or {}
+    if drain in (cur.get("drains") or []):
+        return cur
+    for spec in models.values():
+        if (
+            isinstance(spec, dict)
+            and spec.get("secondary")
+            and drain in (spec.get("drains") or [])
+        ):
+            return spec
+    return cur
+
+
+def desired_lanes(fleet: dict, *, local_endpoint: str) -> FleetPlan:
+    """The lanes, caps and routes the fleet asks for right now."""
+    errs = validate(fleet)
+    if errs:
+        raise FleetError("; ".join(errs))
+    hosts, assign = fleet["hosts"], fleet["lanes"]
+    lanes: list[Lane] = []
+    caps: dict[str, int] = {}
+    routes: dict[str, dict] = {}
+    warnings: list[str] = []
+    # Legacy drain order, so the pool starts lanes in the order it always has.
+    for drain in DRAIN_SPECS:
+        spec = DRAIN_SPECS[drain]
+        for host, n in (assign.get(drain) or {}).items():
+            if not n:
+                continue
+            h = hosts[host]
+            names = lane_names(drain, host, n)
+            if host == NETWORK or spec.pool == "network":
+                lanes += [Lane(name=x, flow=spec.flow, resource="network", est_kv=0, seats=0,
+                               idle_backoff_s=spec.local_backoff, host=NETWORK) for x in names]  # fmt: skip
+                caps["network"] = LOCAL_POOL_DEFAULT_CAP["network"]
+                continue
+            if str(h.get("model") or "") not in (h.get("models") or {}):
+                # an uncatalogued model serves nothing -- that HOST idles,
+                # every other host's lanes run (never the whole fleet down)
+                warnings.append(
+                    f"{drain} x{n} on {host}: its model {h.get('model')!r} is not in the "
+                    f"host's catalog -- no lanes"
+                )
+                continue
+            if drain not in _host_drains(h):
+                warnings.append(
+                    f"{drain} x{n} on {host}: its model {h.get('model')!r} does not serve "
+                    f"{drain} -- no lanes"
+                )
+                continue
+            mspec = _model_spec_for(h, drain)
+            pools = mspec.get("pools") or {}
+            if host == LOCAL:
+                res = spec.local_resource
+                pool_cap = pools.get(spec.pool)
+                caps[res] = (
+                    int(pool_cap)
+                    if isinstance(pool_cap, int)
+                    else LOCAL_POOL_DEFAULT_CAP[res]
+                )
+                lanes += [Lane(name=x, flow=spec.flow, resource=res, est_kv=spec.est_kv,
+                               seats=spec.seats, dynamic_kv=spec.dynamic_kv,
+                               idle_backoff_s=spec.local_backoff, host=LOCAL) for x in names]  # fmt: skip
+                continue
+            key = route_key(drain, host)
+            routes[key] = _route(host, h, local_endpoint, drain)
+            if mspec.get("streams"):
+                res = f"any@{host}"
+                caps[res] = int(mspec["streams"])
+            else:
+                res = f"{spec.pool}@{host}"
+                pool_cap = pools.get(spec.pool, 1)
+                cap = n if pool_cap == "lanes" else int(pool_cap)
+                caps[res] = max(caps.get(res, 0), cap)
+            lanes += [Lane(name=x, flow=spec.flow, resource=res, est_kv=0, seats=0,
+                           domain=key, idle_backoff_s=spec.remote_backoff, host=host)
+                      for x in names]  # fmt: skip
+    seen: set[str] = set()
+    for ln in lanes:
+        if ln.name in seen:
+            raise FleetError(f"duplicate lane name {ln.name!r}")
+        seen.add(ln.name)
+    return FleetPlan(lanes, caps, routes, warnings)
+
+
+# ── deriving a fleet from today's env + llmvp_domains ─────────────────
+
+#: Today's hardware catalog (2026-10-08): used only to BOOTSTRAP a fleet block
+#: from the legacy configuration; after `tools/fleet.py write` the mission's
+#: own block is the source of truth.
+CATALOG: dict[str, dict] = {
+    "local": {
+        "muse-glimmer-30b-cuda": {"seat_tokens": 131072, "pools": {"text": 9, "vision": 5},
+                                  "drains": ["curate", "translate", "figtext", "table_triage"]},
+        "paddle-ocr-vl": {"secondary": True, "pools": {"ocr": 1}, "drains": ["ocr"]},
+    },
+    "mac": {
+        "qwen3-next-80b-a3": {"seat_tokens": 262144, "seats": 1, "pools": {"text": 1},
+                              "drains": ["curate"]},
+        "muse-glimmer-30b-mac": {"seat_tokens": 32768, "seats": 1, "pools": {"text": 1, "vision": 1},
+                                 "drains": ["translate", "table_triage", "figtext"]},
+    },
+    "box": {
+        "paddle-ocr-vl-3060": {"pools": {"ocr": "lanes"}, "drains": ["ocr"]},
+        "gemma-4-12b-3060": {"seat_tokens": 49152, "streams": 1, "drains": ["repack"]},
+        "qwen3.5-9b-3060": {"seat_tokens": 49152, "seats": 1, "streams": 1, "drains": ["translate"]},
+    },
+}  # fmt: skip
+
+#: the legacy route key -> (drain, host) pairs it served
+_LEGACY_BY_DOMAIN: dict[str, list[tuple[str, str]]] = {}
+for (_d, _h), (_p, _k) in LEGACY.items():
+    _LEGACY_BY_DOMAIN.setdefault(_k, []).append((_d, _h))
+
+
+def _int_env(env: dict, name: str, default: int, hi: int) -> int:
+    raw = str(env.get(name, "") or "").strip()
+    try:
+        return max(0, min(hi, int(raw))) if raw else default
+    except ValueError:
+        return default
+
+
+def derive_fleet(
+    env: dict, llmvp_domains: dict, *, local_model: str = "muse-glimmer-30b-cuda"
+) -> dict:
+    """The fleet block that reproduces the legacy builders' lane set for this
+    environment and these routes (tools/fleet.py derive / diff)."""
+    domains = llmvp_domains or {}
+    disabled = {
+        x.strip()
+        for x in str(env.get("OUROBOROS_DISABLE_LANES", "")).split(",")
+        if x.strip()
+    }
+    lanes: dict[str, dict[str, int]] = {d: {} for d in DRAIN_SPECS}
+
+    def put(drain, host, n):
+        if n:
+            lanes[drain][host] = n
+
+    # local
+    remote_ocr = "ocr" in domains
+    if not remote_ocr and "ocr" not in disabled:
+        put("ocr", LOCAL, 1)
+    put("figtext", LOCAL, _int_env(env, "OUROBOROS_FIGTEXT_LANES", 4, MAX_LANES))
+    put(
+        "table_triage",
+        LOCAL,
+        _int_env(env, "OUROBOROS_TABLE_TRIAGE_LANES", 3, MAX_LANES),
+    )
+    put("translate", LOCAL, 4)
+    put("curate", LOCAL, 5)
+    put("recover", NETWORK, 1)
+    put("biblio", NETWORK, 1)
+    # remote families, as their builders gate them
+    if "curate_remote" in domains:
+        put(
+            "curate",
+            "mac",
+            _int_env(env, "OUROBOROS_REMOTE_CURATE_LANES", 4, MAX_LANES),
+        )
+        put("translate", "mac", _int_env(env, "OUROBOROS_REMOTE_TRANSLATE_LANES", 0, 4))
+    if "table_triage_remote" in domains:
+        put(
+            "table_triage",
+            "mac",
+            _int_env(env, "OUROBOROS_REMOTE_TABLE_TRIAGE_LANES", 0, 4),
+        )
+    if "repack_remote" in domains:
+        put("repack", "box", _int_env(env, "OUROBOROS_REMOTE_REPACK_LANES", 0, 4))
+    if "translate_3060" in domains:
+        put("translate", "box", _int_env(env, "OUROBOROS_BOX_TRANSLATE_LANES", 0, 2))
+    if remote_ocr and "ocr" not in disabled:
+        put("ocr", "box", _int_env(env, "OUROBOROS_OCR_LANES", 1, 4))
+    # disabled lanes: drop them by name (the legacy filter)
+    for drain, per_host in lanes.items():
+        for host in list(per_host):
+            names = lane_names(drain, host, per_host[host])
+            kept = [x for x in names if x not in disabled]
+            if len(kept) != len(names):
+                # the legacy filter removes names, which can leave a gap
+                # (translate2 off, translate3 on); a fleet count cannot, so
+                # only a prefix-shaped removal is representable
+                if kept != names[: len(kept)]:
+                    raise FleetError(f"{drain} on {host}: disabled lanes {sorted(set(names) - set(kept))} "
+                                     "are not a tail of the family")  # fmt: skip
+                per_host[host] = len(kept)
+    # hosts: local + the remote hosts the active routes name
+    hosts: dict[str, dict] = {
+        LOCAL: {"admission": "full", "model": local_model,
+                "models": dict(CATALOG[LOCAL])},  # fmt: skip
+        NETWORK: {"kind": NETWORK},
+    }
+    for host in ("mac", "box"):
+        active = [(d, k) for k, pairs in _LEGACY_BY_DOMAIN.items() for (d, h) in pairs
+                  if h == host and k in domains and lanes[d].get(host)]  # fmt: skip
+        routed = [k for k, pairs in _LEGACY_BY_DOMAIN.items()
+                  if k in domains and any(h == host for _, h in pairs)]  # fmt: skip
+        if not routed:
+            continue
+        models = {str(domains[k].get("model") or "") for _, k in active}
+        if len(models) > 1:
+            raise FleetError(
+                f"{host}: active lanes need models {sorted(models)} at once"
+            )
+        ref = domains[(active[0][1] if active else routed[0])]
+        model = str(ref.get("model") or "")
+        catalog = {m: dict(v) for m, v in CATALOG[host].items()}
+        if model and model not in catalog:
+            catalog[model] = {"drains": sorted({d for d, _ in active})}
+        spec = catalog.get(model, {})
+        # The catalog's drains are POLICY (qwen3-next reviews; the Mac's muse
+        # translates/triages/reads figures). A legacy config that ran another
+        # drain on that model keeps it: derivation never drops a running lane.
+        spec["drains"] = sorted(set(spec.get("drains") or []) | {d for d, _ in active})
+        # the live route's declared seat wins over the catalog's
+        for k in ("seat_tokens", "seats"):
+            if ref.get(k):
+                spec[k] = int(ref[k])
+        hosts[host] = {"endpoint": str(ref.get("endpoint") or ""), "admission": "none",
+                       "model": model, "models": catalog}  # fmt: skip
+        if ref.get("layout_endpoint") or (domains.get("ocr") or {}).get(
+            "layout_endpoint"
+        ):
+            lay = ref.get("layout_endpoint") or domains["ocr"]["layout_endpoint"]
+            if host == "box":
+                hosts[host]["layout_endpoint"] = str(lay)
+    lanes = {d: v for d, v in lanes.items() if v}
+    return {"hosts": hosts, "lanes": lanes}
+
+
+def fleet_env_knobs(env: Optional[dict] = None) -> list[str]:
+    """Lane-count env knobs that fleet mode ignores (one WARNING lists them)."""
+    env = os.environ if env is None else env
+    knobs = ("OUROBOROS_FIGTEXT_LANES", "OUROBOROS_TABLE_TRIAGE_LANES", "OUROBOROS_OCR_LANES",
+             "OUROBOROS_REMOTE_CURATE_LANES", "OUROBOROS_REMOTE_TRANSLATE_LANES",
+             "OUROBOROS_REMOTE_TABLE_TRIAGE_LANES", "OUROBOROS_REMOTE_REPACK_LANES",
+             "OUROBOROS_BOX_TRANSLATE_LANES")  # fmt: skip
+    return [k for k in knobs if str(env.get(k, "")).strip()]
+
+
+def lanes_for_mission(effects) -> tuple[list[Lane], Optional[dict]]:
+    """(lanes, caps) the worker pool starts with.
+
+    No fleet block -> the legacy builders (caps None = the pool's defaults).
+    A fleet -> its plan: routes merged into the effects' llmvp_domains (the
+    one table every reader resolves a lane's domain against), lane-count env
+    knobs ignored with one WARNING, OUROBOROS_DISABLE_LANES still honoured
+    as the emergency switch. An INVALID fleet runs no lanes (controller only)
+    and says why -- never a silent fall back to another lane set.
+    """
+    import logging
+
+    from agent.scheduler.worker_pool import (
+        DEFAULT_LANE_MAX_INFLIGHT,
+        _disabled_lanes,
+        lanes_for_scraper,
+    )
+
+    log = logging.getLogger(__name__)
+    domains = getattr(effects, "_llmvp_domains", None)
+    fleet = getattr(effects, "_fleet", None) or {}
+    if not fleet:
+        return lanes_for_scraper(domains), None
+    endpoint = str(
+        getattr(effects, "_llmvp_endpoint", "") or "http://localhost:8008/graphql"
+    )
+    try:
+        plan = desired_lanes(fleet, local_endpoint=endpoint)
+    except FleetError as e:
+        log.error("fleet: INVALID -- no lanes started (controller only): %s", e)
+        return [], None
+    if isinstance(domains, dict):
+        domains.update(plan.routes)
+    ignored = fleet_env_knobs()
+    if ignored:
+        log.warning("fleet mode: lane-count env knobs ignored: %s", ", ".join(ignored))
+    for w in plan.warnings:
+        log.warning("fleet: %s", w)
+    off = _disabled_lanes()
+    lanes = [
+        ln for ln in plan.lanes
+        if ln.name not in off and not ("ocr" in off and ln.flow == "ocr_drain")
+    ]  # fmt: skip
+    if len(lanes) != len(plan.lanes):
+        log.info("fleet: lanes disabled for this run: %s",
+                 ", ".join(sorted({ln.name for ln in plan.lanes} - {ln.name for ln in lanes})))  # fmt: skip
+    caps = dict(DEFAULT_LANE_MAX_INFLIGHT)
+    caps.update(plan.caps)
+    return lanes, caps

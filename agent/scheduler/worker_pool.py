@@ -84,6 +84,9 @@ class Lane:
     #: accounting did not, and the lane stayed throttled by a local pool it
     #: had stopped using.
     domain: str = ""
+    #: Fleet host this lane runs on (agent/scheduler/fleet.py); "" for a lane
+    #: built by the legacy builders. Per-host admission keys on it (P3).
+    host: str = ""
 
 
 # Measured N* per resource comes from the throughput sweep; until it runs
@@ -189,6 +192,10 @@ class WorkerPool:
 
         self.state: Dict[str, LaneState] = {ln.name: LaneState() for ln in lanes}
         self._tasks: List[asyncio.Task] = []
+        # Per-lane task and retire signal (reconcile): a lane leaves the set
+        # cooperatively -- it finishes the unit in hand, then exits.
+        self._lane_tasks: Dict[str, asyncio.Task] = {}
+        self._retire: Dict[str, asyncio.Event] = {}
         self._stopping = asyncio.Event()
         self._resource_inflight: Dict[str, int] = {}
         # Lanes refused for a full resource: resource -> {lane: first refused,
@@ -219,10 +226,7 @@ class WorkerPool:
         await self.stop()
 
     def start(self) -> None:
-        for lane in self.lanes:
-            self._tasks.append(
-                asyncio.create_task(self._run_lane(lane), name=f"lane:{lane.name}")
-            )
+        self.reconcile(list(self.lanes))
         # A pool that only reports at shutdown is unobservable for exactly
         # as long as it matters. One line per interval is enough to answer
         # "is anything moving, and what is refusing admission".
@@ -359,6 +363,56 @@ class WorkerPool:
         except Exception:  # noqa: BLE001 — telemetry never kills itself
             logger.debug("capacity trace emit skipped", exc_info=True)
 
+    def reconcile(
+        self, desired: List[Lane], caps: Optional[Dict[str, int]] = None
+    ) -> Dict[str, List[str]]:
+        """Make the running lane set `desired` (symmetric lanes, 2026-10-08).
+
+        Lanes not running are started; running lanes no longer desired are
+        RETIRED -- cooperatively: each finishes the unit in hand (its claims
+        release in the drain's own `finally`, the same path a stop takes) and
+        exits. A lane whose definition changed under the same name keeps
+        running until a later reconcile finds it gone (live redefinition is
+        the live-reassignment phase). Idempotent.
+        """
+        if caps:
+            self.max_inflight.update(caps)
+        want = {ln.name: ln for ln in desired}
+        current = {ln.name: ln for ln in self.lanes}
+        started: List[str] = []
+        retired: List[str] = []
+        for name, task in self._lane_tasks.items():
+            if name not in want and not task.done() and not self._retire[name].is_set():
+                self._retire[name].set()
+                retired.append(name)
+        keep = [ln for ln in self.lanes if ln.name in want]
+        for ln in desired:
+            task = self._lane_tasks.get(ln.name)
+            if task is not None and not task.done():
+                if ln.name not in current:
+                    keep.append(ln)
+                continue
+            self.state.setdefault(ln.name, LaneState())
+            self._retire[ln.name] = asyncio.Event()
+            task = asyncio.create_task(self._run_lane(ln), name=f"lane:{ln.name}")
+            self._lane_tasks[ln.name] = task
+            self._tasks.append(task)
+            started.append(ln.name)
+            if ln.name not in {k.name for k in keep}:
+                keep.append(ln)
+        self.lanes = keep
+        if started or retired:
+            logger.info(
+                "lanes reconciled: started %s; retiring %s",
+                ", ".join(started) or "-",
+                ", ".join(retired) or "-",
+            )
+        return {"started": started, "retired": retired}
+
+    def _retiring(self, name: str) -> bool:
+        ev = self._retire.get(name)
+        return bool(ev and ev.is_set())
+
     async def stop(self) -> None:
         """Ask lanes to finish the unit in hand, then cancel what is left.
 
@@ -397,6 +451,9 @@ class WorkerPool:
         reason = "stopping"
         try:
             while not self._stopping.is_set():
+                if self._retiring(lane.name):
+                    reason = "retired"
+                    return
                 if self.deadline is not None and self._now() > self.deadline:
                     reason = "deadline"
                     return
@@ -489,12 +546,21 @@ class WorkerPool:
         if local and feed is not None and hasattr(feed, "wait_for_change"):
             waited = await feed.wait_for_change(timeout=lane.idle_backoff_s)
         if waited is None:
+            # a stop OR this lane's retirement ends the wait (a retired idle
+            # lane must not sleep out a 600 s backoff before it leaves)
+            waits = [asyncio.ensure_future(self._stopping.wait())]
+            retire = self._retire.get(lane.name)
+            if retire is not None:
+                waits.append(asyncio.ensure_future(retire.wait()))
             try:
-                await asyncio.wait_for(
-                    self._stopping.wait(), timeout=lane.idle_backoff_s
+                await asyncio.wait(
+                    waits,
+                    timeout=lane.idle_backoff_s,
+                    return_when=asyncio.FIRST_COMPLETED,
                 )
-            except asyncio.TimeoutError:
-                pass
+            finally:
+                for w in waits:
+                    w.cancel()
 
     async def _one_unit(self, lane: Lane, st: LaneState) -> bool:
         """Admit, run, book. Returns whether work actually happened."""

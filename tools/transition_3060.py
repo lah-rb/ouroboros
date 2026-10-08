@@ -165,16 +165,12 @@ def box_active(endpoint: str = BOX) -> str:
     return next((m["name"] for m in models if m["state"] == "active"), "")
 
 
-def mac_role_env() -> dict:
-    """The Mac's lanes follow the model it has LOADED: qwen3-next -> one remote
-    curate lane (reviews; its 262k seat takes the documents no local seat can)
-    and no translate / table-triage lanes (table triage needs muse's vision);
-    muse -> the COMMON_ENV defaults; unreachable -> no Mac lanes at all."""
-    try:
-        active = box_active(MAC)
-    except Exception as e:  # noqa: BLE001
-        log(f"Mac unreachable ({e}); no Mac lanes")
-        active = None
+def mac_role_env_for(active: str | None) -> dict:
+    """The Mac's lane counts for the model it has LOADED: qwen3-next -> one
+    remote curate lane (reviews; its 262k seat takes the documents no local
+    seat can) and no translate / table-triage lanes (table triage needs muse's
+    vision); muse -> the COMMON_ENV defaults; unreachable (None) -> no Mac
+    lanes at all. Pure: tools/fleet.py derives every role from it."""
     if active is None:
         return {"OUROBOROS_REMOTE_CURATE_LANES": "0", "OUROBOROS_REMOTE_TRANSLATE_LANES": "0",
                 "OUROBOROS_REMOTE_TABLE_TRIAGE_LANES": "0"}  # fmt: skip
@@ -182,6 +178,57 @@ def mac_role_env() -> dict:
         return {"OUROBOROS_REMOTE_CURATE_LANES": "1", "OUROBOROS_REMOTE_TRANSLATE_LANES": "0",
                 "OUROBOROS_REMOTE_TABLE_TRIAGE_LANES": "0"}  # fmt: skip
     return {}
+
+
+def mac_role_env() -> dict:
+    """mac_role_env_for the model the Mac has loaded right now."""
+    try:
+        active = box_active(MAC)
+    except Exception as e:  # noqa: BLE001
+        log(f"Mac unreachable ({e}); no Mac lanes")
+        active = None
+    return mac_role_env_for(active)
+
+
+def sync_fleet_models() -> None:
+    """FLEET MODE (symmetric lanes P2): record each host's LOADED model in the
+    mission's fleet block, which decides the lanes (assignment x the model's
+    drains). Legacy missions (no fleet block) are untouched. Stopped-only,
+    atomic, with a backup -- the set_curate_remote mechanics."""
+    path = os.path.join(WORKDIR, ".agent", "mission.json")
+    with open(path, encoding="utf-8") as fh:
+        m = json.load(fh)
+    fleet = (m.get("config") or {}).get("fleet") or {}
+    if not fleet:
+        return
+    if loop_pids():
+        raise RuntimeError("mission is running; stop it before editing mission.json")
+    changed = []
+    for host, endpoint in (("mac", MAC), ("box", BOX)):
+        h = (fleet.get("hosts") or {}).get(host)
+        if not h:
+            continue
+        try:
+            live = box_active(endpoint)
+        except Exception as e:  # noqa: BLE001 -- keep the declared model; lanes hold
+            log(f"fleet: {host} unreachable ({e}); declared model kept")
+            continue
+        if live and live != h.get("model"):
+            if live not in (h.get("models") or {}):
+                log(
+                    f"fleet: {host} runs {live}, which its catalog does not list -- that host idles"
+                )
+            changed.append(f"{host}: {h.get('model')} -> {live}")
+            h["model"] = live
+    if not changed:
+        return
+    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
+    shutil.copy2(path, f"{path}.bak-{stamp}")
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(m, fh, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+    log(f"fleet host models: {'; '.join(changed)}; backup .bak-{stamp}")
 
 
 def swap_mac(model: str) -> bool:
@@ -626,6 +673,7 @@ def main() -> int:
         log(f"triage bench gemma arm done (rc {rc})")
         subprocess.run([PY, "dev/bench_triage_judge.py", "report"], cwd=REPO)
         stop_mission()
+    sync_fleet_models()
     start_mission(a.profile, quiet_local=a.quiet_local)
     log("transition complete")
     return 0

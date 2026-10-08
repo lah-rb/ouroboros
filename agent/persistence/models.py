@@ -67,6 +67,11 @@ class MissionConfig(BaseModel):
     # A lane is remote IFF its key exists: "ocr" present -> the ocr lane is
     # built as a remote lane and the OCR tool is handed that url + model.
     llmvp_domains: dict = Field(default_factory=dict)
+    # The FLEET (agent/scheduler/fleet.py): which drains run on which hosts,
+    # {"hosts": {...}, "lanes": {drain: {host: n}}}. Empty = the legacy lane
+    # builders (env knobs + llmvp_domains), byte for byte as before; present =
+    # the single source of the lane set. Written by tools/fleet.py.
+    fleet: dict = Field(default_factory=dict)
     # `synth` flow-set knobs (see MissionYAMLConfig.synth); {} = defaults.
     synth: dict = Field(default_factory=dict)
     # Which flow set runs this mission (agent/flow_sets.py registry).

@@ -199,6 +199,7 @@ def cmd_mission_create(args: argparse.Namespace) -> None:
         # never copied here, so a remote lane could only be configured by
         # editing mission.json after the fact (dev/set_ocr_domain.py).
         llmvp_domains=dict(yaml_config.llmvp_domains) if yaml_config else {},
+        fleet=dict(yaml_config.fleet) if yaml_config else {},
         synth=dict(yaml_config.synth) if yaml_config else {},
         history=(
             getattr(args, "history", None)
@@ -668,6 +669,7 @@ def cmd_start(args: argparse.Namespace) -> None:
         working_directory=working_dir,
         llmvp_endpoint=mission.config.llmvp_endpoint,
         llmvp_domains=getattr(mission.config, "llmvp_domains", None),
+        fleet=getattr(mission.config, "fleet", None),
         history_mode=history_mode,
         history_meta={
             "agent_sha": agent_sha,

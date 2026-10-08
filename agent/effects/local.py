@@ -121,6 +121,7 @@ class LocalEffects:
         trace_prompts: bool | None = None,
         http_transport=None,
         llmvp_domains: dict | None = None,
+        fleet: dict | None = None,
         history_mode: str | None = None,
         history_meta: dict | None = None,
         history_snapshotter: Any = None,
@@ -148,6 +149,9 @@ class LocalEffects:
         # host-local: the same weights are "muse-glimmer-30b-cuda" here and
         # "muse-glimmer-30b-swarm" on the mac.
         self._llmvp_domains: dict = dict(llmvp_domains or {})
+        # The mission's fleet block (agent/scheduler/fleet.py); {} = legacy
+        # lanes. The worker pool reads it at start and merges its routes in.
+        self._fleet: dict = dict(fleet or {})
         # One client per endpoint, not per domain: two domains pointed at the
         # same host must share a client or they double the watchdog polling.
         self._inference_by_endpoint: dict[str, InferenceEffect] = {}

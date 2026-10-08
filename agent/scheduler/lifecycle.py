@@ -74,7 +74,7 @@ async def worker_pool_for(
         from agent.actions.registry import build_action_registry
         from agent.loop import _load_flows
         from agent.scheduler.capacity_model import CapacityModel
-        from agent.scheduler.worker_pool import WorkerPool, lanes_for_scraper
+        from agent.scheduler.worker_pool import WorkerPool
 
         # The capacity feed is what makes admission real rather than a
         # guess. Without it the model degrades to width 1 — slower, never
@@ -85,12 +85,16 @@ async def worker_pool_for(
             started_feed = True
             feed = getattr(effects, "_capacity", None)
 
+        # The lane set: the mission's FLEET when it has one (any drain on any
+        # host, agent/scheduler/fleet.py), else the legacy builders reading
+        # llmvp_domains off the effects, where LocalEffects already holds it.
+        from agent.scheduler.fleet import lanes_for_mission
+
+        lanes, caps = lanes_for_mission(effects)
         pool = WorkerPool(
             effects=effects,
-            # The mission's per-domain routing decides the ocr lane's shape
-            # (local paddle vs a remote fleet) — read off the effects, where
-            # LocalEffects already holds it.
-            lanes=lanes_for_scraper(getattr(effects, "_llmvp_domains", None)),
+            lanes=lanes,
+            max_inflight=caps,
             capacity_model=CapacityModel(feed),
             flow_registry=_load_flows(flows_dir),
             action_registry=build_action_registry(),

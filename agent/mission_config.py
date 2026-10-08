@@ -91,6 +91,8 @@ class MissionYAMLConfig(BaseModel):
     # in-process only, so splitting the PROCESS would double-claim papers.
     # A lane is remote iff its domain key exists in this mapping.
     llmvp_domains: dict = Field(default_factory=dict)
+    # Lane assignment per host (persistence/models.py, agent/scheduler/fleet.py).
+    fleet: dict = Field(default_factory=dict)
     flow_set: str = "code_core"
     # Knobs for the `synth` flow set (flows/synth/synth_control.cue): round
     # size, local/cloud concurrency, the cloud share and its daily cap, the
