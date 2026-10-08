@@ -361,6 +361,10 @@ def cmd_mission_fleet(args: argparse.Namespace) -> None:
         patch = {"op": "set_model", "host": args.host, "model": args.model}
     elif action == "set-admission":
         patch = {"op": "set_admission", "host": args.host, "admission": args.mode}
+    elif action == "balancer":
+        patch = _balancer_patch(args, pm, fleet)
+        if patch is None:
+            return
     else:
         print(f"unknown fleet command {action!r}")
         sys.exit(2)
@@ -378,6 +382,79 @@ def cmd_mission_fleet(args: argparse.Namespace) -> None:
     print(
         f"Queued {patch}; the controller applies it at its next cycle (lanes follow, no restart)."
     )
+
+
+def _balancer_patch(args: argparse.Namespace, pm, fleet: dict):
+    """The `balancer` fleet patch for `mission fleet balancer ...` (None after
+    `show`, which only prints)."""
+    import json as _json
+    import os as _os
+
+    from agent.scheduler.balancer import BALANCER_LOG, PROFILES, settings
+
+    act, vals = args.balancer_action, list(args.values or [])
+    if act == "show":
+        cfg = settings(fleet)
+        print(
+            f"  balancer: {'ON' if cfg.get('enabled') else 'off'}, profile "
+            f"{cfg['profile']} ({PROFILES[cfg['profile']]['about']})"
+        )
+        print("  limits: " + _json.dumps(cfg.get("limits") or {}))
+        print(
+            "  timing: "
+            + ", ".join(
+                f"{k}={cfg[k]}"
+                for k in (
+                    "period_s",
+                    "dwell_s",
+                    "swap_dwell_s",
+                    "min_gain_h",
+                    "min_gain_frac",
+                    "swap_cost_h",
+                )
+            )
+        )
+        log = _os.path.join(getattr(pm, "_working_dir", "."), BALANCER_LOG)
+        if _os.path.exists(log):
+            last = open(log).read().strip().splitlines()[-1:]
+            if last:
+                row = _json.loads(last[0])
+                print(f"  last cycle: {row.get('decision')}")
+                cur, best = row.get("current") or {}, row.get("best") or {}
+                print(f"    now:  {cur.get('lanes')} -> {cur.get('makespan_h')} h")
+                print(
+                    f"    best: {best.get('lanes')} {best.get('models') if best.get('swaps') else ''}"
+                    f" -> {best.get('makespan_h')} h"
+                )
+        return None
+    if act in ("on", "off"):
+        return {"op": "balancer", "set": {"enabled": act == "on"}}
+    if act == "profile":
+        if len(vals) != 1 or vals[0] not in PROFILES:
+            print(f"profile: one of {sorted(PROFILES)}")
+            sys.exit(2)
+        return {"op": "balancer", "set": {"profile": vals[0]}}
+    if act == "limit":
+        try:
+            if len(vals) == 2 and vals[0] == "total":
+                change = {"total": int(vals[1])}
+            elif len(vals) == 2:
+                change = {"hosts": {vals[0]: {"total": int(vals[1])}}}
+            elif len(vals) == 3:
+                change = {"hosts": {vals[0]: {"drains": {vals[1]: int(vals[2])}}}}
+            else:
+                raise ValueError
+        except ValueError:
+            print("limit total N | limit HOST N | limit HOST DRAIN N")
+            sys.exit(2)
+        return {"op": "balancer", "set": {"limits": change}}
+    if act == "set":
+        if not args.file:
+            print("set --file BLOCK.json")
+            sys.exit(2)
+        return {"op": "balancer", "set": _json.load(open(args.file))}
+    print(f"unknown balancer action {act!r}")
+    sys.exit(2)
 
 
 def cmd_mission_resume(args: argparse.Namespace) -> None:
@@ -1284,6 +1361,17 @@ def main() -> None:
     fs_adm.add_argument("host")
     fs_adm.add_argument("mode", choices=("none", "liveness", "full"))
     fs_adm.add_argument("--working-dir", help="Working directory (default: cwd)")
+    fs_bal = fleet_sub.add_parser(
+        "balancer",
+        help="The makespan balancer: show | on | off | profile NAME | "
+        "limit total N | limit HOST N | limit HOST DRAIN N | set --file F.json",
+    )
+    fs_bal.add_argument(
+        "balancer_action", choices=("show", "on", "off", "profile", "limit", "set")
+    )
+    fs_bal.add_argument("values", nargs="*")
+    fs_bal.add_argument("--file", help="set: a JSON balancer block to merge")
+    fs_bal.add_argument("--working-dir", help="Working directory (default: cwd)")
 
     # mission resume
     resume_p = mission_sub.add_parser("resume", help="Resume a paused mission")

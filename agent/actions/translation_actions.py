@@ -1166,6 +1166,8 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
 
         results = await asyncio.gather(*(one(i) for i in todo))
         fresh = {i: t for i, t, err in results if err is None}
+        # the balancer's unit: source characters banked this round
+        round_chars = sum(len(chunks[i]) for i in fresh)
         errs = {i: err for i, t, err in results if err is not None}
         # Already banked by `one()` as each chunk landed — nothing to
         # write here.
@@ -1233,6 +1235,7 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
                     "chunks": n,
                     "status": "failed",
                     "reason": what,
+                    "work_units": round_chars,
                 }
                 return StepOutput(
                     result=summary,
@@ -1258,6 +1261,7 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
                 "status": "progress",
                 "banked": len(done),
                 "failing": len(failed),
+                "work_units": round_chars,
             }
             return StepOutput(
                 result=summary,
@@ -1492,6 +1496,7 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
         "chunks": len(chunks),
         "status": status,
         "gate": gate,
+        "work_units": round_chars,
     }
     return StepOutput(
         result=summary,

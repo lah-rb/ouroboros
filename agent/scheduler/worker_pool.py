@@ -145,6 +145,20 @@ DEFAULT_LANE_MAX_INFLIGHT: Dict[str, int] = {
 
 
 @dataclass
+class WorkSample:
+    """One round that did work (the balancer's rates): its drain flow, the
+    host and model it ran on, the units its summary reports, the seconds."""
+
+    at: float
+    lane: str
+    flow: str
+    host: str
+    model: str
+    units: float
+    seconds: float
+
+
+@dataclass
 class LaneState:
     last_dispatch_at: float = 0.0
     units_done: int = 0  # rounds that actually moved work
@@ -209,6 +223,9 @@ class WorkerPool:
         # Lanes refused for a full resource: resource -> {lane: first refused,
         # last asked} (see _may_dispatch).
         self._turns: Dict[str, Dict[str, List[float]]] = {}
+        # Rounds that did work, for the balancer's rate book (take_work_samples)
+        self._work_samples: List[WorkSample] = []
+        self._last_units: Dict[str, float] = {}
 
         # Timing knobs as instance attributes (TESTING.md) so tests drive
         # the real loop rather than a rewritten one.
@@ -653,6 +670,7 @@ class WorkerPool:
             claim = Claim(
                 tokens=int(claim_kv), lane=lane.name, _model=model, _token=token
             )
+        t_run = time.monotonic()
         try:
             with claim_scope(claim):
                 result = await self._run_flow(lane)
@@ -673,9 +691,34 @@ class WorkerPool:
         did = bool(result)
         if did:
             st.units_done += 1
+            self._sample(lane, time.monotonic() - t_run)
         else:
             st.units_idle += 1
+        self._last_units.pop(lane.name, None)
         return did
+
+    def _sample(self, lane: Lane, seconds: float) -> None:
+        """Book a round that did work for the balancer's rates: units from the
+        drain's own summary (_work_units), the host's model now."""
+        fleet = getattr(self.effects, "_fleet", None) or {}
+        h = (fleet.get("hosts") or {}).get(lane.host) or {}
+        self._work_samples.append(
+            WorkSample(
+                time.time(),
+                lane.name,
+                lane.flow,
+                lane.host,
+                str(h.get("model") or ""),
+                float(self._last_units.get(lane.name, 0.0)),
+                seconds,
+            )
+        )
+        if len(self._work_samples) > 5000:
+            del self._work_samples[:1000]
+
+    def take_work_samples(self) -> List[WorkSample]:
+        out, self._work_samples = self._work_samples, []
+        return out
 
     #: A refused lane that has not asked again for this long has stopped
     #: asking (stopped, disabled, deadline) and holds no turn.
@@ -738,7 +781,52 @@ class WorkerPool:
             flow_registry=self.flow_registry,
             max_steps=200,
         )
-        return _did_work(dict(out.result or {}), dict(out.context or {}))
+        result, context = dict(out.result or {}), dict(out.context or {})
+        self._last_units[lane.name] = _work_units(lane.flow, result, context)
+        return _did_work(result, context)
+
+
+#: Where each balanced drain's round summary lives in its flow's context.
+_WORK_SUMMARY = {
+    "figtext_drain": "figtext_summary",
+    "table_triage_drain": "table_triage_summary",
+    "translate_drain": "translate_summary",
+    "curate_drain": "curate_drain_summary",
+    "repack_drain": "repack_drain_summary",
+    "ocr_drain": "ocr_summary",
+}
+
+
+def _work_units(flow: str, result: dict, context: dict) -> float:
+    """What one round moved, in its drain's balancer unit (balancer.UNITS):
+    figures read, tables read, source characters translated, papers reviewed
+    or packed (a decline is not work), OCR papers. 0 when unknown."""
+    blob = context.get(_WORK_SUMMARY.get(flow, ""))
+    if not isinstance(blob, dict):
+        blob = result
+    try:
+        if "work_units" in blob:
+            return float(blob.get("work_units") or 0)
+        if flow == "figtext_drain":
+            return float(blob.get("figures") or 0)
+        if flow == "ocr_drain":
+            return float(blob.get("attempted") or 0)
+        outcomes = [o for o in blob.get("outcomes") or [] if isinstance(o, dict)]
+        if flow == "table_triage_drain":
+            return float(sum(int(o.get("read") or 0) for o in outcomes))
+        if flow in ("curate_drain", "repack_drain"):
+            return float(
+                sum(
+                    1
+                    for o in outcomes
+                    if not str(o.get("outcome") or "").startswith(
+                        ("declined", "deferred")
+                    )
+                )
+            )
+    except (TypeError, ValueError):
+        return 0.0
+    return 0.0
 
 
 def _did_work(result: dict, context: dict) -> bool:

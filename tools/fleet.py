@@ -11,6 +11,9 @@ without a lane changing under it:
     python tools/fleet.py write --union        # switch to fleet mode (mission STOPPED)
     python tools/fleet.py write --file F.json  # write an edited fleet (mission STOPPED)
     python tools/fleet.py remove               # back to the legacy builders (STOPPED)
+    python tools/fleet.py balance [--profile P] [--json]
+                                               # what the makespan balancer would do now
+                                               # (queues, rates, lanes now vs best plan)
 
 THE UNION. Legacy roles came from env knobs that changed with each host's
 loaded model (transition_3060 PROFILES, mac_role_env). A fleet holds the
@@ -194,6 +197,65 @@ def _write(workdir: str, fleet: dict | None) -> None:
     )
 
 
+def balance(workdir: str, fleet: dict, profile: str, as_json: bool) -> int:
+    """Print the balancer's decision for the mission as it stands: queues
+    measured now, rates from its state file (priors where unmeasured), no
+    dwell, every catalogued remote host swappable. Writes nothing."""
+    import asyncio
+
+    from agent.effects.local import LocalEffects
+    from agent.scheduler.balancer import (
+        BALANCER_STATE,
+        UNITS,
+        QUEUE_OF,
+        RateBook,
+        explain,
+        measure_queues,
+    )
+    from agent.scheduler.worker_pool import _disabled_lanes
+
+    if not fleet:
+        print("no fleet block: nothing to balance")
+        return 1
+    try:
+        with open(os.path.join(workdir, BALANCER_STATE)) as fh:
+            rates = RateBook(json.load(fh).get("rates"))
+    except (OSError, ValueError):
+        rates = RateBook()
+    raw = asyncio.run(measure_queues(LocalEffects(workdir)))
+    row = explain(fleet, raw, rates, disabled=set(_disabled_lanes()), profile=profile)
+    if as_json:
+        print(json.dumps(row, indent=1, default=str))
+        return 0
+    print(f"profile {row['profile']}: {row['decision']}")
+    for q, w in row["queues"].items():
+        cur, best = row["current"]["finish_h"].get(q), row["best"]["finish_h"].get(q)
+        print(
+            f"  {q:10} {w:>12,.0f} {UNITS[q]:13} now {cur if cur is not None else 'never':>7} h"
+            f"   best {best if best is not None else 'never':>7} h"
+        )
+    print(
+        f"  lanes now:  {row['current']['lanes']}  -> {row['current']['makespan_h']} h"
+    )
+    best = row["best"]
+    swaps = ", ".join(f"{h}->{best['models'][h]}" for h in best["swaps"])
+    print(
+        f"  best plan:  {best['lanes']}  -> {best['makespan_h']} h"
+        + (f"  (swap {swaps})" if swaps else "")
+    )
+    for act in row["actions"]:
+        print("  would:", act)
+    print("  rates (units per busy lane-hour):")
+    for d in sorted(QUEUE_OF):
+        for m in sorted(
+            {mm for (dd, mm) in rates.priors if dd == d}
+            | {k.split("|")[1] for k in rates.obs if k.startswith(d + "|")}
+        ):
+            r, src, h = rates.rate(d, m)
+            print(f"    {d:13} {m:26} {r:>12,.1f}  ({src}, {h} h measured)")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--workdir", default=T.WORKDIR)
@@ -209,6 +271,10 @@ def main() -> int:
     g.add_argument("--union", action="store_true")
     g.add_argument("--file")
     sub.add_parser("remove")
+    b = sub.add_parser("balance")
+    b.add_argument("--profile", default="", help="override the fleet's profile")
+    b.add_argument("--json", action="store_true", help="the whole decision row")
+    b.add_argument("--block", help="preview a balancer block (JSON) over the fleet's")
     a = ap.parse_args()
 
     m = load(a.workdir)
@@ -230,6 +296,14 @@ def main() -> int:
         for warn in plan.warnings:
             print("warning:", warn)
         return 0
+    if a.cmd == "balance":
+        fleet = cfg.get("fleet") or {}
+        if a.block:
+            with open(a.block, encoding="utf-8") as fh:
+                fleet, _ = F.apply_patch(
+                    fleet, {"op": "balancer", "set": json.load(fh)}
+                )
+        return balance(a.workdir, fleet, a.profile, a.json)
     models = live_models()
     if a.cmd == "derive":
         fleet = (

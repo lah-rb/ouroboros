@@ -16,6 +16,10 @@ effects._fleet_version). This loop turns that into lanes:
              adopt_model event, persisted by the controller) so lanes follow
              what the host really serves; a model not in the host's catalog
              idles that host's lanes until it serves one that is.
+  BALANCE    the makespan balancer (agent/scheduler/balancer.py) reads the
+             pool's rounds every tick and, when the fleet's balancer is
+             enabled, decides the assignments every period_s -- through the
+             same fleet events as the operator's commands.
 """
 
 from __future__ import annotations
@@ -50,6 +54,9 @@ class FleetSupervisor:
         self._seen = int(getattr(self.effects, "_fleet_version", 0) or 0)
         self._last_live = 0.0
         self._idled: set[str] = set()  # hosts serving an uncatalogued model
+        from agent.scheduler.balancer import Balancer
+
+        self.balancer = Balancer(self)
 
     # -- the loop ----------------------------------------------------------
 
@@ -81,6 +88,10 @@ class FleetSupervisor:
         if time.monotonic() - self._last_live >= self.live_check_s:
             self._last_live = time.monotonic()
             await self.check_live_models()
+        try:
+            await self.balancer.cycle()
+        except Exception:  # noqa: BLE001 -- a balancer fault never stops the fleet
+            logger.exception("fleet: balancer cycle failed")
 
     # -- reconcile -----------------------------------------------------------
 

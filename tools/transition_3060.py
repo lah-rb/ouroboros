@@ -437,8 +437,15 @@ def start_mission(
     env = mission_env(profile)
     if repack_lanes is not None:
         env["OUROBOROS_REMOTE_REPACK_LANES"] = repack_lanes
-    off = {x for x in env.get("OUROBOROS_DISABLE_LANES", "").split(",") if x}
-    off |= set(STANDING_OFF)
+    if fleet_mode():
+        # FLEET MODE: lanes are the fleet's (and its balancer's) to decide --
+        # a profile's disables and STANDING_OFF would silently veto what the
+        # fleet assigns (local translate, box OCR; 2026-10-08). Only the
+        # operator's own shell value stays: the emergency switch.
+        off = {x for x in os.environ.get("OUROBOROS_DISABLE_LANES", "").split(",") if x}
+    else:
+        off = {x for x in env.get("OUROBOROS_DISABLE_LANES", "").split(",") if x}
+        off |= set(STANDING_OFF)
     if quiet_local:
         off |= set(local_lane_names())
         log(f"local GPU lanes off: {','.join(sorted(off))}")

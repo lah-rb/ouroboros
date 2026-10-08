@@ -172,6 +172,10 @@ def validate(fleet: dict) -> list[str]:
                 errs.append(f"lanes.{drain}: a network drain runs on the network host")
             if host == LOCAL and not DRAIN_SPECS[drain].local_resource:
                 errs.append(f"lanes.{drain}: has no local lane shape")
+    if "balancer" in fleet:
+        from agent.scheduler.balancer import validate_balancer
+
+        errs += validate_balancer(fleet.get("balancer"), hosts)
     return errs
 
 
@@ -570,7 +574,24 @@ def curate_view(fleet: dict) -> dict:
 
 # ── live changes (symmetric lanes P5) ─────────────────────────────────
 
-PATCH_OPS = ("assign", "set_model", "adopt_model", "set_admission", "replace")
+PATCH_OPS = (
+    "assign",
+    "set_model",
+    "adopt_model",
+    "set_admission",
+    "replace",
+    "balancer",
+)
+
+
+def _merge(dst: dict, src: dict) -> dict:
+    """`src` over `dst`, mappings merged key by key (balancer limits)."""
+    for k, v in src.items():
+        if isinstance(v, dict) and isinstance(dst.get(k), dict):
+            _merge(dst[k], v)
+        else:
+            dst[k] = v
+    return dst
 
 
 def apply_patch(fleet: dict, patch: dict) -> tuple[dict, str]:
@@ -584,6 +605,8 @@ def apply_patch(fleet: dict, patch: dict) -> tuple[dict, str]:
                                            (swapped outside the pool): record it
       set_admission {host, admission}      none | liveness | full
       replace       {fleet}                a whole new block
+      balancer      {set}                  merge `set` into the balancer block
+                                           (enabled, profile, limits, timings)
 
     The RESULT must validate; an invalid patch raises FleetError and the
     current fleet stands -- a live mission never runs a half-applied change.
@@ -612,6 +635,11 @@ def apply_patch(fleet: dict, patch: dict) -> tuple[dict, str]:
         if h.get("model") != model and op == "set_model":
             swap = host
         h["model"] = model
+    elif op == "balancer":
+        change = patch.get("set")
+        if not isinstance(change, dict):
+            raise FleetError("balancer: `set` must be a mapping")
+        new["balancer"] = _merge(dict(new.get("balancer") or {}), copy.deepcopy(change))
     elif op == "set_admission":
         host = str(patch.get("host") or "")
         h = (new.get("hosts") or {}).get(host)

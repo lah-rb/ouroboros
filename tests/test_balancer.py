@@ -1,0 +1,367 @@
+"""The makespan balancer (operator, 2026-10-08): decide the fleet's assignments
+on its own, inside hard operator limits, through the same fleet events as the
+operator's commands -- traced cycle by cycle."""
+
+from __future__ import annotations
+
+import copy
+import json
+import math
+
+import pytest
+
+from agent.scheduler import balancer as B
+from agent.scheduler import fleet as F
+from agent.scheduler.worker_pool import _work_units
+
+MUSE, MAC, QWEN = "muse-glimmer-30b-cuda", "muse-glimmer-30b-mac", "qwen3-next-80b-a3"
+GEMMA, PADDLE, Q35 = "gemma-4-12b-3060", "paddle-ocr-vl-3060", "qwen3.5-9b-3060"
+
+LIMITS = {
+    "total": 15,
+    "hosts": {
+        "local": {"total": 12, "drains": {"curate": 6, "translate": 5, "figtext": 4,
+                                          "table_triage": 3, "ocr": 0}},
+        "mac": {"total": 2, "drains": {"figtext": 1, "table_triage": 1,
+                                       "translate": 1, "curate": 1}},
+        "box": {"total": 2, "drains": {"ocr": 2, "repack": 1, "translate": 1}},
+    },
+}  # fmt: skip
+
+
+def _fleet(mac=MAC, box=GEMMA, lanes=None, **bal):
+    hosts = {
+        "local": {"admission": "full", "model": MUSE,
+                  "models": copy.deepcopy(F.CATALOG["local"])},
+        "mac": {"endpoint": "http://mac/graphql", "admission": "none", "model": mac,
+                "models": copy.deepcopy(F.CATALOG["mac"])},
+        "box": {"endpoint": "http://box/graphql", "admission": "none", "model": box,
+                "models": copy.deepcopy(F.CATALOG["box"])},
+        "network": {"kind": "network"},
+    }  # fmt: skip
+    f = {
+        "hosts": hosts,
+        "lanes": lanes
+        or {"figtext": {"local": 3}, "curate": {"local": 5},
+            "repack": {"box": 1}, "recover": {"network": 1}},
+        "balancer": {"enabled": True, "limits": copy.deepcopy(LIMITS), **bal},
+    }  # fmt: skip
+    assert F.validate(f) == []
+    return f
+
+
+def _raw(**kw):
+    base = {"figures_all": 0, "figures_accepted": 0, "tables": 0,
+            "translate_chars": 0, "reviews": 0, "packs": 0, "ocr_papers": 0}  # fmt: skip
+    base.update(kw)
+    base["papers_all"] = base["reviews"] + base["packs"]
+    return base
+
+
+def _decide(fleet, raw, **kw):
+    args = dict(disabled=set(), last_change={}, last_swap={},
+                swappable={"mac", "box"}, now=1e9)  # fmt: skip
+    args.update(kw)
+    return B.decide(fleet, raw, B.RateBook(), **args)
+
+
+# ── rates ────────────────────────────────────────────────────────────
+
+
+def test_rates_start_at_the_prior_and_learn_from_rounds():
+    rb = B.RateBook()
+    r, src, _ = rb.rate("figtext", MUSE, now=0)
+    assert r == B.PRIORS[("figtext", MUSE)] and src == "prior"
+    for i in range(20):  # 20 rounds of 12 figures in 6 min: 120 figs per lane-hour
+        rb.add("figtext", MUSE, 12, 360, now=i)
+    r, src, h = rb.rate("figtext", MUSE, now=20)
+    # 2 h measured at 120/h, blended with the 68/h prior worth 0.5 h: 109.6
+    assert (
+        src == "measured"
+        and r == pytest.approx((240 + 68 * 0.5) / 2.5, rel=1e-3)
+        and h == 2.0
+    )
+    # observations decay: a day later the prior has its say again
+    assert rb.rate("figtext", MUSE, now=20 + 86400)[0] < r
+    assert B.RateBook(rb.state()).rate("figtext", MUSE, now=20)[0] == pytest.approx(
+        r, rel=1e-3
+    )
+
+
+def test_an_unknown_pair_is_half_the_slowest_known_model():
+    assert B.RateBook().prior("figtext", "some-new-model") == pytest.approx(
+        0.5 * B.PRIORS[("figtext", MAC)]
+    )
+
+
+# ── the solver ───────────────────────────────────────────────────────
+
+
+def test_every_limit_holds_and_the_last_queue_gets_the_lanes():
+    f = _fleet()
+    rb = B.RateBook()
+    raw = _raw(translate_chars=5_000_000, figures_all=2000, tables=300, packs=20)
+    best, _ = B.best_plan(f, LIMITS, rb, B.profile_queues(raw, "finish_all"),
+                          set(), {}, set(), 0.25)  # fmt: skip
+    lanes = best.lanes
+    assert lanes[("translate", "local")] == 5, "translation is the long pole"
+    assert sum(lanes.values()) <= 15
+    for host, lim in LIMITS["hosts"].items():
+        on = {d: n for (d, h), n in lanes.items() if h == host}
+        assert sum(on.values()) <= lim["total"]
+        assert all(n <= lim["drains"].get(d, 0) for d, n in on.items())
+    vision = lanes.get(("figtext", "local"), 0) + lanes.get(
+        ("table_triage", "local"), 0
+    )
+    assert vision <= 5, "the local vision pool's tested concurrency"
+    assert sum(n for (d, h), n in lanes.items() if h == "mac" and d in
+               ("figtext", "table_triage")) <= 1, "the Mac has one vision seat"  # fmt: skip
+    assert all(math.isfinite(t) for t in best.finish_h.values())
+
+
+def test_a_drain_the_limits_do_not_name_gets_no_lane():
+    lim = copy.deepcopy(LIMITS)
+    del lim["hosts"]["local"]["drains"]["translate"]
+    f = _fleet()
+    f["balancer"]["limits"] = lim
+    best, _ = B.best_plan(f, lim, B.RateBook(),
+                          B.profile_queues(_raw(translate_chars=10**6), "finish_all"),
+                          set(), {}, set(), 0.25)  # fmt: skip
+    assert ("translate", "local") not in best.lanes
+
+
+def test_disabled_lane_names_cap_their_family():
+    opts, _ = B.options_for(_fleet(), {"local": MUSE, "mac": MAC, "box": GEMMA},
+                            LIMITS, B.RateBook(), {"translate3"})  # fmt: skip
+    cap = {(o.drain, o.host): o.cap for o in opts}
+    assert (
+        cap[("translate", "local")] == 2
+    ), "translate, translate2 -- then translate3 is off"
+
+
+def test_a_swap_is_chosen_when_it_pays_and_only_one_per_cycle():
+    f = _fleet(box=GEMMA)
+    raw = _raw(translate_chars=20_000_000)
+    row = _decide(f, raw)
+    assert row["best"]["swaps"] == ["box"] and row["best"]["models"]["box"] == Q35
+    assert row["actions"][0] == {"op": "set_model", "host": "box", "model": Q35,
+                                 "by": "balancer"}  # fmt: skip
+    assert sum(1 for a in row["actions"] if a["op"] == "set_model") == 1
+
+
+# ── decisions ────────────────────────────────────────────────────────
+
+
+def test_a_limit_breach_is_fixed_whatever_the_gain():
+    lanes = {"figtext": {"local": 3, "mac": 1}, "table_triage": {"mac": 1},
+             "translate": {"mac": 1}, "curate": {"local": 5}}  # fmt: skip
+    row = _decide(_fleet(lanes=lanes), _raw(figures_all=10, tables=10,
+                                             translate_chars=1000, packs=5))  # fmt: skip
+    assert row["decision"].startswith(
+        "act: current lanes break the limits (mac total 3"
+    )
+    after = B.apply_actions(_fleet(lanes=lanes), row["actions"])
+    mac = sum(n for d, per in after["lanes"].items() for h, n in per.items()
+              if h == "mac" and d in ("figtext", "table_triage", "translate"))  # fmt: skip
+    assert mac <= 2
+
+
+def test_a_small_gain_holds_and_dwell_fixes_recent_changes():
+    f = _fleet(lanes={"figtext": {"local": 4}})
+    raw = _raw(figures_all=1000)
+    row = _decide(f, raw)
+    assert row["decision"].startswith("hold"), row["decision"]
+    assert row["actions"] == []
+    # a pair changed 10 min ago is held fixed even when the plan would move it
+    f2 = _fleet(lanes={"figtext": {"local": 1}, "curate": {"local": 6}})
+    raw2 = _raw(figures_all=5000, packs=1)
+    held = _decide(f2, raw2, last_change={"figtext|local": 1e9 - 600})
+    assert "figtext@local" in held["held"]
+    assert not any(a.get("drain") == "figtext" and a["host"] == "local"
+                   for a in held["actions"])  # fmt: skip
+
+
+def test_owed_work_with_no_lane_acts():
+    row = _decide(_fleet(lanes={"figtext": {"local": 2}}),
+                  _raw(figures_all=100, translate_chars=500_000))  # fmt: skip
+    assert row["decision"].startswith("act")
+    assert any(a.get("drain") == "translate" and a["n"] > 0 for a in row["actions"])
+
+
+def test_an_idle_host_may_swap_inside_its_swap_dwell():
+    f = _fleet(box=PADDLE, lanes={"ocr": {"box": 1}, "translate": {"local": 5}})
+    raw = _raw(translate_chars=20_000_000)  # OCR done: paddle has nothing left
+    row = _decide(f, raw, last_swap={"box": 1e9 - 600})
+    assert "box" in row["idle_hosts"] and row["best"]["models"]["box"] == Q35
+
+
+def test_work_no_permitted_host_can_serve_never_freezes_the_balancer():
+    lim = copy.deepcopy(LIMITS)
+    lim["hosts"]["box"]["drains"]["ocr"] = 0
+    f = _fleet(lanes={"figtext": {"local": 1}})
+    f["balancer"]["limits"] = lim
+    row = _decide(f, _raw(ocr_papers=3, figures_all=5000))
+    assert row["unservable"] == {"ocr": 3.0}
+    assert row["decision"].startswith("act"), row["decision"]
+
+
+def test_profiles_change_what_counts():
+    raw = _raw(reviews=40, packs=5, ocr_papers=10)
+    assert B.profile_queues(raw, "finish_all")["papers"] == 45
+    q = B.profile_queues(raw, "corpus_ready")
+    assert q["papers"] == 5 and "ocr" not in q
+
+
+# ── the patch op and validation ──────────────────────────────────────
+
+
+def test_the_balancer_patch_merges_and_must_validate():
+    f = _fleet()
+    new, _ = F.apply_patch(
+        f,
+        {
+            "op": "balancer",
+            "set": {"limits": {"hosts": {"local": {"drains": {"translate": 3}}}}},
+        },
+    )
+    assert new["balancer"]["limits"]["hosts"]["local"]["drains"] == {
+        **LIMITS["hosts"]["local"]["drains"],
+        "translate": 3,
+    }
+    assert new["balancer"]["limits"]["total"] == 15, "a merge, not a replace"
+    for bad in ({"profile": "fastest"}, {"limits": {"hosts": {"moon": {"total": 1}}}},
+                {"limits": {"hosts": {"local": {"drains": {"recover": 1}}}}}, {"period_s": -1}):  # fmt: skip
+        with pytest.raises(F.FleetError):
+            F.apply_patch(f, {"op": "balancer", "set": bad})
+
+
+# ── work units off the drains' own round summaries ───────────────────
+
+
+def test_work_units_come_from_each_drains_summary():
+    assert _work_units("figtext_drain", {}, {"figtext_summary": {"figures": 12}}) == 12
+    tt = {"outcomes": [{"paper_key": "a", "outcome": "progress", "read": 3},
+                       {"paper_key": "b", "outcome": "done", "read": 1}]}  # fmt: skip
+    assert _work_units("table_triage_drain", {}, {"table_triage_summary": tt}) == 4
+    tr = {"paper": "p", "chunks": 40, "status": "progress", "work_units": 22_000}
+    assert _work_units("translate_drain", {}, {"translate_summary": tr}) == 22_000
+    cur = {"outcomes": [{"paper_key": "a", "outcome": "accepted"},
+                        {"paper_key": "b", "outcome": "declined: oversize"}]}  # fmt: skip
+    assert _work_units("curate_drain", {}, {"curate_drain_summary": cur}) == 1
+    assert _work_units("ocr_drain", {}, {"ocr_summary": {"attempted": 2}}) == 2
+    assert _work_units("biblio_drain", {"mined": 9}, {}) == 0
+
+
+# ── the in-mission cycle ─────────────────────────────────────────────
+
+
+class _Pool:
+    def __init__(self, samples):
+        self.samples = samples
+        self._stopping = None
+
+    def take_work_samples(self):
+        out, self.samples = self.samples, []
+        return out
+
+
+class _Fx:
+    def __init__(self, fleet, root):
+        self._fleet = fleet
+        self.working_directory = str(root)
+        self.events = []
+
+    async def push_event(self, ev):
+        self.events.append(ev.payload)
+
+
+class _Sup:
+    def __init__(self, pool, fx):
+        self.pool, self.effects, self._idled = pool, fx, set()
+
+
+@pytest.mark.asyncio
+async def test_a_cycle_learns_logs_and_acts_through_fleet_events(tmp_path, monkeypatch):
+    from agent.scheduler.worker_pool import WorkSample
+
+    (tmp_path / ".agent").mkdir()
+    f = _fleet(lanes={"figtext": {"local": 1}})
+    fx = _Fx(f, tmp_path)
+    import time
+
+    samples = [
+        WorkSample(time.time(), "figtext", "figtext_drain", "local", MUSE, 12, 360)
+    ]
+    bal = B.Balancer(_Sup(_Pool(samples), fx))
+
+    async def queues(effects):
+        return _raw(figures_all=3000, translate_chars=2_000_000)
+
+    monkeypatch.setattr(B, "measure_queues", queues)
+    row = await bal.cycle()
+    assert row["decision"].startswith("act")
+    assert fx.events and all(e.get("by") == "balancer" for e in fx.events)
+    assert bal.rates.rate("figtext", MUSE)[2] > 0, "the round was booked"
+    logged = [
+        json.loads(x)
+        for x in (tmp_path / ".agent" / "balancer.jsonl").read_text().splitlines()
+    ]
+    assert logged[-1]["decision"] == row["decision"] and "rates" in logged[-1]
+    state = json.loads((tmp_path / ".agent" / "balancer_state.json").read_text())
+    assert "figtext|" + MUSE in state["rates"]["obs"]
+    # the next tick inside the period does nothing
+    assert await bal.cycle() is None
+
+
+@pytest.mark.asyncio
+async def test_a_disabled_balancer_learns_but_never_acts(tmp_path, monkeypatch):
+    (tmp_path / ".agent").mkdir()
+    f = _fleet(lanes={"figtext": {"local": 1}})
+    f["balancer"]["enabled"] = False
+    fx = _Fx(f, tmp_path)
+    bal = B.Balancer(_Sup(_Pool([]), fx))
+
+    async def queues(effects):
+        raise AssertionError("a disabled balancer reads no queues")
+
+    monkeypatch.setattr(B, "measure_queues", queues)
+    assert await bal.cycle() is None and fx.events == []
+
+
+# ── the CLI ───────────────────────────────────────────────────────────
+
+
+def test_the_cli_queues_balancer_changes(tmp_path, capsys):
+    import argparse
+
+    from ouroboros import cmd_mission_fleet
+
+    from agent.persistence.manager import PersistenceManager
+    from agent.persistence.models import MissionConfig, MissionState
+
+    pm = PersistenceManager(str(tmp_path))
+    pm.save_mission(MissionState(objective="x", config=MissionConfig(
+        working_directory=str(tmp_path), fleet=_fleet())))  # fmt: skip
+
+    def run(action, *values, file=None):
+        cmd_mission_fleet(argparse.Namespace(
+            working_dir=str(tmp_path), fleet_command="balancer",
+            balancer_action=action, values=list(values), file=file))  # fmt: skip
+
+    run("profile", "corpus_ready")
+    run("limit", "local", "translate", "3")
+    run("off")
+    ops = [e.payload for e in pm.read_events()]
+    assert ops == [
+        {"op": "balancer", "set": {"profile": "corpus_ready"}},
+        {
+            "op": "balancer",
+            "set": {"limits": {"hosts": {"local": {"drains": {"translate": 3}}}}},
+        },
+        {"op": "balancer", "set": {"enabled": False}},
+    ]
+    with pytest.raises(SystemExit):
+        run("limit", "moon", "9")  # an unknown host: rejected, nothing queued
+    assert len(pm.read_events()) == 3
+    run("show")
+    assert "balancer: ON" in capsys.readouterr().out

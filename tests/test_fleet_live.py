@@ -342,3 +342,35 @@ def test_provenance_names_the_fleets_local_model():
         _llmvp_domains = {}
 
     assert _provenance_model(_E()) == "muse-glimmer-30b-cuda"
+
+
+def test_a_fleet_mode_start_injects_no_lane_disables(monkeypatch, tmp_path):
+    """Lanes are the fleet's (and the balancer's) to decide: STANDING_OFF and a
+    profile's OUROBOROS_DISABLE_LANES silently vetoed local translate and box
+    OCR (2026-10-08). Only the operator's own shell value passes through."""
+    import subprocess
+
+    import tools.transition_3060 as T
+
+    seen = {}
+
+    class _Popen:
+        def __init__(self, cmd, env=None, **kw):
+            seen["env"] = env
+
+    monkeypatch.setattr(subprocess, "Popen", _Popen)
+    monkeypatch.setattr(T, "mission", lambda *a: "")
+    monkeypatch.setattr(T, "mac_role_env", lambda: {})
+    monkeypatch.setattr(T, "log", lambda msg: None)
+    monkeypatch.setattr(T.os.path, "expanduser", lambda p: str(tmp_path / "run.log"))
+    monkeypatch.delenv("OUROBOROS_DISABLE_LANES", raising=False)
+    monkeypatch.setattr(T, "fleet_mode", lambda: True)
+    T.start_mission("repack")
+    assert seen["env"]["OUROBOROS_DISABLE_LANES"] == ""
+    monkeypatch.setenv("OUROBOROS_DISABLE_LANES", "curate5")
+    T.start_mission("repack")
+    assert seen["env"]["OUROBOROS_DISABLE_LANES"] == "curate5", "the emergency switch"
+    monkeypatch.delenv("OUROBOROS_DISABLE_LANES")
+    monkeypatch.setattr(T, "fleet_mode", lambda: False)
+    T.start_mission("repack")
+    assert "translate" in seen["env"]["OUROBOROS_DISABLE_LANES"].split(","), "legacy"

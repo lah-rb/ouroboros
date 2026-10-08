@@ -1,0 +1,1056 @@
+"""The makespan balancer: the fleet's assignments, decided (operator, 2026-10-08).
+
+WHY. The fleet (symmetric lanes) made any drain assignable to any host, live,
+but the deciding stayed manual: someone read the queues, saw translation was
+the long pole, and swapped the box to qwen / moved local lanes to translate.
+The balancer closes that loop on its own, inside operator limits.
+
+WHAT. Every `period_s` the fleet supervisor calls `Balancer.cycle()`:
+
+  1. QUEUES -- the work owed, in each drain's own unit, by the lanes' own
+     predicates (measure_queues): figures, tables, source characters to
+     translate, papers (reviews + packs; curate and repack draw from the same
+     packs), OCR papers. The PROFILE picks which of it counts:
+       finish_all    everything owed finishes as soon as possible;
+       corpus_ready  every accepted paper translated and packed in English
+                     as soon as possible (reviews and OCR count for nothing).
+  2. RATES -- units per BUSY lane-hour for each (drain, model), measured from
+     the pool's own rounds (each drain's round summary says what it did) and
+     blended with a prior from the benches (RateBook: the prior is worth
+     PRIOR_HOURS of observation, observations decay with a 4 h half-life).
+  3. PLAN -- for every model the remote hosts may serve (their catalog; at
+     most one swap per cycle), staff lanes greedily on the queue that would
+     finish LAST, on the fastest (drain, host) that still fits every limit,
+     until the last queue cannot be improved: the smallest lane set at the
+     best projected makespan. A swap costs `swap_cost_h`.
+  4. DECIDE -- act when the current lanes break a limit, leave owed work with
+     no lane, or the best plan beats them by max(min_gain_h, min_gain_frac);
+     otherwise hold. A (drain, host) changed by ANYONE within `dwell_s` is
+     held fixed; a host's model is not swapped twice within `swap_dwell_s`.
+  5. ACT -- fleet events, the same path as `ouroboros.py mission fleet`; the
+     controller applies them and the supervisor reconciles / swaps.
+
+LIMITS ARE HARD. Per host a total and a per-drain ceiling (a drain the host's
+limits do not name gets NO lane), one total over every host, the model's
+tested concurrency (catalog pools / streams), and OUROBOROS_DISABLE_LANES.
+Only catalog models; only the drains a model lists. Network lanes (recover,
+biblio) are not the balancer's.
+
+TRACE. Every cycle writes one row to .agent/balancer.jsonl: queues, rates
+(with their source), the current lanes and their projection, the best plan,
+the decision and its actions. Rates and change times persist in
+.agent/balancer_state.json across restarts.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import logging
+import math
+import os
+import time
+from dataclasses import dataclass, field
+from typing import Optional
+
+logger = logging.getLogger(__name__)
+
+BALANCER_LOG = ".agent/balancer.jsonl"
+BALANCER_STATE = ".agent/balancer_state.json"
+
+#: The drains the balancer staffs, and the queue each draws from.
+QUEUE_OF = {
+    "figtext": "figures",
+    "table_triage": "tables",
+    "translate": "translate",
+    "curate": "papers",
+    "repack": "papers",
+    "ocr": "ocr",
+}
+BALANCED = tuple(QUEUE_OF)
+UNITS = {
+    "figures": "figures",
+    "tables": "tables",
+    "translate": "source chars",
+    "papers": "papers",
+    "ocr": "papers",
+}
+
+#: profile -> the queues that count (others weigh nothing: no lanes are
+#: staffed for them). Swappable live: `mission fleet balancer profile NAME`.
+PROFILES: dict[str, dict] = {
+    "finish_all": {
+        "about": "everything owed finishes as soon as possible",
+        "queues": {
+            "figures": "figures_all",
+            "tables": "tables",
+            "translate": "translate_chars",
+            "papers": "papers_all",
+            "ocr": "ocr_papers",
+        },
+    },
+    "corpus_ready": {
+        "about": "every accepted paper translated and packed in English as soon as possible",
+        "queues": {
+            "figures": "figures_accepted",
+            "tables": "tables",
+            "translate": "translate_chars",
+            "papers": "packs",
+        },
+    },
+}
+
+#: Units per BUSY lane-hour by (drain, model): the starting estimate before
+#: the pool has measured a pair. Seeded 2026-10-08 from the live mission
+#: (local figures 203/h on 3 lanes, tables 32/h on 2, curate 13 verdicts +
+#: 5 packs/h on 5, gemma 3.8 packs/h, Mac translation 55-90 kB/h) and the
+#: benches (qwen3.5-9b translates on par with the Mac). Local translation was
+#: never measured (lanes off since 09-06): muse-cuda decodes ~2x the Mac.
+PRIORS: dict[tuple[str, str], float] = {
+    ("figtext", "muse-glimmer-30b-cuda"): 68.0,
+    ("figtext", "muse-glimmer-30b-mac"): 25.0,
+    ("table_triage", "muse-glimmer-30b-cuda"): 16.0,
+    ("table_triage", "muse-glimmer-30b-mac"): 12.0,
+    ("translate", "muse-glimmer-30b-cuda"): 120_000.0,
+    ("translate", "muse-glimmer-30b-mac"): 70_000.0,
+    ("translate", "qwen3.5-9b-3060"): 70_000.0,
+    ("curate", "muse-glimmer-30b-cuda"): 3.6,
+    ("curate", "qwen3-next-80b-a3"): 0.5,
+    ("repack", "gemma-4-12b-3060"): 3.8,
+    ("ocr", "paddle-ocr-vl-3060"): 6.0,
+}
+#: A prior is worth this many hours of observation; observations decay.
+PRIOR_HOURS = 0.5
+HALF_LIFE_H = 4.0
+
+DEFAULTS = {
+    "enabled": False,
+    "profile": "finish_all",
+    "period_s": 1200,
+    "dwell_s": 2700,
+    "swap_dwell_s": 7200,
+    "min_gain_h": 0.5,
+    "min_gain_frac": 0.10,
+    "swap_cost_h": 0.25,
+}
+SETTINGS_NUMERIC = (
+    "period_s",
+    "dwell_s",
+    "swap_dwell_s",
+    "min_gain_h",
+    "min_gain_frac",
+    "swap_cost_h",
+)
+
+
+def settings(fleet: dict) -> dict:
+    """The fleet's balancer block over the defaults."""
+    cfg = dict(DEFAULTS)
+    cfg.update((fleet or {}).get("balancer") or {})
+    return cfg
+
+
+def validate_balancer(block, hosts: dict) -> list[str]:
+    """Problems with a fleet's `balancer` block ([] = valid or absent)."""
+    from agent.scheduler.fleet import DRAIN_SPECS, MAX_LANES
+
+    if block is None:
+        return []
+    if not isinstance(block, dict):
+        return ["balancer is not a mapping"]
+    errs = []
+    if str(block.get("profile", DEFAULTS["profile"])) not in PROFILES:
+        errs.append(f"balancer.profile must be one of {sorted(PROFILES)}")
+    for k in SETTINGS_NUMERIC:
+        v = block.get(k, DEFAULTS[k])
+        if not isinstance(v, (int, float)) or v < 0:
+            errs.append(f"balancer.{k} must be a number >= 0")
+    if not isinstance(block.get("enabled", False), bool):
+        errs.append("balancer.enabled must be true or false")
+    limits = block.get("limits")
+    if block.get("enabled") and not isinstance(limits, dict):
+        errs.append("balancer.limits are required to enable the balancer")
+    if limits is None:
+        return errs
+    if not isinstance(limits, dict):
+        return errs + ["balancer.limits is not a mapping"]
+    tot = limits.get("total")
+    if not isinstance(tot, int) or tot < 0:
+        errs.append("balancer.limits.total must be an int >= 0")
+    for host, lim in (limits.get("hosts") or {}).items():
+        if host not in hosts:
+            errs.append(f"balancer.limits.hosts: unknown host {host!r}")
+            continue
+        if not isinstance(lim, dict):
+            errs.append(f"balancer.limits.hosts.{host} is not a mapping")
+            continue
+        if not isinstance(lim.get("total"), int) or lim["total"] < 0:
+            errs.append(f"balancer.limits.hosts.{host}.total must be an int >= 0")
+        for d, n in (lim.get("drains") or {}).items():
+            if d not in DRAIN_SPECS or d not in QUEUE_OF:
+                errs.append(
+                    f"balancer.limits.hosts.{host}.drains: {d!r} is not balanced"
+                )
+            elif not isinstance(n, int) or not 0 <= n <= MAX_LANES:
+                errs.append(
+                    f"balancer.limits.hosts.{host}.drains.{d} must be 0..{MAX_LANES}"
+                )
+    return errs
+
+
+# ── rates ──────────────────────────────────────────────────────────────
+
+
+class RateBook:
+    """Units per busy lane-hour per (drain, model): decayed observations
+    blended with a prior worth PRIOR_HOURS hours."""
+
+    def __init__(self, state: Optional[dict] = None, priors: Optional[dict] = None):
+        self.priors = dict(PRIORS if priors is None else priors)
+        self.obs: dict[str, list[float]] = {}  # "drain|model" -> [units, hours, t]
+        for k, v in ((state or {}).get("obs") or {}).items():
+            if isinstance(v, list) and len(v) == 3:
+                self.obs[k] = [float(x) for x in v]
+
+    @staticmethod
+    def key(drain: str, model: str) -> str:
+        return f"{drain}|{model}"
+
+    def _decayed(self, k: str, now: float) -> tuple[float, float]:
+        units, hours, t = self.obs.get(k, [0.0, 0.0, now])
+        f = 0.5 ** (max(0.0, now - t) / 3600.0 / HALF_LIFE_H)
+        return units * f, hours * f
+
+    def add(self, drain: str, model: str, units: float, seconds: float, now=None):
+        if seconds <= 0:
+            return
+        now = time.time() if now is None else now
+        k = self.key(drain, model)
+        u, h = self._decayed(k, now)
+        self.obs[k] = [u + max(0.0, float(units)), h + seconds / 3600.0, now]
+
+    def prior(self, drain: str, model: str) -> float:
+        if (drain, model) in self.priors:
+            return self.priors[(drain, model)]
+        # an unmeasured pair with no prior: half the slowest known model for
+        # the drain -- staffed only when nothing better fits
+        known = [r for (d, _), r in self.priors.items() if d == drain]
+        return 0.5 * min(known) if known else 0.0
+
+    def rate(self, drain: str, model: str, now=None) -> tuple[float, str, float]:
+        """(units per busy lane-hour, source, measured hours)."""
+        now = time.time() if now is None else now
+        u, h = self._decayed(self.key(drain, model), now)
+        p = self.prior(drain, model)
+        r = (u + p * PRIOR_HOURS) / (h + PRIOR_HOURS)
+        src = "prior" if h < 0.05 else ("measured" if h >= 2 * PRIOR_HOURS else "blend")
+        return r, src, round(h, 2)
+
+    def state(self) -> dict:
+        return {"obs": {k: [round(x, 4) for x in v] for k, v in self.obs.items()}}
+
+
+# ── queues ─────────────────────────────────────────────────────────────
+
+
+async def measure_queues(effects) -> dict[str, float]:
+    """The work owed, by the lanes' own predicates. Every profile reads a
+    subset (PROFILES[...]["queues"])."""
+    from agent.actions import curation_actions as ca
+    from agent.actions.extraction_actions import (
+        _extraction_pending,
+        _translation_pending,
+    )
+    from agent.actions.scholarly_actions import read_databank
+    from agent.actions.table_triage_actions import (
+        awaiting_table_triage,
+        doc_tables,
+        load_sidecar,
+        pack_markdown,
+    )
+    from agent.actions.translation_actions import _retranslation_pending
+
+    db = await read_databank(effects)
+    root = str(getattr(effects, "working_directory", "") or "")
+    q = {
+        k: 0.0
+        for k in (
+            "figures_all",
+            "figures_accepted",
+            "tables",
+            "translate_chars",
+            "reviews",
+            "packs",
+            "ocr_papers",
+        )
+    }
+
+    def _read(rel: str) -> str:
+        try:
+            with open(
+                os.path.join(root, rel), encoding="utf-8", errors="replace"
+            ) as fh:
+                return fh.read()
+        except OSError:
+            return ""
+
+    def _parts_done(key: str) -> tuple[int, int]:
+        """(banked chunks, chunks) of the paper's current translation bank."""
+        rows = []
+        for line in _read(f"databank/translations/{key}.parts.jsonl").splitlines():
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+        banked = [r for r in rows if r.get("text")]
+        if not banked:
+            return 0, 0
+        n = int(banked[-1].get("n") or 0)
+        return len({r.get("idx") for r in banked if r.get("n") == n}), n
+
+    for key, r in db.items():
+        if r.get("record_kind") == "supplement":
+            continue
+        accepted = r.get("review_status") == "accepted"
+        if ca._fig_pending(r):
+            try:
+                read = len(
+                    json.loads(_read(f"databank/figtext/{key}.json") or "{}").get(
+                        "figs"
+                    )
+                    or []
+                )
+            except (json.JSONDecodeError, AttributeError):
+                read = 0
+            owed = max(0, int(r.get("figure_count") or 0) - read)
+            q["figures_all"] += owed
+            if accepted:
+                q["figures_accepted"] += owed
+        if awaiting_table_triage(r):
+            _, md = await pack_markdown(effects, key)
+            side = await load_sidecar(effects, key)
+            done = len([e for e in (side.get("tables") or []) if isinstance(e, dict)])
+            q["tables"] += max(0, len(doc_tables(md)) - done)
+        if _translation_pending(r):
+            src = len(_read(str(r.get("md_path") or "")))
+            banked, n = _parts_done(key)
+            q["translate_chars"] += src * (1 - banked / n) if n else src
+        elif _retranslation_pending(r):
+            info = r.get("retranslate_info") or {}
+            dirty = float(info.get("dirty_chars") or 0) or 0.1 * len(
+                _read(str(r.get("md_path") or ""))
+            )
+            banked, n = _parts_done(key)
+            chunks = float(info.get("dirty_chunks") or 0)
+            carried = float(info.get("carried") or 0)
+            if n and chunks:  # banked counts carried units too
+                dirty *= max(0.0, 1 - max(0, banked - carried) / chunks)
+            q["translate_chars"] += dirty
+        if ca._curation_pending(r) or ca._pack_waiting(r):
+            if accepted:
+                q["packs"] += 1
+            else:
+                q["reviews"] += 1
+        elif r.get("pack_status") == "needs_repack":
+            q["packs"] += 1
+        if _extraction_pending(r):
+            q["ocr_papers"] += 1
+    q["papers_all"] = q["reviews"] + q["packs"]
+    return q
+
+
+def profile_queues(raw: dict, profile: str) -> dict[str, float]:
+    spec = PROFILES[profile]["queues"]
+    return {queue: float(raw.get(src) or 0.0) for queue, src in spec.items()}
+
+
+# ── the plan ───────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Option:
+    """One (drain, host) the plan may staff under the host's model."""
+
+    drain: str
+    host: str
+    model: str
+    rate: float
+    cap: int  # min(host drain limit, env-disabled tail, MAX_LANES)
+    group: str  # the resource the lanes share ("" = no shared cap)
+
+
+@dataclass
+class Plan:
+    models: dict[str, str]
+    lanes: dict[tuple[str, str], int]
+    finish_h: dict[str, float]
+    makespan_h: float
+    swaps: list[str] = field(default_factory=list)
+    score_h: float = 0.0
+
+
+def _host_total(lim: dict, host: str) -> int:
+    return int(((lim.get("hosts") or {}).get(host) or {}).get("total") or 0)
+
+
+def _drain_limit(lim: dict, host: str, drain: str) -> int:
+    return int(
+        (((lim.get("hosts") or {}).get(host) or {}).get("drains") or {}).get(drain) or 0
+    )
+
+
+def _enabled_prefix(drain: str, host: str, disabled: set[str]) -> int:
+    """How many lanes of (drain, host) can start under OUROBOROS_DISABLE_LANES:
+    the names are a family (curate, curate2, ...), so the first disabled name
+    ends what can run."""
+    from agent.scheduler.fleet import MAX_LANES, lane_names
+
+    if "ocr" in disabled and drain == "ocr":
+        return 0
+    n = 0
+    for name in lane_names(drain, host, MAX_LANES):
+        if name in disabled:
+            break
+        n += 1
+    return n
+
+
+def options_for(
+    fleet: dict,
+    models: dict[str, str],
+    limits: dict,
+    rates: RateBook,
+    disabled: set[str],
+    now=None,
+) -> tuple[list[Option], dict[str, int]]:
+    """The (drain, host) pairs staffable under `models`, and the shared
+    resource caps (the model's tested concurrency)."""
+    from agent.scheduler.fleet import DRAIN_SPECS, LOCAL, MAX_LANES, NETWORK
+
+    opts: list[Option] = []
+    groups: dict[str, int] = {}
+    for host, h in (fleet.get("hosts") or {}).items():
+        if host == NETWORK or not isinstance(h, dict) or host not in models:
+            continue
+        model = models[host]
+        spec = (h.get("models") or {}).get(model) or {}
+        serve = set(spec.get("drains") or [])
+        for d in BALANCED:
+            if d not in serve:
+                continue
+            cap = min(
+                _drain_limit(limits, host, d),
+                MAX_LANES,
+                _enabled_prefix(d, host, disabled),
+            )
+            if cap <= 0:
+                continue
+            pool = DRAIN_SPECS[d].pool
+            pools = spec.get("pools") or {}
+            if spec.get("streams"):
+                group, gcap = f"any@{host}", int(spec["streams"])
+            elif pools.get(pool) == "lanes":
+                group, gcap = "", 0
+            else:
+                default = {"text": 9, "vision": 5, "ocr": 1}.get(pool, 1)
+                raw = pools.get(pool, default if host == LOCAL else 1)
+                group, gcap = f"{pool}@{host}", int(raw)
+            if group:
+                groups[group] = gcap
+            r, _, _ = rates.rate(d, model, now)
+            opts.append(Option(d, host, model, r, cap, group))
+    return opts, groups
+
+
+def finish_hours(lanes: dict, opts: list[Option], queues: dict[str, float]) -> dict:
+    """Projected hours until each queue is empty under `lanes` (inf: owed
+    work and no lane; 0: nothing owed)."""
+    rate_of = {(o.drain, o.host): o.rate for o in opts}
+    out = {}
+    for q, w in queues.items():
+        if w <= 0:
+            out[q] = 0.0
+            continue
+        cap = sum(
+            n * rate_of.get(k, 0.0)
+            for k, n in lanes.items()
+            if n and QUEUE_OF.get(k[0]) == q
+        )
+        out[q] = w / cap if cap > 0 else math.inf
+    return out
+
+
+def allocate(
+    opts: list[Option],
+    groups: dict[str, int],
+    queues: dict[str, float],
+    limits: dict,
+    fixed: dict[tuple[str, str], int],
+) -> dict[tuple[str, str], int]:
+    """Greedy minimax: staff the queue projected to finish LAST on its
+    fastest option that fits every limit, until that queue can take no lane.
+    `fixed` pairs keep their count (and use up the limits)."""
+    lanes = {(o.drain, o.host): 0 for o in opts}
+    for k, n in fixed.items():
+        lanes[k] = n
+    by_key = {(o.drain, o.host): o for o in opts}
+    host_total = {}
+    for (d, h), n in lanes.items():
+        host_total[h] = host_total.get(h, 0) + n
+    group_used = {g: 0 for g in groups}
+    for k, n in lanes.items():
+        o = by_key.get(k)
+        if o and o.group:
+            group_used[o.group] += n
+    total = sum(lanes.values())
+
+    def fits(o: Option) -> bool:
+        k = (o.drain, o.host)
+        if k in fixed or lanes[k] >= o.cap:
+            return False
+        if host_total.get(o.host, 0) >= _host_total(limits, o.host):
+            return False
+        if total >= int(limits.get("total") or 0):
+            return False
+        if o.group and group_used[o.group] >= groups[o.group]:
+            return False
+        return o.rate > 0
+
+    while True:
+        t = finish_hours(lanes, opts, queues)
+        order = sorted((q for q in t if t[q] > 0), key=lambda q: -t[q])
+        if not order:
+            break
+        top = order[0]
+        cands = [o for o in opts if QUEUE_OF[o.drain] == top and fits(o)]
+        if not cands:
+            break  # the last queue cannot be sped up: the makespan is set
+        o = max(cands, key=lambda o: o.rate)
+        lanes[(o.drain, o.host)] += 1
+        host_total[o.host] = host_total.get(o.host, 0) + 1
+        total += 1
+        if o.group:
+            group_used[o.group] += 1
+    return {k: n for k, n in lanes.items() if n}
+
+
+def plan_for(fleet, models, limits, rates, queues, disabled, fixed, now=None) -> Plan:
+    opts, groups = options_for(fleet, models, limits, rates, disabled, now)
+    live = {(o.drain, o.host) for o in opts}
+    lanes = allocate(
+        opts, groups, queues, limits, {k: n for k, n in fixed.items() if k in live}
+    )
+    t = finish_hours(lanes, opts, queues)
+    ms = max(t.values()) if t else 0.0
+    return Plan(dict(models), lanes, t, ms)
+
+
+def current_lanes(fleet: dict) -> dict[tuple[str, str], int]:
+    """Effective balanced lanes now: assigned AND served by the host's model."""
+    from agent.scheduler.fleet import NETWORK, _host_drains
+
+    out = {}
+    hosts = fleet.get("hosts") or {}
+    for d, per in (fleet.get("lanes") or {}).items():
+        if d not in QUEUE_OF:
+            continue
+        for host, n in (per or {}).items():
+            h = hosts.get(host) or {}
+            if not n or host == NETWORK or d not in _host_drains(h):
+                continue
+            if str(h.get("model") or "") not in (h.get("models") or {}):
+                continue
+            out[(d, host)] = int(n)
+    return out
+
+
+def limit_breaches(
+    lanes: dict, fleet: dict, limits: dict, disabled: set[str]
+) -> list[str]:
+    """Where the current lanes exceed the operator's limits."""
+    out = []
+    per_host: dict[str, int] = {}
+    for (d, h), n in lanes.items():
+        per_host[h] = per_host.get(h, 0) + n
+        cap = min(_drain_limit(limits, h, d), _enabled_prefix(d, h, disabled))
+        if n > _drain_limit(limits, h, d):
+            out.append(f"{d}@{h} {n} > limit {_drain_limit(limits, h, d)}")
+        elif n > cap:
+            out.append(f"{d}@{h} {n} > {cap} startable")
+    for h, n in per_host.items():
+        if n > _host_total(limits, h):
+            out.append(f"{h} total {n} > limit {_host_total(limits, h)}")
+    if sum(lanes.values()) > int(limits.get("total") or 0):
+        out.append(f"total {sum(lanes.values())} > limit {limits.get('total')}")
+    return out
+
+
+def model_choices(fleet: dict, swappable: set[str]) -> list[dict[str, str]]:
+    """Every model assignment with at most ONE swap from today's: remote
+    hosts in `swappable` may take any non-secondary catalog model."""
+    from agent.scheduler.fleet import LOCAL, NETWORK
+
+    hosts = fleet.get("hosts") or {}
+    base = {
+        h: str(v.get("model") or "")
+        for h, v in hosts.items()
+        if h != NETWORK and isinstance(v, dict)
+    }
+    out = [dict(base)]
+    for host in sorted(swappable):
+        if host in (LOCAL, NETWORK) or host not in hosts:
+            continue
+        for m, spec in (hosts[host].get("models") or {}).items():
+            if (
+                m != base.get(host)
+                and isinstance(spec, dict)
+                and not spec.get("secondary")
+            ):
+                out.append({**base, host: m})
+    return out
+
+
+def best_plan(
+    fleet, limits, rates, queues, disabled, fixed, swappable, swap_cost_h, now=None
+) -> tuple[Plan, list[Plan]]:
+    """The best plan over every model choice, and every candidate."""
+    base = {
+        h: str(v.get("model") or "")
+        for h, v in (fleet.get("hosts") or {}).items()
+        if isinstance(v, dict) and v.get("models")
+    }
+    cands = []
+    for models in model_choices(fleet, swappable):
+        p = plan_for(fleet, models, limits, rates, queues, disabled, fixed, now)
+        p.swaps = sorted(h for h in models if models[h] != base.get(h))
+        p.score_h = p.makespan_h + swap_cost_h * len(p.swaps)
+        cands.append(p)
+    cands.sort(key=lambda p: (p.score_h, len(p.swaps), sum(p.lanes.values())))
+    return cands[0], cands
+
+
+def _idle_hosts(fleet, models, limits, rates, queues, disabled, now) -> set[str]:
+    """Hosts whose current model serves only queues with nothing owed."""
+    opts, _ = options_for(fleet, models, limits, rates, disabled, now)
+    busy = {o.host for o in opts if queues.get(QUEUE_OF[o.drain], 0) > 0}
+    return {h for h in models if h not in busy}
+
+
+def _servable_queues(fleet, limits, rates, disabled, swappable, now) -> set[str]:
+    """Queues some permitted (host, catalog model) could staff."""
+    out: set[str] = set()
+    for models in model_choices(fleet, set(swappable)):
+        opts, _ = options_for(fleet, models, limits, rates, disabled, now)
+        out |= {QUEUE_OF[o.drain] for o in opts if o.rate > 0}
+    return out
+
+
+def actions_for(plan: Plan, fleet: dict, fixed: dict) -> list[dict]:
+    """Fleet patches that turn today's fleet into `plan`: the swap first,
+    then the counts of every pair the plan's models serve (pairs the model
+    does not serve are left as they are -- inert)."""
+    from agent.scheduler.fleet import NETWORK, _host_drains
+
+    acts = []
+    hosts = fleet.get("hosts") or {}
+    for host in plan.swaps:
+        acts.append(
+            {
+                "op": "set_model",
+                "host": host,
+                "model": plan.models[host],
+                "by": "balancer",
+            }
+        )
+    assigned = fleet.get("lanes") or {}
+    for host, model in plan.models.items():
+        h = hosts.get(host) or {}
+        if host == NETWORK or model not in (h.get("models") or {}):
+            continue
+        served = _host_drains({**h, "model": model})
+        for d in BALANCED:
+            if d not in served or (d, host) in fixed:
+                continue
+            want = plan.lanes.get((d, host), 0)
+            have = int((assigned.get(d) or {}).get(host) or 0)
+            if want != have:
+                acts.append(
+                    {
+                        "op": "assign",
+                        "drain": d,
+                        "host": host,
+                        "n": want,
+                        "by": "balancer",
+                    }
+                )
+    return acts
+
+
+def apply_actions(fleet: dict, acts: list[dict]) -> dict:
+    """The fleet after `acts` (validated by apply_patch, as the controller will)."""
+    from agent.scheduler.fleet import apply_patch
+
+    new = copy.deepcopy(fleet)
+    for a in acts:
+        new, _ = apply_patch(new, a)
+    return new
+
+
+def decide(
+    fleet: dict,
+    raw_queues: dict,
+    rates: RateBook,
+    *,
+    disabled: set[str],
+    last_change: dict,
+    last_swap: dict,
+    swappable: set[str],
+    now=None,
+) -> dict:
+    """One cycle's decision (pure): {decision, actions, current, best, ...}."""
+    now = time.time() if now is None else now
+    cfg = settings(fleet)
+    limits = cfg.get("limits") or {}
+    queues = profile_queues(raw_queues, cfg["profile"])
+    cur = current_lanes(fleet)
+    fixed = {
+        k: n
+        for k, n in cur.items()
+        if now - float(last_change.get(f"{k[0]}|{k[1]}", 0)) < cfg["dwell_s"]
+    }
+    models_now = {
+        h: str(v.get("model") or "")
+        for h, v in (fleet.get("hosts") or {}).items()
+        if isinstance(v, dict) and v.get("models")
+    }
+    # A host whose model has nothing left to do is free to swap at once: the
+    # swap dwell guards against thrash, not against leaving a host idle (the
+    # box OCRs three papers, then goes back to translating).
+    idle = _idle_hosts(fleet, models_now, limits, rates, queues, disabled, now)
+    may_swap = {
+        h
+        for h in swappable
+        if h in idle or now - float(last_swap.get(h, 0)) >= cfg["swap_dwell_s"]
+    }
+    # Work NO permitted (host, model) can serve does not count: one queue the
+    # limits shut out would make every plan "never" and freeze the balancer.
+    servable = _servable_queues(fleet, limits, rates, disabled, swappable, now)
+    unservable = {q: w for q, w in queues.items() if w > 0 and q not in servable}
+    queues = {q: w for q, w in queues.items() if q in servable}
+    opts, _ = options_for(fleet, models_now, limits, rates, disabled, now)
+    cur_t = finish_hours(cur, opts, queues)
+    cur_ms = max(cur_t.values()) if cur_t else 0.0
+    best, cands = best_plan(
+        fleet, limits, rates, queues, disabled, fixed, may_swap, cfg["swap_cost_h"], now
+    )
+    breaches = limit_breaches(cur, fleet, limits, disabled)
+    gain = cur_ms - best.score_h
+    need = (
+        max(cfg["min_gain_h"], cfg["min_gain_frac"] * cur_ms)
+        if math.isfinite(cur_ms)
+        else 0.0
+    )
+    if breaches:
+        why = "act: current lanes break the limits (" + "; ".join(breaches) + ")"
+    elif math.isinf(cur_ms) and math.isfinite(best.score_h):
+        starved = [q for q, t in cur_t.items() if math.isinf(t)]
+        why = f"act: owed work with no lane ({', '.join(starved)})"
+    elif math.isfinite(gain) and gain >= need and gain > 0:
+        why = f"act: projected makespan {cur_ms:.1f} h -> {best.makespan_h:.1f} h"
+    else:
+        why = (
+            f"hold: best plan gains {gain:.1f} h, under the bar {need:.1f} h"
+            if math.isfinite(gain)
+            else "hold: no plan finishes the owed work"
+        )
+    acts = actions_for(best, fleet, fixed) if why.startswith("act") else []
+    if why.startswith("act") and not acts:
+        why = "hold: nothing to change (" + why[5:] + ")"
+    return {
+        "decision": why,
+        "actions": acts,
+        "profile": cfg["profile"],
+        "queues": queues,
+        "current": {
+            "lanes": _keyed(cur),
+            "finish_h": _fin(cur_t),
+            "makespan_h": _f(cur_ms),
+        },
+        "best": {
+            "models": best.models,
+            "swaps": best.swaps,
+            "lanes": _keyed(best.lanes),
+            "finish_h": _fin(best.finish_h),
+            "makespan_h": _f(best.makespan_h),
+        },
+        "held": sorted(f"{d}@{h}" for d, h in fixed),
+        "unservable": unservable,
+        "idle_hosts": sorted(idle),
+        "candidates": [
+            {
+                "models": {h: m for h, m in p.models.items() if h in p.swaps},
+                "makespan_h": _f(p.makespan_h),
+            }
+            for p in cands[:4]
+        ],
+    }
+
+
+def _f(x: float):
+    return None if math.isinf(x) else round(x, 2)
+
+
+def _fin(t: dict) -> dict:
+    return {q: _f(v) for q, v in t.items()}
+
+
+def _keyed(lanes: dict) -> dict:
+    return {f"{d}@{h}": n for (d, h), n in sorted(lanes.items())}
+
+
+# ── the in-mission loop ────────────────────────────────────────────────
+
+
+class Balancer:
+    """Owned by the FleetSupervisor: one cycle every `period_s` while the
+    fleet's balancer is enabled; rates fed from the pool's work samples."""
+
+    def __init__(self, supervisor) -> None:
+        self.sup = supervisor
+        self.pool = supervisor.pool
+        self.effects = supervisor.effects
+        self._next = 0.0
+        self._loaded = False
+        self.rates = RateBook()
+        self.last_change: dict[str, float] = {}
+        self.last_swap: dict[str, float] = {}
+        self._seen_lanes: dict[str, int] = {}
+        self._seen_models: dict[str, str] = {}
+        self._last_save = 0.0
+
+    def _root(self) -> str:
+        return str(getattr(self.effects, "working_directory", "") or "")
+
+    def _load(self) -> None:
+        self._loaded = True
+        try:
+            with open(os.path.join(self._root(), BALANCER_STATE)) as fh:
+                st = json.load(fh)
+        except (OSError, json.JSONDecodeError):
+            return
+        self.rates = RateBook(st.get("rates"))
+        self.last_change = dict(st.get("last_change") or {})
+        self.last_swap = dict(st.get("last_swap") or {})
+
+    def _save(self) -> None:
+        self._last_save = time.time()
+        st = {
+            "rates": self.rates.state(),
+            "last_change": self.last_change,
+            "last_swap": self.last_swap,
+        }
+        path = os.path.join(self._root(), BALANCER_STATE)
+        tmp = path + ".tmp"
+        try:
+            with open(tmp, "w") as fh:
+                json.dump(st, fh, indent=1)
+            os.replace(tmp, path)
+        except OSError:
+            logger.exception("balancer: could not save its state")
+
+    def _log(self, row: dict) -> None:
+        try:
+            with open(os.path.join(self._root(), BALANCER_LOG), "a") as fh:
+                fh.write(json.dumps(row, default=str) + "\n")
+        except OSError:
+            logger.exception("balancer: could not write its log")
+
+    def ingest(self) -> int:
+        """Feed the pool's finished rounds into the rate book."""
+        from agent.scheduler.fleet import DRAIN_SPECS
+
+        drain_of = {s.flow: d for d, s in DRAIN_SPECS.items()}
+        take = getattr(self.pool, "take_work_samples", None)
+        samples = take() if take is not None else []
+        hosts = (getattr(self.effects, "_fleet", None) or {}).get("hosts") or {}
+        for s in samples:
+            d = drain_of.get(s.flow)
+            if d not in QUEUE_OF:
+                continue
+            model = s.model or str((hosts.get(s.host) or {}).get("model") or "")
+            if model:
+                self.rates.add(d, model, s.units, s.seconds, s.at)
+        return len(samples)
+
+    def _note_outside_changes(self, fleet: dict, now: float) -> None:
+        """A (drain, host) count or a host model that changed since the last
+        cycle -- by the operator or by us -- starts its dwell now."""
+        lanes = {
+            f"{d}|{h}": int(n or 0)
+            for d, per in (fleet.get("lanes") or {}).items()
+            for h, n in (per or {}).items()
+        }
+        models = {
+            h: str(v.get("model") or "")
+            for h, v in (fleet.get("hosts") or {}).items()
+            if isinstance(v, dict)
+        }
+        if self._seen_lanes:
+            for k in set(lanes) | set(self._seen_lanes):
+                if lanes.get(k, 0) != self._seen_lanes.get(k, 0):
+                    self.last_change[k] = now
+        if self._seen_models:
+            for h, m in models.items():
+                if self._seen_models.get(h) not in (None, m):
+                    self.last_swap[h] = now
+        self._seen_lanes, self._seen_models = lanes, models
+
+    def _swappable(self, fleet: dict) -> set[str]:
+        """Remote hosts the balancer may swap: catalogued, serving their
+        declared model, not idled by the supervisor, not mid-swap."""
+        from agent.scheduler.fleet import LOCAL, NETWORK
+
+        idled = set(getattr(self.sup, "_idled", set()) or set())
+        pending = set(getattr(self.effects, "_fleet_swaps", None) or set())
+        return {
+            h
+            for h, v in (fleet.get("hosts") or {}).items()
+            if h not in (LOCAL, NETWORK)
+            and isinstance(v, dict)
+            and v.get("models")
+            and h not in idled
+            and h not in pending
+        }
+
+    async def cycle(self, *, force: bool = False) -> Optional[dict]:
+        if not self._loaded:
+            self._load()
+        fresh = self.ingest()
+        fleet = getattr(self.effects, "_fleet", None) or {}
+        cfg = settings(fleet)
+        now = time.time()
+        self._note_outside_changes(fleet, now)
+        if not cfg.get("enabled") and not force:
+            if fresh and now - self._last_save > 300:  # keep learning rates
+                self._save()
+            return None
+        if now < self._next and not force:
+            return None
+        self._next = now + float(cfg["period_s"])
+        from agent.scheduler.worker_pool import _disabled_lanes
+
+        try:
+            raw = await measure_queues(self.effects)
+        except Exception as e:  # noqa: BLE001 -- never act on queues it could not read
+            logger.exception("balancer: queues unreadable -- holding")
+            self._log({"at": now, "decision": f"hold: queues unreadable ({e})"[:200]})
+            return None
+        row = decide(
+            fleet,
+            raw,
+            self.rates,
+            disabled=set(_disabled_lanes()),
+            last_change=self.last_change,
+            last_swap=self.last_swap,
+            swappable=self._swappable(fleet),
+            now=now,
+        )
+        row["at"] = now
+        row["rates"] = {
+            k: dict(
+                zip(("rate", "source", "hours"), self.rates.rate(*k.split("|"), now))
+            )
+            for k in sorted(
+                {f"{o}|{m}" for o, m in self.rates.priors} | set(self.rates.obs)
+            )
+        }
+        row["raw_queues"] = raw
+        acts = row["actions"]
+        if acts and cfg.get("enabled"):
+            await self._act(acts, now)
+            try:  # our own change is not an "outside" change next cycle
+                after = apply_actions(fleet, acts)
+                self._seen_lanes = {}
+                self._note_outside_changes(after, now)
+            except Exception:  # noqa: BLE001 -- the controller validates again
+                logger.exception("balancer: could not pre-apply its own actions")
+        self._log(row)
+        self._save()
+        logger.info(
+            "⚖️  balancer [%s]: %s%s",
+            cfg["profile"],
+            row["decision"],
+            f" -- {len(acts)} change(s)" if acts else "",
+        )
+        return row
+
+    async def _act(self, acts: list[dict], now: float) -> None:
+        from agent.persistence.models import Event
+
+        push = getattr(self.effects, "push_event", None)
+        for a in acts:
+            if a["op"] == "set_model":
+                self.last_swap[a["host"]] = now
+            else:
+                self.last_change[f"{a['drain']}|{a['host']}"] = now
+            if push is not None:
+                await push(Event(type="fleet", payload=a))
+        logger.info("⚖️  balancer: %s", "; ".join(_say(a) for a in acts))
+
+
+def _say(a: dict) -> str:
+    if a["op"] == "set_model":
+        return f"swap {a['host']} -> {a['model']}"
+    return f"{a['drain']}@{a['host']} = {a['n']}"
+
+
+def explain(
+    fleet: dict,
+    raw: dict,
+    rates: RateBook,
+    *,
+    disabled: set[str] = frozenset(),
+    profile: str = "",
+) -> dict:
+    """An offline decision for `tools/fleet.py balance` (no dwell, every
+    catalogued remote host swappable)."""
+    f = copy.deepcopy(fleet)
+    if profile:
+        f.setdefault("balancer", {})["profile"] = profile
+    from agent.scheduler.fleet import LOCAL, NETWORK
+
+    swappable = {
+        h
+        for h, v in (f.get("hosts") or {}).items()
+        if h not in (LOCAL, NETWORK) and isinstance(v, dict) and v.get("models")
+    }
+    return decide(
+        f,
+        raw,
+        rates,
+        disabled=set(disabled),
+        last_change={},
+        last_swap={},
+        swappable=swappable,
+    )
+
+
+__all__ = [
+    "BALANCED",
+    "Balancer",
+    "PRIORS",
+    "PROFILES",
+    "QUEUE_OF",
+    "RateBook",
+    "allocate",
+    "best_plan",
+    "current_lanes",
+    "decide",
+    "explain",
+    "finish_hours",
+    "limit_breaches",
+    "measure_queues",
+    "options_for",
+    "settings",
+    "validate_balancer",
+]
