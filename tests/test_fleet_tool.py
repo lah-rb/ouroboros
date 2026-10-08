@@ -93,3 +93,29 @@ def test_a_legacy_mission_is_never_touched_by_the_sync(tmp_path, monkeypatch):
     monkeypatch.setattr(T, "box_active", lambda endpoint=T.BOX: "anything")
     T.sync_fleet_models()
     assert path.read_text() == before
+
+
+def test_the_transition_writes_the_union_and_assignments_while_stopped(
+    tmp_path, monkeypatch
+):
+    path = _mission(tmp_path)
+    m = json.loads(path.read_text())
+    m["config"]["llmvp_domains"] = _domains("qwen3-next-80b-a3", "ocr")
+    path.write_text(json.dumps(m))
+    monkeypatch.setattr(T, "WORKDIR", str(tmp_path))
+    monkeypatch.setattr(T, "loop_pids", lambda: [])
+    monkeypatch.setattr(
+        FT,
+        "live_models",
+        lambda: {"mac": "muse-glimmer-30b-mac", "box": "gemma-4-12b-3060"},
+    )
+    T.write_fleet(union=True, assign=["figtext:mac:1"])
+    fleet = json.loads(path.read_text())["config"]["fleet"]
+    assert fleet["lanes"]["figtext"] == {"local": 3, "mac": 1}
+    names = {ln.name for ln in F.desired_lanes(fleet, local_endpoint="x").lanes}
+    assert {"figtext_mac1", "table_triage_r1", "translate_r1", "repack_r1"} <= names
+    T.write_fleet(union=False, assign=["figtext:mac:0"])
+    fleet = json.loads(path.read_text())["config"]["fleet"]
+    assert "figtext_mac1" not in {
+        ln.name for ln in F.desired_lanes(fleet, local_endpoint="x").lanes
+    }

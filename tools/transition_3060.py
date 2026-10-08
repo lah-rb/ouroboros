@@ -190,6 +190,31 @@ def mac_role_env() -> dict:
     return mac_role_env_for(active)
 
 
+def write_fleet(*, union: bool, assign: list[str]) -> None:
+    """While STOPPED: write the union fleet (union=True) and/or set
+    assignments `drain:host:n` in the mission's fleet block."""
+    import tools.fleet as fleet_tool
+
+    path = os.path.join(WORKDIR, ".agent", "mission.json")
+    with open(path, encoding="utf-8") as fh:
+        cfg = json.load(fh).get("config") or {}
+    if union:
+        fleet = fleet_tool.union_fleet(
+            cfg.get("llmvp_domains") or {}, fleet_tool.live_models()
+        )
+    else:
+        fleet = cfg.get("fleet") or {}
+        if not fleet:
+            raise RuntimeError(
+                "--assign needs a mission in fleet mode (or --fleet-union)"
+            )
+    for spec in assign:
+        drain, host, n = spec.split(":")
+        fleet.setdefault("lanes", {}).setdefault(drain, {})[host] = int(n)
+    fleet_tool._write(WORKDIR, fleet)
+    log(f"fleet written ({'union' if union else 'updated'}; assign {assign or '-'})")
+
+
 def sync_fleet_models() -> None:
     """FLEET MODE (symmetric lanes P2): record each host's LOADED model in the
     mission's fleet block, which decides the lanes (assignment x the model's
@@ -623,6 +648,20 @@ def main() -> int:
         help="wait until these papers have a verdict (or are parked) before switching",
     )
     ap.add_argument(
+        "--fleet-union",
+        action="store_true",
+        help="switch the mission to FLEET mode while it is stopped: write the union "
+        "fleet (tools/fleet.py derive --union) before the swaps",
+    )
+    ap.add_argument(
+        "--assign",
+        action="append",
+        default=[],
+        metavar="DRAIN:HOST:N",
+        help="with --fleet-union (or a mission already in fleet mode): set one "
+        "assignment, e.g. figtext:mac:1 (repeatable)",
+    )
+    ap.add_argument(
         "--quiet-local",
         action="store_true",
         help="run no lane on this machine's GPUs (free them for a test)",
@@ -639,6 +678,8 @@ def main() -> int:
     if a.wait_reviewed:
         wait_reviewed(a.wait_reviewed)
     stop_mission()
+    if a.fleet_union or a.assign:
+        write_fleet(union=a.fleet_union, assign=a.assign)
     if a.triage_pass and a.profile == "ocr":
         triage_pass(a.triage_pass)
     if not swap_box(target["model"]):
