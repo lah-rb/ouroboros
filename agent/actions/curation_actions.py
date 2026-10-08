@@ -1782,6 +1782,30 @@ class _CurateTransportFault(Exception):
     """Server/transport failure — decline the round, book NOTHING."""
 
 
+#: consecutive faulted windows that read as an outage rather than a window
+_PACK_FAULT_RUN = 3
+
+#: FAULT BACKOFF (2026-10-07). A paper whose round ended in a transport fault
+#: is not re-selected for a while: pack-only work sorts first in its tier, so
+#: without this a paper that faults every round holds a lane forever (the
+#: 2026-09-06 lane sink, again on 2026-10-07 with four papers). Doubles per
+#: fault in this process: 20 min, 40, 80, ... capped at 4 h.
+_CURATE_FAULT_BACKOFF: dict[str, tuple[float, int]] = {}
+_FAULT_BACKOFF_S, _FAULT_BACKOFF_MAX_S = 20 * 60, 4 * 3600
+
+
+def _note_transport_fault(key: str) -> float:
+    n = _CURATE_FAULT_BACKOFF.get(key, (0.0, 0))[1] + 1
+    wait = min(_FAULT_BACKOFF_S * 2 ** (n - 1), _FAULT_BACKOFF_MAX_S)
+    _CURATE_FAULT_BACKOFF[key] = (time.monotonic() + wait, n)
+    return wait
+
+
+def _in_fault_backoff(key: str) -> bool:
+    until = _CURATE_FAULT_BACKOFF.get(key)
+    return bool(until) and time.monotonic() < until[0]
+
+
 def _curate_drain_budget() -> int:
     raw = os.environ.get("OUROBOROS_CURATE_PAPERS", "").strip()
     try:
@@ -2041,7 +2065,12 @@ async def select_curate_paper(
     )
     lane_seat = _lane_seat_tokens(effects)
     for key, rec in databank.items():
-        if key in _CURATE_CLAIMS or _recently_booked(key) or key in _CURATE_SKIP:
+        if (
+            key in _CURATE_CLAIMS
+            or _recently_booked(key)
+            or key in _CURATE_SKIP
+            or _in_fault_backoff(key)
+        ):
             continue
         if not _curation_pending(rec):
             continue
@@ -2839,6 +2868,8 @@ async def _pack_windowed(
     repairs_all: list[dict] = []
     last_gates: dict = {"passed": False, "feedback": ""}
     resumed = False
+    faulted: list[int] = []
+    last_fault: Exception | None = None
     for w in windows:
         w_sha = hashlib.sha256(w.text.encode("utf-8")).hexdigest()[:16]
         prev = (resume or {}).get(w.index)
@@ -2887,9 +2918,40 @@ async def _pack_windowed(
         # Absent on the first window (and so on every single-window paper),
         # which keeps that prompt byte-identical to the pre-windowing one.
         prior_keys = sorted({k for pk in passed_packs for k in pk})
-        data, gates, w_attempts, repairs = await _pack_one_window(
-            effects, w, len(windows), registry, aliases, prior_keys
-        )
+        try:
+            data, gates, w_attempts, repairs = await _pack_one_window(
+                effects, w, len(windows), registry, aliases, prior_keys
+            )
+        except _CurateTransportFault as e:
+            # ONE WINDOW'S FAULT COSTS THAT WINDOW (2026-09-06 and 2026-10-07:
+            # an empty or looping window aborted the whole pack, the round
+            # declined unbooked, and pack-only-first re-selected the same paper
+            # -- lanes cycled on four such papers and reviews fell from ~10/h
+            # to ~1/h). The window is recorded unpassed, so the missed-window
+            # repair owes it. A seat refusal is deterministic (re-raised for
+            # routing); a run of faults is an outage, not a window (re-raised,
+            # nothing booked); so is a pack whose every window faulted.
+            if _is_oversize_fault(str(e)):
+                raise
+            faulted.append(w.index)
+            last_fault = e
+            if len(faulted) >= _PACK_FAULT_RUN and faulted[-_PACK_FAULT_RUN:] == list(
+                range(w.index - _PACK_FAULT_RUN + 1, w.index + 1)
+            ):
+                raise
+            outcomes.append(
+                {
+                    "window": w.index,
+                    "tokens": w.tokens,
+                    "sections": w.section_count,
+                    "oversize": w.oversize,
+                    "passed": False,
+                    "attempts": 1,
+                    "faulted": str(e)[:200],
+                    "feedback": f"transport fault: {str(e)[:200]}",
+                }
+            )
+            continue  # never handed to on_window: a resume re-runs it
         attempts += w_attempts
         last_gates = gates
         g = gates.get("grounding") or {}
@@ -2926,6 +2988,10 @@ async def _pack_windowed(
             )
 
     skipped = sum(1 for o in outcomes if o.get("skipped"))
+    if faulted and not passed_packs and last_fault is not None:
+        # nothing passed and transport had a hand in it: not a verdict on the
+        # paper -- decline unbooked (the drain's fault backoff spaces retries)
+        raise last_fault
     if not passed_packs:
         return {
             "status": "pack_failed",
@@ -2969,6 +3035,7 @@ async def _pack_windowed(
                 "parse_attempts": attempts,
                 "windows": len(windows),
                 "windows_passed": len(passed_packs) + skipped,
+                "windows_faulted": len(faulted),
                 "windows_skipped": skipped,
                 "window_outcomes": outcomes,
             },
@@ -2987,6 +3054,7 @@ async def _pack_windowed(
             "parse_attempts": attempts,
             "windows": len(windows),
             "windows_passed": len(passed_packs) + skipped,
+            "windows_faulted": len(faulted),
             "windows_skipped": skipped,
             "window_conflicts": report.conflicts[:25],
             "shape_repairs": repairs_all[:25],
@@ -3137,7 +3205,13 @@ async def action_curate_drain_batch(step_input):
                             )
                         _CURATE_DOC_CACHE.pop(key, None)
                         continue
-                logger.warning("curate drain transport fault on %s: %s", key, e)
+                # a counted degenerate fault is bounded by its own strikes
+                # (above); only an uncounted fault needs the backoff
+                wait = 0 if _is_degenerate_fault(str(e)) else _note_transport_fault(key)
+                logger.warning(
+                    "curate drain transport fault on %s: %s (not re-selected for %d min)",
+                    key, e, wait // 60,
+                )  # fmt: skip
                 return _summary_out(outcomes, f"transport fault ({str(e)[:120]})")
             except Exception:  # noqa: BLE001 — code faults must not burn papers
                 logger.exception(
@@ -3213,6 +3287,7 @@ async def _select_repack_paper(effects, databank: dict) -> str:
             or key in _REPACK_DECLINED
             or key in _CURATE_SKIP
             or _recently_booked(key)
+            or _in_fault_backoff(key)
             or not _repack_pending(rec)
             or _repack_declined_before(declines, key, rec, model)
         ):
@@ -3363,6 +3438,7 @@ async def _select_window_repair(effects, databank: dict) -> str:
             or key in _WINDOW_REPAIR_DECLINED
             or key in _CURATE_SKIP
             or _recently_booked(key)
+            or _in_fault_backoff(key)
         ):
             continue
         owed = missed_windows_owed(rec)
@@ -3621,6 +3697,7 @@ async def _window_repair_round(effects, databank: dict, _out):
             return _out(
                 [{"paper_key": key, "outcome": f"declined: engine: {str(e)[:160]}"}]
             )
+        _note_transport_fault(key)
         logger.warning("window repair transport fault on %s: %s", key, e)
         return _out([], f"transport fault ({str(e)[:120]})")
     except Exception:  # noqa: BLE001 -- code faults must not touch the pack
@@ -3714,6 +3791,7 @@ async def _repack_drain_batch(step_input):
         except _CurateTransportFault as e:
             if _is_oversize_fault(str(e)) or _is_degenerate_fault(str(e)):
                 return _out([_decline_repack(key, f"engine: {str(e)[:160]}")])
+            _note_transport_fault(key)
             logger.warning("repack drain transport fault on %s: %s", key, e)
             return _out([], f"transport fault ({str(e)[:120]})")
         except Exception:  # noqa: BLE001 -- code faults must not burn papers

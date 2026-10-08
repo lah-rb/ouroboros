@@ -196,3 +196,14 @@ def _forget_the_last_reported_window():
     cf._last_window = None
     yield
     cf._last_window = None
+
+
+@pytest.fixture(autouse=True)
+def _reset_curate_fault_backoff():
+    """The curate drain's fault backoff is process state: a key one test
+    faults must not stay backed off for the next test."""
+    from agent.actions import curation_actions as ca
+
+    ca._CURATE_FAULT_BACKOFF.clear()
+    yield
+    ca._CURATE_FAULT_BACKOFF.clear()

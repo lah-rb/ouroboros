@@ -157,9 +157,14 @@ async def test_a_non_degenerate_transport_fault_is_not_counted():
     fx = _Disconnect(
         files=_files([_rec("p3", review_status="accepted", pack_status="needs_repack")])
     )
-    for _ in range(4):
+    out = await action_curate_drain_batch(_si(fx))
+    assert "transport fault" in str(out.observations)
+    # not counted as degenerate, but backed off (2026-10-07): the next rounds
+    # pass over it instead of re-running it at the head of the tier
+    assert C._in_fault_backoff("p3")
+    for _ in range(3):
         out = await action_curate_drain_batch(_si(fx))
-        assert "transport fault" in str(out.observations)
+        assert "transport fault" not in str(out.observations)
     db = await read_databank(fx)
     assert db["p3"]["pack_status"] == "needs_repack"
     assert C._CURATE_DEGENERATE_FAULTS == {}

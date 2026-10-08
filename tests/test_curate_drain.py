@@ -61,9 +61,12 @@ def _rec(key: str, **extra) -> dict:
 
 
 def _clear_state():
+    from agent.actions.curation_actions import _CURATE_FAULT_BACKOFF
+
     _CURATE_CLAIMS.clear()
     _CURATE_DOC_CACHE.clear()
     _CURATE_BOOKED.clear()
+    _CURATE_FAULT_BACKOFF.clear()
 
 
 # ── Budget derivation ────────────────────────────────────────────────
