@@ -88,7 +88,10 @@ def _lane_seats(effects) -> int:
 # Language-code → name for the prompt's source hint. Codes the corpus has
 # actually produced (the extraction-side stopword vote + catalog metadata);
 # an unknown code passes through verbatim — a code beats "cyrillic"-by-bug.
+# The page-one triage judge answers with a NAME and books the code through
+# this table too (preocr_triage.language_code), so it is the one list.
 _LANGUAGE_NAMES = {
+    "en": "English",
     "es": "Spanish",
     "fr": "French",
     "pt": "Portuguese",
@@ -98,6 +101,31 @@ _LANGUAGE_NAMES = {
     "ja": "Japanese",
     "zh": "Chinese",
     "ko": "Korean",
+    "el": "Greek",
+    "pl": "Polish",
+    "cs": "Czech",
+    "sk": "Slovak",
+    "uk": "Ukrainian",
+    "bg": "Bulgarian",
+    "sr": "Serbian",
+    "hr": "Croatian",
+    "ro": "Romanian",
+    "hu": "Hungarian",
+    "nl": "Dutch",
+    "sv": "Swedish",
+    "no": "Norwegian",
+    "da": "Danish",
+    "fi": "Finnish",
+    "ca": "Catalan",
+    "tr": "Turkish",
+    "id": "Indonesian",
+    "ms": "Malay",
+    "vi": "Vietnamese",
+    "th": "Thai",
+    "ar": "Arabic",
+    "fa": "Persian",
+    "he": "Hebrew",
+    "hi": "Hindi",
 }
 
 #: 0.98 -> 0.95 (operator ruling 2026-10-03). Of 18 accepted papers booked
@@ -1077,7 +1105,13 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
         # Latin-script Spanish/French/German paper was prompted "source
         # script: cyrillic". Language first; a real non-Latin script
         # second (only when actually present); the honest unknown last.
-        lang = str(rec.get("language") or "").strip().lower()
+        # The page-one judge's read (it saw the page) beats catalog metadata,
+        # which says "en" for many a Greek or Portuguese thesis.
+        from agent.actions.extraction_actions import page_judged_language
+
+        lang = (
+            page_judged_language(rec) or str(rec.get("language") or "").strip().lower()
+        )
         profile = rec.get("script_profile") or {}
         if lang and lang != "en":
             hint = _LANGUAGE_NAMES.get(lang, lang)

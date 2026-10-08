@@ -638,6 +638,19 @@ def acquisition_is_truncated(record: dict, pdf_pages: int) -> bool:
     return pdf_pages <= expected * _TRUNCATED_FRACTION
 
 
+def page_judged_language(rec: dict) -> str:
+    """The non-English language the page-one triage judge read on this
+    paper's first page (`page_language`, an ISO code), or "".
+
+    The OCR gate cannot see a language: a Greek thesis whose references and
+    formulas verify against the text layer passes it as `extracted`
+    (doi_10.12681_eadd_49863, 2026-10-08), and the Latin stopword vote reads
+    Latin words only. The judge saw the page, so its read routes the paper
+    to translation like the vote does (operator, 2026-10-08)."""
+    lang = str(rec.get("page_language") or "").strip().lower()
+    return "" if lang in ("", "en", "unclear") else lang
+
+
 def _translation_pending(record: dict) -> bool:
     """A record the TRANSLATION drain owes work to: an ACCEPTED lingual
     paper with a markdown on disk to translate.
@@ -1107,13 +1120,20 @@ async def _book_segment_round(
         latin_lingual = (
             latin_lang not in ("", "en") and latin_conf >= LINGUAL_LATIN_MIN_CONF
         )
-        ok = ok and not latin_lingual
-        lingual = latin_lingual or (
-            not ok
-            and agg["verified_pages"] > 0
-            and agg["max_repeat_words"] <= MAX_REPEAT_WORDS
-            and agg["numeric_match_rate"] >= MIN_NUMERIC_RATE
-            and profile["nonlatin"] >= LINGUAL_NONLATIN_MIN
+        # The page-one judge's read: a clean volume it read as non-English
+        # is translation work too (page_judged_language).
+        page_lang = page_judged_language(rec) if ok and not latin_lingual else ""
+        ok = ok and not latin_lingual and not page_lang
+        lingual = (
+            latin_lingual
+            or bool(page_lang)
+            or (
+                not ok
+                and agg["verified_pages"] > 0
+                and agg["max_repeat_words"] <= MAX_REPEAT_WORDS
+                and agg["numeric_match_rate"] >= MIN_NUMERIC_RATE
+                and profile["nonlatin"] >= LINGUAL_NONLATIN_MIN
+            )
         )
         rec["md_path"] = os.path.join("databank", "markdown", f"{key}.md")
         rec["figure_count"] = figures
@@ -1139,7 +1159,8 @@ async def _book_segment_round(
                 rec["extraction_quality"]["unverified_text_layer"] = True
             if table_dominant:
                 rec["extraction_quality"]["table_dominant"] = True
-        elif agg["verified_pages"] <= 0:
+        elif agg["verified_pages"] <= 0 and not (latin_lingual or page_lang):
+            # (a clean volume routed by a language read is translation work)
             rec["extraction_status"] = "extract_unverified"
             rec["failure_reason"] = (
                 "extraction (book): no verifiable text layer across "
@@ -1155,7 +1176,11 @@ async def _book_segment_round(
                 + (
                     f"Latin-script {latin_lang} volume ({latin_conf:.2f} vote); "
                     if latin_lingual
-                    else f"{int(100 * profile['nonlatin'])}% non-Latin volume; "
+                    else (
+                        f"{page_lang} volume by its page-one read; "
+                        if page_lang
+                        else f"{int(100 * profile['nonlatin'])}% non-Latin volume; "
+                    )
                 )
                 + "queued for translation"
             )
@@ -1869,7 +1894,13 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
         latin_lingual = (
             latin_lang not in ("", "en") and latin_conf >= LINGUAL_LATIN_MIN_CONF
         )
-        ok = ok and not latin_lingual
+        # The page-one judge's read: a clean paper it read as non-English is
+        # translation work too (page_judged_language).
+        page_lang = page_judged_language(rec) if ok and not latin_lingual else ""
+        # Otherwise CLEAN and routed by a language read: an unverified-but-
+        # clean scan among them is translation work, never extract_unverified.
+        language_routed = latin_lingual or bool(page_lang)
+        ok = ok and not language_routed
         if ok:
             rec["extraction_status"] = "extracted"
             rec["md_path"] = os.path.join("databank", rep["md_path"])
@@ -1910,17 +1941,21 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
             # extraction is CLEAN (verified pages, no loop, numerics anchor
             # holds) and only the English-prose span metric failed on a
             # substantially non-Latin document.
-            lingual = latin_lingual or (
-                bool(rep)
-                and not rep.get("error")
-                and not oversize
-                and not truncated
-                and rep.get("verified_pages", 0) > 0
-                and rep.get("max_repeat_words", 0) <= MAX_REPEAT_WORDS
-                and rep.get("numeric_match_rate", 0) >= MIN_NUMERIC_RATE
-                and rep.get("span_pass_rate", 0) < MIN_SPAN_RATE
-                and script_nonlatin_frac(rep.get("script_profile"))
-                >= LINGUAL_NONLATIN_MIN
+            lingual = (
+                latin_lingual
+                or bool(page_lang)
+                or (
+                    bool(rep)
+                    and not rep.get("error")
+                    and not oversize
+                    and not truncated
+                    and rep.get("verified_pages", 0) > 0
+                    and rep.get("max_repeat_words", 0) <= MAX_REPEAT_WORDS
+                    and rep.get("numeric_match_rate", 0) >= MIN_NUMERIC_RATE
+                    and rep.get("span_pass_rate", 0) < MIN_SPAN_RATE
+                    and script_nonlatin_frac(rep.get("script_profile"))
+                    >= LINGUAL_NONLATIN_MIN
+                )
             )
             if rep and rep.get("error"):
                 reason = rep["error"]
@@ -1938,7 +1973,7 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
                     f"{rec.get('last_page')}); the extraction is faithful to a "
                     "fragment"
                 )
-            elif rep and rep.get("verified_pages", 0) <= 0:
+            elif rep and rep.get("verified_pages", 0) <= 0 and not language_routed:
                 reason = (
                     f"no verifiable text layer ({rep.get('pages', 0)} page(s), "
                     f"0 verified) — rates are vacuous, not earned"
@@ -1961,9 +1996,13 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
                         f"({latin_conf:.2f} vote); "
                         if latin_lingual
                         else (
-                            "document whose span metric is English-prose on a "
-                            f"{int(100 * script_nonlatin_frac(rep.get('script_profile')))}% "
-                            "non-Latin volume; "
+                            f"{page_lang} document by its page-one read; "
+                            if page_lang
+                            else (
+                                "document whose span metric is English-prose on a "
+                                f"{int(100 * script_nonlatin_frac(rep.get('script_profile')))}% "
+                                "non-Latin volume; "
+                            )
                         )
                     )
                     + "queued for translation"
@@ -2024,7 +2063,9 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
             # admitting it would put unvetted text in the corpus. It is
             # preserved, distinguishable, and queued for the spot check that
             # tools/extract_triage.py exists to serve.
-            unverifiable = bool(rep) and rep.get("verified_pages", 0) <= 0
+            unverifiable = (
+                bool(rep) and rep.get("verified_pages", 0) <= 0 and not language_routed
+            )
             toolchain_fault = bool(rep) and is_toolchain_fault(rep.get("error", ""))
             if toolchain_fault:
                 # FIRST IN THE CHAIN, and that placement is the point. Every

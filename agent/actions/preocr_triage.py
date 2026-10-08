@@ -386,13 +386,16 @@ FIT yes: plausibly on topic.
 FIT no: clearly about something else -- another field, or a subject none of the charter's techniques, materials or foundations touch.
 FIT unclear: you cannot tell from this page.
 
-Answer in exactly four lines:
+Also name the LANGUAGE the paper is written in: the language of its title and body text, not of a second-language abstract, a bilingual journal header or quoted titles.
+
+Answer in exactly five lines:
 FIT: yes | no | unclear
 TYPE: research | review | unclear
 TECHNIQUE: raman | ftir | libs | xrd | reflectance | xrf | other | none
+LANGUAGE: one English word, e.g. english, spanish, greek, chinese
 REASON: one sentence"""
 
-#: The verdict is four short lines; a model that THINKS first in the vision
+#: The verdict is five short lines; a model that THINKS first in the vision
 #: path (gemma: the dial is a prefill there is no vision equivalent of) needs
 #: room for its thought channel -- set it per run.
 _VL_MAX_TOKENS = int(os.environ.get("OUROBOROS_TRIAGE_VL_MAX_TOKENS", "300"))
@@ -404,17 +407,28 @@ _VL_MAX_IMAGE_BYTES = 24 * 1024 * 1024
 #: (their schemas declare msg_content "\n" as a marker; 2026-10-05), so
 #: "FIT: yesTYPE: research…" must parse like four lines.
 _VL_FIELD = re.compile(
-    r"(FIT|TYPE|TECHNIQUE|REASON)[*_`\s]*:\s*(.*?)"
-    r"(?=[*_`\-\s]*(?:FIT|TYPE|TECHNIQUE|REASON)[*_`\s]*:|\Z)",
+    r"(FIT|TYPE|TECHNIQUE|LANGUAGE|REASON)[*_`\s]*:\s*(.*?)"
+    r"(?=[*_`\-\s]*(?:FIT|TYPE|TECHNIQUE|LANGUAGE|REASON)[*_`\s]*:|\Z)",
     re.S,
 )  # keys are UPPER CASE (the prompt's); no \b -- "yesTYPE:" has none
 _VL_VALID = {"fit": {"yes", "no", "unclear"}, **_VALID}
 
 
+def language_code(name: str) -> str:
+    """ISO code for a language NAME the judge answered ("Greek" -> "el"), or
+    "" for anything the shared table does not know -- an echoed template
+    ("one English word, ...") or "unclear" books nothing."""
+    from agent.actions.translation_actions import _LANGUAGE_NAMES
+
+    want = (name or "").strip().lower()
+    return next((c for c, n in _LANGUAGE_NAMES.items() if n.lower() == want), "")
+
+
 def parse_fit(text: str) -> dict:
-    """FIT / TYPE / TECHNIQUE / REASON off the reply, LAST occurrence wins.
-    A line carrying "|" is the template echoed back ("FIT: yes | no |
-    unclear"), whose first word would otherwise read as a "yes"."""
+    """FIT / TYPE / TECHNIQUE / LANGUAGE / REASON off the reply, LAST
+    occurrence wins. A line carrying "|" is the template echoed back ("FIT:
+    yes | no | unclear"), whose first word would otherwise read as a "yes".
+    LANGUAGE is booked as its ISO code (language_code)."""
     out: dict[str, str] = {}
     text = re.sub(r"<think>.*?</think>", " ", text or "", flags=re.S)
     for key, raw in _VL_FIELD.findall(text):
@@ -425,6 +439,11 @@ def parse_fit(text: str) -> dict:
             out["reason"] = raw.strip().strip("*` ").strip()[:200]
             continue
         words = re.findall(r"[a-z]+", raw.lower())
+        if key == "language":
+            code = language_code(words[0] if words else "")
+            if code:
+                out["language"] = code
+            continue
         val = words[0] if words else ""
         if val in _VL_VALID[key]:
             out[key] = val
@@ -531,7 +550,9 @@ async def triage_page_vl(
     if err:
         return {"verdict": "unknown", "bin": "", "priority": PRIO_NORMAL,
                 "reason": f"vision error ({model}): {err}"[:140], "fit": "", "judge": model}  # fmt: skip
-    out = fit_verdict(parse_fit(getattr(res, "text", "") or ""), model)
+    parsed = parse_fit(getattr(res, "text", "") or "")
+    out = fit_verdict(parsed, model)
+    out["language"] = parsed.get("language", "")
     out["judge"] = model
     out["text"] = (getattr(res, "text", "") or "")[:400]
     return out
@@ -549,6 +570,12 @@ def verdict_row(rec: dict, key: str, v: dict) -> dict | None:
            "content_priority": int(v.get("priority", PRIO_NORMAL))}  # fmt: skip
     if v.get("judge"):
         row["content_judge"] = v["judge"]
+    if v.get("language"):
+        # The judge's read of page one routes the OCR booking: a clean paper
+        # read as non-English books extract_lingual (page_judged_language).
+        row["page_language"] = v["language"]
+        if not rec.get("language"):
+            row["language"] = v["language"]
     if v["verdict"] == "off_topic":
         row["extraction_status"] = "extract_off_topic"
         row["failure_reason"] = str(v.get("reason", ""))[:200]
