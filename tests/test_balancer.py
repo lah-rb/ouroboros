@@ -407,3 +407,80 @@ def test_one_ocr_paper_waits_rather_than_pulling_the_box_off_heavy_translation()
     # ...and once translation is done the box is idle: it swaps for the OCR
     done = _decide(f, _raw(ocr_papers=1), last_swap={"box": 1e9 - 600})
     assert done["best"]["models"]["box"] == PADDLE
+
+
+# ── intake accounting (2026-10-08) ───────────────────────────────────
+
+RATIOS = {"r_p_acc": 0.5, "r_figs_per_new": 20.0, "r_tables_per_acc": 4.0,
+          "r_p_ling": 0.2, "r_chars_per_ling": 100_000.0}  # fmt: skip
+
+
+def test_future_inflow_carries_what_unreviewed_papers_will_bring():
+    raw = _raw(ocr_papers=10, **RATIOS)
+    raw.update(unreviewed=4, reviews_waiting=1, unrev_heavy_figs=100,
+               unrev_tables=6, unrev_lingual_chars=50_000)  # fmt: skip
+    f = B.future_inflow(raw, "finish_all")
+    assert f["figures"] == 10 * 20 + 0.5 * 100
+    assert f["tables"] == 10 * 0.5 * 4 + 0.5 * 6
+    assert f["translate"] == 10 * 0.5 * 0.2 * 100_000 + 0.5 * 50_000
+    assert f["papers"] == 10 * 1.5 + 1 + 0.5 * 4  # reviews + packs to come
+    assert B.future_inflow(raw, "corpus_ready") == {}, "accepted papers only"
+
+
+def test_a_stage_cannot_empty_before_the_one_feeding_it():
+    opts = [B.Option("curate", "local", MUSE, 10.0, 6, "text@local"),
+            B.Option("ocr", "box", PADDLE, 1.0, 2, "")]  # fmt: skip
+    lanes = {("curate", "local"): 1, ("ocr", "box"): 1}
+    queues = {"papers": 10.0, "ocr": 20.0}
+    bind: dict = {}
+    t = B.finish_hours(lanes, opts, queues, items={"papers": 1.0}, binding=bind)
+    assert t["ocr"] == 20.0 and t["papers"] == pytest.approx(20.0 + 1 / 10)
+    assert bind == {"papers": "ocr"}, "papers are held back by OCR"
+
+
+def test_a_batch_staffs_the_follow_on_work_before_it_arrives():
+    """Tight limit, a backlog of figures, a batch that brings reviews and
+    packs: the old logic staffs what is owed now, intake accounting staffs
+    what the batch will need -- and says how long it really takes."""
+    f = _fleet(box=PADDLE, lanes={"ocr": {"box": 2}, "figtext": {"local": 2}})
+    f["balancer"]["limits"]["hosts"]["local"]["total"] = 4
+    ratios = dict(RATIOS, r_figs_per_new=0.0, r_tables_per_acc=0.0, r_p_ling=0.0)
+    raw = _raw(ocr_papers=500, figures_all=1500, **ratios)
+    raw.update(unreviewed=0, reviews_waiting=0)
+    new = _decide(f, raw)
+    old = B.decide(f, raw, B.RateBook(), disabled=set(), last_change={}, last_swap={},
+                   swappable={"mac", "box"}, now=1e9, intake=False)  # fmt: skip
+    assert new["best"]["lanes"].get("curate@local", 0) > old["best"]["lanes"].get(
+        "curate@local", 0
+    ), (new["best"]["lanes"], old["best"]["lanes"])
+    assert new["future"]["papers"] == 500 * 1.5
+    # the honest ETA: OCR alone said ~42 h, the batch's reviews and packs ~66 h
+    assert new["best"]["makespan_h"] > 1.5 * old["best"]["makespan_h"]
+    assert new["best"]["makespan_backlog_h"] <= new["best"]["makespan_h"]
+
+
+def test_a_burst_is_a_jump_not_drift_and_lifts_the_swap_dwell():
+    assert B.bursts({}, _raw(ocr_papers=500)) == [], "no baseline on the first cycle"
+    assert B.bursts(_raw(ocr_papers=3), _raw(ocr_papers=10)) == [], "under the floor"
+    jump = B.bursts(_raw(ocr_papers=3), _raw(ocr_papers=503))
+    assert jump and jump[0].startswith("ocr_papers")
+    f = _fleet(box=Q35, lanes={"translate": {"box": 1, "local": 5}})
+    raw = _raw(ocr_papers=503, translate_chars=1_000_000, **RATIOS)
+    held = _decide(f, raw, last_swap={"box": 1e9 - 600})
+    lifted = _decide(f, raw, last_swap={"box": 1e9 - 600}, burst=jump)
+    assert held["best"]["models"]["box"] == Q35, "inside the swap dwell"
+    assert lifted["best"]["models"]["box"] == PADDLE and lifted["burst"] == jump
+
+
+def test_the_rebalance_moves_lanes_to_the_bottleneck_within_limits():
+    opts = [B.Option("translate", "local", MUSE, 100.0, 5, "text@local"),
+            B.Option("curate", "local", MUSE, 1.0, 6, "text@local")]  # fmt: skip
+    lim = {"total": 4, "hosts": {"local": {"total": 4}}}
+    bad = {("translate", "local"): 3, ("curate", "local"): 1}
+    queues = {"translate": 300.0, "papers": 8.0}
+    fixed_up = B._rebalance(
+        bad, opts, {"text@local": 9}, queues, lim, {}, None, 0.0, None
+    )
+    # 1 translate (3 h) + 3 curate (2.7 h) beats 3+1 (8 h) and 2+2 (4 h)
+    assert fixed_up == {("translate", "local"): 1, ("curate", "local"): 3}
+    assert B._feasible(fixed_up, opts, {"text@local": 9}, lim)

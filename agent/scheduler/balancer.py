@@ -81,6 +81,7 @@ UNITS = {
 PROFILES: dict[str, dict] = {
     "finish_all": {
         "about": "everything owed finishes as soon as possible",
+        "intake": True,
         "queues": {
             "figures": "figures_all",
             "tables": "tables",
@@ -91,6 +92,7 @@ PROFILES: dict[str, dict] = {
     },
     "corpus_ready": {
         "about": "every accepted paper translated and packed in English as soon as possible",
+        "intake": False,  # work for papers not yet accepted counts for nothing
         "queues": {
             "figures": "figures_accepted",
             "tables": "tables",
@@ -282,8 +284,19 @@ async def measure_queues(effects) -> dict[str, float]:
             "reviews",
             "packs",
             "ocr_papers",
+            # INTAKE (2026-10-08): papers not yet reviewed, and what they hold
+            "unreviewed",
+            "reviews_waiting",
+            "unrev_heavy_figs",
+            "unrev_tables",
+            "unrev_lingual_chars",
         )
     }
+    heavy_min = ca._figs_after_review_min()
+    n_acc = n_den = 0
+    figs_new: list[float] = []  # figure reads a newly extracted paper brings
+    ling_sizes: list[int] = []
+    tables_acc: list[int] = []
 
     def _read(rel: str) -> str:
         try:
@@ -355,8 +368,105 @@ async def measure_queues(effects) -> dict[str, float]:
             q["packs"] += 1
         if _extraction_pending(r):
             q["ocr_papers"] += 1
+        # ── intake: what a paper not yet reviewed will bring downstream ──
+        status = r.get("review_status") or ""
+        if status == "accepted":
+            n_acc += 1
+            if r.get("translated") or r.get("extraction_status") in (
+                "extract_lingual",
+                "translate_failed",
+            ):
+                try:
+                    ling_sizes.append(
+                        os.path.getsize(os.path.join(root, str(r.get("md_path") or "")))
+                    )
+                except OSError:
+                    pass
+            if r.get("table_triage_status") in ("done", "no_tables", "skipped"):
+                side = await load_sidecar(effects, key)
+                tables_acc.append(len(side.get("tables") or []))
+        elif status == "denied":
+            n_den += 1
+        if r.get("extraction_status") in ca._EXTRACTION_USABLE:
+            f = int(r.get("figure_count") or 0)
+            figs_new.append(
+                float(f) if f < heavy_min else -float(f)
+            )  # heavy: after review
+            if not status:
+                q["unreviewed"] += 1
+                if not ca._curation_pending(r):
+                    q["reviews_waiting"] += 1  # its figures are read first
+                if f >= heavy_min and not ca._figtext_ready(r):
+                    q["unrev_heavy_figs"] += f
+                md = _read(str(r.get("md_path") or ""))
+                q["unrev_tables"] += md.count("<table")
+                if r.get("extraction_status") == "extract_lingual" and not r.get(
+                    "translated"
+                ):
+                    q["unrev_lingual_chars"] += len(md)
     q["papers_all"] = q["reviews"] + q["packs"]
+    # CONVERSION RATIOS, measured on the corpus itself (every cycle: they move
+    # slowly, and a batch from a new field moves them)
+    p_acc = n_acc / (n_acc + n_den) if n_acc + n_den else 0.5
+    q["r_p_acc"] = p_acc
+    q["r_figs_per_new"] = (
+        sum(f if f >= 0 else p_acc * -f for f in figs_new) / len(figs_new)
+        if figs_new
+        else 0.0
+    )
+    q["r_tables_per_acc"] = sum(tables_acc) / len(tables_acc) if tables_acc else 0.0
+    q["r_p_ling"] = len(ling_sizes) / n_acc if n_acc else 0.0
+    q["r_chars_per_ling"] = sum(ling_sizes) / len(ling_sizes) if ling_sizes else 0.0
     return q
+
+
+def future_inflow(raw: dict, profile: str) -> dict[str, float]:
+    """Work the queues will RECEIVE from papers not through review yet --
+    waiting for OCR, or extracted and unreviewed -- at the corpus's own
+    conversion ratios. A paper waiting for OCR is one OCR paper to the
+    queues, but brings on average a review, its figure reads, and (if
+    accepted) tables, translation and a pack: ~1 lane-hour behind ~10
+    minutes of OCR (measured 2026-10-08). Profiles without intake: {}."""
+    if not PROFILES[profile].get("intake"):
+        return {}
+    p = float(raw.get("r_p_acc") or 0.0)
+    ocr = float(raw.get("ocr_papers") or 0.0)
+    unrev = float(raw.get("unreviewed") or 0.0)
+    ling = float(raw.get("r_p_ling") or 0.0) * float(raw.get("r_chars_per_ling") or 0.0)
+    out = {
+        "figures": ocr * float(raw.get("r_figs_per_new") or 0.0)
+        + p * float(raw.get("unrev_heavy_figs") or 0.0),
+        "tables": ocr * p * float(raw.get("r_tables_per_acc") or 0.0)
+        + p * float(raw.get("unrev_tables") or 0.0),
+        "translate": ocr * p * ling + p * float(raw.get("unrev_lingual_chars") or 0.0),
+        # OCR'd papers: a review and (if accepted) a pack; unreviewed papers
+        # whose figures come first: the review not yet counted; every
+        # unreviewed paper: its pack if accepted
+        "papers": ocr * (1 + p) + float(raw.get("reviews_waiting") or 0.0) + p * unrev,
+    }
+    return {q: v for q, v in out.items() if q in PROFILES[profile]["queues"]}
+
+
+#: STAGE ORDER: a queue cannot empty before the queues that feed it -- the
+#: last item from upstream still has to pass through it.
+UPSTREAM = {
+    "figures": ("ocr",),
+    "tables": ("ocr",),
+    "translate": ("ocr",),
+    "papers": ("ocr", "figures", "tables", "translate"),
+}
+CHAIN_ORDER = ("ocr", "figures", "tables", "translate", "papers")
+
+
+def chain_items(raw: dict) -> dict[str, float]:
+    """One upstream item's work in each downstream queue: the tail it adds
+    after its upstream stage finishes."""
+    return {
+        "figures": float(raw.get("r_figs_per_new") or 0.0),
+        "tables": float(raw.get("r_tables_per_acc") or 0.0),
+        "translate": float(raw.get("r_chars_per_ling") or 0.0),
+        "papers": 1.0,
+    }
 
 
 def profile_queues(raw: dict, profile: str) -> dict[str, float]:
@@ -468,22 +578,28 @@ def finish_hours(
     queues: dict[str, float],
     deferred: Optional[dict] = None,
     swap_cost_h: float = 0.0,
+    items: Optional[dict] = None,
+    binding: Optional[dict] = None,
 ) -> dict:
     """Projected hours until each queue is empty under `lanes` (0: nothing
     owed; inf: owed work and no lane -- unless `deferred` says some host
-    could serve it after a swap, see below)."""
+    could serve it after a swap, see below). With `items` (chain_items), a
+    queue also cannot empty before the queues that feed it plus one item's
+    tail (UPSTREAM). `binding`, when given, is filled with {queue: the queue
+    holding it back} -- the solver staffs that one instead."""
     rate_of = {(o.drain, o.host): o.rate for o in opts}
+    cap: dict[str, float] = {}
     out = {}
     for q, w in queues.items():
-        if w <= 0:
-            out[q] = 0.0
-            continue
-        cap = sum(
+        cap[q] = sum(
             n * rate_of.get(k, 0.0)
             for k, n in lanes.items()
             if n and QUEUE_OF.get(k[0]) == q
         )
-        out[q] = w / cap if cap > 0 else math.inf
+        if w <= 0:
+            out[q] = 0.0
+            continue
+        out[q] = w / cap[q] if cap[q] > 0 else math.inf
     # A queue no lane of THIS plan serves, but a permitted model could after
     # a swap, finishes LATER -- after the served work, a swap, and its own
     # work at the best capacity on offer -- never "never": one OCR paper
@@ -495,14 +611,30 @@ def finish_hours(
     # crediting it as deferred made doing nothing look nearly optimal.
     if deferred:
         here = {QUEUE_OF[o.drain] for o in opts if o.rate > 0}
-        served = [t for t in out.values() if math.isfinite(t)]
-        base = max(served) if served else 0.0
-        for q, t in out.items():
+        served = {q: t for q, t in out.items() if math.isfinite(t) and t > 0}
+        base_q = max(served, key=served.get) if served else ""
+        base = served.get(base_q, 0.0)
+        for q, t in list(out.items()):
             # "after the rest" needs a rest: with nothing else served, later
             # is never (an idle box would otherwise tie with swapping and
             # leave the OCR paper waiting forever)
             if math.isinf(t) and q not in here and deferred.get(q, 0) > 0 and base > 0:
                 out[q] = base + swap_cost_h + queues[q] / deferred[q]
+                if binding is not None:
+                    binding[q] = base_q  # sped up only by the rest finishing
+    # STAGE ORDER (intake accounting, 2026-10-08): a queue cannot empty
+    # before its upstream does, plus the tail of the last item through it.
+    if items:
+        for q in CHAIN_ORDER:
+            if q not in out or out[q] <= 0 or math.isinf(out[q]):
+                continue
+            tail = items.get(q, 0.0) / cap[q] if cap.get(q) else 0.0
+            for u in UPSTREAM.get(q, ()):
+                tu = out.get(u, 0.0)
+                if tu > 0 and math.isfinite(tu) and tu + tail > out[q]:
+                    out[q] = tu + tail
+                    if binding is not None:
+                        binding[q] = u
     return out
 
 
@@ -512,10 +644,19 @@ def allocate(
     queues: dict[str, float],
     limits: dict,
     fixed: dict[tuple[str, str], int],
+    deferred: Optional[dict] = None,
+    swap_cost_h: float = 0.0,
+    items: Optional[dict] = None,
+    backlog: Optional[dict] = None,
 ) -> dict[tuple[str, str], int]:
     """Greedy minimax: staff the queue projected to finish LAST on its
     fastest option that fits every limit, until that queue can take no lane.
-    `fixed` pairs keep their count (and use up the limits)."""
+    A queue held back by another (stage order, or a deferral waiting on the
+    rest) passes the lane to the one holding it back. Then FILL: the limits'
+    remaining lanes go to the queue with the most work available NOW
+    (`backlog`) -- a slot left empty is capacity thrown away, and the first
+    version of this solver cut translation 5 -> 1 once figures set the
+    makespan. `fixed` pairs keep their count (and use up the limits)."""
     lanes = {(o.drain, o.host): 0 for o in opts}
     for k, n in fixed.items():
         lanes[k] = n
@@ -546,11 +687,22 @@ def allocate(
     # model is the deferral's business, and must not end the loop for all
     here = {QUEUE_OF[o.drain] for o in opts if o.rate > 0}
     while True:
-        t = finish_hours(lanes, opts, queues)
-        order = sorted((q for q in t if t[q] > 0 and q in here), key=lambda q: -t[q])
+        bind: dict[str, str] = {}
+        t = finish_hours(lanes, opts, queues, deferred, swap_cost_h, items, bind)
+        order = sorted((q for q in t if t[q] > 0), key=lambda q: -t[q])
+        order = [q for q in order if q in here or q in bind]
         if not order:
             break
         top = order[0]
+        seen = {top}
+        while top in bind:  # staff what holds it back (a cycle ends the walk:
+            nxt = bind[top]  # a deferral waits on the rest, the rest on it)
+            if nxt in seen:
+                break
+            seen.add(nxt)
+            top = nxt
+        if top not in here:
+            break  # held back by work no lane of this plan can take
         cands = [o for o in opts if QUEUE_OF[o.drain] == top and fits(o)]
         if not cands:
             break  # the last queue cannot be sped up: the makespan is set
@@ -560,7 +712,102 @@ def allocate(
         total += 1
         if o.group:
             group_used[o.group] += 1
+    lanes = _rebalance(
+        lanes, opts, groups, queues, limits, fixed, deferred, swap_cost_h, items
+    )
+    host_total = {}
+    for (d, h), n in lanes.items():
+        host_total[h] = host_total.get(h, 0) + n
+    group_used = {g: 0 for g in groups}
+    for k, n in lanes.items():
+        o = by_key.get(k)
+        if o and o.group:
+            group_used[o.group] += n
+    total = sum(lanes.values())
+    # FILL: the makespan is set; spend the rest of the limits on work that
+    # exists now, the queue furthest from empty first
+    now_work = backlog if backlog is not None else queues
+    while True:
+        t = finish_hours(lanes, opts, {q: w for q, w in now_work.items() if w > 0})
+        cands = [o for o in opts if fits(o) and t.get(QUEUE_OF[o.drain], 0) > 0]
+        if not cands:
+            break
+        o = max(cands, key=lambda o: (t[QUEUE_OF[o.drain]], o.rate))
+        lanes[(o.drain, o.host)] += 1
+        host_total[o.host] = host_total.get(o.host, 0) + 1
+        total += 1
+        if o.group:
+            group_used[o.group] += 1
     return {k: n for k, n in lanes.items() if n}
+
+
+def _feasible(lanes, opts, groups, limits) -> bool:
+    by_key = {(o.drain, o.host): o for o in opts}
+    host_total: dict[str, int] = {}
+    group_used: dict[str, int] = {}
+    for k, n in lanes.items():
+        if n < 0:
+            return False
+        o = by_key.get(k)
+        if o is None:
+            if n:
+                return False
+            continue
+        if n > o.cap:
+            return False
+        host_total[o.host] = host_total.get(o.host, 0) + n
+        if o.group:
+            group_used[o.group] = group_used.get(o.group, 0) + n
+    if any(n > _host_total(limits, h) for h, n in host_total.items()):
+        return False
+    if any(n > groups.get(g, n) for g, n in group_used.items()):
+        return False
+    return sum(lanes.values()) <= int(limits.get("total") or 0)
+
+
+def _rebalance(
+    lanes,
+    opts,
+    groups,
+    queues,
+    limits,
+    fixed,
+    deferred,
+    swap_cost_h,
+    items,
+    rounds: int = 60,
+) -> dict:
+    """MOVE single lanes between options while that shortens the projected
+    makespan, within every limit. The greedy never takes a lane back: in the
+    500-PDF simulation (2026-10-08) packing set the makespan at the local
+    host's 12-lane limit while translation held lanes it did not need."""
+    lanes = dict(lanes)
+    keys = [(o.drain, o.host) for o in opts]
+    for _ in range(rounds):
+        t = finish_hours(lanes, opts, queues, deferred, swap_cost_h, items)
+        ms = max(t.values()) if t else 0.0
+        if ms <= 0 or math.isinf(ms):
+            break
+        best = None
+        for a in keys:
+            if lanes.get(a, 0) <= 0 or a in fixed:
+                continue
+            for b in keys:
+                if b == a or b in fixed:
+                    continue
+                trial = dict(lanes)
+                trial[a] -= 1
+                trial[b] = trial.get(b, 0) + 1
+                if not _feasible(trial, opts, groups, limits):
+                    continue
+                t2 = finish_hours(trial, opts, queues, deferred, swap_cost_h, items)
+                ms2 = max(t2.values()) if t2 else 0.0
+                if ms2 < ms - 1e-6 and (best is None or ms2 < best[0]):
+                    best = (ms2, trial)
+        if best is None:
+            break
+        lanes = best[1]
+    return lanes
 
 
 def plan_for(
@@ -574,13 +821,23 @@ def plan_for(
     now=None,
     deferred: Optional[dict] = None,
     swap_cost_h: float = 0.0,
+    items: Optional[dict] = None,
+    backlog: Optional[dict] = None,
 ) -> Plan:
     opts, groups = options_for(fleet, models, limits, rates, disabled, now)
     live = {(o.drain, o.host) for o in opts}
     lanes = allocate(
-        opts, groups, queues, limits, {k: n for k, n in fixed.items() if k in live}
+        opts,
+        groups,
+        queues,
+        limits,
+        {k: n for k, n in fixed.items() if k in live},
+        deferred,
+        swap_cost_h,
+        items,
+        backlog,
     )
-    t = finish_hours(lanes, opts, queues, deferred, swap_cost_h)
+    t = finish_hours(lanes, opts, queues, deferred, swap_cost_h, items)
     ms = max(t.values()) if t else 0.0
     return Plan(dict(models), lanes, t, ms)
 
@@ -661,6 +918,8 @@ def best_plan(
     swap_cost_h,
     now=None,
     deferred: Optional[dict] = None,
+    items: Optional[dict] = None,
+    backlog: Optional[dict] = None,
 ) -> tuple[Plan, list[Plan]]:
     """The best plan over every model choice, and every candidate."""
     base = {
@@ -681,6 +940,8 @@ def best_plan(
             now,
             deferred,
             swap_cost_h,
+            items,
+            backlog,
         )
         p.swaps = sorted(h for h in models if models[h] != base.get(h))
         p.score_h = p.makespan_h + swap_cost_h * len(p.swaps)
@@ -773,12 +1034,22 @@ def decide(
     last_swap: dict,
     swappable: set[str],
     now=None,
+    burst: Optional[list] = None,
+    intake: bool = True,
 ) -> dict:
-    """One cycle's decision (pure): {decision, actions, current, best, ...}."""
+    """One cycle's decision (pure): {decision, actions, current, best, ...}.
+
+    INTAKE (2026-10-08): the plan works on the TOTAL work -- the backlog plus
+    what papers not yet reviewed will bring (future_inflow) -- in stage order
+    (chain_items / UPSTREAM); the row reports both projections. A `burst` (a
+    queue that jumped since the last cycle) lifts the swap dwell once."""
     now = time.time() if now is None else now
     cfg = settings(fleet)
     limits = cfg.get("limits") or {}
-    queues = profile_queues(raw_queues, cfg["profile"])
+    backlog = profile_queues(raw_queues, cfg["profile"])
+    future = future_inflow(raw_queues, cfg["profile"]) if intake else {}
+    queues = {q: w + future.get(q, 0.0) for q, w in backlog.items()}
+    items = chain_items(raw_queues) if intake else None
     cur = current_lanes(fleet)
     fixed = {
         k: n
@@ -793,20 +1064,22 @@ def decide(
     # A host whose model has nothing left to do is free to swap at once: the
     # swap dwell guards against thrash, not against leaving a host idle (the
     # box OCRs three papers, then goes back to translating).
-    idle = _idle_hosts(fleet, models_now, limits, rates, queues, disabled, now)
+    idle = _idle_hosts(fleet, models_now, limits, rates, backlog, disabled, now)
     may_swap = {
         h
         for h in swappable
-        if h in idle or now - float(last_swap.get(h, 0)) >= cfg["swap_dwell_s"]
+        if burst or h in idle or now - float(last_swap.get(h, 0)) >= cfg["swap_dwell_s"]
     }
     # Work NO permitted (host, model) can serve does not count: one queue the
     # limits shut out would make every plan "never" and freeze the balancer.
     deferred = _best_capacity(fleet, limits, rates, disabled, swappable, now)
     unservable = {q: w for q, w in queues.items() if w > 0 and not deferred.get(q)}
     queues = {q: w for q, w in queues.items() if deferred.get(q)}
+    backlog = {q: w for q, w in backlog.items() if q in queues}
     opts, _ = options_for(fleet, models_now, limits, rates, disabled, now)
-    cur_t = finish_hours(cur, opts, queues, deferred, cfg["swap_cost_h"])
+    cur_t = finish_hours(cur, opts, queues, deferred, cfg["swap_cost_h"], items)
     cur_ms = max(cur_t.values()) if cur_t else 0.0
+    cur_b = finish_hours(cur, opts, backlog, deferred, cfg["swap_cost_h"], items)
     best, cands = best_plan(
         fleet,
         limits,
@@ -818,6 +1091,12 @@ def decide(
         cfg["swap_cost_h"],
         now,
         deferred,
+        items,
+        backlog,
+    )
+    bopts, _ = options_for(fleet, best.models, limits, rates, disabled, now)
+    best_b = finish_hours(
+        best.lanes, bopts, backlog, deferred, cfg["swap_cost_h"], items
     )
     breaches = limit_breaches(cur, fleet, limits, disabled)
     gain = cur_ms - best.score_h
@@ -846,11 +1125,18 @@ def decide(
         "decision": why,
         "actions": acts,
         "profile": cfg["profile"],
-        "queues": queues,
+        "queues": queues,  # the total the plan works on
+        "backlog": backlog,  # owed now
+        "future": future,  # expected from papers not yet reviewed
+        "ratios": {
+            k: round(float(v), 4) for k, v in raw_queues.items() if k.startswith("r_")
+        },
+        "burst": list(burst or []),
         "current": {
             "lanes": _keyed(cur),
             "finish_h": _fin(cur_t),
             "makespan_h": _f(cur_ms),
+            "makespan_backlog_h": _f(max(cur_b.values()) if cur_b else 0.0),
         },
         "best": {
             "models": best.models,
@@ -858,6 +1144,7 @@ def decide(
             "lanes": _keyed(best.lanes),
             "finish_h": _fin(best.finish_h),
             "makespan_h": _f(best.makespan_h),
+            "makespan_backlog_h": _f(max(best_b.values()) if best_b else 0.0),
         },
         "held": sorted(f"{d}@{h}" for d, h in fixed),
         "unservable": unservable,
@@ -903,6 +1190,7 @@ class Balancer:
         self._seen_lanes: dict[str, int] = {}
         self._seen_models: dict[str, str] = {}
         self._last_save = 0.0
+        self._last_raw: dict = {}  # the previous cycle's queues (bursts)
 
     def _root(self) -> str:
         return str(getattr(self.effects, "working_directory", "") or "")
@@ -1021,6 +1309,10 @@ class Balancer:
             logger.exception("balancer: queues unreadable -- holding")
             self._log({"at": now, "decision": f"hold: queues unreadable ({e})"[:200]})
             return None
+        burst = bursts(self._last_raw, raw)
+        self._last_raw = dict(raw)
+        if burst:
+            logger.info("⚖️  balancer: intake burst -- %s", "; ".join(burst))
         row = decide(
             fleet,
             raw,
@@ -1030,6 +1322,7 @@ class Balancer:
             last_swap=self.last_swap,
             swappable=self._swappable(fleet),
             now=now,
+            burst=burst,
         )
         row["at"] = now
         row["rates"] = {
@@ -1080,6 +1373,30 @@ def _say(a: dict) -> str:
     return f"{a['drain']}@{a['host']} = {a['n']}"
 
 
+#: A queue BURSTS when it grows by at least this many units AND a quarter
+#: since the last cycle: a manual intake batch (569 PDFs on 10-06), not drift.
+BURST_MIN = {
+    "ocr_papers": 20,
+    "reviews": 20,
+    "packs": 20,
+    "figures_all": 300,
+    "tables": 100,
+    "translate_chars": 1_000_000,
+}
+
+
+def bursts(prev: dict, raw: dict) -> list[str]:
+    """Queues that jumped since the previous cycle ([] on the first)."""
+    if not prev:
+        return []
+    out = []
+    for k, floor in BURST_MIN.items():
+        a, b = float(prev.get(k) or 0.0), float(raw.get(k) or 0.0)
+        if b - a >= max(floor, 0.25 * a):
+            out.append(f"{k} {a:,.0f} -> {b:,.0f}")
+    return out
+
+
 def explain(
     fleet: dict,
     raw: dict,
@@ -1087,10 +1404,17 @@ def explain(
     *,
     disabled: set[str] = frozenset(),
     profile: str = "",
+    simulate_ocr: int = 0,
+    intake: bool = True,
 ) -> dict:
     """An offline decision for `tools/fleet.py balance` (no dwell, every
-    catalogued remote host swappable)."""
+    catalogued remote host swappable). `simulate_ocr` lands that many PDFs
+    in the OCR queue first (an intake batch); `intake=False` plans as the
+    balancer did before intake accounting (backlog only, no stage order)."""
     f = copy.deepcopy(fleet)
+    raw = dict(raw)
+    if simulate_ocr:
+        raw["ocr_papers"] = float(raw.get("ocr_papers") or 0.0) + simulate_ocr
     if profile:
         f.setdefault("balancer", {})["profile"] = profile
     from agent.scheduler.fleet import LOCAL, NETWORK
@@ -1108,6 +1432,7 @@ def explain(
         last_change={},
         last_swap={},
         swappable=swappable,
+        intake=intake,
     )
 
 

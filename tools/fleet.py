@@ -197,17 +197,26 @@ def _write(workdir: str, fleet: dict | None) -> None:
     )
 
 
-def balance(workdir: str, fleet: dict, profile: str, as_json: bool) -> int:
+def balance(
+    workdir: str,
+    fleet: dict,
+    profile: str,
+    as_json: bool,
+    simulate: int = 0,
+    intake: bool = True,
+) -> int:
     """Print the balancer's decision for the mission as it stands: queues
-    measured now, rates from its state file (priors where unmeasured), no
-    dwell, every catalogued remote host swappable. Writes nothing."""
+    measured now (plus `simulate` PDFs landed in the OCR queue), rates from
+    its state file (priors where unmeasured), no dwell, every catalogued
+    remote host swappable. `intake=False` plans as before intake accounting.
+    Writes nothing."""
     import asyncio
 
     from agent.effects.local import LocalEffects
     from agent.scheduler.balancer import (
         BALANCER_STATE,
-        UNITS,
         QUEUE_OF,
+        UNITS,
         RateBook,
         explain,
         measure_queues,
@@ -223,36 +232,64 @@ def balance(workdir: str, fleet: dict, profile: str, as_json: bool) -> int:
     except (OSError, ValueError):
         rates = RateBook()
     raw = asyncio.run(measure_queues(LocalEffects(workdir)))
-    row = explain(fleet, raw, rates, disabled=set(_disabled_lanes()), profile=profile)
+    row = explain(
+        fleet,
+        raw,
+        rates,
+        disabled=set(_disabled_lanes()),
+        profile=profile,
+        simulate_ocr=simulate,
+        intake=intake,
+    )
     if as_json:
         print(json.dumps(row, indent=1, default=str))
         return 0
-    print(f"profile {row['profile']}: {row['decision']}")
+    tag = (f"   [simulated intake: {simulate} PDFs]" if simulate else "") + (
+        "" if intake else "   [intake accounting OFF]"
+    )
+    print(f"profile {row['profile']}: {row['decision']}{tag}")
+    r = row.get("ratios") or {}
+    if r and intake:
+        print(
+            f"  per paper: accept {r.get('r_p_acc', 0):.0%}, "
+            f"{r.get('r_figs_per_new', 0):.1f} figures per new paper, "
+            f"{r.get('r_tables_per_acc', 0):.1f} tables per accept, "
+            f"{r.get('r_p_ling', 0):.0%} of accepts translate "
+            f"({r.get('r_chars_per_ling', 0) / 1e3:.0f} kB each)"
+        )
+    fut = row.get("future") or {}
     for q, w in row["queues"].items():
         cur, best = row["current"]["finish_h"].get(q), row["best"]["finish_h"].get(q)
+        extra = f"  ({fut[q]:,.0f} expected from intake)" if fut.get(q) else ""
         print(
-            f"  {q:10} {w:>12,.0f} {UNITS[q]:13} now {cur if cur is not None else 'never':>7} h"
-            f"   best {best if best is not None else 'never':>7} h"
+            f"  {q:10} {w:>12,.0f} {UNITS[q]:13} now "
+            f"{cur if cur is not None else 'never':>7} h   best "
+            f"{best if best is not None else 'never':>7} h{extra}"
         )
+    cur = row["current"]
     print(
-        f"  lanes now:  {row['current']['lanes']}  -> {row['current']['makespan_h']} h"
+        f"  lanes now:  {cur['lanes']}  -> {cur['makespan_h']} h"
+        f" (backlog only {cur.get('makespan_backlog_h')} h)"
     )
     best = row["best"]
     swaps = ", ".join(f"{h}->{best['models'][h]}" for h in best["swaps"])
     print(
         f"  best plan:  {best['lanes']}  -> {best['makespan_h']} h"
+        f" (backlog only {best.get('makespan_backlog_h')} h)"
         + (f"  (swap {swaps})" if swaps else "")
     )
     for act in row["actions"]:
         print("  would:", act)
+    if row.get("unservable"):
+        print("  unservable (no permitted host):", row["unservable"])
     print("  rates (units per busy lane-hour):")
     for d in sorted(QUEUE_OF):
-        for m in sorted(
-            {mm for (dd, mm) in rates.priors if dd == d}
-            | {k.split("|")[1] for k in rates.obs if k.startswith(d + "|")}
-        ):
-            r, src, h = rates.rate(d, m)
-            print(f"    {d:13} {m:26} {r:>12,.1f}  ({src}, {h} h measured)")
+        models = {mm for (dd, mm) in rates.priors if dd == d} | {
+            k.split("|")[1] for k in rates.obs if k.startswith(d + "|")
+        }
+        for m in sorted(models):
+            rr, src, h = rates.rate(d, m)
+            print(f"    {d:13} {m:26} {rr:>12,.1f}  ({src}, {h} h measured)")
     return 0
 
 
@@ -275,6 +312,18 @@ def main() -> int:
     b.add_argument("--profile", default="", help="override the fleet's profile")
     b.add_argument("--json", action="store_true", help="the whole decision row")
     b.add_argument("--block", help="preview a balancer block (JSON) over the fleet's")
+    b.add_argument(
+        "--simulate-intake",
+        type=int,
+        default=0,
+        metavar="N",
+        help="land N PDFs in the OCR queue first (an intake batch)",
+    )
+    b.add_argument(
+        "--no-intake",
+        action="store_true",
+        help="plan as before intake accounting (backlog only, no stage order)",
+    )
     a = ap.parse_args()
 
     m = load(a.workdir)
@@ -303,7 +352,9 @@ def main() -> int:
                 fleet, _ = F.apply_patch(
                     fleet, {"op": "balancer", "set": json.load(fh)}
                 )
-        return balance(a.workdir, fleet, a.profile, a.json)
+        return balance(
+            a.workdir, fleet, a.profile, a.json, a.simulate_intake, not a.no_intake
+        )
     models = live_models()
     if a.cmd == "derive":
         fleet = (
