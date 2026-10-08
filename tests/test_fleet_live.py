@@ -1,0 +1,296 @@
+"""Live fleet changes (symmetric lanes P5, 2026-10-08): reassign any drain to
+any host while the mission runs -- no restart.
+
+  CLI -> `fleet` event -> handle_events applies + bumps the version ->
+  the pool's FleetSupervisor reconciles lanes (cooperative retire/spawn),
+  swaps host models it is asked to, and adopts models changed outside it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import json
+
+import pytest
+
+from agent.scheduler import fleet as F
+from agent.scheduler.fleet_supervisor import FleetSupervisor
+from agent.scheduler.worker_pool import WorkerPool
+from tests.test_fleet import _domains
+
+MUSE, QWEN = "muse-glimmer-30b-mac", "qwen3-next-80b-a3"
+
+
+def _fleet(mac=MUSE):
+    f = F.derive_fleet({}, _domains(mac, "repack"))
+    f["lanes"]["figtext"] = {"local": 3}
+    f["lanes"]["translate"] = {"mac": 1}
+    f["lanes"]["curate"] = {"local": 5, "mac": 1}
+    f["hosts"]["mac"]["model"] = mac
+    # the catalog's POLICY drains (derive from an empty env widens them)
+    f["hosts"]["mac"]["models"] = copy.deepcopy(F.CATALOG["mac"])
+    return f
+
+
+# ── patches ─────────────────────────────────────────────────────────
+
+
+def test_patches_apply_or_are_rejected_whole():
+    f = _fleet()
+    new, swap = F.apply_patch(
+        f, {"op": "assign", "drain": "figtext", "host": "mac", "n": 1}
+    )
+    assert new["lanes"]["figtext"] == {"local": 3, "mac": 1} and swap == ""
+    assert f["lanes"]["figtext"] == {"local": 3}, "the input is never mutated"
+    new, swap = F.apply_patch(f, {"op": "set_model", "host": "mac", "model": QWEN})
+    assert new["hosts"]["mac"]["model"] == QWEN and swap == "mac"
+    new, swap = F.apply_patch(f, {"op": "adopt_model", "host": "mac", "model": QWEN})
+    assert swap == "", "adopting records, it never swaps"
+    new, _ = F.apply_patch(
+        f, {"op": "set_admission", "host": "mac", "admission": "liveness"}
+    )
+    assert new["hosts"]["mac"]["admission"] == "liveness"
+    for bad in (
+        {"op": "assign", "drain": "nope", "host": "mac", "n": 1},
+        {"op": "assign", "drain": "figtext", "host": "mac", "n": 99},
+        {"op": "set_model", "host": "mac", "model": "not-in-catalog"},
+        {"op": "set_model", "host": "local", "model": "muse-glimmer-30b-cuda"},
+        {"op": "set_admission", "host": "mac", "admission": "maybe"},
+        {"op": "explode"},
+    ):
+        with pytest.raises(F.FleetError):
+            F.apply_patch(f, bad)
+
+
+# ── the controller applies events ───────────────────────────────────
+
+
+class _Mission:
+    class _Cfg:
+        pass
+
+    def __init__(self, fleet):
+        self.config = self._Cfg()
+        self.config.fleet = fleet
+
+
+class _Eff:
+    pass
+
+
+def test_a_fleet_event_is_applied_and_the_version_bumped():
+    from agent.actions.mission_actions import _apply_fleet_event
+    from agent.persistence.models import Event
+
+    m, eff = _Mission(_fleet()), _Eff()
+    _apply_fleet_event(
+        eff,
+        m,
+        Event(
+            type="fleet",
+            payload={"op": "assign", "drain": "figtext", "host": "mac", "n": 1},
+        ),
+    )
+    assert (
+        m.config.fleet["lanes"]["figtext"]["mac"] == 1 and eff._fleet is m.config.fleet
+    )
+    assert eff._fleet_version == 1
+    _apply_fleet_event(
+        eff,
+        m,
+        Event(type="fleet", payload={"op": "set_model", "host": "mac", "model": QWEN}),
+    )
+    assert eff._fleet_swaps == {"mac"} and eff._fleet_version == 2
+    before = copy.deepcopy(m.config.fleet)
+    _apply_fleet_event(
+        eff,
+        m,
+        Event(
+            type="fleet", payload={"op": "assign", "drain": "x", "host": "mac", "n": 1}
+        ),
+    )
+    assert (
+        m.config.fleet == before and eff._fleet_version == 2
+    ), "an invalid patch changes nothing"
+
+
+def test_an_unreadable_event_never_hides_the_queue(tmp_path):
+    from agent.persistence.manager import PersistenceManager
+
+    pm = PersistenceManager(str(tmp_path))
+    (tmp_path / ".agent").mkdir(exist_ok=True)
+    (tmp_path / ".agent" / "events.json").write_text(
+        json.dumps({"events": [{"type": "from_the_future"}, {"type": "pause"}]})
+    )
+    assert [e.type for e in pm.read_events()] == ["pause"]
+
+
+# ── the supervisor ───────────────────────────────────────────────────
+
+
+class _Client:
+    def __init__(self, host):
+        self.host, self.calls = host, []
+
+    async def raw_graphql(self, query, timeout=10.0):
+        self.calls.append(query)
+        if "swapModel" in query:
+            want = query.split('name: "')[1].split('"')[0]
+            if self.host.fail_swap:
+                return {"data": {"swapModel": {"ok": False, "error": "refused"}}}
+            self.host.model = want
+            return {"data": {"swapModel": {"ok": True, "name": want}}}
+        return {"data": {"models": [{"name": self.host.model, "state": "active"}]}}
+
+
+class _Host:
+    def __init__(self, model):
+        self.model, self.fail_swap = model, False
+
+
+class _FleetEff:
+    def __init__(self, fleet, live):
+        self._fleet = fleet
+        self._fleet_version = 0
+        self._llmvp_domains = {}
+        self._llmvp_endpoint = "http://localhost:8008/graphql"
+        self.host = _Host(live)
+        self.client = _Client(self.host)
+        self.events = []
+
+    def _get_inference(self, key):
+        return self.client
+
+    async def push_event(self, event):
+        self.events.append(event.payload)
+        return True
+
+
+async def _pool(eff):
+    lanes, caps = F.lanes_for_mission(eff)
+    pool = WorkerPool(effects=None, lanes=lanes, max_inflight=caps)
+    pool.effects = eff
+
+    async def idle(lane):
+        return None
+
+    pool._run_flow = idle  # type: ignore[method-assign]
+    pool.reconcile(list(pool.lanes))
+    sup = FleetSupervisor(pool)
+    sup.live_check_s = 1e9
+    return pool, sup
+
+
+def _names(pool):
+    return {ln.name for ln in pool.lanes}
+
+
+@pytest.mark.asyncio
+async def test_an_assignment_change_spawns_and_retires_lanes_live():
+    eff = _FleetEff(_fleet(), MUSE)
+    pool, sup = await _pool(eff)
+    assert "figtext_mac1" not in _names(pool)
+    eff._fleet, _ = F.apply_patch(
+        eff._fleet, {"op": "assign", "drain": "figtext", "host": "mac", "n": 1}
+    )
+    eff._fleet_version += 1
+    await sup.tick()
+    assert "figtext_mac1" in _names(pool) and "figtext_mac1" in pool._lane_tasks
+    eff._fleet, _ = F.apply_patch(
+        eff._fleet, {"op": "assign", "drain": "figtext", "host": "mac", "n": 0}
+    )
+    eff._fleet_version += 1
+    await sup.tick()
+    assert "figtext_mac1" not in _names(pool)
+    await asyncio.wait_for(pool._lane_tasks["figtext_mac1"], timeout=2.0)
+    await pool.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_swap_drains_swaps_and_rebuilds_the_hosts_lanes():
+    eff = _FleetEff(_fleet(MUSE), MUSE)
+    pool, sup = await _pool(eff)
+    assert "translate_r1" in _names(pool) and "curate_r1" not in _names(pool)
+    eff._fleet, swap = F.apply_patch(
+        eff._fleet, {"op": "set_model", "host": "mac", "model": QWEN}
+    )
+    eff._fleet_swaps = {swap}
+    await sup.tick()
+    assert eff.host.model == QWEN
+    assert any("swapModel" in q for q in eff.client.calls)
+    assert "curate_r1" in _names(pool) and "translate_r1" not in _names(pool)
+    await pool.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_swap_records_what_the_host_really_serves():
+    eff = _FleetEff(_fleet(MUSE), MUSE)
+    eff.host.fail_swap = True
+    pool, sup = await _pool(eff)
+    eff._fleet, swap = F.apply_patch(
+        eff._fleet, {"op": "set_model", "host": "mac", "model": QWEN}
+    )
+    eff._fleet_swaps = {swap}
+    ok = await sup.swap("mac")
+    assert ok is False
+    assert eff._fleet["hosts"]["mac"]["model"] == MUSE
+    assert eff.events == [
+        {"op": "adopt_model", "host": "mac", "model": MUSE}
+    ], "persisted via the queue"
+    assert "translate_r1" in _names(pool), "the lanes of the model it serves are back"
+    await pool.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_model_changed_outside_the_pool_is_adopted_or_idles_its_host():
+    eff = _FleetEff(_fleet(MUSE), QWEN)  # someone swapped the Mac by hand
+    pool, sup = await _pool(eff)
+    await sup.check_live_models()
+    assert eff._fleet["hosts"]["mac"]["model"] == QWEN and "curate_r1" in _names(pool)
+    eff.host.model = "some-uncatalogued-model"
+    await sup.check_live_models()
+    assert not {
+        ln.name for ln in pool.lanes if ln.host == "mac"
+    }, "an unknown model idles the host"
+    eff.host.model = QWEN
+    await sup.check_live_models()
+    assert "curate_r1" in _names(pool), "back on a catalogued model: lanes return"
+    await pool.stop()
+
+
+def test_the_cli_queues_a_valid_change_and_refuses_an_invalid_one(tmp_path, capsys):
+    import argparse
+
+    from ouroboros import cmd_mission_fleet
+
+    from agent.persistence.manager import PersistenceManager
+    from agent.persistence.models import MissionConfig, MissionState
+
+    pm = PersistenceManager(str(tmp_path))
+    pm.save_mission(
+        MissionState(
+            objective="x",
+            config=MissionConfig(working_directory=str(tmp_path), fleet=_fleet()),
+        )
+    )
+    args = argparse.Namespace(
+        working_dir=str(tmp_path),
+        fleet_command="assign",
+        drain="figtext",
+        host="mac",
+        n=1,
+    )
+    cmd_mission_fleet(args)
+    (ev,) = pm.read_events()
+    assert ev.type == "fleet" and ev.payload["host"] == "mac"
+    bad = argparse.Namespace(
+        working_dir=str(tmp_path),
+        fleet_command="assign",
+        drain="bogus",
+        host="mac",
+        n=1,
+    )
+    with pytest.raises(SystemExit):
+        cmd_mission_fleet(bad)
+    assert len(pm.read_events()) == 1

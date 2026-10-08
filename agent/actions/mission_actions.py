@@ -139,6 +139,38 @@ async def action_load_mission_state(step_input: StepInput) -> StepOutput:
     )
 
 
+def _apply_fleet_event(effects, mission, event) -> None:
+    """A LIVE fleet change (symmetric lanes P5): apply the patch to the
+    mission's fleet (persisted by this action's save at the end), hand the
+    new fleet to the effects and bump its version -- the worker pool's
+    reconcile loop rebuilds the lane set from it. A set_model patch also asks
+    the pool's host supervisor to swap that host. An invalid patch changes
+    nothing and is named."""
+    from agent.scheduler.fleet import FleetError, apply_patch
+
+    current = dict(getattr(mission.config, "fleet", None) or {})
+    try:
+        new, swap = apply_patch(current, dict(event.payload or {}))
+    except FleetError as e:
+        logger.warning(
+            "fleet event REJECTED (nothing changed): %s -- %s", event.payload, e
+        )
+        return
+    mission.config.fleet = new
+    if effects is not None:
+        effects._fleet = new
+        effects._fleet_version = int(getattr(effects, "_fleet_version", 0) or 0) + 1
+        if swap:
+            pending = getattr(effects, "_fleet_swaps", None)
+            if not isinstance(pending, set):
+                pending = set()
+                effects._fleet_swaps = pending
+            pending.add(swap)
+    logger.info(
+        "fleet event applied: %s%s", event.payload, f" (swap {swap})" if swap else ""
+    )
+
+
 async def action_handle_events(step_input: StepInput) -> StepOutput:
     """Process user messages, abort/pause signals from the event queue."""
     effects = step_input.effects
@@ -156,7 +188,9 @@ async def action_handle_events(step_input: StepInput) -> StepOutput:
     user_messages = []
 
     for event in events:
-        if event.type == "abort":
+        if event.type == "fleet":
+            _apply_fleet_event(effects, mission, event)
+        elif event.type == "abort":
             abort_requested = True
         elif event.type == "pause":
             pause_requested = True

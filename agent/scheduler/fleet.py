@@ -566,3 +566,59 @@ def curate_view(fleet: dict) -> dict:
         "catalog_curate_max": max([s for s in catalog if s] or [local_seat or 0]),
         "local_seat": local_seat,
     }
+
+
+# ── live changes (symmetric lanes P5) ─────────────────────────────────
+
+PATCH_OPS = ("assign", "set_model", "adopt_model", "set_admission", "replace")
+
+
+def apply_patch(fleet: dict, patch: dict) -> tuple[dict, str]:
+    """(new fleet, host to swap or "") for one operator change.
+
+      assign        {drain, host, n}       lanes[drain][host] = n
+      set_model     {host, model}          the host should SERVE `model`: the
+                                           pool's supervisor swaps it (host
+                                           returned) and then builds its lanes
+      adopt_model   {host, model}          the host already serves `model`
+                                           (swapped outside the pool): record it
+      set_admission {host, admission}      none | liveness | full
+      replace       {fleet}                a whole new block
+
+    The RESULT must validate; an invalid patch raises FleetError and the
+    current fleet stands -- a live mission never runs a half-applied change.
+    """
+    import copy
+
+    op = str((patch or {}).get("op") or "")
+    if op not in PATCH_OPS:
+        raise FleetError(f"unknown fleet op {op!r} (one of {PATCH_OPS})")
+    new = copy.deepcopy(fleet or {})
+    swap = ""
+    if op == "replace":
+        new = copy.deepcopy(patch.get("fleet") or {})
+    elif op == "assign":
+        drain, host, n = patch.get("drain"), patch.get("host"), patch.get("n")
+        new.setdefault("lanes", {}).setdefault(str(drain), {})[str(host)] = n
+    elif op in ("set_model", "adopt_model"):
+        host, model = str(patch.get("host") or ""), str(patch.get("model") or "")
+        h = (new.get("hosts") or {}).get(host)
+        if not h:
+            raise FleetError(f"{op}: unknown host {host!r}")
+        if model not in (h.get("models") or {}):
+            raise FleetError(f"{op}: {model!r} is not in {host}'s catalog")
+        if host in (LOCAL, NETWORK):
+            raise FleetError(f"{op}: {host!r} models are not swapped by the fleet")
+        if h.get("model") != model and op == "set_model":
+            swap = host
+        h["model"] = model
+    elif op == "set_admission":
+        host = str(patch.get("host") or "")
+        h = (new.get("hosts") or {}).get(host)
+        if not h:
+            raise FleetError(f"set_admission: unknown host {host!r}")
+        h["admission"] = str(patch.get("admission") or "")
+    errs = validate(new)
+    if errs:
+        raise FleetError("; ".join(errs))
+    return new, swap

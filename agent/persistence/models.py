@@ -1538,6 +1538,9 @@ class Event(BaseModel):
         "resume",
         "reopen",
         "mission_complete",
+        # a live fleet change (agent/scheduler/fleet.apply_patch): payload is
+        # the patch; handle_events applies it, the worker pool reconciles
+        "fleet",
     ] = "user_message"
     timestamp: str = Field(default_factory=_now_iso)
     payload: dict[str, Any] = Field(default_factory=dict)

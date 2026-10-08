@@ -201,6 +201,9 @@ class WorkerPool:
         # cooperatively -- it finishes the unit in hand, then exits.
         self._lane_tasks: Dict[str, asyncio.Task] = {}
         self._retire: Dict[str, asyncio.Event] = {}
+        #: every lane definition this pool has run, by name (the fleet
+        #: supervisor drains a host's retiring lanes by it)
+        self._all_lanes: Dict[str, Lane] = {}
         self._stopping = asyncio.Event()
         self._resource_inflight: Dict[str, int] = {}
         # Lanes refused for a full resource: resource -> {lane: first refused,
@@ -232,6 +235,15 @@ class WorkerPool:
 
     def start(self) -> None:
         self.reconcile(list(self.lanes))
+        # LIVE FLEET CHANGES (symmetric lanes P5): reconcile on fleet events,
+        # host model swaps, adoption of models changed outside the pool.
+        if self.effects is not None:
+            from agent.scheduler.fleet_supervisor import FleetSupervisor
+
+            self.supervisor = FleetSupervisor(self)
+            self._tasks.append(
+                asyncio.create_task(self.supervisor.run(), name="lane:fleet")
+            )
         # A pool that only reports at shutdown is unobservable for exactly
         # as long as it matters. One line per interval is enough to answer
         # "is anything moving, and what is refusing admission".
@@ -409,6 +421,7 @@ class WorkerPool:
                 continue
             self.state.setdefault(ln.name, LaneState())
             self._retire[ln.name] = asyncio.Event()
+            self._all_lanes[ln.name] = ln
             task = asyncio.create_task(self._run_lane(ln), name=f"lane:{ln.name}")
             self._lane_tasks[ln.name] = task
             self._tasks.append(task)

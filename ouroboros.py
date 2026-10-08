@@ -315,6 +315,71 @@ def cmd_mission_pause(args: argparse.Namespace) -> None:
     print("⏸  Pause event pushed. Mission will pause at next cycle.")
 
 
+def cmd_mission_fleet(args: argparse.Namespace) -> None:
+    """Show or change the mission's FLEET while it runs (symmetric lanes P5).
+
+    A change is validated against the current fleet, then queued as a
+    `fleet` event: the controller applies it at its next cycle (or at the
+    next start) and the worker pool reconciles its lanes -- no restart.
+    """
+    import json as _json
+
+    from agent.persistence.models import Event
+    from agent.scheduler.fleet import FleetError, apply_patch, desired_lanes
+
+    pm, mission = _load_mission_or_exit(args)
+    fleet = dict(getattr(mission.config, "fleet", None) or {})
+    action = args.fleet_command
+    if action in (None, "show"):
+        if not fleet:
+            print("No fleet block: the legacy lane builders decide the lanes.")
+            return
+        plan = desired_lanes(fleet, local_endpoint=mission.config.llmvp_endpoint)
+        hosts = fleet.get("hosts") or {}
+        for name, h in hosts.items():
+            if name == "network":
+                continue
+            print(
+                f"  {name:8} model={h.get('model', '-'):28} admission={h.get('admission', 'none')}"
+            )
+        print("  lanes: " + _json.dumps(fleet.get("lanes") or {}))
+        print("  running now: " + ", ".join(ln.name for ln in plan.lanes))
+        for w in plan.warnings:
+            print(f"  note: {w}")
+        pending = [e for e in pm.read_events() if e.type == "fleet"]
+        if pending:
+            print(f"  {len(pending)} fleet change(s) queued, applied at the next cycle")
+        return
+    if action == "assign":
+        patch = {
+            "op": "assign",
+            "drain": args.drain,
+            "host": args.host,
+            "n": int(args.n),
+        }
+    elif action == "set-model":
+        patch = {"op": "set_model", "host": args.host, "model": args.model}
+    elif action == "set-admission":
+        patch = {"op": "set_admission", "host": args.host, "admission": args.mode}
+    else:
+        print(f"unknown fleet command {action!r}")
+        sys.exit(2)
+    if not fleet:
+        print(
+            "This mission has no fleet block; write one first (tools/fleet.py write --union)."
+        )
+        sys.exit(1)
+    try:
+        apply_patch(fleet, patch)
+    except FleetError as e:
+        print(f"Rejected: {e}")
+        sys.exit(1)
+    pm.push_event(Event(type="fleet", payload=patch))
+    print(
+        f"Queued {patch}; the controller applies it at its next cycle (lanes follow, no restart)."
+    )
+
+
 def cmd_mission_resume(args: argparse.Namespace) -> None:
     """Resume a paused mission."""
     pm, mission = _load_mission_or_exit(args)
@@ -1192,6 +1257,34 @@ def main() -> None:
     pause_p = mission_sub.add_parser("pause", help="Pause the mission")
     pause_p.add_argument("--working-dir", help="Working directory (default: cwd)")
 
+    # mission fleet (symmetric lanes: which drains run on which hosts, live)
+    fleet_p = mission_sub.add_parser(
+        "fleet", help="Show or change which drains run on which inference hosts (live)"
+    )
+    fleet_p.add_argument("--working-dir", help="Working directory (default: cwd)")
+    fleet_sub = fleet_p.add_subparsers(dest="fleet_command")
+    fs_show = fleet_sub.add_parser(
+        "show", help="Hosts, models, assignments, running lanes"
+    )
+    fs_show.add_argument("--working-dir", help="Working directory (default: cwd)")
+    fs_assign = fleet_sub.add_parser("assign", help="Run N lanes of DRAIN on HOST")
+    fs_assign.add_argument("drain")
+    fs_assign.add_argument("host")
+    fs_assign.add_argument("n", type=int)
+    fs_assign.add_argument("--working-dir", help="Working directory (default: cwd)")
+    fs_model = fleet_sub.add_parser(
+        "set-model", help="Swap HOST to MODEL (lanes follow)"
+    )
+    fs_model.add_argument("host")
+    fs_model.add_argument("model")
+    fs_model.add_argument("--working-dir", help="Working directory (default: cwd)")
+    fs_adm = fleet_sub.add_parser(
+        "set-admission", help="none | liveness | full for HOST"
+    )
+    fs_adm.add_argument("host")
+    fs_adm.add_argument("mode", choices=("none", "liveness", "full"))
+    fs_adm.add_argument("--working-dir", help="Working directory (default: cwd)")
+
     # mission resume
     resume_p = mission_sub.add_parser("resume", help="Resume a paused mission")
     resume_p.add_argument("--working-dir", help="Working directory (default: cwd)")
@@ -1309,6 +1402,7 @@ def main() -> None:
             "status": cmd_mission_status,
             "pause": cmd_mission_pause,
             "resume": cmd_mission_resume,
+            "fleet": cmd_mission_fleet,
             "abort": cmd_mission_abort,
             "set-top-phase": cmd_mission_set_top_phase,
             "reopen": cmd_mission_reopen,

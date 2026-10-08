@@ -444,7 +444,18 @@ class PersistenceManager:
                     self._unlock_events_file(f.fileno())
 
             events_data = data.get("events", [])
-            return [Event.model_validate(e) for e in events_data]
+            # Per event: one this process cannot read (a newer type) is
+            # skipped and named, never allowed to hide the rest of the queue
+            # -- a pause behind it must still be seen.
+            out = []
+            for e in events_data:
+                try:
+                    out.append(Event.model_validate(e))
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(
+                        "event skipped (unreadable here): %s", str(exc)[:160]
+                    )
+            return out
         except json.JSONDecodeError:
             logger.warning("Corrupt events.json — returning empty list")
             return []
