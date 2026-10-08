@@ -1052,7 +1052,18 @@ def _provenance_model(effects) -> str:
     from agent.effects.route import lane_route
 
     model = str(lane_route(effects).get("model") or "")
-    return model or _active_text_model()
+    if model:
+        return model
+    # FLEET MODE (symmetric lanes P6): the local host's model as the fleet
+    # records it -- the one source every lane's routing derives from -- not
+    # a file beside the server config.
+    fleet = getattr(effects, "_fleet", None) or {}
+    local = (
+        ((fleet.get("hosts") or {}).get("local") or {})
+        if isinstance(fleet, dict)
+        else {}
+    )
+    return str(local.get("model") or "") or _active_text_model()
 
 
 def _prompts_dir():

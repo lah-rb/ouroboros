@@ -294,3 +294,51 @@ def test_the_cli_queues_a_valid_change_and_refuses_an_invalid_one(tmp_path, caps
     with pytest.raises(SystemExit):
         cmd_mission_fleet(bad)
     assert len(pm.read_events()) == 1
+
+
+def test_a_transition_in_fleet_mode_is_queued_live_never_a_restart(monkeypatch):
+    """Symmetric lanes P6: in fleet mode the transition tool only queues live
+    changes -- the mission keeps running and its supervisor swaps hosts."""
+    import sys
+
+    import tools.transition_3060 as T
+
+    calls = []
+    monkeypatch.setattr(T, "fleet_mode", lambda: True)
+    monkeypatch.setattr(T, "mission", lambda *a: calls.append(a) or "Queued\n")
+    monkeypatch.setattr(
+        T, "stop_mission", lambda: (_ for _ in ()).throw(AssertionError("stopped"))
+    )
+    monkeypatch.setattr(
+        T,
+        "start_mission",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("started")),
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "transition_3060.py",
+            "to",
+            "ocr",
+            "--mac-reviews",
+            "--assign",
+            "figtext:mac:0",
+        ],
+    )
+    assert T.main() == 0
+    assert calls == [
+        ("fleet", "set-model", "box", "paddle-ocr-vl-3060"),
+        ("fleet", "set-model", "mac", "qwen3-next-80b-a3"),
+        ("fleet", "assign", "figtext", "mac", "0"),
+    ]
+
+
+def test_provenance_names_the_fleets_local_model():
+    from agent.actions.curation_actions import _provenance_model
+
+    class _E:
+        _fleet = {"hosts": {"local": {"model": "muse-glimmer-30b-cuda"}}}
+        _llmvp_domains = {}
+
+    assert _provenance_model(_E()) == "muse-glimmer-30b-cuda"

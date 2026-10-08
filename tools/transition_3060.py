@@ -190,6 +190,35 @@ def mac_role_env() -> dict:
     return mac_role_env_for(active)
 
 
+def fleet_mode() -> bool:
+    """Does the mission run in fleet mode (a config.fleet block)?"""
+    try:
+        with open(
+            os.path.join(WORKDIR, ".agent", "mission.json"), encoding="utf-8"
+        ) as fh:
+            return bool((json.load(fh).get("config") or {}).get("fleet"))
+    except (OSError, ValueError):
+        return False
+
+
+def queue_fleet_changes(box_model: str, a) -> None:
+    """The transition as live fleet changes: the box's profile model, the
+    Mac's role, and any --assign, each validated by the mission CLI."""
+    changes = [("set-model", "box", box_model)]
+    if a.mac_reviews:
+        changes.append(("set-model", "mac", MAC_REVIEW_MODEL))
+    elif getattr(a, "mac_muse", False):
+        changes.append(("set-model", "mac", MAC_MUSE_MODEL))
+    for spec in a.assign:
+        drain, host, n = spec.split(":")
+        changes.append(("assign", drain, host, n))
+    for change in changes:
+        out = mission("fleet", *change)
+        log(
+            f"fleet {' '.join(change)}: {out.strip().splitlines()[-1] if out.strip() else '?'}"
+        )
+
+
 def write_fleet(*, union: bool, assign: list[str]) -> None:
     """While STOPPED: write the union fleet (union=True) and/or set
     assignments `drain:host:n` in the mission's fleet block."""
@@ -677,6 +706,16 @@ def main() -> int:
         wait_translate_drained()
     if a.wait_reviewed:
         wait_reviewed(a.wait_reviewed)
+    if fleet_mode() and not (
+        a.triage_pass or a.bench_triage or a.quiet_local or a.fleet_union
+    ):
+        # FLEET MODE (symmetric lanes P6): no stop, no restart. The host
+        # models and assignments go to the running mission as live fleet
+        # changes; its supervisor drains each host's lanes, swaps the model
+        # and rebuilds the lanes the new model serves.
+        queue_fleet_changes(target["model"], a)
+        log("transition queued live (fleet mode): no restart")
+        return 0
     stop_mission()
     if a.fleet_union or a.assign:
         write_fleet(union=a.fleet_union, assign=a.assign)
