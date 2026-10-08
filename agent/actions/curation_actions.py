@@ -1696,8 +1696,14 @@ _CURATE_CHARS_PER_TOKEN = 3.3
 # Latin doc sizes exactly as before.
 _CURATE_CJK_CHARS_PER_TOKEN = 1.4
 _CURATE_CYRILLIC_CHARS_PER_TOKEN = 2.2  # estimate; refine when measured
+_CURATE_GREEK_CHARS_PER_TOKEN = 1.4  # measured on a Greek thesis (1.35)
 _CJK_CHAR_RE = re.compile(r"[\u3000-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]")
 _CYRILLIC_CHAR_RE = re.compile(r"[\u0400-\u04ff]")
+# Greek and Greek Extended. MEASURED 2026-10-08: a Greek thesis
+# (doi_10.12681_eadd_49863, 290k Greek of 616k chars) sized like Latin text
+# at ~187k tokens, was sent raw to the 262k seat and refused at 315,927 --
+# then PARKED. The engine's count implies ~1.35 chars/token for its Greek.
+_GREEK_CHAR_RE = re.compile(r"[\u0370-\u03ff\u1f00-\u1fff]")
 
 # Mirrors the engine's per-stream seat (n_ctx_seq). Read ONLY by the
 # oversize park rule; a wrong value cannot corrupt anything — too small
@@ -1749,10 +1755,12 @@ def _estimate_doc_tokens(text: str) -> int:
     """Script-aware token estimate for a curator doc."""
     cjk = len(_CJK_CHAR_RE.findall(text))
     cyr = len(_CYRILLIC_CHAR_RE.findall(text))
-    other = len(text) - cjk - cyr
+    greek = len(_GREEK_CHAR_RE.findall(text))
+    other = len(text) - cjk - cyr - greek
     return int(
         cjk / _CURATE_CJK_CHARS_PER_TOKEN
         + cyr / _CURATE_CYRILLIC_CHARS_PER_TOKEN
+        + greek / _CURATE_GREEK_CHARS_PER_TOKEN
         + other / _CURATE_CHARS_PER_TOKEN
     )
 

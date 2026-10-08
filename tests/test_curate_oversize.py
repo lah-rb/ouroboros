@@ -382,3 +382,20 @@ def test_oversize_fault_markers_cover_every_engine_refusal_spelling():
         "long-cycle: long-cycle repetition: 23/8161 distinct 32B n-grams"
     )
     assert not _is_oversize_fault("connection reset by peer")
+
+
+def test_greek_is_sized_like_the_engine_counts_it():
+    """2026-10-08: a Greek thesis sized as Latin (~187k tokens) was sent raw
+    to the 262k seat, refused at 315,927 tokens and parked. Greek costs
+    ~1.35 chars/token on the engine (measured on that document)."""
+    from agent.actions.curation_actions import _effective_chars, _estimate_doc_tokens
+
+    greek = "Η φασματοσκοπία Raman των ορυκτών " * 1000
+    latin = "Raman spectroscopy of the minerals " * 1000
+    assert _estimate_doc_tokens(latin) == int(len(latin) / 3.3)
+    est = _estimate_doc_tokens(greek)
+    n_greek = sum(1 for ch in greek if "Ͱ" <= ch <= "Ͽ")
+    assert est >= int(n_greek / 1.4)
+    assert (
+        _effective_chars(greek) > 1.8 * len(greek) * 0.5
+    ), "a Greek doc no longer fits as Latin"
