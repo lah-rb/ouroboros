@@ -350,6 +350,12 @@ _LATIN_STOPWORDS = {
 # Census separation was clean: flagged papers voted 0.51-0.79 for their
 # language; English papers vote ~0.9+ for "en". 0.5 sits in the gap.
 LINGUAL_LATIN_MIN_CONF = 0.5
+# The page-one judge's non-English read YIELDS to text that votes English
+# this confidently: Korean and Japanese theses put native-language cover and
+# approval pages over English bodies. Bench 2026-10-08 (qwen3.5-9b-3060-vl,
+# 276 pages, 255 with text): the veto removed 3 of 4 false routes and vetoed
+# no foreign document; English documents vote p10 0.98 (min 0.66).
+PAGE_LANGUAGE_EN_VETO = 0.9
 
 _LATIN_WORD_RE = re.compile(r"[a-zA-Z\u00c0-\u00ff\u0100-\u017f]+")
 
@@ -638,9 +644,11 @@ def acquisition_is_truncated(record: dict, pdf_pages: int) -> bool:
     return pdf_pages <= expected * _TRUNCATED_FRACTION
 
 
-def page_judged_language(rec: dict) -> str:
+def page_judged_language(rec: dict, text_vote: tuple[str, float] = ("", 0.0)) -> str:
     """The non-English language the page-one triage judge read on this
-    paper's first page (`page_language`, an ISO code), or "".
+    paper's first page (`page_language`, an ISO code), or "" -- also when
+    the extracted text's own vote (`text_vote`, latin_language_vote) says
+    English at PAGE_LANGUAGE_EN_VETO or above.
 
     The OCR gate cannot see a language: a Greek thesis whose references and
     formulas verify against the text layer passes it as `extracted`
@@ -648,6 +656,8 @@ def page_judged_language(rec: dict) -> str:
     Latin words only. The judge saw the page, so its read routes the paper
     to translation like the vote does (operator, 2026-10-08)."""
     lang = str(rec.get("page_language") or "").strip().lower()
+    if text_vote[0] == "en" and text_vote[1] >= PAGE_LANGUAGE_EN_VETO:
+        return ""
     return "" if lang in ("", "en", "unclear") else lang
 
 
@@ -1122,7 +1132,11 @@ async def _book_segment_round(
         )
         # The page-one judge's read: a clean volume it read as non-English
         # is translation work too (page_judged_language).
-        page_lang = page_judged_language(rec) if ok and not latin_lingual else ""
+        page_lang = (
+            page_judged_language(rec, (latin_lang, latin_conf))
+            if ok and not latin_lingual
+            else ""
+        )
         ok = ok and not latin_lingual and not page_lang
         lingual = (
             latin_lingual
@@ -1896,7 +1910,11 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
         )
         # The page-one judge's read: a clean paper it read as non-English is
         # translation work too (page_judged_language).
-        page_lang = page_judged_language(rec) if ok and not latin_lingual else ""
+        page_lang = (
+            page_judged_language(rec, (latin_lang, latin_conf))
+            if ok and not latin_lingual
+            else ""
+        )
         # Otherwise CLEAN and routed by a language read: an unverified-but-
         # clean scan among them is translation work, never extract_unverified.
         language_routed = latin_lingual or bool(page_lang)

@@ -185,7 +185,8 @@ async def run(arm: str, concurrency: int) -> None:
             row = {"key": item["key"], "label": item["label"],
                    "verdict": v.get("fit") or "unparsed", "text": v.get("text", ""),
                    "error": v["reason"] if v.get("verdict") in ("unknown", "corrupt") else None,
-                   "bin": v.get("bin"), "seconds": round(time.time() - t0, 1)}  # fmt: skip
+                   "bin": v.get("bin"), "language": v.get("language", ""),
+                   "seconds": round(time.time() - t0, 1)}  # fmt: skip
             async with lock:
                 with open(out_path, "a", encoding="utf-8") as fh:
                     fh.write(json.dumps(row, ensure_ascii=False) + "\n")
