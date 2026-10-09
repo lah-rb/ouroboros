@@ -2509,11 +2509,14 @@ async def _try_new_locations(effects: Any, rec: dict):
     key = rec.get("paper_key") or paper_key(rec)
     path = f"{PDF_DIR}/{key}.pdf"
     outcome = None
-    for u in _new_locations(rec):
+    leads = _new_locations(rec)
+    last_error = ""
+    for u in leads:
         tries = [("new", u)]
         dl = await effects.http_download(u, path)
         attempted.append(u)
         if not dl.success:
+            last_error = str(dl.error or f"HTTP {dl.status}")
             page = await polite_request(effects, "GET", u)
             if page is not None and page.status == 200 and page.text:
                 meta = _meta_pdf_url(page.text, u)
@@ -2521,6 +2524,8 @@ async def _try_new_locations(effects: Any, rec: dict):
                     tries = [("new-meta", meta)]
                     dl = await effects.http_download(meta, path)
                     attempted.append(meta)
+                    if not dl.success:
+                        last_error = str(dl.error or f"HTTP {dl.status}")
         if dl.success:
             how, got = tries[-1]
             rec["pdf_path"] = path
@@ -2529,6 +2534,11 @@ async def _try_new_locations(effects: Any, rec: dict):
             rec["failure_reason"] = ""
             outcome = {"paper_key": key, "via": how}
             break
+    if outcome is None and leads and last_error:
+        # THE REASON THE LEADS FAILED, in the download's own form (2026-10-09):
+        # a booked lead's "not yet tried" otherwise outlived the attempt, and
+        # the intake's fetch-odds model reads failure_reason's class.
+        rec["failure_reason"] = f"{last_error} (tried {len(leads)} new lead(s))"
     await append_records(effects, [rec])
     return outcome
 

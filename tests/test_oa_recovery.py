@@ -313,3 +313,20 @@ async def test_only_marked_untried_unwalled_leads_trigger_the_tier():
     assert _new_locations(_rec(oa_new_leads=[lead], oa_attempted=[lead])) == []
     walled = "https://www.sciencedirect.com/science/article/pii/X/pdf"
     assert _new_locations(_rec(oa_new_leads=[walled])) == []
+
+
+@pytest.mark.asyncio
+async def test_a_failed_new_lead_records_why():
+    """2026-10-09: a booked lead's 'not yet tried' outlived the attempt."""
+    lead = "https://repo.example/handle/9"
+    rec = _rec(oa_new_leads=[lead], failure_reason="benchchem lead: not yet tried",
+               oa_recover_attempted_at="2026-10-01T00:00:00+00:00")  # fmt: skip
+    fx = _fx([rec], downloads={lead: DownloadResult(success=False, url=lead, path="",
+                                                    error="HTTP 404")})  # fmt: skip
+    await action_recover_oa_locations(_si(fx))
+    bank = await read_databank(fx)
+    assert bank["p1"]["failure_reason"] == "HTTP 404 (tried 1 new lead(s))"
+    assert (
+        bank["p1"]["access_status"] == "oa_unresolved"
+        and lead in bank["p1"]["oa_attempted"]
+    )
