@@ -90,7 +90,7 @@ EXTRA_NAMES += [
 ]
 # IMA species whose names are everyday reagents: the catalogue's "Acetamide,
 # N-[...]" and "Urea" products are chemistry, not mineralogy
-NOT_MINERALS = {"acetamide", "urea"}
+NOT_MINERALS = {"acetamide", "urea", "allantoin", "guanine"}
 # words a catalogue appends to a mineral's name ("Talc powder", "Kaolin, washed")
 FORM_WORDS = set(
     """powder powders nanopowder crystal crystals mineral natural ore sand flour granules
