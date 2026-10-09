@@ -148,3 +148,12 @@ def test_the_name_index_page_yields_products():
         '<a href="/product/b1169984"> Topaz </a><a href="/product/b1/docs">docs</a>'
     )
     assert br.parse_index(page) == [("b1662879", "Almitrine"), ("b1169984", "Topaz")]
+
+
+def test_cas_style_names_of_reagents_are_not_minerals():
+    names = {"acetamide", "urea", "kaolin"}
+    assert not br.is_mineral(
+        "Acetamide, N-(4-methoxyphenyl)-2-[[4-phenyl]thio]-", names
+    )
+    assert not br.is_mineral("Acetamide", names) and not br.is_mineral("Urea", names)
+    assert br.is_mineral("Kaolin, washed", names)

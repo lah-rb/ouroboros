@@ -88,6 +88,9 @@ EXTRA_NAMES += [
     "fuller's earth",
     "diatomaceous earth",
 ]
+# IMA species whose names are everyday reagents: the catalogue's "Acetamide,
+# N-[...]" and "Urea" products are chemistry, not mineralogy
+NOT_MINERALS = {"acetamide", "urea"}
 # words a catalogue appends to a mineral's name ("Talc powder", "Kaolin, washed")
 FORM_WORDS = set(
     """powder powders nanopowder crystal crystals mineral natural ore sand flour granules
@@ -160,7 +163,9 @@ def is_mineral(name: str, names: set[str]) -> bool:
     "Lead(II) acetate" and "Copper sulfate" are reagents, not minerals."""
     n = re.sub(r"\s+\(.*?\)", " ", " " + name.lower()).strip()
     n = re.sub(r"\s+", " ", n)
-    if n in names or n.split(",")[0].strip() in names:
+    if n in NOT_MINERALS:
+        return False
+    if n in names:
         return True
     words = [w for w in re.split(r"[\s,;/]+", n) if w]
     for k in (2, 1):
