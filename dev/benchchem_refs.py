@@ -1,0 +1,503 @@
+#!/usr/bin/env python3
+"""Discovery leads from the references in BenchChem's mineral documentation hubs.
+
+WHY (operator, 2026-10-08). BenchChem's product "Documentation Hubs" are
+machine-written guides -- never corpus text (second-hand numbers with errors,
+"all rights reserved", sales boilerplate; the topaz hub even mixes in the
+cryo-EM picker and the image-upscaler called Topaz) -- but every guide cites
+its sources by URL. Resolved to works and checked against the databank, those
+citations are LEADS: the topaz hub alone gave 22 papers new to the databank,
+~8 of them on-topic and open access.
+
+  crawl    breadth-first from seed products over each hub's related-product
+           links, following only products named after a mineral (the IMA
+           list + groups, varieties and pigments) plus one hop through a
+           mineral-class product ("silicate"); 10 s between requests
+           (robots.txt Crawl-delay), Retry-After honoured on 429. Each hub
+           is saved gzipped; crawl.jsonl logs every fetch.
+  resolve  every hub's outside links -> works: a DOI in the URL, publisher
+           patterns (MDPI, RSC, arXiv), title slugs (ResearchGate, Semantic
+           Scholar, GeoScienceWorld, SciSpace) against the local OpenAlex
+           identity index, PubMed/PMC ids via NCBI's ID converter; then
+           known/new against the databank and OA status + field from the
+           local works_meta. Writes leads.jsonl (one row per hub x work).
+  report   the yield per hub and in all: new works, new open access, new
+           open access in the corpus's fields.
+
+Nothing here books a record: leads.jsonl is a list to rule on.
+
+    python dev/benchchem_refs.py crawl --seed b1169984 --max-hubs 50
+    python dev/benchchem_refs.py resolve
+    python dev/benchchem_refs.py report
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import gzip
+import html as htmllib
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+OUT = Path(os.path.expanduser("~/corpora/benchchem_hubs"))
+WS = Path(os.path.expanduser("~/corpora/ouroboros-spectra"))
+IMA = Path(os.path.expanduser("~/corpora/mineral-refs/mindat/minerals_ima.jsonl"))
+IDENTITY_DB = Path(os.path.expanduser("~/corpora/openalex_identity.duckdb"))
+META_DB = Path(os.path.expanduser("~/corpora/openalex_meta.duckdb"))
+HUB_URL = "https://www.benchchem.com/product/{pid}/docs"
+UA = "Mozilla/5.0 (X11; Linux x86_64) ouroboros-scholarly (research corpus discovery; 10 s crawl delay)"
+DELAY_S = 10.0  # robots.txt Crawl-delay for AI crawlers (2026-09-24)
+
+# Names the catalogue uses that are not IMA species: groups, varieties,
+# rocks-as-products and the historical pigments the corpus collects.
+EXTRA_NAMES = """
+garnet feldspar plagioclase mica tourmaline serpentine amphibole pyroxene olivine
+chlorite smectite illite zeolite clay kaolin bentonite apatite scapolite jade
+nephrite jadeite agate chalcedony jasper onyx opal amethyst citrine kunzite hiddenite
+ruby sapphire emerald aquamarine morganite heliodor alexandrite peridot tanzanite
+moonstone labradorite obsidian pumice lapis lazuli ultramarine ochre umber sienna
+vermilion smalt verdigris egyptian blue prussian blue lead white chrome yellow
+asbestos vermiculite diatomite tripoli emery bauxite laterite limonite
+""".split()
+EXTRA_NAMES += [
+    "lapis lazuli",
+    "egyptian blue",
+    "prussian blue",
+    "lead white",
+    "chrome yellow",
+]
+# a mineral CLASS product may link on to minerals: one hop through it
+BRIDGE = re.compile(
+    r"^(alumino)?(silicate|silica|carbonate|oxide|sulfide|sulphide|sulfate|phosphate|"
+    r"borate|halide|clay|zeolite|mineral|gemstone)s?$",
+    re.I,
+)
+# OpenAlex fields that hold >= 2 % of the accepted corpus (measured 2026-10-08
+# on 828 accepted DOIs): the on-topic proxy in the report, not a verdict.
+CORPUS_FIELDS = {
+    "Engineering", "Arts and Humanities", "Materials Science", "Physics and Astronomy",
+    "Earth and Planetary Sciences", "Chemistry", "Environmental Science", "Energy",
+    "Chemical Engineering",
+}  # fmt: skip
+# MDPI journal ISSN -> DOI prefix (10.3390/<abbrev><vol><issue:02><art:04>)
+MDPI = {
+    "2075-163X": "min", "2073-4352": "cryst", "1996-1944": "ma", "1420-3049": "molecules",
+    "1424-8220": "s", "2076-3417": "app", "2076-3263": "geosciences", "2571-9408": "heritage",
+    "2079-4991": "nano", "2079-6412": "coatings", "2072-4292": "rs", "1422-0067": "ijms",
+    "2227-9040": "chemosensors", "2304-6740": "inorganics", "2073-4360": "polym",
+    "2075-4701": "met", "2504-477X": "jcs", "2412-3811": "infrastructures", "2571-6131": "ceramics",
+    "2073-4344": "catal", "2077-0375": "membranes", "2079-6374": "bios", "2304-8158": "foods",
+    "2410-3896": "quantumbeam", "2624-8549": "chemistry", "2076-3921": "antiox",
+    "2072-666X": "mi", "2071-1050": "su", "1996-1073": "en", "2073-4441": "w",
+}  # fmt: skip
+_DOI = re.compile(r"(10\.\d{4,9}/[^\s?#\"<>&]+)")
+_SKIP_HOSTS = (
+    "fonts.googleapis",
+    "fonts.gstatic",
+    "googletagmanager",
+    "google-analytics",
+)
+
+
+def norm_title(t: str) -> str:
+    """The identity index's title_norm: lowercase, non-alphanumerics -> one space."""
+    return re.sub(r"[^a-z0-9]+", " ", str(t).lower()).strip()
+
+
+def mineral_names(path: Path = IMA) -> set[str]:
+    names = set(EXTRA_NAMES)
+    if path.exists():
+        for line in open(path, encoding="utf-8"):
+            try:
+                n = json.loads(line).get("name")
+            except json.JSONDecodeError:
+                continue
+            if n:
+                names.add(n.lower())
+    return names
+
+
+def product_name(anchor: str) -> str:
+    """'Topaz (B1169500)' -> 'topaz'."""
+    t = re.sub(r"\(B\d+\)", " ", htmllib.unescape(re.sub(r"<[^>]+>", " ", anchor)))
+    return re.sub(r"\s+", " ", t).strip().lower()
+
+
+def is_mineral(name: str, names: set[str]) -> bool:
+    n = re.sub(r"\s*\(.*?\)\s*", " ", name).strip().lower()
+    return n in names
+
+
+def parse_hub(page: str) -> dict:
+    """Name, related products and outside links of one hub page."""
+    m = re.search(r"<title>(.*?)</title>", page, re.S)
+    title = htmllib.unescape(m.group(1)).strip() if m else ""
+    name = re.sub(r"\s*Documentation Hub.*$", "", title).strip()
+    related: dict[str, str] = {}
+    for pid, anchor in re.findall(
+        r'<a[^>]+href="(?:https://www\.benchchem\.com)?/product/(b\d+)(?:/docs)?[^"]*"[^>]*>(.*?)</a>',
+        page,
+        re.S,
+    ):
+        nm = product_name(anchor)
+        if nm and pid not in related:
+            related[pid] = nm
+    links = []
+    for u in re.findall(r'href="(https?://[^"]+)"', page):
+        u = htmllib.unescape(u)
+        host = urllib.parse.urlparse(u).netloc.lower()
+        if "benchchem.com" in host or any(s in host for s in _SKIP_HOSTS):
+            continue
+        if u not in links:
+            links.append(u)
+    return {"title": title, "name": name, "related": related, "links": links}
+
+
+def classify(url: str) -> tuple[str, str]:
+    """(kind, value): ('doi', doi) | ('title', normalised title) |
+    ('prefix', normalised title prefix) | ('pmid'|'pmcid', id) | ('web', '')."""
+    u = urllib.parse.unquote(url)
+    p = urllib.parse.urlparse(u)
+    host, path = p.netloc.lower(), p.path
+    if "arxiv.org" in host:
+        m = re.search(r"/(?:abs|pdf)/([\w.\-/]+?)(?:v\d+)?(?:\.pdf)?$", path)
+        if m:
+            return "doi", f"10.48550/arxiv.{m.group(1).lower()}"
+    m = _DOI.search(u)
+    if m:
+        d = m.group(1).rstrip(".,;)/").lower()
+        for suf in (".pdf", "/full", "/abstract", "/pdf", "/html", "/epdf", "/meta"):
+            if d.endswith(suf):
+                d = d[: -len(suf)]
+        return "doi", d
+    parts = [x for x in path.split("/") if x]
+    if "mdpi.com" in host and len(parts) >= 4 and parts[0].upper() in MDPI:
+        vol, issue, art = parts[1], parts[2], parts[3]
+        if vol.isdigit() and issue.isdigit() and art.isdigit():
+            return (
+                "doi",
+                f"10.3390/{MDPI[parts[0].upper()]}{int(vol)}{int(issue):02d}{int(art):04d}",
+            )
+    if "pubs.rsc.org" in host:
+        m = re.search(r"/([a-z]\d[a-z]{2}\d{5}[a-z])", path, re.I)
+        if m:
+            return "doi", "10.1039/" + m.group(1).lower()
+    if "ncbi.nlm.nih.gov" in host:
+        m = re.search(r"PMC(\d+)", u)
+        if m:
+            return "pmcid", "PMC" + m.group(1)
+        m = re.search(r"pubmed(?:\.ncbi\.nlm\.nih\.gov)?/(\d+)", u)
+        if m:
+            return "pmid", m.group(1)
+    if "researchgate.net" in host and "/publication/" in path:
+        slug = path.split("/publication/")[1].split("/")[0]
+        return "title", norm_title(re.sub(r"^\d+_", "", slug).replace("_", " "))
+    if "semanticscholar.org" in host and "/paper/" in path and len(parts) >= 3:
+        return "title", norm_title(parts[1].replace("-", " "))
+    if "geoscienceworld.org" in host and parts and not parts[-1].isdigit():
+        return "prefix", norm_title(parts[-1].replace("-", " "))
+    if "scispace.com" in host and parts:
+        slug = re.sub(r"\.pdf$", "", parts[-1])
+        return "prefix", norm_title(
+            re.sub(r"-[0-9a-z]{6,10}$", "", slug).replace("-", " ")
+        )
+    return "web", ""
+
+
+# ── crawl ─────────────────────────────────────────────────────────────
+
+
+def fetch(url: str, tries: int = 3) -> tuple[int, str]:
+    req = urllib.request.Request(
+        url, headers={"User-Agent": UA, "Cookie": "bc_pass=1", "Accept": "text/html"}
+    )
+    for _ in range(tries):
+        try:
+            with urllib.request.urlopen(req, timeout=90) as r:
+                return r.status, r.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as e:
+            if e.code == 429:
+                wait = float(e.headers.get("Retry-After") or 60)
+                print(f"  429: waiting {wait:.0f} s", flush=True)
+                time.sleep(min(wait, 600))
+                continue
+            return e.code, ""
+        except (urllib.error.URLError, TimeoutError) as e:
+            print(f"  fetch error {e}; retrying in 30 s", flush=True)
+            time.sleep(30)
+    return 0, ""
+
+
+def cmd_crawl(a) -> int:
+    out = Path(a.out)
+    (out / "hubs").mkdir(parents=True, exist_ok=True)
+    log = out / "crawl.jsonl"
+    done: dict[str, dict] = {}
+    if log.exists():
+        for line in open(log, encoding="utf-8"):
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            done[r["pid"]] = r
+    names = mineral_names()
+    queue: list[tuple[str, str, bool]] = [(s.lower(), "", False) for s in a.seed]
+    for r in done.values():  # resume: re-queue the frontier of finished hubs
+        for pid, nm in (r.get("related") or {}).items():
+            if is_mineral(nm, names) or (BRIDGE.match(nm) and not r.get("bridge")):
+                queue.append((pid, nm, not is_mineral(nm, names)))
+    hubs = sum(1 for r in done.values() if r.get("mineral") and r.get("links"))
+    fetched, last = 0, 0.0
+    while queue and hubs < a.max_hubs and fetched < a.max_fetches:
+        pid, nm, bridge = queue.pop(0)
+        if pid in done:
+            continue
+        wait = DELAY_S - (time.time() - last)
+        if wait > 0:
+            time.sleep(wait)
+        last = time.time()
+        status, page = fetch(HUB_URL.format(pid=pid))
+        fetched += 1
+        hub = (
+            parse_hub(page)
+            if status == 200
+            else {"name": nm, "related": {}, "links": []}
+        )
+        mineral = is_mineral(hub["name"] or nm, names)
+        row = {
+            "pid": pid, "name": hub["name"] or nm, "status": status, "bytes": len(page),
+            "mineral": mineral, "bridge": bridge, "links": len(hub["links"]),
+            "related": hub["related"], "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        }  # fmt: skip
+        if status == 200 and page:
+            with gzip.open(
+                out / "hubs" / f"{pid}.html.gz", "wt", encoding="utf-8"
+            ) as fh:
+                fh.write(page)
+        with open(log, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        done[pid] = row
+        if mineral and hub["links"]:
+            hubs += 1
+        print(f"{fetched:4d} {pid:10s} {status} {row['name'][:40]:40s} links {row['links']:4d} "
+              f"related {len(hub['related'])} | mineral hubs {hubs}", flush=True)  # fmt: skip
+        for rp, rn in hub["related"].items():
+            if rp in done:
+                continue
+            if is_mineral(rn, names):
+                queue.append((rp, rn, False))
+            elif BRIDGE.match(rn) and not bridge:
+                queue.append((rp, rn, True))
+    print(
+        f"stopped: {hubs} mineral hubs, {fetched} fetches this run, queue {len(queue)}"
+    )
+    return 0
+
+
+# ── resolve ───────────────────────────────────────────────────────────
+
+
+NCBI_IDCONV = "https://pmc.ncbi.nlm.nih.gov/tools/idconv/api/v1/articles/"
+
+
+def ncbi_dois(ids: list[str]) -> dict[str, str]:
+    """PMID/PMCID -> DOI via NCBI's ID converter (batches of 200, 1 s apart).
+    The converter takes ONE id type per request (2026-10: a mixed batch is a
+    400), so PMC ids and PubMed ids go separately."""
+    out: dict[str, str] = {}
+    pmc = [i for i in ids if i.upper().startswith("PMC")]
+    pm = [i for i in ids if not i.upper().startswith("PMC")]
+    batches = [pmc[i : i + 200] for i in range(0, len(pmc), 200)]
+    batches += [pm[i : i + 200] for i in range(0, len(pm), 200)]
+    for batch in batches:
+        q = urllib.parse.urlencode(
+            {"ids": ",".join(batch), "format": "json", "tool": "ouroboros"}
+        )
+        url = f"{NCBI_IDCONV}?{q}"
+        try:
+            with urllib.request.urlopen(
+                urllib.request.Request(url, headers={"User-Agent": UA}), timeout=60
+            ) as r:
+                data = json.loads(r.read())
+        except (urllib.error.URLError, ValueError, TimeoutError) as e:
+            print(f"  NCBI idconv failed: {e}")
+            continue
+        for rec in data.get("records") or []:
+            if rec.get("doi"):
+                for k in ("pmid", "pmcid"):
+                    if rec.get(k):
+                        out[str(rec[k])] = rec["doi"].lower()
+        time.sleep(1)
+    return out
+
+
+def databank_index(ws: Path = WS) -> tuple[set[str], set[str]]:
+    dois, titles = set(), set()
+    for line in open(
+        ws / "databank" / "papers.jsonl", encoding="utf-8", errors="replace"
+    ):
+        try:
+            r = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(r, dict):
+            continue
+        d = str(r.get("doi") or "").lower().strip().removeprefix("https://doi.org/")
+        if d:
+            dois.add(d)
+        if r.get("title"):
+            titles.add(norm_title(r["title"]))
+    return dois, titles
+
+
+def cmd_resolve(a) -> int:
+    import duckdb
+
+    out = Path(a.out)
+    hubs = {}
+    for line in open(out / "crawl.jsonl", encoding="utf-8"):
+        r = json.loads(line)
+        if r.get("mineral") and r.get("links"):
+            hubs[r["pid"]] = r
+    pairs = []  # (pid, url, kind, value)
+    for pid, r in hubs.items():
+        with gzip.open(out / "hubs" / f"{pid}.html.gz", "rt", encoding="utf-8") as fh:
+            hub = parse_hub(fh.read())
+        for u in hub["links"]:
+            kind, val = classify(u)
+            pairs.append((pid, u, kind, val))
+    ids = sorted({v for _, _, k, v in pairs if k in ("pmid", "pmcid")})
+    ncbi = ncbi_dois(ids) if ids else {}
+    idn = duckdb.connect(str(IDENTITY_DB), read_only=True)
+    titles = sorted({v for _, _, k, v in pairs if k == "title" and len(v) >= 20})
+    prefixes = sorted({v for _, _, k, v in pairs if k == "prefix" and len(v) >= 25})
+    by_title: dict[str, tuple] = {}
+    if titles:
+        idn.execute("CREATE TEMP TABLE qt (t VARCHAR)")
+        idn.executemany("INSERT INTO qt VALUES (?)", [[t] for t in titles])
+        for t, wid, doi, title in idn.execute(
+            "SELECT qt.t, w.id, w.doi, w.title FROM qt JOIN works_identity w ON w.title_norm = qt.t"
+        ).fetchall():
+            if t not in by_title or (doi and not by_title[t][1]):
+                by_title[t] = (wid, doi, title)
+    if prefixes:
+        idn.execute("CREATE TEMP TABLE qp (p VARCHAR, k VARCHAR)")
+        idn.executemany("INSERT INTO qp VALUES (?, ?)", [[p, p[:25]] for p in prefixes])
+        hits = collections.defaultdict(list)
+        for p, wid, doi, title in idn.execute(
+            "SELECT qp.p, w.id, w.doi, w.title FROM qp JOIN works_identity w "
+            "ON left(w.title_norm, 25) = qp.k WHERE starts_with(w.title_norm, qp.p)"
+        ).fetchall():
+            hits[p].append((wid, doi, title))
+        for p, hs in hits.items():
+            with_doi = [h for h in hs if h[1]]
+            if len({h[1] for h in with_doi}) == 1 or (len(hs) == 1):
+                by_title[p] = (with_doi or hs)[0]
+    known_dois, known_titles = databank_index()
+    rows = []
+    for pid, u, kind, val in pairs:
+        doi, title = "", ""
+        if kind == "doi":
+            doi = val
+        elif kind in ("pmid", "pmcid"):
+            doi = ncbi.get(val, "")
+        elif kind in ("title", "prefix") and val in by_title:
+            _, d, title = by_title[val]
+            doi = str(d or "").lower().removeprefix("https://doi.org/")
+        rows.append({"pid": pid, "hub": hubs[pid]["name"], "url": u, "kind": kind,
+                     "doi": doi, "title": title})  # fmt: skip
+    meta = duckdb.connect(str(META_DB), read_only=True)
+    dois = sorted({r["doi"] for r in rows if r["doi"]})
+    info = {}
+    if dois:
+        meta.execute("CREATE TEMP TABLE qd (doi VARCHAR)")
+        meta.executemany("INSERT INTO qd VALUES (?)", [[d] for d in dois])
+        for d, st, wt, fld, sub, yr, oaurl, oapdf in meta.execute(
+            "SELECT qd.doi, w.oa_status, w.work_type, w.field_name, w.subfield, w.pub_year, "
+            "w.oa_url, w.oa_pdf FROM qd JOIN works_meta w ON lower(w.doi) = qd.doi"
+        ).fetchall():
+            info[d] = {"oa_status": st, "work_type": wt, "field": fld, "subfield": sub,
+                       "year": yr, "oa_url": oaurl, "oa_pdf": oapdf}  # fmt: skip
+    for r in rows:
+        r.update(info.get(r["doi"], {}))
+        r["known"] = bool(r["doi"] and r["doi"] in known_dois) or bool(
+            r["title"] and norm_title(r["title"]) in known_titles
+        )
+    with open(out / "leads.jsonl", "w", encoding="utf-8") as fh:
+        for r in rows:
+            fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+    print(f"{len(hubs)} hubs, {len(rows)} links -> {out / 'leads.jsonl'}")
+    return cmd_report(a)
+
+
+def is_open(r: dict) -> bool:
+    return str(r.get("oa_status") or "") in (
+        "gold",
+        "green",
+        "hybrid",
+        "bronze",
+        "diamond",
+    )
+
+
+def cmd_report(a) -> int:
+    out = Path(a.out)
+    rows = [json.loads(x) for x in open(out / "leads.jsonl", encoding="utf-8")]
+    kinds = collections.Counter(r["kind"] for r in rows)
+    works = {}
+    for r in rows:
+        if r["doi"]:
+            works.setdefault(r["doi"], r)
+    new = {d: r for d, r in works.items() if not r["known"]}
+    new_oa = {d: r for d, r in new.items() if is_open(r)}
+    new_oa_fit = {d: r for d, r in new_oa.items() if r.get("field") in CORPUS_FIELDS}
+    new_closed_fit = {
+        d: r
+        for d, r in new.items()
+        if not is_open(r) and r.get("oa_status") and r.get("field") in CORPUS_FIELDS
+    }
+    hubs = sorted({r["pid"] for r in rows})
+    print(f"hubs {len(hubs)}; links {len(rows)} by kind {dict(kinds)}")
+    print(f"distinct works {len(works)}: known {len(works) - len(new)}, new {len(new)} "
+          f"(open {len(new_oa)}, open in corpus fields {len(new_oa_fit)}; closed in corpus fields "
+          f"{len(new_closed_fit)}; not in the mirror {sum(1 for r in new.values() if not r.get('oa_status'))})")  # fmt: skip
+    print(f"per hub: {len(new_oa_fit) / max(1, len(hubs)):.1f} new open on-topic works")
+    print(
+        "new open, by field:",
+        collections.Counter(r.get("field") for r in new_oa.values()).most_common(8),
+    )
+    per = collections.defaultdict(set)
+    for r in rows:
+        if r["doi"] in new_oa_fit:
+            per[r["hub"]].add(r["doi"])
+    print("top hubs:", sorted(((len(v), k) for k, v in per.items()), reverse=True)[:12])
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--out", default=str(OUT))
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("crawl")
+    c.add_argument(
+        "--seed", action="append", default=[], help="product id, e.g. b1169984"
+    )
+    c.add_argument("--max-hubs", type=int, default=50)
+    c.add_argument("--max-fetches", type=int, default=120)
+    sub.add_parser("resolve")
+    sub.add_parser("report")
+    a = ap.parse_args()
+    if a.cmd == "crawl" and not a.seed:
+        a.seed = ["b1169984"]
+    return {"crawl": cmd_crawl, "resolve": cmd_resolve, "report": cmd_report}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

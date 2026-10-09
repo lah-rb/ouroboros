@@ -1,0 +1,92 @@
+"""dev/benchchem_refs.py: hub parsing, the mineral filter and link -> work resolution."""
+
+import importlib.util
+from pathlib import Path
+
+_SPEC = importlib.util.spec_from_file_location(
+    "benchchem_refs", Path(__file__).resolve().parents[1] / "dev" / "benchchem_refs.py"
+)
+br = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(br)
+
+
+def test_links_resolve_to_dois_titles_and_ids():
+    c = br.classify
+    assert c("https://www.mdpi.com/2075-163X/11/4/367") == (
+        "doi",
+        "10.3390/min11040367",
+    )
+    assert c("https://www.mdpi.com/2073-4352/12/12/1746") == (
+        "doi",
+        "10.3390/cryst12121746",
+    )
+    assert c("https://www.mdpi.com/2075-163X/9/1/23/pdf") == (
+        "doi",
+        "10.3390/min9010023",
+    )
+    assert c("https://pubs.rsc.org/en/content/articlepdf/2025/ra/d5ra02029h?page=search") == (
+        "doi", "10.1039/d5ra02029h")  # fmt: skip
+    assert c("https://link.springer.com/article/10.1007/s00269-010-0365-4") == (
+        "doi", "10.1007/s00269-010-0365-4")  # fmt: skip
+    assert c("https://onlinelibrary.wiley.com/doi/full/10.1002/jrs.5504") == (
+        "doi",
+        "10.1002/jrs.5504",
+    )
+    assert c("https://arxiv.org/abs/1803.08207v2") == (
+        "doi",
+        "10.48550/arxiv.1803.08207",
+    )
+    kind, t = c(
+        "https://www.researchgate.net/publication/350524656_Chemical_Analysis_of_Thermoluminescent_"
+        "Colorless_Topaz_Crystal_Using_Laser-Induced_Breakdown_Spectroscopy"
+    )
+    assert kind == "title" and t.startswith(
+        "chemical analysis of thermoluminescent colorless topaz"
+    )
+    assert "laser induced breakdown" in t
+    assert c("https://pmc.ncbi.nlm.nih.gov/articles/PMC6022865/") == (
+        "pmcid",
+        "PMC6022865",
+    )
+    assert c("https://pubmed.ncbi.nlm.nih.gov/12953446/") == ("pmid", "12953446")
+    assert c(
+        "https://pubs.geoscienceworld.org/msa/ammin/article-abstract/93/5-6/765/44689/"
+        "Quantitative-absorbance-spectroscopy-with"
+    ) == ("prefix", "quantitative absorbance spectroscopy with")
+    assert c("https://www.mccrone.com/mm/topaz/") == ("web", "")
+
+
+def test_the_crawler_follows_minerals_and_one_hop_through_a_mineral_class():
+    names = br.mineral_names(Path("/nonexistent")) | {"topaz", "kyanite", "orthoclase"}
+    assert br.is_mineral("Topaz", names) and br.is_mineral("kyanite (Al2SiO5)", names)
+    assert br.is_mineral("lapis lazuli", names) and not br.is_mineral(
+        "isopropanol", names
+    )
+    assert br.BRIDGE.match("aluminosilicate") and br.BRIDGE.match("silica")
+    assert not br.BRIDGE.match("acetone")
+
+
+def test_a_hub_page_yields_its_name_related_products_and_outside_links():
+    page = (
+        "<html><head><title>Topaz Documentation Hub | BenchChem</title></head><body>"
+        '<a href="/product/b1169500">Topaz (B1169500)</a>'
+        '<a href="https://www.benchchem.com/product/b1234781/docs">kyanite <span>(B1234781)</span></a>'
+        '<a href="/product/b130326">isopropanol (B130326)</a>'
+        '<a href="https://www.mdpi.com/2075-163X/11/4/367">mdpi.com</a>'
+        '<a href="https://www.mdpi.com/2075-163X/11/4/367">again</a>'
+        '<a href="https://fonts.googleapis.com/css">font</a>'
+        '<a href="https://www.benchchem.com/contactus">contact</a>'
+        '<a href="https://example.org/a?x=1&amp;y=2">web</a>'
+        "</body></html>"
+    )
+    hub = br.parse_hub(page)
+    assert hub["name"] == "Topaz"
+    assert hub["related"] == {
+        "b1169500": "topaz",
+        "b1234781": "kyanite",
+        "b130326": "isopropanol",
+    }
+    assert hub["links"] == [
+        "https://www.mdpi.com/2075-163X/11/4/367",
+        "https://example.org/a?x=1&y=2",
+    ]
