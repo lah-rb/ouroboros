@@ -99,6 +99,10 @@ COMMON_ENV = {
     # the Mac's table_triage_r1 joins once translation stops holding the Mac.
     "OUROBOROS_FIGTEXT_LANES": "3",
     "OUROBOROS_TABLE_TRIAGE_LANES": "2",
+    # Recovery tier 0 tries 12 records' new leads per round, not 6 (operator,
+    # 2026-10-09): 428 BenchChem leads at 6/round (and a 300 s pause after a
+    # round that recovers nothing) ran ~24 records/h, ~18 h for the batch.
+    "OUROBOROS_OA_NEW_LOCATIONS": "12",
 }
 #: Lanes switched off on EVERY profile, merged into each start's
 #: DISABLE_LANES so a profile switch does not bring them back. Operator
