@@ -139,3 +139,27 @@ def test_browser_fetch_finds_the_hal_landing_page_and_document():
         {"oa_pdf_url": "https://www.mdpi.com/2075-163X/12/1/1/pdf?version=1"}, "mdpi"
     ) == ("https://www.mdpi.com/2075-163X/12/1/1", "")
     assert bf.STRATEGIES["hal"] == "/document"
+
+
+def test_untried_new_leads_belong_to_the_recovery_lane_not_a_list():
+    """2026-10-09: 31 of the first 150 on an operator list still had leads the
+    recovery lane had not tried; a paper is the lane's until they fail."""
+    from agent.acquisition_routes import pending_new_leads
+
+    lead = "https://hdl.handle.net/1/2"
+    rec = {"paper_key": "k", "doi": "10.9999/x", "oa_new_leads": [lead, lead]}
+    assert pending_new_leads(rec) == [lead]
+    assert acquirer(rec) == "recovery"
+    # tried (the lane books every attempt in oa_attempted) -> the operator's
+    tried = {**rec, "oa_attempted": [lead]}
+    assert pending_new_leads(tried) == [] and acquirer(tried) == "operator"
+    # an MDPI paper goes to the browser once its leads are spent
+    mdpi = {"paper_key": "m", "doi": "10.3390/min1", "oa_new_leads": [lead]}
+    assert acquirer(mdpi) == "recovery"
+    assert acquirer({**mdpi, "oa_attempted": [lead]}) == "browser"
+    # a lead at a walled host is never the lane's to try
+    walled = {"paper_key": "w", "doi": "10.9999/y",
+              "oa_new_leads": ["https://www.sciencedirect.com/science/article/pii/X"]}  # fmt: skip
+    assert pending_new_leads(walled) == [] and acquirer(walled) == "operator"
+    # the lane reads the same definition
+    assert SA._new_locations(rec) == pending_new_leads(rec)

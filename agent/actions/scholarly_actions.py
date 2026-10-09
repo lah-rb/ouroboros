@@ -46,7 +46,11 @@ import os
 import re
 from typing import Any
 
-from agent.acquisition_routes import crawler_walled_hosts, is_crawler_walled
+from agent.acquisition_routes import (
+    crawler_walled_hosts,
+    is_crawler_walled,
+    pending_new_leads,
+)
 from agent.models import StepInput, StepOutput
 
 logger = logging.getLogger(__name__)
@@ -2483,17 +2487,10 @@ async def _recover_one(effects: Any, rec: dict, *, recheck_stored: bool = False)
 
 
 def _new_locations(rec: dict) -> list[str]:
-    """The record's NEW LEADS not yet attempted, off walled hosts: links a
-    tool added after its walks and marked in `oa_new_leads` (the OpenAlex
-    snapshot's, dev/openalex_local_enrich.py --unresolved, 2026-10-08). An
-    explicit mark, not "stored but not in oa_attempted": a stale retry's
-    re-arm clears oa_attempted, and every stored link would read as new."""
-    tried = set(rec.get("oa_attempted") or [])
-    return [
-        u
-        for u in _dedup_urls(rec.get("oa_new_leads") or [])
-        if u and u not in tried and not _is_walled(u)
-    ]
+    """The record's untried new leads -- the one definition lives in the
+    acquisition routes table, which also keeps such a paper off the manual
+    and browser lists while the lane holds it."""
+    return pending_new_leads(rec)
 
 
 async def _try_new_locations(effects: Any, rec: dict):

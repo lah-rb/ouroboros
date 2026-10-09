@@ -234,13 +234,38 @@ def browser_exhausted(browser_log: list[dict]) -> set[str]:
     return {k for k, n in fails.items() if n >= BROWSER_ATTEMPTS and k not in ok}
 
 
+def pending_new_leads(rec: dict) -> list[str]:
+    """The record's NEW LEADS not yet attempted, off walled hosts: links a
+    tool added after the crawler's walks and marked in `oa_new_leads` (the
+    OpenAlex snapshot, dev/openalex_local_enrich.py; BenchChem's cited works,
+    dev/benchchem_refs.py). The recovery lane tries exactly these
+    (scholarly_actions._try_new_locations). An explicit mark, not "stored but
+    not in oa_attempted": a stale retry's re-arm clears oa_attempted, and
+    every stored link would read as new."""
+    tried = set(rec.get("oa_attempted") or [])
+    out: list[str] = []
+    for u in rec.get("oa_new_leads") or []:
+        u = str(u or "").strip()
+        if u and u not in tried and u not in out and not is_crawler_walled(u):
+            out.append(u)
+    return out
+
+
 def acquirer(rec: dict, exhausted: set[str] = frozenset()) -> str:
-    """Who should fetch this paper's PDF: "browser" or "operator".
+    """Who should fetch this paper's PDF: "recovery", "browser" or "operator".
 
     Only meaningful for a paper without one (access unresolved or closed);
     the crawler's own retries run regardless and are not a route a human
     waits on. `exhausted` is browser_exhausted() over the fetcher's log.
+
+    "recovery" (2026-10-09): the recovery lane still holds untried new leads
+    for it (pending_new_leads), so no list hands it to a human or the browser
+    yet -- 31 of the first 150 on an operator list were such papers. A lead
+    that fails books "(tried N new lead(s))" and the paper falls through to
+    the browser or operator route on the next listing.
     """
+    if pending_new_leads(rec):
+        return "recovery"
     p = route_row(rec)
     if p is not None and p.browser and rec.get("paper_key") not in exhausted:
         return "browser"
