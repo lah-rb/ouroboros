@@ -713,8 +713,14 @@ class _GraphQLVisionRecognizer:
         is asked again once, warmer (0.8 from the greedy default, so a second
         draw is a real second chance), and what still loops is
         collapsed to the extraction marker with one unit kept. Markup repeats
-        (table cells, figure markers) are not loops — ocr_loop_lib.prose_unit."""
-        if not _loops.find_loops(text):
+        (table cells, figure markers) are not loops — ocr_loop_lib.prose_unit.
+
+        ENGINE PARITY (2026-10-09): find_loops now also takes what the translate
+        engine's guard aborts (any 2-40 character unit x12, digits and LaTeX
+        included; a block of 1-4 lines x12), and a NEAR loop (a sentence-length
+        line repeated under changing numbers) earns the warmer re-ask too but
+        is never collapsed: its lines carry real content."""
+        if not _loops.find_loops(text) and not _loops.find_near_loops(text):
             return text
         warm = min(1.0, max(float(temperature), 0.6) + 0.2)
         try:
@@ -729,7 +735,7 @@ class _GraphQLVisionRecognizer:
             )
         except Exception:  # noqa: BLE001 — the retry is best effort
             text2 = ""
-        if text2 and not _loops.find_loops(text2):
+        if text2 and not _loops.find_loops(text2) and not _loops.find_near_loops(text2):
             self.loop_retries += 1
             return text2
 
@@ -738,6 +744,8 @@ class _GraphQLVisionRecognizer:
             return c["words"] + c["chars"]
 
         cand = text2 if text2 and _cost(text2) < _cost(text) else text
+        if not _loops.find_loops(cand):
+            return cand  # only a near loop: kept, recorded on the report
         collapsed, _ = _loops.collapse_loops(cand)
         self.loop_collapses += 1
         return collapsed
@@ -1896,6 +1904,17 @@ def extract_paper(
         # a checker gets shipped that measures nothing. Surfaced for triage
         # until there is enough of it to calibrate against.
         report["table_token_leak"] = len(_TABLE_TOKEN_LEAK.findall(joined))
+        # FLATTENED TABLES and NEAR LOOPS (2026-10-09), recorded per page for
+        # repair: a table read one region per cell comes back as a column of
+        # one-token lines no loop guard can see, and a near loop is never
+        # collapsed. Both broke translation downstream (the gap audit).
+        _pages = _loops.split_pages(joined)
+        report["flattened_table_pages"] = [
+            i + 1 for i, pg in enumerate(_pages) if _loops.find_flattened_tables(pg)
+        ]
+        report["near_loop_pages"] = [
+            i + 1 for i, pg in enumerate(_pages) if _loops.find_near_loops(pg)
+        ]
         report["largest_table_rows"] = _largest_table_rows(joined)
         _rec = getattr(pipe, "_ouro_recognizer", None)
         if _rec is not None:

@@ -111,3 +111,32 @@ def test_retry_transport_failure_falls_back_to_collapsing(monkeypatch):
     rec = _recognizer()
     out = rec._one(_item(), 512, 0.8)
     assert "degenerate OCR run collapsed" in out and rec.loop_collapses == 1
+
+
+NEAR = "\n".join(
+    f"Figura 2.{i} (a) Infraspinas en la longitud de la cama y la materia"
+    for i in range(20)
+)
+
+
+def test_a_near_loop_is_asked_again_but_never_collapsed(monkeypatch):
+    """2026-10-09: a hallucinated line under changing numbers earns the warmer
+    re-ask; when it stays, it is kept (its lines carry real content)."""
+    calls: list[float] = []
+    monkeypatch.setattr(_MOD, "_vision_completion", _fake([NEAR, CLEAN], calls))
+    rec = _recognizer()
+    assert rec._one(_item(), 512, 0.0) == CLEAN and len(calls) == 2
+    calls2: list[float] = []
+    monkeypatch.setattr(_MOD, "_vision_completion", _fake([NEAR, NEAR], calls2))
+    rec2 = _recognizer()
+    out = rec2._one(_item(), 512, 0.0)
+    assert out == NEAR and rec2.loop_collapses == 0 and len(calls2) == 2
+
+
+def test_an_engine_band_loop_is_collapsed_after_its_retry(monkeypatch):
+    loopy = "Humedad\nCenizas\n" + "(%)\n" * 14 + "0,74"
+    calls: list[float] = []
+    monkeypatch.setattr(_MOD, "_vision_completion", _fake([loopy, loopy], calls))
+    rec = _recognizer()
+    out = rec._one(_item(), 512, 0.0)
+    assert "degenerate OCR run collapsed" in out and out.startswith("Humedad")
