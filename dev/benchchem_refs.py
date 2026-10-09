@@ -23,6 +23,12 @@ citations are LEADS: the topaz hub alone gave 22 papers new to the databank,
            local works_meta. Writes leads.jsonl (one row per hub x work).
   report   the yield per hub and in all: new works, new open access, new
            open access in the corpus's fields.
+  abstracts       title/venue/abstract for the new works in the corpus's
+                  fields (open and closed) from the OpenAlex API, 50 per call.
+  labels-prep     ~60-work batches for a Sonnet relevance pass (the manual
+                  intake's brief: core / relevant / peripheral / off-topic).
+  labels-merge    clean label files only (repeated-reason rule) ->
+                  labelled.jsonl and the yield by label x open/closed.
 
 Nothing here books a record: leads.jsonl is a list to rule on.
 
@@ -481,6 +487,142 @@ def cmd_report(a) -> int:
     return 0
 
 
+# ── abstracts + relevance labels (operator, 2026-10-09) ─────────────
+
+
+def candidate_works(out: Path) -> dict[str, dict]:
+    """New works in the corpus's fields, open or closed, with their hubs."""
+    works: dict[str, dict] = {}
+    for line in open(out / "leads.jsonl", encoding="utf-8"):
+        r = json.loads(line)
+        if not r["doi"] or r["known"] or r.get("field") not in CORPUS_FIELDS:
+            continue
+        w = works.setdefault(r["doi"], {**r, "hubs": []})
+        if r["hub"] not in w["hubs"]:
+            w["hubs"].append(r["hub"])
+    return works
+
+
+def deinvert(inv: dict | None) -> str:
+    if not inv:
+        return ""
+    pos = sorted((i, w) for w, idx in inv.items() for i in idx)
+    return " ".join(w for _, w in pos)
+
+
+def cmd_abstracts(a) -> int:
+    """Title, venue, abstract for every candidate work from the OpenAlex API
+    (50 DOIs per request, 1 credit each; works.jsonl, resumable)."""
+    out = Path(a.out)
+    path = out / "works.jsonl"
+    have = set()
+    if path.exists():
+        have = {json.loads(x)["doi"] for x in open(path, encoding="utf-8")}
+    works = candidate_works(out)
+    todo = sorted(d for d in works if d not in have)
+    print(f"{len(works):,} candidate works, {len(todo):,} to fetch")
+    for i in range(0, len(todo), 50):
+        batch = todo[i : i + 50]
+        q = urllib.parse.urlencode({
+            "filter": "doi:" + "|".join(batch), "per-page": 50,
+            "select": "id,doi,title,abstract_inverted_index,publication_year,primary_location,language,type",
+        })  # fmt: skip
+        req = urllib.request.Request(
+            f"https://api.openalex.org/works?{q}", headers={"User-Agent": UA}
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=90) as r:
+                data = json.loads(r.read())
+        except (urllib.error.URLError, ValueError, TimeoutError) as e:
+            print(f"  batch {i // 50}: {e}; stopping (re-run resumes)")
+            return 1
+        got = {}
+        for x in data.get("results") or []:
+            d = str(x.get("doi") or "").lower().removeprefix("https://doi.org/")
+            src = (x.get("primary_location") or {}).get("source") or {}
+            got[d] = {"openalex_id": x.get("id"), "title": x.get("title") or "",
+                      "abstract": deinvert(x.get("abstract_inverted_index")),
+                      "year": x.get("publication_year"), "venue": src.get("display_name") or "",
+                      "language": x.get("language") or "", "type": x.get("type") or ""}  # fmt: skip
+        with open(path, "a", encoding="utf-8") as fh:
+            for d in batch:
+                w = works[d]
+                fh.write(json.dumps({
+                    "doi": d, "hubs": w["hubs"], "oa_status": w.get("oa_status"), "field": w.get("field"),
+                    "subfield": w.get("subfield"), "oa_url": w.get("oa_url"), "oa_pdf": w.get("oa_pdf"),
+                    **got.get(d, {"title": w.get("title") or "", "abstract": ""}),
+                }, ensure_ascii=False) + "\n")  # fmt: skip
+        time.sleep(1)
+    n = sum(1 for _ in open(path, encoding="utf-8"))
+    print(f"works.jsonl: {n:,} rows")
+    return 0
+
+
+def cmd_labels_prep(a) -> int:
+    """~60-work markdown batches for a Sonnet relevance pass (the intake
+    brief), ids in key_map.json."""
+    out = Path(a.out)
+    d = out / "labels"
+    d.mkdir(exist_ok=True)
+    works = [json.loads(x) for x in open(out / "works.jsonl", encoding="utf-8")]
+    works.sort(key=lambda w: w["doi"])
+    ids = {w["doi"]: f"w{n:04d}" for n, w in enumerate(works)}
+    json.dump({"ids": ids}, open(d / "key_map.json", "w"), indent=1)
+    for b in range(0, len(works), a.size):
+        L = []
+        for w in works[b : b + a.size]:
+            ab = (
+                " ".join(str(w.get("abstract") or "").split())[:1500] or "(no abstract)"
+            )
+            L += [f"## {ids[w['doi']]}", f"Title: {' '.join(str(w.get('title') or '').split())}",
+                  f"Venue: {w.get('venue') or '-'} | Year: {w.get('year') or '-'}", f"Abstract: {ab}", ""]  # fmt: skip
+        (d / f"batch_{b // a.size:02d}.md").write_text("\n".join(L), encoding="utf-8")
+    n = (len(works) + a.size - 1) // a.size
+    print(f"{len(works):,} works -> {n} batches in {d}")
+    return 0
+
+
+def cmd_labels_merge(a) -> int:
+    """Clean label files only (the intake's repeated-reason rule) -> labels on
+    works.jsonl rows (labelled.jsonl) and a yield table."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "intake", Path(__file__).resolve().parent / "manual_intake" / "intake.py"
+    )
+    intake = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(intake)
+    out = Path(a.out)
+    d = out / "labels"
+    by_id = {v: k for k, v in json.load(open(d / "key_map.json"))["ids"].items()}
+    got = {}
+    for f in sorted(d.glob("labels_*.jsonl"), key=lambda p: p.stat().st_mtime):
+        rows, why = intake._label_files_ok(f)
+        print(f"  {f.name}: " + (f"REJECTED -- {why}" if why else f"{len(rows)} rows"))
+        for r in rows:
+            if r["id"] in by_id:
+                got[by_id[r["id"]]] = r
+    works = [json.loads(x) for x in open(out / "works.jsonl", encoding="utf-8")]
+    with open(out / "labelled.jsonl", "w", encoding="utf-8") as fh:
+        for w in works:
+            lab = got.get(w["doi"]) or {}
+            fh.write(json.dumps({**w, "label": lab.get("label") or "", "form": lab.get("form") or "",
+                                 "reason": lab.get("reason") or ""}, ensure_ascii=False) + "\n")  # fmt: skip
+    tab = collections.Counter(
+        (
+            got.get(w["doi"], {}).get("label") or "unlabeled",
+            "open" if is_open(w) else "closed",
+        )
+        for w in works
+    )
+    print(f"labelled {len(got):,} of {len(works):,}")
+    for lab in ("core", "relevant", "peripheral", "off-topic", "unlabeled"):
+        print(
+            f"  {lab:10s} open {tab[(lab, 'open')]:5d}   closed {tab[(lab, 'closed')]:5d}"
+        )
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", default=str(OUT))
@@ -493,10 +635,21 @@ def main() -> int:
     c.add_argument("--max-fetches", type=int, default=120)
     sub.add_parser("resolve")
     sub.add_parser("report")
+    sub.add_parser("abstracts")
+    lp = sub.add_parser("labels-prep")
+    lp.add_argument("--size", type=int, default=60)
+    sub.add_parser("labels-merge")
     a = ap.parse_args()
     if a.cmd == "crawl" and not a.seed:
         a.seed = ["b1169984"]
-    return {"crawl": cmd_crawl, "resolve": cmd_resolve, "report": cmd_report}[a.cmd](a)
+    return {
+        "crawl": cmd_crawl,
+        "resolve": cmd_resolve,
+        "report": cmd_report,
+        "abstracts": cmd_abstracts,
+        "labels-prep": cmd_labels_prep,
+        "labels-merge": cmd_labels_merge,
+    }[a.cmd](a)
 
 
 if __name__ == "__main__":
