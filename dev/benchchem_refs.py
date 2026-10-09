@@ -76,6 +76,8 @@ ruby sapphire emerald aquamarine morganite heliodor alexandrite peridot tanzanit
 moonstone labradorite obsidian pumice lapis lazuli ultramarine ochre umber sienna
 vermilion smalt verdigris egyptian blue prussian blue lead white chrome yellow
 asbestos vermiculite diatomite tripoli emery bauxite laterite limonite
+biotite glauconite lepidolite zinnwaldite hydroxyapatite wolframite attapulgite
+palygorskite amosite crocidolite chrysotile ilmenite leucoxene
 """.split()
 EXTRA_NAMES += [
     "lapis lazuli",
@@ -83,7 +85,17 @@ EXTRA_NAMES += [
     "prussian blue",
     "lead white",
     "chrome yellow",
+    "fuller's earth",
+    "diatomaceous earth",
 ]
+# words a catalogue appends to a mineral's name ("Talc powder", "Kaolin, washed")
+FORM_WORDS = set(
+    """powder powders nanopowder crystal crystals mineral natural ore sand flour granules
+    granular pieces piece lump lumps chips fine micronized pure grade technical reagent
+    nanoparticles nanoparticle particles dust nanoclay clay stone rock specimen synthetic
+    calcined activated washed acid-washed light heavy precipitated purified mesh nm um µm
+    micron microns""".split()
+)
 # a mineral CLASS product may link on to minerals: one hop through it
 BRIDGE = re.compile(
     r"^(alumino)?(silicate|silica|carbonate|oxide|sulfide|sulphide|sulfate|phosphate|"
@@ -142,8 +154,27 @@ def product_name(anchor: str) -> str:
 
 
 def is_mineral(name: str, names: set[str]) -> bool:
-    n = re.sub(r"\s*\(.*?\)\s*", " ", name).strip().lower()
-    return n in names
+    """A product named after a mineral: the name itself (a trailing
+    parenthetical dropped), its part before a comma, or a mineral name
+    followed only by form words / sizes ("Talc powder", "Kaolin, washed").
+    "Lead(II) acetate" and "Copper sulfate" are reagents, not minerals."""
+    n = re.sub(r"\s+\(.*?\)", " ", " " + name.lower()).strip()
+    n = re.sub(r"\s+", " ", n)
+    if n in names or n.split(",")[0].strip() in names:
+        return True
+    words = [w for w in re.split(r"[\s,;/]+", n) if w]
+    for k in (2, 1):
+        head, rest = " ".join(words[:k]), words[k:]
+        if (
+            len(words) > k
+            and head in names
+            and all(
+                w in FORM_WORDS or re.fullmatch(r"[\d.<>%~-]+(nm|um|µm|mesh|%)?", w)
+                for w in rest
+            )
+        ):
+            return True
+    return False
 
 
 def parse_hub(page: str) -> dict:
@@ -260,6 +291,8 @@ def cmd_crawl(a) -> int:
             done[r["pid"]] = r
     names = mineral_names()
     queue: list[tuple[str, str, bool]] = [(s.lower(), "", False) for s in a.seed]
+    if a.from_index:
+        queue += [(pid, nm, False) for pid, nm in sorted(index_seeds(out).items())]
     for r in done.values():  # resume: re-queue the frontier of finished hubs
         for pid, nm in (r.get("related") or {}).items():
             if is_mineral(nm, names) or (BRIDGE.match(nm) and not r.get("bridge")):
@@ -310,6 +343,96 @@ def cmd_crawl(a) -> int:
         f"stopped: {hubs} mineral hubs, {fetched} fetches this run, queue {len(queue)}"
     )
     return 0
+
+
+# ── the product-name index (operator, 2026-10-09) ────────────────────
+#
+# The related-product graph from topaz reaches only 57 mineral hubs (the
+# frontier emptied: most hubs relate one product, the rest are reagents).
+# /sitemappage/product_name/<letter>/<page> lists every product by name, 100
+# per page and unsorted within a letter, so the whole index is walked once
+# (resumable; ~300 pages for "a") and the mineral-named products become the
+# crawl's seeds.
+
+INDEX_URL = "https://www.benchchem.com/sitemappage/product_name/{letter}/{page}"
+INDEX_LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+
+def parse_index(page: str) -> list[tuple[str, str]]:
+    out = []
+    for pid, anchor in re.findall(
+        r'<a[^>]+href="(?:https://www\.benchchem\.com)?/product/(b\d+)"[^>]*>(.*?)</a>',
+        page,
+        re.S,
+    ):
+        nm = re.sub(
+            r"\s+", " ", htmllib.unescape(re.sub(r"<[^>]+>", " ", anchor))
+        ).strip()
+        if nm:
+            out.append((pid, nm))
+    return out
+
+
+def cmd_index(a) -> int:
+    out = Path(a.out)
+    path = out / "index.jsonl"
+    done: dict[str, int] = {}  # letter -> last page fetched (-1: finished)
+    if path.exists():
+        for line in open(path, encoding="utf-8"):
+            r = json.loads(line)
+            if r.get("end"):
+                done[r["letter"]] = -1
+            elif done.get(r["letter"]) != -1:
+                done[r["letter"]] = max(done.get(r["letter"], 0), r["page"])
+    names = mineral_names()
+    last = 0.0
+    for letter in a.letters or INDEX_LETTERS:
+        if done.get(letter) == -1:
+            continue
+        page = done.get(letter, 0) + 1
+        while True:
+            wait = DELAY_S - (time.time() - last)
+            if wait > 0:
+                time.sleep(wait)
+            last = time.time()
+            status, html = fetch(INDEX_URL.format(letter=letter, page=page))
+            items = parse_index(html) if status == 200 else []
+            with open(path, "a", encoding="utf-8") as fh:
+                if not items:
+                    fh.write(
+                        json.dumps(
+                            {
+                                "letter": letter,
+                                "page": page,
+                                "end": True,
+                                "status": status,
+                            }
+                        )
+                        + "\n"
+                    )
+                    break
+                fh.write(json.dumps({"letter": letter, "page": page, "items": items,
+                                     "minerals": [p for p, n in items if is_mineral(n, names)]}) + "\n")  # fmt: skip
+            if page % 25 == 0:
+                print(f"{letter}/{page}", flush=True)
+            page += 1
+        print(f"letter {letter}: {page - 1} pages", flush=True)
+    return 0
+
+
+def index_seeds(out: Path) -> dict[str, str]:
+    """Mineral-named products in the walked index (re-matched with today's
+    name list, so a widened list needs no re-walk)."""
+    names = mineral_names()
+    seeds: dict[str, str] = {}
+    path = out / "index.jsonl"
+    if path.exists():
+        for line in open(path, encoding="utf-8"):
+            r = json.loads(line)
+            for pid, nm in r.get("items") or []:
+                if is_mineral(nm, names):
+                    seeds[pid] = nm
+    return seeds
 
 
 # ── resolve ───────────────────────────────────────────────────────────
@@ -567,9 +690,20 @@ def cmd_labels_prep(a) -> int:
     """~60-work markdown batches for a Sonnet relevance pass (the intake
     brief), ids in key_map.json."""
     out = Path(a.out)
-    d = out / "labels"
-    d.mkdir(exist_ok=True)
-    works = [json.loads(x) for x in open(out / "works.jsonl", encoding="utf-8")]
+    d = out / "labels" / a.pass_name if a.pass_name else out / "labels"
+    d.mkdir(parents=True, exist_ok=True)
+    done = set()
+    if (out / "labelled.jsonl").exists():
+        done = {
+            r["doi"]
+            for r in map(json.loads, open(out / "labelled.jsonl", encoding="utf-8"))
+            if r.get("label")
+        }
+    works = [
+        w
+        for w in map(json.loads, open(out / "works.jsonl", encoding="utf-8"))
+        if w["doi"] not in done
+    ]
     works.sort(key=lambda w: w["doi"])
     ids = {w["doi"]: f"w{n:04d}" for n, w in enumerate(works)}
     json.dump({"ids": ids}, open(d / "key_map.json", "w"), indent=1)
@@ -598,15 +732,20 @@ def cmd_labels_merge(a) -> int:
     intake = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(intake)
     out = Path(a.out)
-    d = out / "labels"
-    by_id = {v: k for k, v in json.load(open(d / "key_map.json"))["ids"].items()}
     got = {}
-    for f in sorted(d.glob("labels_*.jsonl"), key=lambda p: p.stat().st_mtime):
-        rows, why = intake._label_files_ok(f)
-        print(f"  {f.name}: " + (f"REJECTED -- {why}" if why else f"{len(rows)} rows"))
-        for r in rows:
-            if r["id"] in by_id:
-                got[by_id[r["id"]]] = r
+    # every pass: labels/ (the pilot) and labels/<pass>/, each with its own ids
+    for km in sorted(
+        (out / "labels").glob("**/key_map.json"), key=lambda p: p.stat().st_mtime
+    ):
+        d = km.parent
+        by_id = {v: k for k, v in json.load(open(km))["ids"].items()}
+        for f in sorted(d.glob("labels_*.jsonl"), key=lambda p: p.stat().st_mtime):
+            rows, why = intake._label_files_ok(f)
+            if why:
+                print(f"  {f.relative_to(out)}: REJECTED -- {why}")
+            for r in rows:
+                if r["id"] in by_id:
+                    got[by_id[r["id"]]] = r
     works = [json.loads(x) for x in open(out / "works.jsonl", encoding="utf-8")]
     with open(out / "labelled.jsonl", "w", encoding="utf-8") as fh:
         for w in works:
@@ -786,19 +925,30 @@ def main() -> int:
     )
     c.add_argument("--max-hubs", type=int, default=50)
     c.add_argument("--max-fetches", type=int, default=120)
+    c.add_argument(
+        "--from-index",
+        action="store_true",
+        help="seed with every mineral-named product",
+    )
+    ix = sub.add_parser("index", help="walk the product-name index (resumable)")
+    ix.add_argument("--letters", default="")
     sub.add_parser("resolve")
     sub.add_parser("report")
     sub.add_parser("abstracts")
     lp = sub.add_parser("labels-prep")
     lp.add_argument("--size", type=int, default=60)
+    lp.add_argument(
+        "--pass", dest="pass_name", default="", help="batch folder under labels/"
+    )
     sub.add_parser("labels-merge")
     bk = sub.add_parser("book")
     bk.add_argument("--apply", action="store_true")
     a = ap.parse_args()
-    if a.cmd == "crawl" and not a.seed:
+    if a.cmd == "crawl" and not a.seed and not a.from_index:
         a.seed = ["b1169984"]
     return {
         "crawl": cmd_crawl,
+        "index": cmd_index,
         "resolve": cmd_resolve,
         "report": cmd_report,
         "abstracts": cmd_abstracts,

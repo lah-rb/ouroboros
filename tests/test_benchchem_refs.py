@@ -127,3 +127,24 @@ def test_a_closed_lead_books_closed_and_an_open_one_without_a_location_unresolve
     assert rec["access_status"] == "closed" and not rec.get("oa_new_leads")
     rec = br.book_record(_work("bronze"), w, "now")
     assert rec["access_status"] == "oa_unresolved" and not rec.get("oa_new_leads")
+
+
+def test_catalogue_names_match_minerals_but_not_reagents():
+    names = {"talc", "kaolin", "lead", "copper", "hematite", "lapis lazuli", "quartz"}
+    m = br.is_mineral
+    assert (
+        m("Talc powder", names)
+        and m("Kaolin, washed", names)
+        and m("Hematite (Fe2O3)", names)
+    )
+    assert m("Quartz sand 50-70 mesh", names) and m("Lapis lazuli", names)
+    assert not m("Lead(II) acetate", names) and not m("Copper sulfate", names)
+    assert not m("Talcum-free lotion", names)
+
+
+def test_the_name_index_page_yields_products():
+    page = (
+        '<a href="https://www.benchchem.com/product/b1662879">Almitrine</a>'
+        '<a href="/product/b1169984"> Topaz </a><a href="/product/b1/docs">docs</a>'
+    )
+    assert br.parse_index(page) == [("b1662879", "Almitrine"), ("b1169984", "Topaz")]
