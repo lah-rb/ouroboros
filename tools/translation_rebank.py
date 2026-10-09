@@ -139,11 +139,13 @@ def _write_bank(
     os.replace(tmp, path)
 
 
-def rebank_finished(ws: Path, key: str, rec: dict) -> dict:
+def rebank_finished(
+    ws: Path, key: str, rec: dict, backup_dir: str = BACKUP_DIRS[0]
+) -> dict:
     md = ws / "databank" / "markdown" / f"{key}.md"
     en = ws / str(rec.get("md_en_path") or f"databank/markdown/{key}.en.md")
     src, en_md = _read(md), _read(en)
-    old_path = ws / "databank" / BACKUP_DIRS[0] / f"{key}.md"
+    old_path = ws / "databank" / backup_dir / f"{key}.md"
     old = _read(old_path)
     if not (src and en_md):
         return {"key": key, "skip": "no source or no English"}
@@ -406,7 +408,7 @@ async def main_async(a) -> int:
                 ) + len(res["dropped"])
             continue
         res = (
-            rebank_finished(ws, key, rec)
+            rebank_finished(ws, key, rec, a.backup_dir)
             if mode == "finished"
             else (
                 rebank_tables(ws, key, rec)
@@ -519,6 +521,12 @@ def main() -> int:
         "--audit-language",
         action="store_true",
         help="same-source patches for translations that kept source-language passages",
+    )
+    ap.add_argument(
+        "--backup-dir",
+        default=BACKUP_DIRS[0],
+        help="--finished: the databank folder holding the OLD sources (a repair "
+        "run's own backups, e.g. _loop_repair_20261009/backup)",
     )
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
