@@ -36,7 +36,15 @@ Translation then translates only what is kept, and the pack windows only that.
   in mineral-refs/_dataset_staging/<key>/ (unit_NN.md + cited figures,
   tables.jsonl, README.md): a potential dataset, in no training build.
 
-    .venv/bin/python tools/chapter_cut.py units --key K --out DIR
+  PER-TABLE STAGING (operator, 2026-10-08): a plan-level "dataset_tables"
+  lists table ids (the first 12 hex of the table HTML's sha256, as `units`
+  lists them in <key>.tables.jsonl) that move to the staging whatever their
+  size -- the reviewer decides per table whether it serves best as stage 1
+  text (kept inline) or stage 2 dataset material (recall training). It
+  combines with table_split_min_chars; a listed id that is not in the kept
+  text (unknown, or inside a cut or dataset unit) refuses the plan.
+
+    .venv/bin/python tools/chapter_cut.py units --key K --out DIR   # + tables.jsonl
     .venv/bin/python tools/chapter_cut.py apply --plan PLAN.json            # dry run
     .venv/bin/python tools/chapter_cut.py apply --plan PLAN.json --apply
 """
@@ -197,6 +205,39 @@ _CAPTION = re.compile(
 )
 
 
+def table_id(html: str) -> str:
+    """A table's id in a plan: the first 12 hex of its HTML's sha256. Kept
+    units are verbatim, so the id survives the cut."""
+    return hashlib.sha256(html.encode("utf-8")).hexdigest()[:12]
+
+
+def list_tables(md: str, units: list[dict]) -> list[dict]:
+    """Every table in document order, for the reviewer: id, unit, size,
+    caption guess and the first rows as plain text."""
+    out = []
+    for n, m in enumerate(_TABLE_BLOCK.finditer(md), 1):
+        html = m.group(0)
+        unit = next(
+            (u["unit"] for u in units if u["char_start"] <= m.start() < u["char_end"]),
+            0,
+        )
+        rows = re.findall(r"<tr\b.*?</tr>", html, re.S | re.I)
+        cells = [
+            " | ".join(
+                re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", c)).strip()
+                for c in re.findall(r"<t[dh]\b.*?</t[dh]>", r, re.S | re.I)
+            )
+            for r in rows[:4]
+        ]
+        out.append({
+            "n": n, "id": table_id(html), "unit": unit, "chars": len(html), "rows": len(rows),
+            "cols": max((len(re.findall(r"<t[dh]\b", r, re.I)) for r in rows), default=0),
+            "caption": table_caption(md[max(0, m.start() - 1500) : m.start()]),
+            "first_rows": " // ".join(cells)[:400],
+        })  # fmt: skip
+    return out
+
+
 def table_caption(before: str) -> str:
     """A moved table's caption: the nearest "Table N ..." line in the text
     just before it, else the nearest line of text (page separators, markers
@@ -218,21 +259,25 @@ def table_caption(before: str) -> str:
     return lines[0][:200] if lines else ""
 
 
-def split_tables(text: str, min_chars: int) -> tuple[str, list[dict]]:
-    """Move every table of at least `min_chars` out of the text: each leaves a
-    one-line marker naming its id and its caption (the last non-empty line
-    before it), and comes back as a record for the dataset staging."""
+def split_tables(
+    text: str, min_chars: int, ids: frozenset[str] = frozenset()
+) -> tuple[str, list[dict]]:
+    """Move every table of at least `min_chars` (0: no size rule) and every
+    table whose id is in `ids` out of the text: each leaves a one-line marker
+    naming its staging id and its caption (the last non-empty line before
+    it), and comes back as a record for the dataset staging."""
     out, tables, pos = [], [], 0
     for m in _TABLE_BLOCK.finditer(text):
         html = m.group(0)
-        if len(html) < min_chars:
+        if not ((min_chars and len(html) >= min_chars) or table_id(html) in ids):
             continue
         cap = table_caption(text[max(0, m.start() - 1500) : m.start()])
         heads = re.findall(r"^#{1,6} .*$", text[: m.start()], re.M)
         rows = re.findall(r"<tr\b.*?</tr>", html, re.S | re.I)
         tid = f"T{len(tables) + 1:03d}"
         tables.append({
-            "id": tid, "caption": cap, "section": heads[-1].strip()[:200] if heads else "",
+            "id": tid, "table_id": table_id(html), "caption": cap,
+            "section": heads[-1].strip()[:200] if heads else "",
             "chars": len(html), "rows": len(rows),
             "cols": max((len(re.findall(r"<t[dh]\b", r, re.I)) for r in rows), default=0),
             # the caption is a guess (some theses caption BELOW the table):
@@ -321,7 +366,18 @@ def write_staging(
         f"Source: `{key}` (corpus markdown), staged {datetime.now(timezone.utc).date()} by tools/chapter_cut.py "
         f"(operator ruling: split handling -- the text goes to the corpus, the tables come here).\n\n"
         f"- {len(dataset_units)} whole unit(s) moved (unit_NN.md): {', '.join(map(str, dataset_units)) or 'none'}\n"
-        f"- {len(tables)} table(s) of >= {plan.get('table_split_min_chars', '-')} chars moved from kept text "
+        f"- {len(tables)} table(s) moved from kept text ("
+        + (
+            f"size rule >= {plan['table_split_min_chars']} chars"
+            if plan.get("table_split_min_chars")
+            else "no size rule"
+        )
+        + (
+            f"; {len(plan['dataset_tables'])} picked by the reviewer"
+            if plan.get("dataset_tables")
+            else ""
+        )
+        + ") "
         f"(tables.jsonl: id, caption GUESS, section, rows, cols, text_before/text_after, html; ~{rows} rows in all;\n"
         f"  the caption is the nearest 'Table N' line above, else the nearest text line -- some documents caption\n"
         f"  below the table, so check text_after)\n"
@@ -394,10 +450,21 @@ async def apply_plan(plan: dict, ws: Path, apply: bool) -> dict:
         }
     reduced, prov = reduce(md, units, keep, key, to_dataset)
     tables: list[dict] = []
-    if plan.get("table_split_min_chars"):
-        reduced, tables = split_tables(reduced, int(plan["table_split_min_chars"]))
+    picked = frozenset(str(t) for t in plan.get("dataset_tables") or [])
+    if picked:
+        kept_ids = {table_id(m.group(0)) for m in _TABLE_BLOCK.finditer(reduced)}
+        if picked - kept_ids:
+            return {
+                "key": key,
+                "refused": "dataset_tables not in the kept text (unknown, or in a cut or "
+                f"dataset unit): {sorted(picked - kept_ids)}",
+            }
+    if plan.get("table_split_min_chars") or picked:
+        reduced, tables = split_tables(
+            reduced, int(plan.get("table_split_min_chars") or 0), picked
+        )
         prov["tables_moved"] = [
-            {k: t[k] for k in ("id", "caption", "chars", "rows", "cols")}
+            {k: t[k] for k in ("id", "table_id", "caption", "chars", "rows", "cols")}
             for t in tables
         ]
     # Reference lists never train anything, and coarse units carry them into
@@ -547,8 +614,12 @@ def main() -> int:
         out = Path(a.out)
         out.mkdir(parents=True, exist_ok=True)
         units = write_units(md, out / f"{a.key[:120]}.units.tsv")
+        tables = list_tables(md, units)
+        with open(out / f"{a.key[:120]}.tables.jsonl", "w", encoding="utf-8") as fh:
+            for t in tables:
+                fh.write(json.dumps(t, ensure_ascii=False) + "\n")
         print(json.dumps({"key": a.key, "md_sha256": sha256(md), "units": len(units),
-                          "est_tokens": sum(x["est_tokens"] for x in units)}))  # fmt: skip
+                          "tables": len(tables), "est_tokens": sum(x["est_tokens"] for x in units)}))  # fmt: skip
         return 0
     for path in a.plan:
         plan = json.loads(Path(path).read_text(encoding="utf-8"))

@@ -315,3 +315,54 @@ def test_triage_maps_a_cut_docs_tables_to_their_original_pages(tmp_path):
     assert n_pages == 6
     assert [page_of[t["sha"]] for t in tta.doc_tables(reduced)] == [3, 4]
     assert asyncio.run(tta.cut_page_map(fx, "databank/markdown/k.md", {})) is None
+
+
+def test_the_reviewer_picks_tables_for_the_dataset_by_id(tmp_path):
+    """Operator, 2026-10-08: the reviewer decides per table whether it serves
+    stage 1 (kept inline) or stage 2 (dataset staging), whatever its size."""
+    md = _paged_doc()
+    db = _workspace(tmp_path, md)
+    units = cc.split_units(md)
+    listed = cc.list_tables(md, units)
+    assert [t["n"] for t in listed] == [1, 2, 3]
+    assert all(len(t["id"]) == 12 and t["rows"] == 21 for t in listed)
+    assert "Sc-3-1" in listed[1]["first_rows"] and listed[1]["unit"]
+    pick = listed[2]["id"]  # chapter 4's table; chapter 3's stays inline
+    unit_of = {u["unit"]: u["headings"] for u in units}
+    keep = {n: not any("Chapter 2" in h for h in hs) for n, hs in unit_of.items()}
+    plan = {"paper_key": "k", "md_sha256": cc.sha256(md), "by": "test",
+            "dataset_tables": [pick], "staging_root": str(tmp_path / "staging"),
+            "units": [{"unit": n, "keep": k} for n, k in keep.items()]}  # fmt: skip
+    dry = asyncio.run(cc.apply_plan(plan, tmp_path, apply=False))
+    assert dry["tables_moved"] == 1, dry
+    res = asyncio.run(cc.apply_plan(plan, tmp_path, apply=True))
+    reduced = (db / "markdown" / "k.md").read_text()
+    assert (
+        "Sc-3-1" in reduced and "Sc-4-1" not in reduced
+    ), "only the picked table moved"
+    (row,) = [
+        json.loads(x)
+        for x in (tmp_path / "staging" / "k" / "tables.jsonl").read_text().splitlines()
+    ]
+    assert row["table_id"] == pick and "Sc-4-1" in row["html"]
+    assert (
+        "picked by the reviewer"
+        in (tmp_path / "staging" / "k" / "README.md").read_text()
+    )
+    assert res["written"]
+
+
+def test_a_picked_table_that_is_not_in_the_kept_text_refuses_the_plan(tmp_path):
+    md = _paged_doc()
+    _workspace(tmp_path, md)
+    units = cc.split_units(md)
+    listed = cc.list_tables(md, units)
+    cut_table = listed[0]["id"]  # chapter 2's table, in a cut unit
+    unit_of = {u["unit"]: u["headings"] for u in units}
+    plan = {"paper_key": "k", "md_sha256": cc.sha256(md),
+            "dataset_tables": [cut_table, "0123456789ab"],
+            "units": [{"unit": n, "keep": not any("Chapter 2" in h for h in hs)}
+                      for n, hs in unit_of.items()]}  # fmt: skip
+    res = asyncio.run(cc.apply_plan(plan, tmp_path, apply=False))
+    assert "dataset_tables not in the kept text" in res["refused"]
+    assert cut_table in res["refused"] and "0123456789ab" in res["refused"]
