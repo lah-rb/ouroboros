@@ -17,8 +17,9 @@ scrolling through every figure and run again to complete it.
 
 Written for Wiley Online Library's markup (citation_* meta tags, an
 `article-section__abstract`, an `article__body`, `figure`/`figcaption`,
-`article-table-content-wrapper`, `article-section__references`); other
-publishers need their own selectors added to BODY_SELECTORS / ABSTRACT_SELECTORS.
+`article-table-content-wrapper`, `article-section__references`); J-STAGE's
+`#article-overiew-abstract-wrap` added 2026-10-09; other publishers need their
+own selectors added to BODY_SELECTORS / ABSTRACT_SELECTORS / REFS_SELECTORS.
 
     .venv/bin/python dev/manual_intake/html_to_pdf.py "<saved page>.html" [-o out.pdf]
 """
@@ -34,10 +35,30 @@ from pathlib import Path
 
 from bs4 import BeautifulSoup
 
-ABSTRACT_SELECTORS = ["section.article-section__abstract", "div.abstract-group"]
-BODY_SELECTORS = ["div.article__body", "section.article-section__full", "article"]
-REFS_SELECTORS = ["section.article-section__references", "#references-section"]
+# Wiley first; J-STAGE (2026-10-09: J. Mineral. Petrol. Sci.) after.
+ABSTRACT_SELECTORS = [
+    "section.article-section__abstract",
+    "div.abstract-group",
+    "div#abstract",
+]
+BODY_SELECTORS = [
+    "div.article__body",
+    "section.article-section__full",
+    "article",
+    "div#article-overiew-abstract-wrap",
+]
+REFS_SELECTORS = [
+    "section.article-section__references",
+    "#references-section",
+    "div#article-overiew-references-wrap",
+]
 DROP_SELECTORS = [
+    # J-STAGE's body wrapper also holds its "Cited by" list, share box and a
+    # gallery repeating every inline figure (each would be read twice)
+    "div#citedby-wrap",
+    "div#figures-tables-wrap",
+    "div#socialmedia-share-plugins",
+    "div.sticky-sidebar-shareicons-rightsection",
     "script",
     "style",
     "noscript",
@@ -180,9 +201,10 @@ def build(page: Path, out: Path) -> dict:
                     f"no article body found ({BODY_SELECTORS}) — add selectors"
                 )
             continue
-        # Wiley's article__body CONTAINS the abstract section: emitting it on
-        # its own as well printed the abstract twice.
-        if label == "abstract":
+        # Wiley's article__body CONTAINS the abstract section, and J-STAGE's
+        # body wrapper contains the abstract AND the references: emitting a
+        # contained section on its own as well printed it twice.
+        if label in ("abstract", "references"):
             body = _first(soup, BODY_SELECTORS)
             if body is not None and node in body.descendants:
                 continue
