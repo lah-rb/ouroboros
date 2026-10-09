@@ -444,6 +444,10 @@ def units_from_translation(
         return [], {"error": "no alignment"}
     ratio = (sum(_size(x) for x in segs) + 1) / (sum(_size(x) for x in pages) + 1)
     bib = bibliography_spans(old_src)
+    seg_off = [0]
+    for sg in segs:
+        seg_off.append(seg_off[-1] + len(sg) + len(PAGE_SEP))
+    gap_blocks = gap_spans(en_md)
     units = []
     stats = Counter(runs=len(runs), anchored=sum(_anchored(r) for r in runs))
     for gi, gk in group_runs(runs):
@@ -457,7 +461,13 @@ def units_from_translation(
         r = (_size(en) + 50) / ((_size(src_text) + 50) * ratio)
         in_refs = any(bs <= start and end <= be for bs, be in bib)
         why = ""
-        if judge is not None:
+        u0, u1 = seg_off[j0], seg_off[j1]
+        if any(gs < u1 and u0 < ge for gs, ge in gap_blocks):
+            # a gap is source by construction; carrying the page that holds its
+            # open marker while the page with its end marker is re-translated
+            # left four papers with a gap that never closed (2026-10-09)
+            why = "gap: untranslated source kept"
+        elif judge is not None:
             why = judge(src_text, en, in_references=in_refs)
         elif not (UNIT_RATIO_BAND[0] <= r <= UNIT_RATIO_BAND[1]):
             why = "length ratio"
@@ -470,6 +480,28 @@ def units_from_translation(
         units.append((start, end, None if why else en))
     stats["trusted"] = sum(1 for u in units if u[2] is not None)
     return units, dict(stats)
+
+
+_GAP_OPEN_RE = re.compile(
+    r"<!-- translation gap: chunk \d+ of \d+ kept in the source language"
+)
+_GAP_END = "<!-- end translation gap -->"
+
+
+def gap_spans(en_md: str) -> list[tuple[int, int]]:
+    """(start, end) of every gap block in a finished English: open marker to
+    its end marker -- or, for one whose end marker was lost, to the end of
+    its page (what followed it was translated)."""
+    out = []
+    for m in _GAP_OPEN_RE.finditer(en_md):
+        nxt = _GAP_OPEN_RE.search(en_md, m.end())
+        e = en_md.find(_GAP_END, m.end())
+        if e >= 0 and (nxt is None or e < nxt.start()):
+            out.append((m.start(), e + len(_GAP_END)))
+        else:
+            p = en_md.find(PAGE_SEP, m.end())
+            out.append((m.start(), p if p >= 0 else len(en_md)))
+    return out
 
 
 def units_from_bank(old_src: str, parts: dict[int, str]) -> list:

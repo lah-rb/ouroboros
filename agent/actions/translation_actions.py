@@ -49,7 +49,11 @@ import logging
 import os
 import re
 
-from agent.bibliography import BIBLIOGRAPHY_HEADING, strip_bibliography
+from agent.bibliography import (
+    BIBLIOGRAPHY_HEADING,
+    bibliography_spans,
+    strip_bibliography,
+)
 
 from agent.models import StepInput, StepOutput
 from agent.language import (  # noqa: E402 -- the detectors live there
@@ -509,6 +513,44 @@ async def span_budgets(effects, spans: list[str], hint: str) -> list[tuple[int, 
     return out
 
 
+_FENCE_OPEN_RE = re.compile(r"\A\s*```[A-Za-z]*[ \t]*\n")
+_FENCE_CLOSE_RE = re.compile(r"\n[ \t]*```[ \t]*\s*\Z")
+
+
+def unfence(src: str, text: str) -> str:
+    """The model's output without a code fence the SOURCE does not have.
+    Muse sometimes wraps its whole answer in ```markdown ... ``` (287
+    finished translations carried the fence, 2026-10-09 audit); a source
+    that itself opens or closes with a fence keeps its own."""
+    if _FENCE_OPEN_RE.match(text) and not _FENCE_OPEN_RE.match(src):
+        text = _FENCE_OPEN_RE.sub("", text, count=1)
+        if _FENCE_CLOSE_RE.search(text) and not _FENCE_CLOSE_RE.search(src):
+            text = _FENCE_CLOSE_RE.sub("", text, count=1)
+    return text
+
+
+def reference_chunk_indices(src: str, chunks: list[str]) -> set[int]:
+    """Chunks lying wholly inside the source's reference section(s)
+    (agent/bibliography.py's spans). Located in order on the ORIGINAL
+    chunks, which are slices of the source."""
+    spans = bibliography_spans(src)
+    if not spans:
+        return set()
+    out, pos = set(), 0
+    for i, c in enumerate(chunks):
+        body = c.strip()
+        if not body:
+            continue
+        j = src.find(body[:200], pos)
+        if j < 0:
+            continue
+        end = j + len(body)
+        pos = end
+        if any(bs <= j and end <= be for bs, be in spans):
+            out.add(i)
+    return out
+
+
 def translation_gate(src: str, out: str) -> dict:
     """Deterministic verdict on one assembled translation.
 
@@ -953,6 +995,7 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
     # (see _CELL_STYLE_RE): the prompt, the span checks, the salvage pieces
     # and the paper gate all see the cleaned chunk; n and len(src) — the
     # parts-file binding — stay on the original.
+    ref_chunks = reference_chunk_indices(src, chunks)
     source_collapsed = {"words": 0, "chars": 0}
     for _i, _c in enumerate(chunks):
         _c2, _rep = collapse_source_loops(_c)
@@ -1029,6 +1072,15 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
         n = len(chunks)
         done = await _load_parts(effects, key, n, len(src), epoch)
         failed = await _load_failures(effects, key, n, len(src), epoch)
+        # REFERENCE LISTS RIDE THROUGH UNTRANSLATED (2026-10-09). A chunk
+        # wholly inside the reference section is copied, not translated: packs
+        # and the paper gate strip references anyway, and the gap audit found
+        # reference chunks among the empty answers, the token-budget cuts and
+        # the "not English" verdicts (a bibliography is names and titles).
+        ride = {i: chunks[i] for i in ref_chunks if i not in done}
+        if ride:
+            done.update(ride)
+            await _append_parts(effects, key, ride, n, len(src), epoch)
 
         def _missing() -> tuple[list[int], list[int]]:
             """(tryable, gapped) among the chunks not yet translated."""
@@ -1082,7 +1134,7 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
                 )
                 if getattr(result, "error", None):
                     raise RuntimeError(str(result.error))
-                text = str(getattr(result, "text", "") or "")
+                text = unfence(text_src, str(getattr(result, "text", "") or ""))
                 if not text.strip():
                     raise RuntimeError("empty translation text")
                 # Dropped image blocks are put back mechanically before the
@@ -1349,9 +1401,11 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
                 )
                 for i in range(n)
             )
+            # copied reference chunks are source by construction, like gaps
+            judged = [i for i in translated_idx if i not in ref_chunks]
             verdict = translation_gate(
-                "\n\n".join(chunks[i] for i in translated_idx),
-                "\n\n".join(parts_map[i] for i in translated_idx),
+                "\n\n".join(chunks[i] for i in judged),
+                "\n\n".join(parts_map[i] for i in judged),
             )
             return md, verdict
 
@@ -1436,7 +1490,14 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
             if patch:
                 # The pack was cut from the English this replaces; whether
                 # any of its values moved is a separate, targeted check —
-                # a patch never queues a whole repack on its own.
+                # a patch never queues a whole repack on its own. A FAILED
+                # pack is different: there is none, and the failure was the
+                # missing English this patch just booked (four accepted papers
+                # sat pack_failed with finished English, 2026-10-09).
+                if rec.get("pack_status") == "pack_failed":
+                    await _book_pack_state_after_translation(
+                        effects, rec, "translated", ""
+                    )
                 from datetime import datetime, timezone
 
                 rec["retranslate"] = False
