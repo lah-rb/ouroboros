@@ -15,9 +15,19 @@ as blockquotes below the paragraph that cites them, so they ride inside the
 section that references them.
 
 SIZING. Windows are filled with whole sections up to a target, sized from the
-same measurement: the 10-25k band is where packing works. A single section
-larger than the hard cap becomes a window of its own -- oversize, flagged, and
-still never cut.
+same measurement: the 10-25k band is where packing works.
+
+A SECTION OVER THE HARD CAP IS DIVIDED AT ITS OWN BLOCK BOUNDARIES (operator,
+2026-10-09, amending "never cut"): between tables first -- a table is never
+divided -- and at paragraph breaks only where a stretch of prose alone is over
+the cap. An undivided giant section made one window of up to 121k tokens: a
+thesis's "FULL LA-ICP-MS DATA OF BERYL" appendix (one heading, eight tables,
+397k chars) was refused by the 131k seat with the prompt, and the refusal
+parked the whole accepted paper "review by hand" for three days. Every part
+after the first carries the section's heading in its preface ("... (continued)").
+A single block still over the cap -- one huge table, one endless paragraph --
+remains an oversize window of its own, flagged. A reference list is never
+divided: it is recorded and skipped whole (is_bibliography).
 
 MERGE. Packs are flat-ish JSON objects with list-valued keys carrying the
 corpus's most valuable content (peak tables). Lists concatenate with exact-
@@ -52,7 +62,8 @@ class Window:
     tokens: int
     section_count: int
     first_heading: str
-    oversize: bool = False  # a single section over the hard cap: never cut
+    oversize: bool = False  # over the hard cap: one block that cannot be divided
+    part: int = 0  # 1.. when the window is a part of one divided section, else 0
 
 
 @dataclass
@@ -127,9 +138,10 @@ def window_sections(
 
     A section is appended to the open window while the window stays within
     ``target_tokens``, or -- when the window is empty -- unconditionally. A
-    section that alone exceeds ``max_tokens`` becomes an oversize window of
-    its own. No section is ever divided; every section lands in exactly one
-    window; order is preserved.
+    section that alone exceeds ``max_tokens`` is divided at its block
+    boundaries into parts of about ``target_tokens`` (_divide_section), each a
+    window of its own; a block that cannot be divided and is over the cap is
+    an oversize window. The windows tile the document exactly, in order.
     """
     if target_tokens <= 0 or max_tokens < target_tokens:
         raise ValueError("need 0 < target_tokens <= max_tokens")
@@ -159,8 +171,24 @@ def window_sections(
         t = _estimate_doc_tokens(sec)
         if t > max_tokens:
             flush()
-            cur, cur_tokens = [sec], t
-            flush()
+            if is_bibliography(sec):
+                cur, cur_tokens = [sec], t
+                flush()
+                continue
+            heading = _heading_of(sec)
+            parts = _divide_section(sec, target_tokens)
+            for i, (text, tokens) in enumerate(parts):
+                windows.append(
+                    Window(
+                        index=len(windows),
+                        text=text,
+                        tokens=tokens,
+                        section_count=1,
+                        first_heading=heading if i == 0 else f"{heading} (continued)",
+                        oversize=tokens > max_tokens,
+                        part=i + 1 if len(parts) > 1 else 0,
+                    )
+                )
             continue
         if cur and cur_tokens + t > target_tokens:
             flush()
@@ -168,6 +196,51 @@ def window_sections(
         cur_tokens += t
     flush()
     return windows
+
+
+_TABLE_BLOCK = re.compile(r"<table\b.*?</table>", re.S | re.I)
+
+
+def _blocks(section: str) -> list[str]:
+    """A section as consecutive blocks that tile it exactly: every <table> is
+    one block (never divided), and the text between tables is divided after
+    each blank line (a paragraph boundary)."""
+    out: list[str] = []
+    pos = 0
+    for m in _TABLE_BLOCK.finditer(section):
+        out.extend(_paragraphs(section[pos : m.start()]))
+        out.append(m.group(0))
+        pos = m.end()
+    out.extend(_paragraphs(section[pos:]))
+    return [b for b in out if b]
+
+
+def _paragraphs(text: str) -> list[str]:
+    parts = re.split(r"(?<=\n\n)", text)
+    return [p for p in parts if p]
+
+
+def _divide_section(section: str, target_tokens: int) -> list[tuple[str, int]]:
+    """(text, tokens) parts of one over-cap section, in order, tiling it: blocks
+    fill a part up to `target_tokens`; a block alone over the target is a part
+    of its own. A heading never ends a part: it stays with the block after it.
+    Token counts are re-estimated on each part's own text."""
+    parts: list[str] = []
+    cur = ""
+    cur_tokens = 0
+    cur_body = False  # the open part holds more than heading lines
+    for b in _blocks(section):
+        t = _estimate_doc_tokens(b)
+        if cur and cur_body and cur_tokens + t > target_tokens:
+            parts.append(cur)
+            cur, cur_tokens, cur_body = "", 0, False
+        cur += b
+        cur_tokens += t
+        lines = b.strip().splitlines()
+        cur_body = cur_body or not (len(lines) == 1 and _HEADING.match(lines[0]))
+    if cur:
+        parts.append(cur)
+    return [(p, _estimate_doc_tokens(p)) for p in parts]
 
 
 def _dedupe(items: list) -> list:

@@ -282,3 +282,61 @@ def test_repair_shapes_null_under_a_list_registry_type_is_dropped_not_wrapped():
     assert repairs == [
         {"key": "instrument_model", "from": "null", "to": "dropped", "n": 0}
     ]
+
+
+def _table(rows: int, tag: str) -> str:
+    cells = "".join(f"<tr><td>{tag}{i}</td><td>{i}.{i}</td></tr>" for i in range(rows))
+    return f"<table border=1>{cells}</table>"
+
+
+def test_an_over_cap_section_divides_between_tables_never_inside_one():
+    """2026-10-09: an appendix of eight data tables under one heading made a
+    121k-token window the seat refused, parking an accepted paper."""
+    tables = [_table(40, f"T{k}-") for k in range(6)]
+    big = (
+        "## FULL DATA\n\nIntro line.\n\n"
+        + "\n\n".join(tables)
+        + "\n\nClosing note.\n\n"
+    )
+    doc = "## A\n\nsmall\n\n" + big + "## B\n\nsmall\n\n"
+    one = window_sections(doc, target_tokens=10_000, max_tokens=20_000)
+    t_tokens = max(w.tokens for w in one)
+    cap = max(2, t_tokens // 3)  # the section is ~6 tables: well over this cap
+    wins = window_sections(doc, target_tokens=cap, max_tokens=cap)
+    assert "".join(w.text for w in wins) == doc, "windows still tile the document"
+    parts = [w for w in wins if w.first_heading.startswith("FULL DATA")]
+    assert len(parts) > 1 and [w.part for w in parts] == list(range(1, len(parts) + 1))
+    assert parts[0].first_heading == "FULL DATA"
+    assert all(w.first_heading == "FULL DATA (continued)" for w in parts[1:])
+    for w in parts:  # every table lands whole in exactly one part
+        assert w.text.count("<table") == w.text.count("</table>")
+    assert sum(w.text.count("<table") for w in parts) == 6
+    assert [w.index for w in wins] == list(range(len(wins)))
+    assert all(w.part == 0 for w in wins if not w.first_heading.startswith("FULL"))
+
+
+def test_over_cap_prose_divides_at_paragraph_breaks():
+    para = " ".join(["word"] * 60)
+    big = "## Long\n\n" + "\n\n".join([para] * 12) + "\n\n"
+    wins = window_sections(big, target_tokens=150, max_tokens=200)
+    assert len(wins) > 1 and "".join(w.text for w in wins) == big
+    assert not any(w.oversize for w in wins)
+    for w in wins[:-1]:
+        assert w.text.endswith("\n\n"), "a part ends on a paragraph boundary"
+
+
+def test_one_table_over_the_cap_stays_whole_and_flagged():
+    big = "## Data\n\n" + _table(400, "R") + "\n\n"
+    wins = window_sections(big, target_tokens=100, max_tokens=200)
+    whole = [w for w in wins if "<table" in w.text]
+    assert len(whole) == 1 and whole[0].oversize
+    assert whole[0].text.count("<table") == 1 and "".join(w.text for w in wins) == big
+
+
+def test_an_over_cap_reference_list_is_not_divided():
+    refs = "## References\n\n" + "\n\n".join(
+        f"[{i}] Author, A. Title of paper {i}. J. Min. {i}, 1-10 (2001)."
+        for i in range(400)
+    )
+    wins = window_sections(refs + "\n\n", target_tokens=100, max_tokens=200)
+    assert len(wins) == 1 and wins[0].oversize and wins[0].part == 0
