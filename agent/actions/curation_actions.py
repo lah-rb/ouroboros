@@ -4902,7 +4902,20 @@ async def action_curate_book_result(step_input):
             # acceptance check for windowed packing could see only successes.
             rec["pack_quality"] = pack.get("quality") or {}
             outcome = "pack_failed"
-    rec["curation_method"] = f"{_provenance_model(effects)}+{figtext_model}"
+    method = f"{_provenance_model(effects)}+{figtext_model}"
+    # THE RULING STAYS ON RECORD (2026-10-09). A booking of an operator or
+    # preapproved acceptance (pack-only: the verdict is carried, no model
+    # reviewed it) APPENDS the models to the ruling's head instead of
+    # replacing it -- the overwrite turned every packed operator accept into
+    # "muse-glimmer-30b-cuda+muse-glimmer-30b", so the provenance said a model
+    # reviewed it and _operator_accepted no longer held (a repack could then
+    # re-review a ruling). Only the head is kept, so repacks never stack.
+    head = str(rec.get("curation_method") or "").split("+")[0]
+    if rec["review_status"] == "accepted" and (
+        head.startswith("operator") or head.endswith("_preapproved")
+    ):
+        method = f"{head}+{method}"
+    rec["curation_method"] = method
     await append_records(effects, [rec])
 
     summary = f"Curated {paper_key}: {outcome}"

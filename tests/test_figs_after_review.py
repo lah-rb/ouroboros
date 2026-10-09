@@ -99,3 +99,34 @@ async def test_an_accept_on_text_defers_the_pack_until_the_figures_are_read(
     rec = (await read_databank(fx))["p"]
     assert rec["review_status"] == "accepted" and rec["pack_status"] == ""
     assert ca._fig_pending(rec) and ca._pack_waiting(rec)
+
+
+@pytest.mark.parametrize(
+    "prior, kept",
+    [
+        ("operator_accept", "operator_accept+"),
+        ("operator_accept+muse+muse", "operator_accept+"),  # a repack: the head only
+        ("binder_preapproved", "binder_preapproved+"),
+        ("muse-glimmer-30b-cuda+muse-glimmer-30b", ""),  # a model's verdict: replaced
+        ("", ""),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_booking_keeps_an_operator_ruling_at_the_head(prior, kept):
+    """2026-10-09: the booking overwrote curation_method, so every packed
+    operator accept read "muse-glimmer-30b-cuda+muse-glimmer-30b"."""
+    rec = _rec(review_status="accepted", curation_method=prior)
+    fx = MockEffects(files={"databank/papers.jsonl": json.dumps(rec) + "\n"})
+    state = {
+        "paper_key": "p",
+        "review": {"status": "accepted", "summary": "ok", "issues": []},
+        "pack": {"status": "awaiting_translation", "reason": "waiting"},
+    }
+    await ca.action_curate_book_result(
+        StepInput(effects=fx, context={"curate_state": state})
+    )
+    method = (await read_databank(fx))["p"]["curation_method"]
+    if kept:
+        assert method.startswith(kept) and method.count("+") == 2, method
+    else:
+        assert not method.startswith(("operator", "binder")) and method.count("+") == 1
