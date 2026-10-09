@@ -220,6 +220,68 @@ def requeue_notes(events: list[dict]) -> dict[str, str]:
     return {e["key"]: e.get("why", "") for e in events if e.get("event") == "requeue"}
 
 
+#: A MANUAL-ROUTE MISS CLOSES THE PAPER (operator ruling 2026-10-09). An operator
+#: list asks for an open copy anywhere -- publisher, repository, author page,
+#: academia/ResearchGate -- and the operator not finding one is the strongest
+#: evidence the pile has that there is none. The paper leaves the open-access
+#: pile (access_status `closed`, `closed_by` keeps the list, position and the
+#: failure it replaced) and stops counting as open value. A BROWSER-route miss
+#: does not close: the fetcher's failure is a challenge page or a transient
+#: refusal, and the routes table hands the paper to the operator after
+#: BROWSER_ATTEMPTS failures. `requeue` reopens a paper a miss closed.
+MISS_CLOSES = "manual_intake_miss"
+
+
+def miss_closures(
+    misses: list[tuple[int, str]],
+    papers: dict[str, dict],
+    exhausted: set[str],
+    batch: str,
+    now: str,
+    browser_log: list[dict] = (),
+) -> list[dict]:
+    """Full papers rows closing every missed paper the OPERATOR route owns and
+    that is still in the open-access pile (oa_unresolved). A miss the browser
+    fetcher made (its log names the paper on this list) is not the operator's,
+    whichever route owns the paper now."""
+    fetcher_tried = {
+        (str(e.get("key")), Path(str(e.get("list") or "")).name) for e in browser_log
+    }
+    rows = []
+    for pos, key in misses:
+        rec = papers.get(key)
+        if not rec or rec.get("access_status") != "oa_unresolved":
+            continue
+        if acquirer(rec, exhausted) != "operator":
+            continue
+        if (key, Path(batch).name) in fetcher_tried:
+            continue
+        row = dict(rec)
+        row["access_status"] = "closed"
+        row["failure_reason"] = (
+            f"manual intake miss ({batch} #{pos}): the operator found no open copy"
+        )
+        row["closed_by"] = {
+            "by": MISS_CLOSES, "list": batch, "pos": pos, "at": now,
+            "was": str(rec.get("failure_reason") or ""),
+        }  # fmt: skip
+        rows.append(row)
+    return rows
+
+
+def reopen_row(rec: dict) -> dict | None:
+    """The papers row putting a paper a manual-route miss closed back in the
+    open-access pile, its earlier failure restored; None for any other paper."""
+    closed_by = rec.get("closed_by") or {}
+    if rec.get("access_status") != "closed" or closed_by.get("by") != MISS_CLOSES:
+        return None
+    row = dict(rec)
+    row["access_status"] = "oa_unresolved"
+    row["failure_reason"] = str(closed_by.get("was") or "")
+    row["closed_by"] = {}
+    return row
+
+
 # ── text helpers ───────────────────────────────────────────────────────
 
 
@@ -1877,6 +1939,11 @@ def apply_ingest(book, papers, ext, batch, misses, n_hit, through, hits) -> int:
         asyncio.run(append_records(fx, act_papers))
     if act_ext:
         asyncio.run(append_extraction_records(fx, act_ext))
+    blog = read_browser_log(CORPUS)
+    closures = miss_closures(misses, papers, browser_exhausted(blog), batch, now, blog)
+    if closures:
+        asyncio.run(append_records(fx, closures))
+        print(f"closed {len(closures)} missed paper(s): out of the open-access pile")
     append_ledger([{
         "event": "ingest", "at": now, "list": batch, "through": through,
         "hits": [{"key": p["key"], "pos": p.get("pos"), "host": p["host"], "file": p["file"].name, "sha256": p["sha256"], "action": p["action"]} for p in book],
@@ -1928,8 +1995,62 @@ def cmd_requeue(args) -> int:
     if src is not None:
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(src), dest)
+    reopened = reopen_row(rec)
+    if reopened is not None:
+        from agent.actions.scholarly_actions import append_records
+        from agent.effects.local import LocalEffects
+
+        asyncio.run(append_records(LocalEffects(str(CORPUS)), [reopened]))
+        print("  reopened: back in the open-access pile")
     append_ledger([event])
     print(f"requeued; ledger {LEDGER}")
+    return 0
+
+
+def cmd_close_misses(args) -> int:
+    """Close every earlier manual-route miss still in the open-access pile
+    (the ruling's backfill; ingest closes new misses as it books them)."""
+    from collections import Counter
+
+    papers = last_rows(DATABANK / "papers.jsonl")
+    ledger = read_ledger()
+    missed = missed_keys(ledger)
+    hit = {h["key"] for e in ledger if e.get("event") == "ingest" for h in e.get("hits") or []}  # fmt: skip
+    where: dict[str, tuple[str, int]] = {}
+    for e in ledger:  # the LATEST miss names the list
+        if e.get("event") == "miss" and e["key"] in missed:
+            where[e["key"]] = (str(e.get("list") or ""), int(e.get("pos") or 0))
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    blog = read_browser_log(CORPUS)
+    exhausted = browser_exhausted(blog)
+    rows = []
+    for key in sorted(missed - hit):
+        batch, pos = where.get(key, ("", 0))
+        rows += miss_closures([(pos, key)], papers, exhausted, batch, now, blog)
+    left = Counter(
+        (papers.get(k) or {}).get("access_status", "no record") for k in missed - hit
+    )
+    print(
+        f"{len(missed)} missed paper(s) on the ledger; {len(rows)} to close; "
+        f"current status of the rest: {dict(left)}"
+    )
+    for batch, n in Counter(r["closed_by"]["list"] for r in rows).most_common():
+        print(f"  {n:4d}  {batch}")
+    if not args.apply:
+        print("DRY RUN — pass --apply to write.")
+        return 0
+    if rows:
+        from agent.actions.scholarly_actions import append_records
+        from agent.effects.local import LocalEffects
+
+        for f in ("papers.jsonl", "extraction.jsonl"):
+            if not tail_ok(DATABANK / f):
+                print(
+                    f"REFUSED: databank/{f} has a torn tail — repair it before any write"
+                )
+                return 3
+        asyncio.run(append_records(LocalEffects(str(CORPUS)), rows))
+    print(f"closed {len(rows)} paper(s)")
     return 0
 
 
@@ -2016,6 +2137,10 @@ def main() -> int:
         "--partial", help="a partial file to keep for the next attempt (moved)"
     )
     q.add_argument("--apply", action="store_true")
+    cm = sub.add_parser(
+        "close-misses", help="close earlier manual-route misses (out of the OA pile)"
+    )
+    cm.add_argument("--apply", action="store_true")
     lp = sub.add_parser("labels-prep", help="batches for a Sonnet relevance pass")
     lp.add_argument("--out", required=True)
     lp.add_argument("--size", type=int, default=60, help="papers per batch")
@@ -2034,6 +2159,7 @@ def main() -> int:
         "export": cmd_export,
         "ingest": cmd_ingest,
         "requeue": cmd_requeue,
+        "close-misses": cmd_close_misses,
         "labels-prep": cmd_labels_prep,
         "labels-merge": cmd_labels_merge,
     }[args.cmd](args)

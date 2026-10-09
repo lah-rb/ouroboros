@@ -790,3 +790,45 @@ def test_density_is_shown_but_not_weighted_by_default():
     assert [it["rec"]["paper_key"] for it in items] == ["obscure", "famous"]
     assert items[1]["density"] == 1.0, "still reported"
     assert items[0]["priority"] == pytest.approx(items[0]["p"] * 0.9)
+
+
+def test_a_manual_route_miss_closes_the_paper_and_requeue_reopens_it():
+    """Operator ruling 2026-10-09: a paper the operator could not find open is
+    closed -- out of the open-access pile -- and requeue undoes exactly that."""
+    papers = {
+        "op": {"paper_key": "op", "doi": "10.9999/a", "access_status": "oa_unresolved",
+               "failure_reason": "HTTP 403"},
+        "mdpi": {"paper_key": "mdpi", "doi": "10.3390/min1", "access_status": "oa_unresolved"},
+        "got": {"paper_key": "got", "doi": "10.9999/b", "access_status": "oa_pdf"},
+        "lead": {"paper_key": "lead", "doi": "10.9999/c", "access_status": "oa_unresolved",
+                 "oa_new_leads": ["https://hdl.handle.net/1/2"]},
+    }  # fmt: skip
+    misses = [(3, "op"), (4, "mdpi"), (5, "got"), (6, "lead"), (7, "absent")]
+    rows = intake.miss_closures(misses, papers, set(), "fetch_x.md", "2026-10-09T00:00")
+    assert [r["paper_key"] for r in rows] == ["op"], "browser/recovery papers stay open"
+    row = rows[0]
+    assert row["access_status"] == "closed"
+    assert row["closed_by"] == {
+        "by": intake.MISS_CLOSES, "list": "fetch_x.md", "pos": 3,
+        "at": "2026-10-09T00:00", "was": "HTTP 403",
+    }  # fmt: skip
+    assert "fetch_x.md #3" in row["failure_reason"]
+    # a miss the browser fetcher made on that list is not the operator's
+    blog = [
+        {
+            "key": "op",
+            "list": "dev/manual_intake/lists/fetch_x.md",
+            "outcome": "blocked",
+        }
+    ]
+    assert intake.miss_closures(misses, papers, set(), "fetch_x.md", "t", blog) == []
+    # the browser route's paper closes once the fetcher has failed it twice
+    assert [r["paper_key"] for r in intake.miss_closures(misses, papers, {"mdpi"}, "b", "t")] == ["op", "mdpi"]  # fmt: skip
+    back = intake.reopen_row(row)
+    assert (
+        back["access_status"] == "oa_unresolved"
+        and back["failure_reason"] == "HTTP 403"
+    )
+    assert back["closed_by"] == {}
+    # a paper closed for any other reason is not reopened by requeue
+    assert intake.reopen_row({"paper_key": "z", "access_status": "closed"}) is None
