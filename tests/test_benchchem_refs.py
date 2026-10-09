@@ -90,3 +90,40 @@ def test_a_hub_page_yields_its_name_related_products_and_outside_links():
         "https://www.mdpi.com/2075-163X/11/4/367",
         "https://example.org/a?x=1&y=2",
     ]
+
+
+def _work(oa_status, pdf=None, landing=None):
+    loc = {"is_oa": oa_status != "closed", "pdf_url": pdf, "landing_page_url": landing}
+    return {
+        "id": "https://openalex.org/W1", "doi": "https://doi.org/10.1/x", "title": "Raman of olivine",
+        "publication_year": 2020, "open_access": {"oa_status": oa_status},
+        "best_oa_location": loc if oa_status != "closed" else None,
+        "locations": [loc, {"is_oa": True, "pdf_url": None, "landing_page_url": "https://doi.org/10.1/x"}],
+    }  # fmt: skip
+
+
+def test_an_open_lead_books_for_the_recovery_lanes_tier_zero():
+    w = {"doi": "10.1/x", "hubs": ["Olivine"], "label": "core", "form": "research", "reason": "r",
+         "oa_url": "https://repo.example/handle/1/2"}  # fmt: skip
+    rec = br.book_record(_work("green", pdf="https://repo.example/x.pdf"), w, "now")
+    assert rec["status"] == "cataloged" and rec["access_status"] == "oa_unresolved"
+    assert rec["oa_new_leads"] == [
+        "https://repo.example/x.pdf",
+        "https://repo.example/handle/1/2",
+    ]
+    assert rec["oa_pdf_url"] == "https://repo.example/x.pdf"
+    assert not any(
+        "doi.org" in u for u in rec["oa_new_leads"]
+    ), "a DOI landing is no lead"
+    assert rec["discovery_method"] == "benchchem_refs" and rec["benchchem"]["hubs"] == [
+        "Olivine"
+    ]
+    assert rec["paper_key"] == "doi_10.1_x"
+
+
+def test_a_closed_lead_books_closed_and_an_open_one_without_a_location_unresolved():
+    w = {"doi": "10.1/x", "label": "relevant"}
+    rec = br.book_record(_work("closed"), w, "now")
+    assert rec["access_status"] == "closed" and not rec.get("oa_new_leads")
+    rec = br.book_record(_work("bronze"), w, "now")
+    assert rec["access_status"] == "oa_unresolved" and not rec.get("oa_new_leads")

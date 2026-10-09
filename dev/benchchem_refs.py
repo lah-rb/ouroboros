@@ -29,8 +29,11 @@ citations are LEADS: the topaz hub alone gave 22 papers new to the databank,
                   intake's brief: core / relevant / peripheral / off-topic).
   labels-merge    clean label files only (repeated-reason rule) ->
                   labelled.jsonl and the yield by label x open/closed.
+  book            core/relevant works -> databank records (open: oa_unresolved
+                  + oa_new_leads for the recovery lane's tier 0; closed:
+                  closed) + their labels in manual_intake/priority_labels.
 
-Nothing here books a record: leads.jsonl is a list to rule on.
+Only `book --apply` writes to the databank.
 
     python dev/benchchem_refs.py crawl --seed b1169984 --max-hubs 50
     python dev/benchchem_refs.py resolve
@@ -46,12 +49,14 @@ import html as htmllib
 import json
 import os
 import re
+import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # agent.* (the booking)
 OUT = Path(os.path.expanduser("~/corpora/benchchem_hubs"))
 WS = Path(os.path.expanduser("~/corpora/ouroboros-spectra"))
 IMA = Path(os.path.expanduser("~/corpora/mineral-refs/mindat/minerals_ima.jsonl"))
@@ -623,6 +628,154 @@ def cmd_labels_merge(a) -> int:
     return 0
 
 
+# ── booking (operator, 2026-10-09) ──────────────────────────────────
+#
+# WHERE A LEAD ENTERS. The catalog phase that acquires "candidate" records
+# closed with the corpus goal (2026-09-01), so a candidate would sit idle.
+# A lead enters the way the OpenAlex new leads did (b1fadfc): cataloged +
+# oa_unresolved with its OpenAlex locations marked oa_new_leads -- the live
+# recovery lane's tier 0 tries exactly those (download, then the landing
+# page's citation_pdf_url). What it cannot fetch stays oa_unresolved: the
+# operator's manual pile, its Sonnet label in priority_labels. A closed work
+# books as closed (no automation re-works it; --pool both lists it).
+
+BOOK_LABELS = ("core", "relevant")
+_OPEN = ("gold", "green", "hybrid", "bronze", "diamond")
+
+
+def book_record(work: dict, w: dict, now: str) -> dict:
+    """One databank record for a labelled work (the pipeline's own OpenAlex
+    normaliser + the lead state above)."""
+    from agent.actions.scholarly_actions import _dedup_urls, _normalize_openalex
+
+    rec = _normalize_openalex(work, "")
+    oa_status = str(
+        (work.get("open_access") or {}).get("oa_status") or w.get("oa_status") or ""
+    )
+    landing = [
+        loc.get("landing_page_url")
+        for loc in (work.get("locations") or [])
+        if isinstance(loc, dict) and loc.get("is_oa")
+    ]
+    leads = [
+        u
+        for u in _dedup_urls(
+            list(rec.get("oa_pdf_urls") or [])
+            + [w.get("oa_pdf"), w.get("oa_url")]
+            + landing
+        )
+        if u and "doi.org/" not in u
+    ]
+    open_ = oa_status in _OPEN
+    rec.update(
+        status="cataloged", discovery_method="benchchem_refs", updated_at=now,
+        benchchem={"hubs": w.get("hubs") or [], "label": w.get("label"), "form": w.get("form"),
+                   "reason": w.get("reason"), "oa_status": oa_status},
+    )  # fmt: skip
+    if open_ and leads:
+        rec.update(
+            access_status="oa_unresolved", oa_pdf_urls=leads, oa_pdf_url=leads[0],
+            oa_new_leads=leads, oa_lead_source="benchchem_refs (OpenAlex locations) 2026-10-09",
+            failure_reason="benchchem lead: OpenAlex open-access locations not yet tried",
+        )  # fmt: skip
+    elif open_:
+        rec.update(access_status="oa_unresolved",
+                   failure_reason="benchchem lead: open per OpenAlex, no fetchable location")  # fmt: skip
+    else:
+        rec.update(
+            access_status="closed", failure_reason="benchchem lead: closed per OpenAlex"
+        )
+    return rec
+
+
+def cmd_book(a) -> int:
+    out = Path(a.out)
+    from agent.actions.scholarly_actions import _OPENALEX_SELECT
+
+    labelled = [json.loads(x) for x in open(out / "labelled.jsonl", encoding="utf-8")]
+    pick = [w for w in labelled if w.get("label") in BOOK_LABELS]
+    known_dois, known_titles = databank_index()
+    keys = set()
+    for line in open(
+        WS / "databank" / "papers.jsonl", encoding="utf-8", errors="replace"
+    ):
+        m = re.search(r'"paper_key":\s*"([^"]+)"', line)
+        if m:
+            keys.add(m.group(1))
+    todo, seen_t = [], set()
+    for w in sorted(pick, key=lambda w: (w.get("type") != "article", w["doi"])):
+        t = norm_title(w.get("title") or "")
+        if w["doi"] in known_dois or (t and (t in known_titles or t in seen_t)):
+            continue
+        seen_t.add(t)
+        todo.append(w)
+    cache = out / "works_full.jsonl"
+    full = {}
+    if cache.exists():
+        for x in open(cache, encoding="utf-8"):
+            r = json.loads(x)
+            full[r["_doi"]] = r
+    need = [w["doi"] for w in todo if w["doi"] not in full]
+    for i in range(0, len(need), 50):
+        q = urllib.parse.urlencode({"filter": "doi:" + "|".join(need[i : i + 50]),
+                                    "per-page": 50, "select": _OPENALEX_SELECT})  # fmt: skip
+        req = urllib.request.Request(
+            f"https://api.openalex.org/works?{q}", headers={"User-Agent": UA}
+        )
+        with urllib.request.urlopen(req, timeout=90) as r:
+            data = json.loads(r.read())
+        with open(cache, "a", encoding="utf-8") as fh:
+            for x in data.get("results") or []:
+                x["_doi"] = (
+                    str(x.get("doi") or "").lower().removeprefix("https://doi.org/")
+                )
+                full[x["_doi"]] = x
+                fh.write(json.dumps(x, ensure_ascii=False) + "\n")
+        time.sleep(1)
+    now = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())
+    rows, labels, missing = [], [], 0
+    for w in todo:
+        work = full.get(w["doi"])
+        if not work:
+            missing += 1
+            continue
+        rec = book_record(work, w, now)
+        if rec["paper_key"] in keys:
+            continue
+        keys.add(rec["paper_key"])
+        rows.append(rec)
+        labels.append({"key": rec["paper_key"], "label": w["label"], "form": w.get("form") or "",
+                       "reason": str(w.get("reason") or "")[:160], "model": "sonnet",
+                       "pass": "benchchem_refs", "at": now})  # fmt: skip
+    tab = collections.Counter(
+        (r["benchchem"]["label"], r["access_status"], bool(r.get("oa_new_leads")))
+        for r in rows
+    )
+    print(f"{len(pick):,} core/relevant labelled; {len(pick) - len(todo):,} already in the databank or twins; "
+          f"{missing} without an OpenAlex work; {len(rows):,} to book")  # fmt: skip
+    for k, n in sorted(tab.items()):
+        print(f"  {k[0]:9s} {k[1]:14s} leads={k[2]!s:5s} {n:5d}")
+    if not a.apply:
+        print("(dry run: nothing written; --apply books them)")
+        return 0
+    # ONE write on an O_APPEND descriptor: safe beside the live mission
+    blob = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows).encode(
+        "utf-8"
+    )
+    fd = os.open(WS / "databank" / "papers.jsonl", os.O_WRONLY | os.O_APPEND)
+    try:
+        os.write(fd, blob)
+    finally:
+        os.close(fd)
+    with open(
+        WS / "manual_intake" / "priority_labels.jsonl", "a", encoding="utf-8"
+    ) as fh:
+        for r in labels:
+            fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+    print(f"booked {len(rows):,} records and their labels")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", default=str(OUT))
@@ -639,6 +792,8 @@ def main() -> int:
     lp = sub.add_parser("labels-prep")
     lp.add_argument("--size", type=int, default=60)
     sub.add_parser("labels-merge")
+    bk = sub.add_parser("book")
+    bk.add_argument("--apply", action="store_true")
     a = ap.parse_args()
     if a.cmd == "crawl" and not a.seed:
         a.seed = ["b1169984"]
@@ -649,6 +804,7 @@ def main() -> int:
         "abstracts": cmd_abstracts,
         "labels-prep": cmd_labels_prep,
         "labels-merge": cmd_labels_merge,
+        "book": cmd_book,
     }[a.cmd](a)
 
 
