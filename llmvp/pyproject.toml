@@ -60,7 +60,19 @@ dependencies = [
 #     tensors >4 GiB, requires mmap). We pass neither, so this DOES reach us —
 #     and it is wanted here: qwen4exp's per_layer_token_embd is a 26.8 GiB
 #     sparse PLE table, exactly the tensor lazy loading is for.
-llama-cpp-python = { git = "https://github.com/JamePeng/llama-cpp-python.git", rev = "ea19e8d1" }
+# 0.4.2 / llama.cpp b11372 (was ea19e8d1 = 0.4.0 / b11058). Bumped 2026-10-10
+# (operator: migrate the workstation and the Mac together). TWO CHANGES REACHED
+# US that the 0.4.0 signature diff could not see:
+#   - Llama.reset() memory_clear(True)s the WHOLE native context since upstream
+#     e40b507 (2026-09-17; already in 0.4.0). LLMVP owns its seqs: every reset
+#     goes through inference/llama_compat.soft_reset (the 0.3.46 meaning) and a
+#     guard test keeps raw resets out. The Mac ran 0.4.0 with the wiping reset.
+#   - llama.cpp fused DFlash's drafter encode+inject into one decode on
+#     n_embd_enc-wide raw features (b10355 -> b11058); the old two-step inject
+#     segfaulted at boot. speculative_dflash.fused_injection picks the path.
+# Workstation (CUDA, 2x3090 tensor split, DFlash): single stream 85 -> 97 tok/s,
+# 4 streams ~132 -> ~230 aggregate; vision batched path unchanged.
+llama-cpp-python = { git = "https://github.com/JamePeng/llama-cpp-python.git", rev = "528cf248" }
 
 [dependency-groups]
 dev = [
