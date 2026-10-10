@@ -1663,8 +1663,11 @@ class BatchedEngine:
         slot._needs_context_refresh = False
         slot._last_completion_tokens = None
 
-    def clear_seat(self, slot: SeqSlot) -> None:
+    def clear_seat(self, slot: SeqSlot) -> bool:
         """Strip a seat's KV for reuse — REFUSED while the seat is occupied.
+        Returns True when cleared, False when refused: the caller must not
+        hand a refused seat out again (the live occupant still holds it —
+        requeueing it is how one seat came to be issued twice, 2026-10-10).
 
         A clear that lands on a seat with a live stream removes KV cells
         out from under an in-flight prefill/decode: the stream's next
@@ -1698,7 +1701,7 @@ class BatchedEngine:
                 or getattr(occupant, "request_id", "queued request"),
                 self.h_clear_refusals,
             )
-            return
+            return False
         self._llama._ctx.memory_seq_rm(slot.seq, 0, -1)
         slot.n_tokens = 0
         slot.static_len = 0
@@ -1706,6 +1709,7 @@ class BatchedEngine:
         slot.has_media = False
         slot.cell_debt = 0
         slot.pinned = False
+        return True
 
     def window_seat_sync(self, slot: SeqSlot, n_keep: int) -> int:
         """Slide a pinned session seat's window: drop the oldest ~half of

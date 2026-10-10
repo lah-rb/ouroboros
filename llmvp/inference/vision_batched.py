@@ -500,6 +500,33 @@ async def install_multimodal_prefix(
         mx = ctx.memory_seq_pos_max(slot.seq)
         expect = slot.n_tokens - 1
         if mx != expect:
+            # A LIVE OCCUPANT IS NOT STALE KV (2026-10-10, the seq-6
+            # incident): on a seat that was issued twice, the "stale" cells
+            # are another request's prompt mid-decode -- scrubbing them
+            # wiped a live 18,894-token stream. The engine's registry is
+            # the truth on this (decode) thread: refuse the install, and the
+            # request retries on a clean seat.
+            from inference.batched_engine import StreamPhase
+
+            done = StreamPhase.DONE
+            occupant = next(
+                (
+                    s
+                    for s in getattr(engine, "_streams", {}).values()
+                    if s.slot is slot and s.phase is not done
+                ),
+                None,
+            ) or next(
+                (r for r in getattr(engine, "_waiting", ()) if r.slot is slot),
+                None,
+            )
+            if occupant is not None:
+                raise VisionInstallError(
+                    f"seat seq {slot.seq} holds a live occupant "
+                    f"({getattr(occupant, 'stream_id', None) or getattr(occupant, 'request_id', 'queued')}) "
+                    f"with KV to {mx} -- refusing the install (the seat was "
+                    "issued twice); retry on a clean seat"
+                )
             log.warning(
                 "vision install preflight: seq %d KV pos_max=%d but slot "
                 "expects %d — scrubbing stale KV (see 2026-08-26 19:15 "

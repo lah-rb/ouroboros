@@ -597,3 +597,50 @@ async def test_an_explicit_level_returns_the_final_channel_only(monkeypatch):
     )
     assert rig2.prompts[-1].endswith("to=user<|message|>")
     assert "verdict" in out2.text, "forced path: the stream is taken as the answer"
+
+
+def test_preflight_refuses_a_seat_with_a_live_occupant_instead_of_scrubbing():
+    """2026-10-10, the seq-6 incident: on a seat issued twice, the 'stale'
+    KV the preflight found was another request's live 18,894-token prompt,
+    and the scrub wiped it. A live occupant (stream or queued admission)
+    now refuses the install; genuinely stale KV is still scrubbed."""
+    from types import SimpleNamespace
+
+    from inference.batched_engine import StreamPhase
+
+    class _BusyCtx:
+        def __init__(self):
+            self.removed = []
+
+        def memory_seq_pos_max(self, seq):
+            return 18893
+
+        def memory_seq_rm(self, seq, p0, p1):
+            self.removed.append((seq, p0, p1))
+            return True
+
+    eng = _InlineEngine()
+    eng._llama._ctx = _BusyCtx()
+    slot = _bare_slot(seq=6)
+    eng._streams = {
+        "0276be18256e": SimpleNamespace(
+            slot=slot, phase=StreamPhase.DECODING, stream_id="0276be18256e"
+        )
+    }
+    eng._waiting = []
+    split = SplitPrompt(pre=[[5, 6, 7]], text2=[1])
+    with pytest.raises(VisionInstallError, match="live occupant"):
+        asyncio.run(install_multimodal_prefix(eng, _FakeEncoder(), slot, split, 16, 8))
+    assert eng._llama._ctx.removed == []  # the live KV was not touched
+
+    # a queued admission on the seat refuses too
+    eng._streams = {}
+    eng._waiting = [SimpleNamespace(slot=slot, request_id="q1")]
+    with pytest.raises(VisionInstallError):
+        asyncio.run(install_multimodal_prefix(eng, _FakeEncoder(), slot, split, 16, 8))
+
+    # no occupant: stale KV is scrubbed as before and the install proceeds
+    eng._waiting = []
+    asyncio.run(install_multimodal_prefix(eng, _FakeEncoder(), slot, split, 16, 8))
+    assert eng._llama._ctx.removed == [(6, 0, -1)]
+    assert slot.input_ids[:3] == [5, 6, 7]

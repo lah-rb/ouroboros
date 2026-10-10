@@ -486,3 +486,127 @@ def test_reaper_strikes_reset_on_a_fresh_lease():
         assert be._pool_queue.qsize() == 1
 
     asyncio.run(scenario())
+
+
+# ── 2026-10-10: the seq-6 incident (a seat issued twice) ──────────────
+
+
+class RefusingEngine(FakeEngine):
+    """clear_seat with the real engine's contract: refuse (False) while a
+    live stream or a queued admission holds the seat."""
+
+    def clear_seat(self, seat):
+        if any(
+            s.slot is seat and s.phase is not StreamPhase.DONE
+            for s in self._streams.values()
+        ) or any(r.slot is seat for r in self._waiting):
+            return False
+        self.cleared.append(seat.seq)
+        seat.pinned = False
+        return True
+
+
+def test_reaper_never_reclaims_while_an_admission_gate_is_closed():
+    """A lease blocked at the refresh gate has no stream, no _waiting entry
+    and no install: the 01:39:04 reaper read it as leaked 107 s into a
+    refresh and requeued a seat its holder was about to decode on."""
+    be = _backend()
+    engine = RefusingEngine()
+
+    async def scenario():
+        (blocked,) = _wire(be, engine, n_seats=1)
+        be._pool_queue.get_nowait()
+        be._checked_out = 1
+        blocked._leased_at = 1.0
+        be._refresh_admission_gate.clear()  # a refresh drain is running
+        strikes = {}
+        for _ in range(4):
+            await be._seat_reaper_sweep(strikes)
+        assert be._pool_queue.qsize() == 0 and not strikes
+        be._refresh_admission_gate.set()
+        be._scaling_gate.clear()  # a scaling op gates the same way
+        for _ in range(4):
+            await be._seat_reaper_sweep(strikes)
+        assert be._pool_queue.qsize() == 0
+        # gates open, the lease still has no stream: a genuine leak is
+        # reclaimed after the normal two strikes
+        be._scaling_gate.set()
+        await be._seat_reaper_sweep(strikes)
+        assert be._pool_queue.qsize() == 0
+        await be._seat_reaper_sweep(strikes)
+        assert be._pool_queue.get_nowait() is blocked
+
+    asyncio.run(scenario())
+
+
+def test_a_refused_release_is_not_requeued_and_a_double_issue_heals():
+    """Two holders on one seat (the incident): the first release lands while
+    the other still decodes -> refused, dropped, counted; the second release
+    returns the ONE copy. Before the fix every release requeued, so two
+    copies circulated for 5.5 h."""
+    be = _backend()
+    engine = RefusingEngine()
+
+    async def scenario():
+        (seat,) = _wire(be, engine, n_seats=1)
+        be._pool_queue.get_nowait()
+        be._checked_out = 2  # the seat went out twice
+        seat._leased_at = 1.0
+        engine._streams["A"] = SimpleNamespace(slot=seat, phase=StreamPhase.DECODING)
+        # B finishes first; A still decodes on the seat
+        assert await be._release_seat(seat) is False
+        assert be._pool_queue.qsize() == 0 and be._checked_out == 2
+        assert be._h_stale_seat_releases == 1
+        assert seat._leased_at == 1.0  # still A's lease
+        # A finishes: its release clears and returns the single copy
+        engine._streams["A"].phase = StreamPhase.DONE
+        assert await be._release_seat(seat) is True
+        assert be._pool_queue.qsize() == 1 and be._checked_out == 1
+        assert engine.cleared == [seat.seq]
+
+    asyncio.run(scenario())
+
+
+def test_a_refused_reaper_reclaim_keeps_the_holders_release():
+    """If the reaper's clear is refused the lease is live after all; its
+    holder's own release must requeue the seat, not be swallowed as the
+    leaked consumer's duplicate (that would lose the seat)."""
+    be = _backend()
+    engine = RefusingEngine()
+
+    async def scenario():
+        (seat,) = _wire(be, engine, n_seats=1)
+        be._pool_queue.get_nowait()
+        be._checked_out = 1
+        seat._leased_at = 1.0
+        # the engine sees the stream; the reaper's snapshot was stale
+        engine._streams["s"] = SimpleNamespace(slot=seat, phase=StreamPhase.DECODING)
+        be._reaper_reclaimed.add(id(seat))
+        assert await be._release_seat(seat) is False
+        be._reaper_reclaimed.discard(id(seat))  # what the sweep now does
+        engine._streams["s"].phase = StreamPhase.DONE
+        await be.release_instance(seat)
+        assert be._pool_queue.qsize() == 1 and be._checked_out == 0
+
+    asyncio.run(scenario())
+
+
+def test_health_reports_seat_integrity_counters():
+    be = _backend()
+
+    class CountingEngine(FakeEngine):
+        def health(self):
+            return {
+                "decode_mode": "batched",
+                "active_streams": 1,
+                "clear_refusals": 645,
+            }
+
+    async def scenario():
+        _wire(be, CountingEngine())
+        be._h_stale_seat_releases = 3
+        info = be.get_health_status()
+        assert info["seat_clear_refusals"] == 645
+        assert info["stale_seat_releases"] == 3
+
+    asyncio.run(scenario())

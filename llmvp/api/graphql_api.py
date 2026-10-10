@@ -173,6 +173,11 @@ class HealthStatus:
     decode_failures: int = 0
     unhealed_decode_failures: int = 0
     unservable: bool = False
+    # Seat integrity (2026-10-10): clears the engine refused because a live
+    # stream held the seat, and releases dropped for that reason. A
+    # doubly-issued seat shows as both climbing while status stays "ok".
+    seat_clear_refusals: int = 0
+    stale_seat_releases: int = 0
     # Serving capacity — what a scheduler needs to decide whether work
     # FITS right now. Optional so a client written against a newer schema
     # degrades to the flat fields above rather than erroring.
@@ -989,6 +994,8 @@ class Query:
             engine_active_streams=(status.get("batched_engine") or {}).get(
                 "active_streams"
             ),
+            seat_clear_refusals=status.get("seat_clear_refusals", 0),
+            stale_seat_releases=status.get("stale_seat_releases", 0),
             capacity=_health_capacity(status),
             **{
                 k: trend_status.get(k)

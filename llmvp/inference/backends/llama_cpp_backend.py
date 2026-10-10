@@ -473,6 +473,10 @@ class LlamaCppBackend(BaseBackend):
         # (GC-finalized consumer) is ignored instead of double-requeueing.
         self._seat_reaper_task: Optional[asyncio.Task] = None
         self._reaper_reclaimed: set = set()
+        # Releases dropped because the engine refused the clear (a live
+        # holder still had the seat) -- each one is a seat that would
+        # otherwise have been issued twice. Reported in health.
+        self._h_stale_seat_releases = 0
         # Seats currently inside a batched-vision install window (acquire ->
         # stream submit). Mutated only on the event loop (core/inference);
         # read by the reaper sweep on the same loop.
@@ -2273,6 +2277,22 @@ class LlamaCppBackend(BaseBackend):
         engine = self._engine
         if engine is None:
             return
+        # FOURTH LIVE STATE (2026-10-10, the seq-6 incident): callers lease
+        # a seat and THEN wait the admission gates in generation_guard, so
+        # while a refresh drain or a scaling op holds a gate closed, a lease
+        # can sit blocked for minutes with no StreamState, no _waiting
+        # entry and no install -- the reaper read it as leaked, reclaimed
+        # it 107 s into a refresh, and the blocked holder then decoded on a
+        # seat already handed to someone else. No sweep runs while a gate
+        # is closed, and strikes restart afterwards: a genuinely leaked
+        # seat is only reclaimed once the gates are open again.
+        gates = (
+            getattr(self, "_refresh_admission_gate", None),
+            getattr(self, "_scaling_gate", None),
+        )
+        if any(g is not None and not g.is_set() for g in gates):
+            strikes.clear()
+            return
         from inference.batched_engine import StreamPhase
 
         try:
@@ -2337,7 +2357,10 @@ class LlamaCppBackend(BaseBackend):
             # _reaper_reclaimed guard in release_instance and is ignored;
             # acquire clears the mark on the next lease.
             self._reaper_reclaimed.add(id(seat))
-            await self._release_seat(seat)
+            if not await self._release_seat(seat):
+                # the engine refused the clear: the lease is live after all,
+                # and its holder's own release must not be swallowed
+                self._reaper_reclaimed.discard(id(seat))
         if self._active_generations > len(live) + len(strikes):
             log.warning(
                 "⚠️ counter drift: _active_generations=%d vs engine "
@@ -4622,10 +4645,20 @@ class LlamaCppBackend(BaseBackend):
         except Exception:  # noqa: BLE001
             return 0
 
-    async def _release_seat(self, seat: Any) -> None:
+    async def _release_seat(self, seat: Any) -> bool:
         """Batched seat return: clear its seq (control op) and requeue. A
         dead seat (engine fatal) still requeues — the next prepare_seat
         re-forks onto a rebuilt context or errors loudly.
+
+        A REFUSED clear is NOT requeued (2026-10-10): the engine refuses
+        only when a live stream or a queued admission holds the seat, so
+        this release is stale (a reaper false-positive or a co-holder of a
+        seat that was already issued twice). Requeueing it hands the seat
+        to a second request while the first still decodes on it -- the
+        seq-6 incident ran 5.5 h that way (2,280 admits on one seat vs
+        ~1,800 on the others, 645 refusals). The live holder's own release
+        returns the seat, so dropping this one restores a single copy.
+        Returns True when the seat was requeued.
 
         Cancellation-proof by design: the clear is shielded (a pending
         consumer CancelledError is a BaseException that would sail past
@@ -4635,24 +4668,36 @@ class LlamaCppBackend(BaseBackend):
         is safe to hand out again (prepare_seat starts with memory_seq_rm).
         """
         engine = self._engine
-        seat._leased_at = None
+        cleared: Any = None
         try:
             with anyio.CancelScope(shield=True):
-                await asyncio.wrap_future(
+                cleared = await asyncio.wrap_future(
                     engine.control(lambda: engine.clear_seat(seat))
                 )
         except Exception as exc:  # noqa: BLE001 — return the seat regardless
             log.warning("⚠️ seat clear failed on release: %s", exc)
         finally:
-            if self._pool_queue is not None:
-                self._pool_queue.put_nowait(seat)
-            self._checked_out = max(0, self._checked_out - 1)
-            log.debug(
-                "🔧 Released seat seq %d (idle=%d, checked_out=%d)",
-                seat.seq,
-                self._pool_queue.qsize() if self._pool_queue else 0,
-                self._checked_out,
-            )
+            if cleared is False:  # refused: a live holder keeps the seat
+                self._h_stale_seat_releases += 1
+                log.warning(
+                    "🛑 seat seq %d NOT requeued: its clear was refused (a "
+                    "live stream still holds it) — stale release #%d dropped "
+                    "so the seat is never issued twice",
+                    seat.seq,
+                    self._h_stale_seat_releases,
+                )
+            else:
+                seat._leased_at = None
+                if self._pool_queue is not None:
+                    self._pool_queue.put_nowait(seat)
+                self._checked_out = max(0, self._checked_out - 1)
+                log.debug(
+                    "🔧 Released seat seq %d (idle=%d, checked_out=%d)",
+                    seat.seq,
+                    self._pool_queue.qsize() if self._pool_queue else 0,
+                    self._checked_out,
+                )
+        return cleared is not False
 
     async def release_instance(self, inst: Any) -> None:
         """Return a used instance back to the pool (async-safe).
@@ -5995,6 +6040,13 @@ class LlamaCppBackend(BaseBackend):
             # so dashboards/soaks see the outage without new fields.
             engine_health = self._engine.health()
             info["batched_engine"] = engine_health
+            # SEAT INTEGRITY (2026-10-10): a doubly-issued seat ran 5.5 h
+            # with health "ok". Refused clears and dropped stale releases
+            # are its fingerprints -- both stay near zero on a sound pool.
+            info["seat_clear_refusals"] = int(
+                (engine_health or {}).get("clear_refusals") or 0
+            )
+            info["stale_seat_releases"] = self._h_stale_seat_releases
         stats = getattr(self, "_vision_batched_stats", None)
         if stats:
             # health() is the free dict — NEVER capacity_fields() (a frozen
