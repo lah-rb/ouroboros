@@ -1126,7 +1126,14 @@ async def _book_segment_round(
                 f"span={agg['span_pass_rate']:.2f})"
             )
         rec["book_progress"] = None
+        # IDENTITY GATE (2026-10-10): a document that is not this work goes
+        # back to acquisition instead of into every lane (agent/identity.py).
+        from agent.actions.identity_actions import gate_extraction
+
+        identity_finish = await gate_extraction(effects, key, rec)
         await append_extraction_records(effects, [rec])
+        if identity_finish:
+            await identity_finish()
         for p in progress["parts"]:
             pp = os.path.join(working_dir, "databank", p.get("md_path") or "")
             if pp.endswith(".md") and ".part_" in pp and os.path.isfile(pp):
@@ -2089,7 +2096,14 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
         # round. SIDECAR, not papers.jsonl — the scraper owns that file and
         # both writers do a whole-file read-modify-write, so sharing it
         # loses appends. Disjoint files let acquisition and OCR run at once.
+        # IDENTITY GATE (2026-10-10): a document that is not this work goes
+        # back to acquisition instead of into every lane (agent/identity.py).
+        from agent.actions.identity_actions import gate_extraction
+
+        identity_finish = await gate_extraction(effects, k, rec)
         await append_extraction_records(effects, [rec])
+        if identity_finish:
+            await identity_finish()
 
     judged = len(resolved_keys) - len(unjudged)
 

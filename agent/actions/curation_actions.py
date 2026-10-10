@@ -2660,7 +2660,9 @@ async def _review_with_charters(
     from agent.actions.scholarly_actions import read_databank
     from agent.llm_json import parse_llm_json
 
-    review_prompt = await _render_prompt("curator/review_data", cs.review_context())
+    review_prompt = await _render_prompt(
+        "curator/review_data", {**cs.review_context(), **ch.record_context(rec or {})}
+    )
     sid = await effects.start_inference_session(
         config={"ttl_seconds": CURATE_SESSION_TTL}
     )
@@ -2675,6 +2677,39 @@ async def _review_with_charters(
             return {"status": "review_failed", "summary": "", "issues": []}
         record = {"version": cs.version, "mission": cs.mission, "values": data["values"],
                   "at": datetime.now(timezone.utc).isoformat()}  # fmt: skip
+        # IDENTITY, layer 2 (2026-10-10): the review read another work, or a
+        # collection that merely lists this one. Routed back to acquisition by
+        # the drain, unless the text itself carries this record's DOI or its
+        # title verbatim (then the reading is overruled and noted).
+        if data["identity"] in ("different_work", "collection"):
+            from agent import identity as I
+
+            text_check = I.check(
+                {**(rec or {}), "paper_key": paper_key}, doc[: I.HEAD_CHARS], body=doc
+            )
+            sig = text_check["signals"]
+            if (
+                sig.get("doi") == "own"
+                # a collection lists the title verbatim: only a different-work
+                # reading is overruled by the title
+                or (sig.get("title_verbatim") and data["identity"] == "different_work")
+            ):
+                data["issues"] = (data["issues"] + [f"identity: the review read {data['identity']} "
+                                  f"({data['document_title'][:120]!r}) but the text carries the record's "
+                                  "DOI or title; kept"])[:20]  # fmt: skip
+            else:
+                verdict = (
+                    I.WRONG_DOCUMENT
+                    if data["identity"] == "different_work"
+                    else I.COLLECTION
+                )
+                return {"status": "wrong_document", "summary": data["summary"], "issues": data["issues"],
+                        "document_form": data["document_form"],
+                        "identity": {**text_check, "verdict": verdict, "layer": 2,
+                                     "observed_title": data["document_title"] or text_check["observed_title"],
+                                     "review_reading": {"identity": data["identity"],
+                                                        "document_title": data["document_title"],
+                                                        "summary": data["summary"][:400]}}}  # fmt: skip
         pre = ch.pre_charter_denial(data, NON_PAPER_FORMS)
         if pre:
             issues = (data["issues"] + ([pre["issue"]] if pre["issue"] else []))[:20]
@@ -3557,6 +3592,32 @@ async def action_curate_drain_batch(step_input):
                     "curate drain errored on %s — ending round, not booking", key
                 )
                 return _summary_out(outcomes, "internal error (see log)")
+            if state["review"].get("status") == "wrong_document":
+                # IDENTITY, layer 2 (2026-10-10): the data review read another
+                # work. Nothing about THIS paper is booked: the document goes
+                # back to acquisition (agent/actions/identity_actions.py).
+                from agent.actions.identity_actions import route_wrong_document
+
+                try:
+                    await route_wrong_document(
+                        effects,
+                        {**rec, "paper_key": key},
+                        state["review"]["identity"],
+                        "identity: curator data review (layer 2)",
+                    )
+                except Exception:  # noqa: BLE001 -- unrouted, the paper stays pending
+                    logger.exception("identity routing failed for %s", key)
+                    return _summary_out(outcomes, "identity routing failed (see log)")
+                _CURATE_DOC_CACHE.pop(key, None)
+                _CURATE_BOOKED[key] = time.monotonic()
+                outcomes.append(
+                    {
+                        "paper_key": key,
+                        "outcome": "wrong_document",
+                        "doc_chars": len(doc),
+                    }
+                )
+                continue
             out = await action_curate_book_result(
                 StepInput(effects=effects, context={"curate_state": state})
             )

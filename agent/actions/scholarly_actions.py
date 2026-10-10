@@ -50,6 +50,7 @@ from agent.acquisition_routes import (
     crawler_walled_hosts,
     is_crawler_walled,
     pending_new_leads,
+    identity_bad,
 )
 from agent.models import StepInput, StepOutput
 
@@ -2182,7 +2183,11 @@ async def action_resolve_oa_pdf(step_input: StepInput) -> StepOutput:
                 "never" if nxt == float("inf") else f"{nxt:g}d",
             )
 
-        urls = _dedup_urls(rec.get("oa_pdf_urls") or [rec.get("oa_pdf_url")])
+        urls = [
+            u
+            for u in _dedup_urls(rec.get("oa_pdf_urls") or [rec.get("oa_pdf_url")])
+            if u not in identity_bad(rec)
+        ]
         attempted = set(rec.get("oa_attempted") or [])
         # Ask Unpaywall when there is nothing to fall back to -- no location
         # at all, a single location, or a set we have already burned. A
@@ -2295,7 +2300,7 @@ async def action_download_papers(step_input: StepInput) -> StepOutput:
         candidates = [
             url
             for url in _dedup_urls(rec.get("oa_pdf_urls") or [rec.get("oa_pdf_url")])
-            if url not in set(attempted)
+            if url not in set(attempted) and url not in identity_bad(rec)
         ]
         # Walk the locations until one yields a PDF. The publisher copy
         # leads and is usually blocked by bot management; the repository
@@ -2538,6 +2543,7 @@ async def _recover_one(effects: Any, rec: dict, *, recheck_stored: bool = False)
         candidates.append(("core", u))
 
     tried = set() if recheck_stored else set(rec.get("oa_attempted") or [])
+    tried |= identity_bad(rec)  # a source that served a different work, never again
     seen: set[str] = set()
     outcome = None
     for how, u in candidates:
@@ -3009,6 +3015,11 @@ async def action_navigate_landing_page(step_input: StepInput) -> StepOutput:
             rec["failure_reason"] = "nav: model returned an off-domain URL"
             continue
 
+        if choice in identity_bad(rec):
+            rec["failure_reason"] = (
+                "nav: the page leads back to a source that served a different work"
+            )
+            continue
         key = rec.get("paper_key") or paper_key(rec)
         path = f"{PDF_DIR}/{key}.pdf"
         dl = await effects.http_download(choice, path)

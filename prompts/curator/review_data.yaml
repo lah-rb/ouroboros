@@ -26,6 +26,28 @@ sections:
 
       {context.charter_transfer_definition}
 
+  - id: record
+    when: context.record_title
+    content: |
+      THE RECORD THIS DOCUMENT WAS FILED UNDER:
+        title:   {context.record_title}
+        authors: {context.record_authors}
+        year:    {context.record_year}
+        doi:     {context.record_doi}
+
+      Acquisition sometimes stores the wrong document under a record. Say
+      whether the document above IS that work, in "identity":
+        - "matches"        it is that work. A translation, a preprint or
+                           accepted manuscript of it, or its thesis or book
+                           form all match.
+        - "different_work" it is another work: another paper, a report, a
+                           policy, a catalogue page.
+        - "collection"     it is a meeting programme, proceedings volume,
+                           abstract book, newsletter or journal issue that
+                           only contains or lists the work.
+        - "unclear"        you cannot tell.
+      Copy the title the document itself carries into "document_title".
+
   - id: system_role
     content: |
       You are a sceptical research-data curator. The document
@@ -96,6 +118,8 @@ sections:
       ✅ CORRECT:
       ```json
       {
+        "identity": "matches",
+        "document_title": "Cryogenic tensile behaviour of arc-melted CoCrFeMnNi",
         "verdict": "usable",
         "document_form": "article",
         "values": "in_text",
@@ -110,6 +134,8 @@ sections:
       ✅ CORRECT — text the pipeline broke:
       ```json
       {
+        "identity": "matches",
+        "document_title": "Zonation in hydrothermal quartz veins of the Erzgebirge",
         "verdict": "unusable",
         "document_form": "article",
         "values": "in_text",
@@ -119,6 +145,8 @@ sections:
       }
       ```
 
+      "identity" MUST be one of "matches", "different_work", "collection",
+      "unclear" when the record is shown above.
       "verdict" MUST be exactly "usable" or "unusable", "values" one of
       "in_text", "graphical_only", "none", and "document_form" one of the
       forms listed above. Return ONLY the fenced JSON.

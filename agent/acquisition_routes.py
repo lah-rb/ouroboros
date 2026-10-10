@@ -234,6 +234,13 @@ def browser_exhausted(browser_log: list[dict]) -> set[str]:
     return {k for k, n in fails.items() if n >= BROWSER_ATTEMPTS and k not in ok}
 
 
+def identity_bad(rec: dict) -> set[str]:
+    """Sources that served this record a DIFFERENT work (agent/identity.py routes the document back to
+    acquisition and records its source here). Every fetch path skips them, including a stale re-arm, which
+    clears oa_attempted: fetching one again would only bring the wrong document back."""
+    return {str(u) for u in (rec.get("identity_bad_sources") or []) if u}
+
+
 def pending_new_leads(rec: dict) -> list[str]:
     """The record's NEW LEADS not yet attempted, off walled hosts: links a
     tool added after the crawler's walks and marked in `oa_new_leads` (the
@@ -242,7 +249,7 @@ def pending_new_leads(rec: dict) -> list[str]:
     (scholarly_actions._try_new_locations). An explicit mark, not "stored but
     not in oa_attempted": a stale retry's re-arm clears oa_attempted, and
     every stored link would read as new."""
-    tried = set(rec.get("oa_attempted") or [])
+    tried = set(rec.get("oa_attempted") or []) | identity_bad(rec)
     out: list[str] = []
     for u in rec.get("oa_new_leads") or []:
         u = str(u or "").strip()

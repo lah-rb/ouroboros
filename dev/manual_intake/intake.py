@@ -97,6 +97,21 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
+from agent import identity as _identity  # noqa: E402
+from agent.identity import (  # noqa: E402  (one matcher for intake and the pipeline)
+    DOC_DERIVED_FIELDS,
+    DOI_RE,
+    EN_WORDS,
+    OTHER_WORDS,
+    STOP,
+    TitleIndex,
+    clean_title,
+    compact,
+    dois_in,
+    extraction_reset_row,
+    latin_ratio,
+    tokens,
+)
 from agent.acquisition_routes import (  # noqa: E402
     acquirer,
     browser_exhausted,
@@ -121,28 +136,11 @@ DOMAIN_TERMS = re.compile(
     r"luminescen|emission line",
     re.IGNORECASE,
 )
-EN_WORDS = frozenset(
-    "the of and in for on with by from to an using study analysis its at as into via between based "
-    "new case during under".split()
-)
-OTHER_WORDS = frozenset(
-    "de la le les des du et en el los las del y una der die das und von im mit zur zum für auf dem den "
-    "ein eine di il della per do da dos em na no com uma sur par au aux".split()
-)
-STOP = EN_WORDS | OTHER_WORDS
-DOI_RE = re.compile(r"10\.\d{4,9}/[^\s\"'<>]+", re.IGNORECASE)
 #: an item line; tolerant of the operator marking items up (**25. [..**, ~~25. [..~~)
 ITEM_RE = re.compile(r"^\s*[*_~]*\s*(\d+)\.\s+[*_~]*\[")
 KEY_RE = re.compile(r"`([^`]+)`\s*$")
 ASN_HOSTS = ("academia.edu", "researchgate")
 OPEN_LICENCE_PREFIXES = ("cc-", "cc0", "public-domain")
-#: papers-side fields derived from the held document; cleared when it is replaced
-DOC_DERIVED_FIELDS = (
-    "review_status", "review_doc_form", "review_summary", "review_issues", "deny_category",
-    "tag_review_agreement", "curation_method", "review_document_form", "pack_doc_form", "pack_status",
-    "dataset_path", "pack_quality", "figtext_status", "figtext_path", "figtext_progress",
-    "curate_min_seat_tokens",
-)  # fmt: skip
 
 
 # ── databank reads ─────────────────────────────────────────────────────
@@ -283,39 +281,6 @@ def reopen_row(rec: dict) -> dict | None:
 
 
 # ── text helpers ───────────────────────────────────────────────────────
-
-
-def clean_title(t: str) -> str:
-    t = html.unescape(re.sub(r"<[^>]+>", "", t or ""))
-    return re.sub(r"\s+", " ", t).strip().rstrip(".")
-
-
-def compact(s: str) -> str:
-    """Case-, whitespace-, punctuation- and accent-blind form (NFKC folds
-    ligatures; accents fold because title pages print capitals without them:
-    "COPOLYMERES ANTIBACTERIENS" for a record's "copolymères antibactériens",
-    2026-10-03)."""
-    s = unicodedata.normalize("NFKC", s or "").lower().replace("-\n", "")
-    s = "".join(
-        c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c)
-    )
-    return re.sub(r"[\W_]+", "", s)
-
-
-def tokens(s: str) -> set[str]:
-    s = unicodedata.normalize("NFKC", s or "").lower()
-    return {w for w in re.findall(r"\w+", s) if len(w) >= 3 and w not in STOP}
-
-
-def dois_in(text: str) -> set[str]:
-    return {d.lower().rstrip(".,;:)]}") for d in DOI_RE.findall(text or "")}
-
-
-def latin_ratio(text: str) -> float:
-    letters = [c for c in text if c.isalpha()]
-    if not letters:
-        return 1.0
-    return sum(1 for c in letters if ord(c) < 0x250) / len(letters)
 
 
 def is_english(rec: dict) -> bool:
@@ -1040,55 +1005,6 @@ def read_html(path: Path) -> tuple[str, dict]:
     return body + "\n" + " ".join(meta.values()), meta
 
 
-class TitleIndex:
-    """Every databank record by DOI and by compacted title."""
-
-    def __init__(self, papers: dict[str, dict]):
-        self.by_doi: dict[str, list[str]] = collections.defaultdict(list)
-        self.titles: list[tuple[str, str, set[str]]] = []
-        for k, r in papers.items():
-            d = str(r.get("doi") or "").lower().strip()
-            if d:
-                self.by_doi[d].append(k)
-            t = clean_title(r.get("title") or "")
-            if len(compact(t)) >= 12:
-                self.titles.append((k, compact(t), tokens(t)))
-
-    def candidates(self, text: str) -> list[dict]:
-        ctext, ttoks = compact(text), tokens(text)
-        doi_keys = {k for d in dois_in(text) for k in self.by_doi.get(d, ())}
-        out = []
-        for k, ct, toks in self.titles:
-            doi_hit = k in doi_keys
-            contained = ct in ctext
-            if contained:
-                score = 1.0
-            elif len(toks) >= 4 or doi_hit:
-                # Word coverage is weaker evidence than the title verbatim: a paper on the same
-                # topic can carry every word of a short generic title. Capped below 1.0 so it
-                # never passes for a verbatim match (2026-09-25: "Pigments and Mixtures
-                # Identification by Visible Reflectance Spectroscopy" matched a Rembrandt paper).
-                score = min(0.99, len(toks & ttoks) / max(1, len(toks)))
-            else:
-                continue
-            if (
-                (contained and len(ct) >= 20)
-                or (score >= 0.85 and len(toks) >= 4)
-                or (doi_hit and score >= 0.5)
-            ):
-                out.append(
-                    {
-                        "key": k,
-                        "score": round(score, 3),
-                        "doi_hit": doi_hit,
-                        "tlen": len(ct),
-                        "contained": contained,
-                    }
-                )
-        out.sort(key=lambda c: (c["doi_hit"], c["score"], c["tlen"]), reverse=True)
-        return out
-
-
 _HAL_ID = re.compile(r"HAL Id:\s*([a-z]+-\d{6,})", re.I)
 
 
@@ -1212,27 +1128,8 @@ def infer_host(path: Path, text: str, rec: dict) -> str:
 
 
 def derived_paths(key: str, rec: dict) -> list[Path]:
-    """Every stored artifact derived from the document a record holds."""
-    md = DATABANK / "markdown"
-    paths = [
-        CORPUS / "pdfs" / f"{key}.pdf", md / f"{key}.md", md / f"{key}.en.md", DATABANK / "figures" / key,
-        DATABANK / "figtext" / f"{key}.json", DATABANK / "figdata" / f"{key}.json", DATABANK / "_preocr" / f"{key}.png",
-        DATABANK / "dataset" / f"{key}.json", DATABANK / "translations" / f"{key}.parts.jsonl",
-        DATABANK / "translations" / f"{key}..parts.jsonl",
-    ]  # fmt: skip
-    paths += [
-        Path(p) for p in sorted(glob.glob(str(md / f"{glob.escape(key)}.part_*.md")))
-    ]
-    for field in ("pdf_path", "md_path", "md_en_path", "figtext_path", "dataset_path"):
-        v = rec.get(field)
-        if v:
-            paths.append(CORPUS / v)
-    seen, out = set(), []
-    for p in paths:
-        if p.exists() and p not in seen:
-            seen.add(p)
-            out.append(p)
-    return out
+    """Every stored artifact derived from the document a record holds (agent/identity.py)."""
+    return _identity.derived_paths(CORPUS, key, rec)
 
 
 # ── HTML → markdown (pandoc) ───────────────────────────────────────────
@@ -1561,14 +1458,6 @@ def paper_row(rec: dict, p: dict, batch: str, now: str) -> dict:
         "match": p["match"], "ingested_at": now, "replaced_wrong_document": p["action"].startswith("REPLACE"),
     }  # fmt: skip
     return row
-
-
-def extraction_reset_row(key: str) -> dict:
-    return {
-        "paper_key": key, "extraction_status": "", "failure_reason": "", "md_path": "", "md_en_path": "",
-        "figure_count": 0, "extraction_method": "", "extraction_quality": {}, "extract_progress": {},
-        "translated": False, "translate_attempts": 0, "translate_epoch": 0,
-    }  # fmt: skip
 
 
 def extraction_html_row(key: str, rep: dict) -> dict:

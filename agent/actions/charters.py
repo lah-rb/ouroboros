@@ -28,6 +28,8 @@ DATA_BARS = ("measured", "foundations")
 FITS = ("core", "transfer", "none")
 #: The data review's verdict on what values the paper's text holds (figure readings included).
 VALUES = ("in_text", "graphical_only", "none")
+#: The data review's reading of the document's identity against its record (agent/identity.py, layer 2).
+IDENTITIES = ("matches", "different_work", "collection", "unclear")
 #: Integrity failures deny before any charter runs.
 INTEGRITY_DENIALS = ("extraction_damage", "implausible")
 
@@ -210,6 +212,21 @@ def charter_turn_context(c: Charter, n: int, total: int) -> dict:
     }
 
 
+def record_context(rec: dict) -> dict:
+    """The record a document was filed under, for the data review's identity reading (layer 2)."""
+    authors = [
+        str(a.get("name") if isinstance(a, dict) else a)
+        for a in (rec.get("authors") or [])[:4]
+    ]
+    return {
+        "record_title": str(rec.get("title") or "").strip()[:400],
+        "record_authors": "; ".join(authors)
+        + (" et al." if len(rec.get("authors") or []) > 4 else ""),
+        "record_year": str(rec.get("year") or ""),
+        "record_doi": str(rec.get("doi") or ""),
+    }
+
+
 def parse_charter_verdict(obj) -> dict | None:
     """A charter turn's parsed JSON -> {fit, evidence, reason}; None when it is not a verdict."""
     if not isinstance(obj, dict):
@@ -247,6 +264,12 @@ def parse_data_review(obj) -> dict | None:
         "deny_category": cat,
         "summary": str(obj.get("summary") or "").strip(),
         "issues": [str(i) for i in (obj.get("issues") or [])][:20],
+        "identity": (
+            ident
+            if (ident := str(obj.get("identity") or "").strip().lower()) in IDENTITIES
+            else "unclear"
+        ),
+        "document_title": str(obj.get("document_title") or "").strip()[:300],
     }
 
 
