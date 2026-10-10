@@ -63,8 +63,15 @@ IMA = Path(os.path.expanduser("~/corpora/mineral-refs/mindat/minerals_ima.jsonl"
 IDENTITY_DB = Path(os.path.expanduser("~/corpora/openalex_identity.duckdb"))
 META_DB = Path(os.path.expanduser("~/corpora/openalex_meta.duckdb"))
 HUB_URL = "https://www.benchchem.com/product/{pid}/docs"
-UA = "Mozilla/5.0 (X11; Linux x86_64) ouroboros-scholarly (research corpus discovery; 10 s crawl delay)"
-DELAY_S = 10.0  # robots.txt Crawl-delay for AI crawlers (2026-09-24)
+UA = "Mozilla/5.0 (X11; Linux x86_64) ouroboros-scholarly (research corpus discovery; 10+ s crawl delay)"
+DELAY_S = 10.0  # robots.txt Crawl-delay for AI crawlers (2026-09-24); --delay raises it
+#: A BLOCK IS NOT A RESULT (2026-10-10). The 2026-10-10 full run was blocked
+#: mid-walk and the block answered 404 as well as 403: the walk booked letters
+#: m..9 as FINISHED (m/1120 "404" holds 100 items) and 102 hubs as fetched.
+#: Only a 200 is an answer: an index letter ends on a 200 page with no items
+#: (how a..l ended), a hub is done on a 200; anything else stops the run
+#: unbooked, and a re-run resumes from there.
+BLOCK_STOP = 3  # consecutive non-200 hub fetches that end a crawl run
 
 # Names the catalogue uses that are not IMA species: groups, varieties,
 # rocks-as-products and the historical pigments the corpus collects.
@@ -293,7 +300,8 @@ def cmd_crawl(a) -> int:
                 r = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            done[r["pid"]] = r
+            if r.get("status") == 200:  # a blocked fetch is not done
+                done[r["pid"]] = r
     names = mineral_names()
     queue: list[tuple[str, str, bool]] = [(s.lower(), "", False) for s in a.seed]
     if a.from_index:
@@ -303,7 +311,8 @@ def cmd_crawl(a) -> int:
             if is_mineral(nm, names) or (BRIDGE.match(nm) and not r.get("bridge")):
                 queue.append((pid, nm, not is_mineral(nm, names)))
     hubs = sum(1 for r in done.values() if r.get("mineral") and r.get("links"))
-    fetched, last = 0, 0.0
+    fetched, last, blocked = 0, 0.0, 0
+    retried: set[str] = set()
     while queue and hubs < a.max_hubs and fetched < a.max_fetches:
         pid, nm, bridge = queue.pop(0)
         if pid in done:
@@ -314,6 +323,23 @@ def cmd_crawl(a) -> int:
         last = time.time()
         status, page = fetch(HUB_URL.format(pid=pid))
         fetched += 1
+        if status != 200:
+            blocked += 1
+            print(
+                f"{fetched:4d} {pid:10s} {status} (not booked; {blocked} in a row)",
+                flush=True,
+            )
+            if blocked >= BLOCK_STOP:
+                print(
+                    f"BLOCKED: {blocked} non-200 answers in a row; stopping (re-run resumes)",
+                    flush=True,
+                )
+                return 2
+            if pid not in retried:  # one retry per run; a re-run tries again
+                retried.add(pid)
+                queue.append((pid, nm, bridge))
+            continue
+        blocked = 0
         hub = (
             parse_hub(page)
             if status == 200
@@ -385,8 +411,10 @@ def cmd_index(a) -> int:
     if path.exists():
         for line in open(path, encoding="utf-8"):
             r = json.loads(line)
-            if r.get("end"):
+            if r.get("end") and r.get("status") == 200:
                 done[r["letter"]] = -1
+            elif r.get("end"):
+                continue  # a blocked answer booked as an end (pre-2026-10-10)
             elif done.get(r["letter"]) != -1:
                 done[r["letter"]] = max(done.get(r["letter"], 0), r["page"])
     names = mineral_names()
@@ -401,7 +429,13 @@ def cmd_index(a) -> int:
                 time.sleep(wait)
             last = time.time()
             status, html = fetch(INDEX_URL.format(letter=letter, page=page))
-            items = parse_index(html) if status == 200 else []
+            if status != 200:
+                print(
+                    f"BLOCKED at {letter}/{page}: HTTP {status}; stopping (re-run resumes)",
+                    flush=True,
+                )
+                return 2
+            items = parse_index(html)
             with open(path, "a", encoding="utf-8") as fh:
                 if not items:
                     fh.write(
@@ -921,8 +955,15 @@ def cmd_book(a) -> int:
 
 
 def main() -> int:
+    global DELAY_S
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", default=str(OUT))
+    ap.add_argument(
+        "--delay",
+        type=float,
+        default=DELAY_S,
+        help="seconds between fetches (minimum 10)",
+    )
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("crawl")
     c.add_argument(
@@ -949,6 +990,7 @@ def main() -> int:
     bk = sub.add_parser("book")
     bk.add_argument("--apply", action="store_true")
     a = ap.parse_args()
+    DELAY_S = max(DELAY_S, a.delay)
     if a.cmd == "crawl" and not a.seed and not a.from_index:
         a.seed = ["b1169984"]
     return {
