@@ -347,3 +347,140 @@ def test_stats_split_acceptance_by_kind():
     assert v["tokens_per_step"] == 2.0, "(2 accepted + 2 bonus) / 2 steps"
     assert v["accepted_hist"] == [1, 0, 1, 0]
     assert st["by_kind"]["default"]["accepted_hist"] == [0, 1, 0, 2]
+
+
+# ── 2026-10-10: llama.cpp fused the injection (b10355 -> b11058) ──────
+
+
+def test_fused_injection_follows_the_binding_version_and_the_override():
+    from inference.speculative_dflash import fused_injection
+
+    assert fused_injection("0.3.46") is False
+    assert fused_injection("0.4.0") is True and fused_injection("0.4.2") is True
+    assert fused_injection("1.0.0") is True and fused_injection("") is False
+    assert fused_injection("0.3.46", "1") is True
+    assert fused_injection("0.4.2", "0") is False
+
+
+class _FakeLC:
+    """The low-level calls process() makes, over ctypes-backed buffers."""
+
+    def __init__(self, layers, n_tgt, n_dec):
+        import ctypes
+
+        import numpy as np
+
+        self.ct, self.np = ctypes, np
+        self.n_tgt, self.n_dec = n_tgt, n_dec
+        # target layer inputs: layer L, row r, col c = L*1000 + r*10 + c
+        self.layer_arrays = {
+            lid: np.array(
+                [[lid * 1000 + r * 10 + c for c in range(n_tgt)] for r in range(8)],
+                dtype=np.float32,
+            )
+            for lid in layers
+        }
+        self.encoded = []  # (n_tokens) per llama_encode
+        self.decoded = []  # embd rows seen by each llama_decode
+        self._enc_out = None
+
+    def llama_get_embeddings_layer_inp(self, ctx, lid):
+        return self.layer_arrays[lid].ctypes.data_as(self.ct.POINTER(self.ct.c_float))
+
+    def llama_batch(self):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(n_tokens=0, embd=None)
+
+    def llama_encode(self, ctx, enc):
+        m = enc.n_tokens
+        self.encoded.append(m)
+        # the encoder's output: n_dec wide, value = 7 + row
+        self._enc_out = self.np.array(
+            [[7 + r] * self.n_dec for r in range(m)], dtype=self.np.float32
+        )
+        return 0
+
+    def llama_get_embeddings_nextn(self, ctx):
+        return self._enc_out.ctypes.data_as(self.ct.POINTER(self.ct.c_float))
+
+    def llama_decode(self, ctx, inj):
+        self.decoded.append((inj.n_tokens, list(inj.embd[: inj.n_tokens * inj._width])))
+        return 0
+
+
+def _process_drafter(fused, layers=(2, 14), n_tgt=4, n_dec=3):
+    import ctypes
+    from types import SimpleNamespace
+
+    from inference.speculative_dflash import DFlashDrafter
+
+    d = object.__new__(DFlashDrafter)
+    d.layers = list(layers)
+    d.n_embd_tgt, d.n_embd_dec = n_tgt, n_dec
+    d.n_embd_enc = len(layers) * n_tgt
+    d.fused_inject = fused
+    d.n_batch, d.n_ubatch = 4, 2
+    d._feat, d.h_skipped_rows, d.h_injected_rows = None, 0, 0
+    d._lc = _FakeLC(layers, n_tgt, n_dec)
+    d.ctx = SimpleNamespace(ctx="DFT")
+    d.target = SimpleNamespace(ctx="TGT")
+    d._pos_max = lambda seq: -1
+    width = d.n_embd_enc if fused else n_dec
+    seq_rows = [(ctypes.c_int32 * 2)() for _ in range(4)]
+    inj = SimpleNamespace(
+        embd=(ctypes.c_float * (4 * width))(),
+        pos=(ctypes.c_int32 * 4)(),
+        n_seq_id=(ctypes.c_int32 * 4)(),
+        seq_id=seq_rows,
+        logits=(ctypes.c_int8 * 4)(),
+        n_tokens=0,
+        _width=width,
+    )
+    d._b_inject = SimpleNamespace(batch=inj)
+    return d
+
+
+def _target_batch(n):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        batch=SimpleNamespace(
+            n_tokens=n, pos=list(range(n)), n_seq_id=[1] * n, seq_id=[[3]] * n
+        )
+    )
+
+
+def test_fused_injection_decodes_the_raw_features_with_no_encode():
+    """llama.cpp >= b11058: the inject batch is n_embd_enc wide and holds the
+    target features, layer-major per row -- one decode, no llama_encode."""
+    d = _process_drafter(fused=True)
+    d.process(_target_batch(3))
+    assert d._lc.encoded == [], "the fused path never calls llama_encode"
+    assert [n for n, _ in d._lc.decoded] == [2, 1]  # chunked by n_ubatch
+    rows = d._lc.decoded[0][1]
+    # row 0: layer 2 cols 0..3, then layer 14 cols 0..3
+    assert rows[:8] == [2000, 2001, 2002, 2003, 14000, 14001, 14002, 14003]
+    assert rows[8:16] == [2010, 2011, 2012, 2013, 14010, 14011, 14012, 14013]
+    assert d._lc.decoded[1][1][:8] == [
+        2020,
+        2021,
+        2022,
+        2023,
+        14020,
+        14021,
+        14022,
+        14023,
+    ]
+    assert d.h_injected_rows == 3
+
+
+def test_legacy_injection_encodes_then_decodes_the_encoder_output():
+    """llama.cpp b10355 (fork 0.3.46): encode the features, decode the
+    n_embd_dec-wide encoder output -- unchanged."""
+    d = _process_drafter(fused=False)
+    d.process(_target_batch(3))
+    assert d._lc.encoded == [2, 1]
+    assert d._lc.decoded[0][1] == [7, 7, 7, 8, 8, 8]
+    assert d._lc.decoded[1][1] == [7, 7, 7]
+    assert d.h_injected_rows == 3

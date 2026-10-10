@@ -41,6 +41,8 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import os
+import re
 import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -67,6 +69,26 @@ _MIRRORED = (
     "memory_seq_keep",
     "memory_clear",
 )
+
+
+def fused_injection(binding_version: str, override: Optional[str] = None) -> bool:
+    """Does this llama.cpp inject DFlash features in ONE fused decode?
+
+    Upstream fused the drafter's injection between b10355 (fork 0.3.46) and
+    b11058 (fork 0.4.0): the inject batch now carries the RAW concatenated
+    target-layer features, n_embd_enc wide, and a single llama_decode on the
+    drafter encodes them and writes its K/V at the target positions
+    (common/speculative.cpp). The old path -- llama_encode the features, read
+    the n_embd_dec-wide encoder output, decode that -- handed the new decode
+    n_embd_dec-wide rows that it read as n_embd_enc-wide: a memcpy past the
+    buffer, the 2026-10-10 boot segfault on 0.4.0 and 0.4.2.
+    Decided by the binding's version (fork 0.4.0 vendors b11058);
+    LLMVP_DFLASH_FUSED=1/0 forces either path."""
+    if override in ("0", "1"):
+        return override == "1"
+    nums = [int(x) for x in re.findall(r"\d+", str(binding_version or ""))[:3]]
+    nums += [0] * (3 - len(nums))
+    return tuple(nums) >= (0, 4, 0)
 
 
 def covered_rows(rows: Sequence[Tuple[int, List[int]]], pos_max: Any) -> List[int]:
@@ -145,6 +167,9 @@ class DFlashDrafter:
         self.n_embd_tgt = int(llama_cpp.llama_model_n_embd(primary._model.model))
         self.n_embd_dec = int(llama_cpp.llama_model_n_embd(m))
         self.n_embd_enc = len(self.layers) * self.n_embd_tgt
+        self.fused_inject = fused_injection(
+            getattr(llama_cpp, "__version__", ""), os.environ.get("LLMVP_DFLASH_FUSED")
+        )
         vocab = llama_cpp.llama_model_get_vocab(m)
         self.mask = int(llama_cpp.llama_vocab_mask(vocab))
         self.n_vocab = int(llama_cpp.llama_vocab_n_tokens(vocab))
@@ -221,7 +246,8 @@ class DFlashDrafter:
         self.n_seq_max = int(cp.n_seq_max)
         self._b_inject = self._internals.LlamaBatch(
             n_tokens=self.n_batch,
-            embd=self.n_embd_dec,
+            # fused (llama.cpp >= b11058): raw features; else the encoder output
+            embd=self.n_embd_enc if self.fused_inject else self.n_embd_dec,
             n_seq_max=self.n_seq_max,
             verbose=False,
         )
@@ -392,17 +418,21 @@ class DFlashDrafter:
         inj = self._b_inject.batch
         for off in range(0, len(keep), self.n_ubatch):
             chunk = rows[off : off + self.n_ubatch]
-            enc = lc.llama_batch()
-            enc.n_tokens = chunk.shape[0]
-            enc.embd = chunk.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
-            rc = lc.llama_encode(self.ctx.ctx, enc)
-            if rc != 0:
-                raise RuntimeError(f"llama_encode rc={rc}")
-            g = lc.llama_get_embeddings_nextn(self.ctx.ctx)
-            if not g:
-                raise RuntimeError("drafter encoder produced no output")
             m = chunk.shape[0]
-            ctypes.memmove(inj.embd, g, m * self.n_embd_dec * 4)
+            if self.fused_inject:
+                # ONE decode encodes and injects (see fused_injection)
+                ctypes.memmove(inj.embd, chunk.ctypes.data, m * self.n_embd_enc * 4)
+            else:
+                enc = lc.llama_batch()
+                enc.n_tokens = m
+                enc.embd = chunk.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+                rc = lc.llama_encode(self.ctx.ctx, enc)
+                if rc != 0:
+                    raise RuntimeError(f"llama_encode rc={rc}")
+                g = lc.llama_get_embeddings_nextn(self.ctx.ctx)
+                if not g:
+                    raise RuntimeError("drafter encoder produced no output")
+                ctypes.memmove(inj.embd, g, m * self.n_embd_dec * 4)
             for j in range(m):
                 i = keep[off + j]
                 inj.pos[j] = raw.pos[i]
