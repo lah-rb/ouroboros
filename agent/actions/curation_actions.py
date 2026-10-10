@@ -2594,6 +2594,135 @@ async def _curate_turn(effects, prompt: str, max_tokens: int):
     return text
 
 
+_CHARTER_NUDGE = '\n\nReturn ONLY the fenced JSON object with "fit" ("core", "transfer" or "none"), "evidence" and "reason".'
+_DATA_NUDGE = (
+    'Return ONLY the fenced JSON object with "verdict" ("usable" or "unusable"), "document_form", "values" '
+    '("in_text", "graphical_only" or "none"), "summary" and "issues".'
+)
+_SEQUENTIAL_PREFACE = "Set aside your answers to the earlier charters: judge the next charter on its own, against the paper.\n\n"
+
+
+async def _session_text(effects, session_id: str, prompt: str, max_tokens: int):
+    """One curate session turn -> (text, turn id). Transport-class failures raise _CurateTransportFault, exactly
+    as _curate_turn's do: the round declines and the paper is never burned on them."""
+    result = await effects.session_inference(
+        session_id,
+        prompt,
+        config_overrides={"max_tokens": max_tokens, "temperature": "t*0.4"},
+    )
+    if getattr(result, "error", None):
+        raise _CurateTransportFault(str(result.error))
+    text = result.text or ""
+    if not text.strip():
+        raise _CurateTransportFault("empty response text")
+    return text, getattr(result, "session_turn_id", None)
+
+
+async def _review_with_charters(
+    effects, paper_key: str, doc: str, rec: dict | None, cs
+) -> dict:
+    """Charter mode's review (operator, 2026-10-10; agent/actions/charters.py): the booked review dict, with
+    `charter_review` attached.
+
+    Turn 1 reads the paper and reviews its DATA, with the mission's shared charter rules in the same turn. Then
+    each charter is ONE turn on that context, taken back after its verdict (rewind), so every charter is judged
+    on the paper alone and the paper is prefilled once. A memory that refuses the rewind (a hybrid's recurrent
+    state cannot be cut back) runs the remaining charters as successive turns, told to set earlier answers aside;
+    the mode is recorded. Discovery charter first, then the file's order; the first core/transfer verdict whose
+    data bar the paper meets accepts and stops the loop."""
+    from datetime import datetime, timezone
+
+    from agent.actions import charters as ch
+    from agent.actions.scholarly_actions import read_databank
+    from agent.llm_json import parse_llm_json
+
+    review_prompt = await _render_prompt("curator/review_data", cs.review_context())
+    sid = await effects.start_inference_session(
+        config={"ttl_seconds": CURATE_SESSION_TTL}
+    )
+    try:
+        data = None
+        for prompt in (doc + "\n\n---\n\n" + review_prompt, _DATA_NUDGE):
+            text, _ = await _session_text(effects, sid, prompt, 4096)
+            data = ch.parse_data_review(parse_llm_json(text))
+            if data is not None:
+                break
+        if data is None:
+            return {"status": "review_failed", "summary": "", "issues": []}
+        record = {"version": cs.version, "mission": cs.mission, "values": data["values"],
+                  "at": datetime.now(timezone.utc).isoformat()}  # fmt: skip
+        pre = ch.pre_charter_denial(data, NON_PAPER_FORMS)
+        if pre:
+            issues = (data["issues"] + ([pre["issue"]] if pre["issue"] else []))[:20]
+            return {"status": "denied", "deny_category": pre["deny_category"], "summary": data["summary"],
+                    "issues": issues, "document_form": data["document_form"],
+                    "charter_review": {**record, "decided_by": "data_review", "discovery": "", "mode": "",
+                                       "accepted_by": "", "fit": "", "tried": []}}  # fmt: skip
+
+        discovery = ch.discovery_charter(cs, rec or {}, await read_databank(effects))
+        order = ch.charter_order(cs, discovery)
+        mode, tried = "rewind", []
+        for n, c in enumerate(order, 1):
+            ask = await _render_prompt(
+                "curator/charter_check", ch.charter_turn_context(c, n, len(order))
+            )
+            verdict = None
+            for p in (ask, ask + _CHARTER_NUDGE):
+                if mode == "sequential":
+                    p = _SEQUENTIAL_PREFACE + p
+                text, turn_id = await _session_text(effects, sid, p, 1024)
+                verdict = ch.parse_charter_verdict(parse_llm_json(text))
+                if mode == "rewind":
+                    back = {}
+                    if turn_id is not None:
+                        try:
+                            back = await effects.rewind_inference_session_turn(
+                                sid, int(turn_id)
+                            )
+                        except (
+                            Exception
+                        ) as e:  # noqa: BLE001 -- a failed rewind changes the mode, not the paper
+                            back = {"ok": False, "reason": f"{type(e).__name__}: {e}"}
+                    if not back.get("ok"):
+                        logger.warning(
+                            "charters: rewind refused for %s (%s) -- remaining charters run as successive turns",
+                            paper_key,
+                            back.get("reason") or "no turn id",
+                        )
+                        mode = "sequential"
+                if verdict is not None:
+                    break
+            row = {
+                "charter": c.id,
+                **(
+                    verdict
+                    or {"fit": "none", "evidence": "", "reason": "unparseable verdict"}
+                ),
+                "parsed": verdict is not None,
+                "data_bar_met": ch.meets_data_bar(c, data),
+            }
+            row["grounded"] = row["fit"] != "none" and ch.grounded(row["evidence"], doc)
+            tried.append(row)
+            if row["fit"] in ("core", "transfer") and row["data_bar_met"]:
+                break
+        if not any(t["parsed"] for t in tried):
+            return {
+                "status": "review_failed",
+                "summary": data["summary"],
+                "issues": data["issues"],
+            }
+        review = ch.decide(data, tried, cs)
+        review["charter_review"] = {**record, "decided_by": "charters", "discovery": discovery, "mode": mode,
+                                    "accepted_by": review.pop("accepted_by"), "fit": review.pop("fit"),
+                                    "tried": tried}  # fmt: skip
+        return review
+    finally:
+        try:
+            await effects.end_inference_session(sid)
+        except Exception:  # noqa: BLE001
+            logger.warning("end_session failed for %s", sid)
+
+
 def _non_english_reason(doc: str) -> str:
     """Why a document cannot be packed as it is: its prose is not English, or
     its TABLES are labelled in another language ('' when neither). The second
@@ -2644,30 +2773,49 @@ async def _curate_stateless(
     from agent.llm_json import parse_llm_json
 
     state: dict = {"paper_key": paper_key, "session_id": ""}
-    review_prompt = await _render_prompt(
-        "curator/review_paper", {"corpus_subject": await _corpus_subject(effects)}
-    )
-    review = None
-    for nudge in (
-        "",
-        '\n\nReturn ONLY the fenced JSON verdict object with "verdict" '
-        '("accept" or "deny"), "document_form", "summary", and "issues".',
-    ):
-        text = await _curate_turn(
-            effects, doc + "\n\n---\n\n" + review_prompt + nudge, 4096
-        )
-        review = parse_llm_json(text)
-        if isinstance(review, dict) and review.get("verdict") in ("accept", "deny"):
-            break
-        review = None
-    if review is None:
-        state["review"] = {"status": "review_failed", "summary": "", "issues": []}
-        return state
+    # CHARTER MODE (operator, 2026-10-10): a workspace with an active charter
+    # file is reviewed charter by charter (agent/actions/charters.py). An
+    # invalid file declines the round like a transport fault -- never a
+    # silent fall-back to the single-charter review, never a burned paper.
+    from agent.actions.charters import CharterFileError, active_charters
 
-    state["review"] = review_state_from(review)
-    verdict = state["review"]["status"]
-    if verdict == "denied":
-        return state
+    try:
+        charter_set = await active_charters(effects)
+    except CharterFileError as e:
+        raise _CurateTransportFault(f"charters invalid: {e}") from e
+    if charter_set is not None:
+        state["review"] = await _review_with_charters(
+            effects, paper_key, doc, rec, charter_set
+        )
+        if state["review"]["status"] != "accepted":
+            return state
+    else:
+        review_prompt = await _render_prompt(
+            "curator/review_paper", {"corpus_subject": await _corpus_subject(effects)}
+        )
+        review = None
+        for nudge in (
+            "",
+            '\n\nReturn ONLY the fenced JSON verdict object with "verdict" '
+            '("accept" or "deny"), "document_form", "summary", and "issues".',
+        ):
+            text = await _curate_turn(
+                effects, doc + "\n\n---\n\n" + review_prompt + nudge, 4096
+            )
+            review = parse_llm_json(text)
+            if isinstance(review, dict) and review.get("verdict") in (
+                "accept",
+                "deny",
+            ):
+                break
+            review = None
+        if review is None:
+            state["review"] = {"status": "review_failed", "summary": "", "issues": []}
+            return state
+
+        state["review"] = review_state_from(review)
+        if state["review"]["status"] == "denied":
+            return state
 
     # AN ACCEPTED LINGUAL PAPER IS NOT PACKED HERE. The _curation_pending gate
     # (2026-09-06) holds accepted-but-untranslated papers out of the pack, but
@@ -4806,6 +4954,10 @@ async def action_curate_book_result(step_input):
     rec["review_issues"] = review.get("issues") or []
     rec["deny_category"] = review.get("deny_category") or ""
     rec["review_document_form"] = review.get("document_form") or ""
+    # Charter mode: which charter accepted (or every charter's reason for a
+    # denial), the order tried, the discovery charter and the file version.
+    if review.get("charter_review"):
+        rec["charter_review"] = review["charter_review"]
     rec["tag_review_agreement"] = tag_review_agreement(rec)
     # A DENIAL CLEARS ANY PACK. Live 2026-08-20: two borderline papers
     # were accepted+packed, then re-reviewed ~2 min later by a round that

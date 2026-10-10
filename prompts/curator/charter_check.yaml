@@ -1,0 +1,54 @@
+# Prompt template: curator/charter_check
+#
+# Charter mode: one charter's fit question, sent as a short turn forked from the data review (the paper, the
+# shared rules and the transfer definition are already in context). See agent/actions/charters.py.
+# Context: charter_n, charter_total, charter_title, charter_scope, charter_transfer, charter_out,
+# charter_foundations ("yes" for a foundations charter, else empty).
+
+id: curator/charter_check
+description: "Charter mode: does the paper read above fit this one charter?"
+
+sections:
+
+  - id: charter
+    content: |
+      CHARTER {context.charter_n} of {context.charter_total}: {context.charter_title}
+
+      In scope (core):
+      {context.charter_scope}
+
+      Transfer material for this charter (apply the transfer definition you
+      were given, with this charter as the topic):
+      {context.charter_transfer}
+
+      Not this charter:
+      {context.charter_out}
+
+  - id: foundations
+    when: context.charter_foundations
+    content: |
+      This is a FOUNDATIONS charter: rigorous theory, method or
+      physical-chemical analysis qualifies without new measured values.
+
+  - id: instruction
+    content: |
+      Judge the paper you read above against THIS charter only, using the
+      shared rules and the transfer definition given before the paper's
+      review. Ask where the paper's centre of gravity lies. The form of the
+      data never decides fit.
+
+      Answer "core" when the paper is in this charter's scope, "transfer"
+      when it is transfer material for this charter, "none" otherwise (a
+      genuinely close transfer call is "none"). For core or transfer, copy
+      into "evidence" a short phrase from the paper itself that shows the
+      fit.
+
+      Return ONLY a fenced JSON object:
+      ```json
+      {
+        "fit": "core",
+        "evidence": "Raman bands at 1086 and 712 cm-1 assigned to calcite",
+        "reason": "One sentence naming what the paper measures and why it fits or not."
+      }
+      ```
+      "fit" MUST be exactly "core", "transfer" or "none".

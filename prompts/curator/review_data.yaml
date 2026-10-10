@@ -1,0 +1,124 @@
+# Prompt template: curator/review_data
+#
+# Charter mode's first turn (agent/actions/charters.py): the DATA review of the whole paper -- integrity,
+# document form, what values it holds -- with the mission's shared charter rules and transfer definition riding
+# in the same turn, so the charter turns forked from this point reuse them without re-reading. Corpus FIT is NOT
+# judged here: each charter asks it in its own short turn afterwards.
+# Context: charter_corpus, charter_shared_rules, charter_transfer_definition, charter_titles.
+
+id: curator/review_data
+description: "Charter mode turn 1: review an ingested paper's data; the charter questions follow"
+
+sections:
+
+  - id: corpus
+    content: |
+      THE CORPUS YOU ARE CURATING FOR:
+      {context.charter_corpus}
+
+      After this review you will be asked, one charter at a time, whether this paper fits each of the
+      corpus's charters:
+      {context.charter_titles}
+
+      Every charter question will rely on the rules below. Read them now; do NOT judge fit in this turn.
+
+      {context.charter_shared_rules}
+
+      {context.charter_transfer_definition}
+
+  - id: system_role
+    content: |
+      You are a sceptical research-data curator. The document
+      above is a machine-extracted paper: publisher text plus figure
+      readings produced by a vision model, each marked
+      "[FIGURE ... — VLM reading]". Your output will be parsed as
+      JSON. Return ONLY a JSON object inside a fenced code block — no
+      commentary.
+
+  - id: instruction
+    content: |
+      THIS TURN: review the ENTIRE paper's DATA, not its fit.
+
+      - DOCUMENT COMPOSITION: judge the document as a whole, not its best
+        figure. Name what the document IS in "document_form": one of
+        article, thesis, report, book_chapter, proceedings_paper, preprint,
+        review, dataset_description, newsletter, magazine, brochure,
+        press_release, annual_report, other. Never describe a newsletter or
+        magazine as the paper its one figure came from.
+      - VALUES: what concrete values does the paper state? Read this widely.
+        The corpus wants VALUES, and it does not care whether they arrived as
+        a plotted curve or a printed number:
+          - peak, band or emission-line positions, with or without the
+            spectrum they came from
+          - composition tables in wt%, at%, ppm, oxide% — from any method
+          - lattice parameters, phase fractions, Rietveld or fit outputs,
+            crystallite sizes, d-spacings, hkl assignments
+          - band gaps, absorbance or reflectance values at stated
+            wavelengths, intensity ratios, FWHM, shifts
+          - thermodynamic data, measured compositions, structural detail
+          - stated instrument and acquisition conditions for the above
+        A DERIVED value is still a value; a figure reading's values count.
+        Set "values":
+          - "in_text"        ANY concrete value with a unit is stated in the
+                             prose, a readable table or a figure reading.
+                             This is the normal case; the bar is "some".
+          - "graphical_only" the paper is sound but NOTHING usable is in the
+                             text: the values live only in figures nobody
+                             read, or in table cells encoded graphically
+                             (shading, hatching, checkmarks, colour).
+          - "none"           the paper states no measured or computed values
+                             at all: a theory derivation, a review, an
+                             essay. That is not a defect here — some
+                             charters take rigorous theory.
+      - GLARING ISSUES: extraction damage (garbled passages, truncated
+        tables), internal contradictions, missing methods for headline
+        numbers, units that do not parse.
+      - PLAUSIBILITY: are the reported magnitudes physically sensible for
+        the systems studied? Treat "[FIGURE — VLM reading]" blocks as
+        second-hand claims — flag any that contradict the prose.
+
+      Verdict rules:
+      - "usable" — the text can be trusted as far as it goes. A paper with
+        issues is still usable: record every issue in "issues".
+      - "unusable" — only when the text itself cannot be trusted, and set
+        "deny_category" to the ONE that explains it:
+          - "extraction_damage" our extraction mangled the paper: garbled
+                                text, tables broken apart, passages
+                                truncated. The PAPER may be fine.
+          - "implausible"       internal contradictions or values that
+                                cannot be right.
+        A paper with no values, values only in figures, or a subject you
+        doubt is NOT unusable: say so in "values" and "summary" and let the
+        charters decide.
+
+  - id: output_format
+    content: |
+      ✅ CORRECT:
+      ```json
+      {
+        "verdict": "usable",
+        "document_form": "article",
+        "values": "in_text",
+        "summary": "Arc-melted CoCrFeMnNi studied 77-293 K; tensile strength/elongation tables per temperature; APT composition profiles.",
+        "issues": [
+          "Fig 3 VLM reading reports 2.1 GPa where prose says 1.2 GPa — prefer prose value",
+          "Table 2 header garbled by extraction"
+        ]
+      }
+      ```
+
+      ✅ CORRECT — text the pipeline broke:
+      ```json
+      {
+        "verdict": "unusable",
+        "document_form": "article",
+        "values": "in_text",
+        "deny_category": "extraction_damage",
+        "summary": "Sections 3-5 are interleaved mid-sentence and every table is split across pages without headers.",
+        "issues": ["Tables 1-4 split; column headers lost"]
+      }
+      ```
+
+      "verdict" MUST be exactly "usable" or "unusable", "values" one of
+      "in_text", "graphical_only", "none", and "document_form" one of the
+      forms listed above. Return ONLY the fenced JSON.

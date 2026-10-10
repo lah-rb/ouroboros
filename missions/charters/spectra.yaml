@@ -1,0 +1,236 @@
+# Curation charters: ouroboros-spectra (APPROVED by the operator 2026-10-10; activate by copying to <workspace>/.agent/charters.yaml)
+#
+# HOW THE CURATOR USES THIS FILE (the engine is mission-agnostic; a port supplies its own file)
+#   Engine: agent/actions/charters.py + curation_actions._review_with_charters; prompts curator/review_data and
+#   curator/charter_check. Transfer definition sources: dev/rock_olmo/literature/transfer-material-definition_2026-10-10.md
+#   1. Turn 1 of the paper session: the document, then the DATA REVIEW (integrity, document form, what values the
+#      paper holds) and `shared_rules` + `transfer_definition` below. A paper that fails on integrity or document
+#      form is denied here, before any charter runs.
+#   2. Each charter is one short turn on that context, taken back (rewound) after its verdict, so every charter
+#      judges the paper alone and the paper is prefilled once (a memory that refuses the rewind runs the rest as
+#      successive turns).
+#      Order: the paper's DISCOVERY charter first (its search aspect; else the charter that accepted the paper
+#      citing it; else none), then the rest in the order listed. The first "core" or "transfer" verdict ACCEPTS
+#      the paper and stops the loop; "none" from every charter is a corpus_fit denial carrying every reason.
+#   3. The record keeps the accepting charter, core|transfer, the charters tried with their reasons, the
+#      discovery charter, and this file's version.
+#
+# Milestones live in config and are NEVER quoted into a prompt (a bare count outranks prose qualifiers).
+# Everything under `shared_rules`, `transfer_definition` and the charters' text fields is prompt text.
+
+schema: charters/v1
+mission: ouroboros-spectra
+
+milestones:
+  accepted_total: 4000          # accepted, non-duplicate, non-supplement papers
+  per_charter_min: 250          # accepted papers holding an exact/close tag for the charter's aspect
+  on_complete: stop_intake      # discovery + acquisition stop; owed reviews/figures/translations/packs finish
+
+order: discovery_first_then_listed
+
+corpus: |
+  This corpus continues the pretraining of small language models so that they can read and interpret measured
+  spectra and diffraction data of minerals, rocks, regolith, pigments and related materials: which bands, lines
+  and reflections belong to which phase, what the measured values are, and the physics and chemistry that explain
+  them. Every accepted paper is read by such a model; a paper earns its place by what that model would learn from
+  its text, tables and figure readings.
+
+shared_rules: |
+  RULES FOR EVERY CHARTER CHECK
+
+  Judge the paper you have read, not its title, journal, field label or keywords. Ask where its centre of gravity
+  lies: the main experiments, results and discussion. A technique used as a passing check (one pattern to confirm
+  phase purity, one spectrum in a supplementary panel) while the paper is about something else does not make the
+  paper about that technique.
+
+  The form of the data never decides fit. Peak, band or line positions in a table, composition tables, fitted
+  parameters and lattice constants are data exactly as much as a plotted spectrum is.
+
+  Rulings that apply to every charter:
+  - Battery and fuel-cell work counts only when it is research on the electrode MATERIALS themselves: cathode and
+    anode solids (oxides, phosphates, sulfides, hard carbons) characterised by diffraction or spectroscopy. Solid
+    ceramic electrolytes count. Liquid or polymer electrolytes, separators, cell or stack engineering, battery
+    management and modelling do not.
+  - Organic matter counts when it is found in or on minerals and inorganic solids: organic-mineral interactions,
+    organics adsorbed on or intercalated in clays and oxides, humic substances in soils and sediments, biominerals
+    such as bone, teeth and shell, binders, varnishes and organic colourants in paint layers, kerogen and bitumen in
+    rocks, organics in meteorites or on planetary surfaces.
+  - Organic and polymer CONTAMINANTS in environmental matrices count when their spectra are measured and assigned:
+    microplastics in water, sediment or soil, plastics weathering in the environment, natural organic matter
+    interacting with particles.
+  - Assigned REFERENCE spectra of materials that commonly contaminate or overlap mineral and heritage spectra count:
+    embedding and mounting resins, common polymers, cellulose and paper, proteins and lipids, waxes, varnishes.
+
+  Outside every charter, whatever techniques they use:
+  - clinical and biomedical diagnostics: spectra of biofluids, tissue, cells or microorganisms used to classify
+    disease or organisms;
+  - food, agricultural and plant-product quality or authentication;
+  - drug delivery, pharmaceutical formulation, cosmetics, and medical or dental materials studied for clinical
+    performance;
+  - polymer and soft-matter engineering (hydrogels, membranes, textiles, inks, resins, composites, 3D printing)
+    with no mineral, heritage or environmental context;
+  - device, cell and process engineering (transistors, waveguides, lasers, LEDs, sensors, coatings performance,
+    sintering, machining, plasma processing) where the material's spectra or structure are not the subject;
+  - instrument and laser engineering whose subject is the apparatus rather than measured spectra of a named
+    material.
+
+transfer_definition: |
+  TRANSFER MATERIAL (this research-based definition applies to every charter; "the topic" is the charter's scope)
+
+  A paper is transfer material for the topic when it falls outside the topic's scope but its own technical content
+  would read naturally inside the topic's core literature: it uses the topic's methods to report and interpret its
+  OWN measurements, it studies the topic's chemical entities (elements, phases, compounds), and it speaks the
+  topic's vocabulary, units, notation and data forms (peak or band positions with assignments, diffraction
+  patterns, tables of measured values, methods sections). Small models learn mostly from literal overlap of terms,
+  entities and values, so thematic kinship ("also materials science") is not enough: the overlap must be on the
+  page. The topic-like material must be the centre of the paper, not a passing characterisation step, a citation
+  or a list of instruments. A paper whose centre of gravity is a different problem is not transfer material even
+  when it uses the topic's techniques. When the call is genuinely close, answer "none": for a small model,
+  marginal off-topic text dilutes more than it teaches.
+
+charters:
+
+  - id: libs
+    aspect: LIBS mineral spectra
+    title: Laser- and spark-induced emission spectra
+    data_bar: measured
+    scope: |
+      Measured atomic emission from a laser- or spark-produced plasma, reported as spectra, assigned emission
+      lines, line intensities or ratios, or calibrations built from them: LIBS, micro-LIBS and depth profiling,
+      spark-induced breakdown spectroscopy, spark and arc optical emission, LIBS-LIF and double-pulse variants.
+      Core when the targets are minerals, rocks, ores, soils, regolith, meteorites or planetary surfaces (rover and
+      lander instruments included), pigments and heritage objects, glasses, ceramics, slags, metals and alloys.
+    transfer: |
+      Laser-plasma emission studies on other condensed targets or aerosols where plasma diagnostics and line
+      assignment are the substance: plasma temperature and electron density from measured lines, self-absorption
+      and matrix-effect studies, calibration-free analysis of non-corpus materials.
+    out: |
+      LIBS used to diagnose disease or authenticate food; laser and plasma processing (ablation for machining,
+      deposition, sintering) without analytical spectra; instrument papers with no measured spectra of a named
+      material.
+
+  - id: vibrational
+    aspect: Raman FTIR cultural heritage
+    title: Raman and infrared spectra
+    data_bar: measured
+    scope: |
+      Measured vibrational spectra with band positions and assignments: Raman, micro-Raman, resonance and
+      surface-enhanced Raman, FTIR, ATR-FTIR, diffuse-reflectance infrared. Core for minerals, rocks, regolith,
+      meteorites and gems; pigments, paints, binders, varnishes, glass, ceramics, corrosion products and other
+      cultural-heritage materials; biominerals; and inorganic solids (oxides, carbonates, sulfates, silicates,
+      phosphates) synthetic or natural.
+    transfer: |
+      Assigned vibrational spectra of engineered carbons, hybrid and halide perovskites, and organic or polymer
+      materials that meet a shared rule (in or on minerals, environmental contaminants, interferent references),
+      when the spectra and their assignments are the centre of the paper.
+    out: |
+      Vibrational spectra used as a classifier input for biofluids, tissue, food or microorganisms; polymer
+      chemistry followed by IR with no mineral, heritage or environmental context.
+
+  - id: xrd
+    aspect: XRD phase identification
+    title: X-ray diffraction and phase identification
+    data_bar: measured
+    scope: |
+      Measured powder, micro-, grazing-incidence or synchrotron X-ray diffraction with phase identification or
+      structure results: indexed reflections, d-spacings, lattice parameters, phase fractions, Rietveld refinements,
+      crystallite sizes, in situ phase evolution. Core for minerals, rocks, soils, ores, clays, sediments, cements
+      and their hydrates, ceramics and glass-ceramics, slags, corrosion products, pigments, and inorganic solids
+      whose structure or phase assemblage is the subject.
+    transfer: |
+      Diffraction-centred studies of engineered inorganic solids whose structure is studied for a function, such as
+      electrode oxides followed through cycling or heating, catalysts and perovskite oxides, when the measured
+      patterns and their structural interpretation carry the paper.
+    out: |
+      Single-crystal structure reports of molecular organic or pharmaceutical compounds; papers where one pattern
+      confirms phase purity and the rest is device, cell or biological performance.
+
+  - id: electronic
+    aspect: UVVis NIR reflectance
+    title: UV-visible-near-infrared absorption, reflectance and luminescence
+    data_bar: measured
+    scope: |
+      Measured electronic and reflectance spectra: UV-visible-near-infrared absorption and diffuse reflectance,
+      band-gap determinations, visible and short-wave-infrared reflectance including hyperspectral imaging and
+      laboratory, field, orbital or rover reflectance of rocks, soils and planetary surfaces; photoluminescence and
+      cathodoluminescence. Core for minerals, rocks, regolith, gems, pigments and heritage materials, and inorganic
+      solids (oxides, sulfides, glasses, phosphors) whose optical spectra are the subject.
+    transfer: |
+      Optical absorption, band-gap and luminescence studies of engineered semiconductors (oxide and halide films,
+      nanocrystals, doped glasses) when measured spectra with assigned transitions are the centre of the paper.
+    out: |
+      Hyperspectral or reflectance imaging of crops, fruit, food or vegetation; optical device and display
+      engineering where spectra are performance figures rather than material characterisation; dye-removal and
+      photocatalysis studies where the spectra only track a dye's concentration.
+
+  - id: elemental
+    aspect: XRF EDS elemental mapping
+    title: X-ray fluorescence and electron-beam elemental analysis
+    data_bar: measured
+    scope: |
+      Measured elemental composition and mapping: XRF including portable, micro- and synchrotron XRF, total
+      reflection XRF, energy- and wavelength-dispersive spectroscopy, electron microprobe analysis. Core for
+      minerals, rocks, soils, sediments, ores, slags, glass, ceramics, metals and alloys, pigments and heritage
+      objects, with composition tables, spectra or element maps.
+    transfer: |
+      Compositional studies of engineered inorganic materials (coatings, thin films, segregation in alloys, doped
+      oxides) in which the measured compositions and their interpretation are the substance of the paper.
+    out: |
+      Elemental screening of tissue, hair, nails or body fluids for diagnosis; nutrient or contaminant content of
+      food and crops.
+
+  - id: paired
+    aspect: multi technique paired spectra
+    title: Paired techniques on the same sample
+    data_bar: measured
+    scope: |
+      More than one of the corpus's techniques (emission, vibrational, diffraction, electronic and reflectance,
+      fluorescence and electron-beam elemental analysis) applied to the SAME identified sample or sample set, with
+      the measured results of each reported and related to one another. This is the most valued evidence in the
+      corpus: one material described from several instruments at once. Core for every material family the other
+      charters name.
+    transfer: |
+      Multi-technique characterisation of engineered inorganic solids or organic-mineral composites that meet the
+      transfer definition, when the cross-technique interpretation is the centre of the paper.
+    out: |
+      Papers where the techniques are run on different, unrelated samples, or where all but one technique is a
+      passing check.
+
+  - id: physics
+    aspect: Spectroscopy technique physics
+    title: Physics and methods of the corpus's techniques
+    data_bar: foundations
+    scope: |
+      Foundations: rigorous physical or methodological content that grounds the interpretation of measured
+      spectra, with or without new measurements: Raman scattering theory and selection rules, vibrational mode and
+      factor-group analysis of crystals, first-principles or lattice-dynamics calculations of spectra, plasma
+      physics and diagnostics for laser and spark emission (Boltzmann and Saha analysis, line broadening,
+      self-absorption, matrix effects, calibration-free methods), diffraction physics and structure refinement,
+      X-ray fluorescence fundamental parameters and matrix corrections, reflectance theory, luminescence
+      mechanisms, and calibration and chemometrics theory for spectral quantification.
+    transfer: |
+      The same physics developed on other systems, where the method or theory is general and is the substance:
+      Raman theory worked out on carbon materials, plasma diagnostics in laser-produced plasmas of other targets,
+      chemometric methods demonstrated on non-corpus spectra.
+    out: |
+      Application papers that use a technique without developing or analysing its physics; optics, laser and
+      detector engineering; software and machine-learning papers whose centre is the algorithm rather than
+      spectral quantification.
+
+  - id: mineralogy
+    aspect: Mineral formation and chemistry
+    title: Mineral formation and crystal chemistry
+    data_bar: foundations
+    scope: |
+      Foundations: technical and geological papers on how minerals form and what controls their composition and
+      structure: phase stability and phase diagrams, polymorphism and phase transformations, crystal chemistry,
+      solid solution and cation substitution, igneous, metamorphic and hydrothermal petrogenesis, ore formation,
+      alteration and weathering sequences, and the geochemistry that controls mineral composition. Measured
+      compositions, thermodynamic data and structural detail all count; surveys without technical depth do not.
+    transfer: |
+      Crystal chemistry and phase behaviour of synthetic analogues and mineral-like phases: synthetic minerals,
+      the mineral phases of cements, slags and corrosion products, biomineralisation, when the chemistry and
+      structure are the centre of the paper.
+    out: |
+      Geophysics, hydrology, structural geology or geochronology with no mineral chemistry; mining economics and
+      engineering; regional surveys that list rock names without technical content.
