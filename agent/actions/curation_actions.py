@@ -52,6 +52,7 @@ from agent.actions.drain_lane import (
     server_alive,
 )
 
+import asyncio
 import difflib
 import contextvars
 import json
@@ -1625,6 +1626,9 @@ _CURATE_CLAIMS: set[str] = set()
 #: repointed at its file) stayed (0, 0) for a whole run and no lane could ever
 #: select it (2026-09-16: three reviewable papers, six lanes, 4,120 idle rounds).
 _CURATE_DOC_CACHE: dict[str, tuple[tuple, int, int]] = {}
+#: (paper_key, fingerprint) -> the measurement in progress, so concurrent lanes
+#: share one doc build instead of each repeating it (_cached_doc_sizes).
+_SIZE_INFLIGHT: dict[tuple, "asyncio.Future"] = {}
 #: paper_key -> selection rounds this paper was pending but over budget.
 #: In-process on purpose: it rides the same lifetime as _CURATE_CLAIMS and
 #: _CURATE_DOC_CACHE, and a mission run sees hundreds of rounds (400+ idle
@@ -2083,7 +2087,27 @@ async def _cached_doc_sizes(effects, paper_key: str, rec: dict) -> tuple[int, in
     hit = _CURATE_DOC_CACHE.get(paper_key)
     if hit is not None and hit[0] == fp:
         return hit[1], hit[2]
-    raw, floor = await _curate_doc_sizes(effects, paper_key)
+    # ONE MEASUREMENT PER PAPER, HOWEVER MANY LANES ASK (2026-10-10). After a
+    # restart the cache is cold and every curate lane walks the same candidate
+    # list at once: six lanes built the same ~170 docs six times over on the
+    # one event-loop thread (100 % CPU, no review for 25+ min; a 350k-token
+    # thesis was compressed to its floor and parked six times). A lane that
+    # finds the paper already being measured awaits that measurement.
+    pending = _SIZE_INFLIGHT.get((paper_key, fp))
+    if pending is not None:
+        return await asyncio.shield(pending)
+    fut = asyncio.get_running_loop().create_future()
+    _SIZE_INFLIGHT[(paper_key, fp)] = fut
+    try:
+        raw, floor = await _curate_doc_sizes(effects, paper_key)
+    except BaseException as e:
+        fut.set_exception(e)
+        fut.exception()  # retrieved: a lane that never awaited it must not warn
+        raise
+    else:
+        fut.set_result((raw, floor))
+    finally:
+        _SIZE_INFLIGHT.pop((paper_key, fp), None)
     if floor > 0:
         _CURATE_DOC_CACHE[paper_key] = (fp, raw, floor)
     else:

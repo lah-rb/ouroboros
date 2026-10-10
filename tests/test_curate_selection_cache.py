@@ -134,3 +134,58 @@ async def test_floor_just_over_the_largest_seat_budget_is_parked_not_starved(
         assert _CURATE_STARVED.get("at", 0) >= 1 and "over" not in _CURATE_STARVED
     finally:
         _clear()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_lanes_share_one_measurement(monkeypatch):
+    """Six lanes on a cold cache measure each paper ONCE (2026-10-10: every
+    lane built the same docs after a restart, 25+ min of duplicated CPU)."""
+    import asyncio
+
+    ca._CURATE_DOC_CACHE.clear()
+    calls = []
+    gate = asyncio.Event()
+
+    async def fake_sizes(effects, key):
+        calls.append(key)
+        await gate.wait()
+        return 1000, 400
+
+    monkeypatch.setattr(ca, "_curate_doc_sizes", fake_sizes)
+    rec = _rec("p")
+    lanes = [
+        asyncio.create_task(ca._cached_doc_sizes(None, "p", rec)) for _ in range(6)
+    ]
+    await asyncio.sleep(0)
+    gate.set()
+    assert await asyncio.gather(*lanes) == [(1000, 400)] * 6
+    assert calls == ["p"]
+    assert not ca._SIZE_INFLIGHT
+    ca._CURATE_DOC_CACHE.clear()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_shared_measurement_fails_every_waiter_and_retries_next_time(
+    monkeypatch,
+):
+    import asyncio
+
+    ca._CURATE_DOC_CACHE.clear()
+    gate = asyncio.Event()
+    n = {"calls": 0}
+
+    async def boom(effects, key):
+        n["calls"] += 1
+        await gate.wait()
+        raise OSError("disk")
+
+    monkeypatch.setattr(ca, "_curate_doc_sizes", boom)
+    rec = _rec("p")
+    lanes = [
+        asyncio.create_task(ca._cached_doc_sizes(None, "p", rec)) for _ in range(3)
+    ]
+    await asyncio.sleep(0)
+    gate.set()
+    results = await asyncio.gather(*lanes, return_exceptions=True)
+    assert all(isinstance(r, OSError) for r in results) and n["calls"] == 1
+    assert not ca._SIZE_INFLIGHT and "p" not in ca._CURATE_DOC_CACHE
