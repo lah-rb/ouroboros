@@ -321,7 +321,7 @@ def test_spectra_mission_yaml_names_its_charters():
     from agent.mission_config import load_mission_config
 
     c = load_mission_config(str(ROOT / "missions" / "spectra_scrape.yaml"))
-    assert c.flow_set == "scraper_v2" and c.charters == "missions/charters/spectra.yaml"
+    assert c.flow_set == "scraper_v3" and c.charters == "missions/charters/spectra.yaml"
     assert (
         ch.parse_charter_text((ROOT / c.charters).read_text()).milestones[
             "accepted_total"

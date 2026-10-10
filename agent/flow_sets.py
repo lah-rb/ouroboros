@@ -269,6 +269,20 @@ SCRAPER_PHASES: tuple[PhaseRule, ...] = (
     ),
 )
 
+# The FLAT scraper (scraper_v3, operator 2026-10-10): no phase ladder. Intake
+# is lanes (discover, catalog, recover, biblio) the controller opens and
+# closes by distance to the milestones (agent/intake_control.py); the only
+# phase left is the one-time research plan. Everything after it is
+# supervision, and completion is the controller's admission, not a phase.
+SCRAPER_FLAT_PHASES: tuple[PhaseRule, ...] = (
+    PhaseRule(kind="requires_planning", phase="plan", attr="research_plan"),
+    PhaseRule(
+        kind="terminal",
+        phase="supervise",
+        observation="Planned -- intake runs as lanes under supervision",
+    ),
+)
+
 # The extractor set: scraper v2's stage-pipeline sibling. Operates on an
 # EXISTING databank (working_dir shared with a completed scraper
 # mission): one corpus-level pdf_extract goal sweeps OA PDFs through the
@@ -408,6 +422,13 @@ FLOW_SETS: dict[str, FlowSetSpec] = {
         name="scraper_v2",
         entry_flow="research_control_v2",
         phases=SCRAPER_PHASES,
+    ),
+    # Scraper v3: v2's lanes with intake flattened into them (see
+    # SCRAPER_FLAT_PHASES). v2 stays registered for missions that name it.
+    "scraper_v3": FlowSetSpec(
+        name="scraper_v3",
+        entry_flow="research_control_v3",
+        phases=SCRAPER_FLAT_PHASES,
     ),
     "extractor": FlowSetSpec(
         name="extractor",

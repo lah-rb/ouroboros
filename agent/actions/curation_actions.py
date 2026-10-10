@@ -1246,6 +1246,27 @@ def _pack_waiting(record: dict) -> bool:
 # ── Drain backlog: the gate's admission check ─────────────────────────
 
 
+def drain_backlog(databank: dict) -> dict[str, int]:
+    """Owed downstream work by stage, by the drains' OWN pending predicates
+    (gate admission in v2, supervise_corpus in v3)."""
+    from agent.actions.extraction_actions import (
+        _extraction_pending,
+        _translation_pending,
+    )
+
+    by_stage = {"extract": 0, "figtext": 0, "curate": 0, "translate": 0}
+    for rec in databank.values():
+        if _extraction_pending(rec):
+            by_stage["extract"] += 1
+        if _fig_pending(rec):
+            by_stage["figtext"] += 1
+        if _curation_pending(rec):
+            by_stage["curate"] += 1
+        if _translation_pending(rec):
+            by_stage["translate"] += 1
+    return by_stage
+
+
 #: The corpus fingerprint (accepted, records) at the last gate run made short of a
 #: milestone; the gate is not re-admitted until it changes (action_check_drain_backlog).
 _LAST_SHORT_GATE: dict = {}
@@ -1277,10 +1298,6 @@ async def action_check_drain_backlog(step_input):
 
     Context: none. Result: backlog, by_stage, admitted.
     """
-    from agent.actions.extraction_actions import (
-        _extraction_pending,
-        _translation_pending,
-    )
     from agent.actions.scholarly_actions import read_databank
     from agent.models import StepOutput
 
@@ -1295,21 +1312,7 @@ async def action_check_drain_backlog(step_input):
             observations="drain backlog unreadable; gate admitted",
         )
 
-    by_stage = {
-        "extract": 0,
-        "figtext": 0,
-        "curate": 0,
-        "translate": 0,
-    }
-    for rec in databank.values():
-        if _extraction_pending(rec):
-            by_stage["extract"] += 1
-        if _fig_pending(rec):
-            by_stage["figtext"] += 1
-        if _curation_pending(rec):
-            by_stage["curate"] += 1
-        if _translation_pending(rec):
-            by_stage["translate"] += 1
+    by_stage = drain_backlog(databank)
     backlog = sum(by_stage.values())
     admitted = backlog == 0
     detail = ", ".join(f"{k} {v}" for k, v in by_stage.items() if v)

@@ -13,7 +13,7 @@ lane is, and the pool should not learn how missions are launched. This
 is the seam between them, and it is also the single place that decides
 whether a given mission gets continuous workers at all.
 
-OPT-IN BY FLOW SET. Only `scraper_v2` runs the pool. A v1 mission — the
+OPT-IN BY FLOW SET. Only `scraper_v2` and `scraper_v3` run the pool. A v1 mission — the
 one carrying the live corpus — gets exactly what it got before: no pool,
 no capacity feed, no behavioural change of any kind. That is what makes
 this safe to land while a mission is running.
@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 # Flow sets whose drains are owned by the worker pool rather than by
 # parallel branches inside the controller's window.
-POOLED_FLOW_SETS = frozenset({"scraper_v2"})
+POOLED_FLOW_SETS = frozenset({"scraper_v2", "scraper_v3"})
 
 
 async def _mission_flow_set(effects) -> str:

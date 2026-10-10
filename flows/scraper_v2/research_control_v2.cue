@@ -263,7 +263,7 @@ research_control_v2: #FlowDefinition & {
 			status:   "completed"
 		}
 
-		idle: #StepDefinition & _templates.controller_idle & {_self: "research_control"}
+		idle: #StepDefinition & _templates.controller_idle & {_self: "research_control_v2"}
 
 		aborted: #StepDefinition & _templates.mission_aborted
 	}

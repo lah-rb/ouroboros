@@ -353,6 +353,40 @@ def _oa_first(items: list) -> list:
     return [k for k, _ in sorted(items, key=rank)]
 
 
+def catalog_worklist(
+    databank: dict, size: int, skip: set[str] = frozenset()
+) -> list[str]:
+    """The next acquire+catalog batch: needs_retag records first (gate
+    grounding failures), then fresh candidates OA-likely-first, plus a CAPPED
+    reservation of stale re-arms. Shared by the v2 catalog phase and the v3
+    catalog lane; `skip` holds keys other lanes have claimed."""
+    retag = [
+        k
+        for k, r in databank.items()
+        if r.get("status") == "needs_retag" and k not in skip
+    ]
+    # `duplicate_of` means this paper reached us twice under two identities and
+    # the other copy is the one to work. Suppressed HERE rather than at merge,
+    # so the record still exists and the flag stays reversible — but no fetch,
+    # no OCR and no translation is ever spent on it.
+    fresh = _oa_first(
+        [
+            (k, r)
+            for k, r in databank.items()
+            if r.get("status") == "candidate"
+            and not r.get("duplicate_of")
+            and k not in skip
+        ]
+    )
+    stale = [k for k in _stale_retry_keys(databank) if k not in skip]
+    # Stale re-arms get a CAPPED reservation, so repairing old failures can
+    # never crowd out new acquisition — and when there are none, the whole
+    # batch is fresh work exactly as before.
+    stale_slots = min(len(stale), _STALE_RETRY_PER_BATCH)
+    batch = (sorted(retag) + fresh)[: size - stale_slots]
+    return batch + stale[:stale_slots]
+
+
 async def action_catalog_sweep_next(step_input: StepInput) -> StepOutput:
     """Dispatch the next acquire+catalog batch from the worklist.
 
@@ -415,25 +449,7 @@ async def action_catalog_sweep_next(step_input: StepInput) -> StepOutput:
             )
 
     databank = await read_databank(effects)
-    retag = [k for k, r in databank.items() if r.get("status") == "needs_retag"]
-    # `duplicate_of` means this paper reached us twice under two identities and
-    # the other copy is the one to work. Suppressed HERE rather than at merge,
-    # so the record still exists and the flag stays reversible — but no fetch,
-    # no OCR and no translation is ever spent on it.
-    fresh = _oa_first(
-        [
-            (k, r)
-            for k, r in databank.items()
-            if r.get("status") == "candidate" and not r.get("duplicate_of")
-        ]
-    )
-    stale = _stale_retry_keys(databank)
-    # Stale re-arms get a CAPPED reservation, so repairing old failures can
-    # never crowd out new acquisition — and when there are none, the whole
-    # batch is fresh work exactly as before.
-    stale_slots = min(len(stale), _STALE_RETRY_PER_BATCH)
-    batch = (sorted(retag) + fresh)[: CATALOG_BATCH_SIZE - stale_slots]
-    batch += stale[:stale_slots]
+    batch = catalog_worklist(databank, CATALOG_BATCH_SIZE)
 
     if not batch:
         goal.status = "complete"

@@ -130,8 +130,8 @@ async def test_the_deadline_is_handed_to_the_pool():
         assert pool.deadline is not None
 
 
-def test_only_v2_is_pooled():
-    assert POOLED_FLOW_SETS == {"scraper_v2"}
+def test_only_the_lane_scrapers_are_pooled():
+    assert POOLED_FLOW_SETS == {"scraper_v2", "scraper_v3"}
 
 
 @pytest.mark.asyncio

@@ -310,7 +310,7 @@ async def action_acquire_batch(step_input: StepInput) -> StepOutput:
     """Acquire the batch concurrently while OCR drains earlier PDFs and the
     tag lane streams tag turns onto open muse seats.
 
-    Context: catalog_batch, mission; Inputs: working_directory
+    Context: catalog_batch, mission; Inputs: working_directory; Params: ocr_overlap (default true)
     Result: downloaded, failed, ocr, tags, untagged; Publishes: catalog_batch
     """
     from agent.actions.scholarly_actions import _pacer
@@ -336,9 +336,18 @@ async def action_acquire_batch(step_input: StepInput) -> StepOutput:
         async with sem:
             return await _acquire_one(step_input, rec)
 
+    # The catalog LANE (scraper_v3 catalog_drain) passes ocr_overlap: false:
+    # OCR is a fleet lane of its own there, routed to the host that serves it,
+    # and this overlap would OCR through the lane's (unrouted) effects.
+    overlap = (
+        _overlap_pdfs()
+        if (step_input.params or {}).get("ocr_overlap", True) is not False
+        else 0
+    )
+
     async def guarded_ocr() -> dict:
         async with ocr_sem:
-            return await _ocr_lane(step_input, _overlap_pdfs())
+            return await _ocr_lane(step_input, overlap)
 
     # THE OVERLAP. Three lanes matched to what is ready: HTTP acquisition
     # (per record), paddle OCR (earlier PDFs), and tag turns on open muse

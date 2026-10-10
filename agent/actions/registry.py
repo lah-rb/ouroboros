@@ -604,6 +604,19 @@ def build_action_registry() -> ActionRegistry:
     registry.register("derive_research_goals", action_derive_research_goals)
     registry.register("discovery_sweep_next", action_discovery_sweep_next)
     registry.register("catalog_sweep_next", action_catalog_sweep_next)
+    from agent.actions.intake_actions import (
+        action_catalog_lane_release,
+        action_catalog_lane_select,
+        action_discover_lane_record,
+        action_discover_lane_select,
+        action_supervise_corpus,
+    )
+
+    registry.register("supervise_corpus", action_supervise_corpus)
+    registry.register("discover_lane_select", action_discover_lane_select)
+    registry.register("discover_lane_record", action_discover_lane_record)
+    registry.register("catalog_lane_select", action_catalog_lane_select)
+    registry.register("catalog_lane_release", action_catalog_lane_release)
     registry.register("harvest_research_findings", action_harvest_research_findings)
     registry.register("check_aspect_coverage", action_check_aspect_coverage)
     registry.register("finalize_crosslinks", action_finalize_crosslinks)

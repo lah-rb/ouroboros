@@ -79,7 +79,7 @@ objective: >
 
 # scraper_v2 (worker lanes against server capacity) is what the live mission runs;
 # v1 stays registered for missions created on it.
-flow_set: scraper_v2
+flow_set: scraper_v3
 
 # Corpus SCALE (the planner still sets the shape — which aspects get more
 # weight). The first run stopped at 620 papers because the planner's

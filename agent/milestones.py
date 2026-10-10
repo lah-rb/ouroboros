@@ -254,7 +254,7 @@ async def open_intake(effects) -> dict | None:
     return hold
 
 
-async def cycle(effects, mission) -> dict | None:
+async def cycle(effects, mission, manage_intake: bool = True) -> dict | None:
     """One controller cycle: sync goals, measure, set statuses, open/close intake. None when the mission has no
     active charter file or it declares no milestones (the legacy gate then runs unchanged).
     """
@@ -280,7 +280,9 @@ async def cycle(effects, mission) -> dict | None:
         (getattr(cs, "milestones", None) or {}).get("on_complete") or "stop_intake"
     )
     intake = "closed" if hold is not None else "open"
-    if all_met and hold is None and on_complete == "stop_intake":
+    if not manage_intake:
+        pass  # the flat scraper (scraper_v3) runs intake through agent/intake_control.py
+    elif all_met and hold is None and on_complete == "stop_intake":
         if fleet.get("lanes"):
             held = await close_intake(effects, fleet)
             intake = "closed"

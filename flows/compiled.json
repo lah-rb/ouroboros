@@ -28722,7 +28722,7 @@
         "effects": [],
         "terminal": false,
         "tail_call": {
-          "flow": "research_control",
+          "flow": "research_control_v2",
           "input_map": {
             "mission_id": {
               "$ref": "input.mission_id"
@@ -28821,6 +28821,1126 @@
       }
     },
     "entry": "drain",
+    "overflow": {
+      "strategy": "split",
+      "fallback": "reorganize"
+    }
+  },
+  "catalog_drain": {
+    "flow": "catalog_drain",
+    "version": 1,
+    "description": "Acquire and catalog one batch from the candidate worklist: OA\nresolution, PDF download, references, aspect tagging.",
+    "context_tier": "session_task",
+    "returns": {
+      "catalog_summary": {
+        "type": "dict",
+        "from": "context.catalog_summary",
+        "optional": true
+      }
+    },
+    "projections": {},
+    "input": {
+      "required": [
+        "working_directory"
+      ],
+      "optional": []
+    },
+    "defaults": {
+      "config": {
+        "temperature": "t*0.3"
+      }
+    },
+    "steps": {
+      "load_mission": {
+        "action": "load_mission_state",
+        "description": "Load mission (research plan aspects for tagging)",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "select"
+            }
+          ]
+        },
+        "publishes": [
+          "mission",
+          "events"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "select": {
+        "action": "catalog_lane_select",
+        "description": "Claim the next batch from the worklist",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.batch_size > 0",
+              "transition": "load_batch"
+            },
+            {
+              "condition": "true",
+              "transition": "done"
+            }
+          ]
+        },
+        "publishes": [
+          "catalog_keys"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "load_batch": {
+        "action": "catalog_batch_next",
+        "description": "Load the claimed paper records from the databank",
+        "context": {
+          "required": [
+            "catalog_keys"
+          ],
+          "optional": [
+            "paper_keys"
+          ]
+        },
+        "params": {
+          "paper_keys": {
+            "$ref": "context.catalog_keys"
+          }
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.batch_size > 0",
+              "transition": "acquire"
+            },
+            {
+              "condition": "true",
+              "transition": "release"
+            }
+          ]
+        },
+        "publishes": [
+          "catalog_batch"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "acquire": {
+        "action": "acquire_batch",
+        "description": "Resolve+download+reference concurrently; OCR + tag turns on open seats in parallel",
+        "context": {
+          "required": [
+            "catalog_batch",
+            "mission"
+          ],
+          "optional": []
+        },
+        "params": {
+          "ocr_overlap": false
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.untagged > 0",
+              "transition": "tag_papers"
+            },
+            {
+              "condition": "true",
+              "transition": "apply_tags"
+            }
+          ]
+        },
+        "publishes": [
+          "catalog_batch"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "tag_papers": {
+        "action": "inference",
+        "description": "Tag the batch against the plan's aspects (one turn)",
+        "context": {
+          "required": [
+            "mission",
+            "catalog_batch"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "prompt_template": {
+          "template": "scraper/tag_paper",
+          "context_keys": [
+            "aspects_block",
+            "papers_block"
+          ],
+          "input_keys": []
+        },
+        "pre_compute": [
+          {
+            "formatter": "format_aspect_definitions",
+            "output_key": "aspects_block",
+            "params": {
+              "source": {
+                "$ref": "context.mission.research_plan"
+              }
+            }
+          },
+          {
+            "formatter": "format_catalog_batch",
+            "output_key": "papers_block",
+            "params": {
+              "source": {
+                "$ref": "context.catalog_batch"
+              },
+              "only_untagged": true
+            }
+          }
+        ],
+        "config": {
+          "temperature": "t*0.3",
+          "max_tokens": 8192
+        },
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "apply_tags"
+            }
+          ]
+        },
+        "publishes": [
+          "inference_response"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "apply_tags": {
+        "action": "apply_paper_tags",
+        "description": "Validate tags, persist cataloged records, build the report",
+        "context": {
+          "required": [
+            "catalog_batch",
+            "mission"
+          ],
+          "optional": [
+            "inference_response"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "release"
+            }
+          ]
+        },
+        "publishes": [
+          "directive_report"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "release": {
+        "action": "catalog_lane_release",
+        "description": "Free the batch's claims",
+        "context": {
+          "required": [
+            "catalog_keys"
+          ],
+          "optional": [
+            "directive_report"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "done"
+            }
+          ]
+        },
+        "publishes": [
+          "catalog_summary"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "done": {
+        "action": "noop",
+        "description": "Catalog unit complete",
+        "context": {
+          "required": [],
+          "optional": [
+            "catalog_summary"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": true,
+        "status": "success"
+      }
+    },
+    "entry": "load_mission",
+    "overflow": {
+      "strategy": "split",
+      "fallback": "reorganize"
+    }
+  },
+  "discover_drain": {
+    "flow": "discover_drain",
+    "version": 1,
+    "description": "One discovery round for the charter the milestones most need,\nmerged into the databank and booked in the discovery state.",
+    "context_tier": "session_task",
+    "returns": {
+      "discover_summary": {
+        "type": "dict",
+        "from": "context.discover_summary",
+        "optional": true
+      }
+    },
+    "projections": {},
+    "input": {
+      "required": [
+        "working_directory"
+      ],
+      "optional": []
+    },
+    "defaults": {
+      "config": {
+        "temperature": "t*0.5"
+      }
+    },
+    "steps": {
+      "load_mission": {
+        "action": "load_mission_state",
+        "description": "Load mission (the research plan's aspects)",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "select"
+            }
+          ]
+        },
+        "publishes": [
+          "mission",
+          "events"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "select": {
+        "action": "discover_lane_select",
+        "description": "Pick the charter aspect this round searches for",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.selected == true",
+              "transition": "round"
+            },
+            {
+              "condition": "true",
+              "transition": "done"
+            }
+          ]
+        },
+        "publishes": [
+          "discover_target"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "round": {
+        "action": "flow",
+        "description": "Run the round for the chosen aspect",
+        "context": {
+          "required": [
+            "discover_target"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "record"
+            }
+          ]
+        },
+        "publishes": [
+          "discovery_stats"
+        ],
+        "effects": [],
+        "terminal": false,
+        "flow": "discover_round",
+        "input_map": {
+          "aspect_name": {
+            "$ref": "context.discover_target.aspect_name"
+          },
+          "aspect_description": {
+            "$ref": "context.discover_target.aspect_description",
+            "default": ""
+          },
+          "seed_queries": {
+            "$ref": "context.discover_target.seed_queries",
+            "default": []
+          },
+          "coverage_target": {
+            "$ref": "context.discover_target.coverage_target",
+            "default": 10
+          },
+          "have_count": {
+            "$ref": "context.discover_target.have_count",
+            "default": 0
+          },
+          "corpus_languages": {
+            "$ref": "context.discover_target.corpus_languages",
+            "default": []
+          },
+          "working_directory": {
+            "$ref": "input.working_directory"
+          }
+        }
+      },
+      "record": {
+        "action": "discover_lane_record",
+        "description": "Book the round (or release a failed one); free the aspect",
+        "context": {
+          "required": [
+            "discover_target"
+          ],
+          "optional": [
+            "discovery_stats"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "done"
+            }
+          ]
+        },
+        "publishes": [
+          "discover_summary"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "done": {
+        "action": "noop",
+        "description": "Discovery unit complete",
+        "context": {
+          "required": [],
+          "optional": [
+            "discover_summary"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": true,
+        "status": "success"
+      }
+    },
+    "entry": "load_mission",
+    "overflow": {
+      "strategy": "split",
+      "fallback": "reorganize"
+    }
+  },
+  "discover_round": {
+    "flow": "discover_round",
+    "version": 1,
+    "description": "One scholarly discovery round for one aspect: refine queries,\nsearch, snowball, merge candidates into the databank.",
+    "context_tier": "session_task",
+    "returns": {
+      "discovery_stats": {
+        "type": "dict",
+        "from": "context.discovery_stats",
+        "optional": true
+      },
+      "directive_report": {
+        "type": "dict",
+        "from": "context.directive_report",
+        "optional": true
+      }
+    },
+    "projections": {},
+    "input": {
+      "required": [
+        "aspect_name",
+        "working_directory"
+      ],
+      "optional": [
+        "aspect_description",
+        "seed_queries",
+        "coverage_target",
+        "have_count",
+        "corpus_languages"
+      ]
+    },
+    "defaults": {
+      "config": {
+        "temperature": "t*0.5"
+      }
+    },
+    "steps": {
+      "load_history": {
+        "action": "load_query_history",
+        "description": "Load queries already sent for this aspect",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {
+          "aspect_name": {
+            "$ref": "input.aspect_name"
+          },
+          "max_shown": 80
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "refine_queries"
+            }
+          ]
+        },
+        "publishes": [
+          "prior_queries"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "refine_queries": {
+        "action": "inference",
+        "description": "Refine scholarly queries for the aspect",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "prompt_template": {
+          "template": "scraper/refine_queries",
+          "context_keys": [
+            "prior_queries"
+          ],
+          "input_keys": [
+            "aspect_name",
+            "aspect_description",
+            "seed_queries",
+            "coverage_target",
+            "have_count",
+            "corpus_languages"
+          ]
+        },
+        "config": {
+          "temperature": "t*0.5",
+          "max_tokens": 3072
+        },
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.tokens_generated > 0",
+              "transition": "extract_queries"
+            },
+            {
+              "condition": "true",
+              "transition": "search"
+            }
+          ]
+        },
+        "publishes": [
+          "inference_response"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "extract_queries": {
+        "action": "extract_search_queries",
+        "description": "Parse refined queries into a structured list",
+        "context": {
+          "required": [
+            "inference_response"
+          ],
+          "optional": []
+        },
+        "params": {
+          "max_queries": 4,
+          "corpus_languages": {
+            "$ref": "input.corpus_languages",
+            "default": []
+          }
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "search"
+            }
+          ]
+        },
+        "publishes": [
+          "search_queries"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "search": {
+        "action": "scholarly_search",
+        "description": "Query Semantic Scholar + OpenAlex",
+        "context": {
+          "required": [],
+          "optional": [
+            "search_queries"
+          ]
+        },
+        "params": {
+          "aspect_name": {
+            "$ref": "input.aspect_name"
+          },
+          "seed_queries": {
+            "$ref": "input.seed_queries",
+            "default": []
+          }
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "snowball"
+            }
+          ]
+        },
+        "publishes": [
+          "raw_candidates"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "snowball": {
+        "action": "snowball_expand",
+        "description": "Expand repeatedly-cited but uncollected references",
+        "context": {
+          "required": [],
+          "optional": [
+            "raw_candidates"
+          ]
+        },
+        "params": {
+          "aspect_name": {
+            "$ref": "input.aspect_name"
+          },
+          "min_citations": 2,
+          "max_expand": 50
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "merge"
+            }
+          ]
+        },
+        "publishes": [
+          "raw_candidates"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "merge": {
+        "action": "merge_candidates",
+        "description": "Dedup candidates into the databank; build the report",
+        "context": {
+          "required": [
+            "raw_candidates"
+          ],
+          "optional": []
+        },
+        "params": {
+          "aspect_name": {
+            "$ref": "input.aspect_name"
+          }
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "done"
+            }
+          ]
+        },
+        "publishes": [
+          "discovery_stats",
+          "directive_report"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "done": {
+        "action": "noop",
+        "description": "Round complete; the lane books it",
+        "context": {
+          "required": [],
+          "optional": [
+            "discovery_stats",
+            "directive_report"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": true,
+        "status": "success"
+      }
+    },
+    "entry": "load_history",
+    "overflow": {
+      "strategy": "split",
+      "fallback": "reorganize"
+    }
+  },
+  "research_control_v3": {
+    "flow": "research_control_v3",
+    "version": 1,
+    "description": "Flat scraper controller: supervises milestones and the intake lanes\nevery cycle; completes through the research gate once every corpus\nmilestone is met and nothing is owed downstream.",
+    "context_tier": "project_goal",
+    "returns": {
+      "final_status": {
+        "type": "string",
+        "from": "context.mission.status",
+        "optional": true
+      }
+    },
+    "projections": {
+      "research_overview": {
+        "materializer": "project_research_overview",
+        "params": {
+          "mission_id": {
+            "$ref": "input.mission_id"
+          }
+        },
+        "required": false
+      }
+    },
+    "input": {
+      "required": [
+        "mission_id"
+      ],
+      "optional": [
+        "last_result",
+        "last_status",
+        "last_goal_id"
+      ]
+    },
+    "defaults": {
+      "config": {
+        "temperature": "t*0.5"
+      }
+    },
+    "steps": {
+      "load_state": {
+        "action": "load_mission_state",
+        "description": "Load mission state and event queue",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.mission.status == 'active'",
+              "transition": "apply_last_result"
+            },
+            {
+              "condition": "result.mission.status == 'paused'",
+              "transition": "idle"
+            },
+            {
+              "condition": "result.mission.status == 'completed'",
+              "transition": "completed"
+            },
+            {
+              "condition": "true",
+              "transition": "aborted"
+            }
+          ]
+        },
+        "publishes": [
+          "mission",
+          "events"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "apply_last_result": {
+        "action": "attach_directive_report",
+        "description": "Attach a returning flow's directive report",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "events",
+            "last_result",
+            "last_status",
+            "last_goal_id"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.events_pending == true",
+              "transition": "process_events"
+            },
+            {
+              "condition": "result.needs_plan == true",
+              "transition": "dispatch_planning"
+            },
+            {
+              "condition": "true",
+              "transition": "check_phase"
+            }
+          ]
+        },
+        "publishes": [
+          "mission"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "process_events": {
+        "action": "handle_events",
+        "description": "Process user messages, abort/pause signals",
+        "context": {
+          "required": [
+            "mission",
+            "events"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.abort_requested == true",
+              "transition": "aborted"
+            },
+            {
+              "condition": "result.pause_requested == true",
+              "transition": "idle"
+            },
+            {
+              "condition": "true",
+              "transition": "check_phase"
+            }
+          ]
+        },
+        "publishes": [
+          "mission"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "check_phase": {
+        "action": "check_pipeline_phase",
+        "description": "Plan once; otherwise supervise",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.phase == 'plan'",
+              "transition": "dispatch_planning"
+            },
+            {
+              "condition": "true",
+              "transition": "supervise"
+            }
+          ]
+        },
+        "publishes": [],
+        "effects": [],
+        "terminal": false
+      },
+      "dispatch_planning": {
+        "action": "noop",
+        "description": "No research plan or goals \u2014 dispatch plan_research",
+        "context": {
+          "required": [],
+          "optional": [
+            "mission"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": false,
+        "tail_call": {
+          "flow": "plan_research",
+          "input_map": {
+            "mission_id": {
+              "$ref": "input.mission_id"
+            }
+          }
+        }
+      },
+      "supervise": {
+        "action": "supervise_corpus",
+        "description": "Milestones, intake lanes, completion admission",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.admitted == true",
+              "transition": "dispatch_research_gate"
+            },
+            {
+              "condition": "true",
+              "transition": "await_lanes"
+            }
+          ]
+        },
+        "publishes": [],
+        "effects": [],
+        "terminal": false
+      },
+      "await_lanes": {
+        "action": "noop",
+        "description": "Lanes are working \u2014 stand down for a cycle",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": false,
+        "tail_call": {
+          "flow": "research_control_v3",
+          "input_map": {
+            "mission_id": {
+              "$ref": "input.mission_id"
+            }
+          },
+          "delay": 60
+        }
+      },
+      "dispatch_research_gate": {
+        "action": "flow",
+        "description": "Research gate: the tag-grounding audit before completion",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.status == 'success'",
+              "transition": "completed"
+            },
+            {
+              "condition": "true",
+              "transition": "harvest_findings"
+            }
+          ]
+        },
+        "publishes": [
+          "gate_results"
+        ],
+        "effects": [],
+        "terminal": false,
+        "flow": "research_gate",
+        "input_map": {
+          "mission_id": {
+            "$ref": "input.mission_id"
+          },
+          "working_directory": {
+            "$ref": "context.mission.config.working_directory"
+          }
+        }
+      },
+      "harvest_findings": {
+        "action": "harvest_research_findings",
+        "description": "Mark retags from the gate's findings",
+        "context": {
+          "required": [
+            "mission"
+          ],
+          "optional": [
+            "gate_results"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.done == true",
+              "transition": "completed"
+            },
+            {
+              "condition": "true",
+              "transition": "await_lanes"
+            }
+          ]
+        },
+        "publishes": [],
+        "effects": [],
+        "terminal": false
+      },
+      "completed": {
+        "action": "finalize_mission",
+        "description": "Mark mission complete",
+        "context": {
+          "required": [],
+          "optional": [
+            "mission",
+            "gate_results"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": true,
+        "status": "completed"
+      },
+      "idle": {
+        "action": "enter_idle",
+        "description": "Wait for events",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": false,
+        "tail_call": {
+          "flow": "research_control_v3",
+          "input_map": {
+            "mission_id": {
+              "$ref": "input.mission_id"
+            }
+          },
+          "delay": 5
+        }
+      },
+      "aborted": {
+        "action": "finalize_mission",
+        "description": "Mission aborted",
+        "context": {
+          "required": [],
+          "optional": [
+            "mission"
+          ]
+        },
+        "params": {
+          "abort": true
+        },
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": true,
+        "status": "aborted"
+      }
+    },
+    "entry": "load_state",
     "overflow": {
       "strategy": "split",
       "fallback": "reorganize"

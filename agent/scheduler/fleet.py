@@ -17,7 +17,12 @@ THE MODEL. `mission.config.fleet` is the single source of truth:
 A lane exists when it is ASSIGNED and the host's current model lists the drain
 (`drains` is operator policy as well as capability -- it replaces
 mac_role_env). The local host's endpoint is the mission's llmvp_endpoint; a
-`network` host carries the lanes that make no inference call.
+`network` host carries the lanes bound by network I/O, paced per remote host
+by the shared politeness state rather than a seat: recover and biblio make no
+inference call, and the flat scraper's intake lanes (discover, catalog) make
+only short unadmitted text turns (query refinement, tagging) on the local
+model, as the v2 controller's phases did. Each network lane is its own unit:
+the cap is the lane count, never a shared single seat.
 
 COMPAT. No `fleet` block -> the legacy builders run byte for byte as before.
 Pairs that exist today keep their lane names and route keys (LEGACY), so logs,
@@ -66,6 +71,9 @@ DRAIN_SPECS: dict[str, DrainSpec] = {
     "repack": DrainSpec("repack_drain", "text", "", 60.0, 60.0),
     "recover": DrainSpec("oa_recover_drain", "network", "network", 300.0),
     "biblio": DrainSpec("biblio_drain", "network", "network", 600.0),
+    # the flat scraper's intake lanes (flow set scraper_v3; agent/intake_control.py opens and closes them)
+    "discover": DrainSpec("discover_drain", "network", "network", 300.0),
+    "catalog": DrainSpec("catalog_drain", "network", "network", 120.0),
 }  # fmt: skip
 
 #: (drain, host) pairs that exist today: lane-name prefix and route key kept
@@ -243,7 +251,7 @@ def desired_lanes(fleet: dict, *, local_endpoint: str) -> FleetPlan:
             if host == NETWORK or spec.pool == "network":
                 lanes += [Lane(name=x, flow=spec.flow, resource="network", est_kv=0, seats=0,
                                idle_backoff_s=spec.local_backoff, host=NETWORK) for x in names]  # fmt: skip
-                caps["network"] = LOCAL_POOL_DEFAULT_CAP["network"]
+                caps["network"] = caps.get("network", 0) + len(names)
                 continue
             if str(h.get("model") or "") not in (h.get("models") or {}):
                 # an uncatalogued model serves nothing -- that HOST idles,
