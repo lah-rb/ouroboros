@@ -106,6 +106,11 @@ class LocalEffects:
     Every method call is automatically logged.
     """
 
+    # Files live on the real filesystem under working_directory (resolved by
+    # _resolve_path): readers that keep an incremental index of an append-only
+    # file (scholarly_actions._read_jsonl_records) may read the disk directly.
+    disk_backed = True
+
     # Host-tool capability: run_command executes on the HOST here, so actions
     # may invoke host-venv tools (vl_inspect, audio_transcribe, pdf_extract).
     # ContainerEffects overrides to False — its run_command executes INSIDE

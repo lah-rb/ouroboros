@@ -580,8 +580,85 @@ def paper_key(record: dict) -> str:
     return "title_" + "".join(c if c.isalnum() else "_" for c in title)[:80]
 
 
+#: INCREMENTAL JSONL INDEX (2026-10-10). The databank files are append-only
+#: and last-record-wins, so papers.jsonl grew to 426 MB holding 70 MB of
+#: current rows, and EVERY read parsed all of it: ~3.7 s of CPU on the
+#: mission's one event-loop thread, called by every lane every round. Two
+#: idle OCR lanes alone kept the loop at 100 % (py-spy: _read_jsonl_records
+#: under action_ocr_drain_batch), starving the curate lanes for 40 minutes
+#: and timing out the capacity websocket. Per absolute path this keeps the
+#: last RAW line per key and the byte offset read so far; a read parses only
+#: the bytes appended since (an append never rewrites earlier rows), then
+#: json-loads the current lines into FRESH objects, so no caller can mutate
+#: what the next caller sees. A new inode or a shorter file rebuilds from
+#: zero; an unterminated tail (a writer mid-append) waits for its newline.
+_JSONL_INDEX: dict[str, dict] = {}
+
+
+def _jsonl_disk_path(effects: Any, path: str) -> str:
+    """The file a disk-backed effects object would read ('' for mocks)."""
+    resolve = getattr(effects, "_resolve_path", None)
+    if not getattr(effects, "disk_backed", False) or not callable(resolve):
+        return ""
+    try:
+        return str(resolve(path))
+    except Exception:  # noqa: BLE001 -- a refused path reads through read_file
+        return ""
+
+
+def _jsonl_current_lines(abs_path: str) -> dict[str, bytes] | None:
+    """key -> last raw line of an append-only JSONL file (None: no file)."""
+    try:
+        st = os.stat(abs_path)
+    except FileNotFoundError:
+        _JSONL_INDEX.pop(abs_path, None)
+        return None
+    ident = (st.st_dev, st.st_ino)
+    idx = _JSONL_INDEX.get(abs_path)
+    with open(abs_path, "rb") as f:
+        if idx is not None and idx["ident"] == ident and st.st_size >= idx["offset"]:
+            # An in-place rewrite keeps the inode and may keep the size: the
+            # bytes just before the offset must still be the ones indexed.
+            sig_at = idx["offset"] - len(idx["sig"])
+            f.seek(sig_at)
+            if f.read(len(idx["sig"])) != idx["sig"]:
+                idx = None
+        else:
+            idx = None
+        if idx is None:
+            idx = {"ident": ident, "offset": 0, "sig": b"", "lines": {}}
+            _JSONL_INDEX[abs_path] = idx
+        data = b""
+        if st.st_size > idx["offset"]:
+            f.seek(idx["offset"])
+            data = f.read(st.st_size - idx["offset"])
+    if data:
+        end = data.rfind(b"\n")
+        if end >= 0:
+            lines = idx["lines"]
+            for raw in data[:end].split(b"\n"):
+                raw = raw.strip()
+                if not raw:
+                    continue
+                try:
+                    rec = json.loads(raw)
+                except ValueError:
+                    continue
+                if isinstance(rec, dict):
+                    lines[rec.get("paper_key") or paper_key(rec)] = raw
+            idx["offset"] += end + 1
+            idx["sig"] = (idx["sig"] + data[: end + 1])[-256:]
+    return idx["lines"]
+
+
 async def _read_jsonl_records(effects: Any, path: str) -> dict[str, dict]:
     """paper_key -> record for one JSONL file, last-record-wins."""
+    abs_path = _jsonl_disk_path(effects, path)
+    if abs_path:
+        lines = _jsonl_current_lines(abs_path)
+        if lines is None:
+            return {}
+        return {k: json.loads(v) for k, v in lines.items()}
     fc = await effects.read_file(path)
     records: dict[str, dict] = {}
     if not getattr(fc, "exists", False):
