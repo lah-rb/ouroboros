@@ -167,6 +167,28 @@ def test_salvage_target_takes_a_record_without_a_document():
     ), "it has its own document"
 
 
+def test_salvage_never_follows_a_cited_title():
+    bank = {
+        REC["paper_key"]: REC,
+        "book": {"paper_key": "book", "title": "Mars: An Introduction to its Interior, Surface and Atmosphere",
+                 "access_status": "closed"},
+    }  # fmt: skip
+    index = I.TitleIndex(bank)
+    text = ("# The potassic sedimentary rocks in Gale Crater, Mars\n" + FILLER
+            + "\nas reviewed in Mars: An Introduction to its Interior, Surface and Atmosphere (2008)\n")  # fmt: skip
+    assert I.salvage_target(index, text, REC["paper_key"], bank) == ""
+
+
+def test_salvage_refuses_an_ambiguous_title_region():
+    bank = {
+        REC["paper_key"]: REC,
+        "a": {"paper_key": "a", "title": "Hard carbon anodes for sodium-ion batteries from waste rosewood"},
+        "b": {"paper_key": "b", "title": "Sodium-ion battery cathodes based on layered oxides of iron"},
+    }  # fmt: skip
+    text = f"# {bank['a']['title']}\n# {bank['b']['title']}\n{FILLER}"
+    assert I.salvage_target(I.TitleIndex(bank), text, REC["paper_key"], bank) == ""
+
+
 # ── layer 1 at the OCR booking, on a real workspace ──────────────────
 
 

@@ -413,24 +413,35 @@ def wrong_document_rows(
     return ext, papers
 
 
+#: The document's own title sits in its first lines; past this, titles are CITED (2026-10-10: salvage on the
+#: first pages gave Le Deit 2016's PDF to a Cambridge book its introduction cites).
+TITLE_REGION_CHARS = 1200
+
+
 def salvage_target(index: TitleIndex, text: str, key: str, databank: dict) -> str:
-    """Another record whose paper this document IS -- its DOI on the title pages with half its title, or its
-    title verbatim (20+ compacted chars) -- when that record holds no usable document of its own. '' else.
-    """
+    """Another record whose paper this document IS, when that record holds no usable document of its own; ''
+    else. The document's OWN title must be that record's: its title verbatim (20+ compacted chars) or its DOI
+    with half its title, in the title region -- and exactly one record may qualify. Never for a collection
+    (the caller routes only wrong documents here)."""
     usable = ("extracted", "extract_unverified", "extract_lingual")
-    for cand in index.candidates((text or "")[:HEAD_CHARS]):
+    found = []
+    for cand in index.candidates((text or "")[:TITLE_REGION_CHARS]):
         k = cand["key"]
         if k == key or not (
-            cand["contained"] or (cand["doi_hit"] and cand["score"] >= 0.5)
+            (cand["contained"] and cand["tlen"] >= 20)
+            or (cand["doi_hit"] and cand["score"] >= 0.5)
         ):
             continue
-        r = databank.get(k) or {}
-        if r.get("duplicate_of") or r.get("review_status"):
-            continue
-        if r.get("pdf_path") and r.get("extraction_status") in usable:
-            continue
-        return k
-    return ""
+        found.append(k)
+    if len(set(found)) != 1:
+        return ""  # none, or ambiguous: a document is never handed to a guess
+    k = found[0]
+    r = databank.get(k) or {}
+    if r.get("duplicate_of") or r.get("review_status"):
+        return ""
+    if r.get("pdf_path") and r.get("extraction_status") in usable:
+        return ""
+    return k
 
 
 def salvage_rows(
