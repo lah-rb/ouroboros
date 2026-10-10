@@ -226,6 +226,25 @@ def cmd_mission_create(args: argparse.Namespace) -> None:
 
     pm.save_mission(mission)
 
+    # CHARTERS + MILESTONES (2026-10-10): the YAML names a charter file; it is
+    # validated and activated in the workspace, where the curator reads it and
+    # the controller turns its milestones into the mission's goals.
+    charters_rel = yaml_config.charters if yaml_config else ""
+    if charters_rel:
+        from pathlib import Path
+
+        from agent.actions.charters import CHARTERS_PATH, parse_charter_text
+
+        src = Path(__file__).resolve().parent / charters_rel
+        text = src.read_text(encoding="utf-8")
+        cs = parse_charter_text(text)  # an invalid file stops the create here
+        dst = Path(working_dir) / CHARTERS_PATH
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text(text, encoding="utf-8")
+        print(
+            f"   Charters: {charters_rel} ({len(cs.charters)} charters, milestones {cs.milestones or 'none'}) -> {dst}"
+        )
+
     source = "YAML config" if yaml_config else "CLI flags"
     print(f"✅ Mission created: {mission.id} (from {source})")
     print(f"   Objective: {mission.objective}")

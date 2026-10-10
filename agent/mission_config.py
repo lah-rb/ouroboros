@@ -131,6 +131,11 @@ class MissionYAMLConfig(BaseModel):
     # SCALE — aspect targets are rescaled to sum here. 0 = leave the
     # planner's own numbers alone. See MissionConfig.corpus_target.
     corpus_target: int = Field(default=0, ge=0)
+    # Curation charters + corpus-shape milestones (agent/actions/charters.py,
+    # agent/milestones.py): a repo-relative charter file that `mission create`
+    # validates and activates as <working_dir>/.agent/charters.yaml. Empty =
+    # the single-charter review and the candidate-coverage gate.
+    charters: str = ""
 
     # Run-termination policy. "completed" runs until the mission reaches
     # a terminal status (cycle budget becomes an opt-in backstop);

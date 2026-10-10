@@ -77,7 +77,9 @@ objective: >
   technique, with neither measured data nor foundational analysis,
   remain out of scope.
 
-flow_set: scraper
+# scraper_v2 (worker lanes against server capacity) is what the live mission runs;
+# v1 stays registered for missions created on it.
+flow_set: scraper_v2
 
 # Corpus SCALE (the planner still sets the shape — which aspects get more
 # weight). The first run stopped at 620 papers because the planner's
@@ -87,6 +89,15 @@ flow_set: scraper
 # CORE serves repository full text past the publisher bot-walls — this
 # should land on the order of a thousand mineable PDFs.
 corpus_target: 5000
+
+# WHAT THE CORPUS ACCEPTS AND WHEN IT IS DONE (operator, 2026-10-10). The
+# charter file holds the eight curation charters (a paper is accepted when ANY
+# charter accepts it) and the corpus-shape MILESTONES that are this mission's
+# goals: 4,000 accepted papers and at least 250 in each charter. When every
+# milestone is met, intake (recovery and citation lanes) stops and the owed
+# queue finishes; the research gate then completes the mission. corpus_target
+# above still scales discovery's candidate rounds.
+charters: missions/charters/spectra.yaml
 
 # Durable home — /tmp is wiped on reboot and took a corpus with it once.
 working_dir: "~/corpora/ouroboros-spectra"
@@ -106,7 +117,8 @@ effects_profile: local
 history: "off"
 llmvp_endpoint: "http://localhost:8008/graphql"
 
-# Run to the research gate's verdict. The wall clock bounds API-pacing
+# Run to the research gate's verdict: the milestones met and the queue drained.
+# The wall clock bounds API-pacing
 # worst cases; the politeness budget independently caps total requests,
 # so this is a backstop rather than the intended stopping condition.
 run_until: completed

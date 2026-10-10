@@ -345,7 +345,11 @@ class GoalRecord(BaseModel):
         "task_exec",
         "fig_review",
         "curate",
+        # Corpus-shape milestones (agent/milestones.py, 2026-10-10): measured on
+        # the ACCEPTED corpus each controller cycle; `milestone` holds the spec.
+        "milestone",
     ] = "structural"
+    milestone: dict = Field(default_factory=dict)
     status: Literal["incomplete", "complete"] = "incomplete"
     associated_files: list[str] = Field(default_factory=list)
     reports: list[DirectiveReport] = Field(default_factory=list)

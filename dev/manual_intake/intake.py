@@ -710,6 +710,16 @@ def rank_pool(
 
 
 def cmd_export(args) -> int:
+    # INTAKE HOLD (agent/milestones.py): every corpus milestone is met and the
+    # mission closed intake; new papers would only lengthen the owed queue.
+    from agent.milestones import intake_hold
+
+    if intake_hold(str(CORPUS)) is not None and not getattr(args, "force", False):
+        print(
+            "REFUSED: the mission's milestones are met and intake is closed "
+            "(.agent/intake_hold.json); pass --force to export a fetch list anyway"
+        )
+        return 2
     papers = last_rows(DATABANK / "papers.jsonl")
     statuses = {
         "unresolved": ("oa_unresolved",),
@@ -1947,6 +1957,11 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     e = sub.add_parser("export", help="write a ranked fetch list")
+    e.add_argument(
+        "--force",
+        action="store_true",
+        help="export even while the milestones hold intake closed",
+    )
     e.add_argument(
         "--n",
         type=int,

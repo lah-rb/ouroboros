@@ -192,6 +192,9 @@ research_control_v2: #FlowDefinition & {
 		gate_admission: #StepDefinition & {
 			action:      "check_drain_backlog"
 			description: "Admit the gate only once the drains have nothing pending"
+			// The mission rides in: corpus-shape milestones are measured here
+			// every cycle and their goals kept in step (agent/milestones.py).
+			context: optional: ["mission"]
 			resolver: {
 				type: "rule"
 				rules: [

@@ -89,6 +89,35 @@ async def action_check_aspect_coverage(step_input: StepInput) -> StepOutput:
         )
 
     databank = await read_databank(effects)
+    # MILESTONE MODE (agent/milestones.py, 2026-10-10): a mission with
+    # corpus-shape milestones is covered when the ACCEPTED corpus meets them;
+    # candidate tag counts no longer decide. The shortfalls come back as
+    # coverage issues for the short charters' aspects (or the thinnest ones
+    # when only the total is short), so harvest reopens their discovery.
+    from agent import milestones as MS
+
+    if MS.has_milestones(mission):
+        spec_list = [
+            {**g.milestone, "signature": g.finding_signature}
+            for g in mission.goals
+            if g.type == "milestone" and not (g.milestone or {}).get("retired")
+        ]
+        measures = MS.measure(databank, spec_list)
+        report = MS.steer(measures)
+        return StepOutput(
+            result={"all_covered": not report},
+            observations=(
+                "Milestones: all met"
+                if not report
+                else "Milestones short: "
+                + "; ".join(
+                    f"{m.get('charter') or 'total'} {m['have']:,}/{m['target']:,}"
+                    for m in measures
+                    if not m["met"]
+                )
+            ),
+            context_updates={"coverage_report": report},
+        )
     report = []
     for aspect in plan.aspects:
         strong = adjacent = 0

@@ -867,6 +867,16 @@ def book_record(work: dict, w: dict, now: str) -> dict:
 
 
 def cmd_book(a) -> int:
+    # INTAKE HOLD (agent/milestones.py): every corpus milestone is met and the
+    # mission closed intake; new papers would only lengthen the owed queue.
+    from agent.milestones import intake_hold
+
+    if intake_hold(str(WS)) is not None and not getattr(a, "force", False):
+        print(
+            "REFUSED: the mission's milestones are met and intake is closed "
+            "(.agent/intake_hold.json); pass --force to book leads anyway"
+        )
+        return 2
     out = Path(a.out)
     from agent.actions.scholarly_actions import _OPENALEX_SELECT
 
@@ -989,6 +999,11 @@ def main() -> int:
     sub.add_parser("labels-merge")
     bk = sub.add_parser("book")
     bk.add_argument("--apply", action="store_true")
+    bk.add_argument(
+        "--force",
+        action="store_true",
+        help="book even while the milestones hold intake closed",
+    )
     a = ap.parse_args()
     DELAY_S = max(DELAY_S, a.delay)
     if a.cmd == "crawl" and not a.seed and not a.from_index:

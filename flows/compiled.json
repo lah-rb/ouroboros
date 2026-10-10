@@ -28578,7 +28578,9 @@
         "description": "Admit the gate only once the drains have nothing pending",
         "context": {
           "required": [],
-          "optional": []
+          "optional": [
+            "mission"
+          ]
         },
         "params": {},
         "config": {},

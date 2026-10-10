@@ -1246,6 +1246,11 @@ def _pack_waiting(record: dict) -> bool:
 # ── Drain backlog: the gate's admission check ─────────────────────────
 
 
+#: The corpus fingerprint (accepted, records) at the last gate run made short of a
+#: milestone; the gate is not re-admitted until it changes (action_check_drain_backlog).
+_LAST_SHORT_GATE: dict = {}
+
+
 async def action_check_drain_backlog(step_input):
     """How much unfinished pipeline work is waiting, by stage.
 
@@ -1308,16 +1313,42 @@ async def action_check_drain_backlog(step_input):
     backlog = sum(by_stage.values())
     admitted = backlog == 0
     detail = ", ".join(f"{k} {v}" for k, v in by_stage.items() if v)
+    # CORPUS-SHAPE MILESTONES (agent/milestones.py, 2026-10-10): measured every
+    # cycle, goals kept in step, intake closed once every milestone is met.
+    # Short of a milestone, a drained pipeline re-admits the gate only after
+    # the corpus changed since its last failed run: the gate's harvest sends
+    # the short charters back to discovery, and an exhausted search must
+    # stand down rather than spin the gate.
+    from agent import milestones
+
+    ms = None
+    try:
+        ms = await milestones.cycle(effects, step_input.context.get("mission"))
+    except Exception:  # noqa: BLE001 -- milestones must never wedge the controller
+        logger.exception("milestone cycle failed; gate admission unchanged")
+    if ms is not None and admitted and not ms["all_met"]:
+        fingerprint = (ms["accepted"], len(databank))
+        if _LAST_SHORT_GATE.get("fp") == fingerprint:
+            admitted = False
+            detail = "milestones short and the corpus unchanged since the last gate"
+        else:
+            _LAST_SHORT_GATE["fp"] = fingerprint
+    shape = ""
+    if ms is not None:
+        shape = (
+            f"; milestones {'met' if ms['all_met'] else 'short'}, intake {ms['intake']}"
+        )
     return StepOutput(
         result={
             "backlog": backlog,
             "by_stage": by_stage,
             "admitted": admitted,
+            "milestones": ms,
         },
         observations=(
-            f"drain backlog {backlog} ({detail}) — gate stands down"
-            if backlog
-            else "pipeline drained — gate admitted"
+            f"drain backlog {backlog} ({detail}) — gate stands down{shape}"
+            if not admitted
+            else f"pipeline drained — gate admitted{shape}"
         ),
     )
 
