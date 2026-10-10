@@ -584,6 +584,8 @@ def markdown_records(holdout: set[str]) -> list[dict]:
     for key, rec in sorted(recs.items()):
         if rec.get("review_status") != "accepted" or not rec.get("md_path"):
             continue
+        if rec.get("duplicate_of"):  # the same work under a second identity:
+            continue  # its twin is emitted (2026-10-09)
         path = os.path.join(base, rec["md_path"])
         if not os.path.exists(path):
             continue

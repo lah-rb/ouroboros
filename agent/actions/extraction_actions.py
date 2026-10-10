@@ -596,6 +596,7 @@ def _translation_pending(record: dict) -> bool:
         record.get("extraction_status") == "extract_lingual"
         and bool(record.get("md_path"))
         and record.get("review_status") == "accepted"
+        and not record.get("duplicate_of")  # its twin carries the paper
     )
 
 

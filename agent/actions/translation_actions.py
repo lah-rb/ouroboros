@@ -729,6 +729,7 @@ def _retranslation_pending(record: dict) -> bool:
         and bool(record.get("translated"))
         and bool(record.get("md_path"))
         and record.get("review_status") == "accepted"
+        and not record.get("duplicate_of")  # its twin carries the paper
     )
 
 

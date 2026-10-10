@@ -225,3 +225,20 @@ async def test_verdict_derived_both_directions():
     assert {i["class"] for i in gr["blocking_issues"]} == {"coverage", "grounding"}
     # Telemetry notes pushed per issue.
     assert fx.call_count("push_note") == 2
+
+
+def test_a_non_latin_justification_grounds_by_character_bigrams():
+    """2026-10-09: the ASCII content-word rule could never ground a quote from
+    a Japanese, Chinese or Russian abstract; those are judged by bigrams."""
+    from agent.actions.research_gate_actions import _overlap_grounded
+
+    ja = "本研究では粉末X線回折により方解石とドロマイトを同定した。"
+    assert _overlap_grounded("粉末X線回折により方解石とドロマイトを同定", ja)
+    assert not _overlap_grounded("ラマン分光で顔料の結晶構造を解析した", ja)
+    ru = "Методом рамановской спектроскопии исследованы пигменты фресок."
+    assert _overlap_grounded("рамановской спектроскопии исследованы пигменты", ru)
+    # a Latin-script justification is still judged by words alone
+    en = "Powder XRD identified calcite and dolomite in the mortar."
+    assert _overlap_grounded("powder XRD identified calcite and dolomite", en)
+    assert not _overlap_grounded("Raman bands of hematite pigments", en)
+    assert not _overlap_grounded("ок", ru), "too short to judge"

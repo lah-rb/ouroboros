@@ -248,6 +248,8 @@ def render_papers(
     for key, rec in sorted(db.items()):
         if rec.get("review_status") != "accepted":
             continue
+        if rec.get("duplicate_of"):  # the same work under a second identity:
+            continue  # its twin is in the corpus (2026-10-09)
         path = rec.get("md_en_path") or rec.get("md_path") or ""
         if not path:
             continue

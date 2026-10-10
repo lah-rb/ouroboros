@@ -37,12 +37,33 @@ def _content_words(text: str) -> set[str]:
     return set(_WORD_RE.findall(text.lower()))
 
 
+_LATIN_WORD_RE = re.compile(r"[a-z]{4,}")
+
+
 def _overlap_grounded(justification: str, abstract: str) -> bool:
+    """Is the tag's justification taken from the abstract? >= 60 % of its
+    content words appear there.
+
+    NON-LATIN QUOTES (2026-10-09): the content-word regex is ASCII, so a
+    justification quoted from a Japanese, Chinese, Russian or Greek abstract
+    has no content words at all and could never ground -- the tag backfill
+    met them in most batches. A justification with no Latin word is judged by
+    CHARACTER BIGRAMS instead: >= 60 % of its bigrams (whitespace ignored)
+    must occur in the abstract. A Latin-script justification is judged by
+    words alone, as before."""
     words = _content_words(justification)
-    if not words:
+    if words:
+        hits = words & _content_words(abstract)
+        if len(hits) / len(words) >= _OVERLAP_THRESHOLD:
+            return True
+    if _LATIN_WORD_RE.search(justification.lower()):
         return False
-    hits = words & _content_words(abstract)
-    return len(hits) / len(words) >= _OVERLAP_THRESHOLD
+    j = re.sub(r"\s+", "", justification)
+    grams = {j[i : i + 2] for i in range(len(j) - 1)}
+    if len(grams) < 4:
+        return False
+    a = re.sub(r"\s+", "", abstract)
+    return sum(1 for g in grams if g in a) / len(grams) >= _OVERLAP_THRESHOLD
 
 
 async def action_check_aspect_coverage(step_input: StepInput) -> StepOutput:

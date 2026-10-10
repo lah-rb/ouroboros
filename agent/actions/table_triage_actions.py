@@ -95,6 +95,7 @@ def awaiting_table_triage(rec: dict) -> bool:
         and rec.get("review_status") == "accepted"
         and rec.get("pack_status") not in ("packed", "pack_failed")
         and rec.get("table_triage_status") not in TERMINAL
+        and not rec.get("duplicate_of")  # its twin carries the paper
     )
 
 

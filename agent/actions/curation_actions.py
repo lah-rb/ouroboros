@@ -1138,6 +1138,11 @@ def _fig_pending(record: dict) -> bool:
     """A record the fig-review pass still owes work to. A figure-heavy paper
     (_figs_after_review) is owed figure reads only once it is ACCEPTED: a
     denial never reads them, an unreviewed paper waits for its verdict."""
+    # A DUPLICATE (`duplicate_of`: the same work under a second identity,
+    # scholarly_actions' catalog flag, set on accepted copies 2026-10-09)
+    # is owed nothing: its twin carries the paper.
+    if record.get("duplicate_of"):
+        return False
     if not (
         record.get("extraction_status") in _EXTRACTION_USABLE
         and int(record.get("figure_count") or 0) > 0
@@ -1169,6 +1174,11 @@ def _curation_pending(record: dict) -> bool:
     — those predicates are unchanged — but this stage owes it nothing.
     """
     if record.get("record_kind") == "supplement":
+        return False
+    # A DUPLICATE (`duplicate_of`: the same work under a second identity,
+    # scholarly_actions' catalog flag, set on accepted copies 2026-10-09)
+    # is owed nothing: its twin carries the paper.
+    if record.get("duplicate_of"):
         return False
     if record.get("extraction_status") not in _EXTRACTION_USABLE:
         return False
@@ -1214,7 +1224,7 @@ def _pack_waiting(record: dict) -> bool:
     """An accepted paper still owed a pack that waits on a prerequisite lane
     (translation, table triage). Not selectable -- _curation_pending says so
     -- but still WORK: the completion checks must not read it as done."""
-    if record.get("record_kind") == "supplement":
+    if record.get("record_kind") == "supplement" or record.get("duplicate_of"):
         return False
     if record.get("review_status") != "accepted" or record.get("pack_status") in (
         "packed",
