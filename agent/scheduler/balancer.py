@@ -134,6 +134,13 @@ DEFAULTS = {
     "min_gain_h": 0.5,
     "min_gain_frac": 0.10,
     "swap_cost_h": 0.25,
+    # MINIMUM BATCH per drain, in its queue's units (operator, 2026-10-10:
+    # OCR 50 papers). A queue below its batch is HELD -- not owed -- while any
+    # other queue is owed, so a trickle of recovered PDFs no longer pins the
+    # box to paddle between arrivals ("owed work with no lane" staffed OCR for
+    # two papers and the box idled on paddle). With nothing else owed the
+    # hold lifts, so the last papers are never stranded.
+    "min_batch": {"ocr": 50},
 }
 SETTINGS_NUMERIC = (
     "period_s",
@@ -169,6 +176,15 @@ def validate_balancer(block, hosts: dict) -> list[str]:
             errs.append(f"balancer.{k} must be a number >= 0")
     if not isinstance(block.get("enabled", False), bool):
         errs.append("balancer.enabled must be true or false")
+    mb = block.get("min_batch", DEFAULTS["min_batch"])
+    if not isinstance(mb, dict):
+        errs.append("balancer.min_batch must be a mapping of drain -> batch")
+    else:
+        for d, n in mb.items():
+            if d not in QUEUE_OF:
+                errs.append(f"balancer.min_batch: {d!r} is not balanced")
+            elif not isinstance(n, (int, float)) or n < 0:
+                errs.append(f"balancer.min_batch.{d} must be a number >= 0")
     limits = block.get("limits")
     if block.get("enabled") and not isinstance(limits, dict):
         errs.append("balancer.limits are required to enable the balancer")
@@ -467,6 +483,20 @@ def chain_items(raw: dict) -> dict[str, float]:
         "translate": float(raw.get("r_chars_per_ling") or 0.0),
         "papers": 1.0,
     }
+
+
+def held_below_batch(cfg: dict, backlog: dict[str, float]) -> dict[str, float]:
+    """Queues HELD this cycle: owed work under its drain's min_batch while
+    some other queue is owed ({queue: owed}). Pure."""
+    owed = {q: w for q, w in backlog.items() if w > 0}
+    held = {}
+    for drain, n in (cfg.get("min_batch") or {}).items():
+        q = QUEUE_OF.get(drain)
+        if q in owed and owed[q] < float(n or 0):
+            held[q] = owed[q]
+    if held and not (set(owed) - set(held)):
+        return {}  # nothing else owed: the last papers are not stranded
+    return held
 
 
 def profile_queues(raw: dict, profile: str) -> dict[str, float]:
@@ -1048,6 +1078,8 @@ def decide(
     limits = cfg.get("limits") or {}
     backlog = profile_queues(raw_queues, cfg["profile"])
     future = future_inflow(raw_queues, cfg["profile"]) if intake else {}
+    held = held_below_batch(cfg, backlog)
+    backlog = {q: (0.0 if q in held else w) for q, w in backlog.items()}
     queues = {q: w + future.get(q, 0.0) for q, w in backlog.items()}
     items = chain_items(raw_queues) if intake else None
     cur = current_lanes(fleet)
@@ -1121,11 +1153,21 @@ def decide(
     acts = actions_for(best, fleet, fixed) if why.startswith("act") else []
     if why.startswith("act") and not acts:
         why = "hold: nothing to change (" + why[5:] + ")"
+    if held:
+        batch = {QUEUE_OF[d]: n for d, n in (cfg.get("min_batch") or {}).items()}
+        why += (
+            " [below batch: "
+            + ", ".join(
+                f"{q} {w:g}/{float(batch.get(q, 0)):g}" for q, w in sorted(held.items())
+            )
+            + "]"
+        )
     return {
         "decision": why,
         "actions": acts,
         "profile": cfg["profile"],
         "queues": queues,  # the total the plan works on
+        "held_below_batch": held,  # owed but under its drain's min_batch
         "backlog": backlog,  # owed now
         "future": future,  # expected from papers not yet reviewed
         "ratios": {

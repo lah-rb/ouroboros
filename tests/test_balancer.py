@@ -198,11 +198,43 @@ def test_an_idle_host_may_swap_inside_its_swap_dwell():
 def test_work_no_permitted_host_can_serve_never_freezes_the_balancer():
     lim = copy.deepcopy(LIMITS)
     lim["hosts"]["box"]["drains"]["ocr"] = 0
-    f = _fleet(lanes={"figtext": {"local": 1}})
+    f = _fleet(lanes={"figtext": {"local": 1}}, min_batch={})  # no batch hold here
     f["balancer"]["limits"] = lim
     row = _decide(f, _raw(ocr_papers=3, figures_all=5000))
     assert row["unservable"] == {"ocr": 3.0}
     assert row["decision"].startswith("act"), row["decision"]
+
+
+def test_ocr_below_its_batch_is_held_and_the_box_goes_back_to_work():
+    """Operator, 2026-10-10: OCR waits for 50 papers, so two recovered PDFs no
+    longer pin the box to paddle while other work is owed."""
+    f = _fleet(box=PADDLE, lanes={"ocr": {"box": 1}, "translate": {"local": 5}})
+    row = _decide(f, _raw(ocr_papers=2, translate_chars=20_000_000))
+    assert row["held_below_batch"] == {"ocr": 2.0}
+    assert "ocr" not in row["decision"].split("[")[0], "OCR is not staffed as owed"
+    assert "[below batch: ocr 2/50]" in row["decision"]
+    assert "box" in row["idle_hosts"] and row["best"]["models"]["box"] == Q35
+
+
+def test_a_full_ocr_batch_is_owed():
+    f = _fleet(box=PADDLE, lanes={"ocr": {"box": 1}, "translate": {"local": 5}})
+    row = _decide(f, _raw(ocr_papers=60, translate_chars=20_000_000))
+    assert row["held_below_batch"] == {} and row["queues"]["ocr"] == 60
+
+
+def test_the_last_ocr_papers_are_never_stranded():
+    f = _fleet(lanes={"figtext": {"local": 1}})
+    row = _decide(f, _raw(ocr_papers=2))
+    assert row["held_below_batch"] == {} and row["queues"]["ocr"] == 2
+    assert row["best"]["models"]["box"] == PADDLE
+
+
+def test_min_batch_is_validated():
+    hosts = _fleet()["hosts"]
+    errs = B.validate_balancer({"min_batch": {"bogus": 5, "ocr": -1}}, hosts)
+    assert any("'bogus' is not balanced" in e for e in errs)
+    assert any("min_batch.ocr must be a number >= 0" in e for e in errs)
+    assert B.validate_balancer({"min_batch": {"ocr": 50}}, hosts) == []
 
 
 def test_profiles_change_what_counts():
