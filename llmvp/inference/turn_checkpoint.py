@@ -39,6 +39,7 @@ KV.
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import enum
 import hashlib
@@ -46,6 +47,8 @@ import logging
 import time
 from dataclasses import dataclass
 from typing import Any, Optional
+
+from inference.llama_compat import soft_reset
 
 log = logging.getLogger("llm-mvp")
 
@@ -205,7 +208,12 @@ class TurnCheckpointStore:
         except Exception as e:  # noqa: BLE001 — every failure here resets
             log.error("⏪ turn rollback to %d FAILED (%s) — resetting instance", pos, e)
             self._ck = None
-            inst.reset()
+            # FAIL CLOSED = a wiped context, stated explicitly: written on
+            # fork 0.4.0, where Llama.reset() memory_clears; soft_reset
+            # (inference/llama_compat) never touches native KV.
+            soft_reset(inst)
+            with contextlib.suppress(Exception):
+                inst._ctx.memory_clear(True)
             return RestoreOutcome.FAILED_RESET
         inst.n_tokens = pos
         # The binding's per-eval caches describe the dropped tail; the next

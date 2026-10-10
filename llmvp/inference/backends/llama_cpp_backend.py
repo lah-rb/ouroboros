@@ -29,6 +29,7 @@ import numpy as np
 from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
 
 from .base import BaseBackend, BackendCapabilities
+from inference.llama_compat import soft_reset
 from inference.repetition import DegenerateGenerationError, RepetitionGuard
 from inference.decode_constants import BUFFER_MODE_MAX_TOKENS, END_LENGTH
 from inference.token_pipeline import TokenPipeline, build_capture_meta
@@ -611,7 +612,7 @@ class LlamaCppBackend(BaseBackend):
         if st is not None:
             instance.load_state(st)
         else:
-            instance.reset()
+            soft_reset(instance)
 
     def _detect_capabilities(self) -> BackendCapabilities:
         return BackendCapabilities(
@@ -1178,7 +1179,7 @@ class LlamaCppBackend(BaseBackend):
             # the KV cells (same lesson as the session restart path), so the
             # memory is cleared explicitly where the binding exposes it.
             try:
-                inst.reset()
+                soft_reset(inst)
                 _ctx = getattr(inst, "_ctx", None)
                 _clear = getattr(_ctx, "memory_clear", None)
                 if callable(_clear):
@@ -1310,7 +1311,7 @@ class LlamaCppBackend(BaseBackend):
             elif n_tokens == 0:
                 # No static tokens (--skip-knowledge) — save a clean
                 # initial state without any system prompt prefix.
-                llm_inst.reset()
+                soft_reset(llm_inst)
                 self._static_states[persona] = llm_inst.save_state()
                 log.info(
                     f"📝 No static tokens — saved clean initial state "
@@ -1321,7 +1322,7 @@ class LlamaCppBackend(BaseBackend):
                     f"🔄 Processing {n_tokens:,} static tokens [{persona}] for "
                     f"state snapshot (pool slot #{idx})…"
                 )
-                llm_inst.reset()
+                soft_reset(llm_inst)
                 llm_inst.eval(list(static_tokens))
                 # Seed the tracker's cold-prefill rate with this genuine
                 # cache-free eval — the basis for health's advisory
@@ -1421,7 +1422,7 @@ class LlamaCppBackend(BaseBackend):
         single-instance inference speed.
         """
         started = time.perf_counter()
-        self._primary_instance.reset()
+        soft_reset(self._primary_instance)
         primary_persona = getattr(self._primary_instance, "_persona", "default")
         self._primary_instance.load_state(self._static_states[primary_persona])
         log.info(
@@ -1482,7 +1483,7 @@ class LlamaCppBackend(BaseBackend):
             tokens = list(get_static_tokens(persona, config=self.config))
             started = time.perf_counter()
             ctx.memory_seq_rm(SEQ_WORKING, 0, -1)
-            primary.reset()
+            soft_reset(primary)
             if tokens:
                 primary.eval(tokens)
                 ctx.memory_seq_rm(head_seq, 0, -1)
@@ -1516,7 +1517,7 @@ class LlamaCppBackend(BaseBackend):
                         )
                     )
                     ctx.memory_seq_rm(SEQ_WORKING, 0, -1)
-                    primary.reset()
+                    soft_reset(primary)
                     if toks:
                         primary.eval(toks)
                         ctx.memory_seq_rm(seq, 0, -1)
@@ -1536,7 +1537,7 @@ class LlamaCppBackend(BaseBackend):
                 )
                 reasoning_heads = {}
         ctx.memory_seq_rm(SEQ_WORKING, 0, -1)
-        primary.reset()
+        soft_reset(primary)
         return heads, reasoning_heads
 
     def _make_drafter(self, primary: Any) -> Any:
@@ -3174,7 +3175,7 @@ class LlamaCppBackend(BaseBackend):
                 self._mark_decode_failure(instance, e)
             log.error("🧹 turn strip replay failed (%s) — resetting instance", e)
             with contextlib.suppress(Exception):
-                instance.reset()
+                soft_reset(instance)
             return "reset"
         return "stripped"
 
