@@ -184,7 +184,7 @@ def discovery_charter(cs: CharterSet, rec: dict, databank: dict) -> str:
         c = cs.by_aspect(str(a))
         if c:
             return c.id
-    for parent in rec.get("cited_by_accepted") or []:
+    for parent in _citing_parents(rec, databank):
         p = databank.get(str(parent)) or {}
         accepted_by = str((p.get("charter_review") or {}).get("accepted_by") or "")
         if accepted_by and cs.by_id(accepted_by):
@@ -193,6 +193,33 @@ def discovery_charter(cs: CharterSet, rec: dict, databank: dict) -> str:
         if c:
             return c.id
     return ""
+
+
+#: (id(databank), len(databank)) -> {doi: [accepted keys citing it]}, rebuilt when the bank changes size.
+_CITERS: dict = {}
+
+
+def _citing_parents(rec: dict, databank: dict) -> list[str]:
+    """The accepted papers that cite `rec`. The biblio lane stamps `cited_by_accepted` as a COUNT, not the
+    parents (2026-10-10: the count crashed every citation lead's review), so the parents are recovered from the
+    accepted papers' reference lists; an explicit key list is honoured as given."""
+    given = rec.get("cited_by_accepted")
+    if isinstance(given, (list, tuple)):
+        return [str(k) for k in given]
+    doi = str(rec.get("doi") or "").lower().strip()
+    if not doi:
+        return []
+    sig = (id(databank), len(databank))
+    if _CITERS.get("sig") != sig:
+        index: dict[str, list[str]] = {}
+        for k, r in databank.items():
+            if r.get("review_status") != "accepted":
+                continue
+            for d in r.get("reference_dois") or []:
+                index.setdefault(str(d).lower().strip(), []).append(k)
+        _CITERS.clear()
+        _CITERS.update(sig=sig, index=index)
+    return sorted(_CITERS["index"].get(doi, []))
 
 
 def charter_order(cs: CharterSet, discovery: str) -> list[Charter]:

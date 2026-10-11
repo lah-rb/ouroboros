@@ -105,6 +105,18 @@ def test_discovery_charter_resolution():
         == "beta"
     )
     assert ch.discovery_charter(cs, {"benchchem": {"hub": "b1"}}, bank) == ""
+    # the biblio lane stamps a COUNT: the parents come from the accepted papers' reference lists
+    bank = {
+        "p1": {"review_status": "accepted", "reference_dois": ["10.1/X"], "charter_review": {"accepted_by": "gamma"}},
+        "p0": {"review_status": "denied", "reference_dois": ["10.1/x"], "charter_review": {"accepted_by": "beta"}},
+    }  # fmt: skip
+    lead = {
+        "doi": "10.1/x",
+        "discovery_method": "biblio_snowball",
+        "cited_by_accepted": 2,
+    }
+    assert ch.discovery_charter(cs, lead, bank) == "gamma"
+    assert ch.discovery_charter(cs, {"cited_by_accepted": 3}, bank) == ""
     assert [c.id for c in ch.charter_order(cs, "gamma")] == ["gamma", "alpha", "beta"]
     assert [c.id for c in ch.charter_order(cs, "")] == ["alpha", "beta", "gamma"]
 
