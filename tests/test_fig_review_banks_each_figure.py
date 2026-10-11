@@ -79,33 +79,42 @@ def test_the_fleet_request_outlasts_the_server_seat_wait():
     assert timeout > 900  # LLMVP queues a vision stream up to 900 s for a seat
 
 
-def test_a_degenerate_figure_is_unreadable_and_the_paper_finishes(
+def test_a_figure_that_loops_twice_is_unreadable_and_the_paper_finishes(
     tmp_path, monkeypatch
 ):
     """2026-10-11: a table whose column truly repeats tripped the loop guard on every read; the error read as a
-    transport fault and the paper was retried every round, forever. A degenerate abort is a verdict on that
-    figure: banked apart from the readings, counted as handled, never read again."""
+    transport fault and the paper was retried every round, forever. A loop abort is re-asked once, warmer; a
+    second abort is a verdict on that figure: banked apart from the readings, counted as handled, never read
+    again."""
     figures_root, md_dir, out_dir = _paper(tmp_path)
     calls = []
 
-    def chat(endpoint, model, image_path, caption, send_model):
-        calls.append(os.path.basename(image_path))
-        if calls[-1] == "fig_1.png":
+    def chat(endpoint, model, image_path, caption, send_model, temperature=0.2):
+        calls.append((os.path.basename(image_path), temperature))
+        if calls[-1][0] == "fig_1.png":
             raise RuntimeError(
                 "cycle period 4 x 12 (aborted after 142 generated tokens)"
             )
-        return f"reading of {calls[-1]}", "muse"
+        return f"reading of {calls[-1][0]}", "muse"
 
     monkeypatch.setattr(_M, "_chat_figure", chat)
     rep = _M.review_paper(
         "http://x/graphql", "muse", "k1", figures_root, md_dir, out_dir
     )
+    assert calls == [
+        ("fig_0.png", 0.2),
+        ("fig_1.png", 0.2),
+        ("fig_1.png", 0.8),
+        ("fig_2.png", 0.2),
+    ]
     assert not rep["error"] and rep["remaining"] == 0 and rep["unreadable"] == 1
     bank = json.load(open(os.path.join(out_dir, "k1.json")))
     assert [e["fig"] for e in bank["figs"]] == ["fig_0.png", "fig_2.png"]
+    bad = bank["unreadable"][0]
     assert (
-        bank["unreadable"][0]["fig"] == "fig_1.png"
-        and "cycle period" in bank["unreadable"][0]["reason"]
+        bad["fig"] == "fig_1.png"
+        and "cycle period" in bad["reason"]
+        and bad["retried_at"] == 0.8
     )
     calls.clear()
     rep = _M.review_paper(
@@ -116,10 +125,56 @@ def test_a_degenerate_figure_is_unreadable_and_the_paper_finishes(
     ), "an unreadable figure is never read again"
 
 
+def test_a_sampling_accident_clears_on_the_warm_re_ask(tmp_path, monkeypatch):
+    figures_root, md_dir, out_dir = _paper(tmp_path, n=1)
+
+    def chat(endpoint, model, image_path, caption, send_model, temperature=0.2):
+        if temperature < 0.5:
+            raise RuntimeError(
+                "long-cycle repetition: 12/2048 distinct (aborted after 900 generated tokens)"
+            )
+        return "a clean reading", "muse"
+
+    monkeypatch.setattr(_M, "_chat_figure", chat)
+    rep = _M.review_paper(
+        "http://x/graphql", "muse", "k1", figures_root, md_dir, out_dir
+    )
+    assert rep["remaining"] == 0 and rep["unreadable"] == 0
+    bank = json.load(open(os.path.join(out_dir, "k1.json")))
+    assert (
+        bank["figs"][0]["figtext"] == "a clean reading"
+        and bank["figs"][0]["temperature"] == 0.8
+    )
+    assert "unreadable" not in bank
+
+
+def test_an_image_the_server_refuses_is_unreadable_without_a_re_ask(
+    tmp_path, monkeypatch
+):
+    figures_root, md_dir, out_dir = _paper(tmp_path, n=2)
+    calls = []
+
+    def chat(endpoint, model, image_path, caption, send_model, temperature=0.2):
+        calls.append(os.path.basename(image_path))
+        if calls[-1] == "fig_0.png":
+            raise RuntimeError("bitmap init failed (bad image?)")
+        return "fine", "muse"
+
+    monkeypatch.setattr(_M, "_chat_figure", chat)
+    rep = _M.review_paper(
+        "http://x/graphql", "muse", "k1", figures_root, md_dir, out_dir
+    )
+    assert (
+        calls == ["fig_0.png", "fig_1.png"]
+        and rep["unreadable"] == 1
+        and rep["remaining"] == 0
+    )
+
+
 def test_a_transport_fault_still_stops_the_paper_for_a_retry(tmp_path, monkeypatch):
     figures_root, md_dir, out_dir = _paper(tmp_path)
 
-    def chat(endpoint, model, image_path, caption, send_model):
+    def chat(endpoint, model, image_path, caption, send_model, temperature=0.2):
         raise RuntimeError("All inference instances are busy [vision]")
 
     monkeypatch.setattr(_M, "_chat_figure", chat)

@@ -62,6 +62,12 @@ _NUM_RE = re.compile(r"-?\d+\.\d+(?:[eE][+-]?\d+)?|-?\d{2,}")
 
 _MAX_CAPTION_CHARS = 1400
 _MAX_FIGTEXT_TOKENS = 800
+# A figure is read at 0.2. A read the server's loop guard aborts is asked once
+# more, warmer -- the OCR loop guard's rule (extract_batch._loop_guard):
+# min(1.0, max(T, 0.6) + 0.2), so 0.8 here. A sampling accident clears on the
+# re-ask; content that truly repeats aborts again and the figure is unreadable.
+_FIG_TEMPERATURE = 0.2
+_WARM_TEMPERATURE = min(1.0, max(_FIG_TEMPERATURE, 0.6) + 0.2)
 
 # ── Resolution floor ─────────────────────────────────────────────────
 # MEASURED 2026-08-12. The vision tower tokenises by PIXEL AREA at ~715 px per
@@ -329,7 +335,12 @@ def _read_at_floor(image_path: str) -> bytes:
 
 
 def _chat_figure(
-    endpoint: str, model: str, image_path: str, caption: str, send_model: bool
+    endpoint: str,
+    model: str,
+    image_path: str,
+    caption: str,
+    send_model: bool,
+    temperature: float = _FIG_TEMPERATURE,
 ) -> tuple[str, str]:
     """One vision call with the figure attached. Returns (text, served model).
 
@@ -349,13 +360,13 @@ def _chat_figure(
             prompt,
             f"data:image/png;base64,{b64}",
             _MAX_FIGTEXT_TOKENS,
-            0.2,
+            temperature,
             model=model if send_model else "",
         )
         return text, served or model
     payload = {
         "max_tokens": _MAX_FIGTEXT_TOKENS,
-        "temperature": 0.2,
+        "temperature": temperature,
         "messages": [
             {
                 "role": "user",
@@ -391,6 +402,18 @@ def _is_degenerate_abort(message: str) -> bool:
     transport fault -- those stay exceptions, so the caller defers and retries."""
     low = (message or "").lower()
     return "aborted after" in low or "repetition" in low or "cycle period" in low
+
+
+#: The server refused the IMAGE itself (llmvp image intake / vision install):
+#: the same file fails the same way every time, so it is a verdict on that
+#: figure. Server-state faults (busy, shut down, no vision context) are not
+#: here -- they stay exceptions and the paper is retried later.
+_IMAGE_VERDICTS = ("image rejected", "bad image", "image is empty")
+
+
+def _is_image_verdict(message: str) -> bool:
+    low = (message or "").lower()
+    return any(m in low for m in _IMAGE_VERDICTS)
 
 
 def review_paper(
@@ -491,24 +514,39 @@ def review_paper(
         try:
             for fig in todo:
                 caption = caption_context(md, key, fig)
+                path = os.path.join(fig_dir, fig)
+                warm = None
+                # Verdicts cost the FIGURE, never the paper: a loop abort is
+                # re-asked once, warmer; a second abort, or an image the server
+                # refuses, marks the figure unreadable and the loop moves on.
+                # Anything else (transport, a busy or broken server) raises,
+                # and the caller defers the paper. 2026-10-11: an appendix
+                # table whose depth column truly repeats (1702, 1702, ...)
+                # tripped the loop guard on every read; the error read as a
+                # transport fault and the paper came back every round, forever.
                 try:
-                    figtext, served = _chat_figure(
-                        endpoint, model, os.path.join(fig_dir, fig), caption, send_model
-                    )
-                except (
-                    Exception
-                ) as exc:  # noqa: BLE001 -- only a degenerate abort is caught
-                    if not _is_degenerate_abort(str(exc)):
+                    try:
+                        figtext, served = _chat_figure(
+                            endpoint, model, path, caption, send_model
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        if not _is_degenerate_abort(str(exc)):
+                            raise
+                        warm = _WARM_TEMPERATURE
+                        figtext, served = _chat_figure(
+                            endpoint, model, path, caption, send_model, temperature=warm
+                        )
+                except Exception as exc:  # noqa: BLE001
+                    msg = str(exc)
+                    if not (_is_degenerate_abort(msg) or _is_image_verdict(msg)):
                         raise
-                    # 2026-10-11: an appendix table whose depth column truly
-                    # repeats (1702, 1702, ...) tripped the loop guard on every
-                    # read; the server error read as a transport fault, so the
-                    # paper was deferred and retried every round, forever.
                     unreadable[fig] = {
                         "fig": fig,
                         "caption": caption,
-                        "reason": str(exc)[:300],
+                        "reason": msg[:300],
                     }
+                    if warm is not None:
+                        unreadable[fig]["retried_at"] = warm
                     _save()
                     continue
                 banked[fig] = {
@@ -517,6 +555,9 @@ def review_paper(
                     "figtext": figtext,
                     "numeric_overlap_rate": round(numeric_overlap(figtext, md), 4),
                 }
+                if warm is not None:
+                    # read on the warm re-ask after a loop abort (provenance)
+                    banked[fig]["temperature"] = warm
                 described_now += 1
                 _save()
         finally:
@@ -527,6 +568,7 @@ def review_paper(
                 report["figs"] = described_now
                 report["figs_total"] = len(figs)
                 report["described"] = len([f for f in figs if f in banked])
+                report["unreadable"] = len(unreadable)
                 report["remaining"] = len(figs) - report["described"] - len(unreadable)
         entries = _save()
         report["figtext_path"] = out_path

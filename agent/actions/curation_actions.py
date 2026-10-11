@@ -1546,6 +1546,10 @@ def select_figtext_batch(databank: dict, max_figures: int) -> list[str]:
         pending=_fig_pending,
         cost=lambda k, r: _figs_remaining(r),
         sort_key=lambda k, r: (
+            # a paper whose last round ended on an error goes behind clean
+            # ones (translation's fewest-failures-first), so in-progress-first
+            # cannot bring a failing paper back every round
+            int(r.get("figtext_attempts") or 0),
             0 if "/" in str(r.get("figtext_progress") or "") else 1,
             _figs_remaining(r),
             k,
@@ -4330,13 +4334,59 @@ async def action_fig_review_sweep_next(step_input):
     )
 
 
+#: Rounds a paper's figure pass may end on a non-transport error before it
+#: books figtext_failed (the curate pass then proceeds md-only) --
+#: translation's bounded-attempts rule. A transport fault never spends one.
+_FIGTEXT_MAX_ATTEMPTS = 3
+#: Above this share of a paper's figures unreadable, the paper is booked
+#: done but flagged (translation's gap fraction, as a flag: figures are
+#: supplementary, the review reads the text either way).
+_FIGTEXT_UNREADABLE_FLAG = 0.5
+#: Server-state faults the vision endpoint names in a GraphQL error. Such an
+#: error reaches the tool as RuntimeError whatever it says, so the exception
+#: class proves nothing; these say the SERVER could not serve the read.
+_FIGTEXT_SERVER_FAULTS = (
+    "all inference instances are busy",
+    "try again later",
+    "engine is shut down",
+    "session manager not initialized",
+    "did not reach a step boundary",
+    "cannot build a vision context",
+    "broken pipe",
+    "urlopen error",
+)
+
+
+def figtext_transport_fault(err: str) -> bool:
+    """The machinery failed, not the paper's figures. NARROWER than the
+    extraction ladder's is_toolchain_fault, which also counts every
+    RuntimeError and traceback: a GraphQL error is a RuntimeError whatever it
+    says, so under that rule a figure the model could not read deferred its
+    paper forever -- and the in-progress-first selector brought it back every
+    round (doi_10.2475_09.2009.02, ~50 reads an hour, 2026-10-11)."""
+    from agent.actions.extraction_actions import _TOOLCHAIN_FAULT_MARKERS
+
+    low = (err or "").lower()
+    if any(m in low for m in _FIGTEXT_SERVER_FAULTS):
+        return True
+    return any(
+        m in low
+        for m in _TOOLCHAIN_FAULT_MARKERS
+        if m not in ("runtimeerror", "traceback")
+    )
+
+
 async def action_fig_review_batch(step_input):
     """Run the fig_review sidecar over one batch and book the results.
 
     figtext is a CLAIM (advisory overlap only, no gate here — the
-    review pass judges the inlined reading in context). Tool errors
-    book figtext_failed directly: the curate pass proceeds md-only for
-    those papers rather than looping the sidecar.
+    review pass judges the inlined reading in context). Verdicts on single
+    figures (a read that loops twice, an image the server refuses) are the
+    tool's: it marks the figure unreadable and the paper finishes, and
+    figtext_quality books the count. A round that still ends on a
+    non-transport error spends one of _FIGTEXT_MAX_ATTEMPTS; the last books
+    figtext_failed and the curate pass proceeds md-only. Transport faults
+    spend nothing. A tool that produced no report books figtext_failed at once.
     """
     import os
 
@@ -4396,8 +4446,6 @@ async def action_fig_review_batch(step_input):
         if isinstance(r, dict) and r.get("paper_key"):
             reports[r["paper_key"]] = r
 
-    from agent.actions.extraction_actions import is_toolchain_fault
-
     if not reports:
         # ZERO reports is the shape of a DEAD SERVER, not of bad figures:
         # the tool exits with nothing when every vision call fails to
@@ -4419,6 +4467,7 @@ async def action_fig_review_batch(step_input):
 
     databank = await read_databank(effects)
     updates, done, failed, skipped, partial = [], 0, 0, 0, 0
+    retrying, unreadable, flagged = 0, 0, 0
     for k in keys:
         rec = dict(databank.get(k) or {"paper_key": k})
         rep = reports.get(k)
@@ -4437,8 +4486,26 @@ async def action_fig_review_batch(step_input):
                 rec["figtext_status"] = "figtext_done"
                 rec["figtext_path"] = f"{FIGTEXT_DIR}/{k}.json"
                 rec["figtext_progress"] = ""
+                total = int(rep.get("figs_total") or 0)
+                unread = int(rep.get("unreadable") or 0)
+                quality = {
+                    "figs": total,
+                    "read": int(rep.get("described") or 0),
+                    "unreadable": unread,
+                }
+                if total and unread / total > _FIGTEXT_UNREADABLE_FLAG:
+                    quality["mostly_unreadable"] = True
+                    flagged += 1
+                    logger.warning(
+                        "figtext: %s done with %d of %d figures unreadable -- flagged",
+                        k,
+                        unread,
+                        total,
+                    )
+                rec["figtext_quality"] = quality
+                unreadable += unread
                 done += 1
-        elif rep is not None and is_toolchain_fault(err):
+        elif rep is not None and figtext_transport_fault(err):
             # TRANSPORT, NOT VERDICT — the same rule the extraction ladder
             # learned from the vlm-500 incident: a reported HTTP 5xx /
             # connection failure says nothing about the paper's figures,
@@ -4451,6 +4518,23 @@ async def action_fig_review_batch(step_input):
             # permanently absent tool (the curator e2e pins this).
             skipped += 1
             continue
+        elif rep is not None:
+            # A VERDICT error the tool could not pin on one figure: it spends
+            # an attempt and the paper goes behind clean ones (the selector
+            # orders by attempts); the last attempt books figtext_failed.
+            attempts = int(rec.get("figtext_attempts") or 0) + 1
+            rec["figtext_attempts"] = attempts
+            rec["figtext_last_error"] = str(err)[:300]
+            if int(rep.get("figs_total") or 0):
+                rec["figtext_progress"] = (
+                    f"{int(rep.get('described') or 0)}/{int(rep.get('figs_total') or 0)}"
+                )
+            if attempts >= _FIGTEXT_MAX_ATTEMPTS:
+                rec["figtext_status"] = "figtext_failed"
+                rec["failure_reason"] = f"fig_review: {err} ({attempts} rounds)"
+                failed += 1
+            else:
+                retrying += 1
         else:
             rec["figtext_status"] = "figtext_failed"
             rec["failure_reason"] = f"fig_review: {err}"
@@ -4462,7 +4546,10 @@ async def action_fig_review_batch(step_input):
     summary = (
         f"Fig review: {done} done, {failed} failed of {len(keys)}"
         + (f", {partial} partial" if partial else "")
+        + (f", {retrying} retrying (attempt spent)" if retrying else "")
         + (f", {skipped} deferred (toolchain fault)" if skipped else "")
+        + (f"; {unreadable} figure(s) unreadable" if unreadable else "")
+        + (f", {flagged} paper(s) mostly unreadable" if flagged else "")
     )
     # Figures DESCRIBED by this call (the tool's per-paper `figs`): what the
     # round moved, for the balancer's rates -- not the round's budget.

@@ -259,3 +259,100 @@ async def test_fig_review_partial_report_books_progress_not_status():
     bank = await read_databank(fx)
     assert bank["p1"]["figtext_status"] == "figtext_done"
     assert bank["p1"]["figtext_progress"] == ""
+
+
+# ── 2026-10-11: figure reading takes the bounded-attempt / visible-gap policy ──
+
+
+def _tool_fx(reports: dict, figure_count: int = 4):
+    import json
+
+    from agent.effects.protocol import CommandResult
+
+    papers = "".join(
+        json.dumps({"paper_key": k, "access_status": "oa_pdf"}) + "\n" for k in reports
+    )
+    ext = "".join(json.dumps({"paper_key": k, "extraction_status": "extracted",
+                              "figure_count": figure_count}) + "\n" for k in reports)  # fmt: skip
+
+    class _ToolEffects(MockEffects):
+        out = dict(reports)
+
+        async def run_command(self, command, working_dir=None, timeout=30):
+            stdout = "\n".join(
+                json.dumps({"paper_key": k, **v}) for k, v in self.out.items()
+            )
+            return CommandResult(return_code=0, stdout=stdout, stderr="", command="fig")
+
+    return _ToolEffects(
+        files={"databank/papers.jsonl": papers, "databank/extraction.jsonl": ext}
+    )
+
+
+async def _round(fx, keys):
+    from agent.actions.curation_actions import action_fig_review_batch
+    from agent.actions.scholarly_actions import read_databank
+
+    out = await action_fig_review_batch(
+        _si(fx, inputs={"paper_keys": keys, "working_directory": "/tmp/x"})
+    )
+    return out, await read_databank(fx)
+
+
+@pytest.mark.asyncio
+async def test_unreadable_figures_are_booked_and_a_mostly_unreadable_paper_flagged():
+    done = {"figtext_path": "x", "figs_total": 4, "remaining": 0, "error": ""}
+    fx = _tool_fx({"ok": {**done, "figs": 3, "described": 3, "unreadable": 1},
+                   "bad": {**done, "figs": 1, "described": 1, "unreadable": 3}})  # fmt: skip
+    out, bank = await _round(fx, ["ok", "bad"])
+    assert out.result["done"] == 2 and "4 figure(s) unreadable" in out.observations
+    assert bank["ok"]["figtext_quality"] == {"figs": 4, "read": 3, "unreadable": 1}
+    assert bank["bad"]["figtext_quality"]["mostly_unreadable"] is True
+    assert (
+        bank["bad"]["figtext_status"] == "figtext_done"
+    ), "flagged, not failed: the review reads the text"
+
+
+@pytest.mark.asyncio
+async def test_a_verdict_error_spends_attempts_and_transport_spends_none():
+    fx = _tool_fx({"v": {"figs": 1, "figs_total": 4, "described": 1, "remaining": 3,
+                         "error": "RuntimeError: Request cannot fit the KV pool: prompt 9000 tokens"},
+                   "t": {"figs": 0, "error": "RuntimeError: All inference instances are busy [vision]"}})  # fmt: skip
+    for n in (1, 2):
+        out, bank = await _round(fx, ["v", "t"])
+        assert bank["v"]["figtext_attempts"] == n and "figtext_status" not in bank["v"]
+        assert bank["v"]["figtext_progress"] == "1/4"
+        assert (
+            "figtext_attempts" not in bank["t"]
+        ), "a busy server is no verdict on the paper"
+    out, bank = await _round(fx, ["v"])
+    assert (
+        bank["v"]["figtext_status"] == "figtext_failed"
+        and "(3 rounds)" in bank["v"]["failure_reason"]
+    )
+
+
+def test_a_paper_that_failed_goes_behind_clean_ones():
+    from agent.actions.curation_actions import _FIGTEXT_CLAIMS, select_figtext_batch
+
+    bank = {
+        "stuck": {"paper_key": "stuck", "extraction_status": "extracted", "figure_count": 4,
+                  "figtext_progress": "1/4", "figtext_attempts": 1},
+        "fresh": {"paper_key": "fresh", "extraction_status": "extracted", "figure_count": 4},
+    }  # fmt: skip
+    try:
+        assert select_figtext_batch(bank, 4) == ["fresh"]
+    finally:
+        _FIGTEXT_CLAIMS.release(["fresh", "stuck"])
+
+
+def test_the_figtext_transport_rule_is_narrower_than_the_extraction_ladders():
+    from agent.actions.curation_actions import figtext_transport_fault
+
+    for e in ("HTTPError: HTTP Error 500: Internal Server Error", "TimeoutError: timed out",
+              "RemoteDisconnected: Remote end closed connection without response",
+              "RuntimeError: cannot build a vision context", "URLError: <urlopen error [Errno 111] Connection refused>"):  # fmt: skip
+        assert figtext_transport_fault(e), e
+    for e in ("RuntimeError: cycle period 4 x 12 (aborted after 142 generated tokens)",
+              "RuntimeError: image rejected: cannot identify image file", "HTTPError: HTTP Error 404: Not Found"):  # fmt: skip
+        assert not figtext_transport_fault(e), e

@@ -203,7 +203,7 @@ async def test_fig_batch_books_done_and_failed():
     assert out.result == {
         "status": "success",
         "done": 1,
-        "failed": 1,
+        "failed": 0,
         "partial": 0,
         "described": 2,  # figures the tool described (its per-paper `figs`)
     }
@@ -211,8 +211,19 @@ async def test_fig_batch_books_done_and_failed():
 
     bank = asyncio.get_event_loop() and await read_databank(fx)
     assert bank["a"]["figtext_status"] == "figtext_done"
+    # a verdict error spends one attempt (2026-10-11); the third books failed
+    assert "figtext_status" not in bank["b"] and bank["b"]["figtext_attempts"] == 1
+    for _ in range(2):
+        await ca.action_fig_review_batch(
+            _si(
+                inputs={"paper_keys": ["b"], "working_directory": "/tmp/x"},
+                effects=fx,
+            )
+        )
+    bank = await read_databank(fx)
     assert bank["b"]["figtext_status"] == "figtext_failed"
     assert "MLX boom" in bank["b"]["failure_reason"]
+    assert "(3 rounds)" in bank["b"]["failure_reason"]
 
 
 # ── the per-paper session choreography ───────────────────────────────
