@@ -366,3 +366,31 @@ def test_a_picked_table_that_is_not_in_the_kept_text_refuses_the_plan(tmp_path):
     res = asyncio.run(cc.apply_plan(plan, tmp_path, apply=False))
     assert "dataset_tables not in the kept text" in res["refused"]
     assert cut_table in res["refused"] and "0123456789ab" in res["refused"]
+
+
+def test_a_collection_is_cut_to_its_article_on_a_finer_split(tmp_path):
+    """A proceedings volume stored under one article's record (2026-10-11):
+    split at every heading, keep the article, and move every figure the kept
+    text does not reference -- the other papers' unreferenced PNGs included."""
+    md = _doc(repeat=900)
+    db = _workspace(tmp_path, md)
+    (db / "figures" / "k" / "fig_99.png").write_bytes(b"png")  # referenced nowhere
+    gran = {"max_units": 100000, "min_chars": 1}
+    units = cc.split_units(md, **cc.granularity(gran))
+    article = {u["unit"] for u in units if any("Chapter 2" in h for h in u["headings"])}
+    plan = {"paper_key": "k", "md_sha256": cc.sha256(md), "by": "test", "granularity": gran,
+            "figures": "referenced_only",
+            "units": [{"unit": u["unit"], "keep": u["unit"] in article, "category": "results",
+                       "reason": "r"} for u in units]}  # fmt: skip
+    res = asyncio.run(cc.apply_plan(plan, tmp_path, apply=True))
+    assert res["written"] and res["figures_kept"] == 1  # fig_02, cited by the article
+    prov = json.loads((db / "chapter_cuts" / "k.json").read_text())
+    assert prov["granularity"] == gran
+    assert sorted(prov["figures_moved"]) == ["fig_05.png", "fig_99.png"]
+    # the finer split is not the default one: a plan without its granularity
+    # would not match the document's units
+    assert len(units) != len(cc.split_units(md))
+    assert cc.granularity(None) == {
+        "max_units": cc.MAX_UNITS,
+        "min_chars": cc.MIN_UNIT_CHARS,
+    }

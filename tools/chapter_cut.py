@@ -44,6 +44,14 @@ Translation then translates only what is kept, and the pack windows only that.
   combines with table_split_min_chars; a listed id that is not in the kept
   text (unknown, or inside a cut or dataset unit) refuses the plan.
 
+  COLLECTIONS (2026-10-11): a proceedings volume or journal issue stored
+  under ONE article's record is cut to that article. `units --max-units N
+  --min-chars 1` splits at every heading so the cut follows the article's own
+  boundaries; the plan then carries "granularity" (apply re-splits the same
+  way, or its unit numbers mean nothing) and "figures": "referenced_only"
+  (every figure the kept text does not reference moves aside, the other
+  papers' unreferenced PNGs included).
+
     .venv/bin/python tools/chapter_cut.py units --key K --out DIR   # + tables.jsonl
     .venv/bin/python tools/chapter_cut.py apply --plan PLAN.json            # dry run
     .venv/bin/python tools/chapter_cut.py apply --plan PLAN.json --apply
@@ -120,8 +128,19 @@ def split_units(
     return units
 
 
-def write_units(md: str, out_tsv: Path) -> list[dict]:
-    units = split_units(md)
+def granularity(spec: dict | None) -> dict:
+    """split_units' knobs from a plan's (or the CLI's) `granularity`: the
+    defaults unless set. A plan made on a finer split must be APPLIED on the
+    same split -- its unit numbers mean nothing on another."""
+    spec = spec or {}
+    return {
+        "max_units": int(spec.get("max_units") or MAX_UNITS),
+        "min_chars": int(spec.get("min_chars") or MIN_UNIT_CHARS),
+    }
+
+
+def write_units(md: str, out_tsv: Path, gran: dict | None = None) -> list[dict]:
+    units = split_units(md, **granularity(gran))
     with open(out_tsv, "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh, delimiter="\t")
         w.writerow(
@@ -391,12 +410,49 @@ def write_staging(
     return d
 
 
-def orphan_figures(units: list[dict], keep: set[int]) -> list[str]:
-    """Figures referenced in cut units and nowhere in kept ones."""
+def orphan_figures(
+    units: list[dict], keep: set[int], on_disk: set[str] | None = None
+) -> list[str]:
+    """Figures referenced in cut units and nowhere in kept ones. With `on_disk`
+    (plan "figures": "referenced_only"), also every figure the text never
+    references: a COLLECTION cut to one article (a proceedings volume) keeps
+    hundreds of other papers' unreferenced PNGs otherwise, and fig_review
+    reads every PNG in the paper's folder."""
     kept_imgs = {i for u in units if u["unit"] in keep for i in u["images"]}
-    return sorted(
-        {i for u in units if u["unit"] not in keep for i in u["images"]} - kept_imgs
+    moved = {i for u in units if u["unit"] not in keep for i in u["images"]}
+    if on_disk is not None:
+        moved |= set(on_disk)
+    return sorted(moved - kept_imgs)
+
+
+def prune_figtext(ws: Path, key: str, moved: list[str]) -> int:
+    """Move the READINGS of figures a cut moved aside out of the figtext
+    sidecar (the whole original goes to databank/figtext/_chapter_cut/<key>.json,
+    kept once). Returns the readings removed. Why: build_curator_doc appends
+    every reading whose figure the text no longer references as an
+    "Unanchored figure", so a cut document still carried the readings of its
+    cut chapters -- one French thesis, cut to 45k tokens of text, reached the
+    curator at 172k (138 cut figures, 171k chars of readings; 2026-10-11)."""
+    path = ws / "databank" / "figtext" / f"{key}.json"
+    if not moved or not path.exists():
+        return 0
+    data = json.loads(path.read_text(encoding="utf-8"))
+    gone = set(moved)
+    figs = data.get("figs") or []
+    keep = [e for e in figs if str(e.get("fig") or "") not in gone]
+    if len(keep) == len(figs):
+        return 0
+    aside = ws / "databank" / "figtext" / "_chapter_cut" / f"{key}.json"
+    aside.parent.mkdir(parents=True, exist_ok=True)
+    if not aside.exists():  # the FIRST original is the one kept
+        shutil.copy2(path, aside)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(
+        json.dumps({**data, "figs": keep}, ensure_ascii=False, indent=1),
+        encoding="utf-8",
     )
+    os.replace(tmp, path)
+    return len(figs) - len(keep)
 
 
 async def apply_plan(plan: dict, ws: Path, apply: bool) -> dict:
@@ -435,7 +491,7 @@ async def apply_plan(plan: dict, ws: Path, apply: bool) -> dict:
             }
         if (ws / "databank" / "translations" / f"{key}.parts.jsonl").exists():
             return {"key": key, "refused": "a translation bank exists (in progress)"}
-    units = split_units(md)
+    units = split_units(md, **granularity(plan.get("granularity")))
     decisions = {int(u["unit"]): u for u in plan["units"]}
     if set(decisions) != {u["unit"] for u in units}:
         return {"key": key, "refused": "the plan's units do not match the document's"}
@@ -486,15 +542,26 @@ async def apply_plan(plan: dict, ws: Path, apply: bool) -> dict:
         prov["references_removed_chars"] = sum(b - a for a, b in spans)
         prov["references_removed_sections"] = len(spans)
         reduced = re.sub(r"\n{4,}", "\n\n\n", "".join(parts))
-    figs = orphan_figures(units, keep)
+    fig_dir = ws / "databank" / "figures" / key
+    only_referenced = plan.get("figures") == "referenced_only"
+    on_disk = (
+        {
+            f
+            for f in os.listdir(fig_dir)
+            if f.endswith(".png") and not f.startswith("._")
+        }
+        if only_referenced and fig_dir.is_dir()
+        else None
+    )
+    figs = orphan_figures(units, keep, on_disk)
     prov.update({
         "at": datetime.now(timezone.utc).isoformat(), "by": plan.get("by", ""),
         "notes": plan.get("notes", ""), "figures_moved": figs, "target": target,
+        "granularity": granularity(plan.get("granularity")),
         "units": [{**{k: u[k] for k in ("unit", "line_start", "line_end", "chars", "est_tokens", "headings")},
                    "keep": "dataset" if u["unit"] in to_dataset else u["unit"] in keep, "category": decisions[u["unit"]].get("category", ""),
                    "reason": decisions[u["unit"]].get("reason", "")} for u in units],
     })  # fmt: skip
-    fig_dir = ws / "databank" / "figures" / key
     kept_figs = (
         len([f for f in os.listdir(fig_dir) if f.endswith(".png") and not f.startswith("._")]) - len(figs)
         if fig_dir.is_dir() else 0
@@ -565,6 +632,12 @@ async def apply_plan(plan: dict, ws: Path, apply: bool) -> dict:
         if src.exists():
             aside.mkdir(parents=True, exist_ok=True)
             shutil.move(str(src), str(aside / f))
+    pruned = prune_figtext(ws, key, figs)
+    if pruned:
+        prov["figtext_moved"] = pruned
+        prov_path.write_text(
+            json.dumps(prov, indent=1, ensure_ascii=False), encoding="utf-8"
+        )
     cur = (await _read_jsonl_records(fx, EXTRACTION_PATH)).get(key) or {
         "paper_key": key
     }
@@ -600,6 +673,25 @@ def main() -> int:
     u.add_argument("--out", required=True)
     u.add_argument("--workspace", default=str(WORKSPACE))
     u.add_argument("--en", action="store_true", help="the finished English translation")
+    u.add_argument(
+        "--max-units",
+        type=int,
+        default=MAX_UNITS,
+        help="finer split: a collection's one article needs units at its own headings",
+    )
+    u.add_argument("--min-chars", type=int, default=MIN_UNIT_CHARS)  # fmt: skip
+    f = sub.add_parser(
+        "prune-figtext",
+        help="repair: drop cut figures' readings from documents cut before 2026-10-11",
+    )
+    f.add_argument(
+        "--key",
+        nargs="*",
+        default=None,
+        help="default: every document with a provenance record",
+    )
+    f.add_argument("--workspace", default=str(WORKSPACE))
+    f.add_argument("--apply", action="store_true")
     p = sub.add_parser("apply")
     p.add_argument("--plan", nargs="+", required=True)
     p.add_argument("--workspace", default=str(WORKSPACE))
@@ -613,13 +705,50 @@ def main() -> int:
         )
         out = Path(a.out)
         out.mkdir(parents=True, exist_ok=True)
-        units = write_units(md, out / f"{a.key[:120]}.units.tsv")
+        gran = {"max_units": a.max_units, "min_chars": a.min_chars}
+        units = write_units(md, out / f"{a.key[:120]}.units.tsv", gran)
         tables = list_tables(md, units)
         with open(out / f"{a.key[:120]}.tables.jsonl", "w", encoding="utf-8") as fh:
             for t in tables:
                 fh.write(json.dumps(t, ensure_ascii=False) + "\n")
         print(json.dumps({"key": a.key, "md_sha256": sha256(md), "units": len(units),
-                          "tables": len(tables), "est_tokens": sum(x["est_tokens"] for x in units)}))  # fmt: skip
+                          "tables": len(tables), "est_tokens": sum(x["est_tokens"] for x in units),
+                          "granularity": granularity(gran)}))  # fmt: skip
+        return 0
+    if a.cmd == "prune-figtext":
+        prov_dir = ws / "databank" / "chapter_cuts"
+        keys = a.key or sorted(p.stem for p in prov_dir.glob("*.json"))
+        total = 0
+        for key in keys:
+            prov_path = prov_dir / f"{key}.json"
+            prov = json.loads(prov_path.read_text(encoding="utf-8"))
+            moved = prov.get("figures_moved") or []
+            ft = ws / "databank" / "figtext" / f"{key}.json"
+            figs = (
+                json.loads(ft.read_text(encoding="utf-8")).get("figs") or []
+                if ft.exists()
+                else []
+            )
+            n = sum(1 for e in figs if str(e.get("fig") or "") in set(moved))
+            if n and a.apply:
+                n = prune_figtext(ws, key, moved)
+                prov["figtext_moved"] = int(prov.get("figtext_moved") or 0) + n
+                prov_path.write_text(
+                    json.dumps(prov, indent=1, ensure_ascii=False), encoding="utf-8"
+                )
+            if n:
+                print(
+                    json.dumps(
+                        {"key": key, "figtext_moved": n, "dry_run": not a.apply},
+                        ensure_ascii=False,
+                    )
+                )
+            total += n
+        print(
+            json.dumps(
+                {"documents": len(keys), "readings": total, "dry_run": not a.apply}
+            )
+        )
         return 0
     for path in a.plan:
         plan = json.loads(Path(path).read_text(encoding="utf-8"))
