@@ -1140,6 +1140,8 @@ async def _book_segment_round(
                 os.unlink(pp)
         return {
             "book": key,
+            "segment": [start, start + seg],
+            "total_pages": total,
             "assembled": True,
             "status": rec["extraction_status"],
             "pages": agg["pages"],
@@ -1246,6 +1248,41 @@ async def _triage_claimed(step_input, effects, databank: dict, keys: list[str]) 
     return {"keep": keep, "counts": counts}
 
 
+def _book_round_pages(book: dict) -> int:
+    """Pages one book-segment round extracted (0 when it failed or idled)."""
+    if not isinstance(book, dict) or not book.get("book") or book.get("reason"):
+        return 0
+    seg = book.get("segment") or []
+    try:
+        a, b = int(seg[0]), int(seg[1])
+    except (IndexError, TypeError, ValueError):
+        return 0
+    total = int(book.get("total_pages") or 0)
+    return max(0, (min(b, total) if total else b) - a)
+
+
+async def _pages_cleared(effects, before: dict, working_dir: str) -> int:
+    """Pages a round took off the OCR queue: what its papers owed before, less
+    what they still owe (a paper the round booked owes nothing; a part-OCR'd
+    one owes its remainder; a transport failure moved nothing). Never raises:
+    0 when the databank cannot be re-read."""
+    if not before:
+        return 0
+    from agent.actions.scholarly_actions import read_databank
+
+    try:
+        after = await read_databank(effects)
+    except Exception:  # noqa: BLE001 -- accounting must not fail a round
+        logger.debug("pages-cleared re-read failed", exc_info=True)
+        return 0
+    cleared = 0
+    for k, n in before.items():
+        rec = after.get(k) or {}
+        left = _pages_remaining(rec, working_dir) if _extraction_pending(rec) else 0
+        cleared += max(0, int(n) - int(left))
+    return cleared
+
+
 async def action_ocr_drain_batch(step_input: StepInput) -> StepOutput:
     """Drain a bounded slice of the OCR backlog — the ocr_drain flow's one
     work step, built to run as a PARALLEL BRANCH beside discovery.
@@ -1258,7 +1295,9 @@ async def action_ocr_drain_batch(step_input: StepInput) -> StepOutput:
     OUROBOROS_OCR_DRAIN_PDFS caps papers (default 4; 0 disables) and
     OUROBOROS_OCR_DRAIN_PAGES caps the pages behind them (default 120), so a
     round of long papers no longer runs ~20x a round of short ones.
-    Result: attempted, extracted, reason.
+    Result: attempted, extracted, reason, and `work_units`: the PAGES the
+    round cleared from the OCR queue (the balancer's unit, operator
+    2026-10-11), plus any book segment's pages.
     """
     from agent.actions.scholarly_actions import read_databank
 
@@ -1296,7 +1335,11 @@ async def action_ocr_drain_batch(step_input: StepInput) -> StepOutput:
         if working_dir:
             book = await _book_segment_round(step_input, working_dir)
             logger.info("📚 book lane: %s", book)
-            summary = {"attempted": 0, "book": book}
+            summary = {
+                "attempted": 0,
+                "book": book,
+                "work_units": _book_round_pages(book),
+            }
             note = (
                 f"book segment: {book.get('book','')} "
                 f"{book.get('segment') or ''} "
@@ -1321,8 +1364,11 @@ async def action_ocr_drain_batch(step_input: StepInput) -> StepOutput:
         # extra and cannot leak a claim.
         triaged = await _triage_claimed(step_input, effects, databank, keys)
         keys = triaged["keep"]
+        pages_before = {
+            k: _pages_remaining(databank.get(k) or {}, working_dir) for k in keys
+        }
         if not keys:
-            summary = {"attempted": 0, "triage": triaged["counts"]}
+            summary = {"attempted": 0, "triage": triaged["counts"], "work_units": 0}
             return StepOutput(
                 result=summary,
                 observations=(
@@ -1339,6 +1385,7 @@ async def action_ocr_drain_batch(step_input: StepInput) -> StepOutput:
     finally:
         release_ocr_keys(claimed)
     summary = {"attempted": len(keys), "triage": triaged["counts"], **result}
+    summary["work_units"] = await _pages_cleared(effects, pages_before, working_dir)
     obs = f"OCR drain: {len(keys)} pdf(s) — {out.observations}"
     # UNDER-FILLED ROUND RIDES A BOOK SEGMENT TOO. The strict
     # empty-queue-only gate starved the book lane: acquisition keeps the
@@ -1361,6 +1408,7 @@ async def action_ocr_drain_batch(step_input: StepInput) -> StepOutput:
                 step_input, working_dir, seg_override=max(10, _book_pages() // 4)
             )
             summary["book"] = book
+            summary["work_units"] += _book_round_pages(book)
             logger.info("📚 book lane: %s", book)
             if book.get("book"):
                 obs += (

@@ -372,8 +372,10 @@ async def test_book_segment_round_progress_and_assembly(monkeypatch, tmp_path):
     try:
         out1 = await action_ocr_drain_batch(si())
         assert out1.result["book"]["done_pages"] == 2
+        assert out1.result["work_units"] == 2, "a round books the PAGES it moved"
         out2 = await action_ocr_drain_batch(si())
         assert out2.result["book"]["assembled"] is True
+        assert out2.result["work_units"] == 2, "the final segment too"
         assert out2.result["book"]["status"] == "extracted"
         # Assembled markdown exists; part files cleaned up.
         assert (wd / "databank" / "markdown" / "book1.md").is_file()
@@ -388,6 +390,35 @@ async def test_book_segment_round_progress_and_assembly(monkeypatch, tmp_path):
         assert final["book_progress"] is None
     finally:
         _OCR_CLAIMS.clear()
+
+
+@pytest.mark.asyncio
+async def test_an_ocr_round_books_the_pages_it_cleared(tmp_path):
+    """The balancer's OCR unit is PAGES (operator, 2026-10-11): a booked paper
+    clears all it owed, a part-OCR'd one what its cursor moved, a failed
+    transport nothing."""
+    import json as _json
+
+    from agent.actions.extraction_actions import _pages_cleared
+    from agent.effects.mock import MockEffects
+
+    def rec(key, **kw):
+        return _json.dumps({"paper_key": key, "access_status": "oa_pdf",
+                            "pdf_path": f"pdfs/{key}.pdf", **kw})  # fmt: skip
+
+    papers = "\n".join(rec(k) for k in ("done", "part", "stuck"))
+    sidecar = "\n".join([
+        _json.dumps({"paper_key": "done", "extraction_status": "extracted"}),
+        _json.dumps({"paper_key": "part", "extract_progress": {
+            "total_pages": 200, "parts": [{"pages": 120}]}}),
+        _json.dumps({"paper_key": "stuck", "extract_progress": {
+            "total_pages": 50, "parts": []}}),
+    ])  # fmt: skip
+    fx = MockEffects(files={"databank/papers.jsonl": papers,
+                            "databank/extraction.jsonl": sidecar})  # fmt: skip
+    before = {"done": 30, "part": 200, "stuck": 50}
+    assert await _pages_cleared(fx, before, str(tmp_path)) == 30 + 120 + 0
+    assert await _pages_cleared(fx, {}, str(tmp_path)) == 0
 
 
 # ── degenerate-run collapse ───────────────────────────────────────────

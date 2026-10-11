@@ -805,7 +805,9 @@ _WORK_SUMMARY = {
 def _work_units(flow: str, result: dict, context: dict) -> float:
     """What one round moved, in its drain's balancer unit (balancer.UNITS):
     figures read, tables read, source characters translated, papers reviewed
-    or packed (a decline is not work), OCR papers. 0 when unknown."""
+    or packed (a decline is not work), OCR pages cleared (the drain books
+    `work_units`; `attempted` papers is the pre-2026-10-11 fallback). 0 when
+    unknown."""
     blob = context.get(_WORK_SUMMARY.get(flow, ""))
     if not isinstance(blob, dict):
         blob = result

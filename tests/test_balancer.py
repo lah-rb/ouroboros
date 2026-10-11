@@ -55,6 +55,9 @@ def _raw(**kw):
             "translate_chars": 0, "reviews": 0, "packs": 0, "ocr_papers": 0}  # fmt: skip
     base.update(kw)
     base["papers_all"] = base["reviews"] + base["packs"]
+    # the OCR queue is in PAGES (2026-10-11); unless a test says otherwise,
+    # a paper waiting for OCR is a typical one
+    base.setdefault("ocr_pages", base["ocr_papers"] * B.SIM_PAGES_PER_PAPER)
     return base
 
 
@@ -201,7 +204,7 @@ def test_work_no_permitted_host_can_serve_never_freezes_the_balancer():
     f = _fleet(lanes={"figtext": {"local": 1}}, min_batch={})  # no batch hold here
     f["balancer"]["limits"] = lim
     row = _decide(f, _raw(ocr_papers=3, figures_all=5000))
-    assert row["unservable"] == {"ocr": 3.0}
+    assert row["unservable"] == {"ocr": 60.0}  # 3 papers, in pages
     assert row["decision"].startswith("act"), row["decision"]
 
 
@@ -210,22 +213,22 @@ def test_ocr_below_its_batch_is_held_and_the_box_goes_back_to_work():
     longer pin the box to paddle while other work is owed."""
     f = _fleet(box=PADDLE, lanes={"ocr": {"box": 1}, "translate": {"local": 5}})
     row = _decide(f, _raw(ocr_papers=2, translate_chars=20_000_000))
-    assert row["held_below_batch"] == {"ocr": 2.0}
+    assert row["held_below_batch"] == {"ocr": 40.0}  # pages
     assert "ocr" not in row["decision"].split("[")[0], "OCR is not staffed as owed"
-    assert "[below batch: ocr 2/50]" in row["decision"]
+    assert "[below batch: ocr 40/1000]" in row["decision"]
     assert "box" in row["idle_hosts"] and row["best"]["models"]["box"] == Q35
 
 
 def test_a_full_ocr_batch_is_owed():
     f = _fleet(box=PADDLE, lanes={"ocr": {"box": 1}, "translate": {"local": 5}})
     row = _decide(f, _raw(ocr_papers=60, translate_chars=20_000_000))
-    assert row["held_below_batch"] == {} and row["queues"]["ocr"] == 60
+    assert row["held_below_batch"] == {} and row["queues"]["ocr"] == 1200
 
 
 def test_the_last_ocr_papers_are_never_stranded():
     f = _fleet(lanes={"figtext": {"local": 1}})
     row = _decide(f, _raw(ocr_papers=2))
-    assert row["held_below_batch"] == {} and row["queues"]["ocr"] == 2
+    assert row["held_below_batch"] == {} and row["queues"]["ocr"] == 40
     assert row["best"]["models"]["box"] == PADDLE
 
 
@@ -800,6 +803,7 @@ def _live_1907(**raw_over):
            "r_tables_per_acc": 4.14456, "r_p_ling": 0.17636,
            "r_chars_per_ling": 127_485.7}  # fmt: skip
     raw.update(raw_over)
+    raw.setdefault("ocr_pages", raw["ocr_papers"] * B.SIM_PAGES_PER_PAPER)
     return B.decide(f, raw, B.RateBook(priors=LIVE_RATES), disabled=set(),
                     last_change={}, last_swap={}, swappable={"mac", "box"}, now=1e9)  # fmt: skip
 
@@ -857,3 +861,32 @@ def test_the_rebalance_clears_owed_work_when_the_makespan_cannot_move():
     moved = B._rebalance(dict(lanes), *args, backlog=backlog)
     # owed work 2 h -> 1.33 h: one local translate lane goes to reviews
     assert moved == {**lanes, ("translate", "local"): 1, ("curate", "local"): 2}
+
+
+# ── OCR in pages (operator, 2026-10-11) ───────────────────────────────
+
+
+def test_the_ocr_batch_is_measured_in_pages_not_papers():
+    """28 screened theses (6,582 pages) were 'below the 50-paper batch' and
+    would have parked behind a translation swap; two short papers still wait."""
+    f = _fleet(box=PADDLE, lanes={"ocr": {"box": 1}, "translate": {"local": 5}})
+    theses = _decide(f, _raw(ocr_papers=28, ocr_pages=6582, translate_chars=20_000_000))
+    assert theses["held_below_batch"] == {} and theses["queues"]["ocr"] == 6582
+    assert theses["best"]["models"]["box"] == PADDLE
+    notes = _decide(f, _raw(ocr_papers=2, ocr_pages=30, translate_chars=20_000_000))
+    assert notes["held_below_batch"] == {"ocr": 30.0}
+    # downstream work is still predicted per PAPER: each brings a review
+    assert theses["future"]["reviews"] == 28
+
+
+def test_rates_booked_in_papers_are_dropped_when_ocr_moves_to_pages():
+    old = {
+        "obs": {"ocr|" + PADDLE: [40.0, 4.0, 1e9], "figtext|" + MUSE: [200.0, 2.0, 1e9]}
+    }
+    book = B.RateBook(old)
+    assert ("ocr|" + PADDLE) not in book.obs, "papers/h never mixes into pages/h"
+    assert ("figtext|" + MUSE) in book.obs
+    assert book.rate("ocr", PADDLE, now=1e9)[0] == B.PRIORS[("ocr", PADDLE)]
+    book.add("ocr", PADDLE, 300.0, 3600.0, now=1e9)
+    again = B.RateBook(book.state())
+    assert ("ocr|" + PADDLE) in again.obs and book.state()["units"] == {"ocr": "pages"}

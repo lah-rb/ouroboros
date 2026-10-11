@@ -59,7 +59,7 @@ BALANCER_LOG = ".agent/balancer.jsonl"
 BALANCER_STATE = ".agent/balancer_state.json"
 #: Which projection logic wrote a row: the ETA's trend compares like for like,
 #: so a change of estimator never reads as progress or slippage.
-ESTIMATOR = "2026-10-11 review/pack stages, calibrated acceptance"
+ESTIMATOR = "2026-10-11 OCR in pages; review/pack stages, calibrated acceptance"
 
 #: The drains the balancer staffs, and the queues each serves. REVIEWS AND
 #: PACKS ARE TWO STAGES (operator, 2026-10-11): a paper's tables, translation
@@ -86,8 +86,17 @@ UNITS = {
     "translate": "source chars",
     "reviews": "papers",
     "packs": "papers",
-    "ocr": "papers",
+    # PAGES, not papers (operator, 2026-10-11): the OCR queue's tail was 53
+    # papers of 151-466 pages -- 12,244 pages, ~20 h of the box -- that the
+    # paper count projected at ~2 h, and a 50-paper batch would have parked
+    # 6,582 screened pages behind 28 "papers". A round costs pages.
+    "ocr": "pages",
 }
+#: Drains whose RATE UNIT changed: a RateBook drops observations booked
+#: under another unit (they would mix papers/h into pages/h).
+RATE_UNITS = {"ocr": "pages"}
+#: An offline intake simulation's PDF, in pages (tools/fleet.py balance).
+SIM_PAGES_PER_PAPER = 20
 
 #: profile -> the queues that count (others weigh nothing: no lanes are
 #: staffed for them). Swappable live: `mission fleet balancer profile NAME`.
@@ -101,7 +110,7 @@ PROFILES: dict[str, dict] = {
             "translate": "translate_chars",
             "reviews": "reviews",
             "packs": "packs",
-            "ocr": "ocr_papers",
+            "ocr": "ocr_pages",
         },
     },
     "corpus_ready": {
@@ -141,7 +150,10 @@ PRIORS: dict[tuple[str, str], float] = {
     ("translate", "qwen3-next-80b-a3-batched"): 38_000.0,
     ("curate", "qwen3-next-80b-a3-batched"): 0.5,  # never measured: the old guess
     ("repack", "gemma-4-12b-3060"): 3.8,
-    ("ocr", "paddle-ocr-vl-3060"): 6.0,
+    # PAGES per busy lane-hour (2026-10-11): 525 pages/h measured on the box's
+    # two lanes over a long-document tail, a floor (pages read on documents
+    # still part-OCR'd were not counted).
+    ("ocr", "paddle-ocr-vl-3060"): 300.0,
 }
 #: A prior is worth this many hours of observation; observations decay.
 PRIOR_HOURS = 0.5
@@ -157,12 +169,14 @@ DEFAULTS = {
     "min_gain_frac": 0.10,
     "swap_cost_h": 0.25,
     # MINIMUM BATCH per drain, in its queue's units (operator, 2026-10-10:
-    # OCR 50 papers). A queue below its batch is HELD -- not owed -- while any
-    # other queue is owed, so a trickle of recovered PDFs no longer pins the
-    # box to paddle between arrivals ("owed work with no lane" staffed OCR for
-    # two papers and the box idled on paddle). With nothing else owed the
-    # hold lifts, so the last papers are never stranded.
-    "min_batch": {"ocr": 50},
+    # OCR 50 papers; 2026-10-11: 1,000 PAGES -- ~50 typical papers, but 28
+    # theses are six batches, not half of one). A queue below its batch is
+    # HELD -- not owed -- while any other queue is owed, so a trickle of
+    # recovered PDFs no longer pins the box to paddle between arrivals
+    # ("owed work with no lane" staffed OCR for two papers and the box idled
+    # on paddle). With nothing else owed the hold lifts, so the last papers
+    # are never stranded.
+    "min_batch": {"ocr": 1000},
     # LENDING (operator, 2026-10-11): lanes the plan holds for PREDICTED work
     # go to work that exists now until the prediction arrives (lend_idle_lanes).
     "lend": True,
@@ -255,7 +269,11 @@ class RateBook:
     def __init__(self, state: Optional[dict] = None, priors: Optional[dict] = None):
         self.priors = dict(PRIORS if priors is None else priors)
         self.obs: dict[str, list[float]] = {}  # "drain|model" -> [units, hours, t]
+        booked = (state or {}).get("units") or {}
         for k, v in ((state or {}).get("obs") or {}).items():
+            drain = k.split("|", 1)[0]
+            if drain in RATE_UNITS and booked.get(drain) != RATE_UNITS[drain]:
+                continue  # observed in an old unit: the prior restarts it
             if isinstance(v, list) and len(v) == 3:
                 self.obs[k] = [float(x) for x in v]
 
@@ -294,7 +312,10 @@ class RateBook:
         return r, src, round(h, 2)
 
     def state(self) -> dict:
-        return {"obs": {k: [round(x, 4) for x in v] for k, v in self.obs.items()}}
+        return {
+            "obs": {k: [round(x, 4) for x in v] for k, v in self.obs.items()},
+            "units": dict(RATE_UNITS),
+        }
 
 
 # ── queues ─────────────────────────────────────────────────────────────
@@ -369,6 +390,7 @@ async def measure_queues(effects) -> dict[str, float]:
     from agent.actions import curation_actions as ca
     from agent.actions.extraction_actions import (
         _extraction_pending,
+        _pages_remaining,
         _translation_pending,
     )
     from agent.actions.scholarly_actions import read_databank
@@ -391,7 +413,8 @@ async def measure_queues(effects) -> dict[str, float]:
             "translate_chars",
             "reviews",
             "packs",
-            "ocr_papers",
+            "ocr_papers",  # papers: what OCR will bring downstream (future_inflow)
+            "ocr_pages",  # pages: the OCR queue itself (UNITS)
             # INTAKE (2026-10-08): papers not yet reviewed, and what they hold
             "unreviewed",
             "reviews_waiting",
@@ -482,6 +505,7 @@ async def measure_queues(effects) -> dict[str, float]:
             q["packs"] += 1
         if _extraction_pending(r):
             q["ocr_papers"] += 1
+            q["ocr_pages"] += _pages_remaining(r, root) if root else 1
         # ── intake: what a paper not yet reviewed will bring downstream ──
         status = r.get("review_status") or ""
         if status == "accepted":
@@ -2171,6 +2195,9 @@ def explain(
     raw = dict(raw)
     if simulate_ocr:
         raw["ocr_papers"] = float(raw.get("ocr_papers") or 0.0) + simulate_ocr
+        raw["ocr_pages"] = (
+            float(raw.get("ocr_pages") or 0.0) + simulate_ocr * SIM_PAGES_PER_PAPER
+        )
     if profile:
         f.setdefault("balancer", {})["profile"] = profile
     from agent.scheduler.fleet import LOCAL, NETWORK
