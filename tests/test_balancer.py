@@ -239,9 +239,10 @@ def test_min_batch_is_validated():
 
 def test_profiles_change_what_counts():
     raw = _raw(reviews=40, packs=5, ocr_papers=10)
-    assert B.profile_queues(raw, "finish_all")["papers"] == 45
+    q = B.profile_queues(raw, "finish_all")
+    assert q["reviews"] == 40 and q["packs"] == 5
     q = B.profile_queues(raw, "corpus_ready")
-    assert q["papers"] == 5 and "ocr" not in q
+    assert q["packs"] == 5 and "ocr" not in q and "reviews" not in q
 
 
 # ── the patch op and validation ──────────────────────────────────────
@@ -455,7 +456,8 @@ def test_future_inflow_carries_what_unreviewed_papers_will_bring():
     assert f["figures"] == 10 * 20 + 0.5 * 100
     assert f["tables"] == 10 * 0.5 * 4 + 0.5 * 6
     assert f["translate"] == 10 * 0.5 * 0.2 * 100_000 + 0.5 * 50_000
-    assert f["papers"] == 10 * 1.5 + 1 + 0.5 * 4  # reviews + packs to come
+    assert f["reviews"] == 10 + 1  # every OCR'd paper, + one waiting on figures
+    assert f["packs"] == 10 * 0.5 + 0.5 * 4  # every paper not through review
     assert B.future_inflow(raw, "corpus_ready") == {}, "accepted papers only"
 
 
@@ -463,11 +465,11 @@ def test_a_stage_cannot_empty_before_the_one_feeding_it():
     opts = [B.Option("curate", "local", MUSE, 10.0, 6, "text@local"),
             B.Option("ocr", "box", PADDLE, 1.0, 2, "")]  # fmt: skip
     lanes = {("curate", "local"): 1, ("ocr", "box"): 1}
-    queues = {"papers": 10.0, "ocr": 20.0}
+    queues = {"reviews": 10.0, "ocr": 20.0}
     bind: dict = {}
-    t = B.finish_hours(lanes, opts, queues, items={"papers": 1.0}, binding=bind)
-    assert t["ocr"] == 20.0 and t["papers"] == pytest.approx(20.0 + 1 / 10)
-    assert bind == {"papers": "ocr"}, "papers are held back by OCR"
+    t = B.finish_hours(lanes, opts, queues, items={"reviews": 1.0}, binding=bind)
+    assert t["ocr"] == 20.0 and t["reviews"] == pytest.approx(20.0 + 1 / 10)
+    assert bind == {"reviews": "ocr"}, "reviews are held back by OCR"
 
 
 def test_a_batch_staffs_the_follow_on_work_before_it_arrives():
@@ -485,7 +487,7 @@ def test_a_batch_staffs_the_follow_on_work_before_it_arrives():
     assert new["best"]["lanes"].get("curate@local", 0) > old["best"]["lanes"].get(
         "curate@local", 0
     ), (new["best"]["lanes"], old["best"]["lanes"])
-    assert new["future"]["papers"] == 500 * 1.5
+    assert new["future"]["reviews"] == 500 and new["future"]["packs"] == 500 * 0.5
     # the honest ETA: OCR alone said ~42 h, the batch's reviews and packs ~66 h
     assert new["best"]["makespan_h"] > 1.5 * old["best"]["makespan_h"]
     assert new["best"]["makespan_backlog_h"] <= new["best"]["makespan_h"]
@@ -509,7 +511,7 @@ def test_the_rebalance_moves_lanes_to_the_bottleneck_within_limits():
             B.Option("curate", "local", MUSE, 1.0, 6, "text@local")]  # fmt: skip
     lim = {"total": 4, "hosts": {"local": {"total": 4}}}
     bad = {("translate", "local"): 3, ("curate", "local"): 1}
-    queues = {"translate": 300.0, "papers": 8.0}
+    queues = {"translate": 300.0, "reviews": 8.0}
     fixed_up = B._rebalance(
         bad, opts, {"text@local": 9}, queues, lim, {}, None, 0.0, None
     )
@@ -583,3 +585,179 @@ def test_the_cli_reports_the_eta(tmp_path, capsys):
                                          fresh=False, json=False))  # fmt: skip
     out = capsys.readouterr().out
     assert out.startswith("Hours left: 9.0 h") and "backlog alone: 8.5 h" in out
+
+
+# ── review/pack stages, calibrated acceptance, lending (2026-10-11) ──────
+
+
+def _verdict(key, ok, at, label=None, rearm_at="2026-10-11T00:00"):
+    r = {"paper_key": key, "review_status": "accepted" if ok else "denied",
+         "charter_review": {"at": at}}  # fmt: skip
+    if label:
+        r["rearm"] = {"at": rearm_at, "screen": {"label": label}}
+    return r
+
+
+def test_acceptance_reads_recent_fresh_verdicts_and_each_cohort_apart():
+    db = {f"old{i}": {"review_status": "accepted"} for i in range(60)}  # no timestamp
+    db.update(
+        {f"f{i}": _verdict(f"f{i}", i < 40, f"2026-10-11T{i:04d}") for i in range(100)}
+    )
+    db.update(
+        {
+            f"l{i}": _verdict(f"l{i}", i < 6, "2026-10-11T05", "likely")
+            for i in range(10)
+        }
+    )
+    # a re-armed paper's verdict from BEFORE the re-arm is not its cohort's
+    db["stale"] = _verdict("stale", True, "2026-10-10T01", "possible")
+    p_fresh, p_life, cohorts = B.acceptance(db)
+    assert p_life == pytest.approx(107 / 171)
+    assert p_fresh == pytest.approx(
+        (40 + p_life * B.ACCEPT_PRIOR_N) / (100 + B.ACCEPT_PRIOR_N)
+    )
+    assert cohorts["likely"] == pytest.approx((6 + p_fresh * 20) / 30)
+    assert "possible" not in cohorts, "no verdict since its re-arm: the fresh rate"
+
+
+def test_unreviewed_papers_count_at_their_own_acceptance_chance():
+    raw = _raw(ocr_papers=0, **RATIOS)
+    raw.update(unreviewed=10, unrev_tables=100, unrev_exp_tables=20.0,
+               unrev_exp_accepts=3.0, unrev_exp_lingual_chars=0.0, unrev_exp_heavy_figs=0.0)  # fmt: skip
+    f = B.future_inflow(raw, "finish_all")
+    assert f["tables"] == 20.0 and f["packs"] == 3.0, "the weighted sums, not p x raw"
+
+
+def test_review_feeds_the_stages_it_brings_work_to():
+    up = B.chain_upstream(
+        _raw(unrev_exp_heavy_figs=0.0), {"tables": 50.0, "translate": 0.0}
+    )
+    assert "reviews" in up["tables"] and "reviews" not in up["translate"]
+    assert (
+        "reviews" not in up["figures"]
+    ), "figures read before review do not wait for it"
+    assert "reviews" in B.chain_upstream(_raw(unrev_exp_heavy_figs=40.0), {})["figures"]
+    assert up["packs"] == ("ocr", "reviews", "figures", "tables", "translate")
+
+
+def test_a_slow_review_holds_its_tables_back_and_gets_the_lane():
+    opts = [B.Option("curate", "local", MUSE, 10.0, 6, "text@local"),
+            B.Option("table_triage", "local", MUSE, 100.0, 3, "vision@local")]  # fmt: skip
+    queues = {"reviews": 200.0, "tables": 300.0}
+    up = {**B.UPSTREAM, "tables": ("ocr", "reviews")}
+    bind: dict = {}
+    lanes = {("curate", "local"): 1, ("table_triage", "local"): 3}
+    t = B.finish_hours(lanes, opts, queues, items={"reviews": 1.0, "tables": 4.0},
+                       binding=bind, upstream=up)  # fmt: skip
+    assert t["reviews"] == 20.0 and t["tables"] == pytest.approx(20.0 + 4 / 300)
+    assert bind == {
+        "tables": "reviews"
+    }, "300 tables in 1 h of triage wait on 20 h of review"
+    got = B.allocate(opts, {"text@local": 9, "vision@local": 5}, queues,
+                     {"total": 9, "hosts": {"local": {"total": 9}}}, {},
+                     items={"reviews": 1.0, "tables": 4.0}, upstream=up)  # fmt: skip
+    assert got[("curate", "local")] == 6, got
+
+
+def test_curate_shares_its_lanes_between_reviews_and_packs():
+    opts = [B.Option("curate", "local", MUSE, 10.0, 6, "text@local"),
+            B.Option("repack", "box", GEMMA, 5.0, 1, "any@box")]  # fmt: skip
+    t = B.finish_hours({("curate", "local"): 2, ("repack", "box"): 1}, opts,
+                       {"reviews": 100.0, "packs": 50.0})  # fmt: skip
+    assert t["reviews"] == 5.0 and t["packs"] == pytest.approx(150 / 25)
+
+
+def test_idle_lanes_are_lent_within_their_host_and_seat_pool():
+    opts = [B.Option("translate", "local", MUSE, 100.0, 5, "text@local"),
+            B.Option("curate", "local", MUSE, 10.0, 6, "text@local"),
+            B.Option("table_triage", "local", MUSE, 20.0, 3, "vision@local"),
+            B.Option("figtext", "local", MUSE, 90.0, 4, "vision@local"),
+            B.Option("figtext", "mac", MAC, 60.0, 1, "vision@mac")]  # fmt: skip
+    lanes = {("translate", "local"): 4, ("curate", "local"): 3,
+             ("table_triage", "local"): 3, ("figtext", "local"): 2}  # fmt: skip
+    backlog = {
+        "translate": 120.0,
+        "reviews": 700.0,
+        "packs": 5.0,
+        "tables": 0.0,
+        "figures": 2000.0,
+    }
+    out, loans = B.lend_idle_lanes(lanes, opts, backlog, 0.75)
+    # translate keeps 2 (120 chars need 1.6 lanes over 45 min); 2 go to curate
+    assert out[("translate", "local")] == 2 and out[("curate", "local")] == 5
+    # triage owes nothing: it keeps ONE lane for arrivals, two read figures
+    assert out[("table_triage", "local")] == 1 and out[("figtext", "local")] == 4
+    assert ("figtext", "mac") not in out, "never across hosts"
+    assert sum(out.values()) == sum(lanes.values())
+    assert {(x.lender, x.borrower, x.n) for x in loans} == {
+        (("translate", "local"), ("curate", "local"), 2),
+        (("table_triage", "local"), ("figtext", "local"), 2)}  # fmt: skip
+    frozen_out, frozen_loans = B.lend_idle_lanes(
+        lanes, opts, backlog, 0.75, frozen={("curate", "local")}
+    )
+    assert frozen_out[("curate", "local")] == 3 and all(
+        x.borrower != ("curate", "local") for x in frozen_loans
+    ), "a pair inside the dwell neither lends nor borrows"
+    assert B.undo_loans(out, loans)[0] == lanes
+    assert B.undo_loans({("translate", "local"): 2}, loans)[1] == [], "undone by hand"
+
+
+def _lending_case():
+    f = _fleet(box=PADDLE, lanes={"translate": {"local": 4}, "curate": {"local": 3},
+                                  "figtext": {"local": 2}, "table_triage": {"local": 3},
+                                  "ocr": {"box": 2}})  # fmt: skip
+    raw = _raw(
+        reviews=600, translate_chars=50_000, figures_all=3000, ocr_papers=60, **RATIOS
+    )
+    raw.update(unreviewed=600, reviews_waiting=0, unrev_exp_accepts=300.0,
+               unrev_exp_tables=4000.0, unrev_exp_lingual_chars=20_000_000.0,
+               unrev_exp_heavy_figs=0.0)  # fmt: skip
+    return f, raw
+
+
+def test_lent_lanes_count_at_their_lender_and_the_loans_hold_steady():
+    f, raw = _lending_case()
+    row = _decide(f, raw)
+    assert row["loans"] and row["actions"], row["decision"]
+    assert row["estimator"] == B.ESTIMATOR
+    assigned = row["assigned"]
+    assert assigned.get("curate@local", 0) > row["best"]["lanes"].get("curate@local", 0)
+    f2 = B.apply_actions(f, row["actions"])
+    row2 = _decide(f2, raw, loans=row["loans"])
+    assert row2["actions"] == [], row2["decision"]
+    assert row2["loans"] == row["loans"]
+    assert row2["current"]["lanes_long_run"] == row["best"]["lanes"]
+    assert (
+        row2["current"]["makespan_h"] == row["best"]["makespan_h"]
+    ), "the projection (and the runway discovery reads) is the long-run lanes'"
+    # the predicted translation arrives: translate's loans come back
+    raw3 = dict(raw, translate_chars=6_000_000)
+    row3 = _decide(f2, raw3, loans=row2["loans"])
+    assert all(x["lender"] != "translate@local" for x in row3["loans"]), row3[
+        "decision"
+    ]
+    assert (
+        row3["assigned"]["translate@local"]
+        > row2["current"]["lanes"]["translate@local"]
+    )
+
+
+def test_a_loan_inside_the_dwell_stands():
+    f, raw = _lending_case()
+    row = _decide(f, raw)
+    f2 = B.apply_actions(f, row["actions"])
+    changed = {f"{a['drain']}|{a['host']}": 1e9 - 60 for a in row["actions"]}
+    raw3 = dict(raw, translate_chars=6_000_000)
+    row3 = _decide(f2, raw3, loans=row["loans"], last_change=changed)
+    assert row3["loans"] == row["loans"] and row3["actions"] == [], row3["decision"]
+
+
+def test_the_eta_trend_compares_one_estimator_with_itself():
+    def r(at, ms, est):
+        return {"at": at, "profile": "finish_all", "estimator": est,
+                "current": {"makespan_h": ms, "makespan_backlog_h": 1.0, "finish_h": {}}}  # fmt: skip
+
+    rows = [r(1e9, 60.0, None), r(1e9 + 7200, 45.0, B.ESTIMATOR)]
+    assert "trend" not in B.eta_report(
+        rows, now=1e9 + 7200
+    ), "a new estimator is not progress"

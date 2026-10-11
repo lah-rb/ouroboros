@@ -9,8 +9,8 @@ WHAT. Every `period_s` the fleet supervisor calls `Balancer.cycle()`:
 
   1. QUEUES -- the work owed, in each drain's own unit, by the lanes' own
      predicates (measure_queues): figures, tables, source characters to
-     translate, papers (reviews + packs; curate and repack draw from the same
-     packs), OCR papers. The PROFILE picks which of it counts:
+     translate, reviews and packs (curate serves both; repack packs only), OCR
+     papers. The PROFILE picks which of it counts:
        finish_all    everything owed finishes as soon as possible;
        corpus_ready  every accepted paper translated and packed in English
                      as soon as possible (reviews and OCR count for nothing).
@@ -57,22 +57,35 @@ logger = logging.getLogger(__name__)
 
 BALANCER_LOG = ".agent/balancer.jsonl"
 BALANCER_STATE = ".agent/balancer_state.json"
+#: Which projection logic wrote a row: the ETA's trend compares like for like,
+#: so a change of estimator never reads as progress or slippage.
+ESTIMATOR = "2026-10-11 review/pack stages, calibrated acceptance"
 
-#: The drains the balancer staffs, and the queue each draws from.
-QUEUE_OF = {
-    "figtext": "figures",
-    "table_triage": "tables",
-    "translate": "translate",
-    "curate": "papers",
-    "repack": "papers",
-    "ocr": "ocr",
+#: The drains the balancer staffs, and the queues each serves. REVIEWS AND
+#: PACKS ARE TWO STAGES (operator, 2026-10-11): a paper's tables, translation
+#: and post-review figure reads exist only once its review accepts it, so
+#: review sits UPSTREAM of them and packs downstream of everything. Under one
+#: "papers" queue review was the last stage, never credited for feeding the
+#: rest: curate held 3 lanes over 755 waiting reviews while table triage and
+#: translation idled on work predicted from those very reviews. A curate lane
+#: serves both (its capacity is shared, see finish_hours); repack only packs.
+QUEUES_OF: dict[str, tuple[str, ...]] = {
+    "figtext": ("figures",),
+    "table_triage": ("tables",),
+    "translate": ("translate",),
+    "curate": ("reviews", "packs"),
+    "repack": ("packs",),
+    "ocr": ("ocr",),
 }
-BALANCED = tuple(QUEUE_OF)
+#: Each drain's first queue (the single-queue view: min_batch, the rate table).
+QUEUE_OF = {d: qs[0] for d, qs in QUEUES_OF.items()}
+BALANCED = tuple(QUEUES_OF)
 UNITS = {
     "figures": "figures",
     "tables": "tables",
     "translate": "source chars",
-    "papers": "papers",
+    "reviews": "papers",
+    "packs": "papers",
     "ocr": "papers",
 }
 
@@ -86,7 +99,8 @@ PROFILES: dict[str, dict] = {
             "figures": "figures_all",
             "tables": "tables",
             "translate": "translate_chars",
-            "papers": "papers_all",
+            "reviews": "reviews",
+            "packs": "packs",
             "ocr": "ocr_papers",
         },
     },
@@ -97,7 +111,7 @@ PROFILES: dict[str, dict] = {
             "figures": "figures_accepted",
             "tables": "tables",
             "translate": "translate_chars",
-            "papers": "packs",
+            "packs": "packs",
         },
     },
 }
@@ -141,6 +155,10 @@ DEFAULTS = {
     # two papers and the box idled on paddle). With nothing else owed the
     # hold lifts, so the last papers are never stranded.
     "min_batch": {"ocr": 50},
+    # LENDING (operator, 2026-10-11): lanes the plan holds for PREDICTED work
+    # go to work that exists now until the prediction arrives (lend_idle_lanes).
+    "lend": True,
+    "lend_horizon_s": 2700,
 }
 SETTINGS_NUMERIC = (
     "period_s",
@@ -149,6 +167,7 @@ SETTINGS_NUMERIC = (
     "min_gain_h",
     "min_gain_frac",
     "swap_cost_h",
+    "lend_horizon_s",
 )
 
 
@@ -176,6 +195,8 @@ def validate_balancer(block, hosts: dict) -> list[str]:
             errs.append(f"balancer.{k} must be a number >= 0")
     if not isinstance(block.get("enabled", False), bool):
         errs.append("balancer.enabled must be true or false")
+    if not isinstance(block.get("lend", True), bool):
+        errs.append("balancer.lend must be true or false")
     mb = block.get("min_batch", DEFAULTS["min_batch"])
     if not isinstance(mb, dict):
         errs.append("balancer.min_batch must be a mapping of drain -> batch")
@@ -270,6 +291,69 @@ class RateBook:
 
 # ── queues ─────────────────────────────────────────────────────────────
 
+#: ACCEPTANCE, CALIBRATED (operator, 2026-10-11). Every prediction scales with
+#: the chance a paper not reviewed yet is accepted. The lifetime ratio said
+#: 0.61 while the charter-era verdicts ran 0.43-0.47 -- and re-arming 326
+#: denials RAISED it (their denials left the count) just as the least likely
+#: papers entered the pool. So: the most recent ACCEPT_WINDOW timestamped
+#: verdicts of FRESH papers, with the lifetime ratio as a prior worth
+#: ACCEPT_PRIOR_N verdicts; a re-armed cohort (rearm.screen.label) by its own
+#: verdicts since the re-arm, with the fresh rate as a prior worth
+#: COHORT_PRIOR_N. Each unreviewed paper's work is weighted by its own rate.
+ACCEPT_WINDOW = 200
+ACCEPT_PRIOR_N = 50
+COHORT_PRIOR_N = 20
+
+
+def _verdict_at(rec: dict) -> str:
+    return str(
+        (rec.get("charter_review") or {}).get("at") or rec.get("reviewed_at") or ""
+    )
+
+
+def _cohort(rec: dict) -> str:
+    """A re-armed paper's screen label ('likely', 'possible'), else ''."""
+    rearm = rec.get("rearm")
+    if not isinstance(rearm, dict):
+        return ""
+    return str((rearm.get("screen") or {}).get("label") or "re-armed")
+
+
+def acceptance(db: dict) -> tuple[float, float, dict[str, float]]:
+    """(fresh rate, lifetime rate, {cohort: rate}) -- see ACCEPT_WINDOW. Pure."""
+    n_acc = n_den = 0
+    fresh: list[tuple[str, bool]] = []
+    cohorts: dict[str, list[int]] = {}
+    for r in db.values():
+        if r.get("record_kind") == "supplement" or r.get("duplicate_of"):
+            continue
+        st = r.get("review_status")
+        if st not in ("accepted", "denied"):
+            continue
+        ok = st == "accepted"
+        n_acc += ok
+        n_den += not ok
+        at = _verdict_at(r)
+        if not at:
+            continue
+        label = _cohort(r)
+        if label and at >= str((r.get("rearm") or {}).get("at") or ""):
+            c = cohorts.setdefault(label, [0, 0])
+            c[0] += ok
+            c[1] += 1
+        elif not label:
+            fresh.append((at, ok))
+    p_life = n_acc / (n_acc + n_den) if n_acc + n_den else 0.5
+    window = sorted(fresh)[-ACCEPT_WINDOW:]
+    p_fresh = (sum(ok for _, ok in window) + p_life * ACCEPT_PRIOR_N) / (
+        len(window) + ACCEPT_PRIOR_N
+    )
+    rates = {
+        label: (a + p_fresh * COHORT_PRIOR_N) / (n + COHORT_PRIOR_N)
+        for label, (a, n) in cohorts.items()
+    }
+    return p_fresh, p_life, rates
+
 
 async def measure_queues(effects) -> dict[str, float]:
     """The work owed, by the lanes' own predicates. Every profile reads a
@@ -306,10 +390,16 @@ async def measure_queues(effects) -> dict[str, float]:
             "unrev_heavy_figs",
             "unrev_tables",
             "unrev_lingual_chars",
+            # ...each paper weighted by ITS chance of acceptance (acceptance())
+            "unrev_exp_accepts",
+            "unrev_exp_heavy_figs",
+            "unrev_exp_tables",
+            "unrev_exp_lingual_chars",
         )
     }
     heavy_min = ca._figs_after_review_min()
-    n_acc = n_den = 0
+    p_acc, p_life, p_cohort = acceptance(db)
+    n_acc = 0
     figs_new: list[float] = []  # figure reads a newly extracted paper brings
     ling_sizes: list[int] = []
     tables_acc: list[int] = []
@@ -401,30 +491,36 @@ async def measure_queues(effects) -> dict[str, float]:
             if r.get("table_triage_status") in ("done", "no_tables", "skipped"):
                 side = await load_sidecar(effects, key)
                 tables_acc.append(len(side.get("tables") or []))
-        elif status == "denied":
-            n_den += 1
         if r.get("extraction_status") in ca._EXTRACTION_USABLE:
             f = int(r.get("figure_count") or 0)
             figs_new.append(
                 float(f) if f < heavy_min else -float(f)
             )  # heavy: after review
             if not status:
+                pi = p_cohort.get(_cohort(r), p_acc) if _cohort(r) else p_acc
                 q["unreviewed"] += 1
+                q["unrev_exp_accepts"] += pi
                 if not ca._curation_pending(r):
                     q["reviews_waiting"] += 1  # its figures are read first
                 if f >= heavy_min and not ca._figtext_ready(r):
                     q["unrev_heavy_figs"] += f
+                    q["unrev_exp_heavy_figs"] += pi * f
                 md = _read(str(r.get("md_path") or ""))
                 q["unrev_tables"] += md.count("<table")
+                q["unrev_exp_tables"] += pi * md.count("<table")
                 if r.get("extraction_status") == "extract_lingual" and not r.get(
                     "translated"
                 ):
                     q["unrev_lingual_chars"] += len(md)
+                    q["unrev_exp_lingual_chars"] += pi * len(md)
     q["papers_all"] = q["reviews"] + q["packs"]
     # CONVERSION RATIOS, measured on the corpus itself (every cycle: they move
-    # slowly, and a batch from a new field moves them)
-    p_acc = n_acc / (n_acc + n_den) if n_acc + n_den else 0.5
+    # slowly, and a batch from a new field moves them). r_p_acc is the FRESH
+    # rate (acceptance()); the lifetime ratio and each cohort's are reported.
     q["r_p_acc"] = p_acc
+    q["r_p_acc_lifetime"] = p_life
+    for label, rate in sorted(p_cohort.items()):
+        q[f"r_p_acc_{label.replace('-', '_')}"] = rate
     q["r_figs_per_new"] = (
         sum(f if f >= 0 else p_acc * -f for f in figs_new) / len(figs_new)
         if figs_new
@@ -442,23 +538,32 @@ def future_inflow(raw: dict, profile: str) -> dict[str, float]:
     conversion ratios. A paper waiting for OCR is one OCR paper to the
     queues, but brings on average a review, its figure reads, and (if
     accepted) tables, translation and a pack: ~1 lane-hour behind ~10
-    minutes of OCR (measured 2026-10-08). Profiles without intake: {}."""
+    minutes of OCR (measured 2026-10-08). Unreviewed papers count at their
+    own acceptance chance (the unrev_exp_* sums; a row without them falls
+    back to the flat rate). Profiles without intake: {}."""
     if not PROFILES[profile].get("intake"):
         return {}
     p = float(raw.get("r_p_acc") or 0.0)
     ocr = float(raw.get("ocr_papers") or 0.0)
-    unrev = float(raw.get("unreviewed") or 0.0)
     ling = float(raw.get("r_p_ling") or 0.0) * float(raw.get("r_chars_per_ling") or 0.0)
+
+    def unrev(exp: str, flat: str) -> float:
+        if exp in raw:
+            return float(raw.get(exp) or 0.0)
+        return p * float(raw.get(flat) or 0.0)
+
     out = {
         "figures": ocr * float(raw.get("r_figs_per_new") or 0.0)
-        + p * float(raw.get("unrev_heavy_figs") or 0.0),
+        + unrev("unrev_exp_heavy_figs", "unrev_heavy_figs"),
         "tables": ocr * p * float(raw.get("r_tables_per_acc") or 0.0)
-        + p * float(raw.get("unrev_tables") or 0.0),
-        "translate": ocr * p * ling + p * float(raw.get("unrev_lingual_chars") or 0.0),
-        # OCR'd papers: a review and (if accepted) a pack; unreviewed papers
-        # whose figures come first: the review not yet counted; every
-        # unreviewed paper: its pack if accepted
-        "papers": ocr * (1 + p) + float(raw.get("reviews_waiting") or 0.0) + p * unrev,
+        + unrev("unrev_exp_tables", "unrev_tables"),
+        "translate": ocr * p * ling
+        + unrev("unrev_exp_lingual_chars", "unrev_lingual_chars"),
+        # every OCR'd paper is a review; an unreviewed paper whose figures come
+        # first is a review not in the backlog yet
+        "reviews": ocr + float(raw.get("reviews_waiting") or 0.0),
+        # every paper not through review: its pack, if accepted
+        "packs": ocr * p + unrev("unrev_exp_accepts", "unreviewed"),
     }
     return {q: v for q, v in out.items() if q in PROFILES[profile]["queues"]}
 
@@ -466,23 +571,47 @@ def future_inflow(raw: dict, profile: str) -> dict[str, float]:
 #: STAGE ORDER: a queue cannot empty before the queues that feed it -- the
 #: last item from upstream still has to pass through it.
 UPSTREAM = {
+    "reviews": ("ocr",),
     "figures": ("ocr",),
     "tables": ("ocr",),
     "translate": ("ocr",),
-    "papers": ("ocr", "figures", "tables", "translate"),
+    "packs": ("ocr", "reviews", "figures", "tables", "translate"),
 }
-CHAIN_ORDER = ("ocr", "figures", "tables", "translate", "papers")
+#: Fed by REVIEW once papers not reviewed yet will bring them work: the last
+#: accepted paper's tables, translation and (figure-heavy) figure reads exist
+#: only after its review (chain_upstream). Figures read BEFORE review are not
+#: modelled as gating it -- that would make the two stages a cycle.
+REVIEW_FED = ("figures", "tables", "translate")
+CHAIN_ORDER = ("ocr", "reviews", "figures", "tables", "translate", "packs")
 
 
 def chain_items(raw: dict) -> dict[str, float]:
     """One upstream item's work in each downstream queue: the tail it adds
     after its upstream stage finishes."""
     return {
+        "reviews": 1.0,
         "figures": float(raw.get("r_figs_per_new") or 0.0),
         "tables": float(raw.get("r_tables_per_acc") or 0.0),
         "translate": float(raw.get("r_chars_per_ling") or 0.0),
-        "papers": 1.0,
+        "packs": 1.0,
     }
+
+
+def chain_upstream(raw: dict, future: dict) -> dict[str, tuple[str, ...]]:
+    """UPSTREAM plus `reviews` for every REVIEW_FED queue that papers not
+    through review will bring work to (post-review figure reads only: the
+    figures a paper takes before its review do not wait for it)."""
+    up = {q: tuple(v) for q, v in UPSTREAM.items()}
+    fed = {
+        "figures": float(raw.get("unrev_exp_heavy_figs", raw.get("unrev_heavy_figs"))
+                         or 0.0),
+        "tables": float(future.get("tables") or 0.0),
+        "translate": float(future.get("translate") or 0.0),
+    }  # fmt: skip
+    for q in REVIEW_FED:
+        if fed.get(q, 0.0) > 0 and "reviews" not in up[q]:
+            up[q] = up[q] + ("reviews",)
+    return up
 
 
 def held_below_batch(cfg: dict, backlog: dict[str, float]) -> dict[str, float]:
@@ -610,13 +739,15 @@ def finish_hours(
     swap_cost_h: float = 0.0,
     items: Optional[dict] = None,
     binding: Optional[dict] = None,
+    upstream: Optional[dict] = None,
 ) -> dict:
     """Projected hours until each queue is empty under `lanes` (0: nothing
     owed; inf: owed work and no lane -- unless `deferred` says some host
     could serve it after a swap, see below). With `items` (chain_items), a
-    queue also cannot empty before the queues that feed it plus one item's
-    tail (UPSTREAM). `binding`, when given, is filled with {queue: the queue
-    holding it back} -- the solver staffs that one instead."""
+    queue also cannot empty before the queues that feed it (`upstream`,
+    default UPSTREAM) plus one item's tail. `binding`, when given, is filled
+    with {queue: the queue holding it back} -- the solver staffs that one
+    instead."""
     rate_of = {(o.drain, o.host): o.rate for o in opts}
     cap: dict[str, float] = {}
     out = {}
@@ -624,12 +755,18 @@ def finish_hours(
         cap[q] = sum(
             n * rate_of.get(k, 0.0)
             for k, n in lanes.items()
-            if n and QUEUE_OF.get(k[0]) == q
+            if n and q in QUEUES_OF.get(k[0], ())
         )
         if w <= 0:
             out[q] = 0.0
             continue
         out[q] = w / cap[q] if cap[q] > 0 else math.inf
+    # SHARED CAPACITY: a curate lane serves reviews AND packs, so the packs
+    # cannot all be done before the reviews and packs together are, at every
+    # lane that serves either (curate + repack).
+    if queues.get("packs", 0) > 0 and queues.get("reviews", 0) > 0 and cap.get("packs"):
+        both = (queues["reviews"] + queues["packs"]) / cap["packs"]
+        out["packs"] = max(out["packs"], both)
     # A queue no lane of THIS plan serves, but a permitted model could after
     # a swap, finishes LATER -- after the served work, a swap, and its own
     # work at the best capacity on offer -- never "never": one OCR paper
@@ -640,7 +777,7 @@ def finish_hours(
     # without lanes stays "never" -- that is an assignment to make now, and
     # crediting it as deferred made doing nothing look nearly optimal.
     if deferred:
-        here = {QUEUE_OF[o.drain] for o in opts if o.rate > 0}
+        here = {q for o in opts if o.rate > 0 for q in QUEUES_OF[o.drain]}
         served = {q: t for q, t in out.items() if math.isfinite(t) and t > 0}
         base_q = max(served, key=served.get) if served else ""
         base = served.get(base_q, 0.0)
@@ -655,11 +792,12 @@ def finish_hours(
     # STAGE ORDER (intake accounting, 2026-10-08): a queue cannot empty
     # before its upstream does, plus the tail of the last item through it.
     if items:
+        ups = UPSTREAM if upstream is None else upstream
         for q in CHAIN_ORDER:
             if q not in out or out[q] <= 0 or math.isinf(out[q]):
                 continue
             tail = items.get(q, 0.0) / cap[q] if cap.get(q) else 0.0
-            for u in UPSTREAM.get(q, ()):
+            for u in ups.get(q, ()):
                 tu = out.get(u, 0.0)
                 if tu > 0 and math.isfinite(tu) and tu + tail > out[q]:
                     out[q] = tu + tail
@@ -678,6 +816,7 @@ def allocate(
     swap_cost_h: float = 0.0,
     items: Optional[dict] = None,
     backlog: Optional[dict] = None,
+    upstream: Optional[dict] = None,
 ) -> dict[tuple[str, str], int]:
     """Greedy minimax: staff the queue projected to finish LAST on its
     fastest option that fits every limit, until that queue can take no lane.
@@ -715,10 +854,12 @@ def allocate(
 
     # only queues this plan's models can staff: a queue that needs another
     # model is the deferral's business, and must not end the loop for all
-    here = {QUEUE_OF[o.drain] for o in opts if o.rate > 0}
+    here = {q for o in opts if o.rate > 0 for q in QUEUES_OF[o.drain]}
     while True:
         bind: dict[str, str] = {}
-        t = finish_hours(lanes, opts, queues, deferred, swap_cost_h, items, bind)
+        t = finish_hours(
+            lanes, opts, queues, deferred, swap_cost_h, items, bind, upstream
+        )
         order = sorted((q for q in t if t[q] > 0), key=lambda q: -t[q])
         order = [q for q in order if q in here or q in bind]
         if not order:
@@ -733,7 +874,7 @@ def allocate(
             top = nxt
         if top not in here:
             break  # held back by work no lane of this plan can take
-        cands = [o for o in opts if QUEUE_OF[o.drain] == top and fits(o)]
+        cands = [o for o in opts if top in QUEUES_OF[o.drain] and fits(o)]
         if not cands:
             break  # the last queue cannot be sped up: the makespan is set
         o = max(cands, key=lambda o: o.rate)
@@ -743,7 +884,16 @@ def allocate(
         if o.group:
             group_used[o.group] += 1
     lanes = _rebalance(
-        lanes, opts, groups, queues, limits, fixed, deferred, swap_cost_h, items
+        lanes,
+        opts,
+        groups,
+        queues,
+        limits,
+        fixed,
+        deferred,
+        swap_cost_h,
+        items,
+        upstream=upstream,
     )
     host_total = {}
     for (d, h), n in lanes.items():
@@ -759,10 +909,14 @@ def allocate(
     now_work = backlog if backlog is not None else queues
     while True:
         t = finish_hours(lanes, opts, {q: w for q, w in now_work.items() if w > 0})
-        cands = [o for o in opts if fits(o) and t.get(QUEUE_OF[o.drain], 0) > 0]
+
+        def left(o: Option) -> float:
+            return max(t.get(q, 0.0) for q in QUEUES_OF[o.drain])
+
+        cands = [o for o in opts if fits(o) and left(o) > 0]
         if not cands:
             break
-        o = max(cands, key=lambda o: (t[QUEUE_OF[o.drain]], o.rate))
+        o = max(cands, key=lambda o: (left(o), o.rate))
         lanes[(o.drain, o.host)] += 1
         host_total[o.host] = host_total.get(o.host, 0) + 1
         total += 1
@@ -806,6 +960,7 @@ def _rebalance(
     swap_cost_h,
     items,
     rounds: int = 60,
+    upstream: Optional[dict] = None,
 ) -> dict:
     """MOVE single lanes between options while that shortens the projected
     makespan, within every limit. The greedy never takes a lane back: in the
@@ -814,7 +969,9 @@ def _rebalance(
     lanes = dict(lanes)
     keys = [(o.drain, o.host) for o in opts]
     for _ in range(rounds):
-        t = finish_hours(lanes, opts, queues, deferred, swap_cost_h, items)
+        t = finish_hours(
+            lanes, opts, queues, deferred, swap_cost_h, items, upstream=upstream
+        )
         ms = max(t.values()) if t else 0.0
         if ms <= 0 or math.isinf(ms):
             break
@@ -830,7 +987,9 @@ def _rebalance(
                 trial[b] = trial.get(b, 0) + 1
                 if not _feasible(trial, opts, groups, limits):
                     continue
-                t2 = finish_hours(trial, opts, queues, deferred, swap_cost_h, items)
+                t2 = finish_hours(
+                    trial, opts, queues, deferred, swap_cost_h, items, upstream=upstream
+                )
                 ms2 = max(t2.values()) if t2 else 0.0
                 if ms2 < ms - 1e-6 and (best is None or ms2 < best[0]):
                     best = (ms2, trial)
@@ -853,6 +1012,7 @@ def plan_for(
     swap_cost_h: float = 0.0,
     items: Optional[dict] = None,
     backlog: Optional[dict] = None,
+    upstream: Optional[dict] = None,
 ) -> Plan:
     opts, groups = options_for(fleet, models, limits, rates, disabled, now)
     live = {(o.drain, o.host) for o in opts}
@@ -866,10 +1026,153 @@ def plan_for(
         swap_cost_h,
         items,
         backlog,
+        upstream,
     )
-    t = finish_hours(lanes, opts, queues, deferred, swap_cost_h, items)
+    t = finish_hours(
+        lanes, opts, queues, deferred, swap_cost_h, items, upstream=upstream
+    )
     ms = max(t.values()) if t else 0.0
     return Plan(dict(models), lanes, t, ms)
+
+
+# ── lending: predicted work does not hold seats (operator, 2026-10-11) ──
+#
+# The plan sizes every queue for its TOTAL work, predicted included, which is
+# right for the projection and wrong for the seats: work predicted from papers
+# not reviewed yet cannot be done before their reviews deliver it. Live
+# (2026-10-11 13:15Z) the plan held 4 translate lanes for 22 M predicted chars
+# with 86 k owed, and 4 table-triage lanes for 4,950 predicted tables with 4
+# owed -- idle seats -- while 755 reviews waited for curate's 3. A LOAN moves
+# such a lane to a drain on the same host and seat pool whose work exists now;
+# the projection counts it at its lender (undo_loans), so the ETA, the
+# runway discovery reads, and the plan are those of the long-run lanes. Loans
+# are recomputed every cycle from the backlog alone -- no prediction -- and
+# come back as the predicted work arrives. Each lane change still takes the
+# dwell, so loans neither thrash nor strand arrivals for long.
+
+
+@dataclass(frozen=True)
+class Loan:
+    lender: tuple[str, str]  # (drain, host)
+    borrower: tuple[str, str]
+    n: int
+
+
+def loans_state(loans: list[Loan]) -> list[dict]:
+    return [
+        {"lender": f"{a[0]}@{a[1]}", "borrower": f"{b[0]}@{b[1]}", "n": n}
+        for a, b, n in ((x.lender, x.borrower, x.n) for x in loans)
+    ]
+
+
+def loans_from_state(rows) -> list[Loan]:
+    out = []
+    for r in rows or []:
+        try:
+            a = tuple(str(r["lender"]).split("@", 1))
+            b = tuple(str(r["borrower"]).split("@", 1))
+            n = int(r["n"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if len(a) == 2 and len(b) == 2 and n > 0:
+            out.append(Loan(a, b, n))  # type: ignore[arg-type]
+    return out
+
+
+def undo_loans(lanes: dict, loans: list[Loan]) -> tuple[dict, list[Loan]]:
+    """The long-run lanes behind `lanes` (each loan back at its lender), and
+    the loans the lanes still show. A loan someone undid by hand is dropped."""
+    out = dict(lanes)
+    kept = []
+    for x in loans:
+        if out.get(x.borrower, 0) >= x.n:
+            out[x.borrower] -= x.n
+            out[x.lender] = out.get(x.lender, 0) + x.n
+            kept.append(x)
+    return {k: n for k, n in out.items() if n}, kept
+
+
+def apply_loans(lanes: dict, loans: list[Loan]) -> dict:
+    out = dict(lanes)
+    for x in loans:
+        out[x.lender] = out.get(x.lender, 0) - x.n
+        out[x.borrower] = out.get(x.borrower, 0) + x.n
+    return {k: n for k, n in out.items() if n > 0}
+
+
+def lend_idle_lanes(
+    lanes: dict,
+    opts: list[Option],
+    backlog: dict[str, float],
+    horizon_h: float,
+    frozen: set = frozenset(),
+) -> tuple[dict, list[Loan]]:
+    """Lend lanes the backlog cannot keep busy for `horizon_h` to drains on
+    the same host and seat pool with more work NOW than their lanes finish
+    in that time. Every drain the plan staffs keeps at least one lane (for
+    arrivals); `frozen` pairs (inside the dwell) neither lend nor borrow.
+    Pure: (lanes after the loans, the loans)."""
+    by_key = {(o.drain, o.host): o for o in opts}
+    out = dict(lanes)
+
+    def work(d: str) -> float:
+        return sum(float(backlog.get(q, 0.0)) for q in QUEUES_OF.get(d, ()))
+
+    def capacity(d: str) -> float:
+        return sum(
+            n * by_key[k].rate for k, n in out.items() if k[0] == d and k in by_key
+        )
+
+    # surplus per pair: the drain's lanes, fastest first, until they finish its
+    # backlog within the horizon (at least one)
+    surplus: dict[tuple[str, str], int] = {}
+    for d in {k[0] for k, n in lanes.items() if n}:
+        mine = sorted(
+            (k for k, n in lanes.items() if k[0] == d and n and k in by_key),
+            key=lambda k: -by_key[k].rate,
+        )
+        w, done, kept = work(d), 0.0, 0
+        for k in mine:
+            for _ in range(lanes[k]):
+                if kept >= 1 and done >= w:
+                    surplus[k] = surplus.get(k, 0) + 1
+                else:
+                    kept += 1
+                    done += by_key[k].rate * horizon_h
+    loans: dict[tuple, int] = {}
+    # slowest lenders first: the fastest lanes stay on their own queue
+    for k in sorted(surplus, key=lambda k: by_key[k].rate):
+        if k in frozen:
+            continue
+        lender = by_key[k]
+        for _ in range(surplus[k]):
+            cands = [
+                o
+                for o in opts
+                if o.host == lender.host
+                and o.group == lender.group
+                and o.drain != lender.drain
+                and (o.drain, o.host) not in frozen
+                and out.get((o.drain, o.host), 0) < o.cap
+                and o.rate > 0
+                and work(o.drain) > capacity(o.drain) * horizon_h
+            ]
+            if not cands:
+                break
+
+            def unmet_h(o: Option) -> float:
+                c = capacity(o.drain)
+                return work(o.drain) / c if c > 0 else math.inf
+
+            b = max(cands, key=lambda o: (unmet_h(o), o.rate))
+            bk = (b.drain, b.host)
+            out[k] -= 1
+            out[bk] = out.get(bk, 0) + 1
+            loans[(k, bk)] = loans.get((k, bk), 0) + 1
+    return (
+        {k: n for k, n in out.items() if n > 0},
+        [Loan(a, b, n) for (a, b), n in sorted(loans.items())],
+    )
 
 
 def current_lanes(fleet: dict) -> dict[tuple[str, str], int]:
@@ -950,6 +1253,7 @@ def best_plan(
     deferred: Optional[dict] = None,
     items: Optional[dict] = None,
     backlog: Optional[dict] = None,
+    upstream: Optional[dict] = None,
 ) -> tuple[Plan, list[Plan]]:
     """The best plan over every model choice, and every candidate."""
     base = {
@@ -972,6 +1276,7 @@ def best_plan(
             swap_cost_h,
             items,
             backlog,
+            upstream,
         )
         p.swaps = sorted(h for h in models if models[h] != base.get(h))
         p.score_h = p.makespan_h + swap_cost_h * len(p.swaps)
@@ -983,7 +1288,9 @@ def best_plan(
 def _idle_hosts(fleet, models, limits, rates, queues, disabled, now) -> set[str]:
     """Hosts whose current model serves only queues with nothing owed."""
     opts, _ = options_for(fleet, models, limits, rates, disabled, now)
-    busy = {o.host for o in opts if queues.get(QUEUE_OF[o.drain], 0) > 0}
+    busy = {
+        o.host for o in opts if any(queues.get(q, 0) > 0 for q in QUEUES_OF[o.drain])
+    }
     return {h for h in models if h not in busy}
 
 
@@ -997,7 +1304,8 @@ def _best_capacity(fleet, limits, rates, disabled, swappable, now) -> dict[str, 
         cap: dict[str, float] = {}
         for o in opts:
             n = min(o.cap, groups.get(o.group, o.cap)) if o.group else o.cap
-            cap[QUEUE_OF[o.drain]] = cap.get(QUEUE_OF[o.drain], 0.0) + n * o.rate
+            for q in QUEUES_OF[o.drain]:
+                cap[q] = cap.get(q, 0.0) + n * o.rate
         for q, c in cap.items():
             best[q] = max(best.get(q, 0.0), c)
     return best
@@ -1066,13 +1374,17 @@ def decide(
     now=None,
     burst: Optional[list] = None,
     intake: bool = True,
+    loans=None,
 ) -> dict:
     """One cycle's decision (pure): {decision, actions, current, best, ...}.
 
     INTAKE (2026-10-08): the plan works on the TOTAL work -- the backlog plus
     what papers not yet reviewed will bring (future_inflow) -- in stage order
-    (chain_items / UPSTREAM); the row reports both projections. A `burst` (a
-    queue that jumped since the last cycle) lifts the swap dwell once."""
+    (chain_items / chain_upstream); the row reports both projections. A
+    `burst` (a queue that jumped since the last cycle) lifts the swap dwell
+    once. LOANS (2026-10-11): `loans` are the previous cycle's; the plan and
+    the projection see the lanes with every loan back at its lender, and the
+    lanes ASSIGNED lend what the backlog cannot use (lend_idle_lanes)."""
     now = time.time() if now is None else now
     cfg = settings(fleet)
     limits = cfg.get("limits") or {}
@@ -1082,12 +1394,22 @@ def decide(
     backlog = {q: (0.0 if q in held else w) for q, w in backlog.items()}
     queues = {q: w + future.get(q, 0.0) for q, w in backlog.items()}
     items = chain_items(raw_queues) if intake else None
-    cur = current_lanes(fleet)
-    fixed = {
-        k: n
-        for k, n in cur.items()
+    upstream = chain_upstream(raw_queues, future) if intake else None
+    observed = current_lanes(fleet)
+    prior = [x for x in (loans or []) if isinstance(x, Loan)] + loans_from_state(
+        [x for x in (loans or []) if isinstance(x, dict)]
+    )
+    cur, prior = undo_loans(observed, prior)  # the long-run lanes running now
+    frozen = {
+        k
+        for k in set(observed) | set(cur)
         if now - float(last_change.get(f"{k[0]}|{k[1]}", 0)) < cfg["dwell_s"]
     }
+    # a loan touching a pair inside the dwell stands as it is, both its pairs
+    carried = [x for x in prior if x.lender in frozen or x.borrower in frozen]
+    for x in carried:
+        frozen |= {x.lender, x.borrower}
+    fixed = {k: cur[k] for k in frozen if cur.get(k)}
     models_now = {
         h: str(v.get("model") or "")
         for h, v in (fleet.get("hosts") or {}).items()
@@ -1109,9 +1431,10 @@ def decide(
     queues = {q: w for q, w in queues.items() if deferred.get(q)}
     backlog = {q: w for q, w in backlog.items() if q in queues}
     opts, _ = options_for(fleet, models_now, limits, rates, disabled, now)
-    cur_t = finish_hours(cur, opts, queues, deferred, cfg["swap_cost_h"], items)
+    sc = cfg["swap_cost_h"]
+    cur_t = finish_hours(cur, opts, queues, deferred, sc, items, upstream=upstream)
     cur_ms = max(cur_t.values()) if cur_t else 0.0
-    cur_b = finish_hours(cur, opts, backlog, deferred, cfg["swap_cost_h"], items)
+    cur_b = finish_hours(cur, opts, backlog, deferred, sc, items, upstream=upstream)
     best, cands = best_plan(
         fleet,
         limits,
@@ -1120,17 +1443,18 @@ def decide(
         disabled,
         fixed,
         may_swap,
-        cfg["swap_cost_h"],
+        sc,
         now,
         deferred,
         items,
         backlog,
+        upstream,
     )
     bopts, _ = options_for(fleet, best.models, limits, rates, disabled, now)
     best_b = finish_hours(
-        best.lanes, bopts, backlog, deferred, cfg["swap_cost_h"], items
+        best.lanes, bopts, backlog, deferred, sc, items, upstream=upstream
     )
-    breaches = limit_breaches(cur, fleet, limits, disabled)
+    breaches = limit_breaches(observed, fleet, limits, disabled)
     gain = cur_ms - best.score_h
     need = (
         max(cfg["min_gain_h"], cfg["min_gain_frac"] * cur_ms)
@@ -1150,8 +1474,31 @@ def decide(
             if math.isfinite(gain)
             else "hold: no plan finishes the owed work"
         )
-    acts = actions_for(best, fleet, fixed) if why.startswith("act") else []
-    if why.startswith("act") and not acts:
+    lend_on = bool(cfg.get("lend", True)) and intake
+    horizon_h = float(cfg.get("lend_horizon_s", cfg["dwell_s"])) / 3600.0
+
+    def assigned(long_run: dict, popts: list[Option]) -> tuple[dict, list[Loan]]:
+        keys = {(o.drain, o.host) for o in popts}
+        keep = [x for x in carried if x.lender in keys and x.borrower in keys]
+        lanes = apply_loans(long_run, keep)
+        if not lend_on:
+            return lanes, keep
+        lanes, fresh = lend_idle_lanes(lanes, popts, backlog, horizon_h, frozen)
+        return lanes, keep + fresh
+
+    if why.startswith("act"):
+        lanes_now, loans_now = assigned(best.lanes, bopts)
+        target = Plan(
+            best.models, lanes_now, best.finish_h, best.makespan_h, best.swaps
+        )
+    else:
+        # the long-run lanes stay; the loans still follow the work owed now
+        lanes_now, loans_now = assigned(cur, opts)
+        target = Plan(dict(models_now), lanes_now, cur_t, cur_ms)
+    acts = actions_for(target, fleet, frozen)
+    if acts and not why.startswith("act"):
+        why = "act: " + _loan_change(prior, loans_now, backlog)
+    elif why.startswith("act") and not acts:
         why = "hold: nothing to change (" + why[5:] + ")"
     if held:
         batch = {QUEUE_OF[d]: n for d, n in (cfg.get("min_batch") or {}).items()}
@@ -1166,6 +1513,7 @@ def decide(
         "decision": why,
         "actions": acts,
         "profile": cfg["profile"],
+        "estimator": ESTIMATOR,
         "queues": queues,  # the total the plan works on
         "held_below_batch": held,  # owed but under its drain's min_batch
         "backlog": backlog,  # owed now
@@ -1175,7 +1523,9 @@ def decide(
         },
         "burst": list(burst or []),
         "current": {
-            "lanes": _keyed(cur),
+            # what runs (loans included); the projection is the long-run lanes'
+            "lanes": _keyed(observed),
+            "lanes_long_run": _keyed(cur),
             "finish_h": _fin(cur_t),
             "makespan_h": _f(cur_ms),
             "makespan_backlog_h": _f(max(cur_b.values()) if cur_b else 0.0),
@@ -1188,7 +1538,9 @@ def decide(
             "makespan_h": _f(best.makespan_h),
             "makespan_backlog_h": _f(max(best_b.values()) if best_b else 0.0),
         },
-        "held": sorted(f"{d}@{h}" for d, h in fixed),
+        "assigned": _keyed(target.lanes),  # what the fleet holds after the actions
+        "loans": loans_state(loans_now),
+        "held": sorted(f"{d}@{h}" for d, h in frozen),
         "unservable": unservable,
         "idle_hosts": sorted(idle),
         "candidates": [
@@ -1199,6 +1551,37 @@ def decide(
             for p in cands[:4]
         ],
     }
+
+
+def _loan_change(before: list[Loan], after: list[Loan], backlog: dict) -> str:
+    """What the loans did this cycle, for the decision line."""
+
+    def agg(xs):
+        out: dict = {}
+        for x in xs:
+            out[(x.lender, x.borrower)] = out.get((x.lender, x.borrower), 0) + x.n
+        return out
+
+    a, b = agg(before), agg(after)
+    lent, back = [], []
+    for k in sorted(set(a) | set(b)):
+        d = b.get(k, 0) - a.get(k, 0)
+        src, dst = k
+        owed = sum(float(backlog.get(q, 0.0)) for q in QUEUES_OF.get(src[0], ()))
+        unit = UNITS.get(QUEUE_OF.get(src[0], ""), "")
+        if d > 0:
+            lent.append(
+                f"{src[0]}@{src[1]} -> {dst[0]}@{dst[1]} x{d} "
+                f"({src[0]} owes {owed:,.0f} {unit} now)"
+            )
+        elif d < 0:
+            back.append(f"{dst[0]}@{dst[1]} -> {src[0]}@{src[1]} x{-d}")
+    parts = []
+    if lent:
+        parts.append("lend idle lanes to work owed now: " + "; ".join(lent))
+    if back:
+        parts.append("return lent lanes: " + "; ".join(back))
+    return " | ".join(parts) or "loans follow the work owed now"
 
 
 def _f(x: float):
@@ -1233,6 +1616,7 @@ class Balancer:
         self._seen_models: dict[str, str] = {}
         self._last_save = 0.0
         self._last_raw: dict = {}  # the previous cycle's queues (bursts)
+        self.loans: list[dict] = []  # lanes lent to work owed now (decide)
 
     def _root(self) -> str:
         return str(getattr(self.effects, "working_directory", "") or "")
@@ -1247,6 +1631,7 @@ class Balancer:
         self.rates = RateBook(st.get("rates"))
         self.last_change = dict(st.get("last_change") or {})
         self.last_swap = dict(st.get("last_swap") or {})
+        self.loans = list(st.get("loans") or [])
 
     def _save(self) -> None:
         self._last_save = time.time()
@@ -1254,6 +1639,7 @@ class Balancer:
             "rates": self.rates.state(),
             "last_change": self.last_change,
             "last_swap": self.last_swap,
+            "loans": self.loans,
         }
         path = os.path.join(self._root(), BALANCER_STATE)
         tmp = path + ".tmp"
@@ -1365,6 +1751,7 @@ class Balancer:
             swappable=self._swappable(fleet),
             now=now,
             burst=burst,
+            loans=self.loans,
         )
         row["at"] = now
         row["rates"] = {
@@ -1377,6 +1764,8 @@ class Balancer:
         }
         row["raw_queues"] = raw
         acts = row["actions"]
+        if cfg.get("enabled"):
+            self.loans = list(row.get("loans") or [])
         if acts and cfg.get("enabled"):
             await self._act(acts, now)
             try:  # our own change is not an "outside" change next cycle
@@ -1503,6 +1892,7 @@ def eta_report(
             for q in queues
         },
         "best_plan_h": (last.get("best") or {}).get("makespan_h"),
+        "loans": list(last.get("loans") or []),
         "decision": last.get("decision"),
         "never": sorted(q for q, v in finish.items() if v is None and queues.get(q)),
     }
@@ -1515,6 +1905,7 @@ def eta_report(
         for r in rows[:-1]
         if float(last["at"]) - float(r["at"]) >= 2400
         and r.get("profile") == last.get("profile")
+        and r.get("estimator") == last.get("estimator")
         and "makespan_backlog_h" in (r.get("current") or {})
     ]
     if older and hours is not None:
@@ -1572,6 +1963,11 @@ def format_eta(rep: dict) -> list[str]:
             f"{'never' if fh is None else f'{fh:5.1f} h'}{intake}"
             + ("   <- bottleneck" if q == bn else "")
         )
+    for x in rep.get("loans") or []:
+        lines.append(
+            f"  lent: {x['lender']} -> {x['borrower']} x{x['n']} "
+            "(its queue's work is predicted, not owed yet)"
+        )
     t = rep.get("trend")
     if t:
         verdict = (
@@ -1613,6 +2009,7 @@ def explain(
     profile: str = "",
     simulate_ocr: int = 0,
     intake: bool = True,
+    loans=None,
 ) -> dict:
     """An offline decision for `tools/fleet.py balance` (no dwell, every
     catalogued remote host swappable). `simulate_ocr` lands that many PDFs
@@ -1640,6 +2037,7 @@ def explain(
         last_swap={},
         swappable=swappable,
         intake=intake,
+        loans=loans,
     )
 
 
@@ -1649,7 +2047,9 @@ __all__ = [
     "PRIORS",
     "PROFILES",
     "QUEUE_OF",
+    "QUEUES_OF",
     "RateBook",
+    "lend_idle_lanes",
     "allocate",
     "best_plan",
     "current_lanes",

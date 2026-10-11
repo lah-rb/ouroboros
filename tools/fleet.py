@@ -228,9 +228,10 @@ def balance(
         return 1
     try:
         with open(os.path.join(workdir, BALANCER_STATE)) as fh:
-            rates = RateBook(json.load(fh).get("rates"))
+            state = json.load(fh)
+        rates = RateBook(state.get("rates"))
     except (OSError, ValueError):
-        rates = RateBook()
+        state, rates = {}, RateBook()
     raw = asyncio.run(measure_queues(LocalEffects(workdir)))
     row = explain(
         fleet,
@@ -240,6 +241,7 @@ def balance(
         profile=profile,
         simulate_ocr=simulate,
         intake=intake,
+        loans=state.get("loans"),
     )
     if as_json:
         print(json.dumps(row, indent=1, default=str))
@@ -271,6 +273,8 @@ def balance(
         f"  lanes now:  {cur['lanes']}  -> {cur['makespan_h']} h"
         f" (backlog only {cur.get('makespan_backlog_h')} h)"
     )
+    if cur.get("lanes_long_run") and cur["lanes_long_run"] != cur["lanes"]:
+        print(f"  long run:   {cur['lanes_long_run']}  (loans back at their lenders)")
     best = row["best"]
     swaps = ", ".join(f"{h}->{best['models'][h]}" for h in best["swaps"])
     print(
@@ -278,6 +282,8 @@ def balance(
         f" (backlog only {best.get('makespan_backlog_h')} h)"
         + (f"  (swap {swaps})" if swaps else "")
     )
+    for x in row.get("loans") or []:
+        print(f"  lent:       {x['lender']} -> {x['borrower']} x{x['n']}")
     for act in row["actions"]:
         print("  would:", act)
     if row.get("unservable"):
