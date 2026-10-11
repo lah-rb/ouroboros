@@ -1304,6 +1304,36 @@ free — and a pool needs Metal residency sets off. Success: the qwen3-next
 translate lane on batched seats beats the pool's aggregate chunks/h at equal
 gate pass, and the engine admits a second hybrid family.
 
+**(c) STEP 1 RESULT — op probe on fork 0.4.2 (2026-10-11).** `dev/hybrid_seq_ops_probe.py`
+(results `dev/hybrid_probe_results/`), Qwen3.5-0.8B Q8_0 (GDN, the qwen3.5/3.6/3.8 memory
+class), CPU only, one context with 8 sequences. Every op is checked by teacher-forcing a
+fresh single-sequence reference through it and comparing logits; the noise envelope was
+MEASURED first (the same tokens under another prefill chunking: 0.85; beside an untouched
+neighbour sequence: 0.31; identical greedy tokens), so a pass is argmax agreement within it.
+
+| op | result |
+|---|---|
+| K independent streams, prefilled and decoded in one batch per step | EXACT (0.0) |
+| decode beside a chunked prefill (the equal-split ubatch rule) | within noise |
+| whole-seq fork from a pinned head into 3 seats, decoded together; head untouched | within noise |
+| whole-seq clear + a new prompt on the seat | within noise (= the neighbour baseline) |
+| PARTIAL_ONLY checkpoint at the head on seq 3, restore + tail rm, continue | EXACT (0.0) |
+| full seq state saved from seq 1, restored into seq 5 (evict / readmit) | within noise |
+| tail rm `seq_rm(s, p, -1)` | REFUSED (returns False) — safe |
+| partial pin `seq_cp(a, b, 0, plen)` | returns None, pos looks right, state WRONG (5.66) — SILENT |
+| front rm `seq_rm(s, 0, p)` (head swap) | returns True, state cannot be right — SILENT |
+| `seq_add` (windowing) | NATIVE ABORT (SIGABRT) |
+
+So the July reading ("GDN blocks the sequence ops", inferred from `memory_can_shift`, which
+is False on these archs because of IMROPE — turn_checkpoint.py) does NOT hold for the
+stateless subset: GDN grants exactly the SAFE row plus per-seat checkpoint rollback and
+cross-seat state moves. (c) therefore reaches BOTH hybrid families — qwen3-next (DeltaNet,
+the Mac) and the qwen3.5/3.8 GDN line (the box's qwen3.5-9b, the staged qwen3.8-27b). The
+restricted mode must refuse partial pins, front rms and seq_add BEFORE calling them (two
+corrupt silently, one kills the process); tail rm is refused by llama.cpp itself and
+`purge_to` becomes refork-from-head or the per-seat checkpoint. Still owed: the same probe
+on CUDA (GDN kernels) and Metal (qwen3-next), and the throughput side of the ubatch split.
+
 **(d) The thinking-swap encore on hybrids** — the reasoning head swap (prefix
 replacement) cannot work on recurrent state, but stateless turns need no
 replacement: keep one head SEQUENCE per thinking level (as persona heads are) and
