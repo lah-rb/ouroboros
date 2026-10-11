@@ -1389,3 +1389,33 @@ replacement) cannot work on recurrent state, but stateless turns need no
 replacement: keep one head SEQUENCE per thinking level (as persona heads are) and
 fork the right one at request start; a mid-session switch is "rewind to the head
 boundary (checkpoint), fork the other head". Study after (c) lands.
+
+STUDIED 2026-10-11 on CPU, Qwen3.5-0.8B (`dev/hybrid_think_swap_bench.py`, rows in
+`dev/hybrid_probe_results/think_swap_0p8b_cpu.jsonl`). No earlier test had measured a
+level swap: the §25(c) probes and benches ran one level throughout.
+- QWEN IS A GATE FAMILY: the level lives in each turn's assistant prefill (`<think>\n`
+  vs the pre-closed block), not in a head, so it swaps per turn with NO head work. The
+  real backend (`thinking: per_request`, two sessions alternating high/low over 4 turns):
+  high turns think 95-299 tokens, low turns none, in both pool and hybrid batched. Hybrid
+  batched run SERIALLY reproduces pool token for token (every turn's count and KV size).
+  Run CONCURRENTLY, one session diverged at turn 1: two streams sharing a decode step
+  change the float order and flipped a near-tie between ending the turn and continuing
+  (same text, then 512 tokens to `length`). That is batch non-invariance (the probe's N1
+  class), not swap state; production samples at T>0 anyway. Prior turns' thinking stays
+  in the session (no strip on either path): KV grows by each turn's reasoning.
+- HEAD-DIAL FAMILIES (a `Reasoning:` line in the system block; heads padded to 416 tokens,
+  tolerance 1.0 from N0/N1):
+  - turn-0 FORK of a per-level head sequence: max |dlogit| 0.97/1.02 vs a monolithic
+    prefill, argmax held everywhere (N0's head-then-suffix chunking alone reaches 0.69-0.85),
+    at 0.07-0.11 ms vs 874-910 ms to prefill the head. Works.
+  - mid-session SPLICE (front `seq_rm` of the head + whole `seq_cp` of the other head):
+    silently WRONG, growing with history (4.8 / 7.6 / 8.3 logits at 49 / 392 / 1,176
+    history tokens). pos_max after the splice is the head's end: the conversation's
+    recurrent state is simply gone, and llama.cpp only warns ("non-consecutive token
+    position"). Never splice a recurrent seat.
+  - mid-session REPLAY (clear, fork the other head, re-prefill the history): correct
+    (0.94 / 0.58 / 0.67) at 117 / 828 / 2,734 ms, ~2.3 ms per history token on this CPU.
+  READING: per-level head sequences are the right design for head-dial hybrids; a mid-
+  session switch costs a replay, which the hybrid profile's full-replay sessions already
+  pay. No hybrid head-dial family exists in the fleet today (both hybrids are qwen gate
+  models), so nothing is owed until one arrives.
