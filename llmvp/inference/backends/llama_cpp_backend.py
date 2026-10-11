@@ -3866,7 +3866,7 @@ class LlamaCppBackend(BaseBackend):
             getattr(getattr(self.config, "model", None), "hybrid_batched", False)
         )
         if self._decode_mode == "batched":
-            # HYBRID BATCHED (OPEN_TASKS §25(c)): a hybrid hosts N working
+            # HYBRID BATCHED (dev/caching/HYBRID.md §4): a hybrid hosts N working
             # sequences in the restricted memory profile only (see
             # core/config.py hybrid_batched) -- and only when asked for.
             if self._is_hybrid and not hybrid_batched:

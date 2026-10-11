@@ -135,6 +135,9 @@ invalidates.
 - **P-F1:** every can-shift-true model is flat; both qwen3.6 stay full_replay
   (pure recurrent); step37 stays full_replay (step35 arch); no model errors
   once bands are suppressed (the hy3 class is layout, not architecture).
+  *(2026-10-11: "pure recurrent" was a misnomer — qwen3.6 is a GDN hybrid
+  whose can_shift False is the IMROPE K-shift answer. The prediction about
+  resident stands; `HYBRID.md` §2.)*
 
 ---
 
@@ -209,6 +212,10 @@ across seven models.
    per-turn prefill reaching 90 s — the worst per-session cost measured, and
    this model CANNOT go resident (gate-refused by architecture). Its sessions
    should be kept shallow by flow design.
+   *(2026-10-11: still cannot go resident, but it is a GDN hybrid, not pure
+   recurrent, and the gate's refusal is a RoPE verdict. S4 would let a held
+   seat append each turn instead of replaying; unprobed on this model —
+   `HYBRID.md` §1, §8.)*
 4. Replay's snapshot-fork fallback at realistic depth: 95.1 s (F5) vs hot
    forks of 0.7–2.3 s — the 40× cold-fork penalty from the 2026-07-02 matrix
    grows with depth exactly as the mechanism predicts.
@@ -227,6 +234,8 @@ across seven models.
 - **Not flipped**: laguna-xs (needs its own swa_full KV re-check — sibling
   flags differ; follow-up), qwen3.5 (same), qwen3.6-27b/35b + step37
   (architecture-refused; correctly on replay).
+  *(2026-10-11: correct for resident; the qwen3.5/3.6 refusal is the IMROPE
+  K-shift answer, and S4 opened concurrency to the GDN line — `HYBRID.md`.)*
 
 ### Block E results (2026-07-30, same night)
 

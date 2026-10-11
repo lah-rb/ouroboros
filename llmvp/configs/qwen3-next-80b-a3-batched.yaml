@@ -1,5 +1,5 @@
 # qwen3-next 80B-A3 on the Mac as a BATCHED server: 8 seats in ONE context
-# (OPEN_TASKS §25(c) step 3 bench, 2026-10-11). The restricted hybrid profile
+# (dev/caching/HYBRID.md §5 bench, 2026-10-11). The restricted hybrid profile
 # (model.hybrid_batched). Compare against the 4-context POOL on the 34-chunk
 # translate bench: 60 / 81 / 75 chunks/h at 1 / 2 / 4 requests -- Metal
 # serializes separate contexts, which is what one batched context avoids.

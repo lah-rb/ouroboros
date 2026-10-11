@@ -316,7 +316,7 @@ CATALOG: dict[str, dict] = {
     "mac": {
         "qwen3-next-80b-a3": {"seat_tokens": 262144, "seats": 1, "pools": {"text": 1},
                               "drains": ["curate"]},
-        # the PRODUCTION DEFAULT since 2026-10-11 (OPEN_TASKS §25(c)): one batched
+        # the PRODUCTION DEFAULT since 2026-10-11 (dev/caching/HYBRID.md §7): one batched
         # context, 8 seats (262k shared cells) -- 99.8 translate chunks/h vs 80.9
         # for the best pool; curate keeps the 262k seat for the long tail
         "qwen3-next-80b-a3-batched": {"seat_tokens": 262144, "streams": 8,

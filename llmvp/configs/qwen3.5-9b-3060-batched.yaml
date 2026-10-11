@@ -1,5 +1,5 @@
 # Qwen 3.5 9B on the 3060 as a BATCHED translate server: 4 seats in ONE context
-# (OPEN_TASKS §25(c) step 3 bench, 2026-10-11). The restricted hybrid profile
+# (dev/caching/HYBRID.md §5 bench, 2026-10-11). The restricted hybrid profile
 # (model.hybrid_batched): seats fork / append / clear; no window, splice, flow
 # pin or drafts; sessions full-replay. Compare against qwen3.5-9b-3060 (one
 # stream, 44 chunks/h on the 34-chunk translate bench) and -pool2 (two

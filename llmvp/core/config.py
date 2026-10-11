@@ -318,7 +318,7 @@ class ModelConfig(BaseModel):
     # the legacy save_state/full_replay path when can_shift is false. Validated
     # bit-identical vs the legacy path in dev/cache_strategy_stress.py.
     resident_seq_cache: bool = False
-    # HYBRID BATCHED (OPEN_TASKS §25(c), 2026-10-11; OPT-IN). Lets a hybrid /
+    # HYBRID BATCHED (dev/caching/HYBRID.md §4, 2026-10-11; OPT-IN). Lets a hybrid /
     # recurrent model (qwen3-next DeltaNet, the qwen3.5/3.8 GDN line) run
     # decode_mode: batched in a RESTRICTED memory profile: the stateless subset
     # only -- seats fork / append / clear, N streams per step, per-seat state
@@ -1412,7 +1412,7 @@ CACHE_STRATEGIES: dict[str, dict[str, dict]] = {
         },
         "resources": {"decode_mode": "batched"},
     },
-    # S4 — concurrency for HYBRID / recurrent models (OPEN_TASKS §25(c),
+    # S4 — concurrency for HYBRID / recurrent models (dev/caching/HYBRID.md,
     # 2026-10-11): the batched engine's restricted memory profile; sessions
     # full-replay, since the resident cache's purge / strip / window are
     # surgery recurrent state refuses or silently corrupts.

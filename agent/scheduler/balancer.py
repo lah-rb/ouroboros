@@ -132,7 +132,7 @@ PRIORS: dict[tuple[str, str], float] = {
     ("translate", "qwen3.5-9b-3060"): 70_000.0,
     ("curate", "muse-glimmer-30b-cuda"): 3.6,
     ("curate", "qwen3-next-80b-a3"): 0.5,
-    # BATCHED hybrids (2026-10-11, OPEN_TASKS §25(c) step 3): per lane at the
+    # BATCHED hybrids (2026-10-11, dev/caching/HYBRID.md §5, §7): per lane at the
     # host's default width, scaled from the single-stream priors by the bench's
     # measured per-lane ratio (box x4: 0.48 of single; Mac qwen3-next x4: 0.39 of
     # its single stream, which ran 1.37x the box's) -- the bench's raw chars/h

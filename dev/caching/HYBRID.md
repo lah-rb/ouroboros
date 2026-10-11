@@ -1,0 +1,377 @@
+# HYBRID MEMORY — what recurrent models can cache, and how they run concurrently
+
+**Assembled 2026-10-11** from the work of 2026-10-04 to 10-11 (OPEN_TASKS §25,
+since closed and deleted; this chapter is its durable record). It is a companion
+to three documents:
+- `CORPUS.md`: mechanisms M1–M20 and the measurement ledger.
+- `FEATURE_MATRIX.md`: strategies S1–S3. This chapter adds **S4**.
+- `EXPERIMENT.md`: the pre-registered run whose GDN readings §2 revisits.
+
+The corpus rules apply. Every number is tagged **[M]** measured, **[C]**
+claim/design intent, or **[S]** superseded, and `CORPUS.md` §6 sets the
+vocabulary.
+
+Commits:
+- `1d6da9b`, `52e57eb`: the op probe.
+- `5b09db0`: the restricted profile.
+- `cb76518`, `87c28f0`: bench configs and throughput.
+- `eec286e`: production default.
+- `1e82f56`: the thinking-level study.
+
+Raw rows are in `dev/hybrid_probe_results/`.
+
+---
+
+## 1. The hybrids in the fleet
+
+Here a *hybrid* is a model whose llama.cpp memory is `llama_memory_hybrid`. A
+few layers keep an attention KV cache, and the rest keep a recurrent state: one
+fixed-size cell per sequence. `llama_model_is_hybrid` decides this at load
+(`llama_cpp_backend.py:_check_is_hybrid`). Two families run here:
+
+| family | models | attention RoPE | `memory_can_shift()` | strategy (2026-10-11) |
+|---|---|---|---|---|
+| **GDN** (Gated DeltaNet) | qwen3.5-9b-3060 (box), qwen3.5-122b-a10, qwen3.6-27b, qwen3.6-35b-a3, qwen3.8-27b (staged) | IMROPE | **False** | box **S4** in production; the others S1, S4-eligible but unprobed [C] |
+| **DeltaNet** | qwen3-next-80b-a3 / qwen3-next-coder-80b-a3 (Mac) | plain | True | Mac **S4** in production; the S2 resident pool config remains |
+
+Per-sequence state at 619 tokens [M] (probe, `get_state_seq_size_ext`):
+
+| model | recurrent part | full state |
+|---|---|---|
+| GDN 0.8B | 20 MB | 28 MB |
+| GDN 9B | 53 MB | 73 MB |
+| DeltaNet 80B | 79 MB | 94 MB |
+
+The recurrent part is flat in context length. So every seq id reserved on a
+hybrid costs a whole state, which is why S4 allocates no bands (§4).
+
+---
+
+## 2. What we believed before, and why it was wrong [S]
+
+**The record, in order:**
+- **2026-07-02 matrix** (`dev/archive/docs/CACHE_STATE.md:280-297`).
+  - qwen3-next was measured resident-capable: append-only residency and
+    whole-seq `seq_cp` forks were clean, and the needle was verified.
+  - qwen3.6-27b was recorded as **"pure recurrent"**, and the gate forced it to
+    full replay.
+  - The doctrine read: "every non-pure-recurrent architecture supports the
+    FULL resident stack".
+- **2026-07-12.** The batched engine, validated on gpt-oss, refused every
+  hybrid at load: "requires a plain-transformer model — hybrid/recurrent
+  architectures cannot host N working sequences". Nothing had run its loop on a
+  hybrid.
+- **2026-07-30, cells RC2/RC3** (`EXPERIMENT.md` Block F, `FEATURE_MATRIX.md`
+  §5.6).
+  - qwen3.5-122b kept can_shift False even with swa_full and kv_unified forced
+    on. This was read as "the recurrent component blocks seq ops regardless of
+    SWA flags".
+  - qwen3-next measured can_shift True and flat, so the claim was narrowed to
+    "a GDN result, not a hybrid result".
+- **2026-10-04.** A batched qwen3-next config was refused at load on the Mac and
+  rolled back to a pool (`qwen3-next-80b-a3-pool.yaml` header).
+
+**What the gate actually measured.** `memory_can_shift()` answers a K-SHIFT
+question: can positions be moved with `seq_add`. It does not answer whether
+sequence ops are safe. In `~/Repos/llama.cpp/src/`:
+- `llama-memory-hybrid.cpp` `get_can_shift` returns the attention cache's
+  answer alone ("Shifting is trivially supported for recurrent").
+- `llama-memory-recurrent.cpp` `get_can_shift` is `true`.
+- `llama-kv-cache.cpp` `get_can_shift` is false when `n_pos_per_embd() > 1`
+  (MROPE/IMROPE, per `llama-hparams.cpp`) and for STEP35's per-layer RoPE dims.
+
+So can_shift=False on the GDN qwens says that their attention positions are
+multi-axis (IMROPE). It says nothing about forks, clears or streams. qwen3-next
+passes because its attention uses plain RoPE. Passing the gate does not make
+tail surgery safe on its recurrent half either (§3, §8).
+
+**Two labels were wrong:**
+1. **"pure recurrent" (qwen3.6).** qwen3.6 is a GDN hybrid like 3.5 and 3.8,
+   and its config headers say so. No pure-recurrent model has run in this
+   fleet.
+2. **"GDN blocks the sequence ops".** §3 measured the opposite.
+
+**What the July readings got right, and still stands.** Resident (S2) is
+correctly refused on the GDN qwens. Its purge, strip and window are tail and
+middle surgery, which recurrent state refuses or silently corrupts (§3). The
+error was extending that refusal to concurrency.
+
+---
+
+## 3. The sequence-op semantics (op probe, 2026-10-11) [M]
+
+Harness: `dev/hybrid_seq_ops_probe.py` on the llama-cpp-python fork 0.4.2, one
+context, 8 sequences. The box and the Mac were borrowed for the GPU runs (lanes
+to 0, LLMVP stopped with SIGTERM, both restored afterwards).
+
+**Method rules (the reusable part):**
+- **Never trust a return value.** A fresh single-sequence reference is
+  teacher-forced through the op, and the logits are compared.
+- **Measure the backend's own noise envelope first:**
+  - **N0:** the same tokens under another prefill chunking.
+  - **N1:** decoding beside an untouched neighbour sequence.
+
+  The tolerance comes from that envelope, and it never widens past a baseline
+  that breaks argmax.
+- **Teacher-force the baselines too.** Two free-running greedy runs stop being
+  comparable at their first near tie. On the 9B that read as a 34-logit "bug"
+  until N0 was teacher-forced.
+- **Run any single-step spike past the envelope out to 64 steps** before
+  calling it damage.
+
+| op | GDN 0.8B CPU | GDN 0.8B CUDA | GDN 9B CUDA (box prod.) | GDN 0.8B Metal | DeltaNet qwen3-next 80B Metal |
+|---|---|---|---|---|---|
+| noise envelope (N0 / N1) | 0.85 / 0.31 | 0.82 / 0.31 | 1.09 / 0.36 | 0.009 / 0.001 | 2.02 / 0.0005 |
+| K streams in one batch per step | exact | noise | noise | noise | noise* |
+| decode beside a chunked prefill | noise | noise | noise* | noise | noise |
+| whole-seq fork into 3 seats, head untouched | noise | noise | noise | noise | noise |
+| whole-seq clear + new prompt | noise | noise | noise | noise | noise |
+| PARTIAL_ONLY rollback on seq 3 | EXACT | EXACT | EXACT | EXACT | EXACT |
+| full seq state moved seq 1 → seq 5 | noise | noise | noise | noise | noise |
+| tail rm `seq_rm(s, p, -1)` | refused | refused | refused | refused | refused |
+| partial pin `seq_cp(a, b, 0, plen)` | WRONG 5.66 | WRONG 5.92 | WRONG 14.3 | WRONG 5.91 | WRONG 3.66 |
+| front rm `seq_rm(s, 0, p)` | accepted | accepted | accepted | accepted | accepted |
+| `seq_add` | ABORT | ABORT | ABORT | ABORT | returns (can_shift) |
+
+(Max |Δlogit| against the reference; "noise" = inside the envelope with argmax
+held.)
+
+\* One stream showed a single-step spike over 1.5× the envelope. Run out to 64
+steps it stayed flat (medians 0.2–0.4, no argmax flip, no growth): numeric
+noise, not state damage.
+
+**Reading.** Both families behave the same on CPU, CUDA and Metal:
+- **Safe:**
+  - N streams per step;
+  - decode beside a chunked prefill;
+  - whole-seq fork and clear;
+  - whole-state moves between seq ids;
+  - per-seq PARTIAL_ONLY rollback, which is exact.
+- **Refused, safely: tail rm.** It returns False and leaves the cache untouched,
+  because the hybrid tries the recurrent half first
+  (`llama-memory-hybrid.cpp` `seq_rm`).
+- **Accepted but silently wrong:**
+  - partial pin: no state exists at `plen` to copy;
+  - front rm.
+
+  Every backend accepts both.
+- **`seq_add`:** aborts the process on GDN. The shift is queued, and applying
+  it hits llama.cpp's "does not support K-shift" abort (`llama-kv-cache.cpp`),
+  because IMROPE can't shift. It returns normally on qwen3-next. It is semantically wrong on any recurrent
+  state, which cannot forget the middle.
+
+---
+
+## 4. S4 — the restricted batched profile (`hybrid_batched`)
+
+**Built in `5b09db0`.** `cache_strategy: hybrid_batched` expands to:
+- `decode_mode: batched`
+- `kv_unified: true`
+- `resident_seq_cache: false`
+- `session_full_replay: true`
+- `model.hybrid_batched: true`
+
+(`core/config.py:CACHE_STRATEGIES`.)
+
+Validation at load:
+- the flag requires batched and kv_unified;
+- it refuses speculative drafts;
+- a hybrid without the flag still refuses batched;
+- the flag on a non-hybrid is refused (`llama_cpp_backend.py`, initialize).
+
+**The engine** (`inference/batched_engine.py`, `memory_profile="hybrid"`) [M]:
+
+| engine op | full profile (S3) | hybrid profile (S4) |
+|---|---|---|
+| seat prepare (persona head fork) | whole-seq cp | same |
+| seat release / clear | whole-seq rm | same |
+| `purge_to` (degenerate turn) | tail rm | re-fork the head when the cut is the head boundary, else scrub the seat (the session replays) |
+| KV-pressure rollback | tail rm | tail rm VERIFIED against `pos_max`. A refused or mismatched cut fails that stream alone and scrubs its seat |
+| windowing | middle rm + `seq_add` | refused |
+| head splice (reasoning swap) | front rm + cp | refused |
+| flow pin | partial cp | refused |
+| speculative drafts | tail rm on reject | refused at load |
+
+Health reports `memory_profile`, `hybrid_refusals` and `hybrid_scrubs`.
+
+**The backend** forces resident, can_shift and reasoning swaps off. It
+allocates no snapshot, flow or reasoning band, since each reserved seq would be
+a whole state.
+
+**Sessions.** The declared strategy is full replay, but a seat whose cells still
+match the history APPENDS the next turn without re-prefill (`session_kv_matches`
+reads the seat). Only a lost or scrubbed seat replays, by re-forking its head
+(`restore_session_static` → `prepare_seat`). Replay on a batched seat had never
+run before, because batched had implied resident. The first attempt used
+`soft_reset`, which only rewinds the cursor, and produced a seq conflict. That
+was fixed in the same commit.
+
+**S4's column for the `FEATURE_MATRIX.md` §2 matrix:**
+
+| feature | S4 hybrid batched |
+|---|---|
+| Memoryful session | ⚠️ flat while the seat holds; full replay after a scrub |
+| Snapshot capture / fork | ❌ no band allocated (otherwise unexercised) |
+| Stateless flow cache | ❌ refused (a flow pin is a partial cp) |
+| Session flow-fork | ❌ |
+| Reasoning head-swap | ❌ forced off. Not needed by gate families; see §6 for head-dial ones |
+| CoT strip | 🔇 none: prior turns' thinking stays in the seat (§6) |
+| Degenerate-turn purge | ✅ refork or scrub |
+| Deep-session windowing | ❌ refused |
+| Persona heads | ✅ (a whole-seq fork) |
+| Speculative decoding | ❌ refused at load |
+| Sampling overrides | 🔇 as S3 |
+
+**Verification.**
+- `dev/hybrid_batched_e2e.py`, 0.8B on CPU [M]:
+  - pool(1) == batched(1), token for token;
+  - 3 concurrent identical streams are identical to each other (they differ
+    from W=1 at a near tie, which is batch-composition noise);
+  - two concurrent 3-turn sessions stay coherent;
+  - 0 refusals, scrubs or seq conflicts.
+- Unit tests: `llmvp/tests/test_hybrid_batched.py`. Its fake recurrent cache
+  FAILS the test on any forbidden op.
+
+---
+
+## 5. Throughput (translate bench, 2026-10-11) [M]
+
+The bench is the 34-chunk translate bench (`dev/bench_translate_models.py`, the
+production translate path; report `dev/hybrid_probe_results/
+translate_bench_report_20261011.txt`). Each host was borrowed and restarted on
+its batched config:
+- **box:** `qwen3.5-9b-3060-batched`, 4 seats, 65,536 shared;
+- **Mac:** `qwen3-next-80b-a3-batched`, 8 seats, 262,144.
+
+| host / model | single | pool (best) | batched x2 | batched x4 | batched x8 |
+|---|---|---|---|---|---|
+| box qwen3.5-9b (CUDA 3060) | 44.1 /h, 91% | 48.3 /h x2, 91% | 63.8 /h, 91% | **84.9 /h**, 85% | — |
+| Mac qwen3-next 80B (Metal) | 60.3 /h, 82% | 80.9 /h x2, 88% (x4: 75.4) | 81.7 /h, 94% | 94.6 /h, 97% | **99.8 /h**, 94% |
+
+(Chunks per hour, gate pass rate.)
+
+**Single-stream parity.** Batched with one seat ran the same 12 chunks in 0.91×
+(box) and 0.94× (Mac) of the old single-stream wall, with per-token time within
+5%.
+
+**Gate pass on the box at x4.** It lost two more chunks than single (85% vs
+91%). That is inside the sampling noise of one 34-chunk pass at temperature 0.7.
+The two chunks that failed only there (t007 echo, t009 table) passed on the
+batched server's single stream, on seats the x4 and x2 runs had reused. So it
+was not seat or fork state.
+
+**Reading.** One context with N seats beat N contexts on both backends:
+- the box nearly doubled, because its contexts had been VRAM-bound;
+- the Mac gained 23% over its best pool;
+- the pool's regression past x2 (Metal serialising separate contexts)
+  disappeared.
+
+**Not isolated:** the equal-split ubatch rule llama.cpp applies to recurrent
+memory, i.e. the prefill tax beside decode streams. The bench measured net
+throughput only.
+
+---
+
+## 6. Thinking levels on hybrids (2026-10-11) [M]
+
+Harness: `dev/hybrid_think_swap_bench.py`, CPU, Qwen3.5-0.8B. Rows are in
+`dev/hybrid_probe_results/think_swap_0p8b_cpu.jsonl`. Every earlier hybrid probe
+and bench had run one level throughout; this was the first measured level swap.
+
+### Gate families (qwen): the level lives in each turn's prefill
+
+Qwen's level is the turn's assistant prefill: `<think>\n` (high) or the
+pre-closed block (low). It swaps per turn with **no head work at all**.
+
+The real backend ran two sessions alternating high and low over 4 turns, with
+`thinking: per_request`. The base 9B config's `thinking: off` routes every
+request to low, so nothing would swap.
+
+| path | high turns | low turns | vs pool |
+|---|---|---|---|
+| pool | 95–299 thinking tokens | none | — |
+| S4, sessions serial | identical | identical | **token for token**, every turn's count and KV size |
+| S4, sessions concurrent | as expected | none; one turn ran to the 512 limit | diverged at a near tie |
+
+The concurrent divergence was batch non-invariance, the probe's N1 class. Two
+streams sharing a decode step change the floating-point summation order, and
+that flipped a near tie between ending the turn and continuing: the same text,
+then 512 tokens to `length`. Production samples at T > 0. **To compare state,
+run serially.**
+
+Prior turns' thinking stays in the session context on both paths. There is no
+strip, and the KV grows by each turn's reasoning (2,095 → 2,484 tokens over 4
+turns on the high-first session).
+
+### Head-dial families: the level lives in the system block
+
+These are families with a `Reasoning:` line, such as harmony and step-3.7. None
+is a hybrid in this fleet. The study used heads padded to 416 tokens, with
+tolerance 1.0 taken from N0/N1.
+
+| method | result | cost |
+|---|---|---|
+| turn 0: fork a per-level head sequence | correct. Max \|Δlogit\| 0.97 / 1.02 against a monolithic prefill, argmax held everywhere; N0's head-then-suffix chunking alone reaches 0.69–0.85 | 0.07–0.11 ms, vs 874–910 ms to prefill the head |
+| mid-session SPLICE (front rm of the head + whole cp of the other) | **silently wrong**, growing with history: 4.8 / 7.6 / 8.3 at 49 / 392 / 1,176 history tokens | 0.1 ms |
+| mid-session REPLAY (clear, fork the other head, re-prefill the history) | correct: 0.94 / 0.58 / 0.67 | 117 / 828 / 2,734 ms, about 2.3 ms per history token on CPU |
+
+After a splice, `pos_max` is the head's end: the conversation's recurrent state
+is gone. llama.cpp only warns ("non-consecutive token position").
+
+**Never splice a recurrent seat.** Per-level head sequences are the right design
+for a head-dial hybrid. A mid-session switch then costs a replay, which S4's
+replay sessions already know how to pay.
+
+---
+
+## 7. Production adoption (2026-10-11)
+
+The operator approved it after §5 (`eec286e`):
+- **Fleet catalog** (`agent/scheduler/fleet.py` CATALOG):
+  - `qwen3.5-9b-3060-batched`: 4 streams, translate;
+  - `qwen3-next-80b-a3-batched`: 8 streams, curate + translate.
+  
+  The single-stream entries stay for legacy derivations. The live mission's
+  catalog was replaced by a fleet event, with remote limits box 4 and Mac 8.
+- **Balancer priors** (`agent/scheduler/balancer.py` PRIORS), in characters
+  per busy lane-hour:
+  - translate: 34,000 (box batched) and 38,000 (Mac batched);
+  - curate on the Mac batched: 0.5, the old unmeasured guess [C].
+
+  §5's raw chars/h are pure translation, about 5.7× what the drain books per
+  busy lane-hour. So the priors were scaled from the single-stream priors by
+  the bench's per-lane ratios: 0.48 for the box at x4, 0.39 for the Mac at x4.
+- **Transition tool** (`tools/transition_3060.py`): the box's translate profile
+  and the Mac's review role swap to the batched configs.
+- **First balancer decision after the restart: hold.**
+  - The box stayed on OCR: swapping it to batched translate projected a 50.3 h
+    makespan against 47.4 h.
+  - The Mac stayed on muse: 61.3 h if swapped.
+
+---
+
+## 8. Open
+
+1. **S2 resident on qwen3-next has two unchecked recurrent ops.** This affects
+   the `-coder` / `-80b-a3` resident pool configs.
+   - The degenerate-turn purge checks the tail-rm refusal and closes the session
+     (`core/session_manager.py` `_purge_resident`).
+   - `strip_reasoning_replay` gates only on `memory_can_shift()`, which is True
+     here, and does not check the refused rm.
+   - `_window_resident_seq` does a middle rm + `seq_add` with no check.
+
+   Neither fires on today's configs: qwen3-next is not a thinking family, its
+   window is 262,144, and production runs S4. Gate both on `_is_hybrid` before
+   S2 serves a thinking hybrid or a session past its window.
+2. **The equal-split prefill tax** is unisolated (§5).
+3. **The curate rate on `qwen3-next-80b-a3-batched`** is a 0.5 guess [C]. The
+   balancer replaces it with a measurement once the Mac curates on it.
+4. **S4 on the other GDN models** (122B, the two 3.6s, the staged 3.8-27B) is
+   unprobed [C]. Run `dev/hybrid_seq_ops_probe.py` on the target before
+   flipping one; it takes minutes.
+5. **Exact mid-history purges.** A per-seat PARTIAL_ONLY checkpoint is exact
+   (§3) and could make a mid-history `purge_to` exact instead of a scrub plus
+   replay. It is not built. Production `hybrid_scrubs` will say whether scrubs
+   are frequent enough to pay for it.
+6. **Head-dial hybrids:** per-level head sequences, never a splice (§6). There
+   is nothing to build until such a family arrives.

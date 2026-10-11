@@ -1,4 +1,4 @@
-"""Hybrid batched -- the restricted memory profile (OPEN_TASKS §25(c), 2026-10-11).
+"""Hybrid batched -- the restricted memory profile (dev/caching/HYBRID.md §4, 2026-10-11).
 
 A hybrid / recurrent model runs decode_mode: batched only on the STATELESS SUBSET the
 op probe proved on CPU, CUDA and Metal (dev/hybrid_seq_ops_probe.py): whole-seq fork,

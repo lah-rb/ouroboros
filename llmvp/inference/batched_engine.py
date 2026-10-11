@@ -28,7 +28,7 @@ Seq map: ``[0..W)`` working seats, ``[W..W+P)`` persona static heads,
 prepared by forking the persona head (memory_seq_cp), so there is no
 per-persona slot starvation.
 
-MEMORY PROFILES (OPEN_TASKS §25(c), 2026-10-11). "full" is the attention-KV
+MEMORY PROFILES (dev/caching/HYBRID.md §3-4, 2026-10-11). "full" is the attention-KV
 engine every op below was written for. "hybrid" (config model.hybrid_batched)
 serves recurrent/hybrid models with the STATELESS SUBSET the op probe proved
 on CPU, CUDA and Metal (dev/hybrid_seq_ops_probe.py): whole-seq fork, clear

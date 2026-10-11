@@ -5,15 +5,23 @@ several doc claims were stale the day this was written, and the corrections are
 in §6. Companion to `CORPUS.md` (mechanisms M1–M20, composability, the
 measurement ledger) and `EXPERIMENT.md` (the pre-registered run).
 
+> **ADDENDUM 2026-10-11: a fourth strategy, S4 (hybrid batched).** The batched
+> engine now serves hybrid/recurrent models in a restricted memory profile
+> (`cache_strategy: hybrid_batched`; full record in `HYBRID.md`). Read the GDN
+> rows of §4, the "S1 four" paragraph and §5.6 as the **2026-07-30 reading**:
+> what they say about resident (S2) still holds. What they implied about
+> concurrency was superseded: `memory_can_shift()` is a K-shift (RoPE) answer,
+> not a sequence-op one (`HYBRID.md` §2).
+
 `CORPUS.md` §3 answers "can mechanism A coexist with mechanism B". This document
 answers the operational question: **given a model, which features can it have,
 what does each one buy, and what does it cost.**
 
 ---
 
-## 1. There are only three strategies
+## 1. There were three strategies (2026-07-30); S4 joined 2026-10-11
 
-Not a combinatorial space. `decode_mode: batched` **hard-requires** the resident
+Not a combinatorial space. As assembled, `decode_mode: batched` **hard-required** the resident
 seq cache (`core/config.py:603-614` at load, `llama_cpp_backend.py:2806-2812` at
 init), and `session_manager.py:513` therefore always takes the resident branch
 under batched — so full_replay is structurally unreachable there. The legacy
@@ -24,6 +32,7 @@ save_state splice was deleted 2026-07-30. That leaves:
 | **S1** | pool + full_replay | `resident_seq_cache: false`, or requested and **refused** by `memory_can_shift()` | 4 models |
 | **S2** | pool + resident | `resident_seq_cache: true` + can_shift | 11 models |
 | **S3** | batched + resident | `decode_mode: batched` (+ resident, swa_full, kv_unified) | 4 configs (production) |
+| **S4** *(2026-10-11)* | batched, hybrid profile + replay sessions | `cache_strategy: hybrid_batched` (`model.hybrid_batched`, kv_unified; resident OFF) | 2 production configs (box qwen3.5-9b, Mac qwen3-next); see `HYBRID.md` |
 
 **Head-swap belongs to RESIDENT, not to swa_full (2026-08-03).** The gate is
 `_reasoning_head_swap and _resident_active` (`llama_cpp_backend.py:2057`) — no
@@ -126,15 +135,19 @@ figure is **~8×**.
 | olmo-3.1-32b ×2 | S2 | flow, snapshots | gate-blocked; family unmapped for head-swap |
 | qwen3-next-coder-80b-a3 | **S2 ✅** | flow cache, snapshots | resident **VALIDATED 2026-07-30** (cell RC3): flat to depth 16, needle intact, hot snapshot fork — see §5 |
 | laguna-s-2.1 / -apex / -poolside | **S3** | flow cache (currently `false`) | plain `laguna-s-2.1` **does not load** (arch absent from our build) |
-| **qwen3.5-122b-a10** | **S1** | **nothing** | can_shift **False** measured — recurrent blocks seq ops regardless of flags |
-| **qwen3.6-27b** | **S1** | **nothing** | can_shift **False** measured (811.4 s/session) |
+| **qwen3.5-122b-a10** | **S1** | **nothing** *(2026-10-11: S4, unprobed)* | can_shift **False** measured. Read then as "recurrent blocks seq ops regardless of flags"; it is the IMROPE K-shift answer, and the GDN line grants the stateless subset (`HYBRID.md` §2–3). Resident stays refused |
+| **qwen3.6-27b** | **S1** | **nothing** *(2026-10-11: S4, unprobed)* | can_shift **False** measured (811.4 s/session); same IMROPE reading |
 | **step37-flash-196b-a11** | **S1** | **nothing** | can_shift **False**; `reasoning_head_swap: true` is inert and the config says so |
-| **qwen3.6-35b-a3** | **S1** | measure can_shift first | `flow_kv_cache: true` with resident off — **buys nothing**, see §5 |
+| **qwen3.6-35b-a3** | **S1** | measure can_shift first *(2026-10-11: S4, unprobed)* | `flow_kv_cache: true` with resident off — **buys nothing**, see §5 |
 
-**The S1 four get no cache features at all** — no flow, no snapshots, no
-head-swap, no windowing, and O(n²) sessions. Their only lever is **flow design**:
-keep agent sessions shallow. That is a real constraint on model choice, not a
-config gap, and three of the four are measured-and-correct.
+**As assembled, the S1 four got no cache features at all** — no flow, no snapshots, no
+head-swap, no windowing, and O(n²) sessions. Their only lever was **flow design**:
+keep agent sessions shallow. That was a real constraint on model choice, not a
+config gap, and three of the four were measured-and-correct *for resident*.
+*(2026-10-11: the three GDN qwens among them became S4-eligible — concurrency
+on one context, sessions that append to a held seat — but not resident; only
+step37, a non-hybrid STEP35 refused for per-layer RoPE dims, has no route out
+of S1. `HYBRID.md`.)*
 
 ### 4a. S2 is the optimum; track what S1 costs a family
 
@@ -202,6 +215,10 @@ two.
    DeltaNet one. Scoped at the source. Hybrid-recurrent is not by itself
    disqualifying, so the remaining S1 members are S1 on their own measurements,
    not by family inference.
+   *(2026-10-11: the GDN scoping was itself a misread. can_shift is the
+   attention cache's K-shift answer, False on IMROPE, and says nothing about
+   sequence ops. The GDN line grants every op concurrency needs —
+   `HYBRID.md` §2–3.)*
 
 7. **FIXED — stale write-backs read as current fact.** `gemma-4-26b-a4b` keeps
    `probe_verified_n_ctx: 262144` while its own comment declares it retired;

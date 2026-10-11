@@ -1,4 +1,4 @@
-"""End-to-end check for hybrid batched (OPEN_TASKS §25(c)) through the in-process
+"""End-to-end check for hybrid batched (dev/caching/HYBRID.md §4) through the in-process
 backend on a real model -- CPU by default (--gpu on a borrowed host).
 One mode per PROCESS (clean global config), like dev/batched_parity.py:
   pool    --streams 1              baseline (Llama.generate path)

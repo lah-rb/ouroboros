@@ -66,7 +66,11 @@ model:
   # qwen3.6-27b (F5), but it is NOT a property of hybrid-recurrent in
   # general — qwen3-next-coder-80b-a3 is a DeltaNet hybrid and grants
   # can_shift, running flat to depth 16 with the needle intact (RC3).
-  # Read this as a GDN result, not a hybrid result. This
+  # Read this as a GDN result, not a hybrid result. (2026-10-11: it is not a
+  # GDN result either. can_shift is the attention cache's K-shift answer,
+  # False under IMROPE, and the GDN line grants every op concurrency needs.
+  # Resident stays refused; S4 is open, unprobed here. dev/caching/HYBRID.md.)
+  # This
   # model is CORRECTLY on full_replay; keep its agent sessions shallow by
   # flow design (replay cost at depth 16 realistic turns: 68.7s probe /
   # extrapolates hy3-class on real charters).

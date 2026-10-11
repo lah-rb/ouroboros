@@ -12,8 +12,10 @@
 # GatedDeltaNet hybrid -- 8 attention layers x 32 KB/token, so each 24k slot
 # holds 0.75 GiB of KV plus its own compute buffer and recurrent state. The
 # single 49k seat measured 8.8 GB with the layout server (1.5 GiB KV).
-# Pool mode (not batched): the batched engine refuses hybrids, and pool slots
-# are full contexts sharing the weights (the copy.copy reload fix, c938664).
+# Pool mode (not batched): the batched engine refused hybrids when this was
+# written, and pool slots are full contexts sharing the weights (the copy.copy
+# reload fix, c938664). Since 2026-10-11, qwen3.5-9b-3060-batched (S4) beats
+# this pool, 84.9 vs 48.3 chunks/h (dev/caching/HYBRID.md §5).
 extends: qwen3.5-9b-3060
 model:
   name: qwen3.5-9b-3060-pool2

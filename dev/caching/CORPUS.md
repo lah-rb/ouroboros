@@ -25,6 +25,18 @@ authoritative *snapshot of 2026-07-12* and is pointed here from its header.
 >   RAM outright. A clamp to the wired limit was briefly added to the context
 >   probe and retracted the same day for refusing production-proven configs.
 
+> **ADDENDUM 2026-10-11 — hybrids.** The hybrid record now lives in
+> `dev/caching/HYBRID.md`. It changes three readings here:
+> - **M14 is no longer non-hybrid.** The batched engine serves
+>   hybrid/recurrent models in a restricted profile (S4, `hybrid_batched`):
+>   seat fork, append and clear, N streams per step, and full-replay sessions.
+>   It is production on the box (qwen3.5-9b) and the Mac (qwen3-next).
+> - **`memory_can_shift()` is a K-shift answer, not a sequence-op answer.**
+>   On a hybrid it is the attention cache's verdict alone, False under
+>   IMROPE. The GDN qwens' False rows below are RoPE verdicts.
+> - **"pure recurrent" (qwen3.6) was a misnomer [S].** It is a GDN hybrid.
+>   No pure-recurrent model has run here.
+
 Caching was the original concern that fueled building LLMVP. This corpus exists
 because the evidence had fragmented across ~29 sources, "cache hit rate" had
 come to name three different quantities, and at least one doctrine statement
@@ -134,11 +146,11 @@ exposure is temp/experiment configs (how hy3 failed) and any future naive flip.
 | M11 | Session snapshots (hot) | `session_snapshot_max` (2), TTL 7200 | fan-out / ingest-once | resident + **pool only** (batched raises) | 2 seqs always; capacity-rejected, never evicted |
 | M12 | Snapshot replay fallback | same knobs | same | resident inactive | full re-prefill on fork [M: 1849 tok · 14.5 s vs 21 · 0.5 s hot] |
 | M13 | Reasoning head-swap | `reasoning_head_swap` (False) | 3 shapes (stateless / turn-0 / mid-session splice) | resident or batched; family levels | +k seqs [M: 0.62 ms/swap] |
-| M14 | Batched engine | `decode_mode: batched` | all, concurrently | resident+swa_full+kv_unified validated; non-hybrid; eager | n_seq_max = W+P+R; shared pool; admission + pressure ladder |
+| M14 | Batched engine | `decode_mode: batched` | all, concurrently | resident+swa_full+kv_unified validated; non-hybrid *(until 2026-10-11: hybrids run the restricted profile, `HYBRID.md` §4)*; eager | n_seq_max = W+P+R; shared pool; admission + pressure ladder |
 | M15 | Windowing `_window_resident_seq` | none (`_WINDOW_GEN_RESERVE`=16384) | resident sessions | resident | free; **silently forgets old turns**; forbidden on snapshot-linked (hard error) |
 | M16 | Context refresh | `context_refresh_*` (75 req / 1800 s) | — | — | **the cache destroyer**: wipes flow band, demotes hot snapshots, kills live sessions; `_heal_instance` on decode −3 is the same wipe |
 | M17 | Speculative n-gram | `speculative` (False) | decode | not batched | forces `logits_all` → inflates blobs; 23–33% slower on Metal MoE [M] |
-| M18 | Hybrid checkpoint cache | not exposed | hybrids | — | per-instance |
+| M18 | Hybrid checkpoint cache | not exposed | hybrids | — | per-instance *(later: per-turn PARTIAL_ONLY rollback for replay sessions, `inference/turn_checkpoint.py`; per-seq rollback measured exact, `HYBRID.md` §3)* |
 | M19 | Non-KV process caches | — | — | — | tokenizer/session-transition/remote-adapter |
 | M20 | Budget gates | `n_ctx`, `kv_preflight_gb`, `probe_verified_*` | — | — | preflight refusal; `stream_context_limit` (the P1 subject) |
 
@@ -206,7 +218,7 @@ Legend: ✔ composable · ⊗ mutually exclusive · ~ caveat · ↑ requires.
 | gemma-4-31b | SWA dense | ✅ | 37 / 46 | 46 · 1.2 s hot |
 | devstral-2-small-24b | dense | ✅ | 8 / 16 | 16 · 0.3 s hot |
 | qwen3-next-coder-80b-a3 | hybrid DeltaNet | ✅ | 12 / 21 | 21 · 1.5 s hot |
-| qwen3.6-27b | pure recurrent | ❌ forced off | ~1.7k/turn | 1849 · 14.5 s cold |
+| qwen3.6-27b | "pure recurrent" as recorded — a GDN hybrid [S] | ❌ forced off | ~1.7k/turn | 1849 · 14.5 s cold |
 
 **2026-07-29** (`dev/bakeoff_results/cache_matrix.jsonl`) — depth-12, strategy
 triple recorded, flags as-configured [M]:
@@ -398,6 +410,8 @@ reporting shrinks the sample, it does not error.
 | "hit rates 0.72–0.90" as a cache register | `SWE_PHASE_A_FINDINGS.md:78` | un-anchored (F5) until provenance recovered |
 | "hy3 can go flat with a one-line change" | `CACHE_SWEEP_PLAN.md:141` | Block D recipe (bands suppressed or kv_unified) |
 | the 2-seq "half the window" hy3 arithmetic | `CACHE_SWEEP_PLAN.md:251-272` | /12 with stock defaults; /2 only with bands suppressed |
+| qwen3.6 "pure recurrent" | `CACHE_STATE.md:68,292`, `CACHE_SWEEP_PLAN.md:92,122-123,135`, `EXPERIMENT.md` P-F1 + finding 3 | a GDN hybrid; can_shift False = IMROPE (`HYBRID.md` §2) |
+| "the recurrent component blocks seq ops" / "the batched engine refuses hybrids" | qwen3.5/3.8 and qwen3-next-pool config headers (annotated 2026-10-11) | the stateless subset holds on both families; S4 (`HYBRID.md` §3–4) |
 
 ---
 

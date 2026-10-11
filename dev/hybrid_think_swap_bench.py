@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Thinking-level swaps on a HYBRID model (OPEN_TASKS §25(d); operator, 2026-10-11).
+"""Thinking-level swaps on a HYBRID model (operator, 2026-10-11; results in dev/caching/HYBRID.md §6).
 
 Two different swaps exist, by family, and both are measured here on Qwen3.5-0.8B (GDN),
 CPU only:
@@ -11,7 +11,7 @@ CPU only:
         4-turn sessions alternating reasoning high/low in opposite orders, and records per
         turn: tokens generated, reasoning captured, the seat's live KV length (prior-turn
         reasoning cannot be stripped on a batched hybrid seat -- tail surgery).
-  head  THE §25(d) HEAD SWAP, for families whose level lives IN the system head (harmony's
+  head  THE HEAD SWAP, for families whose level lives IN the system head (harmony's
         'Reasoning:' line, step-3.7's dial). Low-level, one context, several sequences:
           H1  fork the level's pinned head into a seat at turn 0 == prefilling it there
           H2  mid-session switch by SPLICE (front seq_rm + whole cp of the other head --

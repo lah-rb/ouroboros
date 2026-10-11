@@ -13,12 +13,14 @@
 # while it runs; swap back before OCR resumes.
 #
 # ── ONE REQUEST AT A TIME ────────────────────────────────────────────
-# Qwen 3.5 is a GatedDeltaNet hybrid: measured on the 122B (2026-07-30, cell
-# RC2) the recurrent component blocks the sequence ops the batched engine and
-# the resident cache need (memory_can_shift stays False). qwen3-next is the
-# hybrid that grants them; this family does not. So: pool decode, one
-# instance, replay — and a second context would double the KV beside the
-# layout server on a 12 GB card.
+# Qwen 3.5 is a GatedDeltaNet hybrid. The 2026-07-30 reading (122B, cell RC2)
+# was that the recurrent component blocks the sequence ops the batched engine
+# and the resident cache need (memory_can_shift stays False). SUPERSEDED
+# 2026-10-11: can_shift is the attention cache's K-shift answer (False under
+# IMROPE), and the op probe found every op concurrency needs intact. Resident
+# stays refused; concurrency is qwen3.5-9b-3060-batched (S4, the production
+# translate config). See dev/caching/HYBRID.md. This config stays the
+# single-request shape: pool decode, one instance, replay.
 #
 # ── GEOMETRY (GGUF header, 2026-10-04) ───────────────────────────────
 # 32 blocks, full_attention_interval 4 -> 8 attention layers (4 KV heads x

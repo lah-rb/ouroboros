@@ -814,7 +814,8 @@ resources:
   # per active stream — the llama-server slot pattern and the only
   # aggregate-throughput shape on Metal; gpt-oss-120b measured 60.6→93.3
   # tok/s aggregate at 1→4 streams). Batched REQUIRES resident_seq_cache +
-  # swa_full + kv_unified and a non-hybrid model (validated at load).
+  # swa_full + kv_unified and a non-hybrid model (validated at load), unless
+  # model.hybrid_batched selects the restricted hybrid profile (S4).
   decode_mode: "batched"
   # [O] Type: Optional[int] — max prompt tokens fed per step while other
   # streams decode (prefill/decode interleave). Lower = snappier live-decode

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Sequence-op capability probe for hybrid/recurrent models on the CURRENT
-binding (OPEN_TASKS §25(c), step 1; operator, 2026-10-11).
+binding (operator, 2026-10-11; results and reading in dev/caching/HYBRID.md §3).
 
-WHY. The batched engine refuses every hybrid wholesale. §25(c) proposes a
+WHY. The batched engine refused every hybrid wholesale. The plan proposed a
 restricted batched mode using only the ops a model's memory grants -- and the
 July matrix that says which ops those are predates fork 0.4.x and inferred
 part of it from `memory_can_shift`, which on the GDN qwens is False because of

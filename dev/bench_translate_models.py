@@ -77,7 +77,7 @@ ARMS = {
             "model": "qwen3.5-9b-3060-think",
         },
     ),
-    # §25(c) step 3 (2026-10-11): the restricted hybrid profile of the BATCHED
+    # dev/caching/HYBRID.md §5 (2026-10-11): the restricted hybrid profile of the BATCHED
     # engine -- N seats in ONE context (swap the host to the config first)
     "qwen35_batched": (
         "bench_qwen35",

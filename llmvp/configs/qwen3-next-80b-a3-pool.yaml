@@ -8,10 +8,12 @@
 # once buy: aggregate chunks/h at 1, 2 and 4 (dev/bench_translate_models.py,
 # arm mac_pool).
 #
-# POOL, NOT BATCHED. A batched variant was tried first and LLMVP refused it at
-# load (2026-10-04 swap, rolled back): "decode_mode 'batched' requires a
+# POOL, NOT BATCHED (2026-10-04). A batched variant was tried first and LLMVP
+# refused it at load (swap rolled back): "decode_mode 'batched' requires a
 # plain-transformer model — hybrid/recurrent architectures cannot host N working
-# sequences". The pool is N full llama contexts over ONE copy of the weights
+# sequences". That refusal was lifted 2026-10-11: qwen3-next-80b-a3-batched
+# (S4, 8 seats) beats this pool, 99.8 vs 80.9 chunks/h, and is the production
+# Mac config (dev/caching/HYBRID.md). The pool is N full llama contexts over ONE copy of the weights
 # (each with its own KV and recurrent state), which a hybrid can host: an older
 # validation pooled this model 8-way. Four contexts of 65,536 cost what the one
 # 262,144 context costs now (24 KiB/token measured: 4 x 1.6 GB = 6.4 GB) beside

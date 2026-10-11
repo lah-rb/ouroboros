@@ -18,9 +18,11 @@
 # geometry, inherited) ≈ 4.3 GB KV, on a 24 GB card with muse NOT resident.
 # Raise n_ctx only after `api/main.py --probe-context` on this machine.
 #
-# SINGLE SEAT BY DESIGN. The GDN hybrid cannot host the batched engine (base
-# notes), and the test is exactly "sacrifice parallelism": pool mode, one
-# context. A translate lane's second chunk queues on it; nothing else changes
+# SINGLE SEAT BY DESIGN. When this was written, the GDN hybrid could not host
+# the batched engine (base notes). Since 2026-10-11 it can, in the restricted
+# S4 profile (dev/caching/HYBRID.md; unprobed on 3.8 -- run
+# dev/hybrid_seq_ops_probe.py first). The test is exactly "sacrifice
+# parallelism": pool mode, one context. A translate lane's second chunk queues on it; nothing else changes
 # on the mission side. Compare against muse on banked chunks/h and the banked
 # failure rate over the same clock hour, not on raw tok/s.
 extends: qwen3.8-27b
