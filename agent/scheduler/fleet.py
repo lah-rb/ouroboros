@@ -316,6 +316,11 @@ CATALOG: dict[str, dict] = {
     "mac": {
         "qwen3-next-80b-a3": {"seat_tokens": 262144, "seats": 1, "pools": {"text": 1},
                               "drains": ["curate"]},
+        # the PRODUCTION DEFAULT since 2026-10-11 (OPEN_TASKS §25(c)): one batched
+        # context, 8 seats (262k shared cells) -- 99.8 translate chunks/h vs 80.9
+        # for the best pool; curate keeps the 262k seat for the long tail
+        "qwen3-next-80b-a3-batched": {"seat_tokens": 262144, "streams": 8,
+                                      "drains": ["curate", "translate"]},
         "muse-glimmer-30b-mac": {"seat_tokens": 32768, "seats": 1, "pools": {"text": 1, "vision": 1},
                                  "drains": ["translate", "table_triage", "figtext"]},
     },
@@ -323,6 +328,9 @@ CATALOG: dict[str, dict] = {
         "paddle-ocr-vl-3060": {"pools": {"ocr": "lanes"}, "drains": ["ocr"]},
         "gemma-4-12b-3060": {"seat_tokens": 49152, "streams": 1, "drains": ["repack"]},
         "qwen3.5-9b-3060": {"seat_tokens": 49152, "seats": 1, "streams": 1, "drains": ["translate"]},
+        # the PRODUCTION DEFAULT since 2026-10-11: 4 batched seats in one context
+        # (65k shared cells) -- 84.9 translate chunks/h vs 44.1 single / 48.3 pool2
+        "qwen3.5-9b-3060-batched": {"seat_tokens": 65536, "streams": 4, "drains": ["translate"]},
     },
 }  # fmt: skip
 

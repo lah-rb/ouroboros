@@ -50,7 +50,8 @@ def test_a_round_sends_as_many_chunks_as_the_route_has_seats():
 def test_only_the_translate_profile_turns_the_box_lane_on():
     from tools.transition_3060 import PROFILES
 
-    assert PROFILES["translate"]["model"] == "qwen3.5-9b-3060"
+    # batched since 2026-10-11 (OPEN_TASKS §25(c)): 4 seats in one context
+    assert PROFILES["translate"]["model"] == "qwen3.5-9b-3060-batched"
     assert PROFILES["translate"]["env"]["OUROBOROS_BOX_TRANSLATE_LANES"] == "1"
     for other in ("ocr", "repack"):
         assert PROFILES[other]["env"]["OUROBOROS_BOX_TRANSLATE_LANES"] == "0"

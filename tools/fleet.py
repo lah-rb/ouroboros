@@ -40,7 +40,12 @@ sys.path.insert(0, REPO)
 import tools.transition_3060 as T  # noqa: E402
 from agent.scheduler import fleet as F  # noqa: E402
 
-MAC_ROLES = ("qwen3-next-80b-a3", "muse-glimmer-30b-mac", None)
+MAC_ROLES = (
+    "qwen3-next-80b-a3-batched",
+    "qwen3-next-80b-a3",
+    "muse-glimmer-30b-mac",
+    None,
+)
 
 
 def mission_path(workdir: str) -> str:

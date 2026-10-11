@@ -62,7 +62,8 @@ BOX = "http://192.168.1.76:8008/graphql"
 #: the 256k qwen3-next for REVIEWS (operator, 2026-10-07). mac_role_env() reads
 #: which one is loaded, so every start builds only the lanes it can serve.
 MAC = "http://192.168.1.209:8008/graphql"
-MAC_REVIEW_MODEL = "qwen3-next-80b-a3"
+#: batched since 2026-10-11 (OPEN_TASKS §25(c)): 8 seats in one context
+MAC_REVIEW_MODEL = "qwen3-next-80b-a3-batched"
 MAC_REVIEW_SEAT = 262144
 #: the Mac's muse config: translate_r1 + table_triage_r1 (mac_role_env -> {})
 MAC_MUSE_MODEL = "muse-glimmer-30b-mac"
@@ -135,8 +136,10 @@ PROFILES = {
     # chunks/h single stream; 2 seats bought only +10 %. One lane on
     # llmvp_domains["translate_3060"] (seats 1). Needs the route in the
     # mission's llmvp_domains; without it the lane is never built.
+    # BATCHED since 2026-10-11 (OPEN_TASKS §25(c)): 4 seats in one context ran
+    # 84.9 chunks/h on the same bench (qwen3.5-9b-3060-batched).
     "translate": {
-        "model": "qwen3.5-9b-3060",
+        "model": "qwen3.5-9b-3060-batched",
         "env": {
             "OUROBOROS_DISABLE_LANES": "ocr",
             "OUROBOROS_REMOTE_REPACK_LANES": "0",

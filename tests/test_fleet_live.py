@@ -329,7 +329,8 @@ def test_a_transition_in_fleet_mode_is_queued_live_never_a_restart(monkeypatch):
     assert T.main() == 0
     assert calls == [
         ("fleet", "set-model", "box", "paddle-ocr-vl-3060"),
-        ("fleet", "set-model", "mac", "qwen3-next-80b-a3"),
+        # the batched config is the review default since 2026-10-11 (§25(c))
+        ("fleet", "set-model", "mac", "qwen3-next-80b-a3-batched"),
         ("fleet", "assign", "figtext", "mac", "0"),
     ]
 
