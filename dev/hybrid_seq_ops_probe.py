@@ -44,6 +44,9 @@ below TOL; a corrupted state does not.
 Run, CPU only -- never on the GPUs a mission is using:
   CUDA_VISIBLE_DEVICES= llmvp/.venv/bin/python dev/hybrid_seq_ops_probe.py MODEL.gguf \\
       [--out results.jsonl]
+or on a BORROWED GPU host (CUDA, Metal) with --gpu (every layer offloaded). The
+noise baselines N0/N1 run first and set the tolerance for that backend:
+max(1.0, 1.5 x the larger of the two).
 Each check runs in its own child process: a native assert aborts that check,
 not the probe. Writes one JSON row per check (stdout and --out).
 """
@@ -95,7 +98,7 @@ PROMPTS = [
 
 
 class Probe:
-    def __init__(self, path: str, n_seq: int = 8, n_ctx: int = 8192):
+    def __init__(self, path: str, n_seq: int = 8, n_ctx: int = 8192, gpu: bool = False):
         import llama_cpp
         import numpy as np
         from llama_cpp import internals
@@ -108,7 +111,7 @@ class Probe:
             n_ubatch=128,  # several ubatches per prefill: exercises the split rule
             n_seq_max=n_seq,
             kv_unified=True,
-            n_gpu_layers=0,
+            n_gpu_layers=-1 if gpu else 0,
             logits_all=False,
             seed=0,
             verbose=False,
@@ -161,6 +164,20 @@ class Probe:
         the prefill into separate calls (lengths), `chunk` into fixed chunks --
         so a reference can share its test's prefill structure."""
         self.clear()
+        lg = self.prefill_cuts(0, toks, parts, chunk)
+        gen, lgs = [], []
+        pos = len(toks)
+        for _ in range(N_GEN):
+            lgs.append(lg)
+            t = int(lg.argmax())
+            gen.append(t)
+            lg = self.step([(t, pos, 0, True)])[0]
+            pos += 1
+        self.clear()
+        return gen, lgs
+
+    def prefill_cuts(self, seq: int, toks: list[int], parts=None, chunk: int = 0):
+        """Prefill toks on seq in the given decomposition; logits of the last."""
         cuts = []
         if parts:
             at = 0
@@ -175,17 +192,8 @@ class Probe:
             cuts = [(0, len(toks))]
         lg = None
         for a, b in cuts:
-            lg = self.prefill(0, toks[a:b], a)
-        gen, lgs = [], []
-        pos = len(toks)
-        for _ in range(N_GEN):
-            lgs.append(lg)
-            t = int(lg.argmax())
-            gen.append(t)
-            lg = self.step([(t, pos, 0, True)])[0]
-            pos += 1
-        self.clear()
-        return gen, lgs
+            lg = self.prefill(seq, toks[a:b], a)
+        return lg
 
     def forced(self, streams):
         """Teacher-force each stream's reference tokens, all streams in ONE
@@ -477,14 +485,18 @@ def m9(p: Probe) -> dict:
 
 
 def n0(p: Probe) -> dict:
+    """TEACHER-FORCED like every check: two free-running greedy runs stop being
+    comparable at their first near-tie (the 9B diverged at token 2 and read as
+    a 34-logit "difference", 2026-10-11)."""
     toks = p.tok(HEAD + SUFFIXES[0])
     one = p.reference(toks)
-    split = p.reference(toks, parts=[len(p.tok(HEAD))])
-    chunked = p.reference(toks, chunk=40)
-    def cmp(r):
-        d = max(float(p.np.abs(a - b).max()) for a, b in zip(one[1], r[1]))
-        return {"same_tokens": r[0] == one[0], "max_dlogit": round(d, 5)}
-    return {"ok": True, "head_then_suffix": cmp(split), "chunks_of_40": cmp(chunked)}
+    out = {}
+    for name, kw in (("head_then_suffix", {"parts": [len(p.tok(HEAD))]}), ("chunks_of_40", {"chunk": 40})):
+        p.clear()
+        lg = p.prefill_cuts(0, toks, **kw)
+        out[name] = p.forced([{"seq": 0, "pos": len(toks), "first_logits": lg,
+                               "ref": one[0], "ref_logits": one[1]}])[0]  # fmt: skip
+    return {"ok": True, **out}
 
 
 def n1(p: Probe) -> dict:
@@ -512,9 +524,11 @@ RUN = {"N0": n0, "N1": n1, "M0": m0, "M1": m1, "M2": m2, "M3": m3, "M4": m4, "M5
        "M8": m8, "M9": m9, "M10": m10}  # fmt: skip
 
 
-def child(model: str, check: str) -> int:
+def child(model: str, check: str, gpu: bool = False, tol: float = TOL) -> int:
+    global TOL
+    TOL = tol
     t0 = time.time()
-    p = Probe(model)
+    p = Probe(model, gpu=gpu)
     try:
         row = RUN[check](p)
     except Exception as e:  # noqa: BLE001
@@ -529,16 +543,22 @@ def main() -> int:
     ap.add_argument("model")
     ap.add_argument("--check", choices=CHECKS)
     ap.add_argument("--out")
+    ap.add_argument("--gpu", action="store_true", help="offload every layer (a borrowed host)")
+    ap.add_argument("--tol", type=float, default=TOL)
+    ap.add_argument("--tag", default="", help="recorded on every row (e.g. cuda-3060)")
     a = ap.parse_args()
     if a.check:
-        return child(a.model, a.check)
-    if os.environ.get("CUDA_VISIBLE_DEVICES", None) != "":
-        print("refusing: run with CUDA_VISIBLE_DEVICES= (CPU only)", file=sys.stderr)
+        return child(a.model, a.check, a.gpu, a.tol)
+    if not a.gpu and os.environ.get("CUDA_VISIBLE_DEVICES", None) != "":
+        print("refusing: run with CUDA_VISIBLE_DEVICES= (CPU only) or --gpu", file=sys.stderr)
         return 2
     rows = []
+    tol = a.tol
     for c in CHECKS:
-        pr = subprocess.run([sys.executable, __file__, a.model, "--check", c],
-                            capture_output=True, text=True, timeout=1800)  # fmt: skip
+        cmd = [sys.executable, __file__, a.model, "--check", c, "--tol", str(tol)]
+        if a.gpu:
+            cmd.append("--gpu")
+        pr = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)
         line = next((x for x in pr.stdout.splitlines() if x.startswith("ROW ")), "")
         if line:
             row = json.loads(line[4:])
@@ -546,7 +566,16 @@ def main() -> int:
             tail = (pr.stderr or "").strip().splitlines()[-6:]
             row = {"check": c, "ok": False, "crashed": pr.returncode, "stderr_tail": tail}
         row["model"] = os.path.basename(a.model)
+        row["backend"] = a.tag or ("gpu" if a.gpu else "cpu")
+        row["tol"] = tol
         rows.append(row)
+        if c == "N1":  # both baselines in: this backend's tolerance
+            base = [rows[0].get("head_then_suffix") or {}, rows[0].get("chunks_of_40") or {},
+                    row.get("beside_a_neighbour") or {}]  # fmt: skip
+            if all(b.get("argmax_ok") for b in base):
+                tol = max(TOL, 1.5 * max(float(b.get("max_dlogit") or 0) for b in base))
+            else:  # a baseline that breaks argmax is no envelope: keep the default
+                row["baseline_broken"] = True
         print(json.dumps(row, default=str), flush=True)
     if a.out:
         with open(a.out, "a") as fh:
