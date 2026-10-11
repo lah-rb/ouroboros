@@ -583,8 +583,18 @@ class LlamaCppBackend(BaseBackend):
         """The static-state blob of the persona THIS instance serves."""
         return self._static_states.get(getattr(instance, "_persona", None) or "default")
 
+    def _batched_seat(self, instance: Any) -> bool:
+        """A batched SeqSlot (not a pool Llama): its static is a pinned head
+        on the seq map, not a state blob."""
+        return self._decode_mode == "batched" and hasattr(instance, "static_len")
+
     def session_base_len(self, instance: Any) -> int:
         """KV length of the instance's pristine persona static (0 if none)."""
+        if self._batched_seat(instance):
+            head = getattr(self._engine, "_persona_heads", {}).get(
+                getattr(instance, "persona", "default")
+            )
+            return int(head.n_tokens) if head is not None else 0
         st = self._persona_static(instance)
         return int(getattr(st, "n_tokens", 0) or 0) if st is not None else 0
 
@@ -599,7 +609,8 @@ class LlamaCppBackend(BaseBackend):
             return False
         if not history:
             return True
-        return bool(np.array_equal(ids[base:n], np.asarray(history, dtype=ids.dtype)))
+        # a seat's input_ids is a list; a pool instance's is a numpy array
+        return bool(np.array_equal(np.asarray(ids[base:n]), np.asarray(history)))
 
     def restore_session_static(self, instance: Any) -> None:
         """Whole-state restore of the instance's OWN persona static.
@@ -608,6 +619,17 @@ class LlamaCppBackend(BaseBackend):
         user_sim slot handed that session the wrong SOUL on turn 0 and on
         every replay after a dirty turn.
         """
+        if self._batched_seat(instance):
+            # FULL REPLAY ON A SEAT (hybrid batched; a resident batched session
+            # never restores): clear the seq and re-fork the persona head --
+            # whole-seq ops, on the decode thread. soft_reset only rewound the
+            # cursor, so the replay started at 0 over the last turn's cells
+            # (seq 0 ended at 1,926: the engine's agreement check failed it).
+            persona = getattr(instance, "persona", "default") or "default"
+            self._engine.control(
+                lambda: self._engine.prepare_seat(instance, persona)
+            ).result(timeout=30)
+            return
         st = self._persona_static(instance)
         if st is not None:
             instance.load_state(st)
@@ -1441,17 +1463,25 @@ class LlamaCppBackend(BaseBackend):
             from inference.batched_engine import plan_seq_map
 
             persona_names = sorted(getattr(self.config, "personas", {}) or {})
+            # HYBRID BATCHED: no snapshot, flow or reasoning band. Their features
+            # are resident-only (forced off for this profile) and every reserved
+            # seq costs a whole recurrent state (50-80 MB) in the context.
+            hybrid = bool(getattr(self.config.model, "hybrid_batched", False))
             self._batched_map = plan_seq_map(
                 self._pool_size,
                 persona_names,
-                self._reasoning_pin_levels if self._reasoning_head_swap else [],
-                snapshots=self._snapshot_max,
+                (
+                    self._reasoning_pin_levels
+                    if self._reasoning_head_swap and not hybrid
+                    else []
+                ),
+                snapshots=0 if hybrid else self._snapshot_max,
                 # The stateless flow cache under batched (2026-07-30): band
                 # sized by flow_kv_cache_max iff the flag is on. Under
                 # kv_unified (a batched requirement) the band divides nothing.
                 flow_slots=(
                     self._flow_hot_set
-                    if getattr(self.config.model, "flow_kv_cache", False)
+                    if getattr(self.config.model, "flow_kv_cache", False) and not hybrid
                     else 0
                 ),
             )
@@ -1765,6 +1795,11 @@ class LlamaCppBackend(BaseBackend):
             capture_dir=str(capture_dir or "./logs"),
             seats=self._engine_seats,
             rebuild_fn=self._rebuild_batched_context,
+            memory_profile=(
+                "hybrid"
+                if getattr(self.config.model, "hybrid_batched", False)
+                else "full"
+            ),
         )
         engine.family = self.config.model.family
         engine._long_cycle_enabled = gen_cfg.long_cycle_guard_enabled is not False
@@ -3827,12 +3862,23 @@ class LlamaCppBackend(BaseBackend):
         # engine is built on resident seq forking + per-seq positions, which
         # recurrent/hybrid state does not support (per-turn state surgery
         # corrupts it — see dev/archive/docs/CACHE_STATE.md architecture matrix).
+        hybrid_batched = bool(
+            getattr(getattr(self.config, "model", None), "hybrid_batched", False)
+        )
         if self._decode_mode == "batched":
-            if self._is_hybrid:
+            # HYBRID BATCHED (OPEN_TASKS §25(c)): a hybrid hosts N working
+            # sequences in the restricted memory profile only (see
+            # core/config.py hybrid_batched) -- and only when asked for.
+            if self._is_hybrid and not hybrid_batched:
                 raise RuntimeError(
-                    "decode_mode 'batched' requires a plain-transformer model "
-                    "— hybrid/recurrent architectures cannot host N working "
-                    "sequences (use decode_mode: pool)"
+                    "decode_mode 'batched' on a hybrid/recurrent model needs "
+                    "model.hybrid_batched: true (the restricted stateless-subset "
+                    "profile) — or use decode_mode: pool"
+                )
+            if hybrid_batched and not self._is_hybrid:
+                raise RuntimeError(
+                    "model.hybrid_batched is set but this model is not "
+                    "hybrid/recurrent — remove it (the full profile serves it)"
                 )
             if self._jit_enabled:
                 raise RuntimeError(
@@ -3938,6 +3984,18 @@ class LlamaCppBackend(BaseBackend):
         except Exception:  # noqa: BLE001 — test doubles without a real ctx
             log.debug("primary per-seq clamp skipped", exc_info=True)
 
+        if self._decode_mode == "batched" and hybrid_batched:
+            # Sessions FULL-REPLAY on this profile: the resident cache's purge,
+            # strip and window are tail / middle surgery on recurrent state.
+            self._resident_active = False
+            self._session_can_shift = False
+            self._reasoning_head_swap = False
+            log.info(
+                "🧬 hybrid batched: restricted memory profile (fork / append / "
+                "clear seats; sessions full-replay; no window, splice, flow pin, "
+                "snapshot band or reasoning band)"
+            )
+
         self._log_session_strategy()
         self._resolve_turn_rollback()
 
@@ -3965,7 +4023,7 @@ class LlamaCppBackend(BaseBackend):
             # ONE context, N working seqs, a decode thread — the pool
             # queue holds SeqSlot seats instead of Llama instances, so
             # acquire/release and every caller keep their shape.
-            if not self._resident_active:
+            if not self._resident_active and not hybrid_batched:
                 raise RuntimeError(
                     "decode_mode 'batched' requires the resident-seq cache "
                     "to be ACTIVE (memory_can_shift) — this model cannot "

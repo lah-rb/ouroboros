@@ -318,6 +318,20 @@ class ModelConfig(BaseModel):
     # the legacy save_state/full_replay path when can_shift is false. Validated
     # bit-identical vs the legacy path in dev/cache_strategy_stress.py.
     resident_seq_cache: bool = False
+    # HYBRID BATCHED (OPEN_TASKS §25(c), 2026-10-11; OPT-IN). Lets a hybrid /
+    # recurrent model (qwen3-next DeltaNet, the qwen3.5/3.8 GDN line) run
+    # decode_mode: batched in a RESTRICTED memory profile: the stateless subset
+    # only -- seats fork / append / clear, N streams per step, per-seat state
+    # moves. Probed on CPU, CUDA and Metal (dev/hybrid_seq_ops_probe.py): those
+    # ops hold on both families, while a partial seq_cp and a front seq_rm are
+    # ACCEPTED and corrupt the recurrent state silently, and seq_add aborts the
+    # process on GDN. So under this flag the engine refuses windowing, head
+    # splices, partial flow pins and speculative drafts; sessions run FULL
+    # REPLAY (the resident cache is forced off: its purge / strip / window are
+    # tail and middle surgery); the snapshot, flow and reasoning bands are not
+    # allocated (each reserved seq costs a whole recurrent state, 50-80 MB).
+    # Requires decode_mode: batched + kv_unified; not resident_seq_cache/swa_full.
+    hybrid_batched: bool = False
     # In-place reasoning strip for RESIDENT memoryful sessions (Factor 4). When on
     # (and resident_seq_cache is active and the model is a thinking family), each
     # finished turn's analysis/CoT is dropped from the live KV via truncate-and-
@@ -870,17 +884,36 @@ class Config(BaseModel):
                 f"the second: GGML_ASSERT in ggml-backend-meta). Use one seat, "
                 f"decode_mode 'batched', or split_mode 'layer'."
             )
+        if self.model.hybrid_batched and mode != "batched":
+            raise ValueError(
+                "model.hybrid_batched only applies to decode_mode 'batched' "
+                f"(got {mode!r}) — remove it or switch the decode mode"
+            )
         if mode == "batched":
-            missing = [
-                flag
-                for flag in ("resident_seq_cache", "swa_full", "kv_unified")
-                if not getattr(self.model, flag)
-            ]
+            # A hybrid in the restricted profile needs ONE context whose
+            # sequences share cells (kv_unified) — not the resident stack: its
+            # sessions full-replay, and swa_full means nothing to recurrent state.
+            required = (
+                ("kv_unified",)
+                if self.model.hybrid_batched
+                else ("resident_seq_cache", "swa_full", "kv_unified")
+            )
+            missing = [flag for flag in required if not getattr(self.model, flag)]
             if missing:
                 raise ValueError(
                     "decode_mode 'batched' requires model."
                     + " + model.".join(missing)
-                    + " (resident single-context seq machinery)"
+                    + (
+                        " (hybrid batched: one context, shared cells)"
+                        if self.model.hybrid_batched
+                        else " (resident single-context seq machinery)"
+                    )
+                )
+            if self.model.hybrid_batched and self.model.speculative_type is not None:
+                raise ValueError(
+                    "model.hybrid_batched is incompatible with model.speculative_type "
+                    "— rejecting drafted rows needs a tail seq_rm, which recurrent "
+                    "state refuses"
                 )
             if self.model.speculative:
                 raise ValueError(

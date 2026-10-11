@@ -1342,6 +1342,27 @@ tie (the 9B read as a 34-logit "difference" until N0 was teacher-forced), and a 
 come from a baseline that keeps argmax, never widen past it. Still owed: throughput — the
 equal-split ubatch rule's prefill tax beside decode streams, and W 1->8 scaling vs the pool.
 
+**(c) STEP 2 — the restricted mode, BUILT (2026-10-11).** Opt-in `model.hybrid_batched: true`
+(needs decode_mode batched + kv_unified, not the resident stack; refuses speculative drafts).
+- Engine (`inference/batched_engine.py`, `memory_profile="hybrid"`): KV-pressure rollback
+  VERIFIES the cut (a refused or mismatched tail rm fails that stream ALONE and scrubs its seat);
+  `purge_to` re-forks the head or scrubs, never cuts; windowing, head splices, partial flow pins
+  and drafts are refused before llama.cpp; health reports `memory_profile`, `hybrid_refusals`,
+  `hybrid_scrubs`.
+- Backend: the blanket hybrid refusal is now the opt-in; resident, can_shift and reasoning
+  swaps forced off (sessions full-replay); no snapshot / flow / reasoning band (each reserved
+  seq is a whole recurrent state). Full replay on a SEAT was never exercised before (batched
+  implied resident): `restore_session_static` now re-forks the head via `prepare_seat`, and
+  `session_base_len` / `session_kv_matches` read seats — a verified seat APPENDS the next turn,
+  so hybrid sessions continue forward-only without re-prefill.
+- Verified end to end on Qwen3.5-0.8B, CPU (`dev/hybrid_batched_e2e.py`): pool(1) == batched(1)
+  token for token; 3 concurrent identical streams identical to each other (they differ from
+  W=1 at a near tie — the measured batch-composition noise, not damage); two concurrent
+  3-turn sessions coherent; 0 refusals / scrubs / seq conflicts. Tests: llmvp
+  `tests/test_hybrid_batched.py` (a fake recurrent cache that FAILS on any forbidden op).
+- Next (step 3): throughput on the box (9B, CUDA) and the Mac (qwen3-next, Metal) — W 1->8
+  aggregate tok/s and the translate bench against the pool baseline; then a fleet catalog entry.
+
 **(d) The thinking-swap encore on hybrids** — the reasoning head swap (prefix
 replacement) cannot work on recurrent state, but stateless turns need no
 replacement: keep one head SEQUENCE per thinking level (as persona heads are) and

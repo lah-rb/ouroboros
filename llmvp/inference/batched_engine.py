@@ -27,6 +27,17 @@ Seq map: ``[0..W)`` working seats, ``[W..W+P)`` persona static heads,
 ``[W+P..W+P+R)`` reasoning heads. Any seat serves any persona — a seat is
 prepared by forking the persona head (memory_seq_cp), so there is no
 per-persona slot starvation.
+
+MEMORY PROFILES (OPEN_TASKS §25(c), 2026-10-11). "full" is the attention-KV
+engine every op below was written for. "hybrid" (config model.hybrid_batched)
+serves recurrent/hybrid models with the STATELESS SUBSET the op probe proved
+on CPU, CUDA and Metal (dev/hybrid_seq_ops_probe.py): whole-seq fork, clear
+and append, N streams per step, per-seat state moves. A tail seq_rm is
+refused by the recurrent half (it returns False) and a partial seq_cp / a
+front seq_rm are ACCEPTED and corrupt the state silently, so in this profile
+every tail cut is verified against the cache and replaced by a refork or a
+scrub, and windowing, head splices, partial flow pins and speculative drafts
+are refused before they reach llama.cpp.
 """
 
 from __future__ import annotations
@@ -266,13 +277,9 @@ class SeqSlot:
         this instead of the pool's seq-0 memory_seq_rm). Blocking; callers
         run it in a threadpool."""
         slot = self
-
-        def _do() -> None:
-            slot._engine_ref._llama._ctx.memory_seq_rm(slot.seq, pos, -1)
-            del slot.input_ids[pos:]
-            slot.n_tokens = pos
-
-        slot._engine_ref.control(_do).result(timeout=30)
+        slot._engine_ref.control(
+            lambda: slot._engine_ref._purge_seat(slot, pos)
+        ).result(timeout=30)
 
 
 @dataclass
@@ -508,8 +515,19 @@ class BatchedEngine:
         is_eog: Optional[Callable[[int], bool]] = None,
         seats: Optional[List[SeqSlot]] = None,
         rebuild_fn: Optional[Callable[[], None]] = None,
+        memory_profile: str = "full",
     ):
+        if memory_profile not in ("full", "hybrid"):
+            raise ValueError(
+                f"memory_profile must be 'full' or 'hybrid', got {memory_profile!r}"
+            )
         self._llama = llama  # the primary Llama instance (owns ctx/model)
+        # "hybrid": recurrent state -- the stateless subset only (module doc).
+        self._hybrid = memory_profile == "hybrid"
+        self.h_hybrid_refusals = 0  # unsafe ops refused before reaching llama.cpp
+        self.h_hybrid_scrubs = (
+            0  # seats emptied because their state could not be cut back
+        )
         self._seq_map = seq_map
         self._n_batch = n_batch
         self._prefill_chunk = min(prefill_chunk or n_batch, n_batch)
@@ -1132,10 +1150,17 @@ class BatchedEngine:
         if ret == 1:
             self._h_kv_pressure_events += 1
             self._consecutive_pressure += 1
+            kept: List[StreamState] = []
             for s in active:
                 mark_past, mark_pos = s.mark
                 if s.n_past != mark_past:
-                    self._llama._ctx.memory_seq_rm(s.slot.seq, mark_past, -1)
+                    if not self._rewind_seq(s.slot.seq, mark_past):
+                        # HYBRID: the cells moved past the mark and cannot be cut
+                        # back -- this stream fails ALONE and its seat is emptied.
+                        self._scrub_stream(
+                            s, f"KV pressure rollback refused at {mark_past}"
+                        )
+                        continue
                     del s.slot.input_ids[
                         len(s.slot.input_ids) - (s.n_past - mark_past) :
                     ]
@@ -1144,7 +1169,8 @@ class BatchedEngine:
                         s.phase = StreamPhase.PREFILL  # roll back mid-step join
                 s.i_batch = -1
                 s.draft = []
-            self._relieve_pressure(active)
+                kept.append(s)
+            self._relieve_pressure(kept)
             return
         # The decode landed. This is the only evidence that justifies giving
         # the prefill budget a rung back — see _grow_prefill_budget.
@@ -1205,6 +1231,10 @@ class BatchedEngine:
         """{stream_id: drafted tokens} for this step (empty without a drafter)."""
         spec = self._spec
         if spec is None or not getattr(spec, "enabled", False):
+            return {}
+        if self._hybrid:
+            # Rejected draft rows are cut with a tail seq_rm -- refused by
+            # recurrent state. Config validation already forbids the pairing.
             return {}
         items, owners = [], []
         for s in active:
@@ -1720,6 +1750,11 @@ class BatchedEngine:
         def _do() -> int:
             ctx = self._llama._ctx
             n_tokens = int(slot.n_tokens)
+            if self._hybrid:
+                # A recurrent state cannot forget its middle; seq_add aborts the
+                # process on the GDN qwens. Same answer as a media seat.
+                self._refuse("window", slot)
+                return n_tokens
             if slot.has_media:
                 # A media seat cannot slide: M-RoPE forbids KV shift
                 # outright (llama_kv_cache::get_can_shift is false when
@@ -1766,6 +1801,11 @@ class BatchedEngine:
         key, plen, head_tokens = s.req.flow_build
         band = self._seq_map.flow_seqs
         if not len(band) or key in self._flow_pins:
+            return
+        if getattr(self, "_hybrid", False):
+            # The pin is a PARTIAL copy [0, plen) -- accepted by llama.cpp on a
+            # recurrent seq and silently wrong (the state holds the tail too).
+            self._refuse("flow pin", s.slot)
             return
         # The seat's KV position at retire time is s.n_past (slot.n_tokens is
         # not advanced until AFTER capture in _retire — reading it here made
@@ -1941,6 +1981,10 @@ class BatchedEngine:
         def _do() -> bool:
             ctx = self._llama._ctx
             hlen = head.n_tokens
+            if self._hybrid:
+                # A front seq_rm is accepted on recurrent state and leaves it wrong.
+                self._refuse("head splice", slot)
+                return False
             if hlen <= 0 or hlen != int(slot.static_len) or hlen > int(slot.n_tokens):
                 logger.warning(
                     "🧠 seat head-splice refused: head %d vs static %d (n=%d, seq %d)",
@@ -1956,6 +2000,80 @@ class BatchedEngine:
             return True
 
         return self.control(_do).result(timeout=30)
+
+    # -- memory profile ----------------------------------------------------------
+
+    def _refuse(self, op: str, slot: SeqSlot) -> None:
+        self.h_hybrid_refusals += 1
+        logger.warning(
+            "🧬 %s refused on seq %d: hybrid memory profile (recurrent state "
+            "cannot be cut, shifted or partially copied) -- refusal #%d",
+            op,
+            slot.seq,
+            self.h_hybrid_refusals,
+        )
+
+    def _rewind_seq(self, seq: int, pos: int) -> bool:
+        """Cut seq back to [0, pos). DECODE THREAD. The full profile trusts the
+        tail rm (attention KV cuts exactly). The hybrid profile VERIFIES it: the
+        recurrent half refuses a cut through cells it already absorbed (False),
+        and only a cache that now ends at pos - 1 counts as rewound."""
+        ctx = self._llama._ctx
+        ok = ctx.memory_seq_rm(seq, pos, -1)
+        if not self._hybrid:
+            return True
+        if ok is False:
+            return False
+        pos_max = getattr(ctx, "memory_seq_pos_max", None)
+        return pos_max is None or int(pos_max(seq)) == pos - 1
+
+    def _scrub_stream(self, s: StreamState, why: str) -> None:
+        """Fail one stream with a retriable error and empty its seat (DECODE
+        THREAD): the seat's state no longer matches any position its owner
+        could resume from. The seat re-prepares (head re-forked) before reuse."""
+        s.phase = StreamPhase.DONE
+        self._streams.pop(s.stream_id, None)
+        s.req.out.finish(
+            RetriableEngineError(
+                f"seq {s.slot.seq}: {why}; retry lands on a clean seat"
+            )
+        )
+        self._scrub_seat(s.slot, why)
+
+    def _scrub_seat(self, slot: SeqSlot, why: str) -> None:
+        self._llama._ctx.memory_seq_rm(slot.seq, 0, -1)
+        slot.n_tokens = 0
+        slot.input_ids = []
+        slot.has_media = False
+        slot.cell_debt = 0
+        slot._needs_context_refresh = True
+        self.h_hybrid_scrubs += 1
+        logger.warning(
+            "🧬 seq %d scrubbed (%s) -- scrub #%d", slot.seq, why, self.h_hybrid_scrubs
+        )
+
+    def _purge_seat(self, slot: SeqSlot, pos: int) -> None:
+        """SeqSlot.purge_to's body (DECODE THREAD). Full profile: tail rm.
+        Hybrid: nothing above pos -> nothing to do; back to the persona head ->
+        clear + re-fork it (whole-seq ops); anywhere else -> scrub, and the
+        owner's refresh flag sends it to replay."""
+        if not self._hybrid:
+            self._llama._ctx.memory_seq_rm(slot.seq, pos, -1)
+            del slot.input_ids[pos:]
+            slot.n_tokens = pos
+            return
+        if pos >= int(slot.n_tokens):
+            return
+        head = self._persona_heads.get(slot.persona)
+        if head is not None and pos == head.n_tokens == int(slot.static_len):
+            ctx = self._llama._ctx
+            ctx.memory_seq_rm(slot.seq, 0, -1)
+            if head.n_tokens > 0:
+                ctx.memory_seq_cp(head.seq, slot.seq, -1, -1)
+            slot.n_tokens = head.n_tokens
+            slot.input_ids = list(head.tokens)
+            return
+        self._scrub_seat(slot, f"purge to {pos} has no recurrent state to return to")
 
     # -- helpers ---------------------------------------------------------------
 
@@ -2145,6 +2263,9 @@ class BatchedEngine:
             "seq_conflicts": self.h_seq_conflicts,
             "latch_heals": self.h_latch_heals,
             "clear_refusals": self.h_clear_refusals,
+            "memory_profile": "hybrid" if self._hybrid else "full",
+            "hybrid_refusals": self.h_hybrid_refusals,
+            "hybrid_scrubs": self.h_hybrid_scrubs,
             "engine_fatal": str(self._fatal) if self._fatal else None,
             "speculative": self._spec.stats() if self._spec is not None else None,
         }

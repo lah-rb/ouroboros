@@ -618,6 +618,14 @@ model:
   # (swa_full on SWA models); the warm-up gate falls back to the legacy
   # path when unavailable. The production path. Default: false
   resident_seq_cache: true
+  # [O] Type: bool — decode_mode: batched on a HYBRID / recurrent model
+  # (qwen3-next, the qwen3.5/3.8 GDN line) in the restricted memory profile:
+  # whole-seq fork / append / clear seats, N streams per step; windowing,
+  # head splices, partial flow pins and speculative drafts refused; sessions
+  # full-replay; no snapshot / flow / reasoning band. Needs decode_mode:
+  # batched + kv_unified (not the resident stack). Probed on CPU, CUDA and
+  # Metal (dev/hybrid_seq_ops_probe.py). Default: false
+  hybrid_batched: false
   # [O] Type: bool — the legacy, resident-only spelling of
   # strip_prior_reasoning (below), kept as an alias: strip_prior_reasoning
   # unset inherits it; both stated and different is refused at load.
