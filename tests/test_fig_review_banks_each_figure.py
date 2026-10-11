@@ -77,3 +77,56 @@ def test_the_fleet_request_outlasts_the_server_seat_wait():
 
     timeout = inspect.signature(_M._graphql_vision).parameters["timeout"].default
     assert timeout > 900  # LLMVP queues a vision stream up to 900 s for a seat
+
+
+def test_a_degenerate_figure_is_unreadable_and_the_paper_finishes(
+    tmp_path, monkeypatch
+):
+    """2026-10-11: a table whose column truly repeats tripped the loop guard on every read; the error read as a
+    transport fault and the paper was retried every round, forever. A degenerate abort is a verdict on that
+    figure: banked apart from the readings, counted as handled, never read again."""
+    figures_root, md_dir, out_dir = _paper(tmp_path)
+    calls = []
+
+    def chat(endpoint, model, image_path, caption, send_model):
+        calls.append(os.path.basename(image_path))
+        if calls[-1] == "fig_1.png":
+            raise RuntimeError(
+                "cycle period 4 x 12 (aborted after 142 generated tokens)"
+            )
+        return f"reading of {calls[-1]}", "muse"
+
+    monkeypatch.setattr(_M, "_chat_figure", chat)
+    rep = _M.review_paper(
+        "http://x/graphql", "muse", "k1", figures_root, md_dir, out_dir
+    )
+    assert not rep["error"] and rep["remaining"] == 0 and rep["unreadable"] == 1
+    bank = json.load(open(os.path.join(out_dir, "k1.json")))
+    assert [e["fig"] for e in bank["figs"]] == ["fig_0.png", "fig_2.png"]
+    assert (
+        bank["unreadable"][0]["fig"] == "fig_1.png"
+        and "cycle period" in bank["unreadable"][0]["reason"]
+    )
+    calls.clear()
+    rep = _M.review_paper(
+        "http://x/graphql", "muse", "k1", figures_root, md_dir, out_dir
+    )
+    assert (
+        calls == [] and rep["remaining"] == 0
+    ), "an unreadable figure is never read again"
+
+
+def test_a_transport_fault_still_stops_the_paper_for_a_retry(tmp_path, monkeypatch):
+    figures_root, md_dir, out_dir = _paper(tmp_path)
+
+    def chat(endpoint, model, image_path, caption, send_model):
+        raise RuntimeError("All inference instances are busy [vision]")
+
+    monkeypatch.setattr(_M, "_chat_figure", chat)
+    rep = _M.review_paper(
+        "http://x/graphql", "muse", "k1", figures_root, md_dir, out_dir
+    )
+    assert "busy" in rep["error"]
+    assert not os.path.exists(
+        os.path.join(out_dir, "k1.json")
+    ) or "unreadable" not in json.load(open(os.path.join(out_dir, "k1.json")))

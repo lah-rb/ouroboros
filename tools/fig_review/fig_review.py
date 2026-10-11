@@ -384,6 +384,15 @@ def _chat_figure(
     return text, str(data.get("model") or model)
 
 
+def _is_degenerate_abort(message: str) -> bool:
+    """The server's repetition guard aborted the read: LLMVP appends
+    "(aborted after N generated tokens)" to every degenerate abort and names
+    the guard ("cycle period", "repetition"). A verdict on the figure, never a
+    transport fault -- those stay exceptions, so the caller defers and retries."""
+    low = (message or "").lower()
+    return "aborted after" in low or "repetition" in low or "cycle period" in low
+
+
 def review_paper(
     endpoint: str,
     model: str,
@@ -430,6 +439,10 @@ def review_paper(
         out_path = os.path.join(out_dir, f"{key}.json")
         served = os.path.basename(model.rstrip("/")) if model else "unknown"
         banked: dict[str, dict] = {}
+        # Figures the model could not read: a degenerate abort is a VERDICT on
+        # the figure, kept apart from `figs` so readers of the readings are
+        # untouched, and counted as handled so the paper can finish.
+        unreadable: dict[str, dict] = {}
         if os.path.isfile(out_path):
             try:
                 prior = json.load(open(out_path))
@@ -439,11 +452,14 @@ def review_paper(
                     # invalidates its stale readings naturally.
                     if e.get("fig") in figs and str(e.get("figtext") or "").strip():
                         banked[e["fig"]] = e
+                for e in prior.get("unreadable", []):
+                    if e.get("fig") in figs and e["fig"] not in banked:
+                        unreadable[e["fig"]] = e
                 if banked and prior.get("model"):
                     served = prior["model"]
             except (json.JSONDecodeError, OSError):
-                banked = {}
-        todo = [f for f in figs if f not in banked]
+                banked, unreadable = {}, {}
+        todo = [f for f in figs if f not in banked and f not in unreadable]
         if max_figures > 0:
             todo = todo[:max_figures]
         described_now = 0
@@ -454,14 +470,17 @@ def review_paper(
             or timed-out figure discarded every reading of the run (run v50g,
             2026-10-01: 30-40 minute rounds banked nothing)."""
             entries = [banked[f] for f in figs if f in banked]
+            # The model the SERVER reports, not the one we asked for — with
+            # LLMVP the caller does not choose it, and "which model read this
+            # figure" is per-record provenance.
+            doc = {"paper_key": key, "model": served, "figs": entries}
+            if unreadable:
+                doc["unreadable"] = [unreadable[f] for f in figs if f in unreadable]
             os.makedirs(out_dir, exist_ok=True)
             tmp = out_path + ".tmp"
             with open(tmp, "w") as f:
                 json.dump(
-                    # The model the SERVER reports, not the one we asked for —
-                    # with LLMVP the caller does not choose it, and "which model
-                    # read this figure" is per-record provenance.
-                    {"paper_key": key, "model": served, "figs": entries},
+                    doc,
                     f,
                     ensure_ascii=False,
                     indent=1,
@@ -472,9 +491,26 @@ def review_paper(
         try:
             for fig in todo:
                 caption = caption_context(md, key, fig)
-                figtext, served = _chat_figure(
-                    endpoint, model, os.path.join(fig_dir, fig), caption, send_model
-                )
+                try:
+                    figtext, served = _chat_figure(
+                        endpoint, model, os.path.join(fig_dir, fig), caption, send_model
+                    )
+                except (
+                    Exception
+                ) as exc:  # noqa: BLE001 -- only a degenerate abort is caught
+                    if not _is_degenerate_abort(str(exc)):
+                        raise
+                    # 2026-10-11: an appendix table whose depth column truly
+                    # repeats (1702, 1702, ...) tripped the loop guard on every
+                    # read; the server error read as a transport fault, so the
+                    # paper was deferred and retried every round, forever.
+                    unreadable[fig] = {
+                        "fig": fig,
+                        "caption": caption,
+                        "reason": str(exc)[:300],
+                    }
+                    _save()
+                    continue
                 banked[fig] = {
                     "fig": fig,
                     "caption": caption,
@@ -491,13 +527,14 @@ def review_paper(
                 report["figs"] = described_now
                 report["figs_total"] = len(figs)
                 report["described"] = len([f for f in figs if f in banked])
-                report["remaining"] = len(figs) - report["described"]
+                report["remaining"] = len(figs) - report["described"] - len(unreadable)
         entries = _save()
         report["figtext_path"] = out_path
         report["figs"] = described_now
         report["figs_total"] = len(figs)
         report["described"] = len(entries)
-        report["remaining"] = len(figs) - len(entries)
+        report["unreadable"] = len(unreadable)
+        report["remaining"] = len(figs) - len(entries) - len(unreadable)
     except Exception as e:  # noqa: BLE001 - report, don't crash the batch
         report["error"] = f"{type(e).__name__}: {e}"
     report["seconds"] = round(time.time() - t0, 1)
