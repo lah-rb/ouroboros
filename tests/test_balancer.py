@@ -488,8 +488,9 @@ def test_a_batch_staffs_the_follow_on_work_before_it_arrives():
         "curate@local", 0
     ), (new["best"]["lanes"], old["best"]["lanes"])
     assert new["future"]["reviews"] == 500 and new["future"]["packs"] == 500 * 0.5
-    # the honest ETA: OCR alone said ~42 h, the batch's reviews and packs ~66 h
-    assert new["best"]["makespan_h"] > 1.5 * old["best"]["makespan_h"]
+    # the honest ETA: OCR alone said ~42 h, the batch's reviews and packs ~60 h
+    # (66 h before the solver was seeded and moved lanes after the fill)
+    assert new["best"]["makespan_h"] > 1.4 * old["best"]["makespan_h"]
     assert new["best"]["makespan_backlog_h"] <= new["best"]["makespan_h"]
 
 
@@ -761,3 +762,98 @@ def test_the_eta_trend_compares_one_estimator_with_itself():
     assert "trend" not in B.eta_report(
         rows, now=1e9 + 7200
     ), "a new estimator is not progress"
+
+
+# ── seeded plans and idle hosts (operator, 2026-10-11) ────────────────
+
+LIVE_LIMITS = {"total": 24, "hosts": {
+    "local": {"total": 12, "drains": {"curate": 6, "translate": 5, "figtext": 4,
+                                      "table_triage": 3, "ocr": 0}},
+    "mac": {"total": 8, "drains": {"figtext": 1, "table_triage": 1, "translate": 4,
+                                   "curate": 4}},
+    "box": {"total": 4, "drains": {"ocr": 2, "repack": 1, "translate": 4}}}}  # fmt: skip
+Q35B, QNB = "qwen3.5-9b-3060-batched", "qwen3-next-80b-a3-batched"
+LIVE_RATES = {("curate", MUSE): 14.36, ("curate", QNB): 0.5, ("figtext", MUSE): 78.3,
+              ("figtext", MAC): 95.69, ("ocr", PADDLE): 17.51, ("repack", GEMMA): 4.4,
+              ("table_triage", MUSE): 20.24, ("table_triage", MAC): 18.69,
+              ("translate", MUSE): 111_061.0, ("translate", MAC): 65_993.0,
+              ("translate", QNB): 38_000.0, ("translate", Q35B): 34_000.0}  # fmt: skip
+
+
+def _live_1907(**raw_over):
+    """The live cycle of 2026-10-11 19:07Z: the lane dwell had just expired,
+    nothing was pinned, and the from-scratch solver scored 63.0 h against the
+    running lanes' 48.2 h (live rates as priors)."""
+    lanes = {"curate": {"local": 3}, "figtext": {"local": 2}, "ocr": {"box": 2},
+             "table_triage": {"local": 3, "mac": 1}, "translate": {"local": 4}}  # fmt: skip
+    f = _fleet(box=PADDLE, lanes=lanes)
+    f["balancer"]["limits"] = copy.deepcopy(LIVE_LIMITS)
+    raw = {"figures_all": 1435.0, "figures_accepted": 487.0, "tables": 60.0,
+           "translate_chars": 804_993.0, "reviews": 611.0, "packs": 34.0,
+           "ocr_papers": 83, "unreviewed": 635.0, "reviews_waiting": 24.0,
+           "unrev_heavy_figs": 6186.0, "unrev_tables": 7810.0,
+           "unrev_lingual_chars": 35_701_420.0, "unrev_exp_accepts": 291.876,
+           "unrev_exp_heavy_figs": 2971.585, "unrev_exp_tables": 3595.312,
+           "unrev_exp_lingual_chars": 15_936_058.887, "papers_all": 645.0,
+           "r_p_acc": 0.49976, "r_p_acc_lifetime": 0.5988, "r_p_acc_likely": 0.58477,
+           "r_p_acc_possible": 0.3333, "r_figs_per_new": 18.528,
+           "r_tables_per_acc": 4.14456, "r_p_ling": 0.17636,
+           "r_chars_per_ling": 127_485.7}  # fmt: skip
+    raw.update(raw_over)
+    return B.decide(f, raw, B.RateBook(priors=LIVE_RATES), disabled=set(),
+                    last_change={}, last_swap={}, swappable={"mac", "box"}, now=1e9)  # fmt: skip
+
+
+def test_the_plan_is_never_worse_than_the_lanes_running():
+    row = _live_1907()
+    assert row["best"]["makespan_h"] <= row["current"]["makespan_h"] + 1e-6, (
+        row["best"],
+        row["current"],
+    )
+    assert row["decision"].startswith("hold"), row["decision"]
+    # what the from-scratch solver lost: the Mac's vision seat on tables
+    assert row["best"]["lanes"].get("table_triage@mac") == 1
+
+
+def test_an_idle_host_takes_owed_work_when_the_makespan_is_set_elsewhere():
+    """OCR drained, the makespan set by tables -> packs on local muse: no plan
+    shortens it, but the box's batched translate clears the work owed now
+    sooner and frees local lanes for reviews."""
+    row = _live_1907(ocr_papers=0)
+    assert row["decision"].startswith("act: idle host takes work"), row["decision"]
+    assert row["best"]["models"]["box"] == Q35B and row["best"]["swaps"] == ["box"]
+    assert row["best"]["lanes"]["translate@box"] == 4
+    assert row["best"]["makespan_h"] <= row["current"]["makespan_h"] + 1e-6
+    assert row["best"]["makespan_backlog_h"] < row["current"]["makespan_backlog_h"]
+    assert {"op": "set_model", "host": "box", "model": Q35B, "by": "balancer"} in (
+        row["actions"]
+    )
+    # ...and an OCR batch still owed keeps the box on paddle
+    owed = _live_1907(ocr_papers=60)
+    assert owed["best"]["models"]["box"] == PADDLE and not owed["best"]["swaps"]
+
+
+def test_an_idle_host_never_swaps_into_more_idleness():
+    """Nothing the box's other models serve is owed now: it stays put rather
+    than swap for predicted work."""
+    row = _live_1907(ocr_papers=0, translate_chars=0, packs=0)
+    assert not any(a.get("op") == "set_model" for a in row["actions"]), row["actions"]
+    assert "idle host" not in row["decision"]
+
+
+def test_the_rebalance_clears_owed_work_when_the_makespan_cannot_move():
+    tl = B.Option("translate", "local", MUSE, 100.0, 5, "text@local")
+    cl = B.Option("curate", "local", MUSE, 1.0, 6, "text@local")
+    tb = B.Option("translate", "box", Q35B, 100.0, 4, "any@box")
+    tt = B.Option("table_triage", "local", MUSE, 1.0, 3, "vision@local")
+    opts, groups = [tl, cl, tb, tt], {"text@local": 9, "any@box": 4, "vision@local": 3}
+    lim = {"total": 20, "hosts": {"local": {"total": 6}, "box": {"total": 4}}}
+    lanes = {("translate", "local"): 2, ("curate", "local"): 1,
+             ("translate", "box"): 2, ("table_triage", "local"): 3}  # fmt: skip
+    queues = {"tables": 30.0, "translate": 400.0, "reviews": 2.0}  # tables: 10 h, fixed
+    backlog = {"translate": 400.0, "reviews": 2.0}
+    args = (opts, groups, queues, lim, {}, None, 0.0, None)
+    assert B._rebalance(dict(lanes), *args) == lanes, "no makespan to gain"
+    moved = B._rebalance(dict(lanes), *args, backlog=backlog)
+    # owed work 2 h -> 1.33 h: one local translate lane goes to reviews
+    assert moved == {**lanes, ("translate", "local"): 1, ("curate", "local"): 2}

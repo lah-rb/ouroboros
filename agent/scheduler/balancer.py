@@ -825,6 +825,7 @@ def allocate(
     items: Optional[dict] = None,
     backlog: Optional[dict] = None,
     upstream: Optional[dict] = None,
+    start: Optional[dict] = None,
 ) -> dict[tuple[str, str], int]:
     """Greedy minimax: staff the queue projected to finish LAST on its
     fastest option that fits every limit, until that queue can take no lane.
@@ -833,8 +834,13 @@ def allocate(
     remaining lanes go to the queue with the most work available NOW
     (`backlog`) -- a slot left empty is capacity thrown away, and the first
     version of this solver cut translation 5 -> 1 once figures set the
-    makespan. `fixed` pairs keep their count (and use up the limits)."""
+    makespan. `fixed` pairs keep their count (and use up the limits).
+    `start` (a feasible layout, `_seed_lanes`) is where the greedy begins:
+    unlike `fixed`, the rebalance may move its lanes."""
     lanes = {(o.drain, o.host): 0 for o in opts}
+    for k, n in (start or {}).items():
+        if k in lanes:
+            lanes[k] = int(n)
     for k, n in fixed.items():
         lanes[k] = n
     by_key = {(o.drain, o.host): o for o in opts}
@@ -902,6 +908,7 @@ def allocate(
         swap_cost_h,
         items,
         upstream=upstream,
+        backlog=backlog,
     )
     host_total = {}
     for (d, h), n in lanes.items():
@@ -930,6 +937,23 @@ def allocate(
         total += 1
         if o.group:
             group_used[o.group] += 1
+    if backlog is not None:
+        # the fill can add lanes that relieve others (an idle host's new
+        # translate lanes free local ones for reviews): move again, never at
+        # the makespan's expense, toward clearing the work owed now
+        lanes = _rebalance(
+            lanes,
+            opts,
+            groups,
+            queues,
+            limits,
+            fixed,
+            deferred,
+            swap_cost_h,
+            items,
+            upstream=upstream,
+            backlog=backlog,
+        )
     return {k: n for k, n in lanes.items() if n}
 
 
@@ -957,6 +981,25 @@ def _feasible(lanes, opts, groups, limits) -> bool:
     return sum(lanes.values()) <= int(limits.get("total") or 0)
 
 
+def _seed_lanes(seed: dict, opts, groups, limits, fixed: dict) -> dict:
+    """The running lanes a plan's options can keep, clamped to every limit:
+    pairs its models do not serve drop out (a swapped host's old drains),
+    counts over a cap shrink, and while a host, group or total limit is still
+    broken the largest movable pair gives one lane back."""
+    by_key = {(o.drain, o.host): o for o in opts}
+    lanes = {
+        k: min(int(n), by_key[k].cap) for k, n in seed.items() if k in by_key and n > 0
+    }
+    lanes.update({k: n for k, n in fixed.items() if k in by_key})
+    while lanes and not _feasible(lanes, opts, groups, limits):
+        movable = [k for k, n in lanes.items() if n > 0 and k not in fixed]
+        if not movable:
+            return {}
+        k = max(movable, key=lambda k: lanes[k])
+        lanes[k] -= 1
+    return {k: n for k, n in lanes.items() if n > 0}
+
+
 def _rebalance(
     lanes,
     opts,
@@ -969,13 +1012,30 @@ def _rebalance(
     items,
     rounds: int = 60,
     upstream: Optional[dict] = None,
+    backlog: Optional[dict] = None,
 ) -> dict:
     """MOVE single lanes between options while that shortens the projected
     makespan, within every limit. The greedy never takes a lane back: in the
     500-PDF simulation (2026-10-08) packing set the makespan at the local
-    host's 12-lane limit while translation held lanes it did not need."""
+    host's 12-lane limit while translation held lanes it did not need.
+
+    With `backlog` (the work owed NOW), a move that leaves the makespan no
+    worse is also taken when it clears the backlog sooner (2026-10-11): a
+    makespan set by a chain no lane can shorten (tables -> packs) otherwise
+    froze every other lane where the greedy left it -- an idle host's new
+    lanes could never free the lanes it relieves."""
     lanes = dict(lanes)
     keys = [(o.drain, o.host) for o in opts]
+    owed = {q: w for q, w in (backlog or {}).items() if w > 0}
+
+    def owed_ms(trial: dict) -> float:
+        if not owed:
+            return 0.0
+        tb = finish_hours(
+            trial, opts, owed, deferred, swap_cost_h, items, upstream=upstream
+        )
+        return max(tb.values()) if tb else 0.0
+
     for _ in range(rounds):
         t = finish_hours(
             lanes, opts, queues, deferred, swap_cost_h, items, upstream=upstream
@@ -983,6 +1043,7 @@ def _rebalance(
         ms = max(t.values()) if t else 0.0
         if ms <= 0 or math.isinf(ms):
             break
+        bms = owed_ms(lanes)
         best = None
         for a in keys:
             if lanes.get(a, 0) <= 0 or a in fixed:
@@ -999,8 +1060,19 @@ def _rebalance(
                     trial, opts, queues, deferred, swap_cost_h, items, upstream=upstream
                 )
                 ms2 = max(t2.values()) if t2 else 0.0
-                if ms2 < ms - 1e-6 and (best is None or ms2 < best[0]):
-                    best = (ms2, trial)
+                if ms2 > ms + 1e-6:
+                    continue
+                if ms2 < ms - 1e-6:
+                    score = (ms2, owed_ms(trial) if owed else 0.0)
+                elif owed:
+                    b2 = owed_ms(trial)
+                    if b2 >= bms - 1e-6:
+                        continue
+                    score = (ms, b2)
+                else:
+                    continue
+                if best is None or score < best[0]:
+                    best = (score, trial)
         if best is None:
             break
         lanes = best[1]
@@ -1021,25 +1093,44 @@ def plan_for(
     items: Optional[dict] = None,
     backlog: Optional[dict] = None,
     upstream: Optional[dict] = None,
+    seed: Optional[dict] = None,
 ) -> Plan:
+    """The lanes for one model choice. SEEDED (2026-10-11): the solver is a
+    greedy plus single-lane moves, so from scratch it can settle in a layout
+    worse than the one running -- live 19:07Z it scored 61.7 h against the
+    running lanes' 47.9 h once the dwell stopped pinning them, and an "act"
+    cycle would have adopted it. With `seed` (the running long-run lanes) it
+    also starts from what runs, keeps the better plan, and on a tie the
+    seeded one (fewer moves)."""
     opts, groups = options_for(fleet, models, limits, rates, disabled, now)
     live = {(o.drain, o.host) for o in opts}
-    lanes = allocate(
-        opts,
-        groups,
-        queues,
-        limits,
-        {k: n for k, n in fixed.items() if k in live},
-        deferred,
-        swap_cost_h,
-        items,
-        backlog,
-        upstream,
-    )
-    t = finish_hours(
-        lanes, opts, queues, deferred, swap_cost_h, items, upstream=upstream
-    )
-    ms = max(t.values()) if t else 0.0
+    pinned = {k: n for k, n in fixed.items() if k in live}
+
+    def solve(start: Optional[dict]) -> tuple[dict, dict, float]:
+        lanes = allocate(
+            opts,
+            groups,
+            queues,
+            limits,
+            pinned,
+            deferred,
+            swap_cost_h,
+            items,
+            backlog,
+            upstream,
+            start=start,
+        )
+        t = finish_hours(
+            lanes, opts, queues, deferred, swap_cost_h, items, upstream=upstream
+        )
+        return lanes, t, (max(t.values()) if t else 0.0)
+
+    lanes, t, ms = solve(None)
+    start = _seed_lanes(seed, opts, groups, limits, pinned) if seed else {}
+    if start:
+        s_lanes, s_t, s_ms = solve(start)
+        if s_ms <= ms + 1e-6:
+            lanes, t, ms = s_lanes, s_t, s_ms
     return Plan(dict(models), lanes, t, ms)
 
 
@@ -1262,8 +1353,10 @@ def best_plan(
     items: Optional[dict] = None,
     backlog: Optional[dict] = None,
     upstream: Optional[dict] = None,
+    seed: Optional[dict] = None,
 ) -> tuple[Plan, list[Plan]]:
-    """The best plan over every model choice, and every candidate."""
+    """The best plan over every model choice, and every candidate (each seeded
+    from the running lanes when `seed` is given, see plan_for)."""
     base = {
         h: str(v.get("model") or "")
         for h, v in (fleet.get("hosts") or {}).items()
@@ -1285,6 +1378,7 @@ def best_plan(
             items,
             backlog,
             upstream,
+            seed,
         )
         p.swaps = sorted(h for h in models if models[h] != base.get(h))
         p.score_h = p.makespan_h + swap_cost_h * len(p.swaps)
@@ -1457,6 +1551,7 @@ def decide(
         items,
         backlog,
         upstream,
+        seed=cur,
     )
     bopts, _ = options_for(fleet, best.models, limits, rates, disabled, now)
     best_b = finish_hours(
@@ -1482,6 +1577,55 @@ def decide(
             if math.isfinite(gain)
             else "hold: no plan finishes the owed work"
         )
+    # IDLE HOSTS TAKE WORK (operator, 2026-10-11). The makespan is often set by
+    # a chain no idle host can shorten (tables -> packs on local muse), and a
+    # host whose model had nothing owed then sat idle beside queued work it
+    # could do: after OCR the box held paddle while 805 k chars waited for
+    # its batched translate (backlog 11.1 h -> 8.9 h, total 45.8 h either
+    # way). When no plan clears the bar, the plan that swaps ONLY idle hosts,
+    # leaves the total makespan no worse, and clears the work owed now sooner
+    # by the same bar (on the backlog makespan) is taken.
+    # The credit is the swap's own: against the better of the running lanes
+    # and the no-swap plan (whose rebalance may relieve the backlog without
+    # any swap), and the host must then have owed work and lanes on it.
+    if not why.startswith("act") and idle and math.isfinite(cur_ms):
+
+        def owed_ms(p: Plan) -> tuple[float, dict, list]:
+            popts, _ = options_for(fleet, p.models, limits, rates, disabled, now)
+            pb = finish_hours(
+                p.lanes, popts, backlog, deferred, sc, items, upstream=upstream
+            )
+            return (max(pb.values()) if pb else 0.0), pb, popts
+
+        cur_bms = max(cur_b.values()) if cur_b else 0.0
+        stay = [p for p in cands if not p.swaps]
+        base_bms = min([cur_bms] + [owed_ms(p)[0] for p in stay])
+        need_b = max(cfg["min_gain_h"], cfg["min_gain_frac"] * base_bms)
+        pick = None
+        for p in cands:
+            if not p.swaps or not set(p.swaps) <= idle:
+                continue
+            if p.makespan_h > cur_ms + 1e-6:
+                continue
+            pbms, pb, popts = owed_ms(p)
+            working = {
+                o.host
+                for o in popts
+                if p.lanes.get((o.drain, o.host))
+                and any(backlog.get(q, 0) > 0 for q in QUEUES_OF[o.drain])
+            }
+            if not set(p.swaps) <= working:
+                continue
+            if base_bms - pbms >= need_b and (pick is None or pbms < pick[1]):
+                pick = (p, pbms, pb, popts)
+        if pick:
+            best, pbms, best_b, bopts = pick
+            took = ", ".join(f"{h} -> {best.models[h]}" for h in best.swaps)
+            why = (
+                f"act: idle host takes work ({took}): work owed now "
+                f"{base_bms:.1f} h -> {pbms:.1f} h, total {cur_ms:.1f} h -> "
+                f"{best.makespan_h:.1f} h"
+            )
     lend_on = bool(cfg.get("lend", True)) and intake
     horizon_h = float(cfg.get("lend_horizon_s", cfg["dwell_s"])) / 3600.0
 
