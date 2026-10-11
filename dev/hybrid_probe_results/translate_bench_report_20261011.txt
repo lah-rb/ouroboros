@@ -1,0 +1,28 @@
+arm                  n   pass  numeric  trunc  s/chunk  gen tok  out/src  chunks/h
+mac_batched x1      12   100%    0.997      0     39.5     2309     0.92      91.0
+mac_batched x2      34    94%    0.966      1     86.3     3127     1.06      81.7
+                  failures: {'GraphQL errors': 1, 'tables 1 != source 2': 1}
+mac_batched x4      34    97%    0.996      0    149.6     3117     1.05      94.6
+                  failures: {'tables 1 != source 2': 1}
+mac_batched x8      34    94%    0.968      0    251.2     3027     1.01      99.8
+                  failures: {'GraphQL errors': 1, 'tables 1 != source 2': 1}
+mac x1              34    82%    0.938      0     59.6     3299     1.00      60.3
+                  failures: {'GraphQL errors': 2, 'output not English': 4}
+mac_pool x1         34    88%    0.997      0     60.0     3448     1.06      60.0
+                  failures: {'output not English': 4}
+mac_pool x2         34    88%    0.997      0     87.4     3406     1.04      80.9
+                  failures: {'output not English': 4}
+mac_pool x4         34    88%    0.997      0    188.8     3466     1.06      75.4
+                  failures: {'output not English': 4}
+qwen35_batched x1   12    92%    0.915      0     52.8     2197     0.86      68.1
+                  failures: {'GraphQL errors': 1}
+qwen35_batched x2   34    91%    0.998      0    110.3     3879     1.06      63.8
+                  failures: {'output not English': 3}
+qwen35_batched x4   34    85%    0.998      0    155.2     3809     1.11      84.9
+                  failures: {'output not English': 3, 'tables 1 != source 2': 1, 'table rows 31 != source 32': 1}
+qwen35 x1           34    91%    0.999      0     81.7     3578     1.09      44.1
+                  failures: {'output not English': 3}
+qwen35_pool2 x2     34    91%    0.967      0    148.9     3532     1.09      48.3
+                  failures: {'numeric': 1, 'output not English': 1, 'table rows 31 != source 32': 1}
+qwen35_think x1     34    94%    0.969      3     96.1     4120     1.07      37.4
+                  failures: {'empty translation text': 1, 'output not English': 1}

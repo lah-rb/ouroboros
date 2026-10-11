@@ -1363,6 +1363,27 @@ equal-split ubatch rule's prefill tax beside decode streams, and W 1->8 scaling 
 - Next (step 3): throughput on the box (9B, CUDA) and the Mac (qwen3-next, Metal) — W 1->8
   aggregate tok/s and the translate bench against the pool baseline; then a fleet catalog entry.
 
+**(c) STEP 3 — throughput, MEASURED (2026-10-11).** The 34-chunk translate bench
+(`dev/bench_translate_models.py`, production translate path, report `~/tmp/translate_bench/
+report_20261011.txt`), the box and the Mac borrowed, each restarted on its batched config
+(`qwen3.5-9b-3060-batched`: 4 seats / 65k shared; `qwen3-next-80b-a3-batched`: 8 seats / 262k).
+
+| host / model | single | pool (best) | batched x2 | batched x4 | batched x8 |
+|---|---|---|---|---|---|
+| box qwen3.5-9b (CUDA 3060) | 44.1 /h, 91% | 48.3 /h x2, 91% | 63.8 /h, 91% | **84.9 /h**, 85% | — |
+| Mac qwen3-next 80B (Metal) | 60.3 /h, 82% | 80.9 /h x2, 88% (x4: 75.4) | 81.7 /h, 94% | 94.6 /h, 97% | **99.8 /h**, 94% |
+
+(chunks/h, gate pass.) Single-stream parity: batched with one seat runs the same 12 chunks in
+0.91x (box) / 0.94x (Mac) of the old single-stream wall, per-token within 5%. The box at x4 lost
+two more chunks than single (85 vs 91%, inside the sampling noise of one 34-chunk pass at
+temperature 0.7); the two chunks that failed only there (t007 echo, t009 table) PASS on the
+batched server's single stream, on seats reused by the x4/x2 runs — not seat or fork state.
+READING: one context with N seats beats N contexts on both backends — the box nearly doubles
+(contexts were VRAM-bound), the Mac gains +23% over its best pool, and the pool's regression
+past x2 (Metal serializing separate contexts) is gone. Next: fleet catalog entries (box
+qwen3.5-9b batched streams 4 for translate; Mac qwen3-next batched as a multi-seat curate +
+translate host) with these measured rates as the balancer's priors — an operator decision.
+
 **(d) The thinking-swap encore on hybrids** — the reasoning head swap (prefix
 replacement) cannot work on recurrent state, but stateless turns need no
 replacement: keep one head SEQUENCE per thinking level (as persona heads are) and
