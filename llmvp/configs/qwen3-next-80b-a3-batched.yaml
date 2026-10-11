@@ -1,0 +1,21 @@
+# qwen3-next 80B-A3 on the Mac as a BATCHED server: 8 seats in ONE context
+# (OPEN_TASKS §25(c) step 3 bench, 2026-10-11). The restricted hybrid profile
+# (model.hybrid_batched). Compare against the 4-context POOL on the 34-chunk
+# translate bench: 60 / 81 / 75 chunks/h at 1 / 2 / 4 requests -- Metal
+# serializes separate contexts, which is what one batched context avoids.
+#
+# MEMORY: KV 24,576 B/token (measured on the coder variant) x 262,144 shared
+# cells = 6 GiB; recurrent state 79 MB per seq (probed) x 9 seqs; weights
+# ~45 GB.
+extends: qwen3-next-coder-80b-a3
+model:
+  name: "qwen3-next-80b-a3-batched"
+  path: /Users/lah-rb/.lmstudio/models/unsloth/Qwen3-Next-80B-A3B-Instruct-GGUF/Qwen3-Next-80B-A3B-Instruct-UD-Q4_K_XL.gguf
+  n_ctx: 262144
+  kv_unified: true
+  hybrid_batched: true
+knowledge:
+  tokens_bin: "./data/qwen3-next-80b-a3-batched.tokens.bin"
+resources:
+  decode_mode: batched
+  max_concurrent_requests: 8

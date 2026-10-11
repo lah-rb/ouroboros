@@ -1,0 +1,23 @@
+# Qwen 3.5 9B on the 3060 as a BATCHED translate server: 4 seats in ONE context
+# (OPEN_TASKS §25(c) step 3 bench, 2026-10-11). The restricted hybrid profile
+# (model.hybrid_batched): seats fork / append / clear; no window, splice, flow
+# pin or drafts; sessions full-replay. Compare against qwen3.5-9b-3060 (one
+# stream, 44 chunks/h on the 34-chunk translate bench) and -pool2 (two
+# contexts, 48 chunks/h).
+#
+# MEMORY (computed): 8 attention layers x 32 KB/token -> 65,536 shared cells =
+# 2 GiB KV; recurrent state 53 MB per seq (probed) x 5 seqs; weights ~6.5 GB;
+# the layout server keeps ~0.8 GB. A translate chunk needs <= 21.3k tokens
+# (p99 17.9k), so four at once mostly fit the shared pool; admission queues
+# the rest.
+extends: qwen3.5-9b-3060
+# the base says `replay` (pool); S4 is the hybrid batched shape
+cache_strategy: hybrid_batched
+model:
+  name: qwen3.5-9b-3060-batched
+  n_ctx: 65536
+knowledge:
+  tokens_bin: "./data/qwen3.5-9b-3060-batched.tokens.bin"
+resources:
+  decode_mode: batched
+  max_concurrent_requests: 4

@@ -92,7 +92,7 @@ def test_there_are_qwen_configs_to_check():
 def test_qwen_configs_carry_loop_posture(path):
     from pathlib import Path
 
-    from core.config import Config, _load_raw_with_inheritance
+    from core.config import Config, _load_raw_with_inheritance, expand_cache_strategy
 
     # Resolve `extends:` before validating. The posture properties are
     # inheritable and SHOULD be inherited — a variant config that differs
@@ -102,6 +102,10 @@ def test_qwen_configs_carry_loop_posture(path):
     # absent" when it is present via the base (2026-09-06,
     # qwen3-next-80b-a3 instruct variant).
     raw, _base, _over = _load_raw_with_inheritance(path, Path(path).parent)
+    # ...and the cache-strategy shorthand, as every loader door does
+    # (_resolve_raw_config): a variant that names its strategy carries the
+    # flags it implies (qwen3.5-9b-3060-batched -> hybrid_batched, 2026-10-11).
+    expand_cache_strategy(raw)
     cfg = Config.model_validate(raw)
     gen = cfg.generation
     # DRY removed 2026-07-22 (isolation test): it converted the catchable

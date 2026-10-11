@@ -77,6 +77,22 @@ ARMS = {
             "model": "qwen3.5-9b-3060-think",
         },
     ),
+    # §25(c) step 3 (2026-10-11): the restricted hybrid profile of the BATCHED
+    # engine -- N seats in ONE context (swap the host to the config first)
+    "qwen35_batched": (
+        "bench_qwen35",
+        {
+            "endpoint": "http://192.168.1.76:8008/graphql",
+            "model": "qwen3.5-9b-3060-batched",
+        },
+    ),
+    "mac_batched": (
+        "bench_mac_batched",
+        {
+            "endpoint": "http://192.168.1.209:8008/graphql",
+            "model": "qwen3-next-80b-a3-batched",
+        },
+    ),
     # multi-seat: N pool slots of 24k (run with --concurrency N)
     "qwen35_pool2": (
         "bench_qwen35",

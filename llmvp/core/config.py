@@ -1363,7 +1363,7 @@ def _load_raw_with_inheritance(
 
 
 # --------------------------------------------------------------------
-# cache_strategy — one key for the three deployable shapes
+# cache_strategy — one key for the deployable shapes (S1-S3; S4 hybrid_batched, 2026-10-11)
 # --------------------------------------------------------------------
 #
 # WHY (2026-07-30, from dev/caching/FEATURE_MATRIX.md): there are only THREE
@@ -1409,6 +1409,19 @@ CACHE_STRATEGIES: dict[str, dict[str, dict]] = {
             "resident_seq_cache": True,
             "session_full_replay": True,
             "kv_unified": True,
+        },
+        "resources": {"decode_mode": "batched"},
+    },
+    # S4 — concurrency for HYBRID / recurrent models (OPEN_TASKS §25(c),
+    # 2026-10-11): the batched engine's restricted memory profile; sessions
+    # full-replay, since the resident cache's purge / strip / window are
+    # surgery recurrent state refuses or silently corrupts.
+    "hybrid_batched": {
+        "model": {
+            "resident_seq_cache": False,
+            "session_full_replay": True,
+            "kv_unified": True,
+            "hybrid_batched": True,
         },
         "resources": {"decode_mode": "batched"},
     },
