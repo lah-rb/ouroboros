@@ -25,6 +25,7 @@ milestones:
   accepted_total: 4000          # accepted, non-duplicate, non-supplement papers
   per_charter_min: 250          # accepted papers holding an exact/close tag for the charter's aspect
   on_complete: stop_intake      # discovery + acquisition stop; owed reviews/figures/translations/packs finish
+  runway_hours: 24              # discovery opens below this much downstream work (balancer makespan, hours)
 
 order: discovery_first_then_listed
 
