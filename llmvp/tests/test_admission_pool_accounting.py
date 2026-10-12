@@ -445,3 +445,76 @@ class TestOccupancySumsPerSeatRatherThanTakingAGlobalMax:
         assert total == 8_000 + 8_000 + 20_000
         # The old global-max view discarded whichever side was smaller.
         assert total > max(eng._live_occupancy(), eng._pinned_occupancy())
+
+
+class TestThePoolIsNotTheStreamCeiling:
+    """2026-10-12: muse on the 2x3090 allocated 327,680 cells, but `_n_ctx` is
+    clamped to the per-STREAM ceiling (model_max_context 131,072) and admission
+    read it as the pool. Curator sessions pinning ~126k refused a 16k prompt
+    while ~196k allocated cells sat idle. The backend now records the
+    allocation as `_n_ctx_pool`; each stream stays capped at its seat's window."""
+
+    STREAM = 131_072
+    ALLOC = 327_680
+
+    def _split(self):
+        eng = _eng()
+        eng._llama._n_ctx = self.STREAM
+        eng._llama._n_ctx_pool = self.ALLOC
+        return eng
+
+    def test_the_incident_prompt_admits_beside_the_pinned_sessions(self):
+        req = _req(
+            "x", _prompt(16_537), max_tokens=4_096, slot=_seat(3, n_ctx=self.STREAM)
+        )
+        # without the recorded allocation the pool is the stream ceiling: refused outright
+        old = _eng()
+        old._llama._n_ctx = self.STREAM
+        old._seats = [_seat(0, n_ctx=self.STREAM, pinned=True, n_tokens=126_485)]
+        assert (
+            old._size_against_pool(req, self.STREAM, 16_537)[1]
+            is _AdmitVerdict.IMPOSSIBLE
+        )
+        eng = self._split()
+        eng._seats = [_seat(0, n_ctx=self.STREAM, pinned=True, n_tokens=126_485)]
+        got, verdict = eng._size_against_pool(req, self.STREAM, 16_537)
+        assert verdict is _AdmitVerdict.ADMIT and got == 4_096
+
+    def test_one_stream_is_still_capped_at_its_own_window(self):
+        eng = self._split()
+        req = _req(
+            "x", _prompt(140_000), max_tokens=512, slot=_seat(3, n_ctx=self.STREAM)
+        )
+        eng._admit(req)
+        assert "exceeds context window (131072)" in str(req.out.error)
+
+    def test_the_snapshot_reports_the_pool_and_the_stream_ceiling(self):
+        eng = self._split()
+        eng._seats = [_seat(0, n_ctx=self.STREAM), _seat(1, n_ctx=self.STREAM)]
+        fields = eng.capacity_fields()
+        assert (
+            fields["kv_pool_tokens"] == self.ALLOC
+            and fields["n_ctx_seq"] == self.STREAM
+        )
+        assert fields["free_cells"] == eng._free_cells(self.ALLOC)
+
+    def test_a_refusal_names_the_pool_it_could_not_fit(self):
+        eng = self._split()
+        eng._seats = [_seat(0, n_ctx=self.STREAM, pinned=True, n_tokens=320_000)]
+        req = _req(
+            "x", _prompt(16_537), max_tokens=4_096, slot=_seat(3, n_ctx=self.STREAM)
+        )
+        eng._admit(req)
+        assert "the 327680-cell pool" in str(req.out.error)
+
+
+def test_the_backend_records_the_allocation_not_the_stream_clamp():
+    from inference.backends.llama_cpp_backend import _pool_cells
+
+    assert (
+        _pool_cells(327_680, 327_680) == 327_680
+    )  # kv_unified: the seq window IS the pool
+    assert _pool_cells(327_680, 0) == 327_680  # window unknown: the allocation
+    assert (
+        _pool_cells(327_680, 23_405) == 23_405
+    )  # split: a seq never reaches past its share

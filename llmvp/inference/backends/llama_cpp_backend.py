@@ -178,6 +178,15 @@ def _install_ggml_log_forwarding() -> None:
     log.info("🔎 ggml native log forwarding installed (llama_log_set)")
 
 
+def _pool_cells(allocation: int, seq_window: int) -> int:
+    """The cells a batched engine's streams SHARE: the per-seq window llama.cpp
+    reports (under kv_unified it IS the whole allocation; split, a seq can
+    never reach past its own share), else the allocation. Never clamped by
+    model_max_context -- that bounds ONE stream, not the pool (2026-10-12:
+    the clamp shrank muse's 327,680-cell pool to 131,072 in admission)."""
+    return int(seq_window or allocation or 0)
+
+
 class LlamaCppBackend(BaseBackend):
     """
     Llama.cpp backend implementation using llama-cpp-python.
@@ -935,6 +944,7 @@ class LlamaCppBackend(BaseBackend):
         # cannot catch a native segfault.
         inst._n_ctx_seq = _seq_lim
         inst._n_ctx = min(c for c in (_base_ctx, _lim, _seq_lim) if c)
+        inst._n_ctx_pool = _pool_cells(_base_ctx, _seq_lim)
         inst._persona_n_ctx = int(n_ctx_override) if n_ctx_override else None
 
         # New batch
@@ -1938,6 +1948,7 @@ class LlamaCppBackend(BaseBackend):
         # different seq geometry (see the build-site comment).
         inst._n_ctx_seq = _seq_lim
         inst._n_ctx = min(c for c in (_base, _lim, _seq_lim) if c)
+        inst._n_ctx_pool = _pool_cells(_base, _seq_lim)
         # Reset per-instance mutable arrays + sampler (mirrors _create_shared_instance).
         inst.input_ids = np.ndarray((inst._n_ctx,), dtype=np.intc)
         # ONE row when logits_all is false — see _create_shared_instance.
@@ -3980,6 +3991,7 @@ class LlamaCppBackend(BaseBackend):
             _seq_lim = self._seq_ctx_limit(_p._ctx, _p.context_params)
             _lim = self._stream_ctx_limit()
             _p._n_ctx_seq = _seq_lim  # health register reads this, not the live ctx
+            _p._n_ctx_pool = _pool_cells(int(_p._n_ctx), _seq_lim)
             _p._n_ctx = min(c for c in (int(_p._n_ctx), _lim, _seq_lim) if c)
         except Exception:  # noqa: BLE001 — test doubles without a real ctx
             log.debug("primary per-seq clamp skipped", exc_info=True)

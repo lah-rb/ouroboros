@@ -894,14 +894,16 @@ class BatchedEngine:
         self, req: StreamRequest, n_ctx: int, total: int
     ) -> "tuple[int, _AdmitVerdict]":
         """(effective_max, verdict) under the shrink-to-fit / queue-below-floor
-        policy. Falls back to today's per-stream bound when the pool size is
-        unknown."""
+        policy. `n_ctx` is the stream's own ceiling (its seat's window); the
+        cells it competes for are the SHARED pool's (_pool_n_ctx). Falls back to
+        today's per-stream bound when the pool size is unknown."""
         per_stream = min(req.max_tokens, (n_ctx - total) if n_ctx else req.max_tokens)
-        if not n_ctx:
+        pool_n = self._pool_for(n_ctx)
+        if not pool_n:
             return per_stream, _AdmitVerdict.ADMIT
 
         prompt = len(req.prompt_tokens)
-        pool = self._free_cells(n_ctx, exclude=req)  # slack already removed
+        pool = self._free_cells(pool_n, exclude=req)  # slack already removed
         usable = pool - prompt  # may be negative
 
         # THE PROMPT MUST FIT FIRST, AND WITH A GENERATION ABOVE IT.
@@ -922,14 +924,14 @@ class BatchedEngine:
                     "occupied %d, slack %d) leave %d for generation, floor %d",
                     prompt,
                     pool,
-                    n_ctx,
-                    n_ctx - pool - self._pool_slack,
+                    pool_n,
+                    pool_n - pool - self._pool_slack,
                     self._pool_slack,
                     usable,
                     _MIN_ADMIT_BUDGET,
                 )
             # Can it EVER fit? Compare against the irreducible floor.
-            headroom = n_ctx - self._pinned_occupancy() - self._pool_slack
+            headroom = pool_n - self._pinned_occupancy() - self._pool_slack
             if headroom - prompt < _MIN_ADMIT_BUDGET:
                 return 0, _AdmitVerdict.IMPOSSIBLE
             return 0, _AdmitVerdict.QUEUE
@@ -1003,9 +1005,9 @@ class BatchedEngine:
             self._waiting.append(req)
             logger.info(
                 "⏳ stream queued: %d free cells < floor %d (pool %d, prompt %d)",
-                self._free_cells(n_ctx, exclude=req),
+                self._free_cells(self._pool_for(n_ctx), exclude=req),
                 _MIN_ADMIT_BUDGET,
-                n_ctx,
+                self._pool_for(n_ctx),
                 total,
             )
             return
@@ -1014,7 +1016,7 @@ class BatchedEngine:
                 ValueError(
                     f"Request cannot fit the KV pool: prompt {total} tokens + "
                     f"a minimum {_MIN_ADMIT_BUDGET}-token generation exceeds "
-                    f"the {n_ctx}-cell pool even with every evictable stream "
+                    f"the {self._pool_for(n_ctx)}-cell pool even with every evictable stream "
                     f"gone (resident/pinned occupancy "
                     f"{self._pinned_occupancy()} cells)."
                 )
@@ -2148,8 +2150,23 @@ class BatchedEngine:
 
     def _pool_n_ctx(self) -> int:
         """The shared cell size, from a CACHED int — never a live context
-        dereference (see inference/capacity.py rule 2)."""
-        return int(getattr(self._llama, "_n_ctx", 0) or 0)
+        dereference (see inference/capacity.py rule 2).
+
+        THE POOL IS NOT THE STREAM CEILING. `_n_ctx` is clamped to the
+        per-STREAM ceiling (min(allocation, model_max_context, per-seq window))
+        for every prompt-length guard, and this used to read it as the pool:
+        muse on the 2x3090 allocated 327,680 cells (17.4 GB of KV) at every
+        boot from 2026-09-29, while admission counted 131,072 -- ~196k cells
+        idle while curator sessions holding ~100k refused a 16k prompt
+        (2026-10-12). The backend records the allocation as `_n_ctx_pool`."""
+        return self._pool_for(int(getattr(self._llama, "_n_ctx", 0) or 0))
+
+    def _pool_for(self, n_ctx: int) -> int:
+        """The SHARED pool a stream whose own ceiling is `n_ctx` competes in:
+        the allocation the backend recorded (`_n_ctx_pool`), else `n_ctx` --
+        the reading from before the split, when the two were one number."""
+        alloc = getattr(self._llama, "_n_ctx_pool", 0)
+        return int(alloc) if isinstance(alloc, int) and alloc > 0 else int(n_ctx or 0)
 
     @property
     def _pool_slack(self) -> int:
