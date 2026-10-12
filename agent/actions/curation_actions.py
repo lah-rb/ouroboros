@@ -1814,7 +1814,37 @@ _CURATE_OVERSIZE_FAULT_MARKER = _CURATE_OVERSIZE_FAULT_MARKERS[0]  # tests/legac
 
 
 def _is_oversize_fault(text: str) -> bool:
-    return any(m in str(text) for m in _CURATE_OVERSIZE_FAULT_MARKERS)
+    return any(
+        m in str(text) for m in _CURATE_OVERSIZE_FAULT_MARKERS
+    ) and not _is_pool_busy_refusal(text)
+
+
+_POOL_CELLS_RE = re.compile(r"exceeds the (\d+)-cell pool")
+#: What the engine sets aside before any prompt, even in an EMPTY pool: every persona's
+#: static head and the pool's slack (llmvp batched_engine._pinned_occupancy + _pool_slack).
+_POOL_STATIC_RESERVE_TOKENS = 8192
+
+
+def _is_pool_busy_refusal(text: str) -> bool:
+    """The pool refusal for a prompt the pool WOULD hold once the pinned session seats around it close.
+
+    The engine fails a request that cannot fit above its "irreducible" floor rather than queue it
+    forever -- but that floor counts other lanes' PINNED SESSION SEATS, which close when their turns end.
+    Read as a seat verdict, a 50,286-token prompt refused at 78,719 pinned cells of a 131,072-cell pool
+    was marked as needing a 131,073-token seat; on 2026-10-12, 31 undecided papers (one under 4k tokens)
+    waited for a 262k model that is rarely loaded. A prompt that fits the pool with its minimum
+    generation and the static reserve is a busy pool: the transient path retries it with backoff.
+    """
+    t = str(text or "")
+    if "Request cannot fit the KV pool" not in t:
+        return False
+    m = _POOL_CELLS_RE.search(t)
+    need = _refusal_prompt_tokens(t)
+    if not m or not need:
+        return False  # unmeasured: the seat verdict stands
+    return need + _CURATE_MIN_GEN_TOKENS + _POOL_STATIC_RESERVE_TOKENS <= int(
+        m.group(1)
+    )
 
 
 def _estimate_doc_tokens(text: str) -> int:

@@ -26,10 +26,19 @@ from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
 
 REMOTE = {"curate_remote": {"seat_tokens": 262144, "model": "qwen3-next-80b-a3"}}
+# A prompt the 65k pool cannot hold even empty (the static heads and slack stay):
+# the estimator under-counted it (2026-09-17).
 REFUSAL = (
-    "GraphQL errors: Request cannot fit the KV pool: prompt 52322 tokens + a "
+    "GraphQL errors: Request cannot fit the KV pool: prompt 61322 tokens + a "
     "minimum 512-token generation exceeds the 65536-cell pool even with every "
     "evictable stream"
+)
+# A prompt the pool WOULD hold, refused while other lanes' pinned session seats
+# hold the cells (2026-10-12: 50,286 tokens at 78,719 pinned of 131,072).
+BUSY = (
+    "GraphQL errors: Request cannot fit the KV pool: prompt 50286 tokens + a "
+    "minimum 512-token generation exceeds the 131072-cell pool even with every "
+    "evictable stream gone (resident/pinned occupancy 78719 cells)."
 )
 
 
@@ -83,14 +92,18 @@ def _si(fx):
 class _LocalRefusing(MockEffects):
     """A LOCAL lane (no domain) on a fleet that declares a remote seat."""
 
+    refusal = REFUSAL
+
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
         self._llmvp_domains = dict(REMOTE)
         self._inference_domain = ""
 
     async def run_inference(self, *a, **k):  # noqa: D102
+        refusal = self.refusal
+
         class _R:
-            error = REFUSAL
+            error = refusal
             text = ""
 
         return _R()
@@ -103,7 +116,7 @@ def _clear():
 
 
 def test_refusal_prompt_tokens_reads_every_spelling():
-    assert _refusal_prompt_tokens(REFUSAL) == 52322
+    assert _refusal_prompt_tokens(REFUSAL) == 61322
     assert (
         _refusal_prompt_tokens(
             "Combined prompt length (70868) exceeds the model's per-stream context limit"
@@ -119,7 +132,7 @@ def test_refusal_prompt_tokens_reads_every_spelling():
 
 def test_larger_seat_only_when_another_lane_has_one():
     local = _LocalRefusing(files={})
-    assert _larger_seat_for(local, 52322) == 262144
+    assert _larger_seat_for(local, 61322) == 262144
     assert _larger_seat_for(local, 300_000) == 0  # too big for every seat
     assert _larger_seat_for(local, 0) == 0
     # The remote lane's own refusal: its seat IS the largest → park path.
@@ -128,7 +141,7 @@ def test_larger_seat_only_when_another_lane_has_one():
     assert _larger_seat_for(remote, 281_318) == 0
     # A local-only fleet: nothing larger exists.
     plain = MockEffects(files={})
-    assert _larger_seat_for(plain, 52322) == 0
+    assert _larger_seat_for(plain, 61322) == 0
 
 
 @pytest.mark.asyncio
@@ -142,8 +155,9 @@ async def test_local_refusal_marks_the_seat_needed_instead_of_parking():
     assert out.result["attempted"] == 0
     bank = await read_databank(fx)
     assert bank["p1"]["extraction_status"] == "extracted"  # NOT curate_oversize
-    # The refused prompt (52,322 + 512) is under the local seat's nominal
-    # 65,536 — the pool is shared — so the mark clears the refusing lane.
+    # The refused prompt (61,322 + 512) is under the local seat's nominal
+    # 65,536 but not under it less the static reserve, so the mark clears
+    # the refusing lane.
     assert bank["p1"]["curate_min_seat_tokens"] == 65536 + 1
     assert not _CURATE_CLAIMS
     # The local lane now passes it; the remote lane takes it, remote-first.
@@ -155,4 +169,37 @@ async def test_local_refusal_marks_the_seat_needed_instead_of_parking():
         assert key == "p1" and doc
     finally:
         release_curate_keys(["p1"])
+        _clear()
+
+
+def test_a_busy_pool_is_not_a_seat_verdict():
+    from agent.actions.curation_actions import _is_oversize_fault, _is_pool_busy_refusal
+
+    assert _is_pool_busy_refusal(BUSY) and not _is_oversize_fault(BUSY)
+    assert not _is_pool_busy_refusal(REFUSAL) and _is_oversize_fault(REFUSAL)
+    # no pool size in the text: the seat verdict stands
+    assert _is_oversize_fault(
+        "Request cannot fit the KV pool: prompt 50286 tokens + a minimum"
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_busy_pool_refusal_backs_off_without_marking_the_paper():
+    from agent.actions import curation_actions as ca
+
+    _clear()
+    fx = _LocalRefusing(
+        files=_files([_rec("p1")], {"p1": "Calcite bands at 1085 and 712 cm-1. " * 40}),
+        pool_health={"kvPoolTokens": 131072},
+    )
+    fx.refusal = BUSY
+    try:
+        out = await action_curate_drain_batch(_si(fx))
+        assert "transport fault" in out.result.get("reason", "")
+        bank = await read_databank(fx)
+        assert not bank["p1"].get("curate_min_seat_tokens")  # left for THIS seat, later
+        assert bank["p1"]["extraction_status"] == "extracted"
+        assert ca._in_fault_backoff("p1") and not _CURATE_CLAIMS
+    finally:
+        ca._CURATE_FAULT_BACKOFF.pop("p1", None)
         _clear()
