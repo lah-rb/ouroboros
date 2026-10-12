@@ -8,4 +8,6 @@ model: claude-sonnet-5
 claude_bin: /Users/lah-rb/.local/bin/claude
 temperature_default: 0.4
 max_tokens_default: 1024
-timeout_s: 240
+# 600 s (2026-10-12): pipeline escalations read whole page maps of 300-500-page documents
+# (oversize stage B); a 240 s cap timed out a Greek thesis's slice plan. A consult still returns in seconds.
+timeout_s: 600
