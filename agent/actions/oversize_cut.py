@@ -1,14 +1,18 @@
 """Oversize stage B, the fallback: a document still over the local seat after OCR is cut to its corpus-worthy
-units by one boss-model call (operator, 2026-10-12).
+units by a read-only Sonnet reader (operator, 2026-10-12).
 
 WHY. The curator reviews a document whose deepest-compression floor fits its seat. A thesis OCR'd whole (stage
 A was unsure, or the pre-OCR slice was not applied) can stay over the local seat, and then it waits for a
-262k seat that is rarely loaded: the 2026-10-11 pile was 51 such documents, waiting forever. That night a
-Sonnet review cut 43 of them by hand-run agents (~/tmp/oversize_2: a per-unit keep / dataset / cut plan
-applied by tools/chapter_cut.py). This module is that review as a lane: the SAME plan format and the SAME
-apply, from one escalated call (cloud_escalation, the code_core escalation path) instead of a tool-using
-agent. The planner reads what the agents read first -- the units table, the front matter, each unit's
-opening, the tables list -- and the charters.
+262k seat that is rarely loaded: the 2026-10-11 pile was 51 such documents, waiting forever. That night
+tool-using Sonnet agents cut 43 of them (~/tmp/oversize_2: a per-unit keep / dataset / cut plan, applied by
+tools/chapter_cut.py). This module is that review as a lane: the SAME brief, plan format and apply, run by
+cloud_escalation.escalate_agent -- `claude -p` with read-only tools in the workspace, reading the document
+selectively as the agents did.
+
+NOT ONE CALL OVER A PACKET (bench 2026-10-12, dev/bench_oversize_cut.py, stopped at 7 of 48 documents for the
+subscription's sake): a single tool-less call over the units table, each unit's opening and the tables list
+agreed with the agents on every deny / keep verdict but kept a median 98% / mean 73% (worst 18%) of what they
+kept, and wrote ~5.5 minutes of output per document. Unit-level judgement needs the text, not its openings.
 
 WHAT IT TAKES. An undecided paper (no review verdict), OCR'd and not yet translated or cut, whose curator-doc
 floor exceeds the LOCAL seat's budget (the operator's rule: too big for the local seat after OCR). One paper
@@ -18,18 +22,19 @@ WHAT IT BOOKS (`oversize_cut` on the paper's sidecar row, with every verdict):
   * cut / unsure -> chapter_cut.apply_plan: reduced markdown in place, original and provenance kept,
     figures of cut units moved aside (figtext never reads them), dataset units and tables staged. The
     curator then reviews the reduced document; an unsure call is the curator's to make on it.
-  * deny, CONFIDENCE high -> a corpus_fit denial in the curator's fields, judged by the boss model.
+  * deny, CONFIDENCE high -> a corpus_fit denial in the curator's fields, judged by the reader.
     A less certain deny books nothing but the attempt: doubt never removes.
   * wrong_document -> the identity route (a collection or another work under this record), no salvage.
   * an unparsed or invalid plan books an attempt; after MAX_ATTEMPTS the paper waits as before (a large
     seat, or a hand review). A provider limit, the latch or the daily cap books nothing.
+The reader's inputs stay under .agent/oversize_cut/<key>/ (brief.md, units.tsv, tables.jsonl).
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import os
-import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -38,20 +43,25 @@ logger = logging.getLogger(__name__)
 
 CUT_ON = os.environ.get("OUROBOROS_OVERSIZE_CUT", "1") != "0"
 DAILY_CAP = int(os.environ.get("OUROBOROS_OVERSIZE_CUT_DAILY_CAP", "40"))
+MAX_TURNS = int(os.environ.get("OUROBOROS_OVERSIZE_CUT_MAX_TURNS", "40"))
+TIMEOUT_S = 1200
 MAX_ATTEMPTS = 2
 PURPOSE = "oversize_cut"
-JUDGE = "boss-sonnet (oversize cut)"
-FRONT_CHARS = 8000
-UNIT_HEAD_CHARS = 450
-MAX_TABLES_LISTED = 150
+WORK_DIR = ".agent/oversize_cut"
 #: A plan may leave this share of the units unjudged; they are KEPT (never cut what was not judged).
 MAX_UNJUDGED_SHARE = 0.10
 #: The curator's compression ladder shrinks ordinary text about 2-3x (the 10-11 brief: ~250k TSV tokens
-#: reviewable at a ~117k budget), so the planner's kept-text target is this multiple of the seat budget.
+#: reviewable at a ~117k budget), so the reader's kept-text target is this multiple of the seat budget.
 REVIEWABLE_FACTOR = 2.1
 CATEGORIES = ("results", "methods", "technique_theory", "data_tables", "context", "background",
               "literature_review", "front_matter", "references", "raw_dump", "garbled", "off_scope", "other")  # fmt: skip
 OCR_STATUSES = ("extracted", "extract_unverified", "extract_lingual", "curate_oversize")
+
+
+def _judge() -> str:
+    from agent.actions.cloud_escalation import AGENT_MODEL
+
+    return f"{AGENT_MODEL} reader (oversize cut)"
 
 
 def _cc():
@@ -61,94 +71,178 @@ def _cc():
     return cc
 
 
-# ── the packet ────────────────────────────────────────────────────────
+# ── the reader's inputs ───────────────────────────────────────────────
 
-_TAG = re.compile(r"<[^>]+>")
-_IMG_MD = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+BRIEF = """# Oversize cut: which parts of one large document the corpus keeps
 
+You are reviewing ONE large document for a training corpus. It does not fit the curator's seat, so it cannot
+be reviewed as it stands. You decide two things:
 
-def _plain(text: str) -> str:
-    return re.sub(r"\s+", " ", _TAG.sub(" ", _IMG_MD.sub(" ", text))).strip()
+1. **The verdict.**
+   - `cut`: some parts are corpus material. You plan which units stay.
+   - `unsure`: the evidence is too thin to call. You still plan the cut, and the curator decides on the
+     reduced document.
+   - `deny`: nothing in it is corpus material. Only when you are certain (`confidence` high); in doubt,
+     choose `unsure` and plan the cut.
+   - `wrong_document`: the file is not the work the record names -- typically a whole journal issue,
+     congress proceedings or an abstract book stored under one article's record. Say what the file is and
+     whether the named work appears inside it. No unit plan is needed.
+2. **For `cut` and `unsure`, a unit plan.** For every unit: keep as text, stage as data, or cut. For every
+   table in the units you keep, whether it stays inline or moves to the dataset staging.
 
+After your plan is applied, the reduced document goes to the regular curator, which accepts or denies it
+against the charters; then it is translated (if not English) and packed. Your cut is a REDUCTION for
+review, not the acceptance. Cutting before translation also saves translating parts the corpus never uses.
 
-def build_packet(md: str) -> tuple[str, list[dict], list[dict]]:
-    """(packet text, units, tables) for one document: the units table with each unit's opening, the front
-    matter, and the largest tables (the stage 2 candidates; smaller ones stay inline).
-    """
-    cc = _cc()
-    units = cc.split_units(md)
-    tables = cc.list_tables(md, units)
-    rows = []
-    for u in units:
-        heads = " | ".join(h[:100] for h in u["headings"][:10])
-        if len(u["headings"]) > 10:
-            heads += f" | (+{len(u['headings']) - 10} more)"
-        opening = _plain(md[u["char_start"] : u["char_end"]])[:UNIT_HEAD_CHARS]
-        rows.append(f"UNIT {u['unit']} | lines {u['line_start']}-{u['line_end']} | ~{u['est_tokens']:,} tokens | "
-                    f"{u['tables']} tables | {len(u['images'])} figures\n  headings: {heads or '(none)'}\n"
-                    f"  opens: {opening}")  # fmt: skip
-    listed = sorted(tables, key=lambda t: -t["chars"])[:MAX_TABLES_LISTED]
-    listed_ids = {t["id"] for t in listed}
-    trows = [f"{t['id']} | unit {t['unit']} | {t['rows']}x{t['cols']} | {t['chars']:,} chars | "
-             f"{(t['caption'] or '(no caption)')[:120]} | {t['first_rows'][:200]}"
-             for t in tables if t["id"] in listed_ids]  # fmt: skip
-    more = len(tables) - len(listed)
-    packet = (
-        "=== FRONT MATTER (the document's opening, tags stripped) ===\n" + _plain(md[:FRONT_CHARS * 2])[:FRONT_CHARS]
-        + f"\n\n=== UNITS ({len(units)}; every one needs a decision) ===\n" + "\n".join(rows)
-        + f"\n\n=== TABLES ({len(tables)} in all; the {len(listed)} largest listed"
-        + (f"; {more} smaller ones stay inline whatever you decide" if more else "") + ") ===\n"
-        + ("\n".join(trows) or "(none)")
-    )  # fmt: skip
-    return packet, units, tables
+## The document
 
+- Record title: "{title}" ({lang}; ~{tokens:,} tokens as OCR'd)
+- Markdown: `{md_rel}`
+- Units table: `{units_rel}` -- one row per unit: line range, size, tables, images, headings
+- Tables list: `{tables_rel}` -- one JSON line per table: id, unit, size, a caption guess, its first rows
 
-CUT_PROMPT = """You are cutting a LARGE document down to the parts a training corpus keeps. It is too big for the curator's seat, so it cannot be reviewed as it stands. After your plan is applied, the reduced document goes to the curator, which accepts or denies it against the charters; then it is translated (if not English) and packed. Your cut is a REDUCTION for review, not the acceptance.
+## How to read
 
-THE CORPUS trains small language models to read and interpret measured spectra and diffraction data of minerals, rocks, regolith, pigments and related materials, in two stages:
-- STAGE 1, continued pre-training on TEXT: prose with figures and small tables inline -- how techniques read materials. TRANSFER material belongs here: the same characterization techniques applied to materials outside mineralogy, as the charters allow.
-- STAGE 2, an anneal that trains RECALL: dataset-quality material only -- measured values (not literature values) on NAMED materials or samples, each labelled with its quantity and unit, readable off a row without the prose.
+You have READ-ONLY tools: Read (use `offset` and `limit` for a line range), Grep (`-n` for line numbers),
+Glob. Read selectively; never load the whole document (some are millions of characters).
+- Start with the units table.
+- Then the front matter and abstract: the markdown's first ~150 lines.
+- Then the line ranges you need, and Grep for technique terms (Raman, XRD, LIBS, FTIR, XRF, reflectance ...).
+- The tables list gives each table's id, unit, size, caption guess and first rows.
+Judge every unit and table yourself.
 
-THE CHARTERS (which topics the corpus takes, and their rules):
+## The corpus, and its two training stages
+
+The corpus trains small language models to read and interpret measured spectra and diffraction data of
+minerals, rocks, regolith, pigments and related materials.
+
+- **Stage 1: continued pre-training on TEXT.** Prose with figures and small tables inline. The model learns
+  how techniques read materials. TRANSFER material belongs here: the SAME characterization techniques
+  applied to materials outside mineralogy, as the charters allow. Small tables read together with the prose
+  that interprets them stay inline.
+- **Stage 2: an anneal that trains RECALL of specific facts**, from DATASET-QUALITY material only: measured
+  values (not literature values) on NAMED materials or samples, each labelled with its quantity and unit,
+  complete enough that a fact can be read off a row without the surrounding prose.
+
+## The charters (which topics the corpus takes, and their rules)
+
 {charters}
 
-THE RECORD: "{title}" ({lang}; ~{tokens:,} tokens as OCR'd).
+## Unit decisions (every unit in the table, none skipped)
 
-UNIT DECISIONS -- every unit below, none skipped:
-- "keep": true keeps the unit as stage 1 text: the document's OWN methods, measurements and their interpretation; concise technique theory; context tied directly to the measured materials (geology, sample origin, petrography bearing on the measurements).
-- "keep": "dataset" sends the whole unit to stage 2 staging: units that are mostly data and little prose (appendices of analyses, tables of measurements).
-- "keep": false cuts it: front matter (title pages, acknowledgments, lists of figures/tables/abbreviations, tables of contents, a second-language abstract when the main one is kept), reference lists, generic introductions and literature reviews that are not technique exposition, history/policy/economics, raw dumps without context, garbled OCR, and chapters on subjects outside every charter (e.g. structural geology or geochronology with no spectra or diffraction; modelling with no measured data).
-- Mixed units: judge by the unit's centre of gravity.
+- `"keep": true` keeps the unit as stage 1 text: the document's OWN methods, measurements and their
+  interpretation; concise technique theory; context tied directly to the measured materials, such as
+  geology, sample origin and petrography bearing on the measurements.
+- `"keep": "dataset"` sends the whole unit to stage 2 staging: units that are mostly data and little prose,
+  such as appendices of analyses and tables of measurements.
+- `"keep": false` cuts the unit: front matter (title pages, acknowledgments, lists of figures, tables or
+  abbreviations, tables of contents, a second-language abstract when the main one is kept); reference
+  lists; generic introductions and literature reviews that are not technique exposition; history, policy
+  and economics; raw dumps without context and garbled OCR stretches; chapters on subjects outside every
+  charter (structural geology or geochronology with no spectra or diffraction, modelling with no measured
+  data).
+- Mixed units: judge by the unit's centre of gravity. Mention in your notes a kept unit that drags along a
+  large reference list or appendix.
 
-TABLE DECISIONS -- only for tables in units you keep as true: a table stays inline by default. List its id in "dataset_tables" when it meets the stage 2 bar AND its value lies in recalling the numbers rather than reading them with the prose (borderline: per-sample measured values on named materials -> stage 2; summaries, ratio comparisons the prose interprets, literature values -> stage 1).
+## Table decisions (only tables in units you keep as `true`)
 
-SIZE: the curator reviews a kept text up to about {target:,} tokens (sum of the units' token estimates). Keep what earns its place and nothing more; if even a tight cut keeps more, say so in the notes.
+- A table stays inline by default.
+- Put its id in `dataset_tables` when it meets the stage 2 bar AND its value lies in recalling the numbers
+  rather than reading them alongside the prose. If borderline, choose stage 2 for per-sample measured values
+  on named materials, and stage 1 for summaries, ratio comparisons the prose interprets, or literature
+  values.
 
-LANGUAGE: judge the document in its own language. In French or Spanish, "1.387" may mean 1387 and "1,18" means 1.18.
+## Size
 
-THE VERDICT:
-- "cut": some parts are corpus material; the unit plan says which.
-- "unsure": the evidence is too thin to call; plan the cut anyway and the curator decides on the reduced document.
-- "deny": NOTHING in it is corpus material. Only when you are certain (CONFIDENCE high); in doubt, choose "unsure" and plan the cut.
-- "wrong_document": the file is not the work the record names (a whole journal issue, proceedings or abstract book stored under one article's record, or another work). Say what the file is and whether the named work appears inside. No unit plan is needed.
+The curator can review a kept text up to about {target:,} tokens (the sum of the units table's token
+estimates over the units you keep as text). Keep what earns its place; if even a tight cut keeps more, say
+so in your notes.
 
-{packet}
+## Language
 
-Reply with ONE JSON object and nothing after it:
-{{"verdict": "cut|unsure|deny|wrong_document", "confidence": "high|medium|low",
- "role": "primary_corpus|dataset|inappropriate", "charter": "<best-fitting charter id, or empty>",
- "what_it_is": "<under 20 words>", "kept_tokens_estimate": <sum over units kept as true>,
- "notes": "<what you kept, staged and cut, and why; number formats; borderline calls>",
- "dataset_tables": ["<table id>", ...],
- "units": [{{"unit": 1, "keep": true, "category": "<{categories}>", "reason": "<under 12 words>"}}, ...]}}
+Judge the document in its own language. In French or Spanish, "1.387" may mean 1387 and "1,18" means 1.18.
+
+## Your reply
+
+Your FINAL message is the plan as ONE JSON object and nothing else (you cannot write files):
+
+    {{"verdict": "cut" | "unsure" | "deny" | "wrong_document", "confidence": "high" | "medium" | "low",
+     "role": "primary_corpus" | "dataset" | "inappropriate",
+     "charter": "<best-fitting charter id, or empty>",
+     "what_it_is": "<what the document is, under 20 words>",
+     "kept_tokens_estimate": <sum of the token estimates over units kept as true>,
+     "notes": "<what you kept, staged and cut, and why; number-format notes; borderline calls>",
+     "dataset_tables": ["<table id>", ...],
+     "units": [{{"unit": 1, "keep": true | false | "dataset", "category": "{categories}",
+                "reason": "<specific to this unit, under 15 words>"}}, ...]}}
+
+For `cut` and `unsure`, every unit in the table appears exactly once. For `deny` and `wrong_document`,
+`units` and `dataset_tables` may be empty.
 """
 
 
-def build_prompt(
-    *, charters: str, title: str, lang: str, tokens: int, target: int, packet: str
-) -> str:
-    return CUT_PROMPT.format(charters=charters, title=title or "(untitled)", lang=lang or "language unknown",
-                             tokens=tokens, target=target, packet=packet, categories="|".join(CATEGORIES))  # fmt: skip
+def stage_inputs(root: Path, key: str, md: str, *, md_rel: str, title: str, lang: str, charters: str,target: int) -> tuple[str, list[dict], list[dict]]:  # fmt: skip
+    """Write the reader's inputs under WORK_DIR/<key>/ (inside the workspace, where its tools may read):
+    the units table, the tables list and the brief. Returns (brief path relative to root, units, tables).
+    """
+    cc = _cc()
+    d = root / WORK_DIR / key
+    d.mkdir(parents=True, exist_ok=True)
+    units = cc.write_units(md, d / "units.tsv")
+    tables = cc.list_tables(md, units)
+    with open(d / "tables.jsonl", "w", encoding="utf-8") as fh:
+        for t in tables:
+            fh.write(json.dumps(t, ensure_ascii=False) + "\n")
+
+    def rel(path: Path) -> str:
+        return str(path.relative_to(root))
+
+    brief = BRIEF.format(title=title or key, lang=lang or "language unknown", tokens=int(len(md) / cc.CHARS_PER_TOKEN),
+                         md_rel=md_rel, units_rel=rel(d / "units.tsv"), tables_rel=rel(d / "tables.jsonl"),
+                         charters=charters, target=target, categories="|".join(CATEGORIES))  # fmt: skip
+    (d / "brief.md").write_text(brief, encoding="utf-8")
+    return rel(d / "brief.md"), units, tables
+
+
+async def plan_cut(
+    effects,
+    key: str,
+    rec: dict,
+    *,
+    md_rel: str,
+    budget_chars: int,
+    purpose: str = PURPOSE,
+    daily_cap: int = DAILY_CAP,
+) -> dict:
+    """Stage the inputs and run the reader on the markdown at `md_rel` (relative to the workspace).
+    {'escalation', 'plan', 'why', 'units', 'tables', 'sha', 'doc_tokens'}; plan None when none came back.
+    """
+    from agent.actions import curation_actions as ca
+    from agent.actions.charters import active_charters
+    from agent.actions.cloud_escalation import escalate_agent
+    from agent.actions.long_doc_screen import charter_text
+
+    cc = _cc()
+    root = Path(getattr(effects, "working_directory", "") or ".")
+    md = (root / md_rel).read_text(encoding="utf-8")
+    cs = await active_charters(effects)
+    if cs is None:
+        raise RuntimeError("no readable charters")
+    target = int(budget_chars / ca._CURATE_CHARS_PER_TOKEN * REVIEWABLE_FACTOR)
+    brief_rel, units, tables = stage_inputs(
+        root, key, md, md_rel=md_rel, title=str(rec.get("title") or key),
+        lang=str(rec.get("language") or rec.get("page_language") or ""), charters=charter_text(cs), target=target,
+    )  # fmt: skip
+    r = await escalate_agent(
+        effects, f"Read {brief_rel} and do what it asks. Your final message is the JSON plan alone.",
+        purpose=purpose, daily_cap=daily_cap, working_dir=str(root), max_turns=MAX_TURNS, timeout_s=TIMEOUT_S,
+    )  # fmt: skip
+    if r.ok:
+        plan, why = parse_plan(r.text, units, tables)
+    else:
+        plan, why = None, f"reader failed: {r.error or r.skipped}"[:300]
+    return {"escalation": r, "plan": plan, "why": why, "units": units, "tables": tables, "sha": cc.sha256(md),
+            "doc_tokens": int(len(md) / cc.CHARS_PER_TOKEN)}  # fmt: skip
 
 
 def parse_plan(
@@ -266,37 +360,20 @@ async def select(effects, databank: dict, claims) -> tuple[str, int, int]:
 async def cut_one(effects, key: str, rec: dict, *, budget_chars: int) -> dict:
     """Plan and book one document. {'outcome', ...}; outcome 'limited' books nothing."""
     from agent.actions import curation_actions as ca
-    from agent.actions.cloud_escalation import escalate
-    from agent.actions.long_doc_screen import charter_text
-    from agent.actions.charters import active_charters
     from agent.actions.scholarly_actions import append_extraction_records
 
     cc = _cc()
     root = Path(getattr(effects, "working_directory", "") or ".")
-    md_path = root / str(rec.get("md_path"))
-    md = md_path.read_text(encoding="utf-8")
-    sha = cc.sha256(md)
-    packet, units, tables = build_packet(md)
-    cs = await active_charters(effects)
-    if cs is None:
-        return {"outcome": "no charters"}
-    target = int(budget_chars / ca._CURATE_CHARS_PER_TOKEN * REVIEWABLE_FACTOR)
-    prompt = build_prompt(charters=charter_text(cs), title=str(rec.get("title") or key),
-                          lang=str(rec.get("language") or rec.get("page_language") or ""),
-                          tokens=int(len(md) / cc.CHARS_PER_TOKEN), target=target, packet=packet)  # fmt: skip
-    r = await escalate(
-        effects, prompt, purpose=PURPOSE, daily_cap=DAILY_CAP, max_tokens=16000
+    p = await plan_cut(
+        effects, key, rec, md_rel=str(rec.get("md_path")), budget_chars=budget_chars
     )
-    if not r.ok:
-        if r.limited:
-            return {"outcome": "limited", "why": r.skipped or r.error[:200]}
-        plan, why = None, f"escalation failed: {r.error[:200]}"
-    else:
-        plan, why = parse_plan(r.text, units, tables)
+    r, plan, why, sha = p["escalation"], p["plan"], p["why"], p["sha"]
+    if r.limited:
+        return {"outcome": "limited", "why": (r.skipped or r.error)[:200]}
     prev = rec.get("oversize_cut") or {}
-    verdict = {"judge": JUDGE, "at": datetime.now(timezone.utc).isoformat(), "seconds": r.seconds,
-               "attempts": int(prev.get("attempts") or 0) + 1, "units": len(units),
-               "doc_tokens": int(len(md) / cc.CHARS_PER_TOKEN), "md_sha256": sha}  # fmt: skip
+    verdict = {"judge": _judge(), "at": datetime.now(timezone.utc).isoformat(), "seconds": r.seconds,
+               "tokens": [r.tokens_in, r.tokens_out], "attempts": int(prev.get("attempts") or 0) + 1,
+               "units": len(p["units"]), "doc_tokens": p["doc_tokens"], "md_sha256": sha}  # fmt: skip
     if plan:
         verdict.update(
             {
@@ -329,7 +406,7 @@ async def cut_one(effects, key: str, rec: dict, *, budget_chars: int) -> dict:
         return await _book_denial(effects, base, plan, verdict)
     if v == "wrong_document":
         return await _route(effects, base, plan, verdict)
-    full = {**plan, "paper_key": key, "md_sha256": sha, "by": JUDGE}
+    full = {**plan, "paper_key": key, "md_sha256": sha, "by": _judge()}
     verdict["outcome"] = "cut"
     res = await cc.apply_plan(
         full, root, apply=True, effects=effects, book={"oversize_cut": verdict}
@@ -356,7 +433,7 @@ async def _book_denial(effects, base: dict, plan: dict, verdict: dict) -> dict:
     row = {k: v for k, v in base.items() if k != "oversize_cut"}
     row.update(
         review_status="denied", deny_category="corpus_fit", curation_method="boss_oversize_cut",
-        review_summary=(f"OVERSIZE CUT ({JUDGE}): nothing in it is corpus material. {plan['what_it_is']}. "
+        review_summary=(f"OVERSIZE CUT ({_judge()}): nothing in it is corpus material. {plan['what_it_is']}. "
                         f"{plan['notes']}")[:1500],
         review_issues=[f"role: {plan['role']}; best charter: {plan['charter'] or 'none'}"[:300]],
         updated_at=verdict["at"],
@@ -391,7 +468,7 @@ async def _route(effects, base: dict, plan: dict, verdict: dict) -> dict:
         effects, {**base, "oversize_cut": verdict},
         {"verdict": kind, "observed_title": what[:120], "layer": 3,
          "signals": {"screen": "oversize_cut", "notes": plan["notes"][:300]}},
-        JUDGE, salvage=False,
+        _judge(), salvage=False,
     )  # fmt: skip
     logger.info(
         "✂️  oversize cut: %s routed as %s -- %s", base["paper_key"], kind, what[:120]

@@ -1,21 +1,26 @@
-"""Can ONE boss-model call plan an oversize cut as well as the tool-using agents did? Scored against the
-2026-10-11 Sonnet oversize review (operator, 2026-10-12).
+"""How well does the oversize-cut lane plan a cut, against the 2026-10-11 Sonnet oversize review (operator,
+2026-10-12)?
 
-WHY. agent/actions/oversize_cut.py turns that night's review into a lane: the same plan format and the same
-apply (tools/chapter_cut.py), but from a single escalated call over a packet -- the units table with each
-unit's opening, the front matter and the largest tables -- instead of an agent that read the markdown
-selectively with sed and grep. This measures what the single call loses.
+ARMS. `packet`: one tool-less call over a packet (the units table, each unit's opening, the tables list) --
+run 2026-10-12 and STOPPED at 7 of 48 documents to spare the subscription; its run code was retired with
+the approach (results in plans_packet.jsonl: verdicts 7/7, kept-content recall median 98% / mean 73% /
+worst 18%, ~5.5 min a document). `agent`: the lane's own read-only reader (oversize_cut.plan_cut), the
+method the reference itself used; not yet run.
+
+WHY. agent/actions/oversize_cut.py turns that night's review into a lane: the same brief, plan format and
+apply (tools/chapter_cut.py), run unattended per document. This measures how close the lane's plans come to
+the reviewed ones.
 
 REFERENCE: ~/tmp/oversize_2/plans/<key>.json (45 cut / unsure plans, 3 content denials). The pre-cut
 originals are databank/markdown/_chapter_cut/<key>.md (a denied document is still in place); a plan binds to
 its md_sha256, and units are split the same way (default granularity), so unit numbers compare directly.
 
 METRICS per document, by characters: kept-content recall (reference-kept units -- text or dataset -- that the
-single call also keeps; the safety number), precision, the kept size ratio, text-vs-dataset agreement on
+arm also keeps; the safety number), precision, the kept size ratio, text-vs-dataset agreement on
 units both keep, and deny agreement.
 
-    .venv/bin/python dev/bench_oversize_cut.py run [--concurrency 3]
-    .venv/bin/python dev/bench_oversize_cut.py report
+    .venv/bin/python dev/bench_oversize_cut.py run [--concurrency 3]       # the agent arm
+    .venv/bin/python dev/bench_oversize_cut.py report [--arm packet|agent]
 """
 
 from __future__ import annotations
@@ -48,8 +53,14 @@ def items() -> list[dict]:
         key = plan["paper_key"]
         if plan["verdict"] == "wrong_document":
             continue  # quarantined: the identity route, not a cut
-        for md in (f"{WS}/databank/markdown/_chapter_cut/{key}.md", f"{WS}/databank/markdown/{key}.md"):
-            if os.path.exists(md) and _sha(open(md, encoding="utf-8").read()) == plan["md_sha256"]:
+        for md in (
+            f"{WS}/databank/markdown/_chapter_cut/{key}.md",
+            f"{WS}/databank/markdown/{key}.md",
+        ):
+            if (
+                os.path.exists(md)
+                and _sha(open(md, encoding="utf-8").read()) == plan["md_sha256"]
+            ):
                 out.append({"key": key, "md": md, "ref": plan})
                 break
         else:
@@ -58,44 +69,45 @@ def items() -> list[dict]:
 
 
 async def run(concurrency: int) -> None:
+    """The AGENT arm: the lane's own reader (oversize_cut.plan_cut) on each pre-cut original, under its own
+    purpose so a bench never spends the lane's daily cap."""
     from agent.actions import curation_actions as ca
     from agent.actions import oversize_cut as oc
-    from agent.actions.charters import active_charters
-    from agent.actions.cloud_escalation import escalate
-    from agent.actions.long_doc_screen import charter_text
     from agent.actions.scholarly_actions import read_databank
     from agent.effects.local import LocalEffects
 
     os.makedirs(OUT, exist_ok=True)
     fx = LocalEffects(WS)
-    charters = charter_text(await active_charters(fx))
     db = await read_databank(fx)
     # the LIVE local seat (the fleet's muse, 131k), not the curator's env fallback (65k): the lane reads it
     # from the fleet view, and a halved target makes the planner cut for size (first run, 2026-10-12)
-    budget = ca._largest_seat_budget_chars(int(os.environ.get("BENCH_LOCAL_SEAT", "131072")))
-    target = int(budget / ca._CURATE_CHARS_PER_TOKEN * oc.REVIEWABLE_FACTOR)
-    out_path = f"{OUT}/plans.jsonl"
-    done = {json.loads(x)["key"] for x in open(out_path)} if os.path.exists(out_path) else set()
+    budget = ca._largest_seat_budget_chars(
+        int(os.environ.get("BENCH_LOCAL_SEAT", "131072"))
+    )
+    out_path = f"{OUT}/plans_agent.jsonl"
+    done = (
+        {json.loads(x)["key"] for x in open(out_path)}
+        if os.path.exists(out_path)
+        else set()
+    )
     sem, lock = asyncio.Semaphore(concurrency), asyncio.Lock()
 
     async def one(it):
         async with sem:
-            md = open(it["md"], encoding="utf-8").read()
-            packet, units, tables = oc.build_packet(md)
-            rec = db.get(it["key"]) or {}
-            prompt = oc.build_prompt(charters=charters, title=str(rec.get("title") or it["key"]),
-                                     lang=str(rec.get("language") or rec.get("page_language") or ""),
-                                     tokens=int(len(md) / 3.3), target=target, packet=packet)  # fmt: skip
             t0 = time.time()
-            r = await escalate(fx, prompt, purpose="oversize_cut_bench", daily_cap=300, max_tokens=16000)
-            plan, why = oc.parse_plan(r.text, units, tables) if r.ok else (None, r.error or r.skipped)
-            row = {"key": it["key"], "ok": bool(plan), "why": why, "plan": plan, "seconds": round(time.time() - t0, 1),
-                   "prompt_chars": len(prompt), "tokens": [r.tokens_in, r.tokens_out], "units": len(units),
-                   "text": r.text[-800:]}  # fmt: skip
+            p = await oc.plan_cut(fx, it["key"], db.get(it["key"]) or {}, md_rel=os.path.relpath(it["md"], WS),
+                                  budget_chars=budget, purpose="oversize_cut_bench", daily_cap=300)  # fmt: skip
+            r = p["escalation"]
+            row = {"key": it["key"], "ok": bool(p["plan"]), "why": p["why"], "plan": p["plan"],
+                   "seconds": round(time.time() - t0, 1), "tokens": [r.tokens_in, r.tokens_out],
+                   "units": len(p["units"]), "text": r.text[-800:]}  # fmt: skip
             async with lock:
                 with open(out_path, "a", encoding="utf-8") as fh:
                     fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-            print(f"{it['key'][:55]}: ok={row['ok']} {row['seconds']} s {len(prompt):,} chars {why}", flush=True)
+            print(
+                f"{it['key'][:55]}: ok={row['ok']} {row['seconds']} s {p['why']}",
+                flush=True,
+            )
 
     todo = [i for i in items() if i["key"] not in done]
     print(f"{len(todo)} to plan ({len(done)} done)", flush=True)
@@ -106,10 +118,12 @@ def _kept(plan: dict) -> dict[int, object]:
     return {int(u["unit"]): u.get("keep") for u in plan.get("units") or []}
 
 
-def report() -> None:
+def report(arm: str) -> None:
     import tools.chapter_cut as cc
 
-    rows = {r["key"]: r for r in (json.loads(x) for x in open(f"{OUT}/plans.jsonl"))}
+    rows = {
+        r["key"]: r for r in (json.loads(x) for x in open(f"{OUT}/plans_{arm}.jsonl"))
+    }
     recalls, precs, ratios, lines = [], [], [], []
     deny_agree = deny_n = kind_agree = kind_n = 0
     for it in items():
@@ -162,12 +176,13 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
     r.add_argument("--concurrency", type=int, default=3)
-    sub.add_parser("report")
+    rp = sub.add_parser("report")
+    rp.add_argument("--arm", choices=("packet", "agent"), default="agent")
     a = ap.parse_args()
     if a.cmd == "run":
         asyncio.run(run(a.concurrency))
     else:
-        report()
+        report(a.arm)
 
 
 if __name__ == "__main__":

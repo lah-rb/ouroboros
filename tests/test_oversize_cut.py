@@ -1,5 +1,5 @@
 """agent/actions/oversize_cut.py: oversize stage B's fallback -- a document still over the local seat after OCR
-is cut by one boss-model call and the shared apply (operator, 2026-10-12)."""
+is cut by a read-only Sonnet reader and the shared apply (operator, 2026-10-12)."""
 
 from __future__ import annotations
 
@@ -40,13 +40,24 @@ def _units() -> list[dict]:
 # ── the plan ──────────────────────────────────────────────────────────
 
 
-def test_the_packet_lists_every_unit_its_opening_and_the_tables():
-    packet, units, tables = oc.build_packet(_doc())
-    assert len(units) == 4 and len(tables) == 1
+def test_the_readers_inputs_are_staged_in_the_workspace(tmp_path):
+    rel, units, tables = oc.stage_inputs(tmp_path, "k", _doc(), md_rel="databank/markdown/k.md", title="Raman",
+                                         lang="fr", charters="CHARTER raman", target=245_850)  # fmt: skip
     assert (
-        "UNIT 4 |" in packet and "opens: # Chapter 3 Raman bands of chapter 3" in packet
+        rel == ".agent/oversize_cut/k/brief.md" and len(units) == 4 and len(tables) == 1
     )
-    assert tables[0]["id"] in packet and "=== FRONT MATTER" in packet
+    brief = (tmp_path / rel).read_text()
+    for s in ('"Raman" (fr;', "`databank/markdown/k.md`", "`.agent/oversize_cut/k/units.tsv`", "CHARTER raman",
+              "245,850 tokens", "READ-ONLY tools"):  # fmt: skip
+        assert s in brief, s
+    tsv = (tmp_path / ".agent/oversize_cut/k/units.tsv").read_text().splitlines()
+    assert tsv[0].startswith("unit\t") and len(tsv) == 5
+    assert (
+        json.loads((tmp_path / ".agent/oversize_cut/k/tables.jsonl").read_text())[
+            "unit"
+        ]
+        == 3
+    )
 
 
 def test_a_plan_covers_every_unit_and_keeps_only_valid_dataset_tables():
@@ -151,8 +162,8 @@ def lane(tmp_path, monkeypatch):
     replies: list = []
     calls: list[str] = []
 
-    async def escalate(effects, prompt, *, purpose, daily_cap, **kw):
-        calls.append(prompt)
+    async def escalate_agent(effects, prompt, *, purpose, daily_cap, working_dir, **kw):
+        calls.append((prompt, working_dir))
         r = replies.pop(0)
         return r if isinstance(r, Escalation) else Escalation(ok=True, text=r)
 
@@ -162,7 +173,7 @@ def lane(tmp_path, monkeypatch):
 
     import agent.actions.cloud_escalation as ce
 
-    monkeypatch.setattr(ce, "escalate", escalate)
+    monkeypatch.setattr(ce, "escalate_agent", escalate_agent)
     monkeypatch.setattr(ca, "_cached_doc_sizes", sizes)
     monkeypatch.setattr(ca, "_largest_seat_budget_chars", lambda seat: 5000)
     ca._CURATE_CLAIMS.clear()
@@ -193,7 +204,12 @@ def test_a_document_over_the_local_seat_is_cut_with_its_verdict_booked(lane):
                                          {"unit": 3, "keep": True}, {"unit": 4, "keep": False}]}))  # fmt: skip
     out, fx = _run(tmp_path)
     assert out.result["outcomes"][0]["outcome"] == "cut" and "reason" not in out.result
-    assert '"Raman of calcite"' in calls[0] and "UNIT 4 |" in calls[0]
+    prompt, wd = calls[0]
+    assert wd == str(tmp_path) and ".agent/oversize_cut/k/brief.md" in prompt
+    assert (
+        '"Raman of calcite"'
+        in (tmp_path / ".agent/oversize_cut/k/brief.md").read_text()
+    )
     md = (tmp_path / "databank" / "markdown" / "k.md").read_text()
     assert (
         "chapter 1 calcite" in md

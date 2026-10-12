@@ -14,11 +14,25 @@ is that call plus the guards a LANE needs and a one-off consult did not:
   * Every call is counted per purpose and day, tokens included, in one state file.
 
 Callers own their prompt, their parser and what they book; they never book anything when `ok` is False.
+
+TWO PATHS (operator, 2026-10-12):
+  * escalate()       -- code_core's consult: one tool-less turn through LLMVP (boss-sonnet). Sealed on
+                        purpose: code_core measures LOCAL coding performance, so the boss gives advice and
+                        never does the work.
+  * escalate_agent() -- the pipeline's reader: `claude -p` run directly, with READ-ONLY tools (Read, Grep,
+                        Glob) in a working directory, for decisions about documents too big to paste whole.
+                        The scraper measures nothing about local coding, and a model that reads selectively
+                        beat one call over a pasted packet (the 2026-10-11 oversize review was tool-using
+                        agents; one call over a packet planned the same cuts worse and wrote ~5 minutes of
+                        output per document against the subscription -- dev/bench_oversize_cut.py).
+Both share the latch, the daily caps and the accounting.
 """
 
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -27,6 +41,11 @@ from typing import Any
 from agent.actions.cloud_limits import is_provider_limit
 
 BOSS_MODEL = "boss-sonnet"
+#: The reader's model (the CLI's id, not an LLMVP registry name) and effort: medium keeps the thinking
+#: budget to what judging a document needs.
+AGENT_MODEL = os.environ.get("OUROBOROS_BOSS_AGENT_MODEL", "claude-sonnet-5")
+AGENT_EFFORT = os.environ.get("OUROBOROS_BOSS_AGENT_EFFORT", "medium")
+AGENT_TOOLS = ("Read", "Grep", "Glob")
 STATE_PATH = ".agent/cloud_escalation.json"
 LATCH_COOLDOWN_S = 3600
 
@@ -94,21 +113,9 @@ async def escalate(
 
     max_tokens and temperature are passed as the escalate flow passes them; the claude_cli route ignores
     both (the CLI has no flags for them) and its config's timeout_s bounds the call."""
-    st = await _read_state(effects)
-    why = latched(st, purpose)
-    if why:
-        return Escalation(ok=False, limited=True, skipped=f"latched: {why}")
-    day = _today()
-    calls = st.setdefault("calls", {}).setdefault(purpose, {})
-    if int(calls.get(day, 0)) >= int(daily_cap):
-        return Escalation(
-            ok=False, limited=True, skipped=f"daily cap {daily_cap} reached"
-        )
-    calls[day] = int(calls.get(day, 0)) + 1
-    await _write_state(
-        effects, st
-    )  # count BEFORE the call: a crash mid-call still spends the cap
-
+    refused = await _admit(effects, purpose, daily_cap)
+    if refused:
+        return refused
     t0 = time.time()
     try:
         res = await effects.run_inference(
@@ -133,6 +140,33 @@ async def escalate(
             int(getattr(res, "tokens_generated", 0) or 0) if res is not None else 0
         ),
     )
+    return await _settle(effects, purpose, out, cooldown_s)
+
+
+async def _admit(effects: Any, purpose: str, daily_cap: int) -> Escalation | None:
+    """None when a call may go out (and it is counted), else the refusal: latched, or the day's cap."""
+    st = await _read_state(effects)
+    why = latched(st, purpose)
+    if why:
+        return Escalation(ok=False, limited=True, skipped=f"latched: {why}")
+    calls = st.setdefault("calls", {}).setdefault(purpose, {})
+    day = _today()
+    if int(calls.get(day, 0)) >= int(daily_cap):
+        return Escalation(
+            ok=False, limited=True, skipped=f"daily cap {daily_cap} reached"
+        )
+    calls[day] = int(calls.get(day, 0)) + 1
+    await _write_state(
+        effects, st
+    )  # count BEFORE the call: a crash mid-call still spends the cap
+    return None
+
+
+async def _settle(
+    effects: Any, purpose: str, out: Escalation, cooldown_s: float
+) -> Escalation:
+    """Latch a provider limit, else account the call's tokens."""
+    err, text = out.error, out.text
     # A limit in the ERROR or at the head of the REPLY (a limit answers short; a real answer that merely
     # mentions "rate limit" further in is not one).
     if is_provider_limit(err) or (
@@ -148,8 +182,80 @@ async def escalate(
         await _write_state(effects, st)
         return out
     st = await _read_state(effects)
-    tok = st.setdefault("tokens", {}).setdefault(purpose, {}).setdefault(day, [0, 0])
+    tok = (
+        st.setdefault("tokens", {}).setdefault(purpose, {}).setdefault(_today(), [0, 0])
+    )
     tok[0] += out.tokens_in
     tok[1] += out.tokens_out
     await _write_state(effects, st)
     return out
+
+
+def _claude_bin() -> str:
+    """The CLI on this machine: OUROBOROS_CLAUDE_BIN, else PATH, else ~/.local/bin (the installer's)."""
+    configured = os.environ.get("OUROBOROS_CLAUDE_BIN", "")
+    if configured:
+        return configured
+    local = os.path.expanduser("~/.local/bin/claude")
+    return shutil.which("claude") or (local if os.access(local, os.X_OK) else "claude")
+
+
+def agent_command(
+    prompt: str, *, max_turns: int, model: str = "", effort: str = ""
+) -> list[str]:
+    """The reader's argv: print mode, READ-ONLY tools pre-approved and nothing else askable (dontAsk), no
+    MCP servers, no session left behind. Tool access is scoped to the working directory by the CLI.
+    """
+    return [
+        _claude_bin(), "-p", prompt, "--model", model or AGENT_MODEL, "--output-format", "json",
+        "--max-turns", str(int(max_turns)), "--effort", effort or AGENT_EFFORT,
+        "--tools", ",".join(AGENT_TOOLS), "--allowedTools", *AGENT_TOOLS, "--permission-mode", "dontAsk",
+        "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--no-session-persistence",
+    ]  # fmt: skip
+
+
+async def escalate_agent(
+    effects: Any,
+    prompt: str,
+    *,
+    purpose: str,
+    daily_cap: int,
+    working_dir: str,
+    max_turns: int = 40,
+    timeout_s: int = 1200,
+    cooldown_s: float = LATCH_COOLDOWN_S,
+) -> Escalation:
+    """One read-only agent run for `purpose`, inside its latch and daily cap. `prompt` should be SHORT (the
+    command line is logged): point the reader at a brief file inside `working_dir`. The reply is the run's
+    final message; a run that ends without one (turns spent, an error) is not ok."""
+    refused = await _admit(effects, purpose, daily_cap)
+    if refused:
+        return refused
+    t0 = time.time()
+    res = await effects.run_command(
+        agent_command(prompt, max_turns=max_turns),
+        working_dir=working_dir,
+        timeout=timeout_s,
+    )
+    text, err, tin, tout = "", "", 0, 0
+    try:
+        data = json.loads(res.stdout or "{}")
+    except json.JSONDecodeError:
+        data = {}
+    if isinstance(data, dict) and data:
+        text = str(data.get("result") or "")
+        u = data.get("usage") or {}
+        tin = sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens",
+                                                "cache_read_input_tokens"))  # fmt: skip
+        tout = int(u.get("output_tokens") or 0)
+        if data.get("is_error") or data.get("subtype") not in (None, "success"):
+            status = data.get("api_error_status")
+            err = (f"[{data.get('subtype')}]" + (f" [api_error_status={status}]" if status else "")
+                   + f" {text}").strip()  # fmt: skip
+    if res.timed_out:
+        err = f"timed out after {timeout_s} s"
+    elif not data:
+        err = f"exit {res.return_code}: {(res.stdout or res.stderr or '')[-400:]}"
+    out = Escalation(ok=bool(text.strip()) and not err, text=text, error=err[:500],
+                     seconds=round(time.time() - t0, 1), tokens_in=tin, tokens_out=tout)  # fmt: skip
+    return await _settle(effects, purpose, out, cooldown_s)
