@@ -236,6 +236,16 @@ async def test_no_tables_and_a_bad_page_map_release_the_pack_at_once(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_a_sliced_paper_reads_each_table_on_its_own_pdf_page(tmp_path):
+    # a pre-OCR slice OCR'd PDF pages 3 and 7 of 9: markdown page 2 is PDF page 7
+    rec = _rec(pdf_slice={"applied": True, "pages": 9, "md_pages": [[3, 3], [7, 7]]})
+    fx = _fx(tmp_path, ["VERDICT: ok"], pages=9, rec=rec)
+    out = await tl.action_table_triage_drain_batch(_si(fx))
+    assert out.result["outcomes"][0]["outcome"] == "done"
+    assert fx.vision_calls[0][0].endswith("_p7.png")
+
+
+@pytest.mark.asyncio
 async def test_the_lanes_idle_when_the_gate_is_off(tmp_path, monkeypatch):
     monkeypatch.setenv("OUROBOROS_TABLE_TRIAGE", "0")
     fx = _fx(tmp_path, ["VERDICT: ok"])

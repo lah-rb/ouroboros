@@ -762,6 +762,9 @@ EXTRACTION_OWNED_FIELDS = frozenset(
         # The escalated LONG-document screen's verdict (long_doc_screen.screen_claimed, 2026-10-12): read
         # off the PDF before OCR, so it is extraction-side like content_bin; its presence means "judged".
         "long_screen",
+        # Stage B's pre-OCR slice plan (agent/actions/pdf_slice.py): the page ranges the extraction drain
+        # OCRs, and after assembly `md_pages` (each markdown page's PDF page) for table triage.
+        "pdf_slice",
         # Chunk-level re-translation (agent/translation_rebank.py,
         # 2026-10-04). `retranslate` is what makes the translate drain owe a
         # finished translation a patch; dropped on write it would never run.

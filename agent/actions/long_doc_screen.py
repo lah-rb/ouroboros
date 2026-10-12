@@ -227,12 +227,16 @@ async def screen_claimed(
     from agent.actions.extraction_actions import _pdf_page_count
     from agent.actions.scholarly_actions import append_extraction_records
 
+    from agent.actions import pdf_slice
+
     counts = {
         "screened": 0,
         "off_topic": 0,
         "wrong_document": 0,
         "collection_item": 0,
         "skipped": 0,
+        "sliced": 0,
+        "slice_whole": 0,
     }
     if not SCREEN_ON or not keys:
         return {"keep": list(keys), "counts": counts}
@@ -249,12 +253,16 @@ async def screen_claimed(
         rec = databank.get(key) or {}
         pdf = str(rec.get("pdf_path") or "")
         pdf_abs = pdf if os.path.isabs(pdf) else os.path.join(working_dir, pdf)
-        if (
-            limited
-            or not pdf
-            or not needs_screen(rec)
-            or _pdf_page_count(pdf_abs) < LONG_DOC_PAGES
-        ):
+        if limited or not pdf or _pdf_page_count(pdf_abs) < LONG_DOC_PAGES:
+            keep.append(key)
+            continue
+        if not needs_screen(rec):
+            # judged before (or exempt): a confident verdict booked before stage B still owes its slice
+            mode = pdf_slice.slice_mode(rec, rec.get("long_screen"))
+            if mode:
+                limited = await _book_slice(
+                    effects, rec, key, pdf_abs, charters, mode, counts, {}
+                )
             keep.append(key)
             continue
         try:
@@ -328,6 +336,14 @@ async def screen_claimed(
             if action == "collection_item":
                 counts["collection_item"] += 1
             keep.append(key)
+            # STAGE B in the same row: a confident single work, or the record's article in a collection,
+            # is sliced before OCR (pdf_slice.py); booked together so neither verdict replaces the other
+            mode = pdf_slice.slice_mode(rec, verdict)
+            if mode:
+                limited = await _book_slice(
+                    effects, rec, key, pdf_abs, charters, mode, counts, row
+                )
+                continue
         try:
             await append_extraction_records(effects, [row])
         except Exception:  # noqa: BLE001 -- the verdict is lost, the paper is not
@@ -337,6 +353,54 @@ async def screen_claimed(
     if counts["screened"] or counts["skipped"]:
         logger.info("📚 long-document screen: %s", counts)
     return {"keep": keep, "counts": counts}
+
+
+async def _book_slice(
+    effects,
+    rec: dict,
+    key: str,
+    pdf_abs: str,
+    charters: str,
+    mode: str,
+    counts: dict,
+    row: dict,
+) -> bool:
+    """Plan the paper's pre-OCR slice and book it -- with `row` (the screen verdict's row) when one is being
+    booked, else on the paper's own merged record. Returns True when a provider limit stopped it (the
+    caller stops escalating for the round). A failed plan books the screen verdict alone.
+    """
+    from agent.actions import pdf_slice
+    from agent.actions.scholarly_actions import append_extraction_records
+
+    base = row or {**rec, "paper_key": key}
+    try:
+        p = await pdf_slice.plan(
+            effects,
+            pdf_abs=pdf_abs,
+            title=str(rec.get("title") or ""),
+            charters=charters,
+            mode=mode,
+        )
+    except (
+        Exception
+    ):  # noqa: BLE001 -- a slice is an optimisation: the paper is OCR'd whole
+        logger.exception("pre-OCR slice errored on %s -- OCR whole", key)
+        p = {"ok": False, "limited": False}
+    if p.get("ok"):
+        p = {k: v for k, v in p.items() if k not in ("ok", "limited")}
+        base = {**base, "pdf_slice": p}
+        counts["sliced" if p.get("applied") else "slice_whole"] += 1
+        logger.info(
+            "✂️  pre-OCR slice: %s -> %s (%s of %s pages; %s)", key,
+            "applied" if p.get("applied") else "whole", p.get("pages_ocr"), p.get("pages"),
+            p.get("why_not") or str(p.get("notes", ""))[:100],
+        )  # fmt: skip
+    if row or "pdf_slice" in base:
+        try:
+            await append_extraction_records(effects, [base])
+        except Exception:  # noqa: BLE001
+            logger.exception("pre-OCR slice: could not book %s", key)
+    return bool(p.get("limited"))
 
 
 def _now() -> str:

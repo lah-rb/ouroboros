@@ -660,6 +660,12 @@ def _pages_remaining(record: dict, working_dir: str) -> int:
     unreadable papers into one round.
     """
     prog = record.get("extract_progress") or {}
+    # A PRE-OCR SLICE (agent/actions/pdf_slice.py) owes only its kept pages from the cursor on.
+    from agent.actions.pdf_slice import pages_left
+
+    left = pages_left(record, int(prog.get("next_page") or 0))
+    if left is not None:
+        return max(1, left)
     total = int(prog.get("total_pages") or 0)
     if total:
         done = 0
@@ -1372,6 +1378,9 @@ async def action_ocr_drain_batch(step_input: StepInput) -> StepOutput:
         screened = await screen_claimed(effects, databank, keys, working_dir)
         keys = screened["keep"]
         triaged["counts"]["long_screen"] = screened["counts"]
+        if screened["counts"].get("sliced"):
+            # a slice changes what a paper owes: the round's page accounting reads the booked plan
+            databank = await read_databank(effects)
         pages_before = {
             k: _pages_remaining(databank.get(k) or {}, working_dir) for k in keys
         }
@@ -1671,6 +1680,10 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
         start = int(progress.get("next_page") or 0)
         total = int(progress.get("total_pages") or 0)
         seg = _extract_pages()
+        # A PRE-OCR SLICE: only its page ranges reach the toolchain; the cursor jumps over cut spans.
+        from agent.actions import pdf_slice
+
+        sliced = pdf_slice.extract_ranges(rec)
 
         # Hard backstop on the loop. Every termination condition below
         # depends on the tool reporting a page count, and a loop whose exit
@@ -1678,9 +1691,15 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
         # if that output is ever shaped differently than expected.
         max_segments = 400
         while len(parts) < max_segments:
+            end = start + seg
+            if sliced is not None:
+                nxt = pdf_slice.next_segment(sliced, start, seg)
+                if nxt is None:
+                    break
+                start, end = nxt
             if total and start >= total:
                 break
-            rep, detail = await _run_segment(pdf_path, key, start, start + seg)
+            rep, detail = await _run_segment(pdf_path, key, start, end)
             if rep is None:
                 # No report at all — the round decides whether that is the
                 # tool's fault or this paper's (see the caller).
@@ -1703,13 +1722,16 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
                 # "yes" re-runs the same range forever. Treat what came
                 # back as the whole document — which is exactly the
                 # pre-segmentation behaviour for a report of this shape.
-                parts.append(_part_from(rep, start, seg))
+                parts.append(_part_from(rep, start, end - start))
                 break
             total = seg_total
-            parts.append(_part_from(rep, start, seg))
-            start = min(start + seg, total)
+            parts.append(_part_from(rep, start, end - start))
+            start = min(end, total)
 
-            if start >= total:
+            if start >= total or (
+                sliced is not None
+                and pdf_slice.next_segment(sliced, start, seg) is None
+            ):
                 break
 
             # BANK BEFORE CONTINUING. Everything up to here survives
@@ -1730,7 +1752,12 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
 
         # COMPLETE — assemble and synthesize a whole-document report so the
         # verdict policy below needs no knowledge of segmentation.
-        assembled = _assemble_segments(working_dir, key, parts)
+        if sliced is not None:
+            assembled = pdf_slice.assemble(
+                working_dir, key, parts, rec, str(rec.get("title") or "")
+            )
+        else:
+            assembled = _assemble_segments(working_dir, key, parts)
         agg = aggregate_book_parts(parts)
         # Figures come from what the segments REPORTED keeping. Figure
         # numbering is append-aware across ranges, so the sum is the
@@ -1821,7 +1848,13 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
         # databank here would resurrect the finished paper's segment
         # cursor and make it look perpetually half-done.
         prior_retry = rec.get("extraction_status") == "needs_reextract"
-        truncated = bool(rep) and acquisition_is_truncated(rec, rep.get("pages", 0))
+        # A SLICED paper OCR'd only its kept pages on purpose: the asset's extent is the whole PDF's.
+        from agent.actions.pdf_slice import applied as _sliced
+
+        asset_pages = int((_sliced(rec) or {}).get("pages") or 0) or (rep or {}).get(
+            "pages", 0
+        )
+        truncated = bool(rep) and acquisition_is_truncated(rec, asset_pages)
         oversize = bool(rep) and bool(rep.get("oversize"))
         ok = (
             rep is not None

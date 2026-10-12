@@ -305,6 +305,16 @@ async def triage_paper(effects, paper_key: str, rec: dict, budget: int) -> dict:
         for t in tables:
             t["page"] = page_of.get(t["sha"], 0)  # 0: not in the original
     pdf_pages = _pdf_pages(pdf_abs) if pdf_rel else -1
+    if not cut:
+        # A PRE-OCR SLICE (agent/actions/pdf_slice.py) OCR'd only some pages: markdown page N is the Nth
+        # OCR'd PDF page, recorded at assembly as `md_pages`; render each table's own PDF page.
+        from agent.actions.pdf_slice import md_page_map
+
+        sliced = md_page_map(rec, n_pages)
+        if sliced and pdf_pages > 0:
+            for t in tables:
+                t["page"] = sliced[t["page"] - 1]
+            n_pages = pdf_pages
     if pdf_pages != n_pages:
         why = f"page map: {n_pages} markdown pages vs {pdf_pages} PDF pages"
         await _book(
