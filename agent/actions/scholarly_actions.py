@@ -765,6 +765,9 @@ EXTRACTION_OWNED_FIELDS = frozenset(
         # Stage B's pre-OCR slice plan (agent/actions/pdf_slice.py): the page ranges the extraction drain
         # OCRs, and after assembly `md_pages` (each markdown page's PDF page) for table triage.
         "pdf_slice",
+        # The post-OCR fallback (agent/actions/oversize_cut.py): the boss model's verdict and attempts on a
+        # document still over the local seat; a cut's provenance is `chapter_cut`.
+        "oversize_cut",
         # Chunk-level re-translation (agent/translation_rebank.py,
         # 2026-10-04). `retranslate` is what makes the translate drain owe a
         # finished translation a patch; dropped on write it would never run.

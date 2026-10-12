@@ -71,6 +71,8 @@ DRAIN_SPECS: dict[str, DrainSpec] = {
     "repack": DrainSpec("repack_drain", "text", "", 60.0, 60.0),
     "recover": DrainSpec("oa_recover_drain", "network", "network", 300.0),
     "biblio": DrainSpec("biblio_drain", "network", "network", 600.0),
+    # oversize stage B's post-OCR fallback: one boss-model call per document over the local seat
+    "oversize": DrainSpec("oversize_cut_drain", "network", "network", 600.0),
     # the flat scraper's intake lanes (flow set scraper_v3; agent/intake_control.py opens and closes them)
     "discover": DrainSpec("discover_drain", "network", "network", 300.0),
     "catalog": DrainSpec("catalog_drain", "network", "network", 120.0),

@@ -2114,6 +2114,8 @@ def _doc_fingerprint(rec: dict) -> tuple:
         bool(rec.get("translated")),
         str(rec.get("figtext_status") or ""),
         int(rec.get("figure_count") or 0),
+        # a chapter cut rewrites the markdown in place, figure count unchanged or not
+        str((rec.get("chapter_cut") or {}).get("at") or ""),
     )
 
 

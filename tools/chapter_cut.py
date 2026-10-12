@@ -455,7 +455,16 @@ def prune_figtext(ws: Path, key: str, moved: list[str]) -> int:
     return len(figs) - len(keep)
 
 
-async def apply_plan(plan: dict, ws: Path, apply: bool) -> dict:
+async def apply_plan(
+    plan: dict,
+    ws: Path,
+    apply: bool,
+    effects=None,
+    book: dict | None = None,
+) -> dict:
+    """`effects`: the caller's (a mission lane passes its own; the CLI makes one). `book`: extra fields for
+    the extraction row the apply appends (agent/actions/oversize_cut.py books its verdict there).
+    """
     from agent.actions.scholarly_actions import (
         EXTRACTION_PATH,
         _read_jsonl_records,
@@ -469,7 +478,7 @@ async def apply_plan(plan: dict, ws: Path, apply: bool) -> dict:
     from agent.effects.local import LocalEffects
 
     key = plan["paper_key"]
-    fx = LocalEffects(str(ws))
+    fx = effects if effects is not None else LocalEffects(str(ws))
     rec = (await read_databank(fx)).get(key) or {}
     md_rel = rec.get("md_path") or f"databank/markdown/{key}.md"
     # target "en": a FINISHED translation is what the pack and the emitter
@@ -647,6 +656,7 @@ async def apply_plan(plan: dict, ws: Path, apply: bool) -> dict:
         chapter_cut={"provenance": str(prov_path.relative_to(ws)), "kept_tokens": prov["kept_tokens"],
                      "cut_tokens": prov["cut_tokens"], "at": prov["at"]},
     )  # fmt: skip
+    row.update(book or {})
     if row.get("extraction_status") == "curate_oversize":
         lingual = target != "en" and (
             _output_language_problem(reduced) or foreign_label_problem(reduced)

@@ -1,0 +1,291 @@
+"""agent/actions/oversize_cut.py: oversize stage B's fallback -- a document still over the local seat after OCR
+is cut by one boss-model call and the shared apply (operator, 2026-10-12)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+
+import pytest
+
+from agent.actions import curation_actions as ca
+from agent.actions import oversize_cut as oc
+from agent.actions.cloud_escalation import Escalation
+
+import tools.chapter_cut as cc
+
+
+def _doc() -> str:
+    parts = []
+    for n in range(1, 5):
+        img = f'<img src="../figures/k/fig_{n:02d}.png">\n' if n in (2, 3) else ""
+        table = (
+            "<table><tr><td>Sample</td><td>SiO2</td></tr><tr><td>A1</td><td>51.2</td></tr></table>\n"
+            if n == 3
+            else ""
+        )
+        parts.append(
+            f"# Chapter {n}\n"
+            + f"Raman bands of chapter {n} calcite. " * 600
+            + f"\n{img}{table}"
+        )
+    return "\n".join(parts)
+
+
+def _units() -> list[dict]:
+    return cc.split_units(_doc())
+
+
+# ── the plan ──────────────────────────────────────────────────────────
+
+
+def test_the_packet_lists_every_unit_its_opening_and_the_tables():
+    packet, units, tables = oc.build_packet(_doc())
+    assert len(units) == 4 and len(tables) == 1
+    assert (
+        "UNIT 4 |" in packet and "opens: # Chapter 3 Raman bands of chapter 3" in packet
+    )
+    assert tables[0]["id"] in packet and "=== FRONT MATTER" in packet
+
+
+def test_a_plan_covers_every_unit_and_keeps_only_valid_dataset_tables():
+    units, tables = _units(), cc.list_tables(_doc(), _units())
+    tid = tables[0]["id"]
+    reply = "Plan:\n" + json.dumps({
+        "verdict": "cut", "confidence": "high", "what_it_is": "a thesis", "dataset_tables": [tid, "nope"],
+        "units": [{"unit": 1, "keep": False}, {"unit": 2, "keep": "true"}, {"unit": 3, "keep": True},
+                  {"unit": 4, "keep": "dataset"}, {"unit": 9, "keep": True}]})  # fmt: skip
+    plan, why = oc.parse_plan(reply, units, tables)
+    assert not why and [u["keep"] for u in plan["units"]] == [
+        False,
+        True,
+        True,
+        "dataset",
+    ]
+    assert plan["dataset_tables"] == [
+        tid
+    ]  # the table sits in kept unit 3; the unknown id is dropped
+    # a dataset table outside the kept text is dropped, not the plan
+    reply2 = json.dumps({"verdict": "cut", "dataset_tables": [tid],
+                         "units": [{"unit": n, "keep": n == 2} for n in range(1, 5)]})  # fmt: skip
+    assert oc.parse_plan(reply2, units, tables)[0]["dataset_tables"] == []
+
+
+def test_unjudged_units_are_kept_up_to_a_tenth_and_a_bare_plan_is_invalid():
+    units = [{"unit": n} for n in range(1, 21)]
+    nothing = json.dumps({"verdict": "cut", "units": [{"unit": n, "keep": n == 1 and "dataset"}
+                                                      for n in range(1, 21)]})  # fmt: skip
+    assert (
+        oc.parse_plan(nothing, units, [])[0] is None
+    )  # it keeps nothing as text (dataset only)
+    two_missing = json.dumps(
+        {"verdict": "cut", "units": [{"unit": n, "keep": n == 1} for n in range(1, 19)]}
+    )
+    plan, _ = oc.parse_plan(two_missing, units, [])
+    assert [u["keep"] for u in plan["units"]][-2:] == [
+        True,
+        True,
+    ]  # never cut what was not judged
+    three = json.dumps(
+        {"verdict": "cut", "units": [{"unit": n, "keep": True} for n in range(1, 18)]}
+    )
+    assert oc.parse_plan(three, units, [])[0] is None
+    assert oc.parse_plan("no plan here", units, [])[0] is None
+    assert oc.parse_plan(json.dumps({"verdict": "maybe"}), units, [])[0] is None
+    assert (
+        oc.parse_plan(json.dumps({"verdict": "deny", "confidence": "high"}), units, [])[
+            0
+        ]["verdict"]
+        == "deny"
+    )
+
+
+def test_only_undecided_uncut_untranslated_documents_are_eligible():
+    base = {"extraction_status": "extracted"}
+    assert oc.eligible("k", base)
+    assert oc.eligible("k", {"extraction_status": "curate_oversize"})
+    assert not oc.eligible("k", {**base, "review_status": "denied"})
+    assert not oc.eligible("k", {**base, "chapter_cut": {"at": "x"}})
+    assert not oc.eligible("k", {**base, "translated": True})
+    assert not oc.eligible("k__supp01", base)
+    assert not oc.eligible("k", {"extraction_status": "extract_failed"})
+    assert not oc.eligible(
+        "k", {**base, "oversize_cut": {"attempts": 2, "outcome": "invalid"}}
+    )
+    assert oc.eligible(
+        "k", {**base, "oversize_cut": {"attempts": 1, "outcome": "invalid"}}
+    )
+    # a doubtful deny gets its second look
+    assert oc.eligible(
+        "k", {**base, "oversize_cut": {"attempts": 1, "outcome": "deny_unconfirmed"}}
+    )
+
+
+# ── the lane, on a real workspace ─────────────────────────────────────
+
+
+def _workspace(tmp_path: Path, rec: dict | None = None) -> None:
+    db = tmp_path / "databank"
+    (db / "markdown").mkdir(parents=True)
+    (db / "markdown" / "k.md").write_text(_doc())
+    figs = db / "figures" / "k"
+    figs.mkdir(parents=True)
+    for n in (2, 3):
+        (figs / f"fig_{n:02d}.png").write_bytes(b"png")
+    root = Path(__file__).resolve().parents[1]
+    (tmp_path / ".agent").mkdir()
+    (tmp_path / ".agent" / "charters.yaml").write_text(
+        (root / "missions" / "charters" / "spectra.yaml").read_text()
+    )
+    (db / "papers.jsonl").write_text(json.dumps({"paper_key": "k", "title": "Raman of calcite",
+                                                 "md_path": "databank/markdown/k.md", **(rec or {})}) + "\n")  # fmt: skip
+    (db / "extraction.jsonl").write_text(json.dumps({"paper_key": "k", "extraction_status": "extracted",
+                                                     "md_path": "databank/markdown/k.md", "figure_count": 2}) + "\n")  # fmt: skip
+
+
+@pytest.fixture
+def lane(tmp_path, monkeypatch):
+    """A workspace whose one document is over a (shrunken) local seat; `replies` scripts the boss model."""
+    _workspace(tmp_path)
+    replies: list = []
+    calls: list[str] = []
+
+    async def escalate(effects, prompt, *, purpose, daily_cap, **kw):
+        calls.append(prompt)
+        r = replies.pop(0)
+        return r if isinstance(r, Escalation) else Escalation(ok=True, text=r)
+
+    async def sizes(effects, key, rec):
+        n = len(_doc())
+        return n, n
+
+    import agent.actions.cloud_escalation as ce
+
+    monkeypatch.setattr(ce, "escalate", escalate)
+    monkeypatch.setattr(ca, "_cached_doc_sizes", sizes)
+    monkeypatch.setattr(ca, "_largest_seat_budget_chars", lambda seat: 5000)
+    ca._CURATE_CLAIMS.clear()
+    yield tmp_path, replies, calls
+    ca._CURATE_CLAIMS.clear()
+
+
+def _run(tmp_path):
+    from agent.effects.local import LocalEffects
+    from agent.models import FlowMeta, StepInput
+
+    fx = LocalEffects(str(tmp_path))
+    si = StepInput(context={}, params={}, inputs={"working_directory": str(tmp_path)},
+                   meta=FlowMeta(flow_name="oversize_cut_drain", step_id="drain"), effects=fx)  # fmt: skip
+    return asyncio.run(oc.action_oversize_cut_batch(si)), fx
+
+
+def _bank(fx) -> dict:
+    from agent.actions.scholarly_actions import read_databank
+
+    return asyncio.run(read_databank(fx))
+
+
+def test_a_document_over_the_local_seat_is_cut_with_its_verdict_booked(lane):
+    tmp_path, replies, calls = lane
+    replies.append(json.dumps({"verdict": "cut", "confidence": "high", "what_it_is": "a Raman thesis",
+                               "units": [{"unit": 1, "keep": True}, {"unit": 2, "keep": False},
+                                         {"unit": 3, "keep": True}, {"unit": 4, "keep": False}]}))  # fmt: skip
+    out, fx = _run(tmp_path)
+    assert out.result["outcomes"][0]["outcome"] == "cut" and "reason" not in out.result
+    assert '"Raman of calcite"' in calls[0] and "UNIT 4 |" in calls[0]
+    md = (tmp_path / "databank" / "markdown" / "k.md").read_text()
+    assert (
+        "chapter 1 calcite" in md
+        and "chapter 3 calcite" in md
+        and "chapter 2 calcite" not in md
+    )
+    assert (tmp_path / "databank" / "markdown" / "_chapter_cut" / "k.md").exists()
+    assert (
+        tmp_path / "databank" / "figures" / "_chapter_cut" / "k" / "fig_02.png"
+    ).exists()
+    rec = _bank(fx)["k"]
+    assert rec["chapter_cut"]["provenance"] == "databank/chapter_cuts/k.json"
+    assert (
+        rec["oversize_cut"]["outcome"] == "cut"
+        and rec["oversize_cut"]["verdict"] == "cut"
+    )
+    assert rec["figure_count"] == 1 and not ca._CURATE_CLAIMS
+    out, _ = _run(tmp_path)  # cut once: never again
+    assert out.result["reason"].startswith("no undecided document")
+
+
+def test_a_confident_deny_is_a_denial_and_a_doubtful_one_removes_nothing(lane):
+    tmp_path, replies, _ = lane
+    replies.append(
+        json.dumps(
+            {"verdict": "deny", "confidence": "medium", "what_it_is": "a policy report"}
+        )
+    )
+    out, fx = _run(tmp_path)
+    rec = _bank(fx)["k"]
+    assert out.result["outcomes"][0]["outcome"] == "deny_unconfirmed" and not rec.get(
+        "review_status"
+    )
+    assert rec["oversize_cut"]["attempts"] == 1
+    replies.append(
+        json.dumps(
+            {"verdict": "deny", "confidence": "high", "what_it_is": "a policy report"}
+        )
+    )
+    out, fx = _run(tmp_path)
+    rec = _bank(fx)["k"]
+    assert rec["review_status"] == "denied" and rec["deny_category"] == "corpus_fit"
+    assert (
+        rec["curation_method"] == "boss_oversize_cut"
+        and rec["oversize_cut"]["outcome"] == "denied"
+    )
+    assert (
+        tmp_path / "databank" / "markdown" / "k.md"
+    ).read_text() == _doc()  # nothing cut
+
+
+def test_an_invalid_plan_is_an_attempt_and_two_retire_the_document(lane):
+    tmp_path, replies, _ = lane
+    replies += ["I would keep chapter 1.", json.dumps({"verdict": "cut", "units": []})]
+    _run(tmp_path)
+    out, fx = _run(tmp_path)
+    assert out.result["outcomes"][0]["outcome"] == "invalid"
+    assert _bank(fx)["k"]["oversize_cut"]["attempts"] == 2
+    out, _ = _run(tmp_path)
+    assert "reason" in out.result  # it waits for a large seat or a hand review now
+
+
+def test_a_provider_limit_books_nothing_and_idles(lane):
+    tmp_path, replies, _ = lane
+    replies.append(Escalation(ok=False, limited=True, skipped="latched: limit"))
+    out, fx = _run(tmp_path)
+    assert (
+        out.result["reason"].startswith("provider limit") and not out.result["outcomes"]
+    )
+    assert "oversize_cut" not in _bank(fx)["k"]
+
+
+def test_claimed_translated_or_small_documents_are_left_alone(lane, monkeypatch):
+    tmp_path, replies, calls = lane
+    ca._CURATE_CLAIMS.add("k")  # a curate lane holds it
+    assert "reason" in _run(tmp_path)[0].result
+    ca._CURATE_CLAIMS.clear()
+    en = tmp_path / "databank" / "markdown" / "k.en.md"
+    en.write_text("translated")
+    assert "reason" in _run(tmp_path)[0].result
+    en.unlink()
+    monkeypatch.setattr(
+        ca, "_SCRIPT_DENSE", {"k": True}
+    )  # a CJK estimate; the engine says it fits
+
+    async def engine(effects, key, rec):
+        return 4000
+
+    monkeypatch.setattr(ca, "_engine_floor_chars", engine)
+    assert "reason" in _run(tmp_path)[0].result
+    monkeypatch.setattr(ca, "_SCRIPT_DENSE", {})
+    # it fits the local seat
+    monkeypatch.setattr(ca, "_largest_seat_budget_chars", lambda seat: 10**7)
+    assert "reason" in _run(tmp_path)[0].result
+    assert not calls

@@ -503,6 +503,9 @@ def build_action_registry() -> ActionRegistry:
     from agent.actions.table_triage_actions import action_table_triage_drain_batch
 
     registry.register("table_triage_drain_batch", action_table_triage_drain_batch)
+    from agent.actions.oversize_cut import action_oversize_cut_batch
+
+    registry.register("oversize_cut_batch", action_oversize_cut_batch)
     from agent.actions.synth_actions import (
         action_synth_check_done,
         action_synth_generate_round,
