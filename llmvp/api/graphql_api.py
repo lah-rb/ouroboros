@@ -881,9 +881,19 @@ async def _serve_remote_if_routed(
 
     if resolve_route(request.model) is None:
         return None
+    # THE WHOLE PROMPT. `prompt` is the dynamic tail and `static_prefix` the
+    # invariant head the local path prepends (core/inference.py's contract);
+    # a remote model got the tail alone, so the escalate flow's boss consult
+    # (boss_consult.yaml: its system_role is a cache: true section) reached
+    # Sonnet without its role. A caller that already sent the head in
+    # `prompt` is not doubled.
+    prompt = request.prompt
+    head = request.static_prefix or ""
+    if head and not prompt.startswith(head):
+        prompt = head + prompt
     r = await remote_completion(
         request.model,
-        request.prompt,
+        prompt,
         max_tokens=request.max_tokens,
         temperature=request.temperature,
     )

@@ -248,9 +248,68 @@ def test_claude_cli_error_result_raises(tmp_path):
 
 
 def test_claude_cli_missing_binary_raises():
-    p = ClaudeCliProvider("m", claude_bin="/nonexistent/claude", timeout_s=5)
+    # a name nothing on this machine provides: an absolute path that is missing
+    # falls back to the same NAME on PATH (resolve_bin), so "claude" would run
+    p = ClaudeCliProvider(
+        "m", claude_bin="/nonexistent/claude-not-installed-zz", timeout_s=5
+    )
     with pytest.raises(RemoteProviderError, match="not found"):
         asyncio.run(p.complete("hi"))
+
+
+def test_a_missing_absolute_cli_path_falls_back_to_the_name_on_path(
+    tmp_path, monkeypatch
+):
+    """boss-sonnet.yaml names the Mac's /Users/lah-rb/.local/bin/claude; on the
+    Linux LLMVP every escalation failed "claude CLI not found" (2026-10-12)."""
+    from inference.providers.claude_cli import resolve_bin
+
+    real = tmp_path / "bin" / "claude-zz"
+    real.parent.mkdir()
+    real.write_text("#!/bin/sh\n")
+    real.chmod(real.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", str(real.parent))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    assert resolve_bin("/Users/someone/.local/bin/claude-zz") == str(real)
+    assert resolve_bin(str(real)) == str(real)  # an existing path is kept
+    assert resolve_bin("claude-zz") == "claude-zz"  # a bare name is the OS's business
+    # ~/.local/bin is the installer's home when PATH does not carry it
+    monkeypatch.setenv("PATH", "")
+    home_bin = tmp_path / "home" / ".local" / "bin"
+    home_bin.mkdir(parents=True)
+    (home_bin / "claude-zz").write_text("#!/bin/sh\n")
+    (home_bin / "claude-zz").chmod(0o755)
+    assert resolve_bin("/Users/someone/.local/bin/claude-zz") == str(
+        home_bin / "claude-zz"
+    )
+    assert (
+        resolve_bin("/nowhere/claude-yy") == "/nowhere/claude-yy"
+    )  # nothing: fail loudly later
+
+
+def test_a_remote_model_gets_the_static_head_and_the_tail(monkeypatch):
+    """The escalate flow's boss consult has a cache: true system role: it rides
+    in static_prefix, and the remote route used to send the tail alone."""
+    from api import graphql_api as gql
+
+    seen = {}
+
+    async def fake_remote(name, prompt, **kw):
+        seen["prompt"] = prompt
+        return SimpleNamespace(text="ok", input_tokens=1, output_tokens=1)
+
+    monkeypatch.setattr(remote_router, "resolve_route", lambda name: object())
+    monkeypatch.setattr(remote_router, "remote_completion", fake_remote)
+    req = SimpleNamespace(model="boss-sonnet", prompt="TAIL", static_prefix="ROLE\n\n",
+                          max_tokens=8, temperature=0.4)  # fmt: skip
+    asyncio.run(gql._serve_remote_if_routed(req))
+    assert seen["prompt"] == "ROLE\n\nTAIL"
+    req.prompt = "ROLE\n\nTAIL"  # a caller that sent the whole prompt is not doubled
+    asyncio.run(gql._serve_remote_if_routed(req))
+    assert seen["prompt"] == "ROLE\n\nTAIL"
+    req.static_prefix = None
+    asyncio.run(gql._serve_remote_if_routed(req))
+    assert seen["prompt"] == "ROLE\n\nTAIL"
 
 
 # ── openai_compat adapter against a stubbed transport ────────────────
