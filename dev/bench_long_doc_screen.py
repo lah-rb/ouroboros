@@ -44,6 +44,7 @@ from agent.effects.local import LocalEffects  # noqa: E402
 ROOT = os.path.expanduser("~/corpora/ouroboros-spectra")
 OUT = os.path.expanduser(os.environ.get("BENCH_OUT", "~/tmp/screen_bench"))
 _BOX = "http://192.168.1.76:8008/graphql"
+_MAC = "http://192.168.1.209:8008/graphql"
 QWEN = "qwen3.5-9b-3060-vl"
 MUSE = "muse-glimmer-30b-cuda"
 ARMS = {
@@ -56,7 +57,22 @@ ARMS = {
     "packet_qwen": ("packet", "screen_qwen", QWEN),
     "packet_muse": ("packet", "", MUSE),
 }
-ROUTES = {"screen_qwen": {"endpoint": _BOX, "model": QWEN}}
+# Mac arms (operator, 2026-10-12: "borrow the mac and try qwen 3.8 27B, qwen 3.8 next flash, and qwen 3
+# next"). The qwen3.8s run THINKING OFF (operator: "otherwise the value will probably be drowned in thinking
+# budget") through their -nothink configs; a thinking-on 27B run took 31-115 s a document and was stopped
+# (~/tmp/screen_bench/packet_q38_27b_think_partial.jsonl). qwen3-next is the instruct model, batched.
+MAC_MODELS = {
+    "packet_q38_27b": "qwen3.8-27b-nothink",
+    "packet_q38_flash": "qwen3.8-flash-next-177b-a6-apex-nothink",
+    "packet_qnext": "qwen3-next-80b-a3-batched",
+}
+ARMS.update({arm: ("packet", f"screen_{arm}", m) for arm, m in MAC_MODELS.items()})
+ROUTES = {
+    "screen_qwen": {"endpoint": _BOX, "model": QWEN},
+    **{
+        f"screen_{arm}": {"endpoint": _MAC, "model": m} for arm, m in MAC_MODELS.items()
+    },
+}
 
 _TOC = re.compile(
     r"(table of contents|contents|índice|indice|sumario|содержание|оглавление|目次|目\s*次|"

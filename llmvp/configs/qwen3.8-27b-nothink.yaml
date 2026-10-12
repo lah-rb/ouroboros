@@ -1,0 +1,10 @@
+# Qwen 3.8 27B with thinking OFF: every request takes the pre-closed think block
+# (canonical low). For short judgement calls -- the long-document pre-OCR screen
+# (dev/bench_long_doc_screen.py, operator 2026-10-12) -- where the base config's
+# `thinking: on` spends its budget reasoning before a five-line verdict.
+extends: qwen3.8-27b
+model:
+  name: qwen3.8-27b-nothink
+  thinking: "off"
+knowledge:
+  tokens_bin: "./data/qwen3.8-27b-nothink.tokens.bin"
