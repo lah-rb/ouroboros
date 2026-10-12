@@ -890,3 +890,85 @@ def test_rates_booked_in_papers_are_dropped_when_ocr_moves_to_pages():
     book.add("ocr", PADDLE, 300.0, 3600.0, now=1e9)
     again = B.RateBook(book.state())
     assert ("ocr|" + PADDLE) in again.obs and book.state()["units"] == {"ocr": "pages"}
+
+
+# ── missed-window repairs; holds once intake is closed (2026-10-12) ──────
+
+
+def test_missed_window_repairs_send_the_box_to_gemma():
+    """331 missed windows in 183 accepted papers were invisible to the plan, so
+    the box stayed on translation and never repaired them."""
+    f = _fleet(box=Q35, lanes={"translate": {"box": 1}, "curate": {"local": 5}})
+    row = _decide(f, _raw(repairs=60, translate_chars=50_000))
+    assert row["queues"]["repairs"] == 60
+    assert row["best"]["models"]["box"] == GEMMA
+    assert row["best"]["lanes"].get("repack@box") == 1
+
+
+def test_repairs_wait_for_the_packs_the_repack_lane_takes_first():
+    opts = [
+        B.Option("repack", "box", GEMMA, 4.0, 1, ""),
+        B.Option("curate", "local", MUSE, 4.0, 5, ""),
+    ]
+    lanes = {("repack", "box"): 1, ("curate", "local"): 1}
+    out = B.finish_hours(lanes, opts, {"packs": 8.0, "repairs": 8.0})
+    assert out["packs"] == 1.0  # 8 packs at 8/h (curate + repack)
+    assert (
+        out["repairs"] == 3.0
+    )  # the repack lane's 4 packs first, then 8 repairs, at 4/h
+    alone = B.finish_hours({("repack", "box"): 1}, opts, {"repairs": 8.0})
+    assert alone["repairs"] == 2.0
+
+
+def test_a_batch_hold_lifts_once_intake_is_closed():
+    f = _fleet(box=PADDLE, lanes={"ocr": {"box": 1}, "translate": {"local": 5}})
+    raw = _raw(ocr_papers=2, translate_chars=20_000_000)
+    assert _decide(f, raw)["held_below_batch"] == {"ocr": 40.0}
+    row = _decide(f, raw, intake_open=False)
+    assert row["held_below_batch"] == {} and row["queues"]["ocr"] == 40
+
+
+def test_intake_is_open_unless_every_pdf_lane_is_shut(tmp_path):
+    assert B.intake_is_open(str(tmp_path))  # no state: as before
+    (tmp_path / ".agent").mkdir()
+    st = tmp_path / ".agent" / "intake_state.json"
+    st.write_text(
+        json.dumps({"lanes": {"catalog": 0, "recover": 0, "discover": 0, "biblio": 0}})
+    )
+    assert not B.intake_is_open(str(tmp_path))
+    st.write_text(
+        json.dumps({"lanes": {"catalog": 0, "recover": 1, "discover": 0, "biblio": 0}})
+    )
+    assert B.intake_is_open(str(tmp_path))
+    st.write_text("{torn")
+    assert B.intake_is_open(str(tmp_path))
+
+
+@pytest.mark.asyncio
+async def test_measure_queues_counts_papers_owing_missed_windows():
+    from agent.actions.scholarly_actions import EXTRACTION_OWNED_FIELDS
+    from agent.effects.mock import MockEffects
+
+    def rec(key, outcomes):
+        return {"paper_key": key, "title": key, "review_status": "accepted", "pack_status": "packed",
+                "extraction_status": "extracted", "md_path": f"databank/markdown/{key}.md",
+                "pack_quality": {"window_outcomes": outcomes}}  # fmt: skip
+
+    recs = [rec("a", [{"window": 1, "passed": False}, {"window": 2, "passed": False}, {"window": 3, "passed": True}]),
+            rec("b", [{"window": 1, "passed": True}])]  # fmt: skip
+    pap = [
+        {
+            k: v
+            for k, v in r.items()
+            if k not in EXTRACTION_OWNED_FIELDS or k == "paper_key"
+        }
+        for r in recs
+    ]
+    ext = [
+        {k: v for k, v in r.items() if k in EXTRACTION_OWNED_FIELDS or k == "paper_key"}
+        for r in recs
+    ]
+    fx = MockEffects(files={"databank/papers.jsonl": "\n".join(json.dumps(r) for r in pap) + "\n",
+                            "databank/extraction.jsonl": "\n".join(json.dumps(r) for r in ext) + "\n"})  # fmt: skip
+    q = await B.measure_queues(fx)
+    assert q["repairs"] == 1 and q["repair_windows"] == 2

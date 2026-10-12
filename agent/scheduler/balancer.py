@@ -59,7 +59,10 @@ BALANCER_LOG = ".agent/balancer.jsonl"
 BALANCER_STATE = ".agent/balancer_state.json"
 #: Which projection logic wrote a row: the ETA's trend compares like for like,
 #: so a change of estimator never reads as progress or slippage.
-ESTIMATOR = "2026-10-11 OCR in pages; review/pack stages, calibrated acceptance"
+ESTIMATOR = (
+    "2026-10-12 missed-window repairs; holds lift with intake closed "
+    "(2026-10-11 OCR in pages; review/pack stages, calibrated acceptance)"
+)
 
 #: The drains the balancer staffs, and the queues each serves. REVIEWS AND
 #: PACKS ARE TWO STAGES (operator, 2026-10-11): a paper's tables, translation
@@ -74,7 +77,11 @@ QUEUES_OF: dict[str, tuple[str, ...]] = {
     "table_triage": ("tables",),
     "translate": ("translate",),
     "curate": ("reviews", "packs"),
-    "repack": ("packs",),
+    # REPAIRS (2026-10-12): accepted papers whose booked pack still owes missed
+    # windows (curation_actions.missed_windows_owed). Only the repack drain
+    # repairs them, after the packs it may take. Uncounted, 331 windows in 183
+    # papers were invisible to the plan and the box was never sent to gemma.
+    "repack": ("packs", "repairs"),
     "ocr": ("ocr",),
 }
 #: Each drain's first queue (the single-queue view: min_batch, the rate table).
@@ -86,6 +93,7 @@ UNITS = {
     "translate": "source chars",
     "reviews": "papers",
     "packs": "papers",
+    "repairs": "papers",  # owing missed-window repairs (one repack round each)
     # PAGES, not papers (operator, 2026-10-11): the OCR queue's tail was 53
     # papers of 151-466 pages -- 12,244 pages, ~20 h of the box -- that the
     # paper count projected at ~2 h, and a 50-paper batch would have parked
@@ -110,6 +118,7 @@ PROFILES: dict[str, dict] = {
             "translate": "translate_chars",
             "reviews": "reviews",
             "packs": "packs",
+            "repairs": "repairs",
             "ocr": "ocr_pages",
         },
     },
@@ -121,6 +130,7 @@ PROFILES: dict[str, dict] = {
             "tables": "tables",
             "translate": "translate_chars",
             "packs": "packs",
+            "repairs": "repairs",  # a pack with missed windows is not ready
         },
     },
 }
@@ -413,6 +423,8 @@ async def measure_queues(effects) -> dict[str, float]:
             "translate_chars",
             "reviews",
             "packs",
+            "repairs",  # accepted papers owing missed-window repairs
+            "repair_windows",  # ...and the windows they owe (reported)
             "ocr_papers",  # papers: what OCR will bring downstream (future_inflow)
             "ocr_pages",  # pages: the OCR queue itself (UNITS)
             # INTAKE (2026-10-08): papers not yet reviewed, and what they hold
@@ -503,6 +515,10 @@ async def measure_queues(effects) -> dict[str, float]:
                 q["reviews"] += 1
         elif r.get("pack_status") == "needs_repack":
             q["packs"] += 1
+        owed_windows = ca.missed_windows_owed(r)
+        if owed_windows:
+            q["repairs"] += 1
+            q["repair_windows"] += len(owed_windows)
         if _extraction_pending(r):
             q["ocr_papers"] += 1
             q["ocr_pages"] += _pages_remaining(r, root) if root else 1
@@ -646,9 +662,37 @@ def chain_upstream(raw: dict, future: dict) -> dict[str, tuple[str, ...]]:
     return up
 
 
-def held_below_batch(cfg: dict, backlog: dict[str, float]) -> dict[str, float]:
+#: The intake lanes that bring new PDFs toward OCR (agent/intake_control.py).
+PDF_INTAKE_LANES = ("catalog", "recover", "discover", "biblio")
+
+
+def intake_is_open(root: str) -> bool:
+    """False only when the intake controller's last word shut every lane that
+    brings new PDFs (.agent/intake_state.json `lanes`); an unreadable or absent
+    state is OPEN -- the holds then behave as before."""
+    try:
+        with open(os.path.join(root, ".agent", "intake_state.json")) as fh:
+            lanes = (json.load(fh) or {}).get("lanes")
+    except (OSError, ValueError):
+        return True
+    if not isinstance(lanes, dict) or not lanes:
+        return True
+    return any(int(lanes.get(x) or 0) > 0 for x in PDF_INTAKE_LANES)
+
+
+def held_below_batch(
+    cfg: dict, backlog: dict[str, float], intake_open: bool = True
+) -> dict[str, float]:
     """Queues HELD this cycle: owed work under its drain's min_batch while
-    some other queue is owed ({queue: owed}). Pure."""
+    some other queue is owed ({queue: owed}). Pure.
+
+    A batch is worth waiting for only while it can still fill. With intake
+    CLOSED (no lane bringing new PDFs: intake_is_open) nothing more arrives,
+    so a hold would only push the work to the very end of the run behind
+    everything else -- 942 OCR pages sat under the 1,000-page batch on
+    2026-10-12 with every milestone met and every intake lane shut."""
+    if not intake_open:
+        return {}
     owed = {q: w for q, w in backlog.items() if w > 0}
     held = {}
     for drain, n in (cfg.get("min_batch") or {}).items():
@@ -799,6 +843,19 @@ def finish_hours(
     if queues.get("packs", 0) > 0 and queues.get("reviews", 0) > 0 and cap.get("packs"):
         both = (queues["reviews"] + queues["packs"]) / cap["packs"]
         out["packs"] = max(out["packs"], both)
+    # ...and a repack lane takes the packs it may FIRST, then repairs: the
+    # repairs wait for the repack lanes' share of the packs (cap[repairs] is
+    # the repack capacity alone: no other drain repairs).
+    if (
+        queues.get("repairs", 0) > 0
+        and queues.get("packs", 0) > 0
+        and cap.get("repairs")
+        and cap.get("packs")
+    ):
+        share = queues["packs"] * cap["repairs"] / cap["packs"]
+        out["repairs"] = max(
+            out["repairs"], (queues["repairs"] + share) / cap["repairs"]
+        )
     # A queue no lane of THIS plan serves, but a permitted model could after
     # a swap, finishes LATER -- after the served work, a swap, and its own
     # work at the best capacity on offer -- never "never": one OCR paper
@@ -1501,6 +1558,7 @@ def decide(
     burst: Optional[list] = None,
     intake: bool = True,
     loans=None,
+    intake_open: bool = True,
 ) -> dict:
     """One cycle's decision (pure): {decision, actions, current, best, ...}.
 
@@ -1516,7 +1574,7 @@ def decide(
     limits = cfg.get("limits") or {}
     backlog = profile_queues(raw_queues, cfg["profile"])
     future = future_inflow(raw_queues, cfg["profile"]) if intake else {}
-    held = held_below_batch(cfg, backlog)
+    held = held_below_batch(cfg, backlog, intake_open)
     backlog = {q: (0.0 if q in held else w) for q, w in backlog.items()}
     queues = {q: w + future.get(q, 0.0) for q, w in backlog.items()}
     items = chain_items(raw_queues) if intake else None
@@ -1928,6 +1986,7 @@ class Balancer:
             now=now,
             burst=burst,
             loans=self.loans,
+            intake_open=intake_is_open(self._root()),
         )
         row["at"] = now
         row["rates"] = {
