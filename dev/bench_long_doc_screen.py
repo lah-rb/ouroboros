@@ -36,7 +36,11 @@ import re
 import sys
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT_REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT_REPO)
+sys.path.insert(
+    1, os.path.join(ROOT_REPO, "llmvp")
+)  # the claude_cli provider (sonnet arm)
 
 from agent.effects.child import ChildEffects  # noqa: E402
 from agent.effects.local import LocalEffects  # noqa: E402
@@ -67,6 +71,11 @@ MAC_MODELS = {
     "packet_qnext": "qwen3-next-80b-a3-batched",
 }
 ARMS.update({arm: ("packet", f"screen_{arm}", m) for arm, m in MAC_MODELS.items()})
+# THE ESCALATED SCREEN (operator, 2026-10-12: "calling sonnet the same way we call it during escalation in
+# code core"): agent/actions/long_doc_screen.py's prompt (the charters' topic rules, KIND + RECORD) on the
+# boss-sonnet config's model, through the same claude_cli provider LLMVP routes boss-sonnet to (in-process
+# here: the LLMVP serving the mission predates the provider's path fix).
+ARMS["packet_sonnet"] = ("sonnet", "", "boss-sonnet")
 ROUTES = {
     "screen_qwen": {"endpoint": _BOX, "model": QWEN},
     **{
@@ -207,10 +216,52 @@ async def run(arm: str, concurrency: int) -> None:
         done = {json.loads(line)["key"] for line in open(out_path) if line.strip()}
     sem, lock = asyncio.Semaphore(concurrency), asyncio.Lock()
 
+    if kind == "sonnet":
+        import yaml
+
+        from agent.actions import long_doc_screen as lds
+        from agent.actions.charters import parse_charter_text
+        from inference.providers.claude_cli import ClaudeCliProvider  # noqa: E402
+
+        boss = yaml.safe_load(
+            open(os.path.join(ROOT_REPO, "llmvp/configs/boss/boss-sonnet.yaml"))
+        )
+        provider = ClaudeCliProvider(boss["model"], claude_bin=boss.get("claude_bin", "claude"),
+                                     timeout_s=float(boss.get("timeout_s", 240)))  # fmt: skip
+        charters = lds.charter_text(
+            parse_charter_text(open(f"{ROOT}/.agent/charters.yaml").read())
+        )
+
     async def one(item):
         async with sem:
             t0 = time.time()
-            if kind == "page1":
+            if kind == "sonnet":
+                prompt = lds.build_prompt(
+                    charters, item["packet"], item["pages"], item.get("title") or ""
+                )
+                err, text, usage = None, "", (0, 0)
+                for attempt in range(3):
+                    try:
+                        r = await provider.complete(prompt)
+                        text, usage, err = (
+                            r.text,
+                            (r.input_tokens, r.output_tokens),
+                            None,
+                        )
+                        break
+                    except (
+                        Exception
+                    ) as e:  # noqa: BLE001 -- a transport fault is retried, a limit is not
+                        err = str(e)[:300]
+                        if "limit" in err.lower():
+                            break
+                        await asyncio.sleep(10)
+                v = lds.parse_screen(text)
+                row = {"fit": v["fit"], "confidence": v["confidence"], "action": lds.action_of(v),
+                       "kind": v["kind"], "record": v["record"], "named_inside": v["record"],
+                       "language": v["language"], "reason": v["reason"], "error": err, "text": text[:600],
+                       "tokens": usage}  # fmt: skip
+            elif kind == "page1":
                 for attempt in range(
                     12
                 ):  # pool-full refusals are transient: wait, never score them
@@ -289,13 +340,24 @@ def report() -> None:
         rows = {r["key"]: r for r in (json.loads(x) for x in open(path) if x.strip())}
         if not rows:
             continue
+        # an arm that reports its ACTION (the escalated screen: only a high-confidence "no" removes)
+        # is scored on it; the others on FIT no
         removed = {
-            k for k, r in rows.items() if not r.get("error") and r.get("fit") == "no"
+            k
+            for k, r in rows.items()
+            if not r.get("error")
+            and (
+                r.get("action") == "off_topic"
+                if "action" in r
+                else r.get("fit") == "no"
+            )
         }
         flagged = {
             k
             for k, r in rows.items()
             if not r.get("error") and r.get("kind") == "collection"
+            # with a RECORD answer, a collection whose record IS the volume is an ordinary document
+            and r.get("record", "item") in ("item", "absent")
         }
         errs = sum(
             1 for r in rows.values() if r.get("error") or r.get("fit") == "unparsed"

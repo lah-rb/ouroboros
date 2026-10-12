@@ -759,6 +759,9 @@ EXTRACTION_OWNED_FIELDS = frozenset(
         # Which model gave the verdict (the single-page VL pass, 2026-10-04);
         # absent on the paddle -> muse lane's verdicts.
         "content_judge",
+        # The escalated LONG-document screen's verdict (long_doc_screen.screen_claimed, 2026-10-12): read
+        # off the PDF before OCR, so it is extraction-side like content_bin; its presence means "judged".
+        "long_screen",
         # Chunk-level re-translation (agent/translation_rebank.py,
         # 2026-10-04). `retranslate` is what makes the translate drain owe a
         # finished translation a patch; dropped on write it would never run.

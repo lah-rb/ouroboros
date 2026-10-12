@@ -1364,6 +1364,14 @@ async def action_ocr_drain_batch(step_input: StepInput) -> StepOutput:
         # extra and cannot leak a claim.
         triaged = await _triage_claimed(step_input, effects, databank, keys)
         keys = triaged["keep"]
+        # LONG documents (150+ pages) are escalated to the boss model before OCR: a high-confidence
+        # off-topic verdict, or a collection without the record's work, never spends the 15-50 minutes
+        # (agent/actions/long_doc_screen.py). Doubt keeps a paper; the counts ride with the triage's.
+        from agent.actions.long_doc_screen import screen_claimed
+
+        screened = await screen_claimed(effects, databank, keys, working_dir)
+        keys = screened["keep"]
+        triaged["counts"]["long_screen"] = screened["counts"]
         pages_before = {
             k: _pages_remaining(databank.get(k) or {}, working_dir) for k in keys
         }
