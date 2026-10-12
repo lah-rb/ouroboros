@@ -326,7 +326,19 @@ def stage1(args) -> None:
             mix.setdefault(src, {})[
                 "cap_tokens"
             ] = None  # replay is pre-budgeted by replay.py; cap per subset below if asked
-    train_idx = [i for i, d in enumerate(docs) if not d.get("val")]
+    # REPLAY POOL (2026-10-12, replay_control.py): general-text replay packed into its OWN shards, read by
+    # the trainer at a share it can raise live, instead of a fixed share inside the training blocks.
+    pool_idx = (
+        [
+            i
+            for i, d in enumerate(docs)
+            if d["source"].startswith("replay/") and not d.get("val")
+        ]
+        if args.replay_pool
+        else []
+    )
+    in_pool = set(pool_idx)
+    train_idx = [i for i, d in enumerate(docs) if not d.get("val") and i not in in_pool]
     val_by_source: dict[str, list[int]] = collections.defaultdict(list)
     for i, d in enumerate(docs):
         if d.get("val"):
@@ -345,7 +357,9 @@ def stage1(args) -> None:
     atomic_idx = [i for i in order if _atomic(docs[i])]
     for b in first_fit_bins([per_doc_tokens[i] for i in atomic_idx], args.seq):
         for j in b:
-            pk.add_document(docs[atomic_idx[j]]["doc_id"], per_doc[atomic_idx[j]], atomic=True)
+            pk.add_document(
+                docs[atomic_idx[j]]["doc_id"], per_doc[atomic_idx[j]], atomic=True
+            )
         pk.finish()
     for i in order:
         if not _atomic(docs[i]):
@@ -357,6 +371,19 @@ def stage1(args) -> None:
     ):
         os.remove(old)
     train_stats = write_shards(args.out, "train", pk, rng)
+    pool_stats = None
+    if pool_idx:
+        rng.shuffle(pool_idx)
+        pp = Packer(args.seq)
+        for i in pool_idx:
+            pp.add_document(docs[i]["doc_id"], per_doc[i], atomic=_atomic(docs[i]))
+        pp.finish()
+        pool_stats = write_shards(args.out, "pool-replay", pp, rng)
+        pool_stats["docs"] = len(pool_idx)
+        pool_stats["unique_tokens"] = sum(per_doc_tokens[i] for i in pool_idx)
+        pool_stats["sources"] = dict(
+            collections.Counter(docs[i]["source"] for i in pool_idx)
+        )
     val_stats = {}
     for src, idxs in sorted(val_by_source.items()):
         vp = Packer(args.seq)
@@ -383,9 +410,14 @@ def stage1(args) -> None:
         },
         "license_tokens": dict(lic),
         "weighted_tokens": weighted,
+        # replay outside the training blocks: the trainer interleaves it at a live share
+        "replay_pool": pool_stats,
         "built_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
     }
     json.dump(man, open(os.path.join(args.out, "manifest.json"), "w"), indent=1)
+    if pool_stats:
+        print(f"  replay pool: {pool_stats['blocks']} blocks = {pool_stats['tokens']:,} tokens from "
+              f"{pool_stats['docs']} docs (outside the training blocks)")  # fmt: skip
     print(
         f"[{time.time()-t0:4.0f}s] STAGE 1: {train_stats['blocks']} blocks = {train_stats['tokens']:,} tokens (pad {train_stats['pad_fraction']:.2%}, hard cuts {train_stats['hard_cuts']}); val {sum(v['blocks'] for v in val_stats.values())} blocks"
     )
@@ -507,6 +539,12 @@ def main() -> int:
     a.add_argument("--seq", type=int, default=SEQ)
     a.add_argument("--seed", type=int, default=20260824)
     a.add_argument("--limit", type=int, default=0)
+    a.add_argument(
+        "--replay-pool",
+        action="store_true",
+        help="pack replay/* documents into pool-replay-*.bin for train_full --replay-pool "
+        "(make the replay file larger than one run's draws: the pool is walked without repeats)",
+    )
     a.set_defaults(fn=stage1)
     b = sub.add_parser("stage2")
     b.add_argument("--shapes", required=True)

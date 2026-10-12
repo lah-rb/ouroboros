@@ -34,6 +34,11 @@ WHAT CHANGED FROM train_lora.py, and why (PROCEDURE.md §19):
   * Weight decay exempts embeddings (28 % of parameters), OLMo practice.
   * Per-source validation losses (papers, reference, replay, shapes): the
     replay loss is the forgetting instrument.
+  * THE REPLAY GUARD (--replay-guard act, replay_control.py, 2026-10-12): a
+    tripwire on the FORECAST end-of-run replay loss, answered by raising the
+    replay share live (a corpus packed with --replay-pool: replay interleaved
+    between domain blocks from its own pool, every domain block still once per
+    epoch), then by an LR cut. The run stops when the domain epochs are done.
   * No load_best_model_at_end: the stage endpoint is the artefact, saved in
     bf16 beside the resumable fp32 checkpoints.
 
@@ -69,6 +74,7 @@ from transformers import (  # noqa: E402
 
 from device_map import BIG, assert_two_gpus, build_device_map  # noqa: E402
 from packed_dataset import PackedDataset, collate, manifest  # noqa: E402
+import replay_control as RC  # noqa: E402
 
 # Layer-split path only. 4 was measured for the 3090 + 3060 (2026-09-07); on 2x 3090
 # the split point does not change speed (the cards run in turn: 14.93 / 14.95 / 14.97
@@ -123,6 +129,15 @@ class ParamGroupTrainer(Trainer):
 
     fsdp_autocast = False
 
+    def _get_train_sampler(self, train_dataset=None):
+        """A MixedDataset's position IS the training order (its domain epochs are
+        permuted inside it, and the replay schedule is keyed by step): read it in
+        order. Anything else keeps Trainer's sampler."""
+        ds = train_dataset if train_dataset is not None else self.train_dataset
+        if isinstance(ds, RC.MixedDataset):
+            return torch.utils.data.SequentialSampler(ds)
+        return super()._get_train_sampler(train_dataset)
+
     def compute_loss(self, model, inputs, *args, **kwargs):
         if self.fsdp_autocast:
             with torch.autocast("cuda", dtype=torch.bfloat16):
@@ -144,14 +159,22 @@ class ParamGroupTrainer(Trainer):
         half the time. Log keys are unchanged (eval_<set>_loss), so
         run_status.py and the queue scripts still read them."""
         if not self.fsdp_autocast:
-            return super().evaluate(eval_dataset=eval_dataset, ignore_keys=ignore_keys, metric_key_prefix=metric_key_prefix)
+            return super().evaluate(
+                eval_dataset=eval_dataset,
+                ignore_keys=ignore_keys,
+                metric_key_prefix=metric_key_prefix,
+            )
         from transformers.trainer_utils import speed_metrics
 
         ds = eval_dataset if eval_dataset is not None else self.eval_dataset
         if isinstance(ds, dict):
             metrics = {}
             for name, d in ds.items():
-                metrics.update(self.evaluate(eval_dataset=d, metric_key_prefix=f"{metric_key_prefix}_{name}"))
+                metrics.update(
+                    self.evaluate(
+                        eval_dataset=d, metric_key_prefix=f"{metric_key_prefix}_{name}"
+                    )
+                )
             return metrics
         if isinstance(ds, str):
             ds = self.eval_dataset[ds]
@@ -171,7 +194,9 @@ class ParamGroupTrainer(Trainer):
                         attention_mask=b["attention_mask"].to(dev),
                         labels=b["labels"].to(dev),
                     )
-                if i < n:  # the padding forward keeps the ranks in step; its loss is dropped
+                if (
+                    i < n
+                ):  # the padding forward keeps the ranks in step; its loss is dropped
                     local.append(float(out.loss))
         gathered = [None] * WORLD
         torch.distributed.all_gather_object(gathered, local)
@@ -181,9 +206,15 @@ class ParamGroupTrainer(Trainer):
         del out
         torch.cuda.empty_cache()  # hand the eval's logits buffers back before training resumes
         metrics = {f"{metric_key_prefix}_loss": sum(losses) / max(1, len(losses))}
-        metrics.update(speed_metrics(metric_key_prefix, start, num_samples=len(losses), num_steps=len(losses)))
+        metrics.update(
+            speed_metrics(
+                metric_key_prefix, start, num_samples=len(losses), num_steps=len(losses)
+            )
+        )
         self.log(metrics)
-        self.control = self.callback_handler.on_evaluate(self.args, self.state, self.control, metrics)
+        self.control = self.callback_handler.on_evaluate(
+            self.args, self.state, self.control, metrics
+        )
         return metrics
 
     def create_optimizer(self, model=None):
@@ -269,7 +300,11 @@ class Telemetry(TrainerCallback):
         self.history.append(row)
         # Under torchrun each rank reads ONLY its own card: touching the other one
         # opens a CUDA context there (~0.3 GB) inside a sharded run's thin margin.
-        devs = [torch.cuda.current_device()] if DISTRIBUTED else range(torch.cuda.device_count())
+        devs = (
+            [torch.cuda.current_device()]
+            if DISTRIBUTED
+            else range(torch.cuda.device_count())
+        )
         for d in devs:
             self.peak[f"cuda:{d}"] = max(
                 self.peak.get(f"cuda:{d}", 0),
@@ -277,9 +312,12 @@ class Telemetry(TrainerCallback):
             )
         if MEMDEBUG:
             d = torch.cuda.current_device()
-            print(f"[mem rank{RANK}] step {state.global_step}: now {torch.cuda.memory_allocated(d) / 2**30:.2f} GiB, "
-                  f"peak since last log {torch.cuda.max_memory_allocated(d) / 2**30:.2f} GiB, "
-                  f"reserved {torch.cuda.memory_reserved(d) / 2**30:.2f} GiB", flush=True)
+            print(
+                f"[mem rank{RANK}] step {state.global_step}: now {torch.cuda.memory_allocated(d) / 2**30:.2f} GiB, "
+                f"peak since last log {torch.cuda.max_memory_allocated(d) / 2**30:.2f} GiB, "
+                f"reserved {torch.cuda.memory_reserved(d) / 2**30:.2f} GiB",
+                flush=True,
+            )
             torch.cuda.reset_peak_memory_stats(d)
 
 
@@ -292,7 +330,9 @@ def load_model(init: str, small_layers: int):
             init, dtype=torch.float32, attn_implementation="sdpa"
         )
         model.config.use_cache = False
-        return model, {"fsdp": f"FSDP{FSDP_VERSION} full_shard over {WORLD} ranks, one shard per Olmo2DecoderLayer"}
+        return model, {
+            "fsdp": f"FSDP{FSDP_VERSION} full_shard over {WORLD} ranks, one shard per Olmo2DecoderLayer"
+        }
     dm = build_device_map(small_layers)
     model = AutoModelForCausalLM.from_pretrained(
         init, dtype=torch.float32, device_map=dm, attn_implementation="sdpa"
@@ -333,7 +373,9 @@ def evaluate_only(model, evals: dict, batch: int = 1) -> dict:
                         ),
                     ).logits
                 shift_logits = logits[:, :-1, :].float()
-                shift_labels = labels[:, 1:].to(shift_logits.device)  # lm_head may sit on either card
+                shift_labels = labels[:, 1:].to(
+                    shift_logits.device
+                )  # lm_head may sit on either card
                 loss = torch.nn.functional.cross_entropy(
                     shift_logits.reshape(-1, shift_logits.size(-1)),
                     shift_labels.reshape(-1),
@@ -395,6 +437,50 @@ def main() -> int:
         action="store_true",
         help="per-source val loss of --init on --corpus, then stop",
     )
+    # ── the replay guard (replay_control.py) ──
+    ap.add_argument(
+        "--replay-guard",
+        choices=("off", "observe", "act"),
+        default="off",
+        help="forecast tripwire on eval_replay_loss: observe logs its decisions, act takes them",
+    )
+    ap.add_argument(
+        "--replay-pool",
+        action="store_true",
+        help="the corpus carries pool-replay-*.bin (package.py --replay-pool): interleave "
+        "replay at a live share instead of the packed-in mix",
+    )
+    ap.add_argument(
+        "--replay-share",
+        type=float,
+        default=0.15,
+        help="starting replay share (with --replay-pool)",
+    )
+    ap.add_argument("--replay-max-share", type=float, default=0.50)
+    ap.add_argument("--replay-share-step", type=float, default=0.10)
+    ap.add_argument(
+        "--replay-threshold-nats",
+        type=float,
+        default=0.05,
+        help="allowed end-of-run rise over the step-0 replay loss (CMR's eps until measured)",
+    )
+    ap.add_argument(
+        "--replay-epoch-jump",
+        type=float,
+        default=0.015,
+        help="nats the next domain pass adds",
+    )
+    ap.add_argument(
+        "--replay-window", type=int, default=5, help="evals in the slope fit"
+    )
+    ap.add_argument("--replay-dwell", type=int, default=3, help="evals between actions")
+    ap.add_argument("--replay-lr-cut", type=float, default=0.5)
+    ap.add_argument("--replay-max-lr-cuts", type=int, default=1)
+    ap.add_argument(
+        "--replay-hard-stop",
+        action="store_true",
+        help="stop when over with every lever spent",
+    )
     ap.add_argument(
         "--save-final-fp32",
         action="store_true",
@@ -405,23 +491,33 @@ def main() -> int:
 
     assert_two_gpus()
     if DISTRIBUTED and args.eval_only:
-        raise SystemExit("--eval-only runs as one process: launch it with python, not torchrun")
+        raise SystemExit(
+            "--eval-only runs as one process: launch it with python, not torchrun"
+        )
     if DISTRIBUTED and args.accum % WORLD:
-        raise SystemExit(f"--accum {args.accum} (global blocks per step) must divide by the {WORLD} ranks")
+        raise SystemExit(
+            f"--accum {args.accum} (global blocks per step) must divide by the {WORLD} ranks"
+        )
     if DISTRIBUTED:
         local = int(os.environ.get("LOCAL_RANK", "0"))
         torch.cuda.set_device(local)
         # gloo beside NCCL: loading a sharded optimizer checkpoint on resume runs CPU
         # collectives, and accelerate alone opens an NCCL-only group ("No backend type
         # associated with device type cpu", 2026-09-28 smoke).
-        torch.distributed.init_process_group(backend="cpu:gloo,cuda:nccl", device_id=torch.device(f"cuda:{local}"))
+        torch.distributed.init_process_group(
+            backend="cpu:gloo,cuda:nccl", device_id=torch.device(f"cuda:{local}")
+        )
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
     man = manifest(args.corpus)
     seq = int(man["seq"])
     t_start = time.time()
 
-    how = f"ZeRO-3 (FSDP{FSDP_VERSION} full_shard) over {WORLD} ranks" if DISTRIBUTED else f"a layer split ({args.small_layers} layers on cuda:1)"
+    how = (
+        f"ZeRO-3 (FSDP{FSDP_VERSION} full_shard) over {WORLD} ranks"
+        if DISTRIBUTED
+        else f"a layer split ({args.small_layers} layers on cuda:1)"
+    )
     log(f"[{time.strftime('%H:%M:%S')}] loading {args.init} across 2 GPUs as {how}")
     model, dm = load_model(args.init, args.small_layers)
     evals = val_sets(args.corpus, seq)
@@ -451,10 +547,50 @@ def main() -> int:
             k: torch.utils.data.Subset(v, list(range(min(8, len(v)))))
             for k, v in evals.items()
         }
-    steps_per_epoch = max(1, len(train_ds) // args.accum)
-    total = 20 if args.smoke else int(steps_per_epoch * args.epochs)
+    if args.replay_guard != "off" and "replay" not in evals:
+        raise SystemExit(
+            "--replay-guard needs the corpus's val-replay set (the forgetting instrument)"
+        )
+    mixed = None
+    if args.replay_pool:
+        if args.stage == 2:
+            raise SystemExit(
+                "--replay-pool is for the constant-LR stages: a guard that adds steps would bend stage 2's decay"
+            )
+        pool = PackedDataset(args.corpus, prefix="pool-replay", seq=seq)
+        if args.smoke:
+            pool = torch.utils.data.Subset(pool, list(range(min(64, len(pool)))))
+        sched_path = os.path.join(args.out, RC.SCHEDULE_FILE)
+        os.makedirs(args.out, exist_ok=True)
+        schedule = RC.ReplaySchedule(sched_path, args.replay_share)
+        if (
+            not args.resume
+        ):  # a fresh run starts from its own share, whatever an old run left here
+            schedule.points = [(0, args.replay_share)]
+            if RANK == 0:
+                schedule.save()
+            if DISTRIBUTED:
+                torch.distributed.barrier()
+            schedule.refresh()
+        ceiling = RC.step_ceiling(len(train_ds), args.epochs, args.accum,
+                                  max(args.replay_share, args.replay_max_share if args.replay_guard == "act" else 0.0))  # fmt: skip
+        mixed = RC.MixedDataset(train_ds, pool, accum=args.accum, epochs=args.epochs, seed=20260824,
+                                schedule=schedule, positions=ceiling * args.accum)  # fmt: skip
+        nominal = RC.step_ceiling(
+            len(train_ds), args.epochs, args.accum, args.replay_share
+        )
+        log(f"  replay pool {len(pool):,} blocks; share {args.replay_share:.0%} -> {nominal} steps "
+            f"(ceiling {ceiling} at the max share; the run stops when the domain epochs are done)")  # fmt: skip
+        train_ds = mixed
+        steps_per_epoch = max(1, nominal // max(1, math.ceil(args.epochs)))
+        total = 20 if args.smoke else ceiling
+        nominal_total = nominal
+    else:
+        steps_per_epoch = max(1, len(train_ds) // args.accum)
+        total = 20 if args.smoke else int(steps_per_epoch * args.epochs)
+        nominal_total = total
     constant = args.stage in (0, 1)
-    warm = max(5, int(total * args.warmup_frac)) if constant else 20
+    warm = max(5, int(nominal_total * args.warmup_frac)) if constant else 20
     log(
         f"  blocks {len(train_ds):,} = {len(train_ds)*seq:,} tokens/epoch | {steps_per_epoch} steps/epoch x {args.epochs} = {total} steps | warmup {warm} | eval sets {list(evals)}"
     )
@@ -525,6 +661,20 @@ def main() -> int:
     cbs = [tel]
     if args.override_lr:
         cbs.append(OverrideLR(args.lr))
+    guard = None
+    if args.replay_guard != "off":
+        gcfg = RC.GuardConfig(
+            threshold_nats=args.replay_threshold_nats, epoch_jump_nats=args.replay_epoch_jump,
+            window=args.replay_window, dwell=args.replay_dwell, share_step=args.replay_share_step,
+            max_share=args.replay_max_share, lr_cut=args.replay_lr_cut, max_lr_cuts=args.replay_max_lr_cuts,
+            hard_stop=args.replay_hard_stop, grace_steps=warm, mode=args.replay_guard,
+        )  # fmt: skip
+        guard = RC.make_guard(args.out, gcfg, mixed, rank=RANK, world=WORLD)
+        cbs.append(guard)
+        log(f"  replay guard [{args.replay_guard}]: threshold +{gcfg.threshold_nats} nats over step 0, "
+            f"epoch step {gcfg.epoch_jump_nats}, share {args.replay_share:.0%}..{gcfg.max_share:.0%}")  # fmt: skip
+    if mixed is not None:
+        cbs.append(RC.make_domain_stop(mixed))
     trainer = ParamGroupTrainer(
         model=model,
         args=targs,
@@ -539,7 +689,9 @@ def main() -> int:
     try:  # a Trainer checkpoint dir (the §22a anneal's init) carries no tokenizer
         tokenizer = AutoTokenizer.from_pretrained(args.init)
     except (OSError, ValueError):
-        tokenizer = AutoTokenizer.from_pretrained(os.path.expanduser("~/models/OLMo-2-0425-1B"))
+        tokenizer = AutoTokenizer.from_pretrained(
+            os.path.expanduser("~/models/OLMo-2-0425-1B")
+        )
     fp32_dir = os.path.join(args.out, "final_fp32") if args.save_final_fp32 else ""
     final_dir = os.path.join(args.out, "final")
     if DISTRIBUTED:
@@ -549,9 +701,9 @@ def main() -> int:
         trainer.save_model(gathered)
         if RANK == 0:
             tokenizer.save_pretrained(gathered)
-            AutoModelForCausalLM.from_pretrained(gathered, dtype=torch.bfloat16).save_pretrained(
-                final_dir, safe_serialization=True
-            )
+            AutoModelForCausalLM.from_pretrained(
+                gathered, dtype=torch.bfloat16
+            ).save_pretrained(final_dir, safe_serialization=True)
             tokenizer.save_pretrained(final_dir)
             if not fp32_dir:
                 import shutil
@@ -594,6 +746,11 @@ def main() -> int:
             k: v for k, v in final_eval.items() if isinstance(v, (int, float))
         },
         "history": tel.history,
+        "replay_guard": (
+            {"actions": guard.state.actions, "share": guard.state.share, "lr_cuts": guard.state.lr_cuts,
+             "base": guard.state.base, "schedule": mixed.schedule.points if mixed else None}
+            if guard is not None else None
+        ),  # fmt: skip
         "git": _git(),
         "final_dir": final_dir,
         "final_fp32_dir": fp32_dir,
