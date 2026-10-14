@@ -1882,6 +1882,9 @@ def _effective_chars(text: str) -> int:
 # generated), the pack prompt with its key-registry block, and the tokenizer
 # margin the client cannot measure.
 _CURATE_TURN_OVERHEAD_TOKENS = 14_000
+#: Papers one selection may route away as over-seat before the round gives up
+#: (each costs a doc build and an engine token count).
+_CURATE_OVER_SEAT_TRIES = 3
 _CURATE_MIN_DOC_TOKENS = 4_000
 
 
@@ -2478,30 +2481,63 @@ async def select_curate_paper(
     ordered = sorted(
         sized, key=lambda t: ((0, rank[t[4]]) if t[4] in rank else (1, 0)) + t
     )
-    key = ""
-    for _, _, _, _, cand in ordered:
-        if cand not in _CURATE_CLAIMS:
-            _CURATE_CLAIMS.add(cand)
-            key = cand
-            break
-    if not key:
-        return "", ""
-    if key in pack_only:
-        return key, ""  # the drain reads an empty doc on an accepted paper as pack-only
-    try:
-        doc = await _build_doc_for(effects, key, budget_chars)
-    except BaseException:
-        release_curate_keys([key])  # a failed build must not pin the paper
-        raise
-    if _effective_chars(doc) > budget_chars:  # doc changed since caching
-        # (_CURATE_CLAIMS is a set: `.release` raised here and PINNED the
-        # paper for the process -- a crashed round, 2026-10-08)
-        release_curate_keys([key])
-        _CURATE_DOC_CACHE.pop(key, None)
-        await _cached_doc_sizes(effects, key, databank.get(key) or {})
-        return "", ""
-    _CURATE_STARVED.pop(key, None)
-    return key, doc
+    over_seat = 0
+    for _, _, _, _, key in ordered:
+        if key in _CURATE_CLAIMS:
+            continue
+        _CURATE_CLAIMS.add(key)
+        if key in pack_only:
+            return (
+                key,
+                "",
+            )  # the drain reads an empty doc on an accepted paper as pack-only
+        try:
+            doc = await _build_doc_for(effects, key, budget_chars)
+        except BaseException:
+            release_curate_keys([key])  # a failed build must not pin the paper
+            raise
+        if _effective_chars(doc) > budget_chars:  # doc changed since caching
+            # (_CURATE_CLAIMS is a set: `.release` raised here and PINNED the
+            # paper for the process -- a crashed round, 2026-10-08)
+            release_curate_keys([key])
+            _CURATE_DOC_CACHE.pop(key, None)
+            await _cached_doc_sizes(effects, key, databank.get(key) or {})
+            return "", ""
+        if _DOC_FORMS.get(key) == "full-over":
+            # The ENGINE counted every rung over this lane's budget although the
+            # char estimate passed (table-heavy text runs ~1.6 chars/token, not
+            # 3.3). Sent anyway, a doc over the seat was refused at admission,
+            # and one just under it was ADMITTED with its answer clamped -- the
+            # verdict truncated, the re-ask landed in a full session and the
+            # server windowed it (2026-10-14: 125k and 128k prompts against the
+            # 131k seat, twice in a day). Route it like a refusal; next paper.
+            release_curate_keys([key])
+            _CURATE_DOC_CACHE.pop(key, None)
+            try:
+                counts = await effects.token_count([doc])
+            except Exception:  # noqa: BLE001 -- the engine already said "over"
+                counts = []
+            # The engine's count, else "just over this lane's budget": never 0,
+            # which would read as "no seat anywhere" and park the paper.
+            need = (
+                int(counts[0])
+                if counts
+                else int(budget_chars / _CURATE_CHARS_PER_TOKEN) + 1
+            ) + _CURATE_TURN_OVERHEAD_TOKENS
+            await _route_over_seat(
+                effects,
+                key,
+                need,
+                f"deepest compression counts {need:,} tokens with the turn "
+                f"against this lane's {_lane_seat_tokens(effects):,}-token seat",
+            )
+            over_seat += 1
+            if over_seat >= _CURATE_OVER_SEAT_TRIES:
+                return "", ""
+            continue
+        _CURATE_STARVED.pop(key, None)
+        return key, doc
+    return "", ""
 
 
 def release_curate_keys(keys: list[str]) -> None:
@@ -2629,6 +2665,33 @@ def _larger_seat_for(effects, prompt_tokens: int) -> int:
     if largest <= _lane_seat_tokens(effects):
         return 0
     return largest if prompt_tokens + _CURATE_MIN_GEN_TOKENS <= largest else 0
+
+
+async def _route_over_seat(
+    effects, paper_key: str, prompt_tokens: int, reason: str
+) -> None:
+    """A doc THIS lane's seat cannot hold, by the engine's own count: leave it
+    for a lane whose seat does (curate_min_seat_tokens), else park it. One rule
+    for the engine's refusal and for the pre-send check in select_curate_paper."""
+    if _larger_seat_for(effects, prompt_tokens):
+        # "Needs more than THIS lane's seat": the pool is shared, so a prompt
+        # under the seat's nominal size can still be refused against it -- the
+        # mark must clear the refusing lane, not just the prompt.
+        await _book_curate_min_seat(
+            effects,
+            paper_key,
+            max(
+                prompt_tokens + _CURATE_MIN_GEN_TOKENS,
+                _lane_seat_tokens(effects) + 1,
+            ),
+            reason,
+        )
+        return
+    await _book_curate_oversize(
+        effects,
+        paper_key,
+        f"curation: over-seat ({reason[:160]}); review by hand",
+    )
 
 
 async def _book_curate_min_seat(
@@ -3628,26 +3691,8 @@ async def action_curate_drain_batch(step_input):
                     # engine measured, leave the paper for that lane; park
                     # only when no seat anywhere does.
                     need = _refusal_prompt_tokens(str(e))
-                    if _larger_seat_for(effects, need):
-                        # "Needs more than THIS lane's seat": the pool is
-                        # shared, so a prompt under the seat's nominal size
-                        # can still be refused against it — the mark must
-                        # clear the refusing lane, not just the prompt.
-                        await _book_curate_min_seat(
-                            effects,
-                            key,
-                            max(
-                                need + _CURATE_MIN_GEN_TOKENS,
-                                _lane_seat_tokens(effects) + 1,
-                            ),
-                            str(e),
-                        )
-                        continue
-                    await _book_curate_oversize(
-                        effects,
-                        key,
-                        "curation: engine refused the prompt as over-seat "
-                        f"({str(e)[:160]}); review by hand",
+                    await _route_over_seat(
+                        effects, key, need, f"engine refused the prompt: {e}"
                     )
                     continue
                 if _is_degenerate_fault(str(e)):

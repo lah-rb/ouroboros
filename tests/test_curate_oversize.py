@@ -444,3 +444,64 @@ async def test_the_engine_count_overrides_the_estimate_when_it_disagrees():
     fx.token_count = silent  # type: ignore[method-assign]
     await ca._build_doc_for(fx, "k", 40_000)
     assert ca._DOC_FORMS["k"] != "full-over"
+
+
+def _engine_counted(fx, dense_key_marker: str):
+    """token_count: one token per char for docs carrying the marker (table-heavy
+    text the 3.3 chars/token estimate under-counts), a quarter of that otherwise."""
+
+    async def count(texts, model=""):
+        return [len(t) if dense_key_marker in t else len(t) // 4 for t in texts]
+
+    fx.token_count = count  # type: ignore[method-assign]
+
+
+def _unique_prose(tag: str, n: int) -> str:
+    return " ".join(
+        f"{tag} sample {i} reads {i * 7} counts at {i % 97} K." for i in range(n)
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_doc_the_engine_counts_over_every_rung_is_never_sent():
+    """2026-10-14: the char estimate passed table-heavy docs the engine counted
+    at 125-177k tokens; over the 131k seat they were refused, just under it
+    they were ADMITTED with the answer clamped (truncated verdict, re-ask into a
+    full session, the server windowed it). Now selection routes such a paper
+    like a refusal -- min-seat mark when a bigger seat exists -- and takes the
+    next one in the same round."""
+    _clear_state()
+    dense, roomy = _unique_prose("DENSE", 700), _unique_prose("plain", 760)
+    assert (
+        len(dense) < len(roomy) <= 40_000
+    ), "the dense paper sorts first and both pass the estimate"
+    fx = MockEffects(
+        files=_bank_files(
+            [_rec("dense"), _rec("roomy")], {"dense": dense, "roomy": roomy}
+        )
+    )
+    fx._fleet_view = {"local_seat": 30_000, "catalog_curate_max": 262_144,  # type: ignore[attr-defined]
+                      "assigned_curate_seats": {"local": 30_000}}  # fmt: skip
+    _engine_counted(fx, "DENSE")
+    key, doc = await select_curate_paper(fx, await read_databank(fx), 40_000)
+    assert key == "roomy" and "plain sample" in doc
+    bank = await read_databank(fx)
+    assert int(bank["dense"].get("curate_min_seat_tokens") or 0) > 30_000
+    assert "dense" not in _CURATE_CLAIMS, "a routed paper is released"
+    release_curate_keys(["roomy"])
+
+
+@pytest.mark.asyncio
+async def test_with_no_bigger_seat_anywhere_the_over_seat_doc_is_parked():
+    _clear_state()
+    dense = _unique_prose("DENSE", 700)
+    fx = MockEffects(files=_bank_files([_rec("dense")], {"dense": dense}))
+    fx._fleet_view = {"local_seat": 30_000, "catalog_curate_max": 30_000,  # type: ignore[attr-defined]
+                      "assigned_curate_seats": {"local": 30_000}}  # fmt: skip
+    _engine_counted(fx, "DENSE")
+    assert await select_curate_paper(fx, await read_databank(fx), 40_000) == ("", "")
+    bank = await read_databank(fx)
+    assert bank["dense"]["extraction_status"] == "curate_oversize"
+    assert (
+        "deepest compression counts" in bank["dense"]["failure_reason"]
+    ), "parked by the ENGINE's count"
