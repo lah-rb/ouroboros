@@ -149,3 +149,29 @@ Revised VRAM budget for the two 3090s (48 GB): ~22 GB of non-expert weights (tok
 | 24 (batched prompts) | 33.2 GB | ~57 GB, does not fit |
 
 So `-ub 1` stays.
+
+## Step 3: MiMo-V2.6-Pro-RL streamed from one drive (2026-10-14 16:10–16:33 MDT)
+
+Model and setup:
+- ggml-org MXFP4 GGUF as published: 554 GB on the 4 TB SN850X, 1.02T total, 42B active, 384 experts top-8.
+- Merged PR build (`moe-stream-on-master`).
+- `llama-server -ngl 99 -sm layer -ts 1,1 -c 8192 -fa on -ub 1 --moe-stream-io-threads 4`, buffered reads.
+- One chat prompt (89 tokens), 256 greedy tokens.
+- Results in `mimo_20261014_161025/` (`summary.json`, server logs).
+
+| slots per layer | load | prompt tok/s | generation tok/s | VRAM per GPU (MiB) |
+|---|---|---|---|---|
+| 8 | 10 s | 0.78 | 0.76 | 16,312 / 16,686 |
+| 12 | 15 s | 0.78 | 0.80 | 18,990 / 19,288 |
+| 16 | 10 s | 0.85 | 0.84 | 21,666 / 21,887 |
+
+Findings:
+- **A 1T MoE runs on this machine:** ~0.8 tokens/s for both prompt and generation, on one drive. The estimate was ~1.
+- **It loads in 10–15 s.** Only the 22 GB of non-expert weights load up front; experts stream in on demand.
+- **Cache size barely matters.** Going from 8 to 16 slots per layer gains about 10 %. Even 16 slots is 4 % of a layer's 384 experts, so hits come only from token-to-token reuse.
+- **16 slots fit**, with ~2 GB to spare on each 3090.
+- **Every token needs about 8 × 69 × 20 MB ≈ 11 GB of experts.** At 0.8 tok/s with no cache hits that would be ~8.8 GB/s, more than one drive's 6.9 GB/s. So the page cache (RAM) and the GPU slots must be serving part of it.
+- **Whether the drive is the limit was not measured.** The PR's hit-rate stats did not print at the default log level, and disk reads were not counted. That is the next measurement, and it decides whether RAID0 is worth it.
+- **Answer quality:** with temperature 0, the 256 tokens were all reasoning, and correct: ν1 1086 (A1g), ν4 712 (Eg), 282/155 lattice modes (Eg), ν2 IR-only near 875. The model had not reached its final answer.
+
+Not pursued with `-ub 1`: speculative decoding with the shipped DFlash/MTP drafters. It verifies several tokens per pass, which needs batches, which needs at least 24 slots per layer (~33 GB), and that does not fit.

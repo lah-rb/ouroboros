@@ -1,0 +1,62 @@
+[
+ {
+  "slots": 12,
+  "io_threads": 4,
+  "ctx": 8192,
+  "load_s": 15,
+  "vram_mib_loaded": [
+   18968,
+   19268
+  ],
+  "prompt_n": 89,
+  "prompt_tps": 0.783,
+  "gen_n": 256,
+  "gen_tps": 0.798,
+  "reasoning": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, \u03bd2 (out-of-plane bend) at 714? No \u2014 calcite: \u03bd1 = 1086, \u03bd2 (out-of-plane bend) = 712? Let me recall properly.\n\nCalcite Raman: 1086 (\u03bd1, symmetric C\u2013O stretch, A1g), 712 (\u03bd4, in-plane O\u2013C\u2013O bending, Eg), 282 (lattice mode, Ca\u2013CO3 translation/libration, Eg), 155 (lattice mode, Eg). Also \u03bd2 (out-of-plane bend) at ~711? Actually \u03bd2 is IR-active only (A2u) in calcite \u2014 around 875 cm\u207b\u00b9 in IR. And \u03bd3 asymmetric",
+  "text": "",
+  "vram_mib_after": [
+   18990,
+   19288
+  ]
+ },
+ {
+  "slots": 16,
+  "io_threads": 4,
+  "ctx": 8192,
+  "load_s": 10,
+  "vram_mib_loaded": [
+   21644,
+   21868
+  ],
+  "prompt_n": 89,
+  "prompt_tps": 0.853,
+  "gen_n": 256,
+  "gen_tps": 0.84,
+  "reasoning": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, \u03bd2 (out-of-plane bend) at 714? No \u2014 calcite: \u03bd1 = 1086, \u03bd2 (out-of-plane bend) = 712? Let me recall properly.\n\nCalcite Raman: 1086 (\u03bd1, symmetric C\u2013O stretch, A1g), 712 (\u03bd4, in-plane O\u2013C\u2013O bending, Eg), 282 (lattice mode, Ca\u2013CO3 translation/libration, Eg), 155 (lattice mode, Eg). Also \u03bd2 (out-of-plane bend) at ~711? Actually \u03bd2 is IR-active only (A2u) in calcite \u2014 around 875 cm\u207b\u00b9 in IR. And \u03bd3 asymmetric",
+  "text": "",
+  "vram_mib_after": [
+   21666,
+   21887
+  ]
+ },
+ {
+  "slots": 8,
+  "io_threads": 4,
+  "ctx": 8192,
+  "load_s": 10,
+  "vram_mib_loaded": [
+   16290,
+   16665
+  ],
+  "prompt_n": 89,
+  "prompt_tps": 0.78,
+  "gen_n": 256,
+  "gen_tps": 0.76,
+  "reasoning": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, \u03bd2 (out-of-plane bend) at 714? No \u2014 calcite: \u03bd1 = 1086, \u03bd2 (out-of-plane bend) = 712? Let me recall properly.\n\nCalcite Raman: 1086 (\u03bd1, symmetric C\u2013O stretch, A1g), 712 (\u03bd4, in-plane O\u2013C\u2013O bending, Eg), 282 (lattice mode, Ca\u2013CO3 translation/libration, Eg), 155 (lattice mode, Eg). Also \u03bd2 (out-of-plane bend) at ~711? Actually \u03bd2 is IR-active only (A2u) in calcite \u2014 around 875 cm\u207b\u00b9 in IR. And \u03bd3 asymmetric",
+  "text": "",
+  "vram_mib_after": [
+   16312,
+   16686
+  ]
+ }
+]
