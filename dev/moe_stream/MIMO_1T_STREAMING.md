@@ -103,9 +103,43 @@ llama-server -m MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf -ngl 99 -sm layer -ts
 
 ## What limits the speed
 
-*Pending: `measure_mimo.py` adds drive and page-cache counters and the PR's hit/stall statistics. This section is filled in from that run.*
+Measured with `measure_mimo.py` (run `mimo_measure_20261014_170009`):
+- 16 slots, 4 I/O threads, `-ub 1`, one chat turn: 89 prompt tokens plus 1,023 generated.
+- `llama-completion` at `-lv 4`, which prints the PR's stream statistics at exit.
+- Sampled once a second: `/proc/diskstats`, `/proc/<pid>/io`, `/proc/meminfo` and `nvidia-smi dmon`.
 
-Each token needs about 8 × 69 × 20 MB ≈ 11 GB of expert weights. At 0.8 tok/s with no cache hits that would be ~8.8 GB/s, more than one drive's 6.9 GB/s. So the GPU slots and the page cache must be serving part of it.
+| measure | value |
+|---|---|
+| speed | prompt 0.79 tok/s, generation 0.76 tok/s; 1,473 s wall |
+| expert lookups | 613,120: 36.4 % slot hits, 389,871 misses (22,604 of them cold) |
+| **load stall** | **1,415 s of the 1,473 s wall (96 %)**; 18.5 ms per layer per token |
+| expert bytes uploaded | 7.84 TB = 389,871 misses × 20 MB, about 7 GB per token |
+| ...read from the drive | 4.83 TB (62 %) |
+| ...served by the page cache | 3.0 TB (38 %); the page cache held 106–124 GB, about a fifth of the experts |
+| model drive (SN850X, 6.9 GB/s ceiling) | median 3.36 GB/s, p90 3.65, max 5.19, never saturated |
+| host-to-GPU (PCIe 4.0 x8 per card) | mean 6.2 GB/s for both cards together; bursts to 12.5 GB/s per card. Layer split means the cards take turns. |
+
+Reading it:
+- **The GPUs spend 96 % of the run waiting on expert loads.** Per layer per token that is ~5.1 misses × 20 MB ≈ 102 MB: about 63 MB from the drive and 39 MB from RAM, then uploaded to the card.
+- **The drive is not the bottleneck on its own.** It averages half its ceiling, because each layer's loads wait on the router before them and the upload after them, and the drive idles in between. The moving parts per layer:
+  - the drive read: ~9 ms at 6.9 GB/s;
+  - the RAM copies: a few ms;
+  - the upload: ~8.5 ms at the 12 GB/s burst rate.
+  
+  These run at least partly one after another, which adds up to the observed 18.5 ms.
+- **Projections** (estimates, not measured):
+  - RAID0 halves the drive term, roughly 18.5 → 14 ms, so ~1.0 tok/s, about +30 %.
+  - More I/O threads (8 rather than 4) let all ~5 misses of a layer load at once. That costs nothing to try.
+  - The hard ceiling on this rig: even with an infinitely fast drive, ~7 GB per token has to cross a PCIe 4.0 x8 link at ~12 GB/s, one card at a time. That is ~0.6 s per token, **about 1.5–1.7 tok/s**, unless the hit rate rises.
+- **The hit rate is capped by VRAM.** 16 slots is 4 % of a layer's experts. The page cache, holding a fifth of the experts, served 38 % of the misses, so expert popularity is skewed.
+
+Answer length (decisive for usefulness): at temperature 0 the 1,023 tokens were **all reasoning**. The model had not reached its final answer after ~22 minutes. The reasoning was strong:
+- calcite: ν1 1086 (A1g), ν4 712 (Eg), 282/155 lattice modes (Eg), ν2 IR-only near 875, ν3 near 1430;
+- aragonite: ν4 split into a 705/701 doublet by factor-group splitting (Z = 4, Pmcn);
+- aragonite lattice modes near 206/155 against calcite's 282/155;
+- densities 2.93 against 2.71 g/cm³, uniaxial against biaxial optics, and aragonite inverting to calcite near 400 °C.
+
+A complete answer from this reasoning model is more than 1,000 tokens, so **more than 20 minutes per question** at today's speed.
 
 ## Next: is it useful?
 

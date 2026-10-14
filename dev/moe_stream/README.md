@@ -175,3 +175,20 @@ Findings:
 - **Answer quality:** with temperature 0, the 256 tokens were all reasoning, and correct: ν1 1086 (A1g), ν4 712 (Eg), 282/155 lattice modes (Eg), ν2 IR-only near 875. The model had not reached its final answer.
 
 Not pursued with `-ub 1`: speculative decoding with the shipped DFlash/MTP drafters. It verifies several tokens per pass, which needs batches, which needs at least 24 slots per layer (~33 GB), and that does not fit.
+
+## Step 4: where the time goes (2026-10-14 17:00–17:25 MDT)
+
+`measure_mimo.py`, 16 slots, 4 I/O threads, 1,023 generated tokens. Full table and reading in `MIMO_1T_STREAMING.md`. Results in `mimo_measure_20261014_170009/`.
+
+| measure | value |
+|---|---|
+| load stall | 96 % of wall time; 18.5 ms per layer per token |
+| slot hit rate | 36.4 % |
+| expert bytes uploaded | 7.84 TB, ~7 GB per token: 62 % from the drive, 38 % from the page cache |
+| drive | median 3.36 GB/s against a 6.9 GB/s ceiling; never saturated |
+| host-to-GPU | 6.2 GB/s mean; bursts to 12.5 GB/s per card |
+
+- The run is latency-bound per layer (router → loads → upload → compute), not drive-bandwidth-bound.
+- RAID0 is projected at about +30 %. More I/O threads is the free experiment.
+- The hard ceiling is ~1.5–1.7 tok/s, set by PCIe x8 uploads.
+- Still reasoning at 1,023 tokens: a full answer is more than 20 minutes.
