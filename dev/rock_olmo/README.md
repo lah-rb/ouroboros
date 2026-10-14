@@ -7,7 +7,8 @@ because nothing in the agent runtime imports it and its lifetime is the
 project's, not the framework's.
 
 Checkpoint names follow one registry scheme: see `MODELS.md`
-(`registry.py check | link | resolve | add`).
+(`registry.py check | link | resolve | add`). General-ability cost per
+checkpoint (the forgetting bench, grouped by lineage): `BENCH_FORGETTING.md`.
 
 ## Inputs
 
