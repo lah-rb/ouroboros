@@ -1059,3 +1059,15 @@ def test_the_stall_check_waits_for_a_full_window():
     _Sup.pool.act = {"translate": ("translate_drain", "local", 0, 100)}
     assert bal._spinning(1000.0 + 1200) == {}, "20 min is not a window"
     assert bal._spinning(1000.0 + B.STALL_WINDOW_S) == {("translate", "local"): (1, 1)}
+
+
+def test_a_lane_declining_against_work_it_cannot_take_yet_is_not_stalled():
+    """repack@box, 2026-10-14: 60 packs owed, every one waiting on translation
+    or table triage -- the lane's 'no repack owed' is the truth."""
+    f, raw = _lending_case()
+    waiting = dict(raw, packs=60, packs_ready=0, papers_all=raw["reviews"] + 60)
+    row = _decide(f, waiting, spinning={("repack", "box"): (1, 1)})
+    assert "repack@box" not in row["stalled"]
+    ready = dict(waiting, packs_ready=12)
+    row = _decide(f, ready, spinning={("repack", "box"): (1, 1)})
+    assert row["stalled"]["repack@box"]["owed"] == 12

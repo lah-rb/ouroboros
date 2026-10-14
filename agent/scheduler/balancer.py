@@ -459,6 +459,9 @@ async def measure_queues(effects) -> dict[str, float]:
             "translate_chars",
             "reviews",
             "packs",
+            # ...of which a pack lane can take NOW (not waiting on translation,
+            # figures or table triage) -- the stall check's notion of owed
+            "packs_ready",
             "repairs",  # accepted papers owing missed-window repairs
             "repair_windows",  # ...and the windows they owe (reported)
             "ocr_papers",  # papers: what OCR will bring downstream (future_inflow)
@@ -547,10 +550,12 @@ async def measure_queues(effects) -> dict[str, float]:
         if ca._curation_pending(r) or ca._pack_waiting(r):
             if accepted:
                 q["packs"] += 1
+                q["packs_ready"] += 0 if ca._pack_waiting(r) else 1
             else:
                 q["reviews"] += 1
         elif r.get("pack_status") == "needs_repack":
             q["packs"] += 1
+            q["packs_ready"] += 1
         owed_windows = ca.missed_windows_owed(r)
         if owed_windows:
             q["repairs"] += 1
@@ -1772,8 +1777,18 @@ def decide(
     # not stalled -- lend_idle_lanes already handles that.
     stalled: dict[tuple[str, str], int] = {}
     stall_note: dict[str, dict] = {}
+
+    def ready(q: str) -> float:
+        # Work a lane can take NOW. "packs" also counts accepted papers still
+        # waiting on translation / figures / table triage, which no pack lane
+        # may touch: a repack lane declining against those is correct, not
+        # stalled (repack@box, 2026-10-14, 60 "owed" and none ready).
+        w = float(backlog.get(q, 0.0))
+        r = raw_queues.get(f"{q}_ready")
+        return w if r is None else min(w, float(r))
+
     for k, (n_spin, n_obs) in (spinning or {}).items():
-        owed = sum(float(backlog.get(q, 0.0)) for q in QUEUES_OF.get(k[0], ()))
+        owed = sum(ready(q) for q in QUEUES_OF.get(k[0], ()))
         if n_spin <= 0 or owed <= 0:
             continue
         long_run = int(cur.get(k, 0) or 0)
