@@ -42,9 +42,7 @@ What this means:
   At h = 0.75 (the PR author's GLM-5.2 runs) that is a ~2 vs ~4 tokens/s ceiling from I/O alone, before compute.
 - **Space for RAID0.** md RAID0 accepts members of unequal size, but only the common size is striped. A ~600 GB model striped needs ~300 GB on each drive. The boot drive has ~128 GB free in `/home`. A 1 TB partition (`nvme1n1p3`) is not mounted in Linux and looks like a Windows install; using it is the operator's decision.
 
-Test files (64 GiB total) were left in place for re-runs:
-- `/mnt/rockolmo/moe_stream_bench/read_test.bin`
-- `~/moe_stream_bench/read_test.bin`
+The two 32 GiB test files were removed afterwards (operator, 2026-10-14). `diskbench.py prepare` recreates them in ~6 s per drive.
 
 ## Step 2a: PR #25294 on this machine, validated with OLMoE (2026-10-14)
 
