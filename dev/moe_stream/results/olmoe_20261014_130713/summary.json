@@ -1,0 +1,119 @@
+[
+ {
+  "arm": "baseline",
+  "args": [],
+  "text": "The Raman spectrum of calcite shows a strong symmetric stretching band of the carbonate ion near 1086 cm-1, lattice modes near 155 and 282 cm-1, and an in-plane bending mode near 712 cm-1. The presence of these bands indicates that calcite has a carbonate ion (CO3)2- structure, where the carbonate ion is bonded to two calcium ions (Ca2+) and one oxygen ion (O2-). The strong symmetric stretching band of the carbonate ion near 1086 cm-1 is indicative of the presence of a double bond between the carbon atom and the oxygen atom of the carbonate ion.",
+  "prompt_n": 677,
+  "prompt_tps": 17053.3,
+  "gen_tps": 517.2,
+  "matches_baseline": true,
+  "common_prefix_chars": 551
+ },
+ {
+  "arm": "stream_24s_io4",
+  "args": [
+   "--moe-stream-cache",
+   "24s",
+   "--moe-stream-io-threads",
+   "4"
+  ],
+  "text": "The Raman spectrum of calcite shows a strong symmetric stretching band of the carbonate ion near 1086 cm-1, lattice modes near 155 and 282 cm-1, and an in-plane bending mode near 712 cm-1. The presence of these bands indicates that calcite has a carbonate ion (CO3)2- structure, where the carbonate ion is bonded to two calcium ions (Ca2+) and one oxygen ion (O2-). The strong symmetric stretching band of the carbonate ion near 1086 cm-1 is indicative of the presence of a double bond between the carbon atom and the oxygen atom of the carbonate ion.",
+  "prompt_n": 677,
+  "prompt_tps": 1239.1,
+  "gen_tps": 60.1,
+  "matches_baseline": true,
+  "common_prefix_chars": 551
+ },
+ {
+  "arm": "stream_32s_io4",
+  "args": [
+   "--moe-stream-cache",
+   "32s",
+   "--moe-stream-io-threads",
+   "4"
+  ],
+  "text": "The Raman spectrum of calcite shows a strong symmetric stretching band of the carbonate ion near 1086 cm-1, lattice modes near 155 and 282 cm-1, and an in-plane bending mode near 712 cm-1. The presence of these bands indicates that calcite has a carbonate ion (CO3)2- structure, where the carbonate ion is bonded to two calcium ions (Ca2+) and one oxygen ion (O2-). The strong stretching band near 1086 cm-1 is due to the vibration of the carbonate ion, which is caused by the movement of the oxygen atoms relative to the calcium ions. The",
+  "prompt_n": 677,
+  "prompt_tps": 1443.5,
+  "gen_tps": 80.3,
+  "matches_baseline": false,
+  "common_prefix_chars": 378
+ },
+ {
+  "arm": "stream_64s_io4",
+  "args": [
+   "--moe-stream-cache",
+   "64s",
+   "--moe-stream-io-threads",
+   "4"
+  ],
+  "text": "The Raman spectrum of calcite shows a strong symmetric stretching band of the carbonate ion near 1086 cm-1, lattice modes near 155 and 282 cm-1, and an in-plane bending mode near 712 cm-1. The presence of these bands indicates that calcite has a carbonate ion (CO3)2- structure, where the carbonate ion is bonded to two calcium ions (Ca2+) and one oxygen ion (O2-). The strong symmetric stretching band of the carbonate ion near 1086 cm-1 is indicative of the presence of a double bond between the carbon atom and the oxygen atom of the carbonate ion.",
+  "prompt_n": 677,
+  "prompt_tps": 16962.3,
+  "gen_tps": 519.5,
+  "matches_baseline": true,
+  "common_prefix_chars": 551
+ },
+ {
+  "arm": "stream_24s_io1",
+  "args": [
+   "--moe-stream-cache",
+   "24s",
+   "--moe-stream-io-threads",
+   "1"
+  ],
+  "text": "The Raman spectrum of calcite shows a strong symmetric stretching band of the carbonate ion near 1086 cm-1, lattice modes near 155 and 282 cm-1, and an in-plane bending mode near 712 cm-1. The presence of these bands indicates that calcite has a carbonate ion (CO3)2- structure, where the carbonate ion is bonded to two calcium ions (Ca2+) and one oxygen ion (O2-). The strong symmetric stretching band of the carbonate ion near 1086 cm-1 is indicative of the presence of a double bond between the carbon atom and the oxygen atom of the carbonate ion.",
+  "prompt_n": 677,
+  "prompt_tps": 806.6,
+  "gen_tps": 44.1,
+  "matches_baseline": true,
+  "common_prefix_chars": 551
+ },
+ {
+  "arm": "stream_24s_io8",
+  "args": [
+   "--moe-stream-cache",
+   "24s",
+   "--moe-stream-io-threads",
+   "8"
+  ],
+  "text": "The Raman spectrum of calcite shows a strong symmetric stretching band of the carbonate ion near 1086 cm-1, lattice modes near 155 and 282 cm-1, and an in-plane bending mode near 712 cm-1. The presence of these bands indicates that calcite has a carbonate ion (CO3)2- structure, where the carbonate ion is bonded to two calcium ions (Ca2+) and one oxygen ion (O2-). The strong symmetric stretching band of the carbonate ion near 1086 cm-1 is indicative of the presence of a double bond between the carbon atom and the oxygen atom of the carbonate ion.",
+  "prompt_n": 677,
+  "prompt_tps": 1192.1,
+  "gen_tps": 59.9,
+  "matches_baseline": true,
+  "common_prefix_chars": 551
+ },
+ {
+  "arm": "stream_24s_direct",
+  "args": [
+   "--moe-stream-cache",
+   "24s",
+   "--moe-stream-io-threads",
+   "4",
+   "--moe-stream-direct"
+  ],
+  "text": "The Raman spectrum of calcite shows a strong symmetric stretching band of the carbonate ion near 1086 cm-1, lattice modes near 155 and 282 cm-1, and an in-plane bending mode near 712 cm-1. The presence of these bands indicates that calcite has a carbonate ion (CO3)2- structure, where the carbonate ion is bonded to two calcium ions (Ca2+) and one oxygen ion (O2-). The strong symmetric stretching band of the carbonate ion near 1086 cm-1 is indicative of the presence of a double bond between the carbon atom and the oxygen atom of the carbonate ion.",
+  "prompt_n": 677,
+  "prompt_tps": 836.4,
+  "gen_tps": 34.2,
+  "matches_baseline": true,
+  "common_prefix_chars": 551
+ },
+ {
+  "arm": "stream_cpu_moe",
+  "args": [
+   "--moe-stream-cache",
+   "24s",
+   "--moe-stream-io-threads",
+   "4",
+   "--cpu-moe"
+  ],
+  "text": "The Raman spectrum of calcite shows a strong symmetric stretching band of the carbonate ion near 1086 cm-1, lattice modes near 155 and 282 cm-1, and an in-plane bending mode near 712 cm-1. The presence of these bands indicates that calcite has a carbonate ion (CO3)2- structure, where the carbonate ion is bonded to two calcium ions (Ca2+) and one oxygen ion (O2-). The strong symmetric stretching band of the carbonate ion near 1086 cm-1 is indicative of the presence of a double bond between the carbon atom and the oxygen atom of the carbonate ion.",
+  "prompt_n": 677,
+  "prompt_tps": 1238.4,
+  "gen_tps": 60.3,
+  "matches_baseline": true,
+  "common_prefix_chars": 551
+ }
+]

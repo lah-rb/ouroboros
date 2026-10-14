@@ -1,0 +1,24 @@
+0.00.189.321 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.366.477 I srv          init: The UI is disabled
+0.00.366.479 I srv          init: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+0.00.367.749 I srv    load_model: loading model '/home/lah-rb/models/moe_stream/olmoe/olmoe-1b-7b-0924-instruct-q4_k_m.gguf'
+0.00.449.240 W llama_model_load: disabling mmap because MoE expert streaming is enabled
+0.00.500.011 W llama_moe_stream_resolve_slots: MoE expert cache of 64 slots covers all 64 experts -- streaming disabled, loading normally
+0.00.944.858 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 4096, kv_unified = 'false'
+0.00.946.284 I srv  llama_server: model loaded
+0.00.946.287 I srv  llama_server: listening on http://127.0.0.1:8091
+0.01.983.109 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = -1
+0.01.983.127 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.02.089.179 I slot print_timing: id  0 | task 0 | prompt eval time =      90.02 ms /   677 tokens (    0.13 ms per token,  7520.30 tokens per second)
+0.02.089.182 I slot print_timing: id  0 | task 0 |        eval time =      16.02 ms /     8 tokens (    2.00 ms per token,   499.53 tokens per second)
+0.02.089.182 I slot print_timing: id  0 | task 0 |       total time =     106.04 ms /   685 tokens
+0.02.089.184 I slot print_timing: id  0 | task 0 |    graphs reused =          6
+0.02.089.213 I slot      release: id  0 | task 0 | stop processing: n_tokens = 684, truncated = 0
+0.02.090.628 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, sim_best = 1.000 (> 0.100 thold), f_keep = 0.990
+0.02.090.641 I slot launch_slot_: id  0 | task 9 | processing task, is_child = 0
+0.02.376.936 I slot print_timing: id  0 | task 9 | prompt eval time =      39.91 ms /   677 tokens (    0.06 ms per token, 16962.32 tokens per second)
+0.02.376.938 I slot print_timing: id  0 | task 9 |        eval time =     246.38 ms /   128 tokens (    1.92 ms per token,   519.53 tokens per second)
+0.02.376.939 I slot print_timing: id  0 | task 9 |       total time =     286.29 ms /   805 tokens
+0.02.376.939 I slot print_timing: id  0 | task 9 |    graphs reused =        131
+0.02.376.960 I slot      release: id  0 | task 9 | stop processing: n_tokens = 804, truncated = 0
+0.02.377.350 I srv    operator(): operator(): cleaning up before exit...

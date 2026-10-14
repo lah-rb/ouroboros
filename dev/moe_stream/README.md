@@ -45,3 +45,53 @@ What this means:
 Test files (64 GiB total) were left in place for re-runs:
 - `/mnt/rockolmo/moe_stream_bench/read_test.bin`
 - `~/moe_stream_bench/read_test.bin`
+
+## Step 2a: PR #25294 on this machine, validated with OLMoE (2026-10-14)
+
+Setup:
+- **Build:** `~/build/moe_stream/llama.cpp` at the PR head (1248fd8, merged with master 2026-07-05). CUDA, sm_86. It is separate from the llama-cpp-python vendored tree.
+- **Model:** OLMoE-1B-7B Q4_K_M (64 experts, 8 used per token), the PR author's own validation model.
+- **Run:** `llama-server -ngl 99 -sm layer` across both 3090s. A 512-token prompt, then 128 greedy tokens.
+- **Code and data:** `validate_olmoe.py`; per-arm server logs and `summary.json` in `results/olmoe_20261014_130713/`.
+
+| arm | prompt t/s | gen t/s | same text as baseline |
+|---|---|---|---|
+| baseline (no streaming) | 17,053 | 517 | — |
+| stream, 24 slots, 4 I/O threads | 1,239 | 60.1 | yes |
+| stream, 32 slots, 4 I/O threads | 1,444 | 80.3 | **no** (diverges at char 378 of 551) |
+| stream, 64 slots (= every expert) | 16,962 | 519.5 | yes |
+| stream, 24 slots, 1 I/O thread | 807 | 44.1 | yes |
+| stream, 24 slots, 8 I/O threads | 1,192 | 59.9 | yes |
+| stream, 24 slots, `--moe-stream-direct` | 836 | 34.2 | yes |
+| stream, 24 slots, plus `--cpu-moe` | 1,238 | 60.3 | yes, and identical to 24 slots |
+
+The 4 GB file sat in the page cache, so these rows measure the cost of the streaming machinery, not the disk.
+
+Findings:
+- **It works on CUDA with layer split over two GPUs.** With every expert cached it runs at full speed.
+- **It is not bit-exact in every configuration.** The 32-slot arm diverged; the PR thread reports the same on long generations.
+- **I/O threads:** 1 → 4 is worth +36 % in generation; 8 adds nothing.
+- **O_DIRECT is slower than buffered reads** (34 vs 60 tok/s). Buffered reads let RAM act as a second cache tier, which agrees with the thread.
+- **The expert cache always lives on the GPU.** `--cpu-moe` is overridden, so a cache in RAM is not an option in this PR.
+- **The slot minimum depends on the batch** (`llama-graph.cpp`). A ubatch touching more experts than the cache holds runs in waves, and waves need at least 3 × n_expert_used slots. With `-ub 1` (one token per pass) n_expert_used slots suffice, but then prompts are also processed one token at a time.
+
+### What that means for MiMo-V2.6-Pro (ggml-org MXFP4 GGUF, 554 GB)
+
+Shapes come from the conversion log: 70 layers (1 dense + 69 MoE), hidden size 6144, 384 experts with top-8, expert FFN 2048, 128 q heads / 8 kv heads.
+
+Weights:
+- **Non-expert tensors are all BF16.** That is ~21.1B parameters, about 42 GB: attention 18.7B, embeddings 1.9B, dense layer 0.3B.
+- **One expert slot is ~20 MB** (3 × 6144 × 2048 at MXFP4).
+
+Expert cache at each slot count (slots per layer × 69 layers):
+
+| slots per layer | cache |
+|---|---|
+| 8 (`-ub 1` only) | ~11 GB |
+| 12 | ~17 GB |
+| 24 (batched prompts) | ~33 GB |
+
+VRAM against the 48 GB of the two 3090s:
+- **As published (BF16 non-experts):** does not fit at any slot count. 42 GB + ≥ 11 GB is over 48 GB.
+- **Non-experts requantized to Q8_0 (~22 GB):** fits with `-ub 1` and 8–12 slots. Generation and prompt processing would both be roughly ~1 token/s (an estimate).
+- **Non-experts at Q4_K (~11 GB):** 24 slots and batched prompts come to about 48 GB. Too tight.
