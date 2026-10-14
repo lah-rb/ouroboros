@@ -744,6 +744,15 @@ class WorkerPool:
         if len(self._work_samples) > 5000:
             del self._work_samples[:1000]
 
+    def lane_activity(self) -> Dict[str, tuple]:
+        """{lane: (flow, host, units_done, units_idle)} for the running lanes --
+        the balancer's stall check reads the change between two of these."""
+        return {
+            ln.name: (ln.flow, ln.host, st.units_done, st.units_idle)
+            for ln in self.lanes
+            if (st := self.state.get(ln.name)) is not None
+        }
+
     def take_work_samples(self) -> List[WorkSample]:
         out, self._work_samples = self._work_samples, []
         return out

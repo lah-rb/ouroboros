@@ -169,6 +169,42 @@ PRIORS: dict[tuple[str, str], float] = {
 PRIOR_HOURS = 0.5
 HALF_LIFE_H = 4.0
 
+#: STALL CHECK (operator, 2026-10-14). A lane that spent the last STALL_WINDOW_S
+#: declining -- at least STALL_MIN_DECLINES declined rounds and not one round of
+#: work -- while its drain's queue says work is owed is SPINNING. The rate book
+#: cannot see it (it learns only from rounds that did work), so the projection
+#: kept crediting those lanes in full: overnight 2026-10-13/14 the translate
+#: lanes declined 5,348 rounds against 23 working ones behind one unreadable
+#: paper while the balancer projected translation at full speed. Spinning lanes
+#: are lent to work that moves (the drain keeps one, to show when it clears).
+STALL_WINDOW_S = 3600.0
+STALL_MIN_DECLINES = 6
+
+
+def spinning_lanes(
+    old: dict, new: dict, drain_of: dict[str, str]
+) -> dict[tuple[str, str], tuple[int, int]]:
+    """{(drain, host): (lanes spinning, lanes observed)} between two pool
+    activity snapshots ({lane: (flow, host, units_done, units_idle)}). A lane
+    counts only when it ran the same flow on the same host in both; a lane in
+    one long unit (no idle rounds) is working, not spinning. Pure."""
+    out: dict[tuple[str, str], list[int]] = {}
+    for name, now in new.items():
+        then = old.get(name)
+        if then is None or tuple(then[:2]) != tuple(now[:2]):
+            continue
+        drain = drain_of.get(now[0])
+        if drain not in QUEUE_OF:
+            continue
+        done = int(now[2]) - int(then[2])
+        idle = int(now[3]) - int(then[3])
+        row = out.setdefault((drain, str(now[1])), [0, 0])
+        row[1] += 1
+        if done <= 0 and idle >= STALL_MIN_DECLINES:
+            row[0] += 1
+    return {k: (v[0], v[1]) for k, v in out.items()}
+
+
 DEFAULTS = {
     "enabled": False,
     "profile": "finish_all",
@@ -1286,12 +1322,17 @@ def lend_idle_lanes(
     backlog: dict[str, float],
     horizon_h: float,
     frozen: set = frozenset(),
+    stalled: Optional[dict] = None,
 ) -> tuple[dict, list[Loan]]:
     """Lend lanes the backlog cannot keep busy for `horizon_h` to drains on
     the same host and seat pool with more work NOW than their lanes finish
     in that time. Every drain the plan staffs keeps at least one lane (for
     arrivals); `frozen` pairs (inside the dwell) neither lend nor borrow.
+    `stalled` ({(drain, host): lanes to lend}, see STALL_WINDOW_S) adds the
+    spinning lanes to a pair's surplus, and a stalled pair never borrows --
+    its queue LOOKS needy, which is exactly what its lanes failed to work.
     Pure: (lanes after the loans, the loans)."""
+    stalled = dict(stalled or {})
     by_key = {(o.drain, o.host): o for o in opts}
     out = dict(lanes)
 
@@ -1319,6 +1360,9 @@ def lend_idle_lanes(
                 else:
                     kept += 1
                     done += by_key[k].rate * horizon_h
+    for k, n in stalled.items():
+        if n > 0 and lanes.get(k, 0) > 0:
+            surplus[k] = max(surplus.get(k, 0), min(int(n), lanes[k] - 1))
     loans: dict[tuple, int] = {}
     # slowest lenders first: the fastest lanes stay on their own queue
     for k in sorted(surplus, key=lambda k: by_key[k].rate):
@@ -1333,9 +1377,17 @@ def lend_idle_lanes(
                 and o.group == lender.group
                 and o.drain != lender.drain
                 and (o.drain, o.host) not in frozen
+                and (o.drain, o.host) not in stalled
                 and out.get((o.drain, o.host), 0) < o.cap
                 and o.rate > 0
-                and work(o.drain) > capacity(o.drain) * horizon_h
+                # A spinning lender's lanes go wherever ANY work is owed: some
+                # work beats none (operator, 2026-10-14). Idle surplus keeps
+                # the stricter bar, so a loan always pays for its churn.
+                and (
+                    work(o.drain) > 0
+                    if k in stalled
+                    else work(o.drain) > capacity(o.drain) * horizon_h
+                )
             ]
             if not cands:
                 break
@@ -1559,8 +1611,14 @@ def decide(
     intake: bool = True,
     loans=None,
     intake_open: bool = True,
+    spinning: Optional[dict] = None,
 ) -> dict:
     """One cycle's decision (pure): {decision, actions, current, best, ...}.
+
+    STALLS (2026-10-14): `spinning` ({(drain, host): (spinning, observed)},
+    spinning_lanes over STALL_WINDOW_S) marks pairs whose lanes declined the
+    whole window while their queue is owed; their lanes are lent to work that
+    moves (all but one when every observed lane spun) and the row says so.
 
     INTAKE (2026-10-08): the plan works on the TOTAL work -- the backlog plus
     what papers not yet reviewed will bring (future_inflow) -- in stage order
@@ -1708,6 +1766,22 @@ def decide(
                 f"{base_bms:.1f} h -> {pbms:.1f} h, total {cur_ms:.1f} h -> "
                 f"{best.makespan_h:.1f} h"
             )
+    # Pairs whose lanes spun the window through while their drain is owed
+    # work. Every observed lane spinning = the whole pair is stalled (lend
+    # all but one); some = lend those. A queue with nothing owed is idle,
+    # not stalled -- lend_idle_lanes already handles that.
+    stalled: dict[tuple[str, str], int] = {}
+    stall_note: dict[str, dict] = {}
+    for k, (n_spin, n_obs) in (spinning or {}).items():
+        owed = sum(float(backlog.get(q, 0.0)) for q in QUEUES_OF.get(k[0], ()))
+        if n_spin <= 0 or owed <= 0:
+            continue
+        long_run = int(cur.get(k, 0) or 0)
+        n = long_run - 1 if n_spin >= n_obs else min(n_spin, long_run - 1)
+        stalled[k] = max(0, n)
+        stall_note[f"{k[0]}@{k[1]}"] = {
+            "spinning": n_spin, "observed": n_obs, "lanes": long_run, "owed": owed
+        }  # fmt: skip
     lend_on = bool(cfg.get("lend", True)) and intake
     horizon_h = float(cfg.get("lend_horizon_s", cfg["dwell_s"])) / 3600.0
 
@@ -1717,7 +1791,9 @@ def decide(
         lanes = apply_loans(long_run, keep)
         if not lend_on:
             return lanes, keep
-        lanes, fresh = lend_idle_lanes(lanes, popts, backlog, horizon_h, frozen)
+        lanes, fresh = lend_idle_lanes(
+            lanes, popts, backlog, horizon_h, frozen, stalled=stalled
+        )
         return lanes, keep + fresh
 
     if why.startswith("act"):
@@ -1734,6 +1810,23 @@ def decide(
         why = "act: " + _loan_change(prior, loans_now, backlog)
     elif why.startswith("act") and not acts:
         why = "hold: nothing to change (" + why[5:] + ")"
+    if stall_note:
+        lent = {
+            f"{x.lender[0]}@{x.lender[1]}": x.n
+            for x in loans_now
+            if x.lender in stalled
+        }
+        for k, v in stall_note.items():
+            v["lent"] = lent.get(k, 0)
+        why += (
+            " [stalled: "
+            + ", ".join(
+                f"{k} {v['spinning']}/{v['observed']} lanes declining with "
+                f"{v['owed']:g} owed, {v['lent']} lent"
+                for k, v in sorted(stall_note.items())
+            )
+            + "]"
+        )
     if held:
         batch = {QUEUE_OF[d]: n for d, n in (cfg.get("min_batch") or {}).items()}
         why += (
@@ -1776,6 +1869,7 @@ def decide(
         "loans": loans_state(loans_now),
         "held": sorted(f"{d}@{h}" for d, h in frozen),
         "unservable": unservable,
+        "stalled": stall_note,
         "idle_hosts": sorted(idle),
         "candidates": [
             {
@@ -1851,6 +1945,8 @@ class Balancer:
         self._last_save = 0.0
         self._last_raw: dict = {}  # the previous cycle's queues (bursts)
         self.loans: list[dict] = []  # lanes lent to work owed now (decide)
+        # pool activity snapshots for the stall check: [(at, lane_activity())]
+        self._activity: list[tuple[float, dict]] = []
 
     def _root(self) -> str:
         return str(getattr(self.effects, "working_directory", "") or "")
@@ -1948,6 +2044,23 @@ class Balancer:
             and h not in pending
         }
 
+    def _spinning(self, now: float) -> dict:
+        """spinning_lanes between this cycle's pool activity and the newest
+        snapshot at least STALL_WINDOW_S old -- {} until the pool has been
+        watched that long, so a fresh start never reads as a stall."""
+        from agent.scheduler.fleet import DRAIN_SPECS
+
+        read = getattr(self.pool, "lane_activity", None)
+        snap = read() if read is not None else {}
+        self._activity.append((now, snap))
+        old = [x for x in self._activity if now - x[0] >= STALL_WINDOW_S]
+        if not old:
+            return {}
+        base_at, base = old[-1]
+        self._activity = [x for x in self._activity if x[0] >= base_at]
+        drain_of = {sp.flow: d for d, sp in DRAIN_SPECS.items()}
+        return spinning_lanes(base, snap, drain_of)
+
     async def cycle(self, *, force: bool = False) -> Optional[dict]:
         if not self._loaded:
             self._load()
@@ -1987,8 +2100,19 @@ class Balancer:
             burst=burst,
             loans=self.loans,
             intake_open=intake_is_open(self._root()),
+            spinning=self._spinning(now),
         )
         row["at"] = now
+        if row.get("stalled"):
+            logger.warning(
+                "⚖️  balancer: lanes spinning against owed work -- %s",
+                "; ".join(
+                    f"{k}: {v['spinning']}/{v['observed']} lanes declined the last "
+                    f"{STALL_WINDOW_S / 60:.0f} min with {v['owed']:g} owed, "
+                    f"{v['lent']} lent"
+                    for k, v in sorted(row["stalled"].items())
+                ),
+            )
         row["rates"] = {
             k: dict(
                 zip(("rate", "source", "hours"), self.rates.rate(*k.split("|"), now))

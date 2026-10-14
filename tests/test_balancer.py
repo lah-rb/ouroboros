@@ -975,3 +975,87 @@ async def test_measure_queues_counts_papers_owing_missed_windows():
                             "databank/extraction.jsonl": "\n".join(json.dumps(r) for r in ext) + "\n"})  # fmt: skip
     q = await B.measure_queues(fx)
     assert q["repairs"] == 1 and q["repair_windows"] == 2
+
+
+# ── stall check (operator, 2026-10-14) ───────────────────────────────
+
+
+def test_a_lane_that_declined_the_window_through_is_spinning():
+    drain_of = {"translate_drain": "translate", "curate_drain": "curate"}
+    old = {"translate": ("translate_drain", "local", 6, 1000),
+           "translate2": ("translate_drain", "local", 3, 0),
+           "translate3": ("translate_drain", "local", 6, 500),
+           "curate": ("curate_drain", "local", 10, 50),
+           "renamed": ("curate_drain", "local", 0, 0)}  # fmt: skip
+    new = {"translate": ("translate_drain", "local", 6, 1300),  # declined 300, no work
+           "translate2": ("translate_drain", "local", 3, 0),  # one long unit: working
+           "translate3": ("translate_drain", "local", 7, 800),  # did a round: not
+           "curate": ("curate_drain", "local", 10, 53),  # 3 declines: under the bar
+           "renamed": ("translate_drain", "local", 0, 99),  # changed flow: skipped
+           "fresh": ("translate_drain", "local", 0, 99)}  # fmt: skip
+    got = B.spinning_lanes(old, new, drain_of)
+    assert got == {("translate", "local"): (1, 3), ("curate", "local"): (0, 1)}
+
+
+def test_spinning_lanes_are_lent_and_a_stalled_pair_never_borrows():
+    opts = [B.Option("translate", "local", MUSE, 100_000.0, 5, "text@local"),
+            B.Option("curate", "local", MUSE, 4.0, 6, "text@local")]  # fmt: skip
+    lanes = {("translate", "local"): 3, ("curate", "local"): 3}
+    backlog = {"translate": 13_000_000.0, "reviews": 60.0, "packs": 0.0}
+    # unstalled: translation is owed far beyond 45 min, nothing to lend
+    out, loans = B.lend_idle_lanes(lanes, opts, backlog, 0.75)
+    assert out == lanes and loans == []
+    out, loans = B.lend_idle_lanes(
+        lanes, opts, backlog, 0.75, stalled={("translate", "local"): 2}
+    )
+    assert out == {("translate", "local"): 1, ("curate", "local"): 5}
+    assert [(x.lender, x.borrower, x.n) for x in loans] == [
+        (("translate", "local"), ("curate", "local"), 2)
+    ]
+    # curate has no work left: its idle lanes must not flow INTO the stall
+    out, loans = B.lend_idle_lanes(
+        lanes, opts, dict(backlog, reviews=0.0), 0.75,
+        stalled={("translate", "local"): 0},
+    )  # fmt: skip
+    assert out[("translate", "local")] == 3 and loans == []
+
+
+def test_decide_lends_a_stalled_drain_and_says_so():
+    f, raw = _lending_case()
+    raw = dict(raw, translate_chars=6_000_000)
+    calm = _decide(f, raw)
+    assert all(x["lender"] != "translate@local" for x in calm["loans"])
+    assert calm["stalled"] == {}
+    row = _decide(f, raw, spinning={("translate", "local"): (4, 4)})
+    st = row["stalled"]["translate@local"]
+    assert st["spinning"] == 4 and st["lanes"] == 4 and st["lent"] >= 1, row["loans"]
+    # lent up to what the text pool's limits hold: curate fills to its cap (6)
+    assert (
+        row["assigned"]["curate@local"] == LIMITS["hosts"]["local"]["drains"]["curate"]
+    )
+    assert row["assigned"]["translate@local"] < row["best"]["lanes"]["translate@local"]
+    assert "stalled: translate@local 4/4 lanes declining" in row["decision"]
+    # nothing owed: declining lanes are idle, not stalled
+    idle = _decide(
+        f, dict(raw, translate_chars=0), spinning={("translate", "local"): (4, 4)}
+    )
+    assert idle["stalled"] == {}
+
+
+def test_the_stall_check_waits_for_a_full_window():
+    class _Pool:
+        act: dict = {}
+
+        def lane_activity(self):
+            return dict(self.act)
+
+    class _Sup:
+        pool = _Pool()
+        effects = object()
+
+    bal = B.Balancer(_Sup())
+    _Sup.pool.act = {"translate": ("translate_drain", "local", 0, 0)}
+    assert bal._spinning(1000.0) == {}, "a fresh start is never a stall"
+    _Sup.pool.act = {"translate": ("translate_drain", "local", 0, 100)}
+    assert bal._spinning(1000.0 + 1200) == {}, "20 min is not a window"
+    assert bal._spinning(1000.0 + B.STALL_WINDOW_S) == {("translate", "local"): (1, 1)}
