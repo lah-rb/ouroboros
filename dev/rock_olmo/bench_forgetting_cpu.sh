@@ -16,9 +16,12 @@
 # Checkpoints by registry name (dev/rock_olmo/MODELS.md; renamed 2026-10-14 -- results moved with them).
 #
 # ~2 h a checkpoint at 16 threads, nice 15. Re-running skips what is done.
-#   setsid nohup dev/rock_olmo/bench_forgetting_cpu.sh > ~/tmp/cpu_bench/run.log 2>&1 & disown
+#   setsid nohup dev/rock_olmo/bench_forgetting_cpu.sh >> dev/rock_olmo/bench/cpu/run.log 2>&1 & disown
+#
+# Outputs live IN the repo tree (gitignored), not under ~/tmp: base/ is the pairing reference for every
+# later checkpoint, and a tmp reaper or crash must not be able to take it (moved 2026-10-14).
 set -u
-OUT=${OUT:-$HOME/tmp/cpu_bench}
+OUT=${OUT:-$(cd "$(dirname "$0")" && pwd)/bench/cpu}
 M=$HOME/models
 TOK=$M/OLMo-2-0425-1B
 R=$M/rock-olmo  # one symlink per registry name (dev/rock_olmo/registry.py link)

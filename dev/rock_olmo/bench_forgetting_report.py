@@ -8,7 +8,7 @@ margin moves before accuracy flips, so it resolves a small loss of ability that 
 Deltas are checkpoint minus base with 95 % paired-bootstrap intervals; GENERAL pools lambada, hellaswag, piqa
 and winogrande (equal weight per task), SCIENCE pools arc_easy, arc_challenge and sciq; mmlu stands alone.
 
-    python dev/rock_olmo/bench_forgetting_report.py [--root ~/tmp/cpu_bench] [--json out.json] [--markdown out.md]
+    python dev/rock_olmo/bench_forgetting_report.py [--root dev/rock_olmo/bench/cpu] [--json out.json] [--markdown out.md]
     python dev/rock_olmo/bench_forgetting_report.py --from-json dev/rock_olmo/bench/forgetting_cpu.json \
         --markdown dev/rock_olmo/BENCH_FORGETTING.md      # re-render the page only
 
@@ -218,7 +218,7 @@ def write_markdown(path: str, out: dict) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root", default=os.path.expanduser("~/tmp/cpu_bench"))
+    ap.add_argument("--root", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "bench", "cpu"))
     ap.add_argument("--json", default="")
     ap.add_argument(
         "--markdown", default="", help="write the lineage-grouped page here"

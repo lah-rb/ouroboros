@@ -72,3 +72,6 @@ dev/rock_olmo/.venv/
 # the demo bundle (model weights). A `git add -A` must never sweep them in.
 dev/rock_olmo/literature/
 dev/rock_olmo/candle_demo.zip
+# forgetting-bench raw outputs (per-item samples, ~36 MB a checkpoint; aggregates are in
+# dev/rock_olmo/bench/forgetting_cpu.json). base/ is the pairing reference for every later checkpoint.
+dev/rock_olmo/bench/cpu/

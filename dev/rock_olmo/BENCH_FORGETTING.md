@@ -57,9 +57,9 @@ The next mix has to keep `p22l`'s identification while forgetting like the cpt1 
 
 1. Register the checkpoint (`registry.py add`; it gets a registry name and a `~/models/rock-olmo/` link).
 2. Add one line to `CKPTS` in `bench_forgetting_cpu.sh` and its replay rise to `RISE` in `bench_forgetting_report.py`.
-3. Run the bench: `setsid nohup dev/rock_olmo/bench_forgetting_cpu.sh >> ~/tmp/cpu_bench/run.log 2>&1 & disown`. It takes about 2.3 h per checkpoint at 8 threads. Finished checkpoints are skipped.
+3. Run the bench: `setsid nohup dev/rock_olmo/bench_forgetting_cpu.sh >> dev/rock_olmo/bench/cpu/run.log 2>&1 & disown`. It takes about 2.3 h per checkpoint at 8 threads. Finished checkpoints are skipped.
 4. Regenerate the data and the page:
    `python dev/rock_olmo/bench_forgetting_report.py --json dev/rock_olmo/bench/forgetting_cpu.json --markdown dev/rock_olmo/BENCH_FORGETTING.md`.
    The new checkpoint lands in its own lineage group, and these notes are kept.
 
-The paired intervals need the per-item samples. Those live in `~/tmp/cpu_bench/<name>/`; `base/` is the pairing reference for every future checkpoint, so keep it.
+The paired intervals need the per-item samples. Those live in `dev/rock_olmo/bench/cpu/<name>/` (gitignored, 36 MB each; moved out of ~/tmp 2026-10-14); `base/` is the pairing reference for every future checkpoint, so keep it.
