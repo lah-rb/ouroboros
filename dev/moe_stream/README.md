@@ -120,3 +120,32 @@ It builds with CUDA. Output check against an unmerged PR-head build, CPU only (`
 The divergence comes from the PR, not the merge. With every expert cached the output is exact. When a ubatch runs in waves, the wave outputs are summed in a different order, so a greedy generation eventually flips a token: 32 slots on CUDA and 24 slots on CPU. The two builds' baselines also differ from each other, because three months of kernel changes separate them.
 
 Results are in `results/olmoe_20261014_134141_merged_cpu/` and `results/olmoe_20261014_134357_prbase_cpu/`.
+
+### Correction (2026-10-14 16:10 MDT): the published MXFP4 GGUF is already option (a)
+
+The "non-experts are BF16" reading above was wrong. It came from the convert.log of ggml-org's intermediate BF16 conversion, not the file we downloaded. Reading the tensors of the downloaded `MiMo-V2.6-Pro-RL-MXFP4-*` parts directly:
+
+| tensors | type | size |
+|---|---|---|
+| routed experts | MXFP4 | 531.35 GB |
+| `attn_qkv` | Q8_0 | 12.40 GB |
+| `attn_output` | Q8_0 | 7.49 GB |
+| `output` and `token_embd` | Q8_0 | 1.0 GB each |
+| router | F32 | 0.65 GB |
+| dense layer 0 | Q8_0 | 0.33 GB |
+
+- **Non-expert total:** 22.85 GB.
+- **One expert slot:** 20.04 MB (531.35 GB / (69 × 384)).
+
+A `MXFP4_MOE` dry run reported quant size equal to model size, which confirms nothing would change. The re-quantization was stopped. It had already written a byte-identical partial copy in `mimo-v2.6-pro-rl-q8ne/`.
+
+Revised VRAM budget for the two 3090s (48 GB): ~22 GB of non-expert weights (token_embd may stay on the CPU), plus slots × 69 × 20 MB, plus KV and compute buffers.
+
+| slots per layer | cache | total |
+|---|---|---|
+| 8 | 11.1 GB | ~35 GB |
+| 12 | 16.6 GB | ~41 GB |
+| 16 | 22.1 GB | ~47 GB (borderline) |
+| 24 (batched prompts) | 33.2 GB | ~57 GB, does not fit |
+
+So `-ub 1` stays.

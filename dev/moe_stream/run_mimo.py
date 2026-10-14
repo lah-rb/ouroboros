@@ -2,8 +2,8 @@
 """Step 3 of the MoE-streaming experiment: MiMo-V2.6-Pro-RL (1.02T total, 42B active, 384 experts, top-8)
 streamed from ONE NVMe drive on two RTX 3090s (layer split), with the merged PR build.
 
-Model: the option-(a) requant (routed experts MXFP4 byte-for-byte, every other weight Q8_0) in
-~/models/moe_stream/mimo-v2.6-pro-rl-q8ne. VRAM: ~22 GB of non-expert weights + slots x 69 layers x ~20 MB
+Model: ggml-org's MXFP4 GGUF as published -- already option (a): routed experts MXFP4 (531 GB), every
+other weight Q8_0 (22.85 GB; router and norms F32), so no requantization. VRAM: ~22 GB of non-expert weights + slots x 69 layers x ~20 MB
 of expert cache + KV, so `-ub 1` (8+ slots suffice; prompts go one token per pass) and a slot sweep.
 Buffered reads (no O_DIRECT): the page cache is the free RAM tier. GPUs must be free.
 
@@ -28,7 +28,7 @@ BIN = Path(
 )
 MODEL = (
     Path.home()
-    / "models/moe_stream/mimo-v2.6-pro-rl-q8ne/MiMo-V2.6-Pro-RL-MXFP4MOE-00001-of-00007.gguf"
+    / "models/moe_stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf"
 )
 PORT = 8092
 PROMPT = (
