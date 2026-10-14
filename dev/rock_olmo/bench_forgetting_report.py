@@ -52,6 +52,9 @@ def load(root: str, name: str) -> tuple[dict, dict]:
             else:
                 ll = [float(x[0]) for x in resps]
                 t = int(r["target"]) if str(r.get("target", "")).lstrip("-").isdigit() else None
+                if t is None and task == "winogrande":
+                    # winogrande's target is the shared continuation; the choice is doc["answer"] ("1"/"2")
+                    t = int((r.get("doc") or {}).get("answer", 0)) - 1
                 if t is None or not (0 <= t < len(ll)):
                     continue
                 margin = ll[t] - max(v for i, v in enumerate(ll) if i != t)
