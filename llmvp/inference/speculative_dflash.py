@@ -70,6 +70,17 @@ _MIRRORED = (
     "memory_clear",
 )
 
+#: Position SHIFTS the drafter must not replay. Its K-shift graph aborts the
+#: whole process -- GGML_ASSERT(buffer) at ggml-backend.cpp:345, under tensor
+#: AND layer split (dev/kshift_split_probe.py, 2026-10-14; the LLMVP abort at
+#: 07:44 that day came 0.4 s after a windowed seat's memory_seq_add). The
+#: target's own shift is fine. The drafter FORGETS the seq instead: dropping
+#: only the shifted span leaves a gap llama.cpp refuses ("Y = X + 1"), while an
+#: empty seq takes any next position. Nothing is lost that a drafter reads --
+#: every drafter layer is sliding-window (2,048) -- and the stream decodes
+#: plainly (covered() is False) until fresh rows land at its new position.
+_FORGET_ON = ("memory_seq_add", "memory_seq_div")
+
 
 def fused_injection(binding_version: str, override: Optional[str] = None) -> bool:
     """Does this llama.cpp inject DFlash features in ONE fused decode?
@@ -195,6 +206,7 @@ class DFlashDrafter:
         self.h_injected_rows = 0
         self.h_skipped_rows = 0
         self.h_failures = 0
+        self.h_forgotten = 0  # seqs the drafter dropped instead of shifting
         # Per stream KIND (the request's persona: "default", "vision", ...):
         # [drafted, accepted, verify steps, accepted-length histogram 0..n_max].
         # The pooled rate cannot say whether a vision answer drafts as well
@@ -344,6 +356,18 @@ class DFlashDrafter:
         if self.ctx is None:
             return
         try:
+            if name in _FORGET_ON:
+                seq = int(args[0])
+                self.ctx.memory_seq_rm(seq, 0, -1)
+                self.h_forgotten += 1
+                logger.info(
+                    "DFlash: seq %d shifted on the target (%s) -- the drafter "
+                    "forgets it rather than shift [%d such]",
+                    seq,
+                    name,
+                    self.h_forgotten,
+                )
+                return
             getattr(self.ctx, name)(*args)
         except Exception as exc:  # noqa: BLE001
             self._fail(f"mirror {name}{tuple(args)}: {exc}")
@@ -523,6 +547,7 @@ class DFlashDrafter:
             "injected_rows": self.h_injected_rows,
             "skipped_rows": self.h_skipped_rows,
             "failures": self.h_failures,
+            "forgotten_seqs": self.h_forgotten,
             "by_kind": {
                 kind: {
                     "drafted": d,

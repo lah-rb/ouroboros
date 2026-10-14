@@ -189,6 +189,7 @@ def _bare_drafter():
     d.enabled = True
     d.disabled_reason = ""
     d.h_failures = 0
+    d.h_forgotten = 0
     d._originals = {}
     d.target = None
     d.ctx = _Ctx()
@@ -198,6 +199,9 @@ def _bare_drafter():
 
 
 def test_the_attachment_injects_after_good_decodes_and_mirrors_every_kv_op():
+    """Every KV op reaches the drafter -- except a position SHIFT, which it
+    answers by forgetting the seq (its K-shift aborts the process: 2026-10-14,
+    dev/kshift_split_probe.py)."""
     d = _bare_drafter()
     tgt = _Ctx()
     d._attach(tgt)
@@ -207,16 +211,20 @@ def test_the_attachment_injects_after_good_decodes_and_mirrors_every_kv_op():
     tgt.memory_seq_rm(3, 10, -1)
     tgt.memory_seq_cp(8, 3, -1, -1)
     tgt.memory_seq_add(3, 20, 40, -10)
+    tgt.memory_seq_div(5, 0, 64, 2)
     tgt.memory_clear(True)
     assert d.ctx.calls == [
         ("rm", (3, 10, -1)),
         ("cp", (8, 3, -1, -1)),
-        ("add", (3, 20, 40, -10)),
+        ("rm", (3, 0, -1)),  # the shift: forgotten, never replayed
+        ("rm", (5, 0, -1)),
         ("clear", (True,)),
     ]
+    assert ("add", (3, 20, 40, -10)) in tgt.calls, "the target still shifts"
+    assert d.h_forgotten == 2
     d._detach()
     tgt.memory_seq_rm(1, 0, -1)
-    assert len(d.ctx.calls) == 4, "detached: no more mirroring"
+    assert len(d.ctx.calls) == 5, "detached: no more mirroring"
     assert type(tgt).decode is _Ctx.decode and "decode" not in vars(tgt)
 
 
