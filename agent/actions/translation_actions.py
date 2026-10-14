@@ -241,6 +241,15 @@ _TRANSLATE_CLAIMS: set[str] = set()
 # purpose, like the claims set — a restart forgiving all deferrals is the
 # right amnesty.
 _TRANSLATE_DEFERRED: set[str] = set()
+# Papers whose markdown could not be read, set aside for this process.
+# Selection is deterministic, so a DECLINE on an unreadable paper handed the
+# same head to every lane in turn (live 2026-10-14: one accepted row whose
+# md_path was databank-relative, "markdown/<key>.md", sat second in the order
+# all night -- 5,348 instant declines against 23 working rounds, and every
+# paper ranked behind it waited; the bad form came from
+# dev/rearm_translation_cohort.py, 2026-08-29). In-process like the claims:
+# a restart re-tries the read once, and a repaired md_path is picked up.
+_TRANSLATE_UNREADABLE: set[str] = set()
 
 
 def _budget_chunks() -> int:
@@ -913,6 +922,7 @@ def select_translation_paper(databank: dict) -> str | None:
         for key, r in databank.items()
         if (_translation_pending(r) or _retranslation_pending(r))
         and key not in _TRANSLATE_CLAIMS
+        and key not in _TRANSLATE_UNREADABLE
     ]
     if not eligible:
         return None
@@ -963,18 +973,27 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
         return _decline("no inference effects")
 
     databank = await read_databank(effects)
-    key = select_translation_paper(databank)
-    if key is None:
-        return _decline("nothing unclaimed pending")
-    rec = dict(databank[key])
+    # An unreadable paper is set aside and the round moves to the next one
+    # (see _TRANSLATE_UNREADABLE): declining on it would hand the same head
+    # to the next lane, and the one after that.
+    while True:
+        key = select_translation_paper(databank)
+        if key is None:
+            return _decline("nothing unclaimed pending")
+        rec = dict(databank[key])
+        md_rel = str(rec.get("md_path") or "")
+        fc = await effects.read_file(md_rel)
+        if getattr(fc, "exists", False) and fc.content.strip():
+            break
+        _TRANSLATE_UNREADABLE.add(key)
+        logger.warning(
+            "translate: %s set aside -- markdown unreadable at md_path %r",
+            key,
+            md_rel,
+        )
     # A PATCH re-translates the changed spans of a finished translation
     # (_retranslation_pending); it never un-books the English it replaces.
     patch = _retranslation_pending(rec)
-
-    md_rel = str(rec.get("md_path") or "")
-    fc = await effects.read_file(md_rel)
-    if not getattr(fc, "exists", False) or not fc.content.strip():
-        return _decline(f"markdown unreadable: {md_rel}")
     src = fc.content
     # CHUNK PLAN (agent/translation_rebank.py): when the source changed under
     # banked work, the re-bank recorded which spans the carried parts cover.

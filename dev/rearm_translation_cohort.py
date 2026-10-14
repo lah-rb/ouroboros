@@ -109,7 +109,10 @@ def main() -> int:
             if os.path.isfile(os.path.join(wd, "databank", md_rel)):
                 out = {k: v for k, v in rec.items() if k in EXTRACTION_OWNED_FIELDS}
                 out["paper_key"] = key
-                out["md_path"] = md_rel
+                # Records carry WORKSPACE-relative paths; md_rel is relative
+                # to databank/ (the 2026-08-29 run booked it bare -- 8 rows
+                # the translate drain could not read, repaired 2026-10-14).
+                out["md_path"] = os.path.join("databank", md_rel)
                 out["updated_at"] = now
                 out["failure_reason"] = (
                     (rec.get("failure_reason") or "")

@@ -36,6 +36,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import time
 from dataclasses import dataclass, replace as _dc_replace
 from typing import Any, Dict, List, Optional
@@ -169,6 +170,7 @@ class LaneState:
     units_failed: int = 0
     fast_units: int = 0  # consecutive suspiciously-quick "successes"
     inflight: int = 0
+    idle_reason: str = ""  # the last decline reason logged (digits folded)
 
 
 class WorkerPool:
@@ -229,6 +231,7 @@ class WorkerPool:
         # Rounds that did work, for the balancer's rate book (take_work_samples)
         self._work_samples: List[WorkSample] = []
         self._last_units: Dict[str, float] = {}
+        self._last_decline: Dict[str, str] = {}
 
         # Timing knobs as instance attributes (TESTING.md) so tests drive
         # the real loop rather than a rewritten one.
@@ -698,8 +701,25 @@ class WorkerPool:
             self._sample(lane, time.monotonic() - t_run, model_at)
         else:
             st.units_idle += 1
+            self._note_decline(lane, st, self._last_decline.get(lane.name, ""))
         self._last_units.pop(lane.name, None)
+        self._last_decline.pop(lane.name, None)
         return did
+
+    @staticmethod
+    def _note_decline(lane: Lane, st: LaneState, reason: str) -> None:
+        """Log WHY a lane stood down, once per change of reason.
+
+        The lanes line counts declines but never says what they were, so a
+        lane declining on a broken record looked exactly like a lane with an
+        empty queue (2026-10-14: the translate lanes booked ~1,700 idle
+        rounds each overnight, every one "markdown unreadable" on the same
+        head paper, while 42 papers waited behind it). Digits are folded for
+        the comparison so a count inside a reason does not re-log it."""
+        folded = re.sub(r"\d+", "N", reason)
+        if reason and folded != st.idle_reason:
+            st.idle_reason = folded
+            logger.info("lane %s idle: %s", lane.name, reason[:240])
 
     def _host_model(self, lane: Lane) -> str:
         fleet = getattr(self.effects, "_fleet", None) or {}
@@ -791,6 +811,7 @@ class WorkerPool:
         )
         result, context = dict(out.result or {}), dict(out.context or {})
         self._last_units[lane.name] = _work_units(lane.flow, result, context)
+        self._last_decline[lane.name] = _decline_reason(result, context)
         return _did_work(result, context)
 
 
@@ -837,6 +858,15 @@ def _work_units(flow: str, result: dict, context: dict) -> float:
     except (TypeError, ValueError):
         return 0.0
     return 0.0
+
+
+def _decline_reason(result: dict, context: dict) -> str:
+    """The reason a drain gave for standing down ('' when it gave none) --
+    the same `reason` field _did_work reads as an explicit decline."""
+    for blob in (result, *(v for v in context.values() if isinstance(v, dict))):
+        if isinstance(blob, dict) and blob.get("reason"):
+            return str(blob["reason"])
+    return ""
 
 
 def _did_work(result: dict, context: dict) -> bool:

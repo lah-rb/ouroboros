@@ -16,6 +16,7 @@ from agent.actions.translation_actions import (
     _GAP_CLOSE,
     _TRANSLATE_CLAIMS,
     _TRANSLATE_DEFERRED,
+    _TRANSLATE_UNREADABLE,
     _load_failures,
     _parts_path,
     action_translate_drain_batch,
@@ -88,6 +89,7 @@ def _side(fx) -> dict:
 def _clear():
     _TRANSLATE_CLAIMS.clear()
     _TRANSLATE_DEFERRED.clear()
+    _TRANSLATE_UNREADABLE.clear()
 
 
 @pytest.mark.asyncio
