@@ -1997,6 +1997,19 @@ async def _curate_doc_budget_chars(effects, claim_tokens: int = 0) -> int:
         # cell - 36,000 doc tokens, once the overhead below is subtracted.
         cells = cell - _CURATE_DEGRADED_RESERVE_TOKENS + _CURATE_TURN_OVERHEAD_TOKENS
 
+    # SEAT CAP. A turn runs on ONE stream, so no rung may offer more than this
+    # lane's per-stream seat. The claim (rung 2) is the POOL's free cells, and
+    # once the pool opened past the seat (96c924a: 327,680 cells against a
+    # 131,072-token seat) the budget overshot it: raw docs of 135-213k tokens
+    # were sent, refused, and marked for a 262k seat no running lane offered,
+    # while a near-seat doc (127k) was admitted with its answer clamped to
+    # 2,076 tokens -- the verdict truncated, the re-ask landed in a full
+    # session, and the server windowed it as a last resort (2026-10-14 07:44,
+    # the LLMVP abort that followed).
+    seat = _lane_seat_tokens(effects)
+    if seat > 0:
+        cells = min(cells, seat)
+
     doc_tokens = cells - _CURATE_TURN_OVERHEAD_TOKENS
     if doc_tokens < _CURATE_MIN_DOC_TOKENS:
         return 0

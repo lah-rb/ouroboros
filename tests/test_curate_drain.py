@@ -1240,3 +1240,22 @@ async def test_a_broken_priority_file_is_ignored():
 
     fx = MockEffects(files={".agent/curate_priority.json": "{not json"})
     assert await ca._curate_priority(fx) == []
+
+
+@pytest.mark.asyncio
+async def test_the_claim_budget_never_exceeds_the_lane_seat(monkeypatch):
+    """The claim is the POOL's free cells; a turn runs on one stream. With the
+    pool at 327,680 cells and the seat at 131,072 (2026-10-14), an uncapped
+    claim sent 135-213k-token docs the engine refused, and a 127k doc that
+    left its verdict 2,076 tokens -- truncated, re-asked into a full session,
+    windowed by the server."""
+    import agent.actions.curation_actions as ca
+
+    _clear_state()
+    monkeypatch.setattr(ca, "_CURATE_SEAT_TOKENS", 131_072)
+    fx = MockEffects(pool_health={})
+    capped = await _curate_doc_budget_chars(fx, claim_tokens=300_000)
+    assert capped == int((131_072 - 14_000) * 3.3)
+    # a claim under the seat is still the claim
+    under = await _curate_doc_budget_chars(fx, claim_tokens=60_000)
+    assert under == int((60_000 - 14_000) * 3.3)
