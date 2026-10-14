@@ -1,0 +1,522 @@
+[
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 0.25,
+  "threads": 1,
+  "gb_s": 2.2
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 0.25,
+  "threads": 2,
+  "gb_s": 3.67
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 0.25,
+  "threads": 4,
+  "gb_s": 6.05
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 0.25,
+  "threads": 8,
+  "gb_s": 6.89
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 0.25,
+  "threads": 16,
+  "gb_s": 6.9
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 0.25,
+  "threads": 32,
+  "gb_s": 6.91
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 1.0,
+  "threads": 1,
+  "gb_s": 4.63
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 1.0,
+  "threads": 2,
+  "gb_s": 6.69
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 1.0,
+  "threads": 4,
+  "gb_s": 6.87
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 1.0,
+  "threads": 8,
+  "gb_s": 6.9
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 1.0,
+  "threads": 16,
+  "gb_s": 6.91
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 1.0,
+  "threads": 32,
+  "gb_s": 6.92
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 4.0,
+  "threads": 1,
+  "gb_s": 6.16
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 4.0,
+  "threads": 2,
+  "gb_s": 6.84
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 4.0,
+  "threads": 4,
+  "gb_s": 6.89
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 4.0,
+  "threads": 8,
+  "gb_s": 6.88
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 4.0,
+  "threads": 16,
+  "gb_s": 6.89
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 4.0,
+  "threads": 32,
+  "gb_s": 6.88
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 16.0,
+  "threads": 1,
+  "gb_s": 6.68
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 16.0,
+  "threads": 2,
+  "gb_s": 6.89
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 16.0,
+  "threads": 4,
+  "gb_s": 6.91
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 16.0,
+  "threads": 8,
+  "gb_s": 6.92
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 16.0,
+  "threads": 16,
+  "gb_s": 6.91
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 16.0,
+  "threads": 32,
+  "gb_s": 6.89
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 32.0,
+  "threads": 1,
+  "gb_s": 6.78
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 32.0,
+  "threads": 2,
+  "gb_s": 6.92
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 32.0,
+  "threads": 4,
+  "gb_s": 6.92
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 32.0,
+  "threads": 8,
+  "gb_s": 6.9
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 32.0,
+  "threads": 16,
+  "gb_s": 6.92
+ },
+ {
+  "drives": "nvme0_4tb",
+  "bs_mib": 32.0,
+  "threads": 32,
+  "gb_s": 6.92
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 0.25,
+  "threads": 1,
+  "gb_s": 2.18
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 0.25,
+  "threads": 2,
+  "gb_s": 3.42
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 0.25,
+  "threads": 4,
+  "gb_s": 5.93
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 0.25,
+  "threads": 8,
+  "gb_s": 6.92
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 0.25,
+  "threads": 16,
+  "gb_s": 6.96
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 0.25,
+  "threads": 32,
+  "gb_s": 6.95
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 1.0,
+  "threads": 1,
+  "gb_s": 4.4
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 1.0,
+  "threads": 2,
+  "gb_s": 6.8
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 1.0,
+  "threads": 4,
+  "gb_s": 6.96
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 1.0,
+  "threads": 8,
+  "gb_s": 6.95
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 1.0,
+  "threads": 16,
+  "gb_s": 6.95
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 1.0,
+  "threads": 32,
+  "gb_s": 6.95
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 4.0,
+  "threads": 1,
+  "gb_s": 6.08
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 4.0,
+  "threads": 2,
+  "gb_s": 6.95
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 4.0,
+  "threads": 4,
+  "gb_s": 6.95
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 4.0,
+  "threads": 8,
+  "gb_s": 6.94
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 4.0,
+  "threads": 16,
+  "gb_s": 6.94
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 4.0,
+  "threads": 32,
+  "gb_s": 6.95
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 16.0,
+  "threads": 1,
+  "gb_s": 6.67
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 16.0,
+  "threads": 2,
+  "gb_s": 6.95
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 16.0,
+  "threads": 4,
+  "gb_s": 6.94
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 16.0,
+  "threads": 8,
+  "gb_s": 6.92
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 16.0,
+  "threads": 16,
+  "gb_s": 6.91
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 16.0,
+  "threads": 32,
+  "gb_s": 6.92
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 32.0,
+  "threads": 1,
+  "gb_s": 6.79
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 32.0,
+  "threads": 2,
+  "gb_s": 6.95
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 32.0,
+  "threads": 4,
+  "gb_s": 6.95
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 32.0,
+  "threads": 8,
+  "gb_s": 6.95
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 32.0,
+  "threads": 16,
+  "gb_s": 6.94
+ },
+ {
+  "drives": "nvme1_2tb",
+  "bs_mib": 32.0,
+  "threads": 32,
+  "gb_s": 6.94
+ },
+ {
+  "drives": "both",
+  "bs_mib": 1.0,
+  "threads": 4,
+  "gb_s": 13.79,
+  "per_drive": [
+   6.88,
+   6.92
+  ]
+ },
+ {
+  "drives": "both",
+  "bs_mib": 1.0,
+  "threads": 8,
+  "gb_s": 13.75,
+  "per_drive": [
+   6.85,
+   6.9
+  ]
+ },
+ {
+  "drives": "both",
+  "bs_mib": 1.0,
+  "threads": 16,
+  "gb_s": 13.83,
+  "per_drive": [
+   6.91,
+   6.92
+  ]
+ },
+ {
+  "drives": "both",
+  "bs_mib": 1.0,
+  "threads": 32,
+  "gb_s": 13.75,
+  "per_drive": [
+   6.86,
+   6.89
+  ]
+ },
+ {
+  "drives": "both",
+  "bs_mib": 4.0,
+  "threads": 4,
+  "gb_s": 13.8,
+  "per_drive": [
+   6.88,
+   6.92
+  ]
+ },
+ {
+  "drives": "both",
+  "bs_mib": 4.0,
+  "threads": 8,
+  "gb_s": 13.81,
+  "per_drive": [
+   6.89,
+   6.92
+  ]
+ },
+ {
+  "drives": "both",
+  "bs_mib": 4.0,
+  "threads": 16,
+  "gb_s": 13.8,
+  "per_drive": [
+   6.89,
+   6.91
+  ]
+ },
+ {
+  "drives": "both",
+  "bs_mib": 4.0,
+  "threads": 32,
+  "gb_s": 13.71,
+  "per_drive": [
+   6.84,
+   6.87
+  ]
+ },
+ {
+  "drives": "both",
+  "bs_mib": 16.0,
+  "threads": 4,
+  "gb_s": 13.81,
+  "per_drive": [
+   6.89,
+   6.92
+  ]
+ },
+ {
+  "drives": "both",
+  "bs_mib": 16.0,
+  "threads": 8,
+  "gb_s": 13.7,
+  "per_drive": [
+   6.83,
+   6.87
+  ]
+ },
+ {
+  "drives": "both",
+  "bs_mib": 16.0,
+  "threads": 16,
+  "gb_s": 13.77,
+  "per_drive": [
+   6.87,
+   6.9
+  ]
+ },
+ {
+  "drives": "both",
+  "bs_mib": 16.0,
+  "threads": 32,
+  "gb_s": 13.78,
+  "per_drive": [
+   6.89,
+   6.89
+  ]
+ },
+ {
+  "drives": "both",
+  "bs_mib": 32.0,
+  "threads": 4,
+  "gb_s": 13.73,
+  "per_drive": [
+   6.84,
+   6.89
+  ]
+ },
+ {
+  "drives": "both",
+  "bs_mib": 32.0,
+  "threads": 8,
+  "gb_s": 13.78,
+  "per_drive": [
+   6.88,
+   6.9
+  ]
+ },
+ {
+  "drives": "both",
+  "bs_mib": 32.0,
+  "threads": 16,
+  "gb_s": 13.78,
+  "per_drive": [
+   6.88,
+   6.9
+  ]
+ },
+ {
+  "drives": "both",
+  "bs_mib": 32.0,
+  "threads": 32,
+  "gb_s": 13.64,
+  "per_drive": [
+   6.81,
+   6.83
+  ]
+ }
+]
