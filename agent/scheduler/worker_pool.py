@@ -111,7 +111,10 @@ DEFAULT_LANE_MAX_INFLIGHT: Dict[str, int] = {
     # 4 -> 5 (2026-10-03): the local translate lane's text seat went to a
     # third table_triage lane, and the server's vision_batched_max_streams
     # rose 3 -> 4 with it.
-    "vision_ctx": 5,  # tracks vision_batched_max_streams
+    # 5 -> 8 (2026-10-14, dev/bench_seats_vision.py on the two 3090s): the server's vision_batched_max_streams
+    # rose 4 -> 8 with VRAM flat (22.1 GB on GPU0 from 2 to 8 streams); the balancer's per-drain limits
+    # (figtext 4, table_triage 3) decide how much of it runs.
+    "vision_ctx": 8,  # tracks vision_batched_max_streams
     "paddle": 1,
     # The ocr lane when it is ROUTED to another fleet (llmvp_domains["ocr"]):
     # one tool subprocess, which fans its region crops out itself; the real

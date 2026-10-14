@@ -116,7 +116,10 @@ def test_every_limit_holds_and_the_last_queue_gets_the_lanes():
     vision = lanes.get(("figtext", "local"), 0) + lanes.get(
         ("table_triage", "local"), 0
     )
-    assert vision <= 5, "the local vision pool's tested concurrency"
+    cap = F.CATALOG["local"]["muse-glimmer-30b-cuda"]["pools"][
+        "vision"
+    ]  # 8 since the 2026-10-14 bench
+    assert vision <= cap, "the local vision pool's tested concurrency"
     assert sum(n for (d, h), n in lanes.items() if h == "mac" and d in
                ("figtext", "table_triage")) <= 1, "the Mac has one vision seat"  # fmt: skip
     assert all(math.isfinite(t) for t in best.finish_h.values())

@@ -797,7 +797,7 @@ def options_for(
             elif pools.get(pool) == "lanes":
                 group, gcap = "", 0
             else:
-                default = {"text": 9, "vision": 5, "ocr": 1}.get(pool, 1)
+                default = {"text": 9, "vision": 8, "ocr": 1}.get(pool, 1)
                 raw = pools.get(pool, default if host == LOCAL else 1)
                 group, gcap = f"{pool}@{host}", int(raw)
             if group:

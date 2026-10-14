@@ -92,7 +92,7 @@ LEGACY: dict[tuple[str, str], tuple[str, str]] = {
 #: Local resources keep their legacy names; their caps come from the local
 #: model's pools (legacy DEFAULT_LANE_MAX_INFLIGHT values as the defaults).
 LOCAL_POOL_RESOURCE = {"text": "text_seat", "vision": "vision_ctx", "ocr": "paddle"}
-LOCAL_POOL_DEFAULT_CAP = {"text_seat": 9, "vision_ctx": 5, "paddle": 1, "network": 1}
+LOCAL_POOL_DEFAULT_CAP = {"text_seat": 9, "vision_ctx": 8, "paddle": 1, "network": 1}
 
 
 class FleetError(ValueError):
@@ -311,7 +311,7 @@ def desired_lanes(fleet: dict, *, local_endpoint: str) -> FleetPlan:
 #: own block is the source of truth.
 CATALOG: dict[str, dict] = {
     "local": {
-        "muse-glimmer-30b-cuda": {"seat_tokens": 131072, "pools": {"text": 9, "vision": 5},
+        "muse-glimmer-30b-cuda": {"seat_tokens": 131072, "pools": {"text": 9, "vision": 8},
                                   "drains": ["curate", "translate", "figtext", "table_triage"]},
         "paddle-ocr-vl": {"secondary": True, "pools": {"ocr": 1}, "drains": ["ocr"]},
     },
