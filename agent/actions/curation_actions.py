@@ -1809,6 +1809,12 @@ _CURATE_OVERSIZE_FAULT_MARKERS = (
     # pool with its minimum generation ("Request cannot fit the KV pool:
     # prompt 126461 tokens + a minimum 512-token generation …", 2026-09-13)
     "Request cannot fit the KV pool",
+    # and the batched engine's PER-STREAM check: the prompt plus the seat's
+    # resident KV (the persona head) over the stream ceiling ("Prompt (132297
+    # tokens) exceeds context window (131072)"). Read as transient it retried
+    # a doomed 130k-token prefill every 20+ min (2026-10-13: the 327k pool
+    # lets documents this close to the seat through admission).
+    "exceeds context window",
 )
 _CURATE_OVERSIZE_FAULT_MARKER = _CURATE_OVERSIZE_FAULT_MARKERS[0]  # tests/legacy name
 
@@ -2575,6 +2581,7 @@ async def _book_pack_failed_degenerate(effects, rec: dict, fault: str, n: int) -
 
 _REFUSAL_TOKENS_RE = re.compile(
     r"prompt (\d+) tokens|Combined prompt length \((\d+)\)|prompt occupies (\d+) of"
+    r"|Prompt \((\d+) tokens\) exceeds context window"
 )
 #: The engine's minimum generation reserve, quoted in its own refusals.
 _CURATE_MIN_GEN_TOKENS = 512

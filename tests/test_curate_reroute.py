@@ -203,3 +203,21 @@ async def test_a_busy_pool_refusal_backs_off_without_marking_the_paper():
     finally:
         ca._CURATE_FAULT_BACKOFF.pop("p1", None)
         _clear()
+
+
+def test_the_per_stream_refusal_is_a_seat_verdict():
+    """2026-10-13: "Prompt (N tokens) exceeds context window (131072)" -- the prompt plus the seat's persona
+    head over one stream's ceiling -- retried as transient, re-paying a 130k-token prefill every 20+ min.
+    """
+    from agent.actions.curation_actions import (
+        _is_oversize_fault,
+        _refusal_prompt_tokens,
+    )
+
+    msg = "GraphQL errors: Prompt (132297 tokens) exceeds context window (131072)"
+    assert _is_oversize_fault(msg)
+    assert _refusal_prompt_tokens(msg) == 132297
+    local = _LocalRefusing(files={})
+    assert (
+        _larger_seat_for(local, 132297) == 262144
+    )  # the 262k seat takes it; never parked
