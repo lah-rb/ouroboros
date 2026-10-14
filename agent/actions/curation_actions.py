@@ -2153,8 +2153,33 @@ async def _curate_doc_sizes(effects, paper_key: str) -> tuple[int, int]:
     if raw <= 0:
         return 0, 0
     # An unmeetable budget forces the walk to the deepest rung.
-    floor = _effective_chars(await _build_doc_for(effects, paper_key, 1))
+    floor_doc = await _build_doc_for(effects, paper_key, 1)
+    floor = _effective_chars(floor_doc)
+    # EXACT where the lane's engine will say (operator, 2026-10-14: tokenizing
+    # is a cheap CPU pass, so size against the real tokenizer, not a guess).
+    # The 3.3 chars/token model passes table-heavy Latin text at ~1.6, and a
+    # doc it under-counts is selected, built, and either refused or admitted
+    # beside the seat with its answer clamped. Comparisons stay in char units:
+    # tokens x 3.3, so a count and an estimate are interchangeable downstream.
+    counts = await _engine_counts(effects, [raw_doc, floor_doc])
+    if counts:
+        raw, floor = (int(c * _CURATE_CHARS_PER_TOKEN) for c in counts)
     return raw, min(raw, floor)
+
+
+async def _engine_counts(effects, docs: list[str]) -> list[int]:
+    """The lane engine's token counts for `docs`, or [] when it will not say
+    (no counter, a failure, or a short answer) -- callers keep the estimate."""
+    counter = getattr(effects, "token_count", None)
+    if counter is None:
+        return []
+    try:
+        counts = await counter(docs)
+    except Exception:  # noqa: BLE001 -- sizing never fails a selection
+        return []
+    if not counts or len(counts) != len(docs):
+        return []
+    return [int(c) for c in counts]
 
 
 def _doc_fingerprint(rec: dict) -> tuple:
@@ -2175,7 +2200,12 @@ async def _cached_doc_sizes(effects, paper_key: str, rec: dict) -> tuple[int, in
     """(raw_chars, floor_chars) via _CURATE_DOC_CACHE, refreshed on doc change.
 
     Empty measurements are not cached (see the cache's own note)."""
-    fp = _doc_fingerprint(rec or {})
+    from agent.effects.route import lane_domain
+
+    # The lane's DOMAIN is part of what was measured: sizes are counted with
+    # that lane's own tokenizer (_curate_doc_sizes), and muse's count is not
+    # qwen3-next's (~10-20 % apart on the same text).
+    fp = _doc_fingerprint(rec or {}) + (lane_domain(effects),)
     hit = _CURATE_DOC_CACHE.get(paper_key)
     if hit is not None and hit[0] == fp:
         return hit[1], hit[2]
