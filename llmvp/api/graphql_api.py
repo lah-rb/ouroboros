@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import time
 from typing import AsyncGenerator, List, Optional
 
@@ -315,6 +316,40 @@ class TokenCount:
     model: str = ""
     n_vocab: int = 0
     error: str = ""
+    # Which tokenizer answered: "active" (the primary), "resident" (a hot
+    # secondary) or "vocab_only" (a catalog model that is NOT loaded, counted
+    # with its own vocabulary and none of its weights).
+    source: str = ""
+
+
+#: Catalog configs counted without loading the model: name -> Config.
+_VOCAB_ONLY_CFGS: dict = {}
+
+
+def _vocab_only_config(name: str):
+    """(Config, "") for a catalog model that is NOT loaded, so its tokens can be
+    counted from its own GGUF vocabulary -- no weights, no GPU; else (None, why).
+
+    Sizing work for a model before it is up (operator, 2026-10-14): the curator
+    must know whether a doc fits the 262k qwen3-next seat while the Mac serves
+    muse, and a char estimate passes table-heavy text at half its real cost.
+    Measured: the vocab-only load takes ~0.7 s once (cached by model path in
+    inference.tokenizer), adds 0 MiB of GPU once CUDA is up, and tokenizes
+    1M chars in ~0.14 s. A model whose file is not on THIS host (a Mac-only
+    GGUF) is counted by the host that has it."""
+    if name in _VOCAB_ONLY_CFGS:
+        return _VOCAB_ONLY_CFGS[name], ""
+    try:
+        from core.config import load_named_config
+
+        cfg = load_named_config(name)
+    except Exception:  # noqa: BLE001 -- unknown name or a broken config: no count
+        return None, f"unknown model {name!r}"
+    path = str(getattr(getattr(cfg, "model", None), "path", "") or "")
+    if not path or not os.path.exists(path):
+        return None, f"model {name!r}: its file is not on this host ({path})"
+    _VOCAB_ONLY_CFGS[name] = cfg
+    return cfg, ""
 
 
 # A text far larger than any real prompt is a mistake or an attack, not a
@@ -333,6 +368,7 @@ def _token_count(texts: List[str], model: str = "") -> TokenCount:
                 error=f"payload too large ({total_chars} chars)", model=model
             )
         cfg = get_config()
+        source = "active"
         # The PRIMARY's own name counts with the primary (2026-10-05): only
         # residents were looked up, so a client naming the model a server is
         # serving -- the remote translate lane's route names it -- got
@@ -341,9 +377,13 @@ def _token_count(texts: List[str], model: str = "") -> TokenCount:
             from core import resident_models
 
             entry = resident_models.get_resident(model)
-            if entry is None:
-                return TokenCount(error=f"unknown model {model!r}", model=model)
-            cfg = getattr(entry, "config", cfg)
+            if entry is not None:
+                cfg, source = getattr(entry, "config", cfg), "resident"
+            else:
+                cfg, why = _vocab_only_config(model)
+                if cfg is None:
+                    return TokenCount(error=why, model=model)
+                source = "vocab_only"
 
         from inference.tokenizer import get_cached_tokenizer, tokenize_text
 
@@ -359,6 +399,7 @@ def _token_count(texts: List[str], model: str = "") -> TokenCount:
             total=sum(counts),
             model=model or str(getattr(cfg, "name", "") or ""),
             n_vocab=n_vocab,
+            source=source,
         )
     except Exception as e:  # noqa: BLE001
         log.warning("token_count failed: %s", e)

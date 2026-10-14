@@ -96,3 +96,55 @@ def test_schema_exposes_the_query():
     sdl = str(gql.schema)
     assert "type TokenCount" in sdl
     assert 'tokenCount(texts: [String!]!, model: String! = ""): TokenCount!' in sdl
+
+
+def test_a_catalog_model_that_is_not_loaded_counts_with_its_own_vocabulary(
+    monkeypatch, tmp_path
+):
+    """2026-10-14: size work for a model before it is up (the 262k qwen3-next
+    curate seat while the Mac serves muse). A catalog name that is neither the
+    primary nor resident counts with a vocab-only tokenizer from its own GGUF."""
+    import types
+
+    gguf = tmp_path / "other.gguf"
+    gguf.write_bytes(b"GGUF")
+    seen = []
+
+    def tok_for(cfg=None):
+        seen.append(getattr(getattr(cfg, "model", None), "path", None))
+        return _Tok(per_char=2, vocab=151936)
+
+    monkeypatch.setattr("inference.tokenizer.get_cached_tokenizer", tok_for)
+    monkeypatch.setattr("core.resident_models.get_resident", lambda name: None)
+    monkeypatch.setattr(
+        "core.config.load_named_config",
+        lambda name: types.SimpleNamespace(
+            name=name, model=types.SimpleNamespace(name=name, path=str(gguf))
+        ),
+    )
+    gql._VOCAB_ONLY_CFGS.clear()
+    out = gql._token_count(["abc"], model="catalog-x")
+    assert out.counts == [6] and out.source == "vocab_only" and out.n_vocab == 151936
+    assert seen == [str(gguf)], "counted with THAT model's file, not the primary's"
+    gql._VOCAB_ONLY_CFGS.clear()
+
+
+def test_a_catalog_model_whose_file_is_elsewhere_is_an_error(monkeypatch):
+    """A Mac-only GGUF is counted by the Mac: no count beats a wrong one."""
+    import types
+
+    _patch(monkeypatch, resident=lambda name: None)
+    monkeypatch.setattr(
+        "core.config.load_named_config",
+        lambda name: types.SimpleNamespace(
+            model=types.SimpleNamespace(path="/Users/elsewhere/model.gguf")
+        ),
+    )
+    gql._VOCAB_ONLY_CFGS.clear()
+    out = gql._token_count(["x"], model="mac-only")
+    assert out.counts == [] and "not on this host" in out.error
+
+
+def test_the_source_says_which_tokenizer_answered(monkeypatch):
+    _patch(monkeypatch)
+    assert gql._token_count(["x"]).source == "active"
