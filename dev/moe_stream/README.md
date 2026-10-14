@@ -93,3 +93,30 @@ VRAM against the 48 GB of the two 3090s:
 - **As published (BF16 non-experts):** does not fit at any slot count. 42 GB + ≥ 11 GB is over 48 GB.
 - **Non-experts requantized to Q8_0 (~22 GB):** fits with `-ub 1` and 8–12 slots. Generation and prompt processing would both be roughly ~1 token/s (an estimate).
 - **Non-experts at Q4_K (~11 GB):** 24 slots and batched prompts come to about 48 GB. Too tight.
+
+### Step 2b: the PR merged onto current master (2026-10-14)
+
+Why: the PR's July base predates the `mimo2` fixes MiMo-V2.6-Pro needs. Since then upstream has
+- fixed the mimo2 SWA pattern load (#28865);
+- fixed tensor split for fused QKV with uneven K/V head sizes (#29294);
+- added MiMo MTP and DFlash support.
+
+What the merge took:
+- Branch `moe-stream-on-master` in `~/build/moe_stream/llama.cpp`, with origin/master merged into the PR.
+- 26 conflict hunks in 10 files, resolved by `~/build/moe_stream/resolve_merge.py`. Every hunk keeps both sides.
+- Upstream's `load_mode` replaces the PR's `use_mmap` switch.
+- `TENSOR_STREAMED` moves to bit 6, because upstream's ALLOW_RESHAPE and READ_LAZY took bits 4 and 5.
+- `build_lora_mm_id` takes both the PR's `ids_scale` and upstream's MoE-cache `slots`.
+- Streamed-expert routing applies to real model layers only, not head blocks.
+- The PR's uses of `hparams.n_expert_used` become `n_expert_used_max()`, now that upstream's per-layer method replaced the field.
+
+It builds with CUDA. Output check against an unmerged PR-head build, CPU only (`-ngl 0`, 8 threads, beside the live mission):
+
+| build | stream, 24 slots | stream, 64 slots (every expert) |
+|---|---|---|
+| unmerged PR head | diverges at char 333 of 561 | exact |
+| merged | diverges at char 280 of 539 | exact |
+
+The divergence comes from the PR, not the merge. With every expert cached the output is exact. When a ubatch runs in waves, the wave outputs are summed in a different order, so a greedy generation eventually flips a token: 32 slots on CUDA and 24 slots on CPU. The two builds' baselines also differ from each other, because three months of kernel changes separate them.
+
+Results are in `results/olmoe_20261014_134141_merged_cpu/` and `results/olmoe_20261014_134357_prbase_cpu/`.

@@ -1,0 +1,30 @@
+0.00.039.355 I srv  llama_server: initializing ...
+0.00.039.363 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.039.421 I srv  init_listene: The UI is disabled
+0.00.039.421 I srv  init_listene: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+0.00.039.468 W srv  llama_server: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.041.988 I srv    load_model: loading model '/home/lah-rb/models/moe_stream/olmoe/olmoe-1b-7b-0924-instruct-q4_k_m.gguf'
+0.00.354.359 W llama_model_load: disabling mmap because MoE expert streaming is enabled
+0.00.517.217 W llama_context: disabling op offload: the expert streaming cache is in host memory
+0.00.682.317 I cmn          init: llama threadpool init, n_threads = 8
+0.00.797.088 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 4096, kv_unified = 'false'
+0.00.798.464 I srv  llama_server: model loaded
+0.00.798.468 I srv  llama_server: listening on http://127.0.0.1:8091
+0.01.981.020 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = -1
+0.01.981.043 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.16.606.139 I slot print_timing: id  0 | task 0 | prompt eval time =   14369.99 ms /   677 tokens (   21.23 ms per token,    47.11 tokens per second)
+0.16.606.142 I slot print_timing: id  0 | task 0 |        eval time =     255.08 ms /     8 tokens (   36.44 ms per token,    27.44 tokens per second)
+0.16.606.143 I slot print_timing: id  0 | task 0 |       total time =   14625.07 ms /   685 tokens
+0.16.606.147 I slot print_timing: id  0 | task 0 |    graphs reused =          6
+0.16.606.147 I slot print_timing: id  0 | task 0 |   graph reallocs =          1    /     2        (same size) / (changed size)
+0.16.606.189 I slot      release: id  0 | task 0 | stop processing: n_tokens = 684, truncated = 0
+0.16.607.992 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 0.990
+0.16.608.011 I slot launch_slot_: id  0 | task 9 | processing task, is_child = 0
+0.34.036.150 I slot print_timing: id  0 | task 9 | n_gen =    100, tg =  32.33 t/s, tg_3s =  32.66 t/s
+0.34.907.756 I slot print_timing: id  0 | task 9 | prompt eval time =   14365.84 ms /   677 tokens (   21.22 ms per token,    47.13 tokens per second)
+0.34.907.759 I slot print_timing: id  0 | task 9 |        eval time =    3933.89 ms /   128 tokens (   30.98 ms per token,    32.28 tokens per second)
+0.34.907.760 I slot print_timing: id  0 | task 9 |       total time =   18299.73 ms /   805 tokens
+0.34.907.760 I slot print_timing: id  0 | task 9 |    graphs reused =        131
+0.34.907.761 I slot print_timing: id  0 | task 9 |   graph reallocs =          3    /     4        (same size) / (changed size)
+0.34.907.792 I slot      release: id  0 | task 9 | stop processing: n_tokens = 804, truncated = 0
+0.34.908.348 I srv    operator(): operator(): cleaning up before exit...

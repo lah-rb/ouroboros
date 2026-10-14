@@ -21,26 +21,50 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-BUILD = Path.home() / "build/moe_stream/llama.cpp/build/bin"
+BUILD = Path(
+    os.environ.get("MOE_STREAM_BIN")
+    or Path.home() / "build/moe_stream/llama.cpp/build/bin"
+)
 MODEL = Path.home() / "models/moe_stream/olmoe/olmoe-1b-7b-0924-instruct-q4_k_m.gguf"
 PORT = 8091
 BASE = ["-m", str(MODEL), "-ngl", "99", "-sm", "layer", "-c", "4096", "--port", str(PORT),
         "-np", "1", "--no-webui", "-fa", "on"]  # fmt: skip
 PROMPT = (
-    "The Raman spectrum of calcite shows a strong symmetric stretching band of the carbonate ion near "
-    "1086 cm-1, lattice modes near 155 and 282 cm-1, and an in-plane bending mode near 712 cm-1. "
-) * 14 + "\nSummarize what these bands say about the mineral's structure, in detail:\n"
+    (
+        "The Raman spectrum of calcite shows a strong symmetric stretching band of the carbonate ion near "
+        "1086 cm-1, lattice modes near 155 and 282 cm-1, and an in-plane bending mode near 712 cm-1. "
+    )
+    * 14
+    + "\nSummarize what these bands say about the mineral's structure, in detail:\n"
+)
 
 ARMS = {
     # the PR refuses fewer than 3 * n_expert_used slots per layer (24 for OLMoE's top-8)
     "baseline": [],
     "stream_24s_io4": ["--moe-stream-cache", "24s", "--moe-stream-io-threads", "4"],
     "stream_32s_io4": ["--moe-stream-cache", "32s", "--moe-stream-io-threads", "4"],
-    "stream_64s_io4": ["--moe-stream-cache", "64s", "--moe-stream-io-threads", "4"],  # every expert
+    "stream_64s_io4": [
+        "--moe-stream-cache",
+        "64s",
+        "--moe-stream-io-threads",
+        "4",
+    ],  # every expert
     "stream_24s_io1": ["--moe-stream-cache", "24s", "--moe-stream-io-threads", "1"],
     "stream_24s_io8": ["--moe-stream-cache", "24s", "--moe-stream-io-threads", "8"],
-    "stream_24s_direct": ["--moe-stream-cache", "24s", "--moe-stream-io-threads", "4", "--moe-stream-direct"],
-    "stream_cpu_moe": ["--moe-stream-cache", "24s", "--moe-stream-io-threads", "4", "--cpu-moe"],
+    "stream_24s_direct": [
+        "--moe-stream-cache",
+        "24s",
+        "--moe-stream-io-threads",
+        "4",
+        "--moe-stream-direct",
+    ],
+    "stream_cpu_moe": [
+        "--moe-stream-cache",
+        "24s",
+        "--moe-stream-io-threads",
+        "4",
+        "--cpu-moe",
+    ],
 }
 
 
@@ -57,7 +81,9 @@ def _wait_up(proc, log: Path, timeout: float = 300) -> bool:
         if proc.poll() is not None:
             return False
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/health", timeout=5) as r:
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{PORT}/health", timeout=5
+            ) as r:
                 if r.status == 200:
                     return True
         except Exception:  # noqa: BLE001 -- not up yet
@@ -75,7 +101,9 @@ def run_arm(name: str, extra: list[str], out_dir: Path) -> dict:
     row: dict = {"arm": name, "args": extra}
     try:
         if not _wait_up(proc, log):
-            row["error"] = f"server did not come up (exit {proc.poll()}); see {log.name}"
+            row["error"] = (
+                f"server did not come up (exit {proc.poll()}); see {log.name}"
+            )
             return row
         body = {"prompt": PROMPT, "n_predict": 128, "temperature": 0, "top_k": 1, "seed": 1,
                 "cache_prompt": False}  # fmt: skip
@@ -97,18 +125,35 @@ def run_arm(name: str, extra: list[str], out_dir: Path) -> dict:
 
 
 def main() -> None:
+    import argparse
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument(
+        "--ngl", default="99", help="0 = CPU only (runs beside the live GPU mission)"
+    )
+    ap.add_argument("--arms", default="", help="comma list of ARMS keys (default: all)")
+    ap.add_argument("--tag", default="")
+    ap.add_argument("--threads", default="", help="-t for llama-server (CPU runs)")
+    a = ap.parse_args()
+    BASE[BASE.index("-ngl") + 1] = a.ngl
+    if a.threads:
+        BASE.extend(["-t", a.threads])
+    arms = {k: v for k, v in ARMS.items() if not a.arms or k in a.arms.split(",")}
     stamp = time.strftime("%Y%m%d_%H%M%S")
-    out_dir = HERE / "results" / f"olmoe_{stamp}"
+    out_dir = HERE / "results" / f"olmoe_{stamp}{('_' + a.tag) if a.tag else ''}"
     out_dir.mkdir(parents=True, exist_ok=True)
     rows = []
-    for name, extra in ARMS.items():
+    for name, extra in arms.items():
         row = run_arm(name, extra, out_dir)
         rows.append(row)
         ref = rows[0].get("text", "")
         same = row.get("text") == ref if ref and "text" in row else None
         prefix = 0
         if ref and row.get("text"):
-            while prefix < min(len(ref), len(row["text"])) and ref[prefix] == row["text"][prefix]:
+            while (
+                prefix < min(len(ref), len(row["text"]))
+                and ref[prefix] == row["text"][prefix]
+            ):
                 prefix += 1
         row["matches_baseline"] = same
         row["common_prefix_chars"] = prefix

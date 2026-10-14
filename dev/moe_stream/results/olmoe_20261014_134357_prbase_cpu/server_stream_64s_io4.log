@@ -1,0 +1,28 @@
+warning: no usable GPU found, --gpu-layers option will be ignored
+warning: one possible reason is that llama.cpp was compiled without GPU support
+warning: consult docs/build.md for compilation instructions
+warning: llama.cpp was compiled without support for GPU offload. Setting the split mode has no effect.
+0.00.002.820 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.002.885 I srv          init: The UI is disabled
+0.00.002.887 I srv          init: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+0.00.004.137 I srv    load_model: loading model '/home/lah-rb/models/moe_stream/olmoe/olmoe-1b-7b-0924-instruct-q4_k_m.gguf'
+0.00.050.091 W llama_model_load: disabling mmap because MoE expert streaming is enabled
+0.00.085.519 W llama_moe_stream_resolve_slots: MoE expert cache of 64 slots covers all 64 experts -- streaming disabled, loading normally
+0.01.690.413 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 4096, kv_unified = 'false'
+0.01.691.892 I srv  llama_server: model loaded
+0.01.691.895 I srv  llama_server: listening on http://127.0.0.1:8091
+0.01.998.704 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = -1
+0.01.998.722 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.05.315.471 I slot print_timing: id  0 | task 0 | prompt eval time =    3161.13 ms /   677 tokens (    4.67 ms per token,   214.16 tokens per second)
+0.05.315.473 I slot print_timing: id  0 | task 0 |        eval time =     155.59 ms /     8 tokens (   19.45 ms per token,    51.42 tokens per second)
+0.05.315.473 I slot print_timing: id  0 | task 0 |       total time =    3316.72 ms /   685 tokens
+0.05.315.476 I slot print_timing: id  0 | task 0 |    graphs reused =          6
+0.05.315.506 I slot      release: id  0 | task 0 | stop processing: n_tokens = 684, truncated = 0
+0.05.317.255 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, sim_best = 1.000 (> 0.100 thold), f_keep = 0.990
+0.05.317.267 I slot launch_slot_: id  0 | task 9 | processing task, is_child = 0
+0.11.360.666 I slot print_timing: id  0 | task 9 | prompt eval time =    3185.28 ms /   677 tokens (    4.70 ms per token,   212.54 tokens per second)
+0.11.360.669 I slot print_timing: id  0 | task 9 |        eval time =    2858.11 ms /   128 tokens (   22.33 ms per token,    44.78 tokens per second)
+0.11.360.670 I slot print_timing: id  0 | task 9 |       total time =    6043.38 ms /   805 tokens
+0.11.360.671 I slot print_timing: id  0 | task 9 |    graphs reused =        131
+0.11.360.702 I slot      release: id  0 | task 9 | stop processing: n_tokens = 804, truncated = 0
+0.11.361.154 I srv    operator(): operator(): cleaning up before exit...
