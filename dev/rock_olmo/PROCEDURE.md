@@ -10,6 +10,22 @@ Corpus-side prep (extraction, curation, packing) is a separate
 checklist: `~/tools/ouroboros-ops/PRETRAIN_PREP.md`. This document
 starts where that one ends — with packed, grounded artifacts on disk.
 
+**Names (2026-10-14).** Every checkpoint has one registry name,
+`p<section>-c<corpus>-<family><attempt>[-s<stage>]`. For example,
+`p22l-c6-xml1-s2` is the §22l model on corpus c6, from the first attempt
+at the XML recipe, stage 2.
+- The table, old-name aliases and lineage are in `MODELS.md`, rendered
+  from `models.json` by `registry.py`.
+- Each name is a symlink under `~/models/rock-olmo/`, and corpora have
+  `c<N>` links beside their `v<N>` directories.
+- The sections below keep the names they were written with:
+  - "v4" / "stage1" / "stage2" = the §19 `p19-c4-cpt1-*` checkpoints
+    (called "v2" in §22);
+  - "v3_stage*" / "v3b" / "v3l" = the §22 `p22*-c6-xml1-*` checkpoints.
+- **A new run is named and registered BEFORE launch**
+  (`registry.py add --name … --parent …`) and trains into
+  `~/models/rock-olmo/<name>`.
+
 ---
 
 ## 0. Prerequisites

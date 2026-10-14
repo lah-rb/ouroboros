@@ -11,7 +11,9 @@
 #   science, near our domain (transfer)      : arc_easy, arc_challenge, sciq (full)
 #   knowledge breadth                        : mmlu, 0-shot, 40 per subject (2,280)
 #   ONE common general-loss axis             : wikitext word perplexity (the runs' replay sets differ:
-#                                              v4 base 2.118 vs v6 base 2.177, so each run's % is local)
+#                                              c4 base 2.118 vs c6 base 2.177, so each run's % is local)
+#
+# Checkpoints by registry name (dev/rock_olmo/MODELS.md; renamed 2026-10-14 -- results moved with them).
 #
 # ~2 h a checkpoint at 16 threads, nice 15. Re-running skips what is done.
 #   setsid nohup dev/rock_olmo/bench_forgetting_cpu.sh > ~/tmp/cpu_bench/run.log 2>&1 & disown
@@ -19,18 +21,19 @@ set -u
 OUT=${OUT:-$HOME/tmp/cpu_bench}
 M=$HOME/models
 TOK=$M/OLMo-2-0425-1B
+R=$M/rock-olmo  # one symlink per registry name (dev/rock_olmo/registry.py link)
 LM=$HOME/venvs/lmeval/bin/lm_eval
 export OMP_NUM_THREADS=${THREADS:-16} MKL_NUM_THREADS=${THREADS:-16} TOKENIZERS_PARALLELISM=false
 
 # name | model dir | replay rise in its own run (eval_replay_loss vs that run's step 0)
 CKPTS=(
   "base|$TOK|0"
-  "v4_s1_e093|$M/olmo2-1b-spectra-full/stage1_epoch1|+2.84% (v4 set)"
-  "v3_s1_final|$M/olmo2-1b-spectra-full/v3_stage1/final|+3.45% (v6 set)"
-  "v4_s1_final|$M/olmo2-1b-spectra-full/stage1/final|+4.42% (v4 set)"
-  "v4_s2_final|$M/olmo2-1b-spectra-full/stage2/final|+6.6% (v4 set)"
-  "v3_s2b_final|$M/olmo2-1b-spectra-full/v3_stage2b/final|stage 2 (v6 set)"
-  "v3_s2l_final|$M/olmo2-1b-spectra-full/v3_stage2l/final|stage 2, best model (v6 set)"
+  "p19-c4-cpt1-s1-e093|$R/p19-c4-cpt1-s1-e093|+2.84% (c4 replay set)"
+  "p22c-c6-xml1-s1|$R/p22c-c6-xml1-s1|+3.45% (c6 replay set)"
+  "p19-c4-cpt1-s1|$R/p19-c4-cpt1-s1|+4.42% (c4 replay set)"
+  "p19-c4-cpt1-s2|$R/p19-c4-cpt1-s2|+6.6% (c4 replay set)"
+  "p22j-c6-xml1-s2|$R/p22j-c6-xml1-s2|stage 2 (c6 replay set)"
+  "p22l-c6-xml1-s2|$R/p22l-c6-xml1-s2|stage 2, best identifier (c6 replay set)"
 )
 TASK_GROUPS=(
   "full|lambada_openai,piqa,winogrande,arc_easy,arc_challenge,sciq,wikitext|"

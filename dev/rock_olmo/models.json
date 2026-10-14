@@ -1,0 +1,269 @@
+{
+  "scheme": "p<section>-c<corpus>-<family><attempt>[-s<stage>[a]][-e<epoch x100>|-smoke]",
+  "adopted": "2026-10-14",
+  "link_root": "~/models/rock-olmo",
+  "corpus_root": "~/corpora/rock-olmo-training",
+  "families": {
+    "lora": "LoRA adapter on the frozen base (runs 1-2, August)",
+    "cpt": "full-parameter continued pretraining (stage 1 pile) then a shaped anneal (stage 2)",
+    "inv": "inverse-identification fine-tune from a cpt endpoint",
+    "syn": "synthetic-corpus pilot (Raman vs LIBS framings)",
+    "xml": "FIM primer (s0) -> pile (s1) -> intensity-ranked XML record fill (s2) and its arms"
+  },
+  "corpora": {
+    "c1": {"dir": "v1", "built": "2026-08-24", "note": "first emitter output; no retained run trained on it"},
+    "c2": {"dir": "v2", "built": "2026-08-24", "note": "LoRA run 1 (PROCEDURE 11); that adapter was overwritten by run 2"},
+    "c3": {"dir": "v3", "built": "2026-08-24", "note": "LoRA run 2 (PROCEDURE 16-17): adds structure / polymorph / computed / LIBS views"},
+    "c4": {"dir": "v4", "built": "2026-09-07", "note": "two-stage pile + shapes (PROCEDURE 19), inverse set (20); 140.3M tok/epoch stage 1"},
+    "c5": {"dir": "v5", "built": "2026-09-11", "note": "synthetic pilot (21) and the FIM smoke (22)"},
+    "c6": {"dir": "v6", "built": "2026-09-19", "note": "the xml1 pass (22): stage0 FIM primer, stage1 pile (138.5M tok/epoch), stage2 XML and every 22g-22l arm"}
+  },
+  "bases": {
+    "base": {"path": "~/models/OLMo-2-0425-1B", "note": "OLMo-2-0425-1B, the init of every lineage"},
+    "base-sentinels": {"path": "~/models/OLMo-2-0425-1B-sentinels", "note": "base with FIM sentinel rows rescaled to 10.82 (PROCEDURE 22b)"}
+  },
+  "models": [
+    {
+      "name": "p17-c3-lora2",
+      "old": ["olmo2-1b-spectra-lora", "LoRA run 2"],
+      "date": "2026-08-24",
+      "parent": "base",
+      "path": "~/models/olmo2-1b-spectra-lora",
+      "run_dir": "~/models/olmo2-1b-spectra-lora",
+      "tokens": 11780551,
+      "result": "adapter r32: loss test passed, facts still wrong, structure views homogenised output; it damages the backbone (PROCEDURE 18)"
+    },
+    {
+      "name": "p19-c4-cpt1-s1-e093",
+      "old": ["stage1_epoch1", "v4_s1_e093"],
+      "date": "2026-09-08",
+      "parent": "base",
+      "path": "~/models/olmo2-1b-spectra-full/stage1_epoch1",
+      "run_dir": "~/models/olmo2-1b-spectra-full/stage1",
+      "result": "last checkpoint inside the +3 % replay bound (replay +2.84 %)"
+    },
+    {
+      "name": "p19-c4-cpt1-s1",
+      "old": ["stage1/final", "v4_s1_final", "the 'v2' run in PROCEDURE 22"],
+      "date": "2026-09-09",
+      "parent": "base",
+      "path": "~/models/olmo2-1b-spectra-full/stage1/final",
+      "fp32": "~/models/olmo2-1b-spectra-full/stage1/final_fp32",
+      "run_dir": "~/models/olmo2-1b-spectra-full/stage1",
+      "tokens": 280580096,
+      "steps": 4282,
+      "result": "papers val -18.9 %; replay +4.4 % (bound failed); recall formula 0.38 / bands 0.51 / inverse 0.00"
+    },
+    {
+      "name": "p19-c4-cpt1-s2-e091",
+      "old": ["stage2_epoch1"],
+      "date": "2026-09-09",
+      "parent": "p19-c4-cpt1-s1",
+      "path": "~/models/olmo2-1b-spectra-full/stage2_epoch1",
+      "run_dir": "~/models/olmo2-1b-spectra-full/stage2",
+      "result": "stage-2 fallback before the second pass (papers +0.6 %, replay +1.0 %)"
+    },
+    {
+      "name": "p19-c4-cpt1-s2",
+      "old": ["stage2/final", "v4_s2_final"],
+      "date": "2026-09-09",
+      "parent": "p19-c4-cpt1-s1",
+      "path": "~/models/olmo2-1b-spectra-full/stage2/final",
+      "fp32": "~/models/olmo2-1b-spectra-full/stage2/checkpoint-440",
+      "run_dir": "~/models/olmo2-1b-spectra-full/stage2",
+      "tokens": 28774400,
+      "steps": 440,
+      "result": "formula 0.62 / bands 0.63 / crystal 0.47 / inverse 0.00; least forgetful (GENERAL -3.0, MMLU -0.6)"
+    },
+    {
+      "name": "p20-c4-inv1",
+      "old": ["inverse_exp", "inverse_final"],
+      "date": "2026-09-10",
+      "parent": "p19-c4-cpt1-s1",
+      "path": "~/models/olmo2-1b-spectra-full/inverse_exp/final",
+      "run_dir": "~/models/olmo2-1b-spectra-full/inverse_exp",
+      "tokens": 24772608,
+      "steps": 378,
+      "result": "FALSIFIED: held-out top-1 0.001 vs kNN 0.49 -- the peak list is not read"
+    },
+    {
+      "name": "p21b-c5-syn1-smoke",
+      "old": ["synth_pilot_smoke"],
+      "date": "2026-09-11",
+      "parent": "base",
+      "path": "~/models/olmo2-1b-spectra-full/synth_pilot_smoke/final",
+      "run_dir": "~/models/olmo2-1b-spectra-full/synth_pilot_smoke",
+      "tokens": 655360,
+      "steps": 20,
+      "result": "20-step smoke of the synthetic pilot"
+    },
+    {
+      "name": "p21b-c5-syn1",
+      "old": ["synth_pilot"],
+      "date": "2026-09-12",
+      "parent": "base",
+      "path": "~/models/olmo2-1b-spectra-full/synth_pilot/final",
+      "run_dir": "~/models/olmo2-1b-spectra-full/synth_pilot",
+      "tokens": 17891328,
+      "steps": 546,
+      "result": "from base: unseen-framing loss -46 %, replay +2.2 %"
+    },
+    {
+      "name": "p21c-c5-syn1",
+      "old": ["synth_pilot_s1"],
+      "date": "2026-09-12",
+      "parent": "p19-c4-cpt1-s1",
+      "path": "~/models/olmo2-1b-spectra-full/synth_pilot_s1/final",
+      "run_dir": "~/models/olmo2-1b-spectra-full/synth_pilot_s1",
+      "tokens": 17891328,
+      "steps": 546,
+      "result": "from p19 s1: unseen-framing loss -48.7 %, but reference +52.5 % and papers +6.3 %"
+    },
+    {
+      "name": "p22-c5-xml1-smoke",
+      "old": ["fim_smoke"],
+      "date": "2026-09-19",
+      "parent": "p19-c4-cpt1-s1",
+      "path": "~/models/olmo2-1b-spectra-full/fim_smoke/final",
+      "run_dir": "~/models/olmo2-1b-spectra-full/fim_smoke",
+      "tokens": 28737536,
+      "steps": 877,
+      "result": "FIM smoke that set the 22 design; shares shards with replay, so never used for a replay claim"
+    },
+    {
+      "name": "p22a-c6-xml1-s0",
+      "old": ["v3_stage0"],
+      "date": "2026-09-20",
+      "parent": "base",
+      "path": "~/models/olmo2-1b-spectra-full/v3_stage0/checkpoint-1500",
+      "run_dir": "~/models/olmo2-1b-spectra-full/v3_stage0",
+      "steps": 1500,
+      "result": "FIM primer at 3e-5 stopped by rule at step 1,500: PSM copy_suffix flat at ~0.16-0.23"
+    },
+    {
+      "name": "p22b-c6-xml1-s0",
+      "old": ["v3_stage0_ab"],
+      "date": "2026-09-20",
+      "parent": "base-sentinels",
+      "path": "~/models/olmo2-1b-spectra-full/v3_stage0_ab/final",
+      "fp32": "~/models/olmo2-1b-spectra-full/v3_stage0_ab/final_fp32",
+      "run_dir": "~/models/olmo2-1b-spectra-full/v3_stage0_ab",
+      "tokens": 16384000,
+      "steps": 500,
+      "result": "FALSIFIED: rescaled sentinels, PSM 0.179 vs bar 0.26"
+    },
+    {
+      "name": "p22a-c6-xml1-s0a",
+      "old": ["v3_stage0_anneal"],
+      "date": "2026-09-20",
+      "parent": "p22a-c6-xml1-s0",
+      "path": "~/models/olmo2-1b-spectra-full/v3_stage0_anneal/final_fp32",
+      "fp32": "~/models/olmo2-1b-spectra-full/v3_stage0_anneal/final_fp32",
+      "run_dir": "~/models/olmo2-1b-spectra-full/v3_stage0_anneal",
+      "steps": 348,
+      "result": "348-step anneal of the stopped primer; recovered none of the drift; the s1 init"
+    },
+    {
+      "name": "p22c-c6-xml1-s1",
+      "old": ["v3_stage1", "v3_s1_final"],
+      "date": "2026-09-22",
+      "parent": "p22a-c6-xml1-s0a",
+      "path": "~/models/olmo2-1b-spectra-full/v3_stage1/final",
+      "fp32": "~/models/olmo2-1b-spectra-full/v3_stage1/final_fp32",
+      "run_dir": "~/models/olmo2-1b-spectra-full/v3_stage1",
+      "tokens": 276807680,
+      "steps": 4224,
+      "result": "paper 1.318; replay +3.4 % (halving fired e1.04); recall formula 0.52 / bands 0.675"
+    },
+    {
+      "name": "p22e-c6-xml1-s2",
+      "old": ["v3_stage2"],
+      "date": "2026-09-22",
+      "parent": "p22c-c6-xml1-s1",
+      "path": "~/models/olmo2-1b-spectra-full/v3_stage2/final",
+      "fp32": "~/models/olmo2-1b-spectra-full/v3_stage2/final_fp32",
+      "run_dir": "~/models/olmo2-1b-spectra-full/v3_stage2",
+      "tokens": 26804224,
+      "steps": 818,
+      "result": "XML fill 0.92-1.00 on trained species; identity from the numeric key alone 0.014"
+    },
+    {
+      "name": "p22g-c6-xml1-s2",
+      "old": ["v3_stage2g"],
+      "date": "2026-09-23",
+      "parent": "p22c-c6-xml1-s1",
+      "path": "~/models/olmo2-1b-spectra-full/v3_stage2g/final",
+      "fp32": "~/models/olmo2-1b-spectra-full/v3_stage2g/final_fp32",
+      "run_dir": "~/models/olmo2-1b-spectra-full/v3_stage2g",
+      "tokens": 34537472,
+      "steps": 1054,
+      "result": "granular pairs: the backward lookup is learnable, and it is a string lookup"
+    },
+    {
+      "name": "p22h-c6-xml1-s2",
+      "old": ["v3_stage2r"],
+      "date": "2026-09-23",
+      "parent": "p22c-c6-xml1-s1",
+      "path": "~/models/olmo2-1b-spectra-full/v3_stage2r/final",
+      "fp32": "~/models/olmo2-1b-spectra-full/v3_stage2r/final_fp32",
+      "run_dir": "~/models/olmo2-1b-spectra-full/v3_stage2r",
+      "tokens": 38371328,
+      "steps": 1171,
+      "result": "resolution arm: jitter taught the model to ignore the bands"
+    },
+    {
+      "name": "p22i-c6-xml1-s2",
+      "old": ["v3_stage2d"],
+      "date": "2026-09-24",
+      "parent": "p22c-c6-xml1-s1",
+      "path": "~/models/olmo2-1b-spectra-full/v3_stage2d/final",
+      "fp32": "~/models/olmo2-1b-spectra-full/v3_stage2d/final_fp32",
+      "run_dir": "~/models/olmo2-1b-spectra-full/v3_stage2d",
+      "tokens": 44007424,
+      "steps": 1343,
+      "result": "digit-rendered bands: first jitter-tolerant backward signal, too weak to pass"
+    },
+    {
+      "name": "p22j-c6-xml1-s2",
+      "old": ["v3_stage2b", "v3b", "v3_s2b_final"],
+      "date": "2026-09-24",
+      "parent": "p22c-c6-xml1-s1",
+      "path": "~/models/olmo2-1b-spectra-full/v3_stage2b/final",
+      "fp32": "~/models/olmo2-1b-spectra-full/v3_stage2b/final_fp32",
+      "run_dir": "~/models/olmo2-1b-spectra-full/v3_stage2b",
+      "tokens": 41222144,
+      "steps": 1258,
+      "result": "budget arm: bands -> name 0.78 exact / 0.12 real (exposure was the limit)"
+    },
+    {
+      "name": "p22k-c6-xml1-s2",
+      "old": ["v3_stage2k"],
+      "date": "2026-09-25",
+      "parent": "p22c-c6-xml1-s1",
+      "path": "~/models/olmo2-1b-spectra-full/v3_stage2k/final",
+      "fp32": "~/models/olmo2-1b-spectra-full/v3_stage2k/final_fp32",
+      "run_dir": "~/models/olmo2-1b-spectra-full/v3_stage2k",
+      "tokens": 45940736,
+      "steps": 1402,
+      "result": "real-like variation from s1: nothing learned, collapsed to a fixed guess"
+    },
+    {
+      "name": "p22l-c6-xml1-s2",
+      "old": ["v3_stage2l", "v3l", "v3_s2l_final", "demo olmo2-1b-v3l-*.gguf"],
+      "date": "2026-09-25",
+      "parent": "p22j-c6-xml1-s2",
+      "path": "~/models/olmo2-1b-spectra-full/v3_stage2l/final",
+      "fp32": "~/models/olmo2-1b-spectra-full/v3_stage2l/final_fp32",
+      "run_dir": "~/models/olmo2-1b-spectra-full/v3_stage2l",
+      "tokens": 20086784,
+      "steps": 613,
+      "result": "best identifier: bands -> name 0.89 exact / 0.23 real (70 % of the matcher); most forgetful (GENERAL -5.3, MMLU -3.4)"
+    }
+  ],
+  "groups": [
+    {
+      "glob": "~/models/olmo2-1b-spectra-head*",
+      "note": "frozen-backbone heads and their seed arms (PROCEDURE 13, 18, 20b): diagnostics over a backbone, not backbones; names kept"
+    }
+  ]
+}

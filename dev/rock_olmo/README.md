@@ -6,6 +6,9 @@ emits training records for the OLMo 2 1B passes. It lives under `dev/`
 because nothing in the agent runtime imports it and its lifetime is the
 project's, not the framework's.
 
+Checkpoint names follow one registry scheme: see `MODELS.md`
+(`registry.py check | link | resolve | add`).
+
 ## Inputs
 
 | input | what it supplies |

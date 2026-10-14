@@ -2,11 +2,13 @@
 
 A live demo that runs OLMo 2 1B base and the v3l fine-tune side by side on canned probes, both quantized, on candle. The prompts are byte-identical to the §22l probes: FIM-wrapped stripped records with digit-spaced bands.
 
+**Model name.** `v3l` is the registry checkpoint `p22l-c6-xml1-s2` (`dev/rock_olmo/MODELS.md`): §22l, corpus c6, the first XML-recipe attempt, stage 2. The demo keeps `v3l` as its model key and on-screen label, because both are built into the binary and the recorded probes. The GGUF files exist under both names; the registry names are symlinks to the originals.
+
 ## On the laptop
 
 You need two model files and this folder (without `target*/`):
 
-- `~/models/spectra-demo/olmo2-1b-v3l-q8_0.gguf` (1.6 GB)
+- `~/models/spectra-demo/olmo2-1b-p22l-c6-xml1-s2-q8_0.gguf` (1.6 GB; also `olmo2-1b-v3l-q8_0.gguf`)
 - `~/models/spectra-demo/olmo2-1b-base-q8_0.gguf` (1.6 GB)
 
 Each `.gguf` carries its own config and tokenizer. Build and serve:
@@ -14,7 +16,7 @@ Each `.gguf` carries its own config and tokenizer. Build and serve:
 ```sh
 cargo build --release                    # CPU. Apple Silicon: --features metal. NVIDIA: --features cuda
 ./target/release/spectra-demo serve \
-    --model v3l=/path/to/olmo2-1b-v3l-q8_0.gguf \
+    --model v3l=/path/to/olmo2-1b-p22l-c6-xml1-s2-q8_0.gguf \
     --model base=/path/to/olmo2-1b-base-q8_0.gguf
 # open http://127.0.0.1:8080/
 ```
@@ -64,7 +66,7 @@ Measured on the §22l T group: 60 trained species, PSM, the demo's three pairs, 
 cd dev/rock_olmo
 ./.venv/bin/python candle_demo/build_probes.py            # static/probes.json + validation.json, bf16 references (GPU)
 cd candle_demo
-./target/release/spectra-demo quantize --src ~/models/olmo2-1b-spectra-full/v3_stage2l/final \
+./target/release/spectra-demo quantize --src ~/models/rock-olmo/p22l-c6-xml1-s2 \
     --out ~/models/spectra-demo/olmo2-1b-v3l-q8_0.gguf --dtype q8_0
 ./target/release/spectra-demo check-tokens --model ~/models/spectra-demo/olmo2-1b-v3l-q8_0.gguf --probes static/probes.json
 ./target/release/spectra-demo run --model ~/models/spectra-demo/olmo2-1b-v3l-q8_0.gguf \

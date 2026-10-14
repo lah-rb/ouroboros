@@ -21,8 +21,9 @@ import os
 import numpy as np
 
 #: replay-loss rise in each checkpoint's own run (eval_replay_loss vs that lineage's step 0)
-RISE = {"base": 0.0, "v4_s1_e093": 2.84, "v3_s1_final": 3.45, "v4_s1_final": 4.42, "v3_s2b_final": 5.39,
-        "v4_s2_final": 6.61, "v3_s2l_final": 8.01}  # fmt: skip
+#: registry names (dev/rock_olmo/MODELS.md), ordered by rise
+RISE = {"base": 0.0, "p19-c4-cpt1-s1-e093": 2.84, "p22c-c6-xml1-s1": 3.45, "p19-c4-cpt1-s1": 4.42,
+        "p22j-c6-xml1-s2": 5.39, "p19-c4-cpt1-s2": 6.61, "p22l-c6-xml1-s2": 8.01}  # fmt: skip
 GENERAL = ("lambada_openai", "hellaswag", "piqa", "winogrande")
 SCIENCE = ("arc_easy", "arc_challenge", "sciq")
 NORM = ("hellaswag", "arc_easy", "arc_challenge", "piqa")
@@ -37,7 +38,7 @@ def load(root: str, name: str) -> tuple[dict, dict]:
         for task, m in (json.load(open(res)).get("results") or {}).items():
             agg[task] = m
     for f in glob.glob(os.path.join(root, name, "*", "*", "samples_*.jsonl")):
-        task = os.path.basename(f)[len("samples_"):].rsplit("_", 1)[0]
+        task = os.path.basename(f)[len("samples_") :].rsplit("_", 1)[0]
         group = "mmlu" if task.startswith("mmlu_") else task
         d = items.setdefault(group, {})
         for line in open(f):
@@ -45,13 +46,21 @@ def load(root: str, name: str) -> tuple[dict, dict]:
             key = (task, r["doc_id"])
             if group == "wikitext":
                 continue
-            acc = float(r.get("acc_norm", r.get("acc", 0.0)) if task in NORM else r.get("acc", 0.0))
+            acc = float(
+                r.get("acc_norm", r.get("acc", 0.0))
+                if task in NORM
+                else r.get("acc", 0.0)
+            )
             resps = r.get("filtered_resps") or []
             if task == "lambada_openai":
                 margin = float(resps[0][0]) if resps else 0.0
             else:
                 ll = [float(x[0]) for x in resps]
-                t = int(r["target"]) if str(r.get("target", "")).lstrip("-").isdigit() else None
+                t = (
+                    int(r["target"])
+                    if str(r.get("target", "")).lstrip("-").isdigit()
+                    else None
+                )
                 if t is None and task == "winogrande":
                     # winogrande's target is the shared continuation; the choice is doc["answer"] ("1"/"2")
                     t = int((r.get("doc") or {}).get("answer", 0)) - 1
@@ -84,7 +93,10 @@ def pooled(base_items: dict, ck_items: dict, tasks, rng) -> dict:
     if not parts:
         return {}
     mean = np.mean([p.mean(axis=0) for p in parts], axis=0)
-    boot = np.mean([p[rng.integers(0, len(p), size=(B, len(p)))].mean(axis=1) for p in parts], axis=0)
+    boot = np.mean(
+        [p[rng.integers(0, len(p), size=(B, len(p)))].mean(axis=1) for p in parts],
+        axis=0,
+    )
     lo, hi = np.percentile(boot, [2.5, 97.5], axis=0)
     return {"tasks": len(parts), "acc": mean[0] * 100, "acc_ci": (lo[0] * 100, hi[0] * 100), "margin": mean[1],
             "margin_ci": (lo[1], hi[1])}  # fmt: skip
@@ -101,7 +113,7 @@ def main() -> int:
         raise SystemExit("no base results yet")
     base_items, base_agg = load(a.root, "base")
     out = {}
-    print(f"{'checkpoint':14} {'replay':>7} {'wikitext ppl':>12}   {'GENERAL acc':>22} {'margin':>8}   "
+    print(f"{'checkpoint':20} {'replay':>7} {'wikitext ppl':>12}   {'GENERAL acc':>22} {'margin':>8}   "
           f"{'SCIENCE acc':>22}   {'MMLU acc':>20}")  # fmt: skip
     for n in names:
         items, agg = load(a.root, n)
@@ -109,14 +121,20 @@ def main() -> int:
         row = {"replay_rise_pct": RISE[n], "wikitext_word_ppl": wt, "tasks": {}}
         for t in sorted(set(items) & set(base_items)):
             row["tasks"][t] = paired(base_items[t], items[t], rng)
-        g, s = pooled(base_items, items, GENERAL, rng), pooled(base_items, items, SCIENCE, rng)
+        g, s = pooled(base_items, items, GENERAL, rng), pooled(
+            base_items, items, SCIENCE, rng
+        )
         row["general"], row["science"] = g, s
         mm = row["tasks"].get("mmlu") or {}
 
         def fmt(x):
-            return f"{x['acc']:+5.2f} [{x['acc_ci'][0]:+5.2f},{x['acc_ci'][1]:+5.2f}]" if x else "-"
+            return (
+                f"{x['acc']:+5.2f} [{x['acc_ci'][0]:+5.2f},{x['acc_ci'][1]:+5.2f}]"
+                if x
+                else "-"
+            )
 
-        print(f"{n:14} {RISE[n]:+6.2f}% {wt if wt else float('nan'):12.3f}   {fmt(g):>22} "
+        print(f"{n:20} {RISE[n]:+6.2f}% {wt if wt else float('nan'):12.3f}   {fmt(g):>22} "
               f"{g.get('margin', float('nan')):+8.3f}   {fmt(s):>22}   {fmt(mm):>20}")  # fmt: skip
         out[n] = row
     print("\nper task (acc delta vs base, 95 % paired CI; base accuracy in brackets):")
