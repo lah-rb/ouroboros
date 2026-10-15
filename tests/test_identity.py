@@ -380,3 +380,42 @@ async def test_drain_routes_layer_two_and_books_no_review(monkeypatch):
     ), "nothing about the paper is booked"
     assert "p" not in ca._CURATE_CLAIMS
     _clear_state()
+
+
+def _cut_review_fx(original: str):
+    from tests.test_charters import _Fx, _j
+
+    data = _j({"identity": "different_work", "document_title": "Thesis Summary and Future Work",
+               "verdict": "usable", "document_form": "thesis", "values": "in_text", "summary": "S",
+               "issues": []})  # fmt: skip
+    files = {"databank/papers.jsonl": ""}
+    if original:
+        files[f"databank/markdown/_chapter_cut/{REC['paper_key']}.md"] = original
+    return _Fx([data] + [_j({"fit": "none", "reason": "no"})] * 8, files=files)
+
+
+@pytest.mark.asyncio
+async def test_a_cut_document_is_identified_by_its_original_not_its_kept_chapters():
+    """2026-10-15: a JCU thesis cut by the Sonnet reader lost its front matter; its first kept chapter was
+    "Thesis Summary and Future Work", the review read another work, and the cut text carried neither the
+    DOI nor the title -- quarantined, back to acquisition. The original, which the cut keeps, carries both.
+    """
+    from agent.actions import curation_actions as ca
+
+    fx = _cut_review_fx(f"# {TITLE}\ndoi: 10.1234/shell.2020.001\n{FILLER}")
+    doc = f"# Thesis Summary and Future Work\n{FILLER}"
+    rec = {**REC, "chapter_cut": {"provenance": "databank/chapter_cuts/x.json"}}
+    r = await ca._review_with_charters(fx, REC["paper_key"], doc, rec, _cs())
+    assert r["status"] != "wrong_document"
+    assert any("identity: the review read different_work" in i for i in r["issues"])
+
+
+@pytest.mark.asyncio
+async def test_a_cut_document_whose_original_is_another_work_is_still_routed():
+    from agent.actions import curation_actions as ca
+
+    fx = _cut_review_fx(f"# Some other thesis entirely\n{FILLER}")
+    doc = f"# Thesis Summary and Future Work\n{FILLER}"
+    rec = {**REC, "chapter_cut": {"provenance": "databank/chapter_cuts/x.json"}}
+    r = await ca._review_with_charters(fx, REC["paper_key"], doc, rec, _cs())
+    assert r["status"] == "wrong_document"

@@ -2253,6 +2253,19 @@ def _fleet_view(effects) -> dict:
     return view if isinstance(view, dict) else {}
 
 
+async def _chapter_cut_original(effects, paper_key: str) -> str:
+    """The document as it was before its chapter cut (tools/chapter_cut.py keeps it as
+    databank/markdown/_chapter_cut/<key>[.en].md); '' when there is none."""
+    for name in (f"{paper_key}.en.md", f"{paper_key}.md"):
+        try:
+            fc = await effects.read_file(f"databank/markdown/_chapter_cut/{name}")
+        except Exception:  # noqa: BLE001 -- a missing original falls back to the doc
+            continue
+        if getattr(fc, "exists", False) and fc.content:
+            return fc.content
+    return ""
+
+
 async def curate_seat_need(effects, paper_key: str, rec: dict) -> int:
     """The seat (tokens) a paper's REVIEW needs: its deepest compression by the engine's own count plus the
     turn, or the engine's refusal mark (curate_min_seat_tokens) when that is larger; 0 when it cannot be
@@ -2943,8 +2956,16 @@ async def _review_with_charters(
         if data["identity"] in ("different_work", "collection"):
             from agent import identity as I
 
+            # A CUT document may have lost its front matter (the cut reader drops
+            # front_matter units), so the text that identifies it -- title page,
+            # DOI -- lives in the pre-cut original, which the cut keeps. Checked on
+            # the cut text, a JCU thesis whose first kept chapter is "Thesis Summary
+            # and Future Work" was quarantined as another work (2026-10-15).
+            body = doc
+            if (rec or {}).get("chapter_cut"):
+                body = await _chapter_cut_original(effects, paper_key) or doc
             text_check = I.check(
-                {**(rec or {}), "paper_key": paper_key}, doc[: I.HEAD_CHARS], body=doc
+                {**(rec or {}), "paper_key": paper_key}, body[: I.HEAD_CHARS], body=body
             )
             sig = text_check["signals"]
             if (
