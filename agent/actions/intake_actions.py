@@ -59,6 +59,14 @@ async def action_supervise_corpus(step_input: StepInput) -> StepOutput:
     except Exception:  # noqa: BLE001 -- supervision must never wedge the controller
         logger.exception("milestone cycle failed")
     databank = await read_databank(effects)
+    try:
+        # one copy per work (operator 2026-10-15): twins that arrived by any path intake does not
+        # see are flagged, and every flagged copy's files are jailed in quarantine/duplicate/
+        from agent import duplicates
+
+        await duplicates.sweep(effects, databank, by="supervise")
+    except Exception:  # noqa: BLE001 -- supervision must never wedge the controller
+        logger.exception("duplicate sweep failed")
     by_stage = drain_backlog(databank)
     by_stage["retag"] = sum(
         1 for r in databank.values() if r.get("status") == "needs_retag"

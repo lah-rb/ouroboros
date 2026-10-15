@@ -46,6 +46,7 @@ import os
 import re
 from typing import Any
 
+from agent import duplicates
 from agent.acquisition_routes import (
     crawler_walled_hosts,
     is_crawler_walled,
@@ -499,47 +500,17 @@ async def polite_request(
 # ── Databank helpers ──────────────────────────────────────────────────
 
 
-# A title shorter than this is not evidence of anything. "Editorial",
-# "Introduction", "Raman spectroscopy" all recur across unrelated papers, and
-# collapsing on one would suppress real work.
-_TITLE_DUP_MIN_CHARS = 40
-
-
-def _title_fingerprint(title: Any) -> str:
-    """Normalized title, or "" when it is too short to identify a paper."""
-    text = " ".join(str(title or "").lower().split())
-    # Punctuation varies between sources for the same paper (en-dash vs
-    # hyphen, curly vs straight quotes), so it cannot participate.
-    text = "".join(c for c in text if c.isalnum() or c.isspace())
-    text = " ".join(text.split())
-    return text if len(text) >= _TITLE_DUP_MIN_CHARS else ""
+# The twin rule lives in agent/duplicates.py (one rule for intake, the
+# supervise sweep and the operator tool). A title shorter than its minimum is
+# not evidence of anything: "Editorial", "Introduction", "Raman spectroscopy"
+# recur across unrelated papers, and collapsing on one would suppress real work.
+_title_fingerprint = duplicates.title_fingerprint
 
 
 def _title_index(databank: dict) -> dict[str, str]:
-    """fingerprint -> paper_key, preferring the record worth keeping.
-
-    When two existing records already share a title, the one with a retrieved
-    PDF wins, then the one with a DOI: a later duplicate should be pointed at
-    the copy we can actually use.
-    """
-    index: dict[str, str] = {}
-    for key, rec in databank.items():
-        fp = _title_fingerprint(rec.get("title"))
-        if not fp:
-            continue
-        held = index.get(fp)
-        if held is None:
-            index[fp] = key
-            continue
-        current, other = databank.get(held) or {}, rec
-        rank = lambda r: (  # noqa: E731 — local ordering, not an API
-            bool(r.get("pdf_path")),
-            r.get("access_status") == "oa_pdf",
-            bool(r.get("doi")),
-        )
-        if rank(other) > rank(current):
-            index[fp] = key
-    return index
+    """fingerprint -> paper_key, preferring the record worth keeping (a later
+    duplicate should be pointed at the copy we can actually use)."""
+    return duplicates.TwinIndex(databank).by_title
 
 
 def corpus_languages(step_input: Any) -> list[str]:
@@ -2059,7 +2030,14 @@ async def action_merge_candidates(step_input: StepInput) -> StepOutput:
     # is visible. Since the whole point is to avoid SPENDING on a paper we
     # already hold — fetch, OCR, and now translation — suppression buys the
     # entire benefit at none of the risk.
-    title_index = _title_index(databank)
+    #
+    # The index GROWS with the batch: two copies arriving together (2026-08-27,
+    # an article beside its own mistyped DOI) used to pass because each was
+    # checked only against what was held before the batch. The normalized DOI
+    # is matched too (10.46717//IGJ... is 10.46717/igj...).
+    from agent.persistence.models import _now_iso
+
+    twins = duplicates.TwinIndex(databank)
     dup_count = 0
 
     to_append: list[dict] = []
@@ -2067,10 +2045,14 @@ async def action_merge_candidates(step_input: StepInput) -> StepOutput:
     for key, cand in batch.items():
         existing = databank.get(key)
         if existing is None:
-            twin = title_index.get(_title_fingerprint(cand.get("title")))
-            if twin and twin != key:
+            twin, signal = twins.find(key, cand)
+            if twin:
                 cand["duplicate_of"] = twin
+                cand["duplicate_flag"] = {"why": f"same {signal} as {twin} at intake",
+                                          "by": "intake", "at": _now_iso()}  # fmt: skip
                 dup_count += 1
+            else:
+                twins.add(key, cand)
             to_append.append(cand)
             databank[key] = cand
             new_count += 1

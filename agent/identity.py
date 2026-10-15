@@ -327,8 +327,17 @@ def derived_paths(root: str | Path, key: str, rec: dict) -> list[Path]:
         db / "dataset" / f"{key}.json", db / "translations" / f"{key}.parts.jsonl",
         db / "translations" / f"{key}..parts.jsonl",
     ]  # fmt: skip
+    # per-key sidecars of the same document (2026-10-15: a jailed duplicate kept its OCR regions, table
+    # corrections and chapter-cut provenance until these were listed)
+    paths += [db / "table_triage" / f"{key}.json", db / "chapter_cuts" / f"{key}.json"]
     paths += [
         Path(p) for p in sorted(glob.glob(str(md / f"{glob.escape(key)}.part_*.md")))
+    ]
+    paths += [
+        Path(p)
+        for p in sorted(
+            glob.glob(str(db / "ocr_regions" / f"{glob.escape(key)}.part_*.json"))
+        )
     ]
     for field in ("pdf_path", "md_path", "md_en_path", "figtext_path", "dataset_path"):
         v = rec.get(field)
@@ -351,23 +360,30 @@ def extraction_reset_row(key: str) -> dict:
 
 
 def quarantine(
-    root: str | Path, key: str, rec: dict, why: dict, keep: tuple[str, ...] = ()
+    root: str | Path,
+    key: str,
+    rec: dict,
+    why: dict,
+    keep: tuple[str, ...] = (),
+    kind: str = "identity",
+    only: list[Path] | None = None,
 ) -> Path | None:
-    """MOVE the document and its derived artifacts to <root>/quarantine/identity/<key>/<stamp>/ (corpus-relative
+    """MOVE the document and its derived artifacts to <root>/quarantine/<kind>/<key>/<stamp>/ (corpus-relative
     paths kept: figtext/ and figdata/ share file names), with why.json. `keep` names files to COPY instead (a
-    PDF salvaged for another record is copied out first). None when nothing was stored.
+    PDF salvaged for another record is copied out first); `only` narrows the move to these paths (a jailed
+    duplicate never takes a file its keeper points at -- agent/duplicates.py). None when nothing was stored.
     """
     root = Path(root)
-    moved = derived_paths(root, key, rec)
+    moved = (
+        derived_paths(root, key, rec)
+        if only is None
+        else [p for p in only if p.exists()]
+    )
     if not moved:
         return None
-    q = (
-        root
-        / "quarantine"
-        / "identity"
-        / key
-        / datetime.now().strftime("%Y%m%dT%H%M%S")
-    )
+    q = root / "quarantine" / kind / key / datetime.now().strftime("%Y%m%dT%H%M%S")
+    if q.exists():  # a second jail of the same record within the second
+        q = q.with_name(q.name + datetime.now().strftime("%f"))
     q.mkdir(parents=True, exist_ok=True)
     for src in moved:
         dst = q / src.relative_to(root)

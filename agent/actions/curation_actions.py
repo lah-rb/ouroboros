@@ -5609,6 +5609,9 @@ async def action_build_corpus_dataset(step_input):
     for key, rec in sorted(databank.items()):
         if rec.get("pack_status") != "packed" or not rec.get("dataset_path"):
             continue
+        # one copy per work: its keeper carries it (agent/duplicates.py)
+        if rec.get("duplicate_of"):
+            continue
         fc = await effects.read_file(rec["dataset_path"])
         if not getattr(fc, "exists", False):
             inconsistencies.append(f"{key}: dataset file missing")
