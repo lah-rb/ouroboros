@@ -41,6 +41,10 @@ PROMPT = (
 ARMS = {
     # the PR refuses fewer than 3 * n_expert_used slots per layer (24 for OLMoE's top-8)
     "baseline": [],
+    "baseline_ub1": [
+        "-ub",
+        "1",
+    ],  # the reference for *_ub1 arms (ubatch size changes the float order)
     "stream_24s_io4": ["--moe-stream-cache", "24s", "--moe-stream-io-threads", "4"],
     "stream_32s_io4": ["--moe-stream-cache", "32s", "--moe-stream-io-threads", "4"],
     "stream_64s_io4": [
@@ -64,6 +68,14 @@ ARMS = {
         "--moe-stream-io-threads",
         "4",
         "--cpu-moe",
+    ],
+    "stream_16s_ub1": [
+        "--moe-stream-cache",
+        "16s",
+        "--moe-stream-io-threads",
+        "4",
+        "-ub",
+        "1",
     ],
 }
 
@@ -134,8 +146,28 @@ def main() -> None:
     ap.add_argument("--arms", default="", help="comma list of ARMS keys (default: all)")
     ap.add_argument("--tag", default="")
     ap.add_argument("--threads", default="", help="-t for llama-server (CPU runs)")
+    ap.add_argument("--sm", default="layer", help="split mode: layer | tensor")
+    ap.add_argument("--model", default="", help="another MoE GGUF (default: OLMoE)")
+    ap.add_argument(
+        "--all-slots", type=int, default=0, help="slots = n_expert: the PR then switches streaming off -- a control arm"
+    )
+    ap.add_argument(
+        "--few-slots", type=int, default=0, help="slots with misses, run at -ub 1"
+    )
     a = ap.parse_args()
     BASE[BASE.index("-ngl") + 1] = a.ngl
+    BASE[BASE.index("-sm") + 1] = a.sm
+    if a.model:
+        BASE[BASE.index("-m") + 1] = a.model
+    if a.all_slots and a.few_slots:
+        # model-generic gate arms: a control (slots = n_expert, streaming off) and real misses at -ub 1 vs a -ub 1 baseline
+        ARMS.clear()
+        ARMS.update({
+            "baseline": [],
+            "baseline_ub1": ["-ub", "1"],
+            "stream_all": ["--moe-stream-cache", f"{a.all_slots}s", "--moe-stream-io-threads", "4"],
+            "stream_few_ub1": ["--moe-stream-cache", f"{a.few_slots}s", "--moe-stream-io-threads", "4", "-ub", "1"],
+        })  # fmt: skip
     if a.threads:
         BASE.extend(["-t", a.threads])
     arms = {k: v for k, v in ARMS.items() if not a.arms or k in a.arms.split(",")}
@@ -146,7 +178,15 @@ def main() -> None:
     for name, extra in arms.items():
         row = run_arm(name, extra, out_dir)
         rows.append(row)
-        ref = rows[0].get("text", "")
+        # *_ub1 arms compare to baseline_ub1 when it ran: ubatch size changes accumulation order
+        by = {r["arm"]: r for r in rows}
+        ref_arm = (
+            "baseline_ub1"
+            if name.endswith("_ub1") and "baseline_ub1" in by
+            else "baseline"
+        )
+        ref = by.get(ref_arm, rows[0]).get("text", "")
+        row["reference"] = ref_arm
         same = row.get("text") == ref if ref and "text" in row else None
         prefix = 0
         if ref and row.get("text"):

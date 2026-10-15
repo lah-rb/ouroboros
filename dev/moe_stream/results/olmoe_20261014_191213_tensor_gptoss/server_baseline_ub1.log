@@ -1,0 +1,34 @@
+0.00.161.605 I srv  llama_server: initializing ...
+0.00.161.618 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.161.714 I srv  init_listene: The UI is disabled
+0.00.161.714 I srv  init_listene: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+0.00.161.784 W srv  llama_server: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.165.149 I srv    load_model: loading model '/home/lah-rb/models/moe_stream/gpt-oss-20b/gpt-oss-20b-MXFP4.gguf'
+0.00.165.246 W common_fit_params: failed to fit params to free device memory: llama_params_fit is not implemented for SPLIT_MODE_TENSOR, abort
+0.00.567.875 W load: setting token '<|message|>' (200008) attribute to USER_DEFINED (16), old attributes: 8
+0.00.567.877 W load: setting token '<|start|>' (200006) attribute to USER_DEFINED (16), old attributes: 8
+0.00.567.877 W load: setting token '<|constrain|>' (200003) attribute to USER_DEFINED (16), old attributes: 8
+0.00.568.287 W load: setting token '<|channel|>' (200005) attribute to USER_DEFINED (16), old attributes: 8
+0.00.570.600 W load: special_eog_ids contains both '<|return|>' and '<|call|>', or '<|calls|>' and '<|flush|>' tokens, removing '<|end|>' token from EOG list
+0.01.844.857 W NCCL not compiled in; falling back to internal AllReduce.  Recompile with -DGGML_CUDA_NCCL=ON for best multi-GPU performance.
+0.01.871.188 I cmn          init: llama threadpool init, n_threads = 8
+0.01.936.615 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 4096, kv_unified = 'false'
+0.01.938.515 I srv  llama_server: model loaded
+0.01.938.518 I srv  llama_server: listening on http://127.0.0.1:8091
+0.01.982.309 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = -1
+0.01.982.333 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.04.276.170 I slot print_timing: id  0 | task 0 | prompt eval time =    2265.69 ms /   703 tokens (    3.22 ms per token,   310.28 tokens per second)
+0.04.276.172 I slot print_timing: id  0 | task 0 |        eval time =      28.13 ms /     8 tokens (    4.02 ms per token,   248.84 tokens per second)
+0.04.276.172 I slot print_timing: id  0 | task 0 |       total time =    2293.82 ms /   711 tokens
+0.04.276.174 I slot print_timing: id  0 | task 0 |    graphs reused =        706
+0.04.276.174 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.04.276.195 I slot      release: id  0 | task 0 | stop processing: n_tokens = 710, truncated = 0
+0.04.278.682 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 0.990
+0.04.278.692 I slot launch_slot_: id  0 | task 11 | processing task, is_child = 0
+0.07.065.152 I slot print_timing: id  0 | task 11 | prompt eval time =    2269.05 ms /   703 tokens (    3.23 ms per token,   309.82 tokens per second)
+0.07.065.154 I slot print_timing: id  0 | task 11 |        eval time =     517.40 ms /   128 tokens (    4.07 ms per token,   245.46 tokens per second)
+0.07.065.154 I slot print_timing: id  0 | task 11 |       total time =    2786.45 ms /   831 tokens
+0.07.065.155 I slot print_timing: id  0 | task 11 |    graphs reused =       1531
+0.07.065.155 I slot print_timing: id  0 | task 11 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.07.065.172 I slot      release: id  0 | task 11 | stop processing: n_tokens = 830, truncated = 0
+0.07.065.544 I srv    operator(): operator(): cleaning up before exit...

@@ -1,0 +1,88 @@
+0.00.159.114 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.348.478 I srv          init: The UI is disabled
+0.00.348.480 I srv          init: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+0.00.349.748 I srv    load_model: loading model '/home/lah-rb/models/moe_stream/olmoe/olmoe-1b-7b-0924-instruct-q4_k_m.gguf'
+/home/lah-rb/build/moe_stream/llama.cpp/src/llama-graph.cpp:1985: MoE expert streaming: multi-pass expert GEMMs need an expert cache of at least 3*n_expert_used slots (have 16, need 24); increase --moe-stream-cache or reduce -ub
+⚠️ warning: The current terminal doesn't support styling.  Styled output might not appear as expected.
+[New LWP 662694]
+[New LWP 662693]
+[New LWP 662692]
+[New LWP 662691]
+[New LWP 662690]
+[New LWP 662689]
+[New LWP 662688]
+[New LWP 662687]
+[New LWP 662686]
+[New LWP 662685]
+[New LWP 662684]
+[New LWP 662683]
+[New LWP 662682]
+[New LWP 662681]
+[New LWP 662680]
+[New LWP 662679]
+[New LWP 662678]
+[New LWP 662677]
+[New LWP 662676]
+[New LWP 662675]
+[New LWP 662674]
+[New LWP 662673]
+[New LWP 662672]
+[New LWP 662671]
+[New LWP 662670]
+[New LWP 662669]
+[New LWP 662668]
+[New LWP 662667]
+[New LWP 662666]
+[New LWP 662665]
+[New LWP 662664]
+[New LWP 662663]
+[New LWP 662648]
+[New LWP 662647]
+[New LWP 662646]
+[New LWP 662645]
+[New LWP 662644]
+[New LWP 662637]
+[New LWP 662636]
+[New LWP 662635]
+
+This GDB supports auto-downloading debuginfo from the following URLs:
+  <https://debuginfod.ubuntu.com>
+Enable debuginfod for this session? (y or [n]) [answered N; input not from terminal]
+Debuginfod has been disabled.
+To make this setting permanent, add 'set debuginfod enabled off' to .gdbinit.
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/usr/lib/x86_64-linux-gnu/libthread_db.so.1".
+__syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+⚠️ warning: 56	../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S: No such file or directory
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+56	in ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S
+#1  0x000078f7baea039c in __internal_syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=<optimized out>, a5=0, a6=0, nr=61) at ./nptl/cancellation.c:49
+⚠️ warning: 49	./nptl/cancellation.c: No such file or directory
+#2  __syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=<optimized out>, a5=a5@entry=0, a6=a6@entry=0, nr=61) at ./nptl/cancellation.c:75
+75	in ./nptl/cancellation.c
+#3  0x000078f7baf1cacf in __GI___wait4 (pid=<optimized out>, stat_loc=<optimized out>, options=<optimized out>, usage=<optimized out>) at ../sysdeps/unix/sysv/linux/wait4.c:30
+⚠️ warning: 30	../sysdeps/unix/sysv/linux/wait4.c: No such file or directory
+#4  0x000078f7bb50c4f3 in ggml_print_backtrace () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.so.0
+#5  0x000078f7bb50c6a6 in ggml_abort () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.so.0
+#6  0x000078f7ba528942 in llm_graph_context::build_moe_ffn(ggml_tensor*, ggml_tensor*, ggml_tensor*, ggml_tensor*, ggml_tensor*, ggml_tensor*, ggml_tensor*, ggml_tensor*, ggml_tensor*, ggml_tensor*, long, long, llm_ffn_op_type, bool, float, llama_expert_gating_func_type, int, ggml_tensor*, ggml_tensor*, ggml_tensor*, ggml_tensor*, ggml_tensor*, ggml_tensor*, ggml_tensor*) const () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama.so.0
+#7  0x000078f7ba5289a8 in llm_graph_context::build_moe_ffn(ggml_tensor*, ggml_tensor*, ggml_tensor*, ggml_tensor*, ggml_tensor*, ggml_tensor*, long, long, llm_ffn_op_type, bool, float, llama_expert_gating_func_type, int, ggml_tensor*, ggml_tensor*, ggml_tensor*, ggml_tensor*, ggml_tensor*, ggml_tensor*) const () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama.so.0
+#8  0x000078f7ba69f216 in llama_model_olmoe::graph::graph(llama_model const&, llm_graph_params const&) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama.so.0
+#9  0x000078f7ba69f744 in llama_model_olmoe::build_arch_graph(llm_graph_params const&) const () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama.so.0
+#10 0x000078f7ba5a02ef in llama_model::build_graph(llm_graph_params const&) const () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama.so.0
+#11 0x000078f7ba4ee53d in llama_context::graph_reserve(unsigned int, unsigned int, unsigned int, llama_memory_context_i const*, bool, unsigned long*) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama.so.0
+#12 0x000078f7ba4ef8f8 in llama_context::sched_reserve() () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama.so.0
+#13 0x000078f7ba4f2316 in llama_context::llama_context(llama_model const&, llama_context_params) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama.so.0
+#14 0x000078f7ba4f35dc in llama_init_from_model () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama.so.0
+#15 0x000078f7baa54724 in common_get_device_memory_data_impl(char const*, llama_model_params const*, llama_context_params const*, std::vector<ggml_backend_device*, std::allocator<ggml_backend_device*> >&, unsigned int&, unsigned int&, unsigned int&, ggml_log_level) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama-common.so.0
+#16 0x000078f7baa55752 in common_params_fit_impl(char const*, llama_model_params*, llama_context_params*, float*, llama_model_tensor_buft_override*, unsigned long*, unsigned int, ggml_log_level) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama-common.so.0
+#17 0x000078f7baa5a064 in common_fit_params(char const*, llama_model_params*, llama_context_params*, float*, llama_model_tensor_buft_override*, unsigned long*, unsigned int, ggml_log_level) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama-common.so.0
+#18 0x000078f7baa28cb6 in common_init_result::common_init_result(common_params&, bool) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama-common.so.0
+#19 0x000078f7baa2bd27 in common_init_from_params(common_params&, bool) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama-common.so.0
+#20 0x000078f7bb7ce41c in server_context_impl::load_model(common_params&) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama-server-impl.so
+#21 0x000078f7bb6f599b in llama_server(int, char**) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama-server-impl.so
+#22 0x000078f7bae2a601 in __libc_start_call_main (main=main@entry=0x5d4a8001f2f0 <main>, argc=argc@entry=20, argv=argv@entry=0x7ffc99328678) at ../sysdeps/nptl/libc_start_call_main.h:59
+⚠️ warning: 59	../sysdeps/nptl/libc_start_call_main.h: No such file or directory
+#23 0x000078f7bae2a718 in __libc_start_main_impl (main=0x5d4a8001f2f0 <main>, argc=20, argv=0x7ffc99328678, init=<optimized out>, fini=<optimized out>, rtld_fini=<optimized out>, stack_end=0x7ffc99328668) at ../csu/libc-start.c:360
+⚠️ warning: 360	../csu/libc-start.c: No such file or directory
+#24 0x00005d4a8001f325 in _start ()
+[Inferior 1 (process 662633) detached]

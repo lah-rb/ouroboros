@@ -57,7 +57,7 @@ Setup:
 | baseline (no streaming) | 17,053 | 517 | — |
 | stream, 24 slots, 4 I/O threads | 1,239 | 60.1 | yes |
 | stream, 32 slots, 4 I/O threads | 1,444 | 80.3 | **no** (diverges at char 378 of 551) |
-| stream, 64 slots (= every expert) | 16,962 | 519.5 | yes |
+| 64 slots (= every expert; the PR switches streaming off) | 16,962 | 519.5 | yes, but not a streaming run |
 | stream, 24 slots, 1 I/O thread | 807 | 44.1 | yes |
 | stream, 24 slots, 8 I/O threads | 1,192 | 59.9 | yes |
 | stream, 24 slots, `--moe-stream-direct` | 836 | 34.2 | yes |
@@ -66,7 +66,8 @@ Setup:
 The 4 GB file sat in the page cache, so these rows measure the cost of the streaming machinery, not the disk.
 
 Findings:
-- **It works on CUDA with layer split over two GPUs.** With every expert cached it runs at full speed.
+- **It works on CUDA with layer split over two GPUs.** At 24 slots the output matched the baseline exactly in every I/O configuration, with misses.
+- **A 64-slot cache is not a streaming run.** When the slots cover every expert the PR logs "streaming disabled, loading normally", so that row's full speed and exact text say nothing about streaming (corrected 2026-10-14 evening; it was first read as "exact with every expert cached").
 - **It is not bit-exact in every configuration.** The 32-slot arm diverged; the PR thread reports the same on long generations.
 - **I/O threads:** 1 → 4 is worth +36 % in generation; 8 adds nothing.
 - **O_DIRECT is slower than buffered reads** (34 vs 60 tok/s). Buffered reads let RAM act as a second cache tier, which agrees with the thread.
@@ -112,12 +113,12 @@ What the merge took:
 
 It builds with CUDA. Output check against an unmerged PR-head build, CPU only (`-ngl 0`, 8 threads, beside the live mission):
 
-| build | stream, 24 slots | stream, 64 slots (every expert) |
+| build | stream, 24 slots | 64 slots (streaming off, a control) |
 |---|---|---|
 | unmerged PR head | diverges at char 333 of 561 | exact |
 | merged | diverges at char 280 of 539 | exact |
 
-The divergence comes from the PR, not the merge. With every expert cached the output is exact. When a ubatch runs in waves, the wave outputs are summed in a different order, so a greedy generation eventually flips a token: 32 slots on CUDA and 24 slots on CPU. The two builds' baselines also differ from each other, because three months of kernel changes separate them.
+The divergence comes from the PR, not the merge. The 64-slot column is a control, not a streamed run: the PR switches streaming off when the slots cover every expert. When a ubatch runs in waves, the wave outputs are summed in a different order, so a greedy generation eventually flips a token: 32 slots on CUDA and 24 slots on CPU. The two builds' baselines also differ from each other, because three months of kernel changes separate them.
 
 Results are in `results/olmoe_20261014_134141_merged_cpu/` and `results/olmoe_20261014_134357_prbase_cpu/`.
 
@@ -210,3 +211,79 @@ All three runs had **identical routing**: 120,473 misses each, hit rate 36.32 %.
 - **The likely mechanism:** each I/O thread `pread`s, then calls `ggml_backend_tensor_set`. On CUDA that is a synchronous copy to the layer's ONE device, so the threads queue on it.
 - **This also explains why 16 threads does not help.** More readers only queue at the same device copy.
 - **Implication for tensor split:** each card would take half of every expert, so two copy queues run at once. That halves the upload term, and the projection is ~3.3 → ~2.5 ms per miss, about 1.0 tok/s.
+- **Correction (step 6):** tensor split gave each layer two copy queues and changed nothing, so threads queueing on one device copy is NOT the mechanism. Step 7 finds the real one.
+
+## Step 6: tensor split (2026-10-14 19:05–19:30 MDT)
+
+The question: with `-sm tensor`, each card holds half of every expert, so a miss uploads over both PCIe links at once. Does that shorten the stall?
+
+Making it load:
+- **OLMoE cannot be the gate model.** Upstream refuses it: "LLAMA_SPLIT_MODE_TENSOR not implemented for architecture 'olmoe'" (`results/olmoe_20261014_190503_tensor/`). gpt-oss-20b MXFP4 (32 experts, top-4, 12 GB) stands in. mimo2 and gpt-oss are both allowed.
+- **The PR's streaming aborted under tensor split** at `GGML_ASSERT(tensor_axis_0 != nullptr)` in `llama_meta_device_get_split_state` (`results/olmoe_20261014_191213_tensor_gptoss/`). That function assigns each weight's split by name, and two names broke it:
+  - gpt-oss's resident expert biases take their split from `ffn_down_exps.weight`. When streamed, that weight is not a model tensor, so the lookup returned nullptr.
+  - The cache tensors are named `<weight>.stream_cache`. No rule matches that name, so they would have fallen through to MIRRORED: a full copy of every slot on both cards, and every miss uploaded twice.
+- **`patch_tensor_split.py`** fixes both, in two hunks in `src/llama-model.cpp`:
+  - a cache tensor splits like the weight it caches (up/gate on axis 1, down on axis 0);
+  - the reference lookup falls back to the layer's cache tensor.
+  
+  The meta buffer's `set_tensor` already accepts the slot-sized partial writes the I/O threads make. The cache logs as `Meta() expert cache size = 10557.00 MiB (16 slots per layer)`, which is half of 16 × 69 × 20 MB per card, so it is split, not mirrored.
+
+gpt-oss-20b gate under `-sm tensor` (`results/olmoe_20261014_192042_tensor_gptoss/`):
+
+| arm | prompt t/s | gen t/s | same text as its baseline |
+|---|---|---|---|
+| baseline | 5,219 | 245.3 | — |
+| baseline, `-ub 1` | 311.2 | 247.4 | — |
+| 32 slots (every expert; streaming off, a control) | 5,272 | 252.2 | yes |
+| stream, 8 slots, `-ub 1` | 24.6 | 17.2 | **yes**, 502/502 chars against the `-ub 1` baseline |
+
+Streaming with real misses is exact under tensor split.
+
+MiMo-V2.6-Pro under `-sm tensor`: 16 slots, 8 I/O threads, `-ub 1`, 256 tokens (`results/mimo_measure_20261014_192219/`), against step 5's layer-split run with the same settings:
+
+| | layer split | tensor split |
+|---|---|---|
+| prompt / gen tok/s | 0.84 / 0.82 | 0.80 / 0.82 |
+| stall per layer per token | 17.01 ms | 17.34 ms |
+| misses (hit rate) | 120,473 (36.32 %) | 119,977 (36.58 %) |
+| GPU receive, median while busy | 6.2 and 6.5 GB/s, the cards taking turns | 3.1 and 3.0 GB/s, both at once |
+| process file reads (drive + page cache), median | — | 5.5 GB/s (drive 3.6) |
+
+- **Tensor split works and is exact, but it is no faster.** Each link carries half as much, yet the combined rate into the GPUs stayed at ~6 GB/s, and that is the rate the process reads its files at. The limit is on the host read side, upstream of PCIe.
+- The answer is coherent, strong mineralogy. It matches the layer-split text for ~45 tokens and then words things differently, which is expected when the float summation order changes.
+
+## Step 7: the host read path (2026-10-14 19:31 MDT, `readpath_bench.py`)
+
+The PR's I/O worker (`llama_moe_stream::worker_loop`) runs one job per miss. For each of the expert's three weights (gate, up and down, ~6.7 MB each at separate file offsets), the job does a buffered `pread` into pageable staging and then a synchronous `ggml_backend_tensor_set`, strictly one after another. A layer's ~5 misses run in parallel on separate threads, and the layer waits for the slowest.
+
+The bench times one layer's misses: 5 × 20 MB from the MiMo GGUF, evicted from the page cache first (`posix_fadvise DONTNEED`), so every byte comes from the drive. It ran 30 trials with the arms interleaved, CPU only, beside the live mission (`results/readpath_20261014_193136.json`; `..._193117.json` is a 3-trial smoke run).
+
+| one layer's misses, read as | median | rate |
+|---|---|---|
+| buffered, one read per expert (the PR's pattern) | 21.9 ms | 4.8 GB/s |
+| buffered, 4 chunks per expert on parallel threads | 16.6 ms | 6.3 GB/s |
+| buffered, 16 chunks per expert | 16.8 ms | 6.3 GB/s |
+| buffered, after `WILLNEED` on all misses | 21.5 ms | 4.9 GB/s |
+| O_DIRECT, one read per expert (`--moe-stream-direct`) | 16.1 ms | 6.5 GB/s |
+| O_DIRECT, 4 chunks | 16.1 ms | 6.5 GB/s |
+
+`read_ahead_kb` on the model drive is 128.
+
+What it means. In the tensor-split run each layer-token read 64.8 MB from the drive (1,533 GB over 23,648 remap calls) and 37.8 MB from the page cache.
+- **The drive read is the largest term.** At the PR's 4.8 GB/s, the drive part alone is ~13.5 ms of the 17.3 ms stall. The rest is the uploads and the remap.
+- **Why the drive averaged half its ceiling:** it idles while the router runs and while RAM-served misses and uploads finish. Step 4's "the drive is not the bottleneck on its own" was wrong. The drive is the bottleneck, read through a narrow pattern.
+
+Levers, in order of cost (projections, not measured):
+1. **Chunked reads in the worker:** split each weight's read across the I/O threads, keeping buffered reads so the page-cache tier stays. The bench reads the same misses 30 % faster (6.3 vs 4.8 GB/s). Projected: the drive term drops 13.5 → 10.3 ms, the stall ~14 ms, ~1.0 tok/s. This is a small change in `worker_loop`.
+2. **Overlap reads with uploads within a miss:** double-buffered, pinned staging. This hides part of the remaining ~3.8 ms.
+3. **RAID0 over both drives:** once reads are chunked, the drive term is the limit, and striping halves it. With 1 and 2, roughly 1.5–2 tok/s.
+
+Two things that do not help:
+- **O_DIRECT alone.** It reaches 6.5 GB/s, but it bypasses the page cache, which serves 38 % of misses, so all ~103 MB per layer come from the drive (~16 ms).
+- **`WILLNEED` hints.** No faster than the plain reads.
+
+Revised ceiling: about 7 GB per token must cross PCIe 4.0 x8.
+- Under layer split the cards take turns at ~12 GB/s: ~1.7 tok/s.
+- Under tensor split both links carry it at once, ~24 GB/s: ~3 tok/s, unless the hit rate rises.
+
+So tensor split raises the hardware ceiling. It is just not the binding constraint yet.

@@ -13,6 +13,7 @@ MiMo-V2.6-Pro-RL runs on this machine at **about 0.8 tokens/s**, for both readin
 | 16 | 0.85 | 0.84 | 21.7 / 21.9 GB |
 
 - It loads in 10–15 s, because only the 22 GB of always-used weights load up front.
+- Tensor split across the two cards also runs, exactly, with a two-hunk patch. It is no faster (0.82 tok/s either way), because the limit is the host's read path, not PCIe.
 - The reasoning it produced was correct mineralogy. With greedy decoding and a 256-token budget it was still reasoning when the budget ran out.
 
 Whether this is useful depends on one thing: whether a 1T model's extra intelligence beats a smaller model that reaches a good answer faster. That calls for a quality-per-wall-clock comparison (see the end).
@@ -46,8 +47,10 @@ Flags: `--moe-stream`, `--moe-stream-cache <NG|Ns>`, `--moe-stream-io-threads N`
 Constraints found here:
 - The expert cache **always lives on the GPU**. `--cpu-moe` is ignored, so there is no RAM-resident cache in this PR.
 - A micro-batch touching more distinct experts than the cache holds runs in waves, and waves need **at least 3 × experts-per-token slots per layer**. Processing one token per pass (`-ub 1`) needs only experts-per-token slots, but the prompt is then also processed one token at a time.
-- **Output is not always bit-exact.** With every expert cached it is exact. When a batch runs in waves, the wave outputs are summed in a different order, and a greedy generation eventually flips a token. The unmerged PR does this too (validated on OLMoE; see `README.md`).
+- **Output is not always bit-exact.** With misses it can be exact: on CUDA layer split, a 24-slot OLMoE cache matched the baseline in every I/O setting. When a batch runs in waves, the wave outputs are summed in a different order, and a greedy generation eventually flips a token. The unmerged PR does this too (validated on OLMoE; see `README.md`).
+- **A cache holding every expert is not streaming.** The PR then switches streaming off and loads normally, so such a run is only a control.
 - **One context per model.**
+- **Tensor split (`-sm tensor`) needs a patch.** The PR's cache tensors do not match the split rules by name, and the load aborts. `patch_tensor_split.py` adds two hunks in `llama-model.cpp`; with them, streaming under tensor split is exact (gpt-oss-20b gate, step 6 in `README.md`).
 
 ### 2. Bringing the PR up to current llama.cpp
 
@@ -121,18 +124,22 @@ Measured with `measure_mimo.py` (run `mimo_measure_20261014_170009`):
 
 Reading it:
 - **The GPUs spend 96 % of the run waiting on expert loads.** Per layer per token that is ~5.1 misses × 20 MB ≈ 102 MB: about 63 MB from the drive and 39 MB from RAM, then uploaded to the card.
-- **The drive is not the bottleneck on its own.** It averages half its ceiling, because each layer's loads wait on the router before them and the upload after them, and the drive idles in between. The moving parts per layer:
-  - the drive read: ~9 ms at 6.9 GB/s;
-  - the RAM copies: a few ms;
-  - the upload: ~8.5 ms at the 12 GB/s burst rate.
-  
-  These run at least partly one after another, which adds up to the observed 18.5 ms.
-- **Projections** (estimates, not measured):
-  - RAID0 halves the drive term, roughly 18.5 → 14 ms, so ~1.0 tok/s, about +30 %.
-  - More I/O threads, measured (step 5 in `README.md`): 8 threads gives +6 % (0.82 tok/s); 16 adds nothing. The routing was identical across the runs, with the same 120,473 misses, so only the thread count changed.
-  - Per 20 MB miss, ~3.3 ms is spent, which is the drive share (~1.8 ms) plus the upload (~1.6 ms) back to back. The threads queue on the layer's single device copy.
-  - That makes tensor split, two copy queues at once, the next lever. Projected ~1.0 tok/s.
-  - The hard ceiling on this rig: even with an infinitely fast drive, ~7 GB per token has to cross a PCIe 4.0 x8 link at ~12 GB/s, one card at a time. That is ~0.6 s per token, **about 1.5–1.7 tok/s**, unless the hit rate rises.
+- **The drive read is the largest term, read through a narrow pattern.**
+  - The PR runs one I/O job per miss. The job reads the expert's three weights (~6.7 MB each) with buffered `pread`s and uploads each with a synchronous copy, one after another.
+  - Five cold 20 MB experts read that way arrive at 4.8 GB/s (`readpath_bench.py`, step 7 in `README.md`), not the drive's 6.9.
+  - At that rate a layer's ~65 MB from the drive takes ~13.5 ms of the ~17 ms stall. The uploads and the remap make up the rest.
+  - The drive averages half its ceiling over the run because it idles while the router runs and while the RAM-served misses and uploads finish.
+- **Not the PCIe links (measured, step 6).** Tensor split puts half of every expert on each card, so both links upload at once at ~3 GB/s each, instead of one at a time at ~6 GB/s. The stall (17.3 vs 17.0 ms) and the speed (0.82 tok/s both) did not move.
+- **Not the I/O thread count (measured, step 5).** 8 threads gives +6 % over 4 (0.82 tok/s), and 16 adds nothing. A layer only has ~5 misses to read at once.
+- **Levers, in order of cost** (projections, not measured):
+  1. Split each weight's read across the I/O threads, keeping buffered reads so the page-cache tier stays. The bench reads the same misses at 6.3 GB/s instead of 4.8. Projected: a ~14 ms stall, **~1.0 tok/s**. It is a small change in the PR's worker loop.
+  2. Overlap each read with the previous upload: double-buffered, pinned staging.
+  3. RAID0 over both drives. Once reads are chunked, the drive term is the limit and striping halves it. With 1 and 2: **roughly 1.5–2 tok/s**.
+  - `--moe-stream-direct` alone does not help. It reads at 6.5 GB/s but bypasses the page cache, which serves 38 % of misses, so every byte comes from the drive.
+- **The hard ceiling:** ~7 GB per token must cross PCIe 4.0 x8.
+  - Under layer split the cards take turns at ~12 GB/s: ~0.6 s per token, **about 1.7 tok/s**.
+  - Under tensor split both links carry it at once: **about 3 tok/s**.
+  - Both hold unless the hit rate rises. Tensor split raises the ceiling, but it is not the binding constraint yet.
 - **The hit rate is capped by VRAM.** 16 slots is 4 % of a layer's experts. The page cache, holding a fifth of the experts, served 38 % of the misses, so expert popularity is skewed.
 
 Answer length (decisive for usefulness): at temperature 0 the 1,023 tokens were **all reasoning**. The model had not reached its final answer after ~22 minutes. The reasoning was strong:
@@ -155,7 +162,7 @@ Proposed head-to-head: MiMo-V2.6-Pro here against Qwen 3.8 Flash on the Mac.
 What would make the 1T model worth it: answers the smaller model gets wrong or cannot reach, not a small average gain.
 
 Levers not yet pulled:
-- RAID0 over both drives, for a 13.8 GB/s ceiling. This matters only if the drive is shown to be the limit, and the boot drive has ~128 GB free.
+- Chunked reads in the PR's I/O worker, then RAID0 over both drives for a 13.8 GB/s ceiling (see "What limits the speed"). The boot drive has ~128 GB free.
 - A REAP-pruned Pro, with fewer experts, giving a smaller file and fewer misses.
 - Speculative decoding with the shipped DFlash and MTP drafters. This is blocked by `-ub 1`: verifying several tokens needs batches, and batches need 24 slots, which do not fit.
 
@@ -164,6 +171,7 @@ Levers not yet pulled:
 1. Build:
    ```
    ~/build/moe_stream/llama.cpp   (git checkout moe-stream-on-master)
+   python dev/moe_stream/patch_tensor_split.py   # only needed for -sm tensor
    cmake -B build -G Ninja -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=86 -DCMAKE_BUILD_TYPE=Release
    cmake --build build --target llama-server llama-completion
    ```
@@ -179,6 +187,6 @@ Levers not yet pulled:
    ```
 
 Files in `dev/moe_stream/`:
-- `README.md`: lab notes, steps 1–3.
-- `diskbench.py`, `validate_olmoe.py`, `run_mimo.py`, `measure_mimo.py`, `resolve_merge.py`.
+- `README.md`: lab notes, steps 1–7.
+- `diskbench.py`, `validate_olmoe.py`, `run_mimo.py`, `measure_mimo.py`, `readpath_bench.py`, `resolve_merge.py`, `patch_tensor_split.py`.
 - `results/`.

@@ -1,0 +1,44 @@
+{
+ "experts": 5,
+ "trials": 3,
+ "slab_mb": 20.97152,
+ "read_ahead_kb": "128",
+ "rows": [
+  {
+   "arm": "buffered, 1 read per expert (the PR's default)",
+   "median_ms": 23.28,
+   "p90_ms": 24.55,
+   "gb_s": 4.5
+  },
+  {
+   "arm": "buffered, 4 chunks per expert",
+   "median_ms": 16.93,
+   "p90_ms": 18.33,
+   "gb_s": 6.19
+  },
+  {
+   "arm": "buffered, 16 chunks per expert",
+   "median_ms": 16.54,
+   "p90_ms": 16.61,
+   "gb_s": 6.34
+  },
+  {
+   "arm": "buffered after WILLNEED on all misses",
+   "median_ms": 22.16,
+   "p90_ms": 23.5,
+   "gb_s": 4.73
+  },
+  {
+   "arm": "O_DIRECT, 1 read per expert (--moe-stream-direct)",
+   "median_ms": 16.1,
+   "p90_ms": 16.32,
+   "gb_s": 6.51
+  },
+  {
+   "arm": "O_DIRECT, 4 chunks per expert",
+   "median_ms": 16.12,
+   "p90_ms": 16.17,
+   "gb_s": 6.5
+  }
+ ]
+}

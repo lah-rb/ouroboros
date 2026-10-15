@@ -1,0 +1,49 @@
+[
+ {
+  "arm": "baseline",
+  "args": [],
+  "error": "server did not come up (exit 1); see server_baseline.log",
+  "reference": "baseline",
+  "matches_baseline": null,
+  "common_prefix_chars": 0
+ },
+ {
+  "arm": "baseline_ub1",
+  "args": [
+   "-ub",
+   "1"
+  ],
+  "error": "server did not come up (exit 1); see server_baseline_ub1.log",
+  "reference": "baseline_ub1",
+  "matches_baseline": null,
+  "common_prefix_chars": 0
+ },
+ {
+  "arm": "stream_64s_io4",
+  "args": [
+   "--moe-stream-cache",
+   "64s",
+   "--moe-stream-io-threads",
+   "4"
+  ],
+  "error": "server did not come up (exit 1); see server_stream_64s_io4.log",
+  "reference": "baseline",
+  "matches_baseline": null,
+  "common_prefix_chars": 0
+ },
+ {
+  "arm": "stream_16s_ub1",
+  "args": [
+   "--moe-stream-cache",
+   "16s",
+   "--moe-stream-io-threads",
+   "4",
+   "-ub",
+   "1"
+  ],
+  "error": "server did not come up (exit 1); see server_stream_16s_ub1.log",
+  "reference": "baseline_ub1",
+  "matches_baseline": null,
+  "common_prefix_chars": 0
+ }
+]

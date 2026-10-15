@@ -1,0 +1,98 @@
+0.00.160.403 I srv  llama_server: initializing ...
+0.00.160.417 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.160.514 I srv  init_listene: The UI is disabled
+0.00.160.514 I srv  init_listene: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+0.00.160.607 W srv  llama_server: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.163.442 I srv    load_model: loading model '/home/lah-rb/models/moe_stream/gpt-oss-20b/gpt-oss-20b-MXFP4.gguf'
+0.00.163.518 W common_fit_params: failed to fit params to free device memory: llama_params_fit is not implemented for SPLIT_MODE_TENSOR, abort
+0.00.163.531 W llama_model_load: disabling mmap because MoE expert streaming is enabled
+0.00.565.890 W load: setting token '<|message|>' (200008) attribute to USER_DEFINED (16), old attributes: 8
+0.00.565.893 W load: setting token '<|start|>' (200006) attribute to USER_DEFINED (16), old attributes: 8
+0.00.565.893 W load: setting token '<|constrain|>' (200003) attribute to USER_DEFINED (16), old attributes: 8
+0.00.566.264 W load: setting token '<|channel|>' (200005) attribute to USER_DEFINED (16), old attributes: 8
+0.00.568.556 W load: special_eog_ids contains both '<|return|>' and '<|call|>', or '<|calls|>' and '<|flush|>' tokens, removing '<|end|>' token from EOG list
+/home/lah-rb/build/moe_stream/llama.cpp/src/llama-model.cpp:485: GGML_ASSERT(tensor_axis_0 != nullptr) failed
+⚠️ warning: The current terminal doesn't support styling.  Styled output might not appear as expected.
+[New LWP 851696]
+[New LWP 851695]
+[New LWP 851694]
+[New LWP 851693]
+[New LWP 851692]
+[New LWP 851691]
+[New LWP 851690]
+[New LWP 851689]
+[New LWP 851688]
+[New LWP 851687]
+[New LWP 851686]
+[New LWP 851685]
+[New LWP 851684]
+[New LWP 851683]
+[New LWP 851682]
+[New LWP 851681]
+[New LWP 851680]
+[New LWP 851679]
+[New LWP 851678]
+[New LWP 851677]
+[New LWP 851676]
+[New LWP 851675]
+[New LWP 851674]
+[New LWP 851673]
+[New LWP 851672]
+[New LWP 851671]
+[New LWP 851670]
+[New LWP 851669]
+[New LWP 851668]
+[New LWP 851667]
+[New LWP 851666]
+[New LWP 851665]
+[New LWP 851664]
+[New LWP 851663]
+[New LWP 851662]
+[New LWP 851661]
+[New LWP 851660]
+[New LWP 851653]
+[New LWP 851652]
+[New LWP 851651]
+
+This GDB supports auto-downloading debuginfo from the following URLs:
+  <https://debuginfod.ubuntu.com>
+Enable debuginfod for this session? (y or [n]) [answered N; input not from terminal]
+Debuginfod has been disabled.
+To make this setting permanent, add 'set debuginfod enabled off' to .gdbinit.
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/usr/lib/x86_64-linux-gnu/libthread_db.so.1".
+__syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+⚠️ warning: 56	../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S: No such file or directory
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+56	in ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S
+#1  0x000072b03c0a039c in __internal_syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=<optimized out>, a5=0, a6=0, nr=61) at ./nptl/cancellation.c:49
+⚠️ warning: 49	./nptl/cancellation.c: No such file or directory
+#2  __syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=<optimized out>, a5=a5@entry=0, a6=a6@entry=0, nr=61) at ./nptl/cancellation.c:75
+75	in ./nptl/cancellation.c
+#3  0x000072b03c11cacf in __GI___wait4 (pid=<optimized out>, stat_loc=<optimized out>, options=<optimized out>, usage=<optimized out>) at ../sysdeps/unix/sysv/linux/wait4.c:30
+⚠️ warning: 30	../sysdeps/unix/sysv/linux/wait4.c: No such file or directory
+#4  0x000072b03cf44f23 in ggml_print_backtrace () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.so.0
+#5  0x000072b03cf450d6 in ggml_abort () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.so.0
+#6  0x000072b03b7094c2 in llama_meta_device_get_split_state(ggml_tensor const*, void*)::{lambda(ggml_backend_meta_split_axis, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)#1}::operator()(ggml_backend_meta_split_axis, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) const () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama.so.0
+#7  0x000072b03b72069c in llama_meta_device_get_split_state(ggml_tensor const*, void*)::{lambda()#1}::operator()() const () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama.so.0
+#8  0x000072b03b721f1b in llama_meta_device_get_split_state(ggml_tensor const*, void*) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama.so.0
+#9  0x000072b03cf705f3 in ggml_backend_meta_get_split_state(ggml_backend_meta_simple_tensor_container&, ggml_tensor const*, bool)::{lambda()#1}::operator()() const () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.so.0
+#10 0x000072b03cf691b2 in ggml_backend_meta_get_split_state(ggml_backend_meta_simple_tensor_container&, ggml_tensor const*, bool) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.so.0
+#11 0x000072b03cf77487 in ggml_backend_meta_buffer_init_tensor_impl(ggml_backend_meta_simple_tensor_container&, ggml_tensor*) [clone .isra.0] () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.so.0
+#12 0x000072b03cf78f27 in ggml_backend_meta_buffer_type_alloc_buffer_n(ggml_backend_buffer_type*, ggml_tensor**, int) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.so.0
+#13 0x000072b03cf5cdeb in ggml_backend_alloc_ctx_tensors_from_buft () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.so.0
+#14 0x000072b03b71b21f in llama_model_base::load_tensors(llama_model_loader&) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama.so.0
+#15 0x000072b03b6021ec in llama_model_load(gguf_context*, void (*)(ggml_tensor*, void*), void*, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > >&, _IO_FILE*, llama_model_params&) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama.so.0
+#16 0x000072b03b603465 in llama_model_load_from_file_impl(gguf_context*, void (*)(ggml_tensor*, void*), void*, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > >&, _IO_FILE*, llama_model_params) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama.so.0
+#17 0x000072b03b60422c in llama_model_load_from_file () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama.so.0
+#18 0x000072b03bc756a4 in common_init_result::common_init_result(common_params&, bool) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama-common.so.0
+#19 0x000072b03bc77e8e in common_init_from_params(common_params&, bool) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama-common.so.0
+#20 0x000072b03c99c722 in server_context_impl::load_model(common_params&) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama-server-impl.so
+#21 0x000072b03c8df8db in llama_server(common_params&, int, char**, server_child&) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama-server-impl.so
+#22 0x000072b03c8e1ca7 in llama_server(int, char**) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama-server-impl.so
+#23 0x000072b03c02a601 in __libc_start_call_main (main=main@entry=0x5fe2f7f5d2f0 <main>, argc=argc@entry=22, argv=argv@entry=0x7ffc5679e328) at ../sysdeps/nptl/libc_start_call_main.h:59
+⚠️ warning: 59	../sysdeps/nptl/libc_start_call_main.h: No such file or directory
+#24 0x000072b03c02a718 in __libc_start_main_impl (main=0x5fe2f7f5d2f0 <main>, argc=22, argv=0x7ffc5679e328, init=<optimized out>, fini=<optimized out>, rtld_fini=<optimized out>, stack_end=0x7ffc5679e318) at ../csu/libc-start.c:360
+⚠️ warning: 360	../csu/libc-start.c: No such file or directory
+#25 0x00005fe2f7f5d325 in _start ()
+[Inferior 1 (process 851649) detached]

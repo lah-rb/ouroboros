@@ -89,11 +89,12 @@ def main() -> None:
     ap.add_argument("--slots", type=int, default=16)
     ap.add_argument("--io-threads", type=int, default=4)
     ap.add_argument("--n-predict", type=int, default=1024)
+    ap.add_argument("--sm", default="layer", help="split mode: layer | tensor")
     a = ap.parse_args()
     out = HERE / "results" / f"mimo_measure_{time.strftime('%Y%m%d_%H%M%S')}"
     out.mkdir(parents=True, exist_ok=True)
 
-    args = [str(BIN / "llama-completion"), "-m", str(MODEL), "-ngl", "99", "-sm", "layer", "-ts", "1,1",
+    args = [str(BIN / "llama-completion"), "-m", str(MODEL), "-ngl", "99", "-sm", a.sm, "-ts", "1,1",
             "-c", "8192", "-fa", "on", "-ub", "1", "-b", "512", "--moe-stream-cache", f"{a.slots}s",
             "--moe-stream-io-threads", str(a.io_threads), "-cnv", "-st", "--jinja", "-p", PROMPT,
             "-n", str(a.n_predict), "--temp", "0", "--top-k", "1", "--seed", "1", "--no-warmup", "-lv", "4"]  # fmt: skip
@@ -121,6 +122,7 @@ def main() -> None:
     log = (out / "completion.log").read_text(errors="replace")
     grab = lambda pat: (m.group(1) if (m := re.search(pat, log)) else None)
     summary = {
+        "split_mode": a.sm,
         "slots": a.slots, "io_threads": a.io_threads, "n_predict": a.n_predict, "exit": proc.returncode,
         "wall_s": round(wall), "page_cache_gb_at_start": round(cached0 / 1e9, 1),
         "disk_read_gb": {k: round((disk1[k] - disk0[k]) / 1e9, 1) for k in disk1},
