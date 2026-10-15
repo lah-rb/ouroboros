@@ -93,7 +93,7 @@ VRAM, against 48 GB:
 
 ```
 llama-server -m MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf -ngl 99 -sm layer -ts 1,1 \
-    -c 8192 -fa on -ub 1 -b 512 --moe-stream-cache 16s --moe-stream-io-threads 4 --jinja
+    -c 8192 -fa on -ub 1 -b 512 --moe-stream-cache 16s --moe-stream-io-threads 8 --jinja
 ```
 
 - One chat prompt of 89 tokens, a Raman identification question.
@@ -129,7 +129,9 @@ Reading it:
   These run at least partly one after another, which adds up to the observed 18.5 ms.
 - **Projections** (estimates, not measured):
   - RAID0 halves the drive term, roughly 18.5 → 14 ms, so ~1.0 tok/s, about +30 %.
-  - More I/O threads (8 rather than 4) let all ~5 misses of a layer load at once. That costs nothing to try.
+  - More I/O threads, measured (step 5 in `README.md`): 8 threads gives +6 % (0.82 tok/s); 16 adds nothing. The routing was identical across the runs, with the same 120,473 misses, so only the thread count changed.
+  - Per 20 MB miss, ~3.3 ms is spent, which is the drive share (~1.8 ms) plus the upload (~1.6 ms) back to back. The threads queue on the layer's single device copy.
+  - That makes tensor split, two copy queues at once, the next lever. Projected ~1.0 tok/s.
   - The hard ceiling on this rig: even with an infinitely fast drive, ~7 GB per token has to cross a PCIe 4.0 x8 link at ~12 GB/s, one card at a time. That is ~0.6 s per token, **about 1.5–1.7 tok/s**, unless the hit rate rises.
 - **The hit rate is capped by VRAM.** 16 slots is 4 % of a layer's experts. The page cache, holding a fifth of the experts, served 38 % of the misses, so expert popularity is skewed.
 

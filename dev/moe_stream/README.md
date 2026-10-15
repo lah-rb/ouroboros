@@ -192,3 +192,21 @@ Not pursued with `-ub 1`: speculative decoding with the shipped DFlash/MTP draft
 - RAID0 is projected at about +30 %. More I/O threads is the free experiment.
 - The hard ceiling is ~1.5–1.7 tok/s, set by PCIe x8 uploads.
 - Still reasoning at 1,023 tokens: a full answer is more than 20 minutes.
+
+## Step 5: I/O-thread sweep (2026-10-14 18:33–18:55 MDT)
+
+`measure_mimo.py`, 16 slots, `-ub 1`, 256 generated tokens, all in one GPU window. LLMVP first had to finish a 16k-token vision stream before it could exit, so the window opened late.
+
+All three runs had **identical routing**: 120,473 misses each, hit rate 36.32 %. Greedy decoding with the same prompt makes the same expert choices, so the I/O thread count is the only variable.
+
+| I/O threads | prompt tok/s | gen tok/s | stall per layer per token | drive mean / peak (GB/s) |
+|---|---|---|---|---|
+| 4 | 0.79 | 0.77 | 18.15 ms | 3.28 / 5.16 |
+| 8 | 0.84 | 0.82 | 17.01 ms | 3.49 / 5.33 |
+| 16 | 0.83 | 0.81 | 17.19 ms | 3.45 / 5.19 |
+
+- **8 threads is worth +6 %; 16 adds nothing.** Use 8. The drive's queue depth was not the limit.
+- **Per miss, the cost adds up serially.** 17 ms over 5.09 misses per layer-token is ~3.3 ms per 20 MB expert. That is almost exactly the drive share (~12.4 MB at 6.9 GB/s ≈ 1.8 ms) plus the upload (20 MB at ~12.5 GB/s ≈ 1.6 ms). Reads and uploads are effectively serialized per expert.
+- **The likely mechanism:** each I/O thread `pread`s, then calls `ggml_backend_tensor_set`. On CUDA that is a synchronous copy to the layer's ONE device, so the threads queue on it.
+- **This also explains why 16 threads does not help.** More readers only queue at the same device copy.
+- **Implication for tensor split:** each card would take half of every expert, so two copy queues run at once. That halves the upload term, and the projection is ~3.3 → ~2.5 ms per miss, about 1.0 tok/s.

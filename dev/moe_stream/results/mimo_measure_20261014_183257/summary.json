@@ -1,0 +1,20 @@
+{
+ "slots": 16,
+ "io_threads": 4,
+ "n_predict": 256,
+ "exit": 0,
+ "wall_s": 451,
+ "page_cache_gb_at_start": 115.4,
+ "disk_read_gb": {
+  "nvme0n1": 1478.0,
+  "nvme1n1": 0.0
+ },
+ "process_rchar_gb": 2436.6,
+ "process_disk_read_gb": 1477.0,
+ "prompt_eval": "112054.20 ms /    89 tokens ( 1259.04 ms per token,     0.79 tokens per second)",
+ "eval": "332797.93 ms /   255 runs   ( 1305.09 ms per token,     0.77 tokens per second)",
+ "stream_hits": "remap calls = 23648, expert hits = 68711, misses = 120473 (19477 cold), hit rate = 36.32%",
+ "stream_stall": "load stall = 429289.98 ms total (18.153 ms per remap call)",
+ "peak_drive_mb_s": 5156.8,
+ "mean_drive_mb_s_while_busy": 3281.3
+}
