@@ -13,7 +13,8 @@ MiMo-V2.6-Pro-RL runs on this machine at **about 0.8 tokens/s**, for both readin
 | 16 | 0.85 | 0.84 | 21.7 / 21.9 GB |
 
 - It loads in 10–15 s, because only the 22 GB of always-used weights load up front.
-- Tensor split across the two cards also runs, exactly, with a two-hunk patch. It is no faster (0.82 tok/s either way), because the limit is the host's read path, not PCIe.
+- Tensor split across the two cards also runs, exactly, with a two-hunk patch. On its own it is no faster (0.82 tok/s either way), because the limit is the host's read path, not PCIe.
+- **Best so far: 0.98 tok/s generation, 0.96 prompt.** That is tensor split plus chunked parallel reads (`patch_chunked_reads.py`), +26 % over the PR as published in the same window, with identical output. See step 8 in `README.md`.
 - The reasoning it produced was correct mineralogy. With greedy decoding and a 256-token budget it was still reasoning when the budget ran out.
 
 Whether this is useful depends on one thing: whether a 1T model's extra intelligence beats a smaller model that reaches a good answer faster. That calls for a quality-per-wall-clock comparison (see the end).
@@ -132,9 +133,9 @@ Reading it:
 - **Not the PCIe links (measured, step 6).** Tensor split puts half of every expert on each card, so both links upload at once at ~3 GB/s each, instead of one at a time at ~6 GB/s. The stall (17.3 vs 17.0 ms) and the speed (0.82 tok/s both) did not move.
 - **Not the I/O thread count (measured, step 5).** 8 threads gives +6 % over 4 (0.82 tok/s), and 16 adds nothing. A layer only has ~5 misses to read at once.
 - **Levers, in order of cost** (projections, not measured):
-  1. Split each weight's read across the I/O threads, keeping buffered reads so the page-cache tier stays. The bench reads the same misses at 6.3 GB/s instead of 4.8. Projected: a ~14 ms stall, **~1.0 tok/s**. It is a small change in the PR's worker loop.
-  2. Overlap each read with the previous upload: double-buffered, pinned staging.
-  3. RAID0 over both drives. Once reads are chunked, the drive term is the limit and striping halves it. With 1 and 2: **roughly 1.5–2 tok/s**.
+  1. **Done, measured (step 8):** chunked parallel reads, still buffered, so the page-cache tier stays. Reads got 23 % faster. Under layer split the uploads then queue on one card (+9 % net). Under tensor split they do not (+26 %, **0.98 tok/s**, a 14.4 ms stall).
+  2. Overlap the uploads with the reads: upload each weight as soon as its chunks land, from pinned staging. Today a load still reads (9.2 ms), then uploads (4.0 ms). Projected **~1.3 tok/s**.
+  3. RAID0 over both drives, which halves the drive part of the read. With 1 and 2: **roughly 1.6–2 tok/s**.
   - `--moe-stream-direct` alone does not help. It reads at 6.5 GB/s but bypasses the page cache, which serves 38 % of misses, so every byte comes from the drive.
 - **The hard ceiling:** ~7 GB per token must cross PCIe 4.0 x8.
   - Under layer split the cards take turns at ~12 GB/s: ~0.6 s per token, **about 1.7 tok/s**.
@@ -162,7 +163,7 @@ Proposed head-to-head: MiMo-V2.6-Pro here against Qwen 3.8 Flash on the Mac.
 What would make the 1T model worth it: answers the smaller model gets wrong or cannot reach, not a small average gain.
 
 Levers not yet pulled:
-- Chunked reads in the PR's I/O worker, then RAID0 over both drives for a 13.8 GB/s ceiling (see "What limits the speed"). The boot drive has ~128 GB free.
+- Read/upload overlap with pinned staging in the PR's I/O worker, then RAID0 over both drives for a 13.8 GB/s ceiling (see "What limits the speed"). The boot drive has ~128 GB free.
 - A REAP-pruned Pro, with fewer experts, giving a smaller file and fewer misses.
 - Speculative decoding with the shipped DFlash and MTP drafters. This is blocked by `-ub 1`: verifying several tokens needs batches, and batches need 24 slots, which do not fit.
 
@@ -172,6 +173,7 @@ Levers not yet pulled:
    ```
    ~/build/moe_stream/llama.cpp   (git checkout moe-stream-on-master)
    python dev/moe_stream/patch_tensor_split.py   # only needed for -sm tensor
+   python dev/moe_stream/patch_chunked_reads.py  # LLAMA_MOE_STREAM_READ_CHUNK_KB=2048 turns it on
    cmake -B build -G Ninja -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=86 -DCMAKE_BUILD_TYPE=Release
    cmake --build build --target llama-server llama-completion
    ```
@@ -184,9 +186,10 @@ Levers not yet pulled:
    ```
    python dev/moe_stream/run_mimo.py --slots 8,12,16
    python dev/moe_stream/measure_mimo.py --slots 16
+   python dev/moe_stream/measure_mimo.py --slots 16 --io-threads 8 --sm tensor --read-chunk-kb 2048   # the best config
    ```
 
 Files in `dev/moe_stream/`:
-- `README.md`: lab notes, steps 1–7.
-- `diskbench.py`, `validate_olmoe.py`, `run_mimo.py`, `measure_mimo.py`, `readpath_bench.py`, `resolve_merge.py`, `patch_tensor_split.py`.
+- `README.md`: lab notes, steps 1–8.
+- `diskbench.py`, `validate_olmoe.py`, `run_mimo.py`, `measure_mimo.py`, `readpath_bench.py`, `resolve_merge.py`, `patch_tensor_split.py`, `patch_chunked_reads.py`.
 - `results/`.

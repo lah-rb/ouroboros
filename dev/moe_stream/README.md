@@ -287,3 +287,40 @@ Revised ceiling: about 7 GB per token must cross PCIe 4.0 x8.
 - Under tensor split both links carry it at once, ~24 GB/s: ~3 tok/s, unless the hit rate rises.
 
 So tensor split raises the hardware ceiling. It is just not the binding constraint yet.
+
+## Step 8: chunked parallel reads (2026-10-14 19:40–20:12 MDT, `patch_chunked_reads.py`)
+
+The change, in the throwaway build only:
+- With `LLAMA_MOE_STREAM_READ_CHUNK_KB > 0`, a load's job splits every weight of its expert into chunks and hands them to a separate reader pool (`LLAMA_MOE_STREAM_READ_THREADS`, default 32).
+- Reads stay buffered, so the page cache is still the RAM tier.
+- When all the chunks are in, the job uploads each weight with one `tensor_set`, as before. Uploads must stay whole-weight: under tensor split the meta buffer takes partial writes only in whole slots on axis 1.
+- Unset or 0 keeps the PR's path byte for byte. O_DIRECT also keeps the PR's path.
+- Both paths now count read and upload time per load. The counts print at exit at `-lv 4` as `moe stream: io per load`, and `measure_mimo.py` records them as `stream_io`.
+
+**CPU check first,** with the GPUs hidden (`CUDA_VISIBLE_DEVICES=""`), on OLMoE at 24 slots:
+- The original and chunked paths produce byte-identical text (`results/olmoe_20261014_194731_cpu_origread/`, `..._194824_cpu_chunkread/`).
+- At `-lv 4` both paths have the same 1,659 misses.
+
+**GPU window, 16 slots, 8 I/O threads, `-ub 1`, 256 tokens.** The three runs were back to back in one window (`results/mimo_measure_20261014_195128/`, `_195817/`, `_200546/`):
+
+| run | prompt / gen tok/s | stall per layer-token | per load: read / upload | drive mean while busy | GPU receive, median |
+|---|---|---|---|---|---|
+| layer split, PR's reads (control) | 0.78 / 0.78 | 18.02 ms | 12.37 / 3.24 ms | 3.59 GB/s | 6.0 + 5.9 GB/s, taking turns |
+| layer split, 2 MiB chunks | 0.86 / 0.85 | 16.38 ms | 9.50 / 5.03 ms | 3.92 GB/s | 6.8 + 6.9 GB/s, taking turns |
+| tensor split, 2 MiB chunks | 0.96 / **0.98** | 14.44 ms | 9.18 / 3.97 ms | 4.16 GB/s | 4.0 + 3.9 GB/s, at once |
+
+- **Exact:** the chunked layer-split text equals the control's and step 5's, all 1,457 chars. The routing is identical too, 120,473 misses in each.
+- **Fair comparison:** each run read 1.52–1.61 TB from the drive, so page-cache warm-up between runs did not skew it. The control ran at 0.78 against step 5's 0.82 with the same settings, so compare within a window: there is about 5 % variance between windows.
+
+Findings:
+- **Chunking makes the reads 23 % faster** (12.4 → 9.5 ms per load). That is in line with the bench's +30 %.
+- **Under layer split, the uploads got slower** (3.2 → 5.0 ms). A layer's misses now finish reading together and queue on the one card's copy. The net gain is +9 %.
+- **Tensor split absorbs that queue.** Each miss uploads half to each card, so the upload is 4.0 ms. Together that is **+26 % over the control: 0.98 tok/s**, which is the step-7 projection.
+- **Neither lever pays alone.** Tensor split by itself gained nothing (step 6), because reads dominated. Chunking by itself moves the queue to the upload.
+
+**Where a load's time goes now** (tensor split, chunked): read 9.2 + upload 4.0 ≈ 13.2 ms of the 14.4 ms stall. The two still run back to back.
+
+Next levers (projections, not measured):
+1. **Overlap the uploads with the reads.** Upload each weight as soon as its own chunks land, instead of after all three, and stage in pinned memory so the upload itself is faster. This hides most of the 4 ms: ~10–11 ms, **~1.3 tok/s**.
+2. **RAID0 over both drives:** halves the drive part of the read.
+3. With both: roughly **1.6–2 tok/s**. That is still under tensor split's PCIe ceiling of ~3 tok/s.

@@ -10,7 +10,8 @@ One llama-completion run (single chat turn; it prints the PR's stream stats at e
   - nvidia-smi dmon    PCIe rx/tx MB/s per GPU (expert slabs uploaded into the GPU slot caches)
 GPUs must be free (mission paused, LLMVP stopped).
 
-    python dev/moe_stream/measure_mimo.py [--slots 16] [--io-threads 4] [--n-predict 1024]
+    python dev/moe_stream/measure_mimo.py [--slots 16] [--io-threads 4] [--n-predict 1024] [--sm tensor]
+                                          [--read-chunk-kb 2048 --read-threads 32]
 """
 
 from __future__ import annotations
@@ -90,6 +91,9 @@ def main() -> None:
     ap.add_argument("--io-threads", type=int, default=4)
     ap.add_argument("--n-predict", type=int, default=1024)
     ap.add_argument("--sm", default="layer", help="split mode: layer | tensor")
+    ap.add_argument("--read-chunk-kb", type=int, default=0,
+                    help="chunked parallel reads (patch_chunked_reads.py); 0 = the PR's one pread per weight")
+    ap.add_argument("--read-threads", type=int, default=32, help="reader pool size for chunked reads")
     a = ap.parse_args()
     out = HERE / "results" / f"mimo_measure_{time.strftime('%Y%m%d_%H%M%S')}"
     out.mkdir(parents=True, exist_ok=True)
@@ -105,7 +109,9 @@ def main() -> None:
     t0 = time.time()
     with open(out / "completion.log", "w") as fh:
         proc = subprocess.Popen(args, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                env=dict(os.environ, LD_LIBRARY_PATH=str(BIN)))  # fmt: skip
+                                env=dict(os.environ, LD_LIBRARY_PATH=str(BIN),
+                                         LLAMA_MOE_STREAM_READ_CHUNK_KB=str(a.read_chunk_kb),
+                                         LLAMA_MOE_STREAM_READ_THREADS=str(a.read_threads)))  # fmt: skip
         stop, rows = threading.Event(), []
         th = threading.Thread(target=sample, args=(proc.pid, stop, rows), daemon=True)
         th.start()
@@ -122,7 +128,7 @@ def main() -> None:
     log = (out / "completion.log").read_text(errors="replace")
     grab = lambda pat: (m.group(1) if (m := re.search(pat, log)) else None)
     summary = {
-        "split_mode": a.sm,
+        "split_mode": a.sm, "read_chunk_kb": a.read_chunk_kb, "read_threads": a.read_threads if a.read_chunk_kb else None,
         "slots": a.slots, "io_threads": a.io_threads, "n_predict": a.n_predict, "exit": proc.returncode,
         "wall_s": round(wall), "page_cache_gb_at_start": round(cached0 / 1e9, 1),
         "disk_read_gb": {k: round((disk1[k] - disk0[k]) / 1e9, 1) for k in disk1},
@@ -132,6 +138,7 @@ def main() -> None:
         "eval": grab(r"\beval time =\s+([0-9.]+ ms / +\d+ runs[^\n]*)"),
         "stream_hits": grab(r"moe stream: (remap calls[^\n]*)"),
         "stream_stall": grab(r"moe stream: (load stall[^\n]*)"),
+        "stream_io": grab(r"moe stream: (io per load[^\n]*)"),
         "peak_drive_mb_s": max((r.get("nvme0n1_mb_s", 0) for r in rows), default=0),
         "mean_drive_mb_s_while_busy": round(
             sum(r.get("nvme0n1_mb_s", 0) for r in rows if r.get("nvme0n1_mb_s", 0) > 50)

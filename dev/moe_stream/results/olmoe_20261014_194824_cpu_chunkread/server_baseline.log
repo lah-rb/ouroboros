@@ -1,0 +1,32 @@
+0.00.023.066 E ggml_cuda_init: failed to initialize CUDA: no CUDA-capable device is detected
+warning: no usable GPU found, --gpu-layers option will be ignored
+warning: one possible reason is that llama.cpp was compiled without GPU support
+warning: consult docs/build.md for compilation instructions
+warning: llama.cpp was compiled without support for GPU offload. Setting the split mode has no effect.
+0.00.023.712 I srv  llama_server: initializing ...
+0.00.023.718 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.023.778 I srv  init_listene: The UI is disabled
+0.00.023.778 I srv  init_listene: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+0.00.023.822 W srv  llama_server: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.026.320 I srv    load_model: loading model '/home/lah-rb/models/moe_stream/olmoe/olmoe-1b-7b-0924-instruct-q4_k_m.gguf'
+0.01.164.636 I cmn          init: llama threadpool init, n_threads = 8
+0.01.244.470 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 4096, kv_unified = 'false'
+0.01.245.881 I srv  llama_server: model loaded
+0.01.245.885 I srv  llama_server: listening on http://127.0.0.1:8091
+0.01.981.518 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = -1
+0.01.981.543 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.05.002.261 I slot print_timing: id  0 | task 0 | prompt eval time =    2884.86 ms /   677 tokens (    4.26 ms per token,   234.67 tokens per second)
+0.05.002.263 I slot print_timing: id  0 | task 0 |        eval time =     135.84 ms /     8 tokens (   19.41 ms per token,    51.53 tokens per second)
+0.05.002.264 I slot print_timing: id  0 | task 0 |       total time =    3020.70 ms /   685 tokens
+0.05.002.267 I slot print_timing: id  0 | task 0 |    graphs reused =          7
+0.05.002.267 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.05.002.297 I slot      release: id  0 | task 0 | stop processing: n_tokens = 684, truncated = 0
+0.05.004.407 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 0.990
+0.05.004.418 I slot launch_slot_: id  0 | task 9 | processing task, is_child = 0
+0.10.068.675 I slot print_timing: id  0 | task 9 | prompt eval time =    2605.38 ms /   677 tokens (    3.85 ms per token,   259.85 tokens per second)
+0.10.068.677 I slot print_timing: id  0 | task 9 |        eval time =    2458.87 ms /   128 tokens (   19.36 ms per token,    51.65 tokens per second)
+0.10.068.677 I slot print_timing: id  0 | task 9 |       total time =    5064.25 ms /   805 tokens
+0.10.068.678 I slot print_timing: id  0 | task 9 |    graphs reused =        132
+0.10.068.678 I slot print_timing: id  0 | task 9 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.10.068.700 I slot      release: id  0 | task 9 | stop processing: n_tokens = 804, truncated = 0
+0.10.069.387 I srv    operator(): operator(): cleaning up before exit...
