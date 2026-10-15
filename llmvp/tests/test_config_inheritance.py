@@ -174,13 +174,49 @@ class TestMergeSemantics:
 
 
 class TestGuardrails:
-    def test_inheritance_is_one_level_only(self, configs):
-        """A chain means you cannot answer 'what is this config' without
-        walking a graph — the exact property the flat directory had."""
-        write(configs / "experiments" / "mid.yaml", "extends: base-model\n")
-        write(configs / "experiments" / "leaf.yaml", "extends: mid\n")
-        with pytest.raises(ValueError, match="one level only"):
-            _load_raw_with_inheritance(configs / "experiments" / "leaf.yaml", configs)
+    def test_a_chain_merges_root_first(self, configs):
+        """Chains are allowed (2026-10-15): a model's flavours share a base that itself extends nothing,
+        and `--explain-config` answers 'what is this config' key by key."""
+        write(
+            configs / "experiments" / "mid.yaml",
+            "extends: base-model\nmodel: {n_ctx: 32768, seed: 7}\n",
+        )
+        write(
+            configs / "experiments" / "leaf.yaml",
+            "extends: mid\nmodel: {n_ctx: 16384}\n",
+        )
+        raw, base, overridden = _load_raw_with_inheritance(
+            configs / "experiments" / "leaf.yaml", configs
+        )
+        assert raw["model"]["n_ctx"] == 16384, "the leaf wins"
+        assert raw["model"]["seed"] == 7, "the middle layer's override survives"
+        assert raw["model"]["path"] == "/tmp/base.gguf", "the root fills the rest"
+        assert base == "mid" and overridden == [
+            "model.n_ctx"
+        ], "overrides are reported against the parent"
+        assert "extends" not in raw
+
+    def test_a_cycle_is_an_error(self, configs):
+        write(configs / "experiments" / "a.yaml", "extends: b\n")
+        write(configs / "experiments" / "b.yaml", "extends: a\n")
+        with pytest.raises(ValueError, match="cycle"):
+            _load_raw_with_inheritance(configs / "experiments" / "a.yaml", configs)
+
+    def test_a_chain_deeper_than_the_cap_is_an_error(self, configs):
+        from core.config import MAX_EXTENDS_DEPTH
+
+        prev = "base-model"
+        for i in range(MAX_EXTENDS_DEPTH + 1):
+            write(configs / "experiments" / f"c{i}.yaml", f"extends: {prev}\n")
+            prev = f"c{i}"
+        with pytest.raises(ValueError, match="deeper than"):
+            _load_raw_with_inheritance(
+                configs / "experiments" / f"{prev}.yaml", configs
+            )
+        # exactly at the cap is fine
+        _load_raw_with_inheritance(
+            configs / "experiments" / f"c{MAX_EXTENDS_DEPTH - 1}.yaml", configs
+        )
 
     def test_extending_something_unresolvable_fails_loudly(self, configs):
         write(configs / "experiments" / "x.yaml", "extends: ghost\n")

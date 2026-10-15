@@ -2,15 +2,32 @@
 
 ```
 configs/
-  <model>.yaml       one servable config per model — the thing you'd actually run
+  <family>/                  one folder per WEIGHT SET (or post-trained flavours of one model)
+    <family>.yaml            the family's base -- the config carrying the model's basic facts
+    <family>-<variant>.yaml  servable variants, each `extends:` the base (or a nearer variant)
+  <model>.yaml               a single-config model may still sit at the top level
   boss/              remote-provider entries (claude_cli, openai_compat)
   experiments/       variants that exist to answer a question
   archive/           retired; NEVER resolved and never listed
 ```
 
+`boss/`, `experiments/` and `archive/` are KINDS and may hold family folders of
+their own (`experiments/<family>/...`).
+
+**Names.** File names stay the full names they always had, and a file stem must
+be unique within a kind, so a folder is pure organisation. A config answers to:
+- its stem, wherever its folder is: `qwen3-next-80b-a3-batched`;
+- a path inside its kind, `.yaml` optional: `qwen3-next-80b-a3/qwen3-next-80b-a3-batched`;
+- its family's name when it is the base, by convention: `qwen3-next-80b-a3`
+  is `qwen3-next-80b-a3/qwen3-next-80b-a3.yaml`.
+
+The same forms work in `active_config.txt`, `swapModel`, `extends:` and every
+script. The served name is always the file stem, whichever form chose it.
+
 A bare name resolves against root → `boss/` → `experiments/`, in that order.
 Root shadows a variant that copied its name; a name present in **both**
-`boss/` and `experiments/` is a hard error rather than a silent pick.
+`boss/` and `experiments/`, or two files with one stem in a kind, is a hard
+error rather than a silent pick.
 
 `archive/` is deliberately outside resolution. Retiring a config means it stops
 answering to its name — otherwise "archived" is just another namespace.
@@ -47,9 +64,19 @@ Boot logs what resolved, and you should read it rather than trust the file:
 
 **Rules, and the reason for each:**
 
-- **One level.** `extends` may not point at something that itself extends. A
-  chain means you cannot answer "what is this config" without walking a graph,
-  which is the property the flat directory had and the one worth keeping.
+- **Chains, short ones** (2026-10-15). A config may extend one that extends
+  another, up to `MAX_EXTENDS_DEPTH` (4) hops; a cycle is an error. `extends:`
+  looks in the config's own folder first, so a family is self-contained. One
+  level used to be the rule, so that "what is this config" never needed a
+  graph walk; that question now has tools:
+
+  ```
+  api/main.py --explain-config NAME      # the chain, then every key and the file that set it
+  api/main.py --export-config NAME       # the compiled config as YAML (no comments, no extends)
+  api/main.py --export-config NAME --full   # validated, every default filled in
+  ```
+
+  Neither loads the active config, so they work when that is the broken one.
 
 - **Key presence is the override signal, not value.** A key you write wins even
   when its value is `null`; a key you omit is inherited. So `null` means
@@ -121,7 +148,8 @@ name is host-local.
 
 ## Adding a config
 
-A new **model** goes in root, self-contained. Compute its KV geometry from the
+A new **model** gets a folder named for its weight set, its base self-contained
+in `<family>/<family>.yaml`. Compute its KV geometry from the
 GGUF headers *before* choosing `n_ctx` — and note the preflight works in decimal
 **GB**, not GiB; sizing a config in GiB is how a load gets refused for being ~7%
 over a budget that looked right.

@@ -69,7 +69,14 @@ def active_name() -> Optional[str]:
     raw = POINTER_FILE.read_text(encoding="utf-8").strip()
     if not raw:
         return None
-    return raw.removesuffix(".yaml").removesuffix(".yml")
+    name = raw.removesuffix(".yaml").removesuffix(".yml")
+    # The pointer may name a folder path (`family/stem`) or a family; the registry's identity is the FILE
+    # STEM either way, so the name a swap or the fleet compares is the same whichever form chose it.
+    try:
+        path = resolve_config_path(name, CONFIGS_DIR)
+    except ValueError:
+        path = None
+    return path.stem if path is not None else name.rsplit("/", 1)[-1]
 
 
 def write_pointer(name: str) -> None:
@@ -109,9 +116,10 @@ def list_models() -> List[ModelEntry]:
     to its name."""
     current = active_name()
     entries: List[ModelEntry] = []
-    paths = [
-        q for d in _listed_dirs() for q in sorted((CONFIGS_DIR / d).glob("*.yaml"))
-    ]
+    from core.config import kind_configs
+
+    # family subfolders included (2026-10-15): a variant listed by its stem, wherever its folder is
+    paths = [q for d in _listed_dirs() for q in kind_configs(d, CONFIGS_DIR)]
     for path in paths:
         name = path.stem
         if name in _EXCLUDED_NAMES:

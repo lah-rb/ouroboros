@@ -1039,7 +1039,9 @@ def _active_text_model() -> str:
         # Sanctioned raw read: repo-level server config OUTSIDE the workspace
         # root — the workspace-scoped effects seam cannot reach it by design.
         path = os.path.join(_repo_root(), "llmvp", "active_config.txt")
-        return open(path).read().strip() or "unknown"
+        # the pointer may name a folder path (`family/stem`); the model's name is the file stem
+        name = open(path).read().strip().removesuffix(".yaml").rsplit("/", 1)[-1]
+        return name or "unknown"
     except OSError:
         return "unknown"
 

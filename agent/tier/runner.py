@@ -121,13 +121,34 @@ def tier_work_dir(label: str, *, for_create: bool = False) -> Path:
     return legacy if (legacy / ".agent").is_dir() else new
 
 
+def llmvp_config_file(config: str) -> Optional[Path]:
+    """An llmvp config by name, the way the server resolves it: a file stem anywhere under configs/ (family
+    folders included, 2026-10-15), a `family/stem` path, or a family name (its `<family>/<family>.yaml`);
+    archive/ never. None when nothing (or more than one file) answers."""
+    base = ROOT / "llmvp" / "configs"
+    stem = config.strip().removesuffix(".yaml").removesuffix(".yml").strip("/")
+    if not stem:
+        return None
+    if "/" in stem:
+        for kind in ("", "boss", "experiments"):
+            for cand in (
+                base / kind / f"{stem}.yaml",
+                base / kind / stem / f"{Path(stem).name}.yaml",
+            ):
+                if cand.is_file():
+                    return cand
+        return None
+    hits = [q for q in base.rglob(f"{stem}.yaml")
+            if "archive" not in q.relative_to(base).parts[:1]]  # fmt: skip
+    return hits[0] if len(hits) == 1 else None
+
+
 def config_league(config: str) -> str:
     """Read tier.league from the model's llmvp config (doc-only namespace)."""
     import yaml as _yaml
 
-    for sub in ("", "boss", "experiments"):
-        p = ROOT / "llmvp" / "configs" / sub / f"{config}.yaml"
-        if not p.is_file():
+    for p in [llmvp_config_file(config)]:
+        if p is None:
             continue
         try:
             doc = _yaml.safe_load(p.read_text()) or {}
@@ -307,10 +328,7 @@ def extend_candidates(base: Path) -> list[dict]:
         )
         row["minutes"] = int(prior.get("minutes", 0) or 0)
 
-        if not any(
-            (ROOT / "llmvp" / "configs" / sub / f"{cfg}.yaml").is_file()
-            for sub in ("", "boss", "experiments")
-        ):
+        if llmvp_config_file(cfg) is None:
             row["verdict"] = "no_config"
         elif league != "contemplator":
             row["verdict"] = "grinder"

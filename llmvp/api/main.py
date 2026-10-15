@@ -16,6 +16,7 @@ import os
 import signal
 import subprocess
 import sys
+from typing import Optional
 import time
 import urllib.error
 import urllib.request
@@ -342,8 +343,51 @@ def _warn_if_stale_cublas(log) -> None:
     )
 
 
+def _config_tools(argv: list) -> Optional[int]:
+    """`--explain-config NAME` / `--export-config NAME [--full]`: inspect a config without loading the
+    active one (which may be the config that is broken). Returns an exit code, or None to serve as usual.
+
+    explain: the extends chain, then every effective key with the file that set it (the cache_strategy
+             shorthand's fills marked) -- what one-level inheritance used to guarantee by construction.
+    export:  the COMPILED config as YAML on stdout, no comments: the chain merged, this machine's model
+             path redirect applied, the cache_strategy shorthand expanded. `--full` validates it and prints
+             every field, defaults included."""
+    if "--explain-config" not in argv and "--export-config" not in argv:
+        return None
+    import yaml
+
+    from core.config import explain_config, export_config
+
+    ap = argparse.ArgumentParser(prog="api/main.py")
+    ap.add_argument("--explain-config", metavar="NAME")
+    ap.add_argument("--export-config", metavar="NAME")
+    ap.add_argument(
+        "--full",
+        action="store_true",
+        help="--export-config: validated, every default filled",
+    )
+    a, _ = ap.parse_known_args(argv)
+    try:
+        if a.explain_config:
+            print(explain_config(a.explain_config))
+        if a.export_config:
+            out = export_config(a.export_config, full=a.full)
+            sys.stdout.write(
+                yaml.safe_dump(
+                    out, sort_keys=False, allow_unicode=True, default_flow_style=False
+                )
+            )
+    except (KeyError, ValueError, FileNotFoundError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main():
     """Main entry point with command-line argument handling."""
+    tool = _config_tools(sys.argv[1:])
+    if tool is not None:
+        return tool
     # Initialize configuration first
     try:
         config = init_config()

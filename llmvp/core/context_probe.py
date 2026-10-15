@@ -681,7 +681,11 @@ class Probe:
         """
         if not res.ceiling or self.args.no_write:
             return
-        path = LLMVP / "configs" / f"{res.config}.yaml"
+        from core.config import resolve_config_path
+
+        path = (
+            resolve_config_path(res.config) or LLMVP / "configs" / f"{res.config}.yaml"
+        )
         text = path.read_text()
         pairs = (
             ("probe_verified_n_ctx", res.ceiling),
@@ -706,7 +710,10 @@ class Probe:
 
     # ── one model ─────────────────────────────────────────────────
     def model(self, cfg: str) -> ModelResult:
-        cfg_path = LLMVP / "configs" / f"{cfg}.yaml"
+        from core.config import resolve_config_path
+
+        # resolved like every other door: family folders, experiments/, a `family/stem` path
+        cfg_path = resolve_config_path(cfg) or LLMVP / "configs" / f"{cfg}.yaml"
         if not cfg_path.exists():
             self.log(f"!! no config {cfg}")
             return ModelResult(cfg, 0, 0, note="config not found")

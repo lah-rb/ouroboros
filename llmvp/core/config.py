@@ -1155,8 +1155,53 @@ SEARCH_DIRS = ("", "boss", "experiments")
 DOC_ONLY_KEYS = ("results", "notes", "extends", "tier", "probe_verified_cache")
 
 
+#: Directories under configs/ that are KINDS, not families: the root kind ("") never descends into them.
+#: archive/ is a kind that never resolves (retiring a config means it stops answering to its name).
+_KIND_DIRS = ("boss", "experiments", "archive")
+
+
+def kind_configs(kind: str, root: Optional[Path] = None) -> list[Path]:
+    """Every config of one kind ("" = root, "boss", "experiments", "archive"), FAMILY SUBFOLDERS INCLUDED
+    (2026-10-15): a model with many variants is one folder, `<family>/<family>.yaml` its base. The root kind
+    skips the other kinds' directories; hidden paths are skipped everywhere."""
+    base_dir = root or CONFIGS_DIR
+    top = base_dir / kind if kind else base_dir
+    if not top.is_dir():
+        return []
+    out = []
+    for p in top.rglob("*.yaml"):
+        rel = p.relative_to(base_dir).parts
+        if any(part.startswith(".") for part in rel):
+            continue
+        if not kind and rel[0] in _KIND_DIRS:
+            continue
+        out.append(p)
+    return sorted(out)
+
+
+def _kind_hits(base_dir: Path, kind: str, stem: str) -> list[Path]:
+    """The configs of one kind a name addresses. A bare name is a FILE STEM anywhere in the kind (file names
+    stay unique, so a folder is pure organisation, and `qwen3-next-80b-a3` is the stem of its family's base
+    `qwen3-next-80b-a3/qwen3-next-80b-a3.yaml`). A name with a slash is a path inside the kind dir; one that
+    names a FOLDER means that folder's base, `<folder>/<folder>.yaml`."""
+    top = base_dir / kind if kind else base_dir
+    if "/" in stem:
+        exact = top / f"{stem}.yaml"
+        if exact.is_file():
+            return [exact]
+        folder = top / stem
+        base = folder / f"{folder.name}.yaml"
+        return [base] if folder.is_dir() and base.is_file() else []
+    return [p for p in kind_configs(kind, base_dir) if p.stem == stem]
+
+
 def resolve_config_path(name: str, root: Optional[Path] = None) -> Optional[Path]:
-    """Bare config name -> path, searching SEARCH_DIRS in order.
+    """Config name -> path, searching SEARCH_DIRS in order.
+
+    Accepted forms (2026-10-15): a bare file stem (`qwen3-next-80b-a3-batched`), found in whichever folder
+    holds it; a path inside a kind dir (`qwen3-next-80b-a3/qwen3-next-80b-a3-batched`, `.yaml` optional); a
+    FAMILY name (`qwen3-next-80b-a3`), which is the stem of its folder's base by convention. File stems must
+    be unique within a kind -- two configs answering to one name is an error, never a pick.
 
     Root wins on collision so a base always shadows a variant that copied its
     name. A name present in BOTH boss/ and experiments/ is an error rather than
@@ -1168,14 +1213,38 @@ def resolve_config_path(name: str, root: Optional[Path] = None) -> Optional[Path
     passes it, which is what lets a test point a catalog at a tmpdir.
     """
     base_dir = root or CONFIGS_DIR
-    stem = name.removesuffix(".yaml").removesuffix(".yml")
-    hits = [p for d in SEARCH_DIRS if (p := (base_dir / d / f"{stem}.yaml")).is_file()]
+    stem = name.strip().removesuffix(".yaml").removesuffix(".yml").strip("/")
+    if not stem:
+        return None
+    if "/" in stem and stem.split("/", 1)[0] in SEARCH_DIRS[1:]:
+        kind, rest = stem.split(
+            "/", 1
+        )  # an explicit kind prefix: boss/..., experiments/...
+        hits = _kind_hits(base_dir, kind, rest)
+        if len(hits) > 1:
+            raise ValueError(
+                f"ambiguous config name {stem!r}: {[str(h) for h in hits]}"
+            )
+        return hits[0].resolve() if hits else None
+    per_kind = [(d, _kind_hits(base_dir, d, stem)) for d in SEARCH_DIRS]
+    for d, hits in per_kind:
+        if len(hits) > 1:
+            raise ValueError(
+                f"ambiguous config name {stem!r} — {len(hits)} configs answer to it in "
+                f"{d or 'the root'}: "
+                + ", ".join(str(h.relative_to(base_dir)) for h in hits)
+                + ". File names must be unique; rename one."
+            )
+    root_hits = per_kind[0][1]
+    if root_hits:
+        return root_hits[0].resolve()
+    hits = [h for _, hs in per_kind[1:] for h in hs]
     if not hits:
         return None
-    if len(hits) > 1 and hits[0].parent != base_dir:
+    if len(hits) > 1:
         raise ValueError(
             f"ambiguous config name {stem!r} — found in "
-            + " and ".join(str(p.parent.name) for p in hits)
+            + " and ".join(str(p.relative_to(base_dir).parts[0]) for p in hits)
             + ". Rename one; a bare name must identify exactly one config."
         )
     return hits[0].resolve()
@@ -1323,43 +1392,184 @@ def _merge_over(
     return merged, overridden
 
 
+#: How many `extends:` hops a chain may take (operator, 2026-10-15: one level forced every variant onto the
+#: root base, so a model with two flavours -- instruct, coder -- could not share a base). Chains stay short;
+#: `--explain-config` answers "what is this config" key by key, and `--export-config` prints it compiled.
+MAX_EXTENDS_DEPTH = 4
+
+
+def _resolve_extends(
+    base_name: str, child_dir: Path, root: Optional[Path]
+) -> Optional[Path]:
+    """A parent named by `extends:`: the child's own folder first (a family is self-contained and movable),
+    then the catalog."""
+    stem = base_name.strip().removesuffix(".yaml").removesuffix(".yml")
+    for local in (
+        child_dir / f"{stem}.yaml",
+        child_dir / stem / f"{Path(stem).name}.yaml",
+    ):
+        if local.is_file():
+            return local.resolve()
+    return resolve_config_path(stem, root)
+
+
+def config_chain(
+    cfg_path: Path, root: Optional[Path] = None
+) -> list[tuple[Path, dict]]:
+    """[(path, raw)] from the config up its `extends:` chain to the root base. A cycle, a chain deeper than
+    MAX_EXTENDS_DEPTH and an unresolvable parent all fail loudly, naming the chain."""
+    import yaml
+
+    chain: list[tuple[Path, dict]] = []
+    path = Path(cfg_path).resolve()
+    while True:
+        if any(path == p for p, _ in chain):
+            names = " -> ".join(p.stem for p, _ in chain) + f" -> {path.stem}"
+            raise ValueError(f"{Path(cfg_path).name}: extends cycle: {names}")
+        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        if not isinstance(raw, dict):
+            raise ValueError(f"{path.name}: top level must be a mapping")
+        chain.append((path, raw))
+        base_name = raw.get("extends")
+        if not base_name:
+            return chain
+        if len(chain) > MAX_EXTENDS_DEPTH:
+            names = " -> ".join(p.stem for p, _ in chain)
+            raise ValueError(
+                f"{Path(cfg_path).name}: extends chain deeper than {MAX_EXTENDS_DEPTH} ({names} -> "
+                f"{base_name}). Keep chains short: point a variant at a nearer base."
+            )
+        nxt = _resolve_extends(str(base_name), path.parent, root)
+        if nxt is None:
+            raise FileNotFoundError(
+                f"{path.name}: extends {base_name!r}, which does not resolve"
+            )
+        path = nxt
+
+
+def _merge_chain(chain: list[tuple[Path, dict]]) -> dict:
+    merged: dict = {}
+    for _p, raw in reversed(chain):
+        merged, _ = _merge_over(
+            merged, {k: v for k, v in raw.items() if k != "extends"}, Config
+        )
+    return merged
+
+
 def _load_raw_with_inheritance(
     cfg_path: Path, root: Optional[Path] = None
 ) -> tuple[dict, Optional[str], list[str]]:
-    """Read a config, applying a single ``extends:`` layer.
+    """Read a config through its `extends:` chain (root base first, each child merged over its parent).
 
-    Returns (raw dict ready for validation, base name or None, overridden keys).
+    Returns (raw dict ready for validation, immediate base name or None, the keys THIS config overrides
+    relative to its parent's effective config).
 
-    ONE LEVEL ONLY, deliberately. A chain is where inheritance stops being
-    readable — you can no longer answer "what is this config" without walking a
-    graph, which is exactly the property the flat directory had and the reason
-    it was worth keeping.
+    CHAINS, NOT ONE LEVEL (2026-10-15). One level was a readability rule: a chain is a graph to walk before
+    you can say what a config is. The rule cost more than it saved -- a model with two post-trained
+    flavours could not share one base -- and the question it protected now has tools:
+    `api/main.py --explain-config NAME` (which file set every key) and `--export-config NAME` (the compiled
+    config). Depth is capped at MAX_EXTENDS_DEPTH and a cycle is an error.
     """
-    import yaml
+    chain = config_chain(cfg_path, root)
+    if len(chain) == 1:
+        return chain[0][1], None, []
+    parent = _merge_chain(chain[1:])
+    child = {k: v for k, v in chain[0][1].items() if k != "extends"}
+    merged, overridden = _merge_over(parent, child, Config)
+    return merged, str(chain[0][1]["extends"]), overridden
 
-    raw = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
-    if not isinstance(raw, dict):
-        raise ValueError(f"{cfg_path.name}: top level must be a mapping")
 
-    base_name = raw.get("extends")
-    if not base_name:
-        return raw, None, []
+def _provenance(
+    prov: dict, child: dict, model_cls: type, src: str, path: str = ""
+) -> None:
+    """Record, per effective key path, the file that set it last (the same section rule as _merge_over)."""
+    sections = section_fields(model_cls) if model_cls is not None else {}
+    for key, val in child.items():
+        here = f"{path}{key}"
+        if key in sections and isinstance(val, dict):
+            for k in [k for k in prov if k == here]:
+                del prov[k]  # a section that was a plain value below becomes keyed
+            _provenance(prov, val, sections[key], src, f"{here}.")
+        else:
+            for k in [k for k in prov if k.startswith(f"{here}.")]:
+                del prov[k]  # a value replaces a whole section's keys
+            prov[here] = src
 
-    base_path = resolve_config_path(str(base_name), root)
-    if base_path is None:
-        raise FileNotFoundError(
-            f"{cfg_path.name}: extends {base_name!r}, which does not resolve"
+
+def _flat_values(raw: dict, model_cls: type = None, path: str = "") -> dict:
+    sections = section_fields(model_cls) if model_cls is not None else {}
+    out = {}
+    for key, val in raw.items():
+        here = f"{path}{key}"
+        if key in sections and isinstance(val, dict):
+            out.update(_flat_values(val, sections[key], f"{here}."))
+        else:
+            out[here] = val
+    return out
+
+
+def explain_config(name: str, root: Optional[Path] = None) -> str:
+    """Human-readable: the chain, then every effective key with the file that set it -- and the keys the
+    cache_strategy shorthand fills in, marked as such. The answer to "what is this config".
+    """
+    import copy as _copy
+
+    path = resolve_config_path(name, root)
+    if path is None:
+        raise KeyError(f"unknown model config {name!r}")
+    base_dir = (root or CONFIGS_DIR).resolve()
+    chain = config_chain(path, root)
+    prov: dict = {}
+    for p, raw in reversed(chain):
+        _provenance(
+            prov, {k: v for k, v in raw.items() if k != "extends"}, Config, p.stem
         )
-    base_raw = yaml.safe_load(base_path.read_text(encoding="utf-8")) or {}
-    if base_raw.get("extends"):
-        raise ValueError(
-            f"{cfg_path.name}: extends {base_name!r}, which itself extends "
-            f"{base_raw['extends']!r}. Inheritance is one level only — point "
-            f"this config at the root base directly."
+    merged = _merge_chain(chain)
+    expanded = _copy.deepcopy(merged)
+    applied = expand_cache_strategy(expanded)
+    values = _flat_values(expanded, Config)
+    for k in values:
+        if k not in prov:
+            prov[k] = f"cache_strategy: {merged.get('cache_strategy')}"
+    lines = [
+        f"{path.stem}  ({path.relative_to(base_dir) if path.is_relative_to(base_dir) else path})"
+    ]
+    lines.append(
+        "chain: "
+        + " -> ".join(p.stem for p, _ in chain)
+        + f"  ({len(chain)} file{'s' if len(chain) > 1 else ''})"
+    )
+    if applied:
+        lines.append("cache_strategy fills: " + ", ".join(applied))
+    width = max((len(k) for k in values), default=0)
+    for k in values:
+        v = values[k]
+        shown = (
+            repr(v)
+            if not isinstance(v, (dict, list)) or len(repr(v)) <= 60
+            else repr(v)[:57] + "..."
         )
-    child = {k: v for k, v in raw.items() if k != "extends"}
-    merged, overridden = _merge_over(base_raw, child, Config)
-    return merged, str(base_name), overridden
+        lines.append(f"  {k:<{width}} = {shown}   <- {prov.get(k, '?')}")
+    return "\n".join(lines)
+
+
+def export_config(
+    name: str, root: Optional[Path] = None, *, full: bool = False
+) -> dict:
+    """The COMPILED config: the chain merged, this machine's model-path redirect applied and the
+    cache_strategy shorthand expanded -- what the loader hands to validation, as one standalone mapping
+    (`extends:` gone, no comments). `full` returns the VALIDATED config instead, every default filled in
+    and the documentation-only keys dropped."""
+    path = resolve_config_path(name, root)
+    if path is None:
+        raise KeyError(f"unknown model config {name!r}")
+    raw, _base, _ovr = _resolve_raw_config(
+        path, logging.getLogger("llm-mvp"), apply_n_ctx=False, root=root
+    )
+    raw = {k: v for k, v in raw.items() if k != "extends"}
+    if full:
+        return _build_config(raw).model_dump(mode="json")
+    return raw
 
 
 # --------------------------------------------------------------------
