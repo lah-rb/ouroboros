@@ -1324,6 +1324,18 @@ async def test_translation_failure_on_an_accepted_paper_books_pack_failed():
     fx = MockEffects(files={"databank/papers.jsonl": json.dumps(rec) + "\n"})
     await _book_pack_state_after_translation(fx, rec, "failed", "x")
     assert (await read_databank(fx))["d"].get("pack_status", "") == ""
+    # nor does a SUPPLEMENT child's, either way: it is never packed alone
+    for outcome in ("failed", "translated"):
+        rec = {
+            "paper_key": "p__supp01",
+            "record_kind": "supplement",
+            "review_status": "accepted",
+            "pack_status": "pack_skipped_supplement",
+        }
+        fx = MockEffects(files={"databank/papers.jsonl": json.dumps(rec) + "\n"})
+        await _book_pack_state_after_translation(fx, rec, outcome, "x")
+        after = (await read_databank(fx))["p__supp01"]
+        assert after["pack_status"] == "pack_skipped_supplement", outcome
 
 
 def test_gate_rejects_output_that_is_not_english():

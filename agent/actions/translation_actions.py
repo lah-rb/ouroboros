@@ -1619,6 +1619,11 @@ async def _book_pack_state_after_translation(
         # nor a failed one says anything about the pack's language.
         if rec.get("pack_language") == "en" and rec.get("pack_status") == "packed":
             return
+        # A SUPPLEMENT CHILD is never packed alone (pack_skipped_supplement, for
+        # good): its translation says nothing about a pack. Two English children
+        # mis-tagged fr/es were booked pack_failed here (2026-10-15).
+        if rec.get("record_kind") == "supplement":
+            return
         # A prior pack_failed booked by a translation that later completed
         # (the bank-and-repair policy re-arms such papers) re-enters the pack
         # queue the same way a stale original-language pack does.
