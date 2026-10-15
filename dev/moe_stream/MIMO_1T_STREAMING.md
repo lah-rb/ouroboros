@@ -14,7 +14,13 @@ MiMo-V2.6-Pro-RL runs on this machine at **about 0.8 tokens/s**, for both readin
 
 - It loads in 10–15 s, because only the 22 GB of always-used weights load up front.
 - Tensor split across the two cards also runs, exactly, with a two-hunk patch. On its own it is no faster (0.82 tok/s either way), because the limit is the host's read path, not PCIe.
-- **Best so far: 1.10 tok/s generation, 1.07 prompt.** That is tensor split plus three patches to the PR's loader: chunked parallel reads, pinned staging and upload overlap. It is +41 % over the PR as published, with identical output. See steps 8–9 in `README.md`. It now runs at ~80 % of one drive's read floor, so the drive is the limit.
+- **Best so far: 1.28 tok/s, prompt and generation alike.** The ingredients:
+  - tensor split;
+  - three patches to the PR's loader: chunked parallel reads, pinned staging and upload overlap;
+  - the model re-split so that every layer's `ffn_down_exps` sits on the boot drive, which lets each load read from both drives at once.
+  
+  The output is identical to the PR's at every step. See steps 8–10 in `README.md`.
+  - On one drive the best is 1.10 tok/s, at ~80 % of that drive's read floor.
 - The reasoning it produced was correct mineralogy. With greedy decoding and a 256-token budget it was still reasoning when the budget ran out.
 
 Whether this is useful depends on one thing: whether a 1T model's extra intelligence beats a smaller model that reaches a good answer faster. That calls for a quality-per-wall-clock comparison (see the end).
@@ -135,7 +141,8 @@ Reading it:
 - **Levers, in order of cost** (projections, not measured):
   1. **Done, measured (step 8):** chunked parallel reads, still buffered, so the page-cache tier stays. Reads got 23 % faster. Under layer split the uploads then queue on one card (+9 % net). Under tensor split they do not (+26 %, **0.98 tok/s**, a 14.4 ms stall).
   2. **Done, measured (step 9):** pinned staging (uploads 4.0 → 2.5 ms per load, +10 %), plus upload overlap (+2 %). Together **1.10 tok/s**, a 12.8 ms stall. That is short of the ~1.3 projected, because overlap cannot speed up the drive that all of a layer's loads share.
-  3. **A second drive.** The drive now needs ~10 ms of the 12.8 ms stall. RAID0 needs ~280 GB free on the boot drive, which has 125 GB. A custom split putting `ffn_down_exps` on the boot drive (~177 GB, or part of it) gets some of the gain. A third NVMe gets all of it. Projected **roughly 1.6–2 tok/s** with two drives.
+  3. **Done, measured (step 10):** a second drive without RAID. `resplit_by_tensor.py` puts every layer's `ffn_down_exps` (177 GB) on the boot drive, so each load reads 2/3 from one drive and 1/3 from the other at once. That gave +23 % over the same-window control: **1.28 tok/s**, a 10.9 ms stall.
+  4. RAID0 would split every read in half rather than 2:1. That is projected at ~1.6 tok/s, but it needs equal ~300 GB partitions on both drives.
   - `--moe-stream-direct` alone does not help. It reads at 6.5 GB/s but bypasses the page cache, which serves 38 % of misses, so every byte comes from the drive.
 - **The hard ceiling:** ~7 GB per token must cross PCIe 4.0 x8.
   - Under layer split the cards take turns at ~12 GB/s: ~0.6 s per token, **about 1.7 tok/s**.
@@ -149,7 +156,7 @@ Answer length (decisive for usefulness): at temperature 0 the 1,023 tokens were 
 - aragonite lattice modes near 206/155 against calcite's 282/155;
 - densities 2.93 against 2.71 g/cm³, uniaxial against biaxial optics, and aragonite inverting to calcite near 400 °C.
 
-A complete answer from this reasoning model is more than 1,000 tokens. At the PR's 0.8 tok/s that is **more than 20 minutes per question**. At the patched 1.1 tok/s it is still about 15 minutes.
+A complete answer from this reasoning model is more than 1,000 tokens. At the PR's 0.8 tok/s that is **more than 20 minutes per question**. At the patched two-drive 1.28 tok/s it is about 13 minutes.
 
 ## Next: is it useful?
 
@@ -163,7 +170,7 @@ Proposed head-to-head: MiMo-V2.6-Pro here against Qwen 3.8 Flash on the Mac.
 What would make the 1T model worth it: answers the smaller model gets wrong or cannot reach, not a small average gain.
 
 Levers not yet pulled:
-- A second drive for the expert reads: RAID0, a custom GGUF split by tensor type, or a third NVMe (see "What limits the speed"). The boot drive has 125 GB free.
+- RAID0 over equal partitions on both drives, for a true 50/50 split (see "What limits the speed"); or a third NVMe.
 - A REAP-pruned Pro, with fewer experts, giving a smaller file and fewer misses.
 - Speculative decoding with the shipped DFlash and MTP drafters. This is blocked by `-ub 1`: verifying several tokens needs batches, and batches need 24 slots, which do not fit.
 
@@ -187,10 +194,12 @@ Levers not yet pulled:
    ```
    python dev/moe_stream/run_mimo.py --slots 8,12,16
    python dev/moe_stream/measure_mimo.py --slots 16
-   python dev/moe_stream/measure_mimo.py --slots 16 --io-threads 8 --sm tensor --read-chunk-kb 2048 --overlap --pinned   # the best config
+   python dev/moe_stream/resplit_by_tensor.py <part 1> --out-dir <dir on drive A> --moved-dir <dir on drive B> --name <name>
+   python dev/moe_stream/measure_mimo.py --model <the split's part 1> --slots 16 --io-threads 8 --sm tensor \
+       --read-chunk-kb 2048 --overlap --pinned   # the best config
    ```
 
 Files in `dev/moe_stream/`:
-- `README.md`: lab notes, steps 1–9.
-- `diskbench.py`, `validate_olmoe.py`, `run_mimo.py`, `measure_mimo.py`, `readpath_bench.py`, `resolve_merge.py`, `patch_tensor_split.py`, `patch_chunked_reads.py`, `patch_upload_overlap.py`.
+- `README.md`: lab notes, steps 1–10.
+- `diskbench.py`, `validate_olmoe.py`, `run_mimo.py`, `measure_mimo.py`, `readpath_bench.py`, `resolve_merge.py`, `patch_tensor_split.py`, `patch_chunked_reads.py`, `patch_upload_overlap.py`, `resplit_by_tensor.py`.
 - `results/`.

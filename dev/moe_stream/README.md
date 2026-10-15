@@ -366,3 +366,38 @@ Levers left (none measured yet):
   - A third NVMe would do it outright.
 - **A higher hit rate.** Either VRAM (more slots), or a REAP-pruned Pro: fewer experts, so a larger fraction fits in the cache.
 - **Prefetch from a predicted next-layer route.** The ceiling is small: the drive is already busy ~80 % of the stall.
+
+## Step 10: two drives without RAID, every layer's `ffn_down_exps` on the boot drive (2026-10-14 21:20–21:57 MDT)
+
+RAID0 needs ~280 GB on each drive. The boot drive had 125 GB free; moving `~/tmp/zero3_smoke` to `/mnt/rockolmo/scratch/` (operator, 2026-10-14) raised that to 480 GB. A model does not need block-level striping to read from two drives: a load reads its expert's gate, up and down slabs at once (step 8), so the three only need to live on different drives.
+
+**`resplit_by_tensor.py`** writes a new split set of the GGUF. The source is never modified.
+- The parts keep the source's grouping, minus the moved tensors.
+- One last part holds every tensor matching `--pattern` (default `ffn_down_exps`). It is written to `--moved-dir` and symlinked into `--out-dir`, so the loader sees an ordinary `-0000i-of-0000N` set.
+- Metadata KVs are copied byte for byte; only `split.no`/`split.count` change.
+- Data is copied in-kernel (`sendfile`) and evicted as it goes, so the copy does not flush the live mission's page cache.
+- `--verify` compares names, types, shapes, sizes and 3 × 1 MiB samples per tensor against the source.
+
+For MiMo the set is 8 parts, written in 5.6 min:
+- `~/models/moe_stream/mimo-v2.6-pro-rl-splitdown/`: 377 GB on the 4 TB drive.
+- `~/moe_stream_bootdrive/mimo/`: the 177 GB part 8, on the boot drive.
+
+The check was all 691 tensors, VERIFY PASS. Before that, OLMoE was re-split the same way. It loads, and on CPU it gives text byte-identical to the single file, with and without streaming (`results/olmoe_20261014_213119_cpu_splitdown/`).
+
+**GPU window:** all arms tensor split, 2 MiB chunks, overlap, pinned, 16 slots, 8 I/O threads, `-ub 1`, 256 tokens (`results/mimo_measure_20261014_214107/`, `_214650/`, `_215135/`):
+
+| run | prompt / gen tok/s | stall per layer-token | per load: read / upload / total | read from 4 TB / boot drive | drives' mean while busy |
+|---|---|---|---|---|---|
+| original set (the control) | 1.04 / 1.04 | 13.46 ms | 9.18 / 2.48 / 11.68 ms | 1,632 / 0 GB | 4.77 GB/s / — |
+| split set, 32 readers | 1.28 / **1.28** | 10.91 ms | 7.06 / 2.63 / 9.70 ms | 1,133 / 554 GB | 3.99 / 2.05 GB/s |
+| split set, 64 readers | 1.22 / 1.22 | 11.41 ms | 7.51 / 3.16 / 10.72 ms | 1,125 / 551 GB | 3.80 / 1.95 GB/s |
+
+- **Exact:** all three texts equal step 8's. Every run had the same 119,977 misses.
+- **Both drives work at once.** In the split runs both read in 270 of 284 seconds sampled. The bytes divide 2:1, as placed.
+- **+23 % over the same-window control:** 1.04 → 1.28 tok/s, with the stall 13.5 → 10.9 ms.
+- **The control ran slower than step 9's 1.10.** The re-split read the whole original set with `DONTNEED`, which evicted it from the page cache, so this window read ~1.65 TB from disk against step 9's 1.52. The split set started just as cold for its own files, so the comparison is fair. Warm, both would be somewhat faster.
+- **64 readers is worse than 32:** deeper queues add contention, not throughput.
+
+**Where it stands:** the 4 TB drive still carries 2/3 of each layer's bytes, 47.9 MB per layer-token, at ~4.4 GB/s inside the stall. It remains the bottleneck.
+- With three equal tensors per expert, 2/3 is the best any placement can do, because a tensor cannot span files.
+- RAID0 splits every read in half: projected ~8.5 ms, **~1.6 tok/s** (not measured). It needs equal partitions of ~280–300 GB on both drives: one from the Windows shrink, one from shrinking the rockolmo ext4.
