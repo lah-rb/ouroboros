@@ -1,0 +1,15 @@
+# muse on the CUDA rig WITHOUT DFlash: production muse-glimmer-30b-cuda with speculative decoding off.
+#
+# AN ISOLATION ARM. When a fault might be the drafter's, boot this and compare against production: the
+# 2026-10-10 llama-cpp-python 0.4.2 migration isolated DFlash this way, and the 2026-10-14 drafter K-shift
+# abort (0b610dd) was the kind of fault it exists to separate. A thin variant (2026-10-15) so it tracks
+# production -- seats, pool, split, vision -- and only the drafter differs. It replaces a full copy taken
+# on 2026-10-10 that had drifted from production within days (8 seats vs 12); that snapshot is
+# archive/muse-glimmer-30b-cuda-nodflash-test.yaml.
+extends: muse-glimmer-30b-cuda
+
+model:
+  name: "muse-glimmer-30b-cuda-nodflash"
+  # key present, value null = reset to the field default: no speculative decoding (the drafter keys
+  # inherited from production are inert without a type)
+  speculative_type: null
