@@ -805,9 +805,9 @@ def test_pool_mode_rejects_high_concurrency():
     import tempfile
     import yaml as _yaml
 
-    base = _yaml.safe_load(
-        (Path(__file__).parent.parent / "configs" / "gpt-oss-120b-a5.yaml").read_text()
-    )
+    from core.config import resolve_config_path
+
+    base = _yaml.safe_load(resolve_config_path("gpt-oss-120b-a5").read_text())
     base["resources"]["max_concurrent_requests"] = 32
     base["resources"]["decode_mode"] = "pool"
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
@@ -827,9 +827,9 @@ def _load_variant(name: str, **edits):
     import tempfile
     import yaml as _yaml
 
-    base = _yaml.safe_load(
-        (Path(__file__).parent.parent / "configs" / f"{name}.yaml").read_text()
-    )
+    from core.config import resolve_config_path
+
+    base = _yaml.safe_load(resolve_config_path(name).read_text())
     for key, value in edits.items():
         section, field = key.split("__")
         base.setdefault(section, {})[field] = value

@@ -1,19 +1,11 @@
-# ── DISPOSITION (2026-07-24): GATE-BLOCKED, kept for family reference ──
-# Failed the design coherence gate 2/2 (8 min per attempt, zero artifacts) —
-# same terminal class as archived mistral-small-4, different character:
-# attempt 1 was a REAL blueprint API inconsistency (gate correct); attempt 2
-# was an apparent FALSE-POSITIVE self-rejection (judged its own valid
-# flat-layout blueprint incoherent — the grounding judge is the serving
-# model). Contrast with Think (artifacts both windows): the thinking RL does
-# real work on this lineage. Before any retry: serve the design gate's
-# grounding from a stronger judge (e.g. a5) — see MORNING_REPORT 2026-07-24.
-# OLMo 3.1 32B INSTRUCT — the no-think sibling, added 2026-07-23 for the
-# family A/B vs the Think variant. GGUF template verified: same olmo2 arch,
-# same functions declaration (family: olmo covers it), NO <think> opener —
-# thinking: false, and the labeller's chatml start-phase handles pure
-# content. All other settings mirror the Think config deliberately (Luke:
-# "same config to keep it even"), including the lever-sweep repeat_penalty
-# 1.05.
+# OLMo 3.1 32B -- the FAMILY BASE, the INSTRUCT build (operator, 2026-10-15).
+#
+# Instruct and Think are one model: the same olmo2 architecture and shapes (1.4 KB apart in file size),
+# differing only in the CoT RL of post-training. Their configs were mirrored by hand ("same config to keep
+# it even"); now the Instruct's settings live once, here, and the flavours extend it:
+#   olmo-3.1-32b-instruct  -- this base under its own name (a thin variant: the name it was judged under)
+#   olmo-3.1-32b-think     -- its own weights, plus the thinking switches and reasoning-free history
+# Each flavour's disposition record lives in its own file.
 app:
   host: "0.0.0.0"
   port: 8008
@@ -28,7 +20,7 @@ graphql:
   introspection_enabled: true
 
 model:
-  name: "olmo-3.1-32b-instruct"
+  name: "olmo-3.1-32b"
   # Dedicated family (2026-07-23 template audit): chatml framing PLUS the
   # no-functions capability declaration OLMo's template appends to every
   # system message — plain chatml served it slightly off-distribution.
@@ -76,7 +68,7 @@ model:
   swa_full: true
   session_full_replay: true
   # ── THINKING LEVERS (2026-08-03 routing redesign) ─────────────
-  # the non-think model variant: thinking UNAVAILABLE
+  # the Instruct (this base): thinking UNAVAILABLE -- olmo-3.1-32b-think turns it on
   thinking_available: false
   thinking: "off"
 
@@ -103,7 +95,7 @@ generation:
   streaming_default: true
 
 knowledge:
-  tokens_bin: "./data/olmo-3.1-32b-instruct.tokens.bin"
+  tokens_bin: "./data/olmo-3.1-32b.tokens.bin"
   token_limit: 32768
 
 resources:

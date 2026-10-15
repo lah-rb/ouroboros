@@ -186,8 +186,11 @@ logging: {enabled: true, directory: ./logs}
 def _served_configs():
     from pathlib import Path
 
+    from core.config import kind_configs
+
     root = Path(__file__).resolve().parents[1] / "configs"
-    return sorted(p for p in root.glob("*.yaml") if p.name != "reference.yaml")
+    # every root config, family folders included (2026-10-15: a flat glob silently dropped them)
+    return [p for p in kind_configs("", root) if p.name != "reference.yaml"]
 
 
 @pytest.mark.parametrize("path", _served_configs(), ids=lambda p: p.stem)

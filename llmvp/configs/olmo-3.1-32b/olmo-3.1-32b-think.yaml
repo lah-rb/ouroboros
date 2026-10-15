@@ -1,0 +1,38 @@
+# ── DISPOSITION (Luke, 2026-07-24): KEEP — long-horizon/tuning-gated ──
+# The thinking RL does real work (competitive blueprint from a clean-parse
+# design; healthy terminating CoT; churn is decisional, not verbal). But the
+# deliberation tax is STRUCTURAL at mission scale: tuned rerun still
+# hard-capped at 1/14 (rp1.05 helped probes 55-83%, not missions). Produced
+# an artifact in BOTH standard windows (unlike Instruct). Use only with:
+# (a) much longer windows than the 2h standard, or (b) significant tuning
+# investment if interest becomes serious. Best-fit role: DESIGN SPECIALIST
+# (architect in a heterogeneous fleet). Lever sweep + rp1.05 details below.
+extends: olmo-3.1-32b
+
+model:
+  name: "olmo-3.1-32b-think"
+  path: /Users/lah-rb/.lmstudio/models/unsloth/Olmo-3.1-32B-Think-GGUF/Olmo-3.1-32B-Think-Q6_K.gguf
+  # Geometrically identical to the Instruct base (same arch, same shapes, 1.4 KB apart in file size);
+  # only the finetune differs.
+  #
+  # WORTH KNOWING FOR THIS VARIANT SPECIFICALLY: as a reasoning model it
+  # generates long. In tier_20260730-220500 it ran 109 MINUTES against a 20m
+  # backstop and produced ZERO files, with one generation exceeding 12k tokens
+  # and no guard firing — coherent-but-long, the shape the runaway detector is
+  # blind to. A generous n_ctx is load-bearing here in a way it is not for the
+  # instruct variant -- and 65536 (the base's, the GGUF's trained maximum) is all
+  # this one has. If long generations start truncating, the answer is rope
+  # scaling past the trained limit, and THAT would need a real probe, because
+  # measured KV/token has run up to 4x the formula on other models.
+  probe_verified_weights_bytes: 26448495872
+  # Set per reference.yaml step 3c (conformance audit 2026-08-15). Olmo's
+  # chat_template has NO reasoning/reasoning_content handling at all — an
+  # assistant history turn is its content and nothing else — so a
+  # reasoning-free history is the only shape the model was trained on.
+  resident_strip_reasoning: true
+  # dedicated think variant — dial-less, always thinks
+  thinking_available: true
+  thinking: "on"
+
+knowledge:
+  tokens_bin: "./data/olmo-3.1-32b-think.tokens.bin"

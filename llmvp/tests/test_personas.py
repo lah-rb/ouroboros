@@ -92,13 +92,10 @@ def test_duo_yaml_loads():
     # superseded by duo-batched, which has no slot_personas: every persona
     # is warmed). It remains the canonical slot_personas exemplar, so the
     # persona-resolution machinery is still validated against it in place.
-    duo = (
-        Path(__file__).parent.parent
-        / "configs"
-        / "archive"
-        / "gpt-oss-120b-a5-duo.yaml"
-    )
-    from core.config import load_config
+    # archive/ never resolves by name, so find it by stem (it lives in a family folder, 2026-10-15)
+    from core.config import kind_configs, load_config
+
+    duo = next(p for p in kind_configs("archive") if p.stem == "gpt-oss-120b-a5-duo")
 
     c = load_config(duo)
     assert c.slot_persona_names() == ["default", "user_sim"]

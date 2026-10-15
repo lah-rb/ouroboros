@@ -1,0 +1,38 @@
+# Qwen3-Coder-Next 80B-A3 (APEX I-Balanced): the CODER flavour of qwen3-next-80b-a3, extending the family
+# base (the Instruct) since 2026-10-15 -- same architecture, different post-training.
+#
+# ── UNRANKED (2026-07-28). The tier-3 standing this carried was measured on
+# the unsloth build; on APEX I-Balanced this is objectively a different model
+# and its old placement no longer describes it. Re-earn a tier from a panel
+# run on THIS quant.
+#
+# THE DEGENERATION NOTE THAT USED TO LIVE HERE IS GONE, and deliberately.
+# It warned of a GDN-hybrid deliberation-orbit propensity — the failure this
+# model has been held back by for longer than any other in the fleet, and the
+# one the long-cycle guard was built for after a 130k-token menu-turn loop.
+# On APEX I-Balanced it did not appear: **448 generations** in one hour, ZERO
+# guard events, median 23 tokens, p90 226, longest 7,046 — the tightest
+# distribution of any model we have measured. Fleet-wide, 618 generations
+# across all three qwen MoEs with not one degenerate turn. Switching to APEX
+# I-Balanced appears to have resolved the fragility in this family.
+#
+# "Appears to" is the honest strength. It is an absence over ~600 generations,
+# not a mechanism, and the sampling mitigations below were live the whole time
+# — so this is quant AND stack, not quant alone. The guards stay armed and the
+# vendor profile stays; if an orbit ever returns, the note comes back with the
+# capture that proves it.
+extends: qwen3-next-80b-a3
+
+model:
+  name: "qwen3-next-coder-80b-a3"
+  path: /Users/lah-rb/.lmstudio/models/mudler/Qwen3-Coder-Next-APEX-GGUF/Qwen3-Coder-Next-APEX-I-Balanced.gguf
+  probe_verified_weights_bytes: 58392963072
+
+knowledge:
+  # its OWN token cache (two models sharing one file made them rebuild it on every alternation)
+  tokens_bin: "./data/qwen3-next-coder-80b-a3.tokens.bin"
+
+# ── TIER EXPECTATION (doc-only) ─────────────────────────────────────
+tier:
+  league: grinder  # LOAD-BEARING — agent/tier/runner.py:config_league
+  status: not_yet_run  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md

@@ -22,17 +22,12 @@
 # false OOM latch) — at BACKEND INIT, so if a hot swapModel shows decode faults,
 # the clean test is a server start on this config.
 #
-# THIS IS THE INSTRUCT MODEL, the same weights the remote lane runs today:
-# `extends` borrows SETTINGS only, and the weights are model.path below. The
-# instruct model translates better than the coder finetune (operator, public
-# benches). Inheritance is one level, and qwen3-next-80b-a3 itself extends the
-# coder root, so this does what qwen3-next-80b-a3 does — the root's settings
-# plus the instruct overrides. Keep the two in step.
-extends: qwen3-next-coder-80b-a3
+# THE INSTRUCT MODEL: it extends the family base (the Instruct) and states only the pool shape. The
+# instruct translates better than the coder finetune (operator, public benches).
+extends: qwen3-next-80b-a3
 
 model:
   name: "qwen3-next-80b-a3-pool"
-  path: /Users/lah-rb/.lmstudio/models/unsloth/Qwen3-Next-80B-A3B-Instruct-GGUF/Qwen3-Next-80B-A3B-Instruct-UD-Q4_K_XL.gguf
   n_ctx: 65536
 
 knowledge:

@@ -74,8 +74,11 @@ def _qwen_config_paths() -> "list[Path]":
     """
     from pathlib import Path
 
+    from core.config import kind_configs
+
     root = Path(__file__).resolve().parents[1] / "configs"
-    return sorted(p for p in root.glob("qwen*.yaml") if p.is_file())
+    # family folders included (2026-10-15: a flat glob silently dropped every qwen family)
+    return [p for p in kind_configs("", root) if p.name.startswith("qwen")]
 
 
 def _qwen_ids() -> "list[str]":
