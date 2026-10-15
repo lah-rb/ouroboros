@@ -1,0 +1,26 @@
+{
+ "split_mode": "tensor",
+ "read_chunk_kb": 2048,
+ "read_threads": 32,
+ "overlap": false,
+ "pinned": true,
+ "slots": 16,
+ "io_threads": 8,
+ "n_predict": 256,
+ "exit": 0,
+ "wall_s": 335,
+ "page_cache_gb_at_start": 123.3,
+ "disk_read_gb": {
+  "nvme0n1": 1522.5,
+  "nvme1n1": 0.0
+ },
+ "process_rchar_gb": 2428.0,
+ "process_disk_read_gb": 1522.1,
+ "prompt_eval": "84816.57 ms /    89 tokens (  953.00 ms per token,     1.05 tokens per second)",
+ "eval": "236412.62 ms /   255 runs   (  927.11 ms per token,     1.08 tokens per second)",
+ "stream_hits": "remap calls = 23648, expert hits = 69207, misses = 119977 (19443 cold), hit rate = 36.58%",
+ "stream_stall": "load stall = 309681.86 ms total (13.095 ms per remap call)",
+ "stream_io": "io per load = read 8.954 ms, upload 2.518 ms, total 11.490 ms (119977 loads, chunk 2048 KiB, pinned)",
+ "peak_drive_mb_s": 5825.0,
+ "mean_drive_mb_s_while_busy": 4556.1
+}

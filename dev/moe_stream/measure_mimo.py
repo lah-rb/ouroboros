@@ -11,7 +11,7 @@ One llama-completion run (single chat turn; it prints the PR's stream stats at e
 GPUs must be free (mission paused, LLMVP stopped).
 
     python dev/moe_stream/measure_mimo.py [--slots 16] [--io-threads 4] [--n-predict 1024] [--sm tensor]
-                                          [--read-chunk-kb 2048 --read-threads 32]
+                                          [--read-chunk-kb 2048 --read-threads 32] [--overlap] [--pinned]
 """
 
 from __future__ import annotations
@@ -94,6 +94,8 @@ def main() -> None:
     ap.add_argument("--read-chunk-kb", type=int, default=0,
                     help="chunked parallel reads (patch_chunked_reads.py); 0 = the PR's one pread per weight")
     ap.add_argument("--read-threads", type=int, default=32, help="reader pool size for chunked reads")
+    ap.add_argument("--overlap", action="store_true", help="upload each weight as its chunks land (patch_upload_overlap.py)")
+    ap.add_argument("--pinned", action="store_true", help="pinned staging buffers (patch_upload_overlap.py)")
     a = ap.parse_args()
     out = HERE / "results" / f"mimo_measure_{time.strftime('%Y%m%d_%H%M%S')}"
     out.mkdir(parents=True, exist_ok=True)
@@ -111,7 +113,9 @@ def main() -> None:
         proc = subprocess.Popen(args, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                 env=dict(os.environ, LD_LIBRARY_PATH=str(BIN),
                                          LLAMA_MOE_STREAM_READ_CHUNK_KB=str(a.read_chunk_kb),
-                                         LLAMA_MOE_STREAM_READ_THREADS=str(a.read_threads)))  # fmt: skip
+                                         LLAMA_MOE_STREAM_READ_THREADS=str(a.read_threads),
+                                         LLAMA_MOE_STREAM_OVERLAP=str(int(a.overlap)),
+                                         LLAMA_MOE_STREAM_PINNED=str(int(a.pinned))))  # fmt: skip
         stop, rows = threading.Event(), []
         th = threading.Thread(target=sample, args=(proc.pid, stop, rows), daemon=True)
         th.start()
@@ -129,6 +133,7 @@ def main() -> None:
     grab = lambda pat: (m.group(1) if (m := re.search(pat, log)) else None)
     summary = {
         "split_mode": a.sm, "read_chunk_kb": a.read_chunk_kb, "read_threads": a.read_threads if a.read_chunk_kb else None,
+        "overlap": a.overlap, "pinned": a.pinned,
         "slots": a.slots, "io_threads": a.io_threads, "n_predict": a.n_predict, "exit": proc.returncode,
         "wall_s": round(wall), "page_cache_gb_at_start": round(cached0 / 1e9, 1),
         "disk_read_gb": {k: round((disk1[k] - disk0[k]) / 1e9, 1) for k in disk1},

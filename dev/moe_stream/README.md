@@ -324,3 +324,45 @@ Next levers (projections, not measured):
 1. **Overlap the uploads with the reads.** Upload each weight as soon as its own chunks land, instead of after all three, and stage in pinned memory so the upload itself is faster. This hides most of the 4 ms: ~10–11 ms, **~1.3 tok/s**.
 2. **RAID0 over both drives:** halves the drive part of the read.
 3. With both: roughly **1.6–2 tok/s**. That is still under tensor split's PCIe ceiling of ~3 tok/s.
+
+## Step 9: upload overlap and pinned staging (2026-10-14 20:15–20:54 MDT, `patch_upload_overlap.py`)
+
+This applies on top of the chunked-read patch, as two independent switches:
+- **`LLAMA_MOE_STREAM_OVERLAP=1`:** a load still queues every chunk at once, but each weight uploads as soon as its own chunks land, while the readers continue with the next weights.
+- **`LLAMA_MOE_STREAM_PINNED=1`:** each worker's staging buffer comes from the first GPU's pinned host buffer type (`CUDA_Host`, i.e. `cudaMallocHost`; portable across both cards under UVA). An upload is then a direct DMA, with no bounce through the driver.
+
+The per-load line now reads: read = time spent waiting on reads, upload = time spent in `tensor_set`, total = from submit to the last upload.
+
+**CPU check** (OLMoE, 24 slots, GPUs hidden): with overlap on, the text is identical to the original read path and the misses are the same 1,659 (`results/olmoe_20261014_202741_cpu_overlap/`). Without a GPU, the pinned switch falls back to pageable memory and logs it.
+
+**GPU window:** four runs, all tensor split, 2 MiB chunks, 16 slots, 8 I/O threads, `-ub 1`, 256 tokens (`results/mimo_measure_20261014_203035/`, `_203641/`, `_204241/`, `_204816/`):
+
+| run | prompt / gen tok/s | stall per layer-token | per load: read / upload / total | process reads, median | GPU receive, median |
+|---|---|---|---|---|---|
+| chunked (step 8; the control) | 0.96 / 0.98 | 14.44 ms | 9.16 / 3.97 / 13.15 ms | 6.6 GB/s | 3.8 + 3.8 GB/s |
+| + overlap | 0.98 / 1.00 | 14.14 ms | 8.68 / 4.10 / 12.79 ms | 6.8 GB/s | 4.0 + 4.0 GB/s |
+| + pinned | 1.05 / 1.08 | 13.10 ms | 8.95 / 2.52 / 11.49 ms | 7.2 GB/s | 4.2 + 4.2 GB/s |
+| + both | 1.07 / **1.10** | 12.80 ms | 8.59 / 2.54 / 11.15 ms | 7.4 GB/s | 4.2 + 4.2 GB/s |
+
+- **Exact:** all four texts equal step 8's. Every run had the same 119,977 misses and read 1,521–1,523 GB from the drive.
+- **The control reproduced step 8** to within 0.01 ms of stall, so this window compares directly with the last one.
+
+Findings:
+- **Pinned staging is the real gain:** uploads drop from 4.0 to 2.5 ms per load, and generation rises +10 %.
+- **Overlap adds only +2 %.**
+  - It can hide only the earlier weights' uploads, behind the later weights' reads.
+  - The last weight's upload still sits on the critical path.
+  - The reads themselves are the drive, which all of a layer's loads share. Finishing one weight early does not make the drive faster.
+- **Combined: 1.10 tok/s.** That is +12 % over step 8 and **+41 % over the PR as published** (0.78 in step 8's same-window control). It falls short of the ~1.3 projected, because overlap hid little.
+
+**Where the time goes now:** each layer-token reads 64.3 MB from the drive inside a 12.8 ms stall, about 5.0 GB/s.
+- Chunked buffered reads top out near 6.3 GB/s (step 7), so the drive alone needs ~10.2 ms per layer-token at this hit rate.
+- **We are at ~80 % of one drive's floor.** The drive is now the binding constraint.
+- The remaining ~2.6 ms is the last upload, the remap, and the gap before each layer's reads start.
+
+Levers left (none measured yet):
+- **A second drive.** For RAID0, a 554 GB model needs about 280 GB on each drive, but the boot drive has 125 GB free on `/home` (2026-10-14).
+  - **A cheaper variant:** a custom GGUF split that puts every layer's `ffn_down_exps` (a third of the expert bytes, ~177 GB) on the boot drive. Each load then reads from both drives at once. A partial version (down tensors of the layers that fit) is possible today.
+  - A third NVMe would do it outright.
+- **A higher hit rate.** Either VRAM (more slots), or a REAP-pruned Pro: fewer experts, so a larger fraction fits in the cache.
+- **Prefetch from a predicted next-layer route.** The ceiling is small: the drive is already busy ~80 % of the stall.
