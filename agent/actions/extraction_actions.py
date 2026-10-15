@@ -632,8 +632,21 @@ def _translation_pending(record: dict) -> bool:
     return (
         record.get("extraction_status") == "extract_lingual"
         and bool(record.get("md_path"))
-        and record.get("review_status") == "accepted"
+        and (record.get("review_status") == "accepted" or translate_first(record))
         and not record.get("duplicate_of")  # its twin carries the paper
+    )
+
+
+def translate_first(record: dict) -> bool:
+    """An UNREVIEWED paper tagged to translate BEFORE its review
+    (`translate_before_review`, an operator tag): the exception to
+    post-acceptance translation, for a source text no curate seat can hold
+    while its English could. 2026-10-15: a Greek thesis counted 153k tokens
+    on muse and ~320k on qwen3-next -- over the 131k and 262k seats in its
+    own script -- and was parked for review by hand. Curation waits for the
+    English (_curation_pending) and then reviews it (the .en.md)."""
+    return bool(record.get("translate_before_review")) and not record.get(
+        "review_status"
     )
 
 

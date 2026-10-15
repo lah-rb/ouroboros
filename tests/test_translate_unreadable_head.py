@@ -104,3 +104,25 @@ def test_a_lane_logs_its_decline_reason_once_per_change(caplog):
         "lane translate3 idle: markdown unreadable: markdown/a.md",
         "lane translate3 idle: nothing unclaimed fits 12 seats",
     ]
+
+
+def test_a_paper_tagged_to_translate_first_translates_before_its_review():
+    """2026-10-15: a Greek thesis no seat could hold in its own script (153k tokens on muse, ~320k on
+    qwen3-next) is tagged `translate_before_review`: the translation drain owes it work while it is
+    unreviewed, and curation waits for the English, then reviews it."""
+    from agent.actions.curation_actions import _curation_pending
+    from agent.actions.extraction_actions import _translation_pending
+
+    rec = {"paper_key": "g", "extraction_status": "extract_lingual", "md_path": "databank/markdown/g.md",
+           "figure_count": 0, "translate_before_review": {"by": "operator"}}  # fmt: skip
+    assert _translation_pending(rec) and not _curation_pending(rec)
+    done = {**rec, "translated": True, "md_en_path": "databank/markdown/g.en.md"}
+    assert _curation_pending(done)
+    untagged = {k: v for k, v in rec.items() if k != "translate_before_review"}
+    assert not _translation_pending(untagged) and _curation_pending(
+        untagged
+    ), "post-acceptance otherwise"
+    reviewed = {**rec, "review_status": "denied"}
+    assert not _translation_pending(
+        reviewed
+    ), "the tag only moves translation ahead of a review"

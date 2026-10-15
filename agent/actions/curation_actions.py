@@ -1184,6 +1184,12 @@ def _curation_pending(record: dict) -> bool:
     if record.get("extraction_status") not in _EXTRACTION_USABLE:
         return False
     review = record.get("review_status") or ""
+    if (
+        not review
+        and record.get("translate_before_review")
+        and not record.get("translated")
+    ):
+        return False  # tagged to translate first: its review reads the English
     if not _figtext_ready(record):
         # Figures unread: only an UNREVIEWED figure-heavy paper is owed work
         # here (its text-first review); once accepted it waits for its
