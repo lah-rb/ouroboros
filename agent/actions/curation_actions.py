@@ -275,6 +275,27 @@ def _join_split_points(text: str) -> str:
     return _SPLIT_POINT_RE.sub("", text)
 
 
+#: A space TYPESET inside a number: LaTeX ``\ ``, ``\,``, ``\;``, ``\:``,
+#: ``\thinspace`` and the Unicode thin / narrow no-break / no-break spaces.
+#: Chinese and ISO-style journals group digits this way; paddle keeps it as
+#: LaTeX ("0.540\ 28 (11) nm", "1\,275 ^\circ C").
+_NUMBER_SPACE_RE = re.compile(r"(?<=\d) ?(?:\\[ ,;:]|\\thinspace\b|[   ]) ?(?=\d)")
+
+
+def _thin_space_variant(text: str) -> str:
+    r"""``text`` with typeset number spaces read as plain spaces, or "" when it
+    has none -- the form the digit-group joins above already rejoin.
+
+    WHY THIS EXISTS. 2026-10-15: a Chinese Journal of Luminescence paper
+    (doi_10.37188_cjl.20240219) prints its refined cell as
+    ``a=0.540\ 28 (11) nm`` and its calcination as ``1\,275 ^\circ C``; Sonnet
+    packed 0.54028 and 1275, and the gate rejected the pack for being right.
+    ADDITIVE like the variants above: one more text a token may match, never a
+    replacement for the document's own."""
+    out = _NUMBER_SPACE_RE.sub(" ", text)
+    return out if out != text else ""
+
+
 #: A comma acting as a DECIMAL separator: between digits, with one or two
 #: digits after it. Two exclusions carry real weight:
 #:   * thousands separators always group in THREES, so {1,2} drops "1,234";
@@ -529,14 +550,24 @@ def grounding_check(data: dict, doc: str, *, cap: int | None = 25) -> dict:
     """
     doc_n = _norm(doc)
     doc_decimal = _decimal_comma_variant(doc_n)
-    texts = [t for t in (doc_n, doc_decimal, _cdot_decimal_variant(doc_n)) if t]
+    texts = [
+        t
+        for t in (
+            doc_n,
+            doc_decimal,
+            _cdot_decimal_variant(doc_n),
+            _thin_space_variant(doc_n),
+        )
+        if t
+    ]
     texts += _extra_texts(doc, doc_n, bool(doc_decimal))
     base = list(texts)
     texts += [j for t in base if (j := _join_digit_groups(t)) != t]
     texts += [j for t in base if (j := _join_split_points(t)) != t]
     # Grouping joined BEFORE normalisation too: _norm turns "(" into a space,
     # so "23 400(570)" -- a value and its uncertainty -- fused into 23400570.
-    if (j := _norm(_join_digit_groups(doc))) not in texts:
+    raw = _thin_space_variant(doc) or doc
+    if (j := _norm(_join_digit_groups(raw))) not in texts:
         texts.append(j)
     values = _printed_values(doc)
     claims = _numeric_leaf_claims(data)

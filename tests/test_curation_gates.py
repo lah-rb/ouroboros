@@ -587,6 +587,28 @@ def test_cdot_power_of_ten_product_is_not_a_decimal():
     assert grounding_check({"k": 0.002}, _CDOT_MD)["passed"] is True
 
 
+# ── typeset number spaces (Chinese / ISO digit grouping, kept as LaTeX) ──
+_THIN_MD = (
+    "The cell parameters are $a=0.540\\ 28$ (11) nm, $b=0.573\\ 01(9)$ nm, "
+    "$V=0.239\\ 50(8)$ nm$^{3}$; calcined at $1\\,275\\,^\\circ C$ for 6 h; "
+    "$\\mathrm{Ti}^{4+}(r=0.060\\ 5\\ nm)$; a band at 1 250 cm-1."
+)
+
+
+def test_typeset_number_spaces_ground_the_stated_values():
+    # doi_10.37188_cjl.20240219 (2026-10-15): Sonnet packed these right and the
+    # gate rejected the pack twice.
+    data = {"a_nm": 0.54028, "b_nm": 0.57301, "v_nm3": 0.2395, "t_c": 1275, "r_nm": 0.0605,
+            "band": 1250}  # fmt: skip
+    result = grounding_check(data, _THIN_MD)
+    assert result["ungrounded"] == [] and result["passed"] is True
+
+
+def test_typeset_number_spaces_manufacture_no_other_number():
+    for fake in (0.54029, 0.5402, 54028, 1276, 0.0606, 12500):
+        assert grounding_check({"x": fake}, _THIN_MD)["passed"] is False, fake
+
+
 def test_plain_document_unchanged_by_cdot_variant():
     # No raised dots anywhere: behaviour is byte-identical to before.
     assert grounding_check({"x": 63.57}, "Cu 63 and 57 separately")["passed"] is False
