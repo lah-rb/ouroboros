@@ -237,7 +237,7 @@ def balance(
         rates = RateBook(state.get("rates"))
     except (OSError, ValueError):
         state, rates = {}, RateBook()
-    raw = asyncio.run(measure_queues(LocalEffects(workdir)))
+    raw = asyncio.run(measure_queues(LocalEffects(workdir), fleet))
     row = explain(
         fleet,
         raw,

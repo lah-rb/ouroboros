@@ -438,7 +438,7 @@ def _fleet_eta(args: argparse.Namespace, pm, mission, fleet: dict) -> None:
                 rates = RateBook(_json.load(fh).get("rates"))
         except (OSError, ValueError):
             rates = RateBook()
-        raw = _asyncio.run(measure_queues(LocalEffects(root)))
+        raw = _asyncio.run(measure_queues(LocalEffects(root), fleet))
         row = explain(fleet, raw, rates, disabled=set(_disabled_lanes()))
         row["at"] = _time.time()
         row["decision"] = "fresh estimate (no cycle ran)"

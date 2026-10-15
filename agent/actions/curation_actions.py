@@ -2253,6 +2253,25 @@ def _fleet_view(effects) -> dict:
     return view if isinstance(view, dict) else {}
 
 
+async def curate_seat_need(effects, paper_key: str, rec: dict) -> int:
+    """The seat (tokens) a paper's REVIEW needs: its deepest compression by the engine's own count plus the
+    turn, or the engine's refusal mark (curate_min_seat_tokens) when that is larger; 0 when it cannot be
+    sized. The selector's own numbers (_cached_doc_sizes, cached per lane domain), so the balancer plans
+    against what the lanes will actually do (2026-10-15: it priced eight theses no local lane could seat at
+    the local lanes' rate, and judged the one swap that could review them a loss)."""
+    mark = int(rec.get("curate_min_seat_tokens") or 0)
+    try:
+        _, floor = await _cached_doc_sizes(effects, paper_key, rec)
+    except Exception:  # noqa: BLE001 -- sizing never breaks a caller
+        floor = 0
+    need = (
+        int(floor / _CURATE_CHARS_PER_TOKEN) + _CURATE_TURN_OVERHEAD_TOKENS
+        if floor > 0
+        else 0
+    )
+    return max(mark, need)
+
+
 def _local_seat_tokens(effects) -> int:
     """This machine's curate seat: the fleet's local model, else the env."""
     return int(_fleet_view(effects).get("local_seat") or 0) or _CURATE_SEAT_TOKENS

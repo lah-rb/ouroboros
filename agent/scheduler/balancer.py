@@ -60,6 +60,7 @@ BALANCER_STATE = ".agent/balancer_state.json"
 #: Which projection logic wrote a row: the ETA's trend compares like for like,
 #: so a change of estimator never reads as progress or slippage.
 ESTIMATOR = (
+    "2026-10-15 seat-aware reviews (reviews_big: only a larger seat serves them); "
     "2026-10-12 missed-window repairs; holds lift with intake closed "
     "(2026-10-11 OCR in pages; review/pack stages, calibrated acceptance)"
 )
@@ -84,6 +85,14 @@ QUEUES_OF: dict[str, tuple[str, ...]] = {
     "repack": ("packs", "repairs"),
     "ocr": ("ocr",),
 }
+#: SEAT-AWARE QUEUES (2026-10-15). A review is served only by a curate lane whose seat holds the paper: the
+#: queue `reviews_big` holds the unreviewed papers whose deepest compression (by the engine's own count, plus
+#: the turn) needs more than the LOCAL curate seat, and only a curate option whose catalog seat is larger
+#: serves it (Option.queues). Overnight 2026-10-14/15 eight theses of 122-181k tokens sat in one `reviews`
+#: queue priced at the local lanes' 2.8/h: no local lane could seat one, the Mac's 262k qwen3-next seat was
+#: not loaded, and the balancer judged that swap a loss (16.4 h against 13.1 h) while the real finish under
+#: the running plan was never.
+BIG_SEAT_QUEUES: dict[str, tuple[str, ...]] = {"curate": ("reviews_big",)}
 #: Each drain's first queue (the single-queue view: min_batch, the rate table).
 QUEUE_OF = {d: qs[0] for d, qs in QUEUES_OF.items()}
 BALANCED = tuple(QUEUES_OF)
@@ -92,6 +101,7 @@ UNITS = {
     "tables": "tables",
     "translate": "source chars",
     "reviews": "papers",
+    "reviews_big": "papers",  # papers only a larger-than-local seat can review
     "packs": "papers",
     "repairs": "papers",  # owing missed-window repairs (one repack round each)
     # PAGES, not papers (operator, 2026-10-11): the OCR queue's tail was 53
@@ -117,6 +127,7 @@ PROFILES: dict[str, dict] = {
             "tables": "tables",
             "translate": "translate_chars",
             "reviews": "reviews",
+            "reviews_big": "reviews_big",
             "packs": "packs",
             "repairs": "repairs",
             "ocr": "ocr_pages",
@@ -430,9 +441,10 @@ def acceptance(db: dict) -> tuple[float, float, dict[str, float]]:
     return p_fresh, p_life, rates
 
 
-async def measure_queues(effects) -> dict[str, float]:
+async def measure_queues(effects, fleet: Optional[dict] = None) -> dict[str, float]:
     """The work owed, by the lanes' own predicates. Every profile reads a
-    subset (PROFILES[...]["queues"])."""
+    subset (PROFILES[...]["queues"]). `fleet` gives the local curate seat that
+    splits `reviews` from `reviews_big` (the effects' fleet when omitted)."""
     from agent.actions import curation_actions as ca
     from agent.actions.extraction_actions import (
         _extraction_pending,
@@ -450,6 +462,29 @@ async def measure_queues(effects) -> dict[str, float]:
 
     db = await read_databank(effects)
     root = str(getattr(effects, "working_directory", "") or "")
+    small = local_curate_seat(
+        fleet if fleet is not None else (getattr(effects, "_fleet", None) or {})
+    )
+    # A review the local seat can surely hold is not sized: its markdown is
+    # under half the seat's doc budget (bytes >= chars; the figure readings and
+    # a script-dense text stay well inside the other half).
+    surely_fits = int(ca._largest_seat_budget_chars(small) * 0.5) if small else 0
+
+    async def needs_big_seat(key: str, rec: dict) -> bool:
+        if not small:
+            return False
+        if int(rec.get("curate_min_seat_tokens") or 0) > small:
+            return True
+        try:
+            md_bytes = os.path.getsize(
+                os.path.join(root, str(rec.get("md_path") or ""))
+            )
+        except OSError:
+            md_bytes = 0
+        if md_bytes <= surely_fits:
+            return False
+        return await ca.curate_seat_need(effects, key, rec) > small
+
     q = {
         k: 0.0
         for k in (
@@ -458,6 +493,7 @@ async def measure_queues(effects) -> dict[str, float]:
             "tables",
             "translate_chars",
             "reviews",
+            "reviews_big",  # ...those only a seat larger than the local one can review
             "packs",
             # ...of which a pack lane can take NOW (not waiting on translation,
             # figures or table triage) -- the stall check's notion of owed
@@ -551,6 +587,8 @@ async def measure_queues(effects) -> dict[str, float]:
             if accepted:
                 q["packs"] += 1
                 q["packs_ready"] += 0 if ca._pack_waiting(r) else 1
+            elif await needs_big_seat(key, r):
+                q["reviews_big"] += 1
             else:
                 q["reviews"] += 1
         elif r.get("pack_status") == "needs_repack":
@@ -602,7 +640,7 @@ async def measure_queues(effects) -> dict[str, float]:
                 ):
                     q["unrev_lingual_chars"] += len(md)
                     q["unrev_exp_lingual_chars"] += pi * len(md)
-    q["papers_all"] = q["reviews"] + q["packs"]
+    q["papers_all"] = q["reviews"] + q["reviews_big"] + q["packs"]
     # CONVERSION RATIOS, measured on the corpus itself (every cycle: they move
     # slowly, and a batch from a new field moves them). r_p_acc is the FRESH
     # rate (acceptance()); the lifetime ratio and each cohort's are reported.
@@ -661,17 +699,26 @@ def future_inflow(raw: dict, profile: str) -> dict[str, float]:
 #: last item from upstream still has to pass through it.
 UPSTREAM = {
     "reviews": ("ocr",),
+    "reviews_big": ("ocr",),
     "figures": ("ocr",),
     "tables": ("ocr",),
     "translate": ("ocr",),
-    "packs": ("ocr", "reviews", "figures", "tables", "translate"),
+    "packs": ("ocr", "reviews", "reviews_big", "figures", "tables", "translate"),
 }
 #: Fed by REVIEW once papers not reviewed yet will bring them work: the last
 #: accepted paper's tables, translation and (figure-heavy) figure reads exist
 #: only after its review (chain_upstream). Figures read BEFORE review are not
 #: modelled as gating it -- that would make the two stages a cycle.
 REVIEW_FED = ("figures", "tables", "translate")
-CHAIN_ORDER = ("ocr", "reviews", "figures", "tables", "translate", "packs")
+CHAIN_ORDER = (
+    "ocr",
+    "reviews",
+    "reviews_big",
+    "figures",
+    "tables",
+    "translate",
+    "packs",
+)
 
 
 def chain_items(raw: dict) -> dict[str, float]:
@@ -679,6 +726,7 @@ def chain_items(raw: dict) -> dict[str, float]:
     after its upstream stage finishes."""
     return {
         "reviews": 1.0,
+        "reviews_big": 1.0,
         "figures": float(raw.get("r_figs_per_new") or 0.0),
         "tables": float(raw.get("r_tables_per_acc") or 0.0),
         "translate": float(raw.get("r_chars_per_ling") or 0.0),
@@ -697,9 +745,12 @@ def chain_upstream(raw: dict, future: dict) -> dict[str, tuple[str, ...]]:
         "tables": float(future.get("tables") or 0.0),
         "translate": float(future.get("translate") or 0.0),
     }  # fmt: skip
+    big = float(raw.get("reviews_big") or 0.0) > 0  # those papers feed it too
     for q in REVIEW_FED:
         if fed.get(q, 0.0) > 0 and "reviews" not in up[q]:
             up[q] = up[q] + ("reviews",)
+        if fed.get(q, 0.0) > 0 and big and "reviews_big" not in up[q]:
+            up[q] = up[q] + ("reviews_big",)
     return up
 
 
@@ -763,6 +814,31 @@ class Option:
     rate: float
     cap: int  # min(host drain limit, env-disabled tail, MAX_LANES)
     group: str  # the resource the lanes share ("" = no shared cap)
+    # the queues THIS (drain, host, model) can drain: QUEUES_OF, plus
+    # BIG_SEAT_QUEUES where the model's catalog seat is larger than the local one
+    queues: tuple[str, ...] = ()
+
+    def __post_init__(self):
+        if not self.queues:  # frozen: set through object
+            object.__setattr__(self, "queues", QUEUES_OF.get(self.drain, ()))
+
+
+def local_curate_seat(fleet: dict) -> int:
+    """The LOCAL host's curate seat (its loaded model's catalog seat_tokens), the size that splits `reviews`
+    from `reviews_big`; 0 = unknown (no split)."""
+    from agent.scheduler.fleet import LOCAL
+
+    h = (fleet.get("hosts") or {}).get(LOCAL) or {}
+    spec = (h.get("models") or {}).get(str(h.get("model") or "")) or {}
+    return int(spec.get("seat_tokens") or 0)
+
+
+def pair_queues(opts: list, k: tuple) -> tuple[str, ...]:
+    """The queues the (drain, host) pair `k` serves under these options (the static table when absent)."""
+    for o in opts:
+        if (o.drain, o.host) == k:
+            return o.queues
+    return QUEUES_OF.get(k[0], ())
 
 
 @dataclass
@@ -815,6 +891,7 @@ def options_for(
 
     opts: list[Option] = []
     groups: dict[str, int] = {}
+    small = local_curate_seat(fleet)
     for host, h in (fleet.get("hosts") or {}).items():
         if host == NETWORK or not isinstance(h, dict) or host not in models:
             continue
@@ -844,7 +921,10 @@ def options_for(
             if group:
                 groups[group] = gcap
             r, _, _ = rates.rate(d, model, now)
-            opts.append(Option(d, host, model, r, cap, group))
+            qs = QUEUES_OF[d]
+            if small and int(spec.get("seat_tokens") or 0) > small:
+                qs = qs + BIG_SEAT_QUEUES.get(d, ())
+            opts.append(Option(d, host, model, r, cap, group, qs))
     return opts, groups
 
 
@@ -866,13 +946,14 @@ def finish_hours(
     with {queue: the queue holding it back} -- the solver staffs that one
     instead."""
     rate_of = {(o.drain, o.host): o.rate for o in opts}
+    serves = {(o.drain, o.host): o.queues for o in opts}
     cap: dict[str, float] = {}
     out = {}
     for q, w in queues.items():
         cap[q] = sum(
             n * rate_of.get(k, 0.0)
             for k, n in lanes.items()
-            if n and q in QUEUES_OF.get(k[0], ())
+            if n and q in serves.get(k, QUEUES_OF.get(k[0], ()))
         )
         if w <= 0:
             out[q] = 0.0
@@ -881,8 +962,9 @@ def finish_hours(
     # SHARED CAPACITY: a curate lane serves reviews AND packs, so the packs
     # cannot all be done before the reviews and packs together are, at every
     # lane that serves either (curate + repack).
-    if queues.get("packs", 0) > 0 and queues.get("reviews", 0) > 0 and cap.get("packs"):
-        both = (queues["reviews"] + queues["packs"]) / cap["packs"]
+    reviews = queues.get("reviews", 0) + queues.get("reviews_big", 0)
+    if queues.get("packs", 0) > 0 and reviews > 0 and cap.get("packs"):
+        both = (reviews + queues["packs"]) / cap["packs"]
         out["packs"] = max(out["packs"], both)
     # ...and a repack lane takes the packs it may FIRST, then repairs: the
     # repairs wait for the repack lanes' share of the packs (cap[repairs] is
@@ -907,7 +989,7 @@ def finish_hours(
     # without lanes stays "never" -- that is an assignment to make now, and
     # crediting it as deferred made doing nothing look nearly optimal.
     if deferred:
-        here = {q for o in opts if o.rate > 0 for q in QUEUES_OF[o.drain]}
+        here = {q for o in opts if o.rate > 0 for q in o.queues}
         served = {q: t for q, t in out.items() if math.isfinite(t) and t > 0}
         base_q = max(served, key=served.get) if served else ""
         base = served.get(base_q, 0.0)
@@ -990,7 +1072,7 @@ def allocate(
 
     # only queues this plan's models can staff: a queue that needs another
     # model is the deferral's business, and must not end the loop for all
-    here = {q for o in opts if o.rate > 0 for q in QUEUES_OF[o.drain]}
+    here = {q for o in opts if o.rate > 0 for q in o.queues}
     while True:
         bind: dict[str, str] = {}
         t = finish_hours(
@@ -1010,7 +1092,7 @@ def allocate(
             top = nxt
         if top not in here:
             break  # held back by work no lane of this plan can take
-        cands = [o for o in opts if top in QUEUES_OF[o.drain] and fits(o)]
+        cands = [o for o in opts if top in o.queues and fits(o)]
         if not cands:
             break  # the last queue cannot be sped up: the makespan is set
         o = max(cands, key=lambda o: o.rate)
@@ -1048,7 +1130,7 @@ def allocate(
         t = finish_hours(lanes, opts, {q: w for q, w in now_work.items() if w > 0})
 
         def left(o: Option) -> float:
-            return max(t.get(q, 0.0) for q in QUEUES_OF[o.drain])
+            return max(t.get(q, 0.0) for q in o.queues)
 
         cands = [o for o in opts if fits(o) and left(o) > 0]
         if not cands:
@@ -1341,8 +1423,11 @@ def lend_idle_lanes(
     by_key = {(o.drain, o.host): o for o in opts}
     out = dict(lanes)
 
+    def work_q(qs) -> float:
+        return sum(float(backlog.get(q, 0.0)) for q in qs)
+
     def work(d: str) -> float:
-        return sum(float(backlog.get(q, 0.0)) for q in QUEUES_OF.get(d, ()))
+        return work_q(QUEUES_OF.get(d, ()))
 
     def capacity(d: str) -> float:
         return sum(
@@ -1358,9 +1443,24 @@ def lend_idle_lanes(
             key=lambda k: -by_key[k].rate,
         )
         w, done, kept = work(d), 0.0, 0
+        extra_done: dict[str, float] = {}
         for k in mine:
+            # a queue only THIS pair serves (a larger seat's reviews_big) keeps
+            # its lanes first: nothing else can take that work
+            extra = [q for q in by_key[k].queues if q not in QUEUES_OF.get(d, ())]
             for _ in range(lanes[k]):
-                if kept >= 1 and done >= w:
+                x = next(
+                    (
+                        q
+                        for q in extra
+                        if extra_done.get(q, 0.0) < float(backlog.get(q, 0.0))
+                    ),
+                    None,
+                )
+                if x is not None:
+                    kept += 1
+                    extra_done[x] = extra_done.get(x, 0.0) + by_key[k].rate * horizon_h
+                elif kept >= 1 and done >= w:
                     surplus[k] = surplus.get(k, 0) + 1
                 else:
                     kept += 1
@@ -1389,9 +1489,9 @@ def lend_idle_lanes(
                 # work beats none (operator, 2026-10-14). Idle surplus keeps
                 # the stricter bar, so a loan always pays for its churn.
                 and (
-                    work(o.drain) > 0
+                    work_q(o.queues) > 0
                     if k in stalled
-                    else work(o.drain) > capacity(o.drain) * horizon_h
+                    else work_q(o.queues) > capacity(o.drain) * horizon_h
                 )
             ]
             if not cands:
@@ -1399,7 +1499,7 @@ def lend_idle_lanes(
 
             def unmet_h(o: Option) -> float:
                 c = capacity(o.drain)
-                return work(o.drain) / c if c > 0 else math.inf
+                return work_q(o.queues) / c if c > 0 else math.inf
 
             b = max(cands, key=lambda o: (unmet_h(o), o.rate))
             bk = (b.drain, b.host)
@@ -1528,9 +1628,7 @@ def best_plan(
 def _idle_hosts(fleet, models, limits, rates, queues, disabled, now) -> set[str]:
     """Hosts whose current model serves only queues with nothing owed."""
     opts, _ = options_for(fleet, models, limits, rates, disabled, now)
-    busy = {
-        o.host for o in opts if any(queues.get(q, 0) > 0 for q in QUEUES_OF[o.drain])
-    }
+    busy = {o.host for o in opts if any(queues.get(q, 0) > 0 for q in o.queues)}
     return {h for h in models if h not in busy}
 
 
@@ -1544,7 +1642,7 @@ def _best_capacity(fleet, limits, rates, disabled, swappable, now) -> dict[str, 
         cap: dict[str, float] = {}
         for o in opts:
             n = min(o.cap, groups.get(o.group, o.cap)) if o.group else o.cap
-            for q in QUEUES_OF[o.drain]:
+            for q in o.queues:
                 cap[q] = cap.get(q, 0.0) + n * o.rate
         for q, c in cap.items():
             best[q] = max(best.get(q, 0.0), c)
@@ -1757,7 +1855,7 @@ def decide(
                 o.host
                 for o in popts
                 if p.lanes.get((o.drain, o.host))
-                and any(backlog.get(q, 0) > 0 for q in QUEUES_OF[o.drain])
+                and any(backlog.get(q, 0) > 0 for q in o.queues)
             }
             if not set(p.swaps) <= working:
                 continue
@@ -1788,7 +1886,9 @@ def decide(
         return w if r is None else min(w, float(r))
 
     for k, (n_spin, n_obs) in (spinning or {}).items():
-        owed = sum(ready(q) for q in QUEUES_OF.get(k[0], ()))
+        # ...of the queues THIS pair can serve: a local curate lane is not owed
+        # the reviews only a larger seat can take (they made it look stalled)
+        owed = sum(ready(q) for q in pair_queues(opts, k))
         if n_spin <= 0 or owed <= 0:
             continue
         long_run = int(cur.get(k, 0) or 0)
@@ -2094,7 +2194,7 @@ class Balancer:
         from agent.scheduler.worker_pool import _disabled_lanes
 
         try:
-            raw = await measure_queues(self.effects)
+            raw = await measure_queues(self.effects)  # its own _fleet: the local seat
         except Exception as e:  # noqa: BLE001 -- never act on queues it could not read
             logger.exception("balancer: queues unreadable -- holding")
             self._log({"at": now, "decision": f"hold: queues unreadable ({e})"[:200]})
@@ -2183,6 +2283,9 @@ def _say(a: dict) -> str:
 BURST_MIN = {
     "ocr_papers": 20,
     "reviews": 20,
+    # a few papers only a larger seat can review are worth lifting the swap
+    # dwell for: nothing else will ever take them
+    "reviews_big": 5,
     "packs": 20,
     "figures_all": 300,
     "tables": 100,

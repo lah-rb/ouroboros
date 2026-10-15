@@ -644,7 +644,15 @@ def test_review_feeds_the_stages_it_brings_work_to():
         "reviews" not in up["figures"]
     ), "figures read before review do not wait for it"
     assert "reviews" in B.chain_upstream(_raw(unrev_exp_heavy_figs=40.0), {})["figures"]
-    assert up["packs"] == ("ocr", "reviews", "figures", "tables", "translate")
+    # the papers only a larger seat reviews are packed after their review too (2026-10-15)
+    assert up["packs"] == (
+        "ocr",
+        "reviews",
+        "reviews_big",
+        "figures",
+        "tables",
+        "translate",
+    )
 
 
 def test_a_slow_review_holds_its_tables_back_and_gets_the_lane():
@@ -1071,3 +1079,95 @@ def test_a_lane_declining_against_work_it_cannot_take_yet_is_not_stalled():
     ready = dict(waiting, packs_ready=12)
     row = _decide(f, ready, spinning={("repack", "box"): (1, 1)})
     assert row["stalled"]["repack@box"]["owed"] == 12
+
+
+# ── seat-aware reviews (2026-10-15) ──────────────────────────────────
+#
+# Overnight 2026-10-14/15 eight theses (122-181k tokens) sat in one `reviews` queue priced at the local
+# curate lanes' rate; no local lane (131k seat) could seat one, the Mac's 262k seat was not loaded, and the
+# balancer judged that swap a loss while the real finish was never.
+
+LANES_10_15 = {"figtext": {"local": 1}, "table_triage": {"local": 3, "mac": 1},
+               "translate": {"local": 4, "mac": 1}, "curate": {"local": 4},
+               "repack": {"box": 1}, "recover": {"network": 1}}  # fmt: skip
+
+
+def test_only_a_larger_seat_serves_the_big_reviews():
+    f = _fleet(mac=QWEN)
+    opts, _ = B.options_for(
+        f, {"local": MUSE, "mac": QWEN, "box": GEMMA}, LIMITS, B.RateBook(), set()
+    )
+    q = {(o.drain, o.host): o.queues for o in opts}
+    assert "reviews_big" not in q[("curate", "local")], "the 131k seat cannot hold them"
+    assert {"reviews", "reviews_big", "packs"} <= set(q[("curate", "mac")])
+    assert B.pair_queues(opts, ("curate", "local")) == B.QUEUES_OF["curate"]
+
+
+def test_big_reviews_no_lane_can_seat_make_the_balancer_swap_the_big_seat_in():
+    f = _fleet(mac=MAC, lanes=copy.deepcopy(LANES_10_15))
+    raw = _raw(reviews=4, reviews_big=8, tables=40, translate_chars=3_000_000, packs=3)
+    row = _decide(f, raw)
+    assert row["decision"].startswith("act"), row["decision"]
+    assert row["best"]["swaps"] == ["mac"]
+    assert row["best"]["models"]["mac"] in (QWEN, QWEN + "-batched")
+    assert (
+        row["current"]["finish_h"]["reviews_big"]
+        > row["best"]["finish_h"]["reviews_big"]
+    )
+    assert any(a["op"] == "set_model" and a["host"] == "mac" for a in row["actions"])
+
+
+def test_reviews_the_local_seat_holds_never_pull_the_big_seat_in():
+    f = _fleet(mac=MAC, lanes=copy.deepcopy(LANES_10_15))
+    row = _decide(f, _raw(reviews=12, tables=40, translate_chars=3_000_000, packs=3))
+    assert "mac" not in row["best"]["swaps"], row["decision"]
+
+
+def test_a_local_curate_lane_is_not_stalled_on_reviews_it_cannot_seat():
+    f = _fleet(mac=MAC, lanes=copy.deepcopy(LANES_10_15))
+    raw = _raw(reviews=0, reviews_big=8, tables=40, packs=0)
+    row = _decide(f, raw, spinning={("curate", "local"): (4, 4)})
+    assert "curate@local" not in (row.get("stalled") or {}), "owed nothing it can serve"
+
+
+@pytest.mark.asyncio
+async def test_measure_queues_splits_reviews_by_the_seat_they_need(
+    tmp_path, monkeypatch
+):
+    from agent.actions import curation_actions as ca
+    from agent.effects.mock import MockEffects
+
+    def rec(key, **kw):
+        return {"paper_key": key, "title": key, "review_status": "", "extraction_status": "extracted",
+                "figure_count": 0, "md_path": f"databank/markdown/{key}.md", **kw}  # fmt: skip
+
+    recs = [
+        rec("small"),
+        rec("marked", curate_min_seat_tokens=200_000),
+        rec("sized"),
+        rec("fits"),
+    ]
+    fx = MockEffects(
+        files={"databank/papers.jsonl": "\n".join(json.dumps(r) for r in recs) + "\n"}
+    )
+    fx.working_directory = str(tmp_path)  # type: ignore[attr-defined]
+    md = tmp_path / "databank" / "markdown"
+    md.mkdir(parents=True)
+    (md / "small.md").write_text("short text")
+    big = "x" * int(
+        ca._largest_seat_budget_chars(131_072) * 0.6
+    )  # past the cheap "surely fits"
+    (md / "sized.md").write_text(big)
+    (md / "fits.md").write_text(big)
+
+    async def need(effects, key, r):
+        return {"sized": 150_000, "fits": 120_000}[key]  # the selector's own sizing
+
+    monkeypatch.setattr(ca, "curate_seat_need", need)
+    q = await B.measure_queues(fx, _fleet())
+    assert q["reviews_big"] == 2, "the engine-refusal mark and the engine-sized floor"
+    assert q["reviews"] == 2
+    assert q["papers_all"] == 4
+    # no fleet (no local seat known): no split, as before
+    q0 = await B.measure_queues(fx, {})
+    assert q0["reviews_big"] == 0 and q0["reviews"] == 4
