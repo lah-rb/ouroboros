@@ -30,6 +30,7 @@ import logging
 import os
 import re
 import time
+from pathlib import Path
 
 from agent.models import StepInput, StepOutput
 from agent.paths import repo_root as _repo_root
@@ -430,6 +431,42 @@ _TOOLCHAIN_FAULT_MARKERS = (
     "never loads weights",
     "unknown model",
 )
+
+
+async def _send_back_to_acquisition(effects, key: str, pdf: str, reason: str) -> None:
+    """The papers-side half of a missing PDF: no stored document, so acquisition owns the paper again
+    (the identity route's fields: pdf_path cleared, access_status oa_unresolved). A lost COPY says nothing
+    against its source, so oa_attempted is cleared and the resolver re-arms the known locations on its next
+    sweep (sources the identity check condemned stay excluded: identity_bad_sources). Full row, never a stub.
+    """
+    from datetime import datetime, timezone
+
+    from agent.actions.scholarly_actions import (
+        DATABANK_PATH,
+        _read_jsonl_records,
+        append_records,
+    )
+
+    try:
+        current = (await _read_jsonl_records(effects, DATABANK_PATH)).get(key) or {}
+        row = dict(current)
+        row.update(
+            paper_key=key,
+            pdf_path="",
+            access_status="oa_unresolved",
+            failure_reason=reason[:300],
+            oa_attempted=[],
+            pdf_missing={"path": pdf, "at": datetime.now(timezone.utc).isoformat(),
+                         "prior_attempted": list(current.get("oa_attempted") or [])},
+        )  # fmt: skip
+        await append_records(effects, [row])
+        logger.warning(
+            "extraction: %s has no PDF at %s -- sent back to acquisition", key, pdf
+        )
+    except (
+        Exception
+    ):  # noqa: BLE001 -- the extraction row already took it out of every lane
+        logger.exception("failed to send %s back to acquisition", key)
 
 
 def is_toolchain_fault(error: str) -> bool:
@@ -1810,6 +1847,7 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
             continue
 
         rec = dict(databank.get(k) or {"paper_key": k})
+        reacquire = False  # a missing PDF: the papers row goes back to acquisition after the booking
         rep, detail, paused = await _extract_one(pdf_path, k, rec)
 
         # A CLEAN STOP IS NOT A FAILURE. Progress is banked, the record is
@@ -2101,6 +2139,20 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
                 bool(rep) and rep.get("verified_pages", 0) <= 0 and not language_routed
             )
             toolchain_fault = bool(rep) and is_toolchain_fault(rep.get("error", ""))
+            # NO DOCUMENT, NOT A DOCUMENT VERDICT (2026-10-15): the tool reports
+            # a missing PDF with 0 verified pages, which the `unverifiable`
+            # branch filed as extract_unverified -- a USABLE status with no
+            # markdown, so the paper sat in the review queue forever (a PDF the
+            # identity audit had quarantined; a cataloged record whose PDF never
+            # arrived). It goes back to acquisition, the identity route's way.
+            # Only when the PDF's own directory is there: an unmounted drive
+            # makes every PDF "missing", and that must not reset the corpus.
+            missing_pdf = (
+                bool(rep)
+                and str(rep.get("error") or "").startswith("FileNotFoundError")
+                and not Path(pdf_path).exists()
+                and Path(pdf_path).parent.is_dir()
+            )
             if toolchain_fault:
                 # FIRST IN THE CHAIN, and that placement is the point. Every
                 # branch below classifies the DOCUMENT — too big, a fragment,
@@ -2141,6 +2193,15 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
                 )
                 rec["extraction_status"] = ""
                 retried += 1
+            elif missing_pdf:
+                from agent.identity import extraction_reset_row
+
+                rec.update(extraction_reset_row(k))
+                rec["failure_reason"] = (
+                    f"extraction: the PDF is missing ({reason[:160]}); sent back to acquisition"
+                )
+                reacquire = True
+                failed += 1
             elif oversize:
                 # NOT a quality verdict. The document is intact and probably
                 # valuable; it is simply too large to feed a shared dispatch
@@ -2193,6 +2254,12 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
         await append_extraction_records(effects, [rec])
         if identity_finish:
             await identity_finish()
+        if reacquire:
+            # the activating side LAST: acquisition fetches again only once no
+            # lane can select the extraction row
+            await _send_back_to_acquisition(
+                effects, k, str(pdf_path), rec["failure_reason"]
+            )
 
     judged = len(resolved_keys) - len(unjudged)
 

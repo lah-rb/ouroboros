@@ -2526,13 +2526,6 @@ async def select_curate_paper(
         except BaseException:
             release_curate_keys([key])  # a failed build must not pin the paper
             raise
-        if _effective_chars(doc) > budget_chars:  # doc changed since caching
-            # (_CURATE_CLAIMS is a set: `.release` raised here and PINNED the
-            # paper for the process -- a crashed round, 2026-10-08)
-            release_curate_keys([key])
-            _CURATE_DOC_CACHE.pop(key, None)
-            await _cached_doc_sizes(effects, key, databank.get(key) or {})
-            return "", ""
         if _DOC_FORMS.get(key) == "full-over":
             # The ENGINE counted every rung over this lane's budget although the
             # char estimate passed (table-heavy text runs ~1.6 chars/token, not
@@ -2554,17 +2547,34 @@ async def select_curate_paper(
                 if counts
                 else int(budget_chars / _CURATE_CHARS_PER_TOKEN) + 1
             ) + _CURATE_TURN_OVERHEAD_TOKENS
-            await _route_over_seat(
-                effects,
-                key,
-                need,
-                f"deepest compression counts {need:,} tokens with the turn "
-                f"against this lane's {_lane_seat_tokens(effects):,}-token seat",
-            )
+            if need > _lane_seat_tokens(effects):
+                await _route_over_seat(
+                    effects,
+                    key,
+                    need,
+                    f"deepest compression counts {need:,} tokens with the turn "
+                    f"against this lane's {_lane_seat_tokens(effects):,}-token seat",
+                )
+            # else: it fits the SEAT and only this round's claim (a busy pool) was
+            # short -- next paper, nothing booked. A mark here would shut a paper
+            # this lane can read out of every lane this size, for good.
             over_seat += 1
             if over_seat >= _CURATE_OVER_SEAT_TRIES:
                 return "", ""
             continue
+        # The doc changed under the build (rewritten since it was sized): it must
+        # fit by the SAME test the build uses, the engine's count. This guard used
+        # to be char-only and sat BEFORE the full-over routing: 2026-10-15, three
+        # French theses the engine fits (112-117k tokens, 412-450k effective
+        # chars) passed selection on their engine floor, failed it, and returned
+        # EMPTY -- as the aged head of the queue, every curate lane declined
+        # every round, all night. (_CURATE_CLAIMS is a set: `.release` raised
+        # here and PINNED the paper for the process -- a crashed round, 2026-10-08.)
+        if not await _rung_fits(effects, doc, budget_chars):
+            release_curate_keys([key])
+            _CURATE_DOC_CACHE.pop(key, None)
+            await _cached_doc_sizes(effects, key, databank.get(key) or {})
+            return "", ""
         _CURATE_STARVED.pop(key, None)
         return key, doc
     return "", ""
@@ -2758,6 +2768,53 @@ async def _book_curate_min_seat(
         logger.exception("failed to book curate_min_seat_tokens for %s", paper_key)
     _CURATE_DOC_CACHE.pop(paper_key, None)
     _CURATE_STARVED.pop(paper_key, None)
+
+
+async def clear_curate_min_seat(effects, paper_key: str, reason: str) -> int:
+    """Drop a paper's `curate_min_seat_tokens` once the document it was measured
+    on is gone; returns the cleared value (0 when there was none).
+
+    The mark is a measurement of ONE document. A chapter cut replaces that
+    document with a smaller one, and the mark used to outlive it: 2026-10-15,
+    three papers cut by the Sonnet reader to 26k / 31k / 50k engine tokens
+    still carried 141k / 152k / 196k marks from their uncut text, so every
+    131k lane skipped them and they waited all night for a seat they no longer
+    needed. The cleared value is kept as `curate_min_seat_cleared`, with why.
+    Full row, never a stub; a failure is logged and never breaks the caller."""
+    from datetime import datetime, timezone
+
+    from agent.actions.scholarly_actions import (
+        DATABANK_PATH,
+        _read_jsonl_records,
+        append_records,
+    )
+
+    was = 0
+    try:
+        current = (await _read_jsonl_records(effects, DATABANK_PATH)).get(
+            paper_key
+        ) or {}
+        was = int(current.get("curate_min_seat_tokens") or 0)
+        if not was:
+            return 0
+        row = {k: v for k, v in current.items() if k != "curate_min_seat_tokens"}
+        row.update(
+            paper_key=paper_key,
+            curate_min_seat_cleared={
+                "was": was,
+                "reason": reason[:200],
+                "at": datetime.now(timezone.utc).isoformat(),
+            },
+        )
+        await append_records(effects, [row])
+        logger.info(
+            "curate: %s min-seat mark %d cleared (%s)", paper_key, was, reason[:120]
+        )
+    except Exception:  # noqa: BLE001 -- a routing mark must not break the caller
+        logger.exception("failed to clear curate_min_seat_tokens for %s", paper_key)
+    _CURATE_DOC_CACHE.pop(paper_key, None)
+    _CURATE_STARVED.pop(paper_key, None)
+    return was
 
 
 #: DEGENERATE-ABORT RETRIES per turn, for the lanes that set it (2026-10-03,
@@ -4834,6 +4891,35 @@ async def _engine_fits(effects, doc: str, budget_chars: int) -> bool:
     return int(counts[0]) <= int(budget_chars / _CURATE_CHARS_PER_TOKEN)
 
 
+#: A doc this many times over the char budget is skipped without asking the engine: no tokenizer averages
+#: ~10 chars a token, so nothing that large can fit (and a 3M-char raw thesis is not tokenized for nothing).
+_RUNG_ENGINE_CHECK_FACTOR = 3
+
+
+async def _rung_fits(effects, doc: str, budget_chars: int) -> bool:
+    """Does this rung fit the lane's budget? The ENGINE'S OWN COUNT decides, in both directions; the char
+    estimate only when the engine will not say.
+
+    The char test used to gate every rung before the engine was asked, so the engine could only tighten it.
+    Text with more than 3.3 chars a token (French, German) was refused at every rung the engine accepted:
+    2026-10-15, three theses at 112k / 113k / 117k engine tokens against a 117k budget were built
+    "full-over" at 412-450k effective chars, after selection had passed them on their engine floor -- and,
+    aged to the head of the queue, they made every curate lane decline every round all night.
+    """
+    eff = _effective_chars(doc)
+    if eff > _RUNG_ENGINE_CHECK_FACTOR * budget_chars:
+        return False
+    counter = getattr(effects, "token_count", None)
+    if counter is not None:
+        try:
+            counts = await counter([doc])
+        except Exception:  # noqa: BLE001 -- sizing never fails a selection
+            counts = []
+        if counts:
+            return int(counts[0]) <= int(budget_chars / _CURATE_CHARS_PER_TOKEN)
+    return eff <= budget_chars
+
+
 async def _build_doc_for(
     effects, paper_key: str, budget_chars: int | None = None
 ) -> str:
@@ -4864,9 +4950,7 @@ async def _build_doc_for(
     if budget_chars <= 0:
         _DOC_FORMS[paper_key] = "raw"
         return doc
-    if _effective_chars(doc) <= budget_chars and await _engine_fits(
-        effects, doc, budget_chars
-    ):
+    if await _rung_fits(effects, doc, budget_chars):
         _DOC_FORMS[paper_key] = "raw"
         return doc
     import asyncio
@@ -4879,9 +4963,7 @@ async def _build_doc_for(
         # recovery would read the stall as a server wedge).
         compressed = await loop.run_in_executor(None, compress_rung, md, rung)
         doc = build_curator_doc(compressed, figtext)
-        if _effective_chars(doc) <= budget_chars and await _engine_fits(
-            effects, doc, budget_chars
-        ):
+        if await _rung_fits(effects, doc, budget_chars):
             _DOC_FORMS[paper_key] = rung
             return doc
     # Still over: return the deepest form; selection skips it (> budget)

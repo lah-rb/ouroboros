@@ -394,3 +394,35 @@ def test_a_collection_is_cut_to_its_article_on_a_finer_split(tmp_path):
         "max_units": cc.MAX_UNITS,
         "min_chars": cc.MIN_UNIT_CHARS,
     }
+
+
+def test_a_cut_clears_the_seat_mark_measured_on_the_uncut_text(tmp_path):
+    # 2026-10-15: three papers cut to 26-50k tokens kept 141-196k seat marks from their uncut text, so
+    # every 131k lane skipped them all night. The cut's last write drops the mark and records why.
+    md = _doc(repeat=900)
+    db = _workspace(tmp_path, md)
+    paper = json.loads((db / "papers.jsonl").read_text())
+    paper["curate_min_seat_tokens"] = 151651
+    with open(db / "papers.jsonl", "a") as fh:
+        fh.write(json.dumps(paper) + "\n")
+    units = cc.split_units(md)
+    plan = {"paper_key": "k", "md_sha256": cc.sha256(md), "by": "test",
+            "units": [{"unit": u["unit"], "keep": u["unit"] == 1, "category": "results", "reason": "r"} for u in units]}  # fmt: skip
+    res = asyncio.run(cc.apply_plan(plan, tmp_path, apply=True))
+    assert res["written"] and res["min_seat_cleared"] == 151651
+    last = [json.loads(x) for x in (db / "papers.jsonl").read_text().splitlines()][-1]
+    assert "curate_min_seat_tokens" not in last
+    assert last["curate_min_seat_cleared"]["was"] == 151651
+    assert last["title"] == "K"  # a full row, never a stub
+
+
+def test_a_cut_without_a_seat_mark_writes_no_papers_row(tmp_path):
+    md = _doc(repeat=900)
+    db = _workspace(tmp_path, md)
+    before = (db / "papers.jsonl").read_text()
+    units = cc.split_units(md)
+    plan = {"paper_key": "k", "md_sha256": cc.sha256(md), "by": "test",
+            "units": [{"unit": u["unit"], "keep": u["unit"] == 1, "category": "results", "reason": "r"} for u in units]}  # fmt: skip
+    res = asyncio.run(cc.apply_plan(plan, tmp_path, apply=True))
+    assert res["written"] and res["min_seat_cleared"] == 0
+    assert (db / "papers.jsonl").read_text() == before

@@ -434,9 +434,9 @@ async def test_the_engine_count_overrides_the_estimate_when_it_disagrees():
 
     fx.token_count = roomy  # type: ignore[method-assign]
     await ca._build_doc_for(fx, "k", 40_000)
-    # the engine CONFIRMS the estimate's pick (it can only tighten it): the
-    # first rung both accept, never deeper than needed
-    assert ca._DOC_FORMS["k"] == "tables"
+    # the engine decides BOTH ways (2026-10-15): its count fits the raw doc the
+    # char estimate would have compressed, so the doc goes raw
+    assert ca._DOC_FORMS["k"] == "raw"
 
     async def silent(texts, model=""):
         return []  # a server that will not say: the estimate stands
@@ -526,4 +526,47 @@ async def test_a_doc_the_engine_counts_over_every_rung_is_never_sent():
     bank = await read_databank(fx)
     assert int(bank["dense"].get("curate_min_seat_tokens") or 0) > 30_000
     assert "dense" not in _CURATE_CLAIMS, "a routed paper is released"
+    release_curate_keys(["roomy"])
+
+
+@pytest.mark.asyncio
+async def test_a_doc_the_engine_fits_is_built_although_the_chars_say_over():
+    """2026-10-15: French theses at 112-117k engine tokens against a 117k budget measured 412-450k
+    effective chars; the char check refused every rung, the build came back "full-over", and the selector
+    returned EMPTY -- every curate lane declined every round. The engine's count decides.
+    """
+    from agent.actions import curation_actions as ca
+
+    _clear_state()
+    prose = _unique_prose("wordy", 900)  # ~40k chars
+    fx = MockEffects(files=_bank_files([_rec("wordy")], {"wordy": prose}))
+
+    async def sparse(texts, model=""):
+        return [
+            len(t) // 5 for t in texts
+        ]  # 5 chars a token: lighter than the 3.3 estimate
+
+    fx.token_count = sparse  # type: ignore[method-assign]
+    budget = int(
+        len(prose) * 0.8
+    )  # the chars say over; the engine says ~0.6 of the budget
+    key, doc = await select_curate_paper(fx, await read_databank(fx), budget)
+    assert key == "wordy" and doc
+    assert ca._DOC_FORMS["wordy"] != "full-over"
+    release_curate_keys(["wordy"])
+
+
+@pytest.mark.asyncio
+async def test_a_doc_over_this_claim_but_inside_the_seat_is_skipped_not_marked():
+    """A busy pool hands a lane a claim smaller than its seat. A doc that fits the seat but not this
+    round's claim is passed over for the round -- never marked for a bigger seat, which would shut it out
+    of every lane this size for good."""
+    _clear_state()
+    fx = _two_papers(300_000, 600_000)  # a seat far above this round's 40k-char claim
+    _engine_counted(fx, "DENSE", silent_when_sizing=True)
+    key, _ = await select_curate_paper(fx, await read_databank(fx), 40_000)
+    assert key == "roomy"
+    bank = await read_databank(fx)
+    assert not bank["dense"].get("curate_min_seat_tokens"), "fits the seat: no mark"
+    assert bank["dense"]["extraction_status"] != "curate_oversize"
     release_curate_keys(["roomy"])

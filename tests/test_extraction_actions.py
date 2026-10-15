@@ -1323,3 +1323,60 @@ def test_only_the_ocr_domain_routes_the_ocr_tool():
         "--llmvp-url",
         "http://y:8008",
     ], "no model -> url only"
+
+
+# ── a missing PDF goes back to acquisition (2026-10-15) ────────────────
+
+
+async def _run_missing_pdf(tmp_path, make_pdf_dir: bool):
+    import os
+
+    from agent.actions import extraction_actions as ea
+    from agent.actions.scholarly_actions import read_databank
+
+    if make_pdf_dir:
+        (tmp_path / "pdfs").mkdir()
+    fx = _fx([_bank_line("gone")])
+    pdf = os.path.join(str(tmp_path), "pdfs", "gone.pdf")
+    report = json.dumps(
+        {"paper_key": "gone", "md_path": "", "pages": 0, "verified_pages": 0, "unverified_pages": 0,
+         "numeric_match_rate": 0.0, "span_pass_rate": 0.0, "figures_kept": 0, "seconds": 0.0,
+         "error": f"FileNotFoundError: no such file: '{pdf}'"}
+    )  # fmt: skip
+    tool = os.path.join(ea._repo_root(), ea._TOOL_PY)
+    fx._commands[tool] = CommandResult(
+        return_code=0, stdout=report, stderr="", command="x"
+    )
+    await action_extract_pdf_batch(
+        _si(
+            inputs={**_batch_inputs(["gone"]), "working_directory": str(tmp_path)},
+            effects=fx,
+        )
+    )
+    return await read_databank(fx)
+
+
+@pytest.mark.asyncio
+async def test_a_missing_pdf_goes_back_to_acquisition_not_into_review(tmp_path):
+    """Live 2026-10-15: two papers whose PDFs were gone (one quarantined by the identity audit, one never
+    downloaded) were booked extract_unverified with no markdown -- a usable status -- and sat in the
+    review queue all night. A missing PDF is no document at all: reset the extraction row, clear pdf_path
+    and hand the paper back to acquisition."""
+    rec = (await _run_missing_pdf(tmp_path, make_pdf_dir=True))["gone"]
+    assert rec["extraction_status"] == ""
+    assert "missing" in rec["failure_reason"] and "acquisition" in rec["failure_reason"]
+    assert rec["pdf_path"] == "" and rec["access_status"] == "oa_unresolved"
+    assert rec["pdf_missing"]["path"].endswith("gone.pdf")
+    assert (
+        rec["oa_attempted"] == []
+    )  # a lost copy is not a failed source: the resolver re-arms it
+    assert rec["title"] == "gone"  # the papers row is a full row, never a stub
+
+
+@pytest.mark.asyncio
+async def test_an_unmounted_pdf_directory_never_resets_the_paper(tmp_path):
+    """Every PDF looks missing when the drive is not mounted; that must not send the corpus back to
+    acquisition. Without the PDF's directory the paper keeps its pdf_path."""
+    rec = (await _run_missing_pdf(tmp_path, make_pdf_dir=False))["gone"]
+    assert rec["pdf_path"] == "pdfs/gone.pdf"
+    assert rec.get("access_status") == "oa_pdf"

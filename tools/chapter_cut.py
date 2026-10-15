@@ -668,10 +668,20 @@ async def apply_plan(
         if lingual:
             row["translated"] = False
     await append_extraction_records(fx, [row])
+    # The reduced document is in place: a curate seat mark measured on the UNCUT text is now stale (written
+    # last, so no lane picks the paper before its new document exists).
+    from agent.actions.curation_actions import clear_curate_min_seat
+
+    cleared = await clear_curate_min_seat(
+        fx,
+        key,
+        f"chapter cut kept {prov['kept_tokens']} of {prov['kept_tokens'] + prov['cut_tokens']} tokens",
+    )
     return {
         **summary,
         "written": True,
         "extraction_status": row.get("extraction_status"),
+        "min_seat_cleared": cleared,
     }
 
 
