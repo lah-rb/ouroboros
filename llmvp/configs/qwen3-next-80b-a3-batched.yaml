@@ -4,14 +4,25 @@
 # translate bench: 60 / 81 / 75 chunks/h at 1 / 2 / 4 requests -- Metal
 # serializes separate contexts, which is what one batched context avoids.
 #
-# MEMORY: KV 24,576 B/token (measured on the coder variant) x 262,144 shared
-# cells = 6 GiB; recurrent state 79 MB per seq (probed) x 9 seqs; weights
-# ~45 GB.
+# THE POOL (2026-10-15): n_ctx is the SHARED cell pool across the seats; no one stream may exceed the
+# trained 262,144 (model_max_context; the context probe re-verified that ceiling the same morning). At
+# n_ctx 262,144 the pool held ONE 120-180k-token curate review -- a second was refused "cannot fit the KV
+# pool" -- so the curate lanes queued behind each other. At 1,048,576 four cut theses (469k prompt tokens)
+# were admitted together and prefilled at 333 tok/s aggregate against 172 for one alone (1.94x); 4 big
+# reviews took 23.5 min together against ~45 min in turn (dev/mac_pool_streams_test.py,
+# dev/caching/results/mac_pool_streams_20261015_105904.json). Needs 96c924a (admission counts the pool,
+# not one stream's window).
+#
+# MEMORY: KV 24,576 B/token (measured) x 1,048,576 shared cells = 24 GiB; recurrent state 79 MB per seq
+# (probed) x 9 seqs; weights 46.1 GB (this file -- the base's probe_verified_weights_bytes is the coder's
+# 58.4 GB). Preflight 71.8 GB against its 119.6 GB budget; the wired limit is 116 GB.
 extends: qwen3-next-coder-80b-a3
 model:
   name: "qwen3-next-80b-a3-batched"
   path: /Users/lah-rb/.lmstudio/models/unsloth/Qwen3-Next-80B-A3B-Instruct-GGUF/Qwen3-Next-80B-A3B-Instruct-UD-Q4_K_XL.gguf
-  n_ctx: 262144
+  n_ctx: 1048576
+  model_max_context: 262144
+  probe_verified_weights_bytes: 46067137312
   kv_unified: true
   hybrid_batched: true
 knowledge:

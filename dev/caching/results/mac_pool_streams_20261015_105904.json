@@ -1,0 +1,706 @@
+{
+ "n": 4,
+ "capacity_before": {
+  "seatsTotal": 8,
+  "freeCells": 1042607,
+  "kvPoolTokens": 1048576,
+  "nCtxSeq": 262144
+ },
+ "single": {
+  "seconds": 826.1,
+  "error": "",
+  "chars_out": 457,
+  "tokens": 142029
+ },
+ "concurrent": [
+  {
+   "seconds": 1408.7,
+   "error": "",
+   "chars_out": 653,
+   "tokens": 142029
+  },
+  {
+   "seconds": 1192.7,
+   "error": "",
+   "chars_out": 172,
+   "tokens": 124842
+  },
+  {
+   "seconds": 1402.9,
+   "error": "",
+   "chars_out": 827,
+   "tokens": 128573
+  },
+  {
+   "seconds": 1407.6,
+   "error": "",
+   "chars_out": 361,
+   "tokens": 74488
+  }
+ ],
+ "concurrent_wall_s": 1411.4,
+ "admitted_all": true,
+ "min_free_cells": 400887,
+ "prefill_tok_s_single": 171.9,
+ "prefill_tok_s_aggregate": 333.0,
+ "samples": [
+  {
+   "t": 0,
+   "seatsTotal": 8,
+   "freeCells": 877490,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 15,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 30,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 45,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 60,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 75,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 90,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 105,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 120,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 135,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 150,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 165,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 180,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 195,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 210,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 225,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 240,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 255,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 270,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 285,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 300,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 315,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 330,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 345,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 360,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 375,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 390,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 405,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 420,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 435,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 450,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 465,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 480,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 496,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 511,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 526,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 541,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 556,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 571,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 586,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 601,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 616,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 631,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 646,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 661,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 676,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 691,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 706,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 721,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 736,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 751,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 766,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 781,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 796,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 811,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 826,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 841,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 856,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 871,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 886,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 901,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 916,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 931,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 946,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 961,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 976,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 991,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1006,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1021,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1036,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1051,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1066,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1081,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1096,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1111,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1126,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1141,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1156,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1171,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1186,
+   "seatsTotal": 8,
+   "freeCells": 400887,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1201,
+   "seatsTotal": 8,
+   "freeCells": 525992,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1216,
+   "seatsTotal": 8,
+   "freeCells": 525992,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1231,
+   "seatsTotal": 8,
+   "freeCells": 691109,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1246,
+   "seatsTotal": 8,
+   "freeCells": 530190,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1261,
+   "seatsTotal": 8,
+   "freeCells": 530190,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1276,
+   "seatsTotal": 8,
+   "freeCells": 530190,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1291,
+   "seatsTotal": 8,
+   "freeCells": 530190,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1306,
+   "seatsTotal": 8,
+   "freeCells": 530190,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1321,
+   "seatsTotal": 8,
+   "freeCells": 530190,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1336,
+   "seatsTotal": 8,
+   "freeCells": 530190,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1351,
+   "seatsTotal": 8,
+   "freeCells": 530190,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1366,
+   "seatsTotal": 8,
+   "freeCells": 530190,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1381,
+   "seatsTotal": 8,
+   "freeCells": 530190,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  },
+  {
+   "t": 1396,
+   "seatsTotal": 8,
+   "freeCells": 530190,
+   "kvPoolTokens": 1048576,
+   "nCtxSeq": 262144
+  }
+ ]
+}

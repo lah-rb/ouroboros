@@ -350,6 +350,34 @@ The operator approved it after §5 (`eec286e`):
 
 ---
 
+## 7b. The Mac's shared pool: 262k → 1M (2026-10-15) [M]
+
+The batched config's `n_ctx` is the pool all seats share. At 262,144 it held ONE 120–180k-token curate
+review at a time; a second was refused "Request cannot fit the KV pool". So four curate lanes on the Mac
+queued behind each other, and the balancer's 4-lane plan for it was a fiction (its limit was set to 1).
+
+Probe first: `api/main.py --probe-context qwen3-next-80b-a3-batched --probe-no-write` re-verified the
+per-stream ceiling at 262,144, the trained range. Memory does not set it: the 262k rung decoded at 57.7 GB
+peak wired, KV 24 KiB/token. A pool is a separate question: the probe's pool branch hunts the memory
+ceiling (~2.7M cells, near 0.9 of physical), so the pool was validated directly at the size wanted.
+
+`dev/mac_pool_streams_test.py`: real cut theses from the review queue, trimmed by the Mac's own tokenizer,
+stateless completions (256 tokens out), on a 1,048,576-cell pool with `model_max_context: 262144`:
+
+| run | prompt tokens | wall | prefill rate |
+|---|---|---|---|
+| one alone | 142,029 | 826 s | 172 tok/s |
+| four at once | 469,932 | 1,411 s | **333 tok/s aggregate (1.94×)** |
+
+- All four were admitted together, with no refusal and no error. The pool bottomed at 400,887 free cells.
+- Preflight: 25.8 GB KV + 46.1 GB weights = 71.8 GB, against a 119.6 GB budget and the 116 GB wired limit.
+- Four big reviews took 23.5 min together against ~45 min in turn.
+- Results: `results/mac_pool_streams_20261015_105904.json`.
+
+Adopted the same day: `qwen3-next-80b-a3-batched` runs a 1,048,576-cell pool, keeping its name so the fleet
+catalog and lanes match, and the balancer's Mac curate limit went back to 4. This needs 96c924a (admission
+sizes the pool from the allocation), which the Mac got in the 2026-10-15 sync.
+
 ## 8. Open
 
 1. **S2 resident on qwen3-next has two unchecked recurrent ops.** This affects
