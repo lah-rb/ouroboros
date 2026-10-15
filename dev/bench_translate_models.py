@@ -93,14 +93,6 @@ ARMS = {
             "model": "qwen3-next-80b-a3-batched",
         },
     ),
-    # the CODER on the same batched profile (2026-10-15; swap the Mac to it first)
-    "mac_coder_batched": (
-        "bench_mac_coder_batched",
-        {
-            "endpoint": "http://192.168.1.209:8008/graphql",
-            "model": "qwen3-next-coder-80b-a3-batched",
-        },
-    ),
     # multi-seat: N pool slots of 24k (run with --concurrency N)
     "qwen35_pool2": (
         "bench_qwen35",
