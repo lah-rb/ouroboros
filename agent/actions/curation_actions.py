@@ -3104,24 +3104,25 @@ async def _review_with_charters(
             # data review (a fresh session, same document and prompt) that agrees.
             # Disagreement: the paper goes on as the second review read it, in the
             # SECOND session -- no charter is asked in a context holding the
-            # "unusable" reading. An unparseable second denies nothing.
+            # "unusable" reading. An unparseable second denies nothing. The finally
+            # below ends whichever session is current.
             first = {"verdict": data["verdict"], "deny_category": pre["deny_category"],
                      "summary": data["summary"][:400], "issues": data["issues"][:8]}  # fmt: skip
-            sid2 = await effects.start_inference_session(
+            # The first session is done with: its reading is kept in `first`, and the
+            # paper goes on (if at all) in the second. Ended BEFORE the second opens,
+            # so the rule never holds two seats for one paper -- a held pair met
+            # "All inference instances are busy" on the first live night.
+            await _end_session_quietly(effects, sid)
+            sid = await effects.start_inference_session(
                 config={"ttl_seconds": CURATE_SESSION_TTL}
             )
             second = None
-            try:
-                for prompt in (doc + "\n\n---\n\n" + review_prompt, _DATA_NUDGE):
-                    text, _ = await _session_text(effects, sid2, prompt, 4096)
-                    second = ch.parse_data_review(parse_llm_json(text))
-                    if second is not None:
-                        break
-            except BaseException:
-                await _end_session_quietly(effects, sid2)
-                raise
+            for prompt in (doc + "\n\n---\n\n" + review_prompt, _DATA_NUDGE):
+                text, _ = await _session_text(effects, sid, prompt, 4096)
+                second = ch.parse_data_review(parse_llm_json(text))
+                if second is not None:
+                    break
             if second is None:
-                await _end_session_quietly(effects, sid2)
                 return {"status": "review_failed", "summary": data["summary"],
                         "issues": data["issues"] + ["two-review rule: the second data review did not parse"]}  # fmt: skip
             pre2 = ch.pre_charter_denial(second, NON_PAPER_FORMS)
@@ -3132,15 +3133,12 @@ async def _review_with_charters(
                            "summary": second["summary"][:400], "issues": second["issues"][:8]},
                 "agreed": bool(pre2 and pre2["deny_category"] == "extraction_damage"),
             }  # fmt: skip
-            if record["two_review"]["agreed"]:
-                await _end_session_quietly(effects, sid2)
-            else:
+            if not record["two_review"]["agreed"]:
                 logger.info(
                     "charters: %s -- extraction_damage not confirmed by a second review (%s)",
                     paper_key, second["verdict"],
                 )  # fmt: skip
-                await _end_session_quietly(effects, sid)
-                sid, data, pre = sid2, second, pre2
+                data, pre = second, pre2
                 record["values"] = data["values"]
         if pre:
             issues = (data["issues"] + ([pre["issue"]] if pre["issue"] else []))[:20]
