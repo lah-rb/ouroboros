@@ -4,7 +4,7 @@
 # system_file intentionally unset: the boss persona arrives with the τ
 # growth step and rides the request, not the entry, until then.
 provider: claude_cli
-model: claude-opus-4-8
+model: claude-opus-5-5
 claude_bin: /Users/lah-rb/.local/bin/claude
 temperature_default: 0.4
 max_tokens_default: 2048

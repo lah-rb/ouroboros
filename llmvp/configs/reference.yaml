@@ -877,8 +877,8 @@ logging:
 # REMOTE PROVIDER ENTRIES (documentation only — live entries are STANDALONE
 # top-level configs/*.yaml files by design: model_registry scans that glob
 # and detects provider entries by shape, so they cannot live inside this
-# reference file. Current live entries: boss-claude.yaml, boss-sonnet.yaml,
-# boss-lmstudio.yaml.)
+# reference file. Current live entries (configs/boss/): boss-opus.yaml,
+# boss-sonnet.yaml, boss-haiku.yaml; boss-lmstudio.yaml is archived.)
 #
 # Shape (MULTI_MODEL_PLAN Phase 3):
 #   provider: claude_cli | openai_compat   # adapter selection

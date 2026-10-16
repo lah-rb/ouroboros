@@ -9,10 +9,10 @@
 # comes from the prompt. The synth action latches on limit text
 # (agent/actions/cloud_limits.py) and counts calls per day.
 #
-# HOST-SPECIFIC PATH. boss-sonnet/boss-claude carry the Mac path; this box
+# HOST-SPECIFIC PATH. boss-sonnet/boss-opus carry the Mac path; this box
 # has the CLI at ~/.local/bin/claude (a symlink into the versions dir).
 provider: claude_cli
-model: claude-haiku-4-5
+model: claude-haiku-5-5
 claude_bin: /home/lah-rb/.local/bin/claude
 temperature_default: 0.7
 max_tokens_default: 2500
