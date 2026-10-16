@@ -344,8 +344,15 @@ def footprint_by_device(config: Any) -> dict:
     from core.context_probe import kv_bytes_per_token
 
     try:
+        # kv_bytes_per_token_measured is the config schema's MEASURED figure
+        # (the context probe and the backend's KV guard read it). This read
+        # `probe_verified_kv_bytes_per_token`, which is no config field and in
+        # no config, so every model was priced by the full-size header formula:
+        # gemma-4-12b-3060 (sliding-window layers, measured 26,624 B/token) came
+        # out at 42.5 GB on a 12 GB card, and the governor refused a 2.3 GB
+        # secondary beside it (2026-10-16).
         per_tok = kv_bytes_per_token(
-            str(mcfg.path), getattr(mcfg, "probe_verified_kv_bytes_per_token", None)
+            str(mcfg.path), getattr(mcfg, "kv_bytes_per_token_measured", None)
         )
         place(per_tok * int(mcfg.n_ctx))
         # THE VISION POOL IS REAL KV and must be priced. Each pool member is a
@@ -365,7 +372,7 @@ def footprint_by_device(config: Any) -> dict:
     except Exception as exc:  # noqa: BLE001 — header shapes vary by arch
         raise ValueError(
             f"cannot compute KV geometry for {mcfg.name}: {exc} — "
-            "declare probe_verified_kv_bytes_per_token or run --probe-context"
+            "declare kv_bytes_per_token_measured or run --probe-context"
         ) from exc
     return by_dev
 

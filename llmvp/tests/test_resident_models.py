@@ -140,6 +140,30 @@ def test_estimate_counts_weights_mmproj_and_kv(monkeypatch):
     assert rm.estimate_footprint_bytes(cfg) == 1_000 + 500 + 7_000 + 7 * 8192
 
 
+def test_estimate_prices_kv_by_the_configs_measured_figure(monkeypatch):
+    """kv_bytes_per_token_measured is the schema's measured figure. The governor
+    read a key no config has, so it always priced the full-size header formula:
+    gemma-4-12b-3060 (sliding-window, measured 26,624 B/token) came out at 42.5 GB
+    on a 12 GB card and a 2.3 GB secondary was refused beside it (2026-10-16)."""
+    cfg = _cfg("m", n_ctx=1000)
+    cfg.model.kv_bytes_per_token_measured = 3
+    seen = []
+    monkeypatch.setitem(sys.modules, "inference.backends.llama_cpp_backend", types.SimpleNamespace(
+        LlamaCppBackend=types.SimpleNamespace(weights_bytes_total=staticmethod(lambda p: 1_000))))  # fmt: skip
+
+    def per_tok(path, measured):
+        seen.append(measured)
+        return measured or 999  # the header formula would be the big number
+
+    monkeypatch.setitem(
+        sys.modules,
+        "core.context_probe",
+        types.SimpleNamespace(kv_bytes_per_token=per_tok),
+    )
+    assert rm.estimate_footprint_bytes(cfg) == 1_000 + 3 * 1000
+    assert seen == [3], "the measured figure reaches the KV sizing"
+
+
 def test_estimate_prices_the_vision_pool(monkeypatch):
     """The pool is real KV and is often LARGER than the weights: paddle at
     vision_n_ctx 32768 x 4 is 2.25 GB against 1.36 GB of weights+projector.
