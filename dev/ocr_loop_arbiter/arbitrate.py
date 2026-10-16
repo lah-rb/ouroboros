@@ -75,11 +75,19 @@ def _places_md(places: list[dict]) -> str:
 
 def _parse(text: str, n: int) -> list[dict] | None:
     m = re.search(r"\{.*\}", text or "", re.S)
-    try:
-        # strict=False: an edit's "old"/"new" may carry a literal newline or tab
-        d = json.JSONDecoder(strict=False).decode(m.group()) if m else None
-    except json.JSONDecodeError:
+    if not m:
         return None
+    # strict=False: an edit's "old"/"new" may carry a literal newline or tab. A long edit list was twice
+    # closed with the place object still open ('"edits": [...]}], "fixable": ...'): that one slip is
+    # repaired, nothing else.
+    raw = m.group()
+    d = None
+    for cand in (raw, re.sub(r'\]\s*\}\s*\]\s*,\s*"fixable"', '], "fixable"', raw)):
+        try:
+            d = json.JSONDecoder(strict=False).decode(cand)
+            break
+        except json.JSONDecodeError:
+            continue
     rows = (d or {}).get("places")
     if not isinstance(rows, list) or len(rows) != n:
         return None
