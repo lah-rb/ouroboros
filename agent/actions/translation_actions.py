@@ -55,6 +55,7 @@ from agent.bibliography import (
     strip_bibliography,
 )
 
+from agent import ocr_loops
 from agent.models import StepInput, StepOutput
 from agent.language import (  # noqa: E402 -- the detectors live there
     FOREIGN_BLOCK_MIN_CHARS,
@@ -739,6 +740,7 @@ def _retranslation_pending(record: dict) -> bool:
         and bool(record.get("md_path"))
         and record.get("review_status") == "accepted"
         and not record.get("duplicate_of")  # its twin carries the paper
+        and not ocr_loops.held(record)  # waits for its OCR-loop repair
     )
 
 

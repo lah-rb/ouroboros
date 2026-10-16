@@ -751,6 +751,10 @@ EXTRACTION_OWNED_FIELDS = frozenset(
         # and how many tokens were kept and cut. Extraction-owned because the
         # cut rewrote the extraction's own output (the markdown).
         "chapter_cut",
+        # agent/ocr_loops.py (2026-10-16): the OCR-loop hold. It is about the
+        # extraction's own output (paddle's collapsed loops); dropped on write it
+        # would never hold anything.
+        "ocr_loops",
     }
 )
 

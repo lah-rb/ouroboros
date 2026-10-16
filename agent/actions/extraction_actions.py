@@ -32,6 +32,7 @@ import re
 import time
 from pathlib import Path
 
+from agent import ocr_loops
 from agent.models import StepInput, StepOutput
 from agent.paths import repo_root as _repo_root
 from agent.actions.drain_lane import (
@@ -634,6 +635,7 @@ def _translation_pending(record: dict) -> bool:
         and bool(record.get("md_path"))
         and (record.get("review_status") == "accepted" or translate_first(record))
         and not record.get("duplicate_of")  # its twin carries the paper
+        and not ocr_loops.held(record)  # waits for its OCR-loop repair
     )
 
 
@@ -1187,6 +1189,8 @@ async def _book_segment_round(
         from agent.actions.identity_actions import gate_extraction
 
         identity_finish = await gate_extraction(effects, key, rec)
+        # OCR-LOOP HOLD (2026-10-16): paddle's collapsed loops wait for a re-read (agent/ocr_loops.py)
+        await ocr_loops.hold_on_booking(effects, rec)
         await append_extraction_records(effects, [rec])
         if identity_finish:
             await identity_finish()
@@ -2264,6 +2268,8 @@ async def action_extract_pdf_batch(step_input: StepInput) -> StepOutput:
         from agent.actions.identity_actions import gate_extraction
 
         identity_finish = await gate_extraction(effects, k, rec)
+        # OCR-LOOP HOLD (2026-10-16): paddle's collapsed loops wait for a re-read (agent/ocr_loops.py)
+        await ocr_loops.hold_on_booking(effects, rec)
         await append_extraction_records(effects, [rec])
         if identity_finish:
             await identity_finish()

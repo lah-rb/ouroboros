@@ -312,6 +312,10 @@ def eligible(key: str, rec: dict) -> bool:
         return False
     if rec.get("chapter_cut") or rec.get("translated") or rec.get("duplicate_of"):
         return False
+    from agent import ocr_loops
+
+    if ocr_loops.held(rec):  # its OCR loops wait for a re-read first
+        return False
     if rec.get("record_kind") == "supplement" or "__supp" in key:
         return False
     oc = rec.get("oversize_cut") or {}

@@ -41,6 +41,7 @@ Numeric tokenization mirrors tools/pdf_extract/extract_batch.py
 """
 
 from __future__ import annotations
+from agent import ocr_loops
 from agent.actions.identifiers import envelope_identity
 from agent.paths import repo_root as _repo_root
 from agent.scheduler.capacity_claim import current_claim
@@ -1174,8 +1175,9 @@ def _fig_pending(record: dict) -> bool:
     denial never reads them, an unreviewed paper waits for its verdict."""
     # A DUPLICATE (`duplicate_of`: the same work under a second identity,
     # scholarly_actions' catalog flag, set on accepted copies 2026-10-09)
-    # is owed nothing: its twin carries the paper.
-    if record.get("duplicate_of"):
+    # is owed nothing: its twin carries the paper. A document HELD for its
+    # OCR loops (agent/ocr_loops.py) is owed nothing until it is released.
+    if record.get("duplicate_of") or ocr_loops.held(record):
         return False
     if not (
         record.get("extraction_status") in _EXTRACTION_USABLE
@@ -1211,8 +1213,9 @@ def _curation_pending(record: dict) -> bool:
         return False
     # A DUPLICATE (`duplicate_of`: the same work under a second identity,
     # scholarly_actions' catalog flag, set on accepted copies 2026-10-09)
-    # is owed nothing: its twin carries the paper.
-    if record.get("duplicate_of"):
+    # is owed nothing: its twin carries the paper. A document HELD for its
+    # OCR loops (agent/ocr_loops.py) is owed nothing until it is released.
+    if record.get("duplicate_of") or ocr_loops.held(record):
         return False
     if record.get("extraction_status") not in _EXTRACTION_USABLE:
         return False
@@ -1264,7 +1267,11 @@ def _pack_waiting(record: dict) -> bool:
     """An accepted paper still owed a pack that waits on a prerequisite lane
     (translation, table triage). Not selectable -- _curation_pending says so
     -- but still WORK: the completion checks must not read it as done."""
-    if record.get("record_kind") == "supplement" or record.get("duplicate_of"):
+    if (
+        record.get("record_kind") == "supplement"
+        or record.get("duplicate_of")
+        or ocr_loops.held(record)
+    ):
         return False
     if record.get("review_status") != "accepted" or record.get("pack_status") in (
         "packed",
@@ -4245,6 +4252,7 @@ async def _select_window_repair(effects, databank: dict) -> str:
             or key in _CURATE_SKIP
             or _recently_booked(key)
             or _in_fault_backoff(key)
+            or ocr_loops.held(rec)
         ):
             continue
         owed = missed_windows_owed(rec)

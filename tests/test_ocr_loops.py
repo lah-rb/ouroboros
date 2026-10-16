@@ -1,0 +1,175 @@
+"""agent/ocr_loops.py: paddle's collapsed OCR loops -- hold, splice from a backup read, judge (2026-10-16)."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from agent import ocr_loops as O
+
+MARK = "*[degenerate OCR run collapsed: 120 repeated words of 'the case is' — content at this location was not read]*"
+
+
+# ── the hold ──────────────────────────────────────────────────────────
+
+
+def test_hold_state_names_the_marked_pages():
+    md = O.PAGE_SEP.join(["clean page one", f"page two {MARK} more", "page three"])
+    st = O.hold_state(md, now="t")
+    assert st == {"status": "held", "pages": [1], "markers": 1, "at": "t"}
+    assert O.hold_state("no markers anywhere") is None
+
+
+def test_a_held_document_is_owed_nothing_by_any_lane():
+    from agent.actions import curation_actions as ca
+    from agent.actions.extraction_actions import _translation_pending
+    from agent.actions.table_triage_actions import awaiting_table_triage
+
+    base = {"paper_key": "k", "review_status": "accepted", "extraction_status": "extracted",
+            "md_path": "databank/markdown/k.md", "figure_count": 3, "figtext_status": "",
+            "pack_status": "needs_repack", "table_triage_status": ""}  # fmt: skip
+    hold = {"ocr_loops": {"status": "held"}}
+    assert ca._fig_pending(base) and ca._pack_waiting(base)
+    assert not ca._fig_pending({**base, **hold}) and not ca._pack_waiting(
+        {**base, **hold}
+    )
+    ready = {**base, "figtext_status": "figtext_done", "table_triage_status": "done"}
+    assert ca._curation_pending(ready) and not ca._curation_pending({**ready, **hold})
+    assert not awaiting_table_triage({**base, **hold})
+    assert not _translation_pending(
+        {**base, "extraction_status": "extract_lingual", **hold}
+    )
+    # a released document is owed its work again
+    assert ca._curation_pending({**ready, "ocr_loops": {"status": "released"}})
+
+
+def test_the_hold_survives_the_extraction_writer():
+    from agent.actions.scholarly_actions import EXTRACTION_OWNED_FIELDS
+
+    assert (
+        "ocr_loops" in EXTRACTION_OWNED_FIELDS
+    ), "a field missing here is dropped on write"
+
+
+@pytest.mark.asyncio
+async def test_booking_holds_a_document_with_markers():
+    from agent.effects.mock import MockEffects
+
+    md = O.PAGE_SEP.join(["p1", f"p2 {MARK}"])
+    fx = MockEffects(files={"databank/markdown/k.md": md})
+    rec = {
+        "paper_key": "k",
+        "extraction_status": "extracted",
+        "md_path": "databank/markdown/k.md",
+    }
+    await O.hold_on_booking(fx, rec)
+    assert rec["ocr_loops"]["status"] == "held" and rec["ocr_loops"]["pages"] == [1]
+    failed = {
+        "paper_key": "k",
+        "extraction_status": "extract_failed",
+        "md_path": "databank/markdown/k.md",
+    }
+    await O.hold_on_booking(fx, failed)
+    assert "ocr_loops" not in failed, "only usable text is held"
+
+
+# ── the splice ────────────────────────────────────────────────────────
+
+
+def test_a_real_loop_is_filled_from_the_backup_and_the_hallucination_dropped():
+    page = ("The calcite band sits at 1086 cm-1 in every sample. The case is being written "
+            f"{MARK} and the aragonite band follows at 1085 cm-1 here.")  # fmt: skip
+    backup = ("The calcite band sits at 1086 cm-1 in every sample. Dolomite shows its band at 1097 cm-1 "
+              "instead. And the aragonite band follows at 1085 cm-1 here.")  # fmt: skip
+    new, done = O.repair_page(page, backup)
+    assert all(s.ok for s in done) and O.MARKER_RE.search(new) is None
+    assert "Dolomite shows its band at 1097 cm-1" in new
+    assert (
+        "The case is being written" not in new
+    ), "paddle's loop unit is not on the page"
+    assert (
+        "The case is being written" in done[0].meta["paddle_dropped"]
+    ), "the judge sees what was removed"
+
+
+def test_junk_after_a_correct_read_is_an_empty_splice():
+    """The AGU page: paddle read Table 3 whole, then looped on a value the page never prints."""
+    page = f"Scene maximum 0.054631 0.008159 0.001978 0.000247\n{MARK}\n"
+    backup = ("Scene maximum 0.054631 0.008159 0.001978 0.000247</td></tr></table>\n8 of 25\n"
+              "21562202: 2006, E2. Downloaded from https://example.org/doi/x\n")  # fmt: skip
+    new, done = O.repair_page(page, backup)
+    assert done[0].ok and done[0].inserted == "" and O.MARKER_RE.search(new) is None
+    assert "Downloaded" not in new and "8 of 25" not in new
+
+
+def test_a_marker_inside_a_table_takes_the_backups_matching_table():
+    page = ("Table 2.\n<table><tr><td>Sample</td><td>SiO2</td></tr><tr><td>BX-1</td><td>"
+            f"{MARK}</td></tr></table>\nNext paragraph.")  # fmt: skip
+    backup = ("Table 2.\n<table><tr><td>Sample</td><td>SiO2</td></tr><tr><td>BX-1</td><td>45.2</td></tr>"
+              "<tr><td>BX-2</td><td>47.9</td></tr></table>\nNext paragraph.")  # fmt: skip
+    new, done = O.repair_page(page, backup)
+    assert done[0].ok and done[0].mode == "table"
+    assert (
+        "<td>47.9</td>" in new
+        and O.MARKER_RE.search(new) is None
+        and "Next paragraph." in new
+    )
+
+
+def test_a_backup_that_loops_too_repairs_nothing():
+    page = f"Alpha beta gamma delta epsilon. {MARK} Omega psi chi phi upsilon."
+    looping = (
+        "Alpha beta gamma delta epsilon. "
+        + "the same words again " * 40
+        + "Omega psi chi phi upsilon."
+    )
+    new, done = O.repair_page(page, looping)
+    assert not done[-1].ok and new == page
+
+
+def test_unanchored_text_repairs_nothing():
+    page = f"Alpha beta gamma delta epsilon. {MARK} Omega psi chi phi upsilon."
+    new, done = O.repair_page(
+        page, "an entirely different page of text with nothing in common at all"
+    )
+    assert not done[-1].ok and new == page
+
+
+# ── the judge ─────────────────────────────────────────────────────────
+
+
+def test_the_judge_brief_shows_before_removed_inserted_after():
+    s = O.Splice(True, page="x", inserted="real text", mode="prose",
+                 meta={"before": "BEFORE-TEXT", "after": "AFTER-TEXT", "paddle_dropped": "halluc [loop]"})  # fmt: skip
+    brief = O.repair_brief([s])
+    for part in (
+        "BEFORE-TEXT",
+        "REMOVED",
+        "halluc [loop]",
+        "INSERTED",
+        "real text",
+        "AFTER-TEXT",
+    ):
+        assert part in brief
+
+
+def test_judgements_must_cover_every_place():
+    ok = json.dumps(
+        {
+            "places": [
+                {
+                    "place": 1,
+                    "verdict": "complete",
+                    "loop_kind": "real_loop",
+                    "note": "",
+                }
+            ]
+        }
+    )
+    assert O.parse_judgement(f"```json\n{ok}\n```", 1)[0]["verdict"] == "complete"
+    assert (
+        O.parse_judgement(ok, 2) is None
+    ), "a judgement for fewer places than asked is none"
+    assert O.parse_judgement('{"places": [{"verdict": "maybe"}]}', 1) is None
+    assert O.parse_judgement("You've hit your usage limit", 1) is None
