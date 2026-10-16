@@ -380,6 +380,75 @@ async def test_non_paper_form_is_denied_before_any_charter():
     assert len(fx.prompts) == 1
 
 
+# ── the two-review rule (operator, 2026-10-15) ───────────────────────
+
+
+class _Sessions(_Fx):
+    """Each session gets its own id; every prompt is logged with its session."""
+
+    def __init__(self, responses, **kw):
+        super().__init__(responses, **kw)
+        self._n, self.by_session = 0, []
+
+    async def start_inference_session(self, config=None, **kw):
+        self._n += 1
+        return f"s{self._n}"
+
+    async def session_inference(self, session_id, prompt, config_overrides=None):
+        self.by_session.append(session_id)
+        return await super().session_inference(session_id, prompt, config_overrides)
+
+
+DATA_DAMAGED = _j({"verdict": "unusable", "deny_category": "extraction_damage", "document_form": "article",
+                   "values": "in_text", "summary": "elided entries", "issues": ["truncated"]})  # fmt: skip
+
+
+@pytest.mark.asyncio
+async def test_extraction_damage_needs_a_second_review_that_agrees():
+    cs = ch.parse_charter_text(_mini())
+    fx = _Sessions([DATA_DAMAGED, DATA_DAMAGED])
+    r = await ca._review_with_charters(fx, "p", DOC, {}, cs)
+    assert r["status"] == "denied" and r["deny_category"] == "extraction_damage"
+    two = r["charter_review"]["two_review"]
+    assert two["agreed"] and two["first"]["summary"] == "elided entries"
+    assert fx.by_session == ["s1", "s2"] and sorted(fx.ended) == ["s1", "s2"]
+    assert DOC in fx.prompts[1], "the second review reads the whole document afresh"
+
+
+@pytest.mark.asyncio
+async def test_a_second_review_that_reads_it_usable_carries_the_paper_on():
+    cs = ch.parse_charter_text(_mini())
+    fx = _Sessions([DATA_DAMAGED, DATA_OK, _j({"fit": "none", "reason": "no"}),
+                    _j({"fit": "core", "evidence": "Calcite bands at 1086 cm-1", "reason": "fits"})])  # fmt: skip
+    r = await ca._review_with_charters(fx, "p", DOC, {}, cs)
+    assert r["status"] == "accepted"
+    assert r["charter_review"]["two_review"]["agreed"] is False
+    # the charters are asked in the SECOND session, never after the "unusable" reading
+    assert fx.by_session == ["s1", "s2", "s2", "s2"]
+    assert sorted(fx.ended) == ["s1", "s2"]
+
+
+@pytest.mark.asyncio
+async def test_an_unparseable_second_review_denies_nothing():
+    cs = ch.parse_charter_text(_mini())
+    fx = _Sessions([DATA_DAMAGED, "junk", "junk"])
+    r = await ca._review_with_charters(fx, "p", DOC, {}, cs)
+    assert r["status"] == "review_failed" and "second data review" in r["issues"][-1]
+    assert sorted(fx.ended) == ["s1", "s2"]
+
+
+@pytest.mark.asyncio
+async def test_other_integrity_denials_take_one_review():
+    cs = ch.parse_charter_text(_mini())
+    fx = _Sessions([_j({"verdict": "unusable", "deny_category": "implausible", "document_form": "article",
+                        "values": "in_text", "summary": "contradictions", "issues": []})])  # fmt: skip
+    r = await ca._review_with_charters(fx, "p", DOC, {}, cs)
+    assert (
+        r["deny_category"] == "implausible" and "two_review" not in r["charter_review"]
+    )
+    assert fx.by_session == ["s1"]
+
+
 @pytest.mark.asyncio
 async def test_transport_fault_raises_and_ends_the_session():
     cs = ch.parse_charter_text(_mini())

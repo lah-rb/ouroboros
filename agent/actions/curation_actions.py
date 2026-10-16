@@ -2988,6 +2988,14 @@ _DATA_NUDGE = (
 _SEQUENTIAL_PREFACE = "Set aside your answers to the earlier charters: judge the next charter on its own, against the paper.\n\n"
 
 
+async def _end_session_quietly(effects, session_id: str) -> None:
+    """End a curate session; a failure is logged, never raised (cleanup)."""
+    try:
+        await effects.end_inference_session(session_id)
+    except Exception:  # noqa: BLE001
+        logger.warning("end_session failed for %s", session_id)
+
+
 async def _session_text(effects, session_id: str, prompt: str, max_tokens: int):
     """One curate session turn -> (text, turn id). Transport-class failures raise _CurateTransportFault, exactly
     as _curate_turn's do: the round declines and the paper is never burned on them."""
@@ -3081,6 +3089,52 @@ async def _review_with_charters(
                                                         "document_title": data["document_title"],
                                                         "summary": data["summary"][:400]}}}  # fmt: skip
         pre = ch.pre_charter_denial(data, NON_PAPER_FORMS)
+        if pre and pre["deny_category"] == "extraction_damage":
+            # TWO-REVIEW RULE (operator, 2026-10-15). One draw decided borderline
+            # papers: re-reviewed twice, 7 of 15 compressed extraction_damage
+            # denials read usable both times, 6 split, 2 unusable both times
+            # (dev/compression_audit). So the denial needs a SECOND, independent
+            # data review (a fresh session, same document and prompt) that agrees.
+            # Disagreement: the paper goes on as the second review read it, in the
+            # SECOND session -- no charter is asked in a context holding the
+            # "unusable" reading. An unparseable second denies nothing.
+            first = {"verdict": data["verdict"], "deny_category": pre["deny_category"],
+                     "summary": data["summary"][:400], "issues": data["issues"][:8]}  # fmt: skip
+            sid2 = await effects.start_inference_session(
+                config={"ttl_seconds": CURATE_SESSION_TTL}
+            )
+            second = None
+            try:
+                for prompt in (doc + "\n\n---\n\n" + review_prompt, _DATA_NUDGE):
+                    text, _ = await _session_text(effects, sid2, prompt, 4096)
+                    second = ch.parse_data_review(parse_llm_json(text))
+                    if second is not None:
+                        break
+            except BaseException:
+                await _end_session_quietly(effects, sid2)
+                raise
+            if second is None:
+                await _end_session_quietly(effects, sid2)
+                return {"status": "review_failed", "summary": data["summary"],
+                        "issues": data["issues"] + ["two-review rule: the second data review did not parse"]}  # fmt: skip
+            pre2 = ch.pre_charter_denial(second, NON_PAPER_FORMS)
+            record["two_review"] = {
+                "first": first,
+                "second": {"verdict": second["verdict"],
+                           "deny_category": (pre2 or {}).get("deny_category", ""),
+                           "summary": second["summary"][:400], "issues": second["issues"][:8]},
+                "agreed": bool(pre2 and pre2["deny_category"] == "extraction_damage"),
+            }  # fmt: skip
+            if record["two_review"]["agreed"]:
+                await _end_session_quietly(effects, sid2)
+            else:
+                logger.info(
+                    "charters: %s -- extraction_damage not confirmed by a second review (%s)",
+                    paper_key, second["verdict"],
+                )  # fmt: skip
+                await _end_session_quietly(effects, sid)
+                sid, data, pre = sid2, second, pre2
+                record["values"] = data["values"]
         if pre:
             issues = (data["issues"] + ([pre["issue"]] if pre["issue"] else []))[:20]
             return {"status": "denied", "deny_category": pre["deny_category"], "summary": data["summary"],
