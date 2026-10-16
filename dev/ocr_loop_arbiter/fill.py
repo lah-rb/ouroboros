@@ -125,8 +125,8 @@ async def fill(fx, key: str, rec: dict, gaps: list[dict], apply: bool) -> dict:
             mode="prose",
             meta={
                 "page": i + 1,
-                "before": pages[i][max(0, at - 600) : at],
-                "after": pages[i][at : at + 600],
+                "before": pages[i][max(0, at - O.CONTEXT_WINDOW) : at],
+                "after": pages[i][at : at + O.CONTEXT_WINDOW],
                 "paddle_dropped": "",
             },
         )

@@ -180,6 +180,26 @@ def test_the_judge_brief_shows_before_removed_inserted_after():
         assert part in brief
 
 
+def test_figure_markup_does_not_crowd_the_next_paragraph_out_of_the_judges_view():
+    # jrs.1901: a caption, an image tag and blank lines took the whole raw AFTER window, and the judge
+    # ruled the paragraph after the figure missing.
+    figure = (
+        "\n\n\n\n"
+        + '<div style="text-align: center;">Figure 5. Spectra recorded.</div>\n\n\n'
+        + '<div style="text-align: center;"><img src="../figures/k/fig_07.png" alt="Image" width="40%" /></div>'
+        + "\n" * 40
+    )
+    after = (
+        figure + "Two types of spectra (Fig. 6) were recorded. " + "More prose. " * 80
+    )
+    s = O.Splice(True, page="x", inserted="real text", mode="prose",
+                 meta={"before": "older prose. " * 200, "after": after, "paddle_dropped": ""})  # fmt: skip
+    brief = O.repair_brief([s])
+    assert "Two types of spectra (Fig. 6)" in brief
+    # Still bounded: the window counts text, so long prose is clipped on both sides.
+    assert brief.count("More prose.") < 40 and brief.count("older prose.") < 40
+
+
 def test_judgements_must_cover_every_place():
     ok = json.dumps(
         {

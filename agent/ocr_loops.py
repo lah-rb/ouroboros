@@ -151,6 +151,12 @@ _LEADING_CLOSERS = re.compile(
 ANCHOR = 4  # tokens that must match exactly on each side of the marker
 #: The longest paddle passage a splice may remove without a shared block after it: what the judge sees whole.
 TAIL_REVIEWABLE = 1500
+#: The raw text kept on each side of a place for the judge (`repair_brief` shows the nearest CONTEXT_CHARS
+#: of it that is text). Raw characters undercounted it: a figure's caption, image tag and blank lines took
+#: the whole 600-character AFTER window, and the judge ruled the next paragraph "missing" (jrs.1901,
+#: 2026-10-16).
+CONTEXT_WINDOW = 2400
+CONTEXT_CHARS = 400
 #: Page FURNITURE in a backup read (2026-10-16: 21 of the judge's 90 rejections were a running footer or
 #: header spliced into the text -- "Atmos. Chem. Phys., 24, 6883-6910, 2024", "FACULTAD DE CIENCIAS EXACTAS |
 #: UNLP", a roman page number). OvisOCR2 reads it, paddle's layout stage drops it, and in every case it sat in
@@ -311,7 +317,7 @@ def _splice_table(page: str, span: tuple[int, int], m: re.Match, backup: str) ->
         return Splice(False, why="the backup's table loops too")
     return Splice(True, page=page[:ts] + best + page[te:], inserted=best, mode="table",
                   meta={"table_match": how, "table_overlap": round(best_score, 3), "seg_at": ts,
-                        "before": page[max(0, ts - 600):ts], "after": page[te:te + 600]})  # fmt: skip
+                        "before": page[max(0, ts - CONTEXT_WINDOW):ts], "after": page[te:te + CONTEXT_WINDOW]})  # fmt: skip
 
 
 def _anchors(words: list[str]) -> bool:
@@ -428,7 +434,7 @@ def splice(page: str, backup: str, furniture: frozenset[str] = frozenset()) -> S
     return Splice(True, page=head + joiner_l + seg + joiner_r + tail, inserted=seg, mode="prose",
                   meta={"anchored_before": lb is not None, "anchored_after": fa is not None,
                         "seg_at": len(head) + len(joiner_l),  # where `inserted` starts in `page`
-                        "paddle_dropped": dropped, "before": head[-600:], "after": tail[:600]})  # fmt: skip
+                        "paddle_dropped": dropped, "before": head[-CONTEXT_WINDOW:], "after": tail[:CONTEXT_WINDOW]})  # fmt: skip
 
 
 def repair_page(
@@ -474,7 +480,25 @@ Do not transcribe the page. Answer with ONLY this JSON:
 """
 
 
-def repair_brief(splices: list[Splice], context_chars: int = 400) -> str:
+def _context(text: str, chars: int, *, tail: bool) -> str:
+    """The lines of `text` nearest the place (its end when `tail`) holding `chars` characters of text:
+    tags and blank space do not count, so markup cannot crowd the next paragraph out of view.
+    """
+    lines = text.split("\n")
+    out, have = [], 0
+    for line in reversed(lines) if tail else lines:
+        room = chars - have
+        if room <= 0:
+            break
+        weight = len(_TAG.sub("", line).strip())
+        if weight > room:
+            line, weight = (line[-room:] if tail else line[:room]), room
+        out.append(line)
+        have += weight
+    return "\n".join(reversed(out) if tail else out)
+
+
+def repair_brief(splices: list[Splice], context_chars: int = CONTEXT_CHARS) -> str:
     """repair.md for the judge: each place's BEFORE / INSERTED / AFTER (tags kept: tables matter)."""
     out = []
     for n, s in enumerate(splices, 1):
@@ -482,10 +506,10 @@ def repair_brief(splices: list[Splice], context_chars: int = 400) -> str:
             "(the first pass's whole table)" if s.mode == "table" else ""
         )
         img = f"page_{s.meta['page']}.png, " if s.meta.get("page") else ""
-        out.append(f"## Place {n} ({img}{s.mode})\n\nBEFORE:\n```\n{s.meta.get('before', '')[-context_chars:]}\n```\n\n"
+        out.append(f"## Place {n} ({img}{s.mode})\n\nBEFORE:\n```\n{_context(s.meta.get('before', ''), context_chars, tail=True)}\n```\n\n"
                    f"REMOVED:\n```\n{removed or '(nothing but the loop marker)'}\n```\n\n"
                    f"INSERTED:\n```\n{s.inserted or '(nothing)'}\n```\n\nAFTER:\n```\n"
-                   f"{s.meta.get('after', '')[:context_chars]}\n```\n")  # fmt: skip
+                   f"{_context(s.meta.get('after', ''), context_chars, tail=False)}\n```\n")  # fmt: skip
     return "\n".join(out)
 
 

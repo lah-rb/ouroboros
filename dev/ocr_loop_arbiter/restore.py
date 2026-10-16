@@ -261,8 +261,8 @@ async def restore(fx, key: str, rec: dict, apply: bool) -> dict:
                 mode="table" if i in tables else "prose",
                 meta={
                     "page": i + 1,
-                    "before": new[max(0, pre - 600) : pre],
-                    "after": new[len(new) - suf : len(new) - suf + 600],
+                    "before": new[max(0, pre - O.CONTEXT_WINDOW) : pre],
+                    "after": new[len(new) - suf : len(new) - suf + O.CONTEXT_WINDOW],
                     "paddle_dropped": old[pre : len(old) - suf][:1500],
                 },
             )
