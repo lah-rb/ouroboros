@@ -49,10 +49,13 @@ For EACH place write exactly what the page shows between BEFORE and AFTER, as ma
   - "table": when the marker sits inside a table (CURRENT TABLE is shown), the whole table as the page
     shows it, as HTML (<table><tr><td>...);
   - "nothing": the page shows nothing lost there (the loop was junk after a correct read): text "".
+The OCR kept the loop's FIRST repeat just before the marker, and may have invented text around it: if the
+end of BEFORE or the start of AFTER is not on the page, give it exactly in "trim_before" / "trim_after"
+(copied character for character from BEFORE's end / AFTER's start; "" when there is none) and it is removed.
 If you cannot read the place confidently from the image, set "confident": false and leave text "".
 
 Answer with ONLY this JSON:
-{"places": [{"place": 1, "kind": "prose|table|nothing", "text": "...", "confident": true, "note": "<= 25 words"}]}
+{"places": [{"place": 1, "kind": "prose|table|nothing", "text": "...", "trim_before": "", "trim_after": "", "confident": true, "note": "<= 25 words"}]}
 """
 
 
@@ -198,6 +201,12 @@ async def restore(fx, key: str, rec: dict, apply: bool) -> dict:
             else (p["start"], p["end"])
         )
         pg = new_pages[p["page_index"]]
+        # junk the loop left at BEFORE's end / AFTER's start: removed only on an exact match there
+        tb, ta = str(r.get("trim_before") or ""), str(r.get("trim_after") or "")
+        if tb and pg[:a].rstrip().endswith(tb.strip()):
+            a = pg[:a].rstrip().rfind(tb.strip())
+        if ta and pg[b:].lstrip().startswith(ta.strip()):
+            b = b + (len(pg[b:]) - len(pg[b:].lstrip())) + len(ta.strip())
         new_pages[p["page_index"]] = (
             pg[:a]
             + (
@@ -215,8 +224,10 @@ async def restore(fx, key: str, rec: dict, apply: bool) -> dict:
                 mode="table" if r.get("kind") == "table" else "prose",
                 meta={
                     "page": p["page_index"] + 1,
-                    "before": p["before"],
-                    "after": p["after"],
+                    "before": pg[
+                        max(0, a - 600) : a
+                    ],  # as trimmed: what the judge must see
+                    "after": pg[b : b + 600],
                     "paddle_dropped": p["current"]
                     or pages[p["page_index"]][p["start"] : p["end"]],
                 },
