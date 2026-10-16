@@ -1226,6 +1226,8 @@ def _curation_pending(record: dict) -> bool:
         and not record.get("translated")
     ):
         return False  # tagged to translate first: its review reads the English
+    if not review and ocr_loops.patch_before_review(record):
+        return False  # its English is patched first, for the same reason
     if not _figtext_ready(record):
         # Figures unread: only an UNREVIEWED figure-heavy paper is owed work
         # here (its text-first review); once accepted it waits for its

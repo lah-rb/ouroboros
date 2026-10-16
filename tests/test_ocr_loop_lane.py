@@ -256,3 +256,21 @@ def test_the_patch_of_repaired_english_repacks_an_english_pack(tmp_path):
         _book_pack_state_after_translation(_fx(ws), rec, "translated", "", repack=True)
     )
     assert _rec(ws)["pack_status"] == "needs_repack"
+
+
+def test_a_re_armed_translated_paper_is_patched_before_its_review():
+    """Its review reads the English: the patch of the repaired chunks goes first."""
+    from agent.actions.curation_actions import _curation_pending
+    from agent.actions.translation_actions import _retranslation_pending
+
+    rec = {"paper_key": "k", "md_path": "databank/markdown/k.md", "extraction_status": "extracted",
+           "translated": True, "md_en_path": "databank/markdown/k.en.md", "figtext_status": "figtext_done",
+           "table_triage_status": "done", "ocr_loops": {"status": "released"}}  # fmt: skip
+    owed = {**rec, "retranslate": True}
+    assert _retranslation_pending(owed) and not _curation_pending(owed)
+    assert _curation_pending(
+        {**rec, "retranslate": False}
+    ), "patched: the review is owed"
+    assert not _retranslation_pending(
+        {**owed, "review_status": "denied"}
+    ), "a denial owes no patch"

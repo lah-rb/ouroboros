@@ -72,6 +72,18 @@ def repack_after_patch(record: dict) -> bool:
     return st.get("status") == "released" and bool(st.get("repack_after_patch"))
 
 
+def patch_before_review(record: dict) -> bool:
+    """An UNREVIEWED translated paper owed a translation patch -- a released denial re-armed for review.
+    Its review reads the English, so the patch of the repaired chunks goes first (the curate stage waits,
+    the translate drain patches it before any acceptance; cf. translate_before_review).
+    """
+    return (
+        bool(record.get("retranslate"))
+        and bool(record.get("translated"))
+        and not record.get("review_status")
+    )
+
+
 def marker_pages(md: str) -> list[int]:
     """0-based page indices (PAGE_SEP pages) that carry a marker."""
     return [i for i, pg in enumerate(md.split(PAGE_SEP)) if MARKER_RE.search(pg)]

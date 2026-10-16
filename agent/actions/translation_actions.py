@@ -738,7 +738,10 @@ def _retranslation_pending(record: dict) -> bool:
         bool(record.get("retranslate"))
         and bool(record.get("translated"))
         and bool(record.get("md_path"))
-        and record.get("review_status") == "accepted"
+        and (
+            record.get("review_status") == "accepted"
+            or ocr_loops.patch_before_review(record)  # a re-armed review reads it
+        )
         and not record.get("duplicate_of")  # its twin carries the paper
         and not ocr_loops.held(record)  # waits for its OCR-loop repair
     )
