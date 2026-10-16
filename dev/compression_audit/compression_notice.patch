@@ -1,0 +1,191 @@
+diff --git a/agent/actions/curation_actions.py b/agent/actions/curation_actions.py
+index 243612ad..8bf86495 100644
+--- a/agent/actions/curation_actions.py
++++ b/agent/actions/curation_actions.py
+@@ -5013,7 +5013,11 @@ async def _build_doc_for(
+     Figtext is never compressed — the <img> anchors survive every rung,
+     so grounding and figure claims work unchanged.
+     """
+-    from agent.actions.doc_compression import LADDER, compress_rung
++    from agent.actions.doc_compression import (
++        LADDER,
++        compress_rung,
++        compression_notice,
++    )
+ 
+     # Prefer the gated English translation when the translation drain has
+     # produced one (translation preserves numbers and <img> paths verbatim,
+@@ -5041,7 +5045,8 @@ async def _build_doc_for(
+         # blocks every lane on the one loop (and the monitor's stale-decode
+         # recovery would read the stall as a server wedge).
+         compressed = await loop.run_in_executor(None, compress_rung, md, rung)
+-        doc = build_curator_doc(compressed, figtext)
++        # The notice rides in the fit check: it is part of what the reviewer is sent.
++        doc = compression_notice(rung) + build_curator_doc(compressed, figtext)
+         if await _rung_fits(effects, doc, budget_chars):
+             _DOC_FORMS[paper_key] = rung
+             return doc
+diff --git a/agent/actions/doc_compression.py b/agent/actions/doc_compression.py
+index ba6ea4b1..3ed5ded1 100644
+--- a/agent/actions/doc_compression.py
++++ b/agent/actions/doc_compression.py
+@@ -175,6 +175,100 @@ def speedread(md: str, gentle: bool) -> str:
+     return "\n\n".join(out)
+ 
+ 
++#: What each rung did, in the reader's terms -- the body of the notice below. Every
++#: form named here is one the 2026-10-15 audit (10 compressed extraction_damage
++#: denials read against their PDFs by an Opus agent; 6 of the 7 wrong denials came
++#: from compression) found the reviewer citing as damage.
++_NOTICE_TABLES = (
++    "- TABLES were converted from HTML to plain pipe rows, and MERGED CELLS WERE "
++    "FLATTENED. A header that spanned several columns is now one cell, so a header row "
++    "may hold fewer cells than the rows under it; a cell that spanned several rows now "
++    "sits in the first of them only, so the rows after it are one cell short and their "
++    "values sit one column LEFT of their true header. Both are OUR conversion, not a "
++    "broken table: read such a row against the row above it."
++)
++_NOTICE_CUTS = {
++    "gentle": (
++        "- PARAGRAPHS: middle sentences of long paragraphs were REMOVED (each keeps its "
++        "first two and last two sentences, figure captions included); every cut is "
++        'marked " […] ". Our sentence splitter also cuts after "et al.", "Fig." or '
++        '"e.g.", so a fragment such as "[…] ; Marsh)" or "Fig. […]" right after '
++        "a marker is OUR cut, not garbled text. A sentence that stops at the marker, or a "
++        "paragraph that jumps topic there, is OUR cut, not truncation.\n"
++        "- RUNS OF SHORT BLOCKS were cut to their first and last three, marked "
++        '"[… N similar short entries elided …]". Not only reference lists: equation '
++        "blocks, figure captions, page breaks and prose that the extraction set one "
++        'printed line per paragraph. A line that ends mid-word ("octa-") right before '
++        "that marker, a missing equation, a numbered list that skips items, or a "
++        "reference list that stops short is OUR cut."
++    ),
++    "full": (
++        "- PARAGRAPHS: only the FIRST and LAST sentence of long paragraphs were kept "
++        '(figure captions included); every cut is marked " […] ". Our sentence splitter '
++        'also cuts after "et al.", "Fig." or "e.g.", so a fragment such as "[…] ; '
++        'Marsh)" or "Fig. […]" right after a marker is OUR cut, not garbled text. A '
++        "sentence that stops at the marker, or a paragraph that jumps topic there, is OUR "
++        "cut, not truncation.\n"
++        "- RUNS OF SHORT BLOCKS were cut to their first and last two, marked "
++        '"[… N similar short entries elided …]". Not only reference lists: equation '
++        "blocks, figure captions, page breaks and prose that the extraction set one "
++        "printed line per paragraph. A line that ends mid-word right before that marker, "
++        "a missing equation, a numbered list that skips items, or a reference list that "
++        "stops short is OUR cut.\n"
++        "- LONG BLOCKS WITHOUT SENTENCES (contents pages, data columns) keep their first "
++        'and last two lines, marked "[… N lines elided …]".'
++    ),
++}
++#: Markers other pipeline steps write, raw or compressed: deliberate, never damage --
++#: except the one that says content was not read.
++_NOTICE_MARKERS = (
++    '- OTHER PIPELINE MARKERS are deliberate too: "[Section omitted from this corpus '
++    'copy: …]", "[References omitted from this corpus copy]", "[figure removed by '
++    'extraction filter]". The ONE marker that does report real damage is "[degenerate '
++    'OCR run collapsed: … content at this location was not read]".'
++)
++
++
++def compression_notice(rung: str) -> str:
++    """The banner a COMPRESSED review document opens with ("" for raw).
++
++    WHY (operator, 2026-10-15). Nothing told the reviewer a document was
++    compressed, and its own rubric names "passages truncated" and "tables
++    broken apart" as extraction damage -- exactly what a squeeze and a span-
++    flattened table look like. Measured over the accepted/denied corpus:
++    extraction_damage denials ran 2.0% on raw review copies and 5.8% / 6.6%
++    on gentle / full copies of the same size band.
++
++    NO DIGITS, on purpose: the legacy in-session pack grounds packed numbers
++    against this same document, and a notice must never ground a value.
++    """
++    if rung not in ("tables", "gentle", "full"):
++        return ""
++    title = {
++        "tables": "TABLE CONVERSION",
++        "gentle": "GENTLE COMPRESSION",
++        "full": "FULL COMPRESSION",
++    }
++    parts = [_NOTICE_TABLES, *([_NOTICE_CUTS[rung]] if rung in _NOTICE_CUTS else [])]
++    shortened = (
++        "THIS DOCUMENT WAS SHORTENED BY THE PIPELINE TO FIT YOUR CONTEXT."
++        if rung != "tables"
++        else "THIS DOCUMENT'S TABLES WERE REFORMATTED BY THE PIPELINE TO FIT YOUR CONTEXT."
++    )
++    return (
++        f"=== {title[rung]} APPLIED ===\n"
++        f"{shortened} WHAT FOLLOWS IN THIS NOTICE IS OUR DOING, NOT THE EXTRACTION'S.\n"
++        + "\n".join([*parts, _NOTICE_MARKERS])
++        + "\n- NOTHING WAS REWRITTEN: every word, number and figure reading you DO see is "
++        "exactly as extracted; what is missing at a marker was removed by us, on purpose.\n"
++        "JUDGE EXTRACTION DAMAGE ONLY ON TEXT THE CUTS DID NOT TOUCH: garbled or invented "
++        "words inside a sentence, columns interleaved mid-sentence, the same phrase "
++        "repeated over and over, table cells holding nonsense. Never deny a document for "
++        "anything this notice describes.\n"
++        "=== END OF NOTICE — THE DOCUMENT FOLLOWS ===\n\n"
++    )
++
++
+ def compress_rung(md: str, rung: str) -> str:
+     """The markdown at one named rung of the ladder."""
+     if rung == "raw":
+diff --git a/tests/test_doc_compression.py b/tests/test_doc_compression.py
+index c01bf18e..04d5b72d 100644
+--- a/tests/test_doc_compression.py
++++ b/tests/test_doc_compression.py
+@@ -5,6 +5,7 @@ import pytest
+ from agent.actions.doc_compression import (
+     LADDER,
+     compress_rung,
++    compression_notice,
+     fig_tag_count,
+     html_tables_to_pipes,
+     speedread,
+@@ -109,21 +110,45 @@ async def test_build_doc_for_compresses_only_past_budget(tmp_path):
+                 return _FC(None)
+             if path.endswith(f"{ca.FIGTEXT_DIR}/k.json"):
+                 return _FC(None)
+-            return _FC(_DOC)
++            # paper-sized: the compression notice (~1.3k chars) must be small
++            # beside what a rung saves, as it is on real documents
++            return _FC(_DOC * 6)
+ 
+     fx = _Fx()
+     raw = await ca._build_doc_for(fx, "k", budget_chars=10**9)
+     assert ca._DOC_FORMS["k"] == "raw"
+     assert _PROSE in raw
++    assert "COMPRESSION APPLIED" not in raw and "TABLE CONVERSION" not in raw
+     # The fit boundary is in EFFECTIVE chars (script-aware tokens x 3.3),
+     # which for Latin text sits a rounding hair below len(raw).
+     small = await ca._build_doc_for(fx, "k", budget_chars=ca._effective_chars(raw) - 1)
+     assert ca._DOC_FORMS["k"] in ("tables", "gentle", "full")
+     assert len(small) < len(raw)
+     assert fig_tag_count(small) == fig_tag_count(raw)
++    # a compressed document says so before anything else (operator 2026-10-15)
++    assert small.startswith(compression_notice(ca._DOC_FORMS["k"]))
+     ca._DOC_FORMS.pop("k", None)
+ 
+ 
++def test_compression_notice_names_each_rungs_cuts_and_holds_no_digit():
++    import re
++
++    assert compression_notice("raw") == "" and compression_notice("full-over") == ""
++    tables, gentle, full = (compression_notice(r) for r in ("tables", "gentle", "full"))
++    assert tables.startswith("=== TABLE CONVERSION APPLIED ===") and "[…]" not in tables
++    assert gentle.startswith("=== GENTLE COMPRESSION APPLIED ===")
++    assert '" […] "' in gentle and "similar short entries elided" in gentle
++    assert "lines elided" in full and "lines elided" not in gentle
++    # the legacy in-session pack grounds numbers against this document
++    assert not any(re.search(r"\d", n) for n in (tables, gentle, full))
++    # every marker a rung can write is explained by that rung's notice
++    for rung, notice in (("gentle", gentle), ("full", full)):
++        out = compress_rung(_DOC, rung)
++        for marker in ("similar short entries elided", "lines elided", " […] "):
++            if marker in out:
++                assert marker.strip() in notice, (rung, marker)
++
++
+ def test_figure_tags_inside_table_cells_survive_conversion():
+     # Corpus-found (2026-08-23): 57 pending docs anchor figures inside
+     # HTML table cells; the cell cleaner must strip styling, not anchors.
