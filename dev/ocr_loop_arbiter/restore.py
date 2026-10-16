@@ -88,16 +88,41 @@ def _places(
     return out
 
 
-def _brief(places: list[dict]) -> str:
+def _prior_notes(st: dict) -> dict[int, list[str]]:
+    """{1-based page: the judge's earlier objections there} -- from the lane's splice and from a previous
+    restoration, so a second pass addresses exactly what was found missing."""
+    notes: dict[int, list[str]] = {}
+    for x in list(st.get("repairs") or []) + list(
+        (st.get("restore_attempt") or {}).get("judge") or []
+    ):
+        if (
+            x.get("verdict") not in (None, "complete")
+            and x.get("note")
+            and x.get("page")
+        ):
+            notes.setdefault(int(x["page"]), []).append(str(x["note"]))
+    return notes
+
+
+def _brief(places: list[dict], prior: dict[int, list[str]] | None = None) -> str:
     out = []
     for n, p in enumerate(places, 1):
+        said = (prior or {}).get(p["page_index"] + 1) or []
+        if said:
+            out_prior = (
+                "A REVIEWER REJECTED AN EARLIER REPAIR HERE, saying:\n"
+                + "\n".join(f"- {s}" for s in said)
+                + "\n\n"
+            )
+        else:
+            out_prior = ""
         cur = (
             f"CURRENT TABLE (the marker is inside it):\n```html\n{p['current']}\n```\n\n"
             if p["current"]
             else ""
         )
         out.append(
-            f"## Place {n} (page_{p['page_index'] + 1}.png)\n\nBEFORE:\n```\n{p['before']}\n```\n\n{cur}"
+            f"## Place {n} (page_{p['page_index'] + 1}.png)\n\n{out_prior}BEFORE:\n```\n{p['before']}\n```\n\n{cur}"
             f"AFTER:\n```\n{p['after']}\n```\n\nHINT (second OCR read of the page; may be wrong):\n```\n"
             f"{p['hint'][:12000]}\n```\n"
         )
@@ -147,7 +172,7 @@ async def restore(fx, key: str, rec: dict, apply: bool) -> dict:
         if (judged / f"backup_{i + 1}.md").is_file()
     }
     places = _places(pages, marked, reads, where)
-    (stage / "places.md").write_text(_brief(places), encoding="utf-8")
+    (stage / "places.md").write_text(_brief(places, _prior_notes(st)), encoding="utf-8")
     (stage / "BRIEF.md").write_text(BRIEF, encoding="utf-8")
     esc = await escalate_agent(
         fx,
@@ -190,7 +215,7 @@ async def restore(fx, key: str, rec: dict, apply: bool) -> dict:
                 "key": key,
                 "skip": f"page {p['page_index'] + 1}: a table place came back without a table",
             }
-        if text and O.L.find_loops(text):
+        if text and O.word_loops(text):
             return {
                 "key": key,
                 "skip": f"page {p['page_index'] + 1}: the restored text loops",

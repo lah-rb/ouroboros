@@ -266,3 +266,15 @@ def test_identical_pages_are_no_loop_page_by_page():
     assert O.L.find_loops(md), "over the joined text the pages read as one loop"
     per_page = O.PAGE_SEP.join(O.L.collapse_loops(p)[0] for p in md.split(O.PAGE_SEP))
     assert per_page == md and per_page.count(O.PAGE_SEP) == 7
+
+
+def test_banners_and_repeated_values_are_content_not_loops():
+    """A MATLAB listing's %%%% banners, a data file's ++++ rule and dot elisions, a table's repeated 0.000:
+    the splice once refused backup reads that carried them as 'the backup loops at the same place'.
+    """
+    banner = "%" * 60 + "\n" + "% function laseranalysis(rock_data)\n" + "%" * 60
+    assert O.L.find_loops(banner) and not O.word_loops(banner)
+    values = "<table>" + "<tr><td>U</td><td>0.000</td></tr>" * 30 + "</table>"
+    assert not O.word_loops(values)
+    looping = "the same words again " * 40
+    assert O.word_loops(looping), "a loop of words is still a loop"

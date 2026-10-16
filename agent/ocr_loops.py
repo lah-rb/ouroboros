@@ -242,6 +242,18 @@ def _drop_furniture(seg: str, backup: str, furniture: frozenset[str]) -> str:
     return "\n".join(keep)
 
 
+def word_loops(text: str) -> list[dict]:
+    """The loops in `text` whose repeated unit carries WORDS (tags aside). A run of symbols or numbers is
+    content often enough to leave to the judge: a code listing's %%%% comment banners, a data file's
+    ++++ separator and dot elisions, a table's repeated 0.000 values (2026-10-16: two restorations and
+    several backup reads refused as "looping" on exactly these)."""
+    return [
+        s
+        for s in L.find_loops(text)
+        if re.search(r"[^\W\d_]{2,}", _TAG.sub(" ", s["unit"]))
+    ]
+
+
 def _tokens(text: str) -> list[tuple[str, int, int]]:
     """(normalized token, start, end) over the text with tags blanked (offsets stay the text's)."""
     blanked = _TAG.sub(lambda m: " " * len(m.group()), text)
@@ -295,7 +307,7 @@ def _splice_table(page: str, span: tuple[int, int], m: re.Match, backup: str) ->
             False,
             why=f"no backup table matches the marked one (best overlap {best_score:.2f})",
         )
-    if L.find_loops(best):
+    if word_loops(best):
         return Splice(False, why="the backup's table loops too")
     return Splice(True, page=page[:ts] + best + page[te:], inserted=best, mode="table",
                   meta={"table_match": how, "table_overlap": round(best_score, 3), "seg_at": ts,
@@ -403,7 +415,7 @@ def splice(page: str, backup: str, furniture: frozenset[str] = frozenset()) -> S
     if page[:cut_before].count("<table") == page[:cut_before].count("</table>"):
         seg = _LEADING_CLOSERS.sub("", seg)
     seg = seg.strip()
-    if seg and L.find_loops(seg):
+    if seg and word_loops(seg):
         return Splice(False, why="the backup loops at the same place")
     head, tail = page[:cut_before], page[cut_after:]
     joiner_l = "" if not seg or head.endswith(("\n", " ")) else " "

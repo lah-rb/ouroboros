@@ -67,6 +67,7 @@ sys.path.insert(
     0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 )
 from agent.language import foreign_blocks, non_english_reason  # noqa: E402
+from agent.ocr_loops import HELD_STATES, MARKER_RE  # noqa: E402
 from figtext_inline import InlineStats, inline_figtext, read_sidecar
 
 CORPUS = os.path.expanduser("~/corpora/ouroboros-spectra")
@@ -238,6 +239,8 @@ def render_papers(
         "non_english": 0,
         "excluded_keys": [],
         "docs_trimmed": 0,
+        "ocr_loop_held": 0,
+        "ocr_markers_stripped": 0,
         "gap_chars_cut": 0,
         "foreign_chars_cut": 0,
         "figtext": InlineStats().__dict__.copy(),
@@ -250,6 +253,12 @@ def render_papers(
             continue
         if rec.get("duplicate_of"):  # the same work under a second identity:
             continue  # its twin is in the corpus (2026-10-09)
+        # HELD FOR ITS OCR LOOPS (agent/ocr_loops.py): out of the corpus until repaired or ruled
+        # unrepairable (operator, 2026-10-16) -- its text still carries what the loop lost.
+        if (rec.get("ocr_loops") or {}).get("status") in HELD_STATES:
+            stats["ocr_loop_held"] += 1
+            stats["excluded_keys"].append(key)
+            continue
         path = rec.get("md_en_path") or rec.get("md_path") or ""
         if not path:
             continue
@@ -264,6 +273,9 @@ def render_papers(
         if rec.get("md_en_path") and fp.endswith(".en.md"):
             stats["en_md"] += 1
         text = open(fp, errors="ignore").read()
+        # a loop region no repair could restore: the marker is never trained on (operator, 2026-10-16)
+        text, n_markers = MARKER_RE.subn("", text)
+        stats["ocr_markers_stripped"] += n_markers
         if not text.strip():
             continue
         # ENGLISH ONLY (operator ruling 2026-09-06 for packs; this builder
@@ -351,14 +363,24 @@ def render_papers(
     return out, stats
 
 
-def render_packs(corpus: str | None = None, closed: bool = False) -> list[dict]:
+def held_keys(db: dict[str, dict]) -> frozenset[str]:
+    """Papers held for their OCR loops: out of the corpus, packs included."""
+    return frozenset(k for k, r in db.items() if (r.get("ocr_loops") or {}).get("status") in HELD_STATES)
+
+
+def render_packs(
+    corpus: str | None = None, closed: bool = False, skip: frozenset[str] = frozenset()
+) -> list[dict]:
     """Pack prose splits WITH its paper (§19: 12 of 13 val papers had their
     pack in train, so the paper val loss read the pack's paraphrase).
-    `closed=True` renders the closed shelf's packs at `corpus`."""
+    `closed=True` renders the closed shelf's packs at `corpus`; `skip`: keys
+    whose paper is held out (held_keys)."""
     out = []
     dataset_dir = os.path.join(corpus, "databank", "dataset") if corpus else None
     for r in emit.paper_records(set(), dataset_dir=dataset_dir):
         key = (r.get("provenance") or {}).get("paper_key", "")
+        if key in skip:
+            continue
         out.append(
             record(
                 f"closed-pack:{key}" if closed else f"pack:{key}",
@@ -584,11 +606,12 @@ def main() -> int:
         manifest["papers"] = pstats
         print(
             f"[{time.time()-t0:5.0f}s] papers: {len(papers)} docs (en {pstats['en_md']}, figtext inlined {pstats['figtext']['inlined']}, junk {pstats['figtext']['junk']}, echo {pstats['figtext']['echo_stripped']}, capped {pstats['figtext']['capped']}); "
-            f"English gate: held {pstats['held_untranslated']}, foreign {pstats['foreign_doc']}, non-English {pstats['non_english']}, trimmed {pstats['docs_trimmed']} ({(pstats['gap_chars_cut'] + pstats['foreign_chars_cut']) / 1e6:.2f} MB cut)",
+            f"English gate: held {pstats['held_untranslated']}, foreign {pstats['foreign_doc']}, non-English {pstats['non_english']}, trimmed {pstats['docs_trimmed']} ({(pstats['gap_chars_cut'] + pstats['foreign_chars_cut']) / 1e6:.2f} MB cut); "
+            f"OCR loops: held out {pstats['ocr_loop_held']}, markers stripped {pstats['ocr_markers_stripped']}",
             flush=True,
         )
         if "packs" not in args.skip:
-            packs = render_packs()
+            packs = render_packs(skip=held_keys(db))
             write(packs, "packs")
             print(f"[{time.time()-t0:5.0f}s] packs: {len(packs)}", flush=True)
         if closed_root:
@@ -597,7 +620,7 @@ def main() -> int:
                 cdb, cap_ratio=args.cap_ratio, corpus=closed_root, closed=True
             )
             write(cpapers, "closed_binder")
-            cpacks = render_packs(closed_root, closed=True)
+            cpacks = render_packs(closed_root, closed=True, skip=held_keys(cdb))
             write(cpacks, "closed_packs")
             manifest["closed_root"] = closed_root
             manifest["closed_papers"] = cstats
