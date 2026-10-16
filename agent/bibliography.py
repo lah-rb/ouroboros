@@ -23,6 +23,7 @@ import re
 BIBLIOGRAPHY_HEADING = re.compile(
     r"^[ \t]*#{1,6}[ \t]*(?:[\dIVX]+[.)]?[ \t]*)?(?:\*\*)?[ \t]*(?:"
     r"references?(?:[ \t]+and[ \t]+notes|[ \t]+cited)?|notes[ \t]+and[ \t]+references"
+    r"|bibliographic(?:al)?[ \t]+references"
     r"|bibliography|bibliographie|literature[ \t]+cited|works[ \t]+cited|cited[ \t]+literature"
     r"|refer[êe]ncias(?:[ \t]+bibliogr[áa]ficas)?|referencias(?:[ \t]+bibliogr[áa]ficas)?"
     r"|r[ée]f[ée]rences(?:[ \t]+bibliographiques)?|bibliograf[íi]a|literatur(?:verzeichnis)?"
@@ -36,21 +37,61 @@ BIBLIOGRAPHY_HEADING = re.compile(
 
 _HEADING = re.compile(r"^[ \t]*(#{1,6})[ \t]+\S", re.MULTILINE)
 
+#: A reference ENTRY that the OCR promoted to a heading ("### 1 R. Schlögel",
+#: "#### S.A. Predoi et al", "### Ayres, L.D", "#### http://..."): a citation
+#: number, then initials and a surname or a surname and initials, "et al." or a
+#: link. Such a heading continues the list it sits in.
+_ENTRY_HEADING = re.compile(
+    r"^[ \t]*#{1,6}[ \t]*(?:\*\*)?[ \t]*(?:"
+    r"(?:\[\d{1,4}\]|\(\d{1,4}\)|\d{1,4}[.)]?[ \t]+)?(?:[A-Z]\.[ \t-]*){1,3}[A-Z][\w'’-]+"
+    r"[ \t]*(?:,|\(|$|(?:and|und|y|et|&)[ \t]+[A-Z]\.)"
+    r"|(?:\[\d{1,4}\]|\(\d{1,4}\)|\d{1,4}[.)])?[ \t]*[A-Z][\w'’-]+,[ \t]*(?:[A-Z]\.[ \t-]*){1,3}"
+    r")|\bet[ \t]+al\b|https?://|doi\.org/|\b10\.\d{4,9}/",
+    re.MULTILINE,
+)
+
+
+def _line(md: str, at: int) -> str:
+    end = md.find("\n", at)
+    return md[at : end if end >= 0 else len(md)]
+
 
 def bibliography_spans(md: str) -> list[tuple[int, int]]:
     """Every reference-list SECTION: from its heading to the next heading of
-    the same or a higher level (or the end).
+    the same or a higher level, or to the next LOWER-level heading that is not
+    itself part of the list (or the end).
 
     Not "everything after the first heading": a report's annexes and a
     thesis's later chapters follow their reference lists, and cutting there
     blinded the translation gate to data lost in an annex (SPECTRHABENT,
-    2026-10-03: a quarter of its data numbers lost, scored 0.997)."""
+    2026-10-03: a quarter of its data numbers lost, scored 0.997).
+
+    Nor "to the next heading of the same level" alone (2026-10-15): the OCR's
+    heading levels are not a hierarchy, so an annex under "### ANNEXE 1", or a
+    thesis's next chapter whose top heading a chapter cut replaced by a marker,
+    sat INSIDE the "## References" span -- 262 corpus spans held a lower-level
+    heading, 237 of them content (appendices, "4.0 RESULTS AND DISCUSSION"),
+    ~6.9 M chars that the chapter cut DELETED as references (a CIGSn thesis lost
+    its Chapter 4 results), the translation treated as reference chunks and the
+    gates never measured. A lower-level heading now ends the list unless it is
+    a bibliography heading or a reference entry promoted to one
+    (`_ENTRY_HEADING`). Spans only ever shrank under the change."""
     md = md or ""
     heads = [(m.start(), len(m.group(1))) for m in _HEADING.finditer(md)]
     spans = []
     for m in BIBLIOGRAPHY_HEADING.finditer(md):
         level = len(re.match(r"[ \t]*(#{1,6})", m.group(0)).group(1))
-        end = next((at for at, lv in heads if at > m.start() and lv <= level), len(md))
+        end = len(md)
+        for at, lv in heads:
+            if at <= m.start():
+                continue
+            if lv <= level:
+                end = at
+                break
+            line = _line(md, at)
+            if not (BIBLIOGRAPHY_HEADING.match(line) or _ENTRY_HEADING.search(line)):
+                end = at
+                break
         spans.append((m.start(), end))
     return spans
 

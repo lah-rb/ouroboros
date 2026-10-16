@@ -162,18 +162,51 @@ def write_units(md: str, out_tsv: Path, gran: dict | None = None) -> list[dict]:
     return units
 
 
+REFERENCES_MARKER = "\n\n[References omitted from this corpus copy]\n\n"
+
+
+def strip_references(text: str) -> tuple[str, int, int]:
+    """(text, chars removed, sections) with every reference-list section of ONE
+    kept unit replaced by one marker line (agent/bibliography.py's spans, nested
+    ones merged)."""
+    from agent.bibliography import bibliography_spans
+
+    merged: list[list[int]] = []
+    for a, b in sorted(bibliography_spans(text)):
+        if merged and a <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    if not merged:
+        return text, 0, 0
+    parts, pos = [], 0
+    for a, b in merged:
+        parts += [text[pos:a], REFERENCES_MARKER]
+        pos = b
+    parts.append(text[pos:])
+    return "".join(parts), sum(b - a for a, b in merged), len(merged)
+
+
 def reduce(
     md: str,
     units: list[dict],
     keep: set[int],
     key: str,
     dataset: frozenset = frozenset(),
+    references: bool = False,
 ) -> tuple[str, dict]:
     """The reduced markdown and its provenance record. Units in `dataset` leave
     the text like cut ones, under their own marker: their content goes to the
-    dataset staging (apply_plan), not away."""
+    dataset staging (apply_plan), not away.
+
+    `references`: strip each KEPT UNIT's reference lists, unit by unit
+    (2026-10-15). Stripped from the joined text, a "## References" span ran past
+    the marker of a cut chapter into the next kept unit and deleted it as
+    references: a CIGSn thesis lost its Chapter 4 results (61k chars) and a
+    calcium-ion battery thesis three kept units. A list never crosses a unit."""
     out, cut, kept = [], [], []
     run: list[dict] = []
+    removed = sections = 0
 
     def flush():
         if not run:
@@ -193,6 +226,10 @@ def reduce(
         text = md[u["char_start"] : u["char_end"]]
         if u["unit"] in keep:
             flush()
+            if references:
+                text, n_chars, n_sections = strip_references(text)
+                removed += n_chars
+                sections += n_sections
             out.append(text)
             kept.append(u)
         else:
@@ -207,6 +244,9 @@ def reduce(
         "kept_tokens": sum(u["est_tokens"] for u in kept), "cut_tokens": sum(u["est_tokens"] for u in cut),
         "dataset_units": sorted(dataset & {u["unit"] for u in cut}),
     }  # fmt: skip
+    if sections:
+        prov["references_removed_chars"] = removed
+        prov["references_removed_sections"] = sections
     return re.sub(r"\n{4,}", "\n\n\n", "".join(out)), prov
 
 
@@ -513,7 +553,11 @@ async def apply_plan(
             "key": key,
             "refused": "the plan keeps nothing (deny the document instead)",
         }
-    reduced, prov = reduce(md, units, keep, key, to_dataset)
+    # Reference lists never train anything, and coarse units carry them into
+    # kept text (a thesis's chapter bibliographies, an article's closing list):
+    # each kept unit's reference-list sections become one line, unit by unit
+    # (reduce's `references`; agent/bibliography.py, the shared definition).
+    reduced, prov = reduce(md, units, keep, key, to_dataset, references=True)
     tables: list[dict] = []
     picked = frozenset(str(t) for t in plan.get("dataset_tables") or [])
     if picked:
@@ -532,25 +576,6 @@ async def apply_plan(
             {k: t[k] for k in ("id", "table_id", "caption", "chars", "rows", "cols")}
             for t in tables
         ]
-    # Reference lists never train anything, and coarse units carry them into
-    # kept text (a thesis's chapter bibliographies, an article's closing list):
-    # every reference-list SECTION left in the reduced text is replaced by one
-    # line (agent/bibliography.py, the shared heading definition).
-    from agent.bibliography import bibliography_spans
-
-    spans = bibliography_spans(reduced)
-    if spans:
-        parts, pos = [], 0
-        for a, b in spans:
-            parts += [
-                reduced[pos:a],
-                "\n\n[References omitted from this corpus copy]\n\n",
-            ]
-            pos = b
-        parts.append(reduced[pos:])
-        prov["references_removed_chars"] = sum(b - a for a, b in spans)
-        prov["references_removed_sections"] = len(spans)
-        reduced = re.sub(r"\n{4,}", "\n\n\n", "".join(parts))
     fig_dir = ws / "databank" / "figures" / key
     only_referenced = plan.get("figures") == "referenced_only"
     on_disk = (

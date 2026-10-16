@@ -164,6 +164,54 @@ def test_reference_lists_inside_kept_units_are_removed(tmp_path):
     assert prov["references_removed_sections"] == 1
 
 
+def test_a_reference_list_never_runs_into_the_next_kept_unit(tmp_path):
+    """The CIGSn thesis (2026-10-15): "## References" closed chapter 3, chapter 4's
+    "# Chapter 4" heading was in a CUT unit, and the kept results that followed
+    carried only lower-level headings -- stripped from the joined text, the span
+    ran past the cut marker and deleted them (61k chars) as references."""
+    filler = "Measured band gap of CIGS6 is 1.62 eV under these conditions. " * 300
+    refs = "(1) Caldes, M. T.; Guillot, P. J. Mater. Chem. 2019, 7, 123.\n" * 200
+    md = (
+        f"# Chapter 3\n{filler}\n## References\n{refs}\n"
+        f"# Chapter 4\nIntro text to cut. {filler}\n"
+        f"### 2. Elaboration of CIGSn photocatalysts\nKEPT RESULTS. {filler}\n"
+        f"#### 2.1. Synthesis\nMORE KEPT RESULTS. {filler}\n"
+    )
+    gran = {"min_chars": 1000}  # one unit per heading
+    units = cc.split_units(md, **cc.granularity(gran))
+    by_head = {u["unit"]: u["headings"][0] for u in units if u["headings"]}
+    cut = {n for n, h in by_head.items() if h.startswith("# Chapter 4")}
+    assert cut, by_head
+    db = _workspace(tmp_path, md)
+    plan = {"paper_key": "k", "md_sha256": cc.sha256(md), "granularity": gran,
+            "units": [{"unit": u["unit"], "keep": u["unit"] not in cut} for u in units]}  # fmt: skip
+    asyncio.run(cc.apply_plan(plan, tmp_path, apply=True))
+    reduced = (db / "markdown" / "k.md").read_text()
+    assert "KEPT RESULTS" in reduced and "MORE KEPT RESULTS" in reduced
+    assert "Caldes, M. T." not in reduced and "[References omitted" in reduced
+    prov = json.loads((db / "chapter_cuts" / "k.json").read_text())
+    assert prov["references_removed_sections"] == 1
+    assert prov["references_removed_chars"] < len(refs) + 100
+
+
+def test_a_lower_level_content_heading_ends_a_reference_list():
+    from agent.bibliography import bibliography_spans
+
+    refs = "Adams, J. B. 1974. Some paper.\n" * 5
+    for heading in ("### ANNEXE 1. SATURATION DES SPECTRES", "### 4. 0 RESULTS AND DISCUSSION",
+                    "### I. Material and methods"):  # fmt: skip
+        md = f"# Body\nx\n## References\n{refs}{heading}\nannex data 12.5 ppm\n"
+        ((a, b),) = bibliography_spans(md)
+        assert "annex data" not in md[a:b] and md[b:].startswith(heading), heading
+    # ...while a reference entry the OCR promoted to a heading continues the list
+    for entry in ("###### 60 S. A. Darke and J. F. Tyson", "#### S.A. Predoi et al",
+                  "### Ayres, L.D", "### 1 R. Schlögel", "#### http://www.example.org/"):  # fmt: skip
+        md = f"## References\n{refs}{entry}\n{refs}# Next chapter\nbody\n"
+        ((a, b),) = bibliography_spans(md)
+        assert entry in md[a:b] and md[b:].startswith("# Next chapter"), entry
+    assert bibliography_spans("## 5. BIBLIOGRAPHIC REFERENCES\nx\n")
+
+
 def test_greek_bibliography_heading_is_recognised():
     from agent.bibliography import bibliography_spans
 
