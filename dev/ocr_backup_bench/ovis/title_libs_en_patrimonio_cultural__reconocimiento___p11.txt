@@ -1,0 +1,30 @@
+<img src="images/bbox_75_171_583_410.jpg" />
+
+background. La intensidad de la señal es prácticamente constante cuando  $\Delta P$ se sitúa entre 1 y 3 bares. A valores mayores de  $\Delta P$ se observó un incremento tanto en la señal LIBS como en el background. Este hecho es especialmente interesante cuando se trabaja a grandes profundidades en el fondo del mar. Por otro lado, la precisión de los resultados fue bastante satisfactoria, obteniéndose unos valores para la desviación estándar relativa (RSD) entre 8-15 %.
+
+## Caracterización química bajo agua de objetos cerámicos
+
+El efecto del agua de mar en materiales sumergidos produce típicamente la deposición de material sedimentario sobre la superficie de la muestra. En el caso de los metales este efecto es más severo, produciendo incluso la oxidación del objeto. En arqueología submarina, los objetos deben ser inspeccionados in situ, especialmente aquellos materiales que presentan un elevado grado de oxidación superficial. Los materiales cerámicos (por ejemplo, ánforas) descubiertos en yacimientos arqueológicos suelen aparecer cubiertos por varios tipos de depósitos: calcáreos y ferrosos. Con el objetivo de demostrar la capacidad del nuevo equipo para la caracterización química bajo agua de objetos cerámicos, se analizaron en el laboratorio varias muestras que presentaban estos dos tipos de depósitos. Para simular condiciones reales, las muestran se sumergieron en un tanque de agua. En la imagen 6 se muestran los espectros LIBS obtenidos en cada caso. Los depósitos calcáreos suelen aparecer como una capa blanca heterogénea de unos pocos milímetros de espesor. Su huella espectral corresponde a Ca, Mg y trazas de Sr. Hay que mencionar que tanto Mg y Sr suelen sustituir al Ca en las estructuras de carbonato cálcico. Las líneas de emisión de Fe y Sr detectadas alrededor de 405
+
+Imagen 05 |
+
+Influencia del diferencial de presiones (ΔP)
+
+entre el interior y exterior de la sonda en la
+
+señal LIBS de Cu (521.96 nm), Pb (405.89 nm)
+
+y la intensidad del background
+
+11
+
+FORTES, F. J.; LÓPEZ-CLAROS, M.; GUIRADO, S.; LASERNA, J. (2015)
+
+LIBS en patrimonio cultural: reconocimiento e identificación de objetos en yacimientos
+
+ph investigación [en línea], n.º 5, diciembre de 2015, pp. 1-23
+
+<http://www.laph.es/phinvestigacion/index.php/phinvestigacion/article/view/117>
+
+05PH
+INVESTIGACIÓN

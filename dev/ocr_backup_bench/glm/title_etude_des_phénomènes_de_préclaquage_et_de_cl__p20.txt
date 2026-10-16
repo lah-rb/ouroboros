@@ -1,0 +1,30 @@
+
+Figure 7.8: Distribution du champ électrique au voisinage de la pointe, obtenue par simulation, pour une interface huile minérale/carton imprégné (a) et ester/carton imprégné (b), la tension appliquée est $U = 15$ kV, $e = 2$ mm d'épaisseur.
+
+Figure 7.9: Évolution du champ harmonique à la surface, obtenue par simulation, pour une interface huile minérale/carton imprégné (a) et ester/carton imprégné (b), la tension appliquée est $U = 15$ kV, $e = 2$ mm d'épaisseur.
+
+Figure 7.10: Décharges glissants en polarité négative, obtenue sur une interface MO1/carton ($e=2$ mm) après plusieurs essais consécutifs. Les décharges empruntent les mêmes trajectoires, d'ou une similitude des trois figures.
+
+Figure 7.11: Claquage d'une interface TO/carton.
+
+Figure 7.12: Comparaison des longueurs finales des décharges glissantes en fonction de l'épaisseur du carton pour les différentes huiles étudiées en polarité positive.
+
+Figure 7.13: Comparaison des longueurs finales des décharges glissantes en fonction de l'épaisseur du carton pour les différentes huiles étudiées en polarité négative.
+
+Figure 7.14: Comparaison des longueurs finales des décharges glissantes pour les différentes huiles étudiées en chacune des épaisseurs étudiées ($e=2$, 6 et 9 mm), en polarité positive.
+
+Figure 7.15: Comparaison des longueurs finales des décharges glissantes pour les différentes huiles étudiées en chacune des épaisseurs étudiées ($e=2$, 6 et 9 mm), en polarité négative.
+
+Figure 7.16: Décharges positives obtenues sur une interface Colza/carton ($e=2$ mm) et les courants associés pour différentes valeurs de tension.
+
+Figure 7.17: Décharges négatives obtenues sur une interface Colza/carton ($e=2$ mm) et les courants associés pour différentes valeurs de tension.
+
+Figure 7.18: Enregistrement du courant électrique d'une décharge négative sur une interface MO1/carton, $e=2$ mm, $U = 50$ kV. Cet enregistrement révèle l'existence d'une décharge secondaire de signe opposé à celui de la décharge principale.
+
+Figure 7.19: Courant et la charge associée des décharges glissantes sur une interface MO/carton ($e=2$mm) en deux polarités et $U=58$ kV.
+
+Figure 7.20: Évaluation de la charge totale, déduite des mesures de courant, en fonction de la tension appliquée pour des épaisseurs de carton de 2 et 6 mm immergés dans les huiles MO1 et CO.
+
+Figure 7.21: Évaluation de la charge totale à partir du courant mesuré, en fonction de la tension appliquée pour une épaisseur de carton $e=2$ mm en présence des huiles MO1, CO et RA.
+
+

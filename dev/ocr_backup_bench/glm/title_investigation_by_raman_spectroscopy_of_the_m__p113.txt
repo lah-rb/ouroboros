@@ -1,0 +1,30 @@
+
+Polarisation non linéaire du second ordre
+
+L’effet PR est un processus non linéaire (NL) du second ordre où interagissent un champ laser et un champ de charge d’espace, qui par effet électro-optique va induire une polarisation non linéaire du second ordre. La polarisation s’écrit :
+
+$$P_i(\omega) = \varepsilon_0 \chi_{ij}(\omega) E_j(\omega)$$
+
+$$P_i(\omega) = \varepsilon_0 \left[ \chi_{ij}^{(1)}(\omega) + \chi_{ij}^{(2)}(\omega; \omega, 0) \right] E_k(0)$$
+
+avec $E_k(0)$ le champ de charge d’espace, dont la fréquence est faible par rapport aux fréquences optiques, et $E_j(\omega)$ le champ laser qui a une haute fréquence $\omega$, $\varepsilon_0$ est la permittivité du vide et $\chi^{(i)}$ est le tenseur de susceptibilité électrique d’ordre i.
+
+Effet photovoltaïque et champ de charge d’espace
+
+Le courant photovoltaïque s’écrit :
+
+$$J_i^{ph} = \beta_{ijk} E_j E_k^* = \beta_{ijk} Ie_j e_k^* = KAI$$
+
+$$J_i^{ph} = \left( \beta_{ijk}^s + i \beta_{ijk}^a \right) E_j E_k$$
+
+$$J_i^{ph} = \beta_{ijk}^s E_j E_k^* + i \beta_k^a \left| E_j E_k^* \right|$$
+
+$\beta_{ijk}$ est un élément du tenseur photovoltaïque de rang trois, $E_j$ et $E_k$ sont les composantes de la polarisation de l’onde lumineuse. $\beta$ comprend une partie réelle $\beta^s$ et une partie imaginaire $\beta^a$ qui est nulle pour toute polarisation linéaire [84], ce qui sera le cas dans notre étude. $\beta^s$ est symétrique par rapport aux indices $j$ et $k$. $A$ est le coefficient d’absorption optique, $K$ la constante de Glass. On écrit donc $\beta^s$ la partie symétrique du tenseur photovoltaïque du second ordre, comme suit :
+
+$$\beta^s = \begin{pmatrix} 0 & 0 & 0 & 0 & \beta_{15}^s & -\beta_{22}^s \\ -\beta_{22}^s & \beta_{22}^s & 0 & \beta_{15}^s & 0 & 0 \\ \beta_{31}^s & \beta_{31}^s & \beta_{33}^s & 0 & 0 & 0 \end{pmatrix}$$
+
+Le champ de charge d’espace s’écrit donc :
+
+$$E_j^{sc} = \frac{1}{\sigma_j} \sum_{k,l} \beta_{jkl}^s E_k E_l$$
+
+

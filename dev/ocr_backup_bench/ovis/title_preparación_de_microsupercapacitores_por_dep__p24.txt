@@ -1,0 +1,11 @@
+### 1.4 Deposición inducida por láser
+
+#### 1.4.1 Principio de funcionamiento de la técnica
+
+La técnica de deposición inducida por láser ha adquirido relevancia en la fabricación de microsupercapacitores debido a su capacidad para sintetizar el material electroactivo directamente sobre el sustrato, es decir, se fabrica el electrodo sin necesidad de pasos adicionales, evitando el uso de aditivos o colectores de corriente que comúnmente se usan en electrodos basados en polvo, lo que simplifica el proceso de manufactura [7, 14 51]. Además, el láser puede inducir transformaciones físicoquímicas locales en diversos materiales precursors, generando estructuras conductoras altamente porosas con gran área superficial. Otra ventaja importante de las técnicas inducidas por láser es su compatibilidad con diferentes sustratos, incluyendo polímeros flexibles. Asimismo, el láser puede ser programado para irradiar patrones precisos y se tiene el control de parámetros como la potencia, la velocidad de barrido y densidad de líneas, lo que permite modular la morfología de los electrodos. Por estas razones, se ha consolidado como una técnica prometedora para la fabricación rápida, escalable y simple de microsupercapacitores [7, 52].
+
+#### 1.4.2 Parámetros de la técnica
+
+En la técnica de deposición inducida por láser, el control de los parámetros de proceso es importante para determinar la morfología, composición y propiedades funcionales del material sintetizado. Entre los parámetros más relevantes se encuentran el tipo de láser empleado, su longitud de onda (λ), la potencia de irradiación y la velocidad de barrido, ya que estos influyen directamente en la interacción láser–material, la transferencia de energía y los procesos de pirólisis, reducción u oxidación que ocurren durante la síntesis. En la literatura reportada para la fabricación de electrodos mediante esta técnica, se observa que la mayoría de los sistemas utilizan fuentes láser como láseres de CO₂, Nd:YAG o láseres en el rango ultravioleta, los cuales suelen operar bajo condiciones experimentales específicas y, en muchos casos, requieren atmósferas controladas para garantizar la estabilidad del proceso y la reproducibilidad de los resultados [56]. Además, estos equipos suelen implicar costos elevados, lo que limita su escalabilidad. La Tabla 2
+
+23

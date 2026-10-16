@@ -1,0 +1,202 @@
+[
+ {
+  "page": "doi_10.3133_wri994259__p290",
+  "glm_chars": 3226,
+  "paddle_chars": 2586,
+  "coverage": 0.98,
+  "loops": 0,
+  "near_loops": 0,
+  "marker": ": 382 repeated words of '1.588e-05 1.224e-05 -5.154e-05 3.563e-04' — content at ",
+  "at_marker": ""
+ },
+ {
+  "page": "doi_10.1522_1367428__p103",
+  "glm_chars": 729,
+  "paddle_chars": 14270,
+  "coverage": 1.0,
+  "loops": 1,
+  "near_loops": 0,
+  "marker": ": 84 repeated characters of &#x27;</td><td style='text-align: center; word-wrap:",
+  "at_marker": "0 0 0 0 0 0 0 0 0 0 0 0"
+ },
+ {
+  "page": "doi_10.3390_geosciences11110452__p9",
+  "glm_chars": 2431,
+  "paddle_chars": 28811,
+  "coverage": 0.89,
+  "loops": 1,
+  "near_loops": 0,
+  "marker": ": 187 repeated characters of &#x27;</td><td style='text-align: center; word-wrap",
+  "at_marker": ""
+ },
+ {
+  "page": "title_libs_en_patrimonio_cultural__reconocimiento___p11",
+  "glm_chars": 1787,
+  "paddle_chars": 3607,
+  "coverage": 0.84,
+  "loops": 0,
+  "near_loops": 0,
+  "marker": ": 2041 repeated words of 'se designa en la unidad (de la cica) del' — content at",
+  "at_marker": ""
+ },
+ {
+  "page": "doi_10.14201_gredos.76352__p470",
+  "glm_chars": 2667,
+  "paddle_chars": 1269,
+  "coverage": 0.87,
+  "loops": 0,
+  "near_loops": 0,
+  "marker": ": 190 repeated words of 'el productor de la productora y el produ' — content at ",
+  "at_marker": ""
+ },
+ {
+  "page": "title_identitätskontrolle_pharmazeutischer_hilfsst__p109",
+  "glm_chars": 921,
+  "paddle_chars": 29616,
+  "coverage": 1.0,
+  "loops": 0,
+  "near_loops": 0,
+  "marker": ": 227 repeated words of \"style='text-align: center; word-wrap: br\" — content at ",
+  "at_marker": ""
+ },
+ {
+  "page": "title_le_simili_cuir_en_nanocellulose_microbienne___p43",
+  "glm_chars": 3641,
+  "paddle_chars": 1132,
+  "coverage": 0.95,
+  "loops": 0,
+  "near_loops": 0,
+  "marker": ": 1210 repeated words of \"de l'utilisation, l'utilisation\" — content at this loc",
+  "at_marker": ""
+ },
+ {
+  "page": "title_etude_des_phénomènes_de_préclaquage_et_de_cl__p20",
+  "glm_chars": 2512,
+  "paddle_chars": 2378,
+  "coverage": 0.99,
+  "loops": 1,
+  "near_loops": 0,
+  "marker": ": 20 repeated words of 'Comparaison des longueurs finales des dé' — content at t",
+  "at_marker": "comparaison des longueurs finales des décharges glissantes en fonction de épaisseur du carton pour les différentes huiles étudiées en polarité"
+ },
+ {
+  "page": "doi_10.1021_acs.est.1c08789__p1",
+  "glm_chars": 4258,
+  "paddle_chars": 4538,
+  "coverage": 0.92,
+  "loops": 0,
+  "near_loops": 0,
+  "marker": ": 62 repeated words of 'in the low Fe(II) treatment and transfor' — content at t",
+  "at_marker": "inactivated the lepidocrocite surfaces which strongly reduced fe atom exchange and inhibited mineral transformation collectively the results of this study demonstrate that fe ii catalyzed si ferrihydrite transformation leads to the redistribution of silicate in the solid phase and the formation of t"
+ },
+ {
+  "page": "doi_10.1007_s11214-012-9940-y__p22",
+  "glm_chars": 4243,
+  "paddle_chars": 4312,
+  "coverage": 1.0,
+  "loops": 0,
+  "near_loops": 0,
+  "marker": ": 31 repeated words of 'the Hesperian (Bibring et al. 2006) coul' — content at t",
+  "at_marker": ""
+ },
+ {
+  "page": "title_estudio_de_un_plasma_inducido_por_láser_en_e__p93",
+  "glm_chars": 1555,
+  "paddle_chars": 2215,
+  "coverage": 0.97,
+  "loops": 0,
+  "near_loops": 0,
+  "marker": ": 381 repeated words of '1.00367492 7 1.07E+08 1.07E+08 6.70E+07 ' — content at ",
+  "at_marker": "tabla 4.2 datos para la obtención del diagrama de boltzmann del cr boltzmann plot cr ln 1,4758 15 814 2 0,9935 figura 4.15 diagrama de boltzmann realizado para 8 líneas de emisión del cr el diagrama de boltzmann realizado con el análisis de las 8 líneas seleccionadas para el cr se muestra en la figu"
+ },
+ {
+  "page": "doi_10.71781_17234__p33",
+  "glm_chars": 2089,
+  "paddle_chars": 1961,
+  "coverage": 1.0,
+  "loops": 0,
+  "near_loops": 0,
+  "marker": ": 681 flattened lines that are not on the page (operator review 2026-10-09) — co",
+  "at_marker": ""
+ },
+ {
+  "page": "title_investigation_by_raman_spectroscopy_of_the_m__p113",
+  "glm_chars": 1930,
+  "paddle_chars": 2026,
+  "coverage": 0.95,
+  "loops": 0,
+  "near_loops": 0,
+  "marker": ": 3849 repeated words of 'c' — content at this location was not read]*",
+  "at_marker": ""
+ },
+ {
+  "page": "doi_10.21638_spbu07.2022.202__p7",
+  "glm_chars": 1813,
+  "paddle_chars": 2612,
+  "coverage": 0.76,
+  "loops": 0,
+  "near_loops": 0,
+  "marker": ": 453 repeated words of 'слового' — content at this location was not read]*",
+  "at_marker": ""
+ },
+ {
+  "page": "doi_10.1029_2002je001891__p8",
+  "glm_chars": 5147,
+  "paddle_chars": 7493,
+  "coverage": 0.93,
+  "loops": 0,
+  "near_loops": 0,
+  "marker": ": 436 repeated words of '0.001951' — content at this location was not read]*",
+  "at_marker": ""
+ },
+ {
+  "page": "title_dielectric_and_lattice_dynamical_properties___p191",
+  "glm_chars": 2632,
+  "paddle_chars": 2131,
+  "coverage": 0.96,
+  "loops": 0,
+  "near_loops": 0,
+  "marker": ": 3562 repeated words of 'the case. The case is being written by t' — content at",
+  "at_marker": ""
+ },
+ {
+  "page": "title_preparación_de_microsupercapacitores_por_dep__p24",
+  "glm_chars": 2324,
+  "paddle_chars": 1672,
+  "coverage": 0.98,
+  "loops": 0,
+  "near_loops": 0,
+  "marker": ": 3908 repeated words of 'y' — content at this location was not read]*",
+  "at_marker": ""
+ },
+ {
+  "page": "title_珪長質メルトと鉱物間におけるsr安定同位体分別に関する研究__p86",
+  "glm_chars": 3216,
+  "paddle_chars": 28054,
+  "coverage": 0.99,
+  "loops": 1,
+  "near_loops": 0,
+  "marker": ": 104 repeated characters of &#x27;</td><td style='text-align: center; word-wrap",
+  "at_marker": ""
+ },
+ {
+  "page": "title_chemisch_analytische_untersuchungen_zur_zusa__p14",
+  "glm_chars": 2608,
+  "paddle_chars": 1923,
+  "coverage": 0.9,
+  "loops": 0,
+  "near_loops": 0,
+  "marker": ": 927 repeated words of 'für Septenträge' — content at this location was not rea",
+  "at_marker": ""
+ },
+ {
+  "page": "doi_10.1063_1.1765654__p4",
+  "glm_chars": 3971,
+  "paddle_chars": 8679,
+  "coverage": 0.85,
+  "loops": 0,
+  "near_loops": 0,
+  "marker": ": 449 repeated words of '+ 0.0360h(0,1,3) - 0.0750h(0,0,3) + 0.03' — content at ",
+  "at_marker": ""
+ }
+]

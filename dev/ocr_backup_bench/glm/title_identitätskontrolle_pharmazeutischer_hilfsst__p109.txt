@@ -1,0 +1,75 @@
+
+4 Auswertung
+
+Tabelle 4.2.3.1: Unterscheidbarkeit: MCC
+
+Referenz
+Proben
+
+FMC Europe
+
+24 34 37 33 38 21 25 16 22 35 31 42 44 45 15 18 19 17 23 20 32 36
+2 6 3 4 8 7 1 9 5 14 11 28 12 26 13 27 29 43 30 41 40 10
+
+Avicel 200
+Avicel 200
+Avicel 200
+Avicel 112
+Avicel 103
+Avicel 102 [C1]
+Avicel 102 [C2]
+Avicel 102 [C3]
+Avicel 102 [C4]
+Avicel 102 [C5]
+Avicel 102
+Avicel 102
+Avicel 102
+Avicel 101 [C1]
+Avicel 101 [C2]
+Avicel 101 [C3]
+Avicel 101 [C4]
+Avicel 101 [C5]
+Avicel 101
+Avicel 101
+Avicel 101
+
+Penwest
+
+2 Emocel 200 [C1]
+6 Emocel 200 [C2]
+3 Emocel 200 [C3]
+4 Emocel 90 [C1]
+8 Emocel 90 [C2]
+7 Emocel 90 [C3]
+1 Emocel 50 [C1]
+9 Emocel 50 [C2]
+5 Emocel 50 [C3]
+
+JRS
+
+14 Vivapur 102 [C1]
+11 Vivapur 102 [C2]
+28 Vivapur 102
+12 Vivapur 101 [C1]
+26 Vivapur 101 [C2]
+13 Vivapur 101
+27 Vivapur 12
+
+Sanaq
+
+29 Sanaq 102
+43 Sanaq 102
+30 Sanaq G101
+41 Sanaq L101
+
+DMV
+
+40 Pharmacel 102
+
+Trans-Medica
+
+10 Typ 102
+
+Rot = gut; grau = mäßig
+
+

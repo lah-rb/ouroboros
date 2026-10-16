@@ -1,0 +1,32 @@
+
+el valor de la pendiente y este valor puede compararse con la expresión teórica de la pendiente que se muestra en la ecuación 3.25 y así determinar la temperatura.
+
+Se seleccionaron 8 líneas de emisión bien resueltas y libres de interferencia del Cr I. Estas líneas y sus parámetros espectróscopicos tomados de la base de datos del NIST [80] se muestran en la tabla 4.2.
+
+| Longitud de onda (nm) | Nivel superior de energía (eV) | Nivel inferior de energía(eV) | Degen. del nivel superior | Probabilidad de transición ($s^{-1}$) | Intensidad (u.a) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 399.111 | 5.64946437 | 2.54383612 | 7 | 1.07E+08 | 48127.2708 |
+| 403.908 | 6.9181963 | 3.84945605 | 15 | 6.70E+07 | 10933.9375 |
+| 428.042 | 6.7453513 | 3.84961206 | 15 | 4.70E+07 | 14058.375 |
+| 435.962 | 3.82599755 | 0.98287741 | 5 | 5.40E+06 | 32346.1875 |
+| 437.126 | 3.83921777 | 1.00367492 | 7 | 4.10E+06 | 30811.2917 |
+| 449.684 | 3.69779036 | 0.94143041 | 7 | 3.30E+06 | 26114.625 |
+| 451.191 | 5.8340649 | 3.08689203 | 9 | 1.65E+07 | 9446.64583 |
+| 534.831 | 3.32122222 | 1.00367492 | 7 | 1.70E+06 | 24067.8958 |
+
+Tabla 4.2: Datos para la obtención del diagrama de Boltzmann del Cr I
+
+Boltzmann Plot - Cr I
+
+$$Ln(\ln g_k A_k)$$
+
+$E_k$
+
+$y = -1,4758x - 15,814$
+$R^2 = 0,9935$
+
+Figura 4.15: Diagrama de Boltzmann realizado para 8 líneas de emisión del Cr I
+
+El diagrama de Boltzmann realizado con el análisis de las 8 líneas seleccionadas para el Cr I se muestra en la figura 4.15. I, $\lambda$ son la intensidad y la longitud de onda de la transición
+
+

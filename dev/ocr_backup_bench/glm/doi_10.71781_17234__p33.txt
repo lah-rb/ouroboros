@@ -1,0 +1,12 @@
+
+sélectionner le type de NTC (métallique ou semi-conducteur) à l'étude. Il s'agit d'une technique extrêmement répandue dans l'étude des NTC.
+
+1.3 Raman expérimental
+
+Expérimentalement, la diffusion Raman nécessite une source monochromatique. Ainsi, chaque interaction avec un phonon de même type sera diffusée à la même fréquence, ce qui rend possible l'analyse des spectres. De plus, une densité suffisante de photons doit arriver sur l'échantillon de manière à obtenir une intensité mesurable des raies de diffusion Raman. La source laser est donc de mise dans ce type d'expérience. De plus, étant donné la grande disparité entre les ordres de grandeur des raies élastique et Raman, un filtre coupe-bande de type «notch» est utilisé afin d'atténuer la raie élastique du faisceau de signal. La qualité principale de ce type de filtre sera donc d'être en mesure d'atténuer grandement la raie élastique tout en n'affectant pas, ou très peu, les raies inélastiques. Si l'atténuation n'est pas suffisante, le spectre est alors brouillé par des raies parasites provenant de la forte raie élastique et la mesure est quasi-irréalisable.
+
+Un système de diffusion Raman devra donc être capable de i) purifier la raie d'un laser ii) filtrer la raie élastique du faisceau de signal. Ceci s'effectue assez simplement lorsque le système opère en mode fixe (i.e. à une seule longueur d'onde). Un filtre interférentiel à bande étroite élimine aisément les raies non amplifiées d'un laser alors qu'un filtre notch holographique standard est capable de filtrer par un facteur allant jusqu'à $10^8$ (densité optique 8) la raie élastique.
+
+Cependant, ceci devient critique lorsque l'on cherche à effectuer de la spectroscopie Raman de résonance. Puisque chaque matériau a sa propre condition de résonance (ses propres transitions électroniques), la longueur d'onde du laser incident doit être accordée en conséquence. Les filtres cités plus haut n'opèrent qu'à une seule longueur d'onde ou sont accordables sur une très petite plage (environ 5-10 nm pour les notchs holographiques). Or, la problématique d'un
+
+

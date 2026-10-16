@@ -1,0 +1,17 @@
+el valor de la pendiente y este valor puede compararse con la expresión teórica de la pendiente que se muestra en la ecuación 3.25 y así determinar la temperatura.
+
+Se seleccionaron 8 líneas de emisión bien resueltas y libres de interferencia del Cr I. Estas líneas y sus parámetros espectróscpicos tomados de la base de datos del NIST [80] se muestran en la tabla 4.2.
+
+<table border=1><tr><td>Longitud de onda (nm)</td><td>Nivel superior de energía (eV)</td><td>Nivel inferior de energía(eV)</td><td>Degen. del nivel superior</td><td>Probabilidad de transición ($s^{-1}$)</td><td>Intensidad (u.a)</td></tr><tr><td>399.111</td><td>5.64946437</td><td>2.54383612</td><td>7</td><td>1.07E+08</td><td>48127.2708</td></tr><tr><td>403.908</td><td>6.9181963</td><td>3.84945605</td><td>15</td><td>6.70E+07</td><td>10933.9375</td></tr><tr><td>428.042</td><td>6.7453513</td><td>3.84961206</td><td>15</td><td>4.70E+07</td><td>14058.375</td></tr><tr><td>435.962</td><td>3.82599755</td><td>0.98287741</td><td>5</td><td>5.40E+06</td><td>32346.1875</td></tr><tr><td>437.126</td><td>3.83921777</td><td>1.00367492</td><td>7</td><td>4.10E+06</td><td>30811.2917</td></tr><tr><td>449.684</td><td>3.69779036</td><td>0.94143041</td><td>7</td><td>3.30E+06</td><td>26114.625</td></tr><tr><td>451.191</td><td>5.8340649</td><td>3.08689203</td><td>9</td><td>1.65E+07</td><td>9446.64583</td></tr><tr><td>534.831</td><td>3.32122222</td><td>1.00367492</td><td>7</td><td>1.70E+06</td><td>24067.8958</td></tr></table>
+
+Tabla 4.2: Datos para la obtención del diagrama de Boltzmann del Cr I
+
+Boltzmann Plot - Cr I
+
+<img src="images/bbox_157_554_852_804.jpg" />
+
+Figura 4.15: Diagrama de Boltzmann realizado para 8 líneas de emisión del Cr I
+
+El diagrama de Boltzmann realizado con el análisis de las 8 líneas seleccionadas para el Cr I se muestra en la figura 4.15. I, λ son la intensidad y la longitud de onda de la transición
+
+80

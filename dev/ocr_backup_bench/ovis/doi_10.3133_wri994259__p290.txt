@@ -1,0 +1,41 @@
+<table border=1><tr><td>Halite</td><td>1.600e-05</td><td>1.490e-05</td><td>1.710e-05</td><td>NaCl</td></tr><tr><td>Gypsum</td><td>1.500e-05</td><td>1.413e-05</td><td>1.588e-05</td><td>CaSO4:2H2O</td></tr><tr><td>Kaolinite</td><td>-3.392e-05</td><td>-5.587e-05</td><td>-1.224e-05</td><td>A12Si2O5(OH)4</td></tr><tr><td>Ca-Montmorillon</td><td>-8.090e-05</td><td>-1.100e-04</td><td>-5.154e-05</td><td>Ca0.165Al2.33Si3.67010(OH)2</td></tr><tr><td>CO2(g)</td><td>2.928e-04</td><td>2.363e-04</td><td>3.563e-04</td><td>CO2</td></tr><tr><td>Calcite</td><td>1.240e-04</td><td>1.007e-04</td><td>1.309e-04</td><td>CaCO3</td></tr><tr><td>Biotite</td><td>1.370e-05</td><td>1.317e-05</td><td>1.370e-05</td><td>KMg3AlSi3O10(OH)2</td></tr><tr><td>Plagioclase</td><td>1.758e-04</td><td>1.582e-04</td><td>1.935e-04</td><td>Na0.62Ca0.38Al1.38Si2.6208</td></tr></table>
+
+Redox mole transfers:
+
+<table border=1><tr><td>Sum of residuals (epsilons in documentation):</td><td>5.574e+00</td></tr><tr><td>Sum of delta/uncertainty limit:</td><td>5.574e+00</td></tr><tr><td>Maximum fractional error in element concentration:</td><td>5.000e-02</td></tr></table>
+
+Model contains minimum number of phases.
+
+Solution 1:
+
+<table border=1><tr><td></td><td colspan="2">Input</td><td colspan="2">Delta</td><td>Input+Delta</td></tr><tr><td>pH</td><td>6.200e+00</td><td>+</td><td>1.246e-02</td><td>=</td><td>6.212e+00</td></tr><tr><td>Al</td><td>0.000e+00</td><td>+</td><td>0.000e+00</td><td>=</td><td>0.000e+00</td></tr><tr><td>Alkalinity</td><td>3.280e-04</td><td>+</td><td>5.500e-06</td><td>=</td><td>3.335e-04</td></tr><tr><td>C(-4)</td><td>0.000e+00</td><td>+</td><td>0.000e+00</td><td>=</td><td>0.000e+00</td></tr><tr><td>C(4)</td><td>7.825e-04</td><td>+</td><td>0.000e+00</td><td>=</td><td>7.825e-04</td></tr><tr><td>Ca</td><td>7.800e-05</td><td>+</td><td>-3.900e-06</td><td>=</td><td>7.410e-05</td></tr><tr><td>Cl</td><td>1.400e-05</td><td>+</td><td>0.000e+00</td><td>=</td><td>1.400e-05</td></tr><tr><td>H(0)</td><td>0.000e+00</td><td>+</td><td>0.000e+00</td><td>=</td><td>0.000e+00</td></tr><tr><td>K</td><td>2.800e-05</td><td>+</td><td>-7.000e-07</td><td>=</td><td>2.730e-05</td></tr><tr><td>Mg</td><td>2.900e-05</td><td>+</td><td>0.000e+00</td><td>=</td><td>2.900e-05</td></tr><tr><td>Na</td><td>1.340e-04</td><td>+</td><td>0.000e+00</td><td>=</td><td>1.340e-04</td></tr><tr><td>O(0)</td><td>0.000e+00</td><td>+</td><td>0.000e+00</td><td>=</td><td>0.000e+00</td></tr><tr><td>S(-2)</td><td>0.000e+00</td><td>+</td><td>0.000e+00</td><td>=</td><td>0.000e+00</td></tr><tr><td>S(6)</td><td>1.000e-05</td><td>+</td><td>0.000e+00</td><td>=</td><td>1.000e-05</td></tr><tr><td>Si</td><td>2.730e-04</td><td>+</td><td>0.000e+00</td><td>=</td><td>2.730e-04</td></tr></table>
+
+Solution 2:
+
+<table border=1><tr><td></td><td colspan="2">Input</td><td colspan="2">Delta</td><td>Input+Delta</td></tr><tr><td>pH</td><td>6.800e+00</td><td>+</td><td>-3.407e-03</td><td>=</td><td>6.797e+00</td></tr><tr><td>Al</td><td>0.000e+00</td><td>+</td><td>0.000e+00</td><td>=</td><td>0.000e+00</td></tr><tr><td>Alkalinity</td><td>8.951e-04</td><td>+</td><td>-1.796e-06</td><td>=</td><td>8.933e-04</td></tr><tr><td>C(-4)</td><td>0.000e+00</td><td>+</td><td>0.000e+00</td><td>=</td><td>0.000e+00</td></tr><tr><td>C(4)</td><td>1.199e-03</td><td>+</td><td>0.000e+00</td><td>=</td><td>1.199e-03</td></tr><tr><td>Ca</td><td>2.600e-04</td><td>+</td><td>6.501e-06</td><td>=</td><td>2.665e-04</td></tr><tr><td>Cl</td><td>3.000e-05</td><td>+</td><td>0.000e+00</td><td>=</td><td>3.000e-05</td></tr><tr><td>H(0)</td><td>0.000e+00</td><td>+</td><td>0.000e+00</td><td>=</td><td>0.000e+00</td></tr><tr><td>K</td><td>4.000e-05</td><td>+</td><td>1.000e-06</td><td>=</td><td>4.100e-05</td></tr><tr><td>Mg</td><td>7.101e-05</td><td>+</td><td>-8.980e-07</td><td>=</td><td>7.011e-05</td></tr><tr><td>Na</td><td>2.590e-04</td><td>+</td><td>0.000e+00</td><td>=</td><td>2.590e-04</td></tr><tr><td>O(0)</td><td>0.000e+00</td><td>+</td><td>0.000e+00</td><td>=</td><td>0.000e+00</td></tr><tr><td>S(-2)</td><td>0.000e+00</td><td>+</td><td>0.000e+00</td><td>=</td><td>0.000e+00</td></tr><tr><td>S(6)</td><td>2.500e-05</td><td>+</td><td>0.000e+00</td><td>=</td><td>2.500e-05</td></tr><tr><td>Si</td><td>4.100e-04</td><td>+</td><td>0.000e+00</td><td>=</td><td>4.100e-04</td></tr></table>
+
+Solution fractions:
+
+<table border=1><tr><td></td><td></td><td>Minimum</td><td>Maximum</td></tr><tr><td>Solution 1</td><td>1.000e+00</td><td>1.000e+00</td><td>1.000e+00</td></tr><tr><td>Solution 2</td><td>1.000e+00</td><td>1.000e+00</td><td>1.000e+00</td></tr></table>
+
+Phase mole transfers:
+
+<table border=1><tr><td></td><td></td><td>Minimum</td><td>Maximum</td></tr><tr><td>Halite</td><td>1.600e-05</td><td>1.490e-05</td><td>1.710e-05</td><td>NaCl</td></tr><tr><td>Gypsum</td><td>1.500e-05</td><td>1.413e-05</td><td>1.588e-05</td><td>CaSO4:2H2O</td></tr><tr><td>Kaolinite</td><td>-1.282e-04</td><td>-1.403e-04</td><td>-1.159e-04</td><td>A12Si2O5(OH)4</td></tr><tr><td>CO2(g)</td><td>3.061e-04</td><td>2.490e-04</td><td>3.703e-04</td><td>CO2</td></tr><tr><td>Calcite</td><td>1.106e-04</td><td>8.680e-05</td><td>1.182e-04</td><td>CaCO3</td></tr><tr><td>Chaicedony</td><td>-1.084e-04</td><td>-1.473e-04</td><td>-6.906e-05</td><td>SiO2</td></tr><tr><td>Biotite</td><td>1.370e-05</td><td>1.317e-05</td><td>1.370e-05</td><td>KMg3AlSi3O10(OH)2</td></tr><tr><td>Plagioclase</td><td>1.758e-04</td><td>1.582e-04</td><td>1.935e-04</td><td>Na0.62Ca0.38Al1.38Si2.6208</td></tr></table>
+
+Redox mole transfers:
+
+<table border=1><tr><td>Sum of residuals (epsilons in documentation):</td><td>5.574e+00</td></tr><tr><td>Sum of delta/uncertainty limit:</td><td>5.574e+00</td></tr><tr><td>Maximum fractional error in element concentration:</td><td>5.000e-02</td></tr></table>
+
+Model contains minimum number of phases.
+
+Summary of inverse modeling:
+
+<table border=1><tr><td>Number of models found: 2</td></tr><tr><td>Number of minimal models found: 2</td></tr><tr><td>Number of infeasible sets of phases saved: 20</td></tr><tr><td>Number of calls to cll: 62</td></tr></table>
+
+## Example 17.--Inverse Modeling with Evaporation
+
+Evaporation is handled in the same manner as other heterogeneous reactions for inverse modeling. To model evaporation (or dilution) it is necessary to include a phase with the composition  $H_{2}O$ . The important concept in modeling evaporation is the water mole-balance equation that is included in every inverse problem formulation (see
+
+EXAMPLES
+
+275

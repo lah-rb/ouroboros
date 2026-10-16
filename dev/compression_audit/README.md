@@ -63,3 +63,14 @@ Practical consequence: re-reviewing the compressed `extraction_damage` denials w
 - The sentence splitter should not break after abbreviations ("et al.", "Fig.", "e.g.", "i.e.", "cf.", "Eq.").
 - Never elide equation blocks, caption `<div>`s, or lines ending in a hyphen (hard-wrapped prose).
 - The table conversion should keep merged cells aligned by repeating a spanned value across its columns and rows.
+
+## 4. Symmetric re-review (reverdict_bench.py, reverdict_20261015_195150.jsonl)
+
+15 accepted + 15 extraction_damage-denied compressed charter reviews (random, seed 20261016, excluding
+the audit sample), 2 production re-reviews each. Booked-verdict disagreement: accepted 4/30 runs,
+denied 20/30. Per paper -- accepted: 11 usable twice, 4 split, 0 unusable twice; denied: 7 usable twice,
+6 split, 2 unusable twice. Consistent with sampling on heterogeneous papers (denied p(unusable) ~1/3,
+accepted ~1/8; a constant p would flip the denied ~87%), NOT a corruption era: the server logs
+10-10 07:58 -> 10-15 show zero seat conflicts / refused clears / reaper reclaims / fatal decodes, the
+10 original inputs are byte-identical to today's, and 1,543 review turns report no title absent from
+their own prompt. The finding is that ONE draw decides a borderline compressed paper.

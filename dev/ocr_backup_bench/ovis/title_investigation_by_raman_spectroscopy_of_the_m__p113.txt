@@ -1,0 +1,45 @@
+100
+
+CHAPITRE 6. THÉORIE - ACTIVATIONS
+
+Polarisation non linéaire du second ordre
+
+L'effet PR est un processus non linéaire (NL) du second ordre où interagissent un champ laser et un champ de charge d'espace, qui par effet électro-optique va induire une polarisation non linéaire du second ordre. La polarisation s'écrit :
+
+$$ P_{i}(\omega)=\varepsilon_{0}\chi_{i j}(\omega)E_{j}(\omega) $$
+
+(6.1)
+
+$$ P_{i}(\omega)=\varepsilon_{0}[\chi_{i j}^{(1)}(\omega)+\chi_{i j}^{(2)}(\omega;\omega,0)E_{k}(0)]E_{j}(\omega) $$
+
+(6.2)
+
+avec  $E_k(0)$ le champ de charge d'espace, dont la fréquence est faible par rapport aux fréquences optiques, et  $E_j(\omega)$ le champ laser qui a une haute fréquence  $\omega$,  $\varepsilon_0$ est la permittivité du vide et  $\chi^{(i)}$ est le tenseur de susceptibilité électrique d'ordre i.
+
+Effet photovoltaïque et champ de charge d'espace
+
+Le courant photovoltaïque s'écrit :
+
+$$ J_{i}^{ph}=\beta_{ijk}E_{j}E_{k}^{*}=\beta_{ijk}I e_{j}e_{k}^{*}=KAI $$
+
+(6.3)
+
+$$ J_{i}^{ph}=(\beta_{ijk}^{s}+i\beta_{ijk}^{a})E_{j}E_{k} $$
+
+(6.4)
+
+$$ J_{i}^{p h}=\beta_{i j k}^{s}E_{j}E_{k}^{*}+i\beta_{k}^{a}|E_{j}E_{k}^{*}| $$
+
+(6.5)
+
+$\beta_{ijk}$ est un élément du tenseur photovoltaïque de rang trois,  $E_j$ et  $E_k$ sont les composantes de la polarisation de l'onde lumineuse.  $\beta$ comprend une partie réelle  $\beta^s$ et une partie imaginaire  $\beta^a$ qui est nulle pour toute polarisation linéaire [84], ce qui sera le cas dans notre étude.  $\beta^s$ est symétrique par rapport aux indices  $j$ et  $k$. A est le coefficient d'absorption optique,  $K$ la constante de Glass. On écrit donc  $\beta^s$ la partie symétrique du tenseur photovoltaïque du second ordre, comme suit :
+
+$$ \beta^{s}=\begin{pmatrix}{{{0}}}&{{{0}}}&{{{0}}}&{{{0}}}&{{{\beta_{15}^{s}}}}&{{{-\beta_{22}^{s}}}} \\{{{-\beta_{22}^{s}}}}&{{{\beta_{22}^{s}}}}&{{{0}}}&{{{\beta_{15}^{s}}}}&{{{0}}}&{{{0}}} \\{{{\beta_{31}^{s}}}}&{{{\beta_{31}^{s}}}}&{{{\beta_{33}^{s}}}}&{{{0}}}&{{{0}}}&{{{0}}}\end{pmatrix} $$
+
+(6.6)
+
+Le champ de charge d'espace s'écrit donc :
+
+$$ E_{j}^{s c}=\frac{1}{\sigma_{j}}\sum_{k,l}\beta_{j k l}^{s}E_{k}E_{l} $$
+
+(6.7)
