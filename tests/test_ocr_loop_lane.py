@@ -312,3 +312,66 @@ def test_furniture_reads_cover_each_page_parity_once():
     assert M.furniture_pages({10, 12}, 40) == set(), "two reads of a parity already"
     assert M.furniture_pages({10, 11}, 40) == {12, 13}
     assert M.furniture_pages({39}, 40) == {37}
+
+
+def test_a_page_drowned_in_its_loop_is_placed_by_its_words_or_its_neighbours(tmp_path):
+    """A thesis's chapter-cut original ran two pages ahead of its PDF (two table footnotes the OCR split
+    into pages of their own), and the page to place was a caption and an invented number column.
+    """
+
+    class _Page:
+        def __init__(self, text):
+            self.text = text
+
+        def get_text(self):
+            return self.text
+
+    class _Doc:
+        def __init__(self, texts):
+            self.texts = texts
+            self.page_count = len(texts)
+
+        def __getitem__(self, j):
+            return _Page(self.texts[j])
+
+    vocab = [
+        " ".join(
+            f"{w}{c}word"
+            for w in (
+                "alpha",
+                "beta",
+                "gamma",
+                "delta",
+                "epsilon",
+                "zeta",
+                "theta",
+                "iota",
+                "kappa",
+                "lambda",
+            )
+        )
+        for c in "abcdefghijklmnop"
+    ]
+    pdf = _Doc(vocab)
+    junk = " ".join(f"26015-{n}" for n in range(1, 400))
+    orig = (
+        vocab[:5] + ["footnote", "footnote"] + vocab[5:]
+    )  # two pages the PDF does not have
+    orig[10] = (
+        f"tableau composition produit fusion granite leucosome theriault lafrance {junk} {MARK}"
+    )
+    pdf.texts[8] = (
+        "tableau composition produit fusion granite leucosome theriault lafrance 60.61 0.75"
+    )
+    cut = tmp_path / "databank" / "markdown" / "_chapter_cut"
+    cut.mkdir(parents=True)
+    (cut / "k.md").write_text(O.PAGE_SEP.join(orig))
+    live = ["kept"] * 3 + [orig[10]]
+    assert M.pdf_pages_for(tmp_path, "k", live, [3], pdf) == {
+        3: 8
+    }, "placed by its words"
+    orig[10] = (
+        f"{junk} {MARK}"  # no words of its own left: the neighbours' offset places it
+    )
+    (cut / "k.md").write_text(O.PAGE_SEP.join(orig))
+    assert M.pdf_pages_for(tmp_path, "k", [*live[:3], orig[10]], [3], pdf) == {3: 8}

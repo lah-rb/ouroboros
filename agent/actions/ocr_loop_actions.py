@@ -197,16 +197,24 @@ def pdf_file(root: Path, key: str, rec: dict) -> Path | None:
     return next((c for c in cands if c.is_file()), None)
 
 
+def _words(text: str) -> set[str]:
+    """A page's WORDS for locating it: alphabetic, four letters or more (a CJK character counts). Numbers
+    are left out: a looped page's text is mostly the loop's invented values (a thesis page that was one
+    table caption and an invented "26015-1 ... 26015-80000" column, 2026-10-16)."""
+    return {w for w, _, _ in O._tokens(O.MARKER_RE.sub(" ", text))
+            if (w.isalpha() and len(w) >= 4) or O._CJK_RE.fullmatch(w)}  # fmt: skip
+
+
 def _locate_by_text(doc: Any, text: str, guess: int, radius: int = 5) -> int | None:
     """The PDF page around `guess` whose TEXT LAYER best matches `text` -- used only to LOCATE the page
     to image; content never comes from the text layer (operator: sanitation). None when no page
     matches clearly (half of the words, ahead of the runner-up by 0.15)."""
-    want = {w for w, _, _ in O._tokens(O.MARKER_RE.sub(" ", text))}
-    if len(want) < 20:
+    want = _words(text)
+    if len(want) < 8:
         return None
     scores = []
     for j in range(max(0, guess - radius), min(doc.page_count, guess + radius + 1)):
-        have = {w for w, _, _ in O._tokens(doc[j].get_text())}
+        have = _words(doc[j].get_text())
         scores.append((len(want & have) / len(want), j))
     scores.sort(reverse=True)
     if (
@@ -232,6 +240,7 @@ def pdf_pages_for(
     orig_path = root / "databank" / "markdown" / "_chapter_cut" / f"{key}.md"
     guesses = {i: round(i * doc.page_count / max(len(pages), 1)) for i in marked}
     texts = {i: pages[i] for i in marked}
+    source = pages  # the pages `guesses` index: the markdown's, or the chapter cut original's
     if orig_path.is_file():
         opages = orig_path.read_text(encoding="utf-8", errors="replace").split(
             O.PAGE_SEP
@@ -245,9 +254,23 @@ def pdf_pages_for(
             guesses[i], texts[i] = hits[0], opages[hits[0]]
         if len(opages) == doc.page_count:
             return guesses
+        source = opages
     out = {}
     for i in marked:
         j = _locate_by_text(doc, texts[i], guesses[i])
+        if j is None:
+            # too few words of its own (a table page): its neighbours' offset, where two agree (pages
+            # drift by whole pages -- a table footnote the OCR split into a page of its own, 10-16)
+            offsets = []
+            for n in (1, -1, 2, -2, 3, -3):
+                k = guesses[i] + n
+                if 0 <= k < len(source):
+                    jn = _locate_by_text(doc, source[k], k)
+                    if jn is not None:
+                        offsets.append(jn - k)
+            common = [d for d in set(offsets) if offsets.count(d) >= 2]
+            if len(common) == 1 and 0 <= guesses[i] + common[0] < doc.page_count:
+                j = guesses[i] + common[0]
         if j is None:
             return f"page map: {len(pages)} markdown pages vs {doc.page_count} PDF pages, and page {i + 1} " \
                    "does not match one PDF page's text"  # fmt: skip
