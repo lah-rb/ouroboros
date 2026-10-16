@@ -583,3 +583,25 @@ def test_a_cut_without_a_seat_mark_writes_no_papers_row(tmp_path):
     res = asyncio.run(cc.apply_plan(plan, tmp_path, apply=True))
     assert res["written"] and res["min_seat_cleared"] == 0
     assert (db / "papers.jsonl").read_text() == before
+
+
+def test_recut_never_undoes_an_ocr_loop_repair_of_the_live_copy(tmp_path):
+    """The OCR-loop stage repairs the live copy only: a recut from the original would revert it."""
+    from agent.actions.scholarly_actions import _JSONL_INDEX
+
+    md = _doc(repeat=900)
+    db = _workspace(tmp_path, md)
+    units = cc.split_units(md)
+    plan = {"paper_key": "k", "md_sha256": cc.sha256(md), "by": "test",
+            "units": [{"unit": u["unit"], "keep": True} for u in units]}  # fmt: skip
+    asyncio.run(cc.apply_plan(plan, tmp_path, apply=True))
+    live = db / "markdown" / "k.md"
+    live.write_text(live.read_text() + "\n\nre-read text the original lacks")
+    with open(db / "extraction.jsonl", "a") as fh:
+        fh.write(
+            json.dumps({"paper_key": "k", "ocr_loops": {"status": "released"}}) + "\n"
+        )
+    _JSONL_INDEX.clear()
+    res = asyncio.run(cc.recut(tmp_path, "k", apply=True))
+    assert "OCR-loop repairs" in res.get("refused", "")
+    assert live.read_text().endswith("re-read text the original lacks")

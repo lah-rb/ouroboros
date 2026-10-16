@@ -814,6 +814,15 @@ async def recut(
            "review": rec.get("review_status") or "", "pack": rec.get("pack_status") or ""}  # fmt: skip
     if reduced == live:
         return {**out, "unchanged": True}
+    # The OCR-loop stage repairs the LIVE copy; the saved original keeps its collapse markers. A recut
+    # rebuilds the live copy from the original and would silently undo those repairs (2026-10-16: a
+    # thesis's two re-read pages, 889 -> 5157 and 1828 -> 7718 chars, would have reverted).
+    if (rec.get("ocr_loops") or {}).get("status") == "released":
+        return {
+            **out,
+            "refused": "the live copy carries OCR-loop repairs the original lacks: carry them into "
+            "the original first",
+        }
     if target != "en" and (
         rec.get("translated")
         or (ws / "databank" / "markdown" / f"{key}.en.md").exists()

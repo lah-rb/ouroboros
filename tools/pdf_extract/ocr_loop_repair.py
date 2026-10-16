@@ -404,7 +404,11 @@ def repair_doc(item: dict, reocr: Reocr | None, args) -> dict:
     repaired = L.join_pages(pages)
     residual = L.loop_cost(repaired)
     if residual["spans"] and not args.dry_run and args.target == "loops":
-        repaired, _ = L.collapse_loops(repaired)
+        # PAGE BY PAGE: over the joined document a run of identical pages ("Content has been removed due
+        # to copyright restrictions" x 8) is one loop, and collapsing it swallowed 7 page separators
+        # (doi_10.25903_5b5f9837eec5f, 2026-09-19; dev/page_audit). A loop never spans a page.
+        pages = [L.collapse_loops(p)[0] for p in pages]
+        repaired = L.join_pages(pages)
         row["residual_collapsed"] = residual
     row["after"] = L.loop_cost(repaired)
     row["injections_after"] = len(L.find_injections(repaired))

@@ -255,3 +255,14 @@ def test_an_inserted_rule_never_takes_the_page_separator_shape():
               "After the loop the text resumes fine.")  # fmt: skip
     new, done = O.repair_page(page, backup)
     assert done[0].ok and new.count(O.PAGE_SEP) == 0 and "—" in new
+
+
+def test_identical_pages_are_no_loop_page_by_page():
+    """Eight image-only pages reading "Content has been removed due to copyright restrictions" were one
+    loop over the joined document, and collapsing it swallowed 7 page separators (2026-09-19). The repair
+    tool collapses page by page now."""
+    page = "Content has been removed due to copyright restrictions"
+    md = O.PAGE_SEP.join([page] * 8)
+    assert O.L.find_loops(md), "over the joined text the pages read as one loop"
+    per_page = O.PAGE_SEP.join(O.L.collapse_loops(p)[0] for p in md.split(O.PAGE_SEP))
+    assert per_page == md and per_page.count(O.PAGE_SEP) == 7
