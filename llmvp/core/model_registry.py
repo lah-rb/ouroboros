@@ -103,10 +103,14 @@ def remote_config(name: str):
     path = resolve_config_path(name, CONFIGS_DIR)
     if name in _EXCLUDED_NAMES or path is None:
         return None
-    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    # Through its `extends:` chain, as list_models reads it: a boss entry that extends another
+    # (boss-sonnet-reader extends boss-sonnet) carries its parent's model.
+    from core.config import DOC_ONLY_KEYS, _load_raw_with_inheritance
+
+    raw, _base, _ovr = _load_raw_with_inheritance(path, CONFIGS_DIR)
     if not isinstance(raw, dict) or "provider" not in raw:
         return None
-    return RemoteModelConfig(**raw)
+    return RemoteModelConfig(**{k: v for k, v in raw.items() if k not in DOC_ONLY_KEYS})
 
 
 def list_models() -> List[ModelEntry]:

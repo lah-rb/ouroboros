@@ -40,7 +40,10 @@ def _build_adapter(name: str):
         return None
     if cfg.provider == "claude_cli":
         adapter = ClaudeCliProvider(
-            cfg.model, claude_bin=cfg.claude_bin, timeout_s=cfg.timeout_s
+            cfg.model,
+            claude_bin=cfg.claude_bin,
+            timeout_s=cfg.timeout_s,
+            effort=cfg.effort,
         )
     else:
         adapter = OpenAICompatProvider(

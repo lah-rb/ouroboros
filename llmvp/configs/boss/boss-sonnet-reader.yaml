@@ -1,0 +1,7 @@
+# The pipeline's READER (agent/actions/cloud_escalation.py escalate_agent): one `claude -p` run with
+# READ-ONLY tools in a working directory -- the OCR-loop judge, the oversize cut reader. Its model is
+# boss-sonnet's, so a boss model bump is one edit here and the pipeline never names a model of its own
+# (operator, 2026-10-16). Tools stay the caller's policy (read-only), not this entry's.
+extends: boss-sonnet
+# medium keeps the thinking budget to what judging a document needs
+effort: medium

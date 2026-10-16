@@ -31,9 +31,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from agent import ocr_loops as O  # noqa: E402
 from agent.actions import ocr_loop_actions as M  # noqa: E402
+from agent.actions.cloud_escalation import reader_cli  # noqa: E402
 
 CORPUS = Path(os.path.expanduser("~/corpora/ouroboros-spectra"))
-MODEL = "claude-opus-5-5"
+BOSS = "boss-opus"  # llmvp/configs/boss/boss-opus.yaml owns the model id
 PURPOSE, CAP = "ocr_loop_arbiter", 60
 OUT = Path(__file__).resolve().parent / "results.jsonl"
 
@@ -169,7 +170,7 @@ async def arbitrate(fx, key: str, rec: dict, apply: bool) -> dict:
         working_dir=str(stage),
         max_turns=20,
         timeout_s=1500,
-        model=MODEL,
+        boss=BOSS,
     )
     if not esc.ok:
         return {
@@ -215,7 +216,7 @@ async def arbitrate(fx, key: str, rec: dict, apply: bool) -> dict:
             fh.write(json.dumps(r, ensure_ascii=False) + "\n")
     out = {"key": key, "places": len(places), "fixed": len(fixes), "rows": rows}
     arbitration = {
-        "by": MODEL,
+        "by": reader_cli(BOSS)[1],
         "at": datetime.now(timezone.utc).isoformat(),
         "places": [
             {

@@ -41,11 +41,14 @@ from typing import Any
 from agent.actions.cloud_limits import is_provider_limit
 
 BOSS_MODEL = "boss-sonnet"
-#: The reader's model (the CLI's id, not an LLMVP registry name) and effort: medium keeps the thinking
-#: budget to what judging a document needs.
-AGENT_MODEL = os.environ.get("OUROBOROS_BOSS_AGENT_MODEL", "claude-sonnet-5")
-AGENT_EFFORT = os.environ.get("OUROBOROS_BOSS_AGENT_EFFORT", "medium")
+#: The reader's LLMVP boss entry (llmvp/configs/boss/boss-sonnet-reader.yaml, which extends boss-sonnet).
+#: LLMVP owns the boss models: the reader takes its model id, effort and CLI from that entry and names no
+#: model of its own (operator, 2026-10-16 -- it had silently kept "claude-sonnet-5" after the bosses moved
+#: to 5.5). The TOOLS stay the reader's policy: read-only.
+BOSS_READER = os.environ.get("OUROBOROS_BOSS_READER", "boss-sonnet-reader")
 AGENT_TOOLS = ("Read", "Grep", "Glob")
+_LLMVP_CONFIGS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                              "llmvp", "configs")  # fmt: skip
 STATE_PATH = ".agent/cloud_escalation.json"
 LATCH_COOLDOWN_S = 3600
 
@@ -215,15 +218,58 @@ def _claude_bin() -> str:
     return shutil.which("claude") or (local if os.access(local, os.X_OK) else "claude")
 
 
-def agent_command(
-    prompt: str, *, max_turns: int, model: str = "", effort: str = ""
-) -> list[str]:
-    """The reader's argv: print mode, READ-ONLY tools pre-approved and nothing else askable (dontAsk), no
-    MCP servers, no session left behind. Tool access is scoped to the working directory by the CLI.
+def boss_entry(name: str, configs: str = "") -> dict:
+    """An LLMVP boss entry by name, read through its `extends:` chain the way LLMVP reads it
+    (llmvp/core/model_registry.remote_config): boss/ first, then the configs root; each child's keys over
+    its parent's. Raises ValueError for a missing entry, a cycle, or one that is not a claude_cli boss.
     """
+    import yaml
+
+    root = configs or _LLMVP_CONFIGS
+    merged: dict = {}
+    seen: list[str] = []
+    here = os.path.join(root, "boss")
+    while name:
+        if name in seen or len(seen) > 4:
+            raise ValueError(
+                f"boss entry {seen[0]!r}: extends cycle or chain too deep ({seen})"
+            )
+        seen.append(name)
+        path = next((os.path.join(d, f"{name}.yaml") for d in (here, os.path.join(root, "boss"), root)
+                     if os.path.isfile(os.path.join(d, f"{name}.yaml"))), "")  # fmt: skip
+        if not path:
+            raise ValueError(f"boss entry {name!r} not found under {root}")
+        with open(path, encoding="utf-8") as fh:
+            raw = yaml.safe_load(fh) or {}
+        merged = {**{k: v for k, v in raw.items() if k != "extends"}, **merged}
+        here, name = os.path.dirname(path), str(raw.get("extends") or "")
+    if merged.get("provider") != "claude_cli" or not merged.get("model"):
+        raise ValueError(
+            f"boss entry {seen[0]!r} is not a claude_cli entry with a model"
+        )
+    return merged
+
+
+def reader_cli(boss: str = "") -> tuple[str, str, str]:
+    """(CLI binary, model id, effort) of a reader's boss entry. The entry's claude_bin when it exists on
+    this machine (boss entries carry the Mac's path), else OUROBOROS_CLAUDE_BIN / PATH / ~/.local/bin.
+    """
+    e = boss_entry(boss or BOSS_READER)
+    configured = str(e.get("claude_bin") or "")
+    binary = (configured if configured and os.path.isabs(configured) and os.access(configured, os.X_OK)
+              and not os.environ.get("OUROBOROS_CLAUDE_BIN") else _claude_bin())  # fmt: skip
+    return binary, str(e["model"]), str(e.get("effort") or "medium")
+
+
+def agent_command(prompt: str, *, max_turns: int, boss: str = "") -> list[str]:
+    """The reader's argv: print mode, READ-ONLY tools pre-approved and nothing else askable (dontAsk), no
+    MCP servers, no session left behind. Tool access is scoped to the working directory by the CLI. The
+    model and effort are the boss entry's (`boss`, default BOSS_READER).
+    """
+    binary, model, effort = reader_cli(boss)
     return [
-        _claude_bin(), "-p", prompt, "--model", model or AGENT_MODEL, "--output-format", "json",
-        "--max-turns", str(int(max_turns)), "--effort", effort or AGENT_EFFORT,
+        binary, "-p", prompt, "--model", model, "--output-format", "json",
+        "--max-turns", str(int(max_turns)), "--effort", effort,
         "--tools", ",".join(AGENT_TOOLS), "--allowedTools", *AGENT_TOOLS, "--permission-mode", "dontAsk",
         "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--no-session-persistence",
     ]  # fmt: skip
@@ -239,18 +285,18 @@ async def escalate_agent(
     max_turns: int = 40,
     timeout_s: int = 1200,
     cooldown_s: float = LATCH_COOLDOWN_S,
-    model: str = "",
+    boss: str = "",
 ) -> Escalation:
     """One read-only agent run for `purpose`, inside its latch and daily cap. `prompt` should be SHORT (the
     command line is logged): point the reader at a brief file inside `working_dir`. The reply is the run's
-    final message; a run that ends without one (turns spent, an error) is not ok. `model`: the CLI's
-    --model (default AGENT_MODEL)."""
+    final message; a run that ends without one (turns spent, an error) is not ok. `boss`: the LLMVP boss
+    entry whose model runs it (default BOSS_READER)."""
     refused = await _admit(effects, purpose, daily_cap)
     if refused:
         return refused
     t0 = time.time()
     res = await effects.run_command(
-        agent_command(prompt, max_turns=max_turns, model=model),
+        agent_command(prompt, max_turns=max_turns, boss=boss),
         working_dir=working_dir,
         timeout=timeout_s,
     )

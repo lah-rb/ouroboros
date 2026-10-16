@@ -59,9 +59,9 @@ OCR_STATUSES = ("extracted", "extract_unverified", "extract_lingual", "curate_ov
 
 
 def _judge() -> str:
-    from agent.actions.cloud_escalation import AGENT_MODEL
+    from agent.actions.cloud_escalation import reader_cli
 
-    return f"{AGENT_MODEL} reader (oversize cut)"
+    return f"{reader_cli()[1]} reader (oversize cut)"
 
 
 def _cc():

@@ -441,3 +441,26 @@ def test_is_error_result_surfaces_status_and_subtype(tmp_path):
         asyncio.run(p.complete("hi"))
     msg = str(e.value)
     assert "529" in msg and "overloaded" in msg and "service overloaded" in msg
+
+
+def test_a_boss_entry_that_extends_another_carries_its_model(tmp_path, monkeypatch):
+    """boss-sonnet-reader extends boss-sonnet (2026-10-16): the reader's model is the boss's, so a bump is
+    one edit -- routing (remote_config) reads the chain as list_models does."""
+    from core import model_registry
+
+    configs = tmp_path / "configs"
+    (configs / "boss").mkdir(parents=True)
+    (configs / "boss" / "boss-x.yaml").write_text(
+        "provider: claude_cli\nmodel: claude-sonnet-5-5\nclaude_bin: /nowhere/claude\n"
+    )
+    (configs / "boss" / "boss-x-reader.yaml").write_text(
+        "extends: boss-x\neffort: medium\n"
+    )
+    monkeypatch.setattr(model_registry, "CONFIGS_DIR", configs)
+    rc = model_registry.remote_config("boss-x-reader")
+    assert (
+        rc.model == "claude-sonnet-5-5"
+        and rc.effort == "medium"
+        and rc.claude_bin == "/nowhere/claude"
+    )
+    assert model_registry.remote_config("boss-x").effort is None

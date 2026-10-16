@@ -52,10 +52,12 @@ class ClaudeCliProvider:
         *,
         claude_bin: str = "claude",
         timeout_s: float = 300.0,
+        effort: Optional[str] = None,
     ):
         self._model = model
         self._bin = resolve_bin(claude_bin)
         self._timeout_s = timeout_s
+        self._effort = effort
 
     async def complete(
         self,
@@ -74,6 +76,7 @@ class ClaudeCliProvider:
             "json",
             "--max-turns",
             "1",
+            *(["--effort", self._effort] if self._effort else []),
             # Advisory text only — the consult contract (escalate is
             # read-only, 72d3901) wants a paragraph of direction, never an
             # investigation. Under --max-turns 1 an ATTEMPTED tool call is

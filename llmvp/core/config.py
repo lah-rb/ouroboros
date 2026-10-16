@@ -1088,6 +1088,9 @@ class RemoteModelConfig(BaseModel):
     timeout_s: float = 300.0
     # claude_cli: binary override (tests point this at a fake).
     claude_bin: str = "claude"
+    # claude_cli: the CLI's --effort (thinking budget). Unset = the CLI's own default. A READER entry
+    # (boss-sonnet-reader: the pipeline's read-only `claude -p` runs) sets it.
+    effort: Optional[str] = None
     # openai_compat: base URL including /v1 (e.g. http://localhost:1234/v1)
     # and an optional ENV VAR NAME holding the API key (never the key).
     base_url: Optional[str] = None
