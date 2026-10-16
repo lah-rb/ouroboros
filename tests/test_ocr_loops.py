@@ -106,6 +106,19 @@ def test_a_japanese_page_anchors_by_character():
     assert "充放電試験は二十五度で行い" in new and "評価した評価した" not in new
 
 
+def test_a_loop_over_dot_leaders_between_agreeing_reads_is_removed():
+    """A contents page: paddle read the leaders as "∗∗" and looped; both reads agree on every word
+    straight across the marker, which global alignment once called "no shared stretch".
+    """
+    page = ("## Contents\n1 Background of the study ∗∗∗∗ 1\n1.2 Aim of the study ∗∗ "
+            f"{MARK}∗ 7\n2 Existing knowledge of groundwater redox ∗∗ 9")  # fmt: skip
+    backup = ("Contents\n1 Background of the study …… 1\n1.2 Aim of the study …… 7\n"
+              "2 Existing knowledge of groundwater redox …… 9")  # fmt: skip
+    new, done = O.repair_page(page, backup)
+    assert done[0].ok and O.MARKER_RE.search(new) is None, done[0].why
+    assert "Aim of the study …… 7" in new and "2 Existing knowledge" in new
+
+
 def test_junk_after_a_correct_read_is_an_empty_splice():
     """The AGU page: paddle read Table 3 whole, then looped on a value the page never prints."""
     page = f"Scene maximum 0.054631 0.008159 0.001978 0.000247\n{MARK}\n"

@@ -192,14 +192,20 @@ def _splice_table(page: str, span: tuple[int, int], m: re.Match, backup: str) ->
                         "before": page[max(0, ts - 600):ts], "after": page[te:te + 600]})  # fmt: skip
 
 
+def _anchors(words: list[str]) -> bool:
+    """At least ANCHOR words of shared text (a CJK character counts half)."""
+    return sum(0.5 if _CJK_RE.fullmatch(w) else 1.0 for w in words) >= ANCHOR
+
+
 def _aligned_blocks(pw: list[str], bw: list[str]) -> list[tuple[int, int, int]]:
     """Matching blocks (paddle index, backup index, size) of at least ANCHOR tokens, in page order
     (a CJK character weighs half a word: 8 of them anchor)."""
     import difflib
 
     sm = difflib.SequenceMatcher(None, pw, bw, autojunk=False)
-    return [(a, b, n) for a, b, n in sm.get_matching_blocks()
-            if sum(0.5 if _CJK_RE.fullmatch(w) else 1.0 for w in pw[a : a + n]) >= ANCHOR]  # fmt: skip
+    return [
+        (a, b, n) for a, b, n in sm.get_matching_blocks() if _anchors(pw[a : a + n])
+    ]
 
 
 def splice(page: str, backup: str) -> Splice:
@@ -226,7 +232,21 @@ def splice(page: str, backup: str) -> Splice:
     at_marker = sum(
         1 for _, s, _ in ptoks if s < m.start()
     )  # paddle tokens before the marker
-    blocks = _aligned_blocks(pw, bw)
+    blocks = []
+    for a, b, n in _aligned_blocks(pw, bw):
+        if a < at_marker < a + n:
+            # the reads agree straight across the marker: no word was lost there (a contents page whose
+            # dot leaders paddle read as a run of "∗∗", 2026-10-16) -- split the block into the two anchors
+            # -- each half an anchor in its own right, or it is no anchor at all (one shared character
+            # either side is chance: "た" ends both "評価した" and "あった")
+            k = at_marker - a
+            blocks += [
+                h
+                for h in ((a, b, k), (at_marker, b + k, n - k))
+                if _anchors(pw[h[0] : h[0] + h[2]])
+            ]
+        else:
+            blocks.append((a, b, n))
     before = [blk for blk in blocks if blk[0] + blk[2] <= at_marker]
     after = [blk for blk in blocks if blk[0] >= at_marker]
     if not before and not after:
