@@ -100,8 +100,13 @@ class FleetSupervisor:
     def reconcile(self, *, exclude_hosts: set[str] = frozenset()) -> dict:
         from agent.scheduler.fleet import host_models_for, lanes_for_mission
 
-        lanes, caps = lanes_for_mission(self.effects)
-        skip = set(exclude_hosts) | self._idled
+        # a host with a swap queued or under way keeps its routes and gets no
+        # lanes until the swap is confirmed (a version bump can land first)
+        held = set(exclude_hosts) | set(
+            getattr(self.effects, "_fleet_swaps", None) or ()
+        )
+        lanes, caps = lanes_for_mission(self.effects, hold_hosts=frozenset(held))
+        skip = held | self._idled
         lanes = [ln for ln in lanes if ln.host not in skip]
         fresh = host_models_for(self.effects, lanes)
         for host in list(self.pool.host_models):
@@ -170,6 +175,7 @@ class FleetSupervisor:
                 )  # fmt: skip
 
     async def swap(self, host: str) -> bool:
+        (getattr(self.effects, "_fleet_swaps", None) or set()).discard(host)
         fleet = getattr(self.effects, "_fleet", None) or {}
         h = (fleet.get("hosts") or {}).get(host) or {}
         want = str(h.get("model") or "")

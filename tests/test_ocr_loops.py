@@ -93,6 +93,19 @@ def test_a_real_loop_is_filled_from_the_backup_and_the_hallucination_dropped():
     ), "the judge sees what was removed"
 
 
+def test_a_japanese_page_anchors_by_character():
+    """Clause-long tokens never matched when the readers differed by one character."""
+    page = ("カルシウムイオン二次電池の正極材料として、層状酸化物の構造を評価した。"
+            f"評価した評価した{MARK}XRD測定により各試料の相を同定し、格子定数を求めた。")  # fmt: skip
+    backup = ("カルシウムイオン二次電池の正極材料として、層状酸化物の構造を評価した。"
+              "充放電試験は二十五度で行い、容量は百二十ミリアンペア時毎グラムであった。"
+              "XRD測定により各試料の相を同定し、格子定数を求めた。")  # fmt: skip
+    backup = backup.replace("正極", "正種", 1)  # the readers disagree on one character
+    new, done = O.repair_page(page, backup)
+    assert done[0].ok and O.MARKER_RE.search(new) is None, done[0].why
+    assert "充放電試験は二十五度で行い" in new and "評価した評価した" not in new
+
+
 def test_junk_after_a_correct_read_is_an_empty_splice():
     """The AGU page: paddle read Table 3 whole, then looped on a value the page never prints."""
     page = f"Scene maximum 0.054631 0.008159 0.001978 0.000247\n{MARK}\n"

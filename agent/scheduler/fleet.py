@@ -468,7 +468,9 @@ def fleet_env_knobs(env: Optional[dict] = None) -> list[str]:
     return [k for k in knobs if str(env.get(k, "")).strip()]
 
 
-def lanes_for_mission(effects) -> tuple[list[Lane], Optional[dict]]:
+def lanes_for_mission(
+    effects, *, hold_hosts: frozenset[str] = frozenset()
+) -> tuple[list[Lane], Optional[dict]]:
     """(lanes, caps) the worker pool starts with.
 
     No fleet block -> the legacy builders (caps None = the pool's defaults).
@@ -477,6 +479,12 @@ def lanes_for_mission(effects) -> tuple[list[Lane], Optional[dict]]:
     knobs ignored with one WARNING, OUROBOROS_DISABLE_LANES still honoured
     as the emergency switch. An INVALID fleet runs no lanes (controller only)
     and says why -- never a silent fall back to another lane set.
+
+    `hold_hosts`: hosts mid-swap. Their routes keep naming the model they
+    SERVE until the swap is confirmed: the fleet already names the new one,
+    and the old lanes finishing their unit in hand would ask the host for a
+    model it has not loaded ("a completion never loads weights" -- every Mac
+    curate and translate lane's last unit, 2026-10-16).
     """
     import logging
 
@@ -500,7 +508,10 @@ def lanes_for_mission(effects) -> tuple[list[Lane], Optional[dict]]:
         log.error("fleet: INVALID -- no lanes started (controller only): %s", e)
         return [], None
     if isinstance(domains, dict):
-        domains.update(plan.routes)
+        hosts = fleet.get("hosts") or {}
+        held = {str((hosts.get(h) or {}).get("endpoint") or "") for h in hold_hosts}
+        domains.update({k: r for k, r in plan.routes.items()
+                        if str((r or {}).get("endpoint") or "") not in held - {""}})  # fmt: skip
     try:  # curate selection's seat facts (P4); ChildEffects reach it by getattr
         effects._fleet_view = curate_view(fleet)
     except Exception:  # noqa: BLE001 -- never fail a start on a view

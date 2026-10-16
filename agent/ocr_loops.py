@@ -105,7 +105,12 @@ async def hold_on_booking(effects: Any, rec: dict) -> None:
 # ── the splice ───────────────────────────────────────────────────────
 
 _TAG = re.compile(r"<[^>]+>")
-_TOKEN = re.compile(r"[^\W_]+(?:[.,][0-9]+)*", re.UNICODE)
+#: Scripts written without spaces (kana, Han, Hangul): one token per character. As words, a whole
+#: clause was one token, and a single character the two readers disagree on lost every anchor
+#: ("the backup read shares no stretch of text", a Japanese thesis, 2026-10-16).
+_CJK = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff66-\uff9f"
+_CJK_RE = re.compile(f"[{_CJK}]")
+_TOKEN = re.compile(f"[{_CJK}]|(?:(?![{_CJK}])[^\\W_])+(?:[.,][0-9]+)*", re.UNICODE)
 #: Lines OvisOCR2 writes that paddle's layout stage drops as furniture: page numbers ("8", "8 of 25"),
 #: download/licence banners (anywhere in the line: "21562202: 2006, E2. Downloaded from https://..."),
 #: and DOI/URL-only lines.
@@ -188,11 +193,13 @@ def _splice_table(page: str, span: tuple[int, int], m: re.Match, backup: str) ->
 
 
 def _aligned_blocks(pw: list[str], bw: list[str]) -> list[tuple[int, int, int]]:
-    """Matching blocks (paddle index, backup index, size) of at least ANCHOR tokens, in page order."""
+    """Matching blocks (paddle index, backup index, size) of at least ANCHOR tokens, in page order
+    (a CJK character weighs half a word: 8 of them anchor)."""
     import difflib
 
     sm = difflib.SequenceMatcher(None, pw, bw, autojunk=False)
-    return [(a, b, n) for a, b, n in sm.get_matching_blocks() if n >= ANCHOR]
+    return [(a, b, n) for a, b, n in sm.get_matching_blocks()
+            if sum(0.5 if _CJK_RE.fullmatch(w) else 1.0 for w in pw[a : a + n]) >= ANCHOR]  # fmt: skip
 
 
 def splice(page: str, backup: str) -> Splice:

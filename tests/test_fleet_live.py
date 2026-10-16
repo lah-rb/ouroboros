@@ -224,6 +224,41 @@ async def test_a_swap_drains_swaps_and_rebuilds_the_hosts_lanes():
 
 
 @pytest.mark.asyncio
+async def test_a_swapping_hosts_routes_name_the_model_it_serves_until_the_swap():
+    """2026-10-16: the swap's first reconcile pointed the Mac's routes at the new
+    model while its old lanes were still finishing a unit; every one of them
+    asked the Mac for a model it had not loaded."""
+    eff = _FleetEff(_fleet(MUSE), MUSE)
+    pool, sup = await _pool(eff)
+    mac = eff._fleet["hosts"]["mac"]["endpoint"]
+
+    def mac_models():
+        return {r["model"] for r in eff._llmvp_domains.values() if r["endpoint"] == mac}
+
+    assert mac_models() == {MUSE}
+    eff._fleet, swap = F.apply_patch(
+        eff._fleet, {"op": "set_model", "host": "mac", "model": QWEN}
+    )
+    eff._fleet_swaps = {swap}
+    eff._fleet_version += 1
+    sup.reconcile()  # a version-bump reconcile before the swap is taken up
+    assert mac_models() == {MUSE} and "curate_r1" not in _names(pool)
+    seen = []
+    real = eff.client.raw_graphql
+
+    async def spy(query, timeout=10.0):
+        if "swapModel" in query:
+            seen.append(mac_models())
+        return await real(query, timeout)
+
+    eff.client.raw_graphql = spy
+    await sup.tick()
+    assert seen == [{MUSE}], "routes held through the drain"
+    assert QWEN in mac_models() and "curate_r1" in _names(pool)
+    await pool.stop()
+
+
+@pytest.mark.asyncio
 async def test_a_failed_swap_records_what_the_host_really_serves():
     eff = _FleetEff(_fleet(MUSE), MUSE)
     eff.host.fail_swap = True
