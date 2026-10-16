@@ -65,9 +65,11 @@ def _places_md(places: list[dict]) -> str:
     out = []
     for p in places:
         s = p["splice"]
-        out.append(f"## Place {p['n']} (page_{p['page']}.png, {s.mode})\n\nBEFORE:\n```\n{s.meta.get('before', '')[-500:]}\n```\n\n"
-                   f"INSERTED:\n```\n{s.inserted or '(nothing)'}\n```\n\nAFTER:\n```\n{s.meta.get('after', '')[:500]}\n```\n\n"
-                   f"REVIEWER: verdict \"{p['sonnet']['verdict']}\" -- {p['sonnet'].get('note', '')}\n")  # fmt: skip
+        out.append(
+            f"## Place {p['n']} (page_{p['page']}.png, {s.mode})\n\nBEFORE:\n```\n{s.meta.get('before', '')[-500:]}\n```\n\n"
+            f"INSERTED:\n```\n{s.inserted or '(nothing)'}\n```\n\nAFTER:\n```\n{s.meta.get('after', '')[:500]}\n```\n\n"
+            f"REVIEWER: verdict \"{p['sonnet']['verdict']}\" -- {p['sonnet'].get('note', '')}\n"
+        )
     return "\n".join(out)
 
 
@@ -83,8 +85,13 @@ def _parse(text: str, n: int) -> list[dict] | None:
     return rows
 
 
-def _rebuild(pages: list[str], reads: dict[int, str], furniture: frozenset, marked: list[int],
-             fixes: dict[int, str]) -> tuple[list[str], list]:  # fmt: skip
+def _rebuild(
+    pages: list[str],
+    reads: dict[int, str],
+    furniture: frozenset,
+    marked: list[int],
+    fixes: dict[int, str],
+) -> tuple[list[str], list]:
     """Splice every marker again, with each place's insertion replaced by its fixed text (by place index)."""
     new_pages, splices, k = list(pages), [], 0
     for i in marked:
@@ -110,31 +117,63 @@ async def arbitrate(fx, key: str, rec: dict, apply: bool) -> dict:
     from agent.actions.scholarly_actions import append_extraction_records
 
     st = rec.get("ocr_loops") or {}
-    md = (CORPUS / (rec.get("md_path") or f"databank/markdown/{key}.md")).read_text(encoding="utf-8")
+    md = (CORPUS / (rec.get("md_path") or f"databank/markdown/{key}.md")).read_text(
+        encoding="utf-8"
+    )
     pages, marked = md.split(O.PAGE_SEP), O.marker_pages(md)
     judged = CORPUS / M.STAGE_DIR / key[:120]
-    reads = {i: (judged / f"backup_{i + 1}.md").read_text(encoding="utf-8") for i in marked}
+    reads = {
+        i: (judged / f"backup_{i + 1}.md").read_text(encoding="utf-8") for i in marked
+    }
     furniture = O.furniture_lines(reads)
     _, splices = _rebuild(pages, reads, furniture, marked, {})
     repairs = st.get("repairs") or []
     if len(repairs) != len(splices):
-        return {"key": key, "skip": f"{len(splices)} places now vs {len(repairs)} judged"}
-    places = [{"n": n + 1, "k": k, "page": splices[k].meta["page"], "splice": splices[k], "sonnet": repairs[k],
-               "same_text": len(splices[k].inserted) == repairs[k].get("inserted_chars")}
-              for n, k in enumerate([k for k, r in enumerate(repairs) if r.get("verdict") != "complete"])]  # fmt: skip
+        return {
+            "key": key,
+            "skip": f"{len(splices)} places now vs {len(repairs)} judged",
+        }
+    places = [
+        {
+            "n": n + 1,
+            "k": k,
+            "page": splices[k].meta["page"],
+            "splice": splices[k],
+            "sonnet": repairs[k],
+            "same_text": len(splices[k].inserted) == repairs[k].get("inserted_chars"),
+        }
+        for n, k in enumerate(
+            [k for k, r in enumerate(repairs) if r.get("verdict") != "complete"]
+        )
+    ]
     stage = CORPUS / ".agent" / "ocr_loop_arbiter" / key[:120]
     stage.mkdir(parents=True, exist_ok=True)
     for p in places:
         shutil.copy2(judged / f"page_{p['page']}.png", stage / f"page_{p['page']}.png")
     (stage / "places.md").write_text(_places_md(places), encoding="utf-8")
     (stage / "BRIEF.md").write_text(BRIEF, encoding="utf-8")
-    esc = await escalate_agent(fx, "Follow BRIEF.md in this directory.", purpose=PURPOSE, daily_cap=CAP,
-                               working_dir=str(stage), max_turns=20, timeout_s=1500, model=MODEL)  # fmt: skip
+    esc = await escalate_agent(
+        fx,
+        "Follow BRIEF.md in this directory.",
+        purpose=PURPOSE,
+        daily_cap=CAP,
+        working_dir=str(stage),
+        max_turns=20,
+        timeout_s=1500,
+        model=MODEL,
+    )
     if not esc.ok:
-        return {"key": key, "skip": f"arbiter unavailable: {(esc.error or esc.skipped)[:200]}"}
+        return {
+            "key": key,
+            "skip": f"arbiter unavailable: {(esc.error or esc.skipped)[:200]}",
+        }
     verdicts = _parse(esc.text, len(places))
     if verdicts is None:
-        return {"key": key, "skip": "the arbiter's reply did not parse", "reply": esc.text[:400]}
+        return {
+            "key": key,
+            "skip": "the arbiter's reply did not parse",
+            "reply": esc.text[:400],
+        }
     fixes, rows = {}, []
     for p, v in zip(places, verdicts):
         seg, applied = p["splice"].inserted, True
@@ -147,30 +186,72 @@ async def arbitrate(fx, key: str, rec: dict, apply: bool) -> dict:
         ok = bool(v.get("fixable")) and applied
         if ok:
             fixes[p["k"]] = seg
-        rows.append({"key": key, "page": p["page"], "mode": p["splice"].mode, "same_text": p["same_text"],
-                     "sonnet_verdict": p["sonnet"].get("verdict"), "sonnet_note": p["sonnet"].get("note"),
-                     "opus_on_sonnet": v.get("reviewer"), "edits": v.get("edits") or [], "fixable": bool(v.get("fixable")),
-                     "edits_applied": applied, "opus_note": v.get("note", "")})  # fmt: skip
+        rows.append(
+            {
+                "key": key,
+                "page": p["page"],
+                "mode": p["splice"].mode,
+                "same_text": p["same_text"],
+                "sonnet_verdict": p["sonnet"].get("verdict"),
+                "sonnet_note": p["sonnet"].get("note"),
+                "opus_on_sonnet": v.get("reviewer"),
+                "edits": v.get("edits") or [],
+                "fixable": bool(v.get("fixable")),
+                "edits_applied": applied,
+                "opus_note": v.get("note", ""),
+            }
+        )
     with OUT.open("a", encoding="utf-8") as fh:
         for r in rows:
             fh.write(json.dumps(r, ensure_ascii=False) + "\n")
     out = {"key": key, "places": len(places), "fixed": len(fixes), "rows": rows}
-    arbitration = {"by": MODEL, "at": datetime.now(timezone.utc).isoformat(),
-                   "places": [{k: r[k] for k in ("page", "opus_on_sonnet", "edits", "fixable", "opus_note")} for r in rows]}  # fmt: skip
+    arbitration = {
+        "by": MODEL,
+        "at": datetime.now(timezone.utc).isoformat(),
+        "places": [
+            {
+                k: r[k]
+                for k in ("page", "opus_on_sonnet", "edits", "fixable", "opus_note")
+            }
+            for r in rows
+        ],
+    }
     if not apply:
         return out
     if len(fixes) == len(places):
         new_pages, splices = _rebuild(pages, reads, furniture, marked, fixes)
-        summary = [{**repairs[k], "inserted_chars": len(s.inserted),
-                    **({"verdict": "complete", "arbitrated_from": repairs[k].get("verdict")} if k in fixes else {})}
-                   for k, s in enumerate(splices)]  # fmt: skip
-        res = await M.book_release(fx, key, rec, md=md, new_md=O.PAGE_SEP.join(new_pages), marked=marked,
-                                   summary=summary, provenance={"arbitration": arbitration})  # fmt: skip
+        summary = [
+            {
+                **repairs[k],
+                "inserted_chars": len(s.inserted),
+                **(
+                    {
+                        "verdict": "complete",
+                        "arbitrated_from": repairs[k].get("verdict"),
+                    }
+                    if k in fixes
+                    else {}
+                ),
+            }
+            for k, s in enumerate(splices)
+        ]
+        res = await M.book_release(
+            fx,
+            key,
+            rec,
+            md=md,
+            new_md=O.PAGE_SEP.join(new_pages),
+            marked=marked,
+            summary=summary,
+            provenance={"arbitration": arbitration},
+        )
         out["booked"] = res.get("outcome")
         if res.get("outcome") == "rebank_failed":
             out["reason"] = res["reason"]
     else:
-        await append_extraction_records(fx, [{**rec, "ocr_loops": {**st, "arbitration": arbitration}}])
+        await append_extraction_records(
+            fx, [{**rec, "ocr_loops": {**st, "arbitration": arbitration}}]
+        )
         out["booked"] = "still quarantined"
     return out
 
@@ -194,7 +275,9 @@ async def main_async(a) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--spots", required=True)
     ap.add_argument("--apply", action="store_true")
     return asyncio.run(main_async(ap.parse_args()))

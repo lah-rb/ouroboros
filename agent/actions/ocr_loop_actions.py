@@ -273,8 +273,7 @@ def furniture_pages(read: set[int], n_pages: int) -> set[int]:
 # ── one document ──────────────────────────────────────────────────────────
 
 
-async def repair_one(effects: Any, key: str, rec: dict, *, apply: bool = True, judge: bool = True,
-                     endpoint: str = "") -> dict:  # fmt: skip
+async def repair_one(effects: Any, key: str, rec: dict, *, apply: bool = True, judge: bool = True,endpoint: str = "") -> dict:  # fmt: skip
     """Re-read, splice, judge and book one held document. Returns its outcome row:
     released | quarantined | reader_unavailable | judge_unavailable (the last two book nothing).
     """
