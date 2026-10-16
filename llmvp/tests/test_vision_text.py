@@ -130,3 +130,16 @@ def test_newlines_survive_for_families_whose_content_marker_is_a_newline():
     for family in ("qwen", "gemma"):
         out = clean("FIT: yes\nTYPE: research\nTECHNIQUE: raman", family)
         assert out == "FIT: yes\nTYPE: research\nTECHNIQUE: raman", family
+
+
+def test_a_leading_think_block_is_not_the_answer():
+    """OvisOCR2 (Qwen3.5) through the pool path wrote an empty think block ahead
+    of every page it read (2026-10-16): the pool renders with the GGUF template,
+    which does not pre-close it. The block goes; the transcription stays whole."""
+    page = "E02S15\n\n<table><tr><td>Scene minimum</td><td>-0.002739</td></tr></table>"
+    assert clean("<think>\n\n</think>\n\n" + page, "qwen") == page
+    assert clean("<think>reading the table first</think>\n" + page, "qwen") == page
+    # an UNCLOSED block (budget ran out) is left for the caller to see
+    assert clean("<think>still going", "qwen") == "still going"
+    # think tags are never content: a stray closer mid-text is stripped
+    assert "</think>" not in clean(page + "</think>", "qwen")

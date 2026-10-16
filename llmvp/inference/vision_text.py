@@ -122,6 +122,20 @@ def clean(text: str, family: str) -> str:
         if idx != -1:
             text = text[:idx]
 
+    # A TAG-STYLE THINK BLOCK that opens the reply is reasoning, never the answer
+    # (the text path's FSM files it as thinking). The pool path renders with the
+    # GGUF's own template, which for OvisOCR2 (Qwen3.5) does not pre-close the
+    # block, so the model wrote `<think>\n\n</think>\n\n` ahead of every page it
+    # read (2026-10-16, the 3060 OCR fallback). Cut through the first closer; an
+    # unclosed block (budget ran out mid-reasoning) is left for the caller to see.
+    th = getattr(sch, "thinking", None)
+    open_t = getattr(th, "open_tag", "") if th else ""
+    close_t = getattr(th, "close_tag", "") if th else ""
+    if open_t and close_t:
+        lead = text.lstrip()
+        if lead.startswith(open_t) and close_t in lead:
+            text = lead[lead.index(close_t) + len(close_t) :]
+
     if content_head and content_head in text:
         # LONGEST pass, not the last one. "Last" was wrong and cost real
         # answers: measured 2026-08-12, the model wrote a complete 2,360-char
@@ -151,6 +165,8 @@ def clean(text: str, family: str) -> str:
         sch.tokens.msg_close,
         sch.tokens.gen_stop,
         getattr(sch.tokens, "thinking_close", ""),
+        open_t,
+        close_t,
         getattr(sch.tokens, "bos", ""),
         content_head,
         reasoning_head,
