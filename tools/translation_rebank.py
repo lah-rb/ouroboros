@@ -114,6 +114,7 @@ def _write_bank(
     ws: Path, key: str, src: str, plan: list[int], parts: dict, epoch: int
 ) -> None:
     tdir = ws / "databank" / "translations"
+    tdir.mkdir(parents=True, exist_ok=True)
     path = tdir / f"{key}.parts.jsonl"
     if path.is_file() and path.stat().st_size:
         bdir = tdir / "_rebank_backup"

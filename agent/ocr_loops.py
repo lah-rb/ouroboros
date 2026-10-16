@@ -20,8 +20,9 @@ THE STAGE (operator, 2026-10-15/16; OPEN_TASKS §25a):
      (`JUDGE_BRIEF`, `parse_judgement`). It judges; it never transcribes (its filter blocks verbatim copy).
      Complete -> released; otherwise -> quarantined for the operator (operator choice (a)).
 
-A translated document is quarantined, not repaired: the splice is source-language text, and its English
-needs a re-bank after the source changes (agent/translation_rebank.py).
+A translated document is repaired at its SOURCE, and its translation re-banked onto the repaired source so
+the translate drain patches only the changed chunks (agent/actions/ocr_loop_actions.py: the lane, the booking
+and the downstream re-arming).
 """
 
 from __future__ import annotations
@@ -61,6 +62,14 @@ HELD_STATES = ("held", "quarantined")
 def held(record: dict) -> bool:
     """Is the document held for its OCR loops (waiting for repair, or quarantined)?"""
     return (record.get("ocr_loops") or {}).get("status") in HELD_STATES
+
+
+def repack_after_patch(record: dict) -> bool:
+    """A released translated paper whose pack was cut from English made of the damaged source: the
+    translate drain's patch of the repaired chunks queues its repack (agent/actions/ocr_loop_actions.py).
+    """
+    st = record.get("ocr_loops") or {}
+    return st.get("status") == "released" and bool(st.get("repack_after_patch"))
 
 
 def marker_pages(md: str) -> list[int]:

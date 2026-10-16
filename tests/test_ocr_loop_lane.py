@@ -1,0 +1,258 @@
+"""agent/actions/ocr_loop_actions.py: the OCR-loop repair as a pipeline lane, and what a release re-arms
+(2026-10-16: the operator put the repairs into the scraper pipeline)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+
+import pytest
+
+from agent import ocr_loops as O
+from agent.actions import ocr_loop_actions as M
+
+MARK = "*[degenerate OCR run collapsed: 120 repeated words of 'the case is' — content at this location was not read]*"
+PAGE = f"The calcite band sits at 1086 cm-1 in every sample. The case is {MARK} and the aragonite band follows at 1085 cm-1 here."  # fmt: skip
+BACKUP = "The calcite band sits at 1086 cm-1 in every sample. Dolomite shows its band at 1097 cm-1 instead. And the aragonite band follows at 1085 cm-1 here."  # fmt: skip
+
+
+def _ws(tmp_path: Path, rec: dict, *, en: str = "") -> Path:
+    import pymupdf
+
+    from agent.actions.scholarly_actions import _JSONL_INDEX
+
+    _JSONL_INDEX.clear()
+    db = tmp_path / "databank"
+    (db / "markdown").mkdir(parents=True)
+    (db / "pdfs").mkdir()
+    md = O.PAGE_SEP.join(["Front page text of the paper.", PAGE])
+    (db / "markdown" / "k.md").write_text(md, encoding="utf-8")
+    if en:
+        (db / "markdown" / "k.en.md").write_text(en, encoding="utf-8")
+    pdf = pymupdf.open()
+    for _ in range(2):
+        pdf.new_page()
+    pdf.save(str(db / "pdfs" / "k.pdf"))
+    base = {"paper_key": "k", "title": "K", "md_path": "databank/markdown/k.md", "pdf_path": "databank/pdfs/k.pdf",
+            "extraction_status": "extracted", "ocr_loops": {"status": "held", "pages": [1], "markers": 1}}  # fmt: skip
+    from agent.actions.scholarly_actions import EXTRACTION_OWNED_FIELDS
+
+    full = {**base, **rec}
+    (db / "papers.jsonl").write_text(json.dumps(full) + "\n")
+    ext = {
+        k: v
+        for k, v in full.items()
+        if k in EXTRACTION_OWNED_FIELDS or k == "paper_key"
+    }
+    (db / "extraction.jsonl").write_text(json.dumps(ext) + "\n")
+    return tmp_path
+
+
+def _fx(ws: Path):
+    from agent.effects.local import LocalEffects
+
+    return LocalEffects(str(ws))
+
+
+def _rec(ws: Path) -> dict:
+    from agent.actions.scholarly_actions import _JSONL_INDEX, read_databank
+
+    _JSONL_INDEX.clear()
+    return asyncio.run(read_databank(_fx(ws)))["k"]
+
+
+@pytest.fixture
+def reader_and_judge(monkeypatch):
+    """The box's OvisOCR2 read and the Sonnet judge, faked: the judge finds every place complete."""
+    from agent.actions import cloud_escalation as ce
+
+    calls = {"reads": 0, "judged": 0}
+
+    def read_page(endpoint, png):
+        calls["reads"] += 1
+        return BACKUP
+
+    async def escalate_agent(effects, prompt, **kw):
+        calls["judged"] += 1
+        brief = (Path(kw["working_dir"]) / "repair.md").read_text()
+        n = brief.count("### Place")
+        return ce.Escalation(ok=True, text=json.dumps({"places": [
+            {"place": i + 1, "verdict": "complete", "loop_kind": "real_loop", "note": ""} for i in range(max(n, 1))]}))  # fmt: skip
+
+    monkeypatch.setattr(M, "read_page", read_page)
+    monkeypatch.setattr(ce, "escalate_agent", escalate_agent)
+    return calls
+
+
+def test_the_prompt_is_ovis_official_prompt():
+    bench = (
+        Path(__file__).resolve().parent.parent
+        / "dev"
+        / "ocr_backup_bench"
+        / "ovis_prompt.txt"
+    )
+    assert M.PROMPT == "\n" + bench.read_text().strip()
+
+
+def test_selection_follows_the_approved_order_and_skips_claims_and_reader_failures():
+    held = {"ocr_loops": {"status": "held"}}
+    db = {
+        "z_other": {**held, "review_status": "denied", "deny_category": "corpus_fit"},
+        "y_packed": {**held, "review_status": "accepted", "pack_status": "packed"},
+        "x_damage": {
+            **held,
+            "review_status": "denied",
+            "deny_category": "extraction_damage",
+        },
+        "w_new": {**held},
+        "v_released": {"ocr_loops": {"status": "released"}},
+    }
+    assert M.select(db, set()) == "w_new"
+    assert M.select(db, {"w_new"}) == "x_damage"
+    M._READER_FAILED["x_damage"] = 1000.0
+    try:
+        assert M.select(db, {"w_new"}, now=1000.0 + 60) == "y_packed"
+        assert M.select(db, {"w_new"}, now=1000.0 + M.READER_RETRY_S + 1) == "x_damage"
+    finally:
+        M._READER_FAILED.clear()
+
+
+def test_a_released_packed_paper_is_queued_for_a_repack(tmp_path, reader_and_judge):
+    ws = _ws(tmp_path, {"review_status": "accepted", "pack_status": "packed"})
+    res = asyncio.run(M.repair_one(_fx(ws), "k", _rec(ws)))
+    assert res["outcome"] == "released" and res["repack"] == "needs_repack"
+    md = (ws / "databank" / "markdown" / "k.md").read_text()
+    assert (
+        O.MARKER_RE.search(md) is None and "Dolomite shows its band at 1097 cm-1" in md
+    )
+    rec = _rec(ws)
+    assert (
+        rec["pack_status"] == "needs_repack"
+        and rec["ocr_loops"]["status"] == "released"
+    )
+    assert rec["ocr_loops"]["repack_queued_at"] and not O.held(rec)
+    (backup,) = (ws / "databank" / "_ocr_loop_repair").glob("*/k.md")
+    assert MARK in backup.read_text(), "the original is kept"
+
+
+def test_a_released_damage_denial_is_re_armed_for_review(tmp_path, reader_and_judge):
+    ws = _ws(
+        tmp_path, {"review_status": "denied", "deny_category": "extraction_damage"}
+    )
+    res = asyncio.run(M.repair_one(_fx(ws), "k", _rec(ws)))
+    assert (
+        res["outcome"] == "released"
+        and res["rearmed_from"]["deny_category"] == "extraction_damage"
+    )
+    assert not _rec(ws).get("review_status")
+
+
+def test_a_translated_paper_is_repaired_at_its_source_and_its_translation_re_banked(
+    tmp_path, reader_and_judge, monkeypatch
+):
+    ws = _ws(tmp_path, {"review_status": "accepted", "pack_status": "packed", "translated": True,
+                        "md_en_path": "databank/markdown/k.en.md", "translate_epoch": 2}, en="English.")  # fmt: skip
+    seen = {}
+
+    def plan(root, key, rec, old, new):
+        seen.update(old=old, new=new)
+        return {
+            "plan": [len(new)],
+            "parts": {},
+            "carried": 0,
+            "dirty_chunks": 1,
+            "changed_pages": [1],
+        }
+
+    monkeypatch.setattr(M, "plan_translation_rebank", plan)
+    res = asyncio.run(M.repair_one(_fx(ws), "k", _rec(ws)))
+    assert res["outcome"] == "released" and res["retranslate"]["dirty_chunks"] == 1
+    assert MARK in seen["old"] and MARK not in seen["new"]
+    rec = _rec(ws)
+    assert rec["retranslate"] is True and rec["translate_epoch"] == 3
+    assert (
+        rec["pack_status"] == "packed"
+    ), "the repack waits for the patch of the repaired English"
+    assert O.repack_after_patch(rec)
+    bank = (ws / "databank" / "translations" / "k.parts.jsonl").read_text().splitlines()
+    assert json.loads(bank[0]) == {
+        "plan": [len(seen["new"])],
+        "src_len": len(seen["new"]),
+    }
+    from agent.actions.translation_actions import _retranslation_pending
+
+    assert _retranslation_pending(rec), "the translate drain owes the patch"
+
+
+def test_a_translation_that_cannot_be_re_banked_is_quarantined_untouched(
+    tmp_path, reader_and_judge, monkeypatch
+):
+    ws = _ws(tmp_path, {"review_status": "accepted", "translated": True}, en="English.")
+    monkeypatch.setattr(
+        M, "plan_translation_rebank", lambda *a: {"skip": "page count changed 2 -> 3"}
+    )
+    res = asyncio.run(M.repair_one(_fx(ws), "k", _rec(ws)))
+    assert res["outcome"] == "quarantined" and "page count changed" in res["reason"]
+    assert MARK in (ws / "databank" / "markdown" / "k.md").read_text()
+    assert _rec(ws)["ocr_loops"]["status"] == "quarantined"
+
+
+def test_a_reader_failure_books_nothing(tmp_path, reader_and_judge, monkeypatch):
+    ws = _ws(tmp_path, {"review_status": "accepted"})
+
+    def down(endpoint, png):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(M, "read_page", down)
+    res = asyncio.run(M.repair_one(_fx(ws), "k", _rec(ws)))
+    assert res["outcome"] == "reader_unavailable"
+    assert _rec(ws)["ocr_loops"]["status"] == "held", "the box, not the document"
+
+
+def test_the_lane_reads_nothing_when_the_judge_would_be_refused(
+    tmp_path, reader_and_judge, monkeypatch
+):
+    from agent.actions import cloud_escalation as ce
+    from agent.models import StepInput
+
+    ws = _ws(tmp_path, {"review_status": "accepted"})
+
+    async def capped(effects, purpose, cap):
+        return f"daily cap {cap} reached"
+
+    monkeypatch.setattr(ce, "would_admit", capped)
+    out = asyncio.run(M.action_ocr_loop_batch(StepInput(effects=_fx(ws))))
+    assert (
+        "judge unavailable" in out.result["reason"] and reader_and_judge["reads"] == 0
+    )
+
+
+def test_would_admit_counts_nothing(tmp_path):
+    from agent.actions import cloud_escalation as ce
+
+    fx = _fx(tmp_path)
+    (tmp_path / ".agent").mkdir()
+    assert asyncio.run(ce.would_admit(fx, "p", 1)) == ""
+    assert asyncio.run(ce.would_admit(fx, "p", 1)) == "", "asking twice spends nothing"
+    st = {"calls": {"p": {ce._today(): 1}}}
+    (tmp_path / ce.STATE_PATH).write_text(json.dumps(st))
+    assert "daily cap" in asyncio.run(ce.would_admit(fx, "p", 1))
+
+
+def test_the_patch_of_repaired_english_repacks_an_english_pack(tmp_path):
+    from agent.actions.translation_actions import _book_pack_state_after_translation
+
+    ws = _ws(
+        tmp_path,
+        {"review_status": "accepted", "pack_status": "packed", "pack_language": "en"},
+    )
+    rec = _rec(ws)
+    asyncio.run(_book_pack_state_after_translation(_fx(ws), rec, "translated", ""))
+    assert (
+        _rec(ws)["pack_status"] == "packed"
+    ), "a verified English pack stands on an ordinary patch"
+    asyncio.run(
+        _book_pack_state_after_translation(_fx(ws), rec, "translated", "", repack=True)
+    )
+    assert _rec(ws)["pack_status"] == "needs_repack"

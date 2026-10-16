@@ -1516,12 +1516,22 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
                 # pack is different: there is none, and the failure was the
                 # missing English this patch just booked (four accepted papers
                 # sat pack_failed with finished English, 2026-10-09).
-                if rec.get("pack_status") == "pack_failed":
-                    await _book_pack_state_after_translation(
-                        effects, rec, "translated", ""
-                    )
+                # An OCR-loop repair is the other: the pack was cut from English
+                # made of a damaged source, so the repaired English is repacked
+                # (once -- the flag is spent here, and `rec` is booked below).
                 from datetime import datetime, timezone
 
+                owed = ocr_loops.repack_after_patch(rec)
+                if rec.get("pack_status") == "pack_failed" or owed:
+                    await _book_pack_state_after_translation(
+                        effects, rec, "translated", "", repack=owed
+                    )
+                if owed:
+                    rec["ocr_loops"] = {
+                        **rec["ocr_loops"],
+                        "repack_after_patch": False,
+                        "repack_queued_at": datetime.now(timezone.utc).isoformat(),
+                    }
                 rec["retranslate"] = False
                 rec["retranslate_failed"] = ""
                 rec["translation_quality"]["patched_at"] = datetime.now(
@@ -1592,7 +1602,7 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
 
 
 async def _book_pack_state_after_translation(
-    effects, rec: dict, outcome: str, why: str
+    effects, rec: dict, outcome: str, why: str, *, repack: bool = False
 ) -> None:
     """Keep the PACK honest about the language it was cut from.
 
@@ -1619,7 +1629,14 @@ async def _book_pack_state_after_translation(
         # translation failed were packed from the original text straight into
         # English (dev/pack_failed_sonnet.py), so neither a later translation
         # nor a failed one says anything about the pack's language.
-        if rec.get("pack_language") == "en" and rec.get("pack_status") == "packed":
+        # ...unless the English it was cut from was made from a DAMAGED source
+        # (`repack`: an OCR-loop repair re-banked the translation, and this
+        # patch is the repaired English).
+        if (
+            not repack
+            and rec.get("pack_language") == "en"
+            and rec.get("pack_status") == "packed"
+        ):
             return
         # A SUPPLEMENT CHILD is never packed alone (pack_skipped_supplement, for
         # good): its translation says nothing about a pack. Two English children

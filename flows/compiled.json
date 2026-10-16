@@ -28138,6 +28138,76 @@
       "fallback": "reorganize"
     }
   },
+  "ocr_loop_drain": {
+    "flow": "ocr_loop_drain",
+    "version": 1,
+    "description": "Repair the next document held for collapsed OCR loops: a backup read\nof each marked page, a splice at the marker, a judgement of the splice\nagainst the page image. Returns an attempt summary.",
+    "context_tier": "session_task",
+    "returns": {
+      "ocr_loop_summary": {
+        "type": "dict",
+        "from": "context.ocr_loop_summary",
+        "optional": true
+      }
+    },
+    "projections": {},
+    "input": {
+      "required": [
+        "working_directory"
+      ],
+      "optional": []
+    },
+    "defaults": {
+      "config": {}
+    },
+    "steps": {
+      "drain": {
+        "action": "ocr_loop_batch",
+        "description": "Repair one document held for collapsed OCR loops",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "done"
+            }
+          ]
+        },
+        "publishes": [
+          "ocr_loop_summary"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "done": {
+        "action": "noop",
+        "description": "Drain complete",
+        "context": {
+          "required": [],
+          "optional": [
+            "ocr_loop_summary"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": true,
+        "status": "success"
+      }
+    },
+    "entry": "drain",
+    "overflow": {
+      "strategy": "split",
+      "fallback": "reorganize"
+    }
+  },
   "oversize_cut_drain": {
     "flow": "oversize_cut_drain",
     "version": 1,

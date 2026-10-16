@@ -143,6 +143,21 @@ async def escalate(
     return await _settle(effects, purpose, out, cooldown_s)
 
 
+async def would_admit(effects: Any, purpose: str, daily_cap: int) -> str:
+    """ "" when a call for `purpose` would go out now, else why not (latched, or the day's cap). Counts
+    nothing: a lane asks before it spends local work on a call the cap or the latch would refuse.
+    """
+    st = await _read_state(effects)
+    why = latched(st, purpose)
+    if why:
+        return f"latched: {why}"
+    if int(((st.get("calls") or {}).get(purpose) or {}).get(_today(), 0)) >= int(
+        daily_cap
+    ):
+        return f"daily cap {daily_cap} reached"
+    return ""
+
+
 async def _admit(effects: Any, purpose: str, daily_cap: int) -> Escalation | None:
     """None when a call may go out (and it is counted), else the refusal: latched, or the day's cap."""
     st = await _read_state(effects)

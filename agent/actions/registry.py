@@ -506,6 +506,9 @@ def build_action_registry() -> ActionRegistry:
     from agent.actions.oversize_cut import action_oversize_cut_batch
 
     registry.register("oversize_cut_batch", action_oversize_cut_batch)
+    from agent.actions.ocr_loop_actions import action_ocr_loop_batch
+
+    registry.register("ocr_loop_batch", action_ocr_loop_batch)
     from agent.actions.synth_actions import (
         action_synth_check_done,
         action_synth_generate_round,
