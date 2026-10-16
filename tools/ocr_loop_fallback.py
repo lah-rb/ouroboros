@@ -185,7 +185,9 @@ async def cmd_requeue(root: str, reason: str, keys: list[str], apply: bool) -> i
             continue
         if reason and reason not in str(st.get("reason") or ""):
             continue
-        back = {x: v for x, v in st.items() if x not in ("reason", "notes", "verdicts")}
+        back = {
+            x: v for x, v in st.items() if x not in ("reason", "repairs", "judge_reply")
+        }
         rows.append({**r, "ocr_loops": {**back, "status": "held",
                                         "requeued_from": str(st.get("reason") or "")[:300]}})  # fmt: skip
         print(f"  {k[:70]}  ({str(st.get('reason') or '')[:80]})")
