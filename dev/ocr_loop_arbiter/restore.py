@@ -34,7 +34,7 @@ from agent.actions import ocr_loop_actions as M  # noqa: E402
 from agent.actions.cloud_escalation import escalate_agent, reader_cli  # noqa: E402
 
 WS = Path(os.path.expanduser("~/corpora/ouroboros-spectra"))
-BOSS, PURPOSE, CAP = "boss-opus", "ocr_loop_restore", 40
+BOSS, PURPOSE, CAP = "boss-opus", "ocr_loop_restore", 150
 OUT = Path(__file__).resolve().parent / "restore_results.jsonl"
 
 BRIEF = """You are restoring text an OCR model lost in a scientific document. Read `places.md` here; each
