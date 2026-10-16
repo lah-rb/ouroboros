@@ -84,6 +84,8 @@ def test_the_exemption_is_only_for_marked_private_server_lines():
                 if ALLOW_MARKER in line and _URL_CONSTRUCTION.search(line):
                     marked.append(os.path.relpath(path, ROOT))
     assert sorted(marked) == [
+        # the 2026-10-15 OCR backup bench's own CPU llama-server (OvisOCR2)
+        "dev/ocr_backup_bench/ovis_pages.py",
         "tools/fig_review/fig_review.py",
         "tools/fig_review/vl_inspect.py",
     ], marked

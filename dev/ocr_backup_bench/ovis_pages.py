@@ -27,7 +27,8 @@ for m in json.load(open(os.path.join(B, "pages.json"))):
         "chat_template_kwargs": {"enable_thinking": False},
     }  # fmt: skip
     t0 = time.time()
-    req = urllib.request.Request("http://127.0.0.1:8095/v1/chat/completions", data=json.dumps(body).encode(),
+    # a standalone llama-server started for the bench (port 8095) -- not the LLMVP shim
+    req = urllib.request.Request("http://127.0.0.1:8095/v1/chat/completions", data=json.dumps(body).encode(),  # not the LLMVP shim
                                  headers={"content-type": "application/json"})  # fmt: skip
     try:
         with urllib.request.urlopen(req, timeout=1800) as r:
