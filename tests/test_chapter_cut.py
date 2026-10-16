@@ -282,7 +282,8 @@ def test_a_lower_level_content_heading_ends_a_reference_list():
         assert "annex data" not in md[a:b] and md[b:].startswith(heading), heading
     # ...while a reference entry the OCR promoted to a heading continues the list
     for entry in ("###### 60 S. A. Darke and J. F. Tyson", "#### S.A. Predoi et al",
-                  "### Ayres, L.D", "### 1 R. Schlögel", "#### http://www.example.org/"):  # fmt: skip
+                  "### Ayres, L.D", "### 1 R. Schlögel", "#### http://www.example.org/",
+                  "## A", "### **B**", "## A–C", "## É"):  # fmt: skip
         md = f"## References\n{refs}{entry}\n{refs}# Next chapter\nbody\n"
         ((a, b),) = bibliography_spans(md)
         assert entry in md[a:b] and md[b:].startswith("# Next chapter"), entry
@@ -355,6 +356,37 @@ def test_split_handling_stages_dataset_units_and_tables(tmp_path):
     prov = json.loads((db / "chapter_cuts" / "k.json").read_text())
     assert prov["dataset_staging"] == str(staged) and prov["dataset_units"]
     assert {u["keep"] for u in prov["units"]} >= {True, False, "dataset"}
+    assert asyncio.run(cc.recut(tmp_path, "k", apply=False))["unchanged"]
+
+
+def test_recut_finds_the_tables_a_pre_id_cut_moved(tmp_path):
+    """Cuts made before 3a0a86e (2026-10-08) moved tables by size and recorded
+    no table id; recut finds them by the recorded size and row count."""
+    md = _doc(repeat=900)
+    md = md.replace("Body of chapter 1. ", "Body of chapter 1. " + _table(1, 300), 1)
+    md = md.replace("Body of chapter 1. ", "Body of chapter 1. " + _table(2, 5), 1)
+    _workspace(tmp_path, md)
+    units = cc.split_units(md)
+    plan = {"paper_key": "k", "md_sha256": cc.sha256(md), "by": "test",
+            "table_split_min_chars": 3000, "staging_root": str(tmp_path / "staging"),
+            "units": [{"unit": u["unit"], "keep": True} for u in units]}  # fmt: skip
+    assert asyncio.run(cc.apply_plan(plan, tmp_path, apply=True))["tables_moved"] == 1
+    prov_path = tmp_path / "databank" / "chapter_cuts" / "k.json"
+    prov = json.loads(prov_path.read_text())
+    for t in prov["tables_moved"]:
+        t.pop("table_id")
+    prov_path.write_text(json.dumps(prov))
+    assert asyncio.run(cc.recut(tmp_path, "k", apply=False))["unchanged"]
+    # a caption corrected in the record after the cut survives the recut
+    live = tmp_path / "databank" / "markdown" / "k.md"
+    guess = prov["tables_moved"][0]["caption"]
+    prov["tables_moved"][0]["caption"] = "Table 1. Corrected caption"
+    prov_path.write_text(json.dumps(prov))
+    live.write_text(live.read_text().replace(guess, "Table 1. Corrected caption", 1))
+    assert asyncio.run(cc.recut(tmp_path, "k", apply=False))["unchanged"]
+    prov["tables_moved"][0]["rows"] += 1  # a record that no longer describes the text
+    prov_path.write_text(json.dumps(prov))
+    assert "refused" in asyncio.run(cc.recut(tmp_path, "k", apply=False))
 
 
 SEP = "\n\n---\n\n"

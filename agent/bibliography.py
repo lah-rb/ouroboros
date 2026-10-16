@@ -50,6 +50,13 @@ _ENTRY_HEADING = re.compile(
     re.MULTILINE,
 )
 
+#: An alphabetical divider inside a reference list ("## A", "### B", "## A–C"):
+#: part of the list, not the end of it (a scandium thesis's list, 2026-10-16).
+_LETTER_HEADING = re.compile(
+    r"^[ \t]*#{1,6}[ \t]*(?:\*\*)?[ \t]*[A-ZÀ-ÖØ-Þ](?:[ \t]*[-–—][ \t]*[A-ZÀ-ÖØ-Þ])?"
+    r"[ \t]*(?:\*\*)?[ \t]*$"
+)
+
 
 def _line(md: str, at: int) -> str:
     end = md.find("\n", at)
@@ -74,8 +81,8 @@ def bibliography_spans(md: str) -> list[tuple[int, int]]:
     ~6.9 M chars that the chapter cut DELETED as references (a CIGSn thesis lost
     its Chapter 4 results), the translation treated as reference chunks and the
     gates never measured. A lower-level heading now ends the list unless it is
-    a bibliography heading or a reference entry promoted to one
-    (`_ENTRY_HEADING`). Spans only ever shrank under the change."""
+    a bibliography heading, a reference entry promoted to one
+    (`_ENTRY_HEADING`) or an alphabetical divider (`_LETTER_HEADING`)."""
     md = md or ""
     heads = [(m.start(), len(m.group(1))) for m in _HEADING.finditer(md)]
     spans = []
@@ -85,10 +92,12 @@ def bibliography_spans(md: str) -> list[tuple[int, int]]:
         for at, lv in heads:
             if at <= m.start():
                 continue
+            line = _line(md, at)
+            if _LETTER_HEADING.match(line):  # at any level: OCR levels are no hierarchy
+                continue
             if lv <= level:
                 end = at
                 break
-            line = _line(md, at)
             if not (BIBLIOGRAPHY_HEADING.match(line) or _ENTRY_HEADING.search(line)):
                 end = at
                 break

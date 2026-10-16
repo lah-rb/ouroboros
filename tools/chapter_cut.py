@@ -710,6 +710,23 @@ async def apply_plan(
     }
 
 
+def _legacy_moved_ids(text: str, moved: list[dict]) -> frozenset[str] | None:
+    """The ids of the tables a cut made before 3a0a86e (2026-10-08) moved.
+
+    Those cuts moved every table at or over a size threshold and recorded each
+    table's size and row count but no id. The threshold is the smallest size
+    recorded; the tables at or over it, in order, must match the record table
+    for table, or None (the record no longer describes this text)."""
+    floor = min(int(t.get("chars") or 0) for t in moved)
+    found = [
+        m.group(0) for m in _TABLE_BLOCK.finditer(text) if len(m.group(0)) >= floor
+    ]
+    shape = [(len(h), len(re.findall(r"<tr\b.*?</tr>", h, re.S | re.I))) for h in found]
+    if shape != [(int(t.get("chars") or 0), int(t.get("rows") or 0)) for t in moved]:
+        return None
+    return frozenset(table_id(h) for h in found)
+
+
 async def recut(
     ws: Path, key: str, apply: bool, rearm: bool = False, effects=None
 ) -> dict:
@@ -762,9 +779,15 @@ async def recut(
     keep = {u["unit"] for u in prov["units"] if u.get("keep") is True}
     dataset = frozenset(u["unit"] for u in prov["units"] if u.get("keep") == "dataset")
     reduced, fresh = reduce(orig, units, keep, key, dataset, references=True)
-    moved_ids = frozenset(
-        str(t.get("table_id")) for t in prov.get("tables_moved") or []
-    )
+    moved = prov.get("tables_moved") or []
+    moved_ids = frozenset(str(t["table_id"]) for t in moved if t.get("table_id"))
+    if moved and len(moved_ids) < len(moved):
+        moved_ids = _legacy_moved_ids(reduced, moved)
+        if moved_ids is None:
+            return {
+                "key": key,
+                "refused": "a recorded moved table is not in the re-cut text",
+            }
     if moved_ids:
         reduced, replayed = split_tables(reduced, 0, moved_ids)
         if {t["table_id"] for t in replayed} != moved_ids:
@@ -772,6 +795,17 @@ async def recut(
                 "key": key,
                 "refused": "a recorded moved table is not in the re-cut text",
             }
+        # the markers carry the record's captions: a caption corrected after the
+        # cut (the 2026-10-07 page-separator fix) lives only there
+        recorded = {t.get("id"): t.get("caption") for t in moved}
+        for t in replayed:
+            cap = recorded.get(t["id"])
+            if cap and cap != t["caption"]:
+                reduced = reduced.replace(
+                    f"[Table {t['id']} moved to the dataset staging: {t['caption'] or 'untitled'}]",
+                    f"[Table {t['id']} moved to the dataset staging: {cap}]",
+                    1,
+                )
     live = live_path.read_text(encoding="utf-8")
     rec = (await read_databank(fx)).get(key) or {}
     out = {"key": key, "live_chars": len(live), "recut_chars": len(reduced),
