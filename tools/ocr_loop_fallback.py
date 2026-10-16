@@ -22,6 +22,11 @@ denials, accepted, packed).
     .venv/bin/python tools/ocr_loop_fallback.py status
     .venv/bin/python tools/ocr_loop_fallback.py mark --apply
     .venv/bin/python tools/ocr_loop_fallback.py repair --group unreviewed --apply
+    .venv/bin/python tools/ocr_loop_fallback.py requeue --reason "shares no stretch" --apply
+
+  requeue --reason TEXT [--key K ...] [--apply]
+                         put quarantined documents whose reason contains TEXT back on hold, for a
+                         repair run after a fix (the quarantine reason is kept as `requeued_from`)
 """
 
 from __future__ import annotations
@@ -163,6 +168,32 @@ async def cmd_mark(root: str, apply: bool) -> int:
     if apply and rows:
         await append_extraction_records(fx, rows)
         print("held.")
+    return 0
+
+
+async def cmd_requeue(root: str, reason: str, keys: list[str], apply: bool) -> int:
+    from agent.actions.scholarly_actions import append_extraction_records
+
+    if not reason and not keys:
+        print("requeue needs --reason or --key")
+        return 2
+    fx, db = await _bank(root)
+    rows = []
+    for k, r in sorted(db.items()):
+        st = r.get("ocr_loops") or {}
+        if st.get("status") != "quarantined" or (keys and k not in keys):
+            continue
+        if reason and reason not in str(st.get("reason") or ""):
+            continue
+        back = {x: v for x, v in st.items() if x not in ("reason", "notes", "verdicts")}
+        rows.append({**r, "ocr_loops": {**back, "status": "held",
+                                        "requeued_from": str(st.get("reason") or "")[:300]}})  # fmt: skip
+        print(f"  {k[:70]}  ({str(st.get('reason') or '')[:80]})")
+    print(
+        f"{len(rows)} quarantined document(s) back on hold{'' if apply else ' (dry run)'}"
+    )
+    if apply and rows:
+        await append_extraction_records(fx, rows)
     return 0
 
 
@@ -319,7 +350,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    ap.add_argument("command", choices=("status", "mark", "repair"))
+    ap.add_argument("command", choices=("status", "mark", "repair", "requeue"))
+    ap.add_argument("--reason", default="")
     ap.add_argument("--root", default=CORPUS)
     ap.add_argument("--group", choices=(*GROUPS, "all"), default="unreviewed")
     ap.add_argument("--key", nargs="*", default=[])
@@ -331,6 +363,8 @@ def main() -> int:
         return asyncio.run(cmd_status(a.root))
     if a.command == "mark":
         return asyncio.run(cmd_mark(a.root, a.apply))
+    if a.command == "requeue":
+        return asyncio.run(cmd_requeue(a.root, a.reason, a.key, a.apply))
     return asyncio.run(
         cmd_repair(a.root, a.group, a.key, a.limit, a.apply, not a.no_judge)
     )
