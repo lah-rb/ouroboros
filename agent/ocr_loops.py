@@ -158,6 +158,9 @@ TAIL_REVIEWABLE = 1500
 #: _FURNITURE line, or when the same line (digits aside) recurs in the zone of another page read of the
 #: document (`furniture_lines`: running heads and feet repeat; body text does not).
 ZONE_LINES = 3
+#: A line of dashes alone: the page separator's shape. Inside a page it split the page in two (a table
+#: legend's "— : non déterminer", a reference list's ditto dash; 2026-10-16 audit).
+BARE_DASH_LINE = re.compile(r"(?m)^[ \t]*-{3,}[ \t]*$")
 _PAGE_NO = re.compile(
     r"(?:page\s+)?(?:\d{1,4}|[ivxlcdm]{1,7})(?:\s*(?:of|/)\s*\d{1,4})?", re.IGNORECASE
 )
@@ -394,6 +397,9 @@ def splice(page: str, backup: str, furniture: frozenset[str] = frozenset()) -> S
         lines = _LEADING_CLOSERS.sub("", backup[seg_start:]).splitlines()
         seg = "\n".join(ln for ln in lines if not _FURNITURE.search(ln))
     seg = _drop_furniture(seg, backup, furniture)
+    seg = BARE_DASH_LINE.sub(
+        "—", seg
+    )  # never the page separator's shape (OvisOCR2 writes rules as ---)
     if page[:cut_before].count("<table") == page[:cut_before].count("</table>"):
         seg = _LEADING_CLOSERS.sub("", seg)
     seg = seg.strip()

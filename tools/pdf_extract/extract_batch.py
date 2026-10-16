@@ -217,6 +217,10 @@ _TABLE_ROW = re.compile(r"<tr\b", re.I)
 _TABLE_BLOCK = re.compile(r"<table.*?</table>", re.S | re.I)
 
 
+#: A line of dashes alone: the page separator's shape (see the page join).
+_BARE_DASH_LINE = re.compile(r"(?m)^[ \t]*-{3,}[ \t]*$")
+
+
 def _largest_table_rows(md: str) -> int:
     return max(
         (len(_TABLE_ROW.findall(t)) for t in _TABLE_BLOCK.findall(md)),
@@ -1842,6 +1846,11 @@ def extract_paper(
             report["figures_dropped"] = droppedn
 
         doc.close()
+        # A line of bare dashes INSIDE a page reads as the page separator
+        # (2026-10-16 audit: a table legend's "— : non déterminer" and a reference
+        # list's ditto dash "———, Yezerskii" became "---" lines and split their
+        # pages in two). Written as the dash it stands for.
+        page_mds = [_BARE_DASH_LINE.sub("—", p) for p in page_mds]
         joined = "\n\n---\n\n".join(page_mds)
         # Rewrite image refs the pipeline emitted to our relative layout.
         for old, new in renames.items():

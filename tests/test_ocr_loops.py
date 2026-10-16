@@ -246,3 +246,12 @@ def test_an_inline_page_number_recurs_but_a_numbered_caption_does_not():
     assert (
         O.furniture_lines({5: c, 7: d}) == frozenset()
     ), "two numbers move, and not by the page distance"
+
+
+def test_an_inserted_rule_never_takes_the_page_separator_shape():
+    """OvisOCR2 writes horizontal rules as ---: spliced in whole, one would split the page in two."""
+    page = f"Text before the loop is long enough here. {MARK} After the loop the text resumes fine."
+    backup = ("Text before the loop is long enough here.\n\n---\n\nlost legend line.\n\n"
+              "After the loop the text resumes fine.")  # fmt: skip
+    new, done = O.repair_page(page, backup)
+    assert done[0].ok and new.count(O.PAGE_SEP) == 0 and "—" in new
