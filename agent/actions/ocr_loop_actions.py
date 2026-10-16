@@ -182,6 +182,94 @@ def plan_translation_rebank(
     return res
 
 
+# ── the document's PDF pages ─────────────────────────────────────────────
+
+
+def pdf_file(root: Path, key: str, rec: dict) -> Path | None:
+    """The record's PDF; else the same file name under pdfs/ (a path written on another machine); else
+    pdfs/<key>.pdf (a record that lost its pdf_path)."""
+    rel = str(rec.get("pdf_path") or "")
+    cands = []
+    if rel:
+        p = Path(rel)
+        cands += [p if p.is_absolute() else root / p, root / "pdfs" / p.name]
+    cands.append(root / "pdfs" / f"{key}.pdf")
+    return next((c for c in cands if c.is_file()), None)
+
+
+def _locate_by_text(doc: Any, text: str, guess: int, radius: int = 5) -> int | None:
+    """The PDF page around `guess` whose TEXT LAYER best matches `text` -- used only to LOCATE the page
+    to image; content never comes from the text layer (operator: sanitation). None when no page
+    matches clearly (half of the words, ahead of the runner-up by 0.15)."""
+    want = {w for w, _, _ in O._tokens(O.MARKER_RE.sub(" ", text))}
+    if len(want) < 20:
+        return None
+    scores = []
+    for j in range(max(0, guess - radius), min(doc.page_count, guess + radius + 1)):
+        have = {w for w, _, _ in O._tokens(doc[j].get_text())}
+        scores.append((len(want & have) / len(want), j))
+    scores.sort(reverse=True)
+    if (
+        scores
+        and scores[0][0] >= 0.5
+        and (len(scores) < 2 or scores[0][0] - scores[1][0] >= 0.15)
+    ):
+        return scores[0][1]
+    return None
+
+
+def pdf_pages_for(
+    root: Path, key: str, pages: list[str], marked: list[int], doc: Any
+) -> dict | str:
+    """{markdown page index: PDF page index} for the marked pages, or why they cannot be placed.
+
+    Same page count: the identity. A CHAPTER CUT (databank/markdown/_chapter_cut/<key>.md, kept units
+    verbatim): each marked page is found inside exactly one page of the saved original, whose pages are
+    the PDF's. Otherwise (or an original whose count still differs) the page is located by its text.
+    """
+    if doc.page_count == len(pages):
+        return {i: i for i in marked}
+    orig_path = root / "databank" / "markdown" / "_chapter_cut" / f"{key}.md"
+    guesses = {i: round(i * doc.page_count / max(len(pages), 1)) for i in marked}
+    texts = {i: pages[i] for i in marked}
+    if orig_path.is_file():
+        opages = orig_path.read_text(encoding="utf-8", errors="replace").split(
+            O.PAGE_SEP
+        )
+        for i in marked:
+            m = O.MARKER_RE.search(pages[i])
+            ctx = pages[i][max(0, m.start() - 150) : m.end()] if m else pages[i]
+            hits = [j for j, p in enumerate(opages) if ctx in p]
+            if len(hits) != 1:
+                return f"page map: markdown page {i + 1} is not found once in the chapter cut's original"
+            guesses[i], texts[i] = hits[0], opages[hits[0]]
+        if len(opages) == doc.page_count:
+            return guesses
+    out = {}
+    for i in marked:
+        j = _locate_by_text(doc, texts[i], guesses[i])
+        if j is None:
+            return f"page map: {len(pages)} markdown pages vs {doc.page_count} PDF pages, and page {i + 1} " \
+                   "does not match one PDF page's text"  # fmt: skip
+        out[i] = j
+    return out
+
+
+def furniture_pages(read: set[int], n_pages: int) -> set[int]:
+    """Extra pages to read so every page parity has two reads (running heads alternate by parity):
+    the nearest unread page of the same parity, for each parity with a single read."""
+    extra: set[int] = set()
+    for parity in (0, 1):
+        mine = sorted(j for j in read if j % 2 == parity)
+        if len(mine) == 1:
+            j = mine[0]
+            for cand in (j + 2, j - 2, j + 4, j - 4):
+                if 0 <= cand < n_pages and cand not in read:
+                    extra.add(cand)
+                    break
+    return extra
+
+
 # ── one document ──────────────────────────────────────────────────────────
 
 
@@ -226,43 +314,57 @@ async def repair_one(effects: Any, key: str, rec: dict, *, apply: bool = True, j
     if not md:
         return await quarantine("no markdown on disk")
     pages = md.split(O.PAGE_SEP)
+    pdf = pdf_file(root, key, rec)
+    if pdf is None:
+        return await quarantine("no PDF on disk")
     try:
-        doc = await asyncio.to_thread(
-            pymupdf.open, str(root / (rec.get("pdf_path") or ""))
-        )
+        doc = await asyncio.to_thread(pymupdf.open, str(pdf))
     except Exception as e:  # noqa: BLE001
         return await quarantine(f"pdf unreadable: {e}"[:200])
     marked = O.marker_pages(md)
     try:
-        if doc.page_count != len(pages):
-            return await quarantine(
-                f"page map: {len(pages)} markdown pages vs {doc.page_count} PDF pages"
-            )
+        where = pdf_pages_for(root, key, pages, marked, doc)
+        if isinstance(where, str):
+            return await quarantine(where)
+        extra = furniture_pages(set(where.values()), doc.page_count)
         pngs = await asyncio.to_thread(
-            lambda: {i: doc[i].get_pixmap(dpi=DPI).tobytes("png") for i in marked}
+            lambda: {
+                j: doc[j].get_pixmap(dpi=DPI).tobytes("png")
+                for j in sorted(set(where.values()) | extra)
+            }
         )
     finally:
         doc.close()
     stage = root / STAGE_DIR / key[:120]
     stage.mkdir(parents=True, exist_ok=True)
-    splices, new_pages, t0 = [], list(pages), time.time()
-    for i in marked:
-        png = pngs[i]
-        (stage / f"page_{i + 1}.png").write_bytes(png)
+    t0 = time.time()
+    reads: dict[int, str] = {}
+    for j in sorted(pngs):
         try:
-            backup = await asyncio.to_thread(read_page, endpoint, png)
+            reads[j] = await asyncio.to_thread(read_page, endpoint, pngs[j])
         except (
             Exception
         ) as e:  # noqa: BLE001 -- the reader, not the document: still held
+            if j in extra:
+                continue  # a furniture read only sharpens the splice
             out.update(
                 outcome="reader_unavailable",
-                reason=f"backup read failed on page {i + 1}: {e}"[:300],
+                reason=f"backup read failed on PDF page {j + 1}: {e}"[:300],
             )
             return out
-        (stage / f"backup_{i + 1}.md").write_text(backup, encoding="utf-8")
-        repaired, done = O.repair_page(pages[i], backup)
+    furniture = O.furniture_lines(reads)
+    splices, new_pages = [], list(pages)
+    for i in marked:
+        j = where[i]
+        (stage / f"page_{i + 1}.png").write_bytes(
+            pngs[j]
+        )  # the judge's image is named by the text's page
+        (stage / f"backup_{i + 1}.md").write_text(reads[j], encoding="utf-8")
+        repaired, done = O.repair_page(pages[i], reads[j], furniture)
         for s in done:
             s.meta["page"] = i + 1
+            if j != i:
+                s.meta["pdf_page"] = j + 1
         if not done or not done[-1].ok:
             return await quarantine(
                 f"page {i + 1}: {done[-1].why if done else 'nothing to splice'}"

@@ -274,3 +274,41 @@ def test_a_re_armed_translated_paper_is_patched_before_its_review():
     assert not _retranslation_pending(
         {**owed, "review_status": "denied"}
     ), "a denial owes no patch"
+
+
+def test_a_record_without_its_pdf_path_finds_its_pdf(tmp_path):
+    (tmp_path / "pdfs").mkdir()
+    (tmp_path / "pdfs" / "k.pdf").write_bytes(b"%PDF")
+    assert M.pdf_file(tmp_path, "k", {"pdf_path": None}) == tmp_path / "pdfs" / "k.pdf"
+    moved = {
+        "pdf_path": "/mnt/elsewhere/corpus/pdfs/k.pdf"
+    }  # written on another machine
+    assert M.pdf_file(tmp_path, "k", moved) == tmp_path / "pdfs" / "k.pdf"
+    assert M.pdf_file(tmp_path, "x", {}) is None
+
+
+def test_a_chapter_cut_page_is_placed_through_the_saved_original(tmp_path):
+    class _Doc:
+        page_count = 4
+
+    orig = O.PAGE_SEP.join(
+        ["cover", "chapter one cut away", f"kept text before {MARK} kept after", "end"]
+    )
+    cut = tmp_path / "databank" / "markdown" / "_chapter_cut"
+    cut.mkdir(parents=True)
+    (cut / "k.md").write_text(orig)
+    live = [
+        "cover",
+        "[Section omitted from this corpus copy: Chapter 1]",
+        f"kept text before {MARK} kept after",
+    ]
+    assert M.pdf_pages_for(tmp_path, "k", live, [2], _Doc()) == {2: 2}
+    (cut / "k.md").write_text(orig.replace("kept text before", "other"))
+    assert "not found once" in M.pdf_pages_for(tmp_path, "k", live, [2], _Doc())
+
+
+def test_furniture_reads_cover_each_page_parity_once():
+    assert M.furniture_pages({10}, 40) == {12}
+    assert M.furniture_pages({10, 12}, 40) == set(), "two reads of a parity already"
+    assert M.furniture_pages({10, 11}, 40) == {12, 13}
+    assert M.furniture_pages({39}, 40) == {37}

@@ -199,3 +199,50 @@ def test_judgements_must_cover_every_place():
     ), "a judgement for fewer places than asked is none"
     assert O.parse_judgement('{"places": [{"verdict": "maybe"}]}', 1) is None
     assert O.parse_judgement("You've hit your usage limit", 1) is None
+
+
+def test_a_running_footer_that_recurs_across_page_reads_is_not_spliced_in():
+    """21 of the judge's rejections were furniture spliced mid-text: OvisOCR2 reads running heads and
+    feet, which paddle's layout stage drops, and they sit in the read's top or bottom lines.
+    """
+    foot = "Atmos. Chem. Phys., 24, 6883–6910, 2024"
+    page = f"6900\nThe calcite band sits at 1086 cm-1 in every sample. {MARK} Next page continues here and on."
+    backup = (f"6900\nA. Author et al.: Dust\nThe calcite band sits at 1086 cm-1 in every sample. Dolomite "
+              f"shows its band at 1097 cm-1.\n{foot}\nNext page continues here and on.\nhttps://doi.org/10.5194/x")  # fmt: skip
+    other = (
+        f"6902\nA. Author et al.: Dust\nUnrelated body text of another page.\n{foot}\n"
+    )
+    furniture = O.furniture_lines([backup, other])
+    new, done = O.repair_page(page, backup, furniture)
+    assert done[0].ok and "Dolomite shows its band at 1097 cm-1" in new
+    assert foot not in new, "a recurring zone line is furniture"
+    plain, _ = O.repair_page(page, backup)
+    assert foot in plain, "one read alone cannot tell a footer from text"
+    assert O.furniture_lines([backup]) == frozenset()
+
+
+def test_a_bare_page_number_in_the_zone_is_dropped_but_body_numbers_stay():
+    page = f"Text before the loop is long enough here. {MARK} After the loop the text resumes fine."
+    backup = ("Text before the loop is long enough here.\nix\nlost sentence with 42 samples.\n"
+              "After the loop the text resumes fine.")  # fmt: skip
+    new, done = O.repair_page(page, backup)
+    assert done[0].ok and "\nix\n" not in new and "42 samples" in new
+
+
+def test_an_inline_page_number_recurs_but_a_numbered_caption_does_not():
+    a = "Body\nmore\nSciencexpress / 9 December 2013 / Page 6 / 10.1126/science.1245267\nlast\nx\ny\nz"
+    b = "Body2\nmore2\nSciencexpress / 9 December 2013 / Page 8 / 10.1126/science.1245267\nlast2\nx2\ny2\nz2"
+    f = O.furniture_lines({5: a, 7: b})
+    assert (
+        O._fold(
+            O._norm_line(
+                "Sciencexpress / 9 December 2013 / Page 6 / 10.1126/science.1245267"
+            )
+        )
+        in f
+    )
+    c = "Plot for Hole ID=8. HARC080\n<img/>"
+    d = "Plot for Hole ID=9. HARC081\n<img/>"
+    assert (
+        O.furniture_lines({5: c, 7: d}) == frozenset()
+    ), "two numbers move, and not by the page distance"

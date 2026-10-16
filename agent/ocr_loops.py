@@ -151,6 +151,92 @@ _LEADING_CLOSERS = re.compile(
 ANCHOR = 4  # tokens that must match exactly on each side of the marker
 #: The longest paddle passage a splice may remove without a shared block after it: what the judge sees whole.
 TAIL_REVIEWABLE = 1500
+#: Page FURNITURE in a backup read (2026-10-16: 21 of the judge's 90 rejections were a running footer or
+#: header spliced into the text -- "Atmos. Chem. Phys., 24, 6883-6910, 2024", "FACULTAD DE CIENCIAS EXACTAS |
+#: UNLP", a roman page number). OvisOCR2 reads it, paddle's layout stage drops it, and in every case it sat in
+#: the read's top or bottom ZONE_LINES. A zone line is furniture when it is a bare page number or a
+#: _FURNITURE line, or when the same line (digits aside) recurs in the zone of another page read of the
+#: document (`furniture_lines`: running heads and feet repeat; body text does not).
+ZONE_LINES = 3
+_PAGE_NO = re.compile(
+    r"(?:page\s+)?(?:\d{1,4}|[ivxlcdm]{1,7})(?:\s*(?:of|/)\s*\d{1,4})?", re.IGNORECASE
+)
+
+
+def _norm_line(line: str) -> str:
+    return " ".join(line.split()).lower()
+
+
+def _fold(norm: str) -> str:
+    return "#:" + re.sub(r"\d+", "#", norm)
+
+
+def zone_lines(read: str) -> list[str]:
+    """The first and last ZONE_LINES non-empty lines of a page read, stripped (tables and image tags aside:
+    they are content wherever they sit)."""
+    lines = [
+        ln.strip()
+        for ln in read.splitlines()
+        if ln.strip() and "<t" not in ln and "<img" not in ln
+    ]
+    return (
+        lines[:ZONE_LINES] + lines[-ZONE_LINES:]
+        if len(lines) > 2 * ZONE_LINES
+        else lines
+    )
+
+
+def furniture_lines(reads: dict[int, str] | list[str]) -> frozenset[str]:
+    """Zone lines recurring in the zones of two DIFFERENT page reads ({PDF page index: read}).
+
+    Exactly (whitespace and case aside), or differing only in ONE number that moves by the pages
+    between the reads -- an inline page number ("... / Page 6 / ..."). A number that moves otherwise
+    is content: "Plot for Hole ID=8. HARC080" captions one plot per page."""
+    paged = isinstance(reads, dict)
+    if not paged:
+        reads = dict(enumerate(reads))
+    exact: dict[str, set[int]] = {}
+    folded: dict[str, list[tuple[int, list[int]]]] = {}
+    for page, read in reads.items():
+        for ln in zone_lines(read):
+            if not 3 <= len(ln) <= 200:  # a panel label ("a", "b") recurs as content
+                continue
+            n = _norm_line(ln)
+            exact.setdefault(n, set()).add(page)
+            folded.setdefault(_fold(n), []).append(
+                (page, [int(x) for x in re.findall(r"\d+", n)])
+            )
+    out = {k for k, v in exact.items() if len(v) >= 2}
+    if paged:
+        for k, seen in folded.items():
+            for a, (pa, na) in enumerate(seen):
+                for pb, nb in seen[a + 1 :]:
+                    diff = [(x, y) for x, y in zip(na, nb) if x != y]
+                    if (
+                        pa != pb
+                        and len(na) == len(nb)
+                        and len(diff) == 1
+                        and diff[0][1] - diff[0][0] == pb - pa
+                    ):
+                        out.add(k)
+    return frozenset(out)
+
+
+def _drop_furniture(seg: str, backup: str, furniture: frozenset[str]) -> str:
+    zone = set(zone_lines(backup))
+    keep = []
+    for ln in seg.split("\n"):
+        s = ln.strip()
+        n = _norm_line(s)
+        if s in zone and (
+            _PAGE_NO.fullmatch(s)
+            or _FURNITURE.search(s)
+            or n in furniture
+            or _fold(n) in furniture
+        ):
+            continue
+        keep.append(ln)
+    return "\n".join(keep)
 
 
 def _tokens(text: str) -> list[tuple[str, int, int]]:
@@ -229,7 +315,7 @@ def _aligned_blocks(pw: list[str], bw: list[str]) -> list[tuple[int, int, int]]:
     ]
 
 
-def splice(page: str, backup: str) -> Splice:
+def splice(page: str, backup: str, furniture: frozenset[str] = frozenset()) -> Splice:
     """Repair the FIRST marker on `page` from `backup` (the same page read by the backup reader).
 
     Prose, by GLOBAL ALIGNMENT (2026-10-16): paddle's page and the backup read are aligned token by token
@@ -307,6 +393,7 @@ def splice(page: str, backup: str) -> Splice:
         cut_after = len(page.rstrip())
         lines = _LEADING_CLOSERS.sub("", backup[seg_start:]).splitlines()
         seg = "\n".join(ln for ln in lines if not _FURNITURE.search(ln))
+    seg = _drop_furniture(seg, backup, furniture)
     if page[:cut_before].count("<table") == page[:cut_before].count("</table>"):
         seg = _LEADING_CLOSERS.sub("", seg)
     seg = seg.strip()
@@ -325,13 +412,16 @@ def splice(page: str, backup: str) -> Splice:
                         "paddle_dropped": dropped, "before": head[-600:], "after": tail[:600]})  # fmt: skip
 
 
-def repair_page(page: str, backup: str) -> tuple[str, list[Splice]]:
+def repair_page(
+    page: str, backup: str, furniture: frozenset[str] = frozenset()
+) -> tuple[str, list[Splice]]:
     """Every marker on one page, in turn. Stops at the first that cannot be spliced (the page is then
-    returned unrepaired with that Splice last)."""
+    returned unrepaired with that Splice last). `furniture`: `furniture_lines` of the document's reads.
+    """
     done: list[Splice] = []
     cur = page
     while MARKER_RE.search(cur):
-        s = splice(cur, backup)
+        s = splice(cur, backup, furniture)
         done.append(s)
         if not s.ok:
             return page, done

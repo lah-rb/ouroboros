@@ -8,7 +8,7 @@ while the mission runs with it on: the lane's claim is in-process.
 
   status                 documents by hold state and group
   mark [--apply]         hold every document whose markdown carries a marker (the 10-15 backlog)
-  repair [--group G] [--key K ...] [--limit N] [--apply] [--no-judge]
+  repair [--group G] [--key K ...] [--from-quarantine] [--limit N] [--apply] [--no-judge]
                          re-read each held document's marked pages, splice, have Sonnet judge each place
                          against the page image, then book (ocr_loop_actions.repair_one):
                            every place complete   -> released: the repaired markdown written (the original
@@ -156,13 +156,19 @@ async def cmd_queue_repacks(root: str, apply: bool) -> int:
     return 0
 
 
-async def cmd_repair(
-    root: str, group: str, keys: list[str], limit: int, apply: bool, judge: bool
-) -> int:
+async def cmd_repair(root: str, group: str, keys: list[str], limit: int, apply: bool, judge: bool,from_quarantine: bool = False) -> int:  # fmt: skip
     fx, db = await _bank(root)
+    ok = ("held", "quarantined") if from_quarantine and keys else ("held",)
     todo = [(k, r) for k, r in sorted(db.items())
-            if (r.get("ocr_loops") or {}).get("status") == "held" and (not keys or k in keys)
+            if (r.get("ocr_loops") or {}).get("status") in ok and (not keys or k in keys)
             and (keys or group == "all" or M.group_of(r) == group)]  # fmt: skip
+    # a quarantined document re-runs WITHOUT going back on hold (the lane takes held ones); its last
+    # verdict is kept as `requeued_from`
+    stale = ("reason", "repairs", "judge_reply")
+    todo = [(k, r if r["ocr_loops"]["status"] == "held" else
+             {**r, "ocr_loops": {**{x: v for x, v in r["ocr_loops"].items() if x not in stale}, "status": "held",
+                                 "requeued_from": str(r["ocr_loops"].get("reason") or "")[:300]}})
+            for k, r in todo]  # fmt: skip
     todo = todo[: limit or None]
     endpoint = M.reader_endpoint()
     print(f"{len(todo)} held document(s) [{group}] -> {M.MODEL} at {endpoint}; judge {'on' if judge else 'OFF'}"
@@ -196,6 +202,11 @@ def main() -> int:
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--no-judge", action="store_true")
+    ap.add_argument(
+        "--from-quarantine",
+        action="store_true",
+        help="with --key: re-run quarantined documents",
+    )
     a = ap.parse_args()
     if a.command == "status":
         return asyncio.run(cmd_status(a.root))
@@ -206,7 +217,9 @@ def main() -> int:
     if a.command == "queue-repacks":
         return asyncio.run(cmd_queue_repacks(a.root, a.apply))
     return asyncio.run(
-        cmd_repair(a.root, a.group, a.key, a.limit, a.apply, not a.no_judge)
+        cmd_repair(
+            a.root, a.group, a.key, a.limit, a.apply, not a.no_judge, a.from_quarantine
+        )
     )
 
 
