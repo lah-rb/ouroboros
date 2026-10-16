@@ -76,7 +76,8 @@ def _places_md(places: list[dict]) -> str:
 def _parse(text: str, n: int) -> list[dict] | None:
     m = re.search(r"\{.*\}", text or "", re.S)
     try:
-        d = json.loads(m.group()) if m else None
+        # strict=False: an edit's "old"/"new" may carry a literal newline or tab
+        d = json.JSONDecoder(strict=False).decode(m.group()) if m else None
     except json.JSONDecodeError:
         return None
     rows = (d or {}).get("places")
@@ -169,10 +170,10 @@ async def arbitrate(fx, key: str, rec: dict, apply: bool) -> dict:
         }
     verdicts = _parse(esc.text, len(places))
     if verdicts is None:
+        (stage / "reply.txt").write_text(esc.text or "", encoding="utf-8")
         return {
             "key": key,
-            "skip": "the arbiter's reply did not parse",
-            "reply": esc.text[:400],
+            "skip": "the arbiter's reply did not parse (reply.txt kept)",
         }
     fixes, rows = {}, []
     for p, v in zip(places, verdicts):
