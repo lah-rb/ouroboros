@@ -531,6 +531,39 @@ async def measure_queues(effects, fleet: Optional[dict] = None) -> dict[str, flo
         except OSError:
             return ""
 
+    def _bank_owed(key: str, src: str) -> float | None:
+        """Source characters a re-banked paper still owes: the chunks of the PLAN its re-bank wrote with no
+        English banked yet. None when the bank holds no plan for this source. The record's own estimate
+        undercounted: an OCR-loop re-bank wrote no `dirty_chars`, so 67 patches (3.2M characters, one
+        thesis 94 chunks) were sized at 10 % of their source, 2.6M before progress (2026-10-16).
+        """
+        from agent.translation_rebank import chunks_from_plan, plan_fits
+
+        plan, banked = None, set()
+        for line in _read(f"databank/translations/{key}.parts.jsonl").splitlines():
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if "plan" in row:
+                plan = row
+            elif row.get("text"):
+                banked.add((row.get("n"), row.get("idx")))
+        if (
+            not plan
+            or plan.get("src_len") != len(src)
+            or not plan_fits(src, plan["plan"])
+        ):
+            return None
+        n = len(plan["plan"])
+        return float(
+            sum(
+                len(c)
+                for i, c in enumerate(chunks_from_plan(src, plan["plan"]))
+                if (n, i) not in banked
+            )
+        )
+
     def _parts_done(key: str) -> tuple[int, int]:
         """(banked chunks, chunks) of the paper's current translation bank."""
         rows = []
@@ -573,16 +606,17 @@ async def measure_queues(effects, fleet: Optional[dict] = None) -> dict[str, flo
             banked, n = _parts_done(key)
             q["translate_chars"] += src * (1 - banked / n) if n else src
         elif _retranslation_pending(r):
-            info = r.get("retranslate_info") or {}
-            dirty = float(info.get("dirty_chars") or 0) or 0.1 * len(
-                _read(str(r.get("md_path") or ""))
-            )
-            banked, n = _parts_done(key)
-            chunks = float(info.get("dirty_chunks") or 0)
-            carried = float(info.get("carried") or 0)
-            if n and chunks:  # banked counts carried units too
-                dirty *= max(0.0, 1 - max(0, banked - carried) / chunks)
-            q["translate_chars"] += dirty
+            src = _read(str(r.get("md_path") or ""))
+            owed = _bank_owed(key, src)
+            if owed is None:  # no plan for this source: the record's estimate
+                info = r.get("retranslate_info") or {}
+                owed = float(info.get("dirty_chars") or 0) or 0.1 * len(src)
+                banked, n = _parts_done(key)
+                chunks = float(info.get("dirty_chunks") or 0)
+                carried = float(info.get("carried") or 0)
+                if n and chunks:  # banked counts carried units too
+                    owed *= max(0.0, 1 - max(0, banked - carried) / chunks)
+            q["translate_chars"] += owed
         if ca._curation_pending(r) or ca._pack_waiting(r):
             if accepted:
                 q["packs"] += 1

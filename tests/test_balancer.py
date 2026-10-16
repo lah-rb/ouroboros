@@ -985,6 +985,52 @@ async def test_measure_queues_counts_papers_owing_missed_windows():
     assert q["repairs"] == 1 and q["repair_windows"] == 2
 
 
+@pytest.mark.asyncio
+async def test_a_patch_is_sized_by_the_chunks_its_bank_still_owes(tmp_path):
+    """An OCR-loop re-bank wrote no dirty_chars, and 10 % of the source undercounted a 94-chunk patch: the
+    queue reads the re-bank's own PLAN and counts the chunks with no English banked yet.
+    """
+    from agent.actions.scholarly_actions import EXTRACTION_OWNED_FIELDS
+    from agent.effects.mock import MockEffects
+
+    chunks = ["a" * 100, "b" * 300, "c" * 600]
+    src = "\n\n".join(chunks)
+    (tmp_path / "databank" / "markdown").mkdir(parents=True)
+    (tmp_path / "databank" / "translations").mkdir(parents=True)
+    (tmp_path / "databank" / "markdown" / "p.md").write_text(src)
+    bank = tmp_path / "databank" / "translations" / "p.parts.jsonl"
+    rows = [{"plan": [100, 300, 600], "src_len": len(src)},
+            {"idx": 0, "n": 3, "src_len": len(src), "text": "carried", "rebanked": True}]  # fmt: skip
+    bank.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    rec = {"paper_key": "p", "title": "p", "review_status": "accepted", "translated": True,
+           "retranslate": True, "md_path": "databank/markdown/p.md", "extraction_status": "extracted",
+           "retranslate_info": {"mode": "ocr_loop_repair", "chunks": 3, "carried": 1, "dirty_chunks": 2}}  # fmt: skip
+    pap = {
+        k: v
+        for k, v in rec.items()
+        if k not in EXTRACTION_OWNED_FIELDS or k == "paper_key"
+    }
+    ext = {
+        k: v for k, v in rec.items() if k in EXTRACTION_OWNED_FIELDS or k == "paper_key"
+    }
+    fx = MockEffects(files={"databank/papers.jsonl": json.dumps(pap) + "\n",
+                            "databank/extraction.jsonl": json.dumps(ext) + "\n"})  # fmt: skip
+    fx.working_directory = str(tmp_path)
+    assert (await B.measure_queues(fx))["translate_chars"] == 900  # not 10 % of 1004
+    with bank.open("a") as fh:  # the patch banks the 600-character chunk
+        fh.write(
+            json.dumps({"idx": 2, "n": 3, "src_len": len(src), "text": "new"}) + "\n"
+        )
+    assert (await B.measure_queues(fx))["translate_chars"] == 300
+    (tmp_path / "databank" / "markdown" / "p.md").write_text(
+        src + " moved"
+    )  # the plan no longer fits
+    # ...the record's estimate: 10 % of the source, less the share of its 2 owed chunks banked since
+    assert (await B.measure_queues(fx))["translate_chars"] == pytest.approx(
+        0.1 * (len(src) + 6) * (1 - (2 - 1) / 2)
+    )
+
+
 # ── stall check (operator, 2026-10-14) ───────────────────────────────
 
 

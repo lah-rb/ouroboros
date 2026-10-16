@@ -518,12 +518,18 @@ async def book_release(effects: Any, key: str, rec: dict, *, md: str, new_md: st
     if rebank is not None:
         import tools.translation_rebank as trb
 
+        from agent.translation_rebank import chunks_from_plan
+
         epoch = trb._epoch(rec) + 1
         trb._write_bank(root, key, new_md, rebank["plan"], rebank["parts"], epoch)
+        # what the patch owes, in source characters: the balancer sizes the translate queue by it
+        dirty_chars = sum(len(c) for i, c in enumerate(chunks_from_plan(new_md, rebank["plan"]))
+                          if i not in rebank["parts"])  # fmt: skip
         ext.update(retranslate=True, retranslate_failed="", translate_epoch=epoch, translate_attempts=0,
                    retranslate_info={"mode": "ocr_loop_repair_full" if rebank.get("full") else "ocr_loop_repair",
                                      "chunks": len(rebank["plan"]),
                                      "carried": rebank["carried"], "dirty_chunks": rebank["dirty_chunks"],
+                                     "dirty_chars": dirty_chars, "src_chars": len(new_md),
                                      "changed_pages": len(rebank["changed_pages"]), "at": now},
                    updated_at=now)  # fmt: skip
         if packed:
@@ -533,6 +539,7 @@ async def book_release(effects: Any, key: str, rec: dict, *, md: str, new_md: st
         out["retranslate"] = {
             "carried": rebank["carried"],
             "dirty_chunks": rebank["dirty_chunks"],
+            "dirty_chars": dirty_chars,
         }
     elif packed:
         released["repack_queued_at"] = now

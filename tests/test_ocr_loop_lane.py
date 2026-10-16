@@ -171,6 +171,12 @@ def test_a_translated_paper_is_repaired_at_its_source_and_its_translation_re_ban
     assert MARK in seen["old"] and MARK not in seen["new"]
     rec = _rec(ws)
     assert rec["retranslate"] is True and rec["translate_epoch"] == 3
+    # what the patch owes, in source characters (the balancer sizes the translate queue by it)
+    assert (
+        res["retranslate"]["dirty_chars"]
+        == rec["retranslate_info"]["dirty_chars"]
+        == len(seen["new"])
+    )
     assert (
         rec["pack_status"] == "packed"
     ), "the repack waits for the patch of the repaired English"
