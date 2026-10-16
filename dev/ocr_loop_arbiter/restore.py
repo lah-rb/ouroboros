@@ -49,14 +49,31 @@ For EACH place write exactly what the page shows between BEFORE and AFTER, as ma
   - "table": when the marker sits inside a table (CURRENT TABLE is shown), the whole table as the page
     shows it, as HTML (<table><tr><td>...);
   - "nothing": the page shows nothing lost there (the loop was junk after a correct read): text "".
+  - "page": BEFORE and AFTER are themselves not on the page (the OCR invented the page around the place):
+    the WHOLE page as the page shows it (no running heads, footers or page numbers). It replaces all of
+    that page's text, so give it at ONE place of the page and "nothing" at that page's other places.
 The OCR kept the loop's FIRST repeat just before the marker, and may have invented text around it: if the
 end of BEFORE or the start of AFTER is not on the page, give it exactly in "trim_before" / "trim_after"
 (copied character for character from BEFORE's end / AFTER's start; "" when there is none) and it is removed.
 If you cannot read the place confidently from the image, set "confident": false and leave text "".
 
 Answer with ONLY this JSON:
-{"places": [{"place": 1, "kind": "prose|table|nothing", "text": "...", "trim_before": "", "trim_after": "", "confident": true, "note": "<= 25 words"}]}
+{"places": [{"place": 1, "kind": "prose|table|nothing|page", "text": "...", "trim_before": "", "trim_after": "", "confident": true, "note": "<= 25 words"}]}
 """
+
+
+#: A figure tag with its centring wrapper, as the extraction writes it.
+_IMG_BLOCK = re.compile(
+    r'(?:<div[^>]*>\s*)?<img\b[^>]*\bsrc="([^"]+)"[^>]*>(?:\s*</div>)?'
+)
+
+
+def _keep_images(old: str, new: str) -> str:
+    """A page replaced whole keeps the figure tags of the text it replaces (figtext readings anchor on them):
+    any the new text dropped go back at the top of the page, in their old order (2026-10-16: the Jablonski
+    diagram's tag was lost from a thesis page Opus wrote whole)."""
+    lost = [m.group(0) for m in _IMG_BLOCK.finditer(old) if m.group(1) not in new]
+    return "\n\n".join(lost + [new]) if lost else new
 
 
 def _places(
@@ -180,8 +197,9 @@ async def restore(fx, key: str, rec: dict, apply: bool) -> dict:
         purpose=PURPOSE,
         daily_cap=CAP,
         working_dir=str(stage),
-        max_turns=25,
-        timeout_s=1800,
+        # every page image is a read: a 17-page, 58-place thesis ran out of 25 turns (2026-10-16)
+        max_turns=15 + 3 * len(marked),
+        timeout_s=900 + 150 * len(marked),
         boss=BOSS,
     )
     if not esc.ok:
@@ -206,9 +224,20 @@ async def restore(fx, key: str, rec: dict, apply: bool) -> dict:
         return out
     # apply right to left per page so offsets hold; build the judge's view of each place
     new_pages, splices = list(pages), []
+    # a page the OCR invented is replaced whole (its other places are moot)
+    whole = {}
+    for p, r in zip(places, rows):
+        if r.get("kind") == "page" and str(r.get("text") or "").strip():
+            whole.setdefault(p["page_index"], str(r["text"]).strip())
+    for i, text in whole.items():
+        if O.word_loops(text):
+            return {"key": key, "skip": f"page {i + 1}: the restored page loops"}
+        new_pages[i] = _keep_images(pages[i], O.BARE_DASH_LINE.sub("—", text))
     for p, r in sorted(
         zip(places, rows), key=lambda x: (x[0]["page_index"], -x[0]["start"])
     ):
+        if p["page_index"] in whole:
+            continue
         text = O.BARE_DASH_LINE.sub("—", str(r.get("text") or "").strip())
         if r.get("kind") == "table" and p["table"] and "<table" not in text:
             return {
