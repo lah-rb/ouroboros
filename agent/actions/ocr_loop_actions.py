@@ -226,6 +226,35 @@ def _locate_by_text(doc: Any, text: str, guess: int, radius: int = 5) -> int | N
     return None
 
 
+def _in_original(page: str, opages: list[str]) -> list[int]:
+    """The chapter cut's original page(s) holding a live page: by the marker with its context; else by the
+    text just before or after the marker (the live copy can be re-collapsed after the cut, so its marker
+    differs from the original's); else the original page sharing most of its words, when one is clear.
+    """
+    m = O.MARKER_RE.search(page)
+    probes = [page[max(0, m.start() - 150) : m.end()], page[max(0, m.start() - 150) : m.start()].strip(),
+              page[m.end() : m.end() + 150].strip()] if m else [page]  # fmt: skip
+    for ctx in probes:
+        if len(ctx) >= 40:
+            hits = [j for j, p in enumerate(opages) if ctx in p]
+            if len(hits) == 1:
+                return hits
+    want = _words(page)
+    if len(want) < 8:
+        return []
+    scores = sorted(
+        ((len(want & _words(p)) / len(want), j) for j, p in enumerate(opages)),
+        reverse=True,
+    )
+    if (
+        scores
+        and scores[0][0] >= 0.5
+        and (len(scores) < 2 or scores[0][0] - scores[1][0] >= 0.15)
+    ):
+        return [scores[0][1]]
+    return []
+
+
 def pdf_pages_for(
     root: Path, key: str, pages: list[str], marked: list[int], doc: Any
 ) -> dict | str:
@@ -246,9 +275,7 @@ def pdf_pages_for(
             O.PAGE_SEP
         )
         for i in marked:
-            m = O.MARKER_RE.search(pages[i])
-            ctx = pages[i][max(0, m.start() - 150) : m.end()] if m else pages[i]
-            hits = [j for j, p in enumerate(opages) if ctx in p]
+            hits = _in_original(pages[i], opages)
             if len(hits) != 1:
                 return f"page map: markdown page {i + 1} is not found once in the chapter cut's original"
             guesses[i], texts[i] = hits[0], opages[hits[0]]
@@ -291,6 +318,24 @@ def furniture_pages(read: set[int], n_pages: int) -> set[int]:
                     extra.add(cand)
                     break
     return extra
+
+
+def full_retranslation_plan(new: str, why: str) -> dict | None:
+    """A re-bank with nothing carried: the repaired source chunked as the drain chunks it, every chunk owed."""
+    from agent.actions.translation_actions import chunk_markdown
+    from agent.translation_rebank import plan_fits
+
+    plan = [len(c) for c in chunk_markdown(new)]
+    if not plan_fits(new, plan):
+        return None
+    return {
+        "plan": plan,
+        "parts": {},
+        "carried": 0,
+        "dirty_chunks": len(plan),
+        "changed_pages": [],
+        "full": why,
+    }
 
 
 # ── one document ──────────────────────────────────────────────────────────
@@ -448,9 +493,15 @@ async def book_release(effects: Any, key: str, rec: dict, *, md: str, new_md: st
         else None
     )
     if rebank is not None and "skip" in rebank:
-        return {"outcome": "rebank_failed",
-                "reason": f"translated: the translation could not be re-banked onto the repaired source "
-                          f"({rebank['skip']})"}  # fmt: skip
+        # The English could not be carried onto the repaired source: the WHOLE paper is re-translated through
+        # the same patch path (every chunk owed), its current English standing until the patch books --
+        # a repaired source is worth a translation (2026-10-16), never a quarantine.
+        rebank = full_retranslation_plan(new_md, rebank["skip"])
+        if rebank is None:
+            return {
+                "outcome": "rebank_failed",
+                "reason": "translated: no chunk plan tiles the repaired source",
+            }
     out["outcome"] = "released"
     if not apply:
         return out
@@ -470,7 +521,8 @@ async def book_release(effects: Any, key: str, rec: dict, *, md: str, new_md: st
         epoch = trb._epoch(rec) + 1
         trb._write_bank(root, key, new_md, rebank["plan"], rebank["parts"], epoch)
         ext.update(retranslate=True, retranslate_failed="", translate_epoch=epoch, translate_attempts=0,
-                   retranslate_info={"mode": "ocr_loop_repair", "chunks": len(rebank["plan"]),
+                   retranslate_info={"mode": "ocr_loop_repair_full" if rebank.get("full") else "ocr_loop_repair",
+                                     "chunks": len(rebank["plan"]),
                                      "carried": rebank["carried"], "dirty_chunks": rebank["dirty_chunks"],
                                      "changed_pages": len(rebank["changed_pages"]), "at": now},
                    updated_at=now)  # fmt: skip

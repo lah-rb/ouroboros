@@ -241,24 +241,32 @@ async def restore(fx, key: str, rec: dict, apply: bool) -> dict:
             )
             + pg[b:]
         )
+    # ONE judged region per page: the stretch the restoration changed, in its FINAL text. Judged marker by
+    # marker, a page whose text Opus wrote at one marker (and "nothing" at the next) was rejected at the
+    # second: the judge saw that marker's untouched surroundings (2026-10-16, four papers).
+    tables = {p["page_index"] for p, r in zip(places, rows) if r.get("kind") == "table"}
+    for i in sorted({p["page_index"] for p in places}):
+        old, new = pages[i], new_pages[i]
+        pre = 0
+        while pre < min(len(old), len(new)) and old[pre] == new[pre]:
+            pre += 1
+        suf = 0
+        while suf < min(len(old), len(new)) - pre and old[-1 - suf] == new[-1 - suf]:
+            suf += 1
         splices.append(
             O.Splice(
                 True,
                 page="",
-                inserted=text,
-                mode="table" if r.get("kind") == "table" else "prose",
+                inserted=new[pre : len(new) - suf].strip(),
+                mode="table" if i in tables else "prose",
                 meta={
-                    "page": p["page_index"] + 1,
-                    "before": pg[
-                        max(0, a - 600) : a
-                    ],  # as trimmed: what the judge must see
-                    "after": pg[b : b + 600],
-                    "paddle_dropped": p["current"]
-                    or pages[p["page_index"]][p["start"] : p["end"]],
+                    "page": i + 1,
+                    "before": new[max(0, pre - 600) : pre],
+                    "after": new[len(new) - suf : len(new) - suf + 600],
+                    "paddle_dropped": old[pre : len(old) - suf][:1500],
                 },
             )
         )
-    splices.sort(key=lambda s: s.meta["page"])
     (stage / "repair.md").write_text(O.repair_brief(splices), encoding="utf-8")
     (stage / "JUDGE.md").write_text(O.JUDGE_BRIEF, encoding="utf-8")
     jud = await escalate_agent(
@@ -286,8 +294,12 @@ async def restore(fx, key: str, rec: dict, apply: bool) -> dict:
         "judged_by": reader_cli()[1],
         "at": datetime.now(timezone.utc).isoformat(),
         "places": [
-            {"page": s.meta["page"], "kind": r.get("kind"), "note": r.get("note", "")}
-            for s, r in zip(splices, rows)
+            {
+                "page": p["page_index"] + 1,
+                "kind": r.get("kind"),
+                "note": r.get("note", ""),
+            }
+            for p, r in zip(places, rows)
         ],
     }
     ok = verdicts is not None and all(v["verdict"] == "complete" for v in verdicts)

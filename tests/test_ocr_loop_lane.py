@@ -185,17 +185,28 @@ def test_a_translated_paper_is_repaired_at_its_source_and_its_translation_re_ban
     assert _retranslation_pending(rec), "the translate drain owes the patch"
 
 
-def test_a_translation_that_cannot_be_re_banked_is_quarantined_untouched(
+def test_a_translation_that_cannot_be_re_banked_is_re_translated_whole(
     tmp_path, reader_and_judge, monkeypatch
 ):
-    ws = _ws(tmp_path, {"review_status": "accepted", "translated": True}, en="English.")
+    """The English could not be carried onto the repaired source: every chunk is owed a re-translation
+    (the patch path; the current English stands meanwhile) -- a repaired source is never quarantined for it.
+    """
+    ws = _ws(
+        tmp_path,
+        {"review_status": "accepted", "translated": True, "translate_epoch": 1},
+        en="English.",
+    )
     monkeypatch.setattr(
         M, "plan_translation_rebank", lambda *a: {"skip": "page count changed 2 -> 3"}
     )
     res = asyncio.run(M.repair_one(_fx(ws), "k", _rec(ws)))
-    assert res["outcome"] == "quarantined" and "page count changed" in res["reason"]
-    assert MARK in (ws / "databank" / "markdown" / "k.md").read_text()
-    assert _rec(ws)["ocr_loops"]["status"] == "quarantined"
+    assert res["outcome"] == "released" and res["retranslate"]["carried"] == 0
+    assert MARK not in (ws / "databank" / "markdown" / "k.md").read_text()
+    rec = _rec(ws)
+    assert (
+        rec["retranslate"] is True
+        and rec["retranslate_info"]["mode"] == "ocr_loop_repair_full"
+    )
 
 
 def test_a_reader_failure_books_nothing(tmp_path, reader_and_judge, monkeypatch):
@@ -375,3 +386,14 @@ def test_a_page_drowned_in_its_loop_is_placed_by_its_words_or_its_neighbours(tmp
     )
     (cut / "k.md").write_text(O.PAGE_SEP.join(orig))
     assert M.pdf_pages_for(tmp_path, "k", [*live[:3], orig[10]], [3], pdf) == {3: 8}
+
+
+def test_a_re_collapsed_live_page_is_found_in_the_cut_original_by_its_context():
+    """The live copy was re-collapsed after the cut: its marker's counts differ from the original's."""
+    orig = [
+        "cover",
+        "other page",
+        "intro text of the kept page before the loop *[degenerate OCR run collapsed: 90 repeated words of 'x y' — content at this location was not read]* rest",
+    ]
+    live = "intro text of the kept page before the loop *[degenerate OCR run collapsed: 120 repeated words of 'x y' — content at this location was not read]* rest"
+    assert M._in_original(live, orig) == [2]
