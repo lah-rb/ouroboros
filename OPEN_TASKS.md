@@ -1241,50 +1241,23 @@ nothing imports, and invented `ruff.toml`/`pyproject.toml` keys. A
 dead-file/dead-config sweep at quality_gate (files no import reaches,
 config keys the tool would reject) is deterministic and needs no LLM.
 
-## 25. Scraper corpus repairs — APPROVED by the operator 2026-10-15, not started
+## 25. Scraper corpus repairs — operator decisions owed (2026-10-16)
 
-The mission is parked (completed 10-15 ~16:00). The machine was shut down for the GPU-loop fan swap.
-All three items were approved together. Evidence: `dev/compression_audit/README.md` and
-`dev/ocr_backup_bench/README.md`.
+The approved items are done:
+- (a) the OCR-loop stage: 22276c8 and the fixes after it, with the backlog run recorded in `dev/ocr_backup_bench/README.md`;
+- (b) the two-review rule: cea107e and ba81ed4. The compressed denials it re-armed are re-reviewed by curate.
+- (c) the two re-cut theses: 9510561.
 
-**(a) OCR-loop stage.** Today 631 documents carry `*[degenerate OCR run collapsed …]*` markers and go
-straight to muse.
-1. Hold any document whose extraction writes a marker out of every lane, recording its pages. Use the
-   duplicate_of pattern in every pending predicate.
-2. Re-read each marked page with OvisOCR2 (`~/models/OvisOCR2-GGUF/`, Qwen3.5-0.8B; reuse the Qwen3.5
-   vision handler, thinking off, greedy). It needs a higher token cap for wide empty-cell tables. It
-   fits beside paddle on the 3060.
-3. Splice ONLY what sits at the marker, aligned on paddle's text before and after it. OvisOCR2 also
-   transcribes page furniture, so whole pages are never swapped. An empty splice just removes the marker.
-4. Sonnet JUDGES the repaired passage against the page image and never transcribes. Complete →
-   release. Otherwise → quarantine for the operator (operator choice (a): no text layer).
+What is left:
+- **107 repaired packed papers** (`ocr_loops.repack_owed`). Their packs were built from the damaged text. Repack the affected windows? No lane does it yet.
+- **116 translated packed papers**, quarantined. Their translations were made from the damaged source. Repair the source, then re-bank and re-translate the changed chunks? The repair tool refuses these by design.
+- **115 other quarantines** for the operator's look. The judge's notes are in each record's `ocr_loops.repairs`. `tools/ocr_loop_fallback.py requeue --reason TEXT` puts documents back on hold after a fix.
+- **49 other denials still held.** They resume automatically after the judge cap's UTC reset; check `~/tmp/ocr_loop_resume_*.log`.
+- **Two chapter cuts with real recut deltas:**
+  - `doi_10.1201_9781003386872` gains 2.6k chars and is packed, so it needs a repack.
+  - `doi_10.12681_eadd_49863` gains 27k chars and was translated from the damaged text, so it needs a recut, a re-bank and a repack.
 
-Backlog order:
-- 13 unreviewed;
-- 35 extraction_damage denials (re-review after release);
-- 237 packed (repack the affected windows);
-- the rest last.
-
-**(b) Two-review rule.** A single review draw decides borderline compressed papers. In the symmetric
-test, 7 of 15 compressed extraction_damage denials came back usable on both re-reviews, 6 split, 2
-unusable on both.
-- An `extraction_damage` denial needs a second review that agrees.
-- Then re-review the 139 compressed charter-mode extraction_damage denials under it.
-- No prompt change: a compression notice was A/B'd and RAISED denials to 10/20 from 3/20
-  (`dev/compression_audit/compression_notice.patch`, not shipped).
-
-**(c) Re-cut two theses.** The chapter-cut bug was fixed in 270818c. The originals are in
-`databank/markdown/_chapter_cut/` and the plans in `databank/chapter_cuts/<key>.json`. Re-cut, then
-re-review:
-- `title_exploration_des_potentialités_des_phases_lamellaires_cigsn_pour_des_applications`: lost
-  Chapter 4, 61k chars. It fits the corpus per the audit.
-- `title_カルシウムイオン二次電池実現に向けた要素技術開発`: lost 3 kept units.
-
-A line-level check flagged 14 more chapter-cut docs with partial losses, but it is confounded (10 had
-no references removed), so check those before re-cutting anything else.
-
-**Also open (not approved, for the full compression review).** These stop muse citing compression as
-damage:
+**Also open (not approved, for the full compression review).** These stop muse citing compression as damage:
 - The sentence splitter should not break after "et al.", "Fig.", "e.g.".
 - Never elide equation blocks, caption divs or hyphen-ended lines.
 - The pipe-table conversion should keep colspan/rowspan alignment.

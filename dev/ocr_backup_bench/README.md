@@ -47,3 +47,27 @@
 
 - **Page furniture:** it transcribes running headers, download banners and page numbers, which paddle's layout stage drops. So it should not replace a page wholesale. Splice only what lies at the marker, aligned on paddle's text before and after it; an empty splice simply removes the marker.
 - **GLM-OCR** would need paddle's region crops with `Table Recognition:` (and an LLMVP chat-handler fix) to stand in for tables.
+
+## Backlog run (2026-10-16)
+
+`tools/ocr_loop_fallback.py repair` ran over the 601 held documents in the approved order, from 01:17 to 07:15 MDT, with OvisOCR2 on the 3060 box and the Sonnet judge (`escalate_agent`, cap 400 per UTC day).
+
+| group | released | quarantined |
+|---|---|---|
+| extraction_damage denials (43) | 23 | 20 |
+| accepted (5) | 3 | 2 |
+| packed (255) | 107 | 148, 116 of them translated |
+| other denials (249 of 298) | 188 | 61 |
+
+- The judge's cap stopped the last group with 49 documents still held. They resume after the UTC reset at 00:05Z (`~/tmp/ocr_loop_resume_*.sh`).
+- **Released extraction_damage denials** were re-armed. Curate re-reviews them like any unreviewed paper.
+- **Released packed papers** carry `ocr_loops.repack_owed` (107). Their packs were built from the damaged text.
+
+**Quarantine reasons, aside from the translated ones:**
+- Mostly the judge: a place incomplete or wrong. Its notes are in each record's `ocr_loops.repairs`, e.g. "numbers match but site names garbled (力田 vs ガス田)".
+- The rest: page-map mismatches (chapter cuts and supplements), a backup that loops at the same place, or no backup table matching the looped one.
+
+**Splice fixes found on the backlog:**
+- **CJK tokenization (9230976).** Kana, Han and Hangul tokenize per character at half a word's anchor weight. As clause-long tokens, one character the two readers disagreed on lost every anchor.
+- **Straddling blocks (a2ccc55).** When the reads agree straight across a marker (a contents page whose dot leaders paddle read as "∗∗"), the shared block is split at the marker. Each half must anchor on its own.
+- Neither fix changed the 20-page bench output.
