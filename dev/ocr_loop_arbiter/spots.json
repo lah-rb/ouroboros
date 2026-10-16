@@ -1,0 +1,100 @@
+[
+ {
+  "key": "doi_10.18684_bsaa(14)29-37",
+  "page": 111,
+  "verdict": "wrong",
+  "mode": "prose",
+  "note": "Text matches page, but trailing '####' is invented artifact not present on page."
+ },
+ {
+  "key": "doi_10.1016_j.scitotenv.2013.05.068",
+  "page": 10,
+  "verdict": "wrong",
+  "mode": "table",
+  "note": "Bernd Kraft Measured row has an extra duplicate '10' not on page; rest matches exactly."
+ },
+ {
+  "key": "title_jahresbericht_2003___institut_für_kernphysik_der_johann_wolfgang_goethe_universi",
+  "page": 38,
+  "verdict": "incomplete",
+  "mode": "prose",
+  "note": "Inserted text drops 'wand' from 'Plasmakammerwand handelt', otherwise matches page."
+ },
+ {
+  "key": "title_compuestos_de_coordinación_de_iones_de_metales_de_transición_con_ligandos_hetero",
+  "page": 305,
+  "verdict": "wrong",
+  "mode": "prose",
+  "note": "Table data fully matches page, but header word 'ápice' garbled as 'ángice'."
+ },
+ {
+  "key": "doi_10.1038_s40494-025-02256-y",
+  "page": 6,
+  "verdict": "wrong",
+  "mode": "prose",
+  "note": "Formulas garbled: Fe3[Fe(CN)6] should be Fe4[Fe(CN)6]3; Pb2O4 should be Pb3O4."
+ },
+ {
+  "key": "title_вид_и_видообразование",
+  "page": 73,
+  "verdict": "wrong",
+  "mode": "prose",
+  "note": "Inserted text matches page content but contains garbled Chinese/Latin characters ('斯巴ivanja', 'парtenогенеза') not on page."
+ },
+ {
+  "key": "doi_10.34660_inf.2020.16.58755",
+  "page": 42,
+  "verdict": "wrong",
+  "mode": "prose",
+  "note": "Inserted text matches page but 'его'/'зависимость' should be 'ею'/'зависть' per page image."
+ },
+ {
+  "key": "title_dépôt_électrophorétique_de_nanotubes_de_carbone_pour_la_conception_de_matériaux_",
+  "page": 11,
+  "verdict": "wrong",
+  "mode": "prose",
+  "note": "Figure 72 line says 'réflexion' but page reads 'réflectance'; rest matches page content."
+ },
+ {
+  "key": "title_micro_raman_spectroscopy_of_nanomaterials___applications_in_archaeology",
+  "page": 7,
+  "verdict": "wrong",
+  "mode": "prose",
+  "note": "Correct caption restored but spurious '##' markdown marker added, not on page."
+ },
+ {
+  "key": "doi_10.7907_r6jb-bw27.",
+  "page": 160,
+  "verdict": "wrong",
+  "mode": "prose",
+  "note": "Inserted 'neutrino' where page shows 'neutro' (should be 'neutrons'); rest matches."
+ },
+ {
+  "key": "doi_10.18799_24131830_2020_9_2823",
+  "page": 5,
+  "verdict": "wrong",
+  "mode": "prose",
+  "note": "Content mostly matches page but garbled words: карбонатов/карбонатитов, обнажается→отмечается югозапyderн, Карбонаты/Карбонатиты."
+ },
+ {
+  "key": "title_физическая_химия___практикум",
+  "page": 15,
+  "verdict": "wrong",
+  "mode": "prose",
+  "note": "Text roughly matches page but 'Экстрapolлируют' is garbled (Latin letters mixed into Cyrillic word)."
+ },
+ {
+  "key": "doi_10.24215_25456377e089",
+  "page": 23,
+  "verdict": "wrong",
+  "mode": "prose",
+  "note": "Inserted text mostly matches page but replaces 'ñaetá'/'ñaembé' with garbled Chinese characters '为国家'."
+ },
+ {
+  "key": "doi_10.24412_2712-8849-2026-7100-616-694",
+  "page": 6,
+  "verdict": "wrong",
+  "mode": "prose",
+  "note": "Content matches page but insertion is garbled: random Chinese characters and English words spliced into Russian text."
+ }
+]

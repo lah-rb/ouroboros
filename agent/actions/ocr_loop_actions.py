@@ -273,18 +273,15 @@ def furniture_pages(read: set[int], n_pages: int) -> set[int]:
 # ── one document ──────────────────────────────────────────────────────────
 
 
-async def repair_one(effects: Any, key: str, rec: dict, *, apply: bool = True, judge: bool = True,endpoint: str = "") -> dict:  # fmt: skip
+async def repair_one(effects: Any, key: str, rec: dict, *, apply: bool = True, judge: bool = True,
+                     endpoint: str = "") -> dict:  # fmt: skip
     """Re-read, splice, judge and book one held document. Returns its outcome row:
     released | quarantined | reader_unavailable | judge_unavailable (the last two book nothing).
     """
     import pymupdf
 
-    from agent.actions import curation_actions as ca
     from agent.actions.cloud_escalation import escalate_agent
-    from agent.actions.scholarly_actions import (
-        append_extraction_records,
-        append_records,
-    )
+    from agent.actions.scholarly_actions import append_extraction_records
 
     root = Path(getattr(effects, "working_directory", "") or ".")
     endpoint = endpoint or reader_endpoint(effects)
@@ -401,11 +398,37 @@ async def repair_one(effects: Any, key: str, rec: dict, *, apply: bool = True, j
     if verdicts is None or any(v["verdict"] != "complete" for v in verdicts):
         return await quarantine("the judge did not find every place complete" if verdicts else "not judged",
                                 {"repairs": summary})  # fmt: skip
-    new_md = O.PAGE_SEP.join(new_pages)
-    rebank = plan_translation_rebank(root, key, rec, md, new_md) if translated else None
+    res = await book_release(effects, key, rec, md=md, new_md=O.PAGE_SEP.join(new_pages), marked=marked,
+                             summary=summary, apply=apply)  # fmt: skip
+    if res["outcome"] == "rebank_failed":
+        return await quarantine(res["reason"], {"repairs": summary})
+    out.update(res)
+    return out
+
+
+async def book_release(effects: Any, key: str, rec: dict, *, md: str, new_md: str, marked: list[int],summary: list[dict], apply: bool = True, provenance: dict | None = None) -> dict:  # fmt: skip
+    """Write a repaired document and re-arm the work it owes (the module docstring). Returns the outcome
+    fields: {"outcome": "released", ...}, or {"outcome": "rebank_failed", "reason"} with nothing written
+    (a translated document whose English cannot be carried onto the repaired source)."""
+    from agent.actions import curation_actions as ca
+    from agent.actions.scholarly_actions import (
+        append_extraction_records,
+        append_records,
+    )
+
+    root = Path(getattr(effects, "working_directory", "") or ".")
+    md_path = root / (rec.get("md_path") or f"databank/markdown/{key}.md")
+    now = datetime.now(timezone.utc).isoformat()
+    out: dict[str, Any] = {}
+    rebank = (
+        plan_translation_rebank(root, key, rec, md, new_md)
+        if is_translated(root, key, rec)
+        else None
+    )
     if rebank is not None and "skip" in rebank:
-        return await quarantine(f"translated: the translation could not be re-banked onto the repaired "
-                                f"source ({rebank['skip']})", {"repairs": summary})  # fmt: skip
+        return {"outcome": "rebank_failed",
+                "reason": f"translated: the translation could not be re-banked onto the repaired source "
+                          f"({rebank['skip']})"}  # fmt: skip
     out["outcome"] = "released"
     if not apply:
         return out
@@ -417,7 +440,7 @@ async def repair_one(effects: Any, key: str, rec: dict, *, apply: bool = True, j
     tmp.write_text(new_md, encoding="utf-8")
     os.replace(tmp, md_path)
     released = {"status": "released", "pages": marked, "repairs": summary, "at": now, "reader": MODEL,
-                "backup": str(backup_dir.relative_to(root))}  # fmt: skip
+                "backup": str(backup_dir.relative_to(root)), **(provenance or {})}  # fmt: skip
     ext = dict(rec)
     if rebank is not None:
         import tools.translation_rebank as trb

@@ -239,16 +239,18 @@ async def escalate_agent(
     max_turns: int = 40,
     timeout_s: int = 1200,
     cooldown_s: float = LATCH_COOLDOWN_S,
+    model: str = "",
 ) -> Escalation:
     """One read-only agent run for `purpose`, inside its latch and daily cap. `prompt` should be SHORT (the
     command line is logged): point the reader at a brief file inside `working_dir`. The reply is the run's
-    final message; a run that ends without one (turns spent, an error) is not ok."""
+    final message; a run that ends without one (turns spent, an error) is not ok. `model`: the CLI's
+    --model (default AGENT_MODEL)."""
     refused = await _admit(effects, purpose, daily_cap)
     if refused:
         return refused
     t0 = time.time()
     res = await effects.run_command(
-        agent_command(prompt, max_turns=max_turns),
+        agent_command(prompt, max_turns=max_turns, model=model),
         working_dir=working_dir,
         timeout=timeout_s,
     )

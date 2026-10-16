@@ -295,7 +295,7 @@ def _splice_table(page: str, span: tuple[int, int], m: re.Match, backup: str) ->
     if L.find_loops(best):
         return Splice(False, why="the backup's table loops too")
     return Splice(True, page=page[:ts] + best + page[te:], inserted=best, mode="table",
-                  meta={"table_match": how, "table_overlap": round(best_score, 3),
+                  meta={"table_match": how, "table_overlap": round(best_score, 3), "seg_at": ts,
                         "before": page[max(0, ts - 600):ts], "after": page[te:te + 600]})  # fmt: skip
 
 
@@ -409,6 +409,7 @@ def splice(page: str, backup: str, furniture: frozenset[str] = frozenset()) -> S
     ).strip()
     return Splice(True, page=head + joiner_l + seg + joiner_r + tail, inserted=seg, mode="prose",
                   meta={"anchored_before": lb is not None, "anchored_after": fa is not None,
+                        "seg_at": len(head) + len(joiner_l),  # where `inserted` starts in `page`
                         "paddle_dropped": dropped, "before": head[-600:], "after": tail[:600]})  # fmt: skip
 
 
