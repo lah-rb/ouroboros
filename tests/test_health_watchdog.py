@@ -229,3 +229,40 @@ async def test_empty_health_downgrades_the_query_once_then_keeps_polling():
     fx = _effects([{}, {}, _gen(tokensGenerated=5)])
     await _run_watchdog(fx, timeout=0.5)
     assert fx.polls >= 2, "watchdog stopped polling after an empty health payload"
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_of_the_caller_propagates_and_is_no_watchdog_abort():
+    """A pool stop cancels the lane's task mid-request. Read as the watchdog's
+    abort, it was swallowed and the unit went on (2026-10-16)."""
+    from agent.effects.inference import InferenceEffect
+
+    fx = InferenceEffect(endpoint="http://unused")
+    started = asyncio.Event()
+
+    class _C:
+        async def post(self, *a, **kw):
+            started.set()
+            await asyncio.Event().wait()
+
+    async def quiet_watchdog(task, ceiling, request_id=None):
+        await asyncio.Event().wait()
+
+    fx._health_watchdog = quiet_watchdog  # type: ignore[method-assign]
+    caller = asyncio.create_task(
+        fx._request_once_with_watchdog(_C(), {"query": "q", "variables": {}})
+    )
+    await started.wait()
+    caller.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await caller
+
+    # ...while the watchdog's own cancel of the request is still an abort result
+    async def cancelling_watchdog(task, ceiling, request_id=None):
+        await started.wait()
+        task.cancel()
+
+    started.clear()
+    fx._health_watchdog = cancelling_watchdog  # type: ignore[method-assign]
+    res = await fx._request_once_with_watchdog(_C(), {"query": "q", "variables": {}})
+    assert "watchdog" in (res.error or "")

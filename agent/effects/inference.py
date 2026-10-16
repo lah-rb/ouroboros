@@ -1413,6 +1413,14 @@ class InferenceEffect:
         try:
             result = await request_task
         except asyncio.CancelledError:
+            # A cancellation of THIS task (a pool stop, a retire past its grace)
+            # is the caller's, not the watchdog's: it must propagate. Converted
+            # into a watchdog abort, every shutdown's in-flight units carried on
+            # as if a request had stalled -- curate lanes kept reviewing past a
+            # pause for minutes and triage booked transport faults (2026-10-16).
+            current = asyncio.current_task()
+            if current is not None and current.cancelling():
+                raise
             # Watchdog cancelled us — the server stopped making progress on OUR
             # request. Note the server may still be decoding: cancelling drops
             # the consumer, not the generation.
