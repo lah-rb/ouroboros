@@ -35,3 +35,40 @@ Sonnet's detection is trustworthy: what it flags is wrong in the text. But it is
 The same blind spot plausibly applies to places Sonnet judged complete: small script errors in Cyrillic or Guarani text that OvisOCR2 introduced and Sonnet did not see. Opus as corrector caught them.
 
 Systematic source: OvisOCR2 mixes scripts on Cyrillic and Guarani pages ("Экстрapolлируют", Chinese characters inside Russian and Guarani words). That is a reader weakness, not a splice fault.
+
+# Restore: Opus writes what the loops lost (2026-10-16)
+
+## Question
+
+40 quarantined documents had no backup read that could be spliced: OvisOCR2 looped at the same place, the two reads shared no text, or paddle's text after the marker was too long to judge. Can Opus restore them from the page image, under the same Sonnet judge as every repair?
+
+## Method
+
+`restore.py` shows Opus each marked place: the page image, the text BEFORE and AFTER the marker, and OvisOCR2's read of the page as a hint. Opus returns one of:
+- `prose`: the lost passage;
+- `table`: the whole table, as HTML;
+- `nothing`: the loop was junk after a correct read;
+- `page`: the OCR invented the page around the place, so Opus writes the whole page.
+
+`trim_before` and `trim_after` remove junk the loop left next to the marker, on an exact match only. Sonnet then judges ONE changed region per page against the image. Every page judged complete releases the document through `ocr_loop_actions.book_release`. Otherwise the attempt is recorded on `ocr_loops.restore_attempt`, and the next pass shows Opus the judge's objections.
+
+`cleanup.py` (Opus deletes leftover loop junk around a released repair) and `fill.py` (Opus inserts a passage still missing from a released page, with each insertion judged) work on documents already released.
+
+## Result: the quarantine is empty
+
+| outcome | documents |
+|---|---|
+| released by restore (26 on the first pass) | 37 |
+| released under an operator ruling: unreadable pages marked as such, a cover page removed, a chart moved to the figures | 3 |
+
+After all repair stages: 549 released, 52 known damage, 0 quarantined. Every release re-queued its pack. A translated paper had its English re-banked onto the repaired source, or was owed a whole re-translation where no chunk plan tiles the new text (`full_retranslation_plan`).
+
+## What the later passes found
+
+**Judge artifacts, not bad restorations.** Five of the ten first-pass rejections were artifacts of how the judge was shown the text.
+- **Judging marker by marker (4 documents).** A page whose text Opus wrote at one marker, with "nothing" at the next, was rejected at the second marker. The judge saw that marker's untouched surroundings. Fixed: one judged region per page.
+- **A context window counted in raw characters (jrs.1901, rejected three times).** A figure's caption, image tag and blank lines filled the whole 600-character AFTER window. The judge never saw the paragraph after the figure and ruled it "missing". Fixed in `agent/ocr_loops.repair_brief`: the brief shows the nearest 400 characters of text, and tags and blank space do not count.
+
+**Invented pages.** On a German thesis, paddle wrote English "The Phase Boundary for ..." lines with CJK characters over a whole page. No place on that page has a real BEFORE or AFTER to anchor to. The `page` kind replaces such a page whole. A page replaced whole keeps the figure tags of the text it replaces, which figtext anchors on: the first one lost its diagram's tag, now restored on the record. The 630-page cerámica thesis needed this on 14 places and was released with every page judged complete.
+
+**Turn budget.** A 17-page, 58-place document ran out of 25 turns. Turns now scale with the marked pages.
