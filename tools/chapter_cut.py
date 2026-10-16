@@ -710,6 +710,143 @@ async def apply_plan(
     }
 
 
+async def recut(
+    ws: Path, key: str, apply: bool, rearm: bool = False, effects=None
+) -> dict:
+    """Re-run a cut's REDUCTION with today's rules, the plan's decisions unchanged.
+
+    WHY (2026-10-15). References used to be stripped from the joined reduced
+    text, so a "## References" span ran past a cut chapter's marker into the
+    next kept unit and deleted it (fixed 270818c): the CIGSn thesis lost its
+    Chapter 4 results. The keep/drop decisions were right; only the reduction
+    was wrong. So this rebuilds the reduced text from the saved original and
+    the provenance record's own unit decisions -- no new plan, no new review.
+
+    Writes (apply): the live reduced markdown (the damaged one moved to
+    _chapter_cut/<key>.recut-<stamp>.md), the triage sidecar re-mapped from its
+    saved full copy, the provenance record (`recuts` history), the extraction
+    row's chapter_cut summary, and -- with `rearm` -- the review re-armed for a
+    DENIED paper (curation_actions.rearm_review). A packed paper is reported,
+    never re-armed: its pack was cut from the damaged text (a repack decision).
+    Moved tables are replayed by the ids the record kept (the dataset staging
+    already holds them and is not rewritten). Refuses: a changed original, a
+    unit split that no longer matches the record, and a source cut whose
+    translation was made from the damaged text."""
+    from agent.actions import curation_actions as ca
+    from agent.actions.scholarly_actions import (
+        EXTRACTION_PATH,
+        _read_jsonl_records,
+        append_extraction_records,
+        read_databank,
+    )
+    from agent.actions.table_triage_actions import SIDECAR_DIR
+    from agent.effects.local import LocalEffects
+
+    fx = effects if effects is not None else LocalEffects(str(ws))
+    prov_path = ws / "databank" / "chapter_cuts" / f"{key}.json"
+    prov = json.loads(prov_path.read_text(encoding="utf-8"))
+    target = prov.get("target", "source")
+    name = f"{key}.en.md" if target == "en" else f"{key}.md"
+    orig_path = ws / "databank" / "markdown" / "_chapter_cut" / name
+    live_path = ws / "databank" / "markdown" / name
+    if not orig_path.exists() or not live_path.exists():
+        return {"key": key, "refused": "original or live markdown missing"}
+    orig = orig_path.read_text(encoding="utf-8")
+    if sha256(orig) != prov.get("original_sha256"):
+        return {"key": key, "refused": "the saved original does not match the record"}
+    units = split_units(orig, **granularity(prov.get("granularity")))
+    if [(u["unit"], u["line_start"]) for u in units] != [
+        (u["unit"], u["line_start"]) for u in prov.get("units") or []
+    ]:
+        return {"key": key, "refused": "the unit split no longer matches the record"}
+    keep = {u["unit"] for u in prov["units"] if u.get("keep") is True}
+    dataset = frozenset(u["unit"] for u in prov["units"] if u.get("keep") == "dataset")
+    reduced, fresh = reduce(orig, units, keep, key, dataset, references=True)
+    moved_ids = frozenset(
+        str(t.get("table_id")) for t in prov.get("tables_moved") or []
+    )
+    if moved_ids:
+        reduced, replayed = split_tables(reduced, 0, moved_ids)
+        if {t["table_id"] for t in replayed} != moved_ids:
+            return {
+                "key": key,
+                "refused": "a recorded moved table is not in the re-cut text",
+            }
+    live = live_path.read_text(encoding="utf-8")
+    rec = (await read_databank(fx)).get(key) or {}
+    out = {"key": key, "live_chars": len(live), "recut_chars": len(reduced),
+           "refs_removed_before": int(prov.get("references_removed_chars") or 0),
+           "refs_removed_now": int(fresh.get("references_removed_chars") or 0),
+           "review": rec.get("review_status") or "", "pack": rec.get("pack_status") or ""}  # fmt: skip
+    if reduced == live:
+        return {**out, "unchanged": True}
+    if target != "en" and (
+        rec.get("translated")
+        or (ws / "databank" / "markdown" / f"{key}.en.md").exists()
+    ):
+        return {
+            **out,
+            "refused": "translated from the damaged text: re-bank after a re-cut",
+        }
+    if not apply:
+        return {**out, "dry_run": True}
+    now = datetime.now(timezone.utc)
+    backup = orig_path.with_name(
+        f"{key}.recut-{now:%Y%m%dT%H%M%S}" + (".en.md" if target == "en" else ".md")
+    )
+    shutil.copy2(live_path, backup)
+    tmp = live_path.with_suffix(".md.tmp")
+    tmp.write_text(reduced, encoding="utf-8")
+    os.replace(tmp, live_path)
+    aside = ws / SIDECAR_DIR / "_chapter_cut" / f"{key}.json"
+    side_path = ws / SIDECAR_DIR / f"{key}.json"
+    if aside.exists():
+        if side_path.exists():
+            shutil.copy2(
+                side_path, side_path.with_name(f"{key}.recut-{now:%Y%m%dT%H%M%S}.json")
+            )
+        side_path.write_text(
+            json.dumps(remap_triage(json.loads(aside.read_text(encoding="utf-8")), reduced),
+                       indent=1, ensure_ascii=False),
+            encoding="utf-8",
+        )  # fmt: skip
+    prov.setdefault("recuts", []).append(
+        {"at": now.isoformat(), "why": "reference spans crossed units (270818c)",
+         "prior_references_removed_chars": out["refs_removed_before"], "prior_live_chars": len(live),
+         "damaged_copy": str(backup.relative_to(ws))}  # fmt: skip
+    )
+    prov["references_removed_chars"] = out["refs_removed_now"]
+    prov["references_removed_sections"] = int(
+        fresh.get("references_removed_sections") or 0
+    )
+    prov["kept_tokens_after_references"] = int(len(reduced) / CHARS_PER_TOKEN)
+    prov_path.write_text(
+        json.dumps(prov, ensure_ascii=False, indent=1), encoding="utf-8"
+    )
+    row = dict(
+        (await _read_jsonl_records(fx, EXTRACTION_PATH)).get(key) or {"paper_key": key}
+    )
+    row["chapter_cut"] = {**(row.get("chapter_cut") or {}), "recut_at": now.isoformat(),
+                          "kept_tokens_after_references": prov["kept_tokens_after_references"]}  # fmt: skip
+    await append_extraction_records(fx, [row])
+    await ca.clear_curate_min_seat(fx, key, "re-cut: the reduced document changed")
+    out["written"] = True
+    if (
+        rearm
+        and rec.get("review_status") == "denied"
+        and rec.get("pack_status") != "packed"
+    ):
+        out["rearmed_from"] = await ca.rearm_review(
+            fx,
+            key,
+            "re-cut after the reference-span bug (270818c) restored kept text",
+            "chapter_cut recut",
+        )
+    elif rec.get("pack_status") == "packed":
+        out["note"] = "packed from the damaged text: a repack decision"
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -741,8 +878,27 @@ def main() -> int:
     p.add_argument("--plan", nargs="+", required=True)
     p.add_argument("--workspace", default=str(WORKSPACE))
     p.add_argument("--apply", action="store_true")
+    r = sub.add_parser(
+        "recut",
+        help="rebuild cut documents' reduced text with today's rules (dry run lists them)",
+    )
+    r.add_argument("--key", nargs="*", default=None, help="default: every cut document")
+    r.add_argument("--workspace", default=str(WORKSPACE))
+    r.add_argument("--apply", action="store_true")
+    r.add_argument(
+        "--rearm", action="store_true", help="re-arm a re-cut DENIED paper's review"
+    )
     a = ap.parse_args()
     ws = Path(a.workspace)
+    if a.cmd == "recut":
+        keys = a.key or sorted(
+            p.stem for p in (ws / "databank" / "chapter_cuts").glob("*.json")
+        )
+        for key in keys:
+            res = asyncio.run(recut(ws, key, a.apply, a.rearm))
+            if not res.get("unchanged"):
+                print(json.dumps(res, ensure_ascii=False))
+        return 0
     if a.cmd == "units":
         suffix = ".en.md" if a.en else ".md"
         md = (ws / "databank" / "markdown" / f"{a.key}{suffix}").read_text(

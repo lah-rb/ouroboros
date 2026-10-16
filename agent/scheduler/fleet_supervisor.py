@@ -52,7 +52,9 @@ class FleetSupervisor:
         self.drain_timeout_s = 900.0
         self.swap_drain_s = 600
         self._seen = int(getattr(self.effects, "_fleet_version", 0) or 0)
-        self._last_live = 0.0
+        # -inf: the first live check runs at start. Monotonic time counts from
+        # boot, so 0.0 skipped it for live_check_s after every reboot.
+        self._last_live = float("-inf")
         self._idled: set[str] = set()  # hosts serving an uncatalogued model
         from agent.scheduler.balancer import Balancer
 

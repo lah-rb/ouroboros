@@ -2128,7 +2128,9 @@ _SCRIPT_DENSE: dict[str, bool] = {}
 #: (paper_key, doc fingerprint, lane domain) -> the floor doc's size in
 #: effective chars by THAT lane engine's own token count
 _ENGINE_FLOOR: dict[tuple, int] = {}
-_SEAT_STARVATION_LOGGED = [0.0]
+#: -inf, not 0.0: monotonic time counts from BOOT, so a 0.0 start silenced the first
+#: warning for 30 min after every reboot (found 2026-10-16, 19 min after one).
+_SEAT_STARVATION_LOGGED = [float("-inf")]
 
 
 def _is_script_dense(text: str) -> bool:
@@ -2886,6 +2888,55 @@ async def clear_curate_min_seat(effects, paper_key: str, reason: str) -> int:
     _CURATE_DOC_CACHE.pop(paper_key, None)
     _CURATE_STARVED.pop(paper_key, None)
     return was
+
+
+#: The papers-side fields a review verdict writes. Clearing them is what sends
+#: a reviewed paper back to curation (`_curation_pending` reads review_status).
+REVIEW_VERDICT_FIELDS = (
+    "review_status", "review_doc_form", "review_summary", "review_issues", "deny_category",
+    "tag_review_agreement", "curation_method", "review_document_form", "charter_review",
+)  # fmt: skip
+
+
+async def rearm_review(effects, paper_key: str, reason: str, by: str) -> dict:
+    """Send a reviewed, UNPACKED paper back to curation; returns the prior verdict.
+
+    One helper for every re-review the operator orders (2026-10-15: two theses
+    re-cut after the reference-span bug, 139 compressed extraction_damage
+    denials under the two-review rule). The verdict fields are cleared and kept
+    in `review_rearmed` (a list, one entry per re-arm) with why and by whom --
+    a full papers row, never a stub. A packed paper is refused: its pack is a
+    product of the verdict, and re-reviewing it is a repack decision."""
+    from datetime import datetime, timezone
+
+    from agent.actions.scholarly_actions import (
+        DATABANK_PATH,
+        _read_jsonl_records,
+        append_records,
+    )
+
+    current = (await _read_jsonl_records(effects, DATABANK_PATH)).get(paper_key)
+    if not current:
+        raise KeyError(f"{paper_key}: no papers row")
+    if current.get("pack_status") == "packed":
+        raise ValueError(f"{paper_key}: packed; re-reviewing it is a repack decision")
+    prior = {
+        f: current[f]
+        for f in REVIEW_VERDICT_FIELDS
+        if current.get(f) not in (None, "", [], {})
+    }
+    row = {k: v for k, v in current.items() if k not in REVIEW_VERDICT_FIELDS}
+    entry = {"prior": prior, "reason": reason[:300], "by": by,
+             "at": datetime.now(timezone.utc).isoformat()}  # fmt: skip
+    row.update(
+        paper_key=paper_key,
+        review_rearmed=[*(current.get("review_rearmed") or []), entry],
+    )
+    await append_records(effects, [row])
+    _CURATE_DOC_CACHE.pop(paper_key, None)
+    _CURATE_STARVED.pop(paper_key, None)
+    logger.info("curate: %s re-armed for review (%s)", paper_key, reason[:120])
+    return prior
 
 
 #: DEGENERATE-ABORT RETRIES per turn, for the lanes that set it (2026-10-03,

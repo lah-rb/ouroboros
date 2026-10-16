@@ -49,7 +49,7 @@ def _clean():
     _clear_state()
     ca._SCRIPT_DENSE.clear()
     ca._ENGINE_FLOOR.clear()
-    ca._SEAT_STARVATION_LOGGED[0] = 0.0
+    ca._SEAT_STARVATION_LOGGED[0] = float("-inf")
     yield
     _clear_state()
 

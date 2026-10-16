@@ -194,6 +194,83 @@ def test_a_reference_list_never_runs_into_the_next_kept_unit(tmp_path):
     assert prov["references_removed_chars"] < len(refs) + 100
 
 
+def test_recut_restores_kept_text_the_old_reduction_deleted(tmp_path):
+    """A document cut before 270818c: its live text lost a kept unit to a
+    reference span. `recut` rebuilds it from the saved original and the record's
+    own decisions, keeps the damaged copy, and re-arms a DENIED review."""
+    from agent.actions.scholarly_actions import _JSONL_INDEX, read_databank
+    from agent.effects.local import LocalEffects
+
+    filler = "Measured band gap of CIGS6 is 1.62 eV under these conditions. " * 300
+    refs = "(1) Caldes, M. T.; Guillot, P. J. Mater. Chem. 2019, 7, 123.\n" * 200
+    md = (
+        f"# Chapter 3\n{filler}\n## References\n{refs}\n"
+        f"# Chapter 4\nIntro text to cut. {filler}\n"
+        f"### 2. Elaboration of CIGSn photocatalysts\nKEPT RESULTS. {filler}\n"
+    )
+    gran = {"min_chars": 1000}
+    units = cc.split_units(md, **cc.granularity(gran))
+    cut = {
+        u["unit"]
+        for u in units
+        if u["headings"] and u["headings"][0].startswith("# Chapter 4")
+    }
+    db = _workspace(tmp_path, md)
+    plan = {"paper_key": "k", "md_sha256": cc.sha256(md), "granularity": gran,
+            "units": [{"unit": u["unit"], "keep": u["unit"] not in cut} for u in units]}  # fmt: skip
+    asyncio.run(cc.apply_plan(plan, tmp_path, apply=True))
+    good = (db / "markdown" / "k.md").read_text()
+    # what the pre-270818c reduction left: everything after the references marker gone
+    damaged = (
+        good[: good.index("[References omitted")]
+        + "[References omitted from this corpus copy]\n"
+    )
+    (db / "markdown" / "k.md").write_text(damaged)
+    with open(
+        db / "papers.jsonl", "a"
+    ) as fh:  # the paper was reviewed and denied on it
+        fh.write(json.dumps({"paper_key": "k", "title": "K", "review_status": "denied",
+                             "deny_category": "extraction_damage"}) + "\n")  # fmt: skip
+    _JSONL_INDEX.clear()
+
+    dry = asyncio.run(cc.recut(tmp_path, "k", apply=False))
+    assert dry["dry_run"] and dry["recut_chars"] > dry["live_chars"]
+    assert (db / "markdown" / "k.md").read_text() == damaged, "a dry run writes nothing"
+    res = asyncio.run(cc.recut(tmp_path, "k", apply=True, rearm=True))
+    assert res["written"] and res["rearmed_from"]["review_status"] == "denied"
+    assert (db / "markdown" / "k.md").read_text() == good
+    backups = list((db / "markdown" / "_chapter_cut").glob("k.recut-*.md"))
+    assert len(backups) == 1 and backups[0].read_text() == damaged
+    prov = json.loads((db / "chapter_cuts" / "k.json").read_text())
+    assert prov["recuts"][0]["prior_live_chars"] == len(damaged)
+    _JSONL_INDEX.clear()
+    rec = asyncio.run(read_databank(LocalEffects(str(tmp_path))))["k"]
+    assert (
+        not rec.get("review_status")
+        and rec["review_rearmed"][0]["prior"]["deny_category"] == "extraction_damage"
+    )
+    assert asyncio.run(cc.recut(tmp_path, "k", apply=True))["unchanged"], "idempotent"
+
+
+def test_rearm_refuses_a_packed_paper(tmp_path):
+    from agent.actions import curation_actions as ca
+    from agent.actions.scholarly_actions import _JSONL_INDEX
+    from agent.effects.local import LocalEffects
+
+    _JSONL_INDEX.clear()
+    (tmp_path / "databank").mkdir()
+    (tmp_path / "databank" / "papers.jsonl").write_text(
+        json.dumps(
+            {"paper_key": "p", "review_status": "accepted", "pack_status": "packed"}
+        )
+        + "\n"
+    )
+    import pytest
+
+    with pytest.raises(ValueError):
+        asyncio.run(ca.rearm_review(LocalEffects(str(tmp_path)), "p", "x", "test"))
+
+
 def test_a_lower_level_content_heading_ends_a_reference_list():
     from agent.bibliography import bibliography_spans
 
