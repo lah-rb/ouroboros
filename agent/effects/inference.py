@@ -1727,14 +1727,21 @@ class InferenceEffect:
         if (config or {}).get("persona"):
             cfg["persona"] = str(config["persona"])
 
-        try:
-            response = await client.post(
+        request = asyncio.ensure_future(
+            client.post(
                 self._endpoint,
                 json={
                     "query": START_SESSION_MUTATION,
                     "variables": {"config": cfg},
                 },
             )
+        )
+        try:
+            try:
+                response = await asyncio.shield(request)
+            except asyncio.CancelledError:
+                await self._end_orphaned_start(request)
+                raise
             response.raise_for_status()
             data = response.json()
 
@@ -1748,6 +1755,33 @@ class InferenceEffect:
 
         except httpx.ConnectError as e:
             raise InferenceError(f"Cannot connect to LLMVP: {e}") from e
+
+    async def _end_orphaned_start(self, request: "asyncio.Future") -> None:
+        """A start cancelled in flight -- a shutdown's grace ran out mid-request.
+
+        The server may already have opened the session, and its id never
+        reaches this client: no `finally` and no teardown sweep can end it, so
+        its seat stays held for the whole TTL (2026-10-16: every pause left
+        sessions opened in its last second, four local seats held after two
+        pauses). Let the request finish and end what it opened. Bounded, and
+        never raises -- the caller re-raises the cancellation."""
+        try:
+            response = await asyncio.wait_for(request, timeout=15.0)
+            data = response.json() or {}
+            sid = ((data.get("data") or {}).get("startSession") or {}).get("sessionId")
+        except BaseException:  # noqa: BLE001 -- teardown of a cancelled start
+            request.cancel()
+            return
+        if sid:
+            try:
+                await asyncio.wait_for(self.end_session(sid), timeout=10.0)
+                logger.info(
+                    "ended session %s, opened by a start cancelled in flight", sid
+                )
+            except BaseException:  # noqa: BLE001
+                logger.warning(
+                    "session %s, opened by a cancelled start, was not ended", sid
+                )
 
     async def session_turn(
         self,

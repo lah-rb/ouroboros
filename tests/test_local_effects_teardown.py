@@ -152,3 +152,84 @@ async def test_disconnect_all_is_safe_with_nothing_open(tmp_path):
     """Called from every teardown path, including ones that never used MCP."""
     fx = LocalEffects(working_directory=str(tmp_path))
     await fx.mcp_disconnect_all()  # no _mcp_client attribute at all
+
+
+# ── sessions a shutdown's cancellation would strand (2026-10-16) ──────────
+
+
+@pytest.mark.asyncio
+async def test_a_start_cancelled_in_flight_ends_the_session_it_opened():
+    """Each pause left sessions opened in its last second: the pool's grace ran
+    out mid-startSession, the server opened the session, and its id never
+    reached the client -- no finally and no sweep could end it."""
+    import asyncio
+
+    from agent.effects.inference import InferenceEffect
+
+    fx = InferenceEffect(endpoint="http://unused")
+    gate, posted = asyncio.Event(), []
+
+    class _Resp:
+        def __init__(self, body):
+            self.body = body
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self.body
+
+    class _C:
+        async def post(self, url, json=None, **kw):
+            posted.append(json)
+            if "startSession" in json["query"]:
+                await gate.wait()
+                return _Resp({"data": {"startSession": {"sessionId": "s-late"}}})
+            return _Resp({"data": {"endSession": True}})
+
+    async def _client():
+        return _C()
+
+    fx._get_client = _client  # type: ignore[method-assign]
+    task = asyncio.create_task(fx.start_session({"ttl_seconds": 60}))
+    while not posted:
+        await asyncio.sleep(0)
+    task.cancel()
+    await asyncio.sleep(0)
+    gate.set()  # the server answers after the client gave up
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    ends = [p["variables"]["sessionId"] for p in posted if "endSession" in p["query"]]
+    assert ends == ["s-late"] and not fx._open_sessions
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_end_leaves_the_sweep_the_sessions_host(tmp_path):
+    """The route was dropped before the end call: a cancelled end left the sweep
+    to end a Mac session on the local server."""
+    import asyncio
+
+    hung, swept = asyncio.Event(), []
+
+    class _Inf:
+        def __init__(self, domain):
+            self.domain = domain
+
+        async def end_session(self, sid):
+            if not hung.is_set():
+                hung.set()
+                await asyncio.Event().wait()  # cancelled here
+            swept.append((sid, self.domain))
+            return True
+
+    fx = LocalEffects(working_directory=str(tmp_path))
+    fx._get_inference = lambda domain="": _Inf(domain)  # type: ignore[method-assign]
+    _open(fx, "s-mac")
+    fx._session_domain["s-mac"] = "curate_remote"
+    task = asyncio.create_task(fx.end_inference_session("s-mac"))
+    await hung.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert await fx.end_open_inference_sessions() == 1
+    assert swept == [("s-mac", "curate_remote")]

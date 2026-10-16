@@ -2076,8 +2076,11 @@ class LocalEffects:
         visible at a glance.
         """
         start = time.monotonic()
-        inference = self._get_inference(self._session_domain.pop(session_id, ""))
+        # the route is dropped only once the end call returns: a cancelled end
+        # leaves the session to the teardown sweep, which must reach its host
+        inference = self._get_inference(self._session_domain.get(session_id, ""))
         success = await inference.end_session(session_id)
+        self._session_domain.pop(session_id, None)
         self._session_tokens.pop(session_id, None)
         self._log_entry(
             "end_inference_session",
