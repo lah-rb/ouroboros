@@ -1,0 +1,8 @@
+# OvisOCR2 on the 3060 box (ai-debian, 192.168.1.76): a hot SECONDARY beside the
+# box's primary (gemma-4-12b-3060 for the repack lane), loaded on first use with
+# loadModel("ovis-ocr2-3060"). The base's device keys already describe a single
+# card (CUDA0, no split); this variant restates the name the fleet catalog and
+# the OCR-loop stage address.
+extends: ovis-ocr2
+model:
+  name: ovis-ocr2-3060

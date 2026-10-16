@@ -1,0 +1,107 @@
+# OvisOCR2: the BACKUP page reader for paddle's OCR loops, as a HOT SECONDARY (2026-10-16).
+#
+# WHY. PaddleOCR-VL sometimes loops on a region even after the extraction loop
+# guard's warmer retry, and the census collapses what still loops into
+# `*[degenerate OCR run collapsed: ...]*`. On 2026-10-15, 631 source documents
+# carried 1,644 markers. The OCR-loop stage (OPEN_TASKS §25a) holds such a document,
+# re-reads each marked PAGE with this model, splices only what sits at the marker
+# (aligned on paddle's text around it), and has Sonnet judge the result against
+# the page image.
+#
+# WHY THIS MODEL (dev/ocr_backup_bench/README.md). ATH-MaaS/OvisOCR2 is
+# Qwen3.5-0.8B post-trained for whole-page document parsing (Apache 2.0;
+# OmniDocBench v1.6 96.58 vs paddle 1.6's 96.33). On 20 pages paddle had looped
+# on twice, it looped on 1 (where GLM-OCR looped on 4), kept tables as HTML (exact
+# on AGU Table 3, including a minus sign paddle dropped), and read a page in
+# 16-25 s on CPU. It needs no layout stage, so it reads the WHOLE page; it also
+# transcribes page furniture, which is why only the marker's span is spliced.
+#
+# HOW IT IS CALLED. GraphQL `visionCompletion` with `model: ovis-ocr2-<host>`, one
+# page image, the official prompt (dev/ocr_backup_bench/ovis_prompt.txt) and NO
+# system block: vision requests carry a system block only from their own
+# messages (inference/vision_batched.py), so the persona never reaches an OCR
+# read. Greedy (temperature 0), no repetition penalty (the vendor parser's
+# defaults), thinking OFF: the qwen format renders the pre-closed
+# `<think>\n\n</think>\n\n` head the official template uses with
+# enable_thinking=False.
+#
+# VISION-ONLY, like paddle-ocr-vl.yaml: a text request routed to a secondary would
+# tokenize with the primary's tokenizer. Only visionCompletion reaches it.
+#
+# BUDGET. Weights 0.81 GB (Q8_0) + projector 0.20 GB (f16) + vision KV for one
+# context. Qwen3.5 is hybrid (linear-attention layers carry no per-token KV), so a
+# 24,576-token context costs little; compute buffers dominate. About 2 GB on the
+# 3060 beside gemma-4-12b (8.8 of 12 GB), the pairing resident_models.py measured
+# as the best overlap: a compute-bound OCR tenant beside a bandwidth-bound decoder.
+#
+# vision_n_ctx 24,576: a page is ~2.5k image tokens (448^2..2880^2 px; 160 DPI
+# renders land at ~2.5k), and a wide table of empty cells ran 8,000+ output
+# tokens in the bench (the German identity-check matrix hit an 8k cap).
+#
+# PER-MACHINE DEVICE KEYS follow paddle's pattern: another host adds
+# `ovis-ocr2-<host>.yaml` with `extends: ovis-ocr2`, restating model.name and
+# overriding only device keys. Weights paths are re-rooted by LLMVP_MODELS_ROOT.
+
+app:
+  host: "0.0.0.0"
+  port: 8008
+  log_level: "info"
+  cors_origins: ["*"]
+  backend_timeout: 300
+
+graphql:
+  max_query_depth: 10
+  max_tokens: 32768
+  max_aliases: 50
+  introspection_enabled: true
+
+model:
+  name: "ovis-ocr2"
+  family: "qwen"
+  path: /home/lah-rb/models/OvisOCR2-GGUF/ATH-MaaS_OvisOCR2-Q8_0.gguf
+  mmproj_path: /home/lah-rb/models/OvisOCR2-GGUF/mmproj-ATH-MaaS_OvisOCR2-f16.gguf
+  n_ctx: 4096
+  vision_n_ctx: 24576
+  vision_pool_size: 1
+  vision_projector_gpu: true
+  vision_projector_device: "CUDA0"
+  vision_image_roots:
+    - "~/corpora"
+    - "~/ouroboros-runs"
+  n_gpu_layers: -1
+  main_gpu: 0
+  split_mode: none
+  seed: -1
+  verbose: false
+  thinking_available: true
+  thinking: "off"
+
+prompt:
+  persona_file: "./knowledge/SOUL.md"
+
+generation:
+  max_tokens_default: 16384
+  temperature_default: 0.0
+  top_p: 0.95
+  top_k: 40
+  min_p: 0.05
+  presence_penalty: 0.0
+  repeat_penalty: 1.0
+  streaming_default: false
+
+knowledge:
+  tokens_bin: "./data/ovis-ocr2.tokens.bin"
+  token_limit: 2048
+
+resources:
+  cpu_threads: 4
+  max_concurrent_requests: 1
+  decode_mode: "pool"
+
+tools:
+  enabled: false
+  max_iterations: 3
+
+logging:
+  enabled: false
+  directory: "./logs"
