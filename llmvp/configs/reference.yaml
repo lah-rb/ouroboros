@@ -890,6 +890,10 @@ logging:
 #                                          # tokens_bin
 #   claude_bin: claude                     # [O] claude_cli only: binary
 #                                          # override (tests point at a fake)
+#   effort: medium                         # [O] claude_cli only: the CLI's
+#                                          # --effort (thinking budget); unset =
+#                                          # the CLI default. boss-sonnet-reader
+#                                          # (extends boss-sonnet) sets it
 #   base_url: http://host:1234/v1          # [O] openai_compat only, INCLUDING
 #                                          # the /v1 suffix
 #   api_key_env: MY_PROVIDER_KEY           # [O] openai_compat only: the ENV
