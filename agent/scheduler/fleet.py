@@ -622,12 +622,13 @@ def curate_view(fleet: dict) -> dict:
             and "repack" in _host_drains(hosts[host])
             and "curate" in _host_drains(hosts[host])
         ),
-        # hosts whose repack lanes take missed-window repairs BEFORE packs (host flag repack_repairs_first)
-        "repairs_first_hosts": sorted(
-            host
+        # {host: lanes} whose repack lanes take missed-window repairs BEFORE packs (host flag
+        # repack_repairs_first: true = every repack lane there, N = its first N lanes)
+        "repairs_first_hosts": {
+            host: (MAX_LANES if flag is True else int(flag))
             for host, h in hosts.items()
-            if isinstance(h, dict) and h.get("repack_repairs_first")
-        ),
+            if isinstance(h, dict) and (flag := h.get("repack_repairs_first"))
+        },
     }
 
 

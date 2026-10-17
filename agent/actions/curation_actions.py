@@ -4245,6 +4245,22 @@ def missed_windows_owed(rec: dict) -> list[dict]:
     ]
 
 
+def _lane_repairs_first(effects) -> bool:
+    """Does this repack lane take repairs before packs? Its host (the lane's route domain; no domain = the
+    local host) is in the fleet's repairs_first_hosts {host: N} and the lane is one of the host's first N
+    (by the ordinal its name ends in: repack, repack2 ... / repack_mac1 ...)."""
+    hosts = _fleet_view(effects).get("repairs_first_hosts") or {}
+    if isinstance(hosts, (list, tuple, set)):  # every lane on each listed host
+        hosts = {h: 99 for h in hosts}
+    n = int(
+        hosts.get(str(getattr(effects, "_inference_domain", "") or "") or "local") or 0
+    )
+    if not n:
+        return False
+    m = re.search(r"(\d+)$", str(getattr(effects, "_branch", "") or ""))
+    return (int(m.group(1)) if m else 1) <= n
+
+
 async def _select_window_repair_peek(databank: dict) -> bool:
     """Is any missed-window repair owed that a lane may take now? (no claim taken)"""
     return any(
@@ -4592,12 +4608,11 @@ async def _repack_drain_batch(step_input):
     if effects is None:
         return _out([], "no effects")
     databank = await read_databank(effects)
-    # REPAIRS FIRST on a host the fleet marks repack_repairs_first (2026-10-17: missed-window repairs grew
-    # 42 -> 161 papers behind the packs, none repaired); with no repair owed the lane packs as usual.
-    route = str(getattr(effects, "_inference_domain", "") or "")
-    if route and route in (_fleet_view(effects).get("repairs_first_hosts") or ()):
-        if await _select_window_repair_peek(databank):
-            return await _window_repair_round(effects, databank, _out)
+    # REPAIRS FIRST on the lanes the fleet marks (host flag repack_repairs_first: all, or the first N;
+    # 2026-10-17: missed-window repairs grew 42 -> 161 papers behind the packs, none repaired); with no
+    # repair owed the lane packs as usual.
+    if _lane_repairs_first(effects) and await _select_window_repair_peek(databank):
+        return await _window_repair_round(effects, databank, _out)
     key = await _select_repack_paper(effects, databank)
     if not key:
         return await _window_repair_round(effects, databank, _out)

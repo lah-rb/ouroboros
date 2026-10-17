@@ -254,3 +254,28 @@ async def test_a_repairs_first_host_repairs_before_the_owed_pack():
     out = await action_repack_drain_batch(_si(fx))
     assert out.result["outcomes"][0]["paper_key"] == "p"
     assert out.result["outcomes"][0]["outcome"].startswith("repaired")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lane, first", [("lane:repack2", "p"), ("lane:repack3", "q")])
+async def test_only_the_first_n_lanes_of_a_host_repair_first(lane, first):
+    """repack_repairs_first: 2 on the local host -- repack and repack2 take repairs first, repack3 packs."""
+    base = await _booked_partial()
+    owed = {"paper_key": "q", "title": "Q", "doi": "10.1/q", "license": "cc-by", "year": 2024,
+            "extraction_status": "extracted", "figure_count": 0, "review_status": "accepted",
+            "pack_status": "needs_repack"}  # fmt: skip
+    await base.write_file(
+        "databank/papers.jsonl",
+        (await base.read_file("databank/papers.jsonl")).content
+        + json.dumps(owed)
+        + "\n",
+    )
+    await base.write_file(
+        "databank/markdown/q.md", "# R\n\nQuartz shows a band at 465 cm-1.\n"
+    )
+    base._fleet_view = {"repairs_first_hosts": {"local": 2}}
+    base._inference_responses = [json.dumps({}), json.dumps({}), BANDS]
+    base._inference_index = 0
+    fx = ChildEffects(base, branch=lane, inference_domain="")
+    out = await action_repack_drain_batch(_si(fx))
+    assert out.result["outcomes"][0]["paper_key"] == first
