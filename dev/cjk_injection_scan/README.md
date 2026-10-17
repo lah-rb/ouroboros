@@ -37,7 +37,7 @@ The stage-1 corpus build reads raw markdown, so the accepted documents' injectio
 
 80 documents carry at least 2,000 characters of genuine CJK under a non-CJK language tag. They are mostly Japanese and Chinese journal papers tagged `en`: Journal of the Geological Society of Japan (`10.5575`), Acta Petrologica Sinica (`10.18654`), J. Geography. Their English tables and references keep them under the 25% cutoff.
 - **Accepted, packed and never translated: 5.** These packs are not English.
-- **Unreviewed, tagged `en`: 22.**
+- **Failed extraction, tagged `en`: 22,** all Acta Petrologica Sinica (see Actions, 3). An earlier count read them as unreviewed.
 
 ## Files
 
@@ -50,6 +50,8 @@ The stage-1 corpus build reads raw markdown, so the accepted documents' injectio
    - Held back: one document with a translation patch pending, which waits for its patch to book, and the six `known_damage` documents, whose status records an earlier operator ruling.
    - Marks are logged in `marked.jsonl`.
 2. **The unsettled runs go to a page-image check.** `vision_check.py` has the reader judge each of 128 runs in 26 documents against the page image: `yes`, `different` or `no`. The runs are the unclear and unverifiable ones, plus the injected runs in PDFs that print CJK elsewhere. Verdicts go to `vision.jsonl`, and `mark_runs.py --vision` marks the `no` and `different` runs.
+   - **Result:** 114 yes, 11 different, 3 no. Of the 19 text-layer `injected` runs in PDFs that print CJK, 16 were genuine: the text-layer test misleads on old Japanese scans.
+   - 11 documents and 13 runs were marked and held. One Acta Petrologica Sinica paper was skipped because its extraction failed and no lane takes it.
 3. **The CJK-language papers were retagged.** There were 78 papers with at least 2,000 genuine CJK characters under a non-CJK tag. A CJK-language paper was defined as one with at least as many CJK characters in its body as Latin words, references and tables removed. The ratios split cleanly: 0.17 and 0.24 (English papers with CJK abstracts), then 1.18 to 25.
    - All 78 got `language` ja/zh/ko (34/40/4).
    - The 5 accepted, packed, never-translated papers became `extract_lingual`. The drain translates them and the English pack replaces the current one.
