@@ -194,7 +194,11 @@ async def test_a_changed_doc_is_marked_stale_and_never_repaired_by_guesswork():
     stale = rec["pack_quality"]["window_map_stale"]
     assert (stale["windows_booked"], stale["windows_now"]) == (4, 5)
     assert missed_windows_owed(rec) == []
-    assert rec["pack_status"] == "packed", "the booked pack is untouched"
+    # queued for the full repack it was "left for" (28 sat orphaned as packed, 2026-10-17); the booked
+    # dataset itself stays as it was until that repack replaces it
+    assert rec["pack_status"] == "needs_repack"
+    env = json.loads((await base.read_file("databank/dataset/p.json")).content)
+    assert env["provenance"]["model"] == "muse", "the booked pack is untouched"
 
 
 @pytest.mark.asyncio

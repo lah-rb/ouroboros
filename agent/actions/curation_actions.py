@@ -4332,8 +4332,12 @@ async def _repair_missed_windows(effects, paper_key: str) -> dict:
                 "windows_now": len(windows),
             },
         }
+        # ...and QUEUED for it: marked stale alone, the paper left every queue (no repair takes a stale map,
+        # no repack a packed paper) -- 28 sat so after the repairs-first lanes found them (2026-10-17). The
+        # operator ruled stale-map partials go to a full repack (10-16: 262 queued by hand).
+        rec["pack_status"] = "needs_repack"
         await append_records(effects, [rec])
-        return {**result, "outcome": "window map stale: left for a full repack"}
+        return {**result, "outcome": "window map stale: queued for a full repack"}
 
     env_fc = await effects.read_file(str(rec.get("dataset_path") or ""))
     try:
