@@ -125,6 +125,36 @@ def test_drains_on_one_host_share_its_cap():
     )
 
 
+def test_a_drain_without_a_local_lane_shape_refuses_a_local_assignment(monkeypatch):
+    monkeypatch.setitem(F.DRAIN_SPECS, "remote_only", F.DrainSpec("x_drain", "text"))
+    fleet = F.derive_fleet({}, _domains("qwen3-next-80b-a3", "repack"))
+    fleet["lanes"]["remote_only"] = {"local": 1}
+    with pytest.raises(F.FleetError, match="no local lane shape"):
+        F.desired_lanes(fleet, local_endpoint=LOCAL)
+
+
+def test_muse_takes_repacks_and_window_repairs_locally_and_on_the_mac():
+    """2026-10-17: missed-window repairs (140 papers) waited on the box's one gemma lane; muse runs the
+    repack drain too -- a local lane on the text seat, a Mac lane on the Mac's text pool.
+    """
+    fleet = F.derive_fleet({}, _domains("qwen3-next-80b-a3", "repack"))
+    fleet["hosts"]["local"]["models"]["muse-glimmer-30b-cuda"]["drains"].append(
+        "repack"
+    )
+    mac = fleet["hosts"]["mac"]
+    mac["models"][mac["model"]]["drains"].append("repack")
+    fleet["lanes"]["repack"] = {"local": 2, "mac": 1, "box": 1}
+    plan = F.desired_lanes(fleet, local_endpoint=LOCAL)
+    by = {ln.name: ln for ln in plan.lanes if ln.flow == "repack_drain"}
+    assert set(by) == {"repack", "repack2", "repack_mac1", "repack_r1"}
+    assert (
+        by["repack"].resource == "text_seat"
+        and by["repack"].est_kv == 25_000
+        and not by["repack"].domain
+    )
+    assert by["repack_mac1"].domain == "mac" and by["repack_r1"].domain
+
+
 def test_a_drain_the_loaded_model_does_not_serve_builds_no_lane():
     fleet = F.derive_fleet({}, _domains("qwen3-next-80b-a3", "repack"))
     fleet["lanes"]["figtext"] = {"local": 3, "mac": 1}
@@ -145,10 +175,6 @@ def test_a_drain_the_loaded_model_does_not_serve_builds_no_lane():
         (lambda f: f["lanes"]["curate"].__setitem__("local", 99), "count must be"),
         (lambda f: f["hosts"]["mac"].pop("endpoint"), "has no endpoint"),
         (lambda f: f["hosts"]["mac"].__setitem__("admission", "maybe"), "admission"),
-        (
-            lambda f: f["lanes"].__setitem__("repack", {"local": 1}),
-            "no local lane shape",
-        ),
     ],
 )
 def test_an_invalid_fleet_is_refused_never_patched(mutate, needle):

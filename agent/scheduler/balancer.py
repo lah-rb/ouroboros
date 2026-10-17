@@ -171,6 +171,11 @@ PRIORS: dict[tuple[str, str], float] = {
     ("translate", "qwen3-next-80b-a3-batched"): 38_000.0,
     ("curate", "qwen3-next-80b-a3-batched"): 0.5,  # never measured: the old guess
     ("repack", "gemma-4-12b-3060"): 3.8,
+    # repack on muse and qwen3-next (2026-10-17): no repack lane has run there yet -- each model's
+    # measured curate rate, which is pack-dominated (muse-cuda 3.8/lane-h, qwen3-next-batched 1.5)
+    ("repack", "muse-glimmer-30b-cuda"): 3.8,
+    ("repack", "muse-glimmer-30b-mac"): 1.5,
+    ("repack", "qwen3-next-80b-a3-batched"): 1.5,
     # PAGES per busy lane-hour (2026-10-11): 525 pages/h measured on the box's
     # two lanes over a long-document tail, a floor (pages read on documents
     # still part-OCR'd were not counted).

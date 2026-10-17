@@ -187,6 +187,33 @@ async def test_a_partial_pack_books_nothing(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_a_curate_trusted_model_books_its_partial_pack(monkeypatch):
+    """2026-10-17: repack lanes opened on muse for the missed-window repairs. Muse is the production
+    packer: its partial pack books (the missed windows owed a repair), as on a curate lane.
+    """
+
+    async def partial(effects, doc, registry):
+        return {
+            "status": "packed",
+            "data": {"materials": [{"name": "quartz", "raman_band_cm1": 465}]},
+            "attempts": 1,
+            "quality": {"windows": 2, "windows_passed": 1, "numeric_leaves": 1,
+                        "window_outcomes": [{"window": 0, "passed": True}, {"window": 1, "passed": False}]},
+        }  # fmt: skip
+
+    monkeypatch.setattr(ca, "_pack_windowed", partial)
+    base, fx = _lane([_accepted("p", pack_status="needs_repack")], {"p": MD})
+    base._llmvp_domains["repack_remote"]["model"] = "muse-glimmer-30b-cuda"
+    base._fleet_view = {
+        "curate_models": ["muse-glimmer-30b-cuda", "qwen3-next-80b-a3-batched"]
+    }
+    out = await action_repack_drain_batch(_si(fx))
+    assert not out.result["outcomes"][0]["outcome"].startswith("declined")
+    assert "p" not in _REPACK_DECLINED
+    assert (await read_databank(fx))["p"]["pack_status"] == "packed"
+
+
+@pytest.mark.asyncio
 async def test_a_window_over_the_lane_seat_is_declined_without_a_turn():
     base, fx = _lane([_accepted("p")], {"p": MD * 400}, seat=20_000)
     out = await action_repack_drain_batch(_si(fx))

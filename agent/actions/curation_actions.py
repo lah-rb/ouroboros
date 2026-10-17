@@ -4612,7 +4612,14 @@ async def _repack_drain_batch(step_input):
             logger.exception("repack drain errored on %s -- not booking", key)
             return _out([], "internal error (see log)")
         pack = state.get("pack") or {}
-        if pack.get("status") != "packed":
+        # A MODEL THE FLEET TRUSTS WITH CURATE (muse; qwen3-next) books its packs as the curate lanes do:
+        # a gate failure and a partial pack are production outcomes there, and declining them threw
+        # muse's own work away for muse to redo (2026-10-17: repack lanes opened on muse for the
+        # missed-window repairs). No-burn and whole-packs-only below are the second model's rules.
+        trusted = _provenance_model(effects) in (
+            _fleet_view(effects).get("curate_models") or ()
+        )
+        if pack.get("status") != "packed" and not trusted:
             return _out(
                 [_decline_repack(key, f"gates: {str(pack.get('reason') or '')[:160]}")]
             )
@@ -4625,7 +4632,7 @@ async def _repack_drain_batch(step_input):
         # (doi_10.7498_aps.73.20240186, 2026-10-01). Under no-burn a partial
         # pack is a failure here: muse may pack the paper whole.
         q = pack.get("quality") or {}
-        if (q.get("windows_passed") or 0) < (q.get("windows") or 0):
+        if not trusted and (q.get("windows_passed") or 0) < (q.get("windows") or 0):
             return _out(
                 [
                     _decline_repack(

@@ -54,7 +54,7 @@ class DrainSpec:
 
     flow: str
     pool: str  # text | vision | ocr | network
-    local_resource: str = ""  # "" = no local lane (repack)
+    local_resource: str = ""  # "" = no local lane
     local_backoff: float = 20.0
     remote_backoff: float = 60.0
     est_kv: int = 0  # local lanes only; remote lanes are admitted elsewhere
@@ -68,7 +68,10 @@ DRAIN_SPECS: dict[str, DrainSpec] = {
     "table_triage": DrainSpec("table_triage_drain", "vision", "vision_ctx", 20.0, 60.0),
     "translate": DrainSpec("translate_drain", "text", "text_seat", 20.0, 60.0, 12_000, 1),
     "curate": DrainSpec("curate_drain", "text", "text_seat", 30.0, 30.0, 18_000, 1, True),
-    "repack": DrainSpec("repack_drain", "text", "", 60.0, 60.0),
+    # pack-only rounds, then missed-window repairs. Local since 2026-10-17 (operator: muse is the more
+    # competent packer; gemma on the box was the test of keeping work off the local PC): a muse lane
+    # holds one pack window (10-25k tokens) plus its output, as a curate lane's pack turn does.
+    "repack": DrainSpec("repack_drain", "text", "text_seat", 30.0, 60.0, 25_000, 1, True),
     "recover": DrainSpec("oa_recover_drain", "network", "network", 300.0),
     "biblio": DrainSpec("biblio_drain", "network", "network", 600.0),
     # oversize stage B's post-OCR fallback: one boss-model call per document over the local seat
@@ -600,6 +603,15 @@ def curate_view(fleet: dict) -> dict:
         "assigned_curate_seats": assigned,
         "catalog_curate_max": max([s for s in catalog if s] or [local_seat or 0]),
         "local_seat": local_seat,
+        # the models the fleet trusts with curate: a repack lane on one of them books packs as the
+        # curate lanes do (partial packs, gate failures); on any other (gemma) it books whole packs only
+        "curate_models": sorted(
+            str(name)
+            for h in hosts.values()
+            if isinstance(h, dict)
+            for name, spec in (h.get("models") or {}).items()
+            if isinstance(spec, dict) and "curate" in (spec.get("drains") or [])
+        ),
     }
 
 
