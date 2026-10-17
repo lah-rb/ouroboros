@@ -136,6 +136,31 @@ def test_a_released_packed_paper_is_queued_for_a_repack(tmp_path, reader_and_jud
     assert MARK in backup.read_text(), "the original is kept"
 
 
+def test_a_document_held_again_keeps_its_earlier_repair_on_release(
+    tmp_path, reader_and_judge
+):
+    earlier = {
+        "status": "released",
+        "pages": [4],
+        "restoration": {"by": "claude-opus-5-5"},
+    }
+    ws = _ws(
+        tmp_path,
+        {
+            "ocr_loops": {
+                "status": "held",
+                "pages": [1],
+                "markers": 1,
+                "previous": earlier,
+            }
+        },
+    )
+    res = asyncio.run(M.repair_one(_fx(ws), "k", _rec(ws)))
+    assert res["outcome"] == "released"
+    st = _rec(ws)["ocr_loops"]
+    assert st["status"] == "released" and st["previous"] == earlier
+
+
 def test_a_released_damage_denial_is_re_armed_for_review(tmp_path, reader_and_judge):
     ws = _ws(
         tmp_path, {"review_status": "denied", "deny_category": "extraction_damage"}

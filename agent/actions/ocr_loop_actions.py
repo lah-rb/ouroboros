@@ -514,6 +514,9 @@ async def book_release(effects: Any, key: str, rec: dict, *, md: str, new_md: st
     os.replace(tmp, md_path)
     released = {"status": "released", "pages": marked, "repairs": summary, "at": now, "reader": MODEL,
                 "backup": str(backup_dir.relative_to(root)), **(provenance or {})}  # fmt: skip
+    if prev := (rec.get("ocr_loops") or {}).get("previous"):
+        # a document held AGAIN (a defect a released repair missed) keeps the earlier repair's record
+        released.setdefault("previous", prev)
     ext = dict(rec)
     if rebank is not None:
         import tools.translation_rebank as trb
