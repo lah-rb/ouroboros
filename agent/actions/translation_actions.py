@@ -556,9 +556,20 @@ def reference_chunk_indices(src: str, chunks: list[str]) -> set[int]:
             continue
         end = j + len(body)
         pos = end
-        if any(bs <= j and end <= be for bs, be in spans):
+        # Judged on the chunk's TEXT: a page separator before the heading (or after the last entry) is
+        # not outside the reference list. A chapter's "Références bibliographiques" chunk began at the
+        # "---" five characters before its span; every one was translated, failed the language gate
+        # as names and titles, and four such gaps retired an OCR-loop patch (2026-10-16).
+        lead = _SEPARATORS_LEAD.match(body).end()
+        trail = len(body) - len(_SEPARATORS_TRAIL.sub("", body))
+        a, b = j + lead, end - trail
+        if a < b and any(bs <= a and b <= be for bs, be in spans):
             out.add(i)
     return out
+
+
+_SEPARATORS_LEAD = re.compile(r"(?:-{3,}[ \t]*(?:\n|\Z)\s*)*")
+_SEPARATORS_TRAIL = re.compile(r"(?:\s*\n[ \t]*-{3,}[ \t]*)+\Z")
 
 
 def translation_gate(src: str, out: str) -> dict:

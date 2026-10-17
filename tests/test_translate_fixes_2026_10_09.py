@@ -50,6 +50,22 @@ def test_reference_chunks_are_found_in_the_reference_section_only():
     assert not reference_chunk_indices(_para(1), chunk_markdown(_para(1)))
 
 
+def test_a_chapter_reference_list_after_a_page_break_is_a_reference_chunk():
+    """2026-10-16: each chapter's "Références bibliographiques" chunk began at the page separator five
+    characters before its span, so none counted; all four went to the model, failed the language gate
+    as names and titles, and retired an OCR-loop patch."""
+    refs = "## Références bibliographiques\n\n" + "\n\n".join(
+        f"({i}) Auteur, A.; Second, B., J. Raman Spectrosc. {1990 + i % 30}, {i}, {100 + i}."
+        for i in range(1, 41)
+    )
+    chapter2 = "---\n\n## Chapitre 2\n\n" + _para(
+        2, n=300
+    )  # the next chapter ends the list
+    chunks = [_para(1, n=300), "---\n\n" + refs, chapter2]
+    src = "\n\n".join(chunks)
+    assert reference_chunk_indices(src, chunks) == {1}
+
+
 @pytest.mark.asyncio
 async def test_a_reference_list_rides_through_without_a_model_call(monkeypatch):
     """Before: every reference chunk went to the model; here each would fail
