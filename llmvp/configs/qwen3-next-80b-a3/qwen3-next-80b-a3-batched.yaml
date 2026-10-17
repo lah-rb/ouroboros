@@ -26,4 +26,8 @@ knowledge:
   tokens_bin: "./data/qwen3-next-80b-a3-batched.tokens.bin"
 resources:
   decode_mode: batched
-  max_concurrent_requests: 8
+  # 8 -> 12 (2026-10-17): a review SESSION takes a seat of its own and waits backend_timeout (180 s)
+  # for one. With four translate lanes sending two chunks each beside four curate lanes the eight
+  # seats stayed full, and the curate sessions were refused "All inference instances are busy"
+  # (58 times overnight). The pool is shared (1M cells); a seat costs ~79 MB of recurrent state.
+  max_concurrent_requests: 12
