@@ -42,3 +42,16 @@ The stage-1 corpus build reads raw markdown, so the accepted documents' injectio
 ## Files
 
 `runs.jsonl` holds every run, with its page, length, zlib ratio, kana share and a sample. `verified.jsonl` holds the same runs with the text-layer verdict.
+
+## Actions (operator, 2026-10-16: "proceed with the tasks as described")
+
+1. **The certain injections went to the OCR-loop lane.** `mark_runs.py` replaced each injected run with a collapse marker and held its document. Each run is re-found in the current markdown first, the source is backed up under `databank/_ocr_loop_repair/<stamp>_cjk/`, the hold is written before the markdown, and the earlier OCR-loop state is kept as `previous`. The lane re-reads each page with OvisOCR2, Sonnet judges it, and the release re-banks the translation and re-queues the pack.
+   - 63 documents and 77 runs were marked, after LIBS went first.
+   - Held back: one document with a translation patch pending, which waits for its patch to book, and the six `known_damage` documents, whose status records an earlier operator ruling.
+   - Marks are logged in `marked.jsonl`.
+2. **The unsettled runs go to a page-image check.** `vision_check.py` has the reader judge each of 128 runs in 26 documents against the page image: `yes`, `different` or `no`. The runs are the unclear and unverifiable ones, plus the injected runs in PDFs that print CJK elsewhere. Verdicts go to `vision.jsonl`, and `mark_runs.py --vision` marks the `no` and `different` runs.
+3. **The CJK-language papers were retagged.** There were 78 papers with at least 2,000 genuine CJK characters under a non-CJK tag. A CJK-language paper was defined as one with at least as many CJK characters in its body as Latin words, references and tables removed. The ratios split cleanly: 0.17 and 0.24 (English papers with CJK abstracts), then 1.18 to 25.
+   - All 78 got `language` ja/zh/ko (34/40/4).
+   - The 5 accepted, packed, never-translated papers became `extract_lingual`. The drain translates them and the English pack replaces the current one.
+   - The record is `language_fix.jsonl`.
+   - **Not changed:** 22 of the 78 are Acta Petrologica Sinica papers that failed the extraction gate, with numeric and span match at or near 0. That fits a Chinese paper judged as English; re-judging their extraction is separate.

@@ -11,7 +11,7 @@ Safe against a live mission: a run is re-found in the CURRENT markdown (its text
 or skipped; the source before marking is copied under databank/_ocr_loop_repair/<stamp>_cjk/; the hold
 is written BEFORE the marked markdown, so no lane packs a document mid-change.
 
-    .venv/bin/python dev/cjk_injection_scan/mark_runs.py --keys K ... [--apply]
+    .venv/bin/python dev/cjk_injection_scan/mark_runs.py --keys K ... [--vision] [--apply]
 """
 
 from __future__ import annotations
@@ -101,9 +101,15 @@ async def main_async(a) -> int:
     fx = LocalEffects(str(WS))
     db = await read_databank(fx)
     runs: dict[str, list[dict]] = {}
-    for line in (HERE / "verified.jsonl").open(encoding="utf-8"):
+    # the text layer's `injected` runs, or (--vision) the runs Sonnet found invented or misread on the page
+    source, wanted = (
+        ("vision.jsonl", ("no", "different"))
+        if a.vision
+        else ("verified.jsonl", ("injected",))
+    )
+    for line in (HERE / source).open(encoding="utf-8"):
         r = json.loads(line)
-        if r["verdict"] == "injected" and r["key"] in a.keys:
+        if r.get("on_page" if a.vision else "verdict") in wanted and r["key"] in a.keys:
             runs.setdefault(r["key"], []).append(r)
     for key in a.keys:
         res = await mark(fx, key, db.get(key) or {}, runs.get(key, []), a.apply)
@@ -119,6 +125,11 @@ def main() -> int:
     )
     ap.add_argument("--keys", nargs="+", required=True)
     ap.add_argument("--apply", action="store_true")
+    ap.add_argument(
+        "--vision",
+        action="store_true",
+        help="mark the runs vision_check.py found off the page",
+    )
     return asyncio.run(main_async(ap.parse_args()))
 
 
