@@ -2445,6 +2445,7 @@ async def select_curate_paper(
         list((view.get("assigned_curate_seats") or {}).values()) or [base_seat]
     )
     waiting_for_seat = 0
+    reviews_first = bool(view.get("trusted_repack_hosts"))
     for key, rec in databank.items():
         if (
             key in _CURATE_CLAIMS
@@ -2469,7 +2470,9 @@ async def select_curate_paper(
             # 262k curate seat not loaded. Operator accepts were already
             # routed here (2026-10-07). Pack-only, first in its tier.
             pack_only.add(key)
-            sized.append((1, 0, 0, 0, key))
+            # Pack-only goes first in its tier -- unless repack lanes on a trusted model carry the packs:
+            # then this lane's reviews come first (they had sat flat for 20 h behind packs, 2026-10-17)
+            sized.append((2 if reviews_first else 1, 0, 0, 0, key))
             continue
         min_seat = int(rec.get("curate_min_seat_tokens") or 0)
         if min_seat and min_seat > lane_seat:
@@ -4242,6 +4245,20 @@ def missed_windows_owed(rec: dict) -> list[dict]:
     ]
 
 
+async def _select_window_repair_peek(databank: dict) -> bool:
+    """Is any missed-window repair owed that a lane may take now? (no claim taken)"""
+    return any(
+        missed_windows_owed(rec)
+        for key, rec in databank.items()
+        if key not in _CURATE_CLAIMS
+        and key not in _WINDOW_REPAIR_DECLINED
+        and key not in _CURATE_SKIP
+        and not _recently_booked(key)
+        and not _in_fault_backoff(key)
+        and not ocr_loops.held(rec)
+    )
+
+
 async def _select_window_repair(effects, databank: dict) -> str:
     """Claim the partial pack with the fewest missed-window tokens owed."""
     ranked: list[tuple[int, str]] = []
@@ -4571,6 +4588,12 @@ async def _repack_drain_batch(step_input):
     if effects is None:
         return _out([], "no effects")
     databank = await read_databank(effects)
+    # REPAIRS FIRST on a host the fleet marks repack_repairs_first (2026-10-17: missed-window repairs grew
+    # 42 -> 161 papers behind the packs, none repaired); with no repair owed the lane packs as usual.
+    route = str(getattr(effects, "_inference_domain", "") or "")
+    if route and route in (_fleet_view(effects).get("repairs_first_hosts") or ()):
+        if await _select_window_repair_peek(databank):
+            return await _window_repair_round(effects, databank, _out)
     key = await _select_repack_paper(effects, databank)
     if not key:
         return await _window_repair_round(effects, databank, _out)
@@ -5624,6 +5647,11 @@ async def action_curate_book_result(step_input):
                 # reasons; the record stays flagged, never silent.
                 rec["pack_status"] = "pack_failed"
                 rec["failure_reason"] = f"envelope: {'; '.join(problems)}"
+                # failure_reason is EXTRACTION-owned: written here (papers side) it never reads back, and
+                # all eight pack_failed records carried no reason (2026-10-17). The reason lives in
+                # pack_quality, which this side owns.
+                rec["pack_quality"] = {**(rec.get("pack_quality") or {}),
+                                       "failure": rec["failure_reason"], "model": _provenance_model(effects)}  # fmt: skip
                 outcome = "pack_failed (envelope)"
             else:
                 dataset_path = f"{DATASET_DIR}/{paper_key}.json"
@@ -5676,7 +5704,10 @@ async def action_curate_book_result(step_input):
             # Keep the window diagnostics on a FAILED pack too: which windows
             # passed, which fabricated, at what grounding. Without this the
             # acceptance check for windowed packing could see only successes.
-            rec["pack_quality"] = pack.get("quality") or {}
+            # The reason rides there too: failure_reason is extraction-owned and
+            # never reads back from this side (see the envelope branch).
+            rec["pack_quality"] = {**(pack.get("quality") or {}),
+                                   "failure": rec["failure_reason"], "model": _provenance_model(effects)}  # fmt: skip
             outcome = "pack_failed"
     method = f"{_provenance_model(effects)}+{figtext_model}"
     # THE RULING STAYS ON RECORD (2026-10-09). A booking of an operator or

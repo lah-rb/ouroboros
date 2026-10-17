@@ -189,3 +189,29 @@ async def test_a_failed_shared_measurement_fails_every_waiter_and_retries_next_t
     results = await asyncio.gather(*lanes, return_exceptions=True)
     assert all(isinstance(r, OSError) for r in results) and n["calls"] == 1
     assert not ca._SIZE_INFLIGHT and "p" not in ca._CURATE_DOC_CACHE
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("repack_hosts, first", [([], "a"), (["local"], "r")])
+async def test_reviews_come_first_when_trusted_repack_lanes_carry_the_packs(
+    repack_hosts, first
+):
+    """Pack-only work goes first in its tier -- unless repack lanes on a curate-trusted model carry the
+    packs: then the curate lane reviews first (reviews sat flat at ~40 for 20 h, 2026-10-17).
+    """
+    _clear()
+    md = (
+        "# Results\nQuartz shows its Raman band at 465 cm-1 in every sample measured.\n"
+        * 20
+    )
+    recs = [_rec("a", review_status="accepted", pack_status="needs_repack"), _rec("r")]
+    fx = MockEffects(files=_files(recs, {"a": md, "r": md}))
+    fx._fleet_view = {"assigned_curate_seats": {"local": 131072}, "catalog_curate_max": 131072,
+                      "local_seat": 131072, "curate_models": ["muse-glimmer-30b-cuda"],
+                      "trusted_repack_hosts": repack_hosts}  # fmt: skip
+    bank = await read_databank(fx)
+    try:
+        key, _ = await select_curate_paper(fx, bank, 100_000)
+        assert key == first
+    finally:
+        release_curate_keys(["a", "r"])

@@ -612,6 +612,22 @@ def curate_view(fleet: dict) -> dict:
             for name, spec in (h.get("models") or {}).items()
             if isinstance(spec, dict) and "curate" in (spec.get("drains") or [])
         ),
+        # hosts running repack lanes on a curate-trusted model: there the PACKS are carried, so curate lanes
+        # take their reviews first (2026-10-17: reviews sat flat at ~40 for 20 h behind pack-only work)
+        "trusted_repack_hosts": sorted(
+            host
+            for host, n in ((fleet.get("lanes") or {}).get("repack") or {}).items()
+            if n
+            and isinstance(hosts.get(host), dict)
+            and "repack" in _host_drains(hosts[host])
+            and "curate" in _host_drains(hosts[host])
+        ),
+        # hosts whose repack lanes take missed-window repairs BEFORE packs (host flag repack_repairs_first)
+        "repairs_first_hosts": sorted(
+            host
+            for host, h in hosts.items()
+            if isinstance(h, dict) and h.get("repack_repairs_first")
+        ),
     }
 
 

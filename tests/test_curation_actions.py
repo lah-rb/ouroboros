@@ -291,6 +291,27 @@ async def test_pack_passes_gates_first_attempt():
 
 
 @pytest.mark.asyncio
+async def test_a_failed_pack_books_its_reason_where_it_reads_back():
+    """failure_reason is extraction-owned: written by the pack booking (papers side) it never read back, and
+    all eight pack_failed records carried no reason (2026-10-17). The reason now rides pack_quality.
+    """
+    from agent.actions.scholarly_actions import read_databank
+
+    fx = _paper_fx([_REVIEW_ACCEPT, _PACK_FABRICATED, _PACK_FABRICATED])
+    r1 = await ca.action_curate_ingest_review(_si(inputs=_paper_inputs(), effects=fx))
+    r2 = await ca.action_curate_pack_data(
+        _si(context={"curate_state": r1.context_updates["curate_state"]}, effects=fx)
+    )
+    out = await ca.action_curate_book_result(
+        _si(context={"curate_state": r2.context_updates["curate_state"]}, effects=fx)
+    )
+    assert out.result["outcome"] == "pack_failed"
+    rec = (await read_databank(fx))["p1"]
+    assert rec["pack_status"] == "pack_failed"
+    assert rec["pack_quality"]["failure"].startswith("pack: ")
+
+
+@pytest.mark.asyncio
 async def test_pack_gate_failure_retries_from_snapshot_then_fails():
     # Both attempts fabricate a value -> pack_failed after the fork retry.
     fx = _paper_fx([_REVIEW_ACCEPT, _PACK_FABRICATED, _PACK_FABRICATED])

@@ -223,3 +223,30 @@ async def test_a_pack_still_owed_comes_before_any_window_repair():
     monkey = json.dumps({"raman_peak_wavenumber_cm-1": [465]})
     out = await action_repack_drain_batch(_si(_lane(base, [monkey])))
     assert out.result["outcomes"][0]["paper_key"] == "q"
+
+
+@pytest.mark.asyncio
+async def test_a_repairs_first_host_repairs_before_the_owed_pack():
+    """2026-10-17: missed-window repairs grew 42 -> 161 papers behind the packs; a host the fleet marks
+    repack_repairs_first takes the repair first and packs only when none is owed."""
+    base = await _booked_partial()
+    owed = {"paper_key": "q", "title": "Q", "doi": "10.1/q", "license": "cc-by", "year": 2024,
+            "extraction_status": "extracted", "figure_count": 0, "review_status": "accepted",
+            "pack_status": "needs_repack"}  # fmt: skip
+    await base.write_file(
+        "databank/papers.jsonl",
+        (await base.read_file("databank/papers.jsonl")).content
+        + json.dumps(owed)
+        + "\n",
+    )
+    await base.write_file(
+        "databank/markdown/q.md", "# R\n\nQuartz shows a band at 465 cm-1.\n"
+    )
+    base._llmvp_domains["mac"] = dict(base._llmvp_domains["repack_remote"])
+    base._fleet_view = {"repairs_first_hosts": ["mac"]}
+    base._inference_responses = [json.dumps({}), json.dumps({}), BANDS]
+    base._inference_index = 0
+    fx = ChildEffects(base, branch="lane:repack_mac1", inference_domain="mac")
+    out = await action_repack_drain_batch(_si(fx))
+    assert out.result["outcomes"][0]["paper_key"] == "p"
+    assert out.result["outcomes"][0]["outcome"].startswith("repaired")
