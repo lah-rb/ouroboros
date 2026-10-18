@@ -49,6 +49,10 @@ import numpy as np
 
 SCHEDULE_FILE = "replay_schedule.json"
 CONTROL_LOG = "replay_control.jsonl"
+#: An optional override of the pool walk from a cursor on (pool_order.py): the unread blocks re-ordered so a
+#: content class (FIM) comes at a set rate. Without it the walk is pool_permutation(seed), as always.
+POOL_ORDER_FILE = "replay_pool_order.npy"
+POOL_ORDER_META = "replay_pool_order.json"
 #: Steps between a decision and the first step it governs: past every prefetched position (2 workers x
 #: prefetch 2 blocks < one 16-block step), and past the eval on every rank.
 LAG = 2
@@ -138,14 +142,56 @@ def locate(p: int, schedule: ReplaySchedule, accum: int) -> tuple[bool, int]:
 # ── the dataset ────────────────────────────────────────────────────────
 
 
+def pool_permutation(seed: int, n_pool: int) -> np.ndarray:
+    """The replay pool's walk: one fixed shuffle, read in order without repeats until it wraps."""
+    return np.random.RandomState(int(seed) ^ 0x5EED).permutation(int(n_pool))
+
+
+def enrich_order(
+    remaining: np.ndarray, frac: np.ndarray, target: float, heavy_at: float = 0.5
+) -> np.ndarray:
+    """`remaining` (block ids in walk order) re-ordered so the running mean of `frac` (each block's share of
+    the content class, aligned with `remaining`) tracks `target`: blocks at or over `heavy_at` and the rest
+    are two queues, each kept in its own walk order, and the next block comes from the heavy queue while the
+    class runs behind target. When a queue runs dry the other one finishes the walk."""
+    heavy = [i for i in range(len(remaining)) if frac[i] >= heavy_at]
+    light = [i for i in range(len(remaining)) if frac[i] < heavy_at]
+    out, got, h, l = [], 0.0, 0, 0
+    for n in range(len(remaining)):
+        take_heavy = h < len(heavy) and (got < target * (n + 1) or l >= len(light))
+        i = heavy[h] if take_heavy else light[l]
+        h, l = (h + 1, l) if take_heavy else (h, l + 1)
+        out.append(int(remaining[i]))
+        got += float(frac[i])
+    return np.asarray(out, dtype=np.int64)
+
+
+def load_pool_order(run_dir: str, n_pool: int) -> Optional[tuple[int, np.ndarray]]:
+    """(from_cursor, order) when the run dir carries an override, else None. An override built for another
+    pool is refused, never silently skipped."""
+    meta_path = os.path.join(run_dir, POOL_ORDER_META)
+    if not os.path.exists(meta_path):
+        return None
+    meta = json.load(open(meta_path))
+    order = np.load(os.path.join(run_dir, POOL_ORDER_FILE))
+    start = int(meta["from_cursor"])
+    if int(meta["n_pool"]) != int(n_pool) or len(order) != int(n_pool) - start:
+        raise SystemExit(f"{meta_path}: built for a pool of {meta['n_pool']} from cursor {start} "
+                         f"({len(order)} blocks), this pool has {n_pool}")  # fmt: skip
+    return start, order
+
+
+
 class MixedDataset:
     """Domain blocks (each once per domain epoch, a fresh permutation per epoch) with replay blocks from a
     separate pool interleaved at the scheduled share. Read in ORDER (a sequential sampler): the position IS
     the training order. torch-free so the mapping can be tested without it; __getitem__ returns whatever the
     wrapped datasets return."""
 
-    def __init__(self, domain, pool, *, accum: int, epochs: float, seed: int, schedule: ReplaySchedule,positions: int):  # fmt: skip
+    def __init__(self, domain, pool, *, accum: int, epochs: float, seed: int, schedule: ReplaySchedule,positions: int,
+                 pool_order: Optional[tuple[int, np.ndarray]] = None):  # fmt: skip
         self.domain, self.pool = domain, pool
+        self.pool_order = pool_order  # (from_cursor, order): the walk from that replay cursor on
         self.accum, self.epochs, self.seed = int(accum), float(epochs), int(seed)
         self.schedule = schedule
         self.n_dom = len(domain)
@@ -170,15 +216,17 @@ class MixedDataset:
         is_replay, c = locate(p, self.schedule, self.accum)
         if self.n_pool and (is_replay or c >= self.domain_total()):
             if self._pool_perm is None:
-                self._pool_perm = np.random.RandomState(self.seed ^ 0x5EED).permutation(
-                    self.n_pool
-                )
+                self._pool_perm = pool_permutation(self.seed, self.n_pool)
             if not is_replay:
                 # past the last domain epoch, inside the step that finishes it: general text from the far end
                 # of the pool, never a third pass over a domain block
                 return "replay", int(
                     self._pool_perm[-1 - (c - self.domain_total()) % self.n_pool]
                 )
+            if self.pool_order is not None and 0 <= c - self.pool_order[0] < len(
+                self.pool_order[1]
+            ):
+                return "replay", int(self.pool_order[1][c - self.pool_order[0]])
             return "replay", int(self._pool_perm[c % self.n_pool])
         epoch, i = divmod(c, self.n_dom)
         return "domain", int(self._domain_perm(epoch)[i])

@@ -109,6 +109,48 @@ def test_the_step_budget_follows_the_share(tmp_path):
     assert RC.step_ceiling(400, 2, 8, 0.5) == 200
 
 
+def test_enrich_order_tracks_the_target_and_keeps_each_class_in_walk_order():
+    rng = __import__("numpy").random.RandomState(3)
+    remaining = rng.permutation(1000)
+    frac = (rng.rand(1000) < 0.25).astype(float)  # a quarter of the blocks are the class
+    out = RC.enrich_order(remaining, frac, target=0.33)
+    assert sorted(out.tolist()) == sorted(remaining.tolist())
+    pos = {b: i for i, b in enumerate(remaining.tolist())}
+    f = dict(zip(remaining.tolist(), frac.tolist()))
+    heavy = [b for b in out.tolist() if f[b] >= 0.5]
+    assert [pos[b] for b in heavy] == sorted(pos[b] for b in heavy)  # each queue in its own walk order
+    assert abs(sum(f[b] for b in out[:600]) / 600 - 0.33) < 0.01  # the target holds while the class lasts
+
+
+def test_a_pool_order_governs_only_the_walk_from_its_cursor(tmp_path):
+    m, s = _mixed(tmp_path, n_dom=400, n_pool=500, accum=8, epochs=2, base=0.5)
+    plain = [m.source_of(p) for p in range(8 * 30)]
+    cursor = RC.replay_before_step(s, 8, 20)
+    perm = RC.pool_permutation(7, 500)
+    order = perm[cursor:][::-1].copy()  # any re-ordering of the unread blocks
+    m2, _ = _mixed(tmp_path, n_dom=400, n_pool=500, accum=8, epochs=2, base=0.5)
+    m2.pool_order = (cursor, order)
+    moved = [m2.source_of(p) for p in range(8 * 30)]
+    assert moved[: 8 * 20] == plain[: 8 * 20]  # steps before the switch read exactly what they read
+    after = [i for src, i in moved[8 * 20 :] if src == "replay"]
+    assert after == order[: len(after)].tolist()
+    before = {i for src, i in moved[: 8 * 20] if src == "replay"}
+    assert not before & set(after)  # nothing already read is read again
+    assert [x for x in moved[8 * 20 :] if x[0] == "domain"] == [
+        x for x in plain[8 * 20 :] if x[0] == "domain"
+    ]  # the domain walk is untouched
+
+
+def test_an_override_built_for_another_pool_is_refused(tmp_path):
+    np = __import__("numpy")
+    np.save(tmp_path / RC.POOL_ORDER_FILE, np.arange(10))
+    (tmp_path / RC.POOL_ORDER_META).write_text(json.dumps({"from_cursor": 90, "n_pool": 100}))
+    assert RC.load_pool_order(str(tmp_path), 100)[0] == 90
+    with pytest.raises(SystemExit):
+        RC.load_pool_order(str(tmp_path), 120)
+    assert RC.load_pool_order(str(tmp_path / "nowhere"), 100) is None
+
+
 # ── the decision ───────────────────────────────────────────────────────
 
 

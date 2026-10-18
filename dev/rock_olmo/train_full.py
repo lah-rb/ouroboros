@@ -574,8 +574,18 @@ def main() -> int:
             schedule.refresh()
         ceiling = RC.step_ceiling(len(train_ds), args.epochs, args.accum,
                                   max(args.replay_share, args.replay_max_share if args.replay_guard == "act" else 0.0))  # fmt: skip
+        # an override of the pool walk (pool_order.py) belongs to a run's history: a resume reads it, a fresh
+        # run into a dir that carries one is a mistake
+        pool_order = RC.load_pool_order(args.out, len(pool))
+        if pool_order is not None and not args.resume:
+            raise SystemExit(f"{args.out} carries {RC.POOL_ORDER_META} from an earlier run; a fresh run starts "
+                             f"from the plain walk -- move it aside")  # fmt: skip
+        if pool_order is not None:
+            meta = json.load(open(os.path.join(args.out, RC.POOL_ORDER_META)))
+            log(f"  replay pool walk overridden from cursor {pool_order[0]:,} (step {meta.get('from_step')}): "
+                f"{meta.get('note', '')}")  # fmt: skip
         mixed = RC.MixedDataset(train_ds, pool, accum=args.accum, epochs=args.epochs, seed=20260824,
-                                schedule=schedule, positions=ceiling * args.accum)  # fmt: skip
+                                schedule=schedule, positions=ceiling * args.accum, pool_order=pool_order)  # fmt: skip
         nominal = RC.step_ceiling(
             len(train_ds), args.epochs, args.accum, args.replay_share
         )
