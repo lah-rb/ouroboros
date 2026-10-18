@@ -32,6 +32,7 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 | `c4` | `v4` | 2026-09-07 | two-stage pile + shapes (PROCEDURE 19), inverse set (20); 140.3M tok/epoch stage 1 |
 | `c5` | `v5` | 2026-09-11 | synthetic pilot (21) and the FIM smoke (22) |
 | `c6` | `v6` | 2026-09-19 | the xml1 pass (22): stage0 FIM primer, stage1 pile (138.5M tok/epoch), stage2 XML and every 22g-22l arm |
+| `c7` | `v7` | 2026-10-18 | p23 (23): stage-1 pile at ONE copy per source (171M tok/epoch, corrected tables), plus a 450M fresh replay pool, a third FIM'd |
 
 ## Checkpoints
 
@@ -58,6 +59,7 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 | `p22j-c6-xml1-s2` | `v3_stage2b`, `v3b`, `v3_s2b_final` | `p22c-c6-xml1-s1` | 2026-09-24 | 41.2M | budget arm: bands -> name 0.78 exact / 0.12 real (exposure was the limit) |
 | `p22k-c6-xml1-s2` | `v3_stage2k` | `p22c-c6-xml1-s1` | 2026-09-25 | 45.9M | real-like variation from s1: nothing learned, collapsed to a fixed guess |
 | `p22l-c6-xml1-s2` | `v3_stage2l`, `v3l`, `v3_s2l_final`, `demo olmo2-1b-v3l-*.gguf` | `p22j-c6-xml1-s2` | 2026-09-25 | 20.1M | best identifier: bands -> name 0.89 exact / 0.23 real (70 % of the matcher); most forgetful (GENERAL -5.3, MMLU -3.4) |
+| `p23-c7-xml2-s1` |  | `p22a-c6-xml1-s0a` | 2026-10-18 |  | running |
 
 ## Lineage
 
@@ -82,6 +84,7 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
         - `p22j-c6-xml1-s2`
           - `p22l-c6-xml1-s2`
         - `p22k-c6-xml1-s2`
+      - `p23-c7-xml2-s1`
 - **base-sentinels**
   - `p22b-c6-xml1-s0`
 

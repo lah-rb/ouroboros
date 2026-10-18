@@ -69,7 +69,10 @@ def assert_two_gpus() -> None:
         )
     m0 = torch.cuda.get_device_properties(0).total_memory
     m1 = torch.cuda.get_device_properties(1).total_memory
-    if m0 < m1:
+    # A tolerance, not m0 < m1: with two 3090s the display card reports a few MB less (2026-10-18,
+    # proprietary 595.99.02: 25,294,995,456 against 25,298,141,184 bytes). The check is for a SMALLER
+    # card in slot 0 (the 3060 era), which is gigabytes, not megabytes.
+    if m0 < 0.95 * m1:
         raise SystemExit(
             "device 0 must be the larger card (the map puts lm_head there)"
         )

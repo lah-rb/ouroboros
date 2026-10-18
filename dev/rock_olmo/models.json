@@ -11,21 +11,59 @@
     "xml": "FIM primer (s0) -> pile (s1) -> intensity-ranked XML record fill (s2) and its arms"
   },
   "corpora": {
-    "c1": {"dir": "v1", "built": "2026-08-24", "note": "first emitter output; no retained run trained on it"},
-    "c2": {"dir": "v2", "built": "2026-08-24", "note": "LoRA run 1 (PROCEDURE 11); that adapter was overwritten by run 2"},
-    "c3": {"dir": "v3", "built": "2026-08-24", "note": "LoRA run 2 (PROCEDURE 16-17): adds structure / polymorph / computed / LIBS views"},
-    "c4": {"dir": "v4", "built": "2026-09-07", "note": "two-stage pile + shapes (PROCEDURE 19), inverse set (20); 140.3M tok/epoch stage 1"},
-    "c5": {"dir": "v5", "built": "2026-09-11", "note": "synthetic pilot (21) and the FIM smoke (22)"},
-    "c6": {"dir": "v6", "built": "2026-09-19", "note": "the xml1 pass (22): stage0 FIM primer, stage1 pile (138.5M tok/epoch), stage2 XML and every 22g-22l arm"}
+    "c1": {
+      "dir": "v1",
+      "built": "2026-08-24",
+      "note": "first emitter output; no retained run trained on it"
+    },
+    "c2": {
+      "dir": "v2",
+      "built": "2026-08-24",
+      "note": "LoRA run 1 (PROCEDURE 11); that adapter was overwritten by run 2"
+    },
+    "c3": {
+      "dir": "v3",
+      "built": "2026-08-24",
+      "note": "LoRA run 2 (PROCEDURE 16-17): adds structure / polymorph / computed / LIBS views"
+    },
+    "c4": {
+      "dir": "v4",
+      "built": "2026-09-07",
+      "note": "two-stage pile + shapes (PROCEDURE 19), inverse set (20); 140.3M tok/epoch stage 1"
+    },
+    "c5": {
+      "dir": "v5",
+      "built": "2026-09-11",
+      "note": "synthetic pilot (21) and the FIM smoke (22)"
+    },
+    "c6": {
+      "dir": "v6",
+      "built": "2026-09-19",
+      "note": "the xml1 pass (22): stage0 FIM primer, stage1 pile (138.5M tok/epoch), stage2 XML and every 22g-22l arm"
+    },
+    "c7": {
+      "dir": "v7",
+      "built": "2026-10-18",
+      "note": "p23 (23): stage-1 pile at ONE copy per source (171M tok/epoch, corrected tables), plus a 450M fresh replay pool, a third FIM'd"
+    }
   },
   "bases": {
-    "base": {"path": "~/models/OLMo-2-0425-1B", "note": "OLMo-2-0425-1B, the init of every lineage"},
-    "base-sentinels": {"path": "~/models/OLMo-2-0425-1B-sentinels", "note": "base with FIM sentinel rows rescaled to 10.82 (PROCEDURE 22b)"}
+    "base": {
+      "path": "~/models/OLMo-2-0425-1B",
+      "note": "OLMo-2-0425-1B, the init of every lineage"
+    },
+    "base-sentinels": {
+      "path": "~/models/OLMo-2-0425-1B-sentinels",
+      "note": "base with FIM sentinel rows rescaled to 10.82 (PROCEDURE 22b)"
+    }
   },
   "models": [
     {
       "name": "p17-c3-lora2",
-      "old": ["olmo2-1b-spectra-lora", "LoRA run 2"],
+      "old": [
+        "olmo2-1b-spectra-lora",
+        "LoRA run 2"
+      ],
       "date": "2026-08-24",
       "parent": "base",
       "path": "~/models/olmo2-1b-spectra-lora",
@@ -35,7 +73,10 @@
     },
     {
       "name": "p19-c4-cpt1-s1-e093",
-      "old": ["stage1_epoch1", "v4_s1_e093"],
+      "old": [
+        "stage1_epoch1",
+        "v4_s1_e093"
+      ],
       "date": "2026-09-08",
       "parent": "base",
       "path": "~/models/olmo2-1b-spectra-full/stage1_epoch1",
@@ -44,7 +85,11 @@
     },
     {
       "name": "p19-c4-cpt1-s1",
-      "old": ["stage1/final", "v4_s1_final", "the 'v2' run in PROCEDURE 22"],
+      "old": [
+        "stage1/final",
+        "v4_s1_final",
+        "the 'v2' run in PROCEDURE 22"
+      ],
       "date": "2026-09-09",
       "parent": "base",
       "path": "~/models/olmo2-1b-spectra-full/stage1/final",
@@ -56,7 +101,9 @@
     },
     {
       "name": "p19-c4-cpt1-s2-e091",
-      "old": ["stage2_epoch1"],
+      "old": [
+        "stage2_epoch1"
+      ],
       "date": "2026-09-09",
       "parent": "p19-c4-cpt1-s1",
       "path": "~/models/olmo2-1b-spectra-full/stage2_epoch1",
@@ -65,7 +112,10 @@
     },
     {
       "name": "p19-c4-cpt1-s2",
-      "old": ["stage2/final", "v4_s2_final"],
+      "old": [
+        "stage2/final",
+        "v4_s2_final"
+      ],
       "date": "2026-09-09",
       "parent": "p19-c4-cpt1-s1",
       "path": "~/models/olmo2-1b-spectra-full/stage2/final",
@@ -77,7 +127,10 @@
     },
     {
       "name": "p20-c4-inv1",
-      "old": ["inverse_exp", "inverse_final"],
+      "old": [
+        "inverse_exp",
+        "inverse_final"
+      ],
       "date": "2026-09-10",
       "parent": "p19-c4-cpt1-s1",
       "path": "~/models/olmo2-1b-spectra-full/inverse_exp/final",
@@ -88,7 +141,9 @@
     },
     {
       "name": "p21b-c5-syn1-smoke",
-      "old": ["synth_pilot_smoke"],
+      "old": [
+        "synth_pilot_smoke"
+      ],
       "date": "2026-09-11",
       "parent": "base",
       "path": "~/models/olmo2-1b-spectra-full/synth_pilot_smoke/final",
@@ -99,7 +154,9 @@
     },
     {
       "name": "p21b-c5-syn1",
-      "old": ["synth_pilot"],
+      "old": [
+        "synth_pilot"
+      ],
       "date": "2026-09-12",
       "parent": "base",
       "path": "~/models/olmo2-1b-spectra-full/synth_pilot/final",
@@ -110,7 +167,9 @@
     },
     {
       "name": "p21c-c5-syn1",
-      "old": ["synth_pilot_s1"],
+      "old": [
+        "synth_pilot_s1"
+      ],
       "date": "2026-09-12",
       "parent": "p19-c4-cpt1-s1",
       "path": "~/models/olmo2-1b-spectra-full/synth_pilot_s1/final",
@@ -121,7 +180,9 @@
     },
     {
       "name": "p22-c5-xml1-smoke",
-      "old": ["fim_smoke"],
+      "old": [
+        "fim_smoke"
+      ],
       "date": "2026-09-19",
       "parent": "p19-c4-cpt1-s1",
       "path": "~/models/olmo2-1b-spectra-full/fim_smoke/final",
@@ -132,7 +193,9 @@
     },
     {
       "name": "p22a-c6-xml1-s0",
-      "old": ["v3_stage0"],
+      "old": [
+        "v3_stage0"
+      ],
       "date": "2026-09-20",
       "parent": "base",
       "path": "~/models/olmo2-1b-spectra-full/v3_stage0/checkpoint-1500",
@@ -142,7 +205,9 @@
     },
     {
       "name": "p22b-c6-xml1-s0",
-      "old": ["v3_stage0_ab"],
+      "old": [
+        "v3_stage0_ab"
+      ],
       "date": "2026-09-20",
       "parent": "base-sentinels",
       "path": "~/models/olmo2-1b-spectra-full/v3_stage0_ab/final",
@@ -154,7 +219,9 @@
     },
     {
       "name": "p22a-c6-xml1-s0a",
-      "old": ["v3_stage0_anneal"],
+      "old": [
+        "v3_stage0_anneal"
+      ],
       "date": "2026-09-20",
       "parent": "p22a-c6-xml1-s0",
       "path": "~/models/olmo2-1b-spectra-full/v3_stage0_anneal/final_fp32",
@@ -165,7 +232,10 @@
     },
     {
       "name": "p22c-c6-xml1-s1",
-      "old": ["v3_stage1", "v3_s1_final"],
+      "old": [
+        "v3_stage1",
+        "v3_s1_final"
+      ],
       "date": "2026-09-22",
       "parent": "p22a-c6-xml1-s0a",
       "path": "~/models/olmo2-1b-spectra-full/v3_stage1/final",
@@ -177,7 +247,9 @@
     },
     {
       "name": "p22e-c6-xml1-s2",
-      "old": ["v3_stage2"],
+      "old": [
+        "v3_stage2"
+      ],
       "date": "2026-09-22",
       "parent": "p22c-c6-xml1-s1",
       "path": "~/models/olmo2-1b-spectra-full/v3_stage2/final",
@@ -189,7 +261,9 @@
     },
     {
       "name": "p22g-c6-xml1-s2",
-      "old": ["v3_stage2g"],
+      "old": [
+        "v3_stage2g"
+      ],
       "date": "2026-09-23",
       "parent": "p22c-c6-xml1-s1",
       "path": "~/models/olmo2-1b-spectra-full/v3_stage2g/final",
@@ -201,7 +275,9 @@
     },
     {
       "name": "p22h-c6-xml1-s2",
-      "old": ["v3_stage2r"],
+      "old": [
+        "v3_stage2r"
+      ],
       "date": "2026-09-23",
       "parent": "p22c-c6-xml1-s1",
       "path": "~/models/olmo2-1b-spectra-full/v3_stage2r/final",
@@ -213,7 +289,9 @@
     },
     {
       "name": "p22i-c6-xml1-s2",
-      "old": ["v3_stage2d"],
+      "old": [
+        "v3_stage2d"
+      ],
       "date": "2026-09-24",
       "parent": "p22c-c6-xml1-s1",
       "path": "~/models/olmo2-1b-spectra-full/v3_stage2d/final",
@@ -225,7 +303,11 @@
     },
     {
       "name": "p22j-c6-xml1-s2",
-      "old": ["v3_stage2b", "v3b", "v3_s2b_final"],
+      "old": [
+        "v3_stage2b",
+        "v3b",
+        "v3_s2b_final"
+      ],
       "date": "2026-09-24",
       "parent": "p22c-c6-xml1-s1",
       "path": "~/models/olmo2-1b-spectra-full/v3_stage2b/final",
@@ -237,7 +319,9 @@
     },
     {
       "name": "p22k-c6-xml1-s2",
-      "old": ["v3_stage2k"],
+      "old": [
+        "v3_stage2k"
+      ],
       "date": "2026-09-25",
       "parent": "p22c-c6-xml1-s1",
       "path": "~/models/olmo2-1b-spectra-full/v3_stage2k/final",
@@ -249,7 +333,12 @@
     },
     {
       "name": "p22l-c6-xml1-s2",
-      "old": ["v3_stage2l", "v3l", "v3_s2l_final", "demo olmo2-1b-v3l-*.gguf"],
+      "old": [
+        "v3_stage2l",
+        "v3l",
+        "v3_s2l_final",
+        "demo olmo2-1b-v3l-*.gguf"
+      ],
       "date": "2026-09-25",
       "parent": "p22j-c6-xml1-s2",
       "path": "~/models/olmo2-1b-spectra-full/v3_stage2l/final",
@@ -258,6 +347,15 @@
       "tokens": 20086784,
       "steps": 613,
       "result": "best identifier: bands -> name 0.89 exact / 0.23 real (70 % of the matcher); most forgetful (GENERAL -5.3, MMLU -3.4)"
+    },
+    {
+      "name": "p23-c7-xml2-s1",
+      "date": "2026-10-18",
+      "parent": "p22a-c6-xml1-s0a",
+      "path": "~/models/rock-olmo/p23-c7-xml2-s1/final",
+      "run_dir": "~/models/rock-olmo/p23-c7-xml2-s1",
+      "result": "running",
+      "fp32": "~/models/rock-olmo/p23-c7-xml2-s1/final_fp32"
     }
   ],
   "groups": [
