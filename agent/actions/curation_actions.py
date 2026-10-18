@@ -3396,8 +3396,8 @@ async def _raw_curator_doc(effects, paper_key: str, corrected: bool = True) -> s
 
     `corrected` overlays the table_triage lane's applied corrections
     (2026-10-03); the markdown on disk is never edited. The missed-window
-    repair passes False: it must cut the same windows the booked pack was
-    cut from."""
+    repair cuts both forms and keeps the one whose windows match the booked
+    map (the pack cuts the corrected form; an older map, the raw)."""
     from agent.actions.table_triage_actions import (
         apply_corrections,
         load_sidecar,
@@ -4328,24 +4328,35 @@ async def _repair_missed_windows(effects, paper_key: str) -> dict:
     if not owed:
         return {**result, "outcome": "no missed window owed"}
 
-    doc = await _raw_curator_doc(effects, paper_key, corrected=False)
     target, cap = _pack_window_sizes()
-    windows = window_sections(doc, target, cap)
     recorded = {
         int(o["window"]): int(o.get("tokens") or 0)
         for o in (q.get("window_outcomes") or [])
         if isinstance(o, dict) and "window" in o
     }
-    if len(windows) != int(q.get("windows") or 0) or any(
-        recorded.get(w.index) != w.tokens for w in windows
-    ):
+    # THE SAME WINDOWS THE BOOKED PACK WAS CUT FROM. The pack cuts the table-CORRECTED doc
+    # (_raw_curator_doc's default), so the map is matched against that form first; the raw form is the
+    # fallback for a map booked before its paper's corrections applied. Cutting only the raw form read
+    # every corrected paper's fresh map as stale and sent it round full repack -> partial -> "stale"
+    # forever: 69 of 97 stale flags matched the corrected doc exactly (2026-10-18).
+    cuts = []  # (doc, windows): the corrected form, then the raw
+    for corrected in (True, False):
+        doc = await _raw_curator_doc(effects, paper_key, corrected=corrected)
+        cuts.append((doc, window_sections(doc, target, cap)))
+    matched = [
+        (d, ws)
+        for d, ws in cuts
+        if len(ws) == int(q.get("windows") or 0)
+        and all(recorded.get(w.index) == w.tokens for w in ws)
+    ]
+    if not matched:
         rec = (await read_databank(effects)).get(paper_key) or rec
         rec["pack_quality"] = {
             **(rec.get("pack_quality") or {}),
             "window_map_stale": {
                 "at": stamp,
                 "windows_booked": int(q.get("windows") or 0),
-                "windows_now": len(windows),
+                "windows_now": len(cuts[0][1]),  # the pack path's (corrected) form
             },
         }
         # ...and QUEUED for it: marked stale alone, the paper left every queue (no repair takes a stale map,
@@ -4354,6 +4365,7 @@ async def _repair_missed_windows(effects, paper_key: str) -> dict:
         rec["pack_status"] = "needs_repack"
         await append_records(effects, [rec])
         return {**result, "outcome": "window map stale: queued for a full repack"}
+    doc, windows = matched[0]
 
     env_fc = await effects.read_file(str(rec.get("dataset_path") or ""))
     try:

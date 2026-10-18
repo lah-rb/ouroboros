@@ -69,18 +69,27 @@ def _env(monkeypatch):
         s.clear()
 
 
-async def _booked_partial(key: str = "p", md: str = DOC) -> MockEffects:
-    """A paper booked the production way with a partial pack of DOC."""
-    first = MockEffects(inference_responses=list(FIRST_PACK))
-    pack = await ca._pack_windowed(first, DOC, {})
+async def _booked_partial(
+    key: str = "p",
+    md: str = DOC,
+    *,
+    packed: str = DOC,
+    responses: list[str] = FIRST_PACK,
+    sidecar: dict | None = None,
+) -> MockEffects:
+    """A paper booked the production way with a partial pack of `packed` (DOC)."""
+    first = MockEffects(inference_responses=list(responses))
+    pack = await ca._pack_windowed(first, packed, {})
     assert pack["status"] == "packed"
-    assert pack["quality"]["windows_passed"] == 2
+    assert pack["quality"]["windows_passed"] >= 2
     files = {
         f"databank/markdown/{key}.md": md,
         f"databank/dataset/{key}.json": json.dumps(
             {"paper_key": key, "data": pack["data"], "provenance": {"model": "muse"}}
         ),
     }
+    if sidecar is not None:
+        files[f"databank/table_triage/{key}.json"] = json.dumps(sidecar)
     rec = {
         "paper_key": key,
         "title": "T",
@@ -199,6 +208,44 @@ async def test_a_changed_doc_is_marked_stale_and_never_repaired_by_guesswork():
     assert rec["pack_status"] == "needs_repack"
     env = json.loads((await base.read_file("databank/dataset/p.json")).content)
     assert env["provenance"]["model"] == "muse", "the booked pack is untouched"
+
+
+@pytest.mark.asyncio
+async def test_a_map_cut_from_the_corrected_tables_is_repaired_not_stale():
+    """The pack cuts the table-CORRECTED doc; the repair used to cut only the raw
+    one, so every corrected paper's fresh partial read as stale and looped
+    through full repacks (69 of 97 stale flags, 2026-10-18)."""
+    from agent.actions.table_triage_actions import _sha, apply_corrections
+
+    broken = "<table><tr><td>Band</td><td>cm-1</td></tr><tr><td>465 quartz</td><td></td></tr></table>"
+    fixed = (
+        "<table><tr><td>Band</td><td>cm-1</td></tr>"
+        "<tr><td>quartz, the A1 mode of the sample</td><td>465</td></tr></table>"
+    )
+    side = {
+        "tables": [
+            {
+                "index": 0,
+                "sha": _sha(broken),
+                "verdict": "wrong",
+                "apply": True,
+                "html": fixed,
+            }
+        ]
+    }
+    md = DOC + "## Table\n\n" + broken + "\n\n"
+    corrected = apply_corrections(md, side)
+    assert fixed in corrected and broken not in corrected
+    table = json.dumps({"band_cm-1": 465})
+    base = await _booked_partial(
+        md=md, packed=corrected, responses=FIRST_PACK + [table], sidecar=side
+    )
+    fx = _lane(base, [json.dumps({}), json.dumps({}), BANDS])
+    out = await action_repack_drain_batch(_si(fx))
+    assert out.result["outcomes"][0]["outcome"] == "repaired 1/2 missed window(s)"
+    rec = (await read_databank(fx))["p"]
+    assert "window_map_stale" not in rec["pack_quality"]
+    assert rec["pack_status"] == "packed"
 
 
 @pytest.mark.asyncio
