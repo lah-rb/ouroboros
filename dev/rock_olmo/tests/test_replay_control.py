@@ -142,6 +142,30 @@ def test_a_flat_trajectory_never_trips():
     assert _replay(flat, RC.GuardConfig(grace_steps=214), 4282) == (None, None)
 
 
+def test_a_slow_creep_on_a_long_run_is_projected_over_the_horizon_not_the_whole_remainder():
+    """p23 (2026-10-18): the 5-eval slope projected over ~10k steps made a creep within its own noise
+    look like a breach. The horizon caps the projection; the unbounded one is still logged."""
+    cfg = RC.GuardConfig(horizon_steps=2000)
+    st = RC.GuardState(base=2.0, share=0.5)
+    st.evals = [[s, 2.02 + 3e-6 * (s - 1000)] for s in range(1000, 1500, 100)]
+    d = RC.decide(st, cfg, 1400, 10_000, 1, 5_000)  # the boundary is 5,000 steps out
+    f = d["forecast"]
+    assert f["horizon"] == 2000 and d["action"] == "none"
+    assert f["end_full"] > f["threshold"] > f["end"]  # tripped only when projected over all 10k steps
+    near = RC.decide(st, cfg, 1400, 10_000, 1, 500)["forecast"]  # a boundary inside the horizon counts
+    assert near["end"] == pytest.approx(f["end"] + cfg.epoch_jump_nats)
+    end = RC.decide(st, cfg, 1400, 300, 0, None)["forecast"]  # never projected past the run's end
+    assert end["horizon"] == 300
+
+
+def test_steps_to_the_next_boundary_follow_the_share(tmp_path):
+    m, s = _mixed(tmp_path, n_dom=400, accum=8, epochs=2, base=0.25)  # 6 domain blocks a step
+    assert m.steps_to_boundary(0) == 67  # ceil(400 / 6)
+    assert m.steps_to_boundary(70) is None  # past the only boundary
+    s.set_from(10, 0.5)  # 4 domain blocks a step from step 10
+    assert m.steps_to_boundary(10) == 85  # (400 - 60) / 4
+
+
 def test_the_ladder_raises_replay_then_cuts_the_lr_then_stops_only_if_asked():
     cfg = RC.GuardConfig(
         dwell=1, share_step=0.2, max_share=0.5, max_lr_cuts=1, hard_stop=True

@@ -205,6 +205,15 @@ class MixedDataset:
         per_step = self.accum - replay_slots(self.accum, self.schedule.current())
         return math.ceil(left / max(1, per_step))
 
+    def steps_to_boundary(self, steps_done: int) -> Optional[int]:
+        """Steps to the next domain-epoch boundary if the CURRENT share holds (None past the last one)."""
+        if self.boundaries_left(steps_done) == 0:
+            return None
+        dom = self.domain_consumed(steps_done)
+        nxt = (dom // max(1, self.n_dom) + 1) * self.n_dom
+        per_step = self.accum - replay_slots(self.accum, self.schedule.current())
+        return math.ceil((nxt - dom) / max(1, per_step))
+
     def boundaries_left(self, steps_done: int) -> int:
         """Domain-epoch boundaries still ahead (the second pass's step lands at each)."""
         done = self.domain_consumed(steps_done) / max(1, self.n_dom)
@@ -219,6 +228,12 @@ class GuardConfig:
     threshold_nats: float = 0.05  # CMR's eps, until the downstream mapping measures one
     epoch_jump_nats: float = 0.015  # the second pass's step: v4 0.0119, v3 0.0168
     window: int = 5  # evals in the slope fit
+    # How far ahead the slope is projected (p23, operator 2026-10-18: "tighten the forecast range"). Projected
+    # over a long run's whole remainder (~10k steps), the 5-eval slope's noise (SE 3.4e-6/step at p23's eval
+    # scatter, sd 0.0011) is +-0.034 nats -- most of the 0.05 threshold. Over 2,000 it is +-0.007, and 2,000
+    # is the span over which a stage-1 creep has been seen to stay linear (v3's first epoch, 2.204 at 400 ->
+    # 2.234 at 2,000). The unbounded projection is still logged as `end_full`.
+    horizon_steps: int = 2000
     dwell: int = 3  # evals between actions, to measure each one
     share_step: float = 0.10
     max_share: float = 0.50
@@ -251,13 +266,27 @@ def slope_per_step(evals: list, window: int) -> float:
 
 
 def forecast(
-    state: GuardState, cfg: GuardConfig, steps_left: int, boundaries_left: int
+    state: GuardState,
+    cfg: GuardConfig,
+    steps_left: int,
+    boundaries_left: int,
+    steps_to_boundary: Optional[int] = None,
 ) -> dict:
+    """The replay loss `horizon` steps ahead (at most cfg.horizon_steps, never past the run's end), with the
+    epoch-boundary step added only when the next boundary falls inside that horizon. Without
+    `steps_to_boundary` every boundary still ahead is counted, as before."""
     level = float(np.mean([e[1] for e in state.evals[-2:]]))
     slope = slope_per_step(state.evals, cfg.window)
-    end = level + max(0.0, slope) * steps_left + boundaries_left * cfg.epoch_jump_nats
+    horizon = min(int(steps_left), int(cfg.horizon_steps))
+    if steps_to_boundary is None:
+        jumps = boundaries_left
+    else:
+        jumps = 1 if boundaries_left > 0 and steps_to_boundary <= horizon else 0
+    end = level + max(0.0, slope) * horizon + jumps * cfg.epoch_jump_nats
+    end_full = level + max(0.0, slope) * steps_left + boundaries_left * cfg.epoch_jump_nats
     return {"level": level, "slope": slope, "end": end, "threshold": state.base + cfg.threshold_nats,
-            "steps_left": steps_left, "boundaries_left": boundaries_left}  # fmt: skip
+            "horizon": horizon, "end_full": end_full, "steps_left": steps_left,
+            "boundaries_left": boundaries_left, "steps_to_boundary": steps_to_boundary}  # fmt: skip
 
 
 def decide(
@@ -266,11 +295,12 @@ def decide(
     step: int,
     steps_left: int,
     boundaries_left: int,
+    steps_to_boundary: Optional[int] = None,
 ) -> dict:
     """{'action': none|raise_share|cut_lr|stop, 'why', 'forecast', ...}. Pure: every rank reaches the same."""
     if state.base is None or len(state.evals) < 2 or step < cfg.grace_steps:
         return {"action": "none", "why": "warming up"}
-    f = forecast(state, cfg, steps_left, boundaries_left)
+    f = forecast(state, cfg, steps_left, boundaries_left, steps_to_boundary)
     over_now = f["level"] > f["threshold"]
     out = {"forecast": f}
     if f["end"] <= f["threshold"] and not over_now:
@@ -364,7 +394,8 @@ def make_guard(out_dir: str, cfg: GuardConfig, mixed: Optional[MixedDataset], *,
                 mixed.steps_left(step) if mixed else max(0, int(state.max_steps) - step)
             )
             bounds = mixed.boundaries_left(step) if mixed else 0
-            d = decide(self.state, self.cfg, step, steps_left, bounds)
+            to_bound = mixed.steps_to_boundary(step) if mixed else None
+            d = decide(self.state, self.cfg, step, steps_left, bounds, to_bound)
             row = {"step": step, "epoch": state.epoch, "loss": float(loss), "share": self.state.share,
                    "lr_cuts": self.state.lr_cuts, **d, "mode": self.cfg.mode}  # fmt: skip
             act = d["action"] if self.cfg.mode == "act" else "none"

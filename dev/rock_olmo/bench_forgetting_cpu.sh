@@ -32,6 +32,7 @@ export OMP_NUM_THREADS=${THREADS:-16} MKL_NUM_THREADS=${THREADS:-16} TOKENIZERS_
 CKPTS=(
   "base|$TOK|0"
   "p19-c4-cpt1-s1-e093|$R/p19-c4-cpt1-s1-e093|+2.84% (c4 replay set)"
+  "p22a-c6-xml1-s0a|$R/p22a-c6-xml1-s0a|stage 0 FIM primer, the init of p22c and p23 (c6 replay set = its 2.177)"
   "p22c-c6-xml1-s1|$R/p22c-c6-xml1-s1|+3.45% (c6 replay set)"
   "p19-c4-cpt1-s1|$R/p19-c4-cpt1-s1|+4.42% (c4 replay set)"
   "p19-c4-cpt1-s2|$R/p19-c4-cpt1-s2|+6.6% (c4 replay set)"

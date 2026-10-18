@@ -3694,3 +3694,48 @@ of the replay in FIM form keep the infill format fresh?
 - P3 general cost: on the CPU forgetting bench (`BENCH_FORGETTING.md`), GENERAL loses less than `p22c-c6-xml1-s1`'s −3.7, and wikitext perplexity rises less.
 - P4 domain: `probe_recall` seen formula and bands are within 0.05 of `p22c-c6-xml1-s1` or better, so single copies cost no recall. Per-source val drops are reported. The probe list is the committed v6-ranked `probe_species.json`, the one p22c was read on. The c7 build re-ranks by exposure and withholds nothing; its ranking is kept in `probe_species_c7.json`, unused for P4.
 - **Decision rule.** P1 and P3 met with P4 met → this pile becomes the stage-1 recipe. P4 missed by more than 0.05 → the single-copy rule costs recall: report it and weigh it against P3. P1 missed with every lever spent → the replay ceiling is too low for this domain share: report the share and the rise.
+
+### 23a. Mid-run: the guard's three actions, the forecast horizon tightened, and an LR-first proposal (2026-10-18)
+
+**What the guard did** (`replay_control.jsonl`; threshold 2.2268 = step 0 2.1768 + 0.05):
+
+| step | action | level | slope /step | forecast (unbounded) |
+|---|---|---|---|---|
+| 500 | share 0.30 → 0.40 | 2.1870 | 7.0e-5 | 2.757 |
+| 800 | share 0.40 → 0.50 (ceiling) | 2.1952 | 3.0e-5 | 2.463 |
+| 1100 | LR × 0.5 (4e-5 → 2e-5) | 2.1979 | 1.0e-5 | 2.315 |
+
+The levers are now spent: share at its ceiling, one LR cut of one, no hard stop. The state file carries this across a resume.
+
+**The forecast was overconfident at this run's length.** At step 1100, the actual replay rise was +0.022, yet the forecast had the run ending at 2.315. That figure is the 5-eval slope projected over the 10,157 steps left. The eval scatter around a local linear fit has sd 0.0011, so that slope has SE 3.4e-6/step: ±0.034 nats over 10k steps (most of the threshold), ±0.007 over 2,000. The guard was validated on v3 and v4 trajectories of ~4,200 steps; p23 has ~11,300.
+
+**The early actions are partly a warmup artefact.** Grace ended at the warmup's end (step 418), so the first windows fit the rise that follows the LR reaching its peak, the stability gap: slope 7e-5 at step 500 against 1e-5 by 1100.
+
+**The LR cut worked on both axes at once**, as the halving did in §19 (p19 at e0.28: replay +3.4 → +2.8 %, paper 1.391 → 1.376). The first eval after it:
+
+| val (Δ vs step 0) | step 1100, lr 4e-5 | step 1200, lr 2e-5 |
+|---|---|---|
+| replay | 2.199 (+0.022) | **2.184 (+0.007)** |
+| fim | 2.287 (+0.039) | **2.275 (+0.027)** |
+| paper_markdown | 1.380 | **1.363** |
+| reference | 0.664 | **0.645** |
+| webmineral | 0.644 | **0.617** |
+
+**Change (operator: "tighten the forecast range"; no flag, since in p23 it is observational only).**
+- `GuardConfig.horizon_steps = 2000`: the slope is projected over at most 2,000 steps, never past the run's end.
+- The epoch-boundary jump is counted only when the next boundary falls inside that horizon (`MixedDataset.steps_to_boundary`).
+- The unbounded projection is still logged as `forecast.end_full`.
+- Why 2,000: it is the span over which a stage-1 creep has been seen to stay linear (v3's first epoch: 2.204 at step 400 → 2.234 at 2,000), and the slope noise over it is ±0.007 nats.
+- Replayed on this run's own log, the capped forecast takes the same share raises at 500 (2.328) and 800 (2.256). It does **not** take the LR cut at 1100: capped 2.218, within 2.227.
+
+**Proposal, not adopted (operator: keep the ladder order for now): the LR first, the share second.**
+- On this model, a halving from 4e-5 has twice been a pure improvement: §19, and p23 at step 1200.
+- Each share step costs compute and buys nothing on the domain axis. 0.30 → 0.50 stretched p23 from 8,379 to ~11,300 steps, ~32 h → ~44 h of training.
+- The replay above adds a reason. With the tightened forecast, the ladder in its current order would not have reached the LR lever, the one that helped.
+- If adopted, the ladder becomes:
+  1. cut the LR once;
+  2. raise the share in steps;
+  3. a second LR cut only at the share's ceiling.
+- **Watch item:** if the replay holds at or below +0.01 for the next 3-4 evals (by ~step 1600), dropping the share from 0.50 back to 0.40 recovers ~8 h. That would be a recorded deviation, with the guard switched to observe so it cannot raise the share again.
+
+**Resume note.** The LR cut lives in the optimizer and scheduler state, so a resumed run should read lr 2e-5 at its first log line. If it reads 4e-5, restart from the same checkpoint with `--lr 2e-5 --override-lr`.
