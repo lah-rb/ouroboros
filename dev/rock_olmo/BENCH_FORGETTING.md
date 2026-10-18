@@ -14,22 +14,23 @@ Every number is the change against the base model on IDENTICAL items, in accurac
 | `p19-c4-cpt1-s1` | +4.42% | 13.8 | -2.8 | -0.7† | -1.8 |
 | `p19-c4-cpt1-s2` | +6.61% | 15.2 | -3.0 | -0.2† | -0.6† |
 | **xml1 lineage (corpus c6)** | | | | | |
+| `p22a-c6-xml1-s0a` | +2.77% | 12.7 | -1.1 | -0.6† | +1.1† |
 | `p22c-c6-xml1-s1` | +3.45% | 15.2 | -3.7 | -1.8 | -2.9 |
 | `p22j-c6-xml1-s2` | +5.39% | 16.4 | -4.6 | -1.4 | -2.6 |
 | `p22l-c6-xml1-s2` | +8.01% | 18.3 | -5.3 | -2.0 | -3.4 |
 
 ## Per task
 
-| task (base acc) | `p19-c4-cpt1-s1-e093` | `p19-c4-cpt1-s1` | `p19-c4-cpt1-s2` | `p22c-c6-xml1-s1` | `p22j-c6-xml1-s2` | `p22l-c6-xml1-s2` |
-|---|---|---|---|---|---|---|
-| lambada_openai (65.1) | -6.1 | -9.3 | -10.4 | -12.0 | -14.8 | -16.8 |
-| hellaswag (59.0) | -1.1† | -0.4† | +0.3† | -1.1† | -0.7† | -0.4† |
-| piqa (75.8) | -1.0† | -0.8† | +0.3† | -1.3† | -1.6 | -1.7 |
-| winogrande (64.8) | -0.7† | -0.7† | -2.1† | -0.6† | -1.3† | -2.4† |
-| arc_easy (73.5) | -2.2 | -1.7 | -1.9 | -3.6 | -3.0 | -4.2 |
-| arc_challenge (42.4) | -0.9† | +0.9† | +1.8† | -0.3† | -0.2† | -0.8† |
-| sciq (95.3) | -0.8† | -1.2 | -0.5† | -1.3 | -1.1† | -1.2† |
-| mmlu (38.2) | -0.5† | -1.8 | -0.6† | -2.9 | -2.6 | -3.4 |
+| task (base acc) | `p19-c4-cpt1-s1-e093` | `p19-c4-cpt1-s1` | `p19-c4-cpt1-s2` | `p22a-c6-xml1-s0a` | `p22c-c6-xml1-s1` | `p22j-c6-xml1-s2` | `p22l-c6-xml1-s2` |
+|---|---|---|---|---|---|---|---|
+| lambada_openai (65.1) | -6.1 | -9.3 | -10.4 | -2.7 | -12.0 | -14.8 | -16.8 |
+| hellaswag (59.0) | -1.1† | -0.4† | +0.3† | -0.2† | -1.1† | -0.7† | -0.4† |
+| piqa (75.8) | -1.0† | -0.8† | +0.3† | +0.0† | -1.3† | -1.6 | -1.7 |
+| winogrande (64.8) | -0.7† | -0.7† | -2.1† | -1.5† | -0.6† | -1.3† | -2.4† |
+| arc_easy (73.5) | -2.2 | -1.7 | -1.9 | -1.6 | -3.6 | -3.0 | -4.2 |
+| arc_challenge (42.4) | -0.9† | +0.9† | +1.8† | +0.2† | -0.3† | -0.2† | -0.8† |
+| sciq (95.3) | -0.8† | -1.2 | -0.5† | -0.4† | -1.3 | -1.1† | -1.2 |
+| mmlu (38.2) | -0.5† | -1.8 | -0.6† | +1.1† | -2.9 | -2.6 | -3.4 |
 
 Items per task: lambada_openai 5,153, hellaswag 2,000, piqa 1,838, winogrande 1,267, arc_easy 2,376, arc_challenge 1,172, sciq 1,000, mmlu 2,280.
 
@@ -45,8 +46,20 @@ Items per task: lambada_openai 5,153, hellaswag 2,000, piqa 1,838, winogrande 1,
 - **LAMBADA (−6 to −17) and arc_easy (−2 to −4) carry most of the damage everywhere.**
   - Hellaswag, winogrande and arc_challenge stay within noise in every checkpoint.
   - Every checkpoint pays some general-text cost from the first one (+2.84 % replay); no replay rise above zero was free.
-- **Replay rise is not comparable across lineages.** `p22c` at +3.45 % costs more than `p19 s2` at +6.61 %.
-  - Each lineage measures replay on its own set (c4 base 2.118, c6 base 2.177).
+- ~~**Replay rise is not comparable across lineages.** `p22c` at +3.45 % costs more than `p19 s2` at +6.61 %. Each lineage measures replay on its own set (c4 base 2.118, c6 base 2.177).~~ **CORRECTED 2026-10-18.**
+  - It is the SAME set: `val-replay` is byte-identical in c4, c6 and c7. The base model reads 2.1181 on it; stage 0 (`p22a`) reads 2.1768.
+  - So the c6 "rise" column starts from a model already +2.77 % above the base.
+  - Against the base, the xml1 rises are p22c **+6.31 %**, p22j +8.31 % and p22l +11.0 %. The cpt1 rises (p19 started from the base) are already base-relative.
+  - On one axis the two lineages line up: p22c at +6.31 % costs GENERAL −3.7 and p19 s2 at +6.61 % costs −3.0. That is no longer a paradox.
+
+## Stage 0 (added 2026-10-18)
+
+`p22a-c6-xml1-s0a` is the FIM primer plus its anneal, the init of p22c and p23. It is cheap on tasks:
+- GENERAL −1.1, and only LAMBADA −2.7 is outside noise;
+- SCIENCE −0.6†, MMLU +1.1†;
+- wikitext 11.5 → 12.7.
+
+It does move the replay loss +2.77 % above the base. Stage 1 then did most of the task damage: p22c went from s0 to GENERAL −3.7 (LAMBADA −2.7 → −12.0), SCIENCE −1.8 and MMLU −2.9. p23 (§23) is benched against the same baseline when it lands.
 
 ## Comparing the next training mix
 

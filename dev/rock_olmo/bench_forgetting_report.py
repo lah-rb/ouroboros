@@ -28,7 +28,9 @@ import numpy as np
 
 #: replay-loss rise in each checkpoint's own run (eval_replay_loss vs that lineage's step 0)
 #: registry names (dev/rock_olmo/MODELS.md), ordered by rise
-RISE = {"base": 0.0, "p19-c4-cpt1-s1-e093": 2.84, "p22c-c6-xml1-s1": 3.45, "p19-c4-cpt1-s1": 4.42,
+#: p22a (stage 0) is against the BASE: the replay val file is byte-identical in c4, c6 and c7, the base reads
+#: 2.1181 on it (p19 step 0) and p22a 2.1768 (p22c / p23 step 0) -- the c6 rises above start from there.
+RISE = {"base": 0.0, "p22a-c6-xml1-s0a": 2.77, "p19-c4-cpt1-s1-e093": 2.84, "p22c-c6-xml1-s1": 3.45, "p19-c4-cpt1-s1": 4.42,
         "p22j-c6-xml1-s2": 5.39, "p19-c4-cpt1-s2": 6.61, "p22l-c6-xml1-s2": 8.01}  # fmt: skip
 GENERAL = ("lambada_openai", "hellaswag", "piqa", "winogrande")
 SCIENCE = ("arc_easy", "arc_challenge", "sciq")
