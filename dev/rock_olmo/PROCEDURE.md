@@ -3765,3 +3765,39 @@ The domain sets kept improving at the same time.
 - **The pre-switch files are kept** in `~/tmp/p23_replay_{schedule,guard_state}.before_switch.json`.
 
 *Expected.* The run ends ~7,700 steps after 1700, ~Mon 19:00, instead of ~Tue 03:15. The readouts carry the deviation: P1-P4 are read on a run that took the share 0.30 → 0.50, then the operator's 0.40 with FIM enriched.
+
+### 23b. Learning-rate arms: constant 2e-5, 3e-5 and 4e-5 from the FIM base — pre-registration (2026-10-18)
+
+**Question.** Is 4e-5 past the useful range for stage 1 on this model from the first step, and if so, does a gentler start (3e-5) buy domain learning that 2e-5 does not?
+
+**Why.** Two halvings from 4e-5 improved both axes at once (§19 at e0.28; p23 at step 1100, §23a). Since then p23's paper loss has matched p22c's, which spent almost all of epoch 1 at 4e-5. The open question is whether 4e-5 was ever buying speed. The cost of finding out is about 13 h of GPU time.
+
+**Order (operator, 2026-10-18).** This runs after p23 stage 1 finishes (~2026-10-19 19:00) and after the stage-2 run on its result, which is pre-registered in its own subsection. The GPUs serve those first.
+
+**Design, frozen now.**
+
+| Item | Value |
+|---|---|
+| init | `p22a-c6-xml1-s0a`, the same as p23. |
+| corpus | `c7` (`v7/stage1`), unchanged: the same domain walk and the same val sets. |
+| arms | Constant LR after warmup at **2e-5**, **3e-5** and **4e-5**. Registry names `p23b-c7-xml3-s1` (2e-5), `p23b-c7-xml4-s1` (3e-5) and `p23b-c7-xml5-s1` (4e-5), registered at launch. |
+| held fixed | Replay share **0.40 from step 0**, with FIM held at p23's 1.23 blocks/step (20.5 % of replay) from the first replay block. The guard runs in **observe** mode, so neither the share nor the LR moves inside an arm; it still logs its forecasts. Every arm uses the full-run configuration (`--epochs 2`, so the warmup is the same 418 steps as p23), accum 16, and eval and save every 100 steps. |
+| length | **1,000 steps** per arm, stopped after `checkpoint-1000` (~4.3 h each, ~13 h for three; at 600 steps, ~8 h). |
+| why not reuse p23 | p23's first 1,100 steps were at 4e-5 but the guard moved the share at steps 500 and 800. Its numbers are reported beside the arms but do not stand in for the 4e-5 arm. |
+
+**Readouts at steps 500 and 1,000, each as a change from the shared step 0:** replay, fim, plain, paper_markdown, reference, webmineral and hom.
+
+**Predictions.**
+- R1: the 2e-5 arm's replay rise at step 1,000 is at most half the 4e-5 arm's.
+- R2: the 2e-5 arm's paper_markdown at step 1,000 is within 0.01 nats of the 4e-5 arm's. That is the §19 claim that 4e-5 bought no domain speed.
+- R3: the 3e-5 arm lands between the other two on both axes.
+
+**Decision rule.**
+- 2e-5 matches 3e-5 on paper_markdown (within 0.01) and on reference (within 2 % relative) at step 1,000 → the next stage-1 pile runs **constant 2e-5**. The guard's LR lever then becomes a second halving to 1e-5, used only if forgetting persists.
+- 3e-5 clearly faster on the domain without more forgetting than 2e-5 → **3e-5, stepping to 2e-5** where the 3e-5 arm's replay starts to creep.
+- 4e-5 best on the domain by more than those margins → the halving after the early phase stays, and it is the guard's to time.
+
+**Tooling owed before launch** (p23 needs none of it):
+- `pool_order.py --fim-per-step 1.23 --from-step 0`: an explicit target, because a fresh run has no window to measure.
+- `train_full.py --pool-order FILE`: accepts a pre-built override on a fresh run. It refuses one found in the run dir today, rightly, as a stale leftover.
+- `--stop-at-step 1000`: or the arm is stopped by hand after its checkpoint.

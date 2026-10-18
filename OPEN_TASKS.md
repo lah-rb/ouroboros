@@ -1261,3 +1261,14 @@ What is left:
 - The sentence splitter should not break after "et al.", "Fig.", "e.g.".
 - Never elide equation blocks, caption divs or hyphen-ended lines.
 - The pipe-table conversion should keep colspan/rowspan alignment.
+
+## 26. rock_olmo queue after p23 stage 1 (operator, 2026-10-18)
+
+`p23-c7-xml2-s1` is training (PROCEDURE §23 and §23a) and ends ~2026-10-19 19:00. Then, in order:
+
+1. **p23 readouts.**
+   - Pre-registered P1-P4: the forgetting bench (`bench_forgetting_cpu.sh`, add a CKPTS line plus a RISE entry) and `probe_recall` against `p22c-c6-xml1-s1` on the committed v6 probe list.
+   - Return the local GPUs to the mission: relaunch LLMVP, send the canary, `balancer limit local 12`, then re-assign the local lanes.
+2. **Stage 2 on p23's result.** It gets its own §23 subsection and a pre-registration before launch.
+3. **The learning-rate arms of §23b:** constant 2e-5, 3e-5 and 4e-5 from p22a, 1,000 steps each, share 0.40 with FIM held.
+   - Tooling owed first: `pool_order.py --fim-per-step`, `train_full.py --pool-order`, and `--stop-at-step`.
