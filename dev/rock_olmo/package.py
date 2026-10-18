@@ -312,8 +312,12 @@ def stage1(args) -> None:
     tok = load_tokenizer()
     rng = random.Random(args.seed)
     docs = read_jsonl(sorted(glob.glob(os.path.join(args.docs, "*.jsonl"))))
+    n_domain = len(docs)
     if args.replay:
         docs += read_jsonl([args.replay])
+    # what came from the replay FILE, by doc_id: with fim_transform's record mode that includes the
+    # rearranged rows, relabelled fim/<subset>, which are replay all the same (p23, 2026-10-17)
+    replay_ids = {d["doc_id"] for d in docs[n_domain:]}
     if args.limit:
         rng.shuffle(docs)
         docs = docs[: args.limit]
@@ -332,7 +336,8 @@ def stage1(args) -> None:
         [
             i
             for i, d in enumerate(docs)
-            if d["source"].startswith("replay/") and not d.get("val")
+            if (d["source"].startswith("replay/") or d["doc_id"] in replay_ids)
+            and not d.get("val")
         ]
         if args.replay_pool
         else []

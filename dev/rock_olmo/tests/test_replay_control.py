@@ -325,3 +325,40 @@ def test_package_stage1_packs_replay_into_its_own_pool(tmp_path, monkeypatch):
     assert (
         tmp_path / "out" / "val-replay-000.bin"
     ).exists()  # the forgetting instrument is unchanged
+
+
+def test_fim_rows_from_the_replay_file_join_the_pool(tmp_path, monkeypatch):
+    """fim_transform --record-mode relabels a rearranged replay row fim/<subset>;
+    it is still replay, so it is drawn at the guarded share, not packed into the
+    domain blocks that every epoch repeats."""
+    import package as P
+
+    (tmp_path / "docs").mkdir()
+    with open(tmp_path / "docs" / "a.jsonl", "w") as fh:
+        for i in range(10):
+            fh.write(json.dumps({"doc_id": f"paper:{i}", "source": "paper_markdown",
+                                 "text": f"Raman band {i}.", "max_repeats": 1, "val": False}) + "\n")  # fmt: skip
+    with open(tmp_path / "replay.jsonl", "w") as fh:
+        for i in range(6):
+            src = "fim/wiki" if i % 2 else "replay/wiki"
+            fh.write(json.dumps({"doc_id": f"replay/wiki/{i}", "source": src,
+                                 "text": f"<|fim_prefix|>General {i}.", "max_repeats": 1, "val": False}) + "\n")  # fmt: skip
+    monkeypatch.setattr(P, "load_tokenizer", lambda: None)
+    monkeypatch.setattr(
+        P,
+        "tokenize_docs",
+        lambda tok, ds, **kw: [[[7] * 20 for _ in P.paragraphs(d["text"])] for d in ds],
+    )
+    monkeypatch.setattr(P, "_git_commit", lambda: "test")
+    args = types.SimpleNamespace(docs=str(tmp_path / "docs"), replay=str(tmp_path / "replay.jsonl"), replay_tokens=0,
+                                 mix="", out=str(tmp_path / "out"), seq=64, seed=1, limit=0, replay_pool=True)  # fmt: skip
+    P.stage1(args)
+    man = json.load(open(tmp_path / "out" / "manifest.json"))
+    assert man["replay_pool"]["sources"] == {"replay/wiki": 3, "fim/wiki": 3}
+    train_ids = {
+        sp[0]
+        for f in (tmp_path / "out").glob("train-*.idx.json")
+        for blk in json.load(open(f))
+        for sp in blk
+    }
+    assert train_ids == {f"paper:{i}" for i in range(10)}
