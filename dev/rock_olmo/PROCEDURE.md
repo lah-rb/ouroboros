@@ -3739,3 +3739,29 @@ The levers are now spent: share at its ceiling, one LR cut of one, no hard stop.
 - **Watch item:** if the replay holds at or below +0.01 for the next 3-4 evals (by ~step 1600), dropping the share from 0.50 back to 0.40 recovers ~8 h. That would be a recorded deviation, with the guard switched to observe so it cannot raise the share again.
 
 **Resume note.** The LR cut lives in the optimizer and scheduler state, so a resumed run should read lr 2e-5 at its first log line. If it reads 4e-5, restart from the same checkpoint with `--lr 2e-5 --override-lr`.
+
+**DEVIATION, operator (2026-10-18 10:30): share 0.50 → 0.40 from step 1700, with FIM held per step.**
+
+*Trigger.* After the LR cut, the replay fell at every eval and ended below step 0:
+
+| step | 1200 | 1300 | 1400 | 1500 | 1600 | 1700 |
+|---|---|---|---|---|---|---|
+| replay vs step 0 | +0.0075 | +0.0043 | +0.0019 | +0.0003 | −0.0007 | −0.0013 |
+
+The domain sets kept improving at the same time.
+
+*What changed.*
+- **Run stopped** with SIGTERM right after `checkpoint-1700` and resumed from it (c8282298). The first logged lr reads 2e-5.
+- **Schedule.** `replay_schedule.json` gains `(1700, 0.4)`; every earlier position reads exactly what it read.
+- **Guard state.**
+  - share 0.4;
+  - an `operator_share` action, so the dwell measures it;
+  - still in act mode, so it can raise the share back to 0.5 if the forecast trips;
+  - its one LR cut stays spent.
+- **FIM held per step** (operator: "a greater share of the replay as FIM"). At 0.50, 8 replay blocks a step carried 1.229 FIM blocks (15.4 % of replay). At 0.40 there are 6 slots, so `pool_order.py` re-orders the 91,710 unread pool blocks from replay cursor 11,494. FIM-heavy and plain blocks each keep their own walk order, and FIM is 20.5 % of replay.
+  - Verified on the live walk: steps 1700-2200 and 2200-3200 both draw 1.230 FIM blocks a step.
+  - The enriched supply lasts ~8,200 steps at 0.4, past the run's end (~7,700 left), and ~6,100 at 0.5.
+  - Nothing already read is read again, and the domain walk is untouched.
+- **The pre-switch files are kept** in `~/tmp/p23_replay_{schedule,guard_state}.before_switch.json`.
+
+*Expected.* The run ends ~7,700 steps after 1700, ~Mon 19:00, instead of ~Tue 03:15. The readouts carry the deviation: P1-P4 are read on a run that took the share 0.30 → 0.50, then the operator's 0.40 with FIM enriched.
