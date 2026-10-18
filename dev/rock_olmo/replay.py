@@ -74,7 +74,54 @@ def science_like(text: str) -> bool:
     return len(SCIENCE_RE.findall(head)) >= 3
 
 
+def _plan(spec: str) -> tuple:
+    """name=rel:budget:filter[;...] -> PLAN rows; a name may repeat (two files of one source)."""
+    rows = []
+    for part in filter(None, (x.strip() for x in spec.split(";"))):
+        name, rest = part.split("=", 1)
+        rel, budget, filt = rest.rsplit(":", 2)
+        rows.append(
+            (
+                name.strip(),
+                rel.strip(),
+                int(float(budget)),
+                filt.strip() in ("1", "true", "yes"),
+            )
+        )
+    return tuple(rows)
+
+
 def main() -> int:
+    import argparse
+
+    global OUT, MANIFEST, PLAN, VAL_FRACTION
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument(
+        "--out-dir",
+        default="",
+        help="write replay.jsonl + replay_manifest.json here (default v4/replay)",
+    )
+    ap.add_argument(
+        "--plan",
+        default="",
+        help="name=shard_rel:token_budget:science_filter(0/1);... (default: v4's)",
+    )
+    ap.add_argument(
+        "--val-frac",
+        type=float,
+        default=None,
+        help="share of docs flagged val (default 0.01)",
+    )
+    a = ap.parse_args()
+    if a.out_dir:
+        OUT = os.path.join(os.path.expanduser(a.out_dir), "replay.jsonl")
+        MANIFEST = os.path.join(os.path.expanduser(a.out_dir), "replay_manifest.json")
+    if a.plan:
+        PLAN = _plan(a.plan)
+    if a.val_frac is not None:
+        VAL_FRACTION = a.val_frac
     tok = AutoTokenizer.from_pretrained(TOK)
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     manifest = {
@@ -145,7 +192,9 @@ def main() -> int:
                     kept += 1
                     val_n += val
                     n_total += n
-            manifest["subsets"][name] = {
+            manifest["subsets"][
+                name if name not in manifest["subsets"] else f"{name}:{rel}"
+            ] = {
                 "shard": rel,
                 "budget": budget,
                 "tokens": used,

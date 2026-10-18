@@ -67,6 +67,8 @@ sys.path.insert(
     0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 )
 from agent.language import foreign_blocks, non_english_reason  # noqa: E402
+from agent.actions.table_triage_actions import SIDECAR_DIR as TRIAGE_DIR  # noqa: E402
+from agent.actions.table_triage_actions import apply_corrections  # noqa: E402
 from agent.ocr_loops import HELD_STATES, MARKER_RE  # noqa: E402
 from figtext_inline import InlineStats, inline_figtext, read_sidecar
 
@@ -241,6 +243,7 @@ def render_papers(
         "docs_trimmed": 0,
         "ocr_loop_held": 0,
         "ocr_markers_stripped": 0,
+        "tables_corrected_docs": 0,
         "gap_chars_cut": 0,
         "foreign_chars_cut": 0,
         "figtext": InlineStats().__dict__.copy(),
@@ -273,6 +276,18 @@ def render_papers(
         if rec.get("md_en_path") and fp.endswith(".en.md"):
             stats["en_md"] += 1
         text = open(fp, errors="ignore").read()
+        # THE CORRECTED TABLES (operator, 2026-10-17): the table-triage overlay, the same correction the pack
+        # reads; it replaces a table only while that table still has the sha it was triaged from, so a
+        # translated (.en.md) or since-changed text keeps its OCR tables.
+        side = os.path.join(corpus, TRIAGE_DIR, f"{key}.json")
+        if os.path.exists(side):
+            try:
+                fixed = apply_corrections(text, json.load(open(side)))
+            except (OSError, ValueError):
+                fixed = text
+            if fixed != text:
+                stats["tables_corrected_docs"] += 1
+                text = fixed
         # a loop region no repair could restore: the marker is never trained on (operator, 2026-10-16)
         text, n_markers = MARKER_RE.subn("", text)
         stats["ocr_markers_stripped"] += n_markers
@@ -365,7 +380,11 @@ def render_papers(
 
 def held_keys(db: dict[str, dict]) -> frozenset[str]:
     """Papers held for their OCR loops: out of the corpus, packs included."""
-    return frozenset(k for k, r in db.items() if (r.get("ocr_loops") or {}).get("status") in HELD_STATES)
+    return frozenset(
+        k
+        for k, r in db.items()
+        if (r.get("ocr_loops") or {}).get("status") in HELD_STATES
+    )
 
 
 def render_packs(
@@ -574,6 +593,11 @@ def main() -> int:
         help="corpus root (v4 default; v6 for the v3 pass)",
     )
     ap.add_argument(
+        "--single-copy",
+        action="store_true",
+        help="every source at ONE copy per epoch (the multi-copy sources memorised, §19; p23)",
+    )
+    ap.add_argument(
         "--closed-root",
         default=None,
         help="ALSO render the closed shelf (tools/closed_shelf.py) into this build: "
@@ -581,6 +605,9 @@ def main() -> int:
         "is marked CONTAINS_CLOSED_MATERIAL and must not be published",
     )
     args = ap.parse_args()
+    if args.single_copy:  # every document once per epoch (operator, 2026-10-17: p23)
+        for k in REPEATS:
+            REPEATS[k] = 1
     set_root(args.root)
     closed_root = os.path.expanduser(args.closed_root) if args.closed_root else None
     closed_guard(DOCS, closed_root)

@@ -3660,3 +3660,37 @@ Recall frame: formula 0.835, bands 0.610.
   does not, since the chain equals the direct route on real spectra.
 - **The price is prose drift** (L6 ✗). The anneal cut the paper share to 18 % and re-warmed
   the learning rate. The final recipe needs the stage-2 prose share, or a lower anneal rate.
+
+## 23. p23: the stage-1 pile on c7 from the FIM base — single copies, a guarded replay share — pre-registration (2026-10-17)
+
+**Question.** From the FIM-primed base, does a stage-1 pile with ONE copy of every document per epoch and
+a replay share raised live by a feed-forward guard learn the domain as well as v3's stage 1
+(`p22c-c6-xml1-s1`: copies ≤ 2, a fixed 15 % replay) while paying less general-text cost, and does a third
+of the replay in FIM form keep the infill format fresh?
+
+**Operator direction (2026-10-17).**
+- Train on the fill-in-the-middle base with the stage-1 recipe.
+- Every document appears once per epoch, over 2 epochs.
+- Replay scales with the replay loss, feed-forward: the projected trajectory is the trip-wire that adds
+  replay. The replay includes FIM-form content.
+- Train on the corrected tables. Checkpoint often, because a card has been dropping off the bus.
+- Use the extra VRAM only if it makes training faster or more effective.
+
+**Design, frozen before launch.**
+
+| Item | Value |
+|---|---|
+| init | `p22a-c6-xml1-s0a` = `v3_stage0_anneal/final_fp32`. The §22b sentinel A/B FALSIFIED the amplitude hypothesis (B1 ✗: PSM 0.179 against a 0.26 bar), so the unscaled anneal stands, as it did for §22c. |
+| corpus | `c7` = `~/corpora/rock-olmo-training/v7`, built with `corpus_stage1.py --root v7 --single-copy` from the databank after the 2026-10-17 drain and the Sonnet repack of the pack_failed papers. The rules are §22c's except that **every source is at one copy**, where binder, HOM, webmineral and mindat prose were ×2. The table-triage overlay is applied, so the build trains on the corrected tables. OCR-loop-held papers are out, unrepaired markers are stripped, and the text is English only. |
+| replay pool | Fresh dolmino-mix-1124 files that neither the base nor any earlier corpus drew from: pes2o-0023 220 M tokens; wiki-0000 25 M, science-filtered; dclm 0246/0245-0000 25 M, science-filtered (`replay.py --plan`, all train). A third is rearranged with the sentinels (`fim_transform.py --record-mode --fim-rate 0.33`). The pool is packed apart (`package.py stage1 --replay-pool`) and walked once without repeats; ~270 M tokens covers the guard's 50 % ceiling over both epochs. |
+| val | The canonical replay set: the 117 `val-replay` documents of v4's replay, the same set as v3's stage 1, so the replay rise compares within the lineage. `val-fim` and `val-plain` are borrowed from v6 stage 0. The per-source val floors are §22c's. |
+| training | `torchrun --nproc_per_node 2 train_full.py --stage 1`: FSDP full_shard over the NVLinked 3090s (23.1 M tok/h measured against 15.0 M for the layer split). lr 4e-5, constant after 5 % warmup, accum 16 = 65k tokens/step, 2 domain epochs. Replay blocks are additive, interleaved between domain blocks. |
+| replay guard | `--replay-pool --replay-guard act --replay-share 0.30` (twice §22c's share), max 0.50, step 0.10, dwell 3 evals, window 5. Threshold: end-of-run rise ≤ 0.05 nats over step 0 (CMR's eps), plus the known epoch-boundary jump of 0.015. LR cut ×0.5 once the share is at its ceiling; no hard stop. |
+| checkpoints | Every 100 steps (~1 h), keeping 3, plus a hard-linked copy at the domain-epoch boundary; `--save-final-fp32`. `gpu_watch.sh` logs both cards every 5 s. |
+
+**Readouts (pre-registered), against the step-0 values and against `p22c-c6-xml1-s1` on the same instruments.**
+- P1 replay: the end-of-run `val-replay` rise is ≤ 0.05 nats over step 0. The share schedule the guard took is reported whatever the outcome.
+- P2 FIM: `val-fim` ends within +2 % of its step-0 value, so the format is kept fresh.
+- P3 general cost: on the CPU forgetting bench (`BENCH_FORGETTING.md`), GENERAL loses less than `p22c-c6-xml1-s1`'s −3.7, and wikitext perplexity rises less.
+- P4 domain: `probe_recall` seen formula and bands are within 0.05 of `p22c-c6-xml1-s1` or better, so single copies cost no recall. Per-source val drops are reported.
+- **Decision rule.** P1 and P3 met with P4 met → this pile becomes the stage-1 recipe. P4 missed by more than 0.05 → the single-copy rule costs recall: report it and weigh it against P3. P1 missed with every lever spent → the replay ceiling is too low for this domain share: report the share and the rise.
