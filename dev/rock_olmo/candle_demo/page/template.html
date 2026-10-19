@@ -1,0 +1,643 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spectrum to Mineral</title>
+<!--@@FONTS@@-->
+<style>
+:root {
+  --paper: #f3f5f7;
+  --card: #ffffff;
+  --ink: #17202b;
+  --muted: #5a6676;
+  --line: #d8dee6;
+  --accent: #2b4c9b;          /* azurite */
+  --accent-soft: #e5ebf7;
+  --blank: #7a4fb8;           /* the one blank the model fills */
+  --blank-soft: #efe7fa;
+  --hit: #22794a; --hit-soft: #e2f3e9;
+  --near: #9a6200; --near-soft: #fbf0db;
+  --miss: #b0302f; --miss-soft: #f9e4e3;
+  --code: #f6f7f9;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0e131a; --card: #151c26; --ink: #e5eaf1; --muted: #93a0b1; --line: #263140;
+    --accent: #8fb0ff; --accent-soft: #1b2944; --blank: #c4a3f5; --blank-soft: #2a2140;
+    --hit: #5fcf90; --hit-soft: #16301f; --near: #e8aa45; --near-soft: #33270f;
+    --miss: #f08080; --miss-soft: #3a1b1b; --code: #10161f;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0e131a; --card: #151c26; --ink: #e5eaf1; --muted: #93a0b1; --line: #263140;
+  --accent: #8fb0ff; --accent-soft: #1b2944; --blank: #c4a3f5; --blank-soft: #2a2140;
+  --hit: #5fcf90; --hit-soft: #16301f; --near: #e8aa45; --near-soft: #33270f;
+  --miss: #f08080; --miss-soft: #3a1b1b; --code: #10161f;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 var(--sans); }
+main { max-width: 1240px; margin: 0 auto; padding: 28px 24px 64px; display: grid; gap: 28px; }
+h1, h2, h3 { margin: 0; text-wrap: balance; font-weight: 600; }
+h1 { font-size: 30px; letter-spacing: -0.01em; }
+h2 { font-size: 20px; }
+h3 { font-size: 17px; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); }
+
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; }
+header .sub { color: var(--muted); max-width: 62ch; margin-top: 6px; }
+.status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--card); font-size: 14px; white-space: nowrap; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.pill.live .dot { background: var(--hit); }
+.pill.offline .dot { background: var(--near); }
+button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--card); color: var(--ink); padding: 7px 14px; }
+button:hover { border-color: var(--accent); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--card); font-weight: 500; }
+button:disabled { opacity: 0.55; cursor: default; }
+
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+.stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: grid; gap: 4px; }
+.stat .label { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.stat .nums { display: flex; align-items: baseline; gap: 14px; font-variant-numeric: tabular-nums; }
+.stat .big { font-size: 30px; font-weight: 600; color: var(--accent); }
+.stat .feat { color: var(--accent); font-size: 14px; font-weight: 500; }
+.stat .other { color: var(--muted); font-size: 15px; font-variant-numeric: tabular-nums; }
+.foot { font-size: 13px; color: var(--muted); }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tabs .group { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 4px 0 10px; }
+.tabs .group:first-child { margin-left: 0; }
+.tab { border-radius: 999px; padding: 6px 14px; font-size: 15px; }
+.tab[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 500; }
+.toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+.lede { max-width: 72ch; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 16px; }
+.grid.wide { grid-template-columns: repeat(auto-fill, minmax(560px, 1fr)); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 12px; align-content: start; }
+.card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.card-head .key { font-size: 14px; color: var(--muted); }
+.record { margin: 0; background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+  font: 13.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+details .record { white-space: pre-wrap; word-break: break-all; }
+.cue { font: 14px/1.4 var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
+.cue .unit { color: var(--muted); }
+.record .blank { background: var(--blank-soft); color: var(--blank); border-radius: 4px; padding: 0 5px; font-weight: 500; }
+/* one grid for all rows of a card, so the label column fits the longest model label */
+.rows { display: grid; grid-template-columns: minmax(64px, max-content) minmax(0, 1fr) auto; grid-auto-rows: minmax(34px, auto);
+  gap: 8px 10px; align-items: center; }
+.row { display: contents; }
+.row .who { font-size: 13px; line-height: 1.3; color: var(--muted); max-width: 16ch; overflow-wrap: anywhere; }
+.row .who.featured { color: var(--accent); font-weight: 500; }
+.answer { font: 14px/1.45 var(--mono); word-break: break-word; }
+.answer.pending { color: var(--muted); font-family: var(--sans); font-style: italic; }
+.answer .raw { color: var(--muted); }
+.answer.clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.chip { font-size: 12px; font-weight: 600; letter-spacing: 0.05em; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+.chip.HIT { color: var(--hit); background: var(--hit-soft); }
+.chip.NEAR { color: var(--near); background: var(--near-soft); }
+.chip.MISS { color: var(--miss); background: var(--miss-soft); }
+.meta { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.band { display: inline-block; padding: 0 5px; margin: 1px 3px 1px 0; border-radius: 4px; }
+.band.ok { background: var(--hit-soft); color: var(--hit); }
+.band.off { background: var(--miss-soft); color: var(--miss); }
+details summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+details pre { margin: 8px 0 0; }
+
+.pair2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pair2 > div { display: grid; gap: 8px; align-content: start; }
+.pair2 .plabel { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+
+.try { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+.inputs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+input { font: 15px var(--mono); padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--code); color: var(--ink); }
+input.band-in { width: 84px; }
+input.name-in { width: 220px; }
+.hint { font-size: 13px; color: var(--muted); }
+.load-msg { font-size: 13px; color: var(--miss); max-width: 40ch; }
+.load-msg:empty { display: none; }
+body.dropping main { outline: 2px dashed var(--accent); outline-offset: -8px; border-radius: 16px; }
+
+@media (max-width: 640px) {
+  main { padding: 20px 16px 48px; }
+  .grid, .grid.wide { grid-template-columns: 1fr; }
+  .pair2 { grid-template-columns: 1fr; }
+  h1 { font-size: 25px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .answer:not(.pending) { animation: fade 180ms ease-out; }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Spectrum to Mineral</h1>
+      <p class="sub">OLMo 2 1B before and after training on spectroscopy records. Every model gets the same prompt: one record with a single blank to fill.</p>
+    </div>
+    <div class="status">
+      <span class="pill" id="status"><span class="dot"></span><span id="status-text">Loading…</span></span>
+      <button id="load" type="button" title="Show the responses in a .jsonl file. You can also drop one onto the page.">Load responses…</button>
+      <input id="load-file" type="file" accept=".jsonl,.ndjson,.json,.txt,application/x-ndjson" hidden>
+      <button id="theme" type="button" aria-label="Toggle color theme">Theme</button>
+      <span class="load-msg" id="load-msg" role="status"></span>
+    </div>
+  </header>
+
+  <section class="stats" id="stats" aria-label="Measured rates"></section>
+
+  <section class="toolbar">
+    <nav class="tabs" id="tabs" role="tablist" aria-label="Probe"></nav>
+    <button class="primary" id="run-all" type="button" hidden>Run all</button>
+  </section>
+
+  <p class="lede muted" id="lede"></p>
+  <section id="view"></section>
+
+  <p class="foot" id="foot"></p>
+</main>
+
+<!-- Canned probes and precomputed responses, inlined by build_page.py. -->
+<script type="application/json" id="probes">@@PROBES@@</script>
+<script type="application/x-ndjson" id="responses">@@RESPONSES@@</script>
+<script>/*@@PROBE_LIB@@*/</script>
+<script>
+const L = window.ProbeLib;
+const TABS = [
+  { group: "Spectrum → mineral" },
+  { id: "bands>name", label: "Raman bands → name", lede: "The four strongest Raman bands of a reference spectrum, strongest first, written digit by digit. The model names the mineral." },
+  { id: "bands+lines>name", label: "Bands + LIBS lines → name", lede: "The same four Raman bands plus the four strongest LIBS emission lines." },
+  { id: "formula>name", label: "Formula → name", lede: "Only the chemical formula. Polymorphs share a formula, so this cue alone cannot always decide." },
+  { group: "Mineral → spectrum" },
+  { id: "name>formula", label: "Name → formula", lede: "The mineral name. The model writes its formula." },
+  { id: "name>bands", label: "Name → Raman bands", lede: "Name, formula and crystal system. The model writes the four strongest Raman bands, strongest first. A hit is two of the three strongest within ±10 cm⁻¹." },
+  { group: "Stories" },
+  { id: "polymorphs", label: "Polymorphs", lede: "Calcite and aragonite are both CaCO₃; anatase and rutile are both TiO₂. The formula cannot tell them apart. The spectrum can." },
+  { id: "try", label: "Try your own", lede: "Type four band positions or a mineral name. The prompt is built in the same format as the probes." },
+];
+const POLYMORPHS = ["Calcite", "Aragonite", "Anatase", "Rutile"];
+const STAT_TILES = [["Raman bands → name", "bands>name"], ["Name → formula", "name>formula"], ["Name → Raman bands", "name>bands"]];
+const VERDICTS = ["HIT", "NEAR", "MISS"];
+
+const params = new URLSearchParams(location.search);
+// Only a page served over http(s) asks for responses.jsonl and the model server.
+// Opened from disk it makes no requests at all: everything it shows is inlined.
+const served = location.protocol === "http:" || location.protocol === "https:";
+
+let doc;                 // canned probes {species, probes}
+let data = null;         // active precomputed responses {meta, models, responses, source}
+let picked = false;      // a file the viewer chose outranks responses.jsonl and the inlined set
+let server = null;       // {device, quant, keys} when api/health answers
+let models = [];         // shown models in display order: {key, label, rates, n_species}
+let featured = "";
+let tab = "bands>name";
+const fromHash = decodeURIComponent(location.hash.slice(1));  // deep link: #polymorphs, #name>bands, ...
+if (TABS.some((t) => t.id === fromHash)) tab = fromHash;
+const results = {};      // probe id -> model key -> {text, status, ms, source}
+const gold = {};
+
+const $ = (s, el = document) => el.querySelector(s);
+const h = (tag, attrs = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) k === "class" ? (el.className = v) : el.setAttribute(k, v);
+  for (const k of kids) el.append(k instanceof Node ? k : document.createTextNode(k));
+  return el;
+};
+
+// ── theme ────────────────────────────────────────────────────────────
+try { const t = localStorage.getItem("spectra-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+$("#theme").onclick = () => {
+  const dark = document.documentElement.dataset.theme
+    ? document.documentElement.dataset.theme === "dark"
+    : matchMedia("(prefers-color-scheme: dark)").matches;
+  const next = dark ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("spectra-theme", next); } catch (e) {}
+};
+
+// ── precomputed responses (JSONL: a meta line, then one response per probe × model) ──
+function parseJsonl(text, source) {
+  let meta = null, n = 0;
+  const responses = {}, seen = [];
+  text.replace(/^﻿/, "").split(/\r?\n/).forEach((line, i) => {
+    if (!line.trim()) return;
+    let o;
+    try { o = JSON.parse(line); } catch (e) { throw new Error(`line ${i + 1} is not JSON`); }
+    if (o && o.type === "meta") { meta ||= o; return; }
+    if (!o || o.type !== "response") return;
+    if (typeof o.model !== "string" || typeof o.probe !== "string") throw new Error(`line ${i + 1}: a response needs "model" and "probe"`);
+    (responses[o.probe] ||= {})[o.model] = { text: String(o.text ?? ""), status: o.status };
+    if (!seen.includes(o.model)) seen.push(o.model);
+    n++;
+  });
+  if (!meta && !n) throw new Error("no meta or response lines");
+  let list = (Array.isArray(meta?.models) ? meta.models : [])
+    .filter((m) => m && typeof m.key === "string" && m.key)
+    .map((m) => ({ key: m.key, label: String(m.label || m.key), rates: m.rates || {}, n_species: m.n_species }));
+  if (!list.length) list = seen.map((k) => ({ key: k, label: k, rates: {} }));  // no meta line: keys as labels
+  return { meta: meta || {}, models: list, responses, n, source };
+}
+
+// Models, labels and order come from the meta line; ?models=k1,k2 picks and orders them.
+function chooseModels() {
+  let list = data ? data.models : server ? [...server.keys].map((k) => ({ key: k, label: k, rates: {} })) : [];
+  const want = [...new Set((params.get("models") || "").split(",").map((s) => s.trim()).filter(Boolean))];
+  const chosen = want.map((k) => list.find((m) => m.key === k)).filter(Boolean);
+  if (chosen.length) list = chosen;
+  models = list;
+  const f = data?.meta?.featured;
+  featured = models.some((m) => m.key === f) ? f : models[0]?.key ?? "";
+}
+
+// Live runs only for models that both the server and the responses know.
+const liveKeys = () => (server ? models.filter((m) => server.keys.has(m.key)).map((m) => m.key) : []);
+const canRun = () => liveKeys().length > 0;
+
+function setData(d) {
+  data = d;
+  chooseModels();
+  for (const id of Object.keys(results)) if (!id.startsWith("custom:")) delete results[id];
+  if (data) {
+    for (const p of doc.probes) {
+      for (const [m, r] of Object.entries(data.responses[p.id] || {})) {
+        const status = VERDICTS.includes(r.status) ? r.status : L.score(p.target, r.text, gold[p.species]);
+        (results[p.id] ||= {})[m] = { text: r.text, status, source: "precomputed" };
+      }
+    }
+  }
+  renderAll();
+}
+
+const withTimeout = (ms) => (typeof AbortSignal !== "undefined" && AbortSignal.timeout ? { signal: AbortSignal.timeout(ms) } : {});
+
+async function fetchServedJsonl() {
+  try {
+    const r = await fetch("responses.jsonl", { cache: "no-store" });
+    if (!r.ok) return null;  // none next to the page (404): use the inlined set
+    return parseJsonl(await r.text(), "responses.jsonl");
+  } catch (e) {
+    console.warn("responses.jsonl:", e.message);
+    return null;
+  }
+}
+
+async function fetchHealth() {
+  try {
+    const r = await fetch("api/health", { cache: "no-store", ...withTimeout(5000) });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const keys = Object.keys(j.models || {});
+    if (!keys.length) return null;
+    return { device: String(j.device || ""), quant: String(Object.values(j.models)[0]?.quant || ""), keys: new Set(keys) };
+  } catch (e) {
+    return null;  // a static file server, or no server at all
+  }
+}
+
+async function loadFile(file) {
+  const msg = $("#load-msg");
+  msg.textContent = "";
+  try {
+    const d = parseJsonl(await file.text(), file.name);
+    picked = true;
+    setData(d);
+  } catch (e) {
+    msg.textContent = `Could not read ${file.name}: ${e.message}`;
+  }
+}
+$("#load").onclick = () => $("#load-file").click();
+$("#load-file").onchange = (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (f) loadFile(f);
+};
+// Drop a .jsonl anywhere on the page.
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+let dragDepth = 0;
+addEventListener("dragenter", (e) => { if (hasFiles(e)) { dragDepth++; document.body.classList.add("dropping"); } });
+addEventListener("dragleave", (e) => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("dropping"); } });
+addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
+addEventListener("drop", (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth = 0;
+  document.body.classList.remove("dropping");
+  const f = e.dataTransfer.files[0];
+  if (f) loadFile(f);
+});
+
+// ── start ────────────────────────────────────────────────────────────
+async function init() {
+  doc = JSON.parse($("#probes").textContent);
+  for (const s of doc.species) gold[s.name] = s;
+  let best = null;
+  const inlined = $("#responses").textContent;
+  if (inlined.trim()) {
+    try { best = parseJsonl(inlined, "inlined"); } catch (e) { console.warn("inlined responses:", e.message); }
+  }
+  if (served) {
+    const [file, health] = await Promise.all([fetchServedJsonl(), fetchHealth()]);
+    server = health;
+    if (file) best = file;
+  }
+  if (picked) { chooseModels(); renderAll(); } else setData(best);
+  if (canRun() && params.has("autorun")) runMany(visibleProbes());
+}
+
+async function generate(model, prompt, maxNew, stop) {
+  const t0 = performance.now();
+  const r = await fetch("api/generate", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model, prompt, max_new: maxNew, stop }) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return { ...j, wall: performance.now() - t0 };
+}
+
+async function runProbe(p) {
+  for (const m of liveKeys()) {
+    (results[p.id] ||= {})[m] = { pending: true };
+    render();
+    try {
+      const g = await generate(m, p.prompt, p.max_new, p.stop);
+      (results[p.id] ||= {})[m] = { text: g.text, status: L.score(p.target, g.text, gold[p.species]), ms: g.ms_total, source: "live" };
+    } catch (e) {
+      (results[p.id] ||= {})[m] = { text: "error: " + e.message, status: "MISS", source: "error" };
+    }
+    render();
+  }
+}
+
+let busy = false;
+async function runMany(probes) {
+  if (busy || !canRun()) return;
+  busy = true;
+  $("#run-all").disabled = true;
+  for (const p of probes) await runProbe(p);
+  busy = false;
+  $("#run-all").disabled = false;
+}
+$("#run-all").onclick = () => runMany(visibleProbes());
+
+function visibleProbes() {
+  if (tab === "polymorphs") return doc.probes.filter((p) => POLYMORPHS.includes(p.species) && (p.pair === "formula>name" || p.pair === "bands>name"));
+  return doc.probes.filter((p) => p.pair === tab);
+}
+
+// ── rendering ────────────────────────────────────────────────────────
+function renderAll() {
+  renderStatus();
+  renderStats();
+  renderTabs();
+  render();
+  renderFoot();
+}
+
+function renderStatus() {
+  const pill = $("#status");
+  const live = canRun();
+  pill.classList.toggle("live", live);
+  pill.classList.toggle("offline", !live);
+  $("#status-text").textContent = live ? `Live · ${server.device} · ${server.quant}`
+    : data ? `Precomputed · ${data.source}` : "No responses loaded";
+  pill.title = live
+    ? `Live runs: ${liveKeys().join(", ")}.` + (data ? ` Cards open on the precomputed responses (${data.source}).` : "")
+    : server ? "The model server answered, but it serves none of these models."
+    : data ? [data.meta.runtime, data.meta.built_at].filter(Boolean).join(" · ") : "";
+}
+
+const pct = (v) => (typeof v === "number" && Number.isFinite(v) ? `${Math.round(v * 100)} %` : "–");
+
+function renderStats() {
+  const sec = $("#stats");
+  const feat = models.find((m) => m.key === featured);
+  const any = models.some((m) => STAT_TILES.some(([, pair]) => typeof m.rates?.[pair] === "number"));
+  sec.hidden = !feat || !any;
+  if (sec.hidden) return sec.replaceChildren();
+  sec.replaceChildren(...STAT_TILES.map(([label, pair]) =>
+    h("div", { class: "stat" },
+      h("span", { class: "label" }, label),
+      h("div", { class: "nums" }, h("span", { class: "big" }, pct(feat.rates?.[pair])), h("span", { class: "feat" }, feat.label)),
+      ...models.filter((m) => m !== feat).map((m) => h("span", { class: "other" }, `${m.label} ${pct(m.rates?.[pair])}`)))));
+}
+
+function renderFoot() {
+  const feat = models.find((m) => m.key === featured);
+  const n = feat?.n_species || Math.max(0, ...models.map((m) => m.n_species || 0));
+  const built = data?.meta?.built_at ? `, ${String(data.meta.built_at).slice(0, 10)}` : "";
+  $("#foot").textContent = `Greedy decoding, the same prompt for every model. A base model has never seen the fill-in-the-middle markers. ` +
+    (n ? `Rates: ${n} trained species, canonical reference values. ` : "") +
+    (data ? `Precomputed responses: ${data.meta.runtime || "recorded generations"}${built}. ` : "") +
+    (canRun() ? `Live runs use candle (${server.quant}).` : "");
+}
+
+function renderTabs() {
+  const nav = $("#tabs");
+  nav.replaceChildren(...TABS.map((t) => t.group
+    ? h("span", { class: "group" }, t.group)
+    : h("button", { class: "tab", role: "tab", type: "button", "aria-selected": String(t.id === tab), "data-id": t.id }, t.label)));
+  nav.querySelectorAll(".tab").forEach((b) => (b.onclick = () => {
+    tab = b.dataset.id;
+    history.replaceState(null, "", "#" + encodeURIComponent(tab));
+    renderTabs();
+    render();
+  }));
+}
+
+// One element per line for reading; the exact prompt (one line per record line) is under "Exact prompt".
+function displayRecord(text) {
+  return text
+    .replace(/(<raman[^>]*>)(?=<top>)/g, "$1\n  ")
+    .replace(/<\/(top|next)><next>/g, "</$1>\n  <next>")
+    .replace(/<\/(top|next)><\/raman>/g, "</$1>\n</raman>")
+    .replace(/<libs><line>/g, "<libs>\n  <line>")
+    .replace(/<\/line><line>/g, "</line>\n  <line>")
+    .replace(/<\/line><\/libs>/g, "</line>\n</libs>");
+}
+
+function cueNode(p) {
+  const g = gold[p.species];
+  if (!g || !p.pair.startsWith("bands")) return null;
+  const el = h("div", { class: "cue" }, "Bands  " + g.bands.join(" · "), h("span", { class: "unit" }, " cm⁻¹"));
+  if (p.pair.includes("lines")) el.append(h("br"), "Lines  " + g.lines.map((x) => x.toFixed(2)).join(" · "), h("span", { class: "unit" }, " nm"));
+  return el;
+}
+
+function recordNode(text) {
+  const pre = h("pre", { class: "record" });
+  const [a, b] = displayRecord(text).split("▢");
+  pre.append(a, h("span", { class: "blank", title: "the blank the model fills" }, "▢"), b ?? "");
+  return pre;
+}
+
+function answerNode(p, r, key) {
+  if (!r) return h("span", { class: "answer pending" }, liveKeys().includes(key) ? "not run" : "no response");
+  if (r.pending) return h("span", { class: "answer pending" }, "thinking…");
+  const el = h("span", { class: "answer" });
+  if (p.target === "bands") {
+    const bands = L.bandList(r.text);
+    if (bands.length) {
+      // one-to-one: each reference band can vouch for one written band
+      const free = [...gold[p.species].bands];
+      for (const b of bands) {
+        const i = free.findIndex((x) => Math.abs(x - b) <= 10);
+        if (i >= 0) free.splice(i, 1);
+        el.append(h("span", { class: "band " + (i >= 0 ? "ok" : "off"), title: i >= 0 ? "within ±10 cm⁻¹ of a reference band" : "no reference band within ±10 cm⁻¹" }, String(b)));
+      }
+      return el;
+    }
+  }
+  const a = L.extract(r.text, p.target);
+  el.classList.add("clamp");
+  el.title = r.text;
+  el.append(a || h("span", { class: "raw" }, JSON.stringify(r.text.slice(0, 80))));
+  return el;
+}
+
+function rowsNode(p, only) {
+  const res = results[p.id] || {};
+  const shown = only ? models.filter((m) => only.includes(m.key)) : models;
+  return h("div", { class: "rows" }, ...shown.map(({ key, label }) => {
+    const r = res[key];
+    const meta = r && !r.pending ? (r.ms ? `${(r.ms / 1000).toFixed(1)} s` : r.source) : "";
+    return h("div", { class: "row" },
+      h("span", { class: "who" + (key === featured ? " featured" : "") }, label),
+      answerNode(p, r, key),
+      r && !r.pending && r.status ? h("span", { class: "chip " + r.status, title: meta }, r.status) : h("span", { class: "meta" }, ""));
+  }));
+}
+
+function keyText(p) {
+  const g = gold[p.species];
+  if (p.target === "name") return "";
+  if (p.target === "formula") return `key ${g.formula}`;
+  return `key ${g.bands.join(", ")} cm⁻¹`;
+}
+
+function probeCard(p, { title }) {
+  const done = results[p.id] && Object.values(results[p.id]).some((r) => !r.pending);
+  const card = h("article", { class: "card" },
+    h("div", { class: "card-head" },
+      h("h3", {}, title ?? (p.target === "name" && !done ? "Which mineral?" : p.species)),
+      h("span", { class: "key mono" }, done ? keyText(p) : "")),
+    ...[cueNode(p)].filter(Boolean),
+    recordNode(p.record),
+    rowsNode(p));
+  const actions = h("div", { class: "inputs" });
+  if (canRun()) {
+    const b = h("button", { type: "button" }, "Run");
+    b.onclick = () => runMany([p]);
+    actions.append(b);
+  }
+  const d = h("details", {}, h("summary", {}, "Exact prompt"), h("pre", { class: "record" }, p.prompt));
+  actions.append(d);
+  card.append(actions);
+  return card;
+}
+
+function render() {
+  const t = TABS.find((x) => x.id === tab);
+  $("#lede").textContent = t.lede;
+  $("#run-all").hidden = !canRun() || tab === "try";
+  const view = $("#view");
+  if (tab === "try") return renderTry(view);
+  if (tab === "polymorphs") {
+    view.replaceChildren(h("div", { class: "grid wide" }, ...POLYMORPHS.map((sp) => {
+      const f = doc.probes.find((p) => p.species === sp && p.pair === "formula>name");
+      const b = doc.probes.find((p) => p.species === sp && p.pair === "bands>name");
+      return h("article", { class: "card" },
+        h("div", { class: "card-head" }, h("h3", {}, sp), h("span", { class: "key mono" }, gold[sp].formula)),
+        h("div", { class: "pair2" },
+          h("div", {}, h("span", { class: "plabel" }, "From the formula"), recordNode(f.record), rowsNode(f)),
+          h("div", {}, h("span", { class: "plabel" }, "From the spectrum"), cueNode(b), recordNode(b.record), rowsNode(b))));
+    })));
+    return;
+  }
+  view.replaceChildren(h("div", { class: "grid" }, ...visibleProbes().map((p) => probeCard(p, {}))));
+}
+
+// ── try your own ─────────────────────────────────────────────────────
+const custom = { bands: { probe: null }, name: { probe: null } };
+function renderTry(view) {
+  if (!canRun()) {
+    view.replaceChildren(h("p", { class: "muted" }, server
+      ? "The model server is running, but it serves none of the models shown here."
+      : "Needs the model server: start spectra-demo serve and open the page it serves (http://127.0.0.1:8080/). The other tabs show precomputed responses."));
+    return;
+  }
+  const keys = liveKeys();
+  const ask = keys.length === 1 ? "Ask the model" : keys.length === 2 ? "Ask both models" : "Ask every model";
+  const bandsCard = h("article", { class: "card" }, h("h3", {}, "Bands → name"),
+    h("p", { class: "hint" }, "Four Raman band positions in cm⁻¹, strongest first. Try 1086 282 155 1191 (calcite) or 1085 152 205 702 (aragonite)."));
+  const ins = [0, 1, 2, 3].map((i) => h("input", { class: "band-in", inputmode: "numeric", "aria-label": `Band ${i + 1}`, value: custom.bands.values?.[i] ?? "" }));
+  const go1 = h("button", { class: "primary", type: "button" }, ask);
+  bandsCard.append(h("div", { class: "inputs" }, ...ins, go1));
+  const out1 = h("div");
+  bandsCard.append(out1);
+
+  const nameCard = h("article", { class: "card" }, h("h3", {}, "Name → formula"),
+    h("p", { class: "hint" }, "A mineral name as mindat spells it, e.g. Malachite, Beryl or Scheelite."));
+  const nin = h("input", { class: "name-in", "aria-label": "Mineral name", value: custom.name.value ?? "" });
+  const go2 = h("button", { class: "primary", type: "button" }, ask);
+  nameCard.append(h("div", { class: "inputs" }, nin, go2));
+  const out2 = h("div");
+  nameCard.append(out2);
+
+  const show = (slot, out) => {
+    const p = custom[slot].probe;
+    if (!p) return;
+    out.replaceChildren(recordNode(p.record), rowsNode(p, liveKeys()));
+  };
+  go1.onclick = async () => {
+    const vals = ins.map((x) => parseInt(x.value, 10)).filter((v) => Number.isFinite(v) && v > 0);
+    custom.bands.values = ins.map((x) => x.value);
+    if (vals.length !== 4) { out1.replaceChildren(h("p", { class: "hint" }, "Enter four whole numbers.")); return; }
+    const prompt = L.bandsToName(vals);
+    const inner = vals.map((b, i) => (i ? `<next>${L.digits(b)}</next>` : `<top>${L.digits(b)}</top>`)).join("");
+    const p = { id: "custom:bands:" + vals.join(","), species: "", target: "name", pair: "bands>name", prompt, max_new: 24, stop: ['"', "\n"],
+      record: `<mineral species="▢">\n<raman resolution_cm1="1">${inner}</raman>\n</mineral>` };
+    custom.bands.probe = p;
+    await runCustom(p, () => show("bands", out1));
+  };
+  go2.onclick = async () => {
+    const name = nin.value.trim();
+    custom.name.value = name;
+    if (!name) return;
+    const p = { id: "custom:name:" + name, species: "", target: "formula", pair: "name>formula", prompt: L.nameToFormula(name), max_new: 24, stop: ['"', "\n"],
+      record: `<mineral species="${name}" formula="▢">\n</mineral>` };
+    custom.name.probe = p;
+    await runCustom(p, () => show("name", out2));
+  };
+  show("bands", out1);
+  show("name", out2);
+  view.replaceChildren(h("div", { class: "try" }, bandsCard, nameCard));
+}
+
+async function runCustom(p, redraw) {
+  for (const m of liveKeys()) {
+    (results[p.id] ||= {})[m] = { pending: true };
+    redraw();
+    try {
+      const g = await generate(m, p.prompt, p.max_new, p.stop);
+      results[p.id][m] = { text: g.text, ms: g.ms_total, source: "live" };  // no key, so no verdict chip
+    } catch (e) {
+      results[p.id][m] = { text: "error: " + e.message, source: "error" };
+    }
+    redraw();
+  }
+}
+
+init().catch((e) => { $("#status-text").textContent = "Could not start: " + e.message; });
+</script>
+</body>
+</html>

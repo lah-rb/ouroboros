@@ -1,13 +1,16 @@
 //! spectra-demo: OLMo 2 1B base vs the v3l spectra fine-tune, quantized, on candle.
 //!
 //!   spectra-demo quantize --src <hf checkpoint dir> --out <file.gguf> [--dtype q6k|q8_0|f16|f32]
-//!   spectra-demo serve --model base=<gguf> --model v3l=<gguf> [--port 8080] [--static static]
+//!   spectra-demo serve --model base=<gguf> --model v3l=<gguf> [--port 8080] [--static <dir>]
 //!                      [--device auto|cpu|metal|cuda] [--host 127.0.0.1]
 //!   spectra-demo run --model <gguf> --probes <json> --out <json> [--use-stops]
 //!   spectra-demo check-tokens --model <gguf> --probes <json>
 //!
 //! A quantized file is self-contained: the checkpoint's config.json and tokenizer.json travel
-//! as GGUF metadata, so the laptop needs only the two .gguf files and the static/ folder.
+//! as GGUF metadata, so the laptop needs only the .gguf files and the static/ folder (one
+//! self-contained index.html built by build_page.py, plus an optional responses.jsonl that the
+//! page prefers over its inlined responses). Without --static, serve looks for static/ in the
+//! current directory, then beside the executable, then two folders above it (target/release/).
 //! Decoding is greedy, as the probes ran; generation stops at <|endoftext|>, at `max_new`,
 //! or (serve) at the first stop string.
 
@@ -281,6 +284,7 @@ fn default_max_new() -> usize {
 fn content_type(path: &Path) -> &'static str {
     match path.extension().and_then(|x| x.to_str()) {
         Some("html") => "text/html; charset=utf-8",
+        Some("jsonl") | Some("ndjson") => "application/x-ndjson; charset=utf-8",
         Some("json") => "application/json",
         Some("js") => "text/javascript",
         Some("css") => "text/css",
@@ -300,9 +304,39 @@ fn respond(req: tiny_http::Request, code: u16, ctype: &str, body: Vec<u8>) {
     let _ = req.respond(r);
 }
 
+/// The folder the page is served from: `--static` if given, else `static` in the current
+/// directory, else `static` next to the executable, else `../../static` from the executable's
+/// folder (cargo's `target/release/` layout). Path/PathBuf only, so Windows paths work as-is.
+fn static_dir(a: &Args) -> (PathBuf, String) {
+    if let Some(s) = a.one("static") {
+        return (PathBuf::from(s), "from --static".into());
+    }
+    let cwd = PathBuf::from("static");
+    if cwd.is_dir() {
+        return (cwd, "under the current directory".into());
+    }
+    if let Some(exe_dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
+        let beside = exe_dir.join("static");
+        if beside.is_dir() {
+            return (beside, "next to the executable".into());
+        }
+        if let Some(root) = exe_dir.parent().and_then(Path::parent) {
+            let cargo = root.join("static");
+            if cargo.is_dir() {
+                return (cargo, "two folders above the executable, the cargo target/release layout".into());
+            }
+        }
+    }
+    (cwd, "NOT FOUND under the current directory or beside the executable; pass --static <dir>".into())
+}
+
 fn serve(a: &Args) -> Result<()> {
     let dev = device(a.one("device").unwrap_or("auto"))?;
-    let static_dir = PathBuf::from(a.one("static").unwrap_or("static"));
+    let (static_dir, why) = static_dir(a);
+    println!("static files: {} [{why}]", static_dir.display());
+    if !static_dir.join("index.html").is_file() {
+        println!("warning: no index.html in {}; build it with build_page.py", static_dir.display());
+    }
     let mut models: BTreeMap<String, Loaded> = BTreeMap::new();
     for spec in a.kv.get("model").ok_or_else(|| anyhow!("give at least one --model key=file.gguf"))? {
         let (k, p) = spec.split_once('=').ok_or_else(|| anyhow!("--model wants key=file.gguf, got {spec}"))?;

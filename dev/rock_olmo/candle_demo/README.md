@@ -1,38 +1,154 @@
 # spectra-demo
 
-A live demo that runs OLMo 2 1B base and the v3l fine-tune side by side on canned probes, both quantized, on candle. The prompts are byte-identical to the §22l probes: FIM-wrapped stripped records with digit-spaced bands.
+A page that shows OLMo 2 1B models side by side on canned spectroscopy probes: Raman bands → mineral name, name → formula, name → Raman bands, polymorphs. The prompts are byte-identical to the §22l probes: FIM-wrapped stripped records with digit-spaced bands.
 
-**Model name.** `v3l` is the registry checkpoint `p22l-c6-xml1-s2` (`dev/rock_olmo/MODELS.md`): §22l, corpus c6, the first XML-recipe attempt, stage 2. The demo keeps `v3l` as its model key and on-screen label, because both are built into the binary and the recorded probes. The GGUF files exist under both names; the registry names are symlinks to the originals.
+The page is one self-contained HTML file. The probes, the precomputed model responses and the fonts are inside it. Live inference with the candle server is optional.
 
-## On the laptop
+## Open the page (no install)
 
-You need two model files and this folder (without `target*/`):
+Open **`spectra-demo.html`** in Chrome, Edge or Firefox, on Windows, macOS or Linux. You can double-click it or drag it onto a browser window.
 
-- `~/models/spectra-demo/olmo2-1b-p22l-c6-xml1-s2-q8_0.gguf` (1.6 GB; also `olmo2-1b-v3l-q8_0.gguf`)
+- It works offline. Opened from disk, it makes no network requests.
+- The status pill says **Precomputed · inlined**: the responses built into the file.
+- **Load responses…** shows the responses from another `.jsonl` file, for example one generated after the page was built. You can also drop the file onto the page. The pill then names the file.
+- Models, labels, order and the highlighted model come from the responses file.
+- `?models=k1,k2` picks and orders the models shown; unknown keys are ignored. Example: `spectra-demo.html?models=base,p23s2#polymorphs`. To add a query on Windows, paste a `file:///C:/Users/<you>/Downloads/spectra-demo.html?models=base,p23s2` URL into the address bar.
+- Deep links open a view directly: `#polymorphs`, `#name>bands`, `#formula>name`, `#try`.
+- **Try your own** needs live mode. Opened from disk, the page says so.
+
+## Live mode (optional)
+
+Live mode runs the models on the spot through the candle server. You need this folder (without `target*/`) and one quantized `.gguf` per model:
+
+- `~/models/spectra-demo/olmo2-1b-v3l-q8_0.gguf` (1.6 GB; registry name `olmo2-1b-p22l-c6-xml1-s2-q8_0.gguf`, a symlink)
 - `~/models/spectra-demo/olmo2-1b-base-q8_0.gguf` (1.6 GB)
 
-Each `.gguf` carries its own config and tokenizer. Build and serve:
+Each `.gguf` carries its own config and tokenizer. **Use the same `--model` keys as the responses file.** The page runs live only the models that both the server and the responses file know. The inlined responses use `v3l` and `base`.
+
+### Windows (PowerShell)
+
+Install Rust once from <https://rustup.rs> (the default MSVC toolchain; the installer offers the Visual Studio C++ build tools). Then, in this folder:
+
+```powershell
+cargo build --release
+.\target\release\spectra-demo.exe serve `
+    --model "v3l=$env:USERPROFILE\models\spectra-demo\olmo2-1b-v3l-q8_0.gguf" `
+    --model "base=$env:USERPROFILE\models\spectra-demo\olmo2-1b-base-q8_0.gguf"
+# open http://127.0.0.1:8080/
+```
+
+- Copy the real `olmo2-1b-v3l-q8_0.gguf`, not the `p22l-…` name: that one is a symlink and does not survive a zip or a USB stick.
+- NVIDIA GPU: `cargo build --release --features cuda`. This needs the CUDA Toolkit (`nvcc` on `PATH`) besides the MSVC build tools. Without it, the CPU build is fine: about 2 s per probe.
+- Quote each `--model` value as above, so PowerShell passes `key=path` as one argument.
+
+### macOS and Linux
 
 ```sh
 cargo build --release                    # CPU. Apple Silicon: --features metal. NVIDIA: --features cuda
 ./target/release/spectra-demo serve \
-    --model v3l=/path/to/olmo2-1b-p22l-c6-xml1-s2-q8_0.gguf \
-    --model base=/path/to/olmo2-1b-base-q8_0.gguf
+    --model v3l=$HOME/models/spectra-demo/olmo2-1b-v3l-q8_0.gguf \
+    --model base=$HOME/models/spectra-demo/olmo2-1b-base-q8_0.gguf
 # open http://127.0.0.1:8080/
 ```
+
+### How the server behaves
 
 - `rust-toolchain.toml` pins Rust 1.90; rustup fetches it on the first build.
 - The server picks the device itself (CUDA, then Metal, then CPU). `--device cpu` overrides.
 - RAM is about 2.5 GB per model on CPU.
+- It serves the page from `static/`. Without `--static <dir>`, it looks for `static` in the current folder, then next to the executable, then two folders above it (`target/release/`). It prints which folder it used.
+- It listens on 127.0.0.1 only. `--host 0.0.0.0` shares it on the network; Windows then asks for a firewall exception.
+- In live mode the pill says **Live · cuda · Q8_0** (device and quantization). Cards still open on the precomputed responses. **Run** and **Run all** replace them with live output; `?autorun` runs every visible card on load.
+- A `responses.jsonl` placed in the served folder, next to `index.html`, replaces the inlined responses without a rebuild. A missing file is skipped.
 
-Deep links open a view directly:
+## Responses file (JSONL)
 
-- `#polymorphs`
-- `#name>bands`
-- `#formula>name`
-- adding `?autorun` before the hash runs every card on load
+One JSON object per line. Line 1 is the meta line:
 
-Without the server (for example `python3 -m http.server` inside `static/`), the page shows the recorded Q8_0 outputs.
+```json
+{"type":"meta","built_at":"2026-10-19T21:00:00","runtime":"HF transformers, bf16, greedy","featured":"p23s2",
+ "models":[{"key":"base","label":"OLMo 2 1B base","source":"base","rates":{"bands>name":0.0,"name>formula":0.0,"name>bands":0.0},"n_species":60},
+           {"key":"p23s2","label":"p23 stage 2","source":"<path or registry name>","rates":{"bands>name":0.9,"name>formula":0.8,"name>bands":0.92},"n_species":60}]}
+```
+
+The meta line is shown wrapped here; in the file it is one line.
+
+- The order of `models` is the display order.
+- `featured` gets the accent colour and the large number in the rate tiles.
+- `rates` are fractions (0–1) of HITs over the validation set. `n_species` labels the footnote ("60 trained species").
+- precompute.py also writes `path`, `counts` (`[hits, n]` per pair) and the run settings. The page ignores extra fields.
+
+Then one line per canned probe and model:
+
+```json
+{"type":"response","model":"p23s2","probe":"Calcite:bands>name","text":"Calcite","answer":"Calcite","status":"HIT"}
+```
+
+`text` is the raw generation, `answer` the extracted fill, `status` is `HIT`, `NEAR` or `MISS` (build_probes.judge). Probe ids are `<species>:<pair>` from `probes.json`.
+
+Where the page gets its responses, first match wins:
+
+1. a file chosen with **Load responses…** or dropped onto the page;
+2. `responses.jsonl` next to the page, when it is served over http(s);
+3. the copy inlined at build time.
+
+## Rebuilding
+
+```sh
+cd dev/rock_olmo
+# 1. Responses: every canned and validation probe, per model (GPU, HF transformers, bf16, greedy).
+#    --model is KEY=LABEL=PATH; PATH is a checkpoint dir or a registry name. The order is the display order.
+./.venv/bin/python candle_demo/precompute.py \
+    --model "base=OLMo 2 1B base=base" \
+    --model "p23s1=p23 stage 1=p23-c7-xml2-s1-e164" \
+    --model "p23s2=p23 stage 2=<stage-2 checkpoint dir or registry name>" \
+    --featured p23s2
+#    -> candle_demo/responses.jsonl (canned) + responses.validation.jsonl (the generations behind the rates)
+# 2. The page: static/index.html (served) and spectra-demo.html (to share).
+python3 candle_demo/build_page.py
+# 3. The page's prompt builders and scorers vs the Python probes.
+node candle_demo/test_probe_lib.js
+```
+
+- `build_page.py` needs only the Python standard library. On Windows it runs as `py candle_demo\build_page.py`.
+- The fonts are downloaded once into `page/fonts/` (IBM Plex Sans and Mono, latin subset), so later builds are offline. Without them, the page uses the system fonts. `--no-fonts` skips them.
+- `build_page.py` fails if the page would load anything over the network.
+- `precompute.py --limit 2 --device cpu --model "base=OLMo 2 1B base=base"` is a quick check on CPU (float32). With `--limit`, it writes `responses.debug.jsonl`.
+- Without precomputed responses, `make_bootstrap_jsonl.py` converts the bf16 references stored in `probes.json` (`--recorded`: the Q8_0 candle recordings) into a `responses.jsonl` for `v3l` and `base`. It does not overwrite a file that precompute.py wrote.
+
+The other pieces:
+
+```sh
+cd dev/rock_olmo
+./.venv/bin/python candle_demo/build_probes.py            # probes.json + validation.json, bf16 references (GPU)
+cd candle_demo
+./target/release/spectra-demo quantize --src ~/models/rock-olmo/p22l-c6-xml1-s2 \
+    --out ~/models/spectra-demo/olmo2-1b-v3l-q8_0.gguf --dtype q8_0
+./target/release/spectra-demo check-tokens --model ~/models/spectra-demo/olmo2-1b-v3l-q8_0.gguf --probes probes.json
+./target/release/spectra-demo run --model ~/models/spectra-demo/olmo2-1b-v3l-q8_0.gguf \
+    --probes validation.json --out /tmp/v.json
+cd .. && ./.venv/bin/python candle_demo/check_quant.py --probes candle_demo/validation.json --run /tmp/v.json --model v3l
+# --probes candle_demo/probes.json ... --record stores a run in probes.json (make_bootstrap_jsonl.py --recorded reads it)
+```
+
+## Files
+
+| path | what |
+|---|---|
+| `spectra-demo.html` | the built page to share (same as `static/index.html`) |
+| `static/index.html` | the built page the server serves |
+| `page/template.html`, `page/probe_lib.js` | the page source |
+| `page/fonts/` | cached IBM Plex woff2 files and their manifest |
+| `probes.json` | the 50 canned probes (10 species × 5 pairs), with stored references |
+| `validation.json` | the 180 rate probes (60 species × 3 pairs) |
+| `responses.jsonl` | the precomputed responses the page inlines |
+| `build_page.py`, `precompute.py`, `make_bootstrap_jsonl.py` | build the page and its responses |
+| `build_probes.py`, `check_quant.py`, `test_probe_lib.js` | build and check the probes |
+| `src/` | the candle server: `quantize`, `serve`, `run`, `check-tokens` |
+
+## Model names
+
+`v3l` is the registry checkpoint `p22l-c6-xml1-s2` (`dev/rock_olmo/MODELS.md`): §22l, corpus c6, the first XML-recipe attempt, stage 2. The inlined responses and the existing GGUF files use `v3l` as the key. The GGUF files exist under both names; the registry names are symlinks to the originals.
 
 ## Speed (per probe, v3l)
 
@@ -59,19 +175,3 @@ Measured on the §22l T group: 60 trained species, PSM, the demo's three pairs, 
 - Q6_K loses 6–7 points on the forward numeric recall.
 - On the canned set, Q8_0 and Q6_K give the same verdicts as bf16.
 - The Q6_K files (1.2 GB each) are in `~/models/spectra-demo/` if RAM is tight.
-
-## Rebuilding the pieces
-
-```sh
-cd dev/rock_olmo
-./.venv/bin/python candle_demo/build_probes.py            # static/probes.json + validation.json, bf16 references (GPU)
-cd candle_demo
-./target/release/spectra-demo quantize --src ~/models/rock-olmo/p22l-c6-xml1-s2 \
-    --out ~/models/spectra-demo/olmo2-1b-v3l-q8_0.gguf --dtype q8_0
-./target/release/spectra-demo check-tokens --model ~/models/spectra-demo/olmo2-1b-v3l-q8_0.gguf --probes static/probes.json
-./target/release/spectra-demo run --model ~/models/spectra-demo/olmo2-1b-v3l-q8_0.gguf \
-    --probes validation.json --out /tmp/v.json
-cd .. && ./.venv/bin/python candle_demo/check_quant.py --probes candle_demo/validation.json --run /tmp/v.json --model v3l
-# --probes static/probes.json ... --record stores a run as the page's recorded fallback
-node candle_demo/test_probe_lib.js                         # the page's prompt builders and scorers vs Python
-```

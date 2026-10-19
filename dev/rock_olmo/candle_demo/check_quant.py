@@ -7,7 +7,7 @@
 Per pair: HITs for bf16 and for the quantized run (the probes' own rules, build_probes.judge),
 how many verdicts agree, and how many generations are identical text.
 With --record, the run's generations are stored in the probes file as `recorded[<model>]`
-(the page shows them when no server is reachable).
+(make_bootstrap_jsonl.py --recorded turns them into a responses JSONL for the page).
 """
 
 from __future__ import annotations

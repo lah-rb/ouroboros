@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """Canned probes for the candle demo (rock venv).
 
-Writes static/probes.json: a fixed set of forward and backward probes on well-known trained
-species, byte-identical to the §22l probe prompts (corpus_xml.stripped_record /
-render_record + fim_wrap, PSM), with the token ids the probes feed and the bf16 reference
-generations of both models (probe_chains.generate: HF transformers, greedy).
+Writes probes.json (the canned probe source that build_page.py inlines into the page): a
+fixed set of forward and backward probes on well-known trained species, byte-identical to
+the §22l probe prompts (corpus_xml.stripped_record / render_record + fim_wrap, PSM), with
+the token ids the probes feed and the bf16 reference generations of both models
+(probe_chains.generate: HF transformers, greedy).
 
 Also writes validation.json: the §22l T group (60 seeded species) on the three demo
 pairs, with v3l's bf16 generations, so the quantized candle build can be checked
 against the published numbers on identical prompts (`spectra-demo run`).
+
+Importing this module has no side effects beyond the imports (precompute.py and
+check_quant.py import `judge` and `PAIRS` from it).
 
   cd dev/rock_olmo && ./.venv/bin/python candle_demo/build_probes.py
 """
@@ -130,7 +134,7 @@ def main() -> int:
         for r in rows:
             r.pop("gold_rec")
         doc = {"meta": meta, "species": species, "probes": rows} if path == "probes.json" else {"meta": meta, "probes": rows}
-        json.dump(doc, open(os.path.join(HERE, "static" if path == "probes.json" else "", path), "w"), ensure_ascii=False, indent=1)
+        json.dump(doc, open(os.path.join(HERE, path), "w"), ensure_ascii=False, indent=1)
     for rows, name in ((probes, "canned"), (val, "validation T-60")):
         for m in MODELS:
             st = [r["reference"][m]["status"] for r in rows if m in r["reference"]]
