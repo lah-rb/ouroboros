@@ -3801,3 +3801,20 @@ The domain sets kept improving at the same time.
 - `pool_order.py --fim-per-step 1.23 --from-step 0`: an explicit target, because a fresh run has no window to measure.
 - `train_full.py --pool-order FILE`: accepts a pre-built override on a fresh run. It refuses one found in the run dir today, rightly, as a stale leftover.
 - `--stop-at-step 1000`: or the arm is stopped by hand after its checkpoint.
+
+**Epoch 1 done (2026-10-18 ~23:40, step ~4,738).** `epoch1-checkpoint-4800` is hard-linked by the keeper. At the step-4800 eval, against step 0:
+
+| set | p23 at e1 | log-fit projection from step 2700 | p22c at its e1 (step 2000-2100) |
+|---|---|---|---|
+| replay | 2.181 (+0.004) | 2.176 | 2.221-2.234 (+0.044 to +0.057) |
+| fim | 2.281 (+0.033) | 2.277 | 2.324-2.333 (+0.076 to +0.085) |
+| paper_markdown | 1.306 (−0.370) | 1.305 | −0.36 to −0.38 |
+| reference | 0.512 (−1.472) | 0.514 | −1.53 to −1.54 |
+| webmineral | 0.495 | 0.498 | 0.424-0.438 |
+
+- The log-fit projection made at step 2700 held to within ±0.005. The linear one overshot the domain gains.
+- No epoch-boundary step in the replay yet: 2.1807 at step 4700, 2.1812 at 4800, against p22c's +0.015-0.025.
+- In bits per byte at step 4300:
+  - paper_markdown went from 0.683 to 0.534, against 0.70 for general text. At step 0 the papers were exactly as hard as general text.
+  - reference went from 1.16 to 0.31.
+  - replay rose +0.001 and fim +0.010.
