@@ -60,6 +60,7 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 | `p22k-c6-xml1-s2` | `v3_stage2k` | `p22c-c6-xml1-s1` | 2026-09-25 | 45.9M | real-like variation from s1: nothing learned, collapsed to a fixed guess |
 | `p22l-c6-xml1-s2` | `v3_stage2l`, `v3l`, `v3_s2l_final`, `demo olmo2-1b-v3l-*.gguf` | `p22j-c6-xml1-s2` | 2026-09-25 | 20.1M | best identifier: bands -> name 0.89 exact / 0.23 real (70 % of the matcher); most forgetful (GENERAL -5.3, MMLU -3.4) |
 | `p23-c7-xml2-s1` |  | `p22a-c6-xml1-s0a` | 2026-10-18 |  | running |
+| `p23-c7-xml2-s1-e164` |  | `p22a-c6-xml1-s0a` | 2026-10-19 |  | kept mid-run (operator 10-19): best-across-the-board of steps 7400-7700 -- paper 1.292, reference 0.452, webmineral 0.464, replay 2.189, fim 2.294 (fp32 weights; resumable) |
 
 ## Lineage
 
@@ -85,6 +86,7 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
           - `p22l-c6-xml1-s2`
         - `p22k-c6-xml1-s2`
       - `p23-c7-xml2-s1`
+      - `p23-c7-xml2-s1-e164`
 - **base-sentinels**
   - `p22b-c6-xml1-s0`
 

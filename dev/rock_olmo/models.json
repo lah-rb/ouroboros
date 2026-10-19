@@ -356,6 +356,15 @@
       "run_dir": "~/models/rock-olmo/p23-c7-xml2-s1",
       "result": "running",
       "fp32": "~/models/rock-olmo/p23-c7-xml2-s1/final_fp32"
+    },
+    {
+      "name": "p23-c7-xml2-s1-e164",
+      "date": "2026-10-19",
+      "parent": "p22a-c6-xml1-s0a",
+      "path": "~/models/rock-olmo/p23-c7-xml2-s1/keep-checkpoint-7700",
+      "run_dir": "~/models/rock-olmo/p23-c7-xml2-s1",
+      "result": "kept mid-run (operator 10-19): best-across-the-board of steps 7400-7700 -- paper 1.292, reference 0.452, webmineral 0.464, replay 2.189, fim 2.294 (fp32 weights; resumable)",
+      "fp32": "~/models/rock-olmo/p23-c7-xml2-s1/keep-checkpoint-7700"
     }
   ],
   "groups": [

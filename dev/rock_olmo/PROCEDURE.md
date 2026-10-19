@@ -3859,3 +3859,8 @@ Within a source the drift is nearly flat across positions. For example, val-repl
 Shuffling the second epoch or re-drawing more science-filtered replay would not reach it.
 
 **Operator ruling (2026-10-19): expected, and accepted.** "The model's duty is shifting from general to science oracle." The drift on non-science wiki and web is the intended trade of the science-biased replay (09-07 ruling, which stands). The proposal above is **not adopted**: no unfiltered replay slice and no new general val set. P2 is read as written, with the fim − plain decomposition beside it.
+
+**Kept mid-run (operator, 2026-10-19 ~12:30): `checkpoint-7700` → `keep-checkpoint-7700`** (hard-linked out of the rotation; registry `p23-c7-xml2-s1-e164`, domain epoch 1.64).
+- **Why:** the domain losses were flattening while replay and fim kept slipping, so the end point may not be the best point.
+- **Candidates:** of the checkpoints on disk (7400-7700), 7700 is best or tied on every domain set: paper 1.292, reference 0.452, webmineral 0.464, hom 1.181, mindat 1.853. It is level on fim (2.294) and plain (2.281), and 0.001 above step 7600 on replay (2.189), which is within eval noise.
+- **What the readouts use:** P1-P4 are read on the final checkpoint as pre-registered, with this one benched beside it.
