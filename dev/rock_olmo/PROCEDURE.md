@@ -3818,3 +3818,42 @@ The domain sets kept improving at the same time.
   - paper_markdown went from 0.683 to 0.534, against 0.70 for general text. At step 0 the papers were exactly as hard as general text.
   - reference went from 1.16 to 0.31.
   - replay rose +0.001 and fim +0.010.
+
+**Where the general-text drift lives (2026-10-19 diagnostic; p22a against p23 `checkpoint-6500`, CPU).**
+
+The question came from the operator: would shuffling the second epoch or a fresh dolmino draw fight the val-plain and val-fim creep? Both are already in place:
+- the domain blocks are re-permuted each epoch;
+- the replay pool is fresh and never wraps (103k blocks, ~57k drawn).
+
+So I split the loss by the token's position in its document and by source. The split reproduces each set's trainer loss: 2.1773 against the trainer's 2.1768.
+
+By position, pooled over sources:
+
+| set | 0-128 | 128-512 | 512-2k | 2k+ | whole |
+|---|---|---|---|---|---|
+| val-replay | +1.33 % | +0.97 % | +0.45 % | −0.36 % | +0.32 % |
+| val-plain | +3.43 % | +2.01 % | +1.18 % | (1.9k tokens) | +1.73 % |
+
+By source, the gradient turns out to be a **mix effect**. The openings are mostly short wiki and web pages; the 2k+ tokens are mostly long pes2o papers:
+
+| source | val-replay | val-plain |
+|---|---|---|
+| pes2o (science papers) | **−0.42 %** | +0.44 % |
+| dclm (web) | +1.68 % | +2.49 % |
+| wiki | +1.08 % | **+5.04 %** |
+
+Within a source the drift is nearly flat across positions. For example, val-replay's dclm reads +2.5 / +1.5 / +1.4 / +2.2 %.
+
+**The reason is the science filter.**
+- `replay.py` keeps wiki and dclm documents only when they read as science (≥ 3 science terms in the head). That is the operator's SCIENCE-BIASED ruling of 2026-09-07, and it shapes both the v4 replay (whose val docs are `val-replay`) and p23's pool (pes2o 80 %, plus science-filtered wiki and dclm).
+- `val-plain` and `val-fim` come from stage 0's `fim_transform`, which filters nothing: ordinary encyclopaedia and web text.
+- So the replay rehearses science-flavoured general text and holds it, and the cost lands on non-science general text. That is also where the forgetting bench has always lost most (LAMBADA, narrative fiction: −12.0 for p22c).
+- Two consequences:
+  - `val-replay`, science-filtered by construction, **under-reports** general forgetting.
+  - The val-fim creep that puts P2 at its bar is mostly this non-science drift. The FIM skill itself, fim − plain, is flat: +0.010 at step 0, +0.012-0.014 throughout.
+
+**Proposal for the next pile (operator's call: it revisits the 09-07 ruling).**
+1. Give a slice of the replay to UNFILTERED wiki and dclm: for example 15-20 % of replay, drawn without `science_like`.
+2. Add an unfiltered general val set from fresh shards (whole documents, not clipped) beside `val-replay`, so the guard can watch the text the bench actually loses.
+
+Shuffling the second epoch or re-drawing more science-filtered replay would not reach it.
