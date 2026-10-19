@@ -3857,3 +3857,5 @@ Within a source the drift is nearly flat across positions. For example, val-repl
 2. Add an unfiltered general val set from fresh shards (whole documents, not clipped) beside `val-replay`, so the guard can watch the text the bench actually loses.
 
 Shuffling the second epoch or re-drawing more science-filtered replay would not reach it.
+
+**Operator ruling (2026-10-19): expected, and accepted.** "The model's duty is shifting from general to science oracle." The drift on non-science wiki and web is the intended trade of the science-biased replay (09-07 ruling, which stands). The proposal above is **not adopted**: no unfiltered replay slice and no new general val set. P2 is read as written, with the fim − plain decomposition beside it.
