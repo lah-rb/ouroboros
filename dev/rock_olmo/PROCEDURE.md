@@ -3864,3 +3864,31 @@ Shuffling the second epoch or re-drawing more science-filtered replay would not 
 - **Why:** the domain losses were flattening while replay and fim kept slipping, so the end point may not be the best point.
 - **Candidates:** of the checkpoints on disk (7400-7700), 7700 is best or tied on every domain set: paper 1.292, reference 0.452, webmineral 0.464, hom 1.181, mindat 1.853. It is level on fim (2.294) and plain (2.281), and 0.001 above step 7600 on replay (2.189), which is within eval noise.
 - **What the readouts use:** P1-P4 are read on the final checkpoint as pre-registered, with this one benched beside it.
+
+### 23c. Stage 2 on p23: v3l's route rebuilt on c7 — budget arm, then the anneal — pre-registration (2026-10-19)
+
+**Question.** Does v3l's stage-2 route, replayed from the p23 stage-1 endpoint on corpus c7, reproduce or beat v3l's identification while carrying p23's lower forgetting? The route is §22j's budget arm, then §22l's anneal. The result is the model for the 2026-10-20 demo.
+
+**Operator direction (2026-10-19).** v3l's route, rebuilt on c7. The demo shows p23 stage 2 (featured), the base model and p23 stage 1.
+
+**Design, frozen before launch.**
+
+| Item | Value |
+|---|---|
+| init | `p23-c7-xml2-s1` final fp32, unless `keep-checkpoint-7700` (`-e164`) beats it on every domain set and the final is worse on replay or fim by more than 0.003. The choice and its reason are recorded at launch. |
+| XML layer | `corpus_xml.py --root v7` → `v7/stage2`. It is identical to v6's (1,685 species trained, 100 untouched, 161,704 FIM rows, holdout sha `f869a580539a0305`): the records come from the reference facts, not the papers. |
+| step 1, budget arm (§22j) | `corpus_xml_resolution.py --digits --jitter-lines --exposures "bands>name=64,bands+lines>name=16,formula>name=8"` → `v7/stage2b`. `package_xml.py --mix 65,20,7,8`: the carried paper and other prose come from **c7 stage 1**, and the replay from **v7's pool file** (science-biased, a third FIM; its val rows give the same `val-replay`). Train `--stage 2`, lr 2e-5 linear to 0 after 20 warmup steps, accum 8, one epoch, eval every 40 steps. Registry `p23c-c7-xml2-s2`. |
+| step 2, anneal (§22l) | `corpus_xml_anneal.py` → `v7/stage2l`, `package_xml.py --mix 70,18,5,7`, init step 1's final fp32. Same schedule at lr 1e-5. Registry `p23c-c7-xml2-s2a`. |
+| hardware | FSDP on both 3090s, as p23 used (v3's stage 2 ran layer-split). A `--smoke` first. Checkpoints every 100 steps, keeping 2. |
+
+**Readouts, against v3l (`p22l-c6-xml1-s2`) on identical prompts.**
+- The demo's T-60 set: 60 trained species, exact canonical values, HF bf16 greedy. It covers bands → name, name → formula and name → bands. v3l published 0.89 / 0.79 / 0.921.
+- The forgetting instruments at each step's end: val-replay, val-fim and val-plain against p23's step 0.
+- Later, the CPU forgetting bench.
+
+**Predictions.**
+- S1: p23 s2a bands → name ≥ 0.85.
+- S2: name → formula ≥ 0.75.
+- S3: name → bands ≥ 0.90.
+- S4: stage 2's added replay rise (s2a end against s1 end) ≤ v3l's stage-2 addition. On the shared base-relative axis, v3l's stage 2 took the replay from +6.3 % (p22c) to +11.0 % (p22l) over the base.
+- S1-S3 missed → c7's route does not carry v3l's identification: report which pair and by how much. S4 missed → stage 2's forgetting is the route's own, whatever stage 1 held.
