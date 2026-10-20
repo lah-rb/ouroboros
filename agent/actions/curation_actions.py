@@ -312,7 +312,12 @@ def _thin_space_variant(text: str) -> str:
 #: is exactly three, so only {3} is ambiguous. Laue 1912 (found 2026-09-07)
 #: writes every ratio as 0,0555 / 0,0563 / 0,0571 — none matched, the paper
 #: grounded at 0.39 while right.
-_DECIMAL_COMMA_RE = re.compile(r"(?<=\d),(?=\d{1,2}\b|\d{4,}\b)(?!\d{1,2},)")
+#: The tail ends at a non-digit, not a word boundary: a unit glued to the
+#: value ("288,2nm", "45,3mg", "18,8dB") is a decimal too, and \b fails
+#: between a digit and a letter (a Hungarian LIBS thesis, 2026-10-20).
+#: Substitution only: the convention EVIDENCE keeps \b, where a glued run
+#: like a citation "21,23However" would let an English paper vote.
+_DECIMAL_COMMA_RE = re.compile(r"(?<=\d),(?=\d{1,2}(?!\d)|\d{4,}(?!\d))(?!\d{1,2},)")
 #: A point used the same way, for deciding which convention a doc follows.
 _DECIMAL_POINT_RE = re.compile(r"\d\.\d")
 

@@ -651,6 +651,14 @@ def test_a_window_is_judged_by_its_documents_comma_convention():
     assert grounding_check({"pi": 3.14}, "pi 3.14", decimal_comma=True)["passed"]
 
 
+def test_a_comma_decimal_with_its_unit_glued_on_grounds():
+    # "Si I (288,2nm)": no word boundary between the digit and the unit
+    doc = _ES_DOC + " Lineas Si I (288,2nm) y N I (746,8nm); masa 45,3mg."
+    assert grounding_check({"si_nm": 288.2, "n_nm": 746.8, "m": 45.3}, doc)["passed"]
+    # thousands groups stay out even glued: "1,234nm" is not 1.234
+    assert not grounding_check({"x": 1.234}, _ES_DOC + " 1,234nm")["passed"]
+
+
 def test_a_sub_unity_three_place_comma_decimal_grounds():
     # "0,059" cannot be a thousands group -- none starts with 0
     assert grounding_check({"tg_alpha": 0.059}, "tg alpha 0,059 at 20 C")["passed"]
