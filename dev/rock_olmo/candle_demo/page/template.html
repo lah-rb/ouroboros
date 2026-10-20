@@ -77,7 +77,9 @@ button:disabled { opacity: 0.55; cursor: default; }
 .tabs .group { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 4px 0 10px; }
 .tabs .group:first-child { margin-left: 0; }
 .tab { border-radius: 999px; padding: 6px 14px; font-size: 15px; }
-.tab[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 500; }
+.tab[aria-selected="true"], .tab[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 500; }
+.tab .count { color: var(--muted); font-variant-numeric: tabular-nums; margin-left: 4px; }
+.tab[aria-pressed="true"] .count { color: inherit; }
 .toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
 .lede { max-width: 72ch; }
 
@@ -123,6 +125,16 @@ input { font: 15px var(--mono); padding: 7px 10px; border: 1px solid var(--line)
 input.band-in { width: 84px; }
 input.name-in { width: 220px; }
 .hint { font-size: 13px; color: var(--muted); }
+/* bands alone vs bands + LIBS lines (one model) */
+.cue-bar { display: grid; gap: 14px; margin-bottom: 16px; }
+.cue-summary { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px;
+  display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; font-variant-numeric: tabular-nums; }
+.cue-summary b { font-weight: 600; }
+.cue-summary .hit { color: var(--hit); }
+.cue-summary .miss { color: var(--miss); }
+details .plabel { display: block; margin-top: 8px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.more { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 16px; }
+.more:empty { display: none; }
 .load-msg { font-size: 13px; color: var(--miss); max-width: 40ch; }
 .load-msg:empty { display: none; }
 body.dropping main { outline: 2px dashed var(--accent); outline-offset: -8px; border-radius: 16px; }
@@ -206,6 +218,13 @@ const fromHash = decodeURIComponent(location.hash.slice(1));  // deep link: #pol
 if (TABS.some((t) => t.id === fromHash)) tab = fromHash;
 const results = {};      // probe id -> model key -> {text, status, ms, source}
 const gold = {};
+// Bands alone vs bands + LIBS lines: every trained species, one model (the "Bands + LIBS lines" tab).
+const CUE_PAIRS = ["bands>name", "bands+lines>name"];
+const CUE_PAGE = 24;
+const CUE_GROUPS = [["rescued", "Rescued"], ["both_miss", "Both miss"], ["hurt", "LIBS hurt"], ["all", "All"]];
+let cueSpecies = [];     // [{name, bands, lines, b, l}]: the inlined species and their two probes
+let cue = null;         // the loaded comparison {key, groups, n, bandsHit, linesHit}
+let cueFilter = "rescued", cueShown = CUE_PAGE;
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -229,24 +248,37 @@ $("#theme").onclick = () => {
 // ── precomputed responses (JSONL: a meta line, then one response per probe × model) ──
 function parseJsonl(text, source) {
   let meta = null, n = 0;
-  const responses = {}, seen = [];
+  const responses = {}, seen = [], cueSeen = [];
   text.replace(/^﻿/, "").split(/\r?\n/).forEach((line, i) => {
     if (!line.trim()) return;
     let o;
     try { o = JSON.parse(line); } catch (e) { throw new Error(`line ${i + 1} is not JSON`); }
     if (o && o.type === "meta") { meta ||= o; return; }
+    // build_page.py's compact form of a cue set: [species, bands answer, status, +lines answer, status]
+    if (o && o.type === "cue_rows" && typeof o.model === "string" && Array.isArray(o.rows)) {
+      const [pb, pl] = Array.isArray(o.pairs) ? o.pairs : CUE_PAIRS;
+      for (const [sp, ab, sb, al, sl] of o.rows) {
+        (responses[`cues:${sp}:${pb}`] ||= {})[o.model] = { text: String(ab ?? ""), status: sb };
+        (responses[`cues:${sp}:${pl}`] ||= {})[o.model] = { text: String(al ?? ""), status: sl };
+        n += 2;
+      }
+      if (!cueSeen.includes(o.model)) cueSeen.push(o.model);
+      return;
+    }
     if (!o || o.type !== "response") return;
     if (typeof o.model !== "string" || typeof o.probe !== "string") throw new Error(`line ${i + 1}: a response needs "model" and "probe"`);
-    (responses[o.probe] ||= {})[o.model] = { text: String(o.text ?? ""), status: o.status };
-    if (!seen.includes(o.model)) seen.push(o.model);
+    (responses[o.probe] ||= {})[o.model] = { text: String(o.text ?? o.answer ?? ""), status: o.status };
+    if (o.probe.startsWith("cues:")) { if (!cueSeen.includes(o.model)) cueSeen.push(o.model); }
+    else if (!seen.includes(o.model)) seen.push(o.model);
     n++;
   });
   if (!meta && !n) throw new Error("no meta or response lines");
   let list = (Array.isArray(meta?.models) ? meta.models : [])
     .filter((m) => m && typeof m.key === "string" && m.key)
     .map((m) => ({ key: m.key, label: String(m.label || m.key), rates: m.rates || {}, n_species: m.n_species }));
-  if (!list.length) list = seen.map((k) => ({ key: k, label: k, rates: {} }));  // no meta line: keys as labels
-  return { meta: meta || {}, models: list, responses, n, source };
+  if (!list.length) list = [...new Set([...seen, ...cueSeen])].map((k) => ({ key: k, label: k, rates: {} }));  // no meta line: keys as labels
+  const cueModel = typeof meta?.cue_set?.model === "string" ? meta.cue_set.model : cueSeen[0] || null;
+  return { meta: meta || {}, models: list, responses, n, source, cueModel };
 }
 
 // Models, labels and order come from the meta line; ?models=k1,k2 picks and orders them.
@@ -264,20 +296,48 @@ function chooseModels() {
 const liveKeys = () => (server ? models.filter((m) => server.keys.has(m.key)).map((m) => m.key) : []);
 const canRun = () => liveKeys().length > 0;
 
+// The Python verdict when the file has one, else the JS scorer.
+const verdict = (p, r) => (VERDICTS.includes(r.status) ? r.status : L.score(p.target, r.text, p.gold || gold[p.species]));
+
 function setData(d) {
   data = d;
   chooseModels();
   for (const id of Object.keys(results)) if (!id.startsWith("custom:")) delete results[id];
   if (data) {
-    for (const p of doc.probes) {
+    for (const p of [...doc.probes, ...cueSpecies.flatMap((c) => [c.b, c.l])]) {
       for (const [m, r] of Object.entries(data.responses[p.id] || {})) {
-        const status = VERDICTS.includes(r.status) ? r.status : L.score(p.target, r.text, gold[p.species]);
-        (results[p.id] ||= {})[m] = { text: r.text, status, source: "precomputed" };
+        (results[p.id] ||= {})[m] = { text: r.text, status: verdict(p, r), source: "precomputed" };
       }
     }
   }
+  computeCue();
+  cueShown = CUE_PAGE;
   renderAll();
 }
+
+// Group the species by what the two cues got (from the precomputed verdicts; NEAR is not a HIT).
+function computeCue() {
+  cue = null;
+  const key = data?.cueModel;
+  if (!key) return;
+  const groups = { rescued: [], both_miss: [], hurt: [], both_hit: [], all: [] };
+  let bandsHit = 0, linesHit = 0;
+  for (const c of cueSpecies) {
+    const rb = data.responses[c.b.id]?.[key], rl = data.responses[c.l.id]?.[key];
+    if (!rb || !rl) continue;
+    const b = verdict(c.b, rb) === "HIT", l = verdict(c.l, rl) === "HIT";
+    bandsHit += b;
+    linesHit += l;
+    groups.all.push(c);
+    groups[b && l ? "both_hit" : l ? "rescued" : b ? "hurt" : "both_miss"].push(c);
+  }
+  if (groups.all.length) cue = { key, groups, n: groups.all.length, bandsHit, linesHit };
+}
+// The comparison view replaces the model rows on the Bands + LIBS tab when the responses have a
+// cue set for a shown model; otherwise that tab keeps the model-by-model view.
+const cueMode = () => tab === "bands+lines>name" && !!cue && models.some((m) => m.key === cue.key);
+const cueLiveKeys = () => (cue && server?.keys.has(cue.key) ? [cue.key] : []);
+const shownCueProbes = () => cue.groups[cueFilter].slice(0, cueShown).flatMap((c) => [c.b, c.l]);
 
 const withTimeout = (ms) => (typeof AbortSignal !== "undefined" && AbortSignal.timeout ? { signal: AbortSignal.timeout(ms) } : {});
 
@@ -341,6 +401,11 @@ addEventListener("drop", (e) => {
 async function init() {
   doc = JSON.parse($("#probes").textContent);
   for (const s of doc.species) gold[s.name] = s;
+  cueSpecies = (doc.cues || []).map(([name, bands, lines]) => {
+    const g = { name, bands, lines };
+    const probe = (pair, prompt) => ({ id: `cues:${name}:${pair}`, species: name, pair, target: "name", prompt, max_new: 24, stop: ['"', "\n"], gold: g });
+    return { ...g, b: probe(CUE_PAIRS[0], L.bandsToName(bands)), l: probe(CUE_PAIRS[1], L.bandsLinesToName(bands, lines)) };
+  });
   let best = null;
   const inlined = $("#responses").textContent;
   if (inlined.trim()) {
@@ -352,7 +417,7 @@ async function init() {
     if (file) best = file;
   }
   if (picked) { chooseModels(); renderAll(); } else setData(best);
-  if (canRun() && params.has("autorun")) runMany(visibleProbes());
+  if (params.has("autorun")) runVisible();
 }
 
 async function generate(model, prompt, maxNew, stop) {
@@ -364,13 +429,13 @@ async function generate(model, prompt, maxNew, stop) {
   return { ...j, wall: performance.now() - t0 };
 }
 
-async function runProbe(p) {
-  for (const m of liveKeys()) {
+async function runProbe(p, keys = liveKeys()) {
+  for (const m of keys) {
     (results[p.id] ||= {})[m] = { pending: true };
     render();
     try {
       const g = await generate(m, p.prompt, p.max_new, p.stop);
-      (results[p.id] ||= {})[m] = { text: g.text, status: L.score(p.target, g.text, gold[p.species]), ms: g.ms_total, source: "live" };
+      (results[p.id] ||= {})[m] = { text: g.text, status: L.score(p.target, g.text, p.gold || gold[p.species]), ms: g.ms_total, source: "live" };
     } catch (e) {
       (results[p.id] ||= {})[m] = { text: "error: " + e.message, status: "MISS", source: "error" };
     }
@@ -379,15 +444,17 @@ async function runProbe(p) {
 }
 
 let busy = false;
-async function runMany(probes) {
-  if (busy || !canRun()) return;
+async function runMany(probes, keys = liveKeys()) {
+  if (busy || !keys.length) return;
   busy = true;
   $("#run-all").disabled = true;
-  for (const p of probes) await runProbe(p);
+  for (const p of probes) await runProbe(p, keys);
   busy = false;
   $("#run-all").disabled = false;
 }
-$("#run-all").onclick = () => runMany(visibleProbes());
+// Run all: the shown comparison cards on the one model, or the visible cards on every live model.
+const runVisible = () => (cueMode() ? runMany(shownCueProbes(), cueLiveKeys()) : runMany(visibleProbes()));
+$("#run-all").onclick = runVisible;
 
 function visibleProbes() {
   if (tab === "polymorphs") return doc.probes.filter((p) => POLYMORPHS.includes(p.species) && (p.pair === "formula>name" || p.pair === "bands>name"));
@@ -466,10 +533,11 @@ function displayRecord(text) {
 }
 
 function cueNode(p) {
-  const g = gold[p.species];
+  const g = p.gold || gold[p.species];
   if (!g || !p.pair.startsWith("bands")) return null;
-  const el = h("div", { class: "cue" }, "Bands  " + g.bands.join(" · "), h("span", { class: "unit" }, " cm⁻¹"));
-  if (p.pair.includes("lines")) el.append(h("br"), "Lines  " + g.lines.map((x) => x.toFixed(2)).join(" · "), h("span", { class: "unit" }, " nm"));
+  // a no-break space keeps the last value and its unit on one line
+  const el = h("div", { class: "cue" }, "Bands  " + g.bands.join(" · "), h("span", { class: "unit" }, "\u00a0cm⁻¹"));
+  if (p.pair.includes("lines")) el.append(h("br"), "Lines  " + g.lines.map((x) => x.toFixed(2)).join(" · "), h("span", { class: "unit" }, "\u00a0nm"));
   return el;
 }
 
@@ -547,9 +615,11 @@ function probeCard(p, { title }) {
 
 function render() {
   const t = TABS.find((x) => x.id === tab);
-  $("#lede").textContent = t.lede;
-  $("#run-all").hidden = !canRun() || tab === "try";
+  const cm = cueMode();
+  $("#lede").textContent = cm ? cueLede() : t.lede;
+  $("#run-all").hidden = cm ? !cueLiveKeys().length : !canRun() || tab === "try";
   const view = $("#view");
+  if (cm) return renderCues(view);
   if (tab === "try") return renderTry(view);
   if (tab === "polymorphs") {
     view.replaceChildren(h("div", { class: "grid wide" }, ...POLYMORPHS.map((sp) => {
@@ -564,6 +634,69 @@ function render() {
     return;
   }
   view.replaceChildren(h("div", { class: "grid" }, ...visibleProbes().map((p) => probeCard(p, {}))));
+}
+
+// ── bands alone vs bands + LIBS lines ────────────────────────────────
+function cueLede() {
+  const label = models.find((m) => m.key === cue.key)?.label || cue.key;
+  return `One model, two cues. ${label} names every trained species twice: once from its four strongest Raman bands alone, ` +
+    "and once from the same bands plus its four strongest LIBS emission lines. The cards show where adding the lines changes the answer.";
+}
+
+function renderCues(view) {
+  const { groups, n, bandsHit, linesHit } = cue;
+  const num = (v, cls) => h("b", cls ? { class: cls } : {}, String(v));
+  // the spaces between the spans keep the copied text readable; the flex gap does the layout
+  const summary = h("p", { class: "cue-summary" },
+    h("span", {}, "Of ", num(n), " trained species:"), " ",
+    h("span", {}, "bands alone name ", num(bandsHit), ";"), " ",
+    h("span", {}, "with LIBS lines ", num(linesHit), ";"), " ",
+    h("span", {}, "LIBS rescues ", num(groups.rescued.length, "hit"), ", costs ", num(groups.hurt.length, "miss"), ";"), " ",
+    h("span", {}, "both miss ", num(groups.both_miss.length), "."));
+  const filter = h("div", { class: "tabs", role: "group", "aria-label": "Which species to show" },
+    ...CUE_GROUPS.map(([id, label]) => {
+      const b = h("button", { class: "tab", type: "button", "aria-pressed": String(id === cueFilter) }, label, h("span", { class: "count" }, String(groups[id].length)));
+      b.onclick = () => { cueFilter = id; cueShown = CUE_PAGE; render(); };
+      return b;
+    }));
+  const list = groups[cueFilter];
+  const shown = list.slice(0, cueShown);
+  const grid = shown.length ? h("div", { class: "grid" }, ...shown.map(cueCard)) : h("p", { class: "muted" }, "No species in this group.");
+  const more = h("div", { class: "more" });
+  if (list.length > shown.length) {
+    const b = h("button", { type: "button" }, `Show ${Math.min(CUE_PAGE, list.length - shown.length)} more`);
+    b.onclick = () => { cueShown += CUE_PAGE; render(); };
+    more.append(h("span", { class: "hint" }, `${shown.length} of ${list.length}`), b);
+  }
+  view.replaceChildren(h("div", { class: "cue-bar" }, summary, filter), grid, more);
+}
+
+function cueCard(c) {
+  const key = cue.key;
+  const cues = [["Raman bands only", c.b], ["+ LIBS lines", c.l]];
+  const done = cues.some(([, p]) => results[p.id]?.[key] && !results[p.id][key].pending);
+  const rows = h("div", { class: "rows" }, ...cues.map(([label, p]) => {
+    const r = results[p.id]?.[key];
+    const meta = r && !r.pending ? (r.ms ? `${(r.ms / 1000).toFixed(1)} s` : r.source) : "";
+    return h("div", { class: "row" },
+      h("span", { class: "who" }, label),
+      answerNode(p, r, key),
+      r && !r.pending && r.status ? h("span", { class: "chip " + r.status, title: meta }, r.status) : h("span", { class: "meta" }, ""));
+  }));
+  const card = h("article", { class: "card" },
+    h("div", { class: "card-head" }, h("h3", {}, done ? c.name : "Which mineral?"), h("span", { class: "key mono" }, "")),
+    cueNode(c.l),
+    rows);
+  const actions = h("div", { class: "inputs" });
+  if (cueLiveKeys().length) {
+    const b = h("button", { type: "button" }, "Run");
+    b.onclick = () => runMany([c.b, c.l], cueLiveKeys());
+    actions.append(b);
+  }
+  actions.append(h("details", {}, h("summary", {}, "Exact prompts"),
+    ...cues.flatMap(([label, p]) => [h("span", { class: "plabel" }, label), h("pre", { class: "record" }, p.prompt)])));
+  card.append(actions);
+  return card;
 }
 
 // ── try your own ─────────────────────────────────────────────────────

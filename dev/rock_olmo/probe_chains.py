@@ -195,10 +195,16 @@ def extract(gen: str, fmt: str, target: str) -> str:
 def score(target: str, ans: str, g: dict) -> str:
     a = ans.strip()
     if target == "name":
-        first = re.split(r'[\n.,;(\"]', a, maxsplit=1)[0].strip().lower()
-        if first == g["name"].lower():
+        # The whole name first: the split below cuts at "(", so a species named with one
+        # ("Monazite-(Ce)") could never HIT, even written exactly (2026-10-20: 5 of p23 s2a's 6
+        # T-60 bands->name "misses" and every NEAR in the 1,666-species cue set were this).
+        al, nl = a.lower(), g["name"].lower()
+        if al.startswith(nl) and (len(al) == len(nl) or al[len(nl)] in '\n.,;(" \t'):
             return "HIT"
-        return "NEAR" if g["name"].lower() in a.lower() else "MISS"
+        first = re.split(r'[\n.,;(\"]', a, maxsplit=1)[0].strip().lower()
+        if first == nl:
+            return "HIT"
+        return "NEAR" if nl in al else "MISS"
     if target == "formula":
         tok = re.split(r"[\s,;]", a.strip(), maxsplit=1)[0].rstrip(".")
         if _canon(_norm(tok)) == _canon(g["formula"]) or _canon(_norm(a.rstrip("."))) == _canon(g["formula"]):

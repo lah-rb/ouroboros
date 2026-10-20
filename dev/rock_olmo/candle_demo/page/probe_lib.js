@@ -8,9 +8,15 @@
   const psm = (pre, suf) => PRE + pre + SUF + suf + MID;
 
   // bands (strongest first) -> name, resolution field 1, digit-spaced values (§22j-§22l format)
+  const ramanBlock = (bands) =>
+    '<raman resolution_cm1="1">' + bands.map((b, i) => (i === 0 ? `<top>${digits(b)}</top>` : `<next>${digits(b)}</next>`)).join("") + "</raman>";
   function bandsToName(bands) {
-    const inner = bands.map((b, i) => (i === 0 ? `<top>${digits(b)}</top>` : `<next>${digits(b)}</next>`)).join("");
-    return psm('<mineral species="', `">\n<raman resolution_cm1="1">${inner}</raman>\n</mineral>`);
+    return psm('<mineral species="', `">\n${ramanBlock(bands)}\n</mineral>`);
+  }
+  // bands + the four LIBS lines (nm, two decimals, digit-spaced) -> name
+  function bandsLinesToName(bands, lines) {
+    const libs = "<libs>" + lines.map((x) => `<line>${digits(x.toFixed(2))}</line>`).join("") + "</libs>";
+    return psm('<mineral species="', `">\n${ramanBlock(bands)}\n${libs}\n</mineral>`);
   }
   // name -> formula (granular pair, plain text)
   function nameToFormula(name) {
@@ -30,9 +36,12 @@
   function score(target, gen, gold) {
     const a = extract(gen, target);
     if (target === "name") {
+      // the whole name first (probe_chains.score): a name with "(" in it, e.g. Monazite-(Ce), must be able to HIT
+      const al = a.toLowerCase(), nl = gold.name.toLowerCase();
+      if (al.startsWith(nl) && (al.length === nl.length || '\n.,;(" \t'.includes(al[nl.length]))) return "HIT";
       const first = a.split(/[\n.,;("]/)[0].trim().toLowerCase();
-      if (first === gold.name.toLowerCase()) return "HIT";
-      return a.toLowerCase().includes(gold.name.toLowerCase()) ? "NEAR" : "MISS";
+      if (first === nl) return "HIT";
+      return al.includes(nl) ? "NEAR" : "MISS";
     }
     if (target === "formula") {
       const tok = a.trim().split(/[\s,;]/)[0].replace(/\.+$/, "");
@@ -51,7 +60,7 @@
     return [...extract(gen, "bands").matchAll(/<(?:top|next)>\s*([\d.]+)\s*</g)].map((m) => Number(m[1]));
   }
 
-  const api = { bandsToName, nameToFormula, extract, score, bandList, digits };
+  const api = { bandsToName, bandsLinesToName, nameToFormula, extract, score, bandList, digits };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.ProbeLib = api;
 })(this);

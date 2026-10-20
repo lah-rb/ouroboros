@@ -86,6 +86,12 @@ Then one line per canned probe and model:
 
 `text` is the raw generation, `answer` the extracted fill, `status` is `HIT`, `NEAR` or `MISS` (build_probes.judge). Probe ids are `<species>:<pair>` from `probes.json`.
 
+**The cue set (optional).** One model's answers for every trained species, from the bands alone and from bands + LIBS lines (`cue_probes.json`). With it, the **Bands + LIBS lines → name** tab compares the two cues for that model; without it, the tab shows the models side by side.
+
+- Rows: `{"type":"response","set":"cues","model":"p23s2","probe":"cues:Apjohnite:bands+lines>name","text":"Apjohnite","answer":"Apjohnite","status":"HIT"}`, two per species.
+- Meta: `"cue_set": {"model":"p23s2","n_species":1666,"counts":{"bands_hit":…,"lines_hit":…,"rescued":…,"hurt":…,"both_miss":…,"both_hit":…}}`. Rescued means bands alone miss and bands + lines HIT; hurt is the reverse. NEAR counts as a miss.
+- build_page.py inlines the cue rows as one compact line per model, without the raw text: `{"type":"cue_rows","model":"p23s2","pairs":[…],"rows":[["Apjohnite","Halotrichite","MISS","Apjohnite","HIT"],…]}`. The page reads both forms.
+
 Where the page gets its responses, first match wins:
 
 1. a file chosen with **Load responses…** or dropped onto the page;
@@ -104,6 +110,9 @@ cd dev/rock_olmo
     --model "p23s2=p23 stage 2=<stage-2 checkpoint dir or registry name>" \
     --featured p23s2
 #    -> candle_demo/responses.jsonl (canned) + responses.validation.jsonl (the generations behind the rates)
+#    The cue set (bands alone vs bands + LIBS lines, every trained species) for one model:
+#    add --cue-model p23s2 to the run above, or merge it into an existing file:
+./.venv/bin/python candle_demo/precompute.py --cue-only --cue-model p23s2 --batch 8
 # 2. The page: static/index.html (served) and spectra-demo.html (to share).
 python3 candle_demo/build_page.py
 # 3. The page's prompt builders and scorers vs the Python probes.
@@ -121,6 +130,7 @@ The other pieces:
 ```sh
 cd dev/rock_olmo
 ./.venv/bin/python candle_demo/build_probes.py            # probes.json + validation.json, bf16 references (GPU)
+./.venv/bin/python candle_demo/build_cue_probes.py        # cue_probes.json: 1666 trained species x 2 cues (no GPU)
 cd candle_demo
 ./target/release/spectra-demo quantize --src ~/models/rock-olmo/p22l-c6-xml1-s2 \
     --out ~/models/spectra-demo/olmo2-1b-v3l-q8_0.gguf --dtype q8_0
@@ -141,9 +151,10 @@ cd .. && ./.venv/bin/python candle_demo/check_quant.py --probes candle_demo/vali
 | `page/fonts/` | cached IBM Plex woff2 files and their manifest |
 | `probes.json` | the 50 canned probes (10 species × 5 pairs), with stored references |
 | `validation.json` | the 180 rate probes (60 species × 3 pairs) |
+| `cue_probes.json` | the cue set: every trained species, bands alone and bands + LIBS lines |
 | `responses.jsonl` | the precomputed responses the page inlines |
 | `build_page.py`, `precompute.py`, `make_bootstrap_jsonl.py` | build the page and its responses |
-| `build_probes.py`, `check_quant.py`, `test_probe_lib.js` | build and check the probes |
+| `build_probes.py`, `build_cue_probes.py`, `check_quant.py`, `test_probe_lib.js` | build and check the probes |
 | `src/` | the candle server: `quantize`, `serve`, `run`, `check-tokens` |
 
 ## Model names

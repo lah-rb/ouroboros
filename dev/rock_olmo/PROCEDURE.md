@@ -3990,3 +3990,30 @@ Formula recall, which these sources and the reference frames teach, is the measu
 - **GENERAL** went −3.9 → −4.4 between 7700 and the end.
 
 Recall does not back the reference-loss gain. On this recipe the second epoch is not clearly worth its ~20 h, and **step 7700 is the better stage-1 checkpoint**: equal formula and bands, better crystal system and GENERAL.
+
+**CORRECTION (2026-10-20): the name scorer could not score names with a parenthesis.**
+- **The bug.** `probe_chains.score("name")` cut the answer at "(" before comparing, so "Monazite-(Ce)" written exactly read as NEAR.
+- **The fix.** It now matches the whole name first (`tests/test_probe_chains_score.py`; the page's JS scorer mirrors it). `precompute.py --rescore` re-judged the stored generations; no model ran again.
+- **T-60 bands → name:** p23 s2a goes 54 → **59/60** and v3l 54 → **59/60**, still a tie. Both models lost the same five parenthesized species (Monazite-(Ce), Shomiokite-(Y), Tennantite-(Ni), Wenlanzhangite-(Y), Kenorozhdestvenskayaite-(Fe)).
+- **The other pairs are unchanged.** S1 stands met; S2 and S3 stand as reported.
+- **Every name rate published before this date** (§22-§23, `probe_resolution`, `probe_pairs`) is understated by this artifact, for every model alike. Comparisons on the same species hold.
+
+**Cue comparison (operator, 2026-10-20; the demo's "Bands + LIBS" tab).** p23 s2a was run on every trained species with four bands and four LIBS lines (1,666), with both cues, `build_cue_probes.py`.
+
+| | species |
+|---|---|
+| bands alone HIT | 1,633 (98.0 %) |
+| bands + LIBS lines HIT | 1,614 (96.9 %) |
+| rescued by the lines (bands miss, + lines HIT) | 6 |
+| hurt by the lines (bands HIT, + lines miss) | 25 |
+| both miss | 27 |
+
+- **The rescues are composition calls** that Raman alone confuses:
+  - Axinite-(Mn), where bands said Axinite-(Fe);
+  - Wairakite, where bands said Leucite (Ca against K);
+  - Kalsilite, where bands said Hafnon;
+  - Apjohnite, where bands said Halotrichite (Mn against Fe);
+  - Dioptase, where bands said Stewartite;
+  - Eakerite, where bands said Sphalerite.
+- **The hurts are mostly chemically adjacent swaps:** Cherokeeite → Cuprocherokeeite, Arsentsumebite → Arsendescloizite, Crocoite → Kurchatovite.
+- **Net:** on trained species at exact values, the lines cost more than they rescue. The model leans on the bands, and the lines can pull it toward a chemical neighbour.

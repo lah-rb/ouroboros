@@ -8,7 +8,10 @@ Inlines into page/template.html:
     (downloaded once from Google Fonts and cached under page/fonts/, so rebuilds are offline;
     without them the page uses the system font stacks),
   - the precomputed responses (responses.jsonl, see precompute.py) in
-    <script type="application/x-ndjson" id="responses">.
+    <script type="application/x-ndjson" id="responses">,
+  - the cue-comparison species (cue_probes.json: name, bands, lines; the page rebuilds the
+    prompts) when the file exists. A cue set's response rows are inlined as one compact
+    {"type":"cue_rows"} line per model, without the raw text (the page shows the answer).
 
 Writes static/index.html (what `spectra-demo serve` serves) and spectra-demo.html (the copy to
 share: it opens from disk in any browser and makes no network requests). The build fails if the
@@ -48,6 +51,7 @@ WANT_FONTS = {"IBM Plex Sans": (400, 500, 600), "IBM Plex Mono": (400, 500)}
 #: what the page reads from probes.json; ids, references, recordings and gold strings stay out
 PROBE_FIELDS = ("id", "species", "pair", "target", "record", "prompt", "max_new", "stop")
 SPECIES_FIELDS = ("name", "formula", "bands", "lines")
+CUE_PAIRS = ("bands>name", "bands+lines>name")
 #: the only requests the page may make, and only when served over http(s)
 ALLOWED_FETCH = re.compile(r"""^\s*(["'`])(api/[A-Za-z0-9_/-]+|responses\.jsonl)\1""")
 
@@ -134,18 +138,30 @@ def script_safe(text: str) -> str:
     return text.replace("<!--", "<\\u0021--").replace("</", "<\\/")
 
 
-def page_probes(path: Path) -> dict:
+def page_probes(path: Path, cue_path: Path) -> dict:
+    """The canned probes, plus the cue species as compact [name, bands, lines] rows."""
     doc = json.loads(path.read_text(encoding="utf-8"))
-    return {
+    out = {
         "species": [{k: s[k] for k in SPECIES_FIELDS} for s in doc["species"]],
         "probes": [{k: p[k] for k in PROBE_FIELDS} for p in doc["probes"]],
     }
+    if cue_path.exists():
+        cues = json.loads(cue_path.read_text(encoding="utf-8"))
+        out["cues"] = [[s["name"], s["bands"], s["lines"]] for s in cues["species"]]
+    return out
+
+
+def cue_ids(probes: dict) -> dict[str, tuple[str, str]]:
+    """{cue probe id: (species, pair)}, the ids precompute.py writes."""
+    return {f"cues:{name}:{pair}": (name, pair) for name, _, _ in probes.get("cues", []) for pair in CUE_PAIRS}
 
 
 def page_responses(path: Path, probes: dict) -> tuple[str, str]:
     """(the JSONL to inline, a one-line summary); only canned-probe responses are kept."""
     ids = [p["id"] for p in probes["probes"]]
     known = set(ids)
+    cues = cue_ids(probes)
+    cue_rows: dict[str, dict[str, dict]] = collections.defaultdict(lambda: collections.defaultdict(dict))
     meta, rows, skipped = None, [], 0
     for i, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
         if not line.strip():
@@ -162,6 +178,10 @@ def page_responses(path: Path, probes: dict) -> tuple[str, str]:
             continue
         if not isinstance(o.get("model"), str) or not isinstance(o.get("probe"), str):
             raise SystemExit(f"{path}:{i}: a response needs model and probe")
+        if o["probe"] in cues:
+            name, pair = cues[o["probe"]]
+            cue_rows[o["model"]][name][pair] = o
+            continue
         if o["probe"] not in known:
             skipped += 1
             continue
@@ -183,8 +203,28 @@ def page_responses(path: Path, probes: dict) -> tuple[str, str]:
             warn(f"model {k!r} has responses for {len(have[k])}/{len(ids)} canned probes")
     for k in set(have) - set(keys):
         warn(f"responses for {k!r}, which meta.models does not list (the page ignores them)")
-    text = "\n".join(json.dumps(o, ensure_ascii=False, separators=(",", ":")) for o in [meta, *rows])
+    # A cue set: one compact line per model, [species, bands answer, status, +lines answer, status].
+    compact, n_cue = [], 0
+    for model, by_species in cue_rows.items():
+        if model not in keys:
+            warn(f"cue responses for {model!r}, which meta.models does not list (the page ignores them)")
+        packed = []
+        for name, _, _ in probes["cues"]:
+            got = by_species.get(name, {})
+            if set(got) != set(CUE_PAIRS):
+                continue
+            b, ln = got[CUE_PAIRS[0]], got[CUE_PAIRS[1]]
+            packed.append([name, b.get("answer", ""), b.get("status", ""), ln.get("answer", ""), ln.get("status", "")])
+        if len(packed) < len(probes["cues"]):
+            warn(f"model {model!r} has both cue responses for {len(packed)}/{len(probes['cues'])} cue species")
+        compact.append({"type": "cue_rows", "model": model, "pairs": list(CUE_PAIRS), "rows": packed})
+        n_cue += len(packed)
+    if meta.get("cue_set") and not compact:
+        warn(f"{path}: meta has a cue_set but no cue rows match cue_probes.json; the page shows the model view")
+    text = "\n".join(json.dumps(o, ensure_ascii=False, separators=(",", ":")) for o in [meta, *rows, *compact])
     summary = f"{len(rows)} responses, models {', '.join(keys)} (featured {meta.get('featured')})"
+    if compact:
+        summary += f"; cue set {', '.join(c['model'] for c in compact)}: {n_cue} species (compact, no raw text)"
     if skipped:
         summary += f"; {skipped} non-canned responses left out"
     return text, summary
@@ -233,6 +273,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--responses", type=Path, default=HERE / "responses.jsonl", help="precomputed responses to inline")
     ap.add_argument("--probes", type=Path, default=HERE / "probes.json", help="canned probe source")
+    ap.add_argument("--cue-probes", type=Path, default=HERE / "cue_probes.json", help="cue-comparison species (optional)")
     ap.add_argument("--out", type=Path, default=HERE / "static" / "index.html", help="the page the server serves")
     ap.add_argument("--share", default=str(HERE / "spectra-demo.html"), help="the copy to share ('' to skip)")
     ap.add_argument("--no-fonts", action="store_true", help="system font stacks only")
@@ -244,7 +285,7 @@ def main() -> int:
     if re.search(r"</script|<!--", lib, re.I):
         raise SystemExit("probe_lib.js contains </script or <!--, which would break inlining")
 
-    probes = page_probes(args.probes)
+    probes = page_probes(args.probes, args.cue_probes)
     if args.responses.exists():
         responses, summary = page_responses(args.responses, probes)
     else:
@@ -274,7 +315,7 @@ def main() -> int:
             fh.write(html)
     size = len(html.encode("utf-8"))
     fonts = ", ".join(f"{f['family']} {'/'.join(map(str, f['weights']))}" for f in faces) or "system stacks"
-    print(f"probes: {n_probes} canned ({args.probes.name})")
+    print(f"probes: {n_probes} canned ({args.probes.name})" + (f", {len(probes['cues'])} cue species ({args.cue_probes.name})" if "cues" in probes else ""))
     print(f"responses: {summary} [{args.responses.name}]; {n_lines} JSONL lines inlined")
     print(f"fonts: {fonts}")
     print("network check: passed (no remote src/href/url(), no fetch beyond api/... and responses.jsonl)")
