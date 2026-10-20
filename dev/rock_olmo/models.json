@@ -376,6 +376,15 @@
       "run_dir": "~/models/rock-olmo/p23c-c7-xml2-s2",
       "result": "running: §23c budget arm on c7 (init /home/lah-rb/models/rock-olmo/p23-c7-xml2-s1/final_fp32)",
       "fp32": "~/models/rock-olmo/p23c-c7-xml2-s2/final_fp32"
+    },
+    {
+      "name": "p23c-c7-xml2-s2a",
+      "date": "2026-10-19",
+      "parent": "p23c-c7-xml2-s2",
+      "path": "~/models/rock-olmo/p23c-c7-xml2-s2a/final",
+      "run_dir": "~/models/rock-olmo/p23c-c7-xml2-s2a",
+      "result": "running: §23c anneal on c7",
+      "fp32": "~/models/rock-olmo/p23c-c7-xml2-s2a/final_fp32"
     }
   ],
   "groups": [

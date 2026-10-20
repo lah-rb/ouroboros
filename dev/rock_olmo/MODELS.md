@@ -62,6 +62,7 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 | `p23-c7-xml2-s1` |  | `p22a-c6-xml1-s0a` | 2026-10-18 | 612.5M | guarded single-copy pile: replay +0.65 %, fim +2.31 % (P2 missed by 0.31 pt, non-science drift), paper -23 %, reference -79 % |
 | `p23-c7-xml2-s1-e164` |  | `p22a-c6-xml1-s0a` | 2026-10-19 |  | kept mid-run (operator 10-19): best-across-the-board of steps 7400-7700 -- paper 1.292, reference 0.452, webmineral 0.464, replay 2.189, fim 2.294 (fp32 weights; resumable) |
 | `p23c-c7-xml2-s2` |  | `p23-c7-xml2-s1` | 2026-10-19 |  | running: §23c budget arm on c7 (init /home/lah-rb/models/rock-olmo/p23-c7-xml2-s1/final_fp32) |
+| `p23c-c7-xml2-s2a` |  | `p23c-c7-xml2-s2` | 2026-10-19 |  | running: §23c anneal on c7 |
 
 ## Lineage
 
@@ -88,6 +89,7 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
         - `p22k-c6-xml1-s2`
       - `p23-c7-xml2-s1`
         - `p23c-c7-xml2-s2`
+          - `p23c-c7-xml2-s2a`
       - `p23-c7-xml2-s1-e164`
 - **base-sentinels**
   - `p22b-c6-xml1-s0`

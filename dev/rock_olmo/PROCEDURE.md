@@ -3933,3 +3933,29 @@ Endpoint `final` / `final_fp32`, plus `keep-checkpoint-7700` (`-e164`) and `epoc
 - **The bar.** GENERAL had to lose less than p22c's −3.7. p23 lost −4.4: no better, and the intervals overlap. Wikitext rose less (14.2 against 15.2), and MMLU lost a point less.
 - **The replay held without protecting GENERAL.** val-replay is science-filtered (§23a), and GENERAL is narrative and commonsense text: LAMBADA, HellaSwag, PIQA, WinoGrande. A replay rise of +0.65 % against +3.45 % bought no GENERAL. That fits the operator's 10-19 ruling (the science-oracle trade): **val-replay is not a proxy for general ability.**
 - **The last 1,646 steps (7700 → final)** cost 0.5 GENERAL (LAMBADA −11.1 → −12.0) and 0.2 ppl. They bought reference −9.7 % and small domain gains. P4's recall probe across e1 / e1.64 / final tells whether those facts are recalled.
+
+### 23c. Result: c7's route ties v3l on spectrum → name, trails on forward recall, and forgets half as much (run 2026-10-19 19:30 – 2026-10-20 00:59)
+
+- **Init:** `p23-c7-xml2-s1` final, by the init rule.
+- **Budget arm** `p23c-c7-xml2-s2`: 1,260 steps, 41.3 M tokens.
+- **Anneal** `p23c-c7-xml2-s2a`: 617 steps, 20.2 M tokens.
+- **Throughput:** 11.0-11.3 M tok/h on FSDP, the eval every 40 steps included.
+- The xml_fim val rose mid budget arm (0.45 → 0.74 at its end), the same pattern as v3's budget arm (0.45 → 0.68). The anneal brought it to 0.643 on its own val rows.
+
+The demo's T-60 set, HF bf16 greedy, `candle_demo/precompute.py`, identical prompts. v3l was re-run on this harness and reproduces its stored references 50/50:
+
+| model | bands → name | name → formula | name → bands |
+|---|---|---|---|
+| base, p23 s1 | 0 / 60 | 0 / 60 | 0 / 60 |
+| v3l (`p22l`) | 54 / 60 | 46 / 60 | 58 / 60 |
+| **p23 s2a** | **54 / 60 (0.90)** | **40 / 60 (0.67)** | **51 / 60 (0.85)** |
+
+- **S1 (bands → name ≥ 0.85): MET**, at 0.90, a tie with v3l.
+- **S2 (name → formula ≥ 0.75): MISSED**, at 0.67, 6 species behind v3l.
+- **S3 (name → bands ≥ 0.90): MISSED**, at 0.85, 7 species behind v3l.
+- **S4 (the stage-2 replay addition ≤ v3l's): MET.**
+  - p23 went from 2.191 to 2.239, adding +0.048. v3l went from 2.252 to 2.351, adding +0.099.
+  - Over the base (2.1181), p23 s2a sits at +5.7 % against p22l's +11.0 %.
+  - Paper +0.046, reference +0.135, fim +0.054 over stage 1's end.
+- **The stage-1 model scores 0 on these probes**, as the base does, but the facts are not absent. Asked to fill the blank, it continues the document instead: it echoes the next tag, or writes "Calcite … CaCO3" outside the slot. Stage 2 teaches the slot.
+- **Reading.** The identification route carried over intact. The forward pairs (name → formula, name → bands) are where the c7 pile cost, which is consistent with single copies of HOM, webmineral and mindat (§23: webmineral and hom ended above p22c's levels). `probe_recall` across p23 e1 / e1.64 / final, p22c, p22l and p23 s2a (running 01:00) measures that directly on the stage-1 side.
