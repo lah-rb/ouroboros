@@ -21,7 +21,14 @@ from __future__ import annotations
 import re
 
 BIBLIOGRAPHY_HEADING = re.compile(
-    r"^[ \t]*#{1,6}[ \t]*(?:[\dIVX]+[.)]?[ \t]*)?(?:\*\*)?[ \t]*(?:"
+    r"^[ \t]*#{1,6}[ \t]*(?:[\dIVX]+[.)]?[ \t]*)?(?:\*\*)?[ \t]*"
+    # A translated paper's ORIGINAL-LANGUAGE list, as the translation heads it
+    # ("## Chinese References", "## Appendix: Chinese References"): Acta
+    # Petrologica Sinica papers print one, and 7 such windows sat in lingering
+    # partial packs, each turn spent on a reference list (2026-10-20).
+    r"(?:appendix[ \t]*[:.\-–]?[ \t]*)?"
+    r"(?:(?:chinese|english|japanese|korean|russian|original|foreign)[ \t]+(?:language[ \t]+)?)?"
+    r"(?:"
     r"references?(?:[ \t]+and[ \t]+notes|[ \t]+cited)?|notes[ \t]+and[ \t]+references"
     r"|bibliographic(?:al)?[ \t]+references"
     r"|bibliography|bibliographie|literature[ \t]+cited|works[ \t]+cited|cited[ \t]+literature"

@@ -620,7 +620,9 @@ async def book_missed(a) -> int:
             wj = json.load(open(w, encoding="utf-8"))
             why = _no_data_reason(raw)
             if why is not None:
-                no_data[wj["text"]] = (wj["index"], why)
+                # a list production itself now reads as one keeps its own label
+                if not pw.is_bibliography(wj["text"]):
+                    no_data[wj["text"]] = (wj["index"], why)
                 continue
             answers[wj["text"]] = raw
             graded = graded and os.path.exists(w.replace(".json", ".gate.json"))

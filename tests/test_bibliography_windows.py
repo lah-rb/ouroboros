@@ -77,6 +77,11 @@ def test_is_bibliography():
     assert is_bibliography("### 7. **REFERENCES**\n\n[1] A. B. 2001.\n")
     assert is_bibliography("## Referências Bibliográficas\n\nSILVA, J. 2010.\n")
     assert is_bibliography("## References\n\n1. A.\n\n## Bibliography\n\n2. B.\n")
+    # a translated paper's original-language list, as the translation heads it
+    assert is_bibliography("## References\n\n1. A.\n\n## Chinese References\n\n2. B.\n")
+    assert is_bibliography("## Appendix: Chinese References\n\nLi X. 2020.\n")
+    assert not is_bibliography("## Appendix\n\nLi X. 2020.\n")
+    assert not is_bibliography("## Chinese Samples\n\nLi X. 2020.\n")
     # a body section beside it, unheaded text, or a table: not a pure list
     assert not is_bibliography("## Results\n\nBand at 1086 cm-1 [12].\n\n" + REFS)
     assert not is_bibliography("Some leading text.\n\n" + REFS)
