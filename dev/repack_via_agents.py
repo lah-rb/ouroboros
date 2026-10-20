@@ -600,7 +600,11 @@ class ReplayEffects(LocalEffects):
 
 async def book_missed(a) -> int:
     manifest = json.load(open(os.path.join(a.inp, "manifest.json")))
-    os.environ["OUROBOROS_WINDOW_REPAIR_ROUNDS"] = str(manifest["_rounds_cap"])
+    # --keys with a raised --rounds-cap re-books papers already booked: a window
+    # the gate rejected for printing a value it then learned to read (13d075f5)
+    # is owed one more round, answered from the agent's existing answer.
+    cap = a.rounds_cap or manifest["_rounds_cap"]
+    os.environ["OUROBOROS_WINDOW_REPAIR_ROUNDS"] = str(cap)
     log_path = os.path.join(a.inp, "book_results.jsonl")
     done = set()
     if os.path.exists(log_path):
@@ -612,7 +616,9 @@ async def book_missed(a) -> int:
     fx = LocalEffects(a.root)
     tally = {"booked": 0, "pending": 0, "skipped": 0, "windows": 0, "repaired": 0}
     for key, m in manifest.items():
-        if key.startswith("_") or key in done:
+        if key.startswith("_") or (a.keys and key not in a.keys):
+            continue
+        if key in done and not a.keys:
             continue
         d = os.path.join(a.inp, key)
         wfiles = [os.path.join(d, f"window_{i:02d}.json") for i in m["windows"]]
@@ -741,6 +747,8 @@ def main() -> int:
     bm = sub.add_parser("book-missed")
     bm.add_argument("--in", dest="inp", required=True)
     bm.add_argument("--apply", action="store_true")
+    bm.add_argument("--keys", nargs="*", help="re-book these papers (booked or not)")
+    bm.add_argument("--rounds-cap", type=int, default=0)
     a = ap.parse_args()
     cmds = {"prepare": prepare, "gate": gate, "book": book,
             "prepare-missed": prepare_missed, "book-missed": book_missed}  # fmt: skip
