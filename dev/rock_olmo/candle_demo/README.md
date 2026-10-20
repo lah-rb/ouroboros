@@ -98,6 +98,19 @@ Where the page gets its responses, first match wins:
 2. `responses.jsonl` next to the page, when it is served over http(s);
 3. the copy inlined at build time.
 
+## Scoring (the demo's accounting, `demo_scoring.py`)
+
+The page scores what a reader would call right or nearly right. The research probes keep their pre-registered rules (`probe_chains.score`, `probe_scoring.score`), so the demo's rates are not PROCEDURE's.
+
+| pair | HIT | NEAR | MISS |
+|---|---|---|---|
+| bands → name, bands + lines → name | the name in the blank (a name with a parenthesis, e.g. Monazite-(Ce), included) | the name elsewhere in the answer | anything else |
+| formula → name | the name in the blank | **a polymorph twin** (same composition: aragonite for calcite), or the name elsewhere | anything else |
+| name → formula | the formula in the blank | **the formula anywhere in the generation**, in any notation (Fe2O3 for Fe3+2O3, FeS₂ for Fe(S2)), or **spelled out** (titanium dioxide) | anything else |
+| name → bands | **all four** reference bands within ±10 cm⁻¹, one-to-one | some of them | none |
+
+Rates are % correct with **a NEAR worth half a HIT**. `page/probe_lib.js` mirrors every rule for live runs, and `node test_probe_lib.js` fails if the two disagree on any stored response. After a rule change, `precompute.py --rescore` re-judges the stored generations without running a model.
+
 ## Rebuilding
 
 ```sh

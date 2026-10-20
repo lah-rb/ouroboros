@@ -54,7 +54,12 @@ from transformers import AutoModelForCausalLM, AutoTokenizer  # noqa: E402
 
 import probe_chains as pc  # noqa: E402
 import registry  # noqa: E402
-from build_probes import judge  # noqa: E402
+from demo_scoring import judge, polymorphs  # noqa: E402  (the demo's accounting; build_probes keeps the research rules)
+
+
+def polymorph_map(probes_file: str) -> dict:
+    """{canned species: [polymorphs]}: the page's formula -> name scorer reads it from the meta line."""
+    return {s["name"]: polymorphs(s["name"]) for s in json.load(open(probes_file, encoding="utf-8"))["species"]}
 
 BATCH = 16  # probe_chains.generate's batch size: the same left padding as the references
 DTYPES = {"bf16": torch.bfloat16, "fp32": torch.float32}
@@ -186,6 +191,20 @@ def write_jsonl(path: str, rows: list[dict]) -> None:
     os.replace(tmp, path)
 
 
+#: % correct credit per verdict (operator, 2026-10-20): a NEAR is half a HIT
+CREDIT = {"HIT": 1.0, "NEAR": 0.5, "MISS": 0.0}
+
+
+def rate_block(rows: list[dict], probes: dict[str, dict]) -> dict:
+    """{rates, counts, nears} per pair: rates are (HIT + NEAR/2) / n; counts are [HIT, n]; nears count the NEARs."""
+    st = collections.defaultdict(list)
+    for r in rows:
+        st[probes[r["probe"]]["pair"]].append(r["status"])
+    return {"rates": {pair: round(sum(CREDIT.get(x, 0.0) for x in v) / len(v), 4) for pair, v in st.items()},
+            "counts": {pair: [v.count("HIT"), len(v)] for pair, v in st.items()},
+            "nears": {pair: v.count("NEAR") for pair, v in st.items()}}
+
+
 def by_pair(rows: list[dict], probes: dict[str, dict]) -> dict[str, list[bool]]:
     out = collections.defaultdict(list)
     for r in rows:
@@ -255,11 +274,11 @@ def rescore(args, out: str) -> int:
     if val_out in files:
         val_rows = files[val_out][1:]
         for m in files[out][0]["models"]:
-            hits = by_pair([r for r in val_rows if r["model"] == m["key"]], probes)
-            m["rates"] = {pair: round(sum(v) / len(v), 4) for pair, v in hits.items()}
-            m["counts"] = {pair: [sum(v), len(v)] for pair, v in hits.items()}
+            m.update(rate_block([r for r in val_rows if r["model"] == m["key"]], probes))
         files[val_out][0]["models"] = files[out][0]["models"]
     meta = files[out][0]
+    meta["polymorphs"] = polymorph_map(args.probes)
+    meta["scoring"] = "demo_scoring.py (2026-10-20); rates credit a NEAR as half a HIT"
     if meta.get("cue_set"):
         c = cue_counts([r for r in files[out][1:] if r.get("set") == "cues"], cue)
         c.pop("n")
@@ -270,7 +289,8 @@ def rescore(args, out: str) -> int:
     for k, v in sorted(changed.items()):
         print(f"  {k}: {v}")
     for m in meta["models"]:
-        print(f"  {m['key']}: " + ", ".join(f"{pair} {a}/{b}" for pair, (a, b) in m["counts"].items()))
+        print(f"  {m['key']}: " + ", ".join(f"{pair} {a}/{b} HIT + {m['nears'][pair]} NEAR = {100 * m['rates'][pair]:.1f} %"
+                                           for pair, (a, b) in m["counts"].items()))
     if meta.get("cue_set"):
         print_cues(meta["cue_set"])
     return 0
@@ -354,9 +374,8 @@ def main() -> int:
         free(model, args.device)
 
         hits = by_pair(mine["validation"], val_by_id)
-        rates = {pair: round(sum(v) / len(v), 4) for pair, v in hits.items()}
-        metas.append({"key": key, "label": m["label"], "source": m["source"], "path": path, "rates": rates,
-                      "counts": {pair: [sum(v), len(v)] for pair, v in hits.items()}, "n_species": n_species})
+        metas.append({"key": key, "label": m["label"], "source": m["source"], "path": path,
+                      **rate_block(mine["validation"], val_by_id), "n_species": n_species})
         canned_hits = by_pair(mine["canned"], canned_by_id)
         print(f"[{time.time() - t0:.0f}s] {key} ({m['label']}) <- {path}")
         print("  validation: " + ", ".join(f"{pair} {sum(v)}/{len(v)}" for pair, v in hits.items()))
@@ -373,6 +392,8 @@ def main() -> int:
     meta = {"type": "meta", "built_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "runtime": f"HF transformers, {dtype_name}, greedy",
             "featured": featured, "models": metas, "device": args.device,
             "validation": {"file": os.path.basename(args.validation), "probes": len(val), "species": n_species}}
+    meta["polymorphs"] = polymorph_map(args.probes)
+    meta["scoring"] = "demo_scoring.py (2026-10-20); rates credit a NEAR as half a HIT"
     if cue_meta:
         meta["cue_set"] = cue_meta
     if args.limit:

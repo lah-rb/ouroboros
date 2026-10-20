@@ -190,10 +190,10 @@ const TABS = [
   { group: "Spectrum → mineral" },
   { id: "bands>name", label: "Raman bands → name", lede: "The four strongest Raman bands of a reference spectrum, strongest first, written digit by digit. The model names the mineral." },
   { id: "bands+lines>name", label: "Bands + LIBS lines → name", lede: "The same four Raman bands plus the four strongest LIBS emission lines." },
-  { id: "formula>name", label: "Formula → name", lede: "Only the chemical formula. Polymorphs share a formula, so this cue alone cannot always decide." },
+  { id: "formula>name", label: "Formula → name", lede: "Only the chemical formula. Polymorphs share a formula, so this cue alone cannot always decide: naming the polymorph twin counts as near." },
   { group: "Mineral → spectrum" },
-  { id: "name>formula", label: "Name → formula", lede: "The mineral name. The model writes its formula." },
-  { id: "name>bands", label: "Name → Raman bands", lede: "Name, formula and crystal system. The model writes the four strongest Raman bands, strongest first. A hit is two of the three strongest within ±10 cm⁻¹." },
+  { id: "name>formula", label: "Name → formula", lede: "The mineral name. The model writes its formula. A hit is the formula in the blank; the formula stated elsewhere, in parentheses or spelled out (titanium dioxide) counts as near." },
+  { id: "name>bands", label: "Name → Raman bands", lede: "Name, formula and crystal system. The model writes the four strongest Raman bands, strongest first. A hit is all four within ±10 cm⁻¹; some of them counts as near." },
   { group: "Stories" },
   { id: "polymorphs", label: "Polymorphs", lede: "Calcite and aragonite are both CaCO₃; anatase and rutile are both TiO₂. The formula cannot tell them apart. The spectrum can." },
   { id: "try", label: "Try your own", lede: "Type four band positions or a mineral name. The prompt is built in the same format as the probes." },
@@ -297,10 +297,12 @@ const liveKeys = () => (server ? models.filter((m) => server.keys.has(m.key)).ma
 const canRun = () => liveKeys().length > 0;
 
 // The Python verdict when the file has one, else the JS scorer.
-const verdict = (p, r) => (VERDICTS.includes(r.status) ? r.status : L.score(p.target, r.text, p.gold || gold[p.species]));
+const verdict = (p, r) => (VERDICTS.includes(r.status) ? r.status : L.score(p.target, r.text, p.gold || gold[p.species], p.pair));
 
 function setData(d) {
   data = d;
+  // the formula -> name scorer reads each species' polymorphs (same composition) from the meta line
+  for (const [sp, ps] of Object.entries(d?.meta?.polymorphs || {})) if (gold[sp] && Array.isArray(ps)) gold[sp].polymorphs = ps;
   chooseModels();
   for (const id of Object.keys(results)) if (!id.startsWith("custom:")) delete results[id];
   if (data) {
@@ -435,7 +437,7 @@ async function runProbe(p, keys = liveKeys()) {
     render();
     try {
       const g = await generate(m, p.prompt, p.max_new, p.stop);
-      (results[p.id] ||= {})[m] = { text: g.text, status: L.score(p.target, g.text, p.gold || gold[p.species]), ms: g.ms_total, source: "live" };
+      (results[p.id] ||= {})[m] = { text: g.text, status: L.score(p.target, g.text, p.gold || gold[p.species], p.pair), ms: g.ms_total, source: "live" };
     } catch (e) {
       (results[p.id] ||= {})[m] = { text: "error: " + e.message, status: "MISS", source: "error" };
     }
@@ -503,7 +505,7 @@ function renderFoot() {
   const n = feat?.n_species || Math.max(0, ...models.map((m) => m.n_species || 0));
   const built = data?.meta?.built_at ? `, ${String(data.meta.built_at).slice(0, 10)}` : "";
   $("#foot").textContent = `Greedy decoding, the same prompt for every model. A base model has never seen the fill-in-the-middle markers. ` +
-    (n ? `Rates: ${n} trained species, canonical reference values. ` : "") +
+    (n ? `Rates: ${n} trained species, canonical reference values; a near counts as half a hit. ` : "") +
     (data ? `Precomputed responses: ${data.meta.runtime || "recorded generations"}${built}. ` : "") +
     (canRun() ? `Live runs use candle (${server.quant}).` : "");
 }

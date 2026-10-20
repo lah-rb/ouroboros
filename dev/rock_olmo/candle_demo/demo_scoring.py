@@ -1,0 +1,185 @@
+"""The demo's accounting (operator, 2026-10-20). The research probes keep their pre-registered rules
+(probe_chains.score, probe_scoring.score); the demo page scores what a reader would call right or nearly right:
+
+  formula -> name   naming a POLYMORPH (another species with the same composition) is NEAR, not MISS:
+                    the formula alone cannot tell calcite from aragonite.
+  name -> formula   the formula stated anywhere in the generation -- in parentheses, in prose, with valence
+                    marks or subscript digits ("Hematite (Fe2O3)" for Fe3+2O3, "FeS₂" for Fe(S2)) -- or spelled
+                    out ("titanium dioxide") is NEAR, not MISS. A HIT is still the formula in the slot.
+  name -> bands     a HIT needs every reference band (the strongest four) within ±10 cm-1, one-to-one; some of
+                    them is NEAR; none is MISS. (The research probe's rule is two of the strongest three.)
+
+The name pairs (bands -> name, bands + lines -> name) score as probe_chains.score does. page/probe_lib.js mirrors
+every rule here; test_probe_lib.js checks the two agree on every stored response.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+
+import probe_chains as pc  # noqa: E402
+
+TOL_CM1 = 10.0
+SUB = str.maketrans("₀₁₂₃₄₅₆₇₈₉⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻", "01234567890123456789+-")
+#: element -> words that name it in prose (full names; stems only where adjective forms are common)
+ELEMENT_WORDS = {
+    "Li": ["lithium"], "Be": ["beryllium"], "B": ["boron", "borate", "boric"], "C": ["carbon"], "N": ["nitrogen", "nitrate", "nitride"],
+    "F": ["fluor"], "Na": ["sodium"], "Mg": ["magnesi"], "Al": ["alumin"], "Si": ["silic"], "P": ["phosph"],
+    "S": ["sulf", "sulph"], "Cl": ["chlor"], "K": ["potassium"], "Ca": ["calcium"], "Sc": ["scandium"],
+    "Ti": ["titan"], "V": ["vanad"], "Cr": ["chrom"], "Mn": ["mangan"], "Fe": ["iron", "ferr"], "Co": ["cobalt"],
+    "Ni": ["nickel"], "Cu": ["copper", "cupr"], "Zn": ["zinc"], "Ga": ["gallium"], "Ge": ["germanium"],
+    "As": ["arsen"], "Se": ["selen"], "Br": ["brom"], "Rb": ["rubidium"], "Sr": ["strontium"], "Y": ["yttrium"],
+    "Zr": ["zircon"], "Nb": ["niobium"], "Mo": ["molybd"], "Ru": ["ruthenium"], "Rh": ["rhodium"],
+    "Pd": ["palladium"], "Ag": ["silver"], "Cd": ["cadmium"], "In": ["indium"], "Sn": [r"\btin\b", "stann"],
+    "Sb": ["antimon"], "Te": ["tellur"], "I": ["iod"], "Cs": ["caesium", "cesium"], "Ba": ["barium"],
+    "La": ["lanthanum"], "Ce": ["cerium"], "Pr": ["praseodymium"], "Nd": ["neodymium"], "Sm": ["samarium"],
+    "Eu": ["europium"], "Gd": ["gadolinium"], "Tb": ["terbium"], "Dy": ["dysprosium"], "Ho": ["holmium"],
+    "Er": ["erbium"], "Tm": ["thulium"], "Yb": ["ytterbium"], "Lu": ["lutetium"], "Hf": ["hafnium"],
+    "Ta": ["tantal"], "W": ["tungst"], "Re": ["rhenium"], "Os": ["osmium"], "Ir": ["iridium"], "Pt": ["platin"],
+    "Au": ["gold"], "Hg": ["mercur"], "Tl": ["thallium"], "Pb": [r"\blead\b"], "Bi": ["bismuth"], "Th": ["thorium"],
+    "U": ["uranium", "uranyl"],
+}
+OXYGEN_WORDS = ["oxide", "oxid", "oxygen", "hydroxide", "hydrate", "water", "carbonate", "sulfate", "sulphate",
+                "silicate", "phosphate", "borate", "nitrate", "arsenate", "vanadate", "chromate", "molybdate",
+                "tungstate", "tellurate", "tellurite", "selenate", "selenite", "sulfite", "titanate", "niobate",
+                "tantalate", "uranate", "aluminate", "ferrate", "manganate", "antimonate", "germanate", "iodate"]
+
+
+# ── formulas as compositions ─────────────────────────────────────────
+def _clean(f: str) -> str:
+    f = f.translate(SUB)
+    f = re.sub(r"([A-Z][a-z]?)\d*[+\-](?![A-Za-z(])", r"\1", f)  # valence marks: Fe3+2O3 -> Fe2O3, Fe2+ -> Fe
+    f = re.sub(r"([A-Z][a-z]?)\d*[+\-]", r"\1", f)
+    return f.replace("[", "(").replace("]", ")").replace("{", "(").replace("}", ")")
+
+
+def composition(f: str) -> dict[str, float] | None:
+    """Element -> count for a formula ('CaSO4·2H2O', 'Fe(S2)', 'Fe3+2O3'); None when a site holds alternatives
+    ('(Fe,Mn)') or the string is not a formula."""
+    f = _clean(f).strip()
+    if not f or "," in f or not re.match(r"^[0-9]*[A-Z(]", f):
+        return None
+    total: dict[str, float] = {}
+    for part in re.split(r"[·•∙.*]", f):
+        part = part.strip()
+        if not part:
+            continue
+        m = re.match(r"^(\d+(?:\.\d+)?)(.*)$", part)
+        mult, body = (float(m.group(1)), m.group(2)) if m and m.group(2) and m.group(2)[0] in "ABCDEFGHIJKLMNOPQRSTUVWXYZ(" else (1.0, part)
+        parsed = _parse(body)
+        if parsed is None:
+            return None
+        for el, n in parsed.items():
+            total[el] = total.get(el, 0.0) + n * mult
+    return total or None
+
+
+def _parse(s: str) -> dict[str, float] | None:
+    stack: list[dict[str, float]] = [{}]
+    i = 0
+    while i < len(s):
+        c = s[i]
+        if c == "(":
+            stack.append({})
+            i += 1
+        elif c == ")":
+            if len(stack) == 1:
+                return None
+            m = re.match(r"\d+(?:\.\d+)?", s[i + 1 :])
+            n = float(m.group(0)) if m else 1.0
+            i += 1 + (len(m.group(0)) if m else 0)
+            top = stack.pop()
+            for el, k in top.items():
+                stack[-1][el] = stack[-1].get(el, 0.0) + k * n
+        else:
+            m = re.match(r"([A-Z][a-z]?)(\d+(?:\.\d+)?)?", s[i:])
+            if not m or m.group(1) not in ELEMENT_WORDS and m.group(1) not in ("H", "O"):
+                return None
+            stack[-1][m.group(1)] = stack[-1].get(m.group(1), 0.0) + (float(m.group(2)) if m.group(2) else 1.0)
+            i += len(m.group(0))
+    return stack[0] if len(stack) == 1 else None
+
+
+def _same(a: dict | None, b: dict | None) -> bool:
+    return bool(a) and bool(b) and set(a) == set(b) and all(abs(a[k] - b[k]) < 1e-6 for k in a)
+
+
+def formula_stated(gen: str, formula: str) -> bool:
+    """The formula appears somewhere in the generation: any formula-like token with the same composition, or
+    the canonical string."""
+    want = composition(formula)
+    for tok in re.findall(r"[A-Z(\[][A-Za-z0-9()\[\]·•.+\-₀-₉⁰-⁹⁺⁻]*", gen.translate(SUB)):
+        tok = tok.rstrip(".,;:)").lstrip("(") if tok.count("(") != tok.count(")") else tok
+        if _same(composition(tok), want):
+            return True
+    return pc._canon(pc._norm(formula)) in pc._canon(pc._norm(gen.translate(SUB)))
+
+
+def formula_spelled(gen: str, formula: str) -> bool:
+    """Every element of the formula named in words ('titanium dioxide' for TiO2); oxygen by any oxide/oxyanion
+    word; hydrogen not required."""
+    comp = composition(formula)
+    els = set(comp) if comp else set(re.findall(r"[A-Z][a-z]?", _clean(formula)))
+    g = gen.lower()
+    for el in els - {"O", "H"}:
+        words = ELEMENT_WORDS.get(el)
+        if not words or not any(re.search(w, g) for w in words):
+            return False
+    if "O" in els and not any(w in g for w in OXYGEN_WORDS):
+        return False
+    return bool(els - {"H"})
+
+
+# ── polymorphs ───────────────────────────────────────────────────────
+_POLY: dict[str, list[str]] | None = None
+
+
+def polymorphs(species: str) -> list[str]:
+    """Other species whose formula has the same composition (from the XML records)."""
+    global _POLY
+    if _POLY is None:
+        d = json.load(open(pc.RECORDS))
+        recs = [(r["species"], composition(r["formula"])) for g in ("trained", "untouched") for r in d[g]]
+        _POLY = {}
+        for sp, comp in recs:
+            if comp:
+                _POLY[sp] = [o for o, c in recs if o != sp and _same(c, comp)]
+    return _POLY.get(species, [])
+
+
+def names(ans: str, name: str) -> bool:
+    """The answer names `name`: the whole name first, then probe_chains' first-segment rule."""
+    return pc.score("name", ans, {"name": name}) == "HIT"
+
+
+# ── the judge ────────────────────────────────────────────────────────
+def score_bands(gen: str, ref: list) -> str:
+    nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", gen)[:12]]
+    free = list(nums)
+    hit = 0
+    for b in ref:
+        j = next((i for i, x in enumerate(free) if abs(x - b) <= TOL_CM1), None)
+        if j is not None:
+            hit += 1
+            free.pop(j)
+    return "HIT" if hit == len(ref) else ("NEAR" if hit else "MISS")
+
+
+def judge(pair: str, gen: str, g: dict) -> tuple[str, str]:
+    """(extracted answer, HIT / NEAR / MISS) under the demo's accounting."""
+    if pair == "name>bands":
+        return gen.lstrip().split("\n", 1)[0].strip(), score_bands(gen, [float(b) for b in g["bands"]])
+    target = "formula" if pair == "name>formula" else "name"
+    ans = pc.extract(gen, "xml", target)
+    status = pc.score(target, ans, g)
+    if pair == "formula>name" and status == "MISS" and any(names(ans, p) for p in polymorphs(g["name"])):
+        status = "NEAR"
+    if pair == "name>formula" and status == "MISS" and (formula_stated(gen, g["formula"]) or formula_spelled(gen, g["formula"])):
+        status = "NEAR"
+    return ans, status

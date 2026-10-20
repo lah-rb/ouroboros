@@ -1,11 +1,9 @@
-// node test_probe_lib.js — the page's prompt builders and scorers against the Python probes.
-// Every canned prompt the page can rebuild must be byte-identical, and every stored verdict
-// (bf16 reference and any recorded quantized run) must score the same in JS.
-// If cue_probes.json exists, every cue prompt (the page rebuilds all of them) must be
-// byte-identical too.
-// If responses.jsonl exists, its verdicts are compared too; a disagreement there is reported
-// as a WARN, not a failure: the page shows the Python verdict for precomputed responses and
-// uses the JS scorer only for live runs.
+// node test_probe_lib.js — the page's prompt builders and scorer against the Python side.
+// Every canned prompt the page can rebuild must be byte-identical, and so must every cue prompt
+// (cue_probes.json). Every stored verdict in responses.jsonl -- scored by demo_scoring.py, the
+// demo's accounting (2026-10-20) -- must score the same in JS: the page shows the Python verdict
+// for precomputed responses and uses the JS scorer for live runs, so the two must not drift.
+// (The bf16 references in probes.json were scored by the research rules and are not compared.)
 const fs = require("fs");
 const path = require("path");
 const lib = require("./page/probe_lib.js");
@@ -19,15 +17,8 @@ for (const p of doc.probes) {
   if (p.pair === "bands>name") { n++; if (lib.bandsToName(g.bands) !== p.prompt) fail(`${p.id} prompt`); }
   if (p.pair === "bands+lines>name") { n++; if (lib.bandsLinesToName(g.bands, g.lines) !== p.prompt) fail(`${p.id} prompt`); }
   if (p.pair === "name>formula") { n++; if (lib.nameToFormula(g.name) !== p.prompt) fail(`${p.id} prompt`); }
-  for (const [src, runs] of [["reference", p.reference], ["recorded", p.recorded || {}]]) {
-    for (const [model, r] of Object.entries(runs)) {
-      n++;
-      const s = lib.score(p.target, r.text, g);
-      if (s !== r.status) fail(`${p.id} ${src}/${model}: js ${s} vs py ${r.status} on ${JSON.stringify(r.text.slice(0, 60))}`);
-    }
-  }
 }
-console.log(`${n - bad}/${n} checks agree with the Python probes`);
+console.log(`${n - bad}/${n} canned prompts rebuilt byte-identically in JS`);
 
 const cueFile = path.join(__dirname, "cue_probes.json");
 if (fs.existsSync(cueFile)) {
@@ -46,16 +37,20 @@ if (fs.existsSync(cueFile)) {
 
 const jsonl = path.join(__dirname, "responses.jsonl");
 if (fs.existsSync(jsonl)) {
-  let m = 0, warn = 0;
+  let m = 0, wrong = 0;
   for (const line of fs.readFileSync(jsonl, "utf8").split(/\r?\n/)) {
     if (!line.trim()) continue;
     const o = JSON.parse(line);
+    if (o.type === "meta") {  // the formula -> name scorer reads the polymorphs from the meta line, as the page does
+      for (const [sp, ps] of Object.entries(o.polymorphs || {})) if (gold[sp]) gold[sp].polymorphs = ps;
+      continue;
+    }
     if (o.type !== "response" || !byId[o.probe]) continue;
     const p = byId[o.probe];
     m++;
-    const s = lib.score(p.target, o.text, p.g);
-    if (s !== o.status) { warn++; console.log(`WARN ${o.probe} ${o.model}: js ${s} vs py ${o.status} on ${JSON.stringify(o.text.slice(0, 60))}`); }
+    const s = lib.score(p.target, o.text, p.g, p.pair);
+    if (s !== o.status) { wrong++; fail(`${o.probe} ${o.model}: js ${s} vs py ${o.status} on ${JSON.stringify(o.text.slice(0, 80))}`); }
   }
-  console.log(`responses.jsonl: ${m - warn}/${m} verdicts agree with the JS scorer`);
+  console.log(`responses.jsonl: ${m - wrong}/${m} verdicts agree with the JS scorer`);
 }
 process.exit(bad ? 1 : 0);
