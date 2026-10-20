@@ -13,7 +13,8 @@ Open **`spectra-demo.html`** in Chrome, Edge or Firefox, on Windows, macOS or Li
 - **Load responses…** shows the responses from another `.jsonl` file, for example one generated after the page was built. You can also drop the file onto the page. The pill then names the file.
 - Models, labels, order and the highlighted model come from the responses file.
 - `?models=k1,k2` picks and orders the models shown; unknown keys are ignored. Example: `spectra-demo.html?models=base,p23s2#polymorphs`. To add a query on Windows, paste a `file:///C:/Users/<you>/Downloads/spectra-demo.html?models=base,p23s2` URL into the address bar.
-- Deep links open a view directly: `#polymorphs`, `#name>bands`, `#formula>name`, `#try`.
+- Deep links open a view directly: `#polymorphs`, `#name>bands`, `#formula>name`, `#try`, `#training`.
+- **How it was trained** shows the corpus (the scraper's paper funnel, the stage-1 sources) and the three training stages with real training examples. It appears when the page was built with `training_story.json`.
 - **Try your own** needs live mode. Opened from disk, the page says so.
 
 ## Live mode (optional)
@@ -126,15 +127,18 @@ cd dev/rock_olmo
 #    The cue set (bands alone vs bands + LIBS lines, every trained species) for one model:
 #    add --cue-model p23s2 to the run above, or merge it into an existing file:
 ./.venv/bin/python candle_demo/precompute.py --cue-only --cue-model p23s2 --batch 8
-# 2. The page: static/index.html (served) and spectra-demo.html (to share).
+# 2. The training story for "How it was trained" (root venv: it reads the scraper databank and the corpus manifests).
+../../.venv/bin/python candle_demo/build_training_story.py
+# 3. The page: static/index.html (served) and spectra-demo.html (to share).
 python3 candle_demo/build_page.py
-# 3. The page's prompt builders and scorers vs the Python probes.
+# 4. The page's prompt builders and scorers vs the Python probes.
 node candle_demo/test_probe_lib.js
 ```
 
 - `build_page.py` needs only the Python standard library. On Windows it runs as `py candle_demo\build_page.py`.
 - The fonts are downloaded once into `page/fonts/` (IBM Plex Sans and Mono, latin subset), so later builds are offline. Without them, the page uses the system fonts. `--no-fonts` skips them.
 - `build_page.py` fails if the page would load anything over the network.
+- Without `training_story.json`, `build_page.py` still builds; the page then hides the **How it was trained** tab.
 - `precompute.py --limit 2 --device cpu --model "base=OLMo 2 1B base=base"` is a quick check on CPU (float32). With `--limit`, it writes `responses.debug.jsonl`.
 - Without precomputed responses, `make_bootstrap_jsonl.py` converts the bf16 references stored in `probes.json` (`--recorded`: the Q8_0 candle recordings) into a `responses.jsonl` for `v3l` and `base`. It does not overwrite a file that precompute.py wrote.
 
@@ -166,7 +170,9 @@ cd .. && ./.venv/bin/python candle_demo/check_quant.py --probes candle_demo/vali
 | `validation.json` | the 180 rate probes (60 species × 3 pairs) |
 | `cue_probes.json` | the cue set: every trained species, bands alone and bands + LIBS lines |
 | `responses.jsonl` | the precomputed responses the page inlines |
+| `training_story.json` | the corpus numbers, the stages and their training examples for **How it was trained** |
 | `build_page.py`, `precompute.py`, `make_bootstrap_jsonl.py` | build the page and its responses |
+| `build_training_story.py` | builds `training_story.json` from the scraper databank and the corpus manifests |
 | `build_probes.py`, `build_cue_probes.py`, `check_quant.py`, `test_probe_lib.js` | build and check the probes |
 | `src/` | the candle server: `quantize`, `serve`, `run`, `check-tokens` |
 

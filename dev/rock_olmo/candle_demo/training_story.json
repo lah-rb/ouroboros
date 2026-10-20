@@ -1,0 +1,250 @@
+{
+ "built_at": "2026-10-20T08:27:02",
+ "scraper": {
+  "catalogued": 18063,
+  "extracted": 7144,
+  "accepted": 4269,
+  "denied": 2755,
+  "packed": 4269,
+  "translated": 839,
+  "tables_triaged": 1636,
+  "figures": 102199,
+  "supplements": 406,
+  "licences": {
+   "CC-BY": 2269,
+   "unknown": 1706,
+   "other open access": 162,
+   "other": 110,
+   "public domain": 22
+  }
+ },
+ "corpus": {
+  "stage0": {
+   "tokens": 285188096,
+   "sources": {
+    "fim/dclm": 0.175,
+    "fim/pes2o": 0.489,
+    "fim/wiki": 0.235,
+    "plain/dclm": 0.02,
+    "plain/pes2o": 0.055,
+    "plain/wiki": 0.026
+   }
+  },
+  "stage1": {
+   "tokens_per_epoch": 188743680,
+   "sources": [
+    {
+     "source": "paper_markdown",
+     "label": "Papers (OCR'd, figures and tables inlined)",
+     "docs": 4193,
+     "tokens": 142420363,
+     "share": 0.8097
+    },
+    {
+     "source": "reference",
+     "label": "Reference facts, as prose frames",
+     "docs": 117361,
+     "tokens": 12163229,
+     "share": 0.0692
+    },
+    {
+     "source": "webmineral",
+     "label": "Webmineral sheets",
+     "docs": 4607,
+     "tokens": 7014168,
+     "share": 0.0399
+    },
+    {
+     "source": "supplement_markdown",
+     "label": "Paper supplements",
+     "docs": 399,
+     "tokens": 5684146,
+     "share": 0.0323
+    },
+    {
+     "source": "hom",
+     "label": "Handbook of Mineralogy",
+     "docs": 3745,
+     "tokens": 3439047,
+     "share": 0.0196
+    },
+    {
+     "source": "pack_prose",
+     "label": "Packed paper facts, as prose",
+     "docs": 4189,
+     "tokens": 2726808,
+     "share": 0.0155
+    },
+    {
+     "source": "binder_markdown",
+     "label": "The binder (foundations)",
+     "docs": 24,
+     "tokens": 1453872,
+     "share": 0.0083
+    },
+    {
+     "source": "mindat_prose",
+     "label": "Mindat descriptions",
+     "docs": 8433,
+     "tokens": 983329,
+     "share": 0.0056
+    }
+   ],
+   "figures_inlined": 105891,
+   "tables_corrected_docs": 1022,
+   "facts": 69272,
+   "replay_pool_tokens": 422723584,
+   "replay_pool_docs": 150481,
+   "replay_fim_docs": 49438
+  },
+  "stage2": {
+   "species_trained": 1685,
+   "species_held_out": 100,
+   "budget_arm": {
+    "tokens": 41299968,
+    "share": {
+     "xml_fim": 0.6272,
+     "other": 0.0694,
+     "replay": 0.08,
+     "xml_plain": 0.0232,
+     "paper": 0.2001
+    }
+   },
+   "anneal": {
+    "tokens": 20234240,
+    "share": {
+     "xml_fim": 0.6527,
+     "other": 0.05,
+     "xml_plain": 0.0474,
+     "replay": 0.07,
+     "paper": 0.18
+    }
+   }
+  }
+ },
+ "stages": [
+  {
+   "key": "s0",
+   "name": "Stage 0 · fill-in-the-middle primer",
+   "model": "p22a-c6-xml1-s0a",
+   "init": "OLMo 2 1B base (OLMo-2-0425-1B)",
+   "data": "285 M tokens of general science and encyclopaedic prose, 90 % rearranged around a blank",
+   "schedule": "1,500 steps at lr 3e-5 (≈ 49 M tokens, stopped by its pre-registered rule), then a 348-step anneal to 0",
+   "why": "Teach the three fill-in-the-middle markers the tokenizer reserves but the base model never used, on text it already speaks.",
+   "examples": [
+    {
+     "title": "A science paper, rearranged for fill-in-the-middle (PSM)",
+     "source": "dolmino pes2o (ODC-BY)",
+     "text": "<|fim_prefix|>Ethyltriphenylphosphonium bromide dihydrate\n\nIn the crystal structure of the title hydrated bromide salt, C20H20P+·Br−·2H2O, O—H⋯Br and O—H⋯O hydrogen bonds as well as C—H⋯Br contacts connect the different components into a three-dimensional network. In the …<|fim_suffix|>with a fixed angle around the C-C bond to best fit the experimental electron density [HFIX 137 in the SHELX program suite (Sheldrick, 2008)]. The H atoms of the water mo-supplementary materials sup-2 …<|fim_middle|>model approximation, with U(H) set to 1.2U eq (C).\nThe hydrogen atoms of the methyl group were allowed to rotate",
+     "note": "The model learns to read a prefix and a suffix and write the missing middle."
+    }
+   ]
+  },
+  {
+   "key": "s1",
+   "name": "Stage 1 · the domain pile",
+   "model": "p23-c7-xml2-s1",
+   "init": "stage 0",
+   "data": "188.7 M tokens per epoch, every document once per epoch, two epochs; plus 423 M tokens of fresh general replay",
+   "schedule": "9,346 steps · 612 M tokens · lr 4e-5, halved to 2e-5 at step 1,100 · replay 30 → 50 → 40 % under a forecast guard · 2 × RTX 3090, 33 h",
+   "why": "Read the field: papers, their supplements, reference facts and encyclopaedic sheets, while replay keeps general ability.",
+   "examples": [
+    {
+     "title": "A paper paragraph: “INVESTIGATION ON A ROMAN COPPER ALLOY ARTEFACT FROM POMPEII (ITALY)”",
+     "source": "doi_10.1002_adic.200690021 (cc-by)",
+     "text": "For the completeness of the microRaman analysis, the composition of the microfragment samples has also been investigated. In particular, the aim of the investigation was to ascertain whether on the bright red surface of these metallic microfragments (M1, M2), were also present thin-intermetallic-compounds, or layers referable to some oxidation products of Sn. As an example, the results reported in Figure 2.e show that the signal recorded on a red spot exhibits a strong band at 295 cm $ ^{-1} $ which can be assigned to Cu $ _{2} $O. For the sake of comparison, the spectrum at the top of Figure 2.e has been recorded on a reference Cu $ _{2} $O sample in the powder form. This spectrum shows a …",
+     "note": "4,193 papers, each read once per epoch; 839 of them translated to English first."
+    },
+    {
+     "title": "A figure, read by the vision model and inlined: “Raman characterization of painted mortar in Republican Roman mosaics”",
+     "source": "doi_10.1002_jrs.1970 (cc-by)",
+     "text": "> [FIGURE fig_00.png — VLM reading]: X-axis: Wavenumber/cm⁻¹, ranging from ~1000 to ~1800, increasing left to right. Y-axis: Raman Intensity/Arbitr. Units, ranging from 0 to ~30+, increasing bottom to top. A single noisy Raman trace is plotted. Notable features: * A broad band centered near ~1566 cm⁻¹, labeled “1566” at its apex; peak intensity ~32 arbitrary units. * A broad, multi-component band in the ~1350–1300 cm⁻¹ region, with a label “+314” (?) placed above the region near ~1340 cm⁻¹; the maximum intensity in this region is ~24–25 arbitrary units. * A sharp peak at ~1086 cm⁻¹, labeled …",
+     "note": "105,891 figure readings sit where their figures were, so plotted spectra become text."
+    },
+    {
+     "title": "Reference facts about Calcite, in several phrasings",
+     "source": "generated from mindat / RRUFF facts",
+     "text": "Calcite: CaCO3.\nThe species Calcite corresponds to CaCO3.\nThe IMA formula of Calcite is CaCO3.\nChemically, Calcite is CaCO3.\nIf you measure Calcite (CaCO3) by Raman spectroscopy at 785 nm excitation, expect bands near 155.2, 281.6, 712.6, 1086.2, 1191.3, 1203.9, 1213.5 cm-1 — peak-picked from the RRUFF spectrum (R050009).\nFor Calcite, CaCO3, the Raman band positions peak-picked from the RRUFF spectrum (R050009) are 155.2, 281.6, 712.6, 1086.2, 1191.3, 1203.9, 1213.5 cm-1.\nBands at 155.2, 281.6, 712.6, 1086.2, 1191.3, 1203.9, 1213.5 cm-1 — peak-picked from the RRUFF spectrum (R050009) — make up the Raman signature of Calcite (CaCO3).\nThe strongest-region Raman features of Calcite (CaCO3) sit at 155.2, 281.6, 712.6, 1086.2, 1191.3, 1203.9, 1213.5 cm-1, peak-picked from the RRUFF spectrum (R050009).",
+     "note": "69,272 facts, each written in four distinct frames, so a fact is learned, not a sentence."
+    },
+    {
+     "title": "Facts extracted from a paper, as prose",
+     "source": "pack:doi_10.1002_adic.200690021 (pack)",
+     "text": "Roman copper-alloy vasa faecaria artefact 53711 from Pompeii investigated by micro-FTIR, micro-Raman, SEM-EDX and FAAS. Surface corrosion identified as malachite Cu2CO3(OH)2·H2O and azurite Cu3(CO3)2(OH)2 by IR/Raman with band assignments reported, e.g. Raman Cu2O band at ~295 cm-1 on bright red microfragments M1/M2. SEM-EDX of surface shows Cu only, cross-section shows Sn enrichment ~10% in inner layer; EDX spectra peak labels for Cu, Sn, Pb, O, Cl, Au are readable in VLM readings. Destructive FAAS gives bulk metal compositions for microfragments M1, M2, ZI, ZE with Cu ~90.9-91.4%, Sn …",
+     "note": "The scraper's structured extraction (a 'pack') of each accepted paper, rendered back to text."
+    },
+    {
+     "title": "General text, replayed",
+     "source": "dolmino wiki (ODC-BY)",
+     "text": "Organic Chemistry/Introduction to reactions/Polar and radical reactions\n\nHomolytic vs heterolytic cleavage.\nTwo bonded atoms can come apart from each other in one of two ways. Either \nIn homolytic cleavage, each atom leaves with one-half of the shared electrons (one electron for a single bond, or two for double bonds). \nA—B → A* + B*\nA* and B* represent uncharged radicals. The \"*\" represents an unbonded, unpaired valence electron.\nIn heterolytic …",
+     "note": "Fresh general text (40-50 % of each step at the end), so the model keeps what it knew."
+    },
+    {
+     "title": "General text in fill-in-the-middle form",
+     "source": "dolmino pes2o (ODC-BY)",
+     "text": "<|fim_prefix|>CASE REPORT Danon Disease in an Asymptomatic Woman: A Five-Year Follow Up\n\nshe was diagnosed with acute myocarditis. Patient was referred to a specialized HF center, where a Doppler echocardiography …<|fim_suffix|>disorder.\nIn the last months she has been in isolation due to the COVID-19 pandemic and routinely performed physical activities and in telemedicine …<|fim_middle|>the WPW-type preexcitation.  Since then, the patient has been asymptomatic, undergoing cardiac rehabilitation and …",
+     "note": "A third of the replay keeps the stage-0 skill fresh."
+    }
+   ]
+  },
+  {
+   "key": "s2",
+   "name": "Stage 2 · records with one blank",
+   "model": "p23c-c7-xml2-s2a",
+   "init": "stage 1",
+   "data": "One XML record per mineral (1,685 species); each training example blanks one field",
+   "schedule": "Budget arm: 1,260 steps, 41.3 M tokens, lr 2e-5 → 0. Anneal: 617 steps, 20.2 M tokens, lr 1e-5 → 0, clean then graded instrument noise",
+   "why": "Turn what stage 1 read into answers: fill the blank from the cue (bands, lines, formula, name), on clean and instrument-like readings.",
+   "examples": [
+    {
+     "title": "Raman bands → name (positions written digit by digit)",
+     "source": "stage2b · xmlr:Calcite:g:bands>name:t4",
+     "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"5\"><top>1 0 9 0</top><next>2 9 0</next><next>1 5 0</next><next>1 1 9 0</next></raman>\n</mineral><|fim_middle|>",
+     "completion": "Calcite",
+     "note": "Instrument draw: instrument portable, grid 5, offset 0.0. The loss is on the completion only."
+    },
+    {
+     "title": "Raman bands + LIBS lines → name",
+     "source": "stage2b · xmlr:Calcite:g:bands+lines>name:t0",
+     "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"5\"><top>1 0 9 0</top><next>2 8 0</next><next>1 5 5</next><next>1 1 9 0</next></raman>\n<libs><line>1 9 3 . 1 7</line><line>4 2 2 . 7 5</line><line>7 7 7 . 1 3</line><line>7 7 7 . 4 0</line></libs>\n</mineral><|fim_middle|>",
+     "completion": "Calcite",
+     "note": "Instrument draw: instrument portable, grid 5, offset 0.0. The loss is on the completion only."
+    },
+    {
+     "title": "Formula → name",
+     "source": "stage2b · xmlg:Calcite:g:formula>name:R:sf:psm#0",
+     "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\" formula=\"CaCO3\">\n</mineral><|fim_middle|>",
+     "completion": "Calcite",
+     "note": "The loss is on the completion only."
+    },
+    {
+     "title": "Name → formula",
+     "source": "stage2l · xmlg:Calcite:g:name>formula:R:sf:psm#0",
+     "prompt": "<|fim_prefix|><mineral species=\"Calcite\" formula=\"<|fim_suffix|>\">\n</mineral><|fim_middle|>",
+     "completion": "CaCO3",
+     "note": "The loss is on the completion only."
+    },
+    {
+     "title": "Fill the Raman bands of a full record",
+     "source": "stage2b · xml:Calcite:full:raman:p0:psm",
+     "prompt": "<|fim_prefix|><mineral species=\"Calcite\" formula=\"CaCO3\" system=\"trigonal\">\n<raman laser_nm=\"785\"><|fim_suffix|></raman>\n<libs><line>193.09</line><line>422.67</line><line>777.19</line><line>777.42</line></libs>\n</mineral><|fim_middle|>",
+     "completion": "<top>1086</top><next>282</next><next>155</next><next>1191</next>",
+     "note": "The loss is on the completion only."
+    },
+    {
+     "title": "Denoise: a noisy reading → the reference bands (the anneal's two-step route)",
+     "source": "stage2l · xmll:Calcite:g:bands>reference:t1:a0",
+     "prompt": "<|fim_prefix|><mineral>\n<raman resolution_cm1=\"5\"><top>1 0 8 5</top><next>2 8 5</next><next>1 5 5</next><next>1 1 8 5</next></raman>\n<reference><|fim_suffix|></reference>\n</mineral><|fim_middle|>",
+     "completion": "<top>1 0 8 6</top><next>2 8 2</next><next>1 5 5</next><next>1 1 9 1</next>",
+     "note": "Instrument draw: instrument portable, grid 5, offset 0.0, severity 0.055. The loss is on the completion only."
+    },
+    {
+     "title": "A whole record, read as plain text",
+     "source": "stage2 · xml_plain bundle",
+     "text": "<mineral species=\"Calcite\" formula=\"CaCO3\" system=\"trigonal\">\n<libs><line>193.09</line><line>422.67</line><line>777.19</line><line>777.42</line></libs>\n<raman laser_nm=\"785\"><top>1086</top><next>282</next><next>155</next><next>1191</next></raman>\n</mineral>",
+     "note": "Catalogue bundles, full loss: the schema itself."
+    }
+   ]
+  }
+ ]
+}

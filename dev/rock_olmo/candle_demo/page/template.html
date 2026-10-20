@@ -20,6 +20,7 @@
   --near: #9a6200; --near-soft: #fbf0db;
   --miss: #b0302f; --miss-soft: #f9e4e3;
   --code: #f6f7f9;
+  --bar: var(--accent); --bar-track: var(--accent-soft);
   --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
@@ -29,6 +30,7 @@
     --accent: #8fb0ff; --accent-soft: #1b2944; --blank: #c4a3f5; --blank-soft: #2a2140;
     --hit: #5fcf90; --hit-soft: #16301f; --near: #e8aa45; --near-soft: #33270f;
     --miss: #f08080; --miss-soft: #3a1b1b; --code: #10161f;
+    --bar: #6a90e8; --bar-track: #1b2944;
   }
 }
 :root[data-theme="dark"] {
@@ -36,6 +38,7 @@
   --accent: #8fb0ff; --accent-soft: #1b2944; --blank: #c4a3f5; --blank-soft: #2a2140;
   --hit: #5fcf90; --hit-soft: #16301f; --near: #e8aa45; --near-soft: #33270f;
   --miss: #f08080; --miss-soft: #3a1b1b; --code: #10161f;
+  --bar: #6a90e8; --bar-track: #1b2944;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -139,11 +142,78 @@ details .plabel { display: block; margin-top: 8px; font-size: 12px; color: var(-
 .load-msg:empty { display: none; }
 body.dropping main { outline: 2px dashed var(--accent); outline-offset: -8px; border-radius: 16px; }
 
+/* how it was trained */
+.train { display: grid; gap: 32px; }
+.train-part { display: grid; gap: 16px; }
+.figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; }
+.fig { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; display: grid; gap: 2px; align-content: start; }
+.fig .v { font-size: 24px; font-weight: 600; }
+.fig .l { font-size: 13px; color: var(--muted); }
+.glance { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 16px; align-items: start; }
+.glance .card > p { font-size: 14px; }
+/* horizontal bars: one hue, a lighter track of the same hue, rounded at the value end */
+.bars { display: grid; grid-template-columns: minmax(0, 11em) minmax(48px, 1fr) max-content; gap: 8px 12px; align-items: center; }
+.bars > div { display: contents; }
+.bars .bl { font-size: 14px; line-height: 1.3; }
+.bars .bl small { display: block; font-size: 12px; color: var(--muted); }
+.bars .bv { font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; }
+.track { display: block; height: 12px; background: var(--bar-track); border-radius: 0 4px 4px 0; }
+.track > i { display: block; height: 100%; min-width: 2px; background: var(--bar); border-radius: 0 4px 4px 0; }
+.side { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 14px; color: var(--muted); }
+.side b { color: var(--ink); font-weight: 600; }
+.table-wrap { overflow-x: auto; }
+table.src { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.src th, table.src td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+table.src thead th { font-size: 12px; font-weight: 500; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+table.src tbody th { font-weight: 400; }
+table.src .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.src td.share { width: 36%; min-width: 110px; }
+table.src td.share .cell { display: flex; align-items: center; gap: 8px; }
+table.src td.share .track { flex: 1; }
+table.src td.share .pct { min-width: 3.6em; text-align: right; font-variant-numeric: tabular-nums; }
+table.src .docs-inline { display: none; font-size: 12px; color: var(--muted); }
+.stages { list-style: none; margin: 0; padding: 0; display: grid; }
+.stage { position: relative; display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 0 16px; padding-bottom: 36px; }
+.stage:last-child { padding-bottom: 0; }
+.stage::before { content: ""; position: absolute; left: 17px; top: 40px; bottom: 4px; width: 2px; background: var(--line); }
+.stage:last-child::before { display: none; }
+.step { width: 36px; height: 36px; border-radius: 50%; border: 2px solid var(--accent); color: var(--accent); background: var(--paper);
+  display: grid; place-items: center; font-weight: 600; }
+.stage-body { display: grid; gap: 14px; min-width: 0; }
+.stage-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding-top: 5px; }
+.model-chip { font: 13px var(--mono); color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; overflow-wrap: anywhere; }
+.facts { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.facts dt { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; padding-top: 3px; }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.ex .ex-title { font-size: 15px; }
+.ex .ex-src { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.ex .ex-note { font-size: 14px; }
+.ex .plabel { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.record.completion { background: var(--blank-soft); color: var(--blank); border-color: var(--blank-soft); font-weight: 500; }
+/* fill-in-the-middle tokens: special tokens, not text */
+.tok { display: inline-block; font: 600 10.5px/1.5 var(--sans); letter-spacing: 0.05em; text-transform: uppercase;
+  padding: 0 5px; margin: 0 2px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); vertical-align: 1px; white-space: nowrap; }
+.fill { color: var(--blank); background: var(--blank-soft); border-radius: 3px; }
+.legend { max-width: 80ch; }
+
 @media (max-width: 640px) {
   main { padding: 20px 16px 48px; }
   .grid, .grid.wide { grid-template-columns: 1fr; }
   .pair2 { grid-template-columns: 1fr; }
   h1 { font-size: 25px; }
+  .stage { grid-template-columns: 28px minmax(0, 1fr); gap: 0 10px; }
+  .stage::before { left: 13px; top: 32px; }
+  .step { width: 28px; height: 28px; font-size: 14px; }
+  .stage-head { padding-top: 1px; }
+  .facts { grid-template-columns: 1fr; gap: 2px; }
+  .facts dd + dt { margin-top: 8px; }
+  .bars { grid-template-columns: minmax(0, 8.5em) minmax(40px, 1fr) max-content; gap: 8px; }
+  /* the source table fits a phone: the doc count moves under the label */
+  table.src .docs { display: none; }
+  table.src .docs-inline { display: block; }
+  table.src th, table.src td { padding: 6px 4px; }
+  table.src td.share { width: auto; min-width: 84px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .answer:not(.pending) { animation: fade 180ms ease-out; }
@@ -183,6 +253,7 @@ body.dropping main { outline: 2px dashed var(--accent); outline-offset: -8px; bo
 <!-- Canned probes and precomputed responses, inlined by build_page.py. -->
 <script type="application/json" id="probes">@@PROBES@@</script>
 <script type="application/x-ndjson" id="responses">@@RESPONSES@@</script>
+<script type="application/json" id="story">@@STORY@@</script>
 <script>/*@@PROBE_LIB@@*/</script>
 <script>
 const L = window.ProbeLib;
@@ -197,6 +268,8 @@ const TABS = [
   { group: "Stories" },
   { id: "polymorphs", label: "Polymorphs", lede: "Calcite and aragonite are both CaCO₃; anatase and rutile are both TiO₂. The formula cannot tell them apart. The spectrum can." },
   { id: "try", label: "Try your own", lede: "Type four band positions or a mineral name. The prompt is built in the same format as the probes." },
+  { group: "Training", needs: "story" },
+  { id: "training", label: "How it was trained", needs: "story", lede: "Three training stages took OLMo 2 1B from base model to spectroscopy reader: a fill-in-the-middle primer, a pile of domain text, and records with one blank. Here are the papers behind the corpus, what each stage read, and real training examples." },
 ];
 const POLYMORPHS = ["Calcite", "Aragonite", "Anatase", "Rutile"];
 const STAT_TILES = [["Raman bands → name", "bands>name"], ["Name → formula", "name>formula"], ["Name → Raman bands", "name>bands"]];
@@ -225,6 +298,7 @@ const CUE_GROUPS = [["rescued", "Rescued"], ["both_miss", "Both miss"], ["hurt",
 let cueSpecies = [];     // [{name, bands, lines, b, l}]: the inlined species and their two probes
 let cue = null;         // the loaded comparison {key, groups, n, bandsHit, linesHit}
 let cueFilter = "rescued", cueShown = CUE_PAGE;
+let story = null;        // training_story.json, inlined by build_page.py; without it the training tab is hidden
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = (tag, attrs = {}, ...kids) => {
@@ -402,6 +476,13 @@ addEventListener("drop", (e) => {
 // ── start ────────────────────────────────────────────────────────────
 async function init() {
   doc = JSON.parse($("#probes").textContent);
+  try {
+    const raw = $("#story")?.textContent.trim();
+    story = raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    console.warn("training story:", e.message);
+  }
+  if (tab === "training" && !story) tab = "bands>name";
   for (const s of doc.species) gold[s.name] = s;
   cueSpecies = (doc.cues || []).map(([name, bands, lines]) => {
     const g = { name, bands, lines };
@@ -512,7 +593,7 @@ function renderFoot() {
 
 function renderTabs() {
   const nav = $("#tabs");
-  nav.replaceChildren(...TABS.map((t) => t.group
+  nav.replaceChildren(...TABS.filter((t) => !t.needs || (t.needs === "story" && story)).map((t) => t.group
     ? h("span", { class: "group" }, t.group)
     : h("button", { class: "tab", role: "tab", type: "button", "aria-selected": String(t.id === tab), "data-id": t.id }, t.label)));
   nav.querySelectorAll(".tab").forEach((b) => (b.onclick = () => {
@@ -618,11 +699,12 @@ function probeCard(p, { title }) {
 function render() {
   const t = TABS.find((x) => x.id === tab);
   const cm = cueMode();
-  $("#lede").textContent = cm ? cueLede() : t.lede;
-  $("#run-all").hidden = cm ? !cueLiveKeys().length : !canRun() || tab === "try";
+  $("#lede").textContent = cm ? cueLede() : tab === "training" && story ? trainingLede() : t.lede;
+  $("#run-all").hidden = cm ? !cueLiveKeys().length : !canRun() || tab === "try" || tab === "training";
   const view = $("#view");
   if (cm) return renderCues(view);
   if (tab === "try") return renderTry(view);
+  if (tab === "training") return renderTraining(view);
   if (tab === "polymorphs") {
     view.replaceChildren(h("div", { class: "grid wide" }, ...POLYMORPHS.map((sp) => {
       const f = doc.probes.find((p) => p.species === sp && p.pair === "formula>name");
@@ -699,6 +781,185 @@ function cueCard(c) {
     ...cues.flatMap(([label, p]) => [h("span", { class: "plabel" }, label), h("pre", { class: "record" }, p.prompt)])));
   card.append(actions);
   return card;
+}
+
+// ── how it was trained ───────────────────────────────────────────────
+const FIM_TOKENS = { "<|fim_prefix|>": "prefix", "<|fim_suffix|>": "suffix", "<|fim_middle|>": "middle" };
+const SHARE_LABELS = { xml_fim: "records with a blank", xml_plain: "whole records", paper: "papers", replay: "general replay", other: "other" };
+const FILL_INTRO = "Each example is one mineral record with one field left blank. The prompt is the record around the blank; " +
+  "the model learns to write what goes in it, and the loss is on that completion only. Most records write band and line " +
+  "positions digit by digit (1 0 8 6 for 1086): that is how the model reads them, one token per digit.";
+const fmtInt = (n) => Number(n).toLocaleString("en-US");
+// no-break spaces keep "41.3 M" and "63 %" on one line; shares are pre-rounded so 0.195 shows as 20 %, not 19 %
+const fmtM = (n) => `${(n / 1e6).toFixed(n >= 2e8 ? 0 : 1)}\u00a0M`;
+const fmtShare = (v) => { const p = +(v * 100).toFixed(6); return `${p >= 10 ? Math.round(p) : p.toFixed(1)}\u00a0%`; };
+const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+// Paper ids carry the DOI with its first slash as "_": doi_10.1002_adic.200690021 -> doi:10.1002/adic.200690021
+const prettySource = (s) => String(s).replace(/doi_(10\.\d{4,9})_/g, "doi:$1/");
+
+function tokChip(name) {
+  return h("span", { class: "tok", title: `<|fim_${name}|>, a special token` }, name);
+}
+
+// An example as the model reads it: records one element per line, the FIM tokens as chips, and
+// (for a whole fill-in-the-middle document) the middle the model learns to write in the blank colour.
+function fimRecord(text, markMiddle) {
+  const pre = h("pre", { class: "record" });
+  let into = pre;
+  for (const part of displayRecord(String(text)).split(/(<\|fim_(?:prefix|suffix|middle)\|>)/)) {
+    if (!part) continue;
+    const tok = FIM_TOKENS[part];
+    if (!tok) { into.append(part); continue; }
+    into.append(tokChip(tok));
+    if (tok === "middle" && markMiddle) {
+      into = h("span", { class: "fill", title: "the missing middle, which the model learns to write" });
+      pre.append(into);
+    }
+  }
+  return pre;
+}
+
+function barRows(rows) {
+  // rows: [{label, sub, value, frac, title}]; one hue, the bar length is the value
+  return h("div", { class: "bars" }, ...rows.map((r) => h("div", {},
+    h("span", { class: "bl" }, r.label, ...(r.sub ? [h("small", {}, r.sub)] : [])),
+    h("span", { class: "track", title: r.title }, h("i", { style: `width: ${Math.max(0, Math.min(1, r.frac)) * 100}%` })),
+    h("span", { class: "bv" }, r.valueText))));
+}
+
+function funnelCard(sc, c1 = {}) {
+  const reviewed = isNum(sc.accepted) && isNum(sc.denied) ? sc.accepted + sc.denied : null;
+  const steps = [
+    ["Catalogued", sc.catalogued, ""],
+    ["Text extracted", sc.extracted, ""],
+    ["Reviewed", reviewed, isNum(reviewed) ? `${fmtInt(sc.accepted)} accepted, ${fmtInt(sc.denied)} denied` : ""],
+    ["Accepted", sc.accepted, ""],
+    ["Packed", sc.packed, "facts extracted"],
+  ].filter(([, v]) => isNum(v));
+  const top = steps.length ? steps[0][1] : 1;
+  const side = [
+    [sc.translated, "translated to English first"],
+    [sc.tables_triaged, "had their tables checked against the page image"],
+    [c1.tables_corrected_docs, "trained on tables corrected from the page image"],
+    [sc.figures, "figures in the accepted papers"],
+    [sc.supplements, "supplements"],
+  ].filter(([v]) => isNum(v));
+  const lic = Object.entries(sc.licences || {});
+  return h("article", { class: "card" },
+    h("h3", {}, "From catalogue to corpus"),
+    h("p", { class: "muted" }, "Papers the scraper found, read, reviewed and kept."),
+    barRows(steps.map(([label, v, sub]) => ({ label, sub, value: v, valueText: fmtInt(v), frac: v / top,
+      title: `${label}: ${fmtInt(v)} papers (${fmtShare(v / top)} of those catalogued)` }))),
+    ...(side.length ? [h("p", { class: "muted" }, "Of the accepted papers:"),
+      h("ul", { class: "side" }, ...side.map(([v, t]) => h("li", {}, h("b", {}, fmtInt(v)), " " + t)))] : []),
+    ...(lic.length ? [h("p", { class: "foot" }, "Licences of the accepted papers: " + lic.map(([k, v]) => `${k} ${fmtInt(v)}`).join(" · ") + ".")] : []));
+}
+
+function sourcesCard(c1) {
+  const src = Array.isArray(c1.sources) ? c1.sources : [];
+  const rows = src.map((r) => h("tr", { title: `${r.label}: ${fmtInt(r.tokens)} tokens in ${fmtInt(r.docs)} documents` },
+    h("th", { scope: "row" }, r.label, h("small", { class: "docs-inline" }, `${fmtInt(r.docs)} docs`)),
+    h("td", { class: "share" }, h("span", { class: "cell" },
+      h("span", { class: "track" }, h("i", { style: `width: ${Math.max(0, Math.min(1, r.share)) * 100}%` })),
+      h("span", { class: "pct" }, fmtShare(r.share)))),
+    h("td", { class: "num docs" }, fmtInt(r.docs)),
+    h("td", { class: "num" }, fmtM(r.tokens))));
+  return h("article", { class: "card" },
+    h("h3", {}, "Stage 1, by source"),
+    h("p", { class: "muted" }, isNum(c1.tokens_per_epoch) ? `${fmtM(c1.tokens_per_epoch)} tokens per epoch. Share is of those tokens.` : "Share is of the stage-1 tokens."),
+    h("div", { class: "table-wrap" }, h("table", { class: "src" },
+      h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Source"), h("th", { scope: "col" }, "Share"),
+        h("th", { scope: "col", class: "num docs" }, "Docs"), h("th", { scope: "col", class: "num" }, "Tokens"))),
+      h("tbody", {}, ...rows))));
+}
+
+function figuresRow(c1) {
+  const fimShare = isNum(c1.replay_fim_docs) && c1.replay_pool_docs ? `, ${Math.round((100 * c1.replay_fim_docs) / c1.replay_pool_docs)} % of them as fill-in-the-middle` : "";
+  const figs = [
+    [c1.tokens_per_epoch, fmtM, "stage-1 tokens per epoch"],
+    [c1.replay_pool_tokens, fmtM, `tokens of general replay${isNum(c1.replay_pool_docs) ? ` (${fmtInt(c1.replay_pool_docs)} documents${fimShare})` : ""}`],
+    [c1.figures_inlined, fmtInt, "figure readings by the vision model, inlined as text (papers and supplements)"],
+    [c1.facts, fmtInt, "reference facts, written as prose"],
+  ].filter(([v]) => isNum(v));
+  return h("div", { class: "figs" }, ...figs.map(([v, f, l]) => h("div", { class: "fig" }, h("span", { class: "v" }, f(v)), h("span", { class: "l" }, l))));
+}
+
+// What a stage's data was made of, from the corpus block of the same stage.
+function mixRows(corpus) {
+  const out = [];
+  if (!corpus) return out;
+  if (corpus.sources && !Array.isArray(corpus.sources)) {  // stage 0: {"fim/pes2o": 0.489, "plain/pes2o": 0.055, ...}
+    const by = {};
+    let fim = 0;
+    for (const [k, v] of Object.entries(corpus.sources)) {
+      const [form, name] = k.includes("/") ? k.split("/", 2) : ["", k];
+      by[name] = (by[name] || 0) + v;
+      if (form === "fim") fim += v;
+    }
+    const parts = Object.entries(by).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${fmtShare(v)}`).join(" · ");
+    out.push(["Mix", `${parts}${fim ? `; ${fmtShare(fim)} in fill-in-the-middle form` : ""}`]);
+  }
+  if (isNum(corpus.species_trained)) {
+    out.push(["Species", `${fmtInt(corpus.species_trained)} trained${isNum(corpus.species_held_out) ? `, ${fmtInt(corpus.species_held_out)} held out` : ""}`]);
+  }
+  for (const [k, arm] of Object.entries(corpus)) {  // stage 2: {budget_arm: {tokens, share}, anneal: {...}}
+    if (!arm || typeof arm !== "object" || !arm.share || Array.isArray(arm)) continue;
+    const name = k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+    const parts = Object.entries(arm.share).sort((a, b) => b[1] - a[1]).map(([s, v]) => `${SHARE_LABELS[s] || s} ${fmtShare(v)}`).join(" · ");
+    out.push([`${name}`, `${isNum(arm.tokens) ? fmtM(arm.tokens) + " tokens: " : ""}${parts}`]);
+  }
+  return out;
+}
+
+function exampleCard(e) {
+  const kids = [h("h3", { class: "ex-title" }, String(e.title || ""))];
+  if (e.source) kids.push(h("p", { class: "ex-src" }, prettySource(e.source)));
+  if (typeof e.prompt === "string") {
+    kids.push(h("span", { class: "plabel" }, "Prompt"), fimRecord(e.prompt, false),
+      h("span", { class: "plabel" }, "What the model learns to write"), h("pre", { class: "record completion" }, String(e.completion ?? "")));
+  } else {
+    kids.push(fimRecord(e.text || "", true));
+  }
+  if (e.note) kids.push(h("p", { class: "ex-note" }, String(e.note)));
+  return h("article", { class: "card ex" }, ...kids);
+}
+
+function stageNode(st, i) {
+  const n = /^s(\d+)$/.test(st.key || "") ? st.key.slice(1) : String(i);
+  const corpus = story.corpus?.[`stage${n}`];
+  const facts = [["Init", st.init], ["Data", st.data], ...mixRows(corpus), ["Schedule", st.schedule], ["Why", st.why]].filter(([, v]) => v);
+  const examples = Array.isArray(st.examples) ? st.examples : [];
+  const body = [
+    h("div", { class: "stage-head" }, h("h3", {}, String(st.name || `Stage ${n}`)),
+      ...(st.model ? [h("span", { class: "model-chip", title: "registry name of the checkpoint this stage produced" }, String(st.model))] : [])),
+    h("dl", { class: "facts" }, ...facts.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v))])),
+  ];
+  if (examples.some((e) => typeof e.prompt === "string")) body.push(h("p", { class: "lede" }, FILL_INTRO));
+  if (examples.length) body.push(h("div", { class: "grid wide" }, ...examples.map(exampleCard)));
+  return h("li", { class: "stage" }, h("span", { class: "step", "aria-hidden": "true" }, n), h("div", { class: "stage-body" }, ...body));
+}
+
+// The training tab's lede, with the stage count from the story.
+function trainingLede() {
+  const stages = Array.isArray(story.stages) ? story.stages : [];
+  const words = ["no", "one", "two", "three", "four", "five", "six"];
+  return `OLMo 2 1B was trained in ${words[stages.length] || stages.length} stages, each starting from the one before. ` +
+    "Here are the papers behind the corpus, what each stage read, and real training examples.";
+}
+
+function renderTraining(view) {
+  const sc = story.scraper || {}, c1 = story.corpus?.stage1 || {};
+  const stages = Array.isArray(story.stages) ? story.stages : [];
+  const glance = h("section", { class: "train-part", "aria-label": "The corpus at a glance" },
+    h("h2", {}, "The corpus at a glance"),
+    figuresRow(c1),
+    h("div", { class: "glance" }, funnelCard(sc, c1), sourcesCard(c1)));
+  const legend = h("p", { class: "hint legend" }, "The chips are the three fill-in-the-middle tokens, special tokens rather than text: ",
+    tokChip("prefix"), " opens the text before the blank, ", tokChip("suffix"), " the text after it, and after ", tokChip("middle"),
+    " comes ", h("span", { class: "fill" }, "what the model learns to write"), ".");
+  const timeline = h("section", { class: "train-part", "aria-label": "The training stages" },
+    h("h2", {}, "Stage by stage"), legend, h("ol", { class: "stages" }, ...stages.map(stageNode)));
+  view.replaceChildren(h("div", { class: "train" }, glance, timeline));
 }
 
 // ── try your own ─────────────────────────────────────────────────────

@@ -11,7 +11,9 @@ Inlines into page/template.html:
     <script type="application/x-ndjson" id="responses">,
   - the cue-comparison species (cue_probes.json: name, bands, lines; the page rebuilds the
     prompts) when the file exists. A cue set's response rows are inlined as one compact
-    {"type":"cue_rows"} line per model, without the raw text (the page shows the answer).
+    {"type":"cue_rows"} line per model, without the raw text (the page shows the answer),
+  - the training story (training_story.json, build_training_story.py) for the "How it was
+    trained" tab, when the file exists; without it the tab is hidden.
 
 Writes static/index.html (what `spectra-demo serve` serves) and spectra-demo.html (the copy to
 share: it opens from disk in any browser and makes no network requests). The build fails if the
@@ -254,12 +256,31 @@ def network_problems(html: str) -> list[str]:
 
 
 def check_data_blocks(html: str) -> tuple[int, int]:
-    """Parse the inlined probes and responses back out of the page, as the browser will."""
+    """Parse the inlined probes, responses and story back out of the page, as the browser will."""
     probes = re.search(r'<script type="application/json" id="probes">(.*?)</script>', html, re.S).group(1)
     n_probes = len(json.loads(probes)["probes"])
     resp = re.search(r'<script type="application/x-ndjson" id="responses">(.*?)</script>', html, re.S).group(1)
     n_lines = sum(1 for line in resp.split("\n") if line.strip() and json.loads(line))
+    story = re.search(r'<script type="application/json" id="story">(.*?)</script>', html, re.S).group(1)
+    if story.strip():
+        json.loads(story)
     return n_probes, n_lines
+
+
+def page_story(path: Path) -> tuple[str, str]:
+    """(the story JSON to inline, a summary); ("", ...) when the file is absent: the tab is hidden."""
+    if not path.exists():
+        return "", f"none ({path.name} absent: the training tab is hidden)"
+    story = json.loads(path.read_text(encoding="utf-8"))
+    stages = story.get("stages") or []
+    if not isinstance(stages, list) or not stages:
+        warn(f"{path}: no stages; the training tab shows only the corpus")
+    for st in stages:
+        for e in st.get("examples") or []:
+            if not (isinstance(e.get("text"), str) or (isinstance(e.get("prompt"), str) and isinstance(e.get("completion"), str))):
+                warn(f"{path}: stage {st.get('key')} example {e.get('title')!r} has neither text nor prompt + completion")
+    n_ex = sum(len(st.get("examples") or []) for st in stages)
+    return json.dumps(story, ensure_ascii=False, separators=(",", ":")), f"{len(stages)} stages, {n_ex} examples"
 
 
 # ── build ────────────────────────────────────────────────────────────
@@ -274,6 +295,7 @@ def main() -> int:
     ap.add_argument("--responses", type=Path, default=HERE / "responses.jsonl", help="precomputed responses to inline")
     ap.add_argument("--probes", type=Path, default=HERE / "probes.json", help="canned probe source")
     ap.add_argument("--cue-probes", type=Path, default=HERE / "cue_probes.json", help="cue-comparison species (optional)")
+    ap.add_argument("--story", type=Path, default=HERE / "training_story.json", help="the training story (optional)")
     ap.add_argument("--out", type=Path, default=HERE / "static" / "index.html", help="the page the server serves")
     ap.add_argument("--share", default=str(HERE / "spectra-demo.html"), help="the copy to share ('' to skip)")
     ap.add_argument("--no-fonts", action="store_true", help="system font stacks only")
@@ -292,12 +314,14 @@ def main() -> int:
         responses, summary = "", "none"
         warn(f"{args.responses} does not exist: the page will have no precomputed responses "
              "(write one with precompute.py or make_bootstrap_jsonl.py)")
+    story, story_summary = page_story(args.story)
     faces = [] if args.no_fonts else load_fonts(args.refresh_fonts)
 
     html = fill(template, "<!--@@FONTS@@-->", font_face_css(faces))
     html = fill(html, "/*@@PROBE_LIB@@*/", lib.strip())
     html = fill(html, "@@PROBES@@", script_safe(json.dumps(probes, ensure_ascii=False, separators=(",", ":"))))
     html = fill(html, "@@RESPONSES@@", script_safe(responses))
+    html = fill(html, "@@STORY@@", script_safe(story))
     if "@@" in re.sub(r'<script type="application/(?:json|x-ndjson)"[^>]*>.*?</script>', "", html, flags=re.S):
         raise SystemExit("an @@ marker is left in the page")
 
@@ -317,6 +341,7 @@ def main() -> int:
     fonts = ", ".join(f"{f['family']} {'/'.join(map(str, f['weights']))}" for f in faces) or "system stacks"
     print(f"probes: {n_probes} canned ({args.probes.name})" + (f", {len(probes['cues'])} cue species ({args.cue_probes.name})" if "cues" in probes else ""))
     print(f"responses: {summary} [{args.responses.name}]; {n_lines} JSONL lines inlined")
+    print(f"training story: {story_summary}")
     print(f"fonts: {fonts}")
     print("network check: passed (no remote src/href/url(), no fetch beyond api/... and responses.jsonl)")
     for t in targets:
