@@ -1262,13 +1262,11 @@ What is left:
 - Never elide equation blocks, caption divs or hyphen-ended lines.
 - The pipe-table conversion should keep colspan/rowspan alignment.
 
-## 26. rock_olmo queue after p23 stage 1 (operator, 2026-10-18)
+## 26. rock_olmo: the §23b learning-rate arms (operator, 2026-10-18)
 
-`p23-c7-xml2-s1` is training (PROCEDURE §23 and §23a) and ends ~2026-10-19 19:00. Then, in order:
+p23 stage 1 (§23), its readouts and stage 2 (§23c) are done; the local GPUs went back to the scraper on 2026-10-20 01:15.
 
-1. **p23 readouts.**
-   - Pre-registered P1-P4: the forgetting bench (`bench_forgetting_cpu.sh`, add a CKPTS line plus a RISE entry) and `probe_recall` against `p22c-c6-xml1-s1` on the committed v6 probe list.
-   - Return the local GPUs to the mission: relaunch LLMVP, send the canary, `balancer limit local 12`, then re-assign the local lanes.
-2. **Stage 2 on p23's result.** It gets its own §23 subsection and a pre-registration before launch.
-3. **The learning-rate arms of §23b:** constant 2e-5, 3e-5 and 4e-5 from p22a, 1,000 steps each, share 0.40 with FIM held.
-   - Tooling owed first: `pool_order.py --fim-per-step`, `train_full.py --pool-order`, and `--stop-at-step`.
+**Open:** the arms of §23b. They are constant 2e-5, 3e-5 and 4e-5 from p22a, 1,000 steps each, at share 0.40 with FIM held.
+- **Tooling owed first:** `pool_order.py --fim-per-step`, `train_full.py --pool-order` and `--stop-at-step`.
+- **The GPUs** have to come off the scraper again: `balancer limit local 0`, then local lanes to 0, then SIGTERM LLMVP.
+- **§23's P4 adds a fourth question.** Single copies plus c7's doubled paper share cut formula recall (0.31 against p22c's 0.52). A pile that restores the encyclopaedic share by weight would separate that confound from the LR and replay ones.
