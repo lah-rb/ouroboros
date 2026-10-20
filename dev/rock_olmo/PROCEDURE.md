@@ -3921,3 +3921,15 @@ Endpoint `final` / `final_fp32`, plus `keep-checkpoint-7700` (`-e164`) and `epoc
   - the creep is the non-science drift of §23a, which the operator ruled the expected trade.
 - **P3 (the forgetting bench) and P4 (probe_recall against p22c): pending.** The CPU bench of `final` and `-e164` started 19:31. probe_recall runs on the GPU after stage 2.
 - The init rule of §23c kept `final` for stage 2. Step 7700 was not better on every domain set, though `final` sits 0.002 above it on replay and 0.006 on fim.
+
+**P3 (CPU forgetting bench, 2026-10-19/20): MISSED on GENERAL, MET on wikitext.**
+
+| checkpoint | replay rise | wikitext ppl | GENERAL | SCIENCE | MMLU | LAMBADA |
+|---|---|---|---|---|---|---|
+| p22c (bar) | +3.45 % | 15.2 | −3.7 | −1.8 | −2.9 | −12.0 |
+| **p23 final** | +0.65 % | **14.2** | **−4.4** [−5.1, −3.6] | −1.7 | **−1.9** | −12.0 |
+| p23 step 7700 (`-e164`) | +0.56 % | 14.0 | −3.9 | −1.6 | −2.0 | −11.1 |
+
+- **The bar.** GENERAL had to lose less than p22c's −3.7. p23 lost −4.4: no better, and the intervals overlap. Wikitext rose less (14.2 against 15.2), and MMLU lost a point less.
+- **The replay held without protecting GENERAL.** val-replay is science-filtered (§23a), and GENERAL is narrative and commonsense text: LAMBADA, HellaSwag, PIQA, WinoGrande. A replay rise of +0.65 % against +3.45 % bought no GENERAL. That fits the operator's 10-19 ruling (the science-oracle trade): **val-replay is not a proxy for general ability.**
+- **The last 1,646 steps (7700 → final)** cost 0.5 GENERAL (LAMBADA −11.1 → −12.0) and 0.2 ppl. They bought reference −9.7 % and small domain gains. P4's recall probe across e1 / e1.64 / final tells whether those facts are recalled.
