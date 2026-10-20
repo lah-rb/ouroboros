@@ -656,6 +656,9 @@ def test_a_sub_unity_three_place_comma_decimal_grounds():
     assert grounding_check({"tg_alpha": 0.059}, "tg alpha 0,059 at 20 C")["passed"]
     # a non-zero integer part keeps the thousands reading
     assert not grounding_check({"n": 1.442}, "<td>1,442</td>")["passed"]
+    # trailing zeros the float dropped: 0.72 printed "0,720" (agrosur 1998)
+    assert grounding_check({"r2": 0.72}, "r2 = 0,720 for Ca")["passed"]
+    assert not grounding_check({"n": 1.23}, "<td>1,230</td>")["passed"]
 
 
 def test_a_leading_dot_decimal_grounds():

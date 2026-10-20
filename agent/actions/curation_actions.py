@@ -216,7 +216,9 @@ def _stands_whole(u: str, text: str) -> bool:
             or (i > 1 and text[i - 1] == "." and text[i - 2] in _DIGITS)
         )
         j = i + k
-        if ok and "." in u:
+        if ok and ("." in u or u.startswith("0,")):
+            # trailing zeros: "0.8" in "0.80"; and "0,72" in "0,720" -- a
+            # comma after a 0 is a decimal comma, never a thousands group
             while j < n and text[j] == "0":
                 j += 1
         elif ok and j + 1 < n and text[j] == "." and text[j + 1] == "0":
