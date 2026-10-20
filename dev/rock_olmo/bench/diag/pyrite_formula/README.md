@@ -30,3 +30,34 @@ candidate scores; `trace2.py` scores whole names to EOS under three notations an
 1. **Notation variants in the stage-2 formula rows:** mindat, simplified (`Fe(S2)` → `FeS2`) and Unicode subscripts, so the key matches how formulas are written.
 2. **Prevalence-weighted exposure:** more name-target rows for species the corpus mentions often (log mention count).
 3. **Whole-name decoding:** rank complete names by probability over a trie of the 1,785 record species. It stops invented names; on its own it would still pick Foitite here (0.114 against 0.105).
+
+## Operator rulings (2026-10-20)
+
+1. **Notation variants: yes, as a relatively SMALL stage-2 mix** covering the many formula forms seen across our datasets (mindat, papers, RRUFF, HOM, webmineral, Unicode subscripts, valence marks). It is to be pre-registered as a stage-2 arm.
+2. **Prevalence-weighted exposure: TABLED.** It is a production move, not training research, and it costs the identification of rare minerals.
+3. **Whole-name decoding: tried now** across the full demo set on the 3090s (`candle_demo/whole_name.py`).
+
+## Whole-name decoding, the full demo set (2026-10-20; `candle_demo/whole_name.py`, `compare_wholename.py`)
+
+- **The method.** Every one of the 1,785 record species names is scored as the blank's completion: its tokens plus `<|endoftext|>`. The answer is the most probable name.
+- **The run.** 3,422 name-target probes per model: 30 canned, the T-60 bands→name set and the 3,332-probe cue set. bf16, on the two 3090s, ~47 min per model.
+- **Scoring.** % = (HIT + NEAR/2) / n under the demo's scoring.
+
+| model | set / pair | greedy | whole-name |
+|---|---|---|---|
+| p23 s2 | T-60 bands→name | 59/60 | 59/60 |
+| p23 s2 | canned bands→name, bands+lines→name | 10/10, 10/10 | 10/10, 10/10 |
+| p23 s2 | canned formula→name | 7 HIT + 2 NEAR (80 %) | 6 HIT + 3 NEAR (75 %): Rutile → Brookite, a polymorph |
+| p23 s2 | cue bands / bands + lines (1,666 each) | 1,633 / 1,614 | 1,634 / **1,621** |
+| p23 s2 | cue: LIBS rescues / LIBS hurts | 6 / 25 | 5 / **18** |
+| v3l | canned formula→name | 6 HIT + 3 NEAR (75 %) | 7 HIT + 3 NEAR (85 %): **Pyrite** |
+| v3l | T-60 bands→name | 59/60 | 59/60 |
+| base, p23 s1 | everything | 0 | ~0 (the top name is a corpus-frequency prior: Pyrite, Quartz, Diopside) |
+
+**Reading.**
+- On the stage-2 models whole-name decoding changes little.
+- It never invents a name.
+- It removes some of the first-token traps that the LIBS cue sets: hurts 25 → 18, and bands + lines +7.
+- It does NOT reliably fix pyrite on p23 s2. There the whole names are tied: Foitite 0.113 against Pyrite 0.104 at batch 512, the reverse (0.099 against 0.104) at batch 32, so bf16 noise decides.
+- The robust fix is the notation (lever 1).
+- Stage 1 under whole-name decoding is at chance. Its single "hits" (Pyrite, Quartz) are the corpus's most-mentioned names acting as a prior, not record knowledge.
