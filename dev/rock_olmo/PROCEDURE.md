@@ -3959,3 +3959,34 @@ The demo's T-60 set, HF bf16 greedy, `candle_demo/precompute.py`, identical prom
   - Paper +0.046, reference +0.135, fim +0.054 over stage 1's end.
 - **The stage-1 model scores 0 on these probes**, as the base does, but the facts are not absent. Asked to fill the blank, it continues the document instead: it echoes the next tag, or writes "Calcite … CaCO3" outside the slot. Stage 2 teaches the slot.
 - **Reading.** The identification route carried over intact. The forward pairs (name → formula, name → bands) are where the c7 pile cost, which is consistent with single copies of HOM, webmineral and mindat (§23: webmineral and hom ended above p22c's levels). `probe_recall` across p23 e1 / e1.64 / final, p22c, p22l and p23 s2a (running 01:00) measures that directly on the stage-1 side.
+
+**P4 (`probe_recall`, 200 seen species, probe frame; 2026-10-20 01:08): MISSED on formula, MET on bands.** The data is in `bench/recall/probe_recall_p23_2026-10-20.json`.
+
+| model | formula | bands | crystal system |
+|---|---|---|---|
+| p22c (bar) | 0.520 | 0.675 | 0.183 |
+| p23 e1 (step 4800) | 0.220 | **0.685** | **0.289** |
+| p23 e1.64 (step 7700) | 0.305 | 0.635 | 0.234 |
+| **p23 final** | **0.310** (−0.21) | **0.630** (−0.045) | 0.112 |
+| p22l (v3l, stage 2) | 0.835 | 0.610 | 0.421 |
+| p23 s2a (stage 2) | 0.775 | 0.585 | 0.234 |
+
+**Decision rule (§23).** "P4 missed by more than 0.05 → the single-copy rule costs recall: report it and weigh it against P3." P3 was missed too (GENERAL −4.4 against −3.7), so this pile bought neither more recall nor less general cost than p22c. What it did buy:
+- less science-text forgetting (+0.65 % against +3.45 %);
+- better wikitext (14.2 against 15.2) and MMLU (−1.9 against −2.9);
+- through stage 2, half v3l's replay cost.
+
+**Confounds the arms did not separate.**
+- **Exposure to encyclopaedic facts per epoch fell twice over.** Single copies halved HOM, webmineral and mindat, and c7's doubled paper corpus cut the encyclopaedic share of tokens: paper_markdown went from 53 % of c6's stage-1 tokens to 81 % of c7's.
+- **The LR was 2e-5 from step 1100**, where p22c held 4e-5 to step 2000.
+- **The replay share was 0.30-0.50**, against p22c's fixed 0.15.
+
+Formula recall, which these sources and the reference frames teach, is the measure that fell. A next pile that restores the encyclopaedic share (by weight, not copies) separates the first confound from the other two.
+
+**The second epoch (operator's question, 10-19).**
+- **Formula** improved 0.22 → 0.31 across it, nearly all of it by step 7700.
+- **Bands** fell 0.685 → 0.630.
+- **Crystal system** fell 0.289 → 0.112.
+- **GENERAL** went −3.9 → −4.4 between 7700 and the end.
+
+Recall does not back the reference-loss gain. On this recipe the second epoch is not clearly worth its ~20 h, and **step 7700 is the better stage-1 checkpoint**: equal formula and bands, better crystal system and GENERAL.

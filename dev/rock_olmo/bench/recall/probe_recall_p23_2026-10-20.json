@@ -1,0 +1,3117 @@
+{
+ "n": 200,
+ "seed": 20260824,
+ "probe_set": false,
+ "target_species": "",
+ "group": "",
+ "models": [
+  {
+   "model": "p22c",
+   "path": "/home/lah-rb/models/rock-olmo/p22c-c6-xml1-s1",
+   "results": {
+    "identification": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "gap": 0.0
+    },
+    "libs_lines": {
+     "trained": {
+      "correct": 100,
+      "n": 200,
+      "acc": 0.5
+     },
+     "probe": {
+      "correct": 196,
+      "n": 200,
+      "acc": 0.98
+     },
+     "gap": -0.48
+    },
+    "libs_inverse": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "gap": 0.0
+    },
+    "cross_modal": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "gap": 0.0
+    },
+    "formula": {
+     "trained": {
+      "correct": 55,
+      "n": 200,
+      "acc": 0.275
+     },
+     "probe": {
+      "correct": 104,
+      "n": 200,
+      "acc": 0.52
+     },
+     "gap": -0.245
+    },
+    "bands": {
+     "trained": {
+      "correct": 67,
+      "n": 200,
+      "acc": 0.335
+     },
+     "probe": {
+      "correct": 135,
+      "n": 200,
+      "acc": 0.675
+     },
+     "gap": -0.34
+    },
+    "inverse": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "gap": 0.0
+    },
+    "crystal_system": {
+     "trained": {
+      "correct": 38,
+      "n": 197,
+      "acc": 0.193
+     },
+     "probe": {
+      "correct": 36,
+      "n": 197,
+      "acc": 0.183
+     },
+     "gap": 0.01
+    }
+   },
+   "by_group": {
+    "all": {
+     "identification": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "gap": 0.0
+     },
+     "libs_lines": {
+      "trained": {
+       "correct": 100,
+       "n": 200,
+       "acc": 0.5
+      },
+      "probe": {
+       "correct": 196,
+       "n": 200,
+       "acc": 0.98
+      },
+      "gap": -0.48
+     },
+     "libs_inverse": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "gap": 0.0
+     },
+     "cross_modal": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "gap": 0.0
+     },
+     "formula": {
+      "trained": {
+       "correct": 55,
+       "n": 200,
+       "acc": 0.275
+      },
+      "probe": {
+       "correct": 104,
+       "n": 200,
+       "acc": 0.52
+      },
+      "gap": -0.245
+     },
+     "bands": {
+      "trained": {
+       "correct": 67,
+       "n": 200,
+       "acc": 0.335
+      },
+      "probe": {
+       "correct": 135,
+       "n": 200,
+       "acc": 0.675
+      },
+      "gap": -0.34
+     },
+     "inverse": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "gap": 0.0
+     },
+     "crystal_system": {
+      "trained": {
+       "correct": 38,
+       "n": 197,
+       "acc": 0.193
+      },
+      "probe": {
+       "correct": 36,
+       "n": 197,
+       "acc": 0.183
+      },
+      "gap": 0.01
+     }
+    }
+   },
+   "samples": [
+    {
+     "species": "Lawsonite",
+     "group": "",
+     "task": "identification",
+     "frame": "trained",
+     "prompt": "), 406.2 (0.16), 461.5 (0.12), 572.6 (0.82), 704.5 (0.56), 810.2 (0.11), 922.7 (0.36), 942.1 (1.00), 959.9 (0.53)\nPhase:",
+     "gen": "  $ \\alpha $-quartz.",
+     "ok": false
+    },
+    {
+     "species": "Hanksite",
+     "group": "",
+     "task": "identification",
+     "frame": "probe",
+     "prompt": "ith relative intensity, strongest = 1.00):\n453.7 (0.08), 632.7 (0.14), 988.3 (1.00), 1079.9 (0.13), 1114.5 (0.09)\nPhase:",
+     "gen": " 1: 1.00:0.99:0.99:0.99:0.99:0.99:0.99:0.99:0.99:0.99:0.99:0.99:0.99:0.99:",
+     "ok": false
+    },
+    {
+     "species": "Datolite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "trained",
+     "prompt": "Q: Which emission lines dominate a LIBS spectrum of Datolite (CaB(SiO4)(OH)) at 10,000 K?\nA:",
+     "gen": " B I at 249.77 nm; Ca I at 422.67 nm; B I at 249.68 nm; Ca I at 422.67 nm; H I at 656.29 nm; O I at 777.19 nm; Si I at 251.",
+     "ok": true
+    },
+    {
+     "species": "Fluor-dravite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "probe",
+     "prompt": "LIBS reference card, Fluor-dravite (NaMg3Al6(Si6O18)(BO3)3(OH)3F), 10,000 K:",
+     "gen": " Al I at 396.15 nm (100), 309.27 nm (79.5), 394.40 nm (50.9), 308.22 nm (42.8); B I at 249.77 nm (100), 249.68 nm (50),",
+     "ok": true
+    },
+    {
+     "species": "Gagarinite-(Y)",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "trained",
+     "prompt": "LIBS emission lines at 422.67, 685.60, 589.00 nm point to the mineral",
+     "gen": " chalcopyrite (CuFeS2-2).",
+     "ok": false
+    },
+    {
+     "species": "Derriksite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "probe",
+     "prompt": "LIBS emission lines at 324.75, 656.29, 777.19 nm point to the mineral named",
+     "gen": " in the provided context \u2014 \u201cCinnabar, HgS\u201d \u2014 but the Raman spectrum does not match that reference: the Raman spectrum shows a strong band at 253.7 cm\u207b\u00b9, not 253",
+     "ok": false
+    },
+    {
+     "species": "Hochelagaite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "trained",
+     "prompt": "Raman bands at 663.2, 883.1, 592.4 cm-1; LIBS lines at 422.67, 656.29, 777.19 nm \u2014 the mineral is",
+     "gen": " named and measured.",
+     "ok": false
+    },
+    {
+     "species": "Searlesite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "probe",
+     "prompt": "Raman bands at 426.5, 477.6, 415 cm-1; LIBS lines at 249.77, 656.29, 589.00 nm. Phase:",
+     "gen": " Cinnabar, Realgar, Orpiment.",
+     "ok": false
+    },
+    {
+     "species": "Fenaksite",
+     "group": "",
+     "task": "formula",
+     "frame": "trained",
+     "prompt": "The mineral Fenaksite is composed of what?",
+     "gen": " (2 answers)\n\n\nA: KNaFeSi4O10\n\nWhat is the formula of the mineral Kalsilite? (2 answers)\n\nA: KAlSiO4\n\nWhat is the formula of the mineral Kalsilite? (2 answers)\n",
+     "ok": true
+    },
+    {
+     "species": "Legrandite",
+     "group": "",
+     "task": "formula",
+     "frame": "probe",
+     "prompt": "Reference entry. Species: Legrandite. Ideal formula:",
+     "gen": " Zn2+2(AsO4)(OH).",
+     "ok": false
+    },
+    {
+     "species": "Jahnsite-(CaMnFe)",
+     "group": "",
+     "task": "bands",
+     "frame": "trained",
+     "prompt": "List the Raman band positions for Jahnsite-(CaMnFe) (CaMnFe2+2Fe3+2(PO4)4(OH)2\u00b78H2O).",
+     "gen": " Calculated values; read as absorption minima from the RRUFF spectrum (R060310).",
+     "ok": false
+    },
+    {
+     "species": "Topaz",
+     "group": "",
+     "task": "bands",
+     "frame": "probe",
+     "prompt": "Reference Raman peak positions for Topaz (Al2SiO4F2), peak-picked from the RRUFF spectrum (R040121):",
+     "gen": " 157.7, 240.9, 269.3, 287.2, 333.5, 404.4, 457.9, 521.6, 854.2, 925.6, 947.8, 1028.3",
+     "ok": true
+    },
+    {
+     "species": "Copiapite",
+     "group": "",
+     "task": "inverse",
+     "frame": "trained",
+     "prompt": "Identify the mineral from its Raman bands: 194.3, 224.2, 241.1, 249.8 cm-1.",
+     "gen": "",
+     "ok": false
+    },
+    {
+     "species": "Babingtonite",
+     "group": "",
+     "task": "inverse",
+     "frame": "probe",
+     "prompt": "Library match for Raman bands 128, 144.4, 269.2, 284.2 cm-1:",
+     "gen": " identified as Kinoite, Ca2Cu2+2Si3O10.2H2O.",
+     "ok": false
+    },
+    {
+     "species": "Cabalzarite",
+     "group": "",
+     "task": "crystal_system",
+     "frame": "trained",
+     "prompt": "Give the unit cell of Cabalzarite (CaMg2(AsO4)2\u00b72H2O).",
+     "gen": " It is orthorhombic (space group Pnma) with unit cell a = 9.41 \u00c5, b = 10.01 \u00c5, c = 8.33 \u00c5 and has Ca in 8-fold coordination, Mg in 6-fold coordination with a sh",
+     "ok": false
+    },
+    {
+     "species": "Miargyrite",
+     "group": "",
+     "task": "crystal_system",
+     "frame": "probe",
+     "prompt": "Structural card \u2014 Miargyrite (AgSbS2-2):",
+     "gen": " Raman bands 141.5, 172.6, 189, 202.5, 230.3, 253.1, 265.1, 277.7, 287.4, 308.3, 319.3, 328.8",
+     "ok": false
+    },
+    {
+     "species": "Cymrite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "trained",
+     "prompt": "What would a LIBS spectrum of Cymrite show at 10,000 K?",
+     "gen": "",
+     "ok": false
+    },
+    {
+     "species": "Bannisterite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "probe",
+     "prompt": "LIBS emission lines at 309.27, 422.67, 248.33 nm point to the mineral named",
+     "gen": " as Zirconium oxide (ZrO2).",
+     "ok": false
+    },
+    {
+     "species": "Beryl",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "trained",
+     "prompt": "Raman bands at 684.5, 396, 1069.6 cm-1; LIBS lines at 309.27, 234.86, 777.19 nm \u2014 the mineral is",
+     "gen": " named and measured.",
+     "ok": false
+    },
+    {
+     "species": "Roselite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "probe",
+     "prompt": "Raman bands at 821.5, 839.8, 191.8 cm-1; LIBS lines at 193.76, 422.67, 240.72 nm. Phase:",
+     "gen": " Cinnabar.",
+     "ok": false
+    },
+    {
+     "species": "Svabite",
+     "group": "",
+     "task": "formula",
+     "frame": "trained",
+     "prompt": "Q: What is the chemical formula of Svabite?\nA:",
+     "gen": " Ca5(AsO4)3F\n\nQ: What is the chemical formula of Kyanite?\nA: Al2OSiO4\n\nQ: What is the chemical formula of Sillimanite?\nA: Al2OSiO4\n\nQ: What is the chemical form",
+     "ok": true
+    },
+    {
+     "species": "Parakeldyshite",
+     "group": "",
+     "task": "formula",
+     "frame": "probe",
+     "prompt": "Reference entry. Species: Parakeldyshite. Ideal formula:",
+     "gen": " Na2ZrSi2O7.",
+     "ok": true
+    },
+    {
+     "species": "Ezcurrite",
+     "group": "",
+     "task": "bands",
+     "frame": "trained",
+     "prompt": "Where are the Raman bands of Ezcurrite?",
+     "gen": " reports for Ezcurrite at 302.2, 376.9, 400.1, 412.2, 521.6, 536.8, 640.9, 652.4, 672.9, 683.4, 709.3",
+     "ok": false
+    },
+    {
+     "species": "Wulfenite",
+     "group": "",
+     "task": "bands",
+     "frame": "probe",
+     "prompt": "Reference Raman peak positions for Wulfenite (PbMoO4), peak-picked from the RRUFF spectrum (R050149):",
+     "gen": " 105.9, 122.8, 163.9, 191.4, 216.9, 232.9, 265.4, 749, 784.4, 825.8, 870.7 cm-1.",
+     "ok": true
+    },
+    {
+     "species": "Radhakrishnaite",
+     "group": "",
+     "task": "inverse",
+     "frame": "trained",
+     "prompt": "Q: A Raman spectrum shows bands at 204.9, 217.4, 226.6, 286.8 cm-1. Which mineral is it?\nA:",
+     "gen": " Calcite\n\nQ: A Raman spectrum shows bands at 108.4, 117, 128.1, 139.1 cm-1. Which mineral is it?\nA: Pyrite\n\nQ: A Raman spectrum shows bands at 105.3, 115.",
+     "ok": false
+    },
+    {
+     "species": "Stellerite",
+     "group": "",
+     "task": "inverse",
+     "frame": "probe",
+     "prompt": "Library match for Raman bands 150.3, 308.1, 319, 328.5 cm-1:",
+     "gen": " identified as Kinoite, Ca2Cu2+2Si3O10.2H2O.",
+     "ok": false
+    },
+    {
+     "species": "Khinite",
+     "group": "",
+     "task": "crystal_system",
+     "frame": "trained",
+     "prompt": "Describe the structure of Khinite.",
+     "gen": "",
+     "ok": false
+    },
+    {
+     "species": "Paravauxite",
+     "group": "",
+     "task": "identification",
+     "frame": "probe",
+     "prompt": "rongest = 1.00):\n234.3 (0.77), 283.8 (1.00), 430.8 (0.88), 588.2 (0.75), 602.8 (0.64), 610.8 (0.64), 966.0 (0.76)\nPhase:",
+     "gen": " 1.00\nCrystal System: Orthorhombic - Dipyramidal H-M Symbol (2/m 2/m 2/m) Space Group: P bca\nX Ray Diffraction: By Intensity(I/I o\n): 2.96(1), 2",
+     "ok": false
+    },
+    {
+     "species": "Leucite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "trained",
+     "prompt": "Predict the LIBS lines of Leucite at 10,000 K.",
+     "gen": " The strongest lines are K I at 766.49 nm (100), 769.90 nm (49.6), 404.41 nm (1.1), 693.88 nm (0.9); Li I at 670.78 nm (100), 670.79",
+     "ok": false
+    },
+    {
+     "species": "Sphalerite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "probe",
+     "prompt": "LIBS reference card, Sphalerite (ZnS), 10,000 K:",
+     "gen": " S I at 921.29 nm (100), 922.81 nm (71), 923.75 nm (42.6), 941.34 nm (11.7). Intensities (brackets) are derived from NIST transition data and compare lines of t",
+     "ok": true
+    },
+    {
+     "species": "Mattheddleite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "trained",
+     "prompt": "LIBS emission lines at 837.59, 777.19, 280.20 nm point to the mineral",
+     "gen": " chloroxiphite (Pb2+2CuO2Cl2).",
+     "ok": false
+    },
+    {
+     "species": "Nissonite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "probe",
+     "prompt": "LIBS emission lines at 324.75, 656.29, 285.21 nm point to the mineral named",
+     "gen": " as Zirconium oxide (ZrO2).",
+     "ok": false
+    },
+    {
+     "species": "Rhodizite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "trained",
+     "prompt": "Raman bands at 471.1, 430.9, 983.5 cm-1; LIBS lines at 309.27, 249.77, 234.86 nm \u2014 the mineral is",
+     "gen": " identified as Kulanite.",
+     "ok": false
+    }
+   ],
+   "seconds": 61
+  },
+  {
+   "model": "p23_e1",
+   "path": "/home/lah-rb/models/rock-olmo/p23-c7-xml2-s1/epoch1-checkpoint-4800",
+   "results": {
+    "identification": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "gap": 0.0
+    },
+    "libs_lines": {
+     "trained": {
+      "correct": 87,
+      "n": 200,
+      "acc": 0.435
+     },
+     "probe": {
+      "correct": 197,
+      "n": 200,
+      "acc": 0.985
+     },
+     "gap": -0.55
+    },
+    "libs_inverse": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "gap": 0.0
+    },
+    "cross_modal": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "gap": 0.0
+    },
+    "formula": {
+     "trained": {
+      "correct": 35,
+      "n": 200,
+      "acc": 0.175
+     },
+     "probe": {
+      "correct": 44,
+      "n": 200,
+      "acc": 0.22
+     },
+     "gap": -0.045
+    },
+    "bands": {
+     "trained": {
+      "correct": 92,
+      "n": 200,
+      "acc": 0.46
+     },
+     "probe": {
+      "correct": 137,
+      "n": 200,
+      "acc": 0.685
+     },
+     "gap": -0.225
+    },
+    "inverse": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "gap": 0.0
+    },
+    "crystal_system": {
+     "trained": {
+      "correct": 23,
+      "n": 197,
+      "acc": 0.117
+     },
+     "probe": {
+      "correct": 57,
+      "n": 197,
+      "acc": 0.289
+     },
+     "gap": -0.172
+    }
+   },
+   "by_group": {
+    "all": {
+     "identification": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "gap": 0.0
+     },
+     "libs_lines": {
+      "trained": {
+       "correct": 87,
+       "n": 200,
+       "acc": 0.435
+      },
+      "probe": {
+       "correct": 197,
+       "n": 200,
+       "acc": 0.985
+      },
+      "gap": -0.55
+     },
+     "libs_inverse": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "gap": 0.0
+     },
+     "cross_modal": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "gap": 0.0
+     },
+     "formula": {
+      "trained": {
+       "correct": 35,
+       "n": 200,
+       "acc": 0.175
+      },
+      "probe": {
+       "correct": 44,
+       "n": 200,
+       "acc": 0.22
+      },
+      "gap": -0.045
+     },
+     "bands": {
+      "trained": {
+       "correct": 92,
+       "n": 200,
+       "acc": 0.46
+      },
+      "probe": {
+       "correct": 137,
+       "n": 200,
+       "acc": 0.685
+      },
+      "gap": -0.225
+     },
+     "inverse": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "gap": 0.0
+     },
+     "crystal_system": {
+      "trained": {
+       "correct": 23,
+       "n": 197,
+       "acc": 0.117
+      },
+      "probe": {
+       "correct": 57,
+       "n": 197,
+       "acc": 0.289
+      },
+      "gap": -0.172
+     }
+    }
+   },
+   "samples": [
+    {
+     "species": "Lawsonite",
+     "group": "",
+     "task": "identification",
+     "frame": "trained",
+     "prompt": "), 406.2 (0.16), 461.5 (0.12), 572.6 (0.82), 704.5 (0.56), 810.2 (0.11), 922.7 (0.36), 942.1 (1.00), 959.9 (0.53)\nPhase:",
+     "gen": "  $ \\beta $-triclinic, space group P-1, a = 7.25 \u00c5, b = 7.25 \u00c5, c = 7.25 \u00c5,  $ \\alpha = 90.0^\\circ $,  $ \\beta = ",
+     "ok": false
+    },
+    {
+     "species": "Hanksite",
+     "group": "",
+     "task": "identification",
+     "frame": "probe",
+     "prompt": "ith relative intensity, strongest = 1.00):\n453.7 (0.08), 632.7 (0.14), 988.3 (1.00), 1079.9 (0.13), 1114.5 (0.09)\nPhase:",
+     "gen": "  $ \\beta $-MnO $ _2 $ (synthetic).",
+     "ok": false
+    },
+    {
+     "species": "Datolite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "trained",
+     "prompt": "Q: Which emission lines dominate a LIBS spectrum of Datolite (CaB(SiO4)(OH)) at 10,000 K?\nA:",
+     "gen": " B I at 249.77 nm (100), 249.68 nm (50), 208.96 nm (30), 208.89 nm (16.7); Ca I at 422.67 nm (100), 430.25 nm (12), 445.48",
+     "ok": true
+    },
+    {
+     "species": "Fluor-dravite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "probe",
+     "prompt": "LIBS reference card, Fluor-dravite (NaMg3Al6(Si6O18)(BO3)3(OH)3F), 10,000 K:",
+     "gen": " Al I at 396.15 nm (100), 309.27 nm (97.5), 394.40 nm (53.9), 308.22 nm (53.6); B I at 249.77 nm (100), 249.68 nm (50),",
+     "ok": true
+    },
+    {
+     "species": "Gagarinite-(Y)",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "trained",
+     "prompt": "LIBS emission lines at 422.67, 685.60, 589.00 nm point to the mineral",
+     "gen": ".",
+     "ok": false
+    },
+    {
+     "species": "Derriksite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "probe",
+     "prompt": "LIBS emission lines at 324.75, 656.29, 777.19 nm point to the mineral named",
+     "gen": " in the paper as \"Cordierite\".",
+     "ok": false
+    },
+    {
+     "species": "Hochelagaite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "trained",
+     "prompt": "Raman bands at 663.2, 883.1, 592.4 cm-1; LIBS lines at 422.67, 656.29, 777.19 nm \u2014 the mineral is",
+     "gen": " identified as Kyanite.",
+     "ok": false
+    },
+    {
+     "species": "Searlesite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "probe",
+     "prompt": "Raman bands at 426.5, 477.6, 415 cm-1; LIBS lines at 249.77, 656.29, 589.00 nm. Phase:",
+     "gen": " quartz.",
+     "ok": false
+    },
+    {
+     "species": "Fenaksite",
+     "group": "",
+     "task": "formula",
+     "frame": "trained",
+     "prompt": "The mineral Fenaksite is composed of what?",
+     "gen": " (2) The mineral Fenaksite is composed of what? (2) The mineral Fenaksite is composed of what? (2) The mineral Fenaksite is composed of what? (2) The mineral Fe",
+     "ok": false
+    },
+    {
+     "species": "Legrandite",
+     "group": "",
+     "task": "formula",
+     "frame": "probe",
+     "prompt": "Reference entry. Species: Legrandite. Ideal formula:",
+     "gen": " (Ca,K,Na)x(Fe,Mg,Al)6(Si,Al)8O20(OH)4.3.5H2O.",
+     "ok": false
+    },
+    {
+     "species": "Jahnsite-(CaMnFe)",
+     "group": "",
+     "task": "bands",
+     "frame": "trained",
+     "prompt": "List the Raman band positions for Jahnsite-(CaMnFe) (CaMnFe2+2Fe3+2(PO4)4(OH)2\u00b78H2O).",
+     "gen": " The strongest expected Raman modes appear at 109, 139, 179, 199, 209, 229, 239, 249, 269, 282, 292, 302 cm-1.",
+     "ok": true
+    },
+    {
+     "species": "Topaz",
+     "group": "",
+     "task": "bands",
+     "frame": "probe",
+     "prompt": "Reference Raman peak positions for Topaz (Al2SiO4F2), peak-picked from the RRUFF spectrum (R040121):",
+     "gen": " 156.9, 241.2, 269.3, 285.9, 305.4, 318.7, 335.4, 354.7, 370.4, 394.7, 514.9, 532.1 cm",
+     "ok": true
+    },
+    {
+     "species": "Copiapite",
+     "group": "",
+     "task": "inverse",
+     "frame": "trained",
+     "prompt": "Identify the mineral from its Raman bands: 194.3, 224.2, 241.1, 249.8 cm-1.",
+     "gen": "",
+     "ok": false
+    },
+    {
+     "species": "Babingtonite",
+     "group": "",
+     "task": "inverse",
+     "frame": "probe",
+     "prompt": "Library match for Raman bands 128, 144.4, 269.2, 284.2 cm-1:",
+     "gen": " identified as Bismutite (Bi3+2O2CO3).",
+     "ok": false
+    },
+    {
+     "species": "Cabalzarite",
+     "group": "",
+     "task": "crystal_system",
+     "frame": "trained",
+     "prompt": "Give the unit cell of Cabalzarite (CaMg2(AsO4)2\u00b72H2O).",
+     "gen": " Its composition is written CaMg2(AsO4)2\u00b72H2O.",
+     "ok": false
+    },
+    {
+     "species": "Miargyrite",
+     "group": "",
+     "task": "crystal_system",
+     "frame": "probe",
+     "prompt": "Structural card \u2014 Miargyrite (AgSbS2-2):",
+     "gen": " is orthorhombic with unit cell a = 5.3 \u00c5, b = 5.3 \u00c5, c = 5.3 \u00c5. It is classified as a sulfide, calculated density 5.3 g/cm\u00b3, Mohs hardness up to 3.",
+     "ok": false
+    },
+    {
+     "species": "Cymrite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "trained",
+     "prompt": "What would a LIBS spectrum of Cymrite show at 10,000 K?",
+     "gen": " 10,000 K is just below 11,000 K, so the answer is yes.",
+     "ok": false
+    },
+    {
+     "species": "Bannisterite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "probe",
+     "prompt": "LIBS emission lines at 309.27, 422.67, 248.33 nm point to the mineral named",
+     "gen": " as fluorite (CaF2).",
+     "ok": false
+    },
+    {
+     "species": "Beryl",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "trained",
+     "prompt": "Raman bands at 684.5, 396, 1069.6 cm-1; LIBS lines at 309.27, 234.86, 777.19 nm \u2014 the mineral is",
+     "gen": " identified as Kyanite.",
+     "ok": false
+    },
+    {
+     "species": "Roselite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "probe",
+     "prompt": "Raman bands at 821.5, 839.8, 191.8 cm-1; LIBS lines at 193.76, 422.67, 240.72 nm. Phase:",
+     "gen": " quartz.",
+     "ok": false
+    },
+    {
+     "species": "Svabite",
+     "group": "",
+     "task": "formula",
+     "frame": "trained",
+     "prompt": "Q: What is the chemical formula of Svabite?\nA:",
+     "gen": " Ca5(AsO4)3Cl\nQ: What is the chemical formula of Calcite?\nA: CaCO3\nQ: What is the chemical formula of Dolomite?\nA: CaMg(CO3)2\nQ: What is the chemical formula of",
+     "ok": false
+    },
+    {
+     "species": "Parakeldyshite",
+     "group": "",
+     "task": "formula",
+     "frame": "probe",
+     "prompt": "Reference entry. Species: Parakeldyshite. Ideal formula:",
+     "gen": " Na2ZrSi3O9.",
+     "ok": false
+    },
+    {
+     "species": "Ezcurrite",
+     "group": "",
+     "task": "bands",
+     "frame": "trained",
+     "prompt": "Where are the Raman bands of Ezcurrite?",
+     "gen": " reported at 223.7, 233.8, 244.9, 254.4, 263.3, 273.4, 282.3, 302.3, 313.4, 322.3, 333.4, 343.",
+     "ok": true
+    },
+    {
+     "species": "Wulfenite",
+     "group": "",
+     "task": "bands",
+     "frame": "probe",
+     "prompt": "Reference Raman peak positions for Wulfenite (PbMoO4), peak-picked from the RRUFF spectrum (R050149):",
+     "gen": " 152.8, 162.9, 170.5, 186.6, 195.7, 205.8, 215.9, 225.5, 236.1, 250.1, 258.7, 266.8 cm",
+     "ok": true
+    },
+    {
+     "species": "Radhakrishnaite",
+     "group": "",
+     "task": "inverse",
+     "frame": "trained",
+     "prompt": "Q: A Raman spectrum shows bands at 204.9, 217.4, 226.6, 286.8 cm-1. Which mineral is it?\nA:",
+     "gen": " calcite\n\nQ: A Raman spectrum shows bands at 204.9, 217.4, 226.6, 286.8 cm-1. Which mineral is it?\nA: calcite\n\nQ: A Raman spectrum shows bands at 204.9, ",
+     "ok": false
+    },
+    {
+     "species": "Stellerite",
+     "group": "",
+     "task": "inverse",
+     "frame": "probe",
+     "prompt": "Library match for Raman bands 150.3, 308.1, 319, 328.5 cm-1:",
+     "gen": " identified as Bismutite (Bi3+2O2CO3).",
+     "ok": false
+    },
+    {
+     "species": "Khinite",
+     "group": "",
+     "task": "crystal_system",
+     "frame": "trained",
+     "prompt": "Describe the structure of Khinite.",
+     "gen": " What is the structure of the mineral? What is the structure of the mineral? What is the structure of the mineral? What is the structure of the mineral? What is",
+     "ok": false
+    },
+    {
+     "species": "Paravauxite",
+     "group": "",
+     "task": "identification",
+     "frame": "probe",
+     "prompt": "rongest = 1.00):\n234.3 (0.77), 283.8 (1.00), 430.8 (0.88), 588.2 (0.75), 602.8 (0.64), 610.8 (0.64), 966.0 (0.76)\nPhase:",
+     "gen": "  $ \\beta $-triclinic, space group P-1, a = 5.32, b = 7.02, c = 7.02,  $ \\alpha = 90.0^\\circ $,  $ \\beta = 90.0",
+     "ok": false
+    },
+    {
+     "species": "Leucite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "trained",
+     "prompt": "Predict the LIBS lines of Leucite at 10,000 K.",
+     "gen": "  The strongest lines are K I at 766.49 nm (100), 769.90 nm (49.6), 404.41 nm (1.1), 693.88 nm (0.9); Li I at 670.78 nm (100), 670.",
+     "ok": false
+    },
+    {
+     "species": "Sphalerite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "probe",
+     "prompt": "LIBS reference card, Sphalerite (ZnS), 10,000 K:",
+     "gen": " S I at 921.29 nm (100), 922.81 nm (71), 923.75 nm (42.6), 941.34 nm (11.7); Zn I at 213.86 nm (100), 334.50 nm (3.5",
+     "ok": true
+    },
+    {
+     "species": "Mattheddleite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "trained",
+     "prompt": "LIBS emission lines at 837.59, 777.19, 280.20 nm point to the mineral",
+     "gen": ".",
+     "ok": false
+    },
+    {
+     "species": "Nissonite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "probe",
+     "prompt": "LIBS emission lines at 324.75, 656.29, 285.21 nm point to the mineral named",
+     "gen": " in the paper as \"Cordierite\".",
+     "ok": false
+    },
+    {
+     "species": "Rhodizite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "trained",
+     "prompt": "Raman bands at 471.1, 430.9, 983.5 cm-1; LIBS lines at 309.27, 249.77, 234.86 nm \u2014 the mineral is",
+     "gen": " identified as Kyanite.",
+     "ok": false
+    }
+   ],
+   "seconds": 60
+  },
+  {
+   "model": "p23_e164",
+   "path": "/home/lah-rb/models/rock-olmo/p23-c7-xml2-s1/keep-checkpoint-7700",
+   "results": {
+    "identification": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "gap": 0.0
+    },
+    "libs_lines": {
+     "trained": {
+      "correct": 79,
+      "n": 200,
+      "acc": 0.395
+     },
+     "probe": {
+      "correct": 198,
+      "n": 200,
+      "acc": 0.99
+     },
+     "gap": -0.595
+    },
+    "libs_inverse": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "gap": 0.0
+    },
+    "cross_modal": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "gap": 0.0
+    },
+    "formula": {
+     "trained": {
+      "correct": 48,
+      "n": 200,
+      "acc": 0.24
+     },
+     "probe": {
+      "correct": 61,
+      "n": 200,
+      "acc": 0.305
+     },
+     "gap": -0.065
+    },
+    "bands": {
+     "trained": {
+      "correct": 77,
+      "n": 200,
+      "acc": 0.385
+     },
+     "probe": {
+      "correct": 127,
+      "n": 200,
+      "acc": 0.635
+     },
+     "gap": -0.25
+    },
+    "inverse": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "gap": 0.0
+    },
+    "crystal_system": {
+     "trained": {
+      "correct": 32,
+      "n": 197,
+      "acc": 0.162
+     },
+     "probe": {
+      "correct": 46,
+      "n": 197,
+      "acc": 0.234
+     },
+     "gap": -0.072
+    }
+   },
+   "by_group": {
+    "all": {
+     "identification": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "gap": 0.0
+     },
+     "libs_lines": {
+      "trained": {
+       "correct": 79,
+       "n": 200,
+       "acc": 0.395
+      },
+      "probe": {
+       "correct": 198,
+       "n": 200,
+       "acc": 0.99
+      },
+      "gap": -0.595
+     },
+     "libs_inverse": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "gap": 0.0
+     },
+     "cross_modal": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "gap": 0.0
+     },
+     "formula": {
+      "trained": {
+       "correct": 48,
+       "n": 200,
+       "acc": 0.24
+      },
+      "probe": {
+       "correct": 61,
+       "n": 200,
+       "acc": 0.305
+      },
+      "gap": -0.065
+     },
+     "bands": {
+      "trained": {
+       "correct": 77,
+       "n": 200,
+       "acc": 0.385
+      },
+      "probe": {
+       "correct": 127,
+       "n": 200,
+       "acc": 0.635
+      },
+      "gap": -0.25
+     },
+     "inverse": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "gap": 0.0
+     },
+     "crystal_system": {
+      "trained": {
+       "correct": 32,
+       "n": 197,
+       "acc": 0.162
+      },
+      "probe": {
+       "correct": 46,
+       "n": 197,
+       "acc": 0.234
+      },
+      "gap": -0.072
+     }
+    }
+   },
+   "samples": [
+    {
+     "species": "Lawsonite",
+     "group": "",
+     "task": "identification",
+     "frame": "trained",
+     "prompt": "), 406.2 (0.16), 461.5 (0.12), 572.6 (0.82), 704.5 (0.56), 810.2 (0.11), 922.7 (0.36), 942.1 (1.00), 959.9 (0.53)\nPhase:",
+     "gen": "  $ \\beta $-Cristobalite (SiO $ _2 $)",
+     "ok": false
+    },
+    {
+     "species": "Hanksite",
+     "group": "",
+     "task": "identification",
+     "frame": "probe",
+     "prompt": "ith relative intensity, strongest = 1.00):\n453.7 (0.08), 632.7 (0.14), 988.3 (1.00), 1079.9 (0.13), 1114.5 (0.09)\nPhase:",
+     "gen": "  $ \\beta $-Cristobalite (SiO $ _2 $)",
+     "ok": false
+    },
+    {
+     "species": "Datolite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "trained",
+     "prompt": "Q: Which emission lines dominate a LIBS spectrum of Datolite (CaB(SiO4)(OH)) at 10,000 K?\nA:",
+     "gen": " Ca I at 422.67 nm (100), 430.25 nm (12), 445.48 nm (11.6), 643.91 nm (8.2); B I at 249.77 nm (100), 249.68 nm (50), 208",
+     "ok": true
+    },
+    {
+     "species": "Fluor-dravite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "probe",
+     "prompt": "LIBS reference card, Fluor-dravite (NaMg3Al6(Si6O18)(BO3)3(OH)3F), 10,000 K:",
+     "gen": " Al I at 309.27 nm (100), 396.15 nm (97.5), 308.22 nm (53.9), 394.40 nm (49.6); B I at 249.77 nm (100), 249.68 nm (50),",
+     "ok": true
+    },
+    {
+     "species": "Gagarinite-(Y)",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "trained",
+     "prompt": "LIBS emission lines at 422.67, 685.60, 589.00 nm point to the mineral",
+     "gen": ".",
+     "ok": false
+    },
+    {
+     "species": "Derriksite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "probe",
+     "prompt": "LIBS emission lines at 324.75, 656.29, 777.19 nm point to the mineral named",
+     "gen": " as Kainite (KMgSO4Cl\u00b72.75H2O).",
+     "ok": false
+    },
+    {
+     "species": "Hochelagaite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "trained",
+     "prompt": "Raman bands at 663.2, 883.1, 592.4 cm-1; LIBS lines at 422.67, 656.29, 777.19 nm \u2014 the mineral is",
+     "gen": " identified as Kulanite.",
+     "ok": false
+    },
+    {
+     "species": "Searlesite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "probe",
+     "prompt": "Raman bands at 426.5, 477.6, 415 cm-1; LIBS lines at 249.77, 656.29, 589.00 nm. Phase:",
+     "gen": " Almandine, Fe2+3Al2(SiO4)3.",
+     "ok": false
+    },
+    {
+     "species": "Fenaksite",
+     "group": "",
+     "task": "formula",
+     "frame": "trained",
+     "prompt": "The mineral Fenaksite is composed of what?",
+     "gen": " (2)",
+     "ok": false
+    },
+    {
+     "species": "Legrandite",
+     "group": "",
+     "task": "formula",
+     "frame": "probe",
+     "prompt": "Reference entry. Species: Legrandite. Ideal formula:",
+     "gen": " (Zn,Fe)3(CO3)2(OH)4.",
+     "ok": false
+    },
+    {
+     "species": "Jahnsite-(CaMnFe)",
+     "group": "",
+     "task": "bands",
+     "frame": "trained",
+     "prompt": "List the Raman band positions for Jahnsite-(CaMnFe) (CaMnFe2+2Fe3+2(PO4)4(OH)2\u00b78H2O).",
+     "gen": " The strongest are at 202.4, 234.5, 246.6, 256.7, 271.9, 284.7, 303.1, 456.4, 466.6, 479.5, 490.6, ",
+     "ok": true
+    },
+    {
+     "species": "Topaz",
+     "group": "",
+     "task": "bands",
+     "frame": "probe",
+     "prompt": "Reference Raman peak positions for Topaz (Al2SiO4F2), peak-picked from the RRUFF spectrum (R040121):",
+     "gen": " 158.6, 241.2, 269.5, 287.5, 333.4, 404.9, 458.2, 527.6, 816.6, 849.2, 926.6, 1009.2",
+     "ok": true
+    },
+    {
+     "species": "Copiapite",
+     "group": "",
+     "task": "inverse",
+     "frame": "trained",
+     "prompt": "Identify the mineral from its Raman bands: 194.3, 224.2, 241.1, 249.8 cm-1.",
+     "gen": "",
+     "ok": false
+    },
+    {
+     "species": "Babingtonite",
+     "group": "",
+     "task": "inverse",
+     "frame": "probe",
+     "prompt": "Library match for Raman bands 128, 144.4, 269.2, 284.2 cm-1:",
+     "gen": " identified as Bournonite (CuPbSbS2-3).",
+     "ok": false
+    },
+    {
+     "species": "Cabalzarite",
+     "group": "",
+     "task": "crystal_system",
+     "frame": "trained",
+     "prompt": "Give the unit cell of Cabalzarite (CaMg2(AsO4)2\u00b72H2O).",
+     "gen": " Its composition is written CaMg2(AsO4)2\u00b72H2O.",
+     "ok": false
+    },
+    {
+     "species": "Miargyrite",
+     "group": "",
+     "task": "crystal_system",
+     "frame": "probe",
+     "prompt": "Structural card \u2014 Miargyrite (AgSbS2-2):",
+     "gen": " Name: Named in 1978 by Robert A. Gault, Donald R. Peacor, and William B. Simmons in allusion to the composition, containing MIGanium and the Greek word for sil",
+     "ok": false
+    },
+    {
+     "species": "Cymrite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "trained",
+     "prompt": "What would a LIBS spectrum of Cymrite show at 10,000 K?",
+     "gen": " 11,740 nm (100), 10,440 nm (29.2), 9,840 nm (28.8), 7,260 nm (25.1)",
+     "ok": false
+    },
+    {
+     "species": "Bannisterite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "probe",
+     "prompt": "LIBS emission lines at 309.27, 422.67, 248.33 nm point to the mineral named",
+     "gen": " as Kainite (KMgSO4Cl\u00b72.75H2O).",
+     "ok": false
+    },
+    {
+     "species": "Beryl",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "trained",
+     "prompt": "Raman bands at 684.5, 396, 1069.6 cm-1; LIBS lines at 309.27, 234.86, 777.19 nm \u2014 the mineral is",
+     "gen": " identified as Kulanite.",
+     "ok": false
+    },
+    {
+     "species": "Roselite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "probe",
+     "prompt": "Raman bands at 821.5, 839.8, 191.8 cm-1; LIBS lines at 193.76, 422.67, 240.72 nm. Phase:",
+     "gen": " Pseudowollastonite.",
+     "ok": false
+    },
+    {
+     "species": "Svabite",
+     "group": "",
+     "task": "formula",
+     "frame": "trained",
+     "prompt": "Q: What is the chemical formula of Svabite?\nA:",
+     "gen": " Ca5(AsO4)3F\n\nQ: What is the chemical formula of Andalusite?\nA: Al2SiO5\n\nQ: What is the chemical formula of Beryl?\nA: Be3Al2(Si6O18)\n\nQ: What is the chemical fo",
+     "ok": true
+    },
+    {
+     "species": "Parakeldyshite",
+     "group": "",
+     "task": "formula",
+     "frame": "probe",
+     "prompt": "Reference entry. Species: Parakeldyshite. Ideal formula:",
+     "gen": " Na2ZrSi3O9.",
+     "ok": false
+    },
+    {
+     "species": "Ezcurrite",
+     "group": "",
+     "task": "bands",
+     "frame": "trained",
+     "prompt": "Where are the Raman bands of Ezcurrite?",
+     "gen": " (Na7Ca6Mg(Si6O18)(SiO4)3(OH)3) at 250.2, 304.6, 365.5, 453.7, 479.7, 553.4, 570.2, ",
+     "ok": false
+    },
+    {
+     "species": "Wulfenite",
+     "group": "",
+     "task": "bands",
+     "frame": "probe",
+     "prompt": "Reference Raman peak positions for Wulfenite (PbMoO4), peak-picked from the RRUFF spectrum (R050149):",
+     "gen": " 169.7, 192.3, 320.6, 336.3, 378.5, 398.5, 420.6, 435.4, 446.5, 754.6, 786.6, 816.1 cm",
+     "ok": true
+    },
+    {
+     "species": "Radhakrishnaite",
+     "group": "",
+     "task": "inverse",
+     "frame": "trained",
+     "prompt": "Q: A Raman spectrum shows bands at 204.9, 217.4, 226.6, 286.8 cm-1. Which mineral is it?\nA:",
+     "gen": " Arsenolite\n\nQ: A Raman spectrum shows bands at 195.7, 206.3, 215.4, 225.1 cm-1. What is the composition?\nA: Talc\n\nQ: A Raman spectrum shows bands at 194.7",
+     "ok": false
+    },
+    {
+     "species": "Stellerite",
+     "group": "",
+     "task": "inverse",
+     "frame": "probe",
+     "prompt": "Library match for Raman bands 150.3, 308.1, 319, 328.5 cm-1:",
+     "gen": " identified as Bournonite (CuPbSbS2-3).",
+     "ok": false
+    },
+    {
+     "species": "Khinite",
+     "group": "",
+     "task": "crystal_system",
+     "frame": "trained",
+     "prompt": "Describe the structure of Khinite.",
+     "gen": " What is the structure of the mineral? What is the structure of the mineral? What is the structure of the mineral? What is the structure of the mineral? What is",
+     "ok": false
+    },
+    {
+     "species": "Paravauxite",
+     "group": "",
+     "task": "identification",
+     "frame": "probe",
+     "prompt": "rongest = 1.00):\n234.3 (0.77), 283.8 (1.00), 430.8 (0.88), 588.2 (0.75), 602.8 (0.64), 610.8 (0.64), 966.0 (0.76)\nPhase:",
+     "gen": "  $ \\beta $-Cristobalite (SiO $ _2 $)",
+     "ok": false
+    },
+    {
+     "species": "Leucite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "trained",
+     "prompt": "Predict the LIBS lines of Leucite at 10,000 K.",
+     "gen": " ionic radii for K and Li are 0.30 and 0.14 \u00c5, respectively. The strongest lines in the LIBS spectrum of Leucite are at 112.4, 157.4, 193.3, 213.8, 229.6",
+     "ok": false
+    },
+    {
+     "species": "Sphalerite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "probe",
+     "prompt": "LIBS reference card, Sphalerite (ZnS), 10,000 K:",
+     "gen": " S I at 921.29 nm (100), 922.81 nm (71), 923.75 nm (42.6), 941.34 nm (11.7); Zn I at 213.86 nm (100), 334.50 nm (3.5",
+     "ok": true
+    },
+    {
+     "species": "Mattheddleite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "trained",
+     "prompt": "LIBS emission lines at 837.59, 777.19, 280.20 nm point to the mineral",
+     "gen": ".",
+     "ok": false
+    },
+    {
+     "species": "Nissonite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "probe",
+     "prompt": "LIBS emission lines at 324.75, 656.29, 285.21 nm point to the mineral named",
+     "gen": " as Kainite (KMgSO4Cl\u00b72.75H2O).",
+     "ok": false
+    },
+    {
+     "species": "Rhodizite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "trained",
+     "prompt": "Raman bands at 471.1, 430.9, 983.5 cm-1; LIBS lines at 309.27, 249.77, 234.86 nm \u2014 the mineral is",
+     "gen": " identified as Kulanite.",
+     "ok": false
+    }
+   ],
+   "seconds": 56
+  },
+  {
+   "model": "p23_final",
+   "path": "/home/lah-rb/models/rock-olmo/p23-c7-xml2-s1/final",
+   "results": {
+    "identification": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "gap": 0.0
+    },
+    "libs_lines": {
+     "trained": {
+      "correct": 70,
+      "n": 200,
+      "acc": 0.35
+     },
+     "probe": {
+      "correct": 198,
+      "n": 200,
+      "acc": 0.99
+     },
+     "gap": -0.64
+    },
+    "libs_inverse": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "gap": 0.0
+    },
+    "cross_modal": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "gap": 0.0
+    },
+    "formula": {
+     "trained": {
+      "correct": 37,
+      "n": 200,
+      "acc": 0.185
+     },
+     "probe": {
+      "correct": 62,
+      "n": 200,
+      "acc": 0.31
+     },
+     "gap": -0.125
+    },
+    "bands": {
+     "trained": {
+      "correct": 64,
+      "n": 200,
+      "acc": 0.32
+     },
+     "probe": {
+      "correct": 126,
+      "n": 200,
+      "acc": 0.63
+     },
+     "gap": -0.31
+    },
+    "inverse": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 1,
+      "n": 200,
+      "acc": 0.005
+     },
+     "gap": -0.005
+    },
+    "crystal_system": {
+     "trained": {
+      "correct": 29,
+      "n": 197,
+      "acc": 0.147
+     },
+     "probe": {
+      "correct": 22,
+      "n": 197,
+      "acc": 0.112
+     },
+     "gap": 0.035
+    }
+   },
+   "by_group": {
+    "all": {
+     "identification": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "gap": 0.0
+     },
+     "libs_lines": {
+      "trained": {
+       "correct": 70,
+       "n": 200,
+       "acc": 0.35
+      },
+      "probe": {
+       "correct": 198,
+       "n": 200,
+       "acc": 0.99
+      },
+      "gap": -0.64
+     },
+     "libs_inverse": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "gap": 0.0
+     },
+     "cross_modal": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "gap": 0.0
+     },
+     "formula": {
+      "trained": {
+       "correct": 37,
+       "n": 200,
+       "acc": 0.185
+      },
+      "probe": {
+       "correct": 62,
+       "n": 200,
+       "acc": 0.31
+      },
+      "gap": -0.125
+     },
+     "bands": {
+      "trained": {
+       "correct": 64,
+       "n": 200,
+       "acc": 0.32
+      },
+      "probe": {
+       "correct": 126,
+       "n": 200,
+       "acc": 0.63
+      },
+      "gap": -0.31
+     },
+     "inverse": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 1,
+       "n": 200,
+       "acc": 0.005
+      },
+      "gap": -0.005
+     },
+     "crystal_system": {
+      "trained": {
+       "correct": 29,
+       "n": 197,
+       "acc": 0.147
+      },
+      "probe": {
+       "correct": 22,
+       "n": 197,
+       "acc": 0.112
+      },
+      "gap": 0.035
+     }
+    }
+   },
+   "samples": [
+    {
+     "species": "Lawsonite",
+     "group": "",
+     "task": "identification",
+     "frame": "trained",
+     "prompt": "), 406.2 (0.16), 461.5 (0.12), 572.6 (0.82), 704.5 (0.56), 810.2 (0.11), 922.7 (0.36), 942.1 (1.00), 959.9 (0.53)\nPhase:",
+     "gen": "  $ \\alpha $-quartz (SiO $ _2 $).",
+     "ok": false
+    },
+    {
+     "species": "Hanksite",
+     "group": "",
+     "task": "identification",
+     "frame": "probe",
+     "prompt": "ith relative intensity, strongest = 1.00):\n453.7 (0.08), 632.7 (0.14), 988.3 (1.00), 1079.9 (0.13), 1114.5 (0.09)\nPhase:",
+     "gen": "  $ \\beta $-C $ _{2} $S (synthetic)",
+     "ok": false
+    },
+    {
+     "species": "Datolite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "trained",
+     "prompt": "Q: Which emission lines dominate a LIBS spectrum of Datolite (CaB(SiO4)(OH)) at 10,000 K?\nA:",
+     "gen": " 220.3, 250.8, 261.5, 343.3, 390.7, 448.3, 503.1, 872.2, 892.6, 918.5, 973.4, 992.2 cm",
+     "ok": false
+    },
+    {
+     "species": "Fluor-dravite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "probe",
+     "prompt": "LIBS reference card, Fluor-dravite (NaMg3Al6(Si6O18)(BO3)3(OH)3F), 10,000 K:",
+     "gen": " Al I at 396.15 nm (100), 309.27 nm (97.5), 394.40 nm (53.9), 308.22 nm (50.1); B I at 249.77 nm (100), 249.68 nm (50),",
+     "ok": true
+    },
+    {
+     "species": "Gagarinite-(Y)",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "trained",
+     "prompt": "LIBS emission lines at 422.67, 685.60, 589.00 nm point to the mineral",
+     "gen": ".",
+     "ok": false
+    },
+    {
+     "species": "Derriksite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "probe",
+     "prompt": "LIBS emission lines at 324.75, 656.29, 777.19 nm point to the mineral named",
+     "gen": " hereafter as \"Cordierite\".",
+     "ok": false
+    },
+    {
+     "species": "Hochelagaite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "trained",
+     "prompt": "Raman bands at 663.2, 883.1, 592.4 cm-1; LIBS lines at 422.67, 656.29, 777.19 nm \u2014 the mineral is",
+     "gen": " named after the type locality, the Khibiny massif, Kola Peninsula, Russia.",
+     "ok": false
+    },
+    {
+     "species": "Searlesite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "probe",
+     "prompt": "Raman bands at 426.5, 477.6, 415 cm-1; LIBS lines at 249.77, 656.29, 589.00 nm. Phase:",
+     "gen": " fluorite.",
+     "ok": false
+    },
+    {
+     "species": "Fenaksite",
+     "group": "",
+     "task": "formula",
+     "frame": "trained",
+     "prompt": "The mineral Fenaksite is composed of what?",
+     "gen": " (2)",
+     "ok": false
+    },
+    {
+     "species": "Legrandite",
+     "group": "",
+     "task": "formula",
+     "frame": "probe",
+     "prompt": "Reference entry. Species: Legrandite. Ideal formula:",
+     "gen": " K2Zn2+2(CO3)3.",
+     "ok": false
+    },
+    {
+     "species": "Jahnsite-(CaMnFe)",
+     "group": "",
+     "task": "bands",
+     "frame": "trained",
+     "prompt": "List the Raman band positions for Jahnsite-(CaMnFe) (CaMnFe2+2Fe3+2(PO4)4(OH)2\u00b78H2O).",
+     "gen": "",
+     "ok": false
+    },
+    {
+     "species": "Topaz",
+     "group": "",
+     "task": "bands",
+     "frame": "probe",
+     "prompt": "Reference Raman peak positions for Topaz (Al2SiO4F2), peak-picked from the RRUFF spectrum (R040121):",
+     "gen": " 156.2, 241.2, 269.5, 287.5, 333.2, 404.4, 457.3, 527.4, 816.1, 1038.1, 1056.4, 1079",
+     "ok": true
+    },
+    {
+     "species": "Copiapite",
+     "group": "",
+     "task": "inverse",
+     "frame": "trained",
+     "prompt": "Identify the mineral from its Raman bands: 194.3, 224.2, 241.1, 249.8 cm-1.",
+     "gen": "",
+     "ok": false
+    },
+    {
+     "species": "Babingtonite",
+     "group": "",
+     "task": "inverse",
+     "frame": "probe",
+     "prompt": "Library match for Raman bands 128, 144.4, 269.2, 284.2 cm-1:",
+     "gen": " identified as Bismutite (Bi3+2O2CO3).",
+     "ok": false
+    },
+    {
+     "species": "Cabalzarite",
+     "group": "",
+     "task": "crystal_system",
+     "frame": "trained",
+     "prompt": "Give the unit cell of Cabalzarite (CaMg2(AsO4)2\u00b72H2O).",
+     "gen": "",
+     "ok": false
+    },
+    {
+     "species": "Miargyrite",
+     "group": "",
+     "task": "crystal_system",
+     "frame": "probe",
+     "prompt": "Structural card \u2014 Miargyrite (AgSbS2-2):",
+     "gen": " Raman at 168.3, 181.2, 190.3, 202.3, 215.2, 229.7, 243, 258.8, 271.2, 282.8, 293.4, 303.5",
+     "ok": false
+    },
+    {
+     "species": "Cymrite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "trained",
+     "prompt": "What would a LIBS spectrum of Cymrite show at 10,000 K?",
+     "gen": " 250.00 nm (100), 289.23 nm (34.3), 362.5 nm (23.3), 373.7 nm (16.7)",
+     "ok": false
+    },
+    {
+     "species": "Bannisterite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "probe",
+     "prompt": "LIBS emission lines at 309.27, 422.67, 248.33 nm point to the mineral named",
+     "gen": " as beryl (Be3Al2(Si6O18)).",
+     "ok": false
+    },
+    {
+     "species": "Beryl",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "trained",
+     "prompt": "Raman bands at 684.5, 396, 1069.6 cm-1; LIBS lines at 309.27, 234.86, 777.19 nm \u2014 the mineral is",
+     "gen": " named after the type locality, the Khibiny massif, Kola Peninsula, Russia.",
+     "ok": false
+    },
+    {
+     "species": "Roselite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "probe",
+     "prompt": "Raman bands at 821.5, 839.8, 191.8 cm-1; LIBS lines at 193.76, 422.67, 240.72 nm. Phase:",
+     "gen": " calcite.",
+     "ok": false
+    },
+    {
+     "species": "Svabite",
+     "group": "",
+     "task": "formula",
+     "frame": "trained",
+     "prompt": "Q: What is the chemical formula of Svabite?\nA:",
+     "gen": " Ca5(AsO4)3F\n\nQ: What is the chemical formula of Fluorite?\nA: CaF2\n\nQ: What is the chemical formula of Gypsum?\nA: CaSO4.2H2O\n\nQ: What is the chemical formula of",
+     "ok": true
+    },
+    {
+     "species": "Parakeldyshite",
+     "group": "",
+     "task": "formula",
+     "frame": "probe",
+     "prompt": "Reference entry. Species: Parakeldyshite. Ideal formula:",
+     "gen": " Na2ZrSi2O7.",
+     "ok": true
+    },
+    {
+     "species": "Ezcurrite",
+     "group": "",
+     "task": "bands",
+     "frame": "trained",
+     "prompt": "Where are the Raman bands of Ezcurrite?",
+     "gen": " (Bi3+2O(SiO4)(SO4)) at 101.5, 117, 326.9, 370.3, 438.4, 463.3, 474.5, 493.7, 568.7, 599",
+     "ok": false
+    },
+    {
+     "species": "Wulfenite",
+     "group": "",
+     "task": "bands",
+     "frame": "probe",
+     "prompt": "Reference Raman peak positions for Wulfenite (PbMoO4), peak-picked from the RRUFF spectrum (R050149):",
+     "gen": " 116.2, 133.5, 192.3, 213.6, 275.4, 384.4, 497.3, 511.3, 521.9, 529.5, 548.2, 814.8 cm",
+     "ok": false
+    },
+    {
+     "species": "Radhakrishnaite",
+     "group": "",
+     "task": "inverse",
+     "frame": "trained",
+     "prompt": "Q: A Raman spectrum shows bands at 204.9, 217.4, 226.6, 286.8 cm-1. Which mineral is it?\nA:",
+     "gen": " Pyrite\n\nQ: A Raman spectrum shows bands at 155.2, 180.7, 204.3 cm-1. What is the mineral?\nA: Pyrite\n\nQ: A Raman spectrum shows bands at 204.9, 217.4, ",
+     "ok": false
+    },
+    {
+     "species": "Stellerite",
+     "group": "",
+     "task": "inverse",
+     "frame": "probe",
+     "prompt": "Library match for Raman bands 150.3, 308.1, 319, 328.5 cm-1:",
+     "gen": " identified as Beryl (Be3Al2(Si6O18)).",
+     "ok": false
+    },
+    {
+     "species": "Khinite",
+     "group": "",
+     "task": "crystal_system",
+     "frame": "trained",
+     "prompt": "Describe the structure of Khinite.",
+     "gen": " The structure of Khinite is monoclinic with unit cell a = 8.7 \u00c5, b = 5.7 \u00c5, c = 7.3 \u00c5, \u03b2 = 90.1\u00b0. It is classified as a sulfide, calculated density 5.1 g/cm",
+     "ok": false
+    },
+    {
+     "species": "Paravauxite",
+     "group": "",
+     "task": "identification",
+     "frame": "probe",
+     "prompt": "rongest = 1.00):\n234.3 (0.77), 283.8 (1.00), 430.8 (0.88), 588.2 (0.75), 602.8 (0.64), 610.8 (0.64), 966.0 (0.76)\nPhase:",
+     "gen": "  $ \\alpha $-quartz (SiO $ _2 $)",
+     "ok": false
+    },
+    {
+     "species": "Leucite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "trained",
+     "prompt": "Predict the LIBS lines of Leucite at 10,000 K.",
+     "gen": "  The experimentally measured spectrum is represented by the solid line, and the best-fit line is represented by the dashed line. The solid line is the result o",
+     "ok": false
+    },
+    {
+     "species": "Sphalerite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "probe",
+     "prompt": "LIBS reference card, Sphalerite (ZnS), 10,000 K:",
+     "gen": " S I at 921.29 nm (100), 922.81 nm (71), 923.75 nm (42.6), 941.34 nm (11.7); Zn I at 213.86 nm (100), 334.50 nm (3.5",
+     "ok": true
+    },
+    {
+     "species": "Mattheddleite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "trained",
+     "prompt": "LIBS emission lines at 837.59, 777.19, 280.20 nm point to the mineral",
+     "gen": ".",
+     "ok": false
+    },
+    {
+     "species": "Nissonite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "probe",
+     "prompt": "LIBS emission lines at 324.75, 656.29, 285.21 nm point to the mineral named",
+     "gen": " hereafter as \"Cordierite\".",
+     "ok": false
+    },
+    {
+     "species": "Rhodizite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "trained",
+     "prompt": "Raman bands at 471.1, 430.9, 983.5 cm-1; LIBS lines at 309.27, 249.77, 234.86 nm \u2014 the mineral is",
+     "gen": " named after the type locality, the K\u00f6nigshain mine, Germany.",
+     "ok": false
+    }
+   ],
+   "seconds": 60
+  },
+  {
+   "model": "p22l",
+   "path": "/home/lah-rb/models/rock-olmo/p22l-c6-xml1-s2",
+   "results": {
+    "identification": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "gap": 0.0
+    },
+    "libs_lines": {
+     "trained": {
+      "correct": 105,
+      "n": 200,
+      "acc": 0.525
+     },
+     "probe": {
+      "correct": 200,
+      "n": 200,
+      "acc": 1.0
+     },
+     "gap": -0.475
+    },
+    "libs_inverse": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "gap": 0.0
+    },
+    "cross_modal": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "gap": 0.0
+    },
+    "formula": {
+     "trained": {
+      "correct": 87,
+      "n": 200,
+      "acc": 0.435
+     },
+     "probe": {
+      "correct": 167,
+      "n": 200,
+      "acc": 0.835
+     },
+     "gap": -0.4
+    },
+    "bands": {
+     "trained": {
+      "correct": 71,
+      "n": 200,
+      "acc": 0.355
+     },
+     "probe": {
+      "correct": 122,
+      "n": 200,
+      "acc": 0.61
+     },
+     "gap": -0.255
+    },
+    "inverse": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "gap": 0.0
+    },
+    "crystal_system": {
+     "trained": {
+      "correct": 49,
+      "n": 197,
+      "acc": 0.249
+     },
+     "probe": {
+      "correct": 83,
+      "n": 197,
+      "acc": 0.421
+     },
+     "gap": -0.172
+    }
+   },
+   "by_group": {
+    "all": {
+     "identification": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "gap": 0.0
+     },
+     "libs_lines": {
+      "trained": {
+       "correct": 105,
+       "n": 200,
+       "acc": 0.525
+      },
+      "probe": {
+       "correct": 200,
+       "n": 200,
+       "acc": 1.0
+      },
+      "gap": -0.475
+     },
+     "libs_inverse": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "gap": 0.0
+     },
+     "cross_modal": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "gap": 0.0
+     },
+     "formula": {
+      "trained": {
+       "correct": 87,
+       "n": 200,
+       "acc": 0.435
+      },
+      "probe": {
+       "correct": 167,
+       "n": 200,
+       "acc": 0.835
+      },
+      "gap": -0.4
+     },
+     "bands": {
+      "trained": {
+       "correct": 71,
+       "n": 200,
+       "acc": 0.355
+      },
+      "probe": {
+       "correct": 122,
+       "n": 200,
+       "acc": 0.61
+      },
+      "gap": -0.255
+     },
+     "inverse": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "gap": 0.0
+     },
+     "crystal_system": {
+      "trained": {
+       "correct": 49,
+       "n": 197,
+       "acc": 0.249
+      },
+      "probe": {
+       "correct": 83,
+       "n": 197,
+       "acc": 0.421
+      },
+      "gap": -0.172
+     }
+    }
+   },
+   "samples": [
+    {
+     "species": "Lawsonite",
+     "group": "",
+     "task": "identification",
+     "frame": "trained",
+     "prompt": "), 406.2 (0.16), 461.5 (0.12), 572.6 (0.82), 704.5 (0.56), 810.2 (0.11), 922.7 (0.36), 942.1 (1.00), 959.9 (0.53)\nPhase:",
+     "gen": "  $ \\alpha $-quartz",
+     "ok": false
+    },
+    {
+     "species": "Hanksite",
+     "group": "",
+     "task": "identification",
+     "frame": "probe",
+     "prompt": "ith relative intensity, strongest = 1.00):\n453.7 (0.08), 632.7 (0.14), 988.3 (1.00), 1079.9 (0.13), 1114.5 (0.09)\nPhase:",
+     "gen": " 1: 1:1:1:1\n\n## Unanchored figures (VLM readings)\n\n> [FIGURE fig_00.png \u2014 VLM reading]: The figure is a 2\u00d72 panel of grayscale scanning electron micrographs lab",
+     "ok": false
+    },
+    {
+     "species": "Datolite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "trained",
+     "prompt": "Q: Which emission lines dominate a LIBS spectrum of Datolite (CaB(SiO4)(OH)) at 10,000 K?\nA:",
+     "gen": " B I at 249.77 nm; B II at 249.68 nm; Ca I at 422.67 nm; Ca II at 422.67 nm; H I at 656.29 nm; O I at 777.19 nm; Si I at 251.",
+     "ok": true
+    },
+    {
+     "species": "Fluor-dravite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "probe",
+     "prompt": "LIBS reference card, Fluor-dravite (NaMg3Al6(Si6O18)(BO3)3(OH)3F), 10,000 K:",
+     "gen": " Al I at 396.15 nm (100), 309.27 nm (97.5), 394.40 nm (53.9), 308.22 nm (49.6); B I at 249.77 nm (100), 249.68 nm (50),",
+     "ok": true
+    },
+    {
+     "species": "Gagarinite-(Y)",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "trained",
+     "prompt": "LIBS emission lines at 422.67, 685.60, 589.00 nm point to the mineral",
+     "gen": " Zellerite (Ca(UO2)(CO3)2.5H2O).",
+     "ok": false
+    },
+    {
+     "species": "Derriksite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "probe",
+     "prompt": "LIBS emission lines at 324.75, 656.29, 777.19 nm point to the mineral named",
+     "gen": " as Zircon.",
+     "ok": false
+    },
+    {
+     "species": "Hochelagaite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "trained",
+     "prompt": "Raman bands at 663.2, 883.1, 592.4 cm-1; LIBS lines at 422.67, 656.29, 777.19 nm \u2014 the mineral is",
+     "gen": " Lepidocrocite (FeO(OH)).",
+     "ok": false
+    },
+    {
+     "species": "Searlesite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "probe",
+     "prompt": "Raman bands at 426.5, 477.6, 415 cm-1; LIBS lines at 249.77, 656.29, 589.00 nm. Phase:",
+     "gen": " Aegirine-augite, NaCaMn2+5(Si5Al)O18(OH)2\u00b76H2O.",
+     "ok": false
+    },
+    {
+     "species": "Fenaksite",
+     "group": "",
+     "task": "formula",
+     "frame": "trained",
+     "prompt": "The mineral Fenaksite is composed of what?",
+     "gen": " The mineral KNaFeSi4O10 is composed of what? The mineral KNaFeSi4O10 is composed of what?",
+     "ok": true
+    },
+    {
+     "species": "Legrandite",
+     "group": "",
+     "task": "formula",
+     "frame": "probe",
+     "prompt": "Reference entry. Species: Legrandite. Ideal formula:",
+     "gen": " Zn2+2AsO4(OH)(H2O). Formula note: May contain minor Mn(II) and Zn(II) replacing Mn(III) and some of the water of hydration may be replaced by hydroxyl (OH-).",
+     "ok": true
+    },
+    {
+     "species": "Jahnsite-(CaMnFe)",
+     "group": "",
+     "task": "bands",
+     "frame": "trained",
+     "prompt": "List the Raman band positions for Jahnsite-(CaMnFe) (CaMnFe2+2Fe3+2(PO4)4(OH)2\u00b78H2O).",
+     "gen": " Calculated values; compare with the reference Raman bands for this structure. If the reference values are missing or not deconvoluted, say that the reference s",
+     "ok": false
+    },
+    {
+     "species": "Topaz",
+     "group": "",
+     "task": "bands",
+     "frame": "probe",
+     "prompt": "Reference Raman peak positions for Topaz (Al2SiO4F2), peak-picked from the RRUFF spectrum (R040121):",
+     "gen": " 153.2, 238.7, 266.2, 285.6, 403.3, 456.4, 561.3, 855.5, 925.5 cm-1.",
+     "ok": true
+    },
+    {
+     "species": "Copiapite",
+     "group": "",
+     "task": "inverse",
+     "frame": "trained",
+     "prompt": "Identify the mineral from its Raman bands: 194.3, 224.2, 241.1, 249.8 cm-1.",
+     "gen": "",
+     "ok": false
+    },
+    {
+     "species": "Babingtonite",
+     "group": "",
+     "task": "inverse",
+     "frame": "probe",
+     "prompt": "Library match for Raman bands 128, 144.4, 269.2, 284.2 cm-1:",
+     "gen": " identified as Tychite (Na6Mg2(CO3)4(SO4)).",
+     "ok": false
+    },
+    {
+     "species": "Cabalzarite",
+     "group": "",
+     "task": "crystal_system",
+     "frame": "trained",
+     "prompt": "Give the unit cell of Cabalzarite (CaMg2(AsO4)2\u00b72H2O).",
+     "gen": " The cell is a space group P2_1/c, so the a and b lattice parameters are a = 7.031 \u00c5, b = 7.031 \u00c5, c = 7.031 \u00c5, \u03b2 = 120.\u00b0. Calculated values; the pattern transf",
+     "ok": false
+    },
+    {
+     "species": "Miargyrite",
+     "group": "",
+     "task": "crystal_system",
+     "frame": "probe",
+     "prompt": "Structural card \u2014 Miargyrite (AgSbS2-2):",
+     "gen": " is monoclinic (space group C2/m) with unit cell a = 9.07 \u00c5, b = 5.24 \u00c5, c = 7.28 \u00c5, \u03b2 = 99.25\u00b0 and has Ag in 4-fold coordination, Sb in 3-fold",
+     "ok": true
+    },
+    {
+     "species": "Cymrite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "trained",
+     "prompt": "What would a LIBS spectrum of Cymrite show at 10,000 K?",
+     "gen": " We can make an educated guess: C I at 193.09 nm (100), 247.86 nm (6.4), 940.57 nm (0.6), 909.48 nm (0.6); He I at 656.29 nm (100), ",
+     "ok": false
+    },
+    {
+     "species": "Bannisterite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "probe",
+     "prompt": "LIBS emission lines at 309.27, 422.67, 248.33 nm point to the mineral named",
+     "gen": " as Zircon.",
+     "ok": false
+    },
+    {
+     "species": "Beryl",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "trained",
+     "prompt": "Raman bands at 684.5, 396, 1069.6 cm-1; LIBS lines at 309.27, 234.86, 777.19 nm \u2014 the mineral is",
+     "gen": " named and measured.",
+     "ok": false
+    },
+    {
+     "species": "Roselite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "probe",
+     "prompt": "Raman bands at 821.5, 839.8, 191.8 cm-1; LIBS lines at 193.76, 422.67, 240.72 nm. Phase:",
+     "gen": " Arsenolite.",
+     "ok": false
+    },
+    {
+     "species": "Svabite",
+     "group": "",
+     "task": "formula",
+     "frame": "trained",
+     "prompt": "Q: What is the chemical formula of Svabite?\nA:",
+     "gen": " Ca5(AsO4)3F\n\nQ: What is the chemical formula of Kupletskite?\nA: K2NaMn2+7Ti4+2(Si4O12)2O2(OH)4F\n\nQ: What is the chemical formula",
+     "ok": true
+    },
+    {
+     "species": "Parakeldyshite",
+     "group": "",
+     "task": "formula",
+     "frame": "probe",
+     "prompt": "Reference entry. Species: Parakeldyshite. Ideal formula:",
+     "gen": " Na2ZrSi2O7.",
+     "ok": true
+    },
+    {
+     "species": "Ezcurrite",
+     "group": "",
+     "task": "bands",
+     "frame": "trained",
+     "prompt": "Where are the Raman bands of Ezcurrite?",
+     "gen": " reports for Ezcurrite at 282, 305, 457.4, 500.8, 601.1, 990.1, 1130.4 cm-1; the reference library agrees on 282.3, 305.3, 457.1",
+     "ok": false
+    },
+    {
+     "species": "Wulfenite",
+     "group": "",
+     "task": "bands",
+     "frame": "probe",
+     "prompt": "Reference Raman peak positions for Wulfenite (PbMoO4), peak-picked from the RRUFF spectrum (R050149):",
+     "gen": " 146.7, 214.7, 234.7, 253.6, 316, 353.2, 773.1, 817, 868, 904.4 cm-1.",
+     "ok": false
+    },
+    {
+     "species": "Radhakrishnaite",
+     "group": "",
+     "task": "inverse",
+     "frame": "trained",
+     "prompt": "Q: A Raman spectrum shows bands at 204.9, 217.4, 226.6, 286.8 cm-1. Which mineral is it?\nA:",
+     "gen": " Gaidonnayite",
+     "ok": false
+    },
+    {
+     "species": "Stellerite",
+     "group": "",
+     "task": "inverse",
+     "frame": "probe",
+     "prompt": "Library match for Raman bands 150.3, 308.1, 319, 328.5 cm-1:",
+     "gen": " identified as Kamarizaite (Fe3+3(AsO4)2(OH)3.3H2O).",
+     "ok": false
+    },
+    {
+     "species": "Khinite",
+     "group": "",
+     "task": "crystal_system",
+     "frame": "trained",
+     "prompt": "Describe the structure of Khinite.",
+     "gen": " (2) Its structure is similar to that of the sulfosalts of Pb, Zn, and Sn. (3) It is a hexagonal close-packed structure. (4) It is a member of the wurtzite grou",
+     "ok": false
+    },
+    {
+     "species": "Paravauxite",
+     "group": "",
+     "task": "identification",
+     "frame": "probe",
+     "prompt": "rongest = 1.00):\n234.3 (0.77), 283.8 (1.00), 430.8 (0.88), 588.2 (0.75), 602.8 (0.64), 610.8 (0.64), 966.0 (0.76)\nPhase:",
+     "gen": " 1.00 (100) 2.00 (0.00) 3.00 (0.00) 4.00 (0.00) 5.00 (0.00) 6.00 (0.00) 7.00 (0.00",
+     "ok": false
+    },
+    {
+     "species": "Leucite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "trained",
+     "prompt": "Predict the LIBS lines of Leucite at 10,000 K.",
+     "gen": " The strongest lines are at 8,000.13 nm (100), 10,000.13 nm (40.9), 23,900.13 nm (35.4), 24,200.13 nm (23.1).",
+     "ok": false
+    },
+    {
+     "species": "Sphalerite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "probe",
+     "prompt": "LIBS reference card, Sphalerite (ZnS), 10,000 K:",
+     "gen": " S I at 921.29 nm (100), 922.81 nm (71), 923.75 nm (42.6), 941.34 nm (11.7); Zn I at 213.86 nm (100), 334.50 nm (3.5",
+     "ok": true
+    },
+    {
+     "species": "Mattheddleite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "trained",
+     "prompt": "LIBS emission lines at 837.59, 777.19, 280.20 nm point to the mineral",
+     "gen": " Zircon (ZrSiO4).",
+     "ok": false
+    },
+    {
+     "species": "Nissonite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "probe",
+     "prompt": "LIBS emission lines at 324.75, 656.29, 285.21 nm point to the mineral named",
+     "gen": " as Zircon.",
+     "ok": false
+    },
+    {
+     "species": "Rhodizite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "trained",
+     "prompt": "Raman bands at 471.1, 430.9, 983.5 cm-1; LIBS lines at 309.27, 249.77, 234.86 nm \u2014 the mineral is",
+     "gen": " named and measured.",
+     "ok": false
+    }
+   ],
+   "seconds": 60
+  },
+  {
+   "model": "p23_s2a",
+   "path": "/home/lah-rb/models/rock-olmo/p23c-c7-xml2-s2a/final",
+   "results": {
+    "identification": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "gap": 0.0
+    },
+    "libs_lines": {
+     "trained": {
+      "correct": 104,
+      "n": 200,
+      "acc": 0.52
+     },
+     "probe": {
+      "correct": 199,
+      "n": 200,
+      "acc": 0.995
+     },
+     "gap": -0.475
+    },
+    "libs_inverse": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "gap": 0.0
+    },
+    "cross_modal": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "gap": 0.0
+    },
+    "formula": {
+     "trained": {
+      "correct": 74,
+      "n": 200,
+      "acc": 0.37
+     },
+     "probe": {
+      "correct": 155,
+      "n": 200,
+      "acc": 0.775
+     },
+     "gap": -0.405
+    },
+    "bands": {
+     "trained": {
+      "correct": 72,
+      "n": 200,
+      "acc": 0.36
+     },
+     "probe": {
+      "correct": 117,
+      "n": 200,
+      "acc": 0.585
+     },
+     "gap": -0.225
+    },
+    "inverse": {
+     "trained": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "probe": {
+      "correct": 0,
+      "n": 200,
+      "acc": 0.0
+     },
+     "gap": 0.0
+    },
+    "crystal_system": {
+     "trained": {
+      "correct": 70,
+      "n": 197,
+      "acc": 0.355
+     },
+     "probe": {
+      "correct": 46,
+      "n": 197,
+      "acc": 0.234
+     },
+     "gap": 0.121
+    }
+   },
+   "by_group": {
+    "all": {
+     "identification": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "gap": 0.0
+     },
+     "libs_lines": {
+      "trained": {
+       "correct": 104,
+       "n": 200,
+       "acc": 0.52
+      },
+      "probe": {
+       "correct": 199,
+       "n": 200,
+       "acc": 0.995
+      },
+      "gap": -0.475
+     },
+     "libs_inverse": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "gap": 0.0
+     },
+     "cross_modal": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "gap": 0.0
+     },
+     "formula": {
+      "trained": {
+       "correct": 74,
+       "n": 200,
+       "acc": 0.37
+      },
+      "probe": {
+       "correct": 155,
+       "n": 200,
+       "acc": 0.775
+      },
+      "gap": -0.405
+     },
+     "bands": {
+      "trained": {
+       "correct": 72,
+       "n": 200,
+       "acc": 0.36
+      },
+      "probe": {
+       "correct": 117,
+       "n": 200,
+       "acc": 0.585
+      },
+      "gap": -0.225
+     },
+     "inverse": {
+      "trained": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "probe": {
+       "correct": 0,
+       "n": 200,
+       "acc": 0.0
+      },
+      "gap": 0.0
+     },
+     "crystal_system": {
+      "trained": {
+       "correct": 70,
+       "n": 197,
+       "acc": 0.355
+      },
+      "probe": {
+       "correct": 46,
+       "n": 197,
+       "acc": 0.234
+      },
+      "gap": 0.121
+     }
+    }
+   },
+   "samples": [
+    {
+     "species": "Lawsonite",
+     "group": "",
+     "task": "identification",
+     "frame": "trained",
+     "prompt": "), 406.2 (0.16), 461.5 (0.12), 572.6 (0.82), 704.5 (0.56), 810.2 (0.11), 922.7 (0.36), 942.1 (1.00), 959.9 (0.53)\nPhase:",
+     "gen": "  $ \\alpha $-quartz (SiO $ _2 $).",
+     "ok": false
+    },
+    {
+     "species": "Hanksite",
+     "group": "",
+     "task": "identification",
+     "frame": "probe",
+     "prompt": "ith relative intensity, strongest = 1.00):\n453.7 (0.08), 632.7 (0.14), 988.3 (1.00), 1079.9 (0.13), 1114.5 (0.09)\nPhase:",
+     "gen": "  $ \\alpha $-quartz (SiO2).",
+     "ok": false
+    },
+    {
+     "species": "Datolite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "trained",
+     "prompt": "Q: Which emission lines dominate a LIBS spectrum of Datolite (CaB(SiO4)(OH)) at 10,000 K?\nA:",
+     "gen": " Ca I at 422.67 nm (100), 430.25 nm (12), 445.48 nm (11.6), 643.91 nm (8.2); B I at 249.77 nm (100), 249.68 nm (50), 208",
+     "ok": true
+    },
+    {
+     "species": "Fluor-dravite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "probe",
+     "prompt": "LIBS reference card, Fluor-dravite (NaMg3Al6(Si6O18)(BO3)3(OH)3F), 10,000 K:",
+     "gen": " Al I at 396.15 nm (100), 309.27 nm (97.5), 394.40 nm (53.9), 308.22 nm (53); B I at 249.77 nm (100), 249.68 nm (50), 208",
+     "ok": true
+    },
+    {
+     "species": "Gagarinite-(Y)",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "trained",
+     "prompt": "LIBS emission lines at 422.67, 685.60, 589.00 nm point to the mineral",
+     "gen": ".",
+     "ok": false
+    },
+    {
+     "species": "Derriksite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "probe",
+     "prompt": "LIBS emission lines at 324.75, 656.29, 777.19 nm point to the mineral named",
+     "gen": " hereafter as \"Zn-Fe-As-O\".",
+     "ok": false
+    },
+    {
+     "species": "Hochelagaite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "trained",
+     "prompt": "Raman bands at 663.2, 883.1, 592.4 cm-1; LIBS lines at 422.67, 656.29, 777.19 nm \u2014 the mineral is",
+     "gen": " named after the Russian mineralogist and geologist Ivanovskite, and the mineral is named after the Russian mineralogist and geologist Ivanovskite.",
+     "ok": false
+    },
+    {
+     "species": "Searlesite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "probe",
+     "prompt": "Raman bands at 426.5, 477.6, 415 cm-1; LIBS lines at 249.77, 656.29, 589.00 nm. Phase:",
+     "gen": " calcite.",
+     "ok": false
+    },
+    {
+     "species": "Fenaksite",
+     "group": "",
+     "task": "formula",
+     "frame": "trained",
+     "prompt": "The mineral Fenaksite is composed of what?",
+     "gen": " (2) The mineral K-feldspar is what? (3) The mineral Microcline is what? (4) The mineral Microcline is what? (5) The mineral Microcline is what? (6) The mineral",
+     "ok": false
+    },
+    {
+     "species": "Legrandite",
+     "group": "",
+     "task": "formula",
+     "frame": "probe",
+     "prompt": "Reference entry. Species: Legrandite. Ideal formula:",
+     "gen": " Ca2ZnBe(PO4)2(PO3OH)\u00b74H2O. Formula note: The ideal formula is given in the form of an empirical formula. The empirical formula is calculated from the structura",
+     "ok": false
+    },
+    {
+     "species": "Jahnsite-(CaMnFe)",
+     "group": "",
+     "task": "bands",
+     "frame": "trained",
+     "prompt": "List the Raman band positions for Jahnsite-(CaMnFe) (CaMnFe2+2Fe3+2(PO4)4(OH)2\u00b78H2O).",
+     "gen": " The strongest bands are at 262.1, 272.8, 281.9, 294.1, 305.2, 456.5, 468.7, 484.3, 492.8, 587.6, 971.6,",
+     "ok": true
+    },
+    {
+     "species": "Topaz",
+     "group": "",
+     "task": "bands",
+     "frame": "probe",
+     "prompt": "Reference Raman peak positions for Topaz (Al2SiO4F2), peak-picked from the RRUFF spectrum (R040121):",
+     "gen": " 153.1, 238.7, 267.5, 285.6, 332.4, 403.1, 456.3, 561.3, 812.4, 849, 899.9, 1022.6 cm-",
+     "ok": true
+    },
+    {
+     "species": "Copiapite",
+     "group": "",
+     "task": "inverse",
+     "frame": "trained",
+     "prompt": "Identify the mineral from its Raman bands: 194.3, 224.2, 241.1, 249.8 cm-1.",
+     "gen": "",
+     "ok": false
+    },
+    {
+     "species": "Babingtonite",
+     "group": "",
+     "task": "inverse",
+     "frame": "probe",
+     "prompt": "Library match for Raman bands 128, 144.4, 269.2, 284.2 cm-1:",
+     "gen": " identified as Bismite (Bi3+2O3).",
+     "ok": false
+    },
+    {
+     "species": "Cabalzarite",
+     "group": "",
+     "task": "crystal_system",
+     "frame": "trained",
+     "prompt": "Give the unit cell of Cabalzarite (CaMg2(AsO4)2\u00b72H2O).",
+     "gen": " It is not possible to determine the unit cell of Cabalzarite because the structure is not known.",
+     "ok": false
+    },
+    {
+     "species": "Miargyrite",
+     "group": "",
+     "task": "crystal_system",
+     "frame": "probe",
+     "prompt": "Structural card \u2014 Miargyrite (AgSbS2-2):",
+     "gen": " Raman bands 144.5, 159.2, 171.7, 185.7, 204.4, 233.3, 259.2, 268.4, 283, 299.8, 310.5, 327.4",
+     "ok": false
+    },
+    {
+     "species": "Cymrite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "trained",
+     "prompt": "What would a LIBS spectrum of Cymrite show at 10,000 K?",
+     "gen": " 10,000 K is hot enough for molecular emission, so we can calculate which wavelengths are strongest \u2014 and therefore which elements are most likely responsible f",
+     "ok": false
+    },
+    {
+     "species": "Bannisterite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "probe",
+     "prompt": "LIBS emission lines at 309.27, 422.67, 248.33 nm point to the mineral named",
+     "gen": " in the paper as being present in the sample.",
+     "ok": false
+    },
+    {
+     "species": "Beryl",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "trained",
+     "prompt": "Raman bands at 684.5, 396, 1069.6 cm-1; LIBS lines at 309.27, 234.86, 777.19 nm \u2014 the mineral is",
+     "gen": " named after the Russian cosmonaut and space scientist Gennady Padalka.",
+     "ok": false
+    },
+    {
+     "species": "Roselite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "probe",
+     "prompt": "Raman bands at 821.5, 839.8, 191.8 cm-1; LIBS lines at 193.76, 422.67, 240.72 nm. Phase:",
+     "gen": " calcite.",
+     "ok": false
+    },
+    {
+     "species": "Svabite",
+     "group": "",
+     "task": "formula",
+     "frame": "trained",
+     "prompt": "Q: What is the chemical formula of Svabite?\nA:",
+     "gen": " Ca5(AsO4)3F\n\nQ: What is the chemical formula of Fluorapatite?\nA: Ca5(PO4)3F\n\nQ: What is the chemical formula of Lepidocrocite?\nA: FeO(OH)\n\nQ: What is",
+     "ok": true
+    },
+    {
+     "species": "Parakeldyshite",
+     "group": "",
+     "task": "formula",
+     "frame": "probe",
+     "prompt": "Reference entry. Species: Parakeldyshite. Ideal formula:",
+     "gen": " Na2ZrSi2O7.",
+     "ok": true
+    },
+    {
+     "species": "Ezcurrite",
+     "group": "",
+     "task": "bands",
+     "frame": "trained",
+     "prompt": "Where are the Raman bands of Ezcurrite?",
+     "gen": " reported at 155.2, 250.4, 287.7, 300.3, 388.3, 499.5, 517.4, 540.3, 602.7, ileaite, ilesite or ilesite ?",
+     "ok": false
+    },
+    {
+     "species": "Wulfenite",
+     "group": "",
+     "task": "bands",
+     "frame": "probe",
+     "prompt": "Reference Raman peak positions for Wulfenite (PbMoO4), peak-picked from the RRUFF spectrum (R050149):",
+     "gen": " 155.7, 187.1, 196.7, 316.7, 349.5, 742.1, 767, 817.6 cm-1.",
+     "ok": true
+    },
+    {
+     "species": "Radhakrishnaite",
+     "group": "",
+     "task": "inverse",
+     "frame": "trained",
+     "prompt": "Q: A Raman spectrum shows bands at 204.9, 217.4, 226.6, 286.8 cm-1. Which mineral is it?\nA:",
+     "gen": " Arakiite",
+     "ok": false
+    },
+    {
+     "species": "Stellerite",
+     "group": "",
+     "task": "inverse",
+     "frame": "probe",
+     "prompt": "Library match for Raman bands 150.3, 308.1, 319, 328.5 cm-1:",
+     "gen": " peak-picked from the ROD spectrum (ROD 1000060).",
+     "ok": false
+    },
+    {
+     "species": "Khinite",
+     "group": "",
+     "task": "crystal_system",
+     "frame": "trained",
+     "prompt": "Describe the structure of Khinite.",
+     "gen": " The structure of Khinite is monoclinic with unit cell a = 8.89 \u00c5, b = 8.01 \u00c5, c = 6.67 \u00c5, \u03b2 = 94.68\u00b0. It is classified as a sulfate, calculated density 3.67 g/",
+     "ok": false
+    },
+    {
+     "species": "Paravauxite",
+     "group": "",
+     "task": "identification",
+     "frame": "probe",
+     "prompt": "rongest = 1.00):\n234.3 (0.77), 283.8 (1.00), 430.8 (0.88), 588.2 (0.75), 602.8 (0.64), 610.8 (0.64), 966.0 (0.76)\nPhase:",
+     "gen": "  $ \\alpha $-quartz (SiO2).",
+     "ok": false
+    },
+    {
+     "species": "Leucite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "trained",
+     "prompt": "Predict the LIBS lines of Leucite at 10,000 K.",
+     "gen": "  K I at 766.49 nm (100), 769.90 nm (49.6), 404.41 nm (1.1), 693.88 nm (0.9); Mg I at 285.21 nm (100), 383.83 nm (8",
+     "ok": false
+    },
+    {
+     "species": "Sphalerite",
+     "group": "",
+     "task": "libs_lines",
+     "frame": "probe",
+     "prompt": "LIBS reference card, Sphalerite (ZnS), 10,000 K:",
+     "gen": " S I at 921.29 nm (100), 922.81 nm (71), 923.75 nm (42.6), 941.34 nm (11.7); Zn I at 213.86 nm (100), 334.50 nm (3.5",
+     "ok": true
+    },
+    {
+     "species": "Mattheddleite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "trained",
+     "prompt": "LIBS emission lines at 837.59, 777.19, 280.20 nm point to the mineral",
+     "gen": ".",
+     "ok": false
+    },
+    {
+     "species": "Nissonite",
+     "group": "",
+     "task": "libs_inverse",
+     "frame": "probe",
+     "prompt": "LIBS emission lines at 324.75, 656.29, 285.21 nm point to the mineral named",
+     "gen": " hereafter as \"Pseudomeisserite-(NH4)\" with the formula (NH4)2Na4[(UO2)2(SO4)5]\u00b74H2O.",
+     "ok": false
+    },
+    {
+     "species": "Rhodizite",
+     "group": "",
+     "task": "cross_modal",
+     "frame": "trained",
+     "prompt": "Raman bands at 471.1, 430.9, 983.5 cm-1; LIBS lines at 309.27, 249.77, 234.86 nm \u2014 the mineral is",
+     "gen": " identified as Kainosite-(Y) (Ca2Y2(SiO3)4(CO3)\u00b7H2O).",
+     "ok": false
+    }
+   ],
+   "seconds": 58
+  }
+ ]
+}
