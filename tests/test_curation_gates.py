@@ -15,6 +15,7 @@ import pytest
 
 from agent.actions.curation_actions import (
     build_curator_doc,
+    comma_convention,
     format_key_registry,
     grounding_check,
     near_duplicate_keys,
@@ -634,6 +635,36 @@ def test_thousands_groups_still_not_decimals_under_wider_tail():
     doc = "0,0555 0,0571 0,0563 0,1234 0,9876 counts: 1,234 and 12,345,678"
     assert grounding_check({"n": 1.234}, doc)["passed"] is False
     assert grounding_check({"n": 12.345}, doc)["passed"] is False
+
+
+def test_a_window_is_judged_by_its_documents_comma_convention():
+    # A German thesis window (2026-10-20): "3,2 %" and "9,4 T" cast no vote --
+    # the evidence needs two integer digits -- so alone it reads as point
+    # convention and its correct values fail; the document decides instead.
+    window = "This amounts to ca. 3,2 % for KHS at B0 = 9,4 T, a ratio of 0,46."
+    data = {"share_pct": 3.2, "field_t": 9.4, "ratio": 0.46}
+    assert grounding_check(data, window)["passed"] is False
+    assert grounding_check(data, window, decimal_comma=True)["passed"] is True
+    assert comma_convention(_ES_DOC) is True
+    assert comma_convention("Values 3.14 and 2.72; batches 1,2,3 prepared.") is False
+    # the flag only ever widens: a point-convention window is unchanged by it
+    assert grounding_check({"pi": 3.14}, "pi 3.14", decimal_comma=True)["passed"]
+
+
+def test_a_sub_unity_three_place_comma_decimal_grounds():
+    # "0,059" cannot be a thousands group -- none starts with 0
+    assert grounding_check({"tg_alpha": 0.059}, "tg alpha 0,059 at 20 C")["passed"]
+    # a non-zero integer part keeps the thousands reading
+    assert not grounding_check({"n": 1.442}, "<td>1,442</td>")["passed"]
+
+
+def test_a_leading_dot_decimal_grounds():
+    # older tables drop the leading zero: ".85", "-.04" (USGS, 1988)
+    doc = "| beta1 | .85 | .09344813 |  theta = -.04 for NaCl"
+    data = {"b": 0.85, "c": 0.09344813, "theta": -0.04}
+    assert grounding_check(data, doc)["passed"]
+    # the tail of another number is not a leading-dot decimal
+    assert not grounding_check({"b": 0.85}, "a value of 1.85 here")["passed"]
 
 
 # ── Whole-number grounding (2026-10-02) ──────────────────────────────

@@ -214,7 +214,9 @@ async def gate(a) -> int:
     if data is not None:
         data = ca.canonicalize_pack_keys(data, aliases)
         data, repairs = repair_shapes(data, registry)
-        gates = ca._run_pack_gates(data, w["text"], registry)
+        gates = ca._run_pack_gates(
+            data, w["text"], registry, decimal_comma=bool(w.get("decimal_comma"))
+        )
     else:
         gates = {"passed": False, "feedback": "output was not a JSON object"}
     g = gates.get("grounding") or {}
@@ -478,6 +480,7 @@ async def prepare_missed(a) -> int:
             continue
         ctx = {"key_registry_block": block, "gate_feedback": ""}
         ctx["prior_keys"] = ", ".join(sorted(stored)[:120])
+        comma = ca.comma_convention(doc)  # the gate judges each window by it
         pack_prompt = await ca._render_prompt("curator/pack_data", ctx)
         d = os.path.join(a.out, key)
         os.makedirs(d, exist_ok=True)
@@ -501,6 +504,7 @@ async def prepare_missed(a) -> int:
                     "sections": w.section_count,
                     "oversize": w.oversize,
                     "first_heading": w.first_heading,
+                    "decimal_comma": comma,
                     "text": w.text,
                 },
                 open(wp, "w", encoding="utf-8"),

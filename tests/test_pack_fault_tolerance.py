@@ -24,7 +24,7 @@ def _windows(monkeypatch):
 
 
 def _one_window(faulty: set[int], data=None):
-    async def fake(effects, w, total, registry, aliases, prior_keys):
+    async def fake(effects, w, total, registry, aliases, prior_keys, **kw):
         if w.index in faulty:
             raise ca._CurateTransportFault("empty response text")
         return (
@@ -79,7 +79,7 @@ async def test_a_run_of_faults_or_nothing_passed_raises_unbooked(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_seat_refusal_still_propagates(monkeypatch):
-    async def refuse(effects, w, total, registry, aliases, prior_keys):
+    async def refuse(effects, w, total, registry, aliases, prior_keys, **kw):
         raise ca._CurateTransportFault(
             "GraphQL errors: Combined prompt length (146344) exceeds the model's per-stream context limit"
         )

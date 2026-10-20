@@ -370,6 +370,13 @@ def _decimal_comma_variant(doc_n: str) -> str:
     return _DECIMAL_COMMA_RE.sub(".", doc_n)
 
 
+def comma_convention(doc: str) -> bool:
+    """Does this document write decimals with commas? Decided once on the
+    WHOLE document and handed to each window's gate (grounding_check's
+    ``decimal_comma``): a window is too short to vote on its own."""
+    return bool(_decimal_comma_variant(_norm(doc)))
+
+
 #: A raised/middle dot acting as a DECIMAL POINT between digits: the OCR
 #: renders the pre-1950s typographic decimal ("63·57") as LaTeX
 #: ``63\cdot 57`` inside table cells, or keeps the Unicode dot. Digits on
@@ -528,7 +535,9 @@ def _extra_texts(doc: str, doc_n: str, comma_convention: bool) -> list[str]:
     return texts
 
 
-def grounding_check(data: dict, doc: str, *, cap: int | None = 25) -> dict:
+def grounding_check(
+    data: dict, doc: str, *, cap: int | None = 25, decimal_comma: bool = False
+) -> dict:
     """Every numeric token in ``data`` must appear in the curator doc.
 
     The anti-fabrication gate: a value the paper (text or inlined
@@ -551,6 +560,15 @@ def grounding_check(data: dict, doc: str, *, cap: int | None = 25) -> dict:
     """
     doc_n = _norm(doc)
     doc_decimal = _decimal_comma_variant(doc_n)
+    if decimal_comma and not doc_decimal:
+        # The DOCUMENT writes decimals with commas (comma_convention), though
+        # this window of it is too short to show it: a German thesis window
+        # whose values are "3,2 %", "9,4 T" and "0,46" casts no vote (the
+        # evidence needs two integer digits), so its correct packs failed the
+        # window gate the whole-document gate passes (2026-10-20: 37 of 251
+        # lingering missed windows).
+        v = _DECIMAL_COMMA_RE.sub(".", doc_n)
+        doc_decimal = v if v != doc_n else ""
     texts = [
         t
         for t in (
@@ -585,11 +603,16 @@ def grounding_check(data: dict, doc: str, *, cap: int | None = 25) -> dict:
         if "." in u:
             # A lone decimal comma in a paper that does not use the convention
             # often enough for the comma variant: "(0,87)", "12,0017 Å". Never a
-            # three-digit fraction (a thousands group) and never "d,d" (a
-            # citation pair like [1,2]).
+            # three-digit fraction (a thousands group) -- unless the integer
+            # part is 0, which no thousands grouping prints ("tg alpha 0,059")
+            # -- and never "d,d" (a citation pair like [1,2]).
             whole, frac = u.split(".", 1)
-            if len(frac) != 3 and (len(frac) >= 2 or whole == "0"):
+            if whole == "0" or (len(frac) >= 2 and len(frac) != 3):
                 candidates.add(f"{whole},{frac}")
+            if whole == "0":
+                # The leading zero dropped, as older tables print it (".85",
+                # "-.04" in USGS reports): 0.85 is the only value ".85" can be.
+                candidates.add(f".{frac}")
         if re.fullmatch(r"\d+\.0+", u):
             candidates.add(u.split(".")[0])  # 10.0 packed for a printed "10"
         exp = re.search(r"[eE]([-+]?\d+)$", u)
@@ -3569,7 +3592,14 @@ def _pack_window_sizes() -> tuple[int, int]:
 
 
 async def _pack_one_window(
-    effects, w, total: int, registry: dict, aliases: dict, prior_keys: list[str]
+    effects,
+    w,
+    total: int,
+    registry: dict,
+    aliases: dict,
+    prior_keys: list[str],
+    *,
+    decimal_comma: bool = False,
 ) -> tuple[dict | None, dict, int, list[dict]]:
     """One window's pack turns: (data, gates, attempts, shape repairs).
 
@@ -3616,7 +3646,7 @@ async def _pack_one_window(
             data = canonicalize_pack_keys(data, aliases)
             data, repairs = repair_shapes(data, registry)
         gates = (
-            _run_pack_gates(data, w.text, registry)
+            _run_pack_gates(data, w.text, registry, decimal_comma=decimal_comma)
             if data is not None
             else {"passed": False, "feedback": "output was not a JSON object"}
         )
@@ -3669,6 +3699,7 @@ async def _pack_windowed(
             "quality": {"parse_attempts": 0},
         }
     aliases = await load_key_aliases(effects)
+    comma = comma_convention(doc)  # the whole document's, for every window's gate
     multi = len(windows) > 1
     attempts = 0
     passed_packs: list[dict] = []
@@ -3728,7 +3759,13 @@ async def _pack_windowed(
         prior_keys = sorted({k for pk in passed_packs for k in pk})
         try:
             data, gates, w_attempts, repairs = await _pack_one_window(
-                effects, w, len(windows), registry, aliases, prior_keys
+                effects,
+                w,
+                len(windows),
+                registry,
+                aliases,
+                prior_keys,
+                decimal_comma=comma,
             )
         except _CurateTransportFault as e:
             # ONE WINDOW'S FAULT COSTS THAT WINDOW (2026-09-06 and 2026-10-07:
@@ -4395,6 +4432,7 @@ async def _repair_missed_windows(effects, paper_key: str) -> dict:
 
     registry = await _load_registry(effects)
     aliases = await load_key_aliases(effects)
+    comma = comma_convention(doc)  # the whole document's, for every window's gate
     prior = set(stored)
     rounds: list[dict] = []
     new_packs: list[tuple[int, dict]] = []
@@ -4402,7 +4440,13 @@ async def _repair_missed_windows(effects, paper_key: str) -> dict:
     for w in todo:
         try:
             data, gates, n_att, _ = await _pack_one_window(
-                effects, w, len(windows), registry, aliases, sorted(prior)
+                effects,
+                w,
+                len(windows),
+                registry,
+                aliases,
+                sorted(prior),
+                decimal_comma=comma,
             )
         except _CurateTransportFault as e:
             if not rounds and not bib:
@@ -5390,9 +5434,12 @@ def tag_review_agreement(rec: dict) -> str:
     return "confirmed"
 
 
-def _run_pack_gates(data: dict, doc: str, registry: dict) -> dict:
-    """All deterministic pack gates; returns verdict + feedback text."""
-    g = grounding_check(data, doc)
+def _run_pack_gates(
+    data: dict, doc: str, registry: dict, *, decimal_comma: bool = False
+) -> dict:
+    """All deterministic pack gates; returns verdict + feedback text.
+    ``decimal_comma``: the whole document's convention, for a window's gate."""
+    g = grounding_check(data, doc, decimal_comma=decimal_comma)
     reg = registry_check(data, registry)
     dups = near_duplicate_keys(reg["new_keys"], registry, data)
     problems = []
