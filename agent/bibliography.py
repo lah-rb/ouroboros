@@ -27,6 +27,7 @@ BIBLIOGRAPHY_HEADING = re.compile(
     # Petrologica Sinica papers print one, and 7 such windows sat in lingering
     # partial packs, each turn spent on a reference list (2026-10-20).
     r"(?:appendix[ \t]*[:.\-–]?[ \t]*)?"
+    r"(?:supplementary[ \t]+)?"
     r"(?:(?:chinese|english|japanese|korean|russian|original|foreign)[ \t]+(?:language[ \t]+)?)?"
     r"(?:"
     r"references?(?:[ \t]+and[ \t]+notes|[ \t]+cited)?|notes[ \t]+and[ \t]+references"

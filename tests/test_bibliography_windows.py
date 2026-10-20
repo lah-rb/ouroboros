@@ -80,6 +80,7 @@ def test_is_bibliography():
     # a translated paper's original-language list, as the translation heads it
     assert is_bibliography("## References\n\n1. A.\n\n## Chinese References\n\n2. B.\n")
     assert is_bibliography("## Appendix: Chinese References\n\nLi X. 2020.\n")
+    assert is_bibliography("## Supplementary Chinese References\n\nLi X. 2020.\n")
     assert not is_bibliography("## Appendix\n\nLi X. 2020.\n")
     assert not is_bibliography("## Chinese Samples\n\nLi X. 2020.\n")
     # a body section beside it, unheaded text, or a table: not a pure list
