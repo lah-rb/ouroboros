@@ -354,8 +354,10 @@
       "parent": "p22a-c6-xml1-s0a",
       "path": "~/models/rock-olmo/p23-c7-xml2-s1/final",
       "run_dir": "~/models/rock-olmo/p23-c7-xml2-s1",
-      "result": "running",
-      "fp32": "~/models/rock-olmo/p23-c7-xml2-s1/final_fp32"
+      "result": "guarded single-copy pile: replay +0.65 %, fim +2.31 % (P2 missed by 0.31 pt, non-science drift), paper -23 %, reference -79 %",
+      "fp32": "~/models/rock-olmo/p23-c7-xml2-s1/final_fp32",
+      "tokens": 612499456,
+      "steps": 9346
     },
     {
       "name": "p23-c7-xml2-s1-e164",
@@ -365,6 +367,15 @@
       "run_dir": "~/models/rock-olmo/p23-c7-xml2-s1",
       "result": "kept mid-run (operator 10-19): best-across-the-board of steps 7400-7700 -- paper 1.292, reference 0.452, webmineral 0.464, replay 2.189, fim 2.294 (fp32 weights; resumable)",
       "fp32": "~/models/rock-olmo/p23-c7-xml2-s1/keep-checkpoint-7700"
+    },
+    {
+      "name": "p23c-c7-xml2-s2",
+      "date": "2026-10-19",
+      "parent": "p23-c7-xml2-s1",
+      "path": "~/models/rock-olmo/p23c-c7-xml2-s2/final",
+      "run_dir": "~/models/rock-olmo/p23c-c7-xml2-s2",
+      "result": "running: §23c budget arm on c7 (init /home/lah-rb/models/rock-olmo/p23-c7-xml2-s1/final_fp32)",
+      "fp32": "~/models/rock-olmo/p23c-c7-xml2-s2/final_fp32"
     }
   ],
   "groups": [

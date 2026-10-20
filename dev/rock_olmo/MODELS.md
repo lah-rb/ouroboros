@@ -59,8 +59,9 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 | `p22j-c6-xml1-s2` | `v3_stage2b`, `v3b`, `v3_s2b_final` | `p22c-c6-xml1-s1` | 2026-09-24 | 41.2M | budget arm: bands -> name 0.78 exact / 0.12 real (exposure was the limit) |
 | `p22k-c6-xml1-s2` | `v3_stage2k` | `p22c-c6-xml1-s1` | 2026-09-25 | 45.9M | real-like variation from s1: nothing learned, collapsed to a fixed guess |
 | `p22l-c6-xml1-s2` | `v3_stage2l`, `v3l`, `v3_s2l_final`, `demo olmo2-1b-v3l-*.gguf` | `p22j-c6-xml1-s2` | 2026-09-25 | 20.1M | best identifier: bands -> name 0.89 exact / 0.23 real (70 % of the matcher); most forgetful (GENERAL -5.3, MMLU -3.4) |
-| `p23-c7-xml2-s1` |  | `p22a-c6-xml1-s0a` | 2026-10-18 |  | running |
+| `p23-c7-xml2-s1` |  | `p22a-c6-xml1-s0a` | 2026-10-18 | 612.5M | guarded single-copy pile: replay +0.65 %, fim +2.31 % (P2 missed by 0.31 pt, non-science drift), paper -23 %, reference -79 % |
 | `p23-c7-xml2-s1-e164` |  | `p22a-c6-xml1-s0a` | 2026-10-19 |  | kept mid-run (operator 10-19): best-across-the-board of steps 7400-7700 -- paper 1.292, reference 0.452, webmineral 0.464, replay 2.189, fim 2.294 (fp32 weights; resumable) |
+| `p23c-c7-xml2-s2` |  | `p23-c7-xml2-s1` | 2026-10-19 |  | running: §23c budget arm on c7 (init /home/lah-rb/models/rock-olmo/p23-c7-xml2-s1/final_fp32) |
 
 ## Lineage
 
@@ -86,6 +87,7 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
           - `p22l-c6-xml1-s2`
         - `p22k-c6-xml1-s2`
       - `p23-c7-xml2-s1`
+        - `p23c-c7-xml2-s2`
       - `p23-c7-xml2-s1-e164`
 - **base-sentinels**
   - `p22b-c6-xml1-s0`

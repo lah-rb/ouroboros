@@ -3892,3 +3892,32 @@ Shuffling the second epoch or re-drawing more science-filtered replay would not 
 - S3: name → bands ≥ 0.90.
 - S4: stage 2's added replay rise (s2a end against s1 end) ≤ v3l's stage-2 addition. On the shared base-relative axis, v3l's stage 2 took the replay from +6.3 % (p22c) to +11.0 % (p22l) over the base.
 - S1-S3 missed → c7's route does not carry v3l's identification: report which pair and by how much. S4 missed → stage 2's forgetting is the route's own, whatever stage 1 held.
+
+### 23. Result: the guarded single-copy pile held forgetting to +0.65 % (run 2026-10-18 03:09 – 2026-10-19 19:26)
+
+`p23-c7-xml2-s1`: 9,346 steps and 612.5 M tokens at 18.6 M tok/h (FSDP), one resume (the 0.50 → 0.40 switch at step 1700), no GPU fault.
+
+The guard's path:
+- share 0.30 → 0.40 at step 500, then → 0.50 at 800;
+- LR 4e-5 → 2e-5 at 1100;
+- the operator's 0.40 from 1700, with FIM held per step.
+
+Endpoint `final` / `final_fp32`, plus `keep-checkpoint-7700` (`-e164`) and `epoch1-checkpoint-4800`.
+
+| val | step 0 | final | change |
+|---|---|---|---|
+| replay | 2.1768 | 2.1910 | +0.014 (+0.65 %) |
+| fim | 2.248 | 2.300 | +0.052 (+2.31 %) |
+| plain | 2.238 | 2.288 | +0.050 (+2.23 %) |
+| paper_markdown | 1.676 | 1.286 | −0.390 (−23.3 %) |
+| reference | 1.984 | 0.408 | −1.576 (−79.4 %) |
+| webmineral | 2.430 | 0.453 | −1.977 |
+| hom | 2.637 | 1.163 | −1.474 |
+| mindat_prose / binder / supplement / pack_prose | | 1.835 / 1.550 / 1.168 / 1.583 | −37 % / −15 % / −33 % / −35 % |
+
+- **P1 (replay rise ≤ 0.05 over step 0): MET**, at +0.014. p22c, on the same file, ended at +0.075 with its halving.
+- **P2 (val-fim within +2 %): MISSED BY 0.31 points**, at +2.31 %. As written, it is a miss. The decomposition beside it:
+  - the FIM skill held, since fim − plain went from +0.010 at step 0 to +0.012 at the end;
+  - the creep is the non-science drift of §23a, which the operator ruled the expected trade.
+- **P3 (the forgetting bench) and P4 (probe_recall against p22c): pending.** The CPU bench of `final` and `-e164` started 19:31. probe_recall runs on the GPU after stage 2.
+- The init rule of §23c kept `final` for stage 2. Step 7700 was not better on every domain set, though `final` sits 0.002 above it on replay and 0.006 on fim.
