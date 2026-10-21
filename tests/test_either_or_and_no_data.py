@@ -81,6 +81,10 @@ def test_an_either_or_value_is_flagged_not_failed(value, doc, printed):
         (1606, "counts 1,606 in total"),  # point paper: thousands is the reading
         (1606, COMMA + "<td>1,606</td> and 1606 again"),  # printed plainly too
         (0.606, "<td>0,606</td>"),  # no thousands group starts with 0
+        (
+            "0478",
+            COMMA + "<td>0,478</td>",
+        ),  # a zero-led digit run is no integer reading
     ],
 )
 def test_an_unambiguous_value_grounds_unflagged(value, doc):
@@ -90,6 +94,10 @@ def test_an_unambiguous_value_grounds_unflagged(value, doc):
 
 def test_a_spaced_comma_in_a_point_paper_is_a_list():
     assert not grounding_check({"x": 11.6}, "samples 11, 6 and 7")["passed"]
+
+
+def test_a_citation_pair_is_never_a_cell_decimal():
+    assert not grounding_check({"x": 1.2}, "as shown [1,2] and (3,4)")["passed"]
 
 
 def test_a_chain_of_groups_is_thousands_never_flagged():
@@ -105,6 +113,9 @@ def test_a_chain_of_groups_is_thousands_never_flagged():
         (2.4e9, "gA = 2,4e+09"),
         (1.78897, r"lambda = $1{,}78897$ A"),  # LaTeX braced comma
         (253.3987, "<tr><td>253</td><td>,3987</td></tr>"),  # cell split at the comma
+        (7.5e7, "A = 7.50E + 07 s-1"),  # OCR spaces in E-notation
+        (5.8, "<tr><td>Ni</td><td>5,8</td></tr>"),  # a comma decimal alone in a cell
+        (7.8, "<td>$ 7,8 \\pm 0,8 $</td>"),  # ... or beside a +-
     ],
 )
 def test_rarer_printed_forms_ground(value, doc):

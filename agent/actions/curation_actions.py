@@ -396,6 +396,13 @@ _SPLIT_CELL_RE = re.compile(r"(\d)\s*</t[dh]>\s*<t[dh][^>]*>\s*([.,]\d)")
 #: A value that grounds only through one reading of such a form is FLAGGED
 #: (grounding_check's ``ambiguous``) -- it passes the gate and waits for a
 #: reviewer to say which reading the paper means (resolve_ambiguous_values).
+#: A comma decimal standing alone in a table cell or beside a ± -- "<td>5,8</td>",
+#: "$ 7,8 \pm 0,8 $" -- is a measurement whatever the paper's convention vote:
+#: citation pairs never stand there. A Russian paper whose decimals are all
+#: single-digit ("4,57", "0,95") never votes for the convention (2026-10-20).
+_CELL_COMMA_RE = re.compile(
+    r"(?:<t[dh][^>]*>|\\pm|±)\s*\$?\s*(\d+,\d+)\s*(?=\$|\\pm|±|</t[dh]>)"
+)
 _COMMA3_RE = re.compile(r"(?<![\d.,])(\d{1,3},\d{3})(?!\d|,\d)")
 _SPACED_COMMA_RE = re.compile(r"(?<![\d.,])(\d{1,3}, \d{1,2})(?!\d)")
 _PLAIN_INT_RE = re.compile(r"(?<![\d.,])(\d{4,6})(?!\d|[.,]\d)")
@@ -462,7 +469,9 @@ _E_NOTATION_RE = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)[eE]([-+−]?\d+)(?!\w)")
 #: E-notation the plain pattern misses: a comma mantissa ("6,22E+07", "2,4e+09")
 #: and Fortran's D exponent ("5.0361D-03", USGS 1988). Both need a decimal
 #: mantissa and a signed exponent, so "2D" and "3d-orbital" never match.
-_E_NOTATION_X_RE = re.compile(r"(?<![\w.,])(\d+[.,]\d+)[eEdD]([-+−]\d+)(?!\w)")
+_E_NOTATION_X_RE = re.compile(
+    r"(?<![\w.,])(\d+[.,]\d+) ?[eEdD] ?([-+−]) ?(\d+)(?!\w)"
+)  # and OCR's spaces: "7.50E + 07"
 _SCALE_WORD_RE = re.compile(
     r"(?<![\d.])(\d+(?:[.,]\d+)?)\s*(hundred|thousand|million|billion|trillion)\b", re.I
 )
@@ -531,7 +540,7 @@ def _printed_values(doc: str) -> set[float]:
     for m in _E_NOTATION_RE.finditer(doc):
         scaled(float(m.group(1)), int(m.group(2).replace("−", "-")))
     for m in _E_NOTATION_X_RE.finditer(doc):
-        scaled(_mantissa(m.group(1)), int(m.group(2).replace("−", "-")))
+        scaled(_mantissa(m.group(1)), int((m.group(2) + m.group(3)).replace("−", "-")))
     for m in _SCALE_WORD_RE.finditer(doc):
         add(_mantissa(m.group(1)) * _SCALE[m.group(2).lower()])
     for m in _WORD_NUMBER_RE.finditer(doc):
@@ -630,6 +639,7 @@ def grounding_check(
     values = _printed_values(doc)
     claims = _numeric_leaf_claims(data)
     either_text = doc_n + "\n" + split_n
+    cell_commas = set(_CELL_COMMA_RE.findall(doc)) | set(_CELL_COMMA_RE.findall(split))
     comma3 = set(_COMMA3_RE.findall(either_text))
     spaced = set(_SPACED_COMMA_RE.findall(either_text)) if comma_doc else set()
     plain_ints = set(_PLAIN_INT_RE.findall(either_text)) if comma_doc else set()
@@ -652,7 +662,7 @@ def grounding_check(
         if (
             grounded_already
             and comma_doc
-            and re.fullmatch(r"\d{4,6}", u)
+            and re.fullmatch(r"[1-9]\d{3,5}", u)  # "0478" is no integer reading
             and u not in plain_ints
             and u not in space_grouped
             and f"{u[:-3]},{u[-3:]}" in comma3
@@ -683,6 +693,8 @@ def grounding_check(
                 # The leading zero dropped, as older tables print it (".85",
                 # "-.04" in USGS reports): 0.85 is the only value ".85" can be.
                 candidates.add(f".{frac}")
+            if f"{whole},{frac}" in cell_commas and (len(frac) != 3 or whole == "0"):
+                return True  # a three-place group stays either/or, even in a cell
         if re.fullmatch(r"\d+\.0+", u):
             candidates.add(u.split(".")[0])  # 10.0 packed for a printed "10"
         exp = re.search(r"[eE]([-+]?\d+)$", u)

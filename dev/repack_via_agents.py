@@ -210,6 +210,17 @@ async def gate(a) -> int:
     w = json.load(open(a.window, encoding="utf-8"))
     raw = open(a.answer, encoding="utf-8").read() if os.path.exists(a.answer) else ""
     parsed = parse_llm_json(raw)
+    why = ca.no_data_claim(parsed)
+    if why is not None:  # production's no-data rule: accepted unless vetoed
+        veto = ca._no_data_veto(w["text"])
+        out = {"attempt": a.attempt, "passed": not veto, "no_data": why,
+               "feedback": veto, "graded_at": datetime.now(timezone.utc).isoformat()}  # fmt: skip
+        json.dump(
+            out, open(a.window.replace(".json", ".gate.json"), "w", encoding="utf-8")
+        )
+        print(f"FAILED window {w['index']} attempt {a.attempt}:\n{veto}" if veto
+              else f"NO DATA accepted for window {w['index']} ({why})")  # fmt: skip
+        return 0
     data = parsed if isinstance(parsed, dict) and parsed else None
     repairs: list = []
     if data is not None:
