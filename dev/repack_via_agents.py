@@ -95,6 +95,7 @@ from bench_staged_pack import _doc_for  # noqa: E402
 ROOT = os.path.expanduser("~/corpora/ouroboros-spectra")
 BOOST_MODEL = "claude-haiku-4-5 (api boost via sub-agent)"
 REPAIR_MODEL = "claude-sonnet-5-5 (sub-agent window repair)"
+FULL_MODEL = "claude-sonnet-5-5 (sub-agent repack)"
 WINDOWS_PER_JOB = 3
 JOB_TOKENS = 40_000  # missed mode: window text per sub-agent job
 READ_WIDTH = 1000  # missed mode: reading-copy line width
@@ -236,8 +237,12 @@ async def gate(a) -> int:
         ensure_ascii=False,
     )
     if gates["passed"]:
+        amb = g.get("ambiguous") or []
         print(
-            f"PASSED window {w['index']} (grounding {g.get('grounding_rate')}, {g.get('numeric_leaves')} numeric values)"
+            f"PASSED window {w['index']} (grounding {g.get('grounding_rate')}, {g.get('numeric_leaves')} numeric values"
+            + (f"; {len(amb)} either/or value(s) flagged for review, e.g. "
+               + ", ".join(f'{x["token"]} from "{x["printed"]}"' for x in amb[:3]) if amb else "")  # fmt: skip
+            + ")"
         )
     else:
         print(
@@ -562,13 +567,15 @@ class ReplayEffects(LocalEffects):
     (window text -> the answer file's text), so _repair_missed_windows runs
     unchanged. Without `apply`, writes are recorded, not made."""
 
-    def __init__(self, root: str, answers: dict[str, str], apply: bool) -> None:
+    def __init__(
+        self, root: str, answers: dict[str, str], apply: bool, model: str = ""
+    ) -> None:
         super().__init__(root)
         # _provenance_model and _lane_seat_tokens read the lane's route: the
-        # repair stamps REPAIR_MODEL and attempts every owed window (no seat).
+        # repair stamps the model and attempts every owed window (no seat).
         self._inference_domain = "subagent"
         self._llmvp_domains = {
-            "subagent": {"model": REPAIR_MODEL, "seat_tokens": 10_000_000}
+            "subagent": {"model": model or REPAIR_MODEL, "seat_tokens": 10_000_000}
         }
         self.answers = answers
         self.apply = apply
@@ -622,20 +629,7 @@ async def book_missed(a) -> int:
             continue
         d = os.path.join(a.inp, key)
         wfiles = [os.path.join(d, f"window_{i:02d}.json") for i in m["windows"]]
-        answers, no_data = {}, {}  # window text -> answer / -> (index, reason)
-        graded = True  # every window has a gate verdict or a no-data declaration
-        for w in wfiles:
-            apath = w.replace(".json", ".answer.json")
-            raw = open(apath, encoding="utf-8").read() if os.path.exists(apath) else ""
-            wj = json.load(open(w, encoding="utf-8"))
-            why = _no_data_reason(raw)
-            if why is not None:
-                # a list production itself now reads as one keeps its own label
-                if not pw.is_bibliography(wj["text"]):
-                    no_data[wj["text"]] = (wj["index"], why)
-                continue
-            answers[wj["text"]] = raw
-            graded = graded and os.path.exists(w.replace(".json", ".gate.json"))
+        answers, graded = _graded_answers(wfiles)
         if not graded:
             tally["pending"] += 1
             continue
@@ -651,25 +645,16 @@ async def book_missed(a) -> int:
                 print(
                     f"  REVIEW {os.path.relpath(w, a.inp)}: passed with no numeric value"
                 )
+        # An answer {"_no_data": reason} takes production's own no-data
+        # resolution (no_data_claim, 2026-10-20) through the replayed turn.
         eff = ReplayEffects(a.root, answers, a.apply)
-        # A window the agent judged to hold NO DATA (references, front matter,
-        # value-free figure readings) takes production's nothing-to-pack branch
-        # -- the one a reference-list window takes -- instead of a turn; the
-        # outcome is then relabelled no_data with the agent's reason.
-        orig_bib = pw.is_bibliography
-        pw.is_bibliography = lambda t, _o=orig_bib: t in no_data or _o(t)
         try:
             res = await ca._repair_missed_windows(eff, key)
         except ca._CurateTransportFault as e:
             res = {"paper_key": key, "outcome": f"transport fault: {e}"[:200],
                    "windows_attempted": 0, "windows_repaired": 0}  # fmt: skip
-        finally:
-            pw.is_bibliography = orig_bib
-        if no_data and a.apply:
-            await _relabel_no_data(fx, key, dict(no_data.values()))
-        res["no_data"] = len(no_data)
         tally["booked"] += 1
-        tally["no_data"] = tally.get("no_data", 0) + len(no_data)
+        tally["no_data"] = tally.get("no_data", 0) + res.get("windows_no_data", 0)
         tally["windows"] += res.get("windows_attempted", 0)
         tally["repaired"] += res.get("windows_repaired", 0)
         print(f"  {key[:56]:<58} {res['outcome']}")
@@ -692,36 +677,172 @@ async def book_missed(a) -> int:
 
 def _no_data_reason(raw: str) -> str | None:
     """The agent's reason when its answer is the no-data declaration
-    {"_no_data": "<reason>"}, else None."""
-    parsed = parse_llm_json(raw) if raw.strip() else None
-    if isinstance(parsed, dict) and set(parsed) == {"_no_data"}:
-        return str(parsed["_no_data"] or "no data")[:200]
-    return None
+    {"_no_data": "<reason>"}, else None (production: ca.no_data_claim)."""
+    return ca.no_data_claim(parse_llm_json(raw)) if raw.strip() else None
 
 
-async def _relabel_no_data(fx, key: str, reasons: dict[int, str]) -> None:
-    """The nothing-to-pack outcomes the repair booked for the agent's no-data
-    windows say so: skipped no_data, the reason, the resolving model. A full
-    record, as every databank append must be."""
-    rec = (await read_databank(fx)).get(key) or {}
-    q = dict(rec.get("pack_quality") or {})
-    outs = []
-    for o in q.get("window_outcomes") or []:
+def _graded_answers(wfiles: list[str]) -> tuple[dict[str, str], bool]:
+    """(window text -> answer, every window graded): a window is graded when
+    its gate ran or its answer declares no data."""
+    answers, graded = {}, True
+    for w in wfiles:
+        apath = w.replace(".json", ".answer.json")
+        raw = open(apath, encoding="utf-8").read() if os.path.exists(apath) else ""
+        answers[json.load(open(w, encoding="utf-8"))["text"]] = raw
+        if _no_data_reason(raw) is None:
+            graded = graded and os.path.exists(w.replace(".json", ".gate.json"))
+    return answers, graded
+
+
+async def prepare_full(a) -> int:
+    """Every window of each paper, cut from the doc the repack path packs
+    (_pack_only_raw: _raw_curator_doc), reference lists left out as
+    production leaves them; prompted as _pack_one_window prompts a first
+    window. For a FULL repack -- a stale window map (operator ruling
+    2026-10-02/10-16), a newly translated paper."""
+    fx = LocalEffects(a.root)
+    registry = await ca._load_registry(fx)
+    block = ca.format_key_registry(registry)
+    pack_prompt = await ca._render_prompt(
+        "curator/pack_data", {"key_registry_block": block, "gate_feedback": ""}
+    )
+    target, cap = ca._pack_window_sizes()
+    os.makedirs(a.out, exist_ok=True)
+    mpath = os.path.join(a.out, "manifest.json")
+    manifest = json.load(open(mpath)) if os.path.exists(mpath) else {"_mode": "full"}
+    jpath = os.path.join(a.out, "jobs.json")
+    jobs = json.load(open(jpath)) if os.path.exists(jpath) else []
+    flat = []
+    for key in a.keys:
+        doc = await ca._raw_curator_doc(fx, key)
+        windows = window_sections(doc, target, cap)
+        bib = pw.bibliography_windows(doc, windows)
+        comma = ca.comma_convention(doc)
+        d = os.path.join(a.out, key)
+        os.makedirs(d, exist_ok=True)
+        todo = [w for w in windows if w.index not in bib]
+        for w in todo:
+            preface = (
+                ca._PACK_PREFACE.format(
+                    n=w.index + 1,
+                    total=len(windows),
+                    sections=w.section_count,
+                    heading=w.first_heading,
+                )
+                if len(windows) > 1
+                else ""
+            )
+            wp = os.path.join(d, f"window_{w.index:02d}.json")
+            json.dump(
+                {"key": key, "index": w.index, "tokens": w.tokens,
+                 "sections": w.section_count, "oversize": w.oversize,
+                 "first_heading": w.first_heading, "decimal_comma": comma,
+                 "text": w.text},  # fmt: skip
+                open(wp, "w", encoding="utf-8"),
+                ensure_ascii=False,
+            )
+            open(wp.replace(".json", ".prompt.txt"), "w", encoding="utf-8").write(
+                preface + _wrap_for_reading(w.text) + "\n\n---\n\n" + pack_prompt
+            )
+            flat.append({"key": key, "tokens": w.tokens, "window": wp})
+        manifest[key] = {
+            "windows": [w.index for w in todo],
+            "total_windows": len(windows),
+            "doc_sha": _sha(doc),
+        }
+        print(
+            f"  {key[:56]:<58} {len(todo):>2}/{len(windows):<2} windows "
+            f"{sum(w.tokens for w in todo):>8,} tok{'  comma' if comma else ''}"
+        )
+    cur, cur_tok, new = [], 0, []
+    for f in flat:
+        if cur and (cur_tok + f["tokens"] > JOB_TOKENS or len(cur) >= WINDOWS_PER_JOB):
+            new.append(cur)
+            cur, cur_tok = [], 0
+        cur.append(f)
+        cur_tok += f["tokens"]
+    if cur:
+        new.append(cur)
+    base = len(jobs)
+    jobs += [
+        {"job": f"f{base + i:03d}", "tokens": sum(f["tokens"] for f in j),
+         "windows": [{"key": f["key"], "window": f["window"],
+                      "prompt": f["window"].replace(".json", ".prompt.txt"),
+                      "answer": f["window"].replace(".json", ".answer.json")}
+                     for f in j]}  # fmt: skip
+        for i, j in enumerate(new)
+    ]
+    json.dump(manifest, open(mpath, "w"), indent=1)
+    json.dump(jobs, open(jpath, "w"), indent=1)
+    print(
+        f"\n{len(a.keys)} papers, {len(flat)} windows, jobs {base}..{len(jobs) - 1} -> {a.out}"
+    )
+    return 0
+
+
+async def book_full(a) -> int:
+    """The production repack (_pack_only_raw, then action_curate_book_result)
+    per fully graded paper, its turns answered from the agents' answers."""
+    from agent.models import FlowMeta, StepInput
+
+    manifest = json.load(open(os.path.join(a.inp, "manifest.json")))
+    log_path = os.path.join(a.inp, "book_results.jsonl")
+    done = set()
+    if os.path.exists(log_path):
+        done = {
+            json.loads(ln)["paper_key"]
+            for ln in open(log_path)
+            if json.loads(ln).get("applied")
+        }
+    fx = LocalEffects(a.root)
+    for key, m in manifest.items():
         if (
-            isinstance(o, dict)
-            and o.get("window") in reasons
-            and o.get("skipped") == "bibliography"
+            key.startswith("_")
+            or (a.keys and key not in a.keys)
+            or (key in done and not a.keys)
         ):
-            o = {
-                **o,
-                "skipped": "no_data",
-                "no_data_reason": reasons[o["window"]],
-                "resolved_by": REPAIR_MODEL,
-            }
-        outs.append(o)
-    q["window_outcomes"] = outs
-    rec["pack_quality"] = q
-    await append_records(fx, [rec])
+            continue
+        d = os.path.join(a.inp, key)
+        wfiles = [os.path.join(d, f"window_{i:02d}.json") for i in m["windows"]]
+        answers, graded = _graded_answers(wfiles)
+        if not graded:
+            print(f"  pending {key[:56]}")
+            continue
+        if _sha(await ca._raw_curator_doc(fx, key)) != m["doc_sha"]:
+            print(f"  skip {key[:56]}: document changed since prepare")
+            continue
+        rec = (await read_databank(fx)).get(key) or {}
+        eff = ReplayEffects(a.root, answers, a.apply, model=FULL_MODEL)
+        try:
+            state = await ca._pack_only_raw(eff, key, rec, doc_form="raw")
+        except ca._CurateTransportFault as e:
+            print(f"  {key[:56]:<58} transport fault: {str(e)[:120]}")
+            continue
+        pack = state.get("pack") or {}
+        q = pack.get("quality") or {}
+        res = {
+            "paper_key": key, "status": pack.get("status"),
+            "windows": q.get("windows"), "windows_passed": q.get("windows_passed"),
+            "windows_skipped": q.get("windows_skipped"), "grounding_rate": q.get("grounding_rate"),
+            "ambiguous": len(q.get("ambiguous_values") or []),
+        }  # fmt: skip
+        if a.apply and pack.get("status") in ("packed", "pack_failed"):
+            out = await ca.action_curate_book_result(
+                StepInput(
+                    context={"curate_state": state},
+                    effects=eff,
+                    meta=FlowMeta(flow_name="repack_via_agents", step_id="book_result"),
+                )
+            )
+            res["booked"] = out.observations[:160]
+        print(
+            f"  {key[:56]:<58} {res['status']} {res['windows_passed']}/{res['windows']} "
+            f"(skipped {res['windows_skipped']}) gr {res['grounding_rate']} flags {res['ambiguous']}"
+        )
+        with open(log_path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({**res, "applied": a.apply, "writes": eff.writes,
+                                 "at": datetime.now(timezone.utc).isoformat()}) + "\n")  # fmt: skip
+    return 0
 
 
 def main() -> int:
@@ -749,9 +870,17 @@ def main() -> int:
     bm.add_argument("--apply", action="store_true")
     bm.add_argument("--keys", nargs="*", help="re-book these papers (booked or not)")
     bm.add_argument("--rounds-cap", type=int, default=0)
+    pf = sub.add_parser("prepare-full")
+    pf.add_argument("--out", required=True)
+    pf.add_argument("--keys", nargs="+", required=True)
+    bf = sub.add_parser("book-full")
+    bf.add_argument("--in", dest="inp", required=True)
+    bf.add_argument("--apply", action="store_true")
+    bf.add_argument("--keys", nargs="*")
     a = ap.parse_args()
     cmds = {"prepare": prepare, "gate": gate, "book": book,
-            "prepare-missed": prepare_missed, "book-missed": book_missed}  # fmt: skip
+            "prepare-missed": prepare_missed, "book-missed": book_missed,
+            "prepare-full": prepare_full, "book-full": book_full}  # fmt: skip
     return asyncio.run(cmds[a.cmd](a))
 
 

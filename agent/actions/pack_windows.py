@@ -129,6 +129,36 @@ def is_bibliography(text: str) -> bool:
     return True
 
 
+def bibliography_windows(doc: str, windows: list[Window]) -> set[int]:
+    """Indices of the windows that hold nothing but reference list.
+
+    is_bibliography's heading test, OR (2026-10-20) a window lying wholly
+    inside one of the document's reference-list spans: a long list runs on
+    into a window with no heading of its own, and references 239-388 of a
+    Karlsruhe thesis went to a model as a window to pack. The windows tile
+    ``doc`` in order (window_sections), so each one's offset is the running
+    length of those before it; a window holding a table is never a list."""
+    from agent.bibliography import bibliography_spans
+
+    spans = bibliography_spans(doc)
+    out: set[int] = set()
+    pos = 0
+    for w in windows:
+        start, end = pos, pos + len(w.text)
+        pos = end
+        if is_bibliography(w.text):
+            out.add(w.index)
+            continue
+        body = w.text.strip()
+        if not body or "<table" in w.text or _PIPE_TABLE_RULE.search(w.text):
+            continue
+        start += len(w.text) - len(w.text.lstrip())
+        end -= len(w.text) - len(w.text.rstrip())
+        if any(a <= start and end <= b for a, b in spans):
+            out.add(w.index)
+    return out
+
+
 def window_sections(
     doc: str,
     target_tokens: int = DEFAULT_TARGET_TOKENS,

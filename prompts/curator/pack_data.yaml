@@ -107,6 +107,11 @@ sections:
       - Omit what the paper does not state. Sparse and grounded beats
         complete and invented — this governs values the paper never
         gives, NOT how many of the values it does give you record.
+      - If this text states NO data value at all — only a reference
+        list, acknowledgements, front matter, a contents list, or
+        figure descriptions without values — return
+        {"_no_data": "<one-line reason>"} instead of a pack. Never
+        invent a placeholder key just to have something to return.
 
   - id: gate_feedback
     when: context.gate_feedback

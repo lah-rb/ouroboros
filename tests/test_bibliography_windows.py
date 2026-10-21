@@ -114,12 +114,12 @@ async def _booked_owing_only_its_references() -> MockEffects:
     )
     import agent.actions.pack_windows as pw
 
-    orig = pw.is_bibliography
-    pw.is_bibliography = lambda text: False
+    orig = pw.bibliography_windows
+    pw.bibliography_windows = lambda doc, windows: set()
     try:
         pack = await ca._pack_windowed(first, DOC, {})
     finally:
-        pw.is_bibliography = orig
+        pw.bibliography_windows = orig
     assert pack["quality"]["windows_passed"] == 3, "the old shape: 3 of 4"
     files = {
         "databank/markdown/p.md": DOC,

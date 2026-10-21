@@ -633,7 +633,11 @@ def test_sub_unity_four_place_comma_decimals_ground():
 
 def test_thousands_groups_still_not_decimals_under_wider_tail():
     doc = "0,0555 0,0571 0,0563 0,1234 0,9876 counts: 1,234 and 12,345,678"
-    assert grounding_check({"n": 1.234}, doc)["passed"] is False
+    # "1,234" is either/or -- 1.234 or 1234 -- so it is FLAGGED, not failed
+    # (operator, 2026-10-20) ...
+    g = grounding_check({"n": 1.234}, doc)
+    assert g["passed"] and [a["printed"] for a in g["ambiguous"]] == ["1,234"]
+    # ... while a chain of groups is thousands, never a decimal
     assert grounding_check({"n": 12.345}, doc)["passed"] is False
 
 
@@ -655,18 +659,21 @@ def test_a_comma_decimal_with_its_unit_glued_on_grounds():
     # "Si I (288,2nm)": no word boundary between the digit and the unit
     doc = _ES_DOC + " Lineas Si I (288,2nm) y N I (746,8nm); masa 45,3mg."
     assert grounding_check({"si_nm": 288.2, "n_nm": 746.8, "m": 45.3}, doc)["passed"]
-    # thousands groups stay out even glued: "1,234nm" is not 1.234
-    assert not grounding_check({"x": 1.234}, _ES_DOC + " 1,234nm")["passed"]
+    # a three-place group is either/or even glued: flagged for review, not grounded
+    g = grounding_check({"x": 1.234}, _ES_DOC + " 1,234nm")
+    assert [a["printed"] for a in g["ambiguous"]] == ["1,234"]
 
 
 def test_a_sub_unity_three_place_comma_decimal_grounds():
     # "0,059" cannot be a thousands group -- none starts with 0
     assert grounding_check({"tg_alpha": 0.059}, "tg alpha 0,059 at 20 C")["passed"]
-    # a non-zero integer part keeps the thousands reading
-    assert not grounding_check({"n": 1.442}, "<td>1,442</td>")["passed"]
+    # a non-zero integer part is either/or: flagged, not grounded outright
+    g = grounding_check({"n": 1.442}, "<td>1,442</td>")
+    assert g["ambiguous"] and not g["ungrounded"]
     # trailing zeros the float dropped: 0.72 printed "0,720" (agrosur 1998)
     assert grounding_check({"r2": 0.72}, "r2 = 0,720 for Ca")["passed"]
-    assert not grounding_check({"n": 1.23}, "<td>1,230</td>")["passed"]
+    g = grounding_check({"n": 1.23}, "<td>1,230</td>")  # 1.23 or 1230: flagged
+    assert [a["printed"] for a in g["ambiguous"]] == ["1,230"] and not g["ungrounded"]
 
 
 def test_a_leading_dot_decimal_grounds():

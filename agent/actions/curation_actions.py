@@ -384,6 +384,24 @@ def comma_convention(doc: str) -> bool:
     return bool(_decimal_comma_variant(_norm(doc)))
 
 
+#: LaTeX's braced separator: math mode prints a decimal comma as "1{,}78897"
+#: (and a thousands group as "1{,}000"); unbraced, the comma rules read it.
+_LATEX_SEP_RE = re.compile(r"\{([.,])\}")
+#: A table cell the OCR split at its decimal separator: "<td>253</td><td>,3987"
+#: is 253,3987 (an LIBS thesis's NIST wavelength table, 2026-10-20).
+_SPLIT_CELL_RE = re.compile(r"(\d)\s*</t[dh]>\s*<t[dh][^>]*>\s*([.,]\d)")
+#: THE EITHER/OR FORMS (operator, 2026-10-20: "if a true either-or case comes
+#: up, flag, don't fail"). "1,606" is 1.606 under a decimal comma and 1606
+#: under a thousands separator; "11, 6" is 11.6 with an OCR space, or a list.
+#: A value that grounds only through one reading of such a form is FLAGGED
+#: (grounding_check's ``ambiguous``) -- it passes the gate and waits for a
+#: reviewer to say which reading the paper means (resolve_ambiguous_values).
+_COMMA3_RE = re.compile(r"(?<![\d.,])(\d{1,3},\d{3})(?!\d|,\d)")
+_SPACED_COMMA_RE = re.compile(r"(?<![\d.,])(\d{1,3}, \d{1,2})(?!\d)")
+_PLAIN_INT_RE = re.compile(r"(?<![\d.,])(\d{4,6})(?!\d|[.,]\d)")
+_SPACE_GROUP_RE = re.compile(r"(?<![\d.,])(\d{1,3})[ \u00a0\u2009\u202f](\d{3})(?!\d)")
+
+
 #: A raised/middle dot acting as a DECIMAL POINT between digits: the OCR
 #: renders the pre-1950s typographic decimal ("63·57") as LaTeX
 #: ``63\cdot 57`` inside table cells, or keeps the Unicode dot. Digits on
@@ -441,6 +459,10 @@ _POW_SUP_RE = re.compile(
 )
 _POW_BARE_RE = re.compile(r"(?<![\d.])10\s*\^\s*\{*\s*([-−–+]?)\s*(\d+)")
 _E_NOTATION_RE = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)[eE]([-+−]?\d+)(?!\w)")
+#: E-notation the plain pattern misses: a comma mantissa ("6,22E+07", "2,4e+09")
+#: and Fortran's D exponent ("5.0361D-03", USGS 1988). Both need a decimal
+#: mantissa and a signed exponent, so "2D" and "3d-orbital" never match.
+_E_NOTATION_X_RE = re.compile(r"(?<![\w.,])(\d+[.,]\d+)[eEdD]([-+−]\d+)(?!\w)")
 _SCALE_WORD_RE = re.compile(
     r"(?<![\d.])(\d+(?:[.,]\d+)?)\s*(hundred|thousand|million|billion|trillion)\b", re.I
 )
@@ -508,6 +530,8 @@ def _printed_values(doc: str) -> set[float]:
         scaled(1.0, _signed(m.group(1), m.group(2)))
     for m in _E_NOTATION_RE.finditer(doc):
         scaled(float(m.group(1)), int(m.group(2).replace("−", "-")))
+    for m in _E_NOTATION_X_RE.finditer(doc):
+        scaled(_mantissa(m.group(1)), int(m.group(2).replace("−", "-")))
     for m in _SCALE_WORD_RE.finditer(doc):
         add(_mantissa(m.group(1)) * _SCALE[m.group(2).lower()])
     for m in _WORD_NUMBER_RE.finditer(doc):
@@ -565,6 +589,7 @@ def grounding_check(
     ground. What no matcher can catch: a stated number filed under the
     wrong quantity.
     """
+    doc = _LATEX_SEP_RE.sub(r"\1", doc)
     doc_n = _norm(doc)
     doc_decimal = _decimal_comma_variant(doc_n)
     if decimal_comma and not doc_decimal:
@@ -587,6 +612,13 @@ def grounding_check(
         if t
     ]
     texts += _extra_texts(doc, doc_n, bool(doc_decimal))
+    comma_doc = bool(doc_decimal) or decimal_comma
+    split = _SPLIT_CELL_RE.sub(r"\1\2", doc)
+    split_n = _norm(split) if split != doc else ""
+    if split_n:
+        texts.append(split_n)
+        if comma_doc:
+            texts.append(_DECIMAL_COMMA_RE.sub(".", split_n))
     base = list(texts)
     texts += [j for t in base if (j := _join_digit_groups(t)) != t]
     texts += [j for t in base if (j := _join_split_points(t)) != t]
@@ -597,6 +629,37 @@ def grounding_check(
         texts.append(j)
     values = _printed_values(doc)
     claims = _numeric_leaf_claims(data)
+    either_text = doc_n + "\n" + split_n
+    comma3 = set(_COMMA3_RE.findall(either_text))
+    spaced = set(_SPACED_COMMA_RE.findall(either_text)) if comma_doc else set()
+    plain_ints = set(_PLAIN_INT_RE.findall(either_text)) if comma_doc else set()
+    space_grouped = (
+        {a + b for a, b in _SPACE_GROUP_RE.findall(doc)} if comma_doc else set()
+    )
+
+    def either_or(tok: str, grounded_already: bool) -> str:
+        """The printed either/or form the token rests on, or "" (see _COMMA3_RE)."""
+        u = tok.lstrip("-")
+        m = re.fullmatch(r"(\d{1,3})\.(\d{1,3})", u)
+        if m and not grounded_already:
+            whole, frac = m.groups()
+            # 1.606 from "1,606"; 1.6 from "1,600" (the float dropped the zeros).
+            # A leading 0 is never a thousands group: "0,606" grounds outright.
+            if whole != "0" and f"{whole},{frac.ljust(3, '0')}" in comma3:
+                return f"{whole},{frac.ljust(3, '0')}"
+            if comma_doc and len(frac) <= 2 and f"{whole}, {frac}" in spaced:
+                return f"{whole}, {frac}"
+        if (
+            grounded_already
+            and comma_doc
+            and re.fullmatch(r"\d{4,6}", u)
+            and u not in plain_ints
+            and u not in space_grouped
+            and f"{u[:-3]},{u[-3:]}" in comma3
+        ):
+            # 1606 that stands only as "1,606" in a paper whose commas are decimals
+            return f"{u[:-3]},{u[-3:]}"
+        return ""
 
     # Match UNSIGNED: _norm strips '-' from the doc (markdown dash
     # punctuation), so a signed packed token can never match — live,
@@ -638,16 +701,21 @@ def grounding_check(
         except ValueError:
             return False
 
-    ungrounded = [
-        {"path": path, "token": tok}
-        for path, tok, run in claims
-        if not grounded(tok, run)
-    ]
+    ungrounded: list[dict] = []
+    ambiguous: list[dict] = []
+    for path, tok, run in claims:
+        ok = grounded(tok, run)
+        printed = either_or(tok, ok)
+        if printed:  # flagged, not failed: a reviewer says which reading it is
+            ambiguous.append({"path": path, "token": tok, "printed": printed})
+        elif not ok:
+            ungrounded.append({"path": path, "token": tok})
     rate = 1.0 if not claims else 1 - len(ungrounded) / len(claims)
     return {
         "grounding_rate": round(rate, 4),
         "numeric_leaves": len(claims),
         "ungrounded": ungrounded[:cap] if cap is not None else ungrounded,
+        "ambiguous": ambiguous,
         "passed": rate >= MIN_GROUNDING_RATE,
     }
 
@@ -3598,6 +3666,47 @@ def _pack_window_sizes() -> tuple[int, int]:
     return target, cap
 
 
+def no_data_claim(parsed) -> str | None:
+    """The pack turn's declaration that its window states no data value --
+    {"_no_data": "<reason>"} (curator/pack_data) -- as the reason, else None."""
+    if isinstance(parsed, dict) and set(parsed) == {"_no_data"}:
+        return str(parsed["_no_data"] or "no data value stated")[:200]
+    return None
+
+
+_TABLE_BLOCK_RE = re.compile(r"<table\b.*?</table>", re.S | re.I)
+_DECIMAL_TOKEN_RE = re.compile(r"(?<![\w.,])\d+[.,]\d+(?!\w)")
+#: Decimal values in a window's tables at which a no-data claim is refused.
+_NO_DATA_TABLE_DECIMALS = 10
+
+
+def _no_data_veto(text: str) -> str:
+    """Gate feedback refusing a no-data claim, or "" to accept it.
+
+    WHY A VETO. Before 2026-10-20 a window could not say "nothing here" ({}
+    fails as "not a JSON object"), so models packed reference lists, CVs and
+    front matter -- 29 of 251 lingering missed windows held no data, and the
+    placeholder keys the first Sonnet agents invented to pass were exactly the
+    fabrication the gate exists to stop. The claim is now legitimate; the veto
+    keeps it from becoming a way to skip work: a window whose tables print
+    _NO_DATA_TABLE_DECIMALS or more decimal values (reference lists aside) has
+    data however the turn read it. Integer matrices, index pages and
+    qualitative (*, -) tables pass."""
+    from agent.bibliography import strip_bibliography
+
+    body = strip_bibliography(text)
+    tables = _TABLE_BLOCK_RE.findall(body)
+    tables.append("\n".join(ln for ln in body.splitlines() if ln.count("|") >= 2))
+    decimals = [d for t in tables for d in _DECIMAL_TOKEN_RE.findall(t)]
+    if len(decimals) < _NO_DATA_TABLE_DECIMALS:
+        return ""
+    return (
+        f"NOT A NO-DATA WINDOW: this text prints a table of {len(decimals)} decimal "
+        f"values (e.g. {', '.join(decimals[:5])}) -- pack them. Answer "
+        '{"_no_data": ...} only when the text states no data value.'
+    )
+
+
 async def _pack_one_window(
     effects,
     w,
@@ -3647,6 +3756,23 @@ async def _pack_one_window(
             effects, preface + w.text + "\n\n---\n\n" + pack_prompt, 8192
         )
         parsed = parse_llm_json(text)
+        why = no_data_claim(parsed)
+        if why is not None:
+            # NOTHING TO PACK, said by the model (2026-10-20): resolved like a
+            # reference list -- unless the window prints a table of decimals,
+            # which is data however the turn read it (_no_data_veto).
+            veto = _no_data_veto(w.text)
+            if not veto:
+                return (
+                    None,
+                    {"passed": True, "no_data": why, "feedback": ""},
+                    w_attempts,
+                    [],
+                )
+            data, repairs = None, []
+            gates = {"passed": False, "feedback": veto}
+            feedback = veto
+            continue
         data = parsed if isinstance(parsed, dict) and parsed else None
         repairs = []
         if data is not None:
@@ -3691,7 +3817,7 @@ async def _pack_windowed(
 
     from agent.actions.pack_windows import (
         MergeReport,
-        is_bibliography,
+        bibliography_windows,
         merge_packs,
         window_sections,
     )
@@ -3707,6 +3833,7 @@ async def _pack_windowed(
         }
     aliases = await load_key_aliases(effects)
     comma = comma_convention(doc)  # the whole document's, for every window's gate
+    bib_windows = bibliography_windows(doc, windows)
     multi = len(windows) > 1
     attempts = 0
     passed_packs: list[dict] = []
@@ -3731,9 +3858,9 @@ async def _pack_windowed(
                 passed_packs.append(prev["data"])
                 repairs_all.extend(prev.get("repairs") or [])
             continue
-        # A REFERENCE LIST HOLDS NOTHING TO PACK (pack_windows.is_bibliography):
+        # A REFERENCE LIST HOLDS NOTHING TO PACK (pack_windows.bibliography_windows):
         # recorded as done, never sent to the model, never owed to a repair.
-        if is_bibliography(w.text):
+        if w.index in bib_windows:
             outcomes.append(
                 {
                     "window": w.index,
@@ -3805,6 +3932,35 @@ async def _pack_windowed(
             )
             continue  # never handed to on_window: a resume re-runs it
         attempts += w_attempts
+        if gates.get("no_data"):
+            # the turn said the window states no value (no_data_claim): done, skipped
+            outcomes.append(
+                {
+                    "window": w.index,
+                    "tokens": w.tokens,
+                    "sections": w.section_count,
+                    "oversize": w.oversize,
+                    "passed": True,
+                    "skipped": "no_data",
+                    "no_data_reason": gates["no_data"],
+                    "attempts": w_attempts,
+                    "numeric_leaves": 0,
+                    "feedback": "",
+                }
+            )
+            if on_window is not None:
+                await on_window(
+                    w.index,
+                    {
+                        "sha": w_sha,
+                        "passed": True,
+                        "data": None,
+                        "attempts": w_attempts,
+                        "outcome": outcomes[-1],
+                        "repairs": [],
+                    },
+                )
+            continue
         last_gates = gates
         g = gates.get("grounding") or {}
         outcomes.append(
@@ -3911,6 +4067,7 @@ async def _pack_windowed(
             "window_conflicts": report.conflicts[:25],
             "shape_repairs": repairs_all[:25],
             "window_outcomes": outcomes,
+            **ambiguity_fields({}, (final.get("grounding") or {}).get("ambiguous")),
         },
     }
 
@@ -4353,7 +4510,7 @@ async def _repair_missed_windows(effects, paper_key: str) -> dict:
 
     from agent.actions.pack_windows import (
         MergeReport,
-        is_bibliography,
+        bibliography_windows,
         merge_packs,
         window_sections,
     )
@@ -4424,7 +4581,8 @@ async def _repair_missed_windows(effects, paper_key: str) -> dict:
     # An owed REFERENCE LIST is resolved here, without a turn: it holds
     # nothing to pack (pack_windows.is_bibliography). Partial packs booked
     # before 2026-10-03 owe theirs; 24 of 60 owed nothing else.
-    bib = {w.index for w in windows if w.index in owed and is_bibliography(w.text)}
+    bib_idx = bibliography_windows(doc, windows)
+    bib = {w.index for w in windows if w.index in owed and w.index in bib_idx}
     seat = _lane_seat_tokens(effects)
     todo = [
         w
@@ -4460,6 +4618,20 @@ async def _repair_missed_windows(effects, paper_key: str) -> dict:
                 raise
             fault = str(e)[:160]
             break
+        if gates.get("no_data"):  # the turn says the window states no value
+            rounds.append(
+                {
+                    "window": w.index,
+                    "at": stamp,
+                    "model": model,
+                    "passed": True,
+                    "attempts": n_att,
+                    "no_data": gates["no_data"],
+                    "numeric_leaves": 0,
+                    "feedback": "",
+                }
+            )
+            continue
         ok = bool(gates["passed"] and data)
         g = gates.get("grounding") or {}
         rounds.append(
@@ -4497,10 +4669,11 @@ async def _repair_missed_windows(effects, paper_key: str) -> dict:
                 + final["feedback"][:240]
             )
             for r in rounds:
-                if r["passed"]:
+                if r["passed"] and not r.get("no_data"):
                     r["passed"] = False
                     r["feedback"] = why
-    repaired = {r["window"] for r in rounds if r["passed"]}
+    repaired = {r["window"] for r in rounds if r["passed"] and not r.get("no_data")}
+    no_data = {r["window"]: r["no_data"] for r in rounds if r.get("no_data")}
 
     coinage: dict = {}
     if merged_ok:
@@ -4550,14 +4723,24 @@ async def _repair_missed_windows(effects, paper_key: str) -> dict:
                 numeric_leaves=r["numeric_leaves"],
                 feedback="",
             )
+        elif r["window"] in no_data:
+            o.update(
+                passed=True,
+                skipped="no_data",
+                no_data_reason=no_data[r["window"]],
+                resolved_by=model,
+                resolved_at=stamp,
+                feedback="",
+            )
         else:
             o["repair_feedback"] = r["feedback"]
         outcomes.append(o)
     q["window_outcomes"] = outcomes
     q["window_repairs"] = list(q.get("window_repairs") or []) + rounds
-    if bib:
-        q["windows_passed"] = int(q.get("windows_passed") or 0) + len(bib)
-        q["windows_skipped"] = int(q.get("windows_skipped") or 0) + len(bib)
+    if bib or no_data:
+        n = len(bib) + len(no_data)
+        q["windows_passed"] = int(q.get("windows_passed") or 0) + n
+        q["windows_skipped"] = int(q.get("windows_skipped") or 0) + n
     if merged_ok:
         g = grounding_check(combined, doc)  # the booked pack's figures, whole
         q.update(
@@ -4573,14 +4756,18 @@ async def _repair_missed_windows(effects, paper_key: str) -> dict:
             q["repair_coinage"] = {
                 k: v for k, v in coinage.items() if not k.startswith("_")
             }
+        q.update(ambiguity_fields(q, g.get("ambiguous")))
     rec["pack_quality"] = q
     await append_records(effects, [rec])
 
+    attempted = len(rounds) - len(no_data)
     outcome = (
-        f"repaired {len(repaired)}/{len(rounds)} missed window(s)"
-        if rounds
+        f"repaired {len(repaired)}/{attempted} missed window(s)"
+        if attempted
         else "no window attempted"
     )
+    if no_data:
+        outcome += f"; {len(no_data)} window(s) resolved as no data"
     if bib:
         outcome += f"; {len(bib)} reference-list window(s) resolved as nothing to pack"
     if fault:
@@ -4588,15 +4775,291 @@ async def _repair_missed_windows(effects, paper_key: str) -> dict:
     return {
         **result,
         "outcome": outcome,
-        "windows_attempted": len(rounds),
+        "windows_attempted": attempted,
         "windows_repaired": len(repaired),
+        "windows_no_data": len(no_data),
     }
+
+
+# ── Either/or values: flagged by the gate, graded by a reviewer ─────
+#
+# Operator, 2026-10-20: a three-place comma decimal ("1,606": 1.606 or 1606?)
+# must not fail a window -- "this is a spot where we need a flag to trust LLM
+# judgement. If a true either-or case comes up, flag don't fail. Then claude
+# agents or the main local LLM review the ambiguity and tell the guard how to
+# grade it." grounding_check passes such a value and lists it under
+# ``ambiguous``; the booked pack carries the open flags (ambiguity_fields);
+# resolve_ambiguous_values asks the lane's engine which reading the paper
+# means and grades the pack by the answer. Measured on the 2026-10-20 Sonnet
+# window pass: 16 of 24 failed windows failed only on these, 4,240 values.
+
+_AMBIGUITY_BATCH = 40
+#: A unanimous batch at least this large, agreeing with the paper convention
+#: the reviewer states, grades the paper's remaining "d,ddd" flags too.
+_AMBIGUITY_CONVENTION_MIN = 5
+
+
+def ambiguity_fields(q: dict, ambiguous: list | None) -> dict:
+    """pack_quality's either/or fields from a whole-pack gate's ``ambiguous``:
+    the flags not already graded (ambiguity_resolved, by path + printed form)
+    stay open for a reviewer. {} when the pack never had any."""
+    done = {
+        (r.get("path"), r.get("printed")) for r in q.get("ambiguity_resolved") or []
+    }
+    open_ = [
+        a for a in ambiguous or [] if (a.get("path"), a.get("printed")) not in done
+    ]
+    if not open_ and not done and "ambiguous_values" not in q:
+        return {}
+    return {
+        "ambiguous_values": open_,
+        "ambiguity_review": "open" if open_ else ("resolved" if done else ""),
+    }
+
+
+def _ambiguity_open(rec: dict) -> bool:
+    q = rec.get("pack_quality") or {}
+    return (
+        rec.get("pack_status") == "packed"
+        and q.get("ambiguity_review") == "open"
+        and bool(q.get("ambiguous_values"))
+    )
+
+
+def _ambiguity_review_lane(effects) -> bool:
+    """Whether this lane grades flags: OUROBOROS_AMBIGUITY_REVIEW = "local"
+    (default: lanes on the mission's own server -- the main local LLM), "all"
+    or "off". Claude grades them through dev/review_ambiguity.py."""
+    from agent.effects.route import lane_route
+
+    mode = os.environ.get("OUROBOROS_AMBIGUITY_REVIEW", "local").strip().lower()
+    if mode in ("0", "off", "no", "false"):
+        return False
+    return mode == "all" or not lane_route(effects)
+
+
+async def _select_ambiguity_review(databank: dict) -> str:
+    """Claim the packed paper with the fewest open either/or flags."""
+    ranked = sorted(
+        (len((rec.get("pack_quality") or {}).get("ambiguous_values") or []), key)
+        for key, rec in databank.items()
+        if _ambiguity_open(rec)
+        and key not in _CURATE_CLAIMS
+        and key not in _AMBIGUITY_DECLINED
+        and key not in _CURATE_SKIP
+        and not _recently_booked(key)
+        and not _in_fault_backoff(key)
+    )
+    for _, key in ranked:
+        if key not in _CURATE_CLAIMS:
+            _CURATE_CLAIMS.add(key)
+            return key
+    return ""
+
+
+_AMBIGUITY_DECLINED: set[str] = set()
+
+
+def _path_parts(path: str) -> list:
+    """ "a.b[2].c" -> ["a", "b", 2, "c"] (_numeric_leaf_claims' paths)."""
+    return [
+        int(m.group(2)) if m.group(2) is not None else m.group(1)
+        for m in re.finditer(r"([^.\[\]]+)|\[(\d+)\]", path)
+    ]
+
+
+def _either_value(printed: str, reading: str):
+    """The value a reading gives the printed either/or form, or None."""
+    if ", " in printed:
+        return float(printed.replace(", ", ".")) if reading == "decimal" else None
+    a, b = printed.split(",")
+    if reading == "decimal":
+        return float(f"{a}.{b}")
+    return int(a + b) if reading == "thousands" else None
+
+
+def grade_either_or(data: dict, flag: dict, reading: str) -> str:
+    """Grade one flagged leaf of ``data`` by the reviewer's reading, in place:
+    "kept" (the packed reading stands), "corrected" (the other reading is set),
+    "removed" (a list, not one number: the leaf becomes null), "unsure" (left
+    as packed) or "missing" (the path no longer resolves)."""
+    tok, printed = str(flag.get("token") or ""), str(flag.get("printed") or "")
+    if reading not in ("decimal", "thousands", "list"):
+        return "unsure"
+    packed = "decimal" if "." in tok else "thousands"
+    if ", " in printed and reading == "thousands":
+        reading = "list"
+    if reading == packed:
+        return "kept"
+    try:
+        parts = _path_parts(str(flag.get("path") or ""))
+        cont = data
+        for k in parts[:-1]:
+            cont = cont[k]
+        cur = cont[parts[-1]]
+    except (KeyError, IndexError, TypeError, ValueError):
+        return "missing"
+    new = _either_value(printed, reading)
+    if isinstance(cur, str):
+        if new is None or tok not in cur:
+            return "unsure"
+        cont[parts[-1]] = cur.replace(tok, str(new), 1)
+        return "corrected"
+    cont[parts[-1]] = new
+    return "corrected" if new is not None else "removed"
+
+
+_AMBIGUITY_PROMPT = """A data pack was extracted from a scientific paper. Each numbered value below was packed from a number the paper prints in an AMBIGUOUS form:
+- "d,ddd" (for example "1,606") is the decimal 1.606 when the paper writes decimals with a comma, or the integer 1606 when the comma separates thousands;
+- "d, d" (for example "11, 6") is the decimal 11.6 with a stray space, or two separate numbers.
+
+Read each value's context and the paper's own conventions -- a table of "57,65"-style values writes decimals with commas; "570,000 cases" separates thousands; a mineral formula or a unit cell can tell which magnitude is physical. For EVERY value give one reading: "decimal", "thousands", "list" (two separate numbers) or "unsure". Also say how this paper writes a comma between digits followed by three digits: "decimal_comma", "thousands_separator" or "mixed".
+
+Output ONLY one fenced JSON object:
+```json
+{{"paper_convention": "decimal_comma|thousands_separator|mixed", "verdicts": [{{"i": 0, "reading": "decimal|thousands|list|unsure"}}]}}
+```
+
+Values:
+{items}"""
+
+
+def _either_context(doc: str, printed: str, width: int = 110) -> str:
+    m = re.search(rf"(?<![\d.,]){re.escape(printed)}(?!\d)", doc)
+    if not m:
+        return ""
+    ctx = doc[max(0, m.start() - width) : m.end() + width]
+    ctx = re.sub(r"<[^>]+>", " | ", ctx)
+    return re.sub(r"\s+", " ", ctx).strip()
+
+
+async def resolve_ambiguous_values(effects, paper_key: str) -> dict:
+    """Ask the lane's engine which reading each open either/or flag of one
+    booked pack means, grade the pack by the answers (grade_either_or) and
+    book it. One turn of up to _AMBIGUITY_BATCH flags; a unanimous batch that
+    agrees with the convention the reviewer states grades the paper's other
+    "d,ddd" flags as well. Flags left unanswered stay open for the next round."""
+    from datetime import datetime, timezone
+
+    from agent.actions.scholarly_actions import append_records, read_databank
+    from agent.llm_json import parse_llm_json
+
+    rec = (await read_databank(effects)).get(paper_key) or {}
+    q = dict(rec.get("pack_quality") or {})
+    flags = list(q.get("ambiguous_values") or [])
+    result = {"paper_key": paper_key, "graded": 0}
+    if not flags:
+        return {**result, "outcome": "no open either/or flag"}
+    env_fc = await effects.read_file(str(rec.get("dataset_path") or ""))
+    try:
+        envelope = json.loads(env_fc.content) if env_fc.exists else None
+    except json.JSONDecodeError:
+        envelope = None
+    if not isinstance((envelope or {}).get("data"), dict):
+        _AMBIGUITY_DECLINED.add(paper_key)
+        return {**result, "outcome": "declined: stored pack unreadable"}
+    doc = await _raw_curator_doc(effects, paper_key, corrected=True)
+    batch = flags[:_AMBIGUITY_BATCH]
+    items = "\n".join(
+        f'{i}. packed {f.get("path")} = {f.get("token")}; printed "{f.get("printed")}"'
+        f" in: ...{_either_context(doc, str(f.get('printed') or ''))}..."
+        for i, f in enumerate(batch)
+    )
+    text = await _curate_turn(effects, _AMBIGUITY_PROMPT.format(items=items), 4096)
+    parsed = parse_llm_json(text)
+    parsed = parsed if isinstance(parsed, dict) else {}
+    verdicts: dict[int, str] = {}
+    for v in parsed.get("verdicts") or []:
+        try:
+            verdicts[int(v.get("i"))] = str(v.get("reading") or "").strip().lower()
+        except (TypeError, ValueError, AttributeError):
+            continue
+    graded = [(f, verdicts[i]) for i, f in enumerate(batch) if i in verdicts]
+    conv = str(parsed.get("paper_convention") or "").strip().lower()
+    want = {"decimal_comma": "decimal", "thousands_separator": "thousands"}.get(conv)
+    comma3 = [i for i, f in enumerate(batch) if ", " not in str(f.get("printed"))]
+    rest = flags[len(batch) :]
+    if (
+        want
+        and len(comma3) >= _AMBIGUITY_CONVENTION_MIN
+        and all(verdicts.get(i) == want for i in comma3)
+    ):
+        graded += [(f, want) for f in rest if ", " not in str(f.get("printed"))]
+    stamp = datetime.now(timezone.utc).isoformat()
+    model = _provenance_model(effects)
+    data = envelope["data"]
+    resolved, changed = [], 0
+    for f, reading in graded:
+        action = grade_either_or(data, f, reading)
+        changed += action in ("corrected", "removed")
+        resolved.append(
+            {**f, "reading": reading, "action": action, "by": model, "at": stamp}
+        )
+    done = {(r["path"], r["printed"]) for r in resolved}
+    if changed:
+        prov = dict(envelope.get("provenance") or {})
+        prov["ambiguity_review"] = list(prov.get("ambiguity_review") or []) + [
+            {"model": model, "at": stamp, "graded": len(resolved), "changed": changed}
+        ]
+        envelope["provenance"] = prov
+        await effects.write_file(
+            rec["dataset_path"], json.dumps(envelope, indent=1, ensure_ascii=False)
+        )
+    rec = (await read_databank(effects)).get(paper_key) or rec
+    q = dict(rec.get("pack_quality") or {})
+    q["ambiguity_resolved"] = list(q.get("ambiguity_resolved") or []) + resolved
+    still = [
+        f
+        for f in q.get("ambiguous_values") or []
+        if (f.get("path"), f.get("printed")) not in done
+    ]
+    q["ambiguous_values"] = still
+    q["ambiguity_review"] = "open" if still else "resolved"
+    rec["pack_quality"] = q
+    await append_records(effects, [rec])
+    if not resolved:
+        _AMBIGUITY_DECLINED.add(
+            paper_key
+        )  # an answer it could not read: not again this run
+    return {
+        **result,
+        "graded": len(resolved),
+        "changed": changed,
+        "outcome": f"graded {len(resolved)} either/or value(s) ({changed} changed); "
+        f"{len(still)} open; paper convention {conv or 'unstated'}",
+    }
+
+
+async def _ambiguity_review_round(effects, databank: dict, _out):
+    """The repack lane's third duty, once no missed window is owed either."""
+    key = await _select_ambiguity_review(databank)
+    if not key:
+        logger.info(REPACK_LANE_IDLE)
+        return _out([], "no repack, missed window or either/or flag owed")
+    try:
+        res = await resolve_ambiguous_values(effects, key)
+    except _CurateTransportFault as e:
+        _note_transport_fault(key)
+        logger.warning("ambiguity review transport fault on %s: %s", key, e)
+        return _out([], f"transport fault ({str(e)[:120]})")
+    except Exception:  # noqa: BLE001 -- code faults must not touch the pack
+        logger.exception("ambiguity review errored on %s -- nothing booked", key)
+        _AMBIGUITY_DECLINED.add(key)
+        return _out([], "internal error (see log)")
+    finally:
+        release_curate_keys([key])
+    _CURATE_BOOKED[key] = time.monotonic()
+    logger.info("ambiguity review: %s -- %s", key, res["outcome"])
+    return _out([res])
 
 
 async def _window_repair_round(effects, databank: dict, _out):
     """The repack lane's second duty, once no pack is owed: one partial pack's
-    missed windows (the missed-window repair block above)."""
+    missed windows (the missed-window repair block above); then its third,
+    either/or flags (_ambiguity_review_round), on the lanes that grade them."""
     key = await _select_window_repair(effects, databank)
+    if not key and _ambiguity_review_lane(effects):
+        return await _ambiguity_review_round(effects, databank, _out)
     if not key:
         # Logged every idle round: tools/transition_3060.py --wait-repack-idle
         # reads it to hand the box back to OCR once this lane runs dry.
@@ -5579,6 +6042,7 @@ async def action_curate_pack_data(step_input):
                 "near_duplicate_flags": gates["near_dups"],
                 "parse_attempts": attempts,
                 "snapshot_rebuild": not state.get("snapshot", {}).get("resident", True),
+                **ambiguity_fields({}, gates["grounding"].get("ambiguous")),
             },
         }
         return StepOutput(
