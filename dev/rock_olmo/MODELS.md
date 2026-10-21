@@ -63,6 +63,9 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 | `p23-c7-xml2-s1-e164` |  | `p22a-c6-xml1-s0a` | 2026-10-19 |  | kept mid-run (operator 10-19): best-across-the-board of steps 7400-7700 -- paper 1.292, reference 0.452, webmineral 0.464, replay 2.189, fim 2.294 (fp32 weights; resumable) |
 | `p23c-c7-xml2-s2` |  | `p23-c7-xml2-s1` | 2026-10-19 | 41.3M | §23c budget arm on c7: 1,260 steps; xml_fim val 0.45 -> 0.74 mid-arm (v3's pattern); the anneal's init |
 | `p23c-c7-xml2-s2a` |  | `p23c-c7-xml2-s2` | 2026-10-19 | 20.2M | §23c anneal: T-60 bands->name 59/60 (scorer-corrected), name->formula 40/60, name->bands 51/60; replay +0.048 over s1 (half v3l's); recall formula 0.775; the 2026-10-20 demo model |
+| `p23d-c7-xml2-s2` |  | `p23-c7-xml2-s1` | 2026-10-20 | 41.0M | §23d budget arm on the gap-free formula spellings: 1,251 steps; p23d's anneal init |
+| `p23d-c7-xml2-s2a` |  | `p23d-c7-xml2-s2` | 2026-10-21 | 20.1M | §23d anneal: T-60 bands->name 59/60, name->formula 47/60 by composition (p23c 39), name->bands 54/60 (p23c 51); canned pyrite + hematite HIT; replay +0.047 |
+| `p23e-c7-xml2-s2a` |  | `p23d-c7-xml2-s2` | 2026-10-21 | 20.6M | §23e notation-mix anneal (1.7 %): mix-species variants +0.28 HIT, transfer +0.015 (taught strings, not conventions); pyrite HIT in all 4 spellings; T-60 59 / 49 / 53 |
 
 ## Lineage
 
@@ -90,6 +93,9 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
       - `p23-c7-xml2-s1`
         - `p23c-c7-xml2-s2`
           - `p23c-c7-xml2-s2a`
+        - `p23d-c7-xml2-s2`
+          - `p23d-c7-xml2-s2a`
+          - `p23e-c7-xml2-s2a`
       - `p23-c7-xml2-s1-e164`
 - **base-sentinels**
   - `p22b-c6-xml1-s0`

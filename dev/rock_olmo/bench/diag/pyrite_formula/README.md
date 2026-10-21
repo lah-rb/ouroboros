@@ -61,3 +61,13 @@ candidate scores; `trace2.py` scores whole names to EOS under three notations an
 - It does NOT reliably fix pyrite on p23 s2. There the whole names are tied: Foitite 0.113 against Pyrite 0.104 at batch 512, the reverse (0.099 against 0.104) at batch 32, so bf16 noise decides.
 - The robust fix is the notation (lever 1).
 - Stage 1 under whole-name decoding is at chance. Its single "hits" (Pyrite, Quartz) are the corpus's most-mentioned names acting as a prior, not record knowledge.
+
+## Outcome (2026-10-21, PROCEDURE §23d / §23e)
+
+- **The root cause was a normalization gap, not the model.** IMA brackets pyrite's persulfide, `Fe²⁺(S₂)²⁻` → `Fe(S2)`, while marcasite's IMA formula is plain `FeS2`. The textbook `FeS2` therefore keyed marcasite.
+  - `formula_norm` now unwraps lone dumbbell anions, so both minerals read `FeS2`, a polymorph pair like calcite and aragonite.
+  - The same trace found 702 records carrying flattened charges (`Fe3+2O3`) and other gaps (99790d50).
+- **p23d (stage 2 rebuilt on the fixed spellings):** `FeS2` → **Pyrite**, P 0.588 against Marcasite 0.041. Hematite flips from Magnetite to a HIT as well.
+- **p23e (plus the 1.7 % notation mix):** **Pyrite** under `FeS2` (0.804), `FeS₂` (0.393), `Fe²⁺(S₂)²⁻` (0.107) and `Fe S2` (0.776).
+  - The mix's robustness does not transfer to species without notation rows, so input normalization stays the defense.
+- Lever 2 (prevalence weighting) is still tabled; it was not needed for pyrite.

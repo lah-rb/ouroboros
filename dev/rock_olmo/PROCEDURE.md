@@ -4096,3 +4096,71 @@ Recall does not back the reference-loss gain. On this recipe the second epoch is
 - **E3, unseen families** (`ocr_spaced`, `flattened`): p23e ≥ p23d in both groups. Reported either way.
 - **E4, no cost.** Canonical HIT within ±0.03 in each group. T-60 within ±2 species on each pair. val-replay within 0.005 of p23d s2a.
 - **Pyrite.** P(Pyrite) and P(Marcasite) under `FeS2`, `FeS₂`, `Fe²⁺(S₂)²⁻` and `Fe S2`, for all three models.
+
+### 23d. Result: the gap-free spellings raise forward recall and fix pyrite; identification unchanged (run 2026-10-20 23:05 – 2026-10-21 04:16)
+
+- **Runs.** Budget arm `p23d-c7-xml2-s2`: 1,251 steps, 41.0 M tokens, 12.05 M tok/h. Anneal `p23d-c7-xml2-s2a`: 614 steps, 20.1 M tokens. No fault.
+- **Fairness rule.** p23c is scored on its OWN record spelling (the old demo prompts). p23d and p23e are scored on respelled copies of the demo's probe files (`bench/notation/{probes,validation}_respelled.json`).
+  - **A scoring artifact.** `precompute.py` judges name → formula against the gold it loads from the old v6 record file, not the probe's. Its printed 24/60 for p23d is that artifact: it marked p23d's exact `ZnFe4(SO4)6(OH)2·20H2O` NEAR and p23c's `ZnFe3+4…` HIT.
+  - **The rescoring.** As pre-registered, name → formula is rescored by composition and by exact match against each model's own record. name → bands is rescored with `build_probes.judge`, §23c's published judge. The demo's stricter all-four-bands judge is shown in brackets.
+
+| T-60 | p23c s2a (own spelling) | **p23d s2a** | p23e s2a |
+|---|---|---|---|
+| bands → name | 59/60 | **59/60** | 59/60 |
+| name → formula, composition (exact against its own record) | 39 (40) | **47 (48)** | 49 (50) |
+| name → bands (demo strict judge) | 51 (36) | **54 (44)** | 53 (39) |
+| canned formula → name, HIT + NEAR | 6 + 2; pyrite → Mackinawite, hematite → Magnetite | **8 + 2**: pyrite HIT, hematite HIT, the NEARs are Calcite → Aragonite and Anatase → Rutile | 8 + 2 |
+
+- **D1 MET:** 59/60.
+- **D2 MET:** name → formula +8 by composition. Its clause "the gain sits in the respelled species" is NOT supported: the gain is +4 on the 31 respelled species and +4 on the 29 unchanged. Cleaner keys help the whole skill, or part of it is run noise (below).
+  - p23d now clears both of §23c's missed bars: S2 at 0.80 (≥ 0.75) and S3 at 0.90 (≥ 0.90). v3l stood at 46/60 and 58/60.
+- **D3 MET:** all ten HIT or a polymorph NEAR. Pyrite under `FeS2` → Pyrite, P(Pyrite) 0.588 against P(Marcasite) 0.041 (p23c: 0.033 against 0.156 under the same spelling).
+- **D4 MET:** val-replay 2.2380 against p23c's 2.2393 (+0.047 over stage 1's end against +0.048).
+- **Val-reference is a spelling swap.**
+  - Old-spelling frames: p23d 0.616 against 0.550.
+  - Respelled frames (`v7/valcheck_23d`, the same 1,169 spans through the fixed prose pass; 491 changed): p23d 0.582 against 0.629.
+- **val-xml_fim.** The packed figure rose: 0.693 against 0.652 on the new val rows, 0.717 against 0.654 on the old.
+  - Scored row by row in isolation (`bench/notation/valkind_*.json`), the formula blanks are a pure spelling swap. Each model is sharp on its own spelling (p23c 0.188 on old, p23d 0.241 on new) and poor on the other (0.707 / 0.450). Every other blank kind moves by ≤ 0.05, except `top`, which is noisy at 624 tokens.
+  - Token-weighted, p23d is better on the new rows (0.94 against 1.02). The packed figure differs because a packed block lets a blank read neighbouring rows of the same species.
+- **Run noise.** On canonical formula → name for random trained species whose formula did NOT change, and so had identical rows, p23c → p23d moved 0.53 → 0.45 (mix half, n = 85) and 0.53 → 0.51 (transfer half, n = 86). Effects under about ±0.08 at n ≈ 85 are not readable.
+- **On the textbook spelling, normalization is the defense.**
+  - On respelled species, p23c given the textbook spelling scores 0.22 / 0.23, against 0.49 / 0.59 on its own flattened spelling. p23d scores 0.49 / 0.53 on the textbook one.
+  - The record lookup itself did not improve. The key now matches what users and papers write.
+- **Still owed.** c7's stage-1 reference frames still teach the old spellings, and the val species' formula fill shows the cost (0.241 against p23c's 0.188 on its own). A stage-1 pile built after 99790d50 removes the mismatch.
+
+### 23e. Result: the mix taught the trained strings, not the conventions (run 2026-10-21 04:16 – 06:01)
+
+- **The run.** `p23e-c7-xml2-s2a`: 629 steps, 20.6 M tokens. The anneal is 2.4 % longer than p23d's because the XML share is held at 70 %.
+- **The probe.** `probe_notation.py`: 2,283 probes per model. Full table in `bench/notation/report.md`.
+
+| p23e − p23d (mean over the 8 trained families) | HIT | mean gold log P |
+|---|---|---|
+| mix species (their notation rows trained) | **+0.278** | +2.31 |
+| transfer species (never given a notation row) | **+0.015** | +0.35 |
+
+- **E1 MET (+0.278 ≥ 0.15), but confounded.** The mix species also gained +0.24 on the CANONICAL spelling (0.47 → 0.71): the notation rows are extra formula → name exposures for those species.
+  - Variant HIT relative to canonical still rose for the mix half: 0.28 → 0.56, and 0.38 for p23c.
+- **E2 MISSED.** Transfer HIT +0.015 is inside run noise, though the gold log-probability rose +0.35 nats on average and on every family. The mix moved probability toward the right name on unseen species but too little to flip a greedy answer. Transfer variant/canonical stayed at 0.24 → 0.28.
+- **E3, unseen families.**
+  - Mix half: ocr_spaced 0.36 → 0.63 and flattened 0.21 → 0.46, but with the exposure confound.
+  - Transfer half: ocr_spaced 0.41 → 0.37 (log P −3.14 → −3.00), flattened 0.25 → 0.29.
+  - As written MISSED on transfer ocr_spaced HIT; that is −5 of 132, inside noise.
+- **E4.**
+  - Transfer canonical 0.52 → 0.51: MET.
+  - Mix canonical +0.24: MISSED as a gain, not a cost.
+  - T-60 within ±2 on each pair: MET (59 / 49 / 53 against 59 / 47 / 54).
+  - val-replay 2.2377 against 2.2380: MET.
+- **Pyrite (in the mix).** Pyrite under each notation:
+
+| spelling | p23c | p23d | **p23e** |
+|---|---|---|---|
+| `FeS2` | Mackinawite, P(Pyrite) 0.033 | Pyrite 0.588 | **Pyrite 0.804** |
+| `FeS₂` | Mackinawite 0.003 | Mackinawite 0.122 | **Pyrite 0.393** |
+| `Fe²⁺(S₂)²⁻` | Ekatite 0.015 | Ferrimolybdite 0.008 | **Pyrite 0.107** |
+| `Fe S2` | Mackinawite 0.082 | Pyrite 0.131 | **Pyrite 0.776** |
+
+**Reading.**
+- At 1.7 % of the anneal, the notation mix makes a species robust to the spellings it was shown for that species, and adds formula → name exposure.
+- It does not teach a 1B model the notation conventions well enough to transfer to species it never saw in them. Robustness on untrained species stays the job of input normalization (`normalize_formula`) in front of the model.
+- **The operator's question answered.** "Can OLMo pick up some robustness with a small section of training": yes, per species; no, as a general skill at this size and share.
+- **The larger lever was the normalization itself (§23d).** It turned pyrite and hematite into hits and added +8 / +3 species on forward recall.

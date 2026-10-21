@@ -134,6 +134,84 @@ def run(args) -> int:
     return 0
 
 
+def respell_demo(path_in: str, path_out: str, old_records: str, new_records: str) -> int:
+    """The demo's probes.json / validation.json with every record formula in §23d's fixed spelling:
+    `formula="..."` in the record and the prompt, the name -> formula gold, the species table; ids
+    re-tokenised; the stored references dropped (they were generated on the old spelling)."""
+    from transformers import AutoTokenizer
+
+    def table(path):
+        d = json.load(open(path))
+        return {r["species"]: r["formula"] for g in ("trained", "untouched") for r in d.get(g, [])}
+
+    old, new = table(old_records), table(new_records)
+    doc = json.load(open(path_in, encoding="utf-8"))
+    tok = AutoTokenizer.from_pretrained(os.path.expanduser("~/models/OLMo-2-0425-1B"))
+    n = 0
+    for p in doc["probes"]:
+        o, f = old[p["species"]], new[p["species"]]
+        p.pop("reference", None)
+        if o == f:
+            continue
+        for k in ("record", "prompt"):
+            p[k] = p[k].replace(f'formula="{cx._esc(o)}"', f'formula="{cx._esc(f)}"')
+        if p["target"] == "formula":
+            p["gold"] = f
+        p["ids"] = tok(p["prompt"])["input_ids"]
+        n += 1
+    for s in doc.get("species", []):
+        s["formula"] = new.get(s["name"], s["formula"])
+    json.dump(doc, open(path_out, "w"), ensure_ascii=False, indent=1)
+    return n
+
+
+def respell_val(src_dir: str, name: str, out_dir: str) -> dict:
+    """§23d: a borrowed val set (`val-<name>`) with every span passed through the fixed prose pass,
+    written beside a link to the original as `val-<name>_respelled`, so --eval-only scores both:
+    c7's val-reference still holds the flattened spellings the respelled stage 2 trains away from."""
+    import numpy as np
+    from formula_norm import normalize_text_formulas
+    from packed_dataset import EOS_ID, PAD_ID
+    from transformers import AutoTokenizer
+
+    tok = AutoTokenizer.from_pretrained(os.path.expanduser("~/models/OLMo-2-0425-1B"))
+    seq = int(json.load(open(os.path.join(src_dir, "manifest.json")))["seq"])
+    os.makedirs(out_dir, exist_ok=True)
+    json.dump({"seq": seq, "respelled_from": src_dir}, open(os.path.join(out_dir, "manifest.json"), "w"))
+    stats = collections.Counter()
+    for base in sorted(p[:-4] for p in os.listdir(src_dir) if p.startswith(f"val-{name}-") and p.endswith(".bin") and not p.endswith(".mask.bin")):
+        for ext in (".bin", ".mask.bin", ".idx.json"):
+            dst = os.path.join(out_dir, base + ext)
+            if not os.path.lexists(dst):
+                os.symlink(os.path.join(src_dir, base + ext), dst)
+        ids = np.fromfile(os.path.join(src_dir, base + ".bin"), dtype="<u4").reshape(-1, seq)
+        spans = json.load(open(os.path.join(src_dir, base + ".idx.json")))
+        out_ids = np.full_like(ids, PAD_ID)
+        out_mask = np.zeros(ids.shape, dtype="u1")
+        out_spans = []
+        for b, block_spans in enumerate(spans):
+            row, new_spans = [], []
+            for doc_id, start, end in block_spans:
+                piece = ids[b, start:end].tolist()
+                eos = bool(piece) and piece[-1] == EOS_ID
+                text = tok.decode(piece[:-1] if eos else piece)
+                fixed = normalize_text_formulas(text)
+                stats["spans"] += 1
+                stats["changed"] += fixed != text
+                enc = tok(fixed, add_special_tokens=False)["input_ids"] + ([EOS_ID] if eos else [])
+                new_spans.append([doc_id, len(row), len(row) + len(enc)])
+                row += enc
+            row = row[:seq]
+            out_ids[b, : len(row)] = row
+            out_mask[b, : len(row)] = 1
+            out_spans.append(new_spans)
+        nb = base.replace(f"val-{name}-", f"val-{name}_respelled-")
+        out_ids.astype("<u4").tofile(os.path.join(out_dir, nb + ".bin"))
+        out_mask.tofile(os.path.join(out_dir, nb + ".mask.bin"))
+        json.dump(out_spans, open(os.path.join(out_dir, nb + ".idx.json"), "w"))
+    return dict(stats)
+
+
 def report(paths: list[str]) -> str:
     rows = [json.loads(line) for p in paths for line in open(p)]
     models = list(dict.fromkeys(r["model"] for r in rows))
@@ -177,7 +255,17 @@ def main() -> int:
     ap.add_argument("--n", type=int, default=150)
     ap.add_argument("--out")
     ap.add_argument("--report", nargs="*")
+    ap.add_argument("--respell-demo", nargs=2, metavar=("IN", "OUT"), help="§23d: a demo probe file in the fixed spellings")
+    ap.add_argument("--respell-val", nargs=3, metavar=("SRC_DIR", "NAME", "OUT_DIR"), help="§23d: a val set through the fixed prose pass")
     args = ap.parse_args()
+    if args.respell_val:
+        print(respell_val(*args.respell_val))
+        return 0
+    if args.respell_demo:
+        old = os.path.join(os.path.dirname(os.path.dirname(args.records)), "..", "stage2", "docs", "xml_records.json")
+        n = respell_demo(*args.respell_demo, os.path.normpath(old), args.records)
+        print(f"{n} probes respelled -> {args.respell_demo[1]}")
+        return 0
     if args.report:
         print(report(args.report))
         return 0

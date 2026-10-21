@@ -389,6 +389,39 @@
       "fp32": "~/models/rock-olmo/p23c-c7-xml2-s2a/final_fp32",
       "tokens": 20217856,
       "steps": 617
+    },
+    {
+      "name": "p23d-c7-xml2-s2",
+      "date": "2026-10-20",
+      "parent": "p23-c7-xml2-s1",
+      "path": "~/models/rock-olmo/p23d-c7-xml2-s2/final",
+      "run_dir": "~/models/rock-olmo/p23d-c7-xml2-s2",
+      "result": "§23d budget arm on the gap-free formula spellings: 1,251 steps; p23d's anneal init",
+      "fp32": "~/models/rock-olmo/p23d-c7-xml2-s2/final_fp32",
+      "tokens": 40992768,
+      "steps": 1251
+    },
+    {
+      "name": "p23d-c7-xml2-s2a",
+      "date": "2026-10-21",
+      "parent": "p23d-c7-xml2-s2",
+      "path": "~/models/rock-olmo/p23d-c7-xml2-s2a/final",
+      "run_dir": "~/models/rock-olmo/p23d-c7-xml2-s2a",
+      "result": "§23d anneal: T-60 bands->name 59/60, name->formula 47/60 by composition (p23c 39), name->bands 54/60 (p23c 51); canned pyrite + hematite HIT; replay +0.047",
+      "fp32": "~/models/rock-olmo/p23d-c7-xml2-s2a/final_fp32",
+      "tokens": 20119552,
+      "steps": 614
+    },
+    {
+      "name": "p23e-c7-xml2-s2a",
+      "date": "2026-10-21",
+      "parent": "p23d-c7-xml2-s2",
+      "path": "~/models/rock-olmo/p23e-c7-xml2-s2a/final",
+      "run_dir": "~/models/rock-olmo/p23e-c7-xml2-s2a",
+      "result": "§23e notation-mix anneal (1.7 %): mix-species variants +0.28 HIT, transfer +0.015 (taught strings, not conventions); pyrite HIT in all 4 spellings; T-60 59 / 49 / 53",
+      "fp32": "~/models/rock-olmo/p23e-c7-xml2-s2a/final_fp32",
+      "tokens": 20611072,
+      "steps": 629
     }
   ],
   "groups": [
