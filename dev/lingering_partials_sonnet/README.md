@@ -108,3 +108,19 @@ Each fix was tested with the root suite passing.
 
 - Windows: 208 repaired, 29 no data, 8 reference lists, 2 passed under other labels, and 4 still failing on genuinely ungrounded values.
 - Papers: 135 of the 139 are fully packed.
+
+## The last 4 windows (2026-10-21)
+
+An OCR pass was considered and ruled out: every value in these windows was read correctly. The four were:
+
+- **Two gate gaps**, fixed in 13b15ba0:
+  - SPSS-style leading-comma decimals (",905", "-,281") in a Spanish thesis;
+  - "1095,661": four integer digits before a three-place group can't be thousands.
+- **Two registry shapes the answers missed**, fixed in the answers. Originals are kept as `.answer.orig.json`.
+  - `rydberg_constant_m-1`: the paper prints "1,098.10⁷", the registry types it as a string, and the answer had packed only the mantissa, 1.098, off by 10⁷.
+  - `xps_probe_depth_angstrom`: the registry types it as an object, so "≈50 Å" became `{"value": 50, "qualifier": "≈"}`.
+- **One model conversion error.** "Mag = 19.11 K X" had been packed as 19110. Fifteen such values were re-packed as `sem_magnification_kx`.
+
+Re-booked: 4 of 4 windows repaired. Claude graded the 69 new either/or flags, with one change. A mineral-phase proportion of 23.47 had grounded only on "23, 47", the y-axis tick labels of a diffractogram reading; the reviewer read it as a list and removed it, which is the flag doing its job.
+
+**Final:** all 139 lingering partials are fully packed. Windows: 212 repaired, 29 no data, 8 reference lists, 2 passed under other labels.
