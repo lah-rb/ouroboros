@@ -96,6 +96,10 @@ def test_a_spaced_comma_in_a_point_paper_is_a_list():
     assert not grounding_check({"x": 11.6}, "samples 11, 6 and 7")["passed"]
 
 
+def test_a_leading_comma_is_never_the_tail_of_a_number():
+    assert not grounding_check({"x": 0.905}, "a total of 1,905 counts")["passed"]
+
+
 def test_a_citation_pair_is_never_a_cell_decimal():
     assert not grounding_check({"x": 1.2}, "as shown [1,2] and (3,4)")["passed"]
 
@@ -114,6 +118,15 @@ def test_a_chain_of_groups_is_thousands_never_flagged():
         (1.78897, r"lambda = $1{,}78897$ A"),  # LaTeX braced comma
         (253.3987, "<tr><td>253</td><td>,3987</td></tr>"),  # cell split at the comma
         (7.5e7, "A = 7.50E + 07 s-1"),  # OCR spaces in E-notation
+        (
+            -0.281,
+            "<td>DIABO</td><td>,717</td><td>-,281</td>",
+        ),  # SPSS: zero dropped, comma
+        (0.18, "<td>5</td><td>,180</td>"),  # ... and its trailing zero
+        (
+            1095.661,
+            "bin labels: 871,681; 1095,661; 1319,641",
+        ),  # 4 integer digits: no group
         (5.8, "<tr><td>Ni</td><td>5,8</td></tr>"),  # a comma decimal alone in a cell
         (7.8, "<td>$ 7,8 \\pm 0,8 $</td>"),  # ... or beside a +-
     ],

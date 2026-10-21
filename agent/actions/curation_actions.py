@@ -216,7 +216,7 @@ def _stands_whole(u: str, text: str) -> bool:
             or (i > 1 and text[i - 1] == "." and text[i - 2] in _DIGITS)
         )
         j = i + k
-        if ok and ("." in u or u.startswith("0,")):
+        if ok and ("." in u or u.startswith(("0,", ","))):
             # trailing zeros: "0.8" in "0.80"; and "0,72" in "0,720" -- a
             # comma after a 0 is a decimal comma, never a thousands group
             while j < n and text[j] == "0":
@@ -687,12 +687,17 @@ def grounding_check(
             # part is 0, which no thousands grouping prints ("tg alpha 0,059")
             # -- and never "d,d" (a citation pair like [1,2]).
             whole, frac = u.split(".", 1)
-            if whole == "0" or (len(frac) >= 2 and len(frac) != 3):
+            # A three-place fraction after FOUR or more integer digits is a
+            # decimal: thousands groups lead with one to three ("1095,661",
+            # histogram bin labels, 2026-10-21).
+            if whole == "0" or (len(frac) >= 2 and (len(frac) != 3 or len(whole) >= 4)):
                 candidates.add(f"{whole},{frac}")
             if whole == "0":
                 # The leading zero dropped, as older tables print it (".85",
-                # "-.04" in USGS reports): 0.85 is the only value ".85" can be.
+                # "-.04" in USGS reports; SPSS output in a comma paper prints
+                # ",905" and "-,281"): 0.85 is the only value ".85" can be.
                 candidates.add(f".{frac}")
+                candidates.add(f",{frac}")
             if f"{whole},{frac}" in cell_commas and (len(frac) != 3 or whole == "0"):
                 return True  # a three-place group stays either/or, even in a cell
         if re.fullmatch(r"\d+\.0+", u):
