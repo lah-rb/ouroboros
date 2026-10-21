@@ -4179,3 +4179,79 @@ Recall does not back the reference-loss gain. On this recipe the second epoch is
   - **Across training runs.** p23c and p23d share **0 of 7 / 11 rescues, 1 of 23 / 26 hurts, and 7 of 35 / 40 bands-alone misses**.
   - **p23d and p23e** (same budget endpoint, different anneal) share 22 of ~40 bands misses and 6 hurts. Most misses are set in the budget arm, and the anneal reshuffles the rest.
 - **The stable property is the count.** §23c's named rescues (Wairakite, Kalsilite, …) were that run's borderline species, not a durable composition skill.
+
+### 23f. The full LIBS form and lines → elements: stage 2 rebuilt around LIBS — pre-registration (2026-10-21)
+
+**Operator (2026-10-21).** "I don't think we properly indicate relative intensity in the lines marker set." The goal is lines → composition. "Hematite and magnetite can be separated from Raman bands alone because of bonding differences. This is a good case to keep an eye out for." The full form's context growth is acceptable: OLMo 2 attends to 4k, and multi-turn prompting is step-bounded. "This is an area to build out and retrain stage 2 from."
+
+**Rulings (2026-10-21).**
+- **The target.** The element set; abundance comes later (below).
+- **The task shape.** Chained plus one-shot.
+- **Temperature.** Drawn from 8–12 kK in the task rows.
+- **Elements without transition probabilities:** NIST's listed intensities, labeled.
+
+**What the old block was.** Four positions in an implied intensity order that was not one. `strongest_lines` merged per-element groups whose intensities were normalised to 100 *within* each element, so every element's top line tied at 100. The "four strongest" were mostly one line per element, in alphabetical order. That is the cross-element ranking `libs_layer` itself says it cannot compute.
+
+Three further gaps, fixed here:
+- **The six-element cap** cut the alphabetical element list. It dropped Si from 96 silicates and O from 42 records.
+- **The data source.** The layer read the old NIST export, not the fuller 10-06 re-export: 169 against 765 usable Ca lines, and no Zr. Read now within the old export's 190–950 nm window. 26 of 27 common elements' top four are unchanged; H's Hα fine structure moved.
+- **U, Zr, Nb, Se and Th** had no usable transition probabilities in stages I–II. They now use NIST's listed intensities, labeled `basis="nist_listed"`: 173 element groups in the records.
+
+**Measured on the records.**
+- Each element's predicted line set is identical in every mineral at a fixed T, for all 62 elements.
+- 1,685 trained species hold 1,085 distinct element sets.
+- 77 of the 100 untouched species have an element set no trained species has.
+- The four-line tuples were shared by 1,130 species. Calcite = aragonite, pyrite = marcasite and hematite = magnetite even in the full form: there is no cross-element intensity, so stoichiometry is invisible.
+
+**The forms.**
+
+```
+records, bundles, full-record fills (labeled, 10,000 K):
+<libs temperature_k="10000">
+<element symbol="Ca" stage="I"><line rel="100">422.67</line><line rel="12">430.25</line>…</element>
+<element symbol="U" stage="I" basis="nist_listed"><line rel="100" ritz="1">385.96</line>…</element>
+</libs>
+
+task rows (measured: unlabeled peaks, wavelength order, T drawn 8,000–12,000 K in 100 K steps,
+positions jittered ±U(0.02, 0.10) nm as §22i, wavelengths digit by digit):
+<libs temperature_k="9300"><peak rel="100">2 5 1 . 6 4</peak><peak rel="58">2 8 8 . 1 3</peak>…</libs>
+```
+
+**Tasks.**
+- **Step 1: lines → elements**, `<mineral elements="▢">` + the measured block. The answer is the alphabetical element set.
+- **Step 2: bands + elements → name**, `<mineral species="▢" elements="Ca Mg O Si">` + bands.
+- **One-shot: bands + lines → name**, now in the measured form.
+- **Unchanged:** bands → name, formula → name, the denoise rows, name → formula, and the full-record fills. The fills now carry the labeled block, and their `libs` blank fills the whole labeled block.
+
+**Design (§23d's route; only the LIBS layer and these rows change).**
+- **Init:** `p23-c7-xml2-s1` final fp32.
+- **Records:** `corpus_xml.py --out v7/stage2f`. The fixed formula spellings of §23d are kept; only the libs fields changed.
+- **Budget arm:** `corpus_xml_resolution.py --digits --jitter-lines --libs-full --exposures "bands>name=64,bands+lines>name=16,formula>name=8,lines>elements=8,bands+elements>name=16"` → `v7/stage2fb`.
+  - Packaged with `--mix 65,20,7,8`: **93.1 M tokens**, against p23d's 41.0 M. The measured-form rows run ~370–420 tokens each, the labeled block lengthens every full-record row, and the prose and replay shares scale with it.
+  - lr 2e-5 → `p23f-c7-xml2-s2`.
+- **Anneal:** `corpus_xml_anneal.py --libs-full` (+4 lines → elements, +4 bands + elements → name per species) → `v7/stage2fl`, `--mix 70,18,5,7`: **33.5 M tokens**. lr 1e-5 → `p23f-c7-xml2-s2a`.
+- **Hardware and schedule:** FSDP on both 3090s, a `--smoke` first, ~11 h in all.
+
+**Readouts against p23d s2a.**
+- **`probe_libs.py`:**
+  - step 1 on 300 trained, the 19 val and the 100 untouched species (77 novel sets), at exact 10,000 K and at a drawn T with jitter;
+  - the four routes on the 1,666 cue species: bands, bands + lines (one-shot), bands + true elements, and chained (bands + the model's own step-1 answer).
+- **p23d's baseline** (`bench/libs/p23d.jsonl`): step 1 is 0 (never trained). Routes: bands 1,625, bands + lines 399 (an unseen format), bands + true elements 1,601.
+- **Also:** T-60 on the respelled files (composition scoring, §23d), the canned set, val-replay and the other forgetting instruments.
+
+**Predictions.**
+- **F1, step 1.**
+  - Trained species, exact draw: exact-set ≥ 0.90; drawn T: ≥ 0.80.
+  - Untouched novel sets: exact-set ≥ 0.60, element precision and recall ≥ 0.90. This is the compositional test: signatures learned, then combined into sets never seen.
+- **F2, the chain's ceiling.** Bands + true elements → name rescues at least as many species as it hurts against bands alone.
+- **F3, the chain.** Chained rescued ≥ hurt against bands alone. LIBS stops costing (the old one-shot cost about −15 net, §23d's cue table).
+- **F4, one-shot.** Bands + measured lines, net against bands ≥ −5.
+- **F5, no cost.**
+  - Bands → name on the cue set within ±10 of p23d's 1,625.
+  - T-60 bands → name ≥ 57, name → formula (composition) ≥ 45, name → bands ≥ 51.
+  - val-replay within 0.01 of p23d s2a.
+- **Watch: hematite and magnetite.** Both carry `elements="Fe O"`. They must stay HITs under bands + elements: the bands carry the bonding difference, the elements cannot.
+
+**Follow-up, deliberately deferred (operator, 2026-10-21): relative abundance.** Look into it after this result.
+- `nist_asd_full` holds the energy levels and ionisation energies a Saha–Boltzmann model needs: partition functions, ionisation balance and an assumed electron density.
+- With those, intensities compare across elements, and Fe:O, major against minor, enters the lines.

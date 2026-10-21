@@ -185,3 +185,24 @@ def test_temperature_view_fires_when_intensities_move():
         "property of the measurement" in v["text"]
         or "without anything about the mineral changing" in v["text"]
     )
+
+
+def test_every_record_element_has_lines_and_the_cap_is_gone():
+    """§23f: the alphabetical six-element cap dropped Si from 96 silicates; Nb / Se / Th / U / Zr have no
+    usable transition probabilities in the window and fall back to NIST's listed intensities, labelled."""
+    if not L.load_asd_lines("Si"):
+        pytest.skip("NIST ASD not present")
+    g = L.predict_species_lines("NaKCaMgFeAlSi8O22(OH)2")
+    assert [x["element"] for x in g] == ["Al", "Ca", "Fe", "H", "K", "Mg", "Na", "O", "Si"]
+    assert all(x["basis"] == "boltzmann_lte" for x in g)
+    for el in ("Nb", "Se", "Th", "U", "Zr"):
+        (grp,) = L.predict_species_lines(el)
+        assert grp["basis"] == "nist_listed" and grp["lines"][0]["relative_intensity"] == 100.0, el
+        assert all(ln["intensity_basis"] == "nist_listed" for ln in grp["lines"])
+
+
+def test_window_holds_the_old_export_range():
+    if not L.load_asd_lines("Ca"):
+        pytest.skip("NIST ASD not present")
+    lo, hi = L.LIBS_WINDOW_NM
+    assert all(lo <= ln["wavelength_nm_air"] <= hi for el in ("Ca", "Fe", "H") for ln in L.load_asd_lines(el))

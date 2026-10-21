@@ -72,12 +72,21 @@ observations.
 from __future__ import annotations
 
 import csv
+import functools
 import math
 import os
+import re
 from typing import Iterator
 
 REF_ROOT = os.path.expanduser("~/corpora/mineral-refs")
 ASD_DIR = os.path.join(REF_ROOT, "nist_asd")
+#: The fuller re-export (nist_asd_full.py, 2026-10-06): every stage I-III line ASD holds, with one
+#: wavelength convention recorded per row (medium_nist), g_k and the listed intensity. Read first when
+#: present (§23f): the old export carried 169 usable Ca lines against 765, and none for Zr.
+ASD_FULL_LINES = os.path.join(REF_ROOT, "nist_asd_full", "lines")
+#: The old export's query range, kept as the spectrometer window so the switch changes completeness,
+#: not scope (the full export runs from the vacuum UV into the infrared).
+LIBS_WINDOW_NM = (190.0, 950.0)
 
 #: Boltzmann constant expressed in cm^-1 per kelvin, so it pairs directly
 #: with NIST's Ek column without converting energies to joules.
@@ -111,8 +120,9 @@ def parse_j(text: str) -> float | None:
 #: Wavelength columns, in the order they are tried. See the docstring:
 #: the file's own header cannot be trusted to name the convention, only
 #: to name the column.
-_WL_OBS = ("obs_wl_air(nm)", "obs_wl_vac(nm)", "obs_wl(nm)")
-_WL_RITZ = ("ritz_wl_air(nm)", "ritz_wl_vac(nm)", "ritz_wl(nm)")
+_WL_OBS = ("obs_wl_nist(nm)", "obs_wl_air(nm)", "obs_wl_vac(nm)", "obs_wl(nm)")
+_WL_RITZ = ("ritz_wl_nist(nm)", "ritz_wl_air(nm)", "ritz_wl_vac(nm)", "ritz_wl(nm)")
+_INTENS = re.compile(r"^\s*\(?\s*(\d+(?:\.\d+)?)")
 
 
 def _num(text: str) -> float | None:
@@ -140,15 +150,21 @@ def _first(row: dict, names: tuple[str, ...]) -> float | None:
     return None
 
 
-def load_asd_full(element: str) -> list[dict]:
-    """Every ASD line for one element that carries the constants needed
-    for a Boltzmann weight: observed wavelength, A_ki, E_k and J_k.
+def asd_path(element: str) -> str:
+    """The element's line file: the full re-export when present, else the old export."""
+    full = os.path.join(ASD_FULL_LINES, f"asd_{element}.tsv")
+    return full if os.path.exists(full) else os.path.join(ASD_DIR, f"asd_{element}.tsv")
 
-    A Ritz wavelength is a calculated value, not an observation, and is
-    not substituted when the observed one is missing."""
-    path = os.path.join(ASD_DIR, f"asd_{element}.tsv")
+
+@functools.lru_cache(maxsize=None)
+def load_asd_lines(element: str) -> tuple[dict, ...]:
+    """Every ASD line for one element inside the LIBS window, with whatever constants it carries:
+    a_ki / e_k_cm / g_k may be None; listed_intensity is NIST's own `intens` (source-dependent, not
+    comparable across lines of different provenance), None when absent. Cached: read-only."""
+    path = asd_path(element)
     if not os.path.exists(path):
-        return []
+        return ()
+    lo, hi = LIBS_WINDOW_NM
     out = []
     with open(path, errors="ignore") as fh:
         for row in csv.DictReader(fh, delimiter="\t"):
@@ -157,9 +173,6 @@ def load_asd_full(element: str) -> list[dict]:
             if wl is None:
                 wl = _first(row, _WL_RITZ)
                 basis = "ritz"
-            aki = _num(row.get("Aki(s^-1)"))
-            ek = _num(row.get("Ek(cm-1)"))
-            jk = parse_j(row.get("J_k"))
             stage = _num(row.get("sp_num"))
             if stage is None and element == "H":
                 # Hydrogen's sp_num column is empty for all 190 rows. Every
@@ -167,20 +180,37 @@ def load_asd_full(element: str) -> list[dict]:
                 # with no bound electron and cannot emit line radiation at
                 # all. This is physics, not an assumption about the file.
                 stage = 1.0
-            if None in (wl, aki, ek, jk, stage) or wl <= 0 or aki <= 0:
+            if wl is None or stage is None or not lo <= wl <= hi:
                 continue
+            jk = parse_j(row.get("J_k"))
+            gk = _num(row.get("g_k")) or (2.0 * jk + 1.0 if jk is not None else None)
+            m = _INTENS.match((row.get("intens") or "").strip('"'))
             out.append(
                 {
                     "element": element,
                     "stage": int(stage),
                     "wavelength_nm_air": wl,
                     "wavelength_basis": basis,
-                    "a_ki": aki,
-                    "e_k_cm": ek,
-                    "g_k": 2.0 * jk + 1.0,
+                    "a_ki": _num(row.get("Aki(s^-1)")),
+                    "e_k_cm": _num(row.get("Ek(cm-1)")),
+                    "g_k": gk,
+                    "listed_intensity": float(m.group(1)) if m else None,
                 }
             )
-    return out
+    return tuple(out)
+
+
+def load_asd_full(element: str) -> list[dict]:
+    """Every ASD line for one element that carries the constants needed
+    for a Boltzmann weight: wavelength, A_ki, E_k and g_k (or J_k).
+
+    A Ritz wavelength is used when no observed one exists, and labelled
+    (wavelength_basis) — see the module docstring on Ca II."""
+    return [
+        dict(l)
+        for l in load_asd_lines(element)
+        if l["a_ki"] and l["a_ki"] > 0 and l["e_k_cm"] is not None and l["g_k"]
+    ]
 
 
 def boltzmann_intensities(
@@ -191,6 +221,11 @@ def boltzmann_intensities(
     Normalised to 100 WITHIN this element and stage — see the module
     docstring on why cross-element comparison is not available.
     """
+    return [dict(l) for l in _boltzmann(element, float(temperature_k), stage, top)]
+
+
+@functools.lru_cache(maxsize=None)
+def _boltzmann(element: str, temperature_k: float, stage: int, top: int) -> tuple[dict, ...]:
     lines = [l for l in load_asd_full(element) if l["stage"] == stage]
     if not lines:
         return []
@@ -211,8 +246,25 @@ def boltzmann_intensities(
     peak = max(s["raw"] for s in scored)
     for s in scored:
         s["relative_intensity"] = round(100.0 * s["raw"] / peak, 3)
+        s["intensity_basis"] = "boltzmann_lte"
     scored.sort(key=lambda s: -s["raw"])
-    return scored[:top]
+    return tuple(scored[:top])
+
+
+def listed_intensities(element: str, stage: int = 1, top: int = 6) -> list[dict]:
+    """The element's strongest lines by NIST's LISTED intensity, normalised to 100 within the element
+    and stage, for the elements whose lines carry no transition probabilities (Nb, Se and Th in the
+    window). A listed intensity is the source's own estimate, not a plasma prediction, and is
+    temperature-independent here: every line is labelled intensity_basis="nist_listed"."""
+    lines = [dict(l) for l in load_asd_lines(element) if l["stage"] == stage and (l["listed_intensity"] or 0) > 0]
+    if not lines:
+        return []
+    peak = max(l["listed_intensity"] for l in lines)
+    for l in lines:
+        l["relative_intensity"] = round(100.0 * l["listed_intensity"] / peak, 3)
+        l["intensity_basis"] = "nist_listed"
+    lines.sort(key=lambda l: (-l["listed_intensity"], l["wavelength_nm_air"]))
+    return lines[:top]
 
 
 def element_coverage(elements: list[str], temperature_k: float = DEFAULT_T) -> dict:
@@ -259,35 +311,45 @@ def predict_species_lines(
     formula: str,
     temperature_k: float = DEFAULT_T,
     per_element: int = 4,
-    max_elements: int = 6,
+    max_elements: int | None = None,
 ) -> list[dict]:
     """Predicted LIBS lines for a mineral, grouped BY ELEMENT.
 
     Grouped rather than merged because merging would imply a cross-element
     intensity ranking we cannot compute — see the module docstring. Each
-    group is self-normalised and carries its own ionisation stage.
+    group is self-normalised and carries its own ionisation stage and
+    intensity basis: a Boltzmann prediction (neutral stage preferred, ionic
+    when no neutral line has the constants), else NIST's listed intensities
+    (`basis` "nist_listed", for elements with no transition probabilities).
 
-    Elements are taken in formula order and capped, because a record
-    listing every line of a twelve-element silicate teaches nothing that
-    the first few do not.
+    Elements come in ALPHABETICAL order (holdout.elements sorts). Every
+    element by default: the old cap of six cut that alphabetical list, so it
+    dropped Si from 96 silicates and O from 42 records (§23f).
     """
     from holdout import elements as parse_elements
 
     out = []
     for el in parse_elements(formula)[:max_elements]:
-        for stage in (1, 2):
-            lines = boltzmann_intensities(
-                el, temperature_k, stage=stage, top=per_element
-            )
-            if not lines:
-                continue
-            out.append(
-                {
-                    "element": el,
-                    "stage": stage,
-                    "stage_label": f"{el} {STAGE_NAME.get(stage, stage)}",
-                    "lines": lines,
-                }
-            )
-            break  # neutral preferred; ionic only when no neutral lines exist
+        found = None
+        for fn, basis in ((lambda st: boltzmann_intensities(el, temperature_k, stage=st, top=per_element), "boltzmann_lte"),
+                          (lambda st: listed_intensities(el, stage=st, top=per_element), "nist_listed")):
+            for stage in (1, 2):  # neutral preferred; ionic only when no neutral lines exist
+                lines = fn(stage)
+                if lines:
+                    found = (stage, lines, basis)
+                    break
+            if found:
+                break
+        if not found:
+            continue
+        stage, lines, basis = found
+        out.append(
+            {
+                "element": el,
+                "stage": stage,
+                "stage_label": f"{el} {STAGE_NAME.get(stage, stage)}",
+                "basis": basis,
+                "lines": lines,
+            }
+        )
     return out

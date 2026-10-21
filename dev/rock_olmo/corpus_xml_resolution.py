@@ -46,6 +46,7 @@ from __future__ import annotations
 import argparse
 import collections
 import dataclasses
+import functools
 import json
 import os
 import shutil
@@ -61,6 +62,9 @@ import synth_variance as sv  # noqa: E402
 from fim_transform import fim_wrap  # noqa: E402
 
 GRID = {"lab": 1, "portable": 5, "handheld": 10}
+#: §23f pairs, rendered only when --exposures names them (TRAIN_PAIRS stays the older recipes' set)
+LIBS_PAIRS = ((("lines",), "elements"), (("bands", "elements"), "name"))
+LIBS_T_RANGE = (8000, 12000)  # libs_layer.TEMPERATURE_PAIR: the LIBS plasma window a row's temperature is drawn from
 HEADLINE = ("g:bands>name", "g:bands+lines>name")
 EXPOSURES_HEADLINE = 16
 EXPOSURES_OTHER = 8
@@ -86,10 +90,31 @@ def jitter_lines(rec: cx.XmlRecord, *key: object) -> cx.XmlRecord:
     return dataclasses.replace(rec, libs=[round(x + rng.choice((-1, 1)) * rng.uniform(lo, hi), 2) for x in rec.libs])
 
 
+@functools.lru_cache(maxsize=None)
+def _peaks_at(formula: str, temperature_k: int) -> tuple[tuple[float, float], ...]:
+    from libs_layer import predict_species_lines
+
+    return tuple((round(ln["wavelength_nm_air"], 2), ln["relative_intensity"])
+                 for g in predict_species_lines(formula, float(temperature_k)) for ln in g["lines"])
+
+
+def libs_draw(rec: cx.XmlRecord, *key: object, jitter: bool = True) -> tuple[list[tuple[float, float]], int]:
+    """§23f: one measured LIBS spectrum — a plasma temperature drawn from LIBS_T_RANGE (100 K steps),
+    every element's predicted lines at that temperature, positions jittered as §22i's lines were."""
+    rng = sv.rng_for("s2f-libs", rec.species, *key)
+    t = int(round(rng.uniform(*LIBS_T_RANGE) / 100.0) * 100)
+    lo, hi = sv.LIBS_POS_JITTER
+    peaks = [(round(nm + (rng.choice((-1, 1)) * rng.uniform(lo, hi) if jitter else 0.0), 2), rel)
+             for nm, rel in _peaks_at(rec.formula, t)]
+    return peaks, t
+
+
 def jittered_rows(
     rec: cx.XmlRecord, cues: tuple[str, ...], target: str, n: int, *, val: bool, ns: str,
-    digits: bool = False, jitter_libs: bool = False,
+    digits: bool = False, jitter_libs: bool = False, libs_full: bool = False,
 ) -> list[dict]:
+    """`libs_full` (§23f): rows that show LIBS show the MEASURED form (cx.libs_peaks_block) at a drawn
+    temperature instead of the four-line block."""
     kind = cg.pair_kind(cues, target)
     both = cg._both_blocks(cues, target)
     has_bands = any(c in BAND_CUES for c in cues)
@@ -99,11 +124,15 @@ def jittered_rows(
             jrec, grid, klass, off = draw(rec, ns, kind, k)
         else:
             jrec, grid, klass, off = rec, None, "none", 0.0
-        if jitter_libs and "lines" in cues:
+        peaks, t_k = None, None
+        if libs_full and "lines" in cues:
+            peaks, t_k = libs_draw(rec, ns, kind, k, jitter=jitter_libs)
+        elif jitter_libs and "lines" in cues:
             jrec = jitter_lines(jrec, ns, kind, k)
         order = cx.ORDERS[k % 2]
         libs_first = both and (k // 2) % 2 == 1
-        text = cx.stripped_record(jrec, set(cues), target, libs_first=libs_first, raman_resolution=grid, digits=digits)
+        text = cx.stripped_record(jrec, set(cues), target, libs_first=libs_first, raman_resolution=grid, digits=digits,
+                                  libs_peaks=peaks, libs_temperature=t_k)
         pre, suf = text.split(cx.BLANK)
         rows.append(
             {
@@ -120,7 +149,8 @@ def jittered_rows(
                 "grid": grid,
                 "offset": off,
                 "bands_shown": jrec.bands,
-                "lines_shown": jrec.libs,
+                "lines_shown": peaks if peaks is not None else jrec.libs,
+                **({"temperature_k": t_k} if t_k else {}),
             }
         )
     return rows
@@ -129,7 +159,7 @@ def jittered_rows(
 def parse_exposures(spec: str) -> dict[str, int]:
     """'bands>name=64,formula>name=8' -> {'g:bands>name': 64, 'g:formula>name': 8}; every
     key must name a TRAIN_PAIR."""
-    known = {cg.pair_kind(c, tg) for c, tg in cg.TRAIN_PAIRS}
+    known = {cg.pair_kind(c, tg) for c, tg in cg.TRAIN_PAIRS + LIBS_PAIRS}
     out = {}
     for part in filter(None, (x.strip() for x in spec.split(","))):
         key, n = part.rsplit("=", 1)
@@ -141,19 +171,21 @@ def parse_exposures(spec: str) -> dict[str, int]:
 
 
 def rows_for(
-    rec: cx.XmlRecord, *, val: bool, digits: bool = False, jitter_libs: bool = False, exposures: dict[str, int] | None = None
+    rec: cx.XmlRecord, *, val: bool, digits: bool = False, jitter_libs: bool = False, exposures: dict[str, int] | None = None,
+    libs_full: bool = False,
 ) -> list[dict]:
     """`exposures` (§22j) sets the train rows per pair and drops the pairs it omits; None is
     §22h/§22i's allocation (16 for the headline pairs, 8 for the rest, all ten pairs)."""
     out = []
-    for cues, target in cg.TRAIN_PAIRS:
+    for cues, target in cg.TRAIN_PAIRS + (LIBS_PAIRS if exposures else ()):
         kind = cg.pair_kind(cues, target)
         if exposures is not None and kind not in exposures:
             continue
         n_train = exposures[kind] if exposures is not None else (EXPOSURES_HEADLINE if kind in HEADLINE else EXPOSURES_OTHER)
-        if any(c in BAND_CUES for c in cues) or (jitter_libs and "lines" in cues):
+        if any(c in BAND_CUES for c in cues) or ((jitter_libs or libs_full) and "lines" in cues):
             n = 2 if val else n_train
-            out += jittered_rows(rec, cues, target, n, val=val, ns="v" if val else "t", digits=digits, jitter_libs=jitter_libs)
+            out += jittered_rows(rec, cues, target, n, val=val, ns="v" if val else "t", digits=digits, jitter_libs=jitter_libs,
+                                 libs_full=libs_full)
         else:
             out += cg.granular_rows(rec, val=val, pairs=((cues, target),), exposures=0 if val else n_train)
     return out
@@ -166,6 +198,7 @@ def main() -> int:
     ap.add_argument("--digits", action="store_true", help="§22i: band and line values digit by digit")
     ap.add_argument("--jitter-lines", action="store_true", help="§22i: fresh LIBS line draws in every row that shows lines")
     ap.add_argument("--exposures", default="", help="§22j: train rows per pair, e.g. 'bands>name=64,formula>name=8'; omitted pairs dropped")
+    ap.add_argument("--libs-full", action="store_true", help="§23f: LIBS rows in the measured form at drawn temperatures")
     args = ap.parse_args()
     exposures = parse_exposures(args.exposures) if args.exposures else None
     from package import load_tokenizer
@@ -185,7 +218,8 @@ def main() -> int:
     new_train, new_val = [], []
     for rec in trained:
         (new_val if rec.species in val_sp else new_train).extend(
-            rows_for(rec, val=rec.species in val_sp, digits=args.digits, jitter_libs=args.jitter_lines, exposures=exposures)
+            rows_for(rec, val=rec.species in val_sp, digits=args.digits, jitter_libs=args.jitter_lines, exposures=exposures,
+                     libs_full=args.libs_full)
         )
     P = tok([r["prompt"] for r in new_train], add_special_tokens=False)["input_ids"]
     C = tok([r["completion"] for r in new_train], add_special_tokens=False)["input_ids"]
@@ -218,6 +252,7 @@ def main() -> int:
         "arm": "budget (§22j)" if exposures else ("digits + jittered lines (§22i)" if args.digits else "resolution (§22h)"),
         "digits": args.digits,
         "jitter_lines": args.jitter_lines,
+        "libs_full": args.libs_full,
         "grid": GRID,
         "exposures": {"per_pair": exposures} if exposures else {"headline": EXPOSURES_HEADLINE, "other": EXPOSURES_OTHER, "headline_pairs": HEADLINE},
         "train_rows_new": len(new_train),

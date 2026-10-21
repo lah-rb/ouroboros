@@ -64,6 +64,8 @@ from fim_transform import fim_wrap  # noqa: E402
 
 TIERS = ((1, 1 / 3), (2, 2 / 3), (3, 1.0))
 ROWS = {"clean": 12, "variation_per_tier": 12, "lines_clean": 4, "reference_per_tier": 5, "formula>name": 4, "name>formula": 8}
+#: §23f (--libs-full): the chained LIBS route, as many rows as the one-shot bands + lines -> name
+LIBS_ROWS = {"lines>elements": 4, "bands+elements>name": 4}
 KEPT_SHARE = 0.20
 REFERENCE_KIND = "g:bands>reference"
 
@@ -115,13 +117,18 @@ def reference_rows(rec, peaks, pool, n: int, *, val: bool, ns: str) -> list[dict
     return rows
 
 
-def rows_for(rec: cx.XmlRecord, peaks, pool, *, val: bool) -> list[dict]:
+def rows_for(rec: cx.XmlRecord, peaks, pool, *, val: bool, libs_full: bool = False) -> list[dict]:
     ns = "av" if val else "a"
-    n = (lambda key: 2) if val else (lambda key: ROWS[key])
+    n = (lambda key: 2) if val else (lambda key: {**ROWS, **LIBS_ROWS}[key])
     out = cr.jittered_rows(rec, ("bands",), "name", n("clean"), val=val, ns=ns, digits=True, jitter_libs=True)
     out += variation_rows(rec, peaks, pool, n("variation_per_tier"), val=val, ns=ns)
     out += reference_rows(rec, peaks, pool, n("reference_per_tier"), val=val, ns=ns)
-    out += cr.jittered_rows(rec, ("bands", "lines"), "name", n("lines_clean"), val=val, ns=ns, digits=True, jitter_libs=True)
+    out += cr.jittered_rows(rec, ("bands", "lines"), "name", n("lines_clean"), val=val, ns=ns, digits=True, jitter_libs=True,
+                            libs_full=libs_full)
+    if libs_full:
+        out += cr.jittered_rows(rec, ("lines",), "elements", n("lines>elements"), val=val, ns=ns, digits=True, jitter_libs=True,
+                                libs_full=True)
+        out += cr.jittered_rows(rec, ("bands", "elements"), "name", n("bands+elements>name"), val=val, ns=ns, digits=True)
     out += cg.granular_rows(rec, val=val, pairs=((("formula",), "name"),), exposures=0 if val else ROWS["formula>name"])
     out += cg.granular_rows(rec, val=val, pairs=((("name",), "formula"),), exposures=0 if val else ROWS["name>formula"])
     return out
@@ -153,6 +160,7 @@ def main() -> int:
     ap.add_argument("--src", default=os.path.expanduser("~/corpora/rock-olmo-training/v6/stage2"))
     ap.add_argument("--out", default=os.path.expanduser("~/corpora/rock-olmo-training/v6/stage2l"))
     ap.add_argument("--notation-mix", type=int, default=0, help="§23e: formula -> name rows per notation family per mix species")
+    ap.add_argument("--libs-full", action="store_true", help="§23f: measured-form LIBS rows, lines -> elements, bands + elements -> name")
     args = ap.parse_args()
     from package import load_tokenizer
 
@@ -167,7 +175,8 @@ def main() -> int:
             if r["kind"] != "identity" and (r.get("val") or kept_sample(r["ex_id"]))]
     new_train, new_val = [], []
     for rec in trained:
-        (new_val if rec.species in val_sp else new_train).extend(rows_for(rec, canon[rec.species], pool, val=rec.species in val_sp))
+        (new_val if rec.species in val_sp else new_train).extend(
+            rows_for(rec, canon[rec.species], pool, val=rec.species in val_sp, libs_full=args.libs_full))
     mix_species = []
     if args.notation_mix:
         src = fnn.load_sources()
@@ -199,7 +208,7 @@ def main() -> int:
             s[2] += 1
     kept_train = [r for r in kept if not r.get("val")]
     man = {
-        "arm": "v3b anneal (§22l)" + (" + notation mix (§23e)" if args.notation_mix else ""), "init": "the budget arm's final_fp32", "tiers": TIERS, "rows_per_species": ROWS, "kept_share": KEPT_SHARE,
+        "arm": "v3b anneal (§22l)" + (" + notation mix (§23e)" if args.notation_mix else "") + (" + full LIBS (§23f)" if args.libs_full else ""), "init": "the budget arm's final_fp32", "tiers": TIERS, "rows_per_species": {**ROWS, **(LIBS_ROWS if args.libs_full else {})}, "kept_share": KEPT_SHARE,
         "train_rows_new": len(new_train), "train_tokens_new": sum(tokens_by.values()), "val_rows_new": len(new_val),
         "kept_rows": {"train": len(kept_train), "val": len(kept) - len(kept_train)},
         "rows_by_kind_variant": dict(sorted(collections.Counter(f"{r['kind']} {r['variant']}" for r in new_train).items())),

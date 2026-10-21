@@ -478,6 +478,9 @@ def libs_facts(species: Iterable[str], ima: dict[str, str]) -> Iterator[Fact]:
             return [
                 {
                     "stage_label": g["stage_label"],
+                    "element": g["element"],
+                    "stage": g["stage"],
+                    "basis": g.get("basis", "boltzmann_lte"),
                     "lines": [
                         {
                             "nm": round(ln["wavelength_nm_air"], 2),
@@ -496,7 +499,9 @@ def libs_facts(species: Iterable[str], ima: dict[str, str]) -> Iterator[Fact]:
             sp,
             formula,
             {"temperature_k": DEFAULT_T, "groups": pack(groups)},
-            {"source": "NIST ASD", "derivation": "boltzmann_lte"},
+            {"source": "NIST ASD", "derivation": "boltzmann_lte"
+             + ("; nist_listed for " + ", ".join(g["element"] for g in groups if g.get("basis") == "nist_listed")
+                if any(g.get("basis") == "nist_listed" for g in groups) else "")},
             "NIST ASD",
         )
         cool = predict_species_lines(formula, t_cool)

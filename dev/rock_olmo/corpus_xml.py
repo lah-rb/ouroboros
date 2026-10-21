@@ -62,7 +62,7 @@ import random
 import re
 import sys
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -113,7 +113,11 @@ class XmlRecord:
     system: str  # "" when unknown
     bands: list[int]  # strongest first
     laser_nm: str
-    libs: list[float]  # strongest first, nm
+    libs: list[float]  # strongest first, nm (the pre-§23f four-line block)
+    # §23f: every element's predicted lines at DEFAULT_T, alphabetical:
+    # [{"element", "stage", "basis", "lines": [[nm, rel_within_element, ritz], ...]}]. When present the
+    # record renders the labeled full LIBS form; records written before §23f lack it and render as before.
+    libs_groups: list = field(default_factory=list)
 
 
 # ── records from the facts layer ─────────────────────────────────────
@@ -152,6 +156,7 @@ def eligible_records(facts) -> tuple[list[XmlRecord], dict]:
                 bands=[int(round(b)) for b in strongest_bands(bands, rel, N_BANDS)],
                 laser_nm=str(r.payload.get("laser_nm") or ""),
                 libs=strongest_lines(lf.payload["groups"], N_LINES),
+                libs_groups=compact_libs(lf.payload["groups"]),
             )
         )
         stats["eligible"] += 1
@@ -194,8 +199,64 @@ def raman_block(rec: XmlRecord) -> str:
     return f"{head}{inner}</raman>"
 
 
+LIBS_T = 10000  # libs_layer.DEFAULT_T: the temperature every record's labeled block is predicted at
+STAGE_ROMAN = {1: "I", 2: "II", 3: "III"}
+
+
+def compact_libs(groups: list[dict]) -> list[dict]:
+    """A libs_lines fact's groups -> XmlRecord.libs_groups (nm and within-element rel, Ritz flag).
+    Facts written before §23f name a group only by stage_label ("Fe I"); a group naming neither
+    leaves the record on the old four-line form ([])."""
+    roman = {v: k for k, v in STAGE_ROMAN.items()}
+    out = []
+    for g in groups:
+        el, st = g.get("element"), g.get("stage")
+        if el is None and g.get("stage_label"):
+            el, _, r = g["stage_label"].partition(" ")
+            st = roman.get(r)
+        if not el or not st:
+            return []
+        out.append({"element": el, "stage": int(st), "basis": g.get("basis", "boltzmann_lte"),
+                    "lines": [[ln["nm"], ln["rel"], bool(ln.get("ritz"))] for ln in g["lines"]]})
+    return out
+
+
+def rel_str(rel: float) -> str:
+    """A within-element relative intensity: whole numbers from 1 up, one decimal below."""
+    return str(int(round(rel))) if rel >= 0.95 else (f"{rel:.1f}" if rel >= 0.05 else "0.0")
+
+
+def record_elements(rec: XmlRecord) -> str:
+    """The composition target of §23f: the elements whose lines the LIBS block shows, alphabetical."""
+    return " ".join(g["element"] for g in rec.libs_groups)
+
+
+def libs_full_inner(groups: list[dict]) -> str:
+    """The labeled form: one <element> per element, its lines strongest first with the intensity
+    relative to that element's strongest line (never comparable ACROSS elements: libs_layer)."""
+    out = []
+    for g in groups:
+        attrs = f'symbol="{g["element"]}" stage="{STAGE_ROMAN.get(g["stage"], g["stage"])}"'
+        if g.get("basis") == "nist_listed":
+            attrs += ' basis="nist_listed"'
+        ritz_attr = ' ritz="1"'
+        lines = "".join(f'<line rel="{rel_str(rel)}"{ritz_attr if ritz else ""}>{nm:.2f}</line>' for nm, rel, ritz in g["lines"])
+        out.append(f"<element {attrs}>{lines}</element>")
+    return "\n" + "\n".join(out) + "\n"
+
+
 def libs_block(rec: XmlRecord) -> str:
+    if rec.libs_groups:
+        return f'<libs temperature_k="{LIBS_T}">' + libs_full_inner(rec.libs_groups) + "</libs>"
     return "<libs>" + "".join(f"<line>{x:.2f}</line>" for x in rec.libs) + "</libs>"
+
+
+def libs_peaks_block(peaks: list[tuple[float, float]], temperature_k: int, *, digits: bool = False) -> str:
+    """§23f's MEASURED form: every line as an unlabeled peak in wavelength order, with its
+    within-element relative intensity; the element labels are what lines -> elements infers."""
+    fmt = (lambda x: digit_str(f"{x:.2f}")) if digits else (lambda x: f"{x:.2f}")
+    return f'<libs temperature_k="{temperature_k}">' + "".join(
+        f'<peak rel="{rel_str(rel)}">{fmt(nm)}</peak>' for nm, rel in sorted(peaks)) + "</libs>"
 
 
 def render_record(rec: XmlRecord, perm: int = 0, variant: str = "full") -> str:
@@ -215,7 +276,7 @@ def render_record(rec: XmlRecord, perm: int = 0, variant: str = "full") -> str:
 _ATTR_RE = {a: re.compile(rf'\b{a}="([^"]*)"') for a in ("species", "formula", "system")}
 _INNER_RE = {
     "raman": re.compile(r"<raman[^>]*>(.*?)</raman>", re.S),
-    "libs": re.compile(r"<libs>(.*?)</libs>", re.S),
+    "libs": re.compile(r"<libs[^>]*>(.*?)</libs>", re.S),
     "top": re.compile(r"<top>([^<]*)</top>"),
 }
 
@@ -263,6 +324,8 @@ def stripped_record(
     raman_resolution: int | None = None,
     digits: bool = False,
     sorted_bands: bool = False,
+    libs_peaks: list[tuple[float, float]] | None = None,
+    libs_temperature: int | None = None,
 ) -> str:
     """The §22 schema holding ONLY the known fields plus one BLANK (§22g; shared by the
     granular stage 2 and probe_chains so train and probe records are byte-identical).
@@ -286,6 +349,10 @@ def stripped_record(
             attrs.append(f'{attr}="{BLANK}"')
         elif key in known:
             attrs.append(f'{attr}="{_esc(getattr(rec, "species" if key == "name" else "formula"))}"')
+    if target == "elements":
+        attrs.append(f'elements="{BLANK}"')
+    elif "elements" in known:
+        attrs.append(f'elements="{record_elements(rec)}"')
     head = "<mineral" + ("" if not attrs else " " + " ".join(attrs)) + ">"
     b = rec.bands
     k = 4 if "bands" in known else next((int(x[-1]) for x in ("bands1", "bands2", "bands3") if x in known), 0)
@@ -301,7 +368,9 @@ def stripped_record(
         raman = f"{rhead}<top>{fmt_b(b[0])}</top></raman>"
     ls = rec.libs
     libs = ""
-    if "lines" in known:
+    if "lines" in known and libs_peaks is not None:
+        libs = libs_peaks_block(libs_peaks, libs_temperature or LIBS_T, digits=digits)
+    elif "lines" in known:
         libs = "<libs>" + "".join(f"<line>{fmt_l(x)}</line>" for x in ls) + "</libs>"
     elif target == "line":
         libs = f"<libs><line>{BLANK}</line></libs>"
@@ -332,6 +401,8 @@ def denoise_record(observed: XmlRecord, *, raman_resolution: int | None = None, 
 
 
 def stripped_answer(rec: XmlRecord, target: str) -> str:
+    if target == "elements":
+        return record_elements(rec)
     return {"name": rec.species, "formula": rec.formula, "top": str(rec.bands[0]), "line": f"{rec.libs[0]:.2f}"}[target]
 
 
