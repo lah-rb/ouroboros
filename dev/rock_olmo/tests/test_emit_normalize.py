@@ -52,3 +52,10 @@ def test_four_place_comma_decimals_convert_and_vote():
     assert "0.0571" in out and "0.9876" in out
     assert "1,234 counts" in out  # a three-digit tail stays a thousands group
     assert n["comma"] == 5
+
+
+def test_hydration_dot_is_not_a_decimal():
+    # §23d: "CaSO4·2H2O" -> "CaSO4.2H2O" read as SO4.2 in every reference frame until 2026-10-20
+    out, n = normalize_decimals("gypsum CaSO4·2H2O, creaseyite Cu2Pb2Fe2Si5O17·6H2O, x·0.5H2O; Ag 107·88 and 2·5 K")
+    assert "CaSO4·2H2O" in out and "Si5O17·6H2O" in out
+    assert "107.88" in out and "2.5 K" in out and n["cdot"] == 2

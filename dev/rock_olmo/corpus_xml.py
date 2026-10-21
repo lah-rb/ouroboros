@@ -406,8 +406,10 @@ def main() -> int:
     ap.add_argument("--root", default=os.path.expanduser("~/corpora/rock-olmo-training/v6"))
     ap.add_argument("--holdout", default=os.path.join(HERE, "probe_species.json"))
     ap.add_argument("--perms", type=int, default=N_PERMS)
+    ap.add_argument("--out", default="", help="the stage-2 dir to write (default <root>/stage2)")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
+    out_dir = args.out or os.path.join(args.root, "stage2")
     t0 = time.time()
     trained, untouched, stats = build_records(args.holdout)
     val_sp = {r.species for r in trained if is_val(f"xml:{r.species}")}
@@ -446,7 +448,7 @@ def main() -> int:
     print(man["schema_example"])
     if args.dry_run:
         return 0
-    docs = os.path.join(args.root, "stage2", "docs")
+    docs = os.path.join(out_dir, "docs")
     os.makedirs(docs, exist_ok=True)
     with open(os.path.join(docs, "xml_plain.jsonl"), "w", encoding="utf-8") as fh:
         for d in plain:
@@ -460,7 +462,7 @@ def main() -> int:
         ensure_ascii=False,
         indent=0,
     )
-    json.dump(man, open(os.path.join(args.root, "stage2", "docs_manifest.json"), "w"), indent=1)
+    json.dump(man, open(os.path.join(out_dir, "docs_manifest.json"), "w"), indent=1)
     print(f"-> {docs}")
     return 0
 

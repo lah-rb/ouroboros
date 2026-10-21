@@ -49,6 +49,9 @@ _SUP = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻", "0123456789+-")
 _VACANCY = ("[box]", "□", "◻", "◽", "▢")
 _DASHES = str.maketrans("–—−‐", "----")
 _OXYANIONS = ("CO3", "SO4", "PO4", "NO3", "SiO4", "AsO4", "VO4", "CrO4", "WO4", "MoO4", "BO3", "SeO4", "SO3")
+# S2 / Se2 / As2 / AsS / SbSe / … pairs and the oxalate C2; only right after a cation symbol, so
+# livingstonite's HgSb4S6(S2) is not flattened to S6S2
+_DUMBBELL = re.compile(r"(?<=[A-Za-z])\(((?:S|Se|Te|As|Sb|Bi)(?:2|S|Se|Te|As|Sb|Bi)|C2)\)(?![0-9x.])")
 
 _HTML_SUP = re.compile(r"<sup>\s*([^<]*?)\s*</sup>")
 _HTML_SUB = re.compile(r"<sub>\s*([^<]*?)\s*</sub>")
@@ -125,13 +128,28 @@ def normalize_formula(s: str, *, keep_charges: bool = False) -> str:
     # multi-group formulas keep their parentheses (K(UO2)(AsO4)·4H2O)
     if t.count("(") == 1:
         t = re.sub(r"\((%s)\)(?![0-9x.])" % "|".join(_OXYANIONS), r"\1", t)
+        # and a lone DUMBBELL anion after a cation: IMA brackets pyrite's persulfide, Fe(S2), and
+        # arsenopyrite's Fe(AsS), where textbooks and papers write FeS2 / FeAsS (marcasite's IMA
+        # formula is already FeS2: the brackets made the two polymorphs look like two formulas)
+        t = _DUMBBELL.sub(r"\1", t)
     t = t.replace(";", ",").strip(" .,;:")
     return t
 
 
 # ── species → canonical formula ───────────────────────────────────────────────
 TABLE_PATH = os.path.expanduser("~/corpora/rock-olmo-training/formula_table.json")
+FLAT_PATH = os.path.expanduser("~/corpora/rock-olmo-training/formula_flat_repair.json")
+IMA_PATH = os.path.expanduser("~/corpora/mineral-refs/mindat/minerals_ima.jsonl")
 _TABLE: dict[str, str] | None = None
+_FLAT: dict[str, str] | None = None
+_FLAT_TOKEN = re.compile(r"(?<![A-Za-z0-9])[A-Z(\[][A-Za-z0-9()\[\]+\-.,·]*")
+# a charge glued to more formula: an oxidation state inside a formula, not an ion's own charge
+_GLUED_CHARGE = re.compile(r"[A-Za-z)\]]\d?[+-](?=[A-Z0-9(\[])")
+# a hydration dot a decimal rewrite turned into a point: 'CaSO4.2H2O' -> 'CaSO4·2H2O' (emit.normalize_decimals
+# did this to every reference-frame hydrate until 2026-10-20)
+_DOT_HYDRATE = re.compile(r"(?<=[A-Za-z)\]][0-9])\.(?=\d+(?:\.\d+)?\(?H2O)|(?<=[A-Za-z)\]][0-9]{2})\.(?=\d+(?:\.\d+)?\(?H2O)")
+# a plain one-cation dumbbell token in prose: 'Fe(S2)' -> 'FeS2' (normalize_formula's _DUMBBELL)
+_DUMBBELL_TOKEN = re.compile(r"(?<![A-Za-z0-9(])([A-Z][a-z]?)\(((?:S|Se|Te|As|Sb|Bi)(?:2|S|Se|Te|As|Sb|Bi))\)(?![A-Za-z0-9(])")
 
 
 def build_species_table(path: str = TABLE_PATH) -> dict[str, str]:
@@ -195,6 +213,52 @@ def _looks_chemical(plain: str) -> bool:
     return any(n and n not in ("1",) for _, n in toks)  # O2, N2, H2 …
 
 
+def build_flat_repair(path: str = FLAT_PATH, ima_path: str = IMA_PATH) -> dict[str, str]:
+    """{flattened IMA string: textbook spelling} for every IMA formula whose tag-stripped form keeps a
+    charge glued to its subscript through normalize_formula ('Fe3+2O3' -> 'Fe2O3'). Until 2026-10-20
+    the facts layer normalised the stripped strings and wrote these into every reference frame (§23d)."""
+    out: dict[str, str] = {}
+    if os.path.exists(ima_path):
+        for line in open(ima_path, errors="replace"):
+            try:
+                raw = str(json.loads(line).get("ima_formula") or "")
+            except Exception:
+                continue
+            flat, good = normalize_formula(re.sub(r"<[^>]+>", "", raw)), normalize_formula(raw)
+            if flat and good and flat != good and _GLUED_CHARGE.search(flat):
+                out[flat] = good
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        json.dump(out, open(path, "w"), ensure_ascii=False)
+    return out
+
+
+def repair_flattened(text: str) -> str:
+    """Rewrite known flattened IMA strings (build_flat_repair) by exact lookup: a formula token, or the
+    token less trailing punctuation, that is a table key. Never a guess: in plain ASCII 'S2-6' may be
+    S²⁻₆ or a range, so only the strings the facts layer is known to have written are touched."""
+    global _FLAT
+    if _FLAT is None:
+        _FLAT = json.load(open(FLAT_PATH)) if os.path.exists(FLAT_PATH) else build_flat_repair()
+    if not _FLAT or not _GLUED_CHARGE.search(text):
+        return text
+
+    def sub(m):
+        tok = m.group(0)
+        if not _GLUED_CHARGE.search(tok):
+            return tok
+        for lead in (0, 1) if tok[0] in "([" else (0,):  # '(Fe3+2O3)' in prose; '(NH4,K)9Fe2+4…' as a key
+            t = tok[lead:]
+            while t:
+                if t in _FLAT:
+                    return tok[:lead] + _FLAT[t] + tok[lead + len(t):]
+                if t[-1] not in ").,;:]·":
+                    break
+                t = t[:-1]
+        return tok
+
+    return _FLAT_TOKEN.sub(sub, text)
+
+
 def normalize_text_formulas(text: str) -> str:
     """Rewrite decorated formula spans in prose; equation LaTeX and ordinary words untouched."""
     def fix(m):
@@ -204,13 +268,19 @@ def normalize_text_formulas(text: str) -> str:
         stripped = span.rstrip(".,;:")
         tail = span[len(stripped):]
         plain = normalize_formula(stripped, keep_charges=True)
+        if plain and _GLUED_CHARGE.search(plain):
+            # an oxidation state INSIDE a formula (Ca₃Fe³⁺₂(SiO₄)₃ -> 'Ca3Fe3+2(SiO4)3', the charge no
+            # longer separable from the subscript): the formula's textbook spelling drops it; an
+            # ion's own trailing charge (Fe3+, SO42-) is kept
+            plain = normalize_formula(stripped)
         if not plain or not _looks_chemical(plain):
             return span
         return plain + tail
 
-    out = _SPAN.sub(fix, text)
+    out = _SPAN.sub(fix, repair_flattened(_DOT_HYDRATE.sub("·", text)))
     out = _OCR_SPACED.sub(lambda m: m.group(1) + m.group(2) + m.group(3) + m.group(4)
                           if m.group(1) in ELEMENTS and m.group(3) in ELEMENTS else m.group(0), out)
+    out = _DUMBBELL_TOKEN.sub(lambda m: m.group(1) + m.group(2) if m.group(1) in ELEMENTS else m.group(0), out)
     return out
 
 

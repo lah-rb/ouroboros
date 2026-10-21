@@ -4017,3 +4017,82 @@ Recall does not back the reference-loss gain. On this recipe the second epoch is
   - Eakerite, where bands said Sphalerite.
 - **The hurts are mostly chemically adjacent swaps:** Cherokeeite → Cuprocherokeeite, Arsentsumebite → Arsendescloizite, Crocoite → Kurchatovite.
 - **Net:** on trained species at exact values, the lines cost more than they rescue. The model leans on the bands, and the lines can pull it toward a chemical neighbour.
+
+### 23d. Formula normalization without gaps: stage 2 rebuilt on the fixed record spellings — pre-registration (2026-10-20)
+
+**Operator (2026-10-20).** "Formula normalization presentation is still the main defense and should be applied without gap." Tracing pyrite's miss (§23c, `bench/diag/pyrite_formula/`) found four gaps. Together they gave the model a formula spelling that no other source uses for about four species in ten.
+
+| gap | where | reach |
+|---|---|---|
+| **Flattened IMA strings.** `assemble.load_ima` stripped mindat's tags BEFORE `normalize_formula` ran. `Fe<sup>3+</sup><sub>2</sub>O<sub>3</sub>` became `Fe3+2O3`, where no parser can tell the charge from the subscript, so the charge survived. | facts layer → records, reference frames | **702 of 1,685** stage-2 record formulas (hematite `Fe3+2O3`, almandine `Fe2+3Al2(SiO4)3`). c7 reference frames: 44,128 of 118,530 docs. Hematite `Fe3+2O3` 144× in reference, `Fe2O3` 3×, against 208 / 131 / 41 `Fe2O3` in HOM / papers / webmineral. |
+| **Bracketed dumbbell anions.** IMA writes pyrite `Fe²⁺(S₂)²⁻` and arsenopyrite `Fe(AsS)`. The lone-group unwrap covered only 13 oxyanions. | formula_norm | Pyrite `Fe(S2)` against marcasite `FeS2`: one polymorph pair read as two formulas, and the papers' `FeS2` (290 + 62 mentions) keyed marcasite. |
+| **Hydration dots as decimal points.** `emit.normalize_decimals` rewrote any digit-flanked raised dot. | reference frames, papers | Gypsum `CaSO4.2H2O` 111× in reference, `CaSO4·2H2O` 0×; the record writes `·`. |
+| **The prose pass manufactured flattened forms.** Decorated spans were normalised with `keep_charges=True` for the sake of ions, so `Ca₃Fe³⁺₂(SiO₄)₃` came out as `Ca3Fe3+2(SiO4)3`. | every prose source | ~3,200 spans in c7 (2,511 in papers). |
+
+**Fixes (rock_olmo tests 13 + 7 + 6 new).**
+- `assemble.ima_formulas()` normalises from the HTML. The facts layer and emit's LIBS frames read it. The holdout keeps the stripped strings, because its complexity tiers must not move.
+- `formula_norm._DUMBBELL` unwraps a lone S2 / Se2 / Te2 / As2 / Sb2 / AsS / SbS / BiS / AsSe / SbSe / C2 group after a cation. Pyrite and marcasite are now both `FeS2`, like calcite and aragonite. Livingstonite's `HgSb4S6(S2)` and multiplied groups keep their brackets.
+- `normalize_decimals` leaves a dot alone when digits then an element follow it with no space.
+- `normalize_text_formulas`:
+  - drops a charge glued to more formula, while an ion's trailing charge (`Fe3+`, `SO42-`) stays;
+  - rewrites the 2,571 known flattened IMA strings by exact lookup (`formula_flat_repair.json`), never by guessing, since `S2-6` may be a range;
+  - restores clobbered hydrate dots;
+  - unwraps one-cation dumbbells in plain prose.
+  - On 40k reference frames this repairs 12,752 → 174 flattened and 7,113 → 20 dotted hydrates.
+
+**What is rebuilt now.**
+- **Stage 2.** `corpus_xml.py --out v7/stage2n` rebuilds the records. Only `formula` changed, on 702 species; bands, lines, systems, the species sets and the holdout are identical. The budget rows (`v7/stage2nb`) and the anneal (`v7/stage2nl`, 160,169 rows: 140,224 identical to §23c's, 19,945 differing only on the respelled species) are rebuilt from those records. Packaging runs through the fixed prose pass, so the carried paper and reference prose is repaired too.
+- **c7 stage 1 is NOT rebuilt.** Its reference frames keep the flattened spellings the model learned. The next pile build picks the fixes up with no further change. The borrowed val sets (`val-reference` included) are §23c's files, so the losses compare directly; `val-reference` still holds the old spellings.
+
+**Design (§23c's route, nothing else changed).**
+- Init `p23-c7-xml2-s1` final fp32.
+- Budget arm `v7/stage2nb`, `package_xml.py --mix 65,20,7,8 --stage1 v7/stage1 --replay v7/replay_combined.jsonl`, lr 2e-5 → registry `p23d-c7-xml2-s2`.
+- Anneal `v7/stage2nl`, `--mix 70,18,5,7`, lr 1e-5 → `p23d-c7-xml2-s2a`.
+- FSDP on both 3090s, accum 8, one epoch, eval every 40 steps, a `--smoke` first.
+
+**Readouts against p23c s2a (`p23c-c7-xml2-s2a`), identical prompts.**
+- The demo's T-60 set.
+  - name → formula is judged by **composition**: `demo_scoring.composition` reads `Fe3+2O3` and `Fe2O3` alike, so neither model is charged for the other's record spelling.
+  - The exact-spelling rate against each model's own record is reported beside it.
+- The canned formula → name set.
+- `probe_notation.py` (§23e).
+- The forgetting instruments at the anneal's end.
+
+**Predictions.**
+- **D1.** T-60 bands → name ≥ 57/60 (p23c: 59/60 after the scorer correction). The respelling costs identification nothing.
+- **D2.** T-60 name → formula by composition ≥ p23c s2a's. Any gain sits in the respelled species.
+- **D3.** Canned formula → name: no invented name; pyrite answers Pyrite (HIT) or Marcasite (NEAR, a polymorph). HIT + NEAR on all 10 (p23c: 9, with pyrite → "Ferronordite-(Fe)").
+- **D4.** The anneal's end val-replay rise over stage 1's end ≤ p23c's +0.048 + 0.01.
+- **If D1 or D4 misses,** the respelling disturbed a learned route: report which pair. **If D3 misses,** the pyrite trap is not notation alone.
+
+### 23e. A small notation mix: can OLMo pick up robustness to other formula spellings? — pre-registration (2026-10-20)
+
+**Operator (2026-10-20).** "A relatively small mix in stage 2 covering many forms seen in the various datasets we have collected." Normalization stays the main defense: "This is just to see if OLMo can pick up some robustness with a small section of training." Prevalence weighting stays tabled.
+
+**The mix (`formula_notations.py`, `corpus_xml_anneal.py --notation-mix 2` → `v7/stage2nm`).**
+- **The rows.** §23d's anneal plus formula → name rows whose key is the record's formula in another source's spelling. The answer is always the name, so name → formula stays canonical.
+- **The families.** Eight trained families:
+  - `unicode` `Fe₂O₃` and `latex` `Fe_{2}O_{3}`: the record typeset;
+  - `unicode_valence` `Fe³⁺₂O₃`: mindat's IMA with valence marks;
+  - `caret` `Fe^3+^2O3`: RRUFF's own string;
+  - `webmineral` `Fe++3Al2(SiO4)3` and `webmineral_emp` `Fe3+ 2O3`: webmineral's own lines;
+  - `mindat_simple`: mindat's simplified formula, where it differs;
+  - `cif_sum` `Fe2 O3`: Hill order.
+- **Collection and checking.** The authentic strings are collected once (`formula_notations.py build`) for 25,798 species. A spelling is kept only if it reads back to the record (by `normalize_formula`, or by composition for the spaced forms).
+- **The species.** The **mix half**: a seeded hash plus the demo's canned ten, 859 species. Two rows per available family (both FIM orders), 5.3 families on average.
+- **The size.** 9,006 rows and 337k tokens, about **1.7 %** of the anneal. No val rows, so val-xml_fim is §23d's.
+- **Never trained, probe only.** `ocr_spaced` (`Fe 2 O 3`), and `flattened` (`Fe3+2O3`, the spelling c7's reference frames still teach).
+
+**Design.** Init `p23d-c7-xml2-s2/final_fp32`, §23d's budget endpoint. §23d's anneal schedule, lr 1e-5, on `v7/stage2nm` → `p23e-c7-xml2-s2a`. **p23e against p23d s2a differs only in the mix.**
+
+**Readout: `probe_notation.py`.**
+- **The groups.** The canned ten, 150 mix species and 150 **transfer** species (the other half, never given a notation row), each under the canonical spelling and every family that renders. There are 2,283 probes per model.
+- **The measures.** Greedy HIT / NEAR (a polymorph), the gold name's whole-completion log-probability, and P(gold's first token). For the canned species, each polymorph's whole name is scored too.
+- **The models.** p23c s2a, p23d s2a and p23e s2a. Plus T-60 and the forgetting instruments.
+
+**Predictions (p23e against p23d s2a).**
+- **E1, trained strings.** Mix group, trained families: HIT rate +0.15 or more, averaged over families.
+- **E2, transfer.** Transfer group, trained families: HIT +0.05 or more AND a higher mean gold log-probability. A miss means the mix taught strings, not conventions.
+- **E3, unseen families** (`ocr_spaced`, `flattened`): p23e ≥ p23d in both groups. Reported either way.
+- **E4, no cost.** Canonical HIT within ±0.03 in each group. T-60 within ±2 species on each pair. val-replay within 0.005 of p23d s2a.
+- **Pyrite.** P(Pyrite) and P(Marcasite) under `FeS2`, `FeS₂`, `Fe²⁺(S₂)²⁻` and `Fe S2`, for all three models.

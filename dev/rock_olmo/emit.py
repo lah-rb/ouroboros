@@ -34,7 +34,7 @@ import random
 import re
 from typing import Iterator
 
-from assemble import assemble, load_ima
+from assemble import assemble, ima_formulas, load_ima
 from libs_layer import (
     DEFAULT_T,
     TEMPERATURE_PAIR,
@@ -367,7 +367,6 @@ def emit_corpus(
     this call only -- the lever for "run the foundations over a few more
     times" without editing the module.
     """
-    ima = load_ima()
     species_papers = json.load(
         open(
             os.path.join(
@@ -375,9 +374,13 @@ def emit_corpus(
             )
         )
     )["papers"]
+    # the holdout ranks complexity on the stripped strings it was drawn from
     holdout = {
-        s for picks in select_holdout(species_papers, ima).values() for s in picks
+        s
+        for picks in select_holdout(species_papers, load_ima()).values()
+        for s in picks
     }
+    ima = ima_formulas()
 
     inter = assemble()["records"]
     for rec in inter:
@@ -481,14 +484,16 @@ _MAX_PARAGRAPH_REPEATS = 3
 #: rewrite). Same placement principle as training_form.canonicalize.
 #:
 #: The raised dot converts wherever digits flank it, EXCEPT before a power
-#: of ten ("2\cdot 10^{-3}" is a product). The comma converts only in a
+#: of ten ("2\cdot 10^{-3}" is a product) and as a formula's hydration dot
+#: ("CaSO4·2H2O": digits then an element, no space; until 2026-10-20 every
+#: hydrate in the reference frames read CaSO4.2H2O, §23d). The comma converts only in a
 #: document that has demonstrably committed to the convention: at least
 #: five measurement-shaped comma decimals (two-plus digits before the
 #: comma, one or two after, not a chain), the same evidence bar the
 #: curator's grounding gate uses (curation_actions._decimal_comma_variant),
 #: because an unconditional rewrite turns "samples 1,2 and 3" into "1.2".
 _CDOT_DECIMAL_RE = re.compile(
-    r"(?<=\d) ?(?:\\cdot|[\u00b7\u2219\u2022]) ?(?=\d)(?!10 ?[\^{])"
+    r"(?<=\d) ?(?:\\cdot|[\u00b7\u2219\u2022]) ?(?=\d)(?!10 ?[\^{])(?!\d+(?:\.\d+)?\(?[A-Z])"
 )
 _DECIMAL_COMMA_RE = re.compile(r"(?<=\d),(?=\d{1,2}\b|\d{4,}\b)(?!\d{1,2},)")
 _DECIMAL_COMMA_EVIDENCE_RE = re.compile(

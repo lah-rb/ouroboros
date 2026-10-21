@@ -80,7 +80,14 @@ def normalise_formula(formula: str) -> str:
 
 
 # ── loaders ──────────────────────────────────────────────────────────
-def load_ima() -> dict[str, str]:
+def load_ima(*, keep_html: bool = False) -> dict[str, str]:
+    """species -> mindat's IMA formula string.
+
+    Stripping the tags FLATTENS the sup/sub structure: hematite's
+    Fe<sup>3+</sup><sub>2</sub>O<sub>3</sub> becomes 'Fe3+2O3', where no
+    parser can tell the charge from the subscript. The stripped strings
+    stay only where a key must not move (the holdout's complexity tiers);
+    every formula a model reads comes from ima_formulas()."""
     out: dict[str, str] = {}
     path = os.path.join(REF_ROOT, "mindat", "minerals_ima.jsonl")
     for line in open(path):
@@ -90,8 +97,21 @@ def load_ima() -> dict[str, str]:
             continue
         name = (r.get("name") or "").strip()
         if name:
-            out[name] = re.sub(r"<[^>]+>", "", str(r.get("ima_formula") or ""))
+            raw = str(r.get("ima_formula") or "")
+            out[name] = raw if keep_html else re.sub(r"<[^>]+>", "", raw)
     return out
+
+
+def ima_formulas() -> dict[str, str]:
+    """species -> the IMA formula in formula_norm's textbook spelling,
+    normalised from mindat's HTML so the oxidation states come off whole
+    (hematite Fe2O3, not Fe3+2O3; PROCEDURE §23d)."""
+    from formula_norm import normalize_formula
+
+    return {
+        k: normalize_formula(v) or re.sub(r"<[^>]+>", "", v)
+        for k, v in load_ima(keep_html=True).items()
+    }
 
 
 def _numbers(
@@ -348,11 +368,14 @@ def assemble(
     rruff_archive: str = "excellent_unoriented.zip", limit_species: int = 0
 ) -> dict:
     """Build the record stream. Deterministic end to end."""
-    ima = load_ima()
     species_papers = json.load(open(_species_papers_path()))["papers"]
+    # the holdout ranks complexity on the stripped strings it was drawn from
     holdout = {
-        s for picks in select_holdout(species_papers, ima).values() for s in picks
+        s
+        for picks in select_holdout(species_papers, load_ima()).values()
+        for s in picks
     }
+    ima = ima_formulas()
     refmods = load_reference_modalities(rruff_archive=rruff_archive)
     structures = load_mindat_structure()
     cifs = load_cif_features()

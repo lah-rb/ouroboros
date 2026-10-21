@@ -37,7 +37,7 @@ from assemble import (
     DATASET,
     MAX_CORROBORATIONS_PER_SPECIES,
     formula_siblings,
-    load_ima,
+    ima_formulas,
     load_paper_reports,
     load_reference_modalities,
 )
@@ -666,11 +666,12 @@ def build_facts(
     exclude: set[str] | None = None, *, rruff_archive: str = "excellent_unoriented.zip"
 ) -> list[Fact]:
     exclude = set(exclude or ())
-    # Plain-textbook spelling everywhere (formula_norm): mindat's HTML-stripped
-    # IMA strings still carry charges/vacancy boxes and 13 conventions live in
-    # the paper markdown; every fact's formula is the one spelling the model
-    # should learn and emit (PROCEDURE §20c: Fe3O4 = 4 tokens / 1.4 nats).
-    ima = {k: normalize_formula(v) or v for k, v in load_ima().items()}
+    # Plain-textbook spelling everywhere (formula_norm): 13 conventions live in
+    # the sources; every fact's formula is the one spelling the model should
+    # learn and emit (PROCEDURE §20c: Fe3O4 = 4 tokens / 1.4 nats). Normalised
+    # from mindat's HTML: the tag-stripped strings kept 'Fe3+2O3' for 41 % of
+    # the record species until 2026-10-20 (§23d).
+    ima = ima_formulas()
     species_papers = json.load(
         open(
             os.path.join(

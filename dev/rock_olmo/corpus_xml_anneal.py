@@ -31,6 +31,12 @@ WHAT (per trained species, v3b's own format: the strongest four, intensity-ranke
   bundle; every val row.
 
   ./.venv/bin/python corpus_xml_anneal.py --out ~/corpora/rock-olmo-training/v6/stage2l
+
+§23e (--notation-mix N): the same anneal plus N formula -> name rows per trained notation family
+(formula_notations.TRAINED; both FIM orders at N = 2) for the species in the mix (formula_notations
+.in_mix: half the trained species by hash, plus the demo's canned ten). The key is the record's
+formula in another source's spelling; the answer is the name. No val rows, so val-xml_fim is the
+plain anneal's. The variants never appear as a completion: name -> formula stays canonical.
 """
 
 from __future__ import annotations
@@ -52,6 +58,7 @@ import corpus_xml as cx  # noqa: E402
 import corpus_xml_granular as cg  # noqa: E402
 import corpus_xml_resolution as cr  # noqa: E402
 import corpus_xml_variation as cv  # noqa: E402
+import formula_notations as fnn  # noqa: E402
 import synth_variance as sv  # noqa: E402
 from fim_transform import fim_wrap  # noqa: E402
 
@@ -120,6 +127,23 @@ def rows_for(rec: cx.XmlRecord, peaks, pool, *, val: bool) -> list[dict]:
     return out
 
 
+def notation_rows(rec: cx.XmlRecord, src: dict | None, n: int) -> list[dict]:
+    """§23e: formula -> name with the formula in each trained notation family, n rows per family."""
+    rows = []
+    for fam, spelling in fnn.variants(rec.formula, src).items():
+        if fam not in fnn.TRAINED:
+            continue
+        text = cx.stripped_record(dataclasses.replace(rec, formula=spelling), {"formula"}, "name")
+        pre, suf = text.split(cx.BLANK)
+        for k in range(n):
+            order = cx.ORDERS[k % 2]
+            rows.append({"ex_id": f"xmln:{rec.species}:g:formula>name:{fam}:{order}{k // 2 or ''}", "species": rec.species,
+                         "kind": "g:formula>name", "variant": f"notation·{fam}", "perm": "raman_first", "order": order,
+                         "prompt": fim_wrap(pre, "", suf, order), "completion": rec.species, "val": False,
+                         "notation": fam, "formula_shown": spelling})  # fmt: skip
+    return rows
+
+
 def kept_sample(ex_id: str) -> bool:
     return int(hashlib.sha256(ex_id.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF < KEPT_SHARE
 
@@ -128,6 +152,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", default=os.path.expanduser("~/corpora/rock-olmo-training/v6/stage2"))
     ap.add_argument("--out", default=os.path.expanduser("~/corpora/rock-olmo-training/v6/stage2l"))
+    ap.add_argument("--notation-mix", type=int, default=0, help="§23e: formula -> name rows per notation family per mix species")
     args = ap.parse_args()
     from package import load_tokenizer
 
@@ -143,6 +168,15 @@ def main() -> int:
     new_train, new_val = [], []
     for rec in trained:
         (new_val if rec.species in val_sp else new_train).extend(rows_for(rec, canon[rec.species], pool, val=rec.species in val_sp))
+    mix_species = []
+    if args.notation_mix:
+        src = fnn.load_sources()
+        if not src:
+            raise SystemExit(f"--notation-mix needs {fnn.SOURCES} (formula_notations.py build)")
+        for rec in trained:
+            if rec.species not in val_sp and fnn.in_mix(rec.species):
+                mix_species.append(rec.species)
+                new_train.extend(notation_rows(rec, src.get(rec.species), args.notation_mix))
     P = tok([r["prompt"] for r in new_train], add_special_tokens=False)["input_ids"]
     C = tok([r["completion"] for r in new_train], add_special_tokens=False)["input_ids"]
     tokens_by = collections.Counter()
@@ -165,13 +199,16 @@ def main() -> int:
             s[2] += 1
     kept_train = [r for r in kept if not r.get("val")]
     man = {
-        "arm": "v3b anneal (§22l)", "init": "v3_stage2b/final_fp32", "tiers": TIERS, "rows_per_species": ROWS, "kept_share": KEPT_SHARE,
+        "arm": "v3b anneal (§22l)" + (" + notation mix (§23e)" if args.notation_mix else ""), "init": "the budget arm's final_fp32", "tiers": TIERS, "rows_per_species": ROWS, "kept_share": KEPT_SHARE,
         "train_rows_new": len(new_train), "train_tokens_new": sum(tokens_by.values()), "val_rows_new": len(new_val),
         "kept_rows": {"train": len(kept_train), "val": len(kept) - len(kept_train)},
         "rows_by_kind_variant": dict(sorted(collections.Counter(f"{r['kind']} {r['variant']}" for r in new_train).items())),
         "train_tokens_by_kind_variant": dict(sorted(tokens_by.items())),
         "variation_by_tier": {t: {"canonical_top4_shown": round(s[0] / s[2], 3), "mean_severity": round(s[1] / s[2], 3)} for t, s in sorted(tier_stats.items())},
         "species_trained": len(trained) - len(val_sp),
+        "notation_mix": {"rows_per_family": args.notation_mix, "families": fnn.TRAINED, "species": len(mix_species),
+                         "rows_by_family": dict(sorted(collections.Counter(r["notation"] for r in new_train if r.get("notation")).items())),
+                         "tokens": sum(v for k, v in tokens_by.items() if "notation·" in k)} if args.notation_mix else None,
         "built_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
     }  # fmt: skip
     json.dump(man, open(os.path.join(args.out, "docs_manifest.json"), "w"), indent=1)

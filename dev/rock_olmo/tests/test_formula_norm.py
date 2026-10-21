@@ -78,3 +78,71 @@ def test_prose_pass_rewrites_formulas_and_leaves_math():
     out2 = normalize_text_formulas(ions)
     assert out2.count("Fe3+") == 3 and "Al3+" in out2, out2
     assert normalize_text_formulas("the Fe 3 O 4 phase") == "the Fe3O4 phase"
+
+
+def test_dumbbell_anions_unwrap_after_a_cation():
+    # PROCEDURE §23d: IMA brackets the persulfide, marcasite's IMA does not; textbooks write both FeS2
+    assert normalize_formula("Fe<sup>2+</sup>(S<sub>2</sub>)<sup>2-</sup>") == "FeS2"  # pyrite
+    assert normalize_formula("FeS<sub>2</sub>") == "FeS2"  # marcasite
+    assert normalize_formula("Fe<sup>3+</sup>(AsS)<sup>3-</sup>") == "FeAsS"  # arsenopyrite
+    assert normalize_formula("Fe(As2)") == "FeAs2"
+    assert normalize_formula("Co(SbS)") == "CoSbS"
+    assert normalize_formula("Cu(Se2)") == "CuSe2"
+    assert normalize_formula("Ca(C2)O4·H2O") == "CaC2O4·H2O"  # whewellite
+    # not after a cation, multiplied, or one of several groups: the brackets stay
+    assert normalize_formula("HgSb4S6(S2)") == "HgSb4S6(S2)"
+    assert normalize_formula("V(S2)2") == "V(S2)2"
+    assert normalize_formula("CoFe(AsS)2") == "CoFe(AsS)2"
+    assert normalize_formula("(Ni,Co,Cu)(Se2)") == "(Ni,Co,Cu)(Se2)"
+    assert normalize_formula("Ca2(SiO4)") == "Ca2SiO4"  # the oxyanion rule is unchanged
+
+
+def test_ima_formulas_normalise_from_the_html(tmp_path, monkeypatch):
+    # stripping the tags first left 'Fe3+2O3': a charge no parser can split from its subscript
+    import json as _json
+
+    import assemble
+
+    d = tmp_path / "mindat"
+    d.mkdir()
+    rows = [
+        {"name": "Hematite", "ima_formula": "Fe<sup>3+</sup><sub>2</sub>O<sub>3</sub>"},
+        {"name": "Almandine", "ima_formula": "Fe<sup>2+</sup><sub>3</sub>Al<sub>2</sub>(SiO<sub>4</sub>)<sub>3</sub>"},
+        {"name": "Pyrite", "ima_formula": "Fe<sup>2+</sup>(S<sub>2</sub>)<sup>2-</sup>"},
+        {"name": "Bavenite", "ima_formula": "Ca<sub>4</sub>Be<sub>2+x</sub>Al<sub>2-x</sub>Si<sub>9</sub>O<sub>26-x</sub>(OH)<sub>2+x</sub>"},
+    ]
+    (d / "minerals_ima.jsonl").write_text("\n".join(_json.dumps(r) for r in rows) + "\n")
+    monkeypatch.setattr(assemble, "REF_ROOT", str(tmp_path))
+    assert assemble.load_ima()["Hematite"] == "Fe3+2O3"  # the legacy key, kept for the holdout
+    f = assemble.ima_formulas()
+    assert f["Hematite"] == "Fe2O3"
+    assert f["Almandine"] == "Fe3Al2(SiO4)3"
+    assert f["Pyrite"] == "FeS2"
+    assert f["Bavenite"] == "Ca4Be2+xAl2-xSi9O26-x(OH)2+x"
+
+
+def test_prose_drops_oxidation_states_inside_formulas_and_keeps_ion_charges():
+    t = "andradite Ca₃Fe³⁺₂(SiO₄)₃; hematite Fe<sup>3+</sup><sub>2</sub>O<sub>3</sub>; Fe^{3+}_{2}O_{3}"
+    out = normalize_text_formulas(t)
+    assert "Ca3Fe2(SiO4)3" in out and out.count("Fe2O3") == 2, out
+    ions = normalize_text_formulas("Fe³⁺ and SO₄²⁻; the Fe<sup>3+</sup>/Fe<sup>2+</sup> ratio; Mg<sub>2-3</sub>")
+    assert "Fe3+ and SO42-" in ions and "Fe3+/Fe2+" in ions and "Mg2-3" in ions, ions
+
+
+def test_prose_repairs_flattened_ima_strings_and_hydrate_points(monkeypatch):
+    import formula_norm as fn
+
+    monkeypatch.setattr(fn, "_FLAT", {"Fe3+2O3": "Fe2O3", "Cu2+2Pb2+2Fe3+2Si5O17·6H2O": "Cu2Pb2Fe2Si5O17·6H2O",
+                                      "(NH4,K)9Fe2+4(SO4)5Cl8": "(NH4,K)9Fe4(SO4)5Cl8"})
+    out = normalize_text_formulas(
+        "Hematite (Fe3+2O3). Formula of Creaseyite — Cu2+2Pb2+2Fe3+2Si5O17.6H2O. X is (NH4,K)9Fe2+4(SO4)5Cl8."
+    )
+    assert "(Fe2O3)." in out and "Cu2Pb2Fe2Si5O17·6H2O." in out and "(NH4,K)9Fe4(SO4)5Cl8." in out, out
+    assert normalize_text_formulas("gypsum CaSO4.2H2O and 0.5H2O") == "gypsum CaSO4·2H2O and 0.5H2O"
+    # never a guess: an unknown ASCII string with a glued sign stays as written
+    assert normalize_text_formulas("Sb3+2S2-6 and Mg4.5-2.5") == "Sb3+2S2-6 and Mg4.5-2.5"
+
+
+def test_prose_unwraps_a_one_cation_dumbbell():
+    assert normalize_text_formulas("pyrite, Fe(S2), and Co(AsS)") == "pyrite, FeS2, and CoAsS"
+    assert normalize_text_formulas("HgSb4S6(S2) and V(S2)2") == "HgSb4S6(S2) and V(S2)2"

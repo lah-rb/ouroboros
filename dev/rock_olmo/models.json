@@ -374,8 +374,10 @@
       "parent": "p23-c7-xml2-s1",
       "path": "~/models/rock-olmo/p23c-c7-xml2-s2/final",
       "run_dir": "~/models/rock-olmo/p23c-c7-xml2-s2",
-      "result": "running: §23c budget arm on c7 (init /home/lah-rb/models/rock-olmo/p23-c7-xml2-s1/final_fp32)",
-      "fp32": "~/models/rock-olmo/p23c-c7-xml2-s2/final_fp32"
+      "result": "§23c budget arm on c7: 1,260 steps; xml_fim val 0.45 -> 0.74 mid-arm (v3's pattern); the anneal's init",
+      "fp32": "~/models/rock-olmo/p23c-c7-xml2-s2/final_fp32",
+      "tokens": 41287680,
+      "steps": 1260
     },
     {
       "name": "p23c-c7-xml2-s2a",
@@ -383,8 +385,10 @@
       "parent": "p23c-c7-xml2-s2",
       "path": "~/models/rock-olmo/p23c-c7-xml2-s2a/final",
       "run_dir": "~/models/rock-olmo/p23c-c7-xml2-s2a",
-      "result": "running: §23c anneal on c7",
-      "fp32": "~/models/rock-olmo/p23c-c7-xml2-s2a/final_fp32"
+      "result": "§23c anneal: T-60 bands->name 59/60 (scorer-corrected), name->formula 40/60, name->bands 51/60; replay +0.048 over s1 (half v3l's); recall formula 0.775; the 2026-10-20 demo model",
+      "fp32": "~/models/rock-olmo/p23c-c7-xml2-s2a/final_fp32",
+      "tokens": 20217856,
+      "steps": 617
     }
   ],
   "groups": [
