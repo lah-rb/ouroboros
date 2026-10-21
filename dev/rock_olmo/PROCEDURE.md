@@ -4164,3 +4164,18 @@ Recall does not back the reference-loss gain. On this recipe the second epoch is
 - It does not teach a 1B model the notation conventions well enough to transfer to species it never saw in them. Robustness on untrained species stays the job of input normalization (`normalize_formula`) in front of the model.
 - **The operator's question answered.** "Can OLMo pick up some robustness with a small section of training": yes, per species; no, as a general skill at this size and share.
 - **The larger lever was the normalization itself (§23d).** It turned pyrite and hematite into hits and added +8 / +3 species on forward recall.
+
+**Bands vs bands + LIBS cue set (operator's question, 2026-10-21).** All 1,666 trained species with four bands and four lines, greedy, `precompute.py --cue-model`. The cue prompts carry no formula, so the respelling cannot bias them.
+
+| model | bands HIT | bands + lines HIT | rescued by the lines | hurt by the lines | net | both miss |
+|---|---|---|---|---|---|---|
+| p23c s2a (rerun today) | 1,631 | 1,615 | 7 | 23 | −16 | 28 |
+| p23d s2a | 1,626 | 1,611 | 11 | 26 | −15 | 29 |
+| p23e s2a | 1,623 | 1,605 | 11 | 29 | −18 | 32 |
+
+- **p23d did not move.** Every count is within a few species of p23c's, and the lines still cost about 15 net in all three models.
+- **WHICH species the lines rescue or hurt belongs to the training run, not the species.**
+  - **Same model, two harness runs.** p23c against its stored 10-20 demo rows agrees almost exactly: 6 of 6 rescues and 23 of 23 hurts shared, with bf16 batching flipping about 2.
+  - **Across training runs.** p23c and p23d share **0 of 7 / 11 rescues, 1 of 23 / 26 hurts, and 7 of 35 / 40 bands-alone misses**.
+  - **p23d and p23e** (same budget endpoint, different anneal) share 22 of ~40 bands misses and 6 hurts. Most misses are set in the budget arm, and the anneal reshuffles the rest.
+- **The stable property is the count.** §23c's named rescues (Wairakite, Kalsilite, …) were that run's borderline species, not a durable composition skill.
