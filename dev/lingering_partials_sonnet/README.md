@@ -69,3 +69,42 @@ Each fix was tested with the root suite passing.
 - One Hungarian thesis whose curator doc is untranslated ("ábra").
 
 **No-data resolution in production.** The local lanes have the same blind spots, because `{}` fails the gate as "not a JSON object". Giving production the no-data resolution is the operator's call.
+
+## Follow-up (2026-10-21, operator rulings)
+
+### Rulings
+
+- **Either/or values: flag, don't fail** (8fa5f612, 6d774ec3).
+  - `grounding_check` lists them under `ambiguous` and the pack carries `pack_quality.ambiguous_values`.
+  - `resolve_ambiguous_values` grades them. It runs as the repack lane's third duty (`OUROBOROS_AMBIGUITY_REVIEW`, default the mission's own server), or through `dev/review_ambiguity.py --engine claude|routed`.
+- **No-data windows are legitimate.**
+  - The pack prompt offers `{"_no_data": reason}`.
+  - `_no_data_veto` refuses the claim on a window whose tables print 10 or more decimals.
+  - `bibliography_windows` resolves windows lying inside a reference span.
+- **Rarer forms ground:**
+  - D-notation (`5.0361D-03`);
+  - comma or spaced E-notation (`6,22E+07`, `7.50E + 07`);
+  - LaTeX `{,}`;
+  - table cells split at the comma;
+  - a comma decimal alone in a table cell or beside a ±.
+  - Rejected: counting leading-zero commas as convention evidence. It flipped 311 of 8,000 documents.
+
+### Results
+
+**Re-booking the 24 failed windows under the new gate** (`book-missed --keys … --rounds-cap 4`):
+
+- 20 repaired.
+- 1,103 flags opened across 14 papers. Claude graded them in about 15 turns: every paper reads as decimal-comma, and 1 value changed (0,478 → 0.478).
+
+**Full repack of the 18 stale papers and the Hungarian thesis**
+
+- The Hungarian thesis was translated first, by qwen3-next on the Mac in 12 minutes (`dev/translate_routed.py`).
+- `repack_via_agents prepare-full` / `book-full` in `~/tmp/repack_stale_agents`, through the production `_pack_only_raw` + `action_curate_book_result`: 36 jobs, 87 windows.
+- All 19 papers are now fully packed.
+  - One window first failed on registry drift during the batch (`heat_treatment_time_h` "2-4" → [2, 4]). It was then repaired.
+- 159 new flags were graded, and none remain open corpus-wide.
+
+**Pass totals:**
+
+- Windows: 208 repaired, 29 no data, 8 reference lists, 2 passed under other labels, and 4 still failing on genuinely ungrounded values.
+- Papers: 135 of the 139 are fully packed.
