@@ -516,6 +516,15 @@
       "fp32": "~/models/rock-olmo/p24b-c6-fin1-s0a/final_fp32",
       "tokens": 11370496,
       "steps": 347
+    },
+    {
+      "name": "p24c-c6-xml6-s0",
+      "date": "2026-10-22",
+      "parent": "olmo-s2i3-17000",
+      "path": "~/models/rock-olmo/p24c-c6-xml6-s0/final",
+      "run_dir": "~/models/rock-olmo/p24c-c6-xml6-s0",
+      "result": "running: §24c stage 0 from olmo-s2i3-17000 at 2.138e-5 with OLMo's moments (hot)",
+      "fp32": "~/models/rock-olmo/p24c-c6-xml6-s0/final_fp32"
     }
   ],
   "groups": [

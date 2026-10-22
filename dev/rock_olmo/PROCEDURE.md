@@ -4566,7 +4566,7 @@ Decoding: greedy (repetition penalty 1.1), then the long-form four sampled (T 0.
 |---|---|
 | init | `olmo-s2i3-17000` (HF fp32) + its moments at Adam step 17000 |
 | data | `packed_L` unchanged (Dolmino pes2o / wiki / dclm, fill rate 0.9; `v6/stage0_retry` links it and adds `val-replay`). Under FSDP the block order differs from s0's single-process one; the pack is the same. |
-| schedule | `--stage 0`, constant **2.138e-5**, warmup 0, accum 8 (32k tokens/step), eval every 250, save every 500 (limit 10, so no rotation), `--stop-at-step 1500` |
+| schedule | `--stage 0`, constant **2.13757e-5** (the rate in optim.pt's own param groups), warmup 0, accum 8 (32k tokens/step), eval every 250, save every 500 (limit 10, so no rotation), `--stop-at-step 1500` |
 | hot | `p24c-c6-xml6-s0`; endpoint E = 1,500, or the last step the continuation rule allows (≤ 3,000) |
 | decay sibling | `p24c-c6-xml6-s0a`: resumes `checkpoint-E` (hard-linked into its own dir) with `--decay-tail 348 --stop-at-step E+348` |
 | readouts | check-ins at every 500 steps and on the decay endpoint; the GPU bench on both endpoints, against s0a, raw 17000 and `main` |

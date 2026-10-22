@@ -99,10 +99,14 @@ def main() -> int:
     optim = torch.load(os.path.join(a.olmo, "optim.pt"), map_location="cpu", weights_only=True)
     state = optim["state"]
     groups = optim.get("param_groups") or []
-    # FSDP full optim state dicts key the state by FQN; older ones by index into the groups' param lists
+    # FSDP full optim state dicts key the state by FQN. OLMo's unsharded optim.pt keys it by INDEX, and each
+    # param group carries `param_names` aligned with its `params` index list
     if all(isinstance(k, int) for k in state):
-        order = [n for g in groups for n in g["params"]]
-        state = {order[k]: v for k, v in state.items()}
+        index_name = {i: n for g in groups for i, n in zip(g["params"], g["param_names"])}
+        missing = sorted(set(state) - set(index_name))
+        if missing:
+            raise SystemExit(f"optim.pt state indices with no param_name: {missing[:5]}")
+        state = {index_name[k]: v for k, v in state.items()}
     out, steps = {}, set()
     for n, st in state.items():
         n = n.replace("_fsdp_wrapped_module.", "")
@@ -120,7 +124,8 @@ def main() -> int:
     step = steps.pop()
     save_file(out, a.out)
     meta = {"step": step, "source": os.path.abspath(a.olmo), "hf": os.path.abspath(a.hf), "tensors": len(hf),
-            "param_groups": [{k: v for k, v in g.items() if k != "params"} for g in groups]}
+            "param_groups": [{k: v for k, v in g.items() if k not in ("params", "param_names")} | {"n_params": len(g["params"])}
+                             for g in groups]}
     json.dump(meta, open(a.out + ".json", "w"), indent=1, default=str)
     print(f"moments for {len(hf)} tensors at Adam step {step:g} -> {a.out}")
     return 0
