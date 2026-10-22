@@ -131,14 +131,51 @@ def formula_facts(ima: dict[str, str], exclude: set[str]) -> Iterator[Fact]:
             )
 
 
+#: Spectra published under two minerals with byte-identical data (2026-10-21; RRUFF R120021/R120031 and
+#: R060839/R060837, confirmed on the live pages by the operator, who agreed the owners). A ruled species
+#: loses every Raman spectrum identical to one of its owner's; its genuine other samples stay. Every
+#: cross-species duplicate reaching the facts is flagged (build_facts writes DUPLICATES_REPORT) whether or not
+#: it is ruled. Advisors are being asked how to report them upstream
+#: (literature/rruff_duplicate_spectra_advisor_email.md).
+DUPLICATE_SPECTRUM_RULINGS = {"Gelosaite": "Diadochite", "Tundrite-(Ce)": "Margarite"}
+DUPLICATES_REPORT = os.path.expanduser("~/corpora/rock-olmo-training/duplicate_spectra.json")
+
+
+def filter_duplicate_spectra(
+    facts: list[Fact], rulings: dict[str, str] = DUPLICATE_SPECTRUM_RULINGS
+) -> tuple[list[Fact], list[dict]]:
+    """(kept, flagged): identical band lists (positions AND intensities) under more than one species are
+    flagged; a ruled species' copy of its owner's spectrum is dropped."""
+    by: dict[tuple, list[Fact]] = collections.defaultdict(list)
+    for f in facts:
+        by[(tuple(f.payload["bands_cm1"]), tuple(f.payload["rel"]))].append(f)
+    drop: set[int] = set()
+    flagged = []
+    for fs in by.values():
+        sps = {f.species for f in fs}
+        if len(sps) < 2:
+            continue
+        dropped = [f for f in fs if rulings.get(f.species) in sps]
+        drop.update(id(f) for f in dropped)
+        flagged.append({
+            "species": sorted(sps),
+            "samples": sorted(f"{f.species}: {f.provenance.get('sample_id', '')} ({f.provenance.get('laser_nm', '')} nm)" for f in fs),
+            "dropped": sorted(f.fact_id for f in dropped),
+            "ruled_owner": sorted({rulings[f.species] for f in dropped}),
+        })  # fmt: skip
+    return [f for f in facts if id(f) not in drop], flagged
+
+
 def raman_facts(
     ima: dict[str, str],
     exclude: set[str],
     rruff_archive: str = "excellent_unoriented.zip",
+    flags: list | None = None,
 ) -> Iterator[Fact]:
     """Measurement-keyed Raman facts from every processed RRUFF spectrum and
-    every ROD record; species-canonical facts via the richest-record rule."""
-    richest: dict[str, tuple[int, Fact]] = {}
+    every ROD record; species-canonical facts via the richest-record rule,
+    chosen AFTER filter_duplicate_spectra (its flags appended to `flags`)."""
+    measured: list[Fact] = []
     for rec in iter_rruff(rruff_archive):
         sp = rec["species"].strip()
         if not sp or sp in exclude:
@@ -170,9 +207,7 @@ def raman_facts(
             "RRUFF",
             canonical=False,
         )
-        yield f
-        if sp not in richest or len(bands) > richest[sp][0]:
-            richest[sp] = (len(bands), f)
+        measured.append(f)
     for rec in iter_rod():
         sp = rec["species"].strip()
         if not sp or sp in exclude:
@@ -187,7 +222,7 @@ def raman_facts(
             "sample_id": f"ROD {rec['rod_id']}",
             "laser_nm": rec.get("laser_nm", ""),
         }
-        yield Fact(
+        measured.append(Fact(
             f"raman:ROD:{rec['rod_id']}",
             "raman_bands",
             sp,
@@ -203,7 +238,17 @@ def raman_facts(
             prov,
             "ROD",
             canonical=False,
-        )
+        ))
+    measured, flagged = filter_duplicate_spectra(measured)
+    if flags is not None:
+        flags.extend(flagged)
+    richest: dict[str, tuple[int, Fact]] = {}
+    for f in measured:
+        yield f
+        if f.source == "RRUFF":
+            n = len(f.payload["bands_cm1"])
+            if f.species not in richest or n > richest[f.species][0]:
+                richest[f.species] = (n, f)
     for sp, (_, f) in sorted(richest.items()):
         yield Fact(
             f"raman:canonical:{sp}",
@@ -689,9 +734,17 @@ def build_facts(
     cifs = load_cif_features()
 
     facts: list[Fact] = list(formula_facts(ima, exclude))
-    spectral = list(raman_facts(ima, exclude, rruff_archive)) + list(
+    dup_flags: list[dict] = []
+    spectral = list(raman_facts(ima, exclude, rruff_archive, flags=dup_flags)) + list(
         ir_facts(ima, exclude)
     )
+    if dup_flags:
+        try:
+            json.dump({"groups": dup_flags, "rulings": DUPLICATE_SPECTRUM_RULINGS}, open(DUPLICATES_REPORT, "w"), indent=1, ensure_ascii=False)
+        except OSError:
+            pass
+        print(f"[facts] {len(dup_flags)} spectra published under more than one species "
+              f"({sum(len(g['dropped']) for g in dup_flags)} ruled copies dropped) -> {DUPLICATES_REPORT}", flush=True)
     facts += spectral
     mods = _canonical_modalities(spectral)
     facts += list(cross_modal_facts(mods, ima))

@@ -146,6 +146,51 @@ def run(args) -> int:
     return 0
 
 
+def chain_t60(args) -> int:
+    """Lines -> elements -> name -> formula on the demo's T-60 species, every step fed the model's own
+    previous answer. Step 2 two ways: `bands` = bands + elements -> name (the trained route), `elements`
+    = elements alone -> name (never trained; 1,085 element sets for 1,685 species, so ill-posed)."""
+    import probe_chains as pc
+    sys.path.insert(0, os.path.join(HERE, "candle_demo"))
+    from demo_scoring import composition
+
+    trained, _, _ = load(args.records)
+    by = {r.species: r for r in trained}
+    t60 = list(dict.fromkeys(p["species"] for p in json.load(open(args.t60))["probes"]))
+    recs = [by[s] for s in t60]
+    s1 = pc.generate(args.model, [_prompt(cx.stripped_record(r, {"lines"}, "elements", digits=True, libs_peaks=exact_peaks(r),
+                                                             libs_temperature=cx.LIBS_T)) for r in recs], args.device, 48)
+    els = [" ".join(sorted(element_set(g))) for g in s1]
+    rows = []
+    for variant in ("bands", "elements"):
+        prompts = []
+        for r, e in zip(recs, els):
+            known = {"bands", "elements"} if variant == "bands" else {"elements"}
+            text = cx.stripped_record(r, known, "name", raman_resolution=1, digits=True)
+            prompts.append(_prompt(text.replace(f'elements="{cx.record_elements(r)}"', f'elements="{cx._esc(e)}"')))
+        names = [pc.extract(g, "xml", "name") for g in pc.generate(args.model, prompts, args.device, 24)]
+        f_prompts = [_prompt(cx.stripped_record(cx.XmlRecord(**{**r.__dict__, "species": n}), {"name"}, "formula"))
+                     for r, n in zip(recs, names)]
+        forms = [pc.extract(g, "xml", "formula") for g in pc.generate(args.model, f_prompts, args.device, 24)]
+        for r, e, n, f in zip(recs, els, names, forms):
+            ca, cb = composition(f), composition(r.formula)
+            comp_ok = bool(ca) and bool(cb) and set(ca) == set(cb) and all(abs(ca[k] - cb[k]) < 1e-6 for k in ca)
+            rows.append({"variant": variant, "species": r.species, "gold_elements": cx.record_elements(r), "elements": e,
+                         "elements_ok": e == cx.record_elements(r), "name": n,
+                         "name_status": pc.score("name", n, {"name": r.species}), "formula": f, "gold_formula": r.formula,
+                         "formula_ok": comp_ok})  # fmt: skip
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    with open(args.out, "w", encoding="utf-8") as fh:
+        for r in rows:
+            fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+    for variant in ("bands", "elements"):
+        rs = [r for r in rows if r["variant"] == variant]
+        print(f"{variant:<9} elements {sum(r['elements_ok'] for r in rs)}/60  name HIT {sum(r['name_status'] == 'HIT' for r in rs)}/60  "
+              f"formula (composition) {sum(r['formula_ok'] for r in rs)}/60  end-to-end (name HIT and formula) "
+              f"{sum(r['name_status'] == 'HIT' and r['formula_ok'] for r in rs)}/60")
+    return 0
+
+
 def report(paths: list[str]) -> str:
     rows = [json.loads(line) for p in paths for line in open(p)]
     models = list(dict.fromkeys(r["model"] for r in rows))
@@ -196,7 +241,11 @@ def main() -> int:
     ap.add_argument("--n", type=int, default=300)
     ap.add_argument("--out")
     ap.add_argument("--report", nargs="*")
+    ap.add_argument("--chain-t60", action="store_true", help="lines -> elements -> name -> formula on the T-60 species")
+    ap.add_argument("--t60", default=os.path.join(HERE, "bench", "notation", "validation_respelled.json"))
     args = ap.parse_args()
+    if args.chain_t60:
+        return chain_t60(args)
     if args.report:
         print(report(args.report))
         return 0

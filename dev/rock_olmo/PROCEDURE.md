@@ -4328,3 +4328,50 @@ positions jittered ±U(0.02, 0.10) nm as §22i, wavelengths digit by digit):
 1. Element-balanced step-1 exposure for the rare elements.
 2. Relative abundance through Saha–Boltzmann: the operator's deferred follow-up, now with a working element-set baseline to extend.
 3. The longer arm's forgetting. A budget arm sized by row count rather than share-scaled prose would separate the length from the LIBS content.
+
+**Follow-up (2026-10-21 evening): the misses, the chain on T-60, and duplicate spectra.**
+
+- **The consistent bands → name misses.** Across p23c / p23d / p23e / p23f on the cue set, five species miss in all four, with the same answer each time:
+  - **Gelosaite → Diadochite and Tundrite-(Ce) → Margarite.** RRUFF publishes **byte-identical spectra** under both names: R120021 / R120031 at 532 and 780 nm, and R060839 / R060837. All ~2,300 data rows match; the headers differ. The operator confirmed both on the live RRUFF pages.
+  - **Apjohnite → Halotrichite, Dolerophanite → Moorhouseite, Ferronordite-(Ce) → Nordite.** Near-twins within 1-8 cm⁻¹.
+  - p23f's 8 bands-alone misses are exactly the 8 species its chained route rescues: the elements separate the twins.
+- **The bands + elements misses.**
+  - **With true elements: 3,** all bands HITs that the elements turned. Kozoite-(Nd) → Gysinite-(Nd), Tetradymite → Tyrrellite, Zabuyelite → Lithiophosphate. The elements were ignored where the bands sit near another species, or the rare Li cue overrode the bands.
+  - **Chained adds two step-1 misreads:** Thorianite (Th, listed intensities, read as Ti) and Keiviite-(Yb) (Yb read as Sn).
+- **Chain T-60** (`probe_libs.py --chain-t60`, `bench/libs/chain_t60_p23f.jsonl`; every step fed the previous answer).
+
+| chain | elements | name | formula (composition) | end-to-end |
+|---|---|---|---|---|
+| lines → elements → bands + elements → name → formula | 59/60 | **60/60** | 50/60 | **50/60** |
+| lines → elements → name (elements only, never trained) → formula | 59/60 | 11/60 | 10/60 | 10/60 |
+
+  - Of the 10 formula misses on the trained route:
+    - Paulingite-K was answered exactly; the composition scorer cannot parse comma sites.
+    - Coconinoite and Fersmanite were cut off by the probe's 24-token answer.
+    - So 7 are genuine name → formula misses.
+  - The one element miss: Seeligerite's I read as Sb, still named correctly from its bands.
+  - Elements alone are ill-posed for naming (1,085 sets over 1,685 species), as expected.
+- **Operator ruling (2026-10-21): flag, then filter the wrong half.** "I see no reason to believe the provided data is for Gelosaite or Tundrite."
+  - `facts.filter_duplicate_spectra` flags every identical band list that reaches the facts under more than one species. `build_facts` writes `~/corpora/rock-olmo-training/duplicate_spectra.json`.
+  - `DUPLICATE_SPECTRUM_RULINGS` drops a ruled species' copies of its owner's spectrum. The two RRUFF Gelosaite copies, the two ROD Gelosaite copies and Tundrite-(Ce)'s R060837 go.
+  - Gelosaite leaves the Raman facts entirely. Tundrite-(Ce)'s canonical spectrum moves to its genuine sample R130563.
+  - **The flag found more: 80 groups.**
+    - RRUFF's two pairs, plus **76 ROD spectra that copy a RRUFF spectrum under a different, usually related, name.** Examples: Hedenbergite ← Aegirine, Dolomite ← Ankerite, Erythrite ← Annabergite, Manganaxinite ← Axinite-(Fe), Paralstonite ← Alstonite, Fluornatromicrolite ← Fluorcalciomicrolite.
+    - Two more pairs inside ROD.
+    - Flagged only, with no ruling: these are measurement facts that feed the stage-1 reference prose, not the canonical records.
+  - A RRUFF-wide raw scan (14,007 processed Raman spectra) found 8 cross-species groups. Six are in archives the facts layer does not read.
+  - The advisors are asked how to report and document them: `literature/rruff_duplicate_spectra_advisor_email.md`.
+- **The operator's next lever (to be discussed fresh): abundance scores as training targets.** The remaining misses look like the ones repetition fixed today, and abundance targets would bring that repetition. Not started.
+
+### 23b. Launched (2026-10-21 23:03): the three arms, tooling as pre-registered
+
+- **`pool_order.py --from-step 0 --fim-per-step 1.23 --out-dir`.** It builds one override for all three arms: FIM 20.5 % of replay at share 0.40, against 15.6 % on the plain walk. The target holds for 9,204 steps; the first 1,000 steps measure 0.205.
+- **`train_full.py --pool-order FILE`.** It installs the override into a fresh run dir. A leftover found there is still refused, and a resume reads its own.
+- **`--stop-at-step 1000`.** It stops after that step's eval and save.
+- **Warmup.** `--warmup-frac 0.04537` reproduces p23's 418 warmup steps. At share 0.40 the nominal schedule is 9,216 steps, and the default 5 % would give 460.
+- **The run.** A smoke stopped at step 10 (22:42). Then `p23b-c7-xml3-s1` (2e-5), `-xml4-` (3e-5) and `-xml5-` (4e-5), in that order. Each arm checks that its log shows the override from cursor 0 and the stop at 1,000.
+- **The first launch of arm 1 died at startup (22:42).**
+  - **The cause:** the override install raced the leftover check. Rank 1 read the meta while rank 0 was writing it.
+  - **The fix:** every rank checks, then a barrier, then rank 0 installs, then a barrier. The partial files were moved to `p23b-c7-xml3-s1/_failed_start_20261021_2242/`.
+  - **The relaunch:** `~/tmp/stage1_p23b_arms_v2.sh`, at 23:03. Arm 1's log confirms the override from cursor 0, share 0.40, warmup 418 and the observe guard.
+  - **ETA:** about 3.5-4 h per arm, so all three by mid-morning on 10-22.

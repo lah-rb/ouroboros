@@ -281,6 +281,21 @@ class OverrideLR(TrainerCallback):
         )
 
 
+class StopAtStep(TrainerCallback):
+    """End training after optimizer step N, with that step's eval and checkpoint (the Trainer runs its
+    save / evaluate for the step before it acts on should_training_stop)."""
+
+    def __init__(self, step: int):
+        self.step = int(step)
+
+    def on_step_end(self, args, state, control, **kw):
+        if state.global_step >= self.step:
+            control.should_save = True
+            control.should_evaluate = True
+            control.should_training_stop = True
+        return control
+
+
 class Telemetry(TrainerCallback):
     def __init__(self):
         self.t0 = time.monotonic()
@@ -482,6 +497,18 @@ def main() -> int:
         help="stop when over with every lever spent",
     )
     ap.add_argument(
+        "--pool-order",
+        default=None,
+        help="a FRESH run: install this pre-built replay walk override (pool_order.py --out-dir; the "
+        "replay_pool_order.json, its .npy beside it) into --out before the dataset is built (§23b)",
+    )
+    ap.add_argument(
+        "--stop-at-step",
+        type=int,
+        default=0,
+        help="stop after this optimizer step's eval and save (constant-LR arms of a fixed length, §23b)",
+    )
+    ap.add_argument(
         "--save-final-fp32",
         action="store_true",
         help="also save the fp32 endpoint as <out>/final_fp32 (the init for "
@@ -576,10 +603,26 @@ def main() -> int:
                                   max(args.replay_share, args.replay_max_share if args.replay_guard == "act" else 0.0))  # fmt: skip
         # an override of the pool walk (pool_order.py) belongs to a run's history: a resume reads it, a fresh
         # run into a dir that carries one is a mistake
-        pool_order = RC.load_pool_order(args.out, len(pool))
-        if pool_order is not None and not args.resume:
+        if args.pool_order and args.resume:
+            raise SystemExit("--pool-order is for a fresh run; a resume reads the run dir's own override")
+        # every rank checks for a leftover BEFORE rank 0 installs anything: a rank reading while another writes
+        # gets a torn file (2026-10-21)
+        leftover = os.path.exists(os.path.join(args.out, RC.POOL_ORDER_META))
+        if leftover and not args.resume:
             raise SystemExit(f"{args.out} carries {RC.POOL_ORDER_META} from an earlier run; a fresh run starts "
-                             f"from the plain walk -- move it aside")  # fmt: skip
+                             f"from the plain walk or --pool-order -- move it aside")  # fmt: skip
+        if args.pool_order:
+            if DISTRIBUTED:
+                torch.distributed.barrier()
+            if RANK == 0:
+                import shutil
+
+                src_dir = os.path.dirname(os.path.abspath(args.pool_order))
+                shutil.copyfile(args.pool_order, os.path.join(args.out, RC.POOL_ORDER_META))
+                shutil.copyfile(os.path.join(src_dir, RC.POOL_ORDER_FILE), os.path.join(args.out, RC.POOL_ORDER_FILE))
+            if DISTRIBUTED:
+                torch.distributed.barrier()
+        pool_order = RC.load_pool_order(args.out, len(pool))
         if pool_order is not None:
             meta = json.load(open(os.path.join(args.out, RC.POOL_ORDER_META)))
             log(f"  replay pool walk overridden from cursor {pool_order[0]:,} (step {meta.get('from_step')}): "
@@ -685,6 +728,8 @@ def main() -> int:
             f"epoch step {gcfg.epoch_jump_nats}, share {args.replay_share:.0%}..{gcfg.max_share:.0%}")  # fmt: skip
     if mixed is not None:
         cbs.append(RC.make_domain_stop(mixed))
+    if args.stop_at_step:
+        cbs.append(StopAtStep(args.stop_at_step))
     trainer = ParamGroupTrainer(
         model=model,
         args=targs,

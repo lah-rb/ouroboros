@@ -444,6 +444,15 @@
       "fp32": "~/models/rock-olmo/p23f-c7-xml2-s2a/final_fp32",
       "tokens": 35127296,
       "steps": 1072
+    },
+    {
+      "name": "p23b-c7-xml3-s1",
+      "date": "2026-10-21",
+      "parent": "p22a-c6-xml1-s0a",
+      "path": "~/models/rock-olmo/p23b-c7-xml3-s1/final",
+      "run_dir": "~/models/rock-olmo/p23b-c7-xml3-s1",
+      "result": "running: §23b stage-1 LR arm, constant 2e-5, 1,000 steps",
+      "fp32": "~/models/rock-olmo/p23b-c7-xml3-s1/final_fp32"
     }
   ],
   "groups": [

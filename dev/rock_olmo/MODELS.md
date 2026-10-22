@@ -68,6 +68,7 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 | `p23e-c7-xml2-s2a` |  | `p23d-c7-xml2-s2` | 2026-10-21 | 20.6M | §23e notation-mix anneal (1.7 %): mix-species variants +0.28 HIT, transfer +0.015 (taught strings, not conventions); pyrite HIT in all 4 spellings; T-60 59 / 49 / 53 |
 | `p23f-c7-xml2-s2` |  | `p23-c7-xml2-s1` | 2026-10-21 | 98.2M | §23f budget arm, full LIBS form + lines -> elements: 2,997 steps (2.3x p23d's); the anneal's init |
 | `p23f-c7-xml2-s2a` |  | `p23f-c7-xml2-s2` | 2026-10-21 | 35.1M | §23f anneal: lines -> elements 0.99 trained / 0.70 exact on unseen element sets; chained bands+elements net +4 (one-shot -13); bands -> name 1,658/1,666; T-60 59 / 51 / 58; replay +0.017 vs p23d |
+| `p23b-c7-xml3-s1` |  | `p22a-c6-xml1-s0a` | 2026-10-21 |  | running: §23b stage-1 LR arm, constant 2e-5, 1,000 steps |
 
 ## Lineage
 
@@ -101,6 +102,7 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
         - `p23f-c7-xml2-s2`
           - `p23f-c7-xml2-s2a`
       - `p23-c7-xml2-s1-e164`
+      - `p23b-c7-xml3-s1`
 - **base-sentinels**
   - `p22b-c6-xml1-s0`
 
