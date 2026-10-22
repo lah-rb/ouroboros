@@ -4255,3 +4255,76 @@ positions jittered ±U(0.02, 0.10) nm as §22i, wavelengths digit by digit):
 **Follow-up, deliberately deferred (operator, 2026-10-21): relative abundance.** Look into it after this result.
 - `nist_asd_full` holds the energy levels and ionisation energies a Saha–Boltzmann model needs: partition functions, ionisation balance and an assumed electron density.
 - With those, intensities compare across elements, and Fe:O, major against minor, enters the lines.
+
+### 23f. Result: lines → elements is learned and generalises; the chained route makes LIBS help for the first time (run 2026-10-21 09:38 – 21:10)
+
+- **Runs.**
+  - Budget arm `p23f-c7-xml2-s2`: 2,997 steps, 98.2 M tokens (93.1 M plus pad), 11.77 M tok/h.
+  - Anneal `p23f-c7-xml2-s2a`: 1,072 steps, 35.1 M tokens.
+  - No fault. Readouts in `bench/libs/` (`report.md`, `p23f.jsonl`, `t60_p23f*.jsonl`).
+
+**Step 1, lines → elements** (measured form; p23d scores 0 on every row, as it never trained the task):
+
+| group | n | exact set (exact draw / drawn T + jitter) | element precision / recall (exact) |
+|---|---|---|---|
+| trained (sampled) | 300 | 0.987 / 0.990 | 0.997 / 0.997 |
+| cue species | 1,666 | 0.984 / – | 0.997 / 0.997 |
+| val (held out of stage 2) | 19 | 0.842 / 0.842 | 0.956 / 0.956 |
+| untouched | 100 | 0.770 / 0.760 | 0.954 / 0.956 |
+| **untouched, element set never trained** | 77 | **0.701 / 0.688** | **0.943 / 0.945** |
+
+- **F1 MET on every clause.** The drawn temperature costs nothing (0.990 against 0.987), so the model reads the signatures, not one fixed string per element.
+- **Errors are single substitutions.** 39 of the 53 wrong held-out answers swap one element. Recall tracks how often an element appears in training:
+
+| element appears in … trained species | recall on held-out species |
+|---|---|
+| ≥ 100 | 0.98 |
+| 30–99 | 0.88 |
+| 10–29 | 0.70 |
+| La (8) | 0 of 2 |
+
+  - Exceptions: Ce (30 species) went 0 of 4 and N (46) went 0 of 2.
+  - The misses are rare elements read as other rare ones: Co → Sn, Hg → Ti, Y → K, Ce → Na/S, Zr → Si/Zn.
+  - The lever is element-balanced exposure, not a new form.
+
+**The identification routes** on the 1,666 cue species:
+
+| route | p23d | **p23f** | p23f against its bands alone: rescued / hurt (net) |
+|---|---|---|---|
+| bands | 1,625 | **1,658** | – |
+| bands + measured lines (one-shot) | 399 (unseen form) | 1,645 | 5 / 18 (−13) |
+| bands + true elements (the chain's ceiling) | 1,601 | **1,663** | 8 / 3 (+5) |
+| **chained** (bands + its own step-1 elements) | – | **1,662** | **8 / 4 (+4)** |
+
+- **F2 and F3 MET.** For the first time, adding LIBS helps on net.
+  - **The chained rescues are composition calls bands alone confused:** Apjohnite (Mn) for Halotrichite (Fe), Ferronordite-(Ce) for Nordite-(Ce), Dolerophanite for Moorhouseite, Erdite, Gelosaite, Iquiqueite, Kainosite-(Y), Tundrite-(Ce).
+  - **Two of the four hurts come from a wrong step 1:** Thorianite's listed-intensity Th read as "O Ti" → Rutile, and Keiviite-(Yb).
+  - **The chain tolerates step-1 errors:** of the 27 cue species given wrong elements, 25 were still named correctly.
+  - §23d showed that WHICH species flip belongs to the training run; the net is the readout.
+- **F4 MISSED.** The one-shot route still nets −13, about the old four-line form's −15. Raw lines in the identification row stay a distraction; the chain is the route that works.
+- **F5.**
+  - **Bands alone, MISSED as a gain:** 1,658 against 1,625, outside ±10. bands + elements → name (16 + 4 rows per species) is extra bands-keyed name exposure, and §22j found exposure to be the binding limit.
+  - **T-60 MET, and better than p23d on every forward pair.** Same judges as §23d:
+
+| T-60 | p23d s2a | **p23f s2a** | v3l |
+|---|---|---|---|
+| bands → name | 59 | 59 | 59 |
+| name → formula (composition; exact) | 47 (48) | **51 (52)** | 46 |
+| name → bands (`build_probes.judge`; demo strict) | 54 (44) | **58 (54)** | 58 |
+
+  - **val-replay MISSED by 0.007:** 2.2553 against 2.238 (+0.017; over the base +6.5 % against p23d's +5.7 % and v3l's +11.0 %). Also fim +0.024 and paper +0.005.
+  - **Reference prose is better:** old-spelling frames 0.562 against 0.616, respelled 0.518 against 0.582.
+  - The cost tracks the 2.3× longer budget arm at lr 2e-5, not the LIBS rows as such.
+- **Watch cases all HIT under all four routes,** including chained.
+  - Hematite and magnetite both get `Fe O` from step 1 and are still separated by their bands.
+  - Calcite/aragonite (`C Ca O`), pyrite/marcasite (`Fe S`) and anatase/rutile (`O Ti`) likewise.
+
+**Reading.**
+- The full LIBS form and the step-bounded chain work. A 1B model learns 62 element signatures well enough to name the element sets of minerals it never saw (0.70 exact, 0.94 per element).
+- Fed back as a composition cue, LIBS turns from a net cost into a net gain.
+- p23f is the strongest stage-2 model on every readout here except forgetting, which is slightly worse.
+
+**Open next.**
+1. Element-balanced step-1 exposure for the rare elements.
+2. Relative abundance through Saha–Boltzmann: the operator's deferred follow-up, now with a working element-set baseline to extend.
+3. The longer arm's forgetting. A budget arm sized by row count rather than share-scaled prose would separate the length from the LIBS content.

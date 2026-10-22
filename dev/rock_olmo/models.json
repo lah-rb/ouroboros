@@ -422,6 +422,28 @@
       "fp32": "~/models/rock-olmo/p23e-c7-xml2-s2a/final_fp32",
       "tokens": 20611072,
       "steps": 629
+    },
+    {
+      "name": "p23f-c7-xml2-s2",
+      "date": "2026-10-21",
+      "parent": "p23-c7-xml2-s1",
+      "path": "~/models/rock-olmo/p23f-c7-xml2-s2/final",
+      "run_dir": "~/models/rock-olmo/p23f-c7-xml2-s2",
+      "result": "§23f budget arm, full LIBS form + lines -> elements: 2,997 steps (2.3x p23d's); the anneal's init",
+      "fp32": "~/models/rock-olmo/p23f-c7-xml2-s2/final_fp32",
+      "tokens": 98205696,
+      "steps": 2997
+    },
+    {
+      "name": "p23f-c7-xml2-s2a",
+      "date": "2026-10-21",
+      "parent": "p23f-c7-xml2-s2",
+      "path": "~/models/rock-olmo/p23f-c7-xml2-s2a/final",
+      "run_dir": "~/models/rock-olmo/p23f-c7-xml2-s2a",
+      "result": "§23f anneal: lines -> elements 0.99 trained / 0.70 exact on unseen element sets; chained bands+elements net +4 (one-shot -13); bands -> name 1,658/1,666; T-60 59 / 51 / 58; replay +0.017 vs p23d",
+      "fp32": "~/models/rock-olmo/p23f-c7-xml2-s2a/final_fp32",
+      "tokens": 35127296,
+      "steps": 1072
     }
   ],
   "groups": [
