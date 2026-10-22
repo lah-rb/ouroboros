@@ -63,7 +63,7 @@
     },
     "olmo-s2i3-17000": {
       "path": "~/models/OLMo-2-0425-1B-s2i3-step17000",
-      "note": "OLMo-2-0425-1B revision stage2-ingredient3-step17000-tokens36B: mid-anneal, LR ~2e-5 (operator's estimate)"
+      "note": "OLMo-2-0425-1B revision stage2-ingredient3-step17000-tokens36B: mid-anneal, LR ~2e-5 (operator's estimate) -- GPU bench: GENERAL 66.6 / MMLU 41.0 (best on file), wikitext 11.59 (§24)"
     },
     "olmo-s2i3-23852": {
       "path": "~/models/OLMo-2-0425-1B-s2i3-step23852",
@@ -494,6 +494,28 @@
       "fp32": "~/models/rock-olmo/p23b-c7-xml5-s1/final_fp32",
       "tokens": 65536000,
       "steps": 1000
+    },
+    {
+      "name": "p24a-c6-fin1-s0a",
+      "date": "2026-10-22",
+      "parent": "olmo-s2i3-14000",
+      "path": "~/models/rock-olmo/p24a-c6-fin1-s0a/final",
+      "run_dir": "~/models/rock-olmo/p24a-c6-fin1-s0a",
+      "result": "§24 plain-Dolmino finish from olmo-s2i3-14000 (3e-5 -> 0, 347 steps): WORSE than its start -- wikitext 11.72 -> 12.06, MMLU 40.1 -> 39.1, GENERAL 65.8 -> 65.4",
+      "fp32": "~/models/rock-olmo/p24a-c6-fin1-s0a/final_fp32",
+      "tokens": 11370496,
+      "steps": 347
+    },
+    {
+      "name": "p24b-c6-fin1-s0a",
+      "date": "2026-10-22",
+      "parent": "olmo-s2i3-17000",
+      "path": "~/models/rock-olmo/p24b-c6-fin1-s0a/final",
+      "run_dir": "~/models/rock-olmo/p24b-c6-fin1-s0a",
+      "result": "§24 plain-Dolmino finish from olmo-s2i3-17000 (2e-5 -> 0, 347 steps): worse than its start -- wikitext 11.59 -> 11.81, MMLU 41.0 -> 39.6, GENERAL 66.6 -> 66.1",
+      "fp32": "~/models/rock-olmo/p24b-c6-fin1-s0a/final_fp32",
+      "tokens": 11370496,
+      "steps": 347
     }
   ],
   "groups": [

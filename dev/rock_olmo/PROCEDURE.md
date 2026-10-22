@@ -4462,3 +4462,40 @@ The three arms ran 1,000 steps each (65.5 M tokens, 15.2 M tok/h, ~4 h 19 min ea
   - B1, B2 and B4 are read against step 23852. B1 and B2 are also reported against `main`, labelled across runs.
   - B3 compares the two costs, each against its own run's end: `p24a` / `p24b` against step 23852 (the finish cost) and s0a against `main` (the re-warm cost).
   - Added to the bench and the val evals: `olmo-s2i3-23852` and `olmo-stage1-end`, the published pre-anneal endpoint and the start of ingredient 3.
+
+### 24. Result: a short finish costs, it never recovers; raw step 17000 is the strongest base on file (run 2026-10-22 13:21 – 15:44)
+
+- **Runs.** `p24a-c6-fin1-s0a` (step 14000, 3e-5 → 0) and `p24b-c6-fin1-s0a` (step 17000, 2e-5 → 0): 347 steps and 11.4 M tokens each, at 13.0 M tok/h, no fault.
+- **The GPU bench reproduces the CPU bench on `main`** to two decimals (GENERAL 66.18, SCIENCE 70.41, MMLU 38.20, LAMBADA 65.13, wikitext 11.537 against 11.536). s0a matches its CPU row too.
+
+| checkpoint | GENERAL | SCIENCE | MMLU | LAMBADA | wikitext ppl | val plain / replay / paper |
+|---|---|---|---|---|---|---|
+| `main` | 66.2 | 70.4 | 38.2 | 65.1 | 11.54 | 2.196 / 2.120 / 1.602 |
+| `olmo-stage1-end` | 66.6 | 66.3 | **25.5** | 66.1 | 12.89 | 2.270 / 2.194 / 1.640 |
+| `olmo-s2i3-14000` | 65.8 | 68.8 | 40.1 | 63.6 | 11.72 | 2.204 / 2.124 / 1.638 |
+| `p24a-c6-fin1-s0a` | 65.4 | 69.5 | 39.1 | 63.5 | 12.06 | 2.207 / 2.141 / 1.660 |
+| `olmo-s2i3-17000` | **66.6** | 69.7 | **41.0** | 64.3 | 11.59 | 2.197 / 2.117 / 1.630 |
+| `p24b-c6-fin1-s0a` | 66.1 | 70.3 | 39.6 | 64.4 | 11.81 | 2.194 / 2.126 / 1.644 |
+| `olmo-s2i3-23852` | 66.3 | 69.7 | 40.3 | 63.7 | **11.41** | **2.185 / 2.106 / 1.597** |
+| `p22a-c6-xml1-s0a` (s0 final) | 65.1 | 69.8 | 39.3 | 62.4 | 12.69 | 2.238 / 2.178 / 1.685 |
+
+- **B1 MET.** The raw mid-anneal checkpoints trail their run's end on wikitext: 11.72 > 11.59 > 11.41.
+- **B2 MISSED, and the opposite happened.** The short finish recovers none of the remaining anneal. It **moves each checkpoint away from its run's end**:
+  - wikitext +0.34 (14000) and +0.22 (17000);
+  - MMLU −1.0 and −1.4;
+  - GENERAL −0.4 and −0.5;
+  - val replay +0.017 and +0.009, paper +0.022 and +0.014.
+  - SCIENCE alone ticks up (+0.7, +0.6).
+  - **Likely causes:** the finish data is three of Dolmino's subsets (pes2o / wiki / dclm, no math, Q&A or instruction data, which OLMo's 50 B mix carried; MMLU falls). It also starts from a fresh optimizer. 347 steps of an LR decay cannot replace OLMo's 20 B-token tail.
+- **B3 MET as written, but it is a bound, not the answer.**
+  - Against its own run's end, `p24b` costs wikitext +0.40 and GENERAL −0.1; `p24a` costs +0.65 and −0.9. s0a against `main` costs +1.15 and −1.1.
+  - So the plain finish costs less than the FIM re-warm. But the "base cost" of training on our narrow data at all is real, even with a decaying rate and no FIM.
+- **B4 MET.** `p24b` beats `p24a` on every column.
+- **Reading.**
+  - **Raw `olmo-s2i3-17000` is the best base on file:** GENERAL 66.6 and MMLU 41.0, the best of all eight checkpoints, wikitext within 0.05 of `main`, val replay 2.117 against `main`'s 2.120.
+  - Finishing the anneal ourselves only costs. The operator's reading (2026-10-22) holds: its schedule sits near the 2e-5 that §23b found keeps general text while the domain learns.
+  - Branch from it directly, with no finish and no re-warm.
+  - The published run's end (`olmo-s2i3-23852`) is the other strong candidate: best wikitext and val losses, but past the anneal, so re-warming it repeats `main`'s problem.
+- **Next, pending the operator:**
+  1. A stage-0 FIM arm from raw step 17000 at constant 2e-5 (s0's 1,500 steps, the same FIM pack, no closing anneal), against s0a on the FIM probes and the GPU bench.
+  2. Then a 1,000-step stage-1 arm at 2e-5 from it, against §23b's 2e-5 arm.

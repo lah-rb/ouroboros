@@ -72,6 +72,8 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 | `p23b-c7-xml3-s1` |  | `p22a-c6-xml1-s0a` | 2026-10-21 | 65.5M | §23b LR arm 2e-5, 1,000 steps: replay -0.008, fim +0.008, paper -0.292, reference -1.273 (no forgetting) |
 | `p23b-c7-xml4-s1` |  | `p22a-c6-xml1-s0a` | 2026-10-22 | 65.5M | §23b LR arm 3e-5, 1,000 steps: replay +0.006, fim +0.024, paper -0.292, reference -1.294 |
 | `p23b-c7-xml5-s1` |  | `p22a-c6-xml1-s0a` | 2026-10-22 | 65.5M | §23b LR arm 4e-5, 1,000 steps: replay +0.023 (still climbing), fim +0.040, paper -0.290, reference -1.310 |
+| `p24a-c6-fin1-s0a` |  | `olmo-s2i3-14000` | 2026-10-22 | 11.4M | §24 plain-Dolmino finish from olmo-s2i3-14000 (3e-5 -> 0, 347 steps): WORSE than its start -- wikitext 11.72 -> 12.06, MMLU 40.1 -> 39.1, GENERAL 65.8 -> 65.4 |
+| `p24b-c6-fin1-s0a` |  | `olmo-s2i3-17000` | 2026-10-22 | 11.4M | §24 plain-Dolmino finish from olmo-s2i3-17000 (2e-5 -> 0, 347 steps): worse than its start -- wikitext 11.59 -> 11.81, MMLU 41.0 -> 39.6, GENERAL 66.6 -> 66.1 |
 
 ## Lineage
 
@@ -110,6 +112,10 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
       - `p23b-c7-xml5-s1`
 - **base-sentinels**
   - `p22b-c6-xml1-s0`
+- **olmo-s2i3-14000**
+  - `p24a-c6-fin1-s0a`
+- **olmo-s2i3-17000**
+  - `p24b-c6-fin1-s0a`
 
 ## Not renamed
 
