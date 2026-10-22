@@ -4403,3 +4403,62 @@ The three arms ran 1,000 steps each (65.5 M tokens, 15.2 M tok/h, ~4 h 19 min ea
   - The rate buys a little encyclopaedic speed (reference 0.674 / 0.690 / 0.711) and pays in general text on every step.
   - Reference keeps falling at every rate. §23c's confound note says the encyclopaedic share, restored by weight, is the more direct lever for it.
   - Recommendation (the operator's call): **constant 2e-5** for the next pile, with the encyclopaedic weight restored and the guard's LR lever as a halving to 1e-5.
+
+## 24. Finish OLMo's own anneal, or re-warm main? A base-cost measurement — pre-registration (2026-10-22)
+
+**Operator (2026-10-22).** Today every lineage re-warms `main` (§22a). The alternative is to pull a checkpoint from inside OLMo's own stage-2 anneal and finish that anneal ourselves: `stage2-ingredient3-step14000-tokens30B` (LR ≈ 3e-5) and `stage2-ingredient3-step17000-tokens36B` (≈ 2e-5). Comparing that with the s0 final should show which approach compromises the most, given our small dataset.
+
+**Rulings (2026-10-22).**
+- Start with **plain Dolmino**, for comparison with the base on general benchmarks, "to establish a base cost". The FIM finish comes later.
+- Both checkpoints, step 14000 first.
+- Linear decay to 0.
+- The bench moves to the GPU: "take the time to put the benchmark on the gpu".
+
+**Facts checked first.**
+- The base was fetched with no `revision`, so it is `main` (commit `a1847dff`).
+- The model card: for the 1B, stage 2 is ONE 50B-token Dolmino run (ingredient 3), not merged. Ingredients 1 and 2 were exploratory.
+- The repo has 24 ingredient-3 checkpoints, steps 1000 to 23852.
+- `main`'s weight files hash differently from `stage2-ingredient3-step23852-tokens51B`, the last of them. Step 23852 is pulled too, and its tensors are compared with `main`'s. If they differ, it is benched as the true end of the trajectory.
+
+**Design.**
+
+| | |
+|---|---|
+| inits | bases `olmo-s2i3-14000` and `olmo-s2i3-17000`, fp32 from the Hub |
+| data | stage 0's own `plain/*` train rows: Dolmino pes2o / wiki / dclm, never FIM-rearranged, clipped as stage 0 clipped them, replay-excluded. Capped in stage 0's subset proportions (54 / 26 / 20 %) to **2,778 blocks = 347 steps × 32k tokens**, s0a's anneal budget (348). Pack `v6/stage0_plainfinish/packed`. |
+| schedule | `train_full.py --stage 2`: linear to 0 after 20 warmup steps, a fresh AdamW (wd 0.1, betas 0.9 / 0.95), exactly as s0a was run. Start LR **3e-5** from step 14000 → `p24a-c6-fin1-s0a`; **2e-5** from step 17000 → `p24b-c6-fin1-s0a`. Accum 8, one epoch, eval every 40, FSDP. |
+| val | stage 0's own instruments: `val-plain`, `val-fim` and the borrowed `val-paper_markdown`, from `packed_L`. Plus the shared `val-replay`, on which `main` reads 2.1181. |
+
+**The GPU bench (`bench_forgetting_gpu.sh`).**
+- Same tasks, limits and fp32 weights as the CPU bench. lm-eval runs in `~/venvs/lmeval-cuda` (torch 2.14.1+cu130), with every other package identical to the CPU venv (freeze diff empty).
+- Results go to `bench/gpu/` and are paired only against `main` measured on the GPU. `main` and `p22a-c6-xml1-s0a` (the s0 final) are re-benched there.
+- The CPU and GPU readings of `main` are compared item by item and the agreement is reported.
+
+**Readouts.**
+- Each raw checkpoint, each finished one, `main` and s0a:
+  - GENERAL / SCIENCE / MMLU / LAMBADA and wikitext perplexity against `main`;
+  - val-plain / fim / paper / replay.
+- The reference points are on file. `main`: plain 2.195, fim 2.310, paper 1.626, replay 2.1181. s0a: plain 2.238, fim 2.248, paper 1.711, replay 2.1768.
+
+**Predictions.**
+- **B1.** The raw mid-anneal checkpoints are behind `main` on wikitext perplexity: 14000 > 17000 > `main`. Less of the anneal is done.
+- **B2.** A 347-step finish recovers most of that gap. `p24a` comes within 0.5 wikitext ppl of `main` and within 1 point of GENERAL.
+- **B3, the base cost.** Finishing costs less than re-warming. `p24a` and `p24b` each stand closer to `main` than s0a on wikitext and GENERAL. s0a cost +1.2 ppl and GENERAL −1.1 on the CPU bench. s0a also carries FIM's fill tax, so B3 bounds the re-warm cost but does not isolate it; the FIM finish separates the two.
+- **B4.** `p24b` ≥ `p24a` (less anneal left to finish).
+- **If B2 misses,** a short finish cannot stand in for OLMo's own 20 B-token tail, and `main` stays the base.
+
+**Amendment before any result (2026-10-22 ~19:30): `main` is not on the published trajectory.**
+
+| pair | median relative weight difference | embedding cosine |
+|---|---|---|
+| ingredient-3 step 14000 / 17000 / 23852, against each other | 0.05-0.07 | 1.000 |
+| `stage1-step1907359-tokens4001B` (the published stage-1 end) against ingredient 3 | 0.21 | 0.9997 |
+| **`main` against all of them** | **1.1-2.1** | **0.006** |
+
+- Tokenizer and config are byte-identical across revisions, so this is not a vocabulary permutation. `main`'s norms differ too: embeddings 3352 against 3106, layer-0 q 70.5 against 25.
+- The published stage-1 → ingredient-3 checkpoints form one consistent run. The `main` everyone downloads, the init of every lineage here, comes from a different run.
+- **What changes.**
+  - "OLMo's own finished anneal" for the 14000 / 17000 checkpoints is **`olmo-s2i3-23852`**, the end of their own run, not `main`.
+  - B1, B2 and B4 are read against step 23852. B1 and B2 are also reported against `main`, labelled across runs.
+  - B3 compares the two costs, each against its own run's end: `p24a` / `p24b` against step 23852 (the finish cost) and s0a against `main` (the re-warm cost).
+  - Added to the bench and the val evals: `olmo-s2i3-23852` and `olmo-stage1-end`, the published pre-anneal endpoint and the start of ingredient 3.

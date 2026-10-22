@@ -21,6 +21,7 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 - `inv`: inverse-identification fine-tune from a cpt endpoint
 - `syn`: synthetic-corpus pilot (Raman vs LIBS framings)
 - `xml`: FIM primer (s0) -> pile (s1) -> intensity-ranked XML record fill (s2) and its arms
+- `fin`: finishing OLMo 2's own stage-2 anneal from an intermediate ingredient-3 checkpoint instead of re-warming main (PROCEDURE 24)
 
 ## Corpora
 

@@ -75,3 +75,4 @@ dev/rock_olmo/candle_demo.zip
 # forgetting-bench raw outputs (per-item samples, ~36 MB a checkpoint; aggregates are in
 # dev/rock_olmo/bench/forgetting_cpu.json). base/ is the pairing reference for every later checkpoint.
 dev/rock_olmo/bench/cpu/
+dev/rock_olmo/bench/gpu/
