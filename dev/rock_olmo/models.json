@@ -451,8 +451,32 @@
       "parent": "p22a-c6-xml1-s0a",
       "path": "~/models/rock-olmo/p23b-c7-xml3-s1/final",
       "run_dir": "~/models/rock-olmo/p23b-c7-xml3-s1",
-      "result": "running: §23b stage-1 LR arm, constant 2e-5, 1,000 steps",
-      "fp32": "~/models/rock-olmo/p23b-c7-xml3-s1/final_fp32"
+      "result": "§23b LR arm 2e-5, 1,000 steps: replay -0.008, fim +0.008, paper -0.292, reference -1.273 (no forgetting)",
+      "fp32": "~/models/rock-olmo/p23b-c7-xml3-s1/final_fp32",
+      "tokens": 65536000,
+      "steps": 1000
+    },
+    {
+      "name": "p23b-c7-xml4-s1",
+      "date": "2026-10-22",
+      "parent": "p22a-c6-xml1-s0a",
+      "path": "~/models/rock-olmo/p23b-c7-xml4-s1/final",
+      "run_dir": "~/models/rock-olmo/p23b-c7-xml4-s1",
+      "result": "§23b LR arm 3e-5, 1,000 steps: replay +0.006, fim +0.024, paper -0.292, reference -1.294",
+      "fp32": "~/models/rock-olmo/p23b-c7-xml4-s1/final_fp32",
+      "tokens": 65536000,
+      "steps": 1000
+    },
+    {
+      "name": "p23b-c7-xml5-s1",
+      "date": "2026-10-22",
+      "parent": "p22a-c6-xml1-s0a",
+      "path": "~/models/rock-olmo/p23b-c7-xml5-s1/final",
+      "run_dir": "~/models/rock-olmo/p23b-c7-xml5-s1",
+      "result": "§23b LR arm 4e-5, 1,000 steps: replay +0.023 (still climbing), fim +0.040, paper -0.290, reference -1.310",
+      "fp32": "~/models/rock-olmo/p23b-c7-xml5-s1/final_fp32",
+      "tokens": 65536000,
+      "steps": 1000
     }
   ],
   "groups": [

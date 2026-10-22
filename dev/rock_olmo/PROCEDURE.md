@@ -4375,3 +4375,31 @@ positions jittered ±U(0.02, 0.10) nm as §22i, wavelengths digit by digit):
   - **The fix:** every rank checks, then a barrier, then rank 0 installs, then a barrier. The partial files were moved to `p23b-c7-xml3-s1/_failed_start_20261021_2242/`.
   - **The relaunch:** `~/tmp/stage1_p23b_arms_v2.sh`, at 23:03. Arm 1's log confirms the override from cursor 0, share 0.40, warmup 418 and the observe guard.
   - **ETA:** about 3.5-4 h per arm, so all three by mid-morning on 10-22.
+
+### 23b. Result: the paper domain is indifferent to the learning rate; forgetting is not (run 2026-10-21 23:03 – 2026-10-22 12:01)
+
+The three arms ran 1,000 steps each (65.5 M tokens, 15.2 M tok/h, ~4 h 19 min each). They share an identical step 0, equal to p23's. Changes from step 0 at step 1,000 (step 500 in brackets):
+
+| set | 2e-5 (`p23b-c7-xml3-s1`) | 3e-5 (`-xml4-`) | 4e-5 (`-xml5-`) |
+|---|---|---|---|
+| replay | **−0.008** (−0.010) | +0.006 (+0.000) | +0.023 (+0.011) |
+| fim | +0.008 (+0.001) | +0.024 (+0.012) | +0.040 (+0.024) |
+| plain | +0.005 (−0.001) | +0.020 (+0.010) | +0.036 (+0.021) |
+| paper_markdown | **−0.292** (−0.255) | **−0.292** (−0.260) | −0.290 (−0.261) |
+| reference | −1.273 (−1.189) | −1.294 (−1.216) | −1.310 (−1.228) |
+| webmineral | −1.751 | −1.770 | −1.781 |
+| hom | −1.178 | −1.204 | −1.221 |
+
+- **R1 MET.** The 2e-5 arm's replay did not rise at all: −0.008, against +0.023 at 4e-5.
+  - Replay stays flat-negative through the whole 2e-5 arm. At 4e-5 it climbs steadily after warmup, with no sign of levelling at step 1,000: +0.003 at step 400, +0.023 at 1,000.
+  - Forgetting scales about linearly with the rate: per +1e-5, replay +0.015, fim +0.016, plain +0.016.
+- **R2 MET.** Paper is a three-way tie at step 1,000 (−0.292 / −0.292 / −0.290). 4e-5 led only early (−0.168 against −0.143 at step 100) and was caught by step 700. This confirms the §19 claim: 4e-5 buys no paper-domain speed.
+- **R3 MET on replay and the encyclopaedic sets** (3e-5 lies between). On paper all three tie.
+- **The decision rule does not resolve cleanly.**
+  - Its first branch needs 2e-5 to match 3e-5 on paper (MET: equal) and "on reference within 2 % relative". The reference gains differ by 1.6 % (1.273 against 1.294), but the reference losses differ by 3.0 % (0.711 against 0.690). The pre-registration did not say which.
+  - The second branch (3e-5 faster without more forgetting) fails: 3e-5 forgets more.
+  - The third (4e-5 best on the domain by more than the margins) holds on reference, webmineral and hom (−5 % loss against 2e-5) but not on paper, the domain's bulk (81 % of tokens).
+- **Reading.**
+  - The rate buys a little encyclopaedic speed (reference 0.674 / 0.690 / 0.711) and pays in general text on every step.
+  - Reference keeps falling at every rate. §23c's confound note says the encyclopaedic share, restored by weight, is the more direct lever for it.
+  - Recommendation (the operator's call): **constant 2e-5** for the next pile, with the encyclopaedic weight restored and the guard's LR lever as a halving to 1e-5.
