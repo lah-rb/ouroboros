@@ -128,6 +128,11 @@ class ParamGroupTrainer(Trainer):
     fp32."""
 
     fsdp_autocast = False
+    #: §24c: a safetensors of `<name>::exp_avg` / `<name>::exp_avg_sq` (olmo_optim_convert.py) loaded into the
+    #: fresh AdamW, so a run continues another trainer's optimization with no cold start; and OLMo 2 stage 2's
+    #: decay grouping (norms decayed, embeddings not) instead of ours (embeddings, norms and biases exempt)
+    init_optimizer_path: str | None = None
+    decay_norms = False
 
     def _get_train_sampler(self, train_dataset=None):
         """A MixedDataset's position IS the training order (its domain epochs are
@@ -226,11 +231,8 @@ class ParamGroupTrainer(Trainer):
             for n, p in (model if model is not None else self.model).named_parameters():
                 if not p.requires_grad:
                     continue
-                (
-                    no_decay
-                    if ("embed_tokens" in n or "norm" in n or n.endswith(".bias"))
-                    else decay
-                ).append(p)
+                exempt = ("embed_tokens" in n) if self.decay_norms else ("embed_tokens" in n or "norm" in n or n.endswith(".bias"))
+                (no_decay if exempt else decay).append(p)
             groups = [
                 {"params": decay, "weight_decay": self.args.weight_decay},
                 {"params": no_decay, "weight_decay": 0.0},
@@ -242,7 +244,51 @@ class ParamGroupTrainer(Trainer):
                 eps=self.args.adam_epsilon,
                 fused=True,
             )
+            if self.init_optimizer_path:
+                load_moments(model if model is not None else self.model, self.optimizer, self.init_optimizer_path)
         return self.optimizer
+
+
+def load_moments(model, optimizer, path: str) -> None:
+    """Put another trainer's AdamW moments (olmo_optim_convert.py) into a freshly built AdamW: a FULL
+    optimizer state dict keyed by clean parameter names, sharded for this rank by FSDP's own
+    optim_state_dict_to_load when the model is FSDP-wrapped, loaded directly otherwise. Every trainable
+    parameter must have moments: a gap is an error, never a silent cold start."""
+    from safetensors.torch import load_file
+
+    meta = json.load(open(path + ".json"))
+    mom = load_file(path)
+    clean = lambda n: n.replace("_fsdp_wrapped_module.", "").replace("_checkpoint_wrapped_module.", "")  # noqa: E731
+    name_of = {id(p): clean(n) for n, p in model.named_parameters()}
+    state, groups = {}, []
+    for g in optimizer.param_groups:
+        names = [name_of[id(p)] for p in g["params"]]
+        groups.append({**{k: v for k, v in g.items() if k != "params"}, "params": names})
+        for n in names:
+            if f"{n}::exp_avg" not in mom:
+                raise SystemExit(f"--init-optimizer {path}: no moments for {n}")
+            state[n] = {"step": torch.tensor(float(meta["step"])), "exp_avg": mom[f"{n}::exp_avg"],
+                        "exp_avg_sq": mom[f"{n}::exp_avg_sq"]}  # fmt: skip
+    full = {"state": state, "param_groups": groups}
+    try:
+        from torch.distributed.fsdp import FullOptimStateDictConfig, FullStateDictConfig, StateDictType
+        from torch.distributed.fsdp import FullyShardedDataParallel as FSDP
+
+        fsdp = isinstance(model, FSDP)
+    except ImportError:
+        fsdp = False
+    if fsdp:
+        with FSDP.state_dict_type(model, StateDictType.FULL_STATE_DICT, FullStateDictConfig(offload_to_cpu=True, rank0_only=False),
+                                  FullOptimStateDictConfig(offload_to_cpu=True, rank0_only=False)):  # fmt: skip
+            sd = FSDP.optim_state_dict_to_load(model, optimizer, full)
+    else:
+        order = [n for g in groups for n in g["params"]]
+        sd = {"state": {i: state[n] for i, n in enumerate(order)},
+              "param_groups": [{**g, "params": list(range(sum(len(x["params"]) for x in groups[:j]),
+                                                          sum(len(x["params"]) for x in groups[: j + 1])))}
+                               for j, g in enumerate(groups)]}  # fmt: skip
+    optimizer.load_state_dict(sd)
+    log(f"  optimizer moments loaded from {path} (Adam step {meta['step']:g}, {len(state)} tensors)")
 
 
 class OverrideLR(TrainerCallback):
@@ -279,6 +325,24 @@ class OverrideLR(TrainerCallback):
             f"[LR OVERRIDE] resumed at step {state.global_step}; base_lrs -> {self.lr}",
             flush=True,
         )
+
+
+class DecayTail(TrainerCallback):
+    """§24c: a RESUMED constant-rate run ends in a linear decay to 0 over its next N steps, keeping the
+    resumed optimizer state and data position (the decay sibling of a hot checkpoint). Patched at the first
+    step after the checkpoint load, as OverrideLR is, because the scheduler is restored from the checkpoint."""
+
+    def __init__(self, n: int):
+        self.n = int(n)
+        self.done = False
+
+    def on_step_begin(self, args, state, control, lr_scheduler=None, **kw):
+        if self.done or lr_scheduler is None:
+            return
+        self.done = True
+        start, n = state.global_step, self.n
+        lr_scheduler.lr_lambdas = [lambda s, start=start, n=n: max(0.0, (start + n - s) / n)] * len(lr_scheduler.lr_lambdas)
+        print(f"[DECAY TAIL] from step {start}: linear to 0 over {n} steps (stop at {start + n})", flush=True)
 
 
 class StopAtStep(TrainerCallback):
@@ -503,6 +567,22 @@ def main() -> int:
         "replay_pool_order.json, its .npy beside it) into --out before the dataset is built (§23b)",
     )
     ap.add_argument(
+        "--init-optimizer",
+        default=None,
+        help="§24c: AdamW moments to start from (olmo_optim_convert.py output); a fresh run only",
+    )
+    ap.add_argument(
+        "--decay-norms",
+        action="store_true",
+        help="§24c: OLMo 2 stage 2's weight-decay grouping (norms decayed, embeddings exempt)",
+    )
+    ap.add_argument(
+        "--decay-tail",
+        type=int,
+        default=0,
+        help="§24c: with --resume, decay linearly to 0 over this many steps from the resumed step",
+    )
+    ap.add_argument(
         "--stop-at-step",
         type=int,
         default=0,
@@ -644,6 +724,8 @@ def main() -> int:
         nominal_total = total
     constant = args.stage in (0, 1)
     warm = max(5, int(nominal_total * args.warmup_frac)) if constant else 20
+    if args.init_optimizer and args.warmup_frac == 0:
+        warm = 0  # §24c: warm moments loaded -- there is no cold start to ramp through
     log(
         f"  blocks {len(train_ds):,} = {len(train_ds)*seq:,} tokens/epoch | {steps_per_epoch} steps/epoch x {args.epochs} = {total} steps | warmup {warm} | eval sets {list(evals)}"
     )
@@ -728,6 +810,10 @@ def main() -> int:
             f"epoch step {gcfg.epoch_jump_nats}, share {args.replay_share:.0%}..{gcfg.max_share:.0%}")  # fmt: skip
     if mixed is not None:
         cbs.append(RC.make_domain_stop(mixed))
+    if args.decay_tail:
+        if not args.resume:
+            raise SystemExit("--decay-tail ends a RESUMED run (it keeps the checkpoint's optimizer and data position)")
+        cbs.append(DecayTail(args.decay_tail))
     if args.stop_at_step:
         cbs.append(StopAtStep(args.stop_at_step))
     trainer = ParamGroupTrainer(
@@ -739,6 +825,11 @@ def main() -> int:
         callbacks=cbs,
     )
     trainer.fsdp_autocast = DISTRIBUTED
+    if args.init_optimizer:
+        if args.resume:
+            raise SystemExit("--init-optimizer is for a fresh run; a resume reads its checkpoint's optimizer")
+        trainer.init_optimizer_path = args.init_optimizer
+    trainer.decay_norms = args.decay_norms
     trainer.train(resume_from_checkpoint=args.resume)
     final_eval = trainer.evaluate()
     try:  # a Trainer checkpoint dir (the §22a anneal's init) carries no tokenizer

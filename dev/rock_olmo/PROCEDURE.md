@@ -4523,3 +4523,64 @@ Decoding: greedy (repetition penalty 1.1), then the long-form four sampled (T 0.
 - **Reading.**
   - The raw mid-anneal checkpoint leads on likelihood benchmarks but generates less coherently. A decaying rate restores the coherence even where the bench numbers slip.
   - For a lineage branched from 17000 at constant 2e-5, the closing anneals (stage 0's and stage 2's) are where that settling happens. The stage-2 anneal is already part of the route.
+
+### 24c. Stage 0 retried from inside OLMo's anneal, at its own rate and with its own optimizer — pre-registration (2026-10-22)
+
+**Operator (2026-10-22).**
+- "FIM train at the constant learning rate and see if we can get similar or better results for FIM loss and FIM token familiarity."
+- Two checkpoints: one stays hot, so stage 1 picks up with no re-warm at the same constant rate; the other gets the same quick decay, as a sanity check.
+- "We will start the stage 0 retry now and see if we hit the same plateau and better numbers along the way."
+- Depending on the result, the next step is either abundance on the 24 line, after retraining on a complete and corrected stage-1 corpus, or a p23g branch.
+
+**Rulings (2026-10-22).**
+1. **Warmup: check olmo-checkpoints.org.** It holds the unsharded OLMo-trainer checkpoint WITH the AdamW moments (`ai2-llm/peteish1/stage2/olmo2-1b-0425_stage2_ingredient3/step17000-unsharded/`: `model.pt` 5.9 GB, `optim.pt` 11.9 GB). So the run starts from **OLMo's own optimizer state with warmup 0**.
+   - `OLMo2-1B-stage2-seed42.yaml` gives the schedule: `linear_with_warmup`, `t_warmup 0`, peak 7.4487e-5 → 0 over 50 B tokens, at 2.1 M tokens per step.
+   - So step 17000 ran at **2.138e-5**, and step 14000 at 3.08e-5. The constant rate here is **2.138e-5**, the checkpoint's own.
+   - OLMo's other settings, matched: AdamW, betas (0.9, 0.95), eps 1e-8, weight decay 0.1 with norms decayed and embeddings exempt (`--decay-norms`), clip 1.0.
+2. Run to 1,500 steps (s0's endpoint), then continue toward a 3,000 cap ONLY while PSM `copy_suffix` rises ≥ 0.05 per 500-step check-in. A 55-minute progress watcher runs alongside.
+3. Keep full checkpoints (weights + Adam moments + step) at every check-in and at the endpoint, protected from rotation.
+4. The decay sibling CARRIES the hot run's optimizer state: it resumes the hot endpoint and decays linearly to 0 over 348 steps (s0a's length) on the next unseen blocks (`--decay-tail 348`).
+5. The fill rate stays at 0.9.
+
+**Tooling, all opt-in, so earlier runs are unchanged.**
+- **`olmo_optim_convert.py`.** It maps OLMo's names and fused tensors to HF Olmo2:
+  - `att_proj` → q / k / v, row split;
+  - `ff_proj` → up / gate, chunked;
+  - norm-after norms → post-attention / post-feedforward.
+  - The mapping is proven: `model.pt` mapped this way must equal the HF branch's weights exactly. The moments split the same way.
+- **`train_full.py`:**
+  - `--init-optimizer` loads the moments into the fresh AdamW, sharded by FSDP's `optim_state_dict_to_load`. A missing tensor is an error, never a silent cold start.
+  - `--decay-norms`, OLMo's grouping.
+  - Warmup 0 when moments are loaded.
+  - `--decay-tail N` patches a resumed constant schedule into a linear decay.
+  - Tests: `tests/test_load_moments.py`.
+- **`fim_checkin.py`** (CPU, as s0's check-ins were):
+  - the 402 FIM items in PSM and SPM;
+  - the val losses at the step;
+  - sentinel familiarity: the three rows' norms relative to the median row, their pairwise cosines, and their **movement from the init** (input and lm_head rows) against the median row's.
+  - A pre-launch measurement shows why movement is the readout. s0's sentinel input rows random-walked 0.050-0.057 in 1,500 steps, against a typical row's 0.021 and a pure random walk's ~0.05. Their relative norm stayed at 0.082×, as on `main`. The lm_head rows moved 0.29-0.34.
+
+**Design.**
+
+| | |
+|---|---|
+| init | `olmo-s2i3-17000` (HF fp32) + its moments at Adam step 17000 |
+| data | `packed_L` unchanged (Dolmino pes2o / wiki / dclm, fill rate 0.9; `v6/stage0_retry` links it and adds `val-replay`). Under FSDP the block order differs from s0's single-process one; the pack is the same. |
+| schedule | `--stage 0`, constant **2.138e-5**, warmup 0, accum 8 (32k tokens/step), eval every 250, save every 500 (limit 10, so no rotation), `--stop-at-step 1500` |
+| hot | `p24c-c6-xml6-s0`; endpoint E = 1,500, or the last step the continuation rule allows (≤ 3,000) |
+| decay sibling | `p24c-c6-xml6-s0a`: resumes `checkpoint-E` (hard-linked into its own dir) with `--decay-tail 348 --stop-at-step E+348` |
+| readouts | check-ins at every 500 steps and on the decay endpoint; the GPU bench on both endpoints, against s0a, raw 17000 and `main` |
+
+**s0, the bar.**
+- PSM `copy_suffix` 0.157 / 0.231 / 0.179 at steps 500 / 1,000 / 1,500; SPM 0.545 / 0.537 / 0.560.
+- val-fim 2.310 → 2.250 and val-plain 2.195 → 2.239. The fim − plain gap went 0.115 → 0.011.
+
+**Predictions.**
+- **C1, better numbers.** PSM `copy_suffix` at 1,500 > 0.179, and ≥ 0.231 at some check-in by 1,500.
+- **C2, the plateau.** s0's shape was flat within ±0.05 from step 500 on.
+  - Reproduced → no continuation past 1,500, and the plateau is a property of the 1B and this task, not of the init or the rate.
+  - A rise ≥ 0.05 at 1,500 → the run continues, and the plateau was s0's.
+- **C3, plain drift halved.** val-plain at 1,500 ≤ step 0 + 0.022, half s0's +0.044. No re-warm, a lower rate, warm moments.
+- **C4, FIM loss.** val-fim at 1,500 ≤ 2.250, and fim − plain ≤ 0.02.
+- **C5, sentinel familiarity.** The sentinel lm_head rows move at least as far as s0's (≥ 0.29) at matched steps. The input rows move more than a random walk would (> 0.05 at 1,500), i.e. a consistent direction.
+- **C6, the sanity sibling.** On the GPU bench, `p24c-c6-xml6-s0a` beats s0a on GENERAL (65.1) and wikitext (12.69), and lands within 0.5 ppl and 1 point GENERAL of raw 17000 (11.59, 66.6).
