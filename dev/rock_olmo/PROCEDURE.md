@@ -4499,3 +4499,27 @@ The three arms ran 1,000 steps each (65.5 M tokens, 15.2 M tok/h, ~4 h 19 min ea
 - **Next, pending the operator:**
   1. A stage-0 FIM arm from raw step 17000 at constant 2e-5 (s0's 1,500 steps, the same FIM pack, no closing anneal), against s0a on the FIM probes and the GPU bench.
   2. Then a 1,000-step stage-1 arm at 2e-5 from it, against §23b's 2e-5 arm.
+
+**Generation sanity check (operator, 2026-10-22; `bench/p24_sanity/`).** Seven completion-style prompts went to `main`, raw `olmo-s2i3-17000` and `p24b`:
+- a markdown project guide;
+- a markdown table read;
+- a PR checklist;
+- "why is the sky blue";
+- photosynthesis;
+- a speed word problem;
+- a palindrome function.
+
+Decoding: greedy (repetition penalty 1.1), then the long-form four sampled (T 0.7, top-p 0.9, three seeds).
+
+- **Short answers.** All three get the arithmetic right (60 km/h) and name Rayleigh scattering or give a usable photosynthesis summary.
+  - `p24b`'s is the most structured photosynthesis answer, but its sky answer inverts the wavelengths ("shorter waves are red").
+  - The **markdown table** (the softest of quartz 7, calcite 3, diamond 10, gypsum 2): no model finds gypsum. `main` answers quartz, the 2nd hardest; 17000 and `p24b` answer calcite, and `p24b` quotes the table's values correctly. All three get diamond as the hardest.
+  - Code: wrong everywhere.
+- **Long form: raw 17000 is the least settled.**
+  - Its guide is a bare outline of headings with no body text, drifting into repeated sections ("Creating a New Subdirectory in a Subdirectory").
+  - Repeated-line share in sampled long form against `main`: guide 0.37 against 0.20, code 0.21 against 0.04.
+  - `main` writes prose under nested headings but loops on content, and under sampling re-copies the prompt's own title paragraph.
+- **`p24b`, after the short anneal, writes the best markdown.** Prose under each heading, fenced code blocks with a plausible directory tree, a varied checklist that then opens a new section, and the lowest sampled checklist repetition (0.07 against 0.29 for `main`).
+- **Reading.**
+  - The raw mid-anneal checkpoint leads on likelihood benchmarks but generates less coherently. A decaying rate restores the coherence even where the bench numbers slip.
+  - For a lineage branched from 17000 at constant 2e-5, the closing anneals (stage 0's and stage 2's) are where that settling happens. The stage-2 anneal is already part of the route.

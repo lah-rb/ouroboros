@@ -1,0 +1,250 @@
+{
+ "md_guide": {
+  "main": [
+   {
+    "seed": 1,
+    "text": "1. **Folder Layout** - This guide provides an overview of how to organize your project.\n2. **Project Structure** - This guide provides a high-level overview of how to structure your project.\n3. **Coding Standards** - This guide provides a high-level overview of coding standards.\n\n## 2. Getting Started: A Guide for New Coding Projects\n\nThis guide walks you through setting up a new software project, from choosing a folder layout to writing your first tests. Each section ends with a short checklist.\n\n### 1. Project Layout\n\n1. **Folder Layout** - This guide provides an overview of how to organize your project.\n2. **Project Structure** - This guide provides a high-level overview of how to structure your project.\n3. **Coding Standards** - This guide provides a high-level overview of coding standards.\n\n### 2. Getting Started: A Guide for New Coding Projects\n\nThis guide walks you through setting up a new software project, from choosing a folder layout to writing your first tests. Each section ends with a short checklist.\n\n#### 1. Project Layout\n\n1. **Folder Layout** - This guide provides an overview of how to organize your project.\n2. **Project Structure** - This guide provides a high-level overview of how to structure your project.\n3. **Coding Standards** - This guide provides a high-level overview of coding standards.\n\n#### 2. Getting Started: A Guide for New Coding Projects\n\nThis guide walks you through setting up a new software project, from choosing a folder layout to writing your first tests. Each section ends with a short checklist.\n\n#### 1. Project Layout\n\n1. **Folder Layout** - This guide provides an overview of how to organize your project.\n2. **Project Structure** - This guide provides a high-level overview of how to structure your project.\n3. **Coding Standards** - This guide provides a high-level overview of coding standards.\n\n#### 2. Getting Started: A Guide for New Coding",
+    "dup_lines": 0.5454545454545454,
+    "distinct2": 0.24838709677419354
+   },
+   {
+    "seed": 2,
+    "text": "1. Create a folder named after your project.\n2. Create a folder named after the project's name.\n3. Create a subfolder named after the project's name.\n4. Create a new file named `main.py` in the project's root folder.\n5. Write a function called `main` that calls the `run()` function in the main folder.\n6. Add a function called `test_run()` in the main folder that calls the `main()` function.\n7. Run the tests in the test folder.\n\n## 2. Creating a Project\n1. Click the \"Create a Project\" button at the top of this page.\n2. Give your project a name.\n3. Click \"OK\".\n\n## 3. Project Setup\n1. Click the \"Create Project\" button at the top of this page.\n2. Give your project a name.\n3. Click \"OK\".\n4. Click \"Create New Folder\" in the Project settings.\n5. Click \"OK\".\n6. Click \"Create New File\" in the Project settings.\n7. Name the file `main.py`.\n8. Click \"OK\".\n9. Click \"Create New Folder\" in the Project settings.\n10. Click \"OK\".\n11. Click \"Create New File\" in the Project settings.\n12. Name the file `run.py`.\n13. Click \"OK\".\n14. Click \"Create New Folder\" in the Project settings.\n15. Click \"OK\".\n16. Click \"Create New File\" in the Project settings.\n17. Name the file `test.py`.\n18. Click \"OK\".\n19. Click \"Create New Folder\" in the Project settings.\n20. Click \"OK\".\n21. Click \"Create New File\" in the Project settings.\n22. Name the file `tests.py`.\n23. Click \"OK\".\n24. Click \"Create New Folder\" in the Project settings.\n25. Click \"OK\".\n26. Click \"Create New File\" in the Project",
+    "dup_lines": 0.052631578947368474,
+    "distinct2": 0.5627376425855514
+   },
+   {
+    "seed": 3,
+    "text": "### 1.1. Choosing a Folder Layout\n\nYou'll be working in a folder called \"project\" in the directory where you'll store your code. The folder will contain a number of files, and each file will contain a number of lines of code. We'll use a folder structure like this:\n\n|--- project\n|--- src\n|--- test\n|--- package\n|--- README.md\n\nThis layout is common for many languages and libraries, and it makes it easy to find and use code from other projects.\n\n### 1.2. Choosing a Project Name\n\nA project name is the name of the folder that contains your code. In this guide, we'll use the project name \"example\" to refer to the folder containing our code.\n\n### 1.3. Naming Your Files\n\nIn general, a good name for a file is the name of the file's contents. For example, if the file is called \"foo.go\", then the contents of the file should be named \"foo\". (Note that the file name must be all lowercase.)\n\n### 1.4. Naming Your Imports\n\nIn Go, you can import any package that is imported in the file that you're writing. For example, you can import the package \"http\" in the file \"example.go\" like this:\n\nimport \"http\"\n\n### 1.5. Naming Your Functions\n\nIn Go, you can name functions as you like, but it's a good idea to follow a naming convention. In general, a good name for a function is the name of the function's purpose. For example, if the function is named \"get\", then the function's purpose is to get some data. For example, if the function's purpose is to get some data from the HTTP server, then the function should be named \"example.get\". (Note that the function name must be all lowercase.)\n\n### 1.6. Naming Your Variables\n\nIn Go, you can name variables",
+    "dup_lines": 0.0,
+    "distinct2": 0.7542087542087542
+   }
+  ],
+  "s2i3-17000": [
+   {
+    "seed": 1,
+    "text": "### 1.1. Project Name\n### 1.2. Project Folder\n### 1.3. Project Versioning\n\n## 2. Getting Started: A Guide for New Projects\n### 2.1. Setup the Project Environment\n### 2.2. Choosing a Toolchain\n### 2.3. Writing Your First Test\n### 2.4. Running Your First Test\n\n## 3. Project Dependencies\n### 3.1. The Basics\n### 3.2. Adding the Database\n### 3.3. The User\n### 3.4. The User's Profile\n### 3.5. The User's Address\n### 3.6. The User's Phone Number\n### 3.7. The User's Email Address\n### 3.8. The User's Home Page\n### 3.9. The User's Profile Page\n### 3.10. The User's Address Page\n### 3.11. The User's Phone Number Page\n### 3.12. The User's Email Address Page\n\n## 4. Project Dependencies (Continued)\n### 4.1. Adding the User\n### 4.2. Adding the Address\n### 4.3. Adding the Phone Number\n### 4.4. Adding the Email Address\n### 4.5. Adding the Home Page\n### 4.6. Adding the Profile Page\n### 4.7. Adding the Address Page\n### 4.8. Adding the Phone Number Page\n### 4.9. Adding the Email Address Page\n\n## 5. Project Dependencies (Continued)\n### 5.1. Adding the User's Profile\n### 5.2. Adding the Address\n### 5.3. Adding the Phone Number\n### 5.4. Adding the Email Address\n### 5.5. Adding the Home",
+    "dup_lines": 0.0,
+    "distinct2": 0.6553398058252428
+   },
+   {
+    "seed": 2,
+    "text": "### 1.1. Choose a folder layout\n\nChoose a folder layout for your project. You can create a folder hierarchy to organize your project. For example, the folder structure of the Python Project from the previous chapter looks like this:\n\n```python\nproject/\n  __init__.py\n  my_project/\n    __init__.py\n    __init__.pyc\n    my_project/\n      __init__.py\n      __init__.pyc\n      my_project/\n        __init__.py\n        __init__.pyc\n        my_project/\n          __init__.py\n          __init__.pyc\n          my_project/\n            __init__.py\n            __init__.pyc\n            my_project/\n              __init__.py\n              __init__.pyc\n              my_project/\n                __init__.py\n                __init__.pyc\n                my_project/\n                  __init__.py\n                  __init__.pyc\n                  my_project/\n                    __init__.py\n                    __init__.pyc\n                    my_project/\n                      __init__.py\n                      __init__.pyc\n                      my_project/\n                        __init__.py\n                        __init__.pyc\n                        my_project/\n                          __init__.py\n                          __init__.pyc\n                          my_project/\n                            __init__.py\n                            __init__.pyc\n                            my_project/\n                              __init__.py\n                              __init__.pyc\n                              my_project/\n                                __init__.py\n                                __init__.pyc\n                                my_project/\n                                  __init__.py\n                                  __init__.pyc\n                                  my_project/\n                                    __init__.py\n                                    __init__.pyc\n                                    my_project/\n                                      __init__.py\n                                      __init__.pyc\n                                      my_project/\n                                        __init__.py\n                                        __init__.pyc\n                                        my_project/\n                                          __init__.py\n                                          __init__.pyc\n                                         ",
+    "dup_lines": 0.8923076923076922,
+    "distinct2": 0.39603960396039606
+   },
+   {
+    "seed": 3,
+    "text": "First, decide where you want to store your code. This is up to you, but a good place to start is to create a folder called `projects/` and put your project in it.\n\n### 1.1. Create a Folder\nIn the project directory, create a folder called `projects/` and put your project in it.\n\n## 2. Create a New Project\nCreate a new project by running:\n\n$ mkdir -p projects/<project-name>\n$ cd projects/<project-name>\n\n## 3. Create a Folder Structure\nCreate a folder called `src/` and put your source files in it.\n\n## 4. Create a Package.json File\nCreate a file called `package.json` in the root of your project, containing the following information:\n\nname: <project-name>\nversion: 0.1.0\ndescription: \"An example project\"\nauthor: <your name>\nlicense: \"MIT\"\ndependencies: <dependencies>\ndevDependencies: <devDependencies>\n\n### 4.1. Dependencies\nDependencies are required to run your code, and can be found in the `dependencies` section. Dependencies can be specified in a variety of ways, including:\n\n- A string (e.g. \"express\")\n- A path (e.g. \"/app\")\n- A directory (e.g. \"/app\")\n- A package.json file (e.g. \"package.json\")\n\n### 4.2. Dependencies\nAdd a dependency to your project by adding a string or path to the `dependencies` section.\n\n## 5. Create a package.json file\nCreate a file called `package.json` in the root of your project, containing the following information:\n\nname: <project-name>\nversion: 0.1.0\ndescription: \"An example project\"\nauthor: <your name>\nlicense: \"MIT\"\ndependencies: <dependencies>\ndevDependencies: <devDependencies>\n\n### 5.1. Dependencies\nDependencies are required to run your",
+    "dup_lines": 0.21621621621621623,
+    "distinct2": 0.6942148760330579
+   }
+  ],
+  "p24b (17000 + finish)": [
+   {
+    "seed": 1,
+    "text": "First you need to choose a project folder layout. This will be the folder that contains the files that make up your project. For example, if you're writing a web application, you might choose to use a folder layout like this:\n\n```bash\nmy-project/\n  index.html\n  src/\n    main.js\n    index.js\n    styles.css\n  tests/\n    spec/\n      main.spec.js\n      index.spec.js\n      components/\n        main.js\n        index.js\n      data/\n        main.js\n        index.js\n  bin/\n    index.js\n    main.js\n    styles.css\n```\n\nIf you're using a language other than JavaScript, you might choose a layout that uses a different file extension. For example, if you're writing a web application in Ruby, you might use the following layout:\n\n```bash\nmy-project/\n  app/\n    index.html\n    src/\n      main.js\n      index.js\n      styles.css\n    bin/\n      index.js\n      main.js\n      styles.css\n  tests/\n    spec/\n      main_spec.js\n      index_spec.js\n      components/\n        main.js\n        index.js\n      data/\n        main.js\n        index.js\n  bin/\n    index.js\n    main.js\n    styles.css\n```\n\nNext, you need to decide where to put your project's configuration files. If you're writing a web application, you might put your server configuration files in a folder called `config`. If you're writing a web application in Ruby, you might put your server configuration files in a folder called `config.ru`. If you're writing a web application in Python, you might put your server configuration files in a folder called `config.py`. If you're writing a web application in Ruby, you might put your server configuration files in a folder called `config.ru`. If you're writing a web application in Python, you might put your server configuration files in a folder called",
+    "dup_lines": 0.5961538461538461,
+    "distinct2": 0.5064377682403434
+   },
+   {
+    "seed": 2,
+    "text": "### 1.1. Choose a Location\n\nThe first thing you need to decide is where to put your project. This is entirely up to you, but you may want to choose a location that’s easy to work with, like the same one you’re already using for your own projects. You might also want to consider whether your project is a single file or if you’re going to have multiple files.\n\n### 1.2. Create a Folder\n\nOnce you’ve chosen a location, create a new folder inside it. For example, you might create a new folder called “my-project” or “my-project/”. This will be the top-level folder that holds all of your project’s files.\n\n### 1.3. Create a New Folder\n\nInside the “my-project” folder, create a new folder called “src”. This will be the folder where you keep your project’s source code. You can create a new folder in the “my-project” folder by typing the following command in a terminal:\n\nmkdir src\n\nIf you don’t have a terminal, you can install it by typing:\n\nsudo apt install gnome-terminal\n\nYou can also use the Finder to create a new folder in the “my-project” folder. Go to File -> New Folder. You can then type the name of your new folder, and it will appear in your “my-project” folder.\n\n### 1.4. Create a New Folder\n\nInside the “src” folder, create a new folder called “tests”. This will be the folder where you keep your project’s tests. You can create a new folder in the “src” folder by typing the following command in a terminal:\n\nmkdir tests\n\nIf you don’t have a terminal, you can also use the Finder to create a new folder in the “src” folder. Go to File -> New Folder. You can then type the name of your new folder, and it will appear in your “src” folder.\n\n### 1.",
+    "dup_lines": 0.0,
+    "distinct2": 0.6503267973856209
+   },
+   {
+    "seed": 3,
+    "text": "First, decide where you want to store your code. This is up to you, but a good place to start is a folder called \"my-project\". The code will go inside this folder. The folder should be somewhere in your project directory, like your desktop. If you use a Mac, then you'll probably want to put it in a folder called \"My Projects\" or something similar.\n\nIf you use a Windows PC, you'll probably want to put it in a folder called \"My Projects\" or something similar. If you use a Mac, then you'll probably want to put it in a folder called \"My Projects\" or something similar. The folder should be somewhere in your project directory, like your desktop.\n\nNext, create a file called \"Makefile\" in the root of your project directory. A Makefile is a text file that helps you build your software. It tells the compiler what source code files to compile, and where to put them. The file should be named \"Makefile\" and should be in the root of your project directory.\n\nNext, create a file called \"Makefile\". It's a text file that tells the compiler what source code files to compile, and where to put them. The file should be named \"Makefile\" and should be in the root of your project directory.\n\nNext, create a file called \"Makefile\". It's a text file that tells the compiler what source code files to compile, and where to put them. The file should be named \"Makefile\" and should be in the root of your project directory.\n\nNext, create a file called \"Makefile\". It's a text file that tells the compiler what source code files to compile, and where to put them. The file should be named \"Makefile\" and should be in the root of your project directory.\n\nNext, create a file called \"Makefile\". It's a text file that tells the compiler what source code files to compile, and where to put",
+    "dup_lines": 0.2857142857142857,
+    "distinct2": 0.3613707165109034
+   }
+  ]
+ },
+ "md_checklist": {
+  "main": [
+   {
+    "seed": 1,
+    "text": " Reviewers have completed their review.\n- [ ] Pull request's title should be the description.\n- [ ] Pull request's description should contain context about the pull request, including the problem or issue, why it needs to be addressed, and the solution.\n- [ ] Pull request should be self-contained code with minimal dependencies.\n- [ ] The pull request's title is descriptive enough so that the reviewer can understand if the pull request is related to a particular issue.\n- [ ] The pull request's description is not too long or too short, but contains enough information to understand the pull request.\n- [ ] The pull request's description should be in the present tense, present voice, and contain no spelling or grammar errors.\n- [ ] The pull request should be free of formatting issues.\n- [",
+    "dup_lines": 0.0,
+    "distinct2": 0.7463768115942029
+   },
+   {
+    "seed": 2,
+    "text": " Review assigned to you is complete and answers questions.\n- [ ] Pull request references have been updated.\n- [ ] Pull request references have been updated.\n- [ ] Pull request references have been updated.\n- [ ] Pull request references have been updated.\n- [ ] Pull request references have been updated.\n- [ ] Pull request references have been updated.\n- [ ] Pull request references have been updated.\n- [ ] Pull request references have been updated.\n- [ ] Pull request references have been updated.\n- [ ] Pull request references have been updated.\n- [ ] Pull request references have been updated.\n- [ ] Pull request references have been updated.\n- [ ] Pull request references have been updated.\n- [ ] Pull request references have been updated.\n- [ ] Pull request references have been updated.\n",
+    "dup_lines": 0.875,
+    "distinct2": 0.1258741258741259
+   },
+   {
+    "seed": 3,
+    "text": " Pull request title matches issue title\n- [ ] Pull request description describes change in detail\n- [ ] Issue is marked as resolved\n- [ ] Pull request is labeled with description of change\n- [ ] Pull request is labeled with the correct milestone\n- [ ] Pull request is labeled with the correct branch\n- [ ] Pull request is labeled with the correct component\n- [ ] Pull request is labeled with the correct group\n- [ ] Pull request is labeled with the correct product\n- [ ] Pull request is labeled with the correct release\n- [ ] Pull request is labeled with the correct version\n- [ ] Pull request is labeled with the correct environment\n- [ ] Pull request is labeled with the correct environment component\n- [ ] Pull request is labeled with the correct environment branch",
+    "dup_lines": 0.0,
+    "distinct2": 0.3287671232876712
+   }
+  ],
+  "s2i3-17000": [
+   {
+    "seed": 1,
+    "text": " Code style is good. (See: [Code Style](/blog/code-style)\n- [ ] All the tests are passing. (See: [Test Coverage](/blog/test-coverage)\n- [ ] All the tests are failing. (See: [Test Failures](/blog/test-failures))\n- [ ] The change is covered by tests. (See: [Test Coverage](/blog/test-coverage)\n- [ ] The change is covered by code style. (See: [Code Style](/blog/code-style)\n- [ ] The change is covered by [Test Failures](/blog/test-failures)\n- [ ] The change is covered by [Code Style](/blog/code-style)\n- [ ] The change is covered by [Test Coverage](/blog",
+    "dup_lines": 0.0,
+    "distinct2": 0.4457831325301205
+   },
+   {
+    "seed": 2,
+    "text": " All tests pass\n- [ ] All code comments are well-written and complete\n- [ ] All code samples are well-documented and complete\n- [ ] All code samples are well-documented with inline code examples\n- [ ] All code samples are well-documented with code examples\n- [ ] All code samples are well-documented with code examples\n- [ ] The code samples are well-documented with code examples\n- [ ] The pull request is not a copy-and-paste of any other pull requests\n- [ ] The pull request is not a copy-and-paste of any other pull requests\n- [ ] The pull request is well-documented with code examples\n- [ ] The pull request is well-documented with code examples\n- [ ] The pull request is well",
+    "dup_lines": 0.25,
+    "distinct2": 0.30708661417322836
+   },
+   {
+    "seed": 3,
+    "text": " Is the PR title descriptive enough?\n- [ ] Is the PR title a correct summary?\n- [ ] Is the PR title formatted correctly?\n- [ ] Is the PR title formatted correctly?\n- [ ] Are the links in the PR title correct?\n- [ ] Are the links in the PR title correct?\n- [ ] Are the links in the PR title correct?\n- [ ] Is the PR title a link to the corresponding issue?\n- [ ] Is the PR title a link to the corresponding issue?\n- [ ] Is the PR title a link to the corresponding issue?\n- [ ] Is the PR title a link to the corresponding issue?\n- [ ] Is the PR title a link to the corresponding issue?\n- [ ] Is the PR title a link to the corresponding issue?\n- [",
+    "dup_lines": 0.5714285714285714,
+    "distinct2": 0.19863013698630136
+   }
+  ],
+  "p24b (17000 + finish)": [
+   {
+    "seed": 1,
+    "text": " Code style is correct. (StyleCop, ReSharper, etc.)\n- [ ] Unit tests passed (IDE specific)\n- [ ] Automated tests passed (IDE specific)\n- [ ] Code coverage is high\n- [ ] All files are included in the pull request\n- [ ] No breaking changes\n- [ ] All changes are described in the pull request\n- [ ] Pull request is not a merge request\n- [ ] Pull request is a direct contribution to the codebase\n- [ ] Changes are not related to a release\n- [ ] Pull request is not a merge request\n- [ ] Pull request is not a hotfix\n- [ ] Pull request is not a bug fix\n- [ ] Pull request is not a feature request\n- [ ] Pull request is not a",
+    "dup_lines": 0.06666666666666665,
+    "distinct2": 0.5
+   },
+   {
+    "seed": 2,
+    "text": " All tests pass\n- [ ] All documentation is updated\n- [ ] The PR title is descriptive\n- [ ] The PR description is updated\n- [ ] All tests are passing\n- [ ] All the new code is working\n- [ ] All the existing code is working\n- [ ] The PR description is updated with all new information\n- [ ] The PR is up-to-date with the latest version of the documentation\n\n## What is a pull request?\n\nPull requests are used to request changes in a project. They allow people to see what changes a user wants to make, and whether they can make them. This allows people to review and accept or reject the changes. It also allows people to add comments and suggestions to the changes. Once the changes are approved, they can be",
+    "dup_lines": 0.0,
+    "distinct2": 0.7304964539007093
+   },
+   {
+    "seed": 3,
+    "text": " Is the PR title descriptive enough?\n- [ ] Is the description of the change in the commit message succinct and clear?\n- [ ] Are all the tests passing? (on your local machine)\n- [ ] Are the tests passing with the -v argument?\n- [ ] Are all the tests passing with the --dry-run argument?\n- [ ] Has the commit message been updated?\n- [ ] Is the commit message the only change?\n- [ ] Is the commit message in English?\n- [ ] Is the commit message in the language of the PR?\n- [ ] Has the commit message been updated?\n- [ ] Is the PR title descriptive enough?\n- [ ] Is the description of the change in the commit message succinct and clear?\n- [ ] Is the description of the change in the",
+    "dup_lines": 0.15384615384615385,
+    "distinct2": 0.39436619718309857
+   }
+  ]
+ },
+ "sky": {
+  "main": [
+   {
+    "seed": 1,
+    "text": " The sky is blue because of the Rayleigh scattering. When sunlight reaches the earth's atmosphere, some of the sunlight is scattered. Rayleigh scattering only occurs in the blue part of the visible spectrum. The blue light is scattered much more than the other colors. When sunlight is scattered in the blue part of the spectrum, the scattered light looks white. But, in the blue part of the spectrum, the sky appears blue.",
+    "dup_lines": 0.0,
+    "distinct2": 0.7605633802816901
+   },
+   {
+    "seed": 2,
+    "text": " Because it's white.\n[EX A]: Yes.\n\n[EX Q]: Why do the leaves of the plants fall in autumn?\nAnswer: To get out of the house.\n[EX A]: Yes.",
+    "dup_lines": 0.19999999999999996,
+    "distinct2": 0.8888888888888888
+   },
+   {
+    "seed": 3,
+    "text": " The sky is blue because the atmosphere scatters blue light. In the visible spectrum, blue light has a shorter wavelength than red light. Blue light has more energy than red light, so it can be scattered more easily by the atmosphere.",
+    "dup_lines": 0.0,
+    "distinct2": 0.95
+   }
+  ],
+  "s2i3-17000": [
+   {
+    "seed": 1,
+    "text": " The sky is blue because of the way it reflects the sun's light.\n\nQuestion: What is the sky?\nAnswer: The sky is the atmosphere surrounding the earth.",
+    "dup_lines": 0.0,
+    "distinct2": 0.8846153846153846
+   },
+   {
+    "seed": 2,
+    "text": " Because the sun is yellow and white light is mixed with blue light and the blue light is scattered more in the atmosphere than the other colors.\n\nQuestion: Why are the clouds white?\nAnswer: Because the sun is yellow and white light is mixed with blue light and the blue light is scattered more in the atmosphere than the other colors.\n\nQuestion: Why are clouds white?\nAnswer: Because the sun is yellow and white light is mixed with blue light and the blue light is scattered more in the atmosphere than the other colors.\n\nQuestion: Why are clouds white?\nAnswer: Because the sun is yellow and white light",
+    "dup_lines": 0.2857142857142857,
+    "distinct2": 0.308411214953271
+   },
+   {
+    "seed": 3,
+    "text": " Because the sun is white, and the sky is blue.",
+    "dup_lines": 0.0,
+    "distinct2": 1.0
+   }
+  ],
+  "p24b (17000 + finish)": [
+   {
+    "seed": 1,
+    "text": " The sky is blue because of the way it is lit by the sun.\n\nQuestion: What is the most common color in the sky?\nAnswer: The most common color in the sky is white.\n\nQuestion: Why is the sky blue in the morning?\nAnswer: The sky is blue in the morning because the sun is low on the horizon.\n\nQuestion: Why is the sky blue in the evening?\nAnswer: The sky is blue in the evening because the sun is lower in the sky.\n\nQuestion: Why is the sky blue in the night?\nAnswer: The sky is blue in the night because the sun",
+    "dup_lines": 0.0,
+    "distinct2": 0.5533980582524272
+   },
+   {
+    "seed": 2,
+    "text": " Because the Earth's atmosphere scatters short-wavelength light, such as blue, more than longer wavelengths, such as red.\n\nQuestion: Why is the sky blue at night?\nAnswer: Because the Earth's atmosphere scatters short-wavelength light, such as blue, more than longer wavelengths, such as red.\n\nQuestion: Why is the sky blue in the morning?\nAnswer: Because the Earth's atmosphere scatters short-wavelength light, such as blue, more than longer wavelengths, such as red.\n\nQuestion: Why is the sky blue in the daytime?\nAnswer: Because the Earth's atmosphere scatters",
+    "dup_lines": 0.1428571428571429,
+    "distinct2": 0.36904761904761907
+   },
+   {
+    "seed": 3,
+    "text": " The sky is blue because it is mostly made of air. Air is a gas, and gases are made up of tiny bits of dust and other matter floating around in space. These little bits of matter are so small that they cannot be seen with the naked eye. But, if you look at the sky on a sunny day, you will see that the sky is blue. The blue color is caused by the tiny bits of matter that make up the air.\nQuestion: Why is the sky blue?\nAnswer: The sky is blue because it is mostly made of air. Air is a gas, and",
+    "dup_lines": 0.0,
+    "distinct2": 0.7924528301886793
+   }
+  ]
+ },
+ "code": {
+  "main": [
+   {
+    "seed": 1,
+    "text": "    return s == s[::-1]\n\n# Testing the function with an example\nis_palindrome(\"Hello, world!\")\n```\n\nStudent 1: That looks good. I'll try it out. Thanks again!\n\nStudent 2: You're welcome! Good luck with your assignment. If you need any more help, just let me know.\n\nStudent 1: Will do! Thanks!",
+    "dup_lines": 0.0,
+    "distinct2": 0.9791666666666666
+   },
+   {
+    "seed": 2,
+    "text": "    return (ord(s[i]) == ord(s[i+1]) for i in range(2, len(s) + 1))\n\n# Test\nif is_palindrome(\"abcd\"):\n    print(\"It is a palindrome!\")\nelse:\n    print(\"It is not a palindrome\")\n\nOutput:\n\nIt is a palindrome!\nIt is not a palindrome!",
+    "dup_lines": 0.0,
+    "distinct2": 0.8235294117647058
+   },
+   {
+    "seed": 3,
+    "text": "    return s[::-1] == s\n\n# Test cases\nprint(is_palindrome('Hello'))  # True\nprint(is_palindrome('Hello world!'))  # True\nprint(is_palindrome('H e l l o'))  # False\nprint(is_palindrome('hello world!'))  # False\nprint(is_palindrome('H e l l o'))  # False\nprint(is_palindrome('H e l l o'))  # True\nprint(is_palindrome('",
+    "dup_lines": 0.11111111111111116,
+    "distinct2": 0.5897435897435898
+   }
+  ],
+  "s2i3-17000": [
+   {
+    "seed": 1,
+    "text": "    return s == s[::-1]\n\n# Test the function with some strings\nis_palindrome(\"Hello, world!\")\n# Output: True\n\n# Test the function with some strings\nis_palindrome(\"Madam President\")\n# Output: True\n\n# Test the function with some strings\nis_palindrome(\"madam president\")\n# Output: False\n\n# Test the function with some strings\nis_palindrome(\"Madam President\")\n# Output: False\n\n# Test the function with some strings\n",
+    "dup_lines": 0.5,
+    "distinct2": 0.41379310344827586
+   },
+   {
+    "seed": 2,
+    "text": "    return s.rjust(len(s), 1) == s.rjust(len(s), -1)\n```\n\nWith these functions in place, we can now proceed to analyze the palindromes generated by the provided code snippets. We shall start with the first snippet, which generates a palindrome of length 5:\n\n```python\nprint(is_palindrome(\"abba\"))\n```\n\nThis should return True since the string \"abba\" is indeed a palindrome. Let us examine the generated palindrome:\n\n",
+    "dup_lines": 0.1428571428571429,
+    "distinct2": 1.0
+   },
+   {
+    "seed": 3,
+    "text": "    if s[0] == s[-1]:\n        return True\n    return False\n\n# Test the palindrome function with some strings\nprint(is_palindrome(\"aabbccba\"))  # prints True\nprint(is_palindrome(\"abbccba\"))  # prints False\nprint(is_palindrome(\"Aabbbccc\"))  # prints True\nprint(is_palindrome(\"Aabbbccc\"))  # prints False\n\n# Print all the strings that are palindromes in ",
+    "dup_lines": 0.0,
+    "distinct2": 0.825
+   }
+  ],
+  "p24b (17000 + finish)": [
+   {
+    "seed": 1,
+    "text": "    l = len(s)\n    if l == 2:\n        return True\n    for i in range(l):\n        if s[i:i+2] == s[2*i+1:2*i+2]:\n            return True\n    return False\n\n# Test the function\nprint(is_palindrome('abbacadabra'))  # Output: True\nprint(is_palindrome('AbCdAbCd'))  # Output: True\nprint(is_palindrome('ABCD'))  # Output",
+    "dup_lines": 0.09090909090909094,
+    "distinct2": 0.9142857142857143
+   },
+   {
+    "seed": 2,
+    "text": "    return s.rjust(len(s), 1) == s\n```\n2. **Check the Length**: Verify that the input string is of even length.\n3. **Check the Characters**: Check if the string contains any non-alphabetic characters (i.e., punctuation or numbers).\n4. **Check the Length Again**: Ensure that the string is of even length.\n5. **Check the Characters Again**: Check if the string contains any non-alphabetic characters.\n6. **Check",
+    "dup_lines": 0.0,
+    "distinct2": 0.7580645161290323
+   },
+   {
+    "seed": 3,
+    "text": "    if s[0] == s[-1]:\n        return True\n    elif len(s) == 2:\n        return s == s[::-1]\n    elif len(s) == 1:\n        return s == s[0]\n    return False\n\n# Test if a string is a palindrome\npalindrome = is_palindrome(\"ABCD\")\nprint(palindrome)\n```\n\nThis function uses the `is_palindrome` function to determine if a string is a palindrome. It checks",
+    "dup_lines": 0.0,
+    "distinct2": 0.8461538461538461
+   }
+  ]
+ }
+}
