@@ -345,6 +345,75 @@ class DecayTail(TrainerCallback):
         print(f"[DECAY TAIL] from step {start}: linear to 0 over {n} steps (stop at {start + n})", flush=True)
 
 
+def parse_lr_cycles(spec: str) -> list[tuple[str, int]]:
+    """'D0;W,H,D;W,H,D' -> [("anneal", D0), ("warm", W), ("hold", H), ("anneal", D), ...]: a lone number is an
+    anneal to 0, a triple is one heat / quench cycle (warm-up back to the base rate, hold, anneal to 0)."""
+    segs: list[tuple[str, int]] = []
+    for part in spec.split(";"):
+        nums = [int(x) for x in part.split(",")]
+        if len(nums) == 1:
+            segs.append(("anneal", nums[0]))
+        elif len(nums) == 3:
+            segs += [("warm", nums[0]), ("hold", nums[1]), ("anneal", nums[2])]
+        else:
+            raise ValueError(f"lr cycles {spec!r}: each part is D or W,H,D")
+    if not segs or any(n < 1 for k, n in segs if k != "hold") or any(n < 0 for _, n in segs):
+        raise ValueError(f"lr cycles {spec!r}: warm-ups and anneals need at least one step")
+    return segs
+
+
+def lr_cycle_factor(segs: list[tuple[str, int]], start: int, s: int) -> float:
+    """The base-rate multiplier at optimizer step s of a run resumed at `start` (DecayTail's convention: an anneal
+    from its first step a reads (a + n - s) / n, so 1 at a and 0 at a + n; a warm-up reads (s - a) / n)."""
+    o = s - start
+    for kind, n in segs:
+        if o < n:
+            return 1.0 if kind == "hold" else (o / n if kind == "warm" else (n - o) / n)
+        o -= n
+    return 0.0
+
+
+def lr_cycle_marks(segs: list[tuple[str, int]], start: int) -> tuple[list[int], list[int]]:
+    """(anneal ends, hold ends) as absolute steps: the quenched and the heated states."""
+    ends, holds, at = [], [], start
+    for kind, n in segs:
+        at += n
+        (ends if kind == "anneal" else holds if kind == "hold" else []).append(at)
+    return ends, holds
+
+
+class LrCycles(TrainerCallback):
+    """§24k (operator, 2026-10-23: "refine grain size by multiple heat / quench cycles"): a RESUMED constant-rate run
+    follows parse_lr_cycles' segments from the resumed step, keeping the optimizer state and the data position. Every
+    anneal's end is evaluated and saved (the quenched checkpoints), every hold's end evaluated (the heated state).
+    Patched at the first step after the checkpoint load, as DecayTail is."""
+
+    def __init__(self, spec: str):
+        self.segs = parse_lr_cycles(spec)
+        self.total = sum(n for _, n in self.segs)
+        self.ends: set[int] = set()
+        self.holds: set[int] = set()
+        self.done = False
+
+    def on_step_begin(self, args, state, control, lr_scheduler=None, **kw):
+        if self.done or lr_scheduler is None:
+            return
+        self.done = True
+        start, segs = state.global_step, self.segs
+        lr_scheduler.lr_lambdas = [lambda s, start=start, segs=segs: lr_cycle_factor(segs, start, s)] * len(lr_scheduler.lr_lambdas)
+        ends, holds = lr_cycle_marks(segs, start)
+        self.ends, self.holds = set(ends), set(holds)
+        print(f"[LR CYCLES] from step {start}: {segs}; anneal ends {ends}, hold ends {holds} (stop at {start + self.total})", flush=True)
+
+    def on_step_end(self, args, state, control, **kw):
+        if state.global_step in self.ends:
+            control.should_save = True
+            control.should_evaluate = True
+        elif state.global_step in self.holds:
+            control.should_evaluate = True
+        return control
+
+
 class StopAtStep(TrainerCallback):
     """End training after optimizer step N, with that step's eval and checkpoint (the Trainer runs its
     save / evaluate for the step before it acts on should_training_stop)."""
@@ -589,6 +658,12 @@ def main() -> int:
         help="§24c: with --resume, decay linearly to 0 over this many steps from the resumed step",
     )
     ap.add_argument(
+        "--lr-cycles",
+        default="",
+        help="§24k: with --resume, heat / quench cycles from the resumed step, 'D0;W,H,D;...' (an anneal, then "
+        "warm-up / hold / anneal triples); every anneal end is evaluated and saved",
+    )
+    ap.add_argument(
         "--stop-at-step",
         type=int,
         default=0,
@@ -826,6 +901,10 @@ def main() -> int:
         if not args.resume:
             raise SystemExit("--decay-tail ends a RESUMED run (it keeps the checkpoint's optimizer and data position)")
         cbs.append(DecayTail(args.decay_tail))
+    if args.lr_cycles:
+        if not args.resume or args.decay_tail:
+            raise SystemExit("--lr-cycles shapes a RESUMED run's rate, in place of --decay-tail")
+        cbs.append(LrCycles(args.lr_cycles))
     if args.stop_at_step:
         cbs.append(StopAtStep(args.stop_at_step))
     trainer = ParamGroupTrainer(

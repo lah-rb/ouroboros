@@ -582,6 +582,42 @@
       "fp32": "~/models/rock-olmo/p24h-c6-xml11-s0/checkpoint-125",
       "steps": 125,
       "tokens": 16384000
+    },
+    {
+      "name": "p24k-c6-xml13-s0a-e021",
+      "date": "2026-10-23",
+      "parent": "p24c-c6-xml6-s0",
+      "path": "~/models/rock-olmo/p24k-c6-xml13-s0a/anneal-1848",
+      "run_dir": "~/models/rock-olmo/p24k-c6-xml13-s0a-e021",
+      "result": "queued: §24k heat/quench, anneal 1 (step 1848; redoes the sibling's 348-step anneal from p24c-1500)",
+      "fp32": "~/models/rock-olmo/p24k-c6-xml13-s0a/anneal-1848"
+    },
+    {
+      "name": "p24k-c6-xml13-s0a-e027",
+      "date": "2026-10-23",
+      "parent": "p24c-c6-xml6-s0",
+      "path": "~/models/rock-olmo/p24k-c6-xml13-s0a/anneal-2396",
+      "run_dir": "~/models/rock-olmo/p24k-c6-xml13-s0a-e027",
+      "result": "queued: §24k heat/quench, anneal 2 (step 2396)",
+      "fp32": "~/models/rock-olmo/p24k-c6-xml13-s0a/anneal-2396"
+    },
+    {
+      "name": "p24k-c6-xml13-s0a-e034",
+      "date": "2026-10-23",
+      "parent": "p24c-c6-xml6-s0",
+      "path": "~/models/rock-olmo/p24k-c6-xml13-s0a/anneal-2944",
+      "run_dir": "~/models/rock-olmo/p24k-c6-xml13-s0a-e034",
+      "result": "queued: §24k heat/quench, anneal 3 (step 2944)",
+      "fp32": "~/models/rock-olmo/p24k-c6-xml13-s0a/anneal-2944"
+    },
+    {
+      "name": "p24k-c6-xml13-s0a",
+      "date": "2026-10-23",
+      "parent": "p24c-c6-xml6-s0",
+      "path": "~/models/rock-olmo/p24k-c6-xml13-s0a/final",
+      "run_dir": "~/models/rock-olmo/p24k-c6-xml13-s0a",
+      "result": "queued: §24k heat/quench cycles from p24c-1500, 348;50,150,348 x3 (final = anneal 4, step 3492)",
+      "fp32": "~/models/rock-olmo/p24k-c6-xml13-s0a/final_fp32"
     }
   ],
   "groups": [

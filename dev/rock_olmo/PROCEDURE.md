@@ -4966,3 +4966,48 @@ Every full-rate arm sat at plain 2.217–2.223 there. So the drift is the rate's
 - Kept: every `final` / `final_fp32`, plus the hot checkpoints p24c-1500, p24g-1500, p24h-125 and p23-s1 keep-7700.
 - Moved: the older work (`olmo2-1b-spectra-full`, p19–p22) was pruned to its registered weights, moved to the oa-mirrors HDD (`rock_olmo_archive/`, verified file for file) and symlinked back.
 - Addendum (2026-10-23): the §22b sentinel arm (`p22b-c6-xml1-s0`, rescaled sentinel rows, step 500), re-measured on the GPU fp32 instrument, reads PSM 0.179 / 0.284 / 0.030 and SPM 0.522, identical to its CPU record. So the rescale's +0.022 over s0 at step 500 is s0's own endpoint value. The decay on FIM data (s0 → s0a, +0.067) did about three times what the rescale did. Stage 1 then gave back ~0.04 (s0a 0.246 → s1 0.209), and stage 2 held it at 0.20–0.21.
+
+### 24k. Heat / quench cycles: re-warm the hot branch, anneal, repeat — pre-registration (2026-10-23 11:05)
+
+**Operator (2026-10-23).**
+- "In steel you can refine grain size by putting the steel through multiple heat/quench cycles. I am wondering if we can better ingrain the copy suffix by re-warming, training a few steps, then annealing to 0 again. Repeat 2 to 4 times in total, and see if FIM continues to increase and whether or not general loss benchmarks can be preserved decently during the process."
+- Expected by the operator: "probably not going to work".
+- Rulings: start from p24c's hot checkpoint-1500 and redo the first anneal; cycles of warm 50 / hold 150 / anneal 348.
+- p24d's and the sibling's optimizer states were deleted in the 10-23 cleanup. p24c-1500 is the hot checkpoint that carries its optimizer and data position.
+
+**Why it might work (§24j).**
+- PSM copy_suffix rose every time a decay ran on FIM data: s0 → s0a +0.067, p24c → its sibling +0.030.
+- Nothing else moved it: stage 1 gave ~0.04 back, and stage 2's decays held it flat.
+- If each anneal sets part of the PSM switch, repeated anneals may accumulate.
+
+**Why it may not.**
+- §24c's PSM crept at +0.02 per 500 steps at constant rate.
+- Each hold re-heats the model to the rate's noise floor (the §24 drift), which may also erase what the previous anneal set.
+
+**Tooling.** `train_full --lr-cycles "D0;W,H,D;..."` patches a RESUMED run's rate, as `--decay-tail` does (`parse_lr_cycles`, `lr_cycle_factor`, `lr_cycle_marks`; tests `tests/test_lr_cycles.py`).
+- An anneal reads (a + n − s)/n from its first step a, and a warm-up reads (s − a)/n.
+- Every anneal end is evaluated and saved; every hold end is evaluated (the heated state).
+
+**Design.**
+
+| | |
+|---|---|
+| name | `p24k-c6-xml13-s0a`; the anneal ends are `-e021` (1848), `-e027` (2396), `-e034` (2944) and the final (3492) |
+| resume | p24c `checkpoint-1500` (hard-linked into the run dir): optimizer, scheduler (constant 2.13757e-5) and data position |
+| data | `v6/stage0_retry` (`packed_L`, fill 0.9): p24c's own stream, the next unseen blocks |
+| rate | `348; 50,150,348; 50,150,348; 50,150,348`: anneal 1500 → 1848, then three cycles, re-warmed to 2.138e-5 over 50 steps, held 150, annealed to 0 over 348. 1,992 steps, ~4.1 h |
+| readouts | CPU check-in at every anneal end (PSM / SPM 402 items, val, sentinel movement from 17000); val at every hold end; then on the four anneal ends the GPU bench and the general fill probe (§24j) |
+
+**References.**
+- Sibling (`p24c-c6-xml6-s0a`, one 348-step anneal from 1500): PSM 0.269, SPM 0.493; val fim 2.232 / plain 2.223 / paper 1.688 / replay 2.160; GENERAL 65.2, MMLU 39.5, wikitext 12.48; general fill (bounded) XML psm 0.062 / md spm 0.197.
+- Hot (1500): PSM 0.239, plain 2.238, GENERAL 64.7, wikitext 12.66.
+- s.e. of a PSM reading is ~0.035.
+
+**Predictions.**
+- **K1, cycle 1 reproduces the sibling.** PSM at 1848 within ±0.05 of 0.269, and val within ±0.005 of the sibling's. FSDP is not bit-reproducible, but the recipe and the data are the sibling's.
+- **K2, the grain-refinement hypothesis.** PSM copy_suffix at the fourth anneal ≥ the first's + 0.05, with no anneal more than one s.e. (0.035) below its predecessor. The general fill probe's PSM rate at the fourth anneal must also exceed the first's.
+  - *Null (the operator's prior):* PSM plateaus within noise of ~0.27.
+- **K3, general text survives.**
+  - val-plain at every anneal end ≤ 2.230, and replay ≤ 2.170 (the sibling's +0.007 / +0.010).
+  - At the fourth anneal, the bench holds GENERAL ≥ 64.7 and wikitext ≤ 12.66 (no worse than the hot endpoint), and stays within 0.5 GENERAL of the sibling.
+  - The heated evals (hold ends) are expected to return to the rate's floor, plain ≈ 2.23–2.24.
