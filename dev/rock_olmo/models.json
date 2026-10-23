@@ -588,7 +588,7 @@
       "date": "2026-10-23",
       "parent": "p24c-c6-xml6-s0",
       "path": "~/models/rock-olmo/p24k-c6-xml13-s0a/anneal-1848",
-      "run_dir": "~/models/rock-olmo/p24k-c6-xml13-s0a-e021",
+      "run_dir": "~/models/rock-olmo/p24k-c6-xml13-s0a",
       "result": "§24k anneal 1 (step 1848; = the sibling's recipe): PSM 0.276, val fim 2.232 / plain 2.223; GENERAL 65.3, MMLU 39.5, wikitext 12.48; general fill 0.106",
       "fp32": "~/models/rock-olmo/p24k-c6-xml13-s0a/anneal-1848"
     },
@@ -597,7 +597,7 @@
       "date": "2026-10-23",
       "parent": "p24c-c6-xml6-s0",
       "path": "~/models/rock-olmo/p24k-c6-xml13-s0a/anneal-2396",
-      "run_dir": "~/models/rock-olmo/p24k-c6-xml13-s0a-e027",
+      "run_dir": "~/models/rock-olmo/p24k-c6-xml13-s0a",
       "result": "§24k anneal 2 (step 2396, after one re-warm 50 / hold 150 / anneal 348): PSM 0.276 (flat), val unchanged; GENERAL 65.0, MMLU 38.9, wikitext 12.51; fill 0.115",
       "fp32": "~/models/rock-olmo/p24k-c6-xml13-s0a/anneal-2396"
     },
@@ -606,7 +606,7 @@
       "date": "2026-10-23",
       "parent": "p24c-c6-xml6-s0",
       "path": "~/models/rock-olmo/p24k-c6-xml13-s0a/anneal-2944",
-      "run_dir": "~/models/rock-olmo/p24k-c6-xml13-s0a-e034",
+      "run_dir": "~/models/rock-olmo/p24k-c6-xml13-s0a",
       "result": "§24k anneal 3 (step 2944): PSM 0.246 (down one s.e.), val unchanged; GENERAL 65.1, MMLU 38.8, wikitext 12.57; fill 0.113 -- cycles do not compound (K2 falsified)",
       "fp32": "~/models/rock-olmo/p24k-c6-xml13-s0a/anneal-2944"
     },
