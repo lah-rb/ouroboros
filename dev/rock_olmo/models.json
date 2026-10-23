@@ -545,8 +545,10 @@
       "parent": "olmo-s2i3-17000",
       "path": "~/models/rock-olmo/p24d-c6-xml7-s0/final",
       "run_dir": "~/models/rock-olmo/p24d-c6-xml7-s0",
-      "result": "queued: §24d ramp -- FIM share 1/8 -> 7/8 by step 750 over stage 0's own plain + FIM rows (17000 + moments, 2.138e-5)",
-      "fp32": "~/models/rock-olmo/p24d-c6-xml7-s0/final_fp32"
+      "result": "§24d FIM-share ramp 1/8 -> 7/8: plain/replay drift identical to p24c's at every eval (2.236 / 2.172 at 1,500); PSM 0.097 at 500, 0.216 at 1,000, 0.187 at 1,500; GENERAL 64.9, MMLU 39.8, wikitext 12.66 (= p24c hot)",
+      "fp32": "~/models/rock-olmo/p24d-c6-xml7-s0/final_fp32",
+      "tokens": 49152000,
+      "steps": 1500
     },
     {
       "name": "p24e-c6-xml8-s0",

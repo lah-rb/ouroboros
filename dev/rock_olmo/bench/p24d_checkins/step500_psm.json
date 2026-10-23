@@ -1,0 +1,208 @@
+[
+ {
+  "model": "step500",
+  "path": "/home/lah-rb/models/rock-olmo/p24d-c6-xml7-s0/checkin-500",
+  "order": "psm",
+  "sentinels": "olmo",
+  "spm_style": "suffix_first",
+  "n": 402,
+  "exact": 0.087,
+  "prefix": 0.087,
+  "numeric_exact": 0.07,
+  "n_numeric": 201,
+  "by_class": {
+   "copy_prefix": {
+    "n": 134,
+    "exact": 0.149,
+    "prefix": 0.149,
+    "numeric_exact": 0.149,
+    "n_numeric": 67
+   },
+   "copy_suffix": {
+    "n": 134,
+    "exact": 0.097,
+    "prefix": 0.097,
+    "numeric_exact": 0.03,
+    "n_numeric": 67
+   },
+   "free": {
+    "n": 134,
+    "exact": 0.015,
+    "prefix": 0.015,
+    "numeric_exact": 0.03,
+    "n_numeric": 67
+   }
+  },
+  "seconds": 1529,
+  "samples": [
+   {
+    "class": "copy_prefix",
+    "prefix": " implemented in an industrial operation resulting in around ",
+    "answer": "20",
+    "gen": " 20% energy reduction and 15",
+    "exact": true
+   },
+   {
+    "class": "copy_prefix",
+    "prefix": "tress/strain. According to [28], d 14 , d 15 , d 33 , and d ",
+    "answer": "31",
+    "gen": " 1-4, 1-",
+    "exact": false
+   },
+   {
+    "class": "copy_suffix",
+    "prefix": " the Legislative Assembly of Western Australia between June ",
+    "answer": "2001",
+    "gen": " 2008. She was re-elected",
+    "exact": false
+   },
+   {
+    "class": "copy_suffix",
+    "prefix": "Concept.\nThe story is a comedy about two dimwitted men from ",
+    "answer": "Brussels",
+    "gen": " Belgium in the 1930s.",
+    "exact": false
+   },
+   {
+    "class": "copy_suffix",
+    "prefix": "t has in fact been shown to disrupt keratin in MCF-7 cells [",
+    "answer": "12",
+    "gen": " [13]. The rod domain of IF",
+    "exact": false
+   },
+   {
+    "class": "copy_prefix",
+    "prefix": "ing are the statistics of the Libyan Premier League for the ",
+    "answer": "2000",
+    "gen": " 2000\u201301 Libyan Premier League",
+    "exact": true
+   },
+   {
+    "class": "free",
+    "prefix": "round a center wavelength of 780 nm and a pulse width below ",
+    "answer": "13",
+    "gen": " 20 fs, the fluorescence of N",
+    "exact": false
+   },
+   {
+    "class": "copy_prefix",
+    "prefix": "adino language.\nBiography.\nKoen-Sarano was born in Milan in ",
+    "answer": "1939",
+    "gen": " born in Milan, Italy, in ",
+    "exact": false
+   },
+   {
+    "class": "copy_suffix",
+    "prefix": "led Steps And Cautionary Steps Of TIG Welding\n\nChoosing And ",
+    "answer": "Preparing",
+    "gen": " electrode\n\n  1. Prepare the",
+    "exact": false
+   },
+   {
+    "class": "free",
+    "prefix": "ly support the use of prehabilitation as standard practice. ",
+    "answer": "19",
+    "gen": " The use of a prehabilitation bundle",
+    "exact": false
+   },
+   {
+    "class": "copy_prefix",
+    "prefix": "alue. In 1571 he was elected M.P. for Knaresborough, and in ",
+    "answer": "1572",
+    "gen": " 1577 he was elected to the",
+    "exact": false
+   },
+   {
+    "class": "copy_suffix",
+    "prefix": "ry seat.\nPersonal life.\nHerman Kingori was married to Agnes ",
+    "answer": "Wangui",
+    "gen": " Agnes Kingori, who was a",
+    "exact": false
+   },
+   {
+    "class": "copy_suffix",
+    "prefix": "keV, F = 1020 ion/m2. They are observed at a depth of about ",
+    "answer": "1.5",
+    "gen": " 1-2 nm. The radiation",
+    "exact": false
+   },
+   {
+    "class": "copy_prefix",
+    "prefix": "Florence, built between 1380 and 1404. The Uffizi Palace in ",
+    "answer": "Florence",
+    "gen": " Florence, the Uffizi Palace was",
+    "exact": true
+   },
+   {
+    "class": "copy_prefix",
+    "prefix": "ce was inaugurated in May 2008 by Israel's ninth President, ",
+    "answer": "Shimon",
+    "gen": " 2008, the first conference was",
+    "exact": false
+   },
+   {
+    "class": "copy_suffix",
+    "prefix": "states of Scotland was a sister institution to the Scottish ",
+    "answer": "Parliament",
+    "gen": " Parliament of Scotland, which was the supreme",
+    "exact": true
+   },
+   {
+    "class": "copy_prefix",
+    "prefix": ".885, p <0.0001, n= 100.\nIn group 4, r= 0.815, p<0.0001, n= ",
+    "answer": "83",
+    "gen": " 5). In group 5,",
+    "exact": false
+   },
+   {
+    "class": "copy_suffix",
+    "prefix": "1979 \u2013 10 January 2012) was a Pakistani politician from the ",
+    "answer": "Pakistan",
+    "gen": " party. He was a member of the",
+    "exact": false
+   },
+   {
+    "class": "free",
+    "prefix": "Rumatiki Ruth Wright\n\nRumatiki Ruth Wright (n\u00e9e Gray, ",
+    "answer": "27",
+    "gen": " Wright, n\u00e9e Gray, was born",
+    "exact": false
+   },
+   {
+    "class": "copy_prefix",
+    "prefix": "ins of Candida species were isolated. Overall, 49.5% of the ",
+    "answer": "206",
+    "gen": " cases were 206 strains of Candida",
+    "exact": false
+   },
+   {
+    "class": "free",
+    "prefix": " (1.1)). Keeping in mind that, numerically, \u03b1 s \u223c 1/N 2 c \u223c ",
+    "answer": "0.1",
+    "gen": " N c , the number of colours,",
+    "exact": false
+   },
+   {
+    "class": "copy_prefix",
+    "prefix": ", including on the issue of\n     Here is Leibniz's paper of ",
+    "answer": "1686",
+    "gen": " 1696, Leibniz",
+    "exact": false
+   },
+   {
+    "class": "copy_prefix",
+    "prefix": "re exists also subdominant BFKL contributions which depend [",
+    "answer": "16",
+    "gen": " the BFKL kernel [6]",
+    "exact": false
+   },
+   {
+    "class": "copy_suffix",
+    "prefix": " Jets.\n2015.\nGilchrist became an unrestricted free agent in ",
+    "answer": "2015",
+    "gen": " 2014. Gilchrist was released",
+    "exact": false
+   }
+  ]
+ }
+]

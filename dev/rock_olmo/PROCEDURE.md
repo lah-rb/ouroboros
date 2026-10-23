@@ -4761,3 +4761,30 @@ Separately, p24c's 348-step decay recovered 0.015 of its plain drift.
 - **G1, the drift falls with the rate.** val-plain at 1,500 ≤ 2.212 (≤ +0.015, under half p24c's +0.041; strict proportionality would give +0.010), and val-replay ≤ 2.140.
 - **G2, FIM is still learned.** val-fim at 1,500 ≤ 2.26, and PSM copy_suffix ≥ 0.15. The sibling's 0.269 after a decay says the PSM switch does not need a high rate.
 - **G3, the bench.** GENERAL ≥ 65.5 and wikitext ≤ 12.3: better than p24c's hot 64.7 / 12.66.
+
+### 24d. Result: the ramp changes nothing but how fast FIM arrives — the drift and the bench are p24c's (run 2026-10-22 22:30 – 2026-10-23 01:43)
+
+`p24d-c6-xml7-s0`: 1,500 steps, 49.2 M tokens, 16.0 M tok/h. 7,875 FIM blocks against p24c's ~10,790.
+
+| step | PSM cs / cp / free | SPM cs | val fim | plain | paper | replay | p24c plain / replay at the step |
+|---|---|---|---|---|---|---|---|
+| 0 | | | 2.304 | 2.197 | 1.630 | 2.117 | 2.197 / 2.117 |
+| 250 | | | 2.257 | 2.217 | 1.663 | 2.148 | 2.223 / 2.153 |
+| 500 | 0.097 / 0.149 / 0.015 | 0.500 | 2.248 | 2.225 | 1.675 | 2.160 | 2.229 / 2.161 |
+| 750 | | | 2.246 | 2.230 | 1.681 | 2.166 | 2.231 / 2.165 |
+| 1,000 | 0.216 / 0.224 / 0.022 | 0.485 | 2.246 | 2.233 | 1.696 | 2.169 | 2.233 / 2.169 |
+| 1,500 | 0.187 / 0.261 / 0.045 | 0.493 | 2.247 | 2.236 | 1.697 | 2.172 | 2.238 / 2.178 |
+
+- Sentinel rows at 1,500: input 0.049–0.062 (median row 0.017), lm_head 0.278–0.306 (median 0.124). These are p24c's.
+- **GPU bench.** GENERAL 64.9, SCIENCE 68.9, MMLU 39.8, LAMBADA 62.6, hellaswag 58.5, wikitext 12.66. p24c hot: 64.7 / 69.0 / 40.1 / 62.9 / 57.8 / 12.66.
+
+**Predictions.**
+- **D1: missed.** 2.225 at 500, against ≤ 2.215.
+- **D2: split.** PSM reached p24c's 0.216 at 1,000 on 4,375 FIM blocks, then read 0.187 at 1,500. That is within one s.e. (0.035), so "at least p24c's at matched FIM exposure" holds only at 1,000. val-fim 2.247 ✓.
+- **D3: missed.** 2.236 against ≤ 2.228.
+- **D4: missed.** GENERAL 64.9 against the 65.2 bar; MMLU 39.8 against 40.1.
+
+**Reading.**
+- Every forgetting readout — val-plain, val-replay, val-paper and the bench — follows the steps taken, not the share of rearranged text. R ran 69–81 % plain blocks for its first 500 steps and still lands on p24c's curve at every eval.
+- The FIM side is the opposite. The share sets how fast the val-fim plateau and the PSM switch arrive (PSM 0.097 against 0.194 at 500), but both catch up by 1,000.
+- So a lower FIM share buys nothing at stage 0 and costs early FIM. §24g, the learning-rate arm, took the third slot on this evidence (above).
