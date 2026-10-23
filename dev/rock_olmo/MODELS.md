@@ -79,6 +79,7 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 | `p24d-c6-xml7-s0` |  | `olmo-s2i3-17000` | 2026-10-22 |  | queued: §24d ramp -- FIM share 1/8 -> 7/8 by step 750 over stage 0's own plain + FIM rows (17000 + moments, 2.138e-5) |
 | `p24e-c6-xml8-s0` |  | `olmo-s2i3-17000` | 2026-10-22 |  | queued: §24e general mix -- FIM share 4/8, plain stream in Dolmino's 50B proportions (17000 + moments, 2.138e-5) |
 | `p24f-c6-xml9-s0` |  | `olmo-s2i3-17000` | 2026-10-22 |  | queued: §24f control -- FIM share 4/8 over stage 0's own pes2o/wiki/dclm plain rows (17000 + moments, 2.138e-5) |
+| `p24g-c6-xml10-s0` |  | `olmo-s2i3-17000` | 2026-10-23 |  | queued: §24g learning rate -- FIM share 7/8 at 5.344e-6 (2.138e-5 / 4; 17000 + moments) |
 
 ## Lineage
 
@@ -126,6 +127,7 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
   - `p24d-c6-xml7-s0`
   - `p24e-c6-xml8-s0`
   - `p24f-c6-xml9-s0`
+  - `p24g-c6-xml10-s0`
 
 ## Not renamed
 

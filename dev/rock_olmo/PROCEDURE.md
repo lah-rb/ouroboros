@@ -4719,3 +4719,45 @@ The val sets are §24c's own files, linked in (`val-fim`, `val-plain`, `val-pape
    - The bench cost (−1.9 GENERAL, −0.9 MMLU, +1.07 ppl on the hot endpoint) is what a run whose text is 90 % rearranged and 10 % pes2o / wiki / dclm does to a model that was annealing on a mix half of which is something else (FLAN, math, Stack Exchange).
    - §24d–f test exactly that: the share (ramp, 0.5) and the plain stream's breadth.
 3. **The hot checkpoint stands as the stage-1 candidate if nothing beats it.** It carries the optimizer, and its MMLU (40.1) is the best of the stage-0 endpoints.
+
+### 24g. The third slot goes to the learning rate: R drifts as p24c does at a third of the FIM — pre-registration (2026-10-23 00:15)
+
+**Evidence (R, `p24d-c6-xml7-s0`, mid-run).**
+
+| step | R plain / replay / paper / fim | p24c plain / replay / paper / fim | FIM blocks R / p24c |
+|---|---|---|---|
+| 250 | 2.217 / 2.148 / 1.663 / 2.257 | 2.223 / 2.153 / 1.672 / 2.246 | ~375 / ~1,800 |
+| 500 | 2.225 / 2.160 / 1.675 / 2.248 | 2.229 / 2.161 / 1.684 / 2.243 | 1,250 / 3,600 |
+| 750 | 2.230 / 2.166 / 1.681 / 2.246 | 2.231 / 2.165 / 1.686 / 2.243 | 2,625 / 5,400 |
+
+- R ran 81–69 % plain blocks for its first 500 steps and drifted on val-plain within 0.004 of p24c, which ran 10 % plain. So the FIM share is not what drives the drift: D1 is already missed (2.225 against ≤ 2.215).
+- What R bought is less FIM: PSM copy_suffix 0.097 at 500 against p24c's 0.194.
+
+**What differs where no drift appeared.** §24's `p24b` trained on the same plain rows from the same init and did not drift: val-plain 2.197 → 2.200 → 2.194. It ran:
+- a cold optimizer;
+- LR decaying from 2e-5 (mean ~1e-5);
+- no `--decay-norms`.
+
+Separately, p24c's 348-step decay recovered 0.015 of its plain drift.
+
+**Hypothesis.** The drift is the noise floor of a constant rate at our batch. OLMo ran 2.138e-5 on 2.1 M-token batches. We run it on 32 k, 64× smaller and so far noisier per update. A model at the large-batch state rises to the small-batch floor whatever the text is. It falls again when the rate decays, which is what p24b and the sibling show.
+
+§23b's "forgetting rises with the rate" fits. So does its zero forgetting at 2e-5 from s0a, which already sat on the floor.
+
+**Arm.**
+
+| | |
+|---|---|
+| name | `p24g-c6-xml10-s0` |
+| corpus | `stage0_rf` |
+| FIM share | flat 7/8 (p24c's 0.9 as near as eighths allow; FIM exposure maximal) |
+| learning rate | **5.344e-6 = 2.138e-5 / 4** (per-arm override, `~/tmp/p24_arm_overrides/`) |
+| everything else | as §24d–f: moments, `--decay-norms`, accum 8, 1,500 steps, check-ins, bench |
+
+- **Queue:** third, after G; F moves to a fourth, optional slot.
+- **Distinguishing what remains:** if the drift does not fall with the rate, the remaining candidates are the warm moments and the norm grouping. A cold-optimizer arm is next then.
+
+**Predictions.**
+- **G1, the drift falls with the rate.** val-plain at 1,500 ≤ 2.212 (≤ +0.015, under half p24c's +0.041; strict proportionality would give +0.010), and val-replay ≤ 2.140.
+- **G2, FIM is still learned.** val-fim at 1,500 ≤ 2.26, and PSM copy_suffix ≥ 0.15. The sibling's 0.269 after a decay says the PSM switch does not need a high rate.
+- **G3, the bench.** GENERAL ≥ 65.5 and wikitext ≤ 12.3: better than p24c's hot 64.7 / 12.66.
