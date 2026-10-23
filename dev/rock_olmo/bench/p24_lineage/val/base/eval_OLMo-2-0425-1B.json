@@ -1,0 +1,27 @@
+{
+ "init": "/home/lah-rb/models/OLMo-2-0425-1B",
+ "corpus": "/home/lah-rb/corpora/rock-olmo-training/v6/stage0_retry",
+ "eval": {
+  "fim": {
+   "loss": 2.3087,
+   "ppl": 10.06,
+   "tokens": 371472
+  },
+  "paper_markdown": {
+   "loss": 1.6018,
+   "ppl": 4.96,
+   "tokens": 430398
+  },
+  "plain": {
+   "loss": 2.1961,
+   "ppl": 8.99,
+   "tokens": 370383
+  },
+  "replay": {
+   "loss": 2.1195,
+   "ppl": 8.33,
+   "tokens": 220186
+  }
+ },
+ "git": "ddfb4e03"
+}

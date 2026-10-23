@@ -1,0 +1,27 @@
+{
+ "init": "/home/lah-rb/models/olmo2-1b-spectra-full/v3_stage0/checkpoint-1500",
+ "corpus": "/home/lah-rb/corpora/rock-olmo-training/v6/stage0_retry",
+ "eval": {
+  "fim": {
+   "loss": 2.2503,
+   "ppl": 9.49,
+   "tokens": 371472
+  },
+  "paper_markdown": {
+   "loss": 1.6834,
+   "ppl": 5.38,
+   "tokens": 430398
+  },
+  "plain": {
+   "loss": 2.2424,
+   "ppl": 9.42,
+   "tokens": 370383
+  },
+  "replay": {
+   "loss": 2.1844,
+   "ppl": 8.89,
+   "tokens": 220186
+  }
+ },
+ "git": "ddfb4e03"
+}

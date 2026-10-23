@@ -1,0 +1,27 @@
+{
+ "init": "/home/lah-rb/models/rock-olmo/p24c-c6-xml6-s0a/final_fp32",
+ "corpus": "/home/lah-rb/corpora/rock-olmo-training/v6/stage0_retry",
+ "eval": {
+  "fim": {
+   "loss": 2.2295,
+   "ppl": 9.3,
+   "tokens": 371472
+  },
+  "paper_markdown": {
+   "loss": 1.6615,
+   "ppl": 5.27,
+   "tokens": 430398
+  },
+  "plain": {
+   "loss": 2.2232,
+   "ppl": 9.24,
+   "tokens": 370383
+  },
+  "replay": {
+   "loss": 2.1611,
+   "ppl": 8.68,
+   "tokens": 220186
+  }
+ },
+ "git": "ddfb4e03"
+}

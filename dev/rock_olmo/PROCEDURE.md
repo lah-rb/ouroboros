@@ -4897,3 +4897,71 @@ Every full-rate arm sat at plain 2.217–2.223 there. So the drift is the rate's
 3. **It is the stage-1 candidate.** `checkpoint-1500` holds the optimizer, so stage 1 can pick it up hot.
    - The rate stage 1 should run at is now the open question. §23b found the paper domain flat across 2–4e-5 from s0a, where forgetting rose with the rate, but nothing has been measured below 2e-5.
    - §24h (the batch) and §24i (the rate / 2) are queued behind it.
+
+### 24j. Which instrument tracks FIM ability? The p23f lineage on one scale, and a general XML / markdown fill probe (2026-10-23; a measurement, operator-requested)
+
+**Operator (2026-10-23, morning).**
+- "I am not sure if the p24h and p24i runs are worth running as specified. My main concern is that we have not tested whether PSM copy_suffix or FIM loss better controls OLMo's FIM ability."
+- "Looking between the hot and decayed runs it looks like the lower learning rates still train FIM loss and PSM suffix during the decay. So if we chose the hot branch to continue training on, I would expect stage 2 to see FIM gain during its decay."
+- Asked: sanity-check the p23f lineage's stages on FIM loss and PSM copy_suffix, then see how the quarter-rate arm and p24c fill general one-shot XML and markdown.
+- **Queue:** §24h was paused at its step-125 checkpoint, which holds the optimizer (`--resume …/checkpoint-125`); §24i was dropped before launch.
+
+**Instruments.**
+- One val scale for every checkpoint: `train_full --eval-only` on §24c's own val sets (`v6/stage0_retry`).
+- The 402 prose items, PSM and SPM, run on the GPU in **fp32** (`probe_fim_recovery --dtype fp32`, new).
+- Cross-checks:
+  - The GPU fp32 probe reproduces every CPU check-in exactly: p22a s0 0.179, p24c 0.239, sibling 0.269, p24g 0.194.
+  - The eval-only losses match the trainers' logged ones within 0.003.
+
+**The lineage and the stage-0 endpoints on one scale.**
+
+| checkpoint | fim | plain | fim − plain | paper | replay | PSM cs / cp / free | SPM cs |
+|---|---|---|---|---|---|---|---|
+| main (base) | 2.309 | 2.196 | 0.113 | 1.602 | 2.119 | 0.000 / 0.000 / 0.000 | 0.172 |
+| p22a s0 (constant 3e-5, 1,500) | 2.250 | 2.242 | 0.008 | 1.683 | 2.184 | 0.179 / 0.269 / 0.052 | 0.560 |
+| p22a s0a (+348-step decay) | 2.246 | 2.238 | 0.008 | 1.685 | 2.178 | **0.246** / 0.321 / 0.030 | 0.567 |
+| p23 s1 (4e-5, 9,346 steps) | 2.298 | 2.289 | 0.009 | 1.266 | 2.192 | 0.209 / 0.328 / 0.060 | 0.545 |
+| p23f s2 (budget, 2e-5 → 0) | 2.347 | 2.340 | 0.007 | 1.289 | 2.229 | 0.201 / 0.313 / 0.037 | 0.545 |
+| p23f s2a (anneal, 1e-5 → 0) | 2.375 | 2.368 | 0.007 | 1.320 | 2.255 | 0.209 / 0.299 / 0.037 | 0.537 |
+| raw 17000 | 2.303 | 2.197 | 0.106 | 1.606 | 2.118 | 0.007 / 0.000 / 0.000 | 0.239 |
+| p24c hot | 2.245 | 2.238 | 0.007 | 1.675 | 2.179 | 0.239 / 0.284 / 0.037 | 0.522 |
+| p24c decayed | 2.229 | 2.223 | 0.006 | 1.661 | 2.161 | **0.269** / 0.328 / 0.045 | 0.493 |
+| p24g (rate / 4) | 2.208 | 2.195 | 0.013 | 1.627 | 2.128 | 0.194 / 0.224 / 0.015 | 0.522 |
+| p24h at step 125 (CPU check-in; the 500-step token count) | 2.230 | 2.203 | 0.027 | 1.654 | 2.134 | 0.134 | 0.530 |
+
+- **Prose FIM loss, after stage 0, mostly measures the language model.** Stage 0 collapses fim − plain from 0.11 to ~0.01, and the gap then stays at 0.006–0.009 through stage 1 and both stage-2 runs while fim and plain rise together (+0.13). So val-fim mostly reads general text quality, not FIM.
+- **PSM copy_suffix rises when a decay runs ON the FIM data.** s0 → s0a went +0.067, and p24c → its sibling +0.030.
+- **Through stages 1 and 2 PSM holds at 0.20–0.21, decays included.** Stage 2's decays train the XML-record FIM (its own xml_fim val: 1.29 → 0.89 → 0.76), and they do not raise prose PSM. A decay sharpens the FIM task it decays on.
+- **The larger batch behaves like the lower rate.** §24h at step 125 (OLMo's rate, 4× the batch) sits where §24g's rate / 4 did at the same tokens: plain +0.006, PSM 0.134, sentinel lm_head rows 0.077–0.091 against p24c's 0.23. That is low drift and slow FIM, as the noise-temperature reading predicted.
+
+**General fill probe (`probe_general_fill.py`, new).**
+- Held-out documents no run trained on: 240 XML blanks (an attribute value, element text, a closing tag on its own line, a whole one-line element) from system XML (AppStream, polkit, GSettings, fontconfig, D-Bus, GtkSourceView), and 300 markdown blanks (a table cell, a list item, a heading, inline code, a link URL) from READMEs under /usr/share/doc.
+- PSM and SPM, each 0-shot, and 1-shot with one solved item of the same kind from another file (the packed-block shape: a whole FIM document, EOS, then the target).
+- Greedy, 40 tokens, fp32. Score **bounded**: the generation writes the answer and continues straight into the suffix's first character (the models seldom stop: EOS in 0–4 %, their trained middles run long).
+- Items are classed as the prose items are.
+
+| model | PSM cs | val-fim | XML psm | XML spm | md psm | md spm | PSM copy_suffix items |
+|---|---|---|---|---|---|---|---|
+| raw 17000 | 0.007 | 2.303 | 0.000 | 0.021 | 0.000 | 0.080 | 0.000 |
+| p24c hot | 0.239 | 2.245 | 0.050 | **0.150** | 0.047 | 0.177 | 0.056 |
+| p24c decayed | **0.269** | 2.229 | **0.062** | 0.138 | **0.050** | **0.197** | **0.111** |
+| p24g (rate / 4) | 0.194 | **2.208** | 0.021 | 0.050 | 0.010 | 0.117 | 0.022 |
+| p23f s2a (lineage end) | 0.209 | 2.375 | 0.025 | 0.108 | 0.030 | 0.097 | 0.067 |
+
+- The XML / md columns are 0-shot; 1-shot moves no model by more than ±0.04.
+- By kind (0-shot, PSM and SPM pooled), p24c against p24g: attribute 0.21 / 0.09, text 0.08 / 0.03, table cell 0.15 / 0.08, heading 0.07 / 0.01, link 0.19 / 0.07.
+- **Rank correlation across the five models.** Fill against PSM copy_suffix: **+1.0** overall, +1.0 PSM, +0.9 SPM. Against val-fim: +0.1 to +0.2, and that only because raw 17000 is bad at both.
+
+**Reading.**
+1. **PSM copy_suffix is the FIM instrument; val-fim is not.** Five models is a small sample, but the order is exact. Prose PSM, structural fill and copy_suffix fill all rank together, while val-fim ranks with general text quality.
+2. **§24g's verdict is revised.** p24g has the best val-fim and no drift, and the weakest FIM ability of the stage-0 endpoints: about half p24c's fill rate, under a third on PSM items whose answer sits in the suffix. A low rate (or, by §24h, a large batch) protects the model by not moving it, and the FIM skill is part of what does not move. Its bench retention stands; its claim to be "the best stage-0 endpoint" does not.
+3. **On the operator's hot-branch reasoning.**
+   - The decay gain is real (p24c → sibling: PSM +0.03, copy_suffix fill 0.056 → 0.111).
+   - It is the gain of decaying on FIM data. The p23 lineage shows stage 2's decays leaving prose PSM flat while they sharpen XML-record FIM, so a stage-2 decay will sharpen whatever FIM stage 2 trains.
+   - The lineage's XML-record training does not reach general XML: p23f s2a fills general XML below p24c hot.
+4. **Absolute fill rates are low** (5–20 %), SPM beats PSM for every model, and one example in the prompt does not help. General structural infill is weak at this scale, whatever the recipe. The stage-0 choice is between FIM ability (p24c, best decayed) and general retention (p24g); no arm has both.
+
+**Disk (operator, 2026-10-23).** The deletions and the move took the 4 TB NVMe from 68 GiB free to 2.0 TiB free.
+- Deleted: the six unregistered smokes; `scratch/zero3_smoke`, whose run records were kept in `bench/zero3_smoke_2026-09-28/`; and every intermediate Trainer checkpoint in the p23 / p24 runs.
+- Kept: every `final` / `final_fp32`, plus the hot checkpoints p24c-1500, p24g-1500, p24h-125 and p23-s1 keep-7700.
+- Moved: the older work (`olmo2-1b-spectra-full`, p19–p22) was pruned to its registered weights, moved to the oa-mirrors HDD (`rock_olmo_archive/`, verified file for file) and symlinked back.

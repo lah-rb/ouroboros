@@ -567,7 +567,7 @@
       "parent": "olmo-s2i3-17000",
       "path": "~/models/rock-olmo/p24g-c6-xml10-s0/final",
       "run_dir": "~/models/rock-olmo/p24g-c6-xml10-s0",
-      "result": "§24g FIM 7/8 at 5.344e-6 (rate / 4), hot (checkpoint-1500 has the optimizer): NO drift (plain 2.194 < 2.197 start, replay +0.010), val-fim 2.211 (best), PSM 0.194; GENERAL 65.8, SCIENCE 70.3, MMLU 40.0, wikitext 11.88 -- best stage-0 endpoint on file",
+      "result": "§24g FIM 7/8 at 5.344e-6 (rate / 4): NO drift (plain 2.194, replay +0.010), val-fim 2.211, best bench retention (GENERAL 65.8, SCIENCE 70.3, wikitext 11.88) -- but the WEAKEST FIM ability of the stage-0 endpoints (§24j: PSM 0.194, general XML/md fill about half p24c's)",
       "fp32": "~/models/rock-olmo/p24g-c6-xml10-s0/final_fp32",
       "tokens": 49152000,
       "steps": 1500
@@ -576,19 +576,12 @@
       "name": "p24h-c6-xml11-s0",
       "date": "2026-10-23",
       "parent": "olmo-s2i3-17000",
-      "path": "~/models/rock-olmo/p24h-c6-xml11-s0/final",
+      "path": "~/models/rock-olmo/p24h-c6-xml11-s0/checkpoint-125",
       "run_dir": "~/models/rock-olmo/p24h-c6-xml11-s0",
-      "result": "queued: §24h batch -- FIM share 7/8 at 2.138e-5, accum 32 x 375 steps (4x the batch, the same tokens; 17000 + moments)",
-      "fp32": "~/models/rock-olmo/p24h-c6-xml11-s0/final_fp32"
-    },
-    {
-      "name": "p24i-c6-xml12-s0",
-      "date": "2026-10-23",
-      "parent": "olmo-s2i3-17000",
-      "path": "~/models/rock-olmo/p24i-c6-xml12-s0/final",
-      "run_dir": "~/models/rock-olmo/p24i-c6-xml12-s0",
-      "result": "queued: §24i learning rate -- FIM share 7/8 at 1.069e-5 (2.138e-5 / 2; 17000 + moments)",
-      "fp32": "~/models/rock-olmo/p24i-c6-xml12-s0/final_fp32"
+      "result": "PAUSED at step 125 of 375 (operator 2026-10-23, before the metric question is settled): §24h OLMo's rate at 4x the batch; checkpoint-125 holds the optimizer (resume with --resume); check-in 125 = the 500-step token count",
+      "fp32": "~/models/rock-olmo/p24h-c6-xml11-s0/checkpoint-125",
+      "steps": 125,
+      "tokens": 16384000
     }
   ],
   "groups": [

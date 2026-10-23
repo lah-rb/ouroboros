@@ -70,6 +70,7 @@ def run(
     max_new: int,
     order: str,
     sentinels: str = "olmo",
+    dtype: str = "auto",
 ) -> dict:
     try:
         tok = AutoTokenizer.from_pretrained(path)
@@ -82,8 +83,9 @@ def run(
     for s in tokens:  # every sentinel must be ONE token of this tokenizer, or the probe measures nothing
         ids = tok(s, add_special_tokens=False)["input_ids"]
         assert len(ids) == 1, f"{name}: sentinel {s!r} tokenises to {ids} under {path}"
-    dtype = torch.float32 if device == "cpu" else torch.bfloat16  # the check-ins run on CPU beside training
-    model = AutoModelForCausalLM.from_pretrained(path, dtype=dtype).to(device).eval()
+    # the check-ins run on CPU (fp32) beside training; "fp32" on a GPU reproduces their dtype there (§24 lineage)
+    dt = {"fp32": torch.float32, "bf16": torch.bfloat16}.get(dtype) or (torch.float32 if device == "cpu" else torch.bfloat16)
+    model = AutoModelForCausalLM.from_pretrained(path, dtype=dt).to(device).eval()
     style = SPM_STYLES.get(sentinels, "suffix_first")
     prompts = [fim_wrap(it["prefix"], "", it["suffix"], order, tokens=tokens, spm_style=style) for it in items]
     gens: list[str] = []
@@ -131,6 +133,7 @@ def main() -> int:
         default="olmo",
         help="which model family's sentinel strings to wrap with (the grammar is shared)",
     )
+    ap.add_argument("--dtype", choices=("auto", "fp32", "bf16"), default="auto", help="auto: fp32 on CPU, bf16 on a GPU")
     ap.add_argument("--out", default=os.path.expanduser("~/tmp/analysis/fim_smoke/recovery.json"))
     args = ap.parse_args()
     items = json.load(open(args.items))
@@ -138,7 +141,7 @@ def main() -> int:
     res = []
     for spec in args.models.split(","):
         name, path = spec.split("=", 1)
-        r = run(name, os.path.expanduser(path), items, args.device, args.batch, args.max_new, args.order, args.sentinels)
+        r = run(name, os.path.expanduser(path), items, args.device, args.batch, args.max_new, args.order, args.sentinels, args.dtype)
         res.append(r)
         cls = " ".join(f"{c}={v['exact']:.3f}(n={v['n']})" for c, v in r["by_class"].items())
         print(
