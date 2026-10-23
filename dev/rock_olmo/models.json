@@ -567,8 +567,10 @@
       "parent": "olmo-s2i3-17000",
       "path": "~/models/rock-olmo/p24g-c6-xml10-s0/final",
       "run_dir": "~/models/rock-olmo/p24g-c6-xml10-s0",
-      "result": "queued: §24g learning rate -- FIM share 7/8 at 5.344e-6 (2.138e-5 / 4; 17000 + moments)",
-      "fp32": "~/models/rock-olmo/p24g-c6-xml10-s0/final_fp32"
+      "result": "§24g FIM 7/8 at 5.344e-6 (rate / 4), hot (checkpoint-1500 has the optimizer): NO drift (plain 2.194 < 2.197 start, replay +0.010), val-fim 2.211 (best), PSM 0.194; GENERAL 65.8, SCIENCE 70.3, MMLU 40.0, wikitext 11.88 -- best stage-0 endpoint on file",
+      "fp32": "~/models/rock-olmo/p24g-c6-xml10-s0/final_fp32",
+      "tokens": 49152000,
+      "steps": 1500
     },
     {
       "name": "p24h-c6-xml11-s0",

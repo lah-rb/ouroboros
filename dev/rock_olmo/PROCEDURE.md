@@ -4857,3 +4857,43 @@ Every full-rate arm sat at plain 2.217–2.223 there. So the drift is the rate's
 1. §24h runs after §24g.
 2. Then `p24i-c6-xml12-s0`: §24g at **2.138e-5 / 2** (1.069e-5), to place the knee between the two rates.
 3. F (`p24f`) is dropped: R showed the FIM share moves neither the drift nor the bench.
+
+### 24g. Result: a quarter of the rate removes the drift and keeps FIM — the best stage-0 endpoint on file (run 2026-10-23 04:56 – 08:25)
+
+`p24g-c6-xml10-s0`: FIM 7/8 on `stage0_rf`, **5.344e-6** (2.138e-5 / 4), OLMo's moments, 1,500 steps, 49.2 M tokens.
+
+| step | PSM cs / cp / free | SPM cs | val fim | plain | paper | replay | sentinel input rows moved (median) | lm_head rows (median) |
+|---|---|---|---|---|---|---|---|---|
+| 0 | | | 2.304 | 2.197 | 1.630 | 2.117 | | |
+| 250 | | | 2.234 | 2.192 | 1.638 | 2.120 | | |
+| 500 | 0.119 / 0.164 / 0.022 | 0.537 | 2.225 | 2.191 | 1.642 | 2.121 | 0.010–0.013 (0.0024) | 0.069–0.078 (0.012) |
+| 1,000 | 0.164 / 0.224 / 0.022 | 0.500 | 2.217 | 2.194 | 1.648 | 2.125 | 0.013–0.019 (0.0035) | 0.130–0.152 (0.026) |
+| 1,500 | 0.194 / 0.224 / 0.015 | 0.522 | **2.211** | **2.194** | **1.653** | **2.127** | 0.016–0.024 (0.0043) | 0.191–0.212 (0.041) |
+| p24c at 1,500 | 0.239 / 0.284 / 0.037 | 0.522 | 2.248 | 2.238 | 1.701 | 2.178 | 0.042–0.062 (0.017) | 0.288–0.313 (0.131) |
+
+**Bench** (task accuracy; acc_norm where the report uses it).
+
+| | lambada | hellaswag | piqa | winogrande | arc_easy | arc_challenge | sciq | mmlu | GENERAL | SCIENCE | wikitext |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| raw 17000 | 64.3 | 60.6 | 76.4 | 65.2 | 72.1 | 42.2 | 95.0 | 41.0 | 66.6 | 69.7 | 11.59 |
+| p24c hot | 62.9 | 57.8 | 75.0 | 63.3 | 71.5 | 41.1 | 94.4 | 40.1 | 64.7 | 69.0 | 12.66 |
+| **§24g** | 63.4 | 59.5 | 76.3 | 64.0 | **73.4** | **42.7** | 94.8 | 40.0 | **65.8** | **70.3** | **11.88** |
+
+**Predictions.**
+- **G1: met.** val-plain 2.194 ≤ 2.212: no drift at all, ending 0.003 *below* step 0. val-replay 2.127 ≤ 2.140.
+- **G2: met.** val-fim 2.211 ≤ 2.26, the lowest of any stage-0 run. PSM copy_suffix 0.194 ≥ 0.15.
+- **G3: met.** GENERAL 65.8 ≥ 65.5 and wikitext 11.88 ≤ 12.3.
+
+**Reading.**
+1. **The stage-0 forgetting was the rate's.** At a quarter of it:
+   - plain does not move and replay rises 0.010, against +0.061 for p24c;
+   - wikitext costs +0.29 ppl against +1.07;
+   - GENERAL is 0.8 under raw 17000 against 1.9.
+   - SCIENCE (70.3) and ARC (73.4 / 42.7) end *above* raw 17000.
+2. **FIM is learned better per unit of movement.**
+   - val-fim is the lowest on file and still falling at 1,500 (2.234 → 2.211).
+   - The sentinel rows move 4–6× the median row, against 2–4× at the full rate. Their direction is consistent, and the rest of the model barely moves.
+   - The PSM switch is slower: 0.194 at 1,500 is p24c's step-500 value, and its 0.239 at 1,500 is 1.3 s.e. higher. SPM is equal (0.522).
+3. **It is the stage-1 candidate.** `checkpoint-1500` holds the optimizer, so stage 1 can pick it up hot.
+   - The rate stage 1 should run at is now the open question. §23b found the paper domain flat across 2–4e-5 from s0a, where forgetting rose with the rate, but nothing has been measured below 2e-5.
+   - §24h (the batch) and §24i (the rate / 2) are queued behind it.
