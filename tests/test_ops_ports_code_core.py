@@ -531,6 +531,7 @@ async def test_store_goal_search_findings_and_sentinel():
     )
     assert out.result["stored"] is True
     assert "pty not pipes" in goal.search_findings
+    assert goal.search_findings_source == "stuck-goal escalation"
     # escalation_summary is the primary source now (research_summary legacy).
     g2 = _stuck_goal(2)
     await action_store_goal_search_findings(
@@ -601,6 +602,42 @@ async def test_diagnose_seed_surfaces_ledger_and_findings():
     )
     assert "ALREADY DONE THIS MISSION" in injected
     assert "pty not pipes" in injected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "source",
+    ["stuck-goal escalation", ""],
+    ids=["escalation-labelled", "legacy-unlabelled"],
+)
+async def test_diagnose_seed_never_calls_an_escalation_a_web_search(source):
+    """FIX_LIST tier_20260924 §8.3. goal.search_findings has held escalation
+    summaries since the 2026-08-07 port, yet the seed headed every value
+    "External findings (web search)". On goal 9bdd7fcda644 an escalation built
+    on a false brief ("each behavioural session PASSED") reached the next
+    diagnosis that way — a prior agent's conclusion dressed as fresh outside
+    evidence. The heading now names the writer, and with no recorded writer it
+    claims none."""
+    from agent.actions.diagnosis_session_actions import action_start_diagnosis_session
+
+    goal = _stuck_goal(2)
+    goal.search_findings = "the harness is broken; the sessions passed"
+    goal.search_findings_source = source
+    m = _mission([goal])
+    out = await action_start_diagnosis_session(
+        _si(
+            MockEffects(mission=m),
+            inputs={"mission_id": m.id, "goal_id": goal.id},
+            goal_description="saving works",
+        )
+    )
+    injected = "\n".join(
+        str(v) for v in out.context_updates.values() if isinstance(v, (str, list))
+    )
+    assert "the harness is broken" in injected
+    assert "web search" not in injected
+    if source:
+        assert f"({source})" in injected
 
 
 def test_escalate_forced_consult_entry_wiring():

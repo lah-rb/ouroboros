@@ -539,8 +539,9 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
     # blocks the dispatch plumbing doesn't thread:
     #   workspace_ledger — what prior cycles installed/provisioned, so an
     #     environment-flavored diagnosis doesn't recommend re-doing it;
-    #   goal.search_findings — the stuck-goal web-search hits (one-shot,
-    #     stored by store_goal_search_findings) as NEW INFORMATION.
+    #   goal.search_findings — an earlier escalation's summary (stored by
+    #     store_goal_search_findings / store_env_escalation_findings),
+    #     labelled by goal.search_findings_source.
     try:
         mission = await effects.load_mission()
     except Exception:
@@ -558,11 +559,24 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
         goal = next((g for g in mission.goals if g.id == goal_id), None)
         findings = (getattr(goal, "search_findings", "") or "").strip()
         if findings and not findings.startswith("(no relevant"):
-            parts.append("## External findings (web search)")
-            parts.append(
-                "Fresh information from a web search on this stuck problem — "
-                "weigh it against the local evidence:"
-            )
+            # The heading names WHO concluded this. "(web search)" was the
+            # label for every value long after the field stopped holding web
+            # hits, so an escalation built on a false brief ("each session
+            # PASSED") reached the next diagnosis as fresh outside evidence.
+            source = (getattr(goal, "search_findings_source", "") or "").strip()
+            if source:
+                parts.append(f"## Earlier escalation ({source})")
+                parts.append(
+                    "What an earlier escalation on this goal concluded. It is "
+                    "that agent's conclusion, not an observation — weigh it "
+                    "against the local evidence:"
+                )
+            else:
+                parts.append("## Earlier findings")
+                parts.append(
+                    "Findings stored on this goal earlier (source not "
+                    "recorded) — weigh them against the local evidence:"
+                )
             parts.append(findings)
             parts.append("")
 
@@ -2262,6 +2276,7 @@ async def action_store_goal_search_findings(step_input: StepInput) -> StepOutput
         or ""
     ).strip()
     goal.search_findings = summary or "(escalation produced no summary)"
+    goal.search_findings_source = "stuck-goal escalation"
     if effects:
         await effects.save_mission(mission)
     stored = bool(summary)

@@ -467,6 +467,13 @@ class GoalRecord(BaseModel):
     # has looped (len(failed_attempts) >= 2). One-shot sentinel — set once
     # (even to the no-results marker) so the gate never re-searches.
     search_findings: str = ""
+    # WHO WROTE search_findings. Since the 2026-08-07 escalation port the field
+    # holds an escalation's summary, not web hits, yet the diagnose seed kept
+    # labelling it "(web search)" — fresh outside information. A wrong
+    # escalation conclusion then read as independent evidence (FIX_LIST
+    # tier_20260924 §8.3). Writers set this ("stuck-goal escalation",
+    # "common-cause escalation"); the seed labels the block from it.
+    search_findings_source: str = ""
     # Repair test loop (Phase B.5): for a repair-profile functional goal, the
     # repo's OWN failing tests are the goal's ground truth. Derived once
     # (action_derive_repair_tests): {command, test_files, failing_nodes,

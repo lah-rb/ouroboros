@@ -5391,6 +5391,7 @@ async def action_store_env_escalation_findings(step_input: StepInput) -> StepOut
                 # Same replace-don't-append contract as the stuck-goal path:
                 # each escalation's summary supersedes the previous one.
                 g.search_findings = text
+                g.search_findings_source = "common-cause escalation"
                 stored += 1
         mission.notes.append(
             NoteRecord(
