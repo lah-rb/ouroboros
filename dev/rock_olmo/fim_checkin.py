@@ -66,8 +66,9 @@ def sentinel_familiarity(ckpt: str, init: str | None = None) -> dict:
     return out
 
 
-def val_at(log: str, step: int) -> dict:
-    """The eval losses the trainer logged at `step` (its eval lines carry num_input_tokens_seen)."""
+def val_at(log: str, step: int, tokens_per_step: int = 32768) -> dict:
+    """The eval losses the trainer logged at `step` (its eval lines carry num_input_tokens_seen; a step is
+    accum x 4,096 tokens -- 32,768 at accum 8)."""
     out = {}
     if not log or not os.path.exists(log):
         return out
@@ -82,7 +83,7 @@ def val_at(log: str, step: int) -> dict:
         for k, v in r.items():
             if k.startswith("eval_") and k.endswith("_loss") and "epoch" in r:
                 tok = int(r.get("num_input_tokens_seen", 0))
-                if tok and abs(tok / 32768 - step) < 0.5:
+                if tok and abs(tok / tokens_per_step - step) < 0.5:
                     out[k[5:-5]] = float(v)
     return out
 
@@ -95,6 +96,7 @@ def main() -> int:
     ap.add_argument("--out", required=True, help="checkins.jsonl (probe outputs go beside it)")
     ap.add_argument("--threads", type=int, default=12)
     ap.add_argument("--init", default="", help="the run's init weights: report sentinel-row movement from it")
+    ap.add_argument("--tokens-per-step", type=int, default=32768, help="accum x seq (§24h runs accum 32)")
     a = ap.parse_args()
     d = os.path.dirname(os.path.abspath(a.out))
     os.makedirs(d, exist_ok=True)
@@ -115,7 +117,7 @@ def main() -> int:
         row[order] = {c: v["exact"] for c, v in r["by_class"].items()}
         row[f"{order}_all"] = r["exact"]
     row["sentinels"] = sentinel_familiarity(a.ckpt, a.init or None)
-    row["val"] = val_at(a.train_log, a.step)
+    row["val"] = val_at(a.train_log, a.step, a.tokens_per_step)
     row["seconds"] = round(time.time() - t0)
     with open(a.out, "a") as fh:
         fh.write(json.dumps(row) + "\n")
