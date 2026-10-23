@@ -224,6 +224,9 @@ async def test_turn_inference_non_empty_response_returns_default_outcome(
     assert step_output.result["attempts"] == 1
     assert step_output.result["text"] == "here is the summary"
     assert step_output.context_updates["inference_response"] == "here is the summary"
+    # Published empty on success, so an earlier step's error is never read
+    # as this turn's.
+    assert step_output.context_updates["inference_error"] == ""
     assert effects.calls_made == 1
 
 
@@ -452,6 +455,10 @@ async def test_turn_inference_error_breaks_out_of_retry_loop(
     assert step_output.result["attempts"] == 1
     assert step_output.result["error"] == "connection refused"
     assert effects.calls_made == 1
+    # The step after a no_answer must be able to tell "never served" from
+    # "the model did not answer" (FIX_LIST tier_20260924 §11.1): the error
+    # rides the context, not only the observation string.
+    assert step_output.context_updates["inference_error"] == "connection refused"
 
 
 # ──────────────────────────────────────────────────────────────────────

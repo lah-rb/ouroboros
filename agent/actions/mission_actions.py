@@ -3847,6 +3847,48 @@ async def _sweep_interact_failure(
     )
 
 
+async def _sweep_after_unresolved_target(
+    goal: Any,
+    mission: Any,
+    effects: Any,
+    last_report: Any,
+    goal_mode: str = "",
+    run_command: str = "",
+    interactive_prompt: str = "",
+) -> StepOutput:
+    """Target resolution named no file last pass: re-diagnose the failure.
+
+    The diagnosis is built from the latest PLAY-TEST report, not from the
+    resolution failure. A failure of the repair machinery must never become
+    the seed's "What happened" — that is how a refused rewrite turned into a
+    whole diagnosis's account of the goal (FIX_LIST tier_20260924 §11.4). The
+    unresolved round is added after it as context, so the model knows the
+    last diagnosis left the fixer without a file.
+    """
+    evidence = next(
+        (r for r in reversed(goal.reports) if getattr(r, "flow", "") == "interact"),
+        None,
+    )
+    out = await _sweep_interact_failure(
+        goal,
+        mission,
+        effects,
+        evidence if evidence is not None else last_report,
+        goal_mode=goal_mode,
+        run_command=run_command,
+        interactive_prompt=interactive_prompt,
+    )
+    dispatch = (out.context_updates or {}).get("dispatch_config") or {}
+    if dispatch.get("flow") == "diagnose_issue" and evidence is not None:
+        note = (
+            f"Previous round: {getattr(last_report, 'summary', '')} Name the "
+            f"real file to change as target_file."
+        )
+        happened = str(dispatch.get("what_happened", "") or "").strip()
+        dispatch["what_happened"] = f"{happened}\n\n{note}" if happened else note
+    return out
+
+
 async def _verify_only_recert(goal: Any, effects: Any) -> bool:
     """Re-run a regression-reopened goal's required checks; complete on pass.
 
@@ -4076,6 +4118,20 @@ async def action_functional_sweep_next(step_input: StepInput) -> StepOutput:
         # Last report was diagnose_issue — extract fix target and dispatch
         if report_flow == "diagnose_issue":
             return await _sweep_after_diagnose(
+                goal,
+                mission,
+                effects,
+                last_report,
+                goal_mode=goal_mode,
+                run_command=run_command,
+                interactive_prompt=interactive_prompt,
+            )
+
+        # Last report says target resolution produced no file — diagnose
+        # again rather than re-entering the same menu with the same
+        # diagnosis (the loop the record step exists to break).
+        if report_flow == UNRESOLVED_TARGET_FLOW:
+            return await _sweep_after_unresolved_target(
                 goal,
                 mission,
                 effects,
@@ -5872,35 +5928,75 @@ async def action_quality_sweep_next(step_input: StepInput) -> StepOutput:
 # action step is required.
 
 
-async def action_fallback_fix_target(step_input: StepInput) -> StepOutput:
-    """Deterministic fix-target when the LLM menu can't answer.
+#: DirectiveReport.flow for a target resolution that produced no file. The
+#: functional sweep routes on it (re-diagnose), so the next pass cannot
+#: re-enter the same menu with the same diagnosis.
+UNRESOLVED_TARGET_FLOW = "fix_target_resolution"
 
-    LIVENESS backstop for resolve_fix_target: after the (token-capped)
-    menu retries exhaust, take the projection's top-ranked option
-    instead of looping back into the sweep — live failure: 43 runaway
-    generations cancelled at the watchdog ceiling with zero cycles of
-    progress. A wrong pick costs one budgeted dispatch and the gate
-    machinery self-corrects; spinning costs everything.
 
-    Params: options — the fix_target_menu projection (list of {id, ...})
-    Publishes: selected_fix_target
+async def action_record_unresolved_fix_target(step_input: StepInput) -> StepOutput:
+    """Record that target resolution produced no file, so the next pass differs.
+
+    Replaces a deterministic fallback (2026-06-11) that took the menu's
+    top-ranked file whenever resolve_fix_target gave no answer. That fallback
+    existed to break a HOT LOOP: no_answer went back to check_phase, the sweep
+    re-dispatched the same goal with the same diagnosis, and the same menu got
+    no answer again — no cycle budget consumed, no state changed, nothing to
+    stop it. But the pick was blind. In tier_20260924 it fired three times,
+    each time because the call was refused "busy" (an overflowed tester
+    session still held the only seat), and each time it took models.py into
+    a whole-file rewrite no diagnosis had asked for (FIX_LIST §11.1).
+
+    The loop is broken by STATE instead of by a guess: the goal gets a report
+    saying resolution failed and why, and the functional sweep reads that
+    report as "re-diagnose", not "resolve again". The step then ends the
+    cycle back to mission_control.
+
+    Context: mission, dispatch_config (goal_id), inference_error (empty when
+    the model was served but gave no usable answer).
     """
-    options = step_input.params.get("options") or []
-    first = ""
-    if options and isinstance(options, list):
-        head = options[0]
-        first = str(head.get("id", "")) if isinstance(head, dict) else str(head)
+    from agent.persistence.models import DirectiveReport
 
-    if not first:
+    mission = step_input.context.get("mission")
+    dispatch = step_input.context.get("dispatch_config") or {}
+    goal_id = str(dispatch.get("goal_id", "") or "")
+    error = str(step_input.context.get("inference_error", "") or "").strip()
+    cause = (
+        f"the call was not served ({error})"
+        if error
+        else "the model gave no usable answer"
+    )
+    goal = next(
+        (g for g in getattr(mission, "goals", []) or [] if g.id == goal_id), None
+    )
+    if goal is None:
         return StepOutput(
-            result={"has_target": False},
-            observations="Fallback fix target: no menu options available",
+            result={"recorded": False},
+            observations=f"Target resolution got no answer ({cause}); no goal to record it on",
         )
-    logger.info("Fallback fix target: deterministically selected %s", first)
+    goal.reports.append(
+        DirectiveReport(
+            flow=UNRESOLVED_TARGET_FLOW,
+            status="failed",
+            summary=(
+                f"Target resolution named no file to fix: {cause}. The "
+                f"diagnosis it was resolving had no usable target file."
+            ),
+            headline="no fix target resolved",
+        )
+    )
+    effects = step_input.effects
+    if effects:
+        await effects.save_mission(mission)
+    logger.info(
+        "Fix target unresolved for '%s' (%s) — recorded; the sweep re-diagnoses",
+        goal.description[:50],
+        cause,
+    )
     return StepOutput(
-        result={"has_target": True},
-        observations=f"Menu unanswerable — fell back to top-ranked target {first}",
-        context_updates={"selected_fix_target": first},
+        result={"recorded": True},
+        observations=f"Target resolution got no answer ({cause}); re-diagnosis follows",
+        context_updates={"mission": mission},
     )
 
 

@@ -240,7 +240,7 @@ def build_action_registry() -> ActionRegistry:
         action_persist_routing,
         # Fix target resolution
         action_apply_fix_target,
-        action_fallback_fix_target,
+        action_record_unresolved_fix_target,
     )
 
     # ── Diagnostic actions ────────────────────────────────────────
@@ -562,7 +562,9 @@ def build_action_registry() -> ActionRegistry:
     registry.register("router_run", action_router_run)
     registry.register("conclude_route", action_conclude_route)
     registry.register("apply_fix_target", action_apply_fix_target)
-    registry.register("fallback_fix_target", action_fallback_fix_target)
+    registry.register(
+        "record_unresolved_fix_target", action_record_unresolved_fix_target
+    )
 
     # ── File operations ───────────────────────────────────────────
 

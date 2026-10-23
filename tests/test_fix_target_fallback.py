@@ -1,64 +1,182 @@
-"""Liveness backstop for fix-target resolution.
+"""Liveness when fix-target resolution gets no answer.
 
-Live failure (qwen redo leg): diagnose produced a junk empty target, the
-resolve_fix_target menu turn ran away (43 generations cancelled at the
-watchdog ceiling, up to 130k tokens each), and no_answer looped back to
-check_phase → the same sweep → the same menu — an unbounded hot loop
-consuming no cycle budget. The menu turn is now token-capped and
-no_answer falls back to the projection's top-ranked option
-deterministically.
+THE ORIGINAL HOT LOOP (qwen redo leg, 2026-06-11): diagnose produced a junk
+empty target, the resolve_fix_target menu turn ran away (43 generations
+cancelled at the watchdog ceiling, up to 130k tokens each), and no_answer
+looped back to check_phase → the same sweep → the same menu — an unbounded
+hot loop consuming no cycle budget. The menu turn was token-capped and
+no_answer fell back to the projection's top-ranked option deterministically.
+
+THE BLIND PICK (tier_20260924, FIX_LIST §11.1): that fallback fired three
+times in a week-long run, each time because the call was refused "All
+inference instances are busy" (an overflowed tester session still held the
+only seat) — and each time it sent models.py into a whole-file rewrite that
+no diagnosis had asked for. The loop is now broken by STATE instead: the goal
+records that resolution failed and why, and the sweep reads that report as
+"re-diagnose", so the next pass is a new diagnosis — never the same menu with
+the same diagnosis again.
 """
 
 from __future__ import annotations
 
-
 import pytest
 
-from agent.actions.mission_actions import action_fallback_fix_target
+from agent.actions.mission_actions import (
+    UNRESOLVED_TARGET_FLOW,
+    action_functional_sweep_next,
+    action_record_unresolved_fix_target,
+)
+from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
+from agent.persistence.models import (
+    DirectiveReport,
+    GoalRecord,
+    MissionConfig,
+    MissionState,
+)
 from tests.conftest import compiled_flows
 
+BUSY = (
+    "All inference instances are busy [default] — try again later (active=1, limit=1)"
+)
+PLAY_TEST = "victory screen never appeared; tester died to the Bog Thrall"
 
-def _si(options) -> StepInput:
+MISSION_CONTROLS = (
+    "mission_control",
+    "mission_control_swarm",
+    "mission_control_integrated",
+    "mission_control_contracted",
+)
+
+
+def _goal() -> GoalRecord:
+    return GoalRecord(
+        id="g1",
+        description="Victory screen appears after defeating the boss",
+        type="functional",
+        status="incomplete",
+        origin="design",
+        interaction_mode="exploratory",
+        reports=[
+            DirectiveReport(flow="interact", status="failed", summary=PLAY_TEST),
+            # The diagnosis that left the fixer without a file — the case that
+            # sends the sweep to resolve_fix_target in the first place.
+            DirectiveReport(
+                flow="diagnose_issue",
+                status="failed",
+                summary="diagnosis session could not start",
+            ),
+        ],
+    )
+
+
+def _mission(goal: GoalRecord) -> MissionState:
+    return MissionState(
+        objective="t",
+        status="active",
+        goals=[goal],
+        config=MissionConfig(working_directory="/tmp/x"),
+    )
+
+
+def _record_input(mission, inference_error="") -> StepInput:
     return StepInput(
-        context={},
-        params={"options": options},
-        meta=FlowMeta(flow_name="mission_control", step_id="fallback_fix_target"),
-        effects=None,
+        context={
+            "mission": mission,
+            "dispatch_config": {"goal_id": "g1"},
+            "inference_error": inference_error,
+        },
+        params={},
+        meta=FlowMeta(
+            flow_name="mission_control", step_id="record_unresolved_fix_target"
+        ),
+        effects=MockEffects(mission=mission),
     )
 
 
-@pytest.mark.asyncio
-async def test_fallback_picks_top_ranked_option():
-    out = await action_fallback_fix_target(
-        _si(
-            [
-                {"id": "loader.py", "description": "loader — top ranked"},
-                {"id": "engine.py", "description": "engine"},
-            ]
-        )
+def _sweep_input(mission) -> StepInput:
+    return StepInput(
+        context={"mission": mission},
+        params={},
+        meta=FlowMeta(flow_name="mission_control", step_id="functional_sweep_next"),
+        effects=MockEffects(mission=mission),
     )
-    assert out.result["has_target"] is True
-    assert out.context_updates["selected_fix_target"] == "loader.py"
+
+
+# ── the record step ─────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
-async def test_fallback_empty_menu_reports_no_target():
-    out = await action_fallback_fix_target(_si([]))
-    assert out.result["has_target"] is False
-    assert "selected_fix_target" not in (out.context_updates or {})
+@pytest.mark.parametrize(
+    "inference_error,cause",
+    [
+        (BUSY, BUSY),
+        ("", "the model gave no usable answer"),
+    ],
+    ids=["refused-busy", "model-no-answer"],
+)
+async def test_an_unresolved_target_is_recorded_with_its_cause(inference_error, cause):
+    goal = _goal()
+    m = _mission(goal)
+    out = await action_record_unresolved_fix_target(_record_input(m, inference_error))
+
+    assert out.result["recorded"] is True
+    report = goal.reports[-1]
+    assert report.flow == UNRESOLVED_TARGET_FLOW
+    assert report.status == "failed"
+    assert cause in report.summary
 
 
-def test_compiled_menu_is_capped_and_falls_back():
-    compiled = compiled_flows()
-    steps = compiled["mission_control"]["steps"]
+# ── the sweep: the next pass is a re-diagnosis, never the same menu ─────
+
+
+@pytest.mark.asyncio
+async def test_after_an_unresolved_target_the_sweep_re_diagnoses():
+    """The loop the deterministic fallback existed to break: without a state
+    change the sweep would re-enter resolve_fix_target with the same diagnosis.
+    After the record step it must dispatch a NEW diagnosis instead."""
+    goal = _goal()
+    m = _mission(goal)
+    await action_record_unresolved_fix_target(_record_input(m, BUSY))
+
+    out = await action_functional_sweep_next(_sweep_input(m))
+
+    assert not out.result.get("needs_target_resolution")
+    dc = out.context_updates["dispatch_config"]
+    assert dc["flow"] == "diagnose_issue"
+
+
+@pytest.mark.asyncio
+async def test_the_re_diagnosis_starts_from_the_play_test_not_the_failure():
+    """FIX_LIST §11.4: a failure of the repair machinery must never become the
+    seed's "What happened" — a refused rewrite once WAS a diagnosis's entire
+    account of the goal. The play-test comes first; the unresolved round is
+    context after it."""
+    goal = _goal()
+    m = _mission(goal)
+    await action_record_unresolved_fix_target(_record_input(m, BUSY))
+
+    out = await action_functional_sweep_next(_sweep_input(m))
+
+    happened = out.context_updates["dispatch_config"]["what_happened"]
+    assert happened.startswith(PLAY_TEST)
+    assert "named no file to fix" in happened
+
+
+# ── compiled flow graph ─────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("flow", MISSION_CONTROLS)
+def test_no_answer_records_and_ends_the_cycle(flow):
+    steps = compiled_flows()[flow]["steps"]
     turn = steps["resolve_fix_target"]["turn"]
+    # The token cap still turns a runaway into a fast no_answer.
     assert turn["config"]["max_tokens"] == 4096
-    assert turn["transitions"]["no_answer"] == "fallback_fix_target"
-    fb = steps["fallback_fix_target"]
-    rules = fb["resolver"]["rules"]
-    assert any(
-        r["condition"] == "result.has_target == true"
-        and r["transition"] == "apply_fix_target"
-        for r in rules
-    )
+    assert turn["transitions"]["no_answer"] == "record_unresolved_fix_target"
+    record = steps["record_unresolved_fix_target"]
+    assert record["action"] == "record_unresolved_fix_target"
+    assert record["tail_call"]["flow"] == "mission_control"
+    # The step must be able to read why the turn got no answer.
+    assert "inference_error" in record["context"]["optional"]
+    # No blind deterministic pick survives in any variant.
+    assert "fallback_fix_target" not in steps
