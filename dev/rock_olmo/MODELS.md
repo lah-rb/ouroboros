@@ -78,7 +78,6 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 | `p24c-c6-xml6-s0a` |  | `p24c-c6-xml6-s0` | 2026-10-22 | 60.6M | §24c decay sibling (hot endpoint + 348 steps linear to 0): PSM copy_suffix 0.269 (best stage 0 on file), val fim 2.232 / plain 2.223 (all below s0a); GENERAL 65.2, MMLU 39.5, wikitext 12.48 -- ~s0a on the bench, still -1.4 GENERAL / +0.9 ppl from raw 17000 |
 | `p24d-c6-xml7-s0` |  | `olmo-s2i3-17000` | 2026-10-22 | 49.2M | §24d FIM-share ramp 1/8 -> 7/8: plain/replay drift identical to p24c's at every eval (2.236 / 2.172 at 1,500); PSM 0.097 at 500, 0.216 at 1,000, 0.187 at 1,500; GENERAL 64.9, MMLU 39.8, wikitext 12.66 (= p24c hot) |
 | `p24e-c6-xml8-s0` |  | `olmo-s2i3-17000` | 2026-10-22 | 49.2M | §24e Dolmino-mix plain stream, FIM 4/8: drift = p24c's (plain 2.242, replay 2.174); PSM 0.224; GENERAL 65.2, SCIENCE 67.0 (arc_easy -5.3 norm / -2.7 raw), MMLU 40.7 (best stage-0), wikitext 12.65 |
-| `p24f-c6-xml9-s0` |  | `olmo-s2i3-17000` | 2026-10-22 |  | DROPPED 2026-10-23 before launch: §24d showed the FIM share moves neither the drift nor the bench (never trained) |
 | `p24g-c6-xml10-s0` |  | `olmo-s2i3-17000` | 2026-10-23 |  | queued: §24g learning rate -- FIM share 7/8 at 5.344e-6 (2.138e-5 / 4; 17000 + moments) |
 | `p24h-c6-xml11-s0` |  | `olmo-s2i3-17000` | 2026-10-23 |  | queued: §24h batch -- FIM share 7/8 at 2.138e-5, accum 32 x 375 steps (4x the batch, the same tokens; 17000 + moments) |
 | `p24i-c6-xml12-s0` |  | `olmo-s2i3-17000` | 2026-10-23 |  | queued: §24i learning rate -- FIM share 7/8 at 1.069e-5 (2.138e-5 / 2; 17000 + moments) |
@@ -128,7 +127,6 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
     - `p24c-c6-xml6-s0a`
   - `p24d-c6-xml7-s0`
   - `p24e-c6-xml8-s0`
-  - `p24f-c6-xml9-s0`
   - `p24g-c6-xml10-s0`
   - `p24h-c6-xml11-s0`
   - `p24i-c6-xml12-s0`

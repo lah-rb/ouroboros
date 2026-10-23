@@ -562,15 +562,6 @@
       "steps": 1500
     },
     {
-      "name": "p24f-c6-xml9-s0",
-      "date": "2026-10-22",
-      "parent": "olmo-s2i3-17000",
-      "path": "~/models/rock-olmo/p24f-c6-xml9-s0/final",
-      "run_dir": "~/models/rock-olmo/p24f-c6-xml9-s0",
-      "result": "DROPPED 2026-10-23 before launch: §24d showed the FIM share moves neither the drift nor the bench (never trained)",
-      "fp32": "~/models/rock-olmo/p24f-c6-xml9-s0/final_fp32"
-    },
-    {
       "name": "p24g-c6-xml10-s0",
       "date": "2026-10-23",
       "parent": "olmo-s2i3-17000",
