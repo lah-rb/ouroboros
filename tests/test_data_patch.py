@@ -187,6 +187,36 @@ async def test_translate_good_ops_ready_and_patches():
 
 
 @pytest.mark.asyncio
+async def test_a_busy_translation_is_reported_as_busy_not_as_no_ops():
+    """FIX_LIST tier_20260924 §9.2. Live 2026-09-26 the stateless translation
+    came back "All inference instances are busy" (patch's edit session held
+    the only seat). The empty text parsed to zero ops and the step said "no
+    valid data ops produced" — an infrastructure failure booked as a model
+    outcome. The deferral must name the error the effect reported."""
+    from agent.effects.protocol import InferenceResult
+
+    busy = "All inference instances are busy [default] — try again later (active=1, limit=1)"
+
+    class BusyEffects(MockEffects):
+        async def run_inference(self, prompt, **kw):
+            return InferenceResult(
+                text="", tokens_generated=0, finished=False, error=busy
+            )
+
+    out = await action_translate_data_ops_turn(
+        _si(
+            BusyEffects(),
+            target_file_path="world.yaml",
+            file_content=WORLD,
+            change_spec="x",
+        )
+    )
+    assert out.result.get("status") == "full_rewrite_requested"
+    assert busy in out.observations
+    assert "no valid data ops" not in out.observations
+
+
+@pytest.mark.asyncio
 async def test_translate_garbage_defers_to_rewrite():
     eff = MockEffects(inference_responses=["not json at all"])
     out = await action_translate_data_ops_turn(

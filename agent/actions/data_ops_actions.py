@@ -133,6 +133,17 @@ async def action_translate_data_ops_turn(step_input: StepInput) -> StepOutput:
         logger.debug("data-ops translation inference failed", exc_info=True)
         return _defer(f"translation inference failed ({type(e).__name__})")
 
+    # AN ERRORED INFERENCE NEVER RAN — say so. The effect reports some
+    # failures on the result instead of raising: live 2026-09-26 the call
+    # came back "All inference instances are busy" (patch's edit session held
+    # the only seat; failing fast there is by design), the empty text parsed
+    # to zero ops, and the step booked it as "no valid data ops produced" —
+    # an infrastructure failure recorded as a model outcome (FIX_LIST
+    # tier_20260924 §9.2).
+    error = str(getattr(res, "error", "") or "").strip()
+    if error and not text.strip():
+        return _defer(f"translation inference failed: {error}")
+
     ops = _coerce_ops(parse_llm_json(text))
     logger.info(
         "data_patch %s: model proposed %d op(s): %s",
