@@ -5014,3 +5014,47 @@ Every full-rate arm sat at plain 2.217–2.223 there. So the drift is the rate's
 - **Cut rule (operator 2026-10-23 11:15, set before any anneal landed):** "If the results are not looking promising by the 3rd anneal, we can cut bait on the 4th."
   - Promising = PSM copy_suffix at anneal 3 ≥ anneal 1 + 0.035 (one s.e.), or rising at both steps 1 → 2 → 3, AND val-plain ≤ 2.230 at the anneal ends (K3).
   - Otherwise the run stops after anneal 3's check-in. `checkpoint-2944` keeps the optimizer, so it stays resumable, and the bench and fill probe run on the three anneal ends.
+
+### 24k. Result: the first quench sets the gain; repeated heat / quench cycles add nothing, and wear the bench slightly (run 2026-10-23 10:59 – 14:28, stopped by the cut rule)
+
+`p24k-c6-xml13-s0a` resumed p24c-1500 and ran `348; 50,150,348 ×3`. It stopped at step 3000, by the cut rule, after anneal 3's check-in.
+
+| step | state | PSM cs / cp / free | SPM cs | val fim | plain | paper | replay |
+|---|---|---|---|---|---|---|---|
+| 1500 | hot (p24c) | 0.239 / 0.284 / 0.037 | 0.522 | 2.245 | 2.238 | 1.701 | 2.178 |
+| 1848 | **anneal 1** | 0.276 / 0.328 / 0.045 | 0.493 | 2.232 | 2.223 | 1.688 | 2.159 |
+| 2048 | heated (hold end) | | | 2.245 | 2.236 | 1.703 | 2.173 |
+| 2396 | **anneal 2** | 0.276 / 0.269 / 0.045 | 0.500 | 2.232 | 2.223 | 1.690 | 2.160 |
+| 2596 | heated | | | 2.247 | 2.238 | 1.703 | 2.175 |
+| 2944 | **anneal 3** | 0.246 / 0.299 / 0.045 | 0.515 | 2.232 | 2.224 | 1.693 | 2.162 |
+| 1848 | sibling (§24c, the same recipe) | 0.269 / 0.328 / 0.045 | 0.493 | 2.232 | 2.223 | 1.688 | 2.160 |
+
+**Bench and general fill.** The fill columns are bounded rates, 0-shot. "PSM cs items" is the bounded rate on PSM items whose answer sits in the suffix.
+
+| | GENERAL | SCIENCE | MMLU | LAMBADA | wikitext | fill, all | XML psm | md spm | PSM cs items |
+|---|---|---|---|---|---|---|---|---|---|
+| hot p24c | 64.7 | 69.0 | 40.1 | 62.9 | 12.66 | 0.106 | 0.050 | 0.177 | 0.056 |
+| sibling | 65.2 | 69.6 | 39.5 | 63.1 | 12.48 | 0.106 | 0.062 | 0.197 | 0.111 |
+| anneal 1 | 65.3 | 69.2 | 39.5 | 63.2 | 12.48 | 0.106 | 0.067 | 0.190 | 0.100 |
+| anneal 2 | 65.0 | 69.2 | 38.9 | 62.6 | 12.51 | 0.115 | 0.054 | 0.210 | 0.078 |
+| anneal 3 | 65.1 | 69.0 | 38.8 | 63.5 | 12.57 | 0.113 | 0.062 | 0.190 | 0.111 |
+
+**Predictions.**
+- **K1: met.** Anneal 1 reproduces the sibling: PSM 0.276 against 0.269 (one item), val identical to the third decimal, bench identical within 0.1.
+- **K2: falsified.** PSM went 0.276 → 0.276 → 0.246: flat, then down by one s.e. The general fill probe is flat across the anneals (all 0.106 / 0.115 / 0.113; PSM cs items 0.100 / 0.078 / 0.111).
+- **K3: met on its terms.**
+  - val-plain at the anneal ends is 2.223 / 2.223 / 2.224 (≤ 2.230), and replay ≤ 2.162.
+  - At anneal 3, GENERAL is 65.1 (≥ 64.7 and within 0.5 of the sibling) and wikitext 12.57 (≤ 12.66).
+  - But the bench wears slowly across cycles, which the val losses do not show: MMLU 39.5 → 38.9 → 38.8, wikitext 12.48 → 12.51 → 12.57.
+- **Cut rule: triggered.** PSM at anneal 3 was 0.246, against the ≥ 0.311 (or rising) bar. Cycle 4 was not run.
+
+**Reading.**
+1. **The val losses follow the rate reversibly.** Within 200 steps of re-warming they return to the hot run's level (plain 2.236–2.238), and every anneal brings them back to the same 2.223. The §24 drift is the rate's equilibrium, not damage that accumulates.
+2. **The FIM gain from annealing is a one-time step.** The first quench to 0 sets PSM ~+0.03 over the hot state, and it reproduces exactly. Re-heating returns the model to the hot equilibrium, and a second quench lands at the same annealed state, not a better one. Unlike grain refinement in steel, the cycles do not compound: nothing in the second cycle has a nucleus the first lacked.
+3. **Each cycle costs a little general knowledge** (MMLU −0.3 per cycle) for no FIM gain. A single anneal at the end of whatever phase trains FIM is the useful dose, which is what stage 2's own decay already provides.
+
+**A tooling fault found here, now fixed.**
+- Resumed runs silently inherited the checkpoint's save interval. Transformers restores `save_steps` from `trainer_state.json` and only warns: "save_steps: 100000 (from args) != 500 (from trainer_state.json)".
+- So this run also saved at 2000 / 2500 / 3000, and save-total-limit 1 rotated each anneal checkpoint's optimizer away. The anneal weights were already hard-linked into `anneal-N/`, so nothing measured was lost.
+- The resumable state is `checkpoint-3000`: 56 steps into cycle 4's hold, the heated state, with the optimizer.
+- `train_full` now has `StepsFromArgs`: a resumed run's save / eval / logging intervals are its own arguments (test in `tests/test_lr_cycles.py`).

@@ -27,3 +27,14 @@ def test_the_rate_anneals_rewarms_holds_and_anneals_again():
 def test_marks_are_the_quenched_and_heated_steps():
     ends, holds = T.lr_cycle_marks(T.parse_lr_cycles("348;50,150,348;50,150,348;50,150,348"), 1500)
     assert ends == [1848, 2396, 2944, 3492] and holds == [2048, 2596, 3144]
+
+
+def test_a_resumed_run_keeps_its_own_save_and_eval_intervals():
+    """Transformers restores save_steps from the checkpoint's trainer_state.json (§24k saved every 500 despite
+    --save-steps 100000); StepsFromArgs puts this run's arguments back."""
+    import types
+
+    args = types.SimpleNamespace(save_steps=100000, eval_steps=250, logging_steps=10)
+    state = types.SimpleNamespace(save_steps=500, eval_steps=250, logging_steps=10)
+    T.StepsFromArgs().on_train_begin(args, state, None)
+    assert (state.save_steps, state.eval_steps, state.logging_steps) == (100000, 250, 10)

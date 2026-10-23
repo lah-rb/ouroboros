@@ -345,6 +345,20 @@ class DecayTail(TrainerCallback):
         print(f"[DECAY TAIL] from step {start}: linear to 0 over {n} steps (stop at {start + n})", flush=True)
 
 
+class StepsFromArgs(TrainerCallback):
+    """A RESUMED run's save / eval / logging intervals are its own arguments. Transformers restores them from the
+    checkpoint's trainer_state.json instead ("save_steps: 100000 (from args) != 500 (from trainer_state.json)" is only
+    a warning): §24k resumed p24c-1500 with --save-steps 100000 and still saved every 500, so save-total-limit 1
+    rotated its anneal checkpoints away (2026-10-23). on_train_begin runs after the state is loaded."""
+
+    def on_train_begin(self, args, state, control, **kw):
+        for k in ("save_steps", "eval_steps", "logging_steps"):
+            v = getattr(args, k, None)
+            if v is not None and getattr(state, k, v) != v:
+                print(f"[STEPS FROM ARGS] {k}: {getattr(state, k)} (checkpoint) -> {v} (this run's arguments)", flush=True)
+                setattr(state, k, v)
+
+
 def parse_lr_cycles(spec: str) -> list[tuple[str, int]]:
     """'D0;W,H,D;W,H,D' -> [("anneal", D0), ("warm", W), ("hold", H), ("anneal", D), ...]: a lone number is an
     anneal to 0, a triple is one heat / quench cycle (warm-up back to the base rate, hold, anneal to 0)."""
@@ -880,7 +894,7 @@ def main() -> int:
         gradient_checkpointing=False,  # enabled on the model directly (non-reentrant, cross-device hooks)
         disable_tqdm=True,
     )
-    cbs = [tel]
+    cbs = [tel, StepsFromArgs()]
     if args.override_lr:
         cbs.append(OverrideLR(args.lr))
     guard = None
