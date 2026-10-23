@@ -327,22 +327,62 @@ class OverrideLR(TrainerCallback):
         )
 
 
+class OverrideBeta2(TrainerCallback):
+    """§25a: a NEW AdamW beta2 on a RESUMED run. torch's Optimizer.load_state_dict keeps the SAVED param groups
+    (everything but the params), so a resumed run silently returns to the checkpoint's betas -- the same trap as
+    the rate (OverrideLR). Patched once, at the first step after the load. Only beta2 changes: the second moment
+    keeps its accumulated value and from here averages over ~1 / (1 - beta2) steps. The Adam step count carried
+    from OLMo's moments (17,000+) keeps the bias correction at 1 for any beta2 up to 0.9999."""
+
+    def __init__(self, beta2: float):
+        if not 0.0 < beta2 < 1.0:
+            raise ValueError(f"beta2 {beta2}: must lie in (0, 1)")
+        self.beta2 = float(beta2)
+        self.done = False
+
+    def on_step_begin(self, args, state, control, optimizer=None, **kw):
+        if self.done or optimizer is None:
+            return
+        self.done = True
+        old = sorted({tuple(float(b) for b in g["betas"]) for g in optimizer.param_groups})
+        for g in optimizer.param_groups:
+            g["betas"] = (g["betas"][0], self.beta2)
+        print(f"[BETA2 OVERRIDE] resumed at step {state.global_step}: betas {old} -> beta2 {self.beta2}", flush=True)
+
+
+ANNEAL_SHAPES = ("linear", "1-sqrt")
+
+
+def anneal_factor(o: float, n: int, shape: str = "linear") -> float:
+    """The rate multiplier o steps into an n-step anneal to 0. linear reads (n - o) / n; 1-sqrt reads 1 - sqrt(o / n),
+    which drops fast and then spends most of the window near zero (mean 1/3 of the base rate against linear's 1/2;
+    §25a, after the WSD cooldown papers)."""
+    x = min(max(o / n, 0.0), 1.0)
+    if shape == "linear":
+        return 1.0 - x
+    if shape == "1-sqrt":
+        return 1.0 - math.sqrt(x)
+    raise ValueError(f"anneal shape {shape!r}: one of {ANNEAL_SHAPES}")
+
+
 class DecayTail(TrainerCallback):
-    """§24c: a RESUMED constant-rate run ends in a linear decay to 0 over its next N steps, keeping the
-    resumed optimizer state and data position (the decay sibling of a hot checkpoint). Patched at the first
+    """§24c: a RESUMED constant-rate run ends in a decay to 0 over its next N steps (linear, or §25a's 1-sqrt), keeping
+    the resumed optimizer state and data position (the decay sibling of a hot checkpoint). Patched at the first
     step after the checkpoint load, as OverrideLR is, because the scheduler is restored from the checkpoint."""
 
-    def __init__(self, n: int):
+    def __init__(self, n: int, shape: str = "linear"):
+        anneal_factor(0, 1, shape)  # an unknown shape fails at construction, not mid-run
         self.n = int(n)
+        self.shape = shape
         self.done = False
 
     def on_step_begin(self, args, state, control, lr_scheduler=None, **kw):
         if self.done or lr_scheduler is None:
             return
         self.done = True
-        start, n = state.global_step, self.n
-        lr_scheduler.lr_lambdas = [lambda s, start=start, n=n: max(0.0, (start + n - s) / n)] * len(lr_scheduler.lr_lambdas)
-        print(f"[DECAY TAIL] from step {start}: linear to 0 over {n} steps (stop at {start + n})", flush=True)
+        start, n, shape = state.global_step, self.n, self.shape
+        lr_scheduler.lr_lambdas = [lambda s, start=start, n=n, shape=shape: anneal_factor(s - start, n, shape)] * len(lr_scheduler.lr_lambdas)
+        print(f"[DECAY TAIL] from step {start}: {shape} to 0 over {n} steps (stop at {start + n})", flush=True)
 
 
 class StepsFromArgs(TrainerCallback):
@@ -376,13 +416,13 @@ def parse_lr_cycles(spec: str) -> list[tuple[str, int]]:
     return segs
 
 
-def lr_cycle_factor(segs: list[tuple[str, int]], start: int, s: int) -> float:
+def lr_cycle_factor(segs: list[tuple[str, int]], start: int, s: int, shape: str = "linear") -> float:
     """The base-rate multiplier at optimizer step s of a run resumed at `start` (DecayTail's convention: an anneal
-    from its first step a reads (a + n - s) / n, so 1 at a and 0 at a + n; a warm-up reads (s - a) / n)."""
+    from its first step a reads anneal_factor(s - a, n), so 1 at a and 0 at a + n; a warm-up reads (s - a) / n)."""
     o = s - start
     for kind, n in segs:
         if o < n:
-            return 1.0 if kind == "hold" else (o / n if kind == "warm" else (n - o) / n)
+            return 1.0 if kind == "hold" else (o / n if kind == "warm" else anneal_factor(o, n, shape))
         o -= n
     return 0.0
 
@@ -402,8 +442,10 @@ class LrCycles(TrainerCallback):
     anneal's end is evaluated and saved (the quenched checkpoints), every hold's end evaluated (the heated state).
     Patched at the first step after the checkpoint load, as DecayTail is."""
 
-    def __init__(self, spec: str):
+    def __init__(self, spec: str, shape: str = "linear"):
+        anneal_factor(0, 1, shape)
         self.segs = parse_lr_cycles(spec)
+        self.shape = shape
         self.total = sum(n for _, n in self.segs)
         self.ends: set[int] = set()
         self.holds: set[int] = set()
@@ -413,11 +455,11 @@ class LrCycles(TrainerCallback):
         if self.done or lr_scheduler is None:
             return
         self.done = True
-        start, segs = state.global_step, self.segs
-        lr_scheduler.lr_lambdas = [lambda s, start=start, segs=segs: lr_cycle_factor(segs, start, s)] * len(lr_scheduler.lr_lambdas)
+        start, segs, shape = state.global_step, self.segs, self.shape
+        lr_scheduler.lr_lambdas = [lambda s, start=start, segs=segs, shape=shape: lr_cycle_factor(segs, start, s, shape)] * len(lr_scheduler.lr_lambdas)
         ends, holds = lr_cycle_marks(segs, start)
         self.ends, self.holds = set(ends), set(holds)
-        print(f"[LR CYCLES] from step {start}: {segs}; anneal ends {ends}, hold ends {holds} (stop at {start + self.total})", flush=True)
+        print(f"[LR CYCLES] from step {start}: {segs} ({shape} anneals); anneal ends {ends}, hold ends {holds} (stop at {start + self.total})", flush=True)
 
     def on_step_end(self, args, state, control, **kw):
         if state.global_step in self.ends:
@@ -678,6 +720,18 @@ def main() -> int:
         "warm-up / hold / anneal triples); every anneal end is evaluated and saved",
     )
     ap.add_argument(
+        "--anneal-shape",
+        choices=ANNEAL_SHAPES,
+        default="linear",
+        help="§25a: the shape of --decay-tail's and --lr-cycles' anneals to 0",
+    )
+    ap.add_argument(
+        "--override-beta2",
+        type=float,
+        default=0.0,
+        help="§25a: force AdamW's beta2 onto a RESUMED run (the checkpoint's optimizer state restores its own 0.95)",
+    )
+    ap.add_argument(
         "--stop-at-step",
         type=int,
         default=0,
@@ -914,11 +968,17 @@ def main() -> int:
     if args.decay_tail:
         if not args.resume:
             raise SystemExit("--decay-tail ends a RESUMED run (it keeps the checkpoint's optimizer and data position)")
-        cbs.append(DecayTail(args.decay_tail))
+        cbs.append(DecayTail(args.decay_tail, args.anneal_shape))
     if args.lr_cycles:
         if not args.resume or args.decay_tail:
             raise SystemExit("--lr-cycles shapes a RESUMED run's rate, in place of --decay-tail")
-        cbs.append(LrCycles(args.lr_cycles))
+        cbs.append(LrCycles(args.lr_cycles, args.anneal_shape))
+    if args.anneal_shape != "linear" and not (args.decay_tail or args.lr_cycles):
+        raise SystemExit("--anneal-shape shapes --decay-tail's or --lr-cycles' anneals; give one of them")
+    if args.override_beta2:
+        if not args.resume:
+            raise SystemExit("--override-beta2 patches a RESUMED run's optimizer state")
+        cbs.append(OverrideBeta2(args.override_beta2))
     if args.stop_at_step:
         cbs.append(StopAtStep(args.stop_at_step))
     trainer = ParamGroupTrainer(

@@ -5138,3 +5138,72 @@ Compare the rate of PSM copy_suffix gain with the rate of general-loss rise in t
 **Not owed.**
 - More stage-0 schedule arms: §24d–k answered the ramp, the mix, the rate, the batch and the cycles.
 - The paused §24h (`checkpoint-125`) and §24k (`checkpoint-3000`) are no longer needed for the recipe. Their checkpoints can go in the next cleanup, along with p24g's.
+
+## 25. The final anneal: what it removes, and how to remove more of it
+
+### 25a. β2 and the anneal's shape: a 2×2 of final anneals from the hot checkpoint — pre-registration (2026-10-23 16:50)
+
+**Operator (2026-10-23).**
+- "It seems that the most likely explanation is a 'noise-floor removal'. A couple of papers have noted that a higher β2 during the anneal usually increases the effect. Another reported (1-sqrt) beat a linear schedule."
+- Ruling: run the 2×2 ({linear, 1-sqrt} × {β2 0.95, 0.999}) from the hot checkpoint.
+
+**The noise-floor reading of §24.**
+- An anneal's gain is reversible: val-plain read 2.223 at every §24k anneal end and returned to ~2.236 at every hold end. Cycles did not compound.
+- The gain tracks update noise: four times the batch behaved like a quarter of the rate (§24h against §24g).
+- So the anneal removes iterate noise. It does not add learning, which is why the §24 recipe anneals once, at the end.
+
+**Why β2 may matter more here than in the papers.**
+- Both §24 anneals ran at β2 0.95, OLMo's value for 2.1 M-token batches.
+- At our 32 k batch, the second moment's half-life of 13.5 steps covers ~0.44 M tokens, against OLMo's ~28 M: 64× shorter.
+- Keeping the half-life constant in tokens gives β2 = 0.95^(1/64) ≈ 0.9992. 0.999 is the arm.
+- Over a 348-step anneal at 0.999, the hot phase's second moment keeps 0.999^348 ≈ 71 % of its weight. The preconditioner is close to frozen through the anneal: less noisy, and also lagging any change in gradient scale. The arm tests the two together.
+- The Adam step count carried from OLMo's moments (17,000+) keeps the bias correction at 1, so 0.999 changes no effective rate.
+
+**The shape.** 1-sqrt reads 1 − √(o / n). It drops fast, then spends most of the window near zero: its mean is a third of the base rate, against linear's half.
+
+**Tooling** (`train_full.py`; tests `tests/test_lr_cycles.py`).
+- `--anneal-shape linear|1-sqrt` shapes `--decay-tail`'s and `--lr-cycles`' anneals (`anneal_factor`).
+- `--override-beta2 X` patches a RESUMED run's AdamW beta2 at the first step after the load (`OverrideBeta2`).
+  - It is needed because torch's `load_state_dict` keeps the SAVED param groups: a resumed run returns to the checkpoint's 0.95 whatever it was built with.
+  - A test reproduces that trap on a real AdamW, and checks that the next step's second moment uses 0.999.
+- The pipeline refuses to continue unless the run logs its `[DECAY TAIL] … <shape>` line, and the β2 arms their `[BETA2 OVERRIDE] … (0.9, 0.95) -> beta2 0.999` line, before the first loss line.
+
+**Design.**
+
+| cell | name | anneal | β2 in the anneal |
+|---|---|---|---|
+| reference | `p24c-c6-xml6-s0a` (§24c) and `p24k-c6-xml13-s0a-e021` (§24k anneal 1): already run twice | linear | 0.95 |
+| B | `p25a-c6-xml14-s0a` | linear | 0.999 |
+| C | `p25a-c6-xml15-s0a` | 1-sqrt | 0.95 |
+| D | `p25a-c6-xml16-s0a` | 1-sqrt | 0.999 |
+
+- **Common to every cell:**
+  - Resume `p24c-c6-xml6-s0/checkpoint-1500` (hard-linked into each run dir): optimizer, scheduler and data position.
+  - `--decay-tail 348 --stop-at-step 1848`, on the sibling's flags (`v6/stage0_retry`, accum 8, rate 2.13757e-5, `--decay-norms`).
+  - Every cell trains on the same 348 steps of data as the reference (the resumed data position), so the comparison is paired.
+- **Readouts at 1848:**
+  - The CPU check-in (PSM / SPM, the four val losses, sentinel movement).
+  - The GPU bench.
+  - The general fill probe (§24j).
+- **Order:** B, C, D, one at a time (each uses both cards, ~45 min). Check-ins run on CPU beside the next arm; the bench and the fill probe run after the last.
+
+**The noise reference.**
+- The reference has run twice. The two agree to ≤ 0.001 on every val loss, within one item on PSM copy_suffix (0.269 / 0.276), and within 0.1 on GENERAL. FSDP is not bit-reproducible, so that is the floor.
+- A PSM reading has s.e. ≈ 0.037 (134 copy_suffix items). PSM cannot resolve effects smaller than the +0.03 the anneal itself gives, so val is the primary readout, and PSM is compared item by item (paired) as a secondary.
+
+**Predictions** (reference values: val fim 2.232, plain 2.223, paper 1.688, replay 2.160; GENERAL 65.2, MMLU 39.5, wikitext 12.48).
+- **P1, β2.** B's val-plain ≤ 2.220 (≥ 0.003 below the reference, 3× its reproducibility), with fim, paper and replay moving the same way.
+  - *Null:* within ± 0.002.
+  - Prior: the likelier of the two to move, because of the 64× half-life gap.
+- **P2, shape.** C's val-plain ≤ 2.220.
+  - *Null:* within ± 0.002.
+  - Prior: smaller than P1. A 348-step anneal is short, and the papers' gains came from long cooldowns.
+- **P3, additive.** D is the best cell, at val-plain ≤ min(B, C) + 0.001.
+- **Guard (every cell).** GENERAL ≥ 64.7 and MMLU ≥ 39.0 (within 0.5 of the reference), and wikitext ≤ 12.55.
+- **PSM.** Claimed only at ≥ +0.05 over the reference, or a paired McNemar test at p < 0.05 on the copy_suffix items.
+
+**Decisions this sets.**
+- **The final anneal.** A cell that meets its val threshold and the guard replaces the linear 0.95 anneal in the §24 recipe's "anneal once at the end". If none does, linear 0.95 stands.
+- **If P1 holds:** pre-register §25b, a stage-0 arm at the hot rate with β2 0.999 from the start. It tests whether some of the drift we put on the rate is second-moment noise, and so whether a token-constant β2 can remove drift without the quarter rate's FIM cost (§24g).
+  - The risk to watch there is the slow second moment at a gradient-scale change, such as the stage-1 mix switch.
+- **If P1 fails,** §25b is not run.
