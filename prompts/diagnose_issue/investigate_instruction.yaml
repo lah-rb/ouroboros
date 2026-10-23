@@ -18,7 +18,8 @@ content: |
        "kind": "<code_fix | module_fix | enhancement>",
        "module_statement": "<kind module_fix ONLY: the literal module-level line(s), exactly as they should appear in the file — else empty>",
        "related_symbols": ["file.py:co_dependent_symbol"],
-       "recommended_flow": "<file_ops | project_ops | retest>"}
+       "recommended_flow": "<file_ops | project_ops | retest>",
+       "test_guidance": "<optional for any flow: the commands a tester types to reach the behavior>"}
 
   A module_fix is a missing or wrong MODULE-LEVEL line (an import, a
   shebang) — the fix is applied by splicing "module_statement" into the
@@ -34,7 +35,9 @@ content: |
   separate diagnosis turn. A bare {"choice": "conclude"} is not a
   conclusion. If the code is actually correct and the failing session
   simply never reached the behavior, use recommended_flow "retest" and
-  add "test_guidance": the concrete steps that reach it. If success
+  add "test_guidance": the concrete steps that reach it. With a fix,
+  "test_guidance" is still worth giving when you know the route: the
+  steps that reach the behavior once your change is in. If success
   means an input must now RAISE, add "expected_error": the exception
   type.
 

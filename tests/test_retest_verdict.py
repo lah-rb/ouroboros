@@ -15,9 +15,11 @@ concrete charter steps computed from code + data + transcript, the three
 things only the diagnostician holds at once. The sweep dispatches a guided
 re-test instead of a fix; the guidance rides the goal and is appended to
 every future retest directive. Guardrails against over-blaming the test
-(the operator's explicit worry): retest without guidance demotes, guidance
-without retest is zeroed, and _RETEST_MAX caps the loop before it becomes
-the acceptance-veto shape again.
+(the operator's explicit worry): retest without guidance demotes, and
+_RETEST_MAX caps the loop before it becomes the acceptance-veto shape again.
+Guidance WITHOUT retest was zeroed too until FIX_LIST tier_20260924 §12.5: a
+fix verdict's guidance is the post-fix retest's route, and dropping it sent
+that retest out with none.
 """
 
 from __future__ import annotations
@@ -144,9 +146,14 @@ async def test_retest_without_guidance_is_demoted():
 
 
 @pytest.mark.asyncio
-async def test_guidance_on_a_fix_verdict_is_zeroed():
-    """Guidance riding a fix verdict would leak a stale charter override onto
-    the goal via the refresh-on-every-conclude persist."""
+async def test_guidance_on_a_fix_verdict_is_kept():
+    """FIX_LIST tier_20260924 §12.5. This test used to pin the opposite:
+    guidance on a fix verdict was zeroed as a guard against a stale charter
+    override. Live 2026-10-02, diagnosis 92935 concluded file_ops with a full
+    route written for the world AFTER its own fix; the guard dropped it, the
+    post-fix retest charter (93229) carried no route, and its tester was told
+    to "use map". Staleness is already handled by the refresh-on-every-conclude
+    persist (pinned below), so the guidance survives the verdict."""
     fenced = (
         "```json\n"
         + json.dumps(
@@ -165,7 +172,39 @@ async def test_guidance_on_a_fix_verdict_is_zeroed():
         _conclude_input(effects, diagnosis_session_id="s", investigation_turn=1)
     )
     assert out.context_updates["recommended_flow"] == "file_ops"
-    assert out.context_updates["test_guidance"] == ""
+    assert out.context_updates["test_guidance"] == "go east and attack"
+
+
+@pytest.mark.asyncio
+async def test_a_fix_verdicts_guidance_reaches_the_post_fix_retest():
+    """The whole §12.5 path: a fix verdict with guidance persists onto the goal,
+    and the directive the sweep builds for the retest after that fix carries
+    it as TEST GUIDANCE."""
+    goal = GoalRecord(description="victory screen appears", type="functional")
+    mission = _mission([goal])
+    fenced = (
+        "```json\n"
+        + json.dumps(
+            {
+                "target_file": "world.json",
+                "target_symbol": "rooms",
+                "kind": "code_fix",
+                "recommended_flow": "file_ops",
+                "test_guidance": GUIDANCE,
+            }
+        )
+        + "\n```"
+    )
+    effects = MockEffects(inference_responses=[fenced], mission=mission)
+    await action_conclude_diagnosis(
+        _conclude_input(
+            effects, goal.id, diagnosis_session_id="s", investigation_turn=1
+        )
+    )
+    persisted = (await effects.load_mission()).goals[0]
+    assert persisted.test_guidance == GUIDANCE
+    directive = _functional_retest_directive(persisted, after="fix")
+    assert "TEST GUIDANCE" in directive and GUIDANCE in directive
 
 
 @pytest.mark.asyncio
@@ -230,6 +269,23 @@ async def test_compile_carries_retest_through_the_whitelist():
     )
     diagnosis = out.context_updates["diagnosis"]
     assert diagnosis["recommended_flow"] == "retest"
+    assert diagnosis["test_guidance"] == GUIDANCE
+
+
+@pytest.mark.asyncio
+async def test_compile_keeps_guidance_on_a_fix_verdict():
+    """compile_diagnosis mirrors conclude's pairing; it zeroed fix-verdict
+    guidance too until §12.5."""
+    out = await action_compile_diagnosis(
+        _compile_input(
+            hypotheses="h",
+            recommended_flow="file_ops",
+            test_guidance=GUIDANCE,
+            target_file="engine.py",
+        )
+    )
+    diagnosis = out.context_updates["diagnosis"]
+    assert diagnosis["recommended_flow"] == "file_ops"
     assert diagnosis["test_guidance"] == GUIDANCE
 
 

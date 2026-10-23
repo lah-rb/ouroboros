@@ -246,9 +246,10 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     # through so the dispatcher can thread them into subsequent
     # fix dispatches. Non-diagnose flows leave this empty.
     related_symbols: list[str] = []
-    # Retest verdict — charter steps riding recommended_flow == "retest".
-    # Kept on the report (append-only) as the forensic copy; the live copy
-    # the sweep dispatches from is goal.test_guidance.
+    # Test guidance — charter steps riding any verdict (a retest's route, or
+    # a fix's post-fix route). Kept on the report (append-only) as the
+    # forensic copy; the live copy the sweep dispatches from is
+    # goal.test_guidance.
     test_guidance = ""
     if isinstance(diagnosis, dict):
         recommended_flow = diagnosis.get("recommended_flow", "") or ""

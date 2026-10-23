@@ -1193,11 +1193,13 @@ async def action_conclude_diagnosis(
         expected_error = str(
             (out.context_updates or {}).get("expected_error", "") or ""
         )
-        # Retest verdict: goal.test_guidance rides the same refresh-on-every-
-        # conclude contract. A retest verdict sets it; any later fix verdict
-        # clears it (the action zeroes test_guidance for non-retest verdicts),
-        # so stale charter overrides can't outlive the diagnosis that made
-        # them. The sweep, not this persist, owns the honor/cap decision.
+        # goal.test_guidance rides the same refresh-on-every-conclude
+        # contract: every conclusion SETS it to its own guidance or CLEARS it
+        # when it gave none, so a stale route can't outlive the diagnosis that
+        # wrote it. A retest verdict's guidance drives the retest; a fix
+        # verdict's guidance is the post-fix retest's route (rendered by
+        # _functional_retest_directive). The sweep, not this persist, owns the
+        # honor/cap decision.
         test_guidance = str((out.context_updates or {}).get("test_guidance", "") or "")
         try:
             mission = await effects.load_mission()
@@ -1357,10 +1359,14 @@ async def _conclude_diagnosis(
                     "accompanied it"
                 )
                 recommended_flow = None
-            # Symmetric guard: guidance riding a fix verdict would leak a
-            # stale charter override onto the goal via the report walk.
-            if recommended_flow != "retest":
-                test_guidance = ""
+            # Guidance on a FIX verdict is kept (FIX_LIST tier_20260924
+            # §12.5). It used to be zeroed here as a "symmetric guard"
+            # against a stale charter override — but the persist below
+            # refreshes goal.test_guidance on EVERY conclude, so staleness
+            # never outlives the next diagnosis, while zeroing threw away the
+            # one route the post-fix retest needed: diagnosis 92935 wrote a
+            # full route for the world after its own fix, the retest charter
+            # (93229) got none, and the tester was sent to `map`.
             target_file = str(parsed.get("target_file", "") or "")
             target_symbol = str(parsed.get("target_symbol", "") or "")
             change_spec = str(parsed.get("change_spec", "") or "")

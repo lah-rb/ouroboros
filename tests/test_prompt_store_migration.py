@@ -62,12 +62,16 @@ MIGRATED = [
     # benchmark's own artifact, and the rubric scores ambition and
     # imagination — a prompt that hands the model those nouns marks its own
     # exam. Text change only; the pinned KV must follow it.
+    # Re-frozen 2026-10-23: test_guidance is optional with a fix verdict (it
+    # said "omit otherwise"). A fix verdict's guidance is the post-fix
+    # retest's route, and the conclude step no longer zeroes it (FIX_LIST
+    # tier_20260924 §12.5). Text change only.
     (
         "diagnose/conclude",
         "diagnosis_session_actions",
         "CONCLUDE_PROMPT",
-        8390,
-        "7eebca7a1d",
+        8514,
+        "d655c0829a",
     ),
     (
         "diagnose/systemic_scan",
