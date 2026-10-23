@@ -1071,6 +1071,11 @@ def test_the_parser_never_mistakes_the_json_header_for_the_test_body():
 # ══════════════════════════════════════════════════════════════════════
 
 
+# What the ceiling runs: the authored check's own command, through the shell.
+_CEILING_RUN = f"/bin/sh -c {TEST_CMD}"
+_RED = _cmd(1, "FAILED tests/test_quit_saves.py::test_quit_saves - AssertionError")
+
+
 def _armed_goal(attempts: int) -> GoalRecord:
     from agent.persistence.models import FailedAttempt
 
@@ -1109,7 +1114,7 @@ async def test_an_unsatisfiable_test_is_demoted_on_effort_not_only_contradiction
 
     goal = _armed_goal(_AUTHORED_ATTEMPT_CEILING)
     m = _mission(goal)
-    fx = MockEffects(mission=m)
+    fx = MockEffects(mission=m, commands={_CEILING_RUN: _RED})
 
     out = await action_gate_goal_acceptance(_si(fx))
 
@@ -1120,15 +1125,22 @@ async def test_an_unsatisfiable_test_is_demoted_on_effort_not_only_contradiction
     warn = [w for w in m.pending_warnings if w.kind == "authored_test_unsatisfied"]
     assert warn, "the dispute must reach a reader"
     assert "cannot reach the state it asserts" in warn[0].evidence
+    # §15.2: the evidence is what the run showed, not an inference from a count.
+    assert "exit 1" in warn[0].evidence and "AssertionError" in warn[0].evidence
 
 
 @pytest.mark.asyncio
-async def test_the_ceiling_leaves_a_test_alone_while_the_fixer_has_a_fair_run():
+async def test_a_green_authored_test_is_not_demoted_at_the_ceiling():
+    """FIX_LIST tier_20260924 §15.1. The ceiling demoted on the attempt COUNT
+    and wrote "has stayed RED" without running the test. Live 2026-09-29 the
+    test was GREEN, and the authored_test_unsatisfied warning's diagnosis
+    spent 59 minutes confirming it. A green test is not what blocks the goal,
+    so it stays armed and no warning is raised."""
     from agent.actions.pipeline_actions import _AUTHORED_ATTEMPT_CEILING
 
-    goal = _armed_goal(_AUTHORED_ATTEMPT_CEILING - 1)
+    goal = _armed_goal(_AUTHORED_ATTEMPT_CEILING)
     m = _mission(goal)
-    fx = MockEffects(mission=m)
+    fx = MockEffects(mission=m, commands={_CEILING_RUN: _cmd(0, "1 passed")})
 
     await action_gate_goal_acceptance(_si(fx))
 
@@ -1137,12 +1149,27 @@ async def test_the_ceiling_leaves_a_test_alone_while_the_fixer_has_a_fair_run():
 
 
 @pytest.mark.asyncio
+async def test_the_ceiling_leaves_a_test_alone_while_the_fixer_has_a_fair_run():
+    from agent.actions.pipeline_actions import _AUTHORED_ATTEMPT_CEILING
+
+    goal = _armed_goal(_AUTHORED_ATTEMPT_CEILING - 1)
+    m = _mission(goal)
+    fx = MockEffects(mission=m, commands={_CEILING_RUN: _RED})
+
+    await action_gate_goal_acceptance(_si(fx))
+
+    assert goal.acceptance_checks[0]["required"] is True
+    assert not [w for w in m.pending_warnings if w.kind == "authored_test_unsatisfied"]
+    assert not fx.calls_to("run_command"), "below the ceiling nothing is run"
+
+
+@pytest.mark.asyncio
 async def test_the_ceiling_does_not_fire_twice():
     from agent.actions.pipeline_actions import _AUTHORED_ATTEMPT_CEILING
 
     goal = _armed_goal(_AUTHORED_ATTEMPT_CEILING + 5)
     m = _mission(goal)
-    fx = MockEffects(mission=m)
+    fx = MockEffects(mission=m, commands={_CEILING_RUN: _RED})
 
     await action_gate_goal_acceptance(_si(fx))
     await action_gate_goal_acceptance(_si(fx))

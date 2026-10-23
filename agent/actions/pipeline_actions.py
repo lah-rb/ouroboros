@@ -2093,7 +2093,26 @@ async def action_gate_goal_acceptance(step_input: StepInput) -> StepOutput:
             for c in checks
             if c.get("source") == "authored" and c.get("required", True)
         ]
-        if armed and attempts >= _AUTHORED_ATTEMPT_CEILING:
+        # RUN IT BEFORE CALLING IT RED (FIX_LIST tier_20260924 §15.1/§15.2).
+        # The ceiling used to demote on the attempt COUNT alone and write
+        # "has stayed RED" into the warning without running anything. Live
+        # 2026-09-29 the test was GREEN, and the warning's diagnosis spent 59
+        # minutes confirming that. A green test at the ceiling is not the
+        # blocker — leave it armed; the evidence states what the run showed.
+        observed = (
+            await _run_authored_checks(effects, armed)
+            if armed and attempts >= _AUTHORED_ATTEMPT_CEILING
+            else None
+        )
+        if observed is not None and observed["passed"]:
+            logger.info(
+                "goal-acceptance: authored test GREEN at the attempt ceiling "
+                "(%d fix attempts, '%s') — not demoted; the goal is blocked "
+                "elsewhere",
+                attempts,
+                goal.description[:50],
+            )
+        elif observed is not None:
             from agent.persistence.models import WarningRecord
 
             for c in armed:
@@ -2106,12 +2125,14 @@ async def action_gate_goal_acceptance(step_input: StepInput) -> StepOutput:
                     )[:120],
                     evidence=(
                         f"The authored regression test for "
-                        f"'{goal.description[:70]}' has stayed RED across "
-                        f"{attempts} fix attempts. The behaviour never passed "
-                        f"either, so the contradiction quarantine could not "
-                        f"fire. Either the fix is genuinely out of reach, or "
-                        f"the test cannot reach the state it asserts (e.g. it "
-                        f"drives a scenario that cannot succeed)."
+                        f"'{goal.description[:70]}' was run at the attempt "
+                        f"ceiling ({attempts} fix attempts) and did not pass:\n"
+                        f"{observed['report']}\n"
+                        f"The behaviour never passed either, so the "
+                        f"contradiction quarantine could not fire. Either the "
+                        f"fix is genuinely out of reach, or the test cannot "
+                        f"reach the state it asserts (e.g. it drives a "
+                        f"scenario that cannot succeed)."
                     ),
                     prescribed_fix=(
                         "Read the test and decide which: repair the code, or "
@@ -2288,6 +2309,42 @@ _AUTHORED_QUARANTINE_K = 3
 # Four gives the fixer a fair run (the stuck-goal escalation has fired twice
 # by then) without letting one goal eat a run's remaining wall.
 _AUTHORED_ATTEMPT_CEILING = 4
+
+
+async def _run_authored_checks(effects, checks: list[dict]) -> dict:
+    """Run each authored check once, as acceptance would, and report it.
+
+    Returns ``{"passed": bool, "report": str}``. ``passed`` is True only when
+    every check ran and exited 0. A check that could not be run at all is NOT
+    a pass — the ceiling exists so an unrunnable or red test cannot block a
+    goal forever — but the report says it could not run rather than calling
+    it red. The output is kept whole: the warning it feeds is read by a
+    diagnosis.
+    """
+    passed = True
+    lines: list[str] = []
+    for c in checks:
+        command = str(c.get("command", "") or "")
+        if effects is None or not command:
+            passed = False
+            lines.append(f"$ {command or '(no command)'}\n(could not be run)")
+            continue
+        try:
+            res = await effects.run_command(
+                ["/bin/sh", "-c", command], timeout=int(c.get("timeout", 30) or 30)
+            )
+        except Exception as e:  # noqa: BLE001 - report, never break the gate
+            passed = False
+            lines.append(f"$ {command}\n(could not be run: {e})")
+            continue
+        rc = getattr(res, "return_code", 1)
+        out = (
+            (getattr(res, "stdout", "") or "") + (getattr(res, "stderr", "") or "")
+        ).strip()
+        if rc != 0:
+            passed = False
+        lines.append(f"$ {command}\nexit {rc}\n{out}".rstrip())
+    return {"passed": passed, "report": "\n\n".join(lines)}
 
 
 def _harness_red(output: str) -> bool:
