@@ -5058,3 +5058,83 @@ Every full-rate arm sat at plain 2.217–2.223 there. So the drift is the rate's
 - So this run also saved at 2000 / 2500 / 3000, and save-total-limit 1 rotated each anneal checkpoint's optimizer away. The anneal weights were already hard-linked into `anneal-N/`, so nothing measured was lost.
 - The resumable state is `checkpoint-3000`: 56 steps into cycle 4's hold, the heated state, with the optimizer.
 - `train_full` now has `StepsFromArgs`: a resumed run's save / eval / logging intervals are its own arguments (test in `tests/test_lr_cycles.py`).
+
+## 24. Conclusion: the stage-0 / stage-1 recipe for the final model (operator, 2026-10-23)
+
+**Operator (2026-10-23).**
+- "This is still a solid negative and it informs that annealing at the end of stage 0 buys nothing given it will just bounce on the re-warm. Basically, if we need/want better FIM our best bet is riding out 24c on its marginal gains and watching that the benchmarks don't fall too much."
+- "The step is worth doing again for a final model as we did see gains over the current s0, but it is not worth retraining stage 1 on top of stage 0 at this moment."
+- "The best bet for the final recipe of stage 0 and stage 1 is to start hot at mid-training step 17000, maintain its learning rate through all stages, anneal at the end to set the gains."
+- "As far as when stage 0 ends, I think the best answer is to compare the rate of PSM copy_suffix increase to the rate of general loss during a fairly steady state region. If PSM copy_suffix plateaus or general loss sharpens we trigger a checkpoint and start the stage 1 mix."
+
+### What §24 established
+
+1. **The base.** `main` is not on OLMo's published trajectory. Raw `stage2-ingredient3-step17000` is the strongest base on file (GENERAL 66.6, MMLU 41.0, wikitext 11.59), and a short finish of OLMo's anneal on our data only costs (§24).
+   - OLMo's own optimizer state for that step is on file (`~/models/olmo-ckpt/s2i3-step17000-moments.safetensors`). A run can start there at the checkpoint's own rate, 2.13757e-5, with warmup 0 (§24c).
+2. **Stage 0 from that start beats the current s0.**
+   - Hot at 1,500 steps: PSM copy_suffix 0.239, against s0's 0.179.
+   - After the same 348-step anneal: 0.269 against s0a's 0.246. Every val loss is below s0a's, and the bench is s0a's or better (§24c).
+3. **The forgetting at OLMo's rate belongs to the rate, not the data.**
+   - Three data recipes drift identically: the FIM share ramp (§24d) and Dolmino's own mix (§24e) included.
+   - A quarter of the rate (§24g), or four times the batch (§24h at 125 steps), removes the drift, and with it most of the FIM learning.
+   - The drift is an equilibrium: it returns within ~200 steps of a re-warm and leaves with every anneal (§24k).
+4. **The FIM instrument is PSM copy_suffix, not val-fim** (§24j). After stage 0, `fim − plain` stays at ~0.007 through every later stage, so val-fim reads the language model. Held-out XML / markdown fill ranks exactly with PSM copy_suffix across five models.
+5. **An anneal sets a one-time gain, and the next re-warm takes it back** (§24k; the operator's heat / quench test).
+   - The first quench gave PSM +0.03, reproducibly.
+   - Later re-warm / quench cycles landed on the same annealed state (0.276 → 0.276 → 0.246), and wore MMLU by ~0.3 per cycle.
+   - The p23 lineage had already shown it: s0's anneal took PSM 0.179 → 0.246, and stage 1's re-warm returned it to 0.209 — the bounce, three cycles before §24k named it. An anneal at the end of stage 0 is wasted when stage 1 runs hot.
+
+### Decisions
+
+- **Now:** no stage-1 retrain on a new stage 0. The p23f line stays the working line: its stage 2 is effective at the task with stage-1 PSM ~0.21.
+- **For the final model:** redo stage 0 on the §24c recipe, ridden out hot. `p24c-c6-xml6-s0/checkpoint-1500` is banked for it: optimizer, scheduler and data position, resumable, with PSM still rising +0.02 per 500 steps.
+- **The final recipe:**
+  - Start at `olmo-s2i3-17000` with OLMo's moments.
+  - Hold **2.13757e-5 constant through stage 0, stage 1 and stage 2**, carrying the optimizer state across every stage boundary with no re-warm.
+  - **Anneal once, at the very end**, to set the gains.
+- **Stage 2's double decay is suspect.** p23c–f decayed in the budget arm (2e-5 → 0), then re-warmed and annealed again (1e-5 → 0). Under §24k the budget arm should hold the rate and the single final anneal should do the setting. Measure this when stage 2 is next built rather than assume it.
+- **The rate is consistent with §23b**, whose stage-1 arms found the paper domain flat across 2–4e-5 and no replay forgetting at 2e-5.
+
+### When stage 0 ends: the trigger
+
+Compare the rate of PSM copy_suffix gain with the rate of general-loss rise in the steady-state region. Checkpoint and start the stage-1 mix when **PSM plateaus** or **general loss sharpens**.
+
+**The steady state p24c gives.** Steps 0 → 500 are the shock: replay +0.044, plain +0.032, val-fim learned. From 500 to 1,500 the trends are linear:
+
+| per 500 steps (p24c, 500 → 1,500) | value | noise per reading |
+|---|---|---|
+| PSM copy_suffix | **+0.0225** (0.194 → 0.216 → 0.239) | s.e. ≈ 0.037 (134 items, p ≈ 0.24) |
+| val-replay | **+0.0085** (2.161 → 2.178) | small: fixed eval blocks |
+| val-plain | +0.0045 (2.229 → 2.238) | small |
+| val-paper | +0.0085 (1.684 → 1.701) | small |
+| val-fim | flat (2.243 – 2.248) | not a FIM readout (§24j) |
+
+- **Steady region:** from ~500 steps on (about 16 M tokens). Fit slopes only from there.
+- **Cadence:** a check-in every 250 steps, using the CPU probe beside training, as in §24c–k. Each window is the last 1,000 steps (5 check-ins).
+- **PSM plateau.** The window's least-squares PSM slope, with its upper 1-s.e. bound, is ≤ +0.005 per 500 steps, in two consecutive windows. That is about a quarter of the steady +0.0225.
+- **General loss sharpens.** The window's val-replay slope reaches ≥ 2× the steady slope (≥ +0.017 per 500 steps), in two consecutive windows, or val-plain does likewise against +0.0045.
+- **Bench guard.**
+  - Val losses and the bench can diverge: §24k wore MMLU while val held.
+  - So at every 1,000 steps, pause at the checkpoint, run the 7-min GPU bench, and resume. Resumes now keep their own intervals (`StepsFromArgs`).
+  - Treat a bench fall as a trigger: GENERAL or MMLU more than 1.0 below its value at the first steady check-in.
+  - These thresholds are proposals, to be set by the operator before the run.
+- **At the trigger:** keep the full checkpoint with its optimizer, and start the stage-1 mix from it at the same rate with warmup 0.
+
+**Noise is the binding constraint.**
+- At 134 copy_suffix items, the slope over a 1,000-step window has s.e. ≈ 0.63 × 0.037 ≈ 0.023 per 500 steps: the size of the signal. A plateau cannot be told from noise at the current item count.
+- About 1,000 copy_suffix items (s.e. 0.014 per reading, slope s.e. ≈ 0.009 per 500 steps) make the steady +0.0225 a 2.5-s.e. slope, and a plateau decidable within two windows.
+- The stage-0 val pool holds 2,918 documents (360 written + 2,558 held out), from which `fim_transform.recovery_items` already draws.
+- A PSM-only copy_suffix probe of 1,000 items costs about the current 25-minute CPU check-in.
+
+### Owed before the final run
+
+1. **A larger copy_suffix item set** (~1,000 PSM items from the stage-0 val pool), with the current 134 kept as a subset so old readings stay comparable.
+2. **The trigger as code.** A window-slope rule over the check-ins (PSM and val-replay / val-plain), logged per check-in, in the style of `replay_control`'s forecast guard. Observe-only first, as the guard was.
+3. **Carry the optimizer across a corpus switch.** `--resume` keeps the optimizer but also the old data position. Two possible paths:
+   - Convert the Trainer's FSDP `optimizer.bin` into the `--init-optimizer` moments format (as `olmo_optim_convert.py` did for OLMo's `optim.pt`).
+   - Or let a resume reset the data position for a new corpus.
+4. **Stage 2 at a held rate with one final anneal**, measured against p23f's decay-then-anneal on the same data before it replaces it.
+
+**Not owed.**
+- More stage-0 schedule arms: §24d–k answered the ramp, the mix, the rate, the batch and the cycles.
+- The paused §24h (`checkpoint-125`) and §24k (`checkpoint-3000`) are no longer needed for the recipe. Their checkpoints can go in the next cleanup, along with p24g's.
