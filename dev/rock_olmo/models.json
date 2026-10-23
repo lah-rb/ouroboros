@@ -556,8 +556,10 @@
       "parent": "olmo-s2i3-17000",
       "path": "~/models/rock-olmo/p24e-c6-xml8-s0/final",
       "run_dir": "~/models/rock-olmo/p24e-c6-xml8-s0",
-      "result": "queued: §24e general mix -- FIM share 4/8, plain stream in Dolmino's 50B proportions (17000 + moments, 2.138e-5)",
-      "fp32": "~/models/rock-olmo/p24e-c6-xml8-s0/final_fp32"
+      "result": "§24e Dolmino-mix plain stream, FIM 4/8: drift = p24c's (plain 2.242, replay 2.174); PSM 0.224; GENERAL 65.2, SCIENCE 67.0 (arc_easy -5.3 norm / -2.7 raw), MMLU 40.7 (best stage-0), wikitext 12.65",
+      "fp32": "~/models/rock-olmo/p24e-c6-xml8-s0/final_fp32",
+      "tokens": 49152000,
+      "steps": 1500
     },
     {
       "name": "p24f-c6-xml9-s0",
@@ -565,7 +567,7 @@
       "parent": "olmo-s2i3-17000",
       "path": "~/models/rock-olmo/p24f-c6-xml9-s0/final",
       "run_dir": "~/models/rock-olmo/p24f-c6-xml9-s0",
-      "result": "queued: §24f control -- FIM share 4/8 over stage 0's own pes2o/wiki/dclm plain rows (17000 + moments, 2.138e-5)",
+      "result": "DROPPED 2026-10-23 before launch: §24d showed the FIM share moves neither the drift nor the bench (never trained)",
       "fp32": "~/models/rock-olmo/p24f-c6-xml9-s0/final_fp32"
     },
     {
@@ -576,6 +578,24 @@
       "run_dir": "~/models/rock-olmo/p24g-c6-xml10-s0",
       "result": "queued: §24g learning rate -- FIM share 7/8 at 5.344e-6 (2.138e-5 / 4; 17000 + moments)",
       "fp32": "~/models/rock-olmo/p24g-c6-xml10-s0/final_fp32"
+    },
+    {
+      "name": "p24h-c6-xml11-s0",
+      "date": "2026-10-23",
+      "parent": "olmo-s2i3-17000",
+      "path": "~/models/rock-olmo/p24h-c6-xml11-s0/final",
+      "run_dir": "~/models/rock-olmo/p24h-c6-xml11-s0",
+      "result": "queued: §24h batch -- FIM share 7/8 at 2.138e-5, accum 32 x 375 steps (4x the batch, the same tokens; 17000 + moments)",
+      "fp32": "~/models/rock-olmo/p24h-c6-xml11-s0/final_fp32"
+    },
+    {
+      "name": "p24i-c6-xml12-s0",
+      "date": "2026-10-23",
+      "parent": "olmo-s2i3-17000",
+      "path": "~/models/rock-olmo/p24i-c6-xml12-s0/final",
+      "run_dir": "~/models/rock-olmo/p24i-c6-xml12-s0",
+      "result": "queued: §24i learning rate -- FIM share 7/8 at 1.069e-5 (2.138e-5 / 2; 17000 + moments)",
+      "fp32": "~/models/rock-olmo/p24i-c6-xml12-s0/final_fp32"
     }
   ],
   "groups": [

@@ -4788,3 +4788,72 @@ Separately, p24c's 348-step decay recovered 0.015 of its plain drift.
 - Every forgetting readout — val-plain, val-replay, val-paper and the bench — follows the steps taken, not the share of rearranged text. R ran 69–81 % plain blocks for its first 500 steps and still lands on p24c's curve at every eval.
 - The FIM side is the opposite. The share sets how fast the val-fim plateau and the PSM switch arrive (PSM 0.097 against 0.194 at 500), but both catch up by 1,000.
 - So a lower FIM share buys nothing at stage 0 and costs early FIM. §24g, the learning-rate arm, took the third slot on this evidence (above).
+
+### 24e. Result: Dolmino's own mix does not slow the drift; it reshapes the bench (run 2026-10-23 01:42 – 04:56)
+
+`p24e-c6-xml8-s0`: 1,500 steps, 49.2 M tokens. FIM 4/8; the plain stream is in dolmino-mix-1124's 50 B proportions.
+
+| step | PSM cs / cp / free | SPM cs | val fim | plain | paper | replay |
+|---|---|---|---|---|---|---|
+| 250 | | | 2.249 | 2.223 | 1.662 | 2.153 |
+| 500 | 0.172 | 0.507 | 2.245 | 2.229 | 1.671 | 2.161 |
+| 1,000 | 0.134 | 0.507 | 2.247 | 2.236 | 1.686 | 2.171 |
+| 1,500 | 0.224 | 0.530 | 2.251 | 2.242 | 1.691 | 2.174 |
+| p24c at 1,500 | 0.239 | 0.522 | 2.248 | 2.238 | 1.701 | 2.178 |
+
+**Bench** (task accuracy; acc_norm where the report uses it).
+
+| | lambada | hellaswag | piqa | winogrande | arc_easy | arc_challenge | sciq | mmlu | GENERAL | SCIENCE | wikitext |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| raw 17000 | 64.3 | 60.6 | 76.4 | 65.2 | 72.1 | 42.2 | 95.0 | 41.0 | 66.6 | 69.7 | 11.59 |
+| p24c hot | 62.9 | 57.8 | 75.0 | 63.3 | 71.5 | 41.1 | 94.4 | 40.1 | 64.7 | 69.0 | 12.66 |
+| R `p24d` | 62.6 | 58.5 | 75.1 | 63.4 | 70.7 | 41.0 | 94.9 | 39.8 | 64.9 | 68.9 | 12.66 |
+| **G `p24e`** | 61.9 | **59.5** | 75.7 | 63.7 | **66.2** | 40.0 | 94.8 | **40.7** | 65.2 | 67.0 | 12.65 |
+
+ARC-easy raw acc fell less than its acc_norm: 69.4 against p24c's 72.1, i.e. −2.7 raw against −5.3 normalized. HellaSwag's acc_norm rose 1.7 while its raw acc fell 0.5. So part of G's profile is a shift in how probability spreads over answer lengths (FLAN and math rows), not ability.
+
+**Predictions.**
+- **E1: missed.** val-plain 2.242 against ≤ 2.217; val-replay 2.174 against ≤ 2.160. The drift is p24c's, +0.004 on plain.
+- **E2: split.** GENERAL 65.2 against the 65.6 bar ✗; MMLU 40.7 ≥ 40.6 ✓, the best stage-0 endpoint on MMLU.
+- **E3: met.** PSM copy_suffix 0.224 at 1,500 (it read 0.134 at 1,000, inside the noise); val-fim 2.251 ≤ 2.26.
+
+**Reading.**
+- The plain stream's composition does not move the drift: the third recipe on the same curve.
+- It moves the bench's profile: MMLU +0.6 and HellaSwag +1.7, against ARC-easy −5.3 (−2.7 raw) and LAMBADA −1.0. On the pre-registered aggregates that nets GENERAL +0.5 and SCIENCE −2.0.
+- Not adopted on this evidence alone. If a broader stream is wanted later, it belongs in stage 1's replay, where it competes with nothing.
+
+### 24h. A larger batch at OLMo's own rate: the fourth slot — pre-registration (2026-10-23 05:35)
+
+**Evidence (§24g at step 250).** At 2.138e-5 / 4 the drift is gone:
+- val-plain 2.192, *below* step 0's 2.197;
+- replay 2.120 (+0.003);
+- paper 1.638 (+0.008);
+- val-fim 2.234, lower than any full-rate arm at 250 (p24c 2.246, R 2.257, G 2.249).
+
+Every full-rate arm sat at plain 2.217–2.223 there. So the drift is the rate's.
+
+**Question.** Is it the rate, or the rate per unit of gradient noise? OLMo ran this rate on 2.1 M-token batches. The operator's plan ("stage 1 picks up hot at the same constant rate") keeps the rate, so the lever that would keep that plan is the batch.
+
+**Arm.**
+
+| | |
+|---|---|
+| name | `p24h-c6-xml11-s0` |
+| corpus / FIM share | `stage0_rf`, flat 7/8 (as §24g) |
+| learning rate | **2.13757e-5** |
+| batch | **accum 32 (131 k tokens per step), 375 steps**: the same 49.2 M tokens as every arm |
+| saves, check-ins | every 125 steps, i.e. at the token counts of the others' 500 / 1,000 / 1,500 |
+| evals | every 25 steps |
+| everything else | as §24d–g |
+
+- §24g and §24h have the same tokens and the same cumulative rate (375 × 2.138e-5 = 1,500 × 5.344e-6).
+- Under a noise-temperature view (rate ÷ batch), the two are the same run.
+
+**Predictions.**
+- **H1, the batch is an equivalent lever.** val-plain at the 1,500-token-equivalent ≤ 2.205 (within +0.008 of step 0). A drift ≥ +0.025, p24c-like, says the per-step size matters beyond the temperature, and the rate itself must come down.
+- **H2.** val-fim ≤ 2.25 and PSM copy_suffix ≥ 0.15 at the end.
+
+**Queue.**
+1. §24h runs after §24g.
+2. Then `p24i-c6-xml12-s0`: §24g at **2.138e-5 / 2** (1.069e-5), to place the knee between the two rates.
+3. F (`p24f`) is dropped: R showed the FIM share moves neither the drift nor the bench.
