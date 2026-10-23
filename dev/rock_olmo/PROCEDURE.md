@@ -5011,3 +5011,6 @@ Every full-rate arm sat at plain 2.217–2.223 there. So the drift is the rate's
   - val-plain at every anneal end ≤ 2.230, and replay ≤ 2.170 (the sibling's +0.007 / +0.010).
   - At the fourth anneal, the bench holds GENERAL ≥ 64.7 and wikitext ≤ 12.66 (no worse than the hot endpoint), and stays within 0.5 GENERAL of the sibling.
   - The heated evals (hold ends) are expected to return to the rate's floor, plain ≈ 2.23–2.24.
+- **Cut rule (operator 2026-10-23 11:15, set before any anneal landed):** "If the results are not looking promising by the 3rd anneal, we can cut bait on the 4th."
+  - Promising = PSM copy_suffix at anneal 3 ≥ anneal 1 + 0.035 (one s.e.), or rising at both steps 1 → 2 → 3, AND val-plain ≤ 2.230 at the anneal ends (K3).
+  - Otherwise the run stops after anneal 3's check-in. `checkpoint-2944` keeps the optimizer, so it stays resumable, and the bench and fill probe run on the three anneal ends.
