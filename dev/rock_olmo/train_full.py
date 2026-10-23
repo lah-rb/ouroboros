@@ -535,6 +535,12 @@ def main() -> int:
         default=0.15,
         help="starting replay share (with --replay-pool)",
     )
+    ap.add_argument(
+        "--replay-schedule",
+        default="",
+        help="a FRESH run's preset share by step, 'STEP:SHARE,...' from step 0, in place of --replay-share "
+        "(§24d: the pool is the FIM stream and its share ramps)",
+    )
     ap.add_argument("--replay-max-share", type=float, default=0.50)
     ap.add_argument("--replay-share-step", type=float, default=0.10)
     ap.add_argument(
@@ -669,18 +675,24 @@ def main() -> int:
             pool = torch.utils.data.Subset(pool, list(range(min(64, len(pool)))))
         sched_path = os.path.join(args.out, RC.SCHEDULE_FILE)
         os.makedirs(args.out, exist_ok=True)
-        schedule = RC.ReplaySchedule(sched_path, args.replay_share)
+        preset = RC.parse_schedule(args.replay_schedule) if args.replay_schedule else None
+        if preset and args.resume:
+            raise SystemExit("--replay-schedule presets a FRESH run; a resume reads the run dir's own schedule")
+        schedule = RC.ReplaySchedule(sched_path, preset[0][1] if preset else args.replay_share)
         if (
             not args.resume
-        ):  # a fresh run starts from its own share, whatever an old run left here
-            schedule.points = [(0, args.replay_share)]
+        ):  # a fresh run starts from its own share (or preset), whatever an old run left here
+            schedule.points = preset or [(0, args.replay_share)]
             if RANK == 0:
                 schedule.save()
             if DISTRIBUTED:
                 torch.distributed.barrier()
             schedule.refresh()
+        top = max(r for _, r in schedule.points)
         ceiling = RC.step_ceiling(len(train_ds), args.epochs, args.accum,
-                                  max(args.replay_share, args.replay_max_share if args.replay_guard == "act" else 0.0))  # fmt: skip
+                                  max(top, args.replay_max_share if args.replay_guard == "act" else 0.0))  # fmt: skip
+        if preset:
+            log(f"  replay schedule preset: {schedule.points}")
         # an override of the pool walk (pool_order.py) belongs to a run's history: a resume reads it, a fresh
         # run into a dir that carries one is a mistake
         if args.pool_order and args.resume:
@@ -709,10 +721,10 @@ def main() -> int:
                 f"{meta.get('note', '')}")  # fmt: skip
         mixed = RC.MixedDataset(train_ds, pool, accum=args.accum, epochs=args.epochs, seed=20260824,
                                 schedule=schedule, positions=ceiling * args.accum, pool_order=pool_order)  # fmt: skip
-        nominal = RC.step_ceiling(
-            len(train_ds), args.epochs, args.accum, args.replay_share
+        nominal = RC.step_ceiling(  # a preset's highest share bounds its length
+            len(train_ds), args.epochs, args.accum, top if preset else args.replay_share
         )
-        log(f"  replay pool {len(pool):,} blocks; share {args.replay_share:.0%} -> {nominal} steps "
+        log(f"  replay pool {len(pool):,} blocks; share {'preset, top ' + format(top, '.0%') if preset else format(args.replay_share, '.0%')} -> {nominal} steps "
             f"(ceiling {ceiling} at the max share; the run stops when the domain epochs are done)")  # fmt: skip
         train_ds = mixed
         steps_per_epoch = max(1, nominal // max(1, math.ceil(args.epochs)))
@@ -897,6 +909,7 @@ def main() -> int:
              "base": guard.state.base, "schedule": mixed.schedule.points if mixed else None}
             if guard is not None else None
         ),  # fmt: skip
+        "replay_schedule": mixed.schedule.points if mixed is not None else None,
         "git": _git(),
         "final_dir": final_dir,
         "final_fp32_dir": fp32_dir,

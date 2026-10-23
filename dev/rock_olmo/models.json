@@ -525,6 +525,42 @@
       "run_dir": "~/models/rock-olmo/p24c-c6-xml6-s0",
       "result": "running: §24c stage 0 from olmo-s2i3-17000 at 2.138e-5 with OLMo's moments (hot)",
       "fp32": "~/models/rock-olmo/p24c-c6-xml6-s0/final_fp32"
+    },
+    {
+      "name": "p24c-c6-xml6-s0a",
+      "date": "2026-10-22",
+      "parent": "p24c-c6-xml6-s0",
+      "path": "~/models/rock-olmo/p24c-c6-xml6-s0a/final",
+      "run_dir": "~/models/rock-olmo/p24c-c6-xml6-s0a",
+      "result": "running: §24c decay sibling (resumes the hot endpoint, linear to 0 over 348 steps)",
+      "fp32": "~/models/rock-olmo/p24c-c6-xml6-s0a/final_fp32"
+    },
+    {
+      "name": "p24d-c6-xml7-s0",
+      "date": "2026-10-22",
+      "parent": "olmo-s2i3-17000",
+      "path": "~/models/rock-olmo/p24d-c6-xml7-s0/final",
+      "run_dir": "~/models/rock-olmo/p24d-c6-xml7-s0",
+      "result": "queued: §24d ramp -- FIM share 1/8 -> 7/8 by step 750 over stage 0's own plain + FIM rows (17000 + moments, 2.138e-5)",
+      "fp32": "~/models/rock-olmo/p24d-c6-xml7-s0/final_fp32"
+    },
+    {
+      "name": "p24e-c6-xml8-s0",
+      "date": "2026-10-22",
+      "parent": "olmo-s2i3-17000",
+      "path": "~/models/rock-olmo/p24e-c6-xml8-s0/final",
+      "run_dir": "~/models/rock-olmo/p24e-c6-xml8-s0",
+      "result": "queued: §24e general mix -- FIM share 4/8, plain stream in Dolmino's 50B proportions (17000 + moments, 2.138e-5)",
+      "fp32": "~/models/rock-olmo/p24e-c6-xml8-s0/final_fp32"
+    },
+    {
+      "name": "p24f-c6-xml9-s0",
+      "date": "2026-10-22",
+      "parent": "olmo-s2i3-17000",
+      "path": "~/models/rock-olmo/p24f-c6-xml9-s0/final",
+      "run_dir": "~/models/rock-olmo/p24f-c6-xml9-s0",
+      "result": "queued: §24f control -- FIM share 4/8 over stage 0's own pes2o/wiki/dclm plain rows (17000 + moments, 2.138e-5)",
+      "fp32": "~/models/rock-olmo/p24f-c6-xml9-s0/final_fp32"
     }
   ],
   "groups": [

@@ -380,8 +380,16 @@ def stage1(args) -> None:
     if pool_idx:
         rng.shuffle(pool_idx)
         pp = Packer(args.seq)
+        # the pool's atomic (fim/*) documents are bin-packed first fit too: §24d's pool is the whole FIM
+        # stream, and sequential atomic packing pads ~15 % of it (first_fit_bins)
+        pool_atomic = [i for i in pool_idx if _atomic(docs[i])]
+        for b in first_fit_bins([per_doc_tokens[i] for i in pool_atomic], args.seq):
+            for j in b:
+                pp.add_document(docs[pool_atomic[j]]["doc_id"], per_doc[pool_atomic[j]], atomic=True)
+            pp.finish()
         for i in pool_idx:
-            pp.add_document(docs[i]["doc_id"], per_doc[i], atomic=_atomic(docs[i]))
+            if not _atomic(docs[i]):
+                pp.add_document(docs[i]["doc_id"], per_doc[i])
         pp.finish()
         pool_stats = write_shards(args.out, "pool-replay", pp, rng)
         pool_stats["docs"] = len(pool_idx)

@@ -428,3 +428,50 @@ def test_fim_rows_from_the_replay_file_join_the_pool(tmp_path, monkeypatch):
         for sp in blk
     }
     assert train_ids == {f"paper:{i}" for i in range(10)}
+
+
+def test_a_preset_schedule_ramps_the_pool_share_from_step_zero(tmp_path):
+    """§24d: the pool is the FIM stream and a fresh run presets its share by step (train_full --replay-schedule)."""
+    pts = RC.parse_schedule("0:0.125,10:0.5,20:0.875")
+    assert pts == [(0, 0.125), (10, 0.5), (20, 0.875)]
+    for bad in ("5:0.5", "0:0.1,10:0.2,10:0.3", "0:1.5", "0:0.2,5:-0.1"):
+        with pytest.raises(ValueError):
+            RC.parse_schedule(bad)
+    s = _sched(tmp_path, base=pts[0][1])
+    s.points = pts
+    m = RC.MixedDataset(list(range(400)), [f"r{i}" for i in range(500)], accum=8, epochs=1, seed=7, schedule=s,
+                        positions=30 * 8)  # fmt: skip
+    per_step = [sum(m.source_of(st * 8 + j)[0] == "replay" for j in range(8)) for st in range(30)]
+    assert per_step[:10] == [1] * 10 and per_step[10:20] == [4] * 10 and per_step[20:] == [7] * 10
+    assert m.replay_consumed(30) == 10 + 40 + 70
+
+
+def test_the_pool_bin_packs_its_fim_rows_first_fit(tmp_path, monkeypatch):
+    """§24d's pool is the whole FIM stream: its atomic rows go through first_fit_bins (sequential atomic
+    packing padded ~15 %), whole in one block each; plain replay rows keep the paragraph rule."""
+    import package as P
+
+    (tmp_path / "docs").mkdir()
+    with open(tmp_path / "docs" / "plain.jsonl", "w") as fh:
+        for i in range(8):
+            fh.write(json.dumps({"doc_id": f"plain:{i}", "source": "plain/wiki", "text": f"Plain {i}.",
+                                 "max_repeats": 1, "val": False}) + "\n")  # fmt: skip
+    with open(tmp_path / "fim.jsonl", "w") as fh:
+        for i in range(12):
+            fh.write(json.dumps({"doc_id": f"wiki-{i}", "source": "fim/wiki", "text": f"<|fim_prefix|>A {i}.",
+                                 "max_repeats": 1, "val": False}) + "\n")  # fmt: skip
+    monkeypatch.setattr(P, "load_tokenizer", lambda: None)
+    # FIM rows 40 or 22 tokens (+EOS): sequential packing strands the 23s; first fit pairs 41 + 23 = 64
+    monkeypatch.setattr(P, "tokenize_docs", lambda tok, ds, **kw: [[[7] * (40 if d["doc_id"].endswith(("0", "2", "4", "6", "8")) else 22)] for d in ds])  # fmt: skip
+    monkeypatch.setattr(P, "_git_commit", lambda: "test")
+    calls = []
+    real = P.first_fit_bins
+    monkeypatch.setattr(P, "first_fit_bins", lambda lengths, seq, **kw: calls.append(list(lengths)) or real(lengths, seq, **kw))  # fmt: skip
+    args = types.SimpleNamespace(docs=str(tmp_path / "docs"), replay=str(tmp_path / "fim.jsonl"), replay_tokens=0,
+                                 mix="", out=str(tmp_path / "out"), seq=64, seed=1, limit=0, replay_pool=True)  # fmt: skip
+    P.stage1(args)
+    assert sorted(calls[-1]) == sorted([41] * 6 + [23] * 6)  # the pool's atomic rows, first fit
+    pool = [blk for f in sorted((tmp_path / "out").glob("pool-replay-*.idx.json")) for blk in json.load(open(f))]
+    seen = collections.Counter(sp[0] for blk in pool for sp in blk)
+    assert set(seen) == {f"wiki-{i}" for i in range(12)} and set(seen.values()) == {1}  # each whole, once
+    assert len(pool) <= 9  # sequential packing of the worst order takes 12

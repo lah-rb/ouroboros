@@ -75,6 +75,10 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 | `p24a-c6-fin1-s0a` |  | `olmo-s2i3-14000` | 2026-10-22 | 11.4M | §24 plain-Dolmino finish from olmo-s2i3-14000 (3e-5 -> 0, 347 steps): WORSE than its start -- wikitext 11.72 -> 12.06, MMLU 40.1 -> 39.1, GENERAL 65.8 -> 65.4 |
 | `p24b-c6-fin1-s0a` |  | `olmo-s2i3-17000` | 2026-10-22 | 11.4M | §24 plain-Dolmino finish from olmo-s2i3-17000 (2e-5 -> 0, 347 steps): worse than its start -- wikitext 11.59 -> 11.81, MMLU 41.0 -> 39.6, GENERAL 66.6 -> 66.1 |
 | `p24c-c6-xml6-s0` |  | `olmo-s2i3-17000` | 2026-10-22 |  | running: §24c stage 0 from olmo-s2i3-17000 at 2.138e-5 with OLMo's moments (hot) |
+| `p24c-c6-xml6-s0a` |  | `p24c-c6-xml6-s0` | 2026-10-22 |  | running: §24c decay sibling (resumes the hot endpoint, linear to 0 over 348 steps) |
+| `p24d-c6-xml7-s0` |  | `olmo-s2i3-17000` | 2026-10-22 |  | queued: §24d ramp -- FIM share 1/8 -> 7/8 by step 750 over stage 0's own plain + FIM rows (17000 + moments, 2.138e-5) |
+| `p24e-c6-xml8-s0` |  | `olmo-s2i3-17000` | 2026-10-22 |  | queued: §24e general mix -- FIM share 4/8, plain stream in Dolmino's 50B proportions (17000 + moments, 2.138e-5) |
+| `p24f-c6-xml9-s0` |  | `olmo-s2i3-17000` | 2026-10-22 |  | queued: §24f control -- FIM share 4/8 over stage 0's own pes2o/wiki/dclm plain rows (17000 + moments, 2.138e-5) |
 
 ## Lineage
 
@@ -118,6 +122,10 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 - **olmo-s2i3-17000**
   - `p24b-c6-fin1-s0a`
   - `p24c-c6-xml6-s0`
+    - `p24c-c6-xml6-s0a`
+  - `p24d-c6-xml7-s0`
+  - `p24e-c6-xml8-s0`
+  - `p24f-c6-xml9-s0`
 
 ## Not renamed
 

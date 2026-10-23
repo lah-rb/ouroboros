@@ -113,6 +113,22 @@ class ReplaySchedule:
         self._mtime = os.stat(self.path).st_mtime_ns
 
 
+def parse_schedule(spec: str) -> list[tuple[int, float]]:
+    """A preset schedule for a FRESH run (§24d: the pool is the FIM stream and its share ramps):
+    'STEP:SHARE,STEP:SHARE,...' -> [(step, share), ...], first at step 0, steps ascending, shares in [0, 1]."""
+    pts = []
+    for part in spec.split(","):
+        s, r = part.split(":")
+        pts.append((int(s), float(r)))
+    if not pts or pts[0][0] != 0:
+        raise ValueError(f"replay schedule {spec!r}: the first point must be at step 0")
+    if any(b[0] <= a[0] for a, b in zip(pts, pts[1:])):
+        raise ValueError(f"replay schedule {spec!r}: steps must ascend")
+    if any(not 0.0 <= r <= 1.0 for _, r in pts):
+        raise ValueError(f"replay schedule {spec!r}: shares must lie in [0, 1]")
+    return pts
+
+
 def replay_slots(accum: int, share: float) -> int:
     """Replay blocks in one optimizer step of `accum` blocks: never all of it (a step always trains domain)."""
     return max(0, min(accum - 1, int(round(accum * share))))

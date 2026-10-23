@@ -4584,3 +4584,87 @@ Decoding: greedy (repetition penalty 1.1), then the long-form four sampled (T 0.
 - **C4, FIM loss.** val-fim at 1,500 ≤ 2.250, and fim − plain ≤ 0.02.
 - **C5, sentinel familiarity.** The sentinel lm_head rows move at least as far as s0's (≥ 0.29) at matched steps. The input rows move more than a random walk would (> 0.05 at 1,500), i.e. a consistent direction.
 - **C6, the sanity sibling.** On the GPU bench, `p24c-c6-xml6-s0a` beats s0a on GENERAL (65.1) and wikitext (12.69), and lands within 0.5 ppl and 1 point GENERAL of raw 17000 (11.59, 66.6).
+
+**Levers noted mid-run (2026-10-22, operator discussion), if C3 (plain drift) misses.**
+- **The step-250 eval vs s0's step 400 is a matched-update comparison.** s0's 435-step warmup gives a cumulative LR of 0.0055 by step 400; 250 steps at 2.138e-5 give 0.0053.
+  - At matched update, this run learned slightly less FIM (−0.058 against −0.071) and drifted slightly more (plain +0.026 against +0.020, paper +0.042 against +0.038).
+  - So the drift looks like the data's (fill 0.9, Dolmino-only), not the re-warm's.
+- **The levers.**
+  1. **A fill-rate RAMP** (operator): plain Dolmino as the domain stream, the FIM pack as the pool, through stage 1's existing `ReplaySchedule` / `MixedDataset`. The FIM share rises on a schedule, e.g. 0.1 → 0.9, or the guard holds it where the plain drift stays bounded.
+  2. **A lower flat fill rate** (~0.5).
+  3. **A broader plain share** (Dolmino's math and Q&A subsets; §24's finish lost MMLU on pes2o / wiki / dclm alone).
+  4. **FIM folded into stage 1's replay share**, as p23 already does at ~20 % of replay.
+
+### 24d–f. Stage-0 data arms: ramp the FIM share, mix the plain stream, lower the fill — pre-registration (2026-10-22 22:20)
+
+**Operator (2026-10-22, overnight).** "Since we are here I would like you to run the ramp up and general mixing arms. If you find good evidence to try another strategy before I check in, please do so." The levers are the ones noted under §24c: §24c's plain drift (+0.041 by 1,500, **+0.032 of it by step 500**) matched s0's under a different init, rate and optimizer, so it belongs to the data — 90 % of documents rearranged, and the plain 10 % drawn from pes2o / wiki / dclm only.
+
+**What is held from §24c.** The recipe is unchanged:
+- init: `olmo-s2i3-17000` with OLMo's own moments;
+- constant 2.13757e-5, warmup 0, `--decay-norms`, accum 8 (32k tokens per step);
+- 1,500 steps, eval every 250;
+- check-ins at 500 / 1,000 / 1,500 (`fim_checkin.py`, CPU fp32, with movement measured from 17000);
+- the GPU bench at the endpoint.
+
+The val sets are §24c's own files, linked in (`val-fim`, `val-plain`, `val-paper_markdown`, `val-replay`), so every number reads against p24c's at the same step. No continuation rule this time: all arms stop at 1,500.
+
+**What changes: two streams, one share.** Every arm packs stage 0 as stage 1's replay machinery expects. The **plain** documents are the domain stream (`train-*`); the **FIM** rows are the pool (`pool-replay-*`). `MixedDataset` interleaves them at a share by step, so the FIM share is a schedule, not a property of the pack.
+- **`v6/stage0_rf`** (arms R and F): stage 0's own documents, split.
+  - The plain rows (29,176 docs, pes2o / wiki / dclm 54 / 26 / 20) make 7,455 blocks; the paragraph rule pads 7.9 %.
+  - The FIM rows (260,174 docs) make a 62,174-block pool, bin-packed first fit.
+  - The 720 val rows are dropped; the val sets are §24c's.
+- **`v6/stage0_g`** (arm G): a new plain stream, `stage0_general.py`, in **dolmino-mix-1124's 50 B stage-2 proportions** — the mix OLMo 2 1B was annealing on at step 17000.
+  - It makes 9,331 blocks (pad 3.5 %). Realised token shares: dclm 44.9, FLAN 16.9, math 23.2 (TinyGSM-MIND 14.6, MathCoder2 7.7, Tulu / Metamath / synth / GSM8K 0.9), wiki 6.9, pes2o 5.5, Stack Exchange 2.6. The targets were 47.2 / 16.6 / 20.8 / 7.11 / 5.85 / 2.45.
+  - pes2o / wiki / dclm read shards stage 0 did not use. FLAN, Stack Exchange and math were downloaded from the HF dataset (one file each, or a few, sampled whole).
+  - It excludes every stage-0 document and every replay-file document (v4 replay, v7 replay_combined), by id and text hash. So val-plain and val-replay stay unseen.
+  - The FIM pool is `stage0_rf`'s, linked: identical rows and the identical walk.
+- **Not identical to §24c's blocks.**
+  - Blocks are pure plain or pure FIM. In `packed_L`, plain documents filled gaps between FIM documents in the same block.
+  - The plain blocks here pad more (7.9 % against 1.6 %), so per block the plain arms see slightly fewer plain tokens than their block counts suggest.
+
+**Tooling.**
+- `train_full.py --replay-schedule "STEP:SHARE,..."` presets a fresh run's share by step (`replay_control.parse_schedule`). `run.json` records the schedule.
+- `package.py` now packs the pool's FIM rows first fit too: sequential atomic packing padded about 15 %.
+- Tests: `tests/test_replay_control.py` (preset ramp; pool first fit).
+- A 20-step two-GPU smoke on `stage0_rf` with a 3-point preset passed: moments loaded, schedule honoured, `run.json` written.
+- Disk: `/mnt/rockolmo` is at 98 %. Each arm's run dir lives on `/home` (`~/rock-olmo-runs/<name>`, linked in under `~/models/rock-olmo`). The trainer keeps one full checkpoint (`--save-total-limit 1`); each check-in reads a hard-linked copy of its checkpoint's weights (`checkin-N/`), so the weights at 500 / 1,000 / 1,500 all stay.
+
+**The arms** (accum 8, so the FIM share moves in eighths). FIM blocks seen by steps 500 / 1,000 / 1,500 are given against p24c's ~3,600 / 7,190 / 10,790 (0.9 of the tokens).
+
+| arm | name | corpus | FIM share | FIM blocks by 500 / 1,000 / 1,500 | plain blocks by 1,500 |
+|---|---|---|---|---|---|
+| **R** ramp | `p24d-c6-xml7-s0` | `stage0_rf` | 1/8 → 7/8, one eighth more every 125 steps (7/8 from step 750) | 1,250 / 4,375 / 7,875 | 4,125 |
+| **G** general mix | `p24e-c6-xml8-s0` | `stage0_g` | flat 4/8 | 2,000 / 4,000 / 6,000 | 6,000 (Dolmino mix) |
+| **F** flat 0.5 (control) | `p24f-c6-xml9-s0` | `stage0_rf` | flat 4/8 | 2,000 / 4,000 / 6,000 | 6,000 (pes2o / wiki / dclm) |
+
+- Order: R, G, then F. That is about 3.3 h each with the bench: R ~22:35–01:55, G ~01:55–05:15, F ~05:15–08:35.
+- G − F isolates the plain stream's breadth at a matched fill. F − p24c isolates the fill rate.
+- **The third slot defaults to F.** Per the operator, it may instead go to an arm the R / G check-ins argue for. The reason gets logged here before that launch.
+
+**The bar: p24c, same init, same val files.**
+
+| step | val-fim | val-plain | val-paper | val-replay | PSM cs | SPM cs |
+|---|---|---|---|---|---|---|
+| 0 | 2.304 | 2.197 | 1.630 | 2.117 | | |
+| 500 | 2.243 | 2.229 | 1.684 | 2.161 | 0.194 | 0.545 |
+| 1,000 | 2.244 | 2.233 | 1.695 | 2.169 | 0.216 | 0.522 |
+| 1,500 | 2.248 | 2.238 | 1.701 | 2.178 | 0.239 | 0.522 |
+
+- Bench, hot endpoint: GENERAL 64.7, SCIENCE 69.0, MMLU 40.1, wikitext 12.66.
+- Raw 17000: GENERAL 66.6, MMLU 41.0, wikitext 11.59.
+
+**Predictions.**
+- **R, the ramp.**
+  - **D1, the early shock.** val-plain at 500 ≤ 2.215, i.e. at most +0.018, about half p24c's +0.032: R averages 2.5/8 FIM over the first 500 steps.
+  - **D2, FIM per FIM token.** At 1,500 R has seen 7,875 FIM blocks, about p24c's at 1,000. PSM copy_suffix ≥ 0.216 and val-fim ≤ 2.250 there.
+  - **D3, the endpoint.** val-plain at 1,500 ≤ 2.228 (≤ +0.031): the late 7/8 phase does not replay the shock in full.
+  - **D4, the bench.** GENERAL ≥ 65.2 and MMLU ≥ 40.1.
+- **G, the general mix.**
+  - **E1.** val-plain at 1,500 ≤ 2.217 (≤ +0.020, half p24c's), and val-replay ≤ 2.160.
+  - **E2, the bench.** It closes half the gap to raw 17000: GENERAL ≥ 65.6 and MMLU ≥ 40.6.
+  - **E3, FIM still learned** at 6,000 FIM blocks: PSM copy_suffix ≥ 0.20 and val-fim ≤ 2.26 at 1,500.
+- **F, the control.**
+  - **F1.** val-plain at each check-in ≤ p24c's at the same step: the fill rate alone moves the drift.
+  - **F2, breadth adds.** G − F ≥ +0.3 on GENERAL or MMLU.
+
+**The morning reading.** An arm **keeps FIM** if PSM copy_suffix ≥ 0.216 at 1,500 and val-fim ≤ 2.26. Among arms that keep FIM, the stage-1 recipe comes from the best bench (GENERAL, then MMLU, then wikitext). An arm that does not keep FIM, however well it benches, is evidence only for where the cost sits.
