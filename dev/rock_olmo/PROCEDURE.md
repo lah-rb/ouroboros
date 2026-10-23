@@ -4668,3 +4668,54 @@ The val sets are §24c's own files, linked in (`val-fim`, `val-plain`, `val-pape
   - **F2, breadth adds.** G − F ≥ +0.3 on GENERAL or MMLU.
 
 **The morning reading.** An arm **keeps FIM** if PSM copy_suffix ≥ 0.216 at 1,500 and val-fim ≤ 2.26. Among arms that keep FIM, the stage-1 recipe comes from the best bench (GENERAL, then MMLU, then wikitext). An arm that does not keep FIM, however well it benches, is evidence only for where the cost sits.
+
+### 24c. Result: OLMo's own optimizer buys better FIM, not less drift — the drift is the data's (run 2026-10-22 17:46 – 22:30)
+
+**Runs.**
+- **Hot, `p24c-c6-xml6-s0`.** 1,500 steps, 49.2 M tokens, 3.08 h. The moments loaded at Adam step 1,924,360: one optimizer runs through OLMo's stage 1 and stage 2. PSM rose 0.216 → 0.239 (+0.023 < 0.05), so the continuation rule stopped the run at 1,500. `checkpoint-1500` keeps the optimizer for a stage 1 that picks up hot.
+- **Decay sibling, `p24c-c6-xml6-s0a`.** It resumed `checkpoint-1500` and ran 348 steps linear to 0 (the LR reached 5.5e-7 at the last logged step), ending at step 1,848, 60.6 M tokens.
+
+**Check-ins** (CPU fp32, 402 items; s0 = §22a at the same steps).
+
+| step | PSM cs / cp / free | SPM cs | val fim | plain | paper | replay | sentinel input rows moved (median row) | lm_head rows (median) |
+|---|---|---|---|---|---|---|---|---|
+| 0 | | | 2.304 | 2.197 | 1.630 | 2.117 | | |
+| 500 | 0.194 / 0.269 / 0.030 | 0.545 | 2.243 | 2.229 | 1.684 | 2.161 | 0.023–0.032 (0.010) | 0.226–0.244 (0.054) |
+| 1,000 | 0.216 / 0.284 / 0.022 | 0.522 | 2.244 | 2.233 | 1.695 | 2.169 | 0.033–0.053 (0.014) | 0.266–0.287 (0.097) |
+| 1,500 | 0.239 / 0.284 / 0.037 | 0.522 | 2.248 | 2.238 | 1.701 | 2.178 | 0.042–0.062 (0.017) | 0.288–0.313 (0.131) |
+| 1,848 decayed | **0.269** / 0.328 / 0.045 | 0.493 | **2.232** | **2.223** | **1.688** | **2.160** | 0.044–0.065 (0.018) | 0.293–0.323 (0.142) |
+| s0: probes at 500 / 1,000 / 1,500, losses at 400 → 1,200 | 0.157 / 0.231 / 0.179 | 0.545 / 0.537 / 0.560 | 2.239 → 2.250 | 2.215 → 2.239 | 1.664 → 1.704 | | 0.050–0.057 at 1,500 (0.021) | 0.29–0.34 |
+| s0a (s0 + anneal) | | | 2.248 | 2.238 | 1.711 | 2.177 | | |
+
+**GPU bench** (fp32, `bench_forgetting_gpu.sh`).
+
+| | GENERAL | SCIENCE | MMLU | LAMBADA | hellaswag | wikitext ppl |
+|---|---|---|---|---|---|---|
+| raw `olmo-s2i3-17000` | 66.6 | 69.7 | 41.0 | 64.3 | 60.6 | 11.59 |
+| s0a `p22a-c6-xml1-s0a` | 65.1 | 69.8 | 39.3 | 62.4 | 58.8 | 12.69 |
+| hot `p24c-c6-xml6-s0` | 64.7 | 69.0 | 40.1 | 62.9 | 57.8 | 12.66 |
+| sibling `p24c-c6-xml6-s0a` | 65.2 | 69.6 | 39.5 | 63.1 | 58.6 | 12.48 |
+
+**Predictions.**
+- **C1, better numbers: met.** PSM copy_suffix is 0.239 at 1,500 against s0's 0.179, and 0.269 after the decay: the best stage-0 reading on file. s.e. is about 0.035, so hot against s0 at 1,500 is +1.7 s.e., and the sibling +2.6.
+- **C2, the plateau: reproduced, as a slow creep.** +0.022 and +0.023 per 500 steps, under the rule's 0.05; s0 bounced inside its noise instead.
+  - SPM sat at 0.52–0.55 throughout, as s0's did, and the decay cost it 0.03.
+  - val-fim was flat from step 500 on (2.243 / 2.244 / 2.248), with fim − plain at 0.010, s0's 0.011. The format is learned by step 500 in both runs. What keeps rising, slowly, is the PSM switch.
+- **C3, plain drift halved: missed.** +0.041 against s0's +0.044, and +0.032 of it already by step 500. The rate, the warm moments and the absence of a re-warm did not move it. The step-250 matched-update comparison (§24c levers) said the same, and it is why §24d–f change the data instead.
+- **C4, FIM loss: met.** val-fim 2.248 ≤ 2.250; fim − plain 0.010.
+- **C5, sentinel familiarity: split.**
+  - lm_head rows moved 0.288–0.313: s0's range at its higher rate, 2.2–2.4× the median row.
+  - Input rows moved 0.042–0.062, 2.5–3.7× the median row. A pure random walk at 2.138e-5 over 1,500 steps would reach about 0.0375, so the rows walk slightly past chance. Only `<|fim_suffix|>` clears the pre-registered 0.05 (0.062).
+  - Relative norms are unchanged at 0.09×.
+- **C6, the sanity sibling: half met.**
+  - It beats s0a on wikitext (12.48 against 12.69) and, by 0.1, on GENERAL (65.2 against 65.1).
+  - It does NOT land within 0.5 ppl / 1 point of raw 17000: +0.89 ppl, −1.4 GENERAL.
+  - The decay itself bought +0.5 GENERAL, +0.6 SCIENCE and −0.18 ppl, and cost 0.6 MMLU (40.1 → 39.5).
+
+**Reading.**
+1. **Starting inside OLMo's anneal with its own optimizer is the better stage-0 base, on FIM.** Every val loss beats s0a's after the same 348-step decay (fim −0.016, plain −0.015, paper −0.023, replay −0.017), and PSM is +0.09. On the bench the result is s0a's, not raw 17000's.
+2. **The cost against raw 17000 is the data's.**
+   - The plain drift arrives in the first 500 steps at 90 % FIM rows.
+   - The bench cost (−1.9 GENERAL, −0.9 MMLU, +1.07 ppl on the hot endpoint) is what a run whose text is 90 % rearranged and 10 % pes2o / wiki / dclm does to a model that was annealing on a mix half of which is something else (FLAN, math, Stack Exchange).
+   - §24d–f test exactly that: the share (ramp, 0.5) and the plain stream's breadth.
+3. **The hot checkpoint stands as the stage-1 candidate if nothing beats it.** It carries the optimizer, and its MMLU (40.1) is the best of the stage-0 endpoints.

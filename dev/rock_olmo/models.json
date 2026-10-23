@@ -523,8 +523,10 @@
       "parent": "olmo-s2i3-17000",
       "path": "~/models/rock-olmo/p24c-c6-xml6-s0/final",
       "run_dir": "~/models/rock-olmo/p24c-c6-xml6-s0",
-      "result": "running: §24c stage 0 from olmo-s2i3-17000 at 2.138e-5 with OLMo's moments (hot)",
-      "fp32": "~/models/rock-olmo/p24c-c6-xml6-s0/final_fp32"
+      "result": "§24c stage 0 from olmo-s2i3-17000 + OLMo's moments, constant 2.138e-5, 1,500 steps (hot; checkpoint-1500 carries the optimizer): PSM copy_suffix 0.239 (s0 0.179), val-fim 2.248, plain drift +0.041 as s0's; GENERAL 64.7, MMLU 40.1, wikitext 12.66",
+      "fp32": "~/models/rock-olmo/p24c-c6-xml6-s0/final_fp32",
+      "tokens": 49152000,
+      "steps": 1500
     },
     {
       "name": "p24c-c6-xml6-s0a",
@@ -532,8 +534,10 @@
       "parent": "p24c-c6-xml6-s0",
       "path": "~/models/rock-olmo/p24c-c6-xml6-s0a/final",
       "run_dir": "~/models/rock-olmo/p24c-c6-xml6-s0a",
-      "result": "running: §24c decay sibling (resumes the hot endpoint, linear to 0 over 348 steps)",
-      "fp32": "~/models/rock-olmo/p24c-c6-xml6-s0a/final_fp32"
+      "result": "§24c decay sibling (hot endpoint + 348 steps linear to 0): PSM copy_suffix 0.269 (best stage 0 on file), val fim 2.232 / plain 2.223 (all below s0a); GENERAL 65.2, MMLU 39.5, wikitext 12.48 -- ~s0a on the bench, still -1.4 GENERAL / +0.9 ppl from raw 17000",
+      "fp32": "~/models/rock-olmo/p24c-c6-xml6-s0a/final_fp32",
+      "tokens": 60555264,
+      "steps": 1848
     },
     {
       "name": "p24d-c6-xml7-s0",
