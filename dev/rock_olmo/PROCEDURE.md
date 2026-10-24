@@ -5091,7 +5091,7 @@ Every full-rate arm sat at plain 2.217–2.223 there. So the drift is the rate's
 - **The final recipe:**
   - Start at `olmo-s2i3-17000` with OLMo's moments.
   - Hold **2.13757e-5 constant through stage 0, stage 1 and stage 2**, carrying the optimizer state across every stage boundary with no re-warm.
-  - **Anneal once, at the very end**, to set the gains.
+  - **Anneal once, at the very end**, to set the gains: **1-sqrt to 0 at β2 0.95** (operator ruling 2026-10-23, after §25a).
 - **Stage 2's double decay is suspect.** p23c–f decayed in the budget arm (2e-5 → 0), then re-warmed and annealed again (1e-5 → 0). Under §24k the budget arm should hold the rate and the single final anneal should do the setting. Measure this when stage 2 is next built rather than assume it.
 - **The rate is consistent with §23b**, whose stage-1 arms found the paper domain flat across 2–4e-5 and no replay forgetting at 2e-5.
 
@@ -5242,6 +5242,43 @@ The three arms ran as registered, ~45 min each: B 16:26–17:11, C 17:11–17:57
 **Decisions** (as pre-registered, with what is owed to the operator):
 - **The final anneal.** No cell met the val threshold, so by the registered rule linear 0.95 stands.
   - 1-sqrt was never worse on any readout, and slightly better on all four val sets, wikitext and MMLU, at zero cost. Adopting 1-sqrt (at β2 0.95; the override adds nothing) as the final anneal's shape is the operator's call.
+  - **Operator ruling (2026-10-23): "I think there is enough evidence to take 1-sqrt."** The final anneal is 1-sqrt to 0 at β2 0.95; the §24 recipe is amended.
 - **§25b is not run** (P1 failed), per the pre-registration. The caveat above stands: the anneal arm is an indirect test of the hot-phase question.
 - **Checkpoints:** each arm saved `final`, `final_fp32` and a full `checkpoint-1848` with optimizer (~24 GB per arm). Only the weights are needed; the optimizer states can go in the next cleanup on the operator's word.
 - **A tooling lesson:** `fim_checkin` names its per-step JSON by step, so three arms at step 1848 overwrote each other's `step1848_*.json`. Only D's is on disk; `checkins.jsonl` holds every row. The paired rescoring is the per-item record.
+
+### 25c. Soups of the anneal endpoints — pre-registration (2026-10-23 19:50)
+
+**Operator (2026-10-23):** "Since we have all the runs, what does the soup look like?"
+
+**Why it could help.** Under the noise-floor reading, an anneal ends on one draw from what is left of the iterate noise. Every endpoint starts from the same hot checkpoint on the same data, so the five annealed endpoints differ only in that residual noise: FSDP's non-determinism, the shape and β2. If those differences are independent, averaging them removes more of the floor. Same start, same data and a short anneal make the endpoints one basin, so a uniform average is safe.
+
+**Ingredients** (all fp32, the same 179 tensors): the reference (`p24c-c6-xml6-s0a`), its second run (`p24k-c6-xml13-s0a-e021`), and §25a's B, C and D.
+
+| soup | name | ingredients |
+|---|---|---|
+| S5 | `p25c-c6-xml17-s0a` | all five, uniform |
+| S2 | `p25c-c6-xml18-s0a` | C and D (the adopted 1-sqrt shape), uniform |
+
+**Tooling.** `soup.py`:
+- `build` is a streaming uniform average that refuses mismatched tensor names, shapes or dtypes.
+- `distances` reports global L2 distances to an anchor, to the mean, and pairwise.
+- Tests: `tests/test_soup.py`.
+
+**Readouts.**
+- **Distances** from the hot checkpoint (the anchor): how far each anneal moved, and how far apart the endpoints are against that.
+- **Val** by `train_full --eval-only` on `v6/stage0_retry` (GPU, 4 decimals) for every ingredient and both soups, one scale. The eval-only scale differs slightly from the trainer's in-run eval (the sibling reads fim 2.2295 against 2.232).
+- **PSM** rescored on GPU fp32 with per-item outcomes, McNemar against the reference.
+- **The bench and the fill probe.**
+
+**Predictions.** The unit is the two reference runs' eval-only val-plain difference |ref − ref2|, the run-to-run floor on this scale; call it ε, floored at 0.0005.
+- **H1, the soup removes more noise.** S5's val-plain is below the best ingredient's (D) by ≥ ε, and the other three val sets move the same way.
+  - *Null:* S5 sits within ε of the ingredients' mean val. That is what correlated endpoints (one shared residual) predict.
+- **H2, the 1-sqrt soup.** S2 is at or below D's val-plain (within ε, or better).
+- **Sanity:** neither soup is worse than its worst ingredient on any val set. A soup worse than its worst ingredient would mean the endpoints are not one basin.
+- **Guard:** GENERAL ≥ 64.7, MMLU ≥ 39.0, wikitext ≤ 12.55.
+- **PSM:** claimed only at McNemar p < 0.05 against the reference.
+
+**Decision this sets.**
+- If H1 holds by at least 2ε, the final recipe's single anneal becomes K anneals from the same hot checkpoint (K = 2–3, the 1-sqrt shape, different data orders or seeds), souped. It costs K × 45 min at this scale.
+- Otherwise the recipe stays one 1-sqrt anneal.

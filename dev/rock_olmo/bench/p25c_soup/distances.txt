@@ -1,0 +1,16 @@
+anchor /home/lah-rb/models/rock-olmo/p24c-c6-xml6-s0/final_fp32; mean distance to it 7.9082 (= 1.00 below)
+  ref    to anchor 1.069   to mean 0.261
+  ref2   to anchor 1.070   to mean 0.250
+  B      to anchor 1.230   to mean 0.422
+  C      to anchor 0.754   to mean 0.290
+  D      to anchor 0.876   to mean 0.298
+  ref-ref2     0.132
+  ref-B        0.612
+  ref-C        0.358
+  ref-D        0.549
+  ref2-B       0.604
+  ref2-C       0.347
+  ref2-D       0.541
+  B-C          0.691
+  B-D          0.395
+  C-D          0.421
