@@ -5207,3 +5207,41 @@ Compare the rate of PSM copy_suffix gain with the rate of general-loss rise in t
 - **If P1 holds:** pre-register §25b, a stage-0 arm at the hot rate with β2 0.999 from the start. It tests whether some of the drift we put on the rate is second-moment noise, and so whether a token-constant β2 can remove drift without the quarter rate's FIM cost (§24g).
   - The risk to watch there is the slow second moment at a gradient-scale change, such as the stage-1 mix switch.
 - **If P1 fails,** §25b is not run.
+
+### 25a. Result: shape and β2 move the anneal by 0.001–0.003 — any anneal to zero takes the noise floor off (run 2026-10-23 16:26 – 19:16)
+
+The three arms ran as registered, ~45 min each: B 16:26–17:11, C 17:11–17:57, D 17:57–18:43, then the bench, the fill probe and a paired PSM rescoring.
+- Each β2 arm logged its restored optimizer state before the first step: `[BETA2 OVERRIDE] resumed at step 1500: betas [(0.9, 0.95)] -> beta2 0.999`. The trap was real, and the override took.
+
+| cell | val fim | plain | paper | replay | PSM cs (paired vs ref) | GENERAL | MMLU (paired Δ, 95 % CI) | wikitext | fill, all / PSM cs items |
+|---|---|---|---|---|---|---|---|---|---|
+| reference (§24c sibling) | 2.232 | 2.223 | 1.688 | 2.160 | 0.269 | 65.2 | 39.5 | 12.48 | 0.106 / 0.111 |
+| reference, second run (§24k anneal 1) | 2.232 | 2.223 | 1.688 | 2.159 | 0.276 (+1 item, p 1.0) | 65.3 | 39.5 (+0.00, −0.39..+0.39) | 12.48 | 0.106 / 0.100 |
+| B: linear, β2 0.999 | 2.231 | 2.222 | 1.688 | 2.159 | 0.276 (+1 item, p 1.0) | 65.4 | 39.3 (−0.13, −0.61..+0.35) | 12.46 | 0.103 / 0.111 |
+| C: 1-sqrt, β2 0.95 | 2.231 | 2.221 | 1.686 | 2.158 | 0.284 (+2 items, p 0.5) | 65.3 | 40.2 (**+0.70**, +0.04..+1.36) | 12.45 | 0.108 / 0.089 |
+| D: 1-sqrt, β2 0.999 | **2.230** | **2.221** | **1.685** | **2.157** | 0.284 (+2 items, p 0.5) | 65.3 | 40.0 (+0.48, −0.18..+1.10) | **12.43** | 0.106 / 0.100 |
+
+- Val is the CPU check-in at 1848, which matched each run's own step-1848 eval exactly.
+- **PSM is paired.** All five models were rescored on GPU in fp32, which reproduced every CPU check-in to the item. Per-item outcomes are recorded (`probe_fim_recovery` now writes `exact_by_item`; `bench/p25a_paired/`), and McNemar is exact on the 134 copy_suffix items.
+  - Only two items (#48, #247) ever differ from the reference, in any arm.
+- **Bench deltas** are paired against the reference (`bench_forgetting_report` helpers, the reference as base).
+- **Fill** uses §24k's scale: bounded, 0- and 1-shot pooled.
+
+**Predictions.**
+- **P1, β2: null.** B is −0.001 on fim, plain and replay and 0 on paper: the run-to-run floor. Its PSM gain is the reference's own run-to-run item, and MMLU and wikitext don't move. A near-frozen second moment through the anneal changes nothing measurable.
+- **P2, shape: null as registered** (val-plain 2.221 against ≤ 2.220). But it is consistent: −0.002 on all four val sets (twice the floor), wikitext 12.45, MMLU +0.70 with a CI that clears zero by 0.04. That last is one comparison of several, so it is suggestive, not established.
+- **P3, additive: met.** D is the best cell on every val set and on wikitext. The two levers roughly add: β2 ≈ −0.001, shape ≈ −0.002.
+- **Guard: met** by every cell (GENERAL ≥ 65.3, MMLU ≥ 39.3, wikitext ≤ 12.46).
+- **PSM: no claim.** Every cell lands on the same copy_suffix items as the reference, within two (McNemar p ≥ 0.5). The fill probe is flat.
+
+**Reading.**
+- **The noise floor comes off with any anneal to zero.** The reference anneal takes val-plain 2.238 → 2.223 (−0.015). The best cell adds −0.002 to −0.003, about 15–20 % more. That is the literature's direction for 1-sqrt at a small magnitude, as a 348-step anneal would predict.
+- **β2 in the anneal is not a lever here.** It also does not settle §25b's question. As the rate goes to zero, the decay alone sets the final iterate's noise, so smoothing the preconditioner during the anneal can only touch the path. §25b asks whether β2 lowers the HOT phase's equilibrium (the drift), which this test does not probe directly. It is weak evidence against §25b's premise, not a test of it.
+- **What the anneal sets is fixed by the hot state, not by how it is cooled.** The copy_suffix items an anneal gains are the same items whichever way it anneals.
+
+**Decisions** (as pre-registered, with what is owed to the operator):
+- **The final anneal.** No cell met the val threshold, so by the registered rule linear 0.95 stands.
+  - 1-sqrt was never worse on any readout, and slightly better on all four val sets, wikitext and MMLU, at zero cost. Adopting 1-sqrt (at β2 0.95; the override adds nothing) as the final anneal's shape is the operator's call.
+- **§25b is not run** (P1 failed), per the pre-registration. The caveat above stands: the anneal arm is an indirect test of the hot-phase question.
+- **Checkpoints:** each arm saved `final`, `final_fp32` and a full `checkpoint-1848` with optimizer (~24 GB per arm). Only the weights are needed; the optimizer states can go in the next cleanup on the operator's word.
+- **A tooling lesson:** `fim_checkin` names its per-step JSON by step, so three arms at step 1848 overwrote each other's `step1848_*.json`. Only D's is on disk; `checkins.jsonl` holds every row. The paired rescoring is the per-item record.

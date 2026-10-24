@@ -116,6 +116,8 @@ def run(
         "by_class": {c: _tally(r) for c, r in sorted(by_class.items())},
         "seconds": round(time.time() - t0),
         "samples": samples,
+        # one 0/1 per item in --items order: the paired (McNemar) comparisons of §25a need outcomes, not rates
+        "exact_by_item": [int(e) for _, e, _ in rows],
     }
 
 

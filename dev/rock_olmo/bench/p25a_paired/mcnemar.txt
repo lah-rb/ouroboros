@@ -1,0 +1,6 @@
+copy_suffix items: 134; ref copy_suffix = 0.269
+model  cs_rate  arm-only  ref-only  p(McNemar, exact)
+ref2   0.276      1         0       1.000
+B      0.276      1         0       1.000
+C      0.284      2         0       0.500
+D      0.284      2         0       0.500

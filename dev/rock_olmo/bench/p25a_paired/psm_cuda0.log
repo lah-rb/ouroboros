@@ -1,0 +1,6 @@
+Loading weights:   0%|          | 0/179 [00:00<?, ?it/s]Loading weights: 100%|██████████| 179/179 [00:00<00:00, 17826.91it/s]
+ref: exact 0.214 | prefix 0.214 | numeric exact 0.199 (n=201) | copy_prefix=0.328(n=134) copy_suffix=0.269(n=134) free=0.045(n=134) | 41s
+Loading weights:   0%|          | 0/179 [00:00<?, ?it/s]Loading weights: 100%|██████████| 179/179 [00:00<00:00, 13535.62it/s]
+ref2: exact 0.216 | prefix 0.216 | numeric exact 0.204 (n=201) | copy_prefix=0.328(n=134) copy_suffix=0.276(n=134) free=0.045(n=134) | 41s
+Loading weights:   0%|          | 0/179 [00:00<?, ?it/s]Loading weights: 100%|██████████| 179/179 [00:00<00:00, 12299.61it/s]
+B: exact 0.214 | prefix 0.214 | numeric exact 0.204 (n=201) | copy_prefix=0.321(n=134) copy_suffix=0.276(n=134) free=0.045(n=134) | 41s

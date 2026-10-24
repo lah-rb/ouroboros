@@ -84,6 +84,9 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 | `p24k-c6-xml13-s0a-e027` |  | `p24c-c6-xml6-s0` | 2026-10-23 |  | §24k anneal 2 (step 2396, after one re-warm 50 / hold 150 / anneal 348): PSM 0.276 (flat), val unchanged; GENERAL 65.0, MMLU 38.9, wikitext 12.51; fill 0.115 |
 | `p24k-c6-xml13-s0a-e034` |  | `p24c-c6-xml6-s0` | 2026-10-23 |  | §24k anneal 3 (step 2944): PSM 0.246 (down one s.e.), val unchanged; GENERAL 65.1, MMLU 38.8, wikitext 12.57; fill 0.113 -- cycles do not compound (K2 falsified) |
 | `p24k-c6-xml13-s0a` |  | `p24c-c6-xml6-s0` | 2026-10-23 |  | STOPPED by the §24k cut rule at step 3000 (56 steps into cycle 4's hold: the HEATED state, optimizer kept, resumable); anneals 1-3 are its -e021 / -e027 / -e034 |
+| `p25a-c6-xml14-s0a` |  | `p24c-c6-xml6-s0` | 2026-10-23 | 60.6M | §25a arm B: p24c-1500 + 348 steps linear to 0 at beta2 0.999 (override on resume): val fim 2.231 / plain 2.222 / paper 1.688 / replay 2.159 (-0.001, the run-to-run floor); PSM cs 0.276 (ref +1 item, McNemar p 1.0); GENERAL 65.4, MMLU 39.3, wikitext 12.46 -- beta2 in the anneal does nothing measurable |
+| `p25a-c6-xml15-s0a` |  | `p24c-c6-xml6-s0` | 2026-10-23 | 60.6M | §25a arm C: p24c-1500 + 348 steps 1-SQRT to 0 at beta2 0.95: val fim 2.231 / plain 2.221 / paper 1.686 / replay 2.158 (-0.002 on all four); PSM cs 0.284 (+2 items, p 0.5); GENERAL 65.3, MMLU 40.2 (+0.70 paired, CI +0.04..+1.36), wikitext 12.45 |
+| `p25a-c6-xml16-s0a` |  | `p24c-c6-xml6-s0` | 2026-10-23 | 60.6M | §25a arm D: p24c-1500 + 348 steps 1-SQRT to 0 at beta2 0.999: val fim 2.230 / plain 2.221 / paper 1.685 / replay 2.157 (best cell, -0.002..-0.003); PSM cs 0.284 (+2 items, p 0.5); GENERAL 65.3, MMLU 40.0 (+0.48, CI -0.18..+1.10), wikitext 12.43 |
 
 ## Lineage
 
@@ -132,6 +135,9 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
     - `p24k-c6-xml13-s0a-e027`
     - `p24k-c6-xml13-s0a-e034`
     - `p24k-c6-xml13-s0a`
+    - `p25a-c6-xml14-s0a`
+    - `p25a-c6-xml15-s0a`
+    - `p25a-c6-xml16-s0a`
   - `p24d-c6-xml7-s0`
   - `p24e-c6-xml8-s0`
   - `p24g-c6-xml10-s0`
