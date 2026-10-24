@@ -251,12 +251,29 @@ def libs_block(rec: XmlRecord) -> str:
     return "<libs>" + "".join(f"<line>{x:.2f}</line>" for x in rec.libs) + "</libs>"
 
 
-def libs_peaks_block(peaks: list[tuple[float, float]], temperature_k: int, *, digits: bool = False) -> str:
+def libs_peaks_block(
+    peaks: list[tuple[float, float | str]], temperature_k: int, *, digits: bool = False, electron_density: str | None = None
+) -> str:
     """§23f's MEASURED form: every line as an unlabeled peak in wavelength order, with its
-    within-element relative intensity; the element labels are what lines -> elements infers."""
+    within-element relative intensity; the element labels are what lines -> elements infers.
+
+    §23g's Saha form passes `electron_density` (written as `electron_density_cm3`, the plasma's stated
+    n_e as T is stated) and each rel as a string already at two significant figures: intensities
+    there compare ACROSS elements (libs_saha). A block without the attribute is the per-element form."""
     fmt = (lambda x: digit_str(f"{x:.2f}")) if digits else (lambda x: f"{x:.2f}")
-    return f'<libs temperature_k="{temperature_k}">' + "".join(
-        f'<peak rel="{rel_str(rel)}">{fmt(nm)}</peak>' for nm, rel in sorted(peaks)) + "</libs>"
+    head = f'<libs temperature_k="{temperature_k}"' + (f' electron_density_cm3="{electron_density}"' if electron_density else "") + ">"
+    return head + "".join(
+        f'<peak rel="{rel if isinstance(rel, str) else rel_str(rel)}">{fmt(nm)}</peak>' for nm, rel in sorted(peaks)) + "</libs>"
+
+
+def composition_str(composition: dict[str, float]) -> str:
+    """§23g's abundance answer: atomic %, one decimal, largest first (ties alphabetical), every value
+    digit by digit (operator ruling 2026-10-23): {"Fe": 2, "O": 3} -> 'O 6 0 . 0 Fe 4 0 . 0'."""
+    tot = sum(composition.values())
+    if tot <= 0:
+        raise ValueError("an empty composition")
+    pct = {el: 100.0 * n / tot for el, n in composition.items()}
+    return " ".join(f"{el} {digit_str(f'{p:.1f}')}" for el, p in sorted(pct.items(), key=lambda kv: (-round(kv[1], 1), kv[0])))
 
 
 def render_record(rec: XmlRecord, perm: int = 0, variant: str = "full") -> str:
@@ -324,8 +341,10 @@ def stripped_record(
     raman_resolution: int | None = None,
     digits: bool = False,
     sorted_bands: bool = False,
-    libs_peaks: list[tuple[float, float]] | None = None,
+    libs_peaks: list[tuple[float, float | str]] | None = None,
     libs_temperature: int | None = None,
+    libs_electron_density: str | None = None,
+    composition: dict[str, float] | None = None,
 ) -> str:
     """The §22 schema holding ONLY the known fields plus one BLANK (§22g; shared by the
     granular stage 2 and probe_chains so train and probe records are byte-identical).
@@ -353,6 +372,12 @@ def stripped_record(
         attrs.append(f'elements="{BLANK}"')
     elif "elements" in known:
         attrs.append(f'elements="{record_elements(rec)}"')
+    if target == "composition":
+        attrs.append(f'composition="{BLANK}"')
+    elif "composition" in known:
+        if not composition:
+            raise ValueError(f"{rec.species}: a composition cue needs the composition")
+        attrs.append(f'composition="{composition_str(composition)}"')
     head = "<mineral" + ("" if not attrs else " " + " ".join(attrs)) + ">"
     b = rec.bands
     k = 4 if "bands" in known else next((int(x[-1]) for x in ("bands1", "bands2", "bands3") if x in known), 0)
@@ -369,7 +394,7 @@ def stripped_record(
     ls = rec.libs
     libs = ""
     if "lines" in known and libs_peaks is not None:
-        libs = libs_peaks_block(libs_peaks, libs_temperature or LIBS_T, digits=digits)
+        libs = libs_peaks_block(libs_peaks, libs_temperature or LIBS_T, digits=digits, electron_density=libs_electron_density)
     elif "lines" in known:
         libs = "<libs>" + "".join(f"<line>{fmt_l(x)}</line>" for x in ls) + "</libs>"
     elif target == "line":
@@ -400,9 +425,13 @@ def denoise_record(observed: XmlRecord, *, raman_resolution: int | None = None, 
     return "\n".join(["<mineral>", raman, f"<reference>{BLANK}</reference>", "</mineral>"])
 
 
-def stripped_answer(rec: XmlRecord, target: str) -> str:
+def stripped_answer(rec: XmlRecord, target: str, composition: dict[str, float] | None = None) -> str:
     if target == "elements":
         return record_elements(rec)
+    if target == "composition":
+        if not composition:
+            raise ValueError(f"{rec.species}: a composition target needs the composition")
+        return composition_str(composition)
     return {"name": rec.species, "formula": rec.formula, "top": str(rec.bands[0]), "line": f"{rec.libs[0]:.2f}"}[target]
 
 

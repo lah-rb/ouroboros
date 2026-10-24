@@ -66,6 +66,8 @@ TIERS = ((1, 1 / 3), (2, 2 / 3), (3, 1.0))
 ROWS = {"clean": 12, "variation_per_tier": 12, "lines_clean": 4, "reference_per_tier": 5, "formula>name": 4, "name>formula": 8}
 #: §23f (--libs-full): the chained LIBS route, as many rows as the one-shot bands + lines -> name
 LIBS_ROWS = {"lines>elements": 4, "bands+elements>name": 4}
+#: §23g (--libs-saha): the chain's composition step and its identification route, as many as the element ones
+ABUNDANCE_ROWS = {"lines+elements>composition": 4, "bands+composition>name": 4}
 KEPT_SHARE = 0.20
 REFERENCE_KIND = "g:bands>reference"
 
@@ -117,18 +119,23 @@ def reference_rows(rec, peaks, pool, n: int, *, val: bool, ns: str) -> list[dict
     return rows
 
 
-def rows_for(rec: cx.XmlRecord, peaks, pool, *, val: bool, libs_full: bool = False) -> list[dict]:
+def rows_for(rec: cx.XmlRecord, peaks, pool, *, val: bool, libs_full: bool = False, libs_saha: bool = False) -> list[dict]:
     ns = "av" if val else "a"
-    n = (lambda key: 2) if val else (lambda key: {**ROWS, **LIBS_ROWS}[key])
+    n = (lambda key: 2) if val else (lambda key: {**ROWS, **LIBS_ROWS, **ABUNDANCE_ROWS}[key])
     out = cr.jittered_rows(rec, ("bands",), "name", n("clean"), val=val, ns=ns, digits=True, jitter_libs=True)
     out += variation_rows(rec, peaks, pool, n("variation_per_tier"), val=val, ns=ns)
     out += reference_rows(rec, peaks, pool, n("reference_per_tier"), val=val, ns=ns)
     out += cr.jittered_rows(rec, ("bands", "lines"), "name", n("lines_clean"), val=val, ns=ns, digits=True, jitter_libs=True,
-                            libs_full=libs_full)
+                            libs_full=libs_full, libs_saha=libs_saha)
     if libs_full:
         out += cr.jittered_rows(rec, ("lines",), "elements", n("lines>elements"), val=val, ns=ns, digits=True, jitter_libs=True,
-                                libs_full=True)
+                                libs_full=True, libs_saha=libs_saha)
         out += cr.jittered_rows(rec, ("bands", "elements"), "name", n("bands+elements>name"), val=val, ns=ns, digits=True)
+    if libs_saha:  # species without an abundance composition render none of these (cr.jittered_rows returns [])
+        out += cr.jittered_rows(rec, ("lines", "elements"), "composition", n("lines+elements>composition"), val=val, ns=ns,
+                                digits=True, jitter_libs=True, libs_full=True, libs_saha=True)
+        out += cr.jittered_rows(rec, ("bands", "composition"), "name", n("bands+composition>name"), val=val, ns=ns, digits=True,
+                                libs_saha=True)
     out += cg.granular_rows(rec, val=val, pairs=((("formula",), "name"),), exposures=0 if val else ROWS["formula>name"])
     out += cg.granular_rows(rec, val=val, pairs=((("name",), "formula"),), exposures=0 if val else ROWS["name>formula"])
     return out
@@ -161,7 +168,10 @@ def main() -> int:
     ap.add_argument("--out", default=os.path.expanduser("~/corpora/rock-olmo-training/v6/stage2l"))
     ap.add_argument("--notation-mix", type=int, default=0, help="§23e: formula -> name rows per notation family per mix species")
     ap.add_argument("--libs-full", action="store_true", help="§23f: measured-form LIBS rows, lines -> elements, bands + elements -> name")
+    ap.add_argument("--libs-saha", action="store_true", help="§23g: the Saha measured form + lines + elements -> composition, bands + composition -> name")
     args = ap.parse_args()
+    if args.libs_saha and not args.libs_full:
+        raise SystemExit("--libs-saha shapes the measured form: give --libs-full too")
     from package import load_tokenizer
 
     t0 = time.time()
@@ -176,7 +186,7 @@ def main() -> int:
     new_train, new_val = [], []
     for rec in trained:
         (new_val if rec.species in val_sp else new_train).extend(
-            rows_for(rec, canon[rec.species], pool, val=rec.species in val_sp, libs_full=args.libs_full))
+            rows_for(rec, canon[rec.species], pool, val=rec.species in val_sp, libs_full=args.libs_full, libs_saha=args.libs_saha))
     mix_species = []
     if args.notation_mix:
         src = fnn.load_sources()
@@ -208,7 +218,8 @@ def main() -> int:
             s[2] += 1
     kept_train = [r for r in kept if not r.get("val")]
     man = {
-        "arm": "v3b anneal (§22l)" + (" + notation mix (§23e)" if args.notation_mix else "") + (" + full LIBS (§23f)" if args.libs_full else ""), "init": "the budget arm's final_fp32", "tiers": TIERS, "rows_per_species": {**ROWS, **(LIBS_ROWS if args.libs_full else {})}, "kept_share": KEPT_SHARE,
+        "arm": "v3b anneal (§22l)" + (" + notation mix (§23e)" if args.notation_mix else "") + (" + full LIBS (§23f)" if args.libs_full else "") + (" + Saha abundance (§23g)" if args.libs_saha else ""), "init": "the budget arm's final_fp32", "tiers": TIERS, "rows_per_species": {**ROWS, **(LIBS_ROWS if args.libs_full else {}), **(ABUNDANCE_ROWS if args.libs_saha else {})}, "kept_share": KEPT_SHARE,
+        **({"abundance": cr.abundance_census(trained, val_sp, new_train)} if args.libs_saha else {}),
         "train_rows_new": len(new_train), "train_tokens_new": sum(tokens_by.values()), "val_rows_new": len(new_val),
         "kept_rows": {"train": len(kept_train), "val": len(kept) - len(kept_train)},
         "rows_by_kind_variant": dict(sorted(collections.Counter(f"{r['kind']} {r['variant']}" for r in new_train).items())),
