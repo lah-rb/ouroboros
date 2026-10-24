@@ -1269,7 +1269,7 @@ The §23b learning-rate arms are done (results in `dev/rock_olmo/PROCEDURE.md` �
 - **§23g, abundance through Saha–Boltzmann (in progress).** Decisions are ruled in PROCEDURE §23g. Owed, in order:
   1. ~~The Saha–Boltzmann forward model~~ DONE (86f69972): `libs_saha.py`, 14 / 14 against NIST's Saha-LTE calculator.
   2. ~~The tiered composition resolver~~ DONE: `composition_resolver.py` → `composition_table.json`; 149 of 198 variable-site minerals resolve.
-  3. The abundance rows and the probe.
+  3. ~~The abundance rows and the probe~~ DONE (d9879ab4, 5049b3ae); arm B tooling 857de77a.
   4. The pre-registration, then arm B (held rate plus one 1-sqrt anneal) from `p23-c7-xml2-s1`. Arm A (p23f's schedule) runs only if B is suspect.
 - **Follow-up (operator, 2026-10-23): compositions drawn from GEOROC's natural distributions.**
   - Draw each abundance row's composition across a solid solution's natural range, as T is drawn, instead of one point per species.

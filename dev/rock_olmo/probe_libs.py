@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import dataclasses
 import json
 import os
 import random
@@ -167,8 +168,15 @@ def abundance_probes(trained, untouched, val, n: int) -> list[dict]:
     return out
 
 
+COARSE_GRID = 10  # §23g's coarse twin test: the handheld class's grid, where bands alone begin to confuse twins
+
+
 def route_text(rec: cx.XmlRecord, route: str, elements: str | None = None, composition: dict | None = None,
                composition_text: str | None = None) -> str:
+    if route.endswith("@10"):  # the same route on canonical bands rounded to the coarse grid
+        coarse = dataclasses.replace(rec, bands=[cr.quantize(b, COARSE_GRID) for b in rec.bands])
+        text = route_text(coarse, route[:-3], elements, composition, composition_text)
+        return text.replace('<raman resolution_cm1="1">', f'<raman resolution_cm1="{COARSE_GRID}">')
     if route in ("bands+composition", "chained+composition"):
         text = cx.stripped_record(rec, {"bands", "composition"}, "name", raman_resolution=1, digits=True, composition=composition)
         if composition_text is not None:
@@ -250,6 +258,11 @@ def run(args) -> int:
             jobs.append({"step": "route", "route": "chained+composition", "species": rec.species, "elements_shown": e,
                          "composition_shown": own,
                          "prompt": _prompt(route_text(rec, "chained+composition", composition=comp, composition_text=own))})
+            for route, el_shown, own_shown in (("bands@10", None, None), ("chained@10", predicted.get(rec.species), None),
+                                               ("chained+composition@10", e, own)):
+                jobs.append({"step": "route", "route": route, "species": rec.species, "elements_shown": el_shown,
+                             **({"composition_shown": own_shown} if own_shown else {}),
+                             "prompt": _prompt(route_text(rec, route, el_shown, comp, own_shown))})
     gens = pc.generate(args.model, [j["prompt"] for j in jobs], args.device, 24)
     for j, g in zip(jobs, gens):
         ans = pc.extract(g, "xml", "name")
@@ -402,13 +415,15 @@ def report(paths: list[str], records_path: str = RECORDS) -> str:
             hurt = sum(1 for v in ab.values() if v.get("bands") and not v.get("chained+composition"))
             L.append(f"| {m} | {len(ab)} | {c('bands')} | {c('bands+elements')} | {c('chained')} | {c('bands+composition')} | "
                      f"{c('chained+composition')} | {res} / {hurt} |")
-            L += ["", f"twin test ({m}): HITs by the gap to the nearest same-element-set species", "",
-                  "| gap (at%) | n | bands | chained (elements) | chained (composition) |", "|---|---|---|---|---|"]
+            L += ["", f"twin test ({m}): HITs by the gap to the nearest same-element-set species; lab grid (1 cm-1) | coarse grid ({COARSE_GRID} cm-1)", "",
+                  "| gap (at%) | n | bands | chained (elements) | chained (composition) | bands @10 | chained (elements) @10 | chained (composition) @10 |",
+                  "|---|---|---|---|---|---|---|---|"]
             for b in ("<0.5", "0.5-2", "2-5", "5-10", ">=10"):
                 sp = [s for s, g in bins.items() if g == b and s in ab]
                 if sp:
-                    L.append(f"| {b} | {len(sp)} | {sum(ab[s].get('bands', False) for s in sp)} | "
-                             f"{sum(ab[s].get('chained', False) for s in sp)} | {sum(ab[s].get('chained+composition', False) for s in sp)} |")
+                    cells = [sum(ab[s].get(r, False) for s in sp) for r in
+                             ("bands", "chained", "chained+composition", "bands@10", "chained@10", "chained+composition@10")]
+                    L.append(f"| {b} | {len(sp)} | " + " | ".join(map(str, cells)) + " |")
     L += ["", "### watch cases (polymorph pairs; hematite / magnetite share elements, bands separate them)", ""]
     for r in rows:
         if r.get("step") == "route" and r["species"] in WATCH:

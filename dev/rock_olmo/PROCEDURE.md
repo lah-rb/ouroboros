@@ -5461,3 +5461,77 @@ Identification on trained species is near its ceiling (bands 1,658, chained 1,66
 - Over the LIBS probe's 1,785 species: ideal 1,601, measured 49, representative 90, skip 44.
 
 Examples: augite (measured, R061086) Ca 0.88 Mg 0.83 Fe 0.13 Si 1.89 O 6, with its Al / Na / Ti / Cr traces dropped. Ankerite Ca 1 Fe 0.60 Mg 0.35 C 2 O 6.
+
+### 23g. Steps 3–4: the rows, the probe, arm B's tooling — and the pre-registration of arm B (2026-10-24)
+
+**Rows** (`--libs-saha`, d9879ab4).
+- **The measured block becomes the Saha form** for species with an abundance composition: T drawn 8–12 kK, n_e drawn log-uniform 1e16–1e18 and stated (`electron_density_cm3="6.7e17"`), cross-element `rel` at two significant figures, 10–20 % log-normal noise per row, position jitter as §22i.
+- Two new pairs:
+  - lines + elements → `<mineral composition="▢">`: atomic %, one decimal, largest first, digit by digit (`O 6 1 . 7 Si 1 9 . 4 Ca 9 . 0 Mg 8 . 5 Fe 1 . 3`, augite);
+  - bands + composition → name.
+- Other species keep the per-element form, with no n_e attribute and no composition rows.
+- **Census over the 1,666 trained species:** 1,480 get abundance (ideal 1,364, measured 42, representative 74). The other 186 are out: 146 for an element without transition probabilities (mostly U-bearing), 39 resolver skips, 1 not in the table.
+
+**Probe** (`probe_libs --saha`, 5049b3ae, plus the coarse twin routes).
+- **What it measures:**
+  - Saha-form step 1;
+  - lines + elements → composition, scored in at%: MAE, the share within ±2 at%, exact element set, and major-element order;
+  - the routes bands + true composition → name, and the full chain (own elements → own composition → name);
+  - the twin test at lab resolution and on a COARSE grid (canonical bands rounded to 10 cm⁻¹, the handheld class).
+- **A vacuous pass was found and fixed.** The order check passed an answer with no numbers until it required a value for every gold element.
+- **p23f's full baseline** (`bench/libs/p23f_saha.jsonl`) reproduces §23f's published step 1 and routes exactly. On top of that:
+
+| p23f baseline | value |
+|---|---|
+| Saha-form step 1, trained / untouched-novel (exact) | 0.807 / 0.459 (its per-element form: 0.987 / 0.701) |
+| composition, trained (exact): MAE / within ±2 / order | 24.9 at% / 0.031 / 0.000 (never trained) |
+| routes on the 1,480: bands / chained elements / bands + true composition / chained composition | 1,473 / 1,476 / 1,461 / 1,455 |
+| coarse grid: bands / chained elements / chained composition | 1,423 / 1,449 / 1,406 |
+| coarse grid, gap ≥ 2 at% bins combined (525 species): bands / chained elements / chained composition | 505 / 514 / 499 |
+
+- **The lab-resolution twin test has almost no headroom:** bands alone name 1,473 of 1,480. The coarse grid opens 57 misses, so it is the informative twin test.
+
+**Arm B's tooling** (857de77a).
+- `train_full --hold-rate` (a stage-2 run holds its rate after the usual 20 warmup steps).
+- `--save-final-checkpoint` (weights and optimizer at the last step).
+- A fresh stage-2 run decays in `--anneal-shape` (`ShapedDecay`).
+- `trainer_optim_convert.py` (a checkpoint's optimizer.bin → the `--init-optimizer` moments file; on p24c-1500 it gives the same 358 keys as OLMo's moments).
+- So the anneal phase starts on its own corpus with the budget arm's optimizer, with no re-warm.
+
+#### Pre-registration: arm B, `p23g-c7-xml2-s2` → `p23g-c7-xml2-s2a`
+
+**Design.** p23f's recipe (§23d's route). Only the abundance rows and the schedule change.
+
+| | budget arm (`p23g-c7-xml2-s2`) | anneal (`p23g-c7-xml2-s2a`) |
+|---|---|---|
+| init | `p23-c7-xml2-s1` final fp32 | the budget arm's final fp32 + its last-step optimizer (moments) |
+| corpus | `corpus_xml_resolution.py --src v7/stage2f --digits --jitter-lines --libs-full --libs-saha --exposures "bands>name=64,bands+lines>name=16,formula>name=8,lines>elements=8,bands+elements>name=16,lines+elements>composition=8,bands+composition>name=16"` → `v7/stage2gb`; `package_xml.py --mix 65,20,7,8 --stage1 v7/stage1 --replay v7/replay_combined.jsonl` | `corpus_xml_anneal.py --src v7/stage2f --libs-full --libs-saha` (+4 lines + elements → composition, +4 bands + composition → name per species) → `v7/stage2gl`; `--mix 70,18,5,7` |
+| size (est.) | ~107 M tokens (p23f 93 M), ~9 h | ~39 M (p23f 33.5 M), ~3.3 h |
+| schedule | `--stage 2 --hold-rate`: 20 warmup steps, then **held 2e-5** | **2e-5 → 0 in 1-sqrt** over the run (`--anneal-shape 1-sqrt`, warmup 0, β2 0.95) |
+| p23f's for contrast | 2e-5, linear to 0 | re-warmed to 1e-5, linear to 0 |
+
+- The pipeline (`~/tmp/stage2_p23g_pipeline.sh`) smoke-tests the whole chain first: the budget smoke → its last-step optimizer → moments → an anneal smoke that must log `[SHAPED DECAY] 1-sqrt` and `optimizer moments loaded`.
+- The readouts follow: `probe_libs --saha`, T-60 respelled, and the val checks.
+
+**Predictions** (p23f's values in brackets).
+- **G1, composition on trained species.**
+  - Exact draw: MAE ≤ 1.5 at%, within ±2 at% ≥ 0.85, order ≥ 0.90, element set ≥ 0.95 [24.9 / 0.031 / 0.000 / 0.000].
+  - Drawn (noise, n_e, T): MAE ≤ 3.0, within ±2 ≥ 0.70, order ≥ 0.85.
+- **G2, composition generalises.** Untouched novel element sets and val, exact draw: MAE ≤ 4.0 at%, within ±2 ≥ 0.60, order ≥ 0.75. The forward model is per-element, so the sensitivities are learnable and should combine, as the step-1 signatures did.
+- **G3, Saha-form step 1.** Trained exact ≥ 0.95 [0.807]; untouched novel exact ≥ 0.60 [0.459; the per-element form gave 0.701].
+- **G4, the composition routes cost nothing.** On the 1,480: chained composition ≥ bands − 3, with rescued ≥ hurt [p23f: 1,455 against 1,473, 6 / 24].
+- **G5, the coarse twin test.** On the gap ≥ 2 at% bins combined, chained composition @10 ≥ chained elements @10 [499 < 514]. On the < 0.5 at% bin (polymorph-like), composition can add nothing: within ± 3 of chained elements @10.
+- **G6, no cost elsewhere.** Bands → name on the cue set within ± 10 of 1,658. T-60 forward pairs ≥ p23f − 2 (bands → name 57, name → formula 49, name → bands 56). val-replay is reported; its cost is an accepted trade (operator).
+- **Watch.**
+  - Hematite / magnetite composition answers, read against the 12 % O/Fe signal.
+  - Calcite / aragonite and pyrite / marcasite must stay HITs on every route (identical compositions; their bands separate them).
+- **Not thresholded:** the per-element step 1 is off-distribution for p23g's abundance species and is reported only.
+
+**The A rule** (operator: "Start with B, if results are suspect spend for A").
+- B is suspect if any of these hold:
+  - bands → name on the cue set < 1,648;
+  - any T-60 forward pair is below p23f − 2;
+  - G3's trained Saha step 1 < 0.90.
+- Then arm A runs: the same corpora on p23f's schedule (budget 2e-5 linear, anneal re-warmed to 1e-5 linear). It separates the schedule from the content.
+
+**ETA:** ~13.5 h (smoke ~15 min, budget ~9 h, anneal ~3.3 h, readouts ~40 min).
