@@ -24,6 +24,15 @@ digits, exactly as candle_demo/build_cue_probes renders bands > name:
   ./.venv/bin/python probe_libs.py --model ~/models/rock-olmo/p23f-c7-xml2-s2a/final --label p23f \\
       --device cuda:0 --out bench/libs/p23f.jsonl
   ./.venv/bin/python probe_libs.py --report bench/libs/p23d.jsonl bench/libs/p23f.jsonl
+
+§23g (--saha), for species with an abundance composition (corpus_xml_resolution.abundance_composition):
+  step 1 again in the SAHA form (cross-element intensities, stated n_e), beside the per-element form above;
+  STEP 1.5, lines + elements -> composition: `exact` = 10,000 K, n_e 1e17, no noise, catalogue positions;
+          `drawn` = corpus_xml_resolution.saha_draw (drawn T and n_e, 10-20 % noise, jitter), the TRUE elements
+          shown; scored per element in atomic % (mean absolute error, share within ±2 at%), exact element
+          set, and the major-element order;
+  ROUTES  bands+composition (the TRUE composition -> name) and chained+composition (lines -> the model's own
+          elements -> its own composition -> bands + that composition -> name), beside the four above.
 """
 
 from __future__ import annotations
@@ -92,7 +101,79 @@ def step1_probes(trained, untouched, val, n: int) -> list[dict]:
     return out
 
 
-def route_text(rec: cx.XmlRecord, route: str, elements: str | None = None) -> str:
+_COMP = re.compile(r"([A-Z][a-z]?)\s+((?:\d\s*)+(?:\.\s*\d)?)")
+
+
+def parse_composition(answer: str) -> dict[str, float]:
+    """'O 6 0 . 0 Fe 4 0 . 0' -> {'O': 60.0, 'Fe': 40.0}; the first value wins for a repeated element."""
+    out: dict[str, float] = {}
+    for el, num in _COMP.findall(answer.split('"', 1)[0].split("\n", 1)[0]):
+        try:
+            out.setdefault(el, float(num.replace(" ", "")))
+        except ValueError:
+            continue
+    return out
+
+
+def gold_percent(composition: dict[str, float]) -> dict[str, float]:
+    tot = sum(composition.values())
+    return {el: round(100.0 * n / tot, 1) for el, n in composition.items()}
+
+
+def score_composition(pred: dict[str, float], gold: dict[str, float]) -> dict:
+    """Per-element errors over the union of elements (an absent one counts as 0 %), the exact element set,
+    and whether the answer orders the gold elements as gold does (ties in gold ignored)."""
+    els = set(pred) | set(gold)
+    err = {el: abs(pred.get(el, 0.0) - gold.get(el, 0.0)) for el in els}
+    rank = sorted(gold, key=lambda e: -gold[e])
+    # the order is only judged when the answer gives every gold element a value: an answer with no numbers
+    # ("H Mg O P") parses to {} and must fail, not pass vacuously (the zero-checkable-items rule)
+    order_ok = set(gold) <= set(pred) and all(pred[a] >= pred[b] for a, b in zip(rank, rank[1:]) if gold[a] > gold[b])
+    return {"set_ok": set(pred) == set(gold), "mae": sum(err.values()) / max(1, len(err)), "max_err": max(err.values(), default=0.0),
+            "within2": sum(v <= 2.0 for k, v in err.items() if k in gold) / max(1, len(gold)), "order_ok": order_ok}
+
+
+def saha_exact_peaks(rec: cx.XmlRecord, composition: dict[str, float]) -> list[tuple[float, str]]:
+    import libs_saha as S
+
+    return [(round(l["wavelength_nm_air"], 2), S.sig2(l["rel"])) for l in S.saha_lines(rec.formula, float(cx.LIBS_T), 1e17, composition)]
+
+
+def abundance_probes(trained, untouched, val, n: int) -> list[dict]:
+    seen_sets = {cx.record_elements(r) for r in trained if r.species not in val}
+    pool = sorted((r for r in trained if r.species not in val and cr.abundance_composition(r)), key=lambda r: r.species)
+    groups = {"trained": random.Random(SEED + 1).sample(pool, min(n, len(pool))),
+              "val": [r for r in trained if r.species in val], "untouched": untouched}
+    out = []
+    for group, rs in groups.items():
+        for rec in rs:
+            comp = cr.abundance_composition(rec)
+            if comp is None:
+                continue
+            for draw in ("exact", "drawn"):
+                if draw == "exact":
+                    peaks, t, ne = saha_exact_peaks(rec, comp), cx.LIBS_T, "1.0e17"
+                else:
+                    peaks, t, ne = cr.saha_draw(rec, comp, "probe", "s15")
+                common = dict(group=group, draw=draw, species=rec.species, novel=cx.record_elements(rec) not in seen_sets,
+                              temperature_k=t, electron_density_cm3=ne)
+                s1 = cx.stripped_record(rec, {"lines"}, "elements", digits=True, libs_peaks=peaks, libs_temperature=t,
+                                        libs_electron_density=ne)
+                out.append({"step": "lines>elements·saha", "gold": cx.record_elements(rec), **common, "prompt": _prompt(s1)})
+                s15 = cx.stripped_record(rec, {"lines", "elements"}, "composition", digits=True, libs_peaks=peaks,
+                                         libs_temperature=t, libs_electron_density=ne, composition=comp)
+                out.append({"step": "lines+elements>composition", "gold": cx.composition_str(comp),
+                            "gold_pct": gold_percent(comp), **common, "prompt": _prompt(s15)})
+    return out
+
+
+def route_text(rec: cx.XmlRecord, route: str, elements: str | None = None, composition: dict | None = None,
+               composition_text: str | None = None) -> str:
+    if route in ("bands+composition", "chained+composition"):
+        text = cx.stripped_record(rec, {"bands", "composition"}, "name", raman_resolution=1, digits=True, composition=composition)
+        if composition_text is not None:
+            text = text.replace(f'composition="{cx.composition_str(composition)}"', f'composition="{cx._esc(composition_text)}"')
+        return text
     if route == "bands":
         return cx.stripped_record(rec, {"bands"}, "name", raman_resolution=1, digits=True)
     if route == "bands+lines":
@@ -110,6 +191,8 @@ def run(args) -> int:
     t0 = time.time()
     s1 = step1_probes(trained, untouched, val, args.n)
     cue = [r for r in trained if r.species not in val and len(r.bands) >= 4]
+    if args.cue_limit:
+        cue = cue[: args.cue_limit]  # a smoke run only: every reported count assumes the whole cue set
     s1 += [{"step": "lines>elements", "group": "cue", "draw": "exact", "species": r.species, "gold": cx.record_elements(r),
             "novel": False, "temperature_k": cx.LIBS_T,
             "prompt": _prompt(cx.stripped_record(r, {"lines"}, "elements", digits=True, libs_peaks=exact_peaks(r),
@@ -126,12 +209,47 @@ def run(args) -> int:
         if p["group"] == "cue":
             predicted[p["species"]] = " ".join(sorted(ans))
         rows.append(row)
+    own_comp = {}
+    if args.saha:
+        ab = abundance_probes(trained, untouched, val, args.n)
+        cue_ab = [r for r in cue if cr.abundance_composition(r)]
+        # the chain on the cue set: the model's own Saha-form elements, then its own composition given them
+        s1_cue = [_prompt(cx.stripped_record(r, {"lines"}, "elements", digits=True, libs_peaks=saha_exact_peaks(r, cr.abundance_composition(r)),
+                                             libs_temperature=cx.LIBS_T, libs_electron_density="1.0e17")) for r in cue_ab]  # fmt: skip
+        own_el = [" ".join(sorted(element_set(g))) for g in pc.generate(args.model, s1_cue, args.device, 48)]
+        s15_cue = []
+        for r, e in zip(cue_ab, own_el):
+            comp = cr.abundance_composition(r)
+            text = cx.stripped_record(r, {"lines", "elements"}, "composition", digits=True, libs_peaks=saha_exact_peaks(r, comp),
+                                      libs_temperature=cx.LIBS_T, libs_electron_density="1.0e17", composition=comp)
+            s15_cue.append(_prompt(text.replace(f'elements="{cx.record_elements(r)}"', f'elements="{cx._esc(e)}"')))
+        for r, e, g in zip(cue_ab, own_el, pc.generate(args.model, s15_cue, args.device, 64)):
+            own_comp[r.species] = (e, g.split('"', 1)[0].strip()[:200])
+        gens = pc.generate(args.model, [p["prompt"] for p in ab], args.device, 64)
+        for p, g in zip(ab, gens):
+            row = {k: v for k, v in p.items() if k != "prompt"}
+            if p["step"] == "lines>elements·saha":
+                ans, gold = element_set(g), set(p["gold"].split())
+                row.update(model=args.label, answer=g.split('"', 1)[0].strip()[:200], exact=ans == gold,
+                           tp=len(ans & gold), fp=len(ans - gold), fn=len(gold - ans))
+            else:
+                ans = g.split('"', 1)[0].strip()[:200]
+                row.update(model=args.label, answer=ans, **score_composition(parse_composition(ans), p["gold_pct"]))
+            rows.append(row)
     jobs = []
     for rec in cue:
         for route in ("bands", "bands+lines", "bands+elements", "chained"):
             el = predicted.get(rec.species) if route == "chained" else None
             jobs.append({"step": "route", "route": route, "species": rec.species, "elements_shown": el,
                          "prompt": _prompt(route_text(rec, route, el))})
+        if args.saha and cr.abundance_composition(rec):
+            comp = cr.abundance_composition(rec)
+            jobs.append({"step": "route", "route": "bands+composition", "species": rec.species, "elements_shown": None,
+                         "prompt": _prompt(route_text(rec, "bands+composition", composition=comp))})
+            e, own = own_comp[rec.species]
+            jobs.append({"step": "route", "route": "chained+composition", "species": rec.species, "elements_shown": e,
+                         "composition_shown": own,
+                         "prompt": _prompt(route_text(rec, "chained+composition", composition=comp, composition_text=own))})
     gens = pc.generate(args.model, [j["prompt"] for j in jobs], args.device, 24)
     for j, g in zip(jobs, gens):
         ans = pc.extract(g, "xml", "name")
@@ -191,7 +309,25 @@ def chain_t60(args) -> int:
     return 0
 
 
-def report(paths: list[str]) -> str:
+def twin_bins(records_path: str = RECORDS) -> dict[str, str]:
+    """species -> its nearest same-element-set neighbour's gap bin (largest per-element |Δ at%|), over the cue
+    species with an abundance composition (§23g's twin test); species with no same-set neighbour are absent."""
+    trained, _, val = load(records_path)
+    pct = {r.species: gold_percent(c) for r in trained if r.species not in val and (c := cr.abundance_composition(r))}
+    by_set = collections.defaultdict(list)
+    for sp, c in pct.items():
+        by_set[frozenset(c)].append(sp)
+    out = {}
+    for group in by_set.values():
+        for a in group:
+            gaps = [max(abs(pct[a].get(e, 0) - pct[b].get(e, 0)) for e in pct[a]) for b in group if b != a]
+            if gaps:
+                g = min(gaps)
+                out[a] = "<0.5" if g < 0.5 else "0.5-2" if g < 2 else "2-5" if g < 5 else "5-10" if g < 10 else ">=10"
+    return out
+
+
+def report(paths: list[str], records_path: str = RECORDS) -> str:
     rows = [json.loads(line) for p in paths for line in open(p)]
     models = list(dict.fromkeys(r["model"] for r in rows))
     L = ["### lines -> elements", "", "| model | group | draw | n | exact set | element precision | element recall |", "|---|---|---|---|---|---|---|"]
@@ -205,6 +341,31 @@ def report(paths: list[str]) -> str:
                 tp, fp, fn = (sum(r[k] for r in rs) for k in ("tp", "fp", "fn"))
                 L.append(f"| {m} | {g} | {d} | {len(rs)} | {sum(r['exact'] for r in rs) / len(rs):.3f} | "
                          f"{tp / max(1, tp + fp):.3f} | {tp / max(1, tp + fn):.3f} |")
+    if any(r.get("step") == "lines>elements·saha" for r in rows):
+        L += ["", "### lines -> elements in the Saha form (§23g; abundance species)", "",
+              "| model | group | draw | n | exact set | element precision | element recall |", "|---|---|---|---|---|---|---|"]
+        for m in models:
+            for g in ("trained", "val", "untouched", "untouched·novel"):
+                for d in ("exact", "drawn"):
+                    rs = [r for r in rows if r["model"] == m and r.get("step") == "lines>elements·saha" and r["draw"] == d
+                          and (r["group"] == g or (g == "untouched·novel" and r["group"] == "untouched" and r["novel"]))]
+                    if rs:
+                        tp, fp, fn = (sum(r[k] for r in rs) for k in ("tp", "fp", "fn"))
+                        L.append(f"| {m} | {g} | {d} | {len(rs)} | {sum(r['exact'] for r in rs) / len(rs):.3f} | "
+                                 f"{tp / max(1, tp + fp):.3f} | {tp / max(1, tp + fn):.3f} |")
+        L += ["", "### lines + elements -> composition (§23g; atomic %)", "",
+              "| model | group | draw | n | element set exact | MAE (at%) | within ±2 at% | major-element order | max error ≤ 5 at% |",
+              "|---|---|---|---|---|---|---|---|---|"]
+        for m in models:
+            for g in ("trained", "val", "untouched", "untouched·novel"):
+                for d in ("exact", "drawn"):
+                    rs = [r for r in rows if r["model"] == m and r.get("step") == "lines+elements>composition" and r["draw"] == d
+                          and (r["group"] == g or (g == "untouched·novel" and r["group"] == "untouched" and r["novel"]))]
+                    if rs:
+                        n = len(rs)
+                        L.append(f"| {m} | {g} | {d} | {n} | {sum(r['set_ok'] for r in rs) / n:.3f} | {sum(r['mae'] for r in rs) / n:.2f} | "
+                                 f"{sum(r['within2'] for r in rs) / n:.3f} | {sum(r['order_ok'] for r in rs) / n:.3f} | "
+                                 f"{sum(r['max_err'] <= 5 for r in rs) / n:.3f} |")
     L += ["", "### identification routes (cue-set species)", "",
           "| model | bands | bands + lines (one-shot) | bands + true elements | chained (own elements) | one-shot vs bands: rescued / hurt | chained vs bands: rescued / hurt |",
           "|---|---|---|---|---|---|---|"]
@@ -224,11 +385,38 @@ def report(paths: list[str]) -> str:
                     sum(1 for v in hit.values() if v.get("bands") and not v.get(route)))
         L.append(f"| {m} | {cnt('bands')} | {cnt('bands+lines')} | {cnt('bands+elements')} | {cnt('chained')} | "
                  f"{'%d / %d' % rh('bands+lines')} | {'%d / %d' % rh('chained')} |")
+    comp_models = [m for m in models if any(r["model"] == m and r.get("route") == "bands+composition" for r in rows)]
+    if comp_models:
+        bins = twin_bins(records_path)
+        L += ["", "### composition routes (§23g; cue species with an abundance composition)", "",
+              "| model | n | bands | bands + true elements | chained (elements) | bands + true composition | chained (composition) | chained composition vs bands: rescued / hurt |",
+              "|---|---|---|---|---|---|---|---|"]
+        for m in comp_models:
+            hit = collections.defaultdict(dict)
+            for r in rows:
+                if r["model"] == m and r.get("step") == "route":
+                    hit[r["species"]][r["route"]] = r["status"] == "HIT"
+            ab = {sp: v for sp, v in hit.items() if "bands+composition" in v}
+            c = lambda route: sum(v.get(route, False) for v in ab.values())  # noqa: E731
+            res = sum(1 for v in ab.values() if v.get("chained+composition") and not v.get("bands"))
+            hurt = sum(1 for v in ab.values() if v.get("bands") and not v.get("chained+composition"))
+            L.append(f"| {m} | {len(ab)} | {c('bands')} | {c('bands+elements')} | {c('chained')} | {c('bands+composition')} | "
+                     f"{c('chained+composition')} | {res} / {hurt} |")
+            L += ["", f"twin test ({m}): HITs by the gap to the nearest same-element-set species", "",
+                  "| gap (at%) | n | bands | chained (elements) | chained (composition) |", "|---|---|---|---|---|"]
+            for b in ("<0.5", "0.5-2", "2-5", "5-10", ">=10"):
+                sp = [s for s, g in bins.items() if g == b and s in ab]
+                if sp:
+                    L.append(f"| {b} | {len(sp)} | {sum(ab[s].get('bands', False) for s in sp)} | "
+                             f"{sum(ab[s].get('chained', False) for s in sp)} | {sum(ab[s].get('chained+composition', False) for s in sp)} |")
     L += ["", "### watch cases (polymorph pairs; hematite / magnetite share elements, bands separate them)", ""]
     for r in rows:
         if r.get("step") == "route" and r["species"] in WATCH:
-            L.append(f"- {r['model']} {r['species']} [{r['route']}{' ' + r['elements_shown'] if r.get('elements_shown') else ''}] "
-                     f"→ {r['answer']} ({r['status']})")
+            L.append(f"- {r['model']} {r['species']} [{r['route']}{' ' + r['elements_shown'] if r.get('elements_shown') else ''}"
+                     f"{' / ' + r['composition_shown'] if r.get('composition_shown') else ''}] → {r['answer']} ({r['status']})")
+    for r in rows:
+        if r.get("step") == "lines+elements>composition" and r["species"] in WATCH:
+            L.append(f"- {r['model']} {r['species']} composition [{r['draw']}]: {r['answer']} (gold {r['gold']}; MAE {r['mae']:.2f})")
     return "\n".join(L)
 
 
@@ -239,9 +427,11 @@ def main() -> int:
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--records", default=RECORDS)
     ap.add_argument("--n", type=int, default=300)
+    ap.add_argument("--cue-limit", type=int, default=0, help="smoke runs only: the first N cue species")
     ap.add_argument("--out")
     ap.add_argument("--report", nargs="*")
     ap.add_argument("--chain-t60", action="store_true", help="lines -> elements -> name -> formula on the T-60 species")
+    ap.add_argument("--saha", action="store_true", help="§23g: the Saha-form step 1, lines + elements -> composition, the composition routes")
     ap.add_argument("--t60", default=os.path.join(HERE, "bench", "notation", "validation_respelled.json"))
     args = ap.parse_args()
     if args.chain_t60:
