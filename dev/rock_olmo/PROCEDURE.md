@@ -5408,3 +5408,30 @@ Identification on trained species is near its ceiling (bands 1,658, chained 1,66
   - **Tiered resolution: accepted.** The canonical sample's RRUFF measured chemistry, else webmineral's empirical formula, else skip; each row carries its basis.
   - **Fixed-formula species use their ideal formulas**, not their RRUFF measured chemistry.
   - **The GEOROC distributions are recorded as a follow-up** (`OPEN_TASKS.md` §26). Per-row compositions would be drawn across each solid solution's natural range, once the analyses are assigned to species.
+
+### 23g. Build step 1: the Saha–Boltzmann forward model, validated against NIST (2026-10-23)
+
+**`libs_saha.py`** (tests: `tests/test_libs_saha.py`).
+- Partition functions are summed over the `nist_asd_full` bound levels, stopping at each file's ionisation limit.
+- The Saha balance runs sequentially over stages I–III (SAHA = 4.8294e15 cm⁻³ K⁻³ᐟ²).
+- Cross-element line intensities: `I ∝ x_el · f_s · gA · exp(−E_k/kT) / (U_s · λ)`.
+- The line selection is libs_layer's, unchanged (each element's top lines in its one stage). `rel` is given to the strongest line = 100, at two significant figures.
+- Species with `nist_listed` elements are refused.
+- First readings at 10 kK and 1e17 cm⁻³:
+  - Na and Ca are ~95 % singly ionised, Fe 85 %, Si 66 %, O 99.7 % neutral.
+  - U(H I) = 2.01; Na II and Al II ≈ 1 (closed shells).
+
+**Check against NIST's own Saha-LTE LIBS calculator** (`check_saha_vs_nist.py`, the NIST LIBS Database form; `bench/libs_saha/nist_check.json`).
+- Cases: Fe₂O₃, CaCO₃, Mg₂SiO₄ and NaCl at 8, 10 and 12 kK (n_e 1e17), plus Fe₂O₃ at 1e16 and 1e18.
+- **14 / 14 pass.** Every stage fraction agrees within 1e-3. The cross-element line ratio of each element's strongest shown line agrees within 0.22 %.
+- NIST's intensity expression (`saha_lte.js`: `gA · exp(−E_up/kT) · abundance / U · (E_up − E_low)`) is ours up to the air / vacuum wavelength. The line constants match NIST's to every printed digit.
+- **One convention differs.** NIST's partition function sums every listed level, including autoionising levels above the ionisation limit: Ca I uses 780 levels to 279,117 cm⁻¹ against a 49,306 limit. libs_saha stops at the limit, the usual bound-state truncation.
+  - So Ca I's U at 12 kK is 5 % below NIST's, and its ~1 % neutral fraction is 5 % lower in relative terms.
+  - The emitted Ca I lines agree, because in the ionised limit they scale as 1/U(Ca II), which matches to four decimals.
+  - The check gives each side its own U.
+
+**Two consequences for the pre-registration, found on the way.**
+- **Hematite against magnetite is a 12 % signal.** Their O/Fe line ratio differs by exactly (3/2)/(4/3) = 1.125, while the ruled intensity noise is 10–20 % per line. Separating them needs the model to average all four O lines. It is pre-registered as a watch case, not promised.
+- **Keeping today's line selection shows calcite's Ca I 422.67 nm as its strongest line,** though Ca is 95 % ionised and real spectra lead with Ca II 393 / 396. That is the cost of keeping step 1's learned signatures fixed. Selecting lines across stages by Saha intensity is the noted v2.
+
+**Next:** the tiered composition resolver (RRUFF measured chemistry, else webmineral, else skip).

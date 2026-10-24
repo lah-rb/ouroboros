@@ -1,0 +1,1133 @@
+{
+ "url": "https://physics.nist.gov/cgi-bin/ASD/lines1.pl",
+ "fraction_tol": 0.002,
+ "ratio_tol": 0.01,
+ "cases": [
+  {
+   "formula": "Fe2O3",
+   "temperature_k": 8000,
+   "n_e": 1e+17,
+   "fractions": [
+    {
+     "element": "Fe",
+     "stage": 1,
+     "nist": 0.6758917521310825,
+     "ours": 0.6761058094766742,
+     "ok": true
+    },
+    {
+     "element": "Fe",
+     "stage": 2,
+     "nist": 0.3241079349996275,
+     "ours": 0.3238938781679912,
+     "ok": true
+    },
+    {
+     "element": "Fe",
+     "stage": 3,
+     "nist": 3.12869290111935e-07,
+     "ours": 3.1235533467386954e-07,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 1,
+     "nist": 0.9999593660603617,
+     "ours": 0.9999594059287136,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 2,
+     "nist": 4.0633939638349004e-05,
+     "ours": 4.059407128650504e-05,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 3,
+     "nist": 2.26980098980315e-22,
+     "ours": 2.2653141899682183e-22,
+     "ok": true
+    }
+   ],
+   "ratios": [
+    {
+     "element": "Fe",
+     "vs": "Fe",
+     "wavelength_nm": 248.32707,
+     "ours": 1.0,
+     "nist": 1.0,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "vs": "Fe",
+     "wavelength_nm": 777.194,
+     "ours": 3.8669927823977254e-05,
+     "nist": 3.868319022037454e-05,
+     "ok": true
+    }
+   ],
+   "ok": true
+  },
+  {
+   "formula": "Fe2O3",
+   "temperature_k": 10000,
+   "n_e": 1e+17,
+   "fractions": [
+    {
+     "element": "Fe",
+     "stage": 1,
+     "nist": 0.15054168594188375,
+     "ours": 0.15066547079605466,
+     "ok": true
+    },
+    {
+     "element": "Fe",
+     "stage": 2,
+     "nist": 0.849339739743465,
+     "ours": 0.8492160863453336,
+     "ok": true
+    },
+    {
+     "element": "Fe",
+     "stage": 3,
+     "nist": 0.00011857431465059774,
+     "ours": 0.00011844285861172937,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 1,
+     "nist": 0.9970348157200334,
+     "ours": 0.9970376626665948,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 2,
+     "nist": 0.0029651842799654667,
+     "ours": 0.002962337333404524,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 3,
+     "nist": 6.08948053969935e-16,
+     "ours": 6.07782495648672e-16,
+     "ok": true
+    }
+   ],
+   "ratios": [
+    {
+     "element": "Fe",
+     "vs": "Fe",
+     "wavelength_nm": 248.32707,
+     "ours": 1.0,
+     "nist": 1.0,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "vs": "Fe",
+     "wavelength_nm": 777.194,
+     "ours": 0.0012436794323703395,
+     "nist": 0.00124472973496531,
+     "ok": true
+    }
+   ],
+   "ok": true
+  },
+  {
+   "formula": "Fe2O3",
+   "temperature_k": 12000,
+   "n_e": 1e+17,
+   "fractions": [
+    {
+     "element": "Fe",
+     "stage": 1,
+     "nist": 0.0335634639239275,
+     "ours": 0.03359511084948612,
+     "ok": true
+    },
+    {
+     "element": "Fe",
+     "stage": 2,
+     "nist": 0.96255661417537,
+     "ours": 0.9625288461331575,
+     "ok": true
+    },
+    {
+     "element": "Fe",
+     "stage": 3,
+     "nist": 0.00387992189307095,
+     "ours": 0.0038760430173564423,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 1,
+     "nist": 0.9472429102325185,
+     "ours": 0.9472902614449186,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 2,
+     "nist": 0.05275708975512034,
+     "ours": 0.05270973854274272,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 3,
+     "nist": 1.2361968786400484e-11,
+     "ours": 1.2338879899926304e-11,
+     "ok": true
+    }
+   ],
+   "ratios": [
+    {
+     "element": "Fe",
+     "vs": "Fe",
+     "wavelength_nm": 248.32707,
+     "ours": 1.0,
+     "nist": 1.0,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "vs": "Fe",
+     "wavelength_nm": 777.194,
+     "ours": 0.022077408121190342,
+     "nist": 0.022097183623550832,
+     "ok": true
+    }
+   ],
+   "ok": true
+  },
+  {
+   "formula": "CaCO3",
+   "temperature_k": 8000,
+   "n_e": 1e+17,
+   "fractions": [
+    {
+     "element": "Ca",
+     "stage": 1,
+     "nist": 0.15471166324571448,
+     "ours": 0.1538826558053052,
+     "ok": true
+    },
+    {
+     "element": "Ca",
+     "stage": 2,
+     "nist": 0.8449556642191299,
+     "ours": 0.8457846714602831,
+     "ok": true
+    },
+    {
+     "element": "Ca",
+     "stage": 3,
+     "nist": 0.00033267253515514546,
+     "ours": 0.00033267273441169856,
+     "ok": true
+    },
+    {
+     "element": "C",
+     "stage": 1,
+     "nist": 0.99830473099594,
+     "ours": 0.9983063885893804,
+     "ok": true
+    },
+    {
+     "element": "C",
+     "stage": 2,
+     "nist": 0.00169526900405624,
+     "ours": 0.0016936114106155615,
+     "ok": true
+    },
+    {
+     "element": "C",
+     "stage": 3,
+     "nist": 4.291071487942445e-15,
+     "ours": 4.2826365130012785e-15,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 1,
+     "nist": 0.9999593660603617,
+     "ours": 0.9999594059287136,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 2,
+     "nist": 4.0633939638349004e-05,
+     "ours": 4.059407128650504e-05,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 3,
+     "nist": 2.26980098980315e-22,
+     "ours": 2.2653141899682183e-22,
+     "ok": true
+    }
+   ],
+   "ratios": [
+    {
+     "element": "C",
+     "vs": "C",
+     "wavelength_nm": 193.09054,
+     "ours": 1.0,
+     "nist": 1.0,
+     "ok": true
+    },
+    {
+     "element": "Ca",
+     "vs": "C",
+     "wavelength_nm": 422.673,
+     "ours": 169.05257007538776,
+     "nist": 168.67511663383712,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "vs": "C",
+     "wavelength_nm": 777.194,
+     "ours": 0.0024039670724188907,
+     "nist": 0.0024033084562391878,
+     "ok": true
+    }
+   ],
+   "ok": true
+  },
+  {
+   "formula": "CaCO3",
+   "temperature_k": 10000,
+   "n_e": 1e+17,
+   "fractions": [
+    {
+     "element": "Ca",
+     "stage": 1,
+     "nist": 0.0378153997777556,
+     "ours": 0.03686988236117752,
+     "ok": true
+    },
+    {
+     "element": "Ca",
+     "stage": 2,
+     "nist": 0.94878898830814,
+     "ours": 0.9497341062931226,
+     "ok": true
+    },
+    {
+     "element": "Ca",
+     "stage": 3,
+     "nist": 0.0133956119141031,
+     "ours": 0.01339601134569986,
+     "ok": true
+    },
+    {
+     "element": "C",
+     "stage": 1,
+     "nist": 0.943462274123515,
+     "ours": 0.943513719311664,
+     "ok": true
+    },
+    {
+     "element": "C",
+     "stage": 2,
+     "nist": 0.056537725640528495,
+     "ours": 0.056486280452817964,
+     "ok": true
+    },
+    {
+     "element": "C",
+     "stage": 3,
+     "nist": 2.359590816927975e-10,
+     "ours": 2.3551817725542335e-10,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 1,
+     "nist": 0.9970348157200334,
+     "ours": 0.9970376626665948,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 2,
+     "nist": 0.0029651842799654667,
+     "ours": 0.002962337333404524,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 3,
+     "nist": 6.08948053969935e-16,
+     "ours": 6.07782495648672e-16,
+     "ok": true
+    }
+   ],
+   "ratios": [
+    {
+     "element": "C",
+     "vs": "C",
+     "wavelength_nm": 193.09054,
+     "ours": 1.0,
+     "nist": 1.0,
+     "ok": true
+    },
+    {
+     "element": "Ca",
+     "vs": "C",
+     "wavelength_nm": 422.673,
+     "ours": 5.254644348980647,
+     "nist": 5.243147694131612,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "vs": "C",
+     "wavelength_nm": 777.194,
+     "ours": 0.00625136158536502,
+     "nist": 0.006249959834870594,
+     "ok": true
+    }
+   ],
+   "ok": true
+  },
+  {
+   "formula": "CaCO3",
+   "temperature_k": 12000,
+   "n_e": 1e+17,
+   "fractions": [
+    {
+     "element": "Ca",
+     "stage": 1,
+     "nist": 0.014183041840858149,
+     "ours": 0.013476058088340818,
+     "ok": true
+    },
+    {
+     "element": "Ca",
+     "stage": 2,
+     "nist": 0.8542443963648549,
+     "ours": 0.854967806397986,
+     "ok": true
+    },
+    {
+     "element": "Ca",
+     "stage": 3,
+     "nist": 0.131572561794287,
+     "ours": 0.1315561355136732,
+     "ok": true
+    },
+    {
+     "element": "C",
+     "stage": 1,
+     "nist": 0.59872622593397,
+     "ours": 0.5989567054415255,
+     "ok": true
+    },
+    {
+     "element": "C",
+     "stage": 2,
+     "nist": 0.40127352731628196,
+     "ours": 0.4010430481899049,
+     "ok": true
+    },
+    {
+     "element": "C",
+     "stage": 3,
+     "nist": 2.4674974732667397e-07,
+     "ours": 2.46368569725456e-07,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 1,
+     "nist": 0.9472429102325185,
+     "ours": 0.9472902614449186,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 2,
+     "nist": 0.05275708975512034,
+     "ours": 0.05270973854274272,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 3,
+     "nist": 1.2361968786400484e-11,
+     "ours": 1.2338879899926304e-11,
+     "ok": true
+    }
+   ],
+   "ratios": [
+    {
+     "element": "C",
+     "vs": "C",
+     "wavelength_nm": 193.09054,
+     "ours": 1.0,
+     "nist": 1.0,
+     "ok": true
+    },
+    {
+     "element": "Ca",
+     "vs": "C",
+     "wavelength_nm": 422.673,
+     "ours": 0.6058471436508299,
+     "nist": 0.604816908035891,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "vs": "C",
+     "wavelength_nm": 777.194,
+     "ours": 0.017194327267788797,
+     "nist": 0.017195148216528726,
+     "ok": true
+    }
+   ],
+   "ok": true
+  },
+  {
+   "formula": "Mg2SiO4",
+   "temperature_k": 8000,
+   "n_e": 1e+17,
+   "fractions": [
+    {
+     "element": "Mg",
+     "stage": 1,
+     "nist": 0.5336650166847405,
+     "ours": 0.5339044875546256,
+     "ok": true
+    },
+    {
+     "element": "Mg",
+     "stage": 2,
+     "nist": 0.466331274995453,
+     "ours": 0.4660928081692994,
+     "ok": true
+    },
+    {
+     "element": "Mg",
+     "stage": 3,
+     "nist": 2.7083198053895624e-06,
+     "ours": 2.7042760751011766e-06,
+     "ok": true
+    },
+    {
+     "element": "Si",
+     "stage": 1,
+     "nist": 0.877163585996635,
+     "ours": 0.8772419272390274,
+     "ok": true
+    },
+    {
+     "element": "Si",
+     "stage": 2,
+     "nist": 0.12283537707369391,
+     "ours": 0.12275803589083754,
+     "ok": true
+    },
+    {
+     "element": "Si",
+     "stage": 3,
+     "nist": 3.692967158087949e-08,
+     "ours": 3.687013511116982e-08,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 1,
+     "nist": 0.9999601160298855,
+     "ours": 0.9999594059287136,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 2,
+     "nist": 4.0633970113803676e-05,
+     "ours": 4.059407128650504e-05,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 3,
+     "nist": 2.2698026921538855e-22,
+     "ours": 2.2653141899682183e-22,
+     "ok": true
+    }
+   ],
+   "ratios": [
+    {
+     "element": "Mg",
+     "vs": "Mg",
+     "wavelength_nm": 285.2127,
+     "ours": 1.0,
+     "nist": 1.0,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "vs": "Mg",
+     "wavelength_nm": 777.194,
+     "ours": 2.984739922304741e-06,
+     "nist": 2.986185014143037e-06,
+     "ok": true
+    },
+    {
+     "element": "Si",
+     "vs": "Mg",
+     "wavelength_nm": 251.6113,
+     "ours": 0.025400946071778386,
+     "nist": 0.02540375323590858,
+     "ok": true
+    }
+   ],
+   "ok": true
+  },
+  {
+   "formula": "Mg2SiO4",
+   "temperature_k": 10000,
+   "n_e": 1e+17,
+   "fractions": [
+    {
+     "element": "Mg",
+     "stage": 1,
+     "nist": 0.10645632423458655,
+     "ours": 0.10652686960103885,
+     "ok": true
+    },
+    {
+     "element": "Mg",
+     "stage": 2,
+     "nist": 0.892981633269579,
+     "ours": 0.8929126718318056,
+     "ok": true
+    },
+    {
+     "element": "Mg",
+     "stage": 3,
+     "nist": 0.0005610424958349121,
+     "ours": 0.0005604585671557026,
+     "ok": true
+    },
+    {
+     "element": "Si",
+     "stage": 1,
+     "nist": 0.3394152139376103,
+     "ours": 0.3390560871849531,
+     "ok": true
+    },
+    {
+     "element": "Si",
+     "stage": 2,
+     "nist": 0.6605521779800826,
+     "ours": 0.6609123179542163,
+     "ok": true
+    },
+    {
+     "element": "Si",
+     "stage": 3,
+     "nist": 3.160808230682886e-05,
+     "ours": 3.159486083054884e-05,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 1,
+     "nist": 0.9970355634961452,
+     "ours": 0.9970376626665948,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 2,
+     "nist": 0.0029651865038536826,
+     "ours": 0.002962337333404524,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 3,
+     "nist": 6.089485106809755e-16,
+     "ours": 6.07782495648672e-16,
+     "ok": true
+    }
+   ],
+   "ratios": [
+    {
+     "element": "Mg",
+     "vs": "Mg",
+     "wavelength_nm": 285.2127,
+     "ours": 1.0,
+     "nist": 1.0,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "vs": "Mg",
+     "wavelength_nm": 777.194,
+     "ours": 0.00012577078362830584,
+     "nist": 0.0001258846946347743,
+     "ok": true
+    },
+    {
+     "element": "Si",
+     "vs": "Mg",
+     "wavelength_nm": 251.6113,
+     "ours": 0.0736991737409494,
+     "nist": 0.07365285028632694,
+     "ok": true
+    }
+   ],
+   "ok": true
+  },
+  {
+   "formula": "Mg2SiO4",
+   "temperature_k": 12000,
+   "n_e": 1e+17,
+   "fractions": [
+    {
+     "element": "Mg",
+     "stage": 1,
+     "nist": 0.03087159083338491,
+     "ours": 0.030870105706250407,
+     "ok": true
+    },
+    {
+     "element": "Mg",
+     "stage": 2,
+     "nist": 0.9550302078697555,
+     "ours": 0.9550461449571741,
+     "ok": true
+    },
+    {
+     "element": "Mg",
+     "stage": 3,
+     "nist": 0.014097201296859171,
+     "ours": 0.014083749336575408,
+     "ok": true
+    },
+    {
+     "element": "Si",
+     "stage": 1,
+     "nist": 0.0832212568258092,
+     "ours": 0.08245687867149173,
+     "ok": true
+    },
+    {
+     "element": "Si",
+     "stage": 2,
+     "nist": 0.9154223027481491,
+     "ours": 0.9161878622682232,
+     "ok": true
+    },
+    {
+     "element": "Si",
+     "stage": 3,
+     "nist": 0.001355440424583483,
+     "ours": 0.0013552590602849781,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 1,
+     "nist": 0.9472436206646997,
+     "ours": 0.9472902614449186,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 2,
+     "nist": 0.05275712932293755,
+     "ours": 0.05270973854274272,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 3,
+     "nist": 1.2361978057877071e-11,
+     "ours": 1.2338879899926304e-11,
+     "ok": true
+    }
+   ],
+   "ratios": [
+    {
+     "element": "Mg",
+     "vs": "Mg",
+     "wavelength_nm": 285.2127,
+     "ours": 1.0,
+     "nist": 1.0,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "vs": "Mg",
+     "wavelength_nm": 777.194,
+     "ours": 0.0022126872160796642,
+     "nist": 0.0022147528749986694,
+     "ok": true
+    },
+    {
+     "element": "Si",
+     "vs": "Mg",
+     "wavelength_nm": 251.6113,
+     "ours": 0.09847335685002191,
+     "nist": 0.0983918474748428,
+     "ok": true
+    }
+   ],
+   "ok": true
+  },
+  {
+   "formula": "NaCl",
+   "temperature_k": 8000,
+   "n_e": 1e+17,
+   "fractions": [
+    {
+     "element": "Na",
+     "stage": 1,
+     "nist": 0.1347253507679522,
+     "ours": 0.13483900450266317,
+     "ok": true
+    },
+    {
+     "element": "Na",
+     "stage": 2,
+     "nist": 0.865274649232048,
+     "ours": 0.8651609954973368,
+     "ok": true
+    },
+    {
+     "element": "Na",
+     "stage": 3,
+     "nist": 2.70660159873488e-25,
+     "ours": 2.7035255587484686e-25,
+     "ok": true
+    },
+    {
+     "element": "Cl",
+     "stage": 1,
+     "nist": 0.999626393387112,
+     "ours": 0.9996267596616972,
+     "ok": true
+    },
+    {
+     "element": "Cl",
+     "stage": 2,
+     "nist": 0.000373606612882824,
+     "ours": 0.00037324033829650203,
+     "ok": true
+    },
+    {
+     "element": "Cl",
+     "stage": 3,
+     "nist": 6.23770039842244e-15,
+     "ours": 6.225424872312594e-15,
+     "ok": true
+    }
+   ],
+   "ratios": [
+    {
+     "element": "Cl",
+     "vs": "Cl",
+     "wavelength_nm": 837.594,
+     "ours": 1.0,
+     "nist": 1.0,
+     "ok": true
+    },
+    {
+     "element": "Na",
+     "vs": "Cl",
+     "wavelength_nm": 588.995095,
+     "ours": 65140.20455096338,
+     "nist": 65085.2012728173,
+     "ok": true
+    }
+   ],
+   "ok": true
+  },
+  {
+   "formula": "NaCl",
+   "temperature_k": 10000,
+   "n_e": 1e+17,
+   "fractions": [
+    {
+     "element": "Na",
+     "stage": 1,
+     "nist": 0.0449301828962334,
+     "ours": 0.04497181199319197,
+     "ok": true
+    },
+    {
+     "element": "Na",
+     "stage": 2,
+     "nist": 0.955069817103766,
+     "ours": 0.955028188006808,
+     "ok": true
+    },
+    {
+     "element": "Na",
+     "stage": 3,
+     "nist": 3.84213898957204e-19,
+     "ours": 3.838323736439576e-19,
+     "ok": true
+    },
+    {
+     "element": "Cl",
+     "stage": 1,
+     "nist": 0.977223664244432,
+     "ours": 0.9772450211082289,
+     "ok": true
+    },
+    {
+     "element": "Cl",
+     "stage": 2,
+     "nist": 0.0227763352006708,
+     "ours": 0.022754978337925814,
+     "ok": true
+    },
+    {
+     "element": "Cl",
+     "stage": 3,
+     "nist": 5.54897678614686e-10,
+     "ours": 5.538453480884535e-10,
+     "ok": true
+    }
+   ],
+   "ratios": [
+    {
+     "element": "Cl",
+     "vs": "Cl",
+     "wavelength_nm": 837.594,
+     "ours": 1.0,
+     "nist": 1.0,
+     "ok": true
+    },
+    {
+     "element": "Na",
+     "vs": "Cl",
+     "wavelength_nm": 588.995095,
+     "ours": 1078.0848712238835,
+     "nist": 1077.113679775394,
+     "ok": true
+    }
+   ],
+   "ok": true
+  },
+  {
+   "formula": "NaCl",
+   "temperature_k": 12000,
+   "n_e": 1e+17,
+   "fractions": [
+    {
+     "element": "Na",
+     "stage": 1,
+     "nist": 0.024784259221383,
+     "ours": 0.024807745299654373,
+     "ok": true
+    },
+    {
+     "element": "Na",
+     "stage": 2,
+     "nist": 0.975215740778612,
+     "ours": 0.9751922547003407,
+     "ok": true
+    },
+    {
+     "element": "Na",
+     "stage": 3,
+     "nist": 4.88080244365494e-15,
+     "ours": 4.8759448673064526e-15,
+     "ok": true
+    },
+    {
+     "element": "Cl",
+     "stage": 1,
+     "nist": 0.720465869598112,
+     "ours": 0.7206463047341064,
+     "ok": true
+    },
+    {
+     "element": "Cl",
+     "stage": 2,
+     "nist": 0.27953318237142,
+     "ours": 0.27935274876728594,
+     "ok": true
+    },
+    {
+     "element": "Cl",
+     "stage": 3,
+     "nist": 9.4803046994172e-07,
+     "ours": 9.464986077230555e-07,
+     "ok": true
+    }
+   ],
+   "ratios": [
+    {
+     "element": "Cl",
+     "vs": "Cl",
+     "wavelength_nm": 837.594,
+     "ours": 1.0,
+     "nist": 1.0,
+     "ok": true
+    },
+    {
+     "element": "Na",
+     "vs": "Cl",
+     "wavelength_nm": 588.995095,
+     "ours": 85.21360697711,
+     "nist": 85.16049666104966,
+     "ok": true
+    }
+   ],
+   "ok": true
+  },
+  {
+   "formula": "Fe2O3",
+   "temperature_k": 10000,
+   "n_e": 1e+16,
+   "fractions": [
+    {
+     "element": "Fe",
+     "stage": 1,
+     "nist": 0.0173920084285427,
+     "ours": 0.01740857363721716,
+     "ok": true
+    },
+    {
+     "element": "Fe",
+     "stage": 2,
+     "nist": 0.98123810822852,
+     "ours": 0.9812228837132623,
+     "ok": true
+    },
+    {
+     "element": "Fe",
+     "stage": 3,
+     "nist": 0.00136988334288218,
+     "ours": 0.0013685426495204532,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 1,
+     "nist": 0.9711188973250451,
+     "ours": 0.9711459066864928,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 2,
+     "nist": 0.028881102674896,
+     "ours": 0.02885409331344782,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 3,
+     "nist": 5.931196718265551e-14,
+     "ours": 5.919991840892819e-14,
+     "ok": true
+    }
+   ],
+   "ratios": [
+    {
+     "element": "Fe",
+     "vs": "Fe",
+     "wavelength_nm": 248.32707,
+     "ours": 1.0,
+     "nist": 1.0,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "vs": "Fe",
+     "wavelength_nm": 777.194,
+     "ours": 0.010484118386435008,
+     "nist": 0.010494075492679418,
+     "ok": true
+    }
+   ],
+   "ok": true
+  },
+  {
+   "formula": "Fe2O3",
+   "temperature_k": 10000,
+   "n_e": 1e+18,
+   "fractions": [
+    {
+     "element": "Fe",
+     "stage": 1,
+     "nist": 0.6393056842609749,
+     "ours": 0.6395287622906244,
+     "ok": true
+    },
+    {
+     "element": "Fe",
+     "stage": 2,
+     "nist": 0.36068928024118996,
+     "ours": 0.3604662101729156,
+     "ok": true
+    },
+    {
+     "element": "Fe",
+     "stage": 3,
+     "nist": 5.0354978349811495e-06,
+     "ours": 5.027536460072988e-06,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 1,
+     "nist": 0.9997026881460118,
+     "ours": 0.9997029743655462,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 2,
+     "nist": 0.0002973118539886717,
+     "ours": 0.0002970256344537811,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "stage": 3,
+     "nist": 6.10577481244115e-18,
+     "ours": 6.09407238481092e-18,
+     "ok": true
+    }
+   ],
+   "ratios": [
+    {
+     "element": "Fe",
+     "vs": "Fe",
+     "wavelength_nm": 248.32707,
+     "ours": 1.0,
+     "nist": 1.0,
+     "ok": true
+    },
+    {
+     "element": "O",
+     "vs": "Fe",
+     "wavelength_nm": 777.194,
+     "ours": 0.000293779524918502,
+     "nist": 0.0002938893240915248,
+     "ok": true
+    }
+   ],
+   "ok": true
+  }
+ ]
+}
