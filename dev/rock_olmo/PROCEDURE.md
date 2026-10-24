@@ -5349,3 +5349,59 @@ Resume states and redundant weights from §24g–§25c were deleted. Every regis
   - Deleted the seven intermediate weight snapshots of p24d (`checkin-500/1000`), p24e (`checkin-500/1000`) and p24g (`checkin-500/1000/1500`). Their check-in results stay in `bench/p24*_checkins/`.
   - p24h's `checkin-125` was its registered model, so it was renamed `weights-125` rather than deleted.
   - Freed ~39 GB more on /home (277 GB free).
+
+## 23g. Relative abundance through Saha–Boltzmann: the decisions (2026-10-23, pre-registration in progress)
+
+The operator's deferred follow-up to §23f ("abundance scores as training targets"), discussed fresh.
+
+**What abundance can buy.** Of the 1,666 cue species, 1,492 have a formula that fixes the proportions. 740 share their element set with another species (251 groups). Each one's gap to its nearest same-set species, in the largest per-element difference in at%:
+- < 0.5: 171 species. Polymorph-like (calcite / aragonite, pyrite / marcasite), so abundance cannot help.
+- 0.5–2: 49.
+- 2–5: 174 (hematite / magnetite, 2.9).
+- 5–10: 187.
+- ≥ 10: 159.
+
+Identification on trained species is near its ceiling (bands 1,658, chained 1,662), so the payoff is composition itself, novel species, and the repetition the abundance rows bring.
+
+**Rulings (operator, 2026-10-23).**
+- **Modeling: accepted.**
+  - LTE, optically thin, with a Saha balance across stages I–II. Partition functions come from the `nist_asd_full` levels, with a flagged fallback for incomplete level lists.
+  - n_e is drawn over 1e16–1e18 cm⁻³ and stated in the block, as T is.
+  - Species with any `nist_listed` element are kept out of the abundance rows (counted).
+  - O, H, C and N are kept, consistent with step 1. This is the first thing to revisit against real spectra.
+  - Multiplicative intensity noise of ~10–20 %, on top of the position jitter.
+  - The forward model is checked against NIST's LTE calculator on a handful of compositions before any training.
+  - Variable-site formulas: open, below.
+- **Format: accepted.**
+  - v1 keeps today's peak selection (each element's top lines). Only the intensities change, to cross-element Saha values with `rel` at two significant figures.
+  - Abundance is in at%, one decimal, in descending order, **digit by digit** (operator).
+  - Task rows only: lines (+ elements) → `<mineral composition="▢">`, and a chained bands + composition → name. The labeled records keep their per-element signatures.
+- **Training.**
+  - Branch from `p23-c7-xml2-s1` on p23f's recipe plus the abundance rows.
+  - **Schedule: start with B**, a held rate plus one 1-sqrt anneal (§24/§25). Run A (p23f's schedule) only if B's results are suspect.
+  - Element-balanced step-1 exposure is held out.
+  - **Budget: continue §23f's share-scaled sizing.** The val-replay cost is an accepted trade.
+  - Prevalence weighting stays tabled.
+- **Evaluation: accepted wholesale.**
+  - Per-element MAE in at%, the rate within ±2 at%, and major-element order, on the trained / val / untouched / novel-set groups.
+  - The chained identification route.
+  - The twin test over the 740 same-set species, binned as above.
+  - Watch cases: hematite / magnetite must separate on composition; calcite / aragonite and pyrite / marcasite must not.
+
+**Variable-site formulas (operator's question, 2026-10-23).**
+- 183 cue species are unresolved:
+  - 151 have alternative sites (`(Ca,Mg,Fe)2Si2O6`);
+  - the rest have ranges, x / n variables or vacancies;
+  - 9 have no formula in the table.
+- `formula_notations.composition()` refuses them by design: the formula does not fix the ratio.
+- **A defect found on the way:** the plain formula table dropped oxidation states and vacancy boxes. `(Fe²⁺,Fe³⁺)` reads `(Fe,Fe)` and `(Na,□)` reads `(Na,)`. Whether the records show these forms is to be checked.
+- **Sources of real ratios:**
+  - **RRUFF `##MEASURED CHEMISTRY`** (spectrum headers, 1,260 species): the microprobe formula of the sample itself. It covers 73 of the 183. 31 parse with a trivial cleanup, and the rest fail on notation (`^3+^`, `[box]`, notes).
+  - **webmineral's empirical formula** (4,700 species): one representative analysis each. It covers 167 of the 183, given a parser for grouped notation.
+  - **GEOROC's mineral files:** natural populations (217k clinopyroxene, 272k olivine, 305k feldspar analyses, oxide wt%). ~95 % are labeled only by group.
+  - The Handbook of Mineralogy PDFs also carry analyses (unparsed).
+- **Proposed:**
+  - **Tiered resolution:** the canonical sample's RRUFF measured chemistry, else webmineral's empirical formula, else skip. Each row is labeled with its basis (`measured` / `representative`).
+  - The composition is restricted to the ideal formula's elements and renormalised, so step 1 stays consistent. Trace substitutions join the detection-limit follow-up.
+  - GEOROC distributions (a composition drawn per row, across the natural range) are a follow-up; they need species assignment by classification rules.
+- *Ruling owed:* the tiered resolution, and whether fixed-formula species use ideal formulas (proposed) or their RRUFF measured chemistry.
