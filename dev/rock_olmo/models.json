@@ -576,10 +576,10 @@
       "name": "p24h-c6-xml11-s0",
       "date": "2026-10-23",
       "parent": "olmo-s2i3-17000",
-      "path": "~/models/rock-olmo/p24h-c6-xml11-s0/checkpoint-125",
+      "path": "~/models/rock-olmo/p24h-c6-xml11-s0/checkin-125",
       "run_dir": "~/models/rock-olmo/p24h-c6-xml11-s0",
-      "result": "PAUSED at step 125 of 375 (operator 2026-10-23, before the metric question is settled): §24h OLMo's rate at 4x the batch; checkpoint-125 holds the optimizer (resume with --resume); check-in 125 = the 500-step token count",
-      "fp32": "~/models/rock-olmo/p24h-c6-xml11-s0/checkpoint-125",
+      "result": "PAUSED at step 125 of 375 (operator 2026-10-23, before the metric question is settled): §24h OLMo's rate at 4x the batch; checkpoint-125 holds the optimizer (resume with --resume); check-in 125 = the 500-step token count [2026-10-23 cleanup (operator): optimizer / resume state deleted; weights at checkin-125]",
+      "fp32": "~/models/rock-olmo/p24h-c6-xml11-s0/checkin-125",
       "steps": 125,
       "tokens": 16384000
     },
@@ -614,10 +614,10 @@
       "name": "p24k-c6-xml13-s0a",
       "date": "2026-10-23",
       "parent": "p24c-c6-xml6-s0",
-      "path": "~/models/rock-olmo/p24k-c6-xml13-s0a/checkpoint-3000",
+      "path": "~/models/rock-olmo/p24k-c6-xml13-s0a/heated-3000",
       "run_dir": "~/models/rock-olmo/p24k-c6-xml13-s0a",
-      "result": "STOPPED by the §24k cut rule at step 3000 (56 steps into cycle 4's hold: the HEATED state, optimizer kept, resumable); anneals 1-3 are its -e021 / -e027 / -e034",
-      "fp32": "~/models/rock-olmo/p24k-c6-xml13-s0a/checkpoint-3000",
+      "result": "STOPPED by the §24k cut rule at step 3000 (56 steps into cycle 4's hold: the HEATED state, optimizer kept, resumable); anneals 1-3 are its -e021 / -e027 / -e034 [2026-10-23 cleanup (operator): checkpoint-3000's optimizer deleted, no longer resumable; the heated weights kept at heated-3000]",
+      "fp32": "~/models/rock-olmo/p24k-c6-xml13-s0a/heated-3000",
       "steps": 3000
     },
     {
@@ -652,24 +652,6 @@
       "fp32": "~/models/rock-olmo/p25a-c6-xml16-s0a/final_fp32",
       "tokens": 60555264,
       "steps": 1848
-    },
-    {
-      "name": "p25c-c6-xml17-s0a",
-      "date": "2026-10-23",
-      "parent": "p24c-c6-xml6-s0",
-      "path": "~/models/rock-olmo/p25c-c6-xml17-s0a/soup",
-      "run_dir": "~/models/rock-olmo/p25c-c6-xml17-s0a",
-      "result": "§25c uniform soup of the five p24c-1500 anneal endpoints (ref, ref2, B, C, D): eval-only val plain 2.2218 -- 0.0007 below its ingredients' mean but 0.0004 above the best (D 2.2214); PSM cs 0.276 (+1 item); GENERAL 65.2, MMLU 39.6, wikitext 12.45 -- the soup does not beat the best single anneal",
-      "fp32": "~/models/rock-olmo/p25c-c6-xml17-s0a/soup"
-    },
-    {
-      "name": "p25c-c6-xml18-s0a",
-      "date": "2026-10-23",
-      "parent": "p24c-c6-xml6-s0",
-      "path": "~/models/rock-olmo/p25c-c6-xml18-s0a/soup",
-      "run_dir": "~/models/rock-olmo/p25c-c6-xml18-s0a",
-      "result": "§25c uniform soup of C + D (the 1-sqrt anneals): eval-only val plain 2.2216 = their mean (D 2.2214); PSM cs 0.284 (+2 items); GENERAL 65.3, MMLU 40.2, wikitext 12.44",
-      "fp32": "~/models/rock-olmo/p25c-c6-xml18-s0a/soup"
     }
   ],
   "groups": [

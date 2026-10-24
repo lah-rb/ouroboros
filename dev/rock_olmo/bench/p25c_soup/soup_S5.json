@@ -1,0 +1,27 @@
+{
+ "kind": "uniform soup",
+ "ingredients": [
+  {
+   "name": "ref",
+   "path": "/home/lah-rb/models/rock-olmo/p24c-c6-xml6-s0a/final_fp32"
+  },
+  {
+   "name": "ref2",
+   "path": "/home/lah-rb/models/rock-olmo/p24k-c6-xml13-s0a/anneal-1848"
+  },
+  {
+   "name": "B",
+   "path": "/home/lah-rb/models/rock-olmo/p25a-c6-xml14-s0a/final_fp32"
+  },
+  {
+   "name": "C",
+   "path": "/home/lah-rb/models/rock-olmo/p25a-c6-xml15-s0a/final_fp32"
+  },
+  {
+   "name": "D",
+   "path": "/home/lah-rb/models/rock-olmo/p25a-c6-xml16-s0a/final_fp32"
+  }
+ ],
+ "tensors": 179,
+ "git": "892e1f1e"
+}

@@ -1,0 +1,15 @@
+{
+ "kind": "uniform soup",
+ "ingredients": [
+  {
+   "name": "C",
+   "path": "/home/lah-rb/models/rock-olmo/p25a-c6-xml15-s0a/final_fp32"
+  },
+  {
+   "name": "D",
+   "path": "/home/lah-rb/models/rock-olmo/p25a-c6-xml16-s0a/final_fp32"
+  }
+ ],
+ "tensors": 179,
+ "git": "892e1f1e"
+}

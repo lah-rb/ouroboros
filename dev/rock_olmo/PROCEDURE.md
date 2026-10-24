@@ -5137,7 +5137,7 @@ Compare the rate of PSM copy_suffix gain with the rate of general-loss rise in t
 
 **Not owed.**
 - More stage-0 schedule arms: §24d–k answered the ramp, the mix, the rate, the batch and the cycles.
-- The paused §24h (`checkpoint-125`) and §24k (`checkpoint-3000`) are no longer needed for the recipe. Their checkpoints can go in the next cleanup, along with p24g's.
+- The paused §24h (`checkpoint-125`) and §24k (`checkpoint-3000`) are no longer needed for the recipe. Their checkpoints can go in the next cleanup, along with p24g's. *(Done 2026-10-23, operator: see the cleanup note after §25c.)*
 
 ## 25. The final anneal: what it removes, and how to remove more of it
 
@@ -5326,4 +5326,22 @@ The three arms ran as registered, ~45 min each: B 16:26–17:11, C 17:11–17:57
 
 **Decision** (as pre-registered). H1 fails, so the recipe stays **one 1-sqrt anneal** with no soup. K-anneal soups would cost K × 45 min for an expected gain below the run-to-run floor.
 - β2 0.999 is still worth −0.0005 on this finer scale (D against C, and B against ref). That is the size of the floor, consistent with §25a's null. The ruled anneal stays at β2 0.95.
-- The two soups (`p25c-c6-xml17-s0a`, `-xml18-s0a`, ~6 GB each) are registered for the record and can go in the next cleanup.
+- The two soups (`p25c-c6-xml17-s0a`, `-xml18-s0a`, ~6 GB each) were registered for the record. *(Deleted in the 2026-10-23 cleanup; see below.)*
+
+### Cleanup, 2026-10-23 (operator: "Go ahead with the general clean up")
+
+Resume states and redundant weights from §24g–§25c were deleted. Every registered model keeps its weights; `registry.py check` passes (48 checkpoints).
+
+| run | deleted | kept | registry |
+|---|---|---|---|
+| §25a B, C, D | `checkpoint-1848` (optimizer, FSDP state, weights copy) | `final`, `final_fp32` | unchanged |
+| §24g | `checkpoint-1500` (resume state) | `final`, `final_fp32`, `checkin-*` | unchanged |
+| §24h | `checkpoint-125` (resume state) | `checkin-125` (the same weights, hard-linked) | path → `checkin-125` |
+| §24k | `checkpoint-3000` (resume state) | the heated step-3000 weights at `heated-3000`; `anneal-1848/2396/2944` | path → `heated-3000` |
+| §25c soups S5, S2 | both dirs | the manifests (`bench/p25c_soup/soup_S5.json`, `soup_S2.json`) and every val / PSM / bench / fill result | rows removed |
+
+- **Kept on purpose:** `p24c-c6-xml6-s0/checkpoint-1500`, the hot state banked for the final model (optimizer, scheduler, data position).
+- **The soups rebuild exactly.** The average is accumulated in float64 over ingredients that are all still on disk:
+  - S5: `python soup.py build --out ~/models/rock-olmo/p25c-c6-xml17-s0a/soup ref=~/models/rock-olmo/p24c-c6-xml6-s0a/final_fp32 ref2=~/models/rock-olmo/p24k-c6-xml13-s0a/anneal-1848 B=~/models/rock-olmo/p25a-c6-xml14-s0a/final_fp32 C=~/models/rock-olmo/p25a-c6-xml15-s0a/final_fp32 D=~/models/rock-olmo/p25a-c6-xml16-s0a/final_fp32`
+  - S2: the same command with `C=… D=…` only, into `p25c-c6-xml18-s0a/soup`.
+- **Freed:** ~98 GB on the rockolmo drive (2.0 TB free) and ~41 GB on /home (238 GB free).

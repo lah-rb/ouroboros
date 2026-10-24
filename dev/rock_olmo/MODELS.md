@@ -79,16 +79,14 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 | `p24d-c6-xml7-s0` |  | `olmo-s2i3-17000` | 2026-10-22 | 49.2M | §24d FIM-share ramp 1/8 -> 7/8: plain/replay drift identical to p24c's at every eval (2.236 / 2.172 at 1,500); PSM 0.097 at 500, 0.216 at 1,000, 0.187 at 1,500; GENERAL 64.9, MMLU 39.8, wikitext 12.66 (= p24c hot) |
 | `p24e-c6-xml8-s0` |  | `olmo-s2i3-17000` | 2026-10-22 | 49.2M | §24e Dolmino-mix plain stream, FIM 4/8: drift = p24c's (plain 2.242, replay 2.174); PSM 0.224; GENERAL 65.2, SCIENCE 67.0 (arc_easy -5.3 norm / -2.7 raw), MMLU 40.7 (best stage-0), wikitext 12.65 |
 | `p24g-c6-xml10-s0` |  | `olmo-s2i3-17000` | 2026-10-23 | 49.2M | §24g FIM 7/8 at 5.344e-6 (rate / 4): NO drift (plain 2.194, replay +0.010), val-fim 2.211, best bench retention (GENERAL 65.8, SCIENCE 70.3, wikitext 11.88) -- but the WEAKEST FIM ability of the stage-0 endpoints (§24j: PSM 0.194, general XML/md fill about half p24c's) |
-| `p24h-c6-xml11-s0` |  | `olmo-s2i3-17000` | 2026-10-23 | 16.4M | PAUSED at step 125 of 375 (operator 2026-10-23, before the metric question is settled): §24h OLMo's rate at 4x the batch; checkpoint-125 holds the optimizer (resume with --resume); check-in 125 = the 500-step token count |
+| `p24h-c6-xml11-s0` |  | `olmo-s2i3-17000` | 2026-10-23 | 16.4M | PAUSED at step 125 of 375 (operator 2026-10-23, before the metric question is settled): §24h OLMo's rate at 4x the batch; checkpoint-125 holds the optimizer (resume with --resume); check-in 125 = the 500-step token count [2026-10-23 cleanup (operator): optimizer / resume state deleted; weights at checkin-125] |
 | `p24k-c6-xml13-s0a-e021` |  | `p24c-c6-xml6-s0` | 2026-10-23 |  | §24k anneal 1 (step 1848; = the sibling's recipe): PSM 0.276, val fim 2.232 / plain 2.223; GENERAL 65.3, MMLU 39.5, wikitext 12.48; general fill 0.106 |
 | `p24k-c6-xml13-s0a-e027` |  | `p24c-c6-xml6-s0` | 2026-10-23 |  | §24k anneal 2 (step 2396, after one re-warm 50 / hold 150 / anneal 348): PSM 0.276 (flat), val unchanged; GENERAL 65.0, MMLU 38.9, wikitext 12.51; fill 0.115 |
 | `p24k-c6-xml13-s0a-e034` |  | `p24c-c6-xml6-s0` | 2026-10-23 |  | §24k anneal 3 (step 2944): PSM 0.246 (down one s.e.), val unchanged; GENERAL 65.1, MMLU 38.8, wikitext 12.57; fill 0.113 -- cycles do not compound (K2 falsified) |
-| `p24k-c6-xml13-s0a` |  | `p24c-c6-xml6-s0` | 2026-10-23 |  | STOPPED by the §24k cut rule at step 3000 (56 steps into cycle 4's hold: the HEATED state, optimizer kept, resumable); anneals 1-3 are its -e021 / -e027 / -e034 |
+| `p24k-c6-xml13-s0a` |  | `p24c-c6-xml6-s0` | 2026-10-23 |  | STOPPED by the §24k cut rule at step 3000 (56 steps into cycle 4's hold: the HEATED state, optimizer kept, resumable); anneals 1-3 are its -e021 / -e027 / -e034 [2026-10-23 cleanup (operator): checkpoint-3000's optimizer deleted, no longer resumable; the heated weights kept at heated-3000] |
 | `p25a-c6-xml14-s0a` |  | `p24c-c6-xml6-s0` | 2026-10-23 | 60.6M | §25a arm B: p24c-1500 + 348 steps linear to 0 at beta2 0.999 (override on resume): val fim 2.231 / plain 2.222 / paper 1.688 / replay 2.159 (-0.001, the run-to-run floor); PSM cs 0.276 (ref +1 item, McNemar p 1.0); GENERAL 65.4, MMLU 39.3, wikitext 12.46 -- beta2 in the anneal does nothing measurable |
 | `p25a-c6-xml15-s0a` |  | `p24c-c6-xml6-s0` | 2026-10-23 | 60.6M | §25a arm C: p24c-1500 + 348 steps 1-SQRT to 0 at beta2 0.95: val fim 2.231 / plain 2.221 / paper 1.686 / replay 2.158 (-0.002 on all four); PSM cs 0.284 (+2 items, p 0.5); GENERAL 65.3, MMLU 40.2 (+0.70 paired, CI +0.04..+1.36), wikitext 12.45 |
 | `p25a-c6-xml16-s0a` |  | `p24c-c6-xml6-s0` | 2026-10-23 | 60.6M | §25a arm D: p24c-1500 + 348 steps 1-SQRT to 0 at beta2 0.999: val fim 2.230 / plain 2.221 / paper 1.685 / replay 2.157 (best cell, -0.002..-0.003); PSM cs 0.284 (+2 items, p 0.5); GENERAL 65.3, MMLU 40.0 (+0.48, CI -0.18..+1.10), wikitext 12.43 |
-| `p25c-c6-xml17-s0a` |  | `p24c-c6-xml6-s0` | 2026-10-23 |  | §25c uniform soup of the five p24c-1500 anneal endpoints (ref, ref2, B, C, D): eval-only val plain 2.2218 -- 0.0007 below its ingredients' mean but 0.0004 above the best (D 2.2214); PSM cs 0.276 (+1 item); GENERAL 65.2, MMLU 39.6, wikitext 12.45 -- the soup does not beat the best single anneal |
-| `p25c-c6-xml18-s0a` |  | `p24c-c6-xml6-s0` | 2026-10-23 |  | §25c uniform soup of C + D (the 1-sqrt anneals): eval-only val plain 2.2216 = their mean (D 2.2214); PSM cs 0.284 (+2 items); GENERAL 65.3, MMLU 40.2, wikitext 12.44 |
 
 ## Lineage
 
@@ -140,8 +138,6 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
     - `p25a-c6-xml14-s0a`
     - `p25a-c6-xml15-s0a`
     - `p25a-c6-xml16-s0a`
-    - `p25c-c6-xml17-s0a`
-    - `p25c-c6-xml18-s0a`
   - `p24d-c6-xml7-s0`
   - `p24e-c6-xml8-s0`
   - `p24g-c6-xml10-s0`
