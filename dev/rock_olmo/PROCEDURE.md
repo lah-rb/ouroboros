@@ -5335,8 +5335,8 @@ Resume states and redundant weights from §24g–§25c were deleted. Every regis
 | run | deleted | kept | registry |
 |---|---|---|---|
 | §25a B, C, D | `checkpoint-1848` (optimizer, FSDP state, weights copy) | `final`, `final_fp32` | unchanged |
-| §24g | `checkpoint-1500` (resume state) | `final`, `final_fp32`, `checkin-*` | unchanged |
-| §24h | `checkpoint-125` (resume state) | `checkin-125` (the same weights, hard-linked) | path → `checkin-125` |
+| §24g | `checkpoint-1500` (resume state) | `final`, `final_fp32` | unchanged |
+| §24h | `checkpoint-125` (resume state) | the same weights, renamed `checkin-125` → `weights-125` | path → `weights-125` |
 | §24k | `checkpoint-3000` (resume state) | the heated step-3000 weights at `heated-3000`; `anneal-1848/2396/2944` | path → `heated-3000` |
 | §25c soups S5, S2 | both dirs | the manifests (`bench/p25c_soup/soup_S5.json`, `soup_S2.json`) and every val / PSM / bench / fill result | rows removed |
 
@@ -5345,3 +5345,7 @@ Resume states and redundant weights from §24g–§25c were deleted. Every regis
   - S5: `python soup.py build --out ~/models/rock-olmo/p25c-c6-xml17-s0a/soup ref=~/models/rock-olmo/p24c-c6-xml6-s0a/final_fp32 ref2=~/models/rock-olmo/p24k-c6-xml13-s0a/anneal-1848 B=~/models/rock-olmo/p25a-c6-xml14-s0a/final_fp32 C=~/models/rock-olmo/p25a-c6-xml15-s0a/final_fp32 D=~/models/rock-olmo/p25a-c6-xml16-s0a/final_fp32`
   - S2: the same command with `C=… D=…` only, into `p25c-c6-xml18-s0a/soup`.
 - **Freed:** ~98 GB on the rockolmo drive (2.0 TB free) and ~41 GB on /home (238 GB free).
+- **Check-in snapshots, the same evening (operator: "Go ahead and clear the check-in snapshots"):**
+  - Deleted the seven intermediate weight snapshots of p24d (`checkin-500/1000`), p24e (`checkin-500/1000`) and p24g (`checkin-500/1000/1500`). Their check-in results stay in `bench/p24*_checkins/`.
+  - p24h's `checkin-125` was its registered model, so it was renamed `weights-125` rather than deleted.
+  - Freed ~39 GB more on /home (277 GB free).
