@@ -652,6 +652,24 @@
       "fp32": "~/models/rock-olmo/p25a-c6-xml16-s0a/final_fp32",
       "tokens": 60555264,
       "steps": 1848
+    },
+    {
+      "name": "p25c-c6-xml17-s0a",
+      "date": "2026-10-23",
+      "parent": "p24c-c6-xml6-s0",
+      "path": "~/models/rock-olmo/p25c-c6-xml17-s0a/soup",
+      "run_dir": "~/models/rock-olmo/p25c-c6-xml17-s0a",
+      "result": "§25c uniform soup of the five p24c-1500 anneal endpoints (ref, ref2, B, C, D): eval-only val plain 2.2218 -- 0.0007 below its ingredients' mean but 0.0004 above the best (D 2.2214); PSM cs 0.276 (+1 item); GENERAL 65.2, MMLU 39.6, wikitext 12.45 -- the soup does not beat the best single anneal",
+      "fp32": "~/models/rock-olmo/p25c-c6-xml17-s0a/soup"
+    },
+    {
+      "name": "p25c-c6-xml18-s0a",
+      "date": "2026-10-23",
+      "parent": "p24c-c6-xml6-s0",
+      "path": "~/models/rock-olmo/p25c-c6-xml18-s0a/soup",
+      "run_dir": "~/models/rock-olmo/p25c-c6-xml18-s0a",
+      "result": "§25c uniform soup of C + D (the 1-sqrt anneals): eval-only val plain 2.2216 = their mean (D 2.2214); PSM cs 0.284 (+2 items); GENERAL 65.3, MMLU 40.2, wikitext 12.44",
+      "fp32": "~/models/rock-olmo/p25c-c6-xml18-s0a/soup"
     }
   ],
   "groups": [

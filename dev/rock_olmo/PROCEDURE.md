@@ -5282,3 +5282,48 @@ The three arms ran as registered, ~45 min each: B 16:26–17:11, C 17:11–17:57
 **Decision this sets.**
 - If H1 holds by at least 2ε, the final recipe's single anneal becomes K anneals from the same hot checkpoint (K = 2–3, the 1-sqrt shape, different data orders or seeds), souped. It costs K × 45 min at this scale.
 - Otherwise the recipe stays one 1-sqrt anneal.
+
+### 25c. Result: the soup is the average of its ingredients, plus a little; it does not beat the best single anneal (run 2026-10-23 19:31 – 20:02)
+
+**Distances** (global L2 in units of the mean anneal displacement from the hot checkpoint, 7.91; `bench/p25c_soup/distances.txt`):
+- The two reference runs end 0.13 apart: FSDP's run-to-run noise.
+- The recipes end 0.35–0.69 apart at nearly the same val: a flat valley floor, not one point.
+- Distance travelled tracks the anneal's rate integral. The linear anneals moved 1.07 and the 1-sqrt ones 0.75–0.88 (1-sqrt's area is two-thirds of linear's). β2 0.999 moved farther under both shapes (B 1.23 against 1.07; D 0.88 against 0.75).
+
+**Val** (`train_full --eval-only` on `v6/stage0_retry`, GPU, one scale; the reference reproduces §24j's 2.2295 fim):
+
+| model | fim | plain | paper | replay |
+|---|---|---|---|---|
+| ref (§24c sibling) | 2.2295 | 2.2232 | 1.6615 | 2.1611 |
+| ref2 (§24k anneal 1) | 2.2294 | 2.2234 | 1.6613 | 2.1610 |
+| B: linear, β2 0.999 | 2.2287 | 2.2225 | 1.6606 | 2.1603 |
+| C: 1-sqrt | 2.2284 | 2.2219 | 1.6593 | 2.1594 |
+| **D: 1-sqrt, β2 0.999** | **2.2277** | **2.2214** | **1.6585** | **2.1586** |
+| S5: uniform soup of all five | 2.2282 | 2.2218 | 1.6596 | 2.1595 |
+| S2: uniform soup of C + D | 2.2279 | 2.2216 | 1.6587 | 2.1589 |
+
+- ε = |ref − ref2| on plain = 0.0002, floored at 0.0005.
+- S5's five ingredients average fim 2.2287, plain 2.2225, paper 1.6602, replay 2.1601. S5 sits 0.0005–0.0007 below that average on every set.
+- S2 equals the mean of C and D to within 0.0002 on every set.
+
+**PSM, bench, fill.**
+- PSM copy_suffix: S5 0.276 (+1 item on the reference, McNemar p 1.0), S2 0.284 (+2 items, p 0.5). The same items again.
+- S5: GENERAL 65.2, MMLU 39.6 (+0.13, −0.31..+0.53), wikitext 12.45.
+- S2: GENERAL 65.3, MMLU 40.2 (+0.70, +0.04..+1.36), wikitext 12.44.
+- Fill (§24k scale): S5 0.107, S2 0.109, against D's 0.106: flat.
+
+**Predictions.**
+- **H1: falsified.** S5 (2.2218) is 0.0004 ABOVE the best ingredient D (2.2214), not ≥ ε below it.
+  - It is not the stated null either: S5 sits 0.0007 below its ingredients' mean (> ε), so averaging does remove a little.
+- **H2: met within ε.** S2 is 2.2216 against D's 2.2214.
+- **Sanity: met.** Neither soup is worse than its worst ingredient on any set, so the endpoints are one basin.
+- **Guard: met.** **PSM: no claim.**
+
+**Reading.**
+- The endpoints lie on a nearly linear stretch of the valley floor. A soup returns about the average of its ingredients' losses, plus a convexity bonus that grows with their spread: S5, spread to 0.69, gains ~0.0006; S2, C and D 0.42 apart, gains ~0.
+- A uniform soup is pulled back toward its weaker ingredients, so the best single anneal stays best.
+- The recipe differences are systematic (how far each anneal travelled), not independent draws of noise. A soup of K anneals of ONE recipe would differ only by FSDP noise (0.13 apart) and has even less spread to exploit.
+
+**Decision** (as pre-registered). H1 fails, so the recipe stays **one 1-sqrt anneal** with no soup. K-anneal soups would cost K × 45 min for an expected gain below the run-to-run floor.
+- β2 0.999 is still worth −0.0005 on this finer scale (D against C, and B against ref). That is the size of the floor, consistent with §25a's null. The ruled anneal stays at β2 0.95.
+- The two soups (`p25c-c6-xml17-s0a`, `-xml18-s0a`, ~6 GB each) are registered for the record and can go in the next cleanup.

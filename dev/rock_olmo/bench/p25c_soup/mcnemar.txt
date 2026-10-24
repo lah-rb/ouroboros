@@ -1,0 +1,3 @@
+copy_suffix items: 134; ref = 0.269
+S5: cs 0.276  (copy_prefix 0.313, copy_suffix 0.276, free 0.045)  soup-only 1 ref-only 0  p 1.000
+S2: cs 0.284  (copy_prefix 0.313, copy_suffix 0.284, free 0.045)  soup-only 2 ref-only 0  p 0.500
