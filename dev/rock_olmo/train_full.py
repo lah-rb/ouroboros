@@ -385,6 +385,50 @@ class DecayTail(TrainerCallback):
         print(f"[DECAY TAIL] from step {start}: {shape} to 0 over {n} steps (stop at {start + n})", flush=True)
 
 
+def lr_schedule(stage: int, hold_rate: bool, warmup_frac: float, nominal_total: int, init_optimizer: bool) -> tuple[bool, int]:
+    """(constant schedule?, warmup steps). Stages 0 / 1 are constant after a 5 % warmup; stage 2 decays
+    linearly after 20 warmup steps, or with --hold-rate (§23g arm B) holds its rate after the same 20.
+    Moments loaded with --warmup-frac 0 need no warmup at all (§24c)."""
+    constant = stage in (0, 1) or hold_rate
+    warm = max(5, int(nominal_total * warmup_frac)) if stage in (0, 1) else 20
+    if init_optimizer and warmup_frac == 0:
+        warm = 0
+    return constant, warm
+
+
+class ShapedDecay(TrainerCallback):
+    """§23g arm B's anneal phase: a FRESH stage-2 run that decays to 0 in `shape` (anneal_factor) over its
+    steps after `warm` warmup steps, in place of the Trainer's linear decay. Patched at the first step."""
+
+    def __init__(self, warm: int, total: int, shape: str):
+        anneal_factor(0, 1, shape)
+        if total <= warm:
+            raise ValueError(f"a {total}-step run cannot decay after {warm} warmup steps")
+        self.warm, self.total, self.shape = int(warm), int(total), shape
+        self.done = False
+
+    def factor(self, s: int) -> float:
+        return s / self.warm if s < self.warm else anneal_factor(s - self.warm, self.total - self.warm, self.shape)
+
+    def on_step_begin(self, args, state, control, lr_scheduler=None, **kw):
+        if self.done or lr_scheduler is None:
+            return
+        self.done = True
+        lr_scheduler.lr_lambdas = [self.factor] * len(lr_scheduler.lr_lambdas)
+        print(f"[SHAPED DECAY] {self.shape} to 0 over steps {self.warm}..{self.total} (warmup {self.warm})", flush=True)
+
+
+class SaveAtEnd(TrainerCallback):
+    """Save a full checkpoint (weights, optimizer, scheduler) at the run's last step, so the next phase can
+    carry its optimizer (trainer_optim_convert.py; §23g arm B). The Trainer otherwise saves only every
+    save_steps, and `final` holds weights only."""
+
+    def on_step_end(self, args, state, control, **kw):
+        if state.max_steps and state.global_step >= state.max_steps:
+            control.should_save = True
+        return control
+
+
 class StepsFromArgs(TrainerCallback):
     """A RESUMED run's save / eval / logging intervals are its own arguments. Transformers restores them from the
     checkpoint's trainer_state.json instead ("save_steps: 100000 (from args) != 500 (from trainer_state.json)" is only
@@ -720,6 +764,16 @@ def main() -> int:
         "warm-up / hold / anneal triples); every anneal end is evaluated and saved",
     )
     ap.add_argument(
+        "--hold-rate",
+        action="store_true",
+        help="§23g arm B: a stage-2 run holds its rate after warmup instead of decaying",
+    )
+    ap.add_argument(
+        "--save-final-checkpoint",
+        action="store_true",
+        help="§23g arm B: a full checkpoint (with the optimizer) at the last step, for the next phase's --init-optimizer",
+    )
+    ap.add_argument(
         "--anneal-shape",
         choices=ANNEAL_SHAPES,
         default="linear",
@@ -877,10 +931,7 @@ def main() -> int:
         steps_per_epoch = max(1, len(train_ds) // args.accum)
         total = 20 if args.smoke else int(steps_per_epoch * args.epochs)
         nominal_total = total
-    constant = args.stage in (0, 1)
-    warm = max(5, int(nominal_total * args.warmup_frac)) if constant else 20
-    if args.init_optimizer and args.warmup_frac == 0:
-        warm = 0  # §24c: warm moments loaded -- there is no cold start to ramp through
+    constant, warm = lr_schedule(args.stage, args.hold_rate, args.warmup_frac, nominal_total, bool(args.init_optimizer))
     log(
         f"  blocks {len(train_ds):,} = {len(train_ds)*seq:,} tokens/epoch | {steps_per_epoch} steps/epoch x {args.epochs} = {total} steps | warmup {warm} | eval sets {list(evals)}"
     )
@@ -974,7 +1025,13 @@ def main() -> int:
             raise SystemExit("--lr-cycles shapes a RESUMED run's rate, in place of --decay-tail")
         cbs.append(LrCycles(args.lr_cycles, args.anneal_shape))
     if args.anneal_shape != "linear" and not (args.decay_tail or args.lr_cycles):
-        raise SystemExit("--anneal-shape shapes --decay-tail's or --lr-cycles' anneals; give one of them")
+        if args.resume or args.stage != 2 or args.hold_rate:
+            raise SystemExit("--anneal-shape shapes --decay-tail's or --lr-cycles' anneals, or a fresh decaying stage-2 run")
+        cbs.append(ShapedDecay(warm, total, args.anneal_shape))
+    if args.hold_rate and args.stage != 2:
+        raise SystemExit("--hold-rate holds a stage-2 run's rate (stages 0 and 1 are constant already)")
+    if args.save_final_checkpoint:
+        cbs.append(SaveAtEnd())
     if args.override_beta2:
         if not args.resume:
             raise SystemExit("--override-beta2 patches a RESUMED run's optimizer state")
