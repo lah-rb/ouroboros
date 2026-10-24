@@ -5434,4 +5434,30 @@ Identification on trained species is near its ceiling (bands 1,658, chained 1,66
 - **Hematite against magnetite is a 12 % signal.** Their O/Fe line ratio differs by exactly (3/2)/(4/3) = 1.125, while the ruled intensity noise is 10–20 % per line. Separating them needs the model to average all four O lines. It is pre-registered as a watch case, not promised.
 - **Keeping today's line selection shows calcite's Ca I 422.67 nm as its strongest line,** though Ca is 95 % ionised and real spectra lead with Ca II 393 / 396. That is the cost of keeping step 1's learned signatures fixed. Selecting lines across stages by Saha intensity is the noted v2.
 
+**Rulings (operator, 2026-10-23).**
+- The intensity noise stays at 10–20 % (option A). Hematite / magnetite is "something to keep in mind during evaluation", a watch case read against its 12 % signal.
+- Today's line selection is kept (calcite's Ca I lead noted and accepted).
+
 **Next:** the tiered composition resolver (RRUFF measured chemistry, else webmineral, else skip).
+
+### 23g. Build step 2: the tiered composition resolver (2026-10-23)
+
+**`composition_resolver.py`** (tests: `tests/test_composition_resolver.py`) writes `~/corpora/rock-olmo-training/composition_table.json`, which rebuilds in 8 s.
+- **ideal:** the formula fixes the proportions. Fixed-formula species always use the ideal formula (ruling).
+- **measured:** the RRUFF `##MEASURED CHEMISTRY` of the species' canonical Raman sample (`facts.raman_facts`' richest-record rule, so the same sample as the spectrum). `^2+^` oxidation states, `[box]` vacancies and trailing notes are dropped.
+- **representative:** webmineral's empirical formula (`<sup>` charges dropped).
+- **skip:** otherwise.
+- **The restriction.** Every resolved composition is restricted to the ideal formula's own elements. A source lacking one of them falls through to the next tier and is never filled in.
+
+**Coverage** (all 1,948 canonical species): ideal 1,708, measured 51, representative 98, skip 91.
+- **42 of the skips are not minerals:** RRUFF's pharmaceuticals, glasses and synthetics. They have no formula and no LIBS block.
+- **The 49 mineral skips:**
+  - 22 lack only an alternative-site element in the analysis (legitimately 0 there, e.g. F of an (F,OH) site);
+  - 9 have no source at all;
+  - 9 lack a fixed-site element;
+  - 7 lack only H, N or C (the microprobe does not see them);
+  - 2 are unparseable (REE pseudo-elements, oxide-% notes).
+- So 149 of the 198 variable-site minerals resolve (75 %).
+- Over the LIBS probe's 1,785 species: ideal 1,601, measured 49, representative 90, skip 44.
+
+Examples: augite (measured, R061086) Ca 0.88 Mg 0.83 Fe 0.13 Si 1.89 O 6, with its Al / Na / Ti / Cr traces dropped. Ankerite Ca 1 Fe 0.60 Mg 0.35 C 2 O 6.
