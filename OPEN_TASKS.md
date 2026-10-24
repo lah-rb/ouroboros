@@ -1262,11 +1262,19 @@ What is left:
 - Never elide equation blocks, caption divs or hyphen-ended lines.
 - The pipe-table conversion should keep colspan/rowspan alignment.
 
-## 26. rock_olmo: the §23b learning-rate arms (operator, 2026-10-18)
+## 26. rock_olmo: open work (updated 2026-10-23)
 
-p23 stage 1 (§23), its readouts and stage 2 (§23c) are done; the local GPUs went back to the scraper on 2026-10-20 01:15.
+The §23b learning-rate arms are done (results in `dev/rock_olmo/PROCEDURE.md` §23b). Open now:
 
-**Open:** the arms of §23b. They are constant 2e-5, 3e-5 and 4e-5 from p22a, 1,000 steps each, at share 0.40 with FIM held.
-- **Tooling owed first:** `pool_order.py --fim-per-step`, `train_full.py --pool-order` and `--stop-at-step`.
-- **The GPUs** have to come off the scraper again: `balancer limit local 0`, then local lanes to 0, then SIGTERM LLMVP.
-- **§23's P4 adds a fourth question.** Single copies plus c7's doubled paper share cut formula recall (0.31 against p22c's 0.52). A pile that restores the encyclopaedic share by weight would separate that confound from the LR and replay ones.
+- **§23g, abundance through Saha–Boltzmann (in progress).** Decisions are ruled in PROCEDURE §23g. Owed, in order:
+  1. The Saha–Boltzmann forward model (partition functions from the `nist_asd_full` levels, the ionisation balance, cross-element intensities), with tests and a check against NIST's LTE calculator.
+  2. The tiered composition resolver for variable-site species: RRUFF `##MEASURED CHEMISTRY` of the canonical sample, else webmineral's empirical formula, else skip, with each row's basis labeled.
+  3. The abundance rows and the probe.
+  4. The pre-registration, then arm B (held rate plus one 1-sqrt anneal) from `p23-c7-xml2-s1`. Arm A (p23f's schedule) runs only if B is suspect.
+- **Follow-up (operator, 2026-10-23): compositions drawn from GEOROC's natural distributions.**
+  - Draw each abundance row's composition across a solid solution's natural range, as T is drawn, instead of one point per species.
+  - Source: `~/corpora/mineral-refs/georoc/Minerals/` (217k clinopyroxene, 272k olivine, 305k feldspar, 78k amphibole analyses, … in oxide wt%).
+  - ~95 % are labeled only by group, so this first needs species assignment by classification rules (e.g. the pyroxene quadrilateral).
+- **The plain formula table drops oxidation states and vacancy boxes** (`(Fe²⁺,Fe³⁺)` → `(Fe,Fe)`, `(Na,□)` → `(Na,)`). Check whether any record shows these forms.
+- **Owed before the final stage-0 / stage-1 run:** PROCEDURE §24 Conclusion, "Owed before the final run".
+- **The 76 ROD cross-name duplicate spectra:** a ruling is owed before the next pile (§23f follow-up).

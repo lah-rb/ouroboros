@@ -5404,4 +5404,7 @@ Identification on trained species is near its ceiling (bands 1,658, chained 1,66
   - **Tiered resolution:** the canonical sample's RRUFF measured chemistry, else webmineral's empirical formula, else skip. Each row is labeled with its basis (`measured` / `representative`).
   - The composition is restricted to the ideal formula's elements and renormalised, so step 1 stays consistent. Trace substitutions join the detection-limit follow-up.
   - GEOROC distributions (a composition drawn per row, across the natural range) are a follow-up; they need species assignment by classification rules.
-- *Ruling owed:* the tiered resolution, and whether fixed-formula species use ideal formulas (proposed) or their RRUFF measured chemistry.
+- **Rulings (operator, 2026-10-23):**
+  - **Tiered resolution: accepted.** The canonical sample's RRUFF measured chemistry, else webmineral's empirical formula, else skip; each row carries its basis.
+  - **Fixed-formula species use their ideal formulas**, not their RRUFF measured chemistry.
+  - **The GEOROC distributions are recorded as a follow-up** (`OPEN_TASKS.md` §26). Per-row compositions would be drawn across each solid solution's natural range, once the analyses are assigned to species.
