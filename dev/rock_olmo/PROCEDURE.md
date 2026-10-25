@@ -5706,3 +5706,8 @@ Examples: augite (measured, R061086) Ca 0.88 Mg 0.83 Fe 0.13 Si 1.89 O 6, with i
   - many more composition rows;
   - the intensities summarised in a more learnable form (each element's summed line intensity, or log ratios).
 - **A side gain:** the varied, masked rows made element identification better still (Saha step 1 novel 0.803 → 0.869) at no forgetting cost.
+
+**Cleanup, 2026-10-25** (operator: "go ahead and clean up the disc"; deferred until after the evaluations).
+- Deleted the four smoke dirs (`p23g/p23h-c7-xml2-s2(-a)-smoke`) and every Trainer checkpoint of the four p23g / p23h runs (`checkpoint-3400/3443`, `checkpoint-1200/1242` and `/1239`).
+- Kept `final`, `final_fp32` and the budget arms' `final_moments.safetensors` (the carried optimizer state). `registry.py check` passes (52 checkpoints).
+- Freed ~410 GB: the rockolmo drive went from 2.1 TB to 1.7 TB used, 1.9 TB free.
