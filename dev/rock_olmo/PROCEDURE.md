@@ -5731,3 +5731,61 @@ Examples: augite (measured, R061086) Ca 0.88 Mg 0.83 Fe 0.13 Si 1.89 O 6, with i
   - Real re-measurements differ from the canonical record in ways the variation model does not produce (re-ranked intensities, shifted or missing bands). Closing the real gap is a variation-model problem (§22k / §22l), not a stage-2 content one.
 - **No shortcut** (bands masked ≤ 0.02). The two-step chain still equals the direct route.
 - **The fallback answer's share** is 0.26 (p23f), 0.15 (p23g) and 0.25 (p23h), against v3l's 0.14.
+
+### 23. Mixtures: a single-phase model on two-mineral samples (operator, 2026-10-25)
+
+**The question (operator).** "Are we currently showing any real data in our XML mineral format during training? … how does p23g perform with mixed mineral sets?"
+
+**What real data the XML rows carry.**
+- **Raman.** One real measurement per species: the canonical fact is the RRUFF `excellent_unoriented` processed spectrum with the most picked peaks (`facts.raman_facts`, richest-record rule), shown as its strongest four bands. Every other band value in the XML rows is a synthetic draw around that one record. In p23g's budget arm (222,112 rows), lab draws show exactly the canonical four 32 % of the time; the anneal adds 12 clean rows per species plus three variation tiers.
+- **LIBS.** Computed, never measured: per-element Boltzmann predictions and the §23g Saha form, from NIST ASD.
+- **Composition.** The ideal formula for 1,364 species, RRUFF microprobe for 42, webmineral empirical for 74.
+- **The held-out real re-measurements (§22h's 764) are held out of the XML rows only.** Every one of them is named by sample id in stage-1 reference prose, with its position-sorted peak list in four frames. That prose exposure does not reach the schema: prose scored 0.00 on every spectral pair (§22), and real bands → name sits at 0.23.
+- **No mixture anywhere.** RRUFF and ROD reference samples are single-phase, and the schema has one `<mineral>`: one band list, one line list, one composition.
+
+**The instrument.** `probe_mixtures.py`, in the p23 lineage's own renderings: PSM, digits, resolution 1, and the exact Saha draw (10,000 K, n_e 1e17, no noise).
+- **Pairs.** 28 common natural assemblages (both members in the trained pool) plus 150 seeded random pairs of trained species.
+- **Raman.**
+  - Each canonical spectrum (`spectra_full.json`) is scaled to its strongest band = 100. This assumes equal brightness, since the data carry no Raman cross-sections.
+  - Each spectrum is weighted by its share. Bands of the two components within ±2 cm-1 merge, summed.
+  - The mixture's strongest four are shown intensity-ranked. Shares of A: 1 / 0.9 / 0.75 / 0.5 / 0.25 / 0.1 / 0.
+  - Readouts: bands → name, scored against the peak matcher, plus log P(name + EOS) over A, B and the matcher's next 30 species.
+- **LIBS.** Abundance species only. Atomic % is mixed by share (0.75 / 0.5 / 0.25), with lines over the union of elements. Readouts:
+  - lines → elements;
+  - lines + elements → composition;
+  - bands + composition → name.
+- **Run and report.** 2,542 prompts per model. Report: `bench/mixtures/report.md`.
+
+| bands → name, by the minor component's share | pure | 0.10 | 0.25 | 0.50 |
+|---|---|---|---|---|
+| p23g names the major / the minor | 0.994 / 0 | 0.916 / 0 | 0.652 / 0.006 | 0.079 / 0.073 |
+| matcher major / minor | 0.974 / 0 | 0.881 / 0.010 | 0.672 / 0.058 | 0.255 / 0.277 |
+| p23g: minor is the runner-up in the 32-name panel | — | 0.014 | 0.006 | 0.006 |
+| p23f / p23h name a component | 0.994 / 0.994 | 0.913 / 0.933 | 0.657 / 0.654 | 0.090 / 0.124 |
+
+| LIBS on the mixture's plasma (all shares) | p23f | p23g | p23h |
+|---|---|---|---|
+| lines → elements: exact union / collapsed to one component's set (pairs whose sets differ) | 0.30 / 0.11 | 0.60 / 0.14 | 0.61 / 0.13 |
+| per-element recall / precision | 0.86 / 0.84 | 0.92 / 0.97 | 0.95 / 0.98 |
+| lines + elements → composition: MAE at% (single-phase novel sets: 5.47 for p23g) | 16.4 (untrained) | 8.2–8.7 | 5.6–6.1 |
+| composition against the share (slope; identical answers at 0.75 and 0.25) | 0.00; 0.70 | −0.01; 0.44 | 0.02; 0.13 |
+| bands + composition → name, 50 / 50: a component | 0.10 | 0.24 | 0.27 |
+
+**Reading.**
+- **A dominant phase is identified as well as a pure one.** At 10 % minor share p23g names the major 0.916, above the matcher's 0.881.
+- **At 50 / 50 the single-phase answer fails.** p23g names a component 0.15, against the matcher's 0.53. It names a third species 85 % of the time (Quartz + Calcite → Meionite; Calcite + Dolomite → Benstonite; Quartz + Microcline → Leucite).
+  - Those answers are not chemical compromises: 6 % have their elements inside A ∪ B, against 2–3 % for a random species.
+  - Of the 28 assemblages at 50 / 50, p23g names a component in 7 (p23f 5, p23h 5).
+- **The `<top>` band is the anchor.**
+  - A component that does not own the strongest band is almost never named: 0.000–0.018. The matcher names it 0.735 when it shows the other three bands.
+  - When the top-band owner shows 3 of 4 bands, p23g names it 0.50–0.53, against the matcher's 0.71.
+  - This is the same partial-match deficit as the real-data check: real spectra keeping the canonical set score 0.61–0.69 against the matcher's 1.00. Both say the model's key is the whole intensity-ranked four, led by `<top>`, not a set of bands any of which can match.
+- **The model holds no second phase.** The minor component is the runner-up in the likelihood panel ≤ 1.4 % of the time. Its median rank is 20–22 of 32 at 10–25 % share, worse than the matcher's hard negatives.
+- **LIBS element reading is nearly additive.** Per-element recall is 0.92–0.95 and precision 0.97–0.98. The exact union scores 0.60 (single-phase novel sets: 0.80), and 14 % collapse to one component's set. Line reading is per element, so it composes.
+- **Composition ignores the mixing ratio,** the §23g / §23h null in a new form: a slope of −0.01 / 0.02. p23g gives the same answer at 75 / 25 and 25 / 75 in 44 % of pairs. p23h's lower MAE (5.6–6.1 against 8.2–8.7) does not come from reading the share; its slope is 0.02.
+
+**What a mixture-capable format would need.** This is a proposal; nothing is ruled.
+1. **A sample container.** A `<sample>` holding the observed blocks (bands, lines), with the answer as N `<phase species=… fraction=…>` children, major first.
+2. **More bands, position-sorted, with intensities.** Four intensity-ranked bands cannot hold two phases. The §22k sorted K = 6–8 rendering, with relative intensities, lets any subset match without a `<top>` anchor.
+3. **Synthetic mixtures from the canonical spectra, as this probe builds them.** Brightness should be drawn log-uniform per phase, not equal, since cross-sections are unknown. The LIBS lines come from the mixed composition through libs_saha, which is physically additive apart from matrix effects.
+4. **Real multi-phase samples for evaluation.** RRUFF / ROD have none. PTAL's natural Mars-analogue rocks (Raman + LIBS, permission pending) are the obvious source. Rock-level spectra from the corpus papers are a second one.
