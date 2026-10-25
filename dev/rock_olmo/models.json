@@ -652,6 +652,24 @@
       "fp32": "~/models/rock-olmo/p25a-c6-xml16-s0a/final_fp32",
       "tokens": 60555264,
       "steps": 1848
+    },
+    {
+      "name": "p23g-c7-xml2-s2",
+      "date": "2026-10-24",
+      "parent": "p23-c7-xml2-s1",
+      "path": "~/models/rock-olmo/p23g-c7-xml2-s2/final",
+      "run_dir": "~/models/rock-olmo/p23g-c7-xml2-s2",
+      "result": "§23g arm B budget arm: p23f's recipe + Saha abundance rows, rate HELD at 2e-5 (3,443 steps, 112.8 M tokens); val-replay drifted 2.191 -> 2.297; last-step checkpoint-3443 + final_moments.safetensors carried into the anneal",
+      "fp32": "~/models/rock-olmo/p23g-c7-xml2-s2/final_fp32"
+    },
+    {
+      "name": "p23g-c7-xml2-s2a",
+      "date": "2026-10-24",
+      "parent": "p23g-c7-xml2-s2",
+      "path": "~/models/rock-olmo/p23g-c7-xml2-s2a/final",
+      "run_dir": "~/models/rock-olmo/p23g-c7-xml2-s2a",
+      "result": "§23g arm B anneal (one 1-sqrt anneal 2e-5 -> 0, optimizer carried): composition trained MAE 2.75 at% / novel sets 5.47 (G1 partly, G2 missed); Saha step 1 trained 1.000 / novel 0.803 (p23f 0.807 / 0.459); bands -> name 1,661; chained composition 1,479/1,480; T-60 60 / 54 / 59 (p23f 59 / 51 / 58); val-replay 2.327 (p23f 2.255); A rule not triggered",
+      "fp32": "~/models/rock-olmo/p23g-c7-xml2-s2a/final_fp32"
     }
   ],
   "groups": [

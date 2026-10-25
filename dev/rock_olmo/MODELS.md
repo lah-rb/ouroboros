@@ -87,6 +87,8 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 | `p25a-c6-xml14-s0a` |  | `p24c-c6-xml6-s0` | 2026-10-23 | 60.6M | §25a arm B: p24c-1500 + 348 steps linear to 0 at beta2 0.999 (override on resume): val fim 2.231 / plain 2.222 / paper 1.688 / replay 2.159 (-0.001, the run-to-run floor); PSM cs 0.276 (ref +1 item, McNemar p 1.0); GENERAL 65.4, MMLU 39.3, wikitext 12.46 -- beta2 in the anneal does nothing measurable |
 | `p25a-c6-xml15-s0a` |  | `p24c-c6-xml6-s0` | 2026-10-23 | 60.6M | §25a arm C: p24c-1500 + 348 steps 1-SQRT to 0 at beta2 0.95: val fim 2.231 / plain 2.221 / paper 1.686 / replay 2.158 (-0.002 on all four); PSM cs 0.284 (+2 items, p 0.5); GENERAL 65.3, MMLU 40.2 (+0.70 paired, CI +0.04..+1.36), wikitext 12.45 |
 | `p25a-c6-xml16-s0a` |  | `p24c-c6-xml6-s0` | 2026-10-23 | 60.6M | §25a arm D: p24c-1500 + 348 steps 1-SQRT to 0 at beta2 0.999: val fim 2.230 / plain 2.221 / paper 1.685 / replay 2.157 (best cell, -0.002..-0.003); PSM cs 0.284 (+2 items, p 0.5); GENERAL 65.3, MMLU 40.0 (+0.48, CI -0.18..+1.10), wikitext 12.43 |
+| `p23g-c7-xml2-s2` |  | `p23-c7-xml2-s1` | 2026-10-24 |  | §23g arm B budget arm: p23f's recipe + Saha abundance rows, rate HELD at 2e-5 (3,443 steps, 112.8 M tokens); val-replay drifted 2.191 -> 2.297; last-step checkpoint-3443 + final_moments.safetensors carried into the anneal |
+| `p23g-c7-xml2-s2a` |  | `p23g-c7-xml2-s2` | 2026-10-24 |  | §23g arm B anneal (one 1-sqrt anneal 2e-5 -> 0, optimizer carried): composition trained MAE 2.75 at% / novel sets 5.47 (G1 partly, G2 missed); Saha step 1 trained 1.000 / novel 0.803 (p23f 0.807 / 0.459); bands -> name 1,661; chained composition 1,479/1,480; T-60 60 / 54 / 59 (p23f 59 / 51 / 58); val-replay 2.327 (p23f 2.255); A rule not triggered |
 
 ## Lineage
 
@@ -119,6 +121,8 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
           - `p23e-c7-xml2-s2a`
         - `p23f-c7-xml2-s2`
           - `p23f-c7-xml2-s2a`
+        - `p23g-c7-xml2-s2`
+          - `p23g-c7-xml2-s2a`
       - `p23-c7-xml2-s1-e164`
       - `p23b-c7-xml3-s1`
       - `p23b-c7-xml4-s1`

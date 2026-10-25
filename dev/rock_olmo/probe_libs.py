@@ -404,17 +404,20 @@ def report(paths: list[str], records_path: str = RECORDS) -> str:
         L += ["", "### composition routes (§23g; cue species with an abundance composition)", "",
               "| model | n | bands | bands + true elements | chained (elements) | bands + true composition | chained (composition) | chained composition vs bands: rescued / hurt |",
               "|---|---|---|---|---|---|---|---|"]
+        abs_by = {}
         for m in comp_models:
             hit = collections.defaultdict(dict)
             for r in rows:
                 if r["model"] == m and r.get("step") == "route":
                     hit[r["species"]][r["route"]] = r["status"] == "HIT"
-            ab = {sp: v for sp, v in hit.items() if "bands+composition" in v}
+            ab = abs_by[m] = {sp: v for sp, v in hit.items() if "bands+composition" in v}
             c = lambda route: sum(v.get(route, False) for v in ab.values())  # noqa: E731
             res = sum(1 for v in ab.values() if v.get("chained+composition") and not v.get("bands"))
             hurt = sum(1 for v in ab.values() if v.get("bands") and not v.get("chained+composition"))
             L.append(f"| {m} | {len(ab)} | {c('bands')} | {c('bands+elements')} | {c('chained')} | {c('bands+composition')} | "
                      f"{c('chained+composition')} | {res} / {hurt} |")
+        for m in comp_models:  # every model's routes row first, then each model's twin table (they interleaved before)
+            ab = abs_by[m]
             L += ["", f"twin test ({m}): HITs by the gap to the nearest same-element-set species; lab grid (1 cm-1) | coarse grid ({COARSE_GRID} cm-1)", "",
                   "| gap (at%) | n | bands | chained (elements) | chained (composition) | bands @10 | chained (elements) @10 | chained (composition) @10 |",
                   "|---|---|---|---|---|---|---|---|"]

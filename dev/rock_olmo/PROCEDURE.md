@@ -5535,3 +5535,69 @@ Examples: augite (measured, R061086) Ca 0.88 Mg 0.83 Fe 0.13 Si 1.89 O 6, with i
 - Then arm A runs: the same corpora on p23f's schedule (budget 2e-5 linear, anneal re-warmed to 1e-5 linear). It separates the schedule from the content.
 
 **ETA:** ~13.5 h (smoke ~15 min, budget ~9 h, anneal ~3.3 h, readouts ~40 min).
+
+### 23g. Result, arm B: composition is learned and partly generalises; the chain and the T-60 gain; forgetting costs +0.07 (run 2026-10-24 08:37 – 22:05)
+
+**Runs.**
+- **Budget arm `p23g-c7-xml2-s2`:** 3,443 steps, 112.8 M tokens, 11.78 M tok/h. The rate was held at 2e-5 to the last step.
+- **Anneal `p23g-c7-xml2-s2a`:** 1,242 steps, 40.7 M tokens. It loaded the budget arm's moments (Adam step 3,443) with warmup 0 and decayed 1-sqrt to 0.
+- The smoke of the whole B chain passed first. No fault. Readouts are in `bench/libs/` (`p23g.jsonl`, `report_23g.md`, `t60_p23g*.jsonl`) and `bench/notation/valcheck/p23g-c7-xml2-s2a/`.
+
+**Composition** (lines + elements → composition; p23f, never trained, scored MAE 20–25 at% and order 0.000):
+
+| group | draw | n | element set | MAE (at%) | within ±2 at% | major-element order |
+|---|---|---|---|---|---|---|
+| trained | exact | 300 | 1.000 | 2.75 | 0.622 | 0.853 |
+| trained | drawn | 300 | 0.993 | 2.84 | 0.623 | 0.857 |
+| val | exact | 16 | 1.000 | 5.69 | 0.250 | 0.562 |
+| untouched | exact | 82 | 1.000 | 5.81 | 0.305 | 0.561 |
+| untouched, novel element set | exact | 61 | 1.000 | 5.47 | 0.303 | 0.557 |
+
+**Step 1 and the routes.**
+
+| readout | p23f | **p23g** |
+|---|---|---|
+| Saha-form step 1, trained / untouched-novel (exact) | 0.807 / 0.459 | **1.000 / 0.803** |
+| per-element step 1, untouched-novel (exact / drawn) | 0.701 / 0.688 | 0.727 / 0.766 |
+| bands → name, cue set | 1,658 | 1,661 |
+| bands + lines one-shot, net against bands | 5 / 16 (−11) | **3 / 3 (0)** |
+| chained elements (per-element form), net | 8 / 5 (+3) | 5 / 12 (−7) |
+| on the 1,480: bands / bands + true composition / chained composition | 1,473 / 1,461 / 1,455 | 1,476 / **1,480** / **1,479** (4 / 1) |
+| coarse grid, gap ≥ 2 at% bins (525): bands / chained elements / chained composition | 505 / 514 / 499 | 520 / 522 / 523 |
+
+**T-60** (stored generations rescored with §23d's judges: composition against each model's own record; name → bands by `build_probes.judge`, with the demo's strict judge in brackets; the rescoring reproduces p23f's published values exactly):
+
+| T-60 | p23f s2a | **p23g s2a** |
+|---|---|---|
+| bands → name | 59 | **60** |
+| name → formula, composition (exact) | 51 (52) | **54 (54)** |
+| name → bands | 58 (54) | **59 (59)** |
+
+**Forgetting.**
+- val-replay 2.327 against p23f's 2.255 (+0.072). The held budget arm drifted to 2.297, and the anneal corpus added the rest, as p23f's own anneal did (+0.026).
+- valcheck: reference 0.569 against 0.540; respelled 0.543 against 0.518; xml_fim new 0.711 against 0.696.
+
+**Predictions.**
+- **G1: partly met.**
+  - Element set 1.000 (MET); drawn MAE 2.84 ≤ 3.0 (MET); drawn order 0.857 ≥ 0.85 (MET).
+  - Exact-draw MAE 2.75 against ≤ 1.5, within ±2 0.622 against ≥ 0.85 and order 0.853 against ≥ 0.90 (all MISSED).
+- **G2: MISSED.** Novel sets: MAE 5.47 against ≤ 4.0, within ±2 0.303 against ≥ 0.60, order 0.557 against ≥ 0.75; val alike. Composition generalises in direction (p23f ~20 at%), not to the pre-registered precision.
+- **G3: MET and exceeded.** The Saha-form step 1 is trained 1.000 and novel 0.803. That beats p23f's best-ever 0.701 in its own form. Even the per-element form, now off-distribution for most species, rose to 0.727 / 0.766.
+- **G4: MET.** Chained composition 1,479 against bands 1,476 (4 / 1). Bands + true composition is 1,480 of 1,480.
+- **G5: MET, without headroom.** 523 ≥ 522. p23g's coarse-grid bands alone are already 520 of 525, so the coarse test saturates too.
+- **G6: MET.** Bands → name 1,661 (within ± 10). Every T-60 pair is above p23f.
+- **Watch: all six HIT on every route.**
+  - Calcite / aragonite and pyrite / marcasite get their exact, identical compositions.
+  - Hematite and magnetite both get magnetite's O 57.1 Fe 42.9 from the chain. Their 12 % signal is not resolved, as foreseen, and the bands still name both.
+- **The A rule: NOT triggered** (bands → name 1,661 ≥ 1,648; no T-60 pair below p23f − 2; Saha step 1 1.000 ≥ 0.90). Arm B stands, and arm A is not run.
+
+**Reading.**
+- **Composition is learned, coarsely.**
+  - Every element set is right, as is 85 % of the major-element order on trained species, with errors of ~3 at%.
+  - On unseen element sets, errors are ~5.5 at% and the major order is ~56 %.
+  - The drawn spectra (10–20 % noise, drawn T and n_e) score the same as the exact ones. So the model does not lean on fine intensity ratios: noise at the 12 % level costs it nothing. That is also why hematite / magnetite stay merged.
+  - Whether the answer is read from the lines at all, or largely from the element set, is the open question. A same-element-set line-swap test would separate the two.
+- **The Saha form made element identification better everywhere.** Cross-element intensities are a richer signal than per-element normalisation.
+- **The one-shot route stopped costing:** 0 net, against every earlier model's −11 to −18.
+- **The T-60 gains** (+1 / +3 / +1) are within the run-to-run noise §23d measured for single pairs, so their direction is the reading.
+- **The cost is forgetting:** +0.07 val-replay and +0.03 on reference prose. The held rate's drift (§24) plus the anneal corpus; the single 1-sqrt anneal did not take it back. The operator accepted val-replay as a trade before the run.

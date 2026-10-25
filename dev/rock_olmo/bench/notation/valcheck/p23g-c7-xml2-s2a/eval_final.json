@@ -1,0 +1,27 @@
+{
+ "init": "/home/lah-rb/models/rock-olmo/p23g-c7-xml2-s2a/final",
+ "corpus": "/home/lah-rb/corpora/rock-olmo-training/v7/valcheck_23d",
+ "eval": {
+  "reference": {
+   "loss": 0.5687,
+   "ppl": 1.77,
+   "tokens": 242752
+  },
+  "reference_respelled": {
+   "loss": 0.5432,
+   "ppl": 1.72,
+   "tokens": 120857
+  },
+  "xml_fim_new": {
+   "loss": 0.7107,
+   "ppl": 2.04,
+   "tokens": 26610
+  },
+  "xml_fim_old": {
+   "loss": 0.7676,
+   "ppl": 2.15,
+   "tokens": 26934
+  }
+ },
+ "git": "434135b1"
+}

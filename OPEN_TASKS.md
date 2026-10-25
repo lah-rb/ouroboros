@@ -1271,7 +1271,7 @@ The §23b learning-rate arms are done (results in `dev/rock_olmo/PROCEDURE.md` �
   2. ~~The tiered composition resolver~~ DONE: `composition_resolver.py` → `composition_table.json`; 149 of 198 variable-site minerals resolve.
   3. ~~The abundance rows and the probe~~ DONE (d9879ab4, 5049b3ae); arm B tooling 857de77a.
   4. The pre-registration, then arm B (held rate plus one 1-sqrt anneal) from `p23-c7-xml2-s1`. Arm A (p23f's schedule) runs only if B is suspect.
-     - **Running** (launched 2026-10-24 08:37, pipeline `~/tmp/stage2_p23g_pipeline.sh`). Pre-registered in PROCEDURE §23g.
+     - **DONE 2026-10-24 22:05** (PROCEDURE §23g result): composition learned coarsely (trained 2.75 at%, novel sets 5.47); Saha step 1 1.000 / 0.803; T-60 above p23f on every pair; val-replay +0.07. The A rule was not triggered. Owed: the same-element-set line-swap test (does the composition come from the lines?).
      - **Cleanup after the evaluations** (operator, 2026-10-24: "save it for clean up after evaluations"): delete the smoke dirs `p23g-c7-xml2-s2-smoke` and `p23g-c7-xml2-s2a-smoke` (~117 GB), and prune the p23g runs' rotating checkpoints' optimizer states (~90 GB). The finals and the moments file stay.
 - **Follow-up (operator, 2026-10-23): compositions drawn from GEOROC's natural distributions.**
   - Draw each abundance row's composition across a solid solution's natural range, as T is drawn, instead of one point per species.
