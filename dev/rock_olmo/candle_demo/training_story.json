@@ -126,7 +126,7 @@
   {
    "key": "s0",
    "name": "Stage 0 · fill-in-the-middle primer",
-   "model": "p22a-c6-xml1-s0a",
+   "model": "p22a-c6-xml1-r1-s0a",
    "init": "OLMo 2 1B base (OLMo-2-0425-1B)",
    "data": "285 M tokens of general science and encyclopaedic prose, 90 % rearranged around a blank",
    "schedule": "1,500 steps at lr 3e-5 (≈ 49 M tokens, stopped by its pre-registered rule), then a 348-step anneal to 0",
@@ -143,7 +143,7 @@
   {
    "key": "s1",
    "name": "Stage 1 · the domain pile",
-   "model": "p23-c7-xml2-s1",
+   "model": "p23-c7-xml1-r2-s1",
    "init": "stage 0",
    "data": "188.7 M tokens per epoch, every document once per epoch, two epochs; plus 423 M tokens of fresh general replay",
    "schedule": "9,346 steps · 612 M tokens · lr 4e-5, halved to 2e-5 at step 1,100 · replay 30 → 50 → 40 % under a forecast guard · 2 × RTX 3090, 33 h",
@@ -190,7 +190,7 @@
   {
    "key": "s2",
    "name": "Stage 2 · records with one blank",
-   "model": "p23c-c7-xml2-s2a",
+   "model": "p23c-c7-xml1-r2-s2a",
    "init": "stage 1",
    "data": "One XML record per mineral (1,685 species); each training example blanks one field",
    "schedule": "Budget arm: 1,260 steps, 41.3 M tokens, lr 2e-5 → 0. Anneal: 617 steps, 20.2 M tokens, lr 1e-5 → 0, clean then graded instrument noise",

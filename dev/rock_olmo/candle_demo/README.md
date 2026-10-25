@@ -21,7 +21,7 @@ Open **`spectra-demo.html`** in Chrome, Edge or Firefox, on Windows, macOS or Li
 
 Live mode runs the models on the spot through the candle server. You need this folder (without `target*/`) and one quantized `.gguf` per model:
 
-- `~/models/spectra-demo/olmo2-1b-v3l-q8_0.gguf` (1.6 GB; registry name `olmo2-1b-p22l-c6-xml1-s2-q8_0.gguf`, a symlink)
+- `~/models/spectra-demo/olmo2-1b-v3l-q8_0.gguf` (1.6 GB; registry name `olmo2-1b-p22l-c6-xml1-r1-s2-q8_0.gguf`, a symlink)
 - `~/models/spectra-demo/olmo2-1b-base-q8_0.gguf` (1.6 GB)
 
 Each `.gguf` carries its own config and tokenizer. **Use the same `--model` keys as the responses file.** The page runs live only the models that both the server and the responses file know. The inlined responses use `v3l` and `base`.
@@ -120,7 +120,7 @@ cd dev/rock_olmo
 #    --model is KEY=LABEL=PATH; PATH is a checkpoint dir or a registry name. The order is the display order.
 ./.venv/bin/python candle_demo/precompute.py \
     --model "base=OLMo 2 1B base=base" \
-    --model "p23s1=p23 stage 1=p23-c7-xml2-s1-e164" \
+    --model "p23s1=p23 stage 1=p23-c7-xml1-r2-s1-e164" \
     --model "p23s2=p23 stage 2=<stage-2 checkpoint dir or registry name>" \
     --featured p23s2
 #    -> candle_demo/responses.jsonl (canned) + responses.validation.jsonl (the generations behind the rates)
@@ -149,7 +149,7 @@ cd dev/rock_olmo
 ./.venv/bin/python candle_demo/build_probes.py            # probes.json + validation.json, bf16 references (GPU)
 ./.venv/bin/python candle_demo/build_cue_probes.py        # cue_probes.json: 1666 trained species x 2 cues (no GPU)
 cd candle_demo
-./target/release/spectra-demo quantize --src ~/models/rock-olmo/p22l-c6-xml1-s2 \
+./target/release/spectra-demo quantize --src ~/models/rock-olmo/p22l-c6-xml1-r1-s2 \
     --out ~/models/spectra-demo/olmo2-1b-v3l-q8_0.gguf --dtype q8_0
 ./target/release/spectra-demo check-tokens --model ~/models/spectra-demo/olmo2-1b-v3l-q8_0.gguf --probes probes.json
 ./target/release/spectra-demo run --model ~/models/spectra-demo/olmo2-1b-v3l-q8_0.gguf \
@@ -178,7 +178,7 @@ cd .. && ./.venv/bin/python candle_demo/check_quant.py --probes candle_demo/vali
 
 ## Model names
 
-`v3l` is the registry checkpoint `p22l-c6-xml1-s2` (`dev/rock_olmo/MODELS.md`): §22l, corpus c6, the first XML-recipe attempt, stage 2. The inlined responses and the existing GGUF files use `v3l` as the key. The GGUF files exist under both names; the registry names are symlinks to the originals.
+`v3l` is the registry checkpoint `p22l-c6-xml1-r1-s2` (`dev/rock_olmo/MODELS.md`): §22l, corpus c6, XML system 1 (the single-mineral record), run 1, stage 2. The inlined responses and the existing GGUF files use `v3l` as the key. The GGUF files exist under both names; the registry names are symlinks to the originals.
 
 ## Speed (per probe, v3l)
 

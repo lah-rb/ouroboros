@@ -12,16 +12,16 @@ starts where that one ends — with packed, grounded artifacts on disk.
 
 **Names (2026-10-14).** Every checkpoint has one registry name,
 `p<section>-c<corpus>-<family><attempt>[-s<stage>]`. For example,
-`p22l-c6-xml1-s2` is the §22l model on corpus c6, from the first attempt
+`p22l-c6-xml1-r1-s2` is the §22l model on corpus c6, from the first attempt
 at the XML recipe, stage 2.
 - The table, old-name aliases and lineage are in `MODELS.md`, rendered
   from `models.json` by `registry.py`.
 - Each name is a symlink under `~/models/rock-olmo/`, and corpora have
   `c<N>` links beside their `v<N>` directories.
 - The sections below keep the names they were written with:
-  - "v4" / "stage1" / "stage2" = the §19 `p19-c4-cpt1-*` checkpoints
+  - "v4" / "stage1" / "stage2" = the §19 `p19-c4-cpt1-r1-*` checkpoints
     (called "v2" in §22);
-  - "v3_stage*" / "v3b" / "v3l" = the §22 `p22*-c6-xml1-*` checkpoints.
+  - "v3_stage*" / "v3b" / "v3l" = the §22 `p22*-c6-xml1-r1-*` checkpoints.
 - **A new run is named and registered BEFORE launch**
   (`registry.py add --name … --parent …`) and trains into
   `~/models/rock-olmo/<name>`.
@@ -3665,7 +3665,7 @@ Recall frame: formula 0.835, bands 0.610.
 
 **Question.** From the FIM-primed base, does a stage-1 pile with ONE copy of every document per epoch and
 a replay share raised live by a feed-forward guard learn the domain as well as v3's stage 1
-(`p22c-c6-xml1-s1`: copies ≤ 2, a fixed 15 % replay) while paying less general-text cost, and does a third
+(`p22c-c6-xml1-r1-s1`: copies ≤ 2, a fixed 15 % replay) while paying less general-text cost, and does a third
 of the replay in FIM form keep the infill format fresh?
 
 **Operator direction (2026-10-17).**
@@ -3680,7 +3680,7 @@ of the replay in FIM form keep the infill format fresh?
 
 | Item | Value |
 |---|---|
-| init | `p22a-c6-xml1-s0a` = `v3_stage0_anneal/final_fp32`. The §22b sentinel A/B FALSIFIED the amplitude hypothesis (B1 ✗: PSM 0.179 against a 0.26 bar), so the unscaled anneal stands, as it did for §22c. |
+| init | `p22a-c6-xml1-r1-s0a` = `v3_stage0_anneal/final_fp32`. The §22b sentinel A/B FALSIFIED the amplitude hypothesis (B1 ✗: PSM 0.179 against a 0.26 bar), so the unscaled anneal stands, as it did for §22c. |
 | corpus | `c7` = `~/corpora/rock-olmo-training/v7`, built with `corpus_stage1.py --root v7 --single-copy` from the databank after the 2026-10-17 drain and the Sonnet repack of the pack_failed papers. The rules are §22c's except that **every source is at one copy**, where binder, HOM, webmineral and mindat prose were ×2. The table-triage overlay is applied, so the build trains on the corrected tables. OCR-loop-held papers are out, unrepaired markers are stripped, and the text is English only. Trial build (22:52): 145,135 docs, ~171 M tokens per epoch, paper markdown 4,223 papers = 85 % (v6: 2,256 papers, 69 M). |
 | replay pool | Fresh dolmino-mix-1124 files that neither the base nor any earlier corpus drew from: pes2o-0023 360 M tokens; wiki-0000 45 M, science-filtered; dclm 0246/0245-0000 45 M, science-filtered (`replay.py --plan`, all train; 450 M). A third is rearranged with the sentinels (`fim_transform.py --record-mode --fim-rate 0.33`, the rearranged copy clipped to 8,000 chars so it packs atomically). The pool is packed apart (`package.py stage1 --replay-pool`, which takes every non-val row of the replay file, fim/* included) and walked in one order: 103,165 blocks = 423 M tokens (12.9 % pad from the atomic FIM rows), more than the 92k replay blocks the 50 % ceiling would draw over both epochs, so it never wraps. |
 | val | The canonical replay set: the 117 `val-replay` documents of v4's replay, the same set as v3's stage 1, so the replay rise compares within the lineage. `val-fim` and `val-plain` are borrowed from v6 stage 0. The per-source val floors are §22c's. |
@@ -3688,11 +3688,11 @@ of the replay in FIM form keep the infill format fresh?
 | replay guard | `--replay-pool --replay-guard act --replay-share 0.30` (twice §22c's share), max 0.50, step 0.10, dwell 3 evals, window 5. Threshold: end-of-run rise ≤ 0.05 nats over step 0 (CMR's eps), plus the known epoch-boundary jump of 0.015. LR cut ×0.5 once the share is at its ceiling; no hard stop. |
 | checkpoints | Every 100 steps (6.6 M tokens, ~23 min at 17.0 M tok/h), keeping 3, plus a hard-linked copy at the domain-epoch boundary; `--save-final-fp32`. `gpu_watch.sh` logs both cards every 5 s. |
 
-**Readouts (pre-registered), against the step-0 values and against `p22c-c6-xml1-s1` on the same instruments.**
+**Readouts (pre-registered), against the step-0 values and against `p22c-c6-xml1-r1-s1` on the same instruments.**
 - P1 replay: the end-of-run `val-replay` rise is ≤ 0.05 nats over step 0. The share schedule the guard took is reported whatever the outcome.
 - P2 FIM: `val-fim` ends within +2 % of its step-0 value, so the format is kept fresh.
-- P3 general cost: on the CPU forgetting bench (`BENCH_FORGETTING.md`), GENERAL loses less than `p22c-c6-xml1-s1`'s −3.7, and wikitext perplexity rises less.
-- P4 domain: `probe_recall` seen formula and bands are within 0.05 of `p22c-c6-xml1-s1` or better, so single copies cost no recall. Per-source val drops are reported. The probe list is the committed v6-ranked `probe_species.json`, the one p22c was read on. The c7 build re-ranks by exposure and withholds nothing; its ranking is kept in `probe_species_c7.json`, unused for P4.
+- P3 general cost: on the CPU forgetting bench (`BENCH_FORGETTING.md`), GENERAL loses less than `p22c-c6-xml1-r1-s1`'s −3.7, and wikitext perplexity rises less.
+- P4 domain: `probe_recall` seen formula and bands are within 0.05 of `p22c-c6-xml1-r1-s1` or better, so single copies cost no recall. Per-source val drops are reported. The probe list is the committed v6-ranked `probe_species.json`, the one p22c was read on. The c7 build re-ranks by exposure and withholds nothing; its ranking is kept in `probe_species_c7.json`, unused for P4.
 - **Decision rule.** P1 and P3 met with P4 met → this pile becomes the stage-1 recipe. P4 missed by more than 0.05 → the single-copy rule costs recall: report it and weigh it against P3. P1 missed with every lever spent → the replay ceiling is too low for this domain share: report the share and the rise.
 
 ### 23a. Mid-run: the guard's three actions, the forecast horizon tightened, and an LR-first proposal (2026-10-18)
@@ -3778,9 +3778,9 @@ The domain sets kept improving at the same time.
 
 | Item | Value |
 |---|---|
-| init | `p22a-c6-xml1-s0a`, the same as p23. |
+| init | `p22a-c6-xml1-r1-s0a`, the same as p23. |
 | corpus | `c7` (`v7/stage1`), unchanged: the same domain walk and the same val sets. |
-| arms | Constant LR after warmup at **2e-5**, **3e-5** and **4e-5**. Registry names `p23b-c7-xml3-s1` (2e-5), `p23b-c7-xml4-s1` (3e-5) and `p23b-c7-xml5-s1` (4e-5), registered at launch. |
+| arms | Constant LR after warmup at **2e-5**, **3e-5** and **4e-5**. Registry names `p23b-c7-xml1-r3-s1` (2e-5), `p23b-c7-xml1-r4-s1` (3e-5) and `p23b-c7-xml1-r5-s1` (4e-5), registered at launch. |
 | held fixed | Replay share **0.40 from step 0**, with FIM held at p23's 1.23 blocks/step (20.5 % of replay) from the first replay block. The guard runs in **observe** mode, so neither the share nor the LR moves inside an arm; it still logs its forecasts. Every arm uses the full-run configuration (`--epochs 2`, so the warmup is the same 418 steps as p23), accum 16, and eval and save every 100 steps. |
 | length | **1,000 steps** per arm, stopped after `checkpoint-1000` (~4.3 h each, ~13 h for three; at 600 steps, ~8 h). |
 | why not reuse p23 | p23's first 1,100 steps were at 4e-5 but the guard moved the share at steps 500 and 800. Its numbers are reported beside the arms but do not stand in for the 4e-5 arm. |
@@ -3860,7 +3860,7 @@ Shuffling the second epoch or re-drawing more science-filtered replay would not 
 
 **Operator ruling (2026-10-19): expected, and accepted.** "The model's duty is shifting from general to science oracle." The drift on non-science wiki and web is the intended trade of the science-biased replay (09-07 ruling, which stands). The proposal above is **not adopted**: no unfiltered replay slice and no new general val set. P2 is read as written, with the fim − plain decomposition beside it.
 
-**Kept mid-run (operator, 2026-10-19 ~12:30): `checkpoint-7700` → `keep-checkpoint-7700`** (hard-linked out of the rotation; registry `p23-c7-xml2-s1-e164`, domain epoch 1.64).
+**Kept mid-run (operator, 2026-10-19 ~12:30): `checkpoint-7700` → `keep-checkpoint-7700`** (hard-linked out of the rotation; registry `p23-c7-xml1-r2-s1-e164`, domain epoch 1.64).
 - **Why:** the domain losses were flattening while replay and fim kept slipping, so the end point may not be the best point.
 - **Candidates:** of the checkpoints on disk (7400-7700), 7700 is best or tied on every domain set: paper 1.292, reference 0.452, webmineral 0.464, hom 1.181, mindat 1.853. It is level on fim (2.294) and plain (2.281), and 0.001 above step 7600 on replay (2.189), which is within eval noise.
 - **What the readouts use:** P1-P4 are read on the final checkpoint as pre-registered, with this one benched beside it.
@@ -3875,13 +3875,13 @@ Shuffling the second epoch or re-drawing more science-filtered replay would not 
 
 | Item | Value |
 |---|---|
-| init | `p23-c7-xml2-s1` final fp32, unless `keep-checkpoint-7700` (`-e164`) beats it on every domain set and the final is worse on replay or fim by more than 0.003. The choice and its reason are recorded at launch. |
+| init | `p23-c7-xml1-r2-s1` final fp32, unless `keep-checkpoint-7700` (`-e164`) beats it on every domain set and the final is worse on replay or fim by more than 0.003. The choice and its reason are recorded at launch. |
 | XML layer | `corpus_xml.py --root v7` → `v7/stage2`. It is identical to v6's (1,685 species trained, 100 untouched, 161,704 FIM rows, holdout sha `f869a580539a0305`): the records come from the reference facts, not the papers. |
-| step 1, budget arm (§22j) | `corpus_xml_resolution.py --digits --jitter-lines --exposures "bands>name=64,bands+lines>name=16,formula>name=8"` → `v7/stage2b`. `package_xml.py --mix 65,20,7,8`: the carried paper and other prose come from **c7 stage 1**, and the replay from **v7's pool file** (science-biased, a third FIM; its val rows give the same `val-replay`). Train `--stage 2`, lr 2e-5 linear to 0 after 20 warmup steps, accum 8, one epoch, eval every 40 steps. Registry `p23c-c7-xml2-s2`. |
-| step 2, anneal (§22l) | `corpus_xml_anneal.py` → `v7/stage2l`, `package_xml.py --mix 70,18,5,7`, init step 1's final fp32. Same schedule at lr 1e-5. Registry `p23c-c7-xml2-s2a`. |
+| step 1, budget arm (§22j) | `corpus_xml_resolution.py --digits --jitter-lines --exposures "bands>name=64,bands+lines>name=16,formula>name=8"` → `v7/stage2b`. `package_xml.py --mix 65,20,7,8`: the carried paper and other prose come from **c7 stage 1**, and the replay from **v7's pool file** (science-biased, a third FIM; its val rows give the same `val-replay`). Train `--stage 2`, lr 2e-5 linear to 0 after 20 warmup steps, accum 8, one epoch, eval every 40 steps. Registry `p23c-c7-xml1-r2-s2`. |
+| step 2, anneal (§22l) | `corpus_xml_anneal.py` → `v7/stage2l`, `package_xml.py --mix 70,18,5,7`, init step 1's final fp32. Same schedule at lr 1e-5. Registry `p23c-c7-xml1-r2-s2a`. |
 | hardware | FSDP on both 3090s, as p23 used (v3's stage 2 ran layer-split). A `--smoke` first. Checkpoints every 100 steps, keeping 2. |
 
-**Readouts, against v3l (`p22l-c6-xml1-s2`) on identical prompts.**
+**Readouts, against v3l (`p22l-c6-xml1-r1-s2`) on identical prompts.**
 - The demo's T-60 set: 60 trained species, exact canonical values, HF bf16 greedy. It covers bands → name, name → formula and name → bands. v3l published 0.89 / 0.79 / 0.921.
 - The forgetting instruments at each step's end: val-replay, val-fim and val-plain against p23's step 0.
 - Later, the CPU forgetting bench.
@@ -3895,7 +3895,7 @@ Shuffling the second epoch or re-drawing more science-filtered replay would not 
 
 ### 23. Result: the guarded single-copy pile held forgetting to +0.65 % (run 2026-10-18 03:09 – 2026-10-19 19:26)
 
-`p23-c7-xml2-s1`: 9,346 steps and 612.5 M tokens at 18.6 M tok/h (FSDP), one resume (the 0.50 → 0.40 switch at step 1700), no GPU fault.
+`p23-c7-xml1-r2-s1`: 9,346 steps and 612.5 M tokens at 18.6 M tok/h (FSDP), one resume (the 0.50 → 0.40 switch at step 1700), no GPU fault.
 
 The guard's path:
 - share 0.30 → 0.40 at step 500, then → 0.50 at 800;
@@ -3936,9 +3936,9 @@ Endpoint `final` / `final_fp32`, plus `keep-checkpoint-7700` (`-e164`) and `epoc
 
 ### 23c. Result: c7's route ties v3l on spectrum → name, trails on forward recall, and forgets half as much (run 2026-10-19 19:30 – 2026-10-20 00:59)
 
-- **Init:** `p23-c7-xml2-s1` final, by the init rule.
-- **Budget arm** `p23c-c7-xml2-s2`: 1,260 steps, 41.3 M tokens.
-- **Anneal** `p23c-c7-xml2-s2a`: 617 steps, 20.2 M tokens.
+- **Init:** `p23-c7-xml1-r2-s1` final, by the init rule.
+- **Budget arm** `p23c-c7-xml1-r2-s2`: 1,260 steps, 41.3 M tokens.
+- **Anneal** `p23c-c7-xml1-r2-s2a`: 617 steps, 20.2 M tokens.
 - **Throughput:** 11.0-11.3 M tok/h on FSDP, the eval every 40 steps included.
 - The xml_fim val rose mid budget arm (0.45 → 0.74 at its end), the same pattern as v3's budget arm (0.45 → 0.68). The anneal brought it to 0.643 on its own val rows.
 
@@ -4045,12 +4045,12 @@ Recall does not back the reference-loss gain. On this recipe the second epoch is
 - **c7 stage 1 is NOT rebuilt.** Its reference frames keep the flattened spellings the model learned. The next pile build picks the fixes up with no further change. The borrowed val sets (`val-reference` included) are §23c's files, so the losses compare directly; `val-reference` still holds the old spellings.
 
 **Design (§23c's route, nothing else changed).**
-- Init `p23-c7-xml2-s1` final fp32.
-- Budget arm `v7/stage2nb`, `package_xml.py --mix 65,20,7,8 --stage1 v7/stage1 --replay v7/replay_combined.jsonl`, lr 2e-5 → registry `p23d-c7-xml2-s2`.
-- Anneal `v7/stage2nl`, `--mix 70,18,5,7`, lr 1e-5 → `p23d-c7-xml2-s2a`.
+- Init `p23-c7-xml1-r2-s1` final fp32.
+- Budget arm `v7/stage2nb`, `package_xml.py --mix 65,20,7,8 --stage1 v7/stage1 --replay v7/replay_combined.jsonl`, lr 2e-5 → registry `p23d-c7-xml1-r2-s2`.
+- Anneal `v7/stage2nl`, `--mix 70,18,5,7`, lr 1e-5 → `p23d-c7-xml1-r2-s2a`.
 - FSDP on both 3090s, accum 8, one epoch, eval every 40 steps, a `--smoke` first.
 
-**Readouts against p23c s2a (`p23c-c7-xml2-s2a`), identical prompts.**
+**Readouts against p23c s2a (`p23c-c7-xml1-r2-s2a`), identical prompts.**
 - The demo's T-60 set.
   - name → formula is judged by **composition**: `demo_scoring.composition` reads `Fe3+2O3` and `Fe2O3` alike, so neither model is charged for the other's record spelling.
   - The exact-spelling rate against each model's own record is reported beside it.
@@ -4083,7 +4083,7 @@ Recall does not back the reference-loss gain. On this recipe the second epoch is
 - **The size.** 9,006 rows and 337k tokens, about **1.7 %** of the anneal. No val rows, so val-xml_fim is §23d's.
 - **Never trained, probe only.** `ocr_spaced` (`Fe 2 O 3`), and `flattened` (`Fe3+2O3`, the spelling c7's reference frames still teach).
 
-**Design.** Init `p23d-c7-xml2-s2/final_fp32`, §23d's budget endpoint. §23d's anneal schedule, lr 1e-5, on `v7/stage2nm` → `p23e-c7-xml2-s2a`. **p23e against p23d s2a differs only in the mix.**
+**Design.** Init `p23d-c7-xml1-r2-s2/final_fp32`, §23d's budget endpoint. §23d's anneal schedule, lr 1e-5, on `v7/stage2nm` → `p23e-c7-xml1-r2-s2a`. **p23e against p23d s2a differs only in the mix.**
 
 **Readout: `probe_notation.py`.**
 - **The groups.** The canned ten, 150 mix species and 150 **transfer** species (the other half, never given a notation row), each under the canonical spelling and every family that renders. There are 2,283 probes per model.
@@ -4099,7 +4099,7 @@ Recall does not back the reference-loss gain. On this recipe the second epoch is
 
 ### 23d. Result: the gap-free spellings raise forward recall and fix pyrite; identification unchanged (run 2026-10-20 23:05 – 2026-10-21 04:16)
 
-- **Runs.** Budget arm `p23d-c7-xml2-s2`: 1,251 steps, 41.0 M tokens, 12.05 M tok/h. Anneal `p23d-c7-xml2-s2a`: 614 steps, 20.1 M tokens. No fault.
+- **Runs.** Budget arm `p23d-c7-xml1-r2-s2`: 1,251 steps, 41.0 M tokens, 12.05 M tok/h. Anneal `p23d-c7-xml1-r2-s2a`: 614 steps, 20.1 M tokens. No fault.
 - **Fairness rule.** p23c is scored on its OWN record spelling (the old demo prompts). p23d and p23e are scored on respelled copies of the demo's probe files (`bench/notation/{probes,validation}_respelled.json`).
   - **A scoring artifact.** `precompute.py` judges name → formula against the gold it loads from the old v6 record file, not the probe's. Its printed 24/60 for p23d is that artifact: it marked p23d's exact `ZnFe4(SO4)6(OH)2·20H2O` NEAR and p23c's `ZnFe3+4…` HIT.
   - **The rescoring.** As pre-registered, name → formula is rescored by composition and by exact match against each model's own record. name → bands is rescored with `build_probes.judge`, §23c's published judge. The demo's stricter all-four-bands judge is shown in brackets.
@@ -4130,7 +4130,7 @@ Recall does not back the reference-loss gain. On this recipe the second epoch is
 
 ### 23e. Result: the mix taught the trained strings, not the conventions (run 2026-10-21 04:16 – 06:01)
 
-- **The run.** `p23e-c7-xml2-s2a`: 629 steps, 20.6 M tokens. The anneal is 2.4 % longer than p23d's because the XML share is held at 70 %.
+- **The run.** `p23e-c7-xml1-r2-s2a`: 629 steps, 20.6 M tokens. The anneal is 2.4 % longer than p23d's because the XML share is held at 70 %.
 - **The probe.** `probe_notation.py`: 2,283 probes per model. Full table in `bench/notation/report.md`.
 
 | p23e − p23d (mean over the 8 trained families) | HIT | mean gold log P |
@@ -4224,12 +4224,12 @@ positions jittered ±U(0.02, 0.10) nm as §22i, wavelengths digit by digit):
 - **Unchanged:** bands → name, formula → name, the denoise rows, name → formula, and the full-record fills. The fills now carry the labeled block, and their `libs` blank fills the whole labeled block.
 
 **Design (§23d's route; only the LIBS layer and these rows change).**
-- **Init:** `p23-c7-xml2-s1` final fp32.
+- **Init:** `p23-c7-xml1-r2-s1` final fp32.
 - **Records:** `corpus_xml.py --out v7/stage2f`. The fixed formula spellings of §23d are kept; only the libs fields changed.
 - **Budget arm:** `corpus_xml_resolution.py --digits --jitter-lines --libs-full --exposures "bands>name=64,bands+lines>name=16,formula>name=8,lines>elements=8,bands+elements>name=16"` → `v7/stage2fb`.
   - Packaged with `--mix 65,20,7,8`: **93.1 M tokens**, against p23d's 41.0 M. The measured-form rows run ~370–420 tokens each, the labeled block lengthens every full-record row, and the prose and replay shares scale with it.
-  - lr 2e-5 → `p23f-c7-xml2-s2`.
-- **Anneal:** `corpus_xml_anneal.py --libs-full` (+4 lines → elements, +4 bands + elements → name per species) → `v7/stage2fl`, `--mix 70,18,5,7`: **33.5 M tokens**. lr 1e-5 → `p23f-c7-xml2-s2a`.
+  - lr 2e-5 → `p23f-c7-xml1-r2-s2`.
+- **Anneal:** `corpus_xml_anneal.py --libs-full` (+4 lines → elements, +4 bands + elements → name per species) → `v7/stage2fl`, `--mix 70,18,5,7`: **33.5 M tokens**. lr 1e-5 → `p23f-c7-xml1-r2-s2a`.
 - **Hardware and schedule:** FSDP on both 3090s, a `--smoke` first, ~11 h in all.
 
 **Readouts against p23d s2a.**
@@ -4259,8 +4259,8 @@ positions jittered ±U(0.02, 0.10) nm as §22i, wavelengths digit by digit):
 ### 23f. Result: lines → elements is learned and generalises; the chained route makes LIBS help for the first time (run 2026-10-21 09:38 – 21:10)
 
 - **Runs.**
-  - Budget arm `p23f-c7-xml2-s2`: 2,997 steps, 98.2 M tokens (93.1 M plus pad), 11.77 M tok/h.
-  - Anneal `p23f-c7-xml2-s2a`: 1,072 steps, 35.1 M tokens.
+  - Budget arm `p23f-c7-xml1-r2-s2`: 2,997 steps, 98.2 M tokens (93.1 M plus pad), 11.77 M tok/h.
+  - Anneal `p23f-c7-xml1-r2-s2a`: 1,072 steps, 35.1 M tokens.
   - No fault. Readouts in `bench/libs/` (`report.md`, `p23f.jsonl`, `t60_p23f*.jsonl`).
 
 **Step 1, lines → elements** (measured form; p23d scores 0 on every row, as it never trained the task):
@@ -4369,10 +4369,10 @@ positions jittered ±U(0.02, 0.10) nm as §22i, wavelengths digit by digit):
 - **`train_full.py --pool-order FILE`.** It installs the override into a fresh run dir. A leftover found there is still refused, and a resume reads its own.
 - **`--stop-at-step 1000`.** It stops after that step's eval and save.
 - **Warmup.** `--warmup-frac 0.04537` reproduces p23's 418 warmup steps. At share 0.40 the nominal schedule is 9,216 steps, and the default 5 % would give 460.
-- **The run.** A smoke stopped at step 10 (22:42). Then `p23b-c7-xml3-s1` (2e-5), `-xml4-` (3e-5) and `-xml5-` (4e-5), in that order. Each arm checks that its log shows the override from cursor 0 and the stop at 1,000.
+- **The run.** A smoke stopped at step 10 (22:42). Then `p23b-c7-xml1-r3-s1` (2e-5), `-xml4-` (3e-5) and `-xml5-` (4e-5), in that order. Each arm checks that its log shows the override from cursor 0 and the stop at 1,000.
 - **The first launch of arm 1 died at startup (22:42).**
   - **The cause:** the override install raced the leftover check. Rank 1 read the meta while rank 0 was writing it.
-  - **The fix:** every rank checks, then a barrier, then rank 0 installs, then a barrier. The partial files were moved to `p23b-c7-xml3-s1/_failed_start_20261021_2242/`.
+  - **The fix:** every rank checks, then a barrier, then rank 0 installs, then a barrier. The partial files were moved to `p23b-c7-xml1-r3-s1/_failed_start_20261021_2242/`.
   - **The relaunch:** `~/tmp/stage1_p23b_arms_v2.sh`, at 23:03. Arm 1's log confirms the override from cursor 0, share 0.40, warmup 418 and the observe guard.
   - **ETA:** about 3.5-4 h per arm, so all three by mid-morning on 10-22.
 
@@ -4380,7 +4380,7 @@ positions jittered ±U(0.02, 0.10) nm as §22i, wavelengths digit by digit):
 
 The three arms ran 1,000 steps each (65.5 M tokens, 15.2 M tok/h, ~4 h 19 min each). They share an identical step 0, equal to p23's. Changes from step 0 at step 1,000 (step 500 in brackets):
 
-| set | 2e-5 (`p23b-c7-xml3-s1`) | 3e-5 (`-xml4-`) | 4e-5 (`-xml5-`) |
+| set | 2e-5 (`p23b-c7-xml1-r3-s1`) | 3e-5 (`-xml4-`) | 4e-5 (`-xml5-`) |
 |---|---|---|---|
 | replay | **−0.008** (−0.010) | +0.006 (+0.000) | +0.023 (+0.011) |
 | fim | +0.008 (+0.001) | +0.024 (+0.012) | +0.040 (+0.024) |
@@ -4426,12 +4426,12 @@ The three arms ran 1,000 steps each (65.5 M tokens, 15.2 M tok/h, ~4 h 19 min ea
 |---|---|
 | inits | bases `olmo-s2i3-14000` and `olmo-s2i3-17000`, fp32 from the Hub |
 | data | stage 0's own `plain/*` train rows: Dolmino pes2o / wiki / dclm, never FIM-rearranged, clipped as stage 0 clipped them, replay-excluded. Capped in stage 0's subset proportions (54 / 26 / 20 %) to **2,778 blocks = 347 steps × 32k tokens**, s0a's anneal budget (348). Pack `v6/stage0_plainfinish/packed`. |
-| schedule | `train_full.py --stage 2`: linear to 0 after 20 warmup steps, a fresh AdamW (wd 0.1, betas 0.9 / 0.95), exactly as s0a was run. Start LR **3e-5** from step 14000 → `p24a-c6-fin1-s0a`; **2e-5** from step 17000 → `p24b-c6-fin1-s0a`. Accum 8, one epoch, eval every 40, FSDP. |
+| schedule | `train_full.py --stage 2`: linear to 0 after 20 warmup steps, a fresh AdamW (wd 0.1, betas 0.9 / 0.95), exactly as s0a was run. Start LR **3e-5** from step 14000 → `p24a-c6-fin1-r1-s0a`; **2e-5** from step 17000 → `p24b-c6-fin1-r1-s0a`. Accum 8, one epoch, eval every 40, FSDP. |
 | val | stage 0's own instruments: `val-plain`, `val-fim` and the borrowed `val-paper_markdown`, from `packed_L`. Plus the shared `val-replay`, on which `main` reads 2.1181. |
 
 **The GPU bench (`bench_forgetting_gpu.sh`).**
 - Same tasks, limits and fp32 weights as the CPU bench. lm-eval runs in `~/venvs/lmeval-cuda` (torch 2.14.1+cu130), with every other package identical to the CPU venv (freeze diff empty).
-- Results go to `bench/gpu/` and are paired only against `main` measured on the GPU. `main` and `p22a-c6-xml1-s0a` (the s0 final) are re-benched there.
+- Results go to `bench/gpu/` and are paired only against `main` measured on the GPU. `main` and `p22a-c6-xml1-r1-s0a` (the s0 final) are re-benched there.
 - The CPU and GPU readings of `main` are compared item by item and the agreement is reported.
 
 **Readouts.**
@@ -4465,7 +4465,7 @@ The three arms ran 1,000 steps each (65.5 M tokens, 15.2 M tok/h, ~4 h 19 min ea
 
 ### 24. Result: a short finish costs, it never recovers; raw step 17000 is the strongest base on file (run 2026-10-22 13:21 – 15:44)
 
-- **Runs.** `p24a-c6-fin1-s0a` (step 14000, 3e-5 → 0) and `p24b-c6-fin1-s0a` (step 17000, 2e-5 → 0): 347 steps and 11.4 M tokens each, at 13.0 M tok/h, no fault.
+- **Runs.** `p24a-c6-fin1-r1-s0a` (step 14000, 3e-5 → 0) and `p24b-c6-fin1-r1-s0a` (step 17000, 2e-5 → 0): 347 steps and 11.4 M tokens each, at 13.0 M tok/h, no fault.
 - **The GPU bench reproduces the CPU bench on `main`** to two decimals (GENERAL 66.18, SCIENCE 70.41, MMLU 38.20, LAMBADA 65.13, wikitext 11.537 against 11.536). s0a matches its CPU row too.
 
 | checkpoint | GENERAL | SCIENCE | MMLU | LAMBADA | wikitext ppl | val plain / replay / paper |
@@ -4473,11 +4473,11 @@ The three arms ran 1,000 steps each (65.5 M tokens, 15.2 M tok/h, ~4 h 19 min ea
 | `main` | 66.2 | 70.4 | 38.2 | 65.1 | 11.54 | 2.196 / 2.120 / 1.602 |
 | `olmo-stage1-end` | 66.6 | 66.3 | **25.5** | 66.1 | 12.89 | 2.270 / 2.194 / 1.640 |
 | `olmo-s2i3-14000` | 65.8 | 68.8 | 40.1 | 63.6 | 11.72 | 2.204 / 2.124 / 1.638 |
-| `p24a-c6-fin1-s0a` | 65.4 | 69.5 | 39.1 | 63.5 | 12.06 | 2.207 / 2.141 / 1.660 |
+| `p24a-c6-fin1-r1-s0a` | 65.4 | 69.5 | 39.1 | 63.5 | 12.06 | 2.207 / 2.141 / 1.660 |
 | `olmo-s2i3-17000` | **66.6** | 69.7 | **41.0** | 64.3 | 11.59 | 2.197 / 2.117 / 1.630 |
-| `p24b-c6-fin1-s0a` | 66.1 | 70.3 | 39.6 | 64.4 | 11.81 | 2.194 / 2.126 / 1.644 |
+| `p24b-c6-fin1-r1-s0a` | 66.1 | 70.3 | 39.6 | 64.4 | 11.81 | 2.194 / 2.126 / 1.644 |
 | `olmo-s2i3-23852` | 66.3 | 69.7 | 40.3 | 63.7 | **11.41** | **2.185 / 2.106 / 1.597** |
-| `p22a-c6-xml1-s0a` (s0 final) | 65.1 | 69.8 | 39.3 | 62.4 | 12.69 | 2.238 / 2.178 / 1.685 |
+| `p22a-c6-xml1-r1-s0a` (s0 final) | 65.1 | 69.8 | 39.3 | 62.4 | 12.69 | 2.238 / 2.178 / 1.685 |
 
 - **B1 MET.** The raw mid-anneal checkpoints trail their run's end on wikitext: 11.72 > 11.59 > 11.41.
 - **B2 MISSED, and the opposite happened.** The short finish recovers none of the remaining anneal. It **moves each checkpoint away from its run's end**:
@@ -4567,8 +4567,8 @@ Decoding: greedy (repetition penalty 1.1), then the long-form four sampled (T 0.
 | init | `olmo-s2i3-17000` (HF fp32) + its moments at Adam step 17000 |
 | data | `packed_L` unchanged (Dolmino pes2o / wiki / dclm, fill rate 0.9; `v6/stage0_retry` links it and adds `val-replay`). Under FSDP the block order differs from s0's single-process one; the pack is the same. |
 | schedule | `--stage 0`, constant **2.13757e-5** (the rate in optim.pt's own param groups), warmup 0, accum 8 (32k tokens/step), eval every 250, save every 500 (limit 10, so no rotation), `--stop-at-step 1500` |
-| hot | `p24c-c6-xml6-s0`; endpoint E = 1,500, or the last step the continuation rule allows (≤ 3,000) |
-| decay sibling | `p24c-c6-xml6-s0a`: resumes `checkpoint-E` (hard-linked into its own dir) with `--decay-tail 348 --stop-at-step E+348` |
+| hot | `p24c-c6-xml1-r6-s0`; endpoint E = 1,500, or the last step the continuation rule allows (≤ 3,000) |
+| decay sibling | `p24c-c6-xml1-r6-s0a`: resumes `checkpoint-E` (hard-linked into its own dir) with `--decay-tail 348 --stop-at-step E+348` |
 | readouts | check-ins at every 500 steps and on the decay endpoint; the GPU bench on both endpoints, against s0a, raw 17000 and `main` |
 
 **s0, the bar.**
@@ -4583,7 +4583,7 @@ Decoding: greedy (repetition penalty 1.1), then the long-form four sampled (T 0.
 - **C3, plain drift halved.** val-plain at 1,500 ≤ step 0 + 0.022, half s0's +0.044. No re-warm, a lower rate, warm moments.
 - **C4, FIM loss.** val-fim at 1,500 ≤ 2.250, and fim − plain ≤ 0.02.
 - **C5, sentinel familiarity.** The sentinel lm_head rows move at least as far as s0's (≥ 0.29) at matched steps. The input rows move more than a random walk would (> 0.05 at 1,500), i.e. a consistent direction.
-- **C6, the sanity sibling.** On the GPU bench, `p24c-c6-xml6-s0a` beats s0a on GENERAL (65.1) and wikitext (12.69), and lands within 0.5 ppl and 1 point GENERAL of raw 17000 (11.59, 66.6).
+- **C6, the sanity sibling.** On the GPU bench, `p24c-c6-xml1-r6-s0a` beats s0a on GENERAL (65.1) and wikitext (12.69), and lands within 0.5 ppl and 1 point GENERAL of raw 17000 (11.59, 66.6).
 
 **Levers noted mid-run (2026-10-22, operator discussion), if C3 (plain drift) misses.**
 - **The step-250 eval vs s0's step 400 is a matched-update comparison.** s0's 435-step warmup gives a cumulative LR of 0.0055 by step 400; 250 steps at 2.138e-5 give 0.0053.
@@ -4633,9 +4633,9 @@ The val sets are §24c's own files, linked in (`val-fim`, `val-plain`, `val-pape
 
 | arm | name | corpus | FIM share | FIM blocks by 500 / 1,000 / 1,500 | plain blocks by 1,500 |
 |---|---|---|---|---|---|
-| **R** ramp | `p24d-c6-xml7-s0` | `stage0_rf` | 1/8 → 7/8, one eighth more every 125 steps (7/8 from step 750) | 1,250 / 4,375 / 7,875 | 4,125 |
-| **G** general mix | `p24e-c6-xml8-s0` | `stage0_g` | flat 4/8 | 2,000 / 4,000 / 6,000 | 6,000 (Dolmino mix) |
-| **F** flat 0.5 (control) | `p24f-c6-xml9-s0` | `stage0_rf` | flat 4/8 | 2,000 / 4,000 / 6,000 | 6,000 (pes2o / wiki / dclm) |
+| **R** ramp | `p24d-c6-xml1-r7-s0` | `stage0_rf` | 1/8 → 7/8, one eighth more every 125 steps (7/8 from step 750) | 1,250 / 4,375 / 7,875 | 4,125 |
+| **G** general mix | `p24e-c6-xml1-r8-s0` | `stage0_g` | flat 4/8 | 2,000 / 4,000 / 6,000 | 6,000 (Dolmino mix) |
+| **F** flat 0.5 (control) | `p24f-c6-xml1-r9-s0` | `stage0_rf` | flat 4/8 | 2,000 / 4,000 / 6,000 | 6,000 (pes2o / wiki / dclm) |
 
 - Order: R, G, then F. That is about 3.3 h each with the bench: R ~22:35–01:55, G ~01:55–05:15, F ~05:15–08:35.
 - G − F isolates the plain stream's breadth at a matched fill. F − p24c isolates the fill rate.
@@ -4672,8 +4672,8 @@ The val sets are §24c's own files, linked in (`val-fim`, `val-plain`, `val-pape
 ### 24c. Result: OLMo's own optimizer buys better FIM, not less drift — the drift is the data's (run 2026-10-22 17:46 – 22:30)
 
 **Runs.**
-- **Hot, `p24c-c6-xml6-s0`.** 1,500 steps, 49.2 M tokens, 3.08 h. The moments loaded at Adam step 1,924,360: one optimizer runs through OLMo's stage 1 and stage 2. PSM rose 0.216 → 0.239 (+0.023 < 0.05), so the continuation rule stopped the run at 1,500. `checkpoint-1500` keeps the optimizer for a stage 1 that picks up hot.
-- **Decay sibling, `p24c-c6-xml6-s0a`.** It resumed `checkpoint-1500` and ran 348 steps linear to 0 (the LR reached 5.5e-7 at the last logged step), ending at step 1,848, 60.6 M tokens.
+- **Hot, `p24c-c6-xml1-r6-s0`.** 1,500 steps, 49.2 M tokens, 3.08 h. The moments loaded at Adam step 1,924,360: one optimizer runs through OLMo's stage 1 and stage 2. PSM rose 0.216 → 0.239 (+0.023 < 0.05), so the continuation rule stopped the run at 1,500. `checkpoint-1500` keeps the optimizer for a stage 1 that picks up hot.
+- **Decay sibling, `p24c-c6-xml1-r6-s0a`.** It resumed `checkpoint-1500` and ran 348 steps linear to 0 (the LR reached 5.5e-7 at the last logged step), ending at step 1,848, 60.6 M tokens.
 
 **Check-ins** (CPU fp32, 402 items; s0 = §22a at the same steps).
 
@@ -4692,9 +4692,9 @@ The val sets are §24c's own files, linked in (`val-fim`, `val-plain`, `val-pape
 | | GENERAL | SCIENCE | MMLU | LAMBADA | hellaswag | wikitext ppl |
 |---|---|---|---|---|---|---|
 | raw `olmo-s2i3-17000` | 66.6 | 69.7 | 41.0 | 64.3 | 60.6 | 11.59 |
-| s0a `p22a-c6-xml1-s0a` | 65.1 | 69.8 | 39.3 | 62.4 | 58.8 | 12.69 |
-| hot `p24c-c6-xml6-s0` | 64.7 | 69.0 | 40.1 | 62.9 | 57.8 | 12.66 |
-| sibling `p24c-c6-xml6-s0a` | 65.2 | 69.6 | 39.5 | 63.1 | 58.6 | 12.48 |
+| s0a `p22a-c6-xml1-r1-s0a` | 65.1 | 69.8 | 39.3 | 62.4 | 58.8 | 12.69 |
+| hot `p24c-c6-xml1-r6-s0` | 64.7 | 69.0 | 40.1 | 62.9 | 57.8 | 12.66 |
+| sibling `p24c-c6-xml1-r6-s0a` | 65.2 | 69.6 | 39.5 | 63.1 | 58.6 | 12.48 |
 
 **Predictions.**
 - **C1, better numbers: met.** PSM copy_suffix is 0.239 at 1,500 against s0's 0.179, and 0.269 after the decay: the best stage-0 reading on file. s.e. is about 0.035, so hot against s0 at 1,500 is +1.7 s.e., and the sibling +2.6.
@@ -4722,7 +4722,7 @@ The val sets are §24c's own files, linked in (`val-fim`, `val-plain`, `val-pape
 
 ### 24g. The third slot goes to the learning rate: R drifts as p24c does at a third of the FIM — pre-registration (2026-10-23 00:15)
 
-**Evidence (R, `p24d-c6-xml7-s0`, mid-run).**
+**Evidence (R, `p24d-c6-xml1-r7-s0`, mid-run).**
 
 | step | R plain / replay / paper / fim | p24c plain / replay / paper / fim | FIM blocks R / p24c |
 |---|---|---|---|
@@ -4748,7 +4748,7 @@ Separately, p24c's 348-step decay recovered 0.015 of its plain drift.
 
 | | |
 |---|---|
-| name | `p24g-c6-xml10-s0` |
+| name | `p24g-c6-xml1-r10-s0` |
 | corpus | `stage0_rf` |
 | FIM share | flat 7/8 (p24c's 0.9 as near as eighths allow; FIM exposure maximal) |
 | learning rate | **5.344e-6 = 2.138e-5 / 4** (per-arm override, `~/tmp/p24_arm_overrides/`) |
@@ -4764,7 +4764,7 @@ Separately, p24c's 348-step decay recovered 0.015 of its plain drift.
 
 ### 24d. Result: the ramp changes nothing but how fast FIM arrives — the drift and the bench are p24c's (run 2026-10-22 22:30 – 2026-10-23 01:43)
 
-`p24d-c6-xml7-s0`: 1,500 steps, 49.2 M tokens, 16.0 M tok/h. 7,875 FIM blocks against p24c's ~10,790.
+`p24d-c6-xml1-r7-s0`: 1,500 steps, 49.2 M tokens, 16.0 M tok/h. 7,875 FIM blocks against p24c's ~10,790.
 
 | step | PSM cs / cp / free | SPM cs | val fim | plain | paper | replay | p24c plain / replay at the step |
 |---|---|---|---|---|---|---|---|
@@ -4791,7 +4791,7 @@ Separately, p24c's 348-step decay recovered 0.015 of its plain drift.
 
 ### 24e. Result: Dolmino's own mix does not slow the drift; it reshapes the bench (run 2026-10-23 01:42 – 04:56)
 
-`p24e-c6-xml8-s0`: 1,500 steps, 49.2 M tokens. FIM 4/8; the plain stream is in dolmino-mix-1124's 50 B proportions.
+`p24e-c6-xml1-r8-s0`: 1,500 steps, 49.2 M tokens. FIM 4/8; the plain stream is in dolmino-mix-1124's 50 B proportions.
 
 | step | PSM cs / cp / free | SPM cs | val fim | plain | paper | replay |
 |---|---|---|---|---|---|---|
@@ -4838,7 +4838,7 @@ Every full-rate arm sat at plain 2.217–2.223 there. So the drift is the rate's
 
 | | |
 |---|---|
-| name | `p24h-c6-xml11-s0` |
+| name | `p24h-c6-xml1-r11-s0` |
 | corpus / FIM share | `stage0_rf`, flat 7/8 (as §24g) |
 | learning rate | **2.13757e-5** |
 | batch | **accum 32 (131 k tokens per step), 375 steps**: the same 49.2 M tokens as every arm |
@@ -4855,12 +4855,12 @@ Every full-rate arm sat at plain 2.217–2.223 there. So the drift is the rate's
 
 **Queue.**
 1. §24h runs after §24g.
-2. Then `p24i-c6-xml12-s0`: §24g at **2.138e-5 / 2** (1.069e-5), to place the knee between the two rates.
+2. Then `p24i-c6-xml1-r12-s0`: §24g at **2.138e-5 / 2** (1.069e-5), to place the knee between the two rates.
 3. F (`p24f`) is dropped: R showed the FIM share moves neither the drift nor the bench.
 
 ### 24g. Result: a quarter of the rate removes the drift and keeps FIM — the best stage-0 endpoint on file (run 2026-10-23 04:56 – 08:25)
 
-`p24g-c6-xml10-s0`: FIM 7/8 on `stage0_rf`, **5.344e-6** (2.138e-5 / 4), OLMo's moments, 1,500 steps, 49.2 M tokens.
+`p24g-c6-xml1-r10-s0`: FIM 7/8 on `stage0_rf`, **5.344e-6** (2.138e-5 / 4), OLMo's moments, 1,500 steps, 49.2 M tokens.
 
 | step | PSM cs / cp / free | SPM cs | val fim | plain | paper | replay | sentinel input rows moved (median) | lm_head rows (median) |
 |---|---|---|---|---|---|---|---|---|
@@ -4965,7 +4965,7 @@ Every full-rate arm sat at plain 2.217–2.223 there. So the drift is the rate's
 - Deleted: the six unregistered smokes; `scratch/zero3_smoke`, whose run records were kept in `bench/zero3_smoke_2026-09-28/`; and every intermediate Trainer checkpoint in the p23 / p24 runs.
 - Kept: every `final` / `final_fp32`, plus the hot checkpoints p24c-1500, p24g-1500, p24h-125 and p23-s1 keep-7700.
 - Moved: the older work (`olmo2-1b-spectra-full`, p19–p22) was pruned to its registered weights, moved to the oa-mirrors HDD (`rock_olmo_archive/`, verified file for file) and symlinked back.
-- Addendum (2026-10-23): the §22b sentinel arm (`p22b-c6-xml1-s0`, rescaled sentinel rows, step 500), re-measured on the GPU fp32 instrument, reads PSM 0.179 / 0.284 / 0.030 and SPM 0.522, identical to its CPU record. So the rescale's +0.022 over s0 at step 500 is s0's own endpoint value. The decay on FIM data (s0 → s0a, +0.067) did about three times what the rescale did. Stage 1 then gave back ~0.04 (s0a 0.246 → s1 0.209), and stage 2 held it at 0.20–0.21.
+- Addendum (2026-10-23): the §22b sentinel arm (`p22b-c6-xml1-r1-s0`, rescaled sentinel rows, step 500), re-measured on the GPU fp32 instrument, reads PSM 0.179 / 0.284 / 0.030 and SPM 0.522, identical to its CPU record. So the rescale's +0.022 over s0 at step 500 is s0's own endpoint value. The decay on FIM data (s0 → s0a, +0.067) did about three times what the rescale did. Stage 1 then gave back ~0.04 (s0a 0.246 → s1 0.209), and stage 2 held it at 0.20–0.21.
 
 ### 24k. Heat / quench cycles: re-warm the hot branch, anneal, repeat — pre-registration (2026-10-23 11:05)
 
@@ -4992,14 +4992,14 @@ Every full-rate arm sat at plain 2.217–2.223 there. So the drift is the rate's
 
 | | |
 |---|---|
-| name | `p24k-c6-xml13-s0a`; the anneal ends are `-e021` (1848), `-e027` (2396), `-e034` (2944) and the final (3492) |
+| name | `p24k-c6-xml1-r13-s0a`; the anneal ends are `-e021` (1848), `-e027` (2396), `-e034` (2944) and the final (3492) |
 | resume | p24c `checkpoint-1500` (hard-linked into the run dir): optimizer, scheduler (constant 2.13757e-5) and data position |
 | data | `v6/stage0_retry` (`packed_L`, fill 0.9): p24c's own stream, the next unseen blocks |
 | rate | `348; 50,150,348; 50,150,348; 50,150,348`: anneal 1500 → 1848, then three cycles, re-warmed to 2.138e-5 over 50 steps, held 150, annealed to 0 over 348. 1,992 steps, ~4.1 h |
 | readouts | CPU check-in at every anneal end (PSM / SPM 402 items, val, sentinel movement from 17000); val at every hold end; then on the four anneal ends the GPU bench and the general fill probe (§24j) |
 
 **References.**
-- Sibling (`p24c-c6-xml6-s0a`, one 348-step anneal from 1500): PSM 0.269, SPM 0.493; val fim 2.232 / plain 2.223 / paper 1.688 / replay 2.160; GENERAL 65.2, MMLU 39.5, wikitext 12.48; general fill (bounded) XML psm 0.062 / md spm 0.197.
+- Sibling (`p24c-c6-xml1-r6-s0a`, one 348-step anneal from 1500): PSM 0.269, SPM 0.493; val fim 2.232 / plain 2.223 / paper 1.688 / replay 2.160; GENERAL 65.2, MMLU 39.5, wikitext 12.48; general fill (bounded) XML psm 0.062 / md spm 0.197.
 - Hot (1500): PSM 0.239, plain 2.238, GENERAL 64.7, wikitext 12.66.
 - s.e. of a PSM reading is ~0.035.
 
@@ -5017,7 +5017,7 @@ Every full-rate arm sat at plain 2.217–2.223 there. So the drift is the rate's
 
 ### 24k. Result: the first quench sets the gain; repeated heat / quench cycles add nothing, and wear the bench slightly (run 2026-10-23 10:59 – 14:28, stopped by the cut rule)
 
-`p24k-c6-xml13-s0a` resumed p24c-1500 and ran `348; 50,150,348 ×3`. It stopped at step 3000, by the cut rule, after anneal 3's check-in.
+`p24k-c6-xml1-r13-s0a` resumed p24c-1500 and ran `348; 50,150,348 ×3`. It stopped at step 3000, by the cut rule, after anneal 3's check-in.
 
 | step | state | PSM cs / cp / free | SPM cs | val fim | plain | paper | replay |
 |---|---|---|---|---|---|---|---|
@@ -5087,7 +5087,7 @@ Every full-rate arm sat at plain 2.217–2.223 there. So the drift is the rate's
 ### Decisions
 
 - **Now:** no stage-1 retrain on a new stage 0. The p23f line stays the working line: its stage 2 is effective at the task with stage-1 PSM ~0.21.
-- **For the final model:** redo stage 0 on the §24c recipe, ridden out hot. `p24c-c6-xml6-s0/checkpoint-1500` is banked for it: optimizer, scheduler and data position, resumable, with PSM still rising +0.02 per 500 steps.
+- **For the final model:** redo stage 0 on the §24c recipe, ridden out hot. `p24c-c6-xml1-r6-s0/checkpoint-1500` is banked for it: optimizer, scheduler and data position, resumable, with PSM still rising +0.02 per 500 steps.
 - **The final recipe:**
   - Start at `olmo-s2i3-17000` with OLMo's moments.
   - Hold **2.13757e-5 constant through stage 0, stage 1 and stage 2**, carrying the optimizer state across every stage boundary with no re-warm.
@@ -5172,13 +5172,13 @@ Compare the rate of PSM copy_suffix gain with the rate of general-loss rise in t
 
 | cell | name | anneal | β2 in the anneal |
 |---|---|---|---|
-| reference | `p24c-c6-xml6-s0a` (§24c) and `p24k-c6-xml13-s0a-e021` (§24k anneal 1): already run twice | linear | 0.95 |
-| B | `p25a-c6-xml14-s0a` | linear | 0.999 |
-| C | `p25a-c6-xml15-s0a` | 1-sqrt | 0.95 |
-| D | `p25a-c6-xml16-s0a` | 1-sqrt | 0.999 |
+| reference | `p24c-c6-xml1-r6-s0a` (§24c) and `p24k-c6-xml1-r13-s0a-e021` (§24k anneal 1): already run twice | linear | 0.95 |
+| B | `p25a-c6-xml1-r14-s0a` | linear | 0.999 |
+| C | `p25a-c6-xml1-r15-s0a` | 1-sqrt | 0.95 |
+| D | `p25a-c6-xml1-r16-s0a` | 1-sqrt | 0.999 |
 
 - **Common to every cell:**
-  - Resume `p24c-c6-xml6-s0/checkpoint-1500` (hard-linked into each run dir): optimizer, scheduler and data position.
+  - Resume `p24c-c6-xml1-r6-s0/checkpoint-1500` (hard-linked into each run dir): optimizer, scheduler and data position.
   - `--decay-tail 348 --stop-at-step 1848`, on the sibling's flags (`v6/stage0_retry`, accum 8, rate 2.13757e-5, `--decay-norms`).
   - Every cell trains on the same 348 steps of data as the reference (the resumed data position), so the comparison is paired.
 - **Readouts at 1848:**
@@ -5253,12 +5253,12 @@ The three arms ran as registered, ~45 min each: B 16:26–17:11, C 17:11–17:57
 
 **Why it could help.** Under the noise-floor reading, an anneal ends on one draw from what is left of the iterate noise. Every endpoint starts from the same hot checkpoint on the same data, so the five annealed endpoints differ only in that residual noise: FSDP's non-determinism, the shape and β2. If those differences are independent, averaging them removes more of the floor. Same start, same data and a short anneal make the endpoints one basin, so a uniform average is safe.
 
-**Ingredients** (all fp32, the same 179 tensors): the reference (`p24c-c6-xml6-s0a`), its second run (`p24k-c6-xml13-s0a-e021`), and §25a's B, C and D.
+**Ingredients** (all fp32, the same 179 tensors): the reference (`p24c-c6-xml1-r6-s0a`), its second run (`p24k-c6-xml1-r13-s0a-e021`), and §25a's B, C and D.
 
 | soup | name | ingredients |
 |---|---|---|
-| S5 | `p25c-c6-xml17-s0a` | all five, uniform |
-| S2 | `p25c-c6-xml18-s0a` | C and D (the adopted 1-sqrt shape), uniform |
+| S5 | `p25c-c6-xml1-r17-s0a` | all five, uniform |
+| S2 | `p25c-c6-xml1-r18-s0a` | C and D (the adopted 1-sqrt shape), uniform |
 
 **Tooling.** `soup.py`:
 - `build` is a streaming uniform average that refuses mismatched tensor names, shapes or dtypes.
@@ -5326,7 +5326,7 @@ The three arms ran as registered, ~45 min each: B 16:26–17:11, C 17:11–17:57
 
 **Decision** (as pre-registered). H1 fails, so the recipe stays **one 1-sqrt anneal** with no soup. K-anneal soups would cost K × 45 min for an expected gain below the run-to-run floor.
 - β2 0.999 is still worth −0.0005 on this finer scale (D against C, and B against ref). That is the size of the floor, consistent with §25a's null. The ruled anneal stays at β2 0.95.
-- The two soups (`p25c-c6-xml17-s0a`, `-xml18-s0a`, ~6 GB each) were registered for the record. *(Deleted in the 2026-10-23 cleanup; see below.)*
+- The two soups (`p25c-c6-xml1-r17-s0a`, `-xml18-s0a`, ~6 GB each) were registered for the record. *(Deleted in the 2026-10-23 cleanup; see below.)*
 
 ### Cleanup, 2026-10-23 (operator: "Go ahead with the general clean up")
 
@@ -5340,10 +5340,10 @@ Resume states and redundant weights from §24g–§25c were deleted. Every regis
 | §24k | `checkpoint-3000` (resume state) | the heated step-3000 weights at `heated-3000`; `anneal-1848/2396/2944` | path → `heated-3000` |
 | §25c soups S5, S2 | both dirs | the manifests (`bench/p25c_soup/soup_S5.json`, `soup_S2.json`) and every val / PSM / bench / fill result | rows removed |
 
-- **Kept on purpose:** `p24c-c6-xml6-s0/checkpoint-1500`, the hot state banked for the final model (optimizer, scheduler, data position).
+- **Kept on purpose:** `p24c-c6-xml1-r6-s0/checkpoint-1500`, the hot state banked for the final model (optimizer, scheduler, data position).
 - **The soups rebuild exactly.** The average is accumulated in float64 over ingredients that are all still on disk:
-  - S5: `python soup.py build --out ~/models/rock-olmo/p25c-c6-xml17-s0a/soup ref=~/models/rock-olmo/p24c-c6-xml6-s0a/final_fp32 ref2=~/models/rock-olmo/p24k-c6-xml13-s0a/anneal-1848 B=~/models/rock-olmo/p25a-c6-xml14-s0a/final_fp32 C=~/models/rock-olmo/p25a-c6-xml15-s0a/final_fp32 D=~/models/rock-olmo/p25a-c6-xml16-s0a/final_fp32`
-  - S2: the same command with `C=… D=…` only, into `p25c-c6-xml18-s0a/soup`.
+  - S5: `python soup.py build --out ~/models/rock-olmo/p25c-c6-xml1-r17-s0a/soup ref=~/models/rock-olmo/p24c-c6-xml1-r6-s0a/final_fp32 ref2=~/models/rock-olmo/p24k-c6-xml1-r13-s0a/anneal-1848 B=~/models/rock-olmo/p25a-c6-xml1-r14-s0a/final_fp32 C=~/models/rock-olmo/p25a-c6-xml1-r15-s0a/final_fp32 D=~/models/rock-olmo/p25a-c6-xml1-r16-s0a/final_fp32`
+  - S2: the same command with `C=… D=…` only, into `p25c-c6-xml1-r18-s0a/soup`.
 - **Freed:** ~98 GB on the rockolmo drive (2.0 TB free) and ~41 GB on /home (238 GB free).
 - **Check-in snapshots, the same evening (operator: "Go ahead and clear the check-in snapshots"):**
   - Deleted the seven intermediate weight snapshots of p24d (`checkin-500/1000`), p24e (`checkin-500/1000`) and p24g (`checkin-500/1000/1500`). Their check-in results stay in `bench/p24*_checkins/`.
@@ -5377,7 +5377,7 @@ Identification on trained species is near its ceiling (bands 1,658, chained 1,66
   - Abundance is in at%, one decimal, in descending order, **digit by digit** (operator).
   - Task rows only: lines (+ elements) → `<mineral composition="▢">`, and a chained bands + composition → name. The labeled records keep their per-element signatures.
 - **Training.**
-  - Branch from `p23-c7-xml2-s1` on p23f's recipe plus the abundance rows.
+  - Branch from `p23-c7-xml1-r2-s1` on p23f's recipe plus the abundance rows.
   - **Schedule: start with B**, a held rate plus one 1-sqrt anneal (§24/§25). Run A (p23f's schedule) only if B's results are suspect.
   - Element-balanced step-1 exposure is held out.
   - **Budget: continue §23f's share-scaled sizing.** The val-replay cost is an accepted trade.
@@ -5498,13 +5498,13 @@ Examples: augite (measured, R061086) Ca 0.88 Mg 0.83 Fe 0.13 Si 1.89 O 6, with i
 - `trainer_optim_convert.py` (a checkpoint's optimizer.bin → the `--init-optimizer` moments file; on p24c-1500 it gives the same 358 keys as OLMo's moments).
 - So the anneal phase starts on its own corpus with the budget arm's optimizer, with no re-warm.
 
-#### Pre-registration: arm B, `p23g-c7-xml2-s2` → `p23g-c7-xml2-s2a`
+#### Pre-registration: arm B, `p23g-c7-xml1-r2-s2` → `p23g-c7-xml1-r2-s2a`
 
 **Design.** p23f's recipe (§23d's route). Only the abundance rows and the schedule change.
 
-| | budget arm (`p23g-c7-xml2-s2`) | anneal (`p23g-c7-xml2-s2a`) |
+| | budget arm (`p23g-c7-xml1-r2-s2`) | anneal (`p23g-c7-xml1-r2-s2a`) |
 |---|---|---|
-| init | `p23-c7-xml2-s1` final fp32 | the budget arm's final fp32 + its last-step optimizer (moments) |
+| init | `p23-c7-xml1-r2-s1` final fp32 | the budget arm's final fp32 + its last-step optimizer (moments) |
 | corpus | `corpus_xml_resolution.py --src v7/stage2f --digits --jitter-lines --libs-full --libs-saha --exposures "bands>name=64,bands+lines>name=16,formula>name=8,lines>elements=8,bands+elements>name=16,lines+elements>composition=8,bands+composition>name=16"` → `v7/stage2gb`; `package_xml.py --mix 65,20,7,8 --stage1 v7/stage1 --replay v7/replay_combined.jsonl` | `corpus_xml_anneal.py --src v7/stage2f --libs-full --libs-saha` (+4 lines + elements → composition, +4 bands + composition → name per species) → `v7/stage2gl`; `--mix 70,18,5,7` |
 | size (est.) | ~107 M tokens (p23f 93 M), ~9 h | ~39 M (p23f 33.5 M), ~3.3 h |
 | schedule | `--stage 2 --hold-rate`: 20 warmup steps, then **held 2e-5** | **2e-5 → 0 in 1-sqrt** over the run (`--anneal-shape 1-sqrt`, warmup 0, β2 0.95) |
@@ -5539,9 +5539,9 @@ Examples: augite (measured, R061086) Ca 0.88 Mg 0.83 Fe 0.13 Si 1.89 O 6, with i
 ### 23g. Result, arm B: composition is learned and partly generalises; the chain and the T-60 gain; forgetting costs +0.07 (run 2026-10-24 08:37 – 22:05)
 
 **Runs.**
-- **Budget arm `p23g-c7-xml2-s2`:** 3,443 steps, 112.8 M tokens, 11.78 M tok/h. The rate was held at 2e-5 to the last step.
-- **Anneal `p23g-c7-xml2-s2a`:** 1,242 steps, 40.7 M tokens. It loaded the budget arm's moments (Adam step 3,443) with warmup 0 and decayed 1-sqrt to 0.
-- The smoke of the whole B chain passed first. No fault. Readouts are in `bench/libs/` (`p23g.jsonl`, `report_23g.md`, `t60_p23g*.jsonl`) and `bench/notation/valcheck/p23g-c7-xml2-s2a/`.
+- **Budget arm `p23g-c7-xml1-r2-s2`:** 3,443 steps, 112.8 M tokens, 11.78 M tok/h. The rate was held at 2e-5 to the last step.
+- **Anneal `p23g-c7-xml1-r2-s2a`:** 1,242 steps, 40.7 M tokens. It loaded the budget arm's moments (Adam step 3,443) with warmup 0 and decayed 1-sqrt to 0.
+- The smoke of the whole B chain passed first. No fault. Readouts are in `bench/libs/` (`p23g.jsonl`, `report_23g.md`, `t60_p23g*.jsonl`) and `bench/notation/valcheck/p23g-c7-xml1-r2-s2a/`.
 
 **Composition** (lines + elements → composition; p23f, never trained, scored MAE 20–25 at% and order 0.000):
 
@@ -5637,7 +5637,7 @@ Examples: augite (measured, R061086) Ca 0.88 Mg 0.83 Fe 0.13 Si 1.89 O 6, with i
 - **Unchanged:** bands + composition → name keeps the true composition, and every other row is p23g's.
 
 **Design.**
-- `p23h-c7-xml2-s2` → `p23h-c7-xml2-s2a`. Init `p23-c7-xml2-s1`; arm B's schedule (held 2e-5, then one 1-sqrt anneal with the optimizer carried).
+- `p23h-c7-xml1-r2-s2` → `p23h-c7-xml1-r2-s2a`. Init `p23-c7-xml1-r2-s1`; arm B's schedule (held 2e-5, then one 1-sqrt anneal with the optimizer carried).
 - Corpora: `v7/stage2hb` (exposures as p23g's with `lines+elements>composition=4,lines>composition=4`) and `v7/stage2hl`. Same packaging mixes. ~13.5 h.
 - The pipeline smoke-tests the B chain first.
 
@@ -5666,8 +5666,8 @@ Examples: augite (measured, R061086) Ca 0.88 Mg 0.83 Fe 0.13 Si 1.89 O 6, with i
 ### 23h. Result: varied compositions broke the element-set lookup, not the shortcut — intensities are read as a fingerprint, not a measure (run 2026-10-24 23:00 – 2026-10-25 12:35)
 
 **Runs.**
-- **Budget arm `p23h-c7-xml2-s2`:** 3,443 steps, 112.8 M tokens, held at 2e-5.
-- **Anneal `p23h-c7-xml2-s2a`:** 1,239 steps, 40.6 M tokens, 1-sqrt with the moments carried.
+- **Budget arm `p23h-c7-xml1-r2-s2`:** 3,443 steps, 112.8 M tokens, held at 2e-5.
+- **Anneal `p23h-c7-xml1-r2-s2a`:** 1,239 steps, 40.6 M tokens, 1-sqrt with the moments carried.
 - No fault. Readouts are in `bench/libs/` (`p23h.jsonl`, `report_23h.md`, `swap_p23h*.jsonl`, `t60_p23h*.jsonl`).
 - A CPU preview on the budget arm (`swap_p23h_s2_preview*.jsonl`, 100 species) already read slope 0.04.
 
@@ -5708,7 +5708,7 @@ Examples: augite (measured, R061086) Ca 0.88 Mg 0.83 Fe 0.13 Si 1.89 O 6, with i
 - **A side gain:** the varied, masked rows made element identification better still (Saha step 1 novel 0.803 → 0.869) at no forgetting cost.
 
 **Cleanup, 2026-10-25** (operator: "go ahead and clean up the disc"; deferred until after the evaluations).
-- Deleted the four smoke dirs (`p23g/p23h-c7-xml2-s2(-a)-smoke`) and every Trainer checkpoint of the four p23g / p23h runs (`checkpoint-3400/3443`, `checkpoint-1200/1242` and `/1239`).
+- Deleted the four smoke dirs (`p23g/p23h-c7-xml1-r2-s2(-a)-smoke`) and every Trainer checkpoint of the four p23g / p23h runs (`checkpoint-3400/3443`, `checkpoint-1200/1242` and `/1239`).
 - Kept `final`, `final_fp32` and the budget arms' `final_moments.safetensors` (the carried optimizer state). `registry.py check` passes (52 checkpoints).
 - Freed ~410 GB: the rockolmo drive went from 2.1 TB to 1.7 TB used, 1.9 TB free.
 
@@ -5803,10 +5803,9 @@ The abundance arms (§23g, §23h) showed how the model learns, through an elemen
 **Rulings (operator, 2026-10-25).**
 - **Base on p23f, with its full LIBS line set (§23f), not p23g / p23h.** No Saha abundance or composition rows carry forward.
 - **The work gets its own section,** since stage 2 departs from single-mineral prediction.
-- **The xml id in the model name changes with the promoted schema.**
-  - A bump to xml3 is not available: xml3 is §23b's LR arm, and the xml attempt counter is global through xml18 (§24 / §25 stage-0 arms and soups). A bump would read as xml19, a counter, not the schema.
-  - The schema gets its own family, `mix`, declared in models.json: "multi-phase sample XML fill (s2) on the xml lineage's stage-1 pile".
-  - Names: `p26-c7-mix1-s2` for the budget arm, `p26-c7-mix1-s2a` for its anneal; a second attempt at the recipe is `mix2`. The corpus stays c7, since stage-2 builds live inside v7. Rows are registered at launch, because models.json needs the run paths.
+- **The xml id in the model name changes with the promoted schema.** The first answer (a `mix` family) was replaced the same day by the registry revision below: the digit after a family now names its system version, moved by hand, and the run counter has its own field.
+  - §26's multi-phase sample is `xml2`. Its runs are `p26-c7-xml2-r2-s2` (budget arm) and `p26-c7-xml2-r2-s2a` (its anneal): `r2` is the p23 trunk, which either branch point belongs to.
+  - The corpus stays c7, since stage-2 builds live inside v7. Rows are registered at launch, because models.json needs the run paths.
 
 **The task.** Given a sample's observed blocks, name its phases, major first. The single-phase record becomes the one-phase case.
 
@@ -5832,8 +5831,8 @@ The abundance arms (§23g, §23h) showed how the model learns, through an elemen
 
 **Open decisions (before tonight's launch).**
 1. **Branch point.**
-   - Recommended: `p23-c7-xml2-s1`, as §23f / g / h branched. It is comparable and un-annealed.
-   - The alternative is `p23f-c7-xml2-s2a` itself: single-phase identification already in place, but an annealed endpoint to re-warm. It would also start a sorted-band format from a model that already reads bands, which §22k's from-stage-1 run did not.
+   - Recommended: `p23-c7-xml1-r2-s1`, as §23f / g / h branched. It is comparable and un-annealed.
+   - The alternative is `p23f-c7-xml1-r2-s2a` itself: single-phase identification already in place, but an annealed endpoint to re-warm. It would also start a sorted-band format from a model that already reads bands, which §22k's from-stage-1 run did not.
 2. **Format.**
    - The sample container.
    - The band rendering: count; intensity-ranked vs position-sorted; intensities optional, so pack values fit.
@@ -5846,3 +5845,44 @@ The abundance arms (§23g, §23h) showed how the model learns, through an elemen
    - `probe_mixtures` re-rendered in the new schema.
    - Held-out real multi-phase samples from the packs.
    - The single-phase regression gates: T-60, the §23 real-data check, and the forgetting bench.
+
+### 26. The registry revision: the version names the system, the run counter has its own field (operator, 2026-10-25)
+
+**The ruling.** "Re-work the xml naming to represent a change in the xml system (manually with sufficient departure from the previous format, adding the extra lines in f would not count for instance), and move the counter to its own space."
+
+**The scheme** (`registry.py`, `MODELS.md`): `p<section>-c<corpus>-<family><version>-r<run>[-s<stage>[a]][-e<epoch×100>|-smoke]`.
+- **`<family><version>`, e.g. `xml1`, is the system the family trains on.**
+  - The version moves only by hand, for a sufficient departure from the previous system, and every version must be declared under `versions` in models.json (`registry.py check` refuses an undeclared one).
+  - A change inside a system keeps the version. Stage-0 / stage-1 checkpoints carry the version current when they were trained.
+- **`r<run>` is the run counter, per family.** An independent run (a fresh trunk, or an arm off another run's checkpoint) takes the family's next number. A run's own continuations (its anneal, the stage-2 work on its trunk) keep it.
+  - The highest number issued is recorded under `runs_issued`, deleted runs included: xml is at 18, because the §25c soups took 17 and 18 and were deleted. `check` refuses a row past it.
+
+**The versions.**
+- **`xml1` is the single-mineral record of §22–§23:** one `<mineral>` per species, written whole or stripped to its cue fields and one blank. Every §22–§23 rendering change stays inside it:
+  - granular rows;
+  - the resolution field;
+  - digit values;
+  - §22k's sorted band lists;
+  - the reference block;
+  - §23f's labelled LIBS lines;
+  - §23g's composition.
+- **`xml2` is §26's multi-phase sample.**
+- **The other families** (lora, cpt, inv, syn, fin) each had one system: version 1.
+
+**The rename.** Every existing name took version 1 and kept its old number as its run: `<family><n>` → `<family>1-r<n>`.
+- Examples:
+  - `p22l-c6-xml1-s2` → `p22l-c6-xml1-r1-s2`;
+  - `p23f-c7-xml2-s2a` → `p23f-c7-xml1-r2-s2a`;
+  - `p24k-c6-xml13-s0a-e021` → `p24k-c6-xml1-r13-s0a-e021`;
+  - `p25a-c6-xml14-s0a` → `p25a-c6-xml1-r14-s0a`;
+  - `p19-c4-cpt1-s1` → `p19-c4-cpt1-r1-s1`;
+  - `p17-c3-lora2` → `p17-c3-lora1-r2`.
+- Each row keeps its earlier names under `old`, so `registry.py resolve` takes either. MODELS.md's "was called" column lists them.
+- **This notebook's mentions were rewritten to the new names**: 104 in PROCEDURE.md, plus OPEN_TASKS, BENCH_FORGETTING (its lineage groups are now `cpt1-r1`, `xml1-r1`, `xml1-r2`), the forgetting-bench scripts, `probe_pairs` and the demo's training story.
+- **Not rewritten (they record what ran):** bench data files, run.json files, logs and commit messages. The forgetting report maps stored names through `registry.current`.
+
+**On disk.**
+- The 23 directories trained into `~/models/rock-olmo/<name>`, and the four in `~/rock-olmo-runs/`, were renamed. An old-name symlink beside each keeps every earlier path working.
+- The `bench/cpu` / `bench/gpu` result directories were renamed (git-ignored; nothing links to them).
+- `registry.py link` now keeps each old registry name as a relative link to the current one.
+- It no longer points a name at a path inside its own directory. This was a latent bug: p24d / e / g / h live in `~/rock-olmo-runs/`, and their name link would have become a loop. Their `run_dir` now records the real location.

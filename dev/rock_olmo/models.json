@@ -1,6 +1,7 @@
 {
-  "scheme": "p<section>-c<corpus>-<family><attempt>[-s<stage>[a]][-e<epoch x100>|-smoke]",
+  "scheme": "p<section>-c<corpus>-<family><version>-r<run>[-s<stage>[a]][-e<epoch x100>|-smoke]",
   "adopted": "2026-10-14",
+  "revised": "2026-10-25",
   "link_root": "~/models/rock-olmo",
   "corpus_root": "~/corpora/rock-olmo-training",
   "families": {
@@ -8,9 +9,25 @@
     "cpt": "full-parameter continued pretraining (stage 1 pile) then a shaped anneal (stage 2)",
     "inv": "inverse-identification fine-tune from a cpt endpoint",
     "syn": "synthetic-corpus pilot (Raman vs LIBS framings)",
-    "xml": "FIM primer (s0) -> pile (s1) -> intensity-ranked XML record fill (s2) and its arms",
-    "fin": "finishing OLMo 2's own stage-2 anneal from an intermediate ingredient-3 checkpoint instead of re-warming main (PROCEDURE 24)",
-    "mix": "multi-phase sample XML fill (s2) on the xml lineage's stage-1 pile: an observed sample's blocks, its phases as the answer, the single-phase record as the one-phase case (PROCEDURE 26)"
+    "xml": "FIM primer (s0) -> pile (s1) -> XML fill (s2) and its arms; the version is the XML system the lineage trains on (see versions)",
+    "fin": "finishing OLMo 2's own stage-2 anneal from an intermediate ingredient-3 checkpoint instead of re-warming main (PROCEDURE 24)"
+  },
+  "versions": {
+    "lora1": "LoRA adapters on the frozen base (PROCEDURE 9-17)",
+    "cpt1": "full-parameter continued pretraining on the corpus-v4 pile, then a shaped anneal (PROCEDURE 19)",
+    "inv1": "inverse identification fine-tuned from a cpt endpoint (PROCEDURE 20)",
+    "syn1": "the synthetic-corpus pilot, Raman vs LIBS framings (PROCEDURE 21)",
+    "xml1": "the single-mineral record (PROCEDURE 22-23): one <mineral> per species -- name, formula, Raman bands, LIBS -- written whole or stripped to its cue fields and one blank. Every rendering change of 22-23 stays inside it: granular rows, the resolution field, digit values, 22k's sorted band lists, the reference block, 23f's labelled LIBS lines, 23g's composition",
+    "xml2": "the multi-phase sample (PROCEDURE 26): an observed sample's blocks with its phases as the answer; the single-mineral record becomes the one-phase case",
+    "fin1": "finishing OLMo 2's own stage-2 anneal from an intermediate ingredient-3 checkpoint (PROCEDURE 24)"
+  },
+  "runs_issued": {
+    "lora": 2,
+    "cpt": 1,
+    "inv": 1,
+    "syn": 1,
+    "xml": 18,
+    "fin": 1
   },
   "corpora": {
     "c1": {
@@ -77,8 +94,9 @@
   },
   "models": [
     {
-      "name": "p17-c3-lora2",
+      "name": "p17-c3-lora1-r2",
       "old": [
+        "p17-c3-lora2",
         "olmo2-1b-spectra-lora",
         "LoRA run 2"
       ],
@@ -90,8 +108,9 @@
       "result": "adapter r32: loss test passed, facts still wrong, structure views homogenised output; it damages the backbone (PROCEDURE 18)"
     },
     {
-      "name": "p19-c4-cpt1-s1-e093",
+      "name": "p19-c4-cpt1-r1-s1-e093",
       "old": [
+        "p19-c4-cpt1-s1-e093",
         "stage1_epoch1",
         "v4_s1_e093"
       ],
@@ -102,8 +121,9 @@
       "result": "last checkpoint inside the +3 % replay bound (replay +2.84 %)"
     },
     {
-      "name": "p19-c4-cpt1-s1",
+      "name": "p19-c4-cpt1-r1-s1",
       "old": [
+        "p19-c4-cpt1-s1",
         "stage1/final",
         "v4_s1_final",
         "the 'v2' run in PROCEDURE 22"
@@ -118,24 +138,26 @@
       "result": "papers val -18.9 %; replay +4.4 % (bound failed); recall formula 0.38 / bands 0.51 / inverse 0.00"
     },
     {
-      "name": "p19-c4-cpt1-s2-e091",
+      "name": "p19-c4-cpt1-r1-s2-e091",
       "old": [
+        "p19-c4-cpt1-s2-e091",
         "stage2_epoch1"
       ],
       "date": "2026-09-09",
-      "parent": "p19-c4-cpt1-s1",
+      "parent": "p19-c4-cpt1-r1-s1",
       "path": "~/models/olmo2-1b-spectra-full/stage2_epoch1",
       "run_dir": "~/models/olmo2-1b-spectra-full/stage2",
       "result": "stage-2 fallback before the second pass (papers +0.6 %, replay +1.0 %)"
     },
     {
-      "name": "p19-c4-cpt1-s2",
+      "name": "p19-c4-cpt1-r1-s2",
       "old": [
+        "p19-c4-cpt1-s2",
         "stage2/final",
         "v4_s2_final"
       ],
       "date": "2026-09-09",
-      "parent": "p19-c4-cpt1-s1",
+      "parent": "p19-c4-cpt1-r1-s1",
       "path": "~/models/olmo2-1b-spectra-full/stage2/final",
       "fp32": "~/models/olmo2-1b-spectra-full/stage2/checkpoint-440",
       "run_dir": "~/models/olmo2-1b-spectra-full/stage2",
@@ -144,13 +166,14 @@
       "result": "formula 0.62 / bands 0.63 / crystal 0.47 / inverse 0.00; least forgetful (GENERAL -3.0, MMLU -0.6)"
     },
     {
-      "name": "p20-c4-inv1",
+      "name": "p20-c4-inv1-r1",
       "old": [
+        "p20-c4-inv1",
         "inverse_exp",
         "inverse_final"
       ],
       "date": "2026-09-10",
-      "parent": "p19-c4-cpt1-s1",
+      "parent": "p19-c4-cpt1-r1-s1",
       "path": "~/models/olmo2-1b-spectra-full/inverse_exp/final",
       "run_dir": "~/models/olmo2-1b-spectra-full/inverse_exp",
       "tokens": 24772608,
@@ -158,8 +181,9 @@
       "result": "FALSIFIED: held-out top-1 0.001 vs kNN 0.49 -- the peak list is not read"
     },
     {
-      "name": "p21b-c5-syn1-smoke",
+      "name": "p21b-c5-syn1-r1-smoke",
       "old": [
+        "p21b-c5-syn1-smoke",
         "synth_pilot_smoke"
       ],
       "date": "2026-09-11",
@@ -171,8 +195,9 @@
       "result": "20-step smoke of the synthetic pilot"
     },
     {
-      "name": "p21b-c5-syn1",
+      "name": "p21b-c5-syn1-r1",
       "old": [
+        "p21b-c5-syn1",
         "synth_pilot"
       ],
       "date": "2026-09-12",
@@ -184,12 +209,13 @@
       "result": "from base: unseen-framing loss -46 %, replay +2.2 %"
     },
     {
-      "name": "p21c-c5-syn1",
+      "name": "p21c-c5-syn1-r1",
       "old": [
+        "p21c-c5-syn1",
         "synth_pilot_s1"
       ],
       "date": "2026-09-12",
-      "parent": "p19-c4-cpt1-s1",
+      "parent": "p19-c4-cpt1-r1-s1",
       "path": "~/models/olmo2-1b-spectra-full/synth_pilot_s1/final",
       "run_dir": "~/models/olmo2-1b-spectra-full/synth_pilot_s1",
       "tokens": 17891328,
@@ -197,12 +223,13 @@
       "result": "from p19 s1: unseen-framing loss -48.7 %, but reference +52.5 % and papers +6.3 %"
     },
     {
-      "name": "p22-c5-xml1-smoke",
+      "name": "p22-c5-xml1-r1-smoke",
       "old": [
+        "p22-c5-xml1-smoke",
         "fim_smoke"
       ],
       "date": "2026-09-19",
-      "parent": "p19-c4-cpt1-s1",
+      "parent": "p19-c4-cpt1-r1-s1",
       "path": "~/models/olmo2-1b-spectra-full/fim_smoke/final",
       "run_dir": "~/models/olmo2-1b-spectra-full/fim_smoke",
       "tokens": 28737536,
@@ -210,8 +237,9 @@
       "result": "FIM smoke that set the 22 design; shares shards with replay, so never used for a replay claim"
     },
     {
-      "name": "p22a-c6-xml1-s0",
+      "name": "p22a-c6-xml1-r1-s0",
       "old": [
+        "p22a-c6-xml1-s0",
         "v3_stage0"
       ],
       "date": "2026-09-20",
@@ -222,8 +250,9 @@
       "result": "FIM primer at 3e-5 stopped by rule at step 1,500: PSM copy_suffix flat at ~0.16-0.23"
     },
     {
-      "name": "p22b-c6-xml1-s0",
+      "name": "p22b-c6-xml1-r1-s0",
       "old": [
+        "p22b-c6-xml1-s0",
         "v3_stage0_ab"
       ],
       "date": "2026-09-20",
@@ -236,12 +265,13 @@
       "result": "FALSIFIED: rescaled sentinels, PSM 0.179 vs bar 0.26"
     },
     {
-      "name": "p22a-c6-xml1-s0a",
+      "name": "p22a-c6-xml1-r1-s0a",
       "old": [
+        "p22a-c6-xml1-s0a",
         "v3_stage0_anneal"
       ],
       "date": "2026-09-20",
-      "parent": "p22a-c6-xml1-s0",
+      "parent": "p22a-c6-xml1-r1-s0",
       "path": "~/models/olmo2-1b-spectra-full/v3_stage0_anneal/final_fp32",
       "fp32": "~/models/olmo2-1b-spectra-full/v3_stage0_anneal/final_fp32",
       "run_dir": "~/models/olmo2-1b-spectra-full/v3_stage0_anneal",
@@ -249,13 +279,14 @@
       "result": "348-step anneal of the stopped primer; recovered none of the drift; the s1 init"
     },
     {
-      "name": "p22c-c6-xml1-s1",
+      "name": "p22c-c6-xml1-r1-s1",
       "old": [
+        "p22c-c6-xml1-s1",
         "v3_stage1",
         "v3_s1_final"
       ],
       "date": "2026-09-22",
-      "parent": "p22a-c6-xml1-s0a",
+      "parent": "p22a-c6-xml1-r1-s0a",
       "path": "~/models/olmo2-1b-spectra-full/v3_stage1/final",
       "fp32": "~/models/olmo2-1b-spectra-full/v3_stage1/final_fp32",
       "run_dir": "~/models/olmo2-1b-spectra-full/v3_stage1",
@@ -264,12 +295,13 @@
       "result": "paper 1.318; replay +3.4 % (halving fired e1.04); recall formula 0.52 / bands 0.675"
     },
     {
-      "name": "p22e-c6-xml1-s2",
+      "name": "p22e-c6-xml1-r1-s2",
       "old": [
+        "p22e-c6-xml1-s2",
         "v3_stage2"
       ],
       "date": "2026-09-22",
-      "parent": "p22c-c6-xml1-s1",
+      "parent": "p22c-c6-xml1-r1-s1",
       "path": "~/models/olmo2-1b-spectra-full/v3_stage2/final",
       "fp32": "~/models/olmo2-1b-spectra-full/v3_stage2/final_fp32",
       "run_dir": "~/models/olmo2-1b-spectra-full/v3_stage2",
@@ -278,12 +310,13 @@
       "result": "XML fill 0.92-1.00 on trained species; identity from the numeric key alone 0.014"
     },
     {
-      "name": "p22g-c6-xml1-s2",
+      "name": "p22g-c6-xml1-r1-s2",
       "old": [
+        "p22g-c6-xml1-s2",
         "v3_stage2g"
       ],
       "date": "2026-09-23",
-      "parent": "p22c-c6-xml1-s1",
+      "parent": "p22c-c6-xml1-r1-s1",
       "path": "~/models/olmo2-1b-spectra-full/v3_stage2g/final",
       "fp32": "~/models/olmo2-1b-spectra-full/v3_stage2g/final_fp32",
       "run_dir": "~/models/olmo2-1b-spectra-full/v3_stage2g",
@@ -292,12 +325,13 @@
       "result": "granular pairs: the backward lookup is learnable, and it is a string lookup"
     },
     {
-      "name": "p22h-c6-xml1-s2",
+      "name": "p22h-c6-xml1-r1-s2",
       "old": [
+        "p22h-c6-xml1-s2",
         "v3_stage2r"
       ],
       "date": "2026-09-23",
-      "parent": "p22c-c6-xml1-s1",
+      "parent": "p22c-c6-xml1-r1-s1",
       "path": "~/models/olmo2-1b-spectra-full/v3_stage2r/final",
       "fp32": "~/models/olmo2-1b-spectra-full/v3_stage2r/final_fp32",
       "run_dir": "~/models/olmo2-1b-spectra-full/v3_stage2r",
@@ -306,12 +340,13 @@
       "result": "resolution arm: jitter taught the model to ignore the bands"
     },
     {
-      "name": "p22i-c6-xml1-s2",
+      "name": "p22i-c6-xml1-r1-s2",
       "old": [
+        "p22i-c6-xml1-s2",
         "v3_stage2d"
       ],
       "date": "2026-09-24",
-      "parent": "p22c-c6-xml1-s1",
+      "parent": "p22c-c6-xml1-r1-s1",
       "path": "~/models/olmo2-1b-spectra-full/v3_stage2d/final",
       "fp32": "~/models/olmo2-1b-spectra-full/v3_stage2d/final_fp32",
       "run_dir": "~/models/olmo2-1b-spectra-full/v3_stage2d",
@@ -320,14 +355,15 @@
       "result": "digit-rendered bands: first jitter-tolerant backward signal, too weak to pass"
     },
     {
-      "name": "p22j-c6-xml1-s2",
+      "name": "p22j-c6-xml1-r1-s2",
       "old": [
+        "p22j-c6-xml1-s2",
         "v3_stage2b",
         "v3b",
         "v3_s2b_final"
       ],
       "date": "2026-09-24",
-      "parent": "p22c-c6-xml1-s1",
+      "parent": "p22c-c6-xml1-r1-s1",
       "path": "~/models/olmo2-1b-spectra-full/v3_stage2b/final",
       "fp32": "~/models/olmo2-1b-spectra-full/v3_stage2b/final_fp32",
       "run_dir": "~/models/olmo2-1b-spectra-full/v3_stage2b",
@@ -336,12 +372,13 @@
       "result": "budget arm: bands -> name 0.78 exact / 0.12 real (exposure was the limit)"
     },
     {
-      "name": "p22k-c6-xml1-s2",
+      "name": "p22k-c6-xml1-r1-s2",
       "old": [
+        "p22k-c6-xml1-s2",
         "v3_stage2k"
       ],
       "date": "2026-09-25",
-      "parent": "p22c-c6-xml1-s1",
+      "parent": "p22c-c6-xml1-r1-s1",
       "path": "~/models/olmo2-1b-spectra-full/v3_stage2k/final",
       "fp32": "~/models/olmo2-1b-spectra-full/v3_stage2k/final_fp32",
       "run_dir": "~/models/olmo2-1b-spectra-full/v3_stage2k",
@@ -350,15 +387,16 @@
       "result": "real-like variation from s1: nothing learned, collapsed to a fixed guess"
     },
     {
-      "name": "p22l-c6-xml1-s2",
+      "name": "p22l-c6-xml1-r1-s2",
       "old": [
+        "p22l-c6-xml1-s2",
         "v3_stage2l",
         "v3l",
         "v3_s2l_final",
         "demo olmo2-1b-v3l-*.gguf"
       ],
       "date": "2026-09-25",
-      "parent": "p22j-c6-xml1-s2",
+      "parent": "p22j-c6-xml1-r1-s2",
       "path": "~/models/olmo2-1b-spectra-full/v3_stage2l/final",
       "fp32": "~/models/olmo2-1b-spectra-full/v3_stage2l/final_fp32",
       "run_dir": "~/models/olmo2-1b-spectra-full/v3_stage2l",
@@ -367,328 +405,421 @@
       "result": "best identifier: bands -> name 0.89 exact / 0.23 real (70 % of the matcher); most forgetful (GENERAL -5.3, MMLU -3.4)"
     },
     {
-      "name": "p23-c7-xml2-s1",
+      "name": "p23-c7-xml1-r2-s1",
       "date": "2026-10-18",
-      "parent": "p22a-c6-xml1-s0a",
-      "path": "~/models/rock-olmo/p23-c7-xml2-s1/final",
-      "run_dir": "~/models/rock-olmo/p23-c7-xml2-s1",
+      "parent": "p22a-c6-xml1-r1-s0a",
+      "path": "~/models/rock-olmo/p23-c7-xml1-r2-s1/final",
+      "run_dir": "~/models/rock-olmo/p23-c7-xml1-r2-s1",
       "result": "guarded single-copy pile: replay +0.65 %, fim +2.31 % (P2 missed by 0.31 pt, non-science drift), paper -23 %, reference -79 %",
-      "fp32": "~/models/rock-olmo/p23-c7-xml2-s1/final_fp32",
+      "fp32": "~/models/rock-olmo/p23-c7-xml1-r2-s1/final_fp32",
       "tokens": 612499456,
-      "steps": 9346
+      "steps": 9346,
+      "old": [
+        "p23-c7-xml2-s1"
+      ]
     },
     {
-      "name": "p23-c7-xml2-s1-e164",
+      "name": "p23-c7-xml1-r2-s1-e164",
       "date": "2026-10-19",
-      "parent": "p22a-c6-xml1-s0a",
-      "path": "~/models/rock-olmo/p23-c7-xml2-s1/keep-checkpoint-7700",
-      "run_dir": "~/models/rock-olmo/p23-c7-xml2-s1",
+      "parent": "p22a-c6-xml1-r1-s0a",
+      "path": "~/models/rock-olmo/p23-c7-xml1-r2-s1/keep-checkpoint-7700",
+      "run_dir": "~/models/rock-olmo/p23-c7-xml1-r2-s1",
       "result": "kept mid-run (operator 10-19): best-across-the-board of steps 7400-7700 -- paper 1.292, reference 0.452, webmineral 0.464, replay 2.189, fim 2.294 (fp32 weights; resumable)",
-      "fp32": "~/models/rock-olmo/p23-c7-xml2-s1/keep-checkpoint-7700"
+      "fp32": "~/models/rock-olmo/p23-c7-xml1-r2-s1/keep-checkpoint-7700",
+      "old": [
+        "p23-c7-xml2-s1-e164"
+      ]
     },
     {
-      "name": "p23c-c7-xml2-s2",
+      "name": "p23c-c7-xml1-r2-s2",
       "date": "2026-10-19",
-      "parent": "p23-c7-xml2-s1",
-      "path": "~/models/rock-olmo/p23c-c7-xml2-s2/final",
-      "run_dir": "~/models/rock-olmo/p23c-c7-xml2-s2",
+      "parent": "p23-c7-xml1-r2-s1",
+      "path": "~/models/rock-olmo/p23c-c7-xml1-r2-s2/final",
+      "run_dir": "~/models/rock-olmo/p23c-c7-xml1-r2-s2",
       "result": "§23c budget arm on c7: 1,260 steps; xml_fim val 0.45 -> 0.74 mid-arm (v3's pattern); the anneal's init",
-      "fp32": "~/models/rock-olmo/p23c-c7-xml2-s2/final_fp32",
+      "fp32": "~/models/rock-olmo/p23c-c7-xml1-r2-s2/final_fp32",
       "tokens": 41287680,
-      "steps": 1260
+      "steps": 1260,
+      "old": [
+        "p23c-c7-xml2-s2"
+      ]
     },
     {
-      "name": "p23c-c7-xml2-s2a",
+      "name": "p23c-c7-xml1-r2-s2a",
       "date": "2026-10-19",
-      "parent": "p23c-c7-xml2-s2",
-      "path": "~/models/rock-olmo/p23c-c7-xml2-s2a/final",
-      "run_dir": "~/models/rock-olmo/p23c-c7-xml2-s2a",
+      "parent": "p23c-c7-xml1-r2-s2",
+      "path": "~/models/rock-olmo/p23c-c7-xml1-r2-s2a/final",
+      "run_dir": "~/models/rock-olmo/p23c-c7-xml1-r2-s2a",
       "result": "§23c anneal: T-60 bands->name 59/60 (scorer-corrected), name->formula 40/60, name->bands 51/60; replay +0.048 over s1 (half v3l's); recall formula 0.775; the 2026-10-20 demo model",
-      "fp32": "~/models/rock-olmo/p23c-c7-xml2-s2a/final_fp32",
+      "fp32": "~/models/rock-olmo/p23c-c7-xml1-r2-s2a/final_fp32",
       "tokens": 20217856,
-      "steps": 617
+      "steps": 617,
+      "old": [
+        "p23c-c7-xml2-s2a"
+      ]
     },
     {
-      "name": "p23d-c7-xml2-s2",
+      "name": "p23d-c7-xml1-r2-s2",
       "date": "2026-10-20",
-      "parent": "p23-c7-xml2-s1",
-      "path": "~/models/rock-olmo/p23d-c7-xml2-s2/final",
-      "run_dir": "~/models/rock-olmo/p23d-c7-xml2-s2",
+      "parent": "p23-c7-xml1-r2-s1",
+      "path": "~/models/rock-olmo/p23d-c7-xml1-r2-s2/final",
+      "run_dir": "~/models/rock-olmo/p23d-c7-xml1-r2-s2",
       "result": "§23d budget arm on the gap-free formula spellings: 1,251 steps; p23d's anneal init",
-      "fp32": "~/models/rock-olmo/p23d-c7-xml2-s2/final_fp32",
+      "fp32": "~/models/rock-olmo/p23d-c7-xml1-r2-s2/final_fp32",
       "tokens": 40992768,
-      "steps": 1251
+      "steps": 1251,
+      "old": [
+        "p23d-c7-xml2-s2"
+      ]
     },
     {
-      "name": "p23d-c7-xml2-s2a",
+      "name": "p23d-c7-xml1-r2-s2a",
       "date": "2026-10-21",
-      "parent": "p23d-c7-xml2-s2",
-      "path": "~/models/rock-olmo/p23d-c7-xml2-s2a/final",
-      "run_dir": "~/models/rock-olmo/p23d-c7-xml2-s2a",
+      "parent": "p23d-c7-xml1-r2-s2",
+      "path": "~/models/rock-olmo/p23d-c7-xml1-r2-s2a/final",
+      "run_dir": "~/models/rock-olmo/p23d-c7-xml1-r2-s2a",
       "result": "§23d anneal: T-60 bands->name 59/60, name->formula 47/60 by composition (p23c 39), name->bands 54/60 (p23c 51); canned pyrite + hematite HIT; replay +0.047",
-      "fp32": "~/models/rock-olmo/p23d-c7-xml2-s2a/final_fp32",
+      "fp32": "~/models/rock-olmo/p23d-c7-xml1-r2-s2a/final_fp32",
       "tokens": 20119552,
-      "steps": 614
+      "steps": 614,
+      "old": [
+        "p23d-c7-xml2-s2a"
+      ]
     },
     {
-      "name": "p23e-c7-xml2-s2a",
+      "name": "p23e-c7-xml1-r2-s2a",
       "date": "2026-10-21",
-      "parent": "p23d-c7-xml2-s2",
-      "path": "~/models/rock-olmo/p23e-c7-xml2-s2a/final",
-      "run_dir": "~/models/rock-olmo/p23e-c7-xml2-s2a",
+      "parent": "p23d-c7-xml1-r2-s2",
+      "path": "~/models/rock-olmo/p23e-c7-xml1-r2-s2a/final",
+      "run_dir": "~/models/rock-olmo/p23e-c7-xml1-r2-s2a",
       "result": "§23e notation-mix anneal (1.7 %): mix-species variants +0.28 HIT, transfer +0.015 (taught strings, not conventions); pyrite HIT in all 4 spellings; T-60 59 / 49 / 53",
-      "fp32": "~/models/rock-olmo/p23e-c7-xml2-s2a/final_fp32",
+      "fp32": "~/models/rock-olmo/p23e-c7-xml1-r2-s2a/final_fp32",
       "tokens": 20611072,
-      "steps": 629
+      "steps": 629,
+      "old": [
+        "p23e-c7-xml2-s2a"
+      ]
     },
     {
-      "name": "p23f-c7-xml2-s2",
+      "name": "p23f-c7-xml1-r2-s2",
       "date": "2026-10-21",
-      "parent": "p23-c7-xml2-s1",
-      "path": "~/models/rock-olmo/p23f-c7-xml2-s2/final",
-      "run_dir": "~/models/rock-olmo/p23f-c7-xml2-s2",
+      "parent": "p23-c7-xml1-r2-s1",
+      "path": "~/models/rock-olmo/p23f-c7-xml1-r2-s2/final",
+      "run_dir": "~/models/rock-olmo/p23f-c7-xml1-r2-s2",
       "result": "§23f budget arm, full LIBS form + lines -> elements: 2,997 steps (2.3x p23d's); the anneal's init",
-      "fp32": "~/models/rock-olmo/p23f-c7-xml2-s2/final_fp32",
+      "fp32": "~/models/rock-olmo/p23f-c7-xml1-r2-s2/final_fp32",
       "tokens": 98205696,
-      "steps": 2997
+      "steps": 2997,
+      "old": [
+        "p23f-c7-xml2-s2"
+      ]
     },
     {
-      "name": "p23f-c7-xml2-s2a",
+      "name": "p23f-c7-xml1-r2-s2a",
       "date": "2026-10-21",
-      "parent": "p23f-c7-xml2-s2",
-      "path": "~/models/rock-olmo/p23f-c7-xml2-s2a/final",
-      "run_dir": "~/models/rock-olmo/p23f-c7-xml2-s2a",
+      "parent": "p23f-c7-xml1-r2-s2",
+      "path": "~/models/rock-olmo/p23f-c7-xml1-r2-s2a/final",
+      "run_dir": "~/models/rock-olmo/p23f-c7-xml1-r2-s2a",
       "result": "§23f anneal: lines -> elements 0.99 trained / 0.70 exact on unseen element sets; chained bands+elements net +4 (one-shot -13); bands -> name 1,658/1,666; T-60 59 / 51 / 58; replay +0.017 vs p23d",
-      "fp32": "~/models/rock-olmo/p23f-c7-xml2-s2a/final_fp32",
+      "fp32": "~/models/rock-olmo/p23f-c7-xml1-r2-s2a/final_fp32",
       "tokens": 35127296,
-      "steps": 1072
+      "steps": 1072,
+      "old": [
+        "p23f-c7-xml2-s2a"
+      ]
     },
     {
-      "name": "p23b-c7-xml3-s1",
+      "name": "p23b-c7-xml1-r3-s1",
       "date": "2026-10-21",
-      "parent": "p22a-c6-xml1-s0a",
-      "path": "~/models/rock-olmo/p23b-c7-xml3-s1/final",
-      "run_dir": "~/models/rock-olmo/p23b-c7-xml3-s1",
+      "parent": "p22a-c6-xml1-r1-s0a",
+      "path": "~/models/rock-olmo/p23b-c7-xml1-r3-s1/final",
+      "run_dir": "~/models/rock-olmo/p23b-c7-xml1-r3-s1",
       "result": "§23b LR arm 2e-5, 1,000 steps: replay -0.008, fim +0.008, paper -0.292, reference -1.273 (no forgetting)",
-      "fp32": "~/models/rock-olmo/p23b-c7-xml3-s1/final_fp32",
+      "fp32": "~/models/rock-olmo/p23b-c7-xml1-r3-s1/final_fp32",
       "tokens": 65536000,
-      "steps": 1000
+      "steps": 1000,
+      "old": [
+        "p23b-c7-xml3-s1"
+      ]
     },
     {
-      "name": "p23b-c7-xml4-s1",
+      "name": "p23b-c7-xml1-r4-s1",
       "date": "2026-10-22",
-      "parent": "p22a-c6-xml1-s0a",
-      "path": "~/models/rock-olmo/p23b-c7-xml4-s1/final",
-      "run_dir": "~/models/rock-olmo/p23b-c7-xml4-s1",
+      "parent": "p22a-c6-xml1-r1-s0a",
+      "path": "~/models/rock-olmo/p23b-c7-xml1-r4-s1/final",
+      "run_dir": "~/models/rock-olmo/p23b-c7-xml1-r4-s1",
       "result": "§23b LR arm 3e-5, 1,000 steps: replay +0.006, fim +0.024, paper -0.292, reference -1.294",
-      "fp32": "~/models/rock-olmo/p23b-c7-xml4-s1/final_fp32",
+      "fp32": "~/models/rock-olmo/p23b-c7-xml1-r4-s1/final_fp32",
       "tokens": 65536000,
-      "steps": 1000
+      "steps": 1000,
+      "old": [
+        "p23b-c7-xml4-s1"
+      ]
     },
     {
-      "name": "p23b-c7-xml5-s1",
+      "name": "p23b-c7-xml1-r5-s1",
       "date": "2026-10-22",
-      "parent": "p22a-c6-xml1-s0a",
-      "path": "~/models/rock-olmo/p23b-c7-xml5-s1/final",
-      "run_dir": "~/models/rock-olmo/p23b-c7-xml5-s1",
+      "parent": "p22a-c6-xml1-r1-s0a",
+      "path": "~/models/rock-olmo/p23b-c7-xml1-r5-s1/final",
+      "run_dir": "~/models/rock-olmo/p23b-c7-xml1-r5-s1",
       "result": "§23b LR arm 4e-5, 1,000 steps: replay +0.023 (still climbing), fim +0.040, paper -0.290, reference -1.310",
-      "fp32": "~/models/rock-olmo/p23b-c7-xml5-s1/final_fp32",
+      "fp32": "~/models/rock-olmo/p23b-c7-xml1-r5-s1/final_fp32",
       "tokens": 65536000,
-      "steps": 1000
+      "steps": 1000,
+      "old": [
+        "p23b-c7-xml5-s1"
+      ]
     },
     {
-      "name": "p24a-c6-fin1-s0a",
+      "name": "p24a-c6-fin1-r1-s0a",
       "date": "2026-10-22",
       "parent": "olmo-s2i3-14000",
-      "path": "~/models/rock-olmo/p24a-c6-fin1-s0a/final",
-      "run_dir": "~/models/rock-olmo/p24a-c6-fin1-s0a",
+      "path": "~/models/rock-olmo/p24a-c6-fin1-r1-s0a/final",
+      "run_dir": "~/models/rock-olmo/p24a-c6-fin1-r1-s0a",
       "result": "§24 plain-Dolmino finish from olmo-s2i3-14000 (3e-5 -> 0, 347 steps): WORSE than its start -- wikitext 11.72 -> 12.06, MMLU 40.1 -> 39.1, GENERAL 65.8 -> 65.4",
-      "fp32": "~/models/rock-olmo/p24a-c6-fin1-s0a/final_fp32",
+      "fp32": "~/models/rock-olmo/p24a-c6-fin1-r1-s0a/final_fp32",
       "tokens": 11370496,
-      "steps": 347
+      "steps": 347,
+      "old": [
+        "p24a-c6-fin1-s0a"
+      ]
     },
     {
-      "name": "p24b-c6-fin1-s0a",
+      "name": "p24b-c6-fin1-r1-s0a",
       "date": "2026-10-22",
       "parent": "olmo-s2i3-17000",
-      "path": "~/models/rock-olmo/p24b-c6-fin1-s0a/final",
-      "run_dir": "~/models/rock-olmo/p24b-c6-fin1-s0a",
+      "path": "~/models/rock-olmo/p24b-c6-fin1-r1-s0a/final",
+      "run_dir": "~/models/rock-olmo/p24b-c6-fin1-r1-s0a",
       "result": "§24 plain-Dolmino finish from olmo-s2i3-17000 (2e-5 -> 0, 347 steps): worse than its start -- wikitext 11.59 -> 11.81, MMLU 41.0 -> 39.6, GENERAL 66.6 -> 66.1",
-      "fp32": "~/models/rock-olmo/p24b-c6-fin1-s0a/final_fp32",
+      "fp32": "~/models/rock-olmo/p24b-c6-fin1-r1-s0a/final_fp32",
       "tokens": 11370496,
-      "steps": 347
+      "steps": 347,
+      "old": [
+        "p24b-c6-fin1-s0a"
+      ]
     },
     {
-      "name": "p24c-c6-xml6-s0",
+      "name": "p24c-c6-xml1-r6-s0",
       "date": "2026-10-22",
       "parent": "olmo-s2i3-17000",
-      "path": "~/models/rock-olmo/p24c-c6-xml6-s0/final",
-      "run_dir": "~/models/rock-olmo/p24c-c6-xml6-s0",
+      "path": "~/models/rock-olmo/p24c-c6-xml1-r6-s0/final",
+      "run_dir": "~/models/rock-olmo/p24c-c6-xml1-r6-s0",
       "result": "§24c stage 0 from olmo-s2i3-17000 + OLMo's moments, constant 2.138e-5, 1,500 steps (hot; checkpoint-1500 carries the optimizer): PSM copy_suffix 0.239 (s0 0.179), val-fim 2.248, plain drift +0.041 as s0's; GENERAL 64.7, MMLU 40.1, wikitext 12.66",
-      "fp32": "~/models/rock-olmo/p24c-c6-xml6-s0/final_fp32",
+      "fp32": "~/models/rock-olmo/p24c-c6-xml1-r6-s0/final_fp32",
       "tokens": 49152000,
-      "steps": 1500
+      "steps": 1500,
+      "old": [
+        "p24c-c6-xml6-s0"
+      ]
     },
     {
-      "name": "p24c-c6-xml6-s0a",
+      "name": "p24c-c6-xml1-r6-s0a",
       "date": "2026-10-22",
-      "parent": "p24c-c6-xml6-s0",
-      "path": "~/models/rock-olmo/p24c-c6-xml6-s0a/final",
-      "run_dir": "~/models/rock-olmo/p24c-c6-xml6-s0a",
+      "parent": "p24c-c6-xml1-r6-s0",
+      "path": "~/models/rock-olmo/p24c-c6-xml1-r6-s0a/final",
+      "run_dir": "~/models/rock-olmo/p24c-c6-xml1-r6-s0a",
       "result": "§24c decay sibling (hot endpoint + 348 steps linear to 0): PSM copy_suffix 0.269 (best stage 0 on file), val fim 2.232 / plain 2.223 (all below s0a); GENERAL 65.2, MMLU 39.5, wikitext 12.48 -- ~s0a on the bench, still -1.4 GENERAL / +0.9 ppl from raw 17000",
-      "fp32": "~/models/rock-olmo/p24c-c6-xml6-s0a/final_fp32",
+      "fp32": "~/models/rock-olmo/p24c-c6-xml1-r6-s0a/final_fp32",
       "tokens": 60555264,
-      "steps": 1848
+      "steps": 1848,
+      "old": [
+        "p24c-c6-xml6-s0a"
+      ]
     },
     {
-      "name": "p24d-c6-xml7-s0",
+      "name": "p24d-c6-xml1-r7-s0",
       "date": "2026-10-22",
       "parent": "olmo-s2i3-17000",
-      "path": "~/models/rock-olmo/p24d-c6-xml7-s0/final",
-      "run_dir": "~/models/rock-olmo/p24d-c6-xml7-s0",
+      "path": "~/models/rock-olmo/p24d-c6-xml1-r7-s0/final",
+      "run_dir": "/home/lah-rb/rock-olmo-runs/p24d-c6-xml1-r7-s0",
       "result": "§24d FIM-share ramp 1/8 -> 7/8: plain/replay drift identical to p24c's at every eval (2.236 / 2.172 at 1,500); PSM 0.097 at 500, 0.216 at 1,000, 0.187 at 1,500; GENERAL 64.9, MMLU 39.8, wikitext 12.66 (= p24c hot)",
-      "fp32": "~/models/rock-olmo/p24d-c6-xml7-s0/final_fp32",
+      "fp32": "~/models/rock-olmo/p24d-c6-xml1-r7-s0/final_fp32",
       "tokens": 49152000,
-      "steps": 1500
+      "steps": 1500,
+      "old": [
+        "p24d-c6-xml7-s0"
+      ]
     },
     {
-      "name": "p24e-c6-xml8-s0",
+      "name": "p24e-c6-xml1-r8-s0",
       "date": "2026-10-22",
       "parent": "olmo-s2i3-17000",
-      "path": "~/models/rock-olmo/p24e-c6-xml8-s0/final",
-      "run_dir": "~/models/rock-olmo/p24e-c6-xml8-s0",
+      "path": "~/models/rock-olmo/p24e-c6-xml1-r8-s0/final",
+      "run_dir": "/home/lah-rb/rock-olmo-runs/p24e-c6-xml1-r8-s0",
       "result": "§24e Dolmino-mix plain stream, FIM 4/8: drift = p24c's (plain 2.242, replay 2.174); PSM 0.224; GENERAL 65.2, SCIENCE 67.0 (arc_easy -5.3 norm / -2.7 raw), MMLU 40.7 (best stage-0), wikitext 12.65",
-      "fp32": "~/models/rock-olmo/p24e-c6-xml8-s0/final_fp32",
+      "fp32": "~/models/rock-olmo/p24e-c6-xml1-r8-s0/final_fp32",
       "tokens": 49152000,
-      "steps": 1500
+      "steps": 1500,
+      "old": [
+        "p24e-c6-xml8-s0"
+      ]
     },
     {
-      "name": "p24g-c6-xml10-s0",
+      "name": "p24g-c6-xml1-r10-s0",
       "date": "2026-10-23",
       "parent": "olmo-s2i3-17000",
-      "path": "~/models/rock-olmo/p24g-c6-xml10-s0/final",
-      "run_dir": "~/models/rock-olmo/p24g-c6-xml10-s0",
+      "path": "~/models/rock-olmo/p24g-c6-xml1-r10-s0/final",
+      "run_dir": "/home/lah-rb/rock-olmo-runs/p24g-c6-xml1-r10-s0",
       "result": "§24g FIM 7/8 at 5.344e-6 (rate / 4): NO drift (plain 2.194, replay +0.010), val-fim 2.211, best bench retention (GENERAL 65.8, SCIENCE 70.3, wikitext 11.88) -- but the WEAKEST FIM ability of the stage-0 endpoints (§24j: PSM 0.194, general XML/md fill about half p24c's)",
-      "fp32": "~/models/rock-olmo/p24g-c6-xml10-s0/final_fp32",
+      "fp32": "~/models/rock-olmo/p24g-c6-xml1-r10-s0/final_fp32",
       "tokens": 49152000,
-      "steps": 1500
+      "steps": 1500,
+      "old": [
+        "p24g-c6-xml10-s0"
+      ]
     },
     {
-      "name": "p24h-c6-xml11-s0",
+      "name": "p24h-c6-xml1-r11-s0",
       "date": "2026-10-23",
       "parent": "olmo-s2i3-17000",
-      "path": "~/models/rock-olmo/p24h-c6-xml11-s0/weights-125",
-      "run_dir": "~/models/rock-olmo/p24h-c6-xml11-s0",
+      "path": "~/models/rock-olmo/p24h-c6-xml1-r11-s0/weights-125",
+      "run_dir": "/home/lah-rb/rock-olmo-runs/p24h-c6-xml1-r11-s0",
       "result": "PAUSED at step 125 of 375 (operator 2026-10-23, before the metric question is settled): §24h OLMo's rate at 4x the batch; checkpoint-125 holds the optimizer (resume with --resume); check-in 125 = the 500-step token count [2026-10-23 cleanup (operator): optimizer / resume state deleted; weights at weights-125, renamed from checkin-125 when the check-in snapshots were cleared]",
-      "fp32": "~/models/rock-olmo/p24h-c6-xml11-s0/weights-125",
+      "fp32": "~/models/rock-olmo/p24h-c6-xml1-r11-s0/weights-125",
       "steps": 125,
-      "tokens": 16384000
+      "tokens": 16384000,
+      "old": [
+        "p24h-c6-xml11-s0"
+      ]
     },
     {
-      "name": "p24k-c6-xml13-s0a-e021",
+      "name": "p24k-c6-xml1-r13-s0a-e021",
       "date": "2026-10-23",
-      "parent": "p24c-c6-xml6-s0",
-      "path": "~/models/rock-olmo/p24k-c6-xml13-s0a/anneal-1848",
-      "run_dir": "~/models/rock-olmo/p24k-c6-xml13-s0a",
+      "parent": "p24c-c6-xml1-r6-s0",
+      "path": "~/models/rock-olmo/p24k-c6-xml1-r13-s0a/anneal-1848",
+      "run_dir": "~/models/rock-olmo/p24k-c6-xml1-r13-s0a",
       "result": "§24k anneal 1 (step 1848; = the sibling's recipe): PSM 0.276, val fim 2.232 / plain 2.223; GENERAL 65.3, MMLU 39.5, wikitext 12.48; general fill 0.106",
-      "fp32": "~/models/rock-olmo/p24k-c6-xml13-s0a/anneal-1848"
+      "fp32": "~/models/rock-olmo/p24k-c6-xml1-r13-s0a/anneal-1848",
+      "old": [
+        "p24k-c6-xml13-s0a-e021"
+      ]
     },
     {
-      "name": "p24k-c6-xml13-s0a-e027",
+      "name": "p24k-c6-xml1-r13-s0a-e027",
       "date": "2026-10-23",
-      "parent": "p24c-c6-xml6-s0",
-      "path": "~/models/rock-olmo/p24k-c6-xml13-s0a/anneal-2396",
-      "run_dir": "~/models/rock-olmo/p24k-c6-xml13-s0a",
+      "parent": "p24c-c6-xml1-r6-s0",
+      "path": "~/models/rock-olmo/p24k-c6-xml1-r13-s0a/anneal-2396",
+      "run_dir": "~/models/rock-olmo/p24k-c6-xml1-r13-s0a",
       "result": "§24k anneal 2 (step 2396, after one re-warm 50 / hold 150 / anneal 348): PSM 0.276 (flat), val unchanged; GENERAL 65.0, MMLU 38.9, wikitext 12.51; fill 0.115",
-      "fp32": "~/models/rock-olmo/p24k-c6-xml13-s0a/anneal-2396"
+      "fp32": "~/models/rock-olmo/p24k-c6-xml1-r13-s0a/anneal-2396",
+      "old": [
+        "p24k-c6-xml13-s0a-e027"
+      ]
     },
     {
-      "name": "p24k-c6-xml13-s0a-e034",
+      "name": "p24k-c6-xml1-r13-s0a-e034",
       "date": "2026-10-23",
-      "parent": "p24c-c6-xml6-s0",
-      "path": "~/models/rock-olmo/p24k-c6-xml13-s0a/anneal-2944",
-      "run_dir": "~/models/rock-olmo/p24k-c6-xml13-s0a",
+      "parent": "p24c-c6-xml1-r6-s0",
+      "path": "~/models/rock-olmo/p24k-c6-xml1-r13-s0a/anneal-2944",
+      "run_dir": "~/models/rock-olmo/p24k-c6-xml1-r13-s0a",
       "result": "§24k anneal 3 (step 2944): PSM 0.246 (down one s.e.), val unchanged; GENERAL 65.1, MMLU 38.8, wikitext 12.57; fill 0.113 -- cycles do not compound (K2 falsified)",
-      "fp32": "~/models/rock-olmo/p24k-c6-xml13-s0a/anneal-2944"
+      "fp32": "~/models/rock-olmo/p24k-c6-xml1-r13-s0a/anneal-2944",
+      "old": [
+        "p24k-c6-xml13-s0a-e034"
+      ]
     },
     {
-      "name": "p24k-c6-xml13-s0a",
+      "name": "p24k-c6-xml1-r13-s0a",
       "date": "2026-10-23",
-      "parent": "p24c-c6-xml6-s0",
-      "path": "~/models/rock-olmo/p24k-c6-xml13-s0a/heated-3000",
-      "run_dir": "~/models/rock-olmo/p24k-c6-xml13-s0a",
+      "parent": "p24c-c6-xml1-r6-s0",
+      "path": "~/models/rock-olmo/p24k-c6-xml1-r13-s0a/heated-3000",
+      "run_dir": "~/models/rock-olmo/p24k-c6-xml1-r13-s0a",
       "result": "STOPPED by the §24k cut rule at step 3000 (56 steps into cycle 4's hold: the HEATED state, optimizer kept, resumable); anneals 1-3 are its -e021 / -e027 / -e034 [2026-10-23 cleanup (operator): checkpoint-3000's optimizer deleted, no longer resumable; the heated weights kept at heated-3000]",
-      "fp32": "~/models/rock-olmo/p24k-c6-xml13-s0a/heated-3000",
-      "steps": 3000
+      "fp32": "~/models/rock-olmo/p24k-c6-xml1-r13-s0a/heated-3000",
+      "steps": 3000,
+      "old": [
+        "p24k-c6-xml13-s0a"
+      ]
     },
     {
-      "name": "p25a-c6-xml14-s0a",
+      "name": "p25a-c6-xml1-r14-s0a",
       "date": "2026-10-23",
-      "parent": "p24c-c6-xml6-s0",
-      "path": "~/models/rock-olmo/p25a-c6-xml14-s0a/final",
-      "run_dir": "~/models/rock-olmo/p25a-c6-xml14-s0a",
+      "parent": "p24c-c6-xml1-r6-s0",
+      "path": "~/models/rock-olmo/p25a-c6-xml1-r14-s0a/final",
+      "run_dir": "~/models/rock-olmo/p25a-c6-xml1-r14-s0a",
       "result": "§25a arm B: p24c-1500 + 348 steps linear to 0 at beta2 0.999 (override on resume): val fim 2.231 / plain 2.222 / paper 1.688 / replay 2.159 (-0.001, the run-to-run floor); PSM cs 0.276 (ref +1 item, McNemar p 1.0); GENERAL 65.4, MMLU 39.3, wikitext 12.46 -- beta2 in the anneal does nothing measurable",
-      "fp32": "~/models/rock-olmo/p25a-c6-xml14-s0a/final_fp32",
+      "fp32": "~/models/rock-olmo/p25a-c6-xml1-r14-s0a/final_fp32",
       "tokens": 60555264,
-      "steps": 1848
+      "steps": 1848,
+      "old": [
+        "p25a-c6-xml14-s0a"
+      ]
     },
     {
-      "name": "p25a-c6-xml15-s0a",
+      "name": "p25a-c6-xml1-r15-s0a",
       "date": "2026-10-23",
-      "parent": "p24c-c6-xml6-s0",
-      "path": "~/models/rock-olmo/p25a-c6-xml15-s0a/final",
-      "run_dir": "~/models/rock-olmo/p25a-c6-xml15-s0a",
+      "parent": "p24c-c6-xml1-r6-s0",
+      "path": "~/models/rock-olmo/p25a-c6-xml1-r15-s0a/final",
+      "run_dir": "~/models/rock-olmo/p25a-c6-xml1-r15-s0a",
       "result": "§25a arm C: p24c-1500 + 348 steps 1-SQRT to 0 at beta2 0.95: val fim 2.231 / plain 2.221 / paper 1.686 / replay 2.158 (-0.002 on all four); PSM cs 0.284 (+2 items, p 0.5); GENERAL 65.3, MMLU 40.2 (+0.70 paired, CI +0.04..+1.36), wikitext 12.45",
-      "fp32": "~/models/rock-olmo/p25a-c6-xml15-s0a/final_fp32",
+      "fp32": "~/models/rock-olmo/p25a-c6-xml1-r15-s0a/final_fp32",
       "tokens": 60555264,
-      "steps": 1848
+      "steps": 1848,
+      "old": [
+        "p25a-c6-xml15-s0a"
+      ]
     },
     {
-      "name": "p25a-c6-xml16-s0a",
+      "name": "p25a-c6-xml1-r16-s0a",
       "date": "2026-10-23",
-      "parent": "p24c-c6-xml6-s0",
-      "path": "~/models/rock-olmo/p25a-c6-xml16-s0a/final",
-      "run_dir": "~/models/rock-olmo/p25a-c6-xml16-s0a",
+      "parent": "p24c-c6-xml1-r6-s0",
+      "path": "~/models/rock-olmo/p25a-c6-xml1-r16-s0a/final",
+      "run_dir": "~/models/rock-olmo/p25a-c6-xml1-r16-s0a",
       "result": "§25a arm D: p24c-1500 + 348 steps 1-SQRT to 0 at beta2 0.999: val fim 2.230 / plain 2.221 / paper 1.685 / replay 2.157 (best cell, -0.002..-0.003); PSM cs 0.284 (+2 items, p 0.5); GENERAL 65.3, MMLU 40.0 (+0.48, CI -0.18..+1.10), wikitext 12.43",
-      "fp32": "~/models/rock-olmo/p25a-c6-xml16-s0a/final_fp32",
+      "fp32": "~/models/rock-olmo/p25a-c6-xml1-r16-s0a/final_fp32",
       "tokens": 60555264,
-      "steps": 1848
+      "steps": 1848,
+      "old": [
+        "p25a-c6-xml16-s0a"
+      ]
     },
     {
-      "name": "p23g-c7-xml2-s2",
+      "name": "p23g-c7-xml1-r2-s2",
       "date": "2026-10-24",
-      "parent": "p23-c7-xml2-s1",
-      "path": "~/models/rock-olmo/p23g-c7-xml2-s2/final",
-      "run_dir": "~/models/rock-olmo/p23g-c7-xml2-s2",
+      "parent": "p23-c7-xml1-r2-s1",
+      "path": "~/models/rock-olmo/p23g-c7-xml1-r2-s2/final",
+      "run_dir": "~/models/rock-olmo/p23g-c7-xml1-r2-s2",
       "result": "§23g arm B budget arm: p23f's recipe + Saha abundance rows, rate HELD at 2e-5 (3,443 steps, 112.8 M tokens); val-replay drifted 2.191 -> 2.297; last-step checkpoint-3443 + final_moments.safetensors carried into the anneal",
-      "fp32": "~/models/rock-olmo/p23g-c7-xml2-s2/final_fp32"
+      "fp32": "~/models/rock-olmo/p23g-c7-xml1-r2-s2/final_fp32",
+      "old": [
+        "p23g-c7-xml2-s2"
+      ]
     },
     {
-      "name": "p23g-c7-xml2-s2a",
+      "name": "p23g-c7-xml1-r2-s2a",
       "date": "2026-10-24",
-      "parent": "p23g-c7-xml2-s2",
-      "path": "~/models/rock-olmo/p23g-c7-xml2-s2a/final",
-      "run_dir": "~/models/rock-olmo/p23g-c7-xml2-s2a",
+      "parent": "p23g-c7-xml1-r2-s2",
+      "path": "~/models/rock-olmo/p23g-c7-xml1-r2-s2a/final",
+      "run_dir": "~/models/rock-olmo/p23g-c7-xml1-r2-s2a",
       "result": "§23g arm B anneal (one 1-sqrt anneal 2e-5 -> 0, optimizer carried): composition trained MAE 2.75 at% / novel sets 5.47 (G1 partly, G2 missed); Saha step 1 trained 1.000 / novel 0.803 (p23f 0.807 / 0.459); bands -> name 1,661; chained composition 1,479/1,480; T-60 60 / 54 / 59 (p23f 59 / 51 / 58); val-replay 2.327 (p23f 2.255); A rule not triggered",
-      "fp32": "~/models/rock-olmo/p23g-c7-xml2-s2a/final_fp32"
+      "fp32": "~/models/rock-olmo/p23g-c7-xml1-r2-s2a/final_fp32",
+      "old": [
+        "p23g-c7-xml2-s2a"
+      ]
     },
     {
-      "name": "p23h-c7-xml2-s2",
+      "name": "p23h-c7-xml1-r2-s2",
       "date": "2026-10-25",
-      "parent": "p23-c7-xml2-s1",
-      "path": "~/models/rock-olmo/p23h-c7-xml2-s2/final",
-      "run_dir": "~/models/rock-olmo/p23h-c7-xml2-s2",
+      "parent": "p23-c7-xml1-r2-s1",
+      "path": "~/models/rock-olmo/p23h-c7-xml1-r2-s2/final",
+      "run_dir": "~/models/rock-olmo/p23h-c7-xml1-r2-s2",
       "result": "§23h budget arm: §23g arm B with varied compositions (lines regenerated) and half the composition rows element-masked, held 2e-5 (3,443 steps); val-replay 2.296 = p23g's",
-      "fp32": "~/models/rock-olmo/p23h-c7-xml2-s2/final_fp32"
+      "fp32": "~/models/rock-olmo/p23h-c7-xml1-r2-s2/final_fp32",
+      "old": [
+        "p23h-c7-xml2-s2"
+      ]
     },
     {
-      "name": "p23h-c7-xml2-s2a",
+      "name": "p23h-c7-xml1-r2-s2a",
       "date": "2026-10-25",
-      "parent": "p23h-c7-xml2-s2",
-      "path": "~/models/rock-olmo/p23h-c7-xml2-s2a/final",
-      "run_dir": "~/models/rock-olmo/p23h-c7-xml2-s2a",
+      "parent": "p23h-c7-xml1-r2-s2",
+      "path": "~/models/rock-olmo/p23h-c7-xml1-r2-s2a/final",
+      "run_dir": "~/models/rock-olmo/p23h-c7-xml1-r2-s2a",
       "result": "§23h anneal: counterfactual slope 0.02 shown / 0.06 masked (null; H1 failed) -- intensities read as a species fingerprint, not a measure; composition MAE trained 4.33 / novel 5.65; masked = shown; Saha step 1 novel 0.869 (best); bands -> name 1,659; T-60 59 / 53 / 60; val-replay 2.329",
-      "fp32": "~/models/rock-olmo/p23h-c7-xml2-s2a/final_fp32"
+      "fp32": "~/models/rock-olmo/p23h-c7-xml1-r2-s2a/final_fp32",
+      "old": [
+        "p23h-c7-xml2-s2a"
+      ]
     }
   ],
   "groups": [

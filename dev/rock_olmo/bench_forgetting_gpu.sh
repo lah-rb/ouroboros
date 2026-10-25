@@ -6,7 +6,7 @@
 # diff: identical). Results go to bench/gpu/<name>/ -- never mixed with bench/cpu/, because GPU and CPU fp32 can
 # flip near-tie items: pair a checkpoint only against a base measured on the same device class.
 #
-#   dev/rock_olmo/bench_forgetting_gpu.sh cuda:0 base=~/models/OLMo-2-0425-1B p22a-c6-xml1-s0a=~/models/rock-olmo/p22a-c6-xml1-s0a
+#   dev/rock_olmo/bench_forgetting_gpu.sh cuda:0 base=~/models/OLMo-2-0425-1B p22a-c6-xml1-r1-s0a=~/models/rock-olmo/p22a-c6-xml1-r1-s0a
 #
 # Names are registry names (models or bases). Re-running skips what is done.
 set -u

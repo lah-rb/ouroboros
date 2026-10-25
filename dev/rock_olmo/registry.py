@@ -1,17 +1,26 @@
 #!/usr/bin/env python3
 """The rock_olmo model registry: one name per checkpoint, readable at a glance (operator, 2026-10-14).
 
-    p<section>-c<corpus>-<family><attempt>[-s<stage>[a]][-e<epoch x100>|-smoke]
+    p<section>-c<corpus>-<family><version>-r<run>[-s<stage>[a]][-e<epoch x100>|-smoke]
 
     p22l     the PROCEDURE.md section that produced it -- chronological, and the section to open
     c6       the corpus version (~/corpora/rock-olmo-training/v6; "v" is retired from names)
-    xml1     the strategy family and which attempt at it (a second try at a recipe is xml2)
+    xml1     the strategy family and its SYSTEM VERSION, the format the family trains on. The version moves only
+             by hand, for a sufficient departure from the previous system, declared under "versions" in
+             models.json; a change inside a system (§23f's labelled LIBS lines, say) keeps it. Stage-0 / stage-1
+             checkpoints carry the version current when they were trained.
+    r2       the run counter, in its own field and kept per family: an independent run (a fresh trunk, or an
+             arm off another run's checkpoint) takes the family's next number, recorded under "runs_issued";
+             a run's own continuations (its anneal, the stage-2 work on its trunk) keep it
     s2       the training stage (s0 primer, s1 pile, s2 fill/anneal; "a" = an anneal of that stage);
              -e093 a mid-run epoch checkpoint, -smoke a smoke run
 
 Why: "v" meant three things -- corpus versions (v1-v6), training passes ("v3" = the third pass, on
 corpus v6) and run names in the notes (the corpus-v4 run is "v2" in PROCEDURE 22) -- and the stage-2
-arm letters did not match their sections (v3_stage2r came from 22h).
+arm letters did not match their sections (v3_stage2r came from 22h). Revised 2026-10-25 (operator): the
+digit after the family was an attempt counter that reached xml18 without the format changing once; it now
+names the system, and the counter has its own field. Every earlier name stays an `old` name: it resolves,
+and ~/models/rock-olmo/<old> stays a symlink to the current name.
 
 models.json is the single source of truth; MODELS.md is rendered from it, and ~/models/rock-olmo/ holds
 one symlink per name pointing at the checkpoint where it was trained (nothing moves, so every old path
@@ -39,8 +48,13 @@ REGISTRY = HERE / "models.json"
 MODELS_MD = HERE / "MODELS.md"
 
 NAME_RE = re.compile(
-    r"^p(?P<section>\d+)(?P<sub>[a-z]?)-c(?P<corpus>\d+)-(?P<family>[a-z]+)(?P<attempt>\d+)"
+    r"^p(?P<section>\d+)(?P<sub>[a-z]?)-c(?P<corpus>\d+)-(?P<family>[a-z]+)(?P<version>\d+)-r(?P<run>\d+)"
     r"(?:-s(?P<stage>\d)(?P<anneal>a?))?(?:-(?:e(?P<epoch>\d{3})|(?P<smoke>smoke)))?$"
+)
+#: the 2026-10-14 scheme (family + attempt, no version): names in this form are `old` names whose
+#: ~/models/rock-olmo/ entry stays as a symlink to the current name
+OLD_NAME_RE = re.compile(
+    r"^p\d+[a-z]?-c\d+-[a-z]+\d+(?:-s\da?)?(?:-(?:e\d{3}|smoke))?$"
 )
 
 
@@ -49,14 +63,15 @@ def parse(name: str) -> dict:
     m = NAME_RE.match(name)
     if not m:
         raise ValueError(
-            f"{name!r} does not follow p<section>-c<corpus>-<family><attempt>[-s<stage>]"
+            f"{name!r} does not follow p<section>-c<corpus>-<family><version>-r<run>[-s<stage>]"
         )
     g = m.groupdict()
     return {
         "section": f"{g['section']}{g['sub']}",
         "corpus": f"c{g['corpus']}",
         "family": g["family"],
-        "attempt": int(g["attempt"]),
+        "version": int(g["version"]),
+        "run": int(g["run"]),
         "stage": None if g["stage"] is None else f"s{g['stage']}{g['anneal']}",
         "epoch": None if g["epoch"] is None else int(g["epoch"]) / 100,
         "smoke": bool(g["smoke"]),
@@ -85,6 +100,8 @@ def problems(reg: dict, *, paths: bool = False) -> list[str]:
     out: list[str] = []
     seen: set[str] = set(reg.get("bases") or {})
     families = reg.get("families") or {}
+    versions = reg.get("versions") or {}
+    issued = reg.get("runs_issued") or {}
     corpora = reg.get("corpora") or {}
     for row in reg.get("models") or []:
         name = row.get("name", "")
@@ -97,6 +114,10 @@ def problems(reg: dict, *, paths: bool = False) -> list[str]:
             out.append(f"{name}: duplicate name")
         if f["family"] not in families:
             out.append(f"{name}: family {f['family']!r} is not declared in 'families'")
+        elif f"{f['family']}{f['version']}" not in versions:
+            out.append(f"{name}: version {f['family']}{f['version']} is not declared in 'versions' (a version moves by hand)")
+        if f["run"] > issued.get(f["family"], 0):
+            out.append(f"{name}: run r{f['run']} is past runs_issued[{f['family']!r}] = {issued.get(f['family'], 0)} (record the new number)")
         if f["corpus"] not in corpora:
             out.append(f"{name}: corpus {f['corpus']!r} is not declared in 'corpora'")
         parent = row.get("parent")
@@ -122,6 +143,14 @@ def problems(reg: dict, *, paths: bool = False) -> list[str]:
     return out
 
 
+def current(reg: dict, name: str) -> str:
+    """The current registry name for `name` or any of its `old` names; `name` itself when it is neither."""
+    for row in reg["models"]:
+        if name == row["name"] or name in (row.get("old") or []):
+            return row["name"]
+    return name
+
+
 def resolve(reg: dict, name: str, kind: str = "path") -> str:
     """A registry name -- or any of its `old` names -- to its path (kind path | fp32 | run_dir)."""
     for row in reg["models"]:
@@ -143,7 +172,14 @@ def link(reg: dict, *, dry: bool = False) -> list[str]:
     root = Path(expand(reg["link_root"]))
     want: list[tuple[Path, str]] = []
     for row in reg["models"]:
-        want.append((root / row["name"], expand(row["path"])))
+        dst, target = root / row["name"], Path(expand(row["path"]))
+        if target == dst or dst in target.parents:
+            # the path lives in the name's own directory (a run trained into ~/models/rock-olmo/<name>): the
+            # name is that directory, or a link to the run directory when the run lives elsewhere
+            rd = Path(expand(row.get("run_dir") or ""))
+            target = rd if row.get("run_dir") and rd != dst and dst not in rd.parents else None
+        if target is not None:
+            want.append((dst, str(target)))
         fp32 = row.get("fp32")
         if fp32 and fp32 != row["path"]:
             want.append((root / f"{row['name']}-fp32", expand(fp32)))
@@ -151,6 +187,9 @@ def link(reg: dict, *, dry: bool = False) -> list[str]:
             row.get("run_dir") and parse(row["name"])["epoch"] is None
         ):  # an epoch shares its run
             want.append((root / "runs" / row["name"], expand(row["run_dir"])))
+        for o in row.get("old") or []:
+            if OLD_NAME_RE.match(o):  # an earlier registry name: a relative link to the current one
+                want.append((root / o, row["name"]))
     croot = Path(expand(reg["corpus_root"]))
     for key, c in (reg.get("corpora") or {}).items():
         want.append((croot / key, c["dir"]))  # relative: c6 -> v6
@@ -201,23 +240,29 @@ def render(reg: dict) -> str:
         "",
         "<!-- GENERATED by dev/rock_olmo/registry.py render from models.json -- do not edit by hand -->",
         "",
-        f"Naming scheme (adopted {reg['adopted']}): `{reg['scheme']}`",
+        f"Naming scheme (adopted {reg['adopted']}, revised {reg.get('revised', reg['adopted'])}): `{reg['scheme']}`",
         "",
         "| field | meaning |",
         "|---|---|",
         "| `p22l` | the PROCEDURE.md section that produced it: chronological, and the section to open |",
         "| `c6` | corpus version: `~/corpora/rock-olmo-training/c6` (a link to `v6`) |",
-        "| `xml1` | strategy family and attempt; a second try at a recipe is `xml2` |",
+        "| `xml1` | strategy family and its system version: moved by hand, only for a sufficient departure from the previous system (see Versions); stage-0 / stage-1 checkpoints carry the version current when they were trained |",
+        "| `r2` | the run counter, per family: an independent run takes the next number (Runs issued); a run's own anneal and stage-2 work keep it |",
         "| `s2` | training stage: `s0` primer, `s1` pile, `s2` fill/anneal; `a` = an anneal of that stage |",
         "| `-e093` / `-smoke` | a mid-run epoch checkpoint (x100) / a smoke run |",
         "",
         f"Every name is a symlink under `{reg['link_root']}/` to the checkpoint where it was trained "
-        "(`<name>-fp32` and `runs/<name>` beside it); nothing was moved, so the old paths still work.",
+        "(`<name>-fp32` and `runs/<name>` beside it), or the directory it trained in; every earlier name "
+        "is a symlink to the current one, so the old paths still work.",
         "",
         "## Families",
         "",
     ]
     out += [f"- `{k}`: {v}" for k, v in reg["families"].items()]
+    out += ["", "## Versions", ""]
+    out += [f"- `{k}`: {v}" for k, v in (reg.get("versions") or {}).items()]
+    out += ["", "## Runs issued", "", "The highest run number each family has handed out (deleted runs included):", ""]
+    out += [f"- `{k}`: r{v}" for k, v in (reg.get("runs_issued") or {}).items()]
     out += [
         "",
         "## Corpora",

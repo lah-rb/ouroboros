@@ -13,7 +13,7 @@ and winogrande (equal weight per task), SCIENCE pools arc_easy, arc_challenge an
         --markdown dev/rock_olmo/BENCH_FORGETTING.md      # re-render the page only
 
 --markdown writes the page the operator compares training mixes on (2026-10-14): checkpoints grouped by
-registry lineage (family + attempt, corpus), in registry order, with a per-task table; the hand-written
+registry lineage (family + version + run, corpus), in registry order, with a per-task table; the hand-written
 notes below the page's NOTES marker survive every regeneration.
 """
 
@@ -30,8 +30,8 @@ import numpy as np
 #: registry names (dev/rock_olmo/MODELS.md), ordered by rise
 #: p22a (stage 0) is against the BASE: the replay val file is byte-identical in c4, c6 and c7, the base reads
 #: 2.1181 on it (p19 step 0) and p22a 2.1768 (p22c / p23 step 0) -- the c6 rises above start from there.
-RISE = {"base": 0.0, "p22a-c6-xml1-s0a": 2.77, "p19-c4-cpt1-s1-e093": 2.84, "p22c-c6-xml1-s1": 3.45, "p23-c7-xml2-s1": 0.65, "p23-c7-xml2-s1-e164": 0.56, "p19-c4-cpt1-s1": 4.42,
-        "p22j-c6-xml1-s2": 5.39, "p19-c4-cpt1-s2": 6.61, "p22l-c6-xml1-s2": 8.01}  # fmt: skip
+RISE = {"base": 0.0, "p22a-c6-xml1-r1-s0a": 2.77, "p19-c4-cpt1-r1-s1-e093": 2.84, "p22c-c6-xml1-r1-s1": 3.45, "p23-c7-xml1-r2-s1": 0.65, "p23-c7-xml1-r2-s1-e164": 0.56, "p19-c4-cpt1-r1-s1": 4.42,
+        "p22j-c6-xml1-r1-s2": 5.39, "p19-c4-cpt1-r1-s2": 6.61, "p22l-c6-xml1-r1-s2": 8.01}  # fmt: skip
 GENERAL = ("lambada_openai", "hellaswag", "piqa", "winogrande")
 SCIENCE = ("arc_easy", "arc_challenge", "sciq")
 NORM = ("hellaswag", "arc_easy", "arc_challenge", "piqa")
@@ -136,8 +136,10 @@ def render_markdown(out: dict, notes: str = "") -> str:
     try:
         import registry
 
-        order = [m["name"] for m in registry.load()["models"]]
+        reg = registry.load()
+        order = [m["name"] for m in reg["models"]]
         parse = registry.parse
+        out = {registry.current(reg, n): r for n, r in out.items()}  # data stored under an earlier name
     except Exception:  # noqa: BLE001 -- the page still renders, unsorted and ungrouped
         order, parse = [], None
     names = [n for n in out if n != "base"]
@@ -146,7 +148,7 @@ def render_markdown(out: dict, notes: str = "") -> str:
     def group(n: str) -> str:
         try:
             f = parse(n)
-            return f"{f['family']}{f['attempt']} lineage (corpus {f['corpus']})"
+            return f"{f['family']}{f['version']}-r{f['run']} lineage (corpus {f['corpus']})"
         except Exception:  # noqa: BLE001
             return "other"
 

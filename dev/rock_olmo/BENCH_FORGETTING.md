@@ -9,22 +9,22 @@ Every number is the change against the base model on IDENTICAL items, in accurac
 | checkpoint | replay rise | wikitext ppl | GENERAL | SCIENCE | MMLU |
 |---|---|---|---|---|---|
 | base | — | 11.5 | 66.2 avg | 70.4 avg | 38.2 |
-| **cpt1 lineage (corpus c4)** | | | | | |
-| `p19-c4-cpt1-s1-e093` | +2.84% | 12.9 | -2.2 | -1.3 | -0.5† |
-| `p19-c4-cpt1-s1` | +4.42% | 13.8 | -2.8 | -0.7† | -1.8 |
-| `p19-c4-cpt1-s2` | +6.61% | 15.2 | -3.0 | -0.2† | -0.6† |
-| **xml1 lineage (corpus c6)** | | | | | |
-| `p22a-c6-xml1-s0a` | +2.77% | 12.7 | -1.1 | -0.6† | +1.1† |
-| `p22c-c6-xml1-s1` | +3.45% | 15.2 | -3.7 | -1.8 | -2.9 |
-| `p22j-c6-xml1-s2` | +5.39% | 16.4 | -4.6 | -1.4 | -2.6 |
-| `p22l-c6-xml1-s2` | +8.01% | 18.3 | -5.3 | -2.0 | -3.4 |
-| **xml2 lineage (corpus c7)** | | | | | |
-| `p23-c7-xml2-s1` | +0.65% | 14.2 | -4.4 | -1.7 | -1.9 |
-| `p23-c7-xml2-s1-e164` | +0.56% | 14.0 | -3.9 | -1.6 | -2.0 |
+| **cpt1-r1 lineage (corpus c4)** | | | | | |
+| `p19-c4-cpt1-r1-s1-e093` | +2.84% | 12.9 | -2.2 | -1.3 | -0.5† |
+| `p19-c4-cpt1-r1-s1` | +4.42% | 13.8 | -2.8 | -0.7† | -1.8 |
+| `p19-c4-cpt1-r1-s2` | +6.61% | 15.2 | -3.0 | -0.2† | -0.6† |
+| **xml1-r1 lineage (corpus c6)** | | | | | |
+| `p22a-c6-xml1-r1-s0a` | +2.77% | 12.7 | -1.1 | -0.6† | +1.1† |
+| `p22c-c6-xml1-r1-s1` | +3.45% | 15.2 | -3.7 | -1.8 | -2.9 |
+| `p22j-c6-xml1-r1-s2` | +5.39% | 16.4 | -4.6 | -1.4 | -2.6 |
+| `p22l-c6-xml1-r1-s2` | +8.01% | 18.3 | -5.3 | -2.0 | -3.4 |
+| **xml1-r2 lineage (corpus c7)** | | | | | |
+| `p23-c7-xml1-r2-s1` | +0.65% | 14.2 | -4.4 | -1.7 | -1.9 |
+| `p23-c7-xml1-r2-s1-e164` | +0.56% | 14.0 | -3.9 | -1.6 | -2.0 |
 
 ## Per task
 
-| task (base acc) | `p19-c4-cpt1-s1-e093` | `p19-c4-cpt1-s1` | `p19-c4-cpt1-s2` | `p22a-c6-xml1-s0a` | `p22c-c6-xml1-s1` | `p22j-c6-xml1-s2` | `p22l-c6-xml1-s2` | `p23-c7-xml2-s1` | `p23-c7-xml2-s1-e164` |
+| task (base acc) | `p19-c4-cpt1-r1-s1-e093` | `p19-c4-cpt1-r1-s1` | `p19-c4-cpt1-r1-s2` | `p22a-c6-xml1-r1-s0a` | `p22c-c6-xml1-r1-s1` | `p22j-c6-xml1-r1-s2` | `p22l-c6-xml1-r1-s2` | `p23-c7-xml1-r2-s1` | `p23-c7-xml1-r2-s1-e164` |
 |---|---|---|---|---|---|---|---|---|---|
 | lambada_openai (65.1) | -6.1 | -9.3 | -10.4 | -2.7 | -12.0 | -14.8 | -16.8 | -12.0 | -11.1 |
 | hellaswag (59.0) | -1.1† | -0.4† | +0.3† | -0.2† | -1.1† | -0.7† | -0.4† | -1.8 | -1.8 |
@@ -41,23 +41,23 @@ Items per task: lambada_openai 5,153, hellaswag 2,000, piqa 1,838, winogrande 1,
 
 ## Findings (first run, 2026-10-14)
 
-- **The cpt1 lineage forgets less at every stage.**
-  - Its stage-2 anneal (`p19-c4-cpt1-s2`) is the least forgetful checkpoint: SCIENCE and MMLU are back within noise.
+- **The cpt1-r1 lineage forgets less at every stage.**
+  - Its stage-2 anneal (`p19-c4-cpt1-r1-s2`) is the least forgetful checkpoint: SCIENCE and MMLU are back within noise.
   - It recovered while its replay loss ROSE (+4.42 % to +6.61 %), so the replay loss alone does not track what the anneal does.
-- **Forgetting accumulates down the xml1 lineage.** Each step (s1, then s2j, then s2l) adds about a point of GENERAL loss and 2–3 points of LAMBADA.
-  - `p22l-c6-xml1-s2` is the best species identifier (bands → name 0.89 exact, 0.23 real) and also the most forgetful.
+- **Forgetting accumulates down the xml1-r1 lineage.** Each step (s1, then s2j, then s2l) adds about a point of GENERAL loss and 2–3 points of LAMBADA.
+  - `p22l-c6-xml1-r1-s2` is the best species identifier (bands → name 0.89 exact, 0.23 real) and also the most forgetful.
 - **LAMBADA (−6 to −17) and arc_easy (−2 to −4) carry most of the damage everywhere.**
   - Hellaswag, winogrande and arc_challenge stay within noise in every checkpoint.
   - Every checkpoint pays some general-text cost from the first one (+2.84 % replay); no replay rise above zero was free.
 - ~~**Replay rise is not comparable across lineages.** `p22c` at +3.45 % costs more than `p19 s2` at +6.61 %. Each lineage measures replay on its own set (c4 base 2.118, c6 base 2.177).~~ **CORRECTED 2026-10-18.**
   - It is the SAME set: `val-replay` is byte-identical in c4, c6 and c7. The base model reads 2.1181 on it; stage 0 (`p22a`) reads 2.1768.
   - So the c6 "rise" column starts from a model already +2.77 % above the base.
-  - Against the base, the xml1 rises are p22c **+6.31 %**, p22j +8.31 % and p22l +11.0 %. The cpt1 rises (p19 started from the base) are already base-relative.
+  - Against the base, the xml1-r1 rises are p22c **+6.31 %**, p22j +8.31 % and p22l +11.0 %. The cpt1-r1 rises (p19 started from the base) are already base-relative.
   - On one axis the two lineages line up: p22c at +6.31 % costs GENERAL −3.7 and p19 s2 at +6.61 % costs −3.0. That is no longer a paradox.
 
 ## Stage 0 (added 2026-10-18)
 
-`p22a-c6-xml1-s0a` is the FIM primer plus its anneal, the init of p22c and p23. It is cheap on tasks:
+`p22a-c6-xml1-r1-s0a` is the FIM primer plus its anneal, the init of p22c and p23. It is cheap on tasks:
 - GENERAL −1.1, and only LAMBADA −2.7 is outside noise;
 - SCIENCE −0.6†, MMLU +1.1†;
 - wikitext 11.5 → 12.7.
@@ -66,7 +66,7 @@ It does move the replay loss +2.77 % above the base. Stage 1 then did most of th
 
 ## Comparing the next training mix
 
-The next mix has to keep `p22l`'s identification while forgetting like the cpt1 lineage. Judge it on three things:
+The next mix has to keep `p22l`'s identification while forgetting like the cpt1-r1 lineage. Judge it on three things:
 - task deltas (GENERAL, SCIENCE, MMLU and the per-task rows);
 - wikitext perplexity, the shared general-loss axis;
 - its own replay rise, within its own lineage.

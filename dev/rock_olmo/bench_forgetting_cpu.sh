@@ -31,15 +31,15 @@ export OMP_NUM_THREADS=${THREADS:-16} MKL_NUM_THREADS=${THREADS:-16} TOKENIZERS_
 # name | model dir | replay rise in its own run (eval_replay_loss vs that run's step 0)
 CKPTS=(
   "base|$TOK|0"
-  "p19-c4-cpt1-s1-e093|$R/p19-c4-cpt1-s1-e093|+2.84% (c4 replay set)"
-  "p22a-c6-xml1-s0a|$R/p22a-c6-xml1-s0a|stage 0 FIM primer, the init of p22c and p23 (c6 replay set = its 2.177)"
-  "p22c-c6-xml1-s1|$R/p22c-c6-xml1-s1|+3.45% (c6 replay set)"
-  "p23-c7-xml2-s1|$R/p23-c7-xml2-s1/final|+0.65% (same replay val file; p23 final, §23)"
-  "p23-c7-xml2-s1-e164|$R/p23-c7-xml2-s1/keep-checkpoint-7700|+0.56% (p23 kept step 7700)"
-  "p19-c4-cpt1-s1|$R/p19-c4-cpt1-s1|+4.42% (c4 replay set)"
-  "p19-c4-cpt1-s2|$R/p19-c4-cpt1-s2|+6.6% (c4 replay set)"
-  "p22j-c6-xml1-s2|$R/p22j-c6-xml1-s2|stage 2 (c6 replay set)"
-  "p22l-c6-xml1-s2|$R/p22l-c6-xml1-s2|stage 2, best identifier (c6 replay set)"
+  "p19-c4-cpt1-r1-s1-e093|$R/p19-c4-cpt1-r1-s1-e093|+2.84% (c4 replay set)"
+  "p22a-c6-xml1-r1-s0a|$R/p22a-c6-xml1-r1-s0a|stage 0 FIM primer, the init of p22c and p23 (c6 replay set = its 2.177)"
+  "p22c-c6-xml1-r1-s1|$R/p22c-c6-xml1-r1-s1|+3.45% (c6 replay set)"
+  "p23-c7-xml1-r2-s1|$R/p23-c7-xml1-r2-s1/final|+0.65% (same replay val file; p23 final, §23)"
+  "p23-c7-xml1-r2-s1-e164|$R/p23-c7-xml1-r2-s1/keep-checkpoint-7700|+0.56% (p23 kept step 7700)"
+  "p19-c4-cpt1-r1-s1|$R/p19-c4-cpt1-r1-s1|+4.42% (c4 replay set)"
+  "p19-c4-cpt1-r1-s2|$R/p19-c4-cpt1-r1-s2|+6.6% (c4 replay set)"
+  "p22j-c6-xml1-r1-s2|$R/p22j-c6-xml1-r1-s2|stage 2 (c6 replay set)"
+  "p22l-c6-xml1-r1-s2|$R/p22l-c6-xml1-r1-s2|stage 2, best identifier (c6 replay set)"
 )
 TASK_GROUPS=(
   "full|lambada_openai,piqa,winogrande,arc_easy,arc_challenge,sciq,wikitext|"
