@@ -68,6 +68,8 @@ ROWS = {"clean": 12, "variation_per_tier": 12, "lines_clean": 4, "reference_per_
 LIBS_ROWS = {"lines>elements": 4, "bands+elements>name": 4}
 #: §23g (--libs-saha): the chain's composition step and its identification route, as many as the element ones
 ABUNDANCE_ROWS = {"lines+elements>composition": 4, "bands+composition>name": 4}
+#: §23h (--vary-composition): the same four composition rows, half with the elements shown and half masked
+VARIED_ROWS = {"lines+elements>composition": 2, "lines>composition": 2, "bands+composition>name": 4}
 KEPT_SHARE = 0.20
 REFERENCE_KIND = "g:bands>reference"
 
@@ -119,9 +121,10 @@ def reference_rows(rec, peaks, pool, n: int, *, val: bool, ns: str) -> list[dict
     return rows
 
 
-def rows_for(rec: cx.XmlRecord, peaks, pool, *, val: bool, libs_full: bool = False, libs_saha: bool = False) -> list[dict]:
+def rows_for(rec: cx.XmlRecord, peaks, pool, *, val: bool, libs_full: bool = False, libs_saha: bool = False,
+             vary_composition: bool = False) -> list[dict]:
     ns = "av" if val else "a"
-    n = (lambda key: 2) if val else (lambda key: {**ROWS, **LIBS_ROWS, **ABUNDANCE_ROWS}[key])
+    n = (lambda key: 2) if val else (lambda key: {**ROWS, **LIBS_ROWS, **(VARIED_ROWS if vary_composition else ABUNDANCE_ROWS)}[key])
     out = cr.jittered_rows(rec, ("bands",), "name", n("clean"), val=val, ns=ns, digits=True, jitter_libs=True)
     out += variation_rows(rec, peaks, pool, n("variation_per_tier"), val=val, ns=ns)
     out += reference_rows(rec, peaks, pool, n("reference_per_tier"), val=val, ns=ns)
@@ -133,7 +136,10 @@ def rows_for(rec: cx.XmlRecord, peaks, pool, *, val: bool, libs_full: bool = Fal
         out += cr.jittered_rows(rec, ("bands", "elements"), "name", n("bands+elements>name"), val=val, ns=ns, digits=True)
     if libs_saha:  # species without an abundance composition render none of these (cr.jittered_rows returns [])
         out += cr.jittered_rows(rec, ("lines", "elements"), "composition", n("lines+elements>composition"), val=val, ns=ns,
-                                digits=True, jitter_libs=True, libs_full=True, libs_saha=True)
+                                digits=True, jitter_libs=True, libs_full=True, libs_saha=True, vary_composition=vary_composition)
+        if vary_composition:
+            out += cr.jittered_rows(rec, ("lines",), "composition", n("lines>composition"), val=val, ns=ns, digits=True,
+                                    jitter_libs=True, libs_full=True, libs_saha=True, vary_composition=True)
         out += cr.jittered_rows(rec, ("bands", "composition"), "name", n("bands+composition>name"), val=val, ns=ns, digits=True,
                                 libs_saha=True)
     out += cg.granular_rows(rec, val=val, pairs=((("formula",), "name"),), exposures=0 if val else ROWS["formula>name"])
@@ -169,7 +175,10 @@ def main() -> int:
     ap.add_argument("--notation-mix", type=int, default=0, help="§23e: formula -> name rows per notation family per mix species")
     ap.add_argument("--libs-full", action="store_true", help="§23f: measured-form LIBS rows, lines -> elements, bands + elements -> name")
     ap.add_argument("--libs-saha", action="store_true", help="§23g: the Saha measured form + lines + elements -> composition, bands + composition -> name")
+    ap.add_argument("--vary-composition", action="store_true", help="§23h: varied compositions; the composition rows split elements-shown / masked")
     args = ap.parse_args()
+    if args.vary_composition and not args.libs_saha:
+        raise SystemExit("--vary-composition varies the abundance rows: give --libs-saha too")
     if args.libs_saha and not args.libs_full:
         raise SystemExit("--libs-saha shapes the measured form: give --libs-full too")
     from package import load_tokenizer
@@ -186,7 +195,8 @@ def main() -> int:
     new_train, new_val = [], []
     for rec in trained:
         (new_val if rec.species in val_sp else new_train).extend(
-            rows_for(rec, canon[rec.species], pool, val=rec.species in val_sp, libs_full=args.libs_full, libs_saha=args.libs_saha))
+            rows_for(rec, canon[rec.species], pool, val=rec.species in val_sp, libs_full=args.libs_full, libs_saha=args.libs_saha,
+                     vary_composition=args.vary_composition))
     mix_species = []
     if args.notation_mix:
         src = fnn.load_sources()
@@ -218,7 +228,7 @@ def main() -> int:
             s[2] += 1
     kept_train = [r for r in kept if not r.get("val")]
     man = {
-        "arm": "v3b anneal (§22l)" + (" + notation mix (§23e)" if args.notation_mix else "") + (" + full LIBS (§23f)" if args.libs_full else "") + (" + Saha abundance (§23g)" if args.libs_saha else ""), "init": "the budget arm's final_fp32", "tiers": TIERS, "rows_per_species": {**ROWS, **(LIBS_ROWS if args.libs_full else {}), **(ABUNDANCE_ROWS if args.libs_saha else {})}, "kept_share": KEPT_SHARE,
+        "arm": "v3b anneal (§22l)" + (" + notation mix (§23e)" if args.notation_mix else "") + (" + full LIBS (§23f)" if args.libs_full else "") + (" + Saha abundance (§23g)" if args.libs_saha else "") + (" + varied compositions (§23h)" if args.vary_composition else ""), "init": "the budget arm's final_fp32", "tiers": TIERS, "rows_per_species": {**ROWS, **(LIBS_ROWS if args.libs_full else {}), **((VARIED_ROWS if args.vary_composition else ABUNDANCE_ROWS) if args.libs_saha else {})}, "kept_share": KEPT_SHARE,
         **({"abundance": cr.abundance_census(trained, val_sp, new_train)} if args.libs_saha else {}),
         "train_rows_new": len(new_train), "train_tokens_new": sum(tokens_by.values()), "val_rows_new": len(new_val),
         "kept_rows": {"train": len(kept_train), "val": len(kept) - len(kept_train)},

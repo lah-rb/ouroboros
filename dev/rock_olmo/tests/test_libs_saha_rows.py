@@ -93,3 +93,27 @@ def test_rows_use_the_saha_form_only_for_abundance_species(monkeypatch):
     old = cr.jittered_rows(other, ("lines",), "elements", 1, val=False, ns="t", digits=True, jitter_libs=True, libs_full=True,
                            libs_saha=True)
     assert len(old) == 1 and "libs_form" not in old[0] and "electron_density" not in old[0]["prompt"]
+
+
+def test_a_varied_composition_keeps_the_element_set_and_is_seeded():
+    comp = {"Fe": 2.0, "O": 3.0}
+    draws = [cr.composition_draw(HEM, comp, "t", "g:lines>composition", k) for k in range(200)]
+    assert all(set(d) == {"Fe", "O"} for d in draws)
+    assert draws[7] == cr.composition_draw(HEM, comp, "t", "g:lines>composition", 7)
+    lo, hi = cr.COMPOSITION_CLIP
+    assert all(lo * comp[e] - 1e-9 <= d[e] <= hi * comp[e] + 1e-9 for d in draws for e in d)
+    kept = sum(d == comp for d in draws) / len(draws)
+    assert 0.15 < kept < 0.35  # COMPOSITION_TRUE_SHARE = 0.25
+
+
+@needs_data
+def test_varied_rows_regenerate_the_lines_and_the_masked_pair_hides_the_elements(monkeypatch):
+    monkeypatch.setattr(cr, "_composition_table", lambda path=cr.COMPOSITION_TABLE: {"Hematite": {"basis": "ideal", "composition": {"Fe": 2.0, "O": 3.0}}})
+    rows = cr.jittered_rows(HEM, ("lines",), "composition", 12, val=False, ns="t", digits=True, jitter_libs=True,
+                            libs_full=True, libs_saha=True, vary_composition=True)
+    assert len({r["completion"] for r in rows}) > 3  # the answers vary...
+    assert all("elements=" not in r["prompt"] for r in rows)  # ...and the element set is masked
+    varied = [r for r in rows if r["composition_varied"]]
+    assert varied and any(r["lines_shown"] != rows[0]["lines_shown"] for r in varied)
+    fixed = cr.jittered_rows(HEM, ("lines", "elements"), "composition", 4, val=False, ns="t", digits=True, libs_full=True, libs_saha=True)
+    assert {r["completion"] for r in fixed} == {"O 6 0 . 0 Fe 4 0 . 0"} and "composition_varied" not in fixed[0]

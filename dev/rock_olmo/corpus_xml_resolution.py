@@ -65,8 +65,13 @@ from fim_transform import fim_wrap  # noqa: E402
 GRID = {"lab": 1, "portable": 5, "handheld": 10}
 #: §23f pairs, rendered only when --exposures names them (TRAIN_PAIRS stays the older recipes' set)
 LIBS_PAIRS = ((("lines",), "elements"), (("bands", "elements"), "name"))
-#: §23g abundance pairs (--libs-saha): the chain's composition step and its identification route
-ABUNDANCE_PAIRS = ((("lines", "elements"), "composition"), (("bands", "composition"), "name"))
+#: §23g abundance pairs (--libs-saha): the chain's composition step and its identification route; §23h adds the
+#: element-masked step (lines alone -> composition), rendered only when --exposures names it
+ABUNDANCE_PAIRS = ((("lines", "elements"), "composition"), (("bands", "composition"), "name"), (("lines",), "composition"))
+#: §23h (--vary-composition): each composition row draws its own composition around the species' (lines regenerated)
+COMPOSITION_TRUE_SHARE = 0.25  # rows that keep the species' true composition
+COMPOSITION_SIGMA = 0.35  # per-element log-normal factor on the counts...
+COMPOSITION_CLIP = (0.5, 2.0)  # ...clipped to x0.5-2, then renormalised by the at% rendering
 LIBS_T_RANGE = (8000, 12000)  # libs_layer.TEMPERATURE_PAIR: the LIBS plasma window a row's temperature is drawn from
 NE_LOG10_RANGE = (16.0, 18.0)  # §23g: n_e drawn log-uniform over 1e16-1e18 cm^-3 and stated in the block
 NOISE_SIGMA_RANGE = (0.10, 0.20)  # §23g: per-row multiplicative (log-normal) intensity noise, 10-20 %
@@ -135,6 +140,17 @@ def abundance_composition(rec: cx.XmlRecord) -> dict[str, float] | None:
     return comp
 
 
+def composition_draw(rec: cx.XmlRecord, composition: dict[str, float], *key: object) -> dict[str, float]:
+    """§23h: one row's composition. With COMPOSITION_TRUE_SHARE the species' own; otherwise every element's count times
+    exp(N(0, COMPOSITION_SIGMA)) clipped to COMPOSITION_CLIP. The element set never changes, so step 1's answer stands;
+    only the stoichiometry moves, and the lines are regenerated from it, so only the lines can carry the answer."""
+    rng = sv.rng_for("s23h-comp", rec.species, *key)
+    if rng.random() < COMPOSITION_TRUE_SHARE:
+        return dict(composition)
+    lo, hi = COMPOSITION_CLIP
+    return {el: n * min(hi, max(lo, math.exp(rng.gauss(0.0, COMPOSITION_SIGMA)))) for el, n in sorted(composition.items())}
+
+
 def ne_str(n_e: float) -> str:
     """Two significant figures, plain exponent: 3.2e17."""
     m, e = f"{n_e:.1e}".split("e")
@@ -167,6 +183,7 @@ def saha_draw(
 def jittered_rows(
     rec: cx.XmlRecord, cues: tuple[str, ...], target: str, n: int, *, val: bool, ns: str,
     digits: bool = False, jitter_libs: bool = False, libs_full: bool = False, libs_saha: bool = False,
+    vary_composition: bool = False,
 ) -> list[dict]:
     """`libs_full` (§23f): rows that show LIBS show the MEASURED form (cx.libs_peaks_block) at a drawn
     temperature instead of the four-line block. `libs_saha` (§23g): for a species with an abundance
@@ -185,8 +202,9 @@ def jittered_rows(
         else:
             jrec, grid, klass, off = rec, None, "none", 0.0
         peaks, t_k, n_e = None, None, None
-        if libs_full and "lines" in cues and comp is not None:
-            peaks, t_k, n_e = saha_draw(rec, comp, ns, kind, k, jitter=jitter_libs)
+        row_comp = composition_draw(rec, comp, ns, kind, k) if (vary_composition and target == "composition") else comp
+        if libs_full and "lines" in cues and row_comp is not None:
+            peaks, t_k, n_e = saha_draw(rec, row_comp, ns, kind, k, jitter=jitter_libs)
         elif libs_full and "lines" in cues:
             peaks, t_k = libs_draw(rec, ns, kind, k, jitter=jitter_libs)
         elif jitter_libs and "lines" in cues:
@@ -194,7 +212,7 @@ def jittered_rows(
         order = cx.ORDERS[k % 2]
         libs_first = both and (k // 2) % 2 == 1
         text = cx.stripped_record(jrec, set(cues), target, libs_first=libs_first, raman_resolution=grid, digits=digits,
-                                  libs_peaks=peaks, libs_temperature=t_k, libs_electron_density=n_e, composition=comp)
+                                  libs_peaks=peaks, libs_temperature=t_k, libs_electron_density=n_e, composition=row_comp)
         pre, suf = text.split(cx.BLANK)
         rows.append(
             {
@@ -205,7 +223,7 @@ def jittered_rows(
                 "perm": "libs_first" if libs_first else "raman_first",
                 "order": order,
                 "prompt": fim_wrap(pre, "", suf, order),
-                "completion": cx.stripped_answer(rec, target, composition=comp),
+                "completion": cx.stripped_answer(rec, target, composition=row_comp),
                 "val": val,
                 "instrument": klass,
                 "grid": grid,
@@ -214,6 +232,7 @@ def jittered_rows(
                 "lines_shown": peaks if peaks is not None else jrec.libs,
                 **({"temperature_k": t_k} if t_k else {}),
                 **({"electron_density_cm3": n_e, "libs_form": "saha"} if n_e else {}),
+                **({"composition_varied": row_comp != comp} if vary_composition and target == "composition" else {}),
             }
         )
     return rows
@@ -235,7 +254,7 @@ def parse_exposures(spec: str) -> dict[str, int]:
 
 def rows_for(
     rec: cx.XmlRecord, *, val: bool, digits: bool = False, jitter_libs: bool = False, exposures: dict[str, int] | None = None,
-    libs_full: bool = False, libs_saha: bool = False,
+    libs_full: bool = False, libs_saha: bool = False, vary_composition: bool = False,
 ) -> list[dict]:
     """`exposures` (§22j) sets the train rows per pair and drops the pairs it omits; None is
     §22h/§22i's allocation (16 for the headline pairs, 8 for the rest, all ten pairs)."""
@@ -248,7 +267,7 @@ def rows_for(
         if any(c in BAND_CUES for c in cues) or ((jitter_libs or libs_full) and "lines" in cues):
             n = 2 if val else n_train
             out += jittered_rows(rec, cues, target, n, val=val, ns="v" if val else "t", digits=digits, jitter_libs=jitter_libs,
-                                 libs_full=libs_full, libs_saha=libs_saha)
+                                 libs_full=libs_full, libs_saha=libs_saha, vary_composition=vary_composition)
         else:
             out += cg.granular_rows(rec, val=val, pairs=((cues, target),), exposures=0 if val else n_train)
     return out
@@ -288,7 +307,10 @@ def main() -> int:
     ap.add_argument("--exposures", default="", help="§22j: train rows per pair, e.g. 'bands>name=64,formula>name=8'; omitted pairs dropped")
     ap.add_argument("--libs-full", action="store_true", help="§23f: LIBS rows in the measured form at drawn temperatures")
     ap.add_argument("--libs-saha", action="store_true", help="§23g: the Saha measured form + the composition pairs (needs --libs-full)")
+    ap.add_argument("--vary-composition", action="store_true", help="§23h: every composition row draws its own composition (needs --libs-saha)")
     args = ap.parse_args()
+    if args.vary_composition and not args.libs_saha:
+        raise SystemExit("--vary-composition varies the abundance rows: give --libs-saha too")
     if args.libs_saha and not args.libs_full:
         raise SystemExit("--libs-saha shapes the measured form: give --libs-full too")
     exposures = parse_exposures(args.exposures) if args.exposures else None
@@ -310,7 +332,7 @@ def main() -> int:
     for rec in trained:
         (new_val if rec.species in val_sp else new_train).extend(
             rows_for(rec, val=rec.species in val_sp, digits=args.digits, jitter_libs=args.jitter_lines, exposures=exposures,
-                     libs_full=args.libs_full, libs_saha=args.libs_saha)
+                     libs_full=args.libs_full, libs_saha=args.libs_saha, vary_composition=args.vary_composition)
         )
     P = tok([r["prompt"] for r in new_train], add_special_tokens=False)["input_ids"]
     C = tok([r["completion"] for r in new_train], add_special_tokens=False)["input_ids"]
@@ -345,6 +367,7 @@ def main() -> int:
         "jitter_lines": args.jitter_lines,
         "libs_full": args.libs_full,
         "libs_saha": args.libs_saha,
+        "vary_composition": args.vary_composition,
         **({"abundance": abundance_census(trained, val_sp, new_train)} if args.libs_saha else {}),
         "grid": GRID,
         "exposures": {"per_pair": exposures} if exposures else {"headline": EXPOSURES_HEADLINE, "other": EXPOSURES_OTHER, "headline_pairs": HEADLINE},

@@ -42,9 +42,12 @@ SEED = 20261024
 NE_EXACT = "1.0e17"
 
 
+MASKED = False  # §23h --masked: the same prompts with the element set hidden (lines alone -> composition)
+
+
 def prompt_for(rec: cx.XmlRecord, composition: dict[str, float]) -> str:
     peaks = pl.saha_exact_peaks(rec, composition)
-    text = cx.stripped_record(rec, {"lines", "elements"}, "composition", digits=True, libs_peaks=peaks,
+    text = cx.stripped_record(rec, {"lines"} if MASKED else {"lines", "elements"}, "composition", digits=True, libs_peaks=peaks,
                               libs_temperature=cx.LIBS_T, libs_electron_density=NE_EXACT, composition=composition)  # fmt: skip
     return pl._prompt(text)
 
@@ -171,7 +174,10 @@ def main() -> int:
     ap.add_argument("--limit", type=int, default=0, help="smoke runs only: the first N prompts")
     ap.add_argument("--out")
     ap.add_argument("--report", help="print the report for a stored --out")
+    ap.add_argument("--masked", action="store_true", help="§23h: hide the element set in every prompt")
     a = ap.parse_args()
+    global MASKED
+    MASKED = a.masked
     if a.report:
         print(report([json.loads(x) for x in open(a.report)], a.records))
         return 0

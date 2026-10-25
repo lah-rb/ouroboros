@@ -161,10 +161,11 @@ def abundance_probes(trained, untouched, val, n: int) -> list[dict]:
                 s1 = cx.stripped_record(rec, {"lines"}, "elements", digits=True, libs_peaks=peaks, libs_temperature=t,
                                         libs_electron_density=ne)
                 out.append({"step": "lines>elements·saha", "gold": cx.record_elements(rec), **common, "prompt": _prompt(s1)})
-                s15 = cx.stripped_record(rec, {"lines", "elements"}, "composition", digits=True, libs_peaks=peaks,
-                                         libs_temperature=t, libs_electron_density=ne, composition=comp)
-                out.append({"step": "lines+elements>composition", "gold": cx.composition_str(comp),
-                            "gold_pct": gold_percent(comp), **common, "prompt": _prompt(s15)})
+                for step, known in (("lines+elements>composition", {"lines", "elements"}), ("lines>composition", {"lines"})):
+                    s15 = cx.stripped_record(rec, known, "composition", digits=True, libs_peaks=peaks, libs_temperature=t,
+                                             libs_electron_density=ne, composition=comp)  # §23h: the masked step beside it
+                    out.append({"step": step, "gold": cx.composition_str(comp), "gold_pct": gold_percent(comp), **common,
+                                "prompt": _prompt(s15)})
     return out
 
 
@@ -366,13 +367,17 @@ def report(paths: list[str], records_path: str = RECORDS) -> str:
                         tp, fp, fn = (sum(r[k] for r in rs) for k in ("tp", "fp", "fn"))
                         L.append(f"| {m} | {g} | {d} | {len(rs)} | {sum(r['exact'] for r in rs) / len(rs):.3f} | "
                                  f"{tp / max(1, tp + fp):.3f} | {tp / max(1, tp + fn):.3f} |")
-        L += ["", "### lines + elements -> composition (§23g; atomic %)", "",
-              "| model | group | draw | n | element set exact | MAE (at%) | within ±2 at% | major-element order | max error ≤ 5 at% |",
-              "|---|---|---|---|---|---|---|---|---|"]
-        for m in models:
+        for cstep, title in (("lines+elements>composition", "lines + elements -> composition (§23g; atomic %)"),
+                             ("lines>composition", "lines -> composition, elements masked (§23h; atomic %)")):
+          if not any(r.get("step") == cstep for r in rows):
+            continue
+          L += ["", f"### {title}", "",
+                "| model | group | draw | n | element set exact | MAE (at%) | within ±2 at% | major-element order | max error ≤ 5 at% |",
+                "|---|---|---|---|---|---|---|---|---|"]
+          for m in models:
             for g in ("trained", "val", "untouched", "untouched·novel"):
                 for d in ("exact", "drawn"):
-                    rs = [r for r in rows if r["model"] == m and r.get("step") == "lines+elements>composition" and r["draw"] == d
+                    rs = [r for r in rows if r["model"] == m and r.get("step") == cstep and r["draw"] == d
                           and (r["group"] == g or (g == "untouched·novel" and r["group"] == "untouched" and r["novel"]))]
                     if rs:
                         n = len(rs)
