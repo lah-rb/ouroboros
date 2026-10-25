@@ -5789,3 +5789,60 @@ Examples: augite (measured, R061086) Ca 0.88 Mg 0.83 Fe 0.13 Si 1.89 O 6, with i
 2. **More bands, position-sorted, with intensities.** Four intensity-ranked bands cannot hold two phases. The §22k sorted K = 6–8 rendering, with relative intensities, lets any subset match without a `<top>` anchor.
 3. **Synthetic mixtures from the canonical spectra, as this probe builds them.** Brightness should be drawn log-uniform per phase, not equal, since cross-sections are unknown. The LIBS lines come from the mixed composition through libs_saha, which is physically additive apart from matrix effects.
 4. **Real multi-phase samples for evaluation.** RRUFF / ROD have none. PTAL's natural Mars-analogue rocks (Raman + LIBS, permission pending) are the obvious source. Rock-level spectra from the corpus papers are a second one.
+
+## 26. Multi-phase stage 2: a sample, not a single mineral (operator, 2026-10-25; decisions in progress)
+
+**Why.** The §23 mixture probe found that a single-phase model:
+- names a dominant phase as well as a pure one, but fails at 50 / 50;
+- is anchored on the `<top>` band;
+- holds no second phase;
+- writes compositions that ignore the mixing ratio.
+
+The abundance arms (§23g, §23h) showed how the model learns, through an element-set lookup with intensities read as a fingerprint, but not a path to the task. Operator: "I think this is the direction to pursue next." Stage 2 moves from single-mineral prediction to samples.
+
+**Rulings (operator, 2026-10-25).**
+- **Base on p23f, with its full LIBS line set (§23f), not p23g / p23h.** No Saha abundance or composition rows carry forward.
+- **The work gets its own section,** since stage 2 departs from single-mineral prediction.
+- **The xml id in the model name changes with the promoted schema.**
+  - A bump to xml3 is not available: xml3 is §23b's LR arm, and the xml attempt counter is global through xml18 (§24 / §25 stage-0 arms and soups). A bump would read as xml19, a counter, not the schema.
+  - The schema gets its own family, `mix`, declared in models.json: "multi-phase sample XML fill (s2) on the xml lineage's stage-1 pile".
+  - Names: `p26-c7-mix1-s2` for the budget arm, `p26-c7-mix1-s2a` for its anneal; a second attempt at the recipe is `mix2`. The corpus stays c7, since stage-2 builds live inside v7. Rows are registered at launch, because models.json needs the run paths.
+
+**The task.** Given a sample's observed blocks, name its phases, major first. The single-phase record becomes the one-phase case.
+
+**Constraints found while setting up (2026-10-25).**
+- **The band rendering.**
+  - Intensity-ranked `<top>` / `<next>` is the anchor the probe exposed, and four bands cannot hold two phases.
+  - Position-sorted lists have a failure on record: §22k, trained from stage 1 with sorted 4–8 band lists and real-like variation, collapsed to a fixed guess ("Sulphur" 100 of 150, 0.00 even on its training prompts).
+  - Only 3 % of pack Raman peaks carry an intensity, mostly codes (w, m, vw, s, vs). An intensity-ranked format cannot take pack values without inventing ranks.
+- **LIBS in p23f's form.** Each element's lines are relative to that element's strongest line, never comparable across elements. A mixture's block in this form is the union of the two element groups and says nothing about the shares. That is consistent with the probe: element reading composed, composition did not.
+- **Pack attribution quality.** Values come from LLM extraction under the curator gates. Flagged-but-kept values audited 55 % correct and 22 % wrong, and OCR'd tables get digits right more often than column alignment. A pack peak's phase label is a claim to filter, not a gold label.
+- **The val split.** Pack prose already splits with its paper (`val_key = paper:<key>`). Pack-derived XML rows must use the same key, or the stage-1 paper val reads a paraphrase of a training row.
+
+**Packed values available** (`survey_pack_values.py`, `bench/pack_values/survey_2026-10-25.md`; 4,269 accepted packs):
+
+| value | count | papers | for the sample format |
+|---|---|---|---|
+| Raman peaks | 40,190 | 1,005 | 10,159 name a record species (207 species, head-heavy: hematite 988, calcite 639, quartz 552); 3 % carry an intensity |
+| peak-labelled samples naming ≥ 2 species | 279 | 152 | real multi-phase samples (a lower bound: a sample string naming its phase splits a rock per phase) |
+| LIBS emission lines | 21,263 | 670 | 7,378 carry an element label |
+| samples with oxide wt% | 6,292 | 611 | measured bulk chemistry |
+| samples described as rock / soil / mixture | 1,006 | — | — |
+| FTIR peaks / XRD peaks | 36,361 / ~16,100 | 1,203 / ~845 | modalities the schema does not have yet |
+
+**Open decisions (before tonight's launch).**
+1. **Branch point.**
+   - Recommended: `p23-c7-xml2-s1`, as §23f / g / h branched. It is comparable and un-annealed.
+   - The alternative is `p23f-c7-xml2-s2a` itself: single-phase identification already in place, but an annealed endpoint to re-warm. It would also start a sorted-band format from a model that already reads bands, which §22k's from-stage-1 run did not.
+2. **Format.**
+   - The sample container.
+   - The band rendering: count; intensity-ranked vs position-sorted; intensities optional, so pack values fit.
+   - How phases (and any shares or ranks) are written.
+   - Whether single-phase rows move into the new schema.
+   - Which further pack fields enter: oxide wt%, FTIR, XRD, sample type.
+3. **Mixture generation.** Phases per sample, the share distribution, the brightness model (log-uniform per phase, since cross-sections are unknown), and the LIBS block of a mixture.
+4. **Packed values.** Which fields become rows, the attribution filter (grounding and a phase-label check), and per-paper val.
+5. **Evaluation.**
+   - `probe_mixtures` re-rendered in the new schema.
+   - Held-out real multi-phase samples from the packs.
+   - The single-phase regression gates: T-60, the §23 real-data check, and the forgetting bench.

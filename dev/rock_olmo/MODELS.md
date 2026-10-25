@@ -22,6 +22,7 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 - `syn`: synthetic-corpus pilot (Raman vs LIBS framings)
 - `xml`: FIM primer (s0) -> pile (s1) -> intensity-ranked XML record fill (s2) and its arms
 - `fin`: finishing OLMo 2's own stage-2 anneal from an intermediate ingredient-3 checkpoint instead of re-warming main (PROCEDURE 24)
+- `mix`: multi-phase sample XML fill (s2) on the xml lineage's stage-1 pile: an observed sample's blocks, its phases as the answer, the single-phase record as the one-phase case (PROCEDURE 26)
 
 ## Corpora
 
