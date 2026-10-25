@@ -65,9 +65,33 @@ def counterfactuals(comp: dict[str, float]) -> list[tuple[str, float, dict[str, 
     return [(focus, s, {**comp, focus: comp[focus] * s}) for s in (0.5, 2.0)]
 
 
-def run(args) -> int:
-    import probe_chains as pc
+def generate(path: str, prompts: list[str], device: str, max_new: int) -> list[str]:
+    """probe_chains.generate on a GPU (bf16); on the CPU in fp32 (bf16 matmuls are emulated there), batch 8."""
+    if device != "cpu":
+        import probe_chains as pc
 
+        return pc.generate(path, prompts, device, max_new)
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    try:
+        tok = AutoTokenizer.from_pretrained(path)
+    except (OSError, ValueError):
+        tok = AutoTokenizer.from_pretrained(pl.BASE_TOKENIZER if hasattr(pl, "BASE_TOKENIZER") else os.path.expanduser("~/models/OLMo-2-0425-1B"))
+    tok.padding_side = "left"
+    if tok.pad_token_id is None:
+        tok.pad_token = tok.eos_token
+    model = AutoModelForCausalLM.from_pretrained(path, dtype=torch.float32).eval()
+    out = []
+    with torch.no_grad():
+        for b in range(0, len(prompts), 8):
+            enc = tok(prompts[b : b + 8], return_tensors="pt", padding=True)
+            gen = model.generate(**enc, max_new_tokens=max_new, do_sample=False, pad_token_id=tok.pad_token_id)
+            out += [tok.decode(r[enc["input_ids"].shape[1] :], skip_special_tokens=True) for r in gen]
+    return out
+
+
+def run(args) -> int:
     d = json.load(open(args.records))
     trained = [cx.XmlRecord(**r) for r in d["trained"]]
     val = {r.species for r in trained if cx.is_val(f"xml:{r.species}")}
@@ -77,7 +101,7 @@ def run(args) -> int:
         by_set[cx.record_elements(r)].append(r)
     grouped = [r for g in by_set.values() if len(g) > 1 for r in g]
     cf_pool = random.Random(SEED).sample(sorted(recs, key=lambda r: r.species), min(args.n_cf, len(recs)))
-    own_recs = {r.species: r for r in grouped + cf_pool}  # every counterfactual species also gets its own baseline answer
+    own_recs = {r.species: r for r in (cf_pool if args.cf_only else grouped + cf_pool)}  # every cf species gets its own baseline
     jobs = [{"kind": "own", "species": s, "prompt": prompt_for(r, cr.abundance_composition(r))} for s, r in sorted(own_recs.items())]
     for r in cf_pool:
         for focus, scale, comp in counterfactuals(cr.abundance_composition(r)):
@@ -86,7 +110,7 @@ def run(args) -> int:
     if args.limit:
         jobs = jobs[: args.limit]
     t0 = time.time()
-    gens = pc.generate(args.model, [j["prompt"] for j in jobs], args.device, 64)
+    gens = generate(args.model, [j["prompt"] for j in jobs], args.device, 64)
     rows = []
     for j, g in zip(jobs, gens):
         row = {k: v for k, v in j.items() if k != "prompt"}
@@ -175,6 +199,7 @@ def main() -> int:
     ap.add_argument("--out")
     ap.add_argument("--report", help="print the report for a stored --out")
     ap.add_argument("--masked", action="store_true", help="§23h: hide the element set in every prompt")
+    ap.add_argument("--cf-only", action="store_true", help="only the counterfactual species and their own baselines (a quick preview)")
     a = ap.parse_args()
     global MASKED
     MASKED = a.masked

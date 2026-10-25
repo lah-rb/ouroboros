@@ -5662,3 +5662,47 @@ Examples: augite (measured, R061086) Ca 0.88 Mg 0.83 Fe 0.13 Si 1.89 O 6, with i
   - T-60 ≥ p23g − 2 (58 / 52 / 57).
   - val-replay is reported.
 - **Null:** a counterfactual slope < 0.2. The model would then still not read the intensities even when nothing else carries the answer, and line reading at this size would need a different signal (less noise, or the intensities given as explicit ratios).
+
+### 23h. Result: varied compositions broke the element-set lookup, not the shortcut — intensities are read as a fingerprint, not a measure (run 2026-10-24 23:00 – 2026-10-25 12:35)
+
+**Runs.**
+- **Budget arm `p23h-c7-xml2-s2`:** 3,443 steps, 112.8 M tokens, held at 2e-5.
+- **Anneal `p23h-c7-xml2-s2a`:** 1,239 steps, 40.6 M tokens, 1-sqrt with the moments carried.
+- No fault. Readouts are in `bench/libs/` (`p23h.jsonl`, `report_23h.md`, `swap_p23h*.jsonl`, `t60_p23h*.jsonl`).
+- A CPU preview on the budget arm (`swap_p23h_s2_preview*.jsonl`, 100 species) already read slope 0.04.
+
+**H1, are the lines read? FAILED, and in the null band.**
+
+| | p23g | p23h, elements shown | p23h, masked |
+|---|---|---|---|
+| counterfactual slope (target ≥ 0.5; null < 0.2) | 0.01 | **0.02** | **0.06** |
+| counterfactual direction right | 0.08 | 0.24 | 0.30 |
+| same-set pairs ≥ 5 at% apart: identical answers (target ≤ 0.20) | ~0.83 | 0.40–0.45 | 0.24–0.33 |
+| same-set pairs ≥ 5 at% apart: both nearer their own composition (target ≥ 0.50) | ~0.03 | 0.19–0.23 | 0.20–0.33 |
+| same-set pairs ≥ 10 at% apart: predicted gap has the right sign | 0.10 | 0.39 | 0.57 |
+
+**H2, accuracy on the true compositions.**
+- **Shown elements: FAILED.** Trained exact MAE 4.33 at% (≤ 3.0; p23g 2.75); novel element sets 5.65 (≤ 4.5; p23g 5.47).
+- **Masked within 1.0 at% of shown: MET.** 4.55 against 4.33 trained, 5.65 against 5.65 novel. The masked step works as well as the shown one; the elements step is internalised.
+- The major-element order is 0.83 trained and 0.66–0.72 untouched (p23g 0.85 / 0.56).
+
+**H3, the watch pair: FAILED.** Hematite and magnetite both get O 66.7 Fe 33.3 from the chain: identical, and right for neither. The bands still name both.
+
+**H4, no cost against p23g: MET.**
+- Saha-form step 1: trained 0.993, untouched 0.902, novel **0.869** (p23g 1.000 / 0.854 / 0.803).
+- Bands → name 1,659 (p23g 1,661). Chained composition 1,478 against bands 1,474.
+- The chained-elements route is now net positive (6 / 2, against p23g's 5 / 12).
+- T-60 59 / 53 (54) / 60 (59) against p23g 60 / 54 / 59.
+- val-replay 2.329 (p23g 2.327). valcheck reference 0.558 (0.569), xml_fim new 0.698 (0.711).
+
+**Reading.**
+- **The intensities are now used, as a fingerprint.**
+  - Two same-element-set species have identical line positions; only the intensities differ. p23h answers them differently far more often than p23g did, and gets the sign of their gap right up to 57 % (masked).
+  - But a species' OWN lines regenerated for a halved or doubled cation barely move the answer (slope 0.02 / 0.06). The model recognises "these intensities look like species X" and answers X's composition; it does not measure abundance from intensity.
+- **Why the perturbation could not close that shortcut.** The draws scatter symmetrically around each species' own composition, so "recognise the species, answer its average" remains the best intensity-blind strategy. It lost accuracy (trained MAE 2.75 → 4.33, because the targets now vary) but nothing made it wrong on average.
+- **What line reading would need** (the levers, in order of how directly they close the shortcut):
+  - compositions drawn INDEPENDENTLY of the species (e.g. uniform over the element set's simplex), so identity carries no information about the answer;
+  - fixed T and n_e, and less or no noise, in a share of composition rows, so intensity maps to composition by one per-element sensitivity factor;
+  - many more composition rows;
+  - the intensities summarised in a more learnable form (each element's summed line intensity, or log ratios).
+- **A side gain:** the varied, masked rows made element identification better still (Saha step 1 novel 0.803 → 0.869) at no forgetting cost.
