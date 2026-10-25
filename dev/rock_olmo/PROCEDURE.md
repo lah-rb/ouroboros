@@ -5711,3 +5711,23 @@ Examples: augite (measured, R061086) Ca 0.88 Mg 0.83 Fe 0.13 Si 1.89 O 6, with i
 - Deleted the four smoke dirs (`p23g/p23h-c7-xml2-s2(-a)-smoke`) and every Trainer checkpoint of the four p23g / p23h runs (`checkpoint-3400/3443`, `checkpoint-1200/1242` and `/1239`).
 - Kept `final`, `final_fp32` and the budget arms' `final_moments.safetensors` (the carried optimizer state). `registry.py check` passes (52 checkpoints).
 - Freed ~410 GB: the rockolmo drive went from 2.1 TB to 1.7 TB used, 1.9 TB free.
+
+### 23. Real-data check of p23f / p23g / p23h (operator, 2026-10-25)
+
+**The instrument.** §22l's real-spectra probe (`probe_resolution.py --anneal`; the identical frozen items v3b / v3l were scored on). The R group is 100 trained species, each with a held-out real RRUFF / ROD re-measurement; the bands are scored on bands → name against a zero-parameter peak matcher (the ceiling). Report: `bench/real_data/resolution_anneal_report_2026-10-25.md`.
+
+| bands → name (correct field) | ceiling | v3l | p23f | p23g | p23h |
+|---|---|---|---|---|---|
+| real, native / grid 5 / grid 10 | 0.33 / 0.33 / 0.25 | 0.23 / 0.23 / 0.19 | 0.23 / 0.20 / 0.18 | 0.23 / 0.23 / 0.21 | 0.24 / 0.20 / 0.20 |
+| synthetic, all / handheld | 0.83 / 0.79 | 0.76 / 0.66 | 0.89 / 0.82 | 0.94 / 0.91 | 0.95 / 0.92 |
+| variation t1 / t2 / t3 | 0.56 / 0.42 / 0.35 | 0.47 / 0.38 / 0.34 | 0.55 / 0.44 / 0.37 | 0.57 / 0.44 / 0.40 | 0.55 / 0.45 / 0.38 |
+
+**Reading.**
+- **Real-spectrum identification has not moved since v3l.** Every model scores 0.23–0.24, at ~70 % of the matcher's 0.33 (R = 100 species, about ± 0.04). The §23 stage-2 work (notation, full LIBS, abundance) does not reach it.
+- **The simulated conditions improved strongly.** Synthetic draws went from 0.76 to 0.94–0.95. On portable and handheld draws p23g / p23h EXCEED the matcher (0.93–0.95 against 0.71–0.79): they learned the simulator's noise better than a peak lookup can use it.
+- **The real deficit sits where a lookup cannot miss.**
+  - On real spectra whose strongest four are the canonical set, the matcher scores 1.00 and the models 0.61–0.69.
+  - Where neither the set nor the top band matches, the matcher scores 0.13 and the models ~0.
+  - Real re-measurements differ from the canonical record in ways the variation model does not produce (re-ranked intensities, shifted or missing bands). Closing the real gap is a variation-model problem (§22k / §22l), not a stage-2 content one.
+- **No shortcut** (bands masked ≤ 0.02). The two-step chain still equals the direct route.
+- **The fallback answer's share** is 0.26 (p23f), 0.15 (p23g) and 0.25 (p23h), against v3l's 0.14.
