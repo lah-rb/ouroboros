@@ -6208,3 +6208,35 @@ The abundance arms (§23g, §23h) showed how the model learns, through an elemen
 - **A noise calibration.** Rerunning the 766 held-out pack prompts alone changed 25 answers (3 %) with no change to the prompts: bf16 greedy decoding depends on the batch's padding. Differences of about 3 points between runs of this harness are noise.
 
 **For the next build:** `--rel-in-group` on, the pack rel carried, and the question of whether intensities in the group help is answered by training, not by p26.
+
+### 26a. Predictions from real data: Raman alone, LIBS alone, both in context (operator, 2026-10-26)
+
+**On "masking sorts".** `package.Packer.add_example` masks the prompt and trains the completion + EOS (`--fim-loss middle`, the stage-2 default since §22). So the sort (a phase's group) is TRAINED in the `x2:chain` rows (every group and name is the completion) and the `x2:group` rows (the group alone is the completion), and it is GIVEN, masked, in the `x2:name` and `x2:lookup` rows, where only the name is trained. The name step therefore only ever trains on a gold sort; the model never trains to name from its own, imperfect sort (the sort test: own groups below precision 0.9 are named 0.07). Two levers for the next build, unruled: mixture group rows weighted up (the first-phase prior comes from the 86 % of single-phase group rows that claim every band), and name rows on perturbed sorts (a band dropped or an impurity added) so naming is robust to the sort the model will actually produce.
+
+**Instrument.** `probe_modality.py` (`bench/xml2/modality_p26.jsonl`, `modality_p23f.jsonl`).
+- **Set A:** the R group, 100 trained species with a held-out real RRUFF / ROD re-measurement. The Raman is real. **No measured LIBS exists for these samples; the LIBS block is modelled** (the species' NIST lines in the measured form at a drawn temperature, as training drew them). It therefore encodes the true element set at NIST precision: "both" is an upper bound for real Raman plus a LIBS that reads to the right elements.
+- **Set B:** real Raman AND real LIBS from the papers: 16 pack samples whose Raman peaks and element-labelled LIBS lines share a sample id and whose phases the swarm recorded (pigments and art materials, mostly). No intensities on either side, 1–15 lines each, unverified; the LIBS block is bare peaks (an untrained shape). 25 such samples exist in the packs; 190 papers carry element-labelled LIBS lines at all (7,378 lines, 301 samples with an id), almost never on a Raman sample.
+- A first pass generated the xml2 conditions with 64 new tokens, which cuts an eight-band phase line before `</phase>`: the xml2 rows read as 0.00–0.03. Rerun at 256 (probe_xml2's budget).
+
+| set A, first phase right | p23f | p26 | rescued / lost vs Raman alone (p26) |
+|---|---|---|---|
+| xml2 · raman (strongest 8 with rel) | — | 0.31 | — |
+| xml2 · libs alone (untrained shape) | — | 0.00 (writes nothing in 75, an empty name in 25) | 0 / 31 |
+| **xml2 · both** | — | **0.87** | **58 / 2** |
+| xml1 · bands (strongest 4, ranked) | 0.24 | 0.28 | — |
+| xml1 · bands + lines, one shot | 0.22 | 0.24 | 2 / 6 |
+| xml1 · elements alone (untrained shape) | 0.17 | 0.58 | — |
+| xml1 · bands + true elements | 0.37 | 0.67 | 41 / 2 |
+| xml1 · chained (bands + the elements it reads from the lines; step 1 exact 0.99) | 0.37 | 0.64 | 38 / 2 |
+
+| set B (16 real samples), any reported phase named | p26 |
+|---|---|
+| raman | 0.19 (NAT04 / NAT05 → Calcite, the St George door frame → Hematite) |
+| libs alone | 0.00 |
+| both | 0.00 |
+
+**Reading.**
+1. **LIBS in context is the lever on real data.** Real bands alone sit at the matcher's ceiling (0.31 against 0.33); the same bands beside a LIBS block go to 0.87 in xml2 (58 rescued, 2 lost). The Raman-variation problem of §22–§23 does not need solving for a sample that also has LIBS: the element set pins the species and the real bands choose among its candidates.
+2. **The modality has to be read, not merely present.** In xml1 the raw lines in one shot do nothing (0.24), the chained element set does the work (0.64), and p26's xml2 "both" is better still (0.87): the sample format carries lines → elements → species in one pass. p23f gains far less from the elements (0.37) than p26 (0.67): the mixture rows' `<elements>` steps taught the element → species association (also the 11 → 37 on T-60's elements-only route).
+3. **LIBS alone names nothing in either schema** as shaped; the untrained shapes give no reading on the skill. A LIBS-only sample would need training rows.
+4. **The caveat.** Set A's LIBS is modelled: on a real LIBS measurement the element reading is the uncertain step (here 0.99). Set B is the only real-both set and it is tiny, intensity-less and unverified; its bare-peak LIBS block hurt rather than helped. Verified real LIBS on Raman samples is the data gap; PTAL's rocks (Raman + LIBS, permission pending) are the source.
