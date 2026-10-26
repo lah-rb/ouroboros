@@ -6153,3 +6153,32 @@ The abundance arms (§23g, §23h) showed how the model learns, through an elemen
 - **Element reading improved** (novel sets 0.70 → 0.75; the cue set 0.984 → 0.994), and naming a species from its element set alone went 11 → 37 / 60. The mixture rows' `<elements>` steps appear to have taught the element → species association.
 - **What p26 lost:** the legacy four-line LIBS rendering (−44 on the demo's cue file) and ~7 bands → name neighbours. Nothing else.
 - **What stands from the §26a result:** the sorted-band lookup in the xml2 rendering (0.6) and the one-phase answer are the problems to correct; the single-phase model underneath is at least p23f.
+
+### 26a. The sort test: does p26 key in on the important bands? (operator, 2026-10-26)
+
+**Instrument.** `probe_sort.py` (`bench/xml2/sort_p26.jsonl`, `sort_p26_names.jsonl`), in p26's own rendering. The group step is the sort: the bands a phase claims.
+- **free:** the first phase the model writes on probe_mixtures' pairs (strongest 8, shares 0.75 / 0.5 / 0.25) and on T-group singles drawn with ≥ 1 impurity band (168 draws).
+- **forced:** the major phase's gold line is written and the model writes the next group (the trained `x2:group` step: group, then stop). Its group is then named in a second call, own group and gold group (`x2:name`).
+- **prefer:** at the first phase of a 50 / 50 mixture, log P after `<phase>` of three candidate groups: the major's bands, the minor's, every observed band.
+- **strong:** within the phase's own bands, recall of its two strongest (observed intensity) against the rest.
+
+| | n | named the phase | claims every band | precision | recall | strongest-2 recall | other-band recall |
+|---|---|---|---|---|---|---|---|
+| single with impurities, free | 168 | 0.10 | **0.96** | 0.73 | 1.00 | 1.00 | 0.81 |
+| mixture free · minor 0.25 | 356 | 0.52 | **0.93** | 0.75 | 1.00 | 1.00 | 0.97 |
+| mixture free · minor 0.50 | 178 | 0.37 | **0.92** | 0.60 | 0.99 | 0.99 | 0.89 |
+| mixture forced · minor 0.25 | 356 | — | **0.00** | 0.73 | 0.80 | 0.77 | 0.40 |
+| mixture forced · minor 0.50 | 178 | — | **0.00** | 0.94 | 0.89 | 0.86 | 0.74 |
+
+- Singles: impurities left out of the group 0.02 (1.3 impurity bands per sample; 1.27 claimed).
+- Preference at the first phase of a 50 / 50 mixture: every band 0.89, the major's group 0.06, the minor's 0.05; median log-odds major vs all −4.4, major vs minor +0.4.
+- Naming the forced second phase (minor share 0.25 / 0.50): from its own group 0.29 / 0.52, from the gold group 0.34 / 0.58; the major is named again ≤ 0.01. Own groups with precision ≥ 0.9 are named 0.54, below 0.9 only 0.07.
+
+**Reading.**
+1. **At the first phase the model does not sort: it claims every observed band** (0.92–0.96, impurities included) and prefers that group by 4.4 nats over the right one. 86 % of its single-phase group rows claimed every band, and the first phase of a mixture is written from that prior.
+2. **Told that a second phase exists, it sorts well.** The forced group is a proper subset every time, at precision 0.73–0.94, and it keys on the strong bands: strongest-2 recall 0.77–0.86 against 0.40–0.74 for the rest. So the selection skill exists; what is missing is the decision to use it at the first phase and to extend.
+3. **The name step on a sorted group is the other limit.** From the gold minor group, 0.58 at 50 / 50 and 0.34 at 25 %, against 0.97 for the same model on xml1's intensity-ranked key. The step is also fragile to a dirty group (0.54 → 0.07 below precision 0.9).
+
+**The proposed shift (two deltas; recorded for the next attempt, not yet ruled).**
+- **D1, the key:** a phase's group is written strongest first, as `<top>` / `<next>`, so the name step reads the key it already has (`probe_sort.group_proposed`; the observed block stays position-sorted). Addresses 3.
+- **D2, the sort as one step:** before the phase lines, a `<sort>` block partitions every observed band into groups (major first, each strongest first) with the leftover in `<rest>`; each phase line then names its group. The one-phase sample is one group plus `<rest>`, so the partition is written in every sample and "all bands, one name" stops being the prior. Addresses 1 and 2, and matches the operator's "sort step … infer what the pick means in the next step".
