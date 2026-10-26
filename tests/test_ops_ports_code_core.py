@@ -934,13 +934,18 @@ class TestRewriteSizeGate:
         tl = rw["too_large"]
         assert tl["terminal"] is True and tl["status"] == "failed"
         assert "headline" in tl["publishes"]
+        # §11.4: the refusal itself rides too, so the sweep can tell "nothing
+        # was written" from a failed edit without reading the headline's prose.
+        assert "edit_refused" in tl["publishes"]
 
-    def test_headline_rides_the_return_chain(self):
+    @pytest.mark.parametrize("key", ["headline", "edit_refused"])
+    def test_the_gate_outputs_ride_the_return_chain(self, key):
+        c = _compiled()
+        assert c["rewrite"]["returns"][key]["from"] == f"context.{key}"
+        assert key in c["file_ops"]["steps"]["run_rewrite"]["publishes"]
         assert (
-            _compiled()["rewrite"]["returns"]["headline"]["from"] == "context.headline"
-        )
-        assert (
-            "headline" in _compiled()["file_ops"]["steps"]["run_rewrite"]["publishes"]
+            key
+            in c["file_ops"]["steps"]["compile_report_failure"]["context"]["optional"]
         )
 
     @pytest.mark.asyncio
@@ -996,6 +1001,7 @@ class TestRewriteSizeGate:
         h = out.context_updates["headline"]
         assert "engine.py" in h and "39KB" in h
         assert "target_symbol" in h
+        assert out.context_updates["edit_refused"] is True
 
 
 class TestEvaluationModeRouter:

@@ -40,6 +40,10 @@ rewrite: #FlowDefinition & {
 		// Size-gate headline (2026-08-07): rides the failed report into the
 		// next diagnose seed so it names a symbol-scoped target.
 		headline:      {type: "string", from: "context.headline",      optional: true}
+		// Size-gate refusal flag (FIX_LIST tier_20260924 §11.4): nothing was
+		// written. The sweep neither books an attempt nor seeds the next
+		// diagnosis from the refusal.
+		edit_refused:  {type: "bool",   from: "context.edit_refused",  optional: true}
 	}
 
 
@@ -87,7 +91,7 @@ rewrite: #FlowDefinition & {
 			context: optional: ["target_file"]
 			terminal:    true
 			status:      "failed"
-			publishes: ["headline"]
+			publishes: ["headline", "edit_refused"]
 		}
 
 		gather_context: #StepDefinition & _templates.gather_project_context & {

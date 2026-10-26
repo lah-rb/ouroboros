@@ -180,7 +180,10 @@ async def action_flag_rewrite_too_large(step_input: StepInput) -> StepOutput:
     return StepOutput(
         result={"too_large": True},
         observations=headline,
-        context_updates={"headline": headline},
+        # edit_refused rides the failed report (DirectiveReport.edit_refused):
+        # nothing was written, so the sweep must not book an attempt or seed
+        # the next diagnosis from this refusal (FIX_LIST tier_20260924 §11.4).
+        context_updates={"headline": headline, "edit_refused": True},
     )
 
 

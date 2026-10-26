@@ -3110,6 +3110,37 @@ async def _sweep_after_file_ops(
     # on target_file alone, still useful.
     fops_target_symbol = getattr(last_report, "target_symbol", "") or ""
 
+    # A REFUSED EDIT IS NOT A FIX ATTEMPT (FIX_LIST tier_20260924 §11.4 /
+    # §20.3). rewrite's size gate refuses the dispatch's SHAPE (whole file)
+    # before any model runs and writes nothing. Booking it as an attempt
+    # spent escalations on infrastructure, and its report as the seed's
+    # "What happened" ("file_ops completed with status: failed" / "engine.py
+    # is too large…") started twelve diagnoses of one run blind — eight of
+    # them dispatched edits, and four of those are the defects the frontier
+    # judges charged. The play-test leads the next seed; the gate's own
+    # headline ("a symbol-scoped fix is required") follows it as the note.
+    if getattr(last_report, "edit_refused", False):
+        logger.info(
+            "Functional sweep: the edit for '%s' was refused before it ran "
+            "(%s) — not an attempt; diagnosing again from the last play-test",
+            goal.description[:50],
+            (getattr(last_report, "headline", "") or "")[:80],
+        )
+        return await _sweep_rediagnose_from_play_test(
+            goal,
+            mission,
+            effects,
+            note=(
+                f"Previous round: the edit was refused before it ran — "
+                f"{getattr(last_report, 'headline', '') or fops_summary} "
+                f"Nothing was written."
+            ),
+            fallback_report=last_report,
+            goal_mode=goal_mode,
+            run_command=run_command,
+            interactive_prompt=interactive_prompt,
+        )
+
     prior_diag_summary, prior_interact_headline = _prior_diagnosis_context(goal)
 
     # A fix attempt is landing: whatever retest streak was building, the
@@ -3448,6 +3479,35 @@ async def _sweep_after_diagnose(
     """After a diagnose_issue report: extract the structured fix target
     (Phase A operation spec) and dispatch file_ops/project_ops, with the
     junk-target and evasion-loop guards."""
+    # A DIAGNOSIS THAT DID NOT RUN RESOLVES NOTHING (FIX_LIST tier_20260924
+    # §11.3). A failed diagnose report (its session never started — the seat
+    # was busy — or it errored) has no conclusion to act on. This code used
+    # to read its empty target as "needs target resolution" and hand the
+    # goal to a file menu whose only evidence was "diagnose_issue completed
+    # with status: failed": all 15 target resolutions of that run followed a
+    # failed diagnosis, 12 picked engine.py into a size-gate refusal and 3
+    # fell back to a blind models.py rewrite. The menu is for a diagnosis
+    # that RAN and named a junk target (the b75 placeholder markers below).
+    if getattr(last_report, "status", "") == "failed":
+        logger.info(
+            "Functional sweep: diagnosis for '%s' did not run (%s) — "
+            "diagnosing again from the last play-test, no target resolution",
+            goal.description[:50],
+            (getattr(last_report, "summary", "") or "")[:80],
+        )
+        return await _sweep_rediagnose_from_play_test(
+            goal,
+            mission,
+            effects,
+            note=(
+                f"Previous round: the diagnosis could not run "
+                f"({getattr(last_report, 'summary', '')})."
+            ),
+            fallback_report=last_report,
+            goal_mode=goal_mode,
+            run_command=run_command,
+            interactive_prompt=interactive_prompt,
+        )
     diag_summary = getattr(last_report, "summary", "")
     diag_files = getattr(last_report, "files_affected", [])
     recommended_flow = getattr(last_report, "recommended_flow", "") or "file_ops"
@@ -3856,14 +3916,44 @@ async def _sweep_after_unresolved_target(
     run_command: str = "",
     interactive_prompt: str = "",
 ) -> StepOutput:
-    """Target resolution named no file last pass: re-diagnose the failure.
+    """Target resolution named no file last pass: re-diagnose the failure."""
+    return await _sweep_rediagnose_from_play_test(
+        goal,
+        mission,
+        effects,
+        note=(
+            f"Previous round: {getattr(last_report, 'summary', '')} Name the "
+            f"real file to change as target_file."
+        ),
+        fallback_report=last_report,
+        goal_mode=goal_mode,
+        run_command=run_command,
+        interactive_prompt=interactive_prompt,
+    )
 
-    The diagnosis is built from the latest PLAY-TEST report, not from the
-    resolution failure. A failure of the repair machinery must never become
-    the seed's "What happened" — that is how a refused rewrite turned into a
-    whole diagnosis's account of the goal (FIX_LIST tier_20260924 §11.4). The
-    unresolved round is added after it as context, so the model knows the
-    last diagnosis left the fixer without a file.
+
+async def _sweep_rediagnose_from_play_test(
+    goal: Any,
+    mission: Any,
+    effects: Any,
+    *,
+    note: str,
+    fallback_report: Any,
+    goal_mode: str = "",
+    run_command: str = "",
+    interactive_prompt: str = "",
+) -> StepOutput:
+    """Re-diagnose a goal from its latest PLAY-TEST, with ``note`` as context.
+
+    Three rounds end here without a play-test of their own: target resolution
+    that named no file, a diagnosis that could not run, and an edit the size
+    gate refused. None of them is evidence about the goal, and a failure of
+    the repair machinery must never become the seed's "What happened" — that
+    is how a refused rewrite turned into a whole diagnosis's account of the
+    goal (FIX_LIST tier_20260924 §11.4, twelve times in one run). The
+    play-test leads; the round that sent us here follows it as a note.
+    ``fallback_report`` is used only when the goal has no play-test report
+    at all.
     """
     evidence = next(
         (r for r in reversed(goal.reports) if getattr(r, "flow", "") == "interact"),
@@ -3873,17 +3963,13 @@ async def _sweep_after_unresolved_target(
         goal,
         mission,
         effects,
-        evidence if evidence is not None else last_report,
+        evidence if evidence is not None else fallback_report,
         goal_mode=goal_mode,
         run_command=run_command,
         interactive_prompt=interactive_prompt,
     )
     dispatch = (out.context_updates or {}).get("dispatch_config") or {}
     if dispatch.get("flow") == "diagnose_issue" and evidence is not None:
-        note = (
-            f"Previous round: {getattr(last_report, 'summary', '')} Name the "
-            f"real file to change as target_file."
-        )
         happened = str(dispatch.get("what_happened", "") or "").strip()
         dispatch["what_happened"] = f"{happened}\n\n{note}" if happened else note
     return out

@@ -298,6 +298,10 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     # failed. Published by reconcile_acceptance; the sweep reads it off the
     # report to retest instead of diagnosing.
     acceptance_vetoed = bool(ctx.get("acceptance_vetoed", False))
+    # Size-gate refusal (FIX_LIST tier_20260924 §11.4): rewrite's too_large
+    # terminal publishes it; nothing was written. Rides the report so the
+    # sweep can tell a refused dispatch from a failed edit.
+    edit_refused = bool(ctx.get("edit_refused", False))
 
     from agent.persistence.models import DirectiveReport
 
@@ -319,6 +323,7 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
         module_statement=module_statement,
         test_guidance=test_guidance,
         acceptance_vetoed=acceptance_vetoed,
+        edit_refused=edit_refused,
     )
 
     return _wrap_report(report, flow_name, status)

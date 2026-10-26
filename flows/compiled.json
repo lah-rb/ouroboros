@@ -6115,7 +6115,8 @@
         },
         "publishes": [
           "files_changed",
-          "headline"
+          "headline",
+          "edit_refused"
         ],
         "resolver": {
           "type": "rule",
@@ -6551,7 +6552,8 @@
             "bail_reason",
             "files_changed",
             "edit_summary",
-            "headline"
+            "headline",
+            "edit_refused"
           ]
         },
         "params": {
@@ -14424,6 +14426,11 @@
         "type": "string",
         "from": "context.headline",
         "optional": true
+      },
+      "edit_refused": {
+        "type": "bool",
+        "from": "context.edit_refused",
+        "optional": true
       }
     },
     "projections": {},
@@ -14506,7 +14513,8 @@
         "config": {},
         "effects": [],
         "publishes": [
-          "headline"
+          "headline",
+          "edit_refused"
         ],
         "status": "failed",
         "terminal": true

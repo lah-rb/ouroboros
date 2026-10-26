@@ -432,7 +432,7 @@ file_ops: #FlowDefinition & {
 					{condition: "true", transition: "compile_report_failure"},
 				]
 			}
-			publishes: ["files_changed", "headline"]
+			publishes: ["files_changed", "headline", "edit_refused"]
 		}
 
 		// ══════════════════════════════════════════════════════════
@@ -701,7 +701,7 @@ file_ops: #FlowDefinition & {
 		compile_report_failure: #StepDefinition & {
 			action:      "compile_directive_report"
 			description: "Summarize failed file operation for goal report"
-			context: optional: ["validation_results", "bail_reason", "files_changed", "edit_summary", "headline"]
+			context: optional: ["validation_results", "bail_reason", "files_changed", "edit_summary", "headline", "edit_refused"]
 			params: {
 				flow_name: "file_ops"
 				status:    "failed"

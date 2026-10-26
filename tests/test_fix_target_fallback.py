@@ -180,3 +180,83 @@ def test_no_answer_records_and_ends_the_cycle(flow):
     assert "inference_error" in record["context"]["optional"]
     # No blind deterministic pick survives in any variant.
     assert "fallback_fix_target" not in steps
+
+
+# ── 11.3: a diagnosis that did not run resolves nothing ─────────────────
+
+
+@pytest.mark.asyncio
+async def test_a_diagnosis_that_did_not_run_is_diagnosed_again_not_resolved():
+    """All 15 target resolutions of tier_20260924 followed a FAILED diagnose
+    report (the session never started — the seat was busy). The menu's only
+    evidence read "diagnose_issue completed with status: failed", and it
+    picked engine.py twelve times into the size gate. A failed diagnosis has
+    nothing to resolve: diagnose again, from the play-test."""
+    goal = _goal()  # last report: diagnose_issue, status failed
+    m = _mission(goal)
+
+    out = await action_functional_sweep_next(_sweep_input(m))
+
+    assert not out.result.get("needs_target_resolution")
+    dc = out.context_updates["dispatch_config"]
+    assert dc["flow"] == "diagnose_issue"
+    assert dc["what_happened"].startswith(PLAY_TEST)
+    assert "could not run" in dc["what_happened"]
+
+
+# ── 11.4 / 20.3: a refused edit is not an attempt, and never the seed ───
+
+GATE_HEADLINE = (
+    "engine.py is too large (50KB) for a whole-file rewrite on this model's "
+    "window — a symbol-scoped fix is required: name the specific "
+    "function/method in target_symbol"
+)
+
+
+def _goal_after_file_ops(refused: bool) -> GoalRecord:
+    goal = _goal()
+    goal.reports.append(
+        DirectiveReport(
+            flow="file_ops",
+            status="failed",
+            summary="file_ops completed with status: failed",
+            headline=GATE_HEADLINE if refused else "patch did not apply",
+            edit_refused=refused,
+        )
+    )
+    return goal
+
+
+@pytest.mark.asyncio
+async def test_a_refused_edit_is_not_booked_as_an_attempt_and_the_play_test_leads():
+    """The twelve blind diagnoses of tier_20260924 each began "What happened:
+    file_ops completed with status: failed / Current state: engine.py is too
+    large…" after a size-gate refusal that wrote nothing — and each refusal
+    counted as a fix attempt, spending escalations on infrastructure (goal
+    40ab721a took three in one day). Nothing was written, so nothing was
+    attempted; the play-test leads the seed and the gate's own instruction
+    ("a symbol-scoped fix is required") follows it."""
+    goal = _goal_after_file_ops(refused=True)
+    m = _mission(goal)
+
+    out = await action_functional_sweep_next(_sweep_input(m))
+
+    assert goal.failed_attempts == []
+    dc = out.context_updates["dispatch_config"]
+    assert dc["flow"] == "diagnose_issue"
+    assert dc["what_happened"].startswith(PLAY_TEST)
+    assert "symbol-scoped fix is required" in dc["what_happened"]
+
+
+@pytest.mark.asyncio
+async def test_a_bail_still_counts_as_an_attempt():
+    """The discriminator is the refusal flag, not the failed status: a patch
+    that did not apply DID target a diagnosed symbol, and the original design
+    counts it on purpose — both a bail and a 'successful' fix that changes
+    nothing say the diagnosis aimed at the wrong thing."""
+    goal = _goal_after_file_ops(refused=False)
+    m = _mission(goal)
+
+    await action_functional_sweep_next(_sweep_input(m))
+
+    assert len(goal.failed_attempts) == 1

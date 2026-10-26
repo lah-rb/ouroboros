@@ -274,6 +274,14 @@ class DirectiveReport(BaseModel):
     # testing standard — a veto is never evidence of a code defect, so the
     # sweep dispatches a plain retest instead of a diagnosis.
     acceptance_vetoed: bool = False
+    # Edit refused (FIX_LIST tier_20260924 §11.4). True when this failed
+    # file_ops report wrote NOTHING because the dispatch's shape was refused
+    # before any model ran — rewrite's size gate ("a symbol-scoped fix is
+    # required"). A refusal is not a fix attempt: the sweep neither books it
+    # as one nor lets it replace the play-test as the next diagnosis's
+    # "What happened". A bail (a patch that did not apply) is NOT this — a
+    # bail did target a diagnosed symbol, and it keeps counting.
+    edit_refused: bool = False
     # Retest verdict (2026-08-06, the Stone Guard case). When diagnosis
     # concludes the CODE is correct and the SESSION never exercised the
     # behavior (recommended_flow == "retest"), this carries the concrete
