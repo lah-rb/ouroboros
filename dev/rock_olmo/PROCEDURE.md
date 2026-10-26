@@ -6076,7 +6076,7 @@ The abundance arms (§23g, §23h) showed how the model learns, through an elemen
 | variation t1 / t2 / t3 | 0.56 / 0.42 / 0.35 | 0.55 / 0.44 / 0.37 | 0.51 / 0.40 / 0.36 |
 | **real native / grid 5 / grid 10** | 0.33 / 0.33 / 0.25 | 0.23 / 0.20 / 0.18 | **0.27 / 0.27 / 0.23** |
 
-- **T-60** (bands → name / name → formula / name → bands): 58 / 26 / 55, against p23f's 59 / 51 / 58.
+- **T-60** (bands → name / name → formula by composition / name → bands by the published judge): 58 / 54 / 59, against p23f's 59 / 52 / 58 on the same harness (the full demo set, below). *(First written as 58 / 26 / 55 from the raw demo judge; the 26 was the §23d old-gold artifact.)*
 - **Val.**
   - Replay 2.427 (+0.17), paper 1.441 (+0.11), fim 2.579 (+0.20): accepted (ruling above).
   - The xml1 val rows 0.761 → 0.876.
@@ -6108,11 +6108,48 @@ The abundance arms (§23g, §23h) showed how the model learns, through an elemen
    - §22k's warning is half realised: the sorted rendering did not collapse from this init, but it is learned far less well.
    - Exposure is a likely cause. xml1 needed 64 bands → name draws per species to become learnable (§22j); xml2 gave ≈ 20 lookup-like rows per species after the synthetic cut.
 3. **Real spectra helped.** Real re-measurement identification rose in both renderings: xml1 0.23 → 0.27; xml2 0.30 at k8 with intensities. This is the first gain on the real-data problem since §22l, and it arrived with the real RRUFF / ROD spectra.
-4. **Name → formula fell 51 → 26.** xml2 carries no formula, and 15 % of the xml1 rows did not hold it.
+4. **Name → formula held** (54 by composition against p23f's 52). The 15 % of kept xml1 rows carried it; the earlier reading of a fall was the raw demo judge's old-gold artifact.
 
 **Decision rule.** H4 failed, so the schema as trained costs single-phase skill, and no collapse explains it. The next attempt fixes the lookup in the new rendering before asking for decomposition. Candidate levers, none ruled:
 - the phase's group written strongest first, so the name step reads the key the model already has (the observed block stays position-sorted);
 - lookup exposure at §22j's scale;
 - grouping taught after the lookup holds (curriculum), with the mixture group rows weighted up;
-- a formula on the phase;
 - the real spectra kept and widened (the Haematite / Baryte fixes).
+
+### 26a. The full demo set (operator, 2026-10-26: "the fullest picture before we pick corrections")
+
+**Harness.** `candle_demo/precompute.py` on the respelled probe files: the 50 canned probes, the T-60 validation set (60 species × 3 pairs) and the cue set (every trained species with four bands, with and without the four LIBS lines: 1,666 × 2). p23f, p26's init, ran through the same harness the same morning as the like-for-like baseline (its cue set had only ever gone through `probe_libs`). Then `probe_libs` (§23f's lines → elements and the identification routes) and the chained T-60. Files: `bench/libs/demo_p26*.jsonl`, `demo_p23f*.jsonl`, `p26.jsonl`, `report_26.md`, `chain_t60_p26.jsonl`.
+
+**Scoring.** The demo's raw judge marks name → formula against the old v6 gold (§23d's artifact): 26 HIT + 26 NEAR for p23f, whose answers are exact. Both models are rescored by composition against their shared v7 record (exact-match count identical), and name → bands by `build_probes.judge`, the published judge (the demo's strict all-four-bands judge in brackets). The rescore reproduces p23f's published 52 / 58.
+
+| T-60 | p23f s2a | p26 s2a |
+|---|---|---|
+| bands → name | 59 | 58 |
+| name → formula, by composition | 52 | **54** (3 of its 6 misses are correct answers cut at 24 tokens; p23f 2) |
+| name → bands, published judge (strict) | 58 (54) | **59** (55) |
+| canned probes | bands>name 10/10, bands+lines>name 10/10, formula>name 8/10, name>formula 8/10, name>bands 9/10 | bands>name 10/10, bands+lines>name 10/10, formula>name 6/10, name>formula 8/10, name>bands 10/10 |
+
+| cue set, 1,666 trained species | p23f | p26 |
+|---|---|---|
+| bands → name | 1,658 | 1,651 |
+| bands + four lines → name (the legacy `<libs><line>` form of the demo's cue file) | 1,647 | **1,603** |
+| rescued / hurt by the lines | 4 / 15 | 2 / **50** |
+| both miss | 4 | 13 |
+
+- **The one loss is the legacy LIBS rendering.** Of p26's 50 hurt species, p23f names 49; 48 are plain misses to unrelated species (Althausite → Alunogen, Bobkingite → Magnesite). On the §23f measured form, `probe_libs`' one-shot route, the two models are level: 1,644 vs 1,645 (rescued / hurt 5 / 12 vs 5 / 18). p26 never saw the four-line block (its xml1 rows were p23f's), so the legacy form is read less well. The demo's cue file predates §23f.
+- **The bands → name misses** (15 vs 8) are mostly neighbours: Brewsterite-Ba → Brewsterite-Sr, Nordite-(La) → Nordite-(Ce), Orthoclase → Microcline, Ferroalluaudite → Alluaudite.
+
+| `probe_libs` (§23f readout) | p23f | p26 |
+|---|---|---|
+| lines → elements, exact set: trained / untouched / untouched·novel (exact draws) | 0.987 / 0.770 / 0.701 | 0.990 / **0.810** / **0.753** |
+| lines → elements on the cue set | 0.984 | **0.994** |
+| routes: bands / bands + lines / bands + true elements / chained | 1,658 / 1,645 / 1,663 / 1,662 | 1,651 / 1,644 / 1,662 / 1,658 |
+| chained vs bands: rescued / hurt | 8 / 4 | 13 / 6 |
+| chain T-60, trained route (lines → elements → bands + elements → name → formula): elements / name / formula | 59 / 60 / 50 | **60** / 60 / **54** |
+| chain T-60, elements-only route (name from the element set alone; never trained) | 59 / 11 / 10 | 60 / **37** / 34 |
+
+**Reading.**
+- **The xml1 skill is intact.** Every T-60 pair is within one of p23f's or above it; the H4 and name → formula worries from the first reading do not survive the full set.
+- **Element reading improved** (novel sets 0.70 → 0.75; the cue set 0.984 → 0.994), and naming a species from its element set alone went 11 → 37 / 60. The mixture rows' `<elements>` steps appear to have taught the element → species association.
+- **What p26 lost:** the legacy four-line LIBS rendering (−44 on the demo's cue file) and ~7 bands → name neighbours. Nothing else.
+- **What stands from the §26a result:** the sorted-band lookup in the xml2 rendering (0.6) and the one-phase answer are the problems to correct; the single-phase model underneath is at least p23f.

@@ -838,7 +838,7 @@
       "parent": "p26-c7-xml2-r2-s2",
       "path": "~/models/rock-olmo/p26-c7-xml2-r2-s2a/final",
       "run_dir": "~/models/rock-olmo/p26-c7-xml2-r2-s2a",
-      "result": "§26a anneal: writes ONE phase per sample (mixtures both named 0.00; extends only on memorised training prompts); sorted-format lookup 0.6 exact vs its own xml1 0.97; real re-measurements UP (xml2 k8 0.30, xml1 0.27 from 0.23); T-60 58 / 26 / 55 (name>formula 51 -> 26); replay +0.17 (accepted)",
+      "result": "§26a anneal: writes ONE phase per sample (mixtures both named 0.00; extends only on memorised training prompts); sorted-format lookup 0.6 exact vs its own xml1 0.97; real re-measurements UP (xml2 k8 0.30, xml1 0.27 from 0.23). Full demo set: T-60 58 / 54 / 59 vs p23f 59 / 52 / 58; lines -> elements novel 0.75 (p23f 0.70); legacy four-line LIBS cue form 1,603 vs 1,647; replay +0.17 (accepted)",
       "fp32": "~/models/rock-olmo/p26-c7-xml2-r2-s2a/final_fp32",
       "tokens": 49676288,
       "steps": 1516
