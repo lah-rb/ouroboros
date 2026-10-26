@@ -5886,3 +5886,111 @@ The abundance arms (§23g, §23h) showed how the model learns, through an elemen
 - The `bench/cpu` / `bench/gpu` result directories were renamed (git-ignored; nothing links to them).
 - `registry.py link` now keeps each old registry name as a relative link to the current one.
 - It no longer points a name at a path inside its own directory. This was a latent bug: p24d / e / g / h live in `~/rock-olmo-runs/`, and their name link would have become a loop. Their `run_dir` now records the real location.
+
+### 26. Shape rulings and the xml2 schema (operator, 2026-10-25)
+
+**Rulings.**
+- **Bands.** "The most useful version of this model would have a sort step where it groups the bands itself in one step and infer what the pick means in the next step." The schema has to be able to carry this.
+- **Answer.** Order, no amounts: "skip specific measures (could be a percent="" field later), focus on order".
+- **Single phases.** "Multiple phases are just a model chosen extension to a single phase … the split handed to the model in a stepwise equal syntax."
+- **LIBS.** Keep p23f's expanded form.
+- **Pack values.** A Sonnet swarm checks them.
+- **Branch point:** `p23f-c7-xml1-r2-s2a`.
+- **Scope:** Raman + LIBS only; bulk oxides wait for a separate attempt.
+- **The 279 real multi-phase samples are held out.**
+
+**The schema (`corpus_xml2.py`).**
+
+    <sample>
+    <raman resolution_cm1="5"><band rel="20">2 8 0</band><band rel="100">1 0 8 5</band><band>4 6 5</band>...</raman>
+    <libs temperature_k="10400"><peak rel="100">1 9 3 . 1 1</peak>...</libs>
+    <phase><raman><band>2 8 0</band><band>1 0 8 5</band></raman><elements>C Ca O</elements><species>Calcite</species></phase>
+    <phase><raman><band>4 6 5</band></raman><elements>O Si</elements><species>Quartz</species></phase>
+    </sample>
+
+- **The observed Raman** is position-sorted. `rel` is optional: a sample shows it on every band or on none, so a paper's bare band list is a valid sample.
+- **The observed LIBS** is p23f's measured form (every element's lines, intensities within each element). It is optional. When it is shown, every phase also claims its `<elements>`.
+- **A phase is one line, the same syntax for every phase:** its GROUP (the observed bands it claims, then its elements), then its NAME.
+  - A band two phases share is in both groups. A band no phase explains (an impurity) is in none.
+  - One phase is the base case. Writing another `<phase>` or ending the sample is the model's choice.
+- **Phases are written strongest first,** by their share of the shown Raman intensity, which is what the spectrum can tell. Nothing records an amount.
+
+**Rows.**
+- `x2:chain`: observed → every phase line, then the end of the sample.
+- `x2:group`: observed + the phases before → phase k's group.
+- `x2:name`: the same, with phase k's group shown → its species.
+- `x2:lookup`: a group alone → its species (the single-mineral lookup in the new syntax).
+
+**Samples.**
+- **single.** The canonical spectrum (exact), or a `vary_spectrum` re-measurement: severity Beta(0.9, 2.1) in the budget arm and U(0, 0.3) in the anneal, the instrument's grid, impurity bands at Poisson(2 × severity) claimed by no phase. The strongest 4–8 are shown.
+- **mixture.**
+  - Two species, or three in 20 %.
+  - Each canonical spectrum is scaled to its strongest band, weighted by share × brightness, and varied lightly (severity U(0, 0.2)), then merged within ±2 cm-1.
+    - The major share is U(0.5, 0.9).
+    - Brightness is log-uniform over 0.3–3×, since the data carry no Raman cross-sections.
+  - The strongest 6–10 are shown (8–12 for three species). Every phase keeps ≥ 2 shown bands, or the draw is redone.
+- **pack.** A paper's single-phase sample, verified by the swarm (below): bands without intensities, no LIBS.
+- **Common to all:** `rel` is shown on 50 % of samples and LIBS on 50 %.
+- **Kept, so the xml1 gates stay readable:**
+  - 15 % of the source corpus's xml1 rows;
+  - the source's xml_plain bundles;
+  - xml2 sample bundles (whole documents, full loss).
+- **Val:**
+  - Per species (`corpus_xml.is_val`). A sample with any val species is val.
+  - Pack rows also follow their paper's stage-1 split (`paper:<key>`, the pack prose's own).
+
+**The pack check (`pack_check_swarm.py`).**
+- One read-only Sonnet reader (`boss-sonnet-reader`; Read / Grep / Glob) per paper, or per 150 peaks.
+- It covers 478 papers: accepted packs with a Raman peak naming a record species, 24,568 peaks in 520 jobs.
+- Each reader checks every extracted Raman peak against the paper:
+  - **found** (±1 cm-1);
+  - **measured** in that paper's own work (not quoted, not calculated);
+  - the **phase** the paper assigns;
+  - the **sample**.
+- Per sample, it reports the paper's phases (major first when stated), natural vs prepared, and ambient vs not.
+- **What a peak needs to become a row:** found + measured + phased, on a natural, ambient sample whose phases are all record species (exact names). Single-phase samples become rows; multi-phase samples go to `real_multiphase.json` (held out).
+- **A detector bug, fixed before the run.** The provider-limit regex's `\b429\b` matched a Raman band at 429 cm-1 in good replies and latched the first launch after 9 jobs. A limit is now only read from a failed reply.
+
+### 26a. p26: the multi-phase sample arm — pre-registration (2026-10-25 21:00)
+
+**Design.**
+- **Init:** `p23f-c7-xml1-r2-s2a` final_fp32, with a fresh optimizer (the annealed endpoint kept no moments) and the default warmup.
+- **Budget arm** (`p26-c7-xml2-r2-s2`): v7/stage2sb, `--profile budget`, held 2e-5, last-step checkpoint.
+  - Rows per train species:
+    - singles: 4 exact + 8 varied (chain + group + name each);
+    - lookups: 4 exact + 8 varied;
+    - mixtures: 7 as the first component (chain + group + name per phase);
+    - pack singles: × 2.
+  - ≈ 54 M xml2 tokens plus 50 k kept xml1 rows, mix 65 / 20 / 7 / 8: ≈ 2,900 steps. p23f's arm was 2,997.
+- **Anneal** (`p26-c7-xml2-r2-s2a`): v7/stage2sl, `--profile anneal` (3 + 3 / 3 + 3 / 3; severity U(0, 0.3)). The budget arm's moments are carried, then one 1-sqrt anneal 2e-5 → 0, mix 70 / 18 / 5 / 7: ≈ 1,260 steps.
+- **Comparisons:** the §23 mixture probe (p23f / g / h, xml1, single answer), the §23 real-data check (xml1), p23f's T-60 and val losses.
+
+**The probe (`probe_xml2.py`).** Each prompt is the chain row's: the model writes the phases and ends the sample. Conditions:
+
+| condition | what is shown |
+|---|---|
+| single | the T group: exact strongest 6, with and without rel; 4 fresh varied draws each |
+| mixture | probe_mixtures' 178 pairs (28 assemblages + 150 random), equal brightness, strongest 8 with rel, shares 1 / 0.9 / 0.75 / 0.5 / 0.25 / 0.1 / 0; at 0.5 also with the union's LIBS lines |
+| real | the R group's held-out re-measurements: strongest 4 / 6 / 8 with rel, 8 without |
+| realmix | the held-out real multi-phase pack samples: verified bands, no rel |
+
+**Hypotheses.**
+
+| | claim | bar | the number it is read against |
+|---|---|---|---|
+| H1 | an even mixture's two phases are found | mixture, minor 0.50 (Raman): every gold phase named ≥ 0.40 | p23g xml1 could name one: either 0.15; the matcher's either 0.53 |
+| H2 | a minor phase is found | minor 0.25: minor named ≥ 0.30 | p23g 0.006 |
+| H3 | a dominant phase is kept | minor 0.10: major named ≥ 0.90 and first ≥ 0.85 | p23g 0.916 |
+| H4 | a single stays single | exact singles: first right ≥ 0.95 and extra phases ≤ 0.10 per sample | p23f exact bands → name ~0.99 |
+| H5 | real identification does not regress | real k8·rel first right ≥ 0.20 (gate); ≥ 0.30 is the hoped-for gain from real pack spectra | xml1 0.23 at k4 (matcher 0.33) |
+| H6 | real multi-phase samples (no bar: the first look) | reported: every phase named, first right, phases written | — |
+
+**Guards.**
+- **xml1:** T-60 (respelled) bands → name ≥ 55 / 60 (p23f 59).
+- **Forgetting:** val-replay within +0.10 of p23f.
+- **The §22k collapse signature:** one species written for > 30 % of exact singles fails the arm, whatever else it does.
+
+**Decision rule.**
+- If H1 and H2 pass with H4 and the guards held, xml2 is the stage-2 schema going forward.
+- If H1 fails but H3 / H4 hold, the next attempt changes the mixture exposure (more rows, the stepwise rows weighted up) before the schema.
+- If H4 or a guard fails, the schema costs single-phase skill. Read the collapse signature first.

@@ -42,7 +42,8 @@ ALL_MODELS = {"v2": f"{M}/stage2/final", "v3": f"{M}/v3_stage2/final", "v3g": f"
                # §23 line (registry paths; the real-data comparison of 2026-10-25)
                "p23f": os.path.expanduser("~/models/rock-olmo/p23f-c7-xml1-r2-s2a/final"),
                "p23g": os.path.expanduser("~/models/rock-olmo/p23g-c7-xml1-r2-s2a/final"),
-               "p23h": os.path.expanduser("~/models/rock-olmo/p23h-c7-xml1-r2-s2a/final")}
+               "p23h": os.path.expanduser("~/models/rock-olmo/p23h-c7-xml1-r2-s2a/final"),
+               "p26": os.path.expanduser("~/models/rock-olmo/p26-c7-xml2-r2-s2a/final")}
 SPECTRAL = ("bands", "bands1", "bands2", "bands3", "lines")
 _WORD = {1: "strongest Raman band is", 2: "two strongest Raman bands are", 3: "three strongest Raman bands are"}
 

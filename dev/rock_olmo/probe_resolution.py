@@ -93,7 +93,7 @@ FIELD_RENDERINGS = ("none", "correct", "wrong")
 MASKS = {"bands>name": ("mask-bands",), "bands+lines>name": ("mask-bands", "mask-lines")}
 #: the field rendering each arm trained with (§22g had no field; every later arm writes it)
 TRAINED_RENDERING = {"v3g": "none"}
-MODEL_ORDER = ("v3g", "v3r", "v3d", "v3b", "v3k", "v3l", "p23f", "p23g", "p23h")
+MODEL_ORDER = ("v3g", "v3r", "v3d", "v3b", "v3k", "v3l", "p23f", "p23g", "p23h", "p26")
 KS = (4, 6, 8)
 SYNTH_K = 6
 BAND_TOL, LINE_TOL = 5, 0.10
