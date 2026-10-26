@@ -6048,3 +6048,7 @@ The abundance arms (§23g, §23h) showed how the model learns, through an elemen
   - for each phase kind, how often the model names the phase's species, an alias target or any group member;
   - for the 77 all-unknown samples, what it writes: phases per sample and the most-written names. A single name taking a large share is the fallback signature.
 - **Two filter leaks for the next attempt.** The exact-name filter dropped training samples spelled "Haematite" (30 mentions) and "Barite" (the records spell it Baryte). The alias classes fix both; tonight's corpora are left as built, and those samples stay in the holdout as its "alias" kind.
+
+**Ruling on the forgetting guard (operator, 2026-10-26 09:20).** Mid-anneal, val-replay stood at 2.428: +0.17 over p23f's 2.255, against the +0.10 guard. Paper and fim were +0.11 and +0.20. "I still think that price is worth cutting retraining time essentially in half for the experiment. Hopefully the stage zero and stage 1 work will minimize loss when we train the finalized model."
+- **For p26 the guard is read and reported, not a failure.** The rise is the cost of stacking a second stage-2 pass (2,770 + 1,516 steps) on p23f's.
+- **The final model** runs stage 2 once, from a §24 / §25 stage-1 endpoint. A single stage-2 pass cost about +0.07 (p23g).
