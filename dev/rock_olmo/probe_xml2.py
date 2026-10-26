@@ -145,14 +145,16 @@ def build(records: str, realmix: str, real_pool: str = REAL_POOL) -> list[dict]:
                     c = classes.get(n) or {"kind": "unclassified", "maps_to": []}
                     kinds[n], targets[n] = c["kind"], list(c.get("maps_to") or [])
             bands = sorted({b for b, _ in item["bands"]})
-            s = x2.Sample([(b, 1.0, frozenset()) for b in bands], 1, False, [(p, "") for p in item["phases"]], None, "openset")
+            rel = {int(k): v for k, v in (item.get("rel") or {}).items()}
+            s = x2.Sample([(b, rel.get(b, 1.0), frozenset()) for b in bands], 1, bool(rel), [(p, "") for p in item["phases"]], None, "openset")
             jobs.append({"cond": "openset", "sub": "all-open" if not any(targets.values()) else "partly-known", "gold": [],
                          "phases": item["phases"], "kinds": kinds, "targets": targets, "paper_key": item["paper_key"],
                          "sample": item["sample"], "prompt": prompt_for(s)})  # fmt: skip
     if realmix and os.path.exists(realmix):
         for item in json.load(open(realmix)):
             bands = sorted({b for b, _ in item["bands"]})
-            s = x2.Sample([(b, 1.0, frozenset()) for b in bands], 1, False, [(p, "") for p in item["phases"]], None, "realmix")
+            rel = {int(k): v for k, v in (item.get("rel") or {}).items()}
+            s = x2.Sample([(b, rel.get(b, 1.0), frozenset()) for b in bands], 1, bool(rel), [(p, "") for p in item["phases"]], None, "realmix")
             jobs.append({"cond": "realmix", "sub": "pack", "gold": list(dict.fromkeys(item["phases"])), "paper_key": item["paper_key"],
                          "sample": item["sample"], "prompt": prompt_for(s)})  # fmt: skip
     return jobs
@@ -172,6 +174,8 @@ def run(args) -> int:
     import probe_chains as pc
 
     jobs = build(args.records, args.realmix)
+    if args.conds:
+        jobs = [j for j in jobs if j["cond"] in args.conds.split(",")]
     if args.limit:
         jobs = jobs[: args.limit]
     print(f"{len(jobs)} prompts: {dict(collections.Counter(j['cond'] for j in jobs))}", flush=True)
@@ -267,6 +271,7 @@ def main() -> int:
     ap.add_argument("--records", default=pl.RECORDS)
     ap.add_argument("--realmix", default="")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--conds", default="", help="only these conditions, comma-separated (single,mixture,real,realmix,openset)")
     ap.add_argument("--out")
     ap.add_argument("--report", nargs="+")
     a = ap.parse_args()

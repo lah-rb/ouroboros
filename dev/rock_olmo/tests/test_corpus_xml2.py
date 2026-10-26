@@ -158,3 +158,21 @@ def test_pack_variants_stay_real_anchored():
     for v in range(1, 6):
         s = x2.pack_sample(item, CAL, v)
         assert len(s.bands) == 3 and all(b % s.grid == 0 for b, *_ in s.bands)  # one band left out, on its grid
+
+
+def test_intensity_codes_map_to_rel_and_a_pack_sample_carries_them_on_every_band_or_none():
+    assert [x2.code_rel(v) for v in ("vs", "s", "m", "w", "vw", "vw, sh", "sh", "s br", "40", None)] == [1.0, 0.75, 0.5, 0.25, 0.1, 0.1, None, 0.75, 40.0, None]
+    item = {"paper_key": "k", "sample": "A", "phases": ["Calcite"], "bands": [(282, "Calcite"), (1086, "Calcite")], "rel": {"282": 0.41, "1086": 1.0}}
+    s = x2.pack_sample(item, CAL, 0)
+    assert s.show_rel and x2.document(s).split("\n")[1] == '<raman resolution_cm1="1"><band rel="41">2 8 2</band><band rel="100">1 0 8 6</band></raman>'
+    v = x2.pack_sample(item, CAL, 1)
+    assert v.show_rel and all(r in (0.41, 1.0) for _, r, _ in v.bands)  # the paper's values follow the bands onto the grid
+    assert not x2.pack_sample({**item, "rel": None}, CAL, 0).show_rel
+
+
+def test_the_group_carries_rel_only_when_asked_and_shown():
+    s = two_phase()
+    assert "rel=" not in x2.group(s, 0)
+    assert x2.group(s, 0, rel=True) == '<raman><band rel="40">2 8 2</band><band rel="100">1 0 8 6</band></raman><elements>C Ca O</elements>'
+    s.show_rel = False
+    assert "rel=" not in x2.group(s, 0, rel=True)  # no intensities shown: none claimed

@@ -74,7 +74,7 @@ def test_a_new_row_must_follow_the_scheme_its_lineage_and_its_declarations():
     issued = reg["runs_issued"]["xml"]
     with pytest.raises(ValueError, match="runs_issued"):
         R.add(reg, name=f"p26-c7-xml2-r{issued + 1}-s2", parent="p23-c7-xml1-r2-s1")
-    assert R.add(reg, name="p26-c7-xml2-r2-s2", parent="p23-c7-xml1-r2-s1")["models"][-1]["name"] == "p26-c7-xml2-r2-s2"
+    assert R.add(reg, name="p27-c7-xml2-r2-s2", parent="p23-c7-xml1-r2-s1")["models"][-1]["name"] == "p27-c7-xml2-r2-s2"  # a declared version, a free name
 
 
 def test_links_never_touch_a_real_directory_and_keep_old_names(tmp_path):

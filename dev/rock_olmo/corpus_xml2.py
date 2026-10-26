@@ -249,9 +249,15 @@ def head(s: Sample) -> str:
     return "\n".join(parts) + "\n"
 
 
-def group(s: Sample, i: int) -> str:
-    bands = sorted(b for b, _, owners in s.bands if i in owners)
-    g = "<raman>" + "".join(_band(b) for b in bands) + "</raman>"
+GROUP_REL = False  # the group carries each claimed band's rel (operator, 2026-10-26); p26 trained without it
+
+
+def group(s: Sample, i: int, rel: bool | None = None) -> str:
+    """Phase i's group: the observed bands it claims, position-sorted; with `rel` (default GROUP_REL) each band
+    carries its observed intensity when the sample shows intensities."""
+    rel = GROUP_REL if rel is None else rel
+    items = sorted(((b, r) for b, r, owners in s.bands if i in owners), key=lambda x: x[0])
+    g = "<raman>" + "".join(_band(b, r if rel and s.show_rel else None) for b, r in items) + "</raman>"
     return g + (f"<elements>{s.phases[i][1]}</elements>" if s.libs else "")
 
 
@@ -288,6 +294,27 @@ def rows_for_sample(s: Sample, ex: str, rng: random.Random, *, val: bool, steps:
 
 
 # ── pack samples (pack_check_swarm.py results) ───────────────────────
+#: a paper's intensity code -> a relative intensity (strongest = 1). Modifiers (sh, br) are dropped; "sh" alone is no value.
+INTENSITY_CODES = {"vs": 1.0, "vvs": 1.0, "s": 0.75, "strong": 0.75, "ms": 0.6, "m": 0.5, "medium": 0.5, "mw": 0.35, "w": 0.25,
+                   "weak": 0.25, "vw": 0.1, "vvw": 0.05}  # fmt: skip
+
+
+def code_rel(x) -> float | None:
+    """A pack peak's intensity as a number: a numeric value as given, else its code (the first code of "vw, sh")."""
+    if x in (None, "", []):
+        return None
+    try:
+        v = float(str(x).replace("%", "").strip())
+        return v if v > 0 else None
+    except ValueError:
+        pass
+    for tok in re.split(r"[,/ ]+", str(x).lower().strip()):
+        tok = tok.strip("().")
+        if tok in INTENSITY_CODES:
+            return INTENSITY_CODES[tok]
+    return None
+
+
 def _num(x) -> float | None:
     try:
         return float(str(x).replace("~", "").strip())
@@ -346,14 +373,24 @@ def pack_samples(check_dir: str, records: dict[str, cx.XmlRecord], unseen: list 
                 census["samples_phase_not_a_record_species"] += 1
                 if unseen is not None and len({int(round(v)) for v, _, _ in pk}) >= MIN_PHASE_BANDS:
                     named = list(dict.fromkeys([*(str(x) for x in s.get("phases") or []), *(ph for _, ph, _ in pk)]))
-                    unseen.append({"paper_key": key, "sample": sid, "phases": named,
-                                   "record_phases": {n: names[n.lower()] for n in named if n.lower() in names},
-                                   "bands": sorted({(int(round(v)), ph) for v, ph, _ in pk}),
-                                   "paper_val": cx.is_val(f"paper:{key}", PAPER_VAL_FRACTION)})  # fmt: skip
+                    u = {"paper_key": key, "sample": sid, "phases": named,
+                         "record_phases": {n: names[n.lower()] for n in named if n.lower() in names},
+                         "bands": sorted({(int(round(v)), ph) for v, ph, _ in pk}),
+                         "paper_val": cx.is_val(f"paper:{key}", PAPER_VAL_FRACTION)}  # fmt: skip
+                    rel = {int(round(v)): code_rel(i) for v, _, i in pk}
+                    if rel and all(r is not None for r in rel.values()):
+                        top = max(rel.values())
+                        u["rel"] = {str(b): round(r / top, 2) for b, r in rel.items()}
+                    unseen.append(u)
                 continue
             item = {"paper_key": key, "sample": sid, "phases": phases,
                     "bands": sorted({(int(round(v)), names[ph.lower()]) for v, ph, _ in pk}),
                     "paper_val": cx.is_val(f"paper:{key}", PAPER_VAL_FRACTION)}  # fmt: skip
+            rel = {int(round(v)): code_rel(i) for v, _, i in pk}
+            if rel and all(r is not None for r in rel.values()):  # a sample shows rel on every band or on none
+                top = max(rel.values())
+                item["rel"] = {str(b): round(r / top, 2) for b, r in rel.items()}
+                census["samples_with_intensities"] += 1
             if len(set(phases)) == 1 and peak_phases == {phases[0]}:
                 if len({b for b, _ in item["bands"]}) >= MIN_PHASE_BANDS:
                     singles.append(item)
@@ -368,17 +405,20 @@ DATASET = "/mnt/rockolmo/corpora/ouroboros-spectra/databank/dataset"
 
 
 def pack_sample(item: dict, rec: cx.XmlRecord, variant: int = 0) -> Sample:
-    """A paper's single-phase sample: its verified bands, no intensities, no LIBS. Variant 0 as reported (lab grid);
-    later variants on an instrument class's grid and, from four bands up, one band left out (real-anchored)."""
+    """A paper's single-phase sample: its verified bands, with the paper's intensities when it gave every band one
+    (`rel`, codes mapped by code_rel), no LIBS. Variant 0 as reported (lab grid); later variants on an instrument
+    class's grid and, from four bands up, one band left out (real-anchored)."""
     bands = sorted({b for b, _ in item["bands"]})
+    rel = {int(k): v for k, v in (item.get("rel") or {}).items()}
     grid = 1
     if variant:
         rng = sv.rng_for("x2-pack", item["paper_key"], item["sample"], variant)
         grid = cr.GRID[sv.sample_raman(rng).klass]
         if len(bands) >= 4:
             bands.pop(rng.randrange(len(bands)))
+        rel = {cr.quantize(b, grid): r for b, r in rel.items()}
         bands = sorted({cr.quantize(b, grid) for b in bands})
-    return Sample([(b, 1.0, frozenset({0})) for b in bands], grid, False, [(rec.species, cx.record_elements(rec))], None, "pack",
+    return Sample([(b, rel.get(b, 1.0), frozenset({0})) for b in bands], grid, bool(rel), [(rec.species, cx.record_elements(rec))], None, "pack",
                   {"paper_key": item["paper_key"], "sample": item["sample"], "pack_variant": variant})  # fmt: skip
 
 
@@ -468,7 +508,10 @@ def main() -> int:
     ap.add_argument("--pack-check", default="", help="pack_check_swarm.py's directory: verified pack samples")
     ap.add_argument("--real-pool", default="", help="export_real_pool.py's JSON: real RRUFF / ROD re-measurements")
     ap.add_argument("--limit", type=int, default=0, help="smoke builds only: the first N species")
+    ap.add_argument("--rel-in-group", action="store_true", help="each phase's group carries its bands' rel (the next build)")
     args = ap.parse_args()
+    global GROUP_REL
+    GROUP_REL = args.rel_in_group
     from package import load_tokenizer
 
     t0 = time.time()
@@ -519,6 +562,7 @@ def main() -> int:
     man = {
         "arm": f"xml2 multi-phase sample (§26), profile {args.profile}",
         "schema": "xml2",
+        "rel_in_group": GROUP_REL,
         "profile": profile,
         "constants": {"merge_tol": MERGE_TOL, "min_phase_bands": MIN_PHASE_BANDS, "rel_share": REL_SHARE, "libs_share": LIBS_SHARE,
                       "three_phase_share": THREE_PHASE_SHARE, "major_share": MAJOR_SHARE, "brightness_log10": BRIGHTNESS_LOG10,

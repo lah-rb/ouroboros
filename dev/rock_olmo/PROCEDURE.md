@@ -6182,3 +6182,29 @@ The abundance arms (§23g, §23h) showed how the model learns, through an elemen
 **The proposed shift (two deltas; recorded for the next attempt, not yet ruled).**
 - **D1, the key:** a phase's group is written strongest first, as `<top>` / `<next>`, so the name step reads the key it already has (`probe_sort.group_proposed`; the observed block stays position-sorted). Addresses 3.
 - **D2, the sort as one step:** before the phase lines, a `<sort>` block partitions every observed band into groups (major first, each strongest first) with the leftover in `<rest>`; each phase line then names its group. The one-phase sample is one group plus `<rest>`, so the partition is written in every sample and "all bands, one name" stops being the prior. Addresses 1 and 2, and matches the operator's "sort step … infer what the pick means in the next step".
+
+### 26a. Rel everywhere: the sort test with intensities in the group lines, and the paper-derived data (operator, 2026-10-26)
+
+**Ruling.** "The rel format is solid. Since we have it, let's rerun the tests and include the rel data to see if it changes any one-shot or chain results. Where available, include it for the paper-derived data as well in both training and testing."
+
+**How much Raman data carries an intensity.** Every spectrum in the facts layer: RRUFF 5,784 (56,312 bands), ROD 1,067 (10,009), the 1,948 canonical records (20,963), the 764 held-out re-measurements -- all peak-picked with a normalised height. The papers: 3 % of 40,190 pack peaks carry one, nearly all as codes (w / m / vw / s / vs; 62 numbers); 1 % in the papers behind the held-out pack samples.
+
+**Built.**
+- `corpus_xml2.code_rel` maps a paper's code to a relative intensity (vs 1.0, s 0.75, m 0.5, w 0.25, vw 0.1; modifiers dropped; a number as given). A pack sample carries `rel` when every verified band has one; `pack_sample` renders it in training and the held-out files carry it for testing (`probe_xml2` reads it). Yield on the swarm's verified samples: 4 of 1,087 (2 training singles, 2 held-out mixtures, 0 open-set).
+- `corpus_xml2.GROUP_REL` / `--rel-in-group`: each phase's group carries its claimed bands' rel (the observed block already does). p26 trained without it.
+- `probe_sort` gained the naming step (own and gold forced groups) and `--rel-in-group`.
+
+| p26, sort test | groups without rel (as trained) | groups with rel (zero-shot) |
+|---|---|---|
+| forced second phase: precision / recall, minor 0.25 | 0.73 / 0.80 | 0.72 / 0.76 |
+| forced second phase: precision / recall, minor 0.50 | 0.94 / 0.89 | 0.94 / 0.87 |
+| naming from the own group, minor 0.25 / 0.50 | 0.29 / 0.52 | 0.24 / 0.48 |
+| naming from the gold group, minor 0.25 / 0.50 | 0.34 / 0.58 | 0.28 / 0.55 |
+| first phase: claims every band (mixture 0.50 / singles) | 0.92 / 0.96 | 0.91 / 0.96 |
+| prefers every band at the first phase; log-odds major vs all | 0.89; −4.4 | 0.88; −7.6 |
+
+- **Zero-shot, the intensities in the group lines change nothing for p26**: every one-shot and chain number is within noise or a little lower, and the all-bands preference widens. p26 never saw rel inside a group, so it cannot read it there; this says nothing about a model trained with it. The observed block's rel, which p26 did train on, is what lifted real identification (k8 0.30 vs 0.23).
+- **The held-out pack samples with rel:** orpiment (title_the_infrared_and_raman): gold ['Orpiment', 'Realgar'], without rel -> [], with rel -> []; realgar (title_the_infrared_and_raman): gold ['Realgar', 'Orpiment'], without rel -> ['Brochantite'], with rel -> ['Reyerite'].
+- **A noise calibration.** Rerunning the 766 held-out pack prompts alone changed 25 answers (3 %) with no change to the prompts: bf16 greedy decoding depends on the batch's padding. Differences of about 3 points between runs of this harness are noise.
+
+**For the next build:** `--rel-in-group` on, the pack rel carried, and the question of whether intensities in the group help is answered by training, not by p26.

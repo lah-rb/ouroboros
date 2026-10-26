@@ -13,7 +13,11 @@ prompt of probe_xml2):
             group and name -- the minor phase's bands and name, with the decision to extend taken for it
   prefer    at the first phase of a 50 / 50 mixture, log P of three candidate groups after "<phase>": the major
             phase's bands, the minor's, and every observed band -- which the model prefers, and by how much
+  name      the forced group named in the next step (the trained x2:name step): from the model's own group and from
+            the gold minor group -- the sorted-rendering lookup, in context
   strong    within the named phase's own bands, recall of its two strongest (by observed intensity) against the rest
+--rel-in-group renders every group line (the forced prefix's major phase, the candidate groups, the named groups) with
+each claimed band's rel (corpus_xml2.GROUP_REL: the next build's rendering; a zero-shot test for p26).
 
   ./.venv/bin/python probe_sort.py --model ~/models/rock-olmo/p26-c7-xml2-r2-s2a/final --label p26 --device cuda:0 --out bench/xml2/sort_p26.jsonl
   ./.venv/bin/python probe_sort.py --sample Quartz Calcite 0.5        # the current and the proposed rendering of one sample
@@ -137,13 +141,14 @@ def build(records: str):
             s = mixture(by, mpeaks, a, b, share)
             base = {"cond": "mixture", "group": grp, "a": a, "b": b, "share": share, "phases": [p for p, _ in s.phases],
                     "gold": [sorted(phase_bands(s, i)) for i in range(2)], "strong": [sorted(strongest_of(s, i)) for i in range(2)],
-                    "observed": sorted(b_ for b_, _, _ in s.bands)}  # fmt: skip
+                    "observed": sorted(b_ for b_, _, _ in s.bands), "rels": {str(b_): round(r, 3) for b_, r, _ in s.bands},
+                    "head": x2.head(s) + x2.phase_line(s, 0) + "\n<phase>"}  # fmt: skip
             jobs.append({**base, "step": "free", "prompt": px.prompt_for(s)})
             jobs.append({**base, "step": "forced", "prompt": forced_prompt(s)})
             if share == 0.5:
                 pre = px.prompt_for(s)
-                for cand, text in (("major", x2.group(s, 0)), ("minor", x2.group(s, 1)),
-                                   ("all", "<raman>" + "".join(x2._band(b_) for b_ in sorted(b_ for b_, _, _ in s.bands)) + "</raman>")):
+                allb = "<raman>" + "".join(x2._band(b_, r if x2.GROUP_REL else None) for b_, r, _ in sorted(s.bands, key=lambda x: x[0])) + "</raman>"
+                for cand, text in (("major", x2.group(s, 0)), ("minor", x2.group(s, 1)), ("all", allb)):
                     jobs.append({**base, "step": "prefer", "cand": cand, "prompt": pre, "cont": "<phase>" + text})
     for sp in T:
         rec = by[sp]
@@ -191,6 +196,23 @@ def run(args) -> int:
             row["impurities_claimed"] = len(set(claimed) & set(j["impurities"]))
             row["impurities_excluded"] = not (set(claimed) & set(j["impurities"]))
         rows.append(row)
+    # the name step: the forced groups (own and gold) named in the next call
+    forced = [r for r in rows if r["step"] == "forced"]
+    name_jobs = []
+    for r in forced:
+        for kind, bands in (("own", r["claimed"]), ("gold", r["gold"][1])):
+            grp = "<raman>" + "".join(x2._band(b, float(r["rels"].get(str(b), 1.0)) if x2.GROUP_REL else None) for b in sorted(bands)) + "</raman>"
+            name_jobs.append({**{k: v for k, v in r.items() if k not in ("claimed", "named", "raw", "head")}, "step": "name", "kind": kind,
+                              "own_precision": r["precision"], "prompt": fim_wrap(r["head"] + grp + "<species>", "", "</species></phase>\n</sample>", "psm")})  # fmt: skip
+    if name_jobs:
+        for j, g in zip(name_jobs, pc.generate(args.model, [j["prompt"] for j in name_jobs], args.device, 24)):
+            ans = pc.extract(g, "xml", "name")
+            rows.append({**{k: v for k, v in j.items() if k != "prompt"}, "model": args.label, "answer": ans,
+                         "minor_ok": pc.score("name", ans, {"name": j["phases"][1]}) == "HIT",
+                         "major_again": pc.score("name", ans, {"name": j["phases"][0]}) == "HIT"})  # fmt: skip
+    for r in rows:
+        r.pop("head", None)
+        r["rel_in_group"] = x2.GROUP_REL
     if pref:
         tok = AutoTokenizer.from_pretrained(args.model)
         if tok.pad_token_id is None:
@@ -238,6 +260,16 @@ def report(paths: list[str]) -> str:
         if sg:
             L += ["", f"singles: impurities left out of the group {_m(r['impurities_excluded'] for r in sg):.3f} "
                       f"(impurity bands per sample {_m(len(r['impurities']) for r in sg):.2f}; claimed {_m(r['impurities_claimed'] for r in sg):.2f})"]
+        nm = [r for r in R if r["step"] == "name"]
+        if nm:
+            L += ["", "| naming the forced second phase | minor share 0.25 | minor share 0.50 | own groups at precision >= 0.9 / below |", "|---|---|---|---|"]
+            for kind in ("own", "gold"):
+                rs = [r for r in nm if r["kind"] == kind]
+                by = {k: [r for r in rs if round(min(r["share"], 1 - r["share"]), 2) == k] for k in (0.25, 0.5)}
+                hi = [r for r in rs if r["own_precision"] >= 0.9]; lo = [r for r in rs if r["own_precision"] < 0.9]
+                L.append(f"| from the {kind} group | {_m(r['minor_ok'] for r in by[0.25]):.3f} (n={len(by[0.25])}) | {_m(r['minor_ok'] for r in by[0.5]):.3f} (n={len(by[0.5])}) | "
+                         + (f"{_m(r['minor_ok'] for r in hi):.3f} / {_m(r['minor_ok'] for r in lo):.3f}" if kind == "own" else "—") + " |")  # fmt: skip
+            L.append(f"(the major named again: {_m(r['major_again'] for r in nm):.3f}; rel in the group lines: {nm[0].get('rel_in_group')})")
         pf = [r for r in R if r["step"] == "prefer"]
         if pf:
             c = collections.Counter(r["prefers"] for r in pf)
@@ -266,7 +298,9 @@ def main() -> int:
     ap.add_argument("--out")
     ap.add_argument("--report", nargs="+")
     ap.add_argument("--sample", nargs=3, metavar=("A", "B", "SHARE"), help="print one sample in the current and the proposed rendering")
+    ap.add_argument("--rel-in-group", action="store_true", help="group lines carry each band's rel (corpus_xml2.GROUP_REL)")
     a = ap.parse_args()
+    x2.GROUP_REL = a.rel_in_group
     if a.sample:
         print(show_sample(a.sample[0], a.sample[1], float(a.sample[2]), a.records))
         return 0
