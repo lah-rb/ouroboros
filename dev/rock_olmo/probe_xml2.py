@@ -13,6 +13,12 @@ the names it writes, in order. Conditions:
              re-measurement): its own strongest 4 / 6 / 8, with rel; and the strongest 8 without rel
   realmix    the held-out real multi-phase pack samples (corpus_xml2's real_multiphase.json): the paper's verified
              bands, no rel, no LIBS; scored against the phases the paper reports
+  openset    the open-set holdout (operator, 2026-10-25; real_unseen.json): natural, ambient pack samples naming a
+             phase outside the records. One Sonnet pass classed every such name (unseen_classes/classes.json):
+             alias (another name of a record species: Haematite, Vermilion), group (Olivine -> its record members),
+             unlisted (a species the model never saw: Kaolinite), non_mineral (carbon, dyes). A phase is found when
+             the model names its record species / an alias target / any group member; samples whose phases are all
+             unlisted or non-mineral report what the model writes instead (a fallback name shows as one name's share)
 
   ./.venv/bin/python probe_xml2.py --model ~/models/rock-olmo/p26-c7-xml2-r2-s2a/final --label p26 --device cuda:0 \\
       --realmix ~/corpora/rock-olmo-training/v7/stage2sb/real_multiphase.json --out bench/xml2/p26.jsonl
@@ -48,6 +54,8 @@ DRAWS = 4
 SHARES = (1.0, 0.9, 0.75, 0.5, 0.25, 0.1, 0.0)
 MAX_NEW = 256
 REAL_POOL = os.path.expanduser("~/corpora/rock-olmo-training/v7/stage2s_real/real_pool.json")
+UNSEEN = os.path.expanduser("~/corpora/rock-olmo-training/v7/stage2sb/real_unseen.json")
+CLASSES = os.path.expanduser("~/corpora/rock-olmo-training/v7/pack_check/unseen_classes/classes.json")
 _PHASE = re.compile(r"<phase>(.*?)</phase>", re.S)
 _SPECIES = re.compile(r"<species>(.*?)</species>", re.S)
 _BAND = re.compile(r"<band[^>]*>([\d ]+)</band>")
@@ -126,6 +134,21 @@ def build(records: str, realmix: str, real_pool: str = REAL_POOL) -> list[dict]:
             s = _sample(top, [frozenset({0})] * len(top), [(sp, "")], rel=rel, kind="real")
             jobs.append({"cond": "real", "sub": f"k{k}·{'rel' if rel else 'norel'}", "gold": [sp], "real_train": sp in real_train,
                          "prompt": prompt_for(s)})  # fmt: skip
+    if os.path.exists(UNSEEN) and os.path.exists(CLASSES):
+        classes = json.load(open(CLASSES))
+        for item in json.load(open(UNSEEN)):
+            targets, kinds = {}, {}
+            for n in item["phases"]:
+                if n in item["record_phases"]:
+                    kinds[n], targets[n] = "record", [item["record_phases"][n]]
+                else:
+                    c = classes.get(n) or {"kind": "unclassified", "maps_to": []}
+                    kinds[n], targets[n] = c["kind"], list(c.get("maps_to") or [])
+            bands = sorted({b for b, _ in item["bands"]})
+            s = x2.Sample([(b, 1.0, frozenset()) for b in bands], 1, False, [(p, "") for p in item["phases"]], None, "openset")
+            jobs.append({"cond": "openset", "sub": "all-open" if not any(targets.values()) else "partly-known", "gold": [],
+                         "phases": item["phases"], "kinds": kinds, "targets": targets, "paper_key": item["paper_key"],
+                         "sample": item["sample"], "prompt": prompt_for(s)})  # fmt: skip
     if realmix and os.path.exists(realmix):
         for item in json.load(open(realmix)):
             bands = sorted({b for b, _ in item["bands"]})
@@ -159,7 +182,13 @@ def run(args) -> int:
         phases = parse_phases(g)
         pred = [p["species"] for p in phases]
         row = {k: v for k, v in j.items() if k != "prompt"}
-        row.update(model=args.label, pred=pred, groups=[p["bands"] for p in phases], raw=g[:600], **score_names(pred, j["gold"]))
+        row.update(model=args.label, pred=pred, groups=[p["bands"] for p in phases], raw=g[:600])
+        if j["cond"] == "openset":
+            hit = lambda p, t: pc.score("name", p, {"name": t}) == "HIT"  # noqa: E731
+            row["phase_found"] = {n: any(hit(p, t) for p in pred for t in ts) for n, ts in j["targets"].items() if ts}
+            row["n_pred"] = len(pred)
+        else:
+            row.update(**score_names(pred, j["gold"]))
         rows.append(row)
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as fh:
@@ -189,7 +218,7 @@ def report(paths: list[str]) -> str:
         by = collections.defaultdict(list)
         for k, r in zip(keys, R):
             by[k].append(r)
-        for k in sorted(by, key=lambda k: (["single", "mixture", "real", "realmix"].index(k[0]), k[1])):
+        for k in sorted((k for k in by if k[0] != "openset"), key=lambda k: (["single", "mixture", "real", "realmix"].index(k[0]), k[1])):
             rs = by[k]
             L.append(f"| {k[0]} · {k[1]} | {len(rs)} | {_m(r['first_ok'] for r in rs):.3f} | {_m(all(r['found']) for r in rs):.3f} | "
                      f"{_m(r['exact_set'] for r in rs):.3f} | {_m(r['n_pred'] for r in rs):.2f} | {_m(r['n_extra'] for r in rs):.2f} |")  # fmt: skip
@@ -204,6 +233,20 @@ def report(paths: list[str]) -> str:
                 rs = bys[nb]
                 L.append(f"| {nb}{'+' if nb == 5 else ''} | {len(rs)} | {_m(r['found'][0] for r in rs):.3f} | {_m(r['found'][1] for r in rs):.3f} | "
                          f"{_m(all(r['found']) for r in rs):.3f} | {_m(r['first_ok'] for r in rs):.3f} |")  # fmt: skip
+        op = [r for r in R if r["cond"] == "openset"]
+        if op:
+            L += ["", "open set (real samples naming a phase outside the records; Sonnet-classed names)", "",
+                  "| phase kind | phases | named (its species / an alias target / a group member) |", "|---|---|---|"]
+            for kind in ("record", "alias", "group"):
+                f = [ok for r in op for n, ok in r["phase_found"].items() if r["kinds"][n] == kind]
+                L.append(f"| {kind} | {len(f)} | {_m(f):.3f} |")
+            for kind in ("unlisted", "non_mineral"):
+                L.append(f"| {kind} | {sum(k == kind for r in op for k in r['kinds'].values())} | (no target) |")
+            allo = [r for r in op if r["sub"] == "all-open"]
+            if allo:
+                top = collections.Counter(p for r in allo for p in r["pred"]).most_common(5)
+                L += ["", f"samples whose phases are all unlisted / non-mineral: {len(allo)}; phases written per sample "
+                          f"{_m(r['n_pred'] for r in allo):.2f}; most written: " + ", ".join(f"{p} {c / len(allo):.0%}" for p, c in top)]
         real = [r for r in R if r["cond"] == "real" and "real_train" in r]
         if real:
             L += ["", "real re-measurements, by whether training showed real spectra of the species (other samples or lasers)", "",

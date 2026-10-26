@@ -295,10 +295,12 @@ def _num(x) -> float | None:
         return None
 
 
-def pack_samples(check_dir: str, records: dict[str, cx.XmlRecord]) -> tuple[list[dict], list[dict], dict]:
+def pack_samples(check_dir: str, records: dict[str, cx.XmlRecord], unseen: list | None = None) -> tuple[list[dict], list[dict], dict]:
     """(single-phase samples to train on, multi-phase samples held out, census). A peak counts when the swarm found
     it in the paper, measured there, with a phase; a sample counts when it is natural and ambient. Its phases must
-    all be record species (case-insensitive exact names)."""
+    all be record species (case-insensitive exact names). A natural, ambient sample naming any OTHER phase (a
+    species outside the records, a group, another name, a non-mineral) is appended to `unseen` when given: the
+    open-set holdout (operator, 2026-10-25), never trained."""
     names = {n.lower(): n for n in records}
     rows = {}
     with open(os.path.join(check_dir, "results.jsonl"), encoding="utf-8") as fh:
@@ -342,6 +344,12 @@ def pack_samples(check_dir: str, records: dict[str, cx.XmlRecord]) -> tuple[list
             peak_phases = {names.get(ph.lower()) for _, ph, _ in pk}
             if None in phases or None in peak_phases or not phases:
                 census["samples_phase_not_a_record_species"] += 1
+                if unseen is not None and len({int(round(v)) for v, _, _ in pk}) >= MIN_PHASE_BANDS:
+                    named = list(dict.fromkeys([*(str(x) for x in s.get("phases") or []), *(ph for _, ph, _ in pk)]))
+                    unseen.append({"paper_key": key, "sample": sid, "phases": named,
+                                   "record_phases": {n: names[n.lower()] for n in named if n.lower() in names},
+                                   "bands": sorted({(int(round(v)), ph) for v, ph, _ in pk}),
+                                   "paper_val": cx.is_val(f"paper:{key}", PAPER_VAL_FRACTION)})  # fmt: skip
                 continue
             item = {"paper_key": key, "sample": sid, "phases": phases,
                     "bands": sorted({(int(round(v)), names[ph.lower()]) for v, ph, _ in pk}),
@@ -472,7 +480,8 @@ def main() -> int:
         trained = trained[: args.limit]
     val_sp = {r.species for r in trained if cx.is_val(f"xml:{r.species}")}
     canon, _, pool = cv.load_spectra()
-    singles, multis, census = (pack_samples(args.pack_check, {r.species: r for r in trained}) if args.pack_check else ([], [], {}))
+    unseen: list[dict] = []
+    singles, multis, census = (pack_samples(args.pack_check, {r.species: r for r in trained}, unseen) if args.pack_check else ([], [], {}))
     real_pool = json.load(open(args.real_pool))["pool"] if args.real_pool else {}
     rows, docs = build(trained, canon, pool, profile, val_sp, singles, real_pool)
     keep_rng = random.Random(f"x2-keep|{args.src}")
@@ -497,6 +506,7 @@ def main() -> int:
         json.dump(recs, fh)
     if args.pack_check:
         json.dump(multis, open(os.path.join(args.out, "real_multiphase.json"), "w"), indent=1)
+        json.dump(unseen, open(os.path.join(args.out, "real_unseen.json"), "w"), indent=1)
     tok = load_tokenizer()
     train = [r for r in rows if not r["val"]]
     tokens = collections.Counter()

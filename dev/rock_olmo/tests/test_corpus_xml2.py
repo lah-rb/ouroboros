@@ -114,12 +114,17 @@ def test_pack_samples_keep_only_verified_single_phase_natural_ambient(tmp_path, 
                        {"i": 2, "found": True, "measured": True, "phase": "Quartz", "sample": "B"},
                        {"i": 0, "found": True, "measured": True, "phase": "Calcite", "sample": "B"},
                        {"i": 3, "found": True, "measured": True, "phase": "Calcite", "sample": "C"},
-                       {"i": 1, "found": True, "measured": True, "phase": "Calcite", "sample": "C"}],
+                       {"i": 1, "found": True, "measured": True, "phase": "Calcite", "sample": "C"},
+                       {"i": 3, "found": True, "measured": True, "phase": "Kaolinite", "sample": "D"},
+                       {"i": 4, "found": True, "measured": True, "phase": "Kaolinite", "sample": "D"}],
              "samples": [{"sample": "A", "phases": ["Calcite"], "natural": True, "ambient": True},
                          {"sample": "B", "phases": ["Calcite", "Quartz"], "natural": True, "ambient": True},
-                         {"sample": "C", "phases": ["Calcite"], "natural": False, "ambient": True}]}  # fmt: skip
+                         {"sample": "C", "phases": ["Calcite"], "natural": False, "ambient": True},
+                         {"sample": "D", "phases": ["Kaolinite", "Calcite"], "natural": True, "ambient": True}]}  # fmt: skip
     (tmp_path / "results.jsonl").write_text(json.dumps({"job": "k1", "paper_key": "k1", "ok": True, "reply": reply}) + "\n")
-    singles, multis, census = x2.pack_samples(str(tmp_path), {"Calcite": CAL, "Quartz": QTZ})
+    unseen = []
+    singles, multis, census = x2.pack_samples(str(tmp_path), {"Calcite": CAL, "Quartz": QTZ}, unseen)
+    assert [(u["sample"], u["phases"], u["record_phases"]) for u in unseen] == [("D", ["Kaolinite", "Calcite"], {"Calcite": "Calcite"})]
     assert [(s["sample"], s["bands"]) for s in singles] == [("A", [(282, "Calcite"), (1086, "Calcite")])]
     assert [m["sample"] for m in multis] == ["B"] and census["samples_not_natural_or_ambient"] == 1
     s = x2.pack_sample(singles[0], CAL)

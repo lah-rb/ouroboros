@@ -6035,3 +6035,16 @@ The abundance arms (§23g, §23h) showed how the model learns, through an elemen
 - **Anneal:** 24.0 M + 28 k, ≈ 1,220 steps.
 
 **Readout change.** 89 of the R group's 100 species now have real spectra in training, of other samples or lasers. The R test samples themselves stay held out. `probe_xml2` reports R split by that, so H5 is read on both strata (11 species have none).
+
+**Open-set holdout (operator, 2026-10-25: "The 609 that name a phase not in our species might make an interesting hold out case to see how our model performs when it sees spectra not directly trained on").**
+- **The holdout.** `corpus_xml2.pack_samples` writes every natural, ambient pack sample that names a phase outside the records, with ≥ 2 verified bands, to `real_unseen.json`. That is 526 samples: 449 partly known, 77 with every phase unknown. None is trained.
+- **Classing the names.** One Sonnet reader classed the 253 distinct outside names against the species list (`pack_check/unseen_classes/classes.json`; every `maps_to` checked against the list):
+  - alias 58: another name of a record species (Haematite → Hematite, Vermilion → Cinnabar, Chalcedony → Quartz, Lead white → Hydrocerussite + Cerussite);
+  - group 41: its record members (Olivine → Forsterite, Fayalite, …; Plagioclase → Albite, Anorthite);
+  - unlisted 88: species the model never saw (Kaolinite, Lazurite, Illite);
+  - non-mineral 66: carbon forms, dyes, binders.
+- **Phases in the holdout:** record 1,142, group 290, alias 199, unlisted 303, non-mineral 219.
+- **H7 (no bar; the first look).** `probe_xml2`'s `openset` condition reports:
+  - for each phase kind, how often the model names the phase's species, an alias target or any group member;
+  - for the 77 all-unknown samples, what it writes: phases per sample and the most-written names. A single name taking a large share is the fallback signature.
+- **Two filter leaks for the next attempt.** The exact-name filter dropped training samples spelled "Haematite" (30 mentions) and "Barite" (the records spell it Baryte). The alias classes fix both; tonight's corpora are left as built, and those samples stay in the holdout as its "alias" kind.
