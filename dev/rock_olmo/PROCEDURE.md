@@ -6218,16 +6218,18 @@ The abundance arms (§23g, §23h) showed how the model learns, through an elemen
 - **Set B:** real Raman AND real LIBS from the papers: 16 pack samples whose Raman peaks and element-labelled LIBS lines share a sample id and whose phases the swarm recorded (pigments and art materials, mostly). No intensities on either side, 1–15 lines each, unverified; the LIBS block is bare peaks (an untrained shape). 25 such samples exist in the packs; 190 papers carry element-labelled LIBS lines at all (7,378 lines, 301 samples with an id), almost never on a Raman sample.
 - A first pass generated the xml2 conditions with 64 new tokens, which cuts an eight-band phase line before `</phase>`: the xml2 rows read as 0.00–0.03. Rerun at 256 (probe_xml2's budget).
 
-| set A, first phase right | p23f | p26 | rescued / lost vs Raman alone (p26) |
-|---|---|---|---|
-| xml2 · raman (strongest 8 with rel) | — | 0.31 | — |
-| xml2 · libs alone (untrained shape) | — | 0.00 (writes nothing in 75, an empty name in 25) | 0 / 31 |
-| **xml2 · both** | — | **0.87** | **58 / 2** |
-| xml1 · bands (strongest 4, ranked) | 0.24 | 0.28 | — |
-| xml1 · bands + lines, one shot | 0.22 | 0.24 | 2 / 6 |
-| xml1 · elements alone (untrained shape) | 0.17 | 0.58 | — |
-| xml1 · bands + true elements | 0.37 | 0.67 | 41 / 2 |
-| xml1 · chained (bands + the elements it reads from the lines; step 1 exact 0.99) | 0.37 | 0.64 | 38 / 2 |
+| set A, first phase right | p23f | p26 | matcher on the same inputs | rescued / lost vs Raman alone (p26) |
+|---|---|---|---|---|
+| xml2 · raman (strongest 8 with rel) | — | 0.31 | 0.44 (strongest 8 on the canonical-eight key) | — |
+| xml2 · libs alone (untrained shape) | — | 0.00 (writes nothing in 75, an empty name in 25) | 0.65 (the element set alone, ties split) | 0 / 31 |
+| **xml2 · both** | — | **0.87** | **0.90** (strongest 8 within the element set) | **58 / 2** |
+| xml1 · bands (strongest 4, ranked) | 0.24 | 0.28 | 0.33 (§22l's ceiling) | — |
+| xml1 · bands + lines, one shot | 0.22 | 0.24 | 0.61 (the modelled lines against the records' four) | 2 / 6 |
+| xml1 · elements alone (untrained shape) | 0.17 | 0.58 | 0.65 | — |
+| xml1 · bands + true elements | 0.37 | 0.67 | 0.90 (strongest 4 within the element set) | 41 / 2 |
+| xml1 · chained (bands + the elements it reads from the lines; step 1 exact 0.99) | 0.37 | 0.64 | 0.90 | 38 / 2 |
+
+**The matcher ceiling for bands + LIBS** (operator's question, 2026-10-26; `probe_modality.py --report` computes it, `probe_resolution.Library.top1(allowed=…)`): the peak matcher restricted to the species whose LIBS element set is the true one scores **0.90** on these 100 samples, from either four or eight real bands; the element set alone, ties split, scores 0.65 (47 of the 100 species have a unique element set among the 1,785; the mean set holds 2.7 species). Summing the modelled lines in as a fourth F1 term instead of restricting gives 0.61 (four bands) / 0.71 (eight); lines alone 0.15. So p26's 0.87 on "both" is three points under the ceiling, inside the harness's noise: with the element set in hand the choice among candidates is solved. The open gap is Raman alone, where the eight-band matcher reaches 0.44 against p26's 0.31: the model gains less from the fifth to eighth bands (0.25 → 0.30, k4 → k8) than the matcher does (0.33 → 0.44).
 
 | set B (16 real samples), any reported phase named | p26 |
 |---|---|
@@ -6240,3 +6242,64 @@ The abundance arms (§23g, §23h) showed how the model learns, through an elemen
 2. **The modality has to be read, not merely present.** In xml1 the raw lines in one shot do nothing (0.24), the chained element set does the work (0.64), and p26's xml2 "both" is better still (0.87): the sample format carries lines → elements → species in one pass. p23f gains far less from the elements (0.37) than p26 (0.67): the mixture rows' `<elements>` steps taught the element → species association (also the 11 → 37 on T-60's elements-only route).
 3. **LIBS alone names nothing in either schema** as shaped; the untrained shapes give no reading on the skill. A LIBS-only sample would need training rows.
 4. **The caveat.** Set A's LIBS is modelled: on a real LIBS measurement the element reading is the uncertain step (here 0.99). Set B is the only real-both set and it is tiny, intensity-less and unverified; its bare-peak LIBS block hurt rather than helped. Verified real LIBS on Raman samples is the data gap; PTAL's rocks (Raman + LIBS, permission pending) are the source.
+
+### 26b. The sort-then-predict run — pre-registration DRAFT (2026-10-26; awaiting the operator's rulings)
+
+**Name.** `p26b-c7-xml2-r2-s2` (budget arm) and `p26b-c7-xml2-r2-s2a` (anneal): the same xml2 system and the p23 trunk's run number, a letter for the attempt, as §23c–f's stage-2 arms were named. No run number is issued.
+
+**What §26a settled, and what this run is for.**
+1. With the element set in context the choice among candidates is solved: real bands + a LIBS block 0.87 against the restricted matcher's 0.90. This run must keep that, not improve it.
+2. The sort exists but is never chosen at the first phase (the model claims every band 0.92–0.96 and prefers that by 4.4 nats), and a name is fragile to the sort it will actually get (own groups under precision 0.9 named 0.07). Both come from the rows: 86 % of single-phase group rows claim every band, and no name row ever shows an imperfect group.
+3. The sorted-format lookup is under-taught (0.6 exact against 0.97 in xml1), from ≈ 20 lookup-like rows per species after the synthetic cut; §22j needed 64.
+4. Raman alone on real data is 0.31 against the eight-band matcher's 0.44, and the gain from the fifth to eighth bands is half the matcher's.
+5. LIBS alone is an untrained shape (0.00 against a 0.65 ceiling); a bare, intensity-less LIBS block (the papers' form) hurts.
+
+The run teaches the chain the operator asked for ("a sort step where it groups the bands itself in one step and infers what the pick means in the next"): the first-phase group as a decision, the name robust to the group, the lookup at exposure, with LIBS kept at its ceiling. It changes the rows, not the schema: D1 / D2 stay declined.
+
+**Design: the init and the shape.**
+- **Init:** `p23f-c7-xml1-r2-s2a` final_fp32, fresh optimizer, as p26 — the same start, so the read against p26 is the rows alone. (Continuing from p26-s2a would halve the time but stack a third stage-2 pass on the replay loss and confound the read; declined for this run.)
+- **Budget arm** held 2e-5, one epoch of v7/stage2tb (`--profile budget`), last-step checkpoint with its optimizer; **anneal** 1-sqrt to 0 from the carried moments, one epoch of v7/stage2tl (`--profile anneal`). The same pipeline as `~/tmp/stage2_p26_launch.sh` with the corpora renamed.
+- **Time:** p26 ran 90.8 M + 49.7 M tokens in 12.4 h at 11.3 M tok/h. The row changes below add ≈ 12 M to the budget arm and ≈ 6 M to the anneal: ≈ 14 h for both stages, plus ≈ 1.5 h of readouts.
+
+**Design: the rows (`corpus_xml2`, each a flag, so the ablation is in the build log).**
+
+| lever | change | why (the §26a number it answers) | cost |
+|---|---|---|---|
+| L1 · the first-phase group is a decision | exact singles shown with 1–2 impurity bands from the pool half the time (`IMPURITY_EXACT_SHARE 0.5`); varied singles keep their severity-drawn impurities | the all-bands prior comes from the 86 % of single-phase group rows that claim every band; after L1 about half of every single's group rows claim a proper subset, and the observed block keeps its as-measured rendering the other half | none |
+| L2 · the name is robust to its own sort | one extra `x2:name` row per phase (singles and mixtures), its group perturbed: one non-strongest band dropped, or one impurity / other-phase band added (equal odds); the gold name is the target (`PERTURBED_NAME_SHARE 1.0` of phases) | own groups under precision 0.9 named 0.07, above it 0.54; the name step never trains on an imperfect group | ≈ 5 M tokens (budget) |
+| L3 · mixtures weighted up | mixtures 5 → 7 (budget), 3 → 4 (anneal) — back to the pre-revision count; `THREE_PHASE_SHARE` unchanged; half the components real where a real pool exists, as now | the forced sort is good (precision 0.73–0.94) but the extension is memorised per row (65 % on training prompts, 0 % on the probe); the packer weights by copies, so weight = more mixtures | ≈ 5 M tokens |
+| L4 · lookup exposure | `lookup_varied` 3 → 12 (budget), 1 → 4 (anneal); `lookup_exact` unchanged | exact lookup 0.6 in the sorted format against 0.97 in xml1; ≈ 20 rows per species against §22j's 64 — this takes it to ≈ 35 without re-opening the synthetic chain rows the §26a revision calmed | ≈ 2 M tokens (a lookup row is ≈ 80 tokens) |
+| L5 · rel in the group | `--rel-in-group` on; pack rel carried (`code_rel`) | ruled 2026-10-26 ("rel everywhere"); zero-shot null on p26, needs training; gives the name step the key it reads in xml1 | none |
+| L6 · LIBS-only singles | a `<sample>` with a LIBS block and no `<raman>`, its one phase `<elements>` + `<species>`, for 1 of every species' exact singles (`LIBS_ONLY_PER_SPECIES 1`); `LIBS_SHARE` stays 0.5 elsewhere | LIBS alone is an untrained shape (0.00; ceiling 0.65); the field hands over LIBS-only samples, and the rows also add lines → elements → species exposure | ≈ 1 M tokens |
+| L7 · the papers' LIBS form | one in five LIBS blocks rendered bare: no `rel`, no `temperature_k` (`LIBS_BARE_SHARE 0.2`) | set B's bare-peak block took Raman alone from 0.19 to 0.00; the papers never give intensities, PTAL's rocks may not either | none |
+| L8 · the alias leak | the pack name filter maps `classes.json` aliases to record species (Haematite → Hematite, Barite → Baryte, …); `real_unseen.json` rebuilt without them | 30 Haematite mentions and the Barite samples were dropped from training and mis-filed as "alias" holdout phases | none |
+
+Not in this run: the structural D1 / D2 (declined), composition (`<percent>`; §23g–h ruled it a fingerprint), bulk, more real re-measurements than the pool holds. Set B stays a readout, not training: 16 unverified samples.
+
+**Corpora.** v7/stage2tb (budget) and v7/stage2tl (anneal), built by the §26a pipeline with the flags above; `real_multiphase.json` (240) and the rebuilt `real_unseen.json` held out as before; the R group's test samples held out as before. The build log reports rows per kind and the share of single-phase group rows claiming every band (the L1 check: it should fall from 86 % to ≈ 45 %).
+
+**Readouts** (the §26a set, nothing new to build): `probe_xml2` (single / mixture / real / realmix / openset), `probe_sort` (free / forced / prefer / name), `probe_modality` (sets A and B, with the matcher column), T-60 respelled with the composition rescore, `probe_resolution --models p26b --anneal`, the valcheck.
+
+**Hypotheses** (p26's number in brackets is what each is read against; bars are set where the lever's mechanism predicts a change a run can show, not at the ceiling).
+
+| | claim | bar | p26 |
+|---|---|---|---|
+| H1 | the first phase is sorted | probe_sort free: the first group a proper subset ≥ 0.50 on 50 / 50 mixtures and impurities excluded ≥ 0.50 on singles with impurities; prefer: the all-bands group no longer preferred (log-odds major vs all ≥ 0) | 0.08 / 0.02; −4.4 |
+| H2 | the sorted lookup holds | single, exact strongest 6 with rel: first right ≥ 0.85 | 0.62 |
+| H3 | a mixture is decomposed | minor 0.50: every phase named ≥ 0.30; minor 0.25: minor named ≥ 0.20; minor 0.10: major named ≥ 0.85 | 0.00 / 0.006 / 0.62 |
+| H4 | a name survives its own sort | probe_sort name: from the own forced group at 0.50 ≥ 0.70; own groups under precision 0.9 ≥ 0.30 | 0.52; 0.07 |
+| H5 | real Raman alone moves toward the eight-band ceiling | real k8 · rel first right ≥ 0.36 (gate: no regression, ≥ 0.28) | 0.31 (matcher 0.44) |
+| H6 | real Raman + LIBS stays at the ceiling (a guard) | modality set A, xml2 both ≥ 0.84 | 0.87 (ceiling 0.90) |
+| H7 | LIBS alone is read | modality set A, xml2 libs ≥ 0.50 | 0.00 (ceiling 0.65) |
+| H8 | real multi-phase samples (no bar; reported with set B) | realmix first right, any phase named, phases written; set B raman / libs / both | 0.36 / 0.50 / 0.98; 0.19 / 0 / 0 |
+
+**Guards.** T-60 bands → name ≥ 55 / 60 (p26 58); name → formula by composition ≥ 50 (p26 54); the collapse signature (one species > 30 % of exact singles) fails the arm; val-replay within +0.05 of p26's 2.427 (same init, same two passes: the cost should be p26's, and a larger rise says the rows, not the passes, are forgetting).
+
+**Decision rule.**
+- H1 and H2 pass, guards held → the sort-then-predict chain is the stage-2 schema for the final model; §24's recipe takes stage 2 once from the stage-1 endpoint with these rows.
+- H2 passes, H1 fails → exposure fixed the key but the rows cannot move the first-phase decision; D2 (the `<sort>` partition as one step) goes back to the operator as the structural fix.
+- H2 fails → the lookup is still exposure-bound; raise `lookup_varied` to §22j's scale (64) before any structural change.
+- H6 fails → L7's bare blocks cost the modelled-LIBS reading; drop L7 and rerun the anneal alone.
+- H5 is read, not ruled on: its lever (L4) is indirect, and the real-data gap is the final model's problem as much as this run's.
+
+**Owed before launch** (the operator's rulings): L1–L8 as a set or with any struck; the init (p23f-s2a, recommended) against continuing from p26-s2a; the launch window (≈ 14 h of training on both cards). Code to write: the six flags in `corpus_xml2` with tests, the alias map in the pack filter, `probe_sort` and `probe_modality` already read every number above.

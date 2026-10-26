@@ -128,14 +128,17 @@ class Library:
         mq, ml = d.any(2).mean(1), d.any(1).sum(1) / valid
         return np.where(mq + ml > 0, 2 * mq * ml / np.maximum(mq + ml, 1e-9), 0.0)
 
-    def top1(self, species: str, bands=None, lines=None, grid: int = 1, k: int | None = None) -> float:
+    def top1(self, species: str, bands=None, lines=None, grid: int = 1, k: int | None = None, allowed=None) -> float:
         """Top-1 credit for `species` (ties split); a query with no field is chance.
-        `k` keys the library on the canonical strongest k (§22k); default: the records' four."""
+        `k` keys the library on the canonical strongest k (§22k); default: the records' four.
+        `allowed` (a boolean mask over the library) restricts the candidates, e.g. to one element set."""
         s = np.zeros(len(self.names))
         if bands is not None:
             s += self._f1(bands, self.bands_k[k] if k else self.bands, max(BAND_TOL, grid))
         if lines is not None:
             s += self._f1(lines, self.lines, LINE_TOL)
+        if allowed is not None:
+            s = np.where(allowed, s, -np.inf)
         win = np.flatnonzero(s == s.max()).tolist()
         return (self.idx[species] in win) / len(win)
 

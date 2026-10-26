@@ -58,6 +58,47 @@ def _ranked4(peaks) -> list[int]:
     return [int(round(p)) for p, _ in sorted(peaks, key=lambda x: -x[1])[:4]]
 
 
+CEILING_OF = {("xml2", "raman"): "bands8", ("xml2", "libs"): "elements", ("xml2", "both"): "bands8+elements",
+              ("xml1", "bands"): "bands4", ("xml1", "bands+lines"): "bands4+lines", ("xml1", "elements"): "elements",
+              ("xml1", "bands+elements"): "bands4+elements", ("xml1", "chained"): "bands4+elements"}  # fmt: skip
+
+
+def ceilings(records: str) -> dict[str, float]:
+    """The zero-parameter matcher (probe_resolution.Library) on set A's own inputs, mean top-1 credit over the R group.
+    bands4: the re-measurement's strongest four on the records' key (§22l's 0.33); bands8: the strongest eight on the
+    canonical-eight key; +lines: the modelled LIBS lines summed in (LINE_TOL against the records' four strongest lines);
+    elements / +elements: the candidates restricted to the species whose LIBS element set is the true one, ties split.
+    The element-restricted rows are the ceiling for a reader that gets the element set right (p26: 0.99)."""
+    import numpy as np
+    import probe_resolution as pr
+
+    trained, _, _ = pl.load(records)
+    by = {r.species: r for r in trained}
+    canon, real, _ = cv.load_spectra()
+    lib = pr.Library(records, spectra=canon)
+    elements = {}
+    for r in json.load(open(records))["trained"] + json.load(open(records))["untouched"]:
+        elements[r["species"]] = cx.record_elements(cx.XmlRecord(**r))
+    _, R = px.groups(records)
+    acc: dict[str, list[float]] = collections.defaultdict(list)
+    for sp in R:
+        pk = [tuple(x) for x in real[sp]["peaks"]]
+        b4, b8 = _ranked4(pk), [p for p, _ in sv.strongest(pk, 8)]
+        lp, _ = cr.libs_draw(by[sp], "modality", sp)
+        lines = [nm for nm, _ in lp]
+        same = np.array([elements[n] == elements[sp] for n in lib.names])
+        acc["bands4"].append(lib.top1(sp, b4))
+        acc["bands8"].append(lib.top1(sp, b8, k=8))
+        acc["lines"].append(lib.top1(sp, lines=lines))
+        acc["bands4+lines"].append(lib.top1(sp, b4, lines))
+        acc["bands8+lines"].append(lib.top1(sp, b8, lines, k=8))
+        acc["elements"].append(lib.top1(sp, allowed=same))
+        acc["bands4+elements"].append(lib.top1(sp, b4, allowed=same))
+        acc["bands8+elements"].append(lib.top1(sp, b8, k=8, allowed=same))
+        acc["bands8+lines+elements"].append(lib.top1(sp, b8, lines, k=8, allowed=same))
+    return {k: _m(v) for k, v in acc.items()}
+
+
 def libs_only_head(peaks, t: int) -> str:
     return "<sample>\n" + cx.libs_peaks_block(peaks, t, digits=True) + "\n"
 
@@ -210,18 +251,26 @@ ORDER_A = (("xml2", "raman"), ("xml2", "libs"), ("xml2", "both"), ("xml1", "band
            ("xml1", "bands+elements"), ("xml1", "chained"))  # fmt: skip
 
 
-def report(paths: list[str]) -> str:
+def report(paths: list[str], records: str | None = None) -> str:
     rows = [json.loads(x) for p in paths for x in open(p)]
     models = list(dict.fromkeys(r["model"] for r in rows))
+    ceil = ceilings(records) if records else {}
     L = ["### predictions from real data: Raman alone, LIBS alone, both", "",
          "Set A: 100 held-out real re-measurements; the LIBS block is MODELLED (NIST lines, measured form, drawn T). "
-         "Untrained shapes: xml2 libs (no raman block), xml1 elements (no bands).", "",
-         "| set A | " + " | ".join(models) + " |", "|---|" + "---|" * len(models)]  # fmt: skip
+         "Untrained shapes: xml2 libs (no raman block), xml1 elements (no bands).", ""]  # fmt: skip
+    if ceil:
+        L += ["The matcher column is probe_resolution's zero-parameter peak matcher on the same inputs: bands on the records' key "
+              "(strongest four) or the canonical-eight key (strongest eight); +lines sums the modelled LIBS lines against the records' "
+              "four strongest lines; +elements restricts the candidates to the species with the true LIBS element set (ties split). "
+              "Other matcher rows: " + ", ".join(f"{k} {v:.2f}" for k, v in ceil.items() if k not in CEILING_OF.values()) + ".", ""]  # fmt: skip
+    L += ["| set A | " + " | ".join(models) + (" | matcher |" if ceil else " |"), "|---|" + "---|" * (len(models) + bool(ceil))]
     for schema, cond in ORDER_A:
         cells = []
         for m in models:
             rs = [r for r in rows if r["model"] == m and r["set"] == "A" and r["schema"] == schema and r["cond"] == cond]
             cells.append(f"{_m(r['first_ok'] for r in rs):.2f} (n={len(rs)})" if rs else "—")
+        if ceil:
+            cells.append(f"{ceil[CEILING_OF[(schema, cond)]]:.2f} ({CEILING_OF[(schema, cond)]})")
         L.append(f"| {schema} · {cond} | " + " | ".join(cells) + " |")
     ch = [r for r in rows if r["set"] == "A" and r["cond"] == "chained"]
     if ch:
@@ -252,7 +301,7 @@ def main() -> int:
     ap.add_argument("--report", nargs="+")
     a = ap.parse_args()
     if a.report:
-        print(report(a.report))
+        print(report(a.report, a.records))
         return 0
     if not (a.model and a.label and a.out):
         ap.error("--model, --label and --out (or --report)")
