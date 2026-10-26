@@ -21,8 +21,8 @@ intensities on either side; the LIBS lines are unverified). xml2 only: raman (so
 paper's lines as bare <peak>s: UNTRAINED shape), both. Scored: any of the sample's phases named (aliases and
 groups through pack_check/unseen_classes/classes.json).
 
-  ./.venv/bin/python probe_modality.py --model ~/models/rock-olmo/p26-c7-xml2-r2-s2a/final --label p26 --device cuda:0 --out bench/xml2/modality_p26.jsonl
-  ./.venv/bin/python probe_modality.py --model ~/models/rock-olmo/p23f-c7-xml1-r2-s2a/final --label p23f --xml1-only --device cuda:1 --out bench/xml2/modality_p23f.jsonl
+  ./.venv/bin/python probe_modality.py --model ~/models/rock-olmo/p26-c7-xml2-r38-s2a/final --label p26 --device cuda:0 --out bench/xml2/modality_p26.jsonl
+  ./.venv/bin/python probe_modality.py --model ~/models/rock-olmo/p23f-c7-xml1-r21-s2a/final --label p23f --xml1-only --device cuda:1 --out bench/xml2/modality_p23f.jsonl
   ./.venv/bin/python probe_modality.py --report bench/xml2/modality_p23f.jsonl bench/xml2/modality_p26.jsonl
 """
 

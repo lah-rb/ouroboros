@@ -9,22 +9,22 @@ Every number is the change against the base model on IDENTICAL items, in accurac
 | checkpoint | replay rise | wikitext ppl | GENERAL | SCIENCE | MMLU |
 |---|---|---|---|---|---|
 | base | — | 11.5 | 66.2 avg | 70.4 avg | 38.2 |
-| **cpt1-r1 lineage (corpus c4)** | | | | | |
-| `p19-c4-cpt1-r1-s1-e093` | +2.84% | 12.9 | -2.2 | -1.3 | -0.5† |
-| `p19-c4-cpt1-r1-s1` | +4.42% | 13.8 | -2.8 | -0.7† | -1.8 |
-| `p19-c4-cpt1-r1-s2` | +6.61% | 15.2 | -3.0 | -0.2† | -0.6† |
-| **xml1-r1 lineage (corpus c6)** | | | | | |
-| `p22a-c6-xml1-r1-s0a` | +2.77% | 12.7 | -1.1 | -0.6† | +1.1† |
-| `p22c-c6-xml1-r1-s1` | +3.45% | 15.2 | -3.7 | -1.8 | -2.9 |
-| `p22j-c6-xml1-r1-s2` | +5.39% | 16.4 | -4.6 | -1.4 | -2.6 |
-| `p22l-c6-xml1-r1-s2` | +8.01% | 18.3 | -5.3 | -2.0 | -3.4 |
-| **xml1-r2 lineage (corpus c7)** | | | | | |
-| `p23-c7-xml1-r2-s1` | +0.65% | 14.2 | -4.4 | -1.7 | -1.9 |
-| `p23-c7-xml1-r2-s1-e164` | +0.56% | 14.0 | -3.9 | -1.6 | -2.0 |
+| **cpt1 lineage (corpus c4)** | | | | | |
+| `p19-c4-cpt1-r3-s1-e093` | +2.84% | 12.9 | -2.2 | -1.3 | -0.5† |
+| `p19-c4-cpt1-r3-s1` | +4.42% | 13.8 | -2.8 | -0.7† | -1.8 |
+| `p19-c4-cpt1-r3-s2` | +6.61% | 15.2 | -3.0 | -0.2† | -0.6† |
+| **xml1 lineage (corpus c6)** | | | | | |
+| `p22a-c6-xml1-r7-s0a` | +2.77% | 12.7 | -1.1 | -0.6† | +1.1† |
+| `p22c-c6-xml1-r9-s1` | +3.45% | 15.2 | -3.7 | -1.8 | -2.9 |
+| `p22j-c6-xml1-r14-s2` | +5.39% | 16.4 | -4.6 | -1.4 | -2.6 |
+| `p22l-c6-xml1-r16-s2` | +8.01% | 18.3 | -5.3 | -2.0 | -3.4 |
+| **xml1 lineage (corpus c7)** | | | | | |
+| `p23-c7-xml1-r17-s1` | +0.65% | 14.2 | -4.4 | -1.7 | -1.9 |
+| `p23-c7-xml1-r17-s1-e164` | +0.56% | 14.0 | -3.9 | -1.6 | -2.0 |
 
 ## Per task
 
-| task (base acc) | `p19-c4-cpt1-r1-s1-e093` | `p19-c4-cpt1-r1-s1` | `p19-c4-cpt1-r1-s2` | `p22a-c6-xml1-r1-s0a` | `p22c-c6-xml1-r1-s1` | `p22j-c6-xml1-r1-s2` | `p22l-c6-xml1-r1-s2` | `p23-c7-xml1-r2-s1` | `p23-c7-xml1-r2-s1-e164` |
+| task (base acc) | `p19-c4-cpt1-r3-s1-e093` | `p19-c4-cpt1-r3-s1` | `p19-c4-cpt1-r3-s2` | `p22a-c6-xml1-r7-s0a` | `p22c-c6-xml1-r9-s1` | `p22j-c6-xml1-r14-s2` | `p22l-c6-xml1-r16-s2` | `p23-c7-xml1-r17-s1` | `p23-c7-xml1-r17-s1-e164` |
 |---|---|---|---|---|---|---|---|---|---|
 | lambada_openai (65.1) | -6.1 | -9.3 | -10.4 | -2.7 | -12.0 | -14.8 | -16.8 | -12.0 | -11.1 |
 | hellaswag (59.0) | -1.1† | -0.4† | +0.3† | -0.2† | -1.1† | -0.7† | -0.4† | -1.8 | -1.8 |
@@ -42,10 +42,10 @@ Items per task: lambada_openai 5,153, hellaswag 2,000, piqa 1,838, winogrande 1,
 ## Findings (first run, 2026-10-14)
 
 - **The cpt1-r1 lineage forgets less at every stage.**
-  - Its stage-2 anneal (`p19-c4-cpt1-r1-s2`) is the least forgetful checkpoint: SCIENCE and MMLU are back within noise.
+  - Its stage-2 anneal (`p19-c4-cpt1-r3-s2`) is the least forgetful checkpoint: SCIENCE and MMLU are back within noise.
   - It recovered while its replay loss ROSE (+4.42 % to +6.61 %), so the replay loss alone does not track what the anneal does.
 - **Forgetting accumulates down the xml1-r1 lineage.** Each step (s1, then s2j, then s2l) adds about a point of GENERAL loss and 2–3 points of LAMBADA.
-  - `p22l-c6-xml1-r1-s2` is the best species identifier (bands → name 0.89 exact, 0.23 real) and also the most forgetful.
+  - `p22l-c6-xml1-r16-s2` is the best species identifier (bands → name 0.89 exact, 0.23 real) and also the most forgetful.
 - **LAMBADA (−6 to −17) and arc_easy (−2 to −4) carry most of the damage everywhere.**
   - Hellaswag, winogrande and arc_challenge stay within noise in every checkpoint.
   - Every checkpoint pays some general-text cost from the first one (+2.84 % replay); no replay rise above zero was free.
@@ -57,7 +57,7 @@ Items per task: lambada_openai 5,153, hellaswag 2,000, piqa 1,838, winogrande 1,
 
 ## Stage 0 (added 2026-10-18)
 
-`p22a-c6-xml1-r1-s0a` is the FIM primer plus its anneal, the init of p22c and p23. It is cheap on tasks:
+`p22a-c6-xml1-r7-s0a` is the FIM primer plus its anneal, the init of p22c and p23. It is cheap on tasks:
 - GENERAL −1.1, and only LAMBADA −2.7 is outside noise;
 - SCIENCE −0.6†, MMLU +1.1†;
 - wikitext 11.5 → 12.7.

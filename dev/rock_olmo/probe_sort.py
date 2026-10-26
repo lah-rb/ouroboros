@@ -19,7 +19,7 @@ prompt of probe_xml2):
 --rel-in-group renders every group line (the forced prefix's major phase, the candidate groups, the named groups) with
 each claimed band's rel (corpus_xml2.GROUP_REL: the next build's rendering; a zero-shot test for p26).
 
-  ./.venv/bin/python probe_sort.py --model ~/models/rock-olmo/p26-c7-xml2-r2-s2a/final --label p26 --device cuda:0 --out bench/xml2/sort_p26.jsonl
+  ./.venv/bin/python probe_sort.py --model ~/models/rock-olmo/p26-c7-xml2-r38-s2a/final --label p26 --device cuda:0 --out bench/xml2/sort_p26.jsonl
   ./.venv/bin/python probe_sort.py --sample Quartz Calcite 0.5        # the current and the proposed rendering of one sample
 """
 

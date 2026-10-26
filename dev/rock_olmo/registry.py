@@ -9,9 +9,12 @@
              by hand, for a sufficient departure from the previous system, declared under "versions" in
              models.json; a change inside a system (§23f's labelled LIBS lines, say) keeps it. Stage-0 / stage-1
              checkpoints carry the version current when they were trained.
-    r2       the run counter, in its own field and kept per family: an independent run (a fresh trunk, or an
-             arm off another run's checkpoint) takes the family's next number, recorded under "runs_issued";
-             a run's own continuations (its anneal, the stage-2 work on its trunk) keep it
+    r21      the training-attempt counter: ONE sequence across every family, counted from the first model
+             training attempt (LoRA run 1, PROCEDURE 11, 2026-08). A launch takes the next number, recorded
+             as a row of "runs" in models.json, and keeps it whatever happens to the run (stopped, paused,
+             deleted); a planned name that never launched takes none. A run's planned stages (s2 then s2a in
+             one pipeline), its kept checkpoints (-e) and the smoke that rehearsed it share its number.
+             Heads over a frozen backbone and soups are not training runs.
     s2       the training stage (s0 primer, s1 pile, s2 fill/anneal; "a" = an anneal of that stage);
              -e093 a mid-run epoch checkpoint, -smoke a smoke run
 
@@ -19,8 +22,11 @@ Why: "v" meant three things -- corpus versions (v1-v6), training passes ("v3" = 
 corpus v6) and run names in the notes (the corpus-v4 run is "v2" in PROCEDURE 22) -- and the stage-2
 arm letters did not match their sections (v3_stage2r came from 22h). Revised 2026-10-25 (operator): the
 digit after the family was an attempt counter that reached xml18 without the format changing once; it now
-names the system, and the counter has its own field. Every earlier name stays an `old` name: it resolves,
-and ~/models/rock-olmo/<old> stays a symlink to the current name.
+names the system, and the counter has its own field. Revised again 2026-10-26 (operator): a per-family
+counter that a trunk's arms all shared was redundant with the section letter (p23c-p23h were all r2); the
+counter is now the global attempt ordinal, so the name says how many times the model has been trained.
+Every earlier name stays an `old` name: it resolves, and ~/models/rock-olmo/<old> stays a symlink to the
+current name.
 
 models.json is the single source of truth; MODELS.md is rendered from it, and ~/models/rock-olmo/ holds
 one symlink per name pointing at the checkpoint where it was trained (nothing moves, so every old path
@@ -31,6 +37,7 @@ keeps working). A new run is named BEFORE launch and trains straight into ~/mode
     python dev/rock_olmo/registry.py resolve p22l-c6-xml1-s2 [--fp32 | --run]
     python dev/rock_olmo/registry.py add --name p23-c7-cpt2-s1 --parent base --result "..." [--path ...]
     python dev/rock_olmo/registry.py render             # rewrite MODELS.md
+    python dev/rock_olmo/registry.py next               # the run number the next launch takes
 """
 
 from __future__ import annotations
@@ -51,10 +58,11 @@ NAME_RE = re.compile(
     r"^p(?P<section>\d+)(?P<sub>[a-z]?)-c(?P<corpus>\d+)-(?P<family>[a-z]+)(?P<version>\d+)-r(?P<run>\d+)"
     r"(?:-s(?P<stage>\d)(?P<anneal>a?))?(?:-(?:e(?P<epoch>\d{3})|(?P<smoke>smoke)))?$"
 )
-#: the 2026-10-14 scheme (family + attempt, no version): names in this form are `old` names whose
-#: ~/models/rock-olmo/ entry stays as a symlink to the current name
+#: earlier registry schemes -- 2026-10-14 (family + attempt, no run field) and 2026-10-25 (a per-family run
+#: field): a name in either form listed under `old` keeps its ~/models/rock-olmo/ entry as a symlink to the
+#: current name
 OLD_NAME_RE = re.compile(
-    r"^p\d+[a-z]?-c\d+-[a-z]+\d+(?:-s\da?)?(?:-(?:e\d{3}|smoke))?$"
+    r"^p\d+[a-z]?-c\d+-[a-z]+\d+(?:-r\d+)?(?:-s\da?)?(?:-(?:e\d{3}|smoke))?$"
 )
 
 
@@ -101,8 +109,12 @@ def problems(reg: dict, *, paths: bool = False) -> list[str]:
     seen: set[str] = set(reg.get("bases") or {})
     families = reg.get("families") or {}
     versions = reg.get("versions") or {}
-    issued = reg.get("runs_issued") or {}
     corpora = reg.get("corpora") or {}
+    runs = reg.get("runs") or []
+    by_run = {r.get("r"): r for r in runs}
+    if [r.get("r") for r in runs] != list(range(1, len(runs) + 1)):
+        out.append("runs: the ledger must number every launch 1..N in order, with no gap and no reuse")
+    listed = {n: r["r"] for r in runs for n in r.get("models") or []}
     for row in reg.get("models") or []:
         name = row.get("name", "")
         try:
@@ -116,8 +128,10 @@ def problems(reg: dict, *, paths: bool = False) -> list[str]:
             out.append(f"{name}: family {f['family']!r} is not declared in 'families'")
         elif f"{f['family']}{f['version']}" not in versions:
             out.append(f"{name}: version {f['family']}{f['version']} is not declared in 'versions' (a version moves by hand)")
-        if f["run"] > issued.get(f["family"], 0):
-            out.append(f"{name}: run r{f['run']} is past runs_issued[{f['family']!r}] = {issued.get(f['family'], 0)} (record the new number)")
+        if f["run"] not in by_run:
+            out.append(f"{name}: run r{f['run']} is not in the 'runs' ledger (the next launch takes r{len(runs) + 1})")
+        elif listed.get(name) != f["run"]:
+            out.append(f"{name}: not listed under run r{f['run']} in the 'runs' ledger")
         if f["corpus"] not in corpora:
             out.append(f"{name}: corpus {f['corpus']!r} is not declared in 'corpora'")
         parent = row.get("parent")
@@ -135,6 +149,10 @@ def problems(reg: dict, *, paths: bool = False) -> list[str]:
                 if p and not os.path.exists(p):
                     out.append(f"{name}: {key} {row[key]} does not exist")
         seen.add(name)
+    for r in runs:
+        for n in r.get("models") or []:
+            if n not in seen:
+                out.append(f"runs r{r.get('r')}: lists {n!r}, which is not a registered model")
     if paths:
         for key, c in corpora.items():
             d = os.path.join(expand(reg["corpus_root"]), c["dir"])
@@ -247,7 +265,7 @@ def render(reg: dict) -> str:
         "| `p22l` | the PROCEDURE.md section that produced it: chronological, and the section to open |",
         "| `c6` | corpus version: `~/corpora/rock-olmo-training/c6` (a link to `v6`) |",
         "| `xml1` | strategy family and its system version: moved by hand, only for a sufficient departure from the previous system (see Versions); stage-0 / stage-1 checkpoints carry the version current when they were trained |",
-        "| `r2` | the run counter, per family: an independent run takes the next number (Runs issued); a run's own anneal and stage-2 work keep it |",
+        "| `r21` | the training-attempt counter, one sequence across every family from LoRA run 1 (PROCEDURE 11): a launch takes the next number (Runs) and keeps it; its planned stages, kept checkpoints and smoke share it |",
         "| `s2` | training stage: `s0` primer, `s1` pile, `s2` fill/anneal; `a` = an anneal of that stage |",
         "| `-e093` / `-smoke` | a mid-run epoch checkpoint (x100) / a smoke run |",
         "",
@@ -261,8 +279,13 @@ def render(reg: dict) -> str:
     out += [f"- `{k}`: {v}" for k, v in reg["families"].items()]
     out += ["", "## Versions", ""]
     out += [f"- `{k}`: {v}" for k, v in (reg.get("versions") or {}).items()]
-    out += ["", "## Runs issued", "", "The highest run number each family has handed out (deleted runs included):", ""]
-    out += [f"- `{k}`: r{v}" for k, v in (reg.get("runs_issued") or {}).items()]
+    runs = reg.get("runs") or []
+    out += ["", "## Runs", "",
+            f"Every training launch since the first, in order; the next takes r{len(runs) + 1}. A number is kept whatever "
+            "happened to the run; a planned name that never launched took none.", "",
+            "| r | launched | section | design | checkpoints |", "|---|---|---|---|---|"]  # fmt: skip
+    out += [f"| r{r['r']} | {r.get('launched', '')} | {r.get('section', '')} | {r.get('design', '')} | "
+            + ", ".join(f"`{n}`" for n in r.get("models") or []) + " |" for r in runs]  # fmt: skip
     out += [
         "",
         "## Corpora",
@@ -309,8 +332,18 @@ def add(
     steps: int = 0,
     date: str = "",
 ) -> dict:
-    """Register a NEW run (normally before launch: path defaults to ~/models/rock-olmo/<name>)."""
-    parse(name)
+    """Register a NEW checkpoint (normally before launch: path defaults to ~/models/rock-olmo/<name>).
+    Its run number must be the next launch (r = N + 1: a ledger row is opened) or an existing run
+    (a continuation: a stage, a kept checkpoint or a smoke of it, appended to that run's row)."""
+    f = parse(name)
+    runs = [dict(r, models=list(r.get("models") or [])) for r in reg.get("runs") or []]
+    if f["run"] == len(runs) + 1:
+        runs.append({"r": f["run"], "launched": date or dt.date.today().isoformat(), "section": f["section"],
+                     "design": result or "", "models": [name]})  # fmt: skip
+    elif 1 <= f["run"] <= len(runs):
+        runs[f["run"] - 1]["models"].append(name)
+    else:
+        raise ValueError(f"{name}: run r{f['run']} -- the next launch takes r{len(runs) + 1}; an earlier number must be an existing run")
     row = {
         "name": name,
         "date": date or dt.date.today().isoformat(),
@@ -327,7 +360,7 @@ def add(
         row["tokens"] = tokens
     if steps:
         row["steps"] = steps
-    trial = dict(reg, models=list(reg["models"]) + [row])
+    trial = dict(reg, models=list(reg["models"]) + [row], runs=runs)
     bad = [p for p in problems(trial) if p.startswith(name)]
     if bad:
         raise ValueError("; ".join(bad))
@@ -348,6 +381,7 @@ def main(argv=None) -> int:
     g.add_argument("--run", action="store_true")
     sub.add_parser("render")
     sub.add_parser("list")
+    sub.add_parser("next", help="the run number the next launch takes")
     a = sub.add_parser("add")
     a.add_argument("--name", required=True)
     a.add_argument("--parent", required=True)
@@ -370,6 +404,9 @@ def main(argv=None) -> int:
     if args.cmd == "resolve":
         kind = "fp32" if args.fp32 else "run_dir" if args.run else "path"
         print(resolve(reg, args.name, kind))
+        return 0
+    if args.cmd == "next":
+        print(f"r{len(reg.get('runs') or []) + 1}")
         return 0
     if args.cmd == "list":
         for row in reg["models"]:

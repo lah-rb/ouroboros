@@ -20,7 +20,7 @@ the names it writes, in order. Conditions:
              the model names its record species / an alias target / any group member; samples whose phases are all
              unlisted or non-mineral report what the model writes instead (a fallback name shows as one name's share)
 
-  ./.venv/bin/python probe_xml2.py --model ~/models/rock-olmo/p26-c7-xml2-r2-s2a/final --label p26 --device cuda:0 \\
+  ./.venv/bin/python probe_xml2.py --model ~/models/rock-olmo/p26-c7-xml2-r38-s2a/final --label p26 --device cuda:0 \\
       --realmix ~/corpora/rock-olmo-training/v7/stage2sb/real_multiphase.json --out bench/xml2/p26.jsonl
   ./.venv/bin/python probe_xml2.py --report bench/xml2/p26.jsonl
 """

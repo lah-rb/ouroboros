@@ -1270,7 +1270,7 @@ The §23b learning-rate arms are done (results in `dev/rock_olmo/PROCEDURE.md` �
   1. ~~The Saha–Boltzmann forward model~~ DONE (86f69972): `libs_saha.py`, 14 / 14 against NIST's Saha-LTE calculator.
   2. ~~The tiered composition resolver~~ DONE: `composition_resolver.py` → `composition_table.json`; 149 of 198 variable-site minerals resolve.
   3. ~~The abundance rows and the probe~~ DONE (d9879ab4, 5049b3ae); arm B tooling 857de77a.
-  4. The pre-registration, then arm B (held rate plus one 1-sqrt anneal) from `p23-c7-xml1-r2-s1`. Arm A (p23f's schedule) runs only if B is suspect.
+  4. The pre-registration, then arm B (held rate plus one 1-sqrt anneal) from `p23-c7-xml1-r17-s1`. Arm A (p23f's schedule) runs only if B is suspect.
      - **DONE 2026-10-24 22:05** (PROCEDURE §23g result): composition learned coarsely (trained 2.75 at%, novel sets 5.47); Saha step 1 1.000 / 0.803; T-60 above p23f on every pair; val-replay +0.07. The A rule was not triggered. Owed: the same-element-set line-swap test (does the composition come from the lines?).
      - **§23h (varied compositions + masked elements) DONE 2026-10-25:** null. The counterfactual slope is 0.02 / 0.06: intensities are read as a species fingerprint, not a measure. Next levers, recorded in PROCEDURE §23h: species-independent compositions, fixed T / n_e and less noise, more rows, summarised intensities.
      - ~~Cleanup after the evaluations~~ DONE 2026-10-25: smoke dirs and p23g / p23h checkpoints deleted (~410 GB); finals and moments kept.
