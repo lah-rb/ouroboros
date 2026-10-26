@@ -488,7 +488,11 @@ interact: #FlowDefinition & {
 				response: schema_id: "evaluation"
 				transitions: {
 					default:   "parse_evaluation"
-					no_answer: "flush_transient_failure"
+					// Through the close, never straight to flush (FIX_LIST
+					// tier_20260924 §11.2): a lost verdict left the tester's
+					// session open on this edge 24 times, and the seat it held
+					// cost the next two stateless calls 180 s each.
+					no_answer: "end_eval_session_failure"
 				}
 				config: temperature: "t*0.4"
 				retries: 3
@@ -592,7 +596,11 @@ interact: #FlowDefinition & {
 				response: schema_id: "evaluation"
 				transitions: {
 					default:   "parse_evaluation"
-					no_answer: "flush_transient_failure"
+					// Through the close, never straight to flush (FIX_LIST
+					// tier_20260924 §11.2): a lost verdict left the tester's
+					// session open on this edge 24 times, and the seat it held
+					// cost the next two stateless calls 180 s each.
+					no_answer: "end_eval_session_failure"
 				}
 				// Bumped from t*0.2 — see Site #7 record: over-rigid charter
 				// adherence at low temp, need flexibility to weight "objective

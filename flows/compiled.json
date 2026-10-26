@@ -8013,7 +8013,7 @@
           ],
           "transitions": {
             "default": "parse_evaluation",
-            "no_answer": "flush_transient_failure"
+            "no_answer": "end_eval_session_failure"
           },
           "retries": 3,
           "rewind_on_retry": false
@@ -8110,7 +8110,7 @@
           },
           "transitions": {
             "default": "parse_evaluation",
-            "no_answer": "flush_transient_failure"
+            "no_answer": "end_eval_session_failure"
           },
           "config": {
             "temperature": "t*0.4",
