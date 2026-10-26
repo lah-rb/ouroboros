@@ -52,6 +52,21 @@ def manifest(directory: str) -> dict:
     return json.load(open(os.path.join(directory, "manifest.json")))
 
 
+def attention_mask_for(ids: np.ndarray) -> np.ndarray:
+    """The block's attention mask: ALL ONES when its PAD tokens are a suffix, which is every block the packer
+    writes (2026-10-26: 98 % of v7 stage-2 blocks end in pads, none has one elsewhere). Under causal attention no
+    real token can see a later position, so masking trailing pads changes nothing any loss reads (the pads' own
+    labels are -100) -- but a mask with zeros makes transformers materialise a 4-D mask and SDPA leave its flash
+    kernel for the masked one over the full square: 6.9 s against 5.0 s per optimizer step on the 3090s. A block
+    with a pad anywhere else keeps the exact mask."""
+    pad = ids == PAD_ID
+    if pad.any():
+        first = int(np.argmax(pad))
+        if not pad[first:].all():
+            return (~pad).astype(np.int64)
+    return np.ones(len(ids), dtype=np.int64)
+
+
 try:  # torch is optional at import so the packager's tests can run without it
     import torch
     from torch.utils.data import Dataset
@@ -87,7 +102,7 @@ try:  # torch is optional at import so the packager's tests can run without it
             return {
                 "input_ids": torch.from_numpy(ids),
                 "labels": torch.from_numpy(labels),
-                "attention_mask": torch.from_numpy((ids != PAD_ID).astype(np.int64)),
+                "attention_mask": torch.from_numpy(attention_mask_for(ids)),
             }
 
     def collate(batch: list[dict]) -> dict:

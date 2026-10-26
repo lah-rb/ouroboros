@@ -1280,4 +1280,5 @@ The §23b learning-rate arms are done (results in `dev/rock_olmo/PROCEDURE.md` �
   - ~95 % are labeled only by group, so this first needs species assignment by classification rules (e.g. the pyroxene quadrilateral).
 - **The plain formula table drops oxidation states and vacancy boxes** (`(Fe²⁺,Fe³⁺)` → `(Fe,Fe)`, `(Na,□)` → `(Na,)`). Check whether any record shows these forms.
 - **Owed before the final stage-0 / stage-1 run:** PROCEDURE §24 Conclusion, "Owed before the final run".
+- **Throughput (PROCEDURE §26b review, 2026-10-26).** The padding-mask fix is in (`packed_dataset.attention_mask_for`: 17.1 → 23.4 M tok/h at the step, exact). Owed: the operator's call on `--eval-steps 100` for p26b (evals were 32 % of p26's wall clock); for the §24 final chain, smoke then decide FSDP MixedPrecision (bf16 params, fp32 reduce, +15 %, OLMo's own regime, needs `sync_each_batch`) and Liger-Kernel for OLMo 2 (the elementwise share and the fp32 logits' 5 GiB).
 - **The 76 ROD cross-name duplicate spectra:** a ruling is owed before the next pile (§23f follow-up).

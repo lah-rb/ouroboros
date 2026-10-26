@@ -6271,8 +6271,8 @@ The run teaches the chain the operator asked for ("a sort step where it groups t
 - **Budget arm** held 2e-5, one epoch of v7/stage2tb (`--profile budget`), last-step checkpoint with its optimizer; **anneal** 1-sqrt to 0 from the carried moments, one epoch of v7/stage2tl (`--profile anneal`). The same pipeline as `~/tmp/stage2_p26_launch.sh` with the corpora renamed.
 - **Tokens and time** (from p26's corpora counted by row kind, `docs/xml_fim.jsonl` through the OLMo tokenizer, and its run logs).
   - **p26 as run.** Budget arm: 41.6 M xml2 tokens (110,082 rows) + 9.2 M kept xml1 rows = 50.8 M of fill rows, packed at the 65 / 20 / 7 / 8 mix with paper, other and replay into 90.8 M trained tokens (2,770 steps; 1.79 trained per fill token). Anneal: 24.6 M + 3.6 M = 28.2 M fill → 49.7 M trained (1,516 steps). Both: 79 M of fill rows, 140.5 M trained, 12.4 h at 11.3 M tok/h. By kind in the budget arm: name rows 15.2 M, group rows 15.0 M, chain rows 10.4 M, lookups 1.4 M; mixtures 23.7 M of the 41.6 M.
-  - **p26b, the recommended set (L2 replacing, L3 at 6):** budget arm 41.6 + 4.7 (L3) + 1.4 (L4) + 2.4 (L5: `rel` on every group line) + 0.8 (L6) = **50.9 M xml2** + 9.2 M kept xml1 → ≈ 108 M trained, ≈ 9.5 h; anneal 24.6 + 4.8 + 0.5 + 1.4 + 0.8 = **32.1 M xml2** + 3.6 M → ≈ 63 M trained, ≈ 5.6 h. **The entire stage-2 set is ≈ 83 M xml2 tokens (96 M with the kept xml1 rows); training from the starting point p23f-s2a processes ≈ 170 M tokens, ≈ 15 h on both cards**, plus ≈ 1.5–2 h of readouts.
-  - **The upper set (L2 added for a third of the phases, L3 at 7):** budget 60.7 M xml2 → ≈ 125 M trained; anneal 38.7 M incl. kept → ≈ 68 M; ≈ 193 M trained, ≈ 17 h.
+  - **p26b, the recommended set (L2 replacing, L3 at 6):** budget arm 41.6 + 4.7 (L3) + 1.4 (L4) + 2.4 (L5: `rel` on every group line) + 0.8 (L6) = **50.9 M xml2** + 9.2 M kept xml1 → ≈ 108 M trained; anneal 24.6 + 4.8 + 0.5 + 1.4 + 0.8 = **32.1 M xml2** + 3.6 M → ≈ 63 M trained. **The entire stage-2 set is ≈ 83 M xml2 tokens (96 M with the kept xml1 rows); training from the starting point p23f-s2a processes ≈ 170 M tokens: ≈ 15 h on both cards as p26 ran, ≈ 9.5 h after the throughput review below (the mask fix and one eval per checkpoint)**, plus ≈ 1.5–2 h of readouts.
+  - **The upper set (L2 added for a third of the phases, L3 at 7):** budget 60.7 M xml2 → ≈ 125 M trained; anneal 38.7 M incl. kept → ≈ 68 M; ≈ 193 M trained, ≈ 17 h as p26 ran, ≈ 10.5 h after the review below.
   - **The lineage behind the starting point:** p22a stage 0 (1,848 steps, ≈ 60.6 M) → p23 stage 1 (9,346 steps, 612.5 M) → p23f stage 2 (98.2 M + 35.1 M). p26b on top makes ≈ 0.98 B tokens of training from the base through this model. Under the §24 recipe the final model's own chain is stage 0 (≈ 60 M) + stage 1 (≈ 612 M) + one stage 2 of this size (≈ 170 M) ≈ 0.84 B.
 
 **Design: the rows (`corpus_xml2`, each a flag, so the ablation is in the build log).**
@@ -6316,4 +6316,48 @@ Not in this run: the structural D1 / D2 (declined), composition (`<percent>`; §
 - H6 fails → L7's bare blocks cost the modelled-LIBS reading; drop L7 and rerun the anneal alone.
 - H5 is read, not ruled on: its lever (L4) is indirect, and the real-data gap is the final model's problem as much as this run's.
 
-**Owed before launch** (the operator's rulings): L1–L8 as a set or with any struck, and L2 replacing or adding, L3 at 6 or 7; the init (p23f-s2a, recommended) against continuing from p26-s2a; the launch window (≈ 15 h of training on both cards for the recommended set, ≈ 17 h for the upper one, plus readouts). Code to write: the six flags in `corpus_xml2` with tests, the alias map in the pack filter, `probe_sort` and `probe_modality` already read every number above.
+**Owed before launch** (the operator's rulings): L1–L8 as a set or with any struck, and L2 replacing or adding, L3 at 6 or 7; the init (p23f-s2a, recommended) against continuing from p26-s2a; the launch window (≈ 9.5 h of training on both cards for the recommended set at `--eval-steps 100`, ≈ 10.5 h for the upper one, plus readouts; ≈ 12 h / ≈ 13 h if the eval cadence stays at 40); the eval cadence itself (100 recommended, the review below). Code to write: the six flags in `corpus_xml2` with tests, the alias map in the pack filter, `probe_sort` and `probe_modality` already read every number above.
+
+### 26b. Throughput review before p26b (operator, 2026-10-26: "we might be close to max training throughput, but a detailed look in addition to a community search over the setup would be worth the time")
+
+**Where p26's wall clock went** (both arms' `run.json` histories). Training 66 %, at a steady 6.9 s per 32,768-token step (17.1 M tok/h; min 6.8, max 7.1 across eight hours). The eval round every 40 steps 32 %: 129 s a round (paper_markdown 60 s, xml_fim 35, fim 17, replay 10, reference 5, xml_plain 2; 926 blocks = 3.8 M tokens, forward only, both ranks, batch 1), 71 rounds in the budget arm = 2.5 h of its 8.0. Checkpoints and startup 2 %. End to end 11.3 M tok/h. The cards were not the limit: gpu_watch over the whole run has GPU0 at 1,954 MHz / 347 W and GPU1 at 1,897 MHz / 343 W (70 °C, fan 98 %, thermal-slowdown flags on 0.6 % of samples); the pair runs at GPU1's clock, 3 % under GPU0's.
+
+**The step apart from the Trainer** (`tp_probe.py`, a scratchpad copy of `fsdp_probe.py` with one switch per suspect: the same FSDP1 config, random 4,096-token blocks, 8 blocks per optimizer step, six timed steps on the idle cards). Every Trainer-path suspect was a null: no_sync accumulation, an all-ones attention mask, the stage-2 label mask, the per-micro-step token gather, each within 1 % of the bare loop, all at 23.3–23.7 M tok/h. **The 17.1 came from the data.** 98 % of v7's stage-2 blocks end in PAD tokens (6.9 % of the tokens; no block has a pad anywhere else), and `packed_dataset` sent `attention_mask = (ids != PAD)`. With any zero in that mask transformers 5.15 materialises a 4-D mask (`_ignore_causal_mask_sdpa` is false) and SDPA leaves its flash kernel for the memory-efficient one (`fmha_cutlass…`), which also stops skipping the causal half: attention 2.24 s a step against 0.31. A probe with a 200-token trailing-pad mask reproduces the run (17.07 M tok/h); the same labels under an all-ones mask run at 23.53.
+
+**The fix (this commit).** `packed_dataset.attention_mask_for`: all ones when the block's pads are a suffix, the exact mask otherwise, with tests. It is exact: under causal attention no real token can see a later position, so masking trailing pads changes nothing any loss reads, and the pads' own labels are -100. Verified on the real corpus with a 20-step `--smoke` from p23f-s2a on v7/stage2sb (`~/tmp/tp_smoke_20261026_174548`, 25 GB, the operator's to delete): 5.05 s a step = **23.4 M tok/h** (6.9 s and 17.1 before), the same 20.94 GiB peak, step-0 eval losses equal to the 10-25 smoke's on every set to the third decimal (fim 2.565 / 2.565, paper_markdown 1.245 / 1.244, reference 0.9768 / 0.977, replay 2.12 / 2.12, xml_fim 0.6807 / 0.6809, xml_plain 0.4202 / 0.4201; the kernels sum in a different order), the eval sets 13 % faster. Transformers' own padding-free path drops the mask for packed data for the same reason.
+
+**The matrix** (M tok/h at the step on random blocks; peak GiB per card):
+
+| case | tok/h | peak | note |
+|---|---|---|---|
+| Trainer-equivalent (no_sync, all-ones mask, label mask, token gather) | 23.6 | 21.95 | the baseline |
+| bare loop (none of those) | 23.3 | 19.19 | |
+| sync every micro-step instead of no_sync | 23.4 | 19.19 | same speed, 2.8 GiB lighter |
+| forward_prefetch | 23.3 | 21.95 | null |
+| SHARD_GRAD_OP | OOM | | the unsharded fp32 copy does not fit |
+| FSDP MixedPrecision (bf16 params, fp32 reduce) in place of autocast | **27.1** | 17.66 | +15 %, 4.3 GiB lighter; the residual stream in bf16 (regime change, below) |
+| … with forward_prefetch | 26.9 | 17.66 | |
+| no gradient checkpointing, either precision, with or without a chunked fp32 loss | OOM | | the fp32 logits (≈ 5 GiB) plus the activations |
+| micro-batch 2 | OOM | | |
+| trailing-pad mask (= the data as packed) | **17.1** | 21.97 | = the run |
+| trailing pads under an all-ones mask (= the fix) | **23.5** | 21.95 | |
+| NCCL_PROTO=Simple / LL128 (the profile shows the LL protocol on every gather) | 23.5 / 23.4 | | null: the gathers are overlapped |
+| limit_all_gathers off | 22.6 | 21.95 | worse |
+| FSDP MixedPrecision + NCCL_PROTO=Simple | 27.8 | 17.66 | |
+
+**Profile of the fixed step** (torch.profiler, rank 0, two steps): GEMMs 36 % of kernel time, running at ≈ 73 TFLOPS while they run (the 3090's tensor cores at their clock-adjusted peak); the fp32 parameter all-gathers 25 % (NCCL LL, on their own stream, mostly overlapped); reduce-scatter 7 %; the autocast casts 6 %; elementwise work (the three norms a layer, SwiGLU, residual adds, the fp32 loss over the 100k vocabulary) ≈ 25 %; flash attention 5 %; AdamW 1 %. The compute stream idles 21 % of the wall (chrome trace, rank 0: compute kernels busy 79 %, NCCL kernels 39 %, any kernel 90 %; exposed gathers and Python). So the fixed step is at ≈ 45 % of the cards' GEMM peak, and what remains is the non-GEMM work and the exposed communication, which only the regime levers reach.
+
+**Community notes.** FSDP's MixedPrecision with bf16 parameters and fp32 reductions is OLMo's own regime (the OLMo paper: sharded weights and optimizer state in fp32, cast to bf16 when a block is gathered, gradients reduced in fp32, softmax in fp32); our autocast regime keeps the residual stream and the norm outputs in fp32, which OLMo's did not. The +15 % variant is therefore a return to the base model's regime, but a departure from every stage of this lineage and a confound for a run read against p26. Under FSDP1 it has to be paired with sync-every-micro-step (under no_sync FSDP1 accumulates the unsharded gradient in the parameter dtype, bf16; `accelerator_config={"sync_each_batch": True}` in the Trainer), and the policy is set on the accelerator's FSDP plugin after the Trainer is built, since `training_args` does not forward one. Liger-Kernel ships `apply_liger_kernel_to_olmo2` (RoPE, RMSNorm, SwiGLU, fused linear cross-entropy); it is the lever on the 25 % elementwise share and on the ≈ 5 GiB the fp32 logits cost, which is the only road to no-checkpointing or micro-batch 2 on 24 GB; not installed, not measured. FSDP2 stays off (the 0.76× gradient norm, 2026-09-28; accelerate 1.15's clip fix, #4219, is for a crash with mixed DTensors, not the value). The NCCL protocol is not a lever here.
+
+**What p26b runs with.** (1) The mask fix: 23.4 M tok/h at the step, no change to any number a loss reads. (2) `--eval-steps 100`, one eval per checkpoint (recommended, the operator's call): the eval round is a readout in a stage with the guard off, and §26b's hypotheses are read from the probes, not the curve; 100 steps is one point per 3.3 M tokens. (3) Everything else as p26: the autocast regime, checkpointing, no_sync. The regime options (FSDP mixed precision with sync-each-batch, Liger) are for the §24 final chain, each smoked first, the first run under them read against a smoke-matched baseline.
+
+**Hours for p26b, the recommended set** (≈ 108 M + 63 M trained; an eval round ≈ 112 s after the fix, a checkpoint ≈ 16 s):
+
+| | training | evals | saves + startup | total |
+|---|---|---|---|---|
+| as p26 ran (17.1 M tok/h, eval every 40) | 10.0 h | 4.8 h | 0.4 h | ≈ 15 h |
+| mask fix, eval every 40 | 7.3 h | 4.2 h | 0.4 h | ≈ 12 h |
+| **mask fix, eval every 100** | 7.3 h | 1.7 h | 0.4 h | **≈ 9.5 h** |
+| mask fix, eval every 200 | 7.3 h | 0.9 h | 0.4 h | ≈ 8.6 h |
+
+The upper set adds ≈ 1 h of training to every line. Readouts stay ≈ 1.5–2 h.
