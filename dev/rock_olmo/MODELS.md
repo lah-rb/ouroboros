@@ -113,6 +113,8 @@ The highest run number each family has handed out (deleted runs included):
 | `p23g-c7-xml1-r2-s2a` | `p23g-c7-xml2-s2a` | `p23g-c7-xml1-r2-s2` | 2026-10-24 |  | §23g arm B anneal (one 1-sqrt anneal 2e-5 -> 0, optimizer carried): composition trained MAE 2.75 at% / novel sets 5.47 (G1 partly, G2 missed); Saha step 1 trained 1.000 / novel 0.803 (p23f 0.807 / 0.459); bands -> name 1,661; chained composition 1,479/1,480; T-60 60 / 54 / 59 (p23f 59 / 51 / 58); val-replay 2.327 (p23f 2.255); A rule not triggered |
 | `p23h-c7-xml1-r2-s2` | `p23h-c7-xml2-s2` | `p23-c7-xml1-r2-s1` | 2026-10-25 |  | §23h budget arm: §23g arm B with varied compositions (lines regenerated) and half the composition rows element-masked, held 2e-5 (3,443 steps); val-replay 2.296 = p23g's |
 | `p23h-c7-xml1-r2-s2a` | `p23h-c7-xml2-s2a` | `p23h-c7-xml1-r2-s2` | 2026-10-25 |  | §23h anneal: counterfactual slope 0.02 shown / 0.06 masked (null; H1 failed) -- intensities read as a species fingerprint, not a measure; composition MAE trained 4.33 / novel 5.65; masked = shown; Saha step 1 novel 0.869 (best); bands -> name 1,659; T-60 59 / 53 / 60; val-replay 2.329 |
+| `p26-c7-xml2-r2-s2` |  | `p23f-c7-xml1-r2-s2a` | 2026-10-25 | 90.8M | §26a budget arm: xml2 multi-phase samples + real RRUFF/ROD re-measurements, held 2e-5, 2,770 steps from p23f-s2a (fresh optimizer); the anneal's init |
+| `p26-c7-xml2-r2-s2a` |  | `p26-c7-xml2-r2-s2` | 2026-10-26 | 49.7M | §26a anneal: writes ONE phase per sample (mixtures both named 0.00; extends only on memorised training prompts); sorted-format lookup 0.6 exact vs its own xml1 0.97; real re-measurements UP (xml2 k8 0.30, xml1 0.27 from 0.23); T-60 58 / 26 / 55 (name>formula 51 -> 26); replay +0.17 (accepted) |
 
 ## Lineage
 
@@ -145,6 +147,8 @@ The highest run number each family has handed out (deleted runs included):
           - `p23e-c7-xml1-r2-s2a`
         - `p23f-c7-xml1-r2-s2`
           - `p23f-c7-xml1-r2-s2a`
+            - `p26-c7-xml2-r2-s2`
+              - `p26-c7-xml2-r2-s2a`
         - `p23g-c7-xml1-r2-s2`
           - `p23g-c7-xml1-r2-s2a`
         - `p23h-c7-xml1-r2-s2`

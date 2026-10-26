@@ -6052,3 +6052,67 @@ The abundance arms (§23g, §23h) showed how the model learns, through an elemen
 **Ruling on the forgetting guard (operator, 2026-10-26 09:20).** Mid-anneal, val-replay stood at 2.428: +0.17 over p23f's 2.255, against the +0.10 guard. Paper and fim were +0.11 and +0.20. "I still think that price is worth cutting retraining time essentially in half for the experiment. Hopefully the stage zero and stage 1 work will minimize loss when we train the finalized model."
 - **For p26 the guard is read and reported, not a failure.** The rise is the cost of stacking a second stage-2 pass (2,770 + 1,516 steps) on p23f's.
 - **The final model** runs stage 2 once, from a §24 / §25 stage-1 endpoint. A single stage-2 pass cost about +0.07 (p23g).
+
+### 26a. Result: the model writes one phase; real re-measurements improve (run 2026-10-25 21:15 – 2026-10-26 09:55)
+
+**The run.**
+- **Budget arm** `p26-c7-xml2-r2-s2`: 2,770 steps, 90.8 M tokens, held 2e-5.
+- **Anneal** `p26-c7-xml2-r2-s2a`: 1,516 steps, 49.7 M tokens; 1-sqrt to 0, moments carried.
+- Throughput was 11.3–11.4 M tok/h. Readouts: `bench/xml2/report_p26.md`, `bench/real_data/resolution_anneal_p26_report.md`, `bench/libs/t60_p26.jsonl`, `bench/notation/valcheck/p26-c7-xml2-r2-s2a`.
+
+| probe_xml2 (the model writes the phases) | n | first phase right | every phase named | phases written |
+|---|---|---|---|---|
+| single, exact strongest 6, rel / no rel | 60 / 60 | 0.617 / 0.583 | — | 1.00 / 1.00 |
+| single, varied | 240 | 0.275 | — | 1.05 |
+| mixture, minor 0.00 (pure) / 0.10 / 0.25 / 0.50 | 356 / 356 / 356 / 178 | 0.722 / 0.624 / 0.492 / 0.197 | 0 / 0 / 0.006 / 0 | 1.01–1.07 |
+| mixture 0.50 with the union's LIBS | 178 | 0.191 | 0.079 | 1.47 |
+| real k4 / k6 / k8 rel / k8 no rel | 100 each | 0.250 / 0.290 / 0.300 / 0.230 | — | 1.00 |
+| realmix (240 held-out real samples, 2.6 phases each) | 240 | 0.358 | 0 (any phase named 0.50) | 0.98 |
+
+| the same model in xml1 (probe_resolution, the §23 real-data check) | ceiling | p23f | p26 |
+|---|---|---|---|
+| T exact | 0.98 | — | 0.97 |
+| synthetic, all | 0.83 | 0.89 | 0.89 |
+| variation t1 / t2 / t3 | 0.56 / 0.42 / 0.35 | 0.55 / 0.44 / 0.37 | 0.51 / 0.40 / 0.36 |
+| **real native / grid 5 / grid 10** | 0.33 / 0.33 / 0.25 | 0.23 / 0.20 / 0.18 | **0.27 / 0.27 / 0.23** |
+
+- **T-60** (bands → name / name → formula / name → bands): 58 / 26 / 55, against p23f's 59 / 51 / 58.
+- **Val.**
+  - Replay 2.427 (+0.17), paper 1.441 (+0.11), fim 2.579 (+0.20): accepted (ruling above).
+  - The xml1 val rows 0.761 → 0.876.
+  - Reference 0.540 → 0.550.
+
+**Against the pre-registration.**
+- **H1 FAILED:** an even mixture's two phases were named 0.00 (bar 0.40).
+- **H2 FAILED:** 0.006 (bar 0.30).
+- **H3 FAILED:** major named 0.62 (bar 0.90).
+- **H4 FAILED on identification, not on count.** Exact singles were right 0.58–0.62 (bar 0.95). The model writes exactly one phase (1.00), so no extra phases are invented, and every wrong answer is a real record species.
+- **H5 PASSED, and reached the hoped-for level:** real k8 · rel 0.30 in xml2 (gate 0.20, hope 0.30).
+  - In xml1 the same model scores 0.27 on real re-measurements: the first move off 0.23 since v3l, at 82 % of the matcher's 0.33.
+  - Split by real spectra in training: 0.28 (89 species) vs 0.45 (11; too few to read).
+- **H6:** the real mixtures' first phase was right 0.36, and some reported phase was named in 0.50 of samples.
+- **H7, the open set.** Named as a target: alias 0.24 (Haematite → Hematite and the like), group member 0.09, record phases inside those samples 0.07. For the 77 all-unknown samples it writes one phase each; the most written are Graphite 10 %, Topaz 5 % and Anorthite 5 %. There is no fallback collapse, and Graphite is the right neighbour for the carbon phases.
+- **Guards.**
+  - T-60 bands → name 58 / 60: passed.
+  - Collapse signature: absent (74 distinct answers over 120 exact singles; the most written 3 / 120).
+  - Forgetting: over the bar, accepted.
+
+**What happened.**
+1. **The model learned the single-phase pattern, "the group is every band, then a name".**
+   - On the probe's mixtures, the one phase it writes claims all eight shown bands (Quartz + Calcite → one phase with all eight bands, "Quartz").
+   - On its own training prompts it does extend: 65 % of two-phase chains get two phases (three-phase: 26 % three). But it names them poorly (first right 0.28, both named 0.09). The extension is memorised per row, not learned as a decomposition.
+   - The training rows were right: 33 % of chain rows have several phases, and 14,373 mixture group rows claim a proper subset.
+2. **The sorted-format lookup is the bottleneck.**
+   - The same checkpoint names exact canonical bands 0.97 in xml1's intensity-ranked top four, but only 0.6 in xml2's position-sorted six, and 0.75 on its own training singles.
+   - Grouping a mixture needs each phase's band set to be known first, so the decomposition cannot run ahead of the lookup.
+   - §22k's warning is half realised: the sorted rendering did not collapse from this init, but it is learned far less well.
+   - Exposure is a likely cause. xml1 needed 64 bands → name draws per species to become learnable (§22j); xml2 gave ≈ 20 lookup-like rows per species after the synthetic cut.
+3. **Real spectra helped.** Real re-measurement identification rose in both renderings: xml1 0.23 → 0.27; xml2 0.30 at k8 with intensities. This is the first gain on the real-data problem since §22l, and it arrived with the real RRUFF / ROD spectra.
+4. **Name → formula fell 51 → 26.** xml2 carries no formula, and 15 % of the xml1 rows did not hold it.
+
+**Decision rule.** H4 failed, so the schema as trained costs single-phase skill, and no collapse explains it. The next attempt fixes the lookup in the new rendering before asking for decomposition. Candidate levers, none ruled:
+- the phase's group written strongest first, so the name step reads the key the model already has (the observed block stays position-sorted);
+- lookup exposure at §22j's scale;
+- grouping taught after the lookup holds (curriculum), with the mixture group rows weighted up;
+- a formula on the phase;
+- the real spectra kept and widened (the Haematite / Baryte fixes).

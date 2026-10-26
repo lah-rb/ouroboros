@@ -820,6 +820,28 @@
       "old": [
         "p23h-c7-xml2-s2a"
       ]
+    },
+    {
+      "name": "p26-c7-xml2-r2-s2",
+      "date": "2026-10-25",
+      "parent": "p23f-c7-xml1-r2-s2a",
+      "path": "~/models/rock-olmo/p26-c7-xml2-r2-s2/final",
+      "run_dir": "~/models/rock-olmo/p26-c7-xml2-r2-s2",
+      "result": "§26a budget arm: xml2 multi-phase samples + real RRUFF/ROD re-measurements, held 2e-5, 2,770 steps from p23f-s2a (fresh optimizer); the anneal's init",
+      "fp32": "~/models/rock-olmo/p26-c7-xml2-r2-s2/final_fp32",
+      "tokens": 90767360,
+      "steps": 2770
+    },
+    {
+      "name": "p26-c7-xml2-r2-s2a",
+      "date": "2026-10-26",
+      "parent": "p26-c7-xml2-r2-s2",
+      "path": "~/models/rock-olmo/p26-c7-xml2-r2-s2a/final",
+      "run_dir": "~/models/rock-olmo/p26-c7-xml2-r2-s2a",
+      "result": "§26a anneal: writes ONE phase per sample (mixtures both named 0.00; extends only on memorised training prompts); sorted-format lookup 0.6 exact vs its own xml1 0.97; real re-measurements UP (xml2 k8 0.30, xml1 0.27 from 0.23); T-60 58 / 26 / 55 (name>formula 51 -> 26); replay +0.17 (accepted)",
+      "fp32": "~/models/rock-olmo/p26-c7-xml2-r2-s2a/final_fp32",
+      "tokens": 49676288,
+      "steps": 1516
     }
   ],
   "groups": [
