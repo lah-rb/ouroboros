@@ -82,10 +82,13 @@ MIX_SEVERITY = (0.0, 0.2)  # mixtures: light variation of each component
 PAPER_VAL_FRACTION = 0.01  # corpus_stage1's pack_prose split (paper:<key>, the same seed)
 #: rows per train species (single: per draw; mixture: draws where the species is the first component)
 PROFILES = {
-    "budget": {"single_exact": 4, "single_varied": 8, "lookup_exact": 4, "lookup_varied": 8, "mixtures": 7,
-               "pack_repeats": 2, "severity": None},
-    "anneal": {"single_exact": 3, "single_varied": 3, "lookup_exact": 3, "lookup_varied": 3, "mixtures": 3,
-               "pack_repeats": 2, "severity": (0.0, 0.3)},
+    # §26a revision (operator, 2026-10-25: "calm the synthetic numbers to boost the real numbers impact"): synthetic
+    # re-measurement draws cut, real spectra in -- each real RRUFF / ROD re-measurement (real_pool) in `real_variants`
+    # real-anchored renderings, the pack samples in `pack_variants`, and half the mixtures on a real component
+    "budget": {"single_exact": 4, "single_varied": 3, "lookup_exact": 4, "lookup_varied": 3, "mixtures": 5,
+               "real_cap": 8, "real_variants": 2, "real_mix_share": 0.5, "pack_variants": 4, "severity": None},
+    "anneal": {"single_exact": 3, "single_varied": 1, "lookup_exact": 3, "lookup_varied": 1, "mixtures": 3,
+               "real_cap": 8, "real_variants": 1, "real_mix_share": 0.5, "pack_variants": 3, "severity": (0.0, 0.3)},
 }  # fmt: skip
 
 
@@ -168,6 +171,31 @@ def single_sample(rec: cx.XmlRecord, peaks, pool, *key, exact: bool, severity=No
     lib = cr.libs_draw(rec, "x2", *key) if show_libs else None
     return Sample(bands, grid, rng.random() < REL_SHARE, [(rec.species, cx.record_elements(rec))], lib, "single",
                   {"exact": exact, "k": k, "severity": round(sev, 3)})  # fmt: skip
+
+
+def real_sample(rec: cx.XmlRecord, spectrum: dict, *key, variant: int, libs: bool | None = None) -> Sample:
+    """A real re-measurement as measured: its own picked peaks and intensities, its strongest K (4-8), on the lab
+    grid for variant 0 and an instrument class's grid otherwise. No synthetic band loss, re-ranking or jitter."""
+    rng = sv.rng_for("x2-real", rec.species, spectrum["sample_id"], spectrum["laser_nm"], *key, variant)
+    grid = 1 if variant == 0 else cr.GRID[sv.sample_raman(rng).klass]
+    peaks = _scaled(spectrum["peaks"])
+    k = min(len(peaks), rng.randint(*K_SINGLE))
+    bands = [(b, r, owners) for b, r, owners, _ in _shown([(p, {0: r}) for p, r in peaks], k, grid)]
+    show_libs = rng.random() < LIBS_SHARE if libs is None else libs
+    lib = cr.libs_draw(rec, "x2-real", spectrum["sample_id"], *key, variant) if show_libs else None
+    return Sample(bands, grid, rng.random() < REL_SHARE, [(rec.species, cx.record_elements(rec))], lib, "real",
+                  {"spectrum": f"{spectrum['sample_id']}|{spectrum['laser_nm']}", "source": spectrum["source"],
+                   "same_sample": spectrum["same_sample"], "real_variant": variant, "k": k})  # fmt: skip
+
+
+def real_spectra(pool: dict, species: str, canon_peaks, cap: int) -> list[dict]:
+    """The species' real re-measurements, other samples first, without copies of the canonical record (the same
+    strongest four at the same intensities), at most `cap`."""
+    key = lambda pk: tuple((int(round(p)), round(r, 3)) for p, r in sorted(_scaled(pk), key=lambda x: -x[1])[:4])  # noqa: E731
+    canon = key(canon_peaks)
+    out = [s for s in pool.get(species, []) if key(s["peaks"]) != canon]
+    out.sort(key=lambda s: (s["same_sample"], s["sample_id"], s["laser_nm"]))
+    return out[:cap]
 
 
 def mixture_sample(recs: list[cx.XmlRecord], peaks: list, *key, libs: bool | None = None) -> Sample | None:
@@ -331,16 +359,27 @@ def pack_samples(check_dir: str, records: dict[str, cx.XmlRecord]) -> tuple[list
 DATASET = "/mnt/rockolmo/corpora/ouroboros-spectra/databank/dataset"
 
 
-def pack_sample(item: dict, rec: cx.XmlRecord) -> Sample:
-    """A paper's single-phase sample: its verified bands, no intensities, lab grid, no LIBS."""
-    bands = [(b, 1.0, frozenset({0})) for b in sorted({b for b, _ in item["bands"]})]
-    return Sample(bands, 1, False, [(rec.species, cx.record_elements(rec))], None, "pack",
-                  {"paper_key": item["paper_key"], "sample": item["sample"]})  # fmt: skip
+def pack_sample(item: dict, rec: cx.XmlRecord, variant: int = 0) -> Sample:
+    """A paper's single-phase sample: its verified bands, no intensities, no LIBS. Variant 0 as reported (lab grid);
+    later variants on an instrument class's grid and, from four bands up, one band left out (real-anchored)."""
+    bands = sorted({b for b, _ in item["bands"]})
+    grid = 1
+    if variant:
+        rng = sv.rng_for("x2-pack", item["paper_key"], item["sample"], variant)
+        grid = cr.GRID[sv.sample_raman(rng).klass]
+        if len(bands) >= 4:
+            bands.pop(rng.randrange(len(bands)))
+        bands = sorted({cr.quantize(b, grid) for b in bands})
+    return Sample([(b, 1.0, frozenset({0})) for b in bands], grid, False, [(rec.species, cx.record_elements(rec))], None, "pack",
+                  {"paper_key": item["paper_key"], "sample": item["sample"], "pack_variant": variant})  # fmt: skip
 
 
 # ── build ────────────────────────────────────────────────────────────
-def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict]) -> tuple[list[dict], list[dict]]:
+def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], real_pool: dict | None = None) -> tuple[list[dict], list[dict]]:
     """(xml_fim rows, sample documents for bundles)."""
+    real_pool = real_pool or {}
+    reals = {r.species: real_spectra(real_pool, r.species, canon[r.species], profile.get("real_cap", 0))
+             for r in trained if r.species in canon}  # fmt: skip
     rows, docs = [], []
     by_name = {r.species: r for r in trained}
     train_names = sorted(r.species for r in trained if r.species not in val_sp)
@@ -360,6 +399,14 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict]) -
             for d in range(n):
                 s = single_sample(rec, pk, pool, "lookup", exact, d, exact=exact, severity=profile["severity"])
                 rows += rows_for_sample(s, f"x2:{rec.species}:lookup:{'e' if exact else 'v'}{d}", rng, val=val, lookup=True)
+        for j, spec in enumerate(reals.get(rec.species, [])):
+            for v in range(profile.get("real_variants", 0)):
+                s = real_sample(rec, spec, "chain", j, variant=v)
+                rows += rows_for_sample(s, f"x2:{rec.species}:real:{j}:{v}", rng, val=val)
+            s = real_sample(rec, spec, "lookup", j, variant=0)
+            rows += rows_for_sample(s, f"x2:{rec.species}:real:{j}:lookup", rng, val=val, lookup=True)
+            if j == 0:
+                docs.append((document(s), val))
         partners = train_names  # a val species mixes with train species; its rows are val
         for m in range(profile["mixtures"]):
             mrng = random.Random(f"x2-partners|{rec.species}|{m}")
@@ -367,7 +414,11 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict]) -
                 n = 3 if mrng.random() < THREE_PHASE_SHARE else 2
                 others = mrng.sample([p for p in partners if p != rec.species and p in canon], n - 1)
                 recs = [rec] + [by_name[o] for o in others]
-                s = mixture_sample(recs, [canon[r.species] for r in recs], m, attempt)
+                comp = []
+                for r in recs:  # a real component when the species has real spectra (real_mix_share of the time)
+                    rs = reals.get(r.species) or []
+                    comp.append(mrng.choice(rs)["peaks"] if rs and mrng.random() < profile.get("real_mix_share", 0.0) else canon[r.species])
+                s = mixture_sample(recs, comp, m, attempt)
                 if s is not None:
                     rows += rows_for_sample(s, f"x2:{rec.species}:mix:{m}", rng, val=val)
                     if m == 0:
@@ -378,12 +429,13 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict]) -
         if rec is None:
             continue
         val = rec.species in val_sp or item["paper_val"]
-        s = pack_sample(item, rec)
         rng = random.Random(f"x2-pack|{item['paper_key']}|{item['sample']}")
-        for r in range(profile["pack_repeats"]):
-            rows += rows_for_sample(s, f"x2:pack:{j}:{r}", rng, val=val)
-            rows += rows_for_sample(s, f"x2:pack:{j}:{r}", rng, val=val, lookup=True)
-        docs.append((document(s), val))
+        for v in range(profile["pack_variants"]):
+            s = pack_sample(item, rec, v)
+            rows += rows_for_sample(s, f"x2:pack:{j}:{v}", rng, val=val)
+            rows += rows_for_sample(s, f"x2:pack:{j}:{v}", rng, val=val, lookup=True)
+            if v == 0:
+                docs.append((document(s), val))
     return rows, docs
 
 
@@ -406,6 +458,7 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--keep-share", type=float, default=0.15, help="share of the source's xml1 rows kept (seeded)")
     ap.add_argument("--pack-check", default="", help="pack_check_swarm.py's directory: verified pack samples")
+    ap.add_argument("--real-pool", default="", help="export_real_pool.py's JSON: real RRUFF / ROD re-measurements")
     ap.add_argument("--limit", type=int, default=0, help="smoke builds only: the first N species")
     args = ap.parse_args()
     from package import load_tokenizer
@@ -420,7 +473,8 @@ def main() -> int:
     val_sp = {r.species for r in trained if cx.is_val(f"xml:{r.species}")}
     canon, _, pool = cv.load_spectra()
     singles, multis, census = (pack_samples(args.pack_check, {r.species: r for r in trained}) if args.pack_check else ([], [], {}))
-    rows, docs = build(trained, canon, pool, profile, val_sp, singles)
+    real_pool = json.load(open(args.real_pool))["pool"] if args.real_pool else {}
+    rows, docs = build(trained, canon, pool, profile, val_sp, singles, real_pool)
     keep_rng = random.Random(f"x2-keep|{args.src}")
     kept = []
     with open(os.path.join(src_docs, "xml_fim.jsonl"), encoding="utf-8") as fh:
@@ -466,6 +520,8 @@ def main() -> int:
         "xml2_train_tokens": sum(tokens.values()),
         "xml2_train_tokens_by_kind_variant": {f"{k} {v}": n for (k, v), n in sorted(tokens.items())},
         "pack": {"census": census, "single_phase_samples_used": len(singles), "multi_phase_held_out": len(multis)},
+        "real_pool": {"path": args.real_pool, "spectra_used": len({(r["species"], r["spectrum"]) for r in rows if r["variant"] == "real"}),
+                      "species": len({r["species"] for r in rows if r["variant"] == "real"})},
         "species_trained": len(trained) - len(val_sp),
         "built_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
     }  # fmt: skip

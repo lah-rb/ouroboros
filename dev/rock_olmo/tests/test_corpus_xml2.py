@@ -124,3 +124,32 @@ def test_pack_samples_keep_only_verified_single_phase_natural_ambient(tmp_path, 
     assert [m["sample"] for m in multis] == ["B"] and census["samples_not_natural_or_ambient"] == 1
     s = x2.pack_sample(singles[0], CAL)
     assert x2.document(s).split("\n")[1] == '<raman resolution_cm1="1"><band>2 8 2</band><band>1 0 8 6</band></raman>'
+
+
+def test_a_real_spectrum_is_used_as_measured():
+    spec = {"sample_id": "R1", "source": "RRUFF", "laser_nm": "785", "same_sample": False,
+            "peaks": [[154.0, 0.2], [283.0, 0.5], [713.0, 0.1], [1087.0, 1.0], [1436.0, 0.05]]}  # fmt: skip
+    s0 = x2.real_sample(CAL, spec, "t", 0, variant=0, libs=False)
+    assert s0.grid == 1 and s0.kind == "real" and s0.meta["spectrum"] == "R1|785"
+    strongest = sorted(spec["peaks"], key=lambda x: -x[1])[: len(s0.bands)]
+    assert sorted(b for b, *_ in s0.bands) == sorted(int(p) for p, _ in strongest)  # its own peaks, no jitter
+    later = [x2.real_sample(CAL, spec, "t", 0, variant=v, libs=False) for v in range(1, 30)]
+    assert all(all(b % s.grid == 0 for b, *_ in s.bands) for s in later) and {s.grid for s in later} > {1}
+
+
+def test_real_spectra_drop_copies_of_the_canonical_and_prefer_other_samples():
+    copy = {"sample_id": "C", "source": "RRUFF", "laser_nm": "532", "same_sample": True, "peaks": [list(p) for p in CAL_PK]}
+    same = {"sample_id": "C", "source": "RRUFF", "laser_nm": "785", "same_sample": True, "peaks": [[1086.0, 1.0], [282.0, 0.9], [155.0, 0.1], [712.0, 0.3]]}
+    other = {"sample_id": "B", "source": "ROD", "laser_nm": "", "same_sample": False, "peaks": [[1085.0, 1.0], [281.0, 0.3], [154.0, 0.2], [711.0, 0.1]]}
+    got = x2.real_spectra({"Calcite": [copy, same, other]}, "Calcite", CAL_PK, cap=8)
+    assert [g["sample_id"] for g in got] == ["B", "C"] and got[1]["laser_nm"] == "785"
+    assert len(x2.real_spectra({"Calcite": [copy, same, other]}, "Calcite", CAL_PK, cap=1)) == 1
+
+
+def test_pack_variants_stay_real_anchored():
+    item = {"paper_key": "k", "sample": "A", "phases": ["Calcite"], "bands": [(155, "Calcite"), (282, "Calcite"), (712, "Calcite"), (1086, "Calcite")]}
+    v0 = x2.pack_sample(item, CAL, 0)
+    assert [b for b, *_ in v0.bands] == [155, 282, 712, 1086] and v0.grid == 1
+    for v in range(1, 6):
+        s = x2.pack_sample(item, CAL, v)
+        assert len(s.bands) == 3 and all(b % s.grid == 0 for b, *_ in s.bands)  # one band left out, on its grid

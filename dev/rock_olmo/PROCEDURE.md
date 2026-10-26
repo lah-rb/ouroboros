@@ -5994,3 +5994,44 @@ The abundance arms (§23g, §23h) showed how the model learns, through an elemen
 - If H1 and H2 pass with H4 and the guards held, xml2 is the stage-2 schema going forward.
 - If H1 fails but H3 / H4 hold, the next attempt changes the mixture exposure (more rows, the stepwise rows weighted up) before the schema.
 - If H4 or a guard fails, the schema costs single-phase skill. Read the collapse signature first.
+
+### 26a. Revision before launch: fewer synthetic draws, real spectra in (operator, 2026-10-25 21:00)
+
+**The ruling.** "It might make sense to calm the synthetic numbers to boost the real numbers impact given that there is evidence that the model is starting to learn the noise to an extent." The evidence is §23's real-data check: synthetic draws rose to 0.94–0.95, beating the matcher on handheld draws, while real spectra stayed at 0.23.
+
+**Real spectra the xml rows never used** (`export_real_pool.py` → `v7/stage2s_real/real_pool.json`).
+- These are every measurement-keyed RRUFF / ROD Raman fact of a trained species, except the canonical fact and the §22h held-out samples:
+  - 985 RRUFF + 545 ROD spectra of other samples (391 species);
+  - 2,857 RRUFF spectra of the canonical sample at other lasers or orientations (1,683 species).
+- **After dropping copies of the canonical record** (the same strongest four at the same intensities) and capping at 8 per species, 2,150 spectra over 1,074 species are used.
+- **As measured:** each is rendered on its own picked peaks and intensities, the strongest 4–8, on the lab grid (variant 0) or an instrument class's grid. No synthetic band loss, re-ranking or jitter.
+
+**The swarm's yield** (`pack_check_swarm.py report`):
+- 520 / 520 jobs over 478 papers; 24,568 peaks judged.
+- Found 79 %, measured 82 %; found + measured + phased 58 %.
+- 3,385 samples, 1,559 of them multi-phase.
+
+**Profiles.**
+- Budget:
+  - singles: exact 4, varied 8 → 3;
+  - lookups: exact 4, varied 8 → 3;
+  - mixtures: 7 → 5, with a component taken from its real pool half the time when it has one;
+  - real spectra: 2 variants each plus a lookup;
+  - pack samples: 4 real-anchored variants (variant 0 as reported; later ones on an instrument grid with one band left out from four bands up).
+- Anneal:
+  - singles: exact 3, varied 1;
+  - lookups: exact 3, varied 1;
+  - mixtures: 3;
+  - real spectra: 1 variant plus a lookup;
+  - pack samples: 3 variants.
+
+**Size.**
+- **Budget:** 40.9 M xml2 tokens + 50 k kept xml1 rows, ≈ 2,260 steps (was ≈ 2,900). By sample kind:
+  - synthetic singles 32 %, more than half of them the exact canonical spectrum;
+  - real re-measurements 11 %;
+  - mixtures 58 %.
+  
+  Varied synthetic singles are now ≈ 5.5 M tokens against ≈ 4.5 M of real spectra plus the pack samples.
+- **Anneal:** 24.0 M + 28 k, ≈ 1,220 steps.
+
+**Readout change.** 89 of the R group's 100 species now have real spectra in training, of other samples or lasers. The R test samples themselves stay held out. `probe_xml2` reports R split by that, so H5 is read on both strata (11 species have none).

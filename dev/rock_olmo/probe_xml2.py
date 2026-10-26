@@ -47,6 +47,7 @@ N_REAL = 100
 DRAWS = 4
 SHARES = (1.0, 0.9, 0.75, 0.5, 0.25, 0.1, 0.0)
 MAX_NEW = 256
+REAL_POOL = os.path.expanduser("~/corpora/rock-olmo-training/v7/stage2s_real/real_pool.json")
 _PHASE = re.compile(r"<phase>(.*?)</phase>", re.S)
 _SPECIES = re.compile(r"<species>(.*?)</species>", re.S)
 _BAND = re.compile(r"<band[^>]*>([\d ]+)</band>")
@@ -84,10 +85,12 @@ def _sample(bands_rel: list[tuple[float, float]], owners: list, phases, *, rel: 
     return x2.Sample([(int(round(p)), r / top, o) for (p, r), o in zip(bands_rel, owners)], 1, rel, phases, libs, kind)
 
 
-def build(records: str, realmix: str) -> list[dict]:
+def build(records: str, realmix: str, real_pool: str = REAL_POOL) -> list[dict]:
     trained, _, val = pl.load(records)
     by = {r.species: r for r in trained}
     canon, real, pool = cv.load_spectra()
+    rp = json.load(open(real_pool))["pool"] if os.path.exists(real_pool) else {}
+    real_train = {sp for sp in canon if x2.real_spectra(rp, sp, canon[sp], 8)}  # species xml2 trained on real spectra of
     T, R = groups(records)
     jobs = []
     for sp in T:
@@ -121,7 +124,8 @@ def build(records: str, realmix: str) -> list[dict]:
         for k, rel in ((4, True), (6, True), (8, True), (8, False)):
             top = sv.strongest(pk, k)
             s = _sample(top, [frozenset({0})] * len(top), [(sp, "")], rel=rel, kind="real")
-            jobs.append({"cond": "real", "sub": f"k{k}·{'rel' if rel else 'norel'}", "gold": [sp], "prompt": prompt_for(s)})
+            jobs.append({"cond": "real", "sub": f"k{k}·{'rel' if rel else 'norel'}", "gold": [sp], "real_train": sp in real_train,
+                         "prompt": prompt_for(s)})  # fmt: skip
     if realmix and os.path.exists(realmix):
         for item in json.load(open(realmix)):
             bands = sorted({b for b, _ in item["bands"]})
@@ -200,6 +204,14 @@ def report(paths: list[str]) -> str:
                 rs = bys[nb]
                 L.append(f"| {nb}{'+' if nb == 5 else ''} | {len(rs)} | {_m(r['found'][0] for r in rs):.3f} | {_m(r['found'][1] for r in rs):.3f} | "
                          f"{_m(all(r['found']) for r in rs):.3f} | {_m(r['first_ok'] for r in rs):.3f} |")  # fmt: skip
+        real = [r for r in R if r["cond"] == "real" and "real_train" in r]
+        if real:
+            L += ["", "real re-measurements, by whether training showed real spectra of the species (other samples or lasers)", "",
+                  "| condition | real spectra in training: n / first right | none: n / first right |", "|---|---|---|"]
+            for sub in sorted({r["sub"] for r in real}):
+                a = [r for r in real if r["sub"] == sub and r["real_train"]]
+                b = [r for r in real if r["sub"] == sub and not r["real_train"]]
+                L.append(f"| real · {sub} | {len(a)} / {_m(r['first_ok'] for r in a):.3f} | {len(b)} / {_m(r['first_ok'] for r in b):.3f} |")
         L.append("")
     return "\n".join(L)
 
