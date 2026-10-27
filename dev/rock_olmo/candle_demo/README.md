@@ -16,6 +16,7 @@ Open **`spectra-demo.html`** in Chrome, Edge or Firefox, on Windows, macOS or Li
 - Deep links open a view directly: `#polymorphs`, `#name>bands`, `#formula>name`, `#try`, `#training`.
 - **How it was trained** shows the corpus (the scraper's paper funnel, the stage-1 sources) and the four training stages with real training examples. It appears when the page was built with `training_story.json`.
 - **Polymorphs** and **Formula → name** show, under each answer for a species that shares its formula with others, the model's own odds among those twins (precomputed; a live run shows only its greedy answer).
+- **Sample → phases** and **Sort the bands** (the "Samples (stage 3)" group, from `sample_probes.json`) show §26's task: a sample's observed bands and LIBS lines, each band coloured by the phase that owns it, and what the model writes: the whole chain of phases, or one phase's group when the phases before it are given. Singles, readings with an impurity, LIBS-only samples, two-mineral mixtures at 75 / 25 and 50 / 50, and real two-phase samples from corpus papers.
 - **Try your own** needs live mode. Opened from disk, the page says so.
 
 ## Live mode (optional)
@@ -98,6 +99,8 @@ Then one line per canned probe and model:
 - Meta: `"cue_set": {"model":"p23s2","n_species":1666,"counts":{"bands_hit":…,"lines_hit":…,"rescued":…,"hurt":…,"both_miss":…,"both_hit":…}}`. Rescued means bands alone miss and bands + lines HIT; hurt is the reverse. NEAR counts as a miss.
 - build_page.py inlines the cue rows as one compact line per model, without the raw text: `{"type":"cue_rows","model":"p23s2","pairs":[…],"rows":[["Apjohnite","Halotrichite","MISS","Apjohnite","HIT"],…]}`. The page reads both forms.
 
+**The sample set (optional).** Every model's answers to `sample_probes.json`: rows `{"type":"response","set":"samples","model":"p26b","probe":"samples:mix:Calcite+Quartz:0.5:sample>phases","text":…,"answer":"Calcite","status":"NEAR","detail":{…}}` (probe ids `samples:<sample id>:sample>phases` and `samples:<sample id>:sample>group:<k>`), kept whole: the page parses the text itself (`probe_lib.js` mirrors `demo_scoring.judge_sample`). The meta line's `samples.per_model` counts HIT / NEAR / MISS per pair and model.
+
 Where the page gets its responses, first match wins:
 
 1. a file chosen with **Load responses…** or dropped onto the page;
@@ -115,6 +118,8 @@ The page scores what a reader would call right or nearly right. The research pro
 | | the page also shows, under the answer, the model's own odds among the twins (`candidates`: precomputed whole-name probabilities, normalised over the species that share the formula) | | |
 | name → formula | the formula in the blank | **the formula anywhere in the generation**, in any notation (Fe2O3 for Fe3+2O3, FeS₂ for Fe(S2)), or **spelled out** (titanium dioxide) | anything else |
 | name → bands | **all four** reference bands within ±10 cm⁻¹, one-to-one | some of them | none |
+| sample → phases | every phase of the sample named and nothing else (order free) | the strongest phase named first, the set wrong | anything else |
+| sort the bands (phase k, forced) | exactly the phase's bands claimed | precision and recall both ≥ ½ | anything else |
 
 Rates are % correct with **a NEAR worth half a HIT**. `page/probe_lib.js` mirrors every rule for live runs, and `node test_probe_lib.js` fails if the two disagree on any stored response. After a rule change, `precompute.py --rescore` re-judges the stored generations without running a model.
 
@@ -147,7 +152,7 @@ node candle_demo/test_probe_lib.js
 - Without `training_story.json`, `build_page.py` still builds; the page then hides the **How it was trained** tab.
 - `precompute.py --limit 2 --device cpu --model "base=OLMo 2 1B base=base"` is a quick check on CPU (float32). With `--limit`, it writes `responses.debug.jsonl`.
 - `make_bootstrap_jsonl.py` was the stopgap before precompute.py existed (the bf16 references and Q8_0 recordings of `v3l` / `base` stored in the 2026-09 probe files); the rebuilt probe files carry neither, so it only works on those files from git history.
-- **The probe files are built from the demo's record file** (`demo_scoring.DEMO_RECORDS`: p23f's §23f records, `--records` on every script). Since 2026-10-27 that gives the current formula spelling (Fe2O3, not Fe3+2O3), the LIBS lines in §23f's **measured form** (every element's lines at 10,000 K, unlabeled, in wavelength order with their relative intensities: the form the model trained on; the four-line block before that cost p26 44 species on the cue set), and **64 new tokens for name → formula** (24 cut the long formulas). `validation.json` is otherwise byte-identical to the research T-60 file (`bench/notation/validation_respelled.json`, which keeps 24). precompute.py judges name → formula against the formula the probe file carries (`demo_scoring.probe_gold`), as the page's JS scorer always did; before 2026-10-27 it read the v6 record file and marked a model's exact v7 formula NEAR (PROCEDURE §23d, §26a), so an older responses file understates that pair.
+- **The probe files are built from the demo's record file** (`demo_scoring.DEMO_RECORDS`: p23f's §23f records, `--records` on every script). Since 2026-10-27 that gives the current formula spelling (Fe2O3, not Fe3+2O3), the LIBS lines in §23f's **measured form** (every element's lines at 10,000 K, unlabeled, in wavelength order with their relative intensities: the form the model trained on; the four-line block before that cost p26 44 species on the cue set), **64 new tokens for name → formula** (24 cut the long formulas), and **no laser in name → bands** (the record's `laser_nm` is a stretch for a natural query; the stripped records' `resolution_cm1="1"` header stands in its place, and p26b scores the same with either, while a bare `<raman>` loses three of 60 and drifts to the sample schema twice). `validation.json` is otherwise byte-identical to the research T-60 file (`bench/notation/validation_respelled.json`, which keeps 24 and the laser). precompute.py judges name → formula against the formula the probe file carries (`demo_scoring.probe_gold`), as the page's JS scorer always did; before 2026-10-27 it read the v6 record file and marked a model's exact v7 formula NEAR (PROCEDURE §23d, §26a), so an older responses file understates that pair.
 
 The other pieces:
 
@@ -155,6 +160,7 @@ The other pieces:
 cd dev/rock_olmo
 ./.venv/bin/python candle_demo/build_probes.py            # probes.json + validation.json from --records (CPU; --reference adds the 2026-09 bf16 references, GPU)
 ./.venv/bin/python candle_demo/build_cue_probes.py        # cue_probes.json: 1666 trained species x 2 cues, the measured LIBS form (no GPU)
+./.venv/bin/python candle_demo/build_sample_probes.py     # sample_probes.json: §26's samples (singles, impurities, LIBS-only, mixtures, paper samples) and their chain + forced-group probes (no GPU)
 cd candle_demo
 ./target/release/spectra-demo quantize --src ~/models/rock-olmo/p22l-c6-xml1-r16-s2 \
     --out ~/models/spectra-demo/olmo2-1b-v3l-q8_0.gguf --dtype q8_0
@@ -177,11 +183,12 @@ cd .. && ./.venv/bin/python candle_demo/check_quant.py --probes candle_demo/vali
 | `probes.json` | the 50 canned probes (10 species × 5 pairs), built from the demo's record file; the LIBS block in the measured form |
 | `validation.json` | the 180 rate probes (60 species × 3 pairs); name → formula gets 64 new tokens |
 | `cue_probes.json` | the cue set: every trained species, bands alone and bands + LIBS lines (the measured form; each species carries its peaks) |
+| `sample_probes.json` | §26's samples for the two sample tabs: each with its observed blocks, its gold phases (species, elements, the bands each owns) and the chain and forced-group prompts |
 | `responses.jsonl` | the precomputed responses the page inlines |
 | `training_story.json` | the corpus numbers, the stages and their training examples for **How it was trained** |
 | `build_page.py`, `precompute.py`, `make_bootstrap_jsonl.py` | build the page and its responses |
 | `build_training_story.py` | builds `training_story.json` from the scraper databank and the corpus manifests |
-| `build_probes.py`, `build_cue_probes.py`, `check_quant.py`, `test_probe_lib.js` | build and check the probes |
+| `build_probes.py`, `build_cue_probes.py`, `build_sample_probes.py`, `check_quant.py`, `test_probe_lib.js` | build and check the probes |
 | `src/` | the candle server: `quantize`, `serve`, `run`, `check-tokens` |
 
 ## Model names

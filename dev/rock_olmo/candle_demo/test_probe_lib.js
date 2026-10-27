@@ -35,6 +35,21 @@ if (fs.existsSync(cueFile)) {
   console.log(`cue_probes.json: ${m - cbad}/${m} prompts rebuilt byte-identically in JS`);
 }
 
+const sampleFile = path.join(__dirname, "sample_probes.json");
+if (fs.existsSync(sampleFile)) {
+  const sdoc = JSON.parse(fs.readFileSync(sampleFile, "utf8"));
+  const bySample = Object.fromEntries(sdoc.samples.map((s) => [s.id, s]));
+  let m = 0, sbad = 0;
+  for (const p of sdoc.probes) {
+    const s = bySample[p.sample];
+    const built = p.pair === "sample>phases" ? lib.samplePrompt(s.head) : lib.groupPrompt(s.head, s.phases.map((x) => x.line), p.k);
+    m++;
+    if (built !== p.prompt) { sbad++; fail(`${p.id} prompt`); }
+    byId[p.id] = { ...p, g: s, target: "sample" };
+  }
+  console.log(`sample_probes.json: ${m - sbad}/${m} prompts rebuilt byte-identically in JS`);
+}
+
 const jsonl = path.join(__dirname, "responses.jsonl");
 if (fs.existsSync(jsonl)) {
   let m = 0, wrong = 0;
@@ -48,7 +63,7 @@ if (fs.existsSync(jsonl)) {
     if (o.type !== "response" || !byId[o.probe]) continue;
     const p = byId[o.probe];
     m++;
-    const s = lib.score(p.target, o.text, p.g, p.pair);
+    const s = lib.score(p.target, o.text, p.g, p.pair, p.k);
     if (s !== o.status) { wrong++; fail(`${o.probe} ${o.model}: js ${s} vs py ${o.status} on ${JSON.stringify(o.text.slice(0, 80))}`); }
   }
   console.log(`responses.jsonl: ${m - wrong}/${m} verdicts agree with the JS scorer`);

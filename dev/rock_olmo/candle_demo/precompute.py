@@ -61,7 +61,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer  # noqa: E402
 
 import probe_chains as pc  # noqa: E402
 import registry  # noqa: E402
-from demo_scoring import DEMO_RECORDS, candidates, judge, polymorphs, probe_gold, shares, use_records  # noqa: E402  (the demo's accounting)
+from demo_scoring import DEMO_RECORDS, candidates, judge, judge_sample, polymorphs, probe_gold, shares, use_records  # noqa: E402  (the demo's accounting)
 from probe_notation import whole_name_logprobs  # noqa: E402
 
 #: canned pairs whose answers get the model's odds among the polymorphs (operator, 2026-10-27: a formula alone cannot
@@ -268,11 +268,20 @@ def rescore(args, out: str) -> int:
     cue = json.load(open(args.cue_probes, encoding="utf-8")) if os.path.exists(args.cue_probes) else {"species": [], "probes": []}
     cue_gold = {s["name"]: s for s in cue["species"]}
     probes.update({p["id"]: p for p in cue["probes"]})
+    sdoc = json.load(open(args.sample_probes, encoding="utf-8")) if os.path.exists(args.sample_probes) else {"samples": [], "probes": []}
+    samples_by_id = {s["id"]: s for s in sdoc["samples"]}
+    probes.update({p["id"]: p for p in sdoc["probes"]})
     changed = collections.Counter()
 
     def rejudge(rows: list[dict]) -> None:
         for r in rows:
             p = probes[r["probe"]]
+            if r.get("set") == "samples":
+                ans, status, r["detail"] = judge_sample(p["pair"], r["text"], samples_by_id[p["sample"]], p.get("k"))
+                if status != r["status"]:
+                    changed[(r["model"], "samples", p["pair"], f"{r['status']}->{status}")] += 1
+                r["answer"], r["status"] = ans, status
+                continue
             g = cue_gold[p["species"]] if r.get("set") == "cues" else probe_gold(p, species_for.get(r["probe"], {}), gold(p["species"]))
             ans, status = judge(p["pair"], r["text"], g)
             if status != r["status"]:
@@ -330,6 +339,9 @@ def main() -> int:
                     ".validation.jsonl) with the current scorer; no model runs")
     ap.add_argument("--records", default=DEMO_RECORDS, help="the record file behind the probe files (bands, lines, the polymorph "
                     "table; default demo_scoring.DEMO_RECORDS)")
+    ap.add_argument("--sample-probes", default=os.path.join(HERE, "sample_probes.json"),
+                    help="§26's sample probes (build_sample_probes.py); every model runs them when the file exists")
+    ap.add_argument("--no-samples", action="store_true", help="skip the sample probes")
     args = ap.parse_args()
     use_records(args.records)
 
@@ -361,8 +373,11 @@ def main() -> int:
     canned_species = {s["name"]: s for s in canned_doc.get("species", [])}  # the canned file's own gold (its formulas)
     val = json.load(open(args.validation, encoding="utf-8"))["probes"]
     cue = json.load(open(args.cue_probes, encoding="utf-8")) if args.cue_model else None
+    sdoc = json.load(open(args.sample_probes, encoding="utf-8")) if not args.no_samples and os.path.exists(args.sample_probes) else None
+    sprobes = sdoc["probes"] if sdoc else []
+    samples_by_id = {s["id"]: s for s in sdoc["samples"]} if sdoc else {}
     if args.limit:
-        canned, val = canned[: args.limit], val[: args.limit]
+        canned, val, sprobes = canned[: args.limit], val[: args.limit], sprobes[: args.limit]
         if cue:
             cue["probes"] = cue["probes"][: args.limit]
     canned_by_id = {p["id"]: p for p in canned}
@@ -373,7 +388,8 @@ def main() -> int:
     known_species = {r["species"] for g in ("trained", "untouched") for r in records.get(g, [])}
 
     t_all = time.time()
-    canned_rows, val_rows, cue_rows, metas, cue_meta = [], [], [], [], None
+    canned_rows, val_rows, cue_rows, sample_rows, metas, cue_meta = [], [], [], [], [], None
+    sample_meta = {"file": os.path.basename(args.sample_probes), "n_samples": len(samples_by_id), "n_probes": len(sprobes), "per_model": {}} if sprobes else None
     for m in args.model:
         key, path = m["key"], paths[m["key"]]
         t0 = time.time()
@@ -403,6 +419,15 @@ def main() -> int:
                 per[r["probe"]][name] = lp
             for r, _ in odds:
                 r["candidates"] = shares(per[r["probe"]])
+        if sprobes:  # §26's samples: the chain and the forced groups (demo_scoring.judge_sample)
+            texts = run_set(model, tok, sprobes, args.device, args.batch, label=f"{key} samples")
+            tally = collections.defaultdict(collections.Counter)
+            for p in sprobes:
+                ans, status, detail = judge_sample(p["pair"], texts[p["id"]], samples_by_id[p["sample"]], p.get("k"))
+                sample_rows.append({"type": "response", "set": "samples", "model": key, "probe": p["id"], "text": texts[p["id"]],
+                                    "answer": ans, "status": status, "detail": detail})
+                tally[p["pair"]][status] += 1
+            sample_meta["per_model"][key] = {pair: {s: c[s] for s in ("HIT", "NEAR", "MISS")} for pair, c in tally.items()}
         if key == args.cue_model:
             cue_rows = run_cues(model, tok, key, cue, args.device, args.batch)
             cue_meta = cue_block(key, cue_rows, cue, args.cue_probes, dtype_name, args.device, args.batch)
@@ -415,6 +440,9 @@ def main() -> int:
         print(f"[{time.time() - t0:.0f}s] {key} ({m['label']}) <- {path}")
         print("  validation: " + ", ".join(f"{pair} {sum(v)}/{len(v)}" for pair, v in hits.items()))
         print("  canned:     " + ", ".join(f"{pair} {sum(v)}/{len(v)}" for pair, v in canned_hits.items()))
+        if sprobes:
+            print("  samples:    " + ", ".join(f"{pair} HIT {c['HIT']} NEAR {c['NEAR']} MISS {c['MISS']}"
+                                               for pair, c in sample_meta["per_model"][key].items()))
         stored = [(r, canned_by_id[r["probe"]]["reference"][key]) for r in mine["canned"]
                   if key in (canned_by_id[r["probe"]].get("reference") or {})]
         if stored:
@@ -429,11 +457,13 @@ def main() -> int:
             "validation": {"file": os.path.basename(args.validation), "probes": len(val), "species": n_species}}
     meta["polymorphs"] = polymorph_map(args.probes)
     meta["scoring"] = "demo_scoring.py (2026-10-20); rates credit a NEAR as half a HIT"
+    if sample_meta:
+        meta["samples"] = sample_meta
     if cue_meta:
         meta["cue_set"] = cue_meta
     if args.limit:
         meta["limit"] = args.limit
-    write_jsonl(out, [meta, *canned_rows, *cue_rows])
+    write_jsonl(out, [meta, *canned_rows, *sample_rows, *cue_rows])
     write_jsonl(val_out, [meta, *val_rows])
     print(f"[{time.time() - t_all:.0f}s] wrote {out} ({len(canned_rows)} responses, {len(cue_rows)} cue rows) "
           f"and {val_out} ({len(val_rows)})")

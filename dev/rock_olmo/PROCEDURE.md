@@ -6419,6 +6419,25 @@ Not in this run: the structural D1 / D2 (declined), composition (`<percent>`; §
 
 The page's lineup, story and rates are as the morning's move left them, with name → formula at 57 / 60 (95 %). Not touched, for the fields conversation: the tabs still show only single-record prompts.
 
+### 26b. Demo: the sample tabs and the laser-free name → bands (operator, 2026-10-27: "the current state of multi-mineral handling and sorting"; "name → bands carries the laser_nm field … I would like to see how it does without that info present")
+
+**name → bands without the laser.** On the T-60, p26b with the record's `laser_nm` (the demo's form until now): 60 / 60 by the published judge, 57 strict. The attribute dropped, a bare `<raman>`: 57 / 60 and 52 strict, two canned answers drifting into the sample schema (`<band>…`). The stripped records' `<raman resolution_cm1="1">` in its place: 60 / 60 and 57 strict, every canned answer identical to the laser form. The demo asks that way now (`build_probes.LASER_IN_NAME_TO_BANDS = False`; the research T-60 file keeps the laser); the tab says so. Q8_0 against bf16 on the rebuilt T-60: 180 / 180 verdicts, 179 / 180 texts.
+
+**The sample tabs.** `build_sample_probes.py` writes `sample_probes.json` with the corpus's own builders (`corpus_xml2.head` / `phase_line`, `probe_xml2.prompt_for`, `probe_sort.mixture` / the forced prompt): 33 samples, 84 probes. Singles (the canonical six bands, four species), measured-like readings with an impurity (three), bands + LIBS (two), LIBS-only (three), fourteen two-mineral mixtures (seven pairs of canned species at 75 / 25 and 50 / 50, two of the even ones also with LIBS), and five real two-phase samples from corpus papers (the §26 held-out set, their bands assigned by the paper). Each sample gets the chain probe (the observed blocks → every phase, the model closes the sample) and a forced-group probe per phase (the gold phases before it given, then `<phase>`). The page shows the observed bands coloured by the phase that owns them, the model's phase lines with each claimed band marked right or wrong, and for the sort step precision, recall and whether it claimed every band. `demo_scoring.judge_sample` and `probe_lib.js` agree on every stored row; the JS rebuilds all 84 prompts byte for byte. The accounting: a chain HIT names every phase and nothing else (order free), a NEAR names the strongest phase first; a group HIT claims exactly the phase's bands, a NEAR is at least half right by precision and recall.
+
+| p26b on the 33 samples | HIT | NEAR | MISS |
+|---|---|---|---|
+| sample → phases (33) | 7 | 9 | 17 |
+| sort the bands, forced (51 groups) | 10 | 34 | 7 |
+
+What the cards show, which is §26b's result in miniature:
+- **Every exact single is right,** chain and group alike (the group claims exactly the six bands), with or without the LIBS block; LIBS alone names Calcite, and Pyrite → Mackinawite, Anatase → Rutile.
+- **An impurity band breaks the single:** the three measured-like readings name wrong species (Quartz, Thorianite + Chrysoberyl, Chrysotile) and the forced group keeps the impurity (precision 0.67–0.80, recall 1.0 twice).
+- **Every mixture gets one phase.** At 75 / 25 the major is named in five of seven; at 50 / 50 a species that fits the merged spectrum is invented in five of seven (Spurrite, Aluminite, Calcioancylite-(Ce), Nelenite, Tennantite-(Ni)). The first forced group claims every band in 12 of 14 (precision 0.25–0.88); the second group, given the major's line, is the one place the sort works: precision 0.6–1.0, recall 0.75–1.0 in 11 of 14.
+- **The paper samples:** the major phase named in two of five (Calcite, Hematite); the second phase's forced group exact in four of five.
+
+The page carries them as the "Samples (stage 3)" group; precompute.py runs every model on them and writes the rows whole (`set: samples`, with the parsed detail).
+
 ### 26b. Throughput review before p26b (operator, 2026-10-26: "we might be close to max training throughput, but a detailed look in addition to a community search over the setup would be worth the time")
 
 **Where p26's wall clock went** (both arms' `run.json` histories). Training 66 %, at a steady 6.9 s per 32,768-token step (17.1 M tok/h; min 6.8, max 7.1 across eight hours). The eval round every 40 steps 32 %: 129 s a round (paper_markdown 60 s, xml_fim 35, fim 17, replay 10, reference 5, xml_plain 2; 926 blocks = 3.8 M tokens, forward only, both ranks, batch 1), 71 rounds in the budget arm = 2.5 h of its 8.0. Checkpoints and startup 2 %. End to end 11.3 M tok/h. The cards were not the limit: gpu_watch over the whole run has GPU0 at 1,954 MHz / 347 W and GPU1 at 1,897 MHz / 343 W (70 °C, fan 98 %, thermal-slowdown flags on 0.6 % of samples); the pair runs at GPU1's clock, 3 % under GPU0's.

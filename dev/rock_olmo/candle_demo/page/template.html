@@ -118,6 +118,15 @@ details .record { white-space: pre-wrap; word-break: break-all; }
 .band { display: inline-block; padding: 0 5px; margin: 1px 3px 1px 0; border-radius: 4px; }
 .band.ok { background: var(--hit-soft); color: var(--hit); }
 .band.off { background: var(--miss-soft); color: var(--miss); }
+.band.own0 { background: var(--accent-soft); color: var(--accent); }
+.band.own1 { background: var(--blank-soft); color: var(--blank); }
+.band.own2 { background: var(--near-soft); color: var(--near); }
+.band.both { background: linear-gradient(90deg, var(--accent-soft), var(--blank-soft)); color: var(--ink); }
+.band.imp { background: var(--code); color: var(--muted); border: 1px dashed var(--line); }
+.observed { margin: 6px 0 2px; }
+.legend-phases { margin: 2px 0 8px; font-size: 13px; color: var(--muted); }
+.phase-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 2px 0; }
+.answer.phases { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 details summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 details pre { margin: 8px 0 0; }
 
@@ -267,7 +276,10 @@ const TABS = [
   { id: "formula>name", label: "Formula → name", lede: "Only the chemical formula. Polymorphs share a formula, so this cue alone cannot always decide: naming the polymorph twin counts as near, and the odds under the answer show how the model weighs the twins." },
   { group: "Mineral → spectrum" },
   { id: "name>formula", label: "Name → formula", lede: "The mineral name. The model writes its formula. A hit is the formula in the blank; the formula stated elsewhere, in parentheses or spelled out (titanium dioxide) counts as near." },
-  { id: "name>bands", label: "Name → Raman bands", lede: "Name, formula and crystal system. The model writes the four strongest Raman bands, strongest first. A hit is all four within ±10 cm⁻¹; some of them counts as near." },
+  { id: "name>bands", label: "Name → Raman bands", lede: "Name, formula and crystal system; no laser (the record's laser line was dropped on 2026-10-27, the resolution header stands in its place). The model writes the four strongest Raman bands, strongest first. A hit is all four within ±10 cm⁻¹; some of them counts as near." },
+  { group: "Samples (stage 3)", needs: "samples" },
+  { id: "sample>phases", label: "Sample → phases", needs: "samples", lede: "Stage 3's task. A sample's observed Raman bands, position-sorted (with intensities when the instrument gives them), and its LIBS lines; the model writes the phases, strongest first, each as the bands and elements it claims and then its name, and closes the sample. A hit names every phase and nothing else; naming the strongest phase first counts as near. Today the model writes one phase: it names the major phase and claims every band." },
+  { id: "sample>group", label: "Sort the bands", needs: "samples", lede: "The sort step alone. The sample, the phases before this one as the record has them, then an open phase: the model writes which observed bands (and elements) belong to it. A hit claims exactly the phase's bands; half right by precision and recall counts as near. A band no phase explains should be left out." },
   { group: "Stories" },
   { id: "polymorphs", label: "Polymorphs", lede: "Calcite and aragonite are both CaCO₃; anatase and rutile are both TiO₂. The formula cannot tell them apart, and the odds under each answer show how the model weighs the twins. The spectrum can." },
   { id: "try", label: "Try your own", lede: "Type four band positions or a mineral name. The prompt is built in the same format as the probes." },
@@ -374,7 +386,7 @@ const liveKeys = () => (server ? models.filter((m) => server.keys.has(m.key)).ma
 const canRun = () => liveKeys().length > 0;
 
 // The Python verdict when the file has one, else the JS scorer.
-const verdict = (p, r) => (VERDICTS.includes(r.status) ? r.status : L.score(p.target, r.text, p.gold || gold[p.species], p.pair));
+const verdict = (p, r) => (VERDICTS.includes(r.status) ? r.status : L.score(p.target, r.text, p.gold || gold[p.species], p.pair, p.k));
 
 function setData(d) {
   data = d;
@@ -383,7 +395,7 @@ function setData(d) {
   chooseModels();
   for (const id of Object.keys(results)) if (!id.startsWith("custom:")) delete results[id];
   if (data) {
-    for (const p of [...doc.probes, ...cueSpecies.flatMap((c) => [c.b, c.l])]) {
+    for (const p of [...doc.probes, ...sampleProbes(), ...cueSpecies.flatMap((c) => [c.b, c.l])]) {
       for (const [m, r] of Object.entries(data.responses[p.id] || {})) {
         (results[p.id] ||= {})[m] = { text: r.text, status: verdict(p, r), source: "precomputed" };
       }
@@ -485,7 +497,8 @@ async function init() {
   } catch (e) {
     console.warn("training story:", e.message);
   }
-  if (tab === "training" && !story) tab = "bands>name";
+  loadSamples(doc.samples);
+  if ((tab === "training" && !story) || (tab.startsWith("sample>") && !samples)) tab = "bands>name";
   for (const s of doc.species) gold[s.name] = s;
   cueSpecies = (doc.cues || []).map(([name, bands, peaks, temperature_k]) => {
     const g = { name, bands, peaks, temperature_k };
@@ -521,7 +534,7 @@ async function runProbe(p, keys = liveKeys()) {
     render();
     try {
       const g = await generate(m, p.prompt, p.max_new, p.stop);
-      (results[p.id] ||= {})[m] = { text: g.text, status: L.score(p.target, g.text, p.gold || gold[p.species], p.pair), ms: g.ms_total, source: "live" };
+      (results[p.id] ||= {})[m] = { text: g.text, status: L.score(p.target, g.text, p.gold || gold[p.species], p.pair, p.k), ms: g.ms_total, source: "live" };
     } catch (e) {
       (results[p.id] ||= {})[m] = { text: "error: " + e.message, status: "MISS", source: "error" };
     }
@@ -544,6 +557,7 @@ $("#run-all").onclick = runVisible;
 
 function visibleProbes() {
   if (tab === "polymorphs") return doc.probes.filter((p) => POLYMORPHS.includes(p.species) && (p.pair === "formula>name" || p.pair === "bands>name"));
+  if (tab.startsWith("sample>")) return sampleProbes().filter((p) => p.pair === tab);
   return doc.probes.filter((p) => p.pair === tab);
 }
 
@@ -596,7 +610,7 @@ function renderFoot() {
 
 function renderTabs() {
   const nav = $("#tabs");
-  nav.replaceChildren(...TABS.filter((t) => !t.needs || (t.needs === "story" && story)).map((t) => t.group
+  nav.replaceChildren(...TABS.filter((t) => !t.needs || (t.needs === "story" && story) || (t.needs === "samples" && samples)).map((t) => t.group
     ? h("span", { class: "group" }, t.group)
     : h("button", { class: "tab", role: "tab", type: "button", "aria-selected": String(t.id === tab), "data-id": t.id }, t.label)));
   nav.querySelectorAll(".tab").forEach((b) => (b.onclick = () => {
@@ -725,6 +739,7 @@ function render() {
   if (cm) return renderCues(view);
   if (tab === "try") return renderTry(view);
   if (tab === "training") return renderTraining(view);
+  if (tab.startsWith("sample>")) return renderSamples(view);
   if (tab === "polymorphs") {
     view.replaceChildren(h("div", { class: "grid wide" }, ...POLYMORPHS.map((sp) => {
       const f = doc.probes.find((p) => p.species === sp && p.pair === "formula>name");
@@ -738,6 +753,92 @@ function render() {
     return;
   }
   view.replaceChildren(h("div", { class: "grid" }, ...visibleProbes().map((p) => probeCard(p, {}))));
+}
+
+// ── §26's samples: the chain and the forced groups ───────────────────
+let samples = null;      // sample_probes.json inlined by build_page.py ({samples, probes}); without it the tabs are hidden
+const sampleProbes = () => (samples ? samples.probes : []);
+function loadSamples(d) {
+  samples = d && Array.isArray(d.samples) && Array.isArray(d.probes) ? d : null;
+  if (!samples) return;
+  const byId = Object.fromEntries(samples.samples.map((s) => [s.id, s]));
+  for (const p of samples.probes) { p.gold = byId[p.sample]; p.target = "sample"; }
+}
+const ownerClass = (owners) => (owners.length === 0 ? "imp" : owners.length > 1 ? "both" : `own${owners[0]}`);
+const bandChip = (b, cls, title) => h("span", { class: "band " + cls, title }, String(b));
+// The observed bands, each coloured by the phase that owns it (the gold); the LIBS block as a count.
+function observedNode(s) {
+  const el = h("div", { class: "cue observed" }, "Observed  ");
+  if (!s.observed.length) return h("div", { class: "cue observed" }, "Observed  ", h("span", { class: "unit" }, `LIBS only: ${s.libs.n} peaks at ${s.libs.temperature_k} K`));
+  for (const [b, rel, owners] of s.observed) {
+    const who = owners.length === 0 ? "no phase (an impurity)" : owners.map((i) => s.phases[i].species).join(" and ");
+    el.append(bandChip(b, ownerClass(owners), `${b} cm⁻¹${s.show_rel ? `, intensity ${Math.round(rel * 100)}` : ""}: ${who}`));
+  }
+  if (s.libs) el.append(h("span", { class: "unit" }, ` + LIBS, ${s.libs.n} peaks at ${s.libs.temperature_k} K`));
+  return el;
+}
+function phasesLegend(s) {
+  const kids = s.phases.flatMap((p, i) => [h("span", { class: "band own" + i }, p.species + (s.shares ? ` ${Math.round(100 * s.shares[i])} %` : "")), " "]);
+  if (s.observed.some(([, , o]) => o.length > 1)) kids.push(h("span", { class: "band both" }, "both phases"), " ");
+  if (s.observed.some(([, , o]) => o.length === 0)) kids.push(h("span", { class: "band imp" }, "no phase"), " ");
+  return h("p", { class: "legend-phases" }, "Phases, strongest first  ", ...kids);
+}
+// The chain answer: every phase the model wrote, its name coloured by the gold phase it matches, its bands by ownership.
+function chainAnswerNode(p, r) {
+  const s = p.gold, res = L.scoreSample("sample>phases", r.text, s, null);
+  const el = h("div", { class: "answer phases" });
+  if (!res.phases.length) { el.append(h("span", { class: "raw" }, JSON.stringify(r.text.slice(0, 80)))); return el; }
+  res.phases.forEach((ph) => {
+    const gi = s.phases.findIndex((g) => L.nameHit(ph.species, g.species));
+    const row = h("div", { class: "phase-row" }, h("span", { class: "band " + (gi >= 0 ? "own" + gi : "off"), title: gi >= 0 ? "a phase of the sample" : "not a phase of the sample" }, ph.species || "(no name)"));
+    for (const b of ph.bands) {
+      const ok = gi >= 0 && s.phases[gi].bands.includes(b);
+      row.append(bandChip(b, ok ? "ok" : "off", ok ? `${b}: ${s.phases[gi].species}'s band` : `${b}: not this phase's band`));
+    }
+    el.append(row);
+  });
+  return el;
+}
+// The forced group answer: the bands it claimed for phase k, coloured by whether phase k owns them.
+function groupAnswerNode(p, r) {
+  const s = p.gold, g = s.phases[p.k], res = L.scoreSample("sample>group", r.text, s, p.k);
+  const row = h("div", { class: "phase-row" });
+  for (const b of res.claimed) row.append(bandChip(b, g.bands.includes(b) ? "ok" : "off", g.bands.includes(b) ? `${b}: ${g.species}'s band` : `${b}: not ${g.species}'s band`));
+  if (!res.claimed.length) row.append(h("span", { class: "raw" }, JSON.stringify(r.text.slice(0, 60))));
+  const facts = `precision ${Math.round(res.precision * 100)} % · recall ${Math.round(res.recall * 100)} %` +
+    (res.everyBand ? " · claims every band" : "") + (res.named ? ` · names ${res.named}` : "");
+  return h("div", { class: "answer phases" }, row, h("span", { class: "odds" }, facts));
+}
+function sampleRows(p) {
+  const res = results[p.id] || {};
+  return h("div", { class: "rows" }, ...models.map(({ key, label }) => {
+    const r = res[key];
+    const node = !r ? h("span", { class: "answer pending" }, liveKeys().includes(key) ? "not run" : "no response")
+      : r.pending ? h("span", { class: "answer pending" }, "thinking…")
+      : p.pair === "sample>phases" ? chainAnswerNode(p, r) : groupAnswerNode(p, r);
+    return h("div", { class: "row" }, h("span", { class: "who" + (key === featured ? " featured" : "") }, label), node,
+      r && !r.pending && r.status ? h("span", { class: "chip " + r.status, title: r.ms ? `${(r.ms / 1000).toFixed(1)} s` : r.source || "" }, r.status) : h("span", { class: "meta" }, ""));
+  }));
+}
+function sampleCard(s, probes) {
+  const card = h("article", { class: "card" },
+    h("div", { class: "card-head" }, h("h3", {}, s.title), h("span", { class: "key mono" }, s.kind.replace(/_/g, " "))),
+    observedNode(s), phasesLegend(s), ...(s.source ? [h("p", { class: "ex-src" }, s.source)] : []));
+  for (const p of probes) {
+    if (p.pair === "sample>group") card.append(h("span", { class: "plabel" }, `Phase ${p.k + 1}: ${s.phases[p.k].species} (${s.phases[p.k].bands.length} bands)`));
+    card.append(sampleRows(p));
+  }
+  if (s.note) card.append(h("p", { class: "ex-note" }, s.note));
+  const actions = h("div", { class: "inputs" });
+  if (canRun()) { const b = h("button", { type: "button" }, "Run"); b.onclick = () => runMany(probes); actions.append(b); }
+  actions.append(h("details", {}, h("summary", {}, probes.length > 1 ? "Exact prompts" : "Exact prompt"), ...probes.map((p) => h("pre", { class: "record" }, p.prompt))));
+  card.append(actions);
+  return card;
+}
+function renderSamples(view) {
+  const bySample = new Map();
+  for (const p of visibleProbes()) { if (!bySample.has(p.sample)) bySample.set(p.sample, []); bySample.get(p.sample).push(p); }
+  view.replaceChildren(h("div", { class: "grid wide" }, ...samples.samples.filter((s) => bySample.has(s.id)).map((s) => sampleCard(s, bySample.get(s.id)))));
 }
 
 // ── bands alone vs bands + LIBS lines ────────────────────────────────

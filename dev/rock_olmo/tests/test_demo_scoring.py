@@ -68,6 +68,42 @@ def test_candidates_are_the_species_and_its_polymorphs():
     assert D.candidates("Diopside") == ["Diopside"]
 
 
+SAMPLE = {"observed": [[155, 0.2, [0]], [282, 0.4, [0]], [465, 1.0, [1]], [1086, 0.9, [0]], [1191, 0.1, []]],
+          "phases": [{"species": "Calcite", "bands": [155, 282, 1086]}, {"species": "Quartz", "bands": [465]}]}
+CHAIN = ('<phase><raman><band>1 5 5</band><band>2 8 2</band><band>1 0 8 6</band></raman><species>Calcite</species></phase>\n'
+         '<phase><raman><band>4 6 5</band></raman><species>Quartz</species></phase>\n</sample> trailing junk <phase>x</phase>')
+
+
+def test_the_chain_is_parsed_up_to_the_end_of_the_sample():
+    assert D.parse_phases(CHAIN) == [{"species": "Calcite", "bands": [155, 282, 1086]}, {"species": "Quartz", "bands": [465]}]
+    assert D.parse_group('<raman><band rel="40">2 8 2</band><band>1 0 8 6</band></raman><elements>C Ca O</elements></phase>') == ([282, 1086], "")
+    assert D.parse_group("<phase><raman><band>4 6 5</band></raman><species>Quartz</species></phase>") == ([465], "Quartz")
+
+
+@pytest.mark.parametrize(
+    "gen, want",
+    [
+        (CHAIN, "HIT"),
+        ('<phase><raman><band>4 6 5</band></raman><species>Quartz</species></phase>\n<phase><raman><band>1 0 8 6</band></raman><species>Calcite</species></phase>\n</sample>', "HIT"),
+        ('<phase><raman><band>1 0 8 6</band></raman><species>Calcite</species></phase>\n</sample>', "NEAR"),
+        ('<phase><raman><band>1 0 8 6</band></raman><species>Calcite</species></phase>\n<phase><raman><band>4 6 5</band></raman><species>Coesite</species></phase>\n</sample>', "NEAR"),
+        ('<phase><raman><band>4 6 5</band></raman><species>Quartz</species></phase>\n</sample>', "MISS"),
+        ("", "MISS"),
+    ],
+)
+def test_sample_to_phases_needs_the_whole_set_for_a_hit(gen, want):
+    assert D.judge_sample("sample>phases", gen, SAMPLE)[1] == want
+
+
+def test_sample_group_is_scored_on_the_claimed_bands():
+    ans, st, d = D.judge_sample("sample>group", "<raman><band>1 5 5</band><band>2 8 2</band><band>1 0 8 6</band></raman></phase>", SAMPLE, 0)
+    assert (ans, st, d["precision"], d["recall"], d["every_band"]) == ("155 282 1086", "HIT", 1.0, 1.0, False)
+    _, st, d = D.judge_sample("sample>group", "<raman><band>1 5 5</band><band>2 8 2</band><band>4 6 5</band><band>1 0 8 6</band><band>1 1 9 1</band></raman></phase>", SAMPLE, 0)
+    assert st == "NEAR" and d["every_band"] and d["precision"] == 0.6
+    assert D.judge_sample("sample>group", "<raman><band>4 6 5</band></raman></phase>", SAMPLE, 0)[1] == "MISS"
+    assert D.judge_sample("sample>group", "<raman><band>4 6 5</band></raman></phase>", SAMPLE, 1)[1] == "HIT"
+
+
 def test_probe_gold_takes_the_formula_the_probe_file_carries():
     """§23d's artifact: the v6 record file spells Fe3+2O3, the respelled probe files Fe2O3; the model's exact v7
     answer must HIT, and a probe without a formula of its own keeps the record's (bands, lines, name)."""

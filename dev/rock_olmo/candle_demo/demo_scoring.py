@@ -217,6 +217,61 @@ def judge(pair: str, gen: str, g: dict) -> tuple[str, str]:
     return ans, status
 
 
+# ── §26's samples (the "Sample → phases" and "Sort the bands" tabs, 2026-10-27) ──────────────────
+_PHASE = re.compile(r"<phase>(.*?)</phase>", re.S)
+_SPECIES_TAG = re.compile(r"<species>(.*?)</species>", re.S)
+_BAND_TAG = re.compile(r"<band[^>]*>([\d ]+)</band>")
+
+
+def parse_phases(gen: str) -> list[dict]:
+    """[{species, bands}] in the order written, up to the end of the sample (probe_xml2.parse_phases)."""
+    text = gen.split("</sample>", 1)[0]
+    out = []
+    for m in _PHASE.finditer(text):
+        sp = _SPECIES_TAG.search(m.group(1))
+        out.append({"species": sp.group(1).strip() if sp else "",
+                    "bands": [int(b.replace(" ", "")) for b in _BAND_TAG.findall(m.group(1))]})
+    return out
+
+
+def parse_group(gen: str) -> tuple[list[int], str]:
+    """(the bands the first written group claims, the species it names), free or forced (probe_sort.parse_group)."""
+    first = gen.split("</phase>", 1)[0].lstrip()
+    if first.startswith("<phase>"):
+        first = first[len("<phase>"):]
+    bands = [int(b.replace(" ", "")) for b in _BAND_TAG.findall(first.split("<species>", 1)[0])]
+    m = _SPECIES_TAG.search(first)
+    return bands, (m.group(1).strip() if m else "")
+
+
+def judge_sample(pair: str, gen: str, sample: dict, k: int | None = None) -> tuple[str, str, dict]:
+    """(answer, HIT / NEAR / MISS, detail) for a sample probe.
+    sample>phases: HIT when every gold phase is named and nothing else is (order free); NEAR when the strongest
+    phase is named first but the set is wrong; MISS otherwise.
+    sample>group (phase k, forced): HIT when the claimed bands are exactly phase k's; NEAR when precision and
+    recall are both at least a half; MISS otherwise. page/probe_lib.js mirrors both."""
+    if pair == "sample>phases":
+        phases = parse_phases(gen)
+        pred = [p["species"] for p in phases]
+        gold = [p["species"] for p in sample["phases"]]
+        found = [any(names(a, g) for a in pred) for g in gold]
+        extra = [a for a in pred if not any(names(a, g) for g in gold)]
+        first_ok = bool(pred) and names(pred[0], gold[0])
+        status = "HIT" if all(found) and not extra else ("NEAR" if first_ok else "MISS")
+        return " + ".join(pred), status, {"phases": phases, "found": found, "first_ok": first_ok, "n_extra": len(extra)}
+    if pair == "sample>group":
+        claimed, named = parse_group(gen)
+        gold = set(sample["phases"][k]["bands"])
+        c = set(claimed)
+        precision = len(c & gold) / len(c) if c else 0.0
+        recall = len(c & gold) / len(gold) if gold else 0.0
+        status = "HIT" if c == gold and gold else ("NEAR" if precision >= 0.5 and recall >= 0.5 else "MISS")
+        observed = {b for b, *_ in sample["observed"]}
+        return " ".join(str(b) for b in claimed), status, {"claimed": claimed, "named": named, "precision": round(precision, 3),
+                                                            "recall": round(recall, 3), "every_band": bool(observed) and observed <= c}
+    raise ValueError(pair)
+
+
 def probe_gold(p: dict, species: dict[str, dict], record: dict) -> dict:
     """The record's gold (name, bands, lines) with the FORMULA THE PROBE FILE CARRIES: its species entry (the canned
     file) or the probe's own gold (a validation name -> formula probe). precompute.py once judged name -> formula

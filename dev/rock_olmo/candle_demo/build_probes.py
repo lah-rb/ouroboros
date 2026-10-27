@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 
@@ -63,6 +64,9 @@ PAIRS = {
     "name>bands": ("forward", "Name → strongest Raman bands", "bands", 48, ["</raman>", "\n"]),
 }
 BLANK_MARK = "▢"
+#: name -> bands shows the laser (the record's laser_nm) only when True; the demo asks without it (2026-10-27). The
+#: research T-60 file (bench/notation) was built with it and keeps it.
+LASER_IN_NAME_TO_BANDS = False
 
 
 def exact_peaks(full: cx.XmlRecord) -> list[tuple[float, float]]:
@@ -93,6 +97,11 @@ def record_text(pair: str, g: dict, full: cx.XmlRecord) -> tuple[str, str]:
         text = cx.stripped_record(rec, {"name"}, "formula")
     elif pair == "name>bands":  # probe_xml_fill: raman blank, raman_only, held-out attribute order
         pre, _, suf = cx.blank(cx.render_record(full, cx.PROBE_PERM, "raman_only"), "raman")
+        if not LASER_IN_NAME_TO_BANDS:
+            # The laser is a stretch for a natural query (operator, 2026-10-27). The resolution header the stripped
+            # records carry says nothing about the instrument; p26b scores the same with it as with the laser (T-60
+            # 60 / 60 published, 57 strict), while a bare <raman> loses three and drifts to the sample schema twice.
+            pre = re.sub(r' laser_nm="[^"]*"', ' resolution_cm1="1"', pre)
         return pre, suf
     else:
         raise ValueError(pair)

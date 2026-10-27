@@ -54,6 +54,9 @@ WANT_FONTS = {"IBM Plex Sans": (400, 500, 600), "IBM Plex Mono": (400, 500)}
 PROBE_FIELDS = ("id", "species", "pair", "target", "record", "prompt", "max_new", "stop")
 SPECIES_FIELDS = ("name", "formula", "bands", "lines", "peaks", "temperature_k")  # peaks: the measured LIBS block (2026-10-27)
 CUE_PAIRS = ("bands>name", "bands+lines>name")
+#: what the page reads from sample_probes.json (build_sample_probes.py)
+SAMPLE_FIELDS = ("id", "kind", "title", "head", "observed", "show_rel", "grid", "phases", "libs", "shares", "source", "note")
+SAMPLE_PROBE_FIELDS = ("id", "sample", "pair", "k", "prompt", "max_new", "stop")
 #: the only requests the page may make, and only when served over http(s)
 ALLOWED_FETCH = re.compile(r"""^\s*(["'`])(api/[A-Za-z0-9_/-]+|responses\.jsonl)\1""")
 
@@ -140,7 +143,7 @@ def script_safe(text: str) -> str:
     return text.replace("<!--", "<\\u0021--").replace("</", "<\\/")
 
 
-def page_probes(path: Path, cue_path: Path) -> dict:
+def page_probes(path: Path, cue_path: Path, sample_path: Path | None = None) -> dict:
     """The canned probes, plus the cue species as compact [name, bands, peaks, temperature_k] rows."""
     doc = json.loads(path.read_text(encoding="utf-8"))
     out = {
@@ -150,6 +153,10 @@ def page_probes(path: Path, cue_path: Path) -> dict:
     if cue_path.exists():
         cues = json.loads(cue_path.read_text(encoding="utf-8"))
         out["cues"] = [[s["name"], s["bands"], s["peaks"], s["temperature_k"]] for s in cues["species"]]
+    if sample_path is not None and sample_path.exists():  # §26's samples: the page rebuilds the prompts from head + the phase lines
+        sdoc = json.loads(sample_path.read_text(encoding="utf-8"))
+        out["samples"] = {"samples": [{k: s[k] for k in SAMPLE_FIELDS if k in s} for s in sdoc["samples"]],
+                          "probes": [{k: p[k] for k in SAMPLE_PROBE_FIELDS} for p in sdoc["probes"]]}
     return out
 
 
@@ -161,7 +168,7 @@ def cue_ids(probes: dict) -> dict[str, tuple[str, str]]:
 def page_responses(path: Path, probes: dict) -> tuple[str, str]:
     """(the JSONL to inline, a one-line summary); only canned-probe responses are kept."""
     ids = [p["id"] for p in probes["probes"]]
-    known = set(ids)
+    known = set(ids) | {p["id"] for p in (probes.get("samples") or {}).get("probes", [])}  # the sample rows stay whole (the page parses them)
     cues = cue_ids(probes)
     cue_rows: dict[str, dict[str, dict]] = collections.defaultdict(lambda: collections.defaultdict(dict))
     meta, rows, skipped = None, [], 0
@@ -295,6 +302,7 @@ def main() -> int:
     ap.add_argument("--responses", type=Path, default=HERE / "responses.jsonl", help="precomputed responses to inline")
     ap.add_argument("--probes", type=Path, default=HERE / "probes.json", help="canned probe source")
     ap.add_argument("--cue-probes", type=Path, default=HERE / "cue_probes.json", help="cue-comparison species (optional)")
+    ap.add_argument("--sample-probes", type=Path, default=HERE / "sample_probes.json", help="§26's sample probes (optional)")
     ap.add_argument("--story", type=Path, default=HERE / "training_story.json", help="the training story (optional)")
     ap.add_argument("--out", type=Path, default=HERE / "static" / "index.html", help="the page the server serves")
     ap.add_argument("--share", default=str(HERE / "spectra-demo.html"), help="the copy to share ('' to skip)")
@@ -307,7 +315,7 @@ def main() -> int:
     if re.search(r"</script|<!--", lib, re.I):
         raise SystemExit("probe_lib.js contains </script or <!--, which would break inlining")
 
-    probes = page_probes(args.probes, args.cue_probes)
+    probes = page_probes(args.probes, args.cue_probes, args.sample_probes)
     if args.responses.exists():
         responses, summary = page_responses(args.responses, probes)
     else:
