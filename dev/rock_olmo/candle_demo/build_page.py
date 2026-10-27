@@ -57,8 +57,9 @@ CUE_PAIRS = ("bands>name", "bands+lines>name")
 #: what the page reads from sample_probes.json (build_sample_probes.py)
 SAMPLE_FIELDS = ("id", "kind", "title", "head", "observed", "show_rel", "grid", "phases", "libs", "shares", "source", "note")
 SAMPLE_PROBE_FIELDS = ("id", "sample", "pair", "k", "prompt", "max_new", "stop")
-#: the only requests the page may make, and only when served over http(s)
-ALLOWED_FETCH = re.compile(r"""^\s*(["'`])(api/[A-Za-z0-9_/-]+|responses\.jsonl)\1""")
+#: the only requests the page may make, and only when served over http(s): the model server's api/, responses.jsonl
+#: beside the page, and a model file under models/ for the in-browser engine
+ALLOWED_FETCH = re.compile(r"""^\s*(?:(["'`])(api/[A-Za-z0-9_/-]+|responses\.jsonl)\1|`models/\$\{[A-Za-z_][A-Za-z0-9_]*\}`)""")
 
 
 def warn(msg: str) -> None:
@@ -306,6 +307,9 @@ def main() -> int:
     ap.add_argument("--story", type=Path, default=HERE / "training_story.json", help="the training story (optional)")
     ap.add_argument("--out", type=Path, default=HERE / "static" / "index.html", help="the page the server serves")
     ap.add_argument("--share", default=str(HERE / "spectra-demo.html"), help="the copy to share ('' to skip)")
+    ap.add_argument("--wasm", type=Path, default=PAGE / "spectra.wasm", help="the in-browser engine (wasm/build.sh), inlined as base64")
+    ap.add_argument("--wasm-engine", type=Path, default=PAGE / "wasm_engine.js", help="its JavaScript side")
+    ap.add_argument("--no-wasm", action="store_true", help="build without the in-browser engine, quietly")
     ap.add_argument("--no-fonts", action="store_true", help="system font stacks only")
     ap.add_argument("--refresh-fonts", action="store_true", help="download the fonts again")
     args = ap.parse_args()
@@ -325,8 +329,21 @@ def main() -> int:
     story, story_summary = page_story(args.story)
     faces = [] if args.no_fonts else load_fonts(args.refresh_fonts)
 
+    engine_js, wasm_b64, wasm_note = "", "", "none (no page/spectra.wasm: build it with wasm/build.sh)"
+    if args.wasm.exists() and args.wasm_engine.exists():
+        engine_js = args.wasm_engine.read_text(encoding="utf-8")
+        if re.search(r"</script|<!--", engine_js, re.I):
+            raise SystemExit("wasm_engine.js contains </script or <!--, which would break inlining")
+        wasm_bytes = args.wasm.read_bytes()
+        wasm_b64 = base64.b64encode(wasm_bytes).decode("ascii")
+        wasm_note = f"{args.wasm.name} ({len(wasm_bytes) / 1e6:.1f} MB, {len(wasm_b64) / 1e6:.1f} MB as base64) + {args.wasm_engine.name}"
+    elif not args.no_wasm:
+        warn(f"{args.wasm} or {args.wasm_engine} is missing: the page will have no in-browser engine")
+
     html = fill(template, "<!--@@FONTS@@-->", font_face_css(faces))
     html = fill(html, "/*@@PROBE_LIB@@*/", lib.strip())
+    html = fill(html, "/*@@WASM_ENGINE@@*/", engine_js.strip())
+    html = fill(html, "@@WASM@@", wasm_b64)
     html = fill(html, "@@PROBES@@", script_safe(json.dumps(probes, ensure_ascii=False, separators=(",", ":"))))
     html = fill(html, "@@RESPONSES@@", script_safe(responses))
     html = fill(html, "@@STORY@@", script_safe(story))
@@ -350,6 +367,7 @@ def main() -> int:
     print(f"probes: {n_probes} canned ({args.probes.name})" + (f", {len(probes['cues'])} cue species ({args.cue_probes.name})" if "cues" in probes else ""))
     print(f"responses: {summary} [{args.responses.name}]; {n_lines} JSONL lines inlined")
     print(f"training story: {story_summary}")
+    print(f"in-browser engine: {wasm_note}")
     print(f"fonts: {fonts}")
     print("network check: passed (no remote src/href/url(), no fetch beyond api/... and responses.jsonl)")
     for t in targets:

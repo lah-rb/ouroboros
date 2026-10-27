@@ -2,3 +2,6 @@ target/
 target-cuda/
 responses.debug*.jsonl
 *.jsonl.tmp
+wasm/target/
+static/models/
+wasm/vendor/

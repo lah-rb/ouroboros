@@ -6438,6 +6438,31 @@ What the cards show, which is §26b's result in miniature:
 
 The page carries them as the "Samples (stage 3)" group; precompute.py runs every model on them and writes the rows whole (`set: samples`, with the parsed detail).
 
+### 26b. Demo: the Live demo runs in the browser (operator, 2026-10-27: "the candle backend packaged into wasm and loaded when the page is visited"; "canned examples ready to run live only")
+
+**The engine.** `candle_demo/wasm/` builds the same model the server runs (`src/qolmo2.rs`, now over `src/qnn.rs`: a map-based quantized var builder, linear, RMS norm and embedding shared by both binaries) for wasm32 with SIMD128, behind a plain C ABI (four imports, seven exports; no wasm-bindgen, so no tooling beyond the target): `page/wasm_engine.js` runs it in a Web Worker made from its own source, or on the page's thread where a worker cannot be made. 4.6 MB, inlined into the page as base64 by build_page.py (the page is 7.2 MB now; without the file it builds as before). Two things stood in the way: candle-core 0.11.0 gates its f16 / bf16 vector adds on simd128 but uses avx / neon-only types (build.sh vendors the crate and narrows four gates; nothing this model runs is f16), and getrandom's JS backend drags wasm-bindgen glue in (a custom xorshift backend seeds the hash maps instead; nothing samples).
+
+**Memory.** The `.gguf` stays in the page's buffer and the module reads it on demand (`read_chunk`), tensor by tensor, so nothing is copied twice; the Q8_0 embedding table stays quantized and rows are dequantized as they are looked up (candle-transformers would have made an 820 MB f32 copy). The engine holds 1.97 GB for p26b at Q8_0 and parses the file in 0.7 s. The server took the same `qnn` path: its CPU and CUDA outputs are byte-identical to each other and to the bf16 references on the 50 canned probes and the 180 T-60 (the CUDA build dequantizes the table once, as before).
+
+**Loading.** A page served over http(s) fetches `models/<file>` for the featured model when the file is there (`spectra-demo serve` now streams files one folder deep under static/; `static/models/` holds a link to `~/models/spectra-demo/olmo2-1b-p26b-q8_0.gguf`, ignored by git; any static server does as well), with a progress bar; any page, served or opened from disk, takes a chosen `.gguf` file (the key read from its name). The model server still answers for the models it holds; the browser's model takes precedence for its key.
+
+**The Live demo tab** replaces "Try your own": eight canned examples copied from the probe files so nothing precomputed shows on them (Calcite bands → name, Pyrite bands + lines → name, Calcite formula → name, Hematite name → formula, Quartz name → bands, the Gypsum single chain, the Calcite + Quartz 75 / 25 chain, the Hematite + Quartz 50 / 50 forced second group), each answered from scratch on Run with the text streaming token by token, then the bands / name inputs as before.
+
+**Verified in headless Chromium** (CDP, the page served by a plain static server, the model fetched from `models/`): all eight examples give byte for byte the bf16 text. Single-threaded wasm, one 3090-class desktop core:
+
+| example | time |
+|---|---|
+| Calcite bands → name | 7.2 s |
+| Pyrite bands + lines → name (the measured LIBS block, a long prompt) | 22.3 s |
+| Calcite formula → name | 2.3 s |
+| Hematite name → formula | 2.4 s |
+| Quartz name → bands | 7.1 s |
+| Gypsum single, the chain | 20.1 s |
+| Calcite + Quartz 75 / 25, the chain | 29.6 s |
+| Hematite + Quartz 50 / 50, the forced second group | 28.4 s |
+
+The prompt dominates (prefill is one forward over every token); the answer streams at a few tokens a second. Next, if wanted: wasm threads (atomics + a cross-origin-isolated page) would split the prefill across cores; a Q6_K file (1.2 GB) for smaller devices.
+
 ### 26b. Throughput review before p26b (operator, 2026-10-26: "we might be close to max training throughput, but a detailed look in addition to a community search over the setup would be worth the time")
 
 **Where p26's wall clock went** (both arms' `run.json` histories). Training 66 %, at a steady 6.9 s per 32,768-token step (17.1 M tok/h; min 6.8, max 7.1 across eight hours). The eval round every 40 steps 32 %: 129 s a round (paper_markdown 60 s, xml_fim 35, fim 17, replay 10, reference 5, xml_plain 2; 926 blocks = 3.8 M tokens, forward only, both ranks, batch 1), 71 rounds in the budget arm = 2.5 h of its 8.0. Checkpoints and startup 2 %. End to end 11.3 M tok/h. The cards were not the limit: gpu_watch over the whole run has GPU0 at 1,954 MHz / 347 W and GPU1 at 1,897 MHz / 343 W (70 °C, fan 98 %, thermal-slowdown flags on 0.6 % of samples); the pair runs at GPU1's clock, 3 % under GPU0's.

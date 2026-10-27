@@ -17,11 +17,16 @@ Open **`spectra-demo.html`** in Chrome, Edge or Firefox, on Windows, macOS or Li
 - **How it was trained** shows the corpus (the scraper's paper funnel, the stage-1 sources) and the four training stages with real training examples. It appears when the page was built with `training_story.json`.
 - **Polymorphs** and **Formula → name** show, under each answer for a species that shares its formula with others, the model's own odds among those twins (precomputed; a live run shows only its greedy answer).
 - **Sample → phases** and **Sort the bands** (the "Samples (stage 3)" group, from `sample_probes.json`) show §26's task as a grid: one column per observed band in position order (the jumble the model saw, with intensities), then a strip per gold phase marking the bands it owns and a strip per model answer marking what it claimed (green where the band belongs, red where it does not, hollow where it was missed): the whole chain of phases, or one phase's group when the phases before it are given. Singles, readings with an impurity, LIBS-only samples, two-mineral mixtures at 75 / 25 and 50 / 50, and real two-phase samples from corpus papers.
-- **Try your own** needs live mode. Opened from disk, the page says so.
+- **Live demo** runs the model in the browser itself: the candle backend compiled to WebAssembly travels inside the page, and a quantized `.gguf` is loaded into it (fetched from `models/` beside a served page, or chosen as a file). Its examples are not precomputed: press Run and the answer is written token by token. See **Live mode** below.
 
 ## Live mode (optional)
 
-Live mode runs the models on the spot through the candle server. You need this folder (without `target*/`) and one quantized `.gguf` per model:
+Live mode runs a model on the spot, two ways:
+
+1. **In the browser (the Live demo tab).** The page carries the engine (`page/spectra.wasm` + `page/wasm_engine.js`, built by `wasm/build.sh` and inlined by `build_page.py`: the same `qolmo2` / `qnn` code the server runs, single-threaded, SIMD128). It needs a `.gguf`: a page served over http(s) fetches `models/<file>` for the featured model when that file is there (put or link the `.gguf` under `static/models/`; `spectra-demo serve` and any static server will do), and any page lets you choose a `.gguf` file. The file is read into the browser's memory once, in its quantized form (1.6 GB for Q8_0, so a 64-bit browser with that much to spare). Generation runs in a worker thread, so the page stays responsive; a browser that will not make a worker from an unserved page runs it in the page's thread. It is single-threaded: a short probe takes a few seconds, a long LIBS or sample prompt 20–30 s on a desktop core, and the text streams as it is written. The answers are byte for byte the server's (verified in headless Chromium on every Live demo example).
+2. **The model server** (`spectra-demo serve`), for a CUDA or Metal machine on the LAN: the page served from it runs every model it holds, and a model loaded in the browser takes precedence for its key.
+
+For the server you need this folder (without `target*/`) and one quantized `.gguf` per model:
 
 - `~/models/spectra-demo/olmo2-1b-p26b-q8_0.gguf` (1.6 GB; registry name `olmo2-1b-p26b-c7-xml2-r39-s2a-q8_0.gguf`, a symlink): the featured model since 2026-10-27
 - `~/models/spectra-demo/olmo2-1b-p23s1-q8_0.gguf` (1.6 GB; `p23-c7-xml1-r17-s1`, stage 1)
@@ -140,9 +145,12 @@ cd dev/rock_olmo
 ./.venv/bin/python candle_demo/precompute.py --cue-only --cue-model p26b --batch 16
 # 2. The training story for "How it was trained" (root venv: it reads the scraper databank and the corpus manifests).
 ../../.venv/bin/python candle_demo/build_training_story.py
-# 3. The page: static/index.html (served) and spectra-demo.html (to share).
+# 3. The in-browser engine (once per change to src/ or wasm/; needs `rustup target add wasm32-unknown-unknown`):
+#    page/spectra.wasm, which the page build inlines. Skip it and the page builds without a Live demo engine.
+candle_demo/wasm/build.sh
+# 4. The page: static/index.html (served) and spectra-demo.html (to share).
 python3 candle_demo/build_page.py
-# 4. The page's prompt builders and scorers vs the Python probes.
+# 5. The page's prompt builders and scorers vs the Python probes.
 node candle_demo/test_probe_lib.js
 ```
 
@@ -189,7 +197,9 @@ cd .. && ./.venv/bin/python candle_demo/check_quant.py --probes candle_demo/vali
 | `build_page.py`, `precompute.py`, `make_bootstrap_jsonl.py` | build the page and its responses |
 | `build_training_story.py` | builds `training_story.json` from the scraper databank and the corpus manifests |
 | `build_probes.py`, `build_cue_probes.py`, `build_sample_probes.py`, `check_quant.py`, `test_probe_lib.js` | build and check the probes |
-| `src/` | the candle server: `quantize`, `serve`, `run`, `check-tokens` |
+| `src/` | the candle server: `quantize`, `serve`, `run`, `check-tokens`; `qolmo2.rs` + `qnn.rs` are the model, shared with the wasm build |
+| `wasm/` | the in-browser engine: `src/lib.rs` (a plain C ABI over the same model), `build.sh` (vendors and patches candle-core for wasm32, builds `page/spectra.wasm`) |
+| `page/spectra.wasm`, `page/wasm_engine.js` | the built engine and its JavaScript side (a worker), inlined into the page |
 
 ## Model names
 

@@ -1,0 +1,30 @@
+[package]
+name = "spectra-wasm"
+version = "0.1.0"
+edition = "2021"
+description = "The spectra demo's candle backend as a WebAssembly module: the page loads a .gguf and runs it in the browser"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+anyhow = "1"
+candle-core = "0.11.0"
+candle-nn = "0.11.0"
+half = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# fancy-regex: the pure-Rust regex. Randomness (hash seeds, never sampling) comes from the custom getrandom backend in
+# lib.rs (RUSTFLAGS --cfg getrandom_backend="custom" in build.sh), so no wasm-bindgen glue is pulled in.
+tokenizers = { version = "0.22", default-features = false, features = ["fancy-regex"] }
+getrandom = "0.3"
+
+# build.sh copies candle-core 0.11.0 here and narrows four f16 / bf16 SIMD gates that do not compile on wasm32
+[patch.crates-io]
+candle-core = { path = "vendor/candle-core" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

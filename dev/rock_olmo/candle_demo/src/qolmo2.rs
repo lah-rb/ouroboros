@@ -6,9 +6,8 @@
 //! projections (before the head split), and norms AFTER attention and after the MLP
 //! instead of before them.
 
+use crate::qnn::{linear_no_bias, repeat_kv, Embedding, Linear, RmsNorm, VarBuilder};
 use candle_core::{DType, Device, Module, Result, Tensor, D};
-use candle_transformers::quantized_nn::{linear_no_bias, Embedding, Linear, RmsNorm};
-use candle_transformers::quantized_var_builder::VarBuilder;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -122,8 +121,8 @@ impl Attention {
         };
         self.cache = Some((k.clone(), v.clone()));
         let groups = self.n_heads / self.n_kv;
-        let k = candle_transformers::utils::repeat_kv(k, groups)?.contiguous()?;
-        let v = candle_transformers::utils::repeat_kv(v, groups)?.contiguous()?;
+        let k = repeat_kv(k, groups)?.contiguous()?;
+        let v = repeat_kv(v, groups)?.contiguous()?;
         let scale = 1f64 / (self.head_dim as f64).sqrt();
         let w = (q.matmul(&k.transpose(2, 3)?)? * scale)?;
         let w = match mask {
@@ -207,7 +206,6 @@ impl Model {
     /// Logits for the last position, shape (vocab,). `offset` = tokens already cached.
     pub fn forward(&mut self, ids: &[u32], offset: usize) -> Result<Tensor> {
         let n = ids.len();
-        let input = Tensor::new(ids, &self.device)?.unsqueeze(0)?;
         let mask = if n > 1 {
             let m: Vec<f32> = (0..n)
                 .flat_map(|i| (0..n + offset).map(move |j| if j > i + offset { f32::NEG_INFINITY } else { 0. }))
@@ -216,7 +214,7 @@ impl Model {
         } else {
             None
         };
-        let mut xs = self.embed.forward(&input)?;
+        let mut xs = self.embed.lookup(ids, &self.device)?;
         for l in self.layers.iter_mut() {
             let r = xs.clone();
             let a = l.post_attn.forward(&l.attn.forward(&xs, mask.as_ref(), offset)?)?;

@@ -123,6 +123,19 @@ details .record { white-space: pre-wrap; word-break: break-all; }
 .band.own2 { background: var(--near-soft); color: var(--near); }
 .band.both { background: linear-gradient(90deg, var(--accent-soft), var(--blank-soft)); color: var(--ink); }
 .band.imp { background: var(--code); color: var(--muted); border: 1px dashed var(--line); }
+.answer.streaming { font: 14px/1.45 var(--mono); }
+.answer .caret { color: var(--accent); animation: blink 1s steps(2, start) infinite; }
+@keyframes blink { to { visibility: hidden; } }
+.live { display: flex; flex-direction: column; gap: 12px; }
+.card.engine { grid-column: 1 / -1; }
+.engine-line { margin: 4px 0 8px; }
+.loadbar { height: 8px; border-radius: 999px; background: var(--bar-track); overflow: hidden; margin: 6px 0 4px; }
+.loadbar-fill { height: 100%; background: var(--bar); border-radius: 999px; transition: width 0.2s; }
+.loadbar-fill.busy { background: repeating-linear-gradient(90deg, var(--bar) 0 12px, var(--accent-soft) 12px 24px); animation: slide 1s linear infinite; }
+@keyframes slide { to { background-position: 24px 0; } }
+.live-intro { margin: 10px 0 6px; }
+.live-own { font-size: 16px; margin: 18px 0 8px; }
+@media (prefers-reduced-motion: reduce) { .answer .caret, .loadbar-fill.busy { animation: none; } }
 .bandgrid-wrap { overflow-x: auto; margin: 6px 0 10px; }
 .bandgrid { display: grid; gap: 3px 3px; align-items: stretch; font: 12px/1.3 var(--mono); font-variant-numeric: tabular-nums; }
 .bg-label { display: flex; flex-direction: column; justify-content: center; gap: 1px; font-family: var(--sans); font-size: 13px; color: var(--muted); padding-right: 10px; white-space: nowrap; }
@@ -284,6 +297,8 @@ table.src .docs-inline { display: none; font-size: 12px; color: var(--muted); }
 <script type="application/x-ndjson" id="responses">@@RESPONSES@@</script>
 <script type="application/json" id="story">@@STORY@@</script>
 <script>/*@@PROBE_LIB@@*/</script>
+<script>/*@@WASM_ENGINE@@*/</script>
+<script type="application/octet-stream" id="wasm">@@WASM@@</script>
 <script>
 const L = window.ProbeLib;
 const TABS = [
@@ -299,7 +314,7 @@ const TABS = [
   { id: "sample>group", label: "Sort the bands", needs: "samples", lede: "The sort step alone. The sample, the phases before this one as the record has them, then an open phase: the model writes which observed bands (and elements) belong to it. Each strip lines up with the jumble above it: green where a claimed band belongs, red where it does not, hollow where a band was missed. A hit claims exactly the phase's bands; half right by precision and recall counts as near. A band no phase explains should be left out." },
   { group: "Stories" },
   { id: "polymorphs", label: "Polymorphs", lede: "Calcite and aragonite are both CaCO₃; anatase and rutile are both TiO₂. The formula cannot tell them apart, and the odds under each answer show how the model weighs the twins. The spectrum can." },
-  { id: "try", label: "Try your own", lede: "Type four band positions or a mineral name. The prompt is built in the same format as the probes." },
+  { id: "live", label: "Live demo", lede: "The model runs here, in this browser: the candle backend compiled to WebAssembly, fed the same quantized weights the server uses. Nothing on this tab is precomputed. Load the model, then press Run and watch the answer being written; or type four band positions or a mineral name of your own." },
   { group: "Training", needs: "story" },
   { id: "training", label: "How it was trained", needs: "story", lede: "The training stages that took OLMo 2 1B from base model to spectroscopy reader: a fill-in-the-middle primer, a pile of domain text, records with one blank, and samples with several phases. Here are the papers behind the corpus, what each stage read, and real training examples." },
 ];
@@ -399,8 +414,11 @@ function chooseModels() {
 }
 
 // Live runs only for models that both the server and the responses know.
-const liveKeys = () => (server ? models.filter((m) => server.keys.has(m.key)).map((m) => m.key) : []);
+// The models a live run can reach: the one loaded into the in-browser engine, and the model server's.
+const liveKeys = () => models.filter((m) => (engine && engine.key === m.key) || (server && server.keys.has(m.key))).map((m) => m.key);
 const canRun = () => liveKeys().length > 0;
+// The rows a card shows: every model, or only the live ones for the Live demo's cards.
+const rowModels = (p) => (p && p.liveOnly ? models.filter((m) => liveKeys().includes(m.key)) : models);
 
 // The Python verdict when the file has one, else the JS scorer.
 const verdict = (p, r) => (VERDICTS.includes(r.status) ? r.status : L.score(p.target, r.text, p.gold || gold[p.species], p.pair, p.k));
@@ -533,25 +551,36 @@ async function init() {
     if (file) best = file;
   }
   if (picked) { chooseModels(); renderAll(); } else setData(best);
+  startEngine();  // the in-browser engine comes up beside the page; a served page then fetches the featured model
   if (params.has("autorun")) runVisible();
 }
 
-async function generate(model, prompt, maxNew, stop) {
+// One greedy generation: in this browser when the engine holds the model, else on the model server. `onToken`
+// gets the text so far after every token (the engine streams; the server answers whole).
+async function generate(model, prompt, maxNew, stop, onToken) {
   const t0 = performance.now();
+  if (engine && engine.key === model) {
+    const g = await engine.generate(prompt, maxNew, stop, onToken);
+    return { ...g, wall: performance.now() - t0, where: "browser" };
+  }
   const r = await fetch("api/generate", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ model, prompt, max_new: maxNew, stop }) });
   const j = await r.json();
   if (!r.ok) throw new Error(j.error || r.statusText);
-  return { ...j, wall: performance.now() - t0 };
+  return { ...j, wall: performance.now() - t0, where: "server" };
 }
+
+// Redraw at most every 120 ms while tokens stream.
+let renderTimer = null;
+const renderSoon = () => { if (renderTimer) return; renderTimer = setTimeout(() => { renderTimer = null; render(); }, 120); };
 
 async function runProbe(p, keys = liveKeys()) {
   for (const m of keys) {
     (results[p.id] ||= {})[m] = { pending: true };
     render();
     try {
-      const g = await generate(m, p.prompt, p.max_new, p.stop);
-      (results[p.id] ||= {})[m] = { text: g.text, status: L.score(p.target, g.text, p.gold || gold[p.species], p.pair, p.k), ms: g.ms_total, source: "live" };
+      const g = await generate(m, p.prompt, p.max_new, p.stop, (text) => { (results[p.id] ||= {})[m] = { pending: true, partial: text }; renderSoon(); });
+      (results[p.id] ||= {})[m] = { text: g.text, status: L.score(p.target, g.text, p.gold || gold[p.species], p.pair, p.k), ms: g.ms_total, source: g.where === "browser" ? "live, in this browser" : "live, on the server" };
     } catch (e) {
       (results[p.id] ||= {})[m] = { text: "error: " + e.message, status: "MISS", source: "error" };
     }
@@ -573,6 +602,7 @@ const runVisible = () => (cueMode() ? runMany(shownCueProbes(), cueLiveKeys()) :
 $("#run-all").onclick = runVisible;
 
 function visibleProbes() {
+  if (tab === "live") return liveProbes();
   if (tab === "polymorphs") return doc.probes.filter((p) => POLYMORPHS.includes(p.species) && (p.pair === "formula>name" || p.pair === "bands>name"));
   if (tab.startsWith("sample>")) return sampleProbes().filter((p) => p.pair === tab);
   return doc.probes.filter((p) => p.pair === tab);
@@ -592,12 +622,14 @@ function renderStatus() {
   const live = canRun();
   pill.classList.toggle("live", live);
   pill.classList.toggle("offline", !live);
-  $("#status-text").textContent = live ? `Live · ${server.device} · ${server.quant}`
+  const inBrowser = engine && engine.key && models.some((m) => m.key === engine.key);
+  $("#status-text").textContent = live ? (inBrowser ? `Live · in this browser · ${engine.quant}` : `Live · ${server.device} · ${server.quant}`)
     : data ? `Precomputed · ${data.source}` : "No responses loaded";
   pill.title = live
-    ? `Live runs: ${liveKeys().join(", ")}.` + (data ? ` Cards open on the precomputed responses (${data.source}).` : "")
+    ? `Live runs: ${liveKeys().join(", ")}` + (inBrowser ? ` (${engine.key} in this browser${server ? ", the rest on the server" : ""}).` : ".") +
+      (data ? ` Cards open on the precomputed responses (${data.source}).` : "")
     : server ? "The model server answered, but it serves none of these models."
-    : data ? [data.meta.runtime, data.meta.built_at].filter(Boolean).join(" · ") : "";
+    : data ? [data.meta.runtime, data.meta.built_at].filter(Boolean).join(" · ") + (engineState.state === "ready" ? " · the in-browser engine is ready: load a model on the Live demo tab" : "") : "";
 }
 
 const pct = (v) => (typeof v === "number" && Number.isFinite(v) ? `${Math.round(v * 100)} %` : "–");
@@ -622,7 +654,7 @@ function renderFoot() {
   $("#foot").textContent = `Greedy decoding, the same prompt for every model. A base model has never seen the fill-in-the-middle markers. ` +
     (n ? `Rates: ${n} trained species, canonical reference values; a near counts as half a hit. ` : "") +
     (data ? `Precomputed responses: ${data.meta.runtime || "recorded generations"}${built}. ` : "") +
-    (canRun() ? `Live runs use candle (${server.quant}).` : "");
+    (canRun() ? `Live runs use candle (${engine && engine.key ? `in this browser, ${engine.quant}` : server.quant}).` : "");
 }
 
 function renderTabs() {
@@ -676,7 +708,7 @@ function recordNode(text) {
 
 function answerNode(p, r, key) {
   if (!r) return h("span", { class: "answer pending" }, liveKeys().includes(key) ? "not run" : "no response");
-  if (r.pending) return h("span", { class: "answer pending" }, "thinking…");
+  if (r.pending) return r.partial ? h("span", { class: "answer streaming" }, r.partial, h("span", { class: "caret" }, "▍")) : h("span", { class: "answer pending" }, "thinking…");
   const el = h("span", { class: "answer" });
   if (p.target === "bands") {
     const bands = L.bandList(r.text);
@@ -734,7 +766,7 @@ function probeCard(p, { title }) {
       h("span", { class: "key mono" }, done ? keyText(p) : "")),
     ...[cueNode(p)].filter(Boolean),
     recordNode(p.record),
-    rowsNode(p));
+    rowsNode(p, p.liveOnly ? liveKeys() : undefined));
   const actions = h("div", { class: "inputs" });
   if (canRun()) {
     const b = h("button", { type: "button" }, "Run");
@@ -751,10 +783,10 @@ function render() {
   const t = TABS.find((x) => x.id === tab);
   const cm = cueMode();
   $("#lede").textContent = cm ? cueLede() : tab === "training" && story ? trainingLede() : t.lede;
-  $("#run-all").hidden = cm ? !cueLiveKeys().length : !canRun() || tab === "try" || tab === "training";
+  $("#run-all").hidden = cm ? !cueLiveKeys().length : !canRun() || tab === "training";
   const view = $("#view");
   if (cm) return renderCues(view);
-  if (tab === "try") return renderTry(view);
+  if (tab === "live") return renderLive(view);
   if (tab === "training") return renderTraining(view);
   if (tab.startsWith("sample>")) return renderSamples(view);
   if (tab === "polymorphs") {
@@ -828,7 +860,7 @@ function gridRows(p) {
   if (p.pair === "sample>group") {
     const g = s.phases[p.k];
     rows.push({ label: [h("span", { class: "bg-gold own" + p.k }, `Belongs to ${g.species}`), h("span", { class: "bg-facts" }, `${g.bands.length} of the ${s.observed.length} bands`)], gold: g.bands, cls: "own" + p.k });
-    for (const { key, label } of models) {
+    for (const { key, label } of rowModels(p)) {
       const r = (results[p.id] || {})[key];
       if (!r || r.pending) { rows.push({ label: [modelLabel(key, label, r)], gold: g.bands, bands: [], pending: true }); continue; }
       const res = L.scoreSample("sample>group", r.text, s, p.k);
@@ -838,7 +870,7 @@ function gridRows(p) {
     return rows;
   }
   s.phases.forEach((g, i) => rows.push({ label: [h("span", { class: "bg-gold own" + i }, `Phase ${i + 1}: ${g.species}`), h("span", { class: "bg-facts" }, `${s.shares ? `${Math.round(100 * s.shares[i])} % · ` : ""}${g.bands.length} bands${g.elements ? " · " + g.elements : ""}`)], gold: g.bands, cls: "own" + i }));
-  for (const { key, label } of models) {
+  for (const { key, label } of rowModels(p)) {
     const r = (results[p.id] || {})[key];
     if (!r || r.pending) { rows.push({ label: [modelLabel(key, label, r)], gold: [], bands: [], pending: true }); continue; }
     const res = L.scoreSample("sample>phases", r.text, s, null);
@@ -857,7 +889,7 @@ function libsOnlyRows(p) {
   const s = p.gold;
   const rows = h("div", { class: "rows" },
     h("div", { class: "row" }, h("span", { class: "who" }, "Should name"), h("span", { class: "answer" }, s.phases.map((g) => `${g.species} · ${g.elements}`).join(" + ")), h("span", { class: "meta" }, "")));
-  for (const { key, label } of models) {
+  for (const { key, label } of rowModels(p)) {
     const r = (results[p.id] || {})[key];
     const res = r && !r.pending ? L.scoreSample("sample>phases", r.text, s, null) : null;
     const text = !r ? (liveKeys().includes(key) ? "not run" : "no response") : r.pending ? "thinking…"
@@ -1133,13 +1165,181 @@ function renderTraining(view) {
 
 // ── try your own ─────────────────────────────────────────────────────
 const custom = { bands: { probe: null }, name: { probe: null } };
-function renderTry(view) {
-  if (!canRun()) {
-    view.replaceChildren(h("p", { class: "muted" }, server
-      ? "The model server is running, but it serves none of the models shown here."
-      : "Needs the model server: start spectra-demo serve and open the page it serves (http://127.0.0.1:8080/). The other tabs show precomputed responses."));
-    return;
+// ── the in-browser engine (page/wasm_engine.js, inlined; wasm/src/lib.rs behind it) ──────────────────
+let engine = null;                                 // a SpectraEngine once the page's wasm is instantiated
+const engineState = { state: "none", error: "", loading: null, loadedMs: 0, where: "" };  // what the Live demo panel shows
+//: the .gguf each model key stands for (quantize writes them; the served page looks for them under models/)
+const GGUF_FILES = { p26b: "olmo2-1b-p26b-q8_0.gguf", p23s1: "olmo2-1b-p23s1-q8_0.gguf", base: "olmo2-1b-base-q8_0.gguf" };
+const keyForFile = (name) => Object.keys(GGUF_FILES).find((k) => GGUF_FILES[k] === name) || Object.keys(GGUF_FILES).find((k) => name.includes(k)) || featured;
+const mb = (n) => `${(n / 1e9).toFixed(n >= 1e9 ? 1 : 2)} GB`;
+
+async function startEngine() {
+  const b64 = ($("#wasm")?.textContent || "").trim();
+  if (!b64 || typeof SpectraEngine === "undefined" || typeof WebAssembly === "undefined") { engineState.state = "none"; return; }
+  engineState.state = "starting";
+  renderStatus();
+  try {
+    const bin = atob(b64), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    engine = new SpectraEngine(bytes.buffer, () => {});
+    engineState.where = await engine.start();
+    engineState.state = "ready";
+  } catch (e) {
+    engineState.state = "failed";
+    engineState.error = String(e && e.message || e);
+    engine = null;
   }
+  renderStatus();
+  if (tab === "live") render();
+  if (engineState.state === "ready" && served && !engineState.loading) autoLoadModel();
+}
+
+// A served page fetches the featured model from models/ beside it, when the file is there.
+async function autoLoadModel() {
+  const key = featured, file = GGUF_FILES[key];
+  if (!file) return;
+  try {
+    const head = await fetch(`models/${file}`, { method: "HEAD", cache: "no-store" });
+    if (!head.ok) return;
+  } catch (e) { return; }
+  await loadModelFromServer(key, file);
+}
+
+// The model file from models/ beside the page, with progress.
+async function fetchModelFile(name, onProgress) {
+  const r = await fetch(`models/${name}`, { cache: "no-store" });
+  if (!r.ok) throw new Error(`models/${name}: ${r.status} ${r.statusText}`);
+  const total = Number(r.headers.get("Content-Length")) || 0;
+  const reader = r.body.getReader();
+  const buf = total ? new Uint8Array(total) : null;
+  const chunks = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (buf) buf.set(value, got); else chunks.push(value);
+    got += value.length;
+    onProgress(got, total);
+  }
+  if (buf) return buf.buffer;
+  const out = new Uint8Array(got);
+  let o = 0;
+  for (const c of chunks) { out.set(c, o); o += c.length; }
+  return out.buffer;
+}
+
+async function loadModelFromServer(key, name) {
+  engineState.loading = { name, key, got: 0, total: 0, phase: "fetching" };
+  engineState.error = "";
+  render();
+  try {
+    const bytes = await fetchModelFile(name, (got, total) => { engineState.loading.got = got; engineState.loading.total = total; renderSoon(); });
+    await loadModelBytes(bytes, key, name);
+  } catch (e) {
+    engineState.loading = null;
+    engineState.error = `Could not load ${name}: ${e.message}`;
+    render();
+  }
+}
+
+async function loadModelBytes(bytes, key, name) {
+  engineState.loading = { name, key, got: bytes.byteLength, total: bytes.byteLength, phase: "parsing" };
+  render();
+  try {
+    const m = await engine.load(bytes, key, name);
+    engineState.loadedMs = m.ms;
+    engineState.loading = null;
+    engineState.error = "";
+  } catch (e) {
+    engineState.loading = null;
+    engineState.error = `Could not load ${name}: ${e.message}`;
+  }
+  renderAll();
+}
+
+async function loadModelFile(file) {
+  const key = keyForFile(file.name);
+  engineState.loading = { name: file.name, key, got: 0, total: file.size, phase: "reading" };
+  engineState.error = "";
+  render();
+  try {
+    const bytes = await file.arrayBuffer();
+    await loadModelBytes(bytes, key, file.name);
+  } catch (e) {
+    engineState.loading = null;
+    engineState.error = `Could not read ${file.name}: ${e.message}`;
+    render();
+  }
+}
+
+// The examples the Live demo runs: a few canned probes and samples, copied so nothing precomputed shows on them.
+const LIVE_SET = ["Calcite:bands>name", "Pyrite:bands+lines>name", "Calcite:formula>name", "Hematite:name>formula", "Quartz:name>bands",
+  "samples:single:Gypsum:sample>phases", "samples:mix:Calcite+Quartz:0.75:sample>phases", "samples:mix:Hematite+Quartz:0.5:sample>group:1"];
+let liveCache = null;
+function liveProbes() {
+  if (liveCache) return liveCache;
+  const all = [...doc.probes, ...sampleProbes()];
+  liveCache = LIVE_SET.map((id) => all.find((p) => p.id === id)).filter(Boolean).map((p) => ({ ...p, id: "live:" + p.id, liveOnly: true }));
+  return liveCache;
+}
+
+function enginePanel() {
+  const card = h("article", { class: "card engine" });
+  const line = h("p", { class: "engine-line" });
+  const st = engineState;
+  if (st.state === "none") line.append("This page carries no in-browser engine (build it with wasm/build.sh and rebuild the page). ", server ? "The model server answers live runs instead." : "Live runs need the model server.");
+  else if (st.state === "starting") line.append("Starting the in-browser engine…");
+  else if (st.state === "failed") line.append("The in-browser engine could not start: " + st.error);
+  else if (engine && engine.key) line.append(h("b", {}, `${engine.key} is loaded in this browser`), ` (${engine.name}, ${engine.quant}, parsed in ${(st.loadedMs / 1000).toFixed(1)} s; the engine holds ${mb(engine.mem || 0)}; running in ${st.where === "worker" ? "a worker thread" : "the page's thread"}).`);
+  else line.append("The in-browser engine is ready; it needs a model.");
+  card.append(h("h3", {}, "In this browser"), line);
+  if (st.loading) {
+    const { got, total, phase, name } = st.loading;
+    const pctDone = total ? Math.min(100, Math.round(100 * got / total)) : 0;
+    const label = phase === "parsing" ? `Reading the weights into the engine (${mb(total)})… this takes a few seconds` : `${phase === "fetching" ? "Fetching" : "Reading"} ${name}: ${mb(got)}${total ? ` of ${mb(total)} · ${pctDone} %` : ""}`;
+    card.append(h("div", { class: "loadbar", role: "progressbar", "aria-valuenow": String(pctDone) }, h("div", { class: "loadbar-fill" + (phase === "parsing" ? " busy" : ""), style: `width:${phase === "parsing" ? 100 : pctDone}%` })), h("p", { class: "hint" }, label));
+  } else if (st.state === "ready") {
+    const row = h("div", { class: "inputs" });
+    const file = GGUF_FILES[featured];
+    if (served && file && (!engine.key || engine.key !== featured)) {
+      const b = h("button", { class: "primary", type: "button" }, `Load ${featured} from the server (${file})`);
+      b.onclick = () => loadModelFromServer(featured, file);
+      row.append(b);
+    }
+    const pick = h("button", { type: "button" }, engine.key ? "Load another .gguf…" : "Choose a .gguf file…");
+    const input = h("input", { type: "file", accept: ".gguf", hidden: "" });
+    pick.onclick = () => input.click();
+    input.onchange = (e) => { const f = e.target.files && e.target.files[0]; if (f) loadModelFile(f); };
+    row.append(pick, input);
+    card.append(row, h("p", { class: "hint" }, `A quantized model file from spectra-demo quantize (${Object.values(GGUF_FILES).join(", ")}); the key is read from its name. ` +
+      "The whole file is read into the browser's memory once, in its quantized form."));
+  }
+  if (st.error) card.append(h("p", { class: "load-msg" }, st.error));
+  if (server) card.append(h("p", { class: "hint" }, `A model server also answers from ${location.host}: ${[...server.keys].join(", ")} on ${server.device}.`));
+  return card;
+}
+
+function renderLive(view) {
+  const parts = [enginePanel()];
+  const probes = liveProbes();
+  if (probes.length) {
+    const intro = h("p", { class: "hint live-intro" }, canRun()
+      ? `Ready to run for ${liveKeys().join(", ")}. Each example is answered from scratch when you press Run; the text appears as it is written.`
+      : "Load a model above (or start the model server) and these examples become runnable. Nothing on this tab is precomputed.");
+    const cards = probes.map((p) => {
+      if (p.pair && p.pair.startsWith("sample>")) return sampleCard(p.gold, [p]);
+      const label = `${p.species} · ${p.label || p.pair}`;
+      return probeCard(p, { title: label });
+    });
+    parts.push(intro, h("div", { class: "grid wide" }, ...cards));
+  }
+  parts.push(h("h2", { class: "live-own" }, "Or your own"));
+  parts.push(customCards());
+  view.replaceChildren(h("div", { class: "live" }, ...parts));
+}
+
+function customCards() {
+  if (!canRun()) return h("p", { class: "hint" }, "Your own bands or names need a loaded model too.");
   const keys = liveKeys();
   const ask = keys.length === 1 ? "Ask the model" : keys.length === 2 ? "Ask both models" : "Ask every model";
   const bandsCard = h("article", { class: "card" }, h("h3", {}, "Bands → name"),
@@ -1185,7 +1385,7 @@ function renderTry(view) {
   };
   show("bands", out1);
   show("name", out2);
-  view.replaceChildren(h("div", { class: "try" }, bandsCard, nameCard));
+  return h("div", { class: "try" }, bandsCard, nameCard);
 }
 
 async function runCustom(p, redraw) {
@@ -1193,8 +1393,8 @@ async function runCustom(p, redraw) {
     (results[p.id] ||= {})[m] = { pending: true };
     redraw();
     try {
-      const g = await generate(m, p.prompt, p.max_new, p.stop);
-      results[p.id][m] = { text: g.text, ms: g.ms_total, source: "live" };  // no key, so no verdict chip
+      const g = await generate(m, p.prompt, p.max_new, p.stop, (text) => { results[p.id][m] = { pending: true, partial: text }; redraw(); });
+      results[p.id][m] = { text: g.text, ms: g.ms_total, source: g.where === "browser" ? "live, in this browser" : "live, on the server" };  // no key, so no verdict chip
     } catch (e) {
       results[p.id][m] = { text: "error: " + e.message, source: "error" };
     }

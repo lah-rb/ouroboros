@@ -14,12 +14,13 @@
 //! Decoding is greedy, as the probes ran; generation stops at <|endoftext|>, at `max_new`,
 //! or (serve) at the first stop string.
 
+mod qnn;
 mod qolmo2;
 
 use anyhow::{anyhow, bail, Context, Result};
 use candle_core::quantized::{gguf_file, GgmlDType, QTensor};
 use candle_core::{DType, Device};
-use candle_transformers::quantized_var_builder::VarBuilder;
+use qnn::VarBuilder;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -162,8 +163,8 @@ fn load(path: &Path, dev: &Device) -> Result<Loaded> {
     let cfg = qolmo2::Config::from_hf_json(&text("demo.config_json")?)?;
     let tok = Tokenizer::from_bytes(text("demo.tokenizer_json")?.as_bytes()).map_err(|e| anyhow!("tokenizer: {e}"))?;
     let quant = text("demo.quant")?;
+    let model = qolmo2::Model::new(&cfg, VarBuilder::from_content(&content, &mut f, dev)?)?;
     drop(f);
-    let model = qolmo2::Model::new(&cfg, VarBuilder::from_gguf(path, dev)?)?;
     let size_mb = std::fs::metadata(path)?.len() as f64 / 1e6;
     Ok(Loaded { model, tok, quant, file: path.display().to_string(), size_mb })
 }
@@ -289,8 +290,19 @@ fn content_type(path: &Path) -> &'static str {
         Some("js") => "text/javascript",
         Some("css") => "text/css",
         Some("svg") => "image/svg+xml",
+        Some("wasm") => "application/wasm",
         _ => "application/octet-stream",
     }
+}
+
+fn respond_file(req: tiny_http::Request, ctype: &str, file: std::fs::File, len: u64) {
+    let h = |k: &str, v: &str| tiny_http::Header::from_bytes(k.as_bytes(), v.as_bytes()).unwrap();
+    let r = tiny_http::Response::from_file(file)
+        .with_header(h("Content-Type", ctype))
+        .with_header(h("Content-Length", &len.to_string()))
+        .with_header(h("Access-Control-Allow-Origin", "*"))
+        .with_header(h("Cache-Control", "no-store"));
+    let _ = req.respond(r);
 }
 
 fn respond(req: tiny_http::Request, code: u16, ctype: &str, body: Vec<u8>) {
@@ -377,12 +389,24 @@ fn serve(a: &Args) -> Result<()> {
                 }
             }
             (tiny_http::Method::Get, path) => {
+                // One folder deep at most (models/<file>.gguf for the in-browser engine), plain names only.
                 let name = if path == "/" { "index.html" } else { path.trim_start_matches('/') };
-                let ok = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)) && !name.starts_with('.');
+                let segs: Vec<&str> = name.split('/').collect();
+                let plain = |s: &str| !s.is_empty() && !s.starts_with('.') && s.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
+                let ok = (1..=2).contains(&segs.len()) && segs.iter().all(|s| plain(s));
                 let file = static_dir.join(name);
-                match (ok, std::fs::read(&file)) {
-                    (true, Ok(bytes)) => respond(req, 200, content_type(&file), bytes),
-                    _ => respond(req, 404, "text/plain", b"not found".to_vec()),
+                let meta = if ok { std::fs::metadata(&file).ok().filter(|m| m.is_file()) } else { None };
+                match meta {
+                    // Big files (the model weights) stream from disk; the page and its data are small enough to read.
+                    Some(m) if m.len() > 8 << 20 => match std::fs::File::open(&file) {
+                        Ok(f) => respond_file(req, content_type(&file), f, m.len()),
+                        Err(_) => respond(req, 404, "text/plain", b"not found".to_vec()),
+                    },
+                    Some(_) => match std::fs::read(&file) {
+                        Ok(bytes) => respond(req, 200, content_type(&file), bytes),
+                        Err(_) => respond(req, 404, "text/plain", b"not found".to_vec()),
+                    },
+                    None => respond(req, 404, "text/plain", b"not found".to_vec()),
                 }
             }
             _ => respond(req, 405, "text/plain", b"method not allowed".to_vec()),
