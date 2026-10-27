@@ -1,6 +1,6 @@
 {
  "meta": {
-  "built_at": "2026-10-27T08:49:25",
+  "built_at": "2026-10-27T12:08:17",
   "records": "/home/lah-rb/corpora/rock-olmo-training/v7/stage2f/docs/xml_records.json",
   "pairs": {
    "sample>phases": "the observed blocks → every phase, strongest first",
@@ -9,6 +9,7 @@
   "n_samples": 33,
   "n_probes": 84,
   "skipped": [],
+  "rel_in_group": true,
   "note": "corpus_xml2 / probe_xml2 / probe_sort build every sample; the chain and the forced groups as §26b probed them"
  },
  "samples": [
@@ -75,7 +76,7 @@
       1191,
       1204
      ],
-     "line": "<phase><raman><band>1 5 5</band><band>2 8 2</band><band>7 1 3</band><band>1 0 8 6</band><band>1 1 9 1</band><band>1 2 0 4</band></raman><species>Calcite</species></phase>"
+     "line": "<phase><raman><band rel=\"16\">1 5 5</band><band rel=\"41\">2 8 2</band><band rel=\"9\">7 1 3</band><band rel=\"100\">1 0 8 6</band><band rel=\"10\">1 1 9 1</band><band rel=\"9\">1 2 0 4</band></raman><species>Calcite</species></phase>"
     }
    ],
    "libs": null,
@@ -146,7 +147,7 @@
       510,
       809
      ],
-     "line": "<phase><raman><band>2 0 5</band><band>2 6 6</band><band>3 5 6</band><band>4 6 5</band><band>5 1 0</band><band>8 0 9</band></raman><species>Quartz</species></phase>"
+     "line": "<phase><raman><band rel=\"33\">2 0 5</band><band rel=\"11\">2 6 6</band><band rel=\"8\">3 5 6</band><band rel=\"100\">4 6 5</band><band rel=\"7\">5 1 0</band><band rel=\"7\">8 0 9</band></raman><species>Quartz</species></phase>"
     }
    ],
    "libs": null,
@@ -209,7 +210,7 @@
       1008,
       1140
      ],
-     "line": "<phase><raman><band>4 1 4</band><band>4 9 3</band><band>6 1 8</band><band>1 0 0 8</band><band>1 1 4 0</band></raman><species>Gypsum</species></phase>"
+     "line": "<phase><raman><band rel=\"8\">4 1 4</band><band rel=\"16\">4 9 3</band><band rel=\"5\">6 1 8</band><band rel=\"100\">1 0 0 8</band><band rel=\"6\">1 1 4 0</band></raman><species>Gypsum</species></phase>"
     }
    ],
    "libs": null,
@@ -280,7 +281,7 @@
       376,
       842
      ],
-     "line": "<phase><raman><band>2 8 8</band><band>3 1 4</band><band>3 3 7</band><band>3 5 5</band><band>3 7 6</band><band>8 4 2</band></raman><species>Pyrite</species></phase>"
+     "line": "<phase><raman><band rel=\"21\">2 8 8</band><band rel=\"100\">3 1 4</band><band rel=\"41\">3 3 7</band><band rel=\"18\">3 5 5</band><band rel=\"52\">3 7 6</band><band rel=\"8\">8 4 2</band></raman><species>Pyrite</species></phase>"
     }
    ],
    "libs": null,
@@ -324,7 +325,7 @@
       155,
       1205
      ],
-     "line": "<phase><raman><band>1 5 5</band><band>1 2 0 5</band></raman><species>Calcite</species></phase>"
+     "line": "<phase><raman><band rel=\"100\">1 5 5</band><band rel=\"57\">1 2 0 5</band></raman><species>Calcite</species></phase>"
     }
    ],
    "libs": null,
@@ -408,7 +409,7 @@
       820,
       1050
      ],
-     "line": "<phase><raman><band>4 2 0</band><band>5 0 0</band><band>6 1 0</band><band>6 3 0</band><band>6 7 0</band><band>8 2 0</band><band>1 0 5 0</band></raman><species>Hematite</species></phase>"
+     "line": "<phase><raman><band rel=\"100\">4 2 0</band><band rel=\"15\">5 0 0</band><band rel=\"45\">6 1 0</band><band rel=\"12\">6 3 0</band><band rel=\"11\">6 7 0</band><band rel=\"11\">8 2 0</band><band rel=\"11\">1 0 5 0</band></raman><species>Hematite</species></phase>"
     }
    ],
    "libs": null,
@@ -468,7 +469,7 @@
       570,
       865
      ],
-     "line": "<phase><raman><band>3 7 5</band><band>3 9 5</band><band>5 7 0</band><band>8 6 5</band></raman><species>Diopside</species></phase>"
+     "line": "<phase><raman><band rel=\"43\">3 7 5</band><band rel=\"100\">3 9 5</band><band rel=\"12\">5 7 0</band><band rel=\"22\">8 6 5</band></raman><species>Diopside</species></phase>"
     }
    ],
    "libs": null,
@@ -539,7 +540,7 @@
       500,
       611
      ],
-     "line": "<phase><raman><band>2 2 6</band><band>2 4 5</band><band>2 9 4</band><band>4 1 0</band><band>5 0 0</band><band>6 1 1</band></raman><elements>Fe O</elements><species>Hematite</species></phase>"
+     "line": "<phase><raman><band rel=\"61\">2 2 6</band><band rel=\"53\">2 4 5</band><band rel=\"25\">2 9 4</band><band rel=\"100\">4 1 0</band><band rel=\"14\">5 0 0</band><band rel=\"35\">6 1 1</band></raman><elements>Fe O</elements><species>Hematite</species></phase>"
     }
    ],
    "libs": {
@@ -597,7 +598,7 @@
       989,
       1144
      ],
-     "line": "<phase><raman><band>4 6 2</band><band>6 1 7</band><band>9 8 9</band><band>1 1 4 4</band></raman><elements>Ba O S</elements><species>Baryte</species></phase>"
+     "line": "<phase><raman><band rel=\"27\">4 6 2</band><band rel=\"5\">6 1 7</band><band rel=\"100\">9 8 9</band><band rel=\"5\">1 1 4 4</band></raman><elements>Ba O S</elements><species>Baryte</species></phase>"
     }
    ],
    "libs": {
@@ -757,7 +758,7 @@
       1191,
       1204
      ],
-     "line": "<phase><raman><band>1 5 5</band><band>2 8 2</band><band>7 1 3</band><band>1 0 8 6</band><band>1 1 9 1</band><band>1 2 0 4</band></raman><species>Calcite</species></phase>"
+     "line": "<phase><raman><band rel=\"16\">1 5 5</band><band rel=\"41\">2 8 2</band><band rel=\"9\">7 1 3</band><band rel=\"100\">1 0 8 6</band><band rel=\"10\">1 1 9 1</band><band rel=\"9\">1 2 0 4</band></raman><species>Calcite</species></phase>"
     },
     {
      "species": "Quartz",
@@ -766,7 +767,7 @@
       205,
       465
      ],
-     "line": "<phase><raman><band>2 0 5</band><band>4 6 5</band></raman><species>Quartz</species></phase>"
+     "line": "<phase><raman><band rel=\"11\">2 0 5</band><band rel=\"33\">4 6 5</band></raman><species>Quartz</species></phase>"
     }
    ],
    "libs": null,
@@ -850,7 +851,7 @@
       1191,
       1204
      ],
-     "line": "<phase><raman><band>1 5 5</band><band>2 8 2</band><band>1 0 8 6</band><band>1 1 9 1</band><band>1 2 0 4</band></raman><species>Calcite</species></phase>"
+     "line": "<phase><raman><band rel=\"16\">1 5 5</band><band rel=\"41\">2 8 2</band><band rel=\"100\">1 0 8 6</band><band rel=\"10\">1 1 9 1</band><band rel=\"9\">1 2 0 4</band></raman><species>Calcite</species></phase>"
     },
     {
      "species": "Quartz",
@@ -860,7 +861,7 @@
       266,
       465
      ],
-     "line": "<phase><raman><band>2 0 5</band><band>2 6 6</band><band>4 6 5</band></raman><species>Quartz</species></phase>"
+     "line": "<phase><raman><band rel=\"33\">2 0 5</band><band rel=\"11\">2 6 6</band><band rel=\"100\">4 6 5</band></raman><species>Quartz</species></phase>"
     }
    ],
    "libs": null,
@@ -944,7 +945,7 @@
       1191,
       1204
      ],
-     "line": "<phase><raman><band>1 5 5</band><band>2 8 2</band><band>1 0 8 6</band><band>1 1 9 1</band><band>1 2 0 4</band></raman><elements>C Ca O</elements><species>Calcite</species></phase>"
+     "line": "<phase><raman><band rel=\"16\">1 5 5</band><band rel=\"41\">2 8 2</band><band rel=\"100\">1 0 8 6</band><band rel=\"10\">1 1 9 1</band><band rel=\"9\">1 2 0 4</band></raman><elements>C Ca O</elements><species>Calcite</species></phase>"
     },
     {
      "species": "Quartz",
@@ -954,7 +955,7 @@
       266,
       465
      ],
-     "line": "<phase><raman><band>2 0 5</band><band>2 6 6</band><band>4 6 5</band></raman><elements>O Si</elements><species>Quartz</species></phase>"
+     "line": "<phase><raman><band rel=\"33\">2 0 5</band><band rel=\"11\">2 6 6</band><band rel=\"100\">4 6 5</band></raman><elements>O Si</elements><species>Quartz</species></phase>"
     }
    ],
    "libs": {
@@ -1043,7 +1044,7 @@
       611,
       624
      ],
-     "line": "<phase><raman><band>2 2 6</band><band>2 4 5</band><band>2 9 4</band><band>4 1 0</band><band>5 0 0</band><band>6 1 1</band><band>6 2 4</band></raman><species>Hematite</species></phase>"
+     "line": "<phase><raman><band rel=\"61\">2 2 6</band><band rel=\"53\">2 4 5</band><band rel=\"25\">2 9 4</band><band rel=\"100\">4 1 0</band><band rel=\"14\">5 0 0</band><band rel=\"35\">6 1 1</band><band rel=\"11\">6 2 4</band></raman><species>Hematite</species></phase>"
     },
     {
      "species": "Quartz",
@@ -1051,7 +1052,7 @@
      "bands": [
       465
      ],
-     "line": "<phase><raman><band>4 6 5</band></raman><species>Quartz</species></phase>"
+     "line": "<phase><raman><band rel=\"33\">4 6 5</band></raman><species>Quartz</species></phase>"
     }
    ],
    "libs": null,
@@ -1136,7 +1137,7 @@
       500,
       611
      ],
-     "line": "<phase><raman><band>2 2 6</band><band>2 4 5</band><band>2 9 4</band><band>4 1 0</band><band>5 0 0</band><band>6 1 1</band></raman><species>Hematite</species></phase>"
+     "line": "<phase><raman><band rel=\"61\">2 2 6</band><band rel=\"53\">2 4 5</band><band rel=\"25\">2 9 4</band><band rel=\"100\">4 1 0</band><band rel=\"14\">5 0 0</band><band rel=\"35\">6 1 1</band></raman><species>Hematite</species></phase>"
     },
     {
      "species": "Quartz",
@@ -1145,7 +1146,7 @@
       205,
       465
      ],
-     "line": "<phase><raman><band>2 0 5</band><band>4 6 5</band></raman><species>Quartz</species></phase>"
+     "line": "<phase><raman><band rel=\"33\">2 0 5</band><band rel=\"100\">4 6 5</band></raman><species>Quartz</species></phase>"
     }
    ],
    "libs": null,
@@ -1230,7 +1231,7 @@
       500,
       611
      ],
-     "line": "<phase><raman><band>2 2 6</band><band>2 4 5</band><band>2 9 4</band><band>4 1 0</band><band>5 0 0</band><band>6 1 1</band></raman><elements>Fe O</elements><species>Hematite</species></phase>"
+     "line": "<phase><raman><band rel=\"61\">2 2 6</band><band rel=\"53\">2 4 5</band><band rel=\"25\">2 9 4</band><band rel=\"100\">4 1 0</band><band rel=\"14\">5 0 0</band><band rel=\"35\">6 1 1</band></raman><elements>Fe O</elements><species>Hematite</species></phase>"
     },
     {
      "species": "Quartz",
@@ -1239,7 +1240,7 @@
       205,
       465
      ],
-     "line": "<phase><raman><band>2 0 5</band><band>4 6 5</band></raman><elements>O Si</elements><species>Quartz</species></phase>"
+     "line": "<phase><raman><band rel=\"33\">2 0 5</band><band rel=\"100\">4 6 5</band></raman><elements>O Si</elements><species>Quartz</species></phase>"
     }
    ],
    "libs": {
@@ -1326,7 +1327,7 @@
       1008,
       1140
      ],
-     "line": "<phase><raman><band>4 1 4</band><band>4 9 3</band><band>6 1 8</band><band>1 0 0 8</band><band>1 1 4 0</band></raman><species>Gypsum</species></phase>"
+     "line": "<phase><raman><band rel=\"8\">4 1 4</band><band rel=\"16\">4 9 3</band><band rel=\"5\">6 1 8</band><band rel=\"100\">1 0 0 8</band><band rel=\"6\">1 1 4 0</band></raman><species>Gypsum</species></phase>"
     },
     {
      "species": "Calcite",
@@ -1336,7 +1337,7 @@
       282,
       1086
      ],
-     "line": "<phase><raman><band>1 5 5</band><band>2 8 2</band><band>1 0 8 6</band></raman><species>Calcite</species></phase>"
+     "line": "<phase><raman><band rel=\"6\">1 5 5</band><band rel=\"14\">2 8 2</band><band rel=\"33\">1 0 8 6</band></raman><species>Calcite</species></phase>"
     }
    ],
    "libs": null,
@@ -1417,7 +1418,7 @@
       493,
       1008
      ],
-     "line": "<phase><raman><band>4 9 3</band><band>1 0 0 8</band></raman><species>Gypsum</species></phase>"
+     "line": "<phase><raman><band rel=\"16\">4 9 3</band><band rel=\"100\">1 0 0 8</band></raman><species>Gypsum</species></phase>"
     },
     {
      "species": "Calcite",
@@ -1430,7 +1431,7 @@
       1191,
       1204
      ],
-     "line": "<phase><raman><band>1 5 5</band><band>2 8 2</band><band>7 1 3</band><band>1 0 8 6</band><band>1 1 9 1</band><band>1 2 0 4</band></raman><species>Calcite</species></phase>"
+     "line": "<phase><raman><band rel=\"16\">1 5 5</band><band rel=\"41\">2 8 2</band><band rel=\"9\">7 1 3</band><band rel=\"100\">1 0 8 6</band><band rel=\"10\">1 1 9 1</band><band rel=\"9\">1 2 0 4</band></raman><species>Calcite</species></phase>"
     }
    ],
    "libs": null,
@@ -1516,7 +1517,7 @@
       376,
       842
      ],
-     "line": "<phase><raman><band>2 8 8</band><band>3 1 4</band><band>3 3 7</band><band>3 5 5</band><band>3 7 6</band><band>8 4 2</band></raman><species>Pyrite</species></phase>"
+     "line": "<phase><raman><band rel=\"21\">2 8 8</band><band rel=\"100\">3 1 4</band><band rel=\"41\">3 3 7</band><band rel=\"20\">3 5 5</band><band rel=\"52\">3 7 6</band><band rel=\"8\">8 4 2</band></raman><species>Pyrite</species></phase>"
     },
     {
      "species": "Quartz",
@@ -1526,7 +1527,7 @@
       355,
       465
      ],
-     "line": "<phase><raman><band>2 0 5</band><band>3 5 5</band><band>4 6 5</band></raman><species>Quartz</species></phase>"
+     "line": "<phase><raman><band rel=\"11\">2 0 5</band><band rel=\"20\">3 5 5</band><band rel=\"33\">4 6 5</band></raman><species>Quartz</species></phase>"
     }
    ],
    "libs": null,
@@ -1611,7 +1612,7 @@
       355,
       376
      ],
-     "line": "<phase><raman><band>2 8 8</band><band>3 1 4</band><band>3 3 7</band><band>3 5 5</band><band>3 7 6</band></raman><species>Pyrite</species></phase>"
+     "line": "<phase><raman><band rel=\"21\">2 8 8</band><band rel=\"100\">3 1 4</band><band rel=\"41\">3 3 7</band><band rel=\"25\">3 5 5</band><band rel=\"52\">3 7 6</band></raman><species>Pyrite</species></phase>"
     },
     {
      "species": "Quartz",
@@ -1622,7 +1623,7 @@
       355,
       465
      ],
-     "line": "<phase><raman><band>2 0 5</band><band>2 6 6</band><band>3 5 5</band><band>4 6 5</band></raman><species>Quartz</species></phase>"
+     "line": "<phase><raman><band rel=\"33\">2 0 5</band><band rel=\"11\">2 6 6</band><band rel=\"25\">3 5 5</band><band rel=\"100\">4 6 5</band></raman><species>Quartz</species></phase>"
     }
    ],
    "libs": null,
@@ -1706,7 +1707,7 @@
       514,
       637
      ],
-     "line": "<phase><raman><band>1 4 3</band><band>3 9 6</band><band>5 1 4</band><band>6 3 7</band></raman><species>Anatase</species></phase>"
+     "line": "<phase><raman><band rel=\"28\">1 4 3</band><band rel=\"100\">3 9 6</band><band rel=\"73\">5 1 4</band><band rel=\"9\">6 3 7</band></raman><species>Anatase</species></phase>"
     },
     {
      "species": "Rutile",
@@ -1718,7 +1719,7 @@
       611,
       653
      ],
-     "line": "<phase><raman><band>3 9 6</band><band>4 3 4</band><band>4 4 4</band><band>6 1 1</band><band>6 5 3</band></raman><species>Rutile</species></phase>"
+     "line": "<phase><raman><band rel=\"100\">3 9 6</band><band rel=\"16\">4 3 4</band><band rel=\"19\">4 4 4</band><band rel=\"32\">6 1 1</band><band rel=\"9\">6 5 3</band></raman><species>Rutile</species></phase>"
     }
    ],
    "libs": null,
@@ -1801,7 +1802,7 @@
       396,
       514
      ],
-     "line": "<phase><raman><band>1 4 3</band><band>3 9 6</band><band>5 1 4</band></raman><species>Anatase</species></phase>"
+     "line": "<phase><raman><band rel=\"26\">1 4 3</band><band rel=\"100\">3 9 6</band><band rel=\"68\">5 1 4</band></raman><species>Anatase</species></phase>"
     },
     {
      "species": "Rutile",
@@ -1814,7 +1815,7 @@
       611,
       653
      ],
-     "line": "<phase><raman><band>2 4 3</band><band>3 9 6</band><band>4 3 4</band><band>4 4 4</band><band>6 1 1</band><band>6 5 3</band></raman><species>Rutile</species></phase>"
+     "line": "<phase><raman><band rel=\"20\">2 4 3</band><band rel=\"100\">3 9 6</band><band rel=\"45\">4 3 4</band><band rel=\"54\">4 4 4</band><band rel=\"89\">6 1 1</band><band rel=\"25\">6 5 3</band></raman><species>Rutile</species></phase>"
     }
    ],
    "libs": null,
@@ -1899,7 +1900,7 @@
       666,
       1014
      ],
-     "line": "<phase><raman><band>1 3 9</band><band>3 2 3</band><band>3 5 8</band><band>3 8 9</band><band>6 6 6</band><band>1 0 1 4</band></raman><species>Diopside</species></phase>"
+     "line": "<phase><raman><band rel=\"30\">1 3 9</band><band rel=\"33\">3 2 3</band><band rel=\"20\">3 5 8</band><band rel=\"49\">3 8 9</band><band rel=\"73\">6 6 6</band><band rel=\"100\">1 0 1 4</band></raman><species>Diopside</species></phase>"
     },
     {
      "species": "Calcite",
@@ -1908,7 +1909,7 @@
       282,
       1086
      ],
-     "line": "<phase><raman><band>2 8 2</band><band>1 0 8 6</band></raman><species>Calcite</species></phase>"
+     "line": "<phase><raman><band rel=\"14\">2 8 2</band><band rel=\"33\">1 0 8 6</band></raman><species>Calcite</species></phase>"
     }
    ],
    "libs": null,
@@ -1993,7 +1994,7 @@
       666,
       1014
      ],
-     "line": "<phase><raman><band>1 3 9</band><band>3 2 3</band><band>3 5 8</band><band>3 8 9</band><band>6 6 6</band><band>1 0 1 4</band></raman><species>Diopside</species></phase>"
+     "line": "<phase><raman><band rel=\"30\">1 3 9</band><band rel=\"33\">3 2 3</band><band rel=\"20\">3 5 8</band><band rel=\"49\">3 8 9</band><band rel=\"73\">6 6 6</band><band rel=\"100\">1 0 1 4</band></raman><species>Diopside</species></phase>"
     },
     {
      "species": "Calcite",
@@ -2002,7 +2003,7 @@
       282,
       1086
      ],
-     "line": "<phase><raman><band>2 8 2</band><band>1 0 8 6</band></raman><species>Calcite</species></phase>"
+     "line": "<phase><raman><band rel=\"41\">2 8 2</band><band rel=\"100\">1 0 8 6</band></raman><species>Calcite</species></phase>"
     }
    ],
    "libs": null,
@@ -2085,7 +2086,7 @@
       989,
       1144
      ],
-     "line": "<phase><raman><band>4 6 2</band><band>6 1 7</band><band>9 8 9</band><band>1 1 4 4</band></raman><species>Baryte</species></phase>"
+     "line": "<phase><raman><band rel=\"27\">4 6 2</band><band rel=\"5\">6 1 7</band><band rel=\"100\">9 8 9</band><band rel=\"5\">1 1 4 4</band></raman><species>Baryte</species></phase>"
     },
     {
      "species": "Calcite",
@@ -2096,7 +2097,7 @@
       1086,
       1191
      ],
-     "line": "<phase><raman><band>1 5 5</band><band>2 8 2</band><band>1 0 8 6</band><band>1 1 9 1</band></raman><species>Calcite</species></phase>"
+     "line": "<phase><raman><band rel=\"6\">1 5 5</band><band rel=\"14\">2 8 2</band><band rel=\"33\">1 0 8 6</band><band rel=\"3\">1 1 9 1</band></raman><species>Calcite</species></phase>"
     }
    ],
    "libs": null,
@@ -2177,7 +2178,7 @@
       462,
       989
      ],
-     "line": "<phase><raman><band>4 6 2</band><band>9 8 9</band></raman><species>Baryte</species></phase>"
+     "line": "<phase><raman><band rel=\"27\">4 6 2</band><band rel=\"100\">9 8 9</band></raman><species>Baryte</species></phase>"
     },
     {
      "species": "Calcite",
@@ -2190,7 +2191,7 @@
       1191,
       1204
      ],
-     "line": "<phase><raman><band>1 5 5</band><band>2 8 2</band><band>7 1 3</band><band>1 0 8 6</band><band>1 1 9 1</band><band>1 2 0 4</band></raman><species>Calcite</species></phase>"
+     "line": "<phase><raman><band rel=\"16\">1 5 5</band><band rel=\"41\">2 8 2</band><band rel=\"9\">7 1 3</band><band rel=\"100\">1 0 8 6</band><band rel=\"10\">1 1 9 1</band><band rel=\"9\">1 2 0 4</band></raman><species>Calcite</species></phase>"
     }
    ],
    "libs": null,
@@ -2866,7 +2867,7 @@
    "sample": "mix:Calcite+Quartz:0.75",
    "pair": "sample>group",
    "k": 1,
-   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"16\">1 5 5</band><band rel=\"11\">2 0 5</band><band rel=\"41\">2 8 2</band><band rel=\"33\">4 6 5</band><band rel=\"9\">7 1 3</band><band rel=\"100\">1 0 8 6</band><band rel=\"10\">1 1 9 1</band><band rel=\"9\">1 2 0 4</band></raman>\n<phase><raman><band>1 5 5</band><band>2 8 2</band><band>7 1 3</band><band>1 0 8 6</band><band>1 1 9 1</band><band>1 2 0 4</band></raman><species>Calcite</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
+   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"16\">1 5 5</band><band rel=\"11\">2 0 5</band><band rel=\"41\">2 8 2</band><band rel=\"33\">4 6 5</band><band rel=\"9\">7 1 3</band><band rel=\"100\">1 0 8 6</band><band rel=\"10\">1 1 9 1</band><band rel=\"9\">1 2 0 4</band></raman>\n<phase><raman><band rel=\"16\">1 5 5</band><band rel=\"41\">2 8 2</band><band rel=\"9\">7 1 3</band><band rel=\"100\">1 0 8 6</band><band rel=\"10\">1 1 9 1</band><band rel=\"9\">1 2 0 4</band></raman><species>Calcite</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
    "max_new": 128,
    "stop": [
     "</phase>",
@@ -2901,7 +2902,7 @@
    "sample": "mix:Calcite+Quartz:0.5",
    "pair": "sample>group",
    "k": 1,
-   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"16\">1 5 5</band><band rel=\"33\">2 0 5</band><band rel=\"11\">2 6 6</band><band rel=\"41\">2 8 2</band><band rel=\"100\">4 6 5</band><band rel=\"100\">1 0 8 6</band><band rel=\"10\">1 1 9 1</band><band rel=\"9\">1 2 0 4</band></raman>\n<phase><raman><band>1 5 5</band><band>2 8 2</band><band>1 0 8 6</band><band>1 1 9 1</band><band>1 2 0 4</band></raman><species>Calcite</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
+   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"16\">1 5 5</band><band rel=\"33\">2 0 5</band><band rel=\"11\">2 6 6</band><band rel=\"41\">2 8 2</band><band rel=\"100\">4 6 5</band><band rel=\"100\">1 0 8 6</band><band rel=\"10\">1 1 9 1</band><band rel=\"9\">1 2 0 4</band></raman>\n<phase><raman><band rel=\"16\">1 5 5</band><band rel=\"41\">2 8 2</band><band rel=\"100\">1 0 8 6</band><band rel=\"10\">1 1 9 1</band><band rel=\"9\">1 2 0 4</band></raman><species>Calcite</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
    "max_new": 128,
    "stop": [
     "</phase>",
@@ -2936,7 +2937,7 @@
    "sample": "mix+libs:Calcite+Quartz:0.5",
    "pair": "sample>group",
    "k": 1,
-   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"16\">1 5 5</band><band rel=\"33\">2 0 5</band><band rel=\"11\">2 6 6</band><band rel=\"41\">2 8 2</band><band rel=\"100\">4 6 5</band><band rel=\"100\">1 0 8 6</band><band rel=\"10\">1 1 9 1</band><band rel=\"9\">1 2 0 4</band></raman>\n<libs temperature_k=\"10000\"><peak rel=\"100\">1 9 3 . 0 9</peak><peak rel=\"43\">2 1 2 . 4 1</peak><peak rel=\"6\">2 4 7 . 8 6</peak><peak rel=\"100\">2 5 1 . 6 1</peak><peak rel=\"33\">2 5 2 . 8 5</peak><peak rel=\"58\">2 8 8 . 1 6</peak><peak rel=\"100\">4 2 2 . 6 7</peak><peak rel=\"12\">4 3 0 . 2 5</peak><peak rel=\"12\">4 4 5 . 4 8</peak><peak rel=\"8\">6 4 3 . 9 1</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak><peak rel=\"0.6\">9 0 9 . 4 8</peak><peak rel=\"0.6\">9 4 0 . 5 7</peak></libs>\n<phase><raman><band>1 5 5</band><band>2 8 2</band><band>1 0 8 6</band><band>1 1 9 1</band><band>1 2 0 4</band></raman><elements>C Ca O</elements><species>Calcite</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
+   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"16\">1 5 5</band><band rel=\"33\">2 0 5</band><band rel=\"11\">2 6 6</band><band rel=\"41\">2 8 2</band><band rel=\"100\">4 6 5</band><band rel=\"100\">1 0 8 6</band><band rel=\"10\">1 1 9 1</band><band rel=\"9\">1 2 0 4</band></raman>\n<libs temperature_k=\"10000\"><peak rel=\"100\">1 9 3 . 0 9</peak><peak rel=\"43\">2 1 2 . 4 1</peak><peak rel=\"6\">2 4 7 . 8 6</peak><peak rel=\"100\">2 5 1 . 6 1</peak><peak rel=\"33\">2 5 2 . 8 5</peak><peak rel=\"58\">2 8 8 . 1 6</peak><peak rel=\"100\">4 2 2 . 6 7</peak><peak rel=\"12\">4 3 0 . 2 5</peak><peak rel=\"12\">4 4 5 . 4 8</peak><peak rel=\"8\">6 4 3 . 9 1</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak><peak rel=\"0.6\">9 0 9 . 4 8</peak><peak rel=\"0.6\">9 4 0 . 5 7</peak></libs>\n<phase><raman><band rel=\"16\">1 5 5</band><band rel=\"41\">2 8 2</band><band rel=\"100\">1 0 8 6</band><band rel=\"10\">1 1 9 1</band><band rel=\"9\">1 2 0 4</band></raman><elements>C Ca O</elements><species>Calcite</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
    "max_new": 128,
    "stop": [
     "</phase>",
@@ -2971,7 +2972,7 @@
    "sample": "mix:Hematite+Quartz:0.75",
    "pair": "sample>group",
    "k": 1,
-   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"61\">2 2 6</band><band rel=\"53\">2 4 5</band><band rel=\"25\">2 9 4</band><band rel=\"100\">4 1 0</band><band rel=\"33\">4 6 5</band><band rel=\"14\">5 0 0</band><band rel=\"35\">6 1 1</band><band rel=\"11\">6 2 4</band></raman>\n<phase><raman><band>2 2 6</band><band>2 4 5</band><band>2 9 4</band><band>4 1 0</band><band>5 0 0</band><band>6 1 1</band><band>6 2 4</band></raman><species>Hematite</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
+   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"61\">2 2 6</band><band rel=\"53\">2 4 5</band><band rel=\"25\">2 9 4</band><band rel=\"100\">4 1 0</band><band rel=\"33\">4 6 5</band><band rel=\"14\">5 0 0</band><band rel=\"35\">6 1 1</band><band rel=\"11\">6 2 4</band></raman>\n<phase><raman><band rel=\"61\">2 2 6</band><band rel=\"53\">2 4 5</band><band rel=\"25\">2 9 4</band><band rel=\"100\">4 1 0</band><band rel=\"14\">5 0 0</band><band rel=\"35\">6 1 1</band><band rel=\"11\">6 2 4</band></raman><species>Hematite</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
    "max_new": 128,
    "stop": [
     "</phase>",
@@ -3006,7 +3007,7 @@
    "sample": "mix:Hematite+Quartz:0.5",
    "pair": "sample>group",
    "k": 1,
-   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"33\">2 0 5</band><band rel=\"61\">2 2 6</band><band rel=\"53\">2 4 5</band><band rel=\"25\">2 9 4</band><band rel=\"100\">4 1 0</band><band rel=\"100\">4 6 5</band><band rel=\"14\">5 0 0</band><band rel=\"35\">6 1 1</band></raman>\n<phase><raman><band>2 2 6</band><band>2 4 5</band><band>2 9 4</band><band>4 1 0</band><band>5 0 0</band><band>6 1 1</band></raman><species>Hematite</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
+   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"33\">2 0 5</band><band rel=\"61\">2 2 6</band><band rel=\"53\">2 4 5</band><band rel=\"25\">2 9 4</band><band rel=\"100\">4 1 0</band><band rel=\"100\">4 6 5</band><band rel=\"14\">5 0 0</band><band rel=\"35\">6 1 1</band></raman>\n<phase><raman><band rel=\"61\">2 2 6</band><band rel=\"53\">2 4 5</band><band rel=\"25\">2 9 4</band><band rel=\"100\">4 1 0</band><band rel=\"14\">5 0 0</band><band rel=\"35\">6 1 1</band></raman><species>Hematite</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
    "max_new": 128,
    "stop": [
     "</phase>",
@@ -3041,7 +3042,7 @@
    "sample": "mix+libs:Hematite+Quartz:0.5",
    "pair": "sample>group",
    "k": 1,
-   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"33\">2 0 5</band><band rel=\"61\">2 2 6</band><band rel=\"53\">2 4 5</band><band rel=\"25\">2 9 4</band><band rel=\"100\">4 1 0</band><band rel=\"100\">4 6 5</band><band rel=\"14\">5 0 0</band><band rel=\"35\">6 1 1</band></raman>\n<libs temperature_k=\"10000\"><peak rel=\"43\">2 1 2 . 4 1</peak><peak rel=\"100\">2 4 8 . 3 3</peak><peak rel=\"68\">2 4 8 . 8 1</peak><peak rel=\"42\">2 4 9 . 0 6</peak><peak rel=\"100\">2 5 1 . 6 1</peak><peak rel=\"39\">2 5 2 . 2 8</peak><peak rel=\"33\">2 5 2 . 8 5</peak><peak rel=\"58\">2 8 8 . 1 6</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak></libs>\n<phase><raman><band>2 2 6</band><band>2 4 5</band><band>2 9 4</band><band>4 1 0</band><band>5 0 0</band><band>6 1 1</band></raman><elements>Fe O</elements><species>Hematite</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
+   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"33\">2 0 5</band><band rel=\"61\">2 2 6</band><band rel=\"53\">2 4 5</band><band rel=\"25\">2 9 4</band><band rel=\"100\">4 1 0</band><band rel=\"100\">4 6 5</band><band rel=\"14\">5 0 0</band><band rel=\"35\">6 1 1</band></raman>\n<libs temperature_k=\"10000\"><peak rel=\"43\">2 1 2 . 4 1</peak><peak rel=\"100\">2 4 8 . 3 3</peak><peak rel=\"68\">2 4 8 . 8 1</peak><peak rel=\"42\">2 4 9 . 0 6</peak><peak rel=\"100\">2 5 1 . 6 1</peak><peak rel=\"39\">2 5 2 . 2 8</peak><peak rel=\"33\">2 5 2 . 8 5</peak><peak rel=\"58\">2 8 8 . 1 6</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak></libs>\n<phase><raman><band rel=\"61\">2 2 6</band><band rel=\"53\">2 4 5</band><band rel=\"25\">2 9 4</band><band rel=\"100\">4 1 0</band><band rel=\"14\">5 0 0</band><band rel=\"35\">6 1 1</band></raman><elements>Fe O</elements><species>Hematite</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
    "max_new": 128,
    "stop": [
     "</phase>",
@@ -3076,7 +3077,7 @@
    "sample": "mix:Gypsum+Calcite:0.75",
    "pair": "sample>group",
    "k": 1,
-   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"6\">1 5 5</band><band rel=\"14\">2 8 2</band><band rel=\"8\">4 1 4</band><band rel=\"16\">4 9 3</band><band rel=\"5\">6 1 8</band><band rel=\"100\">1 0 0 8</band><band rel=\"33\">1 0 8 6</band><band rel=\"6\">1 1 4 0</band></raman>\n<phase><raman><band>4 1 4</band><band>4 9 3</band><band>6 1 8</band><band>1 0 0 8</band><band>1 1 4 0</band></raman><species>Gypsum</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
+   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"6\">1 5 5</band><band rel=\"14\">2 8 2</band><band rel=\"8\">4 1 4</band><band rel=\"16\">4 9 3</band><band rel=\"5\">6 1 8</band><band rel=\"100\">1 0 0 8</band><band rel=\"33\">1 0 8 6</band><band rel=\"6\">1 1 4 0</band></raman>\n<phase><raman><band rel=\"8\">4 1 4</band><band rel=\"16\">4 9 3</band><band rel=\"5\">6 1 8</band><band rel=\"100\">1 0 0 8</band><band rel=\"6\">1 1 4 0</band></raman><species>Gypsum</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
    "max_new": 128,
    "stop": [
     "</phase>",
@@ -3111,7 +3112,7 @@
    "sample": "mix:Gypsum+Calcite:0.5",
    "pair": "sample>group",
    "k": 1,
-   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"16\">1 5 5</band><band rel=\"41\">2 8 2</band><band rel=\"16\">4 9 3</band><band rel=\"9\">7 1 3</band><band rel=\"100\">1 0 0 8</band><band rel=\"100\">1 0 8 6</band><band rel=\"10\">1 1 9 1</band><band rel=\"9\">1 2 0 4</band></raman>\n<phase><raman><band>4 9 3</band><band>1 0 0 8</band></raman><species>Gypsum</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
+   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"16\">1 5 5</band><band rel=\"41\">2 8 2</band><band rel=\"16\">4 9 3</band><band rel=\"9\">7 1 3</band><band rel=\"100\">1 0 0 8</band><band rel=\"100\">1 0 8 6</band><band rel=\"10\">1 1 9 1</band><band rel=\"9\">1 2 0 4</band></raman>\n<phase><raman><band rel=\"16\">4 9 3</band><band rel=\"100\">1 0 0 8</band></raman><species>Gypsum</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
    "max_new": 128,
    "stop": [
     "</phase>",
@@ -3146,7 +3147,7 @@
    "sample": "mix:Pyrite+Quartz:0.75",
    "pair": "sample>group",
    "k": 1,
-   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"11\">2 0 5</band><band rel=\"21\">2 8 8</band><band rel=\"100\">3 1 4</band><band rel=\"41\">3 3 7</band><band rel=\"20\">3 5 5</band><band rel=\"52\">3 7 6</band><band rel=\"33\">4 6 5</band><band rel=\"8\">8 4 2</band></raman>\n<phase><raman><band>2 8 8</band><band>3 1 4</band><band>3 3 7</band><band>3 5 5</band><band>3 7 6</band><band>8 4 2</band></raman><species>Pyrite</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
+   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"11\">2 0 5</band><band rel=\"21\">2 8 8</band><band rel=\"100\">3 1 4</band><band rel=\"41\">3 3 7</band><band rel=\"20\">3 5 5</band><band rel=\"52\">3 7 6</band><band rel=\"33\">4 6 5</band><band rel=\"8\">8 4 2</band></raman>\n<phase><raman><band rel=\"21\">2 8 8</band><band rel=\"100\">3 1 4</band><band rel=\"41\">3 3 7</band><band rel=\"20\">3 5 5</band><band rel=\"52\">3 7 6</band><band rel=\"8\">8 4 2</band></raman><species>Pyrite</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
    "max_new": 128,
    "stop": [
     "</phase>",
@@ -3181,7 +3182,7 @@
    "sample": "mix:Pyrite+Quartz:0.5",
    "pair": "sample>group",
    "k": 1,
-   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"33\">2 0 5</band><band rel=\"11\">2 6 6</band><band rel=\"21\">2 8 8</band><band rel=\"100\">3 1 4</band><band rel=\"41\">3 3 7</band><band rel=\"25\">3 5 5</band><band rel=\"52\">3 7 6</band><band rel=\"100\">4 6 5</band></raman>\n<phase><raman><band>2 8 8</band><band>3 1 4</band><band>3 3 7</band><band>3 5 5</band><band>3 7 6</band></raman><species>Pyrite</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
+   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"33\">2 0 5</band><band rel=\"11\">2 6 6</band><band rel=\"21\">2 8 8</band><band rel=\"100\">3 1 4</band><band rel=\"41\">3 3 7</band><band rel=\"25\">3 5 5</band><band rel=\"52\">3 7 6</band><band rel=\"100\">4 6 5</band></raman>\n<phase><raman><band rel=\"21\">2 8 8</band><band rel=\"100\">3 1 4</band><band rel=\"41\">3 3 7</band><band rel=\"25\">3 5 5</band><band rel=\"52\">3 7 6</band></raman><species>Pyrite</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
    "max_new": 128,
    "stop": [
     "</phase>",
@@ -3216,7 +3217,7 @@
    "sample": "mix:Anatase+Rutile:0.75",
    "pair": "sample>group",
    "k": 1,
-   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"28\">1 4 3</band><band rel=\"100\">3 9 6</band><band rel=\"16\">4 3 4</band><band rel=\"19\">4 4 4</band><band rel=\"73\">5 1 4</band><band rel=\"32\">6 1 1</band><band rel=\"9\">6 3 7</band><band rel=\"9\">6 5 3</band></raman>\n<phase><raman><band>1 4 3</band><band>3 9 6</band><band>5 1 4</band><band>6 3 7</band></raman><species>Anatase</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
+   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"28\">1 4 3</band><band rel=\"100\">3 9 6</band><band rel=\"16\">4 3 4</band><band rel=\"19\">4 4 4</band><band rel=\"73\">5 1 4</band><band rel=\"32\">6 1 1</band><band rel=\"9\">6 3 7</band><band rel=\"9\">6 5 3</band></raman>\n<phase><raman><band rel=\"28\">1 4 3</band><band rel=\"100\">3 9 6</band><band rel=\"73\">5 1 4</band><band rel=\"9\">6 3 7</band></raman><species>Anatase</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
    "max_new": 128,
    "stop": [
     "</phase>",
@@ -3251,7 +3252,7 @@
    "sample": "mix:Anatase+Rutile:0.5",
    "pair": "sample>group",
    "k": 1,
-   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"26\">1 4 3</band><band rel=\"20\">2 4 3</band><band rel=\"100\">3 9 6</band><band rel=\"45\">4 3 4</band><band rel=\"54\">4 4 4</band><band rel=\"68\">5 1 4</band><band rel=\"89\">6 1 1</band><band rel=\"25\">6 5 3</band></raman>\n<phase><raman><band>1 4 3</band><band>3 9 6</band><band>5 1 4</band></raman><species>Anatase</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
+   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"26\">1 4 3</band><band rel=\"20\">2 4 3</band><band rel=\"100\">3 9 6</band><band rel=\"45\">4 3 4</band><band rel=\"54\">4 4 4</band><band rel=\"68\">5 1 4</band><band rel=\"89\">6 1 1</band><band rel=\"25\">6 5 3</band></raman>\n<phase><raman><band rel=\"26\">1 4 3</band><band rel=\"100\">3 9 6</band><band rel=\"68\">5 1 4</band></raman><species>Anatase</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
    "max_new": 128,
    "stop": [
     "</phase>",
@@ -3286,7 +3287,7 @@
    "sample": "mix:Diopside+Calcite:0.75",
    "pair": "sample>group",
    "k": 1,
-   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"30\">1 3 9</band><band rel=\"14\">2 8 2</band><band rel=\"33\">3 2 3</band><band rel=\"20\">3 5 8</band><band rel=\"49\">3 8 9</band><band rel=\"73\">6 6 6</band><band rel=\"100\">1 0 1 4</band><band rel=\"33\">1 0 8 6</band></raman>\n<phase><raman><band>1 3 9</band><band>3 2 3</band><band>3 5 8</band><band>3 8 9</band><band>6 6 6</band><band>1 0 1 4</band></raman><species>Diopside</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
+   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"30\">1 3 9</band><band rel=\"14\">2 8 2</band><band rel=\"33\">3 2 3</band><band rel=\"20\">3 5 8</band><band rel=\"49\">3 8 9</band><band rel=\"73\">6 6 6</band><band rel=\"100\">1 0 1 4</band><band rel=\"33\">1 0 8 6</band></raman>\n<phase><raman><band rel=\"30\">1 3 9</band><band rel=\"33\">3 2 3</band><band rel=\"20\">3 5 8</band><band rel=\"49\">3 8 9</band><band rel=\"73\">6 6 6</band><band rel=\"100\">1 0 1 4</band></raman><species>Diopside</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
    "max_new": 128,
    "stop": [
     "</phase>",
@@ -3321,7 +3322,7 @@
    "sample": "mix:Diopside+Calcite:0.5",
    "pair": "sample>group",
    "k": 1,
-   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"30\">1 3 9</band><band rel=\"41\">2 8 2</band><band rel=\"33\">3 2 3</band><band rel=\"20\">3 5 8</band><band rel=\"49\">3 8 9</band><band rel=\"73\">6 6 6</band><band rel=\"100\">1 0 1 4</band><band rel=\"100\">1 0 8 6</band></raman>\n<phase><raman><band>1 3 9</band><band>3 2 3</band><band>3 5 8</band><band>3 8 9</band><band>6 6 6</band><band>1 0 1 4</band></raman><species>Diopside</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
+   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"30\">1 3 9</band><band rel=\"41\">2 8 2</band><band rel=\"33\">3 2 3</band><band rel=\"20\">3 5 8</band><band rel=\"49\">3 8 9</band><band rel=\"73\">6 6 6</band><band rel=\"100\">1 0 1 4</band><band rel=\"100\">1 0 8 6</band></raman>\n<phase><raman><band rel=\"30\">1 3 9</band><band rel=\"33\">3 2 3</band><band rel=\"20\">3 5 8</band><band rel=\"49\">3 8 9</band><band rel=\"73\">6 6 6</band><band rel=\"100\">1 0 1 4</band></raman><species>Diopside</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
    "max_new": 128,
    "stop": [
     "</phase>",
@@ -3356,7 +3357,7 @@
    "sample": "mix:Baryte+Calcite:0.75",
    "pair": "sample>group",
    "k": 1,
-   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"6\">1 5 5</band><band rel=\"14\">2 8 2</band><band rel=\"27\">4 6 2</band><band rel=\"5\">6 1 7</band><band rel=\"100\">9 8 9</band><band rel=\"33\">1 0 8 6</band><band rel=\"5\">1 1 4 4</band><band rel=\"3\">1 1 9 1</band></raman>\n<phase><raman><band>4 6 2</band><band>6 1 7</band><band>9 8 9</band><band>1 1 4 4</band></raman><species>Baryte</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
+   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"6\">1 5 5</band><band rel=\"14\">2 8 2</band><band rel=\"27\">4 6 2</band><band rel=\"5\">6 1 7</band><band rel=\"100\">9 8 9</band><band rel=\"33\">1 0 8 6</band><band rel=\"5\">1 1 4 4</band><band rel=\"3\">1 1 9 1</band></raman>\n<phase><raman><band rel=\"27\">4 6 2</band><band rel=\"5\">6 1 7</band><band rel=\"100\">9 8 9</band><band rel=\"5\">1 1 4 4</band></raman><species>Baryte</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
    "max_new": 128,
    "stop": [
     "</phase>",
@@ -3391,7 +3392,7 @@
    "sample": "mix:Baryte+Calcite:0.5",
    "pair": "sample>group",
    "k": 1,
-   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"16\">1 5 5</band><band rel=\"41\">2 8 2</band><band rel=\"27\">4 6 2</band><band rel=\"9\">7 1 3</band><band rel=\"100\">9 8 9</band><band rel=\"100\">1 0 8 6</band><band rel=\"10\">1 1 9 1</band><band rel=\"9\">1 2 0 4</band></raman>\n<phase><raman><band>4 6 2</band><band>9 8 9</band></raman><species>Baryte</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
+   "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band rel=\"16\">1 5 5</band><band rel=\"41\">2 8 2</band><band rel=\"27\">4 6 2</band><band rel=\"9\">7 1 3</band><band rel=\"100\">9 8 9</band><band rel=\"100\">1 0 8 6</band><band rel=\"10\">1 1 9 1</band><band rel=\"9\">1 2 0 4</band></raman>\n<phase><raman><band rel=\"27\">4 6 2</band><band rel=\"100\">9 8 9</band></raman><species>Baryte</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
    "max_new": 128,
    "stop": [
     "</phase>",

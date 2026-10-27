@@ -1,35 +1,52 @@
 // Prompt builders and scorers shared by the page and the node check (test_probe_lib.js).
-// They mirror the Python probes: corpus_xml.stripped_record + fim_transform.fim_wrap (PSM)
-// for prompts, probe_chains.extract / score and probe_scoring.score("bands") for verdicts.
+// They mirror the Python probes: corpus_xml2.head / group + fim_transform.fim_wrap (PSM) for the spectrum -> name
+// prompts in §26's sample syntax (build_probes.record_text), corpus_xml.stripped_record for the record pairs;
+// demo_scoring.answer_name / judge and probe_scoring.score("bands") for verdicts.
 (function (root) {
   const PRE = "<|fim_prefix|>", SUF = "<|fim_suffix|>", MID = "<|fim_middle|>";
   const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const digits = (v) => String(v).split("").join(" ");
   const psm = (pre, suf) => PRE + pre + SUF + suf + MID;
 
-  // bands (strongest first) -> name, resolution field 1, digit-spaced values (§22j-§22l format)
-  const ramanBlock = (bands) =>
-    '<raman resolution_cm1="1">' + bands.map((b, i) => (i === 0 ? `<top>${digits(b)}</top>` : `<next>${digits(b)}</next>`)).join("") + "</raman>";
-  function bandsToName(bands) {
-    return psm('<mineral species="', `">\n${ramanBlock(bands)}\n</mineral>`);
+  // The sample syntax (corpus_xml2): `bandsRel` is [[position cm-1, intensity 1-100 or null], ...]; the bands are written
+  // position-sorted, digit by digit, each with rel="" when the intensities are given (all or none, as a sample shows them).
+  const sortedBands = (bandsRel) => [...bandsRel].sort((a, b) => a[0] - b[0]);
+  const bandElems = (bandsRel) => sortedBands(bandsRel).map(([b, r]) => `<band${r == null ? "" : ` rel="${r}"`}>${digits(b)}</band>`).join("");
+  const observedRaman = (bandsRel) => `<raman resolution_cm1="1">${bandElems(bandsRel)}</raman>`;
+  // the LIBS block in §23f's measured form: every element's lines at `temperatureK`, unlabeled, in wavelength order, each
+  // with its within-element intensity. `peaks` is [[nm, rel], ...] as the probe file stores it: strings already in
+  // corpus_xml.libs_peaks_block's spelling (two decimals; rel whole from 1, one decimal below), so the block is rebuilt
+  // byte for byte; the digits are spaced like the bands.
+  const libsBlock = (peaks, temperatureK) => `<libs temperature_k="${temperatureK}">` + peaks.map(([nm, rel]) => `<peak rel="${rel}">${digits(nm)}</peak>`).join("") + "</libs>";
+
+  // bands -> name: the lookup (corpus_xml2's x2:lookup row): one phase's group, then <species> to fill
+  function bandsToName(bandsRel) {
+    return psm(`<sample>\n<phase><raman>${bandElems(bandsRel)}</raman><species>`, "</species></phase>\n</sample>");
   }
-  // bands + the LIBS lines in §23f's measured form -> name: every element's lines at `temperatureK`, unlabeled, in
-  // wavelength order, each with its within-element intensity. `peaks` is [[nm, rel], ...] as the probe file stores it:
-  // strings already in corpus_xml.libs_peaks_block's spelling (two decimals; rel whole from 1, one decimal below), so
-  // the block is rebuilt byte for byte; the digits are spaced like the bands.
-  function bandsLinesToName(bands, peaks, temperatureK) {
-    const libs = `<libs temperature_k="${temperatureK}">` + peaks.map(([nm, rel]) => `<peak rel="${rel}">${digits(nm)}</peak>`).join("") + "</libs>";
-    return psm('<mineral species="', `">\n${ramanBlock(bands)}\n${libs}\n</mineral>`);
+  // the chain (probe_xml2.prompt_for): the observed Raman block alone -> the phase the model writes
+  function ramanToName(bandsRel) {
+    return psm(`<sample>\n${observedRaman(bandsRel)}\n`, "\n</sample>");
+  }
+  // the chain with both blocks: Raman + the LIBS lines -> the phase (its bands and elements, then the name)
+  function bandsLinesToName(bandsRel, peaks, temperatureK) {
+    return psm(`<sample>\n${observedRaman(bandsRel)}\n${libsBlock(peaks, temperatureK)}\n`, "\n</sample>");
   }
   // name -> formula (granular pair, plain text)
   function nameToFormula(name) {
     return psm(`<mineral species="${esc(name)}" formula="`, '">\n</mineral>');
   }
 
+  // The answer in a generation (demo_scoring.answer_name): for a name, the first <species> of a written phase, else the
+  // first line cut at the record's closing quote or the lookup's closing tag.
   function extract(gen, target) {
     const g = gen.replace(/^\s+/, "");
     if (target === "bands") return g.split("\n")[0].trim();
-    const stop = target === "name" || target === "formula" ? '"' : "<";
+    if (target === "name") {
+      const phases = parsePhases(gen);
+      if (phases.length) return phases[0].species;
+      return g.split("\n")[0].split(/["<]/)[0].trim();
+    }
+    const stop = target === "formula" ? '"' : "<";
     return g.split(stop)[0].split("\n")[0].trim();
   }
   const canon = (s) => s.replace(/\s+/g, "").replace(/·/g, ".").toLowerCase().replace(/\.+$/, "");
@@ -159,7 +176,8 @@
     if (typeof pair === "string" && pair.startsWith("sample>")) return scoreSample(pair, gen, gold, k).status;
     const a = extract(gen, target);
     if (target === "name") {
-      const st = scoreName(a, gold.name);
+      let st = scoreName(a, gold.name);
+      if (st === "HIT" && parsePhases(gen).length > 1) st = "NEAR";  // a chain answer: the species first, then phases that are not there
       if (st === "MISS" && pair === "formula>name" && (gold.polymorphs || []).some((p) => scoreName(a, p) === "HIT")) return "NEAR";
       return st;
     }
@@ -185,8 +203,8 @@
     return [...extract(gen, "bands").matchAll(/<(?:top|next)>\s*([\d.]+)\s*</g)].map((m) => Number(m[1]));
   }
 
-  const api = { bandsToName, bandsLinesToName, nameToFormula, extract, score, bandList, digits, composition, formulaStated, formulaSpelled,
-    samplePrompt, groupPrompt, parsePhases, parseGroup, scoreSample, nameHit };
+  const api = { bandsToName, ramanToName, bandsLinesToName, nameToFormula, extract, score, bandList, digits, composition, formulaStated, formulaSpelled,
+    samplePrompt, groupPrompt, parsePhases, parseGroup, scoreSample, nameHit, bandElems };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.ProbeLib = api;
 })(this);

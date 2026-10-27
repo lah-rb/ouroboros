@@ -167,8 +167,9 @@ details pre { margin: 8px 0 0; }
 .try { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
 .inputs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 input { font: 15px var(--mono); padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--code); color: var(--ink); }
-input.band-in { width: 84px; }
+input.bands-in { width: 380px; max-width: 100%; font-family: var(--mono); }
 input.name-in { width: 220px; }
+.answer .els { color: var(--muted); font-size: 13px; }
 .hint { font-size: 13px; color: var(--muted); }
 /* bands alone vs bands + LIBS lines (one model) */
 .cue-bar { display: grid; gap: 14px; margin-bottom: 16px; }
@@ -303,18 +304,18 @@ table.src .docs-inline { display: none; font-size: 12px; color: var(--muted); }
 const L = window.ProbeLib;
 const TABS = [
   { group: "Spectrum → mineral" },
-  { id: "bands>name", label: "Raman bands → name", lede: "The four strongest Raman bands of a reference spectrum, strongest first, written digit by digit. The model names the mineral." },
-  { id: "bands+lines>name", label: "Bands + LIBS lines → name", lede: "The same four Raman bands plus the LIBS emission lines of every element present, unlabeled, in wavelength order with their relative intensities, as the LIBS layer predicts them at 10,000 K: the form the model trained on." },
+  { id: "bands>name", label: "Raman bands → name", lede: "The six strongest Raman bands of a reference spectrum as one phase of a sample: position-sorted, written digit by digit, each with its relative intensity (the strongest is 100). The model names the phase. This is stage 3's lookup; the record form of stages 1–2 (<top>, <next>) is gone from the page since 2026-10-27." },
+  { id: "bands+lines>name", label: "Bands + LIBS lines → name", lede: "The same six Raman bands as a sample's observed block, plus the LIBS emission lines of every element present, unlabeled, in wavelength order with their relative intensities, as the LIBS layer predicts them at 10,000 K. The model writes the phase: the bands and elements it claims, then the name." },
   { id: "formula>name", label: "Formula → name", lede: "Only the chemical formula. Polymorphs share a formula, so this cue alone cannot always decide: naming the polymorph twin counts as near, and the odds under the answer show how the model weighs the twins." },
   { group: "Mineral → spectrum" },
   { id: "name>formula", label: "Name → formula", lede: "The mineral name. The model writes its formula. A hit is the formula in the blank; the formula stated elsewhere, in parentheses or spelled out (titanium dioxide) counts as near." },
-  { id: "name>bands", label: "Name → Raman bands", lede: "Name, formula and crystal system; no laser (the record's laser line was dropped on 2026-10-27, the resolution header stands in its place). The model writes the four strongest Raman bands, strongest first. A hit is all four within ±10 cm⁻¹; some of them counts as near." },
+  { id: "name>bands", label: "Name → Raman bands", lede: "Name, formula and crystal system in the record form of stages 1–2; no laser (the record's laser line was dropped on 2026-10-27, the resolution header stands in its place). The model writes the four strongest Raman bands, strongest first. A hit is all four within ±10 cm⁻¹; some of them counts as near. The sample syntax has no row that asks for a spectrum from a name, and the model writes none when asked that way (0 of 60), so this tab keeps the record." },
   { group: "Samples (stage 3)", needs: "samples" },
   { id: "sample>phases", label: "Sample → phases", needs: "samples", lede: "Stage 3's task. A sample's observed Raman bands, position-sorted (with intensities when the instrument gives them), and its LIBS lines; the model writes the phases, strongest first, each as the bands and elements it claims and then its name, and closes the sample. Each card lines the bands up in columns: the jumble the model saw, which phase each band belongs to, and what the model wrote. A hit names every phase and nothing else; naming the strongest phase first counts as near. Today the model writes one phase: it names the major phase and claims every band." },
   { id: "sample>group", label: "Sort the bands", needs: "samples", lede: "The sort step alone. The sample, the phases before this one as the record has them, then an open phase: the model writes which observed bands (and elements) belong to it. Each strip lines up with the jumble above it: green where a claimed band belongs, red where it does not, hollow where a band was missed. A hit claims exactly the phase's bands; half right by precision and recall counts as near. A band no phase explains should be left out." },
   { group: "Stories" },
   { id: "polymorphs", label: "Polymorphs", lede: "Calcite and aragonite are both CaCO₃; anatase and rutile are both TiO₂. The formula cannot tell them apart, and the odds under each answer show how the model weighs the twins. The spectrum can." },
-  { id: "live", label: "Live demo", lede: "The model runs here, in this browser: the candle backend compiled to WebAssembly, fed the same quantized weights the server uses. Nothing on this tab is precomputed. Load the model, then press Run and watch the answer being written; or type four band positions or a mineral name of your own." },
+  { id: "live", label: "Live demo", lede: "The model runs here, in this browser: the candle backend compiled to WebAssembly, fed the same quantized weights the server uses. Nothing on this tab is precomputed. Load the model, then press Run and watch the answer being written; or type band positions (with their intensities) or a mineral name of your own." },
   { group: "Training", needs: "story" },
   { id: "training", label: "How it was trained", needs: "story", lede: "The training stages that took OLMo 2 1B from base model to spectroscopy reader: a fill-in-the-middle primer, a pile of domain text, records with one blank, and samples with several phases. Here are the papers behind the corpus, what each stage read, and real training examples." },
 ];
@@ -338,8 +339,8 @@ const fromHash = decodeURIComponent(location.hash.slice(1));  // deep link: #pol
 if (TABS.some((t) => t.id === fromHash)) tab = fromHash;
 const results = {};      // probe id -> model key -> {text, status, ms, source}
 const gold = {};
-// Bands alone vs bands + LIBS lines: every trained species, one model (the "Bands + LIBS lines" tab).
-const CUE_PAIRS = ["bands>name", "bands+lines>name"];
+// The Raman block alone vs with the LIBS block: every trained species, one model (the "Bands + LIBS lines" tab).
+const CUE_PAIRS = ["raman>name", "bands+lines>name"];
 const CUE_PAGE = 24;
 const CUE_GROUPS = [["rescued", "Rescued"], ["both_miss", "Both miss"], ["hurt", "LIBS hurt"], ["all", "All"]];
 let cueSpecies = [];     // [{name, bands, lines, b, l}]: the inlined species and their two probes
@@ -535,10 +536,11 @@ async function init() {
   loadSamples(doc.samples);
   if ((tab === "training" && !story) || (tab.startsWith("sample>") && !samples)) tab = "bands>name";
   for (const s of doc.species) gold[s.name] = s;
-  cueSpecies = (doc.cues || []).map(([name, bands, peaks, temperature_k]) => {
-    const g = { name, bands, peaks, temperature_k };
-    const probe = (pair, prompt) => ({ id: `cues:${name}:${pair}`, species: name, pair, target: "name", prompt, max_new: 24, stop: ['"', "\n"], gold: g });
-    return { ...g, b: probe(CUE_PAIRS[0], L.bandsToName(bands)), l: probe(CUE_PAIRS[1], L.bandsLinesToName(bands, peaks, temperature_k)) };
+  cueSpecies = (doc.cues || []).map(([name, bands_rel, peaks, temperature_k]) => {
+    const g = { name, bands_rel, peaks, temperature_k };
+    // both are the chain: the model writes the phase and closes the sample (build_cue_probes.py)
+    const probe = (pair, prompt) => ({ id: `cues:${name}:${pair}`, species: name, pair, target: "name", prompt, max_new: 256, stop: ["</sample>"], gold: g });
+    return { ...g, b: probe(CUE_PAIRS[0], L.ramanToName(bands_rel)), l: probe(CUE_PAIRS[1], L.bandsLinesToName(bands_rel, peaks, temperature_k)) };
   });
   let best = null;
   const inlined = $("#responses").textContent;
@@ -676,6 +678,9 @@ function displayRecord(text) {
     .replace(/(<raman[^>]*>)(?=<top>)/g, "$1\n  ")
     .replace(/<\/(top|next)><next>/g, "</$1>\n  <next>")
     .replace(/<\/(top|next)><\/raman>/g, "</$1>\n</raman>")
+    .replace(/(<raman[^>]*>)(?=<band)/g, "$1\n  ")
+    .replace(/<\/band><band/g, "</band>\n  <band")
+    .replace(/<\/band><\/raman>/g, "</band>\n</raman>")
     .replace(/<libs><line>/g, "<libs>\n  <line>")
     .replace(/<\/line><line>/g, "</line>\n  <line>")
     .replace(/<\/line><\/libs>/g, "</line>\n</libs>")
@@ -686,9 +691,12 @@ function displayRecord(text) {
 
 function cueNode(p) {
   const g = p.gold || gold[p.species];
-  if (!g || !p.pair.startsWith("bands")) return null;
-  // a no-break space keeps the last value and its unit on one line
-  const el = h("div", { class: "cue" }, "Bands  " + g.bands.join(" · "), h("span", { class: "unit" }, "\u00a0cm⁻¹"));
+  if (!g || !(p.pair.startsWith("bands") || p.pair.startsWith("raman"))) return null;
+  // a no-break space keeps the last value and its unit on one line; the sample forms show the bands position-sorted with
+  // their intensities (strongest 100), the record form the four strongest in intensity order
+  const el = Array.isArray(g.bands_rel) && g.bands_rel.length
+    ? h("div", { class: "cue" }, "Bands  " + g.bands_rel.map(([b, r]) => (r == null ? String(b) : `${b} (${r})`)).join(" · "), h("span", { class: "unit" }, "\u00a0cm⁻¹ (intensity)"))
+    : h("div", { class: "cue" }, "Bands  " + g.bands.join(" · "), h("span", { class: "unit" }, "\u00a0cm⁻¹"));
   if (p.pair.includes("lines") && Array.isArray(g.peaks) && g.peaks.length) {
     // the measured block: every element's lines, unlabeled; the summary says how many and where they sit
     el.append(h("br"), `Lines  ${g.peaks.length} peaks, ${g.peaks[0][0]}\u2013${g.peaks[g.peaks.length - 1][0]}`,
@@ -727,6 +735,13 @@ function answerNode(p, r, key) {
   el.classList.add("clamp");
   el.title = r.text;
   el.append(a || h("span", { class: "raw" }, JSON.stringify(r.text.slice(0, 80))));
+  if (p.target === "name") {  // a chain answer: the phase's elements and how many phases were written, beside the name
+    const phases = L.parsePhases(r.text);
+    if (phases.length) {
+      const facts = [phases[0].elements ? `elements ${phases[0].elements}` : "", phases[0].bands.length ? `${phases[0].bands.length} bands claimed` : "", phases.length > 1 ? `${phases.length} phases written` : ""].filter(Boolean);
+      if (facts.length) el.append(h("span", { class: "els" }, " · " + facts.join(" · ")));
+    }
+  }
   return el;
 }
 
@@ -924,8 +939,9 @@ function renderSamples(view) {
 // ── bands alone vs bands + LIBS lines ────────────────────────────────
 function cueLede() {
   const label = models.find((m) => m.key === cue.key)?.label || cue.key;
-  return `One model, two cues. ${label} names every trained species twice: once from its four strongest Raman bands alone, ` +
-    "and once from the same bands plus its LIBS emission lines (every element's lines at 10,000 K, unlabeled). The cards show where adding the lines changes the answer.";
+  return `One model, two cues, in the sample syntax of stage 3. ${label} writes the phase of every trained species twice: once from a sample ` +
+    "showing its six strongest Raman bands alone (position-sorted, with intensities), and once from the same bands plus its LIBS emission lines " +
+    "(every element's lines at 10,000 K, unlabeled). Scored on the name it writes. The cards show where adding the lines changes the answer.";
 }
 
 function renderCues(view) {
@@ -1343,10 +1359,12 @@ function customCards() {
   const keys = liveKeys();
   const ask = keys.length === 1 ? "Ask the model" : keys.length === 2 ? "Ask both models" : "Ask every model";
   const bandsCard = h("article", { class: "card" }, h("h3", {}, "Bands → name"),
-    h("p", { class: "hint" }, "Four Raman band positions in cm⁻¹, strongest first. Try 1086 282 155 1191 (calcite) or 1085 152 205 702 (aragonite)."));
-  const ins = [0, 1, 2, 3].map((i) => h("input", { class: "band-in", inputmode: "numeric", "aria-label": `Band ${i + 1}`, value: custom.bands.values?.[i] ?? "" }));
+    h("p", { class: "hint" }, "Raman band positions in cm⁻¹, each with its relative intensity in parentheses if you have them (the strongest is 100; " +
+      "all or none). Try 1086 (100) 282 (20) 155 (10) 1191 (5) 712 (4) 1436 (2) for calcite, or 1085 (100) 152 (30) 205 (30) 702 (10) for aragonite."));
+  const bin = h("input", { class: "bands-in", "aria-label": "Band positions with intensities", placeholder: "1086 (100) 282 (20) 155 (10) 1191 (5)",
+    value: custom.bands.text ?? "" });
   const go1 = h("button", { class: "primary", type: "button" }, ask);
-  bandsCard.append(h("div", { class: "inputs" }, ...ins, go1));
+  bandsCard.append(h("div", { class: "inputs" }, bin, go1));
   const out1 = h("div");
   bandsCard.append(out1);
 
@@ -1364,13 +1382,17 @@ function customCards() {
     out.replaceChildren(recordNode(p.record), rowsNode(p, liveKeys()));
   };
   go1.onclick = async () => {
-    const vals = ins.map((x) => parseInt(x.value, 10)).filter((v) => Number.isFinite(v) && v > 0);
-    custom.bands.values = ins.map((x) => x.value);
-    if (vals.length !== 4) { out1.replaceChildren(h("p", { class: "hint" }, "Enter four whole numbers.")); return; }
-    const prompt = L.bandsToName(vals);
-    const inner = vals.map((b, i) => (i ? `<next>${L.digits(b)}</next>` : `<top>${L.digits(b)}</top>`)).join("");
-    const p = { id: "custom:bands:" + vals.join(","), species: "", target: "name", pair: "bands>name", prompt, max_new: 24, stop: ['"', "\n"],
-      record: `<mineral species="▢">\n<raman resolution_cm1="1">${inner}</raman>\n</mineral>` };
+    custom.bands.text = bin.value;
+    // "1086 (100) 282 (20) ..." -> [[position, intensity]]; intensities are scaled so the strongest is 100 (whole, at least 1),
+    // and dropped altogether unless every band has one (a sample shows them on every band or on none)
+    const found = [...bin.value.matchAll(/(\d+(?:\.\d+)?)(?:\s*\(\s*(\d+(?:\.\d+)?)\s*\))?/g)].map((m) => [Math.round(Number(m[1])), m[2] == null ? null : Number(m[2])]).filter(([b]) => b > 0);
+    if (found.length < 2 || found.length > 12) { out1.replaceChildren(h("p", { class: "hint" }, "Enter two to twelve band positions.")); return; }
+    const withRel = found.every(([, r]) => r != null && r > 0);
+    const top = withRel ? Math.max(...found.map(([, r]) => r)) : 1;
+    const bandsRel = found.map(([b, r]) => [b, withRel ? Math.max(1, Math.round(100 * r / top)) : null]).sort((a, b) => a[0] - b[0]);
+    const prompt = L.bandsToName(bandsRel);
+    const p = { id: "custom:bands:" + bandsRel.map(([b, r]) => (r == null ? b : `${b}@${r}`)).join(","), species: "", target: "name", pair: "bands>name", prompt,
+      max_new: 24, stop: ["</species>", "\n"], record: `<sample>\n<phase><raman>${L.bandElems(bandsRel)}</raman><species>▢</species></phase>\n</sample>` };
     custom.bands.probe = p;
     await runCustom(p, () => show("bands", out1));
   };

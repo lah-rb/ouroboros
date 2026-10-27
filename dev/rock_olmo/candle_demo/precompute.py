@@ -10,8 +10,9 @@ canned file's species, a validation probe's own gold; the record file only for t
 The per-pair HIT rates over the validation set go in the meta line.
 
 With --cue-model KEY, that model also runs the cue set (cue_probes.json, build_cue_probes.py):
-bands>name and bands+lines>name for every trained species. Its rows carry "set": "cues" and probe
-ids "cues:<Species>:<pair>"; the meta line gets a "cue_set" block with the counts (bands_hit,
+raman>name (the sample's Raman block alone) and bands+lines>name (with its LIBS block) for every
+trained species, the chain in §26's sample syntax since 2026-10-27. Its rows carry "set": "cues" and
+probe ids "cues:<Species>:<pair>"; the meta line gets a "cue_set" block with the counts (bands_hit,
 lines_hit, rescued = bands miss but bands+lines HIT, hurt = the reverse, both_miss, both_hit;
 NEAR counts as not-HIT). --cue-only runs just the cue set and merges it into an existing --out,
 leaving every other line as it was.
@@ -75,7 +76,7 @@ def polymorph_map(probes_file: str) -> dict:
 
 BATCH = 16  # probe_chains.generate's batch size: the same left padding as the references
 DTYPES = {"bf16": torch.bfloat16, "fp32": torch.float32}
-CUE_PAIRS = ("bands>name", "bands+lines>name")
+CUE_PAIRS = ("raman>name", "bands+lines>name")  # build_cue_probes.CUE_PAIRS: the Raman block alone, then with the LIBS block
 
 
 def model_spec(spec: str) -> dict:
@@ -170,7 +171,7 @@ def cue_counts(rows: list[dict], cue: dict) -> dict:
     for v in hit.values():
         if set(v) != set(CUE_PAIRS):
             continue
-        b, ln = v["bands>name"], v["bands+lines>name"]
+        b, ln = v[CUE_PAIRS[0]], v[CUE_PAIRS[1]]
         c["n"] += 1
         c["bands_hit"] += b
         c["lines_hit"] += ln

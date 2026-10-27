@@ -9,8 +9,12 @@
   name -> bands     a HIT needs every reference band (the strongest four) within ±10 cm-1, one-to-one; some of
                     them is NEAR; none is MISS. (The research probe's rule is two of the strongest three.)
 
-The name pairs (bands -> name, bands + lines -> name) score as probe_chains.score does. page/probe_lib.js mirrors
-every rule here; test_probe_lib.js checks the two agree on every stored response.
+The name pairs (bands -> name, bands + lines -> name) score as probe_chains.score does. Since 2026-10-27 those pairs
+are asked in §26's sample syntax (xml2): bands -> name is the lookup (a phase's group -> <species>), bands + lines ->
+name the chain (the sample's observed blocks -> the phase the model writes). `answer_name` reads either answer: the
+first <species> of a written phase, else the first line cut at the record's quote or the lookup's closing tag; a
+chain that names the species first and then writes phases that are not there is NEAR (judge_sample's rule).
+page/probe_lib.js mirrors every rule here; test_probe_lib.js checks the two agree on every stored response.
 """
 
 from __future__ import annotations
@@ -190,6 +194,16 @@ def names(ans: str, name: str) -> bool:
     return pc.score("name", ans, {"name": name}) == "HIT"
 
 
+def answer_name(gen: str) -> str:
+    """The name a generation answers with: the first <species> of a chain answer (the model wrote a phase), else the
+    first line cut at the record form's closing quote or the lookup's closing tag (probe_chains.extract cut only at
+    the quote; a lookup answer the server stops at </species> carries the tag)."""
+    phases = parse_phases(gen)
+    if phases:
+        return phases[0]["species"]
+    return re.split(r'["<]', gen.lstrip().split("\n", 1)[0], maxsplit=1)[0].strip()
+
+
 # ── the judge ────────────────────────────────────────────────────────
 def score_bands(gen: str, ref: list) -> str:
     nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", gen)[:12]]
@@ -208,8 +222,14 @@ def judge(pair: str, gen: str, g: dict) -> tuple[str, str]:
     if pair == "name>bands":
         return gen.lstrip().split("\n", 1)[0].strip(), score_bands(gen, [float(b) for b in g["bands"]])
     target = "formula" if pair == "name>formula" else "name"
-    ans = pc.extract(gen, "xml", target)
-    status = pc.score(target, ans, g)
+    if target == "name":
+        ans = answer_name(gen)
+        status = pc.score(target, ans, g)
+        if status == "HIT" and len(parse_phases(gen)) > 1:  # a chain answer: the species first, then phases that are not there
+            status = "NEAR"
+    else:
+        ans = pc.extract(gen, "xml", target)
+        status = pc.score(target, ans, g)
     if pair == "formula>name" and status == "MISS" and any(names(ans, p) for p in polymorphs(g["name"])):
         status = "NEAR"
     if pair == "name>formula" and status == "MISS" and (formula_stated(gen, g["formula"]) or formula_spelled(gen, g["formula"])):

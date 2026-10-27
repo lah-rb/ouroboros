@@ -3,7 +3,9 @@
 (operator, 2026-10-27: "the current state of multi-mineral handling and sorting"; rock venv).
 
 Every sample is built by the same code the corpus and the §26b probes use (corpus_xml2.head / phase_line,
-probe_xml2.prompt_for, probe_sort.mixture / forced_prompt), so the page shows the model exactly what training did:
+probe_xml2.prompt_for, probe_sort.mixture / forced_prompt), so the page shows the model exactly what training did
+(including, since 2026-10-27, corpus_xml2.GROUP_REL: p26b's corpora were built --rel-in-group, so a gold phase line
+given before a forced group carries each band's intensity when the sample shows them; the first build left them out):
 
   single      the canonical strongest six bands of a canned species, with intensities (probe_xml2's exact single)
   impurity    a measured-like reading of a canned species with one or two impurity bands (probe_sort's singles)
@@ -50,6 +52,7 @@ import synth_variance as sv  # noqa: E402
 from demo_scoring import DEMO_RECORDS, use_records  # noqa: E402
 from fim_transform import fim_wrap  # noqa: E402
 
+x2.GROUP_REL = True  # the trained rendering (--rel-in-group): a phase line's bands carry their intensities
 OUT = os.path.join(HERE, "sample_probes.json")
 REAL_MULTIPHASE = os.path.expanduser("~/corpora/rock-olmo-training/v7/stage2tb/real_multiphase.json")
 PAIRS = {"sample>phases": ("the observed blocks → every phase, strongest first", 256, ["</sample>"]),
@@ -168,7 +171,7 @@ def main() -> int:
             source=f"{key.replace('doi_', 'doi:').replace('_', '/', 1)} · {sample}",
             note="A real sample from a corpus paper, its peaks assigned to phases by the paper; no intensities. Held out of training.")
     meta = {"built_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "records": records, "pairs": {k: v[0] for k, v in PAIRS.items()},
-            "n_samples": len(samples), "n_probes": len(probes), "skipped": skipped,
+            "n_samples": len(samples), "n_probes": len(probes), "skipped": skipped, "rel_in_group": x2.GROUP_REL,
             "note": "corpus_xml2 / probe_xml2 / probe_sort build every sample; the chain and the forced groups as §26b probed them"}
     with open(args.out + ".tmp", "w", encoding="utf-8", newline="\n") as fh:
         json.dump({"meta": meta, "samples": samples, "probes": probes}, fh, ensure_ascii=False, indent=1)

@@ -33,6 +33,28 @@ def test_name_to_formula_counts_a_stated_or_spelled_formula_as_near(gen, formula
     assert D.judge("name>formula", gen, {"name": "X", "formula": formula})[1] == want
 
 
+LOOKUP_ANSWER = "Calcite</species></phase>\n</sample>"  # the lookup, stopped by the page at </species> or run on
+CHAIN_ONE = '<phase><raman><band rel="20">2 8 2</band><band rel="100">1 0 8 6</band></raman><elements>C Ca O</elements><species>Calcite</species></phase>\n</sample>'
+CHAIN_TWO = CHAIN_ONE.replace("\n</sample>", "\n<phase><raman><band>4 6 5</band></raman><species>Quartz</species></phase>\n</sample>")
+
+
+def test_answer_name_reads_the_record_the_lookup_and_the_chain():
+    assert D.answer_name('Calcite" formula="CaCO3">') == "Calcite"
+    assert D.answer_name(LOOKUP_ANSWER) == "Calcite"
+    assert D.answer_name("Calcite") == D.answer_name("\n\nCalcite\nmore") == "Calcite"
+    assert D.answer_name(CHAIN_TWO) == "Calcite", "the first phase's species"
+    assert D.answer_name("<phase><raman><band>4 6 5</band></raman></phase>") == "", "a phase with no species"
+
+
+def test_the_spectrum_pairs_judge_lookup_and_chain_answers():
+    assert D.judge("bands>name", LOOKUP_ANSWER, CALCITE) == ("Calcite", "HIT")
+    assert D.judge("bands>name", "Aragonite</species>", CALCITE)[1] == "MISS"
+    assert D.judge("bands+lines>name", CHAIN_ONE, CALCITE) == ("Calcite", "HIT")
+    assert D.judge("bands+lines>name", CHAIN_TWO, CALCITE)[1] == "NEAR", "the species first, then a phase that is not there"
+    assert D.judge("raman>name", CHAIN_TWO.replace("Calcite", "Dolomite"), CALCITE)[1] == "MISS"
+    assert D.judge("bands>name", '<phase><raman><band>1 0 8 6</band></raman><species>Calcite', CALCITE)[1] == "MISS", "a phase cut before its end names nothing"
+
+
 def test_formula_to_name_counts_the_polymorph_twin_as_near():
     assert "Aragonite" in D.polymorphs("Calcite")
     assert D.judge("formula>name", "Aragonite", CALCITE)[1] == "NEAR"

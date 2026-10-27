@@ -14,8 +14,8 @@ let n = 0, bad = 0;
 const fail = (msg) => { bad++; console.log("FAIL", msg); };
 for (const p of doc.probes) {
   const g = gold[p.species];
-  if (p.pair === "bands>name") { n++; if (lib.bandsToName(g.bands) !== p.prompt) fail(`${p.id} prompt`); }
-  if (p.pair === "bands+lines>name") { n++; if (lib.bandsLinesToName(g.bands, g.peaks, g.temperature_k) !== p.prompt) fail(`${p.id} prompt`); }
+  if (p.pair === "bands>name") { n++; if (lib.bandsToName(g.bands_rel) !== p.prompt) fail(`${p.id} prompt`); }
+  if (p.pair === "bands+lines>name") { n++; if (lib.bandsLinesToName(g.bands_rel, g.peaks, g.temperature_k) !== p.prompt) fail(`${p.id} prompt`); }
   if (p.pair === "name>formula") { n++; if (lib.nameToFormula(g.name) !== p.prompt) fail(`${p.id} prompt`); }
 }
 console.log(`${n - bad}/${n} canned prompts rebuilt byte-identically in JS`);
@@ -27,7 +27,7 @@ if (fs.existsSync(cueFile)) {
   let m = 0, cbad = 0;
   for (const p of cues.probes) {
     const g = cg[p.species];
-    const built = p.pair === "bands>name" ? lib.bandsToName(g.bands) : lib.bandsLinesToName(g.bands, g.peaks, g.temperature_k);
+    const built = p.pair === "raman>name" ? lib.ramanToName(g.bands_rel) : lib.bandsLinesToName(g.bands_rel, g.peaks, g.temperature_k);
     m++;
     if (built !== p.prompt) { cbad++; fail(`${p.id} prompt`); }
     byId[p.id] = { ...p, g };
