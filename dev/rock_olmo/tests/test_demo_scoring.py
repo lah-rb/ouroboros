@@ -75,7 +75,8 @@ CHAIN = ('<phase><raman><band>1 5 5</band><band>2 8 2</band><band>1 0 8 6</band>
 
 
 def test_the_chain_is_parsed_up_to_the_end_of_the_sample():
-    assert D.parse_phases(CHAIN) == [{"species": "Calcite", "bands": [155, 282, 1086]}, {"species": "Quartz", "bands": [465]}]
+    assert D.parse_phases(CHAIN) == [{"species": "Calcite", "bands": [155, 282, 1086], "elements": ""}, {"species": "Quartz", "bands": [465], "elements": ""}]
+    assert D.parse_phases("<phase><raman><band>4 6 5</band></raman><elements>O Si</elements><species>Quartz</species></phase>")[0]["elements"] == "O Si"
     assert D.parse_group('<raman><band rel="40">2 8 2</band><band>1 0 8 6</band></raman><elements>C Ca O</elements></phase>') == ([282, 1086], "")
     assert D.parse_group("<phase><raman><band>4 6 5</band></raman><species>Quartz</species></phase>") == ([465], "Quartz")
 

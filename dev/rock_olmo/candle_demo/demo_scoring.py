@@ -220,17 +220,20 @@ def judge(pair: str, gen: str, g: dict) -> tuple[str, str]:
 # ── §26's samples (the "Sample → phases" and "Sort the bands" tabs, 2026-10-27) ──────────────────
 _PHASE = re.compile(r"<phase>(.*?)</phase>", re.S)
 _SPECIES_TAG = re.compile(r"<species>(.*?)</species>", re.S)
+_ELEMENTS_TAG = re.compile(r"<elements>(.*?)</elements>", re.S)
 _BAND_TAG = re.compile(r"<band[^>]*>([\d ]+)</band>")
 
 
 def parse_phases(gen: str) -> list[dict]:
-    """[{species, bands}] in the order written, up to the end of the sample (probe_xml2.parse_phases)."""
+    """[{species, bands, elements}] in the order written, up to the end of the sample (probe_xml2.parse_phases)."""
     text = gen.split("</sample>", 1)[0]
     out = []
     for m in _PHASE.finditer(text):
         sp = _SPECIES_TAG.search(m.group(1))
+        el = _ELEMENTS_TAG.search(m.group(1))
         out.append({"species": sp.group(1).strip() if sp else "",
-                    "bands": [int(b.replace(" ", "")) for b in _BAND_TAG.findall(m.group(1))]})
+                    "bands": [int(b.replace(" ", "")) for b in _BAND_TAG.findall(m.group(1))],
+                    "elements": el.group(1).strip() if el else ""})
     return out
 
 

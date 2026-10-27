@@ -122,8 +122,8 @@
   function parsePhases(gen) {
     const text = gen.split("</sample>")[0];
     return [...text.matchAll(/<phase>([\s\S]*?)<\/phase>/g)].map((m) => {
-      const sp = m[1].match(/<species>([\s\S]*?)<\/species>/);
-      return { species: sp ? sp[1].trim() : "", bands: bandsIn(m[1]) };
+      const sp = m[1].match(/<species>([\s\S]*?)<\/species>/), el = m[1].match(/<elements>([\s\S]*?)<\/elements>/);
+      return { species: sp ? sp[1].trim() : "", bands: bandsIn(m[1]), elements: el ? el[1].trim() : "" };
     });
   }
   function parseGroup(gen) {

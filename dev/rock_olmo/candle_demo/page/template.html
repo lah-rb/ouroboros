@@ -123,10 +123,27 @@ details .record { white-space: pre-wrap; word-break: break-all; }
 .band.own2 { background: var(--near-soft); color: var(--near); }
 .band.both { background: linear-gradient(90deg, var(--accent-soft), var(--blank-soft)); color: var(--ink); }
 .band.imp { background: var(--code); color: var(--muted); border: 1px dashed var(--line); }
-.observed { margin: 6px 0 2px; }
-.legend-phases { margin: 2px 0 8px; font-size: 13px; color: var(--muted); }
-.phase-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 2px 0; }
-.answer.phases { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bandgrid-wrap { overflow-x: auto; margin: 6px 0 10px; }
+.bandgrid { display: grid; gap: 3px 3px; align-items: stretch; font: 12px/1.3 var(--mono); font-variant-numeric: tabular-nums; }
+.bg-label { display: flex; flex-direction: column; justify-content: center; gap: 1px; font-family: var(--sans); font-size: 13px; color: var(--muted); padding-right: 10px; white-space: nowrap; }
+.bg-label.head { color: var(--ink); font-weight: 500; }
+.bg-who { color: var(--muted); }
+.bg-who.featured { color: var(--accent); font-weight: 500; }
+.bg-facts { font-size: 11px; color: var(--muted); white-space: normal; max-width: 26ch; }
+.bg-gold.own0, .bg-phase.own0 { color: var(--accent); font-weight: 500; }
+.bg-gold.own1, .bg-phase.own1 { color: var(--blank); font-weight: 500; }
+.bg-gold.own2, .bg-phase.own2 { color: var(--near); font-weight: 500; }
+.bg-phase.off { color: var(--miss); font-weight: 500; }
+.bg-cell { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-width: 36px; padding: 3px 4px; border-radius: 4px; text-align: center; color: var(--line); }
+.bg-cell.head { color: var(--ink); font-weight: 500; background: var(--code); justify-content: flex-end; }
+.bg-cell.extra { min-width: 60px; }
+.bg-cell.gold.own0 { background: var(--accent-soft); color: var(--accent); }
+.bg-cell.gold.own1 { background: var(--blank-soft); color: var(--blank); }
+.bg-cell.gold.own2 { background: var(--near-soft); color: var(--near); }
+.bg-cell.ok { background: var(--hit-soft); color: var(--hit); }
+.bg-cell.off { background: var(--miss-soft); color: var(--miss); }
+.bg-cell.missed { color: var(--muted); border: 1px dashed var(--muted); padding: 2px 3px; }
+.bg-bar { width: 6px; background: var(--accent); border-radius: 1px; margin-top: 3px; opacity: 0.75; }
 details summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 details pre { margin: 8px 0 0; }
 
@@ -278,8 +295,8 @@ const TABS = [
   { id: "name>formula", label: "Name → formula", lede: "The mineral name. The model writes its formula. A hit is the formula in the blank; the formula stated elsewhere, in parentheses or spelled out (titanium dioxide) counts as near." },
   { id: "name>bands", label: "Name → Raman bands", lede: "Name, formula and crystal system; no laser (the record's laser line was dropped on 2026-10-27, the resolution header stands in its place). The model writes the four strongest Raman bands, strongest first. A hit is all four within ±10 cm⁻¹; some of them counts as near." },
   { group: "Samples (stage 3)", needs: "samples" },
-  { id: "sample>phases", label: "Sample → phases", needs: "samples", lede: "Stage 3's task. A sample's observed Raman bands, position-sorted (with intensities when the instrument gives them), and its LIBS lines; the model writes the phases, strongest first, each as the bands and elements it claims and then its name, and closes the sample. A hit names every phase and nothing else; naming the strongest phase first counts as near. Today the model writes one phase: it names the major phase and claims every band." },
-  { id: "sample>group", label: "Sort the bands", needs: "samples", lede: "The sort step alone. The sample, the phases before this one as the record has them, then an open phase: the model writes which observed bands (and elements) belong to it. A hit claims exactly the phase's bands; half right by precision and recall counts as near. A band no phase explains should be left out." },
+  { id: "sample>phases", label: "Sample → phases", needs: "samples", lede: "Stage 3's task. A sample's observed Raman bands, position-sorted (with intensities when the instrument gives them), and its LIBS lines; the model writes the phases, strongest first, each as the bands and elements it claims and then its name, and closes the sample. Each card lines the bands up in columns: the jumble the model saw, which phase each band belongs to, and what the model wrote. A hit names every phase and nothing else; naming the strongest phase first counts as near. Today the model writes one phase: it names the major phase and claims every band." },
+  { id: "sample>group", label: "Sort the bands", needs: "samples", lede: "The sort step alone. The sample, the phases before this one as the record has them, then an open phase: the model writes which observed bands (and elements) belong to it. Each strip lines up with the jumble above it: green where a claimed band belongs, red where it does not, hollow where a band was missed. A hit claims exactly the phase's bands; half right by precision and recall counts as near. A band no phase explains should be left out." },
   { group: "Stories" },
   { id: "polymorphs", label: "Polymorphs", lede: "Calcite and aragonite are both CaCO₃; anatase and rutile are both TiO₂. The formula cannot tell them apart, and the odds under each answer show how the model weighs the twins. The spectrum can." },
   { id: "try", label: "Try your own", lede: "Type four band positions or a mineral name. The prompt is built in the same format as the probes." },
@@ -764,69 +781,100 @@ function loadSamples(d) {
   const byId = Object.fromEntries(samples.samples.map((s) => [s.id, s]));
   for (const p of samples.probes) { p.gold = byId[p.sample]; p.target = "sample"; }
 }
-const ownerClass = (owners) => (owners.length === 0 ? "imp" : owners.length > 1 ? "both" : `own${owners[0]}`);
-const bandChip = (b, cls, title) => h("span", { class: "band " + cls, title }, String(b));
-// The observed bands, each coloured by the phase that owns it (the gold); the LIBS block as a count.
-function observedNode(s) {
-  const el = h("div", { class: "cue observed" }, "Observed  ");
-  if (!s.observed.length) return h("div", { class: "cue observed" }, "Observed  ", h("span", { class: "unit" }, `LIBS only: ${s.libs.n} peaks at ${s.libs.temperature_k} K`));
+const pctOf = (v) => `${Math.round(v * 100)} %`;
+// A model's row label: its name, then its verdict chip (or why there is none).
+function modelLabel(key, label, r) {
+  const el = h("span", { class: "bg-who" + (key === featured ? " featured" : "") }, label, " ");
+  if (r && !r.pending && r.status) el.append(h("span", { class: "chip " + r.status, title: r.ms ? `${(r.ms / 1000).toFixed(1)} s` : r.source || "" }, r.status));
+  else el.append(h("span", { class: "meta" }, r && r.pending ? "thinking…" : liveKeys().includes(key) ? "not run" : "no response"));
+  return el;
+}
+// The sort, band by band: one column per observed band in position order (the jumble the model sees, with its
+// intensity), then one strip per row. A gold strip marks the bands a phase owns; an answer strip marks what the model
+// claimed, right or wrong, with the bands it should have claimed but did not left hollow. Claimed positions that are
+// not in the sample go in a last column.
+function bandGrid(s, rows) {
+  const cols = s.observed.map(([b]) => b);
+  const extras = [...new Set(rows.flatMap((r) => (r.bands || []).filter((b) => !cols.includes(b))))].sort((a, b) => a - b);
+  const grid = h("div", { class: "bandgrid", style: `grid-template-columns: minmax(150px, max-content) repeat(${cols.length}, max-content)${extras.length ? " max-content" : ""}` });
+  grid.append(h("span", { class: "bg-label head" }, "Observed", h("span", { class: "bg-facts" }, `${cols.length} bands${s.show_rel ? ", intensities shown" : ""}${s.libs ? `, LIBS ${s.libs.n} peaks` : ""}`)));
   for (const [b, rel, owners] of s.observed) {
-    const who = owners.length === 0 ? "no phase (an impurity)" : owners.map((i) => s.phases[i].species).join(" and ");
-    el.append(bandChip(b, ownerClass(owners), `${b} cm⁻¹${s.show_rel ? `, intensity ${Math.round(rel * 100)}` : ""}: ${who}`));
+    const who = owners.length === 0 ? "no phase owns it (an impurity)" : `owned by ${owners.map((i) => s.phases[i].species).join(" and ")}`;
+    const cell = h("span", { class: "bg-cell head", title: `${b} cm⁻¹${s.show_rel ? `, intensity ${Math.round(rel * 100)}` : ""}: ${who}` }, h("span", { class: "bg-band" }, String(b)));
+    if (s.show_rel) cell.append(h("span", { class: "bg-bar", style: `height:${Math.max(2, Math.round(14 * rel))}px` }));
+    grid.append(cell);
   }
-  if (s.libs) el.append(h("span", { class: "unit" }, ` + LIBS, ${s.libs.n} peaks at ${s.libs.temperature_k} K`));
-  return el;
-}
-function phasesLegend(s) {
-  const kids = s.phases.flatMap((p, i) => [h("span", { class: "band own" + i }, p.species + (s.shares ? ` ${Math.round(100 * s.shares[i])} %` : "")), " "]);
-  if (s.observed.some(([, , o]) => o.length > 1)) kids.push(h("span", { class: "band both" }, "both phases"), " ");
-  if (s.observed.some(([, , o]) => o.length === 0)) kids.push(h("span", { class: "band imp" }, "no phase"), " ");
-  return h("p", { class: "legend-phases" }, "Phases, strongest first  ", ...kids);
-}
-// The chain answer: every phase the model wrote, its name coloured by the gold phase it matches, its bands by ownership.
-function chainAnswerNode(p, r) {
-  const s = p.gold, res = L.scoreSample("sample>phases", r.text, s, null);
-  const el = h("div", { class: "answer phases" });
-  if (!res.phases.length) { el.append(h("span", { class: "raw" }, JSON.stringify(r.text.slice(0, 80)))); return el; }
-  res.phases.forEach((ph) => {
-    const gi = s.phases.findIndex((g) => L.nameHit(ph.species, g.species));
-    const row = h("div", { class: "phase-row" }, h("span", { class: "band " + (gi >= 0 ? "own" + gi : "off"), title: gi >= 0 ? "a phase of the sample" : "not a phase of the sample" }, ph.species || "(no name)"));
-    for (const b of ph.bands) {
-      const ok = gi >= 0 && s.phases[gi].bands.includes(b);
-      row.append(bandChip(b, ok ? "ok" : "off", ok ? `${b}: ${s.phases[gi].species}'s band` : `${b}: not this phase's band`));
+  if (extras.length) grid.append(h("span", { class: "bg-cell head extra" }, "not in the sample"));
+  for (const r of rows) {
+    grid.append(h("span", { class: "bg-label" }, ...r.label));
+    for (const b of cols) {
+      const inGold = (r.gold || []).includes(b), claimed = (r.bands || []).includes(b);
+      let cls, title;
+      if (r.pending) { cls = "empty"; title = ""; }
+      else if (r.bands) { cls = claimed ? (inGold ? "ok" : "off") : inGold ? "missed" : "empty"; title = claimed ? (inGold ? `${b}: claimed, and it belongs here` : `${b}: claimed, but it does not belong here`) : inGold ? `${b}: belongs here, not claimed` : ""; }
+      else { cls = inGold ? "gold " + (r.cls || "") : "empty"; title = inGold ? `${b}: belongs to this phase` : ""; }
+      grid.append(h("span", { class: "bg-cell " + cls, title }, claimed || (!r.bands && inGold) ? String(b) : inGold ? String(b) : "·"));
     }
-    el.append(row);
-  });
-  return el;
+    if (extras.length) {
+      const mine = (r.bands || []).filter((b) => extras.includes(b));
+      grid.append(h("span", { class: "bg-cell extra " + (mine.length ? "off" : "empty"), title: mine.length ? "claimed positions the sample does not show" : "" }, mine.length ? mine.join(" ") : "·"));
+    }
+  }
+  return h("div", { class: "bandgrid-wrap" }, grid);
 }
-// The forced group answer: the bands it claimed for phase k, coloured by whether phase k owns them.
-function groupAnswerNode(p, r) {
-  const s = p.gold, g = s.phases[p.k], res = L.scoreSample("sample>group", r.text, s, p.k);
-  const row = h("div", { class: "phase-row" });
-  for (const b of res.claimed) row.append(bandChip(b, g.bands.includes(b) ? "ok" : "off", g.bands.includes(b) ? `${b}: ${g.species}'s band` : `${b}: not ${g.species}'s band`));
-  if (!res.claimed.length) row.append(h("span", { class: "raw" }, JSON.stringify(r.text.slice(0, 60))));
-  const facts = `precision ${Math.round(res.precision * 100)} % · recall ${Math.round(res.recall * 100)} %` +
-    (res.everyBand ? " · claims every band" : "") + (res.named ? ` · names ${res.named}` : "");
-  return h("div", { class: "answer phases" }, row, h("span", { class: "odds" }, facts));
+// The strips for one probe: the gold phase(s), then every model's answer (a chain answer gives one strip per phase it wrote).
+function gridRows(p) {
+  const s = p.gold, rows = [];
+  if (p.pair === "sample>group") {
+    const g = s.phases[p.k];
+    rows.push({ label: [h("span", { class: "bg-gold own" + p.k }, `Belongs to ${g.species}`), h("span", { class: "bg-facts" }, `${g.bands.length} of the ${s.observed.length} bands`)], gold: g.bands, cls: "own" + p.k });
+    for (const { key, label } of models) {
+      const r = (results[p.id] || {})[key];
+      if (!r || r.pending) { rows.push({ label: [modelLabel(key, label, r)], gold: g.bands, bands: [], pending: true }); continue; }
+      const res = L.scoreSample("sample>group", r.text, s, p.k);
+      const facts = res.claimed.length ? `precision ${pctOf(res.precision)} · recall ${pctOf(res.recall)}${res.everyBand ? " · claimed every band" : ""}${res.named ? " · named " + res.named : ""}` : "no group written: " + JSON.stringify(r.text.slice(0, 40));
+      rows.push({ label: [modelLabel(key, label, r), h("span", { class: "bg-facts" }, facts)], bands: res.claimed, gold: g.bands });
+    }
+    return rows;
+  }
+  s.phases.forEach((g, i) => rows.push({ label: [h("span", { class: "bg-gold own" + i }, `Phase ${i + 1}: ${g.species}`), h("span", { class: "bg-facts" }, `${s.shares ? `${Math.round(100 * s.shares[i])} % · ` : ""}${g.bands.length} bands${g.elements ? " · " + g.elements : ""}`)], gold: g.bands, cls: "own" + i }));
+  for (const { key, label } of models) {
+    const r = (results[p.id] || {})[key];
+    if (!r || r.pending) { rows.push({ label: [modelLabel(key, label, r)], gold: [], bands: [], pending: true }); continue; }
+    const res = L.scoreSample("sample>phases", r.text, s, null);
+    if (!res.phases.length) { rows.push({ label: [modelLabel(key, label, r), h("span", { class: "bg-facts" }, "no phase written: " + JSON.stringify(r.text.slice(0, 40)))], gold: [], bands: [] }); continue; }
+    res.phases.forEach((ph, j) => {
+      const gi = s.phases.findIndex((g) => L.nameHit(ph.species, g.species));
+      rows.push({ label: [j === 0 ? modelLabel(key, label, r) : h("span", { class: "bg-who" }, ""),
+                          h("span", { class: "bg-phase " + (gi >= 0 ? "own" + gi : "off"), title: gi >= 0 ? "a phase of the sample" : "not a phase of the sample" }, `wrote ${j + 1}: ${ph.species || "(no name)"}${ph.elements ? " · " + ph.elements : ""}`)],
+                  bands: ph.bands, gold: gi >= 0 ? s.phases[gi].bands : [] });
+    });
+  }
+  return rows;
 }
-function sampleRows(p) {
-  const res = results[p.id] || {};
-  return h("div", { class: "rows" }, ...models.map(({ key, label }) => {
-    const r = res[key];
-    const node = !r ? h("span", { class: "answer pending" }, liveKeys().includes(key) ? "not run" : "no response")
-      : r.pending ? h("span", { class: "answer pending" }, "thinking…")
-      : p.pair === "sample>phases" ? chainAnswerNode(p, r) : groupAnswerNode(p, r);
-    return h("div", { class: "row" }, h("span", { class: "who" + (key === featured ? " featured" : "") }, label), node,
-      r && !r.pending && r.status ? h("span", { class: "chip " + r.status, title: r.ms ? `${(r.ms / 1000).toFixed(1)} s` : r.source || "" }, r.status) : h("span", { class: "meta" }, ""));
-  }));
+// A LIBS-only sample has no bands to sort: the names and elements written, against the one phase.
+function libsOnlyRows(p) {
+  const s = p.gold;
+  const rows = h("div", { class: "rows" },
+    h("div", { class: "row" }, h("span", { class: "who" }, "Should name"), h("span", { class: "answer" }, s.phases.map((g) => `${g.species} · ${g.elements}`).join(" + ")), h("span", { class: "meta" }, "")));
+  for (const { key, label } of models) {
+    const r = (results[p.id] || {})[key];
+    const res = r && !r.pending ? L.scoreSample("sample>phases", r.text, s, null) : null;
+    const text = !r ? (liveKeys().includes(key) ? "not run" : "no response") : r.pending ? "thinking…"
+      : res.phases.map((ph, j) => `wrote ${j + 1}: ${ph.species || "(no name)"}${ph.elements ? " · " + ph.elements : ""}`).join("   ") || JSON.stringify(r.text.slice(0, 60));
+    rows.append(h("div", { class: "row" }, h("span", { class: "who" + (key === featured ? " featured" : "") }, label), h("span", { class: "answer" + (!res ? " pending" : "") }, text),
+      r && !r.pending && r.status ? h("span", { class: "chip " + r.status }, r.status) : h("span", { class: "meta" }, "")));
+  }
+  return rows;
 }
 function sampleCard(s, probes) {
   const card = h("article", { class: "card" },
-    h("div", { class: "card-head" }, h("h3", {}, s.title), h("span", { class: "key mono" }, s.kind.replace(/_/g, " "))),
-    observedNode(s), phasesLegend(s), ...(s.source ? [h("p", { class: "ex-src" }, s.source)] : []));
+    h("div", { class: "card-head" }, h("h3", {}, s.title), h("span", { class: "key mono" }, s.kind.replace(/_/g, " "))));
+  if (s.libs) card.append(h("p", { class: "hint" }, `${s.observed.length ? "Plus a" : "A"} LIBS block: ${s.libs.n} peaks at ${s.libs.temperature_k} K${s.observed.length ? "" : "; no Raman block"}.`));
+  if (s.source) card.append(h("p", { class: "ex-src" }, s.source));
   for (const p of probes) {
-    if (p.pair === "sample>group") card.append(h("span", { class: "plabel" }, `Phase ${p.k + 1}: ${s.phases[p.k].species} (${s.phases[p.k].bands.length} bands)`));
-    card.append(sampleRows(p));
+    if (p.pair === "sample>group") card.append(h("span", { class: "plabel" }, `Sort for phase ${p.k + 1}: ${s.phases[p.k].species}${p.k ? " (the phases before it given)" : ""}`));
+    card.append(s.observed.length ? bandGrid(s, gridRows(p)) : libsOnlyRows(p));
   }
   if (s.note) card.append(h("p", { class: "ex-note" }, s.note));
   const actions = h("div", { class: "inputs" });
