@@ -13,6 +13,10 @@ the names it writes, in order. Conditions:
              re-measurement): its own strongest 4 / 6 / 8, with rel; and the strongest 8 without rel
   realmix    the held-out real multi-phase pack samples (corpus_xml2's real_multiphase.json): the paper's verified
              bands, no rel, no LIBS; scored against the phases the paper reports
+  lookup     (--name-first, xml3) the T group's exact strongest 6 with rel as a lookup document: the name as the blank
+             with the group in the suffix (corpus_xml2's x2:lookup); scored on the name
+  recall     (--name-first) the same species named, its group as the blank (x2:recall): right when the four strongest
+             canonical bands are written (within 2 cm-1) and at least 3 in 4 of the written bands are canonical bands
   openset    the open-set holdout (operator, 2026-10-25; real_unseen.json): natural, ambient pack samples naming a
              phase outside the records. One Sonnet pass classed every such name (unseen_classes/classes.json):
              alias (another name of a record species: Haematite, Vermilion), group (Olivine -> its record members),
@@ -104,6 +108,12 @@ def build(records: str, realmix: str, real_pool: str = REAL_POOL) -> list[dict]:
     for sp in T:
         rec, pk = by[sp], canon[sp]
         top6 = sv.strongest(pk, 6)
+        if x2.NAME_FIRST:  # xml3's own lookup and recall rows
+            s = _sample(top6, [frozenset({0})] * len(top6), [(sp, cx.record_elements(rec))], rel=True, kind="single")
+            jobs.append({"cond": "lookup", "sub": "exact·k6·rel", "gold": [sp],
+                         "prompt": fim_wrap("<sample>\n<phase><species>", "", "</species>" + x2.group(s, 0) + "</phase>\n</sample>", "psm")})
+            jobs.append({"cond": "recall", "sub": "name -> bands", "gold": [sp], "canon": [round(p) for p, _ in sorted(pk, key=lambda x: -x[1])],
+                         "prompt": fim_wrap(f"<sample>\n<phase><species>{cx._esc(sp)}</species>", "", "</phase>\n</sample>", "psm")})  # fmt: skip
         for rel in (True, False):
             s = _sample(top6, [frozenset({0})] * len(top6), [(sp, cx.record_elements(rec))], rel=rel, kind="single")
             jobs.append({"cond": "single", "sub": f"exact·k6·{'rel' if rel else 'norel'}", "gold": [sp], "prompt": prompt_for(s)})
@@ -186,8 +196,16 @@ def run(args) -> int:
         phases = parse_phases(g)
         pred = [p["species"] for p in phases]
         row = {k: v for k, v in j.items() if k != "prompt"}
+        if j["cond"] == "lookup":
+            pred = [re.split(r"[<\n]", g, maxsplit=1)[0].strip()]
         row.update(model=args.label, pred=pred, groups=[p["bands"] for p in phases], raw=g[:600])
-        if j["cond"] == "openset":
+        if j["cond"] == "recall":
+            written = [int(b.replace(" ", "")) for b in _BAND.findall(g.split("</phase>", 1)[0])]
+            near = lambda b, c: any(abs(b - x) <= 2 for x in c)  # noqa: E731
+            top4 = j["canon"][:4]
+            ok = bool(written) and all(near(t, written) for t in top4) and _m(near(b, j["canon"]) for b in written) >= 0.75
+            row.update(written=written, found=[ok], first_ok=ok, n_pred=1, n_extra=0, exact_set=ok)
+        elif j["cond"] == "openset":
             hit = lambda p, t: pc.score("name", p, {"name": t}) == "HIT"  # noqa: E731
             row["phase_found"] = {n: any(hit(p, t) for p in pred for t in ts) for n, ts in j["targets"].items() if ts}
             row["n_pred"] = len(pred)
@@ -222,7 +240,7 @@ def report(paths: list[str]) -> str:
         by = collections.defaultdict(list)
         for k, r in zip(keys, R):
             by[k].append(r)
-        for k in sorted((k for k in by if k[0] != "openset"), key=lambda k: (["single", "mixture", "real", "realmix"].index(k[0]), k[1])):
+        for k in sorted((k for k in by if k[0] != "openset"), key=lambda k: (["single", "lookup", "recall", "mixture", "real", "realmix"].index(k[0]), k[1])):
             rs = by[k]
             L.append(f"| {k[0]} · {k[1]} | {len(rs)} | {_m(r['first_ok'] for r in rs):.3f} | {_m(all(r['found']) for r in rs):.3f} | "
                      f"{_m(r['exact_set'] for r in rs):.3f} | {_m(r['n_pred'] for r in rs):.2f} | {_m(r['n_extra'] for r in rs):.2f} |")  # fmt: skip
@@ -264,7 +282,7 @@ def report(paths: list[str]) -> str:
 
 
 def main() -> int:
-    global UNSEEN  # the --unseen default reads it, so the declaration comes first
+    global UNSEEN, MAX_NEW  # the --unseen default reads UNSEEN, so the declaration comes first
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model")
     ap.add_argument("--label")
@@ -276,7 +294,11 @@ def main() -> int:
     ap.add_argument("--conds", default="", help="only these conditions, comma-separated (single,mixture,real,realmix,openset)")
     ap.add_argument("--out")
     ap.add_argument("--report", nargs="+")
+    ap.add_argument("--name-first", action="store_true", help="xml3 (§26c): name-first phases with <rest> lines; adds the lookup and recall conditions")
     a = ap.parse_args()
+    if a.name_first:
+        x2.NAME_FIRST = x2.GROUP_REL = True
+        MAX_NEW = 384  # the reading and a <rest> line after every phase
     if a.report:
         print(report(a.report))
         return 0

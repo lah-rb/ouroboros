@@ -49,6 +49,7 @@ paper's stage-1 split.
 from __future__ import annotations
 
 import argparse
+import bisect
 import collections
 import dataclasses
 import json
@@ -96,6 +97,41 @@ PROFILES = {
     "anneal": {"single_exact": 3, "single_varied": 1, "lookup_exact": 3, "lookup_varied": 4, "mixtures": 4,
                "real_cap": 8, "real_variants": 1, "real_mix_share": 0.5, "pack_variants": 3, "severity": (0.0, 0.3)},
 }  # fmt: skip
+#: §26c's sorting levers (PROCEDURE §26c): profile keys; a profile without one builds as p26b did (these defaults).
+#:   impurity_exact_share  S3: exact singles shown with 1-2 impurity bands this often
+#:   real_impurities       S4: real and pack re-renderings (variant >= 1) shown with 1-2 impurity bands
+#:   mix_impurity_share    V1: mixtures shown with 1-2 impurity bands no phase claims
+#:   min_later_bands       V2: the shown bands a phase after the first must keep (the first keeps MIN_PHASE_BANDS)
+#:   three_phase_share     V3
+#:   one_copy              S1: a step the chain row already trains is not repeated -- x2:group rows only for
+#:                         multi-phase samples, x2:name rows only where L2 perturbs the group
+#:   select_rows           V4: x2:select -- a phase's group as the blank with its species in the FIM suffix (one phase
+#:                         of every mixture, every exact single that shows impurities)
+#:   recall_per_species    V5: x2:recall -- the group of a lookup document as the blank, its species given (the first N
+#:                         lookup draws, exact first)
+#:   libs_only_per_species / libs_only_mixtures  V6
+#:   partners              V7: {"neighbour": p, "same_elements": q} -- the first partner a spectral neighbour (strongest
+#:                         band within NEIGHBOUR_CM1) with probability p, one with the same element set with q
+#:   arm_key               S2: salts every sample key, so an arm's draws are its own (p26b's anneal repeated the budget's)
+LEVERS_26C = {"impurity_exact_share": IMPURITY_EXACT_SHARE, "real_impurities": False, "mix_impurity_share": 0.0,
+              "min_later_bands": MIN_PHASE_BANDS, "three_phase_share": THREE_PHASE_SHARE, "one_copy": False,
+              "select_rows": False, "recall_per_species": 0, "libs_only_per_species": LIBS_ONLY_PER_SPECIES,
+              "libs_only_mixtures": 0, "partners": None, "arm_key": None}  # fmt: skip
+NEIGHBOUR_CM1 = 15.0
+_C26 = {"impurity_exact_share": 1.0, "real_impurities": True, "mix_impurity_share": 0.5, "min_later_bands": 1,
+        "three_phase_share": 0.35, "one_copy": True, "select_rows": False,  # V4 is the chain itself under xml3
+        "partners": {"neighbour": 1 / 3, "same_elements": 1 / 6}, "libs_only_mixtures": 1}  # fmt: skip
+PROFILES["budget26c"] = {"single_exact": 4, "single_varied": 3, "lookup_exact": 4, "lookup_varied": 64, "mixtures": 8,
+                         "real_cap": 8, "real_variants": 2, "real_mix_share": 0.5, "pack_variants": 4, "severity": None,
+                         **_C26, "recall_per_species": 16, "libs_only_per_species": 3, "arm_key": None}  # fmt: skip
+PROFILES["anneal26c"] = {"single_exact": 3, "single_varied": 1, "lookup_exact": 3, "lookup_varied": 20, "mixtures": 5,
+                         "real_cap": 8, "real_variants": 1, "real_mix_share": 0.5, "pack_variants": 3, "severity": (0.0, 0.3),
+                         **_C26, "recall_per_species": 8, "libs_only_per_species": 2, "arm_key": "anneal"}  # fmt: skip
+
+
+def levers(profile: dict) -> dict:
+    """The §26c levers a profile builds with: its own values over p26b's defaults."""
+    return {k: profile.get(k, v) for k, v in LEVERS_26C.items()}
 
 
 @dataclasses.dataclass
@@ -162,7 +198,23 @@ def _merge(items: list[tuple[float, float, object]]) -> list[tuple[float, dict]]
     return [(p, d) for p, d in merged]
 
 
-def single_sample(rec: cx.XmlRecord, peaks, pool, *key, exact: bool, severity=None, libs: bool | None = None) -> Sample:
+def _impurities(bands: list, pool, grid: int, rng: random.Random) -> int:
+    """L1's rule: 1-2 pool positions on the grid, each more than MERGE_TOL from every shown band, at U(0.05,
+    IMPURITY_REL), claimed by no phase; appended to `bands`. Returns how many were placed."""
+    taken, n = {b for b, *_ in bands}, 0
+    for _ in range(rng.randint(1, 2)):
+        for _try in range(8):
+            b = cr.quantize(rng.choice(pool), grid)
+            if all(abs(b - t) > MERGE_TOL for t in taken):
+                taken.add(b)
+                bands.append((b, rng.uniform(0.05, IMPURITY_REL), frozenset()))
+                n += 1
+                break
+    return n
+
+
+def single_sample(rec: cx.XmlRecord, peaks, pool, *key, exact: bool, severity=None, libs: bool | None = None,
+                  impurity_exact_share: float | None = None) -> Sample:
     rng = sv.rng_for("x2-single", rec.species, *key)
     k = rng.randint(*K_SINGLE)
     if exact:
@@ -182,16 +234,8 @@ def single_sample(rec: cx.XmlRecord, peaks, pool, *key, exact: bool, severity=No
     n_imp = 0
     if exact and pool:  # L1: the group of an exact single is a decision too -- half of them show 1-2 impurity bands
         irng = sv.rng_for("x2-impurity", rec.species, *key)
-        if irng.random() < IMPURITY_EXACT_SHARE:
-            taken = {b for b, *_ in bands}
-            for _ in range(irng.randint(1, 2)):
-                for _try in range(8):
-                    b = cr.quantize(irng.choice(pool), grid)
-                    if all(abs(b - t) > MERGE_TOL for t in taken):
-                        taken.add(b)
-                        bands.append((b, irng.uniform(0.05, IMPURITY_REL), frozenset()))
-                        n_imp += 1
-                        break
+        if irng.random() < (IMPURITY_EXACT_SHARE if impurity_exact_share is None else impurity_exact_share):
+            n_imp = _impurities(bands, pool, grid, irng)
     show_libs = rng.random() < LIBS_SHARE if libs is None else libs
     lib = cr.libs_draw(rec, "x2", *key) if show_libs else None
     return Sample(bands, grid, rng.random() < REL_SHARE, [(rec.species, cx.record_elements(rec))], lib, "single",
@@ -211,19 +255,24 @@ def libs_only_sample(rec: cx.XmlRecord, *key) -> Sample | None:
                   libs_bare=_bare("x2-libsonly", rec.species, *key))  # fmt: skip
 
 
-def real_sample(rec: cx.XmlRecord, spectrum: dict, *key, variant: int, libs: bool | None = None) -> Sample:
+def real_sample(rec: cx.XmlRecord, spectrum: dict, *key, variant: int, libs: bool | None = None, pool=None,
+                impurities: bool = False) -> Sample:
     """A real re-measurement as measured: its own picked peaks and intensities, its strongest K (4-8), on the lab
-    grid for variant 0 and an instrument class's grid otherwise. No synthetic band loss, re-ranking or jitter."""
+    grid for variant 0 and an instrument class's grid otherwise. No synthetic band loss, re-ranking or jitter.
+    (§26c S4) `impurities`: a later variant also shows 1-2 impurity bands from `pool` (L1's rule)."""
     rng = sv.rng_for("x2-real", rec.species, spectrum["sample_id"], spectrum["laser_nm"], *key, variant)
     grid = 1 if variant == 0 else cr.GRID[sv.sample_raman(rng).klass]
     peaks = _scaled(spectrum["peaks"])
     k = min(len(peaks), rng.randint(*K_SINGLE))
     bands = [(b, r, owners) for b, r, owners, _ in _shown([(p, {0: r}) for p, r in peaks], k, grid)]
+    n_imp = 0
+    if impurities and variant and pool:
+        n_imp = _impurities(bands, pool, grid, sv.rng_for("x2-real-impurity", rec.species, spectrum["sample_id"], *key, variant))
     show_libs = rng.random() < LIBS_SHARE if libs is None else libs
     lib = cr.libs_draw(rec, "x2-real", spectrum["sample_id"], *key, variant) if show_libs else None
     return Sample(bands, grid, rng.random() < REL_SHARE, [(rec.species, cx.record_elements(rec))], lib, "real",
                   {"spectrum": f"{spectrum['sample_id']}|{spectrum['laser_nm']}", "source": spectrum["source"],
-                   "same_sample": spectrum["same_sample"], "real_variant": variant, "k": k},
+                   "same_sample": spectrum["same_sample"], "real_variant": variant, "k": k, "impurities": n_imp},
                   libs_bare=_bare("x2-real", rec.species, spectrum["sample_id"], *key, variant))  # fmt: skip
 
 
@@ -237,8 +286,11 @@ def real_spectra(pool: dict, species: str, canon_peaks, cap: int) -> list[dict]:
     return out[:cap]
 
 
-def mixture_sample(recs: list[cx.XmlRecord], peaks: list, *key, libs: bool | None = None) -> Sample | None:
-    """None when a component keeps fewer than MIN_PHASE_BANDS shown bands (the caller draws again)."""
+def mixture_sample(recs: list[cx.XmlRecord], peaks: list, *key, libs: bool | None = None, impurity_share: float = 0.0,
+                   pool=None, min_later_bands: int = MIN_PHASE_BANDS) -> Sample | None:
+    """None when the strongest phase keeps fewer than MIN_PHASE_BANDS shown bands or a later one fewer than
+    `min_later_bands` (the caller draws again; §26c V2 lets a later phase show one band). (§26c V1) with
+    `impurity_share` and a `pool`, that share of mixtures also shows 1-2 impurity bands no phase claims."""
     rng = sv.rng_for("x2-mix", *(r.species for r in recs), *key)
     n = len(recs)
     if n == 2:
@@ -257,11 +309,17 @@ def mixture_sample(recs: list[cx.XmlRecord], peaks: list, *key, libs: bool | Non
     k = rng.randint(*(K_MIX2 if n == 2 else K_MIX3))
     shown = _shown(_merge(items), k, grid)
     contrib = [sum(d.get(i, 0.0) for *_, d in shown) for i in range(n)]
-    if any(sum(i in owners for _, _, owners, _ in shown) < MIN_PHASE_BANDS for i in range(n)):
-        return None
     order = sorted(range(n), key=lambda i: (-contrib[i], recs[i].species))
+    kept = [sum(i in owners for _, _, owners, _ in shown) for i in range(n)]
+    if kept[order[0]] < MIN_PHASE_BANDS or any(kept[i] < min_later_bands for i in order[1:]):
+        return None
     remap = {old: new for new, old in enumerate(order)}
     bands = [(b, r, frozenset(remap[o] for o in owners)) for b, r, owners, _ in shown]
+    n_imp = 0
+    if impurity_share and pool:
+        irng = sv.rng_for("x2-mix-impurity", *(r.species for r in recs), *key)
+        if irng.random() < impurity_share:
+            n_imp = _impurities(bands, pool, grid, irng)
     show_libs = rng.random() < LIBS_SHARE if libs is None else libs
     lib = None
     if show_libs:
@@ -272,8 +330,28 @@ def mixture_sample(recs: list[cx.XmlRecord], peaks: list, *key, libs: bool | Non
         lib = ([(round(nm + rng_l.choice((-1, 1)) * rng_l.uniform(lo, hi), 2), rel) for nm, rel in lines], t)
     phases = [(recs[i].species, cx.record_elements(recs[i])) for i in order]
     return Sample(bands, grid, rng.random() < REL_SHARE, phases, lib, f"mix{n}",
-                  {"shares": [round(shares[i], 3) for i in order], "brightness": [round(bright[i], 3) for i in order], "k": k},
+                  {"shares": [round(shares[i], 3) for i in order], "brightness": [round(bright[i], 3) for i in order], "k": k,
+                   "impurities": n_imp},
                   libs_bare=_bare("x2-mix", *(r.species for r in recs), *key))  # fmt: skip
+
+
+def libs_only_mixture_sample(recs: list[cx.XmlRecord], *key) -> Sample | None:
+    """§26c V6: a LIBS-only mixture -- the union of the phases' lines at one drawn temperature, jittered as a
+    measured block, no Raman block; each phase claims its elements, then its name. With no Raman intensity to rank
+    by, the phases are written in name order. None when the union yields no lines."""
+    rng = sv.rng_for("x2-libsonly-mix", *(r.species for r in recs), *key)
+    t = int(round(rng.uniform(*cr.LIBS_T_RANGE) / 100.0) * 100)
+    lo, hi = sv.LIBS_POS_JITTER
+    try:
+        lines = cr._peaks_at("".join(r.formula for r in recs), t)
+    except (KeyError, ValueError, ZeroDivisionError):
+        return None
+    if not lines:
+        return None
+    peaks = [(round(nm + rng.choice((-1, 1)) * rng.uniform(lo, hi), 2), rel) for nm, rel in lines]
+    phases = sorted(((r.species, cx.record_elements(r)) for r in recs), key=lambda x: x[0])
+    return Sample([], 1, False, phases, (peaks, t), "libs_only_mix", {"libs_only": True},
+                  libs_bare=_bare("x2-libsonly-mix", *(r.species for r in recs), *key))  # fmt: skip
 
 
 # ── rendering ────────────────────────────────────────────────────────
@@ -334,16 +412,101 @@ def perturbed_group(s: Sample, i: int, rng: random.Random) -> tuple[str, str | N
     return _group_text(s, i, items), how
 
 
-def phase_line(s: Sample, i: int) -> str:
-    return f"<phase>{group(s, i)}<species>{cx._esc(s.phases[i][0])}</species></phase>"
+#: §26c (xml3): NAME FIRST. Each phase names itself, then claims the observed bands it explains (a shared band in
+#: both groups, read from the whole observation), then its elements; after each phase a <rest> line lists the
+#: observed bands no phase has claimed yet (after the last phase: the impurities, or nothing); with a LIBS block the
+#: answer opens with the element reading of the lines (the union, one <elements> line). PROCEDURE §26c: the group
+#: tokens can be copied from the observation, so group-first left the decision unsupervised; the name cannot be.
+NAME_FIRST = False
+
+
+def SCHEMA() -> str:  # noqa: N802
+    return "xml3" if NAME_FIRST else "xml2"
+
+
+def _phase_items(s: Sample, i: int) -> list[tuple[int, float]]:
+    return sorted(((b, r) for b, r, owners in s.bands if i in owners), key=lambda x: x[0])
+
+
+def rest_text(s: Sample, claimed: set[int]) -> str:
+    """xml3: the observed bands outside `claimed`, position-sorted, rel as the group lines carry it."""
+    items = sorted(((b, r) for b, r, _ in s.bands if b not in claimed), key=lambda x: x[0])
+    return "<rest>" + "".join(_band(b, r if GROUP_REL and s.show_rel else None) for b, r in items) + "</rest>"
+
+
+def reading(s: Sample) -> str:
+    """xml3: the element reading of the LIBS block (every phase's elements, one sorted list) and its newline; ''
+    without LIBS."""
+    if not s.libs:
+        return ""
+    return "<elements>" + " ".join(sorted({e for _, els in s.phases for e in els.split()})) + "</elements>\n"
+
+
+def phase_line(s: Sample, i: int, items: list[tuple[int, float]] | None = None) -> str:
+    """Phase i's line; xml3 (NAME_FIRST) with `items` renders the group from those bands (a perturbed claim)."""
+    name = cx._esc(s.phases[i][0])
+    if NAME_FIRST:
+        g = group(s, i) if items is None else _group_text(s, i, items)
+        return f"<phase><species>{name}</species>{g}</phase>"
+    return f"<phase>{group(s, i)}<species>{name}</species></phase>"
+
+
+def lines_before(s: Sample, k: int) -> str:
+    """The answer up to phase k (exclusive), each line followed by its newline: xml2 the phase lines; xml3 the
+    reading, then each phase line and its <rest> line."""
+    if not NAME_FIRST:
+        return "".join(phase_line(s, i) + "\n" for i in range(k))
+    out, claimed = reading(s), set()
+    for i in range(k):
+        claimed |= {b for b, _ in _phase_items(s, i)}
+        out += phase_line(s, i) + "\n" + (rest_text(s, claimed) + "\n" if s.bands else "")
+    return out
+
+
+def body(s: Sample) -> str:
+    """Everything the model writes after the observed blocks, up to (not including) the final newline + </sample>."""
+    return lines_before(s, len(s.phases))[:-1] if NAME_FIRST else "\n".join(phase_line(s, i) for i in range(len(s.phases)))
 
 
 def document(s: Sample) -> str:
-    return head(s) + "\n".join(phase_line(s, i) for i in range(len(s.phases))) + "\n</sample>"
+    return head(s) + body(s) + "\n</sample>"
 
 
-def rows_for_sample(s: Sample, ex: str, rng: random.Random, *, val: bool, steps: bool = True, lookup: bool = False) -> list[dict]:
-    """The chain row, and (steps) every phase's group and name rows; (lookup) every phase's group -> name alone."""
+def perturbed_prefix(s: Sample, k: int, rng: random.Random) -> tuple[str, str | None]:
+    """xml3's L2: the answer before phase k (k >= 1) as the model may have written it -- phase k-1's group with one
+    non-strongest band dropped or one band it does not own added (equal odds), and the <rest> line after it
+    recomputed from that claim, so the next name is read from the residual the model will actually see."""
+    j = k - 1
+    mine = _phase_items(s, j)
+    others = sorted(((b, r) for b, r, owners in s.bands if j not in owners), key=lambda x: x[0])
+    strongest = max(mine, key=lambda x: x[1])[0] if mine else None
+    droppable = [x for x in mine if x[0] != strongest]
+    choices = [c for c, ok in (("drop", bool(droppable)), ("add", bool(others))) if ok]
+    if not choices:
+        return lines_before(s, k), None
+    how = rng.choice(choices)
+    if how == "drop":
+        gone = rng.choice(droppable)
+        items = [x for x in mine if x != gone]
+    else:
+        items = sorted(mine + [rng.choice(others)], key=lambda x: x[0])
+    out, claimed = reading(s), set()
+    for i in range(k):
+        claim = items if i == j else _phase_items(s, i)
+        claimed |= {b for b, _ in claim}
+        out += phase_line(s, i, claim if i == j else None) + "\n" + rest_text(s, claimed) + "\n"
+    return out, how
+
+
+def rows_for_sample(s: Sample, ex: str, rng: random.Random, *, val: bool, steps: bool = True, lookup: bool = False,
+                    one_copy: bool = False, select: int | None = None, recall: bool = False) -> list[dict]:
+    """The chain row, and (steps) every phase's group and name rows; (lookup) every phase's group -> name alone.
+    §26c: `one_copy` (S1) drops the steps the chain row already trains teacher-forced -- the group row of a one-phase
+    sample and the name row on a gold group (the L2 perturbed name rows stay); `select` (V4) adds phase `select`'s
+    group as the blank with its species in the suffix (x2:select); `recall` (V5), on a lookup document, adds the
+    group as the blank with the species given (x2:recall). Under NAME_FIRST (xml3) the rows are `_pieces_xml3`'s."""
+    if NAME_FIRST:
+        return _emit(_pieces_xml3(s, ex, steps=steps, lookup=lookup, one_copy=one_copy, recall=recall), s, ex, rng, val)
     h, n = head(s), len(s.phases)
     lines = [phase_line(s, i) for i in range(n)]
     pieces = []  # (kind, phase index, prefix, middle, suffix, perturbation)
@@ -351,16 +514,60 @@ def rows_for_sample(s: Sample, ex: str, rng: random.Random, *, val: bool, steps:
         pieces.append(("x2:chain", None, h, "\n".join(lines), "\n</sample>", None))
     for i in range(n):
         before = h + "".join(line + "\n" for line in lines[:i])
+        name = cx._esc(s.phases[i][0])
         if steps and not lookup:
-            pieces.append(("x2:group", i, before + "<phase>", group(s, i), "</phase>\n</sample>", None))
+            if not one_copy or n > 1:
+                pieces.append(("x2:group", i, before + "<phase>", group(s, i), "</phase>\n</sample>", None))
             shown, how = group(s, i), None
             if s.bands:  # L2: half the name rows see a perturbed group; the gold name stays the target
                 prng = random.Random(f"x2-perturb|{ex}|{i}")
                 if prng.random() < PERTURBED_NAME_SHARE:
                     shown, how = perturbed_group(s, i, prng)
-            pieces.append(("x2:name", i, before + "<phase>" + shown + "<species>", cx._esc(s.phases[i][0]), "</species></phase>\n</sample>", how))
+            if not one_copy or how is not None:
+                pieces.append(("x2:name", i, before + "<phase>" + shown + "<species>", name, "</species></phase>\n</sample>", how))
+            if select == i and s.bands:
+                pieces.append(("x2:select", i, before + "<phase>", group(s, i), f"<species>{name}</species></phase>\n</sample>", None))
         if lookup:
-            pieces.append(("x2:lookup", i, "<sample>\n<phase>" + group(s, i) + "<species>", cx._esc(s.phases[i][0]), "</species></phase>\n</sample>", None))
+            pieces.append(("x2:lookup", i, "<sample>\n<phase>" + group(s, i) + "<species>", name, "</species></phase>\n</sample>", None))
+            if recall and s.bands:
+                pieces.append(("x2:recall", i, "<sample>\n<phase>", group(s, i), f"<species>{name}</species></phase>\n</sample>", None))
+    return _emit(pieces, s, ex, rng, val)
+
+
+def _pieces_xml3(s: Sample, ex: str, *, steps: bool, lookup: bool, one_copy: bool, recall: bool) -> list[tuple]:
+    """xml3's rows. x2:chain: the observed blocks -> the reading, every phase and <rest> line. Steps (repeats of the
+    chain, so `one_copy` drops them): x2:name (the answer so far + "<phase><species>" -> the name; the suffix is
+    "</species>" alone, since the true continuation would give the group away) and x2:group (the named phase ->
+    its bands and elements, suffix "</phase>"). L2: half the later phases of a multi-phase sample get an x2:name row
+    whose prefix carries the previous phase's group perturbed and its <rest> recomputed (`perturbed_prefix`).
+    Lookup documents: x2:lookup (the name as the blank, the group in the suffix) and (recall) x2:recall (the group
+    as the blank after the name)."""
+    h, n = head(s), len(s.phases)
+    pieces = []
+    if not lookup:
+        pieces.append(("x2:chain", None, h, body(s), "\n</sample>", None))
+        for i in range(n):
+            name = cx._esc(s.phases[i][0])
+            before = h + lines_before(s, i)
+            if steps and not one_copy:
+                pieces.append(("x2:name", i, before + "<phase><species>", name, "</species>", None))
+                pieces.append(("x2:group", i, before + f"<phase><species>{name}</species>", group(s, i), "</phase>", None))
+            if steps and i >= 1 and s.bands:
+                prng = random.Random(f"x2-perturb|{ex}|{i}")
+                if prng.random() < PERTURBED_NAME_SHARE:
+                    pre, how = perturbed_prefix(s, i, prng)
+                    if how:
+                        pieces.append(("x2:name", i, h + pre + "<phase><species>", name, "</species>", how))
+        return pieces
+    for i in range(n):
+        name = cx._esc(s.phases[i][0])
+        pieces.append(("x2:lookup", i, "<sample>\n<phase><species>", name, "</species>" + group(s, i) + "</phase>\n</sample>", None))
+        if recall and s.bands:
+            pieces.append(("x2:recall", i, f"<sample>\n<phase><species>{name}</species>", group(s, i), "</phase>\n</sample>", None))
+    return pieces
+
+
+def _emit(pieces: list[tuple], s: Sample, ex: str, rng: random.Random, val: bool) -> list[dict]:
     out = []
     for kind, i, pre, mid, suf, how in pieces:
         order = cx.ORDERS[rng.random() < 0.5]
@@ -500,91 +707,174 @@ def pack_samples(check_dir: str, records: dict[str, cx.XmlRecord], unseen: list 
 DATASET = "/mnt/rockolmo/corpora/ouroboros-spectra/databank/dataset"
 
 
-def pack_sample(item: dict, rec: cx.XmlRecord, variant: int = 0) -> Sample:
+def pack_sample(item: dict, rec: cx.XmlRecord, variant: int = 0, *key, pool=None, impurities: bool = False) -> Sample:
     """A paper's single-phase sample: its verified bands, with the paper's intensities when it gave every band one
     (`rel`, codes mapped by code_rel), no LIBS. Variant 0 as reported (lab grid); later variants on an instrument
-    class's grid and, from four bands up, one band left out (real-anchored)."""
+    class's grid and, from four bands up, one band left out (real-anchored). (§26c S4) `impurities`: a later
+    variant also shows 1-2 impurity bands from `pool`; `key` salts the later variants' draws (the arm)."""
     bands = sorted({b for b, _ in item["bands"]})
     rel = {int(k): v for k, v in (item.get("rel") or {}).items()}
     grid = 1
     if variant:
-        rng = sv.rng_for("x2-pack", item["paper_key"], item["sample"], variant)
+        rng = sv.rng_for("x2-pack", item["paper_key"], item["sample"], variant, *key)
         grid = cr.GRID[sv.sample_raman(rng).klass]
         if len(bands) >= 4:
             bands.pop(rng.randrange(len(bands)))
         rel = {cr.quantize(b, grid): r for b, r in rel.items()}
         bands = sorted({cr.quantize(b, grid) for b in bands})
-    return Sample([(b, rel.get(b, 1.0), frozenset({0})) for b in bands], grid, bool(rel), [(rec.species, cx.record_elements(rec))], None, "pack",
-                  {"paper_key": item["paper_key"], "sample": item["sample"], "pack_variant": variant})  # fmt: skip
+    out = [(b, rel.get(b, 1.0), frozenset({0})) for b in bands]
+    n_imp = 0
+    if impurities and variant and pool:
+        n_imp = _impurities(out, pool, grid, sv.rng_for("x2-pack-impurity", item["paper_key"], item["sample"], variant, *key))
+    return Sample(out, grid, bool(rel), [(rec.species, cx.record_elements(rec))], None, "pack",
+                  {"paper_key": item["paper_key"], "sample": item["sample"], "pack_variant": variant, "impurities": n_imp})  # fmt: skip
 
 
 # ── build ────────────────────────────────────────────────────────────
+def _strongest(peaks) -> float:
+    return max(peaks, key=lambda x: x[1])[0]
+
+
+def partner_index(trained, canon, names: list[str]) -> tuple[dict, dict]:
+    """§26c V7: per species, the partners (from `names`) whose strongest canonical band lies within NEIGHBOUR_CM1
+    of its own, and those with its element set."""
+    els = {r.species: cx.record_elements(r) for r in trained}
+    by_els = collections.defaultdict(list)
+    for sp in names:
+        by_els[els.get(sp)].append(sp)
+    srt = sorted((sp for sp in names if sp in canon), key=lambda sp: _strongest(canon[sp]))
+    pos = [_strongest(canon[sp]) for sp in srt]
+    neighbours, same = {}, {}
+    for r in trained:
+        if r.species not in canon:
+            continue
+        t = _strongest(canon[r.species])
+        lo, hi = bisect.bisect_left(pos, t - NEIGHBOUR_CM1), bisect.bisect_right(pos, t + NEIGHBOUR_CM1)
+        neighbours[r.species] = [o for o in srt[lo:hi] if o != r.species]
+        same[r.species] = [o for o in by_els[els[r.species]] if o != r.species and o in canon] if els[r.species] else []
+    return neighbours, same
+
+
 def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], real_pool: dict | None = None) -> tuple[list[dict], list[dict]]:
-    """(xml_fim rows, sample documents for bundles)."""
+    """(xml_fim rows, sample documents for bundles). The §26c levers come from the profile (`levers`); without them
+    every draw, key and row is p26b's."""
     real_pool = real_pool or {}
+    lv = levers(profile)
+    arm = (lv["arm_key"],) if lv["arm_key"] else ()  # S2: an arm's own draws
+    tag = f":{lv['arm_key']}" if lv["arm_key"] else ""
+    one = lv["one_copy"]
     reals = {r.species: real_spectra(real_pool, r.species, canon[r.species], profile.get("real_cap", 0))
              for r in trained if r.species in canon}  # fmt: skip
     rows, docs = [], []
     by_name = {r.species: r for r in trained}
     train_names = sorted(r.species for r in trained if r.species not in val_sp)
+    neighbours, same = partner_index(trained, canon, train_names) if lv["partners"] else ({}, {})
     for rec in trained:
         if rec.species not in canon:
             continue
         val = rec.species in val_sp
-        rng = random.Random(f"x2-rows|{rec.species}")
+        rng = random.Random(f"x2-rows|{rec.species}{tag}")
         pk = canon[rec.species]
         for kind, n, exact in (("single", profile["single_exact"], True), ("single", profile["single_varied"], False)):
             for d in range(n):
-                s = single_sample(rec, pk, pool, "chain", exact, d, exact=exact, severity=profile["severity"])
-                rows += rows_for_sample(s, f"x2:{rec.species}:single:{'e' if exact else 'v'}{d}", rng, val=val)
+                s = single_sample(rec, pk, pool, "chain", exact, d, *arm, exact=exact, severity=profile["severity"],
+                                  impurity_exact_share=lv["impurity_exact_share"])
+                sel = 0 if lv["select_rows"] and exact and s.meta.get("impurities") else None  # V4
+                rows += rows_for_sample(s, f"x2:{rec.species}{tag}:single:{'e' if exact else 'v'}{d}", rng, val=val, one_copy=one, select=sel)
                 if d == 0:
                     docs.append((document(s), val))
+        recalled = 0
         for n, exact in ((profile["lookup_exact"], True), (profile["lookup_varied"], False)):
             for d in range(n):
-                s = single_sample(rec, pk, pool, "lookup", exact, d, exact=exact, severity=profile["severity"])
-                rows += rows_for_sample(s, f"x2:{rec.species}:lookup:{'e' if exact else 'v'}{d}", rng, val=val, lookup=True)
-        for d in range(LIBS_ONLY_PER_SPECIES):  # L6
-            s = libs_only_sample(rec, d)
+                s = single_sample(rec, pk, pool, "lookup", exact, d, *arm, exact=exact, severity=profile["severity"])
+                rec_ok = recalled < lv["recall_per_species"]  # V5: the first N lookup draws, exact first
+                recalled += rec_ok
+                rows += rows_for_sample(s, f"x2:{rec.species}{tag}:lookup:{'e' if exact else 'v'}{d}", rng, val=val, lookup=True, recall=rec_ok)
+        for d in range(lv["libs_only_per_species"]):  # L6 / V6
+            s = libs_only_sample(rec, d, *arm)
             if s is not None:
-                rows += rows_for_sample(s, f"x2:{rec.species}:libsonly:{d}", rng, val=val)
+                rows += rows_for_sample(s, f"x2:{rec.species}{tag}:libsonly:{d}", rng, val=val, one_copy=one)
         for j, spec in enumerate(reals.get(rec.species, [])):
             for v in range(profile.get("real_variants", 0)):
-                s = real_sample(rec, spec, "chain", j, variant=v)
-                rows += rows_for_sample(s, f"x2:{rec.species}:real:{j}:{v}", rng, val=val)
-            s = real_sample(rec, spec, "lookup", j, variant=0)
-            rows += rows_for_sample(s, f"x2:{rec.species}:real:{j}:lookup", rng, val=val, lookup=True)
+                s = real_sample(rec, spec, "chain", j, *arm, variant=v, pool=pool, impurities=lv["real_impurities"])
+                rows += rows_for_sample(s, f"x2:{rec.species}{tag}:real:{j}:{v}", rng, val=val, one_copy=one)
+            s = real_sample(rec, spec, "lookup", j, *arm, variant=0)
+            rows += rows_for_sample(s, f"x2:{rec.species}{tag}:real:{j}:lookup", rng, val=val, lookup=True)
             if j == 0:
                 docs.append((document(s), val))
         partners = train_names  # a val species mixes with train species; its rows are val
         for m in range(profile["mixtures"]):
-            mrng = random.Random(f"x2-partners|{rec.species}|{m}")
+            mrng = random.Random(f"x2-partners|{rec.species}|{m}{tag}")
             for attempt in range(8):
-                n = 3 if mrng.random() < THREE_PHASE_SHARE else 2
-                others = mrng.sample([p for p in partners if p != rec.species and p in canon], n - 1)
+                n = 3 if mrng.random() < lv["three_phase_share"] else 2
+                open_ = [p for p in partners if p != rec.species and p in canon]
+                first_from = None
+                if lv["partners"]:  # V7: the first partner a spectral neighbour or an element-set twin
+                    u = mrng.random()
+                    pn, ps = lv["partners"].get("neighbour", 0.0), lv["partners"].get("same_elements", 0.0)
+                    first_from = neighbours.get(rec.species) if u < pn else (same.get(rec.species) if u < pn + ps else None)
+                if first_from:
+                    first = mrng.choice(first_from)
+                    others = [first] + mrng.sample([p for p in open_ if p != first], n - 2)
+                else:
+                    others = mrng.sample(open_, n - 1)
                 recs = [rec] + [by_name[o] for o in others]
                 comp = []
                 for r in recs:  # a real component when the species has real spectra (real_mix_share of the time)
                     rs = reals.get(r.species) or []
                     comp.append(mrng.choice(rs)["peaks"] if rs and mrng.random() < profile.get("real_mix_share", 0.0) else canon[r.species])
-                s = mixture_sample(recs, comp, m, attempt)
+                s = mixture_sample(recs, comp, m, attempt, *arm, impurity_share=lv["mix_impurity_share"], pool=pool,
+                                   min_later_bands=lv["min_later_bands"])
                 if s is not None:
-                    rows += rows_for_sample(s, f"x2:{rec.species}:mix:{m}", rng, val=val)
+                    sel = random.Random(f"x2-select|{rec.species}|{m}{tag}").randrange(len(s.phases)) if lv["select_rows"] else None
+                    rows += rows_for_sample(s, f"x2:{rec.species}{tag}:mix:{m}", rng, val=val, one_copy=one, select=sel)
                     if m == 0:
                         docs.append((document(s), val))
                     break
+        for m in range(lv["libs_only_mixtures"]):  # V6
+            other = random.Random(f"x2-libsonly-partner|{rec.species}|{m}{tag}").choice([p for p in partners if p != rec.species])
+            s = libs_only_mixture_sample([rec, by_name[other]], m, *arm)
+            if s is not None:
+                rows += rows_for_sample(s, f"x2:{rec.species}{tag}:libsonlymix:{m}", rng, val=val or other in val_sp, one_copy=one)
     for j, item in enumerate(packs):
         rec = by_name.get(item["phases"][0])
         if rec is None:
             continue
         val = rec.species in val_sp or item["paper_val"]
-        rng = random.Random(f"x2-pack|{item['paper_key']}|{item['sample']}")
+        rng = random.Random(f"x2-pack|{item['paper_key']}|{item['sample']}{tag}")
         for v in range(profile["pack_variants"]):
-            s = pack_sample(item, rec, v)
-            rows += rows_for_sample(s, f"x2:pack:{j}:{v}", rng, val=val)
-            rows += rows_for_sample(s, f"x2:pack:{j}:{v}", rng, val=val, lookup=True)
+            s = pack_sample(item, rec, v, *arm, pool=pool, impurities=lv["real_impurities"])
+            rows += rows_for_sample(s, f"x2:pack:{j}{tag}:{v}", rng, val=val, one_copy=one)
+            rows += rows_for_sample(s, f"x2:pack:{j}{tag}:{v}", rng, val=val, lookup=True)
             if v == 0:
                 docs.append((document(s), val))
     return rows, docs
+
+
+def sort_mix(rows: list[dict]) -> dict:
+    """§26c's build check: the sort decisions the train chain rows teach, each phase's group once."""
+    band = re.compile(r'<band(?: rel="\d+")?>([\d ]+)</band>')
+    c = collections.Counter()
+    for r in rows:
+        if r["kind"] != "x2:chain" or r["val"]:
+            continue
+        obs = set(r["bands_shown"])
+        groups = [{int(m.replace(" ", "")) for m in band.findall(p.split("</raman>")[0])} for p in r["completion"].split("<phase>")[1:]]
+        before: set[int] = set()
+        for i, g in enumerate(groups):
+            if not obs:
+                k = "libs only: elements"
+            elif len(groups) == 1:
+                k = "one phase: every band" if g == obs else "one phase: impurities left out"
+            elif i == 0:
+                k = "first of several: every band" if g == obs else "first of several: a subset"
+            else:
+                k = "later: the leftover" if g == obs - before else "later: not the leftover"
+                c["(later groups with one band)"] += len(g) == 1
+            c[k] += 1
+            before |= g
+    tot = sum(v for k, v in c.items() if not k.startswith("("))
+    return {"groups": tot, "copy_share": round(c["one phase: every band"] / max(1, tot), 3), **dict(sorted(c.items()))}
 
 
 def sample_bundles(docs: list[tuple[str, bool]], size: int = cx.BUNDLE_SIZE) -> list[dict]:
@@ -594,8 +884,8 @@ def sample_bundles(docs: list[tuple[str, bool]], size: int = cx.BUNDLE_SIZE) -> 
         random.Random(f"x2-bundles|{val}").shuffle(ds)
         for i in range(0, len(ds), size):
             out.append({"doc_id": f"xml2:bundle:{i // size}{':val' if val else ''}", "source": "xml_plain",
-                        "text": "[source: reference/xml2]\n" + "\n\n".join(ds[i : i + size]), "license": "reference-mixed",
-                        "provenance": {"schema": "xml2"}, "val": val, "max_repeats": 1})  # fmt: skip
+                        "text": f"[source: reference/{SCHEMA()}]\n" + "\n\n".join(ds[i : i + size]), "license": "reference-mixed",
+                        "provenance": {"schema": SCHEMA()}, "val": val, "max_repeats": 1})  # fmt: skip
     return out
 
 
@@ -609,9 +899,12 @@ def main() -> int:
     ap.add_argument("--real-pool", default="", help="export_real_pool.py's JSON: real RRUFF / ROD re-measurements")
     ap.add_argument("--limit", type=int, default=0, help="smoke builds only: the first N species")
     ap.add_argument("--rel-in-group", action="store_true", help="each phase's group carries its bands' rel (the next build)")
+    ap.add_argument("--no-src-plain", action="store_true", help="§26c, one format: leave the source's xml1 bundles out of xml_plain")
+    ap.add_argument("--name-first", action="store_true", help="§26c xml3: name-first phases, <rest> lines, the element reading")
     args = ap.parse_args()
-    global GROUP_REL
+    global GROUP_REL, NAME_FIRST
     GROUP_REL = args.rel_in_group
+    NAME_FIRST = args.name_first
     from package import load_tokenizer
 
     t0 = time.time()
@@ -633,7 +926,7 @@ def main() -> int:
     with open(os.path.join(src_docs, "xml_fim.jsonl"), encoding="utf-8") as fh:
         for line in fh:
             r = json.loads(line)
-            if r.get("val") or keep_rng.random() < args.keep_share:
+            if (r.get("val") and args.keep_share > 0) or keep_rng.random() < args.keep_share:  # 0: one format, val too
                 kept.append(r)
     out_docs = os.path.join(args.out, "docs")
     os.makedirs(out_docs, exist_ok=True)
@@ -641,9 +934,10 @@ def main() -> int:
         for r in kept + rows:
             fh.write(json.dumps(r, ensure_ascii=False) + "\n")
     with open(os.path.join(out_docs, "xml_plain.jsonl"), "w", encoding="utf-8") as fh:
-        with open(os.path.join(src_docs, "xml_plain.jsonl"), encoding="utf-8") as src:
-            for line in src:
-                fh.write(line)
+        if not args.no_src_plain:
+            with open(os.path.join(src_docs, "xml_plain.jsonl"), encoding="utf-8") as src:
+                for line in src:
+                    fh.write(line)
         for b in sample_bundles(docs):
             fh.write(json.dumps(b, ensure_ascii=False) + "\n")
     with open(os.path.join(out_docs, "xml_records.json"), "w", encoding="utf-8") as fh:
@@ -662,8 +956,8 @@ def main() -> int:
             tokens[(r["kind"], r["variant"])] += len(p) + len(c) + 1
     single_groups = [r for r in train if r["kind"] == "x2:group" and len(r["phases"]) == 1 and r["bands_shown"]]
     man = {
-        "arm": f"xml2 multi-phase sample (§26), profile {args.profile}",
-        "schema": "xml2",
+        "arm": f"{'xml3 name-first' if NAME_FIRST else 'xml2'} multi-phase sample (§26), profile {args.profile}",
+        "schema": SCHEMA(),
         "rel_in_group": GROUP_REL,
         "profile": profile,
         "constants": {"merge_tol": MERGE_TOL, "min_phase_bands": MIN_PHASE_BANDS, "rel_share": REL_SHARE, "libs_share": LIBS_SHARE,
@@ -679,6 +973,9 @@ def main() -> int:
             "libs_only_rows": sum(r["variant"] == "libs_only" for r in train),
             "aliases_mapped": len(aliases),
         },
+        "levers_26c": {**levers(profile), "sort_mix": sort_mix(rows), "src_plain": not args.no_src_plain,
+                       "rows_by_kind": dict(sorted(collections.Counter(r["kind"] for r in train).items())),
+                       "samples_with_impurities": dict(sorted(collections.Counter(r["variant"] for r in train if r["kind"] == "x2:chain" and r.get("impurities")).items()))},
         "src": args.src,
         "kept_xml1_rows": {"train": sum(1 for r in kept if not r.get("val")), "val": sum(1 for r in kept if r.get("val")), "share": args.keep_share},
         "xml2_rows": {"train": len(train), "val": len(rows) - len(train)},

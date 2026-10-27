@@ -19,6 +19,7 @@
     "syn1": "the synthetic-corpus pilot, Raman vs LIBS framings (PROCEDURE 21)",
     "xml1": "the single-mineral record (PROCEDURE 22-23): one <mineral> per species -- name, formula, Raman bands, LIBS -- written whole or stripped to its cue fields and one blank. Every rendering change of 22-23 stays inside it: granular rows, the resolution field, digit values, 22k's sorted band lists, the reference block, 23f's labelled LIBS lines, 23g's composition",
     "xml2": "the multi-phase sample (PROCEDURE 26): an observed sample's blocks with its phases as the answer; the single-mineral record becomes the one-phase case",
+    "xml3": "the name-first sample (PROCEDURE 26c): each phase names itself, then claims the observed bands it explains, then its elements; a <rest> line after each phase lists the bands not yet claimed; with LIBS the answer opens with the element reading of the lines. Stage 2 in this format alone, from the stage-1 endpoint",
     "fin1": "finishing OLMo 2's own stage-2 anneal from an intermediate ingredient-3 checkpoint (PROCEDURE 24)"
   },
   "corpora": {

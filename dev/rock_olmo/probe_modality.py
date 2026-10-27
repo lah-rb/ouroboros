@@ -299,7 +299,10 @@ def main() -> int:
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--out")
     ap.add_argument("--report", nargs="+")
+    ap.add_argument("--name-first", action="store_true", help="xml3 (§26c): the model writes the element reading, then name-first phases")
     a = ap.parse_args()
+    if a.name_first:
+        x2.NAME_FIRST = x2.GROUP_REL = True
     if a.report:
         print(report(a.report, a.records))
         return 0

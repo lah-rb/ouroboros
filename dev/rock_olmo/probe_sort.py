@@ -16,6 +16,11 @@ prompt of probe_xml2):
   name      the forced group named in the next step (the trained x2:name step): from the model's own group and from
             the gold minor group -- the sorted-rendering lookup, in context
   strong    within the named phase's own bands, recall of its two strongest (by observed intensity) against the rest
+--name-first (xml3, §26c): each phase is <species> then its group, with a <rest> line after it. The forced and the
+name-given ("select") prompts continue the chain prompt after its FIM middle, as the chain row trains them: forced =
+the gold first phase and its rest, then "<phase>"; select k = the gold lines before phase k, then phase k's name, the
+model writes its bands. Mixtures also run with one impurity band added ("impurity"). The prefer candidates follow the
+major's name; the separate name step is xml2's and is skipped.
 --rel-in-group renders every group line (the forced prefix's major phase, the candidate groups, the named groups) with
 each claimed band's rel (corpus_xml2.GROUP_REL: the next build's rendering; a zero-shot test for p26).
 
@@ -62,17 +67,31 @@ def mixture(by, mpeaks, a: str, b: str, share: float) -> x2.Sample:
     return px._sample([(p, r) for p, r, _ in spec], owners, phases, rel=True, kind="mix")
 
 
-def forced_prompt(s: x2.Sample) -> str:
+def forced_prompt(s: x2.Sample, k: int = 1, name: str | None = None) -> str:
+    if x2.NAME_FIRST:  # xml3: the chain row's prompt, the gold answer before phase k after its middle
+        return px.prompt_for(s) + x2.lines_before(s, k) + "<phase>" + (f"<species>{cx._esc(name)}</species>" if name else "")
     return fim_wrap(x2.head(s) + x2.phase_line(s, 0) + "\n<phase>", "", "</phase>\n</sample>", "psm")
 
 
+def with_impurity(s: x2.Sample, pool, key: str) -> x2.Sample:
+    """The sample with one impurity band (a pool position more than 2 cm-1 from every shown band, rel 0.2)."""
+    rng = random.Random(f"sort-impurity|{key}")
+    taken = {b for b, _, _ in s.bands}
+    for _ in range(50):
+        b = int(round(rng.choice(pool)))
+        if all(abs(b - t) > 2 for t in taken):
+            break
+    return x2.Sample(s.bands + [(b, 0.2, frozenset())], s.grid, s.show_rel, s.phases, s.libs, s.kind)
+
+
 def parse_group(gen: str) -> tuple[list[int], str]:
-    """(the bands the first written group claims, the species it names). A free generation starts at <phase>; a
-    forced one starts inside it (at <raman>): both read the same way."""
-    first = gen.split("</phase>", 1)[0].lstrip()
-    if first.startswith("<phase>"):
-        first = first[len("<phase>"):]
-    bands = [int(b.replace(" ", "")) for b in _BAND.findall(first.split("<species>", 1)[0])]
+    """(the bands the first written group claims, the species it names). A free generation starts at <phase> (xml3:
+    possibly after the element reading); a forced one starts inside it; a name-given one after </species>. Every band
+    up to the first </phase> is the group (xml2 writes the name after the bands, xml3 before)."""
+    first = gen.split("</phase>", 1)[0]
+    if "<phase>" in first:
+        first = first.split("<phase>", 1)[1]
+    bands = [int(b.replace(" ", "")) for b in _BAND.findall(first)]
     m = re.search(r"<species>(.*?)</species>", first, re.S)
     return bands, (m.group(1).strip() if m else "")
 
@@ -138,18 +157,24 @@ def build(records: str):
     jobs = []
     for a, b, grp in pm.pairs_for(mpool, 150):
         for share in SHARES:
-            s = mixture(by, mpeaks, a, b, share)
-            base = {"cond": "mixture", "group": grp, "a": a, "b": b, "share": share, "phases": [p for p, _ in s.phases],
-                    "gold": [sorted(phase_bands(s, i)) for i in range(2)], "strong": [sorted(strongest_of(s, i)) for i in range(2)],
-                    "observed": sorted(b_ for b_, _, _ in s.bands), "rels": {str(b_): round(r, 3) for b_, r, _ in s.bands},
-                    "head": x2.head(s) + x2.phase_line(s, 0) + "\n<phase>"}  # fmt: skip
-            jobs.append({**base, "step": "free", "prompt": px.prompt_for(s)})
-            jobs.append({**base, "step": "forced", "prompt": forced_prompt(s)})
-            if share == 0.5:
-                pre = px.prompt_for(s)
-                allb = "<raman>" + "".join(x2._band(b_, r if x2.GROUP_REL else None) for b_, r, _ in sorted(s.bands, key=lambda x: x[0])) + "</raman>"
-                for cand, text in (("major", x2.group(s, 0)), ("minor", x2.group(s, 1)), ("all", allb)):
-                    jobs.append({**base, "step": "prefer", "cand": cand, "prompt": pre, "cont": "<phase>" + text})
+            s0 = mixture(by, mpeaks, a, b, share)
+            for imp in ((False, True) if x2.NAME_FIRST else (False,)):
+                s = with_impurity(s0, pool, f"{a}|{b}|{share}") if imp else s0
+                base = {"cond": "mixture", "group": grp, "a": a, "b": b, "share": share, "phases": [p for p, _ in s.phases], "impurity": imp,
+                        "gold": [sorted(phase_bands(s, i)) for i in range(2)], "strong": [sorted(strongest_of(s, i)) for i in range(2)],
+                        "observed": sorted(b_ for b_, _, _ in s.bands), "rels": {str(b_): round(r, 3) for b_, r, _ in s.bands},
+                        "head": x2.head(s) + x2.phase_line(s, 0) + "\n<phase>"}  # fmt: skip
+                jobs.append({**base, "step": "free", "prompt": px.prompt_for(s)})
+                jobs.append({**base, "step": "forced", "k": 1, "prompt": forced_prompt(s)})
+                if x2.NAME_FIRST:
+                    for k in (0, 1):
+                        jobs.append({**base, "step": "select", "k": k, "prompt": forced_prompt(s, k, s.phases[k][0])})
+                if share == 0.5 and not imp:
+                    pre = px.prompt_for(s)
+                    allb = "<raman>" + "".join(x2._band(b_, r if x2.GROUP_REL else None) for b_, r, _ in sorted(s.bands, key=lambda x: x[0])) + "</raman>"
+                    lead = f"<phase><species>{cx._esc(s.phases[0][0])}</species>" if x2.NAME_FIRST else "<phase>"
+                    for cand, text in (("major", x2.group(s, 0)), ("minor", x2.group(s, 1)), ("all", allb)):
+                        jobs.append({**base, "step": "prefer", "cand": cand, "prompt": pre, "cont": lead + text})
     for sp in T:
         rec = by[sp]
         for d in range(DRAWS):
@@ -172,7 +197,7 @@ def run(args) -> int:
     jobs = build(args.records)
     if args.limit:
         jobs = jobs[: args.limit]
-    gen_jobs = [j for j in jobs if j["step"] in ("free", "forced")]
+    gen_jobs = [j for j in jobs if j["step"] in ("free", "forced", "select")]
     pref = [j for j in jobs if j["step"] == "prefer"]
     print(f"{len(jobs)} jobs: {dict(collections.Counter((j['cond'], j['step']) for j in jobs))}", flush=True)
     t0 = time.time()
@@ -184,7 +209,7 @@ def run(args) -> int:
         if j["step"] == "free":
             which = j["phases"].index(named) if named in j["phases"] else 0  # score against the phase it names, else the major
         else:
-            which = 1  # the forced step asks for the minor phase
+            which = j.get("k", 1)  # forced: the minor phase; select: the named phase
         gold = set(j["gold"][which])
         p, r = pr(claimed, gold)
         row.update(model=args.label, claimed=claimed, named=named, named_ok=named == j["phases"][which], scored_against=which,
@@ -197,7 +222,7 @@ def run(args) -> int:
             row["impurities_excluded"] = not (set(claimed) & set(j["impurities"]))
         rows.append(row)
     # the name step: the forced groups (own and gold) named in the next call
-    forced = [r for r in rows if r["step"] == "forced"]
+    forced = [r for r in rows if r["step"] == "forced" and not x2.NAME_FIRST]  # xml3's forced row already names the phase
     name_jobs = []
     for r in forced:
         for kind, bands in (("own", r["claimed"]), ("gold", r["gold"][1])):
@@ -223,6 +248,8 @@ def run(args) -> int:
         for j, lp in zip(pref, lps):
             by[(j["a"], j["b"])][j["cand"]] = lp
         for (a, b), d in by.items():
+            if len(d) < 3:  # a --limit cut the candidate triple
+                continue
             j = next(x for x in pref if x["a"] == a and x["b"] == b)
             best = max(d, key=d.get)
             rows.append({**{k: v for k, v in j.items() if k not in ("prompt", "cont", "cand")}, "model": args.label, "logp": {k: round(v, 2) for k, v in d.items()},
@@ -248,14 +275,33 @@ def report(paths: list[str]) -> str:
         R = [r for r in rows if r["model"] == m]
         L += [f"#### {m}", "", "| condition | n | named the phase | claims every band | precision | recall | strongest-2 recall | other-band recall |",
               "|---|---|---|---|---|---|---|---|"]  # fmt: skip
-        for cond, step, key in (("single", "free", None), ("mixture", "free", 0.25), ("mixture", "free", 0.5),
-                                ("mixture", "forced", 0.25), ("mixture", "forced", 0.5)):
-            rs = [r for r in R if r["cond"] == cond and r["step"] == step and (key is None or round(min(r["share"], 1 - r["share"]), 2) == key)]
+        for cond, step, key, imp in (("single", "free", None, False), ("mixture", "free", 0.25, False), ("mixture", "free", 0.5, False),
+                                     ("mixture", "forced", 0.25, False), ("mixture", "forced", 0.5, False),
+                                     ("mixture", "free", 0.25, True), ("mixture", "free", 0.5, True),
+                                     ("mixture", "forced", 0.25, True), ("mixture", "forced", 0.5, True)):
+            rs = [r for r in R if r["cond"] == cond and r["step"] == step and bool(r.get("impurity")) == imp
+                  and (key is None or round(min(r["share"], 1 - r["share"]), 2) == key)]
             if not rs:
                 continue
-            label = "single with impurities" if cond == "single" else f"mixture {step} · minor share {key:.2f}"
+            label = "single with impurities" if cond == "single" else f"mixture {step} · minor share {key:.2f}" + (" · one impurity" if imp else "")
             L.append(f"| {label} | {len(rs)} | {_m(r['named_ok'] for r in rs):.3f} | {_m(r['all_bands'] for r in rs):.3f} | "
                      f"{_m(r['precision'] for r in rs):.3f} | {_m(r['recall'] for r in rs):.3f} | {_m(r['strong_recall'] for r in rs):.3f} | {_m(r['weak_recall'] for r in rs):.3f} |")  # fmt: skip
+        fo = [r for r in R if r["cond"] == "mixture" and (r["step"] == "forced" or (r["step"] == "select" and r.get("k") == 1))]
+        if fo:
+            def case(r):
+                maj, mn = set(r["gold"][0]), set(r["gold"][1])
+                return "a band shared with the first" if mn & maj else ("one band" if len(mn - maj) == 1 else "its own bands, >= 2")
+            L += ["", "| second group, exact | n | forced (first phase given) | name given (select) | forced: the minor named |", "|---|---|---|---|---|"]
+            for c in ("its own bands, >= 2", "a band shared with the first", "one band"):
+                f = [r for r in fo if r["step"] == "forced" and case(r) == c]
+                g = [r for r in fo if r["step"] == "select" and case(r) == c]
+                ex = lambda rs: f"{_m(set(r['claimed']) == set(r['gold'][1]) for r in rs):.3f}" if rs else "—"  # noqa: E731
+                L.append(f"| {c} | {len(f)} | {ex(f)} | {ex(g)} | {_m(r['named_ok'] for r in f):.3f} |")
+        s0 = [r for r in R if r["cond"] == "mixture" and r["step"] == "select" and r.get("k") == 0]
+        if s0:
+            L += ["", f"first phase, its name given (select): exact {_m(set(r['claimed']) == set(r['gold'][0]) for r in s0):.3f}, "
+                      f"claims every band {_m(r['all_bands'] for r in s0):.3f}, precision {_m(r['precision'] for r in s0):.3f}, "
+                      f"recall {_m(r['recall'] for r in s0):.3f} (n={len(s0)})"]
         sg = [r for r in R if r["cond"] == "single"]
         if sg:
             L += ["", f"singles: impurities left out of the group {_m(r['impurities_excluded'] for r in sg):.3f} "
@@ -299,8 +345,10 @@ def main() -> int:
     ap.add_argument("--report", nargs="+")
     ap.add_argument("--sample", nargs=3, metavar=("A", "B", "SHARE"), help="print one sample in the current and the proposed rendering")
     ap.add_argument("--rel-in-group", action="store_true", help="group lines carry each band's rel (corpus_xml2.GROUP_REL)")
+    ap.add_argument("--name-first", action="store_true", help="xml3 (§26c): name-first phases with <rest> lines")
     a = ap.parse_args()
     x2.GROUP_REL = a.rel_in_group
+    x2.NAME_FIRST = a.name_first
     if a.sample:
         print(show_sample(a.sample[0], a.sample[1], float(a.sample[2]), a.records))
         return 0

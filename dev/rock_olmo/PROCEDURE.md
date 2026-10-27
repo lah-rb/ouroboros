@@ -6640,3 +6640,71 @@ The upper set adds ≈ 1 h of training to every line. Readouts stay ≈ 1.5–2 
 - H3 and H4 are read with H1: the second phase follows a first group that leaves bands over, so H4 should move only with H1.
 
 **Owed before launch** (the operator's rulings): S1 (dropping the repeated rows); mixtures at 7 (p26b's size), 8 (+7 %, recommended) or 9 (+16 %); V1–V7 as a set or with any struck (V7 optional); the lookup at 64; the formula option (a / b / c). Code: the flags in `corpus_xml2` with tests, the arm in the sample keys, the `--keep-share 0` build without the xml1 bundles, the three `probe_sort` conditions.
+
+### 26c. Launched: xml3, name-first phases with a residual, stage 2 from stage 1 (2026-10-27 17:21; operator: "go in the direction that seems the most promising")
+
+**The operator's word (2026-10-27 evening, away ill).** "I am going to trust your best judgement to keep things from being stalled ... The best advice is to do a community search for LLM sorting task approaches and go in the direction that seems the most promising. Just start [from] stage 1 with a single xml syntax trained and set a 55min watcher ... If the run ends [and] the watcher kicks off a few times feel free to start another making adjustments based on the result." The draft's rulings were taken under that delegation; each is marked below.
+
+**The community search (a research agent, then the key source checked by hand).**
+- **PhaseMatcher** (Peng et al., arXiv 2610.05844; the abstract confirmed: "identifies phases iteratively and re-estimates the contributions of all selected phases and the residual after each prediction ... The resulting residual guides subsequent phase identification", "a separate stopping module"). PXRD mixtures, the closest published analogue of this task: the phase IDENTITY first, from the residual, strongest first, and a learned stop. The agent read the full text: complete-set accuracy against plain sequential subtraction 79.3 vs 56.7 on measured RRUFF patterns and 77.2 vs 68.0 synthetic, the gap growing with the phase count; a one-shot set predictor 14.6–15.5 %; "overestimating a contribution can remove evidence of unidentified phases" (our copy-all). Those numbers are the agent's reading, not re-checked.
+- **Bachmann & Nagarajan, "The pitfalls of next-token prediction"** (arXiv 2403.06963): under teacher forcing, tokens a shortcut can fit from the prefix stop supervising the hard decision (the "Clever Hans" cheat); writing the hard decision first fixed path-star tasks where standard training stayed at chance. Our group tokens are copyable from the observed block, so the which-bands decision was left unsupervised; a name cannot be copied.
+- **XRD-AutoAnalyzer** (Szymanski et al. 2021, arXiv 2103.16664): identify, subtract, stop on the residual. **Pix2Seq** (arXiv 2109.10852): noise objects for the stop/recall problem (ported here as the last `<rest>` line holding the impurities, and L2's perturbed prefixes). **Physics of LMs 2.2** (arXiv 2408.16293): rows with mistakes in the prefix help (the L2 port; the agent's numbers unverified).
+- The agent's verdicts: (a) name-then-group, the group read from the whole observation: **yes**; (b) an explicit residual: yes, with (a); (c) Pix2Seq: port as the residual + wrong-prefix rows, not EOS tricks; (d) name-given selection rows: native under (a). "Reasoning field first" evidence for structured outputs is anecdotal and was not relied on.
+
+**xml3, the format** (`corpus_xml2.NAME_FIRST`, `--name-first`; registry version `xml3`, declared by hand).
+
+```
+<sample>
+<raman resolution_cm1="1"><band rel="19">1 5 2</band><band rel="13">4 6 5</band>…<band rel="100">1 0 8 6</band>…</raman>
+<libs temperature_k="9400"><peak rel="100">1 9 3 . 0 4</peak>…</libs>
+<elements>C Ca O Si</elements>
+<phase><species>Calcite</species><raman><band rel="19">1 5 2</band>…<band rel="100">1 0 8 6</band>…</raman><elements>C Ca O</elements></phase>
+<rest><band rel="13">4 6 5</band><band rel="35">8 0 1</band><band rel="21">9 7 0</band></rest>
+<phase><species>Quartz</species><raman><band rel="13">4 6 5</band></raman><elements>O Si</elements></phase>
+<rest><band rel="35">8 0 1</band><band rel="21">9 7 0</band></rest>
+</sample>
+```
+- **Name first**, then the observed bands the phase explains (a shared band in both groups: the group is read from the whole observation, not the residual), then its elements.
+- **`<rest>`** after every phase: the observed bands no phase has claimed yet. The next name is read from a short list (the lookup the model does well); after the last phase the rest is the impurities (or empty), so stopping means "what is left is no species", not "nothing is left".
+- **The element reading** (with LIBS): the answer opens with the lines' element set, kept from xml2's lines → elements → species route (the "both" ceiling and LIBS alone 0.70 came through it). Every LIBS sample now trains lines → elements, the operator's "just elementals" question.
+- **Rows** (`_pieces_xml3`, with S1 one copy): `x2:chain` (the observed blocks → the whole answer) for every sample; L2 ported: half the later phases of a multi-phase sample get an `x2:name` row whose prefix holds the previous phase's group perturbed (one band dropped or one foreign band added) and its `<rest>` recomputed, the next name the target; lookup documents give `x2:lookup` (the name as the blank, the group in the suffix) and `x2:recall` (the group as the blank after the name: the sample syntax's own name → bands).
+
+**The rulings taken under the delegation.** S1–S5 and V1–V3, V5–V7 of the draft in (`PROFILES["budget26c"]` / `["anneal26c"]`); V4 is the chain itself under xml3. Mixtures 8 / 5; the lookup at 64 / 20 varied draws (the pre-registered H2 branch, needed from stage 1); recall rows 16 / 8; LIBS-only singles 3 / 2 and one LIBS-only mixture a species; the anneal salted (`arm_key`). **The formula: option (a)** — no formula pair is trained in this run (the demo's formula tabs stay on p26b); it is the first thing to settle once the sort reads. Init `p23-c7-xml1-r17-s1` final_fp32, fresh optimizer; budget held 2e-5, moments carried, 1-sqrt anneal to 0 (p26b's schedule); `--eval-steps 100`. `--keep-share 0` keeps no xml1 row in train or val; `--no-src-plain` keeps no xml1 bundle. `--profile budget` / `anneal` still build p26b's rows byte for byte (40 species, both arms, every row's id, kind, order, prompt and completion: scratchpad `repro_check.py`).
+
+**The corpora** (v7/stage2ub, v7/stage2ul; 31 s + 16 s):
+
+| | budget (2ub) | anneal (2ul) |
+|---|---|---|
+| xml3 fim rows / tokens | 189,445 / 36.7 M | 83,403 / 20.1 M |
+| rows by kind | chain 37,340, lookup 116,825, recall 26,656, name (L2) 8,624 | chain 23,181, lookup 41,508, recall 13,328, name 5,386 |
+| group decisions (each once) | 56,283; copies 10.6 % (p26b 31 %) | 35,554; copies 11.0 % |
+| first of several: a subset / every band | 12,720 / 608 | 7,928 / 401 |
+| later: not the leftover / the leftover | 13,692 / 3,585 (p26b ≈ 6,100 / 5,000) | 8,490 / 2,217 |
+| later groups with one band | 4,658 (p26b 0) | 2,906 |
+| LIBS only: elements | 8,330 | 6,664 |
+| samples with impurities | singles 6,664, mix2 4,672, mix3 1,964, real 2,149, pack 1,041 | singles 4,998, mix2 2,988, mix3 1,206, pack 694 |
+| packaged (65 / 20 / 7 / 8; 70 / 18 / 5 / 7) | 64.8 M tokens, 15,826 blocks | 35.2 M, 8,589 blocks |
+
+The xml3 tokens are fewer than the draft's xml2 estimate because a chain row's prompt is only the observed block, so far more of each row carries loss (S1 also drops every mixture's group rows under xml3: the chain teaches each group once). ≈ 100 M trained tokens, ≈ 5 h with evals.
+
+**Readouts** (the pipeline, `~/tmp/stage2_p26c_pipeline.sh`): `probe_xml2 --name-first` (single, mixture incl. the union's LIBS, real, realmix, openset, and the new lookup / recall conditions on the T group), `probe_sort --name-first --rel-in-group` (free and forced as before, the forced prompt continuing the chain prompt after its FIM middle as the chain row trains it; select = a phase's name given, its bands written; every mixture also with one impurity band; the second group's exactness split by own / shared / one-band), `probe_modality --name-first`. Every probe path was smoked on p26b before launch (it writes nothing in the xml3 forced shapes, as expected; it names 13 of 15 in the xml3 lookup form zero-shot). Not run: T-60 and the xml1 real-data check (no record row is trained); the valcheck (xml1).
+
+**Hypotheses** (p26b in brackets).
+
+| | claim | bar | p26b |
+|---|---|---|---|
+| H1 | the first phase is sorted | free first group on 50 / 50 mixtures: claims every band ≤ 0.30, precision ≥ 0.80; singles with impurities left out ≥ 0.50 | 0.88, 0.59; 0.07 |
+| H2 | a named phase's bands are known | select, first phase of a mixture: exact ≥ 0.50; second phase with a shared band exact ≥ 0.30 | — |
+| H3 | the mixture is decomposed | chain, minor 0.50: every phase named ≥ 0.30; minor 0.25: the minor named ≥ 0.20 | 0.00; 0.003 |
+| H4 | the second group is a choice | forced second group exact with a shared band ≥ 0.30, with a one-band minor ≥ 0.50 | 5 / 226; 2 / 88 |
+| H5 | the union's LIBS is split | mixture 0.50 with LIBS: every phase named ≥ 0.30 | 0.090 |
+
+**Guards.** The single exact strongest 6 with rel, chain first right ≥ 0.65 (0.717) and the xml3 lookup ≥ 0.65 (p26b's xml2 lookup 0.72): identification from stage 1 in this format alone; LIBS alone ≥ 0.60 (0.70); real Raman + LIBS ≥ 0.84 (0.86); real k8 · rel ≥ 0.25 (0.27).
+
+**Decision rule.**
+- H1 and H3 pass, guards held → xml3 is the stage-2 format; next: the formula question, the demo in xml3.
+- H2 passes, H1 / H3 fail → the bands of a named phase are known but the first name from the jumble is the limit: more mixtures, wrong-prefix rows beyond L2, a beam over the first name at inference.
+- H2 fails → the name → bands knowledge is missing in this format: more recall rows and lookups.
+- A guard fails → identification is under-exposed from stage 1: a second epoch of the budget arm, or lookups up again.
+
+**Watching.** A chained one-shot check every 55 minutes (session cron) reads the pipeline log, the trainer log and the cards' power, appends to `~/tmp/p26c_watch.md`, writes the result here when the pipeline reports ALL DONE, and starts the next iteration at the check after the one that writes the result, unless the operator has replied.
