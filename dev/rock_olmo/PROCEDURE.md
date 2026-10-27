@@ -6545,3 +6545,98 @@ The cue set is the T-60 picture at scale: the chain from the Raman block alone n
 | mask fix, eval every 200 | 7.3 h | 0.9 h | 0.4 h | ≈ 8.6 h |
 
 The upper set adds ≈ 1 h of training to every line. Readouts stay ≈ 1.5–2 h.
+
+### 26c. Stage 2 on the sample syntax alone, with more and more varied sorting — pre-registration DRAFT (2026-10-27; awaiting the operator's rulings)
+
+**The operator's direction (2026-10-27).** "The next one should train from the start of stage 2 entirely on the updated syntax." "Let's keep the next iteration small and mostly about cleaning stage 2 to single format." "Let's have the small changes be increasing the share and variety of sorting in the training round."
+
+**Name.** `p26c-c7-xml2-r40-s2` (budget arm) and `-s2a` (anneal), the 40th training attempt; register at launch (`registry.py next`).
+
+**The sort, read by case (p26b; 2026-10-27).** Bench: `bench/xml2/sort_p26b.jsonl` (534 forced, 702 free rows) and `bench/xml2/p26b.jsonl` (the chain); demo: the 33 sample probes. Scratchpad scripts (session 89c0814e): `chain_subtraction.py`, `libs_split.py`, `train_sort_stats.py`, `sort_token_share.py`, `row_costs.py`.
+
+| case | bench | demo |
+|---|---|---|
+| clean single: the group is every observed band | 118 / 120 | 6 / 6 |
+| second group, the first phase's line given, the minor's bands its own and ≥ 2 | 180 / 244 exact | 13 / 13 |
+| first group of a mixture claims every band | 0.86–0.88 | 17 / 19 |
+| single with impurities: impurities left out | 0.07 | 1 / 3 |
+| second group when a band is shared with the first phase: exact | 5 / 226 (the shared band left out 185) | 0 / 4 |
+| second group when the minor shows one band: exact | 2 / 88 (one of the major's bands added 86) | 0 / 2 |
+| a Raman-only chain writes a second phase (minor 0.10–0.50) | 11 / 890 | 0 / 17 |
+| the union's LIBS: two phases written / elements split right / both named | 108 / 21 / 15 of 178 | 0 / 2 |
+
+**Reading: the sort p26b learned is bookkeeping, not recognition.** It copies the observed block into the first group and writes the leftover as the next group. Both successes are exactly that, and every miss needs the model to know which bands belong to which species: the major's bands at the first phase, a band that belongs to both phases, a phase that shows one band. Two observations pin it. Every Raman-only second phase followed a first group that left bands over (0 of the 774 chains whose first group claimed every band wrote another phase), and the second group was the leftover in 9 of the 11. Shared bands are not rare in training (42 % of the two-phase mixtures on the 1 cm⁻¹ grid, 49 % on 5, 60 % on 10) and the model still writes the leftover. A one-band minor is padded because no trained group has one band (`MIN_PHASE_BANDS 2`). After a bad sort the name fits the whole jumble (Calcioancylite-(Ce), Aluminite, Nelenite); with the union's LIBS lines it names one compound that holds every element (Calcite + Quartz → Spurrite, Hematite + Quartz → Clinoferrosilite; 39 of the 70 one-phase answers put the whole union in one phase). The §26b demo note ("its sort is right") held only for the clean single.
+
+**What the budget arm trains now** (v7/stage2tb; a group counted once in its chain row and once in its group row):
+
+| sort decision | group instances | share | loss-bearing tokens |
+|---|---|---|---|
+| one phase, every band (copy) | 25,118 | 31.3 % | 1.93 M |
+| one phase, impurities left out | 9,578 | 12.0 % | 0.70 M |
+| first phase of a mixture, a proper subset | 19,168 | 23.9 % | 1.47 M |
+| first phase of a mixture, every band | 732 | 0.9 % | 0.07 M |
+| later phase = the leftover | 10,012 | 12.5 % | 0.48 M |
+| later phase, not the leftover (a shared band, three phases) | 12,190 | 15.2 % | 0.61 M |
+| LIBS-only: LIBS → elements | 3,332 | 4.2 % | 0.04 M |
+
+- **The sort is already most of the loss.** Of the 6.70 M loss-bearing xml_fim tokens (`--fim-loss middle` trains the completion), the groups are 79 %, the names 8.6 %, the kept record rows 12.5 %. More share has to come from more decisions and different decisions, not from more group tokens of the same kind.
+- **What no row shows:** a band no phase explains in a multi-phase sample (0 of 9,950 mixtures carry one: `mixture_sample` varies its components with an empty pool); a one-band group; a real or pack sample whose group is not every band (5,686 of 5,686 copy); a LIBS-only mixture.
+- **Every step is trained twice.** The chain row trains each group and name teacher-forced; the `x2:group` rows repeat the groups (17.4 M tokens), the gold-group `x2:name` rows repeat the names (9.2 M). Only the L2 perturbed name rows (8.4 M) carry new supervision.
+- **The anneal repeats the budget's samples.** The sample keys carry no arm, so every anneal sample with the same draw index is the budget's sample again:
+
+| anneal samples (stage2tl) | n | identical to a budget sample |
+|---|---|---|
+| mixtures (two / three phases) | 5,841 / 788 | 100 % / 100 % |
+| real re-measurements, pack samples, LIBS-only | 2,146 / 833 / 1,666 | 100 % each |
+| singles | 6,633 | 75 % (the exact ones; the varied ones differ by the anneal's severity range) |
+
+**Design: the run.**
+- **Init:** `p23-c7-xml1-r17-s1` fp32, fresh optimizer: the start of stage 2, where p23f began. Budget arm held 2e-5, moments carried, anneal 1-sqrt to 0, as p26b (`--eval-steps 100`).
+- **One format:** `corpus_xml2 --keep-share 0`, and the source's xml1 bundles left out of `xml_plain` (today `main` copies all 1,254 of them; a flag is owed). The records file stays the source of species, formulas and elements.
+
+**Design: the sorting methods** (each a flag or a profile value in `corpus_xml2`, so the ablation is in the build log; costs are budget-arm xml_fim tokens, priced from stage2tb's rows through the OLMo tokenizer).
+
+| | method | change | answers | cost |
+|---|---|---|---|---|
+| S1 | one copy of each step | drop the `x2:group` row of one-phase samples and the `x2:name` row on a gold group; keep every mixture's group rows (the forced shape the probes read) and the L2 perturbed name rows | the repeats are 15.4 M of 49.9 M; the tokens buy decisions instead | −15.4 M |
+| S2 | fresh draws in the anneal | every sample key carries the profile | 100 % of the anneal's mixtures repeat the budget's | 0 |
+| S3 | no clean exact single | `IMPURITY_EXACT_SHARE` 0.5 → 1.0 | L1 measured 0.59 copy among the synthetic singles; the impurity left out 0.07 | ≈ 0 |
+| S4 | impurities on the real and pack re-renderings | variant ≥ 1 gets L1's 1–2 impurity bands; variant 0 stays as measured | 5,686 real and pack groups are all copies | ≈ 0 |
+| S5 | more mixtures | 6 → 8 a species (budget), 4 → 5 (anneal); 7 keeps p26b's size, 9 / 6 is the upper set | the mixture decisions, funded by S1 and the dropped record rows | mixture rows 28.2 M as built → 30.4 M (7), 34.8 M (8), 39.1 M (9) under S1 and V3 |
+| V1 | impurities in mixtures | half the mixtures get 1–2 pool bands (U(0.05, 0.4), ≥ 2 cm⁻¹ from a shown band) that no phase claims | the leftover is the next phase in every trained mixture without a shared band | ≈ 0 |
+| V2 | one-band later phases | `MIN_PHASE_BANDS` binds the first phase only; a later phase may show one band | no trained group has one band; real minor phases often do (the Beryl paper sample's hematite at 270) | 0 |
+| V3 | more three-phase samples | `THREE_PHASE_SHARE` 0.2 → 0.35 | the second group of a three-phase sample is not the leftover | in S5 |
+| V4 | name-given selection rows (`x2:select`) | the blank on phase k's group with `<species>name</species></phase>\n</sample>` as the FIM suffix (earlier gold lines in the prefix, as `x2:group` has them; later lines not shown): one phase of every mixture, every exact single with impurities | the recognition every miss needs: which of these bands are this species'; a shared band belongs to the minor too | +9.7 M (8) |
+| V5 | name → group on lookup documents (`x2:recall`) | the blank on the group of a lookup document, the species given: 16 a species | the same knowledge without a jumble; also the sample syntax's own name → bands, which the single format otherwise lacks | +2.5 M |
+| V6 | LIBS sort variety | LIBS-only singles 1 → 3 a species (distinct keys per arm); one LIBS-only mixture a species (the union's lines at one temperature, no Raman; two element sets, then two names) | LIBS → elements is otherwise one draw a species once the record rows go (`g:lines>elements` was 1,983 + 1,001 kept rows; 13,328 in p23f's stage); the union split is 21 / 178 | +3.7 M |
+| V7 | partners by kind (optional) | a third of the mixtures pair a spectral neighbour (a strongest band within 15 cm⁻¹ of the species' own), a sixth the same element set (polymorphs, LIBS twins); the rest random as now | random pairs rarely need a band-level choice; same-element pairs make the LIBS block unable to split the Raman | 0 |
+
+- **The decision mix after S1–V7** (distinct samples, each group once; mixtures at 8): copy 31 % → ≈ 11 % of the group decisions; mixture group decisions ≈ 21,000 → ≈ 31,000, of them later phases that are not the leftover ≈ 6,100 → ≈ 15,000 (three phases, impurities, shared bands); plus ≈ 20,000 name-given selections and ≈ 26,500 name → group recalls, none of which exist today; and the anneal's ≈ 18,000 samples new instead of repeated.
+- **Size.** Budget-arm xml_fim: p26b 58.7 M (49.9 M xml2 + 8.8 M record rows) → ≈ 57 M with mixtures at 7, **≈ 63 M at 8 (+7 %)**, ≈ 68 M at 9 (+16 %); the lookup at 64 adds 8.2 M to any of them; the anneal scales alike. At 8 ≈ 9 h of training at `--eval-steps 100` (p26b's ≈ 8.6 scaled), plus readouts.
+- **Not changed:** the schema, `rel` (L5), the instrument model, K, severity, L2, L7, L8.
+
+**Owed with the run, not sorting** (the clean format makes these the operator's call):
+- **The lookup.** p26b's sorted lookup sat on p23f's 64 bands → name rows a species; from stage 1 the `x2:lookup` rows (16 a species) and the chain's names carry identification alone, and §26b's pre-registered branch (H2 failed) is `lookup_varied` 12 → 64 (+8.2 M). Recommended in: V4 and V5 teach which bands belong to a name, and that needs the name side learned.
+- **Formula.** Stage 1 scores 0 / 60 on bands → name, name → formula and name → bands in the demo's record prompts; all three come from stage 2's record rows. The sample syntax carries elements, never a formula, so this run trains no formula pair. Options: (a) not trained in this run, the formula guards dropped and the demo's two formula tabs left on p26b; (b) a `<formula>` after `<elements>` in the phase line (a schema change, the system's version moves); (c) a small record share kept (against "entirely"). V5 covers name → bands in the sample syntax.
+
+**Readouts.** `probe_xml2`, `probe_sort --rel-in-group`, `probe_modality`, the demo's sample tabs, `probe_resolution --anneal`, the valcheck. New in `probe_sort` (owed code, measured on p26b before launch so every bar has a baseline): **select** (the forced group with the phase's name in the suffix, first and second phase), **mixtures with an impurity band**, **three-phase mixtures**.
+
+**Hypotheses** (p26b in brackets; bars where the mechanism predicts a visible change).
+
+| | claim | bar | p26b |
+|---|---|---|---|
+| H1 | the first phase is sorted | first group a proper subset on 50 / 50 mixtures ≥ 0.40; impurities left out of singles ≥ 0.50 | 0.12; 0.07 |
+| H2 | the model knows a named phase's bands | select: the group exact given the name, first phase of a mixture ≥ 0.60, second phase with a shared band ≥ 0.40 | measured before launch |
+| H3 | the second group is a choice, not the leftover | forced second group exact with a shared band ≥ 0.30; with a one-band minor ≥ 0.50 | 5 / 226; 2 / 88 |
+| H4 | a second phase is written | Raman-only chain, minor 0.25–0.50: two phases written ≥ 0.25 | 8 / 534 |
+| H5 | the union's LIBS is split | both phases' element sets right ≥ 0.30 of the 178 | 21 / 178 |
+
+**Guards.** The sorted lookup (single, exact strongest 6 with rel) ≥ 0.65 and the demo's lookup T-60 ≥ 54 (p26b 0.72, 57; from stage 1 with the lookup at 64); LIBS alone ≥ 0.60 (0.70); real Raman + LIBS ≥ 0.84 (0.86); the collapse signature; val-replay within +0.05 of p23f-s2a's (one stage-2 pass from the same init).
+
+**Decision rule.**
+- H1 passes → the rows taught the first-phase decision; the schema stands for the final chain.
+- H1 fails, H2 passes → the model knows each name's bands but will not choose them before it names: the group-before-name order is the obstacle, and a name-first or partition step (D2) goes back to the operator with that evidence.
+- H2 fails → the band knowledge itself is missing in the sample syntax; the lever is exposure (V4 / V5 / the lookup), not structure.
+- H3 and H4 are read with H1: the second phase follows a first group that leaves bands over, so H4 should move only with H1.
+
+**Owed before launch** (the operator's rulings): S1 (dropping the repeated rows); mixtures at 7 (p26b's size), 8 (+7 %, recommended) or 9 (+16 %); V1–V7 as a set or with any struck (V7 optional); the lookup at 64; the formula option (a / b / c). Code: the flags in `corpus_xml2` with tests, the arm in the sample keys, the `--keep-share 0` build without the xml1 bundles, the three `probe_sort` conditions.
