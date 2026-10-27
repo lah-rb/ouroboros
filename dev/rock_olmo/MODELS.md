@@ -36,7 +36,7 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 
 ## Runs
 
-Every training launch since the first, in order; the next takes r39. A number is kept whatever happened to the run; a planned name that never launched took none.
+Every training launch since the first, in order; the next takes r40. A number is kept whatever happened to the run; a planned name that never launched took none.
 
 | r | launched | section | design | checkpoints |
 |---|---|---|---|---|
@@ -78,6 +78,7 @@ Every training launch since the first, in order; the next takes r39. A number is
 | r36 | 2026-10-24 | 23g | stage 2 on p23: p23f's recipe + Saha abundance rows (budget arm, anneal) | `p23g-c7-xml1-r36-s2`, `p23g-c7-xml1-r36-s2a` |
 | r37 | 2026-10-24 | 23h | stage 2 on p23: varied compositions, masked elements (budget arm, anneal) | `p23h-c7-xml1-r37-s2`, `p23h-c7-xml1-r37-s2a` |
 | r38 | 2026-10-25 | 26a | multi-phase stage 2 (xml2) from p23f's anneal: budget arm, anneal | `p26-c7-xml2-r38-s2`, `p26-c7-xml2-r38-s2a` |
+| r39 | 2026-10-26 | 26b | running: §26b budget arm (the eight row levers, rel in group; held 2e-5; eval every 200) | `p26b-c7-xml2-r39-s2` |
 
 ## Corpora
 
@@ -149,6 +150,7 @@ Every training launch since the first, in order; the next takes r39. A number is
 | `p23h-c7-xml1-r37-s2a` | `p23h-c7-xml1-r2-s2a`, `p23h-c7-xml2-s2a` | `p23h-c7-xml1-r37-s2` | 2026-10-25 |  | §23h anneal: counterfactual slope 0.02 shown / 0.06 masked (null; H1 failed) -- intensities read as a species fingerprint, not a measure; composition MAE trained 4.33 / novel 5.65; masked = shown; Saha step 1 novel 0.869 (best); bands -> name 1,659; T-60 59 / 53 / 60; val-replay 2.329 |
 | `p26-c7-xml2-r38-s2` | `p26-c7-xml2-r2-s2` | `p23f-c7-xml1-r21-s2a` | 2026-10-25 | 90.8M | §26a budget arm: xml2 multi-phase samples + real RRUFF/ROD re-measurements, held 2e-5, 2,770 steps from p23f-s2a (fresh optimizer); the anneal's init |
 | `p26-c7-xml2-r38-s2a` | `p26-c7-xml2-r2-s2a` | `p26-c7-xml2-r38-s2` | 2026-10-26 | 49.7M | §26a anneal: writes ONE phase per sample (mixtures both named 0.00; extends only on memorised training prompts); sorted-format lookup 0.6 exact vs its own xml1 0.97; real re-measurements UP (xml2 k8 0.30, xml1 0.27 from 0.23). Full demo set: T-60 58 / 54 / 59 vs p23f 59 / 52 / 58; lines -> elements novel 0.75 (p23f 0.70); legacy four-line LIBS cue form 1,603 vs 1,647; replay +0.17 (accepted) |
+| `p26b-c7-xml2-r39-s2` |  | `p23f-c7-xml1-r21-s2a` | 2026-10-26 |  | running: §26b budget arm (the eight row levers, rel in group; held 2e-5; eval every 200) |
 
 ## Lineage
 
@@ -183,6 +185,7 @@ Every training launch since the first, in order; the next takes r39. A number is
           - `p23f-c7-xml1-r21-s2a`
             - `p26-c7-xml2-r38-s2`
               - `p26-c7-xml2-r38-s2a`
+            - `p26b-c7-xml2-r39-s2`
         - `p23g-c7-xml1-r36-s2`
           - `p23g-c7-xml1-r36-s2a`
         - `p23h-c7-xml1-r37-s2`

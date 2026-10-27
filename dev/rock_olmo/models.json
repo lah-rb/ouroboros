@@ -891,6 +891,15 @@
       "old": [
         "p26-c7-xml2-r2-s2a"
       ]
+    },
+    {
+      "name": "p26b-c7-xml2-r39-s2",
+      "date": "2026-10-26",
+      "parent": "p23f-c7-xml1-r21-s2a",
+      "path": "~/models/rock-olmo/p26b-c7-xml2-r39-s2/final",
+      "run_dir": "~/models/rock-olmo/p26b-c7-xml2-r39-s2",
+      "result": "running: §26b budget arm (the eight row levers, rel in group; held 2e-5; eval every 200)",
+      "fp32": "~/models/rock-olmo/p26b-c7-xml2-r39-s2/final_fp32"
     }
   ],
   "groups": [
@@ -1255,6 +1264,15 @@
       "models": [
         "p26-c7-xml2-r38-s2",
         "p26-c7-xml2-r38-s2a"
+      ]
+    },
+    {
+      "r": 39,
+      "launched": "2026-10-26",
+      "section": "26b",
+      "design": "running: §26b budget arm (the eight row levers, rel in group; held 2e-5; eval every 200)",
+      "models": [
+        "p26b-c7-xml2-r39-s2"
       ]
     }
   ]
