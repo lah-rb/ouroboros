@@ -54,7 +54,8 @@ def test_the_run_counter_is_one_sequence_across_every_family():
     assert R.parse("p24k-c6-xml1-r32-s0a-e021")["run"] == R.parse("p24k-c6-xml1-r32-s0a")["run"]  # kept checkpoints share
     listed = {n for r in runs for n in r["models"]}
     assert listed == {m["name"] for m in reg["models"]}
-    assert runs[-1]["models"] == ["p26-c7-xml2-r38-s2", "p26-c7-xml2-r38-s2a"]
+    assert runs[37]["models"] == ["p26-c7-xml2-r38-s2", "p26-c7-xml2-r38-s2a"]  # r38: a pipeline's two stages
+    assert runs[-1]["models"] and all(R.parse(n)["run"] == len(runs) for n in runs[-1]["models"])  # the latest launch
 
 
 def test_every_earlier_name_resolves_to_the_same_checkpoint():
