@@ -176,3 +176,96 @@ def test_the_group_carries_rel_only_when_asked_and_shown():
     assert x2.group(s, 0, rel=True) == '<raman><band rel="40">2 8 2</band><band rel="100">1 0 8 6</band></raman><elements>C Ca O</elements>'
     s.show_rel = False
     assert "rel=" not in x2.group(s, 0, rel=True)  # no intensities shown: none claimed
+
+
+# ── §26b's row levers (PROCEDURE §26b) ──
+def test_l1_half_the_exact_singles_show_impurity_bands_the_species_bands_untouched():
+    pool = [600.0, 610.0, 990.0]
+    draws = [x2.single_sample(CAL, CAL_PK, pool, "chain", True, d, exact=True, libs=False) for d in range(60)]
+    with_imp = [s for s in draws if s.meta["impurities"]]
+    assert 15 <= len(with_imp) <= 45  # IMPURITY_EXACT_SHARE 0.5
+    for s in with_imp:
+        imp = [b for b, _, o in s.bands if not o]
+        assert 1 <= len(imp) <= 2 and set(imp) <= {600, 610, 990} and len(imp) == s.meta["impurities"]
+        own = sorted(b for b, _, o in s.bands if o)
+        plain = x2.single_sample(CAL, CAL_PK, [], "chain", True, draws.index(s), exact=True, libs=False)
+        assert own == sorted(b for b, *_ in plain.bands)  # the species' own bands as without the lever
+    assert all(not any(not o for *_, o in s.bands) for s in draws if not s.meta["impurities"])
+
+
+def test_l2_a_perturbed_group_drops_a_weaker_band_or_adds_a_foreign_one_and_the_name_row_keeps_its_target():
+    s = two_phase()  # Calcite owns 1086 (strongest) and 282; Quartz 465 and 206; 300 is an impurity
+    seen = set()
+    for seed in range(40):
+        text, how = x2.perturbed_group(s, 0, random.Random(seed))
+        seen.add(how)
+        bands = [int(b.replace(" ", "")) for b in __import__("re").findall(r"<band>([\d ]+)</band>", text)]
+        if how == "drop":
+            assert bands == [1086]  # the strongest band is never dropped
+        else:
+            assert how == "add" and len(bands) == 3 and {282, 1086} < set(bands) and set(bands) - {282, 1086} <= {206, 465, 300}
+        assert text.endswith("<elements>C Ca O</elements>")
+    assert seen == {"drop", "add"}
+    lone = x2.Sample([(1086, 1.0, frozenset({0}))], 1, False, [("Calcite", "C Ca O")], None, "single")
+    assert x2.perturbed_group(lone, 0, random.Random(0)) == (x2.group(lone, 0), None)  # nothing to drop, nothing to add
+    rows = x2.rows_for_sample(two_phase(), "t", random.Random(0), val=False)
+    names = [r for r in rows if r["kind"] == "x2:name"]
+    assert all(r["perturbed"] is None for r in rows if r["kind"] != "x2:name")
+    assert [r["completion"] for r in names] == ["Calcite", "Quartz"] and all(r["perturbed"] in (None, "drop", "add") for r in names)
+    hows = [r["perturbed"] for ex in range(80) for r in x2.rows_for_sample(two_phase(), f"t{ex}", random.Random(0), val=False) if r["kind"] == "x2:name"]
+    assert 0.3 < sum(h is not None for h in hows) / len(hows) < 0.7  # PERTURBED_NAME_SHARE 0.5, seeded per row
+
+
+def test_l7_a_bare_libs_block_has_no_rel_and_no_temperature():
+    s = two_phase()
+    s.libs_bare = True
+    lines = x2.document(s).split("\n")
+    assert lines[2] == "<libs><peak>1 9 3 . 0 9</peak><peak>2 5 1 . 6 1</peak></libs>"
+    assert "<elements>C Ca O</elements>" in lines[3]  # the phases still claim their elements
+    rows = x2.rows_for_sample(s, "t", random.Random(0), val=False)
+    assert all(r["libs"] and r["libs_bare"] for r in rows)
+    s.libs_bare = False
+    assert x2.document(s).split("\n")[2].startswith('<libs temperature_k="10000"><peak rel=')
+    bare = [x2._bare("x2", "Calcite", "chain", True, d) for d in range(200)]
+    assert 0.1 < sum(bare) / len(bare) < 0.3  # LIBS_BARE_SHARE 0.2
+
+
+@needs_data
+def test_l6_a_libs_only_sample_has_no_raman_block_and_its_phase_claims_elements_then_name():
+    s = x2.libs_only_sample(CAL, 0)
+    assert s is not None and s.kind == "libs_only" and not s.bands
+    lines = x2.document(s).split("\n")
+    assert lines[0] == "<sample>" and lines[1].startswith("<libs") and "<raman" not in x2.document(s)
+    assert lines[2] == "<phase><elements>C Ca O</elements><species>Calcite</species></phase>" and lines[3] == "</sample>"
+    rows = x2.rows_for_sample(s, "t", random.Random(0), val=False)
+    assert [r["kind"] for r in rows] == ["x2:chain", "x2:group", "x2:name"]
+    assert rows[1]["completion"] == "<elements>C Ca O</elements>" and rows[2]["completion"] == "Calcite" and rows[2]["perturbed"] is None
+
+
+def test_l8_an_alias_names_its_record_species_and_is_trained_not_held_out(tmp_path, monkeypatch):
+    ds = tmp_path / "dataset"
+    ds.mkdir()
+    (ds / "k1.json").write_text(json.dumps({"data": {"raman_peak_wavenumber_cm-1": [{"peak_cm-1": 1086}, {"peak_cm-1": 282}, {"peak_cm-1": 465}]}}))
+    monkeypatch.setattr(x2, "DATASET", str(ds))
+    reply = {"peaks": [{"i": 0, "found": True, "measured": True, "phase": "Calcium carbonate", "sample": "A"},
+                       {"i": 1, "found": True, "measured": True, "phase": "Calcium carbonate", "sample": "A"},
+                       {"i": 0, "found": True, "measured": True, "phase": "chalk", "sample": "B"},
+                       {"i": 1, "found": True, "measured": True, "phase": "Chalk", "sample": "B"},
+                       {"i": 2, "found": True, "measured": True, "phase": "Chert", "sample": "C"},
+                       {"i": 0, "found": True, "measured": True, "phase": "Calcite", "sample": "C"}],
+             "samples": [{"sample": "A", "phases": ["Calcium carbonate"], "natural": True, "ambient": True},
+                         {"sample": "B", "phases": ["Chalk"], "natural": True, "ambient": True},
+                         {"sample": "C", "phases": ["Chert", "Calcite"], "natural": True, "ambient": True}]}  # fmt: skip
+    (tmp_path / "results.jsonl").write_text(json.dumps({"job": "k1", "paper_key": "k1", "ok": True, "reply": reply}) + "\n")
+    (tmp_path / "unseen_classes").mkdir()
+    (tmp_path / "unseen_classes" / "classes.json").write_text(json.dumps({
+        "Chalk": {"kind": "alias", "maps_to": ["Calcite"]}, "Chert": {"kind": "alias", "maps_to": ["Quartz"]},
+        "Calcium carbonate": {"kind": "alias", "maps_to": ["Calcite", "Aragonite"]}, "Aerinite": {"kind": "unlisted", "maps_to": []}}))
+    aliases = x2.load_aliases(str(tmp_path))
+    assert aliases == {"Chalk": "Calcite", "Chert": "Quartz"}  # a multi-target alias is not a name
+    unseen = []
+    singles, multis, census = x2.pack_samples(str(tmp_path), {"Calcite": CAL, "Quartz": QTZ}, unseen, aliases)
+    assert [(s["sample"], s["phases"], s["bands"]) for s in singles] == [("B", ["Calcite"], [(282, "Calcite"), (1086, "Calcite")])]
+    assert [(m["sample"], m["phases"]) for m in multis] == [("C", ["Quartz", "Calcite"])]  # Chert -> Quartz: a real multi-phase sample
+    assert [u["sample"] for u in unseen] == ["A"] and census["samples_via_alias"] == 2
+    assert x2.pack_samples(str(tmp_path), {"Calcite": CAL, "Quartz": QTZ}, [])[0] == []  # without the map: nothing trains

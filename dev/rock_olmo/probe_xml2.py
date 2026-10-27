@@ -270,6 +270,7 @@ def main() -> int:
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--records", default=pl.RECORDS)
     ap.add_argument("--realmix", default="")
+    ap.add_argument("--unseen", default=UNSEEN, help="the open-set holdout (real_unseen.json) of the corpus the model trained on")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--conds", default="", help="only these conditions, comma-separated (single,mixture,real,realmix,openset)")
     ap.add_argument("--out")
@@ -280,6 +281,8 @@ def main() -> int:
         return 0
     if not (a.model and a.label and a.out):
         ap.error("--model, --label and --out (or --report)")
+    global UNSEEN
+    UNSEEN = os.path.expanduser(a.unseen)
     return run(a)
 
 
