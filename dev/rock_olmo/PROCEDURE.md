@@ -6321,6 +6321,74 @@ Not in this run: the structural D1 / D2 (declined), composition (`<percent>`; §
 **Launched 2026-10-26 18:32 (operator: "make 100 steps the default, but for this batch set it to 200 … I would like to present this in the morning").** The recommended set as drafted: L1–L8 all in, L2 replacing, L3 at 6 / 4, init p23f-s2a with a fresh optimizer. The eval cadence: the trainer's default (`--eval-steps 100`) is the pipelines' convention from here (the §26a pipelines had overridden it to 40); this batch runs at 200 so the readouts are on the table in the morning with room to adjust the demo. The levers are in `corpus_xml2` (76fe1d14): L1 `IMPURITY_EXACT_SHARE`, L2 `PERTURBED_NAME_SHARE` (`perturbed_group`: one non-strongest band dropped or one foreign band added, equal odds, seeded per row), L3 / L4 in `PROFILES`, L6 `libs_only_sample` (no Raman block; the phase is `<elements>` then `<species>`), L7 `LIBS_BARE_SHARE` (`libs_block`: no rel, no temperature), L8 `load_aliases` (41 of the 58 `classes.json` aliases have one target, every one a record species; the 17 multi-target ones stay unseen); each lands in `docs_manifest.json` with a `levers_26b` block of the checks. Pipeline: `~/tmp/stage2_p26b_prep.sh` (v7/stage2tb + stage2tl with `--rel-in-group`, packaged at p26's mixes, the B chain smoked) then `~/tmp/stage2_p26b_launch.sh` (register r39, budget arm, moments, anneal, then probe_xml2 + T-60, probe_sort `--rel-in-group` + probe_modality, the real-data check, the valcheck, three reports). Expected: ≈ 8.6 h of training (the review's table) + readouts ≈ 1.5–2 h; the result goes below when it lands.
 - **The build (18:32, 24 s + 16 s):** budget 139,287 xml2 train rows = **49.9 M tokens** (drafted 50.9) + 49,888 kept xml1 rows; anneal 84,133 rows = **32.0 M** (drafted 32.1) + 27,798 kept. The `levers_26b` checks: L1 took the synthetic singles' group rows claiming every band to **0.59** (0.72 over every single-phase row, real and pack rows never carry impurities; p26 was 0.86) — short of the draft's ≈ 45 %, since the varied singles draw few impurities at low severity, and the lever stays as pre-registered; L2 perturbed 47.6 % of the name rows (12,674 drops, 6,393 adds); L4 single lookups 1.06 → 2.54 M tokens; L6 4,998 LIBS-only rows (1.83 M tokens, three rows a sample); L7 19.6 % of LIBS blocks bare; L8 41 aliases, 125 pack samples matched through one — singles trained 321 → 355, **the held-out real multi-phase set 240 → 269 and the open set 526 → 466**, so p26b's realmix / openset readouts are on larger / smaller sets than p26's; a second pass on p26's own sets (`bench/xml2/p26b_on_p26sets.jsonl`) runs after the pipeline for the like-for-like read.
 
+### 26b. Result: every lever moved its target and only LIBS-alone reached its bar; the chain still writes one phase (run 2026-10-26 18:40 – 2026-10-27 03:15)
+
+**The run.**
+- **Budget arm** `p26b-c7-xml2-r39-s2`: 3,196 steps, 104.7 M tokens, held 2e-5, 18:40 – 23:50 (5.2 h; 20.3 M tok/h end to end against p26's 11.3, the mask fix and the 200-step cadence).
+- **Anneal** `p26b-c7-xml2-r39-s2a`: 1,861 steps, 61.0 M tokens, 1-sqrt to 0, moments carried, 23:50 – 02:55 (3.1 h; 19.9 M tok/h).
+- 165.7 M tokens in 8.2 h (the review's table said ≈ 8.6; p26 took 12.4 h for 140.5 M). Peak 20.94 GiB a card, as before.
+- Readouts: `bench/xml2/report_p26b.md`, `report_sort_p26b.md`, `report_modality_p26b.md` (against p26), `report_p26b_on_p26sets.md` (p26's own held-out sets), `bench/real_data/resolution_anneal_p26b_report.md`, `bench/libs/t60_p26b.jsonl`, `bench/notation/valcheck/p26b-c7-xml2-r39-s2a`. The pipeline's `probe_xml2`, `probe_sort`, `probe_modality` and the follow-up died at import: the `--unseen` flag added for this run put `global UNSEEN` after the name's first use in `probe_xml2.main`, a SyntaxError no test caught because the suite never imports the probe scripts. Fixed at 03:04 and rerun in ten minutes (`~/tmp/stage2_p26b_readouts2.sh`); `tests/test_probe_scripts_compile.py` now compiles every `probe_*.py` and `candle_demo/precompute.py`.
+
+| probe_xml2 (the model writes the phases); p26 in brackets | n | first phase right | every phase named | phases written |
+|---|---|---|---|---|
+| single, exact strongest 6, rel / no rel | 60 / 60 | **0.717** (0.617) / 0.550 (0.583) | — | 1.02 / 1.00 |
+| single, varied | 240 | 0.321 (0.275) | — | 1.04 |
+| mixture, minor 0.00 (pure) / 0.10 / 0.25 / 0.50 | 356 / 356 / 356 / 178 | 0.789 / 0.716 / 0.576 / 0.258 (0.722 / 0.624 / 0.492 / 0.197) | 0 / 0.003 / 0.003 / 0 (0 / 0 / 0.006 / 0) | 1.00–1.02 |
+| mixture 0.50 with the union's LIBS | 178 | 0.185 (0.191) | 0.090 (0.079) | 1.61 (1.47) |
+| real k4 / k6 / k8 rel / k8 no rel | 100 each | 0.260 / 0.270 / 0.270 / 0.250 (0.250 / 0.290 / 0.300 / 0.230) | — | 1.00 |
+| realmix: p26b's 269 / p26's 240 held-out real samples | 269 / 240 | 0.372 / 0.367 (0.358) | 0 (any phase named 0.51 / 0.51; p26 0.50) | 1.01 |
+
+| probe_sort, rel in the group lines; p26 zero-shot with rel in brackets | p26b |
+|---|---|
+| first phase claims every band: singles with impurities / mixture 0.25 / 0.50 | 0.911 / 0.857 / 0.882 (0.958 / 0.930 / 0.910) |
+| singles: impurities left out of the group | 0.065 (0.018) |
+| forced second phase, precision / recall: minor 0.25 ; 0.50 | 0.720 / 0.792 ; 0.927 / 0.878 (0.722 / 0.755 ; 0.942 / 0.871) |
+| naming the forced second phase from its own group: 0.25 / 0.50 | 0.306 / **0.590** (0.242 / 0.483) |
+| from the gold group: 0.25 / 0.50 | 0.340 / 0.674 (0.281 / 0.551) |
+| own groups at precision ≥ 0.9 / below | 0.573 / **0.141** (0.462 / 0.055) |
+| preference at the first phase of a 50 / 50 mixture: every band ; log-odds major vs all | 0.899 ; −5.6 (0.876 ; −7.6; without rel 0.89 ; −4.4) |
+
+| probe_modality, set A (100 real re-measurements; the LIBS modelled) | p26b | p26 | matcher |
+|---|---|---|---|
+| xml2 · raman (strongest 8 with rel) | 0.29 | 0.31 | 0.44 |
+| **xml2 · libs alone** | **0.70** | 0.00 | 0.65 (the element set, ties split) |
+| xml2 · both | 0.86 | 0.87 | 0.90 |
+| xml1 · bands / bands + lines / elements alone | 0.25 / 0.27 / 0.60 | 0.28 / 0.24 / 0.58 | 0.33 / 0.61 / 0.65 |
+| xml1 · bands + true elements / chained (step 1 exact 1.00) | 0.72 / **0.72** | 0.67 / 0.64 | 0.90 / 0.90 |
+| set B (16 real pack samples, bare real LIBS): raman / libs / both | 0.38 / 0 / 0 | 0.19 / 0 / 0 | — |
+
+| the same model in xml1 (probe_resolution, the §23 real-data check) | ceiling | p26 | p26b |
+|---|---|---|---|
+| bands → name: T exact / synthetic all / variation t1 · t2 · t3 | 0.98 / 0.83 / 0.56 · 0.42 · 0.35 | 0.97 / 0.89 / 0.51 · 0.40 · 0.36 | 0.98 / 0.89 / 0.52 · 0.39 · 0.37 |
+| bands → name: real native / grid 5 / grid 10 | 0.33 / 0.33 / 0.25 | 0.27 / 0.27 / 0.23 | 0.27 / 0.29 / 0.26 |
+| bands + lines → name: T exact / synthetic all / t1 / real native | 1.00 / 0.96 / 0.90 / 0.76 | 0.93 / 0.84 / 0.45 / 0.28 | **0.98** / 0.86 / 0.51 / 0.26 |
+| real, set-match subset / most common answer's share | 1.00 / — | 0.65 / 0.21 | 0.69 / 0.18 |
+
+- **T-60** (bands → name / name → formula by composition / name → bands by the published judge, strict in brackets): **59 / 54 / 60 (56)**, against p26's 58 / 54 / 59 (55) and p23f's 59 / 52 / 58 (54), by the §26a rescore (it reproduces p26's numbers exactly). The composition parser alone gives 53: Paulingite-K's answer is the gold string to the character, whose `(K,Ca,Na,Ba,)` site it cannot read; the exact-match count is 54, the pre-registered reading. Three of the six misses are correct formulas cut at 24 tokens, as p26's.
+- **Val** (the run's own rows; p26 in brackets): replay 2.430 (2.427; +0.175 over p23f), paper 1.437 (1.441), fim 2.584 (2.579), reference 0.548 (0.571), xml_plain 0.278 (0.278); xml_fim 0.540 (0.566, each on its own corpus's rows). **The fixed §23d valcheck:** reference 0.525 (0.550), respelled 0.497 (0.524), xml_fim new 0.790 (0.826), old 0.849 (0.876): lower on every split.
+
+**Against the pre-registration.**
+- **H1 FAILED.** The first group is a proper subset 0.12 of 50 / 50 mixtures (bar 0.50; p26 0.09); impurities excluded 0.07 of singles (bar 0.50; 0.02); log-odds major vs all −5.6 (bar ≥ 0). The all-bands share fell 3–7 points and no further.
+- **H2 FAILED, up 0.10:** exact strongest 6 with rel 0.72 (bar 0.85; p26 0.62). Without rel 0.55 (0.58): the key the model reads is now the rel-ranked group.
+- **H3 FAILED:** 0.00 / 0.003 / 0.72 (bars 0.30 / 0.20 / 0.85; p26 0.00 / 0.006 / 0.62). The major is named 7–10 points more often at every share; the second phase is still never written (1.00–1.02 phases a sample).
+- **H4 FAILED, up:** from its own forced group at 0.50, 0.59 (bar 0.70; 0.48); dirty groups 0.14 (bar 0.30; 0.06).
+- **H5 FAILED, the gate missed by a point:** real k8 · rel 0.27 (bar 0.36, gate 0.28; p26 0.30); modality's Raman alone 0.29 (0.31); xml1 real native 0.27 (0.27). Four conditions at 0.25–0.29 against p26's 0.23–0.31: flat within the harness's 3-point noise.
+- **H6 PASSED (the guard):** real Raman + LIBS 0.86 (bar 0.84; p26 0.87; ceiling 0.90).
+- **H7 PASSED:** LIBS alone **0.70** (bar 0.50; p26 0.00), above the element-set matcher's tie-split 0.65.
+- **H8.** Real mixtures: first phase right 0.37 (0.36), some phase named 0.51 (0.50), on both sets. Set B: Raman 0.38 (0.19; 6 of 16), LIBS and both 0.00 as before. The open set on p26's 526: record phases 0.074 (0.065), alias 0.271 (0.236), group 0.066 (0.090); on p26b's own 466 (the 41 single-target aliases now trained) alias 0.081 over the 62 multi-target phases left. The 77 all-unknown samples get one phase each: Graphite 10 %, Fluorcalciobritholite 5 %, Talc 4 % (p26 Graphite 10 %, Topaz 5 %, Anorthite 5 %); no fallback collapse.
+- **Guards:** T-60 59 / 54 passed; the collapse signature absent (the most written exact-single answer 3 / 120, as p26); val-replay +0.003 over p26 (bar +0.05).
+
+**What happened.**
+1. **The rows moved every target in its direction, and only L6 reached its bar.** The single-phase prior stands: 1.00–1.02 phases a sample, both phases of an even mixture named 0.00, the first group claiming every band 0.86–0.91. L1's measured share was 0.59 rather than the planned 0.45, so the all-bands pattern stayed the majority of the single-phase group rows; the forced sort is unchanged (precision 0.72 / 0.93, strongest-2 recall 0.76 / 0.84), so the selection skill neither grew nor eroded.
+2. **The lookup gained 0.10 from 3 → 12 varied lookups a species** (≈ 35 lookup-like rows a species), and the gain sits on the rel-ranked key only (with rel 0.62 → 0.72, without 0.58 → 0.55): L5 taught the group's intensities as the key, as xml1's `<top>` is. Exposure is still half of §22j's 64.
+3. **LIBS alone is read.** 4,998 LIBS-only rows (1.8 M tokens, 1.8 % of the budget arm's xml2 tokens) took the untrained shape from 0.00 to 0.70, above the element-set matcher, which splits its ties by coin; the model breaks them. "Both" held at the ceiling, so L7's bare blocks cost nothing there; set B's bare, unverified real LIBS still names nothing with or without the Raman.
+4. **The name is more robust to its own sort** (own forced group 0.48 → 0.59, dirty groups 0.06 → 0.14; L2), and still names a dirty group a quarter as often as a clean one (0.14 against 0.57).
+5. **Real Raman alone did not move**, in either rendering; §26a's gain from the real spectra (xml1 0.23 → 0.27) is kept.
+6. **The xml1 model underneath is p26 or better:** T-60 up one on two pairs, bands + lines exact 0.93 → 0.98, the chained real route 0.64 → 0.72, bands + true elements 0.67 → 0.72, the fixed valcheck lower on every split, forgetting identical (+0.003 on replay at the same two passes).
+7. **The alias leak closed (L8)** moved the alias phases on p26's open set 0.24 → 0.27 and the real mixtures 0.36 → 0.37: noise-sized; the 125 samples it returned were a tenth more singles.
+
+**Decision rule, applied.** H2 failed, so the pre-registered branch is: *the lookup is still exposure-bound; raise `lookup_varied` to §22j's scale (64) before any structural change.* H1 failed as well, which under the rule changes nothing until H2 passes (D2 goes back to the operator only once exposure is no longer the explanation). What the readouts add to that branch, as a proposal and not a ruling: 12 → 64 varied lookups costs ≈ 7 M tokens (a lookup row ≈ 80 tokens, 1,785 species), +15 % on the budget arm's xml2; L1 at the planned share needs impurities on every exact single rather than half (`IMPURITY_EXACT_SHARE 1.0`, or severity-drawn impurities on the varied singles raised), since 0.59 left the all-bands rows in the majority; L2, L5–L8 stay as they are. Whether p26b replaces p26 in the demo is the operator's call: on every demo-facing pair it is level or above p26, and LIBS-only samples now name a species.
+
 ### 26b. Throughput review before p26b (operator, 2026-10-26: "we might be close to max training throughput, but a detailed look in addition to a community search over the setup would be worth the time")
 
 **Where p26's wall clock went** (both arms' `run.json` histories). Training 66 %, at a steady 6.9 s per 32,768-token step (17.1 M tok/h; min 6.8, max 7.1 across eight hours). The eval round every 40 steps 32 %: 129 s a round (paper_markdown 60 s, xml_fim 35, fim 17, replay 10, reference 5, xml_plain 2; 926 blocks = 3.8 M tokens, forward only, both ranks, batch 1), 71 rounds in the budget arm = 2.5 h of its 8.0. Checkpoints and startup 2 %. End to end 11.3 M tok/h. The cards were not the limit: gpu_watch over the whole run has GPU0 at 1,954 MHz / 347 W and GPU1 at 1,897 MHz / 343 W (70 °C, fan 98 %, thermal-slowdown flags on 0.6 % of samples); the pair runs at GPU1's clock, 3 % under GPU0's.

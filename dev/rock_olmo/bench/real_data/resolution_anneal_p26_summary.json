@@ -1,0 +1,2954 @@
+{
+ "p26|T|exact|bands>name|none": [
+  0.967,
+  120
+ ],
+ "p26|T|exact|bands>name|correct": [
+  0.967,
+  120
+ ],
+ "p26|T|exact|bands>name|wrong": [
+  0.967,
+  120
+ ],
+ "p26|T|exact|bands>name|mask-bands": [
+  0.0,
+  120
+ ],
+ "p26|T|exact|bands+lines>name|none": [
+  0.908,
+  120
+ ],
+ "p26|T|exact|bands+lines>name|correct": [
+  0.925,
+  120
+ ],
+ "p26|T|exact|bands+lines>name|wrong": [
+  0.917,
+  120
+ ],
+ "p26|T|exact|bands+lines>name|mask-bands": [
+  0.0,
+  120
+ ],
+ "p26|T|exact|bands+lines>name|mask-lines": [
+  0.95,
+  120
+ ],
+ "p26|T|synthetic\u00b7lab|bands>name|none": [
+  0.958,
+  480
+ ],
+ "p26|T|synthetic\u00b7all|bands>name|none": [
+  0.871,
+  1440
+ ],
+ "p26|T:same-100|synthetic\u00b7lab|bands>name|none": [
+  0.959,
+  458
+ ],
+ "p26|T:same-100|synthetic\u00b7all|bands>name|none": [
+  0.905,
+  1302
+ ],
+ "p26|T|synthetic\u00b7lab|bands>name|correct": [
+  0.958,
+  480
+ ],
+ "p26|T|synthetic\u00b7all|bands>name|correct": [
+  0.892,
+  1440
+ ],
+ "p26|T:same-100|synthetic\u00b7lab|bands>name|correct": [
+  0.956,
+  458
+ ],
+ "p26|T:same-100|synthetic\u00b7all|bands>name|correct": [
+  0.92,
+  1302
+ ],
+ "p26|T|synthetic\u00b7lab|bands>name|wrong": [
+  0.954,
+  480
+ ],
+ "p26|T|synthetic\u00b7all|bands>name|wrong": [
+  0.89,
+  1440
+ ],
+ "p26|T:same-100|synthetic\u00b7lab|bands>name|wrong": [
+  0.956,
+  458
+ ],
+ "p26|T:same-100|synthetic\u00b7all|bands>name|wrong": [
+  0.919,
+  1302
+ ],
+ "p26|T|synthetic\u00b7lab|bands>name|mask-bands": [
+  0.0,
+  480
+ ],
+ "p26|T|synthetic\u00b7all|bands>name|mask-bands": [
+  0.0,
+  1440
+ ],
+ "p26|T:same-100|synthetic\u00b7lab|bands>name|mask-bands": [
+  0.0,
+  458
+ ],
+ "p26|T:same-100|synthetic\u00b7all|bands>name|mask-bands": [
+  0.0,
+  1302
+ ],
+ "p26|T|synthetic\u00b7lab|bands+lines>name|none": [
+  0.885,
+  480
+ ],
+ "p26|T|synthetic\u00b7all|bands+lines>name|none": [
+  0.803,
+  1440
+ ],
+ "p26|T:same-100|synthetic\u00b7lab|bands+lines>name|none": [
+  0.88,
+  458
+ ],
+ "p26|T:same-100|synthetic\u00b7all|bands+lines>name|none": [
+  0.831,
+  1302
+ ],
+ "p26|T|synthetic\u00b7lab|bands+lines>name|correct": [
+  0.938,
+  480
+ ],
+ "p26|T|synthetic\u00b7all|bands+lines>name|correct": [
+  0.838,
+  1440
+ ],
+ "p26|T:same-100|synthetic\u00b7lab|bands+lines>name|correct": [
+  0.934,
+  458
+ ],
+ "p26|T:same-100|synthetic\u00b7all|bands+lines>name|correct": [
+  0.863,
+  1302
+ ],
+ "p26|T|synthetic\u00b7lab|bands+lines>name|wrong": [
+  0.921,
+  480
+ ],
+ "p26|T|synthetic\u00b7all|bands+lines>name|wrong": [
+  0.842,
+  1440
+ ],
+ "p26|T:same-100|synthetic\u00b7lab|bands+lines>name|wrong": [
+  0.917,
+  458
+ ],
+ "p26|T:same-100|synthetic\u00b7all|bands+lines>name|wrong": [
+  0.866,
+  1302
+ ],
+ "p26|T|synthetic\u00b7lab|bands+lines>name|mask-bands": [
+  0.0,
+  480
+ ],
+ "p26|T|synthetic\u00b7all|bands+lines>name|mask-bands": [
+  0.0,
+  1440
+ ],
+ "p26|T:same-100|synthetic\u00b7lab|bands+lines>name|mask-bands": [
+  0.0,
+  458
+ ],
+ "p26|T:same-100|synthetic\u00b7all|bands+lines>name|mask-bands": [
+  0.0,
+  1302
+ ],
+ "p26|T|synthetic\u00b7lab|bands+lines>name|mask-lines": [
+  0.923,
+  480
+ ],
+ "p26|T|synthetic\u00b7all|bands+lines>name|mask-lines": [
+  0.844,
+  1440
+ ],
+ "p26|T:same-100|synthetic\u00b7lab|bands+lines>name|mask-lines": [
+  0.928,
+  458
+ ],
+ "p26|T:same-100|synthetic\u00b7all|bands+lines>name|mask-lines": [
+  0.875,
+  1302
+ ],
+ "p26|T:crosses-100|synthetic\u00b7lab|bands>name|none": [
+  0.955,
+  22
+ ],
+ "p26|T:crosses-100|synthetic\u00b7all|bands>name|none": [
+  0.551,
+  138
+ ],
+ "p26|T:crosses-100|synthetic\u00b7lab|bands>name|correct": [
+  1.0,
+  22
+ ],
+ "p26|T:crosses-100|synthetic\u00b7all|bands>name|correct": [
+  0.623,
+  138
+ ],
+ "p26|T:crosses-100|synthetic\u00b7lab|bands>name|wrong": [
+  0.909,
+  22
+ ],
+ "p26|T:crosses-100|synthetic\u00b7all|bands>name|wrong": [
+  0.616,
+  138
+ ],
+ "p26|T:crosses-100|synthetic\u00b7lab|bands>name|mask-bands": [
+  0.0,
+  22
+ ],
+ "p26|T:crosses-100|synthetic\u00b7all|bands>name|mask-bands": [
+  0.0,
+  138
+ ],
+ "p26|T:crosses-100|synthetic\u00b7lab|bands+lines>name|none": [
+  1.0,
+  22
+ ],
+ "p26|T:crosses-100|synthetic\u00b7all|bands+lines>name|none": [
+  0.543,
+  138
+ ],
+ "p26|T:crosses-100|synthetic\u00b7lab|bands+lines>name|correct": [
+  1.0,
+  22
+ ],
+ "p26|T:crosses-100|synthetic\u00b7all|bands+lines>name|correct": [
+  0.609,
+  138
+ ],
+ "p26|T:crosses-100|synthetic\u00b7lab|bands+lines>name|wrong": [
+  1.0,
+  22
+ ],
+ "p26|T:crosses-100|synthetic\u00b7all|bands+lines>name|wrong": [
+  0.616,
+  138
+ ],
+ "p26|T:crosses-100|synthetic\u00b7lab|bands+lines>name|mask-bands": [
+  0.0,
+  22
+ ],
+ "p26|T:crosses-100|synthetic\u00b7all|bands+lines>name|mask-bands": [
+  0.0,
+  138
+ ],
+ "p26|T:crosses-100|synthetic\u00b7lab|bands+lines>name|mask-lines": [
+  0.818,
+  22
+ ],
+ "p26|T:crosses-100|synthetic\u00b7all|bands+lines>name|mask-lines": [
+  0.551,
+  138
+ ],
+ "p26|T|synthetic\u00b7portable|bands>name|none": [
+  0.867,
+  480
+ ],
+ "p26|T:same-100|synthetic\u00b7portable|bands>name|none": [
+  0.915,
+  434
+ ],
+ "p26|T|synthetic\u00b7portable|bands>name|correct": [
+  0.887,
+  480
+ ],
+ "p26|T:same-100|synthetic\u00b7portable|bands>name|correct": [
+  0.929,
+  434
+ ],
+ "p26|T|synthetic\u00b7portable|bands>name|wrong": [
+  0.89,
+  480
+ ],
+ "p26|T:same-100|synthetic\u00b7portable|bands>name|wrong": [
+  0.931,
+  434
+ ],
+ "p26|T|synthetic\u00b7portable|bands>name|mask-bands": [
+  0.0,
+  480
+ ],
+ "p26|T:same-100|synthetic\u00b7portable|bands>name|mask-bands": [
+  0.0,
+  434
+ ],
+ "p26|T|synthetic\u00b7portable|bands+lines>name|none": [
+  0.779,
+  480
+ ],
+ "p26|T:same-100|synthetic\u00b7portable|bands+lines>name|none": [
+  0.818,
+  434
+ ],
+ "p26|T|synthetic\u00b7portable|bands+lines>name|correct": [
+  0.806,
+  480
+ ],
+ "p26|T:same-100|synthetic\u00b7portable|bands+lines>name|correct": [
+  0.841,
+  434
+ ],
+ "p26|T|synthetic\u00b7portable|bands+lines>name|wrong": [
+  0.821,
+  480
+ ],
+ "p26|T:same-100|synthetic\u00b7portable|bands+lines>name|wrong": [
+  0.853,
+  434
+ ],
+ "p26|T|synthetic\u00b7portable|bands+lines>name|mask-bands": [
+  0.0,
+  480
+ ],
+ "p26|T:same-100|synthetic\u00b7portable|bands+lines>name|mask-bands": [
+  0.0,
+  434
+ ],
+ "p26|T|synthetic\u00b7portable|bands+lines>name|mask-lines": [
+  0.825,
+  480
+ ],
+ "p26|T:same-100|synthetic\u00b7portable|bands+lines>name|mask-lines": [
+  0.866,
+  434
+ ],
+ "p26|T:crosses-100|synthetic\u00b7portable|bands>name|none": [
+  0.413,
+  46
+ ],
+ "p26|T:crosses-100|synthetic\u00b7portable|bands>name|correct": [
+  0.5,
+  46
+ ],
+ "p26|T:crosses-100|synthetic\u00b7portable|bands>name|wrong": [
+  0.5,
+  46
+ ],
+ "p26|T:crosses-100|synthetic\u00b7portable|bands>name|mask-bands": [
+  0.0,
+  46
+ ],
+ "p26|T:crosses-100|synthetic\u00b7portable|bands+lines>name|none": [
+  0.413,
+  46
+ ],
+ "p26|T:crosses-100|synthetic\u00b7portable|bands+lines>name|correct": [
+  0.478,
+  46
+ ],
+ "p26|T:crosses-100|synthetic\u00b7portable|bands+lines>name|wrong": [
+  0.522,
+  46
+ ],
+ "p26|T:crosses-100|synthetic\u00b7portable|bands+lines>name|mask-bands": [
+  0.0,
+  46
+ ],
+ "p26|T:crosses-100|synthetic\u00b7portable|bands+lines>name|mask-lines": [
+  0.435,
+  46
+ ],
+ "p26|T|synthetic\u00b7handheld|bands>name|none": [
+  0.787,
+  480
+ ],
+ "p26|T:same-100|synthetic\u00b7handheld|bands>name|none": [
+  0.834,
+  410
+ ],
+ "p26|T|synthetic\u00b7handheld|bands>name|correct": [
+  0.829,
+  480
+ ],
+ "p26|T:same-100|synthetic\u00b7handheld|bands>name|correct": [
+  0.871,
+  410
+ ],
+ "p26|T|synthetic\u00b7handheld|bands>name|wrong": [
+  0.825,
+  480
+ ],
+ "p26|T:same-100|synthetic\u00b7handheld|bands>name|wrong": [
+  0.863,
+  410
+ ],
+ "p26|T|synthetic\u00b7handheld|bands>name|mask-bands": [
+  0.0,
+  480
+ ],
+ "p26|T:same-100|synthetic\u00b7handheld|bands>name|mask-bands": [
+  0.0,
+  410
+ ],
+ "p26|T|synthetic\u00b7handheld|bands+lines>name|none": [
+  0.746,
+  480
+ ],
+ "p26|T:same-100|synthetic\u00b7handheld|bands+lines>name|none": [
+  0.79,
+  410
+ ],
+ "p26|T|synthetic\u00b7handheld|bands+lines>name|correct": [
+  0.771,
+  480
+ ],
+ "p26|T:same-100|synthetic\u00b7handheld|bands+lines>name|correct": [
+  0.805,
+  410
+ ],
+ "p26|T|synthetic\u00b7handheld|bands+lines>name|wrong": [
+  0.783,
+  480
+ ],
+ "p26|T:same-100|synthetic\u00b7handheld|bands+lines>name|wrong": [
+  0.822,
+  410
+ ],
+ "p26|T|synthetic\u00b7handheld|bands+lines>name|mask-bands": [
+  0.0,
+  480
+ ],
+ "p26|T:same-100|synthetic\u00b7handheld|bands+lines>name|mask-bands": [
+  0.0,
+  410
+ ],
+ "p26|T|synthetic\u00b7handheld|bands+lines>name|mask-lines": [
+  0.783,
+  480
+ ],
+ "p26|T:same-100|synthetic\u00b7handheld|bands+lines>name|mask-lines": [
+  0.824,
+  410
+ ],
+ "p26|T:crosses-100|synthetic\u00b7handheld|bands>name|none": [
+  0.514,
+  70
+ ],
+ "p26|T:crosses-100|synthetic\u00b7handheld|bands>name|correct": [
+  0.586,
+  70
+ ],
+ "p26|T:crosses-100|synthetic\u00b7handheld|bands>name|wrong": [
+  0.6,
+  70
+ ],
+ "p26|T:crosses-100|synthetic\u00b7handheld|bands>name|mask-bands": [
+  0.0,
+  70
+ ],
+ "p26|T:crosses-100|synthetic\u00b7handheld|bands+lines>name|none": [
+  0.486,
+  70
+ ],
+ "p26|T:crosses-100|synthetic\u00b7handheld|bands+lines>name|correct": [
+  0.571,
+  70
+ ],
+ "p26|T:crosses-100|synthetic\u00b7handheld|bands+lines>name|wrong": [
+  0.557,
+  70
+ ],
+ "p26|T:crosses-100|synthetic\u00b7handheld|bands+lines>name|mask-bands": [
+  0.0,
+  70
+ ],
+ "p26|T:crosses-100|synthetic\u00b7handheld|bands+lines>name|mask-lines": [
+  0.543,
+  70
+ ],
+ "p26|V|exact|bands>name|none": [
+  0.0,
+  38
+ ],
+ "p26|V|exact|bands>name|correct": [
+  0.0,
+  38
+ ],
+ "p26|V|exact|bands>name|wrong": [
+  0.0,
+  38
+ ],
+ "p26|V|exact|bands>name|mask-bands": [
+  0.0,
+  38
+ ],
+ "p26|V|exact|bands+lines>name|none": [
+  0.0,
+  38
+ ],
+ "p26|V|exact|bands+lines>name|correct": [
+  0.0,
+  38
+ ],
+ "p26|V|exact|bands+lines>name|wrong": [
+  0.0,
+  38
+ ],
+ "p26|V|exact|bands+lines>name|mask-bands": [
+  0.0,
+  38
+ ],
+ "p26|V|exact|bands+lines>name|mask-lines": [
+  0.0,
+  38
+ ],
+ "p26|R|real\u00b7native|bands>name|none": [
+  0.255,
+  200
+ ],
+ "p26|R:top-match|real\u00b7native|bands>name|none": [
+  0.333,
+  102
+ ],
+ "p26|R:same-100|real\u00b7native|bands>name|none": [
+  0.267,
+  180
+ ],
+ "p26|R|real\u00b7native|bands>name|correct": [
+  0.265,
+  200
+ ],
+ "p26|R:top-match|real\u00b7native|bands>name|correct": [
+  0.333,
+  102
+ ],
+ "p26|R:same-100|real\u00b7native|bands>name|correct": [
+  0.283,
+  180
+ ],
+ "p26|R|real\u00b7native|bands>name|wrong": [
+  0.275,
+  200
+ ],
+ "p26|R:top-match|real\u00b7native|bands>name|wrong": [
+  0.373,
+  102
+ ],
+ "p26|R:same-100|real\u00b7native|bands>name|wrong": [
+  0.294,
+  180
+ ],
+ "p26|R|real\u00b7native|bands>name|mask-bands": [
+  0.0,
+  200
+ ],
+ "p26|R:top-match|real\u00b7native|bands>name|mask-bands": [
+  0.0,
+  102
+ ],
+ "p26|R:same-100|real\u00b7native|bands>name|mask-bands": [
+  0.0,
+  180
+ ],
+ "p26|R|real\u00b7native|bands+lines>name|none": [
+  0.24,
+  200
+ ],
+ "p26|R:top-match|real\u00b7native|bands+lines>name|none": [
+  0.333,
+  102
+ ],
+ "p26|R:same-100|real\u00b7native|bands+lines>name|none": [
+  0.244,
+  180
+ ],
+ "p26|R|real\u00b7native|bands+lines>name|correct": [
+  0.275,
+  200
+ ],
+ "p26|R:top-match|real\u00b7native|bands+lines>name|correct": [
+  0.373,
+  102
+ ],
+ "p26|R:same-100|real\u00b7native|bands+lines>name|correct": [
+  0.283,
+  180
+ ],
+ "p26|R|real\u00b7native|bands+lines>name|wrong": [
+  0.265,
+  200
+ ],
+ "p26|R:top-match|real\u00b7native|bands+lines>name|wrong": [
+  0.373,
+  102
+ ],
+ "p26|R:same-100|real\u00b7native|bands+lines>name|wrong": [
+  0.272,
+  180
+ ],
+ "p26|R|real\u00b7native|bands+lines>name|mask-bands": [
+  0.0,
+  200
+ ],
+ "p26|R:top-match|real\u00b7native|bands+lines>name|mask-bands": [
+  0.0,
+  102
+ ],
+ "p26|R:same-100|real\u00b7native|bands+lines>name|mask-bands": [
+  0.0,
+  180
+ ],
+ "p26|R|real\u00b7native|bands+lines>name|mask-lines": [
+  0.265,
+  200
+ ],
+ "p26|R:top-match|real\u00b7native|bands+lines>name|mask-lines": [
+  0.353,
+  102
+ ],
+ "p26|R:same-100|real\u00b7native|bands+lines>name|mask-lines": [
+  0.278,
+  180
+ ],
+ "p26|R|real\u00b7grid5|bands>name|none": [
+  0.25,
+  200
+ ],
+ "p26|R:top-match|real\u00b7grid5|bands>name|none": [
+  0.314,
+  102
+ ],
+ "p26|R:same-100|real\u00b7grid5|bands>name|none": [
+  0.259,
+  174
+ ],
+ "p26|R|real\u00b7grid5|bands>name|correct": [
+  0.265,
+  200
+ ],
+ "p26|R:top-match|real\u00b7grid5|bands>name|correct": [
+  0.333,
+  102
+ ],
+ "p26|R:same-100|real\u00b7grid5|bands>name|correct": [
+  0.276,
+  174
+ ],
+ "p26|R|real\u00b7grid5|bands>name|wrong": [
+  0.26,
+  200
+ ],
+ "p26|R:top-match|real\u00b7grid5|bands>name|wrong": [
+  0.324,
+  102
+ ],
+ "p26|R:same-100|real\u00b7grid5|bands>name|wrong": [
+  0.27,
+  174
+ ],
+ "p26|R|real\u00b7grid5|bands>name|mask-bands": [
+  0.0,
+  200
+ ],
+ "p26|R:top-match|real\u00b7grid5|bands>name|mask-bands": [
+  0.0,
+  102
+ ],
+ "p26|R:same-100|real\u00b7grid5|bands>name|mask-bands": [
+  0.0,
+  174
+ ],
+ "p26|R|real\u00b7grid5|bands+lines>name|none": [
+  0.24,
+  200
+ ],
+ "p26|R:top-match|real\u00b7grid5|bands+lines>name|none": [
+  0.304,
+  102
+ ],
+ "p26|R:same-100|real\u00b7grid5|bands+lines>name|none": [
+  0.247,
+  174
+ ],
+ "p26|R|real\u00b7grid5|bands+lines>name|correct": [
+  0.22,
+  200
+ ],
+ "p26|R:top-match|real\u00b7grid5|bands+lines>name|correct": [
+  0.265,
+  102
+ ],
+ "p26|R:same-100|real\u00b7grid5|bands+lines>name|correct": [
+  0.224,
+  174
+ ],
+ "p26|R|real\u00b7grid5|bands+lines>name|wrong": [
+  0.25,
+  200
+ ],
+ "p26|R:top-match|real\u00b7grid5|bands+lines>name|wrong": [
+  0.294,
+  102
+ ],
+ "p26|R:same-100|real\u00b7grid5|bands+lines>name|wrong": [
+  0.259,
+  174
+ ],
+ "p26|R|real\u00b7grid5|bands+lines>name|mask-bands": [
+  0.0,
+  200
+ ],
+ "p26|R:top-match|real\u00b7grid5|bands+lines>name|mask-bands": [
+  0.0,
+  102
+ ],
+ "p26|R:same-100|real\u00b7grid5|bands+lines>name|mask-bands": [
+  0.0,
+  174
+ ],
+ "p26|R|real\u00b7grid5|bands+lines>name|mask-lines": [
+  0.24,
+  200
+ ],
+ "p26|R:top-match|real\u00b7grid5|bands+lines>name|mask-lines": [
+  0.294,
+  102
+ ],
+ "p26|R:same-100|real\u00b7grid5|bands+lines>name|mask-lines": [
+  0.247,
+  174
+ ],
+ "p26|R|real\u00b7grid10|bands>name|none": [
+  0.23,
+  200
+ ],
+ "p26|R:top-match|real\u00b7grid10|bands>name|none": [
+  0.265,
+  102
+ ],
+ "p26|R:same-100|real\u00b7grid10|bands>name|none": [
+  0.218,
+  170
+ ],
+ "p26|R|real\u00b7grid10|bands>name|correct": [
+  0.225,
+  200
+ ],
+ "p26|R:top-match|real\u00b7grid10|bands>name|correct": [
+  0.275,
+  102
+ ],
+ "p26|R:same-100|real\u00b7grid10|bands>name|correct": [
+  0.218,
+  170
+ ],
+ "p26|R|real\u00b7grid10|bands>name|wrong": [
+  0.2,
+  200
+ ],
+ "p26|R:top-match|real\u00b7grid10|bands>name|wrong": [
+  0.255,
+  102
+ ],
+ "p26|R:same-100|real\u00b7grid10|bands>name|wrong": [
+  0.2,
+  170
+ ],
+ "p26|R|real\u00b7grid10|bands>name|mask-bands": [
+  0.0,
+  200
+ ],
+ "p26|R:top-match|real\u00b7grid10|bands>name|mask-bands": [
+  0.0,
+  102
+ ],
+ "p26|R:same-100|real\u00b7grid10|bands>name|mask-bands": [
+  0.0,
+  170
+ ],
+ "p26|R|real\u00b7grid10|bands+lines>name|none": [
+  0.205,
+  200
+ ],
+ "p26|R:top-match|real\u00b7grid10|bands+lines>name|none": [
+  0.235,
+  102
+ ],
+ "p26|R:same-100|real\u00b7grid10|bands+lines>name|none": [
+  0.2,
+  170
+ ],
+ "p26|R|real\u00b7grid10|bands+lines>name|correct": [
+  0.215,
+  200
+ ],
+ "p26|R:top-match|real\u00b7grid10|bands+lines>name|correct": [
+  0.275,
+  102
+ ],
+ "p26|R:same-100|real\u00b7grid10|bands+lines>name|correct": [
+  0.212,
+  170
+ ],
+ "p26|R|real\u00b7grid10|bands+lines>name|wrong": [
+  0.195,
+  200
+ ],
+ "p26|R:top-match|real\u00b7grid10|bands+lines>name|wrong": [
+  0.245,
+  102
+ ],
+ "p26|R:same-100|real\u00b7grid10|bands+lines>name|wrong": [
+  0.194,
+  170
+ ],
+ "p26|R|real\u00b7grid10|bands+lines>name|mask-bands": [
+  0.0,
+  200
+ ],
+ "p26|R:top-match|real\u00b7grid10|bands+lines>name|mask-bands": [
+  0.0,
+  102
+ ],
+ "p26|R:same-100|real\u00b7grid10|bands+lines>name|mask-bands": [
+  0.0,
+  170
+ ],
+ "p26|R|real\u00b7grid10|bands+lines>name|mask-lines": [
+  0.2,
+  200
+ ],
+ "p26|R:top-match|real\u00b7grid10|bands+lines>name|mask-lines": [
+  0.225,
+  102
+ ],
+ "p26|R:same-100|real\u00b7grid10|bands+lines>name|mask-lines": [
+  0.194,
+  170
+ ],
+ "p26|R:neither|real\u00b7native|bands>name|none": [
+  0.014,
+  72
+ ],
+ "p26|R:neither|real\u00b7native|bands>name|correct": [
+  0.028,
+  72
+ ],
+ "p26|R:neither|real\u00b7native|bands>name|wrong": [
+  0.014,
+  72
+ ],
+ "p26|R:neither|real\u00b7native|bands>name|mask-bands": [
+  0.0,
+  72
+ ],
+ "p26|R:neither|real\u00b7native|bands+lines>name|none": [
+  0.028,
+  72
+ ],
+ "p26|R:neither|real\u00b7native|bands+lines>name|correct": [
+  0.042,
+  72
+ ],
+ "p26|R:neither|real\u00b7native|bands+lines>name|wrong": [
+  0.028,
+  72
+ ],
+ "p26|R:neither|real\u00b7native|bands+lines>name|mask-bands": [
+  0.0,
+  72
+ ],
+ "p26|R:neither|real\u00b7native|bands+lines>name|mask-lines": [
+  0.014,
+  72
+ ],
+ "p26|R:neither|real\u00b7grid5|bands>name|none": [
+  0.014,
+  72
+ ],
+ "p26|R:neither|real\u00b7grid5|bands>name|correct": [
+  0.028,
+  72
+ ],
+ "p26|R:neither|real\u00b7grid5|bands>name|wrong": [
+  0.028,
+  72
+ ],
+ "p26|R:neither|real\u00b7grid5|bands>name|mask-bands": [
+  0.0,
+  72
+ ],
+ "p26|R:neither|real\u00b7grid5|bands+lines>name|none": [
+  0.028,
+  72
+ ],
+ "p26|R:neither|real\u00b7grid5|bands+lines>name|correct": [
+  0.028,
+  72
+ ],
+ "p26|R:neither|real\u00b7grid5|bands+lines>name|wrong": [
+  0.056,
+  72
+ ],
+ "p26|R:neither|real\u00b7grid5|bands+lines>name|mask-bands": [
+  0.0,
+  72
+ ],
+ "p26|R:neither|real\u00b7grid5|bands+lines>name|mask-lines": [
+  0.014,
+  72
+ ],
+ "p26|R:neither|real\u00b7grid10|bands>name|none": [
+  0.014,
+  72
+ ],
+ "p26|R:neither|real\u00b7grid10|bands>name|correct": [
+  0.0,
+  72
+ ],
+ "p26|R:neither|real\u00b7grid10|bands>name|wrong": [
+  0.0,
+  72
+ ],
+ "p26|R:neither|real\u00b7grid10|bands>name|mask-bands": [
+  0.0,
+  72
+ ],
+ "p26|R:neither|real\u00b7grid10|bands+lines>name|none": [
+  0.028,
+  72
+ ],
+ "p26|R:neither|real\u00b7grid10|bands+lines>name|correct": [
+  0.014,
+  72
+ ],
+ "p26|R:neither|real\u00b7grid10|bands+lines>name|wrong": [
+  0.0,
+  72
+ ],
+ "p26|R:neither|real\u00b7grid10|bands+lines>name|mask-bands": [
+  0.0,
+  72
+ ],
+ "p26|R:neither|real\u00b7grid10|bands+lines>name|mask-lines": [
+  0.0,
+  72
+ ],
+ "p26|R:set-match|real\u00b7native|bands>name|none": [
+  0.615,
+  26
+ ],
+ "p26|R:set-match|real\u00b7native|bands>name|correct": [
+  0.654,
+  26
+ ],
+ "p26|R:set-match|real\u00b7native|bands>name|wrong": [
+  0.615,
+  26
+ ],
+ "p26|R:set-match|real\u00b7native|bands>name|mask-bands": [
+  0.0,
+  26
+ ],
+ "p26|R:set-match|real\u00b7native|bands+lines>name|none": [
+  0.462,
+  26
+ ],
+ "p26|R:set-match|real\u00b7native|bands+lines>name|correct": [
+  0.538,
+  26
+ ],
+ "p26|R:set-match|real\u00b7native|bands+lines>name|wrong": [
+  0.5,
+  26
+ ],
+ "p26|R:set-match|real\u00b7native|bands+lines>name|mask-bands": [
+  0.0,
+  26
+ ],
+ "p26|R:set-match|real\u00b7native|bands+lines>name|mask-lines": [
+  0.615,
+  26
+ ],
+ "p26|R:set-match|real\u00b7grid5|bands>name|none": [
+  0.654,
+  26
+ ],
+ "p26|R:set-match|real\u00b7grid5|bands>name|correct": [
+  0.654,
+  26
+ ],
+ "p26|R:set-match|real\u00b7grid5|bands>name|wrong": [
+  0.654,
+  26
+ ],
+ "p26|R:set-match|real\u00b7grid5|bands>name|mask-bands": [
+  0.0,
+  26
+ ],
+ "p26|R:set-match|real\u00b7grid5|bands+lines>name|none": [
+  0.577,
+  26
+ ],
+ "p26|R:set-match|real\u00b7grid5|bands+lines>name|correct": [
+  0.577,
+  26
+ ],
+ "p26|R:set-match|real\u00b7grid5|bands+lines>name|wrong": [
+  0.615,
+  26
+ ],
+ "p26|R:set-match|real\u00b7grid5|bands+lines>name|mask-bands": [
+  0.0,
+  26
+ ],
+ "p26|R:set-match|real\u00b7grid5|bands+lines>name|mask-lines": [
+  0.654,
+  26
+ ],
+ "p26|R:set-match|real\u00b7grid10|bands>name|none": [
+  0.692,
+  26
+ ],
+ "p26|R:set-match|real\u00b7grid10|bands>name|correct": [
+  0.654,
+  26
+ ],
+ "p26|R:set-match|real\u00b7grid10|bands>name|wrong": [
+  0.538,
+  26
+ ],
+ "p26|R:set-match|real\u00b7grid10|bands>name|mask-bands": [
+  0.0,
+  26
+ ],
+ "p26|R:set-match|real\u00b7grid10|bands+lines>name|none": [
+  0.577,
+  26
+ ],
+ "p26|R:set-match|real\u00b7grid10|bands+lines>name|correct": [
+  0.538,
+  26
+ ],
+ "p26|R:set-match|real\u00b7grid10|bands+lines>name|wrong": [
+  0.538,
+  26
+ ],
+ "p26|R:set-match|real\u00b7grid10|bands+lines>name|mask-bands": [
+  0.0,
+  26
+ ],
+ "p26|R:set-match|real\u00b7grid10|bands+lines>name|mask-lines": [
+  0.654,
+  26
+ ],
+ "p26|R:crosses-100|real\u00b7grid5|bands>name|none": [
+  0.192,
+  26
+ ],
+ "p26|R:crosses-100|real\u00b7grid5|bands>name|correct": [
+  0.192,
+  26
+ ],
+ "p26|R:crosses-100|real\u00b7grid5|bands>name|wrong": [
+  0.192,
+  26
+ ],
+ "p26|R:crosses-100|real\u00b7grid5|bands>name|mask-bands": [
+  0.0,
+  26
+ ],
+ "p26|R:crosses-100|real\u00b7grid5|bands+lines>name|none": [
+  0.192,
+  26
+ ],
+ "p26|R:crosses-100|real\u00b7grid5|bands+lines>name|correct": [
+  0.192,
+  26
+ ],
+ "p26|R:crosses-100|real\u00b7grid5|bands+lines>name|wrong": [
+  0.192,
+  26
+ ],
+ "p26|R:crosses-100|real\u00b7grid5|bands+lines>name|mask-bands": [
+  0.0,
+  26
+ ],
+ "p26|R:crosses-100|real\u00b7grid5|bands+lines>name|mask-lines": [
+  0.192,
+  26
+ ],
+ "p26|R:crosses-100|real\u00b7grid10|bands>name|none": [
+  0.3,
+  30
+ ],
+ "p26|R:crosses-100|real\u00b7grid10|bands>name|correct": [
+  0.267,
+  30
+ ],
+ "p26|R:crosses-100|real\u00b7grid10|bands>name|wrong": [
+  0.2,
+  30
+ ],
+ "p26|R:crosses-100|real\u00b7grid10|bands>name|mask-bands": [
+  0.0,
+  30
+ ],
+ "p26|R:crosses-100|real\u00b7grid10|bands+lines>name|none": [
+  0.233,
+  30
+ ],
+ "p26|R:crosses-100|real\u00b7grid10|bands+lines>name|correct": [
+  0.233,
+  30
+ ],
+ "p26|R:crosses-100|real\u00b7grid10|bands+lines>name|wrong": [
+  0.2,
+  30
+ ],
+ "p26|R:crosses-100|real\u00b7grid10|bands+lines>name|mask-bands": [
+  0.0,
+  30
+ ],
+ "p26|R:crosses-100|real\u00b7grid10|bands+lines>name|mask-lines": [
+  0.233,
+  30
+ ],
+ "p26|R:crosses-100|real\u00b7native|bands>name|none": [
+  0.15,
+  20
+ ],
+ "p26|R:crosses-100|real\u00b7native|bands>name|correct": [
+  0.1,
+  20
+ ],
+ "p26|R:crosses-100|real\u00b7native|bands>name|wrong": [
+  0.1,
+  20
+ ],
+ "p26|R:crosses-100|real\u00b7native|bands>name|mask-bands": [
+  0.0,
+  20
+ ],
+ "p26|R:crosses-100|real\u00b7native|bands+lines>name|none": [
+  0.2,
+  20
+ ],
+ "p26|R:crosses-100|real\u00b7native|bands+lines>name|correct": [
+  0.2,
+  20
+ ],
+ "p26|R:crosses-100|real\u00b7native|bands+lines>name|wrong": [
+  0.2,
+  20
+ ],
+ "p26|R:crosses-100|real\u00b7native|bands+lines>name|mask-bands": [
+  0.0,
+  20
+ ],
+ "p26|R:crosses-100|real\u00b7native|bands+lines>name|mask-lines": [
+  0.15,
+  20
+ ],
+ "p26|T|variation\u00b7t1|bands>name|none": [
+  0.51,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t1|bands>name|none": [
+  0.522,
+  448
+ ],
+ "p26|T|variation\u00b7t1|bands>name|correct": [
+  0.512,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t1|bands>name|correct": [
+  0.525,
+  448
+ ],
+ "p26|T|variation\u00b7t1|bands>name|wrong": [
+  0.517,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t1|bands>name|wrong": [
+  0.529,
+  448
+ ],
+ "p26|T|variation\u00b7t1|bands>name|mask-bands": [
+  0.0,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t1|bands>name|mask-bands": [
+  0.0,
+  448
+ ],
+ "p26|T|variation\u00b7t1|bands+lines>name|none": [
+  0.425,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t1|bands+lines>name|none": [
+  0.431,
+  448
+ ],
+ "p26|T|variation\u00b7t1|bands+lines>name|correct": [
+  0.448,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t1|bands+lines>name|correct": [
+  0.451,
+  448
+ ],
+ "p26|T|variation\u00b7t1|bands+lines>name|wrong": [
+  0.431,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t1|bands+lines>name|wrong": [
+  0.433,
+  448
+ ],
+ "p26|T|variation\u00b7t1|bands+lines>name|mask-bands": [
+  0.0,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t1|bands+lines>name|mask-bands": [
+  0.0,
+  448
+ ],
+ "p26|T|variation\u00b7t1|bands+lines>name|mask-lines": [
+  0.46,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t1|bands+lines>name|mask-lines": [
+  0.471,
+  448
+ ],
+ "p26|T|variation\u00b7t2|bands>name|none": [
+  0.415,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t2|bands>name|none": [
+  0.424,
+  450
+ ],
+ "p26|T|variation\u00b7t2|bands>name|correct": [
+  0.402,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t2|bands>name|correct": [
+  0.411,
+  450
+ ],
+ "p26|T|variation\u00b7t2|bands>name|wrong": [
+  0.396,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t2|bands>name|wrong": [
+  0.404,
+  450
+ ],
+ "p26|T|variation\u00b7t2|bands>name|mask-bands": [
+  0.0,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t2|bands>name|mask-bands": [
+  0.0,
+  450
+ ],
+ "p26|T|variation\u00b7t2|bands+lines>name|none": [
+  0.362,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t2|bands+lines>name|none": [
+  0.369,
+  450
+ ],
+ "p26|T|variation\u00b7t2|bands+lines>name|correct": [
+  0.379,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t2|bands+lines>name|correct": [
+  0.387,
+  450
+ ],
+ "p26|T|variation\u00b7t2|bands+lines>name|wrong": [
+  0.377,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t2|bands+lines>name|wrong": [
+  0.389,
+  450
+ ],
+ "p26|T|variation\u00b7t2|bands+lines>name|mask-bands": [
+  0.0,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t2|bands+lines>name|mask-bands": [
+  0.0,
+  450
+ ],
+ "p26|T|variation\u00b7t2|bands+lines>name|mask-lines": [
+  0.367,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t2|bands+lines>name|mask-lines": [
+  0.378,
+  450
+ ],
+ "p26|T|variation\u00b7t3|bands>name|none": [
+  0.333,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t3|bands>name|none": [
+  0.331,
+  456
+ ],
+ "p26|T|variation\u00b7t3|bands>name|correct": [
+  0.36,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t3|bands>name|correct": [
+  0.357,
+  456
+ ],
+ "p26|T|variation\u00b7t3|bands>name|wrong": [
+  0.352,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t3|bands>name|wrong": [
+  0.349,
+  456
+ ],
+ "p26|T|variation\u00b7t3|bands>name|mask-bands": [
+  0.0,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t3|bands>name|mask-bands": [
+  0.0,
+  456
+ ],
+ "p26|T|variation\u00b7t3|bands+lines>name|none": [
+  0.3,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t3|bands+lines>name|none": [
+  0.296,
+  456
+ ],
+ "p26|T|variation\u00b7t3|bands+lines>name|correct": [
+  0.327,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t3|bands+lines>name|correct": [
+  0.322,
+  456
+ ],
+ "p26|T|variation\u00b7t3|bands+lines>name|wrong": [
+  0.331,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t3|bands+lines>name|wrong": [
+  0.327,
+  456
+ ],
+ "p26|T|variation\u00b7t3|bands+lines>name|mask-bands": [
+  0.0,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t3|bands+lines>name|mask-bands": [
+  0.0,
+  456
+ ],
+ "p26|T|variation\u00b7t3|bands+lines>name|mask-lines": [
+  0.34,
+  480
+ ],
+ "p26|T:same-100|variation\u00b7t3|bands+lines>name|mask-lines": [
+  0.34,
+  456
+ ],
+ "p26|T:crosses-100|variation\u00b7t1|bands>name|none": [
+  0.344,
+  32
+ ],
+ "p26|T:crosses-100|variation\u00b7t1|bands>name|correct": [
+  0.344,
+  32
+ ],
+ "p26|T:crosses-100|variation\u00b7t1|bands>name|wrong": [
+  0.344,
+  32
+ ],
+ "p26|T:crosses-100|variation\u00b7t1|bands>name|mask-bands": [
+  0.0,
+  32
+ ],
+ "p26|T:crosses-100|variation\u00b7t1|bands+lines>name|none": [
+  0.344,
+  32
+ ],
+ "p26|T:crosses-100|variation\u00b7t1|bands+lines>name|correct": [
+  0.406,
+  32
+ ],
+ "p26|T:crosses-100|variation\u00b7t1|bands+lines>name|wrong": [
+  0.406,
+  32
+ ],
+ "p26|T:crosses-100|variation\u00b7t1|bands+lines>name|mask-bands": [
+  0.0,
+  32
+ ],
+ "p26|T:crosses-100|variation\u00b7t1|bands+lines>name|mask-lines": [
+  0.312,
+  32
+ ],
+ "p26|T:crosses-100|variation\u00b7t2|bands>name|none": [
+  0.267,
+  30
+ ],
+ "p26|T:crosses-100|variation\u00b7t2|bands>name|correct": [
+  0.267,
+  30
+ ],
+ "p26|T:crosses-100|variation\u00b7t2|bands>name|wrong": [
+  0.267,
+  30
+ ],
+ "p26|T:crosses-100|variation\u00b7t2|bands>name|mask-bands": [
+  0.0,
+  30
+ ],
+ "p26|T:crosses-100|variation\u00b7t2|bands+lines>name|none": [
+  0.267,
+  30
+ ],
+ "p26|T:crosses-100|variation\u00b7t2|bands+lines>name|correct": [
+  0.267,
+  30
+ ],
+ "p26|T:crosses-100|variation\u00b7t2|bands+lines>name|wrong": [
+  0.2,
+  30
+ ],
+ "p26|T:crosses-100|variation\u00b7t2|bands+lines>name|mask-bands": [
+  0.0,
+  30
+ ],
+ "p26|T:crosses-100|variation\u00b7t2|bands+lines>name|mask-lines": [
+  0.2,
+  30
+ ],
+ "p26|T:crosses-100|variation\u00b7t3|bands>name|none": [
+  0.375,
+  24
+ ],
+ "p26|T:crosses-100|variation\u00b7t3|bands>name|correct": [
+  0.417,
+  24
+ ],
+ "p26|T:crosses-100|variation\u00b7t3|bands>name|wrong": [
+  0.417,
+  24
+ ],
+ "p26|T:crosses-100|variation\u00b7t3|bands>name|mask-bands": [
+  0.0,
+  24
+ ],
+ "p26|T:crosses-100|variation\u00b7t3|bands+lines>name|none": [
+  0.375,
+  24
+ ],
+ "p26|T:crosses-100|variation\u00b7t3|bands+lines>name|correct": [
+  0.417,
+  24
+ ],
+ "p26|T:crosses-100|variation\u00b7t3|bands+lines>name|wrong": [
+  0.417,
+  24
+ ],
+ "p26|T:crosses-100|variation\u00b7t3|bands+lines>name|mask-bands": [
+  0.0,
+  24
+ ],
+ "p26|T:crosses-100|variation\u00b7t3|bands+lines>name|mask-lines": [
+  0.333,
+  24
+ ],
+ "ceiling|T|exact|bands>name|none": [
+  0.983,
+  120
+ ],
+ "ceiling|T|exact|bands>name|correct": [
+  0.983,
+  120
+ ],
+ "ceiling|T|exact|bands>name|wrong": [
+  0.983,
+  120
+ ],
+ "ceiling|T|exact|bands>name|mask-bands": [
+  0.001,
+  120
+ ],
+ "ceiling|T|exact|bands+lines>name|none": [
+  1.0,
+  120
+ ],
+ "ceiling|T|exact|bands+lines>name|correct": [
+  1.0,
+  120
+ ],
+ "ceiling|T|exact|bands+lines>name|wrong": [
+  1.0,
+  120
+ ],
+ "ceiling|T|exact|bands+lines>name|mask-bands": [
+  0.493,
+  120
+ ],
+ "ceiling|T|exact|bands+lines>name|mask-lines": [
+  0.983,
+  120
+ ],
+ "ceiling|T|synthetic\u00b7lab|bands>name|none": [
+  0.986,
+  480
+ ],
+ "ceiling|T|synthetic\u00b7all|bands>name|none": [
+  0.829,
+  1440
+ ],
+ "ceiling|T:same-100|synthetic\u00b7lab|bands>name|none": [
+  0.985,
+  458
+ ],
+ "ceiling|T:same-100|synthetic\u00b7all|bands>name|none": [
+  0.852,
+  1302
+ ],
+ "ceiling|T|synthetic\u00b7lab|bands>name|correct": [
+  0.986,
+  480
+ ],
+ "ceiling|T|synthetic\u00b7all|bands>name|correct": [
+  0.829,
+  1440
+ ],
+ "ceiling|T:same-100|synthetic\u00b7lab|bands>name|correct": [
+  0.985,
+  458
+ ],
+ "ceiling|T:same-100|synthetic\u00b7all|bands>name|correct": [
+  0.852,
+  1302
+ ],
+ "ceiling|T|synthetic\u00b7lab|bands>name|wrong": [
+  0.986,
+  480
+ ],
+ "ceiling|T|synthetic\u00b7all|bands>name|wrong": [
+  0.829,
+  1440
+ ],
+ "ceiling|T:same-100|synthetic\u00b7lab|bands>name|wrong": [
+  0.985,
+  458
+ ],
+ "ceiling|T:same-100|synthetic\u00b7all|bands>name|wrong": [
+  0.852,
+  1302
+ ],
+ "ceiling|T|synthetic\u00b7lab|bands>name|mask-bands": [
+  0.001,
+  480
+ ],
+ "ceiling|T|synthetic\u00b7all|bands>name|mask-bands": [
+  0.001,
+  1440
+ ],
+ "ceiling|T:same-100|synthetic\u00b7lab|bands>name|mask-bands": [
+  0.001,
+  458
+ ],
+ "ceiling|T:same-100|synthetic\u00b7all|bands>name|mask-bands": [
+  0.001,
+  1302
+ ],
+ "ceiling|T|synthetic\u00b7lab|bands+lines>name|none": [
+  1.0,
+  480
+ ],
+ "ceiling|T|synthetic\u00b7all|bands+lines>name|none": [
+  0.956,
+  1440
+ ],
+ "ceiling|T:same-100|synthetic\u00b7lab|bands+lines>name|none": [
+  1.0,
+  458
+ ],
+ "ceiling|T:same-100|synthetic\u00b7all|bands+lines>name|none": [
+  0.967,
+  1302
+ ],
+ "ceiling|T|synthetic\u00b7lab|bands+lines>name|correct": [
+  1.0,
+  480
+ ],
+ "ceiling|T|synthetic\u00b7all|bands+lines>name|correct": [
+  0.956,
+  1440
+ ],
+ "ceiling|T:same-100|synthetic\u00b7lab|bands+lines>name|correct": [
+  1.0,
+  458
+ ],
+ "ceiling|T:same-100|synthetic\u00b7all|bands+lines>name|correct": [
+  0.967,
+  1302
+ ],
+ "ceiling|T|synthetic\u00b7lab|bands+lines>name|wrong": [
+  1.0,
+  480
+ ],
+ "ceiling|T|synthetic\u00b7all|bands+lines>name|wrong": [
+  0.956,
+  1440
+ ],
+ "ceiling|T:same-100|synthetic\u00b7lab|bands+lines>name|wrong": [
+  1.0,
+  458
+ ],
+ "ceiling|T:same-100|synthetic\u00b7all|bands+lines>name|wrong": [
+  0.967,
+  1302
+ ],
+ "ceiling|T|synthetic\u00b7lab|bands+lines>name|mask-bands": [
+  0.471,
+  480
+ ],
+ "ceiling|T|synthetic\u00b7all|bands+lines>name|mask-bands": [
+  0.466,
+  1440
+ ],
+ "ceiling|T:same-100|synthetic\u00b7lab|bands+lines>name|mask-bands": [
+  0.468,
+  458
+ ],
+ "ceiling|T:same-100|synthetic\u00b7all|bands+lines>name|mask-bands": [
+  0.465,
+  1302
+ ],
+ "ceiling|T|synthetic\u00b7lab|bands+lines>name|mask-lines": [
+  0.986,
+  480
+ ],
+ "ceiling|T|synthetic\u00b7all|bands+lines>name|mask-lines": [
+  0.829,
+  1440
+ ],
+ "ceiling|T:same-100|synthetic\u00b7lab|bands+lines>name|mask-lines": [
+  0.985,
+  458
+ ],
+ "ceiling|T:same-100|synthetic\u00b7all|bands+lines>name|mask-lines": [
+  0.852,
+  1302
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7lab|bands>name|none": [
+  1.0,
+  22
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7all|bands>name|none": [
+  0.611,
+  138
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7lab|bands>name|correct": [
+  1.0,
+  22
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7all|bands>name|correct": [
+  0.611,
+  138
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7lab|bands>name|wrong": [
+  1.0,
+  22
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7all|bands>name|wrong": [
+  0.611,
+  138
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7lab|bands>name|mask-bands": [
+  0.001,
+  22
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7all|bands>name|mask-bands": [
+  0.001,
+  138
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7lab|bands+lines>name|none": [
+  1.0,
+  22
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7all|bands+lines>name|none": [
+  0.85,
+  138
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7lab|bands+lines>name|correct": [
+  1.0,
+  22
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7all|bands+lines>name|correct": [
+  0.85,
+  138
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7lab|bands+lines>name|wrong": [
+  1.0,
+  22
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7all|bands+lines>name|wrong": [
+  0.85,
+  138
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7lab|bands+lines>name|mask-bands": [
+  0.54,
+  22
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7all|bands+lines>name|mask-bands": [
+  0.474,
+  138
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7lab|bands+lines>name|mask-lines": [
+  1.0,
+  22
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7all|bands+lines>name|mask-lines": [
+  0.611,
+  138
+ ],
+ "ceiling|T|synthetic\u00b7portable|bands>name|none": [
+  0.712,
+  480
+ ],
+ "ceiling|T:same-100|synthetic\u00b7portable|bands>name|none": [
+  0.746,
+  434
+ ],
+ "ceiling|T|synthetic\u00b7portable|bands>name|correct": [
+  0.712,
+  480
+ ],
+ "ceiling|T:same-100|synthetic\u00b7portable|bands>name|correct": [
+  0.746,
+  434
+ ],
+ "ceiling|T|synthetic\u00b7portable|bands>name|wrong": [
+  0.712,
+  480
+ ],
+ "ceiling|T:same-100|synthetic\u00b7portable|bands>name|wrong": [
+  0.746,
+  434
+ ],
+ "ceiling|T|synthetic\u00b7portable|bands>name|mask-bands": [
+  0.001,
+  480
+ ],
+ "ceiling|T:same-100|synthetic\u00b7portable|bands>name|mask-bands": [
+  0.001,
+  434
+ ],
+ "ceiling|T|synthetic\u00b7portable|bands+lines>name|none": [
+  0.893,
+  480
+ ],
+ "ceiling|T:same-100|synthetic\u00b7portable|bands+lines>name|none": [
+  0.916,
+  434
+ ],
+ "ceiling|T|synthetic\u00b7portable|bands+lines>name|correct": [
+  0.893,
+  480
+ ],
+ "ceiling|T:same-100|synthetic\u00b7portable|bands+lines>name|correct": [
+  0.916,
+  434
+ ],
+ "ceiling|T|synthetic\u00b7portable|bands+lines>name|wrong": [
+  0.893,
+  480
+ ],
+ "ceiling|T:same-100|synthetic\u00b7portable|bands+lines>name|wrong": [
+  0.916,
+  434
+ ],
+ "ceiling|T|synthetic\u00b7portable|bands+lines>name|mask-bands": [
+  0.462,
+  480
+ ],
+ "ceiling|T:same-100|synthetic\u00b7portable|bands+lines>name|mask-bands": [
+  0.463,
+  434
+ ],
+ "ceiling|T|synthetic\u00b7portable|bands+lines>name|mask-lines": [
+  0.712,
+  480
+ ],
+ "ceiling|T:same-100|synthetic\u00b7portable|bands+lines>name|mask-lines": [
+  0.746,
+  434
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7portable|bands>name|none": [
+  0.395,
+  46
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7portable|bands>name|correct": [
+  0.395,
+  46
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7portable|bands>name|wrong": [
+  0.395,
+  46
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7portable|bands>name|mask-bands": [
+  0.001,
+  46
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7portable|bands+lines>name|none": [
+  0.68,
+  46
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7portable|bands+lines>name|correct": [
+  0.68,
+  46
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7portable|bands+lines>name|wrong": [
+  0.68,
+  46
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7portable|bands+lines>name|mask-bands": [
+  0.452,
+  46
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7portable|bands+lines>name|mask-lines": [
+  0.395,
+  46
+ ],
+ "ceiling|T|synthetic\u00b7handheld|bands>name|none": [
+  0.788,
+  480
+ ],
+ "ceiling|T:same-100|synthetic\u00b7handheld|bands>name|none": [
+  0.815,
+  410
+ ],
+ "ceiling|T|synthetic\u00b7handheld|bands>name|correct": [
+  0.788,
+  480
+ ],
+ "ceiling|T:same-100|synthetic\u00b7handheld|bands>name|correct": [
+  0.815,
+  410
+ ],
+ "ceiling|T|synthetic\u00b7handheld|bands>name|wrong": [
+  0.788,
+  480
+ ],
+ "ceiling|T:same-100|synthetic\u00b7handheld|bands>name|wrong": [
+  0.815,
+  410
+ ],
+ "ceiling|T|synthetic\u00b7handheld|bands>name|mask-bands": [
+  0.001,
+  480
+ ],
+ "ceiling|T:same-100|synthetic\u00b7handheld|bands>name|mask-bands": [
+  0.001,
+  410
+ ],
+ "ceiling|T|synthetic\u00b7handheld|bands+lines>name|none": [
+  0.975,
+  480
+ ],
+ "ceiling|T:same-100|synthetic\u00b7handheld|bands+lines>name|none": [
+  0.985,
+  410
+ ],
+ "ceiling|T|synthetic\u00b7handheld|bands+lines>name|correct": [
+  0.975,
+  480
+ ],
+ "ceiling|T:same-100|synthetic\u00b7handheld|bands+lines>name|correct": [
+  0.985,
+  410
+ ],
+ "ceiling|T|synthetic\u00b7handheld|bands+lines>name|wrong": [
+  0.975,
+  480
+ ],
+ "ceiling|T:same-100|synthetic\u00b7handheld|bands+lines>name|wrong": [
+  0.985,
+  410
+ ],
+ "ceiling|T|synthetic\u00b7handheld|bands+lines>name|mask-bands": [
+  0.465,
+  480
+ ],
+ "ceiling|T:same-100|synthetic\u00b7handheld|bands+lines>name|mask-bands": [
+  0.465,
+  410
+ ],
+ "ceiling|T|synthetic\u00b7handheld|bands+lines>name|mask-lines": [
+  0.788,
+  480
+ ],
+ "ceiling|T:same-100|synthetic\u00b7handheld|bands+lines>name|mask-lines": [
+  0.815,
+  410
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7handheld|bands>name|none": [
+  0.631,
+  70
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7handheld|bands>name|correct": [
+  0.631,
+  70
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7handheld|bands>name|wrong": [
+  0.631,
+  70
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7handheld|bands>name|mask-bands": [
+  0.001,
+  70
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7handheld|bands+lines>name|none": [
+  0.914,
+  70
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7handheld|bands+lines>name|correct": [
+  0.914,
+  70
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7handheld|bands+lines>name|wrong": [
+  0.914,
+  70
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7handheld|bands+lines>name|mask-bands": [
+  0.467,
+  70
+ ],
+ "ceiling|T:crosses-100|synthetic\u00b7handheld|bands+lines>name|mask-lines": [
+  0.631,
+  70
+ ],
+ "ceiling|V|exact|bands>name|none": [
+  0.947,
+  38
+ ],
+ "ceiling|V|exact|bands>name|correct": [
+  0.947,
+  38
+ ],
+ "ceiling|V|exact|bands>name|wrong": [
+  0.947,
+  38
+ ],
+ "ceiling|V|exact|bands>name|mask-bands": [
+  0.001,
+  38
+ ],
+ "ceiling|V|exact|bands+lines>name|none": [
+  1.0,
+  38
+ ],
+ "ceiling|V|exact|bands+lines>name|correct": [
+  1.0,
+  38
+ ],
+ "ceiling|V|exact|bands+lines>name|wrong": [
+  1.0,
+  38
+ ],
+ "ceiling|V|exact|bands+lines>name|mask-bands": [
+  0.435,
+  38
+ ],
+ "ceiling|V|exact|bands+lines>name|mask-lines": [
+  0.947,
+  38
+ ],
+ "ceiling|R|real\u00b7native|bands>name|none": [
+  0.33,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7native|bands>name|none": [
+  0.3,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7native|bands>name|none": [
+  0.329,
+  180
+ ],
+ "ceiling|R|real\u00b7native|bands>name|correct": [
+  0.33,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7native|bands>name|correct": [
+  0.3,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7native|bands>name|correct": [
+  0.329,
+  180
+ ],
+ "ceiling|R|real\u00b7native|bands>name|wrong": [
+  0.33,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7native|bands>name|wrong": [
+  0.3,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7native|bands>name|wrong": [
+  0.329,
+  180
+ ],
+ "ceiling|R|real\u00b7native|bands>name|mask-bands": [
+  0.001,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7native|bands>name|mask-bands": [
+  0.001,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7native|bands>name|mask-bands": [
+  0.001,
+  180
+ ],
+ "ceiling|R|real\u00b7native|bands+lines>name|none": [
+  0.757,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7native|bands+lines>name|none": [
+  0.786,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7native|bands+lines>name|none": [
+  0.751,
+  180
+ ],
+ "ceiling|R|real\u00b7native|bands+lines>name|correct": [
+  0.757,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7native|bands+lines>name|correct": [
+  0.786,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7native|bands+lines>name|correct": [
+  0.751,
+  180
+ ],
+ "ceiling|R|real\u00b7native|bands+lines>name|wrong": [
+  0.757,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7native|bands+lines>name|wrong": [
+  0.786,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7native|bands+lines>name|wrong": [
+  0.751,
+  180
+ ],
+ "ceiling|R|real\u00b7native|bands+lines>name|mask-bands": [
+  0.471,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7native|bands+lines>name|mask-bands": [
+  0.473,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7native|bands+lines>name|mask-bands": [
+  0.489,
+  180
+ ],
+ "ceiling|R|real\u00b7native|bands+lines>name|mask-lines": [
+  0.33,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7native|bands+lines>name|mask-lines": [
+  0.3,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7native|bands+lines>name|mask-lines": [
+  0.329,
+  180
+ ],
+ "ceiling|R|real\u00b7grid5|bands>name|none": [
+  0.327,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7grid5|bands>name|none": [
+  0.282,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7grid5|bands>name|none": [
+  0.321,
+  174
+ ],
+ "ceiling|R|real\u00b7grid5|bands>name|correct": [
+  0.327,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7grid5|bands>name|correct": [
+  0.282,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7grid5|bands>name|correct": [
+  0.321,
+  174
+ ],
+ "ceiling|R|real\u00b7grid5|bands>name|wrong": [
+  0.327,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7grid5|bands>name|wrong": [
+  0.282,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7grid5|bands>name|wrong": [
+  0.321,
+  174
+ ],
+ "ceiling|R|real\u00b7grid5|bands>name|mask-bands": [
+  0.001,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7grid5|bands>name|mask-bands": [
+  0.001,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7grid5|bands>name|mask-bands": [
+  0.001,
+  174
+ ],
+ "ceiling|R|real\u00b7grid5|bands+lines>name|none": [
+  0.74,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7grid5|bands+lines>name|none": [
+  0.779,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7grid5|bands+lines>name|none": [
+  0.736,
+  174
+ ],
+ "ceiling|R|real\u00b7grid5|bands+lines>name|correct": [
+  0.74,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7grid5|bands+lines>name|correct": [
+  0.779,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7grid5|bands+lines>name|correct": [
+  0.736,
+  174
+ ],
+ "ceiling|R|real\u00b7grid5|bands+lines>name|wrong": [
+  0.74,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7grid5|bands+lines>name|wrong": [
+  0.779,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7grid5|bands+lines>name|wrong": [
+  0.736,
+  174
+ ],
+ "ceiling|R|real\u00b7grid5|bands+lines>name|mask-bands": [
+  0.476,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7grid5|bands+lines>name|mask-bands": [
+  0.468,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7grid5|bands+lines>name|mask-bands": [
+  0.514,
+  174
+ ],
+ "ceiling|R|real\u00b7grid5|bands+lines>name|mask-lines": [
+  0.327,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7grid5|bands+lines>name|mask-lines": [
+  0.282,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7grid5|bands+lines>name|mask-lines": [
+  0.321,
+  174
+ ],
+ "ceiling|R|real\u00b7grid10|bands>name|none": [
+  0.249,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7grid10|bands>name|none": [
+  0.192,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7grid10|bands>name|none": [
+  0.217,
+  170
+ ],
+ "ceiling|R|real\u00b7grid10|bands>name|correct": [
+  0.249,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7grid10|bands>name|correct": [
+  0.192,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7grid10|bands>name|correct": [
+  0.217,
+  170
+ ],
+ "ceiling|R|real\u00b7grid10|bands>name|wrong": [
+  0.249,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7grid10|bands>name|wrong": [
+  0.192,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7grid10|bands>name|wrong": [
+  0.217,
+  170
+ ],
+ "ceiling|R|real\u00b7grid10|bands>name|mask-bands": [
+  0.001,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7grid10|bands>name|mask-bands": [
+  0.001,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7grid10|bands>name|mask-bands": [
+  0.001,
+  170
+ ],
+ "ceiling|R|real\u00b7grid10|bands+lines>name|none": [
+  0.709,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7grid10|bands+lines>name|none": [
+  0.693,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7grid10|bands+lines>name|none": [
+  0.68,
+  170
+ ],
+ "ceiling|R|real\u00b7grid10|bands+lines>name|correct": [
+  0.709,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7grid10|bands+lines>name|correct": [
+  0.693,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7grid10|bands+lines>name|correct": [
+  0.68,
+  170
+ ],
+ "ceiling|R|real\u00b7grid10|bands+lines>name|wrong": [
+  0.709,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7grid10|bands+lines>name|wrong": [
+  0.693,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7grid10|bands+lines>name|wrong": [
+  0.68,
+  170
+ ],
+ "ceiling|R|real\u00b7grid10|bands+lines>name|mask-bands": [
+  0.478,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7grid10|bands+lines>name|mask-bands": [
+  0.459,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7grid10|bands+lines>name|mask-bands": [
+  0.504,
+  170
+ ],
+ "ceiling|R|real\u00b7grid10|bands+lines>name|mask-lines": [
+  0.249,
+  200
+ ],
+ "ceiling|R:top-match|real\u00b7grid10|bands+lines>name|mask-lines": [
+  0.192,
+  102
+ ],
+ "ceiling|R:same-100|real\u00b7grid10|bands+lines>name|mask-lines": [
+  0.217,
+  170
+ ],
+ "ceiling|R:neither|real\u00b7native|bands>name|none": [
+  0.13,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7native|bands>name|correct": [
+  0.13,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7native|bands>name|wrong": [
+  0.13,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7native|bands>name|mask-bands": [
+  0.001,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7native|bands+lines>name|none": [
+  0.627,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7native|bands+lines>name|correct": [
+  0.627,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7native|bands+lines>name|wrong": [
+  0.627,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7native|bands+lines>name|mask-bands": [
+  0.498,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7native|bands+lines>name|mask-lines": [
+  0.13,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7grid5|bands>name|none": [
+  0.166,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7grid5|bands>name|correct": [
+  0.166,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7grid5|bands>name|wrong": [
+  0.166,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7grid5|bands>name|mask-bands": [
+  0.001,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7grid5|bands+lines>name|none": [
+  0.592,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7grid5|bands+lines>name|correct": [
+  0.592,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7grid5|bands+lines>name|wrong": [
+  0.592,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7grid5|bands+lines>name|mask-bands": [
+  0.507,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7grid5|bands+lines>name|mask-lines": [
+  0.166,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7grid10|bands>name|none": [
+  0.059,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7grid10|bands>name|correct": [
+  0.059,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7grid10|bands>name|wrong": [
+  0.059,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7grid10|bands>name|mask-bands": [
+  0.001,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7grid10|bands+lines>name|none": [
+  0.627,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7grid10|bands+lines>name|correct": [
+  0.627,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7grid10|bands+lines>name|wrong": [
+  0.627,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7grid10|bands+lines>name|mask-bands": [
+  0.516,
+  72
+ ],
+ "ceiling|R:neither|real\u00b7grid10|bands+lines>name|mask-lines": [
+  0.059,
+  72
+ ],
+ "ceiling|R:set-match|real\u00b7native|bands>name|none": [
+  1.0,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7native|bands>name|correct": [
+  1.0,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7native|bands>name|wrong": [
+  1.0,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7native|bands>name|mask-bands": [
+  0.001,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7native|bands+lines>name|none": [
+  1.0,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7native|bands+lines>name|correct": [
+  1.0,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7native|bands+lines>name|wrong": [
+  1.0,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7native|bands+lines>name|mask-bands": [
+  0.387,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7native|bands+lines>name|mask-lines": [
+  1.0,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7grid5|bands>name|none": [
+  0.949,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7grid5|bands>name|correct": [
+  0.949,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7grid5|bands>name|wrong": [
+  0.949,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7grid5|bands>name|mask-bands": [
+  0.001,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7grid5|bands+lines>name|none": [
+  1.0,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7grid5|bands+lines>name|correct": [
+  1.0,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7grid5|bands+lines>name|wrong": [
+  1.0,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7grid5|bands+lines>name|mask-bands": [
+  0.422,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7grid5|bands+lines>name|mask-lines": [
+  0.949,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7grid10|bands>name|none": [
+  1.0,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7grid10|bands>name|correct": [
+  1.0,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7grid10|bands>name|wrong": [
+  1.0,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7grid10|bands>name|mask-bands": [
+  0.001,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7grid10|bands+lines>name|none": [
+  1.0,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7grid10|bands+lines>name|correct": [
+  1.0,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7grid10|bands+lines>name|wrong": [
+  1.0,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7grid10|bands+lines>name|mask-bands": [
+  0.449,
+  26
+ ],
+ "ceiling|R:set-match|real\u00b7grid10|bands+lines>name|mask-lines": [
+  1.0,
+  26
+ ],
+ "ceiling|R:crosses-100|real\u00b7grid5|bands>name|none": [
+  0.368,
+  26
+ ],
+ "ceiling|R:crosses-100|real\u00b7grid5|bands>name|correct": [
+  0.368,
+  26
+ ],
+ "ceiling|R:crosses-100|real\u00b7grid5|bands>name|wrong": [
+  0.368,
+  26
+ ],
+ "ceiling|R:crosses-100|real\u00b7grid5|bands>name|mask-bands": [
+  0.001,
+  26
+ ],
+ "ceiling|R:crosses-100|real\u00b7grid5|bands+lines>name|none": [
+  0.769,
+  26
+ ],
+ "ceiling|R:crosses-100|real\u00b7grid5|bands+lines>name|correct": [
+  0.769,
+  26
+ ],
+ "ceiling|R:crosses-100|real\u00b7grid5|bands+lines>name|wrong": [
+  0.769,
+  26
+ ],
+ "ceiling|R:crosses-100|real\u00b7grid5|bands+lines>name|mask-bands": [
+  0.225,
+  26
+ ],
+ "ceiling|R:crosses-100|real\u00b7grid5|bands+lines>name|mask-lines": [
+  0.368,
+  26
+ ],
+ "ceiling|R:crosses-100|real\u00b7grid10|bands>name|none": [
+  0.433,
+  30
+ ],
+ "ceiling|R:crosses-100|real\u00b7grid10|bands>name|correct": [
+  0.433,
+  30
+ ],
+ "ceiling|R:crosses-100|real\u00b7grid10|bands>name|wrong": [
+  0.433,
+  30
+ ],
+ "ceiling|R:crosses-100|real\u00b7grid10|bands>name|mask-bands": [
+  0.001,
+  30
+ ],
+ "ceiling|R:crosses-100|real\u00b7grid10|bands+lines>name|none": [
+  0.871,
+  30
+ ],
+ "ceiling|R:crosses-100|real\u00b7grid10|bands+lines>name|correct": [
+  0.871,
+  30
+ ],
+ "ceiling|R:crosses-100|real\u00b7grid10|bands+lines>name|wrong": [
+  0.871,
+  30
+ ],
+ "ceiling|R:crosses-100|real\u00b7grid10|bands+lines>name|mask-bands": [
+  0.328,
+  30
+ ],
+ "ceiling|R:crosses-100|real\u00b7grid10|bands+lines>name|mask-lines": [
+  0.433,
+  30
+ ],
+ "ceiling|R:crosses-100|real\u00b7native|bands>name|none": [
+  0.337,
+  20
+ ],
+ "ceiling|R:crosses-100|real\u00b7native|bands>name|correct": [
+  0.337,
+  20
+ ],
+ "ceiling|R:crosses-100|real\u00b7native|bands>name|wrong": [
+  0.337,
+  20
+ ],
+ "ceiling|R:crosses-100|real\u00b7native|bands>name|mask-bands": [
+  0.001,
+  20
+ ],
+ "ceiling|R:crosses-100|real\u00b7native|bands+lines>name|none": [
+  0.805,
+  20
+ ],
+ "ceiling|R:crosses-100|real\u00b7native|bands+lines>name|correct": [
+  0.805,
+  20
+ ],
+ "ceiling|R:crosses-100|real\u00b7native|bands+lines>name|wrong": [
+  0.805,
+  20
+ ],
+ "ceiling|R:crosses-100|real\u00b7native|bands+lines>name|mask-bands": [
+  0.31,
+  20
+ ],
+ "ceiling|R:crosses-100|real\u00b7native|bands+lines>name|mask-lines": [
+  0.337,
+  20
+ ],
+ "ceiling|T|variation\u00b7t1|bands>name|none": [
+  0.564,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t1|bands>name|none": [
+  0.567,
+  448
+ ],
+ "ceiling|T|variation\u00b7t1|bands>name|correct": [
+  0.564,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t1|bands>name|correct": [
+  0.567,
+  448
+ ],
+ "ceiling|T|variation\u00b7t1|bands>name|wrong": [
+  0.564,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t1|bands>name|wrong": [
+  0.567,
+  448
+ ],
+ "ceiling|T|variation\u00b7t1|bands>name|mask-bands": [
+  0.001,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t1|bands>name|mask-bands": [
+  0.001,
+  448
+ ],
+ "ceiling|T|variation\u00b7t1|bands+lines>name|none": [
+  0.897,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t1|bands+lines>name|none": [
+  0.906,
+  448
+ ],
+ "ceiling|T|variation\u00b7t1|bands+lines>name|correct": [
+  0.897,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t1|bands+lines>name|correct": [
+  0.906,
+  448
+ ],
+ "ceiling|T|variation\u00b7t1|bands+lines>name|wrong": [
+  0.897,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t1|bands+lines>name|wrong": [
+  0.906,
+  448
+ ],
+ "ceiling|T|variation\u00b7t1|bands+lines>name|mask-bands": [
+  0.452,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t1|bands+lines>name|mask-bands": [
+  0.457,
+  448
+ ],
+ "ceiling|T|variation\u00b7t1|bands+lines>name|mask-lines": [
+  0.564,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t1|bands+lines>name|mask-lines": [
+  0.567,
+  448
+ ],
+ "ceiling|T|variation\u00b7t2|bands>name|none": [
+  0.416,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t2|bands>name|none": [
+  0.434,
+  450
+ ],
+ "ceiling|T|variation\u00b7t2|bands>name|correct": [
+  0.416,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t2|bands>name|correct": [
+  0.434,
+  450
+ ],
+ "ceiling|T|variation\u00b7t2|bands>name|wrong": [
+  0.416,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t2|bands>name|wrong": [
+  0.434,
+  450
+ ],
+ "ceiling|T|variation\u00b7t2|bands>name|mask-bands": [
+  0.001,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t2|bands>name|mask-bands": [
+  0.001,
+  450
+ ],
+ "ceiling|T|variation\u00b7t2|bands+lines>name|none": [
+  0.835,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t2|bands+lines>name|none": [
+  0.861,
+  450
+ ],
+ "ceiling|T|variation\u00b7t2|bands+lines>name|correct": [
+  0.835,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t2|bands+lines>name|correct": [
+  0.861,
+  450
+ ],
+ "ceiling|T|variation\u00b7t2|bands+lines>name|wrong": [
+  0.835,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t2|bands+lines>name|wrong": [
+  0.861,
+  450
+ ],
+ "ceiling|T|variation\u00b7t2|bands+lines>name|mask-bands": [
+  0.465,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t2|bands+lines>name|mask-bands": [
+  0.48,
+  450
+ ],
+ "ceiling|T|variation\u00b7t2|bands+lines>name|mask-lines": [
+  0.416,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t2|bands+lines>name|mask-lines": [
+  0.434,
+  450
+ ],
+ "ceiling|T|variation\u00b7t3|bands>name|none": [
+  0.354,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t3|bands>name|none": [
+  0.353,
+  456
+ ],
+ "ceiling|T|variation\u00b7t3|bands>name|correct": [
+  0.354,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t3|bands>name|correct": [
+  0.353,
+  456
+ ],
+ "ceiling|T|variation\u00b7t3|bands>name|wrong": [
+  0.354,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t3|bands>name|wrong": [
+  0.353,
+  456
+ ],
+ "ceiling|T|variation\u00b7t3|bands>name|mask-bands": [
+  0.001,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t3|bands>name|mask-bands": [
+  0.001,
+  456
+ ],
+ "ceiling|T|variation\u00b7t3|bands+lines>name|none": [
+  0.729,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t3|bands+lines>name|none": [
+  0.726,
+  456
+ ],
+ "ceiling|T|variation\u00b7t3|bands+lines>name|correct": [
+  0.729,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t3|bands+lines>name|correct": [
+  0.726,
+  456
+ ],
+ "ceiling|T|variation\u00b7t3|bands+lines>name|wrong": [
+  0.729,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t3|bands+lines>name|wrong": [
+  0.726,
+  456
+ ],
+ "ceiling|T|variation\u00b7t3|bands+lines>name|mask-bands": [
+  0.472,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t3|bands+lines>name|mask-bands": [
+  0.473,
+  456
+ ],
+ "ceiling|T|variation\u00b7t3|bands+lines>name|mask-lines": [
+  0.354,
+  480
+ ],
+ "ceiling|T:same-100|variation\u00b7t3|bands+lines>name|mask-lines": [
+  0.353,
+  456
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t1|bands>name|none": [
+  0.515,
+  32
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t1|bands>name|correct": [
+  0.515,
+  32
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t1|bands>name|wrong": [
+  0.515,
+  32
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t1|bands>name|mask-bands": [
+  0.001,
+  32
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t1|bands+lines>name|none": [
+  0.781,
+  32
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t1|bands+lines>name|correct": [
+  0.781,
+  32
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t1|bands+lines>name|wrong": [
+  0.781,
+  32
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t1|bands+lines>name|mask-bands": [
+  0.376,
+  32
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t1|bands+lines>name|mask-lines": [
+  0.515,
+  32
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t2|bands>name|none": [
+  0.146,
+  30
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t2|bands>name|correct": [
+  0.146,
+  30
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t2|bands>name|wrong": [
+  0.146,
+  30
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t2|bands>name|mask-bands": [
+  0.001,
+  30
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t2|bands+lines>name|none": [
+  0.44,
+  30
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t2|bands+lines>name|correct": [
+  0.44,
+  30
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t2|bands+lines>name|wrong": [
+  0.44,
+  30
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t2|bands+lines>name|mask-bands": [
+  0.241,
+  30
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t2|bands+lines>name|mask-lines": [
+  0.146,
+  30
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t3|bands>name|none": [
+  0.385,
+  24
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t3|bands>name|correct": [
+  0.385,
+  24
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t3|bands>name|wrong": [
+  0.385,
+  24
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t3|bands>name|mask-bands": [
+  0.001,
+  24
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t3|bands+lines>name|none": [
+  0.792,
+  24
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t3|bands+lines>name|correct": [
+  0.792,
+  24
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t3|bands+lines>name|wrong": [
+  0.792,
+  24
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t3|bands+lines>name|mask-bands": [
+  0.466,
+  24
+ ],
+ "ceiling|T:crosses-100|variation\u00b7t3|bands+lines>name|mask-lines": [
+  0.385,
+  24
+ ]
+}

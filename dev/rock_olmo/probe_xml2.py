@@ -264,6 +264,7 @@ def report(paths: list[str]) -> str:
 
 
 def main() -> int:
+    global UNSEEN  # the --unseen default reads it, so the declaration comes first
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model")
     ap.add_argument("--label")
@@ -281,7 +282,6 @@ def main() -> int:
         return 0
     if not (a.model and a.label and a.out):
         ap.error("--model, --label and --out (or --report)")
-    global UNSEEN
     UNSEEN = os.path.expanduser(a.unseen)
     return run(a)
 
