@@ -54,6 +54,20 @@ def test_name_to_bands_needs_every_band_for_a_hit(gen, want):
     assert D.judge("name>bands", gen, CALCITE)[1] == want
 
 
+def test_shares_are_the_softmax_over_the_twins_largest_first():
+    s = D.shares({"Calcite": -2.0, "Aragonite": -2.0 + 0.0, "Vaterite": -6.0})
+    assert list(s) == ["Calcite", "Aragonite", "Vaterite"] or list(s) == ["Aragonite", "Calcite", "Vaterite"]
+    assert abs(sum(s.values()) - 1.0) < 0.002 and s["Vaterite"] < 0.02
+    assert D.shares({"Pyrite": -1.0, "Marcasite": -1.0 - 200.0}) == {"Pyrite": 1.0, "Marcasite": 0.0}, "no overflow on wide gaps"
+    assert D.shares({}) == {}
+
+
+def test_candidates_are_the_species_and_its_polymorphs():
+    c = D.candidates("Calcite")
+    assert c[0] == "Calcite" and "Aragonite" in c and "Calcite" not in c[1:]
+    assert D.candidates("Diopside") == ["Diopside"]
+
+
 def test_probe_gold_takes_the_formula_the_probe_file_carries():
     """§23d's artifact: the v6 record file spells Fe3+2O3, the respelled probe files Fe2O3; the model's exact v7
     answer must HIT, and a probe without a formula of its own keeps the record's (bands, lines, name)."""

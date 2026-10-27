@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 
 import probe_chains as pc  # noqa: E402
 from build_probes import judge  # noqa: E402
-from demo_scoring import probe_gold  # noqa: E402  (the formula the probe file carries; the record file's predates §23d)
+from demo_scoring import DEMO_RECORDS, probe_gold, use_records  # noqa: E402  (the formula the probe file carries)
 
 
 def main() -> int:
@@ -37,7 +37,9 @@ def main() -> int:
     ap.add_argument("--responses", help="a precompute.py responses or *.validation.jsonl whose rows for --model are the bf16 "
                     "reference (re-judged here by the same rules), for probe files without stored references (since 2026-10-27)")
     ap.add_argument("--record", action="store_true")
+    ap.add_argument("--records", default=DEMO_RECORDS, help="the record file behind the probes (default demo_scoring.DEMO_RECORDS)")
     args = ap.parse_args()
+    use_records(args.records)
     doc = json.load(open(args.probes))
     run = json.load(open(os.path.expanduser(args.run)))
     gens = {r["id"]: r["gen"] for r in run["rows"]}

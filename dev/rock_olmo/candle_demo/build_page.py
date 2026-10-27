@@ -9,8 +9,8 @@ Inlines into page/template.html:
     without them the page uses the system font stacks),
   - the precomputed responses (responses.jsonl, see precompute.py) in
     <script type="application/x-ndjson" id="responses">,
-  - the cue-comparison species (cue_probes.json: name, bands, lines; the page rebuilds the
-    prompts) when the file exists. A cue set's response rows are inlined as one compact
+  - the cue-comparison species (cue_probes.json: name, bands, the LIBS peaks and their
+    temperature; the page rebuilds the prompts) when the file exists. A cue set's response rows are inlined as one compact
     {"type":"cue_rows"} line per model, without the raw text (the page shows the answer),
   - the training story (training_story.json, build_training_story.py) for the "How it was
     trained" tab, when the file exists; without it the tab is hidden.
@@ -52,7 +52,7 @@ WANT_FONTS = {"IBM Plex Sans": (400, 500, 600), "IBM Plex Mono": (400, 500)}
 
 #: what the page reads from probes.json; ids, references, recordings and gold strings stay out
 PROBE_FIELDS = ("id", "species", "pair", "target", "record", "prompt", "max_new", "stop")
-SPECIES_FIELDS = ("name", "formula", "bands", "lines")
+SPECIES_FIELDS = ("name", "formula", "bands", "lines", "peaks", "temperature_k")  # peaks: the measured LIBS block (2026-10-27)
 CUE_PAIRS = ("bands>name", "bands+lines>name")
 #: the only requests the page may make, and only when served over http(s)
 ALLOWED_FETCH = re.compile(r"""^\s*(["'`])(api/[A-Za-z0-9_/-]+|responses\.jsonl)\1""")
@@ -141,21 +141,21 @@ def script_safe(text: str) -> str:
 
 
 def page_probes(path: Path, cue_path: Path) -> dict:
-    """The canned probes, plus the cue species as compact [name, bands, lines] rows."""
+    """The canned probes, plus the cue species as compact [name, bands, peaks, temperature_k] rows."""
     doc = json.loads(path.read_text(encoding="utf-8"))
     out = {
-        "species": [{k: s[k] for k in SPECIES_FIELDS} for s in doc["species"]],
+        "species": [{k: s[k] for k in SPECIES_FIELDS if k in s} for s in doc["species"]],
         "probes": [{k: p[k] for k in PROBE_FIELDS} for p in doc["probes"]],
     }
     if cue_path.exists():
         cues = json.loads(cue_path.read_text(encoding="utf-8"))
-        out["cues"] = [[s["name"], s["bands"], s["lines"]] for s in cues["species"]]
+        out["cues"] = [[s["name"], s["bands"], s["peaks"], s["temperature_k"]] for s in cues["species"]]
     return out
 
 
 def cue_ids(probes: dict) -> dict[str, tuple[str, str]]:
     """{cue probe id: (species, pair)}, the ids precompute.py writes."""
-    return {f"cues:{name}:{pair}": (name, pair) for name, _, _ in probes.get("cues", []) for pair in CUE_PAIRS}
+    return {f"cues:{name}:{pair}": (name, pair) for name, *_ in probes.get("cues", []) for pair in CUE_PAIRS}
 
 
 def page_responses(path: Path, probes: dict) -> tuple[str, str]:
@@ -211,7 +211,7 @@ def page_responses(path: Path, probes: dict) -> tuple[str, str]:
         if model not in keys:
             warn(f"cue responses for {model!r}, which meta.models does not list (the page ignores them)")
         packed = []
-        for name, _, _ in probes["cues"]:
+        for name, *_ in probes["cues"]:
             got = by_species.get(name, {})
             if set(got) != set(CUE_PAIRS):
                 continue

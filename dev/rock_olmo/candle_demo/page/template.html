@@ -107,6 +107,9 @@ details .record { white-space: pre-wrap; word-break: break-all; }
 .answer.pending { color: var(--muted); font-family: var(--sans); font-style: italic; }
 .answer .raw { color: var(--muted); }
 .answer.clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.answer-odds { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.odds { display: flex; flex-wrap: wrap; gap: 2px 10px; font: 12px/1.4 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.odds .gold { color: var(--ink); font-weight: 500; }
 .chip { font-size: 12px; font-weight: 600; letter-spacing: 0.05em; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
 .chip.HIT { color: var(--hit); background: var(--hit-soft); }
 .chip.NEAR { color: var(--near); background: var(--near-soft); }
@@ -260,13 +263,13 @@ const L = window.ProbeLib;
 const TABS = [
   { group: "Spectrum → mineral" },
   { id: "bands>name", label: "Raman bands → name", lede: "The four strongest Raman bands of a reference spectrum, strongest first, written digit by digit. The model names the mineral." },
-  { id: "bands+lines>name", label: "Bands + LIBS lines → name", lede: "The same four Raman bands plus the four strongest LIBS emission lines." },
-  { id: "formula>name", label: "Formula → name", lede: "Only the chemical formula. Polymorphs share a formula, so this cue alone cannot always decide: naming the polymorph twin counts as near." },
+  { id: "bands+lines>name", label: "Bands + LIBS lines → name", lede: "The same four Raman bands plus the LIBS emission lines of every element present, unlabeled, in wavelength order with their relative intensities, as the LIBS layer predicts them at 10,000 K: the form the model trained on." },
+  { id: "formula>name", label: "Formula → name", lede: "Only the chemical formula. Polymorphs share a formula, so this cue alone cannot always decide: naming the polymorph twin counts as near, and the odds under the answer show how the model weighs the twins." },
   { group: "Mineral → spectrum" },
   { id: "name>formula", label: "Name → formula", lede: "The mineral name. The model writes its formula. A hit is the formula in the blank; the formula stated elsewhere, in parentheses or spelled out (titanium dioxide) counts as near." },
   { id: "name>bands", label: "Name → Raman bands", lede: "Name, formula and crystal system. The model writes the four strongest Raman bands, strongest first. A hit is all four within ±10 cm⁻¹; some of them counts as near." },
   { group: "Stories" },
-  { id: "polymorphs", label: "Polymorphs", lede: "Calcite and aragonite are both CaCO₃; anatase and rutile are both TiO₂. The formula cannot tell them apart. The spectrum can." },
+  { id: "polymorphs", label: "Polymorphs", lede: "Calcite and aragonite are both CaCO₃; anatase and rutile are both TiO₂. The formula cannot tell them apart, and the odds under each answer show how the model weighs the twins. The spectrum can." },
   { id: "try", label: "Try your own", lede: "Type four band positions or a mineral name. The prompt is built in the same format as the probes." },
   { group: "Training", needs: "story" },
   { id: "training", label: "How it was trained", needs: "story", lede: "The training stages that took OLMo 2 1B from base model to spectroscopy reader: a fill-in-the-middle primer, a pile of domain text, records with one blank, and samples with several phases. Here are the papers behind the corpus, what each stage read, and real training examples." },
@@ -484,10 +487,10 @@ async function init() {
   }
   if (tab === "training" && !story) tab = "bands>name";
   for (const s of doc.species) gold[s.name] = s;
-  cueSpecies = (doc.cues || []).map(([name, bands, lines]) => {
-    const g = { name, bands, lines };
+  cueSpecies = (doc.cues || []).map(([name, bands, peaks, temperature_k]) => {
+    const g = { name, bands, peaks, temperature_k };
     const probe = (pair, prompt) => ({ id: `cues:${name}:${pair}`, species: name, pair, target: "name", prompt, max_new: 24, stop: ['"', "\n"], gold: g });
-    return { ...g, b: probe(CUE_PAIRS[0], L.bandsToName(bands)), l: probe(CUE_PAIRS[1], L.bandsLinesToName(bands, lines)) };
+    return { ...g, b: probe(CUE_PAIRS[0], L.bandsToName(bands)), l: probe(CUE_PAIRS[1], L.bandsLinesToName(bands, peaks, temperature_k)) };
   });
   let best = null;
   const inlined = $("#responses").textContent;
@@ -612,7 +615,10 @@ function displayRecord(text) {
     .replace(/<\/(top|next)><\/raman>/g, "</$1>\n</raman>")
     .replace(/<libs><line>/g, "<libs>\n  <line>")
     .replace(/<\/line><line>/g, "</line>\n  <line>")
-    .replace(/<\/line><\/libs>/g, "</line>\n</libs>");
+    .replace(/<\/line><\/libs>/g, "</line>\n</libs>")
+    .replace(/(<libs[^>]*>)(?=<peak)/g, "$1\n  ")
+    .replace(/<\/peak><peak/g, "</peak>\n  <peak")
+    .replace(/<\/peak><\/libs>/g, "</peak>\n</libs>");
 }
 
 function cueNode(p) {
@@ -620,7 +626,13 @@ function cueNode(p) {
   if (!g || !p.pair.startsWith("bands")) return null;
   // a no-break space keeps the last value and its unit on one line
   const el = h("div", { class: "cue" }, "Bands  " + g.bands.join(" · "), h("span", { class: "unit" }, "\u00a0cm⁻¹"));
-  if (p.pair.includes("lines")) el.append(h("br"), "Lines  " + g.lines.map((x) => x.toFixed(2)).join(" · "), h("span", { class: "unit" }, "\u00a0nm"));
+  if (p.pair.includes("lines") && Array.isArray(g.peaks) && g.peaks.length) {
+    // the measured block: every element's lines, unlabeled; the summary says how many and where they sit
+    el.append(h("br"), `Lines  ${g.peaks.length} peaks, ${g.peaks[0][0]}\u2013${g.peaks[g.peaks.length - 1][0]}`,
+      h("span", { class: "unit" }, `\u00a0nm at ${g.temperature_k} K`));
+  } else if (p.pair.includes("lines") && Array.isArray(g.lines)) {
+    el.append(h("br"), "Lines  " + g.lines.map((x) => Number(x).toFixed(2)).join(" \u00b7 "), h("span", { class: "unit" }, "\u00a0nm"));
+  }
   return el;
 }
 
@@ -663,9 +675,17 @@ function rowsNode(p, only) {
     const meta = r && !r.pending ? (r.ms ? `${(r.ms / 1000).toFixed(1)} s` : r.source) : "";
     return h("div", { class: "row" },
       h("span", { class: "who" + (key === featured ? " featured" : "") }, label),
-      answerNode(p, r, key),
+      r && r.candidates ? h("div", { class: "answer-odds" }, answerNode(p, r, key), oddsNode(p, r)) : answerNode(p, r, key),
       r && !r.pending && r.status ? h("span", { class: "chip " + r.status, title: meta }, r.status) : h("span", { class: "meta" }, ""));
   }));
+}
+
+// The model's own odds among a formula's polymorphs: precomputed whole-name probabilities, normalised over the twins.
+// A live run replaces the response and drops them (the candle server decodes greedily).
+function oddsNode(p, r) {
+  const items = Object.entries(r.candidates).sort((a, b) => b[1] - a[1]);
+  return h("div", { class: "odds", title: "the model's probability of each twin's name as the fill, normalised over the twins (precomputed)" },
+    ...items.map(([name, v]) => h("span", { class: "odd" + (name === p.species ? " gold" : "") }, `${name} ${Math.round(v * 100)} %`)));
 }
 
 function keyText(p) {
@@ -724,7 +744,7 @@ function render() {
 function cueLede() {
   const label = models.find((m) => m.key === cue.key)?.label || cue.key;
   return `One model, two cues. ${label} names every trained species twice: once from its four strongest Raman bands alone, ` +
-    "and once from the same bands plus its four strongest LIBS emission lines. The cards show where adding the lines changes the answer.";
+    "and once from the same bands plus its LIBS emission lines (every element's lines at 10,000 K, unlabeled). The cards show where adding the lines changes the answer.";
 }
 
 function renderCues(view) {

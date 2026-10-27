@@ -16,6 +16,11 @@ lines_hit, rescued = bands miss but bands+lines HIT, hurt = the reverse, both_mi
 NEAR counts as not-HIT). --cue-only runs just the cue set and merges it into an existing --out,
 leaving every other line as it was.
 
+A canned formula -> name or bands -> name response for a species with polymorphs also carries
+"candidates": the model's odds among the twins (log P(name + EOS | prompt) per polymorph, as
+probe_notation scores whole names, normalised over them; demo_scoring.shares). The page shows
+them under the answer: a formula alone cannot choose between calcite and aragonite.
+
 Writes
   responses.jsonl             a meta line, then one response per canned probe × model, then the
                               cue rows (build_page.py inlines it; the page can also load it directly)
@@ -56,7 +61,12 @@ from transformers import AutoModelForCausalLM, AutoTokenizer  # noqa: E402
 
 import probe_chains as pc  # noqa: E402
 import registry  # noqa: E402
-from demo_scoring import judge, polymorphs, probe_gold  # noqa: E402  (the demo's accounting; build_probes keeps the research rules)
+from demo_scoring import DEMO_RECORDS, candidates, judge, polymorphs, probe_gold, shares, use_records  # noqa: E402  (the demo's accounting)
+from probe_notation import whole_name_logprobs  # noqa: E402
+
+#: canned pairs whose answers get the model's odds among the polymorphs (operator, 2026-10-27: a formula alone cannot
+#: choose between calcite and aragonite, so the page shows how the model weighs the twins, and how the spectrum settles it)
+ODDS_PAIRS = ("formula>name", "bands>name")
 
 
 def polymorph_map(probes_file: str) -> dict:
@@ -318,7 +328,10 @@ def main() -> int:
     ap.add_argument("--limit", type=int, default=0, help="debug: only the first N probes of each set")
     ap.add_argument("--rescore", action="store_true", help="re-judge the stored generations in --out (and its "
                     ".validation.jsonl) with the current scorer; no model runs")
+    ap.add_argument("--records", default=DEMO_RECORDS, help="the record file behind the probe files (bands, lines, the polymorph "
+                    "table; default demo_scoring.DEMO_RECORDS)")
     args = ap.parse_args()
+    use_records(args.records)
 
     dtype_name = args.dtype if args.dtype != "auto" else ("bf16" if args.device.startswith("cuda") else "fp32")
     out = args.out or os.path.join(HERE, "responses.debug.jsonl" if args.limit else "responses.jsonl")
@@ -355,6 +368,9 @@ def main() -> int:
     canned_by_id = {p["id"]: p for p in canned}
     val_by_id = {p["id"]: p for p in val}
     n_species = len({p["species"] for p in val})
+    with open(pc.RECORDS, encoding="utf-8") as fh:  # every record species: a non-twin answer joins the odds only if it is one
+        records = json.load(fh)
+    known_species = {r["species"] for g in ("trained", "untouched") for r in records.get(g, [])}
 
     t_all = time.time()
     canned_rows, val_rows, cue_rows, metas, cue_meta = [], [], [], [], None
@@ -375,6 +391,18 @@ def main() -> int:
                        "answer": ans, "status": status}
                 sink.append(row)
                 mine[name].append(row)
+        odds = [(r, canned_by_id[r["probe"]]) for r in mine["canned"]
+                if canned_by_id[r["probe"]]["pair"] in ODDS_PAIRS and polymorphs(canned_by_id[r["probe"]]["species"])]
+        if odds:  # log P(name + EOS | prompt) per polymorph, as probe_notation scores whole names; normalised over the twins
+            # (plus the model's own answer when it named another record species, so the odds say how far the twins trail it)
+            jobs = [(r, p, name) for r, p in odds
+                    for name in candidates(p["species"]) + ([r["answer"]] if r["answer"] in known_species and r["answer"] not in candidates(p["species"]) else [])]
+            lps = whole_name_logprobs(model, tok, [p["prompt"] for _, p, _ in jobs], [n for _, _, n in jobs], args.device)
+            per = collections.defaultdict(dict)
+            for (r, _, name), (lp, _) in zip(jobs, lps):
+                per[r["probe"]][name] = lp
+            for r, _ in odds:
+                r["candidates"] = shares(per[r["probe"]])
         if key == args.cue_model:
             cue_rows = run_cues(model, tok, key, cue, args.device, args.batch)
             cue_meta = cue_block(key, cue_rows, cue, args.cue_probes, dtype_name, args.device, args.batch)

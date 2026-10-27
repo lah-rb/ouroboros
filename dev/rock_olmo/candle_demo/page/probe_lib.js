@@ -13,9 +13,12 @@
   function bandsToName(bands) {
     return psm('<mineral species="', `">\n${ramanBlock(bands)}\n</mineral>`);
   }
-  // bands + the four LIBS lines (nm, two decimals, digit-spaced) -> name
-  function bandsLinesToName(bands, lines) {
-    const libs = "<libs>" + lines.map((x) => `<line>${digits(x.toFixed(2))}</line>`).join("") + "</libs>";
+  // bands + the LIBS lines in §23f's measured form -> name: every element's lines at `temperatureK`, unlabeled, in
+  // wavelength order, each with its within-element intensity. `peaks` is [[nm, rel], ...] as the probe file stores it:
+  // strings already in corpus_xml.libs_peaks_block's spelling (two decimals; rel whole from 1, one decimal below), so
+  // the block is rebuilt byte for byte; the digits are spaced like the bands.
+  function bandsLinesToName(bands, peaks, temperatureK) {
+    const libs = `<libs temperature_k="${temperatureK}">` + peaks.map(([nm, rel]) => `<peak rel="${rel}">${digits(nm)}</peak>`).join("") + "</libs>";
     return psm('<mineral species="', `">\n${ramanBlock(bands)}\n${libs}\n</mineral>`);
   }
   // name -> formula (granular pair, plain text)

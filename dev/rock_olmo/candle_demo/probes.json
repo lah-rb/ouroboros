@@ -1,6 +1,8 @@
 {
  "meta": {
-  "built_at": "2026-09-29T09:08:04",
+  "built_at": "2026-10-27T08:14:59",
+  "records": "/home/lah-rb/corpora/rock-olmo-training/v7/stage2f/docs/xml_records.json",
+  "libs_form": "measured: every element's lines at LIBS_T, unlabeled, wavelength order (§23f)",
   "models": {
    "base": {
     "label": "OLMo 2 1B base",
@@ -35,7 +37,58 @@
     777.19,
     777.42
    ],
-   "laser_nm": "785"
+   "laser_nm": "785",
+   "peaks": [
+    [
+     "193.09",
+     "100"
+    ],
+    [
+     "247.86",
+     "6"
+    ],
+    [
+     "422.67",
+     "100"
+    ],
+    [
+     "430.25",
+     "12"
+    ],
+    [
+     "445.48",
+     "12"
+    ],
+    [
+     "643.91",
+     "8"
+    ],
+    [
+     "777.19",
+     "100"
+    ],
+    [
+     "777.42",
+     "71"
+    ],
+    [
+     "777.54",
+     "43"
+    ],
+    [
+     "844.64",
+     "43"
+    ],
+    [
+     "909.48",
+     "0.6"
+    ],
+    [
+     "940.57",
+     "0.6"
+    ]
+   ],
+   "temperature_k": 10000
   },
   {
    "name": "Aragonite",
@@ -53,7 +106,58 @@
     777.19,
     777.42
    ],
-   "laser_nm": "532"
+   "laser_nm": "532",
+   "peaks": [
+    [
+     "193.09",
+     "100"
+    ],
+    [
+     "247.86",
+     "6"
+    ],
+    [
+     "422.67",
+     "100"
+    ],
+    [
+     "430.25",
+     "12"
+    ],
+    [
+     "445.48",
+     "12"
+    ],
+    [
+     "643.91",
+     "8"
+    ],
+    [
+     "777.19",
+     "100"
+    ],
+    [
+     "777.42",
+     "71"
+    ],
+    [
+     "777.54",
+     "43"
+    ],
+    [
+     "844.64",
+     "43"
+    ],
+    [
+     "909.48",
+     "0.6"
+    ],
+    [
+     "940.57",
+     "0.6"
+    ]
+   ],
+   "temperature_k": 10000
   },
   {
    "name": "Anatase",
@@ -71,7 +175,42 @@
     364.27,
     498.17
    ],
-   "laser_nm": "532"
+   "laser_nm": "532",
+   "peaks": [
+    [
+     "319.99",
+     "71"
+    ],
+    [
+     "364.27",
+     "86"
+    ],
+    [
+     "365.35",
+     "100"
+    ],
+    [
+     "498.17",
+     "74"
+    ],
+    [
+     "777.19",
+     "100"
+    ],
+    [
+     "777.42",
+     "71"
+    ],
+    [
+     "777.54",
+     "43"
+    ],
+    [
+     "844.64",
+     "43"
+    ]
+   ],
+   "temperature_k": 10000
   },
   {
    "name": "Rutile",
@@ -89,7 +228,42 @@
     364.27,
     498.17
    ],
-   "laser_nm": "514"
+   "laser_nm": "514",
+   "peaks": [
+    [
+     "319.99",
+     "71"
+    ],
+    [
+     "364.27",
+     "86"
+    ],
+    [
+     "365.35",
+     "100"
+    ],
+    [
+     "498.17",
+     "74"
+    ],
+    [
+     "777.19",
+     "100"
+    ],
+    [
+     "777.42",
+     "71"
+    ],
+    [
+     "777.54",
+     "43"
+    ],
+    [
+     "844.64",
+     "43"
+    ]
+   ],
+   "temperature_k": 10000
   },
   {
    "name": "Quartz",
@@ -107,7 +281,42 @@
     777.42,
     288.16
    ],
-   "laser_nm": "532"
+   "laser_nm": "532",
+   "peaks": [
+    [
+     "212.41",
+     "43"
+    ],
+    [
+     "251.61",
+     "100"
+    ],
+    [
+     "252.85",
+     "33"
+    ],
+    [
+     "288.16",
+     "58"
+    ],
+    [
+     "777.19",
+     "100"
+    ],
+    [
+     "777.42",
+     "71"
+    ],
+    [
+     "777.54",
+     "43"
+    ],
+    [
+     "844.64",
+     "43"
+    ]
+   ],
+   "temperature_k": 10000
   },
   {
    "name": "Gypsum",
@@ -121,11 +330,78 @@
    ],
    "lines": [
     422.67,
-    656.29,
+    656.28,
     777.19,
     921.29
    ],
-   "laser_nm": "532"
+   "laser_nm": "532",
+   "peaks": [
+    [
+     "422.67",
+     "100"
+    ],
+    [
+     "430.25",
+     "12"
+    ],
+    [
+     "445.48",
+     "12"
+    ],
+    [
+     "486.13",
+     "21"
+    ],
+    [
+     "643.91",
+     "8"
+    ],
+    [
+     "656.27",
+     "27"
+    ],
+    [
+     "656.28",
+     "100"
+    ],
+    [
+     "656.29",
+     "49"
+    ],
+    [
+     "777.19",
+     "100"
+    ],
+    [
+     "777.42",
+     "71"
+    ],
+    [
+     "777.54",
+     "43"
+    ],
+    [
+     "844.64",
+     "43"
+    ],
+    [
+     "921.29",
+     "100"
+    ],
+    [
+     "922.81",
+     "66"
+    ],
+    [
+     "923.75",
+     "33"
+    ],
+    [
+     "941.34",
+     "12"
+    ]
+   ],
+   "temperature_k": 10000
   },
   {
    "name": "Hematite",
@@ -143,7 +419,42 @@
     777.42,
     248.81
    ],
-   "laser_nm": "532"
+   "laser_nm": "532",
+   "peaks": [
+    [
+     "248.33",
+     "100"
+    ],
+    [
+     "248.81",
+     "68"
+    ],
+    [
+     "249.06",
+     "42"
+    ],
+    [
+     "252.28",
+     "39"
+    ],
+    [
+     "777.19",
+     "100"
+    ],
+    [
+     "777.42",
+     "71"
+    ],
+    [
+     "777.54",
+     "43"
+    ],
+    [
+     "844.64",
+     "43"
+    ]
+   ],
+   "temperature_k": 10000
   },
   {
    "name": "Baryte",
@@ -161,7 +472,58 @@
     921.29,
     777.42
    ],
-   "laser_nm": "780"
+   "laser_nm": "780",
+   "peaks": [
+    [
+     "553.55",
+     "100"
+    ],
+    [
+     "611.08",
+     "41"
+    ],
+    [
+     "649.88",
+     "33"
+    ],
+    [
+     "705.99",
+     "44"
+    ],
+    [
+     "777.19",
+     "100"
+    ],
+    [
+     "777.42",
+     "71"
+    ],
+    [
+     "777.54",
+     "43"
+    ],
+    [
+     "844.64",
+     "43"
+    ],
+    [
+     "921.29",
+     "100"
+    ],
+    [
+     "922.81",
+     "66"
+    ],
+    [
+     "923.75",
+     "33"
+    ],
+    [
+     "941.34",
+     "12"
+    ]
+   ],
+   "temperature_k": 10000
   },
   {
    "name": "Pyrite",
@@ -176,10 +538,45 @@
    "lines": [
     248.33,
     921.29,
-    922.81,
-    248.81
+    248.81,
+    922.81
    ],
-   "laser_nm": "780"
+   "laser_nm": "780",
+   "peaks": [
+    [
+     "248.33",
+     "100"
+    ],
+    [
+     "248.81",
+     "68"
+    ],
+    [
+     "249.06",
+     "42"
+    ],
+    [
+     "252.28",
+     "39"
+    ],
+    [
+     "921.29",
+     "100"
+    ],
+    [
+     "922.81",
+     "66"
+    ],
+    [
+     "923.75",
+     "33"
+    ],
+    [
+     "941.34",
+     "12"
+    ]
+   ],
+   "temperature_k": 10000
   },
   {
    "name": "Diopside",
@@ -197,7 +594,74 @@
     777.19,
     251.61
    ],
-   "laser_nm": "514"
+   "laser_nm": "514",
+   "peaks": [
+    [
+     "212.41",
+     "43"
+    ],
+    [
+     "251.61",
+     "100"
+    ],
+    [
+     "252.85",
+     "33"
+    ],
+    [
+     "277.98",
+     "5"
+    ],
+    [
+     "285.21",
+     "100"
+    ],
+    [
+     "288.16",
+     "58"
+    ],
+    [
+     "383.23",
+     "5"
+    ],
+    [
+     "383.83",
+     "9"
+    ],
+    [
+     "422.67",
+     "100"
+    ],
+    [
+     "430.25",
+     "12"
+    ],
+    [
+     "445.48",
+     "12"
+    ],
+    [
+     "643.91",
+     "8"
+    ],
+    [
+     "777.19",
+     "100"
+    ],
+    [
+     "777.42",
+     "71"
+    ],
+    [
+     "777.54",
+     "43"
+    ],
+    [
+     "844.64",
+     "43"
+    ]
+   ],
+   "temperature_k": 10000
   }
  ],
  "probes": [
@@ -286,23 +750,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Calcite",
-   "recorded": {
-    "v3l": {
-     "text": "Calcite",
-     "answer": "Calcite",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the top of the image, the next layer is the next layer, and so on. The next layer is the layer",
-     "answer": "the top of the image, the next layer is the next layer, and so on. The next layer is the layer",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Calcite"
   },
   {
    "id": "Calcite:bands+lines>name",
@@ -311,8 +759,8 @@
    "direction": "backward",
    "label": "Raman bands + LIBS lines → name",
    "target": "name",
-   "record": "<mineral species=\"▢\">\n<raman resolution_cm1=\"1\"><top>1 0 8 6</top><next>2 8 2</next><next>1 5 5</next><next>1 1 9 1</next></raman>\n<libs><line>1 9 3 . 0 9</line><line>4 2 2 . 6 7</line><line>7 7 7 . 1 9</line><line>7 7 7 . 4 2</line></libs>\n</mineral>",
-   "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"1\"><top>1 0 8 6</top><next>2 8 2</next><next>1 5 5</next><next>1 1 9 1</next></raman>\n<libs><line>1 9 3 . 0 9</line><line>4 2 2 . 6 7</line><line>7 7 7 . 1 9</line><line>7 7 7 . 4 2</line></libs>\n</mineral><|fim_middle|>",
+   "record": "<mineral species=\"▢\">\n<raman resolution_cm1=\"1\"><top>1 0 8 6</top><next>2 8 2</next><next>1 5 5</next><next>1 1 9 1</next></raman>\n<libs temperature_k=\"10000\"><peak rel=\"100\">1 9 3 . 0 9</peak><peak rel=\"6\">2 4 7 . 8 6</peak><peak rel=\"100\">4 2 2 . 6 7</peak><peak rel=\"12\">4 3 0 . 2 5</peak><peak rel=\"12\">4 4 5 . 4 8</peak><peak rel=\"8\">6 4 3 . 9 1</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak><peak rel=\"0.6\">9 0 9 . 4 8</peak><peak rel=\"0.6\">9 4 0 . 5 7</peak></libs>\n</mineral>",
+   "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"1\"><top>1 0 8 6</top><next>2 8 2</next><next>1 5 5</next><next>1 1 9 1</next></raman>\n<libs temperature_k=\"10000\"><peak rel=\"100\">1 9 3 . 0 9</peak><peak rel=\"6\">2 4 7 . 8 6</peak><peak rel=\"100\">4 2 2 . 6 7</peak><peak rel=\"12\">4 3 0 . 2 5</peak><peak rel=\"12\">4 4 5 . 4 8</peak><peak rel=\"8\">6 4 3 . 9 1</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak><peak rel=\"0.6\">9 0 9 . 4 8</peak><peak rel=\"0.6\">9 4 0 . 5 7</peak></libs>\n</mineral><|fim_middle|>",
    "ids": [
     100258,
     27,
@@ -380,9 +828,17 @@
     397,
     27,
     36819,
-    1822,
-    1074,
-    29,
+    9499,
+    4803,
+    429,
+    1041,
+    410,
+    3164,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
     16,
     220,
     24,
@@ -394,10 +850,31 @@
     220,
     24,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
+    23635,
+    1375,
+    429,
+    21,
+    760,
+    17,
+    220,
+    19,
+    220,
+    22,
+    662,
+    220,
+    23,
+    220,
+    21,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
     19,
     220,
     17,
@@ -409,10 +886,67 @@
     220,
     22,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
+    23635,
+    1375,
+    429,
+    717,
+    760,
+    19,
+    220,
+    18,
+    220,
+    15,
+    662,
+    220,
+    17,
+    220,
+    20,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    717,
+    760,
+    19,
+    220,
+    19,
+    220,
+    20,
+    662,
+    220,
+    19,
+    220,
+    23,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    23,
+    760,
+    21,
+    220,
+    19,
+    220,
+    18,
+    662,
+    220,
+    24,
+    220,
+    16,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
     22,
     220,
     22,
@@ -424,10 +958,13 @@
     220,
     24,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
+    23635,
+    1375,
+    429,
+    6028,
+    760,
     22,
     220,
     22,
@@ -439,7 +976,83 @@
     220,
     17,
     524,
-    1074,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    3391,
+    760,
+    22,
+    220,
+    22,
+    220,
+    22,
+    662,
+    220,
+    20,
+    220,
+    19,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    3391,
+    760,
+    23,
+    220,
+    19,
+    220,
+    19,
+    662,
+    220,
+    21,
+    220,
+    19,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    15,
+    13,
+    21,
+    760,
+    24,
+    220,
+    15,
+    220,
+    24,
+    662,
+    220,
+    19,
+    220,
+    23,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    15,
+    13,
+    21,
+    760,
+    24,
+    220,
+    19,
+    220,
+    15,
+    662,
+    220,
+    20,
+    220,
+    22,
+    524,
+    23635,
     1500,
     36819,
     397,
@@ -454,23 +1067,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Calcite",
-   "recorded": {
-    "v3l": {
-     "text": "Calcite",
-     "answer": "Calcite",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the top of the column, the next column, and the next row. The next column is the one that contains the",
-     "answer": "the top of the column, the next column, and the next row. The next column is the one that contains the",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Calcite"
   },
   {
    "id": "Calcite:formula>name",
@@ -507,23 +1104,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Calcite",
-   "recorded": {
-    "v3l": {
-     "text": "Aragonite",
-     "answer": "Aragonite",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": "=\"0.0\" formula=\"CaCO3\">\n</mineral>\n</mineral>\n</mineral>\n</",
-     "answer": "=",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Calcite"
   },
   {
    "id": "Calcite:name>formula",
@@ -554,28 +1135,12 @@
     29,
     100259
    ],
-   "max_new": 24,
+   "max_new": 64,
    "stop": [
     "\"",
     "\n"
    ],
-   "gold": "CaCO3",
-   "recorded": {
-    "v3l": {
-     "text": "CaCO3",
-     "answer": "CaCO3",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": "\n<mineral species=\"Calcite\" formula=\"Calcite\">\n</mineral> and\n<mineral species",
-     "answer": "<mineral species=",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "CaCO3"
   },
   {
    "id": "Calcite:name>bands",
@@ -632,23 +1197,7 @@
     "</raman>",
     "\n"
    ],
-   "gold": "<top>1086</top><next>282</next><next>155</next><next>1191</next>",
-   "recorded": {
-    "v3l": {
-     "text": "<top>1086</top><next>282</next><next>155</next><next>1191</next>",
-     "answer": "<top>1086</top><next>282</next><next>155</next><next>1191</next>",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": "</mineral>\n<mineral formula=\"CaCO3\" species=\"Calcite\" system=\"trigonal\">\n<raman laser_nm=\"785\"> 0</raman>\n</mineral>\n<mineral formula=\"Ca",
-     "answer": "</mineral>",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "<top>1086</top><next>282</next><next>155</next><next>1191</next>"
   },
   {
    "id": "Aragonite:bands>name",
@@ -733,23 +1282,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Aragonite",
-   "recorded": {
-    "v3l": {
-     "text": "Aragonite",
-     "answer": "Aragonite",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the top of the image, the next layer is the next layer, and so on. The next layer is the layer",
-     "answer": "the top of the image, the next layer is the next layer, and so on. The next layer is the layer",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Aragonite"
   },
   {
    "id": "Aragonite:bands+lines>name",
@@ -758,8 +1291,8 @@
    "direction": "backward",
    "label": "Raman bands + LIBS lines → name",
    "target": "name",
-   "record": "<mineral species=\"▢\">\n<raman resolution_cm1=\"1\"><top>1 0 8 5</top><next>1 5 2</next><next>2 0 5</next><next>7 0 2</next></raman>\n<libs><line>1 9 3 . 0 9</line><line>4 2 2 . 6 7</line><line>7 7 7 . 1 9</line><line>7 7 7 . 4 2</line></libs>\n</mineral>",
-   "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"1\"><top>1 0 8 5</top><next>1 5 2</next><next>2 0 5</next><next>7 0 2</next></raman>\n<libs><line>1 9 3 . 0 9</line><line>4 2 2 . 6 7</line><line>7 7 7 . 1 9</line><line>7 7 7 . 4 2</line></libs>\n</mineral><|fim_middle|>",
+   "record": "<mineral species=\"▢\">\n<raman resolution_cm1=\"1\"><top>1 0 8 5</top><next>1 5 2</next><next>2 0 5</next><next>7 0 2</next></raman>\n<libs temperature_k=\"10000\"><peak rel=\"100\">1 9 3 . 0 9</peak><peak rel=\"6\">2 4 7 . 8 6</peak><peak rel=\"100\">4 2 2 . 6 7</peak><peak rel=\"12\">4 3 0 . 2 5</peak><peak rel=\"12\">4 4 5 . 4 8</peak><peak rel=\"8\">6 4 3 . 9 1</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak><peak rel=\"0.6\">9 0 9 . 4 8</peak><peak rel=\"0.6\">9 4 0 . 5 7</peak></libs>\n</mineral>",
+   "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"1\"><top>1 0 8 5</top><next>1 5 2</next><next>2 0 5</next><next>7 0 2</next></raman>\n<libs temperature_k=\"10000\"><peak rel=\"100\">1 9 3 . 0 9</peak><peak rel=\"6\">2 4 7 . 8 6</peak><peak rel=\"100\">4 2 2 . 6 7</peak><peak rel=\"12\">4 3 0 . 2 5</peak><peak rel=\"12\">4 4 5 . 4 8</peak><peak rel=\"8\">6 4 3 . 9 1</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak><peak rel=\"0.6\">9 0 9 . 4 8</peak><peak rel=\"0.6\">9 4 0 . 5 7</peak></libs>\n</mineral><|fim_middle|>",
    "ids": [
     100258,
     27,
@@ -825,9 +1358,17 @@
     397,
     27,
     36819,
-    1822,
-    1074,
-    29,
+    9499,
+    4803,
+    429,
+    1041,
+    410,
+    3164,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
     16,
     220,
     24,
@@ -839,10 +1380,31 @@
     220,
     24,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
+    23635,
+    1375,
+    429,
+    21,
+    760,
+    17,
+    220,
+    19,
+    220,
+    22,
+    662,
+    220,
+    23,
+    220,
+    21,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
     19,
     220,
     17,
@@ -854,10 +1416,67 @@
     220,
     22,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
+    23635,
+    1375,
+    429,
+    717,
+    760,
+    19,
+    220,
+    18,
+    220,
+    15,
+    662,
+    220,
+    17,
+    220,
+    20,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    717,
+    760,
+    19,
+    220,
+    19,
+    220,
+    20,
+    662,
+    220,
+    19,
+    220,
+    23,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    23,
+    760,
+    21,
+    220,
+    19,
+    220,
+    18,
+    662,
+    220,
+    24,
+    220,
+    16,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
     22,
     220,
     22,
@@ -869,10 +1488,13 @@
     220,
     24,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
+    23635,
+    1375,
+    429,
+    6028,
+    760,
     22,
     220,
     22,
@@ -884,7 +1506,83 @@
     220,
     17,
     524,
-    1074,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    3391,
+    760,
+    22,
+    220,
+    22,
+    220,
+    22,
+    662,
+    220,
+    20,
+    220,
+    19,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    3391,
+    760,
+    23,
+    220,
+    19,
+    220,
+    19,
+    662,
+    220,
+    21,
+    220,
+    19,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    15,
+    13,
+    21,
+    760,
+    24,
+    220,
+    15,
+    220,
+    24,
+    662,
+    220,
+    19,
+    220,
+    23,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    15,
+    13,
+    21,
+    760,
+    24,
+    220,
+    19,
+    220,
+    15,
+    662,
+    220,
+    20,
+    220,
+    22,
+    524,
+    23635,
     1500,
     36819,
     397,
@@ -899,23 +1597,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Aragonite",
-   "recorded": {
-    "v3l": {
-     "text": "Aragonite",
-     "answer": "Aragonite",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the top of the column, the next line is the next column, and the next line is the next column. The",
-     "answer": "the top of the column, the next line is the next column, and the next line is the next column. The",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Aragonite"
   },
   {
    "id": "Aragonite:formula>name",
@@ -952,23 +1634,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Aragonite",
-   "recorded": {
-    "v3l": {
-     "text": "Aragonite",
-     "answer": "Aragonite",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": "=\"0.0\" formula=\"CaCO3\">\n</mineral>\n</mineral>\n</mineral>\n</",
-     "answer": "=",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Aragonite"
   },
   {
    "id": "Aragonite:name>formula",
@@ -1000,28 +1666,12 @@
     29,
     100259
    ],
-   "max_new": 24,
+   "max_new": 64,
    "stop": [
     "\"",
     "\n"
    ],
-   "gold": "CaCO3",
-   "recorded": {
-    "v3l": {
-     "text": "CaCO3",
-     "answer": "CaCO3",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the species of the mineral is Aragonite, the formula is CaCO3, and the mineral is found in the",
-     "answer": "the species of the mineral is Aragonite, the formula is CaCO3, and the mineral is found in the",
-     "status": "NEAR",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "CaCO3"
   },
   {
    "id": "Aragonite:name>bands",
@@ -1081,23 +1731,7 @@
     "</raman>",
     "\n"
    ],
-   "gold": "<top>1085</top><next>152</next><next>205</next><next>702</next>",
-   "recorded": {
-    "v3l": {
-     "text": "<top>1085</top><next>152</next><next>205</next><next>702</next>",
-     "answer": "<top>1085</top><next>152</next><next>205</next><next>702</next>",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": ", the laser is not able to produce a high enough energy density to vaporize the material. The laser is also not able to produce a high enough energy density to vaporize the material. The laser is also not able to produce a high",
-     "answer": ", the laser is not able to produce a high enough energy density to vaporize the material. The laser is also not able to produce a high enough energy density to vaporize the material. The laser is also not able to produce a high",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "<top>1085</top><next>152</next><next>205</next><next>702</next>"
   },
   {
    "id": "Anatase:bands>name",
@@ -1180,23 +1814,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Anatase",
-   "recorded": {
-    "v3l": {
-     "text": "Anatase",
-     "answer": "Anatase",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the top of the mountain, the next layer is the next layer of the mountain. The next layer is the next layer",
-     "answer": "the top of the mountain, the next layer is the next layer of the mountain. The next layer is the next layer",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Anatase"
   },
   {
    "id": "Anatase:bands+lines>name",
@@ -1205,8 +1823,8 @@
    "direction": "backward",
    "label": "Raman bands + LIBS lines → name",
    "target": "name",
-   "record": "<mineral species=\"▢\">\n<raman resolution_cm1=\"1\"><top>3 9 6</top><next>5 1 4</next><next>1 4 3</next><next>6 3 7</next></raman>\n<libs><line>7 7 7 . 1 9</line><line>3 6 5 . 3 5</line><line>3 6 4 . 2 7</line><line>4 9 8 . 1 7</line></libs>\n</mineral>",
-   "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"1\"><top>3 9 6</top><next>5 1 4</next><next>1 4 3</next><next>6 3 7</next></raman>\n<libs><line>7 7 7 . 1 9</line><line>3 6 5 . 3 5</line><line>3 6 4 . 2 7</line><line>4 9 8 . 1 7</line></libs>\n</mineral><|fim_middle|>",
+   "record": "<mineral species=\"▢\">\n<raman resolution_cm1=\"1\"><top>3 9 6</top><next>5 1 4</next><next>1 4 3</next><next>6 3 7</next></raman>\n<libs temperature_k=\"10000\"><peak rel=\"71\">3 1 9 . 9 9</peak><peak rel=\"86\">3 6 4 . 2 7</peak><peak rel=\"100\">3 6 5 . 3 5</peak><peak rel=\"74\">4 9 8 . 1 7</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak></libs>\n</mineral>",
+   "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"1\"><top>3 9 6</top><next>5 1 4</next><next>1 4 3</next><next>6 3 7</next></raman>\n<libs temperature_k=\"10000\"><peak rel=\"71\">3 1 9 . 9 9</peak><peak rel=\"86\">3 6 4 . 2 7</peak><peak rel=\"100\">3 6 5 . 3 5</peak><peak rel=\"74\">4 9 8 . 1 7</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak></libs>\n</mineral><|fim_middle|>",
    "ids": [
     100258,
     27,
@@ -1270,39 +1888,35 @@
     397,
     27,
     36819,
-    1822,
-    1074,
-    29,
-    22,
-    220,
-    22,
-    220,
-    22,
-    662,
+    9499,
+    4803,
+    429,
+    1041,
+    410,
+    3164,
+    23635,
+    1375,
+    429,
+    6028,
+    760,
+    18,
     220,
     16,
     220,
     24,
-    524,
-    1074,
-    1822,
-    1074,
-    29,
-    18,
-    220,
-    21,
-    220,
-    20,
     662,
     220,
-    18,
+    24,
     220,
-    20,
+    24,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
+    23635,
+    1375,
+    429,
+    4218,
+    760,
     18,
     220,
     21,
@@ -1314,10 +1928,31 @@
     220,
     22,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
+    18,
+    220,
+    21,
+    220,
+    20,
+    662,
+    220,
+    18,
+    220,
+    20,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    5728,
+    760,
     19,
     220,
     24,
@@ -1329,7 +1964,79 @@
     220,
     22,
     524,
-    1074,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
+    22,
+    220,
+    22,
+    220,
+    22,
+    662,
+    220,
+    16,
+    220,
+    24,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    6028,
+    760,
+    22,
+    220,
+    22,
+    220,
+    22,
+    662,
+    220,
+    19,
+    220,
+    17,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    3391,
+    760,
+    22,
+    220,
+    22,
+    220,
+    22,
+    662,
+    220,
+    20,
+    220,
+    19,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    3391,
+    760,
+    23,
+    220,
+    19,
+    220,
+    19,
+    662,
+    220,
+    21,
+    220,
+    19,
+    524,
+    23635,
     1500,
     36819,
     397,
@@ -1344,23 +2051,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Anatase",
-   "recorded": {
-    "v3l": {
-     "text": "Anatase",
-     "answer": "Anatase",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the top of the column, the next line is the next column, and the next line is the next column. The",
-     "answer": "the top of the column, the next line is the next column, and the next line is the next column. The",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Anatase"
   },
   {
    "id": "Anatase:formula>name",
@@ -1397,23 +2088,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Anatase",
-   "recorded": {
-    "v3l": {
-     "text": "Anatase",
-     "answer": "Anatase",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the species of the mineral is TiO2. The formula is TiO2. The species of the mineral is Ti",
-     "answer": "the species of the mineral is TiO2. The formula is TiO2. The species of the mineral is Ti",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Anatase"
   },
   {
    "id": "Anatase:name>formula",
@@ -1445,28 +2120,12 @@
     29,
     100259
    ],
-   "max_new": 24,
+   "max_new": 64,
    "stop": [
     "\"",
     "\n"
    ],
-   "gold": "TiO2",
-   "recorded": {
-    "v3l": {
-     "text": "TiO2",
-     "answer": "TiO2",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the species of the mineral is Anatase, the formula is [TiO2] and the mineral is an oxide",
-     "answer": "the species of the mineral is Anatase, the formula is [TiO2] and the mineral is an oxide",
-     "status": "NEAR",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "TiO2"
   },
   {
    "id": "Anatase:name>bands",
@@ -1524,23 +2183,7 @@
     "</raman>",
     "\n"
    ],
-   "gold": "<top>396</top><next>514</next><next>143</next><next>637</next>",
-   "recorded": {
-    "v3l": {
-     "text": "<top>396</top><next>514</next><next>143</next><next>637</next>",
-     "answer": "<top>396</top><next>514</next><next>143</next><next>637</next>",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": ", the laser is not as efficient as it could be. The reason is that the laser is not as efficient as it could be is because the laser is not as efficient as it could be is because the laser is not as efficient as it",
-     "answer": ", the laser is not as efficient as it could be. The reason is that the laser is not as efficient as it could be is because the laser is not as efficient as it could be is because the laser is not as efficient as it",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "<top>396</top><next>514</next><next>143</next><next>637</next>"
   },
   {
    "id": "Rutile:bands>name",
@@ -1623,23 +2266,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Rutile",
-   "recorded": {
-    "v3l": {
-     "text": "Rutile",
-     "answer": "Rutile",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the top of the mountain, the next layer is the 4th layer, which is the 4th layer of",
-     "answer": "the top of the mountain, the next layer is the 4th layer, which is the 4th layer of",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Rutile"
   },
   {
    "id": "Rutile:bands+lines>name",
@@ -1648,8 +2275,8 @@
    "direction": "backward",
    "label": "Raman bands + LIBS lines → name",
    "target": "name",
-   "record": "<mineral species=\"▢\">\n<raman resolution_cm1=\"1\"><top>6 1 1</top><next>4 4 4</next><next>4 3 4</next><next>6 5 3</next></raman>\n<libs><line>7 7 7 . 1 9</line><line>3 6 5 . 3 5</line><line>3 6 4 . 2 7</line><line>4 9 8 . 1 7</line></libs>\n</mineral>",
-   "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"1\"><top>6 1 1</top><next>4 4 4</next><next>4 3 4</next><next>6 5 3</next></raman>\n<libs><line>7 7 7 . 1 9</line><line>3 6 5 . 3 5</line><line>3 6 4 . 2 7</line><line>4 9 8 . 1 7</line></libs>\n</mineral><|fim_middle|>",
+   "record": "<mineral species=\"▢\">\n<raman resolution_cm1=\"1\"><top>6 1 1</top><next>4 4 4</next><next>4 3 4</next><next>6 5 3</next></raman>\n<libs temperature_k=\"10000\"><peak rel=\"71\">3 1 9 . 9 9</peak><peak rel=\"86\">3 6 4 . 2 7</peak><peak rel=\"100\">3 6 5 . 3 5</peak><peak rel=\"74\">4 9 8 . 1 7</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak></libs>\n</mineral>",
+   "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"1\"><top>6 1 1</top><next>4 4 4</next><next>4 3 4</next><next>6 5 3</next></raman>\n<libs temperature_k=\"10000\"><peak rel=\"71\">3 1 9 . 9 9</peak><peak rel=\"86\">3 6 4 . 2 7</peak><peak rel=\"100\">3 6 5 . 3 5</peak><peak rel=\"74\">4 9 8 . 1 7</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak></libs>\n</mineral><|fim_middle|>",
    "ids": [
     100258,
     27,
@@ -1713,39 +2340,35 @@
     397,
     27,
     36819,
-    1822,
-    1074,
-    29,
-    22,
-    220,
-    22,
-    220,
-    22,
-    662,
+    9499,
+    4803,
+    429,
+    1041,
+    410,
+    3164,
+    23635,
+    1375,
+    429,
+    6028,
+    760,
+    18,
     220,
     16,
     220,
     24,
-    524,
-    1074,
-    1822,
-    1074,
-    29,
-    18,
-    220,
-    21,
-    220,
-    20,
     662,
     220,
-    18,
+    24,
     220,
-    20,
+    24,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
+    23635,
+    1375,
+    429,
+    4218,
+    760,
     18,
     220,
     21,
@@ -1757,10 +2380,31 @@
     220,
     22,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
+    18,
+    220,
+    21,
+    220,
+    20,
+    662,
+    220,
+    18,
+    220,
+    20,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    5728,
+    760,
     19,
     220,
     24,
@@ -1772,7 +2416,79 @@
     220,
     22,
     524,
-    1074,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
+    22,
+    220,
+    22,
+    220,
+    22,
+    662,
+    220,
+    16,
+    220,
+    24,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    6028,
+    760,
+    22,
+    220,
+    22,
+    220,
+    22,
+    662,
+    220,
+    19,
+    220,
+    17,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    3391,
+    760,
+    22,
+    220,
+    22,
+    220,
+    22,
+    662,
+    220,
+    20,
+    220,
+    19,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    3391,
+    760,
+    23,
+    220,
+    19,
+    220,
+    19,
+    662,
+    220,
+    21,
+    220,
+    19,
+    524,
+    23635,
     1500,
     36819,
     397,
@@ -1787,23 +2503,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Rutile",
-   "recorded": {
-    "v3l": {
-     "text": "Rutile",
-     "answer": "Rutile",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the top of the column, the next line is the next column, and the next line is the next column. The",
-     "answer": "the top of the column, the next line is the next column, and the next line is the next column. The",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Rutile"
   },
   {
    "id": "Rutile:formula>name",
@@ -1840,23 +2540,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Rutile",
-   "recorded": {
-    "v3l": {
-     "text": "Anatase",
-     "answer": "Anatase",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the species of the mineral is TiO2. The formula is TiO2. The species of the mineral is Ti",
-     "answer": "the species of the mineral is TiO2. The formula is TiO2. The species of the mineral is Ti",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Rutile"
   },
   {
    "id": "Rutile:name>formula",
@@ -1888,28 +2572,12 @@
     29,
     100259
    ],
-   "max_new": 24,
+   "max_new": 64,
    "stop": [
     "\"",
     "\n"
    ],
-   "gold": "TiO2",
-   "recorded": {
-    "v3l": {
-     "text": "TiO2",
-     "answer": "TiO2",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the mineral species Rutile is a very common mineral in the Earth's crust. Rutile is a very common mineral in",
-     "answer": "the mineral species Rutile is a very common mineral in the Earth's crust. Rutile is a very common mineral in",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "TiO2"
   },
   {
    "id": "Rutile:name>bands",
@@ -1967,23 +2635,7 @@
     "</raman>",
     "\n"
    ],
-   "gold": "<top>611</top><next>444</next><next>434</next><next>653</next>",
-   "recorded": {
-    "v3l": {
-     "text": "<top>611</top><next>444</next><next>434</next><next>653</next>",
-     "answer": "<top>611</top><next>444</next><next>434</next><next>653</next>",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": ", the laser is not as efficient as it could be. The reason is that the laser is not as efficient as it could be is because the laser is not as efficient as it could be because the laser is not as efficient as it could",
-     "answer": ", the laser is not as efficient as it could be. The reason is that the laser is not as efficient as it could be is because the laser is not as efficient as it could be because the laser is not as efficient as it could",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "<top>611</top><next>444</next><next>434</next><next>653</next>"
   },
   {
    "id": "Quartz:bands>name",
@@ -2066,23 +2718,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Quartz",
-   "recorded": {
-    "v3l": {
-     "text": "Quartz",
-     "answer": "Quartz",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the top of the mountain, the next layer is the next layer, and so on. The next layer is the next",
-     "answer": "the top of the mountain, the next layer is the next layer, and so on. The next layer is the next",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Quartz"
   },
   {
    "id": "Quartz:bands+lines>name",
@@ -2091,8 +2727,8 @@
    "direction": "backward",
    "label": "Raman bands + LIBS lines → name",
    "target": "name",
-   "record": "<mineral species=\"▢\">\n<raman resolution_cm1=\"1\"><top>4 6 5</top><next>2 0 5</next><next>2 6 6</next><next>3 5 6</next></raman>\n<libs><line>7 7 7 . 1 9</line><line>2 5 1 . 6 1</line><line>7 7 7 . 4 2</line><line>2 8 8 . 1 6</line></libs>\n</mineral>",
-   "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"1\"><top>4 6 5</top><next>2 0 5</next><next>2 6 6</next><next>3 5 6</next></raman>\n<libs><line>7 7 7 . 1 9</line><line>2 5 1 . 6 1</line><line>7 7 7 . 4 2</line><line>2 8 8 . 1 6</line></libs>\n</mineral><|fim_middle|>",
+   "record": "<mineral species=\"▢\">\n<raman resolution_cm1=\"1\"><top>4 6 5</top><next>2 0 5</next><next>2 6 6</next><next>3 5 6</next></raman>\n<libs temperature_k=\"10000\"><peak rel=\"43\">2 1 2 . 4 1</peak><peak rel=\"100\">2 5 1 . 6 1</peak><peak rel=\"33\">2 5 2 . 8 5</peak><peak rel=\"58\">2 8 8 . 1 6</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak></libs>\n</mineral>",
+   "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"1\"><top>4 6 5</top><next>2 0 5</next><next>2 6 6</next><next>3 5 6</next></raman>\n<libs temperature_k=\"10000\"><peak rel=\"43\">2 1 2 . 4 1</peak><peak rel=\"100\">2 5 1 . 6 1</peak><peak rel=\"33\">2 5 2 . 8 5</peak><peak rel=\"58\">2 8 8 . 1 6</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak></libs>\n</mineral><|fim_middle|>",
    "ids": [
     100258,
     27,
@@ -2156,24 +2792,35 @@
     397,
     27,
     36819,
-    1822,
-    1074,
-    29,
-    22,
-    220,
-    22,
-    220,
-    22,
-    662,
+    9499,
+    4803,
+    429,
+    1041,
+    410,
+    3164,
+    23635,
+    1375,
+    429,
+    3391,
+    760,
+    17,
     220,
     16,
     220,
-    24,
+    17,
+    662,
+    220,
+    19,
+    220,
+    16,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
     17,
     220,
     20,
@@ -2185,25 +2832,31 @@
     220,
     16,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
-    22,
+    23635,
+    1375,
+    429,
+    1644,
+    760,
+    17,
     220,
-    22,
-    220,
-    22,
-    662,
-    220,
-    19,
+    20,
     220,
     17,
+    662,
+    220,
+    23,
+    220,
+    20,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
+    23635,
+    1375,
+    429,
+    2970,
+    760,
     17,
     220,
     23,
@@ -2215,7 +2868,79 @@
     220,
     21,
     524,
-    1074,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
+    22,
+    220,
+    22,
+    220,
+    22,
+    662,
+    220,
+    16,
+    220,
+    24,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    6028,
+    760,
+    22,
+    220,
+    22,
+    220,
+    22,
+    662,
+    220,
+    19,
+    220,
+    17,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    3391,
+    760,
+    22,
+    220,
+    22,
+    220,
+    22,
+    662,
+    220,
+    20,
+    220,
+    19,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    3391,
+    760,
+    23,
+    220,
+    19,
+    220,
+    19,
+    662,
+    220,
+    21,
+    220,
+    19,
+    524,
+    23635,
     1500,
     36819,
     397,
@@ -2230,23 +2955,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Quartz",
-   "recorded": {
-    "v3l": {
-     "text": "Quartz",
-     "answer": "Quartz",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the top of the column, the next column, and the next column. The next column is the column that follows the",
-     "answer": "the top of the column, the next column, and the next column. The next column is the column that follows the",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Quartz"
   },
   {
    "id": "Quartz:formula>name",
@@ -2283,23 +2992,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Quartz",
-   "recorded": {
-    "v3l": {
-     "text": "Cristobalite",
-     "answer": "Cristobalite",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " <mineral species=\"alumina\">Al2O3</mineral> </mineral> </mineral",
-     "answer": "<mineral species=",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Quartz"
   },
   {
    "id": "Quartz:name>formula",
@@ -2330,28 +3023,12 @@
     29,
     100259
    ],
-   "max_new": 24,
+   "max_new": 64,
    "stop": [
     "\"",
     "\n"
    ],
-   "gold": "SiO2",
-   "recorded": {
-    "v3l": {
-     "text": "SiO2",
-     "answer": "SiO2",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the mineral is not present in the rock, but is present in the rock as a result of the weathering of another",
-     "answer": "the mineral is not present in the rock, but is present in the rock as a result of the weathering of another",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "SiO2"
   },
   {
    "id": "Quartz:name>bands",
@@ -2408,23 +3085,7 @@
     "</raman>",
     "\n"
    ],
-   "gold": "<top>465</top><next>205</next><next>266</next><next>356</next>",
-   "recorded": {
-    "v3l": {
-     "text": "<top>465</top><next>205</next><next>266</next><next>356</next>",
-     "answer": "<top>465</top><next>205</next><next>266</next><next>356</next>",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the laser is not a laser, but a light source. The laser is a light source that emits light in the form of a laser beam. The laser is a light source that emits light in the form of a laser beam. The laser",
-     "answer": "the laser is not a laser, but a light source. The laser is a light source that emits light in the form of a laser beam. The laser is a light source that emits light in the form of a laser beam. The laser",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "<top>465</top><next>205</next><next>266</next><next>356</next>"
   },
   {
    "id": "Gypsum:bands>name",
@@ -2511,23 +3172,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Gypsum",
-   "recorded": {
-    "v3l": {
-     "text": "Gypsum",
-     "answer": "Gypsum",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the top of the image, the next layer is the next layer. The next layer is the next layer. The next",
-     "answer": "the top of the image, the next layer is the next layer. The next layer is the next layer. The next",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Gypsum"
   },
   {
    "id": "Gypsum:bands+lines>name",
@@ -2536,8 +3181,8 @@
    "direction": "backward",
    "label": "Raman bands + LIBS lines → name",
    "target": "name",
-   "record": "<mineral species=\"▢\">\n<raman resolution_cm1=\"1\"><top>1 0 0 8</top><next>4 9 3</next><next>4 1 4</next><next>1 1 4 0</next></raman>\n<libs><line>4 2 2 . 6 7</line><line>6 5 6 . 2 9</line><line>7 7 7 . 1 9</line><line>9 2 1 . 2 9</line></libs>\n</mineral>",
-   "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"1\"><top>1 0 0 8</top><next>4 9 3</next><next>4 1 4</next><next>1 1 4 0</next></raman>\n<libs><line>4 2 2 . 6 7</line><line>6 5 6 . 2 9</line><line>7 7 7 . 1 9</line><line>9 2 1 . 2 9</line></libs>\n</mineral><|fim_middle|>",
+   "record": "<mineral species=\"▢\">\n<raman resolution_cm1=\"1\"><top>1 0 0 8</top><next>4 9 3</next><next>4 1 4</next><next>1 1 4 0</next></raman>\n<libs temperature_k=\"10000\"><peak rel=\"100\">4 2 2 . 6 7</peak><peak rel=\"12\">4 3 0 . 2 5</peak><peak rel=\"12\">4 4 5 . 4 8</peak><peak rel=\"21\">4 8 6 . 1 3</peak><peak rel=\"8\">6 4 3 . 9 1</peak><peak rel=\"27\">6 5 6 . 2 7</peak><peak rel=\"100\">6 5 6 . 2 8</peak><peak rel=\"49\">6 5 6 . 2 9</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak><peak rel=\"100\">9 2 1 . 2 9</peak><peak rel=\"66\">9 2 2 . 8 1</peak><peak rel=\"33\">9 2 3 . 7 5</peak><peak rel=\"12\">9 4 1 . 3 4</peak></libs>\n</mineral>",
+   "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"1\"><top>1 0 0 8</top><next>4 9 3</next><next>4 1 4</next><next>1 1 4 0</next></raman>\n<libs temperature_k=\"10000\"><peak rel=\"100\">4 2 2 . 6 7</peak><peak rel=\"12\">4 3 0 . 2 5</peak><peak rel=\"12\">4 4 5 . 4 8</peak><peak rel=\"21\">4 8 6 . 1 3</peak><peak rel=\"8\">6 4 3 . 9 1</peak><peak rel=\"27\">6 5 6 . 2 7</peak><peak rel=\"100\">6 5 6 . 2 8</peak><peak rel=\"49\">6 5 6 . 2 9</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak><peak rel=\"100\">9 2 1 . 2 9</peak><peak rel=\"66\">9 2 2 . 8 1</peak><peak rel=\"33\">9 2 3 . 7 5</peak><peak rel=\"12\">9 4 1 . 3 4</peak></libs>\n</mineral><|fim_middle|>",
    "ids": [
     100258,
     27,
@@ -2605,9 +3250,17 @@
     397,
     27,
     36819,
-    1822,
-    1074,
-    29,
+    9499,
+    4803,
+    429,
+    1041,
+    410,
+    3164,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
     19,
     220,
     17,
@@ -2619,10 +3272,121 @@
     220,
     22,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
+    23635,
+    1375,
+    429,
+    717,
+    760,
+    19,
+    220,
+    18,
+    220,
+    15,
+    662,
+    220,
+    17,
+    220,
+    20,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    717,
+    760,
+    19,
+    220,
+    19,
+    220,
+    20,
+    662,
+    220,
+    19,
+    220,
+    23,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    1691,
+    760,
+    19,
+    220,
+    23,
+    220,
+    21,
+    662,
+    220,
+    16,
+    220,
+    18,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    23,
+    760,
+    21,
+    220,
+    19,
+    220,
+    18,
+    662,
+    220,
+    24,
+    220,
+    16,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    1544,
+    760,
+    21,
+    220,
+    20,
+    220,
+    21,
+    662,
+    220,
+    17,
+    220,
+    22,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
+    21,
+    220,
+    20,
+    220,
+    21,
+    662,
+    220,
+    17,
+    220,
+    23,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    2491,
+    760,
     21,
     220,
     20,
@@ -2634,10 +3398,13 @@
     220,
     24,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
     22,
     220,
     22,
@@ -2649,10 +3416,67 @@
     220,
     24,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
+    23635,
+    1375,
+    429,
+    6028,
+    760,
+    22,
+    220,
+    22,
+    220,
+    22,
+    662,
+    220,
+    19,
+    220,
+    17,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    3391,
+    760,
+    22,
+    220,
+    22,
+    220,
+    22,
+    662,
+    220,
+    20,
+    220,
+    19,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    3391,
+    760,
+    23,
+    220,
+    19,
+    220,
+    19,
+    662,
+    220,
+    21,
+    220,
+    19,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
     24,
     220,
     17,
@@ -2664,7 +3488,61 @@
     220,
     24,
     524,
-    1074,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    2287,
+    760,
+    24,
+    220,
+    17,
+    220,
+    17,
+    662,
+    220,
+    23,
+    220,
+    16,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    1644,
+    760,
+    24,
+    220,
+    17,
+    220,
+    18,
+    662,
+    220,
+    22,
+    220,
+    20,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    717,
+    760,
+    24,
+    220,
+    19,
+    220,
+    16,
+    662,
+    220,
+    18,
+    220,
+    19,
+    524,
+    23635,
     1500,
     36819,
     397,
@@ -2679,23 +3557,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Gypsum",
-   "recorded": {
-    "v3l": {
-     "text": "Gypsum",
-     "answer": "Gypsum",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the mineral is not present in the sample, the value of the mineral is set to 0. The mineral is not",
-     "answer": "the mineral is not present in the sample, the value of the mineral is set to 0. The mineral is not",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Gypsum"
   },
   {
    "id": "Gypsum:formula>name",
@@ -2737,23 +3599,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Gypsum",
-   "recorded": {
-    "v3l": {
-     "text": "Gypsum",
-     "answer": "Gypsum",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the species of the mineral is CaSO4·2H2O. The formula is the ratio of the number of",
-     "answer": "the species of the mineral is CaSO4·2H2O. The formula is the ratio of the number of",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Gypsum"
   },
   {
    "id": "Gypsum:name>formula",
@@ -2784,28 +3630,12 @@
     29,
     100259
    ],
-   "max_new": 24,
+   "max_new": 64,
    "stop": [
     "\"",
     "\n"
    ],
-   "gold": "CaSO4·2H2O",
-   "recorded": {
-    "v3l": {
-     "text": "CaSO4·2H2O",
-     "answer": "CaSO4·2H2O",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": "\n<mineral species=\"Gypsum\" formula=\" 0.5%\"/>\n</mineral>\n\nThe above code",
-     "answer": "<mineral species=",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "CaSO4·2H2O"
   },
   {
    "id": "Gypsum:name>bands",
@@ -2868,23 +3698,7 @@
     "</raman>",
     "\n"
    ],
-   "gold": "<top>1008</top><next>493</next><next>414</next><next>1140</next>",
-   "recorded": {
-    "v3l": {
-     "text": "<top>1010</top><next>450</next><next>1017</next><next>1148</next>",
-     "answer": "<top>1010</top><next>450</next><next>1017</next><next>1148</next>",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the mineral is a monoclinic crystal system, the Raman spectrum is shown in Figure 2. The Raman spectrum of the mineral is shown in Figure 2. The Raman spectrum of the mineral is shown in Figure 2",
-     "answer": "the mineral is a monoclinic crystal system, the Raman spectrum is shown in Figure 2. The Raman spectrum of the mineral is shown in Figure 2. The Raman spectrum of the mineral is shown in Figure 2",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "<top>1008</top><next>493</next><next>414</next><next>1140</next>"
   },
   {
    "id": "Hematite:bands>name",
@@ -2967,23 +3781,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Hematite",
-   "recorded": {
-    "v3l": {
-     "text": "Hematite",
-     "answer": "Hematite",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the top of the column, the next column, and the next column after that. The next column is the one that",
-     "answer": "the top of the column, the next column, and the next column after that. The next column is the one that",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Hematite"
   },
   {
    "id": "Hematite:bands+lines>name",
@@ -2992,8 +3790,8 @@
    "direction": "backward",
    "label": "Raman bands + LIBS lines → name",
    "target": "name",
-   "record": "<mineral species=\"▢\">\n<raman resolution_cm1=\"1\"><top>4 1 0</top><next>2 2 6</next><next>2 4 5</next><next>6 1 1</next></raman>\n<libs><line>2 4 8 . 3 3</line><line>7 7 7 . 1 9</line><line>7 7 7 . 4 2</line><line>2 4 8 . 8 1</line></libs>\n</mineral>",
-   "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"1\"><top>4 1 0</top><next>2 2 6</next><next>2 4 5</next><next>6 1 1</next></raman>\n<libs><line>2 4 8 . 3 3</line><line>7 7 7 . 1 9</line><line>7 7 7 . 4 2</line><line>2 4 8 . 8 1</line></libs>\n</mineral><|fim_middle|>",
+   "record": "<mineral species=\"▢\">\n<raman resolution_cm1=\"1\"><top>4 1 0</top><next>2 2 6</next><next>2 4 5</next><next>6 1 1</next></raman>\n<libs temperature_k=\"10000\"><peak rel=\"100\">2 4 8 . 3 3</peak><peak rel=\"68\">2 4 8 . 8 1</peak><peak rel=\"42\">2 4 9 . 0 6</peak><peak rel=\"39\">2 5 2 . 2 8</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak></libs>\n</mineral>",
+   "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"1\"><top>4 1 0</top><next>2 2 6</next><next>2 4 5</next><next>6 1 1</next></raman>\n<libs temperature_k=\"10000\"><peak rel=\"100\">2 4 8 . 3 3</peak><peak rel=\"68\">2 4 8 . 8 1</peak><peak rel=\"42\">2 4 9 . 0 6</peak><peak rel=\"39\">2 5 2 . 2 8</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak></libs>\n</mineral><|fim_middle|>",
    "ids": [
     100258,
     27,
@@ -3057,9 +3855,17 @@
     397,
     27,
     36819,
-    1822,
-    1074,
-    29,
+    9499,
+    4803,
+    429,
+    1041,
+    410,
+    3164,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
     17,
     220,
     19,
@@ -3071,10 +3877,67 @@
     220,
     18,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
+    23635,
+    1375,
+    429,
+    2614,
+    760,
+    17,
+    220,
+    19,
+    220,
+    23,
+    662,
+    220,
+    23,
+    220,
+    16,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    2983,
+    760,
+    17,
+    220,
+    19,
+    220,
+    24,
+    662,
+    220,
+    15,
+    220,
+    21,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    2137,
+    760,
+    17,
+    220,
+    20,
+    220,
+    17,
+    662,
+    220,
+    17,
+    220,
+    23,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
     22,
     220,
     22,
@@ -3086,10 +3949,13 @@
     220,
     24,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
+    23635,
+    1375,
+    429,
+    6028,
+    760,
     22,
     220,
     22,
@@ -3101,22 +3967,43 @@
     220,
     17,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
-    17,
+    23635,
+    1375,
+    429,
+    3391,
+    760,
+    22,
+    220,
+    22,
+    220,
+    22,
+    662,
+    220,
+    20,
+    220,
+    19,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    3391,
+    760,
+    23,
     220,
     19,
     220,
-    23,
+    19,
     662,
     220,
-    23,
+    21,
     220,
-    16,
+    19,
     524,
-    1074,
+    23635,
     1500,
     36819,
     397,
@@ -3131,23 +4018,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Hematite",
-   "recorded": {
-    "v3l": {
-     "text": "Hematite",
-     "answer": "Hematite",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the mineral is not present in the sample, the value of the mineral is set to zero. The mineral is then added",
-     "answer": "the mineral is not present in the sample, the value of the mineral is set to zero. The mineral is then added",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Hematite"
   },
   {
    "id": "Hematite:formula>name",
@@ -3185,23 +4056,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Hematite",
-   "recorded": {
-    "v3l": {
-     "text": "Hematite",
-     "answer": "Hematite",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the species of the mineral is iron. The formula is Fe3+2O3. The iron is in the form",
-     "answer": "the species of the mineral is iron. The formula is Fe3+2O3. The iron is in the form",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Hematite"
   },
   {
    "id": "Hematite:name>formula",
@@ -3233,28 +4088,12 @@
     29,
     100259
    ],
-   "max_new": 24,
+   "max_new": 64,
    "stop": [
     "\"",
     "\n"
    ],
-   "gold": "Fe2O3",
-   "recorded": {
-    "v3l": {
-     "text": "Fe3+2O3",
-     "answer": "Fe3+2O3",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the mineral is not present in the sample, the value is 0.0. The value of the mineral is the",
-     "answer": "the mineral is not present in the sample, the value is 0.0. The value of the mineral is the",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Fe2O3"
   },
   {
    "id": "Hematite:name>bands",
@@ -3313,23 +4152,7 @@
     "</raman>",
     "\n"
    ],
-   "gold": "<top>410</top><next>226</next><next>245</next><next>611</next>",
-   "recorded": {
-    "v3l": {
-     "text": "<top>410</top><next>226</next><next>245</next><next>611</next>",
-     "answer": "<top>410</top><next>226</next><next>245</next><next>611</next>",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the laser is not a laser, but a light source. The laser is a light source that emits light in the form of a laser beam. The laser is a light source that emits light in the form of a laser beam. The laser",
-     "answer": "the laser is not a laser, but a light source. The laser is a light source that emits light in the form of a laser beam. The laser is a light source that emits light in the form of a laser beam. The laser",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "<top>410</top><next>226</next><next>245</next><next>611</next>"
   },
   {
    "id": "Baryte:bands>name",
@@ -3414,23 +4237,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Baryte",
-   "recorded": {
-    "v3l": {
-     "text": "Baryte",
-     "answer": "Baryte",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the next layer of the rock, the next layer of the rock, and the next layer of the rock. The next",
-     "answer": "the next layer of the rock, the next layer of the rock, and the next layer of the rock. The next",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Baryte"
   },
   {
    "id": "Baryte:bands+lines>name",
@@ -3439,8 +4246,8 @@
    "direction": "backward",
    "label": "Raman bands + LIBS lines → name",
    "target": "name",
-   "record": "<mineral species=\"▢\">\n<raman resolution_cm1=\"1\"><top>9 8 9</top><next>4 6 2</next><next>1 1 4 4</next><next>6 1 7</next></raman>\n<libs><line>5 5 3 . 5 5</line><line>7 7 7 . 1 9</line><line>9 2 1 . 2 9</line><line>7 7 7 . 4 2</line></libs>\n</mineral>",
-   "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"1\"><top>9 8 9</top><next>4 6 2</next><next>1 1 4 4</next><next>6 1 7</next></raman>\n<libs><line>5 5 3 . 5 5</line><line>7 7 7 . 1 9</line><line>9 2 1 . 2 9</line><line>7 7 7 . 4 2</line></libs>\n</mineral><|fim_middle|>",
+   "record": "<mineral species=\"▢\">\n<raman resolution_cm1=\"1\"><top>9 8 9</top><next>4 6 2</next><next>1 1 4 4</next><next>6 1 7</next></raman>\n<libs temperature_k=\"10000\"><peak rel=\"100\">5 5 3 . 5 5</peak><peak rel=\"41\">6 1 1 . 0 8</peak><peak rel=\"33\">6 4 9 . 8 8</peak><peak rel=\"44\">7 0 5 . 9 9</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak><peak rel=\"100\">9 2 1 . 2 9</peak><peak rel=\"66\">9 2 2 . 8 1</peak><peak rel=\"33\">9 2 3 . 7 5</peak><peak rel=\"12\">9 4 1 . 3 4</peak></libs>\n</mineral>",
+   "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"1\"><top>9 8 9</top><next>4 6 2</next><next>1 1 4 4</next><next>6 1 7</next></raman>\n<libs temperature_k=\"10000\"><peak rel=\"100\">5 5 3 . 5 5</peak><peak rel=\"41\">6 1 1 . 0 8</peak><peak rel=\"33\">6 4 9 . 8 8</peak><peak rel=\"44\">7 0 5 . 9 9</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak><peak rel=\"100\">9 2 1 . 2 9</peak><peak rel=\"66\">9 2 2 . 8 1</peak><peak rel=\"33\">9 2 3 . 7 5</peak><peak rel=\"12\">9 4 1 . 3 4</peak></libs>\n</mineral><|fim_middle|>",
    "ids": [
     100258,
     27,
@@ -3506,9 +4313,17 @@
     397,
     27,
     36819,
-    1822,
-    1074,
-    29,
+    9499,
+    4803,
+    429,
+    1041,
+    410,
+    3164,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
     20,
     220,
     20,
@@ -3520,10 +4335,67 @@
     220,
     20,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
+    23635,
+    1375,
+    429,
+    3174,
+    760,
+    21,
+    220,
+    16,
+    220,
+    16,
+    662,
+    220,
+    15,
+    220,
+    23,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    1644,
+    760,
+    21,
+    220,
+    19,
+    220,
+    24,
+    662,
+    220,
+    23,
+    220,
+    23,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    2096,
+    760,
+    22,
+    220,
+    15,
+    220,
+    20,
+    662,
+    220,
+    24,
+    220,
+    24,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
     22,
     220,
     22,
@@ -3535,25 +4407,13 @@
     220,
     24,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
-    24,
-    220,
-    17,
-    220,
-    16,
-    662,
-    220,
-    17,
-    220,
-    24,
-    524,
-    1074,
-    1822,
-    1074,
-    29,
+    23635,
+    1375,
+    429,
+    6028,
+    760,
     22,
     220,
     22,
@@ -3565,7 +4425,115 @@
     220,
     17,
     524,
-    1074,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    3391,
+    760,
+    22,
+    220,
+    22,
+    220,
+    22,
+    662,
+    220,
+    20,
+    220,
+    19,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    3391,
+    760,
+    23,
+    220,
+    19,
+    220,
+    19,
+    662,
+    220,
+    21,
+    220,
+    19,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
+    24,
+    220,
+    17,
+    220,
+    16,
+    662,
+    220,
+    17,
+    220,
+    24,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    2287,
+    760,
+    24,
+    220,
+    17,
+    220,
+    17,
+    662,
+    220,
+    23,
+    220,
+    16,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    1644,
+    760,
+    24,
+    220,
+    17,
+    220,
+    18,
+    662,
+    220,
+    22,
+    220,
+    20,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    717,
+    760,
+    24,
+    220,
+    19,
+    220,
+    16,
+    662,
+    220,
+    18,
+    220,
+    19,
+    524,
+    23635,
     1500,
     36819,
     397,
@@ -3580,23 +4548,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Baryte",
-   "recorded": {
-    "v3l": {
-     "text": "Baryte",
-     "answer": "Baryte",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the top of the column, the next line is the next column, and the next line is the next column. The",
-     "answer": "the top of the column, the next line is the next column, and the next line is the next column. The",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Baryte"
   },
   {
    "id": "Baryte:formula>name",
@@ -3633,23 +4585,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Baryte",
-   "recorded": {
-    "v3l": {
-     "text": "Baryte",
-     "answer": "Baryte",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the species of the mineral is BaSO4. The formula is BaSO4. The mineral is a sulfate of bar",
-     "answer": "the species of the mineral is BaSO4. The formula is BaSO4. The mineral is a sulfate of bar",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Baryte"
   },
   {
    "id": "Baryte:name>formula",
@@ -3681,28 +4617,12 @@
     29,
     100259
    ],
-   "max_new": 24,
+   "max_new": 64,
    "stop": [
     "\"",
     "\n"
    ],
-   "gold": "BaSO4",
-   "recorded": {
-    "v3l": {
-     "text": "BaSO4",
-     "answer": "BaSO4",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the species of the mineral, the formula of the mineral, and the name of the mineral. The name of the mineral",
-     "answer": "the species of the mineral, the formula of the mineral, and the name of the mineral. The name of the mineral",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "BaSO4"
   },
   {
    "id": "Baryte:name>bands",
@@ -3762,23 +4682,7 @@
     "</raman>",
     "\n"
    ],
-   "gold": "<top>989</top><next>462</next><next>1144</next><next>617</next>",
-   "recorded": {
-    "v3l": {
-     "text": "<top>989</top><next>462</next><next>1144</next><next>617</next>",
-     "answer": "<top>989</top><next>462</next><next>1144</next><next>617</next>",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the laser is not a laser, but a laser is a laser. The laser is a laser. The laser is a laser. The laser is a laser. The laser is a laser. The laser is a laser. The laser is a",
-     "answer": "the laser is not a laser, but a laser is a laser. The laser is a laser. The laser is a laser. The laser is a laser. The laser is a laser. The laser is a laser. The laser is a",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "<top>989</top><next>462</next><next>1144</next><next>617</next>"
   },
   {
    "id": "Pyrite:bands>name",
@@ -3861,23 +4765,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Pyrite",
-   "recorded": {
-    "v3l": {
-     "text": "Pyrite",
-     "answer": "Pyrite",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the top of the mountain, the next layer is the 3rd layer, which is the 4th layer.",
-     "answer": "the top of the mountain, the next layer is the 3rd layer, which is the 4th layer.",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Pyrite"
   },
   {
    "id": "Pyrite:bands+lines>name",
@@ -3886,8 +4774,8 @@
    "direction": "backward",
    "label": "Raman bands + LIBS lines → name",
    "target": "name",
-   "record": "<mineral species=\"▢\">\n<raman resolution_cm1=\"1\"><top>3 1 4</top><next>3 7 6</next><next>3 3 7</next><next>2 8 8</next></raman>\n<libs><line>2 4 8 . 3 3</line><line>9 2 1 . 2 9</line><line>9 2 2 . 8 1</line><line>2 4 8 . 8 1</line></libs>\n</mineral>",
-   "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"1\"><top>3 1 4</top><next>3 7 6</next><next>3 3 7</next><next>2 8 8</next></raman>\n<libs><line>2 4 8 . 3 3</line><line>9 2 1 . 2 9</line><line>9 2 2 . 8 1</line><line>2 4 8 . 8 1</line></libs>\n</mineral><|fim_middle|>",
+   "record": "<mineral species=\"▢\">\n<raman resolution_cm1=\"1\"><top>3 1 4</top><next>3 7 6</next><next>3 3 7</next><next>2 8 8</next></raman>\n<libs temperature_k=\"10000\"><peak rel=\"100\">2 4 8 . 3 3</peak><peak rel=\"68\">2 4 8 . 8 1</peak><peak rel=\"42\">2 4 9 . 0 6</peak><peak rel=\"39\">2 5 2 . 2 8</peak><peak rel=\"100\">9 2 1 . 2 9</peak><peak rel=\"66\">9 2 2 . 8 1</peak><peak rel=\"33\">9 2 3 . 7 5</peak><peak rel=\"12\">9 4 1 . 3 4</peak></libs>\n</mineral>",
+   "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"1\"><top>3 1 4</top><next>3 7 6</next><next>3 3 7</next><next>2 8 8</next></raman>\n<libs temperature_k=\"10000\"><peak rel=\"100\">2 4 8 . 3 3</peak><peak rel=\"68\">2 4 8 . 8 1</peak><peak rel=\"42\">2 4 9 . 0 6</peak><peak rel=\"39\">2 5 2 . 2 8</peak><peak rel=\"100\">9 2 1 . 2 9</peak><peak rel=\"66\">9 2 2 . 8 1</peak><peak rel=\"33\">9 2 3 . 7 5</peak><peak rel=\"12\">9 4 1 . 3 4</peak></libs>\n</mineral><|fim_middle|>",
    "ids": [
     100258,
     27,
@@ -3951,9 +4839,17 @@
     397,
     27,
     36819,
-    1822,
-    1074,
-    29,
+    9499,
+    4803,
+    429,
+    1041,
+    410,
+    3164,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
     17,
     220,
     19,
@@ -3965,40 +4861,13 @@
     220,
     18,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
-    24,
-    220,
-    17,
-    220,
-    16,
-    662,
-    220,
-    17,
-    220,
-    24,
-    524,
-    1074,
-    1822,
-    1074,
-    29,
-    24,
-    220,
-    17,
-    220,
-    17,
-    662,
-    220,
-    23,
-    220,
-    16,
-    524,
-    1074,
-    1822,
-    1074,
-    29,
+    23635,
+    1375,
+    429,
+    2614,
+    760,
     17,
     220,
     19,
@@ -4010,7 +4879,115 @@
     220,
     16,
     524,
-    1074,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    2983,
+    760,
+    17,
+    220,
+    19,
+    220,
+    24,
+    662,
+    220,
+    15,
+    220,
+    21,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    2137,
+    760,
+    17,
+    220,
+    20,
+    220,
+    17,
+    662,
+    220,
+    17,
+    220,
+    23,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
+    24,
+    220,
+    17,
+    220,
+    16,
+    662,
+    220,
+    17,
+    220,
+    24,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    2287,
+    760,
+    24,
+    220,
+    17,
+    220,
+    17,
+    662,
+    220,
+    23,
+    220,
+    16,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    1644,
+    760,
+    24,
+    220,
+    17,
+    220,
+    18,
+    662,
+    220,
+    22,
+    220,
+    20,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    717,
+    760,
+    24,
+    220,
+    19,
+    220,
+    16,
+    662,
+    220,
+    18,
+    220,
+    19,
+    524,
+    23635,
     1500,
     36819,
     397,
@@ -4025,23 +5002,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Pyrite",
-   "recorded": {
-    "v3l": {
-     "text": "Pyrite",
-     "answer": "Pyrite",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the top of the column, the next column, and the next column. The next column is the column that follows the",
-     "answer": "the top of the column, the next column, and the next column. The next column is the column that follows the",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Pyrite"
   },
   {
    "id": "Pyrite:formula>name",
@@ -4078,23 +5039,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Pyrite",
-   "recorded": {
-    "v3l": {
-     "text": "Foitite",
-     "answer": "Foitite",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the species of the mineral is not known, but the formula is Fe(S2)2. The mineral is a sil",
-     "answer": "the species of the mineral is not known, but the formula is Fe(S2)2. The mineral is a sil",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Pyrite"
   },
   {
    "id": "Pyrite:name>formula",
@@ -4125,28 +5070,12 @@
     29,
     100259
    ],
-   "max_new": 24,
+   "max_new": 64,
    "stop": [
     "\"",
     "\n"
    ],
-   "gold": "FeS2",
-   "recorded": {
-    "v3l": {
-     "text": "Fe(S2)",
-     "answer": "Fe(S2)",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the mineral is pyrite, which is a common iron sulfide. The pyrite is a common mineral in the earth",
-     "answer": "the mineral is pyrite, which is a common iron sulfide. The pyrite is a common mineral in the earth",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "FeS2"
   },
   {
    "id": "Pyrite:name>bands",
@@ -4202,23 +5131,7 @@
     "</raman>",
     "\n"
    ],
-   "gold": "<top>314</top><next>376</next><next>337</next><next>288</next>",
-   "recorded": {
-    "v3l": {
-     "text": "<top>314</top><next>376</next><next>337</next><next>288</next>",
-     "answer": "<top>314</top><next>376</next><next>337</next><next>288</next>",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the mineral is pyrite, which is a common iron sulfide. The raman spectrum of pyrite is shown in Figure 2. The peak at 1,300 cm-1 is due to the stretching vibration of the S-O",
-     "answer": "the mineral is pyrite, which is a common iron sulfide. The raman spectrum of pyrite is shown in Figure 2. The peak at 1,300 cm-1 is due to the stretching vibration of the S-O",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "<top>314</top><next>376</next><next>337</next><next>288</next>"
   },
   {
    "id": "Diopside:bands>name",
@@ -4303,23 +5216,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Diopside",
-   "recorded": {
-    "v3l": {
-     "text": "Diopside",
-     "answer": "Diopside",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the top of the mountain, the next layer is the next layer of the mountain. The next layer is the next layer",
-     "answer": "the top of the mountain, the next layer is the next layer of the mountain. The next layer is the next layer",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Diopside"
   },
   {
    "id": "Diopside:bands+lines>name",
@@ -4328,8 +5225,8 @@
    "direction": "backward",
    "label": "Raman bands + LIBS lines → name",
    "target": "name",
-   "record": "<mineral species=\"▢\">\n<raman resolution_cm1=\"1\"><top>1 0 1 4</top><next>6 6 6</next><next>3 8 9</next><next>3 2 3</next></raman>\n<libs><line>4 2 2 . 6 7</line><line>2 8 5 . 2 1</line><line>7 7 7 . 1 9</line><line>2 5 1 . 6 1</line></libs>\n</mineral>",
-   "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"1\"><top>1 0 1 4</top><next>6 6 6</next><next>3 8 9</next><next>3 2 3</next></raman>\n<libs><line>4 2 2 . 6 7</line><line>2 8 5 . 2 1</line><line>7 7 7 . 1 9</line><line>2 5 1 . 6 1</line></libs>\n</mineral><|fim_middle|>",
+   "record": "<mineral species=\"▢\">\n<raman resolution_cm1=\"1\"><top>1 0 1 4</top><next>6 6 6</next><next>3 8 9</next><next>3 2 3</next></raman>\n<libs temperature_k=\"10000\"><peak rel=\"43\">2 1 2 . 4 1</peak><peak rel=\"100\">2 5 1 . 6 1</peak><peak rel=\"33\">2 5 2 . 8 5</peak><peak rel=\"5\">2 7 7 . 9 8</peak><peak rel=\"100\">2 8 5 . 2 1</peak><peak rel=\"58\">2 8 8 . 1 6</peak><peak rel=\"5\">3 8 3 . 2 3</peak><peak rel=\"9\">3 8 3 . 8 3</peak><peak rel=\"100\">4 2 2 . 6 7</peak><peak rel=\"12\">4 3 0 . 2 5</peak><peak rel=\"12\">4 4 5 . 4 8</peak><peak rel=\"8\">6 4 3 . 9 1</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak></libs>\n</mineral>",
+   "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"1\"><top>1 0 1 4</top><next>6 6 6</next><next>3 8 9</next><next>3 2 3</next></raman>\n<libs temperature_k=\"10000\"><peak rel=\"43\">2 1 2 . 4 1</peak><peak rel=\"100\">2 5 1 . 6 1</peak><peak rel=\"33\">2 5 2 . 8 5</peak><peak rel=\"5\">2 7 7 . 9 8</peak><peak rel=\"100\">2 8 5 . 2 1</peak><peak rel=\"58\">2 8 8 . 1 6</peak><peak rel=\"5\">3 8 3 . 2 3</peak><peak rel=\"9\">3 8 3 . 8 3</peak><peak rel=\"100\">4 2 2 . 6 7</peak><peak rel=\"12\">4 3 0 . 2 5</peak><peak rel=\"12\">4 4 5 . 4 8</peak><peak rel=\"8\">6 4 3 . 9 1</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak></libs>\n</mineral><|fim_middle|>",
    "ids": [
     100258,
     27,
@@ -4395,24 +5292,89 @@
     397,
     27,
     36819,
-    1822,
-    1074,
-    29,
-    19,
-    220,
+    9499,
+    4803,
+    429,
+    1041,
+    410,
+    3164,
+    23635,
+    1375,
+    429,
+    3391,
+    760,
     17,
+    220,
+    16,
     220,
     17,
     662,
     220,
+    19,
+    220,
+    16,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
+    17,
+    220,
+    20,
+    220,
+    16,
+    662,
+    220,
     21,
     220,
-    22,
+    16,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
+    23635,
+    1375,
+    429,
+    1644,
+    760,
+    17,
+    220,
+    20,
+    220,
+    17,
+    662,
+    220,
+    23,
+    220,
+    20,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    20,
+    760,
+    17,
+    220,
+    22,
+    220,
+    22,
+    662,
+    220,
+    24,
+    220,
+    23,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
     17,
     220,
     23,
@@ -4424,10 +5386,139 @@
     220,
     16,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
+    23635,
+    1375,
+    429,
+    2970,
+    760,
+    17,
+    220,
+    23,
+    220,
+    23,
+    662,
+    220,
+    16,
+    220,
+    21,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    20,
+    760,
+    18,
+    220,
+    23,
+    220,
+    18,
+    662,
+    220,
+    17,
+    220,
+    18,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    24,
+    760,
+    18,
+    220,
+    23,
+    220,
+    18,
+    662,
+    220,
+    23,
+    220,
+    18,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
+    19,
+    220,
+    17,
+    220,
+    17,
+    662,
+    220,
+    21,
+    220,
+    22,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    717,
+    760,
+    19,
+    220,
+    18,
+    220,
+    15,
+    662,
+    220,
+    17,
+    220,
+    20,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    717,
+    760,
+    19,
+    220,
+    19,
+    220,
+    20,
+    662,
+    220,
+    19,
+    220,
+    23,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    23,
+    760,
+    21,
+    220,
+    19,
+    220,
+    18,
+    662,
+    220,
+    24,
+    220,
+    16,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    1041,
+    760,
     22,
     220,
     22,
@@ -4439,22 +5530,61 @@
     220,
     24,
     524,
-    1074,
+    23635,
     1822,
-    1074,
-    29,
+    23635,
+    1375,
+    429,
+    6028,
+    760,
+    22,
+    220,
+    22,
+    220,
+    22,
+    662,
+    220,
+    19,
+    220,
     17,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    3391,
+    760,
+    22,
+    220,
+    22,
+    220,
+    22,
+    662,
     220,
     20,
     220,
-    16,
+    19,
+    524,
+    23635,
+    1822,
+    23635,
+    1375,
+    429,
+    3391,
+    760,
+    23,
+    220,
+    19,
+    220,
+    19,
     662,
     220,
     21,
     220,
-    16,
+    19,
     524,
-    1074,
+    23635,
     1500,
     36819,
     397,
@@ -4469,23 +5599,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Diopside",
-   "recorded": {
-    "v3l": {
-     "text": "Diopside",
-     "answer": "Diopside",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the mineral is not present in the sample, the value of the mineral is set to zero. The mineral is then added",
-     "answer": "the mineral is not present in the sample, the value of the mineral is set to zero. The mineral is then added",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Diopside"
   },
   {
    "id": "Diopside:formula>name",
@@ -4526,23 +5640,7 @@
     "\"",
     "\n"
    ],
-   "gold": "Diopside",
-   "recorded": {
-    "v3l": {
-     "text": "Diopside",
-     "answer": "Diopside",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the species of the mineral is CaMgSi2O6. The formula is the chemical formula of the mineral.",
-     "answer": "the species of the mineral is CaMgSi2O6. The formula is the chemical formula of the mineral.",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "Diopside"
   },
   {
    "id": "Diopside:name>formula",
@@ -4574,28 +5672,12 @@
     29,
     100259
    ],
-   "max_new": 24,
+   "max_new": 64,
    "stop": [
     "\"",
     "\n"
    ],
-   "gold": "CaMgSi2O6",
-   "recorded": {
-    "v3l": {
-     "text": "CaMgSi2O6",
-     "answer": "CaMgSi2O6",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": "</mineral> <mineral species=\"Diopside\" formula=\" \"></mineral> <mineral",
-     "answer": "</mineral> <mineral species=",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "CaMgSi2O6"
   },
   {
    "id": "Diopside:name>bands",
@@ -4658,23 +5740,7 @@
     "</raman>",
     "\n"
    ],
-   "gold": "<top>1014</top><next>666</next><next>389</next><next>323</next>",
-   "recorded": {
-    "v3l": {
-     "text": "<top>1014</top><next>666</next><next>389</next><next>323</next>",
-     "answer": "<top>1014</top><next>666</next><next>389</next><next>323</next>",
-     "status": "HIT",
-     "quant": "Q8_0",
-     "device": "cpu"
-    },
-    "base": {
-     "text": " the same as the one in the previous example, but with a different laser nm. The same goes for the other parameters, such as the laser power, the laser wavelength, the laser pulse duration, the laser repetition rate, the laser pulse",
-     "answer": "the same as the one in the previous example, but with a different laser nm. The same goes for the other parameters, such as the laser power, the laser wavelength, the laser pulse duration, the laser repetition rate, the laser pulse",
-     "status": "MISS",
-     "quant": "Q8_0",
-     "device": "cpu"
-    }
-   }
+   "gold": "<top>1014</top><next>666</next><next>389</next><next>323</next>"
   }
  ]
 }

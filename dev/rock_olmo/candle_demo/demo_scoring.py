@@ -16,6 +16,7 @@ every rule here; test_probe_lib.js checks the two agree on every stored response
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import sys
@@ -151,6 +152,37 @@ def polymorphs(species: str) -> list[str]:
             if comp:
                 _POLY[sp] = [o for o, c in recs if o != sp and _same(c, comp)]
     return _POLY.get(species, [])
+
+
+#: The record file the demo's probe files are built from since 2026-10-27: p23f's §23f records (the current formula
+#: spelling; every element's LIBS lines, which the measured block needs). probe_chains.RECORDS stays the research default.
+DEMO_RECORDS = os.path.expanduser("~/corpora/rock-olmo-training/v7/stage2f/docs/xml_records.json")
+
+
+def use_records(path: str) -> str:
+    """Point probe_chains (load_gold) and the polymorph table at `path`; the demo scripts call it from --records."""
+    global _POLY
+    path = os.path.expanduser(path)
+    if path != pc.RECORDS:
+        pc.RECORDS = path
+        _POLY = None
+    return path
+
+
+def candidates(species: str) -> list[str]:
+    """The species and its polymorphs: the names a formula alone cannot choose between."""
+    return [species, *polymorphs(species)]
+
+
+def shares(logprobs: dict[str, float]) -> dict[str, float]:
+    """log P(name | cue) per candidate -> the model's odds among them: a softmax over the candidates, three decimals,
+    largest first. The page shows them under the answer where a formula has polymorphs (operator, 2026-10-27)."""
+    if not logprobs:
+        return {}
+    top = max(logprobs.values())
+    w = {k: math.exp(v - top) for k, v in logprobs.items()}
+    z = sum(w.values())
+    return {k: round(v / z, 3) for k, v in sorted(w.items(), key=lambda kv: -kv[1])}
 
 
 def names(ans: str, name: str) -> bool:

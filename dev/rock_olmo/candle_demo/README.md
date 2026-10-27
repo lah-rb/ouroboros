@@ -15,6 +15,7 @@ Open **`spectra-demo.html`** in Chrome, Edge or Firefox, on Windows, macOS or Li
 - `?models=k1,k2` picks and orders the models shown; unknown keys are ignored. Example: `spectra-demo.html?models=base,p26b#polymorphs`. To add a query on Windows, paste a `file:///C:/Users/<you>/Downloads/spectra-demo.html?models=base,p26b` URL into the address bar.
 - Deep links open a view directly: `#polymorphs`, `#name>bands`, `#formula>name`, `#try`, `#training`.
 - **How it was trained** shows the corpus (the scraper's paper funnel, the stage-1 sources) and the four training stages with real training examples. It appears when the page was built with `training_story.json`.
+- **Polymorphs** and **Formula → name** show, under each answer for a species that shares its formula with others, the model's own odds among those twins (precomputed; a live run shows only its greedy answer).
 - **Try your own** needs live mode. Opened from disk, the page says so.
 
 ## Live mode (optional)
@@ -89,9 +90,9 @@ Then one line per canned probe and model:
 {"type":"response","model":"p23s2","probe":"Calcite:bands>name","text":"Calcite","answer":"Calcite","status":"HIT"}
 ```
 
-`text` is the raw generation, `answer` the extracted fill, `status` is `HIT`, `NEAR` or `MISS` (build_probes.judge). Probe ids are `<species>:<pair>` from `probes.json`.
+`text` is the raw generation, `answer` the extracted fill, `status` is `HIT`, `NEAR` or `MISS` (demo_scoring.judge). Probe ids are `<species>:<pair>` from `probes.json`. A canned formula → name or bands → name row for a species with polymorphs also carries `"candidates": {"Aragonite": 0.61, "Calcite": 0.39}`: the model's odds among the twins (log P(name) per polymorph, as `probe_notation` scores whole names, normalised over them). The page shows them under the answer; a live run shows only its greedy answer.
 
-**The cue set (optional).** One model's answers for every trained species, from the bands alone and from bands + LIBS lines (`cue_probes.json`). With it, the **Bands + LIBS lines → name** tab compares the two cues for that model; without it, the tab shows the models side by side.
+**The cue set (optional).** One model's answers for every trained species, from the bands alone and from bands + LIBS lines (`cue_probes.json`; the measured form since 2026-10-27: every element's lines at 10,000 K, unlabeled). With it, the **Bands + LIBS lines → name** tab compares the two cues for that model; without it, the tab shows the models side by side.
 
 - Rows: `{"type":"response","set":"cues","model":"p23s2","probe":"cues:Apjohnite:bands+lines>name","text":"Apjohnite","answer":"Apjohnite","status":"HIT"}`, two per species.
 - Meta: `"cue_set": {"model":"p23s2","n_species":1666,"counts":{"bands_hit":…,"lines_hit":…,"rescued":…,"hurt":…,"both_miss":…,"both_hit":…}}`. Rescued means bands alone miss and bands + lines HIT; hurt is the reverse. NEAR counts as a miss.
@@ -111,6 +112,7 @@ The page scores what a reader would call right or nearly right. The research pro
 |---|---|---|---|
 | bands → name, bands + lines → name | the name in the blank (a name with a parenthesis, e.g. Monazite-(Ce), included) | the name elsewhere in the answer | anything else |
 | formula → name | the name in the blank | **a polymorph twin** (same composition: aragonite for calcite), or the name elsewhere | anything else |
+| | the page also shows, under the answer, the model's own odds among the twins (`candidates`: precomputed whole-name probabilities, normalised over the species that share the formula) | | |
 | name → formula | the formula in the blank | **the formula anywhere in the generation**, in any notation (Fe2O3 for Fe3+2O3, FeS₂ for Fe(S2)), or **spelled out** (titanium dioxide) | anything else |
 | name → bands | **all four** reference bands within ±10 cm⁻¹, one-to-one | some of them | none |
 
@@ -144,22 +146,23 @@ node candle_demo/test_probe_lib.js
 - `build_page.py` fails if the page would load anything over the network.
 - Without `training_story.json`, `build_page.py` still builds; the page then hides the **How it was trained** tab.
 - `precompute.py --limit 2 --device cpu --model "base=OLMo 2 1B base=base"` is a quick check on CPU (float32). With `--limit`, it writes `responses.debug.jsonl`.
-- Without precomputed responses, `make_bootstrap_jsonl.py --recorded` converts the Q8_0 candle recordings stored in `probes.json` into a `responses.jsonl` for `v3l` and `base`. It does not overwrite a file that precompute.py wrote. (The bf16 references it read without `--recorded` are only in the pre-2026-10-27 probe files, in git history.)
-- **The probe files carry the current record spelling.** Since 2026-10-27, `probes.json` and `validation.json` are §23d's respelled copies (`bench/notation/{probes,validation}_respelled.json`, the v7 formulas: Fe2O3, not Fe3+2O3), and precompute.py judges name → formula against the formula the probe file carries (`demo_scoring.probe_gold`), as the page's JS scorer always did. Before that it read the v6 record file and marked a model's exact v7 formula NEAR (PROCEDURE §23d, §26a), so an older responses file understates that pair.
+- `make_bootstrap_jsonl.py` was the stopgap before precompute.py existed (the bf16 references and Q8_0 recordings of `v3l` / `base` stored in the 2026-09 probe files); the rebuilt probe files carry neither, so it only works on those files from git history.
+- **The probe files are built from the demo's record file** (`demo_scoring.DEMO_RECORDS`: p23f's §23f records, `--records` on every script). Since 2026-10-27 that gives the current formula spelling (Fe2O3, not Fe3+2O3), the LIBS lines in §23f's **measured form** (every element's lines at 10,000 K, unlabeled, in wavelength order with their relative intensities: the form the model trained on; the four-line block before that cost p26 44 species on the cue set), and **64 new tokens for name → formula** (24 cut the long formulas). `validation.json` is otherwise byte-identical to the research T-60 file (`bench/notation/validation_respelled.json`, which keeps 24). precompute.py judges name → formula against the formula the probe file carries (`demo_scoring.probe_gold`), as the page's JS scorer always did; before 2026-10-27 it read the v6 record file and marked a model's exact v7 formula NEAR (PROCEDURE §23d, §26a), so an older responses file understates that pair.
 
 The other pieces:
 
 ```sh
 cd dev/rock_olmo
-./.venv/bin/python candle_demo/build_probes.py            # probes.json + validation.json, bf16 references (GPU)
-./.venv/bin/python candle_demo/build_cue_probes.py        # cue_probes.json: 1666 trained species x 2 cues (no GPU)
+./.venv/bin/python candle_demo/build_probes.py            # probes.json + validation.json from --records (CPU; --reference adds the 2026-09 bf16 references, GPU)
+./.venv/bin/python candle_demo/build_cue_probes.py        # cue_probes.json: 1666 trained species x 2 cues, the measured LIBS form (no GPU)
 cd candle_demo
 ./target/release/spectra-demo quantize --src ~/models/rock-olmo/p22l-c6-xml1-r16-s2 \
     --out ~/models/spectra-demo/olmo2-1b-v3l-q8_0.gguf --dtype q8_0
 ./target/release/spectra-demo check-tokens --model ~/models/spectra-demo/olmo2-1b-v3l-q8_0.gguf --probes probes.json
 ./target/release/spectra-demo run --model ~/models/spectra-demo/olmo2-1b-v3l-q8_0.gguf \
     --probes validation.json --out /tmp/v.json
-cd .. && ./.venv/bin/python candle_demo/check_quant.py --probes candle_demo/validation.json --run /tmp/v.json --model v3l
+cd .. && ./.venv/bin/python candle_demo/check_quant.py --probes candle_demo/validation.json --run /tmp/v.json --model p26b \
+    --responses candle_demo/responses.validation.jsonl   # the bf16 reference is precompute's file (the probe files store none)
 # --probes candle_demo/probes.json ... --record stores a run in probes.json (make_bootstrap_jsonl.py --recorded reads it)
 ```
 
@@ -171,9 +174,9 @@ cd .. && ./.venv/bin/python candle_demo/check_quant.py --probes candle_demo/vali
 | `static/index.html` | the built page the server serves |
 | `page/template.html`, `page/probe_lib.js` | the page source |
 | `page/fonts/` | cached IBM Plex woff2 files and their manifest |
-| `probes.json` | the 50 canned probes (10 species × 5 pairs) in the current record spelling, with the Q8_0 recordings of `v3l` and `base` |
-| `validation.json` | the 180 rate probes (60 species × 3 pairs) |
-| `cue_probes.json` | the cue set: every trained species, bands alone and bands + LIBS lines |
+| `probes.json` | the 50 canned probes (10 species × 5 pairs), built from the demo's record file; the LIBS block in the measured form |
+| `validation.json` | the 180 rate probes (60 species × 3 pairs); name → formula gets 64 new tokens |
+| `cue_probes.json` | the cue set: every trained species, bands alone and bands + LIBS lines (the measured form; each species carries its peaks) |
 | `responses.jsonl` | the precomputed responses the page inlines |
 | `training_story.json` | the corpus numbers, the stages and their training examples for **How it was trained** |
 | `build_page.py`, `precompute.py`, `make_bootstrap_jsonl.py` | build the page and its responses |
