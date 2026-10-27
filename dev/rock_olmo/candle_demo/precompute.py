@@ -5,7 +5,9 @@ For each --model, in order: every canned probe (probes.json) and every validatio
 (validation.json, the §22l T group: 60 trained species × bands>name, name>formula, name>bands),
 greedy, at the probe's own max_new, without stop strings -- exactly as build_probes.py made its
 bf16 references (probe_chains.generate: left-padded batches of 16, grouped by max_new) -- and
-scored with build_probes.judge. The per-pair HIT rates over the validation set go in the meta line.
+scored by demo_scoring.judge against the gold the probe file carries (demo_scoring.probe_gold: the
+canned file's species, a validation probe's own gold; the record file only for the bands and lines).
+The per-pair HIT rates over the validation set go in the meta line.
 
 With --cue-model KEY, that model also runs the cue set (cue_probes.json, build_cue_probes.py):
 bands>name and bands+lines>name for every trained species. Its rows carry "set": "cues" and probe
@@ -54,7 +56,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer  # noqa: E402
 
 import probe_chains as pc  # noqa: E402
 import registry  # noqa: E402
-from demo_scoring import judge, polymorphs  # noqa: E402  (the demo's accounting; build_probes keeps the research rules)
+from demo_scoring import judge, polymorphs, probe_gold  # noqa: E402  (the demo's accounting; build_probes keeps the research rules)
 
 
 def polymorph_map(probes_file: str) -> dict:
@@ -248,7 +250,10 @@ def rescore(args, out: str) -> int:
     """Re-judge every stored generation (canned, validation, cue rows) with the current scorer and recompute the
     meta's rates and cue counts. No model runs. Added 2026-10-20, when the name scorer stopped cutting names at "("."""
     val_out = (out[: -len(".jsonl")] if out.endswith(".jsonl") else out) + ".validation.jsonl"
-    probes = {p["id"]: p for p in json.load(open(args.probes, encoding="utf-8"))["probes"]}
+    canned_doc = json.load(open(args.probes, encoding="utf-8"))
+    probes = {p["id"]: p for p in canned_doc["probes"]}
+    canned_species = {s["name"]: s for s in canned_doc.get("species", [])}
+    species_for = {p["id"]: canned_species for p in canned_doc["probes"]}  # a validation probe carries its own gold
     probes.update({p["id"]: p for p in json.load(open(args.validation, encoding="utf-8"))["probes"]})
     cue = json.load(open(args.cue_probes, encoding="utf-8")) if os.path.exists(args.cue_probes) else {"species": [], "probes": []}
     cue_gold = {s["name"]: s for s in cue["species"]}
@@ -258,7 +263,7 @@ def rescore(args, out: str) -> int:
     def rejudge(rows: list[dict]) -> None:
         for r in rows:
             p = probes[r["probe"]]
-            g = cue_gold[p["species"]] if r.get("set") == "cues" else gold(p["species"])
+            g = cue_gold[p["species"]] if r.get("set") == "cues" else probe_gold(p, species_for.get(r["probe"], {}), gold(p["species"]))
             ans, status = judge(p["pair"], r["text"], g)
             if status != r["status"]:
                 changed[(r["model"], r.get("set") or "main", p["pair"], f"{r['status']}->{status}")] += 1
@@ -338,7 +343,9 @@ def main() -> int:
     val_out = (out[: -len(".jsonl")] if out.endswith(".jsonl") else out) + ".validation.jsonl"
     paths = {m["key"]: resolve(m["source"]) for m in args.model}  # fail before any model loads
 
-    canned = json.load(open(args.probes, encoding="utf-8"))["probes"]
+    canned_doc = json.load(open(args.probes, encoding="utf-8"))
+    canned = canned_doc["probes"]
+    canned_species = {s["name"]: s for s in canned_doc.get("species", [])}  # the canned file's own gold (its formulas)
     val = json.load(open(args.validation, encoding="utf-8"))["probes"]
     cue = json.load(open(args.cue_probes, encoding="utf-8")) if args.cue_model else None
     if args.limit:
@@ -363,7 +370,7 @@ def main() -> int:
             texts = run_set(model, tok, probes, args.device, args.batch)
             mine[name] = []
             for p in probes:
-                ans, status = judge(p["pair"], texts[p["id"]], gold(p["species"]))
+                ans, status = judge(p["pair"], texts[p["id"]], probe_gold(p, canned_species if name == "canned" else {}, gold(p["species"])))
                 row = {"type": "response", "model": key, "probe": p["id"], "text": texts[p["id"]],
                        "answer": ans, "status": status}
                 sink.append(row)

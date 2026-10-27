@@ -183,3 +183,18 @@ def judge(pair: str, gen: str, g: dict) -> tuple[str, str]:
     if pair == "name>formula" and status == "MISS" and (formula_stated(gen, g["formula"]) or formula_spelled(gen, g["formula"])):
         status = "NEAR"
     return ans, status
+
+
+def probe_gold(p: dict, species: dict[str, dict], record: dict) -> dict:
+    """The record's gold (name, bands, lines) with the FORMULA THE PROBE FILE CARRIES: its species entry (the canned
+    file) or the probe's own gold (a validation name -> formula probe). precompute.py once judged name -> formula
+    against the v6 record file alone, whose formulas predate §23d's respelling, so a model's exact v7 formula was
+    marked NEAR (§23d's artifact, §26a) and the page understated the pair. The page's JS scorer always read the
+    probe file; this keeps the two on one gold."""
+    g = dict(record)
+    s = species.get(p.get("species", ""))
+    if s and s.get("formula"):
+        g["formula"] = s["formula"]
+    elif p.get("pair") == "name>formula" and isinstance(p.get("gold"), str) and p["gold"]:
+        g["formula"] = p["gold"]
+    return g

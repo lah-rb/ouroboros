@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""The demo's "How it was trained" tab: corpus stats, the stage 0-2 recipe and real examples of what the model was
-fed (root venv: it reads the scraper databank through corpus_stage1).
+"""The demo's "How it was trained" tab: corpus stats, the stage 0-3 recipe and real examples of what the model was
+fed (root venv: it reads the scraper databank through corpus_stage1). Stage 2 is p23f's single-record pass (§23f),
+stage 3 the sample pass p26b trained on top of it (§26b); the registry counts both as stage 2 (-s2, -s2a).
 
   cd dev/rock_olmo && ../../.venv/bin/python candle_demo/build_training_story.py   # -> candle_demo/training_story.json
 
@@ -80,9 +81,12 @@ def corpus_stats() -> dict:
     s1 = json.load(open(f"{R}/v7/stage1/manifest.json"))
     docs = json.load(open(f"{R}/v7/stage1/docs_manifest.json"))
     s0 = json.load(open(f"{R}/v6/stage0/packed_L/manifest.json"))
-    xml = json.load(open(f"{R}/v7/stage2/docs_manifest.json"))
-    s2b = json.load(open(f"{R}/v7/stage2b/manifest.json"))
-    s2l = json.load(open(f"{R}/v7/stage2l/manifest.json"))
+    xml = json.load(open(f"{R}/v7/stage2f/docs_manifest.json"))  # p23f's records (§23f), the stage-2 pass the page shows
+    s2b = json.load(open(f"{R}/v7/stage2fb/manifest.json"))
+    s2l = json.load(open(f"{R}/v7/stage2fl/manifest.json"))
+    x2 = json.load(open(f"{R}/v7/stage2tb/docs_manifest.json"))  # §26b's samples (xml2)
+    s3b = json.load(open(f"{R}/v7/stage2tb/manifest.json"))
+    s3l = json.load(open(f"{R}/v7/stage2tl/manifest.json"))
     label = {"paper_markdown": "Papers (OCR'd, figures and tables inlined)", "reference": "Reference facts, as prose frames",
              "webmineral": "Webmineral sheets", "supplement_markdown": "Paper supplements", "hom": "Handbook of Mineralogy",
              "pack_prose": "Packed paper facts, as prose", "binder_markdown": "The binder (foundations)",
@@ -105,6 +109,13 @@ def corpus_stats() -> dict:
             "species_trained": xml["species_trained"], "species_held_out": xml["species_untouched"],
             "budget_arm": {"tokens": s2b["train"]["tokens"], "share": s2b["share_by_role"]},
             "anneal": {"tokens": s2l["train"]["tokens"], "share": s2l["share_by_role"]},
+        },
+        "stage3": {  # the xml2 build keeps 15 % of stage 2's record rows, so the 100 untouched species stay untouched
+            "species_trained": x2["species_trained"], "species_held_out": xml["species_untouched"],
+            "real_multiphase_samples_held_out": x2["pack"]["multi_phase_held_out"],
+            "real_spectra": x2["real_pool"]["spectra_used"], "paper_samples": x2["pack"]["single_phase_samples_used"],
+            "budget_arm": {"tokens": s3b["train"]["tokens"], "share": s3b["share_by_role"]},
+            "anneal": {"tokens": s3l["train"]["tokens"], "share": s3l["share_by_role"]},
         },
     }
 
@@ -184,27 +195,66 @@ def ex_replay() -> tuple[dict, dict]:
 
 
 def ex_stage2() -> list[dict]:
-    want = [("g:bands>name", "Raman bands → name (positions written digit by digit)", "stage2b"),
-            ("g:bands+lines>name", "Raman bands + LIBS lines → name", "stage2b"),
-            ("g:formula>name", "Formula → name", "stage2b"),
-            ("g:name>formula", "Name → formula", "stage2l"),
-            ("raman", "Fill the Raman bands of a full record", "stage2b"),
-            ("g:bands>reference", "Denoise: a noisy reading → the reference bands (the anneal's two-step route)", "stage2l")]
+    """p23f's rows (§23f): the §23d record routes plus the LIBS layer, lines → elements and bands + elements → name."""
+    want = [("g:bands>name", "Raman bands → name (positions written digit by digit)", "stage2fb"),
+            ("g:bands+lines>name", "Raman bands + LIBS lines → name", "stage2fb"),
+            ("g:lines>elements", "LIBS lines → the elements present (new in this pass)", "stage2fb"),
+            ("g:bands+elements>name", "Raman bands + the elements → name (the second step of the chained route)", "stage2fb"),
+            ("g:formula>name", "Formula → name", "stage2fb"),
+            ("g:name>formula", "Name → formula", "stage2fl"),
+            ("raman", "Fill the Raman bands of a full record", "stage2fb"),
+            ("g:bands>reference", "Denoise: a noisy reading → the reference bands (the anneal's two-step route)", "stage2fl")]
     out = []
     for kind, title, corpus in want:
         for r in jsonl(f"{R}/v7/{corpus}/docs/xml_fim.jsonl"):
             if r["species"] == SPECIES and r["kind"] == kind and not r.get("val") and r["order"] == "psm" and (
                 kind not in ("g:bands>name", "g:bands+lines>name") or r.get("instrument") in ("portable", "handheld")):
-                note = ", ".join(f"{k} {r[k]}" for k in ("instrument", "grid", "offset", "severity") if k in r)
+                note = ", ".join(f"{k} {r[k]}" for k in ("instrument", "grid", "offset", "severity") if k in r and r[k] not in (None, "none"))
                 out.append({"title": title, "source": f"{corpus} · {r['ex_id']}", "prompt": r["prompt"], "completion": r["completion"],
                             "note": (note and f"Instrument draw: {note}. ") + "The loss is on the completion only."})
                 break
-    for r in jsonl(f"{R}/v7/stage2b/docs/xml_plain.jsonl"):
+    for r in jsonl(f"{R}/v7/stage2fb/docs/xml_plain.jsonl"):
         if f'species="{SPECIES}"' in r["text"]:
             rec = next(blk for blk in r["text"].split("\n\n") if f'species="{SPECIES}"' in blk)
-            out.append({"title": "A whole record, read as plain text", "source": "stage2 · xml_plain bundle", "text": rec.strip(),
+            out.append({"title": "A whole record, read as plain text", "source": "stage2fb · xml_plain bundle", "text": rec.strip(),
                         "note": "Catalogue bundles, full loss: the schema itself."})
             break
+    return out
+
+
+def ex_stage3() -> list[dict]:
+    """p26b's sample rows (§26, §26b): one Calcite sample of each kind the page should show, PSM order where the
+    corpus has one. The x2 rows: chain = the observed blocks -> every phase line and the end of the sample;
+    group = the next phase's bands and elements; name = that phase's species; lookup = a group alone -> species."""
+    want = [(("x2:chain", "single"), "A one-mineral sample: the observed bands and lines → its phase, then the end of the sample",
+             "One phase is the base case: the model claims the bands it explains (an impurity band is left out), reads the elements off the lines, names the species, and closes the sample."),
+            (("x2:group", "mix2"), "Sort: which of the observed bands (and elements) belong to the next phase",
+             "A two-mineral mixture, strongest phase first. Position-sorted bands, intensities where the instrument gives them."),
+            (("x2:name", "mix2"), "Name the phase from the bands and elements it was given",
+             "The group is shown; the blank is the species."),
+            (("x2:chain", "mix2"), "The whole answer for a two-mineral mixture: both phases, strongest first",
+             "The model decides where the list ends: writing </sample> after one phase is the single-mineral answer."),
+            (("x2:chain", "libs_only"), "LIBS lines alone → the phase (new in this pass)",
+             "No Raman block at all: the elements and the species come from the lines."),
+            (("x2:chain", "pack"), "A real sample from a paper: its measured Raman peaks → the phase",
+             "Peaks the scraper's reviewers verified in the paper (natural, ambient); a single phase here, the multi-phase paper samples are held out as the real test set."),
+            (("x2:lookup", "real"), "Lookup: a measured RRUFF spectrum's bands and elements → the species",
+             "The single-mineral record as a one-phase sample, on a measured spectrum rather than the canonical bands.")]
+    out = []
+    for (kind, variant), title, note in want:
+        best = None
+        for r in jsonl(f"{R}/v7/stage2tb/docs/xml_fim.jsonl"):
+            if r["kind"] != kind or r.get("variant") != variant or r.get("val"):
+                continue
+            if r.get("species") != SPECIES and f"<species>{SPECIES}</species>" not in r["completion"]:
+                continue
+            if best is None or (r["order"] == "psm" and best["order"] != "psm"):
+                best = r
+            if best["order"] == "psm":
+                break
+        if best is not None:
+            out.append({"title": title, "source": f"stage2tb · {best['ex_id']}", "prompt": best["prompt"], "completion": best["completion"],
+                        "note": note + " The loss is on the completion only."})
     return out
 
 
@@ -227,11 +277,17 @@ def main() -> int:
              "schedule": "9,346 steps · 612 M tokens · lr 4e-5, halved to 2e-5 at step 1,100 · replay 30 → 50 → 40 % under a forecast guard · 2 × RTX 3090, 33 h",
              "why": "Read the field: papers, their supplements, reference facts and encyclopaedic sheets, while replay keeps general ability.",
              "examples": [*ex_papers(), ex_reference(), ex_pack(), plain, fim]},
-            {"key": "s2", "name": "Stage 2 · records with one blank", "model": "p23c-c7-xml1-r18-s2a",
-             "init": "stage 1", "data": "One XML record per mineral (1,685 species); each training example blanks one field",
-             "schedule": "Budget arm: 1,260 steps, 41.3 M tokens, lr 2e-5 → 0. Anneal: 617 steps, 20.2 M tokens, lr 1e-5 → 0, clean then graded instrument noise",
-             "why": "Turn what stage 1 read into answers: fill the blank from the cue (bands, lines, formula, name), on clean and instrument-like readings.",
+            {"key": "s2", "name": "Stage 2 · records with one blank", "model": "p23f-c7-xml1-r21-s2a",
+             "init": "stage 1", "data": "One XML record per mineral (1,685 species), its Raman bands and its full LIBS line set; each training example blanks one field",
+             "schedule": "Budget arm: 2,997 steps, 98.2 M tokens, lr 2e-5 → 0. Anneal: 1,072 steps, 35.1 M tokens, lr 1e-5 → 0, clean then graded instrument noise",
+             "why": "Turn what stage 1 read into answers: fill the blank from the cue (bands, lines, formula, name), on clean and instrument-like readings; read the elements off the LIBS lines.",
              "examples": ex_stage2()},
+            {"key": "s3", "name": "Stage 3 · the sample: several phases, strongest first", "model": "p26b-c7-xml2-r39-s2a",
+             "init": "stage 2",
+             "data": "Samples instead of records: the observed Raman bands and LIBS lines of one mineral, of a two- or three-mineral mixture, of a measured RRUFF spectrum or of a paper's sample; the answer lists the phases, each as the bands and elements it claims and then its name (1,666 species; the 269 real multi-phase paper samples held out)",
+             "schedule": "Budget arm: 3,196 steps, 104.7 M tokens, lr held at 2e-5. Anneal: 1,861 steps, 61.0 M tokens, lr 2e-5 → 0 (1 − √t)",
+             "why": "A rock is rarely one mineral. The model learns to sort the observed bands into phases before naming each, to stop after the last one, and to name a phase from LIBS lines alone. The registry counts this as a second stage-2 pass (-s2, -s2a).",
+             "examples": ex_stage3()},
         ],
     }
     out = os.path.join(HERE, "training_story.json")

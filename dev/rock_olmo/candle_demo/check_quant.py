@@ -3,6 +3,8 @@
 
   ./.venv/bin/python candle_demo/check_quant.py --probes candle_demo/validation.json \\
       --run ~/tmp/analysis/candle_demo/validation_v3l_q6k.json --model v3l
+  ./.venv/bin/python candle_demo/check_quant.py --probes candle_demo/validation.json --model p26b \\
+      --run ~/tmp/validation_p26b_q8.json --responses candle_demo/responses.validation.jsonl   # no stored references
 
 Per pair: HITs for bf16 and for the quantized run (the probes' own rules, build_probes.judge),
 how many verdicts agree, and how many generations are identical text.
@@ -24,6 +26,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 
 import probe_chains as pc  # noqa: E402
 from build_probes import judge  # noqa: E402
+from demo_scoring import probe_gold  # noqa: E402  (the formula the probe file carries; the record file's predates §23d)
 
 
 def main() -> int:
@@ -31,16 +34,30 @@ def main() -> int:
     ap.add_argument("--probes", required=True)
     ap.add_argument("--run", required=True)
     ap.add_argument("--model", required=True)
+    ap.add_argument("--responses", help="a precompute.py responses or *.validation.jsonl whose rows for --model are the bf16 "
+                    "reference (re-judged here by the same rules), for probe files without stored references (since 2026-10-27)")
     ap.add_argument("--record", action="store_true")
     args = ap.parse_args()
     doc = json.load(open(args.probes))
     run = json.load(open(os.path.expanduser(args.run)))
     gens = {r["id"]: r["gen"] for r in run["rows"]}
+    refs = {}
+    if args.responses:
+        with open(os.path.expanduser(args.responses), encoding="utf-8") as fh:
+            for line in fh:
+                r = json.loads(line) if line.strip() else {}
+                if r.get("type") == "response" and r.get("model") == args.model and not r.get("set"):
+                    refs[r["probe"]] = r["text"]
+    species = {s["name"]: s for s in doc.get("species", [])}
     tally = collections.defaultdict(lambda: collections.Counter())
     changed = []
     for p in doc["probes"]:
-        g = pc.load_gold(p["species"])
-        ref = p["reference"][args.model]
+        g = probe_gold(p, species, pc.load_gold(p["species"]))
+        if args.responses:
+            rans, rstatus = judge(p["pair"], refs[p["id"]], g)
+            ref = {"text": refs[p["id"]], "answer": rans, "status": rstatus}
+        else:
+            ref = p["reference"][args.model]
         text = gens[p["id"]]["text"]
         ans, status = judge(p["pair"], text, g)
         t = tally[p["pair"]]

@@ -1,12 +1,12 @@
 {
- "built_at": "2026-10-20T08:27:02",
+ "built_at": "2026-10-27T07:52:14",
  "scraper": {
   "catalogued": 18063,
   "extracted": 7144,
   "accepted": 4269,
   "denied": 2755,
   "packed": 4269,
-  "translated": 839,
+  "translated": 840,
   "tables_triaged": 1636,
   "figures": 102199,
   "supplements": 406,
@@ -101,23 +101,50 @@
    "species_trained": 1685,
    "species_held_out": 100,
    "budget_arm": {
-    "tokens": 41299968,
+    "tokens": 98234368,
     "share": {
-     "xml_fim": 0.6272,
-     "other": 0.0694,
+     "xml_fim": 0.6274,
+     "other": 0.0699,
      "replay": 0.08,
-     "xml_plain": 0.0232,
-     "paper": 0.2001
+     "xml_plain": 0.0226,
+     "paper": 0.2
     }
    },
    "anneal": {
-    "tokens": 20234240,
+    "tokens": 35139584,
     "share": {
-     "xml_fim": 0.6527,
      "other": 0.05,
-     "xml_plain": 0.0474,
+     "xml_fim": 0.6372,
+     "xml_plain": 0.0629,
      "replay": 0.07,
      "paper": 0.18
+    }
+   }
+  },
+  "stage3": {
+   "species_trained": 1666,
+   "species_held_out": 100,
+   "real_multiphase_samples_held_out": 269,
+   "real_spectra": 2150,
+   "paper_samples": 355,
+   "budget_arm": {
+    "tokens": 104734720,
+    "share": {
+     "xml_fim": 0.6028,
+     "other": 0.07,
+     "xml_plain": 0.0472,
+     "replay": 0.08,
+     "paper": 0.2
+    }
+   },
+   "anneal": {
+    "tokens": 60989440,
+    "share": {
+     "xml_fim": 0.6193,
+     "other": 0.0497,
+     "xml_plain": 0.0814,
+     "replay": 0.0694,
+     "paper": 0.1802
     }
    }
   }
@@ -190,59 +217,133 @@
   {
    "key": "s2",
    "name": "Stage 2 · records with one blank",
-   "model": "p23c-c7-xml1-r18-s2a",
+   "model": "p23f-c7-xml1-r21-s2a",
    "init": "stage 1",
-   "data": "One XML record per mineral (1,685 species); each training example blanks one field",
-   "schedule": "Budget arm: 1,260 steps, 41.3 M tokens, lr 2e-5 → 0. Anneal: 617 steps, 20.2 M tokens, lr 1e-5 → 0, clean then graded instrument noise",
-   "why": "Turn what stage 1 read into answers: fill the blank from the cue (bands, lines, formula, name), on clean and instrument-like readings.",
+   "data": "One XML record per mineral (1,685 species), its Raman bands and its full LIBS line set; each training example blanks one field",
+   "schedule": "Budget arm: 2,997 steps, 98.2 M tokens, lr 2e-5 → 0. Anneal: 1,072 steps, 35.1 M tokens, lr 1e-5 → 0, clean then graded instrument noise",
+   "why": "Turn what stage 1 read into answers: fill the blank from the cue (bands, lines, formula, name), on clean and instrument-like readings; read the elements off the LIBS lines.",
    "examples": [
     {
      "title": "Raman bands → name (positions written digit by digit)",
-     "source": "stage2b · xmlr:Calcite:g:bands>name:t4",
+     "source": "stage2fb · xmlr:Calcite:g:bands>name:t4",
      "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"5\"><top>1 0 9 0</top><next>2 9 0</next><next>1 5 0</next><next>1 1 9 0</next></raman>\n</mineral><|fim_middle|>",
      "completion": "Calcite",
      "note": "Instrument draw: instrument portable, grid 5, offset 0.0. The loss is on the completion only."
     },
     {
      "title": "Raman bands + LIBS lines → name",
-     "source": "stage2b · xmlr:Calcite:g:bands+lines>name:t0",
-     "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"5\"><top>1 0 9 0</top><next>2 8 0</next><next>1 5 5</next><next>1 1 9 0</next></raman>\n<libs><line>1 9 3 . 1 7</line><line>4 2 2 . 7 5</line><line>7 7 7 . 1 3</line><line>7 7 7 . 4 0</line></libs>\n</mineral><|fim_middle|>",
+     "source": "stage2fb · xmlr:Calcite:g:bands+lines>name:t0",
+     "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\">\n<raman resolution_cm1=\"5\"><top>1 0 9 0</top><next>2 8 0</next><next>1 5 5</next><next>1 1 9 0</next></raman>\n<libs temperature_k=\"8000\"><peak rel=\"100\">1 9 3 . 0 0</peak><peak rel=\"6\">2 4 7 . 7 7</peak><peak rel=\"100\">4 2 2 . 6 1</peak><peak rel=\"7\">4 3 0 . 3 5</peak><peak rel=\"7\">4 4 5 . 5 4</peak><peak rel=\"5\">6 4 3 . 8 1</peak><peak rel=\"100\">7 7 7 . 0 9</peak><peak rel=\"71\">7 7 7 . 3 3</peak><peak rel=\"43\">7 7 7 . 6 3</peak><peak rel=\"40\">8 4 4 . 7 3</peak><peak rel=\"0.4\">9 0 9 . 4 6</peak><peak rel=\"0.4\">9 4 0 . 6 3</peak></libs>\n</mineral><|fim_middle|>",
      "completion": "Calcite",
      "note": "Instrument draw: instrument portable, grid 5, offset 0.0. The loss is on the completion only."
     },
     {
+     "title": "LIBS lines → the elements present (new in this pass)",
+     "source": "stage2fb · xmlr:Calcite:g:lines>elements:t0",
+     "prompt": "<|fim_prefix|><mineral elements=\"<|fim_suffix|>\">\n<libs temperature_k=\"11800\"><peak rel=\"100\">1 9 3 . 1 5</peak><peak rel=\"6\">2 4 7 . 9 5</peak><peak rel=\"100\">4 2 2 . 5 9</peak><peak rel=\"17\">4 3 0 . 1 6</peak><peak rel=\"16\">4 4 5 . 4 0</peak><peak rel=\"11\">6 4 3 . 9 4</peak><peak rel=\"100\">7 7 7 . 1 7</peak><peak rel=\"71\">7 7 7 . 4 7</peak><peak rel=\"43\">7 7 7 . 6 1</peak><peak rel=\"45\">8 4 4 . 6 7</peak><peak rel=\"0.8\">9 0 9 . 4 5</peak><peak rel=\"0.8\">9 4 0 . 6 3</peak></libs>\n</mineral><|fim_middle|>",
+     "completion": "C Ca O",
+     "note": "Instrument draw: offset 0.0. The loss is on the completion only."
+    },
+    {
+     "title": "Raman bands + the elements → name (the second step of the chained route)",
+     "source": "stage2fb · xmlr:Calcite:g:bands+elements>name:t0",
+     "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\" elements=\"C Ca O\">\n<raman resolution_cm1=\"1\"><top>1 0 8 5</top><next>2 8 3</next><next>1 5 6</next><next>1 1 9 1</next></raman>\n</mineral><|fim_middle|>",
+     "completion": "Calcite",
+     "note": "Instrument draw: instrument lab, grid 1, offset 0.0. The loss is on the completion only."
+    },
+    {
      "title": "Formula → name",
-     "source": "stage2b · xmlg:Calcite:g:formula>name:R:sf:psm#0",
+     "source": "stage2fb · xmlg:Calcite:g:formula>name:R:sf:psm#0",
      "prompt": "<|fim_prefix|><mineral species=\"<|fim_suffix|>\" formula=\"CaCO3\">\n</mineral><|fim_middle|>",
      "completion": "Calcite",
      "note": "The loss is on the completion only."
     },
     {
      "title": "Name → formula",
-     "source": "stage2l · xmlg:Calcite:g:name>formula:R:sf:psm#0",
+     "source": "stage2fl · xmlg:Calcite:g:name>formula:R:sf:psm#0",
      "prompt": "<|fim_prefix|><mineral species=\"Calcite\" formula=\"<|fim_suffix|>\">\n</mineral><|fim_middle|>",
      "completion": "CaCO3",
      "note": "The loss is on the completion only."
     },
     {
      "title": "Fill the Raman bands of a full record",
-     "source": "stage2b · xml:Calcite:full:raman:p0:psm",
-     "prompt": "<|fim_prefix|><mineral species=\"Calcite\" formula=\"CaCO3\" system=\"trigonal\">\n<raman laser_nm=\"785\"><|fim_suffix|></raman>\n<libs><line>193.09</line><line>422.67</line><line>777.19</line><line>777.42</line></libs>\n</mineral><|fim_middle|>",
+     "source": "stage2fb · xml:Calcite:full:raman:p0:psm",
+     "prompt": "<|fim_prefix|><mineral species=\"Calcite\" formula=\"CaCO3\" system=\"trigonal\">\n<raman laser_nm=\"785\"><|fim_suffix|></raman>\n<libs temperature_k=\"10000\">\n<element symbol=\"C\" stage=\"I\"><line rel=\"100\">193.09</line><line rel=\"6\">247.86</line><line rel=\"0.6\">940.57</line><line rel=\"0.6\">909.48</line></element>\n<element symbol=\"Ca\" stage=\"I\"><line rel=\"100\">422.67</line><line rel=\"12\">430.25</line><line rel=\"12\">445.48</line><line rel=\"8\">643.91</line></element>\n<element symbol=\"O\" stage=\"I\"><line rel=\"100\">777.19</line><line rel=\"71\">777.42</line><line rel=\"43\">844.64</line><line rel=\"43\">777.54</line></element>\n</libs>\n</mineral><|fim_middle|>",
      "completion": "<top>1086</top><next>282</next><next>155</next><next>1191</next>",
      "note": "The loss is on the completion only."
     },
     {
      "title": "Denoise: a noisy reading → the reference bands (the anneal's two-step route)",
-     "source": "stage2l · xmll:Calcite:g:bands>reference:t1:a0",
+     "source": "stage2fl · xmll:Calcite:g:bands>reference:t1:a0",
      "prompt": "<|fim_prefix|><mineral>\n<raman resolution_cm1=\"5\"><top>1 0 8 5</top><next>2 8 5</next><next>1 5 5</next><next>1 1 8 5</next></raman>\n<reference><|fim_suffix|></reference>\n</mineral><|fim_middle|>",
      "completion": "<top>1 0 8 6</top><next>2 8 2</next><next>1 5 5</next><next>1 1 9 1</next>",
      "note": "Instrument draw: instrument portable, grid 5, offset 0.0, severity 0.055. The loss is on the completion only."
     },
     {
      "title": "A whole record, read as plain text",
-     "source": "stage2 · xml_plain bundle",
-     "text": "<mineral species=\"Calcite\" formula=\"CaCO3\" system=\"trigonal\">\n<libs><line>193.09</line><line>422.67</line><line>777.19</line><line>777.42</line></libs>\n<raman laser_nm=\"785\"><top>1086</top><next>282</next><next>155</next><next>1191</next></raman>\n</mineral>",
+     "source": "stage2fb · xml_plain bundle",
+     "text": "<mineral species=\"Calcite\" formula=\"CaCO3\" system=\"trigonal\">\n<libs temperature_k=\"10000\">\n<element symbol=\"C\" stage=\"I\"><line rel=\"100\">193.09</line><line rel=\"6\">247.86</line><line rel=\"0.6\">940.57</line><line rel=\"0.6\">909.48</line></element>\n<element symbol=\"Ca\" stage=\"I\"><line rel=\"100\">422.67</line><line rel=\"12\">430.25</line><line rel=\"12\">445.48</line><line rel=\"8\">643.91</line></element>\n<element symbol=\"O\" stage=\"I\"><line rel=\"100\">777.19</line><line rel=\"71\">777.42</line><line rel=\"43\">844.64</line><line rel=\"43\">777.54</line></element>\n</libs>\n<raman laser_nm=\"785\"><top>1086</top><next>282</next><next>155</next><next>1191</next></raman>\n</mineral>",
      "note": "Catalogue bundles, full loss: the schema itself."
+    }
+   ]
+  },
+  {
+   "key": "s3",
+   "name": "Stage 3 · the sample: several phases, strongest first",
+   "model": "p26b-c7-xml2-r39-s2a",
+   "init": "stage 2",
+   "data": "Samples instead of records: the observed Raman bands and LIBS lines of one mineral, of a two- or three-mineral mixture, of a measured RRUFF spectrum or of a paper's sample; the answer lists the phases, each as the bands and elements it claims and then its name (1,666 species; the 269 real multi-phase paper samples held out)",
+   "schedule": "Budget arm: 3,196 steps, 104.7 M tokens, lr held at 2e-5. Anneal: 1,861 steps, 61.0 M tokens, lr 2e-5 → 0 (1 − √t)",
+   "why": "A rock is rarely one mineral. The model learns to sort the observed bands into phases before naming each, to stop after the last one, and to name a phase from LIBS lines alone. The registry counts this as a second stage-2 pass (-s2, -s2a).",
+   "examples": [
+    {
+     "title": "A one-mineral sample: the observed bands and lines → its phase, then the end of the sample",
+     "source": "stage2tb · x2:Calcite:single:e1:x2:chain:",
+     "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band>1 5 5</band><band>2 8 2</band><band>7 1 3</band><band>1 0 8 6</band><band>1 1 9 1</band><band>1 2 0 4</band><band>1 2 1 4</band></raman>\n<libs temperature_k=\"10900\"><peak rel=\"100\">1 9 3 . 0 7</peak><peak rel=\"6\">2 4 7 . 9 1</peak><peak rel=\"100\">4 2 2 . 7 0</peak><peak rel=\"14\">4 3 0 . 3 4</peak><peak rel=\"14\">4 4 5 . 4 2</peak><peak rel=\"10\">6 4 3 . 8 2</peak><peak rel=\"100\">7 7 7 . 1 5</peak><peak rel=\"71\">7 7 7 . 3 4</peak><peak rel=\"43\">7 7 7 . 4 8</peak><peak rel=\"44\">8 4 4 . 6 1</peak><peak rel=\"0.7\">9 0 9 . 4 4</peak><peak rel=\"0.7\">9 4 0 . 5 2</peak></libs>\n<|fim_suffix|>\n</sample><|fim_middle|>",
+     "completion": "<phase><raman><band>1 5 5</band><band>2 8 2</band><band>7 1 3</band><band>1 0 8 6</band><band>1 1 9 1</band><band>1 2 0 4</band><band>1 2 1 4</band></raman><elements>C Ca O</elements><species>Calcite</species></phase>",
+     "note": "One phase is the base case: the model claims the bands it explains (an impurity band is left out), reads the elements off the lines, names the species, and closes the sample. The loss is on the completion only."
+    },
+    {
+     "title": "Sort: which of the observed bands (and elements) belong to the next phase",
+     "source": "stage2tb · x2:Calcite:mix:0:x2:group:1",
+     "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band>1 5 4</band><band>2 8 0</band><band>7 1 3</band><band>8 1 3</band><band>9 0 5</band><band>1 0 8 6</band><band>2 0 0 5</band><band>2 3 9 1</band><band>2 4 5 5</band><band>2 4 9 4</band></raman>\n<libs><peak>1 9 3 . 0 4</peak><peak>2 1 2 . 5 0</peak><peak>2 4 7 . 8 0</peak><peak>2 5 1 . 6 8</peak><peak>2 5 2 . 7 7</peak><peak>2 8 8 . 1 3</peak><peak>3 6 0 . 0 5</peak><peak>3 6 3 . 6 4</peak><peak>3 6 4 . 2 3</peak><peak>3 6 5 . 4 3</peak><peak>3 8 6 . 4 3</peak><peak>3 8 8 . 9 7</peak><peak>4 2 2 . 7 5</peak><peak>4 3 0 . 2 9</peak><peak>4 4 5 . 4 5</peak><peak>4 6 8 . 8 2</peak><peak>4 9 8 . 1 4</peak><peak>5 8 8 . 9 7</peak><peak>5 8 9 . 4 9</peak><peak>6 4 3 . 8 1</peak><peak>6 8 5 . 5 6</peak><peak>6 9 0 . 2 3</peak><peak>7 3 9 . 8 0</peak><peak>7 7 5 . 5 7</peak><peak>7 7 7 . 1 0</peak><peak>7 7 7 . 3 4</peak><peak>7 7 7 . 5 0</peak><peak>8 1 8 . 2 6</peak><peak>8 1 9 . 5 0</peak><peak>8 4 4 . 5 5</peak><peak>9 0 9 . 4 2</peak><peak>9 4 0 . 6 3</peak></libs>\n<phase><raman><band>1 5 4</band><band>2 8 0</band><band>7 1 3</band><band>1 0 8 6</band></raman><elements>C Ca O</elements><species>Calcite</species></phase>\n<phase><|fim_suffix|></phase>\n</sample><|fim_middle|>",
+     "completion": "<raman><band>8 1 3</band><band>9 0 5</band><band>2 0 0 5</band><band>2 3 9 1</band><band>2 4 5 5</band><band>2 4 9 4</band></raman><elements>Ca F Na O Si Ti Zr</elements>",
+     "note": "A two-mineral mixture, strongest phase first. Position-sorted bands, intensities where the instrument gives them. The loss is on the completion only."
+    },
+    {
+     "title": "Name the phase from the bands and elements it was given",
+     "source": "stage2tb · x2:Calcite:mix:0:x2:name:0",
+     "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band>1 5 4</band><band>2 8 0</band><band>7 1 3</band><band>8 1 3</band><band>9 0 5</band><band>1 0 8 6</band><band>2 0 0 5</band><band>2 3 9 1</band><band>2 4 5 5</band><band>2 4 9 4</band></raman>\n<libs><peak>1 9 3 . 0 4</peak><peak>2 1 2 . 5 0</peak><peak>2 4 7 . 8 0</peak><peak>2 5 1 . 6 8</peak><peak>2 5 2 . 7 7</peak><peak>2 8 8 . 1 3</peak><peak>3 6 0 . 0 5</peak><peak>3 6 3 . 6 4</peak><peak>3 6 4 . 2 3</peak><peak>3 6 5 . 4 3</peak><peak>3 8 6 . 4 3</peak><peak>3 8 8 . 9 7</peak><peak>4 2 2 . 7 5</peak><peak>4 3 0 . 2 9</peak><peak>4 4 5 . 4 5</peak><peak>4 6 8 . 8 2</peak><peak>4 9 8 . 1 4</peak><peak>5 8 8 . 9 7</peak><peak>5 8 9 . 4 9</peak><peak>6 4 3 . 8 1</peak><peak>6 8 5 . 5 6</peak><peak>6 9 0 . 2 3</peak><peak>7 3 9 . 8 0</peak><peak>7 7 5 . 5 7</peak><peak>7 7 7 . 1 0</peak><peak>7 7 7 . 3 4</peak><peak>7 7 7 . 5 0</peak><peak>8 1 8 . 2 6</peak><peak>8 1 9 . 5 0</peak><peak>8 4 4 . 5 5</peak><peak>9 0 9 . 4 2</peak><peak>9 4 0 . 6 3</peak></libs>\n<phase><raman><band>1 5 4</band><band>2 8 0</band><band>7 1 3</band><band>1 0 8 6</band></raman><elements>C Ca O</elements><species><|fim_suffix|></species></phase>\n</sample><|fim_middle|>",
+     "completion": "Calcite",
+     "note": "The group is shown; the blank is the species. The loss is on the completion only."
+    },
+    {
+     "title": "The whole answer for a two-mineral mixture: both phases, strongest first",
+     "source": "stage2tb · x2:Calcite:mix:0:x2:chain:",
+     "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band>1 5 4</band><band>2 8 0</band><band>7 1 3</band><band>8 1 3</band><band>9 0 5</band><band>1 0 8 6</band><band>2 0 0 5</band><band>2 3 9 1</band><band>2 4 5 5</band><band>2 4 9 4</band></raman>\n<libs><peak>1 9 3 . 0 4</peak><peak>2 1 2 . 5 0</peak><peak>2 4 7 . 8 0</peak><peak>2 5 1 . 6 8</peak><peak>2 5 2 . 7 7</peak><peak>2 8 8 . 1 3</peak><peak>3 6 0 . 0 5</peak><peak>3 6 3 . 6 4</peak><peak>3 6 4 . 2 3</peak><peak>3 6 5 . 4 3</peak><peak>3 8 6 . 4 3</peak><peak>3 8 8 . 9 7</peak><peak>4 2 2 . 7 5</peak><peak>4 3 0 . 2 9</peak><peak>4 4 5 . 4 5</peak><peak>4 6 8 . 8 2</peak><peak>4 9 8 . 1 4</peak><peak>5 8 8 . 9 7</peak><peak>5 8 9 . 4 9</peak><peak>6 4 3 . 8 1</peak><peak>6 8 5 . 5 6</peak><peak>6 9 0 . 2 3</peak><peak>7 3 9 . 8 0</peak><peak>7 7 5 . 5 7</peak><peak>7 7 7 . 1 0</peak><peak>7 7 7 . 3 4</peak><peak>7 7 7 . 5 0</peak><peak>8 1 8 . 2 6</peak><peak>8 1 9 . 5 0</peak><peak>8 4 4 . 5 5</peak><peak>9 0 9 . 4 2</peak><peak>9 4 0 . 6 3</peak></libs>\n<|fim_suffix|>\n</sample><|fim_middle|>",
+     "completion": "<phase><raman><band>1 5 4</band><band>2 8 0</band><band>7 1 3</band><band>1 0 8 6</band></raman><elements>C Ca O</elements><species>Calcite</species></phase>\n<phase><raman><band>8 1 3</band><band>9 0 5</band><band>2 0 0 5</band><band>2 3 9 1</band><band>2 4 5 5</band><band>2 4 9 4</band></raman><elements>Ca F Na O Si Ti Zr</elements><species>Bortolanite</species></phase>",
+     "note": "The model decides where the list ends: writing </sample> after one phase is the single-mineral answer. The loss is on the completion only."
+    },
+    {
+     "title": "LIBS lines alone → the phase (new in this pass)",
+     "source": "stage2tb · x2:Calcite:libsonly:0:x2:chain:",
+     "prompt": "<|fim_suffix|>\n</sample><|fim_prefix|><sample>\n<libs temperature_k=\"10700\"><peak rel=\"100\">1 9 3 . 1 4</peak><peak rel=\"6\">2 4 7 . 9 3</peak><peak rel=\"100\">4 2 2 . 6 3</peak><peak rel=\"14\">4 3 0 . 1 8</peak><peak rel=\"13\">4 4 5 . 4 4</peak><peak rel=\"9\">6 4 3 . 8 2</peak><peak rel=\"100\">7 7 7 . 1 7</peak><peak rel=\"71\">7 7 7 . 4 5</peak><peak rel=\"43\">7 7 7 . 4 7</peak><peak rel=\"44\">8 4 4 . 6 0</peak><peak rel=\"0.7\">9 0 9 . 5 2</peak><peak rel=\"0.7\">9 4 0 . 5 9</peak></libs>\n<|fim_middle|>",
+     "completion": "<phase><elements>C Ca O</elements><species>Calcite</species></phase>",
+     "note": "No Raman block at all: the elements and the species come from the lines. The loss is on the completion only."
+    },
+    {
+     "title": "A real sample from a paper: its measured Raman peaks → the phase",
+     "source": "stage2tb · x2:pack:38:2:x2:chain:",
+     "prompt": "<|fim_prefix|><sample>\n<raman resolution_cm1=\"1\"><band>1 4 5</band><band>1 4 7</band><band>2 7 1</band><band>2 7 4</band><band>1 0 7 6</band></raman>\n<|fim_suffix|>\n</sample><|fim_middle|>",
+     "completion": "<phase><raman><band>1 4 5</band><band>1 4 7</band><band>2 7 1</band><band>2 7 4</band><band>1 0 7 6</band></raman><species>Calcite</species></phase>",
+     "note": "Peaks the scraper's reviewers verified in the paper (natural, ambient); a single phase here, the multi-phase paper samples are held out as the real test set. The loss is on the completion only."
+    },
+    {
+     "title": "Lookup: a measured RRUFF spectrum's bands and elements → the species",
+     "source": "stage2tb · x2:Calcite:real:0:lookup:x2:lookup:0",
+     "prompt": "<|fim_prefix|><sample>\n<phase><raman><band>1 5 0</band><band>2 8 0</band><band>7 1 0</band><band>1 0 8 7</band></raman><elements>C Ca O</elements><species><|fim_suffix|></species></phase>\n</sample><|fim_middle|>",
+     "completion": "Calcite",
+     "note": "The single-mineral record as a one-phase sample, on a measured spectrum rather than the canonical bands. The loss is on the completion only."
     }
    ]
   }

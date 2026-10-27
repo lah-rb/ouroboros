@@ -52,3 +52,19 @@ def test_formula_to_name_counts_the_polymorph_twin_as_near():
 )
 def test_name_to_bands_needs_every_band_for_a_hit(gen, want):
     assert D.judge("name>bands", gen, CALCITE)[1] == want
+
+
+def test_probe_gold_takes_the_formula_the_probe_file_carries():
+    """§23d's artifact: the v6 record file spells Fe3+2O3, the respelled probe files Fe2O3; the model's exact v7
+    answer must HIT, and a probe without a formula of its own keeps the record's (bands, lines, name)."""
+    record = {"name": "Hematite", "formula": "Fe3+2O3", "bands": [1, 2, 3, 4], "lines": [5.0]}
+    canned = {"id": "Hematite:name>formula", "species": "Hematite", "pair": "name>formula"}
+    assert D.probe_gold(canned, {"Hematite": {"name": "Hematite", "formula": "Fe2O3"}}, record)["formula"] == "Fe2O3"
+    val = {"id": "Hematite:name>formula", "species": "Hematite", "pair": "name>formula", "gold": "Fe2O3"}
+    assert D.probe_gold(val, {}, record)["formula"] == "Fe2O3"
+    assert D.judge("name>formula", "Fe2O3", D.probe_gold(val, {}, record))[1] == "HIT"
+    assert D.judge("name>formula", "Fe2O3", record)[1] == "NEAR", "the artifact this guards against"
+    bands = {"id": "Hematite:name>bands", "species": "Hematite", "pair": "name>bands", "gold": "<top>1</top>"}
+    g = D.probe_gold(bands, {}, record)
+    assert g["formula"] == "Fe3+2O3" and g["bands"] == [1, 2, 3, 4] and g["lines"] == [5.0]
+    assert record["formula"] == "Fe3+2O3", "the record dict is not modified"
