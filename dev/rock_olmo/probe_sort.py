@@ -67,9 +67,17 @@ def mixture(by, mpeaks, a: str, b: str, share: float) -> x2.Sample:
     return px._sample([(p, r) for p, r, _ in spec], owners, phases, rel=True, kind="mix")
 
 
+#: xml3 prompts end where the training text has a token boundary: "<phase><species>" is '<' 'phase' '><' 'species' '>',
+#: so a prompt cut at "<phase>" ends on a lone '>' the model never saw there (the first p26c readout wrote garbage or
+#: nothing after it). Forced ends after "<species>"; select after "</species><raman><band". LEAD is what the prompt
+#: already opened, prefixed to the generation before parsing.
+LEAD = {"forced": "<species>", "select": "<raman><band"}
+
+
 def forced_prompt(s: x2.Sample, k: int = 1, name: str | None = None) -> str:
     if x2.NAME_FIRST:  # xml3: the chain row's prompt, the gold answer before phase k after its middle
-        return px.prompt_for(s) + x2.lines_before(s, k) + "<phase>" + (f"<species>{cx._esc(name)}</species>" if name else "")
+        tail = f"<phase><species>{cx._esc(name)}</species><raman><band" if name else "<phase><species>"
+        return px.prompt_for(s) + x2.lines_before(s, k) + tail
     return fim_wrap(x2.head(s) + x2.phase_line(s, 0) + "\n<phase>", "", "</phase>\n</sample>", "psm")
 
 
@@ -204,6 +212,8 @@ def run(args) -> int:
     gens = pc.generate(args.model, [j["prompt"] for j in gen_jobs], args.device, 160)
     rows = []
     for j, g in zip(gen_jobs, gens):
+        if x2.NAME_FIRST and j["step"] in LEAD:
+            g = LEAD[j["step"]] + g
         claimed, named = parse_group(g)
         row = {k: v for k, v in j.items() if k != "prompt"}
         if j["step"] == "free":

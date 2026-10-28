@@ -910,6 +910,24 @@
       "run_dir": "~/models/rock-olmo/p26b-c7-xml2-r39-s2a",
       "result": "§26b anneal: every lever moved its target, only LIBS alone reached its bar (set A libs 0.00 -> 0.70, above the element-set matcher's 0.65); still ONE phase per sample (50/50 both named 0.00); sorted lookup 0.62 -> 0.72 (bar 0.85; the key is now the rel-ranked group); naming from its own sort 0.48 -> 0.59; real Raman alone flat (k8 0.27 vs 0.30); real Raman + LIBS 0.86 (ceiling 0.90). T-60 59 / 54 / 60 vs p26 58 / 54 / 59; xml1 real-data check level or up; replay 2.430 (p26 2.427). Rule: lookup exposure to 64 before any structural change",
       "fp32": "~/models/rock-olmo/p26b-c7-xml2-r39-s2a/final_fp32"
+    },
+    {
+      "name": "p26c-c7-xml3-r40-s2",
+      "date": "2026-10-27",
+      "parent": "p23-c7-xml1-r17-s1",
+      "path": "~/models/rock-olmo/p26c-c7-xml3-r40-s2/final",
+      "run_dir": "~/models/rock-olmo/p26c-c7-xml3-r40-s2",
+      "result": "running: §26c budget arm (xml3 name-first + the sorting levers; stage 2 from p23 s1, one format; held 2e-5)",
+      "fp32": "~/models/rock-olmo/p26c-c7-xml3-r40-s2/final_fp32"
+    },
+    {
+      "name": "p26c-c7-xml3-r40-s2a",
+      "date": "2026-10-27",
+      "parent": "p26c-c7-xml3-r40-s2",
+      "path": "~/models/rock-olmo/p26c-c7-xml3-r40-s2a/final",
+      "run_dir": "~/models/rock-olmo/p26c-c7-xml3-r40-s2a",
+      "result": "running: §26c anneal (one 1-sqrt anneal from the held rate, optimizer carried; fresh anneal draws)",
+      "fp32": "~/models/rock-olmo/p26c-c7-xml3-r40-s2a/final_fp32"
     }
   ],
   "groups": [
@@ -1284,6 +1302,16 @@
       "models": [
         "p26b-c7-xml2-r39-s2",
         "p26b-c7-xml2-r39-s2a"
+      ]
+    },
+    {
+      "r": 40,
+      "launched": "2026-10-27",
+      "section": "26c",
+      "design": "running: §26c budget arm (xml3 name-first + the sorting levers; stage 2 from p23 s1, one format; held 2e-5)",
+      "models": [
+        "p26c-c7-xml3-r40-s2",
+        "p26c-c7-xml3-r40-s2a"
       ]
     }
   ]

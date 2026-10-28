@@ -165,3 +165,14 @@ def test_the_sort_probe_reads_a_group_in_either_order():
     assert ps.parse_group("<phase><species>Calcite</species><raman><band>2 8 2</band></raman></phase>\n<rest><band>4 6 5</band></rest>") == ([282], "Calcite")
     assert ps.parse_group("<elements>C Ca O</elements>\n<phase><species>Calcite</species><raman><band>2 8 2</band></raman></phase>") == ([282], "Calcite")
     assert ps.parse_group("<raman><band>2 8 2</band></raman></phase>") == ([282], "")  # a name-given generation
+
+
+def test_26d_light_lookups_are_their_own_draws_and_recall_stays_on_the_exact_ones(monkeypatch):
+    monkeypatch.setattr(x2, "NAME_FIRST", True)
+    prof = {**x2.PROFILES["budget26d"], "single_exact": 0, "single_varied": 0, "mixtures": 0, "libs_only_per_species": 0,
+            "libs_only_mixtures": 0, "lookup_exact": 2, "lookup_light": 3, "lookup_varied": 1, "recall_per_species": 2, "real_cap": 0}
+    rows, _ = x2.build([CAL], {"Calcite": CAL_PK}, POOL, prof, set(), [], {})
+    look = [r["ex_id"].split(":")[3] for r in rows if r["kind"] == "x2:lookup"]
+    assert look == ["e0", "e1", "l0", "l1", "l2", "v0"]
+    assert [r["ex_id"].split(":")[3] for r in rows if r["kind"] == "x2:recall"] == ["e0", "e1"]
+    assert all(r["severity"] <= x2.LOOKUP_LIGHT_SEVERITY[1] for r in rows if ":l" in r["ex_id"])

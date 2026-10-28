@@ -6708,3 +6708,69 @@ The xml3 tokens are fewer than the draft's xml2 estimate because a chain row's p
 - A guard fails → identification is under-exposed from stage 1: a second epoch of the budget arm, or lookups up again.
 
 **Watching.** A chained one-shot check every 55 minutes (session cron) reads the pipeline log, the trainer log and the cards' power, appends to `~/tmp/p26c_watch.md`, writes the result here when the pipeline reports ALL DONE, and starts the next iteration at the check after the one that writes the result, unless the operator has replied.
+
+### 26c. Result: the format's mechanics work, identification does not (run 2026-10-27 17:21 – 22:58)
+
+**The run.** Budget arm 1,978 steps, 64.8 M tokens, 17:26 – 20:52 (18.9 M tok/h end to end, the rate held at 2e-5 to the last step); anneal 1,073 steps, 35.2 M tokens, 20:52 – 22:45 (1-sqrt from the carried moments, both lines confirmed); readouts 22:45 – 22:58. Eval at the end: xml_plain 0.285, xml_fim 0.410, replay **2.304** (the guard, p23f-s2a ≈ 2.255 + 0.05 = 2.305: held by a thousandth; p26b 2.430), paper 1.371, reference 0.599. The xml_fim val rose 0.365 → 0.528 through the budget arm while xml_plain fell: that split is 86 held-out species, 62 % of its rows lookups whose completion is the unseen name, so in xml3 it tracks open-set naming, not fit.
+
+**A probe bug found and fixed on the way.** The first `probe_sort` readout cut the xml3 forced and name-given prompts at `<phase>` / `</species>`. The OLMo tokenizer writes `<phase><species>` as `<` `phase` `><` `species` `>`, so those prompts ended on a lone `>` the model never saw there; it wrote garbage or nothing (forced exact 0.000, select 0.008). The prompts now end on training token boundaries (forced after `<species>`, select after `</species><raman><band`; `probe_sort.LEAD` re-attaches what the prompt opened); the first readout is kept as `sort_p26c_tokbug.jsonl`. The chain, lookup, recall and free prompts were never affected (they end where training does: at a FIM sentinel).
+
+| readout | p26c | p26b |
+|---|---|---|
+| chain, single exact strongest 6 · rel / no rel | **0.167** / 0.117 | 0.717 / 0.550 |
+| xml3 lookup (exact strongest 6 · rel) | **0.300** | 0.72 (xml2 lookup) |
+| recall: name → its bands (the four strongest within 2 cm⁻¹) | 0.017 (writes 5 / 10 cm⁻¹-grid bands) | — |
+| real k4 / k6 / k8 · rel | 0.07 / 0.07 / 0.06 | 0.26 / 0.27 / 0.27 |
+| modality set A: Raman / LIBS alone / both | 0.06 / **0.65** / 0.70 | 0.29 / 0.70 / 0.86 |
+| chain: two or more phases written, minor 0.25 / 0.50 | **0.093 / 0.197** | 0.011 / 0.022 |
+| chain: minor 0.25 minor named; minor 0.50 both named / any | 0.022; 0.000 / 0.129 | 0.020; 0.000 / 0.393 |
+| mixture 0.50 with the union's LIBS: both named | 0.067 | 0.090 |
+| free first group, 50 / 50: claims every band / precision | 0.596 / 0.538 | 0.882 / 0.590 |
+| free first group, 25 %: claims every band / with one impurity | 0.562 / 0.199 | 0.857 / — |
+| singles with impurities: impurities left out | 0.125 | 0.065 |
+| select, first phase (its name given): exact / precision / recall | 0.119 / 0.683 / 0.953 | — |
+| second group exact, forced / name given: own bands ≥ 2 | 0.430 / 0.459 | 0.74 (forced) |
+| … a band shared with the first | 0.020 / 0.025 | 0.02 |
+| … a one-band minor | **0.545 / 0.562** | 0.02 |
+| forced second phase: the minor named | 0.03–0.09 | (xml2: 0.31 / 0.59 from its own group) |
+
+**Against the hypotheses.** H1 FAILED (every band 0.60, precision 0.54, impurities out 0.13: each moved, none near its bar). H2 FAILED (select exact 0.12; shared 0.03). H3 FAILED (both named 0.00; the minor named 0.02). H4 split: one-band minor **PASSED** (0.55, bar 0.50), shared FAILED (0.02). H5 FAILED (0.07). **Guards: identification failed** (chain single 0.17, lookup 0.30, real 0.06, both 0.70 against bars 0.65 / 0.65 / 0.25 / 0.84); LIBS alone held (0.65); replay held (2.304).
+
+**What it says.**
+1. **The format's mechanics took.** The rest line makes a second phase written 9× as often as p26b, the first group copies every band a third less often, a one-band minor is exact half the time (from 0.02), and given the first phase the minor's group is precise (0.99 at 50 %, 0.84 at 25 %).
+2. **Identification did not.** Every readout that needs a name from bands collapsed — even the lookup, whose shape is unchanged from training. Given the right name, the group still over-claims (precision 0.68): the model does not know a species' bands. Recall writes grid-rounded bands: 12 of its 16 training rows a species were noisy varied draws.
+3. **Why: the clean key was rare.** p26b's lookup sat on p23f's stage 2: ≈ 200 k naming rows, most on a near-canonical key (64 jittered bands → name a species, plus the full records). Here: 68 lookups a species, 64 of them varied draws (bands lost at a Beta(0.9, 2.1) severity, re-ranked, instrument grids), 4 exact, and every exact single in the chain shows impurities; from stage 1 nothing else teaches a name's bands. §26a had already measured the position-sorted key as the harder one (0.6 against 0.97 in xml1 at matched exposure).
+4. **LIBS alone held** (0.65, the element-set ceiling) — the element reading is read; "both" lost because the Raman half no longer chooses among the candidates.
+
+**Decision rule, applied.** A guard failed → identification is under-exposed from stage 1; H2 failed → the name → bands knowledge is missing. Both point at the same lever: exposure to the clean key in this format, then read the sort again. The format stays (its mechanics are the one thing that moved).
+
+### 26d. The clean key: identification exposure in xml3 — pre-registration (2026-10-27 23:15; launched by the §26c watcher)
+
+**Why.** §26c's decision rule: a guard failed and H2 failed, both on identification; the format's mechanics are the one thing that moved, so it stays. p26c saw the clean key 4 times a species (64 of its 68 lookups were varied draws), and from stage 1 nothing else teaches a name's bands. Under the operator's delegation ("If the run ends [and] the watcher kicks off a few times feel free to start another making adjustments based on the result"), this is that adjustment and nothing else.
+
+**Name.** `p26d-c7-xml3-r41-s2` / `-s2a` (r41), init `p23-c7-xml1-r17-s1` final_fp32, fresh optimizer, the §26c schedule (held 2e-5, moments carried, 1-sqrt anneal to 0, eval every 100).
+
+**The one change** (`PROFILES["budget26d"]` / `["anneal26d"]`, `LOOKUP_LIGHT_SEVERITY`): lookups a species 4 exact + 64 varied → **32 exact + 96 light + 16 varied** (budget), 3 + 20 → 8 + 24 + 8 (anneal). A light draw is a varied re-measurement at severity U(0, 0.1) (the clean key on an instrument's grid, with its error), seeded on its own key. **Recall rows on the exact draws only** (32 / 8; p26c's 12 of 16 were varied, and it wrote grid-rounded bands). Everything else is p26c's: xml3, the §26c levers, no xml1 row.
+
+| corpus | rows | xml3 tokens | packaged |
+|---|---|---|---|
+| v7/stage2vb (budget26d) | 342,717: chain 37,340, lookup 243,441, recall 53,312, name 8,624 | 53.5 M | 91.8 M, 22,403 blocks (≈ 2,800 steps) |
+| v7/stage2vl (anneal26d) | 111,725: chain 23,181, lookup 69,830, recall 13,328, name 5,386 | 23.1 M | 39.6 M, 9,656 blocks (≈ 1,207 steps) |
+
+≈ 131 M trained tokens, ≈ 7 h with evals, then ≈ 15 min of readouts. Pipeline `~/tmp/stage2_p26d_pipeline.sh` (p26c's, renamed), log `~/tmp/stage2_p26d.log`; the probe_sort prompts end on token boundaries (§26c result).
+
+**Hypotheses** (p26c in brackets).
+
+| | claim | bar | p26c |
+|---|---|---|---|
+| I1 | identification from the clean key | xml3 lookup ≥ 0.75; chain single exact 6 · rel ≥ 0.65 | 0.30; 0.17 |
+| I2 | a name's bands are known | recall ≥ 0.50; select first phase precision ≥ 0.85 | 0.02; 0.68 |
+| I3 | real data follows | real k8 · rel ≥ 0.20; modality both ≥ 0.80 | 0.06; 0.70 |
+| S | the sort reads once names do | §26c's H1–H5 at their bars | see §26c result |
+
+**Guards.** LIBS alone ≥ 0.60 (0.65); replay ≤ 2.33 (p26c 2.304; a 30 % larger budget arm forgets a little more).
+
+**Decision rule.**
+- I1 and I2 pass, S passes → xml3 with the clean key is the stage-2 schema; the formula question next.
+- I1 and I2 pass, S fails → the names hold but the sort does not follow: the sort's structure goes back to the operator with p26c / p26d in hand.
+- I1 fails → the clean key is not enough from stage 1 in a position-sorted observation: an intensity-ranked key step before the name (the operator's D1 family, theirs to rule on) or a second epoch.

@@ -118,15 +118,20 @@ LEVERS_26C = {"impurity_exact_share": IMPURITY_EXACT_SHARE, "real_impurities": F
               "select_rows": False, "recall_per_species": 0, "libs_only_per_species": LIBS_ONLY_PER_SPECIES,
               "libs_only_mixtures": 0, "partners": None, "arm_key": None}  # fmt: skip
 NEIGHBOUR_CM1 = 15.0
+#: §26d: "light" lookup draws (profile key lookup_light): a varied re-measurement at severity U(0, 0.1) -- the clean key
+#: with an instrument's grid and error, the exposure p26c lacked (4 exact of 68 lookups a species)
+LOOKUP_LIGHT_SEVERITY = (0.0, 0.1)
 _C26 = {"impurity_exact_share": 1.0, "real_impurities": True, "mix_impurity_share": 0.5, "min_later_bands": 1,
         "three_phase_share": 0.35, "one_copy": True, "select_rows": False,  # V4 is the chain itself under xml3
         "partners": {"neighbour": 1 / 3, "same_elements": 1 / 6}, "libs_only_mixtures": 1}  # fmt: skip
 PROFILES["budget26c"] = {"single_exact": 4, "single_varied": 3, "lookup_exact": 4, "lookup_varied": 64, "mixtures": 8,
                          "real_cap": 8, "real_variants": 2, "real_mix_share": 0.5, "pack_variants": 4, "severity": None,
                          **_C26, "recall_per_species": 16, "libs_only_per_species": 3, "arm_key": None}  # fmt: skip
+PROFILES["budget26d"] = {**PROFILES["budget26c"], "lookup_exact": 32, "lookup_light": 96, "lookup_varied": 16, "recall_per_species": 32}
 PROFILES["anneal26c"] = {"single_exact": 3, "single_varied": 1, "lookup_exact": 3, "lookup_varied": 20, "mixtures": 5,
                          "real_cap": 8, "real_variants": 1, "real_mix_share": 0.5, "pack_variants": 3, "severity": (0.0, 0.3),
                          **_C26, "recall_per_species": 8, "libs_only_per_species": 2, "arm_key": "anneal"}  # fmt: skip
+PROFILES["anneal26d"] = {**PROFILES["anneal26c"], "lookup_exact": 8, "lookup_light": 24, "lookup_varied": 8, "recall_per_species": 8}
 
 
 def levers(profile: dict) -> dict:
@@ -784,12 +789,15 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
                 if d == 0:
                     docs.append((document(s), val))
         recalled = 0
-        for n, exact in ((profile["lookup_exact"], True), (profile["lookup_varied"], False)):
+        for n, exact, kind, sev in ((profile["lookup_exact"], True, "e", profile["severity"]),
+                                    (profile.get("lookup_light", 0), False, "l", LOOKUP_LIGHT_SEVERITY),
+                                    (profile["lookup_varied"], False, "v", profile["severity"])):
             for d in range(n):
-                s = single_sample(rec, pk, pool, "lookup", exact, d, *arm, exact=exact, severity=profile["severity"])
+                key = ("lookup", exact, d) if kind != "l" else ("lookup-light", d)
+                s = single_sample(rec, pk, pool, *key, *arm, exact=exact, severity=sev)
                 rec_ok = recalled < lv["recall_per_species"]  # V5: the first N lookup draws, exact first
                 recalled += rec_ok
-                rows += rows_for_sample(s, f"x2:{rec.species}{tag}:lookup:{'e' if exact else 'v'}{d}", rng, val=val, lookup=True, recall=rec_ok)
+                rows += rows_for_sample(s, f"x2:{rec.species}{tag}:lookup:{kind}{d}", rng, val=val, lookup=True, recall=rec_ok)
         for d in range(lv["libs_only_per_species"]):  # L6 / V6
             s = libs_only_sample(rec, d, *arm)
             if s is not None:
