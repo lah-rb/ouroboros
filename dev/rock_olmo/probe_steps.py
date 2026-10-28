@@ -1,0 +1,405 @@
+#!/usr/bin/env python3
+"""The stepwise probe (PROCEDURE §26f; rock venv): the xml4 driver and its step readouts.
+
+The DRIVER answers a sample the way the stepwise format is meant to be used: COUNT (an integer, clamped to 1..3) ->
+FILL k = num .. 1 on the bands not yet claimed (code keeps only bands present in that block, stops on an empty fill,
+subtracts) -> the bands left over are the remainder (impurities) -> one LOOKUP per filled group (with the sample's LIBS
+block when it has one). Prompts come from corpus_xml4's own functions, so every blank sits where training put it.
+
+STEP readouts score each step on GOLD inputs (teacher-forced): the count; each fill on the gold remaining block
+(exact / precision / recall; own / shared-with-an-earlier-phase / one-band phases; impurities left out on singles);
+the lookup on the gold fill groups; the clean-key lookup and the recall (name -> bands) on the T group.
+
+Sets: single (the T group: exact strongest 6 with / without rel, varied draws), mixture (probe_mixtures' pairs at
+shares 1.0 .. 0.0, and 0.5 with the union's LIBS), sortmix (probe_sort's mixtures with one impurity band), impsingle
+(probe_sort's singles drawn with impurities), real (the R group, k4 / k6 / k8), realmix (the held-out real multi-phase
+samples), modality (set A: real Raman, modelled LIBS alone, both), lookup (the T group's clean key and recall).
+
+  ./.venv/bin/python probe_steps.py --model ~/models/rock-olmo/p26f-c7-xml4-r42-s2a/final --label p26f --device cuda:0 \\
+      --sets single,mixture,sortmix,impsingle --out bench/xml4/steps_p26f_a.jsonl
+  ./.venv/bin/python probe_steps.py --report bench/xml4/steps_p26f_a.jsonl bench/xml4/steps_p26f_b.jsonl
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import json
+import os
+import re
+import statistics
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import corpus_xml as cx  # noqa: E402
+import corpus_xml2 as x2  # noqa: E402
+import corpus_xml4 as x4  # noqa: E402
+import corpus_xml_resolution as cr  # noqa: E402
+import corpus_xml_variation as cv  # noqa: E402
+import probe_libs as pl  # noqa: E402
+import probe_mixtures as pm  # noqa: E402
+import probe_xml2 as px  # noqa: E402
+
+SETS = ("single", "mixture", "sortmix", "impsingle", "real", "realmix", "modality", "lookup")
+SHARES = (1.0, 0.9, 0.75, 0.5, 0.25, 0.1, 0.0)
+MAX_NEW = {"count": 4, "fill": 220, "lookup": 24, "recall": 160}
+_BAND = re.compile(r"<band[^>]*>([\d ]+)</band>")
+
+
+# ── parsing (pure; tested) ───────────────────────────────────────────
+def parse_count(gen: str) -> int:
+    m = re.search(r"\d+", gen)
+    return min(max(int(m.group(0)), 1), x4.COUNT_MAX) if m else 1
+
+
+def parse_fill(gen: str, remaining: list[tuple[int, float]]) -> list[tuple[int, float]]:
+    """The fill's bands that are in the remaining block (with their observed rel), in position order; anything else
+    the model wrote is dropped by code."""
+    have = dict(remaining)
+    out = []
+    for b in _BAND.findall(gen.split("</raman>", 1)[0]):
+        v = int(b.replace(" ", ""))
+        if v in have and v not in [x for x, _ in out]:
+            out.append((v, have[v]))
+    return sorted(out)
+
+
+def parse_name(gen: str) -> str:
+    return re.split(r"[<\n]", gen.lstrip(), maxsplit=1)[0].strip()
+
+
+# ── the model ────────────────────────────────────────────────────────
+class Model:
+    def __init__(self, path: str, device: str):
+        import torch
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+
+        self.torch, self.device = torch, device
+        self.tok = AutoTokenizer.from_pretrained(path)
+        self.tok.padding_side = "left"
+        if self.tok.pad_token_id is None:
+            self.tok.pad_token = self.tok.eos_token
+        self.model = AutoModelForCausalLM.from_pretrained(path, dtype=torch.bfloat16).to(device).eval()
+
+    def generate(self, prompts: list[str], max_new: int, batch: int = 32) -> list[str]:
+        order = sorted(range(len(prompts)), key=lambda i: len(prompts[i]))
+        out: list[str] = [""] * len(prompts)
+        for b in range(0, len(order), batch):
+            idx = order[b : b + batch]
+            enc = self.tok([prompts[i] for i in idx], return_tensors="pt", padding=True).to(self.device)
+            with self.torch.no_grad():
+                gen = self.model.generate(**enc, max_new_tokens=max_new, do_sample=False, pad_token_id=self.tok.pad_token_id)
+            for i, r in zip(idx, gen):
+                out[i] = self.tok.decode(r[enc["input_ids"].shape[1] :], skip_special_tokens=True)
+        return out
+
+
+# ── the driver (step-synchronous over a batch of samples) ────────────
+def drive(gen, items: list[dict]) -> list[dict]:
+    """End to end: `gen(prompts, step) -> texts`. Each item: {"sample": x2.Sample}; returns per item the count, the
+    groups, the names and the remainder."""
+    res = [{"count": None, "groups": [], "names": [], "remainder": []} for _ in items]
+    obs = [[(b, r) for b, r, _ in it["sample"].bands] for it in items]
+    libs = [x4.libs_text(it["sample"]) for it in items]
+    raman = [i for i, it in enumerate(items) if it["sample"].bands]
+    counts = gen([x4.prompt(x4.count_parts(x4.raw_block(items[i]["sample"].grid, obs[i], items[i]["sample"].show_rel), libs[i])) for i in raman], "count")
+    remaining, left = {}, {}
+    for i, g in zip(raman, counts):
+        res[i]["count"] = parse_count(g)
+        remaining[i], left[i] = list(obs[i]), res[i]["count"]
+    while True:
+        live = [i for i in raman if left.get(i, 0) > 0 and remaining[i]]
+        if not live:
+            break
+        fills = gen([x4.prompt(x4.fill_parts(x4.raw_block(items[i]["sample"].grid, remaining[i], items[i]["sample"].show_rel), left[i])) for i in live], "fill")
+        for i, g in zip(live, fills):
+            grp = parse_fill(g, remaining[i])
+            if not grp:
+                left[i] = 0
+                continue
+            res[i]["groups"].append(grp)
+            taken = {b for b, _ in grp}
+            remaining[i] = [(b, r) for b, r in remaining[i] if b not in taken]
+            left[i] -= 1
+    for i in raman:
+        res[i]["remainder"] = sorted(b for b, _ in remaining[i])
+    jobs = [(i, k) for i in range(len(items)) for k in range(len(res[i]["groups"]))] + [(i, 0) for i in range(len(items)) if not items[i]["sample"].bands]
+    names = gen([x4.prompt(x4.lookup_parts(x4.group_text(res[i]["groups"][k], items[i]["sample"].show_rel) if items[i]["sample"].bands else "", libs[i]))
+                 for i, k in jobs], "lookup")  # fmt: skip
+    for (i, k), g in zip(jobs, names):
+        res[i]["names"].append(parse_name(g))
+    for r in res:
+        r["groups"] = [[b for b, _ in g] for g in r["groups"]]
+    return res
+
+
+# ── gold samples ─────────────────────────────────────────────────────
+def ordered(s: x2.Sample) -> x2.Sample:
+    """The sample with its phases strongest first by shown intensity (as the corpus orders them); phases with no
+    shown band dropped."""
+    contrib = [sum(r for _, r, o in s.bands if i in o) for i in range(len(s.phases))]
+    keep = sorted((i for i in range(len(s.phases)) if contrib[i] > 0), key=lambda i: (-contrib[i], s.phases[i][0]))
+    remap = {old: new for new, old in enumerate(keep)}
+    bands = [(b, r, frozenset(remap[o] for o in owners if o in remap)) for b, r, owners in s.bands]
+    return x2.Sample(bands, s.grid, s.show_rel, [s.phases[i] for i in keep], s.libs, s.kind, dict(s.meta), s.libs_bare)
+
+
+def build(sets: set[str], records: str, realmix: str) -> list[dict]:
+    import probe_sort as ps
+
+    trained, _, _ = pl.load(records)
+    by = {r.species: r for r in trained}
+    canon, real, pool = cv.load_spectra()
+    T, R = px.groups(records)
+    train_names = sorted(r.species for r in trained if not cx.is_val(f"xml:{r.species}") and r.species in canon)
+    assoc = x4.association_graph(train_names)
+    edge = lambda a, b: b in assoc.get(a, []) or a in assoc.get(b, [])  # noqa: E731
+    items = []
+    if "single" in sets:
+        for sp in T:
+            rec = by[sp]
+            top6 = x2.sv.strongest(canon[sp], 6)
+            for rel in (True, False):
+                s = px._sample(top6, [frozenset({0})] * len(top6), [(sp, cx.record_elements(rec))], rel=rel, kind="single")
+                items.append({"cond": "single", "sub": f"exact·k6·{'rel' if rel else 'norel'}", "gold": [sp], "sample": s})
+            for d in range(4):
+                s = x2.single_sample(rec, canon[sp], pool, "probe", d, exact=False, libs=False)
+                s.show_rel = True
+                items.append({"cond": "single", "sub": "varied·rel", "gold": [sp], "sample": s})
+    if "mixture" in sets:
+        mpool, mpeaks, _ = pm.load_pool(records)
+        for a, b, grp in pm.pairs_for(mpool, 150):
+            for share in SHARES:
+                spec = pm.mix_spectrum(mpeaks[a], mpeaks[b], share)[:8]
+                owners = [frozenset({0} if src == {"A"} else {1} if src == {"B"} else {0, 1}) for _, _, src in spec]
+                phases = [(a, cx.record_elements(by[a])), (b, cx.record_elements(by[b]))]
+                s = ordered(px._sample([(p, r) for p, r, _ in spec], owners, phases, rel=True, kind="mix"))
+                base = {"cond": "mixture", "group": grp, "hom_pair": edge(a, b), "a": a, "b": b, "share": share}
+                items.append({**base, "sub": "raman", "gold": [p for p, _ in s.phases], "sample": s})
+                if share == 0.5:
+                    s2 = ordered(px._sample([(p, r) for p, r, _ in spec], owners, phases, rel=True, kind="mix"))
+                    s2.libs = (list(cr._peaks_at(by[a].formula + by[b].formula, cx.LIBS_T)), cx.LIBS_T)
+                    items.append({**base, "sub": "raman+libs", "gold": [p for p, _ in s2.phases], "sample": s2})
+    if "sortmix" in sets:
+        mpool, mpeaks, _ = pm.load_pool(records)
+        for a, b, grp in pm.pairs_for(mpool, 150):
+            for share in ps.SHARES:
+                s = ordered(ps.with_impurity(ps.mixture(by, mpeaks, a, b, share), pool, f"{a}|{b}|{share}"))
+                items.append({"cond": "sortmix", "sub": "one impurity", "group": grp, "hom_pair": edge(a, b), "a": a, "b": b, "share": share,
+                              "gold": [p for p, _ in s.phases], "sample": s})  # fmt: skip
+    if "impsingle" in sets:
+        for sp in T:
+            for d in range(ps.DRAWS):
+                s = x2.single_sample(by[sp], canon[sp], pool, "sort", d, exact=False, severity=(0.3, 0.6), libs=False)
+                if any(not o for *_, o in s.bands):
+                    s.show_rel = True
+                    items.append({"cond": "impsingle", "sub": "varied, impurities", "gold": [sp], "sample": s})
+    if "real" in sets:
+        for sp in R:
+            pk = [tuple(x) for x in real[sp]["peaks"]]
+            for k, rel in ((4, True), (6, True), (8, True), (8, False)):
+                top = x2.sv.strongest(pk, k)
+                s = px._sample(top, [frozenset({0})] * len(top), [(sp, cx.record_elements(by[sp]))], rel=rel, kind="real")
+                items.append({"cond": "real", "sub": f"k{k}·{'rel' if rel else 'norel'}", "gold": [sp], "sample": s})
+    if "realmix" in sets and realmix and os.path.exists(realmix):
+        for it in json.load(open(realmix)):
+            bands = sorted({b for b, _ in it["bands"]})
+            rel = {int(k): v for k, v in (it.get("rel") or {}).items()}
+            gold = list(dict.fromkeys(it["phases"]))
+            s = x2.Sample([(b, rel.get(b, 1.0), frozenset()) for b in bands], 1, bool(rel), [(p, "") for p in gold], None, "realmix")
+            pairs = [(x, y) for i, x in enumerate(gold) for y in gold[i + 1 :]]
+            items.append({"cond": "realmix", "sub": "pack", "gold": gold, "hom_pair": any(edge(x, y) for x, y in pairs),
+                          "paper_key": it["paper_key"], "sample": s, "no_owners": True})  # fmt: skip
+    if "modality" in sets:
+        for sp in R:
+            rec = by[sp]
+            pk = [tuple(x) for x in real[sp]["peaks"]]
+            lp, t = cr.libs_draw(rec, "modality", sp)
+            top8 = x2.sv.strongest(pk, 8)
+            s = px._sample(top8, [frozenset({0})] * len(top8), [(sp, cx.record_elements(rec))], rel=True, kind="real")
+            items.append({"cond": "modality", "sub": "raman", "gold": [sp], "sample": s})
+            items.append({"cond": "modality", "sub": "libs", "gold": [sp], "sample": x2.Sample([], 1, False, [(sp, cx.record_elements(rec))], (lp, t), "libs_only")})
+            s2 = px._sample(top8, [frozenset({0})] * len(top8), [(sp, cx.record_elements(rec))], rel=True, kind="real")
+            s2.libs = (lp, t)
+            items.append({"cond": "modality", "sub": "both", "gold": [sp], "sample": s2})
+    if "lookup" in sets:
+        for sp in T:
+            top6 = x2.sv.strongest(canon[sp], 6)
+            s = px._sample(top6, [frozenset({0})] * len(top6), [(sp, cx.record_elements(by[sp]))], rel=True, kind="single")
+            items.append({"cond": "lookup", "sub": "clean key · k6 · rel", "gold": [sp], "sample": s, "canon": [round(p) for p, _ in sorted(canon[sp], key=lambda x: -x[1])]})
+    return items
+
+
+# ── run ──────────────────────────────────────────────────────────────
+def _pr(claimed: set, gold: set) -> tuple[float, float]:
+    return (len(claimed & gold) / len(claimed) if claimed else 0.0), (len(claimed & gold) / len(gold) if gold else 0.0)
+
+
+def run(args) -> int:
+    model = Model(args.model, args.device)
+    gen = lambda prompts, step: model.generate(prompts, MAX_NEW[step]) if prompts else []  # noqa: E731
+    items = build(set(args.sets.split(",")), args.records, args.realmix)
+    if args.limit:
+        items = items[: args.limit]
+    print(f"{len(items)} items: {dict(collections.Counter(i['cond'] for i in items))}", flush=True)
+    t0, rows = time.time(), []
+    meta = lambda it: {k: v for k, v in it.items() if k not in ("sample", "no_owners")}  # noqa: E731
+    # end to end
+    e2e = [it for it in items if it["cond"] != "lookup"]
+    for it, r in zip(e2e, drive(gen, e2e)):
+        sc = px.score_names(r["names"], it["gold"])
+        imp = sorted(b for b, _, o in it["sample"].bands if not o) if not it.get("no_owners") else None
+        rows.append({**meta(it), "model": args.label, "step": "e2e", **r, **sc, "impurities": imp,
+                     "impurities_left": None if imp is None else sorted(set(imp) & set(r["remainder"]))})  # fmt: skip
+    print(f"[{time.time() - t0:.0f}s] end to end done", flush=True)
+    # steps on gold inputs
+    gold_items = [it for it in items if it["cond"] not in ("lookup", "realmix") and it["sample"].bands]
+    cnt = gen([x4.prompt(x4.count_parts(x4.raw_block(it["sample"].grid, [(b, r) for b, r, _ in it["sample"].bands], it["sample"].show_rel), x4.libs_text(it["sample"])))
+               for it in gold_items], "count")  # fmt: skip
+    for it, g in zip(gold_items, cnt):
+        rows.append({**meta(it), "model": args.label, "step": "count", "gold_n": len(it["sample"].phases), "count": parse_count(g)})
+    fjobs = []
+    for it in gold_items:
+        n, fills, _ = x4.steps(it["sample"])
+        owned = [{b for b, _, o in it["sample"].bands if i in o} for i in range(n)]
+        for i, (num, remaining, target) in enumerate(fills):
+            earlier = set().union(*owned[:i]) if i else set()
+            case = "shared with an earlier phase" if owned[i] & earlier else ("one band" if len(target) == 1 else "own bands")
+            fjobs.append((it, i, num, remaining, target, case))
+    fg = gen([x4.prompt(x4.fill_parts(x4.raw_block(it["sample"].grid, rem, it["sample"].show_rel), num)) for it, _, num, rem, _, _ in fjobs], "fill")
+    lg = gen([x4.prompt(x4.lookup_parts(x4.group_text(tgt, it["sample"].show_rel), x4.libs_text(it["sample"]))) for it, _, _, _, tgt, _ in fjobs], "lookup")
+    for (it, i, num, rem, tgt, case), g, lk in zip(fjobs, fg, lg):
+        claimed = {b for b, _ in parse_fill(g, rem)}
+        gold = {b for b, _ in tgt}
+        p, r = _pr(claimed, gold)
+        imp = {b for b, _, o in it["sample"].bands if not o}
+        rows.append({**meta(it), "model": args.label, "step": "fill", "phase_index": i, "num": num, "n": len(it["sample"].phases), "case": case,
+                     "claimed": sorted(claimed), "gold_group": sorted(gold), "exact": claimed == gold, "precision": round(p, 3), "recall": round(r, 3),
+                     "all_bands": claimed == {b for b, _ in rem}, "impurities_left_out": not (claimed & imp) if imp else None})  # fmt: skip
+        rows.append({**meta(it), "model": args.label, "step": "lookup_gold", "phase_index": i, "n": len(it["sample"].phases),
+                     "answer": parse_name(lk), "ok": px.score_names([parse_name(lk)], [it["sample"].phases[i][0]])["first_ok"]})  # fmt: skip
+    # the clean key and recall
+    lk_items = [it for it in items if it["cond"] == "lookup"]
+    if lk_items:
+        lg = gen([x4.prompt(x4.lookup_parts(x4.group_text([(b, r) for b, r, _ in it["sample"].bands], True))) for it in lk_items], "lookup")
+        rg = gen([x4.prompt(x4.recall_parts(it["gold"][0])) for it in lk_items], "recall")
+        for it, g, rc in zip(lk_items, lg, rg):
+            written = [int(b.replace(" ", "")) for b in _BAND.findall(rc.split("</raman>", 1)[0])]
+            near = lambda b, c: any(abs(b - x) <= 2 for x in c)  # noqa: E731
+            ok = bool(written) and all(near(t, written) for t in it["canon"][:4]) and statistics.fmean(near(b, it["canon"]) for b in written) >= 0.75
+            rows.append({**meta(it), "model": args.label, "step": "lookup_clean", "answer": parse_name(g), "ok": px.score_names([parse_name(g)], it["gold"])["first_ok"]})
+            rows.append({**meta(it), "model": args.label, "step": "recall", "written": written, "ok": ok})
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    with open(args.out, "w", encoding="utf-8") as fh:
+        for r in rows:
+            fh.write(json.dumps(r, ensure_ascii=False, default=list) + "\n")
+    print(f"[{time.time() - t0:.0f}s] {len(rows)} rows -> {args.out}")
+    print(report([args.out]))
+    return 0
+
+
+# ── report ───────────────────────────────────────────────────────────
+def _m(xs) -> float:
+    xs = [x for x in xs if x is not None]
+    return statistics.fmean(xs) if xs else float("nan")
+
+
+def _minor(r) -> str:
+    return f"{min(r['share'], 1 - r['share']):.2f}" if "share" in r else "—"
+
+
+def report(paths: list[str]) -> str:
+    rows = [json.loads(x) for p in paths for x in open(p)]
+    L = ["### stepwise probe (xml4): the driver end to end, and each step on gold inputs", ""]
+    for m in dict.fromkeys(r["model"] for r in rows):
+        R = [r for r in rows if r["model"] == m]
+        L += [f"#### {m}", "", "**End to end (the driver).**", "",
+              "| set | n | first phase right | every gold phase named | exact set | phases written | impurities left in the remainder |", "|---|---|---|---|---|---|---|"]  # fmt: skip
+        by = collections.defaultdict(list)
+        for r in R:
+            if r["step"] == "e2e":
+                key = (r["cond"], r["sub"], _minor(r) if r["cond"] in ("mixture", "sortmix") else "")
+                by[key].append(r)
+        for k in sorted(by, key=lambda k: (SETS.index(k[0]) if k[0] in SETS else 9, k[1], k[2])):
+            rs = by[k]
+            imp = [len(r["impurities_left"]) / len(r["impurities"]) for r in rs if r.get("impurities")]
+            L.append(f"| {k[0]} · {k[1]}{' · minor ' + k[2] if k[2] else ''} | {len(rs)} | {_m(r['first_ok'] for r in rs):.3f} | "
+                     f"{_m(all(r['found']) for r in rs):.3f} | {_m(r['exact_set'] for r in rs):.3f} | {_m(r['n_pred'] for r in rs):.2f} | "
+                     f"{(f'{_m(imp):.3f}') if imp else '—'} |")  # fmt: skip
+        mx = [r for r in R if r["step"] == "e2e" and r["cond"] in ("mixture", "realmix") and "hom_pair" in r]
+        if mx:
+            L += ["", "| mixtures by Handbook association | n | first right | every phase named | any phase named |", "|---|---|---|---|---|"]
+            for cond in ("mixture", "realmix"):
+                for hp in (True, False):
+                    rs = [r for r in mx if r["cond"] == cond and r["hom_pair"] == hp and (cond != "mixture" or 0 < r["share"] < 1)]
+                    if rs:
+                        L.append(f"| {cond} · {'a Handbook pair' if hp else 'no Handbook pair'} | {len(rs)} | {_m(r['first_ok'] for r in rs):.3f} | "
+                                 f"{_m(all(r['found']) for r in rs):.3f} | {_m(any(r['found']) for r in rs):.3f} |")  # fmt: skip
+        cr_ = [r for r in R if r["step"] == "count"]
+        if cr_:
+            L += ["", "**The count on gold inputs.**", "", "| set | n | exact | confusion (gold -> written) |", "|---|---|---|---|"]
+            for cond in dict.fromkeys(r["cond"] for r in cr_):
+                rs = [r for r in cr_ if r["cond"] == cond]
+                conf = collections.Counter((r["gold_n"], r["count"]) for r in rs)
+                L.append(f"| {cond} | {len(rs)} | {_m(r['count'] == r['gold_n'] for r in rs):.3f} | " + ", ".join(f"{g}->{c}: {v}" for (g, c), v in sorted(conf.items())) + " |")
+        fr = [r for r in R if r["step"] == "fill"]
+        if fr:
+            L += ["", "**The fill on gold inputs.**", "", "| fill | n | exact | precision | recall | claims every remaining band |", "|---|---|---|---|---|---|"]
+            groups = collections.defaultdict(list)
+            for r in fr:
+                lab = f"{r['cond']} · minor {_minor(r)} · fill {r['phase_index'] + 1} of {r['n']}" if r["cond"] in ("mixture", "sortmix") else f"{r['cond']} · fill {r['phase_index'] + 1} of {r['n']}"
+                groups[lab].append(r)
+            for lab in sorted(groups):
+                rs = groups[lab]
+                L.append(f"| {lab} | {len(rs)} | {_m(r['exact'] for r in rs):.3f} | {_m(r['precision'] for r in rs):.3f} | {_m(r['recall'] for r in rs):.3f} | {_m(r['all_bands'] for r in rs):.3f} |")
+            L += ["", "| later fills by case | n | exact | precision | recall |", "|---|---|---|---|---|"]
+            for case in ("own bands", "shared with an earlier phase", "one band"):
+                rs = [r for r in fr if r["phase_index"] > 0 and r["case"] == case]
+                if rs:
+                    L.append(f"| {case} | {len(rs)} | {_m(r['exact'] for r in rs):.3f} | {_m(r['precision'] for r in rs):.3f} | {_m(r['recall'] for r in rs):.3f} |")
+            imp = [r for r in fr if r.get("impurities_left_out") is not None]
+            if imp:
+                L.append("")
+                L.append(f"impurities left out of the fill: {_m(r['impurities_left_out'] for r in imp):.3f} (n={len(imp)}; "
+                         + ", ".join(f"{c} {_m(r['impurities_left_out'] for r in imp if r['cond'] == c):.3f}" for c in dict.fromkeys(r["cond"] for r in imp)) + ")")
+        lg = [r for r in R if r["step"] == "lookup_gold"]
+        if lg:
+            L += ["", "**The lookup on gold fill groups.**", "", "| set | first phase | later phases |", "|---|---|---|"]
+            for cond in dict.fromkeys(r["cond"] for r in lg):
+                a = [r for r in lg if r["cond"] == cond and r["phase_index"] == 0]
+                b = [r for r in lg if r["cond"] == cond and r["phase_index"] > 0]
+                L.append(f"| {cond} | {_m(r['ok'] for r in a):.3f} (n={len(a)}) | " + (f"{_m(r['ok'] for r in b):.3f} (n={len(b)})" if b else "—") + " |")
+        lc = [r for r in R if r["step"] == "lookup_clean"]
+        rc = [r for r in R if r["step"] == "recall"]
+        if lc:
+            L += ["", f"clean-key lookup (T group, exact strongest 6 · rel): {_m(r['ok'] for r in lc):.3f} (n={len(lc)}); recall (name -> bands): {_m(r['ok'] for r in rc):.3f}"]
+        L.append("")
+    return "\n".join(L)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--model")
+    ap.add_argument("--label")
+    ap.add_argument("--device", default="cuda:0")
+    ap.add_argument("--records", default=pl.RECORDS)
+    ap.add_argument("--realmix", default=os.path.join(x4.V7, "stage2xb/real_multiphase.json"))
+    ap.add_argument("--sets", default=",".join(SETS))
+    ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--out")
+    ap.add_argument("--report", nargs="+")
+    a = ap.parse_args()
+    x2.GROUP_REL = True
+    if a.report:
+        print(report(a.report))
+        return 0
+    if not (a.model and a.label and a.out):
+        ap.error("--model, --label and --out (or --report)")
+    return run(a)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
