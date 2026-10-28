@@ -947,6 +947,15 @@
       "run_dir": "~/models/rock-olmo/p26d-c7-xml3-r41-s2a",
       "result": "running: §26d anneal (one 1-sqrt anneal from the held rate, optimizer carried)",
       "fp32": "~/models/rock-olmo/p26d-c7-xml3-r41-s2a/final_fp32"
+    },
+    {
+      "name": "p26f-c7-xml4-r42-s2",
+      "date": "2026-10-28",
+      "parent": "p23-c7-xml1-r17-s1",
+      "path": "~/models/rock-olmo/p26f-c7-xml4-r42-s2/final",
+      "run_dir": "~/models/rock-olmo/p26f-c7-xml4-r42-s2",
+      "result": "running: §26f budget arm (xml4 stepwise: count, fill, lookup; Handbook-association mixtures; held 2e-5)",
+      "fp32": "~/models/rock-olmo/p26f-c7-xml4-r42-s2/final_fp32"
     }
   ],
   "groups": [
@@ -1341,6 +1350,15 @@
       "models": [
         "p26d-c7-xml3-r41-s2",
         "p26d-c7-xml3-r41-s2a"
+      ]
+    },
+    {
+      "r": 42,
+      "launched": "2026-10-28",
+      "section": "26f",
+      "design": "running: §26f budget arm (xml4 stepwise: count, fill, lookup; Handbook-association mixtures; held 2e-5)",
+      "models": [
+        "p26f-c7-xml4-r42-s2"
       ]
     }
   ]

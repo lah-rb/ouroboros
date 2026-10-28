@@ -6928,3 +6928,15 @@ LOOKUP  (one per filled phase; the sample's LIBS block shown when it has one)
 - **Partners, budget arm (expected mixtures):** the first partner a Handbook associate 70 %, a spectral neighbour 15 %, an element-set twin 5 %, uniform 10 %; a species without an associate takes a neighbour or a uniform partner, half each; a third phase is an associate of either of the first two (a shared associate first), else uniform. **Anneal arm (cooling):** uniform 60 %, associate 25 %, neighbour 15 %.
 - **Mixtures 12 → 16 a species (budget), 6 → 10 (anneal)**; the count classes become ≈ 45 / 36 / 19 % (one / two / three phases). Estimated xml4 ≈ 88 M + 45 M tokens, packaged ≈ 135 M + 64 M ≈ **199 M trained, ≈ 11 h** with evals.
 - **E5 (new):** on the held-out real multi-phase samples, any phase named ≥ 0.55 and every phase named ≥ 0.10 (p26b 0.51 / 0.00), reported on the Handbook-pair and the other samples apart.
+
+**§26f launched 2026-10-28 10:21 (operator: "This looks good, proceed with the build and run").** Code 3ee32026: `corpus_xml4.py` (the steps, the Handbook association graph, the partner draw, worked-example bundles so xml_plain is not empty) and `probe_steps.py` (the driver, step-synchronous over a batch with the model loaded once; step readouts on gold inputs), 20 new tests, registry version `xml4`. Smoked on p26d over every probe set (code paths only: p26d writes no xml4 fill, and names a gold xml4 group as before).
+
+| corpus | rows | xml4 tokens | packaged |
+|---|---|---|---|
+| v7/stage2xb (budget) | 426,075: count 43,992, fill 80,150, lookup 275,277, recall 26,656; bundles 801 (5.6 M) | 91.4 M | 159.0 M, 38,818 blocks (≈ 4,852 steps) |
+| v7/stage2xl (anneal) | 211,155: count 26,507, fill 49,079, lookup 122,241, recall 13,328 | 49.8 M | 85.7 M, 20,928 blocks (≈ 2,616 steps) |
+
+- Count classes (budget / anneal): 1 phase 39.4 / 37.2 %, 2 phases 38.9 / 40.5 %, 3 phases 21.6 / 22.3 %; fills by num 43,992 / 26,644 / 9,514; 76 % of fills leave a band behind (an impurity or another phase).
+- Partners as drawn (budget): associate 55 %, spectral neighbour 22 %, uniform 21 %, element twin 2 % (the 347 species with no Handbook associate fall back to a neighbour or a uniform partner); anneal: uniform 63 %, associate 20 %, neighbour 17 %. Three phases 36 % of accepted mixtures (drawn at 0.5; the own-band constraint redraws 18,021 budget draws; 12 mixtures given up).
+- The Handbook graph over the 1,666 train species: 1,319 with an associate, 14,840 entries (groups drawn to a member).
+- ≈ 245 M trained tokens (more than the draft's ≈ 199 M: lookups with a LIBS block and the bundles; the operator: "if we need more tokens to balance the skill better use them"), ≈ 13 h of training + ≈ 1 h of evals, then ≈ 30 min of readouts. Pipeline `~/tmp/stage2_p26f_pipeline.sh`, log `~/tmp/stage2_p26f.log`; readouts → `bench/xml4/report_steps_p26f.md`.
