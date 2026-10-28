@@ -176,3 +176,24 @@ def test_26d_light_lookups_are_their_own_draws_and_recall_stays_on_the_exact_one
     assert look == ["e0", "e1", "l0", "l1", "l2", "v0"]
     assert [r["ex_id"].split(":")[3] for r in rows if r["kind"] == "x2:recall"] == ["e0", "e1"]
     assert all(r["severity"] <= x2.LOOKUP_LIGHT_SEVERITY[1] for r in rows if ":l" in r["ex_id"])
+
+
+def test_26e_group_rows_give_the_name_and_ask_for_its_bands_on_mixtures_and_impurity_singles(xml3):
+    rows = x2.rows_for_sample(two_phase(), "t", random.Random(0), val=False, one_copy=True, group_rows=True)
+    groups = [r for r in rows if r["kind"] == "x2:group"]
+    assert [r["phase_index"] for r in groups] == [0, 1]
+    assert groups[0]["completion"] == "<raman><band>2 8 2</band><band>1 0 8 6</band></raman>"
+    assert "<phase><species>Calcite</species><|fim_" in groups[0]["prompt"] or groups[0]["prompt"].endswith("<|fim_middle|>")
+    clean = x2.Sample([(1086, 1.0, frozenset({0})), (282, 0.4, frozenset({0}))], 1, False, [("Calcite", "C Ca O")], None, "single")
+    assert "x2:group" not in [r["kind"] for r in x2.rows_for_sample(clean, "u", random.Random(0), val=False, one_copy=True, group_rows=True)]
+    dirty = x2.Sample(clean.bands + [(300, 0.1, frozenset())], 1, False, clean.phases, None, "single")
+    assert "x2:group" in [r["kind"] for r in x2.rows_for_sample(dirty, "v", random.Random(0), val=False, one_copy=True, group_rows=True)]
+
+
+def test_26e_chain_name_rows_name_a_lookup_draw_from_its_observed_block(xml3):
+    s = x2.Sample([(1086, 1.0, frozenset({0})), (282, 0.4, frozenset({0})), (300, 0.1, frozenset())], 1, True, [("Calcite", "C Ca O")], None, "single")
+    rows = x2.rows_for_sample(s, "t", random.Random(0), val=False, lookup=True, chain_name=True)
+    assert [r["kind"] for r in rows] == ["x2:name", "x2:lookup"]
+    nm = rows[0]
+    assert nm["completion"] == "Calcite" and nm["perturbed"] == "chain" and '<band rel="10">3 0 0</band>' in nm["prompt"]
+    assert "<phase><species>" in nm["prompt"] and "</species>" in nm["prompt"]

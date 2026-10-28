@@ -6774,3 +6774,59 @@ The xml3 tokens are fewer than the draft's xml2 estimate because a chain row's p
 - I1 and I2 pass, S passes → xml3 with the clean key is the stage-2 schema; the formula question next.
 - I1 and I2 pass, S fails → the names hold but the sort does not follow: the sort's structure goes back to the operator with p26c / p26d in hand.
 - I1 fails → the clean key is not enough from stage 1 in a position-sorted observation: an intensity-ranked key step before the name (the operator's D1 family, theirs to rule on) or a second epoch.
+
+### 26d. Result: the clean key teaches the names; the chain does not use them (run 2026-10-27 23:46 – 2026-10-28 07:05)
+
+**The run.** Budget arm 2,800 steps, 91.8 M tokens, 23:51 – 04:44 (18.8 M tok/h, the rate held at 2e-5); anneal 1,207 steps, 39.6 M tokens, 04:45 – 06:53 (1-sqrt from the carried moments); readouts 06:53 – 07:05. End of anneal: replay **2.315** (guard ≤ 2.33: held), xml_plain 0.289, xml_fim 0.678 (the held-out-species split, twice the lookups of p26c's).
+
+| readout | p26d | p26c | p26b |
+|---|---|---|---|
+| xml3 lookup, exact strongest 6 · rel | **0.983** | 0.300 | 0.72 (xml2) |
+| recall: name → bands | **0.900** | 0.017 | — |
+| chain, single exact 6 · rel / no rel | 0.583 / 0.450 | 0.167 / 0.117 | 0.717 / 0.550 |
+| chain, single varied · rel | 0.233 | 0.062 | 0.321 |
+| real k4 / k6 / k8 · rel | 0.19 / 0.25 / 0.25 | 0.07 / 0.07 / 0.06 | 0.26 / 0.27 / 0.27 |
+| modality set A: Raman / LIBS / both | 0.25 / 0.66 / 0.76 | 0.06 / 0.65 / 0.70 | 0.29 / 0.70 / 0.86 |
+| mixture, first phase right at minor 0.10 / 0.25 / 0.50 | 0.598 / 0.463 / 0.180 | 0.225 / 0.180 / 0.067 | 0.716 / 0.576 / 0.258 |
+| two or more phases written, minor 0.25 / 0.50 | 0.034 / 0.107 | 0.093 / 0.197 | 0.011 / 0.022 |
+| minor 0.25: minor named; minor 0.50: both / any named | 0.042; 0.006 / 0.298 | 0.022; 0.000 / 0.129 | 0.020; 0.000 / 0.393 |
+| mixture 0.50 with the union's LIBS: both named | 0.073 | 0.067 | 0.090 |
+| free first group, 50 / 50: claims every band / precision | 0.624 / 0.577 | 0.596 / 0.538 | 0.882 / 0.590 |
+| select, first phase (its name given): exact / precision | 0.126 / 0.691 | 0.119 / 0.683 | — |
+| second group exact (forced): own ≥ 2 / shared / one band | 0.436 / 0.020 / 0.523 | 0.430 / 0.020 / 0.545 | 0.74 / 0.02 / 0.02 |
+| forced second phase: the minor named (own / shared / one band) | 0.162 / 0.176 / 0.023 | ≤ 0.09 | — |
+| singles with impurities: impurities left out | 0.119 | 0.125 | 0.065 |
+| set B (16 real Raman + LIBS pack samples): Raman / LIBS / both | 0.19 / 0.06 / 0.00 | 0.12 / 0.00 / 0.00 | 0.38 / 0 / 0 |
+
+**Against the hypotheses.** I1 split: the lookup **PASSED** (0.98, bar 0.75), the chain's single FAILED (0.58, bar 0.65). I2 split: recall **PASSED** (0.90, bar 0.50), the name-given first group FAILED (precision 0.69, bar 0.85). I3 split: real k8 **PASSED** (0.25, bar 0.20), modality both FAILED (0.76, bar 0.80). S: §26c's H1–H5 all as p26c (H4's one-band half passes again, 0.52). Guards held (LIBS alone 0.66, replay 2.315).
+
+**What it says.**
+1. **The clean key fixed the knowledge.** With 32 exact + 96 light lookups a species, the model names a clean six-band key 59 times in 60 and writes a named species' bands 54 times in 60: the name ↔ bands association exists in xml3, from stage 1 alone.
+2. **The chain does not draw on it.** The same six bands as the observed block of a chain are named 0.58, against 0.98 as a lookup; given the right name in a mixture the group still copies a third of the time (precision 0.69), against 0.90 recall of that name's bands from nothing. The knowledge is held in the lookup / recall contexts and transfers to the chain context only partly: the chain context was trained on 37 k chain rows against 297 k lookup and recall rows, and no exact single in the chain was clean (S3 put impurities on all of them).
+3. **The sort's mechanics are unchanged from p26c** (forced second group, one-band minors, shared bands at 0.02), and fewer second phases are written than in p26c: confident first names make the copied first group complete more often.
+
+**Decision rule, applied.** I1 and I2 each passed on the knowledge and failed in the chain, so neither branch of §26d's rule fits as written: the names hold, but not where the sort needs them. The in-scope lever (rows, under the operator's delegation) is to train the knowledge in the chain context — §26e. The structural question (whether the group should follow the name at all, or a strongest-first key step, the operator's D1 / D2 family) is the operator's, and is written up below as a proposal, not run.
+
+### 26e. The knowledge in the chain's context — pre-registration (2026-10-28 07:20; launched by the §26d watcher)
+
+**Why.** §26d put the name ↔ bands knowledge into the model (lookup 0.98, recall 0.90) but the chain reads it only partly (a clean single named 0.58; given the name, the group copies a third of the time). The chain context was trained on 37 k chain rows against 297 k lookup / recall rows, every name in it read from a jumble with impurities, and every group in it teacher-forced inside the chain only. The in-scope lever under the operator's delegation is rows: train the two chain steps the knowledge has to drive, each in the chain's own context.
+
+**Name.** `p26e-c7-xml3-r42-s2` / `-s2a` (r42), init `p23-c7-xml1-r17-s1`, fresh optimizer, the §26c schedule.
+
+**The change** (`PROFILES["budget26e"]` / `["anneal26e"]`; levers `group_rows`, `chain_name_rows` in `corpus_xml2`, off by default; p26b's and p26d's profiles rebuild their rows byte for byte):
+- **x2:group rows** (the name given in the prefix, its observed bands as the blank, suffix `</phase>`) on every phase of every multi-phase sample and on every one-phase sample showing a band no phase claims — the "name → which of these bands" step as its own supervision (41,965 budget rows).
+- **Chain-context name rows** on the first 24 lookup draws a species (exact first): the draw's observed blocks, then `<phase><species>` → the name — naming in the chain's context at lookup exposure (39,792 budget rows).
+- **The saturated lookups trimmed:** light 96 → 64, recall 32 → 16 (budget). Anneal: p26d's plus group rows and 8 chain-context name rows.
+
+| corpus | rows | xml3 tokens | packaged |
+|---|---|---|---|
+| v7/stage2wb (budget26e) | 344,698: chain 37,340, group 41,965, lookup 190,129, name 48,608, recall 26,656 | 78.6 M | 134.1 M, 32,745 blocks (≈ 4,093 steps) |
+| v7/stage2wl (anneal26e) | 150,033: chain 23,181, group 24,980, lookup 69,830, name 18,714, recall 13,328 | 40.3 M | 66.2 M, 16,166 blocks (≈ 2,021 steps) |
+
+≈ 200 M trained tokens, ≈ 10.7 h — half again p26d's. The comparison carries that confound: a gain could be the rows or the tokens; the readouts that the new rows target (chain naming, select) against those they do not (lookup, recall, forced shared bands) separate them.
+
+**Hypotheses** (p26d in brackets): **C1** chain, single exact 6 · rel ≥ 0.75 (0.58); **C2** select first phase precision ≥ 0.85 (0.69), free first group at 50 / 50 claims every band ≤ 0.40 (0.62); **C3** minor 0.50 any phase named ≥ 0.45 and two or more phases written ≥ 0.25 (0.30; 0.11); **C4** real k8 · rel ≥ 0.30 (0.25), modality both ≥ 0.80 (0.76). Guards: lookup ≥ 0.90 (0.98), recall ≥ 0.80 (0.90), LIBS alone ≥ 0.60, replay ≤ 2.35 (a larger run).
+
+**Decision rule.** C1 and C2 pass → the chain uses the knowledge when trained in its context; the sort (C3) then reads the format itself. C1 / C2 fail → rows do not move knowledge into the chain at this scale: the structure is the operator's question (below).
+
+**For the operator, not run: the structural question.** p26c–p26e isolate it: the model learns a name's bands (recall 0.90) and names a clean key (0.98), and still copies the observation into the group and names the jumble weakly. Two structural options, each one the operator's to rule on: (1) a **key line** before each name — the strongest bands of what is left, in intensity order (the record form's `<top>/<next>` key the xml1 model read at 0.97–0.98), written from the `<rest>` line, then the name, then the group: the name step reads the key it knows; this is the D1 family (strongest-first), declined on 2026-10-26 for the group, here proposed for a scratch key only; (2) **the group dropped from the phase line** for the chain (name, elements, then `<rest>`), so no band is ever copied into a phase and the only band-level decision is what remains — the D2 family's partition, inverted.

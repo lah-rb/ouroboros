@@ -116,7 +116,12 @@ PROFILES = {
 LEVERS_26C = {"impurity_exact_share": IMPURITY_EXACT_SHARE, "real_impurities": False, "mix_impurity_share": 0.0,
               "min_later_bands": MIN_PHASE_BANDS, "three_phase_share": THREE_PHASE_SHARE, "one_copy": False,
               "select_rows": False, "recall_per_species": 0, "libs_only_per_species": LIBS_ONLY_PER_SPECIES,
-              "libs_only_mixtures": 0, "partners": None, "arm_key": None}  # fmt: skip
+              "libs_only_mixtures": 0, "partners": None, "arm_key": None,
+              "group_rows": False, "chain_name_rows": 0}  # fmt: skip
+#: §26e (xml3), the knowledge in the chain's context: `group_rows` -- an x2:group row (the name given, its observed bands
+#: as the blank) for every phase of a multi-phase sample and for a one-phase sample showing bands no phase claims, kept
+#: under one_copy; `chain_name_rows` -- the first N lookup draws a species (exact first) also give a first-phase x2:name
+#: row in the chain's context (the draw's observed blocks, then "<phase><species>" -> the name)
 NEIGHBOUR_CM1 = 15.0
 #: §26d: "light" lookup draws (profile key lookup_light): a varied re-measurement at severity U(0, 0.1) -- the clean key
 #: with an instrument's grid and error, the exposure p26c lacked (4 exact of 68 lookups a species)
@@ -128,10 +133,12 @@ PROFILES["budget26c"] = {"single_exact": 4, "single_varied": 3, "lookup_exact": 
                          "real_cap": 8, "real_variants": 2, "real_mix_share": 0.5, "pack_variants": 4, "severity": None,
                          **_C26, "recall_per_species": 16, "libs_only_per_species": 3, "arm_key": None}  # fmt: skip
 PROFILES["budget26d"] = {**PROFILES["budget26c"], "lookup_exact": 32, "lookup_light": 96, "lookup_varied": 16, "recall_per_species": 32}
+PROFILES["budget26e"] = {**PROFILES["budget26d"], "lookup_light": 64, "recall_per_species": 16, "group_rows": True, "chain_name_rows": 24}
 PROFILES["anneal26c"] = {"single_exact": 3, "single_varied": 1, "lookup_exact": 3, "lookup_varied": 20, "mixtures": 5,
                          "real_cap": 8, "real_variants": 1, "real_mix_share": 0.5, "pack_variants": 3, "severity": (0.0, 0.3),
                          **_C26, "recall_per_species": 8, "libs_only_per_species": 2, "arm_key": "anneal"}  # fmt: skip
 PROFILES["anneal26d"] = {**PROFILES["anneal26c"], "lookup_exact": 8, "lookup_light": 24, "lookup_varied": 8, "recall_per_species": 8}
+PROFILES["anneal26e"] = {**PROFILES["anneal26d"], "group_rows": True, "chain_name_rows": 8}
 
 
 def levers(profile: dict) -> dict:
@@ -504,14 +511,16 @@ def perturbed_prefix(s: Sample, k: int, rng: random.Random) -> tuple[str, str | 
 
 
 def rows_for_sample(s: Sample, ex: str, rng: random.Random, *, val: bool, steps: bool = True, lookup: bool = False,
-                    one_copy: bool = False, select: int | None = None, recall: bool = False) -> list[dict]:
+                    one_copy: bool = False, select: int | None = None, recall: bool = False, group_rows: bool = False,
+                    chain_name: bool = False) -> list[dict]:
     """The chain row, and (steps) every phase's group and name rows; (lookup) every phase's group -> name alone.
     §26c: `one_copy` (S1) drops the steps the chain row already trains teacher-forced -- the group row of a one-phase
     sample and the name row on a gold group (the L2 perturbed name rows stay); `select` (V4) adds phase `select`'s
     group as the blank with its species in the suffix (x2:select); `recall` (V5), on a lookup document, adds the
     group as the blank with the species given (x2:recall). Under NAME_FIRST (xml3) the rows are `_pieces_xml3`'s."""
     if NAME_FIRST:
-        return _emit(_pieces_xml3(s, ex, steps=steps, lookup=lookup, one_copy=one_copy, recall=recall), s, ex, rng, val)
+        return _emit(_pieces_xml3(s, ex, steps=steps, lookup=lookup, one_copy=one_copy, recall=recall, group_rows=group_rows,
+                                  chain_name=chain_name), s, ex, rng, val)
     h, n = head(s), len(s.phases)
     lines = [phase_line(s, i) for i in range(n)]
     pieces = []  # (kind, phase index, prefix, middle, suffix, perturbation)
@@ -539,7 +548,8 @@ def rows_for_sample(s: Sample, ex: str, rng: random.Random, *, val: bool, steps:
     return _emit(pieces, s, ex, rng, val)
 
 
-def _pieces_xml3(s: Sample, ex: str, *, steps: bool, lookup: bool, one_copy: bool, recall: bool) -> list[tuple]:
+def _pieces_xml3(s: Sample, ex: str, *, steps: bool, lookup: bool, one_copy: bool, recall: bool, group_rows: bool = False,
+                 chain_name: bool = False) -> list[tuple]:
     """xml3's rows. x2:chain: the observed blocks -> the reading, every phase and <rest> line. Steps (repeats of the
     chain, so `one_copy` drops them): x2:name (the answer so far + "<phase><species>" -> the name; the suffix is
     "</species>" alone, since the true continuation would give the group away) and x2:group (the named phase ->
@@ -549,6 +559,7 @@ def _pieces_xml3(s: Sample, ex: str, *, steps: bool, lookup: bool, one_copy: boo
     as the blank after the name)."""
     h, n = head(s), len(s.phases)
     pieces = []
+    unclaimed = any(not owners for *_, owners in s.bands)
     if not lookup:
         pieces.append(("x2:chain", None, h, body(s), "\n</sample>", None))
         for i in range(n):
@@ -556,6 +567,7 @@ def _pieces_xml3(s: Sample, ex: str, *, steps: bool, lookup: bool, one_copy: boo
             before = h + lines_before(s, i)
             if steps and not one_copy:
                 pieces.append(("x2:name", i, before + "<phase><species>", name, "</species>", None))
+            if steps and (not one_copy or (group_rows and s.bands and (n > 1 or unclaimed))):
                 pieces.append(("x2:group", i, before + f"<phase><species>{name}</species>", group(s, i), "</phase>", None))
             if steps and i >= 1 and s.bands:
                 prng = random.Random(f"x2-perturb|{ex}|{i}")
@@ -564,6 +576,8 @@ def _pieces_xml3(s: Sample, ex: str, *, steps: bool, lookup: bool, one_copy: boo
                     if how:
                         pieces.append(("x2:name", i, h + pre + "<phase><species>", name, "</species>", how))
         return pieces
+    if chain_name and s.bands:  # §26e: the draw named in the chain's context, from its observed blocks
+        pieces.append(("x2:name", 0, h + lines_before(s, 0) + "<phase><species>", cx._esc(s.phases[0][0]), "</species>", "chain"))
     for i in range(n):
         name = cx._esc(s.phases[i][0])
         pieces.append(("x2:lookup", i, "<sample>\n<phase><species>", name, "</species>" + group(s, i) + "</phase>\n</sample>", None))
@@ -767,7 +781,7 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
     lv = levers(profile)
     arm = (lv["arm_key"],) if lv["arm_key"] else ()  # S2: an arm's own draws
     tag = f":{lv['arm_key']}" if lv["arm_key"] else ""
-    one = lv["one_copy"]
+    one, gr = lv["one_copy"], lv["group_rows"]
     reals = {r.species: real_spectra(real_pool, r.species, canon[r.species], profile.get("real_cap", 0))
              for r in trained if r.species in canon}  # fmt: skip
     rows, docs = [], []
@@ -785,10 +799,10 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
                 s = single_sample(rec, pk, pool, "chain", exact, d, *arm, exact=exact, severity=profile["severity"],
                                   impurity_exact_share=lv["impurity_exact_share"])
                 sel = 0 if lv["select_rows"] and exact and s.meta.get("impurities") else None  # V4
-                rows += rows_for_sample(s, f"x2:{rec.species}{tag}:single:{'e' if exact else 'v'}{d}", rng, val=val, one_copy=one, select=sel)
+                rows += rows_for_sample(s, f"x2:{rec.species}{tag}:single:{'e' if exact else 'v'}{d}", rng, val=val, one_copy=one, select=sel, group_rows=gr)
                 if d == 0:
                     docs.append((document(s), val))
-        recalled = 0
+        recalled = named = 0
         for n, exact, kind, sev in ((profile["lookup_exact"], True, "e", profile["severity"]),
                                     (profile.get("lookup_light", 0), False, "l", LOOKUP_LIGHT_SEVERITY),
                                     (profile["lookup_varied"], False, "v", profile["severity"])):
@@ -797,7 +811,9 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
                 s = single_sample(rec, pk, pool, *key, *arm, exact=exact, severity=sev)
                 rec_ok = recalled < lv["recall_per_species"]  # V5: the first N lookup draws, exact first
                 recalled += rec_ok
-                rows += rows_for_sample(s, f"x2:{rec.species}{tag}:lookup:{kind}{d}", rng, val=val, lookup=True, recall=rec_ok)
+                name_ok = named < lv["chain_name_rows"]  # §26e: the first N also named in the chain's context
+                named += name_ok
+                rows += rows_for_sample(s, f"x2:{rec.species}{tag}:lookup:{kind}{d}", rng, val=val, lookup=True, recall=rec_ok, chain_name=name_ok)
         for d in range(lv["libs_only_per_species"]):  # L6 / V6
             s = libs_only_sample(rec, d, *arm)
             if s is not None:
@@ -805,7 +821,7 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
         for j, spec in enumerate(reals.get(rec.species, [])):
             for v in range(profile.get("real_variants", 0)):
                 s = real_sample(rec, spec, "chain", j, *arm, variant=v, pool=pool, impurities=lv["real_impurities"])
-                rows += rows_for_sample(s, f"x2:{rec.species}{tag}:real:{j}:{v}", rng, val=val, one_copy=one)
+                rows += rows_for_sample(s, f"x2:{rec.species}{tag}:real:{j}:{v}", rng, val=val, one_copy=one, group_rows=gr)
             s = real_sample(rec, spec, "lookup", j, *arm, variant=0)
             rows += rows_for_sample(s, f"x2:{rec.species}{tag}:real:{j}:lookup", rng, val=val, lookup=True)
             if j == 0:
@@ -835,7 +851,7 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
                                    min_later_bands=lv["min_later_bands"])
                 if s is not None:
                     sel = random.Random(f"x2-select|{rec.species}|{m}{tag}").randrange(len(s.phases)) if lv["select_rows"] else None
-                    rows += rows_for_sample(s, f"x2:{rec.species}{tag}:mix:{m}", rng, val=val, one_copy=one, select=sel)
+                    rows += rows_for_sample(s, f"x2:{rec.species}{tag}:mix:{m}", rng, val=val, one_copy=one, select=sel, group_rows=gr)
                     if m == 0:
                         docs.append((document(s), val))
                     break
@@ -852,7 +868,7 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
         rng = random.Random(f"x2-pack|{item['paper_key']}|{item['sample']}{tag}")
         for v in range(profile["pack_variants"]):
             s = pack_sample(item, rec, v, *arm, pool=pool, impurities=lv["real_impurities"])
-            rows += rows_for_sample(s, f"x2:pack:{j}{tag}:{v}", rng, val=val, one_copy=one)
+            rows += rows_for_sample(s, f"x2:pack:{j}{tag}:{v}", rng, val=val, one_copy=one, group_rows=gr)
             rows += rows_for_sample(s, f"x2:pack:{j}{tag}:{v}", rng, val=val, lookup=True)
             if v == 0:
                 docs.append((document(s), val))

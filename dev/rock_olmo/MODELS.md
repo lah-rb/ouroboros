@@ -37,7 +37,7 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 
 ## Runs
 
-Every training launch since the first, in order; the next takes r41. A number is kept whatever happened to the run; a planned name that never launched took none.
+Every training launch since the first, in order; the next takes r42. A number is kept whatever happened to the run; a planned name that never launched took none.
 
 | r | launched | section | design | checkpoints |
 |---|---|---|---|---|
@@ -81,6 +81,7 @@ Every training launch since the first, in order; the next takes r41. A number is
 | r38 | 2026-10-25 | 26a | multi-phase stage 2 (xml2) from p23f's anneal: budget arm, anneal | `p26-c7-xml2-r38-s2`, `p26-c7-xml2-r38-s2a` |
 | r39 | 2026-10-26 | 26b | §26b sort-then-predict rows (L1–L8, rel in group) from p23f's anneal: budget arm, anneal; eval every 200 | `p26b-c7-xml2-r39-s2`, `p26b-c7-xml2-r39-s2a` |
 | r40 | 2026-10-27 | 26c | running: §26c budget arm (xml3 name-first + the sorting levers; stage 2 from p23 s1, one format; held 2e-5) | `p26c-c7-xml3-r40-s2`, `p26c-c7-xml3-r40-s2a` |
+| r41 | 2026-10-27 | 26d | running: §26d budget arm (xml3 as p26c; lookups 32 exact + 96 light + 16 varied, recall on exact; held 2e-5) | `p26d-c7-xml3-r41-s2`, `p26d-c7-xml3-r41-s2a` |
 
 ## Corpora
 
@@ -156,6 +157,8 @@ Every training launch since the first, in order; the next takes r41. A number is
 | `p26b-c7-xml2-r39-s2a` |  | `p26b-c7-xml2-r39-s2` | 2026-10-26 |  | §26b anneal: every lever moved its target, only LIBS alone reached its bar (set A libs 0.00 -> 0.70, above the element-set matcher's 0.65); still ONE phase per sample (50/50 both named 0.00); sorted lookup 0.62 -> 0.72 (bar 0.85; the key is now the rel-ranked group); naming from its own sort 0.48 -> 0.59; real Raman alone flat (k8 0.27 vs 0.30); real Raman + LIBS 0.86 (ceiling 0.90). T-60 59 / 54 / 60 vs p26 58 / 54 / 59; xml1 real-data check level or up; replay 2.430 (p26 2.427). Rule: lookup exposure to 64 before any structural change |
 | `p26c-c7-xml3-r40-s2` |  | `p23-c7-xml1-r17-s1` | 2026-10-27 |  | running: §26c budget arm (xml3 name-first + the sorting levers; stage 2 from p23 s1, one format; held 2e-5) |
 | `p26c-c7-xml3-r40-s2a` |  | `p26c-c7-xml3-r40-s2` | 2026-10-27 |  | running: §26c anneal (one 1-sqrt anneal from the held rate, optimizer carried; fresh anneal draws) |
+| `p26d-c7-xml3-r41-s2` |  | `p23-c7-xml1-r17-s1` | 2026-10-27 |  | running: §26d budget arm (xml3 as p26c; lookups 32 exact + 96 light + 16 varied, recall on exact; held 2e-5) |
+| `p26d-c7-xml3-r41-s2a` |  | `p26d-c7-xml3-r41-s2` | 2026-10-28 |  | running: §26d anneal (one 1-sqrt anneal from the held rate, optimizer carried) |
 
 ## Lineage
 
@@ -198,6 +201,8 @@ Every training launch since the first, in order; the next takes r41. A number is
           - `p23h-c7-xml1-r37-s2a`
         - `p26c-c7-xml3-r40-s2`
           - `p26c-c7-xml3-r40-s2a`
+        - `p26d-c7-xml3-r41-s2`
+          - `p26d-c7-xml3-r41-s2a`
       - `p23-c7-xml1-r17-s1-e164`
       - `p23b-c7-xml1-r22-s1`
       - `p23b-c7-xml1-r23-s1`

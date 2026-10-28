@@ -928,6 +928,24 @@
       "run_dir": "~/models/rock-olmo/p26c-c7-xml3-r40-s2a",
       "result": "running: §26c anneal (one 1-sqrt anneal from the held rate, optimizer carried; fresh anneal draws)",
       "fp32": "~/models/rock-olmo/p26c-c7-xml3-r40-s2a/final_fp32"
+    },
+    {
+      "name": "p26d-c7-xml3-r41-s2",
+      "date": "2026-10-27",
+      "parent": "p23-c7-xml1-r17-s1",
+      "path": "~/models/rock-olmo/p26d-c7-xml3-r41-s2/final",
+      "run_dir": "~/models/rock-olmo/p26d-c7-xml3-r41-s2",
+      "result": "running: §26d budget arm (xml3 as p26c; lookups 32 exact + 96 light + 16 varied, recall on exact; held 2e-5)",
+      "fp32": "~/models/rock-olmo/p26d-c7-xml3-r41-s2/final_fp32"
+    },
+    {
+      "name": "p26d-c7-xml3-r41-s2a",
+      "date": "2026-10-28",
+      "parent": "p26d-c7-xml3-r41-s2",
+      "path": "~/models/rock-olmo/p26d-c7-xml3-r41-s2a/final",
+      "run_dir": "~/models/rock-olmo/p26d-c7-xml3-r41-s2a",
+      "result": "running: §26d anneal (one 1-sqrt anneal from the held rate, optimizer carried)",
+      "fp32": "~/models/rock-olmo/p26d-c7-xml3-r41-s2a/final_fp32"
     }
   ],
   "groups": [
@@ -1312,6 +1330,16 @@
       "models": [
         "p26c-c7-xml3-r40-s2",
         "p26c-c7-xml3-r40-s2a"
+      ]
+    },
+    {
+      "r": 41,
+      "launched": "2026-10-27",
+      "section": "26d",
+      "design": "running: §26d budget arm (xml3 as p26c; lookups 32 exact + 96 light + 16 varied, recall on exact; held 2e-5)",
+      "models": [
+        "p26d-c7-xml3-r41-s2",
+        "p26d-c7-xml3-r41-s2a"
       ]
     }
   ]
