@@ -6830,3 +6830,92 @@ The xml3 tokens are fewer than the draft's xml2 estimate because a chain row's p
 **Decision rule.** C1 and C2 pass → the chain uses the knowledge when trained in its context; the sort (C3) then reads the format itself. C1 / C2 fail → rows do not move knowledge into the chain at this scale: the structure is the operator's question (below).
 
 **For the operator, not run: the structural question.** p26c–p26e isolate it: the model learns a name's bands (recall 0.90) and names a clean key (0.98), and still copies the observation into the group and names the jumble weakly. Two structural options, each one the operator's to rule on: (1) a **key line** before each name — the strongest bands of what is left, in intensity order (the record form's `<top>/<next>` key the xml1 model read at 0.97–0.98), written from the `<rest>` line, then the name, then the group: the name step reads the key it knows; this is the D1 family (strongest-first), declined on 2026-10-26 for the group, here proposed for a scratch key only; (2) **the group dropped from the phase line** for the chain (name, elements, then `<rest>`), so no band is ever copied into a phase and the only band-level decision is what remains — the D2 family's partition, inverted.
+
+### 26e. Shelved (operator, 2026-10-28 morning)
+
+Built and pre-registered, never launched (it takes no run number): "this does not seem like the right training direction because it seems like we are stuck on trivial format and process differences." v7/stage2wb / stage2wl stay on disk unused; `p26e` is free.
+
+### 26f. The stepwise sample (xml4): count, fill, subtract, look up — pre-registration DRAFT (2026-10-28; the operator's design, awaiting "go")
+
+**The operator's design (2026-10-28).** The chain asked a 1B model for one long, fully tagged answer: "at the 1B level, it is the difference between a learnable single step task and a difficult multi step task". Split it into single-step model calls with the bookkeeping done by code: (1) decide the number of phases (`<sample num="">`); (2) fill one `<phase>` at a time from the raw bands; (3) subtract its bands without inference; (4) repeat `num` times; (5) the bands still unclaimed are the remainder (today's `<rest>`), dropped without inference; (6) name each phase by a lookup on its own group; a `raw="true"` attribute marks the band block to sort, not to name. Rulings on the three details raised: **fill even when num = 1** (it is the impurity filter); **shared bands are noise** — subtraction removes a shared band before the later phase's fill, and the lookup is trained to tolerate the missing band; **LIBS is shown in the count step and in each lookup**, not in the fill.
+
+**Why the readouts support it.** The lookup is the model's strongest skill (p26d 0.98 on a clean group); jumble naming is its weakest (a clean single named 0.58 in the chain, Artinite for Calcite at 50 / 50). The stop failure (one phase written in 97 % of mixtures) came from the data's habit "leftover bands, then stop"; a count replaces it with one classified token. Code subtraction removes every copy error (p26d miscopied a rest band's intensity). With num ≥ 2 shown, copying every band into a fill is never right, so the copy shortcut cannot carry the fill's supervision. Each step is measured on its own. The approach matches PhaseMatcher (arXiv 2610.05844) and XRD-AutoAnalyzer (arXiv 2103.16664): identify, subtract, stop.
+
+**xml4, the steps** (registry version `xml4`, declared at launch; every blank sits at a FIM sentinel, so prompts end on a training token boundary; the probes build prompts with the corpus's own functions). Example: Quartz 75 % + Calcite 25 %, bands 205 266 282 356 465 510 809 1086.
+
+```
+COUNT  (LIBS block shown when the sample has one)
+<|fim_prefix|><sample num="<|fim_suffix|>">
+<raman raw="true" resolution_cm1="1"><band rel="33">2 0 5</band><band rel="11">2 6 6</band><band rel="14">2 8 2</band><band rel="8">3 5 6</band><band rel="100">4 6 5</band><band rel="7">5 1 0</band><band rel="7">8 0 9</band><band rel="33">1 0 8 6</band></raman>
+</sample><|fim_middle|>2
+
+FILL k  (num = the phases left, this one included; the raw block = the bands not yet claimed, intensities as observed)
+<|fim_prefix|><sample num="2">
+<raman raw="true" resolution_cm1="1">…all eight bands…</raman>
+<phase><|fim_suffix|></phase>
+</sample><|fim_middle|><raman><band rel="33">2 0 5</band><band rel="11">2 6 6</band><band rel="8">3 5 6</band><band rel="100">4 6 5</band><band rel="7">5 1 0</band><band rel="7">8 0 9</band></raman>
+
+  code: remove those bands, num 2 -> 1
+<|fim_prefix|><sample num="1">
+<raman raw="true" resolution_cm1="1"><band rel="14">2 8 2</band><band rel="33">1 0 8 6</band></raman>
+<phase><|fim_suffix|></phase>
+</sample><|fim_middle|><raman><band rel="14">2 8 2</band><band rel="33">1 0 8 6</band></raman>
+
+  code: the remainder (here none) is dropped: impurities
+
+LOOKUP  (one per filled phase; the sample's LIBS block shown when it has one)
+<|fim_prefix|><sample>
+[<libs temperature_k="…">…</libs>
+]<phase><species><|fim_suffix|></species><raman><band rel="33">2 0 5</band>…</raman></phase>
+</sample><|fim_middle|>Quartz
+```
+- **Phase order** strongest first by shown-intensity share, as now. **The remaining block keeps the observed intensities** (no rescaling: code cannot know a scale). **A fill target** is the phase's bands among the remaining ones, so a shared band claimed by an earlier phase is in neither (the noise ruled above).
+- **LIBS-only samples** have no count or fill: one lookup, `<sample>\n<libs>…</libs>\n<phase><species>▢</species></phase>\n</sample>`. LIBS-only mixtures are dropped (splitting the element union needs inference).
+- **Recall rows** (name → its bands, exact draws) stay as an auxiliary: they built the band knowledge the fill draws on (p26d 0.90).
+- **Rows are cut 50 / 50 PSM / SPM** as every stage-2 row; the driver prompts in PSM. **No xml_plain bundles**: each row is one step; the package's xml share is all fim rows.
+
+**The driver** (`probe_steps.py`; the demo later, in JS): count (an integer, clamped to 1–3) → for k = num … 1: fill on the remaining bands, keep only bands present in the remaining block (code drops any invented position), stop if a fill is empty, subtract → the remainder is reported as impurities → one lookup per group (with the LIBS block when present) → the phases in order.
+
+**The sample generator** is §26c / §26d's, unchanged in its draws and levers (impurities on every exact single and on real / pack re-renderings, half the mixtures with impurities, one-band later phases, three phases 0.35, partners by kind, rel 50 %, LIBS 50 % with 20 % bare, the anneal's own draws), with one new constraint: **every later phase keeps at least one band no earlier phase owns** (a phase whose every band was claimed before it would have an empty fill).
+
+**The stage-2 recipe.**
+
+| | budget arm (per species) | anneal arm (per species) |
+|---|---|---|
+| singles (exact + varied) | 4 + 3: count, fill, lookup each | 3 + 1 |
+| real re-measurements | up to 8 spectra × 2 variants: count, fill, lookup | × 1 variant |
+| paper samples | 4 variants: count, fill, lookup | 3 |
+| mixtures | **12**: count, one fill and one lookup per phase | 6 |
+| clean-key lookups | 32 exact + 64 light + 16 varied (LIBS block on a quarter) | 8 + 24 + 8 |
+| recall rows (exact draws) | 16 | 8 |
+| LIBS-only lookups | 3 | 2 |
+| count classes (samples with Raman) | 1 phase ≈ 52 %, 2 ≈ 31 %, 3 ≈ 17 % | similar |
+
+| estimate (measured row sizes: observed block 87–485 tokens by kind, a group 52–74, a lookup 101 + a LIBS block ≈ 280) | budget | anneal |
+|---|---|---|
+| count / fill / sample lookups / clean lookups / recall / LIBS-only, tokens per species | 8.4 k / 7.1 k / 9.9 k / 19.0 k / 1.7 k / 1.1 k | 4.3 k / 3.7 k / 5.1 k / 6.8 k / 0.8 k / 0.7 k |
+| xml4 fim tokens | ≈ 78 M | ≈ 36 M |
+| packaged (65 / 20 / 7 / 8; 70 / 18 / 5 / 7) | ≈ 120 M | ≈ 51 M |
+
+≈ 171 M trained tokens, ≈ 9 h at 18.8 M tok/h with evals, ≈ 30 min of readouts. Init `p23-c7-xml1-r17-s1` final_fp32, fresh optimizer; budget held 2e-5, moments carried, 1-sqrt anneal to 0; `--eval-steps 100`; val = the 86 held-out species' rows of every step type. Name `p26f-c7-xml4-r42-s2` / `-s2a` (r42: p26e never launched). Dials if the time must shrink: clean lookups (lookup saturated at 0.98 with 144), then mixtures 12 → 10.
+
+**Readouts** (`probe_steps.py`, new; the sets of `probe_xml2`, `probe_sort` and `probe_modality`):
+- **Steps on gold inputs:** count accuracy and confusion (singles with impurities count as 1); fill k on the gold remaining block — exact, precision, recall, impurities left out on the last fill, by own / shared / one-band phases; lookup on gold fill groups and on clean groups (the T-group lookup).
+- **End to end through the driver:** first phase right, every phase named, exact set, phases written, impurities left in the remainder; on singles (exact, varied), mixtures (shares 0.9–0.1, and 0.5 with the union's LIBS), real (k4 / k6 / k8), realmix, the open set, modality set A (Raman / LIBS / both) and B; recall (name → bands).
+
+**Hypotheses** (p26d's chain / p26b's in brackets).
+
+| | claim | bar |
+|---|---|---|
+| E1 | the count is learnable | count exact ≥ 0.85 on the probe mixtures and singles |
+| E2 | the fill sorts | first fill at 50 / 50 and 25 %: precision ≥ 0.85 and recall ≥ 0.85; singles: impurities left out ≥ 0.60 (0.12 / 0.07) |
+| E3 | mixtures decompose | end to end, minor 0.50: both named ≥ 0.30; minor 0.25: the minor named ≥ 0.25 (0.006 / 0.00; 0.04 / 0.02) |
+| E4 | a single is a lookup again | end to end, single exact 6 · rel ≥ 0.85 (0.58 / 0.72); real k8 · rel ≥ 0.25 (0.25); Raman + LIBS ≥ 0.84 (0.76 / 0.86) |
+
+**Guards.** LIBS alone ≥ 0.60; recall ≥ 0.80; replay ≤ 2.33.
+
+**Decision rule.** E1–E4 pass → xml4 is the stage-2 format and the demo moves to the driver. E1 fails → the count is the bottleneck (more count rows; the remainder's size as a check). E2 fails with E1 passing → the first fill is the bottleneck: the fallback is a fill that writes the name before its bands (that step only). E3 fails with E1 and E2 passing → the lookup on fill groups is the limit (more sample-derived lookups with a missing band).
+
+**Not in this run.** Formula pairs (no row asks for a formula; option a stands until the operator rules); the demo's driver (after the readouts); the shared-band workaround (ruled noise for now).
+
+**Code owed** (on "go"): `corpus_xml4.py` (the step rows over corpus_xml2's samplers, the new mixture constraint, the manifest with count classes and step counts), `probe_steps.py` (the driver and the step readouts, sharing the prompt functions), tests (step cuts, the driver's subtraction and invented-band filter, tokenizer boundaries), `package_xml` with no xml_plain, the pipeline, the registry version.
