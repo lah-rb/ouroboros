@@ -38,7 +38,7 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 
 ## Runs
 
-Every training launch since the first, in order; the next takes r43. A number is kept whatever happened to the run; a planned name that never launched took none.
+Every training launch since the first, in order; the next takes r44. A number is kept whatever happened to the run; a planned name that never launched took none.
 
 | r | launched | section | design | checkpoints |
 |---|---|---|---|---|
@@ -84,6 +84,7 @@ Every training launch since the first, in order; the next takes r43. A number is
 | r40 | 2026-10-27 | 26c | running: §26c budget arm (xml3 name-first + the sorting levers; stage 2 from p23 s1, one format; held 2e-5) | `p26c-c7-xml3-r40-s2`, `p26c-c7-xml3-r40-s2a` |
 | r41 | 2026-10-27 | 26d | running: §26d budget arm (xml3 as p26c; lookups 32 exact + 96 light + 16 varied, recall on exact; held 2e-5) | `p26d-c7-xml3-r41-s2`, `p26d-c7-xml3-r41-s2a` |
 | r42 | 2026-10-28 | 26f | running: §26f budget arm (xml4 stepwise: count, fill, lookup; Handbook-association mixtures; held 2e-5) | `p26f-c7-xml4-r42-s2`, `p26f-c7-xml4-r42-s2a` |
+| r43 | 2026-10-29 | 27 | running: §27 stage 0: p24c's hot checkpoint-1500 ridden out at 2.13757e-5 in 250-step chunks under the PSM / loss / bench trigger | `p27-c7-xml4-r43-s0` |
 
 ## Corpora
 
@@ -163,6 +164,7 @@ Every training launch since the first, in order; the next takes r43. A number is
 | `p26d-c7-xml3-r41-s2a` |  | `p26d-c7-xml3-r41-s2` | 2026-10-28 |  | running: §26d anneal (one 1-sqrt anneal from the held rate, optimizer carried) |
 | `p26f-c7-xml4-r42-s2` |  | `p23-c7-xml1-r17-s1` | 2026-10-28 |  | running: §26f budget arm (xml4 stepwise: count, fill, lookup; Handbook-association mixtures; held 2e-5) |
 | `p26f-c7-xml4-r42-s2a` |  | `p26f-c7-xml4-r42-s2` | 2026-10-28 |  | running: §26f anneal (one 1-sqrt anneal from the held rate, optimizer carried; mostly uniform mixtures) |
+| `p27-c7-xml4-r43-s0` |  | `p24c-c6-xml1-r27-s0` | 2026-10-29 |  | running: §27 stage 0: p24c's hot checkpoint-1500 ridden out at 2.13757e-5 in 250-step chunks under the PSM / loss / bench trigger |
 
 ## Lineage
 
@@ -228,6 +230,7 @@ Every training launch since the first, in order; the next takes r43. A number is
     - `p25a-c6-xml1-r33-s0a`
     - `p25a-c6-xml1-r34-s0a`
     - `p25a-c6-xml1-r35-s0a`
+    - `p27-c7-xml4-r43-s0`
   - `p24d-c6-xml1-r28-s0`
   - `p24e-c6-xml1-r29-s0`
   - `p24g-c6-xml1-r30-s0`

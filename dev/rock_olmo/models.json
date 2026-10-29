@@ -965,6 +965,15 @@
       "run_dir": "~/models/rock-olmo/p26f-c7-xml4-r42-s2a",
       "result": "running: §26f anneal (one 1-sqrt anneal from the held rate, optimizer carried; mostly uniform mixtures)",
       "fp32": "~/models/rock-olmo/p26f-c7-xml4-r42-s2a/final_fp32"
+    },
+    {
+      "name": "p27-c7-xml4-r43-s0",
+      "date": "2026-10-29",
+      "parent": "p24c-c6-xml1-r27-s0",
+      "path": "~/models/rock-olmo/p27-c7-xml4-r43-s0/final",
+      "run_dir": "~/models/rock-olmo/p27-c7-xml4-r43-s0",
+      "result": "running: §27 stage 0: p24c's hot checkpoint-1500 ridden out at 2.13757e-5 in 250-step chunks under the PSM / loss / bench trigger",
+      "fp32": "~/models/rock-olmo/p27-c7-xml4-r43-s0/final_fp32"
     }
   ],
   "groups": [
@@ -1369,6 +1378,15 @@
       "models": [
         "p26f-c7-xml4-r42-s2",
         "p26f-c7-xml4-r42-s2a"
+      ]
+    },
+    {
+      "r": 43,
+      "launched": "2026-10-29",
+      "section": "27",
+      "design": "running: §27 stage 0: p24c's hot checkpoint-1500 ridden out at 2.13757e-5 in 250-step chunks under the PSM / loss / bench trigger",
+      "models": [
+        "p27-c7-xml4-r43-s0"
       ]
     }
   ]
