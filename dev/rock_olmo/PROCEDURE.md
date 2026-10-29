@@ -7031,3 +7031,22 @@ LOOKUP  (one per filled phase; the sample's LIBS block shown when it has one)
 **Launched 2026-10-29 00:50 (pid 173542).** The stage-2 chain had been smoked beforehand from p23's stage 1 on the new corpora (budget held → moments → 1-sqrt anneal, 20 steps each, both lines logged). The first launch at 00:46 stopped itself at the stage-0 smoke gate: a 5-step resume never writes a `learning_rate` line (the trainer logs every 10 steps), so the gate read "rate not logged" though the resume had trained its 5 steps on p24c's checkpoint; the smoke is 10 steps now and logged `2.138e-05`. That first smoke dir was moved to `~/models/rock-olmo/_void/` (never deleted). Stage 0 registered as `p27-c7-xml4-r43-s0` (parent `p24c-c6-xml1-r27-s0`); the reference bench and the 976-item check-in at step 1500 ran first, then the chunks. A chained 55-minute watcher writes `~/tmp/p27_watch.md` and writes the result into this section at ALL DONE; it starts no run.
 
 **Stage 1 at one epoch (operator, 2026-10-29 01:00, while stage 0 ran): "Change stage 1 to 1 epoch. We found it did not improve much in the second epoch with the larger corpus."** `--epochs 2` → `--epochs 1` in the running pipeline, edited in place at the same byte length (the running bash keeps its inode and offsets; it reads the stage-1 line only when it gets there). One epoch of §23's pile is ≈ 4,200 domain steps plus the guard's replay, ≈ 4,700 steps and ≈ 300 M tokens, ≈ 16.5 h (p23's second epoch cost 0.5 GENERAL and bought reference −9.7 % and small domain gains, §23 result). The chain is now ≈ 80 M + 300 M + 204 M ≈ 0.6 B trained tokens, ≈ 33 h plus the readouts. F6's replay bar stands as written; the p23 comparison at the stage-1 end is against its epoch-1 boundary checkpoint (`epoch1-checkpoint-4800`) as well as its final.
+
+### 27. Stage 0 ended at step 3,000 on the bench fall (2026-10-29 03:53)
+
+Six 250-step chunks from p24c's step 1,500 at 2.13757e-5 held, 49 M tokens (49.2 M → 98.3 M since step 17000), each followed by the 976-item GPU check-in and the trigger; the bench at 1,500 / 2,000 / 3,000.
+
+| step | PSM copy_suffix (976) | val replay | plain | fim | paper | GENERAL | MMLU | wikitext |
+|---|---|---|---|---|---|---|---|---|
+| 1,500 | 0.211 | 2.178 | 2.238 | 2.248 | 1.701 | 64.72 | 40.13 | 12.66 |
+| 1,750 | 0.230 | 2.178 | 2.239 | 2.249 | 1.704 |  |  |  |
+| 2,000 | 0.225 | 2.178 | 2.241 | 2.250 | 1.710 | 64.25 | 39.52 | 12.8 |
+| 2,250 | 0.244 | 2.182 | 2.242 | 2.250 | 1.707 |  |  |  |
+| 2,500 | 0.255 | 2.180 | 2.244 | 2.252 | 1.710 |  |  |  |
+| 2,750 | 0.247 | 2.184 | 2.244 | 2.252 | 1.716 |  |  |  |
+| 3,000 | 0.253 | 2.185 | 2.245 | 2.253 | 1.714 | 64.32 | 37.85 | 12.96 |
+
+- **The trigger fired on the bench, not the slopes.** MMLU 37.85 at 3,000 is 2.28 under the step-1,500 bench (the rule: a fall of more than 1.0 in GENERAL or MMLU stops stage 0 at once). GENERAL held within 0.5 (64.72 → 64.32; LAMBADA 62.9 → 61.2, ARC-easy 71.5 → 72.0) and wikitext rose 0.30. MMLU here is 40 items a subject (2,280 items, s.e. ≈ 1.0 a reading), so −2.28 is about two standard errors of a single reading: real enough to stop on as pre-registered, and worth reading again at the stage-1 end.
+- **PSM copy_suffix 0.211 → 0.253 in 1,500 steps**, the window slope easing from +0.020 to +0.012 per 500 (s.e. 0.009): still rising, no plateau. On the old 134 items p24c's 1,500 read 0.239.
+- **The general losses barely moved:** replay +0.007, plain +0.007, fim +0.005 over the 1,500 steps (slopes ≈ +0.003 per 500, a third of p24c's steady +0.0085). The drift §24 measured was front-loaded into p24c's first 500 steps.
+- Stage 1 smoked at 03:53 (the moments loaded, the rate held) and started at 03:57 from `final_fp32` at step 3,000 with its moments.

@@ -974,6 +974,15 @@
       "run_dir": "~/models/rock-olmo/p27-c7-xml4-r43-s0",
       "result": "running: §27 stage 0: p24c's hot checkpoint-1500 ridden out at 2.13757e-5 in 250-step chunks under the PSM / loss / bench trigger",
       "fp32": "~/models/rock-olmo/p27-c7-xml4-r43-s0/final_fp32"
+    },
+    {
+      "name": "p27-c7-xml4-r43-s1",
+      "date": "2026-10-29",
+      "parent": "p27-c7-xml4-r43-s0",
+      "path": "~/models/rock-olmo/p27-c7-xml4-r43-s1/final",
+      "run_dir": "~/models/rock-olmo/p27-c7-xml4-r43-s1",
+      "result": "running: §27 stage 1: §23's pile at 2.13757e-5 held, the optimizer carried from stage 0; the guard raises the replay share and never cuts the rate",
+      "fp32": "~/models/rock-olmo/p27-c7-xml4-r43-s1/final_fp32"
     }
   ],
   "groups": [
@@ -1386,7 +1395,8 @@
       "section": "27",
       "design": "running: §27 stage 0: p24c's hot checkpoint-1500 ridden out at 2.13757e-5 in 250-step chunks under the PSM / loss / bench trigger",
       "models": [
-        "p27-c7-xml4-r43-s0"
+        "p27-c7-xml4-r43-s0",
+        "p27-c7-xml4-r43-s1"
       ]
     }
   ]
