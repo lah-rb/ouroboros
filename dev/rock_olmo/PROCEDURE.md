@@ -6940,3 +6940,46 @@ LOOKUP  (one per filled phase; the sample's LIBS block shown when it has one)
 - Partners as drawn (budget): associate 55 %, spectral neighbour 22 %, uniform 21 %, element twin 2 % (the 347 species with no Handbook associate fall back to a neighbour or a uniform partner); anneal: uniform 63 %, associate 20 %, neighbour 17 %. Three phases 36 % of accepted mixtures (drawn at 0.5; the own-band constraint redraws 18,021 budget draws; 12 mixtures given up).
 - The Handbook graph over the 1,666 train species: 1,319 with an associate, 14,840 entries (groups drawn to a member).
 - ≈ 245 M trained tokens (more than the draft's ≈ 199 M: lookups with a LIBS block and the bundles; the operator: "if we need more tokens to balance the skill better use them"), ≈ 13 h of training + ≈ 1 h of evals, then ≈ 30 min of readouts. Pipeline `~/tmp/stage2_p26f_pipeline.sh`, log `~/tmp/stage2_p26f.log`; readouts → `bench/xml4/report_steps_p26f.md`.
+
+### 26f. Result: identification is the best yet; the count leans on band count, LIBS lost its bridge (run 2026-10-28 10:21 – 23:56)
+
+**The run.** Budget arm 4,852 steps, 159.0 M tokens, 10:27 – 19:10 (18.2 M tok/h, the rate held at 2e-5); anneal 2,616 steps, 85.7 M tokens, 19:10 – 23:50 (1-sqrt from the carried moments); readouts 23:50 – 23:56 (`bench/xml4/report_steps_p26f.md`, `steps_p26f_a/b.jsonl`). End of anneal: replay **2.353** (guard ≤ 2.33: **missed** by 0.023 — it rose ≈ 0.011 an hour through the 159 M-token budget arm and stepped up at the anneal's start, as projected at the 14:07 check), xml_plain 0.137, xml_fim 0.761.
+
+| end to end (the driver) | p26f | p26d (chain) | p26b (chain) |
+|---|---|---|---|
+| single exact strongest 6 · rel / no rel | **1.000 / 0.983** | 0.583 / 0.450 | 0.717 / 0.550 |
+| single, varied · rel | **0.496** | 0.233 | 0.321 |
+| real k4 / k6 / k8 · rel | **0.50 / 0.52 / 0.57** | 0.19 / 0.25 / 0.25 | 0.26 / 0.27 / 0.27 |
+| modality set A: Raman / LIBS alone / both | **0.57** / 0.00 / 0.53 | 0.25 / 0.66 / 0.76 | 0.29 / 0.70 / 0.86 |
+| mixture, first phase right at minor 0.10 / 0.25 / 0.50 | **0.921 / 0.719 / 0.438** | 0.598 / 0.463 / 0.180 | 0.716 / 0.576 / 0.258 |
+| mixture minor 0.25: the minor named; 0.50: both / any named | 0.011; 0.000 / 0.478 | 0.042; 0.006 / 0.298 | 0.020; 0.000 / 0.393 |
+| mixture 0.50 with the union's LIBS: both named | 0.039 | 0.073 | 0.090 |
+| two or more phases written, minor 0.25 / 0.50 | 0.011 / 0.034 | 0.034 / 0.107 | 0.011 / 0.022 |
+| real multi-phase (269): first right / any / every phase named | 0.338 / 0.483 / 0.000 | — | 0.372 / 0.51 / 0.00 |
+| … with a Handbook pair (151) / without (118): any named | 0.404 / 0.585 | — | — |
+
+| steps on gold inputs | p26f |
+|---|---|
+| count exact: singles / real / modality / mixtures / mixtures + one impurity | 0.844 / 0.995 / 0.950 / **0.436** (2 → 1: 781 of 935) / 0.824 |
+| first fill of two (minor 0.10 / 0.25 / 0.50): precision / recall / exact | 0.90 / 0.80 / 0.72; 0.89 / 0.89 / 0.90; 0.16 / 0.15 / 0.06 |
+| last fill with an impurity present: claims every remaining band | 0.81–0.84; impurities left out of any fill **0.19** (singles with impurities 0.16) |
+| later fills: own bands / shared with an earlier phase / one band — precision, recall | 0.90, 0.94 / 0.66, 0.74 / 0.83, 1.00 |
+| lookup on gold groups: first phase of a mixture / later phases / real / clean key | 0.98 / 0.46–0.53 / 0.49 / **1.000** |
+| recall (name → bands) | 0.667 (p26d 0.90 with twice the recall rows) |
+| when the driver counted 2 on a two-phase sample (584): every phase / any named | 0.029 / 0.563 |
+
+**Against the hypotheses.** E1 FAILED (the count: 0.44 on the probe mixtures; 0.84 on singles). E2 FAILED (first fill precision 0.72–0.90, recall ≈ 0.89; impurities left out 0.19). E3 FAILED (minor 0.25 named 0.011; 0.50 both 0.000). E4 split: singles **PASSED** (1.00, bar 0.85), real **PASSED** (0.57, bar 0.25), Raman + LIBS FAILED (0.53, bar 0.84). E5 FAILED (any 0.48, every 0.00). Guards: LIBS alone **0.00** (bar 0.60), recall 0.67 (0.80), replay 2.353 (2.33): all three missed.
+
+**What it says.**
+1. **The stepwise format makes identification the strongest it has been.** A single is named every time; varied singles 0.50 (best 0.32); real re-measurements at k8 **0.57 — above the eight-band peak matcher's 0.44** (§26a), more than double every earlier model; the first phase of a mixture 0.92 / 0.72 / 0.44. The lookup on its own group is exactly what the model does well (clean key 1.000, a mixture's first group 0.98).
+2. **The count learned the band count, not the phases.** In the training corpus the number of shown bands nearly decides the phase count (≤ 5 bands: one phase 99–100 %; 8 bands 39 / 50 / 11 %; ≥ 11 bands two or three; K was drawn per phase count: singles 4–8, two phases 6–10, three 8–12, plus impurities). The probe's mixtures show 8 bands and are counted 1 (83 %); the same mixtures with one impurity band (9) are counted 2 (85 %); 8-band real singles are counted 1 (0.995). A shortcut in the data, like the copy shortcut before it.
+3. **LIBS lost its bridge.** xml4 dropped the element step: a lookup reads the raw LIBS block straight to a name. LIBS alone names nothing (the same few names — Feruvite 29 %, Barysilite 14 % — whatever the lines), and the LIBS block does not help Raman (both 0.53 < Raman 0.57). Every earlier LIBS success (p26b alone 0.70, both 0.86) went through lines → elements → name.
+4. **The fill still copies.** The first fill of a mixture over-claims (precision 0.72 at 50 / 50) and the last fill keeps the impurities (it claims everything left 0.81–0.84; impurities left out 0.19): deciding which bands are not this phase's needs recognition, and no count or format hands it over. Later lookups on small minor groups are weak (0.46–0.53 on gold groups), and shared bands are the noise the operator ruled (precision 0.66). Even with a right count of 2 the driver names both phases 3 % of the time.
+5. **The Handbook pairs show no gain yet** (mixtures with a pair: any named 0.75 against 0.71; real mixtures with a pair do worse, 0.40 against 0.59): the decomposition is count- and fill-limited before partner choice can matter.
+6. **Forgetting grew with the size of the stage** (245 M tokens; replay 2.353 against p26c's 2.304 at 100 M and p26d's 2.315 at 131 M).
+
+**For the operator (nothing run).** In the order the readouts point:
+- **The count: take the band count out of it.** Draw the shown-band count from one distribution for one, two and three phases (e.g. 4–12 for all, singles reaching 12 through more canonical bands, real spectra and impurities; mixtures down to 4), so only recognition separates them.
+- **LIBS: restore the bridge as a step.** A read step `<sample>\n<libs>…</libs>\n<elements>▢</elements>\n</sample>` → the element set (code passes it on), and the lookups carry `<elements>` (the union, for a mixture) in place of the raw lines.
+- **The fill:** the pre-registered fallback (a fill that writes the phase's name, then its bands) for the first and last fills, where the copy prior wins; or fill rows weighted up once the count is fixed.
+- **Replay:** at this size the stage forgets past the guard; a higher replay share or a smaller stage.

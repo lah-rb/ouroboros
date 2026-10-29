@@ -83,7 +83,7 @@ Every training launch since the first, in order; the next takes r43. A number is
 | r39 | 2026-10-26 | 26b | §26b sort-then-predict rows (L1–L8, rel in group) from p23f's anneal: budget arm, anneal; eval every 200 | `p26b-c7-xml2-r39-s2`, `p26b-c7-xml2-r39-s2a` |
 | r40 | 2026-10-27 | 26c | running: §26c budget arm (xml3 name-first + the sorting levers; stage 2 from p23 s1, one format; held 2e-5) | `p26c-c7-xml3-r40-s2`, `p26c-c7-xml3-r40-s2a` |
 | r41 | 2026-10-27 | 26d | running: §26d budget arm (xml3 as p26c; lookups 32 exact + 96 light + 16 varied, recall on exact; held 2e-5) | `p26d-c7-xml3-r41-s2`, `p26d-c7-xml3-r41-s2a` |
-| r42 | 2026-10-28 | 26f | running: §26f budget arm (xml4 stepwise: count, fill, lookup; Handbook-association mixtures; held 2e-5) | `p26f-c7-xml4-r42-s2` |
+| r42 | 2026-10-28 | 26f | running: §26f budget arm (xml4 stepwise: count, fill, lookup; Handbook-association mixtures; held 2e-5) | `p26f-c7-xml4-r42-s2`, `p26f-c7-xml4-r42-s2a` |
 
 ## Corpora
 
@@ -162,6 +162,7 @@ Every training launch since the first, in order; the next takes r43. A number is
 | `p26d-c7-xml3-r41-s2` |  | `p23-c7-xml1-r17-s1` | 2026-10-27 |  | running: §26d budget arm (xml3 as p26c; lookups 32 exact + 96 light + 16 varied, recall on exact; held 2e-5) |
 | `p26d-c7-xml3-r41-s2a` |  | `p26d-c7-xml3-r41-s2` | 2026-10-28 |  | running: §26d anneal (one 1-sqrt anneal from the held rate, optimizer carried) |
 | `p26f-c7-xml4-r42-s2` |  | `p23-c7-xml1-r17-s1` | 2026-10-28 |  | running: §26f budget arm (xml4 stepwise: count, fill, lookup; Handbook-association mixtures; held 2e-5) |
+| `p26f-c7-xml4-r42-s2a` |  | `p26f-c7-xml4-r42-s2` | 2026-10-28 |  | running: §26f anneal (one 1-sqrt anneal from the held rate, optimizer carried; mostly uniform mixtures) |
 
 ## Lineage
 
@@ -207,6 +208,7 @@ Every training launch since the first, in order; the next takes r43. A number is
         - `p26d-c7-xml3-r41-s2`
           - `p26d-c7-xml3-r41-s2a`
         - `p26f-c7-xml4-r42-s2`
+          - `p26f-c7-xml4-r42-s2a`
       - `p23-c7-xml1-r17-s1-e164`
       - `p23b-c7-xml1-r22-s1`
       - `p23b-c7-xml1-r23-s1`
