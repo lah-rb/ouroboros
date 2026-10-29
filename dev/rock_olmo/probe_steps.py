@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The stepwise probe (PROCEDURE §26f; rock venv): the xml4 driver and its step readouts.
 
-The DRIVER answers a sample the way the stepwise format is meant to be used: COUNT (an integer, clamped to 1..3) ->
+The DRIVER answers a sample the way the stepwise format is meant to be used: (§27, a sample with LIBS) READ the
+lines to their element set, carried as <elements> into the count and the lookups -> COUNT (an integer, clamped to 1..3) ->
 FILL k = num .. 1 on the bands not yet claimed (code keeps only bands present in that block, stops on an empty fill,
 subtracts) -> the bands left over are the remainder (impurities) -> one LOOKUP per filled group (with the sample's LIBS
 block when it has one). Prompts come from corpus_xml4's own functions, so every blank sits where training put it.
@@ -45,7 +46,8 @@ import probe_xml2 as px  # noqa: E402
 
 SETS = ("single", "mixture", "sortmix", "impsingle", "real", "realmix", "modality", "lookup")
 SHARES = (1.0, 0.9, 0.75, 0.5, 0.25, 0.1, 0.0)
-MAX_NEW = {"count": 4, "fill": 220, "lookup": 24, "recall": 160}
+MAX_NEW = {"count": 4, "fill": 220, "lookup": 24, "recall": 160, "read": 40}
+ELEMENTS = True  # §27: the read step and <elements> in the count and the lookups; False = p26f's raw LIBS block
 _BAND = re.compile(r"<band[^>]*>([\d ]+)</band>")
 
 
@@ -69,6 +71,12 @@ def parse_fill(gen: str, remaining: list[tuple[int, float]]) -> list[tuple[int, 
 
 def parse_name(gen: str) -> str:
     return re.split(r"[<\n]", gen.lstrip(), maxsplit=1)[0].strip()
+
+
+def parse_elements(gen: str) -> str:
+    """The element symbols the read step wrote, as the corpus spells a set: sorted, space-joined, duplicates dropped."""
+    syms = re.findall(r"\b[A-Z][a-z]?\b", re.split(r"[<\n]", gen.lstrip(), maxsplit=1)[0])
+    return " ".join(sorted(set(syms)))
 
 
 # ── the model ────────────────────────────────────────────────────────
@@ -101,9 +109,14 @@ class Model:
 def drive(gen, items: list[dict]) -> list[dict]:
     """End to end: `gen(prompts, step) -> texts`. Each item: {"sample": x2.Sample}; returns per item the count, the
     groups, the names and the remainder."""
-    res = [{"count": None, "groups": [], "names": [], "remainder": []} for _ in items]
+    res = [{"count": None, "groups": [], "names": [], "remainder": [], "elements": None} for _ in items]
     obs = [[(b, r) for b, r, _ in it["sample"].bands] for it in items]
     libs = [x4.libs_text(it["sample"]) for it in items]
+    if ELEMENTS:  # the read step: the LIBS block -> its element set, carried as the context line
+        withl = [i for i, it in enumerate(items) if it["sample"].libs]
+        for i, g in zip(withl, gen([x4.prompt(x4.read_parts(libs[i])) for i in withl], "read")):
+            res[i]["elements"] = parse_elements(g)
+            libs[i] = x4.elements_line(res[i]["elements"])
     raman = [i for i, it in enumerate(items) if it["sample"].bands]
     counts = gen([x4.prompt(x4.count_parts(x4.raw_block(items[i]["sample"].grid, obs[i], items[i]["sample"].show_rel), libs[i])) for i in raman], "count")
     remaining, left = {}, {}
@@ -256,8 +269,14 @@ def run(args) -> int:
                      "impurities_left": None if imp is None else sorted(set(imp) & set(r["remainder"]))})  # fmt: skip
     print(f"[{time.time() - t0:.0f}s] end to end done", flush=True)
     # steps on gold inputs
+    ctx = lambda s: (x4.elements_line(x4.elements_of(s)) if (ELEMENTS and s.libs) else x4.libs_text(s))  # noqa: E731
+    if ELEMENTS:
+        rd = [it for it in items if it["cond"] != "lookup" and it["sample"].libs]
+        for it, g in zip(rd, gen([x4.prompt(x4.read_parts(x4.libs_text(it["sample"]))) for it in rd], "read")):
+            rows.append({**meta(it), "model": args.label, "step": "read", "gold_elements": x4.elements_of(it["sample"]),
+                         "elements": parse_elements(g), "ok": parse_elements(g) == x4.elements_of(it["sample"])})  # fmt: skip
     gold_items = [it for it in items if it["cond"] not in ("lookup", "realmix") and it["sample"].bands]
-    cnt = gen([x4.prompt(x4.count_parts(x4.raw_block(it["sample"].grid, [(b, r) for b, r, _ in it["sample"].bands], it["sample"].show_rel), x4.libs_text(it["sample"])))
+    cnt = gen([x4.prompt(x4.count_parts(x4.raw_block(it["sample"].grid, [(b, r) for b, r, _ in it["sample"].bands], it["sample"].show_rel), ctx(it["sample"])))
                for it in gold_items], "count")  # fmt: skip
     for it, g in zip(gold_items, cnt):
         rows.append({**meta(it), "model": args.label, "step": "count", "gold_n": len(it["sample"].phases), "count": parse_count(g)})
@@ -270,7 +289,7 @@ def run(args) -> int:
             case = "shared with an earlier phase" if owned[i] & earlier else ("one band" if len(target) == 1 else "own bands")
             fjobs.append((it, i, num, remaining, target, case))
     fg = gen([x4.prompt(x4.fill_parts(x4.raw_block(it["sample"].grid, rem, it["sample"].show_rel), num)) for it, _, num, rem, _, _ in fjobs], "fill")
-    lg = gen([x4.prompt(x4.lookup_parts(x4.group_text(tgt, it["sample"].show_rel), x4.libs_text(it["sample"]))) for it, _, _, _, tgt, _ in fjobs], "lookup")
+    lg = gen([x4.prompt(x4.lookup_parts(x4.group_text(tgt, it["sample"].show_rel), ctx(it["sample"]))) for it, _, _, _, tgt, _ in fjobs], "lookup")
     for (it, i, num, rem, tgt, case), g, lk in zip(fjobs, fg, lg):
         claimed = {b for b, _ in parse_fill(g, rem)}
         gold = {b for b, _ in tgt}
@@ -338,6 +357,12 @@ def report(paths: list[str]) -> str:
                     if rs:
                         L.append(f"| {cond} · {'a Handbook pair' if hp else 'no Handbook pair'} | {len(rs)} | {_m(r['first_ok'] for r in rs):.3f} | "
                                  f"{_m(all(r['found']) for r in rs):.3f} | {_m(any(r['found']) for r in rs):.3f} |")  # fmt: skip
+        rd = [r for r in R if r["step"] == "read"]
+        if rd:
+            L += ["", "**The read step (LIBS lines -> the element set) on gold inputs.**", "", "| set | n | exact |", "|---|---|---|"]
+            for cond in dict.fromkeys(r["cond"] for r in rd):
+                rs = [r for r in rd if r["cond"] == cond]
+                L.append(f"| {cond} | {len(rs)} | {_m(r['ok'] for r in rs):.3f} |")
         cr_ = [r for r in R if r["step"] == "count"]
         if cr_:
             L += ["", "**The count on gold inputs.**", "", "| set | n | exact | confusion (gold -> written) |", "|---|---|---|---|"]
@@ -391,8 +416,11 @@ def main() -> int:
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--out")
     ap.add_argument("--report", nargs="+")
+    ap.add_argument("--raw-libs", action="store_true", help="p26f's rows: the raw LIBS block in the count and the lookups, no read step")
     a = ap.parse_args()
     x2.GROUP_REL = True
+    global ELEMENTS
+    ELEMENTS = not a.raw_libs
     if a.report:
         print(report(a.report))
         return 0

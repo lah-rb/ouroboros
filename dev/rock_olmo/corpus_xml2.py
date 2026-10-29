@@ -210,11 +210,11 @@ def _merge(items: list[tuple[float, float, object]]) -> list[tuple[float, dict]]
     return [(p, d) for p, d in merged]
 
 
-def _impurities(bands: list, pool, grid: int, rng: random.Random) -> int:
-    """L1's rule: 1-2 pool positions on the grid, each more than MERGE_TOL from every shown band, at U(0.05,
-    IMPURITY_REL), claimed by no phase; appended to `bands`. Returns how many were placed."""
+def _impurities(bands: list, pool, grid: int, rng: random.Random, count: int | None = None) -> int:
+    """L1's rule: 1-2 pool positions on the grid (or `count` of them, §27), each more than MERGE_TOL from every
+    shown band, at U(0.05, IMPURITY_REL), claimed by no phase; appended to `bands`. Returns how many were placed."""
     taken, n = {b for b, *_ in bands}, 0
-    for _ in range(rng.randint(1, 2)):
+    for _ in range(rng.randint(1, 2) if count is None else count):
         for _try in range(8):
             b = cr.quantize(rng.choice(pool), grid)
             if all(abs(b - t) > MERGE_TOL for t in taken):
@@ -226,9 +226,12 @@ def _impurities(bands: list, pool, grid: int, rng: random.Random) -> int:
 
 
 def single_sample(rec: cx.XmlRecord, peaks, pool, *key, exact: bool, severity=None, libs: bool | None = None,
-                  impurity_exact_share: float | None = None) -> Sample:
+                  impurity_exact_share: float | None = None, k_range: tuple | None = None, pad_k: bool = False) -> Sample:
+    """§27: `k_range` draws the shown-band count from one range for every sample kind (K_SINGLE otherwise), and
+    `pad_k` fills the sample up to that count with impurity bands when the species shows fewer, so the band count
+    tells nothing about the phase count (p26f's count learned the band count)."""
     rng = sv.rng_for("x2-single", rec.species, *key)
-    k = rng.randint(*K_SINGLE)
+    k = rng.randint(*(k_range or K_SINGLE))
     if exact:
         grid, items, sev = 1, [(p, {0: r}) for p, r in _scaled(peaks)], 0.0
     else:
@@ -248,6 +251,8 @@ def single_sample(rec: cx.XmlRecord, peaks, pool, *key, exact: bool, severity=No
         irng = sv.rng_for("x2-impurity", rec.species, *key)
         if irng.random() < (IMPURITY_EXACT_SHARE if impurity_exact_share is None else impurity_exact_share):
             n_imp = _impurities(bands, pool, grid, irng)
+    if pad_k and pool and len(bands) < k:
+        n_imp += _impurities(bands, pool, grid, sv.rng_for("x2-pad", rec.species, *key), count=k - len(bands))
     show_libs = rng.random() < LIBS_SHARE if libs is None else libs
     lib = cr.libs_draw(rec, "x2", *key) if show_libs else None
     return Sample(bands, grid, rng.random() < REL_SHARE, [(rec.species, cx.record_elements(rec))], lib, "single",
@@ -268,18 +273,22 @@ def libs_only_sample(rec: cx.XmlRecord, *key) -> Sample | None:
 
 
 def real_sample(rec: cx.XmlRecord, spectrum: dict, *key, variant: int, libs: bool | None = None, pool=None,
-                impurities: bool = False) -> Sample:
+                impurities: bool = False, k_range: tuple | None = None, pad_k: bool = False) -> Sample:
     """A real re-measurement as measured: its own picked peaks and intensities, its strongest K (4-8), on the lab
     grid for variant 0 and an instrument class's grid otherwise. No synthetic band loss, re-ranking or jitter.
     (§26c S4) `impurities`: a later variant also shows 1-2 impurity bands from `pool` (L1's rule)."""
     rng = sv.rng_for("x2-real", rec.species, spectrum["sample_id"], spectrum["laser_nm"], *key, variant)
     grid = 1 if variant == 0 else cr.GRID[sv.sample_raman(rng).klass]
     peaks = _scaled(spectrum["peaks"])
-    k = min(len(peaks), rng.randint(*K_SINGLE))
+    k_drawn = rng.randint(*(k_range or K_SINGLE))
+    k = min(len(peaks), k_drawn)
     bands = [(b, r, owners) for b, r, owners, _ in _shown([(p, {0: r}) for p, r in peaks], k, grid)]
     n_imp = 0
     if impurities and variant and pool:
-        n_imp = _impurities(bands, pool, grid, sv.rng_for("x2-real-impurity", rec.species, spectrum["sample_id"], *key, variant))
+        irng = sv.rng_for("x2-real-impurity", rec.species, spectrum["sample_id"], *key, variant)
+        n_imp = _impurities(bands, pool, grid, irng)
+        if pad_k and len(bands) < k_drawn:  # §27: a later variant fills up to the drawn count with impurities
+            n_imp += _impurities(bands, pool, grid, irng, count=k_drawn - len(bands))
     show_libs = rng.random() < LIBS_SHARE if libs is None else libs
     lib = cr.libs_draw(rec, "x2-real", spectrum["sample_id"], *key, variant) if show_libs else None
     return Sample(bands, grid, rng.random() < REL_SHARE, [(rec.species, cx.record_elements(rec))], lib, "real",
@@ -299,7 +308,7 @@ def real_spectra(pool: dict, species: str, canon_peaks, cap: int) -> list[dict]:
 
 
 def mixture_sample(recs: list[cx.XmlRecord], peaks: list, *key, libs: bool | None = None, impurity_share: float = 0.0,
-                   pool=None, min_later_bands: int = MIN_PHASE_BANDS) -> Sample | None:
+                   pool=None, min_later_bands: int = MIN_PHASE_BANDS, k_range: tuple | None = None) -> Sample | None:
     """None when the strongest phase keeps fewer than MIN_PHASE_BANDS shown bands or a later one fewer than
     `min_later_bands` (the caller draws again; §26c V2 lets a later phase show one band). (§26c V1) with
     `impurity_share` and a `pool`, that share of mixtures also shows 1-2 impurity bands no phase claims."""
@@ -318,7 +327,7 @@ def mixture_sample(recs: list[cx.XmlRecord], peaks: list, *key, libs: bool | Non
     for i, pk in enumerate(peaks):
         drawn = sv.vary_spectrum(rng, _scaled(pk), inst, [], severity=rng.uniform(*MIX_SEVERITY))
         items += [(p, shares[i] * bright[i] * r, i) for p, r in drawn]
-    k = rng.randint(*(K_MIX2 if n == 2 else K_MIX3))
+    k = rng.randint(*(k_range or (K_MIX2 if n == 2 else K_MIX3)))
     shown = _shown(_merge(items), k, grid)
     contrib = [sum(d.get(i, 0.0) for *_, d in shown) for i in range(n)]
     order = sorted(range(n), key=lambda i: (-contrib[i], recs[i].species))

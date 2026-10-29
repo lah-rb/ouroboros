@@ -71,3 +71,30 @@ def test_ordered_puts_the_strongest_phase_first_and_drops_absent_ones():
     s = x2.Sample([(465, 1.0, frozenset({1})), (282, 0.2, frozenset({0}))], 1, True, [("Calcite", ""), ("Quartz", ""), ("Gone", "")], None, "mix")
     o = st.ordered(s)
     assert [p for p, _ in o.phases] == ["Quartz", "Calcite"] and o.bands[0][2] == frozenset({0}) and o.bands[1][2] == frozenset({1})
+
+
+def test_parse_elements_sorts_and_dedups():
+    assert st.parse_elements("O Si C Ca O</elements>") == "C Ca O Si" and st.parse_elements("") == ""
+
+
+def test_the_driver_reads_the_elements_first_and_carries_them():
+    seen = []
+
+    def gen(prompts, step):
+        seen.append((step, len(prompts)))
+        if step == "read":
+            return ["C Ca O Si"] * len(prompts)
+        if step == "count":
+            assert all("<elements>C Ca O Si</elements>" in p and "<libs" not in p for p in prompts)
+            return ["1"] * len(prompts)
+        if step == "fill":
+            return ["<raman><band>2 0 5</band><band>4 6 5</band></raman>"] * len(prompts)
+        assert all("<elements>C Ca O Si</elements>" in p for p in prompts)
+        return ["Quartz"] * len(prompts)
+
+    s = sample(); s.libs = ([(193.09, 100.0)], 10000)
+    (r,) = st.drive(gen, [{"sample": s}])
+    assert r["elements"] == "C Ca O Si" and r["names"] == ["Quartz"] and seen[0] == ("read", 1)
+    lo = x2.Sample([], 1, False, [("Calcite", "C Ca O")], ([(193.09, 100.0)], 10000), "libs_only")
+    (r,) = st.drive(gen, [{"sample": lo}])
+    assert r["elements"] == "C Ca O Si" and r["names"] == ["Quartz"] and r["count"] is None

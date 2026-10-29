@@ -104,3 +104,45 @@ def test_pick_partners_follows_the_mix_and_falls_back():
     assert all(k == "uniform" and p[0] != "Zircon" for p, k in lone)  # no associate, no neighbour: uniform
     three = x4.pick_partners("Calcite", 3, random.Random(5), {"associate": 1.0}, assoc, {}, {}, names, True)[0]
     assert len(set(three)) == 2 and "Calcite" not in three
+
+
+def test_27_the_read_step_and_the_element_line_replace_the_raw_libs_block():
+    s = mix(libs=([(193.09, 100.0), (251.61, 100.0)], 10000))
+    rows = x4.rows_for_sample(s, "t", random.Random(0), val=False, elements=True)
+    assert [r["kind"] for r in rows] == ["x4:read", "x4:count", "x4:fill", "x4:lookup", "x4:fill", "x4:lookup"]
+    read, count, _, look, *_ = rows
+    assert read["completion"] == "C Ca O Si" and "<libs" in read["prompt"] and read["prompt"].split("<|fim_middle|>")[0].rstrip().endswith(("<elements>", "</sample>"))
+    assert "<elements>C Ca O Si</elements>" in count["prompt"] and "<libs" not in count["prompt"]
+    assert "<elements>C Ca O Si</elements>" in look["prompt"] and "<libs" not in look["prompt"] and look["libs"]
+    lo = x2.Sample([], 1, False, [("Calcite", "C Ca O")], ([(193.09, 100.0)], 10000), "libs_only")
+    rows = x4.rows_for_sample(lo, "t", random.Random(0), val=False, elements=True)
+    assert [r["kind"] for r in rows] == ["x4:read", "x4:lookup"] and "<elements>C Ca O</elements>\n<phase><species>" in rows[1]["prompt"]
+    # without the lever the rows are p26f's
+    assert [r["kind"] for r in x4.rows_for_sample(s, "t", random.Random(0), val=False)][0] == "x4:count"
+
+
+CAL = x2.cx.XmlRecord("Calcite", "CaCO3", "", [1086, 282, 155, 712], "532", [422.67], [])
+QTZ = x2.cx.XmlRecord("Quartz", "SiO2", "", [465, 206, 128, 355], "532", [251.61], [])
+CAL_PK = [(155.2, 0.165), (281.6, 0.414), (712.6, 0.086), (1086.2, 1.0), (1435.0, 0.05)]
+QTZ_PK = [(128.0, 0.3), (206.0, 0.4), (355.0, 0.1), (465.0, 1.0)]
+POOL = [100.0, 400.0, 600.0, 900.0, 1300.0, 1500.0, 1700.0, 1900.0, 2100.0, 2300.0]
+
+
+def test_27_one_band_count_for_every_kind_and_padding_with_impurities():
+    s = x2.single_sample(CAL, CAL_PK, POOL, "chain", True, 0, exact=True, impurity_exact_share=1.0, k_range=(4, 12), pad_k=True)
+    assert len(s.bands) == s.meta["k"] and 4 <= s.meta["k"] <= 12
+    assert sum(1 for *_, o in s.bands if o) == len(CAL_PK) or s.meta["k"] < len(CAL_PK)  # the species' bands, then impurities
+    assert s.meta["impurities"] == len(s.bands) - sum(1 for *_, o in s.bands if o)
+    m = x2.mixture_sample([CAL, QTZ], [CAL_PK, QTZ_PK], 1, libs=False, k_range=(4, 12), min_later_bands=1)
+    assert m is None or 4 <= len(m.bands) <= 12
+    # the p26f draw is untouched
+    a = x2.single_sample(CAL, CAL_PK, POOL, "chain", True, 0, exact=True, impurity_exact_share=1.0)
+    assert 4 <= a.meta["k"] <= 8 and a.meta["impurities"] <= 2
+
+
+def test_27_count_by_bands_reports_the_dependence():
+    rows = [{"kind": "x4:count", "val": False, "bands_shown": list(range(k)), "completion": str(n)} for k in (6, 8) for n in (1, 2) for _ in range(60)]
+    c = x4.count_by_bands(rows)
+    assert c["mutual_information_bits"] == 0.0 and c["by_bands"]["6"] == {"1": 0.5, "2": 0.5, "n": 120}
+    rows = [{"kind": "x4:count", "val": False, "bands_shown": list(range(k)), "completion": str(n)} for k, n in ((6, 1), (8, 2)) for _ in range(60)]
+    assert x4.count_by_bands(rows)["mutual_information_bits"] == 1.0
