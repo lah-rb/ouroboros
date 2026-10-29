@@ -165,9 +165,9 @@ Every training launch since the first, in order; the next takes r45. A number is
 | `p26d-c7-xml3-r41-s2a` |  | `p26d-c7-xml3-r41-s2` | 2026-10-28 |  | running: §26d anneal (one 1-sqrt anneal from the held rate, optimizer carried) |
 | `p26f-c7-xml4-r42-s2` |  | `p23-c7-xml1-r17-s1` | 2026-10-28 |  | running: §26f budget arm (xml4 stepwise: count, fill, lookup; Handbook-association mixtures; held 2e-5) |
 | `p26f-c7-xml4-r42-s2a` |  | `p26f-c7-xml4-r42-s2` | 2026-10-28 |  | running: §26f anneal (one 1-sqrt anneal from the held rate, optimizer carried; mostly uniform mixtures) |
-| `p27-c7-xml4-r43-s0` |  | `p24c-c6-xml1-r27-s0` | 2026-10-29 |  | running: §27 stage 0: p24c's hot checkpoint-1500 ridden out at 2.13757e-5 in 250-step chunks under the PSM / loss / bench trigger |
-| `p27-c7-xml4-r43-s1` |  | `p27-c7-xml4-r43-s0` | 2026-10-29 |  | running: §27 stage 1: §23's pile at 2.13757e-5 held, the optimizer carried from stage 0; the guard raises the replay share and never cuts the rate |
-| `p27b-c7-xml4-r44-s1` |  | `p24c-c6-xml1-r27-s0` | 2026-10-29 |  | running: §27b stage 1 from stage-0 step 1,500 (p24c's hot checkpoint), else as p27's stage 1; to step 1,600 for the branch comparison |
+| `p27-c7-xml4-r43-s0` |  | `p24c-c6-xml1-r27-s0` | 2026-10-29 |  | §27 stage 0: p24c's hot checkpoint-1500 ridden out at 2.13757e-5 in 250-step chunks; stopped at 3,000 on the bench fall (MMLU at 40 a subject 40.13 -> 37.85; full MMLU 40.09 -> 37.07); fresh copy_suffix answer NLL 4.10 -> 3.65 (the §27 audit: a trade-off, not a plateau); checkpoints 1,500-3,000 kept |
+| `p27-c7-xml4-r43-s1` |  | `p27-c7-xml4-r43-s0` | 2026-10-29 |  | §27 stage 1 from s0 3,000: PAUSED at checkpoint-1600 (operator 10-29) and not continued; at 1,600 copy_suffix NLL 3.70 / exact 0.263, full MMLU 37.64, GENERAL 61.56; the operator continued p27b (s0 1,500) instead |
+| `p27b-c7-xml4-r44-s1` |  | `p24c-c6-xml1-r27-s0` | 2026-10-29 |  | running: §27b stage 1 from stage-0 step 1,500 (p24c's hot checkpoint), else as p27's stage 1; at 1,600 copy_suffix NLL 3.98 / exact 0.239, full MMLU 39.00, GENERAL 62.27; continued to the epoch end (operator 10-29) |
 
 ## Lineage
 

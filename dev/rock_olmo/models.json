@@ -972,7 +972,7 @@
       "parent": "p24c-c6-xml1-r27-s0",
       "path": "~/models/rock-olmo/p27-c7-xml4-r43-s0/final",
       "run_dir": "~/models/rock-olmo/p27-c7-xml4-r43-s0",
-      "result": "running: §27 stage 0: p24c's hot checkpoint-1500 ridden out at 2.13757e-5 in 250-step chunks under the PSM / loss / bench trigger",
+      "result": "§27 stage 0: p24c's hot checkpoint-1500 ridden out at 2.13757e-5 in 250-step chunks; stopped at 3,000 on the bench fall (MMLU at 40 a subject 40.13 -> 37.85; full MMLU 40.09 -> 37.07); fresh copy_suffix answer NLL 4.10 -> 3.65 (the §27 audit: a trade-off, not a plateau); checkpoints 1,500-3,000 kept",
       "fp32": "~/models/rock-olmo/p27-c7-xml4-r43-s0/final_fp32"
     },
     {
@@ -981,7 +981,7 @@
       "parent": "p27-c7-xml4-r43-s0",
       "path": "~/models/rock-olmo/p27-c7-xml4-r43-s1/final",
       "run_dir": "~/models/rock-olmo/p27-c7-xml4-r43-s1",
-      "result": "running: §27 stage 1: §23's pile at 2.13757e-5 held, the optimizer carried from stage 0; the guard raises the replay share and never cuts the rate",
+      "result": "§27 stage 1 from s0 3,000: PAUSED at checkpoint-1600 (operator 10-29) and not continued; at 1,600 copy_suffix NLL 3.70 / exact 0.263, full MMLU 37.64, GENERAL 61.56; the operator continued p27b (s0 1,500) instead",
       "fp32": "~/models/rock-olmo/p27-c7-xml4-r43-s1/final_fp32"
     },
     {
@@ -990,7 +990,7 @@
       "parent": "p24c-c6-xml1-r27-s0",
       "path": "~/models/rock-olmo/p27b-c7-xml4-r44-s1/final",
       "run_dir": "~/models/rock-olmo/p27b-c7-xml4-r44-s1",
-      "result": "running: §27b stage 1 from stage-0 step 1,500 (p24c's hot checkpoint), else as p27's stage 1; to step 1,600 for the branch comparison",
+      "result": "running: §27b stage 1 from stage-0 step 1,500 (p24c's hot checkpoint), else as p27's stage 1; at 1,600 copy_suffix NLL 3.98 / exact 0.239, full MMLU 39.00, GENERAL 62.27; continued to the epoch end (operator 10-29)",
       "fp32": "~/models/rock-olmo/p27b-c7-xml4-r44-s1/final_fp32"
     }
   ],
