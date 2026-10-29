@@ -38,7 +38,7 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 
 ## Runs
 
-Every training launch since the first, in order; the next takes r44. A number is kept whatever happened to the run; a planned name that never launched took none.
+Every training launch since the first, in order; the next takes r45. A number is kept whatever happened to the run; a planned name that never launched took none.
 
 | r | launched | section | design | checkpoints |
 |---|---|---|---|---|
@@ -85,6 +85,7 @@ Every training launch since the first, in order; the next takes r44. A number is
 | r41 | 2026-10-27 | 26d | running: §26d budget arm (xml3 as p26c; lookups 32 exact + 96 light + 16 varied, recall on exact; held 2e-5) | `p26d-c7-xml3-r41-s2`, `p26d-c7-xml3-r41-s2a` |
 | r42 | 2026-10-28 | 26f | running: §26f budget arm (xml4 stepwise: count, fill, lookup; Handbook-association mixtures; held 2e-5) | `p26f-c7-xml4-r42-s2`, `p26f-c7-xml4-r42-s2a` |
 | r43 | 2026-10-29 | 27 | running: §27 stage 0: p24c's hot checkpoint-1500 ridden out at 2.13757e-5 in 250-step chunks under the PSM / loss / bench trigger | `p27-c7-xml4-r43-s0`, `p27-c7-xml4-r43-s1` |
+| r44 | 2026-10-29 | 27b | running: §27b stage 1 from stage-0 step 1,500 (p24c's hot checkpoint), else as p27's stage 1; to step 1,600 for the branch comparison | `p27b-c7-xml4-r44-s1` |
 
 ## Corpora
 
@@ -166,6 +167,7 @@ Every training launch since the first, in order; the next takes r44. A number is
 | `p26f-c7-xml4-r42-s2a` |  | `p26f-c7-xml4-r42-s2` | 2026-10-28 |  | running: §26f anneal (one 1-sqrt anneal from the held rate, optimizer carried; mostly uniform mixtures) |
 | `p27-c7-xml4-r43-s0` |  | `p24c-c6-xml1-r27-s0` | 2026-10-29 |  | running: §27 stage 0: p24c's hot checkpoint-1500 ridden out at 2.13757e-5 in 250-step chunks under the PSM / loss / bench trigger |
 | `p27-c7-xml4-r43-s1` |  | `p27-c7-xml4-r43-s0` | 2026-10-29 |  | running: §27 stage 1: §23's pile at 2.13757e-5 held, the optimizer carried from stage 0; the guard raises the replay share and never cuts the rate |
+| `p27b-c7-xml4-r44-s1` |  | `p24c-c6-xml1-r27-s0` | 2026-10-29 |  | running: §27b stage 1 from stage-0 step 1,500 (p24c's hot checkpoint), else as p27's stage 1; to step 1,600 for the branch comparison |
 
 ## Lineage
 
@@ -233,6 +235,7 @@ Every training launch since the first, in order; the next takes r44. A number is
     - `p25a-c6-xml1-r35-s0a`
     - `p27-c7-xml4-r43-s0`
       - `p27-c7-xml4-r43-s1`
+    - `p27b-c7-xml4-r44-s1`
   - `p24d-c6-xml1-r28-s0`
   - `p24e-c6-xml1-r29-s0`
   - `p24g-c6-xml1-r30-s0`

@@ -983,6 +983,15 @@
       "run_dir": "~/models/rock-olmo/p27-c7-xml4-r43-s1",
       "result": "running: §27 stage 1: §23's pile at 2.13757e-5 held, the optimizer carried from stage 0; the guard raises the replay share and never cuts the rate",
       "fp32": "~/models/rock-olmo/p27-c7-xml4-r43-s1/final_fp32"
+    },
+    {
+      "name": "p27b-c7-xml4-r44-s1",
+      "date": "2026-10-29",
+      "parent": "p24c-c6-xml1-r27-s0",
+      "path": "~/models/rock-olmo/p27b-c7-xml4-r44-s1/final",
+      "run_dir": "~/models/rock-olmo/p27b-c7-xml4-r44-s1",
+      "result": "running: §27b stage 1 from stage-0 step 1,500 (p24c's hot checkpoint), else as p27's stage 1; to step 1,600 for the branch comparison",
+      "fp32": "~/models/rock-olmo/p27b-c7-xml4-r44-s1/final_fp32"
     }
   ],
   "groups": [
@@ -1397,6 +1406,15 @@
       "models": [
         "p27-c7-xml4-r43-s0",
         "p27-c7-xml4-r43-s1"
+      ]
+    },
+    {
+      "r": 44,
+      "launched": "2026-10-29",
+      "section": "27b",
+      "design": "running: §27b stage 1 from stage-0 step 1,500 (p24c's hot checkpoint), else as p27's stage 1; to step 1,600 for the branch comparison",
+      "models": [
+        "p27b-c7-xml4-r44-s1"
       ]
     }
   ]

@@ -7050,3 +7050,60 @@ Six 250-step chunks from p24c's step 1,500 at 2.13757e-5 held, 49 M tokens (49.2
 - **PSM copy_suffix 0.211 → 0.253 in 1,500 steps**, the window slope easing from +0.020 to +0.012 per 500 (s.e. 0.009): still rising, no plateau. On the old 134 items p24c's 1,500 read 0.239.
 - **The general losses barely moved:** replay +0.007, plain +0.007, fim +0.005 over the 1,500 steps (slopes ≈ +0.003 per 500, a third of p24c's steady +0.0085). The drift §24 measured was front-loaded into p24c's first 500 steps.
 - Stage 1 smoked at 03:53 (the moments loaded, the rate held) and started at 03:57 from `final_fp32` at step 3,000 with its moments.
+
+### 27. Paused at stage-1 step 1,600 for a stage-0 audit (2026-10-29 09:02; operator: "take a recent checkpoint then pause. This run only makes sense to continue if we can justify copy suffix is close to max while loss is close to min")
+
+**The pause.** Stage 1 was stopped right after `p27-c7-xml4-r43-s1/checkpoint-1600` was written (optimizer, scheduler, both ranks' RNG): the pipeline shell, then torchrun, by SIGTERM. The pipeline script is gone; the rest of the chain needs a resume script from that checkpoint. Log: `~/tmp/p27_pause.log`.
+
+**The tests** (results in `bench/p27_s0_dense/`, the standard bench in `bench/gpu/`):
+
+- **Fresh copy_suffix items** that no earlier reading touched: 571 from the held-out val docs (seed 20261030, `fim_recovery_items_fresh_s20261030.json`) and 1,600 from stage-0 *training* docs that no checkpoint up to step 3,000 has seen (`fim_recovery_items_unseen_s20261031.json`; the block order was rebuilt from the seedable sampler, `randperm(69,626)` at seed 20260824, 8 blocks a step; the rebuild explains R² 0.26 of the logged train loss aligned against 0.04 shifted). Each model is scored by exact match (the probe's judge, PSM, fp32, greedy) and by the **answer NLL**: the gold answer's loss under the same prompt, with or without its leading space, which has far less noise than a 0/1 judgement.
+- **Full MMLU** (14,042 items; the bench's 40 a subject is 2,280) on the raw model and every stage-0 checkpoint, and the standard bench at the four unbenched steps.
+- Two reference points: p24c's annealed stage 0 (`s0a`, 1,500 hot + a 348-step anneal) and stage-1 `checkpoint-1600`.
+
+| model | copy_suffix exact (2,171) | answer NLL | numbers / words NLL | full MMLU | GENERAL | wikitext |
+|---|---|---|---|---|---|---|
+| raw 17000 | 0.005 | 10.61 | 10.72 / 10.53 | 40.39 | 66.63 | 11.59 |
+| s0 1,500 | 0.227 | 4.098 | 4.27 / 3.97 | 40.09 | 64.72 | 12.66 |
+| s0 1,750 | 0.228 | 4.096 | 4.22 / 4.00 | 39.25 | 65.20 | 12.70 |
+| s0 2,000 | 0.236 | 4.046 | 4.06 / 4.03 | 39.15 | 64.25 | 12.80 |
+| s0 2,250 | 0.240 | 3.946 | 4.15 / 3.79 | 38.12 | 65.16 | 12.80 |
+| s0 2,500 | 0.270 | 3.782 | 3.99 / 3.62 | 36.55 | 64.51 | 12.87 |
+| s0 2,750 | 0.256 | 3.855 | 4.06 / 3.70 | 38.08 | 64.63 | 12.90 |
+| s0 3,000 | 0.274 | 3.645 | 3.63 / 3.65 | 37.07 | 64.32 | 12.96 |
+| p24c s0a (annealed, 1,848) | 0.245 | 3.950 | 4.07 / 3.86 | 39.50 | 65.16 | 12.48 |
+| s1 1,600 (from s0 3,000) | 0.263 | 3.699 | 3.92 / 3.53 | 37.64 | 61.56 | 13.48 |
+
+Answer NLL s.e. ≈ 0.05 a reading, ≈ 0.02 for a paired step; full MMLU s.e. 0.40 a reading.
+
+- **copy_suffix was not at its maximum at step 3,000.** The answer NLL fell 0.45 from 1,500 to 3,000 (paired z −17) and 0.14 in the last 500 steps alone (z −6.4); exact match 0.227 → 0.274. The two halves move at different times, as the post-hoc split on the 976 items suggested, and they replicate on these independent items: **words** gained in 2,000 → 2,500 (NLL −0.41, z −14.7; +74 items net) and then stopped (+0.035, z +1.4); **numbers** gained in 1,500 → 2,000 (−0.21, z −7.2) and again in 2,500 → 3,000 (−0.36, z −10.0), and stood still between.
+- **No loss was near its minimum.** Val plain, replay and paper are lowest at step 0 and rise at every reading; val fim bottoms at 500–750 (2.243) and rises after; wikitext rises 11.59 → 12.66 → 12.96. Full MMLU falls 40.39 → 40.09 (1,500, z −0.8) → 39.15 (2,000, z −3.3) → 36.55 (2,500, z −7.9 for that step) → 37.07 (3,000).
+- **The two move against each other along the whole stage.** Over the seven stage-0 checkpoints the answer NLL correlates with full MMLU at r = 0.91 and with wikitext at r = −0.93; with the linear trend in step removed, the checkpoint-to-checkpoint wobble still correlates at 0.58. Step 2,500 is the clearest case: the best words reading and the worst MMLU; 2,750 is the reverse. At the held rate the model swings along a trade-off between them, so the operator's condition (copy_suffix near its top while the losses sit near their bottom) is met by no stage-0 checkpoint: the copy_suffix gains of 2,000–3,000 were paid for with about 2 MMLU points.
+- **The anneal moves the trade-off itself.** p24c's annealed stage 0 reads hot 2,250's copy_suffix (NLL 3.95 against 3.946) with 1.37 more MMLU (paired z +4.95), lower wikitext (12.48 against 12.80) and the same GENERAL. At equal copy_suffix, the cooled model keeps more of the general model.
+- **Stage 1 has not spent the stage-0 gains so far.** At 1,600 steps copy_suffix is nearly where step 3,000 left it (NLL +0.05; numbers +0.28, words −0.12), and full MMLU has not fallen further (37.64, +0.57, z +1.8). GENERAL fell 2.8 (LAMBADA 61.2 → 53.3) and wikitext rose to 13.48: the stage-1 pattern p23 showed as well (p23 s1: GENERAL 61.82, MMLU at 40 a subject 36.27, wikitext 14.24, LAMBADA 53.1; p23 began stage 1 from an MMLU of 39.25 and lost 3 points in it, where p27 began at 37.85 and holds 37.72).
+- **For the trigger.** A 1.0-point bench threshold is about one paired standard error at 40 MMLU items a subject. Full MMLU costs about five minutes on a card, so a later stage-0 trigger should read it.
+
+### 27b. Stage 1 restarted from stage-0 step 1,500, to step 1,600 for a branch comparison (2026-10-29 11:22)
+
+**The operator's ruling.** "C is off the table, we proved that the anneal gain is just denoising the floor and is lost completely on rewarm. Let's restart stage 1 from step 1500. MMLU has barely moved at this point and copy_suffix is already better than what we know works from s0a. Run it to about step 1600 and we will compare its progress to the step 3000 we started." (On the fresh items step 1,500 reads 0.227 / NLL 4.10 against p24c s0a's 0.245 / 3.95; p22a s0a, the stage 0 behind p23 and p26f, read 0.246 on the 134 items against 1,500's 0.239, and is measured on the fresh items at the comparison.)
+
+**The run.** `p27b-c7-xml4-r44-s1` (r44), parent `p24c-c6-xml1-r27-s0`: init its `final_fp32` (bit-identical to p27 s0 `checkpoint-1500`, all 179 tensors) with the moments of its `checkpoint-1500` (Adam step 1.92586e6, 1,500 under step 3,000's). Every other setting is p27's stage 1, so the data order and the replay schedule match step for step and the init is the only difference. The driver (`~/tmp/p27b_s1.sh`, log `~/tmp/p27b.log`) gates on the moments line and the first logged rate, stops once `checkpoint-1600` is complete, then reads on the two cards: fresh copy_suffix + answer NLL on the new 1,600 and on p22a s0a, full MMLU on both, the bench on the new 1,600. p27's stage 1 stays paused at its `checkpoint-1600`.
+
+### 27b. Result at stage-1 step 1,600: the 1,500 branch is ahead on everything but copy_suffix (run 2026-10-29 11:22 – 16:27, read by 16:55)
+
+The gate passed at 11:25 (the moments loaded, `2.138e-05` at step 10 and at all 160 logged steps); the guard never acted (share 0.30, forecast end ≈ 2.20 under its 2.228). Stopped at 16:27 once `checkpoint-1600` was complete.
+
+| at stage-1 step 1,600 | from s0 3,000 (r43) | from s0 1,500 (r44) | p22a s0a (the stage 0 behind p23 / p26f) |
+|---|---|---|---|
+| copy_suffix exact (2,171 fresh) | 0.263 | 0.239 | 0.212 |
+| answer NLL (numbers / words) | 3.699 (3.92 / 3.53) | 3.983 (4.26 / 3.77) | 4.092 (3.96 / 4.19) |
+| full MMLU | 37.64 | 39.00 | 38.31 |
+| GENERAL (LAMBADA) | 61.56 (53.3) | 62.27 (56.0) | 65.07 (62.4) |
+| wikitext | 13.48 | 13.21 | 12.69 |
+| val paper / reference / hom | 1.334 / 0.590 / 1.307 | 1.331 / 0.590 / 1.303 | |
+| val replay / plain / fim | 2.189 / 2.269 / 2.280 | 2.182 / 2.261 / 2.276 | |
+
+- **copy_suffix: the 3,000 branch keeps a lead, smaller than it began with.** Paired, 1,500's answer NLL is 0.28 higher (z +18; numbers +0.34, words +0.24) and 51 fewer items are exact (p < 0.001). At the stage-0 end the gap was 0.45. Stage 1 moved the two branches toward each other: from step 1,500 copy_suffix *improved* in stage 1 (NLL −0.12, z −5.2, all of it words), from step 3,000 it held (+0.05: numbers +0.28, words −0.12).
+- **Everything else favours the 1,500 branch.** Full MMLU +1.37 (paired z +4.95), GENERAL +0.71 (LAMBADA +2.7), wikitext 0.27 lower, and the val losses equal or lower on every set at every 100 steps: the domain sets by 0.000–0.009 (the 3,000 branch's head start on reference, 0.05 at step 0, was gone by step 100), the general sets by 0.004–0.008 throughout. The extra 1,500 stage-0 steps bought no stage-1 learning.
+- **MMLU converges in stage 1 too.** From step 1,500 it fell 1.09 (40.09 → 39.00); from step 3,000 it rose 0.57 (37.07 → 37.64); the gap went 3.03 → 1.37.
+- **Against the known-good stage 0,** the 1,500 branch at stage-1 step 1,600 already reads better copy_suffix than p22a s0a (NLL 3.98 against 4.09; exact 0.239 against 0.212) and higher full MMLU (39.00 against 38.31). p22a s0a itself sits at step 1,500's copy_suffix level overall (NLL 4.09 against 4.10), stronger on numbers and weaker on words.
