@@ -7180,3 +7180,13 @@ Raw 17000 reads 66.63 / 41.01 / 11.59 / 64.3 on the same GPU bench. The val loss
 - **F6:** fails, but not where the rule expected. Stage 1 matched p23, and the loss is stage 2's (identical in p26f). The rule's remedy, a lower rate or a smaller stage 1, does not address it: stage 2's own general exposure (replay 12 % / 10 %) does not hold LAMBADA or wikitext.
 - **F7:** the anneal from the held budget arm did not add copy_suffix and raised replay, as p26f's did. The rule's follow-up is a shorter anneal from the same budget endpoint (the operator's ruling of 10-29 rules out anneal-then-rewarm, not this).
 - **Overall:** the chain's gains over p26f are LIBS (0.00 → 0.67), MMLU (+3.5) and the fill and recall steps; its losses are real-data identification (0.57 → 0.45) and the single count.
+
+**The demo set on p27b** (operator, 2026-10-30: "Can you run p27b against the demo set?"; `bench/demo_p27b/report.md`; precompute into its own directory, p26b re-run beside it reproducing the published numbers). On the demo's own prompts (xml1 records, xml2 samples) only the Raman lookup carries over:
+- **T-60 bands → name:** 60 / 60 (p26b 57).
+- **Cue set, Raman alone:** **1,575 / 1,666** (p26b 1,229; p26f 1,527).
+- **Raman + LIBS:** 3, because p27b answers the raw LIBS block with its element set, xml4's read step.
+- **Formula pairs:** 0–1 / 60 (not in xml4).
+- **name → bands:** 0, because p27b writes xml4's band tags. Read as numbers they score 32 NEAR, 0 HIT.
+- **The sample tabs:** 0, because they parse a one-completion chain.
+
+p26f reads the same way. Putting an xml4 model on the page needs the page to speak xml4: the driver's prompts and its stepwise display.
