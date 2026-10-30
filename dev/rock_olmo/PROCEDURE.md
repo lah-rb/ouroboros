@@ -7211,3 +7211,10 @@ p26f reads the same way. Putting an xml4 model on the page needs the page to spe
 §26e's shelved corpus cuts its group rows, a cut no trained format uses, and is left out.
 
 **For the next run.** The format change that brings formula back starts in `xml4.rng`, or a new version, and its emitter must pass `tests/test_schema.py` before a corpus is built. The demo's prompts and probes are checked against the grammar of the model they ask.
+
+**The step demo** (operator, 2026-10-30: "Can you build a similar demo that shows the sorting ability and steps? This will be good prep for the next presentation anyway"; `steps_demo/`, page `steps_demo/steps-demo.html`, published privately as https://claude.ai/artifact/CTRAev4v3nXo7hpeb9wBQS). The xml4 driver runs on 48 of the step readout's own samples, a fixed draw of 4 per condition from eight kinds: one mineral, impurities, 90 / 10, 75 / 25, 50 / 50, Raman + LIBS, LIBS alone and real spectra. Both p27b and p26f run, each in its own format, with `probe_steps.drive`'s new trace keeping every call. Each walkthrough shows:
+- the observed bands drawn to scale and coloured by owner;
+- every call graded against the corpus's own targets (`corpus_xml4.steps`), with fills graded band by band;
+- the exact prompt of each call, as the xml4 document with the model's answer in its blank.
+
+The headline tiles are the readout's full-set rates. A step-through mode reveals one call at a time for presenting.

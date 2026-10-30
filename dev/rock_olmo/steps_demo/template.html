@@ -1,0 +1,440 @@
+<title>Sorting a Spectrum</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<!--@@FONTS@@-->
+<style>
+/* Layout: a sample rail beside a step-by-step walkthrough; one spectrum drawn to scale, then one card per model call.
+   Tokens follow the spectra demo (candle_demo/page/template.html); the three phase hues are this page's own. */
+:root {
+  --paper: #f3f5f7; --card: #ffffff; --ink: #17202b; --muted: #5a6676; --line: #d8dee6; --code: #f6f7f9;
+  --accent: #2b4c9b; --accent-soft: #e5ebf7;
+  --blank: #7a4fb8; --blank-soft: #efe7fa;
+  --hit: #22794a; --hit-soft: #e2f3e9; --near: #9a6200; --near-soft: #fbf0db; --miss: #b0302f; --miss-soft: #f9e4e3;
+  --own0: #2b4c9b; --own1: #b8467d; --own2: #a8790e; --imp: #8a96a6;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0e131a; --card: #151c26; --ink: #e5eaf1; --muted: #93a0b1; --line: #263140; --code: #10161f;
+    --accent: #8fb0ff; --accent-soft: #1b2944; --blank: #c4a3f5; --blank-soft: #2a2140;
+    --hit: #5fcf90; --hit-soft: #16301f; --near: #e8aa45; --near-soft: #33270f; --miss: #f08080; --miss-soft: #3a1b1b;
+    --own0: #8fb0ff; --own1: #f08cbc; --own2: #e3b341; --imp: #6f7c8e;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0e131a; --card: #151c26; --ink: #e5eaf1; --muted: #93a0b1; --line: #263140; --code: #10161f;
+  --accent: #8fb0ff; --accent-soft: #1b2944; --blank: #c4a3f5; --blank-soft: #2a2140;
+  --hit: #5fcf90; --hit-soft: #16301f; --near: #e8aa45; --near-soft: #33270f; --miss: #f08080; --miss-soft: #3a1b1b;
+  --own0: #8fb0ff; --own1: #f08cbc; --own2: #e3b341; --imp: #6f7c8e;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 var(--sans); }
+.page { max-width: 1280px; margin: 0 auto; padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 22px; }
+h1, h2, h3 { margin: 0; font-weight: 600; text-wrap: balance; }
+h1 { font-size: 30px; letter-spacing: -0.01em; }
+h2 { font-size: 19px; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); }
+.eyebrow { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+button { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; }
+header .sub { color: var(--muted); max-width: 64ch; margin-top: 6px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; background: var(--card); padding: 3px; gap: 2px; }
+.seg button { border: 0; border-radius: 999px; padding: 6px 14px; background: transparent; }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+.seg-label { font-size: 13px; color: var(--muted); margin-right: 8px; }
+.controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+
+.how { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.how li { list-style: none; padding: 14px 16px; display: grid; gap: 4px; align-content: start; border-left: 1px solid var(--line); }
+.how li:first-child { border-left: 0; }
+.how ol { display: contents; }
+.how .n { font: 500 12px var(--mono); color: var(--muted); }
+.how .t { font-weight: 600; }
+.how .who { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+.how .who.model { color: var(--blank); }
+.how .who.code { color: var(--muted); }
+.how .d { font-size: 14px; color: var(--muted); }
+
+.readout { display: grid; gap: 8px; }
+.tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 2px; }
+.tile .l { font-size: 13px; color: var(--muted); line-height: 1.3; min-height: 2.6em; }
+.tile .v { font: 600 24px/1.2 var(--sans); color: var(--accent); font-variant-numeric: tabular-nums; }
+.tile .o { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.readout .note { font-size: 13px; color: var(--muted); }
+
+.work { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; align-items: start; }
+.rail { display: grid; gap: 10px; position: sticky; top: max(12px, env(safe-area-inset-top, 0px)); max-height: calc(100vh - 24px); overflow: auto; }
+.groups { display: flex; flex-wrap: wrap; gap: 6px; }
+.groups button { border-radius: 999px; font-size: 14px; padding: 5px 11px; }
+.groups button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 500; }
+.groups .c { color: var(--muted); font-variant-numeric: tabular-nums; margin-left: 3px; }
+.list { display: grid; gap: 6px; }
+.item { text-align: left; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 9px 11px; border-radius: 10px; }
+.item[aria-current="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.item .nm { font-weight: 500; overflow-wrap: anywhere; }
+.item .cd { grid-column: 1; font-size: 13px; color: var(--muted); }
+.item .chip { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
+
+.chip { display: inline-block; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+.chip.HIT { color: var(--hit); background: var(--hit-soft); }
+.chip.NEAR { color: var(--near); background: var(--near-soft); }
+.chip.MISS { color: var(--miss); background: var(--miss-soft); }
+.chip.NONE { color: var(--muted); background: var(--code); }
+
+.walk { display: grid; gap: 14px; min-width: 0; }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 12px; min-width: 0; }
+.walk-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.walk-head .cond { color: var(--muted); font-size: 15px; margin-top: 2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; align-items: center; }
+.legend .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+.legend .sw.imp { background: transparent; border: 1.5px dashed var(--imp); }
+.legend .el { font-family: var(--mono); font-size: 13px; color: var(--muted); margin-left: 4px; }
+.spec-wrap { overflow-x: auto; }
+svg.spec { width: 100%; min-width: 520px; height: auto; display: block; }
+svg.spec text { font-family: var(--mono); }
+.spec-note { font-size: 13px; color: var(--muted); }
+
+.stepper { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
+.stepper .hint { color: var(--muted); }
+kbd { font: 12px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--code); }
+
+.steps { display: grid; gap: 10px; }
+.step { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; }
+.step .rail-n { display: flex; flex-direction: column; align-items: center; }
+.step .dotn { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font: 500 13px var(--mono); border: 1.5px solid var(--line); background: var(--card); color: var(--muted); }
+.step.model .dotn { border-color: var(--blank); color: var(--blank); background: var(--blank-soft); }
+.step .stem { flex: 1; width: 2px; background: var(--line); margin-top: 4px; min-height: 12px; }
+.step:last-child .stem { display: none; }
+.step .body { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 10px; min-width: 0; }
+.step.code .body { background: transparent; border-style: dashed; }
+.step .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
+.step .ttl { font-weight: 600; }
+.step .ttl .who { font-weight: 400; font-size: 13px; color: var(--muted); margin-left: 8px; }
+.step .q { color: var(--muted); font-size: 15px; }
+.ans { font: 15px/1.5 var(--mono); }
+.ans .out { color: var(--blank); background: var(--blank-soft); border-radius: 4px; padding: 0 5px; }
+.ans .gold { color: var(--muted); }
+.bands { display: flex; flex-wrap: wrap; gap: 4px; font: 13px/1.3 var(--mono); font-variant-numeric: tabular-nums; }
+.b { padding: 2px 6px; border-radius: 5px; border: 1px solid transparent; background: var(--code); color: var(--muted); }
+.b.ok { background: var(--hit-soft); color: var(--hit); }
+.b.off { background: var(--miss-soft); color: var(--miss); }
+.b.lost { background: transparent; border: 1px dashed var(--hit); color: var(--hit); }
+.b.imp { background: transparent; border: 1px dashed var(--imp); color: var(--muted); }
+.b.res { background: var(--near-soft); color: var(--near); }
+.keyline { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); }
+.keyline .b { font-size: 12px; }
+details.prompt summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+details.prompt pre { margin: 8px 0 0; background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+  font: 12.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
+pre .fill { color: var(--blank); background: var(--blank-soft); border-radius: 3px; padding: 0 3px; }
+pre .sent { color: var(--muted); font-size: 11px; border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; }
+.verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.step[hidden] { display: none; }
+
+footer { font-size: 13px; color: var(--muted); display: grid; gap: 4px; max-width: 90ch; }
+
+@media (max-width: 1020px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .how { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .how li { border-left: 0; border-top: 1px solid var(--line); } }
+@media (max-width: 820px) {
+  .work { grid-template-columns: minmax(0, 1fr); }
+  .rail { position: static; max-height: none; }
+  .list { grid-auto-flow: column; grid-auto-columns: minmax(220px, 70%); overflow-x: auto; padding-bottom: 4px; }
+}
+@media (max-width: 520px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .how { grid-template-columns: minmax(0, 1fr); } h1 { font-size: 26px; } }
+@media (prefers-reduced-motion: no-preference) { .step.reveal .body { animation: rise 0.25s ease-out; } }
+@keyframes rise { from { transform: translateY(6px); opacity: 0.4; } to { transform: none; opacity: 1; } }
+</style>
+
+<div class="page">
+  <header>
+    <div>
+      <p class="eyebrow">rock_olmo · the stepwise sample (xml4)</p>
+      <h1>Sorting a Spectrum</h1>
+      <p class="sub">The model never sees the whole problem at once. Code asks it one small question at a time: how many minerals are in these bands, which bands belong to the strongest one, and what is that mineral called. Code does the bookkeeping in between.</p>
+    </div>
+    <div class="controls"><span class="seg-label">Model</span><div class="seg" id="models" role="group" aria-label="Model"></div></div>
+  </header>
+
+  <section class="how" aria-label="How the sort works">
+    <ol>
+      <li><span class="n">1</span><span class="who model">model</span><span class="t">Read</span><span class="d">LIBS lines in, the element set out. It replaces the raw lines in every later prompt. Only when LIBS was measured.</span></li>
+      <li><span class="n">2</span><span class="who model">model</span><span class="t">Count</span><span class="d">How many minerals do the raw Raman bands hold? The model writes one number.</span></li>
+      <li><span class="n">3</span><span class="who model">model</span><span class="t">Fill</span><span class="d">Which bands belong to the strongest mineral not yet claimed? The model copies them out of the list.</span></li>
+      <li><span class="n">4</span><span class="who code">code</span><span class="t">Subtract</span><span class="d">Code removes the claimed bands and asks again until the count is used up. Bands left at the end are impurities.</span></li>
+      <li><span class="n">5</span><span class="who model">model</span><span class="t">Name</span><span class="d">Each claimed group gets its own lookup: these bands, which species?</span></li>
+    </ol>
+  </section>
+
+  <section class="readout" aria-label="Rates on the full probe sets">
+    <div class="tiles" id="tiles"></div>
+    <p class="note" id="readout-note"></p>
+  </section>
+
+  <section class="work">
+    <nav class="rail" aria-label="Samples">
+      <div class="groups" id="groups" role="group" aria-label="Kind of sample"></div>
+      <div class="list" id="list"></div>
+    </nav>
+    <article class="walk" id="walk" aria-live="polite"></article>
+  </section>
+
+  <footer id="foot"></footer>
+</div>
+
+<script id="steps-data" type="application/json">@@DATA@@</script>
+<script>
+(() => {
+  const lines = document.getElementById("steps-data").textContent.trim().split("\n").filter(Boolean).map(l => JSON.parse(l));
+  const META = lines.find(l => l.type === "meta");
+  const SAMPLES = lines.filter(l => l.type === "sample");
+  const MODELS = META.models;
+  const PRE = "<|fim_prefix|>", SUF = "<|fim_suffix|>", MID = "<|fim_middle|>";
+  const st = { model: META.featured, group: META.groups[0].key, id: null, reveal: null };
+  try { const saved = JSON.parse(localStorage.getItem("steps-demo") || "{}"); Object.assign(st, saved, { reveal: null }); } catch (e) {}
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const pct = x => x == null ? "–" : Math.round(x * 100) + "%";
+  const norm = s => String(s || "").trim().toLowerCase();
+  const save = () => { try { localStorage.setItem("steps-demo", JSON.stringify({ model: st.model, group: st.group, id: st.id })); } catch (e) {} };
+
+  // ── the condition, in words ───────────────────────────────────────
+  function condText(s) {
+    const m = s.minor && s.minor !== "—" ? parseFloat(s.minor) : null;
+    const ratio = m == null ? "" : `${Math.round((1 - m) * 100)} / ${Math.round(m * 100)}`;
+    const pair = s.hom_pair === true || s.hom_pair === "True" ? ", a Handbook association" : "";
+    if (s.cond === "single" && s.sub.startsWith("exact")) return "One mineral: its 6 strongest bands" + (s.show_rel ? ", with intensities" : "");
+    if (s.cond === "single") return "One mineral, a varied reading: shifted, dropped and extra bands";
+    if (s.cond === "impsingle") return "One mineral with impurity bands mixed in";
+    if (s.cond === "sortmix") return `Two minerals at ${ratio} plus one impurity band${pair}`;
+    if (s.cond === "mixture") return `Two minerals at ${ratio}${s.sub.includes("libs") ? ", Raman and LIBS" : ""}${pair}`;
+    if (s.cond === "modality") return { both: "A real spectrum with its LIBS lines", libs: "LIBS lines only, no Raman", raman: "A real Raman spectrum" }[s.sub] || s.sub;
+    if (s.cond === "real") return "A real re-measurement (RRUFF), 8 bands with intensities";
+    if (s.cond === "realmix") return "A real multi-mineral sample from a paper";
+    return `${s.cond} · ${s.sub}`;
+  }
+
+  // ── grading ───────────────────────────────────────────────────────
+  function outcome(s, run) {
+    const sc = run.score;
+    if (sc.exact_set) return { cls: "HIT", text: "all named" };
+    if (sc.first_ok) return { cls: "NEAR", text: "first named" };
+    return { cls: "MISS", text: "missed" };
+  }
+  function setVerdict(claimed, target) {
+    const c = new Set(claimed), t = new Set(target);
+    const tp = [...c].filter(b => t.has(b)).length;
+    if (!t.size && !c.size) return "HIT";
+    if (c.size === t.size && tp === t.size) return "HIT";
+    const p = c.size ? tp / c.size : 0, r = t.size ? tp / t.size : 0;
+    return p >= 0.5 && r >= 0.5 ? "NEAR" : "MISS";
+  }
+
+  // ── the spectrum, drawn to scale ──────────────────────────────────
+  function spectrum(s) {
+    const bands = [...s.bands].sort((a, b) => a[0] - b[0]);
+    if (!bands.length) return "";
+    const W = 1000, H = 230, x0 = 46, x1 = 980, yTop = 26, yBase = 186;
+    const lo0 = bands[0][0], hi0 = bands[bands.length - 1][0];
+    let lo = Math.floor((lo0 - 40) / 100) * 100, hi = Math.ceil((hi0 + 40) / 100) * 100;
+    if (hi - lo < 400) { const mid = (hi + lo) / 2; lo = Math.floor((mid - 200) / 100) * 100; hi = lo + 400; }
+    lo = Math.max(0, lo);
+    const X = v => x0 + (v - lo) / (hi - lo) * (x1 - x0);
+    const step = hi - lo > 1200 ? 200 : 100;
+    let g = `<line x1="${x0}" y1="${yBase}" x2="${x1}" y2="${yBase}" stroke="var(--line)" stroke-width="1.5"/>`;
+    for (let t = Math.ceil(lo / step) * step; t <= hi; t += step) {
+      g += `<line x1="${X(t)}" y1="${yBase}" x2="${X(t)}" y2="${yBase + 6}" stroke="var(--line)"/>` +
+           `<text x="${X(t)}" y="${yBase + 24}" text-anchor="middle" font-size="14" fill="var(--muted)">${t}</text>`;
+    }
+    g += `<text x="${x1}" y="${H - 2}" text-anchor="end" font-size="13" fill="var(--muted)">Raman shift, cm⁻¹</text>`;
+    let lastLabel = -1e9;
+    const bw = bands.length > 14 ? 5 : 7;
+    for (const [pos, rel, owners] of bands) {
+      const h = (s.show_rel ? Math.max(0.06, rel) : 0.62) * (yBase - yTop), x = X(pos), y = yBase - h;
+      if (s.no_owners) g += `<rect x="${x - bw / 2}" y="${y}" width="${bw}" height="${h}" rx="1.5" fill="var(--muted)"/>`;
+      else if (!owners.length) g += `<rect x="${x - bw / 2}" y="${y}" width="${bw}" height="${h}" rx="1.5" fill="none" stroke="var(--imp)" stroke-width="1.5" stroke-dasharray="3 2"/>`;
+      else if (owners.length === 1) g += `<rect x="${x - bw / 2}" y="${y}" width="${bw}" height="${h}" rx="1.5" fill="var(--own${owners[0] % 3})"/>`;
+      else g += `<rect x="${x - bw / 2}" y="${y}" width="${bw / 2}" height="${h}" fill="var(--own${owners[0] % 3})"/><rect x="${x}" y="${y}" width="${bw / 2}" height="${h}" fill="var(--own${owners[1] % 3})"/>`;
+      if (x - lastLabel > 40) { g += `<text x="${x}" y="${y - 6}" text-anchor="middle" font-size="13" fill="var(--muted)">${pos}</text>`; lastLabel = x; }
+    }
+    return `<div class="spec-wrap"><svg class="spec" viewBox="0 0 ${W} ${H}" role="img" aria-label="The observed Raman bands, coloured by the mineral each belongs to">${g}</svg></div>`;
+  }
+  function legend(s) {
+    const items = s.phases.map((p, i) => `<span><span class="sw" style="background: var(--own${i % 3})"></span>${esc(p.name)}<span class="el">${esc(p.elements || "")}</span></span>`);
+    if (!s.no_owners && s.bands.some(b => !b[2].length)) items.push(`<span><span class="sw imp"></span>impurity</span>`);
+    if (s.bands.some(b => b[2].length > 1)) items.push(`<span class="muted">split bar: shared by two minerals</span>`);
+    return `<div class="legend">${items.join("")}</div>`;
+  }
+
+  // ── a prompt, shown as the document with the model's text in its blank ──
+  function promptView(prompt, output) {
+    let pre, suf;
+    const body = prompt.split(MID)[0];
+    if (body.startsWith(PRE)) { [pre, suf] = body.slice(PRE.length).split(SUF); }
+    else if (body.startsWith(SUF)) { const rest = body.slice(SUF.length).split(PRE); suf = rest[0]; pre = rest[1]; }
+    else { pre = body; suf = ""; }
+    return `<details class="prompt"><summary>The prompt, with the model's answer in its blank</summary><pre>${esc(pre)}<span class="fill">${esc(output)}</span>${esc(suf)}</pre></details>`;
+  }
+
+  // ── the steps of one run ──────────────────────────────────────────
+  function bandChips(list, cls) { return `<div class="bands">${list.map(b => `<span class="b ${cls(b)}">${b}</span>`).join("")}</div>`; }
+  function steps(s, run) {
+    const out = [], tr = run.trace;
+    let n = 0;
+    const add = (kind, who, html) => out.push({ kind, who, html, n: ++n });
+    const goldN = s.phases.length;
+    for (const t of tr.filter(t => t.step === "read")) {
+      const got = (t.parsed || "").split(" ").filter(Boolean), gold = (s.elements || "").split(" ").filter(Boolean);
+      const v = got.join(" ") === gold.join(" ") ? "HIT" : "MISS";
+      const miss = gold.filter(e => !got.includes(e)), extra = got.filter(e => !gold.includes(e));
+      add("read", "model", `<div class="top"><span class="ttl">Read the LIBS lines<span class="who">model</span></span><span class="chip ${v}">${v}</span></div>
+        <p class="q">${s.libs ? s.libs.lines.length : "?"} lines, ${s.libs ? Math.min(...s.libs.lines.map(l => l[0])).toFixed(1) + "–" + Math.max(...s.libs.lines.map(l => l[0])).toFixed(1) + " nm" : ""}. Which elements emit them?</p>
+        <p class="ans">→ <span class="out">${esc(t.parsed || "(nothing)")}</span> <span class="gold">· gold ${esc(s.elements || "")}</span></p>
+        ${miss.length || extra.length ? `<p class="muted">${miss.length ? "missed " + esc(miss.join(" ")) : ""}${miss.length && extra.length ? " · " : ""}${extra.length ? "extra " + esc(extra.join(" ")) : ""}</p>` : ""}
+        ${promptView(t.prompt, t.output)}`);
+    }
+    for (const t of tr.filter(t => t.step === "count")) {
+      const v = t.parsed === goldN ? "HIT" : "MISS";
+      add("count", "model", `<div class="top"><span class="ttl">Count the minerals<span class="who">model</span></span><span class="chip ${v}">${v}</span></div>
+        <p class="q">The raw block shows ${s.bands.length} bands${run.result.elements ? ", with the element line it read" : ""}. How many minerals?</p>
+        <p class="ans">→ <span class="out">${t.parsed}</span> <span class="gold">· gold ${goldN}</span></p>${promptView(t.prompt, t.output)}`);
+    }
+    const fills = tr.filter(t => t.step === "fill");
+    fills.forEach((t, idx) => {
+      const gf = s.gold_fills ? s.gold_fills[t.k] : null;
+      const target = gf ? gf.target : null;
+      const rem = [...t.remaining].sort((a, b) => a - b), claimed = new Set(t.parsed);
+      const tset = new Set(target || []);
+      const cls = b => target == null ? (claimed.has(b) ? "res" : "") : claimed.has(b) ? (tset.has(b) ? "ok" : "off") : (tset.has(b) ? "lost" : "");
+      const v = target == null ? "NONE" : setVerdict(t.parsed, target);
+      const label = target == null ? "no gold" : v;
+      const ord = ["first", "second", "third", "fourth"][t.k] || `${t.k + 1}th`;
+      const empty = !t.parsed.length;
+      const note = target != null && !target.length ? `<p class="muted">Every band this mineral has is shared with an earlier one and already claimed, so its gold group is empty.</p>` : "";
+      add("fill", "model", `<div class="top"><span class="ttl">Fill the ${ord} mineral<span class="who">model · num="${t.left}"</span></span><span class="chip ${v}">${label}</span></div>
+        <p class="q">${rem.length} bands not yet claimed. Which belong to the strongest mineral among them?</p>
+        ${bandChips(rem, cls)}
+        <div class="keyline">${target == null ? `<span><span class="b res">claimed</span> (the paper sample has no per-band gold)</span>` : `<span><span class="b ok">claimed, right</span></span><span><span class="b off">claimed, wrong</span></span><span><span class="b lost">should have claimed</span></span>`}</div>
+        ${empty ? `<p class="muted">The model claimed nothing, so the driver stops filling.</p>` : ""}${note}
+        ${promptView(t.prompt, t.output)}`);
+      if (!empty) {
+        const left = rem.filter(b => !claimed.has(b));
+        add("sub", "code", `<div class="top"><span class="ttl">Subtract<span class="who">code</span></span></div>
+          <p class="q">${t.parsed.length} claimed band${t.parsed.length === 1 ? "" : "s"} removed: ${left.length ? `${left.length} left` : "nothing left"}${idx === fills.length - 1 || !left.length ? "." : ", ask for the next mineral."}</p>`);
+      }
+    });
+    if (s.bands.length) {
+      const remainder = run.result.remainder || [];
+      const gold = s.gold_rest;
+      const v = gold == null ? "NONE" : setVerdict(remainder, gold);
+      const gs = new Set(gold || []);
+      const cls = b => gold == null ? "imp" : gs.has(b) ? "ok" : "off";
+      const missedImp = gold ? gold.filter(b => !remainder.includes(b)) : [];
+      add("rest", "code", `<div class="top"><span class="ttl">What is left: impurities<span class="who">code</span></span><span class="chip ${v}">${gold == null ? "no gold" : v}</span></div>
+        <p class="q">${remainder.length ? "Bands no mineral claimed are reported as impurities." : "No band was left over."}${gold && gold.length ? ` Gold impurities: ${gold.join(", ")}.` : gold ? " The gold has none." : ""}</p>
+        ${remainder.length ? bandChips(remainder, cls) : ""}
+        ${missedImp.length ? `<p class="muted">Claimed into a mineral although an impurity: ${missedImp.join(", ")}.</p>` : ""}`);
+    }
+    for (const t of tr.filter(t => t.step === "lookup")) {
+      const group = s.bands.length ? (run.result.groups[t.k] || []) : [];
+      const gold = s.phases[t.k] ? s.phases[t.k].name : null;
+      const v = gold && norm(t.parsed) === norm(gold) ? "HIT" : s.phases.some(p => norm(p.name) === norm(t.parsed)) ? "NEAR" : "MISS";
+      const ord = ["first", "second", "third", "fourth"][t.k] || `${t.k + 1}th`;
+      add("name", "model", `<div class="top"><span class="ttl">Name the ${s.bands.length ? ord + " group" : "element set"}<span class="who">model</span></span><span class="chip ${v}">${v}</span></div>
+        <p class="q">${s.bands.length ? `These ${group.length} bands${run.result.elements ? " and the element line" : ""}: which species?` : `Only the element line: which species?`}</p>
+        ${group.length ? bandChips([...group].sort((a, b) => a - b), () => "") : ""}
+        <p class="ans">→ <span class="out">${esc(t.parsed || "(nothing)")}</span> <span class="gold">· gold ${esc(gold || "none (an extra group)")}</span></p>
+        ${promptView(t.prompt, t.output)}`);
+    }
+    return out;
+  }
+
+  // ── rendering ─────────────────────────────────────────────────────
+  function renderModels() {
+    $("models").innerHTML = MODELS.map(m => `<button type="button" data-k="${m.key}" aria-pressed="${m.key === st.model}">${esc(m.label)}</button>`).join("");
+  }
+  const TILES = [
+    ["One mineral, 6 strongest bands", m => m.readout.e2e["single|exact·k6·rel|—"]?.first_ok],
+    ["Real re-measurement, 8 bands", m => m.readout.e2e["real|k8·rel|—"]?.first_ok],
+    ["Raman + LIBS", m => m.readout.e2e["modality|both|—"]?.first_ok],
+    ["LIBS alone", m => m.readout.e2e["modality|libs|—"]?.first_ok],
+    ["75 / 25 mixture, both named", m => m.readout.e2e["mixture|raman|0.25"]?.all_named],
+    ["Mineral count right, mixtures", m => m.readout.count?.mixture],
+  ];
+  function renderTiles() {
+    const cur = MODELS.find(m => m.key === st.model), others = MODELS.filter(m => m.key !== st.model);
+    $("tiles").innerHTML = TILES.map(([label, f]) => `<div class="tile"><span class="l">${label}</span><span class="v">${pct(f(cur))}</span>` +
+      others.map(o => `<span class="o">${esc(o.label)} ${pct(f(o))}</span>`).join("") + `</div>`).join("");
+    $("readout-note").textContent = `${cur.label} on the step readout's full probe sets: the first mineral named right, except where a tile says otherwise. The samples below are a fixed random draw of ${META.per} per condition from the same sets.`;
+  }
+  function inGroup(g) { return SAMPLES.filter(s => s.group === g); }
+  function renderGroups() {
+    $("groups").innerHTML = META.groups.filter(g => inGroup(g.key).length).map(g =>
+      `<button type="button" data-g="${g.key}" aria-pressed="${g.key === st.group}">${esc(g.title)}<span class="c">${inGroup(g.key).length}</span></button>`).join("");
+  }
+  function renderList() {
+    const items = inGroup(st.group);
+    if (!items.some(s => s.id === st.id)) st.id = items[0]?.id;
+    $("list").innerHTML = items.map(s => {
+      const o = outcome(s, s.runs[st.model]);
+      return `<button type="button" class="item" data-id="${s.id}" aria-current="${s.id === st.id}"><span class="nm">${esc(s.gold.join(" + ") || s.phases.map(p => p.name).join(" + "))}</span>` +
+        `<span class="cd">${esc(condText(s))}</span><span class="chip ${o.cls}">${o.text}</span></button>`;
+    }).join("");
+  }
+  function renderWalk() {
+    const s = SAMPLES.find(x => x.id === st.id);
+    if (!s) { $("walk").innerHTML = ""; return; }
+    const run = s.runs[st.model], o = outcome(s, run), list = steps(s, run);
+    const shown = st.reveal == null ? list.length : st.reveal;
+    const named = run.result.names.length ? run.result.names.join(" + ") : "nothing";
+    $("walk").innerHTML = `
+      <div class="panel">
+        <div class="walk-head"><div><h2>${esc(s.gold.join(" + "))}</h2><p class="cond">${esc(condText(s))}</p></div><span class="chip ${o.cls}">${o.text}</span></div>
+        ${spectrum(s)}${s.bands.length ? legend(s) : `<p class="muted">No Raman bands: the model works from the LIBS lines alone.</p>`}
+        ${s.bands.length && !s.show_rel ? `<p class="spec-note">The model was shown positions only; bar heights here are uniform.</p>` : ""}
+        ${s.no_owners ? `<p class="spec-note">A paper's sample: the minerals are known, the owner of each band is not, so fills are shown without a grade.</p>` : ""}
+        <p><span class="muted">The model named</span> <strong>${esc(named)}</strong> <span class="muted">· gold</span> ${esc(s.gold.join(" + "))}</p>
+      </div>
+      <div class="stepper"><button type="button" id="b-walk">${st.reveal == null ? "Step through" : "Show every step"}</button>
+        ${st.reveal == null ? "" : `<button type="button" id="b-prev" ${shown <= 1 ? "disabled" : ""}>Back</button><button type="button" id="b-next" ${shown >= list.length ? "disabled" : ""}>Next step</button><span class="hint">${shown} of ${list.length}</span>`}
+        <span class="hint"><kbd>←</kbd> <kbd>→</kbd> step · <kbd>↑</kbd> <kbd>↓</kbd> sample</span></div>
+      <div class="steps">${list.map((x, i) => `<div class="step ${x.who}${st.reveal != null && i === shown - 1 ? " reveal" : ""}" ${i < shown ? "" : "hidden"}>
+        <div class="rail-n"><span class="dotn">${x.n}</span><span class="stem"></span></div><div class="body">${x.html}</div></div>`).join("")}</div>`;
+    $("b-walk").onclick = () => { st.reveal = st.reveal == null ? 1 : null; renderWalk(); };
+    if ($("b-prev")) $("b-prev").onclick = () => move(-1);
+    if ($("b-next")) $("b-next").onclick = () => move(1);
+    st.count = list.length;
+  }
+  function move(d) { if (st.reveal == null) st.reveal = d > 0 ? 1 : st.count; else st.reveal = Math.max(1, Math.min(st.count, st.reveal + d)); renderWalk(); }
+  function render() { renderModels(); renderTiles(); renderGroups(); renderList(); renderWalk(); save(); }
+
+  $("models").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { st.model = b.dataset.k; render(); } });
+  $("groups").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { st.group = b.dataset.g; st.id = null; st.reveal = null; render(); } });
+  $("list").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { st.id = b.dataset.id; st.reveal = null; render(); } });
+  document.addEventListener("keydown", e => {
+    if (e.target.closest("input, textarea, select") || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); move(1); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); move(-1); }
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const items = inGroup(st.group), i = items.findIndex(s => s.id === st.id);
+      const j = Math.max(0, Math.min(items.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)));
+      if (j !== i) { st.id = items[j].id; st.reveal = null; render(); }
+    } else if (e.key === "Escape") { st.reveal = null; renderWalk(); }
+  });
+  const fp = MODELS.map(m => `${esc(m.label)}: <span class="mono">${esc(m.path.replace(/^.*rock-olmo\//, ""))}</span>${m.read_step ? "" : " (no read step: the raw LIBS block in the count and the lookups)"}`).join("<br>");
+  $("foot").innerHTML = `<p>${fp}</p><p>Precomputed ${esc(META.built_at.replace("T", " "))}: ${esc(META.runtime)}. Each prompt is an xml4 document with one blank (schema/xml4.rng); the driver is probe_steps.drive, the samples are the step readout's own (probe_steps.build).</p>`;
+  if (!META.groups.some(g => g.key === st.group)) st.group = META.groups[0].key;
+  if (!MODELS.some(m => m.key === st.model)) st.model = META.featured;
+  render();
+})();
+</script>
