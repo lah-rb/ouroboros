@@ -7114,3 +7114,69 @@ The gate passed at 11:25 (the moments loaded, `2.138e-05` at step 10 and at all 
 - **The stage-1 readouts moved to the CPU** (operator, 18:00: "Since we will still be training, have the stage 1 readout run on cpu that way the full picture will be visible in the morning"). The first driver had already loaded its plan, so at 18:04 its shell was stopped (SIGTERM; the stage-1 torchrun ran on untouched) and `~/tmp/p27b_chain2.sh` took over: it waits on that torchrun, writes the moments, hands the stage-1 readouts to `~/tmp/p27b_s1_cpu.sh` and starts stage 2 at once. The CPU readouts run as two streams at 12 threads, nice 15. A 16-item timing at 12 threads cost training nothing: 100.2 against 100.7 s per 10 steps. One stream runs `probe_copy_nll.py`, ≈ 4.8 h. The other runs the bench into `bench/cpu/`, where it pairs with p23 s1, p22a s0a and base, all measured on the CPU, then full MMLU, then the 976-item check-in. CPU results are their own device class (`-cpu` names, `checkins_cpu.jsonl`), so the chain re-reads stage 1 on the GPUs at its end.
 - **Stage-end readouts** now include the §27 audit's gauges: the bench and `probe_copy_nll.py` (the fresh-item answer NLL, promoted from the audit's scratch script; it reproduces the audit's readings exactly) on cuda:0, the 976-item check-in (`bench/p27b_checkins/`, with the stage's own tokens a step) and full MMLU on cuda:1, at the stage-1 end and at the anneal's end.
 - **Cleanup** (operator's word above): deleted every 10–20-step smoke run dir (`p26 / p26b / p26c / p26d / p26f -s2-smoke` and `-s2a-smoke`, `p27-…-r43-s0-smoke`, `p27-…-r43-s1-smoke`, `_smoke27-s2`, `_smoke27-s2a`) and `_void` (the earlier smoke runs moved aside); none was registered. Free space 128 GB → 1.1 TB. p24c's `checkpoint-1500` is intact (the smoke held a hard link). Kept: every registered model, p27 r43's stage-0 checkpoints 1,500–3,000 and its stage-1 `checkpoint-1400/1500/1600` (the paused branch), the p26-series run dirs.
+
+### 27b. Stage 1 ended at step 4,190; its readouts on the CPU (2026-10-30 01:57 – 09:00)
+
+Stage 1 ran 1,600 → 4,190 (274.6 M tokens, 33.5 M tok/h) at the held rate; the guard never acted. The CPU readouts took 7 h (two streams sharing the CPU ran the copy probe at 6.6 h, not the 4.8 h of a solo timing); stage 2 trained beside them at 52 s per 10 steps against p26f's 50–51.
+
+| | s0 1,500 | stage 1 at 1,600 | **stage 1 end (4,190)** | p23 s1 final | p23 s1 e164 | p22a s0a |
+|---|---|---|---|---|---|---|
+| copy_suffix exact, 2,171 fresh | 0.227 | 0.239 | **0.212** | | | 0.212 |
+| answer NLL (numbers / words) | 4.098 (4.27 / 3.97) | 3.983 (4.26 / 3.77) | **4.210 (4.22 / 4.20)** | | | 4.092 (3.96 / 4.19) |
+| copy_suffix, 976 items (134 original) | 0.211 (0.239) | | **0.213 (0.216)** | (0.209) | | (0.246) |
+| full MMLU | 40.09 | 39.00 | **36.42** | | | 38.31 |
+| CPU bench GENERAL / MMLU-40 / wikitext | | | **62.37 / 36.36 / 13.94** | 61.82 / 36.27 / 14.24 | 62.26 / 36.23 / 14.01 | 65.07 / 39.25 / 12.69 |
+| val paper / reference / hom / replay | 1.676 / 1.745 / 2.568 / 2.178 (stage-1 step 0) | 1.331 / 0.590 / 1.303 / 2.182 | **1.289 / 0.470 / 1.186 / 2.192** | 1.286 / 0.408 / 1.163 / 2.191 | 1.292 / 0.452 / 1.181 / 2.189 | |
+
+The stage-1-end column was read on the CPU; the GPU re-read at the chain's end gives its paired comparisons with the GPU columns. Differences of the size below are far outside the CPU/GPU fp32 gap (≈ 1e-4 nats).
+
+- **The second half of stage 1 took back what the first half gave copy_suffix, and more, all on words.** Paired against stage-1 step 1,600, the answer NLL rose 0.227 (z +9.8): words +0.431 (z +13.7), numbers −0.038 (z −1.2). The end sits 0.11 over stage 0's step 1,500, with the 976-item rate back to its stage-1 start (0.213 against 0.211). This is p23's pattern again: its stage 1 took the 134-item rate from p22a s0a's 0.246 to 0.209.
+- **Full MMLU fell 2.6 from step 1,600 (39.00 → 36.42)** and lands where p23's stage 1 did; the CPU bench reads p27b's stage 1 level with p23's or a little ahead (GENERAL +0.55, wikitext 0.30 lower, LAMBADA 55.5 against 53.1, ARC-easy 69.0 against 71.3).
+- **In one epoch the domain losses reach p23's two-epoch paper and replay**, with reference and hom still above (0.470 / 1.186 against 0.408 / 1.163).
+
+### 27b. Result: the final chain against p26f — LIBS restored, MMLU kept, the stage-2 forgetting and the count unchanged (training 2026-10-29 11:22 – 2026-10-30 13:16; readouts to 14:55)
+
+**The chain.** Stage 0: p24c's hot checkpoint at step 1,500. Stage 1: 4,190 steps (274.6 M tokens). Stage 2: the budget arm held, 4,194 steps (137.4 M tokens), then the one 1-sqrt anneal, 2,040 steps (66.9 M tokens). The rate was 2.138e-05 at every logged step until the anneal, the moments were carried at each boundary, and the guard never acted. The endpoint is `p27b-c7-xml4-r44-s2a`. Readouts: `bench/xml4/report_steps_p27b.md`; check-ins `bench/p27b_checkins/` (GPU and CPU); copy_suffix, full MMLU and the 976-item PSM rate for every boundary of both lineages in `bench/p27_s0_dense/` (`fresh/`, `mmlu_full/`, `psm976/`); the GPU bench in `bench/gpu/`. The stage-1 GPU re-read matched the CPU read item for item (copy_nll, full MMLU, bench: zero flips), so the CPU numbers above stand.
+
+**The two lineages at every boundary** (A = p22a s0a → p23 s1 → p26f s2 → p26f s2a; B = p27b; paired comparisons on the same items):
+
+| boundary | copy_suffix exact / answer NLL (2,171) A · B | 976-item rate A · B | full MMLU A · B | GENERAL / MMLU-40 / wikitext / LAMBADA (GPU bench) A · B |
+|---|---|---|---|---|
+| stage-0 end | 0.212 / 4.092 · 0.227 / 4.098 | 0.230 · 0.211 | 38.31 · 40.09 | 65.07 / 39.25 / 12.69 / 62.4 (CPU) · 64.72 / 40.13 / 12.66 / 62.9 |
+| stage-1 end | 0.194 / 4.432 · **0.212 / 4.210** (NLL −0.22, z −5.5) | 0.205 · 0.213 | 35.84 · 36.42 (+0.58, z +1.2) | 61.82 / 36.27 / 14.24 / 53.1 (CPU) · 62.37 / 36.36 / 13.94 / 55.5 |
+| stage-2 budget end | 0.199 / 4.492 · 0.194 / 4.585 (NLL +0.09, z +2.2) | 0.205 · 0.183 | — · 37.12 | — · 58.49 / 37.59 / 17.63 / 45.6 |
+| the anneal end | 0.172 / 4.964 · **0.185 / 4.843** (NLL −0.12, z −2.3) | 0.176 · 0.186 | 34.66 · **38.15 (+3.49, z +6.7)** | 59.36 / 34.56 / 19.57 / 44.3 · 58.77 / 38.03 / 19.30 / 44.3 |
+
+Raw 17000 reads 66.63 / 41.01 / 11.59 / 64.3 on the same GPU bench. The val losses at each boundary are in the table further up: the two lineages agree to about 0.01–0.02 on the general sets at every boundary, and B's stage 2 adds 0.015–0.02 more to fim and replay than A's.
+
+- **The final model keeps 3.5 more MMLU points than p26f** (full MMLU 38.15 against 34.66, paired z +6.7; MMLU-40 38.03 against 34.56), with GENERAL 0.6 lower, wikitext 0.3 lower and LAMBADA equal. The gain is built at every stage: +1.8 at the stage-0 end, +0.6 at the stage-1 end, and stage 2 gives MMLU back to B (+0.7 in the budget arm, +1.0 in the anneal) while A lost 1.2 over the same stage.
+- **Stage 2 is where the general model is lost, in both lineages alike.** Between the stage-1 end and the anneal end, wikitext rose 13.9 → 19.3 (A 14.2 → 19.6), LAMBADA fell 55.5 → 44.3 (A 53.1 → 44.3) and GENERAL fell 3.6 (A 2.5). The xml4 stage costs this whatever came before it; the hot stage 1 did not (it matched p23's).
+- **copy_suffix: every stage after stage 0 spends it, stage 2 most.** B: stage 1 +0.11 NLL, budget arm +0.38 (z +13.6), the anneal +0.26 (z +13.2). A: +0.34, +0.06, +0.47. B leads at the stage-1 end and at the anneal end, and trails at the budget end on numbers only (+0.47; words −0.20).
+- **The step readouts against p26f** (`report_steps_p27b.md` against `report_steps_p26f.md`):
+  - **LIBS:** fixed by the element step. Read exact 0.966 (mixtures) / 1.000; LIBS alone **0.67** against 0.00; Raman + LIBS 0.80 against 0.51.
+  - **Fill:** better on clean inputs (mixtures with no minor 0.88 against 0.72; real 0.92 against 0.86).
+  - **Lookup and recall:** recall 0.90 against 0.67; later-phase lookups 0.50 against 0.46; mixtures with a Handbook pair get the first phase right 0.82 against 0.72.
+  - **Count:** the padding broke the band-count shortcut but taught no phase count. Mixtures 0.53 against 0.44 (two-phase mixtures counted two 41 % against 16 %), but singles fall to 0.61 against 0.84 (39 % counted two) and sortmix to 0.47 against 0.82.
+  - **Over-counted singles** take an extra phase: the exact set on rel singles is 0.77 against 1.00.
+  - **Real identification is worse:** real k8 · rel 0.45 against 0.57.
+  - **Impurities left out of the fill:** 0.14 against 0.19.
+  - **Mixtures still do not decompose:** minor 0.50, both named 0.011.
+
+**Against the hypotheses.**
+
+| | bar | result | verdict |
+|---|---|---|---|
+| F1 count = phases | mixtures ≥ 0.70 | 0.53 (singles 0.61) | **fail**; the 8-band breakdown is not in the probe's records |
+| F2 element step | read ≥ 0.95; LIBS alone ≥ 0.60; both ≥ max(Raman, 0.80) | 0.97 / 1.00; 0.67; 0.80 | **pass** |
+| F3 impurities out | ≥ 0.50 | 0.14 | **fail** |
+| F4 decomposition | minor 0.50 both ≥ 0.30; minor 0.25 ≥ 0.25 | 0.011; 0.067 | **fail** |
+| F5 identification | singles ≥ 0.95; real k8 · rel ≥ 0.50 | first phase 0.98 (exact set 0.97 norel, 0.77 rel); 0.45 | **fail** (real) |
+| F6 hot-chain cost | stage-1 replay rise ≤ +0.05; anneal end within 2.0 GENERAL / 1.5 MMLU of raw 17000 | +0.014; −7.9 / −3.0 | **fail** on the bench. The same stage-2 loss appears in p26f (−7.3 / −6.5), and the hot chain itself costs no more than p23's (stage 1 equal or better, MMLU +3.5 at the end) |
+| F7 the anneal sets the gains | 976 rate ≥ budget end + 0.02; replay ≤ budget end | 0.186 against 0.183 (+0.003; answer NLL +0.26 worse); 2.365 against 2.333 | **fail** both |
+
+**Reading.**
+- **F2:** the element step stays.
+- **F1:** with the count–band information at 0.04 bits, the count has no signal for the number of phases in this format (§27's decision rule: a key per phase, the operator's call).
+- **F6:** fails, but not where the rule expected. Stage 1 matched p23, and the loss is stage 2's (identical in p26f). The rule's remedy, a lower rate or a smaller stage 1, does not address it: stage 2's own general exposure (replay 12 % / 10 %) does not hold LAMBADA or wikitext.
+- **F7:** the anneal from the held budget arm did not add copy_suffix and raised replay, as p26f's did. The rule's follow-up is a shorter anneal from the same budget endpoint (the operator's ruling of 10-29 rules out anneal-then-rewarm, not this).
+- **Overall:** the chain's gains over p26f are LIBS (0.00 → 0.67), MMLU (+3.5) and the fill and recall steps; its losses are real-data identification (0.57 → 0.45) and the single count.

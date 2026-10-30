@@ -85,7 +85,7 @@ Every training launch since the first, in order; the next takes r45. A number is
 | r41 | 2026-10-27 | 26d | running: §26d budget arm (xml3 as p26c; lookups 32 exact + 96 light + 16 varied, recall on exact; held 2e-5) | `p26d-c7-xml3-r41-s2`, `p26d-c7-xml3-r41-s2a` |
 | r42 | 2026-10-28 | 26f | running: §26f budget arm (xml4 stepwise: count, fill, lookup; Handbook-association mixtures; held 2e-5) | `p26f-c7-xml4-r42-s2`, `p26f-c7-xml4-r42-s2a` |
 | r43 | 2026-10-29 | 27 | running: §27 stage 0: p24c's hot checkpoint-1500 ridden out at 2.13757e-5 in 250-step chunks under the PSM / loss / bench trigger | `p27-c7-xml4-r43-s0`, `p27-c7-xml4-r43-s1` |
-| r44 | 2026-10-29 | 27b | running: §27b stage 1 from stage-0 step 1,500 (p24c's hot checkpoint), else as p27's stage 1; to step 1,600 for the branch comparison | `p27b-c7-xml4-r44-s1` |
+| r44 | 2026-10-29 | 27b | running: §27b stage 1 from stage-0 step 1,500 (p24c's hot checkpoint), else as p27's stage 1; to step 1,600 for the branch comparison | `p27b-c7-xml4-r44-s1`, `p27b-c7-xml4-r44-s2`, `p27b-c7-xml4-r44-s2a` |
 
 ## Corpora
 
@@ -167,7 +167,9 @@ Every training launch since the first, in order; the next takes r45. A number is
 | `p26f-c7-xml4-r42-s2a` |  | `p26f-c7-xml4-r42-s2` | 2026-10-28 |  | running: §26f anneal (one 1-sqrt anneal from the held rate, optimizer carried; mostly uniform mixtures) |
 | `p27-c7-xml4-r43-s0` |  | `p24c-c6-xml1-r27-s0` | 2026-10-29 |  | §27 stage 0: p24c's hot checkpoint-1500 ridden out at 2.13757e-5 in 250-step chunks; stopped at 3,000 on the bench fall (MMLU at 40 a subject 40.13 -> 37.85; full MMLU 40.09 -> 37.07); fresh copy_suffix answer NLL 4.10 -> 3.65 (the §27 audit: a trade-off, not a plateau); checkpoints 1,500-3,000 kept |
 | `p27-c7-xml4-r43-s1` |  | `p27-c7-xml4-r43-s0` | 2026-10-29 |  | §27 stage 1 from s0 3,000: PAUSED at checkpoint-1600 (operator 10-29) and not continued; at 1,600 copy_suffix NLL 3.70 / exact 0.263, full MMLU 37.64, GENERAL 61.56; the operator continued p27b (s0 1,500) instead |
-| `p27b-c7-xml4-r44-s1` |  | `p24c-c6-xml1-r27-s0` | 2026-10-29 |  | running: §27b stage 1 from stage-0 step 1,500 (p24c's hot checkpoint), else as p27's stage 1; at 1,600 copy_suffix NLL 3.98 / exact 0.239, full MMLU 39.00, GENERAL 62.27; continued to the epoch end (operator 10-29) |
+| `p27b-c7-xml4-r44-s1` |  | `p24c-c6-xml1-r27-s0` | 2026-10-29 |  | §27b stage 1 from stage-0 step 1,500 (p24c's hot checkpoint), one epoch, 4,190 steps at 2.138e-5 held: copy_suffix NLL 4.21 / exact 0.212, full MMLU 36.42, GENERAL 62.37, wikitext 13.94 (p23 s1: 4.43 / 0.194, 35.84, 61.82, 14.24) |
+| `p27b-c7-xml4-r44-s2` |  | `p27b-c7-xml4-r44-s1` | 2026-10-30 |  | §27b stage 2 budget arm, xml4 + the §27 fixes, 4,194 steps held: copy_suffix NLL 4.59, full MMLU 37.12, GENERAL 58.49, wikitext 17.63 |
+| `p27b-c7-xml4-r44-s2a` |  | `p27b-c7-xml4-r44-s2` | 2026-10-30 |  | §27b THE FINAL CHAIN's endpoint (1-sqrt anneal, 2,040 steps): LIBS alone 0.67 (p26f 0.00), Raman+LIBS 0.80, full MMLU 38.15 (p26f 34.66), GENERAL 58.77, wikitext 19.30, real k8 0.45 (p26f 0.57), count 0.53 mixtures / 0.61 singles; F2 pass, F1 F3 F4 F5 F6 F7 fail (PROCEDURE §27b result) |
 
 ## Lineage
 
@@ -236,6 +238,8 @@ Every training launch since the first, in order; the next takes r45. A number is
     - `p27-c7-xml4-r43-s0`
       - `p27-c7-xml4-r43-s1`
     - `p27b-c7-xml4-r44-s1`
+      - `p27b-c7-xml4-r44-s2`
+        - `p27b-c7-xml4-r44-s2a`
   - `p24d-c6-xml1-r28-s0`
   - `p24e-c6-xml1-r29-s0`
   - `p24g-c6-xml1-r30-s0`
