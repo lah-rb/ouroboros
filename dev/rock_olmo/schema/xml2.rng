@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  xml2 — the multi-phase sample (PROCEDURE §26; corpus_xml2.py). An observed sample's blocks, then its phases as
+  the answer; the single-mineral record becomes the one-phase case. Each phase claims its bands (a group), then its
+  elements when LIBS was shown, then its name.
+  Row kinds: x2:chain (every phase, one completion), x2:group (one phase's bands), x2:name (one phase's name),
+  x2:lookup (a group alone, its name blank). Trained by p26 (v7/stage2sb/sl) and p26b (stage2tb/tl), each with
+  15 % of xml1's record rows kept beside it (corpus_xml2's keep-share flag at 0.15).
+-->
+<grammar xmlns="http://relaxng.org/ns/structure/1.0" datatypeLibrary="http://www.w3.org/2001/XMLSchema-datatypes">
+  <include href="common.rng"/>
+  <start><ref name="sample"/></start>
+
+  <define name="sample">
+    <element name="sample">
+      <optional><ref name="raman.observed"/></optional>
+      <optional><ref name="libs.peaks"/></optional>
+      <oneOrMore><ref name="phase"/></oneOrMore>
+    </element>
+  </define>
+  <define name="phase">
+    <element name="phase">
+      <choice>
+        <group><ref name="raman.group"/><optional><ref name="elements"/></optional><optional><ref name="species"/></optional></group>
+        <group><ref name="elements"/><optional><ref name="species"/></optional></group>
+      </choice>
+    </element>
+  </define>
+</grammar>

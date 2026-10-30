@@ -1,0 +1,5 @@
+<!-- v7/stage2fl g:bands>reference (xmll:Bianchite:g:bands>reference:t1:av0, psm). The blank (the row's completion): <top>1 0 2 4</top><next>6 2 0</next><next>1 0 7 8</next><next>4 2 3</next> -->
+<mineral>
+<raman resolution_cm1="10"><top>1 0 2 0</top><next>6 2 0</next><next>1 0 8 0</next><next>4 0 0</next></raman>
+<reference><top>1 0 2 4</top><next>6 2 0</next><next>1 0 7 8</next><next>4 2 3</next></reference>
+</mineral>

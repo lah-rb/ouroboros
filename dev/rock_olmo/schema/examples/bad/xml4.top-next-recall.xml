@@ -1,0 +1,4 @@
+<!-- xml1's <top>/<next> recall form inside an xml4 phase (what the demo's name → bands prompt expects). -->
+<sample>
+<phase><species>Calcite</species><raman><top>1 0 8 6</top><next>2 8 2</next></raman></phase>
+</sample>

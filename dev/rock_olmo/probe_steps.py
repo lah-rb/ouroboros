@@ -106,30 +106,40 @@ class Model:
 
 
 # ── the driver (step-synchronous over a batch of samples) ────────────
-def drive(gen, items: list[dict]) -> list[dict]:
+def drive(gen, items: list[dict], trace: list | None = None) -> list[dict]:
     """End to end: `gen(prompts, step) -> texts`. Each item: {"sample": x2.Sample}; returns per item the count, the
-    groups, the names and the remainder."""
+    groups, the names and the remainder. With `trace` (a list), every call is appended to it as it is made --
+    {"i": item, "step", "prompt", "output", "parsed"}, and for a fill also "k" (the phase), "left" (the num
+    written) and "remaining" (the bands it was shown) -- the step demo's record (steps_demo/precompute.py)."""
     res = [{"count": None, "groups": [], "names": [], "remainder": [], "elements": None} for _ in items]
+    note = (lambda **kw: trace.append(kw)) if trace is not None else (lambda **kw: None)  # noqa: E731
     obs = [[(b, r) for b, r, _ in it["sample"].bands] for it in items]
     libs = [x4.libs_text(it["sample"]) for it in items]
     if ELEMENTS:  # the read step: the LIBS block -> its element set, carried as the context line
         withl = [i for i, it in enumerate(items) if it["sample"].libs]
-        for i, g in zip(withl, gen([x4.prompt(x4.read_parts(libs[i])) for i in withl], "read")):
+        reads = [x4.prompt(x4.read_parts(libs[i])) for i in withl]
+        for i, p, g in zip(withl, reads, gen(reads, "read")):
             res[i]["elements"] = parse_elements(g)
             libs[i] = x4.elements_line(res[i]["elements"])
+            note(i=i, step="read", prompt=p, output=g, parsed=res[i]["elements"])
     raman = [i for i, it in enumerate(items) if it["sample"].bands]
-    counts = gen([x4.prompt(x4.count_parts(x4.raw_block(items[i]["sample"].grid, obs[i], items[i]["sample"].show_rel), libs[i])) for i in raman], "count")
+    cprompts = [x4.prompt(x4.count_parts(x4.raw_block(items[i]["sample"].grid, obs[i], items[i]["sample"].show_rel), libs[i])) for i in raman]
+    counts = gen(cprompts, "count")
     remaining, left = {}, {}
-    for i, g in zip(raman, counts):
+    for i, p, g in zip(raman, cprompts, counts):
         res[i]["count"] = parse_count(g)
         remaining[i], left[i] = list(obs[i]), res[i]["count"]
+        note(i=i, step="count", prompt=p, output=g, parsed=res[i]["count"])
     while True:
         live = [i for i in raman if left.get(i, 0) > 0 and remaining[i]]
         if not live:
             break
-        fills = gen([x4.prompt(x4.fill_parts(x4.raw_block(items[i]["sample"].grid, remaining[i], items[i]["sample"].show_rel), left[i])) for i in live], "fill")
-        for i, g in zip(live, fills):
+        fprompts = [x4.prompt(x4.fill_parts(x4.raw_block(items[i]["sample"].grid, remaining[i], items[i]["sample"].show_rel), left[i])) for i in live]
+        fills = gen(fprompts, "fill")
+        for i, p, g in zip(live, fprompts, fills):
             grp = parse_fill(g, remaining[i])
+            note(i=i, step="fill", k=len(res[i]["groups"]), left=left[i], remaining=[b for b, _ in remaining[i]], prompt=p, output=g,
+                 parsed=[b for b, _ in grp])
             if not grp:
                 left[i] = 0
                 continue
@@ -140,10 +150,12 @@ def drive(gen, items: list[dict]) -> list[dict]:
     for i in raman:
         res[i]["remainder"] = sorted(b for b, _ in remaining[i])
     jobs = [(i, k) for i in range(len(items)) for k in range(len(res[i]["groups"]))] + [(i, 0) for i in range(len(items)) if not items[i]["sample"].bands]
-    names = gen([x4.prompt(x4.lookup_parts(x4.group_text(res[i]["groups"][k], items[i]["sample"].show_rel) if items[i]["sample"].bands else "", libs[i]))
-                 for i, k in jobs], "lookup")  # fmt: skip
-    for (i, k), g in zip(jobs, names):
+    lprompts = [x4.prompt(x4.lookup_parts(x4.group_text(res[i]["groups"][k], items[i]["sample"].show_rel) if items[i]["sample"].bands else "", libs[i]))
+                for i, k in jobs]  # fmt: skip
+    names = gen(lprompts, "lookup")
+    for (i, k), p, g in zip(jobs, lprompts, names):
         res[i]["names"].append(parse_name(g))
+        note(i=i, step="lookup", k=k, prompt=p, output=g, parsed=res[i]["names"][-1])
     for r in res:
         r["groups"] = [[b for b, _ in g] for g in r["groups"]]
     return res

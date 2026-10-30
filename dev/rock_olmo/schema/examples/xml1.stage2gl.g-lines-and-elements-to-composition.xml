@@ -1,0 +1,4 @@
+<!-- v7/stage2gl g:lines+elements>composition (xmlr:Bianchite:g:lines+elements>composition:av0, psm). The blank (the row's completion): H 5 0 . 0 O 4 1 . 7 S 4 . 2 Zn 4 . 2 -->
+<mineral elements="H O S Zn" composition="H 5 0 . 0 O 4 1 . 7 S 4 . 2 Zn 4 . 2">
+<libs temperature_k="8200" electron_density_cm3="2.9e16"><peak rel="100">2 1 3 . 7 7</peak><peak rel="0.52">3 2 8 . 2 6</peak><peak rel="1.2">3 3 0 . 3 4</peak><peak rel="2.5">3 3 4 . 5 2</peak><peak rel="0.0032">4 8 6 . 0 5</peak><peak rel="0.011">6 5 6 . 1 9</peak><peak rel="0.0070">6 5 6 . 2 4</peak><peak rel="0.0041">6 5 6 . 3 2</peak><peak rel="0.0047">7 7 7 . 2 1</peak><peak rel="0.0035">7 7 7 . 3 7</peak><peak rel="0.0015">7 7 7 . 4 7</peak><peak rel="0.0027">8 4 4 . 7 0</peak><peak rel="0.020">9 2 1 . 3 8</peak><peak rel="0.0081">9 2 2 . 7 7</peak><peak rel="0.0063">9 2 3 . 7 0</peak><peak rel="0.0011">9 4 1 . 2 5</peak></libs>
+</mineral>

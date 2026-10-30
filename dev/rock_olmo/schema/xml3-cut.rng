@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- xml3's cut rows (x2:name): the chain so far, ending in the phase whose species is the blank. The validator
+     closes the open elements first (schema/validate.py), then checks the closed text against this start. -->
+<grammar xmlns="http://relaxng.org/ns/structure/1.0">
+  <include href="xml3.rng">
+    <start><ref name="sample.cut"/></start>
+  </include>
+</grammar>

@@ -1,0 +1,5 @@
+<!-- xml2's phase order (group, then name) in an xml3 sample, where each phase names itself first. -->
+<sample>
+<raman resolution_cm1="1"><band>2 8 2</band><band>1 0 8 6</band></raman>
+<phase><raman><band>2 8 2</band><band>1 0 8 6</band></raman><species>Calcite</species></phase>
+</sample>

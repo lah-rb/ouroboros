@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  xml4 — the stepwise sample (PROCEDURE §26f, the operator's design; §27's fixes; corpus_xml4.py). Single-step
+  calls with the bookkeeping in code: count the phases, fill one phase at a time from the raw bands not yet
+  claimed (code subtracts; what is left at the end is impurities), name each group by a lookup, and (§27) read
+  the LIBS lines into an element set that replaces the raw lines in the count and the lookups.
+  Each row kind is its own document shape:
+    count   <sample num="N"> + the raw block (+ the context: §27 <elements>, §26f the raw <libs>); the blank is N
+    fill    <sample num="k"> + the bands not yet claimed + <phase><raman>the group</raman></phase>; the blank is
+            the phase's content, k is the number of phases still to fill
+    lookup  [context] + <phase><species>name</species><raman>group</raman></phase>; the blank is the name. A
+            LIBS-only sample's lookup is the element line and a species alone.
+    recall  <phase><species>name</species><raman>…</raman></phase> with the group as the blank (the lookup's shape)
+    read    <libs> + <elements>; the blank is the element set (§27)
+  Trained by p26f (v7/stage2xb/xl, no read step) and p27 / p27b (stage2yb/yl).
+-->
+<grammar xmlns="http://relaxng.org/ns/structure/1.0" datatypeLibrary="http://www.w3.org/2001/XMLSchema-datatypes">
+  <include href="common.rng"/>
+  <start>
+    <choice><ref name="count"/><ref name="fill"/><ref name="lookup"/><ref name="read"/></choice>
+  </start>
+
+  <define name="num.attr">
+    <attribute name="num"><ref name="num.plain"/></attribute>
+  </define>
+  <define name="raman.raw">
+    <a:documentation xmlns:a="http://relaxng.org/ns/compatibility/annotations/1.0">The observed (or still
+      unclaimed) bands; raw="true" tells the model its job is to sort, not to name.</a:documentation>
+    <element name="raman">
+      <attribute name="raw"><value>true</value></attribute>
+      <optional><ref name="resolution.attr"/></optional>
+      <oneOrMore><ref name="band"/></oneOrMore>
+    </element>
+  </define>
+  <define name="context">
+    <choice><ref name="elements"/><ref name="libs.peaks"/></choice>
+  </define>
+
+  <define name="count">
+    <element name="sample"><ref name="num.attr"/><ref name="raman.raw"/><optional><ref name="context"/></optional></element>
+  </define>
+  <define name="fill">
+    <element name="sample">
+      <ref name="num.attr"/><ref name="raman.raw"/>
+      <element name="phase"><ref name="raman.group"/></element>
+    </element>
+  </define>
+  <define name="lookup">
+    <element name="sample">
+      <optional><ref name="context"/></optional>
+      <element name="phase"><ref name="species"/><optional><ref name="raman.group"/></optional></element>
+    </element>
+  </define>
+  <define name="read">
+    <element name="sample"><ref name="libs.peaks"/><ref name="elements"/></element>
+  </define>
+</grammar>

@@ -1,0 +1,5 @@
+<!-- xml4's raw attribute and num in an xml2 sample. -->
+<sample num="1">
+<raman raw="true" resolution_cm1="1"><band>2 8 2</band></raman>
+<phase><raman><band>2 8 2</band></raman><species>Calcite</species></phase>
+</sample>

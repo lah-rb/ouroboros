@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  xml3 — the name-first sample (PROCEDURE §26c; corpus_xml2.py with its name-first flag). Each phase names itself, then
+  claims the observed bands it explains, then its elements; a <rest> line after a phase lists the bands not yet
+  claimed (empty when none are left); with LIBS the answer opens with the element reading of the lines (<elements>
+  before the first phase).
+  Row kinds: x2:chain, x2:lookup, x2:recall, and x2:name, which is CUT: its text stops right after the species it
+  asks for, mid-chain (validate those with xml3-cut.rng). Trained by p26c (v7/stage2ub/ul) and p26d (stage2vb/vl).
+-->
+<grammar xmlns="http://relaxng.org/ns/structure/1.0" datatypeLibrary="http://www.w3.org/2001/XMLSchema-datatypes">
+  <include href="common.rng"/>
+  <start><ref name="sample"/></start>
+
+  <define name="sample">
+    <element name="sample">
+      <ref name="sample.head"/>
+      <oneOrMore><ref name="phase"/><optional><ref name="rest"/></optional></oneOrMore>
+    </element>
+  </define>
+  <define name="sample.head">
+    <optional><ref name="raman.observed"/></optional>
+    <optional><ref name="libs.peaks"/></optional>
+    <optional><ref name="elements"/></optional>
+  </define>
+  <define name="phase">
+    <element name="phase">
+      <ref name="species"/>
+      <choice>
+        <group><ref name="raman.group"/><optional><ref name="elements"/></optional></group>
+        <ref name="elements"/>
+      </choice>
+    </element>
+  </define>
+  <define name="rest">
+    <element name="rest"><zeroOrMore><ref name="band"/></zeroOrMore></element>
+  </define>
+  <define name="sample.cut">
+    <element name="sample">
+      <ref name="sample.head"/>
+      <zeroOrMore><ref name="phase"/><optional><ref name="rest"/></optional></zeroOrMore>
+      <element name="phase"><ref name="species"/></element>
+    </element>
+  </define>
+</grammar>

@@ -7190,3 +7190,24 @@ Raw 17000 reads 66.63 / 41.01 / 11.59 / 64.3 on the same GPU bench. The val loss
 - **The sample tabs:** 0, because they parse a one-completion chain.
 
 p26f reads the same way. Putting an xml4 model on the page needs the page to speak xml4: the driver's prompts and its stepwise display.
+
+### The training XML as RELAX NG (2026-10-30; operator: "we will treat this as especially experimental then. We will want to build this formally back into the format and training for the next run. Let's start tracking the schema in relax ng so these miscommunications are minimized going forward")
+
+**The schema.** `schema/` holds one grammar per trained format (`xml1.rng` the record, `xml2.rng` the sample, `xml3.rng` / `xml3-cut.rng` name-first, `xml4.rng` stepwise) over a shared `common.rng`. They are written in RELAX NG's XML syntax, which lxml and xmllint validate with no new dependency. `schema/README.md` describes:
+- each format's row kinds and their blanks;
+- the conventions every format shares, digit spacing above all;
+- which corpora and models used each format.
+
+`schema_check.py` rebuilds every FIM row into the document it was cut from and validates it. Cut rows, xml3's `x2:name`, are closed by their open-tag stack first. It also audits a built corpus by row kind. `tests/test_schema.py` checks that:
+- the grammars compile;
+- one real document per row kind validates (`schema/examples/`);
+- nine broken documents fail as they should: xml1 band spelling inside xml4, a missing `raw`, `<top>`/`<next>` in a phase, a formula in xml4, xml2's phase order inside xml3, and others;
+- the live emitters' rows are valid: xml4 with and without the read step, and xml2 and xml3.
+
+**The audit, every row of 28 v7 corpora (6.34 M).** Every sample row of every trained corpus is valid: xml2 403,122, xml3 735,605, xml4 1,392,790. Two data defects remain, both in xml1 records and the copies xml2's corpora kept:
+- **Kazanskyite's record writes `laser_nm="532 nm"`,** which accounts for all 968 invalid rows.
+- **240 granular `g:name>formula` rows wrote a record's `<` raw into the formula attribute,** `(0<=x<=0.4)` or `<sub><i>x</i></sub>`, and are not well-formed. The full records escape the same formulas.
+
+§26e's shelved corpus cuts its group rows, a cut no trained format uses, and is left out.
+
+**For the next run.** The format change that brings formula back starts in `xml4.rng`, or a new version, and its emitter must pass `tests/test_schema.py` before a corpus is built. The demo's prompts and probes are checked against the grammar of the model they ask.

@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Shared datatypes and blocks for the rock_olmo training XML (schema/README.md).
+
+  Numbers in the training text are DIGIT-SPACED wherever the model reads or writes them one digit at a time
+  (OLMo's tokenizer merges digit runs, so "1086" is written "1 0 8 6"): band positions, LIBS peaks, the
+  composition. Attribute values the model never writes a digit at a time (rel, resolution_cm1, temperature_k,
+  num) are plain numbers. The record format (xml1) carries both forms; see xml1.rng.
+-->
+<grammar xmlns="http://relaxng.org/ns/structure/1.0" xmlns:a="http://relaxng.org/ns/compatibility/annotations/1.0"
+         datatypeLibrary="http://www.w3.org/2001/XMLSchema-datatypes">
+
+  <define name="num.spaced">
+    <a:documentation>An integer written one digit a token: "1 0 8 6".</a:documentation>
+    <data type="string"><param name="pattern">[0-9]( [0-9])*</param></data>
+  </define>
+  <define name="dec.spaced">
+    <a:documentation>A decimal written one character a token: "2 1 3 . 8 0".</a:documentation>
+    <data type="string"><param name="pattern">[0-9]( [0-9])* \.( [0-9])+</param></data>
+  </define>
+  <define name="num.plain">
+    <data type="string"><param name="pattern">[0-9]+</param></data>
+  </define>
+  <define name="dec.plain">
+    <data type="string"><param name="pattern">[0-9]+\.[0-9]+</param></data>
+  </define>
+  <define name="rel.value">
+    <a:documentation>A relative intensity, strongest = 100: "100", "27", "0.6".</a:documentation>
+    <data type="string"><param name="pattern">[0-9]+(\.[0-9]+)?</param></data>
+  </define>
+  <define name="symbols">
+    <a:documentation>Element symbols, space-separated, in alphabetical order (the order is the emitters' rule; the
+      pattern checks the spelling only): "C Ca O".</a:documentation>
+    <data type="string"><param name="pattern">[A-Z][a-z]?( [A-Z][a-z]?)*</param></data>
+  </define>
+  <define name="name.text">
+    <a:documentation>A mineral species name: non-empty, no surrounding space ("Quartz", "Lead white").</a:documentation>
+    <data type="string"><param name="pattern">[^\s&lt;&gt;]([^&lt;&gt;]*[^\s&lt;&gt;])?</param></data>
+  </define>
+
+  <define name="resolution.attr">
+    <a:documentation>The instrument grid the band positions are rounded to, cm-1 (1, 5 or 10).</a:documentation>
+    <attribute name="resolution_cm1"><ref name="num.plain"/></attribute>
+  </define>
+  <define name="rel.attr">
+    <attribute name="rel"><ref name="rel.value"/></attribute>
+  </define>
+
+  <define name="band">
+    <a:documentation>One Raman band: its position (cm-1, digit-spaced) and, when the row shows intensities, rel.</a:documentation>
+    <element name="band"><optional><ref name="rel.attr"/></optional><ref name="num.spaced"/></element>
+  </define>
+  <define name="peak">
+    <a:documentation>One observed LIBS line (nm, digit-spaced), unlabelled: the element is for the model to read.</a:documentation>
+    <element name="peak"><optional><ref name="rel.attr"/></optional><ref name="dec.spaced"/></element>
+  </define>
+
+  <define name="raman.observed">
+    <a:documentation>The sample's observed Raman block, position-sorted.</a:documentation>
+    <element name="raman"><optional><ref name="resolution.attr"/></optional><oneOrMore><ref name="band"/></oneOrMore></element>
+  </define>
+  <define name="raman.group">
+    <a:documentation>The bands one phase claims (a subset of the observed block), position-sorted.</a:documentation>
+    <element name="raman"><oneOrMore><ref name="band"/></oneOrMore></element>
+  </define>
+  <define name="libs.peaks">
+    <a:documentation>The sample's observed LIBS block (temperature_k when the row carries the plasma temperature).</a:documentation>
+    <element name="libs">
+      <optional><attribute name="temperature_k"><ref name="num.plain"/></attribute></optional>
+      <oneOrMore><ref name="peak"/></oneOrMore>
+    </element>
+  </define>
+  <define name="elements">
+    <element name="elements"><ref name="symbols"/></element>
+  </define>
+  <define name="species">
+    <element name="species"><ref name="name.text"/></element>
+  </define>
+</grammar>

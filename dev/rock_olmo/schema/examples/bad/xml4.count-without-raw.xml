@@ -1,0 +1,4 @@
+<!-- A count must show the raw block: raw="true" is how the model knows its job is to sort, not to name. -->
+<sample num="2">
+<raman resolution_cm1="1"><band>2 8 2</band><band>1 0 8 6</band></raman>
+</sample>

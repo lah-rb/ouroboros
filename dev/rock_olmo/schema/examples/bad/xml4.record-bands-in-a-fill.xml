@@ -1,0 +1,5 @@
+<!-- The demo's record habit inside xml4: positions written whole ("1086"), not one digit a token. -->
+<sample num="1">
+<raman raw="true" resolution_cm1="1"><band>282</band><band>1086</band></raman>
+<phase><raman><band>282</band><band>1086</band></raman></phase>
+</sample>

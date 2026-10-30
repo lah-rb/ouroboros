@@ -1,0 +1,6 @@
+<!-- v7/stage2tb x2:chain (x2:Abellaite:mix:0:x2:chain:, psm). The blank (the row's completion): <phase><raman><band>1 5 9</band><band>2 0 7</band><band>3 4 9</band><band>5 2 2</band><band>5 5 3</band><band>6 6 9</band></raman><species>Ericaite</species></phase>\n<phase><raman><band>2 0 7</band><band>1 0 5 9</band></raman><species>Abellaite</species></phase> -->
+<sample>
+<raman resolution_cm1="1"><band>1 5 9</band><band>2 0 7</band><band>3 4 9</band><band>5 2 2</band><band>5 5 3</band><band>6 6 9</band><band>1 0 5 9</band></raman>
+<phase><raman><band>1 5 9</band><band>2 0 7</band><band>3 4 9</band><band>5 2 2</band><band>5 5 3</band><band>6 6 9</band></raman><species>Ericaite</species></phase>
+<phase><raman><band>2 0 7</band><band>1 0 5 9</band></raman><species>Abellaite</species></phase>
+</sample>

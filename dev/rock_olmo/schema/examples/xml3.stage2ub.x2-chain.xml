@@ -1,0 +1,10 @@
+<!-- v7/stage2ub x2:chain (x2:Abellaite:mix:0:x2:chain:, spm). The blank (the row's completion): <phase><species>Evansite</species><raman><band>4 6 0</band><band>6 0 0</band><band>6 1 0</band><band>6 1 5</band><band>6 3 5</band><band>9 8 0</band><band>9 9 5</band><band>1 0 1 0</band><band>1 0 2 0</band></raman></phase>\n<rest><band>1 0 4 5</band><band>1 0 6 0</band></rest>\n<phase><species>Abellaite</species><raman><band>1 0 6 0</band></raman></phase>\n<rest><band>1 0 4 5</band></rest>\n<phas… -->
+<sample>
+<raman resolution_cm1="5"><band>4 6 0</band><band>6 0 0</band><band>6 1 0</band><band>6 1 5</band><band>6 3 5</band><band>9 8 0</band><band>9 9 5</band><band>1 0 1 0</band><band>1 0 2 0</band><band>1 0 4 5</band><band>1 0 6 0</band></raman>
+<phase><species>Evansite</species><raman><band>4 6 0</band><band>6 0 0</band><band>6 1 0</band><band>6 1 5</band><band>6 3 5</band><band>9 8 0</band><band>9 9 5</band><band>1 0 1 0</band><band>1 0 2 0</band></raman></phase>
+<rest><band>1 0 4 5</band><band>1 0 6 0</band></rest>
+<phase><species>Abellaite</species><raman><band>1 0 6 0</band></raman></phase>
+<rest><band>1 0 4 5</band></rest>
+<phase><species>Nahcolite</species><raman><band>1 0 4 5</band></raman></phase>
+<rest></rest>
+</sample>

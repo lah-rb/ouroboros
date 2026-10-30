@@ -1,0 +1,4 @@
+<!-- v7/stage2yb x4:count (x4:Abellaite:mix:0:x4:count:, spm). The blank (the row's completion): 2 -->
+<sample num="2">
+<raman raw="true" resolution_cm1="5"><band rel="61">1 4 0</band><band rel="83">2 0 5</band><band rel="59">2 1 0</band><band rel="29">3 2 5</band><band rel="15">3 6 0</band><band rel="36">7 2 5</band><band rel="100">8 2 0</band></raman>
+</sample>

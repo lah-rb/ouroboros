@@ -1,0 +1,11 @@
+<!-- v7/stage2fb formula (xml:Abellaite:full:formula:p0:psm, psm). The blank (the row's completion): NaPb2(CO3)2(OH) -->
+<mineral species="Abellaite" formula="NaPb2(CO3)2(OH)" system="hexagonal">
+<raman laser_nm="532"><top>1058</top><next>119</next><next>202</next><next>210</next></raman>
+<libs temperature_k="10000">
+<element symbol="C" stage="I"><line rel="100">193.09</line><line rel="6">247.86</line><line rel="0.6">940.57</line><line rel="0.6">909.48</line></element>
+<element symbol="H" stage="I"><line rel="100">656.28</line><line rel="49">656.29</line><line rel="27">656.27</line><line rel="21">486.13</line></element>
+<element symbol="Na" stage="I"><line rel="100">589.00</line><line rel="50">589.59</line><line rel="16">819.48</line><line rel="9">818.33</line></element>
+<element symbol="O" stage="I"><line rel="100">777.19</line><line rel="71">777.42</line><line rel="43">844.64</line><line rel="43">777.54</line></element>
+<element symbol="Pb" stage="I"><line rel="100">280.20</line><line rel="98">261.42</line><line rel="81">405.78</line><line rel="63">283.31</line></element>
+</libs>
+</mineral>

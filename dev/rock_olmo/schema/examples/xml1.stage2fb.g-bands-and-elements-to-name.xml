@@ -1,0 +1,4 @@
+<!-- v7/stage2fb g:bands+elements>name (xmlr:Bianchite:g:bands+elements>name:v0, psm). The blank (the row's completion): Bianchite -->
+<mineral species="Bianchite" elements="H O S Zn">
+<raman resolution_cm1="1"><top>1 0 2 4</top><next>6 2 2</next><next>1 0 7 9</next><next>4 2 4</next></raman>
+</mineral>

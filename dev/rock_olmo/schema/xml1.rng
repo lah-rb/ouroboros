@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  xml1 — the single-mineral record (PROCEDURE §22–§23; corpus_xml.py and its arms). One <mineral> per species:
+  name, formula, crystal system, Raman bands, LIBS; written whole ("full"), or stripped to the cue fields and one
+  blank ("g:" granular rows). Every rendering change of §22–§23 lives inside this one grammar:
+    - Raman: <top>/<next> (strongest first), plain digits (the §22 full record) or digit-spaced (granular rows);
+      the instrument as laser_nm (full) or resolution_cm1 (granular).
+    - LIBS: per-element <element>/<line rel> (full), the legacy four <line> form, or §23f's unlabelled <peak> lines.
+    - §22k's <reference> block (the sorted reference bands), §23g's composition attribute, the elements attribute.
+  Trained by: p19–p23f stage 2 (v7/stage2 … stage2nm), and kept at 15 % inside xml2's corpora (stage2sb/sl, tb/tl).
+-->
+<grammar xmlns="http://relaxng.org/ns/structure/1.0" xmlns:a="http://relaxng.org/ns/compatibility/annotations/1.0"
+         datatypeLibrary="http://www.w3.org/2001/XMLSchema-datatypes">
+  <include href="common.rng"/>
+  <start><ref name="mineral"/></start>
+
+  <define name="mineral">
+    <element name="mineral">
+      <optional><attribute name="species"><ref name="name.text"/></attribute></optional>
+      <optional><attribute name="formula"><ref name="formula.text"/></attribute></optional>
+      <optional><attribute name="system"><ref name="system.value"/></attribute></optional>
+      <optional><attribute name="elements"><ref name="symbols"/></attribute></optional>
+      <optional><attribute name="composition"><ref name="composition.value"/></attribute></optional>
+      <choice>
+        <interleave>
+          <optional><ref name="raman.record"/></optional>
+          <optional><ref name="libs.record"/></optional>
+        </interleave>
+        <group><ref name="raman.record"/><ref name="reference"/></group>
+      </choice>
+    </element>
+  </define>
+
+  <define name="formula.text">
+    <a:documentation>The formula as the records spell it ("NaPb2(CO3)2(OH)", "ZnSO4·6H2O"), escaped as XML
+      requires: a record's "(0&lt;=x&lt;=0.4)" is written with &amp;lt;. The 2026-10-30 audit found rows in
+      stage2sl / stage2tl that wrote the "&lt;" raw and are not well-formed (README "Audit").</a:documentation>
+    <data type="string"><param name="minLength">1</param></data>
+  </define>
+  <define name="system.value">
+    <choice>
+      <value>amorphous</value><value>hexagonal</value><value>isometric</value><value>monoclinic</value>
+      <value>orthorhombic</value><value>tetragonal</value><value>triclinic</value><value>trigonal</value>
+    </choice>
+  </define>
+  <define name="composition.value">
+    <a:documentation>§23g: element and atom-percent pairs, digit-spaced: "O 6 6 . 7 Si 3 3 . 3".</a:documentation>
+    <data type="string"><param name="pattern">[A-Z][a-z]? [0-9]( [0-9])* \.( [0-9])+( [A-Z][a-z]? [0-9]( [0-9])* \.( [0-9])+)*</param></data>
+  </define>
+  <define name="position">
+    <choice><ref name="num.plain"/><ref name="num.spaced"/></choice>
+  </define>
+
+  <define name="raman.record">
+    <element name="raman">
+      <choice>
+        <attribute name="laser_nm"><choice><ref name="rel.value"/><value>unknown</value></choice></attribute>
+        <ref name="resolution.attr"/>
+      </choice>
+      <element name="top"><ref name="position"/></element>
+      <zeroOrMore><element name="next"><ref name="position"/></element></zeroOrMore>
+    </element>
+  </define>
+  <define name="reference">
+    <a:documentation>§22k: the reference spectrum's bands, strongest first, digit-spaced.</a:documentation>
+    <element name="reference">
+      <element name="top"><ref name="num.spaced"/></element>
+      <zeroOrMore><element name="next"><ref name="num.spaced"/></element></zeroOrMore>
+    </element>
+  </define>
+
+  <define name="libs.record">
+    <element name="libs">
+      <optional><attribute name="temperature_k"><ref name="num.plain"/></attribute></optional>
+      <optional><attribute name="electron_density_cm3">
+        <data type="string"><param name="pattern">[0-9]+(\.[0-9]+)?e[0-9]+</param></data>
+      </attribute></optional>
+      <choice>
+        <oneOrMore><ref name="libs.element"/></oneOrMore>
+        <oneOrMore><element name="line"><choice><ref name="dec.plain"/><ref name="dec.spaced"/></choice></element></oneOrMore>
+        <oneOrMore><ref name="peak"/></oneOrMore>
+      </choice>
+    </element>
+  </define>
+  <define name="libs.element">
+    <a:documentation>The full record's LIBS: each element's strongest lines (NIST), labelled.</a:documentation>
+    <element name="element">
+      <attribute name="symbol"><data type="string"><param name="pattern">[A-Z][a-z]?</param></data></attribute>
+      <attribute name="stage"><value>I</value></attribute>
+      <optional><attribute name="basis"><value>nist_listed</value></attribute></optional>
+      <oneOrMore>
+        <element name="line">
+          <ref name="rel.attr"/>
+          <optional><attribute name="ritz"><value>1</value></attribute></optional>
+          <ref name="dec.plain"/>
+        </element>
+      </oneOrMore>
+    </element>
+  </define>
+</grammar>

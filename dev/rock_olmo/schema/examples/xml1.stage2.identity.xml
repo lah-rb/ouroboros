@@ -1,0 +1,5 @@
+<!-- v7/stage2 identity (xml:Abellaite:full:identity:p0:psm, psm). The blank (the row's completion): species="Abellaite" formula="NaPb2(CO3)2(OH)" -->
+<mineral species="Abellaite" formula="NaPb2(CO3)2(OH)" system="hexagonal">
+<raman laser_nm="532"><top>1058</top><next>119</next><next>202</next><next>210</next></raman>
+<libs><line>193.09</line><line>656.29</line><line>589.00</line><line>777.19</line></libs>
+</mineral>

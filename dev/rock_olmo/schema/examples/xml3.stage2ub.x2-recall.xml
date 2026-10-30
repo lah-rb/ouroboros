@@ -1,0 +1,4 @@
+<!-- v7/stage2ub x2:recall (x2:Abellaite:lookup:e0:x2:recall:0, spm). The blank (the row's completion): <raman><band rel="27">1 1 9</band><band rel="9">1 2 8</band><band rel="8">1 3 8</band><band rel="12">2 0 2</band><band rel="9">2 1 0</band><band rel="100">1 0 5 8</band></raman><elements>C H Na O Pb</elements> -->
+<sample>
+<phase><species>Abellaite</species><raman><band rel="27">1 1 9</band><band rel="9">1 2 8</band><band rel="8">1 3 8</band><band rel="12">2 0 2</band><band rel="9">2 1 0</band><band rel="100">1 0 5 8</band></raman><elements>C H Na O Pb</elements></phase>
+</sample>

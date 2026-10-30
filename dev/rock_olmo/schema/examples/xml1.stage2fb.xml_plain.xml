@@ -1,0 +1,12 @@
+<!-- v7/stage2fb xml_plain, the first document(s) of a reference bundle ([source: reference/xml]) -->
+<mineral system="orthorhombic" species="Lavinskyite" formula="K(LiCu)Cu6(Si4O11)2(OH)4">
+<libs temperature_k="10000">
+<element symbol="Cu" stage="I"><line rel="100">324.75</line><line rel="51">327.40</line><line rel="11">217.89</line><line rel="6">216.51</line></element>
+<element symbol="H" stage="I"><line rel="100">656.28</line><line rel="49">656.29</line><line rel="27">656.27</line><line rel="21">486.13</line></element>
+<element symbol="K" stage="I"><line rel="100">766.49</line><line rel="50">769.90</line><line rel="1">404.41</line><line rel="0.9">693.88</line></element>
+<element symbol="Li" stage="I"><line rel="100">670.78</line><line rel="50">670.79</line><line rel="29" ritz="1">610.36</line><line rel="16">610.35</line></element>
+<element symbol="O" stage="I"><line rel="100">777.19</line><line rel="71">777.42</line><line rel="43">844.64</line><line rel="43">777.54</line></element>
+<element symbol="Si" stage="I"><line rel="100">251.61</line><line rel="58">288.16</line><line rel="43">212.41</line><line rel="33">252.85</line></element>
+</libs>
+<raman laser_nm="532"><top>209</top><next>682</next><next>234</next><next>443</next></raman>
+</mineral>

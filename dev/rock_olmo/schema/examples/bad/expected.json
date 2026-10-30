@@ -1,0 +1,11 @@
+{
+  "xml4.record-bands-in-a-fill.xml": ["xml4", "invalid"],
+  "xml4.count-without-raw.xml": ["xml4", "invalid"],
+  "xml4.top-next-recall.xml": ["xml4", "invalid"],
+  "xml4.formula-in-a-phase.xml": ["xml4", "invalid"],
+  "xml4.elements-not-symbols.xml": ["xml4", "invalid"],
+  "xml3.phase-without-its-name-first.xml": ["xml3", "invalid"],
+  "xml2.raw-block-in-a-sample.xml": ["xml2", "invalid"],
+  "xml1.unknown-system.xml": ["xml1", "invalid"],
+  "xml1.formula-with-raw-markup.xml": ["xml1", "not-well-formed"]
+}

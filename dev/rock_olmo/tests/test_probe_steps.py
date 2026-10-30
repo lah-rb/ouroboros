@@ -54,6 +54,19 @@ def test_the_driver_counts_fills_subtracts_and_looks_up():
     assert r["names"] == ["N205", "N282"]
 
 
+def test_the_trace_records_every_call_with_what_each_fill_was_shown():
+    gen = scripted("2", ["<raman><band>2 0 5</band><band>4 6 5</band></raman>", "<raman><band>2 8 2</band><band>1 0 8 6</band></raman>"])
+    trace = []
+    (r,) = st.drive(gen, [{"sample": sample()}], trace=trace)
+    assert [t["step"] for t in trace] == ["count", "fill", "fill", "lookup", "lookup"] and all(t["i"] == 0 for t in trace)
+    assert trace[0]["parsed"] == 2 and trace[0]["prompt"].startswith("<|fim_prefix|><sample num=\"")
+    f0, f1 = trace[1], trace[2]
+    assert (f0["k"], f0["left"], f0["remaining"], f0["parsed"]) == (0, 2, [205, 282, 300, 465, 1086], [205, 465])
+    assert (f1["k"], f1["left"], f1["remaining"], f1["parsed"]) == (1, 1, [282, 300, 1086], [282, 1086])
+    assert [t["parsed"] for t in trace[3:]] == r["names"] == ["N205", "N282"]
+    assert st.drive(gen, [{"sample": sample()}]) is not None  # no trace: unchanged
+
+
 def test_an_empty_fill_stops_the_driver_and_a_short_count_leaves_a_phase_in_the_remainder():
     (r,) = st.drive(scripted("2", ["<raman><band>2 0 5</band><band>4 6 5</band></raman>", "<raman></raman>"]), [{"sample": sample()}])
     assert r["groups"] == [[205, 465]] and r["remainder"] == [282, 300, 1086]

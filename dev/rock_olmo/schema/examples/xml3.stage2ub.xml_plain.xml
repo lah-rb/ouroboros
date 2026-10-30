@@ -1,0 +1,8 @@
+<!-- v7/stage2ub xml_plain, the first document(s) of a reference bundle ([source: reference/xml3]) -->
+<sample>
+<raman resolution_cm1="1"><band>1 3 6</band><band>1 5 0</band><band>1 6 0</band><band>1 7 4</band><band>1 8 4</band><band>3 2 1</band><band>3 4 5</band></raman>
+<libs temperature_k="9500"><peak rel="100">1 9 3 . 6 7</peak><peak rel="52">1 9 7 . 2 9</peak><peak rel="100">2 1 3 . 9 2</peak><peak rel="6">2 1 6 . 4 8</peak><peak rel="10">2 1 7 . 9 2</peak><peak rel="69">2 2 8 . 9 1</peak><peak rel="46">2 3 5 . 0 2</peak><peak rel="100">2 4 8 . 4 2</peak><peak rel="68">2 4 8 . 8 9</peak><peak rel="42">2 4 9 . 1 1</peak><peak rel="36">2 5 9 . 3 4</peak><peak rel="100">2 6 5 . 0 6</peak><peak rel="39">2 7 5 . 5 1</peak><peak rel="64">3 0 3 . 8 4</peak><peak rel="100">3 2 4 . 7 8</peak><peak rel="51">3 2 7 . 3 1</peak><peak rel="0.7">3 2 8 . 3 1</peak><peak rel="2">3 3 0 . 1 9</peak><peak rel="3">3 3 4 . 4 6</peak><peak rel="40">3 5 8 . 0 9</peak><peak rel="100">9 2 1 . 3 8</peak><peak rel="66">9 2 2 . 8 8</peak><peak rel="33">9 2 3 . 7 7</peak><peak rel="11">9 4 1 . 2 9</peak></libs>
+<elements>As Cu Fe Ge S Zn</elements>
+<phase><species>Renierite</species><raman><band>1 3 6</band><band>1 5 0</band><band>1 6 0</band><band>1 7 4</band><band>1 8 4</band><band>3 2 1</band><band>3 4 5</band></raman><elements>As Cu Fe Ge S Zn</elements></phase>
+<rest/>
+</sample>

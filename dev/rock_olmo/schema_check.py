@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""The training XML against its RELAX NG grammars (schema/; operator, 2026-10-30: "start tracking the schema in
+relax ng so these miscommunications are minimized going forward").
+
+A FIM row is a document with one blank: prefix + middle + suffix (fim_transform.fim_unwrap) is the whole document
+the row was cut from, and that document must be valid in its format. Most rows rebuild to a closed document; the
+CUT kinds (CUT_KINDS) stop mid-document by design, right after the asked element, and are closed by their stack
+of open tags before they are checked against the format's cut grammar. Corpora carry their format in
+its docs_manifest.json ("schema"; the record corpora predate the key and are xml1); within a corpus, the x4: rows are
+xml4, the x2: rows the corpus's format (xml2, or xml3 under corpus_xml2's name-first flag), every other kind an
+xml1 record row (the record rows xml2's corpora kept). The xml_plain bundles are checked document by document.
+
+  ./.venv/bin/python schema_check.py --corpus ~/corpora/rock-olmo-training/v7/stage2yb [more ...] [--per-kind 2000]
+  ./.venv/bin/python schema_check.py --doc some.xml --version xml4        # one file, one or more top-level elements
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import functools
+import json
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+from lxml import etree  # noqa: E402
+
+from fim_transform import fim_unwrap  # noqa: E402
+
+SCHEMA_DIR = os.path.join(HERE, "schema")
+VERSIONS = ("xml1", "xml2", "xml3", "xml4")
+#: kinds whose document stops right after the blank's element (closed by their open-tag stack, then checked
+#: against the version's -cut grammar)
+CUT_KINDS = {"xml3": frozenset({"x2:name"})}
+_TAG = re.compile(r"<(/?)([A-Za-z_][\w.-]*)(?:\s[^<>]*?)?(/?)>")
+
+
+@functools.lru_cache(maxsize=None)
+def grammar(version: str, cut: bool = False) -> etree.RelaxNG:
+    name = f"{version}-cut" if cut else version
+    return etree.RelaxNG(etree.parse(os.path.join(SCHEMA_DIR, f"{name}.rng")))
+
+
+def rebuild(row: dict) -> str:
+    """The whole document a FIM row was cut from."""
+    prefix, middle, suffix, _ = fim_unwrap(row["prompt"] + row["completion"])
+    return prefix + middle + suffix
+
+
+def close_open(text: str) -> str:
+    """`text` with the closing tags of whatever it leaves open, innermost first (a cut row's document)."""
+    stack: list[str] = []
+    for m in _TAG.finditer(text):
+        closing, tag, empty = m.group(1), m.group(2), m.group(3)
+        if empty:
+            continue
+        if closing:
+            if stack and stack[-1] == tag:
+                stack.pop()
+        else:
+            stack.append(tag)
+    return text + "".join(f"</{t}>" for t in reversed(stack))
+
+
+def top_level(text: str) -> list[etree._Element]:
+    """The top-level elements of `text` (a row's document, or a bundle of several); raises XMLSyntaxError."""
+    return [e for e in etree.fromstring(("<_doc>" + text + "</_doc>").encode()) if isinstance(e.tag, str)]  # no comments
+
+
+def check(text: str, version: str, cut: bool = False) -> tuple[str, str]:
+    """('valid' | 'invalid' | 'not-well-formed', the first error) for every top-level element of `text`."""
+    if cut:
+        text = close_open(text)
+    try:
+        roots = top_level(text)
+    except etree.XMLSyntaxError as e:
+        return "not-well-formed", str(e)
+    if not roots:
+        return "invalid", "no element"
+    g = grammar(version, cut)
+    for root in roots:
+        if not g.validate(etree.ElementTree(root)):
+            err = g.error_log.last_error
+            return "invalid", f"{err.message} (element <{root.tag}>)" if err else "invalid"
+    return "valid", ""
+
+
+def check_bundle(text: str, version: str) -> tuple[str, str]:
+    """A reference bundle: each top-level document by its own root -- a <mineral> is an xml1 record (xml2's corpora
+    bundle their kept records beside their samples under one header), a <sample> the bundle's format."""
+    try:
+        roots = top_level(text)
+    except etree.XMLSyntaxError as e:
+        return "not-well-formed", str(e)
+    for root in roots:
+        status, err = check(etree.tostring(root, encoding="unicode", with_tail=False), "xml1" if root.tag == "mineral" else version)
+        if status != "valid":
+            return status, err
+    return ("valid", "") if roots else ("invalid", "no element")
+
+
+def corpus_version(corpus: str) -> str:
+    """The format a stage-2 corpus was built in (its docs_manifest's "schema"; the record corpora are xml1)."""
+    p = os.path.join(corpus, "docs_manifest.json")
+    v = json.load(open(p)).get("schema") if os.path.exists(p) else None
+    return v if v in VERSIONS else "xml1"
+
+
+def row_version(kind: str, corpus_fmt: str) -> str:
+    if kind.startswith("x4:"):
+        return "xml4"
+    if kind.startswith("x2:"):
+        return corpus_fmt
+    return "xml1"
+
+
+def audit(corpus: str, per_kind: int = 0, examples: int = 2) -> dict:
+    """Every row (or the first `per_kind` of each kind) and every xml_plain bundle of a built corpus, checked."""
+    fmt = corpus_version(corpus)
+    by: dict = collections.defaultdict(lambda: {"version": "", "n": 0, "valid": 0, "invalid": 0, "not-well-formed": 0, "errors": []})
+    seen: collections.Counter = collections.Counter()
+    fim = os.path.join(corpus, "docs", "xml_fim.jsonl")
+    if os.path.exists(fim):
+        for line in open(fim, encoding="utf-8"):
+            r = json.loads(line)
+            kind = r.get("kind", "?")
+            if per_kind and seen[kind] >= per_kind:
+                continue
+            seen[kind] += 1
+            v = row_version(kind, fmt)
+            status, err = check(rebuild(r), v, cut=kind in CUT_KINDS.get(v, ()))
+            b = by[kind]
+            b["version"], b["n"] = v, b["n"] + 1
+            b[status] += 1
+            if status != "valid" and len(b["errors"]) < examples:
+                b["errors"].append({"id": r.get("ex_id"), "status": status, "error": err[:240], "middle": r["completion"][:160]})
+    plain = os.path.join(corpus, "docs", "xml_plain.jsonl")
+    if os.path.exists(plain):
+        for i, line in enumerate(open(plain, encoding="utf-8")):
+            if per_kind and i >= per_kind:
+                break
+            text = json.loads(line)["text"]
+            head, _, body = text.partition("\n")
+            v = {"[source: reference/xml4]": "xml4", "[source: reference/xml3]": "xml3"}.get(head.strip(), fmt)
+            status, err = check_bundle(body, v)
+            b = by["xml_plain"]
+            b["version"], b["n"] = v, b["n"] + 1
+            b[status] += 1
+            if status != "valid" and len(b["errors"]) < examples:
+                b["errors"].append({"id": json.loads(line).get("doc_id"), "status": status, "error": err[:240]})
+    return {"corpus": corpus, "format": fmt, "kinds": dict(by)}
+
+
+def report(results: list[dict]) -> str:
+    L = ["| corpus | format | kind | checked as | rows | valid | invalid | not well-formed |", "|---|---|---|---|---|---|---|---|"]
+    for res in results:
+        for kind, b in sorted(res["kinds"].items()):
+            cut = " (cut)" if kind in CUT_KINDS.get(b["version"], ()) else ""
+            L.append(f"| {os.path.basename(res['corpus'])} | {res['format']} | {kind} | {b['version']}{cut} | {b['n']:,} | {b['valid']:,} | "
+                     f"{b['invalid']:,} | {b['not-well-formed']:,} |")
+    bad = [(os.path.basename(res["corpus"]), k, e) for res in results for k, b in res["kinds"].items() for e in b["errors"]]
+    if bad:
+        L += ["", "First failures:"] + [f"- {c} {k} `{e['id']}` ({e['status']}): {e['error']}" for c, k, e in bad]
+    return "\n".join(L)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--corpus", nargs="*", default=[], help="built stage-2 corpus dirs (…/v7/stage2yb)")
+    ap.add_argument("--per-kind", type=int, default=0, help="check the first N rows of each kind (0: every row)")
+    ap.add_argument("--doc", help="one XML file to check")
+    ap.add_argument("--version", choices=VERSIONS, help="the format of --doc")
+    ap.add_argument("--cut", action="store_true", help="--doc is a cut row's document")
+    ap.add_argument("--json", help="write the audit here")
+    a = ap.parse_args()
+    if a.doc:
+        status, err = check(open(a.doc, encoding="utf-8").read(), a.version or "xml4", a.cut)
+        print(status, err)
+        return 0 if status == "valid" else 1
+    results = [audit(os.path.expanduser(c), a.per_kind) for c in a.corpus]
+    print(report(results))
+    if a.json:
+        json.dump(results, open(a.json, "w"), indent=1)
+    return 0 if all(b["valid"] == b["n"] for res in results for b in res["kinds"].values()) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
