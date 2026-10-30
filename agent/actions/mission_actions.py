@@ -3789,6 +3789,30 @@ async def _sweep_after_diagnose(
         )
 
 
+def _functional_retest_dispatch(
+    goal: Any,
+    *,
+    after: str,
+    goal_mode: str,
+    run_command: str,
+    interactive_prompt: str,
+) -> dict:
+    """The interact dispatch a DIRECT retest sends — no diagnosis between
+    the failed round and the next session."""
+    return {
+        "goal_id": goal.id,
+        "goal_description": goal.description,
+        "goal_type": "functional",
+        "goal_files": goal.associated_files or [],
+        "flow": "interact",
+        "target_file_path": "",
+        "flow_directive": _functional_retest_directive(goal, after=after),
+        "interaction_mode": goal_mode,
+        "run_command": run_command if goal_mode == "deterministic" else "",
+        "interactive_prompt": interactive_prompt,
+    }
+
+
 async def _sweep_interact_failure(
     goal: Any,
     mission: Any,
@@ -3801,6 +3825,39 @@ async def _sweep_interact_failure(
     """Fallback: interact failed — dispatch diagnose_issue with the
     accumulated attempt history. EXCEPT the acceptance veto: behaviour
     passed and only the deterministic replay check failed — retest."""
+    # Lost verdict (FIX_LIST tier_20260924 §6.1): the evaluation turn
+    # produced no answer — an over-window prompt, a busy pool, a degenerate
+    # generation — so the session's behaviour was never judged. Not evidence
+    # of a defect: 24 such rounds in one run became 24 blind diagnoses.
+    # Retest; the report names the cause. The streak is left alone, as 11.1
+    # leaves an escalation that never started alone — infrastructure never
+    # feeds an escalation.
+    if getattr(last_report, "verdict_lost", False):
+        goal.retest_count = int(getattr(goal, "retest_count", 0) or 0) + 1
+        lost = getattr(last_report, "summary", "") or "the evaluator returned no answer"
+        dispatch_config = _functional_retest_dispatch(
+            goal,
+            after=f"a lost verdict ({lost})",
+            goal_mode=goal_mode,
+            run_command=run_command,
+            interactive_prompt=interactive_prompt,
+        )
+        logger.info(
+            "Functional sweep: lost verdict for '%s' — retesting directly "
+            "(no diagnosis; the behaviour was never judged)",
+            goal.description[:50],
+        )
+        if effects:
+            await effects.save_mission(mission)
+        return StepOutput(
+            result={"sweep_complete": False, "needs_test": True},
+            observations=(
+                f"Functional sweep: lost verdict on "
+                f"'{goal.description[:50]}' — direct retest, no diagnosis"
+            ),
+            context_updates={"dispatch_config": dispatch_config},
+        )
+
     # Acceptance veto (operator, 2026-08-07): the checks were conceived as a
     # replay guard ("does the same session still work as when it passed"),
     # not a testing standard. A veto with passing behaviour is never
@@ -3811,24 +3868,16 @@ async def _sweep_interact_failure(
     if getattr(last_report, "acceptance_vetoed", False):
         goal.retest_count = int(getattr(goal, "retest_count", 0) or 0) + 1
         goal.retest_streak = int(getattr(goal, "retest_streak", 0) or 0) + 1
-        dispatch_config = {
-            "goal_id": goal.id,
-            "goal_description": goal.description,
-            "goal_type": "functional",
-            "goal_files": goal.associated_files or [],
-            "flow": "interact",
-            "target_file_path": "",
-            "flow_directive": _functional_retest_directive(
-                goal,
-                after=(
-                    "deterministic-check veto (the session's behaviour "
-                    "PASSED; only the replay check failed)"
-                ),
+        dispatch_config = _functional_retest_dispatch(
+            goal,
+            after=(
+                "deterministic-check veto (the session's behaviour "
+                "PASSED; only the replay check failed)"
             ),
-            "interaction_mode": goal_mode,
-            "run_command": run_command if goal_mode == "deterministic" else "",
-            "interactive_prompt": interactive_prompt,
-        }
+            goal_mode=goal_mode,
+            run_command=run_command,
+            interactive_prompt=interactive_prompt,
+        )
         logger.info(
             "Functional sweep: acceptance-vetoed round for '%s' — retesting "
             "directly (no diagnosis; behaviour passed)",

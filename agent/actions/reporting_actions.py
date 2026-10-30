@@ -208,9 +208,49 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     # Files affected as list of strings
     files_list = _coerce_files_list(files_changed)
 
-    # Use inference to produce a summary
+    # The verdict IS the report (FIX_LIST tier_20260924 §2.1 / §6.1). An
+    # interact round's evaluator already wrote the headline and summary the
+    # goal needs; a second inference over the transcript used to re-tell
+    # them — and told them wrong: 28 of one run's 75 failed verdicts came
+    # back "successfully launched … no visible errors", and that text, not
+    # the verdict, became the next diagnosis's "What happened". The
+    # deterministic evaluator publishes the same two keys, so its mechanical
+    # summary rides verbatim too. Other flows have no evaluator and keep the
+    # inference below.
+    acceptance_vetoed = bool(ctx.get("acceptance_vetoed", False))
+    verdict_headline = str(ctx.get("headline", "") or "").strip()
+    verdict_summary = str(ctx.get("summary", "") or "").strip()
+    has_verdict = flow_name == "interact" and bool(verdict_headline and verdict_summary)
+    # A LOST verdict: the evaluation turn produced no answer (an over-window
+    # prompt, a busy pool, a degenerate generation), so parse_evaluation
+    # never ran and neither key exists. The session's behaviour was never
+    # judged — the report says so, names the cause from the turn's own
+    # error, and the sweep retests instead of diagnosing.
+    verdict_lost = (
+        flow_name == "interact"
+        and status == "failed"
+        and not verdict_headline
+        and not verdict_summary
+    )
+
     summary = f"{flow_name} completed with status: {status}"
-    if effects and evidence_parts:
+    if has_verdict:
+        summary = verdict_summary
+        if acceptance_vetoed and checks_failed:
+            # The evaluator never saw the replay checks; name what vetoed.
+            summary += "\n\nDeterministic replay check vetoed the pass: " + ", ".join(
+                checks_failed
+            )
+    elif verdict_lost:
+        reason = (
+            str(ctx.get("inference_error", "") or "").strip()
+            or "no parseable answer after the retries"
+        )
+        summary = (
+            f"The evaluator returned no verdict: {reason}. "
+            "The session's behaviour was not judged."
+        )
+    elif effects and evidence_parts:
         prompt = (
             f"Summarize what happened in this {flow_name} execution in 2-3 sentences.\n"
             f"Status: {status}\n\n"
@@ -294,10 +334,9 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     # it alongside goal_met/summary from the evaluation JSON. Other flows
     # won't have it; default to empty string and propagate whatever's there.
     headline = ctx.get("headline", "") or ""
-    # Acceptance veto (operator, 2026-08-07): behaviour passed, replay check
-    # failed. Published by reconcile_acceptance; the sweep reads it off the
-    # report to retest instead of diagnosing.
-    acceptance_vetoed = bool(ctx.get("acceptance_vetoed", False))
+    # acceptance_vetoed (operator, 2026-08-07): behaviour passed, replay check
+    # failed. Published by reconcile_acceptance and read above; the sweep
+    # reads it off the report to retest instead of diagnosing.
     # Size-gate refusal (FIX_LIST tier_20260924 §11.4): rewrite's too_large
     # terminal publishes it; nothing was written. Rides the report so the
     # sweep can tell a refused dispatch from a failed edit.
@@ -324,6 +363,7 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
         test_guidance=test_guidance,
         acceptance_vetoed=acceptance_vetoed,
         edit_refused=edit_refused,
+        verdict_lost=verdict_lost,
     )
 
     return _wrap_report(report, flow_name, status)

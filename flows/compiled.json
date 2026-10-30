@@ -7353,7 +7353,8 @@
           ]
         },
         "publishes": [
-          "headline"
+          "headline",
+          "summary"
         ],
         "effects": [],
         "terminal": false
@@ -8181,7 +8182,8 @@
           ]
         },
         "publishes": [
-          "headline"
+          "headline",
+          "summary"
         ],
         "effects": [],
         "terminal": false
@@ -8436,7 +8438,8 @@
             "terminal_output",
             "session_summary",
             "inference_response",
-            "headline"
+            "headline",
+            "summary"
           ]
         },
         "params": {
@@ -8469,7 +8472,9 @@
             "session_summary",
             "inference_response",
             "headline",
-            "acceptance_vetoed"
+            "summary",
+            "acceptance_vetoed",
+            "inference_error"
           ]
         },
         "params": {

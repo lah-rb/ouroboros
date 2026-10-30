@@ -282,6 +282,12 @@ class DirectiveReport(BaseModel):
     # "What happened". A bail (a patch that did not apply) is NOT this — a
     # bail did target a diagnosed symbol, and it keeps counting.
     edit_refused: bool = False
+    # Verdict lost (FIX_LIST tier_20260924 §6.1). True when this failed
+    # interact report has NO verdict: the evaluation turn produced no answer
+    # (an over-window prompt, a busy pool, a degenerate generation) and the
+    # session's behaviour was never judged. Not evidence of a defect — the
+    # sweep retests instead of diagnosing, and the summary names the cause.
+    verdict_lost: bool = False
     # Retest verdict (2026-08-06, the Stone Guard case). When diagnosis
     # concludes the CODE is correct and the SESSION never exercised the
     # behavior (recommended_flow == "retest"), this carries the concrete

@@ -131,7 +131,9 @@ interact: #FlowDefinition & {
 					{condition: "true", transition: "flush_transient_failure"},
 				]
 			}
-			publishes: ["headline"]
+			// summary rides to the report compiler verbatim (FIX_LIST
+			// tier_20260924 §2.1): the verdict IS the report.
+			publishes: ["headline", "summary"]
 		}
 
 		// ══════════════════════════════════════════════════════════
@@ -653,7 +655,9 @@ interact: #FlowDefinition & {
 					{condition: "true", transition: "end_eval_session_failure"},
 				]
 			}
-			publishes: ["headline"]
+			// summary rides to the report compiler verbatim (FIX_LIST
+			// tier_20260924 §2.1): the verdict IS the report.
+			publishes: ["headline", "summary"]
 		}
 
 		// Behavior refutes an acceptance check (goal_met=true but a required
@@ -781,7 +785,7 @@ interact: #FlowDefinition & {
 		compile_report_success: #StepDefinition & {
 			action:      "compile_directive_report"
 			description: "Summarize successful interaction for goal report"
-			context: optional: ["terminal_output", "session_summary", "inference_response", "headline"]
+			context: optional: ["terminal_output", "session_summary", "inference_response", "headline", "summary"]
 			params: {
 				flow_name: "interact"
 				status:    "success"
@@ -799,7 +803,10 @@ interact: #FlowDefinition & {
 			// acceptance_vetoed (2026-08-07): behaviour passed, replay check
 			// failed — LOAD-BEARING declaration; the sweep reads it off the
 			// report to dispatch a retest instead of a diagnosis.
-			context: optional: ["terminal_output", "session_summary", "inference_response", "headline", "acceptance_vetoed"]
+			// summary + headline: the evaluator's verdict, verbatim. inference_error:
+			// why the evaluation turn had NO answer (§6.1) — the report names it
+			// as a lost verdict and the sweep retests instead of diagnosing.
+			context: optional: ["terminal_output", "session_summary", "inference_response", "headline", "summary", "acceptance_vetoed", "inference_error"]
 			params: {
 				flow_name: "interact"
 				status:    "failed"
