@@ -172,14 +172,53 @@ def ordered(s: x2.Sample) -> x2.Sample:
     return x2.Sample(bands, s.grid, s.show_rel, [s.phases[i] for i in keep], s.libs, s.kind, dict(s.meta), s.libs_bare)
 
 
-def build(sets: set[str], records: str, realmix: str) -> list[dict]:
+def seeded_groups(records: str, train_names: list[str], seed: int, scale: float) -> tuple[list[str], list[str]]:
+    """The broader sets' species (the noise run, PROCEDURE §27b): `scale` x 60 trained species for the singles and
+    `scale` x 100 species with a real re-measurement, drawn afresh for each seed from the same pools px.groups draws
+    its fixed T and R from (trained, not a val species; R also not in the V group)."""
+    import probe_chains as pc
+    import probe_pairs as pp
+
+    v = set(pp.sample_species({"T": 60, "V": 19, "U": 0}, px.SEED)["V"])
+    real = json.load(open(os.path.expanduser("~/corpora/rock-olmo-training/v6/stage2r/docs/real_remeasurements.json")))
+    trained = {r["species"] for r in json.load(open(pc.RECORDS))["trained"]}
+    t_pool = sorted(s for s in train_names if s not in v)
+    r_pool = sorted(s for s in real if s in trained and s not in v)
+    import random as _r
+
+    return (_r.Random(f"steps-T|{seed}").sample(t_pool, min(len(t_pool), round(60 * scale))),
+            _r.Random(f"steps-R|{seed}").sample(r_pool, min(len(r_pool), round(px.N_REAL * scale))))  # fmt: skip
+
+
+def seeded_pairs(mpool: dict, seed: int, n_random: int) -> list[tuple[str, str, str]]:
+    """pm.pairs_for with its random pairs drawn under `seed` (the assemblages stay)."""
+    import random as _r
+
+    out = [(a, b, "assemblage") for a, b in pm.ASSEMBLAGES if a in mpool and b in mpool]
+    seen = {frozenset(p[:2]) for p in out}
+    names, rng = sorted(mpool), _r.Random(f"steps-pairs|{seed}")
+    while sum(g == "random" for *_, g in out) < n_random:
+        a, b = rng.sample(names, 2)
+        if frozenset((a, b)) not in seen:
+            seen.add(frozenset((a, b)))
+            out.append((a, b, "random"))
+    return out
+
+
+def build(sets: set[str], records: str, realmix: str, seed: int | None = None, scale: float = 1.0) -> list[dict]:
+    """The probe sets. `seed` None: the readout's fixed sets (T-60, R-100, 150 random pairs, fixed draw keys), as
+    every readout before the noise run. A `seed`: the noise run's broader draw -- species, pairs and every random
+    variant (varied singles, impurity draws, LIBS draws) drawn afresh under that seed, `scale` times the size."""
     import probe_sort as ps
 
     trained, _, _ = pl.load(records)
     by = {r.species: r for r in trained}
     canon, real, pool = cv.load_spectra()
-    T, R = px.groups(records)
     train_names = sorted(r.species for r in trained if not cx.is_val(f"xml:{r.species}") and r.species in canon)
+    T, R = px.groups(records) if seed is None else seeded_groups(records, train_names, seed, scale)
+    tag = "" if seed is None else str(seed)  # draw keys: "probe" / "sort" / "modality" unchanged without a seed
+    n_pairs = 150 if seed is None else round(150 * scale)
+    pairs_of = (lambda mp: pm.pairs_for(mp, 150)) if seed is None else (lambda mp: seeded_pairs(mp, seed, n_pairs))  # noqa: E731
     assoc = x4.association_graph(train_names)
     edge = lambda a, b: b in assoc.get(a, []) or a in assoc.get(b, [])  # noqa: E731
     items = []
@@ -191,12 +230,12 @@ def build(sets: set[str], records: str, realmix: str) -> list[dict]:
                 s = px._sample(top6, [frozenset({0})] * len(top6), [(sp, cx.record_elements(rec))], rel=rel, kind="single")
                 items.append({"cond": "single", "sub": f"exact·k6·{'rel' if rel else 'norel'}", "gold": [sp], "sample": s})
             for d in range(4):
-                s = x2.single_sample(rec, canon[sp], pool, "probe", d, exact=False, libs=False)
+                s = x2.single_sample(rec, canon[sp], pool, "probe" + tag, d, exact=False, libs=False)
                 s.show_rel = True
                 items.append({"cond": "single", "sub": "varied·rel", "gold": [sp], "sample": s})
     if "mixture" in sets:
         mpool, mpeaks, _ = pm.load_pool(records)
-        for a, b, grp in pm.pairs_for(mpool, 150):
+        for a, b, grp in pairs_of(mpool):
             for share in SHARES:
                 spec = pm.mix_spectrum(mpeaks[a], mpeaks[b], share)[:8]
                 owners = [frozenset({0} if src == {"A"} else {1} if src == {"B"} else {0, 1}) for _, _, src in spec]
@@ -210,15 +249,15 @@ def build(sets: set[str], records: str, realmix: str) -> list[dict]:
                     items.append({**base, "sub": "raman+libs", "gold": [p for p, _ in s2.phases], "sample": s2})
     if "sortmix" in sets:
         mpool, mpeaks, _ = pm.load_pool(records)
-        for a, b, grp in pm.pairs_for(mpool, 150):
+        for a, b, grp in pairs_of(mpool):
             for share in ps.SHARES:
-                s = ordered(ps.with_impurity(ps.mixture(by, mpeaks, a, b, share), pool, f"{a}|{b}|{share}"))
+                s = ordered(ps.with_impurity(ps.mixture(by, mpeaks, a, b, share), pool, f"{tag}{'|' if tag else ''}{a}|{b}|{share}"))
                 items.append({"cond": "sortmix", "sub": "one impurity", "group": grp, "hom_pair": edge(a, b), "a": a, "b": b, "share": share,
                               "gold": [p for p, _ in s.phases], "sample": s})  # fmt: skip
     if "impsingle" in sets:
         for sp in T:
             for d in range(ps.DRAWS):
-                s = x2.single_sample(by[sp], canon[sp], pool, "sort", d, exact=False, severity=(0.3, 0.6), libs=False)
+                s = x2.single_sample(by[sp], canon[sp], pool, "sort" + tag, d, exact=False, severity=(0.3, 0.6), libs=False)
                 if any(not o for *_, o in s.bands):
                     s.show_rel = True
                     items.append({"cond": "impsingle", "sub": "varied, impurities", "gold": [sp], "sample": s})
@@ -242,7 +281,7 @@ def build(sets: set[str], records: str, realmix: str) -> list[dict]:
         for sp in R:
             rec = by[sp]
             pk = [tuple(x) for x in real[sp]["peaks"]]
-            lp, t = cr.libs_draw(rec, "modality", sp)
+            lp, t = cr.libs_draw(rec, "modality" + tag, sp)
             top8 = x2.sv.strongest(pk, 8)
             s = px._sample(top8, [frozenset({0})] * len(top8), [(sp, cx.record_elements(rec))], rel=True, kind="real")
             items.append({"cond": "modality", "sub": "raman", "gold": [sp], "sample": s})
@@ -265,8 +304,8 @@ def _pr(claimed: set, gold: set) -> tuple[float, float]:
 
 def run(args) -> int:
     model = Model(args.model, args.device)
-    gen = lambda prompts, step: model.generate(prompts, MAX_NEW[step]) if prompts else []  # noqa: E731
-    items = build(set(args.sets.split(",")), args.records, args.realmix)
+    gen = lambda prompts, step: model.generate(prompts, MAX_NEW[step], batch=args.batch) if prompts else []  # noqa: E731
+    items = build(set(args.sets.split(",")), args.records, args.realmix, seed=args.seed, scale=args.scale)
     if args.limit:
         items = items[: args.limit]
     print(f"{len(items)} items: {dict(collections.Counter(i['cond'] for i in items))}", flush=True)
@@ -277,7 +316,8 @@ def run(args) -> int:
     for it, r in zip(e2e, drive(gen, e2e)):
         sc = px.score_names(r["names"], it["gold"])
         imp = sorted(b for b, _, o in it["sample"].bands if not o) if not it.get("no_owners") else None
-        rows.append({**meta(it), "model": args.label, "step": "e2e", **r, **sc, "impurities": imp,
+        own = None if it.get("no_owners") or not it["sample"].bands else [len(t) for _, _, t in x4.steps(it["sample"])[1]]
+        rows.append({**meta(it), "model": args.label, "step": "e2e", **r, **sc, "impurities": imp, "seed": args.seed, "own_bands": own,
                      "impurities_left": None if imp is None else sorted(set(imp) & set(r["remainder"]))})  # fmt: skip
     print(f"[{time.time() - t0:.0f}s] end to end done", flush=True)
     # steps on gold inputs
@@ -426,6 +466,9 @@ def main() -> int:
     ap.add_argument("--realmix", default=os.path.join(x4.V7, "stage2xb/real_multiphase.json"))
     ap.add_argument("--sets", default=",".join(SETS))
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--seed", type=int, default=None, help="the noise run: draw the broader sets under this seed (none: the fixed readout sets)")
+    ap.add_argument("--scale", type=float, default=1.0, help="with --seed: species and pairs at this multiple of the readout's")
+    ap.add_argument("--batch", type=int, default=32, help="generation batch (the noise run varies it to measure batching noise)")
     ap.add_argument("--out")
     ap.add_argument("--report", nargs="+")
     ap.add_argument("--raw-libs", action="store_true", help="p26f's rows: the raw LIBS block in the count and the lookups, no read step")

@@ -7218,3 +7218,53 @@ p26f reads the same way. Putting an xml4 model on the page needs the page to spe
 - the exact prompt of each call, as the xml4 document with the model's answer in its blank.
 
 The headline tiles are the readout's full-set rates. A step-through mode reveals one call at a time for presenting.
+
+### 27b. Too few bands to name, and the measurement-noise run — pre-registration (2026-10-30; operator: "The min correct bands presented should be 4 as single band ID is unreliable and unrealistic. Was the model trained without a min number of bands shown? … I think it would be good to run a broader set on the GPUs to see how much noise is in the current measurements")
+
+**The demo's case.** `impsingle` draw Matlockite: 1 of its own bands (165) and 1 impurity (920). Both models claimed the impurity into the group and named it wrong.
+
+**Yes: no stage-2 corpus set a floor on a phase's own bands shown.** In v7/stage2yb (yl reads the same):
+
+| rows | ≤ 3 own bands | exactly 1 |
+|---|---|---|
+| all fills | 44.6 % | 18.1 % |
+| two-phase mixtures, phase 2's fill | 79 % | 35 % |
+| three-phase mixtures, phase 3's fill | 97 % | 69 % |
+| singles' fills | 7 % | 1.8 % |
+| real re-measurements | 0 % | 0 % |
+| all lookups (the name from a group) | 17 % | 5.6 % |
+| three-phase lookups | 66 % | 31 % |
+
+Three rules produce it:
+- `single_sample` shows only the strongest band when impurities outshine the species;
+- `min_later_bands = 1` lets a later mixture phase keep a single band of its own;
+- a shared band goes to the earlier phase.
+
+The probe sets inherit the same rules: `impsingle`, the varied singles, and the minor phase of every mixture. For the next format: **a phase is shown with at least 4 of its own bands**, the operator's floor, in the corpus and in the probes alike.
+
+**Schoepite, Raman alone against Raman + LIBS** (the readout, real k8 spectrum):
+- **The fill claims all 8 bands right in both.** The name is wrong in both: Paradamite on Raman alone, Meitnerite with the element line. LIBS alone names it.
+- **Over the 100 real spectra,** p27b names 45 on Raman alone and 81 with LIBS: 37 rescued, 1 hurt. p26f: 57 and 53.
+- **Batching moves single answers.** For the identical Raman + LIBS prompt, the readout's batch wrote Meitnerite and the demo's batch Billietite.
+
+**The noise run (pre-registered here; launched below).** The question is how much the readout's rates move with a different draw of the same conditions, and with batching alone.
+- **`probe_steps.build(seed, scale)`.** With no seed it reproduces the readout's sets byte for byte (fingerprint `c4bfe731cd26b686`, 3,515 samples). With a seed it redraws, at `scale` times the size:
+  - the singles' species, from the trained pool not in V;
+  - the real-spectrum species;
+  - the random mixture pairs (the assemblages stay);
+  - every varied, impurity and LIBS draw.
+
+  The 269 paper samples are a fixed file and do not change. Seed 1 at scale 2 is 6,471 samples.
+- **Arms**, for p27b and for p26f (p26f with the raw LIBS block):
+  - seeds 1–4 at scale 2;
+  - the readout's own sets again at generation batch 8 instead of 32.
+
+  Each model runs on its own card (`~/tmp/p27b_noise.sh`, outputs `bench/xml4/noise/`).
+- **Readouts, per condition:**
+  - the readout's rate (seed 0);
+  - each seed's rate with its binomial s.e.;
+  - the four seeds' mean, SD and range;
+  - the paired p27b − p26f difference per seed and its SD across seeds;
+  - batching noise: the share of samples whose end-to-end outcome flips between batch 32 and batch 8 on the same sets;
+  - every rate again on the samples where each phase shows at least 4 of its own bands (rows now carry `own_bands`).
+- **Decision use.** A difference between models or runs counts only if it exceeds the seed-to-seed SD and the batching flips. The 4-band split shows how much of each condition's failure is the unrealistic one- to three-band case.
