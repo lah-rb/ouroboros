@@ -1,0 +1,4 @@
+{"model": "p28-s2a", "n_species": 60, "missing": [], "formula_n": 60, "formula_exact": 60, "formula_credit": 60, "species_n": 60, "species_exact": 55, "species_credit": 56, "elements_n": 60, "elements_exact": 60, "elements_credit": 60}
+{"model": "p28-s2a1k", "n_species": 60, "missing": [], "formula_n": 60, "formula_exact": 60, "formula_credit": 60, "species_n": 60, "species_exact": 54, "species_credit": 55, "elements_n": 60, "elements_exact": 60, "elements_credit": 60}
+{"model": "p28-s2a100", "n_species": 60, "missing": [], "formula_n": 60, "formula_exact": 58, "formula_credit": 58, "species_n": 60, "species_exact": 50, "species_credit": 51, "elements_n": 60, "elements_exact": 59, "elements_credit": 59}
+{"model": "p27b", "n_species": 60, "missing": [], "formula_n": 60, "formula_exact": 1, "formula_credit": 1, "species_n": 60, "species_exact": 22, "species_credit": 22, "elements_n": 60, "elements_exact": 11, "elements_credit": 11}

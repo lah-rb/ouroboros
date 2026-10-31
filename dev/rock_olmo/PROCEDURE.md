@@ -7426,5 +7426,128 @@ Each model ran on its own card: seeds 1–4 at scale 2 (about 6,500 samples each
 - **D1's census, the budget arm.** Two-phase mixtures built 15,689 (another 1,031 the sampler refused, 877 had no target): both targets kept 7,113 (45 %): under a 15 % minor share 508 of 1,636 (31 %), 15–30 % 2,349 of 5,553 (42 %), 30 % and above 4,256 of 7,622 (56 %). Three-phase: all three kept 496 of 12,149 (4 %), two kept 6,202 (51 %), one 5,451. Lookup draws under the floor, skipped: 13,366 (6 %). No target at the floor: 1,057 varied singles, 986 real variants, 597 pack variants.
 - **The count–band dependence is back, and large.** At 0.42 bits the band count carries most of a bit about the phase count, where §27's padding held it to 0.04. That is the physics the operator chose (a second mineral above the floor adds bands), accepted under C1; G1 (the count on singles) and the mixtures' counts are the readouts that tell whether the count learned bands or structure.
 - **Budget against the draft:** 94.7 M xml5 against the draft's 81 M: the floor shows 13 bands a sample where the strongest-k showed 8, and that lengthens every count, fill and read row. Expected: budget ≈ 9.5 h, one-epoch anneal ≈ 4.6 h, the 1,000-step arm ≈ 1.8 h, readouts and probes ≈ 3.5 h: ALL DONE ≈ 17:00 on 2026-10-31.
-- **The 1,000-step arm** is `p28-c7-xml5-r45-s2a-e038` (`--epochs 0.3846` of the anneal corpus; the same shuffled order as the one-epoch anneal, so the two arms see the same first 1,000 steps' blocks under a steeper decay).
+- **The 1,000-step arm** is `p28-c7-xml5-r45-s2a-e038` (`--epochs 0.3846` of the anneal corpus; the same shuffled order as the one-epoch anneal, so the two arms see the same first 1,000 steps' blocks under a steeper decay). Stage 2 counts `total = int(2599 × epochs)`, so the arm lands at 999 steps.
+- **The 100-step arm, added while the one-epoch anneal ran** (operator, 2026-10-31 08:40: "Since we are already testing anneal lengths, lets also add in a short 100 step variant to the 1k and 1 epoch set"): `p28-c7-xml5-r45-s2a-e004` (`--epochs 0.0385` = 100 steps, 1-sqrt to 0, the same budget endpoint and moments, the same first blocks). `~/tmp/p28_e004.sh` (log `~/tmp/p28_e004.log`) waits for the chain's ALL DONE and then gives it the chain's readouts (`s2a100-28`) and floored probes (`steps_p28-s2a100_s{1,2,3}`). G7 reads across the three arms, 100 / 999 / 2,599 steps: §27's stage-0 audit found the anneal's gain to be denoising of the floor, and a 100-step arm that matches the longer ones on G1–G6 says the length buys nothing past that.
 - **Probes at the end:** seeds 1–3 at scale 2 under `--floor` on both anneal endpoints and on p27b, so the paired comparison is on the same floored sets. The seedless, unfloored readout sets stay as they were for the lineage tables.
+
+### 28. Result: the fact row learned, the count learned the band total, identification from few bands fell (training 2026-10-30 21:30 – 2026-10-31 15:58; readouts and probes to 16:53; `bench/xml5/report.md` from `steps_report.py`; the fact probe `probe_fact.py`)
+
+**Runs** (no fault; the moments carried at every boundary, Adam step 1.93522e+06 at the budget end; 591 GB free at the end). Budget `p28-c7-xml5-r45-s2`: 5,174 steps, 169.5 M tokens, 18.15 M tok/h, `2.138e-05` at every logged step. The one-epoch anneal `-s2a`: 2,599 steps, 85.2 M, 18.44 M tok/h. The 999-step arm `-s2a-e038`: 32.7 M. The 100-step arm `-s2a-e004` (operator, 10-31): 3.28 M. Each anneal: moments loaded, "1-sqrt to 0 over steps 0..N", first rate 2.012e-05 / 1.935e-05 / 1.496e-05.
+
+**Readouts** (psm976 · fresh copy exact / answer NLL · GENERAL · MMLU 40-a-subject (full) · wikitext · LAMBADA · end val replay / fim / paper / reference / xml_fim):
+
+| model | psm976 | copy | GENERAL | MMLU (full) | wikitext | LAMBADA | val |
+|---|---|---|---|---|---|---|---|
+| p27b s2a (2,040), the control | 0.186 | 0.185 / 4.843 | 58.77 | 38.03 (38.15) | 19.30 | 44.3 | 2.365 / 2.513 / 1.374 / 0.548 / 0.747 |
+| p28 s2, the budget endpoint | 0.179 | 0.170 / 4.884 | 57.9 | 35.96 (37.24) | 18.44 | 43.8 | 2.350 / 2.492 / 1.364 / 0.567 / 1.101 |
+| p28 s2a, one epoch (2,599) | 0.181 | 0.176 / 4.991 | 58.5 | 37.63 (38.16) | 20.30 | 43.2 | 2.379 / 2.538 / 1.373 / 0.546 / 0.784 |
+| p28 s2a-e038, 999 steps | 0.174 | 0.159 / 5.095 | 58.74 | 38.16 (38.26) | 19.89 | 43.9 | 2.371 / 2.525 / 1.372 / 0.558 / 0.747 |
+| p28 s2a-e004, 100 steps | 0.177 | 0.177 / 4.934 | 59.13 | 37.76 (37.84) | 19.59 | 45.0 | 2.375 / 2.521 / 1.379 / 0.570 / 0.722 |
+
+Along the one-epoch anneal the budget arm's val heads moved: replay 2.350 → 2.379, fim 2.492 → 2.538, reference 0.567 → 0.546, xml_fim 1.101 → 0.744 at step 700 and back up to 0.784 by the end (the 999 arm ends at 0.747, the 100 arm at 0.722).
+
+**Probes** (`--floor`, seeds 1–3 at scale 2, the same samples for every model within a seed; percent, mean ± SD over seeds; the full tables in `bench/xml5/report.md`). Columns: one epoch · 999 · 100 · p27b.
+
+| condition | metric | one epoch | 999 | 100 | p27b |
+|---|---|---|---|---|---|
+| single · exact·k6·rel (120) | first named | 79 ± 0.5 | 77 ± 1.4 | 69 ± 5.2 | 97 ± 1.0 |
+| single · varied·rel (404) | first named | 50 ± 2.7 | 46 ± 2.7 | 40 ± 3.7 | 57 ± 2.2 |
+| impsingle (220) | first named | 23 ± 1.6 | 21 ± 1.1 | 19 ± 3.8 | 27 ± 3.7 |
+| mixture 75 / 25 (586) | first named / every phase | 40 / 7 | 40 / 6 | 34 / 5 | 68 / 1 |
+| mixture 50 / 50 (325) | first named / every phase | 30 / 5 | 28 / 5 | 25 / 5 | 47 / 3 |
+| mixture 50 / 50 + LIBS (325) | first named / every phase | 39 / 8 | 36 / 7 | 31 / 4 | 51 / 13 |
+| sortmix 75 / 25 (586) | first named / every phase | 33 / 5 | 32 / 4 | 27 / 4 | 60 / 0 |
+| real k4 · k6 · k8 · k8 norel (200 each) | first named | 29 · 42 · **45 ± 1.8** · 44 | 26 · 37 · 42 ± 1.5 · 40 | 21 · 38 · 35 ± 1.6 · 36 | 47 · 53 · **51 ± 1.9** · 46 |
+| realmix pack (154, one fixed set) | every phase | 39 | 37 | 37 | 42 |
+| modality raman · both · libs (200 each) | first named | 44 · 79 · 66 | 41 · 81 · 63 | 35 · 78 · 62 | 51 · 84 · 66 |
+| LIBS alone: unique sets (89) · shared sets (111) | exact | 100 · 38 | 100 · 33 | 99 · 33 | 100 · 38 |
+| LIBS alone, shared sets | class credit | 100 | 100 | 100 | 100 |
+
+The exact ceiling on shared sets with elements alone is 33 % (the mean of 1 / set multiplicity over the shared golds): every model, p27b included, is at or above it and class-perfect.
+
+**The count by the bands shown** (count == phases in the gold; seeds pooled): one phase at ≤ 12 bands 100 / 100 / 100 (p27b 77–80); two phases at 9–12 bands **2 / 1 / 1** (14), at 13–15 18 / 22 / 11 (11), at 16 + **98 / 98 / 99** (22). The count is the band total, with its edge at the cap: the watch item (0.42 bits) is the result.
+
+**The steps in isolation** (one epoch · 999 · 100 · p27b): the fill exact on one-phase samples 82 · 82 · 81 · 79; a two-phase sample's first fill 4 · 4 · 2 · 1, its second 62 · 62 · 62 · 55; the lookup given the GOLD group: singles 64 · 61 · 54 · **82**, real re-measurements 41 · 37 · 32 · **51**, the major 99 · 99 · 98 · 99, the minor 71 · 67 · 60 · **97**; the clean k6 key 81 · 79 · 72 · **100**; the recall (name → bands) 93 · 89 · 81 · 91.
+
+**The fact row on T-60** (`probe_fact.py`; exact, formula → name also with polymorph credit): name → formula **60 / 60** · 60 · 58 · p27b 1; formula + elements → name 55 (56) · 54 (55) · 50 (51) · 22; name → elements 60 · 60 · 59 · 11.
+
+**Goals.**
+
+| | bar | one epoch | read |
+|---|---|---|---|
+| G1 | singles' exact set ≥ 0.90 | ≈ 0.79: the count is 1 on every single (p27b 0.49–0.84) but the name is right 0.79 | **fail as posed, and the count's success is the shortcut**: two phases are counted 2 at 98 % with 16 + bands and at 2 % with 9–12; singles never show more than 12 |
+| G2 | 75 / 25 every phase ≥ 0.30; 50 / 50 ≥ 0.20 | 0.07; 0.05 | **fail**: the first fill of a mixture is exact 4 % |
+| G3 | unique ≥ 0.95; shared class credit ≥ 0.85; shared exact ≥ 0.50 | 1.00; 1.00; 0.38 | unique ✓; class credit ✓ but p27b has it too; exact **fail**, and the bar sat above the 0.33 ceiling — mis-set |
+| G4 | name → formula ≥ 0.90, formula → name ≥ 0.80 | 1.00; 0.92 (0.93) | **pass** (p27b 0.02; 0.37) |
+| G5 | real k8 within p27b's seed SD (51 ± 1.9) | 45 ± 1.8, paired −6.2 ± 2.1 | **fail**; k4 −17.5, k6 −10.5 |
+| G6 | measured against 19.3 / 44.3 / 38.15 | 20.30 / 43.2 / 38.16 (999: 19.89 / 43.9 / 38.26; 100: 19.59 / 45.0 / 37.84) | the one-epoch cost = p27b's; the short arms keep more |
+| G7 | 999 within 1 point of one epoch on G1–G5, no worse on G6 | singles −2, real k8 −3, LIBS −3, clean key −2; G6 better | **miss by the letter** (2–3 points, 1–2 SD); 100 steps: −8 to −10 on identification, the best general numbers |
+
+**Reading.**
+1. **The count took the band total.** Under the instrument floor a single shows at most 16 bands (the cap) and a two-phase mixture above the floor shows 16 or more in 85 % of the probe draws, so "16 bands" is the phase count's proxy and the model learned exactly that — 98 % right above the edge, 2 % below it, singles 100 % because they never reach it. §27's padding (one k range for every kind) held the dependence to 0.04 bits and left the count at chance (0.44 on mixtures); the floor let it climb to 0.42 bits and the count followed the bits. Neither version counts structure. The count is only worth training where band total and phase count are decorrelated — mixtures drawn down to 8 bands and singles up to the cap alike — or dropped for a per-phase key (§27's open question).
+2. **Identification from few bands fell with the floor, the knowledge did not.** The lookups now show the instrument's whole list (median 13 bands against 8), and the probes' short keys sit outside that distribution: the clean k6 key 100 → 81, singles exact·k6 97 → 79, real k4 47 → 29, k8 51 → 45, the minor's own 4–8 bands 97 → 71 even when the group is given. The recall (name → bands) is intact (93 vs 91) and the major from its full list is named 99 %. So G5's failure is the lookups' band-count distribution, not the lookup count (245 k against §27's 274 k): the decision rule's prescription (restore lookups, raise `real_variants`) would add exposure where the problem is the key length. The single-variable test is lookups drawn at k 4–12 under the floor's intensities alongside the floor lists.
+3. **The sort is still the wall.** A two-phase sample's first fill is exact 4 %; the second fill, given the remainder, 62 %; p27b 1 % and 55 %. Counting 2 did not make the fill sort: every phase named stays at 5–7 %, and because the chain now splits the bands and names two wrong groups, the first-named rate on mixtures fell 17–28 points under p27b, which named the major from the whole list.
+4. **LIBS alone is at its ceiling.** With elements alone, exact identification among species sharing an element set cannot average above 1 / multiplicity = 0.33; every model sits at 0.33–0.38 and is class-perfect, p27b included. The fact row taught species → elements (60 / 60) without touching LIBS → name, because nothing in the elements could. The follow-up is the bands + elements path (both: 79–84 %), as D3 said.
+5. **The fact row is a working knowledge row:** 60 / 60 name → formula, 55 / 60 (56 with polymorph credit) name from formula + elements, 60 / 60 elements, against p27b's 1 / 22 / 11, with no visible cost. The formula is back in the format (G4).
+6. **The anneal's length buys identification, slowly, and costs the general heads:** 100 → 999 → 2,599 steps gives singles 69 → 77 → 79, real k8 35 → 42 → 45, the clean key 72 → 79 → 81, while wikitext goes 19.59 → 19.89 → 20.30 and LAMBADA 45.0 → 43.9 → 43.2; full MMLU 37.84 → 38.26 → 38.16, copy 0.177 → 0.159 → 0.176. §27's "the anneal's gain is denoising" was stage 0's copy_suffix; stage 2's identification keeps growing through the long anneal. The arms differ in blocks seen as well as in schedule (the anneal corpus is fresh data), so the lever is "more stage-2 blocks at a falling rate", not the decay alone. The counts and the fact row are equal across arms: those were learned in the budget arm.
+7. **G6:** the one-epoch anneal's general cost equals p27b's (wikitext +1.0 over the budget endpoint's 18.44... against the stage-1 end's 13.94 both lineages lose ≈ 6 points of wikitext in stage 2, as §27b found); the 100-step arm keeps LAMBADA 45.0 and wikitext 19.59 at identification's expense.
+
+**Decision rule, applied.** G1 and G3 fail → C1 (the floor as built) and C5's LIBS claim do not enter the recipe; the fact row stays (G4). G2 fails at the floor → by the rule, decomposition needs a signal the format does not carry. G5 fails → the rule prescribes more lookups; the isolated steps say the key length, so that prescription is replaced by the single-variable test in reading 2. The demo stays on p26b.
+
+**Owed to the operator.** (1) The count: decorrelate (k-mixing both ways) or drop it for a per-phase key. (2) The lookups' key length: k 4–12 draws alongside the floor lists (the test in reading 2). (3) The anneal length for the next chain: one epoch for identification, or the 999 arm as the cheaper test arm (G7 by the letter missed by 2–3 points). (4) The LIBS-alone bar: class credit is the ceiling's measure; the shared-set exact bar is retired.
+
+## 29. Stage 0 on the unseen tail of OLMo's own anneal — pre-registration DRAFT (2026-10-31; the operator's hypothesis; awaiting rulings)
+
+**Operator (2026-10-31, while p28's anneal ran):** "I had a thought I would like to register as a test against stage 0. To my understanding we are currently pulling randomly from Dolomo which likely means we are pulling some amount of repeated data of broad and varied quality, but under a fairly targeted subset. Given that we are now using a model that was stopped before the midtraining finished, we can dip into the higher quality midtraining data that has not been seen yet because it appears in the rear 2/5."
+
+**What stage 0 draws today, exactly.** The FIM stream and its 10 % plain stream (`v6/stage0_retry`, 285 M tokens built, 98 M used by p24c + p27's 3,000 steps) are random documents from three raw source pools of `dolmino-mix-1124` — pes2o, wiki, dclm — rearranged at fill 0.9; the stage-1/2 replay pool is fresh files of the same three pools, science-filtered. Two things follow. The pools are the *sources* the mix was sampled from, not the sampled mix: pes2o alone is ~59 B tokens in the pool against ~2.9 B in the 50 B mix, so a random pool document was most likely never seen by the base — the "repeated data" half of the hypothesis is probably small. The "targeted subset" half is right: the mix the model was annealing on is ~47 % filtered web, ~21 % math, ~17 % FLAN, ~7 % wiki, ~6 % pes2o, ~2 % Stack Exchange, quality-sampled and deduplicated by AI2, and our stream is three pools with a science bias. §24e tried the mix's *proportions* from the raw pools for the plain stream: it did not slow the drift (E1 missed, the third recipe on the same curve) and it reshaped the bench (MMLU +0.6, HellaSwag +1.7, ARC-easy −5.3). This test changes the *documents themselves*: the instances the run would have trained on next, in its own order.
+
+**Established today (`~/models/olmo-ckpt/s2i3-step17000-unsharded/{config.yaml,train.pt}`, the OLMo trainer's `IterableDataset` / `MemMapDataset`, the public mirror).**
+- Ingredient 3 (`peteish1-augusta-anneal-20250319_191614`): seed 42, epoch 0, global batch 512 × 4,096 = 2.10 M tokens a step, `stop_at` 23,852 (50 B), linear to 0 from 7.4487e-5 (the held rate 2.13757e-5 is its value at 17,000). Data: 576 tokenized files (`s3://ai2-llm/preprocessed/…/dolma2-tokenizer/*.npy`, uint32), 51.49 B tokens → 12,570,760 instances of 4,096 (floor per file); `drop_last` → 12,570,624 in the order; the run reads 12,212,224 (97.1 % of the mix, once).
+- `train.pt` at step 17,000: `global_train_examples_seen_this_epoch` 8,704,000 (= 17,000 × 512), 35.65 B tokens. **The tail the run went on to see: positions 8,704,000–12,212,223 = 3,508,224 instances = 14.37 B tokens, 28.7 % of the run** (the "rear 2/5" is two sevenths). Beyond the run's end another 358,400 instances = 1.47 B tokens were never reached by any checkpoint, the published end included.
+- The order is `np.random.Generator(PCG64(seed + epoch)).shuffle(arange(N))`, truncated to the batch multiple; an index maps to (file in the config's listed order, offset) with floor(size / 16,384) instances a file. Rebuilt locally in 0.2 s from the config and the files' sizes (`scratchpad/dolmino_tail/order.npy`). The files are public at `olmo-data.org` over HTTPS with byte ranges (HEAD all 576 in 5 s; the server refuses Python's default user agent and accepts an identifying one; 128 instances fetched in 44 s). Instance 0 of "seen just before 17,000" is Bible verse web text with 5 document breaks; instance 0 of "unseen next" is a psychiatry paper. By source, 32 instances a set: dclm 17–21, FLAN 6–8, math 2–4, pes2o 0–2, wiki 1–2, Stack Exchange 0–1 — the mix's proportions.
+- Instances are 4,096-token windows with cross-document attention (`generate_doc_lengths` false; documents separated by EOS 100257), so a window's partial documents are exactly what the run trained on. The run's `instance_filter` (repetition ≥ 32 periods) only masks an instance's loss.
+
+**G0 — is the reconstructed order right?** Under raw `olmo-s2i3-17000`, mean token NLL on 32 instances seen at step 16,999 against 32 unseen at step 17,000 and 32 at step 18,000, plus 32 seen at step 0 (recency against long-ago). Recently seen < unseen by more than the s.e. confirms the order (one-pass recency memorisation); no gap means the reconstruction is wrong or the signal is under the noise at this n, and the test is held until an order check passes. Running on the CPU (`scratchpad/dolmino_tail/loss_check.{py,log,json}`, ≈ 36 min); result to be appended here.
+
+**The test (single variable: the source documents).**
+
+| | control (on file) | arm T, the tail |
+|---|---|---|
+| start | raw `olmo-s2i3-17000` + OLMo's moments | the same |
+| rate / schedule | 2.13757e-5 held, warmup 0, accum 8, 32,768 tokens a step | the same |
+| stream | `v6/stage0_retry`: pes2o / wiki / dclm pool documents, fill 0.9 FIM, 10 % plain | tail positions from 8,704,000 on, in order, split at EOS into pieces (≥ 200 tokens; partial pieces kept, as the run saw them), detokenized, the same `fim_transform` (clip 8,000, fill 0.9, the same sentinel mix, hash-excluded against every val set), the same 10 % plain |
+| steps | p24c 0–1,500 + p27 1,500–3,000 | 3,000 (≈ 98 M tokens = 24,000 instances ≈ 47 of the run's own steps; 0.4 GB fetched) |
+| readouts | check-ins every 250 from 1,500 (psm976, val), the bench at 1,500 / 2,000 / 3,000, the fresh copy NLL and full MMLU at every 250 (`bench/p27_s0_dense`) | the same points and tools, plus **val-tail**: 256 instances from the never-reached 1.47 B, scored on both arms' checkpoints (the control's are on disk) and on raw 17000 / 23852 |
+| trigger | the bench fall > 1.0 GENERAL / MMLU stops stage 0 | the same |
+
+Control at 3,000: psm976 0.253, fresh copy exact 0.274 / answer NLL 3.645, val fim 2.253 / plain 2.245 / replay 2.185 / paper 1.714, GENERAL 64.32, MMLU 37.85 (full 37.07), wikitext 12.96; raw 17000: GENERAL 66.6, MMLU 41.0 (full 40.39), wikitext 11.59, val fim 2.197 / replay 2.117.
+
+**Predictions.**
+- **G1, the FIM skill is not slower on the mix's documents:** fresh copy exact at 3,000 ≥ 0.25 and answer NLL ≤ 3.80 (the control 0.274 / 3.645); FLAN and math documents are shaped unlike prose, so a shortfall here is a finding about the FIM pack, not noise.
+- **G2, less of the general fall:** full MMLU at 3,000 ≥ 38.7 (half the control's 3.3-point fall from 40.39), GENERAL ≥ 65.4 (half of −2.3), wikitext ≤ 12.3 (half of +1.37). §24e's bench profile (ARC-easy down, MMLU and HellaSwag up) is expected to recur and is read on the aggregates as pre-registered.
+- **G3, val-tail:** T's loss on the run's own future data falls below raw 17000's; the control's rises above it. val-replay (pool pes2o-heavy) is reported but is not the gauge: a model fed the mix may not lower it even while forgetting less.
+- **Decision rule.** G2 with G1 → the tail stream is stage 0's stream; the replay pool for stages 1–2 from the tail is then its own single-variable test (not bundled here). G1 fails → the pack needs a document-type filter (prose only from the tail) before the stream is judged. Neither moves → the stage-0 fall is the FIM objective's, not the data's, and the data question is closed.
+
+**Cost.** Build ≈ 1 h (fetch, split, transform, pack, val-tail), training 3,000 steps ≈ 5 h, check-ins and the dense readouts on the second card ≈ 2 h over the run: ≈ 8 h wall, one lineage (r46 on `registry.py next`). Not before p28 and the 100-step arm finish (≈ 18:00 today).
+
+**Decisions owed.**
+- **D1 arms.** T alone; or T and a second arm T′ on documents drawn from the *seen* part of the order (positions < 8,704,000), which separates "unseen" from "the mix's documents" at another ≈ 7 h.
+- **D2 documents.** Pieces split at EOS with partials kept (what the run saw), or whole documents only (cleaner FIM prefix/suffix, fewer tokens a window).
+- **D3 the replay pool** for stages 1–2 stays as it is in this test (ruled above unless the operator wants it bundled).
+- **D4 the plain 10 %:** detokenized pieces through the packer like the FIM rows (comparable), or the raw 4,096-token windows verbatim (token-identical to the run's batches).
+
+**G0 result, unpaired (2026-10-31 09:50; `scratchpad/dolmino_tail/loss_check.json`): inconclusive at n = 32.** Mean token NLL under raw 17000 — seen at step 16,999: 1.983 ± 0.123; unseen at 17,000: 2.080 ± 0.105; seen at step 0: 2.076 ± 0.097; unseen at 18,000: 1.928 ± 0.127. The between-instance SD is ≈ 0.6 nats (a FLAN or math window reads 0.3–1.5, a web window 2.3–2.7), so a set's mean is its source mix: the unseen-far set is lowest because it drew 8 FLAN and 3 math windows. One hint in the direction predicted: the FLAN windows read 1.20 in the recently-seen set against 1.55 / 1.61 / 1.70 in the others (n = 6–8). **G0, paired** (launched 10:15, CPU, ≈ 75 min; `loss_check_paired.py` → `loss_check_{14000,23852}.json`): the same 128 windows under `olmo-s2i3-14000` and `-23852`, so Δ = NLL(checkpoint) − NLL(17000) per window cancels the document variance. Predictions: the step-16,999 windows (seen by 17000 and 23852, not by 14000) show Δ14000 above the unseen sets'; the step-17,000 and 18,000 windows (seen only by 23852) show Δ23852 below the seen sets'. Either sign confirms the order; neither at this n sends the check to n ≈ 300 on a card once p28 is done.
+
+**G0, the 14000 half (2026-10-31 11:10; `loss_check_14000.json`): the order is confirmed.** Δ = NLL(14000) − NLL(17000) per window, the same 128 windows: seen at step 16,999 (by 17000, not by 14000) **+0.0177 ± 0.0016**; unseen at 17,000 +0.0065 ± 0.0012; seen at step 0 (by both) +0.0058 ± 0.0011; unseen at 18,000 +0.0086 ± 0.0013. The generic gain of 3,000 anneal steps is ≈ +0.006–0.009 on windows neither or both saw; the windows 17000 had just trained on carry +0.018, three times that and seven s.e. clear — one-pass recency memorisation on exactly the windows the reconstruction says were seen. Pairing cut the per-window SD from ≈ 0.6 to ≈ 0.008 nats. The 23852 half (the opposite sign on the two unseen sets) follows.
+
+**G0 paired, both halves (2026-10-31 12:05; `loss_check_{14000,23852}.json`): PASSED — the reconstruction places windows at the right steps.** Δ = NLL(checkpoint) − NLL(17000) per window, mean ± s.e. over the same 32 windows a set:
+
+| set (step the order says it was trained at) | Δ14000 | Δ23852 |
+|---|---|---|
+| seen at step 0 (by all three checkpoints) | +0.0058 ± 0.0011 | −0.0100 ± 0.0008 |
+| seen at step 16,999 (by 17000 and 23852, not 14000) | **+0.0177 ± 0.0016** | −0.0279 ± 0.0021 |
+| unseen at step 17,000 (by 23852 only) | +0.0065 ± 0.0012 | **−0.0306 ± 0.0015** |
+| unseen at step 18,000 (by 23852 only) | +0.0086 ± 0.0013 | **−0.0303 ± 0.0020** |
+
+The 14000 half: the windows 17000 had just trained on carry three times the generic Δ (seven s.e.), the one-pass recency bump, and no other set does. The 23852 half: the windows the run trained on after 17,000 improve three times as much under the finished run (−0.031) as windows it had seen only at step 0 (−0.010), 10+ s.e. apart; the step-16,999 windows sit with the late-trained sets (−0.028), a shade above them as the loss of their recency bump predicts. The prediction "the unseen sets below the seen sets" holds against the step-0 set outright and against the step-16,999 set by ≈ 1 s.e. — which is the expected size, since both were trained in the same low-rate phase. Positions ≥ 8,704,000 are the tail; the test can be built on the operator's rulings.

@@ -1,0 +1,180 @@
+{"model": "p27b", "species": "Johannite", "blank": "formula", "gold": "Cu(UO2)2(SO4)2(OH)2·8H2O", "pred": "Johannite", "exact": false, "credit": false, "raw": "Johannite"}
+{"model": "p27b", "species": "Johannite", "blank": "species", "gold": "Johannite", "pred": "Johannite", "exact": true, "credit": true, "raw": "Johannite"}
+{"model": "p27b", "species": "Johannite", "blank": "elements", "gold": "Cu H O S U", "pred": "Cu, H, O, S", "exact": false, "credit": false, "raw": "Cu, H, O, S"}
+{"model": "p27b", "species": "Zincocopiapite", "blank": "formula", "gold": "ZnFe4(SO4)6(OH)2·20H2O", "pred": "Zincocopiapite", "exact": false, "credit": false, "raw": "Zincocopiapite"}
+{"model": "p27b", "species": "Zincocopiapite", "blank": "species", "gold": "Zincocopiapite", "pred": "Aubertite", "exact": false, "credit": false, "raw": "Aubertite"}
+{"model": "p27b", "species": "Zincocopiapite", "blank": "elements", "gold": "Fe H O S Zn", "pred": "Fe H K O S Zn", "exact": false, "credit": false, "raw": "Fe H K O S Zn"}
+{"model": "p27b", "species": "Coconinoite", "blank": "formula", "gold": "Fe2Al2(UO2)2(PO4)4(SO4)(OH)2·20H2O", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"22\">1 9 6</band><band rel=\"8\">3 7 8</band><band rel"}
+{"model": "p27b", "species": "Coconinoite", "blank": "species", "gold": "Coconinoite", "pred": "Metatorbernite", "exact": false, "credit": false, "raw": "Metatorbernite"}
+{"model": "p27b", "species": "Coconinoite", "blank": "elements", "gold": "Al Fe H O P S U", "pred": "Al Co U P Fe S", "exact": false, "credit": false, "raw": "Al Co U P Fe S"}
+{"model": "p27b", "species": "Carnotite", "blank": "formula", "gold": "K2(UO2)2(VO4)2·3H2O", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"9\">1 8 8</band><band rel=\"18\">2 5 5</band><band rel"}
+{"model": "p27b", "species": "Carnotite", "blank": "species", "gold": "Carnotite", "pred": "Carnotite", "exact": true, "credit": true, "raw": "Carnotite"}
+{"model": "p27b", "species": "Carnotite", "blank": "elements", "gold": "H K O U V", "pred": "K, U, V", "exact": false, "credit": false, "raw": "K, U, V"}
+{"model": "p27b", "species": "Chiolite", "blank": "formula", "gold": "Na5Al3F14", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"7\">1 2 4</band><band rel=\"9\">2 0 1</band><band rel"}
+{"model": "p27b", "species": "Chiolite", "blank": "species", "gold": "Chiolite", "pred": "Cryolite", "exact": false, "credit": false, "raw": "Cryolite"}
+{"model": "p27b", "species": "Chiolite", "blank": "elements", "gold": "Al F Na", "pred": "Na", "exact": false, "credit": false, "raw": "Na"}
+{"model": "p27b", "species": "Ferriphoxite", "blank": "formula", "gold": "[(NH4)2K(H2O)][Fe(HPO4)2((C2)O4)]", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"72\">1 3 7</band><band rel=\"64\">5 1 8</band><band rel"}
+{"model": "p27b", "species": "Ferriphoxite", "blank": "species", "gold": "Ferriphoxite", "pred": "Phosphosiderite", "exact": false, "credit": false, "raw": "Phosphosiderite"}
+{"model": "p27b", "species": "Ferriphoxite", "blank": "elements", "gold": "C Fe H K N O P", "pred": "K, Li, Na, H, O", "exact": false, "credit": false, "raw": "K, Li, Na, H, O"}
+{"model": "p27b", "species": "Wherryite", "blank": "formula", "gold": "Pb7Cu2(SO4)4(SiO4)2(OH)2", "pred": "Chalcostibite", "exact": false, "credit": false, "raw": "Chalcostibite"}
+{"model": "p27b", "species": "Wherryite", "blank": "species", "gold": "Wherryite", "pred": "Chalcocite", "exact": false, "credit": false, "raw": "Chalcocite"}
+{"model": "p27b", "species": "Wherryite", "blank": "elements", "gold": "Cu H O Pb S Si", "pred": "Cu, H, O, Pb, S, Si", "exact": false, "credit": false, "raw": "Cu, H, O, Pb, S, Si"}
+{"model": "p27b", "species": "Fleischerite", "blank": "formula", "gold": "Pb3Ge(SO4)2(OH)6·3H2O", "pred": "Fleischerite", "exact": false, "credit": false, "raw": "Fleischerite"}
+{"model": "p27b", "species": "Fleischerite", "blank": "species", "gold": "Fleischerite", "pred": "Baryte", "exact": false, "credit": false, "raw": "Baryte"}
+{"model": "p27b", "species": "Fleischerite", "blank": "elements", "gold": "Ge H O Pb S", "pred": "Ge H O Pb S", "exact": true, "credit": true, "raw": "Ge H O Pb S"}
+{"model": "p27b", "species": "Babingtonite", "blank": "formula", "gold": "Ca2FeFeSi5O14(OH)", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"71\">1 2 8</band><band rel=\"74\">2 6 9</band><band rel"}
+{"model": "p27b", "species": "Babingtonite", "blank": "species", "gold": "Babingtonite", "pred": "Babingtonite", "exact": true, "credit": true, "raw": "Babingtonite"}
+{"model": "p27b", "species": "Babingtonite", "blank": "elements", "gold": "Ca Fe H O Si", "pred": "Ca Fe O Si Ti", "exact": false, "credit": false, "raw": "Ca Fe O Si Ti"}
+{"model": "p27b", "species": "Vermiculite", "blank": "formula", "gold": "Mg0.7(Mg,Fe,Al)6(Si,Al)8O20(OH)4·8H2O", "pred": "Staurolite", "exact": false, "credit": false, "raw": "Staurolite"}
+{"model": "p27b", "species": "Vermiculite", "blank": "species", "gold": "Vermiculite", "pred": "Chamosite", "exact": false, "credit": false, "raw": "Chamosite"}
+{"model": "p27b", "species": "Vermiculite", "blank": "elements", "gold": "Al Fe H Mg O Si", "pred": "Al Fe Mg O Si O", "exact": false, "credit": false, "raw": "Al Fe Mg O Si O"}
+{"model": "p27b", "species": "Pharmacolite", "blank": "formula", "gold": "Ca(AsO3OH)·2H2O", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"31\">1 8 3</band><band rel=\"31\">1 9 2</band><band rel"}
+{"model": "p27b", "species": "Pharmacolite", "blank": "species", "gold": "Pharmacolite", "pred": "Pharmacolite", "exact": true, "credit": true, "raw": "Pharmacolite"}
+{"model": "p27b", "species": "Pharmacolite", "blank": "elements", "gold": "As Ca H O", "pred": "As H O U", "exact": false, "credit": false, "raw": "As H O U"}
+{"model": "p27b", "species": "Matlockite", "blank": "formula", "gold": "PbClF", "pred": "PbClF", "exact": true, "credit": true, "raw": "PbClF"}
+{"model": "p27b", "species": "Matlockite", "blank": "species", "gold": "Matlockite", "pred": "Fiedlerite", "exact": false, "credit": false, "raw": "Fiedlerite"}
+{"model": "p27b", "species": "Matlockite", "blank": "elements", "gold": "Cl F Pb", "pred": "F", "exact": false, "credit": false, "raw": "F"}
+{"model": "p27b", "species": "Roweite", "blank": "formula", "gold": "Ca2Mn2B4O7(OH)6", "pred": "Roweite", "exact": false, "credit": false, "raw": "Roweite"}
+{"model": "p27b", "species": "Roweite", "blank": "species", "gold": "Roweite", "pred": "Inyoite", "exact": false, "credit": false, "raw": "Inyoite"}
+{"model": "p27b", "species": "Roweite", "blank": "elements", "gold": "B Ca H Mn O", "pred": "B:2.1H2O Mn:1.5H2O", "exact": false, "credit": false, "raw": "B:2.1H2O Mn:1.5H2O"}
+{"model": "p27b", "species": "Nosean", "blank": "formula", "gold": "Na8(Si6Al6)O24(SO4)·H2O", "pred": "", "exact": false, "credit": false, "raw": "<raman><band>4 3 4</band><band>6 2 5</band><band>6 3 9</"}
+{"model": "p27b", "species": "Nosean", "blank": "species", "gold": "Nosean", "pred": "Natroalunite", "exact": false, "credit": false, "raw": "Natroalunite"}
+{"model": "p27b", "species": "Nosean", "blank": "elements", "gold": "Al H Na O S Si", "pred": "Al Ca Cl K Si", "exact": false, "credit": false, "raw": "Al Ca Cl K Si"}
+{"model": "p27b", "species": "Fornacite", "blank": "formula", "gold": "CuPb2(CrO4)(AsO4)(OH)", "pred": "Ceruleite", "exact": false, "credit": false, "raw": "Ceruleite"}
+{"model": "p27b", "species": "Fornacite", "blank": "species", "gold": "Fornacite", "pred": "Phoenicochroite", "exact": false, "credit": false, "raw": "Phoenicochroite"}
+{"model": "p27b", "species": "Fornacite", "blank": "elements", "gold": "As Cr Cu H O Pb", "pred": "Cr O Pb As Cu H", "exact": true, "credit": true, "raw": "Cr O Pb As Cu H"}
+{"model": "p27b", "species": "Descloizite", "blank": "formula", "gold": "PbZnVO4(OH)", "pred": "Descloizite", "exact": false, "credit": false, "raw": "Descloizite"}
+{"model": "p27b", "species": "Descloizite", "blank": "species", "gold": "Descloizite", "pred": "Parascholzite", "exact": false, "credit": false, "raw": "Parascholzite"}
+{"model": "p27b", "species": "Descloizite", "blank": "elements", "gold": "H O Pb V Zn", "pred": "V", "exact": false, "credit": false, "raw": "V"}
+{"model": "p27b", "species": "Cobaltarthurite", "blank": "formula", "gold": "CoFe2(AsO4)2(OH)2·4H2O", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"17\">2 2 8</band><band rel=\"14\">2 5 6</band><band rel"}
+{"model": "p27b", "species": "Cobaltarthurite", "blank": "species", "gold": "Cobaltarthurite", "pred": "Cobaltarthurite", "exact": true, "credit": true, "raw": "Cobaltarthurite"}
+{"model": "p27b", "species": "Cobaltarthurite", "blank": "elements", "gold": "As Co Fe H O", "pred": "Fe Co H O As", "exact": true, "credit": true, "raw": "Fe Co H O As"}
+{"model": "p27b", "species": "Fersmanite", "blank": "formula", "gold": "Ca4(Na,Ca)4(Ti,Nb)4(Si2O7)2O8F3", "pred": "Na3Ca2Na2Ti2(SiO3)6O2F3", "exact": false, "credit": false, "raw": "Na3Ca2Na2Ti2(SiO3)6O2F3"}
+{"model": "p27b", "species": "Fersmanite", "blank": "species", "gold": "Fersmanite", "pred": "Fersmanite", "exact": true, "credit": true, "raw": "Fersmanite"}
+{"model": "p27b", "species": "Fersmanite", "blank": "elements", "gold": "Ca F Na Nb O Si Ti", "pred": "Ca, Na, Ti, Nb, Si", "exact": false, "credit": false, "raw": "Ca, Na, Ti, Nb, Si"}
+{"model": "p27b", "species": "Seeligerite", "blank": "formula", "gold": "Pb3(IO4)Cl3", "pred": "Zabuyelite", "exact": false, "credit": false, "raw": "Zabuyelite"}
+{"model": "p27b", "species": "Seeligerite", "blank": "species", "gold": "Seeligerite", "pred": "Pseudograndreefite", "exact": false, "credit": false, "raw": "Pseudograndreefite"}
+{"model": "p27b", "species": "Seeligerite", "blank": "elements", "gold": "Cl I O Pb", "pred": "Pb I 4 0 3 Cl I 4 5 1", "exact": false, "credit": false, "raw": "Pb I 4 0 3 Cl I 4 5 1"}
+{"model": "p27b", "species": "Chloroxiphite", "blank": "formula", "gold": "Pb3CuO2Cl2(OH)2", "pred": "Pseudoboleite", "exact": false, "credit": false, "raw": "Pseudoboleite"}
+{"model": "p27b", "species": "Chloroxiphite", "blank": "species", "gold": "Chloroxiphite", "pred": "Diaboleite", "exact": false, "credit": false, "raw": "Diaboleite"}
+{"model": "p27b", "species": "Chloroxiphite", "blank": "elements", "gold": "Cl Cu H O Pb", "pred": "Cl Cu H O Pb", "exact": true, "credit": true, "raw": "Cl Cu H O Pb"}
+{"model": "p27b", "species": "Lovozerite", "blank": "formula", "gold": "Na3CaZrSi6O15(OH)3", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"100\">5 0 6</band><band rel=\"84\">5 1 7</band><band rel"}
+{"model": "p27b", "species": "Lovozerite", "blank": "species", "gold": "Lovozerite", "pred": "Lovozerite", "exact": true, "credit": true, "raw": "Lovozerite"}
+{"model": "p27b", "species": "Lovozerite", "blank": "elements", "gold": "Ca H Na O Si Zr", "pred": "Na3CaZrSi6O15(OH)3", "exact": false, "credit": false, "raw": "Na3CaZrSi6O15(OH)3"}
+{"model": "p27b", "species": "Ferrostrunzite", "blank": "formula", "gold": "FeFe2(PO4)2(OH)2·6H2O", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"79\">2 3 4</band><band rel=\"76\">2 5 5</band><band rel"}
+{"model": "p27b", "species": "Ferrostrunzite", "blank": "species", "gold": "Ferrostrunzite", "pred": "Vivianite", "exact": false, "credit": false, "raw": "Vivianite"}
+{"model": "p27b", "species": "Ferrostrunzite", "blank": "elements", "gold": "Fe H O P", "pred": "Fe Fe O P Fe", "exact": false, "credit": false, "raw": "Fe Fe O P Fe"}
+{"model": "p27b", "species": "Paulingite-K", "blank": "formula", "gold": "(K,Ca,Na,Ba,)10(Si,Al)42O84·34H2O", "pred": "Paulingite-K", "exact": false, "credit": false, "raw": "Paulingite-K"}
+{"model": "p27b", "species": "Paulingite-K", "blank": "species", "gold": "Paulingite-K", "pred": "Barytolamprophyllite", "exact": false, "credit": false, "raw": "Barytolamprophyllite"}
+{"model": "p27b", "species": "Paulingite-K", "blank": "elements", "gold": "Al Ba Ca H K Na O Si", "pred": "K, Ca, Na, Ba", "exact": false, "credit": false, "raw": "K, Ca, Na, Ba"}
+{"model": "p27b", "species": "Tennantite-(Ni)", "blank": "formula", "gold": "Cu6(Cu4Ni2)As4S13", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"25\">2 6 7</band><band rel=\"35\">2 8 0</band><band rel"}
+{"model": "p27b", "species": "Tennantite-(Ni)", "blank": "species", "gold": "Tennantite-(Ni)", "pred": "Tennantite-(Ni)", "exact": true, "credit": true, "raw": "Tennantite-(Ni)"}
+{"model": "p27b", "species": "Tennantite-(Ni)", "blank": "elements", "gold": "As Cu Ni S", "pred": "As Cu Ni Cu Ni As", "exact": false, "credit": false, "raw": "As Cu Ni Cu Ni As"}
+{"model": "p27b", "species": "Berlinite", "blank": "formula", "gold": "AlPO4", "pred": "Berlinite", "exact": false, "credit": false, "raw": "Berlinite"}
+{"model": "p27b", "species": "Berlinite", "blank": "species", "gold": "Berlinite", "pred": "Gatumbaite", "exact": false, "credit": false, "raw": "Gatumbaite"}
+{"model": "p27b", "species": "Berlinite", "blank": "elements", "gold": "Al O P", "pred": "Pb, Mn", "exact": false, "credit": false, "raw": "Pb, Mn"}
+{"model": "p27b", "species": "Sekaninaite", "blank": "formula", "gold": "Fe2Al3(AlSi5)O18", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"26\">1 5 2</band><band rel=\"23\">2 3 7</band><band rel"}
+{"model": "p27b", "species": "Sekaninaite", "blank": "species", "gold": "Sekaninaite", "pred": "Almandine", "exact": false, "credit": false, "raw": "Almandine"}
+{"model": "p27b", "species": "Sekaninaite", "blank": "elements", "gold": "Al Fe O Si", "pred": "Fe K Na O Si", "exact": false, "credit": false, "raw": "Fe K Na O Si"}
+{"model": "p27b", "species": "Namibite", "blank": "formula", "gold": "Cu(BiO)2VO4(OH)", "pred": "Vandenbrandeite", "exact": false, "credit": false, "raw": "Vandenbrandeite"}
+{"model": "p27b", "species": "Namibite", "blank": "species", "gold": "Namibite", "pred": "Clinobisvanite", "exact": false, "credit": false, "raw": "Clinobisvanite"}
+{"model": "p27b", "species": "Namibite", "blank": "elements", "gold": "Bi Cu H O V", "pred": "Cu, Bi, V, O", "exact": false, "credit": false, "raw": "Cu, Bi, V, O"}
+{"model": "p27b", "species": "Magnesio-riebeckite", "blank": "formula", "gold": "Na2(Mg3Fe2)Si8O22(OH)2", "pred": "Ferro-riebeckite", "exact": false, "credit": false, "raw": "Ferro-riebeckite"}
+{"model": "p27b", "species": "Magnesio-riebeckite", "blank": "species", "gold": "Magnesio-riebeckite", "pred": "Magnesio-riebeckite", "exact": true, "credit": true, "raw": "Magnesio-riebeckite"}
+{"model": "p27b", "species": "Magnesio-riebeckite", "blank": "elements", "gold": "Fe H Mg Na O Si", "pred": "Na, Mg, Fe, Fe, Ca, Si", "exact": false, "credit": false, "raw": "Na, Mg, Fe, Fe, Ca, Si"}
+{"model": "p27b", "species": "Bayldonite", "blank": "formula", "gold": "Cu3PbO(AsO3OH)2(OH)2", "pred": "Pseudoboleite", "exact": false, "credit": false, "raw": "Pseudoboleite"}
+{"model": "p27b", "species": "Bayldonite", "blank": "species", "gold": "Bayldonite", "pred": "Bayldonite", "exact": true, "credit": true, "raw": "Bayldonite"}
+{"model": "p27b", "species": "Bayldonite", "blank": "elements", "gold": "As Cu H O Pb", "pred": "Cu, H, O", "exact": false, "credit": false, "raw": "Cu, H, O"}
+{"model": "p27b", "species": "Afmite", "blank": "formula", "gold": "Al3(OH)4(H2O)3(PO4)(PO3OH)·H2O", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"83\">1 0 1 4</band><band rel=\"100\">1 0 4 9</"}
+{"model": "p27b", "species": "Afmite", "blank": "species", "gold": "Afmite", "pred": "Afmite", "exact": true, "credit": true, "raw": "Afmite"}
+{"model": "p27b", "species": "Afmite", "blank": "elements", "gold": "Al H O P", "pred": "Al(OH)3, H2O, O", "exact": false, "credit": false, "raw": "Al(OH)3, H2O, O"}
+{"model": "p27b", "species": "Schafarzikite", "blank": "formula", "gold": "FeSb2O4", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"16\">1 2 0</band><band rel=\"38\">1 5 9</band><band rel"}
+{"model": "p27b", "species": "Schafarzikite", "blank": "species", "gold": "Schafarzikite", "pred": "Schafarzikite", "exact": true, "credit": true, "raw": "Schafarzikite"}
+{"model": "p27b", "species": "Schafarzikite", "blank": "elements", "gold": "Fe O Sb", "pred": "Fe O Sb", "exact": true, "credit": true, "raw": "Fe O Sb"}
+{"model": "p27b", "species": "Raguinite", "blank": "formula", "gold": "TlFeS2", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"100\">1 3 9</band><band rel=\"80\">1 7 2</band><band rel"}
+{"model": "p27b", "species": "Raguinite", "blank": "species", "gold": "Raguinite", "pred": "Avicennite", "exact": false, "credit": false, "raw": "Avicennite"}
+{"model": "p27b", "species": "Raguinite", "blank": "elements", "gold": "Fe S Tl", "pred": "S", "exact": false, "credit": false, "raw": "S"}
+{"model": "p27b", "species": "Phosphoferrite", "blank": "formula", "gold": "Fe3(PO4)2(H2O)3", "pred": "", "exact": false, "credit": false, "raw": "<raman><band>5 8 8</band><band>6 0 4</band><band>9 6 6</"}
+{"model": "p27b", "species": "Phosphoferrite", "blank": "species", "gold": "Phosphoferrite", "pred": "Barbosalite", "exact": false, "credit": false, "raw": "Barbosalite"}
+{"model": "p27b", "species": "Phosphoferrite", "blank": "elements", "gold": "Fe H O P", "pred": "Fe O P Ti", "exact": false, "credit": false, "raw": "Fe O P Ti"}
+{"model": "p27b", "species": "Dietrichite", "blank": "formula", "gold": "ZnAl2(SO4)4·22H2O", "pred": "Dietrichite", "exact": false, "credit": false, "raw": "Dietrichite"}
+{"model": "p27b", "species": "Dietrichite", "blank": "species", "gold": "Dietrichite", "pred": "Glaucocerinite", "exact": false, "credit": false, "raw": "Glaucocerinite"}
+{"model": "p27b", "species": "Dietrichite", "blank": "elements", "gold": "Al H O S Zn", "pred": "Al2(SO4)4·22H2O", "exact": false, "credit": false, "raw": "Al2(SO4)4·22H2O"}
+{"model": "p27b", "species": "Kenorozhdestvenskayaite-(Fe)", "blank": "formula", "gold": "[Ag6](Ag4Fe2)Sb4S12", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"31\">2 8 7</band><band rel=\"50\">3 0 8</band><band rel"}
+{"model": "p27b", "species": "Kenorozhdestvenskayaite-(Fe)", "blank": "species", "gold": "Kenorozhdestvenskayaite-(Fe)", "pred": "Braunite", "exact": false, "credit": false, "raw": "Braunite"}
+{"model": "p27b", "species": "Kenorozhdestvenskayaite-(Fe)", "blank": "elements", "gold": "Ag Fe S Sb", "pred": "Ag, Fe, Sb", "exact": false, "credit": false, "raw": "Ag, Fe, Sb"}
+{"model": "p27b", "species": "Eudialyte", "blank": "formula", "gold": "Na15Ca6Fe3Zr3Si(Si25O73)(O,OH,H2O)3(Cl,OH)2", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"70\">5 4 3</band><band rel=\"99\">5 6 0</band><band rel"}
+{"model": "p27b", "species": "Eudialyte", "blank": "species", "gold": "Eudialyte", "pred": "Lemoynite", "exact": false, "credit": false, "raw": "Lemoynite"}
+{"model": "p27b", "species": "Eudialyte", "blank": "elements", "gold": "Ca Cl Fe H Na O Si Zr", "pred": "Na, Ca, Fe, Zr, Si", "exact": false, "credit": false, "raw": "Na, Ca, Fe, Zr, Si"}
+{"model": "p27b", "species": "Pseudomarkeyite", "blank": "formula", "gold": "Ca8(UO2)4(CO3)12(H2O)18·3H2O", "pred": "Markeyite", "exact": false, "credit": false, "raw": "Markeyite"}
+{"model": "p27b", "species": "Pseudomarkeyite", "blank": "species", "gold": "Pseudomarkeyite", "pred": "Metauroxite", "exact": false, "credit": false, "raw": "Metauroxite"}
+{"model": "p27b", "species": "Pseudomarkeyite", "blank": "elements", "gold": "C Ca H O U", "pred": "Ca, Cu, H, O", "exact": false, "credit": false, "raw": "Ca, Cu, H, O"}
+{"model": "p27b", "species": "Woodhouseite", "blank": "formula", "gold": "CaAl3(SO4)(PO4)(OH)6", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"36\">1 8 0</band><band rel=\"20\">2 4 8</band><band rel"}
+{"model": "p27b", "species": "Woodhouseite", "blank": "species", "gold": "Woodhouseite", "pred": "Gatumbaite", "exact": false, "credit": false, "raw": "Gatumbaite"}
+{"model": "p27b", "species": "Woodhouseite", "blank": "elements", "gold": "Al Ca H O P S", "pred": "Al H O P Pb", "exact": false, "credit": false, "raw": "Al H O P Pb"}
+{"model": "p27b", "species": "Stringhamite", "blank": "formula", "gold": "CaCuSiO4·H2O", "pred": "Stringhamite", "exact": false, "credit": false, "raw": "Stringhamite"}
+{"model": "p27b", "species": "Stringhamite", "blank": "species", "gold": "Stringhamite", "pred": "Jasmundite", "exact": false, "credit": false, "raw": "Jasmundite"}
+{"model": "p27b", "species": "Stringhamite", "blank": "elements", "gold": "Ca Cu H O Si", "pred": "Ca Cu Si O4 • H2 O", "exact": false, "credit": false, "raw": "Ca Cu Si O4 • H2 O"}
+{"model": "p27b", "species": "Monazite-(Ce)", "blank": "formula", "gold": "CePO4", "pred": "Monazite-(Ce)", "exact": false, "credit": false, "raw": "Monazite-(Ce)"}
+{"model": "p27b", "species": "Monazite-(Ce)", "blank": "species", "gold": "Monazite-(Ce)", "pred": "Monazite-(Ce)", "exact": true, "credit": true, "raw": "Monazite-(Ce)"}
+{"model": "p27b", "species": "Monazite-(Ce)", "blank": "elements", "gold": "Ce O P", "pred": "Ce, P, O", "exact": false, "credit": false, "raw": "Ce, P, O"}
+{"model": "p27b", "species": "Markascherite", "blank": "formula", "gold": "Cu3MoO4(OH)4", "pred": "Lindgrenite", "exact": false, "credit": false, "raw": "Lindgrenite"}
+{"model": "p27b", "species": "Markascherite", "blank": "species", "gold": "Markascherite", "pred": "Lindgrenite", "exact": false, "credit": false, "raw": "Lindgrenite"}
+{"model": "p27b", "species": "Markascherite", "blank": "elements", "gold": "Cu H Mo O", "pred": "Cu Mo O S", "exact": false, "credit": false, "raw": "Cu Mo O S"}
+{"model": "p27b", "species": "Magnesioaubertite", "blank": "formula", "gold": "MgAl(SO4)2Cl·14H2O", "pred": "Magnesioaubertite", "exact": false, "credit": false, "raw": "Magnesioaubertite"}
+{"model": "p27b", "species": "Magnesioaubertite", "blank": "species", "gold": "Magnesioaubertite", "pred": "Magnesioaubertite", "exact": true, "credit": true, "raw": "Magnesioaubertite"}
+{"model": "p27b", "species": "Magnesioaubertite", "blank": "elements", "gold": "Al Cl H Mg O S", "pred": "Al (24.3) H (7.2) O (50.8) S (8.2)", "exact": false, "credit": false, "raw": "Al (24.3) H (7.2) O (50.8) S (8.2)"}
+{"model": "p27b", "species": "Biphosphammite", "blank": "formula", "gold": "H2(NH4)PO4", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"29\">1 7 8</band><band rel=\"14\">2 0 2</band><band rel"}
+{"model": "p27b", "species": "Biphosphammite", "blank": "species", "gold": "Biphosphammite", "pred": "H2NPO4", "exact": false, "credit": false, "raw": "H2NPO4"}
+{"model": "p27b", "species": "Biphosphammite", "blank": "elements", "gold": "H N O P", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"14\">1 1 8</band><band rel=\"13\">1 3 2</band><band rel"}
+{"model": "p27b", "species": "Olivenite", "blank": "formula", "gold": "Cu2AsO4(OH)", "pred": "Olivenite", "exact": false, "credit": false, "raw": "Olivenite"}
+{"model": "p27b", "species": "Olivenite", "blank": "species", "gold": "Olivenite", "pred": "Lammerite", "exact": false, "credit": false, "raw": "Lammerite"}
+{"model": "p27b", "species": "Olivenite", "blank": "elements", "gold": "As Cu H O", "pred": "Cu As H O", "exact": true, "credit": true, "raw": "Cu As H O"}
+{"model": "p27b", "species": "Segelerite", "blank": "formula", "gold": "CaMgFe(PO4)2(OH)·4H2O", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"26\">2 1 5</band><band rel=\"20\">2 4 1</band><band rel"}
+{"model": "p27b", "species": "Segelerite", "blank": "species", "gold": "Segelerite", "pred": "Calcioferrite", "exact": false, "credit": false, "raw": "Calcioferrite"}
+{"model": "p27b", "species": "Segelerite", "blank": "elements", "gold": "Ca Fe H Mg O P", "pred": "Ca Fe H O P Mg", "exact": true, "credit": true, "raw": "Ca Fe H O P Mg"}
+{"model": "p27b", "species": "Sperrylite", "blank": "formula", "gold": "PtAs2", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"100\">2 1 2</band><band rel=\"22\">2 2 1</band><band rel"}
+{"model": "p27b", "species": "Sperrylite", "blank": "species", "gold": "Sperrylite", "pred": "Sperrylite", "exact": true, "credit": true, "raw": "Sperrylite"}
+{"model": "p27b", "species": "Sperrylite", "blank": "elements", "gold": "As Pt", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"100\">2 1 2</band><band rel=\"23\">2 2 1</band><band rel"}
+{"model": "p27b", "species": "Ribbeite", "blank": "formula", "gold": "Mn5(SiO4)2(OH)2", "pred": "Hauerite", "exact": false, "credit": false, "raw": "Hauerite"}
+{"model": "p27b", "species": "Ribbeite", "blank": "species", "gold": "Ribbeite", "pred": "Braunite", "exact": false, "credit": false, "raw": "Braunite"}
+{"model": "p27b", "species": "Ribbeite", "blank": "elements", "gold": "H Mn O Si", "pred": "Mn, Si, O", "exact": false, "credit": false, "raw": "Mn, Si, O"}
+{"model": "p27b", "species": "Swedenborgite", "blank": "formula", "gold": "NaBe4SbO7", "pred": "Swedenborgite", "exact": false, "credit": false, "raw": "Swedenborgite"}
+{"model": "p27b", "species": "Swedenborgite", "blank": "species", "gold": "Swedenborgite", "pred": "Swedenborgite", "exact": true, "credit": true, "raw": "Swedenborgite"}
+{"model": "p27b", "species": "Swedenborgite", "blank": "elements", "gold": "Be Na O Sb", "pred": "Na, Be, Sb", "exact": false, "credit": false, "raw": "Na, Be, Sb"}
+{"model": "p27b", "species": "Shomiokite-(Y)", "blank": "formula", "gold": "Na3Y(CO3)3·3H2O", "pred": "", "exact": false, "credit": false, "raw": "<raman><band>1 7 2</band><band>1 8 7</band><band>1 9 6</"}
+{"model": "p27b", "species": "Shomiokite-(Y)", "blank": "species", "gold": "Shomiokite-(Y)", "pred": "Lecoqite-(Y)", "exact": false, "credit": false, "raw": "Lecoqite-(Y)"}
+{"model": "p27b", "species": "Shomiokite-(Y)", "blank": "elements", "gold": "C H Na O Y", "pred": "Na3Y(CO3)3·3H2O", "exact": false, "credit": false, "raw": "Na3Y(CO3)3·3H2O"}
+{"model": "p27b", "species": "Hentschelite", "blank": "formula", "gold": "CuFe2(PO4)2(OH)2", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"32\">2 6 2</band><band rel=\"26\">3 1 1</band><band rel"}
+{"model": "p27b", "species": "Hentschelite", "blank": "species", "gold": "Hentschelite", "pred": "Hentschelite", "exact": true, "credit": true, "raw": "Hentschelite"}
+{"model": "p27b", "species": "Hentschelite", "blank": "elements", "gold": "Cu Fe H O P", "pred": "Fe H O P Cu", "exact": true, "credit": true, "raw": "Fe H O P Cu"}
+{"model": "p27b", "species": "Petterdite", "blank": "formula", "gold": "PbCr2(CO3)2(OH)4·H2O", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"45\">2 0 5</band><band rel=\"45\">2 9 6</band><band rel"}
+{"model": "p27b", "species": "Petterdite", "blank": "species", "gold": "Petterdite", "pred": "Petterdite", "exact": true, "credit": true, "raw": "Petterdite"}
+{"model": "p27b", "species": "Petterdite", "blank": "elements", "gold": "C Cr H O Pb", "pred": "C Cr H O Pb", "exact": true, "credit": true, "raw": "C Cr H O Pb"}
+{"model": "p27b", "species": "Semseyite", "blank": "formula", "gold": "Pb9Sb8S21", "pred": "Sb", "exact": false, "credit": false, "raw": "Sb"}
+{"model": "p27b", "species": "Semseyite", "blank": "species", "gold": "Semseyite", "pred": "Boulangerite", "exact": false, "credit": false, "raw": "Boulangerite"}
+{"model": "p27b", "species": "Semseyite", "blank": "elements", "gold": "Pb S Sb", "pred": "Sb", "exact": false, "credit": false, "raw": "Sb"}
+{"model": "p27b", "species": "Kurnakovite", "blank": "formula", "gold": "MgB3O3(OH)5·5H2O", "pred": "Kurnakovite", "exact": false, "credit": false, "raw": "Kurnakovite"}
+{"model": "p27b", "species": "Kurnakovite", "blank": "species", "gold": "Kurnakovite", "pred": "Preobrazhenskite", "exact": false, "credit": false, "raw": "Preobrazhenskite"}
+{"model": "p27b", "species": "Kurnakovite", "blank": "elements", "gold": "B H Mg O", "pred": "B3O3(OH)5·5H2O", "exact": false, "credit": false, "raw": "B3O3(OH)5·5H2O"}
+{"model": "p27b", "species": "Wenlanzhangite-(Y)", "blank": "formula", "gold": "Y2V2V2(SiO4)2O4(OH)4", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"30\">1 9 7</band><band rel=\"20\">2 3 0</band><band rel"}
+{"model": "p27b", "species": "Wenlanzhangite-(Y)", "blank": "species", "gold": "Wenlanzhangite-(Y)", "pred": "Wenlanzhangite-(Y)", "exact": true, "credit": true, "raw": "Wenlanzhangite-(Y)"}
+{"model": "p27b", "species": "Wenlanzhangite-(Y)", "blank": "elements", "gold": "H O Si V Y", "pred": "Y, Si, V, O", "exact": false, "credit": false, "raw": "Y, Si, V, O"}
+{"model": "p27b", "species": "Kermesite", "blank": "formula", "gold": "Sb2OS2", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"15\">1 3 1</band><band rel=\"19\">1 4 8</band><band rel"}
+{"model": "p27b", "species": "Kermesite", "blank": "species", "gold": "Kermesite", "pred": "Senarmontite", "exact": false, "credit": false, "raw": "Senarmontite"}
+{"model": "p27b", "species": "Kermesite", "blank": "elements", "gold": "O S Sb", "pred": "Sb", "exact": false, "credit": false, "raw": "Sb"}
+{"model": "p27b", "species": "Argentopyrite", "blank": "formula", "gold": "AgFeFeS3", "pred": "Argentopyrite", "exact": false, "credit": false, "raw": "Argentopyrite"}
+{"model": "p27b", "species": "Argentopyrite", "blank": "species", "gold": "Argentopyrite", "pred": "Argentopyrite", "exact": true, "credit": true, "raw": "Argentopyrite"}
+{"model": "p27b", "species": "Argentopyrite", "blank": "elements", "gold": "Ag Fe S", "pred": "Fe Ag", "exact": false, "credit": false, "raw": "Fe Ag"}
+{"model": "p27b", "species": "Zincolivenite", "blank": "formula", "gold": "CuZnAsO4(OH)", "pred": "", "exact": false, "credit": false, "raw": "<raman><band>1 7 9</band><band>2 2 2</band><band>2 8 0</"}
+{"model": "p27b", "species": "Zincolivenite", "blank": "species", "gold": "Zincolivenite", "pred": "Claraite", "exact": false, "credit": false, "raw": "Claraite"}
+{"model": "p27b", "species": "Zincolivenite", "blank": "elements", "gold": "As Cu H O Zn", "pred": "As Cu H O Zn", "exact": true, "credit": true, "raw": "As Cu H O Zn"}
+{"model": "p27b", "species": "Suredaite", "blank": "formula", "gold": "PbSnS3", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"30\">2 0 4</band><band rel=\"18\">2 1 7</band><band rel"}
+{"model": "p27b", "species": "Suredaite", "blank": "species", "gold": "Suredaite", "pred": "Boulangerite", "exact": false, "credit": false, "raw": "Boulangerite"}
+{"model": "p27b", "species": "Suredaite", "blank": "elements", "gold": "Pb S Sn", "pred": "Sn Sb Pb", "exact": false, "credit": false, "raw": "Sn Sb Pb"}
+{"model": "p27b", "species": "Ammoniojarosite", "blank": "formula", "gold": "NH4Fe3(SO4)2(OH)6", "pred": "", "exact": false, "credit": false, "raw": "<raman><band>2 1 5</band><band>4 2 2</band><band>1 0 0 "}
+{"model": "p27b", "species": "Ammoniojarosite", "blank": "species", "gold": "Ammoniojarosite", "pred": "Ammoniojarosite", "exact": true, "credit": true, "raw": "Ammoniojarosite"}
+{"model": "p27b", "species": "Ammoniojarosite", "blank": "elements", "gold": "Fe H N O S", "pred": "Fe O S Si N", "exact": false, "credit": false, "raw": "Fe O S Si N"}
+{"model": "p27b", "species": "Schuetteite", "blank": "formula", "gold": "Hg3O2SO4", "pred": "", "exact": false, "credit": false, "raw": "<raman><band rel=\"100\">2 1 6</band><band rel=\"21\">3 3 1</band><band rel"}
+{"model": "p27b", "species": "Schuetteite", "blank": "species", "gold": "Schuetteite", "pred": "Schuetteite", "exact": true, "credit": true, "raw": "Schuetteite"}
+{"model": "p27b", "species": "Schuetteite", "blank": "elements", "gold": "Hg O S", "pred": "Hg O S", "exact": true, "credit": true, "raw": "Hg O S"}

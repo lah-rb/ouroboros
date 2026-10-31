@@ -1011,6 +1011,42 @@
       "run_dir": "~/models/rock-olmo/p27b-c7-xml4-r44-s2a",
       "result": "§27b THE FINAL CHAIN's endpoint (1-sqrt anneal, 2,040 steps): LIBS alone 0.67 (p26f 0.00), Raman+LIBS 0.80, full MMLU 38.15 (p26f 34.66), GENERAL 58.77, wikitext 19.30, real k8 0.45 (p26f 0.57), count 0.53 mixtures / 0.61 singles; F2 pass, F1 F3 F4 F5 F6 F7 fail (PROCEDURE §27b result)",
       "fp32": "~/models/rock-olmo/p27b-c7-xml4-r44-s2a/final_fp32"
+    },
+    {
+      "name": "p28-c7-xml5-r45-s2",
+      "date": "2026-10-30",
+      "parent": "p27b-c7-xml4-r44-s1",
+      "path": "~/models/rock-olmo/p28-c7-xml5-r45-s2/final",
+      "run_dir": "~/models/rock-olmo/p28-c7-xml5-r45-s2",
+      "result": "§28 budget arm in xml5 (5,174 steps held at 2.13757e-5 from p27b's hot stage 1, 169.5 M tokens, 18.15 M tok/h): GENERAL 57.9, MMLU 35.96 (full 37.24), wikitext 18.44, copy exact 0.170 / NLL 4.884; the parent of the three anneal arms (PROCEDURE §28 result)",
+      "fp32": "~/models/rock-olmo/p28-c7-xml5-r45-s2/final_fp32"
+    },
+    {
+      "name": "p28-c7-xml5-r45-s2a",
+      "date": "2026-10-31",
+      "parent": "p28-c7-xml5-r45-s2",
+      "path": "~/models/rock-olmo/p28-c7-xml5-r45-s2a/final",
+      "run_dir": "~/models/rock-olmo/p28-c7-xml5-r45-s2a",
+      "result": "§28 the one-epoch anneal (2,599 steps, 1-sqrt to 0): the count is a band-count shortcut (two phases 98 % at 16+ bands, 2 % at 9-12), singles' identification 0.79 (p27b 0.97), real k8 0.45 (0.51), lookup on the gold group 0.64 (0.82), LIBS alone 0.66 (= p27b; shared sets at the 0.33 ceiling), fact row 60/60 formula, 55/60 name; full MMLU 38.16, GENERAL 58.5, wikitext 20.3; G4 pass, G1 G2 G3 G5 fail (PROCEDURE §28 result)",
+      "fp32": "~/models/rock-olmo/p28-c7-xml5-r45-s2a/final_fp32"
+    },
+    {
+      "name": "p28-c7-xml5-r45-s2a-e038",
+      "date": "2026-10-31",
+      "parent": "p28-c7-xml5-r45-s2",
+      "path": "~/models/rock-olmo/p28-c7-xml5-r45-s2a-e038/final",
+      "run_dir": "~/models/rock-olmo/p28-c7-xml5-r45-s2a-e038",
+      "result": "§28 the 999-step anneal arm (int(2599 x 0.3846)): within 2-3 points of the one-epoch arm on identification (singles 0.77, real k8 0.42, LIBS 0.63), the same count shortcut and fact row (60/60, 54/60); full MMLU 38.26, GENERAL 58.74, wikitext 19.89 -- G6 better, G7's 1-point bar missed on G5 (PROCEDURE §28 result)",
+      "fp32": "~/models/rock-olmo/p28-c7-xml5-r45-s2a-e038/final_fp32"
+    },
+    {
+      "name": "p28-c7-xml5-r45-s2a-e004",
+      "date": "2026-10-31",
+      "parent": "p28-c7-xml5-r45-s2",
+      "path": "~/models/rock-olmo/p28-c7-xml5-r45-s2a-e004/final",
+      "run_dir": "~/models/rock-olmo/p28-c7-xml5-r45-s2a-e004",
+      "result": "§28 the 100-step anneal arm (operator, 10-31): identification lowest of the three (singles 0.69, real k8 0.35, clean key 0.72), fact row 58/60 and 50/60, the same count shortcut; the best general numbers (GENERAL 59.13, LAMBADA 45.0, wikitext 19.59; full MMLU 37.84) -- the anneal's length (and its fresh blocks) buys identification (PROCEDURE §28 result)",
+      "fp32": "~/models/rock-olmo/p28-c7-xml5-r45-s2a-e004/final_fp32"
     }
   ],
   "groups": [
@@ -1436,6 +1472,18 @@
         "p27b-c7-xml4-r44-s1",
         "p27b-c7-xml4-r44-s2",
         "p27b-c7-xml4-r44-s2a"
+      ]
+    },
+    {
+      "r": 45,
+      "launched": "2026-10-30",
+      "section": "28",
+      "design": "§28 stage 2 in xml5 (instrument floor, 4-own-band targets, the species-fact row, real variants 6) held from p27b's hot stage 1, then three anneal arms (one epoch / 999 / 100 steps). DONE 2026-10-31: the fact row learned (60/60 formula), the count learned the band total (16+ bands = two phases), identification from few bands fell 6-18 points against p27b, LIBS alone unchanged at the shared-set ceiling (PROCEDURE §28 result)",
+      "models": [
+        "p28-c7-xml5-r45-s2",
+        "p28-c7-xml5-r45-s2a",
+        "p28-c7-xml5-r45-s2a-e038",
+        "p28-c7-xml5-r45-s2a-e004"
       ]
     }
   ]

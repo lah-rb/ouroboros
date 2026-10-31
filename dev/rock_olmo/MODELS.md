@@ -35,10 +35,11 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 - `xml4`: the stepwise sample (PROCEDURE 26f, the operator's design): single-step calls with the bookkeeping in code -- count the phases (<sample num>), fill one phase at a time from the raw bands not yet claimed (code subtracts; the remainder is impurities), then name each group by a lookup (LIBS shown in the count and the lookups); stage 2 in this format alone, from the stage-1 endpoint
 - `xml3`: the name-first sample (PROCEDURE 26c): each phase names itself, then claims the observed bands it explains, then its elements; a <rest> line after each phase lists the bands not yet claimed; with LIBS the answer opens with the element reading of the lines. Stage 2 in this format alone, from the stage-1 endpoint
 - `fin1`: finishing OLMo 2's own stage-2 anneal from an intermediate ingredient-3 checkpoint (PROCEDURE 24)
+- `xml5`: the stepwise sample under the identification floor (PROCEDURE §28): what a sample shows is what the instrument reports (every band above its intensity floor), a phase with fewer than four own bands is not a target, the species-fact row binds each species to its formula and element set (formula back in the format); stage 2 in this format from p27b's hot stage-1 endpoint
 
 ## Runs
 
-Every training launch since the first, in order; the next takes r45. A number is kept whatever happened to the run; a planned name that never launched took none.
+Every training launch since the first, in order; the next takes r46. A number is kept whatever happened to the run; a planned name that never launched took none.
 
 | r | launched | section | design | checkpoints |
 |---|---|---|---|---|
@@ -86,6 +87,7 @@ Every training launch since the first, in order; the next takes r45. A number is
 | r42 | 2026-10-28 | 26f | running: §26f budget arm (xml4 stepwise: count, fill, lookup; Handbook-association mixtures; held 2e-5) | `p26f-c7-xml4-r42-s2`, `p26f-c7-xml4-r42-s2a` |
 | r43 | 2026-10-29 | 27 | running: §27 stage 0: p24c's hot checkpoint-1500 ridden out at 2.13757e-5 in 250-step chunks under the PSM / loss / bench trigger | `p27-c7-xml4-r43-s0`, `p27-c7-xml4-r43-s1` |
 | r44 | 2026-10-29 | 27b | running: §27b stage 1 from stage-0 step 1,500 (p24c's hot checkpoint), else as p27's stage 1; to step 1,600 for the branch comparison | `p27b-c7-xml4-r44-s1`, `p27b-c7-xml4-r44-s2`, `p27b-c7-xml4-r44-s2a` |
+| r45 | 2026-10-30 | 28 | §28 stage 2 in xml5 (instrument floor, 4-own-band targets, the species-fact row, real variants 6) held from p27b's hot stage 1, then three anneal arms (one epoch / 999 / 100 steps). DONE 2026-10-31: the fact row learned (60/60 formula), the count learned the band total (16+ bands = two phases), identification from few bands fell 6-18 points against p27b, LIBS alone unchanged at the shared-set ceiling (PROCEDURE §28 result) | `p28-c7-xml5-r45-s2`, `p28-c7-xml5-r45-s2a`, `p28-c7-xml5-r45-s2a-e038`, `p28-c7-xml5-r45-s2a-e004` |
 
 ## Corpora
 
@@ -170,6 +172,10 @@ Every training launch since the first, in order; the next takes r45. A number is
 | `p27b-c7-xml4-r44-s1` |  | `p24c-c6-xml1-r27-s0` | 2026-10-29 |  | §27b stage 1 from stage-0 step 1,500 (p24c's hot checkpoint), one epoch, 4,190 steps at 2.138e-5 held: copy_suffix NLL 4.21 / exact 0.212, full MMLU 36.42, GENERAL 62.37, wikitext 13.94 (p23 s1: 4.43 / 0.194, 35.84, 61.82, 14.24) |
 | `p27b-c7-xml4-r44-s2` |  | `p27b-c7-xml4-r44-s1` | 2026-10-30 |  | §27b stage 2 budget arm, xml4 + the §27 fixes, 4,194 steps held: copy_suffix NLL 4.59, full MMLU 37.12, GENERAL 58.49, wikitext 17.63 |
 | `p27b-c7-xml4-r44-s2a` |  | `p27b-c7-xml4-r44-s2` | 2026-10-30 |  | §27b THE FINAL CHAIN's endpoint (1-sqrt anneal, 2,040 steps): LIBS alone 0.67 (p26f 0.00), Raman+LIBS 0.80, full MMLU 38.15 (p26f 34.66), GENERAL 58.77, wikitext 19.30, real k8 0.45 (p26f 0.57), count 0.53 mixtures / 0.61 singles; F2 pass, F1 F3 F4 F5 F6 F7 fail (PROCEDURE §27b result) |
+| `p28-c7-xml5-r45-s2` |  | `p27b-c7-xml4-r44-s1` | 2026-10-30 |  | §28 budget arm in xml5 (5,174 steps held at 2.13757e-5 from p27b's hot stage 1, 169.5 M tokens, 18.15 M tok/h): GENERAL 57.9, MMLU 35.96 (full 37.24), wikitext 18.44, copy exact 0.170 / NLL 4.884; the parent of the three anneal arms (PROCEDURE §28 result) |
+| `p28-c7-xml5-r45-s2a` |  | `p28-c7-xml5-r45-s2` | 2026-10-31 |  | §28 the one-epoch anneal (2,599 steps, 1-sqrt to 0): the count is a band-count shortcut (two phases 98 % at 16+ bands, 2 % at 9-12), singles' identification 0.79 (p27b 0.97), real k8 0.45 (0.51), lookup on the gold group 0.64 (0.82), LIBS alone 0.66 (= p27b; shared sets at the 0.33 ceiling), fact row 60/60 formula, 55/60 name; full MMLU 38.16, GENERAL 58.5, wikitext 20.3; G4 pass, G1 G2 G3 G5 fail (PROCEDURE §28 result) |
+| `p28-c7-xml5-r45-s2a-e038` |  | `p28-c7-xml5-r45-s2` | 2026-10-31 |  | §28 the 999-step anneal arm (int(2599 x 0.3846)): within 2-3 points of the one-epoch arm on identification (singles 0.77, real k8 0.42, LIBS 0.63), the same count shortcut and fact row (60/60, 54/60); full MMLU 38.26, GENERAL 58.74, wikitext 19.89 -- G6 better, G7's 1-point bar missed on G5 (PROCEDURE §28 result) |
+| `p28-c7-xml5-r45-s2a-e004` |  | `p28-c7-xml5-r45-s2` | 2026-10-31 |  | §28 the 100-step anneal arm (operator, 10-31): identification lowest of the three (singles 0.69, real k8 0.35, clean key 0.72), fact row 58/60 and 50/60, the same count shortcut; the best general numbers (GENERAL 59.13, LAMBADA 45.0, wikitext 19.59; full MMLU 37.84) -- the anneal's length (and its fresh blocks) buys identification (PROCEDURE §28 result) |
 
 ## Lineage
 
@@ -240,6 +246,10 @@ Every training launch since the first, in order; the next takes r45. A number is
     - `p27b-c7-xml4-r44-s1`
       - `p27b-c7-xml4-r44-s2`
         - `p27b-c7-xml4-r44-s2a`
+      - `p28-c7-xml5-r45-s2`
+        - `p28-c7-xml5-r45-s2a`
+        - `p28-c7-xml5-r45-s2a-e038`
+        - `p28-c7-xml5-r45-s2a-e004`
   - `p24d-c6-xml1-r28-s0`
   - `p24e-c6-xml1-r29-s0`
   - `p24g-c6-xml1-r30-s0`
