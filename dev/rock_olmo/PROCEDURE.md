@@ -7406,3 +7406,25 @@ Each model ran on its own card: seeds 1–4 at scale 2 (about 6,500 samples each
 - **D2 and D6:** expanded and answered in the conversation; open until ruled. **D7** open.
 
 **Rulings D2, D6, D7 (operator, 2026-10-30, late).** D2: the attribution rule as proposed (a band within 6 cm-1 of one of the species' 12 strongest reference bands; a listed species with fewer than 4 is not a target; a sample with none is dropped). D6: replay stays 12 % / 10 % with no guard; the replay share in stage 2 is tested later as the single changed variable, since its cost to domain learning is unknown. D7: the read rows stay. **The operator's rule of thumb, standing:** do not cut tokens unless the cut is itself a single testable objective, an equivalence test between runs. C3 and C7 above were revised under it. **The pre-registration is complete; the build waits on the operator's go.** Order: `schema/xml5.rng` → the emitter against it (`tests/test_schema.py` green) → the corpus with its census (the floor's effect by share, the fact rows, the real share, the count–band dependence) → smoke → launch.
+
+### 28. Launched 2026-10-30 21:24 (pid 3657402; `~/tmp/p28_chain.sh`, log `~/tmp/p28_chain.log`, watch `~/tmp/p28_watch.md`)
+
+**Code** (9fc9f4c2, e6e8364a): `schema/xml5.rng` (a phase's group is four bands or more; the species-fact row; `<formula>`), `corpus_xml5.py` (the instrument's intensity floor in place of the strongest k, `apply_floor` demoting a phase under four own bands to the remainder, real variants 6 / 4, the fact rows at 8 / 4 a blank), the samplers' `inst_floor` option in `corpus_xml2` (defaults unchanged, so the xml2 and xml4 builds reproduce), `schema_check` knows `x5:`, `probe_steps --floor` (the probe sets under the floor: a lab read at 3 %, mixtures at 16 bands keeping only full decompositions, paper samples by the paper's own band-to-phase assignment, which `real_multiphase.json` carries and the earlier probes had thrown away). 596 + 32 tests.
+
+**Corpora** (`v7/stage2zb` budget, `v7/stage2zl` anneal; `corpus_xml5.py --profile … --src v7/stage2fb --pack-check v7/pack_check --real-pool v7/stage2s_real/real_pool.json`; `package_xml.py --stage1 v7/stage1 --replay v7/replay_combined.jsonl --mix 62,20,6,12 / 68,18,4,10 --fim-loss middle`; every row of both validates against xml5.rng):
+
+| | xml4 (§27) | xml5 budget | xml5 anneal |
+|---|---|---|---|
+| xml tokens / rows | 78 M / 497 k | 94.7 M / 500 k | 49.6 M / 251 k |
+| packaged / blocks / steps | 137 M / 33,553 / 4,194 | 169.6 M / 41,398 / 5,174 | 85.2 M / 20,799 / 2,599 |
+| rows: count / fill / lookup / read / recall / fact | 44 k / 79 k / 274 k / 74 k / 27 k / — | 50 k / 64 k / 245 k / 74 k / 27 k / 40 k | 32 k / 41 k / 110 k / 36 k / 13 k / 20 k |
+| real samples' tokens | 3.7 % | 10.0 % | 13.2 % |
+| bands shown a sample, median | 8 | 13 | 13 |
+| count classes 1 / 2 / 3 | — | 0.727 / 0.263 / 0.010 | 0.717 / 0.272 / 0.011 |
+| count–band-count mutual information | 0.037 bits | **0.418 bits** | 0.437 bits |
+
+- **D1's census, the budget arm.** Two-phase mixtures built 15,689 (another 1,031 the sampler refused, 877 had no target): both targets kept 7,113 (45 %): under a 15 % minor share 508 of 1,636 (31 %), 15–30 % 2,349 of 5,553 (42 %), 30 % and above 4,256 of 7,622 (56 %). Three-phase: all three kept 496 of 12,149 (4 %), two kept 6,202 (51 %), one 5,451. Lookup draws under the floor, skipped: 13,366 (6 %). No target at the floor: 1,057 varied singles, 986 real variants, 597 pack variants.
+- **The count–band dependence is back, and large.** At 0.42 bits the band count carries most of a bit about the phase count, where §27's padding held it to 0.04. That is the physics the operator chose (a second mineral above the floor adds bands), accepted under C1; G1 (the count on singles) and the mixtures' counts are the readouts that tell whether the count learned bands or structure.
+- **Budget against the draft:** 94.7 M xml5 against the draft's 81 M: the floor shows 13 bands a sample where the strongest-k showed 8, and that lengthens every count, fill and read row. Expected: budget ≈ 9.5 h, one-epoch anneal ≈ 4.6 h, the 1,000-step arm ≈ 1.8 h, readouts and probes ≈ 3.5 h: ALL DONE ≈ 17:00 on 2026-10-31.
+- **The 1,000-step arm** is `p28-c7-xml5-r45-s2a-e038` (`--epochs 0.3846` of the anneal corpus; the same shuffled order as the one-epoch anneal, so the two arms see the same first 1,000 steps' blocks under a steeper decay).
+- **Probes at the end:** seeds 1–3 at scale 2 under `--floor` on both anneal endpoints and on p27b, so the paired comparison is on the same floored sets. The seedless, unfloored readout sets stay as they were for the lineage tables.
