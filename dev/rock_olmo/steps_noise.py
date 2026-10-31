@@ -58,9 +58,18 @@ def rate(rs: list[dict], metric: str) -> float | None:
     return sum(value(r, metric) for r in rs) / len(rs) if rs else None
 
 
+def designed(r: dict) -> int:
+    """Phases the sample was built with: a two-phase mixture stays two even when the minor shows no band (its gold
+    then shrinks to one -- a single-mineral lookup in disguise, 32 % of the readout's 90 / 10 mixtures)."""
+    return 2 if r["cond"] in ("mixture", "sortmix") and 0 < r.get("share", 1) < 1 else len(r["gold"])
+
+
 def floor_ok(r: dict) -> bool | None:
+    """Every designed phase is in the gold and shows at least FLOOR of its own bands (None: no per-band gold)."""
     own = r.get("own_bands")
-    return None if own is None else min(own) >= FLOOR if own else False
+    if own is None:
+        return None
+    return bool(own) and len(r["gold"]) == designed(r) and min(own) >= FLOOR
 
 
 def pct(x: float | None, nd: int = 0) -> str:
@@ -102,7 +111,15 @@ def model_tables(label: str) -> tuple[list[str], dict]:
     for s in seeds:
         for c, rs in seeds[s].items():
             pooled[c] += rs
-    L += ["", f"**At least {FLOOR} own bands per phase** (the seeds pooled): the rate on the samples that meet the floor, on those that do not, and the share that meet it.", "",
+    lost = collections.Counter()
+    for c, rs in pooled.items():
+        for r in rs:
+            if len(r["gold"]) < designed(r):
+                lost[c] += 1
+    if lost:
+        L += ["", "**Mixtures whose minor shows no band** (single-mineral lookups in disguise; the seeds pooled): " +
+              ", ".join(f"{' · '.join(x for x in c if x != '—')} {n} of {len(pooled[c])}" for c, n in sorted(lost.items())) + "."]  # fmt: skip
+    L += ["", f"**Every designed phase present with at least {FLOOR} own bands** (the seeds pooled): the rate on the samples that meet the floor, on those that do not, and the share that meet it.", "",
           "| condition | metric | meets the floor (n) | below it (n) | share meeting it |", "|---|---|---|---|---|"]
     for c in CONDS:
         rs = [r for r in pooled.get(c, []) if floor_ok(r) is not None]

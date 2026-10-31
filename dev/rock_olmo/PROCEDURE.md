@@ -7268,3 +7268,67 @@ The probe sets inherit the same rules: `impsingle`, the varied singles, and the 
   - batching noise: the share of samples whose end-to-end outcome flips between batch 32 and batch 8 on the same sets;
   - every rate again on the samples where each phase shows at least 4 of its own bands (rows now carry `own_bands`).
 - **Decision use.** A difference between models or runs counts only if it exceeds the seed-to-seed SD and the batching flips. The 4-band split shows how much of each condition's failure is the unrealistic one- to three-band case.
+
+### 27b. What the probes ask that cannot be answered, real spectra in training, and LIBS's shared element sets (2026-10-30; the operator on the demo: Magnesioalterite "is just a one min lookup in disguise"; the paper mixture of seven minerals "expects the model to ID 7 [species] from 4 bands … we need to decide a per species floor for identification"; real spectra "another area that slipped likely due to trimming"; LIBS alone "has the polymorph issue, but considerably worse")
+
+**Mixtures whose minor shows no band.** `ordered()` drops a phase with no shown band from the gold, so the sample becomes a single-mineral lookup filed as a mixture:
+- **90 / 10:** 115 of the readout's 356 (32 %).
+- **75 / 25:** 18 of 356 (5 %).
+
+The 90 / 10 "every phase named" rate of 0.31 is 110 samples, every one of them such a single; on the 241 real 90 / 10 mixtures p27b names both phases 0 times. At 75 / 25, 18 of the 24 successes are disguised singles. The noise report now separates them (`steps_noise.designed`).
+
+**Real paper samples (realmix).** They carry no per-band owners. Attributing each observed band to a listed species within 6 cm-1 of one of its 12 strongest reference bands:
+- only 24 % of the 717 listings have 4 or more matching bands, and 26 % have none;
+- 141 of the 269 samples have no listed species that meets a 4-band floor;
+- only 13 meet it for every listed species.
+
+The seven-mineral sample in the demo shows 4 bands. Proposed per-species floor for samples without owners: a listed species is a target only with at least 4 attributable bands; a sample with none is dropped. The tolerance and the reference depth are the operator's to set.
+
+**The floor against the readout's sets.** Every designed phase present, each with at least 4 own bands; real paper samples by attribution:
+
+| condition | pass |
+|---|---|
+| exact singles, real re-measurements, modality | 100 % |
+| varied singles | 84 % |
+| impurity singles | 57 % |
+| mixtures 90 / 10 · 75 / 25 · 50 / 50 | 4 % · 10 % · 14 % |
+| mixtures with one impurity | 10–14 % |
+| real paper samples | 5 % |
+
+A probe mixture keeps its 8 strongest bands in total (`pm.mix_spectrum(...)[:8]`), so two phases can each show 4 of their own only on an exact 4 / 4 split with nothing shared. The corpus's 4–12 shown bands for every kind is the same squeeze. **The floor needs more bands per mixture, in the probes and the corpus alike.** Whether a 90 / 10 minor's fourth band is still realistic to show is the operator's call.
+
+**Real spectra in training: diluted, not cut.** The xml4 corpora carry the same real re-measurement samples as p26b's xml2 corpora: 6,492 / 4,328 samples of 1,074 species, about half with LIBS. But the larger synthetic lookup volume (112 lookups a species) brought their share of sample rows down:
+
+| arm | p26b | p27b |
+|---|---|---|
+| budget | 10.8 % | 3.7 % |
+| anneal | 10.2 % | 4.4 % |
+
+The paper packs are 4–5 % against 1–2 %. The 30 % / 90 % runs the operator recalls are p26b and p26 on modality set A: Raman alone 0.29 / 0.31, both 0.86 / 0.87. p27b reads 0.45 / 0.81 and p26f 0.57 / 0.53.
+
+**The real probes are not held out of stage 1.** RRUFF sample R070232 (Tyuyamunite, an R-group probe spectrum) is in 8 v7/stage1 reference documents with its name, formula and every band position. The real-spectrum probes partly measure stage-1 recall of those exact spectra, and a one-epoch stage 1 (p27b) sees them half as often as p23's two (behind p26b and p26f). Comparisons of real-spectrum rates across lineages carry that confound. A clean probe needs real spectra held out of stage 1 as well.
+
+**LIBS alone and shared element sets.** 48 % of the 1,685 trained species share their element set with at least one other: 1,146 distinct sets. `Al Ca H O Si` covers 21 species and `C Ca O` is Calcite and Aragonite. p27b's LIBS alone on the 100 real spectra:
+
+| element set | named right |
+|---|---|
+| unique among trained species | 47 / 47 |
+| shared with 1–2 others | 15 / 33 |
+| shared with 3–9 others | 4 / 16 |
+| shared with 10 or more | 1 / 4 |
+
+That is chance among the sharers. The operator's proposed row ties each species to its element set:
+
+```
+<sample>
+<elements>▢</elements>
+<species>Calcite</species>
+</sample>
+```
+
+Species → elements is deterministic, where elements → species is a coin flip for half the species. The open question is what a LIBS-only answer should be when the set is shared: one name scored against the class, the candidates, or a composition-based choice (§23g's atom percentages, which LIBS intensities reflect).
+
+**The demo's selection** (`steps_demo/precompute.fair`) now shows a sample only if:
+- every phase it was built with is present with at least 4 own bands;
+- for a paper sample, every listed species matches at least 4 observed bands;
+- LIBS alone is always allowed, its element set's crowd noted.

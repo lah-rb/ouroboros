@@ -59,7 +59,35 @@ def model_spec(s: str) -> dict:
     return {"key": parts[0], "label": parts[1], "path": os.path.expanduser(parts[2]), "raw_libs": parts[3:] == ["raw-libs"]}
 
 
+FLOOR = 4  # own bands a phase must show to be asked for (operator, 2026-10-30: "single band ID is unreliable and unrealistic")
+
+
+def fair(it: dict, attributable) -> bool:
+    """A sample the demo may show: every phase it was built with is in the gold and shows at least FLOOR of its own
+    bands (a 90 / 10 mixture whose minor shows nothing is a single lookup in disguise); a paper sample, whose bands
+    have no owners, only when every listed species matches at least FLOOR of the observed bands; LIBS alone always."""
+    s = it["sample"]
+    if not s.bands:
+        return True
+    if it.get("no_owners"):
+        return all(attributable(sp, [b for b, _, _ in s.bands]) >= FLOOR for sp in it["gold"])
+    n_designed = 2 if it["cond"] in ("mixture", "sortmix") and 0 < it.get("share", 1) < 1 else len(it["gold"])
+    _, fills, _ = x4.steps(s)
+    return len(it["gold"]) == n_designed and len(fills) == len(it["gold"]) and all(len(t) >= FLOOR for _, _, t in fills)
+
+
+def attributor():
+    """Observed bands within 6 cm-1 of one of a species' 12 strongest reference bands (the paper samples' owners)."""
+    import corpus_xml_variation as cv
+
+    canon = cv.load_spectra()[0]
+    ref = {sp: [p for p, _ in sorted(pk, key=lambda x: -x[1])[:12]] for sp, pk in canon.items()}
+    return lambda sp, bands: sum(any(abs(b - p) <= 6 for p in ref.get(sp, [])) for b in bands)
+
+
 def curate(items: list[dict], per: int, seed: int) -> list[dict]:
+    att = attributor()
+    items = [it for it in items if fair(it, att)]
     by = collections.defaultdict(list)
     for it in items:
         by[(it["cond"], it["sub"], ps._minor(it))].append(it)
@@ -94,7 +122,8 @@ def gold_of(it: dict) -> dict:
     return {"phases": [{"name": n, "elements": e} for n, e in s.phases], "gold": list(it["gold"]), "gold_fills": fills, "gold_rest": rest,
             "bands": [[b, round(r, 3), sorted(o)] for b, r, o in s.bands], "grid": s.grid, "show_rel": s.show_rel,
             "impurities": None if it.get("no_owners") else sorted(b for b, _, o in s.bands if not o),
-            "libs": libs, "elements": x4.elements_of(s) if s.libs else None, "no_owners": bool(it.get("no_owners"))}  # fmt: skip
+            "libs": libs, "elements": x4.elements_of(s) if s.libs else None, "no_owners": bool(it.get("no_owners")),
+            "element_class": None if not s.libs else ELEMENT_CLASS.get(x4.elements_of(s), [])}  # fmt: skip
 
 
 def readout_rates(label: str) -> dict:
@@ -121,6 +150,9 @@ def readout_rates(label: str) -> dict:
     rd = [r["ok"] for r in rows if r.get("step") == "read"]
     out["read"] = round(sum(rd) / len(rd), 3) if rd else None
     return out
+
+
+ELEMENT_CLASS: dict = {}  # element set -> the trained species that carry it (main() fills it)
 
 
 def run_model(spec: dict, items: list[dict], device: str) -> list[dict]:
@@ -158,6 +190,10 @@ def main() -> int:
     ap.add_argument("--out", default=os.path.join(HERE, "steps.jsonl"))
     a = ap.parse_args()
     t0 = time.time()
+    import corpus_xml as cx
+
+    for r in pl.load(a.records)[0]:
+        ELEMENT_CLASS.setdefault(cx.record_elements(r), []).append(r.species)
     items = curate([it for it in ps.build(set(SETS), a.records, a.realmix) if it["cond"] != "lookup"], a.per, a.seed)
     print(f"[{time.time() - t0:.0f}s] {len(items)} curated samples: {dict(collections.Counter(it['group'] for it in items))}", flush=True)
     runs = {spec["key"]: run_model(spec, items, a.device) for spec in a.model}
