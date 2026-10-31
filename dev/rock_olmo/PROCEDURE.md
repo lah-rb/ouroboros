@@ -7397,4 +7397,12 @@ Each model ran on its own card: seeds 1–4 at scale 2 (about 6,500 samples each
 
 **Decision rule.** G1 and G3 pass → C1 and C5 enter the recipe. G2 fails at the floor → decomposition needs a signal the format does not carry (a key per phase, §27's open question), not more exposure. G6 fails with replay at 30 % → the forgetting is the format's tokens, not the replay share: the next lever is the budget arm's length. G5 fails → the C3 cut to synthetic lookups cost the real spectra; restore lookups and raise `real_variants` instead.
 
-**Rulings owed before the build:** D1 the 90 / 10 minor (keep it only when it can show 4 own bands, or drop the share); D2 the attribution tolerance and reference depth; D3 shared element sets: one name with class credit, or the candidates in the format; D4 the fact row's shape; D5 the anneal arm; D6 the stage-2 replay share; D7 halving the read rows. Everything else above is the draft's recommendation.
+
+**Rulings taken (operator, 2026-10-30 evening).**
+- **D1, the minor at small shares: mimic the instrument.** No forced fourth band and no dropped share. A phase's bands keep their positions; their intensities scale with the phase's share (and brightness) as now; what the instrument shows is every band at or above its intensity floor, not the strongest k in total. The floor exists in `synth_variance` already (weak-band loss 0.03 of the strongest on a sharp unit to 0.15 on a wide one, by bandwidth class) but `vary_spectrum` applies only the low-wavenumber cutoff and the sample emitters then take the strongest k. The change: C1's floor is applied to what survives the instrument; a phase left with fewer than 4 own bands above the floor is **not a target**: the count excludes it and its surviving bands stay in the remainder with the impurities. The RRUFF picks support the range: the weakest picked peak is 5–7 % of the strongest (median 0.069, p10 0.052), and at a 10 % floor 81–90 % of spectra still show 4 or more bands. The build reports, by share, how often the minor stays a target.
+- **D3:** class credit in scoring for LIBS alone, to keep the iteration fast; the follow-up is the bands + elements path that worked before (§26b's chain), not a candidates element.
+- **D4:** the `<phase>` wrapper stays; the operator's sketch was shorthand.
+- **D5:** both anneals, the 1,000-step one as the test arm.
+- **D2 and D6:** expanded and answered in the conversation; open until ruled. **D7** open.
+
+**Still owed before the build:** D2 the attribution tolerance and reference depth for samples without owners; D6 the stage-2 replay share (now 12 % / 10 % packaged, fixed, no guard; the guard needs the budget arm packed with a replay pool and `--replay-pool` allowed under `--hold-rate`); D7 halving the read rows.
