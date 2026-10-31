@@ -1,0 +1,341 @@
+#!/usr/bin/env python3
+"""xml5 (PROCEDURE §28): the stepwise sample under the identification floor, with the species-fact row.
+
+The rows are corpus_xml4's (count, fill, lookup, recall, read) over corpus_xml2's samplers, with §28's changes:
+  C1/D1  what a sample shows is what the instrument reports: every band at or above its intensity floor (3 % of the
+         strongest on a sharp lab unit to 15 % on a wide handheld one), not the strongest k; a phase left with fewer
+         than FLOOR of its own bands is NOT a target -- the count excludes it and its bands stay in the raw block
+         with the impurities (apply_floor). No padding (p27b's count over-counted singles).
+  C3     the real re-measurements at more variants (the profile's real_variants), their share back near xml2's.
+  C4     a paper's single-phase sample trains only when it shows FLOOR bands (the multi-phase ones are held out as
+         before; the probes apply the paper's own band-to-phase assignment there).
+  C5/C6  the species-fact row (x5:fact): <phase> with species, formula and elements, one of the three the blank,
+         fact_per_blank draws a species each -- formula back in the format, and the species bound to its element set.
+The grammar is schema/xml5.rng; tests/test_schema.py checks the rows against it.
+
+  ./.venv/bin/python corpus_xml5.py --profile budget --src ~/corpora/rock-olmo-training/v7/stage2fb \\
+      --pack-check ~/corpora/rock-olmo-training/v7/pack_check --real-pool ~/corpora/rock-olmo-training/v7/stage2s_real/real_pool.json \\
+      --out ~/corpora/rock-olmo-training/v7/stage2zb
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import copy
+import json
+import os
+import random
+import re
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import corpus_xml as cx  # noqa: E402
+import corpus_xml2 as x2  # noqa: E402
+import corpus_xml4 as x4  # noqa: E402
+import corpus_xml_variation as cv  # noqa: E402
+from fim_transform import fim_wrap  # noqa: E402
+
+FLOOR = 4  # own bands a phase must show to be a target (operator, 2026-10-30)
+#: §27's profiles with §28's changes: more real variants (C3), the fact rows (C5/C6)
+PROFILES = {
+    "budget": {**x4.PROFILES["budget"], "real_variants": 6, "fact_per_blank": 8},
+    "anneal": {**x4.PROFILES["anneal"], "real_variants": 4, "fact_per_blank": 4},
+}
+#: §27's levers with the floor in place of the padding: the instrument decides what is shown, the floor who is a target
+SAMPLE_LEVERS = {**x4.SAMPLE_LEVERS, "k_range": None, "pad_k": False, "min_later_bands": 1, "inst_floor": True, "floor": FLOOR}
+FACT_BLANKS = ("species", "formula", "elements")
+
+
+# ── the floor ─────────────────────────────────────────────────────────
+def apply_floor(s: x2.Sample, floor: int = FLOOR) -> x2.Sample | None:
+    """The sample with every phase that would claim fewer than `floor` bands demoted: taken out of the phases, its
+    bands left unowned (they stay in the raw block and end in the remainder, as impurities do). Phases are judged
+    in the order the fill would take them (corpus_xml4.steps: strongest first, a shared band to the earlier phase),
+    one demotion at a time, since a demotion can hand a shared band to a later phase. None when no phase is left;
+    a sample without Raman bands (LIBS alone) is returned as it is. meta["demoted"] names the phases taken out."""
+    if not s.bands:
+        return s
+    s = copy.copy(s)
+    s.phases, s.bands, s.meta = list(s.phases), list(s.bands), dict(s.meta)
+    demoted = []
+    while s.phases:
+        _, fills, _ = x4.steps(s)
+        short = [i for i, (_, _, target) in enumerate(fills) if len(target) < floor]
+        if not short:
+            break
+        i = short[0]
+        demoted.append(s.phases[i][0])
+        del s.phases[i]
+        s.bands = [(b, r, frozenset((o - 1 if o > i else o) for o in owners if o != i)) for b, r, owners in s.bands]
+    if not s.phases:
+        return None
+    if demoted:
+        s.meta["demoted"] = demoted
+    s.meta["targets"] = len(s.phases)
+    return s
+
+
+def minor_bucket(s: x2.Sample) -> str:
+    """The sample's minor share, bucketed, for the census (a built mixture; "-" for a single)."""
+    shares = s.meta.get("shares")
+    if not shares or len(shares) < 2:
+        return "-"
+    m = min(shares)
+    return "<0.15" if m < 0.15 else "<0.30" if m < 0.30 else ">=0.30"
+
+
+# ── the species-fact row ──────────────────────────────────────────────
+def fact_parts(species: str, formula: str, elements: str, blank: str) -> tuple[tuple[str, str], str]:
+    """((prefix, suffix), middle) of the fact row with `blank` (species / formula / elements) as the FIM middle."""
+    sp, fo = cx._esc(species), cx._esc(formula)
+    fields = {"species": sp, "formula": fo, "elements": elements}
+    head, tail = "<sample>\n<phase>", "</phase>\n</sample>"
+    pre, suf, mid = head, "", ""
+    seen = False
+    for tag in FACT_BLANKS:
+        piece = f"<{tag}>{fields[tag]}</{tag}>"
+        if tag == blank:
+            pre += f"<{tag}>"
+            mid = fields[tag]
+            suf += f"</{tag}>"
+            seen = True
+        elif seen:
+            suf += piece
+        else:
+            pre += piece
+    return (pre, suf + tail), mid
+
+
+def fact_rows(rec: cx.XmlRecord, n_per_blank: int, rng: random.Random, *, val: bool) -> list[dict]:
+    elements = cx.record_elements(rec)
+    if not rec.formula or not elements or re.search(r"</?[A-Za-z]+>", rec.formula):  # a record whose formula carries HTML
+        return []
+    out = []
+    for blank in FACT_BLANKS:
+        for d in range(n_per_blank):
+            parts, mid = fact_parts(rec.species, rec.formula, elements, blank)
+            order = cx.ORDERS[rng.random() < 0.5]
+            out.append({"ex_id": f"x5:{rec.species}:fact:{blank}:{d}", "species": rec.species, "phases": [rec.species], "kind": "x5:fact",
+                        "variant": "fact", "order": order, "prompt": fim_wrap(parts[0], "", parts[1], order), "completion": mid,
+                        "val": val, "grid": None, "rel": None, "libs": False, "libs_bare": False, "phase_index": None, "n_phases": 1,
+                        "bands_shown": [], "blank": blank})  # fmt: skip
+    return out
+
+
+# ── rows ─────────────────────────────────────────────────────────────
+def rows_for_sample(s: x2.Sample, ex: str, rng: random.Random, *, val: bool, **kw) -> list[dict]:
+    """corpus_xml4's rows under the xml5 kind names."""
+    rows = x4.rows_for_sample(s, ex.replace("x4:", "x5:", 1), rng, val=val, **kw)
+    for r in rows:
+        r["kind"] = r["kind"].replace("x4:", "x5:", 1)
+        r["ex_id"] = r["ex_id"].replace("x4:", "x5:", 1)
+    return rows
+
+
+def as_x4(rows: list[dict]) -> list[dict]:
+    """The rows with xml4's kind names, for corpus_xml4's census functions."""
+    return [{**r, "kind": r["kind"].replace("x5:", "x4:", 1)} for r in rows]
+
+
+def own_bands(s: x2.Sample) -> list[int]:
+    """How many bands each phase would claim (the fill's targets), strongest phase first."""
+    return [len(t) for _, _, t in x4.steps(s)[1]] if s.bands else []
+
+
+def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], real_pool: dict | None = None,
+          assoc: dict | None = None) -> tuple[list[dict], list[str], dict]:
+    """(xml_fim rows, worked-example documents for the bundles, build census). corpus_xml4.build with the floor."""
+    real_pool = real_pool or {}
+    assoc = assoc or {}
+    lv = {**x2.LEVERS_26C, **(profile.get("sample_levers") or SAMPLE_LEVERS), "arm_key": profile.get("arm_key")}
+    floor, inst_floor, el = lv["floor"], lv["inst_floor"], lv["elements"]
+    arm = (lv["arm_key"],) if lv["arm_key"] else ()
+    tag = f":{lv['arm_key']}" if lv["arm_key"] else ""
+    reals = {r.species: x2.real_spectra(real_pool, r.species, canon[r.species], profile.get("real_cap", 0))
+             for r in trained if r.species in canon}  # fmt: skip
+    by_name = {r.species: r for r in trained}
+    train_names = sorted(r.species for r in trained if r.species not in val_sp and r.species in canon)
+    neighbours, same = x2.partner_index(trained, canon, train_names)
+    rows, docs, census = [], [], collections.Counter()
+    shown_hist: collections.Counter = collections.Counter()
+
+    def admit(s: x2.Sample | None, what: str) -> x2.Sample | None:
+        """The floor applied; the census told."""
+        if s is None:
+            census[f"{what}: sampler gave none"] += 1
+            return None
+        before = len(s.phases)
+        f = apply_floor(s, floor)
+        if f is None:
+            census[f"{what}: no target at the floor"] += 1
+            return None
+        if len(f.phases) < before:
+            census[f"{what}: {before} built -> {len(f.phases)} target(s), minor {minor_bucket(s)}"] += 1
+        elif before > 1:
+            census[f"{what}: {before} built -> {before} targets, minor {minor_bucket(s)}"] += 1
+        shown_hist[min(len(f.bands), 20)] += 1
+        return f
+
+    for rec in trained:
+        if rec.species not in canon:
+            continue
+        val = rec.species in val_sp
+        rng = random.Random(f"x5-rows|{rec.species}{tag}")
+        pk = canon[rec.species]
+        for exact, n in ((True, profile["single_exact"]), (False, profile["single_varied"])):
+            for d in range(n):
+                s = admit(x2.single_sample(rec, pk, pool, "chain", exact, d, *arm, exact=exact, severity=profile["severity"],
+                                           impurity_exact_share=lv["impurity_exact_share"], inst_floor=inst_floor), "single")
+                if s is None:
+                    continue
+                rows += rows_for_sample(s, f"x5:{rec.species}{tag}:single:{'e' if exact else 'v'}{d}", rng, val=val, elements=el)
+                if d == 0:
+                    docs.append((x4.worked_example(s, el), val))
+        recalled = 0
+        lrng = random.Random(f"x5-lookup-libs|{rec.species}{tag}")
+        for n, exact, kind, sev in ((profile["lookup_exact"], True, "e", profile["severity"]),
+                                    (profile["lookup_light"], False, "l", x2.LOOKUP_LIGHT_SEVERITY),
+                                    (profile["lookup_varied"], False, "v", profile["severity"])):
+            for d in range(n):
+                key = ("lookup", exact, d) if kind != "l" else ("lookup-light", d)
+                s = x2.single_sample(rec, pk, pool, *key, *arm, exact=exact, severity=sev, inst_floor=inst_floor)
+                if sum(1 for _, _, o in s.bands if 0 in o) < floor:
+                    census["lookup draw under the floor, skipped"] += 1
+                    continue
+                rec_ok = exact and recalled < profile["recall_per_species"]
+                recalled += rec_ok
+                show = bool(s.libs) and lrng.random() < profile["lookup_libs_share"]
+                rows += rows_for_sample(s, f"x5:{rec.species}{tag}:lookup:{kind}{d}", rng, val=val, lookup_only=True, lookup_libs=show, recall=rec_ok, elements=el)
+        for d in range(profile["libs_only_per_species"]):
+            s = x2.libs_only_sample(rec, d, *arm)
+            if s is not None:
+                rows += rows_for_sample(s, f"x5:{rec.species}{tag}:libsonly:{d}", rng, val=val, elements=el)
+        rows += fact_rows(rec, profile["fact_per_blank"], rng, val=val)
+        for j, spec in enumerate(reals.get(rec.species, [])):
+            for v in range(profile.get("real_variants", 0)):
+                s = admit(x2.real_sample(rec, spec, "chain", j, *arm, variant=v, pool=pool, impurities=lv["real_impurities"], inst_floor=inst_floor), "real")
+                if s is None:
+                    continue
+                rows += rows_for_sample(s, f"x5:{rec.species}{tag}:real:{j}:{v}", rng, val=val, elements=el)
+            s = x2.real_sample(rec, spec, "lookup", j, *arm, variant=0, inst_floor=inst_floor)
+            if sum(1 for _, _, o in s.bands if 0 in o) >= floor:
+                rows += rows_for_sample(s, f"x5:{rec.species}{tag}:real:{j}:lookup", rng, val=val, lookup_only=True, lookup_libs=bool(s.libs), elements=el)
+            if j == 0:
+                docs.append((x4.worked_example(s, el), val))
+        for m in range(profile["mixtures"]):
+            mrng = random.Random(f"x5-partners|{rec.species}|{m}{tag}")
+            for attempt in range(12):
+                n = 3 if mrng.random() < lv["three_phase_share"] else 2
+                others, kind = x4.pick_partners(rec.species, n, mrng, profile["partners"], assoc, neighbours, same, train_names,
+                                                profile["third_from_associates"])  # fmt: skip
+                recs = [rec] + [by_name[o] for o in others]
+                comp = []
+                for r in recs:
+                    rs = reals.get(r.species) or []
+                    comp.append(mrng.choice(rs)["peaks"] if rs and mrng.random() < profile.get("real_mix_share", 0.0) else canon[r.species])
+                s = admit(x2.mixture_sample(recs, comp, m, attempt, *arm, impurity_share=lv["mix_impurity_share"], pool=pool,
+                                            min_later_bands=lv["min_later_bands"], inst_floor=inst_floor), f"mix{n}")
+                if s is None:
+                    census["mixture redraws"] += 1
+                    continue
+                census[f"partner: {kind}"] += 1
+                census[f"phases built: {n}"] += 1
+                rows += rows_for_sample(s, f"x5:{rec.species}{tag}:mix:{m}", rng, val=val, elements=el)
+                if m == 0:
+                    docs.append((x4.worked_example(s, el), val))
+                break
+            else:
+                census["mixtures given up"] += 1
+    for j, item in enumerate(packs):
+        rec = by_name.get(item["phases"][0])
+        if rec is None:
+            continue
+        val = rec.species in val_sp or item["paper_val"]
+        rng = random.Random(f"x5-pack|{item['paper_key']}|{item['sample']}{tag}")
+        for v in range(profile["pack_variants"]):
+            s = admit(x2.pack_sample(item, rec, v, *arm, pool=pool, impurities=lv["real_impurities"]), "pack")
+            if s is None:
+                continue
+            rows += rows_for_sample(s, f"x5:pack:{j}{tag}:{v}", rng, val=val, elements=el)
+            rows += rows_for_sample(s, f"x5:pack:{j}{tag}:{v}:lookup", rng, val=val, lookup_only=True, elements=el)
+            if v == 0:
+                docs.append((x4.worked_example(s, el), val))
+    census["bands shown per sample"] = {str(k): v for k, v in sorted(shown_hist.items())}
+    return rows, docs, dict(census)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--profile", choices=sorted(PROFILES), required=True)
+    ap.add_argument("--src", required=True, help="the stage-2 corpus whose xml_records.json names the species")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--pack-check", default="")
+    ap.add_argument("--real-pool", default="")
+    ap.add_argument("--hom", default=x4.HOM)
+    ap.add_argument("--limit", type=int, default=0)
+    args = ap.parse_args()
+    x2.GROUP_REL = True
+    profile = dict(PROFILES[args.profile])
+    from package import load_tokenizer
+
+    t0 = time.time()
+    recs = json.load(open(os.path.join(args.src, "docs", "xml_records.json")))
+    trained = [cx.XmlRecord(**r) for r in recs["trained"]]
+    if args.limit:
+        trained = trained[: args.limit]
+    val_sp = {r.species for r in trained if cx.is_val(f"xml:{r.species}")}
+    canon, _, pool = cv.load_spectra()
+    aliases = x2.load_aliases(args.pack_check) if args.pack_check else {}
+    unseen: list[dict] = []
+    singles, multis, census_pack = (x2.pack_samples(args.pack_check, {r.species: r for r in trained}, unseen, aliases) if args.pack_check else ([], [], {}))
+    real_pool = json.load(open(args.real_pool))["pool"] if args.real_pool else {}
+    train_names = sorted(r.species for r in trained if r.species not in val_sp and r.species in canon)
+    assoc = x4.association_graph(train_names, args.hom)
+    rows, docs, census = build(trained, canon, pool, profile, val_sp, singles, real_pool, assoc)
+    out_docs = os.path.join(args.out, "docs")
+    os.makedirs(out_docs, exist_ok=True)
+    with open(os.path.join(out_docs, "xml_fim.jsonl"), "w", encoding="utf-8") as fh:
+        for r in rows:
+            fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+    with open(os.path.join(out_docs, "xml_plain.jsonl"), "w", encoding="utf-8") as fh:
+        for b in x4.bundles(docs):
+            b["text"] = b["text"].replace("[source: reference/xml4]", "[source: reference/xml5]", 1)
+            b["provenance"] = {**(b.get("provenance") or {}), "schema": "xml5"}
+            fh.write(json.dumps(b, ensure_ascii=False) + "\n")
+    json.dump(recs, open(os.path.join(out_docs, "xml_records.json"), "w"))
+    if args.pack_check:
+        json.dump(multis, open(os.path.join(args.out, "real_multiphase.json"), "w"), indent=1)
+        json.dump(unseen, open(os.path.join(args.out, "real_unseen.json"), "w"), indent=1)
+    tok = load_tokenizer()
+    train = [r for r in rows if not r["val"]]
+    tokens = collections.Counter()
+    for i in range(0, len(train), 4096):
+        chunk = train[i : i + 4096]
+        P = tok([r["prompt"] for r in chunk], add_special_tokens=False)["input_ids"]
+        C = tok([r["completion"] for r in chunk], add_special_tokens=False)["input_ids"]
+        for r, p, c in zip(chunk, P, C):
+            tokens[(r["kind"], r["variant"])] += len(p) + len(c) + 1
+    deg = [len(assoc.get(s, [])) for s in train_names]
+    man = {
+        "arm": f"xml5 stepwise sample under the floor (§28), profile {args.profile}", "schema": "xml5", "profile": profile,
+        "sample_levers": profile.get("sample_levers") or SAMPLE_LEVERS, "src": args.src,
+        "associations": {"species_with_an_associate": sum(d > 0 for d in deg), "train_species": len(train_names),
+                         "entries": sum(deg), "hom": args.hom},
+        "build": census, "steps": x4.census_of(as_x4(rows)), "count_by_bands": x4.count_by_bands(as_x4(rows)),
+        "rows": {"train": len(train), "val": len(rows) - len(train)},
+        "train_tokens": sum(tokens.values()),
+        "train_tokens_by_kind_variant": {f"{k} {v}": n for (k, v), n in sorted(tokens.items())},
+        "pack": {"census": census_pack, "single_phase_samples_used": len(singles), "multi_phase_held_out": len(multis)},
+        "species_trained": len(trained) - len(val_sp), "built_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+    }  # fmt: skip
+    json.dump(man, open(os.path.join(args.out, "docs_manifest.json"), "w"), indent=1)
+    print(json.dumps({k: man[k] for k in ("build", "steps", "count_by_bands", "rows", "train_tokens")}, indent=1, default=str))
+    print(f"[{time.time() - t0:.0f}s] xml5 train rows {len(train):,} = {sum(tokens.values()):,} tokens; bundles {len(docs):,} docs")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

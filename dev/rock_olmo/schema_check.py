@@ -7,7 +7,7 @@ the row was cut from, and that document must be valid in its format. Most rows r
 CUT kinds (CUT_KINDS) stop mid-document by design, right after the asked element, and are closed by their stack
 of open tags before they are checked against the format's cut grammar. Corpora carry their format in
 its docs_manifest.json ("schema"; the record corpora predate the key and are xml1); within a corpus, the x4: rows are
-xml4, the x2: rows the corpus's format (xml2, or xml3 under corpus_xml2's name-first flag), every other kind an
+xml4 and the x5: rows xml5, the x2: rows the corpus's format (xml2, or xml3 under corpus_xml2's name-first flag), every other kind an
 xml1 record row (the record rows xml2's corpora kept). The xml_plain bundles are checked document by document.
 
   ./.venv/bin/python schema_check.py --corpus ~/corpora/rock-olmo-training/v7/stage2yb [more ...] [--per-kind 2000]
@@ -32,7 +32,7 @@ from lxml import etree  # noqa: E402
 from fim_transform import fim_unwrap  # noqa: E402
 
 SCHEMA_DIR = os.path.join(HERE, "schema")
-VERSIONS = ("xml1", "xml2", "xml3", "xml4")
+VERSIONS = ("xml1", "xml2", "xml3", "xml4", "xml5")
 #: kinds whose document stops right after the blank's element (closed by their open-tag stack, then checked
 #: against the version's -cut grammar)
 CUT_KINDS = {"xml3": frozenset({"x2:name"})}
@@ -111,6 +111,8 @@ def corpus_version(corpus: str) -> str:
 
 
 def row_version(kind: str, corpus_fmt: str) -> str:
+    if kind.startswith("x5:"):
+        return "xml5"
     if kind.startswith("x4:"):
         return "xml4"
     if kind.startswith("x2:"):
@@ -145,7 +147,7 @@ def audit(corpus: str, per_kind: int = 0, examples: int = 2) -> dict:
                 break
             text = json.loads(line)["text"]
             head, _, body = text.partition("\n")
-            v = {"[source: reference/xml4]": "xml4", "[source: reference/xml3]": "xml3"}.get(head.strip(), fmt)
+            v = {"[source: reference/xml5]": "xml5", "[source: reference/xml4]": "xml4", "[source: reference/xml3]": "xml3"}.get(head.strip(), fmt)
             status, err = check_bundle(body, v)
             b = by["xml_plain"]
             b["version"], b["n"] = v, b["n"] + 1

@@ -181,6 +181,25 @@ def _poisson(rng: random.Random, lam: float) -> int:
     return n
 
 
+SHOWN_CAP = 16  # §28: the most bands a sample shows under the instrument floor (real picks: median 12)
+
+
+def floor_rel(inst) -> float:
+    """§28 (D1): the instrument's weak-band floor as a share of the strongest shown band -- synth_variance's rule
+    (0.03 on a sharp unit to 0.15 on a wide one, by bandwidth); 0.03 for an exact record (a lab unit)."""
+    if inst is None:
+        return 0.03
+    return 0.03 + 0.12 * min(1.0, max(0.0, (inst.bandwidth_cm1 - 2.0) / 13.0))
+
+
+def _shown_floor(items: list[tuple[float, dict]], grid: int, floor: float, cap: int = SHOWN_CAP) -> list[tuple[int, float, frozenset, dict]]:
+    """§28 (D1): every band at or above `floor` of the strongest, on the grid, merged as _shown merges, the strongest
+    `cap` of them -- what the instrument reports, in place of the strongest k."""
+    shown = _shown(items, max(cap, len(items)), grid)
+    kept = [x for x in sorted(shown, key=lambda x: -x[1]) if x[1] >= floor][:cap]
+    return kept or shown[:1]
+
+
 def _shown(items: list[tuple[float, dict]], k: int, grid: int) -> list[tuple[int, float, frozenset, dict]]:
     """The strongest k of [(position, {owner: intensity})], on the grid, merged when two land on one value."""
     items = sorted(items, key=lambda x: (-sum(x[1].values()), x[0]))
@@ -226,12 +245,15 @@ def _impurities(bands: list, pool, grid: int, rng: random.Random, count: int | N
 
 
 def single_sample(rec: cx.XmlRecord, peaks, pool, *key, exact: bool, severity=None, libs: bool | None = None,
-                  impurity_exact_share: float | None = None, k_range: tuple | None = None, pad_k: bool = False) -> Sample:
+                  impurity_exact_share: float | None = None, k_range: tuple | None = None, pad_k: bool = False,
+                  inst_floor: bool = False) -> Sample:
     """§27: `k_range` draws the shown-band count from one range for every sample kind (K_SINGLE otherwise), and
     `pad_k` fills the sample up to that count with impurity bands when the species shows fewer, so the band count
-    tells nothing about the phase count (p26f's count learned the band count)."""
+    tells nothing about the phase count (p26f's count learned the band count). §28: `inst_floor` shows every band
+    at or above the instrument's intensity floor (floor_rel) instead of the strongest k."""
     rng = sv.rng_for("x2-single", rec.species, *key)
     k = rng.randint(*(k_range or K_SINGLE))
+    inst = None
     if exact:
         grid, items, sev = 1, [(p, {0: r}) for p, r in _scaled(peaks)], 0.0
     else:
@@ -242,7 +264,8 @@ def single_sample(rec: cx.XmlRecord, peaks, pool, *key, exact: bool, severity=No
         items = [(p, {0: r}) for p, r in drawn]
         for _ in range(_poisson(rng, sev * IMPURITY_PER_SEVERITY) if pool else 0):
             items.append((rng.choice(pool) + sv.jitter_raman(rng, inst), {None: rng.uniform(0.0, IMPURITY_REL)}))
-    bands = [(b, r, owners) for b, r, owners, _ in _shown(items, k, grid)]
+    shown = _shown_floor(items, grid, floor_rel(inst)) if inst_floor else _shown(items, k, grid)
+    bands = [(b, r, owners) for b, r, owners, _ in shown]
     if not any(owners for *_, owners in bands):  # the impurities outshone the species: show its strongest band
         p, r = max(_scaled(peaks), key=lambda x: x[1])
         bands.append((cr.quantize(p, grid), r, frozenset({0})))
@@ -273,16 +296,19 @@ def libs_only_sample(rec: cx.XmlRecord, *key) -> Sample | None:
 
 
 def real_sample(rec: cx.XmlRecord, spectrum: dict, *key, variant: int, libs: bool | None = None, pool=None,
-                impurities: bool = False, k_range: tuple | None = None, pad_k: bool = False) -> Sample:
+                impurities: bool = False, k_range: tuple | None = None, pad_k: bool = False, inst_floor: bool = False) -> Sample:
     """A real re-measurement as measured: its own picked peaks and intensities, its strongest K (4-8), on the lab
     grid for variant 0 and an instrument class's grid otherwise. No synthetic band loss, re-ranking or jitter.
     (§26c S4) `impurities`: a later variant also shows 1-2 impurity bands from `pool` (L1's rule)."""
     rng = sv.rng_for("x2-real", rec.species, spectrum["sample_id"], spectrum["laser_nm"], *key, variant)
-    grid = 1 if variant == 0 else cr.GRID[sv.sample_raman(rng).klass]
+    inst = None if variant == 0 else sv.sample_raman(rng)
+    grid = 1 if variant == 0 else cr.GRID[inst.klass]
     peaks = _scaled(spectrum["peaks"])
     k_drawn = rng.randint(*(k_range or K_SINGLE))
     k = min(len(peaks), k_drawn)
-    bands = [(b, r, owners) for b, r, owners, _ in _shown([(p, {0: r}) for p, r in peaks], k, grid)]
+    items = [(p, {0: r}) for p, r in peaks]
+    shown = _shown_floor(items, grid, floor_rel(inst)) if inst_floor else _shown(items, k, grid)  # §28: the picks the unit reports
+    bands = [(b, r, owners) for b, r, owners, _ in shown]
     n_imp = 0
     if impurities and variant and pool:
         irng = sv.rng_for("x2-real-impurity", rec.species, spectrum["sample_id"], *key, variant)
@@ -308,7 +334,8 @@ def real_spectra(pool: dict, species: str, canon_peaks, cap: int) -> list[dict]:
 
 
 def mixture_sample(recs: list[cx.XmlRecord], peaks: list, *key, libs: bool | None = None, impurity_share: float = 0.0,
-                   pool=None, min_later_bands: int = MIN_PHASE_BANDS, k_range: tuple | None = None) -> Sample | None:
+                   pool=None, min_later_bands: int = MIN_PHASE_BANDS, k_range: tuple | None = None,
+                   inst_floor: bool = False) -> Sample | None:
     """None when the strongest phase keeps fewer than MIN_PHASE_BANDS shown bands or a later one fewer than
     `min_later_bands` (the caller draws again; §26c V2 lets a later phase show one band). (§26c V1) with
     `impurity_share` and a `pool`, that share of mixtures also shows 1-2 impurity bands no phase claims."""
@@ -328,7 +355,7 @@ def mixture_sample(recs: list[cx.XmlRecord], peaks: list, *key, libs: bool | Non
         drawn = sv.vary_spectrum(rng, _scaled(pk), inst, [], severity=rng.uniform(*MIX_SEVERITY))
         items += [(p, shares[i] * bright[i] * r, i) for p, r in drawn]
     k = rng.randint(*(k_range or (K_MIX2 if n == 2 else K_MIX3)))
-    shown = _shown(_merge(items), k, grid)
+    shown = _shown_floor(_merge(items), grid, floor_rel(inst)) if inst_floor else _shown(_merge(items), k, grid)
     contrib = [sum(d.get(i, 0.0) for *_, d in shown) for i in range(n)]
     order = sorted(range(n), key=lambda i: (-contrib[i], recs[i].species))
     kept = [sum(i in owners for _, _, owners, _ in shown) for i in range(n)]
@@ -341,6 +368,10 @@ def mixture_sample(recs: list[cx.XmlRecord], peaks: list, *key, libs: bool | Non
         irng = sv.rng_for("x2-mix-impurity", *(r.species for r in recs), *key)
         if irng.random() < impurity_share:
             n_imp = _impurities(bands, pool, grid, irng)
+            if inst_floor:  # an impurity under the instrument's floor is not seen
+                fl = floor_rel(inst)
+                bands = [x for x in bands if x[2] or x[1] >= fl]
+                n_imp = sum(1 for x in bands if not x[2])
     show_libs = rng.random() < LIBS_SHARE if libs is None else libs
     lib = None
     if show_libs:

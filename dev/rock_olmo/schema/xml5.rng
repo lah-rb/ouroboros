@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  xml5 — the stepwise sample with the identification floor and the species-fact row (PROCEDURE §28, 2026-10-30;
+  corpus_xml5.py). xml4's five row shapes, with three changes the grammar can state:
+    - a phase's group has AT LEAST FOUR bands: a phase that cannot show four of its own bands above the instrument's
+      intensity floor is not a target (its bands stay in the raw block with the impurities), so no fill, lookup or
+      recall ever asks for a group under four (the operator's floor: "single band ID is unreliable and unrealistic");
+    - the species-fact row: <phase> with species, formula and elements, any one the blank: species to formula
+      (formula back in the format, §26f's option a closed) and species to elements (LIBS alone is chance among the
+      48 % of species that share an element set; the fact binds each species to its set),
+    - <formula> is an element, escaped as XML requires ("(0&lt;=x&lt;=0.4)").
+  Everything else is xml4.rng: count, fill, lookup, recall, read. Trained by p28 (v7/stage2zb/zl).
+-->
+<grammar xmlns="http://relaxng.org/ns/structure/1.0" xmlns:a="http://relaxng.org/ns/compatibility/annotations/1.0"
+         datatypeLibrary="http://www.w3.org/2001/XMLSchema-datatypes">
+  <include href="common.rng">
+    <define name="raman.group">
+      <a:documentation>The bands one phase claims: four or more (the floor), position-sorted.</a:documentation>
+      <element name="raman">
+        <ref name="band"/><ref name="band"/><ref name="band"/><ref name="band"/>
+        <zeroOrMore><ref name="band"/></zeroOrMore>
+      </element>
+    </define>
+  </include>
+  <start>
+    <choice><ref name="count"/><ref name="fill"/><ref name="lookup"/><ref name="read"/><ref name="fact"/></choice>
+  </start>
+
+  <define name="formula">
+    <a:documentation>The species' formula as the records spell it, XML-escaped in the text ("(0&amp;lt;=x&amp;lt;=0.4)"
+      reads back as "(0&lt;=x&lt;=0.4)"); a raw tag inside is not well-formed and never reaches the grammar. Non-empty,
+      no surrounding space.</a:documentation>
+    <element name="formula"><data type="string"><param name="pattern">\S([^\n]*\S)?</param></data></element>
+  </define>
+  <define name="num.attr">
+    <attribute name="num"><ref name="num.plain"/></attribute>
+  </define>
+  <define name="raman.raw">
+    <a:documentation>The observed (or still unclaimed) bands; raw="true" tells the model its job is to sort, not to
+      name. Any count: a mixture under the floor shows more bands than its targets claim.</a:documentation>
+    <element name="raman">
+      <attribute name="raw"><value>true</value></attribute>
+      <optional><ref name="resolution.attr"/></optional>
+      <oneOrMore><ref name="band"/></oneOrMore>
+    </element>
+  </define>
+  <define name="context">
+    <choice><ref name="elements"/><ref name="libs.peaks"/></choice>
+  </define>
+
+  <define name="count">
+    <element name="sample"><ref name="num.attr"/><ref name="raman.raw"/><optional><ref name="context"/></optional></element>
+  </define>
+  <define name="fill">
+    <element name="sample">
+      <ref name="num.attr"/><ref name="raman.raw"/>
+      <element name="phase"><ref name="raman.group"/></element>
+    </element>
+  </define>
+  <define name="lookup">
+    <element name="sample">
+      <optional><ref name="context"/></optional>
+      <element name="phase"><ref name="species"/><optional><ref name="raman.group"/></optional></element>
+    </element>
+  </define>
+  <define name="read">
+    <element name="sample"><ref name="libs.peaks"/><ref name="elements"/></element>
+  </define>
+  <define name="fact">
+    <a:documentation>The species-fact row (§28, the operator's design with the phase wrapper kept): one species, its
+      formula and its element set; the row blanks one of the three.</a:documentation>
+    <element name="sample">
+      <element name="phase"><ref name="species"/><ref name="formula"/><ref name="elements"/></element>
+    </element>
+  </define>
+</grammar>

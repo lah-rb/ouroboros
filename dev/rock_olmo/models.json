@@ -21,7 +21,8 @@
     "xml2": "the multi-phase sample (PROCEDURE 26): an observed sample's blocks with its phases as the answer; the single-mineral record becomes the one-phase case",
     "xml4": "the stepwise sample (PROCEDURE 26f, the operator's design): single-step calls with the bookkeeping in code -- count the phases (<sample num>), fill one phase at a time from the raw bands not yet claimed (code subtracts; the remainder is impurities), then name each group by a lookup (LIBS shown in the count and the lookups); stage 2 in this format alone, from the stage-1 endpoint",
     "xml3": "the name-first sample (PROCEDURE 26c): each phase names itself, then claims the observed bands it explains, then its elements; a <rest> line after each phase lists the bands not yet claimed; with LIBS the answer opens with the element reading of the lines. Stage 2 in this format alone, from the stage-1 endpoint",
-    "fin1": "finishing OLMo 2's own stage-2 anneal from an intermediate ingredient-3 checkpoint (PROCEDURE 24)"
+    "fin1": "finishing OLMo 2's own stage-2 anneal from an intermediate ingredient-3 checkpoint (PROCEDURE 24)",
+    "xml5": "the stepwise sample under the identification floor (PROCEDURE §28): what a sample shows is what the instrument reports (every band above its intensity floor), a phase with fewer than four own bands is not a target, the species-fact row binds each species to its formula and element set (formula back in the format); stage 2 in this format from p27b's hot stage-1 endpoint"
   },
   "corpora": {
     "c1": {
