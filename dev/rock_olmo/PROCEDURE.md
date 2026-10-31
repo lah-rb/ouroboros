@@ -7179,7 +7179,7 @@ Raw 17000 reads 66.63 / 41.01 / 11.59 / 64.3 on the same GPU bench. The val loss
 - **F1:** with the count–band information at 0.04 bits, the count has no signal for the number of phases in this format (§27's decision rule: a key per phase, the operator's call).
 - **F6:** fails, but not where the rule expected. Stage 1 matched p23, and the loss is stage 2's (identical in p26f). The rule's remedy, a lower rate or a smaller stage 1, does not address it: stage 2's own general exposure (replay 12 % / 10 %) does not hold LAMBADA or wikitext.
 - **F7:** the anneal from the held budget arm did not add copy_suffix and raised replay, as p26f's did. The rule's follow-up is a shorter anneal from the same budget endpoint (the operator's ruling of 10-29 rules out anneal-then-rewarm, not this).
-- **Overall:** the chain's gains over p26f are LIBS (0.00 → 0.67), MMLU (+3.5) and the fill and recall steps; its losses are real-data identification (0.57 → 0.45) and the single count.
+- **Overall:** the chain's gains over p26f are LIBS (0.00 → 0.67), MMLU (+3.5) and the fill and recall steps; its losses are real-data identification (0.57 → 0.45) and the single count. **Corrected by the noise run below:** the real-data loss was the readout's draw (paired over four broader seeds: real k8 +0.8 ± 0.9, modality Raman +0.5 ± 0.9); the single count stands (exact set −15 ± 1.6).
 
 **The demo set on p27b** (operator, 2026-10-30: "Can you run p27b against the demo set?"; `bench/demo_p27b/report.md`; precompute into its own directory, p26b re-run beside it reproducing the published numbers). On the demo's own prompts (xml1 records, xml2 samples) only the Raman lookup carries over:
 - **T-60 bands → name:** 60 / 60 (p26b 57).
@@ -7332,3 +7332,33 @@ Species → elements is deterministic, where elements → species is a coin flip
 - every phase it was built with is present with at least 4 own bands;
 - for a paper sample, every listed species matches at least 4 observed bands;
 - LIBS alone is always allowed, its element set's crowd noted.
+
+### 27b. Result of the noise run: one draw is ±5 points on the 100-sample sets, and p27b's "worse on real spectra" was the draw (run 2026-10-30 17:46–18:59; `bench/xml4/noise/report.md`, `steps_noise.py`)
+
+Each model ran on its own card: seeds 1–4 at scale 2 (about 6,500 samples each), then the readout's own sets again at batch 8.
+
+- **Seed-to-seed spread is small, a single draw's error is not.**
+  - Across the four broader seeds most conditions move by an SD of 0.4–2 points; the 50 / 50 mixtures and impurity singles by 2–5.
+  - The readout's own draw sits as far as 5–6 points from the seeds' mean on its 100-sample sets. For p27b: real k8 45 against 51, modality Raman 45 against 51, impurity singles 15 against 20, all at s.e. 3–5.
+- **Batching alone flips 0–2 % of outcomes in most conditions.** It flips up to 3.9–5.1 % of the 50 / 50 and one-impurity first names. A single-run difference of a few points can be batching.
+- **p27b against p26f, paired on the same samples:**
+
+  | condition | difference | verdict |
+  |---|---|---|
+  | real k8 | seed 0 −12, seeds +0.8 ± 0.9 | **no difference** |
+  | modality Raman | seed 0 −12, seeds +0.5 ± 0.9 | **no difference** |
+  | Raman + LIBS | +32 ± 2.7 | p27b better |
+  | LIBS alone | +63 ± 3.6 | p27b better |
+  | 50 / 50 first named | +10 ± 2.1 | p27b better |
+  | 50 / 50 with LIBS, first / both named | +15 ± 5 / +8 ± 1.2 | p27b better |
+  | singles, exact set (`mixture 0.00`) | −15 ± 1.6 | p27b worse: its count over-counts singles and adds a phase |
+  | 90 / 10 exact set | −8 ± 1.3 | p27b worse |
+  | singles, first named | −1 to −3 | about even |
+
+  §27b's F5 failure on real data, and the "real k8 0.45 against 0.57" in its reading, was the draw, not the model.
+- **The 4-band floor** (every designed phase present, each with at least 4 own bands; the seeds pooled):
+  - **Mixtures at the floor are almost never decomposed.** Every phase named: 90 / 10 **0 of 93**, 75 / 25 0 of 240, 50 / 50 1 % (with LIBS 4 %). The 30–32 % at 90 / 10 lives entirely below the floor: 846 of its 2,624 samples are disguised singles.
+  - **Singles do much better at the floor:** varied singles 57 % against 14 % below it; impurity singles 26 % against 10 %.
+  - The single-mineral, real and modality sets meet the floor 100 %.
+- **Reading.** The stepwise format's real gains, the LIBS route and the 50 / 50 first phase, are well outside the noise. Two findings stand without qualification: the over-counted single is a real regression, and two-phase decomposition is near zero at the floor in both models. The 100-sample sets should run at the broader size, or with several seeds, before a few-point difference is read.
+- **The demo, rebuilt under the guard** (`steps_demo/steps-demo.html`, local only): its 90 / 10 mixtures now show both phases with 4 own bands each, and its paper samples only species with 4 matching bands.
