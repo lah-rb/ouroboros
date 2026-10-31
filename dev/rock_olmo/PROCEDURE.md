@@ -7306,7 +7306,7 @@ A probe mixture keeps its 8 strongest bands in total (`pm.mix_spectrum(...)[:8]`
 
 The paper packs are 4–5 % against 1–2 %. The 30 % / 90 % runs the operator recalls are p26b and p26 on modality set A: Raman alone 0.29 / 0.31, both 0.86 / 0.87. p27b reads 0.45 / 0.81 and p26f 0.57 / 0.53.
 
-**The real probes are not held out of stage 1.** RRUFF sample R070232 (Tyuyamunite, an R-group probe spectrum) is in 8 v7/stage1 reference documents with its name, formula and every band position. The real-spectrum probes partly measure stage-1 recall of those exact spectra, and a one-epoch stage 1 (p27b) sees them half as often as p23's two (behind p26b and p26f). Comparisons of real-spectrum rates across lineages carry that confound. A clean probe needs real spectra held out of stage 1 as well.
+**The real probe spectra are in stage-1 prose by design.** RRUFF sample R070232 (Tyuyamunite, an R-group probe spectrum) is in 8 v7/stage1 reference documents with its name, formula and every band position, and out of the stage-2 XML. Holding species out of stage 1 was denied long ago (operator, 2026-10-30): the real-spectrum probes are the stage-1 → stage-2 transfer test, whether samples that exist only in stage 1 (cheap to expand) reach the stage-2 format (costly to expand). The noise run reads one answer: p27b's one-epoch stage 1 transferred as well as p23's two epochs behind p26f (real k8 paired +0.8 ± 0.9 over four seeds).
 
 **LIBS alone and shared element sets.** 48 % of the 1,685 trained species share their element set with at least one other: 1,146 distinct sets. `Al Ca H O Si` covers 21 species and `C Ca O` is Calcite and Aragonite. p27b's LIBS alone on the 100 real spectra:
 
@@ -7362,3 +7362,39 @@ Each model ran on its own card: seeds 1–4 at scale 2 (about 6,500 samples each
   - The single-mineral, real and modality sets meet the floor 100 %.
 - **Reading.** The stepwise format's real gains, the LIBS route and the 50 / 50 first phase, are well outside the noise. Two findings stand without qualification: the over-counted single is a real regression, and two-phase decomposition is near zero at the floor in both models. The 100-sample sets should run at the broader size, or with several seeds, before a few-point difference is read.
 - **The demo, rebuilt under the guard** (`steps_demo/steps-demo.html`, local only): its 90 / 10 mixtures now show both phases with 4 own bands each, and its paper samples only species with 4 matching bands.
+
+## 28. Stage 2 again from p27b's hot stage 1, with the caught mistakes fixed — pre-registration DRAFT (2026-10-30; awaiting the operator's rulings on D1–D6)
+
+**Start.** `p27b-c7-xml4-r44-s1/final_fp32` with `final_moments.safetensors` (stage 1 ended at 4,190 steps, rate 2.13757e-5 held, Adam step 1.93005e6): stage 1 is not rerun. Stage 2 held at the same rate with the moments carried, then the one 1-sqrt anneal, as §27. Run r45; the format moves to **xml5** (new row kinds and a floor the grammar states), so `schema/xml5.rng` is written first and the emitter must pass `tests/test_schema.py` before the corpus builds. Names `p28-c7-xml5-r45-s2` / `-s2a`.
+
+**What §27b caught, and the change for each.**
+
+| caught | evidence | change |
+|---|---|---|
+| no floor on a phase's own bands | 44.6 % of xml4 fills ≤ 3 own bands; later mixture phases mostly 1–2; the count over-counts singles (exact set −15 ± 1.6 against p26f) | **C1. The floor:** every phase shows ≥ 4 of its own bands, in the corpus and the probes; the grammar says so (`raman.group` = 4 or more `<band>`). No `pad_k`; impurities 0–3 a sample, most often 0–1. The count–band-count dependence is reported by `count_by_bands` and accepted as physical. |
+| the minor that shows nothing | 32 % of 90 / 10 probe mixtures were single lookups in disguise; `min_later_bands = 1` in the corpus | **C2.** `min_later_bands = 4`; a mixture whose minor cannot show 4 own bands above the shown threshold is redrawn; the build reports how many 90 / 10 draws survive (**D1**). |
+| real spectra diluted 3× | real samples 3.7 % / 4.4 % of sample rows (xml2: 10.8 / 10.2); synthetic lookups 112 a species | **C3.** Real share back to ≥ 10 %: `real_variants` 2 → 4, `lookup_light` 64 → 32, `lookup_exact` 32 → 24. The real spectra stay in stage-1 prose by design: this is the transfer test. |
+| paper samples list species with no visible bands | 141 of 269 have no species with ≥ 4 attributable bands; 2 list seven species on 4 bands | **C4.** Per-species floor for samples without owners: a listed species is a phase only with ≥ 4 observed bands within 6 cm-1 (lab grid; scaled with the grid) of its 12 strongest reference bands; a sample with no such species is dropped, in the corpus (`pack_variants`) and the probes (**D2**: the tolerance and reference depth). |
+| LIBS alone is chance on shared element sets | 48 % of species share their set; unique 47 / 47, shared 20 / 53 | **C5. The species-fact row** (the operator's design): elements ↔ species, 8 draws a species each way; and formula back in (**C6**). LIBS-only lookups with a shared set are scored with class credit (any species carrying the set) beside the exact score (**D3**: whether the format should instead name the candidates). |
+| formula not in the format | §26f option a | **C6.** The fact row carries species, formula and elements; any one is the blank. In xml5 the row is `<sample>\n<phase><species>Calcite</species><formula>CaCO3</formula><elements>C Ca O</elements></phase>\n</sample>` (**D4**: the operator's sketch puts `<elements>` and `<species>` directly under `<sample>`; the phase wrapper keeps one shape for a species in every row, and the grammar can hold either). Formula text is escaped; the 240 unescaped rows and Kazanskyite's `laser_nm="532 nm"` are fixed at the records. |
+| stage 2 costs the general model | wikitext 13.9 → 19.3, LAMBADA 55.5 → 44.3 in both lineages; replay 12 % / 10 % | **C7.** Replay 30 % in both stage-2 arms with the `act` guard as stage 1 runs it (share up to 0.50, no rate cuts), and a smaller budget arm (C3 cuts the lookups). |
+| the anneal added no copy_suffix, raised replay | F7 | **C8.** F7's pre-registered follow-up as an arm: from the same budget endpoint, the 2,040-step anneal and a 1,000-step anneal; both read out (**D5**: run the arm, or keep the one anneal). |
+| one draw is ±5 points; batching flips up to 5 % | the noise run | **C9.** Every probe set at scale 2 over 3 seeds, batch 32 fixed; `steps_noise.py` is the readout; a difference counts only outside the seed SD. The probe builder applies C1, C2 and C4 (`--floor`), so the readout asks only answerable questions, and reports the disguised singles it dropped. |
+
+**Row kinds in xml5** (xml4's, plus): `x5:fact` (the species-fact row, three blanks), and `x5:lookup` carries class credit in its metadata for scoring. Budget profile from §27's with C3; mixtures 16 / 10 a species and the Handbook partners unchanged; `three_phase_share` 0.5 unchanged. Approximate budget: the lookups fall from 274 k rows to ≈ 190 k, the real rows rise to ≈ 37 k, the fact rows add ≈ 40 k short rows (≈ 1 M tokens); ≈ 65 M xml5 tokens, packaged ≈ 130 M at 30 % replay (**D6**: the replay share, if 30 % is more than the operator wants in stage 2).
+
+**Hypotheses** (p27b in brackets; probe sets at the floor, scale 2 × 3 seeds, so the bars are means over seeds).
+
+| | claim | bar |
+|---|---|---|
+| G1 | the count stops over-counting singles | singles' exact set ≥ 0.90 (0.77 rel / 0.97 norel; p26f 1.00) |
+| G2 | two phases decompose at the floor | 75 / 25 every phase named ≥ 0.30 (0 of 240); 50 / 50 ≥ 0.20 (1 %) |
+| G3 | the fact row fixes LIBS alone where it can be fixed | unique sets ≥ 0.95 (1.00); shared sets, class credit ≥ 0.85 (chance now); exact on shared sets ≥ 0.50 (0.38) |
+| G4 | formula is back | T-60 name → formula ≥ 0.90 and formula → name ≥ 0.80 with polymorph credit (p26b 57 / 60 and 9 / 10) |
+| G5 | transfer holds | real k8 within the seed SD of p27b (0.51 ± 1.8) |
+| G6 | stage 2 keeps more of the general model | at the anneal end wikitext ≤ 16.0 (19.3), LAMBADA ≥ 50 (44.3), full MMLU ≥ 38 (38.15) |
+| G7 | the anneal arm | the 1,000-step anneal within 1 point of the 2,040-step one on G1–G5 and no worse on G6 → the shorter anneal is the recipe |
+
+**Decision rule.** G1 and G3 pass → C1 and C5 enter the recipe. G2 fails at the floor → decomposition needs a signal the format does not carry (a key per phase, §27's open question), not more exposure. G6 fails with replay at 30 % → the forgetting is the format's tokens, not the replay share: the next lever is the budget arm's length. G5 fails → the C3 cut to synthetic lookups cost the real spectra; restore lookups and raise `real_variants` instead.
+
+**Rulings owed before the build:** D1 the 90 / 10 minor (keep it only when it can show 4 own bands, or drop the share); D2 the attribution tolerance and reference depth; D3 shared element sets: one name with class credit, or the candidates in the format; D4 the fact row's shape; D5 the anneal arm; D6 the stage-2 replay share. Everything else above is the draft's recommendation.
