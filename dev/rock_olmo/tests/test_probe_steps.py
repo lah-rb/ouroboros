@@ -111,3 +111,26 @@ def test_the_driver_reads_the_elements_first_and_carries_them():
     lo = x2.Sample([], 1, False, [("Calcite", "C Ca O")], ([(193.09, 100.0)], 10000), "libs_only")
     (r,) = st.drive(gen, [{"sample": lo}])
     assert r["elements"] == "C Ca O Si" and r["names"] == ["Quartz"] and r["count"] is None
+
+
+def test_floored_keeps_only_answerable_items():
+    import corpus_xml as cx
+
+    def mk(bands, phases, **kw):
+        return {"cond": kw.pop("cond", "mixture"), "sub": "raman", "gold": [p for p, _ in phases], "share": kw.pop("share", 0.75),
+                "sample": x2.Sample(bands, 1, True, phases, None, "mix", {}), **kw}  # fmt: skip
+    q = [(465, 1.0, frozenset({0})), (205, 0.3, frozenset({0})), (128, 0.2, frozenset({0})), (355, 0.1, frozenset({0}))]
+    cal4 = [(1086, 0.5, frozenset({1})), (282, 0.2, frozenset({1})), (712, 0.1, frozenset({1})), (155, 0.08, frozenset({1}))]
+    both = mk(q + cal4, [("Quartz", ""), ("Calcite", "")])
+    minor_gone = mk(q + cal4[:2], [("Quartz", ""), ("Calcite", "")])
+    faint = mk(q + [(1086, 0.02, frozenset({1}))] + cal4[1:], [("Quartz", ""), ("Calcite", "")])  # a band under 3 % is not seen
+    single_ok = mk(q, [("Quartz", "")], cond="single", share=1.0)
+    single_short = mk(q[:3], [("Quartz", "")], cond="single", share=1.0)
+    paper = {"cond": "realmix", "sub": "pack", "gold": ["Anatase", "Quartz"], "no_owners": True,
+             "sample": x2.Sample([(b, 1.0, frozenset()) for b in (143, 395, 513, 636, 126, 203, 462)], 1, False, [("Anatase", ""), ("Quartz", "")], None, "realmix"),
+             "paper_bands": [(143, "Anatase"), (395, "Anatase"), (513, "Anatase"), (636, "Anatase"), (126, "Quartz"), (203, "Quartz"), (462, "Quartz")]}  # fmt: skip
+    out = st.floored([both, minor_gone, faint, single_ok, single_short, paper])
+    kept = [(o["cond"], o["gold"]) for o in out]
+    assert kept == [("mixture", ["Quartz", "Calcite"]), ("single", ["Quartz"]), ("realmix", ["Anatase"])]
+    assert all(o["floor"] for o in out) and out[-1]["no_owners"] is False
+    assert sorted(b for b, _, o in out[-1]["sample"].bands if not o) == [126, 203, 462]  # Quartz's three bands stay, unowned

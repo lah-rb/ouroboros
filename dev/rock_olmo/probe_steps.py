@@ -205,7 +205,63 @@ def seeded_pairs(mpool: dict, seed: int, n_random: int) -> list[tuple[str, str, 
     return out
 
 
-def build(sets: set[str], records: str, realmix: str, seed: int | None = None, scale: float = 1.0) -> list[dict]:
+MIX_CAP = 16  # bands a probe mixture shows under the floor (8 without it: two phases can then rarely both show four)
+
+
+def mixture_capped(by, mpeaks, a: str, b: str, share: float, cap: int) -> x2.Sample:
+    """probe_sort.mixture with `cap` bands instead of 8 (the floor needs room for two phases' four own bands each)."""
+    spec = pm.mix_spectrum(mpeaks[a], mpeaks[b], share)[:cap]
+    owners = [frozenset({0} if src == {"A"} else {1} if src == {"B"} else {0, 1}) for _, _, src in spec]
+    major, minor = (a, b) if share >= 0.5 else (b, a)
+    if share < 0.5:
+        owners = [frozenset({1 - o for o in ow}) for ow in owners]
+    phases = [(major, cx.record_elements(by[major])), (minor, cx.record_elements(by[minor]))]
+    return px._sample([(p, r) for p, r, _ in spec], owners, phases, rel=True, kind="mix")
+
+
+def floored(items: list[dict], floor: int = 4, rel_floor: float = 0.03) -> list[dict]:
+    """§28 (C9): the probe sets asking only answerable questions. Every sample is read as a lab unit reads it
+    (bands under `rel_floor` of the strongest dropped) and corpus_xml5's floor is applied: a phase with fewer than
+    `floor` own bands is not a target. A single or real sample under the floor is dropped; a mixture keeps only the
+    samples where every phase it was built with is a target (a minor that vanished is a single in disguise); a paper
+    sample takes the paper's own band-to-phase assignment, keeps the species with `floor` assigned bands, and is
+    dropped when none has them. Each kept item carries "floor": True and its gold trimmed to the targets."""
+    import corpus_xml5 as x5
+
+    out = []
+    for it in items:
+        s = it["sample"]
+        if it["cond"] == "lookup":
+            out.append(it)
+            continue
+        if it["cond"] == "realmix":
+            names = list(dict.fromkeys(ph for _, ph in it.get("paper_bands", [])))
+            idx = {ph: i for i, ph in enumerate(names)}
+            rel = {b: r for b, r, _ in s.bands}
+            owners: dict = {}
+            for b, ph in it.get("paper_bands", []):
+                owners.setdefault(b, set()).add(idx[ph])
+            s = x2.Sample([(b, rel.get(b, 1.0), frozenset(o)) for b, o in sorted(owners.items())], 1, s.show_rel,
+                          [(ph, "") for ph in names], None, "realmix")  # fmt: skip
+            f = x5.apply_floor(s, floor)
+            if f is None:
+                continue
+            out.append({**it, "sample": f, "gold": [p for p, _ in f.phases], "no_owners": False, "floor": True})
+            continue
+        if s.bands and not it.get("no_owners"):
+            top = max(r for _, r, _ in s.bands) or 1.0
+            s = x2.Sample([(b, r, o) for b, r, o in s.bands if r / top >= rel_floor], s.grid, s.show_rel, list(s.phases), s.libs, s.kind, dict(s.meta), s.libs_bare)
+        f = x5.apply_floor(s, floor)
+        if f is None:
+            continue
+        designed = 2 if it["cond"] in ("mixture", "sortmix") and 0 < it.get("share", 1) < 1 else len(it["gold"])
+        if len(f.phases) < designed:
+            continue
+        out.append({**it, "sample": f, "gold": [p for p, _ in f.phases], "floor": True})
+    return out
+
+
+def build(sets: set[str], records: str, realmix: str, seed: int | None = None, scale: float = 1.0, floor: bool = False) -> list[dict]:
     """The probe sets. `seed` None: the readout's fixed sets (T-60, R-100, 150 random pairs, fixed draw keys), as
     every readout before the noise run. A `seed`: the noise run's broader draw -- species, pairs and every random
     variant (varied singles, impurity draws, LIBS draws) drawn afresh under that seed, `scale` times the size."""
@@ -237,7 +293,7 @@ def build(sets: set[str], records: str, realmix: str, seed: int | None = None, s
         mpool, mpeaks, _ = pm.load_pool(records)
         for a, b, grp in pairs_of(mpool):
             for share in SHARES:
-                spec = pm.mix_spectrum(mpeaks[a], mpeaks[b], share)[:8]
+                spec = pm.mix_spectrum(mpeaks[a], mpeaks[b], share)[: MIX_CAP if floor else 8]
                 owners = [frozenset({0} if src == {"A"} else {1} if src == {"B"} else {0, 1}) for _, _, src in spec]
                 phases = [(a, cx.record_elements(by[a])), (b, cx.record_elements(by[b]))]
                 s = ordered(px._sample([(p, r) for p, r, _ in spec], owners, phases, rel=True, kind="mix"))
@@ -251,7 +307,8 @@ def build(sets: set[str], records: str, realmix: str, seed: int | None = None, s
         mpool, mpeaks, _ = pm.load_pool(records)
         for a, b, grp in pairs_of(mpool):
             for share in ps.SHARES:
-                s = ordered(ps.with_impurity(ps.mixture(by, mpeaks, a, b, share), pool, f"{tag}{'|' if tag else ''}{a}|{b}|{share}"))
+                base_mix = mixture_capped(by, mpeaks, a, b, share, MIX_CAP) if floor else ps.mixture(by, mpeaks, a, b, share)
+                s = ordered(ps.with_impurity(base_mix, pool, f"{tag}{'|' if tag else ''}{a}|{b}|{share}"))
                 items.append({"cond": "sortmix", "sub": "one impurity", "group": grp, "hom_pair": edge(a, b), "a": a, "b": b, "share": share,
                               "gold": [p for p, _ in s.phases], "sample": s})  # fmt: skip
     if "impsingle" in sets:
@@ -276,7 +333,7 @@ def build(sets: set[str], records: str, realmix: str, seed: int | None = None, s
             s = x2.Sample([(b, rel.get(b, 1.0), frozenset()) for b in bands], 1, bool(rel), [(p, "") for p in gold], None, "realmix")
             pairs = [(x, y) for i, x in enumerate(gold) for y in gold[i + 1 :]]
             items.append({"cond": "realmix", "sub": "pack", "gold": gold, "hom_pair": any(edge(x, y) for x, y in pairs),
-                          "paper_key": it["paper_key"], "sample": s, "no_owners": True})  # fmt: skip
+                          "paper_key": it["paper_key"], "sample": s, "no_owners": True, "paper_bands": [(int(b), ph) for b, ph in it["bands"]]})  # fmt: skip
     if "modality" in sets:
         for sp in R:
             rec = by[sp]
@@ -294,7 +351,7 @@ def build(sets: set[str], records: str, realmix: str, seed: int | None = None, s
             top6 = x2.sv.strongest(canon[sp], 6)
             s = px._sample(top6, [frozenset({0})] * len(top6), [(sp, cx.record_elements(by[sp]))], rel=True, kind="single")
             items.append({"cond": "lookup", "sub": "clean key · k6 · rel", "gold": [sp], "sample": s, "canon": [round(p) for p, _ in sorted(canon[sp], key=lambda x: -x[1])]})
-    return items
+    return floored(items) if floor else items
 
 
 # ── run ──────────────────────────────────────────────────────────────
@@ -305,19 +362,19 @@ def _pr(claimed: set, gold: set) -> tuple[float, float]:
 def run(args) -> int:
     model = Model(args.model, args.device)
     gen = lambda prompts, step: model.generate(prompts, MAX_NEW[step], batch=args.batch) if prompts else []  # noqa: E731
-    items = build(set(args.sets.split(",")), args.records, args.realmix, seed=args.seed, scale=args.scale)
+    items = build(set(args.sets.split(",")), args.records, args.realmix, seed=args.seed, scale=args.scale, floor=args.floor)
     if args.limit:
         items = items[: args.limit]
     print(f"{len(items)} items: {dict(collections.Counter(i['cond'] for i in items))}", flush=True)
     t0, rows = time.time(), []
-    meta = lambda it: {k: v for k, v in it.items() if k not in ("sample", "no_owners")}  # noqa: E731
+    meta = lambda it: {k: v for k, v in it.items() if k not in ("sample", "no_owners", "paper_bands", "floor")}  # noqa: E731
     # end to end
     e2e = [it for it in items if it["cond"] != "lookup"]
     for it, r in zip(e2e, drive(gen, e2e)):
         sc = px.score_names(r["names"], it["gold"])
         imp = sorted(b for b, _, o in it["sample"].bands if not o) if not it.get("no_owners") else None
         own = None if it.get("no_owners") or not it["sample"].bands else [len(t) for _, _, t in x4.steps(it["sample"])[1]]
-        rows.append({**meta(it), "model": args.label, "step": "e2e", **r, **sc, "impurities": imp, "seed": args.seed, "own_bands": own,
+        rows.append({**meta(it), "model": args.label, "step": "e2e", **r, **sc, "impurities": imp, "seed": args.seed, "own_bands": own, "floor": bool(args.floor),
                      "impurities_left": None if imp is None else sorted(set(imp) & set(r["remainder"]))})  # fmt: skip
     print(f"[{time.time() - t0:.0f}s] end to end done", flush=True)
     # steps on gold inputs
@@ -469,6 +526,7 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=None, help="the noise run: draw the broader sets under this seed (none: the fixed readout sets)")
     ap.add_argument("--scale", type=float, default=1.0, help="with --seed: species and pairs at this multiple of the readout's")
     ap.add_argument("--batch", type=int, default=32, help="generation batch (the noise run varies it to measure batching noise)")
+    ap.add_argument("--floor", action="store_true", help="§28: the probe sets under the identification floor (probe_steps.floored)")
     ap.add_argument("--out")
     ap.add_argument("--report", nargs="+")
     ap.add_argument("--raw-libs", action="store_true", help="p26f's rows: the raw LIBS block in the count and the lookups, no read step")
