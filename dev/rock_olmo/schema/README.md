@@ -47,7 +47,7 @@ A row is a FIM-wrapped document with one blank:
 | xml3 | §26c | `corpus_xml2.py`, name-first flag | `<sample>` | `x2:chain`, `x2:lookup`, `x2:recall` (a named phase's group), `x2:name` (cut) | v7/stage2ub/ul, vb/vl | p26c, p26d |
 | xml4 | §26f, §27 | `corpus_xml4.py` | `<sample>` | `x4:count` (`num`), `x4:fill` (the next phase's group), `x4:lookup` (a group's name), `x4:recall` (a name's group), `x4:read` (LIBS lines → element set, §27) | v7/stage2xb/xl (p26f, no read step), yb/yl | p26f, p27, p27b |
 | xml5 | §28, §28b | `corpus_xml5.py` | `<sample>` | xml4's kinds under `x5:`, a phase's group four bands or more (the floor); `x5:fact`: species, formula and elements, one of the three the blank | v7/stage2zb/zl, aab/aal | p28, p28b |
-| xml6 | §28c | `corpus_xml6.py` | `<sample>` | xml5's kinds under `x6:`; `x6:fact`: the species with ONE fact (its elements, or its formula), the fact the blank — no row shows the formula beside the elements | v7/stage2abb/abl | the next chain (r47), awaiting go |
+| xml6 | §28c | `corpus_xml6.py` | `<sample>` | the sample declares its phases, then labels its bands: `x6:count` (`num`), `x6:slot` (phase i's species, the earlier phases named and the later ones absent — the lookup on a mixed block), `x6:label` (one band's `phase` id, 0 for no phase; the other bands unlabelled, or the earlier ones theirs in the revealed arm), `x6:recall` (a declared phase's bands), `x6:read`, `x6:fact` (the species with ONE fact, elements or formula — never the formula beside the elements) | v7/stage2abb/abl | the next chain (r47), awaiting go |
 
 v7/stage2wb/wl (§26e) was built and shelved before training. Its `x2:group` rows are cut after the group, a cut no trained format uses, so no grammar defines it.
 

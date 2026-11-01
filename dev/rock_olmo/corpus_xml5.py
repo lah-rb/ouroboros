@@ -179,12 +179,16 @@ def common_plan(sp: str, weight: float, profile: dict, assoc: dict, neighbours: 
 
 
 def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], real_pool: dict | None = None,
-          assoc: dict | None = None, common: dict | None = None, fact_rows_fn=None, kind_prefix: str = "x5:") -> tuple[list[dict], list[str], dict]:
+          assoc: dict | None = None, common: dict | None = None, fact_rows_fn=None, kind_prefix: str = "x5:",
+          rows_fn=None, worked_fn=None) -> tuple[list[dict], list[str], dict]:
     """(xml_fim rows, worked-example documents for the bundles, build census). corpus_xml4.build with the floor;
     §28b adds the common species' extra mixtures (`common`: species -> weight, common_species.weights).
-    `fact_rows_fn` (default fact_rows) writes the species-fact rows and `kind_prefix` names the rows' format
-    (corpus_xml6 passes its two-field fact rows and "x6:"; the xml5 build is byte-identical without them)."""
+    `fact_rows_fn` (default fact_rows) writes the species-fact rows, `rows_fn` (default rows_for_sample) a sample's
+    rows, `worked_fn` (default corpus_xml4.worked_example) the bundles' filled document, and `kind_prefix` names
+    the rows' format (corpus_xml6 passes its own; the xml5 build is byte-identical without them)."""
     fr = fact_rows_fn or fact_rows
+    rf = rows_fn or rows_for_sample
+    wf = worked_fn or x4.worked_example
     real_pool = real_pool or {}
     assoc = assoc or {}
     common = common or {}
@@ -230,9 +234,9 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
                                            impurity_exact_share=lv["impurity_exact_share"], inst_floor=inst_floor), "single")
                 if s is None:
                     continue
-                rows += rows_for_sample(s, f"x5:{rec.species}{tag}:single:{'e' if exact else 'v'}{d}", rng, val=val, elements=el)
+                rows += rf(s, f"x5:{rec.species}{tag}:single:{'e' if exact else 'v'}{d}", rng, val=val, elements=el)
                 if d == 0:
-                    docs.append((x4.worked_example(s, el), val))
+                    docs.append((wf(s, el), val))
         recalled = 0
         lrng = random.Random(f"x5-lookup-libs|{rec.species}{tag}")
         for n, exact, kind, sev in ((profile["lookup_exact"], True, "e", profile["severity"]),
@@ -247,23 +251,23 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
                 rec_ok = exact and recalled < profile["recall_per_species"]
                 recalled += rec_ok
                 show = bool(s.libs) and lrng.random() < profile["lookup_libs_share"]
-                rows += rows_for_sample(s, f"x5:{rec.species}{tag}:lookup:{kind}{d}", rng, val=val, lookup_only=True, lookup_libs=show, recall=rec_ok, elements=el)
+                rows += rf(s, f"x5:{rec.species}{tag}:lookup:{kind}{d}", rng, val=val, lookup_only=True, lookup_libs=show, recall=rec_ok, elements=el)
         for d in range(profile["libs_only_per_species"]):
             s = x2.libs_only_sample(rec, d, *arm)
             if s is not None:
-                rows += rows_for_sample(s, f"x5:{rec.species}{tag}:libsonly:{d}", rng, val=val, elements=el)
+                rows += rf(s, f"x5:{rec.species}{tag}:libsonly:{d}", rng, val=val, elements=el)
         rows += fr(rec, profile["fact_per_blank"], rng, val=val)
         for j, spec in enumerate(reals.get(rec.species, [])):
             for v in range(profile.get("real_variants", 0)):
                 s = admit(x2.real_sample(rec, spec, "chain", j, *arm, variant=v, pool=pool, impurities=lv["real_impurities"], inst_floor=inst_floor), "real")
                 if s is None:
                     continue
-                rows += rows_for_sample(s, f"x5:{rec.species}{tag}:real:{j}:{v}", rng, val=val, elements=el)
+                rows += rf(s, f"x5:{rec.species}{tag}:real:{j}:{v}", rng, val=val, elements=el)
             s = x2.real_sample(rec, spec, "lookup", j, *arm, variant=0, inst_floor=inst_floor)
             if sum(1 for _, _, o in s.bands if 0 in o) >= floor:
-                rows += rows_for_sample(s, f"x5:{rec.species}{tag}:real:{j}:lookup", rng, val=val, lookup_only=True, lookup_libs=bool(s.libs), elements=el)
+                rows += rf(s, f"x5:{rec.species}{tag}:real:{j}:lookup", rng, val=val, lookup_only=True, lookup_libs=bool(s.libs), elements=el)
             if j == 0:
-                docs.append((x4.worked_example(s, el), val))
+                docs.append((wf(s, el), val))
         for m in range(profile["mixtures"]):
             mrng = random.Random(f"x5-partners|{rec.species}|{m}{tag}")
             for attempt in range(12):
@@ -282,9 +286,9 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
                     continue
                 census[f"partner: {kind}"] += 1
                 census[f"phases built: {n}"] += 1
-                rows += rows_for_sample(s, f"x5:{rec.species}{tag}:mix:{m}", rng, val=val, elements=el)
+                rows += rf(s, f"x5:{rec.species}{tag}:mix:{m}", rng, val=val, elements=el)
                 if m == 0:
-                    docs.append((x4.worked_example(s, el), val))
+                    docs.append((wf(s, el), val))
                 break
             else:
                 census["mixtures given up"] += 1
@@ -312,7 +316,7 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
                     census[f"common floor scale {scale}: bands shown"] = census.get(f"common floor scale {scale}: bands shown", 0) + len(s.bands)
                     census[f"common floor scale {scale}: samples"] += 1
                     census["common pairs"] = census.get("common pairs", 0)  # the distinct pairs are counted in main()
-                    rows += rows_for_sample(s, f"x5:{rec.species}{tag}:cmix:{i}", rng, val=val, elements=el)
+                    rows += rf(s, f"x5:{rec.species}{tag}:cmix:{i}", rng, val=val, elements=el)
                     break
                 else:
                     census["common mixtures given up"] += 1
@@ -326,10 +330,10 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
             s = admit(x2.pack_sample(item, rec, v, *arm, pool=pool, impurities=lv["real_impurities"]), "pack")
             if s is None:
                 continue
-            rows += rows_for_sample(s, f"x5:pack:{j}{tag}:{v}", rng, val=val, elements=el)
-            rows += rows_for_sample(s, f"x5:pack:{j}{tag}:{v}:lookup", rng, val=val, lookup_only=True, elements=el)
+            rows += rf(s, f"x5:pack:{j}{tag}:{v}", rng, val=val, elements=el)
+            rows += rf(s, f"x5:pack:{j}{tag}:{v}:lookup", rng, val=val, lookup_only=True, elements=el)
             if v == 0:
-                docs.append((x4.worked_example(s, el), val))
+                docs.append((wf(s, el), val))
     census["bands shown per sample"] = {str(k): v for k, v in sorted(shown_hist.items())}
     if kind_prefix != "x5:":
         rows = rename_kinds(rows, kind_prefix)
@@ -341,8 +345,10 @@ def rename_kinds(rows: list[dict], kind_prefix: str) -> list[dict]:
     return [{**r, "kind": kind_prefix + r["kind"][3:], "ex_id": kind_prefix + r["ex_id"][3:]} for r in rows]
 
 
-def main(argv=None, *, version: str = "xml5", profiles: dict | None = None, fact_rows_fn=None, kind_prefix: str = "x5:") -> int:
-    """The build. corpus_xml6.main calls it with its version, profiles, fact rows and kind prefix."""
+def main(argv=None, *, version: str = "xml5", profiles: dict | None = None, fact_rows_fn=None, kind_prefix: str = "x5:",
+         rows_fn=None, worked_fn=None, census_fn=None) -> int:
+    """The build. corpus_xml6.main calls it with its version, profiles, fact rows, sample rows, worked example, census
+    and kind prefix."""
     profiles = profiles or PROFILES
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--profile", choices=sorted(profiles), required=True)
@@ -377,7 +383,8 @@ def main(argv=None, *, version: str = "xml5", profiles: dict | None = None, fact
         common, common_census = csp.weights(train_names)
         print(f"  common species {len(common)} (USGS MCS 2025 commodity minerals, world-production rank weights); "
               f"not trained: {len(common_census['names_not_trained'])}, commodities not in the survey: {common_census['commodities_not_in_survey']}", flush=True)
-    rows, docs, census = build(trained, canon, pool, profile, val_sp, singles, real_pool, assoc, common, fact_rows_fn=fact_rows_fn, kind_prefix=kind_prefix)
+    rows, docs, census = build(trained, canon, pool, profile, val_sp, singles, real_pool, assoc, common, fact_rows_fn=fact_rows_fn, kind_prefix=kind_prefix,
+                               rows_fn=rows_fn, worked_fn=worked_fn)  # fmt: skip
     if common:
         pairs = {frozenset(r["phases"]) for r in rows if ":cmix:" in r["ex_id"] and len(r["phases"]) == 2}
         census["common pairs"] = len(pairs)
@@ -413,7 +420,7 @@ def main(argv=None, *, version: str = "xml5", profiles: dict | None = None, fact
         "sample_levers": profile.get("sample_levers") or SAMPLE_LEVERS, "src": args.src,
         "associations": {"species_with_an_associate": sum(d > 0 for d in deg), "train_species": len(train_names),
                          "entries": sum(deg), "hom": args.hom},
-        "build": census, "steps": x4.census_of(as_x4(rows)), "count_by_bands": x4.count_by_bands(as_x4(rows)),
+        "build": census, "steps": (census_fn or (lambda rs: x4.census_of(as_x4(rs))))(rows), "count_by_bands": x4.count_by_bands(as_x4(rows)),
         "rows": {"train": len(train), "val": len(rows) - len(train)},
         "train_tokens": sum(tokens.values()),
         "train_tokens_by_kind_variant": {f"{k} {v}": n for (k, v), n in sorted(tokens.items())},

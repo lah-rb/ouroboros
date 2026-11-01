@@ -1,0 +1,6 @@
+<!-- v7/stage2abb (the 40-species smoke build) x6:label (x6:Abellaite:mix:0:x6:label:3, psm). The blank (the row's completion): 2 -->
+<sample num="2">
+<elements>C H N Na O Pb</elements>
+<phase id="1"><species>Abellaite</species></phase><phase id="2"><species>Allantoin</species></phase>
+<raman resolution_cm1="1"><band rel="27">1 0 9</band><band rel="27">1 1 7</band><band rel="8">1 3 1</band><band phase="2" rel="22">1 3 3</band><band rel="8">1 4 1</band><band rel="11">1 7 4</band><band rel="13">2 0 0</band><band rel="10">2 1 1</band><band rel="10">6 3 2</band><band rel="100">1 0 5 8</band></raman>
+</sample>

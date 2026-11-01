@@ -1,26 +1,25 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  xml6 — xml5 with the species-fact row split in two (PROCEDURE §28c, 2026-11-01; corpus_xml6.py). The composition
-  probe (§28b) showed xml5's three-field row <phase><species/><formula/><elements/></phase> taught species -> formula
-  and formula -> elements but no direct species -> elements leg (from the name alone the model guesses the set; with
-  the formula beside the blank it transcribes it). The operator's ruling: "Adjust the corpus to only train
-  species -> elements and species -> formula." So the fact row is the species with ONE of its facts, that fact the
-  blank; a row never shows the formula and the elements together. Everything else is xml5.rng (the floor, count,
-  fill, lookup, recall, read). Trained by: the next chain (r47), awaiting the operator's go.
+  xml6 — the sample declares its phases, then labels its bands (PROCEDURE §28c, the operator's design of 2026-11-01;
+  corpus_xml6.py). xml5's floor and context stay; the fill / lookup / recall shapes are replaced:
+    count   <sample num="N"> + the context + the unlabelled block; the blank is N
+    slot    the phases declared up to i (the earlier ones named, the later ones ABSENT) + the block; the blank is
+            phase i's species — the lookup on a mixed block; a single-phase draw is a slot row with num="1"
+    label   every phase declared; one band carries phase="▢" (the id, 0 for a band no phase owns); the other bands
+            carry no label (masked) or, in the revealed arm, the earlier bands theirs
+    recall  one phase declared, the block the blank (name -> bands)
+    read    <libs> + <elements>; the blank is the element set (xml4 §27)
+    fact    the species with ONE of its facts (elements or formula), the fact the blank — never the formula beside
+            the elements (the composition probe: the three-field row taught formula -> elements as a shortcut)
+  Phases are children of <sample>, before the block: a LIBS-only sample declares its phase with no block, and any
+  later spectral block can label its features against the same ids. Id 1 is the phase owning the strongest band.
+  Trained by: the next chain (r47), awaiting the operator's go.
 -->
 <grammar xmlns="http://relaxng.org/ns/structure/1.0" xmlns:a="http://relaxng.org/ns/compatibility/annotations/1.0"
          datatypeLibrary="http://www.w3.org/2001/XMLSchema-datatypes">
-  <include href="common.rng">
-    <define name="raman.group">
-      <a:documentation>The bands one phase claims: four or more (the floor), position-sorted.</a:documentation>
-      <element name="raman">
-        <ref name="band"/><ref name="band"/><ref name="band"/><ref name="band"/>
-        <zeroOrMore><ref name="band"/></zeroOrMore>
-      </element>
-    </define>
-  </include>
+  <include href="common.rng"/>
   <start>
-    <choice><ref name="count"/><ref name="fill"/><ref name="lookup"/><ref name="read"/><ref name="fact"/></choice>
+    <choice><ref name="sample"/><ref name="read"/><ref name="fact"/></choice>
   </start>
 
   <define name="formula">
@@ -32,32 +31,41 @@
   <define name="num.attr">
     <attribute name="num"><ref name="num.plain"/></attribute>
   </define>
-  <define name="raman.raw">
-    <a:documentation>The observed (or still unclaimed) bands; raw="true" tells the model its job is to sort, not to
-      name. Any count: a mixture under the floor shows more bands than its targets claim.</a:documentation>
-    <element name="raman">
-      <attribute name="raw"><value>true</value></attribute>
-      <optional><ref name="resolution.attr"/></optional>
-      <oneOrMore><ref name="band"/></oneOrMore>
-    </element>
-  </define>
   <define name="context">
     <choice><ref name="elements"/><ref name="libs.peaks"/></choice>
   </define>
 
-  <define name="count">
-    <element name="sample"><ref name="num.attr"/><ref name="raman.raw"/><optional><ref name="context"/></optional></element>
+  <define name="id.attr">
+    <attribute name="id"><ref name="num.plain"/></attribute>
   </define>
-  <define name="fill">
-    <element name="sample">
-      <ref name="num.attr"/><ref name="raman.raw"/>
-      <element name="phase"><ref name="raman.group"/></element>
+  <define name="phase.decl">
+    <a:documentation>A phase the sample declares: its id (1 the phase owning the strongest band) and its species.</a:documentation>
+    <element name="phase"><ref name="id.attr"/><ref name="species"/></element>
+  </define>
+  <define name="band.labelled">
+    <a:documentation>One observed band, with the id of the phase it belongs to once labelled (0: no phase of the
+      sample's -- an impurity, or a phase demoted under the floor).</a:documentation>
+    <element name="band">
+      <optional><attribute name="phase"><ref name="num.plain"/></attribute></optional>
+      <optional><ref name="rel.attr"/></optional>
+      <ref name="num.spaced"/>
     </element>
   </define>
-  <define name="lookup">
+  <define name="raman.labelled">
+    <element name="raman">
+      <optional><ref name="resolution.attr"/></optional>
+      <oneOrMore><ref name="band.labelled"/></oneOrMore>
+    </element>
+  </define>
+  <define name="sample">
+    <a:documentation>The sample: its phase count, the LIBS context when it has one, the phases declared so far, and
+      the block (absent for a LIBS-only sample). The count, slot, label and recall rows are all cuts of this one
+      document.</a:documentation>
     <element name="sample">
+      <ref name="num.attr"/>
       <optional><ref name="context"/></optional>
-      <element name="phase"><ref name="species"/><optional><ref name="raman.group"/></optional></element>
+      <zeroOrMore><ref name="phase.decl"/></zeroOrMore>
+      <optional><ref name="raman.labelled"/></optional>
     </element>
   </define>
   <define name="read">
