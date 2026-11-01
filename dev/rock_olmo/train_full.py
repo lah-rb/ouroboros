@@ -119,6 +119,28 @@ def _sha(path: str) -> str:
         return ""
 
 
+def grad_accum_steps(accum: int, world: int, micro_batch: int = 1) -> int:
+    """Micro-steps per optimizer step on each rank: --accum is the GLOBAL blocks per step, spread over the ranks,
+    each forward taking --micro-batch blocks. 8 blocks over 2 ranks at micro-batch 1 = 4; at micro-batch 2 = 2."""
+    per_rank = accum // world
+    if accum % world or per_rank % micro_batch:
+        raise SystemExit(f"--accum {accum} must split over {world} rank(s) x --micro-batch {micro_batch}")
+    return per_rank // micro_batch
+
+
+def liger_patch() -> str:
+    """Swap OLMo 2's modules for Liger's Triton kernels BEFORE the model is built (the patch is on the module's
+    classes): rotary, RMSNorm, SwiGLU, and the fused linear cross-entropy, which computes the loss from the last
+    hidden state and lm_head without materialising the logits (in training only: Liger's forward keeps logits
+    when the model is in eval mode, so every eval here is computed as before)."""
+    try:
+        from liger_kernel.transformers import apply_liger_kernel_to_olmo2
+    except ImportError as e:  # pragma: no cover - the rock venv carries liger-kernel since 2026-10-31
+        raise SystemExit(f"--liger needs liger-kernel in this venv: {e}")
+    apply_liger_kernel_to_olmo2(rope=True, rms_norm=True, swiglu=True, cross_entropy=False, fused_linear_cross_entropy=True)
+    return "Liger kernels ON: RoPE, RMSNorm, SwiGLU, fused linear cross-entropy (no logits in training)"
+
+
 class ParamGroupTrainer(Trainer):
     """AdamW with weight decay on matrices only — embeddings, norms and
     biases exempt (OLMo 2 practice; the embedding table is 28 % of params).
@@ -641,7 +663,7 @@ def evaluate_only(model, evals: dict, batch: int = 1) -> dict:
     return out
 
 
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
     ap.add_argument(
         "--stage",
@@ -662,6 +684,13 @@ def main() -> int:
         help="model dir to start from (base, or the stage-1 endpoint)",
     )
     ap.add_argument("--out", required=True)
+    ap.add_argument("--liger", action="store_true",
+                    help="Liger's Triton kernels for OLMo 2 (RoPE, RMSNorm, SwiGLU, fused linear cross-entropy: no logits "
+                         "materialised in training). The same math in fused kernels; smoked 2026-10-31 (PROCEDURE §28)")  # fmt: skip
+    ap.add_argument("--no-grad-checkpoint", action="store_true",
+                    help="train without activation checkpointing (needs the memory the fused loss frees)")  # fmt: skip
+    ap.add_argument("--micro-batch", type=int, default=1,
+                    help="blocks per forward on each rank; --accum stays the GLOBAL blocks per optimizer step")  # fmt: skip
     ap.add_argument("--epochs", type=float, default=2.0)
     ap.add_argument("--lr", type=float, default=4e-5)
     ap.add_argument("--warmup-frac", type=float, default=0.05)
@@ -797,6 +826,11 @@ def main() -> int:
         help="also save the fp32 endpoint as <out>/final_fp32 (the init for "
         "the next stage; chaining from the bf16 `final` rounds the weights)",
     )
+    return ap
+
+
+def main() -> int:
+    ap = build_parser()
     args = ap.parse_args()
 
     assert_two_gpus()
@@ -829,6 +863,8 @@ def main() -> int:
         else f"a layer split ({args.small_layers} layers on cuda:1)"
     )
     log(f"[{time.strftime('%H:%M:%S')}] loading {args.init} across 2 GPUs as {how}")
+    if args.liger:
+        log("  " + liger_patch())
     model, dm = load_model(args.init, args.small_layers)
     evals = val_sets(args.corpus, seq)
     os.makedirs(args.out, exist_ok=True)
@@ -936,16 +972,19 @@ def main() -> int:
         f"  blocks {len(train_ds):,} = {len(train_ds)*seq:,} tokens/epoch | {steps_per_epoch} steps/epoch x {args.epochs} = {total} steps | warmup {warm} | eval sets {list(evals)}"
     )
 
-    model.gradient_checkpointing_enable(
-        gradient_checkpointing_kwargs={"use_reentrant": False}
-    )
+    if args.no_grad_checkpoint:
+        log("  activation checkpointing OFF (--no-grad-checkpoint)")
+    else:
+        model.gradient_checkpointing_enable(
+            gradient_checkpointing_kwargs={"use_reentrant": False}
+        )
     tel = Telemetry()
     targs = TrainingArguments(
         output_dir=args.out,
         max_steps=total,
-        per_device_train_batch_size=1,
+        per_device_train_batch_size=args.micro_batch,
         per_device_eval_batch_size=1,
-        gradient_accumulation_steps=args.accum // WORLD,
+        gradient_accumulation_steps=grad_accum_steps(args.accum, WORLD, args.micro_batch),
         learning_rate=args.lr,
         lr_scheduler_type="constant_with_warmup" if constant else "linear",
         warmup_steps=warm,
