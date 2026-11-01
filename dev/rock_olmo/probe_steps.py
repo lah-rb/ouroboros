@@ -530,11 +530,14 @@ def report(paths: list[str]) -> str:
             if two:
                 L += ["", "| two-phase mixtures (mixture, sortmix; gold of 2) | given | n | first phase right | every gold phase named | any gold phase named | exact set |",
                       "|---|---|---|---|---|---|---|"]  # fmt: skip
-                for rung in GIVEN_RUNGS:
-                    rs = [r for r in two if r["given"] == rung]
-                    if rs:
-                        L.append(f"| pooled | {rung.replace(',', ' + ') or 'nothing'} | {len(rs)} | {_m(r['first_ok'] for r in rs):.3f} | "
-                                 f"{_m(all(r['found']) for r in rs):.3f} | {_m(r['any_found'] for r in rs):.3f} | {_m(r['exact_set'] for r in rs):.3f} |")  # fmt: skip
+                meets = lambda r: bool(r.get("own_bands")) and all(b >= 4 for b in r["own_bands"])  # noqa: E731  (the demo's floor, precompute.fair)
+                for lab, sel in (("pooled", two), ("every phase with 4 own bands (the demo's floor)", [r for r in two if meets(r)]),
+                                 ("a phase below the floor", [r for r in two if not meets(r)])):
+                    for rung in GIVEN_RUNGS:
+                        rs = [r for r in sel if r["given"] == rung]
+                        if rs:
+                            L.append(f"| {lab} | {rung.replace(',', ' + ') or 'nothing'} | {len(rs)} | {_m(r['first_ok'] for r in rs):.3f} | "
+                                     f"{_m(all(r['found']) for r in rs):.3f} | {_m(r['any_found'] for r in rs):.3f} | {_m(r['exact_set'] for r in rs):.3f} |")  # fmt: skip
         rd = [r for r in R if r["step"] == "read"]
         if rd:
             L += ["", "**The read step (LIBS lines -> the element set) on gold inputs.**", "", "| set | n | exact |", "|---|---|---|"]
