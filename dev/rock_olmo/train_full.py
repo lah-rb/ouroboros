@@ -698,10 +698,11 @@ def build_parser() -> argparse.ArgumentParser:
                     help="train without activation checkpointing (needs the memory the fused loss frees)")  # fmt: skip
     ap.add_argument("--micro-batch", type=int, default=1,
                     help="blocks per forward on each rank; --accum stays the GLOBAL blocks per optimizer step")  # fmt: skip
-    ap.add_argument("--eval-batch", type=int, default=1,
+    ap.add_argument("--eval-batch", type=int, default=2,
                     help="blocks per eval forward on each rank (the val sets are 4,096-token blocks, so no padding; the "
                          "eval materialises the logits over the 100k vocabulary, which bounds it). The headroom smoke "
-                         "(PROCEDURE §28b, 2026-11-01) measured it")  # fmt: skip
+                         "(PROCEDURE §28b, 2026-11-01) measured it: 2 is the chain standard since 2026-11-01 (the "
+                         "operator's ruling: the eval round -9 %, no memory, the trajectory at the run-to-run floor)")  # fmt: skip
     ap.add_argument("--epochs", type=float, default=2.0)
     ap.add_argument("--lr", type=float, default=4e-5)
     ap.add_argument("--warmup-frac", type=float, default=0.05)

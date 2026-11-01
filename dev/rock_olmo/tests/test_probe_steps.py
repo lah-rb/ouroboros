@@ -134,3 +134,41 @@ def test_floored_keeps_only_answerable_items():
     assert kept == [("mixture", ["Quartz", "Calcite"]), ("single", ["Quartz"]), ("realmix", ["Anatase"])]
     assert all(o["floor"] for o in out) and out[-1]["no_owners"] is False
     assert sorted(b for b, _, o in out[-1]["sample"].bands if not o) == [126, 203, 462]  # Quartz's three bands stay, unowned
+
+
+def test_the_count_given_skips_the_count_call_and_fills_to_the_gold_n():
+    """The ladder (2026-11-01): with "count" given the driver never asks for the count, takes the gold's number of
+    phases (clamped to COUNT_MAX as a written count is) and fills that many times; the trace marks the given step."""
+    calls, inner = [], scripted("1", ["<raman><band>2 0 5</band><band>4 6 5</band></raman>", "<raman><band>2 8 2</band><band>1 0 8 6</band></raman>"])
+
+    def gen(prompts, step):
+        calls.append(step)
+        return inner(prompts, step)
+
+    trace = []
+    (r,) = st.drive(gen, [{"sample": sample()}], trace=trace, given=frozenset({"count"}))
+    assert "count" not in calls and r["count"] == 2 and r["groups"] == [[205, 465], [282, 1086]] and r["names"] == ["N205", "N282"]
+    assert trace[0] == {"i": 0, "step": "count", "prompt": None, "output": None, "parsed": 2, "given": True}
+    assert "given" not in trace[1]  # the fills are the model's
+    s = sample()
+    s.phases = s.phases + [("Dolomite", ""), ("Albite", "")]  # four phases: the given count clamps like the written one
+    (r,) = st.drive(scripted("1", ["<raman></raman>"]), [{"sample": s}], given=frozenset({"count"}))
+    assert r["count"] == 3
+
+
+def test_the_fills_given_take_the_corpus_targets_and_only_the_lookups_are_the_models():
+    trace = []
+    (r,) = st.drive(scripted("1", ["<raman></raman>", "<raman></raman>"]), [{"sample": sample()}], trace=trace, given=frozenset({"count", "fill"}))
+    assert r["count"] == 2 and r["groups"] == [[205, 465], [282, 1086]] and r["remainder"] == [300] and r["names"] == ["N205", "N282"]
+    fills = [t for t in trace if t["step"] == "fill"]
+    assert [(t["k"], t["left"], t["parsed"], t["given"], t["prompt"]) for t in fills] == [(0, 2, [205, 465], True, None), (1, 1, [282, 1086], True, None)]
+    assert fills[1]["remaining"] == [282, 300, 1086]  # the gold remaining after the first target is claimed
+    assert [t["step"] for t in trace if "given" not in t] == ["lookup", "lookup"]
+
+
+def test_a_sample_without_owners_keeps_the_models_fills_when_the_fills_are_given():
+    s = sample()
+    s.bands = [(b, r, frozenset()) for b, r, _ in s.bands]
+    gen = scripted("1", ["<raman><band>2 0 5</band></raman>", "<raman><band>2 8 2</band></raman>"])
+    (r,) = st.drive(gen, [{"sample": s, "no_owners": True}], given=frozenset({"count", "fill"}))
+    assert r["count"] == 2 and r["groups"] == [[205], [282]] and r["remainder"] == [300, 465, 1086]

@@ -106,11 +106,21 @@ class Model:
 
 
 # ── the driver (step-synchronous over a batch of samples) ────────────
-def drive(gen, items: list[dict], trace: list | None = None) -> list[dict]:
+GIVEN_RUNGS = ("", "count", "count,fill")  # the ladder (--ladder): nothing given, the count given, the count and the fills given
+
+
+def drive(gen, items: list[dict], trace: list | None = None, given: frozenset = frozenset()) -> list[dict]:
     """End to end: `gen(prompts, step) -> texts`. Each item: {"sample": x2.Sample}; returns per item the count, the
     groups, the names and the remainder. With `trace` (a list), every call is appended to it as it is made --
     {"i": item, "step", "prompt", "output", "parsed"}, and for a fill also "k" (the phase), "left" (the num
-    written) and "remaining" (the bands it was shown) -- the step demo's record (steps_demo/precompute.py)."""
+    written) and "remaining" (the bands it was shown) -- the step demo's record (steps_demo/precompute.py).
+
+    `given` (the ladder, 2026-11-01; operator: "run a set where the correct count is given to the model … to
+    separate the performance of the steps"): steps answered from the gold instead of the model. "count" is the
+    number of phases in the gold (clamped to COUNT_MAX as the model's count is); "fill" takes the corpus's own fill
+    targets (x4.steps: the strongest phase first, a shared band to the earlier phase), so the chain's groups are exact
+    and only the lookups are the model's -- an item whose bands have no owners ("no_owners": the paper samples)
+    keeps the model's fills. A given step is traced with prompt and output None and given=True."""
     res = [{"count": None, "groups": [], "names": [], "remainder": [], "elements": None} for _ in items]
     note = (lambda **kw: trace.append(kw)) if trace is not None else (lambda **kw: None)  # noqa: E731
     obs = [[(b, r) for b, r, _ in it["sample"].bands] for it in items]
@@ -123,13 +133,28 @@ def drive(gen, items: list[dict], trace: list | None = None) -> list[dict]:
             libs[i] = x4.elements_line(res[i]["elements"])
             note(i=i, step="read", prompt=p, output=g, parsed=res[i]["elements"])
     raman = [i for i, it in enumerate(items) if it["sample"].bands]
-    cprompts = [x4.prompt(x4.count_parts(x4.raw_block(items[i]["sample"].grid, obs[i], items[i]["sample"].show_rel), libs[i])) for i in raman]
-    counts = gen(cprompts, "count")
     remaining, left = {}, {}
-    for i, p, g in zip(raman, cprompts, counts):
-        res[i]["count"] = parse_count(g)
-        remaining[i], left[i] = list(obs[i]), res[i]["count"]
-        note(i=i, step="count", prompt=p, output=g, parsed=res[i]["count"])
+    if "count" in given:
+        for i in raman:
+            res[i]["count"] = min(len(items[i]["sample"].phases), x4.COUNT_MAX)
+            remaining[i], left[i] = list(obs[i]), res[i]["count"]
+            note(i=i, step="count", prompt=None, output=None, parsed=res[i]["count"], given=True)
+    else:
+        cprompts = [x4.prompt(x4.count_parts(x4.raw_block(items[i]["sample"].grid, obs[i], items[i]["sample"].show_rel), libs[i])) for i in raman]
+        for i, p, g in zip(raman, cprompts, gen(cprompts, "count")):
+            res[i]["count"] = parse_count(g)
+            remaining[i], left[i] = list(obs[i]), res[i]["count"]
+            note(i=i, step="count", prompt=p, output=g, parsed=res[i]["count"])
+    if "fill" in given:  # the corpus's own groups, as many as the count allows; an empty target stops as an empty fill does
+        for i in (i for i in raman if not items[i].get("no_owners")):
+            _, fills, _ = x4.steps(items[i]["sample"])
+            for k, (num, rem, tgt) in enumerate(fills[: left[i]]):
+                note(i=i, step="fill", k=k, left=num, remaining=[b for b, _ in rem], prompt=None, output=None, parsed=[b for b, _ in tgt], given=True)
+                if not tgt:
+                    break
+                res[i]["groups"].append(sorted(tgt))
+            claimed = {b for g in res[i]["groups"] for b, _ in g}
+            remaining[i], left[i] = [(b, r) for b, r in obs[i] if b not in claimed], 0
     while True:
         live = [i for i in raman if left.get(i, 0) > 0 and remaining[i]]
         if not live:
@@ -368,6 +393,24 @@ def run(args) -> int:
     print(f"{len(items)} items: {dict(collections.Counter(i['cond'] for i in items))}", flush=True)
     t0, rows = time.time(), []
     meta = lambda it: {k: v for k, v in it.items() if k not in ("sample", "no_owners", "paper_bands", "floor")}  # noqa: E731
+    if args.ladder:  # the steps given one at a time; nothing else in this run (the gold-step readouts are on file)
+        e2e = [it for it in items if it["cond"] != "lookup"]
+        for rung in GIVEN_RUNGS:
+            given = frozenset(x for x in rung.split(",") if x)
+            its = [it for it in e2e if not ("fill" in given and it.get("no_owners"))]
+            for it, r in zip(its, drive(gen, its, given=given)):
+                sc = px.score_names(r["names"], it["gold"])
+                own = None if it.get("no_owners") or not it["sample"].bands else [len(t) for _, _, t in x4.steps(it["sample"])[1]]
+                rows.append({**meta(it), "model": args.label, "step": "ladder", "given": rung, "gold_n": len(it["sample"].phases), **r, **sc,
+                             "any_found": any(sc["found"]), "seed": args.seed, "own_bands": own, "floor": bool(args.floor)})  # fmt: skip
+            print(f"[{time.time() - t0:.0f}s] ladder rung {rung or 'nothing'} given: {len(its)} items", flush=True)
+        os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+        with open(args.out, "w", encoding="utf-8") as fh:
+            for r in rows:
+                fh.write(json.dumps(r, ensure_ascii=False, default=list) + "\n")
+        print(f"[{time.time() - t0:.0f}s] {len(rows)} rows -> {args.out}")
+        print(report([args.out]))
+        return 0
     # end to end
     e2e = [it for it in items if it["cond"] != "lookup"]
     for it, r in zip(e2e, drive(gen, e2e)):
@@ -466,6 +509,32 @@ def report(paths: list[str]) -> str:
                     if rs:
                         L.append(f"| {cond} · {'a Handbook pair' if hp else 'no Handbook pair'} | {len(rs)} | {_m(r['first_ok'] for r in rs):.3f} | "
                                  f"{_m(all(r['found']) for r in rs):.3f} | {_m(any(r['found']) for r in rs):.3f} |")  # fmt: skip
+        ld = [r for r in R if r["step"] == "ladder"]
+        if ld:
+            L += ["", "**The ladder: the driver with nothing given, with the count given (the gold's phases), and with the count and the "
+                  "fills given (the corpus's own groups, so only the lookups are the model's; paper samples have no owners and sit out "
+                  "the last rung).**", "",
+                  "| set | given | n | first phase right | every gold phase named | any gold phase named | exact set | phases written |",
+                  "|---|---|---|---|---|---|---|---|"]  # fmt: skip
+            by = collections.defaultdict(list)
+            for r in ld:
+                by[(r["cond"], r["sub"], _minor(r) if r["cond"] in ("mixture", "sortmix") else "")].append(r)
+            for k in sorted(by, key=lambda k: (SETS.index(k[0]) if k[0] in SETS else 9, k[1], k[2])):
+                for rung in GIVEN_RUNGS:
+                    rs = [r for r in by[k] if r["given"] == rung]
+                    if rs:
+                        L.append(f"| {k[0]} · {k[1]}{' · minor ' + k[2] if k[2] else ''} | {rung.replace(',', ' + ') or 'nothing'} | {len(rs)} | "
+                                 f"{_m(r['first_ok'] for r in rs):.3f} | {_m(all(r['found']) for r in rs):.3f} | {_m(r['any_found'] for r in rs):.3f} | "
+                                 f"{_m(r['exact_set'] for r in rs):.3f} | {_m(r['n_pred'] for r in rs):.2f} |")  # fmt: skip
+            two = [r for r in ld if r["gold_n"] == 2 and r["cond"] in ("mixture", "sortmix")]
+            if two:
+                L += ["", "| two-phase mixtures (mixture, sortmix; gold of 2) | given | n | first phase right | every gold phase named | any gold phase named | exact set |",
+                      "|---|---|---|---|---|---|---|"]  # fmt: skip
+                for rung in GIVEN_RUNGS:
+                    rs = [r for r in two if r["given"] == rung]
+                    if rs:
+                        L.append(f"| pooled | {rung.replace(',', ' + ') or 'nothing'} | {len(rs)} | {_m(r['first_ok'] for r in rs):.3f} | "
+                                 f"{_m(all(r['found']) for r in rs):.3f} | {_m(r['any_found'] for r in rs):.3f} | {_m(r['exact_set'] for r in rs):.3f} |")  # fmt: skip
         rd = [r for r in R if r["step"] == "read"]
         if rd:
             L += ["", "**The read step (LIBS lines -> the element set) on gold inputs.**", "", "| set | n | exact |", "|---|---|---|"]
@@ -527,6 +596,10 @@ def main() -> int:
     ap.add_argument("--scale", type=float, default=1.0, help="with --seed: species and pairs at this multiple of the readout's")
     ap.add_argument("--batch", type=int, default=32, help="generation batch (the noise run varies it to measure batching noise)")
     ap.add_argument("--floor", action="store_true", help="§28: the probe sets under the identification floor (probe_steps.floored)")
+    ap.add_argument("--ladder", action="store_true",
+                    help="the steps given one at a time (GIVEN_RUNGS: nothing, the count, the count and the fills); only these rows are "
+                         "written (step 'ladder', field 'given'); the sets are the e2e sets (the count given matters on mixture, sortmix, "
+                         "realmix). Operator 2026-11-01: 'run a set where the correct count is given to the model'")  # fmt: skip
     ap.add_argument("--out")
     ap.add_argument("--report", nargs="+")
     ap.add_argument("--raw-libs", action="store_true", help="p26f's rows: the raw LIBS block in the count and the lookups, no read step")

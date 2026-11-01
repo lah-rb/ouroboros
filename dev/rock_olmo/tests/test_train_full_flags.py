@@ -28,7 +28,7 @@ def test_grad_accum_steps_keeps_accum_global():
 def test_smoke_flags_parse_and_default_off():
     ap = T.build_parser()
     a = ap.parse_args(REQ)
-    assert (a.liger, a.no_grad_checkpoint, a.micro_batch, a.eval_batch) == (False, False, 1, 1)
+    assert (a.liger, a.no_grad_checkpoint, a.micro_batch, a.eval_batch) == (False, False, 1, 2)  # eval batch 2 standard 11-01
     a = ap.parse_args(REQ + ["--liger", "--no-grad-checkpoint", "--micro-batch", "2", "--eval-batch", "4"])
     assert (a.liger, a.no_grad_checkpoint, a.micro_batch, a.eval_batch) == (True, True, 2, 4)
 
