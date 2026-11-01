@@ -335,14 +335,17 @@ def real_spectra(pool: dict, species: str, canon_peaks, cap: int) -> list[dict]:
 
 def mixture_sample(recs: list[cx.XmlRecord], peaks: list, *key, libs: bool | None = None, impurity_share: float = 0.0,
                    pool=None, min_later_bands: int = MIN_PHASE_BANDS, k_range: tuple | None = None,
-                   inst_floor: bool = False) -> Sample | None:
+                   inst_floor: bool = False, major_share: float | None = None, floor_scale: float = 1.0) -> Sample | None:
     """None when the strongest phase keeps fewer than MIN_PHASE_BANDS shown bands or a later one fewer than
     `min_later_bands` (the caller draws again; §26c V2 lets a later phase show one band). (§26c V1) with
-    `impurity_share` and a `pool`, that share of mixtures also shows 1-2 impurity bands no phase claims."""
+    `impurity_share` and a `pool`, that share of mixtures also shows 1-2 impurity bands no phase claims.
+    §28b: `major_share` fixes the first record's share of a two-phase sample (the draw is skipped, so every other
+    draw under the key is unchanged); `floor_scale` multiplies the instrument's floor (0.5 shows more of the weak
+    bands, 2 fewer) so the same pair can be shown at several band counts. Both default to the §28 behaviour."""
     rng = sv.rng_for("x2-mix", *(r.species for r in recs), *key)
     n = len(recs)
     if n == 2:
-        major = rng.uniform(*MAJOR_SHARE)
+        major = rng.uniform(*MAJOR_SHARE) if major_share is None else float(major_share)
         shares = [major, 1.0 - major]
     else:
         w = [rng.expovariate(1.0) for _ in range(n)]
@@ -355,7 +358,7 @@ def mixture_sample(recs: list[cx.XmlRecord], peaks: list, *key, libs: bool | Non
         drawn = sv.vary_spectrum(rng, _scaled(pk), inst, [], severity=rng.uniform(*MIX_SEVERITY))
         items += [(p, shares[i] * bright[i] * r, i) for p, r in drawn]
     k = rng.randint(*(k_range or (K_MIX2 if n == 2 else K_MIX3)))
-    shown = _shown_floor(_merge(items), grid, floor_rel(inst)) if inst_floor else _shown(_merge(items), k, grid)
+    shown = _shown_floor(_merge(items), grid, floor_rel(inst) * floor_scale) if inst_floor else _shown(_merge(items), k, grid)
     contrib = [sum(d.get(i, 0.0) for *_, d in shown) for i in range(n)]
     order = sorted(range(n), key=lambda i: (-contrib[i], recs[i].species))
     kept = [sum(i in owners for _, _, owners, _ in shown) for i in range(n)]
@@ -369,7 +372,7 @@ def mixture_sample(recs: list[cx.XmlRecord], peaks: list, *key, libs: bool | Non
         if irng.random() < impurity_share:
             n_imp = _impurities(bands, pool, grid, irng)
             if inst_floor:  # an impurity under the instrument's floor is not seen
-                fl = floor_rel(inst)
+                fl = floor_rel(inst) * floor_scale
                 bands = [x for x in bands if x[2] or x[1] >= fl]
                 n_imp = sum(1 for x in bands if not x[2])
     show_libs = rng.random() < LIBS_SHARE if libs is None else libs
@@ -381,9 +384,11 @@ def mixture_sample(recs: list[cx.XmlRecord], peaks: list, *key, libs: bool | Non
         lines = cr._peaks_at("".join(r.formula for r in recs), t)
         lib = ([(round(nm + rng_l.choice((-1, 1)) * rng_l.uniform(lo, hi), 2), rel) for nm, rel in lines], t)
     phases = [(recs[i].species, cx.record_elements(recs[i])) for i in order]
-    return Sample(bands, grid, rng.random() < REL_SHARE, phases, lib, f"mix{n}",
-                  {"shares": [round(shares[i], 3) for i in order], "brightness": [round(bright[i], 3) for i in order], "k": k,
-                   "impurities": n_imp},
+    meta = {"shares": [round(shares[i], 3) for i in order], "brightness": [round(bright[i], 3) for i in order], "k": k,
+            "impurities": n_imp}  # fmt: skip
+    if major_share is not None or floor_scale != 1.0:
+        meta.update({"major_share": major_share, "floor_scale": floor_scale})
+    return Sample(bands, grid, rng.random() < REL_SHARE, phases, lib, f"mix{n}", meta,
                   libs_bare=_bare("x2-mix", *(r.species for r in recs), *key))  # fmt: skip
 
 

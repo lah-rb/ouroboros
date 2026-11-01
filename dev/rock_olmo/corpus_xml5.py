@@ -44,6 +44,16 @@ PROFILES = {
     "budget": {**x4.PROFILES["budget"], "real_variants": 6, "fact_per_blank": 8},
     "anneal": {**x4.PROFILES["anneal"], "real_variants": 4, "fact_per_blank": 4},
 }
+#: §28b (operator, 2026-10-31: "expand the number of associated sort exposures … the most common associations …
+#: appear in multiple mixtures (varying % and species combo) spanning multiple bands presented"): every species
+#: draws more mixtures, and a COMMON species (common_species.py: the USGS commodity minerals, weighted by world
+#: production rank) draws `common_mixtures` × (0.5 + 0.5 × weight) more, walking its Handbook associates in turn
+#: (the common partners first), each at the next of `common_shares` (its own share of the pair) and, every four
+#: draws, the next of `common_floor_scales` (the instrument's floor scaled, so the same pair is shown at several
+#: band counts); every `common_third_every`-th draw adds a second associate as a third phase.
+COMMON = {"common_shares": (0.90, 0.75, 0.50, 0.25), "common_floor_scales": (1.0, 0.5, 2.0), "common_third_every": 5}
+PROFILES["budget28b"] = {**PROFILES["budget"], "mixtures": 24, "common_mixtures": 32, **COMMON}
+PROFILES["anneal28b"] = {**PROFILES["anneal"], "mixtures": 14, "common_mixtures": 12, **COMMON}
 #: §27's levers with the floor in place of the padding: the instrument decides what is shown, the floor who is a target
 SAMPLE_LEVERS = {**x4.SAMPLE_LEVERS, "k_range": None, "pad_k": False, "min_later_bands": 1, "inst_floor": True, "floor": FLOOR}
 FACT_BLANKS = ("species", "formula", "elements")
@@ -145,11 +155,37 @@ def own_bands(s: x2.Sample) -> list[int]:
     return [len(t) for _, _, t in x4.steps(s)[1]] if s.bands else []
 
 
+def common_plan(sp: str, weight: float, profile: dict, assoc: dict, neighbours: dict, open_: set) -> list[tuple[list[str], float, float]]:
+    """§28b: the common species' extra mixtures as (partners, its own share, floor scale), deterministic. The ring of
+    partners is its Handbook associates in `open_` (the common ones first, by weight, then by name), else its
+    spectral neighbours; empty when it has neither. Draw i takes ring[i], shares[i mod 4], scales[(i // 4) mod 3],
+    and every `common_third_every`-th draw the next ring partner as a third phase (the sampler draws 3-phase shares)."""
+    n = round(profile["common_mixtures"] * (0.5 + 0.5 * weight))
+    cw = profile.get("_common_weights", {})
+    ring = sorted((a for a in assoc.get(sp, []) if isinstance(a, str) and a in open_ and a != sp), key=lambda a: (-cw.get(a, 0.0), a))
+    kind = "associate"
+    if not ring:
+        ring, kind = sorted(a for a in neighbours.get(sp, []) if a in open_ and a != sp), "neighbour"
+    if not ring:
+        return []
+    shares, scales, third = profile["common_shares"], profile["common_floor_scales"], profile["common_third_every"]
+    plan = []
+    for i in range(n):
+        partners = [ring[i % len(ring)]]
+        if third and (i + 1) % third == 0 and len(ring) > 1:
+            partners.append(ring[(i + 1) % len(ring)])
+        plan.append((partners, shares[i % len(shares)], scales[(i // len(shares)) % len(scales)], kind))
+    return plan
+
+
 def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], real_pool: dict | None = None,
-          assoc: dict | None = None) -> tuple[list[dict], list[str], dict]:
-    """(xml_fim rows, worked-example documents for the bundles, build census). corpus_xml4.build with the floor."""
+          assoc: dict | None = None, common: dict | None = None) -> tuple[list[dict], list[str], dict]:
+    """(xml_fim rows, worked-example documents for the bundles, build census). corpus_xml4.build with the floor;
+    §28b adds the common species' extra mixtures (`common`: species -> weight, common_species.weights)."""
     real_pool = real_pool or {}
     assoc = assoc or {}
+    common = common or {}
+    profile = {**profile, "_common_weights": common}
     lv = {**x2.LEVERS_26C, **(profile.get("sample_levers") or SAMPLE_LEVERS), "arm_key": profile.get("arm_key")}
     floor, inst_floor, el = lv["floor"], lv["inst_floor"], lv["elements"]
     arm = (lv["arm_key"],) if lv["arm_key"] else ()
@@ -249,6 +285,34 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
                 break
             else:
                 census["mixtures given up"] += 1
+        # §28b: the common species' extra mixtures -- its associates in turn, at fixed shares and floor scales
+        if profile.get("common_mixtures") and common.get(rec.species):
+            open_ = set(train_names)
+            plan = common_plan(rec.species, common[rec.species], profile, assoc, neighbours, open_)
+            census["common species with a ring"] += bool(plan)
+            for i, (partners, share, scale, kind) in enumerate(plan):
+                mrng = random.Random(f"x5-common|{rec.species}|{i}{tag}")
+                recs = [rec] + [by_name[o] for o in partners]
+                for attempt in range(6):
+                    comp = []
+                    for r in recs:
+                        rs = reals.get(r.species) or []
+                        comp.append(mrng.choice(rs)["peaks"] if rs and mrng.random() < profile.get("real_mix_share", 0.0) else canon[r.species])
+                    s = admit(x2.mixture_sample(recs, comp, "common", i, attempt, *arm, impurity_share=lv["mix_impurity_share"], pool=pool,
+                                                min_later_bands=lv["min_later_bands"], inst_floor=inst_floor,
+                                                major_share=share if len(recs) == 2 else None, floor_scale=scale), f"common mix{len(recs)}")
+                    if s is None:
+                        census["common redraws"] += 1
+                        continue
+                    census[f"common partner: {kind}"] += 1
+                    census[f"common share {share:.2f}"] += 1
+                    census[f"common floor scale {scale}: bands shown"] = census.get(f"common floor scale {scale}: bands shown", 0) + len(s.bands)
+                    census[f"common floor scale {scale}: samples"] += 1
+                    census["common pairs"] = census.get("common pairs", 0)  # the distinct pairs are counted in main()
+                    rows += rows_for_sample(s, f"x5:{rec.species}{tag}:cmix:{i}", rng, val=val, elements=el)
+                    break
+                else:
+                    census["common mixtures given up"] += 1
     for j, item in enumerate(packs):
         rec = by_name.get(item["phases"][0])
         if rec is None:
@@ -294,7 +358,20 @@ def main() -> int:
     real_pool = json.load(open(args.real_pool))["pool"] if args.real_pool else {}
     train_names = sorted(r.species for r in trained if r.species not in val_sp and r.species in canon)
     assoc = x4.association_graph(train_names, args.hom)
-    rows, docs, census = build(trained, canon, pool, profile, val_sp, singles, real_pool, assoc)
+    common, common_census = ({}, {})
+    if profile.get("common_mixtures"):  # §28b
+        import common_species as csp
+
+        common, common_census = csp.weights(train_names)
+        print(f"  common species {len(common)} (USGS MCS 2025 commodity minerals, world-production rank weights); "
+              f"not trained: {len(common_census['names_not_trained'])}, commodities not in the survey: {common_census['commodities_not_in_survey']}", flush=True)
+    rows, docs, census = build(trained, canon, pool, profile, val_sp, singles, real_pool, assoc, common)
+    if common:
+        pairs = {frozenset(r["phases"]) for r in rows if ":cmix:" in r["ex_id"] and len(r["phases"]) == 2}
+        census["common pairs"] = len(pairs)
+        census["common pairs that are Handbook pairs"] = sum(1 for p in pairs if any(b in assoc.get(a, []) for a, b in (tuple(p), tuple(p)[::-1])))
+        census["common weights"] = {sp: round(w, 2) for sp, w in sorted(common.items(), key=lambda kv: (-kv[1], kv[0]))}
+        census["common census"] = {k: v for k, v in common_census.items() if k != "served"}
     out_docs = os.path.join(args.out, "docs")
     os.makedirs(out_docs, exist_ok=True)
     with open(os.path.join(out_docs, "xml_fim.jsonl"), "w", encoding="utf-8") as fh:
