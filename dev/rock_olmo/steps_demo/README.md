@@ -21,10 +21,12 @@ Open **`steps-demo.html`** in a browser. It is one self-contained file with the 
 ```sh
 cd dev/rock_olmo
 ./.venv/bin/python steps_demo/precompute.py --per 4 \
+    --model "p28-s2a=p28 (xml5, one-epoch anneal)=~/models/rock-olmo/p28-c7-xml5-r45-s2a/final" \
     --model "p27b=p27b (final chain)=~/models/rock-olmo/p27b-c7-xml4-r44-s2a/final" \
-    --model "p26f=p26f=~/models/rock-olmo/p26f-c7-xml4-r42-s2a/final=raw-libs"     # ~30 s on one card
+    --model "p26f=p26f=~/models/rock-olmo/p26f-c7-xml4-r42-s2a/final=raw-libs"     # ~30 s a model on one card
 python3 steps_demo/build_page.py
 ```
 
-- **`precompute.py`** runs `probe_steps.drive` with its trace on: HF transformers, bf16, greedy decoding, with the readout's token caps. The first model listed is the one the page opens on. `raw-libs` runs a model in p26f's format, with no read step and the raw LIBS block in the count and the lookups.
+- **`precompute.py`** runs `probe_steps.drive` with its trace on: HF transformers, bf16, greedy decoding, with the readout's token caps. The first model listed is the one the page opens on. `raw-libs` runs a model in p26f's format, with no read step and the raw LIBS block in the count and the lookups. An xml5 model (p28) is asked in the same step syntax: xml5 changed what the corpus shows (the instrument's floor, four own bands a phase, the fact row), not the step documents.
+- **The headline tiles** need the model's readout on the step readout's own sets, `bench/xml4/steps_<key>_{a,b}.jsonl` (`probe_steps.py --sets single,impsingle,mixture,sortmix` and `--sets real,realmix,modality,lookup`, as `~/tmp/p28_demo.sh` ran them for p28); a model without them shows blank tiles.
 - **`build_page.py`** inlines `template.html`, `steps.jsonl` and the spectra demo's IBM Plex fonts. With `--artifact PATH` it also writes the page without its document wrapper.

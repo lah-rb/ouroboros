@@ -7496,6 +7496,36 @@ The exact ceiling on shared sets with elements alone is 33 % (the mean of 1 / se
 
 **Owed to the operator.** (1) The count: decorrelate (k-mixing both ways) or drop it for a per-phase key. (2) The lookups' key length: k 4–12 draws alongside the floor lists (the test in reading 2). (3) The anneal length for the next chain: one epoch for identification, or the 999 arm as the cheaper test arm (G7 by the letter missed by 2–3 points). (4) The LIBS-alone bar: class credit is the ceiling's measure; the shared-set exact bar is retired.
 
+**The sorting demo on the one-epoch anneal** (operator, 2026-10-31: "run the full epoch anneal through the sorting demo so I can see changes from that perspective"; `steps_demo/steps-demo.html`, local only; `~/tmp/p28_demo.sh`, 18:29–18:35). The xml4 driver with the read step is p28's own format (xml5 changed what the corpus shows — the instrument's floor, four own bands a phase, the fact row — not the step documents; `corpus_xml5.rows_for_sample` emits through xml4), so the page asks p28 exactly as it asks p27b. Two runs:
+- **The step readout's own sets** (the unfloored xml4 a / b split p27b and p26f ran, 362 + 96 s): `bench/xml4/steps_p28-s2a_{a,b}.jsonl`, `report_steps_p28-s2a.md`. The page's headline tiles are these, so the three models compare like for like; §28's report stays the floored view.
+- **The demo precompute**, p28-s2a featured with p27b and p26f beside, the same 48 samples (seed 20261030, 4 a condition; the real-mixture file is byte-identical across xb / yb / zb). p27b and p26f reproduced their 2026-10-30 answers 48 / 48 (greedy, the same batches).
+
+The 48 samples (first phase named right / every phase named / exact set; the count right over the samples with bands; the first fill exact against the corpus's target):
+
+| group | n | p28-s2a | p27b | p26f |
+|---|---|---|---|---|
+| one mineral, 6 bands | 8 | 4 / 4 / 4 · count 8 / 8 · fill 5 / 8 | 5 / 5 / 4 · 4 / 8 · 4 / 8 | 6 / 6 / 6 · 8 / 8 · 6 / 8 |
+| with impurities | 8 | 1 / 1 / 1 · 4 / 8 · 1 / 8 | 2 / 1 / 1 · 5 / 8 · 0 / 8 | 2 / 1 / 1 · 8 / 8 · 0 / 8 |
+| 90 / 10 | 4 | 1 / 0 / 0 · 0 / 4 | 3 / 0 / 0 · 0 / 4 | 3 / 0 / 0 · 0 / 4 |
+| 75 / 25 | 4 | 1 / 0 / 0 · 0 / 4 | 1 / 0 / 0 · 1 / 4 | 1 / 0 / 0 · 0 / 4 |
+| 50 / 50 | 4 | 0 / 0 / 0 · 0 / 4 | 0 / 0 / 0 · 3 / 4 | 0 / 0 / 0 · 0 / 4 |
+| Raman + LIBS | 8 | 5 / 3 / 3 · 5 / 8 · 4 / 8 | 6 / 3 / 3 · 7 / 8 · 4 / 8 | 4 / 2 / 2 · 7 / 8 · 4 / 8 |
+| LIBS alone | 4 | 3 / 3 / 3 | 3 / 3 / 3 | 0 / 0 / 0 |
+| real spectra | 8 | 3 / 1 / 1 · 4 / 8 · 2 / 4 | 3 / 2 / 2 · 5 / 8 · 2 / 4 | 3 / 2 / 1 · 4 / 8 · 2 / 4 |
+| **all** | 48 | **18 / 12 / 12** · 21 / 44 | **23 / 14 / 13** · 25 / 44 | **19 / 11 / 10** · 27 / 44 |
+
+The tiles (the readout's full sets, first named): one mineral k6 **75** / 98 / 100; real k8 **44** / 45 / 57; Raman + LIBS **79** / 81 / 53; LIBS alone **63** / 67 / 0; 75 / 25 both named **5** / 7 / 5; the count right on mixtures **38** / 53 / 44 (p28 / p27b / p26f).
+
+What the page shows, by case:
+- **The count writes 1 on everything the demo shows.** Singles 8 / 8 (p27b 4 / 8: the over-counted single is gone) and every mixture 1 (0 / 12): the demo's mixtures carry 8 bands, under the 16 at which xml5's count says 2 — §28's band-count shortcut seen from the page. On the readout's sets: single 1.000 (p27b 0.611), impsingle 1.000 (0.649), real 1.000 (0.905), mixture 0.377 (two-phase → 1 in 887 of 935; p27b 0.527), sortmix 0.034 (0.474); phases written 1.00 on every set.
+- **So every mixture is one fill of the whole jumble and one lookup on the union.** p28 names the major first in 2 of the 12 Raman mixtures (Siderite + Calcite, Forsterite + Diopside; p27b 5, p26f 5). The readout: first named at 0.10 / 0.25 / 0.50 = 0.76 / 0.53 / 0.31 against p27b's 0.91 / 0.72 / 0.46; every phase named level (0.29 / 0.05 / 0.00 against 0.31 / 0.07 / 0.01). The second fill, when the count allows one, is the leftover in both (fill 2 of 2 exact 0.99–1.00).
+- **Singles from 6 bands: the short key.** 4 / 8 first (p27b 5, p26f 6); the tile 75 % against 98 %; the clean k6 key 0.78 against 1.00; the lookup on the gold single group 0.58 against 0.74; real k4 0.24 against 0.44, k6 0.34 against 0.44. §28's reading 2 from the user's side: the model trained on the instrument's whole list (median 13 bands) and is asked with 4–8.
+- **Where the key is long, level.** Raman + LIBS 5 / 8 against 6 / 8 (tile 79 against 81); LIBS alone the same three of four (Fluorite, Alloriite, Aphthitalite; Pseudomalachite missed by all three models); real k8 3 / 8 against 3 / 8 (tile 44 against 45), on different samples — p28 names Iriginite and the Hematite of Hematite + Gypsum, p27b Adamite and Aragonite + Calcite (count 2, the one exact two-phase answer on the page).
+- **Impurities.** p28 leaves the impurity out of the fill more often (the readout 0.252 against 0.144; sortmix 0.30 against 0.16) and names the species no better (impsingle 0.149 against 0.155; the page 1 / 8 against 2 / 8).
+- **New, not in §28's probe** (`steps_report` carries no read line): the read step on a 50 / 50 union's LIBS lines is 0.775 (p27b 0.966; 40 misses of 178, each both missing and adding an element); on one species' lines 1.000 for both. Noted for the next chain's design, not chased here.
+
+Reading: the page shows §28's result from the user's side — the count of singles fixed, nothing decomposed at 8 bands, identification from short keys fallen, identification from long keys level. No new ruling; the four owed above stand. The candle demo stays on p26b.
+
 ## 29. Stage 0 on the unseen tail of OLMo's own anneal — pre-registration DRAFT (2026-10-31; the operator's hypothesis; awaiting rulings)
 
 **Operator (2026-10-31, while p28's anneal ran):** "I had a thought I would like to register as a test against stage 0. To my understanding we are currently pulling randomly from Dolomo which likely means we are pulling some amount of repeated data of broad and varied quality, but under a fairly targeted subset. Given that we are now using a model that was stopped before the midtraining finished, we can dip into the higher quality midtraining data that has not been seen yet because it appears in the rear 2/5."
