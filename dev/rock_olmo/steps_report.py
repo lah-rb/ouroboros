@@ -80,6 +80,19 @@ def libs_rows(rs: list[dict], by: dict[str, str], mult: collections.Counter) -> 
     return out
 
 
+def common_split(rows: list[dict], common: set[str]) -> dict[str, list[dict]]:
+    """§28b H2: the mixture rows by how many of their gold species are common (common_species.weights): 'both common',
+    'one common', 'neither'. Rows with fewer than two gold species are left out."""
+    out: dict[str, list[dict]] = {"both common": [], "one common": [], "neither": []}
+    for r in rows:
+        gold = r.get("gold") or []
+        if len(gold) < 2:
+            continue
+        k = sum(g in common for g in gold[:2])
+        out["both common" if k == 2 else "one common" if k == 1 else "neither"].append(r)
+    return out
+
+
 def count_ok(r: dict) -> bool | None:
     return None if r.get("count") is None else r["count"] == len(r["gold"])
 
@@ -197,6 +210,37 @@ def main() -> int:
         L.append(f"| {cls} | {mname} | {n1} | " + " | ".join(cells) + " |")
     L.append("")
     L.append("Exact naming on shared sets is not reported: elements alone cannot tell one set's species apart (mean 1 / multiplicity ≈ 0.33 on these draws), so the class is the answer the row can carry.")
+    # 4b. §28b H2: the two-phase mixtures by whether their species are common (the USGS commodity minerals)
+    try:
+        import common_species as csp
+
+        common = set(csp.weights(set(by))[0])
+    except (OSError, KeyError, ValueError):  # the survey files are part of the repo; a missing file leaves the split out
+        common = set()
+    if common:
+        mix_conds = [c for c in CONDS if c[0] in ("mixture", "sortmix") and c[2] not in ("—", "0.00")]
+        L += ["", f"#### Two-phase mixtures by common pair (§28b H2: {len(common)} common species, common_species.py; the probe's mixture and sortmix "
+              "conditions at minors 0.10–0.50 pooled; mean ± SD over seeds, and the difference against the control)", "",
+              "| pair class | metric | n (seed 1) | " + " | ".join(labels) + " | " + " | ".join(f"{lab} − {a.control}" for lab in a.labels) + " |",
+              "|---|---|---|" + "---|" * (len(labels) + len(a.labels))]
+        for cls in ("both common", "one common", "neither"):
+            for metric, mname in sn.METRICS:
+                per_lab, n1 = {}, None
+                for lab in labels:
+                    per = []
+                    for s in sorted(data[lab]):
+                        rows_s = [r for c in mix_conds for r in data[lab][s].get(c, [])]
+                        part = common_split(rows_s, common)[cls]
+                        if n1 is None and s == 1:
+                            n1 = len(part)
+                        per.append(sn.rate(part, metric) if part else None)
+                    per_lab[lab] = per
+                diffs = []
+                for lab in a.labels:
+                    d = [p - q for s, p, q in zip(sorted(data[lab]), per_lab[lab], per_lab[a.control])
+                         if p is not None and q is not None and s in data[a.control]]
+                    diffs.append(fmt_d(d))
+                L.append(f"| {cls} | {mname} | {n1} | " + " | ".join(fmt(per_lab[lab]) for lab in labels) + " | " + " | ".join(diffs) + " |")
     # 5. the floor split (pooled seeds)
     L += ["", f"#### Every designed phase present with at least {sn.FLOOR} own bands (seeds pooled): rate on samples meeting the floor / below it (n)", "",
           "| condition | metric | " + " | ".join(labels) + " |", "|---|---|" + "---|" * len(labels)]
