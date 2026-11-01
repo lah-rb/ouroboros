@@ -32,7 +32,7 @@ from lxml import etree  # noqa: E402
 from fim_transform import fim_unwrap  # noqa: E402
 
 SCHEMA_DIR = os.path.join(HERE, "schema")
-VERSIONS = ("xml1", "xml2", "xml3", "xml4", "xml5")
+VERSIONS = ("xml1", "xml2", "xml3", "xml4", "xml5", "xml6")
 #: kinds whose document stops right after the blank's element (closed by their open-tag stack, then checked
 #: against the version's -cut grammar)
 CUT_KINDS = {"xml3": frozenset({"x2:name"})}
@@ -111,6 +111,8 @@ def corpus_version(corpus: str) -> str:
 
 
 def row_version(kind: str, corpus_fmt: str) -> str:
+    if kind.startswith("x6:"):
+        return "xml6"
     if kind.startswith("x5:"):
         return "xml5"
     if kind.startswith("x4:"):
@@ -147,7 +149,8 @@ def audit(corpus: str, per_kind: int = 0, examples: int = 2) -> dict:
                 break
             text = json.loads(line)["text"]
             head, _, body = text.partition("\n")
-            v = {"[source: reference/xml5]": "xml5", "[source: reference/xml4]": "xml4", "[source: reference/xml3]": "xml3"}.get(head.strip(), fmt)
+            v = {"[source: reference/xml6]": "xml6", "[source: reference/xml5]": "xml5", "[source: reference/xml4]": "xml4",
+                 "[source: reference/xml3]": "xml3"}.get(head.strip(), fmt)  # fmt: skip
             status, err = check_bundle(body, v)
             b = by["xml_plain"]
             b["version"], b["n"] = v, b["n"] + 1

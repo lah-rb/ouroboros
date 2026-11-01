@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  xml6 — xml5 with the species-fact row split in two (PROCEDURE §28c, 2026-11-01; corpus_xml6.py). The composition
+  probe (§28b) showed xml5's three-field row <phase><species/><formula/><elements/></phase> taught species -> formula
+  and formula -> elements but no direct species -> elements leg (from the name alone the model guesses the set; with
+  the formula beside the blank it transcribes it). The operator's ruling: "Adjust the corpus to only train
+  species -> elements and species -> formula." So the fact row is the species with ONE of its facts, that fact the
+  blank; a row never shows the formula and the elements together. Everything else is xml5.rng (the floor, count,
+  fill, lookup, recall, read). Trained by: the next chain (r47), awaiting the operator's go.
+-->
+<grammar xmlns="http://relaxng.org/ns/structure/1.0" xmlns:a="http://relaxng.org/ns/compatibility/annotations/1.0"
+         datatypeLibrary="http://www.w3.org/2001/XMLSchema-datatypes">
+  <include href="common.rng">
+    <define name="raman.group">
+      <a:documentation>The bands one phase claims: four or more (the floor), position-sorted.</a:documentation>
+      <element name="raman">
+        <ref name="band"/><ref name="band"/><ref name="band"/><ref name="band"/>
+        <zeroOrMore><ref name="band"/></zeroOrMore>
+      </element>
+    </define>
+  </include>
+  <start>
+    <choice><ref name="count"/><ref name="fill"/><ref name="lookup"/><ref name="read"/><ref name="fact"/></choice>
+  </start>
+
+  <define name="formula">
+    <a:documentation>The species' formula as the records spell it, XML-escaped in the text ("(0&amp;lt;=x&amp;lt;=0.4)"
+      reads back as "(0&lt;=x&lt;=0.4)"); a raw tag inside is not well-formed and never reaches the grammar. Non-empty,
+      no surrounding space.</a:documentation>
+    <element name="formula"><data type="string"><param name="pattern">\S([^\n]*\S)?</param></data></element>
+  </define>
+  <define name="num.attr">
+    <attribute name="num"><ref name="num.plain"/></attribute>
+  </define>
+  <define name="raman.raw">
+    <a:documentation>The observed (or still unclaimed) bands; raw="true" tells the model its job is to sort, not to
+      name. Any count: a mixture under the floor shows more bands than its targets claim.</a:documentation>
+    <element name="raman">
+      <attribute name="raw"><value>true</value></attribute>
+      <optional><ref name="resolution.attr"/></optional>
+      <oneOrMore><ref name="band"/></oneOrMore>
+    </element>
+  </define>
+  <define name="context">
+    <choice><ref name="elements"/><ref name="libs.peaks"/></choice>
+  </define>
+
+  <define name="count">
+    <element name="sample"><ref name="num.attr"/><ref name="raman.raw"/><optional><ref name="context"/></optional></element>
+  </define>
+  <define name="fill">
+    <element name="sample">
+      <ref name="num.attr"/><ref name="raman.raw"/>
+      <element name="phase"><ref name="raman.group"/></element>
+    </element>
+  </define>
+  <define name="lookup">
+    <element name="sample">
+      <optional><ref name="context"/></optional>
+      <element name="phase"><ref name="species"/><optional><ref name="raman.group"/></optional></element>
+    </element>
+  </define>
+  <define name="read">
+    <element name="sample"><ref name="libs.peaks"/><ref name="elements"/></element>
+  </define>
+  <define name="fact">
+    <a:documentation>The species-fact row (§28c): the species and ONE of its facts -- its element set or its
+      formula -- the fact the blank. No row shows the formula beside the elements, so the set must come from the
+      name (the leg the LIBS read is matched against).</a:documentation>
+    <element name="sample">
+      <element name="phase"><ref name="species"/><choice><ref name="elements"/><ref name="formula"/></choice></element>
+    </element>
+  </define>
+</grammar>

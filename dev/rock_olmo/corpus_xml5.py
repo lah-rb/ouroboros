@@ -146,8 +146,8 @@ def rows_for_sample(s: x2.Sample, ex: str, rng: random.Random, *, val: bool, **k
 
 
 def as_x4(rows: list[dict]) -> list[dict]:
-    """The rows with xml4's kind names, for corpus_xml4's census functions."""
-    return [{**r, "kind": r["kind"].replace("x5:", "x4:", 1)} for r in rows]
+    """The rows with xml4's kind names, for corpus_xml4's census functions (x5: and x6: alike)."""
+    return [{**r, "kind": re.sub(r"^x\d:", "x4:", r["kind"])} for r in rows]
 
 
 def own_bands(s: x2.Sample) -> list[int]:
@@ -179,9 +179,12 @@ def common_plan(sp: str, weight: float, profile: dict, assoc: dict, neighbours: 
 
 
 def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], real_pool: dict | None = None,
-          assoc: dict | None = None, common: dict | None = None) -> tuple[list[dict], list[str], dict]:
+          assoc: dict | None = None, common: dict | None = None, fact_rows_fn=None, kind_prefix: str = "x5:") -> tuple[list[dict], list[str], dict]:
     """(xml_fim rows, worked-example documents for the bundles, build census). corpus_xml4.build with the floor;
-    §28b adds the common species' extra mixtures (`common`: species -> weight, common_species.weights)."""
+    §28b adds the common species' extra mixtures (`common`: species -> weight, common_species.weights).
+    `fact_rows_fn` (default fact_rows) writes the species-fact rows and `kind_prefix` names the rows' format
+    (corpus_xml6 passes its two-field fact rows and "x6:"; the xml5 build is byte-identical without them)."""
+    fr = fact_rows_fn or fact_rows
     real_pool = real_pool or {}
     assoc = assoc or {}
     common = common or {}
@@ -249,7 +252,7 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
             s = x2.libs_only_sample(rec, d, *arm)
             if s is not None:
                 rows += rows_for_sample(s, f"x5:{rec.species}{tag}:libsonly:{d}", rng, val=val, elements=el)
-        rows += fact_rows(rec, profile["fact_per_blank"], rng, val=val)
+        rows += fr(rec, profile["fact_per_blank"], rng, val=val)
         for j, spec in enumerate(reals.get(rec.species, [])):
             for v in range(profile.get("real_variants", 0)):
                 s = admit(x2.real_sample(rec, spec, "chain", j, *arm, variant=v, pool=pool, impurities=lv["real_impurities"], inst_floor=inst_floor), "real")
@@ -328,21 +331,30 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
             if v == 0:
                 docs.append((x4.worked_example(s, el), val))
     census["bands shown per sample"] = {str(k): v for k, v in sorted(shown_hist.items())}
+    if kind_prefix != "x5:":
+        rows = rename_kinds(rows, kind_prefix)
     return rows, docs, dict(census)
 
 
-def main() -> int:
+def rename_kinds(rows: list[dict], kind_prefix: str) -> list[dict]:
+    """The rows under another format's kind prefix ("x6:"): kind and ex_id, the three-character prefix swapped."""
+    return [{**r, "kind": kind_prefix + r["kind"][3:], "ex_id": kind_prefix + r["ex_id"][3:]} for r in rows]
+
+
+def main(argv=None, *, version: str = "xml5", profiles: dict | None = None, fact_rows_fn=None, kind_prefix: str = "x5:") -> int:
+    """The build. corpus_xml6.main calls it with its version, profiles, fact rows and kind prefix."""
+    profiles = profiles or PROFILES
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--profile", choices=sorted(PROFILES), required=True)
+    ap.add_argument("--profile", choices=sorted(profiles), required=True)
     ap.add_argument("--src", required=True, help="the stage-2 corpus whose xml_records.json names the species")
     ap.add_argument("--out", required=True)
     ap.add_argument("--pack-check", default="")
     ap.add_argument("--real-pool", default="")
     ap.add_argument("--hom", default=x4.HOM)
     ap.add_argument("--limit", type=int, default=0)
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     x2.GROUP_REL = True
-    profile = dict(PROFILES[args.profile])
+    profile = dict(profiles[args.profile])
     from package import load_tokenizer
 
     t0 = time.time()
@@ -365,7 +377,7 @@ def main() -> int:
         common, common_census = csp.weights(train_names)
         print(f"  common species {len(common)} (USGS MCS 2025 commodity minerals, world-production rank weights); "
               f"not trained: {len(common_census['names_not_trained'])}, commodities not in the survey: {common_census['commodities_not_in_survey']}", flush=True)
-    rows, docs, census = build(trained, canon, pool, profile, val_sp, singles, real_pool, assoc, common)
+    rows, docs, census = build(trained, canon, pool, profile, val_sp, singles, real_pool, assoc, common, fact_rows_fn=fact_rows_fn, kind_prefix=kind_prefix)
     if common:
         pairs = {frozenset(r["phases"]) for r in rows if ":cmix:" in r["ex_id"] and len(r["phases"]) == 2}
         census["common pairs"] = len(pairs)
@@ -379,8 +391,8 @@ def main() -> int:
             fh.write(json.dumps(r, ensure_ascii=False) + "\n")
     with open(os.path.join(out_docs, "xml_plain.jsonl"), "w", encoding="utf-8") as fh:
         for b in x4.bundles(docs):
-            b["text"] = b["text"].replace("[source: reference/xml4]", "[source: reference/xml5]", 1)
-            b["provenance"] = {**(b.get("provenance") or {}), "schema": "xml5"}
+            b["text"] = b["text"].replace("[source: reference/xml4]", f"[source: reference/{version}]", 1)
+            b["provenance"] = {**(b.get("provenance") or {}), "schema": version}
             fh.write(json.dumps(b, ensure_ascii=False) + "\n")
     json.dump(recs, open(os.path.join(out_docs, "xml_records.json"), "w"))
     if args.pack_check:
@@ -397,7 +409,7 @@ def main() -> int:
             tokens[(r["kind"], r["variant"])] += len(p) + len(c) + 1
     deg = [len(assoc.get(s, [])) for s in train_names]
     man = {
-        "arm": f"xml5 stepwise sample under the floor (§28), profile {args.profile}", "schema": "xml5", "profile": profile,
+        "arm": f"{version} stepwise sample under the floor (§28), profile {args.profile}", "schema": version, "profile": profile,
         "sample_levers": profile.get("sample_levers") or SAMPLE_LEVERS, "src": args.src,
         "associations": {"species_with_an_associate": sum(d > 0 for d in deg), "train_species": len(train_names),
                          "entries": sum(deg), "hom": args.hom},
@@ -410,7 +422,7 @@ def main() -> int:
     }  # fmt: skip
     json.dump(man, open(os.path.join(args.out, "docs_manifest.json"), "w"), indent=1)
     print(json.dumps({k: man[k] for k in ("build", "steps", "count_by_bands", "rows", "train_tokens")}, indent=1, default=str))
-    print(f"[{time.time() - t0:.0f}s] xml5 train rows {len(train):,} = {sum(tokens.values()):,} tokens; bundles {len(docs):,} docs")
+    print(f"[{time.time() - t0:.0f}s] {version} train rows {len(train):,} = {sum(tokens.values()):,} tokens; bundles {len(docs):,} docs")
     return 0
 
 

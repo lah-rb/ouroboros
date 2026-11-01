@@ -42,7 +42,10 @@ import probe_steps as ps  # noqa: E402
 
 OUT = os.path.join(HERE, "bench", "xml5")
 ASKS = ("fact_elements", "fact_formula", "name_elements", "name_formula", "chain_elements")
-TRAINED_SHAPE = {"fact_elements": True, "fact_formula": True, "name_elements": False, "name_formula": False, "chain_elements": True}
+#: which asks are a trained shape, by the model's format: xml5's fact row is three-field (the name asks are off the grammar);
+#: xml6's (§28c) is two-field (the fact asks and the chain, which carry the formula beside the elements, are off it)
+TRAINED_SHAPE = {"xml5": {"fact_elements": True, "fact_formula": True, "name_elements": False, "name_formula": False, "chain_elements": True},
+                 "xml6": {"fact_elements": False, "fact_formula": False, "name_elements": True, "name_formula": True, "chain_elements": False}}  # fmt: skip
 GROUPS = ("trained", "val", "untouched")
 SIZE_BINS = ((1, 2), (3, 3), (4, 4), (5, 5), (6, 6), (7, 99))
 
@@ -101,7 +104,7 @@ def run(a) -> int:
             sc = score_formula(pred, gold) if ask.endswith("formula") else score_elements(pred, gold)
             if ask == "name_formula":
                 own_formula[rec.species] = pred
-            rows.append({"model": a.label, "species": rec.species, "group": group, "ask": ask, "trained_shape": TRAINED_SHAPE[ask],
+            rows.append({"model": a.label, "species": rec.species, "group": group, "ask": ask, "trained_shape": TRAINED_SHAPE[a.format][ask],
                          "n_elements": len(cx.record_elements(rec).split()), "gold": gold, "pred": pred, **sc,
                          **({"own_formula": own_formula.get(rec.species, "")} if ask == "chain_elements" else {}), "raw": o[:120]})  # fmt: skip
         print(f"[{time.time() - t0:.0f}s] {ask}: {len(prompts)} prompts", flush=True)
@@ -134,7 +137,8 @@ def report(paths: list[str]) -> str:
             for g in GROUPS:
                 rs = [r for r in R if r["ask"] == ask and r["group"] == g]
                 cells.append(f"{_m(r['exact'] for r in rs):.3f} ({len(rs)})" if rs else "–")
-            L.append(f"| {ask} | {'yes' if TRAINED_SHAPE[ask] else 'no'} | " + " | ".join(cells) + " |")
+            shape = any(r["trained_shape"] for r in R if r["ask"] == ask)
+            L.append(f"| {ask} | {'yes' if shape else 'no'} | " + " | ".join(cells) + " |")
         el = [r for r in R if r["ask"].endswith("elements")]
         if el:
             L += ["", "**The element asks at the symbol level (trained species): exact, precision, recall; a wrong set is a subset "
@@ -182,6 +186,7 @@ def main() -> int:
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--records", default=pl.RECORDS)
     ap.add_argument("--max-new", type=int, default=32)
+    ap.add_argument("--format", default="xml5", choices=sorted(TRAINED_SHAPE), help="the model's stage-2 format: which asks are trained shapes")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--out")
     ap.add_argument("--report", nargs="+")

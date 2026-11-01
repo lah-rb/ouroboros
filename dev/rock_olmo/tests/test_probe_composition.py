@@ -14,7 +14,8 @@ def test_the_fact_asks_are_the_trained_row_and_the_name_asks_drop_the_other_fiel
     assert pc.parts("name_elements", "Calcite", "CaCO3", "C Ca O") == ("<sample>\n<phase><species>Calcite</species><elements>", "</elements></phase>\n</sample>")
     assert pc.parts("name_formula", "Calcite", "CaCO3", "C Ca O") == ("<sample>\n<phase><species>Calcite</species><formula>", "</formula></phase>\n</sample>")
     assert "<formula>" not in "".join(pc.parts("name_elements", "Calcite", "CaCO3", "C Ca O"))
-    assert pc.TRAINED_SHAPE == {"fact_elements": True, "fact_formula": True, "name_elements": False, "name_formula": False, "chain_elements": True}
+    assert pc.TRAINED_SHAPE["xml5"] == {"fact_elements": True, "fact_formula": True, "name_elements": False, "name_formula": False, "chain_elements": True}
+    assert pc.TRAINED_SHAPE["xml6"] == {a: not v for a, v in pc.TRAINED_SHAPE["xml5"].items()}  # xml6 (§28c): the two-field row
 
 
 def test_element_sets_score_exact_and_at_the_symbol_level():

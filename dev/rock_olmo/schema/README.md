@@ -46,10 +46,12 @@ A row is a FIM-wrapped document with one blank:
 | xml2 | §26 | `corpus_xml2.py` | `<sample>` | `x2:chain` (every phase), `x2:group` (one phase's bands), `x2:name` (one phase's name), `x2:lookup` (a group's name) | v7/stage2sb/sl, tb/tl | p26, p26b (the demo's model) |
 | xml3 | §26c | `corpus_xml2.py`, name-first flag | `<sample>` | `x2:chain`, `x2:lookup`, `x2:recall` (a named phase's group), `x2:name` (cut) | v7/stage2ub/ul, vb/vl | p26c, p26d |
 | xml4 | §26f, §27 | `corpus_xml4.py` | `<sample>` | `x4:count` (`num`), `x4:fill` (the next phase's group), `x4:lookup` (a group's name), `x4:recall` (a name's group), `x4:read` (LIBS lines → element set, §27) | v7/stage2xb/xl (p26f, no read step), yb/yl | p26f, p27, p27b |
+| xml5 | §28, §28b | `corpus_xml5.py` | `<sample>` | xml4's kinds under `x5:`, a phase's group four bands or more (the floor); `x5:fact`: species, formula and elements, one of the three the blank | v7/stage2zb/zl, aab/aal | p28, p28b |
+| xml6 | §28c | `corpus_xml6.py` | `<sample>` | xml5's kinds under `x6:`; `x6:fact`: the species with ONE fact (its elements, or its formula), the fact the blank — no row shows the formula beside the elements | v7/stage2abb/abl | the next chain (r47), awaiting go |
 
 v7/stage2wb/wl (§26e) was built and shelved before training. Its `x2:group` rows are cut after the group, a cut no trained format uses, so no grammar defines it.
 
-**Formula** appears only in xml1. No xml2, xml3 or xml4 row carries one: §26f's "option a" is still open. A format that brings formula back changes `xml4.rng`, or starts a new version, before its emitter does.
+**Formula** appears in xml1 and, since xml5, in the fact row (§26f's "option a" closed there); no xml2, xml3 or xml4 row carries one. xml6 keeps it only in the species → formula row: the composition probe (§28b) showed the three-field row taught formula → elements as a shortcut and no direct species → elements leg. A format that moves a field changes the `.rng`, or starts a new version, before its emitter does.
 
 ## Validating
 
