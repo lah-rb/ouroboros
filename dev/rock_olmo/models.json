@@ -1047,6 +1047,24 @@
       "run_dir": "~/models/rock-olmo/p28-c7-xml5-r45-s2a-e004",
       "result": "§28 the 100-step anneal arm (operator, 10-31): identification lowest of the three (singles 0.69, real k8 0.35, clean key 0.72), fact row 58/60 and 50/60, the same count shortcut; the best general numbers (GENERAL 59.13, LAMBADA 45.0, wikitext 19.59; full MMLU 37.84) -- the anneal's length (and its fresh blocks) buys identification (PROCEDURE §28 result)",
       "fp32": "~/models/rock-olmo/p28-c7-xml5-r45-s2a-e004/final_fp32"
+    },
+    {
+      "name": "p28b-c7-xml5-r46-s2",
+      "date": "2026-10-31",
+      "parent": "p27b-c7-xml4-r44-s1",
+      "path": "~/models/rock-olmo/p28b-c7-xml5-r46-s2/final",
+      "run_dir": "~/models/rock-olmo/p28b-c7-xml5-r46-s2",
+      "result": "§28b budget arm in xml5 with the common-association mixtures (6,083 steps held at 2.13757e-5 from p27b's hot stage 1, 199.3 M tokens, 26.0 M tok/h on Liger + micro-batch 4 at 14.96 GiB): GENERAL 57.75, MMLU 31.58 (full 31.01; prior-corrected 34.9 — the answer-letter prior piled on B, 70 % of items), wikitext 19.42, LAMBADA 43.3, copy exact 0.143 / NLL 5.116, psm976 0.156; end val replay 2.364 / fim 2.516 / xml_fim 0.960 (p28-s2 2.350 / 2.492 / 1.101); the parent of the anneal (PROCEDURE §28b result)",
+      "fp32": "~/models/rock-olmo/p28b-c7-xml5-r46-s2/final_fp32"
+    },
+    {
+      "name": "p28b-c7-xml5-r46-s2a",
+      "date": "2026-11-01",
+      "parent": "p28b-c7-xml5-r46-s2",
+      "path": "~/models/rock-olmo/p28b-c7-xml5-r46-s2a/final",
+      "run_dir": "~/models/rock-olmo/p28b-c7-xml5-r46-s2a",
+      "result": "§28b the standard 1,000-step anneal (1-sqrt to 0, 32.8 M tokens): H1, H2 and H4 fail, H3's identification passes (singles exact·k6 82, real k8 46, clean k6 key 84 against p28-s2a1k's 77 / 42 / 79) with the fact row 59 / 50 / 60, H5 passed — every phase named 7 / 6 % at 75/25 / 50/50 (p28-s2a1k 6 / 5), the first fill 3 %, both-common pairs 7 against 6 (no lead); the count moved at 13–15 bands (32 against 22 %), not at 9–12 (2 %); full MMLU 33.98 (prior-corrected 36.4; p28-s2a1k 38.26 / 38.3), GENERAL 58.34, wikitext 20.68, LAMBADA 44.4, copy exact 0.182 / NLL 4.936, psm976 0.178 (PROCEDURE §28b result)",
+      "fp32": "~/models/rock-olmo/p28b-c7-xml5-r46-s2a/final_fp32"
     }
   ],
   "groups": [
@@ -1484,6 +1502,16 @@
         "p28-c7-xml5-r45-s2a",
         "p28-c7-xml5-r45-s2a-e038",
         "p28-c7-xml5-r45-s2a-e004"
+      ]
+    },
+    {
+      "r": 46,
+      "launched": "2026-10-31",
+      "section": "28b",
+      "design": "running: §28b stage 2 budget arm in xml5 with the common-association mixtures (mixtures 24 a species; the USGS-commodity species at up to 32 more over their Handbook associates at shares 90/75/50/25 and floor scales 1/0.5/2), held at 2.13757e-5 from p27b's hot stage-1 endpoint, moments carried; Liger + micro-batch 4",
+      "models": [
+        "p28b-c7-xml5-r46-s2",
+        "p28b-c7-xml5-r46-s2a"
       ]
     }
   ]

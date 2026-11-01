@@ -7670,3 +7670,93 @@ Nothing is cut (the token rule): the additions are mixtures, and the count–ban
 **Cost.** 6,083 + 1,000 steps at 3.31 s ≈ 6.5 h of training, ≈ 2.5 h of evals at every 100 steps, readouts (bench, copy_nll, full MMLU on both endpoints; probes seeds 1–3 under the floor; the fact row; the report) ≈ 2.5 h: ≈ 11–12 h wall from the launch; r46. Chain `~/tmp/p28b_chain.sh`, log `~/tmp/p28b_chain.log`; the chain gates every training run on the rate, the moments and the "Liger kernels ON" line.
 
 **Operator ruling during the run (2026-10-31 22:40): the Q8 step becomes standard after §28b** ("We will keep it this way for this run, but we might as well make a quant step standard to save eval time. Q8 is the most likely end target anyway."). As the pipeline stands, every research number is full fidelity: the in-training evals run the live fp32 model under bf16 autocast; the general bench, full MMLU, copy_nll and the check-ins run fp32; the step probes, the fact probe and the demo precompute run bf16; only the browser demo runs Q8_0. For the next chain: a `quantize` step after each endpoint (bf16 `final` → GGUF Q8_0, the demo's conversion), the post-hoc readouts on that artefact (a Q8 backend for `probe_steps.Model` through the candle server or llama.cpp; the bench and MMLU through lm_eval's GGUF path or the dequantized weights, whichever beats today's fp32 HF path), and a one-time Q8-against-bf16 equivalence on the floored probes (the demo's 180 / 180 T-60 check is the precedent). The in-training evals cannot move to Q8 (the model is mid-training); their 2.4 h in this run is cadence and val-set size, the operator's call. Owed before the next chain; tracked in OPEN_TASKS.
+
+### 28b. Result: the exposure reached the count's threshold, not the fill; identification rose; the common pairs in the predicted direction at the noise floor; one outlier, full MMLU (training 2026-10-31 22:29 – 2026-11-01 06:43 MST; readouts and probes to 07:38; `bench/xml5/report_28b.md` from `steps_report.py`; the fact probe `probe_fact.py`; the watch `~/tmp/p28b_watch.md`)
+
+**Runs** (no fault; the chain's gates passed at both boundaries — rate 2.138e-05, moments loaded, "Liger kernels ON"; 207 GB free at the end; the clocks fell back at 02:00). Budget `p28b-c7-xml5-r46-s2`: 6,083 steps, 199.3 M tokens, **26.00 M tok/h end to end at 14.96 GiB a card** (p28's arm 18.15 M at 20.94: the Liger standard's +43 %), `2.138e-05` at every logged step, 4.50 s a step with the 100-step eval rounds (3.3 without), Adam step 1.93005e+06 in, 1.93613e+06 out. The anneal `-s2a`: 1,000 steps = 0.3318 of stage2aal, 32.8 M tokens, 26.04 M tok/h, 1-sqrt from 1.935e-05 to 1e-08, moments carried. 10.2 h wall from the launch against the ≈ 11–12 h estimate. **H5 passed at step 100:** replay 2.215 / 2.212, paper_markdown 1.314 / 1.315, fim 2.322 / 2.325, reference 0.563 / 0.558 against the smoke's arm e (xml_fim and xml_plain differ with the corpus, 0.667 / 0.766 and 0.276 / 0.265). The budget arm's val curves ran p28's shape throughout (xml_fim rising 0.61 → 0.98 over the arm as the model commits to the trained species, ≈ 0.15 under p28's at every step; the general sets drifting +0.01–0.02 a thousand steps as in p28).
+
+**Readouts** (psm976 · fresh copy exact / answer NLL · GENERAL · MMLU 40-a-subject (full) · wikitext · LAMBADA · end val replay / fim / paper / reference / xml_fim†):
+
+| model | psm976 | copy | GENERAL | MMLU (full) | wikitext | LAMBADA | val |
+|---|---|---|---|---|---|---|---|
+| p27b s2a (2,040), the control | 0.186 | 0.185 / 4.843 | 58.77 | 38.03 (38.15) | 19.30 | 44.3 | 2.365 / 2.513 / 1.374 / 0.548 / 0.747 |
+| p28 s2, the budget endpoint | 0.179 | 0.170 / 4.884 | 57.9 | 35.96 (37.24) | 18.44 | 43.8 | 2.350 / 2.492 / 1.364 / 0.567 / 1.101 |
+| p28 s2a1k (999), the like-for-like arm | 0.174 | 0.159 / 5.095 | 58.74 | 38.16 (38.26) | 19.89 | 43.9 | 2.371 / 2.525 / 1.372 / 0.558 / 0.747 |
+| **p28b s2**, the budget endpoint | 0.156 | 0.143 / 5.116 | 57.75 | **31.58 (31.01)** | 19.42 | 43.3 | 2.364 / 2.516 / 1.368 / 0.537 / 0.960 |
+| **p28b s2a** (1,000) | 0.178 | 0.182 / 4.936 | 58.34 | **34.04 (33.98)** | 20.68 | 44.4 | 2.383 / 2.548 / 1.370 / 0.537 / 0.651 |
+
+† the xml sets are each corpus's own held-out split (zb / zl for p28, aab / aal for p28b), not comparable across lineages. On the general sets the two lineages' val losses are equal at both endpoints (budget: replay 2.364 / 2.350, fim 2.516 / 2.492, paper 1.368 / 1.364; the anneals: 2.383 / 2.371, 2.548 / 2.525, 1.370 / 1.372).
+
+**Full MMLU, read from lm_eval's per-sample logs** (the predicted letter's share; "prior-corrected" = the argmax after subtracting the model's own mean loglikelihood per letter, a read, not a score):
+
+| model | full MMLU | prior-corrected | picks A / B / C / D (%) |
+|---|---|---|---|
+| raw s2i3-17000 | 40.39 | 41.72 | 13 / 40 / 26 / 21 |
+| p27b s1 end | 36.42 | 38.44 | 4 / 14 / 7 / 75 |
+| p27b s2a | 38.15 | 38.42 | 10 / 35 / 20 / 35 |
+| p28 s2 | 37.24 | 37.20 | 4 / 19 / 34 / 43 |
+| p28 s2a1k | 38.26 | 38.33 | 3 / 30 / 24 / 43 |
+| p28 s2a | 38.16 | 38.38 | 4 / 20 / 35 / 41 |
+| p28b s2 | 31.01 | 34.87 | 13 / 70 / 6 / 11 |
+| p28b s2a | 33.98 | 36.37 | 5 / 59 / 8 / 28 |
+
+The fall is broad (37 of 57 subjects down more than 5 points at the budget endpoint, all four groups down 4.6–9.7) and mostly a letter prior: p28b answers "B" on 70 % of items at the budget endpoint and 59 % after the anneal (the gold is 23–27 % each), where p28 leaned to C / D and p27b's stage-1 end leaned to D at 75 % before its anneal relaxed it. Corrected for each model's own prior, the gap to the like-for-like arm is **−1.9** (36.4 against 38.3) at the anneal and −2.3 at the budget endpoint, against −4.3 / −6.2 raw. The same lm_eval configuration ran both lineages (hf, fp32, 0-shot, batch 8, the OLMo-2 tokenizer). The read on the infrastructure alone (run 07:45–07:56 on the Liger smoke's 100-step arms from p27b's stage-1 end, `bench/p27_s0_dense/mmlu_full/smoke-liger-{a,a2,e}`): plain arms a / a2 34.74 / 34.55, the Liger arm e 34.80 — inside the plain arms' own floor (0.19), the same letter pile (D on 82–83 %, from the stage-1 end's 75 %), prior-corrected 38.29 / 38.43 / 38.45. Over 100 steps the kernels leave MMLU untouched to the hundredth; they are not the outlier's cause at that horizon.
+
+**Probes** (`--floor`, seeds 1–3 at scale 2, the same samples for every model within a seed; percent, mean ± SD over seeds; the full tables in `bench/xml5/report_28b.md`; the paired column from a second render with `--control p28-s2a1k`). Columns: p28b s2a · p28 s2a1k · p28 s2a · p27b · p28b − p28 s2a1k (paired).
+
+| condition | metric | p28b s2a | p28 s2a1k | p28 s2a | p27b | p28b − s2a1k |
+|---|---|---|---|---|---|---|
+| single · exact·k6·rel (120) | first named | 82 ± 6.7 | 77 ± 1.4 | 79 ± 0.5 | 97 ± 1.0 | +5.3 ± 5.5 |
+| single · varied·rel (404) | first named | 50 ± 2.8 | 46 ± 2.7 | 50 ± 2.7 | 57 ± 2.2 | +4.4 ± 0.7 |
+| impsingle (220) | first named | 21 ± 3.4 | 21 ± 1.1 | 23 ± 1.6 | 27 ± 3.7 | +0.0 ± 3.0 |
+| mixture 90 / 10 (307) | first named / every phase | 56 / 8 | 54 / 7 | 55 / 8 | 82 / 1 | +2.1 / +0.9 ± 2.0 |
+| mixture 75 / 25 (586) | first named / every phase | 39 / 7 ± 1.2 | 40 / 6 ± 0.8 | 40 / 7 | 68 / 1 | −1.3 / +0.5 ± 0.8 |
+| mixture 50 / 50 (325) | first named / every phase | 29 / 6 ± 0.8 | 28 / 5 ± 0.3 | 30 / 5 | 47 / 3 | +1.0 / +1.1 ± 0.5 |
+| mixture 50 / 50 + LIBS (325) | first named / every phase | 37 / 7 | 36 / 7 | 39 / 8 | 51 / 13 | +0.4 / +0.4 ± 1.8 |
+| sortmix 75 / 25 (586) | first named / every phase | 32 / 5 | 32 / 4 | 33 / 5 | 60 / 0 | −0.8 / +0.9 ± 0.6 |
+| sortmix 50 / 50 (325) | first named / every phase | 23 / 4 | 23 / 4 | 25 / 5 | 44 / 2 | −0.4 / +0.1 ± 0.9 |
+| real k4 · k6 · k8 · k8 norel (200 each) | first named | 28 · 41 · **46 ± 3.5** · 45 | 26 · 37 · 42 ± 1.5 · 40 | 29 · 42 · 45 · 44 | 47 · 53 · 51 · 46 | +2.2 · +4.2 · +4.7 ± 4.5 · +5.0 ± 2.6 |
+| realmix pack (154, one fixed set) | every phase | 36 | 37 | 39 | 42 | −0.6 |
+| modality raman · both · libs (200 each) | first named | 46 · 80 · 66 | 41 · 81 · 63 | 44 · 79 · 66 | 51 · 84 · 66 | +5.0 · −1.7 · +3.5 |
+| LIBS alone: unique sets (89) named · all (200) class right | | 99 · 100 | 100 · 100 | 100 · 100 | 100 · 100 | |
+
+**The two-phase mixtures by common pair** (the H2 read; the probe's mixture and sortmix conditions at minors 0.10–0.50 pooled; both species common / one / neither, n 147 / 441 / 1,866 a seed):
+
+| class | metric | p28b s2a | p28 s2a1k | p28 s2a | p27b | p28b − s2a1k |
+|---|---|---|---|---|---|---|
+| both common | first named | 44 ± 0.9 | 45 ± 2.3 | 44 ± 1.1 | 61 ± 3.0 | −1.6 ± 1.4 |
+| both common | every phase named | **7 ± 3.1** | 4 ± 1.5 | 3 ± 0.6 | 1 ± 1.1 | +3.0 ± 4.5 |
+| one common | every phase named | 6 ± 0.7 | 4 ± 1.9 | 5 ± 1.6 | 3 ± 1.3 | +1.2 ± 1.7 |
+| neither | every phase named | 6 ± 0.6 | 6 ± 0.4 | 7 ± 0.2 | 3 ± 0.4 | +0.4 ± 0.9 |
+
+**The count by the bands shown** (count == phases in the gold; seeds pooled; p28b · p28 s2a1k · p28 s2a · p27b): one phase at ≤ 12 bands 100 · 100 · 100 · 77–80; two phases at 9–12 bands **2 · 1 · 2 · 14** (n 266), at 13–15 **32 · 22 · 18 · 11** (312), at 16 + 99 · 98 · 98 · 22 (6,712). The threshold moved down into the 13–15 class and no further: the floor-scale-2 common draws showed 10.9 bands on average, and the count learned that a list that short can still be two phases; the 9–12 class did not move.
+
+**The steps in isolation** (p28b · p28 s2a1k · p28 s2a · p27b): the fill exact on one-phase samples 81 · 82 · 82 · 79; a two-phase sample's first fill **3 · 4 · 4 · 1**, its second 61 · 62 · 62 · 55; the lookup given the GOLD group: singles 66 · 61 · 64 · 82, real re-measurements 42 · 37 · 41 · 51, the major 100 · 99 · 99 · 99, the minor **74 · 67 · 71 · 97**; the clean k6 key **84 · 79 · 81 · 100**; the recall (name → bands) 92 · 89 · 93 · 91.
+
+**The fact row** (T-60; exact / with credit): p28b s2a name → formula 59, formula + elements → name 50 / 50, name → elements 60; p28 s2a1k 60, 54 / 55, 60; p28 s2a 60, 55 / 56, 60; p27b 1, 22, 11.
+
+**Goals.**
+
+| | bar (pre-registered) | p28b s2a | verdict |
+|---|---|---|---|
+| H1 | every phase named at 75 / 25 ≥ 0.15; at 50 / 50 ≥ 0.10; the first fill of a two-phase sample exact ≥ 0.15 | 0.07 ± 0.01; 0.06 ± 0.01; 0.03 ± 0.00 | **fail**, all three (p28 s2a1k 0.06 / 0.05 / 0.04) |
+| H2 | both-common pairs lead the other pairs on every-phase-named by ≥ 5 points | 7 against 6 / 6 (+3.0 ± 4.5 over p28 s2a1k on the class) | **fail** (the direction, at the noise floor) |
+| H3 | singles exact·k6, real k8, the clean key within the seed SD of p28 s2a1k (77 / 42 / 79); the fact row 60 / 55 / 60 | 82 / 46 / 84 (+5.3 ± 5.5, +4.7 ± 4.5, +5: above, not below); 59 / 50 / 60 | **pass on identification; the fact row's name fill 5 of 60 under its bar** |
+| H4 | two-phase samples at 9–12 bands counted 2 ≥ 0.15 | 0.02 (13–15 bands 0.32 against 0.22) | **fail** |
+| H5 | the step-100 evals within 0.01 of the smoke's arm e | 0.003 / 0.001 / 0.003 | **pass** |
+
+**The reading.**
+1. **The sort did not move.** With 1.6× the mixture tokens (45 M, 40 % of xml5), 3,937 common draws over 1,330 pairs at four shares and three band counts, and 18 % more held-rate steps, every-phase-named sits at 7 / 6 % and the first fill of a two-phase sample at 3 % — p28's arms to the SD. Repetition and coverage at this scale do not teach the fill to take the first phase out of a mixed list. The count did learn from the same draws (13–15 bands 32 against 22 %), so the exposure arrived and the count read it; the fill did not. This is the first measurement of the operator's 10-31 ruling ("more repetition with more pairs to see if the model can learn to deconvolute on its own"): flat at 1.6×.
+2. **The common pairs: the predicted direction, not the predicted size.** Both-common pairs are the one class where p28b leads p28 s2a1k on every-phase-named (7 against 4, +3.0 ± 4.5; the other classes +1.2 / +0.4), and they lead the other classes by 1 point, not 5. The draws reached these 147 probe pairs (first-named unchanged at 44); what they bought is at the noise floor of a 147-sample class over three seeds.
+3. **Identification rose with the mixtures, not fell.** Singles +5.3, the varied singles +4.4 ± 0.7, real k6 / k8 +4.2 / +4.7, the clean key +5, the minor given its gold group +7, the gold-group lookup +5 on singles and on real re-measurements, LIBS +3.5: every identification row is above the like-for-like arm, by about what p28's one-epoch anneal (2.6× longer) bought over it (+2.2 / +3.5 / +3.3 on the same rows). The common draws show the same species many times under three floors, and the lookups learned from that; the seed SDs on p28b are wider (6.7 on the 120 singles). H3's crowding branch does not fire. The fact row's name fill fell 54 → 50 of 60 (formula 60 → 59, elements 60 → 60): the one knowledge row that moved down, four items.
+4. **The general cost, and the one outlier.** Against p28 s2a1k: GENERAL −0.4, wikitext +0.8, LAMBADA +0.5, copy exact +0.023 (better) at NLL −0.16 (better), psm976 +0.004; the in-training val losses equal on every general set. **Full MMLU −4.3 (33.98 against 38.26), of which ≈ 2.4 points is the answer-letter prior ("B" on 59 % of items; prior-corrected 36.4 against 38.3, −1.9).** The budget endpoint was −6.2 raw / −2.3 corrected. Two things changed against p28 — the corpus and the infrastructure — and the in-training evals cannot separate them (H5 and the val curves say the LM is on p28's footing). The smoke arms' MMLU (above) clears the kernels over 100 steps: a / a2 / e 34.74 / 34.55 / 34.80 with identical letter piles. What remains against the like-for-like arm is ≈ 2 corrected points attributable to the corpus (40 % mixtures, 18 % more held-rate steps, element lists in which B and C are symbols) or to a slow kernel drift the 100-step read cannot see; only p28's corpus on the Liger standard separates those.
+5. **Throughput.** The Liger standard delivered: 26.0 M tok/h end to end over 6,083 steps at 14.96 GiB (p28 18.15 at 20.94), 4.50 s a step with evals against 5.9; the whole chain 10.2 h against the 11–12 h estimate.
+
+**Decision rule, applied.** H1 and H4 both fail → by the rule as written, *the exposure did not reach the fill; the mixtures' share (40 %) is raised and the lookups' key-length test (§28 reading 2) runs alongside.* H3 did not fail (identification rose), so the crowding branch does not fire and the next build may add without trading. H5 passed, so the run is read at face value. The rule's branch is the operator's to take or decline: the count did read the exposure (reading 1), which is the H4-passing branch's premise in a weaker form, and that branch names §27's per-phase key — the two readings are the choice the operator weighed on 10-31 (ruling 1: repetition first). Repetition has now been measured once, at 1.6×, flat.
+
+**Owed to the operator.**
+- The ruling on the next build: the rule's branch (the mixtures' share up from 40 %, the k 4–12 lookups test alongside — both corpus levers, no format change) against the per-phase key (§27), given reading 1.
+- The MMLU outlier: whether it gets its own single-variable run — p28's zb corpus through the Liger standard for the budget arm (≈ 7.6 h; the one test that separates the corpus from a slow kernel drift, the 100-step read having cleared the kernels at its horizon) — or is carried as a read on this lineage. The letter prior itself is a read to keep: a prior-corrected column and the letter histogram in the check-in (`stage0_checkin.py` reads lm_eval's `--log_samples` output; ≈ 20 lines) — owed if the operator wants it in the standard readouts.
+- The Q8 step before the next chain (the 22:40 ruling; OPEN_TASKS).
+- Disk, the operator's to delete: `_smoke-liger-{a,a2,b,c,d,e,e2}` ≈ 25 GB each, `_smoke28b-s2` / `-s2a` 64 + 53 GB, the budget arms' rotating checkpoints (`p28b-c7-xml5-r46-s2/checkpoint-{6000,6083}`, `-s2a/checkpoint-{900,1000}`) ≈ 45 GB a dir; 207 GB free on /mnt/rockolmo.
+- The steps demo stays on p28-s2a (local); a rebuild on p28b-s2a is the one command in `steps_demo/README.md` if the operator wants its view.
