@@ -7,7 +7,7 @@ Open **`steps-demo.html`** in a browser. It is one self-contained file with the 
 ## What it shows
 
 - **The five steps**, with who does each: read the LIBS lines into an element set (model), count the minerals (model), fill the strongest unclaimed mineral's bands (model), subtract the claimed bands (code), and name each group by a lookup (model).
-- **Headline rates.** The selected model's numbers come from the step readout's full probe sets (`bench/xml4/steps_<model>_{a,b}.jsonl`), with the other model's beside them.
+- **Headline rates.** The selected model's numbers come from the step readout's full probe sets (`bench/xml4/steps_<model>_{a,b}.jsonl`), with the other models' beside them. The LIBS-alone tile is the element class right (operator, 2026-10-31: the exact bar on shared element sets is retired, since elements alone cannot separate species that share a set); the LIBS-alone sample cards keep the exact verdict and note the set's crowd.
 - **Samples by kind:** one mineral, readings with impurities, mixtures at 90 / 10, 75 / 25 and 50 / 50, Raman + LIBS, LIBS alone, and real spectra. Each kind is a fixed random draw of 4 per readout condition, so successes and failures appear as often as the readout says they do.
 - **One sample's walkthrough:**
   - the observed bands, drawn to scale and coloured by the mineral each belongs to (split bars are shared bands, dashed bars are impurities);

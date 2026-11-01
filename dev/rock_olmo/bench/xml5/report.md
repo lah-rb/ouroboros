@@ -128,15 +128,15 @@ Seeds on file: p28-s2a [1, 2, 3]; p28-s2a1k [1, 2, 3]; p28-s2a100 [1, 2, 3]; p27
 | lookup_clean | clean key, k6 | 81 ± 1.0 | 79 ± 1.9 | 72 ± 4.9 | 100 ± 0.5 |
 | recall | name → bands | 93 ± 1.3 | 89 ± 3.2 | 81 ± 3.2 | 91 ± 3.4 |
 
-#### LIBS alone (modality · libs): exact and class credit, by whether the gold's element set is unique among the 1,685 trained species
+#### LIBS alone (modality · libs): the element class right, by whether the gold's element set is unique among the 1,685 trained species
 
 | class | metric | n (seed 1) | p28-s2a | p28-s2a1k | p28-s2a100 | p27b |
 |---|---|---|---|---|---|---|
-| unique | exact | 89 | 100 ± 0.0 | 100 ± 0.0 | 99 ± 0.6 | 100 ± 0.6 |
-| unique | class credit | 89 | 100 ± 0.0 | 100 ± 0.0 | 99 ± 0.6 | 100 ± 0.6 |
-| shared | exact | 111 | 38 ± 0.9 | 33 ± 5.5 | 33 ± 3.6 | 38 ± 3.9 |
-| shared | class credit | 111 | 100 ± 0.0 | 100 ± 0.0 | 100 ± 0.0 | 100 ± 0.0 |
-| shared | exact ceiling (mean 1 / set multiplicity) | 111 | 33 ± 0.8 | 33 ± 0.8 | 33 ± 0.8 | 33 ± 0.8 |
+| unique | named (the class is one species) | 89 | 100 ± 0.0 | 100 ± 0.0 | 99 ± 0.6 | 100 ± 0.6 |
+| shared | element class right | 111 | 100 ± 0.0 | 100 ± 0.0 | 100 ± 0.0 | 100 ± 0.0 |
+| all | element class right | 200 | 100 ± 0.0 | 100 ± 0.0 | 99 ± 0.3 | 100 ± 0.3 |
+
+Exact naming on shared sets is not reported: elements alone cannot tell one set's species apart (mean 1 / multiplicity ≈ 0.33 on these draws), so the class is the answer the row can carry.
 
 #### Every designed phase present with at least 4 own bands (seeds pooled): rate on samples meeting the floor / below it (n)
 

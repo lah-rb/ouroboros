@@ -139,9 +139,13 @@ def readout_rates(label: str) -> dict:
         if r.get("step") == "e2e":
             by[(r["cond"], r["sub"], ps._minor(r))].append(r)
     for (cond, sub, minor), rs in by.items():
-        out["e2e"][f"{cond}|{sub}|{minor}"] = {"n": len(rs), "first_ok": round(sum(r["first_ok"] for r in rs) / len(rs), 3),
-                                       "all_named": round(sum(all(r["found"]) for r in rs) / len(rs), 3),
-                                       "exact_set": round(sum(r["exact_set"] for r in rs) / len(rs), 3)}  # fmt: skip
+        d = {"n": len(rs), "first_ok": round(sum(r["first_ok"] for r in rs) / len(rs), 3),
+             "all_named": round(sum(all(r["found"]) for r in rs) / len(rs), 3),
+             "exact_set": round(sum(r["exact_set"] for r in rs) / len(rs), 3)}  # fmt: skip
+        if (cond, sub) == ("modality", "libs"):  # the element class right (operator, 2026-10-31: the exact bar on shared sets is retired)
+            same_class = lambda r: bool(r["names"]) and SPECIES_ELEMENTS.get(r["names"][0]) == SPECIES_ELEMENTS.get(r["gold"][0], r.get("elements"))  # noqa: E731
+            d["class_credit"] = round(sum(bool(r["first_ok"]) or same_class(r) for r in rs) / len(rs), 3)
+        out["e2e"][f"{cond}|{sub}|{minor}"] = d
     cnt = collections.defaultdict(list)
     for r in rows:
         if r.get("step") == "count":
@@ -153,6 +157,7 @@ def readout_rates(label: str) -> dict:
 
 
 ELEMENT_CLASS: dict = {}  # element set -> the trained species that carry it (main() fills it)
+SPECIES_ELEMENTS: dict = {}  # trained species -> its element set (main() fills it)
 
 
 def run_model(spec: dict, items: list[dict], device: str) -> list[dict]:
@@ -194,6 +199,7 @@ def main() -> int:
 
     for r in pl.load(a.records)[0]:
         ELEMENT_CLASS.setdefault(cx.record_elements(r), []).append(r.species)
+        SPECIES_ELEMENTS[r.species] = cx.record_elements(r)
     items = curate([it for it in ps.build(set(SETS), a.records, a.realmix) if it["cond"] != "lookup"], a.per, a.seed)
     print(f"[{time.time() - t0:.0f}s] {len(items)} curated samples: {dict(collections.Counter(it['group'] for it in items))}", flush=True)
     runs = {spec["key"]: run_model(spec, items, a.device) for spec in a.model}

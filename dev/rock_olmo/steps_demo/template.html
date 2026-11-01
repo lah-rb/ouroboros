@@ -366,7 +366,7 @@ footer { font-size: 13px; color: var(--muted); display: grid; gap: 4px; max-widt
     ["One mineral, 6 strongest bands", m => m.readout.e2e["single|exact·k6·rel|—"]?.first_ok],
     ["Real re-measurement, 8 bands", m => m.readout.e2e["real|k8·rel|—"]?.first_ok],
     ["Raman + LIBS", m => m.readout.e2e["modality|both|—"]?.first_ok],
-    ["LIBS alone", m => m.readout.e2e["modality|libs|—"]?.first_ok],
+    ["LIBS alone, element class right", m => m.readout.e2e["modality|libs|—"]?.class_credit],
     ["75 / 25 mixture, both named", m => m.readout.e2e["mixture|raman|0.25"]?.all_named],
     ["Mineral count right, mixtures", m => m.readout.count?.mixture],
   ];

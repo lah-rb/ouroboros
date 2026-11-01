@@ -2,8 +2,9 @@
 """The §28 step readout over seeds (rock venv): every model's rate per condition as mean ± SD over the floored,
 scale-2 probe sets of seeds 1-3 (probe_steps --seed N --scale 2 --floor; the same samples for every model within a
 seed, so the differences against the control are paired), the count against the designed phase count, LIBS alone
-split by whether the gold's element set is unique among the trained species (class credit: a prediction with the
-gold's element set), the floor split, and the fact-row probe (probe_fact.py) when its summary is on file.
+as the element class right (a prediction with the gold's element set; the exact bar on shared sets is retired,
+operator 2026-10-31), split by whether the gold's set is unique among the trained species, the floor split, and the
+fact-row probe (probe_fact.py) when its summary is on file.
 
   ./.venv/bin/python steps_report.py --labels p28-s2a p28-s2a1k p28-s2a100 --control p27b > bench/xml5/report.md
 """
@@ -178,31 +179,24 @@ def main() -> int:
         for lab in labels:
             cells.append(fmt([iso(full[lab][s], step, pred) for s in full[lab]]))
         L.append(f"| {step} | {sname} | " + " | ".join(cells) + " |")
-    # 4. LIBS alone by element-set class
-    L += ["", "#### LIBS alone (modality · libs): exact and class credit, by whether the gold's element set is unique among the 1,685 trained species", "",
+    # 4. LIBS alone by element-set class (operator, 2026-10-31: the shared-set exact bar is retired; the class is the measure)
+    L += ["", "#### LIBS alone (modality · libs): the element class right, by whether the gold's element set is unique among the 1,685 trained species", "",
           "| class | metric | n (seed 1) | " + " | ".join(labels) + " |", "|---|---|---|" + "---|" * len(labels)]
     key = ("modality", "libs", "—")
-    for cls in ("unique", "shared"):
-        for mi, mname in ((0, "exact"), (1, "class credit")):
-            cells, n1 = [], None
-            for lab in labels:
-                per = []
-                for s in data[lab]:
-                    part = libs_rows(data[lab][s].get(key, []), by, mult)[cls]
-                    if n1 is None and s == 1:
-                        n1 = len(part)
-                    per.append(sum(x[mi] for x in part) / len(part) if part else None)
-                cells.append(fmt(per))
-            L.append(f"| {cls} | {mname} | {n1} | " + " | ".join(cells) + " |")
-    # the exact-rate ceiling on shared sets: elements alone cannot tell the species of one set apart
-    ceil = []
-    for s in data[labels[0]]:
-        golds = [r["gold"][0] for r in data[labels[0]][s].get(key, [])]
-        shared = [1 / mult[by[g]] for g in golds if g in by and mult[by[g]] > 1]
-        if shared:
-            ceil.append(sum(shared) / len(shared))
-    if ceil:
-        L.append(f"| shared | exact ceiling (mean 1 / set multiplicity) | {n1} | " + " | ".join([fmt(ceil)] * len(labels)) + " |")
+    for cls, mi, mname in (("unique", 0, "named (the class is one species)"), ("shared", 1, "element class right"), ("all", 1, "element class right")):
+        cells, n1 = [], None
+        for lab in labels:
+            per = []
+            for s in data[lab]:
+                parts = libs_rows(data[lab][s].get(key, []), by, mult)
+                part = parts["unique"] + parts["shared"] if cls == "all" else parts[cls]
+                if n1 is None and s == 1:
+                    n1 = len(part)
+                per.append(sum(x[mi] for x in part) / len(part) if part else None)
+            cells.append(fmt(per))
+        L.append(f"| {cls} | {mname} | {n1} | " + " | ".join(cells) + " |")
+    L.append("")
+    L.append("Exact naming on shared sets is not reported: elements alone cannot tell one set's species apart (mean 1 / multiplicity ≈ 0.33 on these draws), so the class is the answer the row can carry.")
     # 5. the floor split (pooled seeds)
     L += ["", f"#### Every designed phase present with at least {sn.FLOOR} own bands (seeds pooled): rate on samples meeting the floor / below it (n)", "",
           "| condition | metric | " + " | ".join(labels) + " |", "|---|---|" + "---|" * len(labels)]
