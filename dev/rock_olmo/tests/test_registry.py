@@ -138,3 +138,23 @@ def test_a_run_trained_into_its_own_name_never_links_to_itself(tmp_path):
     assert (root / "p24d-c6-xml1-r28-s0" / "final").is_dir() and (root / "p24d-c6-xml7-s0" / "final").is_dir()
     assert (root / "p24d-c6-xml1-r7-s0" / "final").is_dir()
     assert not (root / "p23f-c7-xml1-r21-s2a").exists()  # its directory is created by training, never linked
+
+
+def test_a_deleted_row_keeps_its_place_without_paths(tmp_path):
+    """The 2026-11-01 cleanup: a run whose artefacts were removed on purpose stays in the lineage and the ledger,
+    marked `deleted`, with no path to check or link; without the mark a pathless row is still refused."""
+    reg = copy.deepcopy(R.load())
+    row = next(m for m in reg["models"] if m["name"] == "p27-c7-xml4-r43-s1")
+    assert row["deleted"] == "2026-11-01" and row["path"] is None and row["fp32"] is None and row["run_dir"] is None
+    assert R.problems(reg, paths=True) == [] or all("p27-c7-xml4-r43-s1" not in p for p in R.problems(reg, paths=True))
+    with pytest.raises(KeyError, match="has no path"):
+        R.resolve(reg, "p27-c7-xml4-r43-s1")
+    undone = copy.deepcopy(reg)
+    del next(m for m in undone["models"] if m["name"] == "p27-c7-xml4-r43-s1")["deleted"]
+    assert "p27-c7-xml4-r43-s1: no path" in R.problems(undone)
+    half = copy.deepcopy(reg)
+    next(m for m in half["models"] if m["name"] == "p27-c7-xml4-r43-s1")["run_dir"] = "~/models/rock-olmo/p27-c7-xml4-r43-s1"
+    assert any(p.startswith("p27-c7-xml4-r43-s1: deleted 2026-11-01 but still carries") for p in R.problems(half))
+    reg["link_root"], reg["corpus_root"], reg["corpora"] = str(tmp_path / "links"), str(tmp_path / "corpora"), {}
+    reg["models"] = [row]
+    assert R.link(reg) == [] and not (tmp_path / "links").exists()  # nothing to point at, nothing created

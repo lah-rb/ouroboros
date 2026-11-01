@@ -973,17 +973,18 @@
       "parent": "p24c-c6-xml1-r27-s0",
       "path": "~/models/rock-olmo/p27-c7-xml4-r43-s0/final",
       "run_dir": "~/models/rock-olmo/p27-c7-xml4-r43-s0",
-      "result": "§27 stage 0: p24c's hot checkpoint-1500 ridden out at 2.13757e-5 in 250-step chunks; stopped at 3,000 on the bench fall (MMLU at 40 a subject 40.13 -> 37.85; full MMLU 40.09 -> 37.07); fresh copy_suffix answer NLL 4.10 -> 3.65 (the §27 audit: a trade-off, not a plateau); checkpoints 1,500-3,000 kept",
+      "result": "§27 stage 0: p24c's hot checkpoint-1500 ridden out at 2.13757e-5 in 250-step chunks; stopped at 3,000 on the bench fall (MMLU at 40 a subject 40.13 -> 37.85; full MMLU 40.09 -> 37.07); fresh copy_suffix answer NLL 4.10 -> 3.65 (the §27 audit: a trade-off, not a plateau); checkpoints 1,500-3,000 kept DISK 2026-11-01 (operator's cleanup): the seven intermediate checkpoints 1,500–3,000 removed; final, final_fp32 and final_moments at 3,000 kept; the check-in readouts in bench/p27_s0_dense.",
       "fp32": "~/models/rock-olmo/p27-c7-xml4-r43-s0/final_fp32"
     },
     {
       "name": "p27-c7-xml4-r43-s1",
       "date": "2026-10-29",
       "parent": "p27-c7-xml4-r43-s0",
-      "path": "~/models/rock-olmo/p27-c7-xml4-r43-s1/final",
-      "run_dir": "~/models/rock-olmo/p27-c7-xml4-r43-s1",
-      "result": "§27 stage 1 from s0 3,000: PAUSED at checkpoint-1600 (operator 10-29) and not continued; at 1,600 copy_suffix NLL 3.70 / exact 0.263, full MMLU 37.64, GENERAL 61.56; the operator continued p27b (s0 1,500) instead",
-      "fp32": "~/models/rock-olmo/p27-c7-xml4-r43-s1/final_fp32"
+      "path": null,
+      "run_dir": null,
+      "result": "§27 stage 1 from s0 3,000: PAUSED at checkpoint-1600 (operator 10-29) and not continued; at 1,600 copy_suffix NLL 3.70 / exact 0.263, full MMLU 37.64, GENERAL 61.56; the operator continued p27b (s0 1,500) instead DELETED 2026-11-01 (operator's cleanup): checkpoints 1,400 / 1,500 / 1,600 removed, no endpoint was ever written — nothing of this run remains on disk; the branch was replaced by p27b (r44) from p24c's banked checkpoint-1500.",
+      "fp32": null,
+      "deleted": "2026-11-01"
     },
     {
       "name": "p27b-c7-xml4-r44-s1",

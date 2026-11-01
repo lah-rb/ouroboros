@@ -141,9 +141,12 @@ def problems(reg: dict, *, paths: bool = False) -> list[str]:
             out.append(
                 f"{name}: parent {parent!r} is not registered ABOVE it (rows are in lineage order)"
             )
-        if not row.get("path"):
+        if row.get("deleted"):  # its artefacts were removed on purpose (the operator's cleanup): the row stays for the lineage and the ledger, with no paths to check
+            if row.get("path") or row.get("fp32") or row.get("run_dir"):
+                out.append(f"{name}: deleted {row['deleted']} but still carries a path / fp32 / run_dir (set them to null)")
+        elif not row.get("path"):
             out.append(f"{name}: no path")
-        if paths:
+        if paths and not row.get("deleted"):
             for key in ("path", "fp32", "run_dir"):
                 p = expand(row.get(key) or "")
                 if p and not os.path.exists(p):
@@ -190,6 +193,8 @@ def link(reg: dict, *, dry: bool = False) -> list[str]:
     root = Path(expand(reg["link_root"]))
     want: list[tuple[Path, str]] = []
     for row in reg["models"]:
+        if row.get("deleted"):  # nothing on disk to point at; an old link to the removed directory is left dangling for the operator to see
+            continue
         dst, target = root / row["name"], Path(expand(row["path"]))
         if target == dst or dst in target.parents:
             # the path lives in the name's own directory (a run trained into ~/models/rock-olmo/<name>): the
