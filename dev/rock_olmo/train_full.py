@@ -211,26 +211,18 @@ class ParamGroupTrainer(Trainer):
         self.model.eval()
         n = len(ds)
         local = []
+        B = max(1, int(self.args.per_device_eval_batch_size))  # --eval-batch: blocks a forward on each rank
         with torch.no_grad():
-            for s in range(math.ceil(n / WORLD)):
-                i = RANK + s * WORLD
-                b = collate([ds[i if i < n else 0]])
-                with torch.autocast("cuda", dtype=torch.bfloat16):
-                    out = self.model(
-                        input_ids=b["input_ids"].to(dev),
-                        attention_mask=b["attention_mask"].to(dev),
-                        labels=b["labels"].to(dev),
-                    )
-                if (
-                    i < n
-                ):  # the padding forward keeps the ranks in step; its loss is dropped
-                    local.append(float(out.loss))
+            for s in range(math.ceil(n / (WORLD * B))):
+                idx = [(s * WORLD + RANK) * B + j for j in range(B)]
+                b = collate([ds[i if i < n else 0] for i in idx])
+                # the padding forwards keep the ranks in step; their losses are dropped
+                local += [x for i, x in zip(idx, block_losses(self.model, b, dev)) if i < n]
         gathered = [None] * WORLD
         torch.distributed.all_gather_object(gathered, local)
         losses = [x for part in gathered for x in part]
         if was_training:
             self.model.train()
-        del out
         torch.cuda.empty_cache()  # hand the eval's logits buffers back before training resumes
         metrics = {f"{metric_key_prefix}_loss": sum(losses) / max(1, len(losses))}
         metrics.update(
@@ -623,6 +615,21 @@ def val_sets(corpus: str, seq: int) -> dict:
     return out
 
 
+def block_losses(model, b: dict, dev) -> list[float]:
+    """Each block's own loss from one forward over a batch of blocks: the token mean of the shifted cross-entropy over
+    the block's loss tokens, in fp32, exactly what the model's forward with labels returns for that block alone (so an
+    eval at --eval-batch N is the same mean of per-block losses as at 1). The logits come out of one forward (Liger
+    keeps them in eval mode); the fp32 upcast is taken one block at a time, 1.6 GB a block at the 100k vocabulary."""
+    with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
+        logits = model(input_ids=b["input_ids"].to(dev), attention_mask=b["attention_mask"].to(dev)).logits
+    labels = b["labels"].to(dev)
+    out = []
+    for i in range(logits.size(0)):
+        out.append(float(torch.nn.functional.cross_entropy(logits[i, :-1].float(), labels[i, 1:], ignore_index=-100)))
+    del logits
+    return out
+
+
 def evaluate_only(model, evals: dict, batch: int = 1) -> dict:
     from torch.utils.data import DataLoader
 
@@ -691,6 +698,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help="train without activation checkpointing (needs the memory the fused loss frees)")  # fmt: skip
     ap.add_argument("--micro-batch", type=int, default=1,
                     help="blocks per forward on each rank; --accum stays the GLOBAL blocks per optimizer step")  # fmt: skip
+    ap.add_argument("--eval-batch", type=int, default=1,
+                    help="blocks per eval forward on each rank (the val sets are 4,096-token blocks, so no padding; the "
+                         "eval materialises the logits over the 100k vocabulary, which bounds it). The headroom smoke "
+                         "(PROCEDURE §28b, 2026-11-01) measured it")  # fmt: skip
     ap.add_argument("--epochs", type=float, default=2.0)
     ap.add_argument("--lr", type=float, default=4e-5)
     ap.add_argument("--warmup-frac", type=float, default=0.05)
@@ -983,7 +994,7 @@ def main() -> int:
         output_dir=args.out,
         max_steps=total,
         per_device_train_batch_size=args.micro_batch,
-        per_device_eval_batch_size=1,
+        per_device_eval_batch_size=args.eval_batch,
         gradient_accumulation_steps=grad_accum_steps(args.accum, WORLD, args.micro_batch),
         learning_rate=args.lr,
         lr_scheduler_type="constant_with_warmup" if constant else "linear",
