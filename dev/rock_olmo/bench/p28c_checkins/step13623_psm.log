@@ -1,0 +1,2 @@
+Loading weights:   0%|          | 0/179 [00:00<?, ?it/s]Loading weights: 100%|██████████| 179/179 [00:00<00:00, 15049.92it/s]
+step13623: exact 0.134 | prefix 0.134 | numeric exact 0.117 (n=546) | copy_prefix=0.239(n=134) copy_suffix=0.135(n=976) free=0.022(n=134) | 155s
