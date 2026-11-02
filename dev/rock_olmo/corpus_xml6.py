@@ -61,12 +61,15 @@ MARK = "\x00"
 #: "revealed" (the earlier bands labelled); bands_single / bands_mix: "all" or an int k of a sample's bands drawn for
 #: label rows, for one-phase and for multi-phase samples (the token budget: every band a row is 2.5 x the xml tokens)
 LABELS: dict = {"mode": "masked", "bands_single": "all", "bands_mix": "all"}
-#: §28b's profiles with the fact rows at 12 / 6 an ask and the label rows' settings
+#: §28b's profiles with the fact rows at 12 / 6 an ask, the mixtures at 36 / 21 a species (§28b 24 / 14; the operator,
+#: 2026-11-01 17:40: "taking the mixed-block slot to 36 makes sense while we are expanding") and the label budget (2, all):
+#: two label rows a one-phase sample, every band of a multi-phase sample ("Let's go with the (2, all) recommendation")
 PROFILES = {
-    "budget28c": {**x5.PROFILES["budget28b"], "fact_per_blank": 12, "label_mode": "masked", "label_bands_single": "all", "label_bands_mix": "all"},
-    "anneal28c": {**x5.PROFILES["anneal28b"], "fact_per_blank": 6, "label_mode": "masked", "label_bands_single": "all", "label_bands_mix": "all"},
-    "budget28c-revealed": {**x5.PROFILES["budget28b"], "fact_per_blank": 12, "label_mode": "revealed", "label_bands_single": "all", "label_bands_mix": "all"},
-    "anneal28c-revealed": {**x5.PROFILES["anneal28b"], "fact_per_blank": 6, "label_mode": "revealed", "label_bands_single": "all", "label_bands_mix": "all"},
+    "budget28c": {**x5.PROFILES["budget28b"], "mixtures": 36, "fact_per_blank": 12, "label_mode": "masked", "label_bands_single": 2, "label_bands_mix": "all"},
+    "anneal28c": {**x5.PROFILES["anneal28b"], "mixtures": 21, "fact_per_blank": 6, "label_mode": "masked", "label_bands_single": 2, "label_bands_mix": "all"},
+    "budget28c-revealed": {**x5.PROFILES["budget28b"], "mixtures": 36, "fact_per_blank": 12, "label_mode": "revealed", "label_bands_single": 2, "label_bands_mix": "all"},
+    "anneal28c-revealed": {**x5.PROFILES["anneal28b"], "mixtures": 21, "fact_per_blank": 6, "label_mode": "revealed", "label_bands_single": 2, "label_bands_mix": "all"},
+    "budget28c-allbands": {**x5.PROFILES["budget28b"], "fact_per_blank": 12, "label_mode": "masked", "label_bands_single": "all", "label_bands_mix": "all"},
 }
 
 

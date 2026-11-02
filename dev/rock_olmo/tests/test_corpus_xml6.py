@@ -145,5 +145,8 @@ def test_xml5_shapes_are_not_xml6_and_the_xml5_build_is_untouched():
     r5 = x5.rows_for_sample(x5.apply_floor(mix()), "x5:t:mix:0", random.Random(0), val=False, elements=True)
     assert all(sc.check(sc.rebuild(r), "xml6")[0] == "invalid" for r in r5 if r["kind"] in ("x5:fill", "x5:lookup"))
     assert all(sc.check(sc.rebuild(r), "xml5")[0] == "valid" for r in r5)
-    assert x5.PROFILES["budget28b"]["fact_per_blank"] == 8 and x6.PROFILES["budget28c"]["label_mode"] == "masked"
-    assert x6.PROFILES["budget28c-revealed"]["label_mode"] == "revealed"
+    assert x5.PROFILES["budget28b"]["fact_per_blank"] == 8 and x5.PROFILES["budget28b"]["mixtures"] == 24  # §28b untouched
+    b, a = x6.PROFILES["budget28c"], x6.PROFILES["anneal28c"]  # the operator's ruling of 2026-11-01: (2, all) and 36 / 21 mixtures
+    assert (b["label_mode"], b["label_bands_single"], b["label_bands_mix"], b["mixtures"], b["common_mixtures"]) == ("masked", 2, "all", 36, 32)
+    assert (a["label_bands_single"], a["label_bands_mix"], a["mixtures"], a["common_mixtures"]) == (2, "all", 21, 12)
+    assert x6.PROFILES["budget28c-revealed"]["label_mode"] == "revealed" and x6.PROFILES["budget28c-allbands"]["label_bands_single"] == "all"
