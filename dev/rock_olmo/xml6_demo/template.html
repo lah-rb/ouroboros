@@ -1,0 +1,494 @@
+<title>The xml6 Audit</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<!--@@FONTS@@-->
+<style>
+/* The xml6 audit: one tab per trained behaviour. Tokens and components follow steps_demo/template.html. */
+:root {
+  --paper: #f3f5f7; --card: #ffffff; --ink: #17202b; --muted: #5a6676; --line: #d8dee6; --code: #f6f7f9;
+  --accent: #2b4c9b; --accent-soft: #e5ebf7;
+  --blank: #7a4fb8; --blank-soft: #efe7fa;
+  --hit: #22794a; --hit-soft: #e2f3e9; --near: #9a6200; --near-soft: #fbf0db; --miss: #b0302f; --miss-soft: #f9e4e3;
+  --own0: #2b4c9b; --own1: #b8467d; --own2: #a8790e; --imp: #8a96a6;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0e131a; --card: #151c26; --ink: #e5eaf1; --muted: #93a0b1; --line: #263140; --code: #10161f;
+    --accent: #8fb0ff; --accent-soft: #1b2944; --blank: #c4a3f5; --blank-soft: #2a2140;
+    --hit: #5fcf90; --hit-soft: #16301f; --near: #e8aa45; --near-soft: #33270f; --miss: #f08080; --miss-soft: #3a1b1b;
+    --own0: #8fb0ff; --own1: #f08cbc; --own2: #e3b341; --imp: #6f7c8e;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0e131a; --card: #151c26; --ink: #e5eaf1; --muted: #93a0b1; --line: #263140; --code: #10161f;
+  --accent: #8fb0ff; --accent-soft: #1b2944; --blank: #c4a3f5; --blank-soft: #2a2140;
+  --hit: #5fcf90; --hit-soft: #16301f; --near: #e8aa45; --near-soft: #33270f; --miss: #f08080; --miss-soft: #3a1b1b;
+  --own0: #8fb0ff; --own1: #f08cbc; --own2: #e3b341; --imp: #6f7c8e;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 var(--sans); }
+.page { max-width: 1280px; margin: 0 auto; padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 22px; }
+h1, h2, h3 { margin: 0; font-weight: 600; text-wrap: balance; }
+h1 { font-size: 30px; letter-spacing: -0.01em; }
+h2 { font-size: 19px; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); }
+.eyebrow { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+button { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; }
+header .sub { color: var(--muted); max-width: 64ch; margin-top: 6px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; background: var(--card); padding: 3px; gap: 2px; }
+.seg button { border: 0; border-radius: 999px; padding: 6px 14px; background: transparent; }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+.seg-label { font-size: 13px; color: var(--muted); margin-right: 8px; }
+.controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+
+.how { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.how li { list-style: none; padding: 14px 16px; display: grid; gap: 4px; align-content: start; border-left: 1px solid var(--line); }
+.how li:first-child { border-left: 0; }
+.how ol { display: contents; }
+.how .n { font: 500 12px var(--mono); color: var(--muted); }
+.how .t { font-weight: 600; }
+.how .who { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+.how .who.model { color: var(--blank); }
+.how .who.code { color: var(--muted); }
+.how .d { font-size: 14px; color: var(--muted); }
+
+.readout { display: grid; gap: 8px; }
+.tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 2px; }
+.tile .l { font-size: 13px; color: var(--muted); line-height: 1.3; min-height: 2.6em; }
+.tile .v { font: 600 24px/1.2 var(--sans); color: var(--accent); font-variant-numeric: tabular-nums; }
+.tile .o { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.readout .note { font-size: 13px; color: var(--muted); }
+
+.work { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; align-items: start; }
+.rail { display: grid; gap: 10px; position: sticky; top: max(12px, env(safe-area-inset-top, 0px)); max-height: calc(100vh - 24px); overflow: auto; }
+.groups { display: flex; flex-wrap: wrap; gap: 6px; }
+.groups button { border-radius: 999px; font-size: 14px; padding: 5px 11px; }
+.groups button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 500; }
+.groups .c { color: var(--muted); font-variant-numeric: tabular-nums; margin-left: 3px; }
+.list { display: grid; gap: 6px; }
+.item { text-align: left; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 9px 11px; border-radius: 10px; }
+.item[aria-current="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.item .nm { font-weight: 500; overflow-wrap: anywhere; }
+.item .cd { grid-column: 1; font-size: 13px; color: var(--muted); }
+.item .chip { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
+
+.chip { display: inline-block; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+.chip.HIT { color: var(--hit); background: var(--hit-soft); }
+.chip.NEAR { color: var(--near); background: var(--near-soft); }
+.chip.MISS { color: var(--miss); background: var(--miss-soft); }
+.chip.NONE { color: var(--muted); background: var(--code); }
+
+.walk { display: grid; gap: 14px; min-width: 0; }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 12px; min-width: 0; }
+.walk-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.walk-head .cond { color: var(--muted); font-size: 15px; margin-top: 2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; align-items: center; }
+.legend .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+.legend .sw.imp { background: transparent; border: 1.5px dashed var(--imp); }
+.legend .el { font-family: var(--mono); font-size: 13px; color: var(--muted); margin-left: 4px; }
+.spec-wrap { overflow-x: auto; }
+svg.spec { width: 100%; min-width: 520px; height: auto; display: block; }
+svg.spec text { font-family: var(--mono); }
+.spec-note { font-size: 13px; color: var(--muted); }
+
+.stepper { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
+.stepper .hint { color: var(--muted); }
+kbd { font: 12px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--code); }
+
+.steps { display: grid; gap: 10px; }
+.step { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; }
+.step .rail-n { display: flex; flex-direction: column; align-items: center; }
+.step .dotn { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font: 500 13px var(--mono); border: 1.5px solid var(--line); background: var(--card); color: var(--muted); }
+.step.model .dotn { border-color: var(--blank); color: var(--blank); background: var(--blank-soft); }
+.step .stem { flex: 1; width: 2px; background: var(--line); margin-top: 4px; min-height: 12px; }
+.step:last-child .stem { display: none; }
+.step .body { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 10px; min-width: 0; }
+.step.code .body { background: transparent; border-style: dashed; }
+.step .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
+.step .ttl { font-weight: 600; }
+.step .ttl .who { font-weight: 400; font-size: 13px; color: var(--muted); margin-left: 8px; }
+.step .q { color: var(--muted); font-size: 15px; }
+.ans { font: 15px/1.5 var(--mono); }
+.ans .out { color: var(--blank); background: var(--blank-soft); border-radius: 4px; padding: 0 5px; }
+.ans .gold { color: var(--muted); }
+.bands { display: flex; flex-wrap: wrap; gap: 4px; font: 13px/1.3 var(--mono); font-variant-numeric: tabular-nums; }
+.b { padding: 2px 6px; border-radius: 5px; border: 1px solid transparent; background: var(--code); color: var(--muted); }
+.b.ok { background: var(--hit-soft); color: var(--hit); }
+.b.off { background: var(--miss-soft); color: var(--miss); }
+.b.lost { background: transparent; border: 1px dashed var(--hit); color: var(--hit); }
+.b.imp { background: transparent; border: 1px dashed var(--imp); color: var(--muted); }
+.b.res { background: var(--near-soft); color: var(--near); }
+.keyline { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); }
+.keyline .b { font-size: 12px; }
+details.prompt summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+details.prompt pre { margin: 8px 0 0; background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+  font: 12.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
+pre .fill { color: var(--blank); background: var(--blank-soft); border-radius: 3px; padding: 0 3px; }
+pre .sent { color: var(--muted); font-size: 11px; border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; }
+.verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.step[hidden] { display: none; }
+
+footer { font-size: 13px; color: var(--muted); display: grid; gap: 4px; max-width: 90ch; }
+
+@media (max-width: 1020px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .how { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .how li { border-left: 0; border-top: 1px solid var(--line); } }
+@media (max-width: 820px) {
+  .work { grid-template-columns: minmax(0, 1fr); }
+  .rail { position: static; max-height: none; }
+  .list { grid-auto-flow: column; grid-auto-columns: minmax(220px, 70%); overflow-x: auto; padding-bottom: 4px; }
+}
+@media (max-width: 520px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .how { grid-template-columns: minmax(0, 1fr); } h1 { font-size: 26px; } }
+@media (prefers-reduced-motion: no-preference) { .step.reveal .body { animation: rise 0.25s ease-out; } }
+@keyframes rise { from { transform: translateY(6px); opacity: 0.4; } to { transform: none; opacity: 1; } }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.tabs button { border-radius: 999px; font-size: 14px; padding: 6px 13px; }
+.tabs button[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 500; }
+.tabs .c { color: var(--muted); font-variant-numeric: tabular-nums; margin-left: 4px; font-size: 13px; }
+.section { display: grid; gap: 14px; }
+.lead { color: var(--muted); max-width: 78ch; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.panel { align-content: start; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.card .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.card .ttl { font-weight: 600; overflow-wrap: anywhere; }
+.card .sub { font-size: 13px; color: var(--muted); }
+.tbl-wrap { overflow-x: auto; }
+table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; width: 100%; }
+th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 500; color: var(--muted); font-size: 13px; }
+td.num, th.num { text-align: right; }
+.flags { display: grid; gap: 8px; }
+.flag { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 12px; align-items: baseline; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+.flag .what { font-weight: 600; }
+.flag .why { grid-column: 2; color: var(--muted); font-size: 14px; }
+.flag .go { grid-row: 1 / span 2; grid-column: 3; align-self: center; }
+.flag .chip { grid-row: 1 / span 2; align-self: center; }
+.chip.POLISH { color: var(--near); background: var(--near-soft); }
+.chip.HOLDS { color: var(--hit); background: var(--hit-soft); }
+.chip.WALL { color: var(--miss); background: var(--miss-soft); }
+.b.l0 { background: transparent; border: 1px dashed var(--imp); color: var(--muted); }
+.b.l1 { background: color-mix(in srgb, var(--own0) 16%, transparent); color: var(--own0); }
+.b.l2 { background: color-mix(in srgb, var(--own1) 16%, transparent); color: var(--own1); }
+.b.l3 { background: color-mix(in srgb, var(--own2) 18%, transparent); color: var(--own2); }
+.b .w { font-weight: 700; margin-left: 4px; }
+.b.wrong { outline: 1.5px solid var(--miss); outline-offset: 0; }
+.doc pre { margin: 0; background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font: 12.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bar { height: 8px; border-radius: 4px; background: var(--code); overflow: hidden; display: flex; }
+.bar span { display: block; height: 100%; }
+@media (max-width: 820px) { .grid2 { grid-template-columns: minmax(0, 1fr); } .cards { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { .flag { grid-template-columns: auto minmax(0, 1fr); } .flag .chip { grid-row: auto; } .flag .why { grid-column: 1 / -1; }
+  .flag .go { grid-row: auto; grid-column: 1 / -1; justify-self: start; } }
+</style>
+
+<div class="page">
+  <header>
+    <div>
+      <p class="eyebrow">rock_olmo · p28c · the xml6 sample</p>
+      <h1>The xml6 Audit</h1>
+      <p class="sub">Every row kind p28c was trained on, asked exactly as it was trained, on samples from its own readout. Each card shows the prompt, what the model wrote and the gold, so the failure patterns are as visible as the rates.</p>
+    </div>
+    <div class="controls"><span class="seg-label" id="model-label"></span></div>
+  </header>
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Behaviour"></nav>
+  <main id="main" class="section"></main>
+  <footer id="foot"></footer>
+</div>
+
+<script id="demo-data" type="application/json">@@DATA@@</script>
+<script>
+(() => {
+  const lines = document.getElementById("demo-data").textContent.trim().split("\n").filter(Boolean).map(l => JSON.parse(l));
+  const META = lines.find(l => l.type === "meta"), RO = META.readout, PAT = RO.patterns, STEP = RO.steps;
+  const SAMPLES = lines.filter(l => l.type === "sample"), FACTS = lines.filter(l => l.type === "fact"), LOOKS = lines.filter(l => l.type === "lookup");
+  const PRE = "<|fim_prefix|>", SUF = "<|fim_suffix|>", MID = "<|fim_middle|>";
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const pct = x => x == null ? "–" : (Math.round(x * 1000) / 10).toFixed(1) + "%";
+  const pm = o => o && o.mean != null ? `${pct(o.mean)}${o.sd ? ` <span class="muted">± ${(o.sd * 100).toFixed(1)}</span>` : ""}` : "–";
+  const norm = s => String(s || "").trim().toLowerCase();
+  const st = { tab: "findings", id: null, reveal: null };
+  try { Object.assign(st, JSON.parse(localStorage.getItem("xml6-audit") || "{}"), { reveal: null }); } catch (e) {}
+  const save = () => { try { localStorage.setItem("xml6-audit", JSON.stringify({ tab: st.tab, id: st.id })); } catch (e) {} };
+
+  // ── shared pieces ─────────────────────────────────────────────────
+  function promptView(prompt, output, label) {
+    let pre, suf;
+    const body = String(prompt).split(MID)[0];
+    if (body.startsWith(PRE)) [pre, suf] = body.slice(PRE.length).split(SUF);
+    else if (body.startsWith(SUF)) { const r = body.slice(SUF.length).split(PRE); suf = r[0]; pre = r[1]; }
+    else { pre = body; suf = ""; }
+    return `<details class="prompt"><summary>${label || "The prompt, with the model's answer in its blank"}</summary><pre>${esc(pre)}<span class="fill">${esc(output)}</span>${esc(suf)}</pre></details>`;
+  }
+  const chip = (cls, text) => `<span class="chip ${cls}">${esc(text)}</span>`;
+  const hit = ok => chip(ok ? "HIT" : "MISS", ok ? "right" : "wrong");
+  function condText(s) {
+    const m = s.minor ? parseFloat(s.minor) : null;
+    const ratio = m == null ? "" : `${Math.round((1 - m) * 100)} / ${Math.round(m * 100)}`;
+    if (s.cond === "single" && s.sub.startsWith("exact")) return "One mineral: its 6 strongest bands, with intensities";
+    if (s.cond === "single") return "One mineral, a varied reading";
+    if (s.cond === "impsingle") return "One mineral with impurity bands";
+    if (s.cond === "sortmix") return `Two minerals at ${ratio} plus one impurity`;
+    if (s.cond === "mixture") return `Two minerals at ${ratio}${s.sub.includes("libs") ? ", Raman and LIBS" : ""}`;
+    if (s.cond === "modality") return s.sub === "libs" ? "LIBS lines only, no Raman" : "A real spectrum with its LIBS lines";
+    if (s.cond === "real") return "A real re-measurement (RRUFF), 8 bands";
+    if (s.cond === "realmix") return "A real multi-mineral sample from a paper";
+    return `${s.cond} · ${s.sub}`;
+  }
+  const NAMES = new Set(); // every gold name on the page, to tell "another species" from noise is not possible client-side; the server classes are in PAT
+  function slotClass(ans, gold, k, all) {
+    if (norm(ans) === norm(gold)) return ["HIT", "right"];
+    if (!ans) return ["MISS", "nothing written"];
+    if (all.some(g => g !== gold && norm(g) === norm(ans))) return ["MISS", k === 0 ? "the other phase" : "repeated the major"];
+    return ["MISS", "another name"];
+  }
+  function labelChips(s, written) {
+    return `<div class="bands">${s.bands.map(([b, r, o, g]) => {
+      const w = written ? written[b] : null;
+      const wrong = written && w !== g;
+      return `<span class="b l${g ?? 0}${wrong ? " wrong" : ""}" title="gold ${g}${written ? ", written " + (w ?? "none") : ""}">${b}${written ? `<span class="w">${w ?? "·"}</span>` : ""}</span>`;
+    }).join("")}</div>`;
+  }
+  function labelKey(s) {
+    const items = s.phases.map((p, i) => `<span><span class="b l${i + 1}">${i + 1}</span> ${esc(p.name)}</span>`);
+    if (s.bands.some(b => b[3] === 0)) items.push(`<span><span class="b l0">0</span> no phase (impurity)</span>`);
+    items.push(`<span class="muted">the colour is the gold id, the bold digit what the model wrote; a red outline marks a wrong label</span>`);
+    return `<div class="keyline">${items.join("")}</div>`;
+  }
+  function spectrum(s) {
+    const bands = [...s.bands].sort((a, b) => a[0] - b[0]);
+    if (!bands.length) return "";
+    const W = 1000, H = 220, x0 = 46, x1 = 980, yTop = 24, yBase = 178;
+    let lo = Math.floor((bands[0][0] - 40) / 100) * 100, hi = Math.ceil((bands[bands.length - 1][0] + 40) / 100) * 100;
+    if (hi - lo < 400) { const mid = (hi + lo) / 2; lo = Math.floor((mid - 200) / 100) * 100; hi = lo + 400; }
+    lo = Math.max(0, lo);
+    const X = v => x0 + (v - lo) / (hi - lo) * (x1 - x0), step = hi - lo > 1200 ? 200 : 100;
+    let g = `<line x1="${x0}" y1="${yBase}" x2="${x1}" y2="${yBase}" stroke="var(--line)" stroke-width="1.5"/>`;
+    for (let t = Math.ceil(lo / step) * step; t <= hi; t += step) g += `<line x1="${X(t)}" y1="${yBase}" x2="${X(t)}" y2="${yBase + 6}" stroke="var(--line)"/><text x="${X(t)}" y="${yBase + 22}" text-anchor="middle" font-size="14" fill="var(--muted)">${t}</text>`;
+    g += `<text x="${x1}" y="${H - 2}" text-anchor="end" font-size="13" fill="var(--muted)">Raman shift, cm⁻¹</text>`;
+    const bw = bands.length > 14 ? 5 : 7;
+    for (const [pos, rel, owners] of bands) {
+      const h = (s.show_rel ? Math.max(0.06, rel) : 0.62) * (yBase - yTop), x = X(pos), y = yBase - h;
+      if (!owners.length) g += `<rect x="${x - bw / 2}" y="${y}" width="${bw}" height="${h}" rx="1.5" fill="none" stroke="var(--imp)" stroke-width="1.5" stroke-dasharray="3 2"/>`;
+      else if (owners.length === 1) g += `<rect x="${x - bw / 2}" y="${y}" width="${bw}" height="${h}" rx="1.5" fill="var(--own${owners[0] % 3})"/>`;
+      else g += `<rect x="${x - bw / 2}" y="${y}" width="${bw / 2}" height="${h}" fill="var(--own${owners[0] % 3})"/><rect x="${x}" y="${y}" width="${bw / 2}" height="${h}" fill="var(--own${owners[1] % 3})"/>`;
+    }
+    return `<div class="spec-wrap"><svg class="spec" viewBox="0 0 ${W} ${H}" role="img" aria-label="The observed Raman bands, coloured by the phase each belongs to">${g}</svg></div>`;
+  }
+  const tbl = (head, rows) => `<div class="tbl-wrap"><table><thead><tr>${head.map(h => `<th${h.startsWith("#") ? ' class="num"' : ""}>${esc(h.replace(/^#/, ""))}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td${head[i].startsWith("#") ? ' class="num"' : ""}>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  const panel = (title, body, lead) => `<div class="panel"><h2>${title}</h2>${lead ? `<p class="lead">${lead}</p>` : ""}${body}</div>`;
+  const counts = (obj, total) => Object.entries(obj).map(([k, v]) => [esc(k), String(v), pct(v / total)]);
+  const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
+
+  // ── the findings: flags computed from the readout ─────────────────
+  function flags() {
+    const L = PAT.labels, conf = {}; for (const [g, w, v] of L.confusion) conf[`${g}>${w}`] = v;
+    const tot = g => L.confusion.filter(c => c[0] === g).reduce((a, c) => a + c[2], 0);
+    const z0 = (conf["0>0"] || 0) / tot(0), m21 = (conf["2>1"] || 0) / tot(2);
+    const s2 = PAT.slots.slot2, s2l = PAT.slots.slot2_libs, rep = (s2["repeated the major"] || 0) / sum(s2), repl = (s2l["repeated the major"] || 0) / sum(s2l);
+    const SI = PAT.slot_identity, sameR = SI["raman|right"].share, sameW = SI["raman|wrong"].share, sameL = SI["libs|right"].share;
+    const ru = PAT.read.mixture, drop = ru.wrong ? (ru.kinds["missing only"] || 0) / ru.wrong : 0;
+    const F = [
+      ["WALL", "Naming from a mixed block", `Slot 1 names the major ${pct(STEP.slot1_mix.p28c.mean)} of the time on two-phase blocks, while p28b names the same major from its clean gold group ${pct(STEP.slot1_mix.p28b.mean)}. Slot 2, the minor given the major, ${pct(STEP.slot2_mix.p28c.mean)}.`, "slots"],
+      ["WALL", "The labels sit near the majority floor", `Every band's label on gold slots: ${pct(STEP.labels_two.p28c.mean)} exact against ${pct(STEP.labels_two.all1.mean)} for "everything is 1". The whole partition right on ${pct(L.partition_right)} of two-phase samples.`, "labels"],
+      [z0 < 0.2 ? "POLISH" : "HOLDS", "The impurity label is not written", `Bands no phase owns are labelled 0 only ${pct(z0)} of the time; the model gives them to a phase. Ten percent of the training label rows ask for a 0.`, "labels"],
+      [m21 > 0.4 ? "POLISH" : "HOLDS", "The minor's bands go to the major", `${pct(m21)} of the bands gold labels 2 are written as 1. The model does write 2s (on ${pct(L.any_2)} of samples), but not on the right bands.`, "labels"],
+      [sameR > 0.3 ? "POLISH" : "HOLDS", "Slot 2 answers the block, not the question", `On Raman-only blocks slot 2 writes the same name as slot 1's own answer ${pct(sameR)} of the time when slot 1 was right and ${pct(sameW)} when it was wrong, although its prompt hands it the gold major. The slot barely reads the phases declared before it; with the element line and a right slot 1, ${pct(sameL)}. Slot 2 repeats the given major outright on ${pct(rep)} of answers (${pct(repl)} with LIBS).`, "slots"],
+      [STEP.clean_key.p28c.mean < STEP.clean_key.p28b.mean - 0.05 ? "POLISH" : "HOLDS", "Identification from a short clean key fell", `The T group's six strongest bands named ${pct(STEP.clean_key.p28c.mean)} against p28b's ${pct(STEP.clean_key.p28b.mean)}; recall, the reverse direction, ${pct(STEP.recall.p28c.mean)} against ${pct(STEP.recall.p28b.mean)}.`, "slots"],
+      [drop > 0.8 ? "POLISH" : "HOLDS", "The read under-reads LIBS unions", `Singles read ${pct(STEP.read_single.p28c.mean)}, two-phase unions ${pct(STEP.read_union.p28c.mean)}; ${pct(drop)} of the wrong union reads drop elements and add none (most often ${ru.missed.slice(0, 4).map(x => x[0]).join(", ")}).`, "read"],
+      [STEP.fact_elements.untouched < 0.5 ? "POLISH" : "HOLDS", "Species → elements is memorised, not derived", `Trained species ${pct(STEP.fact_elements.trained)}, species in no record corpus ${pct(STEP.fact_elements.untouched)}; the formula from the name generalises far better (${pct(STEP.fact_formula.untouched)} on untouched species).`, "facts"],
+      [STEP.count_mix.p28c.mean > 0.9 ? "HOLDS" : "POLISH", "The count on floored mixtures", `${pct(STEP.count_mix.p28c.mean)} on two-phase samples under the floor (p28b ${pct(STEP.count_mix.p28b.mean)}). Its prompt did not change, so the band-total shortcut on short blocks is untouched.`, "count"],
+      [STEP.recall.p28c.mean > 0.85 ? "HOLDS" : "POLISH", "Recall: name → bands", `${pct(STEP.recall.p28c.mean)} by the readout's bar; the written lists run ${PAT.recall.written_len.toFixed(1)} bands against the reference's ${PAT.recall.canon_len.toFixed(1)}, ${pct(PAT.recall.precision)} of them within 2 cm⁻¹ of a reference band.`, "recall"],
+    ];
+    return F;
+  }
+  function findings() {
+    const E = META.exposure, kinds = ["x6:read", "x6:fact", "x6:count", "x6:slot", "x6:label", "x6:recall"];
+    const blank = { "x6:read": "the element set the LIBS lines carry", "x6:fact": "the species' element set, or its formula", "x6:count": "the number of phases (num)", "x6:slot": "phase i's species, given the phases before it", "x6:label": "one band's phase id (0: none)", "x6:recall": "the declared phase's bands" };
+    const tabOf = { "x6:read": "read", "x6:fact": "facts", "x6:count": "count", "x6:slot": "slots", "x6:label": "labels", "x6:recall": "recall" };
+    const doc = (SAMPLES.find(s => s.cond === "mixture" && s.sub === "raman+libs") || SAMPLES[0]).doc;
+    const tiles = [
+      ["LIBS read, two-phase unions", STEP.read_union.p28c, STEP.read_union.p28b, "p28b"],
+      ["Species → elements, trained species", { mean: STEP.fact_elements.trained }, null],
+      ["Count right, two-phase", STEP.count_mix.p28c, STEP.count_mix.p28b, "p28b"],
+      ["Slot 1 on a mixed block", STEP.slot1_mix.p28c, STEP.slot1_mix.p28b, "p28b, from its gold group"],
+      ["Labels on gold slots, two-phase", STEP.labels_two.p28c, STEP.labels_two.all1, "all labelled 1"],
+      ["Recall, name → bands", STEP.recall.p28c, STEP.recall.p28b, "p28b"],
+    ];
+    return `
+      <section class="readout"><div class="tiles">${tiles.map(([l, a, b, bl]) => `<div class="tile"><span class="l">${l}</span><span class="v">${pct(a.mean)}</span>${b ? `<span class="o">${esc(bl)} ${pct(b.mean)}</span>` : ""}</div>`).join("")}</div>
+      <p class="note">Mean over the readout's three floored seeds at scale 2 (${esc(META.readout_files)}). The cards in each tab are a fixed random draw from seed 1, rerun live for this page.</p></section>
+      ${panel("Where to polish", `<div class="flags">${flags().map(([c, w, y, t]) => `<div class="flag">${chip(c, c === "WALL" ? "wall" : c === "POLISH" ? "polish" : "holds")}<span class="what">${esc(w)}</span><span class="why">${y}</span><button type="button" class="go" data-tab="${t}">Open</button></div>`).join("")}</div>`,
+        "Each flag is computed from the full probe sets when the page is built. A wall is a headline hypothesis that failed; polish is a narrower defect with a clear target; holds means the behaviour works.")}
+      <div class="grid2">
+        ${panel("What each row trains", tbl(["row", "the blank", "#rows an epoch", "#share of tokens"], kinds.map(k => [`<button type="button" class="go" data-tab="${tabOf[k]}">${k.replace("x6:", "")}</button>`, esc(blank[k]), (E.rows[k] || 0).toLocaleString(), pct((E.tokens[k] || 0) / E.total_tokens)])),
+          "The budget corpus (v7/stage2abb, one epoch at the held rate), by row kind.")}
+        ${panel("One sample, written out whole", `<div class="doc"><pre>${esc(doc)}</pre></div>`, "Every row is a cut of this document with one blank: the count's num, a phase's species, one band's phase id, a phase's bands. The read row comes first when the sample has LIBS.")}
+      </div>`;
+  }
+
+  // ── per-behaviour tabs ────────────────────────────────────────────
+  function tabRead() {
+    const P = PAT.read.mixture, cards = SAMPLES.filter(s => s.steps.read);
+    return panel("The LIBS read: lines → the element set", tbl(["set", "#n", "#p28c", "#p28b"], [["one phase", String(STEP.read_single.p28c.n), pm(STEP.read_single.p28c), pm(STEP.read_single.p28b)], ["two-phase union", String(STEP.read_union.p28c.n), pm(STEP.read_union.p28c), pm(STEP.read_union.p28b)]]))
+      + panel("How a union read goes wrong", tbl(["kind", "#reads", "#share"], counts(P.kinds, P.wrong)) + `<p class="muted">Elements most often dropped: ${P.missed.map(([e, n]) => `${esc(e)} ${n}`).join(", ")}. Added: ${P.extra.map(([e, n]) => `${esc(e)} ${n}`).join(", ") || "none"}.</p>`, `${P.wrong} of ${P.n} union reads are wrong. The pattern says the model reads the stronger phase's lines and loses the weaker one's.`)
+      + `<div class="cards">${cards.map(s => { const r = s.steps.read, ok = r.parsed === s.elements; const g = s.elements.split(" "), w = r.parsed.split(" ").filter(Boolean);
+          return `<div class="card"><div class="top"><span class="ttl">${esc(s.gold.join(" + "))}</span>${hit(ok)}</div><span class="sub">${esc(condText(s))} · ${s.libs.n} lines, ${s.libs.lo}–${s.libs.hi} nm</span>
+          <p class="ans">→ <span class="out">${esc(r.parsed || "(nothing)")}</span> <span class="gold">· gold ${esc(s.elements)}</span></p>
+          ${ok ? "" : `<p class="muted">${g.filter(e => !w.includes(e)).length ? "missed " + esc(g.filter(e => !w.includes(e)).join(" ")) : ""} ${w.filter(e => !g.includes(e)).length ? "extra " + esc(w.filter(e => !g.includes(e)).join(" ")) : ""}</p>`}
+          ${promptView(r.prompt, r.output)}</div>`; }).join("")}</div>`;
+  }
+  function tabFacts() {
+    const F = PAT.facts, rows = ["trained", "val", "untouched"].map(g => [g, String(F.name_elements[g].n), pct(F.name_elements[g].exact), pct(F.name_formula[g].exact)]);
+    return panel("The fact rows: species → elements, species → formula", tbl(["species", "#n", "#→ elements", "#→ formula"], rows),
+        "Trained: in the stage-2 records. Val: in the records, their rows held out. Untouched: in no record corpus. p28b scored 0.04 on species → elements in this shape (its three-field row put the formula beside the blank).")
+      + panel("Untouched species, the wrong element sets", tbl(["kind", "#sets", "#share"], counts(F.name_elements.untouched_kinds, sum(F.name_elements.untouched_kinds))) + `<p class="muted">Missed: ${F.name_elements.untouched_missed.map(([e, n]) => `${esc(e)} ${n}`).join(", ")}. Added: ${F.name_elements.untouched_extra.map(([e, n]) => `${esc(e)} ${n}`).join(", ")}.</p>`, "The elements leg was learned per species: for a name it never trained, the set is a guess, while the formula from the same name is mostly right. The model does not derive one fact from the other.")
+      + `<div class="cards">${FACTS.map(f => `<div class="card"><div class="top"><span class="ttl">${esc(f.species)}</span>${chip("NONE", f.group)}</div>
+          <p class="ans">elements → <span class="out">${esc(f.asks.elements.pred || "(nothing)")}</span> ${hit(f.asks.elements.exact)}<br><span class="gold">gold ${esc(f.elements)}</span></p>
+          <p class="ans">formula → <span class="out">${esc(f.asks.formula.pred || "(nothing)")}</span> ${hit(f.asks.formula.exact)}<br><span class="gold">gold ${esc(f.formula)}</span></p>
+          ${promptView(f.asks.elements.prompt, f.asks.elements.output, "The elements prompt")}${promptView(f.asks.formula.prompt, f.asks.formula.output, "The formula prompt")}</div>`).join("")}</div>`;
+  }
+  function tabCount() {
+    const C = PAT.count, rows = [];
+    for (const [cond, cs] of Object.entries(C)) for (const [g, w, v] of cs) rows.push([esc(cond), String(g), String(w), v.toLocaleString(), g === w ? chip("HIT", "right") : chip("MISS", "wrong")]);
+    const cards = SAMPLES.filter(s => s.steps.count);
+    return panel("The count", tbl(["set", "#gold", "#written", "#samples", ""], rows), `Two-phase samples under the floor counted right ${pct(STEP.count_mix.p28c.mean)} (p28b ${pct(STEP.count_mix.p28b.mean)}). The floored mixtures show 13 bands or more; on the demo's short blocks the count still follows the band total (PROCEDURE §28).`)
+      + `<div class="cards">${cards.map(s => { const c = s.steps.count, ok = c.parsed === s.gold.length;
+          return `<div class="card"><div class="top"><span class="ttl">${esc(s.gold.join(" + "))}</span>${hit(ok)}</div><span class="sub">${esc(condText(s))} · ${s.bands.length} bands${s.elements ? " · the element line" : ""}</span>
+          <p class="ans">→ <span class="out">${c.parsed}</span> <span class="gold">· gold ${s.gold.length}</span></p>${promptView(c.prompt, c.output)}</div>`; }).join("")}</div>`;
+  }
+  function tabSlots() {
+    const S = PAT.slots, sets = [["slot 1, Raman", S.slot1], ["slot 1, Raman + LIBS", S.slot1_libs], ["slot 2 given slot 1, Raman", S.slot2], ["slot 2 given slot 1, Raman + LIBS", S.slot2_libs]];
+    const classes = ["right", "the other phase", "repeated the major", "another trained species", "not a trained name"];
+    const rows = sets.map(([l, o]) => [esc(l), String(sum(o)), ...classes.map(c => o[c] ? pct(o[c] / sum(o)) : "–")]);
+    const mixes = SAMPLES.filter(s => s.gold.length >= 2 && s.steps.slots.length >= 2);
+    const singles = SAMPLES.filter(s => s.gold.length === 1);
+    return panel("The slots: naming what is present", tbl(["condition", "#n", "#p28c", "#reference"], [
+          ["slot 1 on a two-phase block", String(STEP.slot1_mix.p28c.n), pm(STEP.slot1_mix.p28c), `p28b on the major's gold group ${pct(STEP.slot1_mix.p28b.mean)}`],
+          ["slot 2 given slot 1", String(STEP.slot2_mix.p28c.n), pm(STEP.slot2_mix.p28c), `p28b on the minor's gold group ${pct(STEP.slot2_mix.p28b.mean)}`],
+          ["the clean key (six strongest bands, num=1)", String(STEP.clean_key.p28c.n), pm(STEP.clean_key.p28c), `p28b ${pct(STEP.clean_key.p28b.mean)}`]]),
+        "A slot is the lookup run on the whole block. The reference column hands p28b the gold group, so it bounds what the mixed block costs.")
+      + panel("What a wrong slot answer is", tbl(["slot", "#n", ...classes.map(c => "#" + c)], rows), "Two-phase mixtures and sortmix samples under the floor, three seeds. \"Another trained species\" is a real name that is not in the sample; \"repeated the major\" is slot 2 writing the name slot 1 was given.")
+      + panel("Does slot 2 read the phase before it?", tbl(["block", "slot 1 was", "#samples", "#slot 2 wrote slot 1's answer"], Object.entries(PAT.slot_identity).map(([k, v]) => { const [b, w] = k.split("|"); return [b === "libs" ? "Raman + LIBS" : "Raman", w, String(v.n), pct(v.share)]; })),
+          "Slot 2 is asked with the GOLD major already declared. If it read that declaration, it would rarely repeat slot 1's answer, and almost never a wrong one. On Raman-only blocks the repeat rate is the same either way: the answer comes from the block.")
+      + `<h2>Two-phase samples</h2><div class="cards">${mixes.map(s => `<div class="card"><div class="top"><span class="ttl">${esc(s.gold.join(" + "))}</span><span class="sub">${esc(condText(s))}</span></div>
+          ${s.steps.slots.map(sl => { const [c, t] = slotClass(sl.parsed, sl.gold, sl.k, s.gold); return `<p class="ans">slot ${sl.k + 1} → <span class="out">${esc(sl.parsed || "(nothing)")}</span> ${chip(c, t)}<br><span class="gold">gold ${esc(sl.gold)}</span></p>${promptView(sl.prompt, sl.output, `Slot ${sl.k + 1}'s prompt`)}`; }).join("")}</div>`).join("")}</div>
+      <h2>One phase: the slot and the clean key</h2><div class="cards">${singles.map(s => { const sl = s.steps.slots[0], ok = norm(sl.parsed) === norm(sl.gold); return `<div class="card"><div class="top"><span class="ttl">${esc(sl.gold)}</span>${hit(ok)}</div><span class="sub">${esc(condText(s))}</span>
+          <p class="ans">→ <span class="out">${esc(sl.parsed || "(nothing)")}</span></p>${promptView(sl.prompt, sl.output)}</div>`; }).join("")}
+        ${LOOKS.map(l => `<div class="card"><div class="top"><span class="ttl">${esc(l.species)}</span>${hit(l.clean.ok)}</div><span class="sub">the clean key: the six strongest reference bands</span>
+          <p class="ans">→ <span class="out">${esc(l.clean.answer || "(nothing)")}</span></p>${promptView(l.clean.prompt, l.clean.output)}</div>`).join("")}</div>`;
+  }
+  function tabLabels() {
+    const L = PAT.labels, conf = {}; for (const [g, w, v] of L.confusion) conf[`${g}>${w}`] = v;
+    const ws = ["0", "1", "2", "none"], gs = [0, 1, 2];
+    const rows = gs.map(g => { const t = ws.reduce((a, w) => a + (conf[`${g}>${w}`] || 0), 0); return [`gold ${g}`, t.toLocaleString(), ...ws.map(w => conf[`${g}>${w}`] ? `${pct(conf[`${g}>${w}`] / t)}` : "–")]; });
+    const rank = s => s.gold.length >= 2 ? 0 : s.bands.some(b => b[3] === 0) ? 1 : 2;
+    const cards = SAMPLES.filter(s => s.steps.labels).sort((a, b) => rank(a) - rank(b));
+    return panel("The labels: one band's phase id, given the declared phases", tbl(["", "#bands", "#written 0", "#written 1", "#written 2", "#unparsed"], rows),
+        `Two-phase samples under the floor, three seeds, the gold slots given. Exact ${pct(STEP.labels_two.p28c.mean)} against ${pct(STEP.labels_two.all1.mean)} for labelling every band 1; ${pct(L.every_band_1)} of samples got all 1s, ${pct(L.partition_right)} the whole partition right.`)
+      + `<p class="lead">In the cards a band's colour is its gold id (<span class="b l1">1</span> the first declared phase, <span class="b l2">2</span> the second, <span class="b l0">0</span> no phase), the bold digit is what the model wrote, and a red outline marks a wrong label. Two-phase samples come first, then single phases with impurities, then clean singles.</p>`
+      + `<div class="cards">${cards.map(s => { const L2 = s.steps.labels, wr = {}; for (const b of L2.bands) wr[b.band] = b.parsed;
+          const n = s.bands.length, right = s.bands.filter(b => wr[b[0]] === b[3]).length, base = s.bands.filter(b => b[3] === 1).length;
+          return `<div class="card"><div class="top"><span class="ttl">${esc(s.gold.join(" + "))}</span>${chip(right === n ? "HIT" : right > base ? "NEAR" : "MISS", `${right} / ${n}`)}</div>
+          <span class="sub">${esc(condText(s))} · labelling all 1 would score ${base} / ${n}</span>${labelChips(s, wr)}<div class="keyline">${s.phases.map((p, i) => `<span><span class="b l${i + 1}">${i + 1}</span> ${esc(p.name)}</span>`).join("")}</div>
+          ${promptView(L2.prompt, L2.bands[0].output, `One band's prompt (${L2.band} cm⁻¹); the others differ only in which band carries the blank`)}</div>`; }).join("")}</div>`;
+  }
+  function tabRecall() {
+    const R = PAT.recall;
+    return panel("Recall: a declared phase → its bands", tbl(["", "#p28c", "#p28b"], [["by the readout's bar", pm(STEP.recall.p28c), pm(STEP.recall.p28b)], ["bands written / in the reference", `${R.written_len.toFixed(1)} / ${R.canon_len.toFixed(1)}`, ""], ["written bands within 2 cm⁻¹ of a reference band", pct(R.precision), ""], ["the 4 strongest reference bands written", pct(R.top4_recall), ""]]),
+        "The bar: every one of the four strongest reference bands written, and at least 75 % of what is written near a reference band. This is the direction that works, and the one fill-by-recall leans on.")
+      + `<div class="cards">${LOOKS.map(l => { const near = (b, c) => c.some(x => Math.abs(b - x) <= 2), top = l.canon.slice(0, 4);
+          return `<div class="card"><div class="top"><span class="ttl">${esc(l.species)}</span>${hit(l.recall.ok)}</div>
+          <span class="sub">written ${l.recall.written.length} bands · the reference's strongest four: ${top.join(", ")}</span>
+          <div class="bands">${l.recall.written.map(b => `<span class="b ${near(b, l.canon) ? "ok" : "off"}">${b}</span>`).join("")}${top.filter(t => !near(t, l.recall.written)).map(t => `<span class="b lost">${t}</span>`).join("")}</div>
+          <div class="keyline"><span><span class="b ok">near a reference band</span></span><span><span class="b off">not in the reference</span></span><span><span class="b lost">a top-4 band not written</span></span></div>
+          ${promptView(l.recall.prompt, l.recall.output)}</div>`; }).join("")}</div>`;
+  }
+
+  // ── the chain ─────────────────────────────────────────────────────
+  function chainSteps(s) {
+    const tr = s.chain.trace, out = [];
+    let n = 0;
+    const add = (who, html) => out.push({ who, html, n: ++n });
+    for (const t of tr.filter(t => t.step === "read")) { const ok = t.parsed === s.elements;
+      add("model", `<div class="top"><span class="ttl">Read the LIBS lines<span class="who">model</span></span>${hit(ok)}</div><p class="ans">→ <span class="out">${esc(t.parsed || "(nothing)")}</span> <span class="gold">· gold ${esc(s.elements)}</span></p>${promptView(t.prompt, t.output)}`); }
+    for (const t of tr.filter(t => t.step === "count")) { const ok = t.parsed === s.gold.length;
+      add("model", `<div class="top"><span class="ttl">Count the phases<span class="who">model</span></span>${hit(ok)}</div><p class="q">${s.bands.length} bands. How many phases?</p><p class="ans">→ <span class="out">${t.parsed}</span> <span class="gold">· gold ${s.gold.length}</span></p>${promptView(t.prompt, t.output)}`); }
+    const named = [];
+    for (const t of tr.filter(t => t.step === "slot")) { const gold = s.gold[t.k]; const [c, txt] = gold ? slotClass(t.parsed, gold, t.k, s.gold) : ["MISS", "an extra phase"];
+      add("model", `<div class="top"><span class="ttl">Declare phase ${t.k + 1}<span class="who">model${named.length ? " · given " + esc(named.join(", ")) : ""}</span></span>${chip(c, txt)}</div><p class="ans">→ <span class="out">${esc(t.parsed || "(nothing)")}</span> <span class="gold">· gold ${esc(gold || "none")}</span></p>${promptView(t.prompt, t.output)}`);
+      named.push(t.parsed); }
+    const labs = tr.filter(t => t.step === "label");
+    if (labs.length) { const wr = {}; for (const t of labs) wr[t.band] = t.parsed; const sc = s.chain.score;
+      add("model", `<div class="top"><span class="ttl">Label every band<span class="who">model · ${labs.length} calls, one a band</span></span>${chip(sc.partition_right ? "HIT" : (sc.label_exact > 0.75 ? "NEAR" : "MISS"), pct(sc.label_exact) + " exact")}</div>
+        <p class="q">Each band asked on its own, the declared phases in the prompt, no other band labelled.</p>${labelChips(s, wr)}${labelKey(s)}${promptView(labs[0].prompt, labs[0].output, `One band's prompt (${labs[0].band} cm⁻¹)`)}`);
+      const r = s.chain.result;
+      add("code", `<div class="top"><span class="ttl">Group by label<span class="who">code</span></span></div><p class="q">${r.groups.map((g, i) => `<strong>${esc(r.names[i] || "phase " + (i + 1))}</strong>: ${g.length ? g.join(", ") : "no bands"}`).join("<br>")}${r.remainder.length ? `<br><span class="muted">labelled 0, impurities:</span> ${r.remainder.join(", ")}` : ""}</p>`); }
+    return out;
+  }
+  function tabChain() {
+    const groups = META.groups.filter(g => SAMPLES.some(s => s.group === g.key));
+    if (!st.chainGroup || !groups.some(g => g.key === st.chainGroup)) st.chainGroup = groups[0].key;
+    const items = SAMPLES.filter(s => s.group === st.chainGroup);
+    if (!items.some(s => s.id === st.id)) st.id = items[0].id;
+    const s = SAMPLES.find(x => x.id === st.id), sc = s.chain.score, list = chainSteps(s);
+    const shown = st.reveal == null ? list.length : st.reveal;
+    const out = sc.exact_set ? ["HIT", "all named"] : sc.first_ok ? ["NEAR", "first named"] : ["MISS", "missed"];
+    const e2eKey = `${s.cond}|${s.sub}|${s.minor || ""}`, E = RO.e2e[e2eKey];
+    st.count = list.length;
+    return `<section class="work"><nav class="rail" aria-label="Samples"><div class="groups" id="cgroups">${groups.map(g => `<button type="button" data-g="${g.key}" aria-pressed="${g.key === st.chainGroup}">${esc(g.title)}<span class="c">${SAMPLES.filter(x => x.group === g.key).length}</span></button>`).join("")}</div>
+      <div class="list" id="clist">${items.map(x => { const c = x.chain.score, o = c.exact_set ? ["HIT", "all"] : c.first_ok ? ["NEAR", "first"] : ["MISS", "missed"];
+        return `<button type="button" class="item" data-id="${x.id}" aria-current="${x.id === st.id}"><span class="nm">${esc(x.gold.join(" + "))}</span><span class="cd">${esc(condText(x))}</span>${chip(o[0], o[1])}</button>`; }).join("")}</div></nav>
+      <article class="walk"><div class="panel"><div class="walk-head"><div><h2>${esc(s.gold.join(" + "))}</h2><p class="cond">${esc(condText(s))}</p></div>${chip(out[0], out[1])}</div>
+        ${spectrum(s)}${s.bands.length ? `<div class="legend">${s.phases.map((p, i) => `<span><span class="sw" style="background: var(--own${i % 3})"></span>${esc(p.name)}<span class="el">${esc(p.elements || "")}</span></span>`).join("")}${s.bands.some(b => !b[2].length) ? `<span><span class="sw imp"></span>no phase</span>` : ""}</div>` : `<p class="muted">No Raman bands: the model works from the LIBS lines alone.</p>`}
+        <p><span class="muted">The model declared</span> <strong>${esc(s.chain.result.names.join(" + ") || "nothing")}</strong> <span class="muted">· gold</span> ${esc(s.gold.join(" + "))}</p>
+        ${E ? `<p class="spec-note">This condition on the full floored sets: first phase right ${pct(E.p28c.first.mean)} (p28b ${pct(E.p28b.first.mean)}, p27b ${pct(E.p27b.first.mean)}); every phase named ${pct(E.p28c.all.mean)} (p28b ${pct(E.p28b.all.mean)}).</p>` : ""}</div>
+      <div class="stepper"><button type="button" id="b-walk">${st.reveal == null ? "Step through" : "Show every step"}</button>${st.reveal == null ? "" : `<button type="button" id="b-prev" ${shown <= 1 ? "disabled" : ""}>Back</button><button type="button" id="b-next" ${shown >= list.length ? "disabled" : ""}>Next step</button><span class="hint">${shown} of ${list.length}</span>`}<span class="hint"><kbd>←</kbd> <kbd>→</kbd> step · <kbd>↑</kbd> <kbd>↓</kbd> sample</span></div>
+      <div class="steps">${list.map((x, i) => `<div class="step ${x.who}${st.reveal != null && i === shown - 1 ? " reveal" : ""}" ${i < shown ? "" : "hidden"}><div class="rail-n"><span class="dotn">${x.n}</span><span class="stem"></span></div><div class="body">${x.html}</div></div>`).join("")}</div></article></section>`;
+  }
+
+  // ── tabs and events ───────────────────────────────────────────────
+  const TABS = [["findings", "Findings", findings], ["read", "Read", tabRead], ["facts", "Facts", tabFacts], ["count", "Count", tabCount], ["slots", "Slots", tabSlots], ["labels", "Labels", tabLabels], ["recall", "Recall", tabRecall], ["chain", "The chain", tabChain]];
+  function render() {
+    if (!TABS.some(t => t[0] === st.tab)) st.tab = "findings";
+    $("tabs").innerHTML = TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === st.tab}">${esc(l)}</button>`).join("");
+    $("main").innerHTML = TABS.find(t => t[0] === st.tab)[2]();
+    if ($("b-walk")) $("b-walk").onclick = () => { st.reveal = st.reveal == null ? 1 : null; render(); };
+    if ($("b-prev")) $("b-prev").onclick = () => move(-1);
+    if ($("b-next")) $("b-next").onclick = () => move(1);
+    save();
+  }
+  function move(d) { if (st.tab !== "chain") return; st.reveal = st.reveal == null ? (d > 0 ? 1 : st.count) : Math.max(1, Math.min(st.count, st.reveal + d)); render(); }
+  document.addEventListener("click", e => {
+    const t = e.target.closest("[data-tab]"); if (t) { st.tab = t.dataset.tab; st.reveal = null; render(); window.scrollTo(0, 0); return; }
+    const g = e.target.closest("#cgroups button"); if (g) { st.chainGroup = g.dataset.g; st.id = null; st.reveal = null; render(); return; }
+    const it = e.target.closest("#clist .item"); if (it) { st.id = it.dataset.id; st.reveal = null; render(); }
+  });
+  document.addEventListener("keydown", e => {
+    if (st.tab !== "chain" || e.target.closest("input, textarea, select") || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); move(1); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); move(-1); }
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const items = SAMPLES.filter(s => s.group === st.chainGroup), i = items.findIndex(s => s.id === st.id), j = Math.max(0, Math.min(items.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)));
+      if (j !== i) { st.id = items[j].id; st.reveal = null; render(); }
+    } else if (e.key === "Escape") { st.reveal = null; render(); }
+  });
+  $("model-label").innerHTML = `${esc(META.model.label)} · <span class="mono">${esc(META.model.path.replace(/^.*rock-olmo\//, ""))}</span>`;
+  $("foot").innerHTML = `<p>Precomputed ${esc(META.built_at.replace("T", " "))}: ${esc(META.runtime)}. Each prompt is an xml6 document with one blank (schema/xml6.rng); the driver is probe_slots.drive, the samples are probe_steps.build's floored seed-1 sets (${META.per} a condition, seed ${META.seed}). Local only.</p>`;
+  render();
+})();
+</script>
