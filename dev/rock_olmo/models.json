@@ -1086,6 +1086,15 @@
       "run_dir": "~/models/rock-olmo/p28c-c7-xml6-r47-s2a",
       "result": "§28c the standard 1,000-step anneal (1-sqrt to 0, 32.8 M tokens, 24.70 M tok/h). H1 FAIL: slot 1 on a mixed block 61 / 31 % at 75/25 / 50/50 (bar 80), slot 2 given slot 1 8 / 22 (bar 60); H2 FAIL: the labels on gold slots 68.6 exact vs the all-1 baseline 60.1 (bar 85; at the floor on the demo's 4+4); H3 FAIL: every phase named 1.0 / 1.7 % (p28b 6.6 / 6.1), though the first phase right rose +18 to +24 over p28b to p27b's level (naming before any fill); H4 pass (count = p28b); H5 FAIL: singles k6 63 (p28b 82), real k8 35 (46), clean key 64 (84), recall 91; H6 PASS: species -> elements 0.977. General: GENERAL 55.93, wikitext 27.28, LAMBADA 38.0, copy 0.150 / 5.381, full MMLU 35.28 (73 % 'D'; prior-corrected 36.60 vs p28b's 36.37). Reading: neither hop trained latently; the sort is the model as a retriever (recall + long-key naming) with the composition in code — the recall-driven driver is the next step.",
       "fp32": "~/models/rock-olmo/p28c-c7-xml6-r47-s2a/final_fp32"
+    },
+    {
+      "name": "p28d-c7-xml7-r48-s2",
+      "date": "2026-11-03",
+      "parent": "p27b-c7-xml4-r44-s1",
+      "path": "~/models/rock-olmo/p28d-c7-xml7-r48-s2/final",
+      "run_dir": "~/models/rock-olmo/p28d-c7-xml7-r48-s2",
+      "result": "running: §28d stage 2 budget arm in xml7 (the basics, one field in and one field out: read, element -> lines, the slot with the reserved stop, recall, bands -> elements, elements -> bands, species -> formula / elements, formula -> elements; p28's draws), held at 2.13757e-5 from p27b's hot stage-1 endpoint, moments carried; Liger + micro-batch 4 + eval-batch 2",
+      "fp32": "~/models/rock-olmo/p28d-c7-xml7-r48-s2/final_fp32"
     }
   ],
   "groups": [
@@ -1543,6 +1552,15 @@
       "models": [
         "p28c-c7-xml6-r47-s2",
         "p28c-c7-xml6-r47-s2a"
+      ]
+    },
+    {
+      "r": 48,
+      "launched": "2026-11-03",
+      "section": "28d",
+      "design": "running: §28d stage 2 budget arm in xml7 (the basics, one field in and one field out: read, element -> lines, the slot with the reserved stop, recall, bands -> elements, elements -> bands, species -> formula / elements, formula -> elements; p28's draws), held at 2.13757e-5 from p27b's hot stage-1 endpoint, moments carried; Liger + micro-batch 4 + eval-batch 2",
+      "models": [
+        "p28d-c7-xml7-r48-s2"
       ]
     }
   ]
