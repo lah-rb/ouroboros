@@ -327,7 +327,7 @@ def fact_cards(model, per: dict[str, int], seed: int) -> list[dict]:
         picks += [(g, r) for r in random.Random(f"{seed}:facts:{g}").sample(pool, min(n, len(pool)))]
     jobs = [(g, r, ask) for g, r in picks for ask in x6.FACT_ASKS]
     prompts = [x4.prompt(x6.fact_parts(r.species, r.formula, cx.record_elements(r), ask)[0]) for _, r, ask in jobs]
-    outs = model.generate(prompts, 32)
+    outs = model.generate(prompts, 96)  # above the longest record formula (49 tokens); 32 cut long ones (2026-11-03)
     cards = {}
     for (g, r, ask), p, o in zip(jobs, prompts, outs):
         pred = pf.first_field(o)

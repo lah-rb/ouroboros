@@ -100,12 +100,14 @@ def run(a) -> int:
             prompts.append(x4.prompt(parts(ask, rec.species, formula, cx.record_elements(rec))))
         for (rec, group), p, o in zip(recs, prompts, gen(prompts)):
             pred = pf.first_field(o)
+            n_out = len(model.tok(o, add_special_tokens=False)["input_ids"])
             gold = rec.formula if ask.endswith("formula") else cx.record_elements(rec)
             sc = score_formula(pred, gold) if ask.endswith("formula") else score_elements(pred, gold)
             if ask == "name_formula":
                 own_formula[rec.species] = pred
             rows.append({"model": a.label, "species": rec.species, "group": group, "ask": ask, "trained_shape": TRAINED_SHAPE[a.format][ask],
                          "n_elements": len(cx.record_elements(rec).split()), "gold": gold, "pred": pred, **sc,
+                         "out_tokens": n_out, "at_cap": n_out >= a.max_new,
                          **({"own_formula": own_formula.get(rec.species, "")} if ask == "chain_elements" else {}), "raw": o[:120]})  # fmt: skip
         print(f"[{time.time() - t0:.0f}s] {ask}: {len(prompts)} prompts", flush=True)
     out = a.out or os.path.join(OUT, f"composition_{a.label}.jsonl")
@@ -175,6 +177,10 @@ def report(paths: list[str]) -> str:
             wrong = [r for r in ch if not nf[r["species"]]["exact"]]
             L += ["", f"chain_elements split by the model's own formula: formula right {_m(r['exact'] for r in right):.3f} (n={len(right)}), "
                   f"formula wrong {_m(r['exact'] for r in wrong):.3f} (n={len(wrong)})"]  # fmt: skip
+        capped = [r for r in R if r.get("at_cap")]
+        if any("at_cap" in r for r in R):
+            L += ["", f"outputs that reached the generation cap (cut before the answer could close): {len(capped)} of {len(R)}"
+                  + (" -- " + ", ".join(f"{r['ask']} {r['species']}" for r in capped[:8]) if capped else "")]
         L.append("")
     return "\n".join(L)
 
@@ -185,7 +191,9 @@ def main() -> int:
     ap.add_argument("--label")
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--records", default=pl.RECORDS)
-    ap.add_argument("--max-new", type=int, default=32)
+    ap.add_argument("--max-new", type=int, default=96,
+                    help="generation cap; the longest record formula is 49 tokens (2026-11-03: the earlier 32 cut 32 of 1,785 formulas, "
+                         "e.g. Mosandrite-(Ce) at 36 -- the operator's catch); rows record out_tokens and at_cap")
     ap.add_argument("--format", default="xml5", choices=sorted(TRAINED_SHAPE), help="the model's stage-2 format: which asks are trained shapes")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--out")

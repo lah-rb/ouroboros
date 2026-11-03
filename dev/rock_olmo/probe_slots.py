@@ -39,7 +39,9 @@ import probe_libs as pl  # noqa: E402
 import probe_steps as ps  # noqa: E402
 import probe_xml2 as px  # noqa: E402
 
-MAX_NEW = {"count": 4, "slot": 24, "label": 2, "recall": 160, "read": 40}
+#: generation caps, each above the longest gold answer (2026-11-03 audit: the corpus's recall completions run to 181 tokens,
+#: so recall's 160 could cut a long-listed species; the T-group probe's lists top out at 157 tokens and no verdict changed)
+MAX_NEW = {"count": 4, "slot": 24, "label": 2, "recall": 256, "read": 40}
 GIVEN_RUNGS = ("", "count", "count,slots")
 ELEMENTS = True  # the read step and the <elements> line, as §27 and corpus_xml6 emit
 

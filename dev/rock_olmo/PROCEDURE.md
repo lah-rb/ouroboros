@@ -8055,3 +8055,16 @@ The steps on gold inputs (3 seeds): the count 0.942 (mixture) / 0.952 (sortmix),
 9. *Holds* — the count on floored mixtures 94.5 % (p28b 94.2); recall 91.4 %, its lists 11.1 bands against the reference's 11.1, 96.6 % within 2 cm⁻¹.
 
 **For the next step.** Findings 1, 2 and 5 are the same fact seen three ways: the model maps a block to its best-matching name and does not condition on the names already declared. That supports the recall-driven driver queued after §28c (subtract the first phase's recalled bands in code, so slot 2 sees a block the major no longer dominates) over any further slot or label rows. Findings 3, 7 and 8 are narrower and corpus-side: a 0-label weight or more impurity draws; union reads at more LIBS mixtures; and, if the elements leg is meant to generalise, it cannot from a two-field row alone.
+
+**Erratum, the formula asks were cut by the generation cap (2026-11-03; the operator, from the audit's Mosandrite card: "the formula results are skewed because of a length cutoff … I am pretty sure the model was going to fill in the rest of the 2 waters").** `probe_composition.py` and the demo's fact cards generated 32 tokens; record formulas run to 49 (30 of 1,666 trained and 2 of 100 untouched species at 32 or more; Mosandrite-(Ce) is 36: at 32 the model had written `…(OH)2(H`, at 96 it writes the whole formula exactly). Rerun at 96 for all four models (the cap-32 rows kept in `bench/composition_cap32/`; `bench/xml5/report_composition.md` and `bench/xml6/report_composition.md` regenerated); every changed verdict went wrong → right, none the other way:
+
+| model | ask | trained (cap 32 → 96) | val | untouched |
+|---|---|---|---|---|
+| p28c-s2a | species → formula | 97.2 → **98.4** | 89.5 | 79.0 → **81.0** |
+| p28c-s2a | the chain (own formula → elements) | 93.9 → 94.0 | — | — |
+| p28b-s2a | species → formula | 87.9 → 89.0 | 84.2 | 70.0 → 71.0 |
+| p28b-s2a | species + elements → formula | 97.4 → 98.6 | 73.7 | 71.0 → 73.0 |
+| p28-s2a | species → formula | 87.9 → 88.8 | 73.7 | 71.0 → 73.0 |
+| p28-s2a | species + elements → formula | 98.4 → 99.7 | 68.4 | 74.0 → 76.0 |
+
+The element sets (12 tokens at most) and every reading drawn from them stand; p27b scores 0 on the formula asks at either cap (its outputs run to the cap in a shape it never trained). The §28 T-60 fact probe (`probe_fact.py`, 32 tokens) is unaffected: its longest formula is 30 tokens. The other caps were audited against the longest gold answers the same day: species names 14 tokens against the slot cap of 24, element sets 15 against the read's 40; recall's 160 could cut 6 % of the corpus's own recall completions (up to 181 tokens), but the T-group probe's lists top out at 157 tokens and no verdict changed at 400 — raised to 256 in `probe_slots.MAX_NEW` for any longer-listed probe. `probe_composition` now records each output's length and whether it reached the cap, and its report counts them. Readings unchanged; the numbers in the composition probe's result (§28b), the §28c result and the audit's finding 8 read with the corrected column.
