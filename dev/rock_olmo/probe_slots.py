@@ -156,7 +156,9 @@ def drive(gen, items: list[dict], trace: list | None = None, given: frozenset = 
 def run(args) -> int:
     model = ps.Model(args.model, args.device)
     gen = lambda prompts, step: model.generate(prompts, MAX_NEW[step], batch=args.batch) if prompts else []  # noqa: E731
-    items = ps.build(set(args.sets.split(",")), args.records, args.realmix, seed=args.seed, scale=args.scale, floor=args.floor)
+    items = ps.build(set(args.sets.split(",")), args.records, args.realmix, seed=args.seed, scale=args.scale, floor=args.floor, libs_all=args.libs_all)
+    if args.subs:
+        items = [it for it in items if it["sub"] in args.subs.split(",")]
     if args.limit:
         items = items[: args.limit]
     print(f"{len(items)} items: {dict(collections.Counter(i['cond'] for i in items))}", flush=True)
@@ -339,6 +341,8 @@ def main() -> int:
     ap.add_argument("--scale", type=float, default=1.0)
     ap.add_argument("--batch", type=int, default=32)
     ap.add_argument("--floor", action="store_true")
+    ap.add_argument("--libs-all", action="store_true", help="the mixture set's raman+libs twin at every two-phase share (probe_steps.build libs_all)")
+    ap.add_argument("--subs", default="", help="keep only items of these subs (comma-separated), e.g. raman+libs")
     ap.add_argument("--ladder", action="store_true", help="the driver with nothing / the count / the count and the slots given; only those rows")
     ap.add_argument("--out")
     ap.add_argument("--report", nargs="+")

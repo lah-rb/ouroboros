@@ -286,10 +286,14 @@ def floored(items: list[dict], floor: int = 4, rel_floor: float = 0.03) -> list[
     return out
 
 
-def build(sets: set[str], records: str, realmix: str, seed: int | None = None, scale: float = 1.0, floor: bool = False) -> list[dict]:
+def build(sets: set[str], records: str, realmix: str, seed: int | None = None, scale: float = 1.0, floor: bool = False,
+          libs_all: bool = False) -> list[dict]:
     """The probe sets. `seed` None: the readout's fixed sets (T-60, R-100, 150 random pairs, fixed draw keys), as
     every readout before the noise run. A `seed`: the noise run's broader draw -- species, pairs and every random
-    variant (varied singles, impurity draws, LIBS draws) drawn afresh under that seed, `scale` times the size."""
+    variant (varied singles, impurity draws, LIBS draws) drawn afresh under that seed, `scale` times the size.
+    `libs_all` (2026-11-03, the xml6 audit's "two minerals + LIBS"): the mixture set's "raman+libs" twin (the same
+    bands, the union of both formulas' LIBS lines, as corpus_xml2.mixture_sample builds a mixture's LIBS) at every
+    two-phase share, not only 0.5; off by default, so every earlier set is byte-identical."""
     import probe_sort as ps
 
     trained, _, _ = pl.load(records)
@@ -324,7 +328,7 @@ def build(sets: set[str], records: str, realmix: str, seed: int | None = None, s
                 s = ordered(px._sample([(p, r) for p, r, _ in spec], owners, phases, rel=True, kind="mix"))
                 base = {"cond": "mixture", "group": grp, "hom_pair": edge(a, b), "a": a, "b": b, "share": share}
                 items.append({**base, "sub": "raman", "gold": [p for p, _ in s.phases], "sample": s})
-                if share == 0.5:
+                if share == 0.5 or (libs_all and 0 < share < 1):
                     s2 = ordered(px._sample([(p, r) for p, r, _ in spec], owners, phases, rel=True, kind="mix"))
                     s2.libs = (list(cr._peaks_at(by[a].formula + by[b].formula, cx.LIBS_T)), cx.LIBS_T)
                     items.append({**base, "sub": "raman+libs", "gold": [p for p, _ in s2.phases], "sample": s2})

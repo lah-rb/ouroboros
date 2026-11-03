@@ -52,11 +52,16 @@ V7 = x4.V7
 CONDS = [
     ("single", "exact·k6·rel", None), ("single", "varied·rel", None), ("impsingle", "varied, impurities", None),
     ("mixture", "raman", "0.10"), ("mixture", "raman", "0.25"), ("mixture", "raman", "0.50"), ("mixture", "raman+libs", "0.50"),
+    ("mixture", "raman+libs", "0.10"), ("mixture", "raman+libs", "0.25"),
     ("sortmix", "one impurity", "0.25"), ("modality", "both", None), ("modality", "libs", None), ("real", "k8·rel", None),
     ("realmix", "pack", None),
 ]  # fmt: skip
-GROUP_TITLES = {"single": "One mineral", "impsingle": "With impurities", "mixture": "Two minerals", "sortmix": "Two + an impurity",
-                "modality": "With LIBS", "real": "Real spectra", "realmix": "Paper samples"}  # fmt: skip
+GROUP_TITLES = {"single": "One mineral", "impsingle": "With impurities", "mixture": "Two minerals", "mixlibs": "Two minerals + LIBS",
+                "sortmix": "Two + an impurity", "modality": "One mineral + LIBS", "real": "Real spectra", "realmix": "Paper samples"}  # fmt: skip
+#: the two-mineral conditions whose cards get a twin in the other sub (the same bands with / without the union's LIBS lines;
+#: operator 2026-11-03: "make a two minerals + LIBS section specifically over the same sets")
+TWINNED = {("mixture", "raman"), ("mixture", "raman+libs")}
+MINORS = ("0.10", "0.25", "0.50")
 
 
 def mean(xs) -> float | None:
@@ -205,15 +210,54 @@ def fact_patterns(rows: list[dict]) -> dict:
     return out
 
 
-def readout(C: dict, B: dict, P: dict, comp: list[dict], names: set[str]) -> dict:
-    """The page's numbers: per behavior, p28c (and p28b where comparable), mean ± SD over the floored seeds."""
+def libs_paired(C: dict[int, list[dict]], L: dict[int, list[dict]]) -> dict:
+    """With and without LIBS on the same samples: per minor share, each step's rate on the Raman-only rows (C, sub
+    raman) and on their LIBS twins (L, sub raman+libs), mean ± SD over seeds, and the e2e rates' paired difference
+    (the same items, per seed)."""
+    def sel(sub, mn):
+        return lambda r: r["cond"] == "mixture" and r["sub"] == sub and minor(r) == mn
+    item = lambda r: (r.get("a"), r.get("b"), r.get("share"))  # noqa: E731
+    metrics = [("first phase right", "e2e", lambda r: r["first_ok"]), ("every phase named", "e2e", lambda r: all(r["found"])),
+               ("partition right", "e2e", lambda r: r.get("partition_right")), ("labels exact, the chain", "e2e", lambda r: r.get("label_exact")),
+               ("count right", "count", lambda r: r["count"] == r["gold_n"]), ("slot 1, gold inputs", "slot", lambda r: r["ok"] if r["phase_index"] == 0 else None),
+               ("slot 2 given slot 1", "slot", lambda r: r["ok"] if r["phase_index"] == 1 else None), ("labels on gold slots", "label", lambda r: r["ok"])]  # fmt: skip
+    out = {}
+    for mn in MINORS:
+        rows = []
+        for name, step, val in metrics:
+            a = per_seed(C, step, lambda r, f=sel("raman", mn), v=val: f(r) and v(r) is not None, val)
+            b = per_seed(L, step, lambda r, f=sel("raman+libs", mn), v=val: f(r) and v(r) is not None, val)
+            d = []
+            if step == "e2e":
+                for s in C:
+                    if s not in L:
+                        continue
+                    x = {item(r): val(r) for r in C[s] if r["step"] == "e2e" and sel("raman", mn)(r) and val(r) is not None}
+                    y = {item(r): val(r) for r in L[s] if r["step"] == "e2e" and sel("raman+libs", mn)(r) and val(r) is not None}
+                    k = [i for i in x if i in y]
+                    if k:
+                        d.append(statistics.fmean(float(y[i]) - float(x[i]) for i in k))
+            rows.append({"metric": name, "raman": a, "libs": b, "delta": round(statistics.fmean(d), 4) if d else None,
+                         "delta_sd": round(statistics.stdev(d), 4) if len(d) > 1 else None})  # fmt: skip
+        rows.append({"metric": "the read, the union's element set", "raman": None,
+                     "libs": per_seed(L, "read", lambda r, m=mn: r["cond"] == "mixture" and minor(r) == m, lambda r: r["ok"]), "delta": None, "delta_sd": None})  # fmt: skip
+        out[mn] = rows
+    return out
+
+
+def readout(C: dict, B: dict, P: dict, comp: list[dict], names: set[str], L: dict | None = None) -> dict:
+    """The page's numbers: per behavior, p28c (and p28b where comparable), mean ± SD over the floored seeds. `L`: the
+    LIBS twins' rows (bench/xml6/slots_<key>_libs_s*.jsonl) -- the raman+libs conditions and the LIBS slot patterns
+    come from them when present."""
+    L = L or {}
     two = lambda r: r["cond"] in ("mixture", "sortmix") and r.get("n", r.get("gold_n")) == 2  # noqa: E731
     e2e = {}
     for cond, sub, mn in CONDS:
         sel = (lambda c, s, m: lambda r: r["cond"] == c and r["sub"] == s and (m is None or minor(r) == m))(cond, sub, mn)
+        src = L if (sub == "raman+libs" and L) else C
         e2e[f"{cond}|{sub}|{mn or ''}"] = {
-            "p28c": {"first": per_seed(C, "e2e", sel, lambda r: r["first_ok"]), "all": per_seed(C, "e2e", sel, lambda r: all(r["found"])),
-                     "partition": per_seed(C, "e2e", lambda r, f=sel: f(r) and "partition_right" in r, lambda r: r["partition_right"])},
+            "p28c": {"first": per_seed(src, "e2e", sel, lambda r: r["first_ok"]), "all": per_seed(src, "e2e", sel, lambda r: all(r["found"])),
+                     "partition": per_seed(src, "e2e", lambda r, f=sel: f(r) and "partition_right" in r, lambda r: r["partition_right"])},
             "p28b": {"first": per_seed(B, "e2e", sel, lambda r: r["first_ok"]), "all": per_seed(B, "e2e", sel, lambda r: all(r["found"]))},
             "p27b": {"first": per_seed(P, "e2e", sel, lambda r: r["first_ok"]), "all": per_seed(P, "e2e", sel, lambda r: all(r["found"]))},
         }  # fmt: skip
@@ -232,15 +276,28 @@ def readout(C: dict, B: dict, P: dict, comp: list[dict], names: set[str]) -> dic
         "fact_elements": {g: mean(r["exact"] for r in comp if r["ask"] == "name_elements" and r["group"] == g) for g in ("trained", "val", "untouched")},
         "fact_formula": {g: mean(r["exact"] for r in comp if r["ask"] == "name_formula" and r["group"] == g) for g in ("trained", "val", "untouched")},
     }  # fmt: skip
-    patterns = {"slots": slot_patterns(C, names), "slot_identity": slot_identity(C), "labels": label_patterns(C), "read": read_patterns(C), "count": count_patterns(C),
+    slots, ident = slot_patterns(C, names), slot_identity(C)
+    if L:  # the LIBS patterns over every share's twins, not only 0.5's
+        sl = slot_patterns(L, names)
+        slots.update({k: v for k, v in sl.items() if k.endswith("_libs")})
+        ident.update({k: v for k, v in slot_identity(L).items() if k.startswith("libs|")})
+    patterns = {"slots": slots, "slot_identity": ident, "labels": label_patterns(C), "read": read_patterns(C), "count": count_patterns(C),
                 "recall": recall_patterns(C), "facts": fact_patterns(comp)}  # fmt: skip
-    return {"e2e": e2e, "steps": steps, "patterns": patterns}
+    return {"e2e": e2e, "steps": steps, "patterns": patterns, "libs_paired": libs_paired(C, L) if L else None,
+            "libs_source": "bench/xml6/slots_<key>_libs_s{1,2,3}.jsonl (the twins at every share)" if L else "the 0.50 twins only"}
 
 
 # ── the cards (model calls) ──────────────────────────────────────────
-def curate(items: list[dict], per: int, seed: int) -> list[dict]:
+def twin_key(it: dict) -> tuple:
+    return (it["cond"], it.get("a"), it.get("b"), it.get("share"))
+
+
+def curate(items: list[dict], per: int, seed: int, conds: list | None = None) -> list[dict]:
+    """`per` cards a condition (one a gold set), then the twin of every two-mineral card (the same sample in the other
+    sub, TWINNED) so "Two minerals" and "Two minerals + LIBS" hold the same samples; each card's group is its
+    condition's, raman+libs mixtures in "mixlibs"."""
     out = []
-    for cond, sub, mn in CONDS:
+    for cond, sub, mn in conds or CONDS:
         pool = [it for it in items if it["cond"] == cond and it["sub"] == sub and (mn is None or ps._minor(it) == mn)]
         random.Random(f"{seed}:{cond}:{sub}:{mn}").shuffle(pool)
         seen = set()
@@ -249,9 +306,22 @@ def curate(items: list[dict], per: int, seed: int) -> list[dict]:
             if k in seen:
                 continue
             seen.add(k)
-            out.append({**it, "group": cond, "minor": mn or ""})
+            out.append({**it, "group": "mixlibs" if (cond, sub) == ("mixture", "raman+libs") else cond, "minor": mn or ""})
             if sum(1 for o in out if (o["cond"], o["sub"], o["minor"]) == (cond, sub, mn or "")) >= per:
                 break
+    by = {(twin_key(it), it["sub"]): it for it in items if (it["cond"], it["sub"]) in TWINNED}
+    have = {(twin_key(o), o["sub"]) for o in out}
+    for o in list(out):
+        if (o["cond"], o["sub"]) not in TWINNED:
+            continue
+        other = "raman+libs" if o["sub"] == "raman" else "raman"
+        k = (twin_key(o), other)
+        if k in by and k not in have:
+            t = by[k]
+            out.append({**t, "group": "mixlibs" if other == "raman+libs" else "mixture", "minor": ps._minor(t)})
+            have.add(k)
+    order = list(GROUP_TITLES)
+    out.sort(key=lambda o: (order.index(o["group"]), o["minor"], o.get("a") or "", o.get("b") or ""))
     return out
 
 
@@ -291,9 +361,12 @@ def run_cards(model, items: list[dict]) -> list[dict]:
     g_label = collections.defaultdict(list)
     for (j, b, p), o in zip(labels, gen([p for *_, p in labels], "label")):
         g_label[j].append((b, p, o))
+    tid = {(twin_key(it), it["sub"]): j for j, it in enumerate(items) if (it["cond"], it["sub"]) in TWINNED}
     for j, (it, r) in enumerate(zip(items, results)):
         s = it["sample"]
         gold = gold_of(it)
+        other = "raman+libs" if it["sub"] == "raman" else "raman"
+        twin = tid.get((twin_key(it), other)) if (it["cond"], it["sub"]) in TWINNED else None
         gn = gold["gold"]
         steps = {}
         if j in g_read:
@@ -311,7 +384,7 @@ def run_cards(model, items: list[dict]) -> list[dict]:
         score = px.score_names(r["names"], it["gold"])
         ls = pq.label_scores(r["labels"], pq.gold_labels(s), len(s.phases)) if s.bands and not it.get("no_owners") else {}
         cards.append({"type": "sample", "id": f"s{j:03d}", "group": it["group"], "cond": it["cond"], "sub": it["sub"], "minor": it["minor"],
-                      "share": it.get("share"), **gold, "no_owners": bool(it.get("no_owners")),
+                      "share": it.get("share"), **gold, "no_owners": bool(it.get("no_owners")), "twin": None if twin is None else f"s{twin:03d}",
                       "chain": {"trace": by[j], "result": {**r, "labels": {str(b): v for b, v in r["labels"].items()}}, "score": {**score, **ls}},
                       "steps": steps})  # fmt: skip
     return cards
@@ -382,10 +455,12 @@ def main() -> int:
     B = load_rows("bench/xml5/steps_p28b-s2a_s{s}.jsonl")
     P = load_rows("bench/xml5/steps_p27b_s{s}.jsonl")
     comp = [json.loads(line) for line in open(os.path.join(ROOT, f"bench/xml6/composition_{k}.jsonl"))]
-    ro = readout(C, B, P, comp, names)
+    L = load_rows(f"bench/xml6/slots_{k}_libs_s{{s}}.jsonl")
+    ro = readout(C, B, P, comp, names, L)
     print(f"[{time.time() - t0:.0f}s] readout from {sum(len(v) for v in C.values()):,} p28c rows", flush=True)
-    items = curate([it for it in ps.build(set(c for c, _, _ in CONDS), pl.RECORDS, os.path.join(V7, "stage2zb/real_multiphase.json"), seed=1, scale=2, floor=True)
-                    if it["cond"] != "lookup"], a.per, a.seed)  # fmt: skip
+    chain_conds = [c for c in CONDS if c[:2] != ("mixture", "raman+libs") or c[2] == "0.50"]  # the twins carry the other shares' LIBS cards
+    items = curate([it for it in ps.build(set(c for c, _, _ in CONDS), pl.RECORDS, os.path.join(V7, "stage2zb/real_multiphase.json"), seed=1, scale=2, floor=True,
+                                          libs_all=True) if it["cond"] != "lookup"], a.per, a.seed, chain_conds)  # fmt: skip
     print(f"[{time.time() - t0:.0f}s] {len(items)} cards: {dict(collections.Counter(it['cond'] for it in items))}", flush=True)
     model = ps.Model(path, a.device)
     cards = run_cards(model, items)

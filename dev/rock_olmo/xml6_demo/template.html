@@ -310,6 +310,9 @@ td.num, th.num { text-align: right; }
       [STEP.clean_key.p28c.mean < STEP.clean_key.p28b.mean - 0.05 ? "POLISH" : "HOLDS", "Identification from a short clean key fell", `The T group's six strongest bands named ${pct(STEP.clean_key.p28c.mean)} against p28b's ${pct(STEP.clean_key.p28b.mean)}; recall, the reverse direction, ${pct(STEP.recall.p28c.mean)} against ${pct(STEP.recall.p28b.mean)}.`, "slots"],
       [drop > 0.8 ? "POLISH" : "HOLDS", "The read under-reads LIBS unions", `Singles read ${pct(STEP.read_single.p28c.mean)}, two-phase unions ${pct(STEP.read_union.p28c.mean)}; ${pct(drop)} of the wrong union reads drop elements and add none (most often ${ru.missed.slice(0, 4).map(x => x[0]).join(", ")}).`, "read"],
       [STEP.fact_elements.untouched < 0.5 ? "POLISH" : "HOLDS", "Species → elements is memorised, not derived", `Trained species ${pct(STEP.fact_elements.trained)}, species in no record corpus ${pct(STEP.fact_elements.untouched)}; the formula from the name generalises far better (${pct(STEP.fact_formula.untouched)} on untouched species).`, "facts"],
+      ...(RO.libs_paired ? (() => { const P = RO.libs_paired, g = (m, n) => P[m].find(r => r.metric === n);
+        const s2a = g("0.10", "slot 2 given slot 1"), s1a = g("0.10", "slot 1, gold inputs"), s2c = g("0.50", "slot 2 given slot 1"), ev = g("0.50", "every phase named"), ev1 = g("0.10", "every phase named");
+        return [["POLISH", "LIBS names the minor but pulls slot 1 off the major", `On the same samples with the union's element line added, slot 2 rises ${pct(s2a.raman.mean)} → ${pct(s2a.libs.mean)} at 90 / 10 and ${pct(s2c.raman.mean)} → ${pct(s2c.libs.mean)} at 50 / 50, and every phase named ${pct(ev1.raman.mean)} → ${pct(ev1.libs.mean)} and ${pct(ev.raman.mean)} → ${pct(ev.libs.mean)}. But slot 1 falls ${pct(s1a.raman.mean)} → ${pct(s1a.libs.mean)} at 90 / 10: the line carries the minor's elements at full weight whatever its share, so the first lookup drifts to species that fit the union.`, "chain"]]; })() : []),
       [STEP.count_mix.p28c.mean > 0.9 ? "HOLDS" : "POLISH", "The count on floored mixtures", `${pct(STEP.count_mix.p28c.mean)} on two-phase samples under the floor (p28b ${pct(STEP.count_mix.p28b.mean)}). Its prompt did not change, so the band-total shortcut on short blocks is untouched.`, "count"],
       [STEP.recall.p28c.mean > 0.85 ? "HOLDS" : "POLISH", "Recall: name → bands", `${pct(STEP.recall.p28c.mean)} by the readout's bar; the written lists run ${PAT.recall.written_len.toFixed(1)} bands against the reference's ${PAT.recall.canon_len.toFixed(1)}, ${pct(PAT.recall.precision)} of them within 2 cm⁻¹ of a reference band.`, "recall"],
     ];
@@ -381,7 +384,7 @@ td.num, th.num { text-align: right; }
           ["slot 2 given slot 1", String(STEP.slot2_mix.p28c.n), pm(STEP.slot2_mix.p28c), `p28b on the minor's gold group ${pct(STEP.slot2_mix.p28b.mean)}`],
           ["the clean key (six strongest bands, num=1)", String(STEP.clean_key.p28c.n), pm(STEP.clean_key.p28c), `p28b ${pct(STEP.clean_key.p28b.mean)}`]]),
         "A slot is the lookup run on the whole block. The reference column hands p28b the gold group, so it bounds what the mixed block costs.")
-      + panel("What a wrong slot answer is", tbl(["slot", "#n", ...classes.map(c => "#" + c)], rows), "Two-phase mixtures and sortmix samples under the floor, three seeds. \"Another trained species\" is a real name that is not in the sample; \"repeated the major\" is slot 2 writing the name slot 1 was given.")
+      + panel("What a wrong slot answer is", tbl(["slot", "#n", ...classes.map(c => "#" + c)], rows), `Two-phase mixtures and sortmix samples under the floor, three seeds; the Raman + LIBS rows are ${esc(RO.libs_source)}. "Another trained species" is a real name that is not in the sample; "repeated the major" is slot 2 writing the name slot 1 was given.`)
       + panel("Does slot 2 read the phase before it?", tbl(["block", "slot 1 was", "#samples", "#slot 2 wrote slot 1's answer"], Object.entries(PAT.slot_identity).map(([k, v]) => { const [b, w] = k.split("|"); return [b === "libs" ? "Raman + LIBS" : "Raman", w, String(v.n), pct(v.share)]; })),
           "Slot 2 is asked with the GOLD major already declared. If it read that declaration, it would rarely repeat slot 1's answer, and almost never a wrong one. On Raman-only blocks the repeat rate is the same either way: the answer comes from the block.")
       + `<h2>Two-phase samples</h2><div class="cards">${mixes.map(s => `<div class="card"><div class="top"><span class="ttl">${esc(s.gold.join(" + "))}</span><span class="sub">${esc(condText(s))}</span></div>
@@ -439,6 +442,18 @@ td.num, th.num { text-align: right; }
       add("code", `<div class="top"><span class="ttl">Group by label<span class="who">code</span></span></div><p class="q">${r.groups.map((g, i) => `<strong>${esc(r.names[i] || "phase " + (i + 1))}</strong>: ${g.length ? g.join(", ") : "no bands"}`).join("<br>")}${r.remainder.length ? `<br><span class="muted">labelled 0, impurities:</span> ${r.remainder.join(", ")}` : ""}</p>`); }
     return out;
   }
+  function libsPanel() {
+    const P = RO.libs_paired;
+    if (!P) return "";
+    const mins = Object.keys(P), ratio = m => `${Math.round((1 - parseFloat(m)) * 100)} / ${Math.round(parseFloat(m) * 100)}`;
+    const metrics = P[mins[0]].map(r => r.metric);
+    const cell = (m, name) => { const r = P[m].find(x => x.metric === name); if (!r) return "–";
+      const a = r.raman && r.raman.mean != null ? pct(r.raman.mean) : "–", b = r.libs && r.libs.mean != null ? pct(r.libs.mean) : "–";
+      const d = r.delta != null ? ` <span class="muted">(${r.delta >= 0 ? "+" : ""}${(r.delta * 100).toFixed(1)})</span>` : "";
+      return r.raman ? `${a} → <strong>${b}</strong>${d}` : `<strong>${b}</strong>`; };
+    return panel("With and without LIBS, the same samples", tbl(["", ...mins.map(m => ratio(m))], metrics.map(n => [esc(n), ...mins.map(m => cell(m, n))])),
+      `Every two-phase mixture of the readout's floored sets, three seeds, Raman only and then with the union of both phases' LIBS lines added (the element line the read step writes). Paired on the same samples: the bracket is the per-sample difference for the end-to-end rows. "Two minerals" and "Two minerals + LIBS" below hold the same samples, each card linked to its twin.`);
+  }
   function tabChain() {
     const groups = META.groups.filter(g => SAMPLES.some(s => s.group === g.key));
     if (!st.chainGroup || !groups.some(g => g.key === st.chainGroup)) st.chainGroup = groups[0].key;
@@ -449,12 +464,15 @@ td.num, th.num { text-align: right; }
     const out = sc.exact_set ? ["HIT", "all named"] : sc.first_ok ? ["NEAR", "first named"] : ["MISS", "missed"];
     const e2eKey = `${s.cond}|${s.sub}|${s.minor || ""}`, E = RO.e2e[e2eKey];
     st.count = list.length;
-    return `<section class="work"><nav class="rail" aria-label="Samples"><div class="groups" id="cgroups">${groups.map(g => `<button type="button" data-g="${g.key}" aria-pressed="${g.key === st.chainGroup}">${esc(g.title)}<span class="c">${SAMPLES.filter(x => x.group === g.key).length}</span></button>`).join("")}</div>
+    const tw = s.twin ? SAMPLES.find(x => x.id === s.twin) : null;
+    const twLine = tw ? (() => { const c = tw.chain.score, o = c.exact_set ? ["HIT", "all named"] : c.first_ok ? ["NEAR", "first named"] : ["MISS", "missed"];
+      return `<p class="spec-note">${tw.elements ? "With" : "Without"} LIBS, the same sample: declared <strong>${esc(tw.chain.result.names.join(" + ") || "nothing")}</strong> ${chip(o[0], o[1])} <button type="button" data-twin="${tw.id}">Open the twin</button></p>`; })() : "";
+    return `${st.chainGroup === "mixture" || st.chainGroup === "mixlibs" ? libsPanel() : ""}<section class="work"><nav class="rail" aria-label="Samples"><div class="groups" id="cgroups">${groups.map(g => `<button type="button" data-g="${g.key}" aria-pressed="${g.key === st.chainGroup}">${esc(g.title)}<span class="c">${SAMPLES.filter(x => x.group === g.key).length}</span></button>`).join("")}</div>
       <div class="list" id="clist">${items.map(x => { const c = x.chain.score, o = c.exact_set ? ["HIT", "all"] : c.first_ok ? ["NEAR", "first"] : ["MISS", "missed"];
         return `<button type="button" class="item" data-id="${x.id}" aria-current="${x.id === st.id}"><span class="nm">${esc(x.gold.join(" + "))}</span><span class="cd">${esc(condText(x))}</span>${chip(o[0], o[1])}</button>`; }).join("")}</div></nav>
       <article class="walk"><div class="panel"><div class="walk-head"><div><h2>${esc(s.gold.join(" + "))}</h2><p class="cond">${esc(condText(s))}</p></div>${chip(out[0], out[1])}</div>
         ${spectrum(s)}${s.bands.length ? `<div class="legend">${s.phases.map((p, i) => `<span><span class="sw" style="background: var(--own${i % 3})"></span>${esc(p.name)}<span class="el">${esc(p.elements || "")}</span></span>`).join("")}${s.bands.some(b => !b[2].length) ? `<span><span class="sw imp"></span>no phase</span>` : ""}</div>` : `<p class="muted">No Raman bands: the model works from the LIBS lines alone.</p>`}
-        <p><span class="muted">The model declared</span> <strong>${esc(s.chain.result.names.join(" + ") || "nothing")}</strong> <span class="muted">· gold</span> ${esc(s.gold.join(" + "))}</p>
+        <p><span class="muted">The model declared</span> <strong>${esc(s.chain.result.names.join(" + ") || "nothing")}</strong> <span class="muted">· gold</span> ${esc(s.gold.join(" + "))}</p>${twLine}
         ${E ? `<p class="spec-note">This condition on the full floored sets: first phase right ${pct(E.p28c.first.mean)} (p28b ${pct(E.p28b.first.mean)}, p27b ${pct(E.p27b.first.mean)}); every phase named ${pct(E.p28c.all.mean)} (p28b ${pct(E.p28b.all.mean)}).</p>` : ""}</div>
       <div class="stepper"><button type="button" id="b-walk">${st.reveal == null ? "Step through" : "Show every step"}</button>${st.reveal == null ? "" : `<button type="button" id="b-prev" ${shown <= 1 ? "disabled" : ""}>Back</button><button type="button" id="b-next" ${shown >= list.length ? "disabled" : ""}>Next step</button><span class="hint">${shown} of ${list.length}</span>`}<span class="hint"><kbd>←</kbd> <kbd>→</kbd> step · <kbd>↑</kbd> <kbd>↓</kbd> sample</span></div>
       <div class="steps">${list.map((x, i) => `<div class="step ${x.who}${st.reveal != null && i === shown - 1 ? " reveal" : ""}" ${i < shown ? "" : "hidden"}><div class="rail-n"><span class="dotn">${x.n}</span><span class="stem"></span></div><div class="body">${x.html}</div></div>`).join("")}</div></article></section>`;
@@ -475,7 +493,8 @@ td.num, th.num { text-align: right; }
   document.addEventListener("click", e => {
     const t = e.target.closest("[data-tab]"); if (t) { st.tab = t.dataset.tab; st.reveal = null; render(); window.scrollTo(0, 0); return; }
     const g = e.target.closest("#cgroups button"); if (g) { st.chainGroup = g.dataset.g; st.id = null; st.reveal = null; render(); return; }
-    const it = e.target.closest("#clist .item"); if (it) { st.id = it.dataset.id; st.reveal = null; render(); }
+    const it = e.target.closest("#clist .item"); if (it) { st.id = it.dataset.id; st.reveal = null; render(); return; }
+    const tw = e.target.closest("[data-twin]"); if (tw) { const x = SAMPLES.find(s => s.id === tw.dataset.twin); if (x) { st.chainGroup = x.group; st.id = x.id; st.reveal = null; render(); } }
   });
   document.addEventListener("keydown", e => {
     if (st.tab !== "chain" || e.target.closest("input, textarea, select") || e.metaKey || e.ctrlKey || e.altKey) return;
