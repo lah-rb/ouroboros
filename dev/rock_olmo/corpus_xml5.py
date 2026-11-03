@@ -205,6 +205,12 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
     rows, docs, census = [], [], collections.Counter()
     shown_hist: collections.Counter = collections.Counter()
 
+    def keep_doc(s: x2.Sample, val: bool) -> None:
+        """The bundles' worked example of `s`; a format without worked examples (`worked_fn` returns None) keeps none."""
+        d = wf(s, el)
+        if d is not None:
+            docs.append((d, val))
+
     def admit(s: x2.Sample | None, what: str) -> x2.Sample | None:
         """The floor applied; the census told."""
         if s is None:
@@ -236,7 +242,7 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
                     continue
                 rows += rf(s, f"x5:{rec.species}{tag}:single:{'e' if exact else 'v'}{d}", rng, val=val, elements=el)
                 if d == 0:
-                    docs.append((wf(s, el), val))
+                    keep_doc(s, val)
         recalled = 0
         lrng = random.Random(f"x5-lookup-libs|{rec.species}{tag}")
         for n, exact, kind, sev in ((profile["lookup_exact"], True, "e", profile["severity"]),
@@ -267,7 +273,7 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
             if sum(1 for _, _, o in s.bands if 0 in o) >= floor:
                 rows += rf(s, f"x5:{rec.species}{tag}:real:{j}:lookup", rng, val=val, lookup_only=True, lookup_libs=bool(s.libs), elements=el)
             if j == 0:
-                docs.append((wf(s, el), val))
+                keep_doc(s, val)
         for m in range(profile["mixtures"]):
             mrng = random.Random(f"x5-partners|{rec.species}|{m}{tag}")
             for attempt in range(12):
@@ -288,7 +294,7 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
                 census[f"phases built: {n}"] += 1
                 rows += rf(s, f"x5:{rec.species}{tag}:mix:{m}", rng, val=val, elements=el)
                 if m == 0:
-                    docs.append((wf(s, el), val))
+                    keep_doc(s, val)
                 break
             else:
                 census["mixtures given up"] += 1
@@ -333,7 +339,7 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
             rows += rf(s, f"x5:pack:{j}{tag}:{v}", rng, val=val, elements=el)
             rows += rf(s, f"x5:pack:{j}{tag}:{v}:lookup", rng, val=val, lookup_only=True, elements=el)
             if v == 0:
-                docs.append((wf(s, el), val))
+                keep_doc(s, val)
     census["bands shown per sample"] = {str(k): v for k, v in sorted(shown_hist.items())}
     if kind_prefix != "x5:":
         rows = rename_kinds(rows, kind_prefix)
@@ -346,9 +352,10 @@ def rename_kinds(rows: list[dict], kind_prefix: str) -> list[dict]:
 
 
 def main(argv=None, *, version: str = "xml5", profiles: dict | None = None, fact_rows_fn=None, kind_prefix: str = "x5:",
-         rows_fn=None, worked_fn=None, census_fn=None) -> int:
+         rows_fn=None, worked_fn=None, census_fn=None, extra_rows_fn=None) -> int:
     """The build. corpus_xml6.main calls it with its version, profiles, fact rows, sample rows, worked example, census
-    and kind prefix."""
+    and kind prefix; corpus_xml7 also with `extra_rows_fn(trained, val_sp, profile)`, the rows no species owns (its
+    element -> lines rows)."""
     profiles = profiles or PROFILES
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--profile", choices=sorted(profiles), required=True)
@@ -385,6 +392,8 @@ def main(argv=None, *, version: str = "xml5", profiles: dict | None = None, fact
               f"not trained: {len(common_census['names_not_trained'])}, commodities not in the survey: {common_census['commodities_not_in_survey']}", flush=True)
     rows, docs, census = build(trained, canon, pool, profile, val_sp, singles, real_pool, assoc, common, fact_rows_fn=fact_rows_fn, kind_prefix=kind_prefix,
                                rows_fn=rows_fn, worked_fn=worked_fn)  # fmt: skip
+    if extra_rows_fn:
+        rows += extra_rows_fn(trained, val_sp, profile)
     if common:
         pairs = {frozenset(r["phases"]) for r in rows if ":cmix:" in r["ex_id"] and len(r["phases"]) == 2}
         census["common pairs"] = len(pairs)

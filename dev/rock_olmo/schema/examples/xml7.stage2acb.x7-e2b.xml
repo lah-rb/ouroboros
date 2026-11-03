@@ -1,0 +1,5 @@
+<!-- v7/stage2acb (the 40-species smoke build) x7:e2b (x7:Abellaite:lookup:e0:x7:e2b:0, spm). The blank (the row's completion): <band rel="27">1 1 9</band><band rel="9">1 2 8</band><band rel="8">1 3 8</band><band rel="12">2 0 2</band><band rel="9"> ... -->
+<sample>
+<raman resolution_cm1="1"><band rel="27">1 1 9</band><band rel="9">1 2 8</band><band rel="8">1 3 8</band><band rel="12">2 0 2</band><band rel="9">2 1 0</band><band rel="100">1 0 5 8</band></raman>
+<elements>C H Na O Pb</elements>
+</sample>

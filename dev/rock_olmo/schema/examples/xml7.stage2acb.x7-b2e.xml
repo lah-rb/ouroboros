@@ -1,0 +1,5 @@
+<!-- v7/stage2acb (the 40-species smoke build) x7:b2e (x7:Abellaite:mix:0:x7:b2e:, spm). The blank (the row's completion): C H N Na O Pb -->
+<sample>
+<raman resolution_cm1="1"><band rel="27">1 0 9</band><band rel="27">1 1 7</band><band rel="8">1 3 1</band><band rel="22">1 3 3</band><band rel="8">1 4 1</band><band rel="11">1 7 4</band><band rel="13">2 0 0</band><band rel="10">2 1 1</band><band rel="10">6 3 2</band><band rel="100">1 0 5 8</band></raman>
+<elements>C H N Na O Pb</elements>
+</sample>

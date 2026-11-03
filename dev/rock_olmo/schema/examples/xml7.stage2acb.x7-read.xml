@@ -1,0 +1,5 @@
+<!-- v7/stage2acb (the 40-species smoke build) x7:read (x7:Abellaite:mix:0:x7:read:, spm). The blank (the row's completion): C H N Na O Pb -->
+<sample>
+<libs><peak>1 9 3 . 0 6</peak><peak>2 4 7 . 7 6</peak><peak>2 6 1 . 4 6</peak><peak>2 8 0 . 1 7</peak><peak>2 8 3 . 2 2</peak><peak>4 0 5 . 7 3</peak><peak>4 8 6 . 0 9</peak><peak>5 8 9 . 0 6</peak><peak>5 8 9 . 5 6</peak><peak>6 5 6 . 2 0</peak><peak>6 5 6 . 3 3</peak><peak>6 5 6 . 3 4</peak><peak>7 7 7 . 2 7</peak><peak>7 7 7 . 3 6</peak><peak>7 7 7 . 6 1</peak><peak>8 1 8 . 3 8</peak><peak>8 1 9 . 5 3</peak><peak>8 2 1 . 7 2</peak><peak>8 4 4 . 5 9</peak><peak>8 6 7 . 9 8</peak><peak>8 6 8 . 4 0</peak><peak>9 0 9 . 5 1</peak><peak>9 3 9 . 3 7</peak><peak>9 4 0 . 4 7</peak></libs>
+<elements>C H N Na O Pb</elements>
+</sample>

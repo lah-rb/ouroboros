@@ -1,0 +1,5 @@
+<!-- v7/stage2acb (the 40-species smoke build) x7:lines (x7:Al:lines:8000:0, spm). The blank (the row's completion): <peak rel="43">3 0 8 . 2 2</peak><peak rel="79">3 0 9 . 2 7</peak><peak rel="51">3 9 4 . 4 0</peak><peak rel="100">3 9 6 ... -->
+<sample>
+<libs temperature_k="8000"><peak rel="43">3 0 8 . 2 2</peak><peak rel="79">3 0 9 . 2 7</peak><peak rel="51">3 9 4 . 4 0</peak><peak rel="100">3 9 6 . 1 5</peak></libs>
+<elements>Al</elements>
+</sample>

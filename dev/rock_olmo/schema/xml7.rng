@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  xml7 — the basics, one field in and one field out (PROCEDURE §28d, the operator's design of 2026-11-03;
+  corpus_xml7.py). No row gives two fields except the slot row, whose earlier slots are the names before it:
+    read      <libs> + <elements>; the blank is the element set (lines -> elements)
+    lines     the same document, one element: <libs temperature_k="T">▢</libs><elements>Fe</elements> (element -> lines)
+    slot      the phases declared up to i (the earlier ones named, the later ones absent) + the block; the blank is
+              phase i's species, or STOP in the slot after the last phase (bands -> species; the count is the stop)
+    recall    one phase declared, the block the blank (species -> bands)
+    b2e, e2b  <raman> + <elements>: the block -> the element set of its phases, or one phase's element set -> its bands
+    fact      one given field and one blank: species -> formula, species -> elements, formula -> elements
+  STOP is the tokenizer's reserved token <|extra_id_0|>, written as is in the training text; it is not XML text, so
+  schema_check reads it as <stop/> before validating, and only the last declared phase may carry it. No <sample num>
+  (the count row is gone) and no labelled band (the label row is gone).
+  Trained by: p28d (r48), pending the operator's go.
+-->
+<grammar xmlns="http://relaxng.org/ns/structure/1.0" xmlns:a="http://relaxng.org/ns/compatibility/annotations/1.0"
+         datatypeLibrary="http://www.w3.org/2001/XMLSchema-datatypes">
+  <include href="common.rng"/>
+  <start>
+    <choice><ref name="sample"/><ref name="read"/><ref name="cross"/><ref name="fact"/></choice>
+  </start>
+
+  <define name="formula">
+    <a:documentation>The species' formula as the records spell it, XML-escaped in the text; non-empty, no
+      surrounding space (xml5 / xml6's formula).</a:documentation>
+    <element name="formula"><data type="string"><param name="pattern">\S([^\n]*\S)?</param></data></element>
+  </define>
+  <define name="id.attr">
+    <attribute name="id"><ref name="num.plain"/></attribute>
+  </define>
+  <define name="phase.named">
+    <a:documentation>A phase the sample declares: its id (its slot) and its species.</a:documentation>
+    <element name="phase"><ref name="id.attr"/><ref name="species"/></element>
+  </define>
+  <define name="phase.stop">
+    <a:documentation>The slot after the last phase: no further species is represented in the block.</a:documentation>
+    <element name="phase"><ref name="id.attr"/><element name="species"><element name="stop"><empty/></element></element></element>
+  </define>
+  <define name="sample">
+    <a:documentation>The slot and recall document: the phases declared so far (the last may be the stop), then the
+      observed block.</a:documentation>
+    <element name="sample">
+      <oneOrMore><ref name="phase.named"/></oneOrMore>
+      <optional><ref name="phase.stop"/></optional>
+      <ref name="raman.observed"/>
+    </element>
+  </define>
+  <define name="read">
+    <a:documentation>The LIBS block and its element set: a sample's read, or one element's reference lines at a
+      stated temperature.</a:documentation>
+    <element name="sample"><ref name="libs.peaks"/><ref name="elements"/></element>
+  </define>
+  <define name="cross">
+    <a:documentation>A Raman block and an element set: the block's phases' elements (b2e), or one phase's elements
+      and its bands (e2b).</a:documentation>
+    <element name="sample"><ref name="raman.observed"/><ref name="elements"/></element>
+  </define>
+  <define name="fact">
+    <a:documentation>One given field and one blank: species with its formula or its elements, or a formula with its
+      elements. Never three fields.</a:documentation>
+    <element name="sample">
+      <element name="phase">
+        <choice>
+          <group><ref name="species"/><choice><ref name="formula"/><ref name="elements"/></choice></group>
+          <group><ref name="formula"/><ref name="elements"/></group>
+        </choice>
+      </element>
+    </element>
+  </define>
+</grammar>
