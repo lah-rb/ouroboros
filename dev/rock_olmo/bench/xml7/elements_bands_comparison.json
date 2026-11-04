@@ -1,0 +1,45 @@
+{
+ "note": "the 1,666 base, each species once as its clean single: the first name right Raman only (base_chain), with the read as an <elements> line before the phases (base_el_chain_before), and elements -> bands from the true set (the route's e2b step, base_libs_route: the read was 100 % right) scored against the species' own canonical list and any trained species with the set, then slot 1 on the written bands; by the number of trained species sharing the element set",
+ "by_shared": {
+  "1": {
+   "n": 862,
+   "bands_species": 0.6995359628770301,
+   "elements_bands_species": 0.6809744779582366,
+   "e2b_any": 0.962877030162413,
+   "e2b_own": 0.962877030162413,
+   "e2b_then_slot": 0.9593967517401392
+  },
+  "all": {
+   "n": 1666,
+   "bands_species": 0.6968787515006002,
+   "elements_bands_species": 0.6848739495798319,
+   "e2b_any": 0.9459783913565426,
+   "e2b_own": 0.656062424969988,
+   "e2b_then_slot": 0.6548619447779112
+  },
+  "2-3": {
+   "n": 479,
+   "bands_species": 0.6910229645093946,
+   "elements_bands_species": 0.6889352818371608,
+   "e2b_any": 0.9686847599164927,
+   "e2b_own": 0.44676409185803756,
+   "e2b_then_slot": 0.4488517745302714
+  },
+  "4-10": {
+   "n": 258,
+   "bands_species": 0.7170542635658915,
+   "elements_bands_species": 0.7093023255813954,
+   "e2b_any": 0.9573643410852714,
+   "e2b_own": 0.1821705426356589,
+   "e2b_then_slot": 0.1821705426356589
+  },
+  "11+": {
+   "n": 67,
+   "bands_species": 0.6268656716417911,
+   "elements_bands_species": 0.6119402985074627,
+   "e2b_any": 0.5223880597014925,
+   "e2b_own": 0.029850746268656716,
+   "e2b_then_slot": 0.029850746268656716
+  }
+ }
+}

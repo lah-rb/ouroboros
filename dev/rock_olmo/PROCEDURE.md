@@ -8306,3 +8306,17 @@ The Raman-only chain names 1,176 of the 1,666 clean singles (70.6 %); the route 
 **The line does not steer the name.** The read is right on 100 % of the single-phase twins (7,550, and all 1,666), so the line carries the true set. If elements + bands → species had formed, a wrong name would at least share the given set more often. It does not: the first name's species has the sample's element set 55.3 % Raman only and 55.2 % with the line (the base 70.0 / 68.8 %); among wrong first names 2.6 / 2.5 % (the base 1.0 / 1.0 %). Hetaerolite (ZnMn₂O₄) with `<elements>Mn O Zn</elements>` before its phases is still named Hutchinsonite (a Tl–Pb–As–S sulfosalt). After the Raman block the line turns the prompt into the b2e / e2b row's layout and the model answers that row — element lists in the species slot (`H O Pb S Zn` for Hetaerolite).
 
 **Reading.** xml7 trained bands → elements and elements → bands as separate rows and never a slot whose input holds both an element set and bands. Each direction formed (b2e weakly, e2b as a retrieval); their conjunction as a key for the name did not, and the hidden state does not compose it unprompted — the lineage's composition result once more (§28c, the two hops of §28d's facts). This settles H4's slot leg for the model's own read: null. The direct test of the operator's chain is a corpus row that trains it — a slot with the element line beside the bands (`<elements>…</elements>` with the phases and the Raman block, the name the answer), the triad idea at the slot; the next arm (r49) is the operator's call.
+
+**Against elements → bands on the same 1,666** (`bench/xml7/elements_bands_comparison.json`; by the number of trained species sharing the element set):
+
+| species sharing the set | n | bands → species | elements + bands → species (one prompt) | elements → bands, a species with the set | elements → bands, the species itself | elements → bands → slot (two calls) |
+|---|---|---|---|---|---|---|
+| 1 (unique) | 862 | 70.0 | **68.1** | 96.3 | 96.3 | **95.9** |
+| 2–3 | 479 | 69.1 | 68.9 | 96.9 | 44.7 | 44.9 |
+| 4–10 | 258 | 71.7 | 70.9 | 95.7 | 18.2 | 18.2 |
+| 11+ | 67 | 62.7 | 61.2 | 52.2 | 3.0 | 3.0 |
+| all | 1,666 | 69.7 | 68.5 | 94.6 | 65.6 | 65.5 |
+
+The trained direction works: from an element set the model writes a real species' whole reference list 95 % of the time (the very list its recall writes for that name), one sibling of a shared set (the species itself ≈ 1 / n). On the 862 species whose set is unique, the knowledge the operator's chain needs is in the model — two trained calls in code reach 95.9 % — and the same set beside the observed bands in one prompt gives 68.1 % against 70.0 % without it. Naming from bands is flat across the buckets (62–72 %): it uses nothing of the element side.
+
+**The run's primary finding (the operator, 2026-11-04: "this is a good result to keep in mind and the primary finding for this run. Some transfer learning is likely happening between shapes, but not enough at this model scale to forgo explicit rows in training").** Transfer between shapes shows on the representation side — recall and e2b write one stored list, and the names' vectors moved toward their element sets (ρ 0.23 against xml4 / xml5's 0.09–0.10) — but no trained shape conditions on a field it never had as input: a combined input (elements + bands → species, LIBS + bands → species, the triad's three asks) needs its own row at 1B. Every composition that worked in this run was two trained calls chained in code.
