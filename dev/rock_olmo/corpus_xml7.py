@@ -75,8 +75,8 @@ PROFILES = {
 #: it skipped and redrawn (no one-phase hard negative) -- and the slot-2 balance set by the singles' stop draws alone:
 #: names : stops about 2 : 1 ("2:1 seems like a sane balance to try"); `stop_single_share` sized from the build's census.
 LEVERS_28E = {**x5.SAMPLE_LEVERS, "minor_floor": 2, "floor_skip": True}
-PROFILES["budget28e"] = {**PROFILES["budget28d"], "sample_levers": LEVERS_28E, "stop_single_share": 0.47}
-PROFILES["anneal28e"] = {**PROFILES["anneal28d"], "sample_levers": LEVERS_28E, "stop_single_share": 0.47}
+PROFILES["budget28e"] = {**PROFILES["budget28d"], "sample_levers": LEVERS_28E, "stop_single_share": 0.57}
+PROFILES["anneal28e"] = {**PROFILES["anneal28d"], "sample_levers": LEVERS_28E, "stop_single_share": 0.57}
 #: set by main() from the profile and the records: the stop share, and every species' element set (the read of a
 #: sample whose floor demoted a phase needs the demoted phase's elements)
 STOPS: dict = {"single_share": 0.1}
