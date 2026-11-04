@@ -8369,3 +8369,31 @@ The trained direction works: from an element set the model writes a real species
 Two-phase samples ×1.5 and three-phase ×14 against acb (27 % of mixtures hold three phases); the budget census: 33,917 redraws, 56 of 26,656 mixture slots given up; +7.8 % tokens an epoch, nothing traded; the 1,000-step anneal is `--epochs` 1000 / 2476 = 0.4039 of adl. The chain script `~/tmp/p28e_chain.sh` (§28d's with adb / adl, the names `p28e-c7-xml7-r49-s2` / `-s2a`, the anneal fraction read from the manifest) is written; it launches on the go only.
 
 **The probe sets** under the corrected floor (`--floor --minor-floor 2`, scale 2): +365 / +392 / +375 two-phase Raman samples on seeds 1–3 (2,129 → 2,494 on seed 1), every one a minor with 2–3 own bands; the paper samples keep the attribution rule. **The baselines on these sets** (p28d-s2a's shapes and chain, p28c-s2a's and p28b-s2a's chains through their own shapes, seeds 1–3) run 2026-11-04 from 14:25 (`~/tmp/p28e_probe.sh`; `bench/xml7/*_mf2_s{1,2,3}.jsonl`, `report_shapes_p28d_mf2.md`, `report_chain_floored_mf2.md`): r49 is read against them. The driver's remainder gate (recall claims ≥ 4) is unchanged for the baselines; on a 2–3-band minor it cannot accept, so the "with the checks" rate is capped there — the gate's own ruling is owed before r49's result is read.
+
+**The baselines on the corrected sets (2026-11-04 14:25–15:34; `bench/xml7/{shapes,chain}_*_mf2_s{1,2,3}.jsonl`, `report_shapes_p28d_mf2.md`, `report_chain_floored_mf2.md`, `baselines_mf2.json`; means ± sd over seeds 1–3; the two-phase sets 4,034 / 4,006 / 4,020 samples a seed, of which 670 / 708 / 694 are the new minors with 2–3 own bands; the driver's remainder gate at 4 claims as in §28d).**
+
+| | p28d-s2a (xml7) | p28c-s2a (xml6) | p28b-s2a (xml5) |
+|---|---|---|---|
+| two-phase, every phase named: the model alone / with the checks | 0.3 ± 0.0 / 23.3 ± 1.0 | 3.3 ± 0.3 / 20.8 ± 1.4 | **21.6 ± 1.7 / 25.8 ± 1.6** |
+| … minors with 4+ own bands (n ≈ 3,330) | 0.4 / 28.1 ± 1.3 | 3.6 / 24.2 ± 1.8 | 26.0 / **31.0 ± 2.0** |
+| … minors with 2–3 own bands (n ≈ 690) | 0.0 / 0.3 | 1.6 / 4.4 | 0.1 / 0.9 |
+| two-phase, first right | **66.1 ± 0.9** | 61.2 ± 1.1 | 56.2 ± 0.7 |
+| two-phase, the model's count right (named exactly two) | 8.8 ± 1.0 | 55.7 ± 1.7 | 32.2 ± 1.3 |
+| two-phase, partition right (with the checks) | 18.2 ± 0.9 | 9.6 ± 0.6 | 20.7 ± 1.6 |
+| singles named | 52.9 ± 1.1 | 54.0 ± 1.6 | **61.9 ± 0.7** |
+| p28d's shapes: slot 2 given the gold first — right / the stop / a repeat | 2.3 ± 0.1 / **66.2 ± 1.9** / 20.1 ± 1.0 | | |
+| p28d's shapes: the stop after both gold names; the clean key; recall; single k6 rel | 99.7 ± 0.1; 66.1 ± 5.2; 99.4 ± 0.8; 66.7 ± 5.3 | | |
+
+The new population is a wall for every model: with 2–3 own bands the minor is never named by the model (≤ 1.6 %) and the gate cannot accept it, while the first name is right more often there (89 %: the major dominates the block).
+
+### 28e. Pre-registration DRAFT (`p28e-c7-xml7-r49-s2` / `-s2a`: the §24 recipe from p27b's hot stage-1 end, held at 2.138e-5 over one epoch of adb (5,253 steps), then the standard 1,000-step anneal on adl (`--epochs` 0.4039); `--liger --micro-batch 4 --eval-batch 2`; `~/tmp/p28e_chain.sh`; awaiting the go)
+
+The single change against p28d is the corpus: the corrected floor (the primary 4 own bands, every other member 2, a short draw skipped) and the slot-2 balance at names : stops 2 : 1 (0.90 : 1 in acb, with the demoted minors' 13,149 stop rows gone). Readouts on the corrected probe sets (`--floor --minor-floor 2`, seeds 1–3, scale 2, the LIBS twins) against the table above; the §28d sets (`--floor` alone) once more for p28d-comparable rows.
+- **H1, the stop prior moves** (the share's direct target): given the gold first name on a two-phase block, slot 2 writes the stop ≤ 40 % (p28d 66.2 ± 1.9) and names the second phase ≥ 15 % (2.3); the stop after both gold names stays ≥ 97 % (99.7); the stop after a single ≥ 95 %.
+- **H2, the chain, the model alone:** every phase named on the two-phase sets ≥ 10 % (p28d 0.3, p28c 3.3, p28b 21.6 through its lookup form) and the count right ≥ 25 % (8.8).
+- **H3, the chain with the checks** (the gate at 4 claims, as every baseline): every phase named ≥ 26 % pooled (the best baseline, p28b 25.8 ± 1.6; p28d 23.3) and ≥ 31 % on minors with 4+ own bands (p28b 31.0; p28d 28.1).
+- **H4, the few-band minor** (the population the corrected floor adds, no baseline above 1.6 %): the model alone names both phases ≥ 5 % on minors with 2–3 own bands; reported with and without a 2-claim gate, the gate's own ruling pending.
+- **H5, identification held:** singles named ≥ 50 (52.9 ± 1.1), the clean key ≥ 61 (66.1 ± 5.2), recall ≥ 97 (99.4), first right on two-phase ≥ 64 (66.1 ± 0.9): the extra mixtures add, they do not crowd.
+- **H6, discrimination** (the block-geometry reading): on `probe_block_geometry`'s slot-2 pairs, the stop rate on the impurity twins exceeds the rate on the true two-phase blocks by ≥ 20 points (p28d 66.3 against 65.5, none). The share is predicted NOT to move this: a gap under 10 points says the stop is still a band-count prior, now set lower.
+- General: GENERAL at p28d ± 1 (58.87); full MMLU with the letter read (37.31 / 38.58 corrected); wikitext / LAMBADA / copy_suffix reported.
+- Decision rule. H1 + H2 pass → the balance was the lever: the model names a second phase on its own, and the next question is H6's discrimination and H4's few-band naming (the elements + bands row, the triads). H1 passes and H2 fails → the stop moved but the second name is wrong: the few-band identification wall, not the prior; the chain's gate carries it. H1 fails → the slot-2 balance does not set the prior at this exposure; the per-phase key returns to the operator. H5 fails → the mixtures crowded identification: the next build adds single draws, trades nothing. H6 passing would be a surprise worth its own reading.
