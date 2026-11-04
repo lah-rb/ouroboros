@@ -1,15 +1,21 @@
 """The xml7 probe: its prompts are corpus_xml7's rows byte for byte; a slot's answer parses to a name or the stop; a slot
 is right on any order the tie rule allows; recalled positions claim the block's bands within the grid's tolerance; a
-remainder block renormalises rel; the chain's score separates the model alone from the checks."""
+remainder block renormalises rel; the chain's score separates the model alone from the checks; a LIBS block goes where
+--libs-at says, and the LIBS twins pair with the Raman-only rows in order."""
 
 from __future__ import annotations
 
+import json
 import random
+
+import pytest
 
 import corpus_xml as cx
 import corpus_xml2 as x2
 import corpus_xml4 as x4
+import corpus_xml6 as x6
 import corpus_xml7 as x7
+import corpus_xml_resolution as cr
 import probe_xml7 as p7
 from fim_transform import fim_wrap
 
@@ -80,3 +86,37 @@ def test_the_baseline_prompts_are_their_formats_own():
     assert p7.Fmt6().single(s)[0] == psl.slot_prompt(s, "", 1, []) and p7.Fmt6().recall("Quartz", 1)[0] == psl.recall_prompt("Quartz", 1)
     assert p7.Fmt5().recall("Quartz", 1)[0] == x4.prompt(x4.recall_parts("Quartz"))
     assert p7.Fmt5.lookup(s, "").startswith("<|fim_prefix|><sample>\n<phase><species><|fim_suffix|></species><raman>")
+
+
+def test_the_libs_block_in_the_slot_prompt(monkeypatch):
+    s = mix(libs=([(193.09, 100.0), (251.61, 100.0)], 10000))
+    raman_only = p7.slot_prompt(s, ["Quartz"])
+    phases, raman, libs = x6.phases_text(["Quartz", "?"], 1), x6.block(s), x4.libs_text(s)
+    assert libs and libs not in raman_only  # the default is every xml7 slot row: Raman only
+    monkeypatch.setattr(p7, "LIBS_AT", "before")
+    assert p7.slot_prompt(s, ["Quartz"]) == p7.fim(x7.doc(libs, phases, raman))
+    assert p7.slot_prompt(mix(), ["Quartz"]) == raman_only.replace(libs, "")  # no lines, nothing added
+    monkeypatch.setattr(p7, "LIBS_AT", "after")
+    assert p7.slot_prompt(s, ["Quartz"]) == p7.fim(x7.doc(phases, raman, libs))
+
+
+def test_libs_twins_and_their_pairing(tmp_path):
+    rec = lambda n, f: cx.XmlRecord(n, f, "", [], "532", [], [])  # noqa: E731
+    by = {"Quartz": rec("Quartz", "SiO2"), "Calcite": rec("Calcite", "CaCO3")}
+    one = x2.Sample([(1086, 1.0, frozenset({0})), (282, 0.3, frozenset({0}))], 1, True, [("Calcite", "C Ca O")], None, "single", {})
+    items = [{"cond": "mixture", "sub": "raman", "a": "Quartz", "b": "Calcite", "share": 0.75, "gold": ["Quartz", "Calcite"], "sample": mix()},
+             {"cond": "mixture", "sub": "raman+libs", "a": "Quartz", "b": "Calcite", "share": 0.75, "gold": ["Quartz", "Calcite"], "sample": mix(libs=([(1.0, 1.0)], 1))},
+             {"cond": "single", "sub": "varied·rel", "gold": ["Calcite"], "sample": one},
+             {"cond": "realmix", "sub": "pack", "gold": ["Calcite"], "sample": one, "no_owners": True}]  # fmt: skip
+    tw = p7.libs_twins(items, by)
+    assert [t["cond"] for t in tw] == ["mixture", "single"] and all(t["libs_twin"] for t in tw)
+    assert tw[0]["sample"].libs == (list(cr._peaks_at("SiO2CaCO3", cx.LIBS_T)), cx.LIBS_T)
+    assert tw[1]["sample"].libs == (list(cr._peaks_at("CaCO3", cx.LIBS_T)), cx.LIBS_T) and one.libs is None
+    assert [p7.twinnable(it) for it in items] == [p7.twinnable_row(p7.meta(it)) for it in items]
+    raman, twin = tmp_path / "r.jsonl", tmp_path / "t.jsonl"
+    raman.write_text("".join(json.dumps({**p7.meta(it), "step": "chain"}) + "\n" for it in items))
+    twin.write_text("".join(json.dumps({**p7.meta(t), "step": "chain"}) + "\n" for t in tw))
+    assert [(a["cond"], b["libs_twin"]) for a, b in p7.pair_twins(str(raman), str(twin))] == [("mixture", True), ("single", True)]
+    twin.write_text("".join(json.dumps({**p7.meta(t), "step": "chain"}) + "\n" for t in tw[::-1]))
+    with pytest.raises(SystemExit):
+        p7.pair_twins(str(raman), str(twin))

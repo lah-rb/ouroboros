@@ -24,6 +24,16 @@ scale, the floor), so a readout pairs with p28b's and p28c's on the same samples
                   Scored twice: the model alone (its stop) and with the checks. --format xml6 / xml5 runs the same
                   driver through p28c's / p28b's nearest trained shapes (their count in place of the stop; xml5 names
                   each phase by the lookup on the unclaimed bands) -- H5's baselines.
+  --mode libsroute  (2026-11-04) LIBS through the trained shapes, composed in code, on single-phase samples: the read ->
+                  elements -> bands (e2b) -> slot 1 on the bands the model wrote; the name kept when its recall claims the
+                  block (4 bands, or all of a shorter block) and its species -> elements equals the read
+
+  --libs-twins    (2026-11-04, the operator: "run a test against the missed raman only values and see if adding libs
+                  recovers any") every Raman-only sample given the LIBS lines of its phases' formulas (cx.LIBS_T, as
+                  probe_steps builds a mixture's twin); the samples that already show LIBS and the papers' are left out.
+  --libs-at       before / after: the slot prompts carry the sample's LIBS block before the phases or after the Raman
+                  block (no xml7 row has both blocks; corpus_xml7's slot rows are Raman only). Default: Raman only.
+  --recovery RAMAN.jsonl... --twins TWIN.jsonl...  the paired table: each Raman-only miss whether its twin is right.
 
   ./.venv/bin/python probe_xml7.py --model p28d-c7-xml7-r48-s2a --label p28d-s2a --mode shapes --seed 1 --scale 2 --floor \\
       --device 0 --port 8091 --out bench/xml7/shapes_p28d-s2a_s1.jsonl
@@ -35,6 +45,7 @@ from __future__ import annotations
 import argparse
 import collections
 import concurrent.futures as cf
+import dataclasses
 import json
 import os
 import random
@@ -64,6 +75,8 @@ MAX_NEW = {"read": 40, "lines": 120, "slot": 24, "recall": 256, "b2e": 40, "e2b"
            "count": 4, "fill": 220, "lookup": 24}  # fmt: skip
 FLOOR = 4
 MAX_PHASES = 3
+#: --libs-at: where a slot prompt shows the sample's LIBS block (None: Raman only, as every xml7 slot row)
+LIBS_AT: str | None = None
 LINE_TEMPERATURES = (8000, 8500, 9000, 9500, 10000, 10500, 11000, 11500, 12000)
 _PEAK = re.compile(r'<peak rel="([\d.]+)">([\d .]+)</peak>')
 
@@ -146,7 +159,9 @@ def read_prompt(s: x2.Sample) -> str:
 
 
 def slot_prompt(s: x2.Sample, names_before: list[str]) -> str:
-    return fim(x7.doc(x6.phases_text(list(names_before) + ["?"], len(names_before)), x6.block(s)))
+    phases, raman = x6.phases_text(list(names_before) + ["?"], len(names_before)), x6.block(s)
+    libs = x4.libs_text(s) if LIBS_AT and s.libs else ""
+    return fim(x7.doc(*((libs, phases, raman) if LIBS_AT == "before" else (phases, raman, libs))))
 
 
 def slot_ctx_prompt(s: x2.Sample, elements: str, names_before: list[str]) -> str:
@@ -457,7 +472,10 @@ def drive(gen, items: list[dict], fmt=None, trace: list | None = None) -> list[d
             break
         P = []
         for i, left, _ in live:
-            p, step = fmt.single(sub_sample(items[i]["sample"], left))
+            sub = sub_sample(items[i]["sample"], left)
+            if LIBS_AT:  # the whole sample's lines beside the leftover
+                sub.libs = items[i]["sample"].libs
+            p, step = fmt.single(sub)
             P.append(p)
         outs = gen(P, step)
         cand = []
@@ -548,11 +566,54 @@ def score_chain(it: dict, r: dict) -> dict:
 
 # ── the runs ─────────────────────────────────────────────────────────
 def items_for(args):
-    return ps.build(set(args.sets.split(",")), args.records, args.realmix, seed=args.seed, scale=args.scale, floor=args.floor, libs_all=args.libs_all)
+    sets = set(args.sets.split(","))
+    items = ps.build(sets, args.records, args.realmix, seed=args.seed, scale=args.scale, floor=args.floor, libs_all=args.libs_all)
+    return items + (base_items(args.records) if "base" in sets else [])
+
+
+def base_items(records: str) -> list[dict]:
+    """(2026-11-04, the operator: "These numbers look a bit different than the 1666 mineral base") every species of the
+    draw pool -- trained, not val, with a canonical spectrum: probe_steps.build's train_names -- once, as the clean
+    single (its six strongest canonical bands, rel shown); no seed draws it."""
+    import corpus_xml_variation as cv
+
+    trained, _, _ = ps.pl.load(records)
+    canon, _, _ = cv.load_spectra()
+    out = []
+    for r in sorted((r for r in trained if not cx.is_val(f"xml:{r.species}") and r.species in canon), key=lambda r: r.species):
+        top6 = x2.sv.strongest(canon[r.species], 6)
+        s = ps.px._sample(top6, [frozenset({0})] * len(top6), [(r.species, cx.record_elements(r))], rel=True, kind="single")
+        out.append({"cond": "base", "sub": "exact·k6·rel", "gold": [r.species], "sample": s})
+    return out
 
 
 def meta(it: dict) -> dict:
     return {k: v for k, v in it.items() if k not in ("sample", "no_owners", "paper_bands", "floor", "canon")}
+
+
+def twinnable(it: dict) -> bool:
+    """A Raman-only sample of the probe sets (not a twin already, not LIBS alone, not a paper's mixture)."""
+    s = it["sample"]
+    return bool(s.bands) and not s.libs and not it.get("no_owners") and it["cond"] != "realmix"  # the floor drops no_owners
+
+
+def twinnable_row(r: dict) -> bool:
+    """twinnable() read off a chain row: the sets that carry LIBS are these subs, the papers' are realmix."""
+    return r["cond"] != "realmix" and r.get("sub") not in ("raman+libs", "both", "libs")
+
+
+def libs_twins(items: list[dict], by: dict) -> list[dict]:
+    """Each twinnable sample again with the LIBS lines of the formulas of the phases it was built from at cx.LIBS_T
+    (probe_steps.build's mixture twin: a two-phase draw's both species, the floor notwithstanding), in order."""
+    out = []
+    for it in items:
+        if not twinnable(it):
+            continue
+        s = it["sample"]
+        names = [it["a"], it["b"]] if it.get("a") and 0 < (it.get("share") or 0) < 1 else [n for n, _ in s.phases]
+        libs = (list(cr._peaks_at("".join(by[n].formula for n in names), cx.LIBS_T)), cx.LIBS_T)
+        out.append({**it, "sample": dataclasses.replace(s, libs=libs), "libs_twin": True})
+    return out
 
 
 def run_shapes(args, gen, refs) -> list[dict]:
@@ -706,6 +767,8 @@ def run_plus(args, gen, refs) -> list[dict]:
 
 def run_chain(args, gen, refs, trace=None) -> list[dict]:
     items = [it for it in items_for(args) if it["cond"] != "lookup" and it["sample"].bands]
+    if getattr(args, "libs_twins", False):
+        items = libs_twins(items, refs[0])
     fmt = FORMATS[args.format]()
     res = drive(gen, items, fmt, trace)
     if args.format == "xml7":
@@ -717,7 +780,42 @@ def run_chain(args, gen, refs, trace=None) -> list[dict]:
     return rows
 
 
+ROUTE_CONDS = ("single", "impsingle", "real", "modality", "base")
+
+
+def route_slot_prompt(written: str, grid: int) -> str:
+    """Slot 1 on the bands the model wrote for an element set (e2b's answer, verbatim, as the block)."""
+    return fim(x7.doc(x6.phases_text(["?"], 0), f'<raman resolution_cm1="{grid}">{written}</raman>'))
+
+
+def run_libsroute(args, gen, refs) -> list[dict]:
+    """LIBS through the trained shapes, composed in code, on the single-phase LIBS twins: read -> elements -> e2b ->
+    slot 1 on the written bands; the name kept when its recall claims the block (FLOOR bands, or all of a shorter
+    block) and its species -> elements equals the read."""
+    obs = [it for it in items_for(args) if it["cond"] != "lookup" and it["sample"].bands]
+    items = [it for it in libs_twins(obs, refs[0]) if it["cond"] in ROUTE_CONDS]
+    S = [it["sample"] for it in items]
+    E = [ps.parse_elements(clean(g)) for g in gen([read_prompt(s) for s in S], "read")]
+    W = [clean(g).split("</raman>", 1)[0] for g in gen([e2b_prompt(e, s.grid) for e, s in zip(E, S)], "e2b")]
+    named = [n if n != STOP else "" for n in (parse_slot(g) for g in gen([route_slot_prompt(w, s.grid) for w, s in zip(W, S)], "slot"))]
+    need = sorted({(s.grid, n) for s, n in zip(S, named) if n})
+    rec = dict(zip(need, (parse_bands(g) for g in gen([recall_prompt(n, g) for g, n in need], "recall"))))
+    names = sorted({n for _, n in need})
+    el = dict(zip(names, (ps.parse_elements(clean(g)) for g in gen([fact_prompt("species", "elements", n) for n in names], "elements"))))
+    rows = []
+    for it, s, e, w, n in zip(items, S, E, W, named):
+        bands = [b for b, _, _ in s.bands]
+        c = claim(rec.get((s.grid, n), []), bands, set(), s.grid) if n else []
+        g_rec, g_el = bool(n) and len(c) >= min(FLOOR, len(bands)), bool(n) and el.get(n) == e
+        rows.append({**meta(it), "step": "libsroute", "read": e, "read_ok": e == x4.elements_of(s), "written": parse_bands(w), "name": n,
+                     "right": bool(n) and hit(n, it["gold"][0]), "claimed": len(c), "gate_recall": g_rec, "gate_elements": g_el,
+                     "accepted": g_rec and g_el})  # fmt: skip
+    return rows
+
+
 def run(args) -> int:
+    global LIBS_AT
+    LIBS_AT = getattr(args, "libs_at", None)
     refs = load_refs(args.records)
     import registry
 
@@ -731,11 +829,11 @@ def run(args) -> int:
     gen = make_gen(backend)
     t0 = time.time()
     try:
-        rows = {"shapes": run_shapes, "plus": run_plus, "chain": run_chain}[args.mode](args, gen, refs)
+        rows = {"shapes": run_shapes, "plus": run_plus, "chain": run_chain, "libsroute": run_libsroute}[args.mode](args, gen, refs)
     finally:
         backend.close()
     for r in rows:
-        r.update({"model": args.label, "mode": args.mode, "seed": args.seed, "backend": args.backend})
+        r.update({"model": args.label, "mode": args.mode, "seed": args.seed, "backend": args.backend, "libs_at": LIBS_AT})
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as fh:
         for r in rows:
@@ -855,11 +953,56 @@ def report(paths: list[str]) -> str:
     return "\n".join(L)
 
 
+def pair_twins(raman_path: str, twin_path: str) -> list[tuple[dict, dict]]:
+    """A seed's Raman-only chain rows paired in order with the same seed's --libs-twins rows (chain or libsroute)."""
+    R = [r for r in map(json.loads, open(raman_path)) if r.get("step") == "chain" and twinnable_row(r)]
+    T = [r for r in map(json.loads, open(twin_path)) if r.get("step") in ("chain", "libsroute")]
+    if T and T[0]["step"] == "libsroute":
+        R = [r for r in R if r["cond"] in ROUTE_CONDS]
+    same = lambda a, b: all(a.get(k) == b.get(k) for k in ("cond", "sub", "gold", "a", "b", "share"))  # noqa: E731
+    if len(R) != len(T) or not all(same(a, b) for a, b in zip(R, T)):
+        raise SystemExit(f"{twin_path} does not pair with {raman_path} ({len(T)} against {len(R)} rows)")
+    return list(zip(R, T))
+
+
+def libs_recovery(raman: list[str], twin: list[str]) -> str:
+    """The Raman-only misses and whether LIBS recovers them, by set: a chain twin recovers a miss when it is right
+    (every phase named with the checks; the first name), loses a hit when it is not; a libsroute row recovers a miss
+    when its accepted name is right (and is a false accept on a hit when its accepted name is wrong)."""
+    pairs = [p for rp, tp in zip(raman, twin) for p in pair_twins(rp, tp)]
+    route = bool(pairs) and pairs[0][1]["step"] == "libsroute"
+    by = collections.defaultdict(list)
+    for a, b in pairs:
+        by[_set(a)].append((a, b))
+        by["**single-phase**" if a["gold_n"] == 1 else "**two-phase**"].append((a, b))
+    pc = lambda n, d: f"{n} ({100 * n / d:.1f} %)" if d else "–"  # noqa: E731
+    if route:
+        L = ["| set | Raman-only misses | the route names it right | accepted | recovered (accepted, right) | accepted, wrong | false accepts on hits |",
+             "|---|---|---|---|---|---|---|"]  # fmt: skip
+        for k in sorted(by, key=lambda k: (k.startswith("**"), k)):
+            miss = [b for a, b in by[k] if not a["checked_every"]]
+            hits = [b for a, b in by[k] if a["checked_every"]]
+            L.append(f"| {k} | {len(miss)} | {pc(sum(b['right'] for b in miss), len(miss))} | {pc(sum(b['accepted'] for b in miss), len(miss))} | "
+                     f"{pc(sum(b['accepted'] and b['right'] for b in miss), len(miss))} | {pc(sum(b['accepted'] and not b['right'] for b in miss), len(miss))} | "
+                     f"{pc(sum(b['accepted'] and not b['right'] for b in hits), len(hits))} |")  # fmt: skip
+        return "\n".join(L)
+    L = ["| set | Raman-only misses (every phase, checks) | recovered with LIBS | hits lost | first-name misses | recovered | hits lost |",
+         "|---|---|---|---|---|---|---|"]  # fmt: skip
+    for k in sorted(by, key=lambda k: (k.startswith("**"), k)):
+        cells = []
+        for m in ("checked_every", "checked_first_ok"):
+            miss = [b for a, b in by[k] if not a[m]]
+            hits = [b for a, b in by[k] if a[m]]
+            cells += [str(len(miss)), pc(sum(bool(b[m]) for b in miss), len(miss)), pc(sum(not b[m] for b in hits), len(hits))]
+        L.append(f"| {k} | " + " | ".join(cells) + " |")
+    return "\n".join(L)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", help="a registry name")
     ap.add_argument("--label", default="")
-    ap.add_argument("--mode", choices=("shapes", "plus", "chain"), default="shapes")
+    ap.add_argument("--mode", choices=("shapes", "plus", "chain", "libsroute"), default="shapes")
     ap.add_argument("--format", choices=sorted(FORMATS), default="xml7", help="the chain's prompts (xml6 / xml5: the baselines)")
     ap.add_argument("--backend", choices=("q8", "hf"), default="q8")
     ap.add_argument("--device", default="0", help="the GPU index (q8) or cuda:N (hf)")
@@ -872,11 +1015,18 @@ def main() -> int:
     ap.add_argument("--scale", type=float, default=1.0)
     ap.add_argument("--floor", action="store_true")
     ap.add_argument("--libs-all", action="store_true", help="every two-phase mixture's raman+libs twin (probe_steps.build)")
+    ap.add_argument("--libs-twins", action="store_true", help="every Raman-only sample with its phases' LIBS lines (chain / libsroute)")
+    ap.add_argument("--libs-at", choices=("before", "after"), default=None, help="the slot prompts show the LIBS block before the phases / after the Raman block")
     ap.add_argument("--out", default="")
     ap.add_argument("--report", nargs="*")
+    ap.add_argument("--recovery", nargs="*", help="the Raman-only chain files, seed by seed (with --twins in the same order)")
+    ap.add_argument("--twins", nargs="*", help="the --libs-twins files (chain or libsroute) for --recovery")
     a = ap.parse_args()
     if a.report:
         print(report(a.report))
+        return 0
+    if a.recovery:
+        print(libs_recovery(a.recovery, a.twins or []))
         return 0
     a.label = a.label or a.model
     return run(a)
