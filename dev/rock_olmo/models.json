@@ -1093,8 +1093,17 @@
       "parent": "p27b-c7-xml4-r44-s1",
       "path": "~/models/rock-olmo/p28d-c7-xml7-r48-s2/final",
       "run_dir": "~/models/rock-olmo/p28d-c7-xml7-r48-s2",
-      "result": "running: §28d stage 2 budget arm in xml7 (the basics, one field in and one field out: read, element -> lines, the slot with the reserved stop, recall, bands -> elements, elements -> bands, species -> formula / elements, formula -> elements; p28's draws), held at 2.13757e-5 from p27b's hot stage-1 endpoint, moments carried; Liger + micro-batch 4 + eval-batch 2",
+      "result": "§28d budget arm in xml7 (the basics, one field in and one field out; 4,872 steps held at 2.13757e-5 from p27b's hot stage 1, 159.6 M tokens, 26.79 M tok/h on Liger + micro-batch 4): GENERAL 58.3, MMLU 36.54 (full 35.27), wikitext 18.18, LAMBADA 44.2, copy exact 0.186 / NLL 4.680 -- the lineage's best budget endpoint on GENERAL, wikitext and copy; the parent of the anneal (PROCEDURE §28d)",
       "fp32": "~/models/rock-olmo/p28d-c7-xml7-r48-s2/final_fp32"
+    },
+    {
+      "name": "p28d-c7-xml7-r48-s2a",
+      "date": "2026-11-03",
+      "parent": "p28d-c7-xml7-r48-s2",
+      "path": "~/models/rock-olmo/p28d-c7-xml7-r48-s2a/final",
+      "run_dir": "~/models/rock-olmo/p28d-c7-xml7-r48-s2a",
+      "result": "§28d the standard 1,000-step anneal (1-sqrt to 0, 32.8 M tokens): GENERAL 58.87 (the best p28 anneal; p28-s2a 58.5, p28b-s2a 58.34, p28c-s2a 55.93), MMLU 38.25 (full 37.31), wikitext 19.60, LAMBADA 44.6, copy exact 0.182 / NLL 4.842; species geometry tracks element sets at rho 0.23 (layer 16; xml4/5 0.09-0.10, xml6 0.16); the stop emitted 95-100 % where due on held-out species, but 85 % early on their two-phase blocks; Q8 final-q8_0.gguf (PROCEDURE §28d)",
+      "fp32": "~/models/rock-olmo/p28d-c7-xml7-r48-s2a/final_fp32"
     }
   ],
   "groups": [
@@ -1560,7 +1569,8 @@
       "section": "28d",
       "design": "running: §28d stage 2 budget arm in xml7 (the basics, one field in and one field out: read, element -> lines, the slot with the reserved stop, recall, bands -> elements, elements -> bands, species -> formula / elements, formula -> elements; p28's draws), held at 2.13757e-5 from p27b's hot stage-1 endpoint, moments carried; Liger + micro-batch 4 + eval-batch 2",
       "models": [
-        "p28d-c7-xml7-r48-s2"
+        "p28d-c7-xml7-r48-s2",
+        "p28d-c7-xml7-r48-s2a"
       ]
     }
   ]

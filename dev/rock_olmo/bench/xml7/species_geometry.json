@@ -1,0 +1,2098 @@
+{
+ "names": [
+  "Albite",
+  "Anatase",
+  "Anhydrite",
+  "Aragonite",
+  "Calcite",
+  "Celestine",
+  "Cristobalite",
+  "Dolomite",
+  "Goethite",
+  "Gypsum",
+  "Hematite",
+  "Kleinite",
+  "Mackinawite",
+  "Magnesite",
+  "Marcasite",
+  "Orthoclase",
+  "Pyrite",
+  "Quartz",
+  "Rutile",
+  "Borax",
+  "Christelite",
+  "Copiapite",
+  "Coquimbite",
+  "Dinilawiite",
+  "Salammoniac",
+  "Ruifrancoite",
+  "Chamosite",
+  "Avdoninite",
+  "Pabstite",
+  "Fluorcalciomicrolite",
+  "Parabutlerite",
+  "Tuscanite",
+  "Stolzite",
+  "Tarbuttite",
+  "Nickelalumite",
+  "Calcurmolite",
+  "Danburite",
+  "Marokite",
+  "Vishnevite",
+  "Diadochite",
+  "Hingganite-(Y)",
+  "Seidozerite",
+  "Natrolite",
+  "Datolite",
+  "Heinrichite",
+  "Heulandite-Na",
+  "Mascagnite",
+  "Tyrolite",
+  "Hydropascoite",
+  "Marsaalamite-(Y)",
+  "Eddavidite",
+  "Ferrostrunzite",
+  "Zincolivenite",
+  "Caresite",
+  "Ankerite",
+  "Berlinite",
+  "Hectorite",
+  "Erdite",
+  "Opal",
+  "Molybdomenite",
+  "Eudialyte",
+  "Calcioferrite",
+  "Kutnohorite",
+  "Jouravskite",
+  "Arisite-(La)",
+  "Bobfergusonite",
+  "Montebrasite",
+  "Chalcocite",
+  "Dixenite",
+  "Pyroxmangite",
+  "Gmelinite-Ca",
+  "Franconite",
+  "Arthurite",
+  "Pseudolaueite",
+  "Buttgenbachite",
+  "Hydroniumjarosite",
+  "Elbaite",
+  "Macraeite",
+  "Veenite",
+  "Fairfieldite",
+  "Vandendriesscheite",
+  "Minyulite",
+  "Alumohydrocalcite",
+  "Serpierite",
+  "Rapidcreekite",
+  "Mushistonite",
+  "Corundum",
+  "Tsumebite",
+  "Arhbarite",
+  "Chapmanite",
+  "Nenadkevichite",
+  "Bustamite",
+  "Teallite",
+  "Lasalite",
+  "Bystrite",
+  "Sulphur",
+  "Orthoserpierite",
+  "Brunogeierite",
+  "Rhomboclase",
+  "Iquiqueite",
+  "Serandite",
+  "Cervantite",
+  "Dachiardite-Ca",
+  "Shomiokite-(Y)",
+  "Holtstamite",
+  "Azurite",
+  "Axinite-(Mn)",
+  "Ephesite",
+  "Voltaite",
+  "Nobleite",
+  "Livingstonite",
+  "Augite",
+  "Jahnsite-(MnMnZn)",
+  "Fluellite",
+  "Raguinite",
+  "Ettringite",
+  "Schiavinatoite",
+  "Tephroite",
+  "Tuite",
+  "Hexahydrite",
+  "Pollucite",
+  "Manjiroite",
+  "Thorite",
+  "Waylandite",
+  "Pseudowollastonite",
+  "Jacobsite",
+  "Lenoblite",
+  "Fettelite",
+  "Miserite",
+  "Belakovskiite",
+  "Steacyite",
+  "Serrabrancaite",
+  "Paravauxite",
+  "Brandtite",
+  "Catapleiite",
+  "Uralborite",
+  "Trechmannite",
+  "Paratacamite",
+  "Raslakite",
+  "Gysinite-(Ce)",
+  "Krennerite",
+  "Strontiojoaquinite",
+  "Babingtonite",
+  "Hexathioplumbite",
+  "Johanngeorgenstadtite",
+  "Kaliborite",
+  "Pascoite",
+  "Posnjakite",
+  "Glaucocerinite",
+  "Samuelsonite",
+  "Phosgenite",
+  "Hubeite",
+  "Muscovite",
+  "Carnotite",
+  "Genthelvite",
+  "Olshanskyite",
+  "Tungusite",
+  "Changoite",
+  "Abellaite",
+  "Iodargyrite",
+  "Sulvanite",
+  "Iriginite",
+  "Parahopeite",
+  "Ilmenite",
+  "Ferrobobfergusonite",
+  "Cumengeite",
+  "Gelosaite",
+  "Starkeyite",
+  "Cuprosklodowskite",
+  "Scholzite",
+  "Yanomamite",
+  "Lausenite",
+  "Margarite",
+  "Antipinite",
+  "Stishovite",
+  "Dickite",
+  "Adachiite",
+  "Lavinskyite",
+  "Dmisteinbergite",
+  "Yttrotungstite-(Y)",
+  "Malhmoodite",
+  "Cymrite",
+  "Johannite",
+  "Rubicline",
+  "Whitlockite",
+  "Moorhouseite",
+  "Euxenite-(Y)",
+  "Lovozerite",
+  "Beryl",
+  "Strontianite",
+  "Polybasite",
+  "Wakabayashilite",
+  "Trigonite",
+  "Kovdorskite",
+  "Klockmannite",
+  "Rosiaite",
+  "Boussingaultite",
+  "Raygrantite",
+  "Theisite",
+  "Pertlikite",
+  "Tiptopite",
+  "Shibkovite",
+  "Magnesio-fluoro-arfvedsonite",
+  "Wavellite",
+  "Calaverite",
+  "Pickeringite",
+  "Baryte",
+  "Nordstrandite",
+  "Namibite",
+  "Caryinite",
+  "Graphite",
+  "Orpiment",
+  "Coconinoite",
+  "Titantaramellite",
+  "Montroseite",
+  "Mitridatite",
+  "Nierite",
+  "Baotite",
+  "Gratonite",
+  "Vergasovaite",
+  "Tridymite",
+  "Whiteite-(CaMnMg)",
+  "Planerite",
+  "Bavsiite",
+  "Fleischerite",
+  "Trevorite",
+  "Gmelinite-Na",
+  "Gudmundite",
+  "Lithiophosphate",
+  "Pavonite",
+  "Bairdite",
+  "Carrollite",
+  "Aluminite",
+  "Bannisterite",
+  "Pararobertsite",
+  "Melanophlogite",
+  "Pleysteinite",
+  "Davidlloydite",
+  "Spencerite",
+  "Cancrinite",
+  "Ribbeite",
+  "Hauerite",
+  "Chondrodite",
+  "Jasmundite",
+  "Inyoite",
+  "Szomolnokite",
+  "Humboldtine",
+  "Beraunite",
+  "Boojumite",
+  "Willemite",
+  "Ferrofettelite",
+  "Magnesioalterite",
+  "Manandonite",
+  "Wairakite",
+  "Olenite",
+  "Satterlyite",
+  "Alumolukrahnite",
+  "Manganoneptunite",
+  "Inesite",
+  "Sarabauite",
+  "Poughite",
+  "Hentschelite",
+  "Macfallite",
+  "Delhayelite",
+  "Kasolite",
+  "Shenganfuite",
+  "Espadaite",
+  "Mooreite",
+  "Radhakrishnaite",
+  "Itsiite",
+  "Norbergite",
+  "Bismutotantalite",
+  "Nahcolite",
+  "Hochleitnerite",
+  "Zoisite",
+  "Forsterite",
+  "Magnesiocarpholite",
+  "Traskite",
+  "Plumbogaidonnayite",
+  "Ermeloite",
+  "Lomonosovite",
+  "Lorenzenite",
+  "Ramsbeckite",
+  "Pargasite",
+  "Allophane",
+  "Perroudite",
+  "Swedenborgite",
+  "Gagarinite-(Y)",
+  "Melanovanadite",
+  "Dietrichite",
+  "Warwickite",
+  "Pohlite",
+  "Offretite",
+  "Bigcreekite",
+  "Schuilingite-(Nd)",
+  "Teineite",
+  "Wadsleyite",
+  "Wulfenite",
+  "Volaschioite",
+  "Abelsonite",
+  "Ammoniozippeite",
+  "Lawsonite",
+  "Phosphuranylite",
+  "Preisingerite",
+  "Priderite",
+  "Zincolibethenite",
+  "Gustavite",
+  "Pararealgar",
+  "Pitiglianoite",
+  "Brushite",
+  "Juangodoyite",
+  "Luzonite",
+  "Atacamite",
+  "Sarrochite",
+  "Pyroaurite",
+  "Olivenite",
+  "Schaurteite",
+  "Cinnabar",
+  "Kozoite-(Nd)",
+  "Ericssonite",
+  "Klebelsbergite",
+  "Markeyite",
+  "Parafransoletite",
+  "Manaksite",
+  "Holfertite",
+  "Zanazziite",
+  "Flamite",
+  "Medaite",
+  "Kosnarite",
+  "Segerstromite",
+  "Creaseyite",
+  "Goldfieldite",
+  "Reedmergnerite",
+  "Kimuraite-(Y)",
+  "Arsenopyrite",
+  "Mosesite",
+  "Stenhuggarite",
+  "Actinolite",
+  "Kornerupine",
+  "Vauxite",
+  "Childrenite",
+  "Wittichenite",
+  "Renierite",
+  "Adelite",
+  "Sussexite",
+  "Ammonioleucite",
+  "Kamchatkite",
+  "Rasvumite",
+  "Tungstenite",
+  "Wolfeite",
+  "Francevillite",
+  "Sincosite",
+  "Leiteite",
+  "Birchite",
+  "Crookesite",
+  "Metaheinrichite",
+  "Maxwellite",
+  "Diamond",
+  "Wheatleyite",
+  "Schindlerite",
+  "Vuagnatite",
+  "Petalite",
+  "Seaborgite",
+  "Likasite",
+  "Semseyite",
+  "Rossmanite",
+  "Pentagonite",
+  "Heulandite-Sr",
+  "Niksergievite",
+  "Microcline",
+  "Arsentsumebite",
+  "Hillebrandite",
+  "Greifensteinite",
+  "Preobrazhenskite",
+  "Barbosalite",
+  "Benitoite",
+  "Scainiite",
+  "Amicite",
+  "Wenlanzhangite-(Y)",
+  "Plumbophyllite",
+  "Gonnardite",
+  "Nitratine",
+  "Herderite",
+  "Caysichite-(Y)",
+  "Hilgardite",
+  "Defernite",
+  "Cavansite",
+  "Ferrowyllieite",
+  "Keiviite-(Yb)",
+  "Parascholzite",
+  "Iranite",
+  "Scotlandite",
+  "Searlesite",
+  "Uzonite",
+  "Willhendersonite",
+  "Zabuyelite",
+  "Chalcopyrite",
+  "Meta-autunite",
+  "Perhamite",
+  "Phoenicochroite",
+  "Euchroite",
+  "Natromarkeyite",
+  "Hydroxyapophyllite-(K)",
+  "Zincorietveldite",
+  "Annabergite",
+  "Rynersonite",
+  "Phurcalite",
+  "Stillwellite-(Ce)",
+  "Ferrowodginite",
+  "Scorzalite",
+  "Jensenite",
+  "Aminoffite",
+  "Proto-ferro-suenoite",
+  "Hydroxylherderite",
+  "Hausmannite",
+  "Hydroredmondite",
+  "Ruizite",
+  "Tetrawickmanite",
+  "Manganite"
+ ],
+ "n_pairs": 87571,
+ "models": [
+  {
+   "label": "root s2i3-17000",
+   "name": "olmo-s2i3-17000",
+   "reserved": {
+    "<|fim_prefix|>": {
+     "emb_norm": 0.8973481059074402,
+     "head_norm": 1.0678622722625732,
+     "head_cos_untrained": 1.0000003576278687
+    },
+    "<|fim_middle|>": {
+     "emb_norm": 0.8868357539176941,
+     "head_norm": 1.0678657293319702,
+     "head_cos_untrained": 1.0000003576278687
+    },
+    "<|fim_suffix|>": {
+     "emb_norm": 0.8880060315132141,
+     "head_norm": 1.0678657293319702,
+     "head_cos_untrained": 1.000000238418579
+    },
+    "<|extra_id_0|> (stop)": {
+     "emb_norm": 0.8675534725189209,
+     "head_norm": 1.0678627490997314,
+     "head_cos_untrained": 1.000000238418579
+    }
+   },
+   "ordinary": {
+    "emb_norm_median": 9.886561393737793,
+    "head_norm_median": 1.1529139280319214
+   },
+   "layers": {
+    "4": {
+     "spearman_elements": 0.010750240006020513,
+     "spearman_bands": -0.0024923600058364775,
+     "spearman_spelling": 0.160655267726286,
+     "pairs": {
+      "Calcite / Aragonite": 0.15415745973587036,
+      "Pyrite / Marcasite": -0.06631415337324142,
+      "Quartz / Cristobalite": 0.06575171649456024,
+      "Rutile / Anatase": 0.19006595015525818,
+      "Calcite / Dolomite": 0.2632704973220825,
+      "Calcite / Magnesite": 0.19776175916194916,
+      "Gypsum / Anhydrite": 0.1740398406982422,
+      "Anhydrite / Celestine": -0.10477697849273682,
+      "Hematite / Goethite": 0.1687035858631134,
+      "Albite / Orthoclase": 0.058446891605854034,
+      "Kleinite / Mackinawite": -0.055018894374370575,
+      "Calcite / Quartz": 0.22156448662281036,
+      "Pyrite / Gypsum": 0.15749865770339966
+     },
+     "neighbours": {
+      "Calcite": [
+       "Alumohydrocalcite",
+       "Pentagonite",
+       "Chalcocite",
+       "Dolomite",
+       "Ammonioleucite"
+      ],
+      "Pyrite": [
+       "Arsenopyrite",
+       "Chalcopyrite",
+       "Iodargyrite",
+       "Anhydrite",
+       "Cymrite"
+      ],
+      "Quartz": [
+       "Graphite",
+       "Diamond",
+       "Opal",
+       "Calcite",
+       "Gypsum"
+      ],
+      "Kleinite": [
+       "Pleysteinite",
+       "Raguinite",
+       "Caryinite",
+       "Cancrinite",
+       "Avdoninite"
+      ]
+     }
+    },
+    "8": {
+     "spearman_elements": 0.009141269113999649,
+     "spearman_bands": -0.0027021130732077896,
+     "spearman_spelling": 0.1257039311293726,
+     "pairs": {
+      "Calcite / Aragonite": 0.3003890812397003,
+      "Pyrite / Marcasite": -0.10968032479286194,
+      "Quartz / Cristobalite": 0.14582867920398712,
+      "Rutile / Anatase": 0.4057278633117676,
+      "Calcite / Dolomite": 0.45678961277008057,
+      "Calcite / Magnesite": 0.38524067401885986,
+      "Gypsum / Anhydrite": 0.3127616345882416,
+      "Anhydrite / Celestine": -0.17802783846855164,
+      "Hematite / Goethite": 0.37495529651641846,
+      "Albite / Orthoclase": 0.12230315059423447,
+      "Kleinite / Mackinawite": -0.19458898901939392,
+      "Calcite / Quartz": 0.3591289818286896,
+      "Pyrite / Gypsum": 0.31144896149635315
+     },
+     "neighbours": {
+      "Calcite": [
+       "Hematite",
+       "Alumohydrocalcite",
+       "Dolomite",
+       "Pyrite",
+       "Petalite"
+      ],
+      "Pyrite": [
+       "Arsenopyrite",
+       "Chalcopyrite",
+       "Hematite",
+       "Anhydrite",
+       "Calcite"
+      ],
+      "Quartz": [
+       "Diamond",
+       "Graphite",
+       "Opal",
+       "Gypsum",
+       "Calcite"
+      ],
+      "Kleinite": [
+       "Tephroite",
+       "Cancrinite",
+       "Cumengeite",
+       "Teineite",
+       "Nierite"
+      ]
+     }
+    },
+    "12": {
+     "spearman_elements": 0.00641261758687047,
+     "spearman_bands": -0.0016056826522092042,
+     "spearman_spelling": 0.1491294229269349,
+     "pairs": {
+      "Calcite / Aragonite": 0.2857433557510376,
+      "Pyrite / Marcasite": -0.15685603022575378,
+      "Quartz / Cristobalite": 0.18052642047405243,
+      "Rutile / Anatase": 0.4595906734466553,
+      "Calcite / Dolomite": 0.45148587226867676,
+      "Calcite / Magnesite": 0.4183414578437805,
+      "Gypsum / Anhydrite": 0.33140262961387634,
+      "Anhydrite / Celestine": -0.17006945610046387,
+      "Hematite / Goethite": 0.3616015613079071,
+      "Albite / Orthoclase": 0.20839034020900726,
+      "Kleinite / Mackinawite": -0.3144250214099884,
+      "Calcite / Quartz": 0.3121032416820526,
+      "Pyrite / Gypsum": 0.2606709599494934
+     },
+     "neighbours": {
+      "Calcite": [
+       "Alumohydrocalcite",
+       "Augite",
+       "Petalite",
+       "Dolomite",
+       "Cristobalite"
+      ],
+      "Pyrite": [
+       "Arsenopyrite",
+       "Chalcopyrite",
+       "Anhydrite",
+       "Calcite",
+       "Hematite"
+      ],
+      "Quartz": [
+       "Gypsum",
+       "Graphite",
+       "Diamond",
+       "Opal",
+       "Corundum"
+      ],
+      "Kleinite": [
+       "Cumengeite",
+       "Tephroite",
+       "Ruizite",
+       "Gustavite",
+       "Vishnevite"
+      ]
+     }
+    },
+    "16": {
+     "spearman_elements": 0.0014830815222246962,
+     "spearman_bands": -0.003814373113862737,
+     "spearman_spelling": 0.1020874927312492,
+     "pairs": {
+      "Calcite / Aragonite": 0.1873365342617035,
+      "Pyrite / Marcasite": -0.19139790534973145,
+      "Quartz / Cristobalite": 0.11689580976963043,
+      "Rutile / Anatase": 0.6387470364570618,
+      "Calcite / Dolomite": 0.5160162448883057,
+      "Calcite / Magnesite": 0.4267525374889374,
+      "Gypsum / Anhydrite": 0.26093387603759766,
+      "Anhydrite / Celestine": -0.3336606025695801,
+      "Hematite / Goethite": 0.275590717792511,
+      "Albite / Orthoclase": 0.24893169105052948,
+      "Kleinite / Mackinawite": -0.4907909035682678,
+      "Calcite / Quartz": 0.2985648512840271,
+      "Pyrite / Gypsum": 0.15355654060840607
+     },
+     "neighbours": {
+      "Calcite": [
+       "Alumohydrocalcite",
+       "Olivenite",
+       "Cristobalite",
+       "Brushite",
+       "Dolomite"
+      ],
+      "Pyrite": [
+       "Chalcopyrite",
+       "Arsenopyrite",
+       "Calcite",
+       "Goethite",
+       "Olivenite"
+      ],
+      "Quartz": [
+       "Gypsum",
+       "Diamond",
+       "Graphite",
+       "Calcite",
+       "Corundum"
+      ],
+      "Kleinite": [
+       "Cumengeite",
+       "Gustavite",
+       "Ribbeite",
+       "Ruizite",
+       "Tephroite"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "label": "p27b-s1 (stage 1)",
+   "name": "p27b-c7-xml4-r44-s1",
+   "reserved": {
+    "<|fim_prefix|>": {
+     "emb_norm": 0.9053518772125244,
+     "head_norm": 1.072832465171814,
+     "head_cos_untrained": 0.8643818497657776,
+     "emb_cos_root": 0.9961028099060059,
+     "head_cos_root": 0.9159636497497559
+    },
+    "<|fim_middle|>": {
+     "emb_norm": 0.8986459374427795,
+     "head_norm": 1.0509729385375977,
+     "head_cos_untrained": 0.8431138396263123,
+     "emb_cos_root": 0.996197521686554,
+     "head_cos_root": 0.8934680819511414
+    },
+    "<|fim_suffix|>": {
+     "emb_norm": 0.8996109962463379,
+     "head_norm": 1.0531805753707886,
+     "head_cos_untrained": 0.8416588306427002,
+     "emb_cos_root": 0.9929949045181274,
+     "head_cos_root": 0.8988751173019409
+    },
+    "<|extra_id_0|> (stop)": {
+     "emb_norm": 0.8675534725189209,
+     "head_norm": 0.9929969310760498,
+     "head_cos_untrained": 1.000000238418579,
+     "emb_cos_root": 1.0000004768371582,
+     "head_cos_root": 0.9418492317199707
+    }
+   },
+   "ordinary": {
+    "emb_norm_median": 9.886500358581543,
+    "head_norm_median": 1.0522140264511108
+   },
+   "layers": {
+    "4": {
+     "spearman_elements": 0.03958614363253058,
+     "spearman_bands": 0.001592076376738891,
+     "spearman_spelling": 0.22676421063719748,
+     "pairs": {
+      "Calcite / Aragonite": 0.2130831778049469,
+      "Pyrite / Marcasite": -0.06685064733028412,
+      "Quartz / Cristobalite": 0.11805380135774612,
+      "Rutile / Anatase": 0.28207242488861084,
+      "Calcite / Dolomite": 0.3418566584587097,
+      "Calcite / Magnesite": 0.1668059229850769,
+      "Gypsum / Anhydrite": 0.19226811826229095,
+      "Anhydrite / Celestine": 0.002498101443052292,
+      "Hematite / Goethite": 0.2980394959449768,
+      "Albite / Orthoclase": 0.17593978345394135,
+      "Kleinite / Mackinawite": -0.0883253812789917,
+      "Calcite / Quartz": 0.3818715214729309,
+      "Pyrite / Gypsum": 0.16028033196926117
+     },
+     "neighbours": {
+      "Calcite": [
+       "Alumohydrocalcite",
+       "Quartz",
+       "Dolomite",
+       "Graphite",
+       "Ettringite"
+      ],
+      "Pyrite": [
+       "Arsenopyrite",
+       "Chalcopyrite",
+       "Anhydrite",
+       "Iodargyrite",
+       "Cymrite"
+      ],
+      "Quartz": [
+       "Calcite",
+       "Opal",
+       "Beryl",
+       "Graphite",
+       "Orthoclase"
+      ],
+      "Kleinite": [
+       "Pleysteinite",
+       "Raguinite",
+       "Caryinite",
+       "Cancrinite",
+       "Glaucocerinite"
+      ]
+     }
+    },
+    "8": {
+     "spearman_elements": 0.07352339519265597,
+     "spearman_bands": 0.013022882983058825,
+     "spearman_spelling": 0.1888109211363677,
+     "pairs": {
+      "Calcite / Aragonite": 0.5649883151054382,
+      "Pyrite / Marcasite": -0.05504395067691803,
+      "Quartz / Cristobalite": 0.37951505184173584,
+      "Rutile / Anatase": 0.563284158706665,
+      "Calcite / Dolomite": 0.6016854047775269,
+      "Calcite / Magnesite": 0.4507763981819153,
+      "Gypsum / Anhydrite": 0.35169824957847595,
+      "Anhydrite / Celestine": -0.0023278528824448586,
+      "Hematite / Goethite": 0.5176746845245361,
+      "Albite / Orthoclase": 0.39617806673049927,
+      "Kleinite / Mackinawite": -0.13028497993946075,
+      "Calcite / Quartz": 0.5797947645187378,
+      "Pyrite / Gypsum": 0.33708465099334717
+     },
+     "neighbours": {
+      "Calcite": [
+       "Dolomite",
+       "Quartz",
+       "Aragonite",
+       "Hematite",
+       "Alumohydrocalcite"
+      ],
+      "Pyrite": [
+       "Chalcopyrite",
+       "Arsenopyrite",
+       "Hematite",
+       "Calcite",
+       "Anhydrite"
+      ],
+      "Quartz": [
+       "Calcite",
+       "Corundum",
+       "Graphite",
+       "Diamond",
+       "Muscovite"
+      ],
+      "Kleinite": [
+       "Cancrinite",
+       "Caryinite",
+       "Pleysteinite",
+       "Avdoninite",
+       "Glaucocerinite"
+      ]
+     }
+    },
+    "12": {
+     "spearman_elements": 0.08466104234845166,
+     "spearman_bands": 0.015454621766633758,
+     "spearman_spelling": 0.22571336300295952,
+     "pairs": {
+      "Calcite / Aragonite": 0.5428110361099243,
+      "Pyrite / Marcasite": 0.02130519226193428,
+      "Quartz / Cristobalite": 0.3867853581905365,
+      "Rutile / Anatase": 0.5757267475128174,
+      "Calcite / Dolomite": 0.607778787612915,
+      "Calcite / Magnesite": 0.4906567931175232,
+      "Gypsum / Anhydrite": 0.38237544894218445,
+      "Anhydrite / Celestine": 0.10460572689771652,
+      "Hematite / Goethite": 0.46737658977508545,
+      "Albite / Orthoclase": 0.42535921931266785,
+      "Kleinite / Mackinawite": -0.030994344502687454,
+      "Calcite / Quartz": 0.48157212138175964,
+      "Pyrite / Gypsum": 0.24152931571006775
+     },
+     "neighbours": {
+      "Calcite": [
+       "Alumohydrocalcite",
+       "Dolomite",
+       "Aragonite",
+       "Magnesite",
+       "Quartz"
+      ],
+      "Pyrite": [
+       "Chalcopyrite",
+       "Arsenopyrite",
+       "Hematite",
+       "Calcite",
+       "Anhydrite"
+      ],
+      "Quartz": [
+       "Calcite",
+       "Opal",
+       "Graphite",
+       "Orthoclase",
+       "Diamond"
+      ],
+      "Kleinite": [
+       "Caryinite",
+       "Cancrinite",
+       "Pleysteinite",
+       "Glaucocerinite",
+       "Raguinite"
+      ]
+     }
+    },
+    "16": {
+     "spearman_elements": 0.09331475303021985,
+     "spearman_bands": 0.013090406739709987,
+     "spearman_spelling": 0.21756555360347363,
+     "pairs": {
+      "Calcite / Aragonite": 0.2628125846385956,
+      "Pyrite / Marcasite": 0.12381993234157562,
+      "Quartz / Cristobalite": 0.3647075891494751,
+      "Rutile / Anatase": 0.6395151019096375,
+      "Calcite / Dolomite": 0.5407267808914185,
+      "Calcite / Magnesite": 0.3727216124534607,
+      "Gypsum / Anhydrite": 0.4115692377090454,
+      "Anhydrite / Celestine": 0.1328369677066803,
+      "Hematite / Goethite": 0.4216737747192383,
+      "Albite / Orthoclase": 0.4913109838962555,
+      "Kleinite / Mackinawite": -0.028158796951174736,
+      "Calcite / Quartz": 0.5145282745361328,
+      "Pyrite / Gypsum": 0.16883018612861633
+     },
+     "neighbours": {
+      "Calcite": [
+       "Alumohydrocalcite",
+       "Dolomite",
+       "Quartz",
+       "Brushite",
+       "Ettringite"
+      ],
+      "Pyrite": [
+       "Chalcopyrite",
+       "Arsenopyrite",
+       "Pyroxmangite",
+       "Calcite",
+       "Quartz"
+      ],
+      "Quartz": [
+       "Calcite",
+       "Microcline",
+       "Orthoclase",
+       "Albite",
+       "Opal"
+      ],
+      "Kleinite": [
+       "Caryinite",
+       "Cancrinite",
+       "Kosnarite",
+       "Veenite",
+       "Bannisterite"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "label": "p27b-s2a (xml4)",
+   "name": "p27b-c7-xml4-r44-s2a",
+   "reserved": {
+    "<|fim_prefix|>": {
+     "emb_norm": 0.9034473896026611,
+     "head_norm": 1.0357787609100342,
+     "head_cos_untrained": 0.8161246180534363,
+     "emb_cos_root": 0.9928634762763977,
+     "head_cos_root": 0.8779081106185913
+    },
+    "<|fim_middle|>": {
+     "emb_norm": 0.9011614322662354,
+     "head_norm": 1.0159142017364502,
+     "head_cos_untrained": 0.7730011940002441,
+     "emb_cos_root": 0.9932905435562134,
+     "head_cos_root": 0.8411450982093811
+    },
+    "<|fim_suffix|>": {
+     "emb_norm": 0.9049087166786194,
+     "head_norm": 1.0234613418579102,
+     "head_cos_untrained": 0.7741047739982605,
+     "emb_cos_root": 0.99008709192276,
+     "head_cos_root": 0.8477721810340881
+    },
+    "<|extra_id_0|> (stop)": {
+     "emb_norm": 0.8675534725189209,
+     "head_norm": 1.00788414478302,
+     "head_cos_untrained": 1.000000238418579,
+     "emb_cos_root": 1.0000004768371582,
+     "head_cos_root": 0.8834375143051147
+    }
+   },
+   "ordinary": {
+    "emb_norm_median": 9.886611938476562,
+    "head_norm_median": 1.0010297298431396
+   },
+   "layers": {
+    "4": {
+     "spearman_elements": 0.04573734823066334,
+     "spearman_bands": 0.011119308041106338,
+     "spearman_spelling": 0.2361275472448143,
+     "pairs": {
+      "Calcite / Aragonite": 0.18583858013153076,
+      "Pyrite / Marcasite": 0.04181531444191933,
+      "Quartz / Cristobalite": 0.12069724500179291,
+      "Rutile / Anatase": 0.23726807534694672,
+      "Calcite / Dolomite": 0.2503296434879303,
+      "Calcite / Magnesite": 0.1480497121810913,
+      "Gypsum / Anhydrite": 0.14590993523597717,
+      "Anhydrite / Celestine": 0.07272715121507645,
+      "Hematite / Goethite": 0.2685950696468353,
+      "Albite / Orthoclase": 0.17888325452804565,
+      "Kleinite / Mackinawite": -0.05397963151335716,
+      "Calcite / Quartz": 0.29415759444236755,
+      "Pyrite / Gypsum": 0.14045760035514832
+     },
+     "neighbours": {
+      "Calcite": [
+       "Alumohydrocalcite",
+       "Quartz",
+       "Dolomite",
+       "Graphite",
+       "Chalcocite"
+      ],
+      "Pyrite": [
+       "Arsenopyrite",
+       "Chalcopyrite",
+       "Iodargyrite",
+       "Anhydrite",
+       "Cymrite"
+      ],
+      "Quartz": [
+       "Calcite",
+       "Opal",
+       "Beryl",
+       "Corundum",
+       "Pyrite"
+      ],
+      "Kleinite": [
+       "Pleysteinite",
+       "Caryinite",
+       "Glaucocerinite",
+       "Cancrinite",
+       "Raguinite"
+      ]
+     }
+    },
+    "8": {
+     "spearman_elements": 0.08930598576376098,
+     "spearman_bands": 0.045742829891150846,
+     "spearman_spelling": 0.16095441366568092,
+     "pairs": {
+      "Calcite / Aragonite": 0.34581753611564636,
+      "Pyrite / Marcasite": 0.07435858249664307,
+      "Quartz / Cristobalite": 0.21499620378017426,
+      "Rutile / Anatase": 0.3897589445114136,
+      "Calcite / Dolomite": 0.3690577745437622,
+      "Calcite / Magnesite": 0.24487704038619995,
+      "Gypsum / Anhydrite": 0.2488810271024704,
+      "Anhydrite / Celestine": 0.1400742530822754,
+      "Hematite / Goethite": 0.40569326281547546,
+      "Albite / Orthoclase": 0.31479260325431824,
+      "Kleinite / Mackinawite": -0.08467688411474228,
+      "Calcite / Quartz": 0.4173296391963959,
+      "Pyrite / Gypsum": 0.2650919556617737
+     },
+     "neighbours": {
+      "Calcite": [
+       "Quartz",
+       "Alumohydrocalcite",
+       "Dolomite",
+       "Aragonite",
+       "Ankerite"
+      ],
+      "Pyrite": [
+       "Chalcopyrite",
+       "Arsenopyrite",
+       "Hematite",
+       "Goethite",
+       "Quartz"
+      ],
+      "Quartz": [
+       "Calcite",
+       "Corundum",
+       "Albite",
+       "Pyrite",
+       "Opal"
+      ],
+      "Kleinite": [
+       "Pleysteinite",
+       "Caryinite",
+       "Cancrinite",
+       "Glaucocerinite",
+       "Raguinite"
+      ]
+     }
+    },
+    "12": {
+     "spearman_elements": 0.09213439471781353,
+     "spearman_bands": 0.04896450636988672,
+     "spearman_spelling": 0.17465699517696415,
+     "pairs": {
+      "Calcite / Aragonite": 0.3619919717311859,
+      "Pyrite / Marcasite": 0.12623199820518494,
+      "Quartz / Cristobalite": 0.22245632112026215,
+      "Rutile / Anatase": 0.3508395254611969,
+      "Calcite / Dolomite": 0.4382600784301758,
+      "Calcite / Magnesite": 0.2992715537548065,
+      "Gypsum / Anhydrite": 0.2520337998867035,
+      "Anhydrite / Celestine": 0.10627555102109909,
+      "Hematite / Goethite": 0.3937199115753174,
+      "Albite / Orthoclase": 0.2577347159385681,
+      "Kleinite / Mackinawite": -0.09886421263217926,
+      "Calcite / Quartz": 0.29756349325180054,
+      "Pyrite / Gypsum": 0.1541668027639389
+     },
+     "neighbours": {
+      "Calcite": [
+       "Alumohydrocalcite",
+       "Dolomite",
+       "Aragonite",
+       "Graphite",
+       "Magnesite"
+      ],
+      "Pyrite": [
+       "Arsenopyrite",
+       "Chalcopyrite",
+       "Goethite",
+       "Manganite",
+       "Hematite"
+      ],
+      "Quartz": [
+       "Opal",
+       "Corundum",
+       "Graphite",
+       "Calcite",
+       "Pyrite"
+      ],
+      "Kleinite": [
+       "Pleysteinite",
+       "Caryinite",
+       "Raguinite",
+       "Avdoninite",
+       "Cancrinite"
+      ]
+     }
+    },
+    "16": {
+     "spearman_elements": 0.0885122830836162,
+     "spearman_bands": 0.04171223902037422,
+     "spearman_spelling": 0.15810109436907527,
+     "pairs": {
+      "Calcite / Aragonite": 0.19333958625793457,
+      "Pyrite / Marcasite": 0.05867829546332359,
+      "Quartz / Cristobalite": 0.12463203817605972,
+      "Rutile / Anatase": 0.25382450222969055,
+      "Calcite / Dolomite": 0.23064294457435608,
+      "Calcite / Magnesite": 0.1347658485174179,
+      "Gypsum / Anhydrite": 0.17264871299266815,
+      "Anhydrite / Celestine": 0.07230977714061737,
+      "Hematite / Goethite": 0.32966309785842896,
+      "Albite / Orthoclase": 0.13556966185569763,
+      "Kleinite / Mackinawite": -0.08358297497034073,
+      "Calcite / Quartz": 0.19683147966861725,
+      "Pyrite / Gypsum": 0.11987868696451187
+     },
+     "neighbours": {
+      "Calcite": [
+       "Alumohydrocalcite",
+       "Dolomite",
+       "Graphite",
+       "Chalcocite",
+       "Quartz"
+      ],
+      "Pyrite": [
+       "Chalcopyrite",
+       "Arsenopyrite",
+       "Manganite",
+       "Hematite",
+       "Goethite"
+      ],
+      "Quartz": [
+       "Opal",
+       "Calcite",
+       "Orthoclase",
+       "Margarite",
+       "Graphite"
+      ],
+      "Kleinite": [
+       "Pleysteinite",
+       "Caryinite",
+       "Ruifrancoite",
+       "Raguinite",
+       "Cancrinite"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "label": "p28-s2a (xml5)",
+   "name": "p28-c7-xml5-r45-s2a",
+   "reserved": {
+    "<|fim_prefix|>": {
+     "emb_norm": 0.9087715148925781,
+     "head_norm": 1.0303771495819092,
+     "head_cos_untrained": 0.8087230920791626,
+     "emb_cos_root": 0.9913395047187805,
+     "head_cos_root": 0.8701313138008118
+    },
+    "<|fim_middle|>": {
+     "emb_norm": 0.9023634791374207,
+     "head_norm": 1.010697364807129,
+     "head_cos_untrained": 0.7604224681854248,
+     "emb_cos_root": 0.9922451972961426,
+     "head_cos_root": 0.8268445730209351
+    },
+    "<|fim_suffix|>": {
+     "emb_norm": 0.9065526723861694,
+     "head_norm": 1.0210309028625488,
+     "head_cos_untrained": 0.7647219896316528,
+     "emb_cos_root": 0.9900450110435486,
+     "head_cos_root": 0.8358726501464844
+    },
+    "<|extra_id_0|> (stop)": {
+     "emb_norm": 0.8675534725189209,
+     "head_norm": 1.0177381038665771,
+     "head_cos_untrained": 1.000000238418579,
+     "emb_cos_root": 1.0000004768371582,
+     "head_cos_root": 0.8727818727493286
+    }
+   },
+   "ordinary": {
+    "emb_norm_median": 9.886638641357422,
+    "head_norm_median": 0.9898035526275635
+   },
+   "layers": {
+    "4": {
+     "spearman_elements": 0.04767272627529371,
+     "spearman_bands": 0.009543757458952893,
+     "spearman_spelling": 0.2335506218765009,
+     "pairs": {
+      "Calcite / Aragonite": 0.17603960633277893,
+      "Pyrite / Marcasite": 0.02184399962425232,
+      "Quartz / Cristobalite": 0.09204127639532089,
+      "Rutile / Anatase": 0.2696607708930969,
+      "Calcite / Dolomite": 0.257718950510025,
+      "Calcite / Magnesite": 0.12723290920257568,
+      "Gypsum / Anhydrite": 0.13720232248306274,
+      "Anhydrite / Celestine": 0.005918951705098152,
+      "Hematite / Goethite": 0.30834782123565674,
+      "Albite / Orthoclase": 0.16028475761413574,
+      "Kleinite / Mackinawite": -0.045527998358011246,
+      "Calcite / Quartz": 0.30341508984565735,
+      "Pyrite / Gypsum": 0.14785125851631165
+     },
+     "neighbours": {
+      "Calcite": [
+       "Alumohydrocalcite",
+       "Quartz",
+       "Dolomite",
+       "Chalcocite",
+       "Graphite"
+      ],
+      "Pyrite": [
+       "Arsenopyrite",
+       "Chalcopyrite",
+       "Iodargyrite",
+       "Anhydrite",
+       "Cymrite"
+      ],
+      "Quartz": [
+       "Calcite",
+       "Diamond",
+       "Graphite",
+       "Opal",
+       "Corundum"
+      ],
+      "Kleinite": [
+       "Pleysteinite",
+       "Caryinite",
+       "Glaucocerinite",
+       "Raguinite",
+       "Avdoninite"
+      ]
+     }
+    },
+    "8": {
+     "spearman_elements": 0.09612034601994372,
+     "spearman_bands": 0.03166843097667794,
+     "spearman_spelling": 0.15779588405439027,
+     "pairs": {
+      "Calcite / Aragonite": 0.35637903213500977,
+      "Pyrite / Marcasite": 0.060993365943431854,
+      "Quartz / Cristobalite": 0.2218221127986908,
+      "Rutile / Anatase": 0.43946418166160583,
+      "Calcite / Dolomite": 0.39695021510124207,
+      "Calcite / Magnesite": 0.2839871048927307,
+      "Gypsum / Anhydrite": 0.2205672413110733,
+      "Anhydrite / Celestine": 0.018256599083542824,
+      "Hematite / Goethite": 0.4749256670475006,
+      "Albite / Orthoclase": 0.2801193594932556,
+      "Kleinite / Mackinawite": -0.022857338190078735,
+      "Calcite / Quartz": 0.44755733013153076,
+      "Pyrite / Gypsum": 0.2733258903026581
+     },
+     "neighbours": {
+      "Calcite": [
+       "Quartz",
+       "Dolomite",
+       "Alumohydrocalcite",
+       "Hematite",
+       "Aragonite"
+      ],
+      "Pyrite": [
+       "Arsenopyrite",
+       "Chalcopyrite",
+       "Goethite",
+       "Hematite",
+       "Quartz"
+      ],
+      "Quartz": [
+       "Calcite",
+       "Diamond",
+       "Gypsum",
+       "Corundum",
+       "Graphite"
+      ],
+      "Kleinite": [
+       "Caryinite",
+       "Pleysteinite",
+       "Cancrinite",
+       "Glaucocerinite",
+       "Antipinite"
+      ]
+     }
+    },
+    "12": {
+     "spearman_elements": 0.09956191410369795,
+     "spearman_bands": 0.0353212703678312,
+     "spearman_spelling": 0.1792611881012755,
+     "pairs": {
+      "Calcite / Aragonite": 0.35027098655700684,
+      "Pyrite / Marcasite": 0.11293880641460419,
+      "Quartz / Cristobalite": 0.2473672777414322,
+      "Rutile / Anatase": 0.4401457905769348,
+      "Calcite / Dolomite": 0.3836953639984131,
+      "Calcite / Magnesite": 0.31743982434272766,
+      "Gypsum / Anhydrite": 0.2555229663848877,
+      "Anhydrite / Celestine": 0.04158679395914078,
+      "Hematite / Goethite": 0.44472020864486694,
+      "Albite / Orthoclase": 0.2406109869480133,
+      "Kleinite / Mackinawite": -0.04115613177418709,
+      "Calcite / Quartz": 0.25756746530532837,
+      "Pyrite / Gypsum": 0.1495639979839325
+     },
+     "neighbours": {
+      "Calcite": [
+       "Alumohydrocalcite",
+       "Dolomite",
+       "Aragonite",
+       "Magnesite",
+       "Chalcocite"
+      ],
+      "Pyrite": [
+       "Arsenopyrite",
+       "Chalcopyrite",
+       "Goethite",
+       "Hematite",
+       "Quartz"
+      ],
+      "Quartz": [
+       "Opal",
+       "Orthoclase",
+       "Diamond",
+       "Graphite",
+       "Albite"
+      ],
+      "Kleinite": [
+       "Pleysteinite",
+       "Caryinite",
+       "Cancrinite",
+       "Glaucocerinite",
+       "Strontiojoaquinite"
+      ]
+     }
+    },
+    "16": {
+     "spearman_elements": 0.09447066058885786,
+     "spearman_bands": 0.03007117129089313,
+     "spearman_spelling": 0.16709178510439837,
+     "pairs": {
+      "Calcite / Aragonite": 0.18064336478710175,
+      "Pyrite / Marcasite": 0.07395756244659424,
+      "Quartz / Cristobalite": 0.10600253939628601,
+      "Rutile / Anatase": 0.31192541122436523,
+      "Calcite / Dolomite": 0.21893726289272308,
+      "Calcite / Magnesite": 0.19534538686275482,
+      "Gypsum / Anhydrite": 0.16096000373363495,
+      "Anhydrite / Celestine": 0.06984662264585495,
+      "Hematite / Goethite": 0.37729793787002563,
+      "Albite / Orthoclase": 0.17349542677402496,
+      "Kleinite / Mackinawite": -0.028788993135094643,
+      "Calcite / Quartz": 0.17110344767570496,
+      "Pyrite / Gypsum": 0.08548858761787415
+     },
+     "neighbours": {
+      "Calcite": [
+       "Alumohydrocalcite",
+       "Graphite",
+       "Chalcocite",
+       "Dolomite",
+       "Magnesite"
+      ],
+      "Pyrite": [
+       "Arsenopyrite",
+       "Chalcopyrite",
+       "Goethite",
+       "Hematite",
+       "Amicite"
+      ],
+      "Quartz": [
+       "Sulphur",
+       "Diamond",
+       "Orthoclase",
+       "Graphite",
+       "Corundum"
+      ],
+      "Kleinite": [
+       "Pleysteinite",
+       "Cancrinite",
+       "Caryinite",
+       "Nenadkevichite",
+       "Teineite"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "label": "p28b-s2a (xml5)",
+   "name": "p28b-c7-xml5-r46-s2a",
+   "reserved": {
+    "<|fim_prefix|>": {
+     "emb_norm": 0.9088916182518005,
+     "head_norm": 1.02899968624115,
+     "head_cos_untrained": 0.805391788482666,
+     "emb_cos_root": 0.9912302494049072,
+     "head_cos_root": 0.8659491539001465
+    },
+    "<|fim_middle|>": {
+     "emb_norm": 0.9039185643196106,
+     "head_norm": 1.0042625665664673,
+     "head_cos_untrained": 0.7567031383514404,
+     "emb_cos_root": 0.9921443462371826,
+     "head_cos_root": 0.8220480680465698
+    },
+    "<|fim_suffix|>": {
+     "emb_norm": 0.9061017036437988,
+     "head_norm": 1.0179443359375,
+     "head_cos_untrained": 0.7623193264007568,
+     "emb_cos_root": 0.9899773001670837,
+     "head_cos_root": 0.8309965133666992
+    },
+    "<|extra_id_0|> (stop)": {
+     "emb_norm": 0.8675534725189209,
+     "head_norm": 1.0216448307037354,
+     "head_cos_untrained": 1.0000003576278687,
+     "emb_cos_root": 1.0000004768371582,
+     "head_cos_root": 0.8667957782745361
+    }
+   },
+   "ordinary": {
+    "emb_norm_median": 9.886608123779297,
+    "head_norm_median": 0.985717236995697
+   },
+   "layers": {
+    "4": {
+     "spearman_elements": 0.04367774929678539,
+     "spearman_bands": 0.010946606158814412,
+     "spearman_spelling": 0.22802406700541858,
+     "pairs": {
+      "Calcite / Aragonite": 0.2133505940437317,
+      "Pyrite / Marcasite": 0.002180461073294282,
+      "Quartz / Cristobalite": 0.12442119419574738,
+      "Rutile / Anatase": 0.2573983669281006,
+      "Calcite / Dolomite": 0.2549859285354614,
+      "Calcite / Magnesite": 0.1599573940038681,
+      "Gypsum / Anhydrite": 0.14751191437244415,
+      "Anhydrite / Celestine": 0.023546185344457626,
+      "Hematite / Goethite": 0.264058917760849,
+      "Albite / Orthoclase": 0.21011468768119812,
+      "Kleinite / Mackinawite": -0.018330559134483337,
+      "Calcite / Quartz": 0.31925705075263977,
+      "Pyrite / Gypsum": 0.1393715739250183
+     },
+     "neighbours": {
+      "Calcite": [
+       "Alumohydrocalcite",
+       "Quartz",
+       "Dolomite",
+       "Graphite",
+       "Aragonite"
+      ],
+      "Pyrite": [
+       "Arsenopyrite",
+       "Chalcopyrite",
+       "Anhydrite",
+       "Iodargyrite",
+       "Hexahydrite"
+      ],
+      "Quartz": [
+       "Calcite",
+       "Graphite",
+       "Opal",
+       "Orthoclase",
+       "Corundum"
+      ],
+      "Kleinite": [
+       "Pleysteinite",
+       "Glaucocerinite",
+       "Caryinite",
+       "Raguinite",
+       "Cancrinite"
+      ]
+     }
+    },
+    "8": {
+     "spearman_elements": 0.08864385302691138,
+     "spearman_bands": 0.029959677973883436,
+     "spearman_spelling": 0.14913911245234276,
+     "pairs": {
+      "Calcite / Aragonite": 0.4560900032520294,
+      "Pyrite / Marcasite": -0.010407926514744759,
+      "Quartz / Cristobalite": 0.25096291303634644,
+      "Rutile / Anatase": 0.43388310074806213,
+      "Calcite / Dolomite": 0.37089836597442627,
+      "Calcite / Magnesite": 0.2503456473350525,
+      "Gypsum / Anhydrite": 0.27216780185699463,
+      "Anhydrite / Celestine": 0.05470428988337517,
+      "Hematite / Goethite": 0.3954756259918213,
+      "Albite / Orthoclase": 0.35803931951522827,
+      "Kleinite / Mackinawite": -0.034041762351989746,
+      "Calcite / Quartz": 0.44779619574546814,
+      "Pyrite / Gypsum": 0.2540190815925598
+     },
+     "neighbours": {
+      "Calcite": [
+       "Aragonite",
+       "Quartz",
+       "Alumohydrocalcite",
+       "Hematite",
+       "Dolomite"
+      ],
+      "Pyrite": [
+       "Arsenopyrite",
+       "Chalcopyrite",
+       "Anhydrite",
+       "Goethite",
+       "Hematite"
+      ],
+      "Quartz": [
+       "Calcite",
+       "Corundum",
+       "Graphite",
+       "Diamond",
+       "Orthoclase"
+      ],
+      "Kleinite": [
+       "Caryinite",
+       "Pleysteinite",
+       "Glaucocerinite",
+       "Avdoninite",
+       "Raguinite"
+      ]
+     }
+    },
+    "12": {
+     "spearman_elements": 0.09576885233897209,
+     "spearman_bands": 0.03553153843038476,
+     "spearman_spelling": 0.17707205767294082,
+     "pairs": {
+      "Calcite / Aragonite": 0.4039008915424347,
+      "Pyrite / Marcasite": 0.07031497359275818,
+      "Quartz / Cristobalite": 0.2386087328195572,
+      "Rutile / Anatase": 0.4517352283000946,
+      "Calcite / Dolomite": 0.3867456912994385,
+      "Calcite / Magnesite": 0.2740424573421478,
+      "Gypsum / Anhydrite": 0.2811678946018219,
+      "Anhydrite / Celestine": 0.05953412130475044,
+      "Hematite / Goethite": 0.36545106768608093,
+      "Albite / Orthoclase": 0.2967698276042938,
+      "Kleinite / Mackinawite": -0.10515905171632767,
+      "Calcite / Quartz": 0.30697739124298096,
+      "Pyrite / Gypsum": 0.13719524443149567
+     },
+     "neighbours": {
+      "Calcite": [
+       "Alumohydrocalcite",
+       "Aragonite",
+       "Dolomite",
+       "Graphite",
+       "Quartz"
+      ],
+      "Pyrite": [
+       "Arsenopyrite",
+       "Chalcopyrite",
+       "Anhydrite",
+       "Goethite",
+       "Hematite"
+      ],
+      "Quartz": [
+       "Opal",
+       "Graphite",
+       "Diamond",
+       "Corundum",
+       "Calcite"
+      ],
+      "Kleinite": [
+       "Pleysteinite",
+       "Caryinite",
+       "Glaucocerinite",
+       "Avdoninite",
+       "Cancrinite"
+      ]
+     }
+    },
+    "16": {
+     "spearman_elements": 0.09966313302106977,
+     "spearman_bands": 0.031290231807792036,
+     "spearman_spelling": 0.1641427968202075,
+     "pairs": {
+      "Calcite / Aragonite": 0.2525409460067749,
+      "Pyrite / Marcasite": 0.0495707131922245,
+      "Quartz / Cristobalite": 0.10171287506818771,
+      "Rutile / Anatase": 0.2955222725868225,
+      "Calcite / Dolomite": 0.2265111654996872,
+      "Calcite / Magnesite": 0.12117552012205124,
+      "Gypsum / Anhydrite": 0.1723092943429947,
+      "Anhydrite / Celestine": 0.04600801691412926,
+      "Hematite / Goethite": 0.2806217670440674,
+      "Albite / Orthoclase": 0.15850219130516052,
+      "Kleinite / Mackinawite": -0.04837774112820625,
+      "Calcite / Quartz": 0.23631973564624786,
+      "Pyrite / Gypsum": 0.06241384148597717
+     },
+     "neighbours": {
+      "Calcite": [
+       "Alumohydrocalcite",
+       "Aragonite",
+       "Graphite",
+       "Quartz",
+       "Dolomite"
+      ],
+      "Pyrite": [
+       "Arsenopyrite",
+       "Chalcopyrite",
+       "Goethite",
+       "Manganite",
+       "Hematite"
+      ],
+      "Quartz": [
+       "Calcite",
+       "Opal",
+       "Orthoclase",
+       "Graphite",
+       "Corundum"
+      ],
+      "Kleinite": [
+       "Fettelite",
+       "Caryinite",
+       "Cancrinite",
+       "Pleysteinite",
+       "Glaucocerinite"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "label": "p28c-s2a (xml6)",
+   "name": "p28c-c7-xml6-r47-s2a",
+   "reserved": {
+    "<|fim_prefix|>": {
+     "emb_norm": 0.9097427725791931,
+     "head_norm": 0.9964297413825989,
+     "head_cos_untrained": 0.7365319728851318,
+     "emb_cos_root": 0.9860296845436096,
+     "head_cos_root": 0.8089362978935242
+    },
+    "<|fim_middle|>": {
+     "emb_norm": 0.9121359586715698,
+     "head_norm": 0.9701628088951111,
+     "head_cos_untrained": 0.6793588399887085,
+     "emb_cos_root": 0.9875311851501465,
+     "head_cos_root": 0.7582722902297974
+    },
+    "<|fim_suffix|>": {
+     "emb_norm": 0.9130313396453857,
+     "head_norm": 1.0022342205047607,
+     "head_cos_untrained": 0.6880335807800293,
+     "emb_cos_root": 0.9844269156455994,
+     "head_cos_root": 0.7625293731689453
+    },
+    "<|extra_id_0|> (stop)": {
+     "emb_norm": 0.8675534725189209,
+     "head_norm": 1.0819727182388306,
+     "head_cos_untrained": 1.0000001192092896,
+     "emb_cos_root": 1.0000004768371582,
+     "head_cos_root": 0.7861905097961426
+    }
+   },
+   "ordinary": {
+    "emb_norm_median": 9.88644790649414,
+    "head_norm_median": 0.9471416473388672
+   },
+   "layers": {
+    "4": {
+     "spearman_elements": 0.0649459330269131,
+     "spearman_bands": 0.012130457280533349,
+     "spearman_spelling": 0.22469485100758416,
+     "pairs": {
+      "Calcite / Aragonite": 0.19938255846500397,
+      "Pyrite / Marcasite": 0.027394596487283707,
+      "Quartz / Cristobalite": 0.13000820577144623,
+      "Rutile / Anatase": 0.30996817350387573,
+      "Calcite / Dolomite": 0.26639455556869507,
+      "Calcite / Magnesite": 0.1896173059940338,
+      "Gypsum / Anhydrite": 0.18511343002319336,
+      "Anhydrite / Celestine": 0.056459106504917145,
+      "Hematite / Goethite": 0.31712549924850464,
+      "Albite / Orthoclase": 0.1986861675977707,
+      "Kleinite / Mackinawite": -0.05084000900387764,
+      "Calcite / Quartz": 0.34569060802459717,
+      "Pyrite / Gypsum": 0.13090109825134277
+     },
+     "neighbours": {
+      "Calcite": [
+       "Alumohydrocalcite",
+       "Quartz",
+       "Graphite",
+       "Dolomite",
+       "Ettringite"
+      ],
+      "Pyrite": [
+       "Arsenopyrite",
+       "Chalcopyrite",
+       "Iodargyrite",
+       "Anhydrite",
+       "Cymrite"
+      ],
+      "Quartz": [
+       "Calcite",
+       "Graphite",
+       "Opal",
+       "Alumohydrocalcite",
+       "Beryl"
+      ],
+      "Kleinite": [
+       "Pleysteinite",
+       "Glaucocerinite",
+       "Caryinite",
+       "Cancrinite",
+       "Raguinite"
+      ]
+     }
+    },
+    "8": {
+     "spearman_elements": 0.15524535063486963,
+     "spearman_bands": 0.04259613697168975,
+     "spearman_spelling": 0.15081126596802188,
+     "pairs": {
+      "Calcite / Aragonite": 0.38962462544441223,
+      "Pyrite / Marcasite": 0.10463559627532959,
+      "Quartz / Cristobalite": 0.27602487802505493,
+      "Rutile / Anatase": 0.5205674171447754,
+      "Calcite / Dolomite": 0.4759746193885803,
+      "Calcite / Magnesite": 0.3799899220466614,
+      "Gypsum / Anhydrite": 0.29237428307533264,
+      "Anhydrite / Celestine": 0.12192647159099579,
+      "Hematite / Goethite": 0.4774221181869507,
+      "Albite / Orthoclase": 0.3586582541465759,
+      "Kleinite / Mackinawite": -0.07946562767028809,
+      "Calcite / Quartz": 0.5437309741973877,
+      "Pyrite / Gypsum": 0.24673646688461304
+     },
+     "neighbours": {
+      "Calcite": [
+       "Quartz",
+       "Dolomite",
+       "Hematite",
+       "Graphite",
+       "Alumohydrocalcite"
+      ],
+      "Pyrite": [
+       "Arsenopyrite",
+       "Chalcopyrite",
+       "Hematite",
+       "Goethite",
+       "Calcite"
+      ],
+      "Quartz": [
+       "Calcite",
+       "Graphite",
+       "Corundum",
+       "Hematite",
+       "Gypsum"
+      ],
+      "Kleinite": [
+       "Pleysteinite",
+       "Cancrinite",
+       "Caryinite",
+       "Fettelite",
+       "Glaucocerinite"
+      ]
+     }
+    },
+    "12": {
+     "spearman_elements": 0.1768614225777061,
+     "spearman_bands": 0.04667935927955839,
+     "spearman_spelling": 0.17185160707086417,
+     "pairs": {
+      "Calcite / Aragonite": 0.38760438561439514,
+      "Pyrite / Marcasite": 0.18786628544330597,
+      "Quartz / Cristobalite": 0.2853495478630066,
+      "Rutile / Anatase": 0.5000118613243103,
+      "Calcite / Dolomite": 0.5056540966033936,
+      "Calcite / Magnesite": 0.4242073595523834,
+      "Gypsum / Anhydrite": 0.3148167133331299,
+      "Anhydrite / Celestine": 0.13672615587711334,
+      "Hematite / Goethite": 0.4223509728908539,
+      "Albite / Orthoclase": 0.3203044831752777,
+      "Kleinite / Mackinawite": -0.10430307686328888,
+      "Calcite / Quartz": 0.3503766655921936,
+      "Pyrite / Gypsum": 0.17912186682224274
+     },
+     "neighbours": {
+      "Calcite": [
+       "Alumohydrocalcite",
+       "Dolomite",
+       "Magnesite",
+       "Graphite",
+       "Aragonite"
+      ],
+      "Pyrite": [
+       "Arsenopyrite",
+       "Chalcopyrite",
+       "Hematite",
+       "Orpiment",
+       "Goethite"
+      ],
+      "Quartz": [
+       "Calcite",
+       "Opal",
+       "Graphite",
+       "Gypsum",
+       "Orthoclase"
+      ],
+      "Kleinite": [
+       "Pleysteinite",
+       "Cancrinite",
+       "Franconite",
+       "Mosesite",
+       "Glaucocerinite"
+      ]
+     }
+    },
+    "16": {
+     "spearman_elements": 0.16004289661350626,
+     "spearman_bands": 0.04079611346083054,
+     "spearman_spelling": 0.17784106836663713,
+     "pairs": {
+      "Calcite / Aragonite": 0.2451518177986145,
+      "Pyrite / Marcasite": 0.16949938237667084,
+      "Quartz / Cristobalite": 0.1801247000694275,
+      "Rutile / Anatase": 0.4487093687057495,
+      "Calcite / Dolomite": 0.33664166927337646,
+      "Calcite / Magnesite": 0.34622693061828613,
+      "Gypsum / Anhydrite": 0.2486846148967743,
+      "Anhydrite / Celestine": 0.09906639158725739,
+      "Hematite / Goethite": 0.38896578550338745,
+      "Albite / Orthoclase": 0.22859854996204376,
+      "Kleinite / Mackinawite": -0.16995802521705627,
+      "Calcite / Quartz": 0.27147072553634644,
+      "Pyrite / Gypsum": 0.12980608642101288
+     },
+     "neighbours": {
+      "Calcite": [
+       "Alumohydrocalcite",
+       "Magnesite",
+       "Dolomite",
+       "Ankerite",
+       "Graphite"
+      ],
+      "Pyrite": [
+       "Arsenopyrite",
+       "Chalcopyrite",
+       "Hematite",
+       "Goethite",
+       "Ilmenite"
+      ],
+      "Quartz": [
+       "Calcite",
+       "Hematite",
+       "Opal",
+       "Graphite",
+       "Microcline"
+      ],
+      "Kleinite": [
+       "Pleysteinite",
+       "Franconite",
+       "Mosesite",
+       "Renierite",
+       "Cancrinite"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "label": "p28d-s2a (xml7)",
+   "name": "p28d-c7-xml7-r48-s2a",
+   "reserved": {
+    "<|fim_prefix|>": {
+     "emb_norm": 0.909163236618042,
+     "head_norm": 1.030200719833374,
+     "head_cos_untrained": 0.8109347224235535,
+     "emb_cos_root": 0.9924657940864563,
+     "head_cos_root": 0.8736991286277771
+    },
+    "<|fim_middle|>": {
+     "emb_norm": 0.9037205576896667,
+     "head_norm": 1.0098141431808472,
+     "head_cos_untrained": 0.7646785974502563,
+     "emb_cos_root": 0.9929828643798828,
+     "head_cos_root": 0.834624171257019
+    },
+    "<|fim_suffix|>": {
+     "emb_norm": 0.9050189256668091,
+     "head_norm": 1.0200414657592773,
+     "head_cos_untrained": 0.7694448232650757,
+     "emb_cos_root": 0.9896402359008789,
+     "head_cos_root": 0.8420925140380859
+    },
+    "<|extra_id_0|> (stop)": {
+     "emb_norm": 0.8720557689666748,
+     "head_norm": 1.0198583602905273,
+     "head_cos_untrained": 0.9437560439109802,
+     "emb_cos_root": 0.9956417083740234,
+     "head_cos_root": 0.9217731952667236
+    }
+   },
+   "ordinary": {
+    "emb_norm_median": 9.886568069458008,
+    "head_norm_median": 0.995936930179596
+   },
+   "layers": {
+    "4": {
+     "spearman_elements": 0.06227870067975382,
+     "spearman_bands": 0.011275844261450323,
+     "spearman_spelling": 0.22980825353518786,
+     "pairs": {
+      "Calcite / Aragonite": 0.2649575471878052,
+      "Pyrite / Marcasite": -0.0020804787054657936,
+      "Quartz / Cristobalite": 0.11157234013080597,
+      "Rutile / Anatase": 0.25845426321029663,
+      "Calcite / Dolomite": 0.26329392194747925,
+      "Calcite / Magnesite": 0.1343948096036911,
+      "Gypsum / Anhydrite": 0.14364244043827057,
+      "Anhydrite / Celestine": 0.046529993414878845,
+      "Hematite / Goethite": 0.31145134568214417,
+      "Albite / Orthoclase": 0.1872335821390152,
+      "Kleinite / Mackinawite": -0.016553159803152084,
+      "Calcite / Quartz": 0.3178989291191101,
+      "Pyrite / Gypsum": 0.14618335664272308
+     },
+     "neighbours": {
+      "Calcite": [
+       "Alumohydrocalcite",
+       "Quartz",
+       "Graphite",
+       "Aragonite",
+       "Dolomite"
+      ],
+      "Pyrite": [
+       "Arsenopyrite",
+       "Chalcopyrite",
+       "Iodargyrite",
+       "Anhydrite",
+       "Cymrite"
+      ],
+      "Quartz": [
+       "Calcite",
+       "Graphite",
+       "Orthoclase",
+       "Corundum",
+       "Beryl"
+      ],
+      "Kleinite": [
+       "Pleysteinite",
+       "Caryinite",
+       "Glaucocerinite",
+       "Avdoninite",
+       "Cancrinite"
+      ]
+     }
+    },
+    "8": {
+     "spearman_elements": 0.16812244245287267,
+     "spearman_bands": 0.03913986478384804,
+     "spearman_spelling": 0.14796447216965192,
+     "pairs": {
+      "Calcite / Aragonite": 0.5477820634841919,
+      "Pyrite / Marcasite": 0.14079512655735016,
+      "Quartz / Cristobalite": 0.2981308698654175,
+      "Rutile / Anatase": 0.47998714447021484,
+      "Calcite / Dolomite": 0.4417186975479126,
+      "Calcite / Magnesite": 0.3406161665916443,
+      "Gypsum / Anhydrite": 0.25166046619415283,
+      "Anhydrite / Celestine": 0.09138187021017075,
+      "Hematite / Goethite": 0.48693716526031494,
+      "Albite / Orthoclase": 0.37322136759757996,
+      "Kleinite / Mackinawite": -0.026853516697883606,
+      "Calcite / Quartz": 0.5095528960227966,
+      "Pyrite / Gypsum": 0.2728264331817627
+     },
+     "neighbours": {
+      "Calcite": [
+       "Aragonite",
+       "Quartz",
+       "Dolomite",
+       "Hematite",
+       "Graphite"
+      ],
+      "Pyrite": [
+       "Arsenopyrite",
+       "Chalcopyrite",
+       "Goethite",
+       "Hematite",
+       "Quartz"
+      ],
+      "Quartz": [
+       "Calcite",
+       "Corundum",
+       "Albite",
+       "Gypsum",
+       "Graphite"
+      ],
+      "Kleinite": [
+       "Caryinite",
+       "Fettelite",
+       "Pleysteinite",
+       "Cancrinite",
+       "Glaucocerinite"
+      ]
+     }
+    },
+    "12": {
+     "spearman_elements": 0.19342702974053053,
+     "spearman_bands": 0.04505448949092045,
+     "spearman_spelling": 0.16479582061411582,
+     "pairs": {
+      "Calcite / Aragonite": 0.513227105140686,
+      "Pyrite / Marcasite": 0.2278481274843216,
+      "Quartz / Cristobalite": 0.2684383988380432,
+      "Rutile / Anatase": 0.4386337399482727,
+      "Calcite / Dolomite": 0.43895891308784485,
+      "Calcite / Magnesite": 0.389194518327713,
+      "Gypsum / Anhydrite": 0.30386286973953247,
+      "Anhydrite / Celestine": 0.1531045287847519,
+      "Hematite / Goethite": 0.49189212918281555,
+      "Albite / Orthoclase": 0.3329348564147949,
+      "Kleinite / Mackinawite": -0.04512762278318405,
+      "Calcite / Quartz": 0.3326454162597656,
+      "Pyrite / Gypsum": 0.14912810921669006
+     },
+     "neighbours": {
+      "Calcite": [
+       "Alumohydrocalcite",
+       "Aragonite",
+       "Dolomite",
+       "Magnesite",
+       "Graphite"
+      ],
+      "Pyrite": [
+       "Arsenopyrite",
+       "Chalcopyrite",
+       "Hematite",
+       "Goethite",
+       "Quartz"
+      ],
+      "Quartz": [
+       "Opal",
+       "Corundum",
+       "Orthoclase",
+       "Calcite",
+       "Graphite"
+      ],
+      "Kleinite": [
+       "Caryinite",
+       "Pleysteinite",
+       "Glaucocerinite",
+       "Raguinite",
+       "Cancrinite"
+      ]
+     }
+    },
+    "16": {
+     "spearman_elements": 0.23287322239859465,
+     "spearman_bands": 0.04809477131083081,
+     "spearman_spelling": 0.1478373965328378,
+     "pairs": {
+      "Calcite / Aragonite": 0.3507295548915863,
+      "Pyrite / Marcasite": 0.18984511494636536,
+      "Quartz / Cristobalite": 0.18761563301086426,
+      "Rutile / Anatase": 0.29467126727104187,
+      "Calcite / Dolomite": 0.26203227043151855,
+      "Calcite / Magnesite": 0.2895306348800659,
+      "Gypsum / Anhydrite": 0.2528354823589325,
+      "Anhydrite / Celestine": 0.09671717137098312,
+      "Hematite / Goethite": 0.4267442226409912,
+      "Albite / Orthoclase": 0.242351695895195,
+      "Kleinite / Mackinawite": -0.02817351184785366,
+      "Calcite / Quartz": 0.27581682801246643,
+      "Pyrite / Gypsum": 0.08228152990341187
+     },
+     "neighbours": {
+      "Calcite": [
+       "Alumohydrocalcite",
+       "Aragonite",
+       "Magnesite",
+       "Graphite",
+       "Quartz"
+      ],
+      "Pyrite": [
+       "Chalcopyrite",
+       "Arsenopyrite",
+       "Chalcocite",
+       "Hematite",
+       "Sulphur"
+      ],
+      "Quartz": [
+       "Opal",
+       "Calcite",
+       "Microcline",
+       "Orthoclase",
+       "Hematite"
+      ],
+      "Kleinite": [
+       "Mosesite",
+       "Sincosite",
+       "Pleysteinite",
+       "Rubicline",
+       "Cancrinite"
+      ]
+     }
+    }
+   }
+  }
+ ]
+}

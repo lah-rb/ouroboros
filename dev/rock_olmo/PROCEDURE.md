@@ -8161,3 +8161,38 @@ The stop is one trained token: in the 40-species smoke's packed shard all 702 st
 The chain is §28c's with the corpora (acb / acl), the names (`p28d-c7-xml7-r48-s2` / `-s2a`) and the run number swapped and the xml6 probes removed: smokes, the held budget arm (one epoch of acb, 4,872 steps), its readouts, the standard 1,000-step anneal (`--epochs` 0.44141 of acl), its readouts. Both smokes passed (18.55 / 19.20 M tok/h, peak 14.96 GiB a card, moments loaded, Liger on); the held arm's gate passed at 14:31 (rate 2.138e-05). The pre-registration stands as drafted above; the chain driver is to be built off these results (H5's baseline bar with it).
 
 **The Q8 step (standard since the 2026-10-31 ruling; `quantize_q8.py`).** A registry name's bf16 `final` → `final-q8_0.gguf` beside it by llama.cpp's `convert_hf_to_gguf.py --outtype q8_0` (llama.cpp 7e4c0a9; 9 s and 1.58 GB a model), with a sidecar `.json`. Each GGUF is checked on the training text's reserved tokens against the source's own tokenizer: the FIM sentinels and `<|extra_id_0|>` are one id each and the ids match — **under llama.cpp's special parsing only**: without it both the stop and `<|fim_middle|>` split into ordinary pieces, so a llama.cpp driver must tokenize with `parse_special` and render special tokens on output. Built 14:40, every check ok: p27b-s2a, p28-s2a, p28b-s2a, p28c-s2a; p28d's two endpoints follow the training. Owed with the driver: the one-time Q8-against-bf16 equivalence on a probe set (the demo's T-60 precedent, 180 / 180 verdicts).
+
+### 28d. Training done; the readouts (training 2026-11-03 14:25 – 21:58; readouts to 22:17; Q8 22:19; the watch `~/tmp/p28d_watch.md`)
+
+**Runs** (no fault; both gates passed — rate 2.138e-05 held, then 1.935e-05 on the 1-sqrt, moments loaded, Liger on). Budget `p28d-c7-xml7-r48-s2`: 4,872 steps (one epoch of acb), 159.6 M tokens, 26.79 M tok/h, peak 14.96 GiB a card. Anneal `-s2a`: 1,000 steps = 0.44141 of acl, 32.8 M tokens, 26.91 M tok/h. 7.9 h from launch to ALL DONE. The xml7 val set (no worked examples, so no val-xml_plain) fell 2.32 → 1.01 by step ~900 and then rose to a 1.48–1.59 plateau over the held arm (the p28 / p28b / p28c pattern of the xml set rising as the model commits to the trained species), 1.37 after the anneal; the general val sets drifted +0.02–0.05 over the held arm as before.
+
+| | GENERAL | MMLU-bench | full MMLU | wikitext | LAMBADA | copy_suffix exact / NLL |
+|---|---|---|---|---|---|---|
+| p28d-s2 (budget) | 58.3 | 36.54 | 35.27 | **18.18** | 44.2 | **0.186 / 4.680** |
+| p28d-s2a | **58.87** | 38.25 | 37.31 | 19.60 | 44.6 | 0.182 / 4.842 |
+| p28-s2a (xml5) | 58.5 | — | 38.16 | 20.3 | — | — |
+| p28b-s2a (xml5) | 58.34 | — | 33.98 | 20.68 | 44.4 | 0.182 / 4.936 |
+| p28c-s2a (xml6) | 55.93 | 34.17 | 35.28 | 27.28 | 38.0 | 0.150 / 5.381 |
+
+The budget endpoint is the lineage's best on GENERAL, wikitext and copy (p28-s2 57.9 / 18.44 / 0.170, p28b-s2 57.75 / 19.42 / 0.143, p28c-s2 54.92 / 26.1 / 0.136); the anneal endpoint the best p28 anneal on GENERAL and wikitext, full MMLU second to p28's. The general cost of stage 2 is the smallest of the lineage at p28's corpus size. Q8 of both endpoints done (`quantize_q8.py`, tokens ok). The format readouts are the chain driver's (owed; built off these results).
+
+### 28d. Species geometry along the lineage, and the reserved rows (2026-11-03 22:00–22:15; operator: "How are the fim embedding vectors looking? Can you compare the embedding vectors of a few mineral species to make training differences tangible?"; `probe_species_geometry.py`, `bench/xml7/report_species_geometry{,_seed7}.md`)
+
+**The reserved rows.** The FIM sentinels' and the stop's input-embedding rows sit at 0.87–0.91 in every checkpoint of the lineage against 9.89 for an ordinary token (§22b's measurement holds: Adam cannot grow a row a fine-tune barely touches), and the format runs on them anyway. Their lm_head rows: every never-trained id shares one head row; the sentinels' left it in stage 1 (cosine 0.84–0.86 to it) and moved further in stage 2 (0.68–0.81). The stop's head row was that shared row in every model before p28d; in p28d its cosine to it is 0.944 — barely moved, because it need not move: the logit is the row against the hidden state, and the model learned to point its hidden state at the row it had. On the acb val slot rows (held-out species, 3,109 rows): the stop is written where it is due 95.5 % after a single, 100 % after two or three phases; it is also written at 85 % of two-phase blocks' slot 2 — but these are species the model never learned to name (slot 1 right 0.9 % on singles), so the set cannot say whether it would name a trained second phase; the driver's probe sets (trained species) will.
+
+**The species.** A name's vector is the hidden state at its last token under `<sample>\n<phase><species>NAME</species>`, centred over the species set. Over 87,571 pairs of 419 trained species, the Spearman correlation of the centred cosine with the pair's element-set Jaccard (a second sample of 400, seed 7, in brackets):
+
+| | layer 8 | layer 16 | spelling (trigram Jaccard), layer 16 | Raman band overlap, layer 16 |
+|---|---|---|---|---|
+| root s2i3-17000 | +0.009 (0.015) | +0.001 (0.008) | +0.102 | −0.004 |
+| p27b-s1 (stage 1, prose) | +0.074 (0.087) | +0.093 (0.096) | +0.218 | +0.013 |
+| p27b-s2a (xml4) | +0.089 (0.092) | +0.089 (0.086) | +0.158 | +0.042 |
+| p28-s2a (xml5) | +0.096 (0.106) | +0.094 (0.100) | +0.167 | +0.030 |
+| p28b-s2a (xml5) | +0.089 (0.100) | +0.100 (0.101) | +0.164 | +0.031 |
+| p28c-s2a (xml6) | +0.155 (0.168) | +0.160 (0.165) | +0.178 | +0.041 |
+| p28d-s2a (xml7) | +0.168 (0.174) | **+0.233 (0.230)** | +0.148 | +0.048 |
+
+1. **The root's species are organised by spelling, not chemistry** (+0.10–0.13 against 0.00–0.01). Stage 1's prose (the reference sentences, the Handbook, mindat) adds a first chemistry signal (0.09) and more spelling (0.22).
+2. **The xml5 triad did not move it** (0.09–0.10, as xml4 with no fact row): with the formula beside the elements the set can come from the formula, so the name need not carry it. **xml6's direct species → elements row moved it to 0.16, and xml7 (species → elements, formula → elements and the bands ↔ elements crosses) to 0.23**, with spelling at its lowest since stage 1 (0.15). Both samples agree to ±0.01.
+3. **Raman similarity barely organises names in any checkpoint** (≤ 0.05): band lists are stored per name, not as a similarity space — the retriever reading again.
+4. Tangibly (layer 16, p28d against the root): Calcite's nearest are Aragonite and Magnesite (root: Olivenite, Cristobalite, Brushite); Pyrite's Chalcopyrite, Arsenopyrite, Chalcocite, Sulphur (root: Calcite, Goethite among them); Quartz's Opal, Microcline, Orthoclase (root: Gypsum, Diamond, Graphite — famous names); **Kleinite's nearest is Mosesite**, its Hg–N family relative (root: Cumengeite, Gustavite, …). Polymorph pairs pull together (Calcite / Aragonite +0.19 → +0.35, Pyrite / Marcasite −0.19 → +0.19); Rutile / Anatase, close in the root (+0.64, the textbook pair), fell to +0.29.
