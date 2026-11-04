@@ -576,7 +576,8 @@ def score_chain(it: dict, r: dict) -> dict:
 # ── the runs ─────────────────────────────────────────────────────────
 def items_for(args):
     sets = set(args.sets.split(","))
-    items = ps.build(sets, args.records, args.realmix, seed=args.seed, scale=args.scale, floor=args.floor, libs_all=args.libs_all)
+    items = ps.build(sets, args.records, args.realmix, seed=args.seed, scale=args.scale, floor=args.floor, libs_all=args.libs_all,
+                     minor_floor=getattr(args, "minor_floor", None))  # fmt: skip
     return items + (base_items(args.records) if "base" in sets else [])
 
 
@@ -842,7 +843,8 @@ def run(args) -> int:
     finally:
         backend.close()
     for r in rows:
-        r.update({"model": args.label, "mode": args.mode, "seed": args.seed, "backend": args.backend, "libs_at": LIBS_AT, "elements_at": ELEMENTS_AT})
+        r.update({"model": args.label, "mode": args.mode, "seed": args.seed, "backend": args.backend, "libs_at": LIBS_AT, "elements_at": ELEMENTS_AT,
+                  "minor_floor": getattr(args, "minor_floor", None)})  # fmt: skip
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as fh:
         for r in rows:
@@ -1023,6 +1025,7 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--scale", type=float, default=1.0)
     ap.add_argument("--floor", action="store_true")
+    ap.add_argument("--minor-floor", type=int, default=None, help="§28e's corrected floor on the sets: the primary 4, later phases this many own bands, a mixture under it dropped")
     ap.add_argument("--libs-all", action="store_true", help="every two-phase mixture's raman+libs twin (probe_steps.build)")
     ap.add_argument("--libs-twins", action="store_true", help="every Raman-only sample with its phases' LIBS lines (chain / libsroute)")
     ap.add_argument("--libs-at", choices=("before", "after"), default=None, help="the slot prompts show the LIBS block before the phases / after the Raman block")

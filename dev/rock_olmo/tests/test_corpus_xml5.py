@@ -90,3 +90,19 @@ def test_a_three_band_group_would_fail_the_grammar():
     rows = x5.rows_for_sample(s, "x5:t:mix:0", random.Random(0), val=False, elements=True)
     bad = [r for r in rows if r["kind"] == "x5:fill" and r["phase_index"] == 1]
     assert bad and sc.check(sc.rebuild(bad[0]), "xml5")[0] == "invalid"
+
+
+def test_the_corrected_floor_four_for_the_primary_relaxed_for_the_minor_and_a_skip():
+    """§28e (operator, 2026-11-04): the primary keeps four own bands, every other member two, and a member under its
+    floor skips the draw instead of leaving a one-phase hard negative; the §28 call is unchanged."""
+    s = x5.apply_floor(mix(2), minor_floor=2, skip=True)
+    assert [p for p, _ in s.phases] == ["Quartz", "Calcite"] and s.meta["targets"] == 2 and "demoted" not in s.meta
+    assert x5.apply_floor(mix(1), minor_floor=2, skip=True) is None
+    assert x5.apply_floor(mix(3), minor_floor=2, skip=True).meta["targets"] == 2
+    weak = x2.Sample([(465, 1.0, frozenset({0})), (205, 0.3, frozenset({0})), (128, 0.2, frozenset({0})), (1086, 0.5, frozenset({1})), (282, 0.2, frozenset({1}))],
+                     1, True, [("Quartz", "O Si"), ("Calcite", "C Ca O")], None, "mix2", {})  # fmt: skip
+    assert x5.apply_floor(weak, minor_floor=2, skip=True) is None  # the primary shows three: the four-band floor holds for it
+    three = x2.Sample(mix(2).bands + [(1300, 0.1, frozenset({2}))], 1, True, [("Quartz", "O Si"), ("Calcite", "C Ca O"), ("Diamond", "C")], None, "mix3", {})
+    assert x5.apply_floor(three, minor_floor=2, skip=True) is None  # the third member shows one: skipped, not demoted
+    assert x5.apply_floor(mix(2)).meta["demoted"] == ["Calcite"]  # §28's demotion as before
+    assert x5.apply_floor(mix(2), minor_floor=2).meta["targets"] == 2  # the relaxed floor without the skip demotes nothing here

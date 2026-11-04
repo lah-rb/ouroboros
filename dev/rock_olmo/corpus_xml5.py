@@ -60,12 +60,17 @@ FACT_BLANKS = ("species", "formula", "elements")
 
 
 # ── the floor ─────────────────────────────────────────────────────────
-def apply_floor(s: x2.Sample, floor: int = FLOOR) -> x2.Sample | None:
+def apply_floor(s: x2.Sample, floor: int = FLOOR, minor_floor: int | None = None, skip: bool = False) -> x2.Sample | None:
     """The sample with every phase that would claim fewer than `floor` bands demoted: taken out of the phases, its
     bands left unowned (they stay in the raw block and end in the remainder, as impurities do). Phases are judged
     in the order the fill would take them (corpus_xml4.steps: strongest first, a shared band to the earlier phase),
     one demotion at a time, since a demotion can hand a shared band to a later phase. None when no phase is left;
-    a sample without Raman bands (LIBS alone) is returned as it is. meta["demoted"] names the phases taken out."""
+    a sample without Raman bands (LIBS alone) is returned as it is. meta["demoted"] names the phases taken out.
+    §28e (operator, 2026-11-04: "the Floor = 4 should only apply to the primary member. It was supposed to be relaxed
+    for the minor member(s)"; "If the other member disappears it is no longer a trainable set and should simply be
+    skipped"): `minor_floor` is the floor of every phase after the first in fill order (None: `floor` for all, the §28
+    behaviour), and with `skip` a phase under its floor makes the sample None -- the builder draws again -- instead of
+    a demotion that leaves a one-phase hard negative."""
     if not s.bands:
         return s
     s = copy.copy(s)
@@ -73,9 +78,11 @@ def apply_floor(s: x2.Sample, floor: int = FLOOR) -> x2.Sample | None:
     demoted = []
     while s.phases:
         _, fills, _ = x4.steps(s)
-        short = [i for i, (_, _, target) in enumerate(fills) if len(target) < floor]
+        short = [i for i, (_, _, target) in enumerate(fills) if len(target) < (floor if i == 0 or minor_floor is None else minor_floor)]
         if not short:
             break
+        if skip:
+            return None
         i = short[0]
         demoted.append(s.phases[i][0])
         del s.phases[i]
@@ -195,6 +202,7 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
     profile = {**profile, "_common_weights": common}
     lv = {**x2.LEVERS_26C, **(profile.get("sample_levers") or SAMPLE_LEVERS), "arm_key": profile.get("arm_key")}
     floor, inst_floor, el = lv["floor"], lv["inst_floor"], lv["elements"]
+    minor_floor, floor_skip = lv.get("minor_floor"), bool(lv.get("floor_skip", False))  # §28e: None / False = the §28 floor
     arm = (lv["arm_key"],) if lv["arm_key"] else ()
     tag = f":{lv['arm_key']}" if lv["arm_key"] else ""
     reals = {r.species: x2.real_spectra(real_pool, r.species, canon[r.species], profile.get("real_cap", 0))
@@ -217,9 +225,9 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
             census[f"{what}: sampler gave none"] += 1
             return None
         before = len(s.phases)
-        f = apply_floor(s, floor)
+        f = apply_floor(s, floor, minor_floor=minor_floor, skip=floor_skip)
         if f is None:
-            census[f"{what}: no target at the floor"] += 1
+            census[f"{what}: {'under the floor, skipped' if floor_skip else 'no target at the floor'}"] += 1
             return None
         if len(f.phases) < before:
             census[f"{what}: {before} built -> {len(f.phases)} target(s), minor {minor_bucket(s)}"] += 1

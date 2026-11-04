@@ -244,13 +244,15 @@ def mixture_capped(by, mpeaks, a: str, b: str, share: float, cap: int) -> x2.Sam
     return px._sample([(p, r) for p, r, _ in spec], owners, phases, rel=True, kind="mix")
 
 
-def floored(items: list[dict], floor: int = 4, rel_floor: float = 0.03) -> list[dict]:
+def floored(items: list[dict], floor: int = 4, rel_floor: float = 0.03, minor_floor: int | None = None) -> list[dict]:
     """§28 (C9): the probe sets asking only answerable questions. Every sample is read as a lab unit reads it
     (bands under `rel_floor` of the strongest dropped) and corpus_xml5's floor is applied: a phase with fewer than
     `floor` own bands is not a target. A single or real sample under the floor is dropped; a mixture keeps only the
     samples where every phase it was built with is a target (a minor that vanished is a single in disguise); a paper
     sample takes the paper's own band-to-phase assignment, keeps the species with `floor` assigned bands, and is
-    dropped when none has them. Each kept item carries "floor": True and its gold trimmed to the targets."""
+    dropped when none has them. Each kept item carries "floor": True and its gold trimmed to the targets.
+    §28e: `minor_floor` is the corrected floor's relaxed bar for a designed mixture's later phases (the primary keeps
+    `floor`); the paper samples keep the paper's attribution rule above whatever the value."""
     import corpus_xml5 as x5
 
     out = []
@@ -276,7 +278,7 @@ def floored(items: list[dict], floor: int = 4, rel_floor: float = 0.03) -> list[
         if s.bands and not it.get("no_owners"):
             top = max(r for _, r, _ in s.bands) or 1.0
             s = x2.Sample([(b, r, o) for b, r, o in s.bands if r / top >= rel_floor], s.grid, s.show_rel, list(s.phases), s.libs, s.kind, dict(s.meta), s.libs_bare)
-        f = x5.apply_floor(s, floor)
+        f = x5.apply_floor(s, floor, minor_floor=minor_floor, skip=minor_floor is not None)
         if f is None:
             continue
         designed = 2 if it["cond"] in ("mixture", "sortmix") and 0 < it.get("share", 1) < 1 else len(it["gold"])
@@ -287,7 +289,7 @@ def floored(items: list[dict], floor: int = 4, rel_floor: float = 0.03) -> list[
 
 
 def build(sets: set[str], records: str, realmix: str, seed: int | None = None, scale: float = 1.0, floor: bool = False,
-          libs_all: bool = False) -> list[dict]:
+          libs_all: bool = False, minor_floor: int | None = None) -> list[dict]:
     """The probe sets. `seed` None: the readout's fixed sets (T-60, R-100, 150 random pairs, fixed draw keys), as
     every readout before the noise run. A `seed`: the noise run's broader draw -- species, pairs and every random
     variant (varied singles, impurity draws, LIBS draws) drawn afresh under that seed, `scale` times the size.
@@ -380,7 +382,7 @@ def build(sets: set[str], records: str, realmix: str, seed: int | None = None, s
             top6 = x2.sv.strongest(canon[sp], 6)
             s = px._sample(top6, [frozenset({0})] * len(top6), [(sp, cx.record_elements(by[sp]))], rel=True, kind="single")
             items.append({"cond": "lookup", "sub": "clean key · k6 · rel", "gold": [sp], "sample": s, "canon": [round(p) for p, _ in sorted(canon[sp], key=lambda x: -x[1])]})
-    return floored(items) if floor else items
+    return floored(items, minor_floor=minor_floor) if floor else items
 
 
 # ── run ──────────────────────────────────────────────────────────────

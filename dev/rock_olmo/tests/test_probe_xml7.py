@@ -134,3 +134,16 @@ def test_the_read_as_an_element_line_in_the_slot_prompt(monkeypatch):
     assert p7.slot_prompt(p7.sub_sample(s, [1086, 282, 712, 155]), []).count("<elements>C Ca O Si</elements>") == 1  # a remainder keeps it
     monkeypatch.setattr(p7, "ELEMENTS_AT", "after")
     assert p7.slot_prompt(s, ["Quartz"]) == p7.fim(x7.doc(x6.phases_text(["Quartz", "?"], 1), x6.block(s), x4.elements_line("C Ca O Si")))
+
+
+def test_the_probe_sets_follow_the_corrected_floor():
+    import probe_steps as ps
+
+    q = [(465, 1.0, frozenset({0})), (205, 0.3, frozenset({0})), (128, 0.2, frozenset({0})), (355, 0.1, frozenset({0})), (394, 0.1, frozenset({0}))]
+    two = x2.Sample(q + [(1086, 0.5, frozenset({1})), (282, 0.2, frozenset({1})), (300, 0.05, frozenset())], 1, True, [("Quartz", "O Si"), ("Calcite", "C Ca O")], None, "mix2", {})
+    one = x2.Sample(q + [(1086, 0.5, frozenset({1})), (300, 0.05, frozenset())], 1, True, [("Quartz", "O Si"), ("Calcite", "C Ca O")], None, "mix2", {})
+    it = lambda s: {"cond": "mixture", "sub": "raman", "share": 0.75, "gold": ["Quartz", "Calcite"], "sample": s}  # noqa: E731
+    assert ps.floored([it(two)]) == []  # §28: the two-band minor demoted, the mixture dropped as a single in disguise
+    kept = ps.floored([it(two)], minor_floor=2)
+    assert len(kept) == 1 and kept[0]["gold"] == ["Quartz", "Calcite"] and kept[0]["floor"]
+    assert ps.floored([it(one)], minor_floor=2) == []
