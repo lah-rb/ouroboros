@@ -1,10 +1,12 @@
 """The xml7 probe: its prompts are corpus_xml7's rows byte for byte; a slot's answer parses to a name or the stop; a slot
 is right on any order the tie rule allows; recalled positions claim the block's bands within the grid's tolerance; a
 remainder block renormalises rel; the chain's score separates the model alone from the checks; a LIBS block goes where
---libs-at says, and the LIBS twins pair with the Raman-only rows in order."""
+--libs-at says and the read's element line where --elements-at says; the LIBS twins pair with the Raman-only rows in
+order."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import random
 
@@ -120,3 +122,15 @@ def test_libs_twins_and_their_pairing(tmp_path):
     twin.write_text("".join(json.dumps({**p7.meta(t), "step": "chain"}) + "\n" for t in tw[::-1]))
     with pytest.raises(SystemExit):
         p7.pair_twins(str(raman), str(twin))
+
+
+def test_the_read_as_an_element_line_in_the_slot_prompt(monkeypatch):
+    s = dataclasses.replace(mix(), meta={"read": "C Ca O Si"})
+    raman_only = p7.slot_prompt(mix(), ["Quartz"])
+    assert p7.slot_prompt(s, ["Quartz"]) == raman_only  # off by default, the read on the sample or not
+    monkeypatch.setattr(p7, "ELEMENTS_AT", "before")
+    assert p7.slot_prompt(s, ["Quartz"]) == p7.slot_ctx_prompt(s, "C Ca O Si", ["Quartz"])  # the "+" ask's layout
+    assert p7.slot_prompt(mix(), ["Quartz"]) == raman_only  # no read, no line
+    assert p7.slot_prompt(p7.sub_sample(s, [1086, 282, 712, 155]), []).count("<elements>C Ca O Si</elements>") == 1  # a remainder keeps it
+    monkeypatch.setattr(p7, "ELEMENTS_AT", "after")
+    assert p7.slot_prompt(s, ["Quartz"]) == p7.fim(x7.doc(x6.phases_text(["Quartz", "?"], 1), x6.block(s), x4.elements_line("C Ca O Si")))

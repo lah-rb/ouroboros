@@ -33,6 +33,9 @@ scale, the floor), so a readout pairs with p28b's and p28c's on the same samples
                   probe_steps builds a mixture's twin); the samples that already show LIBS and the papers' are left out.
   --libs-at       before / after: the slot prompts carry the sample's LIBS block before the phases or after the Raman
                   block (no xml7 row has both blocks; corpus_xml7's slot rows are Raman only). Default: Raman only.
+  --elements-at   before / after (2026-11-04, the operator's chain: "lines -> elements, elements + bands -> species"):
+                  the chain's read (the model's own element set) as an <elements> line in every slot prompt, before the
+                  phases (xml6's layout, the "+" ask) or after the Raman block (xml7's cross rows); no xml7 slot row has it.
   --recovery RAMAN.jsonl... --twins TWIN.jsonl...  the paired table: each Raman-only miss whether its twin is right.
 
   ./.venv/bin/python probe_xml7.py --model p28d-c7-xml7-r48-s2a --label p28d-s2a --mode shapes --seed 1 --scale 2 --floor \\
@@ -77,6 +80,8 @@ FLOOR = 4
 MAX_PHASES = 3
 #: --libs-at: where a slot prompt shows the sample's LIBS block (None: Raman only, as every xml7 slot row)
 LIBS_AT: str | None = None
+#: --elements-at: where a slot prompt shows the chain's read (the model's own element set) as an <elements> line
+ELEMENTS_AT: str | None = None
 LINE_TEMPERATURES = (8000, 8500, 9000, 9500, 10000, 10500, 11000, 11500, 12000)
 _PEAK = re.compile(r'<peak rel="([\d.]+)">([\d .]+)</peak>')
 
@@ -160,8 +165,10 @@ def read_prompt(s: x2.Sample) -> str:
 
 def slot_prompt(s: x2.Sample, names_before: list[str]) -> str:
     phases, raman = x6.phases_text(list(names_before) + ["?"], len(names_before)), x6.block(s)
+    el = x4.elements_line(s.meta["read"]) if ELEMENTS_AT and s.meta.get("read") else ""
+    body = [el, phases, raman] if ELEMENTS_AT == "before" else [phases, raman, el]
     libs = x4.libs_text(s) if LIBS_AT and s.libs else ""
-    return fim(x7.doc(*((libs, phases, raman) if LIBS_AT == "before" else (phases, raman, libs))))
+    return fim(x7.doc(*([libs, *body] if LIBS_AT == "before" else [*body, libs])))
 
 
 def slot_ctx_prompt(s: x2.Sample, elements: str, names_before: list[str]) -> str:
@@ -422,6 +429,8 @@ def drive(gen, items: list[dict], fmt=None, trace: list | None = None) -> list[d
     for i, p, g in zip(withl, P, gen(P, "read")):
         res[i]["read"] = ps.parse_elements(clean(g))
         note(i, step="read", prompt=p, output=g, parsed=res[i]["read"])
+        if ELEMENTS_AT:  # the read rides on the sample (and its remainders) into every slot prompt
+            items[i]["sample"] = dataclasses.replace(items[i]["sample"], meta={**items[i]["sample"].meta, "read": res[i]["read"]})
     fmt.full_slots(gen, items, res, note)
     for r in res:
         r["model_names"] = list(r["names"])
@@ -814,8 +823,8 @@ def run_libsroute(args, gen, refs) -> list[dict]:
 
 
 def run(args) -> int:
-    global LIBS_AT
-    LIBS_AT = getattr(args, "libs_at", None)
+    global LIBS_AT, ELEMENTS_AT
+    LIBS_AT, ELEMENTS_AT = getattr(args, "libs_at", None), getattr(args, "elements_at", None)
     refs = load_refs(args.records)
     import registry
 
@@ -833,7 +842,7 @@ def run(args) -> int:
     finally:
         backend.close()
     for r in rows:
-        r.update({"model": args.label, "mode": args.mode, "seed": args.seed, "backend": args.backend, "libs_at": LIBS_AT})
+        r.update({"model": args.label, "mode": args.mode, "seed": args.seed, "backend": args.backend, "libs_at": LIBS_AT, "elements_at": ELEMENTS_AT})
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as fh:
         for r in rows:
@@ -1017,6 +1026,7 @@ def main() -> int:
     ap.add_argument("--libs-all", action="store_true", help="every two-phase mixture's raman+libs twin (probe_steps.build)")
     ap.add_argument("--libs-twins", action="store_true", help="every Raman-only sample with its phases' LIBS lines (chain / libsroute)")
     ap.add_argument("--libs-at", choices=("before", "after"), default=None, help="the slot prompts show the LIBS block before the phases / after the Raman block")
+    ap.add_argument("--elements-at", choices=("before", "after"), default=None, help="the slot prompts show the chain's read as an <elements> line before the phases / after the Raman block")
     ap.add_argument("--out", default="")
     ap.add_argument("--report", nargs="*")
     ap.add_argument("--recovery", nargs="*", help="the Raman-only chain files, seed by seed (with --twins in the same order)")

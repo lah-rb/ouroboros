@@ -1,0 +1,31 @@
+{
+ "note": "single-phase samples: whether the chain's first name is a species whose record element set equals the sample's, Raman only (the readout's chain) against the element line before the phases (the read as <elements>); paired one for one (probe_xml7.pair_twins)",
+ "seeds 1-3": {
+  "n": 7550,
+  "read_right": 1.0,
+  "raman_only": {
+   "same_set": 0.5525827814569536,
+   "same_set_when_wrong": 0.025670608595327372,
+   "n_wrong": 3467
+  },
+  "with_line": {
+   "same_set": 0.5523317435082141,
+   "same_set_when_wrong": 0.02453810623556582,
+   "n_wrong": 3464
+  }
+ },
+ "base": {
+  "n": 1666,
+  "read_right": 1.0,
+  "raman_only": {
+   "same_set": 0.6998799519807923,
+   "same_set_when_wrong": 0.009900990099009901,
+   "n_wrong": 505
+  },
+  "with_line": {
+   "same_set": 0.6882882882882883,
+   "same_set_when_wrong": 0.009541984732824428,
+   "n_wrong": 524
+  }
+ }
+}
