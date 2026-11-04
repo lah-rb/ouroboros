@@ -8196,3 +8196,75 @@ The budget endpoint is the lineage's best on GENERAL, wikitext and copy (p28-s2 
 2. **The xml5 triad did not move it** (0.09–0.10, as xml4 with no fact row): with the formula beside the elements the set can come from the formula, so the name need not carry it. **xml6's direct species → elements row moved it to 0.16, and xml7 (species → elements, formula → elements and the bands ↔ elements crosses) to 0.23**, with spelling at its lowest since stage 1 (0.15). Both samples agree to ±0.01.
 3. **Raman similarity barely organises names in any checkpoint** (≤ 0.05): band lists are stored per name, not as a similarity space — the retriever reading again.
 4. Tangibly (layer 16, p28d against the root): Calcite's nearest are Aragonite and Magnesite (root: Olivenite, Cristobalite, Brushite); Pyrite's Chalcopyrite, Arsenopyrite, Chalcocite, Sulphur (root: Calcite, Goethite among them); Quartz's Opal, Microcline, Orthoclase (root: Gypsum, Diamond, Graphite — famous names); **Kleinite's nearest is Mosesite**, its Hg–N family relative (root: Cumengeite, Gustavite, …). Polymorph pairs pull together (Calcite / Aragonite +0.19 → +0.35, Pyrite / Marcasite −0.19 → +0.19); Rutile / Anatase, close in the root (+0.64, the textbook pair), fell to +0.29.
+
+### 28d. The chain driver and the full readout (2026-11-03 22:42 – 11-04 00:19; operator: "Go ahead and set up the chain driver. As well, make sure p28d is throughly tested against the trained shapes and is given a chain demo to inspect."; `probe_xml7.py`, `bench/xml7/report_{shapes_p28d,chain_floored,chain_unfloored}.md`, `bench/xml7/remainder.json`, the demo `xml7_demo/`)
+
+**The probe.** `probe_xml7.py` asks every prompt as corpus_xml7 writes the row (tested byte for byte), on the model's Q8 GGUF through llama-server (`--special`, so the stop is one id in and out; `-np 16 -c 32768`) or on the bf16 weights through transformers. Modes: `shapes` (every trained shape on gold inputs: the read, slot k given the earlier gold names and the stop after them, an order the tie rule allows counting; recall, the clean key, b2e, e2b, the three fact pairs over every record, element → lines at nine temperatures), `plus` (the untrained asks), `chain` (the driver). The sets are `probe_steps.build`'s floored sets at scale 2 with every two-phase mixture's raman+libs twin, seeds 1–3, plus one unfloored pass on the demo's own sets. The driver is the one drafted above with one change made before any result was read: the claim tolerance is `3 + grid // 2` cm⁻¹ (3 / 5 / 8 at grid 1 / 5 / 10), not ±2 — the mixture spectra's positions sit up to 3 cm⁻¹ off the canonical lines at grid 1. **The baselines** run the same driver (recall, claim, the four-band remainder gate, three phases) through each model's own shapes: p28c (xml6) its count and its slots (`num`, the block's context), a `num="1"` slot on the remainder; p28b (xml5) its count, its lookup on the unclaimed bands, the elements by species → formula then the triad. The bar (the best baseline + 10) was the rule registered beforehand; the baselines ran after p28d's own chain in the queue. Timing: a shapes pass 9–12 min, a chain pass 9–11 min on one card; 1 h 37 min for everything on two cards.
+
+**Q8 against bf16** (the equivalence owed since the Q8 step; shapes seed 1, 31,607 rows through transformers): every shape's right / wrong verdict agrees on 97.5–100 % of rows (read 99.9, slot 99.7, the fact pairs 99.0–99.8, b2e 98.7, e2b 98.3, lines 97.5) and no rate moves more than 1.7 points (e2b on 120 rows; the slot 62.7 / 62.6, read 97.9 / 97.8). The Q8 GGUFs stand in for the weights in this lineage's probes.
+
+**Against the pre-registration** (means ± sd over seeds 1–3; the facts and lines are one fixed set):
+
+| | bar | p28d-s2a | verdict |
+|---|---|---|---|
+| H1 species → elements, trained | ≥ 0.95 | 0.984 (val 0.21, untouched 0.12) | pass |
+| H1 species → formula, trained | ≥ 0.97 | 0.989 (val 0.79, untouched 0.72) | pass |
+| H1 formula → elements, real trained | ≥ 0.95 | 0.999 (val 0.947, untouched 0.920; substituted 0.220, never the original's set) | pass |
+| H1 the read, singles / two-phase unions | ≥ 0.97 / ≥ 0.81 | 1.000 / 0.976 ± 0.004 (p28c 0.76) | pass |
+| H1 the clean key (T group, k6) | ≥ 0.84 | 0.667 ± 0.058 (p28c 0.64) | **fail** |
+| H1 recall | p28c (0.91) ± 0.05 | 0.992 ± 0.014 | above the band |
+| H1 element → lines, all four exact | ≥ 0.90 | 0.494 (the four positions 0.980; a reference line within 0.05 nm 0.996) | **fail** |
+| H1 b2e on singles | ≥ 0.90 | 0.232 ± 0.012 (two-phase unions 0.012) | **fail** |
+| H1 e2b (reported) | — | any species with the set 0.961, the species itself 0.664, a one-species set 0.974 | — |
+| H2 the count from the stop, singles | ≥ 0.90 | 1.000 | pass |
+| H2 two-phase at 9–12 bands | ≥ 0.50 | **0.000** (n = 413; p28b's count 0.034, p28c's 0.186) | **fail** |
+| H2 the spread across band buckets | < 20 points | 0.0 / 0.0 / 2.5 / 11.7 % at 4–8 / 9–12 / 13–15 / 16+ | met only by being near zero |
+| H3 slot 2 repeats the given major, Raman only | ≤ 0.10 | 0.226 ± 0.012 (p28c's own-answer repeat 0.51) | **fail** |
+| H4 the "+" asks | direction | null on every ask (below) | null |
+| H5 every phase named, two-phase, with the checks | best baseline + 10 = 0.407 | **0.280 ± 0.015** (p28b 0.307 ± 0.025, p28c 0.240 ± 0.019) | **fail** |
+| General: GENERAL | p28b (58.34) ± 1 | 58.87 | pass |
+
+**The chain on the full floored sets** (10,013 two-phase samples, 8,528 singles over three seeds):
+
+| model | both named: the model alone | with the checks | first right | partition right | a single named |
+|---|---|---|---|---|---|
+| p28d-s2a (xml7) | 0.4 ± 0.0 | 28.0 ± 1.5 | **61.2 ± 1.1** | 21.9 ± 1.4 | 52.8 ± 1.6 |
+| p28c-s2a (xml6) | 3.7 ± 0.5 | 24.0 ± 1.9 | 58.0 ± 1.4 | 11.0 ± 1.0 | 53.8 ± 2.0 |
+| p28b-s2a (xml5) | **25.8 ± 2.5** | **30.7 ± 2.5** | 51.5 ± 0.8 | **24.7 ± 2.4** | **61.9 ± 0.7** |
+
+By share, with the checks (p28d / p28b / p28c, Raman only): 90/10 19.9 / 28.4 / 14.4, 75/25 33.2 / 36.6 / 22.3, 50/50 **36.2** / 33.6 / 26.3; with LIBS at 50/50 36.2 / 41.1 / 35.6 (LIBS does nothing for p28d's chain, which reads it only for the elements check: the slot was trained on Raman blocks with or without lines and answers alike). On the demo's own unfloored sets the two-phase samples score 0.0 / 0.9 % (n = 2,198): the minor there keeps 1–3 own bands, under the driver's four-band floor, so no remainder is asked.
+
+**Where a two-phase chain ends** (`bench/xml7/remainder.json`, % of two-phase samples):
+
+| | p28d | p28c | p28b |
+|---|---|---|---|
+| slot 1 names a species not in the block | 35.1 | 37.1 | 43.7 |
+| slot 1 names the other phase first | 3.7 | 4.9 | 4.8 |
+| first right; the model names the second itself | 0.3 | 3.5 | 22.7 |
+| first right; the remainder finds the second (the checks) | 23.2 | 14.6 | 2.4 |
+| first right; a remainder asked, its name refused (recall claims < 4) | **27.6** | 14.2 | 20.4 |
+| first right; the remainder's wrong name accepted | 1.1 | 1.2 | 0.0 |
+| first right; the model's own wrong second name, nothing left | 3.6 | 22.1 | 1.0 |
+| first right; fewer than 4 bands left, no remainder | 5.5 | 2.3 | 4.9 |
+
+**Reading.**
+1. **The pairs learn, and the read defect is gone.** Every fact pair clears its bar; the LIBS read on two-phase unions is 97.6 % against p28c's 76 % (the demoted-phase fix). Recall is the lineage's best (99.2).
+2. **The two hops still do not compose inside the model.** On untouched species, species → formula is 72 % and formula → elements 92 %, but species → elements is 12 %: chained in code the two trained legs would give about 66 %. The same holds for b2e: naming a single from its bands is 53 % and species → elements 98 %, but bands → elements directly is 23 % (1.2 % on unions). The rows that ask for a composition (b2e, and element → lines' relative intensities, whose positions are 98 % right) are the ones that failed; the one-hop lookups all passed. This is §28c's lesson (the model is a retriever, the composition is code) measured on a corpus built for it.
+3. **The stop is learned where the corpus put it, and it became a stop-after-one prior.** After the last gold name the stop is written 99.5–100 %. Given the right first name on a two-phase block, slot 2 writes the stop 61.1 ± 2.7 %, more often on fewer bands (93 % at 8–12, 83 % at 13–15, 58 % at 16+), names the second phase 2.7 %, and repeats the given name 22.6 %. The corpus taught slot 2 13,634 names and 15,251 stops, against 226,269 slot-1 names: the second name is trained 17× less than the first and is the minority answer at its own slot. The count's band-total shortcut (§28, §28b) came back as the stop's band dependence.
+4. **The checks carry the chain; the gate is precise.** The model alone names both phases on 0.4 % of samples, and the code adds 23.2 points by asking slot 1 on the leftover. A wrong remainder name is accepted 1.1 % of the time and refused 27.6 %: the recall-and-claim gate rejects almost every wrong answer. The refusals are identification from the few bands left (in the seed-1 trace of 1,218 two-phase samples, `bench/xml7/remainder_seed1.json`, 465 of the 675 remainders asked had only the minor's four own bands left), the 4 + 4 wall of the ladder (§28b).
+5. **Identification moved in one place and fell back in two.** Slot 1 on a mixed block is the lineage's best (first right 61.2 against 58.0 / 51.5), but a single is named 52.8 against p28b's 61.9, and the clean key is 66.7 against p28b's 84. Only xml5's lookup rows on the unclaimed bands trained the minor's few-band naming that p28b's chain relies on (22.7 % named by the model itself).
+6. **H4 is null.** The element line beside a slot changes nothing (slot 1 65.5 → 64.0, slot 2 2.5 → 1.7); lines → species 0.5 %, elements → species 0.0 %; the triad's species + elements → formula 7.8 % and formula + elements → species 0.0 % (its species + formula → elements, 99.3 %, is the trained formula → elements with a name beside it); xml5's count and fill 0.0 %. No "+" skill transferred from the basics.
+7. **General.** Full MMLU from lm_eval's per-sample logs (as in §28b; this read reproduces p28b-s2a's 33.98 / 36.37 / 5 · 59 · 8 · 28 exactly):
+
+| model | full MMLU | prior-corrected | picks A / B / C / D (%) |
+|---|---|---|---|
+| p28c s2 | 32.67 | 35.81 | 6 / 10 / 2 / 82 |
+| p28c s2a | 35.28 | 36.60 | 4 / 14 / 9 / 73 |
+| p28d s2 | 35.27 | 37.72 | 29 / 33 / 34 / 4 |
+| p28d s2a | 37.31 | **38.58** | 17 / 43 / 29 / 11 |
+
+p28d-s2a's corrected score is the highest of any stage-2 endpoint on file (p28 s2a1k 38.33, p27b s2a 38.42, raw root 41.72), with the flattest letter pile of the xml5–xml7 lineage. The general cost of xml7 is the smallest yet.
+
+**Decision rule, applied.** H2 and H3 fail, so the slot-and-stop form does not replace the count on this evidence; H4 is null, so by the rule the next arm trains the "+" shapes explicitly (the operator's triads at this scale, 2026-11-03). H5 fails by 12.7 points against its bar and by 2.7 against p28b itself. Three things the readout says that the rule does not cover, for the operator: (a) every composition that passed was done in code and every one asked of the model failed, so a triad arm tests whether this scale can learn composition when it is trained directly; (b) the cheapest lever on the chain needs no training: the gate is precise (1.1 % false accepts), so the remainder can take the model's top-k slot-1 candidates on the leftover and keep the one whose recall claims the most bands, which turns 27.6 % of refusals into a ranking problem; (c) the stop prior follows the corpus's slot-2 balance (names 47 %, stops 53 %, a seventeenth of slot 1's names), which is the knob if the model alone is to name a second phase. Registry r48 is done; next is r49.
+
+**The demo** (`xml7_demo/xml7-chain.html`, local, 821 kB, self-contained): Findings (the flags against these bars, recomputed from the full sets when the page is built; the corpus's rows and token shares; the species geometry), one tab per trained shape with cards (prompt, raw output, gold), the "+" asks, and the chain with step-through on 60 samples drawn from seed 1 and rerun live on the Q8, two-mineral cards linked to their LIBS twins, and the three models' chain tables beside it. Headless: every tab and all 60 chain samples render clean.

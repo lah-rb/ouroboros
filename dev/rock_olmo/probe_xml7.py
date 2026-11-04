@@ -1,0 +1,886 @@
+#!/usr/bin/env python3
+"""The xml7 probe (PROCEDURE §28d; rock venv): every trained shape on gold inputs, the untrained "+" asks, and the chain
+driver (the operator, 2026-11-03: "Go ahead and set up the chain driver. As well, make sure p28d is thoroughly tested
+against the trained shapes and is given a chain demo to inspect").
+
+Backends: the model's Q8 GGUF through llama-server (the standard since the 2026-10-31 ruling; `quantize_q8.py` writes it;
+the server parses the reserved tokens in a prompt and renders them in the output with --special) or the bf16 checkpoint
+through transformers (`--backend hf`, the Q8 equivalence). Prompts are corpus_xml7's builders, byte-identical to training
+(tests/test_probe_xml7.py), in the PSM order the earlier probes use. The samples are probe_steps.build's (sets, seeds,
+scale, the floor), so a readout pairs with p28b's and p28c's on the same samples.
+
+  --mode shapes   each trained shape on gold inputs: the read; slot 1 on the block, slot k given the earlier gold names,
+                  the stop after the gold names (an order the tie rule allows counts: corpus_xml7.next_candidates); the
+                  clean key; recall; bands -> elements; elements -> bands (scored against any species with the set);
+                  species -> formula / elements and formula -> elements by group (trained / val / untouched; the
+                  substituted formulas, probe_formula_elements's set); element -> lines (67 elements x 9 temperatures)
+  --mode plus     the "+" asks no xml7 row trains: a slot with the element line beside it; elements -> species; lines ->
+                  species (LIBS-only); the triad (xml5's three-field row, each blank); xml5's count and first fill
+  --mode chain    the driver (the §28d worked example): the read; slots until the stop; each name's recall claims the
+                  block's bands within 3 + grid/2 cm-1 (fill_by_recall's 3); species -> elements; the code's check -- 4 or more unclaimed bands
+                  (the floor) -- overrules a stop: slot 1 on the unclaimed bands (rel renormalised), the name kept only when
+                  its recall claims 4 or more of them, to 3 phases; the stop asked again on the full declaration; each
+                  name's formula, cross-checked by formula -> elements; each read element's lines against the block.
+                  Scored twice: the model alone (its stop) and with the checks. --format xml6 / xml5 runs the same
+                  driver through p28c's / p28b's nearest trained shapes (their count in place of the stop; xml5 names
+                  each phase by the lookup on the unclaimed bands) -- H5's baselines.
+
+  ./.venv/bin/python probe_xml7.py --model p28d-c7-xml7-r48-s2a --label p28d-s2a --mode shapes --seed 1 --scale 2 --floor \\
+      --device 0 --port 8091 --out bench/xml7/shapes_p28d-s2a_s1.jsonl
+  ./.venv/bin/python probe_xml7.py --report bench/xml7/shapes_p28d-s2a_s1.jsonl [...]
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import concurrent.futures as cf
+import json
+import os
+import random
+import re
+import statistics
+import subprocess
+import sys
+import time
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import corpus_xml as cx  # noqa: E402
+import corpus_xml2 as x2  # noqa: E402
+import corpus_xml4 as x4  # noqa: E402
+import corpus_xml5 as x5  # noqa: E402
+import corpus_xml6 as x6  # noqa: E402
+import corpus_xml7 as x7  # noqa: E402
+import corpus_xml_resolution as cr  # noqa: E402
+import probe_steps as ps  # noqa: E402
+
+STOP = x7.STOP
+MARK = x6.MARK
+#: generation caps, each above the longest trained answer (acb: read 20, b2e 17, slot 12, recall / e2b 181, formula 49,
+#: elements 12, lines 77 tokens)
+MAX_NEW = {"read": 40, "lines": 120, "slot": 24, "recall": 256, "b2e": 40, "e2b": 256, "formula": 96, "elements": 40, "species": 24,
+           "count": 4, "fill": 220, "lookup": 24}  # fmt: skip
+FLOOR = 4
+MAX_PHASES = 3
+LINE_TEMPERATURES = (8000, 8500, 9000, 9500, 10000, 10500, 11000, 11500, 12000)
+_PEAK = re.compile(r'<peak rel="([\d.]+)">([\d .]+)</peak>')
+
+
+# ── parsing (pure; tested) ───────────────────────────────────────────
+def clean(gen: str) -> str:
+    return gen.replace("<|endoftext|>", "").replace("<|pad|>", "")
+
+
+def parse_slot(gen: str) -> str:
+    """A slot's answer: STOP, or the species name."""
+    g = clean(gen).lstrip()
+    return STOP if g.startswith(STOP) else ps.parse_name(g)
+
+
+def parse_bands(gen: str) -> list[int]:
+    return [int(b.replace(" ", "")) for b in ps._BAND.findall(clean(gen).split("</raman>", 1)[0])]
+
+
+def parse_lines(gen: str) -> list[tuple[float, str]]:
+    return [(float(p.replace(" ", "")), r) for r, p in _PEAK.findall(clean(gen).split("</libs>", 1)[0])]
+
+
+def tol(grid: int) -> int:
+    """The claim tolerance: a recalled reference position against the block's (rounded to the instrument's grid)."""
+    return 3 + grid // 2
+
+
+def claim(recalled: list[int], bands: list[int], taken: set, grid: int) -> list[int]:
+    """The block's bands not yet taken that sit within the tolerance of a recalled position."""
+    t = tol(grid)
+    return sorted(b for b in bands if b not in taken and any(abs(b - r) <= t for r in recalled))
+
+
+def recall_ok(written: list[int], canon: list[int]) -> bool:
+    """probe_slots' recall criterion: the reference's strongest four are written (within 2 cm-1) and three quarters of
+    what is written is in the reference."""
+    near = lambda b, c: any(abs(b - x) <= 2 for x in c)  # noqa: E731
+    return bool(written) and all(near(t, written) for t in canon[:4]) and statistics.fmean(near(b, canon) for b in written) >= 0.75
+
+
+def hit(pred: str, gold: str) -> bool:
+    import probe_chains as pc
+
+    return bool(pred) and pred != STOP and pc.score("name", pred, {"name": gold}) == "HIT"
+
+
+def slot_right(s: x2.Sample, names_before: list[str], answer: str) -> bool:
+    """Whether `answer` is a right next slot after the gold prefix: one of next_candidates' phases (the tie rule), or
+    STOP when every phase is named."""
+    idx = [next(i for i, (n, _) in enumerate(s.phases) if n == g) for g in names_before]
+    cand = x7.next_candidates(s, idx)
+    if not cand:
+        return answer == STOP
+    return any(hit(answer, s.phases[i][0]) for i in cand)
+
+
+def gold_order(s: x2.Sample) -> list[str]:
+    """One order the tie rule allows (the first candidate each time)."""
+    idx: list[int] = []
+    while len(idx) < len(s.phases):
+        idx.append(x7.next_candidates(s, idx)[0])
+    return [s.phases[i][0] for i in idx]
+
+
+# ── prompts (pure; tested) ───────────────────────────────────────────
+def fim(text: str) -> str:
+    return x4.prompt(x6.split(text))
+
+
+def sub_sample(s: x2.Sample, keep: list[int]) -> x2.Sample:
+    """The sample's bands `keep` as a block of their own, rel renormalised to the strongest of them."""
+    kept = [(b, r, o) for b, r, o in s.bands if b in set(keep)]
+    top = max((r for _, r, _ in kept), default=1.0) or 1.0
+    return x2.Sample([(b, r / top, o) for b, r, o in kept], s.grid, s.show_rel, list(s.phases), None, s.kind, dict(s.meta), s.libs_bare)
+
+
+def read_prompt(s: x2.Sample) -> str:
+    return x4.prompt(x4.read_parts(x4.libs_text(s)))
+
+
+def slot_prompt(s: x2.Sample, names_before: list[str]) -> str:
+    return fim(x7.doc(x6.phases_text(list(names_before) + ["?"], len(names_before)), x6.block(s)))
+
+
+def slot_ctx_prompt(s: x2.Sample, elements: str, names_before: list[str]) -> str:
+    """The "+" ask: the slot with the element line beside it (xml6's layout without num) -- no xml7 row has it."""
+    return fim(x7.doc(x4.elements_line(elements), x6.phases_text(list(names_before) + ["?"], len(names_before)), x6.block(s) if s.bands else ""))
+
+
+def libs_slot_prompt(s: x2.Sample) -> str:
+    """The "+" ask lines -> species: the LIBS block beside slot 1, no Raman block."""
+    return fim(x7.doc(x4.libs_text(s), x6.phases_text(["?"], 0)))
+
+
+def recall_prompt(name: str, grid: int) -> str:
+    return fim(x7.doc(x6.phases_text([name]), f'<raman resolution_cm1="{grid}">{MARK}</raman>'))
+
+
+def b2e_prompt(s: x2.Sample) -> str:
+    return fim(x7.doc(x6.block(s), f"<elements>{MARK}</elements>"))
+
+
+def e2b_prompt(elements: str, grid: int) -> str:
+    return fim(x7.doc(f'<raman resolution_cm1="{grid}">{MARK}</raman>', x4.elements_line(elements)))
+
+
+def fact_prompt(given: str, blank: str, value: str) -> str:
+    """species -> formula / elements, formula -> elements (corpus_xml7.fact_parts with the given field only)."""
+    return x4.prompt((f"<sample>\n<phase><{given}>{cx._esc(value)}</{given}><{blank}>", f"</{blank}></phase>\n</sample>"))
+
+
+def species_from_elements_prompt(elements: str) -> str:
+    """The "+" ask elements -> species: the species the blank before its element set (no row trains this direction)."""
+    return x4.prompt(("<sample>\n<phase><species>", f"</species><elements>{elements}</elements></phase>\n</sample>"))
+
+
+def lines_prompt(element: str, t: int) -> str:
+    return x4.prompt((f'<sample>\n<libs temperature_k="{t}">', f"</libs>\n{x4.elements_line(element)}\n</sample>"))
+
+
+# ── backends ─────────────────────────────────────────────────────────
+class Server:
+    """llama-server on a GGUF: greedy, the reserved tokens parsed in the prompt and rendered in the output."""
+
+    BIN = os.path.expanduser("~/Repos/llama.cpp/build/bin/llama-server")
+
+    def __init__(self, gguf: str, device: str, port: int, slots: int = 16, ctx: int = 32768, log: str = ""):
+        self.url, self.slots = f"http://127.0.0.1:{port}", slots
+        env = {**os.environ, "CUDA_VISIBLE_DEVICES": str(device)}
+        cmd = [self.BIN, "-m", gguf, "--host", "127.0.0.1", "--port", str(port), "-ngl", "99", "-np", str(slots), "-c", str(ctx), "--special", "--no-warmup"]
+        self.proc = subprocess.Popen(cmd, env=env, stdout=open(log or os.devnull, "w"), stderr=subprocess.STDOUT, start_new_session=True)
+        for _ in range(240):
+            try:
+                if b"ok" in urllib.request.urlopen(self.url + "/health", timeout=2).read():
+                    return
+            except Exception:
+                time.sleep(0.5)
+        raise RuntimeError(f"llama-server on {gguf} did not come up")
+
+    def one(self, prompt: str, max_new: int) -> str:
+        body = json.dumps({"prompt": prompt, "n_predict": max_new, "temperature": 0, "cache_prompt": True}).encode()
+        req = urllib.request.Request(self.url + "/completion", body, {"Content-Type": "application/json"})
+        return clean(json.load(urllib.request.urlopen(req, timeout=600))["content"])
+
+    def generate(self, prompts: list[str], max_new: int) -> list[str]:
+        with cf.ThreadPoolExecutor(self.slots) as ex:
+            return list(ex.map(lambda p: self.one(p, max_new), prompts))
+
+    def close(self):
+        self.proc.terminate()
+        self.proc.wait(timeout=60)
+
+
+class HF:
+    """The bf16 checkpoint through transformers (probe_steps.Model; <|extra_id_0|> is not a special token there, so a
+    decode keeps it)."""
+
+    def __init__(self, path: str, device: str, batch: int = 32):
+        self.m, self.batch = ps.Model(path, device if str(device).startswith("cuda") else f"cuda:{device}"), batch
+
+    def generate(self, prompts: list[str], max_new: int) -> list[str]:
+        return [clean(g) for g in self.m.generate(prompts, max_new, batch=self.batch)]
+
+    def close(self):
+        pass
+
+
+def make_gen(backend):
+    calls = collections.Counter()
+
+    def gen(prompts: list[str], step: str) -> list[str]:
+        calls[step] += len(prompts)
+        return backend.generate(prompts, MAX_NEW[step]) if prompts else []
+
+    gen.calls = calls
+    return gen
+
+
+# ── the records ──────────────────────────────────────────────────────
+def load_refs(records: str):
+    """(trained records by name, every record by name incl. val / untouched, canon spectra, element-set -> species)."""
+    import corpus_xml_variation as cv
+    import probe_libs as pl
+
+    trained, untouched, _ = pl.load(records)
+    canon, _, _ = cv.load_spectra()
+    by = {r.species: r for r in trained}
+    every = {**by, **{r.species: r for r in untouched}}
+    sets: dict = collections.defaultdict(list)
+    for r in trained:
+        if r.species in canon:
+            sets[cx.record_elements(r)].append(r.species)
+    x7.SPECIES_ELEMENTS.update({n: cx.record_elements(r) for n, r in every.items()})
+    return by, every, canon, sets
+
+
+def canon_list(canon, sp: str) -> list[int]:
+    return [round(p) for p, _ in sorted(canon[sp], key=lambda x: -x[1])]
+
+
+# ── format adapters for the chain (xml7; the baselines' nearest trained shapes) ──
+class Fmt7:
+    name = "xml7"
+
+    def full_slots(self, gen, items, res, note):
+        """The model's own phase: slots on the full block until the stop."""
+        for k in range(MAX_PHASES + 1):
+            live = [i for i in range(len(items)) if res[i]["model_live"]]
+            if not live:
+                break
+            P = [slot_prompt(items[i]["sample"], res[i]["names"]) for i in live]
+            for i, p, g in zip(live, P, gen(P, "slot")):
+                a = parse_slot(g)
+                note(i, step="slot", k=k, prompt=p, output=g, parsed=a)
+                if a == STOP or k == MAX_PHASES or any(hit(a, n) for n in res[i]["names"]) or not a:
+                    res[i]["model_live"] = False
+                    res[i]["model_stop"] = a == STOP
+                else:
+                    res[i]["names"].append(a)
+
+    def single(self, s):
+        return slot_prompt(s, []), "slot"
+
+    def recall(self, name, grid):
+        return recall_prompt(name, grid), "recall"
+
+    def elements(self, gen, names):
+        P = [fact_prompt("species", "elements", n) for n in names]
+        return dict(zip(names, (ps.parse_elements(g) for g in gen(P, "elements")))), P
+
+    def confirm(self, s, names):
+        return slot_prompt(s, names), "slot"
+
+
+class Fmt6(Fmt7):
+    """p28c (xml6): the count in place of the stop, its slots with the element line and num, the lookup-draw slot."""
+
+    name = "xml6"
+
+    def full_slots(self, gen, items, res, note):
+        import probe_slots as psl
+
+        ctx = [x4.elements_line(res[i]["read"]) if res[i]["read"] else "" for i in range(len(items))]
+        P = [psl.count_prompt(it["sample"], ctx[i]) for i, it in enumerate(items)]
+        for i, p, g in zip(range(len(items)), P, gen(P, "count")):
+            res[i]["count"] = min(ps.parse_count(g), MAX_PHASES)
+            note(i, step="count", prompt=p, output=g, parsed=res[i]["count"])
+        for k in range(MAX_PHASES):
+            live = [i for i in range(len(items)) if res[i]["count"] > k]
+            P = [psl.slot_prompt(items[i]["sample"], ctx[i], res[i]["count"], res[i]["names"]) for i in live]
+            for i, p, g in zip(live, P, gen(P, "slot")):
+                a = ps.parse_name(clean(g))
+                note(i, step="slot", k=k, prompt=p, output=g, parsed=a)
+                if a and not any(hit(a, n) for n in res[i]["names"]):
+                    res[i]["names"].append(a)
+        for r in res:
+            r["model_stop"] = True
+
+    def single(self, s):
+        import probe_slots as psl
+
+        return psl.slot_prompt(s, "", 1, []), "slot"
+
+    def recall(self, name, grid):
+        import probe_slots as psl
+
+        return psl.recall_prompt(name, grid), "recall"
+
+    def elements(self, gen, names):
+        P = [x4.prompt(x6.fact_parts(n, "", "", "elements")[0]) for n in names]
+        return dict(zip(names, (ps.parse_elements(g) for g in gen(P, "elements")))), P
+
+    def confirm(self, s, names):
+        return None, None
+
+
+class Fmt5(Fmt7):
+    """p28b (xml5): the count in place of the stop; each phase named by the lookup on the unclaimed bands (xml5 has no
+    conditional slot); species -> elements through its own formula (the triad with the model's species -> formula)."""
+
+    name = "xml5"
+
+    def full_slots(self, gen, items, res, note):
+        ctx = [x4.elements_line(res[i]["read"]) if res[i]["read"] else "" for i in range(len(items))]
+        self.ctx = ctx
+        P = [x4.prompt(x4.count_parts(x4.raw_block(it["sample"].grid, [(b, r) for b, r, _ in it["sample"].bands], it["sample"].show_rel), ctx[i]))
+             for i, it in enumerate(items)]  # fmt: skip
+        for i, p, g in zip(range(len(items)), P, gen(P, "count")):
+            res[i]["count"] = min(ps.parse_count(g), MAX_PHASES)
+            note(i, step="count", prompt=p, output=g, parsed=res[i]["count"])
+        P = [self.lookup(it["sample"], ctx[i]) for i, it in enumerate(items)]
+        for i, p, g in zip(range(len(items)), P, gen(P, "lookup")):
+            a = ps.parse_name(clean(g))
+            note(i, step="slot", k=0, prompt=p, output=g, parsed=a)
+            if a:
+                res[i]["names"].append(a)
+            res[i]["model_stop"] = True
+        res_needed = [i for i in range(len(items)) if res[i]["count"] > 1]
+        self.extra = {i: res[i]["count"] - 1 for i in res_needed}  # the chain's remainder loop names them (model alone: up to its count)
+
+    @staticmethod
+    def lookup(s, ctx):
+        return x4.prompt(x4.lookup_parts(x4.group_text([(b, r) for b, r, _ in s.bands], s.show_rel), ctx))
+
+    def single(self, s):
+        return self.lookup(s, ""), "lookup"
+
+    def recall(self, name, grid):
+        return x4.prompt(x4.recall_parts(name)), "recall"
+
+    def elements(self, gen, names):
+        import probe_composition as pco
+
+        P1 = [x4.prompt(pco.parts("name_formula", n, "", "")) for n in names]
+        F = [ps.parse_name(clean(g)) for g in gen(P1, "formula")]
+        P2 = [x4.prompt(pco.parts("chain_elements", n, f, "")) for n, f in zip(names, F)]
+        return dict(zip(names, (ps.parse_elements(g) for g in gen(P2, "elements")))), P2
+
+    def confirm(self, s, names):
+        return None, None
+
+
+FORMATS = {"xml7": Fmt7, "xml6": Fmt6, "xml5": Fmt5}
+
+
+# ── the chain ────────────────────────────────────────────────────────
+def drive(gen, items: list[dict], fmt=None, trace: list | None = None) -> list[dict]:
+    """The chain over a batch, step by step (one batch of prompts a step). Returns per item the read, the model's names
+    and stop, the names with the checks, the groups, the leftover, the unexplained elements, the confirmation, the
+    formulas and the line checks."""
+    fmt = fmt or Fmt7()
+    res = [{"read": None, "names": [], "model_live": True, "model_stop": False, "count": None} for _ in items]
+
+    def note(i, **kw):
+        if trace is not None:
+            trace.append({"i": i, **kw})
+
+    withl = [i for i, it in enumerate(items) if it["sample"].libs]
+    P = [read_prompt(items[i]["sample"]) for i in withl]
+    for i, p, g in zip(withl, P, gen(P, "read")):
+        res[i]["read"] = ps.parse_elements(clean(g))
+        note(i, step="read", prompt=p, output=g, parsed=res[i]["read"])
+    fmt.full_slots(gen, items, res, note)
+    for r in res:
+        r["model_names"] = list(r["names"])
+    groups = [dict() for _ in items]
+    taken = [set() for _ in items]
+    elements: dict = {}
+    recalled: dict = {}
+
+    def recall_and_claim(pairs):  # [(i, name)] -> claims made in order
+        need = sorted({(items[i]["sample"].grid, n) for i, n in pairs} - set(recalled))
+        P = [fmt.recall(n, g)[0] for g, n in need]
+        for (g, n), p, out in zip(need, P, gen(P, "recall")):
+            recalled[(g, n)] = parse_bands(out)
+            note(-1, step="recall", name=n, grid=g, prompt=p, output=out, parsed=recalled[(g, n)])
+        new_el = sorted({n for _, n in pairs} - set(elements))
+        if new_el:
+            E, PE = fmt.elements(gen, new_el)
+            elements.update(E)
+            for n, p in zip(new_el, PE):
+                note(-1, step="elements", name=n, prompt=p, parsed=E[n])
+        out = {}
+        for i, n in pairs:
+            s = items[i]["sample"]
+            c = claim(recalled[(s.grid, n)], [b for b, _, _ in s.bands], taken[i], s.grid)
+            out[(i, n)] = c
+        return out
+
+    first = recall_and_claim([(i, n) for i, r in enumerate(res) for n in r["names"]])
+    for (i, n), c in first.items():
+        groups[i][n] = c
+        taken[i] |= set(c)
+        note(i, step="claim", name=n, parsed=c)
+    # xml5 alone names its later phases (to its count) by the lookup on the unclaimed bands
+    model_rounds = getattr(fmt, "extra", {})
+    for i in range(len(items)):
+        res[i]["checked_names"] = list(res[i]["names"])
+    for rnd in range(MAX_PHASES):
+        live = []
+        for i, it in enumerate(items):
+            s = it["sample"]
+            left = [b for b, _, _ in s.bands if b not in taken[i]]
+            want_model = model_rounds.get(i, 0) > 0
+            if len(res[i]["checked_names"]) < MAX_PHASES and len(left) >= FLOOR:
+                live.append((i, left, want_model))
+            elif want_model:
+                model_rounds[i] = 0
+        if not live:
+            break
+        P = []
+        for i, left, _ in live:
+            p, step = fmt.single(sub_sample(items[i]["sample"], left))
+            P.append(p)
+        outs = gen(P, step)
+        cand = []
+        for (i, left, wm), p, g in zip(live, P, outs):
+            a = parse_slot(g)
+            note(i, step="remainder", k=rnd, prompt=p, output=g, parsed=a, left=left)
+            if a and a != STOP and not any(hit(a, n) for n in res[i]["checked_names"]):
+                cand.append((i, a, wm))
+        claims = recall_and_claim([(i, a) for i, a, _ in cand])
+        for i, a, wm in cand:
+            c = claims[(i, a)]
+            ok = len(c) >= FLOOR
+            note(i, step="accept", name=a, parsed=c, accepted=ok)
+            if ok:
+                groups[i][a] = c
+                taken[i] |= set(c)
+                res[i]["checked_names"].append(a)
+                if wm and model_rounds.get(i, 0) > 0:
+                    res[i]["model_names"].append(a)
+                    model_rounds[i] -= 1
+    # the stop asked again on the full declaration
+    conf = [(i, fmt.confirm(items[i]["sample"], res[i]["checked_names"])) for i in range(len(items))]
+    conf = [(i, p) for i, (p, _) in conf if p]
+    for (i, p), g in zip(conf, gen([p for _, p in conf], "slot")):
+        res[i]["confirm"] = parse_slot(g) == STOP
+        note(i, step="confirm", prompt=p, output=g, parsed=parse_slot(g))
+    for i, it in enumerate(items):
+        s = it["sample"]
+        r = res[i]
+        r["groups"] = [groups[i].get(n, []) for n in r["checked_names"]]
+        r["leftover"] = sorted(b for b, _, _ in s.bands if b not in taken[i])
+        expl = set().union(*(set(elements.get(n, "").split()) for n in r["checked_names"])) if r["checked_names"] else set()
+        r["name_elements"] = {n: elements.get(n, "") for n in r["checked_names"]}
+        r["unexplained"] = sorted(set((r["read"] or "").split()) - expl) if r["read"] else None
+        r["recalled"] = {n: recalled.get((s.grid, n), []) for n in r["checked_names"]}
+    return res
+
+
+def chain_extras(gen, items, res, trace=None):
+    """xml7's last steps: each final name's formula and its formula -> elements (against species -> elements), and each
+    read element's lines against the block (the block's temperature stated)."""
+    note = (lambda i, **kw: trace.append({"i": i, **kw})) if trace is not None else (lambda i, **kw: None)  # noqa: E731
+    names = sorted({n for r in res for n in r["checked_names"]})
+    F = dict(zip(names, (ps.parse_name(clean(g)) for g in gen([fact_prompt("species", "formula", n) for n in names], "formula"))))
+    FE = dict(zip(names, (ps.parse_elements(clean(g)) for g in gen([fact_prompt("formula", "elements", F[n]) for n in names], "elements"))))
+    jobs = sorted({(el, it["sample"].libs[1]) for it, r in zip(items, res) if r["read"] and it["sample"].libs and not it["sample"].libs_bare
+                   for el in r["read"].split()})  # fmt: skip
+    L = dict(zip(jobs, (parse_lines(g) for g in gen([lines_prompt(el, t) for el, t in jobs], "lines"))))
+    lo, hi = x2.sv.LIBS_POS_JITTER
+    for i, (it, r) in enumerate(zip(items, res)):
+        r["formulas"] = {n: F[n] for n in r["checked_names"]}
+        r["formula_elements_agree"] = {n: FE[n] == r["name_elements"].get(n) for n in r["checked_names"]}
+        if r["read"] and it["sample"].libs and not it["sample"].libs_bare:
+            peaks = [nm for nm, _ in it["sample"].libs[0]]
+            t = it["sample"].libs[1]
+            r["lines_check"] = {el: (sum(any(abs(nm - p) <= hi + 0.01 for p in peaks) for nm, _ in L[(el, t)]), len(L[(el, t)])) for el in r["read"].split()}
+            for el in r["read"].split():
+                note(i, step="lines", element=el, temperature=t, parsed=L[(el, t)], found=r["lines_check"][el])
+        for n in r["checked_names"]:
+            note(i, step="formula", name=n, parsed=F[n], formula_elements=FE[n])
+    return res
+
+
+def score_chain(it: dict, r: dict) -> dict:
+    s = it["sample"]
+    gold = [n for n, _ in s.phases]
+
+    def sc(names):
+        found = [any(hit(p, g) for p in names) for g in gold]
+        extra = [p for p in names if not any(hit(p, g) for g in gold)]
+        first = bool(names) and slot_right(s, [], names[0])
+        return {"first_ok": first, "every": all(found), "exact_set": all(found) and not extra, "n_named": len(names), "n_extra": len(extra)}
+
+    out = {f"model_{k}": v for k, v in sc(r["model_names"]).items()}
+    out.update({f"checked_{k}": v for k, v in sc(r["checked_names"]).items()})
+    if s.bands and not it.get("no_owners"):
+        who = {}
+        for n, grp in zip(r["checked_names"], r["groups"]):
+            g = next((j for j, gn in enumerate(gold) if hit(n, gn)), None)
+            for b in grp:
+                who[b] = g
+        right = [((who.get(b) in o) if o else (b not in who)) for b, _, o in s.bands]
+        out["bands_right"] = statistics.fmean(right)
+        out["partition_right"] = all(right)
+    out["model_stop_right"] = r["model_stop"] and len(r["model_names"]) == len(gold)
+    return out
+
+
+# ── the runs ─────────────────────────────────────────────────────────
+def items_for(args):
+    return ps.build(set(args.sets.split(",")), args.records, args.realmix, seed=args.seed, scale=args.scale, floor=args.floor, libs_all=args.libs_all)
+
+
+def meta(it: dict) -> dict:
+    return {k: v for k, v in it.items() if k not in ("sample", "no_owners", "paper_bands", "floor", "canon")}
+
+
+def run_shapes(args, gen, refs) -> list[dict]:
+    by, every, canon, sets = refs
+    items = [it for it in items_for(args) if it["sample"].bands or it["sample"].libs]
+    rows = []
+    obs = [it for it in items if it["cond"] != "lookup"]
+    # the read
+    rd = [it for it in obs if it["sample"].libs]
+    for it, g in zip(rd, gen([read_prompt(it["sample"]) for it in rd], "read")):
+        gold = x4.elements_of(it["sample"])
+        rows.append({**meta(it), "step": "read", "gold": gold, "out": ps.parse_elements(clean(g)), "ok": ps.parse_elements(clean(g)) == gold})
+    # the slots on gold prefixes, and the stop after the gold names
+    jobs = []
+    for it in obs:
+        s = it["sample"]
+        if not s.bands or it.get("no_owners"):
+            continue
+        order = gold_order(s)
+        for k in range(len(order) + 1):
+            jobs.append((it, order[:k]))
+    for (it, pre), g in zip(jobs, gen([slot_prompt(it["sample"], pre) for it, pre in jobs], "slot")):
+        a = parse_slot(g)
+        n = len(it["sample"].phases)
+        rows.append({**meta(it), "step": "slot", "k": len(pre) + 1, "n": n, "gold_stop": len(pre) == n, "answer": a, "said_stop": a == STOP,
+                     "repeat": any(hit(a, p) for p in pre), "ok": slot_right(it["sample"], pre, a)})  # fmt: skip
+    # the clean key and recall (the T group)
+    lk = [it for it in items if it["cond"] == "lookup"]
+    for it, g, rc in zip(lk, gen([slot_prompt(it["sample"], []) for it in lk], "slot"), gen([recall_prompt(it["gold"][0], it["sample"].grid) for it in lk], "recall")):
+        rows.append({**meta(it), "step": "clean_key", "answer": parse_slot(g), "ok": hit(parse_slot(g), it["gold"][0])})
+        rows.append({**meta(it), "step": "recall", "written": parse_bands(rc), "ok": recall_ok(parse_bands(rc), it["canon"])})
+    # bands -> elements on every observed block
+    be = [it for it in obs if it["sample"].bands and all(e for _, e in it["sample"].phases)]
+    for it, g in zip(be, gen([b2e_prompt(it["sample"]) for it in be], "b2e")):
+        gold = x4.elements_of(it["sample"])
+        rows.append({**meta(it), "step": "b2e", "gold": gold, "out": ps.parse_elements(clean(g)), "ok": ps.parse_elements(clean(g)) == gold})
+    # elements -> bands (the T group's species; right against any species with the set)
+    for it, g in zip(lk, gen([e2b_prompt(cx.record_elements(by[it["gold"][0]]), 1) for it in lk], "e2b")):
+        sp = it["gold"][0]
+        es = cx.record_elements(by[sp])
+        w = parse_bands(g)
+        rows.append({**meta(it), "step": "e2b", "elements": es, "shared_by": len(sets[es]), "written": w, "own_ok": recall_ok(w, canon_list(canon, sp)),
+                     "ok": any(recall_ok(w, canon_list(canon, o)) for o in sets[es])})  # fmt: skip
+    rows += run_facts(args, gen, refs)
+    rows += run_lines(gen)
+    return rows
+
+
+def run_facts(args, gen, refs) -> list[dict]:
+    import probe_formula_elements as pfe
+    import probe_fact as pf
+
+    by, every, canon, sets = refs
+    jobs = pfe.jobs()
+    rows = []
+    real = [j for j in jobs if j["group"] != "substituted"]
+    for j, g in zip(jobs, gen([fact_prompt("formula", "elements", j["formula"]) for j in jobs], "elements")):
+        out = ps.parse_elements(clean(g))
+        rows.append({"step": "formula_elements", "group": j["group"], "species": j.get("species"), "gold": j["gold"], "out": out, "ok": out == j["gold"],
+                     "wrote_original": out == j.get("original")})  # fmt: skip
+    for ask in ("formula", "elements"):
+        P = [fact_prompt("species", ask, j["species"]) for j in real]
+        for j, g in zip(real, gen(P, ask)):
+            rec = every[j["species"]]
+            if ask == "formula":
+                out = ps.parse_name(clean(g))
+                ok = pf.norm_formula(out) == pf.norm_formula(rec.formula)
+            else:
+                out = ps.parse_elements(clean(g))
+                ok = out == cx.record_elements(rec)
+            rows.append({"step": f"species_{ask}", "group": j["group"], "species": j["species"], "out": out, "ok": ok})
+    return rows
+
+
+def run_lines(gen) -> list[dict]:
+    els = sorted({e for es in x7.SPECIES_ELEMENTS.values() for e in es.split()})
+    jobs = []
+    for el in els:
+        for t in LINE_TEMPERATURES:
+            try:
+                gold = x7.lines_text(el, t)
+            except (KeyError, ValueError, ZeroDivisionError):
+                continue
+            if gold:
+                jobs.append((el, t, gold))
+    rows = []
+    for (el, t, gold), g in zip(jobs, gen([lines_prompt(el, t) for el, t, _ in jobs], "lines")):
+        gl, ol = parse_lines(gold), parse_lines(g)
+        pos_ok = sorted(p for p, _ in ol) == sorted(p for p, _ in gl)
+        rows.append({"step": "lines", "element": el, "temperature": t, "ok": clean(g).split("</libs>")[0] == gold, "positions_ok": pos_ok,
+                     "near": sum(any(abs(p - q) <= 0.05 for q, _ in ol) for p, _ in gl) / len(gl)})  # fmt: skip
+    return rows
+
+
+def run_plus(args, gen, refs) -> list[dict]:
+    by, every, canon, sets = refs
+    items = items_for(args)
+    rows = []
+    # the slot with the element line (the LIBS twins / modality both): slot 1 and slot 2 given the gold first, with and without
+    tw = [it for it in items if it["sample"].libs and it["sample"].bands and not it.get("no_owners")]
+    jobs = []
+    for it in tw:
+        order = gold_order(it["sample"])
+        for k in range(min(2, len(order) + 1)):
+            jobs.append((it, order[:k]))
+    E = [x4.elements_of(it["sample"]) for it, _ in jobs]
+    with_el = gen([slot_ctx_prompt(it["sample"], e, pre) for (it, pre), e in zip(jobs, E)], "slot")
+    without = gen([slot_prompt(it["sample"], pre) for it, pre in jobs], "slot")
+    for (it, pre), a, b in zip(jobs, with_el, without):
+        rows.append({**meta(it), "step": "plus_slot_elements", "k": len(pre) + 1, "ok": slot_right(it["sample"], pre, parse_slot(a)),
+                     "ok_without": slot_right(it["sample"], pre, parse_slot(b)), "answer": parse_slot(a)})  # fmt: skip
+    # lines -> species (LIBS-only)
+    lo = [it for it in items if it["sample"].libs and not it["sample"].bands]
+    for it, g in zip(lo, gen([libs_slot_prompt(it["sample"]) for it in lo], "slot")):
+        rows.append({**meta(it), "step": "plus_lines_species", "answer": parse_slot(g), "ok": hit(parse_slot(g), it["gold"][0])})
+    # elements -> species, and the triad, on the trained species
+    rng = random.Random(args.seed or 0)
+    sp = rng.sample(sorted(n for n in by if n in canon and not cx.is_val(f"xml:{n}")), min(400, len(by)))
+    for n, g in zip(sp, gen([species_from_elements_prompt(cx.record_elements(by[n])) for n in sp], "species")):
+        a = ps.parse_name(clean(g))
+        es = cx.record_elements(by[n])
+        rows.append({"step": "plus_elements_species", "species": n, "answer": a, "ok": hit(a, n), "set_ok": any(hit(a, o) for o in sets[es]), "shared_by": len(sets[es])})
+    for blank, step in (("elements", "elements"), ("formula", "formula"), ("species", "species")):
+        P = [x4.prompt(x5.fact_parts(n, by[n].formula, cx.record_elements(by[n]), blank)[0]) for n in sp]
+        for n, g in zip(sp, gen(P, step)):
+            if blank == "elements":
+                ok = ps.parse_elements(clean(g)) == cx.record_elements(by[n])
+            elif blank == "formula":
+                import probe_fact as pf
+
+                ok = pf.norm_formula(ps.parse_name(clean(g))) == pf.norm_formula(by[n].formula)
+            else:
+                ok = hit(ps.parse_name(clean(g)), n)
+            rows.append({"step": f"plus_triad_{blank}", "species": n, "ok": ok, "out": clean(g)[:80]})
+    # xml5's count and first fill on the two-phase mixtures
+    two = [it for it in items if it["cond"] in ("mixture", "sortmix") and len(it["sample"].phases) == 2 and not it["sample"].libs]
+    for it, g in zip(two, gen([x4.prompt(x4.count_parts(x4.raw_block(it["sample"].grid, [(b, r) for b, r, _ in it["sample"].bands], it["sample"].show_rel)))
+                               for it in two], "count")):  # fmt: skip
+        rows.append({**meta(it), "step": "plus_count", "count": ps.parse_count(clean(g)), "ok": ps.parse_count(clean(g)) == 2})
+    fills = []
+    for it in two:
+        s = it["sample"]
+        _, F, _ = x4.steps(s)
+        num, remaining, target = F[0]
+        fills.append((it, x4.prompt(x4.fill_parts(x4.raw_block(s.grid, remaining, s.show_rel), num)), sorted(b for b, _ in target), remaining))
+    for (it, p, gold, remaining), g in zip(fills, gen([p for _, p, _, _ in fills], "fill")):
+        got = sorted(b for b, _ in ps.parse_fill(clean(g), remaining))
+        rows.append({**meta(it), "step": "plus_fill", "ok": got == gold})
+    return rows
+
+
+def run_chain(args, gen, refs, trace=None) -> list[dict]:
+    items = [it for it in items_for(args) if it["cond"] != "lookup" and it["sample"].bands]
+    fmt = FORMATS[args.format]()
+    res = drive(gen, items, fmt, trace)
+    if args.format == "xml7":
+        chain_extras(gen, items, res, trace)
+    rows = []
+    for it, r in zip(items, res):
+        keep = {k: v for k, v in r.items() if k not in ("model_live",)}
+        rows.append({**meta(it), "step": "chain", "format": args.format, "gold_n": len(it["sample"].phases), **keep, **score_chain(it, r)})
+    return rows
+
+
+def run(args) -> int:
+    refs = load_refs(args.records)
+    import registry
+
+    if args.backend == "q8":
+        import quantize_q8 as q8
+
+        gguf = q8.gguf_path(registry.resolve(registry.load(), args.model))
+        backend = Server(str(gguf), args.device, args.port, log=args.server_log)
+    else:
+        backend = HF(registry.resolve(registry.load(), args.model), args.device)
+    gen = make_gen(backend)
+    t0 = time.time()
+    try:
+        rows = {"shapes": run_shapes, "plus": run_plus, "chain": run_chain}[args.mode](args, gen, refs)
+    finally:
+        backend.close()
+    for r in rows:
+        r.update({"model": args.label, "mode": args.mode, "seed": args.seed, "backend": args.backend})
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    with open(args.out, "w", encoding="utf-8") as fh:
+        for r in rows:
+            fh.write(json.dumps(r, ensure_ascii=False, default=list) + "\n")
+    print(f"[{time.time() - t0:.0f}s] {len(rows)} rows -> {args.out}; calls {dict(gen.calls)}", flush=True)
+    return 0
+
+
+# ── report ───────────────────────────────────────────────────────────
+def _m(xs) -> float:
+    xs = [x for x in xs if x is not None]
+    return statistics.fmean(xs) if xs else float("nan")
+
+
+def _pct(xs) -> str:
+    xs = list(xs)
+    return f"{100 * _m(xs):.1f} (n={len(xs)})" if xs else "–"
+
+
+def _set(r: dict) -> str:
+    share = r.get("share")
+    minor = f" · {min(share, 1 - share):.2f}" if share is not None and 0 < share < 1 else ""
+    return f"{r.get('cond', '')} · {r.get('sub', '')}{minor}"
+
+
+def report(paths: list[str]) -> str:
+    rows = [json.loads(x) for p in paths for x in open(p)]
+    L = ["### The xml7 probe (`probe_xml7.py`)", ""]
+    for m in dict.fromkeys(r["model"] for r in rows):
+        R = [r for r in rows if r["model"] == m]
+        L += [f"#### {m}", ""]
+        sh = [r for r in R if r["mode"] == "shapes"]
+        if sh:
+            L += ["**The trained shapes on gold inputs.**", "", "| shape | set | right, % |", "|---|---|---|"]
+            for step, title in (("read", "lines -> elements"), ("b2e", "bands -> elements")):
+                by = collections.defaultdict(list)
+                for r in sh:
+                    if r["step"] == step:
+                        by[_set(r)].append(r["ok"])
+                for k in sorted(by):
+                    L.append(f"| {title} | {k} | {_pct(by[k])} |")
+            sl = [r for r in sh if r["step"] == "slot"]
+            for lab, sel in (("slot 1 (bands -> species)", lambda r: r["k"] == 1), ("slot 2 given the gold first", lambda r: r["k"] == 2 and not r["gold_stop"]),
+                             ("slot 3 given two", lambda r: r["k"] == 3 and not r["gold_stop"]), ("the stop after the gold names", lambda r: r["gold_stop"])):  # fmt: skip
+                by = collections.defaultdict(list)
+                for r in sl:
+                    if sel(r):
+                        by[_set(r)].append(r["ok"])
+                for k in sorted(by):
+                    L.append(f"| {lab} | {k} | {_pct(by[k])} |")
+            early = [r for r in sl if not r["gold_stop"] and r["k"] >= 2]
+            rep = [r for r in sl if not r["gold_stop"] and r["k"] >= 2]
+            L.append(f"| a later slot answered with the stop (early stop) | every set | {_pct(r['said_stop'] for r in early)} |")
+            L.append(f"| a later slot repeating an earlier name | every set | {_pct(r['repeat'] for r in rep)} |")
+            for step, title in (("clean_key", "the clean key (T group, k6)"), ("recall", "species -> bands (T group)")):
+                L.append(f"| {title} | lookup | {_pct(r['ok'] for r in sh if r['step'] == step)} |")
+            e2b = [r for r in sh if r["step"] == "e2b"]
+            if e2b:
+                L.append(f"| elements -> bands, any species with the set | T group | {_pct(r['ok'] for r in e2b)} |")
+                L.append(f"| elements -> bands, the species itself | T group | {_pct(r['own_ok'] for r in e2b)} |")
+                L.append(f"| elements -> bands, a set of one species | T group | {_pct(r['ok'] for r in e2b if r['shared_by'] == 1)} |")
+            for step, title in (("species_formula", "species -> formula"), ("species_elements", "species -> elements"), ("formula_elements", "formula -> elements")):
+                for g in ("trained", "val", "untouched", "substituted"):
+                    xs = [r["ok"] for r in sh if r["step"] == step and r["group"] == g]
+                    if xs:
+                        L.append(f"| {title} | {g} | {_pct(xs)} |")
+            ln = [r for r in sh if r["step"] == "lines"]
+            if ln:
+                L.append(f"| element -> lines, the block exact | 67 elements x 9 temperatures | {_pct(r['ok'] for r in ln)} |")
+                L.append(f"| element -> lines, the four positions exact | | {_pct(r['positions_ok'] for r in ln)} |")
+                L.append(f"| element -> lines, a reference line within 0.05 nm | | {_pct(r['near'] for r in ln)} |")
+            L.append("")
+        pl_ = [r for r in R if r["mode"] == "plus"]
+        if pl_:
+            L += ['**The "+" asks (no xml7 row trains them).**', "", "| ask | set | right, % | the trained shape without the +, % |", "|---|---|---|---|"]
+            by = collections.defaultdict(list)
+            for r in pl_:
+                if r["step"] == "plus_slot_elements":
+                    by[(r["k"], _set(r))].append(r)
+            for (k, s), rs in sorted(by.items()):
+                L.append(f"| slot {k} with the element line | {s} | {_pct(r['ok'] for r in rs)} | {_pct(r['ok_without'] for r in rs)} |")
+            for step, title in (("plus_lines_species", "lines -> species (LIBS alone)"), ("plus_elements_species", "elements -> species (the species itself)"),
+                                ("plus_triad_elements", "triad: species + formula -> elements"), ("plus_triad_formula", "triad: species + elements -> formula"),
+                                ("plus_triad_species", "triad: formula + elements -> species"), ("plus_count", "xml5's count, two-phase mixtures"),
+                                ("plus_fill", "xml5's first fill, two-phase mixtures")):  # fmt: skip
+                xs = [r["ok"] for r in pl_ if r["step"] == step]
+                if xs:
+                    L.append(f"| {title} | | {_pct(xs)} | |")
+            es = [r for r in pl_ if r["step"] == "plus_elements_species"]
+            if es:
+                L.append(f"| elements -> species (a species with that set) | | {_pct(r['set_ok'] for r in es)} | |")
+            L.append("")
+        ch = [r for r in R if r["mode"] == "chain"]
+        if ch:
+            fmt = ch[0].get("format", "xml7")
+            L += [f"**The chain ({fmt}): the model alone / with the checks.**", "",
+                  "| set | n | first right | every phase named | exact set | count right (model) | bands right | partition right | stop confirmed |",
+                  "|---|---|---|---|---|---|---|---|---|"]
+            by = collections.defaultdict(list)
+            for r in ch:
+                by[_set(r)].append(r)
+            for k in sorted(by):
+                rs = by[k]
+                L.append(f"| {k} | {len(rs)} | {100 * _m(r['model_first_ok'] for r in rs):.1f} / {100 * _m(r['checked_first_ok'] for r in rs):.1f} | "
+                         f"{100 * _m(r['model_every'] for r in rs):.1f} / {100 * _m(r['checked_every'] for r in rs):.1f} | "
+                         f"{100 * _m(r['model_exact_set'] for r in rs):.1f} / {100 * _m(r['checked_exact_set'] for r in rs):.1f} | "
+                         f"{100 * _m(r['model_n_named'] == r['gold_n'] for r in rs):.1f} | {100 * _m(r.get('bands_right') for r in rs):.1f} | "
+                         f"{100 * _m(r.get('partition_right') for r in rs):.1f} | {100 * _m(r.get('confirm') for r in rs):.1f} |")  # fmt: skip
+            two = [r for r in ch if r["gold_n"] == 2]
+            if two:
+                L.append(f"| **every two-phase sample** | {len(two)} | {100 * _m(r['model_first_ok'] for r in two):.1f} / {100 * _m(r['checked_first_ok'] for r in two):.1f} | "
+                         f"{100 * _m(r['model_every'] for r in two):.1f} / {100 * _m(r['checked_every'] for r in two):.1f} | "
+                         f"{100 * _m(r['model_exact_set'] for r in two):.1f} / {100 * _m(r['checked_exact_set'] for r in two):.1f} | "
+                         f"{100 * _m(r['model_n_named'] == r['gold_n'] for r in two):.1f} | {100 * _m(r.get('bands_right') for r in two):.1f} | "
+                         f"{100 * _m(r.get('partition_right') for r in two):.1f} | {100 * _m(r.get('confirm') for r in two):.1f} |")  # fmt: skip
+            L.append("")
+    return "\n".join(L)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--model", help="a registry name")
+    ap.add_argument("--label", default="")
+    ap.add_argument("--mode", choices=("shapes", "plus", "chain"), default="shapes")
+    ap.add_argument("--format", choices=sorted(FORMATS), default="xml7", help="the chain's prompts (xml6 / xml5: the baselines)")
+    ap.add_argument("--backend", choices=("q8", "hf"), default="q8")
+    ap.add_argument("--device", default="0", help="the GPU index (q8) or cuda:N (hf)")
+    ap.add_argument("--port", type=int, default=8091)
+    ap.add_argument("--server-log", default="")
+    ap.add_argument("--sets", default="single,impsingle,mixture,sortmix,real,realmix,modality,lookup")
+    ap.add_argument("--records", default=ps.pl.RECORDS)
+    ap.add_argument("--realmix", default=os.path.expanduser("~/corpora/rock-olmo-training/v7/stage2zb/real_multiphase.json"))
+    ap.add_argument("--seed", type=int, default=None)
+    ap.add_argument("--scale", type=float, default=1.0)
+    ap.add_argument("--floor", action="store_true")
+    ap.add_argument("--libs-all", action="store_true", help="every two-phase mixture's raman+libs twin (probe_steps.build)")
+    ap.add_argument("--out", default="")
+    ap.add_argument("--report", nargs="*")
+    a = ap.parse_args()
+    if a.report:
+        print(report(a.report))
+        return 0
+    a.label = a.label or a.model
+    return run(a)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

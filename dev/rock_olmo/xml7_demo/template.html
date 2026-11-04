@@ -1,0 +1,545 @@
+<title>The xml7 Chain Demo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<!--@@FONTS@@-->
+<style>
+/* The xml7 chain demo: one tab per trained shape, the "+" asks and the chain. Tokens and components follow xml6_demo/template.html. */
+:root {
+  --paper: #f3f5f7; --card: #ffffff; --ink: #17202b; --muted: #5a6676; --line: #d8dee6; --code: #f6f7f9;
+  --accent: #2b4c9b; --accent-soft: #e5ebf7;
+  --blank: #7a4fb8; --blank-soft: #efe7fa;
+  --hit: #22794a; --hit-soft: #e2f3e9; --near: #9a6200; --near-soft: #fbf0db; --miss: #b0302f; --miss-soft: #f9e4e3;
+  --own0: #2b4c9b; --own1: #b8467d; --own2: #a8790e; --imp: #8a96a6;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0e131a; --card: #151c26; --ink: #e5eaf1; --muted: #93a0b1; --line: #263140; --code: #10161f;
+    --accent: #8fb0ff; --accent-soft: #1b2944; --blank: #c4a3f5; --blank-soft: #2a2140;
+    --hit: #5fcf90; --hit-soft: #16301f; --near: #e8aa45; --near-soft: #33270f; --miss: #f08080; --miss-soft: #3a1b1b;
+    --own0: #8fb0ff; --own1: #f08cbc; --own2: #e3b341; --imp: #6f7c8e;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0e131a; --card: #151c26; --ink: #e5eaf1; --muted: #93a0b1; --line: #263140; --code: #10161f;
+  --accent: #8fb0ff; --accent-soft: #1b2944; --blank: #c4a3f5; --blank-soft: #2a2140;
+  --hit: #5fcf90; --hit-soft: #16301f; --near: #e8aa45; --near-soft: #33270f; --miss: #f08080; --miss-soft: #3a1b1b;
+  --own0: #8fb0ff; --own1: #f08cbc; --own2: #e3b341; --imp: #6f7c8e;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 var(--sans); }
+.page { max-width: 1280px; margin: 0 auto; padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 22px; }
+h1, h2, h3 { margin: 0; font-weight: 600; text-wrap: balance; }
+h1 { font-size: 30px; letter-spacing: -0.01em; }
+h2 { font-size: 19px; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); }
+.eyebrow { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+button { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; }
+header .sub { color: var(--muted); max-width: 64ch; margin-top: 6px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; background: var(--card); padding: 3px; gap: 2px; }
+.seg button { border: 0; border-radius: 999px; padding: 6px 14px; background: transparent; }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+.seg-label { font-size: 13px; color: var(--muted); margin-right: 8px; }
+.controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+
+.how { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.how li { list-style: none; padding: 14px 16px; display: grid; gap: 4px; align-content: start; border-left: 1px solid var(--line); }
+.how li:first-child { border-left: 0; }
+.how ol { display: contents; }
+.how .n { font: 500 12px var(--mono); color: var(--muted); }
+.how .t { font-weight: 600; }
+.how .who { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+.how .who.model { color: var(--blank); }
+.how .who.code { color: var(--muted); }
+.how .d { font-size: 14px; color: var(--muted); }
+
+.readout { display: grid; gap: 8px; }
+.tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 2px; }
+.tile .l { font-size: 13px; color: var(--muted); line-height: 1.3; min-height: 2.6em; }
+.tile .v { font: 600 24px/1.2 var(--sans); color: var(--accent); font-variant-numeric: tabular-nums; }
+.tile .o { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.readout .note { font-size: 13px; color: var(--muted); }
+
+.work { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; align-items: start; }
+.rail { display: grid; gap: 10px; position: sticky; top: max(12px, env(safe-area-inset-top, 0px)); max-height: calc(100vh - 24px); overflow: auto; }
+.groups { display: flex; flex-wrap: wrap; gap: 6px; }
+.groups button { border-radius: 999px; font-size: 14px; padding: 5px 11px; }
+.groups button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 500; }
+.groups .c { color: var(--muted); font-variant-numeric: tabular-nums; margin-left: 3px; }
+.list { display: grid; gap: 6px; }
+.item { text-align: left; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 9px 11px; border-radius: 10px; }
+.item[aria-current="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.item .nm { font-weight: 500; overflow-wrap: anywhere; }
+.item .cd { grid-column: 1; font-size: 13px; color: var(--muted); }
+.item .chip { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
+
+.chip { display: inline-block; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+.chip.HIT { color: var(--hit); background: var(--hit-soft); }
+.chip.NEAR { color: var(--near); background: var(--near-soft); }
+.chip.MISS { color: var(--miss); background: var(--miss-soft); }
+.chip.NONE { color: var(--muted); background: var(--code); }
+
+.walk { display: grid; gap: 14px; min-width: 0; }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 12px; min-width: 0; }
+.walk-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.walk-head .cond { color: var(--muted); font-size: 15px; margin-top: 2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; align-items: center; }
+.legend .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+.legend .sw.imp { background: transparent; border: 1.5px dashed var(--imp); }
+.legend .el { font-family: var(--mono); font-size: 13px; color: var(--muted); margin-left: 4px; }
+.spec-wrap { overflow-x: auto; }
+svg.spec { width: 100%; min-width: 520px; height: auto; display: block; }
+svg.spec text { font-family: var(--mono); }
+.spec-note { font-size: 13px; color: var(--muted); }
+
+.stepper { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
+.stepper .hint { color: var(--muted); }
+kbd { font: 12px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--code); }
+
+.steps { display: grid; gap: 10px; }
+.step { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; }
+.step .rail-n { display: flex; flex-direction: column; align-items: center; }
+.step .dotn { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font: 500 13px var(--mono); border: 1.5px solid var(--line); background: var(--card); color: var(--muted); }
+.step.model .dotn { border-color: var(--blank); color: var(--blank); background: var(--blank-soft); }
+.step .stem { flex: 1; width: 2px; background: var(--line); margin-top: 4px; min-height: 12px; }
+.step:last-child .stem { display: none; }
+.step .body { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 10px; min-width: 0; }
+.step.code .body { background: transparent; border-style: dashed; }
+.step .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
+.step .ttl { font-weight: 600; }
+.step .ttl .who { font-weight: 400; font-size: 13px; color: var(--muted); margin-left: 8px; }
+.step .q { color: var(--muted); font-size: 15px; }
+.ans { font: 15px/1.5 var(--mono); }
+.ans .out { color: var(--blank); background: var(--blank-soft); border-radius: 4px; padding: 0 5px; }
+.ans .gold { color: var(--muted); }
+.bands { display: flex; flex-wrap: wrap; gap: 4px; font: 13px/1.3 var(--mono); font-variant-numeric: tabular-nums; }
+.b { padding: 2px 6px; border-radius: 5px; border: 1px solid transparent; background: var(--code); color: var(--muted); }
+.b.ok { background: var(--hit-soft); color: var(--hit); }
+.b.off { background: var(--miss-soft); color: var(--miss); }
+.b.lost { background: transparent; border: 1px dashed var(--hit); color: var(--hit); }
+.b.imp { background: transparent; border: 1px dashed var(--imp); color: var(--muted); }
+.b.res { background: var(--near-soft); color: var(--near); }
+.keyline { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); }
+.keyline .b { font-size: 12px; }
+details.prompt summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+details.prompt pre { margin: 8px 0 0; background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+  font: 12.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
+pre .fill { color: var(--blank); background: var(--blank-soft); border-radius: 3px; padding: 0 3px; }
+pre .sent { color: var(--muted); font-size: 11px; border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; }
+.verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.step[hidden] { display: none; }
+
+footer { font-size: 13px; color: var(--muted); display: grid; gap: 4px; max-width: 90ch; }
+
+@media (max-width: 1020px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .how { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .how li { border-left: 0; border-top: 1px solid var(--line); } }
+@media (max-width: 820px) {
+  .work { grid-template-columns: minmax(0, 1fr); }
+  .rail { position: static; max-height: none; }
+  .list { grid-auto-flow: column; grid-auto-columns: minmax(220px, 70%); overflow-x: auto; padding-bottom: 4px; }
+}
+@media (max-width: 520px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .how { grid-template-columns: minmax(0, 1fr); } h1 { font-size: 26px; } }
+@media (prefers-reduced-motion: no-preference) { .step.reveal .body { animation: rise 0.25s ease-out; } }
+@keyframes rise { from { transform: translateY(6px); opacity: 0.4; } to { transform: none; opacity: 1; } }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.tabs button { border-radius: 999px; font-size: 14px; padding: 6px 13px; }
+.tabs button[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 500; }
+.tabs .c { color: var(--muted); font-variant-numeric: tabular-nums; margin-left: 4px; font-size: 13px; }
+.section { display: grid; gap: 14px; }
+.lead { color: var(--muted); max-width: 78ch; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.panel { align-content: start; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.card .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.card .ttl { font-weight: 600; overflow-wrap: anywhere; }
+.card .sub { font-size: 13px; color: var(--muted); }
+.tbl-wrap { overflow-x: auto; }
+table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; width: 100%; }
+th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 500; color: var(--muted); font-size: 13px; }
+td.num, th.num { text-align: right; }
+.flags { display: grid; gap: 8px; }
+.flag { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 12px; align-items: baseline; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+.flag .what { font-weight: 600; }
+.flag .why { grid-column: 2; color: var(--muted); font-size: 14px; }
+.flag .go { grid-row: 1 / span 2; grid-column: 3; align-self: center; }
+.flag .chip { grid-row: 1 / span 2; align-self: center; }
+.chip.POLISH { color: var(--near); background: var(--near-soft); }
+.chip.HOLDS { color: var(--hit); background: var(--hit-soft); }
+.chip.WALL { color: var(--miss); background: var(--miss-soft); }
+.b.l0 { background: transparent; border: 1px dashed var(--imp); color: var(--muted); }
+.b.l1 { background: color-mix(in srgb, var(--own0) 16%, transparent); color: var(--own0); }
+.b.l2 { background: color-mix(in srgb, var(--own1) 16%, transparent); color: var(--own1); }
+.b.l3 { background: color-mix(in srgb, var(--own2) 18%, transparent); color: var(--own2); }
+.b .w { font-weight: 700; margin-left: 4px; }
+.b.wrong { outline: 1.5px solid var(--miss); outline-offset: 0; }
+.doc pre { margin: 0; background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font: 12.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bar { height: 8px; border-radius: 4px; background: var(--code); overflow: hidden; display: flex; }
+.bar span { display: block; height: 100%; }
+@media (max-width: 820px) { .grid2 { grid-template-columns: minmax(0, 1fr); } .cards { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { .flag { grid-template-columns: auto minmax(0, 1fr); } .flag .chip { grid-row: auto; } .flag .why { grid-column: 1 / -1; }
+  .flag .go { grid-row: auto; grid-column: 1 / -1; justify-self: start; } }
+</style>
+
+<style>
+.b.c1 { background: color-mix(in srgb, var(--own0) 16%, transparent); color: var(--own0); }
+.b.c2 { background: color-mix(in srgb, var(--own1) 16%, transparent); color: var(--own1); }
+.b.c3 { background: color-mix(in srgb, var(--own2) 18%, transparent); color: var(--own2); }
+.b.cx { outline: 1.5px solid var(--miss); outline-offset: 0; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pair > div { display: grid; gap: 6px; align-content: start; min-width: 0; }
+.tag { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.cmp { font-size: 13px; color: var(--muted); }
+@media (max-width: 560px) { .pair { grid-template-columns: minmax(0, 1fr); } }
+</style>
+
+<div class="page">
+  <header>
+    <div>
+      <p class="eyebrow">rock_olmo · p28d · the xml7 basics</p>
+      <h1>The xml7 Chain Demo</h1>
+      <p class="sub">Every shape p28d was trained on, one field in and one field out, asked exactly as it was trained; the "+" asks it never saw; and the chain that strings the shapes together, with the code's checks between the model's calls. Each card shows the prompt, what the model wrote and the gold.</p>
+    </div>
+    <div class="controls"><span class="seg-label" id="model-label"></span></div>
+  </header>
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Behaviour"></nav>
+  <main id="main" class="section"></main>
+  <footer id="foot"></footer>
+</div>
+
+<script id="demo-data" type="application/json">@@DATA@@</script>
+<script>
+(() => {
+  const lines = document.getElementById("demo-data").textContent.trim().split("\n").filter(Boolean).map(l => JSON.parse(l));
+  const META = lines.find(l => l.type === "meta"), RO = META.readout, ST = RO.steps, PL = RO.plus, CH = RO.chain, PAT = RO.patterns;
+  const SAMPLES = lines.filter(l => l.type === "sample"), FACTS = lines.filter(l => l.type === "fact"), SUBST = lines.filter(l => l.type === "subst");
+  const LOOKS = lines.filter(l => l.type === "lookup"), LINES = lines.filter(l => l.type === "lines"), PSLOT = lines.filter(l => l.type === "plus_slot"), PFACT = lines.filter(l => l.type === "plus_fact");
+  const PRE = "<|fim_prefix|>", SUF = "<|fim_suffix|>", MID = "<|fim_middle|>", STOP = "<|extra_id_0|>";
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const pct = x => x == null || Number.isNaN(x) ? "–" : (Math.round(x * 1000) / 10).toFixed(1) + "%";
+  const pm = o => o && o.mean != null ? `${pct(o.mean)}${o.sd ? ` <span class="muted">± ${(o.sd * 100).toFixed(1)}</span>` : ""}` : "–";
+  const norm = s => String(s || "").trim().toLowerCase();
+  const st = { tab: "findings", id: null, reveal: null };
+  try { Object.assign(st, JSON.parse(localStorage.getItem("xml7-demo") || "{}"), { reveal: null }); } catch (e) {}
+  const save = () => { try { localStorage.setItem("xml7-demo", JSON.stringify({ tab: st.tab, id: st.id, chainGroup: st.chainGroup })); } catch (e) {} };
+
+  // ── shared pieces ─────────────────────────────────────────────────
+  function promptView(prompt, output, label) {
+    if (!prompt) return "";
+    let pre, suf;
+    const body = String(prompt).split(MID)[0];
+    if (body.startsWith(PRE)) [pre, suf] = body.slice(PRE.length).split(SUF);
+    else if (body.startsWith(SUF)) { const r = body.slice(SUF.length).split(PRE); suf = r[0]; pre = r[1]; }
+    else { pre = body; suf = ""; }
+    return `<details class="prompt"><summary>${label || "The prompt, with the model's answer in its blank"}</summary><pre>${esc(pre)}<span class="fill">${esc(output)}</span>${esc(suf)}</pre></details>`;
+  }
+  const chip = (cls, text) => `<span class="chip ${cls}">${esc(text)}</span>`;
+  const hit = ok => chip(ok ? "HIT" : "MISS", ok ? "right" : "wrong");
+  const show = a => a === STOP ? "⏹ stop (<|extra_id_0|>)" : (a || "(nothing)");
+  function condText(s) {
+    const m = s.share != null && s.share > 0 && s.share < 1 ? Math.min(s.share, 1 - s.share) : null;
+    const ratio = m == null ? "" : `${Math.round((1 - m) * 100)} / ${Math.round(m * 100)}`;
+    if (s.cond === "single" && String(s.sub).startsWith("exact")) return "One mineral: its 6 strongest bands";
+    if (s.cond === "single") return "One mineral, a varied reading";
+    if (s.cond === "impsingle") return "One mineral with impurity bands";
+    if (s.cond === "sortmix") return `Two minerals at ${ratio} plus one impurity`;
+    if (s.cond === "mixture") return m == null ? "One mineral (a mixture's end point)" : `Two minerals at ${ratio}${String(s.sub).includes("libs") ? ", Raman and LIBS" : ""}`;
+    if (s.cond === "modality") return s.sub === "libs" ? "LIBS lines only" : "A real spectrum with its LIBS lines";
+    if (s.cond === "real") return "A real re-measurement (RRUFF)";
+    if (s.cond === "realmix") return "A real multi-mineral sample from a paper";
+    return `${s.cond} · ${s.sub}`;
+  }
+  function spectrum(s, claim) {
+    const bands = [...s.bands].sort((a, b) => a[0] - b[0]);
+    if (!bands.length) return "";
+    const W = 1000, H = 220, x0 = 46, x1 = 980, yTop = 24, yBase = 178;
+    let lo = Math.floor((bands[0][0] - 40) / 100) * 100, hi = Math.ceil((bands[bands.length - 1][0] + 40) / 100) * 100;
+    if (hi - lo < 400) { const mid = (hi + lo) / 2; lo = Math.floor((mid - 200) / 100) * 100; hi = lo + 400; }
+    lo = Math.max(0, lo);
+    const X = v => x0 + (v - lo) / (hi - lo) * (x1 - x0), step = hi - lo > 1200 ? 200 : 100;
+    let g = `<line x1="${x0}" y1="${yBase}" x2="${x1}" y2="${yBase}" stroke="var(--line)" stroke-width="1.5"/>`;
+    for (let t = Math.ceil(lo / step) * step; t <= hi; t += step) g += `<line x1="${X(t)}" y1="${yBase}" x2="${X(t)}" y2="${yBase + 6}" stroke="var(--line)"/><text x="${X(t)}" y="${yBase + 22}" text-anchor="middle" font-size="14" fill="var(--muted)">${t}</text>`;
+    g += `<text x="${x1}" y="${H - 2}" text-anchor="end" font-size="13" fill="var(--muted)">Raman shift, cm⁻¹</text>`;
+    const bw = bands.length > 14 ? 5 : 7;
+    for (const [pos, rel, owners] of bands) {
+      const h = (s.show_rel ? Math.max(0.06, rel) : 0.62) * (yBase - yTop), x = X(pos), y = yBase - h;
+      if (!owners.length) g += `<rect x="${x - bw / 2}" y="${y}" width="${bw}" height="${h}" rx="1.5" fill="none" stroke="var(--imp)" stroke-width="1.5" stroke-dasharray="3 2"/>`;
+      else if (owners.length === 1) g += `<rect x="${x - bw / 2}" y="${y}" width="${bw}" height="${h}" rx="1.5" fill="var(--own${owners[0] % 3})"/>`;
+      else g += `<rect x="${x - bw / 2}" y="${y}" width="${bw / 2}" height="${h}" fill="var(--own${owners[0] % 3})"/><rect x="${x}" y="${y}" width="${bw / 2}" height="${h}" fill="var(--own${owners[1] % 3})"/>`;
+    }
+    return `<div class="spec-wrap"><svg class="spec" viewBox="0 0 ${W} ${H}" role="img" aria-label="The observed Raman bands, coloured by the phase each belongs to">${g}</svg></div>`;
+  }
+  const tbl = (head, rows) => `<div class="tbl-wrap"><table><thead><tr>${head.map(h => `<th${h.startsWith("#") ? ' class="num"' : ""}>${esc(h.replace(/^#/, ""))}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td${head[i] && head[i].startsWith("#") ? ' class="num"' : ""}>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  const panel = (title, body, lead) => `<div class="panel"><h2>${title}</h2>${lead ? `<p class="lead">${lead}</p>` : ""}${body}</div>`;
+  const sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
+  const counts = (obj) => { const t = sum(obj); return Object.entries(obj || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => [esc(k), v.toLocaleString(), pct(v / t)]); };
+  const near = (b, c, t = 3) => c.some(x => Math.abs(b - x) <= t);
+  const bandRow = (bs, cls) => `<div class="bands">${bs.map(b => `<span class="b ${typeof cls === "function" ? cls(b) : cls || ""}">${b}</span>`).join("")}</div>`;
+  const chainRate = (m, k) => CH[m] && CH[m][k] ? CH[m][k] : null;
+
+  // ── findings ──────────────────────────────────────────────────────
+  function flags() {
+    const D = "p28d-s2a", C = "p28c-s2a", Bm = "p28b-s2a";
+    const ev = chainRate(D, "two_checked"), evm = chainRate(D, "two_model"), evc = chainRate(C, "two_checked"), evb = chainRate(Bm, "two_checked");
+    const best = Math.max(evc && evc.mean != null ? evc.mean : 0, evb && evb.mean != null ? evb.mean : 0);
+    const F = [];
+    const based = (evc && evc.mean != null) || (evb && evb.mean != null);
+    F.push([!based ? "POLISH" : ev && ev.mean >= best + 0.10 ? "HOLDS" : "WALL", based ? "The chain names both minerals (H5)" : "The chain names both minerals (H5; the baselines pending)", `With the code's checks, every phase named on ${pct(ev && ev.mean)} of two-phase samples (the model alone ${pct(evm && evm.mean)}); the same driver through p28c's shapes ${pct(evc && evc.mean)}, p28b's ${pct(evb && evb.mean)}. The pre-registered bar: the best baseline + 10 points.`, "chain"]);
+    F.push([ST.early_stop_mix.mean <= 0.3 ? "HOLDS" : "WALL", "The stop comes after the first name on a two-phase block", `Slot 2 answers the stop on ${pct(ST.early_stop_mix.mean)} of two-phase blocks given the right first name; after the last gold name it stops ${pct(ST.stop_mix.mean)} (mixtures) and ${pct(ST.stop_single.mean)} (singles). The count's band-total shortcut becomes a stop-after-one prior.`, "slots"]);
+    F.push([ST.slot1_mix.mean >= 0.8 ? "HOLDS" : "WALL", "Naming from a mixed block", `Slot 1 names a phase the tie rule allows ${pct(ST.slot1_mix.mean)} of the time on two-phase blocks (singles ${pct(ST.slot1_single.mean)}); slot 2 given the right first, ${pct(ST.slot2_mix.mean)}.`, "slots"]);
+    F.push([ST.repeat_mix.mean <= 0.1 ? "HOLDS" : "POLISH", "Slot 2 reads the name before it (H3)", `Given the gold first name, slot 2 repeats it ${pct(ST.repeat_mix.mean)} of the time (p28c: slot 2 wrote slot 1's own answer 51 %). The bar: 10 %.`, "slots"]);
+    F.push([ST.read_union.mean >= 0.81 ? "HOLDS" : "POLISH", "The LIBS read on unions, after the demoted-phase fix", `Singles ${pct(ST.read_single.mean)}, two-phase unions ${pct(ST.read_union.mean)} (p28c 76 %; the pre-registered bar 81 %).`, "read"]);
+    F.push([ST.species_elements_trained && ST.species_elements_trained.mean >= 0.95 ? "HOLDS" : "POLISH", "The fact pairs (H1)", `species → elements ${pct(ST.species_elements_trained && ST.species_elements_trained.mean)}, species → formula ${pct(ST.species_formula_trained && ST.species_formula_trained.mean)}, formula → elements ${pct(ST.formula_elements_trained && ST.formula_elements_trained.mean)} on trained species; untouched species ${pct(ST.species_elements_untouched && ST.species_elements_untouched.mean)} / ${pct(ST.species_formula_untouched && ST.species_formula_untouched.mean)} / ${pct(ST.formula_elements_untouched && ST.formula_elements_untouched.mean)}; substituted formulas ${pct(ST.formula_elements_substituted && ST.formula_elements_substituted.mean)}.`, "facts"]);
+    F.push([ST.clean_key.mean >= 0.84 ? "HOLDS" : "POLISH", "The clean key", `The T group's six strongest bands named ${pct(ST.clean_key.mean)} (p28b 84 %, p28c 64 %); recall ${pct(ST.recall.mean)}.`, "recall"]);
+    F.push([ST.b2e_single.mean >= 0.9 ? "HOLDS" : "POLISH", "Bands → elements, the new cross", `The element set from a Raman block: one phase ${pct(ST.b2e_single.mean)}, two-phase unions ${pct(ST.b2e_union.mean)}. The reverse (elements → bands) ${pct(ST.e2b_any.mean)} against any species with the set, ${pct(ST.e2b_unique.mean)} where the set is one species'.`, "cross"]);
+    F.push([ST.lines_exact.mean >= 0.9 ? "HOLDS" : "POLISH", "Element → lines", `An element's four reference lines at a stated temperature, written exactly ${pct(ST.lines_exact.mean)}; the four positions ${pct(ST.lines_positions.mean)}.`, "read"]);
+    const tr = PL.slot2_el && PL.slot2_el.mean != null ? PL.slot2_el.mean - PL.slot2_el_without.mean : null;
+    F.push([tr != null && tr > 0.05 ? "HOLDS" : "POLISH", "Do the \"+\" skills transfer? (H4)", `The element line beside a slot (never trained): slot 2 ${pct(PL.slot2_el_without.mean)} → ${pct(PL.slot2_el.mean)}, slot 1 ${pct(PL.slot1_el_without.mean)} → ${pct(PL.slot1_el.mean)}. The triad's blanks ${pct(PL.triad_elements.mean)} / ${pct(PL.triad_formula.mean)} / ${pct(PL.triad_species.mean)} (elements / formula / species); elements → species ${pct(PL.elements_species.mean)}; xml5's count ${pct(PL.count.mean)}, fill ${pct(PL.fill.mean)}.`, "plus"]);
+    return F;
+  }
+  function findings() {
+    const E = META.exposure, kinds = ["x7:read", "x7:lines", "x7:slot", "x7:recall", "x7:b2e", "x7:e2b", "x7:fact"];
+    const blank = { "x7:read": "lines → the element set", "x7:lines": "an element → its lines", "x7:slot": "the block → phase i's species, or the stop", "x7:recall": "a species → its bands", "x7:b2e": "a block → its element set", "x7:e2b": "an element set → bands", "x7:fact": "species → formula / elements, formula → elements" };
+    const tabOf = { "x7:read": "read", "x7:lines": "read", "x7:slot": "slots", "x7:recall": "recall", "x7:b2e": "cross", "x7:e2b": "recall", "x7:fact": "facts" };
+    const ev = chainRate("p28d-s2a", "two_checked");
+    const [bestK, bestV] = [["p28c", chainRate("p28c-s2a", "two_checked")], ["p28b", chainRate("p28b-s2a", "two_checked")]].filter(([, v]) => v).sort((a, b) => b[1].mean - a[1].mean)[0] || [null, null];
+    const tiles = [
+      ["Chain: both minerals named, with the checks", ev, bestV, `the best baseline, ${bestK}'s shapes`],
+      ["Slot 1 on a two-phase block", ST.slot1_mix, null],
+      ["Slot 2 answers the stop too early", ST.early_stop_mix, null],
+      ["The stop after the last name", ST.stop_mix, ST.stop_single, "after a single"],
+      ["LIBS read, two-phase unions", ST.read_union, null],
+      ["Species → elements, trained", ST.species_elements_trained || {}, ST.species_elements_untouched || {}, "untouched"],
+    ];
+    const G = META.geometry;
+    const geo = G ? panel("What training did to the species' vectors", tbl(["model", "#tracks element sets", "#tracks spelling"], G.models.map(m => { const l = m.layers["16"] || m.layers[16]; return [esc(m.label), l.spearman_elements.toFixed(3), l.spearman_spelling.toFixed(3)]; })),
+      `The hidden state at a name's last token (layer 16), centred, over ${G.n_pairs.toLocaleString()} pairs of ${G.n} trained species: the Spearman correlation of closeness with shared elements and with shared spelling (probe_species_geometry.py).`) : "";
+    const doc = (SAMPLES.find(s => s.group === "mixlibs") || SAMPLES[0]);
+    const slotDoc = doc.gold_slots.length ? doc.gold_slots[doc.gold_slots.length - 1] : null;
+    return `
+      <section class="readout"><div class="tiles">${tiles.map(([l, a, b, bl]) => `<div class="tile"><span class="l">${l}</span><span class="v">${pct(a && a.mean)}</span>${b ? `<span class="o">${esc(bl)} ${pct(b.mean)}</span>` : ""}</div>`).join("")}</div>
+      <p class="note">Mean over the readout's floored seeds 1–3 at scale 2 (${esc(META.readout_files)}). The cards are a fixed draw from seed 1, rerun live on the model's Q8 for this page.</p></section>
+      ${panel("What holds and where the walls are", `<div class="flags">${flags().map(([c, w, y, t]) => `<div class="flag">${chip(c, c === "WALL" ? "wall" : c === "POLISH" ? "polish" : "holds")}<span class="what">${esc(w)}</span><span class="why">${y}</span><button type="button" class="go" data-tab="${t}">Open</button></div>`).join("")}</div>`,
+        "Each flag is computed from the full probe sets when the page is built, against the pre-registered bars (PROCEDURE §28d).")}
+      <div class="grid2">
+        ${panel("What each row trains", tbl(["row", "given → predicted", "#rows an epoch", "#share of tokens"], kinds.map(k => [`<button type="button" class="go" data-tab="${tabOf[k]}">${k.replace("x7:", "")}</button>`, esc(blank[k]), (E.rows[k] || 0).toLocaleString(), pct((E.tokens[k] || 0) / E.total_tokens)])),
+          `The budget corpus (v7/stage2acb, one epoch held). Slot 2 answers a name ${(E.slot_decisions["slot 2 name"] || 0).toLocaleString()} times and the stop ${(E.slot_decisions["slot 2 stop"] || 0).toLocaleString()}.`)}
+        ${geo}
+      </div>
+      ${slotDoc ? panel("One row, written out", `<div class="doc"><pre>${esc(slotDoc.prompt.split(MID)[0].replace(PRE, "").replace(SUF, slotDoc.output))}</pre></div>`, "The stop row of a two-mineral sample: both phases declared, the slot after them the blank. Every shape is a document this short, one blank each.") : ""}`;
+  }
+
+  // ── the read and the lines ────────────────────────────────────────
+  function tabRead() {
+    const P = PAT.read_union, cards = SAMPLES.filter(s => s.chain.trace.some(t => t.step === "read"));
+    return panel("The LIBS read: lines → the element set", tbl(["set", "#n", "#right"], [["one phase", String(ST.read_single.n), pm(ST.read_single)], ["two-phase union", String(ST.read_union.n), pm(ST.read_union)]]),
+        "The target is the element set of every phase whose lines are in the block (xml5 / xml6 left a floor-demoted phase's elements out: 10.8 % / 20.6 % of their read rows).")
+      + panel("How a union read goes wrong", tbl(["kind", "#reads", "#share"], counts(P.kinds)) + `<p class="muted">Most often dropped: ${P.missed.map(([e, n]) => `${esc(e)} ${n}`).join(", ") || "none"}.</p>`, `${P.wrong} of ${P.n} union reads wrong.`)
+      + `<div class="cards">${cards.map(s => { const t = s.chain.trace.find(t => t.step === "read"), ok = t.parsed === s.elements;
+          return `<div class="card"><div class="top"><span class="ttl">${esc(s.gold.join(" + "))}</span>${hit(ok)}</div><span class="sub">${esc(condText(s))} · ${s.libs.n} lines${s.libs.bare ? ", bare" : `, ${s.libs.t} K`}</span>
+          <p class="ans">→ <span class="out">${esc(t.parsed || "(nothing)")}</span> <span class="gold">· gold ${esc(s.elements)}</span></p>${promptView(t.prompt, t.output)}</div>`; }).join("")}</div>`
+      + panel("Element → lines: an element's reference lines at a stated temperature", tbl(["", "#right"], [["the block exact (positions and rel)", pm(ST.lines_exact)], ["the four positions exact", pm(ST.lines_positions)]]), "67 elements × 9 temperatures, 8,000–12,000 K. Trained on 41 temperatures, 4 draws each.")
+      + `<div class="cards">${LINES.map(l => { const g = l.gold.map(x => x[0]), w = l.written.map(x => x[0]);
+          return `<div class="card"><div class="top"><span class="ttl">${esc(l.element)} at ${l.t} K</span>${hit(l.ok)}</div>
+          <span class="sub">written / gold, nm</span>${bandRow(w, b => g.includes(b) ? "ok" : "off")}${bandRow(g.filter(b => !w.includes(b)), "lost")}${promptView(l.prompt, l.output)}</div>`; }).join("")}</div>`;
+  }
+
+  // ── slots and the stop ────────────────────────────────────────────
+  function tabSlots() {
+    const rows = [["slot 1 on a one-phase block", ST.slot1_single], ["slot 1 on a two-phase block", ST.slot1_mix], ["slot 2, the gold first given", ST.slot2_mix],
+      ["the stop after a single's name", ST.stop_single], ["the stop after both names", ST.stop_mix], ["slot 2 answered with the stop (early)", ST.early_stop_mix], ["slot 2 repeating the given name", ST.repeat_mix]];
+    const eb = PAT.early_by_bands, sb = PAT.stop_by_bands;
+    const cls = ["right", "stopped early", "repeated an earlier name", "another trained species", "not a trained name, or the other phase"];
+    const mixes = SAMPLES.filter(s => s.gold.length >= 2 && s.gold_slots.length);
+    const singles = SAMPLES.filter(s => s.gold.length === 1 && s.gold_slots.length);
+    const card = s => `<div class="card"><div class="top"><span class="ttl">${esc(s.gold.join(" + "))}</span><span class="sub">${esc(condText(s))} · ${s.bands.length} bands${s.show_rel ? "" : ", no rel"}</span></div>
+      ${s.gold_slots.map(g => `<p class="ans">slot ${g.k} → <span class="out">${esc(show(g.parsed))}</span> ${hit(g.ok)}<br><span class="gold">gold ${esc(show(g.gold))}${g.k > 1 ? ` · given ${esc(s.gold_slots.slice(0, g.k - 1).map(x => x.gold).join(", "))}` : ""}</span></p>${promptView(g.prompt, g.output, `Slot ${g.k}'s prompt`)}`).join("")}</div>`;
+    return panel("The slots and the stop, on gold prefixes", tbl(["", "#n", "#right"], rows.map(([l, o]) => [esc(l), String(o.n), pm(o)])),
+        "Slot k is asked with the gold names before it; the slot after the last gold name should answer the stop, <|extra_id_0|>. Any phase the tie rule allows counts as right (a rendered tie or a block without rel leaves the order open).")
+      + `<div class="grid2">${panel("Early stops by the bands shown (two-phase, slot 2)", tbl(["bands", "#samples", "#stopped early"], Object.entries(eb).map(([k, [v, n]]) => [k, String(n), pct(v)])), "If the stop leans on the band total, as the count did, early stops fall as the block grows.")}
+        ${panel("The stop after a single, by the bands shown", tbl(["bands", "#samples", "#right"], Object.entries(sb).map(([k, [v, n]]) => [k, String(n), pct(v)])), "One-phase mixtures' end points, the floored sets.")}</div>`
+      + panel("What a wrong slot answer is", tbl(["slot", "#n", ...cls.map(c => "#" + c)], [["slot 1", PAT.slot1], ["slot 2", PAT.slot2]].map(([l, o]) => [l, String(sum(o)), ...cls.map(c => o[c] ? pct(o[c] / sum(o)) : "–")])), "Two-phase samples, three seeds.")
+      + `<h2>Two-phase samples</h2><div class="cards">${mixes.map(card).join("")}</div><h2>One phase</h2><div class="cards">${singles.map(card).join("")}</div>`;
+  }
+
+  // ── recall and elements -> bands ──────────────────────────────────
+  function tabRecall() {
+    const S = PAT.e2b_by_shared;
+    return panel("Species → bands, the clean key, and elements → bands", tbl(["", "#right"], [["recall (the reference's strongest four written, three quarters of what is written in the reference)", pm(ST.recall)],
+        ["the clean key (the six strongest reference bands → the species)", pm(ST.clean_key)], ["elements → bands, against any species with the set", pm(ST.e2b_any)], ["elements → bands, against the species asked", pm(ST.e2b_own)],
+        ...Object.entries(S).map(([k, [v, n]]) => [`elements → bands, a set ${k === "1" ? "of one species" : `${k} species share`} (n=${n})`, pct(v)])]),
+        "An element set names one species for half the trained set; for the rest the written bands are scored against every species with the set.")
+      + `<div class="cards">${LOOKS.map(l => { const top = l.canon.slice(0, 4);
+          return `<div class="card"><div class="top"><span class="ttl">${esc(l.species)}</span><span class="sub">${esc(l.elements)} · ${l.n_shared} species with the set</span></div>
+          <p class="ans">clean key → <span class="out">${esc(show(l.clean.answer))}</span> ${hit(l.clean.ok)}</p>
+          <p class="tag">recall ${hit(l.recall.ok)}</p>${bandRow(l.recall.written, b => near(b, l.canon, 2) ? "ok" : "off")}${bandRow(top.filter(t => !near(t, l.recall.written, 2)), "lost")}
+          <p class="tag">elements → bands ${hit(l.e2b.ok)} <span class="muted">closest species: ${esc(l.e2b.closest)}</span></p>${bandRow(l.e2b.written, b => near(b, l.e2b.closest_canon, 2) ? "ok" : "off")}
+          ${promptView(l.recall.prompt, l.recall.output, "The recall prompt")}${promptView(l.e2b.prompt, l.e2b.output, "The elements → bands prompt")}${promptView(l.clean.prompt, l.clean.output, "The clean key's prompt")}</div>`; }).join("")}</div>`;
+  }
+
+  // ── bands -> elements ─────────────────────────────────────────────
+  function tabCross() {
+    const cards = SAMPLES.filter(s => s.b2e);
+    return panel("Bands → elements: the element set from a Raman block", tbl(["set", "#n", "#right"], [["one phase", String(ST.b2e_single.n), pm(ST.b2e_single)], ["two-phase union", String(ST.b2e_union.n), pm(ST.b2e_union)]])
+        + tbl(["a wrong union", "#reads", "#share"], counts(PAT.b2e_union.kinds)), "The cross the operator added: the target is the set the LIBS read would report for the block's phases. Without LIBS, the chain uses it in the read's place.")
+      + `<div class="cards">${cards.map(s => { const r = s.b2e, ok = r.parsed === r.gold;
+          return `<div class="card"><div class="top"><span class="ttl">${esc(s.gold.join(" + "))}</span>${hit(ok)}</div><span class="sub">${esc(condText(s))} · ${s.bands.length} bands</span>
+          <p class="ans">→ <span class="out">${esc(r.parsed || "(nothing)")}</span> <span class="gold">· gold ${esc(r.gold)}</span></p>${promptView(r.prompt, r.output)}</div>`; }).join("")}</div>`;
+  }
+
+  // ── facts ─────────────────────────────────────────────────────────
+  function tabFacts() {
+    const g = ["trained", "val", "untouched"], row = (l, k) => [esc(l), ...g.map(x => ST[`${k}_${x}`] ? pm(ST[`${k}_${x}`]) : "–")];
+    return panel("The fact pairs", tbl(["", "#trained", "#val", "#untouched"], [row("species → formula", "species_formula"), row("species → elements", "species_elements"), row("formula → elements", "formula_elements")])
+        + `<p class="muted">Substituted formulas (every symbol swapped for one not in it, a string no record has): ${pm(ST.formula_elements_substituted)}; the original mineral's set written ${pct(PAT.substituted_wrote_original)}.</p>`,
+        "Trained: in the stage-2 records. Val: in the records, their rows held out. Untouched: in no record corpus. No row gives two fields; the triad's asks are on the \"+\" tab.")
+      + `<div class="cards">${FACTS.map(f => `<div class="card"><div class="top"><span class="ttl">${esc(f.species)}</span>${chip("NONE", f.group)}</div>
+          ${Object.entries(f.asks).map(([k, a]) => `<p class="ans">${esc(k.replace("->", " → "))} → <span class="out">${esc(a.parsed || "(nothing)")}</span> ${hit(a.ok)}<br><span class="gold">gold ${esc(a.gold)}</span></p>${promptView(a.prompt, a.output, `The ${k.replace("->", " → ")} prompt`)}`).join("")}</div>`).join("")}
+        ${SUBST.map(x => `<div class="card"><div class="top"><span class="ttl">${esc(x.formula)}</span>${hit(x.ok)}</div><span class="sub">substituted from ${esc(x.from)} (${esc(x.original)})</span>
+          <p class="ans">formula → elements → <span class="out">${esc(x.parsed || "(nothing)")}</span><br><span class="gold">gold ${esc(x.gold)}</span></p>${promptView(x.prompt, x.output)}</div>`).join("")}</div>`;
+  }
+
+  // ── the "+" asks ──────────────────────────────────────────────────
+  function tabPlus() {
+    const rows = [["slot 1 with the element line beside it", PL.slot1_el, PL.slot1_el_without], ["slot 2 with the element line beside it", PL.slot2_el, PL.slot2_el_without],
+      ["lines → species (LIBS alone)", PL.lines_species], ["elements → species, the species asked", PL.elements_species], ["elements → species, a species with that set", PL.elements_species_set],
+      ["triad: species + formula → elements", PL.triad_elements, ST.species_elements_trained], ["triad: species + elements → formula", PL.triad_formula, ST.species_formula_trained],
+      ["triad: formula + elements → species", PL.triad_species], ["xml5's count, two-phase mixtures", PL.count], ["xml5's first fill, two-phase mixtures", PL.fill]];
+    return panel("The \"+\" asks: shapes no xml7 row trains", tbl(["ask", "#right", "#the trained shape without the +"], rows.map(([l, a, b]) => [esc(l), pm(a), b ? pm(b) : "–"])),
+        "H4: do the two-field skills come for free from the one-field pairs? The comparison column is the trained shape the ask extends, on the same samples where it applies.")
+      + `<div class="cards">${PSLOT.map(p => `<div class="card"><div class="top"><span class="ttl">${esc(p.gold.join(" + "))}</span><span class="sub">${p.share != null ? `${Math.round(Math.max(p.share, 1 - p.share) * 100)} / ${Math.round(Math.min(p.share, 1 - p.share) * 100)}` : ""} · ${esc(p.elements)}</span></div>
+          <div class="pair"><div><span class="tag">slot 1, the block alone (trained)</span><p class="ans">→ <span class="out">${esc(show(p.without.parsed))}</span> ${hit(p.without.ok)}</p>${promptView(p.without.prompt, p.without.output)}</div>
+          <div><span class="tag">with the element line (+)</span><p class="ans">→ <span class="out">${esc(show(p.with.parsed))}</span> ${hit(p.with.ok)}</p>${promptView(p.with.prompt, p.with.output)}</div></div></div>`).join("")}
+        ${PFACT.map(p => `<div class="card"><div class="top"><span class="ttl">${esc(p.species)}</span><span class="sub">${esc(p.elements)} · ${p.n_shared} species with the set</span></div>
+          <p class="ans">elements → species → <span class="out">${esc(p.e2s.parsed || "(nothing)")}</span> ${hit(p.e2s.ok)}${p.e2s.set_ok && !p.e2s.ok ? ` ${chip("NEAR", "a species with that set")}` : ""}</p>${promptView(p.e2s.prompt, p.e2s.output)}
+          ${Object.entries(p.triad).map(([k, t]) => promptView(t.prompt, t.output, `The triad, ${k} blank`)).join("")}</div>`).join("")}</div>`;
+  }
+
+  // ── the chain ─────────────────────────────────────────────────────
+  function chainSteps(s) {
+    const tr = s.chain.trace, R = s.chain.result, rec = s.chain.recalls, out = [];
+    let n = 0;
+    const add = (who, html) => out.push({ who, html, n: ++n });
+    const goldIdx = name => s.gold.findIndex(g => norm(g) === norm(name));
+    const read = tr.find(t => t.step === "read");
+    if (read) { const ok = read.parsed === s.elements;
+      add("model", `<div class="top"><span class="ttl">Read the LIBS lines<span class="who">model · lines → elements</span></span>${hit(ok)}</div><p class="ans">→ <span class="out">${esc(read.parsed || "(nothing)")}</span> <span class="gold">· gold ${esc(s.elements)}</span></p>${promptView(read.prompt, read.output)}`); }
+    const named = [];
+    for (const t of tr.filter(t => t.step === "slot")) {
+      const right = t.parsed === STOP ? named.length >= s.gold.length : goldIdx(t.parsed) >= 0 && !named.some(x => norm(x) === norm(t.parsed));
+      add("model", `<div class="top"><span class="ttl">Slot ${t.k + 1}<span class="who">model · bands → species${named.length ? " · given " + esc(named.join(", ")) : ""}</span></span>${chip(right ? "HIT" : "MISS", t.parsed === STOP ? (right ? "stop, right" : "stopped early") : right ? "right" : "wrong")}</div>
+        <p class="ans">→ <span class="out">${esc(show(t.parsed))}</span></p>${promptView(t.prompt, t.output)}`);
+      if (t.parsed !== STOP) named.push(t.parsed);
+    }
+    const taken = new Set();
+    const claimStep = (name, claimed, accepted) => {
+      const r = (rec[name] || []).find(x => x.step === "recall"), e = (rec[name] || []).find(x => x.step === "elements"), gi = goldIdx(name);
+      claimed.forEach(b => taken.add(b));
+      add("model", `<div class="top"><span class="ttl">Recall ${esc(name)}<span class="who">model · species → bands</span></span><span class="sub">${r ? r.parsed.length : 0} bands</span></div>
+        ${r ? bandRow(r.parsed, b => s.bands.some(x => Math.abs(x[0] - b) <= 3 + Math.floor(s.grid / 2)) ? "ok" : "") : ""}
+        ${e ? `<p class="ans">species → elements → <span class="out">${esc(e.parsed || "(nothing)")}</span></p>` : ""}${r ? promptView(r.prompt, r.output, "The recall prompt") : ""}${e ? promptView(e.prompt, "", "The species → elements prompt") : ""}`);
+      add("code", `<div class="top"><span class="ttl">Claim the block's bands for ${esc(name)}<span class="who">code · within ±${3 + Math.floor(s.grid / 2)} cm⁻¹</span></span>${accepted == null ? "" : chip(accepted ? "HIT" : "MISS", accepted ? "kept: 4 or more" : "dropped: under 4")}</div>
+        ${bandRow(s.bands.map(b => b[0]).sort((a, b) => a - b), b => claimed.includes(b) ? (gi >= 0 && s.bands.find(x => x[0] === b)[2].includes(gi) ? `c${gi + 1}` : "c1 cx") : taken.has(b) ? "imp" : "")}
+        <p class="cmp">claimed ${claimed.length}: ${claimed.join(", ") || "none"}${gi < 0 ? " · not a phase of this sample" : ""}</p>`);
+    };
+    for (const t of tr.filter(t => t.step === "claim")) claimStep(t.name, t.parsed, null);
+    const left = s.bands.map(b => b[0]).filter(b => !taken.has(b)).sort((a, b) => a - b);
+    const expl = new Set(R.model_names.flatMap(nm => (((rec[nm] || []).find(x => x.step === "elements") || {}).parsed || "").split(" ").filter(Boolean)));
+    const unex = read ? (read.parsed || "").split(" ").filter(e => e && !expl.has(e)) : null;
+    add("code", `<div class="top"><span class="ttl">The checks<span class="who">code</span></span>${chip(left.length >= 4 ? "NEAR" : "HIT", left.length >= 4 ? "overrule the stop" : "the stop stands")}</div>
+      <p class="q">${left.length} band${left.length === 1 ? "" : "s"} unclaimed${left.length ? ": " + left.join(", ") : ""} (a phase needs 4).${unex == null ? " No LIBS: no element check." : unex.length ? ` Elements the read found that no named species explains: <strong>${esc(unex.join(" "))}</strong>.` : " Every element the read found is explained."}</p>`);
+    for (const t of tr.filter(t => t.step === "remainder" || t.step === "accept")) {
+      if (t.step === "remainder") add("model", `<div class="top"><span class="ttl">Slot 1 on the unclaimed bands<span class="who">model · bands → species</span></span><span class="sub">${t.left.length} bands</span></div>
+        <p class="ans">→ <span class="out">${esc(show(t.parsed))}</span></p>${promptView(t.prompt, t.output)}`);
+      else claimStep(t.name, t.parsed, t.accepted);
+    }
+    const conf = tr.find(t => t.step === "confirm");
+    if (conf) add("model", `<div class="top"><span class="ttl">The stop, asked again<span class="who">model · given ${esc(R.checked_names.join(", ") || "nothing")}</span></span>${chip(conf.parsed === STOP ? "HIT" : "NEAR", conf.parsed === STOP ? "stop" : "another name")}</div><p class="ans">→ <span class="out">${esc(show(conf.parsed))}</span></p>${promptView(conf.prompt, conf.output)}`);
+    const fs = tr.filter(t => t.step === "formula");
+    if (fs.length) add("model", `<div class="top"><span class="ttl">Formulas, cross-checked<span class="who">model · species → formula, formula → elements</span></span></div>
+      ${fs.map(f => `<p class="ans">${esc(f.name)} → <span class="out">${esc(f.parsed || "(nothing)")}</span> <span class="gold">→ ${esc(f.formula_elements)}</span> ${chip(f.formula_elements === (R.name_elements || {})[f.name] ? "HIT" : "NEAR", f.formula_elements === (R.name_elements || {})[f.name] ? "agrees" : "differs")}</p>`).join("")}`);
+    const ls = tr.filter(t => t.step === "lines");
+    if (ls.length) add("model", `<div class="top"><span class="ttl">Each read element's lines, against the block<span class="who">model · element → lines; code · matched</span></span></div>
+      <p class="ans">${ls.map(l => `${esc(l.element)} ${l.found[0]}/${l.found[1]}`).join(" · ")}</p>`);
+    const sc = s.chain.score;
+    add("code", `<div class="top"><span class="ttl">The result<span class="who">code</span></span>${chip(sc.checked_exact_set ? "HIT" : sc.checked_first_ok ? "NEAR" : "MISS", sc.checked_exact_set ? "all named" : sc.checked_first_ok ? "first named" : "missed")}</div>
+      <p class="q">${R.checked_names.map((nm, i) => `<strong>${esc(nm)}</strong>: ${(R.groups[i] || []).join(", ") || "no bands"}`).join("<br>")}${R.leftover.length ? `<br><span class="muted">left over:</span> ${R.leftover.join(", ")}` : ""}</p>
+      <p class="cmp">The model alone named ${esc(R.model_names.join(" + ") || "nothing")}${R.model_stop ? " and stopped" : ""}; the checks ${R.checked_names.length > R.model_names.length ? "added " + esc(R.checked_names.slice(R.model_names.length).join(", ")) : "added nothing"}.</p>`);
+    return out;
+  }
+  function tabChain() {
+    const groups = META.groups.filter(g => SAMPLES.some(s => s.group === g.key));
+    if (!st.chainGroup || !groups.some(g => g.key === st.chainGroup)) st.chainGroup = groups[0].key;
+    const items = SAMPLES.filter(s => s.group === st.chainGroup);
+    if (!items.some(s => s.id === st.id)) st.id = items[0].id;
+    const s = SAMPLES.find(x => x.id === st.id), sc = s.chain.score, list = chainSteps(s);
+    const shown = st.reveal == null ? list.length : st.reveal;
+    const out = sc.checked_exact_set ? ["HIT", "all named"] : sc.checked_first_ok ? ["NEAR", "first named"] : ["MISS", "missed"];
+    st.count = list.length;
+    const m = s.share != null && s.share > 0 && s.share < 1 ? Math.min(s.share, 1 - s.share).toFixed(2) : null;
+    const key = m ? `${s.sub}|${m}` : null;
+    const cmp = key ? ["p28d-s2a", "p28c-s2a", "p28b-s2a"].map(k => CH[k] && CH[k].by_share[key] ? `${k}: ${pct(CH[k].by_share[key].model.mean)} → ${pct(CH[k].by_share[key].checked.mean)}` : null).filter(Boolean) : [];
+    const tw = s.twin ? SAMPLES.find(x => x.id === s.twin) : null;
+    const twLine = tw ? `<p class="spec-note">${tw.libs ? "With" : "Without"} LIBS, the same sample: <strong>${esc(tw.chain.result.checked_names.join(" + ") || "nothing")}</strong> <button type="button" data-twin="${tw.id}">Open the twin</button></p>` : "";
+    const how = `<div class="how"><ol><li><span class="n">1</span><span class="who model">model</span><span class="t">Read</span><span class="d">LIBS lines → elements</span></li><li><span class="n">2</span><span class="who model">model</span><span class="t">Slots until the stop</span><span class="d">the block → each species, then <|extra_id_0|></span></li><li><span class="n">3</span><span class="who model">model + code</span><span class="t">Recall and claim</span><span class="d">each name → its bands, matched to the block</span></li><li><span class="n">4</span><span class="who code">code</span><span class="t">Check</span><span class="d">4+ bands unclaimed overrule the stop</span></li><li><span class="n">5</span><span class="who model">model + code</span><span class="t">Name what is left</span><span class="d">slot 1 on the unclaimed bands, kept if its recall claims 4</span></li></ol></div>`;
+    return `${how}<section class="work"><nav class="rail" aria-label="Samples"><div class="groups" id="cgroups">${groups.map(g => `<button type="button" data-g="${g.key}" aria-pressed="${g.key === st.chainGroup}">${esc(g.title)}<span class="c">${SAMPLES.filter(x => x.group === g.key).length}</span></button>`).join("")}</div>
+      <div class="list" id="clist">${items.map(x => { const c = x.chain.score, o = c.checked_exact_set ? ["HIT", "all"] : c.checked_first_ok ? ["NEAR", "first"] : ["MISS", "missed"];
+        return `<button type="button" class="item" data-id="${x.id}" aria-current="${x.id === st.id}"><span class="nm">${esc(x.gold.join(" + "))}</span><span class="cd">${esc(condText(x))}</span>${chip(o[0], o[1])}</button>`; }).join("")}</div></nav>
+      <article class="walk"><div class="panel"><div class="walk-head"><div><h2>${esc(s.gold.join(" + "))}</h2><p class="cond">${esc(condText(s))}</p></div>${chip(out[0], out[1])}</div>
+        ${spectrum(s)}<div class="legend">${s.phases.map((p, i) => `<span><span class="sw" style="background: var(--own${i % 3})"></span>${esc(p.name)}<span class="el">${esc(p.elements || "")}</span></span>`).join("")}${s.bands.some(b => !b[2].length) ? `<span><span class="sw imp"></span>no phase</span>` : ""}</div>
+        <p><span class="muted">The chain named</span> <strong>${esc(s.chain.result.checked_names.join(" + ") || "nothing")}</strong> <span class="muted">· gold</span> ${esc(s.gold.join(" + "))}</p>${twLine}
+        ${cmp.length ? `<p class="spec-note">Every phase named in this condition, the model alone → with the checks, the full floored sets: ${cmp.map(esc).join(" · ")}.</p>` : ""}</div>
+      <div class="stepper"><button type="button" id="b-walk">${st.reveal == null ? "Step through" : "Show every step"}</button>${st.reveal == null ? "" : `<button type="button" id="b-prev" ${shown <= 1 ? "disabled" : ""}>Back</button><button type="button" id="b-next" ${shown >= list.length ? "disabled" : ""}>Next step</button><span class="hint">${shown} of ${list.length}</span>`}<span class="hint"><kbd>←</kbd> <kbd>→</kbd> step · <kbd>↑</kbd> <kbd>↓</kbd> sample</span></div>
+      <div class="steps">${list.map((x, i) => `<div class="step ${x.who}${st.reveal != null && i === shown - 1 ? " reveal" : ""}" ${i < shown ? "" : "hidden"}><div class="rail-n"><span class="dotn">${x.n}</span><span class="stem"></span></div><div class="body">${x.html}</div></div>`).join("")}</div></article></section>
+      ${panel("The chain on the full floored sets", tbl(["model", "#two phases: the model alone", "#with the checks", "#first right", "#partition right", "#one phase exact"], ["p28d-s2a", "p28c-s2a", "p28b-s2a"].filter(k => CH[k]).map(k => [esc(k), pm(CH[k].two_model), pm(CH[k].two_checked), pm(CH[k].two_first), pm(CH[k].two_partition), pm(CH[k].single_exact)]))
+        + tbl(["why a two-phase chain fell short (p28d)", "#samples", "#share"], counts(CH["p28d-s2a"].two_failures)), "p28c and p28b run the same driver through their own nearest trained shapes: their count in place of the stop, xml5's lookup on the unclaimed bands.")}`;
+  }
+
+  // ── tabs and events ───────────────────────────────────────────────
+  const TABS = [["findings", "Findings", findings], ["read", "Read & lines", tabRead], ["slots", "Slots & the stop", tabSlots], ["recall", "Recall & elements → bands", tabRecall],
+    ["cross", "Bands → elements", tabCross], ["facts", "Facts", tabFacts], ["plus", "The \"+\" asks", tabPlus], ["chain", "The chain", tabChain]];
+  function render() {
+    if (!TABS.some(t => t[0] === st.tab)) st.tab = "findings";
+    $("tabs").innerHTML = TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === st.tab}">${esc(l)}</button>`).join("");
+    $("main").innerHTML = TABS.find(t => t[0] === st.tab)[2]();
+    if ($("b-walk")) $("b-walk").onclick = () => { st.reveal = st.reveal == null ? 1 : null; render(); };
+    if ($("b-prev")) $("b-prev").onclick = () => move(-1);
+    if ($("b-next")) $("b-next").onclick = () => move(1);
+    save();
+  }
+  function move(d) { if (st.tab !== "chain") return; st.reveal = st.reveal == null ? (d > 0 ? 1 : st.count) : Math.max(1, Math.min(st.count, st.reveal + d)); render(); }
+  document.addEventListener("click", e => {
+    const t = e.target.closest("[data-tab]"); if (t) { st.tab = t.dataset.tab; st.reveal = null; render(); window.scrollTo(0, 0); return; }
+    const g = e.target.closest("#cgroups button"); if (g) { st.chainGroup = g.dataset.g; st.id = null; st.reveal = null; render(); return; }
+    const it = e.target.closest("#clist .item"); if (it) { st.id = it.dataset.id; st.reveal = null; render(); return; }
+    const tw = e.target.closest("[data-twin]"); if (tw) { const x = SAMPLES.find(s => s.id === tw.dataset.twin); if (x) { st.chainGroup = x.group; st.id = x.id; st.reveal = null; render(); } }
+  });
+  document.addEventListener("keydown", e => {
+    if (st.tab !== "chain" || e.target.closest("input, textarea, select") || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); move(1); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); move(-1); }
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const items = SAMPLES.filter(s => s.group === st.chainGroup), i = items.findIndex(s => s.id === st.id), j = Math.max(0, Math.min(items.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)));
+      if (j !== i) { st.id = items[j].id; st.reveal = null; render(); }
+    } else if (e.key === "Escape") { st.reveal = null; render(); }
+  });
+  $("model-label").innerHTML = `${esc(META.model.label)} · <span class="mono">${esc(META.model.path.replace(/^.*rock-olmo\//, ""))}</span>`;
+  $("foot").innerHTML = `<p>Precomputed ${esc(META.built_at.replace("T", " "))}: ${esc(META.runtime)}. Each prompt is an xml7 document with one blank (schema/xml7.rng); the driver is probe_xml7.drive; the samples are probe_steps.build's floored seed-1 sets (${META.per} a condition). Local only.</p>`;
+  render();
+})();
+</script>

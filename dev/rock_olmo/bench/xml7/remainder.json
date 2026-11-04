@@ -1,0 +1,92 @@
+{
+ "p28d-s2a": {
+  "first name wrong": [
+   38.8,
+   0.9
+  ],
+  "first right, a remainder asked and refused (claims < 4)": [
+   27.6,
+   1.2
+  ],
+  "first right, leftover < 4: no remainder asked": [
+   5.5,
+   0.5
+  ],
+  "first right, the checks found the second": [
+   23.2,
+   1.1
+  ],
+  "first right, the model named the second itself": [
+   0.3,
+   0.0
+  ],
+  "first right, the model's own second name wrong, no remainder": [
+   3.6,
+   0.1
+  ],
+  "first right, the remainder named another species": [
+   1.1,
+   0.2
+  ]
+ },
+ "p28c-s2a": {
+  "first name wrong": [
+   42.0,
+   1.2
+  ],
+  "first right, a remainder asked and refused (claims < 4)": [
+   14.2,
+   1.4
+  ],
+  "first right, leftover < 4: no remainder asked": [
+   2.3,
+   0.3
+  ],
+  "first right, the checks found the second": [
+   14.6,
+   0.8
+  ],
+  "first right, the model named the second itself": [
+   3.5,
+   0.5
+  ],
+  "first right, the model's own second name wrong, no remainder": [
+   22.1,
+   1.2
+  ],
+  "first right, the remainder named another species": [
+   1.2,
+   0.1
+  ]
+ },
+ "p28b-s2a": {
+  "first name wrong": [
+   48.5,
+   0.6
+  ],
+  "first right, a remainder asked and refused (claims < 4)": [
+   20.4,
+   1.1
+  ],
+  "first right, leftover < 4: no remainder asked": [
+   4.9,
+   0.5
+  ],
+  "first right, the checks found the second": [
+   2.4,
+   0.1
+  ],
+  "first right, the model named the second itself": [
+   22.7,
+   1.8
+  ],
+  "first right, the model's own second name wrong, no remainder": [
+   1.0,
+   0.3
+  ],
+  "first right, the remainder named another species": [
+   0.0,
+   0.0
+  ]
+ }
+}

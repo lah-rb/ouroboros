@@ -1,0 +1,82 @@
+"""The xml7 probe: its prompts are corpus_xml7's rows byte for byte; a slot's answer parses to a name or the stop; a slot
+is right on any order the tie rule allows; recalled positions claim the block's bands within the grid's tolerance; a
+remainder block renormalises rel; the chain's score separates the model alone from the checks."""
+
+from __future__ import annotations
+
+import random
+
+import corpus_xml as cx
+import corpus_xml2 as x2
+import corpus_xml4 as x4
+import corpus_xml7 as x7
+import probe_xml7 as p7
+from fim_transform import fim_wrap
+
+
+def mix(quartz_top=1.0, rel=True, libs=None) -> x2.Sample:
+    q = [(465, quartz_top, frozenset({0})), (205, 0.3, frozenset({0})), (128, 0.2, frozenset({0})), (355, 0.1, frozenset({0})), (394, 0.1, frozenset({0}))]
+    c = [(1086, 1.0 if quartz_top < 1.0 else 0.5, frozenset({1})), (282, 0.2, frozenset({1})), (712, 0.1, frozenset({1})), (155, 0.1, frozenset({1}))]
+    return x2.Sample(q + c + [(300, 0.05, frozenset())], 1, rel, [("Quartz", "O Si"), ("Calcite", "C Ca O")], libs, "mix2", {})
+
+
+def psm(parts):
+    return fim_wrap(parts[0], "", parts[1], "psm")
+
+
+def test_the_prompts_are_the_corpus_rows():
+    s = mix(libs=([(193.09, 100.0), (251.61, 100.0)], 10000))
+    P = {(k, i): parts for k, i, parts, _ in x7.pieces(s, random.Random(0), elements=True)}
+    assert p7.read_prompt(s) == psm(P[("x7:read", None)])
+    assert p7.b2e_prompt(s) == psm(P[("x7:b2e", None)])
+    assert p7.slot_prompt(s, []) == psm(P[("x7:slot", 0)])
+    assert p7.slot_prompt(s, ["Quartz"]) == psm(P[("x7:slot", 1)])
+    assert p7.slot_prompt(s, ["Quartz", "Calcite"]) == psm(P[("x7:slot", 2)])
+    one = x2.Sample([(1086, 1.0, frozenset({0})), (282, 0.3, frozenset({0})), (712, 0.2, frozenset({0})), (155, 0.2, frozenset({0}))], 1, True,
+                    [("Calcite", "C Ca O")], None, "single", {})  # fmt: skip
+    L = {k: parts for k, _, parts, _ in x7.pieces(one, random.Random(0), lookup_only=True, recall=True)}
+    assert p7.recall_prompt("Calcite", 1) == psm(L["x7:recall"]) and p7.e2b_prompt("C Ca O", 1) == psm(L["x7:e2b"])
+    CAL = cx.XmlRecord("Calcite", "CaCO3", "trigonal", [1086], "532", [], [{"element": e, "stage": 1, "lines": []} for e in ("C", "Ca", "O")])
+    F = {(r["given"], r["blank"]): r["prompt"] for r in x7.fact_rows(CAL, 4, random.Random(1), val=False) if r["order"] == "psm"}
+    assert p7.fact_prompt("species", "formula", "Calcite") == F[("species", "formula")]
+    assert p7.fact_prompt("formula", "elements", "CaCO3") == F[("formula", "elements")]
+    lines = [r for r in x7.element_rows([CAL], set(), {"lines_draws": 4}) if r["order"] == "psm" and r["species"] == "Ca" and r["temperature_k"] == 9000]
+    assert p7.lines_prompt("Ca", 9000) == lines[0]["prompt"]
+
+
+def test_the_slot_answer_the_tie_and_the_order():
+    assert p7.parse_slot("<|extra_id_0|><|endoftext|>") == x7.STOP and p7.parse_slot("Calcite<|endoftext|>") == "Calcite"
+    tie = mix(quartz_top=0.998)
+    assert p7.slot_right(tie, [], "Calcite") and p7.slot_right(tie, [], "Quartz")
+    assert p7.slot_right(mix(), [], "Quartz") and not p7.slot_right(mix(), [], "Calcite")
+    assert p7.slot_right(mix(), ["Quartz"], "Calcite") and not p7.slot_right(mix(), ["Quartz"], x7.STOP)
+    assert p7.slot_right(mix(), ["Quartz", "Calcite"], x7.STOP) and not p7.slot_right(mix(), ["Quartz", "Calcite"], "Calcite")
+    assert p7.gold_order(mix()) == ["Quartz", "Calcite"]
+
+
+def test_claims_tolerance_and_the_remainder_block():
+    assert p7.tol(1) == 3 and p7.tol(5) == 5 and p7.tol(10) == 8
+    assert p7.claim([1086, 283, 999], [1086, 282, 712, 155, 300], set(), 1) == [282, 1086]
+    assert p7.claim([1086, 283], [1086, 282], {282}, 1) == [1086]
+    sub = p7.sub_sample(mix(), [1086, 282, 712, 155])
+    assert {b: r for b, r, _ in sub.bands} == {1086: 1.0, 282: 0.4, 712: 0.2, 155: 0.2} and sub.libs is None
+    assert p7.recall_ok([1086, 282, 712, 155, 300], [1086, 282, 712, 155, 1500]) and not p7.recall_ok([1086, 282], [1086, 282, 712, 155])
+    assert p7.parse_lines('<peak rel="100">2 4 8 . 3 3</peak><peak rel="68">2 4 8 . 8 1</peak></libs>') == [(248.33, "100"), (248.81, "68")]
+
+
+def test_the_chain_score_separates_the_model_from_the_checks():
+    s = mix()
+    it = {"sample": s, "gold": ["Quartz", "Calcite"]}
+    r = {"model_names": ["Quartz"], "checked_names": ["Quartz", "Calcite"], "groups": [[128, 205, 355, 394, 465], [155, 282, 712, 1086]], "model_stop": True}
+    sc = p7.score_chain(it, r)
+    assert sc["model_first_ok"] and not sc["model_every"] and sc["checked_every"] and sc["checked_exact_set"]
+    assert sc["partition_right"] and sc["bands_right"] == 1.0 and not sc["model_stop_right"]
+
+
+def test_the_baseline_prompts_are_their_formats_own():
+    import probe_slots as psl
+
+    s = mix()
+    assert p7.Fmt6().single(s)[0] == psl.slot_prompt(s, "", 1, []) and p7.Fmt6().recall("Quartz", 1)[0] == psl.recall_prompt("Quartz", 1)
+    assert p7.Fmt5().recall("Quartz", 1)[0] == x4.prompt(x4.recall_parts("Quartz"))
+    assert p7.Fmt5.lookup(s, "").startswith("<|fim_prefix|><sample>\n<phase><species><|fim_suffix|></species><raman>")

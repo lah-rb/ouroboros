@@ -1,0 +1,30 @@
+{
+ "n": 1218,
+ "counts": {
+  "first name wrong": 419,
+  "first right, remainder named the missing phase": 287,
+  "  ... of the missing phase's 7 own bands, all left for it": 18,
+  "  ... of the missing phase's 5 own bands, all left for it": 42,
+  "first right, remainder named another species": 388,
+  "  ... of the missing phase's 6 own bands, some left for it": 85,
+  "  ... of the missing phase's 5 own bands, some left for it": 162,
+  "  ... of the missing phase's 4 own bands, all left for it": 231,
+  "first right, leftover < 4: no remainder asked": 124,
+  "  ... of the missing phase's 7 own bands, some left for it": 46,
+  "  ... of the missing phase's 8 own bands, some left for it": 35,
+  "  ... of the missing phase's 6 own bands, all left for it": 27,
+  "  ... of the missing phase's 9 own bands, all left for it": 6,
+  "  ... of the missing phase's 12 own bands, some left for it": 3,
+  "  ... of the missing phase's 10 own bands, all left for it": 2,
+  "  ... of the missing phase's 9 own bands, some left for it": 10,
+  "  ... of the missing phase's 10 own bands, some left for it": 4,
+  "  ... of the missing phase's 8 own bands, all left for it": 4
+ },
+ "own_left": {
+  "7": 34,
+  "5": 95,
+  "4": 465,
+  "6": 54,
+  "8": 27
+ }
+}
