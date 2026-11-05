@@ -82,6 +82,17 @@ MAX_PHASES = 3
 LIBS_AT: str | None = None
 #: --elements-at: where a slot prompt shows the chain's read (the model's own element set) as an <elements> line
 ELEMENTS_AT: str | None = None
+#: --gate-model-names (2026-11-05, r49's readout: p28e names a wrong second species on 43 % of two-phase blocks, three
+#: quarters of them claiming under 4 bands): the model's own later names face the remainder's gate -- a name after the
+#: first whose recall claims fewer than FLOOR bands is dropped from the checked chain and its bands go back to the leftover
+GATE_MODEL_NAMES = False
+
+
+def gate_names(names: list[str], groups: dict, floor: int = FLOOR) -> tuple[list[str], set]:
+    """(the names kept, the bands freed): the first name always kept, a later one kept when its claim has `floor` bands."""
+    kept = [n for k, n in enumerate(names) if k == 0 or len(groups.get(n, [])) >= floor]
+    freed = {b for n in names if n not in kept for b in groups.get(n, [])}
+    return kept, freed
 LINE_TEMPERATURES = (8000, 8500, 9000, 9500, 10000, 10500, 11000, 11500, 12000)
 _PEAK = re.compile(r'<peak rel="([\d.]+)">([\d .]+)</peak>')
 
@@ -467,6 +478,15 @@ def drive(gen, items: list[dict], fmt=None, trace: list | None = None) -> list[d
     model_rounds = getattr(fmt, "extra", {})
     for i in range(len(items)):
         res[i]["checked_names"] = list(res[i]["names"])
+        if GATE_MODEL_NAMES:
+            kept, freed = gate_names(res[i]["names"], groups[i])
+            if len(kept) < len(res[i]["names"]):
+                note(i, step="gate", dropped=[n for n in res[i]["names"] if n not in kept], freed=sorted(freed))
+                taken[i] -= freed
+                for n in res[i]["names"]:
+                    if n not in kept:
+                        groups[i].pop(n, None)
+                res[i]["checked_names"] = kept
     for rnd in range(MAX_PHASES):
         live = []
         for i, it in enumerate(items):
@@ -824,8 +844,9 @@ def run_libsroute(args, gen, refs) -> list[dict]:
 
 
 def run(args) -> int:
-    global LIBS_AT, ELEMENTS_AT
+    global LIBS_AT, ELEMENTS_AT, GATE_MODEL_NAMES
     LIBS_AT, ELEMENTS_AT = getattr(args, "libs_at", None), getattr(args, "elements_at", None)
+    GATE_MODEL_NAMES = bool(getattr(args, "gate_model_names", False))
     refs = load_refs(args.records)
     import registry
 
@@ -844,7 +865,7 @@ def run(args) -> int:
         backend.close()
     for r in rows:
         r.update({"model": args.label, "mode": args.mode, "seed": args.seed, "backend": args.backend, "libs_at": LIBS_AT, "elements_at": ELEMENTS_AT,
-                  "minor_floor": getattr(args, "minor_floor", None)})  # fmt: skip
+                  "minor_floor": getattr(args, "minor_floor", None), "gate_model_names": GATE_MODEL_NAMES})  # fmt: skip
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as fh:
         for r in rows:
@@ -1027,6 +1048,7 @@ def main() -> int:
     ap.add_argument("--floor", action="store_true")
     ap.add_argument("--minor-floor", type=int, default=None, help="§28e's corrected floor on the sets: the primary 4, later phases this many own bands, a mixture under it dropped")
     ap.add_argument("--libs-all", action="store_true", help="every two-phase mixture's raman+libs twin (probe_steps.build)")
+    ap.add_argument("--gate-model-names", action="store_true", help="the chain: the model's own later names face the remainder's 4-claim gate (dropped and their bands freed)")
     ap.add_argument("--libs-twins", action="store_true", help="every Raman-only sample with its phases' LIBS lines (chain / libsroute)")
     ap.add_argument("--libs-at", choices=("before", "after"), default=None, help="the slot prompts show the LIBS block before the phases / after the Raman block")
     ap.add_argument("--elements-at", choices=("before", "after"), default=None, help="the slot prompts show the chain's read as an <elements> line before the phases / after the Raman block")

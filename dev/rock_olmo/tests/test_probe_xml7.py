@@ -147,3 +147,13 @@ def test_the_probe_sets_follow_the_corrected_floor():
     kept = ps.floored([it(two)], minor_floor=2)
     assert len(kept) == 1 and kept[0]["gold"] == ["Quartz", "Calcite"] and kept[0]["floor"]
     assert ps.floored([it(one)], minor_floor=2) == []
+
+
+def test_the_gate_on_the_models_own_names():
+    groups = {"Quartz": [128, 205, 465], "Calcite": [1086, 282, 712, 155], "Pyrite": [343, 379]}
+    kept, freed = p7.gate_names(["Quartz", "Calcite", "Pyrite"], groups)
+    assert kept == ["Quartz", "Calcite"] and freed == {343, 379}  # the first always kept, a later name needs four claims
+    kept, freed = p7.gate_names(["Quartz", "Pyrite"], groups)
+    assert kept == ["Quartz"] and freed == {343, 379}
+    assert p7.gate_names(["Quartz"], groups) == (["Quartz"], set())
+    assert p7.gate_names(["Quartz", "Calcite", "Pyrite"], groups, floor=2) == (["Quartz", "Calcite", "Pyrite"], set())

@@ -1,0 +1,103 @@
+### The xml7 probe (`probe_xml7.py`)
+
+#### p28e-s2a
+
+**The trained shapes on gold inputs.**
+
+| shape | set | right, % |
+|---|---|---|
+| lines -> elements | mixture · raman+libs · 0.10 | 97.7 (n=1596) |
+| lines -> elements | mixture · raman+libs · 0.25 | 97.8 (n=1948) |
+| lines -> elements | mixture · raman+libs · 0.50 | 97.7 (n=984) |
+| lines -> elements | modality · both | 100.0 (n=600) |
+| lines -> elements | modality · libs | 100.0 (n=600) |
+| bands -> elements | impsingle · varied, impurities | 3.8 (n=665) |
+| bands -> elements | mixture · raman | 28.9 (n=1968) |
+| bands -> elements | mixture · raman · 0.10 | 2.3 (n=1596) |
+| bands -> elements | mixture · raman · 0.25 | 2.1 (n=1948) |
+| bands -> elements | mixture · raman · 0.50 | 1.2 (n=984) |
+| bands -> elements | mixture · raman+libs · 0.10 | 2.3 (n=1596) |
+| bands -> elements | mixture · raman+libs · 0.25 | 2.1 (n=1948) |
+| bands -> elements | mixture · raman+libs · 0.50 | 1.1 (n=984) |
+| bands -> elements | modality · both | 16.8 (n=600) |
+| bands -> elements | modality · raman | 16.8 (n=600) |
+| bands -> elements | real · k4·rel | 9.3 (n=600) |
+| bands -> elements | real · k6·rel | 13.8 (n=600) |
+| bands -> elements | real · k8·norel | 15.8 (n=600) |
+| bands -> elements | real · k8·rel | 16.7 (n=600) |
+| bands -> elements | single · exact·k6·norel | 11.4 (n=360) |
+| bands -> elements | single · exact·k6·rel | 12.2 (n=360) |
+| bands -> elements | single · varied·rel | 6.8 (n=1197) |
+| bands -> elements | sortmix · one impurity · 0.25 | 1.0 (n=1948) |
+| bands -> elements | sortmix · one impurity · 0.50 | 0.8 (n=984) |
+| slot 1 (bands -> species) | impsingle · varied, impurities | 18.0 (n=665) |
+| slot 1 (bands -> species) | mixture · raman | 99.9 (n=1968) |
+| slot 1 (bands -> species) | mixture · raman · 0.10 | 77.1 (n=1596) |
+| slot 1 (bands -> species) | mixture · raman · 0.25 | 53.4 (n=1948) |
+| slot 1 (bands -> species) | mixture · raman · 0.50 | 46.8 (n=984) |
+| slot 1 (bands -> species) | mixture · raman+libs · 0.10 | 76.6 (n=1596) |
+| slot 1 (bands -> species) | mixture · raman+libs · 0.25 | 53.5 (n=1948) |
+| slot 1 (bands -> species) | mixture · raman+libs · 0.50 | 46.4 (n=984) |
+| slot 1 (bands -> species) | modality · both | 33.2 (n=600) |
+| slot 1 (bands -> species) | modality · raman | 33.7 (n=600) |
+| slot 1 (bands -> species) | real · k4·rel | 15.8 (n=600) |
+| slot 1 (bands -> species) | real · k6·rel | 27.3 (n=600) |
+| slot 1 (bands -> species) | real · k8·norel | 32.0 (n=600) |
+| slot 1 (bands -> species) | real · k8·rel | 33.5 (n=600) |
+| slot 1 (bands -> species) | realmix · pack | 46.8 (n=462) |
+| slot 1 (bands -> species) | single · exact·k6·norel | 55.6 (n=360) |
+| slot 1 (bands -> species) | single · exact·k6·rel | 61.7 (n=360) |
+| slot 1 (bands -> species) | single · varied·rel | 38.4 (n=1197) |
+| slot 1 (bands -> species) | sortmix · one impurity · 0.25 | 45.0 (n=1948) |
+| slot 1 (bands -> species) | sortmix · one impurity · 0.50 | 40.2 (n=984) |
+| slot 2 given the gold first | mixture · raman · 0.10 | 0.7 (n=1596) |
+| slot 2 given the gold first | mixture · raman · 0.25 | 5.1 (n=1948) |
+| slot 2 given the gold first | mixture · raman · 0.50 | 5.8 (n=984) |
+| slot 2 given the gold first | mixture · raman+libs · 0.10 | 0.7 (n=1596) |
+| slot 2 given the gold first | mixture · raman+libs · 0.25 | 5.0 (n=1948) |
+| slot 2 given the gold first | mixture · raman+libs · 0.50 | 5.6 (n=984) |
+| slot 2 given the gold first | realmix · pack | 7.1 (n=84) |
+| slot 2 given the gold first | sortmix · one impurity · 0.25 | 4.9 (n=1948) |
+| slot 2 given the gold first | sortmix · one impurity · 0.50 | 4.8 (n=984) |
+| slot 3 given two | realmix · pack | 0.0 (n=12) |
+| the stop after the gold names | impsingle · varied, impurities | 99.7 (n=665) |
+| the stop after the gold names | mixture · raman | 98.2 (n=1968) |
+| the stop after the gold names | mixture · raman · 0.10 | 100.0 (n=1596) |
+| the stop after the gold names | mixture · raman · 0.25 | 100.0 (n=1948) |
+| the stop after the gold names | mixture · raman · 0.50 | 100.0 (n=984) |
+| the stop after the gold names | mixture · raman+libs · 0.10 | 100.0 (n=1596) |
+| the stop after the gold names | mixture · raman+libs · 0.25 | 100.0 (n=1948) |
+| the stop after the gold names | mixture · raman+libs · 0.50 | 100.0 (n=984) |
+| the stop after the gold names | modality · both | 99.8 (n=600) |
+| the stop after the gold names | modality · raman | 99.8 (n=600) |
+| the stop after the gold names | real · k4·rel | 100.0 (n=600) |
+| the stop after the gold names | real · k6·rel | 100.0 (n=600) |
+| the stop after the gold names | real · k8·norel | 99.8 (n=600) |
+| the stop after the gold names | real · k8·rel | 99.8 (n=600) |
+| the stop after the gold names | realmix · pack | 95.0 (n=462) |
+| the stop after the gold names | single · exact·k6·norel | 100.0 (n=360) |
+| the stop after the gold names | single · exact·k6·rel | 100.0 (n=360) |
+| the stop after the gold names | single · varied·rel | 99.2 (n=1197) |
+| the stop after the gold names | sortmix · one impurity · 0.25 | 100.0 (n=1948) |
+| the stop after the gold names | sortmix · one impurity · 0.50 | 100.0 (n=984) |
+| a later slot answered with the stop (early stop) | every set | 20.4 (n=12090) |
+| a later slot repeating an earlier name | every set | 23.6 (n=12090) |
+| the clean key (T group, k6) | lookup | 61.4 (n=360) |
+| species -> bands (T group) | lookup | 98.6 (n=360) |
+| elements -> bands, any species with the set | T group | 90.8 (n=360) |
+| elements -> bands, the species itself | T group | 61.1 (n=360) |
+| elements -> bands, a set of one species | T group | 92.9 (n=182) |
+| species -> formula | trained | 98.7 (n=4995) |
+| species -> formula | val | 78.9 (n=57) |
+| species -> formula | untouched | 62.7 (n=300) |
+| species -> elements | trained | 98.2 (n=4995) |
+| species -> elements | val | 26.3 (n=57) |
+| species -> elements | untouched | 8.7 (n=300) |
+| formula -> elements | trained | 99.9 (n=4995) |
+| formula -> elements | val | 100.0 (n=57) |
+| formula -> elements | untouched | 92.3 (n=300) |
+| formula -> elements | substituted | 28.7 (n=5352) |
+| element -> lines, the block exact | 67 elements x 9 temperatures | 49.8 (n=1809) |
+| element -> lines, the four positions exact | | 96.7 (n=1809) |
+| element -> lines, a reference line within 0.05 nm | | 99.3 (n=1809) |
+

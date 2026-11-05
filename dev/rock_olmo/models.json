@@ -1120,7 +1120,7 @@
       "parent": "p28e-c7-xml7-r49-s2",
       "path": "~/models/rock-olmo/p28e-c7-xml7-r49-s2a/final",
       "run_dir": "~/models/rock-olmo/p28e-c7-xml7-r49-s2a",
-      "result": "§28e the standard 1,000-step anneal (1-sqrt to 0, 32.8 M tokens, 26.84 M tok/h): GENERAL 58.79, MMLU 35.53 (full 36.01), wikitext 19.64, LAMBADA 44.7, copy exact 0.167 / NLL 5.112 (p28d-s2a 58.87 / 37.31 / 19.60 / 44.6 / 0.182 / 4.842); the format readouts follow (PROCEDURE §28e)",
+      "result": "§28e the standard 1,000-step anneal (1-sqrt to 0, 32.8 M tokens, 26.84 M tok/h): GENERAL 58.79, MMLU 35.53 (full 36.01), wikitext 19.64, LAMBADA 44.7, copy exact 0.167 / NLL 5.112 (p28d-s2a 58.87 / 37.31 / 19.60 / 44.6 / 0.182 / 4.842); the format readouts on the corrected sets (seeds 1-3): slot 2 given the gold first stops 20.0 % (p28d 66.2) but names the second phase 4.0 % (2.3) and a species not in the block 42.7 % (7.5); every phase named, model alone / with the checks 0.6 / 15.2 (p28d 0.3 / 23.3; on the §28d sets 0.7 / 18.3 vs 0.4 / 28.0); the model's count right 46.4 (8.8) by wrong names; first right 56.0 (66.1), singles 49.3 (52.9), clean key 61.4 (66.1): the balance set the stop prior and nothing else, the mixtures crowded identification; the stop on impurity twins 7.6 vs 7.0 on true pairs (no discrimination, as the block-geometry probe predicted). H1 half, H2-H6 FAIL, general pass (PROCEDURE §28e Result)",
       "fp32": "~/models/rock-olmo/p28e-c7-xml7-r49-s2a/final_fp32"
     }
   ],

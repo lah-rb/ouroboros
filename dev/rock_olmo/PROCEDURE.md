@@ -8416,3 +8416,36 @@ Both smokes passed (16:06 / 16:08: 20 steps each, 19.16 M tok/h, peak 14.96 GiB 
 | p28d-s2a | 58.87 | 38.25 | 37.31 / 38.58 (17/43/29/11) | 19.60 | 44.6 | 0.182 / 4.842 |
 
 **General: at p28d's within the floor on GENERAL (−0.08), wikitext (+0.04), LAMBADA (+0.1); full MMLU −1.3 raw / −1.0 corrected with a "D" prior at 49 % (p28d's pile was flatter); copy_suffix −0.015 exact / +0.27 NLL — the general row of the pre-registration (GENERAL at p28d ± 1) passes, with MMLU and copy the two readings under p28d to carry.** The format readouts decide the run (H1–H6); they follow.
+
+### 28e. Result (2026-11-05 00:25–01:33; `bench/xml7/{shapes,chain}_p28e-s2a_mf2_s{1,2,3}.jsonl`, `chain_p28e-s2a_s{1,2,3}.jsonl` (the §28d sets), `p28e_mf2_readout.json`, `report_shapes_p28e_mf2.md`, `report_chain_p28e_mf2.md`, `report_chain_p28e_28dsets.md`, `block_geometry_p28e.json` / `report_block_geometry_p28e.md`; Q8 of both endpoints, token checks ok)
+
+**Against the pre-registration** (the corrected sets, means ± sd over seeds 1–3; the baselines in the table above):
+
+| | bar | p28d-s2a | **p28e-s2a** | verdict |
+|---|---|---|---|---|
+| H1 slot 2 given the gold first: the stop | ≤ 40 % | 66.2 ± 1.9 | **20.0 ± 1.5** | pass |
+| H1 … names the second phase | ≥ 15 % | 2.3 ± 0.1 | 4.0 ± 0.1 (a repeat 23.8) | **fail** |
+| H1 the stop after both gold names / after a single | ≥ 97 / ≥ 95 | 99.7 / — | 99.7 / 99.7 | pass |
+| H2 the model alone, every phase named | ≥ 10 % | 0.3 ± 0.0 | 0.6 ± 0.1 | **fail** |
+| H2 the model's count right (named exactly two) | ≥ 25 % | 8.8 ± 1.0 | 46.4 ± 1.5 | pass — by wrong names |
+| H3 with the checks, every phase named, pooled | ≥ 26 % | 23.3 ± 1.0 | **15.2 ± 1.1** | **fail**, under p28d |
+| H3 … on minors with 4+ own bands | ≥ 31 % | 28.1 ± 1.3 | 18.3 ± 1.4 | **fail** |
+| H4 minors with 2–3 own bands, the model alone | ≥ 5 % | 0.0 | 0.1 ± 0.1 (with the checks 0.4) | **fail** |
+| H5 singles named / first right / clean key / recall | ≥ 50 / 64 / 61 / 97 | 52.9 / 66.1 / 66.1 / 99.4 | 49.3 ± 1.4 / 56.0 ± 0.6 / 61.4 ± 3.4 / 98.6 ± 0.8 | **fail** on singles and first right |
+| H6 the stop on impurity twins − on true two-phase blocks | ≥ 20 points | 66.3 − 65.5 = +0.8 | **7.6 − 7.0 = +0.6** | **fail, as predicted** |
+| General: GENERAL / full MMLU / wikitext / LAMBADA | p28d ± 1 | 58.87 / 37.31 / 19.60 / 44.6 | 58.79 / 36.01 / 19.64 / 44.7 | pass (MMLU −1.3 raw, −1.0 corrected) |
+
+**On the §28d sets** (`--floor` alone, p28d's own readout rows beside): every two-phase sample, the model alone / with the checks 0.7 / **18.3** against p28d's 0.4 / 28.0; first right 50.6 against 61.2; the count right 53.7 against 10.7; the stop confirmed 74.9 against 83.6; singles k6 rel 61.4 against 66.4.
+
+**Where the two-phase chain goes** (% of samples, the corrected sets; p28d in brackets): slot 1 names a species not in the block 41.0 ± 0.7 (30.7); the other phase first 3.0 (3.2); slot 2 answers the stop 53.6 (91.2), the other gold phase 3.7 (1.3), **a species not in the block 42.7 ± 1.7 (7.5)**; a remainder name added 25.8 (32.6). The wrong second names claim under 4 bands 74.7 ± 1.8 % of the time (median 2), the right ones 4 or more 98.9 % — the remainder's gate, applied to the model's own names, would reject three in four of them; measured next (`--gate-model-names`).
+
+**Block geometry on p28e-s2a** (`report_block_geometry_p28e.md`): the stop by band count on true pairs / impurity twins 84.8 / 93.5 % at ≤ 12 bands, 53.4 / 62.1 at 13–15, 1.3 / 1.3 at 16+ — a band-count prior with the threshold moved up, no discrimination (the slot-2 vector separates the two at 57.4 %, p28d 55.7); the element vector's name retrieval 5.2 % @1 (p28d 8.2), its name-cosine Spearman +0.255 (+0.306): the name ↔ element-set geometry slipped a little with the mixtures' weight.
+
+**Reading.**
+1. **The balance set the prior and nothing else.** Slot 2 stopped early on 66 % of true pairs; now 20 % (7 % at the block-geometry prompt). What replaced the stops is a wrong species: the second name is the other gold phase 3.7 %, a species not in the block 42.7 %, a repeat of the first 23.8 %. The model cannot tell a second phase from leftover bands (H6: the same stop rate on impurity twins at every band count, before and after), so lowering the prior converts stops into guesses. This is the block-geometry probe's prediction (§28e, reading 4) borne out by a training run: the discrimination is not in the state, and the share cannot put it there.
+2. **The mixtures crowded identification** (H5): every single-mineral and real set −4 to −6 (singles exact k6 66.9 → 61.1, varied 43.6 → 38.8, real k8 38.7 → 33.7), mixed blocks −9 to −12 (first right 66.1 → 56.0; mixture 0.25 slot 1 62.6 → 53.4). The epoch grew 7.8 % in tokens but the slot rows shifted toward multi-phase blocks (two-phase ×1.5, three-phase ×14) at the same number of single draws; the per-species exposure of the clean single fell. The §28b rule (add, do not trade) was kept in tokens and broken in balance.
+3. **The checks got worse for a mechanical reason:** a wrong second name claims 2–3 bands, the leftover falls under four, no remainder is asked — the gold minor is lost where p28d's early stop had left it to the remainder (23.3 → 15.2 with the checks; on the §28d sets 28.0 → 18.3). The driver's gate on the model's own later names is the fix to measure (next).
+4. **The few-band minor (H4) did not move** (0.1 %): a minor with 2–3 own bands is named by no model in the lineage, trained on it or not. It is the identification wall, not a prior.
+5. **General** held (GENERAL −0.08, wikitext +0.04, LAMBADA +0.1); full MMLU −1.3 with a "D" prior at 49 % (−1.0 corrected); copy_suffix −0.015 / +0.27 NLL.
+
+**Decision rule, applied.** H1 half-passed (the stop) and H2 failed → by the rule, "the stop moved but the second name is wrong: the few-band identification wall, not the prior; the chain's gate carries it." H5 failed → "the mixtures crowded identification: the next build adds single draws, trades nothing." H6 failed as predicted. **For the operator:** (a) the slot-2 balance is not a lever for naming the minor at this scale and should go back toward acb's (the stop prior was never the problem; the guess rate is); (b) the gate on the model's own names is a driver change that costs nothing and is being measured; (c) the one thing no run in the lineage has given the model is a way to decide whether leftover bands are a phase — the elements + bands → species row or a references-in-context form (ICC's setting) are the untried training routes; the block-geometry probe is the cheap pre-test for either (does the slot-2 vector separate a second phase from impurities after the row is trained?). Registry r49 done; next is r50.
