@@ -1111,8 +1111,17 @@
       "parent": "p27b-c7-xml4-r44-s1",
       "path": "~/models/rock-olmo/p28e-c7-xml7-r49-s2/final",
       "run_dir": "~/models/rock-olmo/p28e-c7-xml7-r49-s2",
-      "result": "running: §28e stage 2 budget arm in xml7 under the corrected floor (the primary 4 own bands, every other member 2, a draw under it skipped; slot 2 names : stops 2 : 1 by stop_single_share 0.47): one epoch of v7/stage2adb held at 2.13757e-5 from p27b's hot stage-1 end, Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §28e)",
+      "result": "§28e budget arm in xml7 under the corrected floor (the primary 4 own bands, every other member 2, short draws skipped; slot 2 names : stops 2 : 1; 5,253 steps held at 2.13757e-5 from p27b's hot stage 1, 172.1 M tokens, 26.9 M tok/h on Liger + micro-batch 4): GENERAL 58.42, MMLU 35.04 (full 35.44), wikitext 18.5, LAMBADA 44.2, copy exact 0.163 / NLL 4.940 (p28d-s2 58.3 / 35.27 / 18.18 / 44.2 / 0.186 / 4.680); the parent of the anneal (PROCEDURE §28e)",
       "fp32": "~/models/rock-olmo/p28e-c7-xml7-r49-s2/final_fp32"
+    },
+    {
+      "name": "p28e-c7-xml7-r49-s2a",
+      "date": "2026-11-04",
+      "parent": "p28e-c7-xml7-r49-s2",
+      "path": "~/models/rock-olmo/p28e-c7-xml7-r49-s2a/final",
+      "run_dir": "~/models/rock-olmo/p28e-c7-xml7-r49-s2a",
+      "result": "§28e the standard 1,000-step anneal (1-sqrt to 0, 32.8 M tokens, 26.84 M tok/h): GENERAL 58.79, MMLU 35.53 (full 36.01), wikitext 19.64, LAMBADA 44.7, copy exact 0.167 / NLL 5.112 (p28d-s2a 58.87 / 37.31 / 19.60 / 44.6 / 0.182 / 4.842); the format readouts follow (PROCEDURE §28e)",
+      "fp32": "~/models/rock-olmo/p28e-c7-xml7-r49-s2a/final_fp32"
     }
   ],
   "groups": [
@@ -1586,9 +1595,10 @@
       "r": 49,
       "launched": "2026-11-04",
       "section": "28e",
-      "design": "running: §28e stage 2 budget arm in xml7 under the corrected floor (the primary 4 own bands, every other member 2, a draw under it skipped; slot 2 names : stops 2 : 1 by stop_single_share 0.47): one epoch of v7/stage2adb held at 2.13757e-5 from p27b's hot stage-1 end, Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §28e)",
+      "design": "§28e stage 2 budget arm in xml7 under the corrected floor (the primary 4 own bands, every other member 2, a draw under it skipped; slot 2 names : stops 2 : 1 by stop_single_share 0.47): one epoch of v7/stage2adb held at 2.13757e-5 from p27b's hot stage-1 end, Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §28e)",
       "models": [
-        "p28e-c7-xml7-r49-s2"
+        "p28e-c7-xml7-r49-s2",
+        "p28e-c7-xml7-r49-s2a"
       ]
     }
   ]

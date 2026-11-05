@@ -8403,3 +8403,16 @@ The single change against p28d is the corpus: the corrected floor (the primary 4
 Preflight: registry next r49, `stage2adb` / `stage2adl` packaged, no name collision, 1.0 TB free, both cards idle. The chain is §28d's with the corpora and names swapped: the stage-2 smoke and the anneal smoke, the held budget arm (one epoch of adb, 5,253 steps, 2.13757e-5 from `p27b-c7-xml4-r44-s1/final_fp32` with its moments), its readouts, the standard 1,000-step anneal (`--epochs` 0.40398 of adl, read from the manifest at start), its readouts; `--liger --micro-batch 4 --eval-batch 2`. The watcher is a 55-minute one-shot that reschedules itself. The pre-registration above stands as written; the readouts on the corrected sets and on the §28d sets follow ALL DONE (`~/tmp/p28e_probe_after.sh`, written during the run).
 
 Both smokes passed (16:06 / 16:08: 20 steps each, 19.16 M tok/h, peak 14.96 GiB a card, moments loaded, Adam step 1.93007e+06 carried, the 1-sqrt decay shaped); the held arm's gate passed at 16:10 (rate 2.138e-05, Liger on); `p28e-c7-xml7-r49-s2` registered as running. First step: loss 1.499 at 2.138e-05.
+
+### 28e. Training done; the general readouts (training 2026-11-04 16:04 – 11-05 00:25; the watch `~/tmp/p28e_watch.md`; the format readouts running from 00:25, `~/tmp/p28e_probe_after.sh`)
+
+**Runs** (no fault; both gates passed — 2.138e-05 held, then 1.935e-05 on the 1-sqrt, moments loaded, Liger on). Budget `p28e-c7-xml7-r49-s2`: 5,253 steps (one epoch of adb), 172.1 M tokens, 26.9 M tok/h, peak 14.96 GiB a card, done 22:35. Anneal `-s2a`: 1,000 steps = 0.40398 of adl, 32.8 M tokens, 26.84 M tok/h, done 00:07. 8.4 h from launch to ALL DONE. The xml7 val set rose over the held arm as the lineage does (1.26 at 16:59 → 1.57 at the end) and fell under the anneal (1.435 at the last read); the general val sets drifted +0.01–0.02 an hour.
+
+| | GENERAL | MMLU-bench | full MMLU (raw / prior-corrected; picks A/B/C/D) | wikitext | LAMBADA | copy_suffix exact / NLL |
+|---|---|---|---|---|---|---|
+| p28e-s2 (budget) | 58.42 | 35.04 | 35.44 / 36.41 (8/37/7/49) | 18.5 | 44.2 | 0.163 / 4.940 |
+| p28e-s2a | 58.79 | 35.53 | 36.01 / 37.56 (3/40/7/49) | 19.64 | 44.7 | 0.167 / 5.112 |
+| p28d-s2 (budget) | 58.3 | 36.54 | 35.27 / 37.72 (29/33/34/4) | 18.18 | 44.2 | 0.186 / 4.680 |
+| p28d-s2a | 58.87 | 38.25 | 37.31 / 38.58 (17/43/29/11) | 19.60 | 44.6 | 0.182 / 4.842 |
+
+**General: at p28d's within the floor on GENERAL (−0.08), wikitext (+0.04), LAMBADA (+0.1); full MMLU −1.3 raw / −1.0 corrected with a "D" prior at 49 % (p28d's pile was flatter); copy_suffix −0.015 exact / +0.27 NLL — the general row of the pre-registration (GENERAL at p28d ± 1) passes, with MMLU and copy the two readings under p28d to carry.** The format readouts decide the run (H1–H6); they follow.
