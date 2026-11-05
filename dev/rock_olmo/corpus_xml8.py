@@ -223,7 +223,7 @@ def plan_rows(ctx: dict) -> list[dict]:
     pairs = plan_pairs(ctx)
     PLAN.clear()
     PLAN.update(mode=profile["plan"], pairs=[[a, b, k] for a, b, k in pairs], planned=dict(collections.Counter(k for _, _, k in pairs)),
-                given_up=[], retried=0, clean_skipped=0, off_graph_draws=0, off_graph_given_up=0)  # fmt: skip
+                given_up=[], retried=0, clean_skipped=0, clean_retried=0, off_graph_draws=0, off_graph_given_up=0)  # fmt: skip
     rows: list[dict] = []
     for idx, (a, b, kind) in enumerate(pairs):
         rng = random.Random(f"x8-plan|{a}|{b}{tag}")
@@ -232,12 +232,18 @@ def plan_rows(ctx: dict) -> list[dict]:
         ra, rb = by_name[a], by_name[b]
         meta = {"plan": kind, "plan_pair": [a, b], "plan_libs": libs_flag}
         if profile.get("plan_clean"):
-            s = admit(x2.single_sample(ra, canon[a], pool, "plan-clean", a, b, *arm, exact=False, severity=profile["severity"], libs=libs_flag,
-                                       impurity_exact_share=lv["impurity_exact_share"], inst_floor=inst_floor), "plan clean")  # fmt: skip
+            s = None
+            for exact in (False, True):  # a varied re-measurement; under the floor, the canonical spectrum instead (29 % of varied singles fall under it)
+                s = admit(x2.single_sample(ra, canon[a], pool, "plan-clean", a, b, *arm, exact=exact, severity=profile["severity"], libs=libs_flag,
+                                           impurity_exact_share=lv["impurity_exact_share"], inst_floor=inst_floor), "plan clean")  # fmt: skip
+                if s is not None:
+                    break
+                PLAN["clean_retried"] += 1
+                census["plan clean: retried exact"] += 1
             if s is None:
                 PLAN["clean_skipped"] += 1
             else:
-                s.meta.update(meta, plan_share=1.0, plan_scale=1.0, plan_rendering=0)
+                s.meta.update(meta, plan_share=1.0, plan_scale=1.0, plan_rendering=0, plan_exact=exact)
                 rows += rf(s, f"x8:{a}:plan:{b}:clean", rng, val=val, elements=el)
         rends = [scales[0]] + [scales[1 + (idx + r) % (len(scales) - 1)] for r in range(nrend - 1)]
         for share in shares:
@@ -343,7 +349,7 @@ def census(rows: list[dict]) -> dict:
                     "realized_pairs": {k: len(v) for k, v in sorted(realized.items())},
                     "zero_draw_pairs": {k: len(v) for k, v in zero.items()}, "zero_draw_examples": {k: v[:20] for k, v in zero.items()},
                     "draws": dict(sorted(draws.items())), "retried": PLAN.get("retried", 0), "given_up": len(PLAN.get("given_up", [])),
-                    "clean_skipped": PLAN.get("clean_skipped", 0), "off_graph_draws": PLAN.get("off_graph_draws", 0),
+                    "clean_skipped": PLAN.get("clean_skipped", 0), "clean_retried": PLAN.get("clean_retried", 0), "off_graph_draws": PLAN.get("off_graph_draws", 0),
                     "off_graph_given_up": PLAN.get("off_graph_given_up", 0)},
            "fact_pairs": dict(sorted(collections.Counter(f"{r['given']} -> {r['blank']}" for r in train if r["kind"] == "x8:fact").items())),
            "species_with_fact_rows": len({r["species"] for r in train if r["kind"] == "x8:fact"})}  # fmt: skip

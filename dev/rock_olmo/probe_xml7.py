@@ -67,6 +67,7 @@ import corpus_xml4 as x4  # noqa: E402
 import corpus_xml5 as x5  # noqa: E402
 import corpus_xml6 as x6  # noqa: E402
 import corpus_xml7 as x7  # noqa: E402
+import corpus_xml8 as x8  # noqa: E402
 import corpus_xml_resolution as cr  # noqa: E402
 import probe_steps as ps  # noqa: E402
 
@@ -86,6 +87,12 @@ ELEMENTS_AT: str | None = None
 #: quarters of them claiming under 4 bands): the model's own later names face the remainder's gate -- a name after the
 #: first whose recall claims fewer than FLOOR bands is dropped from the checked chain and its bands go back to the leftover
 GATE_MODEL_NAMES = False
+#: --format xml8 (§30): the slot prompts in corpus_xml8's bytes -- the elements line when the sample has LIBS (the chain's
+#: read, or the gold set on gold prefixes), the block, then the phases with the blank last; xml7 otherwise
+FORMAT = "xml7"
+#: --remainder-elements (xml8's chain): the remainder slot's elements line -- the read's elements the kept names do not
+#: explain ("left"), the whole read ("read"), or none (the plain slot form on the leftover bands)
+REMAINDER_ELEMENTS: str | None = "left"
 
 
 def gate_names(names: list[str], groups: dict, floor: int = FLOOR) -> tuple[list[str], set]:
@@ -175,11 +182,28 @@ def read_prompt(s: x2.Sample) -> str:
 
 
 def slot_prompt(s: x2.Sample, names_before: list[str]) -> str:
+    if FORMAT == "xml8":
+        return slot_prompt8(s, names_before, slot_elements(s))
     phases, raman = x6.phases_text(list(names_before) + ["?"], len(names_before)), x6.block(s)
     el = x4.elements_line(s.meta["read"]) if ELEMENTS_AT and s.meta.get("read") else ""
     body = [el, phases, raman] if ELEMENTS_AT == "before" else [phases, raman, el]
     libs = x4.libs_text(s) if LIBS_AT and s.libs else ""
     return fim(x7.doc(*([libs, *body] if LIBS_AT == "before" else [*body, libs])))
+
+
+def slot_elements(s: x2.Sample) -> str | None:
+    """xml8: the slot's elements line -- the chain's read when the driver put one on the sample (`meta["read"]`), else
+    the gold set when the sample has LIBS (the shapes readout on gold prefixes), else none (the plain slot form)."""
+    if "read" in s.meta:
+        return s.meta["read"] or None
+    return x4.elements_of(s) if s.libs else None
+
+
+def slot_prompt8(s: x2.Sample, names_before: list[str], elements: str | None) -> str:
+    """corpus_xml8's slot bytes: the elements line when there is one (the elslot form), the block, then the phases
+    declared so far with the blank last."""
+    el = x4.elements_line(elements) if elements else ""
+    return fim(x8.doc(el, x6.block(s), x6.phases_text(list(names_before) + ["?"], len(names_before))))
 
 
 def slot_ctx_prompt(s: x2.Sample, elements: str, names_before: list[str]) -> str:
@@ -420,7 +444,19 @@ class Fmt5(Fmt7):
         return None, None
 
 
-FORMATS = {"xml7": Fmt7, "xml6": Fmt6, "xml5": Fmt5}
+class Fmt8(Fmt7):
+    """p30 (xml8): the slot prompts in xml8's bytes (FORMAT), the chain's read as the elements line; the remainder's
+    line is the read's elements not yet explained by the names kept (REMAINDER_ELEMENTS "left"), the whole read, or
+    none; the recall ask is xml7's (no xml8 row trains it: a transfer measured, not assumed)."""
+
+    name = "xml8"
+
+    def single(self, s):
+        el = {"left": s.meta.get("read_left"), "read": s.meta.get("read"), None: None}[REMAINDER_ELEMENTS]
+        return slot_prompt8(s, [], el or None), "slot"
+
+
+FORMATS = {"xml7": Fmt7, "xml8": Fmt8, "xml6": Fmt6, "xml5": Fmt5}
 
 
 # ── the chain ────────────────────────────────────────────────────────
@@ -440,7 +476,7 @@ def drive(gen, items: list[dict], fmt=None, trace: list | None = None) -> list[d
     for i, p, g in zip(withl, P, gen(P, "read")):
         res[i]["read"] = ps.parse_elements(clean(g))
         note(i, step="read", prompt=p, output=g, parsed=res[i]["read"])
-        if ELEMENTS_AT:  # the read rides on the sample (and its remainders) into every slot prompt
+        if ELEMENTS_AT or fmt.name == "xml8":  # the read rides on the sample (and its remainders) into every slot prompt
             items[i]["sample"] = dataclasses.replace(items[i]["sample"], meta={**items[i]["sample"].meta, "read": res[i]["read"]})
     fmt.full_slots(gen, items, res, note)
     for r in res:
@@ -504,6 +540,9 @@ def drive(gen, items: list[dict], fmt=None, trace: list | None = None) -> list[d
             sub = sub_sample(items[i]["sample"], left)
             if LIBS_AT:  # the whole sample's lines beside the leftover
                 sub.libs = items[i]["sample"].libs
+            if res[i]["read"]:  # xml8's remainder: the read's elements the names kept do not explain
+                expl = set().union(*(set(elements.get(n, "").split()) for n in res[i]["checked_names"])) if res[i]["checked_names"] else set()
+                sub.meta["read_left"] = " ".join(sorted(set(res[i]["read"].split()) - expl))
             p, step = fmt.single(sub)
             P.append(p)
         outs = gen(P, step)
@@ -844,9 +883,11 @@ def run_libsroute(args, gen, refs) -> list[dict]:
 
 
 def run(args) -> int:
-    global LIBS_AT, ELEMENTS_AT, GATE_MODEL_NAMES
+    global LIBS_AT, ELEMENTS_AT, GATE_MODEL_NAMES, FORMAT, REMAINDER_ELEMENTS
     LIBS_AT, ELEMENTS_AT = getattr(args, "libs_at", None), getattr(args, "elements_at", None)
     GATE_MODEL_NAMES = bool(getattr(args, "gate_model_names", False))
+    FORMAT = "xml8" if args.format == "xml8" else "xml7"
+    REMAINDER_ELEMENTS = {"none": None}.get(getattr(args, "remainder_elements", "left"), getattr(args, "remainder_elements", "left"))
     refs = load_refs(args.records)
     import registry
 
@@ -1035,7 +1076,8 @@ def main() -> int:
     ap.add_argument("--model", help="a registry name")
     ap.add_argument("--label", default="")
     ap.add_argument("--mode", choices=("shapes", "plus", "chain", "libsroute"), default="shapes")
-    ap.add_argument("--format", choices=sorted(FORMATS), default="xml7", help="the chain's prompts (xml6 / xml5: the baselines)")
+    ap.add_argument("--format", choices=sorted(FORMATS), default="xml7", help="the prompts' format: xml7, xml8 (§30: the elements line and the blank last), xml6 / xml5 (the chain's baselines)")
+    ap.add_argument("--remainder-elements", choices=("left", "read", "none"), default="left", help="xml8's remainder slot: the unexplained elements, the whole read, or none")
     ap.add_argument("--backend", choices=("q8", "hf"), default="q8")
     ap.add_argument("--device", default="0", help="the GPU index (q8) or cuda:N (hf)")
     ap.add_argument("--port", type=int, default=8091)

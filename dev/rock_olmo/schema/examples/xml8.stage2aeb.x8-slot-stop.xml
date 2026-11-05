@@ -1,0 +1,5 @@
+<!-- v7/stage2aeb x8:slot (x8:Abellaite:mix:2:x8:slot:2, spm). The blank (the row's completion): <|extra_id_0|> -->
+<sample>
+<raman resolution_cm1="1"><band rel="13">1 1 6</band><band rel="11">1 5 4</band><band rel="6">2 0 3</band><band rel="12">2 0 9</band><band rel="5">7 0 2</band><band rel="47">1 0 5 9</band><band rel="100">1 0 8 9</band></raman>
+<phase id="1"><species>Aragonite</species></phase><phase id="2"><species>Abellaite</species></phase><phase id="3"><species><|extra_id_0|></species></phase>
+</sample>

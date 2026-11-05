@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import dataclasses
 import json
 import os
 import random
@@ -50,6 +51,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import corpus_xml as cx  # noqa: E402
 import corpus_xml2 as x2  # noqa: E402
+import corpus_xml4 as x4  # noqa: E402
 import corpus_xml_variation as cv  # noqa: E402
 import probe_species_geometry as pg  # noqa: E402
 import probe_steps as ps  # noqa: E402
@@ -106,9 +108,11 @@ def impurity_twin(s: x2.Sample, major: int, rng: random.Random, pool: list) -> x
     return x2.Sample(keep + new, s.grid, s.show_rel, [s.phases[major]], None, s.kind, {**s.meta, "impurity_twin": True})
 
 
-def second_phase_items(records: str, realmix: str, pool: list, seed: int = 1) -> list[dict]:
+def second_phase_items(records: str, realmix: str, pool: list, seed: int = 1, elements: str = "none") -> list[dict]:
     """[{prompt, label, n_bands, ...}] the slot-2 prompts (the gold first name given) of seed 1's floored two-phase
-    Raman-only mixtures, each with its impurity twin."""
+    Raman-only mixtures, each with its impurity twin. §30 (`elements` "gold", with probe_xml7.FORMAT "xml8"): each
+    prompt carries the gold elements line -- the pair's union on the two-phase block, the major's own set on its twin,
+    what a right read gives -- so the twins test the elslot form's discrimination."""
     items = ps.build({"mixture"}, records, realmix, seed=seed, scale=2.0, floor=True)
     rng = random.Random(20261104)
     out = []
@@ -122,7 +126,11 @@ def second_phase_items(records: str, realmix: str, pool: list, seed: int = 1) ->
         if minor_own < 1:
             continue
         twin = impurity_twin(s, major, rng, pool)
-        base = {"a": it["a"], "b": it["b"], "share": it["share"], "first": first, "n_bands": len(s.bands), "minor_own": minor_own}
+        if elements == "gold":
+            s = dataclasses.replace(s, meta={**s.meta, "read": x4.elements_of(s)})
+            twin = dataclasses.replace(twin, meta={**twin.meta, "read": x4.elements_of(twin)})
+        base = {"a": it["a"], "b": it["b"], "share": it["share"], "first": first, "n_bands": len(s.bands), "minor_own": minor_own,
+                "elements": elements, "format": p7.FORMAT}  # fmt: skip
         out.append({**base, "label": 1, "prompt": p7.slot_prompt(s, [first]), "gold": [n for n, _ in s.phases]})
         out.append({**base, "label": 0, "prompt": p7.slot_prompt(twin, [first]), "gold": [first]})
     return out
@@ -383,14 +391,17 @@ def main() -> int:
     ap.add_argument("--report", default="bench/xml7/report_block_geometry.md")
     ap.add_argument("--report-only", action="store_true")
     ap.add_argument("--limit", type=int, default=0, help="a smoke: the first N species and N two-phase blocks")
+    ap.add_argument("--format", choices=("xml7", "xml8"), default="xml7", help="the slot prompts' bytes (§30: xml8 for p30)")
+    ap.add_argument("--elements", choices=("none", "gold"), default="none", help="§30: the gold elements line on every slot-2 prompt and its twin (xml8's elslot form)")
     a = ap.parse_args()
+    p7.FORMAT = a.format
     if a.report_only:
         open(a.report, "w").write(report(json.load(open(a.out))))
         print(f"wrote {a.report}")
         return 0
     recs, canon, pool = pool_species(a.records)
     elements_list = sorted({e for r in recs for e in cx.record_elements(r).split()})
-    sp_items = second_phase_items(a.records, a.realmix, pool)
+    sp_items = second_phase_items(a.records, a.realmix, pool, elements=a.elements)
     if a.limit:
         recs, sp_items = recs[: a.limit], sp_items[: 2 * a.limit]
     print(f"{len(recs)} species, {len(elements_list)} elements, {len(sp_items) // 2} two-phase blocks with twins", flush=True)

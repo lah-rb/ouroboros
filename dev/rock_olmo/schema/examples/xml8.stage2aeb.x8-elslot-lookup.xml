@@ -1,0 +1,6 @@
+<!-- v7/stage2aeb x8:elslot (x8:Abellaite:lookup:e0:x8:elslot:0, spm). The blank (the row's completion): Abellaite -->
+<sample>
+<elements>C H Na O Pb</elements>
+<raman resolution_cm1="1"><band rel="27">1 1 9</band><band rel="9">1 2 8</band><band rel="8">1 3 8</band><band rel="12">2 0 2</band><band rel="9">2 1 0</band><band rel="100">1 0 5 8</band></raman>
+<phase id="1"><species>Abellaite</species></phase>
+</sample>

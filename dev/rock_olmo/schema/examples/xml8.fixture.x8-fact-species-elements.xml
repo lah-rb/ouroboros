@@ -1,4 +1,0 @@
-<!-- the xml8 emitter on the test fixtures (tests/test_corpus_xml8.py; to be replaced by v7/stage2aeb rows after the build) x8:fact (x7:B:fact:species-elements:0, psm). The blank (the row's completion): C Ca O -->
-<sample>
-<phase><species>B</species><elements>C Ca O</elements></phase>
-</sample>

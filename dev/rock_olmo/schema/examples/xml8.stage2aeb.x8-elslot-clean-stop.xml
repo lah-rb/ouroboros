@@ -1,0 +1,6 @@
+<!-- v7/stage2aeb x8:elslot (x8:Abellaite:plan:Andersonite:clean:x8:elslot:1, psm). The blank (the row's completion): <|extra_id_0|> -->
+<sample>
+<elements>C H Na O Pb</elements>
+<raman resolution_cm1="1"><band>1 1 9</band><band>1 2 6</band><band>1 3 9</band><band>2 0 2</band><band>2 1 0</band><band>1 0 5 7</band></raman>
+<phase id="1"><species>Abellaite</species></phase><phase id="2"><species><|extra_id_0|></species></phase>
+</sample>

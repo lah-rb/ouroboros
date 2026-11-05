@@ -123,6 +123,8 @@ def test_the_fresh_plan_takes_common_pairs_outside_the_graph_by_weight_product()
 
 
 def fake_single(rec, peaks, pool, *key, exact, severity, libs, impurity_exact_share, inst_floor):
+    if rec.species == "C" and not exact:
+        return None  # the varied clean draw under the floor: the plan retries it exact
     b = [(1086, 1.0, frozenset({0})), (282, 0.3, frozenset({0})), (712, 0.2, frozenset({0})), (155, 0.2, frozenset({0})), (300, 0.05, frozenset())]
     return x2.Sample(b, 1, True, [(rec.species, ELEMENTS[rec.species])], LIBS if libs else None, "single", {"exact": exact})
 
@@ -162,6 +164,8 @@ def test_plan_rows_walk_every_pair_clean_then_three_shares_at_two_renderings_and
     assert collections.Counter(r["plan_rendering"] for r in mixes) == {0: 12, 1: 12}
     assert {r["plan_scale"] for r in mixes if r["plan_rendering"] == 1} == {0.5, 2.0}  # alternating by pair
     assert x8.PLAN["retried"] == 1 and x8.PLAN["given_up"] == [] and ctx["census"]["plan: retried at the next floor scale"] == 1
+    assert x8.PLAN["clean_retried"] == 1 and x8.PLAN["clean_skipped"] == 0 and ctx["census"]["plan clean: retried exact"] == 1
+    assert {r["plan_exact"] for r in clean if r["plan_pair"][0] == "C"} == {True} and {r["plan_exact"] for r in clean if r["plan_pair"][0] != "C"} == {False}
     bc = [r for r in mixes if r["plan_pair"] == ["B", "C"] and r["plan_share"] == 0.25 and r["plan_rendering"] == 0]
     assert len(bc) == 1 and bc[0]["plan_scale"] == 0.5
     for r in out:
@@ -180,6 +184,7 @@ def test_the_census_reports_the_plan_coverage_and_the_element_silent_share(monke
     c = x8.census(out)
     assert c["plan"]["planned_pairs"] == {"associate": 3, "same_elements": 1} and c["plan"]["realized_pairs"] == {"associate": 3, "same_elements": 1}
     assert c["plan"]["zero_draw_pairs"] == {"associate": 0, "same_elements": 0} and c["plan"]["retried"] == 1 and c["plan"]["given_up"] == 0
+    assert c["plan"]["clean_retried"] == 1 and c["plan"]["clean_skipped"] == 0
     assert c["plan"]["draws"]["associate share 0.75 rendering 0 scale 1.0"] == 3 and c["plan"]["draws"]["same_elements share 0.25 rendering 0 scale 1.0"] == 1
     silent = sum(v for k, v in c["multi_phase_by_form"].items() if k.endswith("silent"))
     discr = sum(v for k, v in c["multi_phase_by_form"].items() if k.endswith("discriminable"))

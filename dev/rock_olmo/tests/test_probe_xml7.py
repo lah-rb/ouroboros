@@ -18,6 +18,7 @@ import corpus_xml4 as x4
 import corpus_xml6 as x6
 import corpus_xml7 as x7
 import corpus_xml_resolution as cr
+import corpus_xml8 as x8
 import probe_xml7 as p7
 from fim_transform import fim_wrap
 
@@ -157,3 +158,76 @@ def test_the_gate_on_the_models_own_names():
     assert kept == ["Quartz"] and freed == {343, 379}
     assert p7.gate_names(["Quartz"], groups) == (["Quartz"], set())
     assert p7.gate_names(["Quartz", "Calcite", "Pyrite"], groups, floor=2) == (["Quartz", "Calcite", "Pyrite"], set())
+
+
+# ── xml8 (§30) ────────────────────────────────────────────────────────
+def test_the_xml8_prompts_are_the_corpus_rows(monkeypatch):
+    monkeypatch.setattr(p7, "FORMAT", "xml8")
+    x8.STOPS.update(x8.STOP_SHARES)
+    s = mix(libs=([(193.09, 100.0), (251.61, 100.0)], 10000))
+    P = {(k, i): parts for k, i, parts, _ in x8.pieces(s, random.Random(0), elements=True)}
+    assert p7.read_prompt(s) == psm(P[("x8:read", None)])
+    assert p7.slot_prompt(s, []) == psm(P[("x8:elslot", 0)])  # the gold elements on a gold prefix
+    assert p7.slot_prompt(s, ["Quartz"]) == psm(P[("x8:elslot", 1)])
+    assert p7.slot_prompt(s, ["Quartz", "Calcite"]) == psm(P[("x8:elslot", 2)])
+    assert p7.slot_prompt(s, []).startswith("<|fim_prefix|><sample>\n<elements>C Ca O Si</elements>\n<raman") and p7.slot_prompt(s, []).endswith("<|fim_middle|>")
+    r = mix()
+    R = {(k, i): parts for k, i, parts, _ in x8.pieces(r, random.Random(0), elements=True)}
+    assert p7.slot_prompt(r, []) == psm(R[("x8:slot", 0)]) and "<elements>" not in p7.slot_prompt(r, [])
+    read = dataclasses.replace(s, meta={**s.meta, "read": "Ca O Si"})  # the chain's own read replaces the gold set
+    assert p7.slot_prompt(read, []) == p7.slot_prompt8(s, [], "Ca O Si") and "<elements>Ca O Si</elements>" in p7.slot_prompt(read, [])
+    empty = dataclasses.replace(s, meta={**s.meta, "read": ""})  # an empty read: the plain form, never an empty line
+    assert "<elements>" not in p7.slot_prompt(empty, [])
+    sub = p7.sub_sample(read, [1086, 282, 712, 155])
+    sub.meta["read_left"] = "Ca"
+    monkeypatch.setattr(p7, "REMAINDER_ELEMENTS", "left")
+    assert p7.Fmt8().single(sub)[0] == p7.slot_prompt8(sub, [], "Ca")
+    monkeypatch.setattr(p7, "REMAINDER_ELEMENTS", "read")
+    assert p7.Fmt8().single(sub)[0] == p7.slot_prompt8(sub, [], "Ca O Si")
+    monkeypatch.setattr(p7, "REMAINDER_ELEMENTS", None)
+    assert p7.Fmt8().single(sub)[0] == p7.slot_prompt8(sub, [], None) and "<elements>" not in p7.Fmt8().single(sub)[0]
+    sub.meta["read_left"] = ""
+    monkeypatch.setattr(p7, "REMAINDER_ELEMENTS", "left")
+    assert "<elements>" not in p7.Fmt8().single(sub)[0]  # nothing unexplained: the plain form
+    assert p7.Fmt8().confirm(read, ["Quartz", "Calcite"])[0] == p7.slot_prompt(read, ["Quartz", "Calcite"])
+    assert p7.Fmt8().recall("Quartz", 1)[0] == p7.recall_prompt("Quartz", 1)
+
+
+def test_the_xml8_chain_reads_then_slots_with_the_read_and_asks_the_remainder_with_the_unexplained_elements(monkeypatch):
+    monkeypatch.setattr(p7, "FORMAT", "xml8")
+    monkeypatch.setattr(p7, "REMAINDER_ELEMENTS", "left")
+    s = mix(libs=([(193.09, 100.0), (251.61, 100.0)], 10000))
+    quartz = "<raman>" + "".join(f"<band>{' '.join(str(b))}</band>" for b in (128, 205, 355, 394, 465)) + "</raman>"
+    calcite = "<raman>" + "".join(f"<band>{' '.join(str(b))}</band>" for b in (155, 282, 712, 1086)) + "</raman>"
+
+    def gen(P, step):
+        out = []
+        for p in P:
+            if step == "read":
+                out.append("C Ca O Si</elements>")
+            elif step == "slot" and "<elements>C Ca O Si</elements>" in p and '<phase id="2">' not in p:
+                out.append("Quartz</species>")
+            elif step == "slot" and "<elements>C Ca O Si</elements>" in p and '<phase id="3">' not in p:
+                out.append(p7.STOP)  # the stop after one name: the remainder must catch Calcite
+            elif step == "slot" and "<elements>C Ca</elements>" in p:
+                out.append("Calcite</species>")  # the remainder, asked with the unexplained elements
+            elif step == "slot":
+                out.append(p7.STOP)
+            elif step == "recall":
+                out.append((quartz if "Quartz" in p else calcite) + "</raman>")
+            elif step == "elements":
+                out.append(("O Si" if "Quartz" in p else "C Ca O") + "</elements>")
+            else:
+                out.append("")
+        return out
+
+    trace: list = []
+    res = p7.drive(gen, [{"sample": s, "gold": ["Quartz", "Calcite"]}], p7.Fmt8(), trace)[0]
+    assert res["read"] == "C Ca O Si" and res["model_names"] == ["Quartz"] and res["model_stop"]
+    assert res["checked_names"] == ["Quartz", "Calcite"] and res["unexplained"] == [] and res["leftover"] == [300]
+    rem = [t for t in trace if t.get("step") == "remainder"]
+    assert len(rem) == 1 and "<elements>C Ca</elements>" in rem[0]["prompt"] and rem[0]["prompt"].index("</raman>") < rem[0]["prompt"].index('<phase id="1">')
+    slots = [t for t in trace if t.get("step") == "slot"]
+    assert all("<elements>C Ca O Si</elements>\n<raman" in t["prompt"] for t in slots)
+    conf = [t for t in trace if t.get("step") == "confirm"]
+    assert len(conf) == 1 and '<phase id="3"><species>' in conf[0]["prompt"] and res["confirm"]

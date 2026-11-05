@@ -1,0 +1,6 @@
+<!-- v7/stage2aeb x8:elslot (x8:Abellaite:mix:4:x8:elslot:1, spm). The blank (the row's completion): Abellaite -->
+<sample>
+<elements>C Ca Cu H Na O Pb S</elements>
+<raman resolution_cm1="1"><band>1 1 9</band><band>1 2 7</band><band>1 3 8</band><band>2 0 1</band><band>2 1 1</band><band>2 2 2</band><band>2 4 1</band><band>4 1 1</band><band>4 4 2</band><band>4 6 0</band><band>4 6 9</band><band>4 8 1</band><band>5 9 9</band><band>6 0 7</band><band>1 0 5 9</band><band>1 1 3 2</band></raman>
+<phase id="1"><species>Devilline</species></phase><phase id="2"><species>Abellaite</species></phase>
+</sample>
