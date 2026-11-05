@@ -187,12 +187,15 @@ def common_plan(sp: str, weight: float, profile: dict, assoc: dict, neighbours: 
 
 def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], real_pool: dict | None = None,
           assoc: dict | None = None, common: dict | None = None, fact_rows_fn=None, kind_prefix: str = "x5:",
-          rows_fn=None, worked_fn=None) -> tuple[list[dict], list[str], dict]:
+          rows_fn=None, worked_fn=None, plan_fn=None, avoid_fn=None) -> tuple[list[dict], list[str], dict]:
     """(xml_fim rows, worked-example documents for the bundles, build census). corpus_xml4.build with the floor;
     §28b adds the common species' extra mixtures (`common`: species -> weight, common_species.weights).
     `fact_rows_fn` (default fact_rows) writes the species-fact rows, `rows_fn` (default rows_for_sample) a sample's
     rows, `worked_fn` (default corpus_xml4.worked_example) the bundles' filled document, and `kind_prefix` names
-    the rows' format (corpus_xml6 passes its own; the xml5 build is byte-identical without them)."""
+    the rows' format (corpus_xml6 passes its own; the xml5 build is byte-identical without them). §30 (corpus_xml8):
+    `plan_fn(ctx)` returns the rows of a deliberate pair plan after every species' own draws, and `avoid_fn(ctx)` a
+    set of frozenset pairs the random mixture draws must not show (the anneal keeps the hot-rate pairs out); `ctx`
+    carries the build's state (the records, spectra, reals, graph, levers, `admit`, the rows function, the census)."""
     fr = fact_rows_fn or fact_rows
     rf = rows_fn or rows_for_sample
     wf = worked_fn or x4.worked_example
@@ -236,6 +239,10 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
         shown_hist[min(len(f.bands), 20)] += 1
         return f
 
+    ctx = {"trained": trained, "canon": canon, "pool": pool, "reals": reals, "by_name": by_name, "train_names": train_names,
+           "assoc": assoc, "neighbours": neighbours, "same": same, "common": common, "profile": profile, "lv": lv, "admit": admit,
+           "rf": rf, "census": census, "val_sp": val_sp, "arm": arm, "tag": tag, "inst_floor": inst_floor, "floor": floor}  # fmt: skip
+    avoid = avoid_fn(ctx) if avoid_fn else set()
     for rec in trained:
         if rec.species not in canon:
             continue
@@ -288,6 +295,9 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
                 n = 3 if mrng.random() < lv["three_phase_share"] else 2
                 others, kind = x4.pick_partners(rec.species, n, mrng, profile["partners"], assoc, neighbours, same, train_names,
                                                 profile["third_from_associates"])  # fmt: skip
+                if avoid and any(frozenset((rec.species, o)) in avoid for o in others):
+                    census["mixture avoided: a hot-rate pair"] += 1
+                    continue
                 recs = [rec] + [by_name[o] for o in others]
                 comp = []
                 for r in recs:
@@ -348,6 +358,8 @@ def build(trained, canon, pool, profile: dict, val_sp: set, packs: list[dict], r
             rows += rf(s, f"x5:pack:{j}{tag}:{v}:lookup", rng, val=val, lookup_only=True, elements=el)
             if v == 0:
                 keep_doc(s, val)
+    if plan_fn:
+        rows += plan_fn(ctx)
     census["bands shown per sample"] = {str(k): v for k, v in sorted(shown_hist.items())}
     if kind_prefix != "x5:":
         rows = rename_kinds(rows, kind_prefix)
@@ -360,10 +372,12 @@ def rename_kinds(rows: list[dict], kind_prefix: str) -> list[dict]:
 
 
 def main(argv=None, *, version: str = "xml5", profiles: dict | None = None, fact_rows_fn=None, kind_prefix: str = "x5:",
-         rows_fn=None, worked_fn=None, census_fn=None, extra_rows_fn=None) -> int:
+         rows_fn=None, worked_fn=None, census_fn=None, extra_rows_fn=None, plan_fn=None, avoid_fn=None, records_fn=None) -> int:
     """The build. corpus_xml6.main calls it with its version, profiles, fact rows, sample rows, worked example, census
     and kind prefix; corpus_xml7 also with `extra_rows_fn(trained, val_sp, profile)`, the rows no species owns (its
-    element -> lines rows)."""
+    element -> lines rows); corpus_xml8 (§30) with `plan_fn` / `avoid_fn` (see build) and `records_fn(recs)`, which
+    turns the source corpus's record dicts into XmlRecords (it strips Gianellaite's formula tags). `--plan` draws
+    and floors every sample, prints the census and writes nothing."""
     profiles = profiles or PROFILES
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--profile", choices=sorted(profiles), required=True)
@@ -373,6 +387,7 @@ def main(argv=None, *, version: str = "xml5", profiles: dict | None = None, fact
     ap.add_argument("--real-pool", default="")
     ap.add_argument("--hom", default=x4.HOM)
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--plan", action="store_true", help="§30: draw and floor every sample, print the census, write nothing")
     args = ap.parse_args(argv)
     x2.GROUP_REL = True
     profile = dict(profiles[args.profile])
@@ -380,7 +395,7 @@ def main(argv=None, *, version: str = "xml5", profiles: dict | None = None, fact
 
     t0 = time.time()
     recs = json.load(open(os.path.join(args.src, "docs", "xml_records.json")))
-    trained = [cx.XmlRecord(**r) for r in recs["trained"]]
+    trained = records_fn(recs) if records_fn else [cx.XmlRecord(**r) for r in recs["trained"]]
     if args.limit:
         trained = trained[: args.limit]
     val_sp = {r.species for r in trained if cx.is_val(f"xml:{r.species}")}
@@ -392,14 +407,14 @@ def main(argv=None, *, version: str = "xml5", profiles: dict | None = None, fact
     train_names = sorted(r.species for r in trained if r.species not in val_sp and r.species in canon)
     assoc = x4.association_graph(train_names, args.hom)
     common, common_census = ({}, {})
-    if profile.get("common_mixtures"):  # §28b
+    if profile.get("common_mixtures") or profile.get("needs_common"):  # §28b; §30's plan needs the weights with the ring off
         import common_species as csp
 
         common, common_census = csp.weights(train_names)
         print(f"  common species {len(common)} (USGS MCS 2025 commodity minerals, world-production rank weights); "
               f"not trained: {len(common_census['names_not_trained'])}, commodities not in the survey: {common_census['commodities_not_in_survey']}", flush=True)
     rows, docs, census = build(trained, canon, pool, profile, val_sp, singles, real_pool, assoc, common, fact_rows_fn=fact_rows_fn, kind_prefix=kind_prefix,
-                               rows_fn=rows_fn, worked_fn=worked_fn)  # fmt: skip
+                               rows_fn=rows_fn, worked_fn=worked_fn, plan_fn=plan_fn, avoid_fn=avoid_fn)  # fmt: skip
     if extra_rows_fn:
         rows += extra_rows_fn(trained, val_sp, profile)
     if common:
@@ -408,6 +423,12 @@ def main(argv=None, *, version: str = "xml5", profiles: dict | None = None, fact
         census["common pairs that are Handbook pairs"] = sum(1 for p in pairs if any(b in assoc.get(a, []) for a, b in (tuple(p), tuple(p)[::-1])))
         census["common weights"] = {sp: round(w, 2) for sp, w in sorted(common.items(), key=lambda kv: (-kv[1], kv[0]))}
         census["common census"] = {k: v for k, v in common_census.items() if k != "served"}
+    steps = (census_fn or (lambda rs: x4.census_of(as_x4(rs))))(rows)
+    if args.plan:
+        train = [r for r in rows if not r["val"]]
+        print(json.dumps({"build": census, "steps": steps, "rows": {"train": len(train), "val": len(rows) - len(train)}}, indent=1, default=str))
+        print(f"[{time.time() - t0:.0f}s] {version} --plan: {len(train):,} train rows drawn, nothing written")
+        return 0
     out_docs = os.path.join(args.out, "docs")
     os.makedirs(out_docs, exist_ok=True)
     with open(os.path.join(out_docs, "xml_fim.jsonl"), "w", encoding="utf-8") as fh:
@@ -437,7 +458,7 @@ def main(argv=None, *, version: str = "xml5", profiles: dict | None = None, fact
         "sample_levers": profile.get("sample_levers") or SAMPLE_LEVERS, "src": args.src,
         "associations": {"species_with_an_associate": sum(d > 0 for d in deg), "train_species": len(train_names),
                          "entries": sum(deg), "hom": args.hom},
-        "build": census, "steps": (census_fn or (lambda rs: x4.census_of(as_x4(rs))))(rows), "count_by_bands": x4.count_by_bands(as_x4(rows)),
+        "build": census, "steps": steps, "count_by_bands": x4.count_by_bands(as_x4(rows)),
         "rows": {"train": len(train), "val": len(rows) - len(train)},
         "train_tokens": sum(tokens.values()),
         "train_tokens_by_kind_variant": {f"{k} {v}": n for (k, v), n in sorted(tokens.items())},

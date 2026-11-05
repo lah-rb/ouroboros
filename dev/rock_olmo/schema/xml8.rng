@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  xml8 — the CPT stage before RL (PROCEDURE §30, the operator's rulings of 2026-11-05; corpus_xml8.py). Four row
+  kinds, six shapes, and the prediction line LAST in every row that fills from another line ("the prediction space
+  as the last line with the space to predict from above it"):
+    read      <libs> then <elements>; the blank is the element set (lines -> elements) — xml7's, unchanged
+    elslot    <elements> (the targets' set, what the read gives), the block, then the phases declared up to i (the
+              earlier ones named, the later ones absent); the blank is phase i's species, or STOP in the slot after
+              the last phase (elements + bands -> species; the count is the stop) — the one row with two fields in
+    slot      the same without the elements line: a sample without LIBS (bands -> species)
+    fact      one given field and one blank: species -> formula, species -> elements, formula -> elements — xml7's
+  Dropped from xml7: bands -> elements, species -> bands, elements -> bands, element -> lines (no appreciable
+  transfer to the target chain). STOP is the reserved token <|extra_id_0|>, read as <stop/> by schema_check; only the
+  last declared phase may carry it. The slot order rule is xml7's (the strongest band as rendered; a tie or a
+  block without rel leaves the order open).
+  Trained by: p30 (r50), pending the operator's go.
+-->
+<grammar xmlns="http://relaxng.org/ns/structure/1.0" xmlns:a="http://relaxng.org/ns/compatibility/annotations/1.0"
+         datatypeLibrary="http://www.w3.org/2001/XMLSchema-datatypes">
+  <include href="common.rng"/>
+  <start>
+    <choice><ref name="sample"/><ref name="read"/><ref name="fact"/></choice>
+  </start>
+
+  <define name="formula">
+    <a:documentation>The species' formula as the records spell it, XML-escaped in the text; non-empty, no
+      surrounding space (xml5 / xml6 / xml7's formula).</a:documentation>
+    <element name="formula"><data type="string"><param name="pattern">\S([^\n]*\S)?</param></data></element>
+  </define>
+  <define name="id.attr">
+    <attribute name="id"><ref name="num.plain"/></attribute>
+  </define>
+  <define name="phase.named">
+    <a:documentation>A phase the sample declares: its id (its slot) and its species.</a:documentation>
+    <element name="phase"><ref name="id.attr"/><ref name="species"/></element>
+  </define>
+  <define name="phase.stop">
+    <a:documentation>The slot after the last phase: no further species is represented in the block.</a:documentation>
+    <element name="phase"><ref name="id.attr"/><element name="species"><element name="stop"><empty/></element></element></element>
+  </define>
+  <define name="sample">
+    <a:documentation>The slot document, blank last: the element set when the sample has LIBS (elslot), the observed
+      block, then the phases declared so far (the last may be the stop).</a:documentation>
+    <element name="sample">
+      <optional><ref name="elements"/></optional>
+      <ref name="raman.observed"/>
+      <oneOrMore><ref name="phase.named"/></oneOrMore>
+      <optional><ref name="phase.stop"/></optional>
+    </element>
+  </define>
+  <define name="read">
+    <a:documentation>The LIBS block and its element set, the block above and the set last.</a:documentation>
+    <element name="sample"><ref name="libs.peaks"/><ref name="elements"/></element>
+  </define>
+  <define name="fact">
+    <a:documentation>One given field and one blank on the same line: species with its formula or its elements, or a
+      formula with its elements. Never three fields.</a:documentation>
+    <element name="sample">
+      <element name="phase">
+        <choice>
+          <group><ref name="species"/><choice><ref name="formula"/><ref name="elements"/></choice></group>
+          <group><ref name="formula"/><ref name="elements"/></group>
+        </choice>
+      </element>
+    </element>
+  </define>
+</grammar>

@@ -1,0 +1,4 @@
+<!-- the xml8 emitter on the test fixtures (tests/test_corpus_xml8.py; to be replaced by v7/stage2aeb rows after the build) x8:fact (x7:B:fact:formula-elements:0, spm). The blank (the row's completion): C Ca O -->
+<sample>
+<phase><formula>CaCO3</formula><elements>C Ca O</elements></phase>
+</sample>

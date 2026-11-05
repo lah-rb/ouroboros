@@ -32,7 +32,7 @@ from lxml import etree  # noqa: E402
 from fim_transform import fim_unwrap  # noqa: E402
 
 SCHEMA_DIR = os.path.join(HERE, "schema")
-VERSIONS = ("xml1", "xml2", "xml3", "xml4", "xml5", "xml6", "xml7")
+VERSIONS = ("xml1", "xml2", "xml3", "xml4", "xml5", "xml6", "xml7", "xml8")
 #: reserved tokens a format writes as is in its text that are not XML text: read as an element before parsing
 #: (xml7's stop slot, corpus_xml7.STOP)
 RESERVED = {"<|extra_id_0|>": "<stop/>"}
@@ -116,6 +116,8 @@ def corpus_version(corpus: str) -> str:
 
 
 def row_version(kind: str, corpus_fmt: str) -> str:
+    if kind.startswith("x8:"):
+        return "xml8"
     if kind.startswith("x7:"):
         return "xml7"
     if kind.startswith("x6:"):
@@ -156,7 +158,7 @@ def audit(corpus: str, per_kind: int = 0, examples: int = 2) -> dict:
                 break
             text = json.loads(line)["text"]
             head, _, body = text.partition("\n")
-            v = {"[source: reference/xml7]": "xml7", "[source: reference/xml6]": "xml6", "[source: reference/xml5]": "xml5", "[source: reference/xml4]": "xml4",
+            v = {"[source: reference/xml8]": "xml8", "[source: reference/xml7]": "xml7", "[source: reference/xml6]": "xml6", "[source: reference/xml5]": "xml5", "[source: reference/xml4]": "xml4",
                  "[source: reference/xml3]": "xml3"}.get(head.strip(), fmt)  # fmt: skip
             status, err = check_bundle(body, v)
             b = by["xml_plain"]

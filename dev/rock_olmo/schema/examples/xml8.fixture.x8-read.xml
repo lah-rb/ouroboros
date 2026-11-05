@@ -1,0 +1,5 @@
+<!-- the xml8 emitter on the test fixtures (tests/test_corpus_xml8.py; to be replaced by v7/stage2aeb rows after the build) x8:read (x8:A:mix:0:x8:read:, psm). The blank (the row's completion): C Ca O Si -->
+<sample>
+<libs temperature_k="10000"><peak rel="100">1 9 3 . 0 9</peak><peak rel="100">2 5 1 . 6 1</peak></libs>
+<elements>C Ca O Si</elements>
+</sample>

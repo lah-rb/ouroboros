@@ -55,6 +55,9 @@ _DUMBBELL = re.compile(r"(?<=[A-Za-z])\(((?:S|Se|Te|As|Sb|Bi)(?:2|S|Se|Te|As|Sb|
 
 _HTML_SUP = re.compile(r"<sup>\s*([^<]*?)\s*</sup>")
 _HTML_SUB = re.compile(r"<sub>\s*([^<]*?)\s*</sub>")
+# mindat's italic variable inside a subscript, (H2O)<sub><i>x</i></sub>: the style tags carry nothing and would keep
+# _HTML_SUB (no nested tag) from matching -- Gianellaite was the one record this excluded from the fact rows (§30)
+_HTML_STYLE = re.compile(r"</?(?:i|em|b)>")
 _CARET = re.compile(r"\^([^^]{0,6})\^")  # RRUFF ^2+^
 _TEX_WRAP = re.compile(r"\\(?:mathrm|text|ce|mathit|rm)\s*\{([^{}]*)\}")
 _TEX_SUP = re.compile(r"\$?\^\{\s*([0-9]*\s*[+-]|[0-9]+)\s*\}\$?|\$?\^([0-9]?[+-]|[0-9])\$?")
@@ -92,11 +95,17 @@ def _reorder_cif_sum(s: str) -> str:
     return "".join(el + ("" if n in ("", "1") else n) for el, n in cations + late)
 
 
+def strip_style_tags(s: str) -> str:
+    """A formula with HTML style tags (<i>, <em>, <b>) removed: `[(NHg2)2](SO4)(H2O)<sub><i>x</i></sub>` keeps its
+    subscript for the sub/sup passes. The one rule every loader of a record's formula applies (§30)."""
+    return _HTML_STYLE.sub("", s) if s else s
+
+
 def normalize_formula(s: str, *, keep_charges: bool = False) -> str:
     """A formula string in any corpus convention → plain textbook spelling."""
     if not s:
         return ""
-    t = html.unescape(s).strip()
+    t = strip_style_tags(html.unescape(s)).strip()
     t = re.split(r"\s;\s|;\s+(?=[a-z])", t)[0]  # RRUFF measured chemistry carries commentary after ';'
     t = t.translate(_DASHES)
     for v in _VACANCY:

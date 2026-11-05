@@ -4,6 +4,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import formula_norm as fn  # noqa: E402
 from formula_norm import normalize_formula, normalize_text_formulas  # noqa: E402
 
 MAGNETITE = [
@@ -146,3 +147,10 @@ def test_prose_repairs_flattened_ima_strings_and_hydrate_points(monkeypatch):
 def test_prose_unwraps_a_one_cation_dumbbell():
     assert normalize_text_formulas("pyrite, Fe(S2), and Co(AsS)") == "pyrite, FeS2, and CoAsS"
     assert normalize_text_formulas("HgSb4S6(S2) and V(S2)2") == "HgSb4S6(S2) and V(S2)2"
+
+
+def test_style_tags_inside_a_subscript_are_stripped_before_the_subscript_pass():
+    # mindat's italic variable: Gianellaite, the one record the fact rows excluded for HTML (§30)
+    assert fn.strip_style_tags("[(NHg2)2](SO4)(H2O)<sub><i>x</i></sub>") == "[(NHg2)2](SO4)(H2O)<sub>x</sub>"
+    assert fn.normalize_formula("[(NHg2)2](SO4)(H2O)<sub><i>x</i></sub>") == "[(NHg2)2](SO4)(H2O)x"
+    assert fn.normalize_formula("Fe<sup>3+</sup><sub>2</sub>O<sub>3</sub>") == "Fe2O3"  # unchanged by the style pass
