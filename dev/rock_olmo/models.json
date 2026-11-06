@@ -1123,6 +1123,24 @@
       "run_dir": "~/models/rock-olmo/p28e-c7-xml7-r49-s2a",
       "result": "§28e the standard 1,000-step anneal (1-sqrt to 0, 32.8 M tokens, 26.84 M tok/h): GENERAL 58.79, MMLU 35.53 (full 36.01), wikitext 19.64, LAMBADA 44.7, copy exact 0.167 / NLL 5.112 (p28d-s2a 58.87 / 37.31 / 19.60 / 44.6 / 0.182 / 4.842); the format readouts on the corrected sets (seeds 1-3): slot 2 given the gold first stops 20.0 % (p28d 66.2) but names the second phase 4.0 % (2.3) and a species not in the block 42.7 % (7.5); every phase named, model alone / with the checks 0.6 / 15.2 (p28d 0.3 / 23.3; on the §28d sets 0.7 / 18.3 vs 0.4 / 28.0); the model's count right 46.4 (8.8) by wrong names; first right 56.0 (66.1), singles 49.3 (52.9), clean key 61.4 (66.1): the balance set the stop prior and nothing else, the mixtures crowded identification; the stop on impurity twins 7.6 vs 7.0 on true pairs (no discrimination, as the block-geometry probe predicted). H1 half, H2-H6 FAIL, general pass (PROCEDURE §28e Result)",
       "fp32": "~/models/rock-olmo/p28e-c7-xml7-r49-s2a/final_fp32"
+    },
+    {
+      "name": "p30-c7-xml8-r50-s2",
+      "date": "2026-11-05",
+      "parent": "p27b-c7-xml4-r44-s1",
+      "path": "~/models/rock-olmo/p30-c7-xml8-r50-s2/final",
+      "run_dir": "~/models/rock-olmo/p30-c7-xml8-r50-s2",
+      "result": "§30 budget arm in xml8 (the CPT stage before RL: lines -> elements, elements + bands -> species / STOP, bands -> species / STOP, the fact pairs; every associate and same-element pair at clean | 0.75 | 0.50 | 0.25 x two floor scales, the common ring on; 7,225 steps = one epoch of v7/stage2aeb held at 2.13757e-5 from p27b's hot stage 1, 236.7 M tokens, 27.14 M tok/h on Liger + micro-batch 4, peak 14.96 GiB): GENERAL 57.42, MMLU-bench 33.73 (full 34.1), wikitext 20.27, LAMBADA 42.4, copy exact 0.144 / NLL 5.163 -- under the lineage's budget arms on every general read (p28e-s2 58.42 / 35.04 / 35.44 / 18.5 / 44.2 / 0.163 / 4.940; 37 % more held tokens than r49); the parent of the anneal and the RL stage's hot base (checkpoint-7225 with its optimizer, final_fp32, final_moments kept; PROCEDURE §30)",
+      "fp32": "~/models/rock-olmo/p30-c7-xml8-r50-s2/final_fp32"
+    },
+    {
+      "name": "p30-c7-xml8-r50-s2a",
+      "date": "2026-11-05",
+      "parent": "p30-c7-xml8-r50-s2",
+      "path": "~/models/rock-olmo/p30-c7-xml8-r50-s2a/final",
+      "run_dir": "~/models/rock-olmo/p30-c7-xml8-r50-s2a",
+      "result": "§30 the standard 1,000-step anneal (1-sqrt to 0 over 0.40329 of v7/stage2ael, 32.8 M tokens, 27.20 M tok/h): GENERAL 57.65, MMLU-bench 37.76 (full 36.92), wikitext 21.69, LAMBADA 42.2, copy exact 0.166 (psm 0.18) / NLL 5.084 -- the general row of the pre-registration fails on GENERAL (bar >= 57.87), wikitext (<= 20.60) and LAMBADA (>= 43.6), passes on MMLU and copy. The format readouts in xml8's bytes (corrected sets, seeds 1-3): H1 PASS -- slot 2 given the gold first names the second phase on LIBS pairs 33.2 / 44.7 / 44.7 % at shares 0.10 / 0.25 / 0.50 (p28d 2.3, p28e 4.0), the stop after both >= 99.0, after a single with the line 99.8; H2 HALF -- the slot-2 vector separates a second phase from impurity twins 94.5 % with the elements line (p28d 55.7; the no-line control 56.5) but the model's own stop 11.9 % on twins vs 0.6 on pairs (+11.3 points, bar 20): the state knows, the sampled stop does not act on it -- the RL stage's exact prior; H3a PASS -- the model alone names every phase on two-phase LIBS samples 24.6 / 31.6 / 29.4 % (p28d 0.0-0.5), pooled 15.5 (0.3), count right 92.8 (8.8); H3b UNREADABLE -- species -> bands (recall) is 0.0 % as an untrained shape (H5), so the driver's checks are inert; H4 PASS and up -- first right on every set (singles k6 74.7 vs 66.9, varied 46.5 vs 43.6, real k8 46.0 vs 38.7, modality both 87.0 vs 38.3, the clean key 74.7 vs 66.1, every two-phase 70.4 vs 66.1); H6 PASS (the read on unions 98.0-98.2); H7 PASS (species -> formula 97.8, species -> elements 96.6, formula -> elements untouched 96.7). PROCEDURE §30 result",
+      "fp32": "~/models/rock-olmo/p30-c7-xml8-r50-s2a/final_fp32"
     }
   ],
   "groups": [
@@ -1600,6 +1618,16 @@
       "models": [
         "p28e-c7-xml7-r49-s2",
         "p28e-c7-xml7-r49-s2a"
+      ]
+    },
+    {
+      "r": 50,
+      "launched": "2026-11-05",
+      "section": "30",
+      "design": "running: §30 stage 2 budget arm in xml8 (the CPT stage before RL: lines -> elements, elements + bands -> species / STOP, bands -> species / STOP, the three fact pairs; every associate and same-element pair at clean | 0.75 | 0.50 | 0.25 x two floor scales, the common ring on): one epoch of v7/stage2aeb held at 2.13757e-5 from p27b's hot stage-1 end, Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §30)",
+      "models": [
+        "p30-c7-xml8-r50-s2",
+        "p30-c7-xml8-r50-s2a"
       ]
     }
   ]
