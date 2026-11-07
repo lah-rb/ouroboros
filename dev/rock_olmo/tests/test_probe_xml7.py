@@ -231,3 +231,83 @@ def test_the_xml8_chain_reads_then_slots_with_the_read_and_asks_the_remainder_wi
     assert all("<elements>C Ca O Si</elements>\n<raman" in t["prompt"] for t in slots)
     conf = [t for t in trace if t.get("step") == "confirm"]
     assert len(conf) == 1 and '<phase id="3"><species>' in conf[0]["prompt"] and res["confirm"]
+
+
+# ── the recall forms (§30 H3b) ───────────────────────────────────────
+QUARTZ_S1 = {  # the stage-1 reference documents of Quartz's canonical Raman fact (v7/stage1/docs/reference.jsonl), frames 8, 9, 6, 5
+    8: "The strongest-region Raman features of Quartz (SiO2) sit at 204.8, 265.5, 356.1, 403.9, 465.1, 509.5, 809.3 cm-1, peak-picked from the RRUFF spectrum (R110108).",
+    9: "If you measure Quartz (SiO2) by Raman spectroscopy at 532 nm excitation, expect bands near 204.8, 265.5, 356.1, 403.9, 465.1, 509.5, 809.3 cm-1 — peak-picked from the RRUFF spectrum (R110108).",
+    6: "Quartz: Raman bands 204.8, 265.5, 356.1, 403.9, 465.1, 509.5, 809.3 cm-1 (peak-picked from the RRUFF spectrum (R110108)).",
+    5: "A Raman measurement of Quartz at 532 nm excitation gives 204.8, 265.5, 356.1, 403.9, 465.1, 509.5, 809.3 cm-1, peak-picked from the RRUFF spectrum (R110108).",
+}
+
+
+def test_the_stage1_recall_prompt_is_the_trained_documents_own_bytes(tmp_path):
+    choice = p7.s1_frame_choice("Quartz")
+    assert [i for i, _ in choice] == [8, 9, 6, 5] and choice[0][1] == ") sit at"  # stage 1's rank order; every frame names the species
+    assert p7.s1_prompt_from_doc(QUARTZ_S1[8], ") sit at") == "The strongest-region Raman features of Quartz (SiO2) sit at"
+    assert p7.s1_prompt_from_doc(QUARTZ_S1[6], " bands") == "Quartz: Raman bands"
+    assert p7.s1_prompt_from_doc("no list here", ") sit at") is None
+    docs = tmp_path / "reference.jsonl"
+    rows = [{"doc_id": f"ref:raman:canonical:Quartz:f{i}", "text": t} for i, t in QUARTZ_S1.items()]
+    rows += [{"doc_id": "ref:raman:canonical:Quartz:inv2", "text": "Bands at 204.8 cm-1 identify Quartz."}, {"doc_id": "ref:formula:Quartz:f1", "text": "x"}]
+    docs.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    P = p7.s1_recall_prompts(str(docs))
+    assert P == {"Quartz": "The strongest-region Raman features of Quartz (SiO2) sit at"}  # the first-ranked frame, the inverse rows ignored
+    assert p7.parse_prose_bands(" 204.8, 265.5, 356.1, 403.9, 465.1, 509.5, 809.3 cm-1, peak-picked from the RRUFF spectrum (R110108).<|endoftext|>") == [205, 266, 356, 404, 465, 510, 809]
+    assert p7.parse_prose_bands(" 414, 492.6 and 618 then nothing\nmore 5") == [414, 493, 618]  # no unit: the first line
+    assert p7.recall_lookup(P, "quartz") == P["Quartz"] and p7.recall_lookup(P, "Calcite") is None
+
+
+def test_the_chain_recalls_through_the_form_asked(monkeypatch):
+    monkeypatch.setattr(p7, "FORMAT", "xml8")
+    s = mix()
+    prompts = {"Quartz": "The strongest-region Raman features of Quartz (SiO2) sit at", "Calcite": "Calcite: Raman bands"}
+    lists = {"Quartz": " 128, 204.8, 355, 394.1, 465 cm-1, peak-picked", "Calcite": " 155.2, 282, 712, 1086 cm-1 (peak-picked)"}
+
+    def gen(P, step):
+        out = []
+        for p in P:
+            if step == "slot" and '<phase id="2">' not in p:
+                out.append("Quartz</species>")
+            elif step == "slot" and '<phase id="3">' not in p:
+                out.append("Calcite</species>")
+            elif step == "slot":
+                out.append(p7.STOP)
+            elif step == "recall":
+                assert not p.startswith("<|fim_prefix|>") and p in prompts.values()  # the trained statement, no sentinel
+                out.append(lists["Quartz" if "Quartz" in p else "Calcite"])
+            elif step == "elements":
+                out.append(("O Si" if "Quartz" in p else "C Ca O") + "</elements>")
+            else:
+                out.append("")
+        return out
+
+    monkeypatch.setattr(p7, "RECALL_FORM", "s1prose")
+    monkeypatch.setattr(p7, "S1_PROMPTS", prompts)
+    trace: list = []
+    res = p7.drive(gen, [{"sample": s, "gold": ["Quartz", "Calcite"]}], p7.Fmt8(), trace)[0]
+    assert res["model_names"] == ["Quartz", "Calcite"] and res["recalled"] == {"Quartz": [128, 205, 355, 394, 465], "Calcite": [155, 282, 712, 1086]}
+    assert res["groups"] == [[128, 205, 355, 394, 465], [155, 282, 712, 1086]] and res["leftover"] == [300]
+    rec = [t for t in trace if t.get("step") == "recall"]
+    assert [t["form"] for t in rec] == ["s1prose", "s1prose"] and {t["name"]: t["prompt"] for t in rec} == prompts  # asked in name order
+    # a name no statement covers recalls nothing and is noted without a prompt
+    monkeypatch.setattr(p7, "S1_PROMPTS", {"Quartz": prompts["Quartz"]})
+    trace.clear()
+    res = p7.drive(gen, [{"sample": s, "gold": ["Quartz", "Calcite"]}], p7.Fmt8(), trace)[0]
+    assert res["recalled"]["Calcite"] == [] and [t for t in trace if t.get("step") == "recall" and t.get("prompt") is None][0]["name"] == "Calcite"
+    # canon: the reference layer's list, no generation
+    monkeypatch.setattr(p7, "RECALL_FORM", "canon")
+    monkeypatch.setattr(p7, "CANON", {"Quartz": [(465.1, 1.0), (204.8, 0.3), (128.0, 0.2), (355.0, 0.1), (394.0, 0.1)], "Calcite": [(1086.0, 1.0), (282.0, 0.2), (712.0, 0.1), (155.0, 0.1)]})
+    calls = []
+
+    def gen2(P, step):
+        calls.append((step, len(P)))
+        return gen(P, step)
+
+    trace.clear()
+    res = p7.drive(gen2, [{"sample": s, "gold": ["Quartz", "Calcite"]}], p7.Fmt8(), trace)[0]
+    assert not [c for c in calls if c[0] == "recall" and c[1]] and res["recalled"]["Quartz"] == [465, 205, 128, 355, 394] and res["groups"][1] == [155, 282, 712, 1086]
+    assert all(t["form"] == "canon" for t in trace if t.get("step") == "recall")
+    with pytest.raises(ValueError):
+        p7.set_recall_form("xml1", ({}, {}, {}, {}))

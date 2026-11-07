@@ -28,6 +28,14 @@ scale, the floor), so a readout pairs with p28b's and p28c's on the same samples
                   elements -> bands (e2b) -> slot 1 on the bands the model wrote; the name kept when its recall claims the
                   block (4 bands, or all of a shorter block) and its species -> elements equals the read
 
+  --recall-form   (2026-11-06, §30's H3b) where the chain's checks get a name's bands: `own` -- the format's trained
+                  recall row (xml7's for xml7 / xml8: on an xml8 model an untrained shape, every list empty, the checks
+                  inert); `s1prose` -- the form this lineage's stage 1 actually trained, the reference statement frame
+                  of the species' canonical Raman fact (v7/stage1's reference docs: "The strongest-region Raman features
+                  of Quartz (SiO2) sit at" -> the picked list), the prompt cut from the trained document's own bytes;
+                  `canon` -- the reference layer's canonical list in code, no generation (the checks' upper bound).
+                  The lineage's stage 1 holds no xml1 record row (the record form belongs to the p23f lineage), so the
+                  pre-registration's "xml1 record form" is `s1prose` here. Rows carry `recall_form`.
   --libs-twins    (2026-11-04, the operator: "run a test against the missed raman only values and see if adding libs
                   recovers any") every Raman-only sample given the LIBS lines of its phases' formulas (cx.LIBS_T, as
                   probe_steps builds a mixture's twin); the samples that already show LIBS and the papers' are left out.
@@ -93,6 +101,73 @@ FORMAT = "xml7"
 #: --remainder-elements (xml8's chain): the remainder slot's elements line -- the read's elements the kept names do not
 #: explain ("left"), the whole read ("read"), or none (the plain slot form on the leftover bands)
 REMAINDER_ELEMENTS: str | None = "left"
+#: --recall-form (§30 H3b): own (the format's recall row), s1prose (stage 1's reference frame), canon (the reference list)
+RECALL_FORM = "own"
+RECALL_FORMS = ("own", "s1prose", "canon")
+STAGE1_DOCS = os.path.expanduser("~/corpora/rock-olmo-training/v7/stage1/docs/reference.jsonl")
+S1_PROMPTS: dict[str, str] = {}  # species -> the trained statement frame's prompt (s1prose)
+CANON: dict | None = None  # the reference spectra (canon)
+_NUM = re.compile(r"\d+(?:\.\d+)?")
+_S1_PREFIX = "ref:raman:canonical:"
+
+
+def s1_frame_choice(species: str) -> list[tuple[int, str]]:
+    """The species' trained statement frames in stage 1's rank order (templates.pick_frames, the s1 salt, 4 a fact),
+    kept to those that name the species before the blank and open the completion with the band list: [(frame index,
+    the literal text after the prompt's last field)]."""
+    from templates import pick_frames
+
+    out = []
+    for i, fr in pick_frames(f"raman:canonical:{species}", "raman_bands", 4, questions=False, salt="s1"):
+        if ("{species}" in fr.prompt or "{sp_f}" in fr.prompt) and fr.completion.startswith(" {bands}"):
+            out.append((i, fr.prompt.rsplit("}", 1)[-1]))
+    return out
+
+
+def s1_prompt_from_doc(text: str, tail: str) -> str | None:
+    """The trained document cut where its band list begins: through the prompt's literal tail, before " <digit>"."""
+    m = re.search(re.escape(tail) + r"(?= \d)", text)
+    return text[: m.end()] if m else None
+
+
+def s1_recall_prompts(path: str = STAGE1_DOCS) -> dict[str, str]:
+    """species -> the recall prompt in the bytes stage 1 trained: the first-ranked statement frame of the species'
+    canonical Raman fact, read from the stage-1 reference documents."""
+    docs: dict[str, dict[int, str]] = collections.defaultdict(dict)
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            if _S1_PREFIX not in line:
+                continue
+            r = json.loads(line)
+            did = r["doc_id"]
+            if not did.startswith(_S1_PREFIX) or ":f" not in did:
+                continue
+            sp, frame = did[len(_S1_PREFIX) :].rsplit(":f", 1)
+            if frame.isdigit():
+                docs[sp][int(frame)] = r["text"]
+    out = {}
+    for sp, by_frame in docs.items():
+        for i, tail in s1_frame_choice(sp):
+            p = s1_prompt_from_doc(by_frame[i], tail) if i in by_frame else None
+            if p and sp in p:
+                out[sp] = p
+                break
+    return out
+
+
+def parse_prose_bands(gen: str) -> list[int]:
+    """The positions a reference statement lists: the numbers up to "cm-1" (the trained unit), else the first line's."""
+    t = clean(gen)
+    head = t.split("cm-1", 1)[0] if "cm-1" in t else t.split("\n", 1)[0]
+    return [int(round(float(x))) for x in _NUM.findall(head)]
+
+
+def recall_lookup(table: dict, name: str):
+    """A model-written name against a species-keyed table: exact, else case-insensitive."""
+    if name in table:
+        return table[name]
+    low = {k.lower(): v for k, v in table.items()}
+    return low.get(name.lower())
 
 
 def gate_names(names: list[str], groups: dict, floor: int = FLOOR) -> tuple[list[str], set]:
@@ -488,10 +563,25 @@ def drive(gen, items: list[dict], fmt=None, trace: list | None = None) -> list[d
 
     def recall_and_claim(pairs):  # [(i, name)] -> claims made in order
         need = sorted({(items[i]["sample"].grid, n) for i, n in pairs} - set(recalled))
-        P = [fmt.recall(n, g)[0] for g, n in need]
-        for (g, n), p, out in zip(need, P, gen(P, "recall")):
-            recalled[(g, n)] = parse_bands(out)
-            note(-1, step="recall", name=n, grid=g, prompt=p, output=out, parsed=recalled[(g, n)])
+        asks = []  # [((grid, name), prompt)] the recalls generated; the rest answered from a table or empty
+        for g, n in need:
+            if RECALL_FORM == "canon":
+                got = recall_lookup(CANON or {}, n)  # the canonical spectrum: [(position, rel)] -> positions strongest first
+                recalled[(g, n)] = [round(p) for p, _ in sorted(got, key=lambda x: -x[1])] if got else []
+                note(-1, step="recall", name=n, grid=g, form="canon", parsed=recalled[(g, n)])
+            elif RECALL_FORM == "s1prose":
+                p = recall_lookup(S1_PROMPTS, n)
+                if p is None:  # a name no trained statement covers: nothing to recall
+                    recalled[(g, n)] = []
+                    note(-1, step="recall", name=n, grid=g, form="s1prose", prompt=None, parsed=[])
+                else:
+                    asks.append(((g, n), p))
+            else:
+                asks.append(((g, n), fmt.recall(n, g)[0]))
+        P = [p for _, p in asks]
+        for ((g, n), p), out in zip(asks, gen(P, "recall")):
+            recalled[(g, n)] = parse_prose_bands(out) if RECALL_FORM == "s1prose" else parse_bands(out)
+            note(-1, step="recall", name=n, grid=g, form=RECALL_FORM, prompt=p, output=out, parsed=recalled[(g, n)])
         new_el = sorted({n for _, n in pairs} - set(elements))
         if new_el:
             E, PE = fmt.elements(gen, new_el)
@@ -834,18 +924,35 @@ def run_plus(args, gen, refs) -> list[dict]:
     return rows
 
 
+def set_recall_form(form: str, refs, stage1_docs: str = STAGE1_DOCS) -> None:
+    """The chain's recall source for this run: the format's own row, stage 1's reference frames (loaded from the
+    trained documents), or the reference layer's canonical lists."""
+    global RECALL_FORM, S1_PROMPTS, CANON
+    if form not in RECALL_FORMS:
+        raise ValueError(f"recall form {form!r} is not one of {RECALL_FORMS}")
+    RECALL_FORM = form
+    CANON = refs[2]
+    if form == "s1prose":
+        S1_PROMPTS = s1_recall_prompts(stage1_docs)
+        if len(S1_PROMPTS) < 1000:
+            raise SystemExit(f"{stage1_docs}: only {len(S1_PROMPTS)} species have a trained statement frame; expected the canonical pool")
+        print(f"[recall s1prose] {len(S1_PROMPTS)} species' trained frames from {stage1_docs}", flush=True)
+
+
 def run_chain(args, gen, refs, trace=None) -> list[dict]:
     items = [it for it in items_for(args) if it["cond"] != "lookup" and it["sample"].bands]
     if getattr(args, "libs_twins", False):
         items = libs_twins(items, refs[0])
     fmt = FORMATS[args.format]()
+    set_recall_form(getattr(args, "recall_form", None) or "own", refs, getattr(args, "stage1_docs", None) or STAGE1_DOCS)
     res = drive(gen, items, fmt, trace)
     if args.format == "xml7":
         chain_extras(gen, items, res, trace)
     rows = []
     for it, r in zip(items, res):
         keep = {k: v for k, v in r.items() if k not in ("model_live",)}
-        rows.append({**meta(it), "step": "chain", "format": args.format, "gold_n": len(it["sample"].phases), **keep, **score_chain(it, r)})
+        rows.append({**meta(it), "step": "chain", "format": args.format, "recall_form": RECALL_FORM, "gold_n": len(it["sample"].phases), **keep,
+                     **score_chain(it, r)})  # fmt: skip
     return rows
 
 
@@ -1078,6 +1185,8 @@ def main() -> int:
     ap.add_argument("--mode", choices=("shapes", "plus", "chain", "libsroute"), default="shapes")
     ap.add_argument("--format", choices=sorted(FORMATS), default="xml7", help="the prompts' format: xml7, xml8 (§30: the elements line and the blank last), xml6 / xml5 (the chain's baselines)")
     ap.add_argument("--remainder-elements", choices=("left", "read", "none"), default="left", help="xml8's remainder slot: the unexplained elements, the whole read, or none")
+    ap.add_argument("--recall-form", choices=RECALL_FORMS, default="own", help="the chain's recall: the format's own row, stage 1's reference frame (s1prose), or the reference list in code (canon)")
+    ap.add_argument("--stage1-docs", default=STAGE1_DOCS, help="s1prose: the stage-1 reference documents the frames are cut from")
     ap.add_argument("--backend", choices=("q8", "hf"), default="q8")
     ap.add_argument("--device", default="0", help="the GPU index (q8) or cuda:N (hf)")
     ap.add_argument("--port", type=int, default=8091)
