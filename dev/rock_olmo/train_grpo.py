@@ -34,6 +34,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")  # the generation's cache and the logprob pass must share the card
 
 import probe_steps as ps  # noqa: E402
 import probe_xml7 as p7  # noqa: E402
@@ -176,6 +177,7 @@ def sample(model, tok, prompts: list[str], group: int, temperature: float, max_n
                 comps.append([t for t in ids if t != tok.pad_token_id] or [tok.eos_token_id])
             out.append(comps)
     model.train()
+    torch.cuda.empty_cache()  # the generation's KV cache is not kept reserved against the logprob pass
     return out
 
 
