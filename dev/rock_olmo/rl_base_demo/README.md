@@ -26,3 +26,4 @@ chromium --headless=new --disable-gpu --dump-dom "file://$PWD/rl_base_demo/rl-ba
 `~/tmp/rl_base_matrix.sh` ran the seven matrices and the two chains not on file (p30b-s2 in xml8; p27b-s2a through xml5's shapes). The pattern functions are tested in `tests/test_rl_base_demo.py`.
 
 - 2026-11-07: the `p30e-s3` column (r52, the RL endpoint; its chain files are the `.s1prose` rows, the model-alone reads are form-independent); `p30b-s2a` stays featured.
+- 2026-11-07: the `p30f-s3` column (§30f: r52's adapter grafted onto p30-s2a, no training — read it against `p30-s2a` as `p30e-s3` reads against `p30b-s2a`).
