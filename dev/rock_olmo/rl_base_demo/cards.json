@@ -1,0 +1,6017 @@
+{
+ "seed": 1,
+ "scale": 2,
+ "minor_floor": 2,
+ "groups": [
+  {
+   "key": "mixlibs",
+   "title": "Two minerals + LIBS"
+  },
+  {
+   "key": "mixture",
+   "title": "Two minerals, Raman only"
+  },
+  {
+   "key": "sortmix",
+   "title": "Two minerals + an impurity"
+  },
+  {
+   "key": "impsingle",
+   "title": "One mineral + impurities"
+  },
+  {
+   "key": "single",
+   "title": "One mineral"
+  },
+  {
+   "key": "real",
+   "title": "Real spectra"
+  },
+  {
+   "key": "realmix",
+   "title": "Papers' samples"
+  }
+ ],
+ "samples": [
+  "mixture|raman+libs|Lourenswalsite|Whiteite-(CaMnMg)|0.9|Lourenswalsite+Whiteite-(CaMnMg)",
+  "mixture|raman|Lourenswalsite|Whiteite-(CaMnMg)|0.9|Lourenswalsite+Whiteite-(CaMnMg)",
+  "mixture|raman+libs|Antigorite|Sanbornite|0.1|Sanbornite+Antigorite",
+  "mixture|raman|Antigorite|Sanbornite|0.1|Sanbornite+Antigorite",
+  "mixture|raman+libs|Spangolite|Tangeite|0.9|Spangolite+Tangeite",
+  "mixture|raman|Spangolite|Tangeite|0.9|Spangolite+Tangeite",
+  "mixture|raman+libs|Eastonite|Steacyite|0.9|Eastonite+Steacyite",
+  "mixture|raman|Eastonite|Steacyite|0.9|Eastonite+Steacyite",
+  "mixture|raman+libs|Berthierite|Vuoriyarvite-K|0.25|Vuoriyarvite-K+Berthierite",
+  "mixture|raman|Berthierite|Vuoriyarvite-K|0.25|Vuoriyarvite-K+Berthierite",
+  "mixture|raman+libs|Hematite|Quartz|0.75|Hematite+Quartz",
+  "mixture|raman|Hematite|Quartz|0.75|Hematite+Quartz",
+  "mixture|raman+libs|Parsonsite|Tephroite|0.75|Parsonsite+Tephroite",
+  "mixture|raman|Parsonsite|Tephroite|0.75|Parsonsite+Tephroite",
+  "mixture|raman+libs|Aurostibite|Aragonite|0.25|Aragonite+Aurostibite",
+  "mixture|raman|Aurostibite|Aragonite|0.25|Aragonite+Aurostibite",
+  "mixture|raman+libs|Goldichite|Brizziite|0.5|Goldichite+Brizziite",
+  "mixture|raman|Goldichite|Brizziite|0.5|Goldichite+Brizziite",
+  "mixture|raman+libs|Miersite|Babingtonite|0.5|Babingtonite+Miersite",
+  "mixture|raman|Miersite|Babingtonite|0.5|Babingtonite+Miersite",
+  "mixture|raman+libs|Childrenite|Zincocopiapite|0.5|Zincocopiapite+Childrenite",
+  "mixture|raman|Childrenite|Zincocopiapite|0.5|Zincocopiapite+Childrenite",
+  "mixture|raman+libs|Simonellite|Rhodizite|0.5|Simonellite+Rhodizite",
+  "mixture|raman|Simonellite|Rhodizite|0.5|Simonellite+Rhodizite",
+  "sortmix|one impurity|Gudmundite|Hiortdahlite|0.75|Gudmundite+Hiortdahlite",
+  "sortmix|one impurity|Tetrawickmanite|Niksergievite|0.75|Niksergievite+Tetrawickmanite",
+  "sortmix|one impurity|Santaclaraite|Penkvilksite|0.5|Penkvilksite+Santaclaraite",
+  "sortmix|one impurity|Chervetite|Molybdenite|0.5|Molybdenite+Chervetite",
+  "impsingle|varied, impurities||||Calaverite#2",
+  "impsingle|varied, impurities||||Tarbuttite",
+  "impsingle|varied, impurities||||Ajoite",
+  "impsingle|varied, impurities||||Arthurite#1",
+  "single|exact·k6·rel||||Adamite",
+  "single|exact·k6·rel||||Aluminite",
+  "single|varied·rel||||Crocoite",
+  "single|varied·rel||||Namibite#3",
+  "single|varied·rel||||Kurnakovite#1",
+  "mixture|raman|Germanite|Scheelite|1.0|Germanite",
+  "mixture|raman|Georgechaoite|Antlerite|1.0|Georgechaoite",
+  "real|k8·rel||||Pertlikite",
+  "real|k8·rel||||Nifontovite",
+  "real|k8·rel||||Tapiolite-(Fe)",
+  "real|k4·rel||||Dugganite",
+  "modality|both||||Barytocalcite",
+  "modality|both||||Chalcosiderite",
+  "modality|both||||Gratonite",
+  "modality|libs||||Farringtonite",
+  "modality|libs||||Olshanskyite",
+  "realmix|pack||||Pararealgar+Realgar",
+  "realmix|pack||||Hematite#12",
+  "realmix|pack||||Phoenicochroite#1"
+ ],
+ "cards": [
+  {
+   "key": "mixture|raman+libs|Lourenswalsite|Whiteite-(CaMnMg)|0.9|Lourenswalsite+Whiteite-(CaMnMg)",
+   "cond": "mixture",
+   "sub": "raman+libs",
+   "share": 0.9,
+   "gold": [
+    "Lourenswalsite",
+    "Whiteite-(CaMnMg)"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Lourenswalsite",
+     "elements": "Al Ba H K O Si Ti"
+    },
+    {
+     "name": "Whiteite-(CaMnMg)",
+     "elements": "Al Ca H Mg Mn O P"
+    }
+   ],
+   "bands": [
+    [
+     186,
+     0.202,
+     [
+      0
+     ]
+    ],
+    [
+     202,
+     0.104,
+     [
+      0
+     ]
+    ],
+    [
+     216,
+     0.196,
+     [
+      0
+     ]
+    ],
+    [
+     232,
+     0.203,
+     [
+      0
+     ]
+    ],
+    [
+     239,
+     0.092,
+     [
+      1
+     ]
+    ],
+    [
+     259,
+     0.099,
+     [
+      0
+     ]
+    ],
+    [
+     340,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     365,
+     0.399,
+     [
+      0
+     ]
+    ],
+    [
+     432,
+     0.111,
+     [
+      1
+     ]
+    ],
+    [
+     440,
+     0.096,
+     [
+      1
+     ]
+    ],
+    [
+     465,
+     0.517,
+     [
+      0
+     ]
+    ],
+    [
+     480,
+     0.091,
+     [
+      1
+     ]
+    ],
+    [
+     576,
+     0.141,
+     [
+      0
+     ]
+    ],
+    [
+     601,
+     0.225,
+     [
+      0
+     ]
+    ],
+    [
+     727,
+     0.823,
+     [
+      0
+     ]
+    ],
+    [
+     757,
+     0.361,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": "Al Ba Ca H K Mg Mn O P Si Ti",
+   "libs": {
+    "n": 44,
+    "t": 10000,
+    "bare": false
+   },
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     239,
+     432,
+     440,
+     480
+    ],
+    "elements_left": "Ca Mg Mn P"
+   },
+   "group": "mixlibs",
+   "twin": "mixture|raman|Lourenswalsite|Whiteite-(CaMnMg)|0.9|Lourenswalsite+Whiteite-(CaMnMg)"
+  },
+  {
+   "key": "mixture|raman|Lourenswalsite|Whiteite-(CaMnMg)|0.9|Lourenswalsite+Whiteite-(CaMnMg)",
+   "cond": "mixture",
+   "sub": "raman",
+   "share": 0.9,
+   "gold": [
+    "Lourenswalsite",
+    "Whiteite-(CaMnMg)"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Lourenswalsite",
+     "elements": "Al Ba H K O Si Ti"
+    },
+    {
+     "name": "Whiteite-(CaMnMg)",
+     "elements": "Al Ca H Mg Mn O P"
+    }
+   ],
+   "bands": [
+    [
+     186,
+     0.202,
+     [
+      0
+     ]
+    ],
+    [
+     202,
+     0.104,
+     [
+      0
+     ]
+    ],
+    [
+     216,
+     0.196,
+     [
+      0
+     ]
+    ],
+    [
+     232,
+     0.203,
+     [
+      0
+     ]
+    ],
+    [
+     239,
+     0.092,
+     [
+      1
+     ]
+    ],
+    [
+     259,
+     0.099,
+     [
+      0
+     ]
+    ],
+    [
+     340,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     365,
+     0.399,
+     [
+      0
+     ]
+    ],
+    [
+     432,
+     0.111,
+     [
+      1
+     ]
+    ],
+    [
+     440,
+     0.096,
+     [
+      1
+     ]
+    ],
+    [
+     465,
+     0.517,
+     [
+      0
+     ]
+    ],
+    [
+     480,
+     0.091,
+     [
+      1
+     ]
+    ],
+    [
+     576,
+     0.141,
+     [
+      0
+     ]
+    ],
+    [
+     601,
+     0.225,
+     [
+      0
+     ]
+    ],
+    [
+     727,
+     0.823,
+     [
+      0
+     ]
+    ],
+    [
+     757,
+     0.361,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     239,
+     432,
+     440,
+     480
+    ],
+    "elements_left": "Ca Mg Mn P"
+   },
+   "group": "mixture",
+   "twin": "mixture|raman+libs|Lourenswalsite|Whiteite-(CaMnMg)|0.9|Lourenswalsite+Whiteite-(CaMnMg)"
+  },
+  {
+   "key": "mixture|raman+libs|Antigorite|Sanbornite|0.1|Sanbornite+Antigorite",
+   "cond": "mixture",
+   "sub": "raman+libs",
+   "share": 0.1,
+   "gold": [
+    "Sanbornite",
+    "Antigorite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Sanbornite",
+     "elements": "Ba O Si"
+    },
+    {
+     "name": "Antigorite",
+     "elements": "H Mg O Si"
+    }
+   ],
+   "bands": [
+    [
+     117,
+     0.861,
+     [
+      0
+     ]
+    ],
+    [
+     135,
+     0.126,
+     [
+      0
+     ]
+    ],
+    [
+     143,
+     0.276,
+     [
+      0
+     ]
+    ],
+    [
+     194,
+     0.178,
+     [
+      0
+     ]
+    ],
+    [
+     226,
+     0.18,
+     [
+      0
+     ]
+    ],
+    [
+     231,
+     0.084,
+     [
+      1
+     ]
+    ],
+    [
+     293,
+     0.201,
+     [
+      0
+     ]
+    ],
+    [
+     334,
+     0.221,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     374,
+     0.111,
+     [
+      1
+     ]
+    ],
+    [
+     475,
+     0.13,
+     [
+      0
+     ]
+    ],
+    [
+     536,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     547,
+     0.185,
+     [
+      0
+     ]
+    ],
+    [
+     681,
+     0.089,
+     [
+      1
+     ]
+    ],
+    [
+     1000,
+     0.126,
+     [
+      0
+     ]
+    ],
+    [
+     1047,
+     0.215,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": "Ba H Mg O Si",
+   "libs": {
+    "n": 20,
+    "t": 10000,
+    "bare": false
+   },
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     231,
+     374,
+     681
+    ],
+    "elements_left": "H Mg"
+   },
+   "group": "mixlibs",
+   "twin": "mixture|raman|Antigorite|Sanbornite|0.1|Sanbornite+Antigorite"
+  },
+  {
+   "key": "mixture|raman|Antigorite|Sanbornite|0.1|Sanbornite+Antigorite",
+   "cond": "mixture",
+   "sub": "raman",
+   "share": 0.1,
+   "gold": [
+    "Sanbornite",
+    "Antigorite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Sanbornite",
+     "elements": "Ba O Si"
+    },
+    {
+     "name": "Antigorite",
+     "elements": "H Mg O Si"
+    }
+   ],
+   "bands": [
+    [
+     117,
+     0.861,
+     [
+      0
+     ]
+    ],
+    [
+     135,
+     0.126,
+     [
+      0
+     ]
+    ],
+    [
+     143,
+     0.276,
+     [
+      0
+     ]
+    ],
+    [
+     194,
+     0.178,
+     [
+      0
+     ]
+    ],
+    [
+     226,
+     0.18,
+     [
+      0
+     ]
+    ],
+    [
+     231,
+     0.084,
+     [
+      1
+     ]
+    ],
+    [
+     293,
+     0.201,
+     [
+      0
+     ]
+    ],
+    [
+     334,
+     0.221,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     374,
+     0.111,
+     [
+      1
+     ]
+    ],
+    [
+     475,
+     0.13,
+     [
+      0
+     ]
+    ],
+    [
+     536,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     547,
+     0.185,
+     [
+      0
+     ]
+    ],
+    [
+     681,
+     0.089,
+     [
+      1
+     ]
+    ],
+    [
+     1000,
+     0.126,
+     [
+      0
+     ]
+    ],
+    [
+     1047,
+     0.215,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     231,
+     374,
+     681
+    ],
+    "elements_left": "H Mg"
+   },
+   "group": "mixture",
+   "twin": "mixture|raman+libs|Antigorite|Sanbornite|0.1|Sanbornite+Antigorite"
+  },
+  {
+   "key": "mixture|raman+libs|Spangolite|Tangeite|0.9|Spangolite+Tangeite",
+   "cond": "mixture",
+   "sub": "raman+libs",
+   "share": 0.9,
+   "gold": [
+    "Spangolite",
+    "Tangeite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Spangolite",
+     "elements": "Al Cl Cu H O S"
+    },
+    {
+     "name": "Tangeite",
+     "elements": "Ca Cu H O V"
+    }
+   ],
+   "bands": [
+    [
+     170,
+     0.41,
+     [
+      0
+     ]
+    ],
+    [
+     224,
+     0.08,
+     [
+      0
+     ]
+    ],
+    [
+     234,
+     0.151,
+     [
+      0
+     ]
+    ],
+    [
+     272,
+     0.242,
+     [
+      0
+     ]
+    ],
+    [
+     322,
+     0.038,
+     [
+      1
+     ]
+    ],
+    [
+     410,
+     0.466,
+     [
+      0
+     ]
+    ],
+    [
+     458,
+     0.089,
+     [
+      0
+     ]
+    ],
+    [
+     485,
+     0.08,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     520,
+     0.619,
+     [
+      0
+     ]
+    ],
+    [
+     608,
+     0.119,
+     [
+      0
+     ]
+    ],
+    [
+     807,
+     0.052,
+     [
+      0
+     ]
+    ],
+    [
+     843,
+     0.111,
+     [
+      1
+     ]
+    ],
+    [
+     914,
+     0.056,
+     [
+      0
+     ]
+    ],
+    [
+     967,
+     1.0,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": "Al Ca Cl Cu H O S V",
+   "libs": {
+    "n": 32,
+    "t": 10000,
+    "bare": false
+   },
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     322,
+     843
+    ],
+    "elements_left": "Ca V"
+   },
+   "group": "mixlibs",
+   "twin": "mixture|raman|Spangolite|Tangeite|0.9|Spangolite+Tangeite"
+  },
+  {
+   "key": "mixture|raman|Spangolite|Tangeite|0.9|Spangolite+Tangeite",
+   "cond": "mixture",
+   "sub": "raman",
+   "share": 0.9,
+   "gold": [
+    "Spangolite",
+    "Tangeite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Spangolite",
+     "elements": "Al Cl Cu H O S"
+    },
+    {
+     "name": "Tangeite",
+     "elements": "Ca Cu H O V"
+    }
+   ],
+   "bands": [
+    [
+     170,
+     0.41,
+     [
+      0
+     ]
+    ],
+    [
+     224,
+     0.08,
+     [
+      0
+     ]
+    ],
+    [
+     234,
+     0.151,
+     [
+      0
+     ]
+    ],
+    [
+     272,
+     0.242,
+     [
+      0
+     ]
+    ],
+    [
+     322,
+     0.038,
+     [
+      1
+     ]
+    ],
+    [
+     410,
+     0.466,
+     [
+      0
+     ]
+    ],
+    [
+     458,
+     0.089,
+     [
+      0
+     ]
+    ],
+    [
+     485,
+     0.08,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     520,
+     0.619,
+     [
+      0
+     ]
+    ],
+    [
+     608,
+     0.119,
+     [
+      0
+     ]
+    ],
+    [
+     807,
+     0.052,
+     [
+      0
+     ]
+    ],
+    [
+     843,
+     0.111,
+     [
+      1
+     ]
+    ],
+    [
+     914,
+     0.056,
+     [
+      0
+     ]
+    ],
+    [
+     967,
+     1.0,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     322,
+     843
+    ],
+    "elements_left": "Ca V"
+   },
+   "group": "mixture",
+   "twin": "mixture|raman+libs|Spangolite|Tangeite|0.9|Spangolite+Tangeite"
+  },
+  {
+   "key": "mixture|raman+libs|Eastonite|Steacyite|0.9|Eastonite+Steacyite",
+   "cond": "mixture",
+   "sub": "raman+libs",
+   "share": 0.9,
+   "gold": [
+    "Eastonite",
+    "Steacyite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Eastonite",
+     "elements": "Al H K Mg O Si"
+    },
+    {
+     "name": "Steacyite",
+     "elements": "Ca K Na O Si Th"
+    }
+   ],
+   "bands": [
+    [
+     131,
+     0.191,
+     [
+      0
+     ]
+    ],
+    [
+     178,
+     0.138,
+     [
+      0
+     ]
+    ],
+    [
+     194,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     207,
+     0.146,
+     [
+      0
+     ]
+    ],
+    [
+     237,
+     0.165,
+     [
+      0
+     ]
+    ],
+    [
+     280,
+     0.139,
+     [
+      0
+     ]
+    ],
+    [
+     329,
+     0.144,
+     [
+      0
+     ]
+    ],
+    [
+     352,
+     0.407,
+     [
+      0
+     ]
+    ],
+    [
+     362,
+     0.269,
+     [
+      0
+     ]
+    ],
+    [
+     374,
+     0.187,
+     [
+      0
+     ]
+    ],
+    [
+     394,
+     0.98,
+     [
+      0
+     ]
+    ],
+    [
+     397,
+     0.111,
+     [
+      1
+     ]
+    ],
+    [
+     406,
+     0.097,
+     [
+      1
+     ]
+    ],
+    [
+     420,
+     0.044,
+     [
+      1
+     ]
+    ],
+    [
+     658,
+     0.208,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": "Al Ca H K Mg Na O Si Th",
+   "libs": {
+    "n": 36,
+    "t": 10000,
+    "bare": false
+   },
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     397,
+     406,
+     420
+    ],
+    "elements_left": "Ca Na Th"
+   },
+   "group": "mixlibs",
+   "twin": "mixture|raman|Eastonite|Steacyite|0.9|Eastonite+Steacyite"
+  },
+  {
+   "key": "mixture|raman|Eastonite|Steacyite|0.9|Eastonite+Steacyite",
+   "cond": "mixture",
+   "sub": "raman",
+   "share": 0.9,
+   "gold": [
+    "Eastonite",
+    "Steacyite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Eastonite",
+     "elements": "Al H K Mg O Si"
+    },
+    {
+     "name": "Steacyite",
+     "elements": "Ca K Na O Si Th"
+    }
+   ],
+   "bands": [
+    [
+     131,
+     0.191,
+     [
+      0
+     ]
+    ],
+    [
+     178,
+     0.138,
+     [
+      0
+     ]
+    ],
+    [
+     194,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     207,
+     0.146,
+     [
+      0
+     ]
+    ],
+    [
+     237,
+     0.165,
+     [
+      0
+     ]
+    ],
+    [
+     280,
+     0.139,
+     [
+      0
+     ]
+    ],
+    [
+     329,
+     0.144,
+     [
+      0
+     ]
+    ],
+    [
+     352,
+     0.407,
+     [
+      0
+     ]
+    ],
+    [
+     362,
+     0.269,
+     [
+      0
+     ]
+    ],
+    [
+     374,
+     0.187,
+     [
+      0
+     ]
+    ],
+    [
+     394,
+     0.98,
+     [
+      0
+     ]
+    ],
+    [
+     397,
+     0.111,
+     [
+      1
+     ]
+    ],
+    [
+     406,
+     0.097,
+     [
+      1
+     ]
+    ],
+    [
+     420,
+     0.044,
+     [
+      1
+     ]
+    ],
+    [
+     658,
+     0.208,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     397,
+     406,
+     420
+    ],
+    "elements_left": "Ca Na Th"
+   },
+   "group": "mixture",
+   "twin": "mixture|raman+libs|Eastonite|Steacyite|0.9|Eastonite+Steacyite"
+  },
+  {
+   "key": "mixture|raman+libs|Berthierite|Vuoriyarvite-K|0.25|Vuoriyarvite-K+Berthierite",
+   "cond": "mixture",
+   "sub": "raman+libs",
+   "share": 0.25,
+   "gold": [
+    "Vuoriyarvite-K",
+    "Berthierite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Vuoriyarvite-K",
+     "elements": "H K Na Nb O Si"
+    },
+    {
+     "name": "Berthierite",
+     "elements": "Fe S Sb"
+    }
+   ],
+   "bands": [
+    [
+     223,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     229,
+     0.137,
+     [
+      1
+     ]
+    ],
+    [
+     250,
+     0.514,
+     [
+      0
+     ]
+    ],
+    [
+     252,
+     0.204,
+     [
+      1
+     ]
+    ],
+    [
+     262,
+     0.333,
+     [
+      1
+     ]
+    ],
+    [
+     267,
+     0.273,
+     [
+      0
+     ]
+    ],
+    [
+     271,
+     0.187,
+     [
+      1
+     ]
+    ],
+    [
+     299,
+     0.479,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     478,
+     0.493,
+     [
+      0
+     ]
+    ],
+    [
+     522,
+     0.423,
+     [
+      0
+     ]
+    ],
+    [
+     668,
+     0.74,
+     [
+      0
+     ]
+    ],
+    [
+     676,
+     0.664,
+     [
+      0
+     ]
+    ],
+    [
+     690,
+     0.484,
+     [
+      0
+     ]
+    ],
+    [
+     701,
+     0.459,
+     [
+      0
+     ]
+    ],
+    [
+     713,
+     0.405,
+     [
+      0
+     ]
+    ],
+    [
+     726,
+     0.331,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": "Fe H K Na Nb O S Sb Si",
+   "libs": {
+    "n": 36,
+    "t": 10000,
+    "bare": false
+   },
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     229,
+     252,
+     262,
+     271
+    ],
+    "elements_left": "Fe S Sb"
+   },
+   "group": "mixlibs",
+   "twin": "mixture|raman|Berthierite|Vuoriyarvite-K|0.25|Vuoriyarvite-K+Berthierite"
+  },
+  {
+   "key": "mixture|raman|Berthierite|Vuoriyarvite-K|0.25|Vuoriyarvite-K+Berthierite",
+   "cond": "mixture",
+   "sub": "raman",
+   "share": 0.25,
+   "gold": [
+    "Vuoriyarvite-K",
+    "Berthierite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Vuoriyarvite-K",
+     "elements": "H K Na Nb O Si"
+    },
+    {
+     "name": "Berthierite",
+     "elements": "Fe S Sb"
+    }
+   ],
+   "bands": [
+    [
+     223,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     229,
+     0.137,
+     [
+      1
+     ]
+    ],
+    [
+     250,
+     0.514,
+     [
+      0
+     ]
+    ],
+    [
+     252,
+     0.204,
+     [
+      1
+     ]
+    ],
+    [
+     262,
+     0.333,
+     [
+      1
+     ]
+    ],
+    [
+     267,
+     0.273,
+     [
+      0
+     ]
+    ],
+    [
+     271,
+     0.187,
+     [
+      1
+     ]
+    ],
+    [
+     299,
+     0.479,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     478,
+     0.493,
+     [
+      0
+     ]
+    ],
+    [
+     522,
+     0.423,
+     [
+      0
+     ]
+    ],
+    [
+     668,
+     0.74,
+     [
+      0
+     ]
+    ],
+    [
+     676,
+     0.664,
+     [
+      0
+     ]
+    ],
+    [
+     690,
+     0.484,
+     [
+      0
+     ]
+    ],
+    [
+     701,
+     0.459,
+     [
+      0
+     ]
+    ],
+    [
+     713,
+     0.405,
+     [
+      0
+     ]
+    ],
+    [
+     726,
+     0.331,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     229,
+     252,
+     262,
+     271
+    ],
+    "elements_left": "Fe S Sb"
+   },
+   "group": "mixture",
+   "twin": "mixture|raman+libs|Berthierite|Vuoriyarvite-K|0.25|Vuoriyarvite-K+Berthierite"
+  },
+  {
+   "key": "mixture|raman+libs|Hematite|Quartz|0.75|Hematite+Quartz",
+   "cond": "mixture",
+   "sub": "raman+libs",
+   "share": 0.75,
+   "gold": [
+    "Hematite",
+    "Quartz"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Hematite",
+     "elements": "Fe O"
+    },
+    {
+     "name": "Quartz",
+     "elements": "O Si"
+    }
+   ],
+   "bands": [
+    [
+     205,
+     0.111,
+     [
+      1
+     ]
+    ],
+    [
+     226,
+     0.611,
+     [
+      0
+     ]
+    ],
+    [
+     245,
+     0.531,
+     [
+      0
+     ]
+    ],
+    [
+     266,
+     0.036,
+     [
+      1
+     ]
+    ],
+    [
+     294,
+     0.251,
+     [
+      0
+     ]
+    ],
+    [
+     410,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     465,
+     0.333,
+     [
+      1
+     ]
+    ],
+    [
+     500,
+     0.141,
+     [
+      0
+     ]
+    ],
+    [
+     611,
+     0.351,
+     [
+      0
+     ]
+    ],
+    [
+     624,
+     0.113,
+     [
+      0
+     ]
+    ],
+    [
+     659,
+     0.112,
+     [
+      0
+     ]
+    ],
+    [
+     667,
+     0.087,
+     [
+      0
+     ]
+    ],
+    [
+     817,
+     0.084,
+     [
+      0
+     ]
+    ],
+    [
+     1045,
+     0.101,
+     [
+      0
+     ]
+    ],
+    [
+     1055,
+     0.094,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": "Fe O Si",
+   "libs": {
+    "n": 12,
+    "t": 10000,
+    "bare": false
+   },
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     205,
+     266,
+     465
+    ],
+    "elements_left": "Si"
+   },
+   "group": "mixlibs",
+   "twin": "mixture|raman|Hematite|Quartz|0.75|Hematite+Quartz"
+  },
+  {
+   "key": "mixture|raman|Hematite|Quartz|0.75|Hematite+Quartz",
+   "cond": "mixture",
+   "sub": "raman",
+   "share": 0.75,
+   "gold": [
+    "Hematite",
+    "Quartz"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Hematite",
+     "elements": "Fe O"
+    },
+    {
+     "name": "Quartz",
+     "elements": "O Si"
+    }
+   ],
+   "bands": [
+    [
+     205,
+     0.111,
+     [
+      1
+     ]
+    ],
+    [
+     226,
+     0.611,
+     [
+      0
+     ]
+    ],
+    [
+     245,
+     0.531,
+     [
+      0
+     ]
+    ],
+    [
+     266,
+     0.036,
+     [
+      1
+     ]
+    ],
+    [
+     294,
+     0.251,
+     [
+      0
+     ]
+    ],
+    [
+     410,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     465,
+     0.333,
+     [
+      1
+     ]
+    ],
+    [
+     500,
+     0.141,
+     [
+      0
+     ]
+    ],
+    [
+     611,
+     0.351,
+     [
+      0
+     ]
+    ],
+    [
+     624,
+     0.113,
+     [
+      0
+     ]
+    ],
+    [
+     659,
+     0.112,
+     [
+      0
+     ]
+    ],
+    [
+     667,
+     0.087,
+     [
+      0
+     ]
+    ],
+    [
+     817,
+     0.084,
+     [
+      0
+     ]
+    ],
+    [
+     1045,
+     0.101,
+     [
+      0
+     ]
+    ],
+    [
+     1055,
+     0.094,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     205,
+     266,
+     465
+    ],
+    "elements_left": "Si"
+   },
+   "group": "mixture",
+   "twin": "mixture|raman+libs|Hematite|Quartz|0.75|Hematite+Quartz"
+  },
+  {
+   "key": "mixture|raman+libs|Parsonsite|Tephroite|0.75|Parsonsite+Tephroite",
+   "cond": "mixture",
+   "sub": "raman+libs",
+   "share": 0.75,
+   "gold": [
+    "Parsonsite",
+    "Tephroite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Parsonsite",
+     "elements": "O P Pb U"
+    },
+    {
+     "name": "Tephroite",
+     "elements": "Mn O Si"
+    }
+   ],
+   "bands": [
+    [
+     153,
+     0.068,
+     [
+      1
+     ]
+    ],
+    [
+     166,
+     0.083,
+     [
+      1
+     ]
+    ],
+    [
+     168,
+     0.074,
+     [
+      0
+     ]
+    ],
+    [
+     180,
+     0.149,
+     [
+      0
+     ]
+    ],
+    [
+     202,
+     0.26,
+     [
+      0
+     ]
+    ],
+    [
+     213,
+     0.183,
+     [
+      0
+     ]
+    ],
+    [
+     234,
+     0.063,
+     [
+      0
+     ]
+    ],
+    [
+     254,
+     0.07,
+     [
+      0
+     ]
+    ],
+    [
+     391,
+     0.071,
+     [
+      1
+     ]
+    ],
+    [
+     401,
+     0.074,
+     [
+      0
+     ]
+    ],
+    [
+     594,
+     0.058,
+     [
+      0
+     ]
+    ],
+    [
+     765,
+     0.17,
+     [
+      0
+     ]
+    ],
+    [
+     803,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     806,
+     0.333,
+     [
+      1
+     ]
+    ],
+    [
+     835,
+     0.066,
+     [
+      0
+     ]
+    ],
+    [
+     940,
+     0.094,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": "Mn O P Pb Si U",
+   "libs": {
+    "n": 24,
+    "t": 10000,
+    "bare": false
+   },
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     153,
+     166,
+     391,
+     806
+    ],
+    "elements_left": "Mn Si"
+   },
+   "group": "mixlibs",
+   "twin": "mixture|raman|Parsonsite|Tephroite|0.75|Parsonsite+Tephroite"
+  },
+  {
+   "key": "mixture|raman|Parsonsite|Tephroite|0.75|Parsonsite+Tephroite",
+   "cond": "mixture",
+   "sub": "raman",
+   "share": 0.75,
+   "gold": [
+    "Parsonsite",
+    "Tephroite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Parsonsite",
+     "elements": "O P Pb U"
+    },
+    {
+     "name": "Tephroite",
+     "elements": "Mn O Si"
+    }
+   ],
+   "bands": [
+    [
+     153,
+     0.068,
+     [
+      1
+     ]
+    ],
+    [
+     166,
+     0.083,
+     [
+      1
+     ]
+    ],
+    [
+     168,
+     0.074,
+     [
+      0
+     ]
+    ],
+    [
+     180,
+     0.149,
+     [
+      0
+     ]
+    ],
+    [
+     202,
+     0.26,
+     [
+      0
+     ]
+    ],
+    [
+     213,
+     0.183,
+     [
+      0
+     ]
+    ],
+    [
+     234,
+     0.063,
+     [
+      0
+     ]
+    ],
+    [
+     254,
+     0.07,
+     [
+      0
+     ]
+    ],
+    [
+     391,
+     0.071,
+     [
+      1
+     ]
+    ],
+    [
+     401,
+     0.074,
+     [
+      0
+     ]
+    ],
+    [
+     594,
+     0.058,
+     [
+      0
+     ]
+    ],
+    [
+     765,
+     0.17,
+     [
+      0
+     ]
+    ],
+    [
+     803,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     806,
+     0.333,
+     [
+      1
+     ]
+    ],
+    [
+     835,
+     0.066,
+     [
+      0
+     ]
+    ],
+    [
+     940,
+     0.094,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     153,
+     166,
+     391,
+     806
+    ],
+    "elements_left": "Mn Si"
+   },
+   "group": "mixture",
+   "twin": "mixture|raman+libs|Parsonsite|Tephroite|0.75|Parsonsite+Tephroite"
+  },
+  {
+   "key": "mixture|raman+libs|Aurostibite|Aragonite|0.25|Aragonite+Aurostibite",
+   "cond": "mixture",
+   "sub": "raman+libs",
+   "share": 0.25,
+   "gold": [
+    "Aragonite",
+    "Aurostibite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Aragonite",
+     "elements": "C Ca O"
+    },
+    {
+     "name": "Aurostibite",
+     "elements": "Au Sb"
+    }
+   ],
+   "bands": [
+    [
+     133,
+     0.078,
+     [
+      1
+     ]
+    ],
+    [
+     152,
+     0.752,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     173,
+     0.128,
+     [
+      1
+     ]
+    ],
+    [
+     179,
+     0.071,
+     [
+      0
+     ]
+    ],
+    [
+     186,
+     0.116,
+     [
+      1
+     ]
+    ],
+    [
+     192,
+     0.077,
+     [
+      0
+     ]
+    ],
+    [
+     205,
+     0.242,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     215,
+     0.059,
+     [
+      1
+     ]
+    ],
+    [
+     224,
+     0.055,
+     [
+      1
+     ]
+    ],
+    [
+     255,
+     0.058,
+     [
+      1
+     ]
+    ],
+    [
+     270,
+     0.062,
+     [
+      1
+     ]
+    ],
+    [
+     279,
+     0.061,
+     [
+      1
+     ]
+    ],
+    [
+     291,
+     0.055,
+     [
+      1
+     ]
+    ],
+    [
+     304,
+     0.054,
+     [
+      1
+     ]
+    ],
+    [
+     702,
+     0.095,
+     [
+      0
+     ]
+    ],
+    [
+     1085,
+     1.0,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": "Au C Ca O Sb",
+   "libs": {
+    "n": 20,
+    "t": 10000,
+    "bare": false
+   },
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     133,
+     173,
+     186,
+     215,
+     224,
+     255,
+     270,
+     279,
+     291,
+     304
+    ],
+    "elements_left": "Au Sb"
+   },
+   "group": "mixlibs",
+   "twin": "mixture|raman|Aurostibite|Aragonite|0.25|Aragonite+Aurostibite"
+  },
+  {
+   "key": "mixture|raman|Aurostibite|Aragonite|0.25|Aragonite+Aurostibite",
+   "cond": "mixture",
+   "sub": "raman",
+   "share": 0.25,
+   "gold": [
+    "Aragonite",
+    "Aurostibite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Aragonite",
+     "elements": "C Ca O"
+    },
+    {
+     "name": "Aurostibite",
+     "elements": "Au Sb"
+    }
+   ],
+   "bands": [
+    [
+     133,
+     0.078,
+     [
+      1
+     ]
+    ],
+    [
+     152,
+     0.752,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     173,
+     0.128,
+     [
+      1
+     ]
+    ],
+    [
+     179,
+     0.071,
+     [
+      0
+     ]
+    ],
+    [
+     186,
+     0.116,
+     [
+      1
+     ]
+    ],
+    [
+     192,
+     0.077,
+     [
+      0
+     ]
+    ],
+    [
+     205,
+     0.242,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     215,
+     0.059,
+     [
+      1
+     ]
+    ],
+    [
+     224,
+     0.055,
+     [
+      1
+     ]
+    ],
+    [
+     255,
+     0.058,
+     [
+      1
+     ]
+    ],
+    [
+     270,
+     0.062,
+     [
+      1
+     ]
+    ],
+    [
+     279,
+     0.061,
+     [
+      1
+     ]
+    ],
+    [
+     291,
+     0.055,
+     [
+      1
+     ]
+    ],
+    [
+     304,
+     0.054,
+     [
+      1
+     ]
+    ],
+    [
+     702,
+     0.095,
+     [
+      0
+     ]
+    ],
+    [
+     1085,
+     1.0,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     133,
+     173,
+     186,
+     215,
+     224,
+     255,
+     270,
+     279,
+     291,
+     304
+    ],
+    "elements_left": "Au Sb"
+   },
+   "group": "mixture",
+   "twin": "mixture|raman+libs|Aurostibite|Aragonite|0.25|Aragonite+Aurostibite"
+  },
+  {
+   "key": "mixture|raman+libs|Goldichite|Brizziite|0.5|Goldichite+Brizziite",
+   "cond": "mixture",
+   "sub": "raman+libs",
+   "share": 0.5,
+   "gold": [
+    "Goldichite",
+    "Brizziite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Goldichite",
+     "elements": "Fe H K O S"
+    },
+    {
+     "name": "Brizziite",
+     "elements": "Na O Sb"
+    }
+   ],
+   "bands": [
+    [
+     116,
+     0.187,
+     [
+      1
+     ]
+    ],
+    [
+     153,
+     0.217,
+     [
+      0
+     ]
+    ],
+    [
+     196,
+     0.352,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     293,
+     0.501,
+     [
+      0
+     ]
+    ],
+    [
+     316,
+     0.589,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     473,
+     0.575,
+     [
+      0
+     ]
+    ],
+    [
+     482,
+     0.828,
+     [
+      1
+     ]
+    ],
+    [
+     508,
+     1.0,
+     [
+      1
+     ]
+    ],
+    [
+     634,
+     0.755,
+     [
+      1
+     ]
+    ],
+    [
+     638,
+     0.198,
+     [
+      0
+     ]
+    ],
+    [
+     661,
+     0.303,
+     [
+      1
+     ]
+    ],
+    [
+     672,
+     0.188,
+     [
+      1
+     ]
+    ],
+    [
+     680,
+     0.179,
+     [
+      1
+     ]
+    ],
+    [
+     956,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     1018,
+     0.54,
+     [
+      0
+     ]
+    ],
+    [
+     1026,
+     0.59,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": "Fe H K Na O S Sb",
+   "libs": {
+    "n": 28,
+    "t": 10000,
+    "bare": false
+   },
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     116,
+     482,
+     508,
+     634,
+     661,
+     672,
+     680
+    ],
+    "elements_left": "Na Sb"
+   },
+   "group": "mixlibs",
+   "twin": "mixture|raman|Goldichite|Brizziite|0.5|Goldichite+Brizziite"
+  },
+  {
+   "key": "mixture|raman|Goldichite|Brizziite|0.5|Goldichite+Brizziite",
+   "cond": "mixture",
+   "sub": "raman",
+   "share": 0.5,
+   "gold": [
+    "Goldichite",
+    "Brizziite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Goldichite",
+     "elements": "Fe H K O S"
+    },
+    {
+     "name": "Brizziite",
+     "elements": "Na O Sb"
+    }
+   ],
+   "bands": [
+    [
+     116,
+     0.187,
+     [
+      1
+     ]
+    ],
+    [
+     153,
+     0.217,
+     [
+      0
+     ]
+    ],
+    [
+     196,
+     0.352,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     293,
+     0.501,
+     [
+      0
+     ]
+    ],
+    [
+     316,
+     0.589,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     473,
+     0.575,
+     [
+      0
+     ]
+    ],
+    [
+     482,
+     0.828,
+     [
+      1
+     ]
+    ],
+    [
+     508,
+     1.0,
+     [
+      1
+     ]
+    ],
+    [
+     634,
+     0.755,
+     [
+      1
+     ]
+    ],
+    [
+     638,
+     0.198,
+     [
+      0
+     ]
+    ],
+    [
+     661,
+     0.303,
+     [
+      1
+     ]
+    ],
+    [
+     672,
+     0.188,
+     [
+      1
+     ]
+    ],
+    [
+     680,
+     0.179,
+     [
+      1
+     ]
+    ],
+    [
+     956,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     1018,
+     0.54,
+     [
+      0
+     ]
+    ],
+    [
+     1026,
+     0.59,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     116,
+     482,
+     508,
+     634,
+     661,
+     672,
+     680
+    ],
+    "elements_left": "Na Sb"
+   },
+   "group": "mixture",
+   "twin": "mixture|raman+libs|Goldichite|Brizziite|0.5|Goldichite+Brizziite"
+  },
+  {
+   "key": "mixture|raman+libs|Miersite|Babingtonite|0.5|Babingtonite+Miersite",
+   "cond": "mixture",
+   "sub": "raman+libs",
+   "share": 0.5,
+   "gold": [
+    "Babingtonite",
+    "Miersite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Babingtonite",
+     "elements": "Ca Fe H O Si"
+    },
+    {
+     "name": "Miersite",
+     "elements": "Ag I"
+    }
+   ],
+   "bands": [
+    [
+     103,
+     1.0,
+     [
+      1
+     ]
+    ],
+    [
+     128,
+     0.707,
+     [
+      0
+     ]
+    ],
+    [
+     144,
+     0.581,
+     [
+      0
+     ]
+    ],
+    [
+     198,
+     0.126,
+     [
+      1
+     ]
+    ],
+    [
+     220,
+     0.127,
+     [
+      1
+     ]
+    ],
+    [
+     241,
+     0.129,
+     [
+      1
+     ]
+    ],
+    [
+     269,
+     0.8,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     284,
+     0.612,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     340,
+     0.745,
+     [
+      0
+     ]
+    ],
+    [
+     387,
+     0.662,
+     [
+      0
+     ]
+    ],
+    [
+     479,
+     0.547,
+     [
+      0
+     ]
+    ],
+    [
+     538,
+     0.556,
+     [
+      0
+     ]
+    ],
+    [
+     580,
+     0.546,
+     [
+      0
+     ]
+    ],
+    [
+     666,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     900,
+     0.738,
+     [
+      0
+     ]
+    ],
+    [
+     957,
+     0.741,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": "Ag Ca Fe H I O Si",
+   "libs": {
+    "n": 28,
+    "t": 10000,
+    "bare": false
+   },
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     103,
+     198,
+     220,
+     241
+    ],
+    "elements_left": "Ag I"
+   },
+   "group": "mixlibs",
+   "twin": "mixture|raman|Miersite|Babingtonite|0.5|Babingtonite+Miersite"
+  },
+  {
+   "key": "mixture|raman|Miersite|Babingtonite|0.5|Babingtonite+Miersite",
+   "cond": "mixture",
+   "sub": "raman",
+   "share": 0.5,
+   "gold": [
+    "Babingtonite",
+    "Miersite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Babingtonite",
+     "elements": "Ca Fe H O Si"
+    },
+    {
+     "name": "Miersite",
+     "elements": "Ag I"
+    }
+   ],
+   "bands": [
+    [
+     103,
+     1.0,
+     [
+      1
+     ]
+    ],
+    [
+     128,
+     0.707,
+     [
+      0
+     ]
+    ],
+    [
+     144,
+     0.581,
+     [
+      0
+     ]
+    ],
+    [
+     198,
+     0.126,
+     [
+      1
+     ]
+    ],
+    [
+     220,
+     0.127,
+     [
+      1
+     ]
+    ],
+    [
+     241,
+     0.129,
+     [
+      1
+     ]
+    ],
+    [
+     269,
+     0.8,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     284,
+     0.612,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     340,
+     0.745,
+     [
+      0
+     ]
+    ],
+    [
+     387,
+     0.662,
+     [
+      0
+     ]
+    ],
+    [
+     479,
+     0.547,
+     [
+      0
+     ]
+    ],
+    [
+     538,
+     0.556,
+     [
+      0
+     ]
+    ],
+    [
+     580,
+     0.546,
+     [
+      0
+     ]
+    ],
+    [
+     666,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     900,
+     0.738,
+     [
+      0
+     ]
+    ],
+    [
+     957,
+     0.741,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     103,
+     198,
+     220,
+     241
+    ],
+    "elements_left": "Ag I"
+   },
+   "group": "mixture",
+   "twin": "mixture|raman+libs|Miersite|Babingtonite|0.5|Babingtonite+Miersite"
+  },
+  {
+   "key": "mixture|raman+libs|Childrenite|Zincocopiapite|0.5|Zincocopiapite+Childrenite",
+   "cond": "mixture",
+   "sub": "raman+libs",
+   "share": 0.5,
+   "gold": [
+    "Zincocopiapite",
+    "Childrenite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Zincocopiapite",
+     "elements": "Fe H O S Zn"
+    },
+    {
+     "name": "Childrenite",
+     "elements": "Al Fe H O P"
+    }
+   ],
+   "bands": [
+    [
+     220,
+     0.492,
+     [
+      0
+     ]
+    ],
+    [
+     248,
+     0.585,
+     [
+      0
+     ]
+    ],
+    [
+     250,
+     0.201,
+     [
+      1
+     ]
+    ],
+    [
+     268,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     288,
+     0.248,
+     [
+      0
+     ]
+    ],
+    [
+     301,
+     0.245,
+     [
+      0
+     ]
+    ],
+    [
+     426,
+     0.371,
+     [
+      0
+     ]
+    ],
+    [
+     436,
+     0.334,
+     [
+      0
+     ]
+    ],
+    [
+     450,
+     0.417,
+     [
+      0
+     ]
+    ],
+    [
+     465,
+     0.262,
+     [
+      1
+     ]
+    ],
+    [
+     472,
+     0.392,
+     [
+      0
+     ]
+    ],
+    [
+     594,
+     0.188,
+     [
+      1
+     ]
+    ],
+    [
+     624,
+     0.344,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     967,
+     1.0,
+     [
+      1
+     ]
+    ],
+    [
+     986,
+     0.356,
+     [
+      0
+     ]
+    ],
+    [
+     1006,
+     0.716,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": "Al Fe H O P S Zn",
+   "libs": {
+    "n": 28,
+    "t": 10000,
+    "bare": false
+   },
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     250,
+     465,
+     594,
+     967
+    ],
+    "elements_left": "Al P"
+   },
+   "group": "mixlibs",
+   "twin": "mixture|raman|Childrenite|Zincocopiapite|0.5|Zincocopiapite+Childrenite"
+  },
+  {
+   "key": "mixture|raman|Childrenite|Zincocopiapite|0.5|Zincocopiapite+Childrenite",
+   "cond": "mixture",
+   "sub": "raman",
+   "share": 0.5,
+   "gold": [
+    "Zincocopiapite",
+    "Childrenite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Zincocopiapite",
+     "elements": "Fe H O S Zn"
+    },
+    {
+     "name": "Childrenite",
+     "elements": "Al Fe H O P"
+    }
+   ],
+   "bands": [
+    [
+     220,
+     0.492,
+     [
+      0
+     ]
+    ],
+    [
+     248,
+     0.585,
+     [
+      0
+     ]
+    ],
+    [
+     250,
+     0.201,
+     [
+      1
+     ]
+    ],
+    [
+     268,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     288,
+     0.248,
+     [
+      0
+     ]
+    ],
+    [
+     301,
+     0.245,
+     [
+      0
+     ]
+    ],
+    [
+     426,
+     0.371,
+     [
+      0
+     ]
+    ],
+    [
+     436,
+     0.334,
+     [
+      0
+     ]
+    ],
+    [
+     450,
+     0.417,
+     [
+      0
+     ]
+    ],
+    [
+     465,
+     0.262,
+     [
+      1
+     ]
+    ],
+    [
+     472,
+     0.392,
+     [
+      0
+     ]
+    ],
+    [
+     594,
+     0.188,
+     [
+      1
+     ]
+    ],
+    [
+     624,
+     0.344,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     967,
+     1.0,
+     [
+      1
+     ]
+    ],
+    [
+     986,
+     0.356,
+     [
+      0
+     ]
+    ],
+    [
+     1006,
+     0.716,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     250,
+     465,
+     594,
+     967
+    ],
+    "elements_left": "Al P"
+   },
+   "group": "mixture",
+   "twin": "mixture|raman+libs|Childrenite|Zincocopiapite|0.5|Zincocopiapite+Childrenite"
+  },
+  {
+   "key": "mixture|raman+libs|Simonellite|Rhodizite|0.5|Simonellite+Rhodizite",
+   "cond": "mixture",
+   "sub": "raman+libs",
+   "share": 0.5,
+   "gold": [
+    "Simonellite",
+    "Rhodizite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Simonellite",
+     "elements": "C H"
+    },
+    {
+     "name": "Rhodizite",
+     "elements": "Al B Be K O"
+    }
+   ],
+   "bands": [
+    [
+     297,
+     0.178,
+     [
+      1
+     ]
+    ],
+    [
+     416,
+     0.155,
+     [
+      0
+     ]
+    ],
+    [
+     431,
+     0.71,
+     [
+      1
+     ]
+    ],
+    [
+     444,
+     0.153,
+     [
+      1
+     ]
+    ],
+    [
+     471,
+     1.0,
+     [
+      1
+     ]
+    ],
+    [
+     545,
+     0.515,
+     [
+      0
+     ]
+    ],
+    [
+     605,
+     0.26,
+     [
+      0
+     ]
+    ],
+    [
+     627,
+     0.316,
+     [
+      0
+     ]
+    ],
+    [
+     653,
+     0.195,
+     [
+      1
+     ]
+    ],
+    [
+     712,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     805,
+     0.201,
+     [
+      1
+     ]
+    ],
+    [
+     865,
+     0.179,
+     [
+      1
+     ]
+    ],
+    [
+     889,
+     0.159,
+     [
+      1
+     ]
+    ],
+    [
+     976,
+     0.375,
+     [
+      0
+     ]
+    ],
+    [
+     984,
+     0.203,
+     [
+      1
+     ]
+    ],
+    [
+     1181,
+     0.458,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": "Al B Be C H K O",
+   "libs": {
+    "n": 28,
+    "t": 10000,
+    "bare": false
+   },
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     297,
+     431,
+     444,
+     471,
+     653,
+     805,
+     865,
+     889,
+     984
+    ],
+    "elements_left": "Al B Be K O"
+   },
+   "group": "mixlibs",
+   "twin": "mixture|raman|Simonellite|Rhodizite|0.5|Simonellite+Rhodizite"
+  },
+  {
+   "key": "mixture|raman|Simonellite|Rhodizite|0.5|Simonellite+Rhodizite",
+   "cond": "mixture",
+   "sub": "raman",
+   "share": 0.5,
+   "gold": [
+    "Simonellite",
+    "Rhodizite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Simonellite",
+     "elements": "C H"
+    },
+    {
+     "name": "Rhodizite",
+     "elements": "Al B Be K O"
+    }
+   ],
+   "bands": [
+    [
+     297,
+     0.178,
+     [
+      1
+     ]
+    ],
+    [
+     416,
+     0.155,
+     [
+      0
+     ]
+    ],
+    [
+     431,
+     0.71,
+     [
+      1
+     ]
+    ],
+    [
+     444,
+     0.153,
+     [
+      1
+     ]
+    ],
+    [
+     471,
+     1.0,
+     [
+      1
+     ]
+    ],
+    [
+     545,
+     0.515,
+     [
+      0
+     ]
+    ],
+    [
+     605,
+     0.26,
+     [
+      0
+     ]
+    ],
+    [
+     627,
+     0.316,
+     [
+      0
+     ]
+    ],
+    [
+     653,
+     0.195,
+     [
+      1
+     ]
+    ],
+    [
+     712,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     805,
+     0.201,
+     [
+      1
+     ]
+    ],
+    [
+     865,
+     0.179,
+     [
+      1
+     ]
+    ],
+    [
+     889,
+     0.159,
+     [
+      1
+     ]
+    ],
+    [
+     976,
+     0.375,
+     [
+      0
+     ]
+    ],
+    [
+     984,
+     0.203,
+     [
+      1
+     ]
+    ],
+    [
+     1181,
+     0.458,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     297,
+     431,
+     444,
+     471,
+     653,
+     805,
+     865,
+     889,
+     984
+    ],
+    "elements_left": "Al B Be K O"
+   },
+   "group": "mixture",
+   "twin": "mixture|raman+libs|Simonellite|Rhodizite|0.5|Simonellite+Rhodizite"
+  },
+  {
+   "key": "sortmix|one impurity|Gudmundite|Hiortdahlite|0.75|Gudmundite+Hiortdahlite",
+   "cond": "sortmix",
+   "sub": "one impurity",
+   "share": 0.75,
+   "gold": [
+    "Gudmundite",
+    "Hiortdahlite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Gudmundite",
+     "elements": "Fe S Sb"
+    },
+    {
+     "name": "Hiortdahlite",
+     "elements": "Ca F Na O Si Zr"
+    }
+   ],
+   "bands": [
+    [
+     152,
+     0.569,
+     [
+      0
+     ]
+    ],
+    [
+     161,
+     0.143,
+     [
+      0
+     ]
+    ],
+    [
+     212,
+     0.129,
+     [
+      0
+     ]
+    ],
+    [
+     216,
+     0.2,
+     []
+    ],
+    [
+     241,
+     0.203,
+     [
+      0
+     ]
+    ],
+    [
+     289,
+     0.527,
+     [
+      0
+     ]
+    ],
+    [
+     305,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     363,
+     0.302,
+     [
+      0
+     ]
+    ],
+    [
+     372,
+     0.139,
+     [
+      1
+     ]
+    ],
+    [
+     381,
+     0.122,
+     [
+      1
+     ]
+    ],
+    [
+     463,
+     0.08,
+     [
+      1
+     ]
+    ],
+    [
+     652,
+     0.158,
+     [
+      1
+     ]
+    ],
+    [
+     664,
+     0.333,
+     [
+      1
+     ]
+    ],
+    [
+     678,
+     0.11,
+     [
+      1
+     ]
+    ],
+    [
+     843,
+     0.151,
+     [
+      1
+     ]
+    ],
+    [
+     854,
+     0.082,
+     [
+      1
+     ]
+    ],
+    [
+     943,
+     0.203,
+     [
+      1
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     216,
+     372,
+     381,
+     463,
+     652,
+     664,
+     678,
+     843,
+     854,
+     943
+    ],
+    "elements_left": "Ca F Na O Si Zr"
+   },
+   "group": "sortmix"
+  },
+  {
+   "key": "sortmix|one impurity|Tetrawickmanite|Niksergievite|0.75|Niksergievite+Tetrawickmanite",
+   "cond": "sortmix",
+   "sub": "one impurity",
+   "share": 0.75,
+   "gold": [
+    "Niksergievite",
+    "Tetrawickmanite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Niksergievite",
+     "elements": "Al Ba C H O Si"
+    },
+    {
+     "name": "Tetrawickmanite",
+     "elements": "H Mn O Sn"
+    }
+   ],
+   "bands": [
+    [
+     136,
+     0.2,
+     []
+    ],
+    [
+     282,
+     0.26,
+     [
+      1
+     ]
+    ],
+    [
+     286,
+     0.15,
+     [
+      0
+     ]
+    ],
+    [
+     307,
+     0.172,
+     [
+      0
+     ]
+    ],
+    [
+     329,
+     0.163,
+     [
+      0
+     ]
+    ],
+    [
+     363,
+     0.166,
+     [
+      1
+     ]
+    ],
+    [
+     374,
+     0.109,
+     [
+      0
+     ]
+    ],
+    [
+     376,
+     0.123,
+     [
+      1
+     ]
+    ],
+    [
+     398,
+     0.12,
+     [
+      0
+     ]
+    ],
+    [
+     446,
+     0.108,
+     [
+      0
+     ]
+    ],
+    [
+     540,
+     0.138,
+     [
+      0
+     ]
+    ],
+    [
+     591,
+     1.0,
+     [
+      1
+     ]
+    ],
+    [
+     698,
+     0.107,
+     [
+      0
+     ]
+    ],
+    [
+     866,
+     0.119,
+     [
+      1
+     ]
+    ],
+    [
+     1095,
+     0.153,
+     [
+      0
+     ]
+    ],
+    [
+     1213,
+     0.333,
+     [
+      0
+     ]
+    ],
+    [
+     1224,
+     0.307,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     136,
+     286,
+     307,
+     329,
+     374,
+     398,
+     446,
+     540,
+     698,
+     1095,
+     1213,
+     1224
+    ],
+    "elements_left": "Al Ba C Si"
+   },
+   "group": "sortmix"
+  },
+  {
+   "key": "sortmix|one impurity|Santaclaraite|Penkvilksite|0.5|Penkvilksite+Santaclaraite",
+   "cond": "sortmix",
+   "sub": "one impurity",
+   "share": 0.5,
+   "gold": [
+    "Penkvilksite",
+    "Santaclaraite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Penkvilksite",
+     "elements": "H Na O Si Ti"
+    },
+    {
+     "name": "Santaclaraite",
+     "elements": "Ca H Mn O Si"
+    }
+   ],
+   "bands": [
+    [
+     172,
+     0.272,
+     [
+      1
+     ]
+    ],
+    [
+     188,
+     0.181,
+     [
+      1
+     ]
+    ],
+    [
+     211,
+     0.091,
+     [
+      1
+     ]
+    ],
+    [
+     223,
+     0.122,
+     [
+      1
+     ]
+    ],
+    [
+     262,
+     0.243,
+     [
+      0
+     ]
+    ],
+    [
+     293,
+     0.092,
+     [
+      0
+     ]
+    ],
+    [
+     343,
+     0.132,
+     [
+      0
+     ]
+    ],
+    [
+     368,
+     0.186,
+     [
+      0
+     ]
+    ],
+    [
+     424,
+     0.16,
+     [
+      1
+     ]
+    ],
+    [
+     548,
+     0.232,
+     [
+      0
+     ]
+    ],
+    [
+     656,
+     1.0,
+     [
+      1
+     ]
+    ],
+    [
+     906,
+     0.84,
+     [
+      0
+     ]
+    ],
+    [
+     930,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     946,
+     0.2,
+     []
+    ],
+    [
+     958,
+     0.184,
+     [
+      1
+     ]
+    ],
+    [
+     974,
+     0.093,
+     [
+      1
+     ]
+    ],
+    [
+     1064,
+     0.163,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     172,
+     188,
+     211,
+     223,
+     424,
+     656,
+     946,
+     958,
+     974
+    ],
+    "elements_left": "Ca Mn"
+   },
+   "group": "sortmix"
+  },
+  {
+   "key": "sortmix|one impurity|Chervetite|Molybdenite|0.5|Molybdenite+Chervetite",
+   "cond": "sortmix",
+   "sub": "one impurity",
+   "share": 0.5,
+   "gold": [
+    "Molybdenite",
+    "Chervetite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Molybdenite",
+     "elements": "Mo S"
+    },
+    {
+     "name": "Chervetite",
+     "elements": "O Pb V"
+    }
+   ],
+   "bands": [
+    [
+     184,
+     0.119,
+     [
+      0
+     ]
+    ],
+    [
+     208,
+     0.116,
+     [
+      0
+     ]
+    ],
+    [
+     221,
+     0.133,
+     [
+      0
+     ]
+    ],
+    [
+     230,
+     0.111,
+     [
+      0
+     ]
+    ],
+    [
+     257,
+     0.139,
+     [
+      1
+     ]
+    ],
+    [
+     323,
+     0.252,
+     [
+      1
+     ]
+    ],
+    [
+     351,
+     0.167,
+     [
+      1
+     ]
+    ],
+    [
+     360,
+     0.158,
+     [
+      1
+     ]
+    ],
+    [
+     369,
+     0.198,
+     [
+      1
+     ]
+    ],
+    [
+     382,
+     0.46,
+     [
+      0
+     ]
+    ],
+    [
+     408,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     433,
+     0.148,
+     [
+      0
+     ]
+    ],
+    [
+     452,
+     0.341,
+     [
+      0
+     ]
+    ],
+    [
+     456,
+     0.2,
+     []
+    ],
+    [
+     578,
+     0.133,
+     [
+      1
+     ]
+    ],
+    [
+     817,
+     0.195,
+     [
+      1
+     ]
+    ],
+    [
+     876,
+     1.0,
+     [
+      1
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": false,
+   "remainder": {
+    "bands": [
+     257,
+     323,
+     351,
+     360,
+     369,
+     456,
+     578,
+     817,
+     876
+    ],
+    "elements_left": "O Pb V"
+   },
+   "group": "sortmix"
+  },
+  {
+   "key": "impsingle|varied, impurities||||Calaverite#2",
+   "cond": "impsingle",
+   "sub": "varied, impurities",
+   "share": null,
+   "gold": [
+    "Calaverite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Calaverite",
+     "elements": "Au Te"
+    }
+   ],
+   "bands": [
+    [
+     168,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     182,
+     0.312,
+     [
+      0
+     ]
+    ],
+    [
+     237,
+     0.192,
+     [
+      0
+     ]
+    ],
+    [
+     247,
+     0.256,
+     [
+      0
+     ]
+    ],
+    [
+     250,
+     0.417,
+     []
+    ],
+    [
+     271,
+     0.213,
+     [
+      0
+     ]
+    ],
+    [
+     639,
+     0.123,
+     [
+      0
+     ]
+    ],
+    [
+     936,
+     0.169,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": null,
+   "group": "impsingle"
+  },
+  {
+   "key": "impsingle|varied, impurities||||Tarbuttite",
+   "cond": "impsingle",
+   "sub": "varied, impurities",
+   "share": null,
+   "gold": [
+    "Tarbuttite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Tarbuttite",
+     "elements": "H O P Zn"
+    }
+   ],
+   "bands": [
+    [
+     268,
+     0.357,
+     [
+      0
+     ]
+    ],
+    [
+     303,
+     0.088,
+     [
+      0
+     ]
+    ],
+    [
+     598,
+     0.08,
+     [
+      0
+     ]
+    ],
+    [
+     627,
+     0.211,
+     []
+    ],
+    [
+     781,
+     0.3,
+     []
+    ],
+    [
+     884,
+     0.069,
+     [
+      0
+     ]
+    ],
+    [
+     907,
+     0.286,
+     []
+    ],
+    [
+     967,
+     1.0,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": null,
+   "group": "impsingle"
+  },
+  {
+   "key": "impsingle|varied, impurities||||Ajoite",
+   "cond": "impsingle",
+   "sub": "varied, impurities",
+   "share": null,
+   "gold": [
+    "Ajoite"
+   ],
+   "grid": 5,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Ajoite",
+     "elements": "Al Cu H K O Si"
+    }
+   ],
+   "bands": [
+    [
+     310,
+     0.593,
+     []
+    ],
+    [
+     330,
+     0.998,
+     [
+      0
+     ]
+    ],
+    [
+     340,
+     0.871,
+     [
+      0
+     ]
+    ],
+    [
+     415,
+     0.775,
+     [
+      0
+     ]
+    ],
+    [
+     440,
+     1.0,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": null,
+   "group": "impsingle"
+  },
+  {
+   "key": "impsingle|varied, impurities||||Arthurite#1",
+   "cond": "impsingle",
+   "sub": "varied, impurities",
+   "share": null,
+   "gold": [
+    "Arthurite"
+   ],
+   "grid": 5,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Arthurite",
+     "elements": "As Cu Fe H O"
+    }
+   ],
+   "bands": [
+    [
+     175,
+     0.319,
+     []
+    ],
+    [
+     220,
+     0.366,
+     [
+      0
+     ]
+    ],
+    [
+     240,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     285,
+     0.13,
+     [
+      0
+     ]
+    ],
+    [
+     430,
+     0.213,
+     [
+      0
+     ]
+    ],
+    [
+     780,
+     0.514,
+     [
+      0
+     ]
+    ],
+    [
+     945,
+     0.073,
+     []
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": null,
+   "group": "impsingle"
+  },
+  {
+   "key": "single|exact·k6·rel||||Adamite",
+   "cond": "single",
+   "sub": "exact·k6·rel",
+   "share": null,
+   "gold": [
+    "Adamite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Adamite",
+     "elements": "As H O Zn"
+    }
+   ],
+   "bands": [
+    [
+     800,
+     0.278,
+     [
+      0
+     ]
+    ],
+    [
+     817,
+     0.522,
+     [
+      0
+     ]
+    ],
+    [
+     833,
+     0.328,
+     [
+      0
+     ]
+    ],
+    [
+     844,
+     0.844,
+     [
+      0
+     ]
+    ],
+    [
+     858,
+     0.287,
+     [
+      0
+     ]
+    ],
+    [
+     890,
+     1.0,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": null,
+   "group": "single"
+  },
+  {
+   "key": "single|exact·k6·rel||||Aluminite",
+   "cond": "single",
+   "sub": "exact·k6·rel",
+   "share": null,
+   "gold": [
+    "Aluminite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Aluminite",
+     "elements": "Al H O S"
+    }
+   ],
+   "bands": [
+    [
+     150,
+     0.078,
+     [
+      0
+     ]
+    ],
+    [
+     438,
+     0.077,
+     [
+      0
+     ]
+    ],
+    [
+     594,
+     0.053,
+     [
+      0
+     ]
+    ],
+    [
+     605,
+     0.064,
+     [
+      0
+     ]
+    ],
+    [
+     992,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     1091,
+     0.051,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": null,
+   "group": "single"
+  },
+  {
+   "key": "single|varied·rel||||Crocoite",
+   "cond": "single",
+   "sub": "varied·rel",
+   "share": null,
+   "gold": [
+    "Crocoite"
+   ],
+   "grid": 5,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Crocoite",
+     "elements": "Cr O Pb"
+    }
+   ],
+   "bands": [
+    [
+     370,
+     0.11,
+     [
+      0
+     ]
+    ],
+    [
+     790,
+     0.189,
+     [
+      0
+     ]
+    ],
+    [
+     830,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     855,
+     0.637,
+     [
+      0
+     ]
+    ],
+    [
+     895,
+     0.131,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": null,
+   "group": "single"
+  },
+  {
+   "key": "single|varied·rel||||Namibite#3",
+   "cond": "single",
+   "sub": "varied·rel",
+   "share": null,
+   "gold": [
+    "Namibite"
+   ],
+   "grid": 5,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Namibite",
+     "elements": "Bi Cu H O V"
+    }
+   ],
+   "bands": [
+    [
+     295,
+     0.186,
+     [
+      0
+     ]
+    ],
+    [
+     310,
+     0.169,
+     [
+      0
+     ]
+    ],
+    [
+     320,
+     0.179,
+     [
+      0
+     ]
+    ],
+    [
+     365,
+     0.206,
+     [
+      0
+     ]
+    ],
+    [
+     840,
+     1.0,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": null,
+   "group": "single"
+  },
+  {
+   "key": "single|varied·rel||||Kurnakovite#1",
+   "cond": "single",
+   "sub": "varied·rel",
+   "share": null,
+   "gold": [
+    "Kurnakovite"
+   ],
+   "grid": 5,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Kurnakovite",
+     "elements": "B H Mg O"
+    }
+   ],
+   "bands": [
+    [
+     155,
+     0.161,
+     [
+      0
+     ]
+    ],
+    [
+     160,
+     0.147,
+     [
+      0
+     ]
+    ],
+    [
+     545,
+     0.285,
+     [
+      0
+     ]
+    ],
+    [
+     560,
+     0.237,
+     [
+      0
+     ]
+    ],
+    [
+     635,
+     1.0,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": null,
+   "group": "single"
+  },
+  {
+   "key": "mixture|raman|Germanite|Scheelite|1.0|Germanite",
+   "cond": "mixture",
+   "sub": "raman",
+   "share": 1.0,
+   "gold": [
+    "Germanite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Germanite",
+     "elements": "Cu Fe Ge S"
+    }
+   ],
+   "bands": [
+    [
+     139,
+     0.17,
+     [
+      0
+     ]
+    ],
+    [
+     155,
+     0.159,
+     [
+      0
+     ]
+    ],
+    [
+     171,
+     0.151,
+     [
+      0
+     ]
+    ],
+    [
+     253,
+     0.084,
+     [
+      0
+     ]
+    ],
+    [
+     284,
+     0.381,
+     [
+      0
+     ]
+    ],
+    [
+     306,
+     0.244,
+     [
+      0
+     ]
+    ],
+    [
+     327,
+     0.168,
+     [
+      0
+     ]
+    ],
+    [
+     351,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     365,
+     0.338,
+     [
+      0
+     ]
+    ],
+    [
+     376,
+     0.265,
+     [
+      0
+     ]
+    ],
+    [
+     437,
+     0.056,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": false,
+   "group": "single"
+  },
+  {
+   "key": "mixture|raman|Georgechaoite|Antlerite|1.0|Georgechaoite",
+   "cond": "mixture",
+   "sub": "raman",
+   "share": 1.0,
+   "gold": [
+    "Georgechaoite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Georgechaoite",
+     "elements": "H K Na O Si Zr"
+    }
+   ],
+   "bands": [
+    [
+     331,
+     0.185,
+     [
+      0
+     ]
+    ],
+    [
+     339,
+     0.164,
+     [
+      0
+     ]
+    ],
+    [
+     348,
+     0.085,
+     [
+      0
+     ]
+    ],
+    [
+     359,
+     0.08,
+     [
+      0
+     ]
+    ],
+    [
+     479,
+     0.095,
+     [
+      0
+     ]
+    ],
+    [
+     521,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     679,
+     0.122,
+     [
+      0
+     ]
+    ],
+    [
+     896,
+     0.077,
+     [
+      0
+     ]
+    ],
+    [
+     922,
+     0.689,
+     [
+      0
+     ]
+    ],
+    [
+     944,
+     0.183,
+     [
+      0
+     ]
+    ],
+    [
+     952,
+     0.099,
+     [
+      0
+     ]
+    ],
+    [
+     1037,
+     0.19,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": false,
+   "group": "single"
+  },
+  {
+   "key": "real|k8·rel||||Pertlikite",
+   "cond": "real",
+   "sub": "k8·rel",
+   "share": null,
+   "gold": [
+    "Pertlikite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Pertlikite",
+     "elements": "Al Fe H K Mg O S"
+    }
+   ],
+   "bands": [
+    [
+     186,
+     0.278,
+     [
+      0
+     ]
+    ],
+    [
+     197,
+     0.247,
+     [
+      0
+     ]
+    ],
+    [
+     267,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     448,
+     0.297,
+     [
+      0
+     ]
+    ],
+    [
+     468,
+     0.488,
+     [
+      0
+     ]
+    ],
+    [
+     592,
+     0.147,
+     [
+      0
+     ]
+    ],
+    [
+     993,
+     0.537,
+     [
+      0
+     ]
+    ],
+    [
+     1010,
+     0.851,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": null,
+   "group": "real"
+  },
+  {
+   "key": "real|k8·rel||||Nifontovite",
+   "cond": "real",
+   "sub": "k8·rel",
+   "share": null,
+   "gold": [
+    "Nifontovite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Nifontovite",
+     "elements": "B Ca H O"
+    }
+   ],
+   "bands": [
+    [
+     121,
+     0.12,
+     [
+      0
+     ]
+    ],
+    [
+     368,
+     0.093,
+     [
+      0
+     ]
+    ],
+    [
+     423,
+     0.254,
+     [
+      0
+     ]
+    ],
+    [
+     539,
+     0.19,
+     [
+      0
+     ]
+    ],
+    [
+     555,
+     0.118,
+     [
+      0
+     ]
+    ],
+    [
+     570,
+     0.111,
+     [
+      0
+     ]
+    ],
+    [
+     651,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     717,
+     0.326,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": null,
+   "group": "real"
+  },
+  {
+   "key": "real|k8·rel||||Tapiolite-(Fe)",
+   "cond": "real",
+   "sub": "k8·rel",
+   "share": null,
+   "gold": [
+    "Tapiolite-(Fe)"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Tapiolite-(Fe)",
+     "elements": "Fe O Ta"
+    }
+   ],
+   "bands": [
+    [
+     231,
+     0.177,
+     [
+      0
+     ]
+    ],
+    [
+     241,
+     0.152,
+     [
+      0
+     ]
+    ],
+    [
+     285,
+     0.148,
+     [
+      0
+     ]
+    ],
+    [
+     294,
+     0.147,
+     [
+      0
+     ]
+    ],
+    [
+     456,
+     0.536,
+     [
+      0
+     ]
+    ],
+    [
+     472,
+     0.196,
+     [
+      0
+     ]
+    ],
+    [
+     647,
+     0.224,
+     [
+      0
+     ]
+    ],
+    [
+     673,
+     1.0,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": null,
+   "group": "real"
+  },
+  {
+   "key": "real|k4·rel||||Dugganite",
+   "cond": "real",
+   "sub": "k4·rel",
+   "share": null,
+   "gold": [
+    "Dugganite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Dugganite",
+     "elements": "As O Pb Te Zn"
+    }
+   ],
+   "bands": [
+    [
+     349,
+     0.335,
+     [
+      0
+     ]
+    ],
+    [
+     701,
+     0.327,
+     [
+      0
+     ]
+    ],
+    [
+     723,
+     0.891,
+     [
+      0
+     ]
+    ],
+    [
+     824,
+     1.0,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": null,
+   "group": "real"
+  },
+  {
+   "key": "modality|both||||Barytocalcite",
+   "cond": "modality",
+   "sub": "both",
+   "share": null,
+   "gold": [
+    "Barytocalcite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Barytocalcite",
+     "elements": "Ba C Ca O"
+    }
+   ],
+   "bands": [
+    [
+     167,
+     0.051,
+     [
+      0
+     ]
+    ],
+    [
+     201,
+     0.101,
+     [
+      0
+     ]
+    ],
+    [
+     261,
+     0.204,
+     [
+      0
+     ]
+    ],
+    [
+     701,
+     0.054,
+     [
+      0
+     ]
+    ],
+    [
+     1086,
+     1.0,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": "Ba C Ca O",
+   "libs": {
+    "n": 16,
+    "t": 11600,
+    "bare": false
+   },
+   "no_owners": false,
+   "hom_pair": null,
+   "group": "real"
+  },
+  {
+   "key": "modality|both||||Chalcosiderite",
+   "cond": "modality",
+   "sub": "both",
+   "share": null,
+   "gold": [
+    "Chalcosiderite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Chalcosiderite",
+     "elements": "Cu Fe H O P"
+    }
+   ],
+   "bands": [
+    [
+     198,
+     0.437,
+     [
+      0
+     ]
+    ],
+    [
+     309,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     344,
+     0.391,
+     [
+      0
+     ]
+    ],
+    [
+     398,
+     0.382,
+     [
+      0
+     ]
+    ],
+    [
+     528,
+     0.355,
+     [
+      0
+     ]
+    ],
+    [
+     560,
+     0.442,
+     [
+      0
+     ]
+    ],
+    [
+     1008,
+     0.798,
+     [
+      0
+     ]
+    ],
+    [
+     1017,
+     0.75,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": "Cu Fe H O P",
+   "libs": {
+    "n": 20,
+    "t": 9000,
+    "bare": false
+   },
+   "no_owners": false,
+   "hom_pair": null,
+   "group": "real"
+  },
+  {
+   "key": "modality|both||||Gratonite",
+   "cond": "modality",
+   "sub": "both",
+   "share": null,
+   "gold": [
+    "Gratonite"
+   ],
+   "grid": 1,
+   "show_rel": true,
+   "phases": [
+    {
+     "name": "Gratonite",
+     "elements": "As Pb S"
+    }
+   ],
+   "bands": [
+    [
+     162,
+     0.172,
+     [
+      0
+     ]
+    ],
+    [
+     188,
+     0.425,
+     [
+      0
+     ]
+    ],
+    [
+     240,
+     0.304,
+     [
+      0
+     ]
+    ],
+    [
+     313,
+     0.335,
+     [
+      0
+     ]
+    ],
+    [
+     329,
+     0.098,
+     [
+      0
+     ]
+    ],
+    [
+     357,
+     1.0,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": "As Pb S",
+   "libs": {
+    "n": 12,
+    "t": 8100,
+    "bare": false
+   },
+   "no_owners": false,
+   "hom_pair": null,
+   "group": "real"
+  },
+  {
+   "key": "modality|libs||||Farringtonite",
+   "cond": "modality",
+   "sub": "libs",
+   "share": null,
+   "gold": [
+    "Farringtonite"
+   ],
+   "grid": 1,
+   "show_rel": false,
+   "phases": [
+    {
+     "name": "Farringtonite",
+     "elements": "Mg O P"
+    }
+   ],
+   "bands": [],
+   "elements": "Mg O P",
+   "libs": {
+    "n": 12,
+    "t": 11500,
+    "bare": false
+   },
+   "no_owners": false,
+   "hom_pair": null,
+   "group": "real"
+  },
+  {
+   "key": "modality|libs||||Olshanskyite",
+   "cond": "modality",
+   "sub": "libs",
+   "share": null,
+   "gold": [
+    "Olshanskyite"
+   ],
+   "grid": 1,
+   "show_rel": false,
+   "phases": [
+    {
+     "name": "Olshanskyite",
+     "elements": "B Ca H O"
+    }
+   ],
+   "bands": [],
+   "elements": "B Ca H O",
+   "libs": {
+    "n": 16,
+    "t": 8200,
+    "bare": false
+   },
+   "no_owners": false,
+   "hom_pair": null,
+   "group": "real"
+  },
+  {
+   "key": "realmix|pack||||Pararealgar+Realgar",
+   "cond": "realmix",
+   "sub": "pack",
+   "share": null,
+   "gold": [
+    "Pararealgar",
+    "Realgar"
+   ],
+   "grid": 1,
+   "show_rel": false,
+   "phases": [
+    {
+     "name": "Pararealgar",
+     "elements": ""
+    },
+    {
+     "name": "Realgar",
+     "elements": ""
+    }
+   ],
+   "bands": [
+    [
+     140,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     150,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     177,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     188,
+     1.0,
+     [
+      0,
+      1
+     ]
+    ],
+    [
+     194,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     198,
+     1.0,
+     [
+      1
+     ]
+    ],
+    [
+     200,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     226,
+     1.0,
+     [
+      1
+     ]
+    ],
+    [
+     228,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     233,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     253,
+     1.0,
+     []
+    ],
+    [
+     272,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     343,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     349,
+     1.0,
+     [
+      1
+     ]
+    ],
+    [
+     359,
+     1.0,
+     [
+      1
+     ]
+    ],
+    [
+     361,
+     1.0,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": true,
+   "remainder": {
+    "bands": [
+     198,
+     226,
+     253,
+     349,
+     359
+    ],
+    "elements_left": ""
+   },
+   "group": "realmix"
+  },
+  {
+   "key": "realmix|pack||||Hematite#12",
+   "cond": "realmix",
+   "sub": "pack",
+   "share": null,
+   "gold": [
+    "Hematite"
+   ],
+   "grid": 1,
+   "show_rel": false,
+   "phases": [
+    {
+     "name": "Hematite",
+     "elements": ""
+    }
+   ],
+   "bands": [
+    [
+     293,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     411,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     502,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     614,
+     1.0,
+     [
+      0
+     ]
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": true,
+   "group": "realmix"
+  },
+  {
+   "key": "realmix|pack||||Phoenicochroite#1",
+   "cond": "realmix",
+   "sub": "pack",
+   "share": null,
+   "gold": [
+    "Phoenicochroite"
+   ],
+   "grid": 1,
+   "show_rel": false,
+   "phases": [
+    {
+     "name": "Phoenicochroite",
+     "elements": ""
+    }
+   ],
+   "bands": [
+    [
+     106,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     145,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     342,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     382,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     825,
+     1.0,
+     [
+      0
+     ]
+    ],
+    [
+     1007,
+     1.0,
+     []
+    ]
+   ],
+   "elements": null,
+   "libs": null,
+   "no_owners": false,
+   "hom_pair": false,
+   "group": "realmix"
+  }
+ ],
+ "species": [
+  "Herderite",
+  "Claudetite",
+  "Kosnarite",
+  "Seeligerite",
+  "Arthurite",
+  "Bellingerite",
+  "Pabstite",
+  "Bottinoite",
+  "Malachite",
+  "Boracite",
+  "Thaumasite",
+  "Fluorlamprophyllite",
+  "Armangite",
+  "Cafetite",
+  "Miguelromeroite"
+ ],
+ "n_items": 7084
+}

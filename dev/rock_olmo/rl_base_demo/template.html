@@ -1,0 +1,435 @@
+<title>The RL Base Demo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<!--@@FONTS@@-->
+<style>
+/* The RL base demo: the lineage matrix -- every trained activity of the RL base beside its equivalent in the earlier lineages,
+   on the same samples, each model asked in its own format. Tokens and components follow xml7_demo/template.html. */
+:root {
+  --paper: #f3f5f7; --card: #ffffff; --ink: #17202b; --muted: #5a6676; --line: #d8dee6; --code: #f6f7f9;
+  --accent: #2b4c9b; --accent-soft: #e5ebf7;
+  --blank: #7a4fb8; --blank-soft: #efe7fa;
+  --hit: #22794a; --hit-soft: #e2f3e9; --near: #9a6200; --near-soft: #fbf0db; --miss: #b0302f; --miss-soft: #f9e4e3;
+  --own0: #2b4c9b; --own1: #b8467d; --own2: #a8790e; --imp: #8a96a6;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0e131a; --card: #151c26; --ink: #e5eaf1; --muted: #93a0b1; --line: #263140; --code: #10161f;
+    --accent: #8fb0ff; --accent-soft: #1b2944; --blank: #c4a3f5; --blank-soft: #2a2140;
+    --hit: #5fcf90; --hit-soft: #16301f; --near: #e8aa45; --near-soft: #33270f; --miss: #f08080; --miss-soft: #3a1b1b;
+    --own0: #8fb0ff; --own1: #f08cbc; --own2: #e3b341; --imp: #6f7c8e;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0e131a; --card: #151c26; --ink: #e5eaf1; --muted: #93a0b1; --line: #263140; --code: #10161f;
+  --accent: #8fb0ff; --accent-soft: #1b2944; --blank: #c4a3f5; --blank-soft: #2a2140;
+  --hit: #5fcf90; --hit-soft: #16301f; --near: #e8aa45; --near-soft: #33270f; --miss: #f08080; --miss-soft: #3a1b1b;
+  --own0: #8fb0ff; --own1: #f08cbc; --own2: #e3b341; --imp: #6f7c8e;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 var(--sans); }
+.page { max-width: 1320px; margin: 0 auto; padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 22px; }
+h1, h2, h3 { margin: 0; font-weight: 600; text-wrap: balance; }
+h1 { font-size: 30px; letter-spacing: -0.01em; }
+h2 { font-size: 19px; }
+h3 { font-size: 16px; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); }
+.eyebrow { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+button { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; }
+header .sub { color: var(--muted); max-width: 70ch; margin-top: 6px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.tabs button { border-radius: 999px; font-size: 14px; padding: 6px 13px; }
+.tabs button[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 500; }
+.section { display: grid; gap: 14px; }
+.lead { color: var(--muted); max-width: 80ch; }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 12px; min-width: 0; align-content: start; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 2px; }
+.tile .l { font-size: 13px; color: var(--muted); line-height: 1.3; min-height: 2.6em; }
+.tile .v { font: 600 24px/1.2 var(--sans); color: var(--accent); font-variant-numeric: tabular-nums; }
+.tile .o { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tbl-wrap { overflow-x: auto; }
+table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; width: 100%; }
+th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 500; color: var(--muted); font-size: 13px; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+th.rot { writing-mode: initial; }
+tr.sect td { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; padding-top: 12px; border-bottom: 0; }
+td.best { color: var(--hit); font-weight: 600; }
+td.feat { background: var(--accent-soft); }
+th.feat { background: var(--accent-soft); color: var(--accent); }
+td.na { color: var(--muted); }
+.chip { display: inline-block; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+.chip.HIT { color: var(--hit); background: var(--hit-soft); }
+.chip.NEAR { color: var(--near); background: var(--near-soft); }
+.chip.MISS { color: var(--miss); background: var(--miss-soft); }
+.chip.NONE { color: var(--muted); background: var(--code); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(560px, 1fr)); gap: 12px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.card .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.card .ttl { font-weight: 600; overflow-wrap: anywhere; }
+.card .sub { font-size: 13px; color: var(--muted); }
+.ans { font: 14px/1.5 var(--mono); }
+.ans .out { color: var(--blank); background: var(--blank-soft); border-radius: 4px; padding: 0 5px; }
+.ans .gold { color: var(--muted); }
+.bands { display: flex; flex-wrap: wrap; gap: 4px; font: 13px/1.3 var(--mono); font-variant-numeric: tabular-nums; }
+.b { padding: 2px 6px; border-radius: 5px; border: 1px solid transparent; background: var(--code); color: var(--muted); }
+.b.c1 { background: color-mix(in srgb, var(--own0) 16%, transparent); color: var(--own0); }
+.b.c2 { background: color-mix(in srgb, var(--own1) 16%, transparent); color: var(--own1); }
+.b.c3 { background: color-mix(in srgb, var(--own2) 18%, transparent); color: var(--own2); }
+.b.imp { background: transparent; border: 1px dashed var(--imp); color: var(--muted); }
+.b.rem { outline: 1.5px solid var(--near); outline-offset: 0; }
+details.prompt summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+details.prompt pre { margin: 8px 0 0; background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+  font: 12.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
+pre .fill { color: var(--blank); background: var(--blank-soft); border-radius: 3px; padding: 0 3px; }
+.spec-wrap { overflow-x: auto; }
+svg.spec { width: 100%; min-width: 480px; height: auto; display: block; }
+svg.spec text { font-family: var(--mono); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; align-items: center; }
+.legend .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+.legend .sw.imp { background: transparent; border: 1.5px dashed var(--imp); }
+.legend .sw.rem { background: transparent; border: 1.5px solid var(--near); }
+.legend .el { font-family: var(--mono); font-size: 13px; color: var(--muted); margin-left: 4px; }
+.mgrid { display: grid; gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-size: 14px; }
+.mgrid .r { display: grid; grid-template-columns: 110px repeat(var(--cols), minmax(0, 1fr)); border-top: 1px solid var(--line); }
+.mgrid .r:first-child { border-top: 0; background: var(--code); }
+.mgrid .r > div { padding: 6px 8px; min-width: 0; border-left: 1px solid var(--line); display: grid; gap: 3px; align-content: start; }
+.mgrid .r > div:first-child { border-left: 0; font-weight: 500; }
+.mgrid .r.feat > div:first-child { color: var(--accent); }
+.mgrid .h { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.mgrid .fmt { font-size: 12px; color: var(--muted); font-weight: 400; }
+.mgrid .a { font: 13px/1.4 var(--mono); overflow-wrap: anywhere; }
+.mgrid .a.ok { color: var(--hit); }
+.mgrid .a.no { color: var(--miss); }
+.mgrid .a.na { color: var(--muted); font-family: var(--sans); font-size: 13px; }
+.mgrid details.prompt summary { font-size: 12px; }
+.work { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; align-items: start; }
+.rail { display: grid; gap: 10px; position: sticky; top: max(12px, env(safe-area-inset-top, 0px)); max-height: calc(100vh - 24px); overflow: auto; }
+.groups { display: flex; flex-wrap: wrap; gap: 6px; }
+.groups button { border-radius: 999px; font-size: 14px; padding: 5px 11px; }
+.groups button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 500; }
+.groups .c { color: var(--muted); font-variant-numeric: tabular-nums; margin-left: 3px; }
+.list { display: grid; gap: 6px; }
+.item { text-align: left; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 9px 11px; border-radius: 10px; }
+.item[aria-current="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.item .nm { font-weight: 500; overflow-wrap: anywhere; }
+.item .cd { grid-column: 1; font-size: 13px; color: var(--muted); }
+.item .chip { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
+.note { font-size: 13px; color: var(--muted); }
+.flags { display: grid; gap: 8px; }
+.flag { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; align-items: baseline; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+.flag .what { font-weight: 600; }
+.flag .why { grid-column: 2; color: var(--muted); font-size: 14px; }
+.flag .chip { grid-row: 1 / span 2; align-self: center; }
+.chip.UP { color: var(--hit); background: var(--hit-soft); }
+.chip.LEVEL { color: var(--near); background: var(--near-soft); }
+.chip.DOWN { color: var(--miss); background: var(--miss-soft); }
+footer { font-size: 13px; color: var(--muted); display: grid; gap: 4px; max-width: 90ch; }
+kbd { font: 12px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--code); }
+@media (max-width: 1020px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .cards { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 820px) { .work { grid-template-columns: minmax(0, 1fr); } .rail { position: static; max-height: none; }
+  .list { grid-auto-flow: column; grid-auto-columns: minmax(220px, 70%); overflow-x: auto; padding-bottom: 4px; } .grid2 { grid-template-columns: minmax(0, 1fr); }
+  .mgrid .r { grid-template-columns: 90px repeat(var(--cols), minmax(0, 1fr)); } }
+@media (max-width: 560px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } h1 { font-size: 26px; } .mgrid { font-size: 13px; }
+  .flag { grid-template-columns: auto minmax(0, 1fr); } .flag .chip { grid-row: auto; } .flag .why { grid-column: 1 / -1; } }
+</style>
+
+<div class="page">
+  <header>
+    <div>
+      <p class="eyebrow">rock_olmo · §30 · the RL base against the lineage</p>
+      <h1>The RL Base Demo</h1>
+      <p class="sub">Every activity the RL base (p30b, xml8) was trained on, beside the nearest trained form in each earlier lineage, on the same samples. Each model is asked in its own format, byte for byte as it was trained; the cards show the prompt, what the model wrote, and the gold.</p>
+    </div>
+    <div class="note" id="model-label"></div>
+  </header>
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Activity"></nav>
+  <main id="main" class="section"></main>
+  <footer id="foot"></footer>
+</div>
+
+<script id="demo-data" type="application/json">@@DATA@@</script>
+<script>
+(() => {
+  const lines = document.getElementById("demo-data").textContent.trim().split("\n").filter(Boolean).map(l => JSON.parse(l));
+  const META = lines.find(l => l.type === "meta"), RO = META.readout, MODELS = META.models, FEAT = META.featured;
+  const SAMPLES = lines.filter(l => l.type === "sample"), FACTS = lines.filter(l => l.type === "fact");
+  const PRE = "<|fim_prefix|>", SUF = "<|fim_suffix|>", MID = "<|fim_middle|>", STOP = META.stop;
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const pct = x => x == null || Number.isNaN(x) ? "–" : (Math.round(x * 1000) / 10).toFixed(1) + "%";
+  const pn = o => o && o.mean != null ? `<span title="n = ${o.n}">${pct(o.mean)}</span>` : "–";
+  const famOf = m => (MODELS.find(x => x.label === m) || {}).family;
+  const fmtOf = m => (MODELS.find(x => x.label === m) || {}).format;
+  const has = (m, ask) => { const f = famOf(m); return ask === "second" || ask === "stop" ? f !== "xml5" : ask === "count" ? f === "xml5" : true; };
+  const st = { tab: "findings", id: null, group: null };
+  try { Object.assign(st, JSON.parse(localStorage.getItem("rl-base-demo") || "{}")); } catch (e) {}
+  const save = () => { try { localStorage.setItem("rl-base-demo", JSON.stringify({ tab: st.tab, id: st.id, group: st.group })); } catch (e) {} };
+
+  // ── shared pieces ─────────────────────────────────────────────────
+  function promptView(prompt, output, label) {
+    if (!prompt) return "";
+    let pre, suf;
+    const body = String(prompt).split(MID)[0];
+    if (body.startsWith(PRE)) [pre, suf] = body.slice(PRE.length).split(SUF);
+    else if (body.startsWith(SUF)) { const r = body.slice(SUF.length).split(PRE); suf = r[0]; pre = r[1]; }
+    else { pre = body; suf = ""; }
+    return `<details class="prompt"><summary>${label || "prompt"}</summary><pre>${esc(pre)}<span class="fill">${esc(output)}</span>${esc(suf)}</pre></details>`;
+  }
+  const chip = (cls, text) => `<span class="chip ${cls}">${esc(text)}</span>`;
+  const show = a => a === STOP ? "⏹ stop" : (a || "(nothing)");
+  function condText(s) {
+    const m = s.share != null && s.share > 0 && s.share < 1 ? Math.min(s.share, 1 - s.share) : null;
+    const ratio = m == null ? "" : `${Math.round((1 - m) * 100)} / ${Math.round(m * 100)}`;
+    if (s.cond === "single" && String(s.sub).startsWith("exact")) return "One mineral: its 6 strongest bands";
+    if (s.cond === "single") return "One mineral, a varied reading";
+    if (s.cond === "impsingle") return "One mineral with impurity bands";
+    if (s.cond === "sortmix") return `Two minerals at ${ratio} plus one impurity`;
+    if (s.cond === "mixture") return m == null ? "One mineral (a mixture's end point)" : `Two minerals at ${ratio}${String(s.sub).includes("libs") ? ", Raman and LIBS" : ", Raman only"}`;
+    if (s.cond === "modality") return s.sub === "libs" ? "LIBS lines only" : s.sub === "both" ? "A real spectrum with its LIBS lines" : "A real spectrum";
+    if (s.cond === "real") return `A real re-measurement (RRUFF), ${s.sub}`;
+    if (s.cond === "realmix") return "A real multi-mineral sample from a paper";
+    return `${s.cond} · ${s.sub}`;
+  }
+  function spectrum(s, remainder) {
+    const bands = [...s.bands].sort((a, b) => a[0] - b[0]);
+    if (!bands.length) return "";
+    const rem = new Set(remainder || []);
+    const W = 1000, H = 220, x0 = 46, x1 = 980, yTop = 24, yBase = 178;
+    let lo = Math.floor((bands[0][0] - 40) / 100) * 100, hi = Math.ceil((bands[bands.length - 1][0] + 40) / 100) * 100;
+    if (hi - lo < 400) { const mid = (hi + lo) / 2; lo = Math.floor((mid - 200) / 100) * 100; hi = lo + 400; }
+    lo = Math.max(0, lo);
+    const X = v => x0 + (v - lo) / (hi - lo) * (x1 - x0), step = hi - lo > 1200 ? 200 : 100;
+    let g = `<line x1="${x0}" y1="${yBase}" x2="${x1}" y2="${yBase}" stroke="var(--line)" stroke-width="1.5"/>`;
+    for (let t = Math.ceil(lo / step) * step; t <= hi; t += step) g += `<line x1="${X(t)}" y1="${yBase}" x2="${X(t)}" y2="${yBase + 6}" stroke="var(--line)"/><text x="${X(t)}" y="${yBase + 22}" text-anchor="middle" font-size="14" fill="var(--muted)">${t}</text>`;
+    g += `<text x="${x1}" y="${H - 2}" text-anchor="end" font-size="13" fill="var(--muted)">Raman shift, cm⁻¹</text>`;
+    const bw = bands.length > 14 ? 5 : 7;
+    for (const [pos, rel, owners] of bands) {
+      const h = (s.show_rel ? Math.max(0.06, rel) : 0.62) * (yBase - yTop), x = X(pos), y = yBase - h;
+      if (!owners.length) g += `<rect x="${x - bw / 2}" y="${y}" width="${bw}" height="${h}" rx="1.5" fill="none" stroke="var(--imp)" stroke-width="1.5" stroke-dasharray="3 2"/>`;
+      else if (owners.length === 1) g += `<rect x="${x - bw / 2}" y="${y}" width="${bw}" height="${h}" rx="1.5" fill="var(--own${owners[0] % 3})"/>`;
+      else g += `<rect x="${x - bw / 2}" y="${y}" width="${bw / 2}" height="${h}" fill="var(--own${owners[0] % 3})"/><rect x="${x}" y="${y}" width="${bw / 2}" height="${h}" fill="var(--own${owners[1] % 3})"/>`;
+      if (rem.has(pos)) g += `<rect x="${x - bw / 2 - 2}" y="${y - 2}" width="${bw + 4}" height="${h + 4}" rx="2" fill="none" stroke="var(--near)" stroke-width="1.5"/>`;
+    }
+    return `<div class="spec-wrap"><svg class="spec" viewBox="0 0 ${W} ${H}" role="img" aria-label="The observed Raman bands, coloured by the phase each belongs to">${g}</svg></div>`;
+  }
+  const legend = s => `<div class="legend">${s.phases.map((p, i) => `<span><span class="sw" style="background: var(--own${i % 3})"></span>${esc(p.name)}<span class="el">${esc(p.elements || "")}</span></span>`).join("")}${s.bands.some(b => !b[2].length) ? `<span><span class="sw imp"></span>no phase</span>` : ""}${s.remainder ? `<span><span class="sw rem"></span>the remainder after the first phase</span>` : ""}${s.elements ? `<span class="el">LIBS: ${esc(s.elements)}</span>` : ""}</div>`;
+  const tbl = (head, rows, cls) => `<div class="tbl-wrap"><table>${head ? `<thead><tr>${head.map(h => `<th${String(h).startsWith("#") ? ' class="num"' : ""}>${String(h).replace(/^#/, "")}</th>`).join("")}</tr></thead>` : ""}<tbody>${rows.map(r => Array.isArray(r) ? `<tr>${r.map((c, i) => `<td${head && String(head[i]).startsWith("#") ? ' class="num"' : ""}>${c}</td>`).join("")}</tr>` : r).join("")}</tbody></table></div>`;
+  const panel = (title, body, lead) => `<div class="panel"><h2>${title}</h2>${lead ? `<p class="lead">${lead}</p>` : ""}${body}</div>`;
+  const POOLS = { two_libs: "two minerals + LIBS", two_raman: "two minerals, Raman only", impurity: "two minerals + an impurity", one: "one mineral", papers: "papers' samples" };
+  const get = (m, ...path) => { let o = RO[m]; for (const p of path) { if (o == null) return null; o = o[p]; } return o == null ? null : o; };
+
+  // the lineage table: rows of (label, getter) across the models; the best value a row marked
+  function lineage(rows) {
+    const head = ["", ...MODELS.map(m => `<span class="${m.label === FEAT ? "feat" : ""}">${esc(m.label)}<br><span class="muted" style="font-weight:400">${esc(m.format)}</span></span>`)];
+    const body = rows.map(r => {
+      if (r.section) return `<tr class="sect"><td colspan="${MODELS.length + 1}">${esc(r.section)}</td></tr>`;
+      const vals = MODELS.map(m => r.get(m.label));
+      const best = Math.max(...vals.map(v => v && v.mean != null ? v.mean : -1));
+      return `<tr><td>${r.label}</td>${vals.map((v, i) => v && v.mean != null ? `<td class="num${v.mean === best && best > 0 ? " best" : ""}${MODELS[i].label === FEAT ? " feat" : ""}" title="n = ${v.n}">${pct(v.mean)}</td>` : `<td class="num na${MODELS[i].label === FEAT ? " feat" : ""}" title="${esc(r.na || "no trained form in this format")}">—</td>`).join("")}</tr>`;
+    });
+    return `<div class="tbl-wrap"><table><thead><tr>${head.map((h, i) => `<th class="${i ? "num" : ""}${i && MODELS[i - 1].label === FEAT ? " feat" : ""}">${h}</th>`).join("")}</tr></thead><tbody>${body.join("")}</tbody></table></div>`;
+  }
+  const bySetRows = (ask, sub, key) => {
+    const sets = new Set();
+    for (const m of MODELS) for (const k of Object.keys(get(m.label, ask, sub) || {})) sets.add(k);
+    return [...sets].sort().map(k => ({ label: esc(k), get: l => { const o = get(l, ask, sub, k); return o && key ? o[key] : o; } }));
+  };
+
+  // ── findings ──────────────────────────────────────────────────────
+  function findings() {
+    const rows = [
+      { section: "Read: LIBS lines → the element set" },
+      { label: "two-phase unions", get: l => get(l, "read", "by_pool", "two_libs") }, { label: "one phase", get: l => get(l, "read", "by_pool", "one") },
+      { section: "The first species from the block (slot 1 / the lookup)" },
+      ...["two_libs", "two_raman", "impurity", "one"].map(p => ({ label: POOLS[p], get: l => get(l, "first", "by_pool", p) })),
+      { section: "The second species, the first name given (xml7 / xml8 only)" },
+      ...["two_libs", "two_raman", "impurity"].map(p => ({ label: POOLS[p], get: l => get(l, "second", "by_pool", p), na: "xml5 / xml4 have no slot that takes an earlier name" })),
+      { section: "The second species from the remainder (the first phase's bands removed)" },
+      ...["two_libs", "two_raman", "impurity"].map(p => ({ label: POOLS[p], get: l => get(l, "remainder", "by_pool", p) })),
+      { section: "How many phases: the second slot answers a name / the count says 2; the stop after a single / the count says 1" },
+      ...["two_libs", "two_raman", "impurity"].map(p => ({ label: `declares two: ${POOLS[p]}`, get: l => get(l, "declare", "two", p) })),
+      { label: "declares one: one mineral", get: l => get(l, "declare", "one", "one") },
+      { section: "The facts" },
+      { label: "species → formula, trained species", get: l => get(l, "facts", "species_formula_trained") }, { label: "species → elements, trained species", get: l => get(l, "facts", "species_elements_trained") },
+      { label: "species → elements, untouched species", get: l => get(l, "facts", "species_elements_untouched") },
+      { section: "The chain, the model alone (its own stop or count; no checks)" },
+      ...["two_libs", "two_raman", "impurity"].map(p => ({ label: `every phase named: ${POOLS[p]}`, get: l => get(l, "chain", "by_pool", p, "every") })),
+      { label: "the first name right: two minerals + LIBS", get: l => get(l, "chain", "by_pool", "two_libs", "first") },
+      { label: "the count right: two minerals + LIBS", get: l => get(l, "chain", "by_pool", "two_libs", "count") },
+      { label: "the exact set: one mineral", get: l => get(l, "chain", "by_pool", "one", "exact") },
+    ];
+    const f = FEAT, prev = MODELS.filter(m => m.label !== f && !m.label.startsWith("p30"));
+    const bestPrev = getter => prev.map(m => ({ m: m.label, v: getter(m.label) })).filter(x => x.v && x.v.mean != null).sort((a, b) => b.v.mean - a.v.mean)[0];
+    const tiles = [
+      ["Second species, the first given (two minerals + LIBS)", l => get(l, "second", "by_pool", "two_libs")],
+      ["Second species from the remainder (two minerals + LIBS)", l => get(l, "remainder", "by_pool", "two_libs")],
+      ["Declares two phases (two minerals + LIBS)", l => get(l, "declare", "two", "two_libs")],
+      ["Declares one phase on a single (the stop / the count)", l => get(l, "declare", "one", "one")],
+      ["The chain alone names every phase (two minerals + LIBS)", l => get(l, "chain", "by_pool", "two_libs", "every")],
+      ["First species from a two-mineral LIBS block", l => get(l, "first", "by_pool", "two_libs")],
+    ];
+    const flags = tiles.map(([l, g]) => { const a = g(f), b = bestPrev(g); if (!a || a.mean == null) return null; const d = b ? a.mean - b.v.mean : null;
+      return [d == null ? "LEVEL" : d >= 0.05 ? "UP" : d <= -0.05 ? "DOWN" : "LEVEL", l, b ? `${esc(f)} ${pct(a.mean)} against the best earlier lineage, ${esc(b.m)} at ${pct(b.v.mean)} (${d >= 0 ? "+" : ""}${(d * 100).toFixed(1)} points).` : `${esc(f)} ${pct(a.mean)}; no earlier lineage has a trained form.`]; }).filter(Boolean);
+    return `<section><div class="tiles">${tiles.map(([l, g]) => { const a = g(f), b = bestPrev(g); return `<div class="tile"><span class="l">${l}</span><span class="v">${pct(a && a.mean)}</span><span class="o">${b ? `best earlier: ${esc(b.m)} ${pct(b.v.mean)}` : "no earlier trained form"}</span></div>`; }).join("")}</div>
+      <p class="note" style="margin-top:8px">${esc(f)} against the earlier lineages (p30-s2a left out of "best earlier": it is the same format). The mf2 seed-1 sets: ${META.sets.n_items.toLocaleString()} samples (probe_steps.build floored, minor floor ${META.sets.minor_floor}, scale ${META.sets.scale}, every LIBS twin); the chain rows are the readouts on file, seeds 1–3 where they exist.</p></section>
+      ${panel("Where the RL base stands", `<div class="flags">${flags.map(([c, w, y]) => `<div class="flag">${chip(c, c === "UP" ? "ahead" : c === "DOWN" ? "behind" : "level")}<span class="what">${w}</span><span class="why">${y}</span></div>`).join("")}</div>`, "Ahead / behind: 5 points or more against the best earlier lineage on the same samples.")}
+      ${panel("The lineage, activity by activity", lineage(rows), "Each cell is the rate on the mf2 seed-1 sets (hover for n), the best in a row in green, the RL base's column shaded. A dash: that format trains no such shape.")}
+      ${panel("What counts as the same activity in each format", tbl(["activity", "xml8 (p30, p30b)", "xml7 (p28d, p28e)", "xml5 / xml4 (p28b, p27b)"], [
+        ["read", "lines → elements", "lines → elements", "lines → elements (§27's read step; the same bytes)"],
+        ["first species", "slot 1 on the block (the elements line when LIBS)", "slot 1 on the block", "the lookup on the whole block (the elements line when LIBS)"],
+        ["second, the first given", "slot 2 after the gold first name, the elements line when LIBS (the elslot row)", "slot 2 after the gold first name", "— (no row takes an earlier name)"],
+        ["second from the remainder", "slot 1 on the bands the first phase does not own (the elements it does not explain)", "slot 1 on those bands", "the lookup on those bands (the sample's elements, as trained)"],
+        ["how many phases", "slot 2 names or stops; the stop after every name", "the same", "the count on the block"],
+        ["facts", "species → formula; species → elements (one field each)", "the same", "the triad with one blank: species + elements → formula; species + formula → elements (xml4 never trained it)"],
+        ["the chain alone", "read → slots until the stop", "the same", "count → fill → lookup, to the count (the driver through the format's shapes)"],
+      ]), "A fair comparison needs the same information in the prompt: the \"first given\" ask hands over a name, the \"remainder\" ask hands over the first phase's bands — the earlier formats only ever saw the second.")}
+      ${panel("The models", tbl(["model", "format", "", "chain readout"], MODELS.map(m => [esc(m.label), esc(m.format), esc(m.about), m.chain_seeds.length ? `seeds ${m.chain_seeds.join(", ")}` : "none on file"])))}`;
+  }
+
+  // ── a model × ask grid for one sample ─────────────────────────────
+  function cell(s, m, ask, asDeclare) {
+    const fam = famOf(m), r = (s.runs[m] || {})[ask];
+    if (!has(m, ask)) return `<div><span class="a na">no trained form</span></div>`;
+    if (!r) return `<div><span class="a na">—</span></div>`;
+    const p = (s.prompts[ask] || {})[fam];
+    const a = r.answer;
+    let ok = r.ok, txt = show(a);
+    if (ask === "count") txt = `${a} phase${a === "1" ? "" : "s"}`;
+    else if (ask === "stop") txt = a === STOP ? "⏹ stop" : `${a || "(nothing)"} (one phase too many)`;
+    else if (asDeclare && ask === "second") { ok = !!a && a !== STOP; txt = a === STOP ? "⏹ stop (one phase)" : `a second phase: ${a || "(nothing)"}`; }
+    return `<div><span class="a ${ok ? "ok" : "no"}">${esc(txt)}</span>${promptView(p, r.output, "prompt")}</div>`;
+  }
+  function chainCell(s, m) {
+    const c = s.chain[m];
+    if (!c) return `<div><span class="a na">—</span></div>`;
+    const names = c.model_names.length ? c.model_names.join(" + ") : "(nothing)";
+    const how = famOf(m) === "xml5" ? `count ${c.count}` : c.model_stop ? "then the stop" : "no stop";
+    return `<div><span class="a ${c.model_every ? "ok" : c.model_first_ok ? "" : "no"}">${esc(names)}</span><span class="fmt">${esc(how)}${c.read ? ` · read ${esc(c.read)}` : ""}</span></div>`;
+  }
+  const ASKH = { read: "read → elements", first: "first species", second: "second, the first given", remainder: "second from the remainder", declare: "how many", facts: "", chain: "the chain alone" };
+  function grid(s, asks) {
+    const cols = asks.length;
+    return `<div class="mgrid" style="--cols:${cols}"><div class="r"><div class="h">model</div>${asks.map(a => `<div class="h">${esc(ASKH[a] || a)}</div>`).join("")}</div>
+      ${MODELS.map(m => `<div class="r${m.label === FEAT ? " feat" : ""}"><div>${esc(m.label)}<br><span class="fmt">${esc(m.format)}</span></div>${asks.map(a => a === "chain" ? chainCell(s, m.label) : a === "declare" ? cell(s, m.label, famOf(m.label) === "xml5" ? "count" : s.gold.length === 2 ? "second" : "stop", true) : cell(s, m.label, a)).join("")}</div>`).join("")}</div>`;
+  }
+  const goldLine = (s, asks) => { const r = (s.runs[FEAT] || {}); const g = asks.map(a => r[a] && r[a].gold_answer != null ? `${ASKH[a] || a}: <strong>${esc(show(r[a].gold_answer))}</strong>` : "").filter(Boolean); return g.length ? `<p class="note">gold — ${g.join(" · ")}</p>` : ""; };
+  function sampleCard(s, asks, withSpec) {
+    const declareNote = asks.includes("declare") ? `<p class="note">"how many": for xml7 / xml8 the slot after the ${s.gold.length === 2 ? "gold first name (a name = two phases declared, the stop = one)" : "gold name (the stop is right)"}; for xml5 / xml4 the count.</p>` : "";
+    return `<div class="card"><div class="top"><span class="ttl">${esc(s.gold.join(" + "))}</span><span class="sub">${esc(condText(s))} · ${s.bands.length} bands${s.libs ? ` · ${s.libs.n} LIBS lines` : ""}</span></div>
+      ${withSpec ? spectrum(s, s.remainder && asks.includes("remainder") ? s.remainder.bands : null) + legend(s) : ""}${goldLine(s, asks.filter(a => a !== "declare" && a !== "chain"))}${declareNote}${grid(s, asks)}</div>`;
+  }
+
+  // ── the activity tabs ─────────────────────────────────────────────
+  function tabRead() {
+    const cards = SAMPLES.filter(s => s.libs);
+    return panel("Read: LIBS lines → the element set", lineage([{ section: "by set" }, ...bySetRows("read", "by_set")]), "The same prompt in every lineage (corpus_xml4.read_parts: the LIBS block, the element set the blank). The target is the element set of every phase whose lines are in the block.")
+      + `<div class="cards">${cards.map(s => sampleCard(s, ["read"], false)).join("")}</div>`;
+  }
+  function tabFirst() {
+    const cards = SAMPLES.filter(s => s.bands.length && !s.no_owners);
+    return panel("The first species from the block", lineage([{ section: "by set" }, ...bySetRows("first", "by_set")]), "xml7 / xml8: slot 1; xml5 / xml4: the lookup on the whole block. With LIBS, xml8 and xml5 / xml4 show the gold element set beside the block (their trained form); xml7's slot never carried one. Any phase the tie rule allows counts as right.")
+      + `<div class="cards">${cards.map(s => sampleCard(s, ["first"], true)).join("")}</div>`;
+  }
+  function tabSecond() {
+    const cards = SAMPLES.filter(s => s.remainder);
+    const classes = ["right", "stopped early", "repeated the first name", "another name", "nothing"];
+    const clsRows = key => MODELS.filter(m => get(m.label, key, "classes")).map(m => { const o = get(m.label, key, "classes"), t = Object.values(o).reduce((a, b) => a + b, 0); return [esc(m.label), ...classes.map(c => o[c] ? pct(o[c] / t) : "–")]; });
+    return panel("The second species, the first name given", lineage([{ section: "by set" }, ...bySetRows("second", "by_set")]), "xml8's elslot row and xml7's slot 2: the full block, the gold first name declared, the second the blank. xml5 / xml4 have no such row; their nearest is the remainder ask below.")
+      + panel("The second species from the remainder", lineage([{ section: "by set" }, ...bySetRows("remainder", "by_set")]), "The bands the gold first phase does not own (a shared band goes with the first, as the corpus's own fills do), rel renormalised, slot 1 / the lookup on them — the ask every lineage trained. xml8's line: the elements the first phase does not explain; xml5 / xml4's: the sample's whole set, as their lookups were trained.")
+      + `<div class="grid2">${panel("What a second-slot answer is", tbl(["model", ...classes.map(c => "#" + c)], clsRows("second")), "The first name given, two-phase samples.")}${panel("What a remainder answer is", tbl(["model", ...classes.map(c => "#" + c)], clsRows("remainder")), "\"repeated the first name\": the model named the phase whose bands were removed.")}</div>`
+      + `<div class="cards">${cards.map(s => sampleCard(s, ["second", "remainder", "declare"], true)).join("")}</div>`;
+  }
+  function tabDeclare() {
+    const cards = SAMPLES.filter(s => s.bands.length && !s.no_owners);
+    return panel("How many phases", lineage([{ section: "two-phase samples: declares two" }, ...bySetRows("declare", "two_by_set"), { section: "one-phase samples: declares one" }, ...bySetRows("declare", "one_by_set"),
+        { section: "xml7 / xml8: the stop after every gold name" }, ...bySetRows("stop_after_all", "by_set")]),
+      "xml7 / xml8 decide phase by phase: slot 2 given the first name answers a name (two phases) or the stop (one); after every gold name the slot should answer the stop. xml5 / xml4 write the count before any name. The two are read as the same decision: did the model declare the sample's phase count?")
+      + `<div class="cards">${cards.map(s => sampleCard(s, ["declare"], true)).join("")}</div>`;
+  }
+  function tabFacts() {
+    const g = ["trained", "val", "untouched"];
+    const rows = [{ section: "species → formula" }, ...g.map(x => ({ label: x, get: l => get(l, "facts", `species_formula_${x}`) })), { section: "species → elements" }, ...g.map(x => ({ label: x, get: l => get(l, "facts", `species_elements_${x}`) }))];
+    const untrained = MODELS.filter(m => RO[m.label] && RO[m.label].facts && !RO[m.label].facts.trained_shape).map(m => m.label);
+    const fcard = f => `<div class="card"><div class="top"><span class="ttl">${esc(f.species)}</span>${chip("NONE", f.group)}</div><p class="note">gold — formula <strong>${esc(f.gold.species_formula)}</strong> · elements <strong>${esc(f.gold.species_elements)}</strong></p>
+      <div class="mgrid" style="--cols:2"><div class="r"><div class="h">model</div><div class="h">species → formula</div><div class="h">species → elements</div></div>
+      ${MODELS.map(m => `<div class="r${m.label === FEAT ? " feat" : ""}"><div>${esc(m.label)}<br><span class="fmt">${esc(m.format)}${untrained.includes(m.label) ? " · untrained shape" : ""}</span></div>${["species_formula", "species_elements"].map(a => { const r = (f.runs[m.label] || {})[a]; if (!r) return `<div><span class="a na">—</span></div>`; return `<div><span class="a ${r.ok ? "ok" : "no"}">${esc(r.answer || "(nothing)")}</span>${promptView((f.prompts[a] || {})[famOf(m.label)], r.output, "prompt")}</div>`; }).join("")}</div>`).join("")}</div></div>`;
+    return panel("The facts", lineage(rows), `Trained: in the stage-2 records. Val: in the records, their rows held out. Untouched: in no record corpus. xml7 / xml8 ask one field from one; xml5 asks the triad with one blank (the other two fields given, so its asks carry more).${untrained.length ? ` ${untrained.join(", ")} never trained a fact row: asked in xml5's form, an untrained shape.` : ""}`)
+      + `<div class="cards">${FACTS.map(fcard).join("")}</div>`;
+  }
+  function tabChain() {
+    const cards = SAMPLES.filter(s => Object.keys(s.chain).length);
+    const rows = [];
+    for (const k of ["every", "first", "count", "exact"]) {
+      rows.push({ section: { every: "every phase named, the model alone", first: "the first name right", count: "the count right (the names the model wrote = the phases)", exact: "the exact set (nothing extra)" }[k] });
+      rows.push(...bySetRows("chain", "by_set", k));
+    }
+    return panel("The chain, the model alone", lineage(rows), "probe_xml7's driver through each format's own shapes, scored on the model's own names before any code check: xml7 / xml8 read then slots until the stop; xml5 / xml4 the count, then a lookup per fill. Seeds 1–3 where on file (the models table on the Findings tab); the cards show seed 1.")
+      + `<div class="cards">${cards.map(s => sampleCard(s, ["chain"], true)).join("")}</div>`;
+  }
+  function tabSamples() {
+    const groups = META.groups.filter(g => SAMPLES.some(s => s.group === g.key));
+    if (!st.group || !groups.some(g => g.key === st.group)) st.group = groups[0].key;
+    const items = SAMPLES.filter(s => s.group === st.group);
+    if (!items.some(s => s.id === st.id)) st.id = items[0].id;
+    const s = SAMPLES.find(x => x.id === st.id);
+    const asks = ["read", "first", "second", "remainder", "declare", "chain"].filter(a => a === "read" ? s.libs : a === "second" || a === "remainder" ? s.remainder : a === "chain" ? Object.keys(s.chain).length : s.bands.length && !s.no_owners);
+    const verdict = x => { const r = (x.runs[FEAT] || {}); const k = x.remainder ? "second" : "first"; return r[k] ? (r[k].ok ? ["HIT", "right"] : ["MISS", "wrong"]) : ["NONE", "–"]; };
+    const tw = s.twin ? SAMPLES.find(x => x.key === s.twin) : null;
+    return `<section class="work"><nav class="rail" aria-label="Samples"><div class="groups" id="sgroups">${groups.map(g => `<button type="button" data-g="${g.key}" aria-pressed="${g.key === st.group}">${esc(g.title)}<span class="c">${SAMPLES.filter(x => x.group === g.key).length}</span></button>`).join("")}</div>
+      <div class="list" id="slist">${items.map(x => { const v = verdict(x); return `<button type="button" class="item" data-id="${x.id}" aria-current="${x.id === st.id}"><span class="nm">${esc(x.gold.join(" + "))}</span><span class="cd">${esc(condText(x))}</span>${chip(v[0], v[1])}</button>`; }).join("")}</div>
+      <p class="note"><kbd>↑</kbd> <kbd>↓</kbd> sample · the chip: ${esc(FEAT)}'s ${SAMPLES.some(x => x.remainder) ? "second-slot" : "first"} answer</p></nav>
+      <article class="section"><div class="card"><div class="top"><h2>${esc(s.gold.join(" + "))}</h2><span class="sub">${esc(condText(s))}${s.hom_pair ? " · a Handbook associate pair" : ""}</span></div>
+        ${spectrum(s, s.remainder ? s.remainder.bands : null)}${legend(s)}${tw ? `<p class="note">${tw.libs ? "With" : "Without"} LIBS, the same bands: <button type="button" data-twin="${tw.id}">open the twin</button></p>` : ""}
+        ${goldLine(s, asks.filter(a => a !== "declare" && a !== "chain"))}${grid(s, asks)}</div></article></section>`;
+  }
+
+  // ── tabs and events ───────────────────────────────────────────────
+  const TABS = [["findings", "Findings", findings], ["second", "The second phase", tabSecond], ["first", "The first species", tabFirst], ["read", "The read", tabRead],
+    ["declare", "How many phases", tabDeclare], ["facts", "Facts", tabFacts], ["chain", "The chain alone", tabChain], ["samples", "Sample by sample", tabSamples]];
+  function render() {
+    if (!TABS.some(t => t[0] === st.tab)) st.tab = "findings";
+    $("tabs").innerHTML = TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === st.tab}">${esc(l)}</button>`).join("");
+    $("main").innerHTML = TABS.find(t => t[0] === st.tab)[2]();
+    save();
+  }
+  document.addEventListener("click", e => {
+    const t = e.target.closest("[data-tab]"); if (t) { st.tab = t.dataset.tab; render(); window.scrollTo(0, 0); return; }
+    const g = e.target.closest("#sgroups button"); if (g) { st.group = g.dataset.g; st.id = null; render(); return; }
+    const it = e.target.closest("#slist .item"); if (it) { st.id = it.dataset.id; render(); return; }
+    const tw = e.target.closest("[data-twin]"); if (tw) { const x = SAMPLES.find(s => s.id === tw.dataset.twin); if (x) { st.group = x.group; st.id = x.id; render(); } }
+  });
+  document.addEventListener("keydown", e => {
+    if (st.tab !== "samples" || e.target.closest("input, textarea, select") || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const items = SAMPLES.filter(s => s.group === st.group), i = items.findIndex(s => s.id === st.id), j = Math.max(0, Math.min(items.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)));
+      if (j !== i) { st.id = items[j].id; render(); }
+    }
+  });
+  $("model-label").innerHTML = `${MODELS.length} models · the RL base <span class="mono">${esc(FEAT)}</span> shaded`;
+  $("foot").innerHTML = `<p>Precomputed ${esc(META.built_at.replace("T", " "))} from the lineage matrix (probe_lineage.py, each model's Q8 through llama-server, greedy) and the chain readouts on file (probe_xml7 --mode chain). Prompts are the corpus builders' bytes (schema/xml8.rng, xml7.rng, xml5 / xml4's rows); the samples are probe_steps.build's mf2 seed-1 sets. Local only.</p>`;
+  const hash = (location.hash || "").slice(1);
+  if (hash === "smoke") {  // the headless check: every tab and every sample rendered once, the outcome in the title
+    let n = 0, bad = "";
+    try { for (const [k] of TABS) { st.tab = k; render(); n++; } st.tab = "samples"; for (const s of SAMPLES) { st.group = s.group; st.id = s.id; render(); n++; } }
+    catch (e) { bad = String(e && e.stack || e); }
+    document.title = bad ? `smoke FAILED after ${n}: ${bad}` : `smoke ok: ${n} renders`;
+    return;
+  }
+  if (TABS.some(t => t[0] === hash)) st.tab = hash;
+  render();
+})();
+</script>
