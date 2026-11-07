@@ -132,6 +132,70 @@ def probe_rows(records: str, realmix: str, seeds: list[int], frac: float) -> dic
     return out
 
 
+def pairs_in(phases) -> set[frozenset]:
+    return {frozenset((a, b)) for i, a in enumerate(phases) for b in phases[i + 1 :]}
+
+
+def pair_key(r: dict) -> tuple:
+    """The species pair (or single) a row is about: its `pair` when it carries one (a twin names one phase but belongs
+    to a pair), else its phases."""
+    return tuple(sorted(r.get("pair") or r["phases"]))
+
+
+CORPUS_SHARES = (0.25, 0.5, 0.75)  # the stage-2 corpus's two-phase shares (clean = a single)
+
+
+def corpus_twin_rows(pairs, records: str, frac: float, seed: int, shares=CORPUS_SHARES) -> tuple[dict, dict, dict]:
+    """§30g: xstop rows built FROM the corpus's own pairs (operator, 2026-11-07: "not to introduce new info during the
+    RL stage, but allow the model to learn from the pairs already trained in the base") -- for each (a, b) a floored
+    two-phase mixture at a corpus share (probe_steps.mixture_capped; the probe's rel floor 0.03 and minor floor 2), then
+    its impurity twin (the minor's own bands replaced by impurity positions: probe_block_geometry.impurity_twin), the
+    slot-2 prompt given the major's name in both forms (the elements line = the major's own set / none), the gold the
+    stop. No new species and no new pair: a known shape's negative from known parts. (train, held, skipped) by the
+    pair's holdout hash; a row keeps `pair`. Deterministic in (pairs, seed): rl_flips.replay rebuilds it."""
+    import dataclasses
+
+    import corpus_xml2 as x2
+    import corpus_xml4 as x4
+    import corpus_xml5 as x5
+    import probe_block_geometry as pbg
+    import probe_steps as ps
+
+    p7.FORMAT = "xml8"
+    recs, _, pool = pbg.pool_species(records)
+    by = {r.species: r for r in recs}
+    _, mpeaks, _ = ps.pm.load_pool(records)
+    rng = random.Random(f"ctwin|{seed}")
+    train: dict = {"xstop": []}
+    held: dict = {"xstop": []}
+    skipped: collections.Counter = collections.Counter()
+    for a, b in sorted({tuple(sorted(p)) for p in pairs}):
+        share = rng.choice(shares)  # drawn before any skip: the draw sequence is a function of the pair list alone
+        if a not in mpeaks or b not in mpeaks or a not in by or b not in by:
+            skipped["unknown species"] += 1
+            continue
+        s = ps.mixture_capped(by, mpeaks, a, b, share, ps.MIX_CAP)
+        top = max((r for _, r, _ in s.bands), default=1.0) or 1.0
+        s = x2.Sample([(bb, r, o) for bb, r, o in s.bands if r / top >= 0.03], s.grid, s.show_rel, list(s.phases), s.libs, s.kind, dict(s.meta), s.libs_bare)
+        f = x5.apply_floor(s, 4, minor_floor=2, skip=True)
+        if f is None or len(f.phases) < 2:
+            skipped["under the floor"] += 1
+            continue
+        first = p7.gold_order(f)[0]
+        major = next(i for i, (n, _) in enumerate(f.phases) if n == first)
+        if not any(o and major not in o for _, _, o in f.bands):
+            skipped["no minor band"] += 1
+            continue
+        twin = pbg.impurity_twin(f, major, rng, pool)
+        dest = held if held_out("pair|" + "|".join((a, b)), frac) else train
+        for elements in ("gold", "none"):
+            t = dataclasses.replace(twin, meta={**twin.meta, "read": x4.elements_of(twin)}) if elements == "gold" else twin
+            dest["xstop"].append({"prompt": p7.slot_prompt(t, [first]), "gold": STOP, "phases": [first], "pair": [a, b], "declared": [first],
+                                  "kind": "x8:elslot" if elements == "gold" else "x8:slot", "libs": elements == "gold", "category": "xstop",
+                                  "n_phases": 1, "phase_index": 1, "share": share})  # fmt: skip
+    return train, held, dict(skipped)
+
+
 class Stream:
     """Prompts a step: categories by weight, rows uniform within a category (with replacement)."""
 
@@ -142,6 +206,67 @@ class Stream:
 
     def draw(self, n: int) -> list[dict]:
         return [self.rng.choice(self.train[c]) for c in self.rng.choices(self.cats, self.w, k=n)]
+
+
+class EpochStream(Stream):
+    """§30g: a Stream whose `epoch_cats` are drawn WITHOUT replacement over species pairs -- an epoch visits every pair of
+    the category once (one of its rows, at random), in a fresh shuffle each epoch; the other categories as Stream draws
+    them. Coverage, not steps: r52's uniform stream reached a third of the trained pairs in 600 steps (§30f)."""
+
+    def __init__(self, train: dict, weights: dict, seed: int, epoch_cats=("pair2", "xstop")):
+        super().__init__(train, weights, seed)
+        self.epoch_cats = [c for c in epoch_cats if c in self.cats]
+        self.by_pair: dict = {c: collections.defaultdict(list) for c in self.epoch_cats}
+        for c in self.epoch_cats:
+            for r in train[c]:
+                self.by_pair[c][pair_key(r)].append(r)
+        self.queue: dict = {c: [] for c in self.epoch_cats}
+        self.epochs = {c: 0 for c in self.epoch_cats}
+
+    def steps_per_epoch(self, batch: int) -> float:
+        """The expected steps until the largest epoch category has visited every pair once."""
+        tot = sum(self.w)
+        return max(len(self.by_pair[c]) / (batch * self.w[self.cats.index(c)] / tot) for c in self.epoch_cats)
+
+    def _refill(self, c: str) -> None:
+        keys = sorted(self.by_pair[c])
+        self.rng.shuffle(keys)
+        self.queue[c] = [self.rng.choice(self.by_pair[c][k]) for k in keys]
+        self.epochs[c] += 1
+
+    def draw(self, n: int) -> list[dict]:
+        out = []
+        for c in self.rng.choices(self.cats, self.w, k=n):
+            if c in self.epoch_cats:
+                if not self.queue[c]:
+                    self._refill(c)
+                out.append(self.queue[c].pop())
+            else:
+                out.append(self.rng.choice(self.train[c]))
+        return out
+
+
+def population(cfg: dict) -> tuple[dict, dict, dict]:
+    """(train, held, notes) from a run's configuration (argparse's namespace as a dict, or its run.json): the corpus slot
+    rows, plus the probe twins at `twin_seeds` (the first r53 design) and / or the corpus-pair twins (`corpus_twins`,
+    §30g). rl_flips.replay rebuilds a run's population from its run.json through this one function."""
+    train, held = load_rows(cfg["corpus"], cfg["holdout_frac"])
+    notes: dict = {}
+    if cfg.get("twin_seeds"):
+        extra = probe_rows(cfg["records"], cfg["realmix"], [int(s) for s in str(cfg["twin_seeds"]).split(",")], cfg["holdout_frac"])
+        for c in extra:
+            train[c] += extra[c]
+    if cfg.get("corpus_twins"):
+        pairs = {p for d in (train, held) for rows in d.values() for r in rows for p in pairs_in(r["phases"])}
+        tw_train, tw_held, skipped = corpus_twin_rows(pairs, cfg["records"], cfg["holdout_frac"], cfg["seed"])
+        train["xstop"] += tw_train["xstop"]
+        held["xstop"] += tw_held["xstop"]
+        notes["corpus_twins"] = {"pairs": len(pairs), "train_rows": len(tw_train["xstop"]), "held_rows": len(tw_held["xstop"]), "skipped": skipped}
+    return train, held, notes
+
+
+def make_stream(cfg: dict, train: dict, weights: dict) -> Stream:
+    return EpochStream(train, weights, cfg["seed"]) if cfg.get("stream") == "epoch" else Stream(train, weights, cfg["seed"])
 
 
 # ── the reward ───────────────────────────────────────────────────────
@@ -320,24 +445,30 @@ def run(args) -> int:
     path = registry.resolve(registry.load(), args.init) if not os.path.isdir(os.path.expanduser(args.init)) else os.path.expanduser(args.init)
     os.makedirs(args.out, exist_ok=True)
     t0 = time.time()
-    train, held = load_rows(args.corpus, args.holdout_frac)
-    if args.twin_seeds:
-        extra = probe_rows(args.records, args.realmix, [int(s) for s in args.twin_seeds.split(",")], args.holdout_frac)
-        for c in extra:
-            train[c] += extra[c]
+    train, held, notes = population(vars(args))
     weights = parse_weights(args.weights)
     census = {c: len(train[c]) for c in CATEGORIES}
     census_held = {c: len(held[c]) for c in CATEGORIES}
-    print(f"[{time.time() - t0:.0f}s] rows: train {census}, held {census_held}; weights {weights}", flush=True)
+    print(f"[{time.time() - t0:.0f}s] rows: train {census}, held {census_held}; weights {weights}; {notes}", flush=True)
     twins = twin_items(args.records, args.realmix) if args.twins else []
     slices = eval_slices(held, twins, args.eval_n, args.seed)
+    if args.eval_train:  # fixed slices of TRAINING rows: the reward on the pairs the stream visits (§30f: the gain sits there)
+        rng_t = random.Random(args.seed + 1)
+        for c in ("pair2", "xstop"):
+            if train.get(c):
+                slices[f"train_{c}"] = rng_t.sample(train[c], min(args.eval_n, len(train[c])))
     print(f"[{time.time() - t0:.0f}s] eval slices: { {c: len(v) for c, v in slices.items()} }", flush=True)
-    stream = Stream(train, weights, args.seed)
+    stream = make_stream(vars(args), train, weights)
+    if isinstance(stream, EpochStream):
+        spe = stream.steps_per_epoch(args.batch)
+        if args.epochs:
+            args.steps = math.ceil(args.epochs * spe)
+        print(f"[{time.time() - t0:.0f}s] epoch stream: pairs {dict((c, len(stream.by_pair[c])) for c in stream.epoch_cats)}; {spe:.0f} steps an epoch; steps {args.steps}", flush=True)
     model, tok = load_policy(path, args.device, args.rank)
     model.print_trainable_parameters()
     params = [p for p in model.parameters() if p.requires_grad]
     opt = torch.optim.AdamW(params, lr=args.lr, betas=(0.9, 0.99), weight_decay=0.0)
-    json.dump({**vars(args), "init_path": path, "train_rows": census, "held_rows": census_held, "weights": weights, "eval_n": {c: len(v) for c, v in slices.items()}},
+    json.dump({**vars(args), "init_path": path, "train_rows": census, "held_rows": census_held, "weights": weights, "eval_n": {c: len(v) for c, v in slices.items()}, "population": notes},
               open(os.path.join(args.out, "run.json"), "w"), indent=1, default=str)  # fmt: skip
     log = open(os.path.join(args.out, "train.jsonl"), "a", encoding="utf-8")
 
@@ -433,6 +564,10 @@ def main() -> int:
     ap.add_argument("--holdout-frac", type=float, default=0.1)
     ap.add_argument("--weights", default="", help="pair2=0.4,single_stop=0.4,pair_stop=0.1,triple=0.1[,xpair=…,xstop=…]")
     ap.add_argument("--twin-seeds", default="", help="the probe sets' draws at these seeds (never 1) as xpair / xstop rows; give them weight")
+    ap.add_argument("--corpus-twins", action="store_true", help="§30g: xstop rows built from the corpus's own pairs (impurity twins of the trained pairs; the held-out pairs' twins go to the eval)")
+    ap.add_argument("--stream", choices=("uniform", "epoch"), default="uniform", help="epoch: pair2 and xstop drawn without replacement over pairs (an epoch visits every pair once)")
+    ap.add_argument("--epochs", type=float, default=0.0, help="with --stream epoch: set --steps to this many epochs of the largest epoch category")
+    ap.add_argument("--no-eval-train", dest="eval_train", action="store_false", help="skip the fixed slices of training pair2 / xstop rows in the eval")
     ap.add_argument("--eval-every", type=int, default=50)
     ap.add_argument("--eval-n", type=int, default=512, help="rows an eval slice")
     ap.add_argument("--no-twins", dest="twins", action="store_false")

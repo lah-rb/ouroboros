@@ -33,50 +33,50 @@ def pairs_of(phases) -> set[frozenset]:
     return {frozenset((a, b)) for i, a in enumerate(phases) for b in phases[i + 1 :]}
 
 
+def row_pairs(r: dict) -> set[frozenset]:
+    """The pairs a row is about: its `pair` when it carries one (a corpus twin names one phase but belongs to a pair)."""
+    return pairs_of(r.get("pair") or r["phases"])
+
+
 def pair_sets(train: dict, held: dict) -> tuple[set, set, set]:
-    """(trained pairs, held-out pairs, trained singles) from train_grpo.load_rows' row dicts; a pair seen in any
-    trained row counts as trained."""
+    """(trained pairs, held-out pairs, trained singles) from train_grpo's row dicts; a pair seen in any trained row
+    counts as trained."""
     trained, heldp, singles = set(), set(), set()
     for rows in train.values():
         for r in rows:
-            trained |= pairs_of(r["phases"])
-            if len(r["phases"]) == 1:
+            trained |= row_pairs(r)
+            if len(r["phases"]) == 1 and not r.get("pair"):
                 singles.add(r["phases"][0])
     for rows in held.values():
         for r in rows:
-            heldp |= pairs_of(r["phases"])
+            heldp |= row_pairs(r)
     return trained, heldp - trained, singles
 
 
-def sampled_from(train: dict, weights: dict, seed: int, steps: int, batch: int):
-    """Replay a run's stream: (Counter of pairs drawn, Counter of singles drawn, Counter of categories drawn)."""
-    import train_grpo as T
-
-    stream = T.Stream(train, weights, seed)
+def sampled_from(stream, steps: int, batch: int):
+    """Replay a stream: (Counter of pairs drawn, Counter of singles drawn, Counter of categories drawn)."""
     pairs: collections.Counter = collections.Counter()
     singles: collections.Counter = collections.Counter()
     cats: collections.Counter = collections.Counter()
     for _ in range(steps):
         for r in stream.draw(batch):
             cats[r["category"]] += 1
-            if len(r["phases"]) == 1:
+            if len(r["phases"]) == 1 and not r.get("pair"):
                 singles[r["phases"][0]] += 1
-            for p in pairs_of(r["phases"]):
+            for p in row_pairs(r):
                 pairs[p] += 1
     return pairs, singles, cats
 
 
 def replay(run: dict) -> dict:
-    """A run.json -> the pair classes and the replayed draws: {trained, held, singles, sampled, sampled_singles, cats}."""
+    """A run.json -> the pair classes and the replayed draws: {trained, held, singles, sampled, sampled_singles, cats}.
+    The population and the stream come from train_grpo's own builders, so a run replays whatever its design was."""
     import train_grpo as T
 
-    train, held = T.load_rows(run["corpus"], run["holdout_frac"])
-    if run.get("twin_seeds"):
-        extra = T.probe_rows(run["records"], run["realmix"], [int(s) for s in str(run["twin_seeds"]).split(",")], run["holdout_frac"])
-        for c in extra:
-            train[c] += extra[c]
+    train, held, _ = T.population(run)
     trained, heldp, singles = pair_sets(train, held)
-    pairs, ssingles, cats = sampled_from(train, run["weights"], run["seed"], run["steps"], run["batch"])
+    stream = T.make_stream(run, train, run["weights"])
+    pairs, ssingles, cats = sampled_from(stream, run["steps"], run["batch"])
     return {"trained": trained, "held": heldp, "singles": singles, "sampled": pairs, "sampled_singles": ssingles, "cats": cats}
 
 

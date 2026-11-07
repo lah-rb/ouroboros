@@ -22,14 +22,24 @@ def test_the_stream_replays_the_same_draws_twice():
     the draws cover the categories in the weights' proportions."""
     train = {"pair2": [_row(("A", "B"), "pair2"), _row(("C", "D"), "pair2"), _row(("E", "F"), "pair2")],
              "single_stop": [_row(("G",), "single_stop"), _row(("H",), "single_stop")], "pair_stop": [], "triple": [_row(("A", "B", "C"), "triple")]}  # fmt: skip
+    import train_grpo as T
+
     w = {"pair2": 0.5, "single_stop": 0.4, "triple": 0.1}
-    p1, s1, c1 = F.sampled_from(train, w, 1, 50, 8)
-    p2, s2, c2 = F.sampled_from(train, w, 1, 50, 8)
+    p1, s1, c1 = F.sampled_from(T.Stream(train, w, 1), 50, 8)
+    p2, s2, c2 = F.sampled_from(T.Stream(train, w, 1), 50, 8)
     assert (p1, s1, c1) == (p2, s2, c2)
     assert sum(c1.values()) == 400 and set(c1) == {"pair2", "single_stop", "triple"}
     assert c1["pair2"] > c1["triple"] and frozenset(("A", "B")) in p1 and s1["G"] + s1["H"] == c1["single_stop"]
-    p3, _, _ = F.sampled_from(train, w, 2, 50, 8)
+    p3, _, _ = F.sampled_from(T.Stream(train, w, 2), 50, 8)
     assert p3 != p1  # another seed is another stream
+    # the same through the run-config path: a uniform run.json replays as Stream, an epoch one as EpochStream
+    assert type(T.make_stream({"stream": "uniform", "seed": 1}, train, w)) is T.Stream
+    assert type(T.make_stream({"stream": "epoch", "seed": 1}, train, w)) is T.EpochStream
+    # a corpus twin counts for its pair, not as a single
+    tw = {"prompt": "", "phases": ["A"], "pair": ["B", "A"], "category": "xstop"}
+    assert F.row_pairs(tw) == {frozenset(("A", "B"))}
+    tr, hd, sg = F.pair_sets({"xstop": [tw], "single_stop": [_row(("G",), "single_stop")]}, {})
+    assert tr == {frozenset(("A", "B"))} and sg == {"G"}
 
 
 def test_pair_classes_and_pair_sets():
