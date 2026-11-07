@@ -1,0 +1,109 @@
+"""GRPO on the slot-2 decision (§30e): the reward is one for the gold decision only; the held-out split is stable and
+leaks no pair; the stream draws by category weight; advantages are group-normalised with no signal from a flat group;
+the batch builder aligns completions to the kept logits; the loss's gradient pushes a rewarded completion up."""
+
+from __future__ import annotations
+
+import json
+import random
+
+import pytest
+
+import probe_xml7 as p7
+import train_grpo as tg
+
+STOP = p7.STOP
+
+
+def row(phases, declared, kind="x8:elslot"):
+    return {"phases": phases, "declared": declared, "kind": kind}
+
+
+def test_the_reward_is_one_for_the_gold_decision_only():
+    pair = row(["Quartz", "Calcite"], ["Quartz"])
+    assert tg.reward("Calcite</species></phase>\n</sample><|endoftext|>", pair) == 1.0
+    assert tg.reward("Calcite", pair) == 1.0 and tg.reward(" calcite</species>", pair) == 1.0  # the lineage's name match
+    assert tg.reward("Quartz</species>", pair) == 0.0  # a repeat
+    assert tg.reward("Dolomite</species>", pair) == 0.0 and tg.reward("", pair) == 0.0 and tg.reward("</species>", pair) == 0.0
+    assert tg.reward(STOP + "</species>", pair) == 0.0  # the stop too early
+    single = row(["Quartz"], ["Quartz"])
+    assert tg.reward(STOP, single) == 1.0 and tg.reward("Calcite</species>", single) == 0.0
+    triple = row(["Quartz", "Calcite", "Dolomite"], ["Quartz"])
+    assert tg.reward("Dolomite</species>", triple) == 1.0 and tg.reward("Calcite</species>", triple) == 1.0  # either remaining phase
+    assert tg.reward(STOP, row(["Quartz", "Calcite", "Dolomite"], ["Quartz", "Calcite", "Dolomite"])) == 1.0
+
+
+def test_the_categories_and_the_declared_names():
+    p = '<sample>\n<raman resolution_cm1="1"><band>1 2 0</band></raman>\n<phase id="1"><species>Quartz</species></phase><phase id="2"><species>Monazite-(Ce)</species></phase><phase id="3"><species><|fim_middle|>'
+    assert tg.declared(p) == ["Quartz", "Monazite-(Ce)"]
+    assert tg.category({"kind": "x8:elslot", "n_phases": 2, "phase_index": 1}) == "pair2"
+    assert tg.category({"kind": "x8:slot", "n_phases": 2, "phase_index": 2}) == "pair_stop"
+    assert tg.category({"kind": "x8:elslot", "n_phases": 1, "phase_index": 1}) == "single_stop"
+    assert tg.category({"kind": "x8:slot", "n_phases": 3, "phase_index": 2}) == "triple"
+    assert tg.category({"kind": "x8:elslot", "n_phases": 2, "phase_index": 0}) is None and tg.category({"kind": "x8:read", "n_phases": 2, "phase_index": 1}) is None
+
+
+def test_the_split_is_stable_and_leaks_no_held_out_pair(tmp_path):
+    rng = random.Random(0)
+    species = [f"Sp{i}" for i in range(60)]
+    rows = []
+    for i in range(400):
+        n = rng.choice([1, 2, 2, 3])
+        ph = rng.sample(species, n)
+        for k in range(1, n + 1):
+            decl = "".join(f'<phase id="{j + 1}"><species>{ph[j]}</species></phase>' for j in range(k))
+            rows.append({"kind": "x8:slot", "n_phases": n, "phase_index": k, "phases": ph, "completion": ph[k] if k < n else STOP, "libs": False,
+                         "prompt": f"<sample>\n<raman></raman>\n{decl}<phase id=\"{k + 1}\"><species><|fim_middle|>"})  # fmt: skip
+    f = tmp_path / "xml_fim.jsonl"
+    f.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    train, held = tg.load_rows([str(f)], 0.2)
+    train2, held2 = tg.load_rows([str(f)], 0.2)
+    assert {c: len(v) for c, v in train.items()} == {c: len(v) for c, v in train2.items()}  # the hash split is stable
+    held_pairs = {frozenset(p) for c in held for r in held[c] if len(r["phases"]) >= 2 for p in [(a, b) for i, a in enumerate(r["phases"]) for b in r["phases"][i + 1 :]] if tg.held_out("pair|" + "|".join(sorted(p)), 0.2)}
+    for c in train:
+        for r in train[c]:
+            ph = r["phases"]
+            assert all(frozenset((a, b)) not in held_pairs for i, a in enumerate(ph) for b in ph[i + 1 :])
+            if len(ph) == 1:
+                assert not tg.held_out("sp|" + ph[0], 0.2)
+    assert sum(len(v) for v in held.values()) > 0 and all(r["declared"] == r["phases"][: r["phase_index"]] for c in train for r in train[c])
+    s = tg.Stream(train, {"pair2": 0.5, "single_stop": 0.5, "pair_stop": 0.0, "triple": 0.0}, seed=1)
+    draw = s.draw(400)
+    cats = {r["category"] for r in draw}
+    assert cats <= {"pair2", "single_stop"} and 120 < sum(r["category"] == "pair2" for r in draw) < 280
+
+
+def test_advantages_are_group_normalised():
+    a = tg.advantages([1, 0, 0, 0, 1, 1, 1, 1], 4)
+    assert a[4:] == [0.0] * 4 and a[0] > 0 and a[1] < 0 and abs(a[1] - a[2]) < 1e-9 and abs(sum(a[:4])) < 1e-6
+    assert tg.advantages([0, 0], 2) == [0.0, 0.0]
+
+
+class Tok:
+    pad_token_id, eos_token_id = 9, 8
+
+    def __call__(self, text, add_special_tokens=False):
+        return {"input_ids": [int(c) for c in text]}
+
+
+def test_the_batch_builder_aligns_completions_to_the_kept_logits():
+    torch = pytest.importorskip("torch")
+    ids, att, pos, cmask, lc = tg.build_batch(Tok(), ["123", "45"], [[6, 8], [7, 6, 6, 8]], "cpu")
+    assert lc == 4 and ids.shape == (2, 7)
+    assert ids[0].tolist() == [1, 2, 3, 6, 8, 9, 9] and ids[1].tolist() == [9, 4, 5, 7, 6, 6, 8]
+    assert att[1].tolist() == [0, 1, 1, 1, 1, 1, 1] and pos[1].tolist() == [0, 0, 1, 2, 3, 4, 5]  # positions count from the first real token
+    assert cmask.tolist() == [[1, 1, 0, 0], [1, 1, 1, 1]]
+    # the loss: a rewarded completion's log-probability rises, a punished one falls; a flat group only pays the KL
+    lp = torch.tensor([[-1.0, -1.0, 0.0, 0.0], [-2.0, -2.0, -2.0, -2.0]], requires_grad=True)
+    lp_ref = lp.detach().clone()
+    loss, kl = tg.grpo_loss(lp, lp_ref, cmask, torch.tensor([1.0, -1.0]), beta=0.04)
+    loss.backward()
+    assert kl.item() == pytest.approx(0.0) and lp.grad[0, 0] < 0 and lp.grad[1, 0] > 0 and lp.grad[0, 2] == 0  # d loss / d lp: negative = push up
+    lp2 = torch.tensor([[-1.0, -1.0, 0.0, 0.0]], requires_grad=True)
+    loss2, kl2 = tg.grpo_loss(lp2, torch.tensor([[-0.5, -0.5, 0.0, 0.0]]), cmask[:1], torch.tensor([0.0]), beta=0.04)
+    assert kl2.item() > 0 and loss2.item() == pytest.approx(0.04 * kl2.item())
+
+
+def test_the_weights_parse():
+    w = tg.parse_weights("pair2=0.5,single_stop=0.5,pair_stop=0,triple=0")
+    assert w == {"pair2": 0.5, "single_stop": 0.5, "pair_stop": 0.0, "triple": 0.0} and tg.parse_weights("") == tg.DEFAULT_WEIGHTS

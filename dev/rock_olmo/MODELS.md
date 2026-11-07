@@ -10,7 +10,7 @@ Naming scheme (adopted 2026-10-14, revised 2026-10-26): `p<section>-c<corpus>-<f
 | `c6` | corpus version: `~/corpora/rock-olmo-training/c6` (a link to `v6`) |
 | `xml1` | strategy family and its system version: moved by hand, only for a sufficient departure from the previous system (see Versions); stage-0 / stage-1 checkpoints carry the version current when they were trained |
 | `r21` | the training-attempt counter, one sequence across every family from LoRA run 1 (PROCEDURE 11): a launch takes the next number (Runs) and keeps it; its planned stages, kept checkpoints and smoke share it |
-| `s2` | training stage: `s0` primer, `s1` pile, `s2` fill/anneal; `a` = an anneal of that stage |
+| `s2` | training stage: `s0` primer, `s1` pile, `s2` fill/anneal, `s3` the RL stage on an s2a endpoint (§30e); `a` = an anneal of that stage |
 | `-e093` / `-smoke` | a mid-run epoch checkpoint (x100) / a smoke run |
 
 Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it was trained (`<name>-fp32` and `runs/<name>` beside it), or the directory it trained in; every earlier name is a symlink to the current one, so the old paths still work.
@@ -42,7 +42,7 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 
 ## Runs
 
-Every training launch since the first, in order; the next takes r52. A number is kept whatever happened to the run; a planned name that never launched took none.
+Every training launch since the first, in order; the next takes r53. A number is kept whatever happened to the run; a planned name that never launched took none.
 
 | r | launched | section | design | checkpoints |
 |---|---|---|---|---|
@@ -97,6 +97,7 @@ Every training launch since the first, in order; the next takes r52. A number is
 | r49 | 2026-11-04 | 28e | §28e stage 2 budget arm in xml7 under the corrected floor (the primary 4 own bands, every other member 2, a draw under it skipped; slot 2 names : stops 2 : 1 by stop_single_share 0.47): one epoch of v7/stage2adb held at 2.13757e-5 from p27b's hot stage-1 end, Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §28e) | `p28e-c7-xml7-r49-s2`, `p28e-c7-xml7-r49-s2a` |
 | r50 | 2026-11-05 | 30 | running: §30 stage 2 budget arm in xml8 (the CPT stage before RL: lines -> elements, elements + bands -> species / STOP, bands -> species / STOP, the three fact pairs; every associate and same-element pair at clean | 0.75 | 0.50 | 0.25 x two floor scales, the common ring on): one epoch of v7/stage2aeb held at 2.13757e-5 from p27b's hot stage-1 end, Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §30) | `p30-c7-xml8-r50-s2`, `p30-c7-xml8-r50-s2a` |
 | r51 | 2026-11-06 | 30b | running: §30b stage 2 budget arm in xml8 with replay at 30 % of the held arm's package (+58 M replay tokens; the in-domain tokens and the anneal unchanged: the side-by-side against r50, general loss against in-domain learning; the CPT stage before RL: lines -> elements, elements + bands -> species / STOP, bands -> species / STOP, the three fact pairs; every associate and same-element pair at clean | 0.75 | 0.50 | 0.25 x two floor scales, the common ring on): one epoch of v7/stage2aeb_r30 held at 2.13757e-5 from p27b's hot stage-1 end, Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §30b) | `p30b-c7-xml8-r51-s2`, `p30b-c7-xml8-r51-s2a` |
+| r52 | 2026-11-06 | 30e | running: §30e GRPO on the slot-2 decision, LoRA r32 over p30b-s2a, 600 steps x 32 prompts x 8 samples at temperature 1, the exact reward, KL 0.04; the merged bf16 at final | `p30e-c7-xml8-r52-s3` |
 
 ## Corpora
 
@@ -197,6 +198,7 @@ Every training launch since the first, in order; the next takes r52. A number is
 | `p30-c7-xml8-r50-s2a` |  | `p30-c7-xml8-r50-s2` | 2026-11-05 |  | §30 the standard 1,000-step anneal (1-sqrt to 0 over 0.40329 of v7/stage2ael, 32.8 M tokens, 27.20 M tok/h): GENERAL 57.65, MMLU-bench 37.76 (full 36.92), wikitext 21.69, LAMBADA 42.2, copy exact 0.166 (psm 0.18) / NLL 5.084 -- the general row of the pre-registration fails on GENERAL (bar >= 57.87), wikitext (<= 20.60) and LAMBADA (>= 43.6), passes on MMLU and copy. The format readouts in xml8's bytes (corrected sets, seeds 1-3): H1 PASS -- slot 2 given the gold first names the second phase on LIBS pairs 33.2 / 44.7 / 44.7 % at shares 0.10 / 0.25 / 0.50 (p28d 2.3, p28e 4.0), the stop after both >= 99.0, after a single with the line 99.8; H2 HALF -- the slot-2 vector separates a second phase from impurity twins 94.5 % with the elements line (p28d 55.7; the no-line control 56.5) but the model's own stop 11.9 % on twins vs 0.6 on pairs (+11.3 points, bar 20): the state knows, the sampled stop does not act on it -- the RL stage's exact prior; H3a PASS -- the model alone names every phase on two-phase LIBS samples 24.6 / 31.6 / 29.4 % (p28d 0.0-0.5), pooled 15.5 (0.3), count right 92.8 (8.8); H3b UNREADABLE -- species -> bands (recall) is 0.0 % as an untrained shape (H5), so the driver's checks are inert; H4 PASS and up -- first right on every set (singles k6 74.7 vs 66.9, varied 46.5 vs 43.6, real k8 46.0 vs 38.7, modality both 87.0 vs 38.3, the clean key 74.7 vs 66.1, every two-phase 70.4 vs 66.1); H6 PASS (the read on unions 98.0-98.2); H7 PASS (species -> formula 97.8, species -> elements 96.6, formula -> elements untouched 96.7). PROCEDURE §30 result |
 | `p30b-c7-xml8-r51-s2` |  | `p27b-c7-xml4-r44-s1` | 2026-11-06 |  | §30b budget arm: r50's recipe with ONE variable changed -- the held arm's package at replay 30 % (v7/stage2aeb_r30: the same 139.2 M xml rows and paper / other tokens, replay 84.9 M against 26.9 M; 9,246 steps = one epoch held at 2.13757e-5 from p27b's hot stage 1, 303 M tokens, 27.3 M tok/h, peak 14.96 GiB): GENERAL 58.08, MMLU-bench 33.38 (full 32.82), wikitext 19.88, LAMBADA 44.2, copy exact 0.194 (psm 0.224) / NLL 4.543 against p30-s2's 57.42 / 33.73 / 34.1 / 20.27 / 42.4 / 0.144 (0.133) / 5.163 -- B1 partial: LAMBADA +1.8 and the FIM head held by the replay, GENERAL +0.66 and wikitext -0.39 inside the floor, full MMLU -1.3 (the pool is science-biased; the arm 28 % longer); the replay val rise over the held arm +0.094 against r50's +0.135 (B4 pass). The RL stage's alternative hot base (checkpoint-9246 with its optimizer, final_fp32, final_moments kept; PROCEDURE §30b) |
 | `p30b-c7-xml8-r51-s2a` |  | `p30b-c7-xml8-r51-s2` | 2026-11-06 |  | §30b the standard 1,000-step anneal (identical to r50's; 1-sqrt to 0 over 0.40329 of v7/stage2ael, 32.8 M tokens, 27.25 M tok/h): GENERAL 58.77, MMLU-bench 36.14 (full 35.91), wikitext 21.03, LAMBADA 44.7, copy exact 0.197 (psm 0.202) / NLL 4.847 against p30-s2a's 57.65 / 37.76 / 36.92 / 21.69 / 42.2 / 0.166 (0.18) / 5.084 -- B2: GENERAL +1.1 and LAMBADA +2.5 (both now pass the §30 general bar r50 failed), wikitext -0.66, full MMLU -1.0 (fails the bar by 0.4). B3 the in-domain reads in xml8's bytes against p30-s2a, within +-2 with a lean below: slot 2 given the gold first on LIBS pairs 30.8 / 42.7 / 42.0 (33.2 / 44.7 / 44.7), the chain alone every phase on LIBS pairs 22.6 / 29.9 / 28.7 (24.6 / 31.6 / 29.4), pooled 14.7 (15.5), count right 89.9 (92.8); first right 71.7 (70.4), singles k6 74.4 (74.7), varied 44.4 (46.5), real k8 46.3 (46.0), the clean key 74.2 (74.7), a LIBS single with the line 84.3 (87.0); the read 98.9 (98.1); the facts 97.1 / 95.0 / 98.0; the twins with the elements line: the slot-2 vector 92.4 (94.5), the stop on twins 16.2 against 0.7 on pairs = +15.5 (p30 +11.3), the second named 39.3 (39.7); without the line 59.6 / +0.4 (the prior control). Verdict: replay at 30 % buys back the general reads its pool covers at no in-domain price beyond ~2 points on two-phase naming and count, and costs ~1 point of MMLU. PROCEDURE §30b result |
+| `p30e-c7-xml8-r52-s3` |  | `p30b-c7-xml8-r51-s2a` | 2026-11-06 |  | running: §30e GRPO on the slot-2 decision, LoRA r32 over p30b-s2a, 600 steps x 32 prompts x 8 samples at temperature 1, the exact reward, KL 0.04; the merged bf16 at final |
 
 ## Lineage
 
@@ -283,6 +285,7 @@ Every training launch since the first, in order; the next takes r52. A number is
         - `p30-c7-xml8-r50-s2a`
       - `p30b-c7-xml8-r51-s2`
         - `p30b-c7-xml8-r51-s2a`
+          - `p30e-c7-xml8-r52-s3`
   - `p24d-c6-xml1-r28-s0`
   - `p24e-c6-xml1-r29-s0`
   - `p24g-c6-xml1-r30-s0`

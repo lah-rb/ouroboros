@@ -1159,6 +1159,14 @@
       "run_dir": "~/models/rock-olmo/p30b-c7-xml8-r51-s2a",
       "result": "§30b the standard 1,000-step anneal (identical to r50's; 1-sqrt to 0 over 0.40329 of v7/stage2ael, 32.8 M tokens, 27.25 M tok/h): GENERAL 58.77, MMLU-bench 36.14 (full 35.91), wikitext 21.03, LAMBADA 44.7, copy exact 0.197 (psm 0.202) / NLL 4.847 against p30-s2a's 57.65 / 37.76 / 36.92 / 21.69 / 42.2 / 0.166 (0.18) / 5.084 -- B2: GENERAL +1.1 and LAMBADA +2.5 (both now pass the §30 general bar r50 failed), wikitext -0.66, full MMLU -1.0 (fails the bar by 0.4). B3 the in-domain reads in xml8's bytes against p30-s2a, within +-2 with a lean below: slot 2 given the gold first on LIBS pairs 30.8 / 42.7 / 42.0 (33.2 / 44.7 / 44.7), the chain alone every phase on LIBS pairs 22.6 / 29.9 / 28.7 (24.6 / 31.6 / 29.4), pooled 14.7 (15.5), count right 89.9 (92.8); first right 71.7 (70.4), singles k6 74.4 (74.7), varied 44.4 (46.5), real k8 46.3 (46.0), the clean key 74.2 (74.7), a LIBS single with the line 84.3 (87.0); the read 98.9 (98.1); the facts 97.1 / 95.0 / 98.0; the twins with the elements line: the slot-2 vector 92.4 (94.5), the stop on twins 16.2 against 0.7 on pairs = +15.5 (p30 +11.3), the second named 39.3 (39.7); without the line 59.6 / +0.4 (the prior control). Verdict: replay at 30 % buys back the general reads its pool covers at no in-domain price beyond ~2 points on two-phase naming and count, and costs ~1 point of MMLU. PROCEDURE §30b result",
       "fp32": "~/models/rock-olmo/p30b-c7-xml8-r51-s2a/final_fp32"
+    },
+    {
+      "name": "p30e-c7-xml8-r52-s3",
+      "date": "2026-11-06",
+      "parent": "p30b-c7-xml8-r51-s2a",
+      "path": "~/models/rock-olmo/p30e-c7-xml8-r52-s3/final",
+      "run_dir": "~/models/rock-olmo/p30e-c7-xml8-r52-s3",
+      "result": "running: §30e GRPO on the slot-2 decision, LoRA r32 over p30b-s2a, 600 steps x 32 prompts x 8 samples at temperature 1, the exact reward, KL 0.04; the merged bf16 at final"
     }
   ],
   "groups": [
@@ -1656,6 +1664,15 @@
       "models": [
         "p30b-c7-xml8-r51-s2",
         "p30b-c7-xml8-r51-s2a"
+      ]
+    },
+    {
+      "r": 52,
+      "launched": "2026-11-06",
+      "section": "30e",
+      "design": "running: §30e GRPO on the slot-2 decision, LoRA r32 over p30b-s2a, 600 steps x 32 prompts x 8 samples at temperature 1, the exact reward, KL 0.04; the merged bf16 at final",
+      "models": [
+        "p30e-c7-xml8-r52-s3"
       ]
     }
   ]

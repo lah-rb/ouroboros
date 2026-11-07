@@ -15,7 +15,7 @@
              deleted); a planned name that never launched takes none. A run's planned stages (s2 then s2a in
              one pipeline), its kept checkpoints (-e) and the smoke that rehearsed it share its number.
              Heads over a frozen backbone and soups are not training runs.
-    s2       the training stage (s0 primer, s1 pile, s2 fill/anneal; "a" = an anneal of that stage);
+    s2       the training stage (s0 primer, s1 pile, s2 fill/anneal, s3 the RL stage on an s2a endpoint; "a" = an anneal of that stage);
              -e093 a mid-run epoch checkpoint, -smoke a smoke run
 
 Why: "v" meant three things -- corpus versions (v1-v6), training passes ("v3" = the third pass, on
@@ -271,7 +271,7 @@ def render(reg: dict) -> str:
         "| `c6` | corpus version: `~/corpora/rock-olmo-training/c6` (a link to `v6`) |",
         "| `xml1` | strategy family and its system version: moved by hand, only for a sufficient departure from the previous system (see Versions); stage-0 / stage-1 checkpoints carry the version current when they were trained |",
         "| `r21` | the training-attempt counter, one sequence across every family from LoRA run 1 (PROCEDURE 11): a launch takes the next number (Runs) and keeps it; its planned stages, kept checkpoints and smoke share it |",
-        "| `s2` | training stage: `s0` primer, `s1` pile, `s2` fill/anneal; `a` = an anneal of that stage |",
+        "| `s2` | training stage: `s0` primer, `s1` pile, `s2` fill/anneal, `s3` the RL stage on an s2a endpoint (§30e); `a` = an anneal of that stage |",
         "| `-e093` / `-smoke` | a mid-run epoch checkpoint (x100) / a smoke run |",
         "",
         f"Every name is a symlink under `{reg['link_root']}/` to the checkpoint where it was trained "
