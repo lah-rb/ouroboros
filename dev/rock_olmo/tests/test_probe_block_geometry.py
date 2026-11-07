@@ -56,3 +56,17 @@ def test_ranks_bins_and_scores():
     P[0, [11, 20, 30, 40, 50, 60, 70, 80]] = 1
     assert pb.topk_precision(P, Y, 8, 0) == 1 / 8 and pb.topk_precision(P, Y, 8, 1) == 2 / 8
     assert pb.set_score(np.array([[0.9, 0.1], [0.6, 0.6]]), np.array([[1.0, 0.0], [1.0, 0.0]])) == 0.5
+
+
+def test_the_ridge_survives_rows_of_extreme_finite_values():
+    # §30b: p30b-s2a's vectors on the untrained e2b prompt held finite 1e30-scale rows and LAPACK's gesdd did not converge
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(60, 12))
+    X[3] = 1e30
+    X[17, 5] = -3e29
+    X[20, 2] = np.inf
+    Y = rng.normal(size=(60, 3))
+    r = pb.Ridge(X).fit(Y, 10.0)
+    pred = r.predict(X)
+    assert np.isfinite(pred).all() and pred.shape == Y.shape
+    assert np.abs(r.standardize(X)).max() <= 50.0

@@ -66,6 +66,7 @@ NBINS = 1600 // BIN
 FOLDS = 5
 LAMBDAS = (1.0, 10.0, 100.0, 1000.0, 10000.0)
 BUCKETS = ((0, 12, "<=12"), (13, 15, "13-15"), (16, 10**6, "16+"))
+NONFINITE: dict = {}  # layer -> rows zeroed in last_token_vectors (a bf16 overflow; §30b)
 
 
 # ── the samples ──────────────────────────────────────────────────────
@@ -149,7 +150,15 @@ def last_token_vectors(model, tok, prompts: list[str], device: str, batch: int =
             hs = model(input_ids=enc["input_ids"].to(device), attention_mask=enc["attention_mask"].to(device), output_hidden_states=True).hidden_states
         for L in LAYERS:
             out[L].append(torch.stack([hs[L][j, k] for j, k in enumerate(last.tolist())]).float().cpu().numpy())
-    return {L: np.concatenate(v) for L, v in out.items()}
+    vecs = {L: np.concatenate(v) for L, v in out.items()}
+    # §30b (p30b-s2a): a bf16 overflow on a few e2b-form prompts gave non-finite rows and the ridge's SVD did not converge --
+    # the rows are zeroed and counted (NONFINITE, reported), never silently kept
+    for L, X in vecs.items():
+        bad = ~np.isfinite(X).all(1)
+        if bad.any():
+            NONFINITE[L] = NONFINITE.get(L, 0) + int(bad.sum())
+            vecs[L] = np.nan_to_num(X, nan=0.0, posinf=0.0, neginf=0.0)
+    return vecs
 
 
 def generate_slots(model, tok, prompts: list[str], device: str, batch: int = 32, max_new: int = 24) -> list[str]:
@@ -186,9 +195,21 @@ class Ridge:
     """One SVD of the standardized training block serves every lambda and every target."""
 
     def __init__(self, X: np.ndarray):
+        X = np.asarray(X, dtype=np.float64)
         self.mu, self.sd = X.mean(0), X.std(0) + 1e-6
-        Z = (X - self.mu) / self.sd
-        self.U, self.S, self.Vt = np.linalg.svd(Z, full_matrices=False)
+        Z = self.standardize(X)
+        try:
+            self.U, self.S, self.Vt = np.linalg.svd(Z, full_matrices=False)
+        except np.linalg.LinAlgError:  # §30b: p30b-s2a's e2b-form vectors (an untrained shape) hold rows of 1e30-scale finite values
+            import scipy.linalg
+
+            self.U, self.S, self.Vt = scipy.linalg.svd(Z, full_matrices=False, lapack_driver="gesvd")
+
+    def standardize(self, X: np.ndarray) -> np.ndarray:
+        """The standardized block, non-finite entries zeroed and the rest clipped to +-50 standard units: a few rows of
+        1e30-scale finite values (a bf16 blow-up on an untrained prompt) otherwise stop LAPACK's gesdd from converging."""
+        Z = np.nan_to_num((np.asarray(X, dtype=np.float64) - self.mu) / self.sd, nan=0.0, posinf=0.0, neginf=0.0)
+        return np.clip(Z, -50.0, 50.0)
 
     def fit(self, Y: np.ndarray, lam: float):
         self.ymu = Y.mean(0)
@@ -197,7 +218,7 @@ class Ridge:
         return self
 
     def predict(self, X: np.ndarray) -> np.ndarray:
-        return ((X - self.mu) / self.sd) @ self.W + self.ymu
+        return self.standardize(X) @ self.W + self.ymu
 
 
 def cv_predict(X: np.ndarray, Y: np.ndarray, score, seed: int = 0) -> tuple[np.ndarray, list[float]]:
@@ -338,6 +359,8 @@ def run_model(label: str, path: str, recs, canon, pool, elements_list, sp_items,
               f"(bare {out['baselines']['elements_from_bare_block']['set']:.3f}) | el->name@1 {d['name_from_elements_cos']['at1']:.3f} | bands<-el top8 {d['bands_from_elements']['top8_tol1']:.3f} "
               f"| 2nd-phase probe {d['second_phase_probe']['acc']:.3f}", flush=True)  # fmt: skip
     out["seconds"] = round(time.time() - t0, 1)
+    out["nonfinite_rows_by_layer"] = dict(NONFINITE)
+    NONFINITE.clear()
     return out
 
 
