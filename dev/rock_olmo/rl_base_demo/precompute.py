@@ -27,6 +27,7 @@ STOP = "<|extra_id_0|>"
 B = os.path.join(ROOT, "bench")
 #: the lineage, newest first: (label, corpus format, what the page says about it, the chain files on file)
 MODELS = [
+    ("p30e-s3", "xml8", "p30e — r52, GRPO on the slot-2 decision (LoRA over p30b-s2a): the lineage's first RL endpoint", [f"xml8/chain_p30e-s3_mf2_s{s}.s1prose.jsonl" for s in (1, 2, 3)]),
     ("p30b-s2a", "xml8", "p30b annealed — xml8 at replay 30 %; the base for RL under LoRA", [f"xml8/chain_p30b-s2a_mf2_s{s}.jsonl" for s in (1, 2, 3)]),
     ("p30b-s2", "xml8", "p30b's hot budget endpoint (before the anneal) — the base for RL hot and in full", ["xml8/chain_p30b-s2_mf2_s1.jsonl"]),
     ("p30-s2a", "xml8", "p30 annealed — xml8 at replay 12 %", [f"xml8/chain_p30-s2a_mf2_s{s}.jsonl" for s in (1, 2, 3)]),

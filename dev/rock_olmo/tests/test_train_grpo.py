@@ -106,4 +106,19 @@ def test_the_batch_builder_aligns_completions_to_the_kept_logits():
 
 def test_the_weights_parse():
     w = tg.parse_weights("pair2=0.5,single_stop=0.5,pair_stop=0,triple=0")
-    assert w == {"pair2": 0.5, "single_stop": 0.5, "pair_stop": 0.0, "triple": 0.0} and tg.parse_weights("") == tg.DEFAULT_WEIGHTS
+    assert w == {"pair2": 0.5, "single_stop": 0.5, "pair_stop": 0.0, "triple": 0.0, "xpair": 0.0, "xstop": 0.0} and tg.parse_weights("") == tg.DEFAULT_WEIGHTS
+
+
+def test_the_probe_draws_become_xpair_and_xstop_rows():
+    items = [{"a": "Quartz", "b": "Calcite", "share": 0.25, "first": "Quartz", "label": 1, "gold": ["Quartz", "Calcite"], "prompt": "P1", "n_bands": 10},
+             {"a": "Quartz", "b": "Calcite", "share": 0.25, "first": "Quartz", "label": 0, "gold": ["Quartz"], "prompt": "P0", "n_bands": 10}]
+    got = tg.rows_from_items(items, "gold", 0.0)
+    assert [r["category"] for r in got["xpair"]] == ["xpair"] and got["xpair"][0]["gold"] == "Calcite" and got["xpair"][0]["declared"] == ["Quartz"]
+    assert got["xstop"][0]["gold"] == STOP and got["xstop"][0]["phases"] == ["Quartz"] and got["xstop"][0]["kind"] == "x8:elslot" and got["xstop"][0]["libs"]
+    assert tg.reward("Calcite", got["xpair"][0]) == 1.0 and tg.reward(STOP, got["xstop"][0]) == 1.0 and tg.reward("Calcite", got["xstop"][0]) == 0.0
+    plain = tg.rows_from_items(items, "none", 0.0)
+    assert plain["xpair"][0]["kind"] == "x8:slot" and not plain["xpair"][0]["libs"]
+    assert tg.rows_from_items(items, "gold", 1.0) == {"xpair": [], "xstop": []}  # every pair held out
+    with pytest.raises(ValueError):
+        tg.probe_rows("x", "y", [1], 0.1)
+    assert "xpair" in tg.CATEGORIES and tg.DEFAULT_WEIGHTS["xstop"] == 0.0

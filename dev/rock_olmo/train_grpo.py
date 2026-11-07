@@ -40,8 +40,11 @@ import probe_steps as ps  # noqa: E402
 import probe_xml7 as p7  # noqa: E402
 
 STOP = p7.STOP
-CATEGORIES = ("pair2", "single_stop", "pair_stop", "triple")
-DEFAULT_WEIGHTS = {"pair2": 0.4, "single_stop": 0.4, "pair_stop": 0.1, "triple": 0.1}
+CATEGORIES = ("pair2", "single_stop", "pair_stop", "triple", "xpair", "xstop")
+#: xpair / xstop (the §30e decision rule's second and third branches, --twin-seeds): the probe sets' own draws at seeds other than
+#: the test seed -- every Raman-only two-phase mixture at the probe shares (0.10 / 0.25 / 0.50) with its impurity twin, in the
+#: elslot form (the gold line) and the plain slot form; the second name due on the pair, the stop on the twin
+DEFAULT_WEIGHTS = {"pair2": 0.4, "single_stop": 0.4, "pair_stop": 0.1, "triple": 0.1, "xpair": 0.0, "xstop": 0.0}
 _DECLARED = re.compile(r'<phase id="\d+"><species>([^<]*)</species>')
 CORPORA = [os.path.expanduser(f"~/corpora/rock-olmo-training/v7/{c}/docs/xml_fim.jsonl") for c in ("stage2aeb", "stage2ael")]
 
@@ -94,6 +97,39 @@ def load_rows(paths: list[str], frac: float) -> tuple[dict, dict]:
                        "kind": r["kind"], "libs": bool(r.get("libs")), "category": c, "n_phases": r["n_phases"], "phase_index": r["phase_index"]}  # fmt: skip
                 (held if is_held_out(r, frac) else train)[c].append(row)
     return train, held
+
+
+def rows_from_items(items: list[dict], elements: str, frac: float) -> dict:
+    """probe_block_geometry.second_phase_items -> {xpair: [row], xstop: [row]}, the held-out pairs dropped."""
+    out: dict = {"xpair": [], "xstop": []}
+    for it in items:
+        if held_out("pair|" + "|".join(sorted((it["a"], it["b"]))), frac):
+            continue
+        gold = it["gold"][1] if it["label"] else STOP
+        c = "xpair" if it["label"] else "xstop"
+        out[c].append({"prompt": it["prompt"], "gold": gold, "phases": list(it["gold"]), "declared": [it["first"]], "kind": "x8:elslot" if elements == "gold" else "x8:slot",
+                       "libs": elements == "gold", "category": c, "n_phases": len(it["gold"]), "phase_index": 1, "share": it["share"], "seed": it.get("seed")})  # fmt: skip
+    return out
+
+
+def probe_rows(records: str, realmix: str, seeds: list[int], frac: float) -> dict:
+    """The xpair / xstop rows at the given seeds (never the test seed 1), both forms."""
+    import probe_block_geometry as pbg
+
+    if 1 in seeds:
+        raise ValueError("seed 1 is the test population (the block-geometry twins); draw the training twins at other seeds")
+    p7.FORMAT = "xml8"
+    _, _, pool = pbg.pool_species(records)
+    out: dict = {"xpair": [], "xstop": []}
+    for seed in seeds:
+        for elements in ("gold", "none"):
+            items = pbg.second_phase_items(records, realmix, pool, seed=seed, elements=elements)
+            for it in items:
+                it["seed"] = seed
+            got = rows_from_items(items, elements, frac)
+            for c in out:
+                out[c] += got[c]
+    return out
 
 
 class Stream:
@@ -285,6 +321,10 @@ def run(args) -> int:
     os.makedirs(args.out, exist_ok=True)
     t0 = time.time()
     train, held = load_rows(args.corpus, args.holdout_frac)
+    if args.twin_seeds:
+        extra = probe_rows(args.records, args.realmix, [int(s) for s in args.twin_seeds.split(",")], args.holdout_frac)
+        for c in extra:
+            train[c] += extra[c]
     weights = parse_weights(args.weights)
     census = {c: len(train[c]) for c in CATEGORIES}
     census_held = {c: len(held[c]) for c in CATEGORIES}
@@ -348,7 +388,7 @@ def run(args) -> int:
         d = {"step": step, "lr": lr, "reward": sum(R) / len(R), "by_cat": {c: sum(v) / len(v) for c, v in by_cat.items()}, "signal": signal,
              "loss": loss_sum / max(1, n_micro), "kl": kl_sum / max(1, n_micro), "grad_norm": gn, "comp_len": sum(map(len, flat_comps)) / len(flat_comps),
              "t_gen": t_gen, "t_step": time.time() - ts, "t": time.time() - t0}  # fmt: skip
-        if step % args.eval_every == 0 and args.eval_every:
+        if args.eval_every and step % args.eval_every == 0:
             ev = run_eval(model, tok, slices, args.max_new, args.gen_chunk)
             d["eval"] = ev
         record(d)
@@ -391,7 +431,8 @@ def main() -> int:
     ap.add_argument("--micro", type=int, default=32, help="completions a logprob micro-batch")
     ap.add_argument("--gen-chunk", type=int, default=16, help="prompts a generate call")
     ap.add_argument("--holdout-frac", type=float, default=0.1)
-    ap.add_argument("--weights", default="", help="pair2=0.4,single_stop=0.4,pair_stop=0.1,triple=0.1")
+    ap.add_argument("--weights", default="", help="pair2=0.4,single_stop=0.4,pair_stop=0.1,triple=0.1[,xpair=…,xstop=…]")
+    ap.add_argument("--twin-seeds", default="", help="the probe sets' draws at these seeds (never 1) as xpair / xstop rows; give them weight")
     ap.add_argument("--eval-every", type=int, default=50)
     ap.add_argument("--eval-n", type=int, default=512, help="rows an eval slice")
     ap.add_argument("--no-twins", dest="twins", action="store_false")
