@@ -342,6 +342,55 @@ def sample(model, tok, prompts: list[str], group: int, temperature: float, max_n
     return out
 
 
+def sample_shared(model, tok, prompts: list[str], group: int, temperature: float, max_new: int, chunk: int, greedy: bool = False):
+    """sample()'s output with one prefill a prompt: the prompt's KV cache is computed once and repeated for its `group`
+    samples, then a decode loop of at most max_new steps -- fp32 softmax and plain multinomial at `temperature`, which is
+    what generate does at top_k 0 / top_p 1. The same distribution; greedy agrees with generate up to bf16 ties."""
+    import torch
+
+    model.eval()
+    dev = model.device
+    eos, pad = tok.eos_token_id, tok.pad_token_id
+    g = 1 if greedy else group
+    out: list[list[list[int]]] = []
+    for i in range(0, len(prompts), chunk):
+        enc = tok(prompts[i : i + chunk], return_tensors="pt", padding=True, add_special_tokens=False).to(dev)
+        ids, att = enc["input_ids"], enc["attention_mask"]
+        n = ids.shape[0]
+        pos = (att.cumsum(-1) - 1).clamp(min=0)
+        with torch.no_grad():
+            o = model(input_ids=ids, attention_mask=att, position_ids=pos, use_cache=True, logits_to_keep=1)
+            cache = o.past_key_values
+            logits = o.logits[:, -1, :].float()
+            nxt_pos = pos[:, -1:] + 1
+            if g > 1:
+                cache.batch_repeat_interleave(g)
+                logits, att, nxt_pos = (x.repeat_interleave(g, dim=0) for x in (logits, att, nxt_pos))
+            n_seq = n * g
+            done = torch.zeros(n_seq, dtype=torch.bool, device=dev)
+            steps = []
+            for t in range(max_new):
+                nxt = logits.argmax(-1) if greedy else torch.multinomial(torch.softmax(logits / temperature, dim=-1), 1).squeeze(-1)
+                nxt = torch.where(done, torch.full_like(nxt, pad), nxt)
+                steps.append(nxt)
+                done |= nxt == eos
+                if bool(done.all()) or t == max_new - 1:
+                    break
+                att = torch.cat([att, torch.ones((n_seq, 1), dtype=att.dtype, device=dev)], dim=-1)
+                o = model(input_ids=nxt[:, None], attention_mask=att, position_ids=nxt_pos + t, past_key_values=cache, use_cache=True)
+                logits = o.logits[:, -1, :].float()
+        gen = torch.stack(steps, dim=1).tolist()
+        for j in range(n):
+            comps = []
+            for r in gen[j * g : (j + 1) * g]:
+                cut = r.index(eos) + 1 if eos in r else len(r)
+                comps.append([t for t in r[:cut] if t != pad] or [eos])
+            out.append(comps)
+    model.train()
+    torch.cuda.empty_cache()
+    return out
+
+
 def build_batch(tok, prompts: list[str], comps: list[list[int]], device):
     """Left-padded prompts + right-padded completions, with position ids from the mask and the completion mask."""
     import torch
@@ -370,6 +419,43 @@ def completion_logprobs(model, ids, att, pos, lc: int):
     logits = out.logits[:, :-1, :].float()  # the logit at position P-1+j predicts completion token j
     targets = ids[:, -lc:]
     return torch.log_softmax(logits, dim=-1).gather(-1, targets.unsqueeze(-1)).squeeze(-1)
+
+
+def group_logprobs(model, tok, prompts: list[str], comps: list[list[list[int]]], device):
+    """completion_logprobs for a group of completions a prompt with the prompt run ONCE: its KV cache is computed once
+    (in the graph when the policy's) and repeated for the group, whose completions run as one right-padded chunk
+    against it. Causal attention makes this the same computation as the full sequences. prompts [G], comps [G][g];
+    returns (lp [G*g, lc], cmask [G*g, lc], lc) in the order of build_batch's flat completions."""
+    import torch
+
+    g = len(comps[0])
+    P = [tok(p, add_special_tokens=False)["input_ids"] for p in prompts]
+    lp_len = max(map(len, P))
+    flat = [c for cs in comps for c in cs]
+    lc = max(map(len, flat))
+    ids = torch.full((len(P), lp_len), tok.pad_token_id, dtype=torch.long)
+    att = torch.zeros((len(P), lp_len), dtype=torch.long)
+    for i, p in enumerate(P):
+        ids[i, lp_len - len(p) :] = torch.tensor(p)
+        att[i, lp_len - len(p) :] = 1
+    pos = (att.cumsum(-1) - 1).clamp(min=0)
+    C = torch.full((len(flat), lc), tok.pad_token_id, dtype=torch.long)
+    cmask = torch.zeros((len(flat), lc), dtype=torch.float32)
+    for i, c in enumerate(flat):
+        C[i, : len(c)] = torch.tensor(c)
+        cmask[i, : len(c)] = 1
+    ids, att, pos, C, cmask = (x.to(device) for x in (ids, att, pos, C, cmask))
+    with torch.autocast("cuda", dtype=torch.bfloat16):
+        out = model(input_ids=ids, attention_mask=att, position_ids=pos, use_cache=True, logits_to_keep=1)
+        cache = out.past_key_values
+        cache.batch_repeat_interleave(g)
+        first = out.logits[:, -1, :].repeat_interleave(g, dim=0)  # the prompt's last logit predicts each completion's first token
+        att2 = torch.cat([att.repeat_interleave(g, dim=0), cmask.long()], dim=-1)
+        pos2 = (pos[:, -1:] + 1).repeat_interleave(g, dim=0) + torch.arange(lc, device=device)[None, :]
+        out2 = model(input_ids=C, attention_mask=att2, position_ids=pos2, past_key_values=cache, use_cache=True, logits_to_keep=lc)
+    logits = torch.cat([first[:, None, :], out2.logits[:, :-1, :]], dim=1).float()  # [:, j] predicts completion token j
+    lp = torch.log_softmax(logits, dim=-1).gather(-1, C.unsqueeze(-1)).squeeze(-1)
+    return lp, cmask, lc
 
 
 def grpo_loss(lp, lp_ref, cmask, adv, beta: float, clip: float = 0.2):
@@ -412,12 +498,12 @@ def eval_slices(held: dict, twins: list[dict], n: int, seed: int) -> dict:
     return out
 
 
-def run_eval(model, tok, slices: dict, max_new: int, chunk: int) -> dict:
+def run_eval(model, tok, slices: dict, max_new: int, chunk: int, shared: bool = False) -> dict:
     res = {}
     for c, rows in slices.items():
         if not rows:
             continue
-        comps = sample(model, tok, [r["prompt"] for r in rows], 1, 1.0, max_new, chunk, greedy=True)
+        comps = (sample_shared if shared else sample)(model, tok, [r["prompt"] for r in rows], 1, 1.0, max_new, chunk, greedy=True)
         texts = [tok.decode(cs[0], skip_special_tokens=False) for cs in comps]
         r_ok = [reward(t, r) for t, r in zip(texts, rows)]
         stops = [parse_answer(t) == STOP for t in texts]
@@ -433,6 +519,86 @@ def parse_weights(s: str) -> dict:
             k, v = part.split("=")
             w[k.strip()] = float(v)
     return w
+
+
+def form(r: dict) -> str:
+    return "libs" if "elslot" in (r.get("kind") or "") else "raman"
+
+
+def rollout(model, tok, rows: list[dict], args) -> dict:
+    """Sample a group a prompt (one prefill a prompt with --shared-prefill), score, normalise."""
+    fn = sample_shared if getattr(args, "shared_prefill", False) else sample
+    comps = fn(model, tok, [r["prompt"] for r in rows], args.group, args.temperature, args.max_new, args.gen_chunk)
+    flat_rows = [r for r in rows for _ in range(args.group)]
+    flat_comps = [c for cs in comps for c in cs]
+    texts = [tok.decode(c, skip_special_tokens=False) for c in flat_comps]
+    R = [reward(t, r) for t, r in zip(texts, flat_rows)]
+    A = advantages(R, args.group)
+    signal = sum(1 for i in range(0, len(R), args.group) if any(a != 0 for a in A[i : i + args.group])) / len(rows)
+    return {"comps": comps, "flat_rows": flat_rows, "flat_comps": flat_comps, "R": R, "A": A, "signal": signal}
+
+
+def update(model, tok, opt, params, rows: list[dict], ro: dict, args, step: bool = True) -> dict:
+    """The reference pass and the policy's forward + backward over the batch, then one optimizer step (step=False
+    leaves the gradients in place for a reader). --grouped-logprobs runs each prompt once for its group
+    (group_logprobs); otherwise every completion is a full sequence (build_batch + completion_logprobs); `--micro`
+    completions a micro-batch either way. t_ref / t_pol are the two passes' wall times."""
+    import torch
+
+    dev = model.device
+    sync = (lambda: torch.cuda.synchronize(dev)) if dev.type == "cuda" else (lambda: None)  # the model's card, not the default one
+    A, flat_rows, flat_comps, g = ro["A"], ro["flat_rows"], ro["flat_comps"], args.group
+    opt.zero_grad(set_to_none=True)
+    kl_sum, loss_sum, n_done, t_ref, t_pol = 0.0, 0.0, 0, 0.0, 0.0
+    if getattr(args, "grouped_logprobs", False):
+        # every group carries the KL term; without one, only groups with an advantage carry a gradient
+        keep = list(range(len(rows))) if args.kl > 0 else [i for i in range(len(rows)) if any(a != 0.0 for a in A[i * g : (i + 1) * g])]
+        total, mg = len(keep) * g, max(1, args.micro // g)
+        for i in range(0, len(keep), mg):
+            idx = keep[i : i + mg]
+            prompts, cps = [rows[j]["prompt"] for j in idx], [ro["comps"][j] for j in idx]
+            adv = torch.tensor([A[j * g + k] for j in idx for k in range(g)], dtype=torch.float32, device=dev)
+            sync()
+            t = time.time()
+            with torch.no_grad(), model.disable_adapter():
+                lp_ref, _, _ = group_logprobs(model, tok, prompts, cps, dev)
+            sync()
+            t_ref += time.time() - t
+            t = time.time()
+            lp, cmask, _ = group_logprobs(model, tok, prompts, cps, dev)
+            loss, kl = grpo_loss(lp, lp_ref, cmask, adv, args.kl, args.clip)
+            (loss * len(adv) / max(1, total)).backward()
+            sync()
+            t_pol += time.time() - t
+            loss_sum += loss.item() * len(adv)
+            kl_sum += kl.item() * len(adv)
+            n_done += len(adv)
+    else:
+        # every completion carries the KL term; without one, only those with an advantage carry a gradient
+        order = list(range(len(flat_rows))) if args.kl > 0 else [i for i in range(len(flat_rows)) if A[i] != 0.0]
+        for i in range(0, len(order), args.micro):
+            idx = order[i : i + args.micro]
+            ids, att, pos, cmask, lc = build_batch(tok, [flat_rows[j]["prompt"] for j in idx], [flat_comps[j] for j in idx], dev)
+            adv = torch.tensor([A[j] for j in idx], dtype=torch.float32, device=dev)
+            sync()
+            t = time.time()
+            with torch.no_grad(), model.disable_adapter():
+                lp_ref = completion_logprobs(model, ids, att, pos, lc)
+            sync()
+            t_ref += time.time() - t
+            t = time.time()
+            lp = completion_logprobs(model, ids, att, pos, lc)
+            loss, kl = grpo_loss(lp, lp_ref, cmask, adv, args.kl, args.clip)
+            (loss * len(idx) / max(1, len(order))).backward()
+            sync()
+            t_pol += time.time() - t
+            loss_sum += loss.item() * len(idx)
+            kl_sum += kl.item() * len(idx)
+            n_done += len(idx)
+    gn = torch.nn.utils.clip_grad_norm_(params, args.max_grad_norm).item() if n_done else 0.0
+    if n_done and step:
+        opt.step()
+    return {"loss": loss_sum / max(1, n_done), "kl": kl_sum / max(1, n_done), "grad_norm": gn, "t_ref": t_ref, "t_pol": t_pol}
 
 
 def run(args) -> int:
@@ -477,7 +643,7 @@ def run(args) -> int:
         log.flush()
 
     if args.eval_every:
-        ev = run_eval(model, tok, slices, args.max_new, args.gen_chunk)
+        ev = run_eval(model, tok, slices, args.max_new, args.gen_chunk, args.shared_prefill)
         record({"step": 0, "eval": ev, "t": time.time() - t0})
         print(f"[{time.time() - t0:.0f}s] step 0 eval {json.dumps({c: round(v['right'], 3) for c, v in ev.items()})}", flush=True)
     for step in range(1, args.steps + 1):
@@ -486,41 +652,19 @@ def run(args) -> int:
         for g in opt.param_groups:
             g["lr"] = lr
         rows = stream.draw(args.batch)
-        comps = sample(model, tok, [r["prompt"] for r in rows], args.group, args.temperature, args.max_new, args.gen_chunk)
-        flat_rows = [r for r in rows for _ in range(args.group)]
-        flat_comps = [c for cs in comps for c in cs]
-        texts = [tok.decode(c, skip_special_tokens=False) for c in flat_comps]
-        R = [reward(t, r) for t, r in zip(texts, flat_rows)]
-        A = advantages(R, args.group)
-        signal = sum(1 for i in range(0, len(R), args.group) if any(a != 0 for a in A[i : i + args.group])) / len(rows)
+        ro = rollout(model, tok, rows, args)
         t_gen = time.time() - ts
-        opt.zero_grad(set_to_none=True)
-        kl_sum, loss_sum, n_micro = 0.0, 0.0, 0
-        # every completion carries the KL term; without one, only those with an advantage carry a gradient
-        order = list(range(len(flat_rows))) if args.kl > 0 else [i for i in range(len(flat_rows)) if A[i] != 0.0]
-        for i in range(0, len(order), args.micro):
-            idx = order[i : i + args.micro]
-            ids, att, pos, cmask, lc = build_batch(tok, [flat_rows[j]["prompt"] for j in idx], [flat_comps[j] for j in idx], model.device)
-            adv = torch.tensor([A[j] for j in idx], dtype=torch.float32, device=model.device)
-            with torch.no_grad(), model.disable_adapter():
-                lp_ref = completion_logprobs(model, ids, att, pos, lc)
-            lp = completion_logprobs(model, ids, att, pos, lc)
-            loss, kl = grpo_loss(lp, lp_ref, cmask, adv, args.kl, args.clip)
-            (loss * len(idx) / max(1, len(order))).backward()
-            loss_sum += loss.item() * len(idx)
-            kl_sum += kl.item() * len(idx)
-            n_micro += len(idx)
-        gn = torch.nn.utils.clip_grad_norm_(params, args.max_grad_norm).item() if n_micro else 0.0
-        if n_micro:
-            opt.step()
-        by_cat = collections.defaultdict(list)
+        u = update(model, tok, opt, params, rows, ro, args)
+        R, flat_rows, flat_comps, signal, gn = ro["R"], ro["flat_rows"], ro["flat_comps"], ro["signal"], u["grad_norm"]
+        by_cat, by_form = collections.defaultdict(list), collections.defaultdict(list)
         for r, x in zip(flat_rows, R):
             by_cat[r["category"]].append(x)
-        d = {"step": step, "lr": lr, "reward": sum(R) / len(R), "by_cat": {c: sum(v) / len(v) for c, v in by_cat.items()}, "signal": signal,
-             "loss": loss_sum / max(1, n_micro), "kl": kl_sum / max(1, n_micro), "grad_norm": gn, "comp_len": sum(map(len, flat_comps)) / len(flat_comps),
-             "t_gen": t_gen, "t_step": time.time() - ts, "t": time.time() - t0}  # fmt: skip
+            by_form[f"{r['category']}·{form(r)}"].append(x)
+        d = {"step": step, "lr": lr, "reward": sum(R) / len(R), "by_cat": {c: sum(v) / len(v) for c, v in by_cat.items()},
+             "by_form": {c: sum(v) / len(v) for c, v in by_form.items()}, "signal": signal, **u,
+             "comp_len": sum(map(len, flat_comps)) / len(flat_comps), "t_gen": t_gen, "t_step": time.time() - ts, "t": time.time() - t0}  # fmt: skip
         if args.eval_every and step % args.eval_every == 0:
-            ev = run_eval(model, tok, slices, args.max_new, args.gen_chunk)
+            ev = run_eval(model, tok, slices, args.max_new, args.gen_chunk, args.shared_prefill)
             d["eval"] = ev
         record(d)
         line = f"[{time.time() - t0:.0f}s] step {step} reward {d['reward']:.3f} signal {signal:.2f} kl {d['kl']:.4f} gn {gn:.2f} len {d['comp_len']:.1f} {d['t_step']:.1f}s"
@@ -559,8 +703,10 @@ def main() -> int:
     ap.add_argument("--clip", type=float, default=0.2)
     ap.add_argument("--max-grad-norm", type=float, default=1.0)
     ap.add_argument("--rank", type=int, default=32)
-    ap.add_argument("--micro", type=int, default=32, help="completions a logprob micro-batch")
+    ap.add_argument("--micro", type=int, default=32, help="completions a logprob micro-batch (whole groups with --grouped-logprobs)")
     ap.add_argument("--gen-chunk", type=int, default=16, help="prompts a generate call")
+    ap.add_argument("--shared-prefill", action="store_true", help="sample with one prefill a prompt, the KV cache repeated for the group (sample_shared)")
+    ap.add_argument("--grouped-logprobs", action="store_true", help="score each prompt once for its group (group_logprobs) instead of a full sequence a completion")
     ap.add_argument("--holdout-frac", type=float, default=0.1)
     ap.add_argument("--weights", default="", help="pair2=0.4,single_stop=0.4,pair_stop=0.1,triple=0.1[,xpair=…,xstop=…]")
     ap.add_argument("--twin-seeds", default="", help="the probe sets' draws at these seeds (never 1) as xpair / xstop rows; give them weight")
