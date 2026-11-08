@@ -27,3 +27,4 @@ chromium --headless=new --disable-gpu --dump-dom "file://$PWD/rl_base_demo/rl-ba
 
 - 2026-11-07: the `p30e-s3` column (r52, the RL endpoint; its chain files are the `.s1prose` rows, the model-alone reads are form-independent); `p30b-s2a` stays featured.
 - 2026-11-07: the `p30f-s3` column (§30f: r52's adapter grafted onto p30-s2a, no training — read it against `p30-s2a` as `p30e-s3` reads against `p30b-s2a`).
+- 2026-11-08: the `p30g-s3` column (§30g: r53, GRPO over the base's own pairs with corpus-pair stop twins; the twins' stop became two shortcuts — the elements line in the LIBS form, a blanket stop in the Raman form — so the Raman two-phase chain is near zero; read it against `p30b-s2a`).
