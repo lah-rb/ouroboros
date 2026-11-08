@@ -145,14 +145,17 @@ def pair_key(r: dict) -> tuple:
 CORPUS_SHARES = (0.25, 0.5, 0.75)  # the stage-2 corpus's two-phase shares (clean = a single)
 
 
-def corpus_twin_rows(pairs, records: str, frac: float, seed: int, shares=CORPUS_SHARES) -> tuple[dict, dict, dict]:
+def corpus_twin_rows(pairs, records: str, frac: float, seed: int, shares=CORPUS_SHARES, forms=("gold", "none"), same_element: bool = False) -> tuple[dict, dict, dict]:
     """§30g: xstop rows built FROM the corpus's own pairs (operator, 2026-11-07: "not to introduce new info during the
     RL stage, but allow the model to learn from the pairs already trained in the base") -- for each (a, b) a floored
     two-phase mixture at a corpus share (probe_steps.mixture_capped; the probe's rel floor 0.03 and minor floor 2), then
     its impurity twin (the minor's own bands replaced by impurity positions: probe_block_geometry.impurity_twin), the
     slot-2 prompt given the major's name in both forms (the elements line = the major's own set / none), the gold the
     stop. No new species and no new pair: a known shape's negative from known parts. (train, held, skipped) by the
-    pair's holdout hash; a row keeps `pair`. Deterministic in (pairs, seed): rl_flips.replay rebuilds it."""
+    pair's holdout hash; a row keeps `pair`. Deterministic in (pairs, seed, forms, same_element): rl_flips.replay rebuilds
+    it. §30i: `forms` picks the elements line ("gold" = the major's own set, the LIBS form; "none" = the Raman form), and
+    `same_element` keeps only the pairs whose minor's elements are within the major's -- where the twin's and the pair's
+    elements lines are identical and the bands must decide (r53 learned "no unexplained element -> stop" from the rest)."""
     import dataclasses
 
     import corpus_xml2 as x2
@@ -161,9 +164,12 @@ def corpus_twin_rows(pairs, records: str, frac: float, seed: int, shares=CORPUS_
     import probe_block_geometry as pbg
     import probe_steps as ps
 
+    import corpus_xml as cx
+
     p7.FORMAT = "xml8"
     recs, _, pool = pbg.pool_species(records)
     by = {r.species: r for r in recs}
+    els = {sp: set(cx.record_elements(r).split()) for sp, r in by.items()}
     _, mpeaks, _ = ps.pm.load_pool(records)
     rng = random.Random(f"ctwin|{seed}")
     train: dict = {"xstop": []}
@@ -186,9 +192,13 @@ def corpus_twin_rows(pairs, records: str, frac: float, seed: int, shares=CORPUS_
         if not any(o and major not in o for _, _, o in f.bands):
             skipped["no minor band"] += 1
             continue
+        minor = next(n for n, _ in f.phases if n != first)
+        if same_element and not els[minor] <= els[first]:
+            skipped["extra-element pair"] += 1
+            continue
         twin = pbg.impurity_twin(f, major, rng, pool)
         dest = held if held_out("pair|" + "|".join((a, b)), frac) else train
-        for elements in ("gold", "none"):
+        for elements in forms:
             t = dataclasses.replace(twin, meta={**twin.meta, "read": x4.elements_of(twin)}) if elements == "gold" else twin
             dest["xstop"].append({"prompt": p7.slot_prompt(t, [first]), "gold": STOP, "phases": [first], "pair": [a, b], "declared": [first],
                                   "kind": "x8:elslot" if elements == "gold" else "x8:slot", "libs": elements == "gold", "category": "xstop",
@@ -213,25 +223,47 @@ class EpochStream(Stream):
     the category once (one of its rows, at random), in a fresh shuffle each epoch; the other categories as Stream draws
     them. Coverage, not steps: r52's uniform stream reached a third of the trained pairs in 600 steps (§30f)."""
 
-    def __init__(self, train: dict, weights: dict, seed: int, epoch_cats=("pair2", "xstop")):
+    def __init__(self, train: dict, weights: dict, seed: int, epoch_cats=("pair2", "xstop"), form_reps: dict | None = None):
         super().__init__(train, weights, seed)
         self.epoch_cats = [c for c in epoch_cats if c in self.cats]
+        # §30i: {category: {kind: visits an epoch}} -- a pair's rows of a kind enter the epoch's queue that many times
+        # (r54: the Raman-form pair2 rows twice); absent or all ones = the §30g queue, one random row a pair
+        self.form_reps = {c: dict(v) for c, v in (form_reps or {}).items() if c in self.epoch_cats and any(k != 1 for k in v.values())}
         self.by_pair: dict = {c: collections.defaultdict(list) for c in self.epoch_cats}
         for c in self.epoch_cats:
             for r in train[c]:
                 self.by_pair[c][pair_key(r)].append(r)
         self.queue: dict = {c: [] for c in self.epoch_cats}
         self.epochs = {c: 0 for c in self.epoch_cats}
+        self.queue_len = {c: self._entries(c) for c in self.epoch_cats}
+
+    def _entries(self, c: str) -> int:
+        if c not in self.form_reps:
+            return len(self.by_pair[c])
+        reps = self.form_reps[c]
+        return sum(reps.get(k, 1) for rows in self.by_pair[c].values() for k in {r["kind"] for r in rows})
 
     def steps_per_epoch(self, batch: int) -> float:
-        """The expected steps until the largest epoch category has visited every pair once."""
+        """The expected steps until the largest epoch category has visited every entry once (at `batch` prompts a step)."""
         tot = sum(self.w)
-        return max(len(self.by_pair[c]) / (batch * self.w[self.cats.index(c)] / tot) for c in self.epoch_cats)
+        return max(self.queue_len[c] / (batch * self.w[self.cats.index(c)] / tot) for c in self.epoch_cats)
+
+    def progress(self, c: str) -> float:
+        """Epochs of `c` completed, fractional: the current queue's consumed share counts."""
+        return self.epochs[c] - len(self.queue[c]) / self.queue_len[c] if self.epochs[c] else 0.0
 
     def _refill(self, c: str) -> None:
         keys = sorted(self.by_pair[c])
         self.rng.shuffle(keys)
-        self.queue[c] = [self.rng.choice(self.by_pair[c][k]) for k in keys]
+        if c not in self.form_reps:
+            self.queue[c] = [self.rng.choice(self.by_pair[c][k]) for k in keys]  # the §30g queue, byte for byte
+        else:
+            reps, entries = self.form_reps[c], []
+            for k in keys:
+                for kind in sorted({r["kind"] for r in self.by_pair[c][k]}):
+                    entries += [(k, kind)] * reps.get(kind, 1)
+            self.rng.shuffle(entries)
+            self.queue[c] = [self.rng.choice([r for r in self.by_pair[c][k] if r["kind"] == kind]) for k, kind in entries]
         self.epochs[c] += 1
 
     def draw(self, n: int) -> list[dict]:
@@ -258,15 +290,21 @@ def population(cfg: dict) -> tuple[dict, dict, dict]:
             train[c] += extra[c]
     if cfg.get("corpus_twins"):
         pairs = {p for d in (train, held) for rows in d.values() for r in rows for p in pairs_in(r["phases"])}
-        tw_train, tw_held, skipped = corpus_twin_rows(pairs, cfg["records"], cfg["holdout_frac"], cfg["seed"])
+        forms = tuple(f for f in str(cfg.get("twin_forms") or "gold,none").split(",") if f)
+        same = (cfg.get("twin_pairs") or "all") == "same-element"
+        tw_train, tw_held, skipped = corpus_twin_rows(pairs, cfg["records"], cfg["holdout_frac"], cfg["seed"], forms=forms, same_element=same)
         train["xstop"] += tw_train["xstop"]
         held["xstop"] += tw_held["xstop"]
-        notes["corpus_twins"] = {"pairs": len(pairs), "train_rows": len(tw_train["xstop"]), "held_rows": len(tw_held["xstop"]), "skipped": skipped}
+        notes["corpus_twins"] = {"pairs": len(pairs), "train_rows": len(tw_train["xstop"]), "held_rows": len(tw_held["xstop"]), "skipped": skipped,
+                                 "forms": list(forms), "pairs_rule": "same-element" if same else "all"}  # fmt: skip
     return train, held, notes
 
 
 def make_stream(cfg: dict, train: dict, weights: dict) -> Stream:
-    return EpochStream(train, weights, cfg["seed"]) if cfg.get("stream") == "epoch" else Stream(train, weights, cfg["seed"])
+    if cfg.get("stream") != "epoch":
+        return Stream(train, weights, cfg["seed"])
+    reps = int(cfg.get("raman_reps") or 1)
+    return EpochStream(train, weights, cfg["seed"], form_reps={"pair2": {"x8:slot": reps, "x8:elslot": 1}} if reps != 1 else None)
 
 
 # ── the reward ───────────────────────────────────────────────────────
@@ -495,6 +533,16 @@ def eval_slices(held: dict, twins: list[dict], n: int, seed: int) -> dict:
     for c in ("twin_pair", "twin_stop"):
         rows = [t for t in twins if t["category"] == c]
         out[c] = rng.sample(rows, min(n, len(rows))) if rows else []
+    out.update(form_slices(held.get("pair2") or [], "pair2", n, random.Random(seed + 7)))  # §30i: its own rng, the slices above unchanged
+    return out
+
+
+def form_slices(rows: list[dict], name: str, n: int, rng: random.Random) -> dict:
+    """`name`_raman / `name`_libs: the rows of each form (slot / elslot), up to n each -- the §30g owed read."""
+    out = {}
+    for kind, tag in (("x8:slot", "raman"), ("x8:elslot", "libs")):
+        sub = [r for r in rows if r.get("kind") == kind]
+        out[f"{name}_{tag}"] = rng.sample(sub, min(n, len(sub))) if sub else []
     return out
 
 
@@ -525,17 +573,42 @@ def form(r: dict) -> str:
     return "libs" if "elslot" in (r.get("kind") or "") else "raman"
 
 
-def rollout(model, tok, rows: list[dict], args) -> dict:
-    """Sample a group a prompt (one prefill a prompt with --shared-prefill), score, normalise."""
-    fn = sample_shared if getattr(args, "shared_prefill", False) else sample
-    comps = fn(model, tok, [r["prompt"] for r in rows], args.group, args.temperature, args.max_new, args.gen_chunk)
-    flat_rows = [r for r in rows for _ in range(args.group)]
+def score(tok, rows: list[dict], comps: list[list[list[int]]], group: int) -> tuple:
+    """(flat rows, flat completions, rewards, advantages) for `group` completions a row."""
+    flat_rows = [r for r in rows for _ in range(group)]
     flat_comps = [c for cs in comps for c in cs]
     texts = [tok.decode(c, skip_special_tokens=False) for c in flat_comps]
     R = [reward(t, r) for t, r in zip(texts, flat_rows)]
-    A = advantages(R, args.group)
-    signal = sum(1 for i in range(0, len(R), args.group) if any(a != 0 for a in A[i : i + args.group])) / len(rows)
-    return {"comps": comps, "flat_rows": flat_rows, "flat_comps": flat_comps, "R": R, "A": A, "signal": signal}
+    return flat_rows, flat_comps, R, advantages(R, group)
+
+
+def informative(A: list[float], group: int) -> list[int]:
+    """The groups with any non-zero advantage."""
+    return [i for i in range(len(A) // group) if any(a != 0.0 for a in A[i * group : (i + 1) * group])]
+
+
+def rollout(model, tok, rows: list[dict], args, draw=None) -> dict:
+    """Sample a group a prompt (one prefill a prompt with shared prefill), score, normalise. §30i --drop-unanimous with
+    a `draw`: groups whose rewards all agree carry no gradient, so more prompts are drawn in their place (at most
+    `topup` x batch a step) until `batch` groups carry a signal, and `keep` names the groups the update takes."""
+    fn = sample_shared if getattr(args, "shared_prefill", True) else sample
+    g = args.group
+    rows = list(rows)
+    comps = fn(model, tok, [r["prompt"] for r in rows], g, args.temperature, args.max_new, args.gen_chunk)
+    drop = getattr(args, "drop_unanimous", False)
+    if drop and draw is not None:
+        cap = max(1, getattr(args, "topup", 1)) * args.batch
+        while True:
+            need = args.batch - len(informative(score(tok, rows, comps, g)[3], g))
+            if need <= 0 or len(rows) >= cap:
+                break
+            more = draw(min(need, cap - len(rows)))
+            comps += fn(model, tok, [r["prompt"] for r in more], g, args.temperature, args.max_new, args.gen_chunk)
+            rows += more
+    flat_rows, flat_comps, R, A = score(tok, rows, comps, g)
+    live = informative(A, g)
+    return {"rows": rows, "comps": comps, "flat_rows": flat_rows, "flat_comps": flat_comps, "R": R, "A": A,
+            "signal": len(live) / len(rows), "keep": live if drop else None, "n_prompts": len(rows)}  # fmt: skip
 
 
 def update(model, tok, opt, params, rows: list[dict], ro: dict, args, step: bool = True) -> dict:
@@ -547,12 +620,16 @@ def update(model, tok, opt, params, rows: list[dict], ro: dict, args, step: bool
 
     dev = model.device
     sync = (lambda: torch.cuda.synchronize(dev)) if dev.type == "cuda" else (lambda: None)  # the model's card, not the default one
+    rows = ro.get("rows", rows)
     A, flat_rows, flat_comps, g = ro["A"], ro["flat_rows"], ro["flat_comps"], args.group
     opt.zero_grad(set_to_none=True)
     kl_sum, loss_sum, n_done, t_ref, t_pol = 0.0, 0.0, 0, 0.0, 0.0
-    if getattr(args, "grouped_logprobs", False):
-        # every group carries the KL term; without one, only groups with an advantage carry a gradient
-        keep = list(range(len(rows))) if args.kl > 0 else [i for i in range(len(rows)) if any(a != 0.0 for a in A[i * g : (i + 1) * g])]
+    # the groups the update takes: the rollout's `keep` (--drop-unanimous); else every group carries the KL term, and
+    # without one only the groups with an advantage carry a gradient
+    keep = ro.get("keep")
+    if keep is None:
+        keep = list(range(len(rows))) if args.kl > 0 else informative(A, g)
+    if getattr(args, "grouped_logprobs", True):
         total, mg = len(keep) * g, max(1, args.micro // g)
         for i in range(0, len(keep), mg):
             idx = keep[i : i + mg]
@@ -574,8 +651,7 @@ def update(model, tok, opt, params, rows: list[dict], ro: dict, args, step: bool
             kl_sum += kl.item() * len(adv)
             n_done += len(adv)
     else:
-        # every completion carries the KL term; without one, only those with an advantage carry a gradient
-        order = list(range(len(flat_rows))) if args.kl > 0 else [i for i in range(len(flat_rows)) if A[i] != 0.0]
+        order = [j * g + k for j in keep for k in range(g)]
         for i in range(0, len(order), args.micro):
             idx = order[i : i + args.micro]
             ids, att, pos, cmask, lc = build_batch(tok, [flat_rows[j]["prompt"] for j in idx], [flat_comps[j] for j in idx], dev)
@@ -623,13 +699,19 @@ def run(args) -> int:
         for c in ("pair2", "xstop"):
             if train.get(c):
                 slices[f"train_{c}"] = rng_t.sample(train[c], min(args.eval_n, len(train[c])))
+        slices.update(form_slices(train.get("pair2") or [], "train_pair2", args.eval_n, random.Random(args.seed + 8)))
+    slices = {c: v for c, v in slices.items() if v}
     print(f"[{time.time() - t0:.0f}s] eval slices: { {c: len(v) for c, v in slices.items()} }", flush=True)
     stream = make_stream(vars(args), train, weights)
+    clock = None
     if isinstance(stream, EpochStream):
         spe = stream.steps_per_epoch(args.batch)
-        if args.epochs:
-            args.steps = math.ceil(args.epochs * spe)
-        print(f"[{time.time() - t0:.0f}s] epoch stream: pairs {dict((c, len(stream.by_pair[c])) for c in stream.epoch_cats)}; {spe:.0f} steps an epoch; steps {args.steps}", flush=True)
+        clock = stream.epoch_cats[0]
+        if args.epochs:  # the run ends when the clock category has visited every entry `epochs` times (--max-steps a cap)
+            args.steps = args.max_steps or 10**9
+        print(f"[{time.time() - t0:.0f}s] epoch stream: entries {dict((c, stream.queue_len[c]) for c in stream.epoch_cats)} (pairs {dict((c, len(stream.by_pair[c])) for c in stream.epoch_cats)}); "
+              f"{spe:.0f} steps an epoch at {args.batch} prompts a step{' before the top-up' if args.drop_unanimous else ''}; "
+              f"{f'epochs {args.epochs:g} on {clock}' if args.epochs else f'steps {args.steps}'}{f', at most {args.max_steps} steps' if args.epochs and args.max_steps else ''}", flush=True)  # fmt: skip
     model, tok = load_policy(path, args.device, args.rank)
     model.print_trainable_parameters()
     params = [p for p in model.parameters() if p.requires_grad]
@@ -652,27 +734,39 @@ def run(args) -> int:
         for g in opt.param_groups:
             g["lr"] = lr
         rows = stream.draw(args.batch)
-        ro = rollout(model, tok, rows, args)
+        ro = rollout(model, tok, rows, args, draw=stream.draw)
         t_gen = time.time() - ts
         u = update(model, tok, opt, params, rows, ro, args)
-        R, flat_rows, flat_comps, signal, gn = ro["R"], ro["flat_rows"], ro["flat_comps"], ro["signal"], u["grad_norm"]
-        by_cat, by_form = collections.defaultdict(list), collections.defaultdict(list)
+        rows, R, A, flat_rows, flat_comps, signal, gn = ro["rows"], ro["R"], ro["A"], ro["flat_rows"], ro["flat_comps"], ro["signal"], u["grad_norm"]
+        by_cat, by_form, sig_cat = collections.defaultdict(list), collections.defaultdict(list), collections.defaultdict(list)
         for r, x in zip(flat_rows, R):
             by_cat[r["category"]].append(x)
             by_form[f"{r['category']}·{form(r)}"].append(x)
+        for i, r in enumerate(rows):
+            sig_cat[r["category"]].append(any(a != 0.0 for a in A[i * args.group : (i + 1) * args.group]))
+        prog = stream.progress(clock) if clock else None
         d = {"step": step, "lr": lr, "reward": sum(R) / len(R), "by_cat": {c: sum(v) / len(v) for c, v in by_cat.items()},
-             "by_form": {c: sum(v) / len(v) for c, v in by_form.items()}, "signal": signal, **u,
+             "by_form": {c: sum(v) / len(v) for c, v in by_form.items()}, "signal": signal,
+             "signal_by_cat": {c: sum(v) / len(v) for c, v in sig_cat.items()}, "n_prompts": ro["n_prompts"],
+             "n_keep": len(ro["keep"]) if ro["keep"] is not None else len(rows), "epoch": prog, **u,
              "comp_len": sum(map(len, flat_comps)) / len(flat_comps), "t_gen": t_gen, "t_step": time.time() - ts, "t": time.time() - t0}  # fmt: skip
         if args.eval_every and step % args.eval_every == 0:
             ev = run_eval(model, tok, slices, args.max_new, args.gen_chunk, args.shared_prefill)
             d["eval"] = ev
         record(d)
-        line = f"[{time.time() - t0:.0f}s] step {step} reward {d['reward']:.3f} signal {signal:.2f} kl {d['kl']:.4f} gn {gn:.2f} len {d['comp_len']:.1f} {d['t_step']:.1f}s"
+        line = (f"[{time.time() - t0:.0f}s] step {step} reward {d['reward']:.3f} signal {signal:.2f} n {d['n_prompts']}/{d['n_keep']}"
+                f"{f' ep {prog:.3f}' if prog is not None else ''} kl {d['kl']:.4f} gn {gn:.2f} len {d['comp_len']:.1f} {d['t_step']:.1f}s")
         if "eval" in d:
             line += " eval " + json.dumps({c: round(v["right"], 3) for c, v in d["eval"].items()})
         print(line, flush=True)
         if args.save_every and step % args.save_every == 0:
             model.save_pretrained(os.path.join(args.out, f"adapter-{step}"))
+        if args.epochs and clock and prog is not None and prog >= args.epochs:
+            print(f"[{time.time() - t0:.0f}s] {clock} has had {args.epochs:g} epochs at step {step}: done", flush=True)
+            break
+    cfg = json.load(open(os.path.join(args.out, "run.json")))
+    cfg.update({"steps": step, "steps_planned": args.steps, "epochs_done": prog})  # the steps the run took (the replay walks train.jsonl's n_prompts)
+    json.dump(cfg, open(os.path.join(args.out, "run.json"), "w"), indent=1, default=str)
     model.save_pretrained(os.path.join(args.out, "adapter"))
     if args.merge:
         merged = model.merge_and_unload()
@@ -703,16 +797,27 @@ def main() -> int:
     ap.add_argument("--clip", type=float, default=0.2)
     ap.add_argument("--max-grad-norm", type=float, default=1.0)
     ap.add_argument("--rank", type=int, default=32)
-    ap.add_argument("--micro", type=int, default=32, help="completions a logprob micro-batch (whole groups with --grouped-logprobs)")
-    ap.add_argument("--gen-chunk", type=int, default=16, help="prompts a generate call")
-    ap.add_argument("--shared-prefill", action="store_true", help="sample with one prefill a prompt, the KV cache repeated for the group (sample_shared)")
-    ap.add_argument("--grouped-logprobs", action="store_true", help="score each prompt once for its group (group_logprobs) instead of a full sequence a completion")
+    ap.add_argument("--micro", type=int, default=64, help="completions a logprob micro-batch (whole groups with grouped logprobs; §30h: 8 groups)")
+    ap.add_argument("--gen-chunk", type=int, default=32, help="prompts a prefill / generate call")
+    ap.add_argument("--shared-prefill", dest="shared_prefill", action="store_true", default=True,
+                    help="sample with one prefill a prompt, the KV cache repeated for the group (sample_shared; the §30h standard, on)")  # fmt: skip
+    ap.add_argument("--no-shared-prefill", dest="shared_prefill", action="store_false", help="sample with generate, the prompt prefilled once a sample")
+    ap.add_argument("--grouped-logprobs", dest="grouped_logprobs", action="store_true", default=True,
+                    help="score each prompt once for its group (group_logprobs; the §30h standard, on)")  # fmt: skip
+    ap.add_argument("--no-grouped-logprobs", dest="grouped_logprobs", action="store_false", help="score every completion as a full sequence")
+    ap.add_argument("--twin-pairs", choices=("all", "same-element"), default="all",
+                    help="§30i: with --corpus-twins, which pairs get a twin -- same-element: the minor's elements within the major's, so the elements line cannot decide")  # fmt: skip
+    ap.add_argument("--twin-forms", default="gold,none", help="§30i: the twins' forms -- gold = the LIBS form (the major's own elements line), none = the Raman form")
+    ap.add_argument("--raman-reps", type=int, default=1, help="§30i: with --stream epoch, visits an epoch for a Raman-form pair2 row (the LIBS form has 1)")
+    ap.add_argument("--drop-unanimous", action="store_true", help="§30i: groups whose rewards all agree leave the update, and more prompts are drawn in their place")
+    ap.add_argument("--topup", type=int, default=3, help="with --drop-unanimous: at most this many x batch prompts a step")
+    ap.add_argument("--max-steps", type=int, default=0, help="with --epochs: a hard cap on the steps (0 = none)")
     ap.add_argument("--holdout-frac", type=float, default=0.1)
     ap.add_argument("--weights", default="", help="pair2=0.4,single_stop=0.4,pair_stop=0.1,triple=0.1[,xpair=…,xstop=…]")
     ap.add_argument("--twin-seeds", default="", help="the probe sets' draws at these seeds (never 1) as xpair / xstop rows; give them weight")
     ap.add_argument("--corpus-twins", action="store_true", help="§30g: xstop rows built from the corpus's own pairs (impurity twins of the trained pairs; the held-out pairs' twins go to the eval)")
     ap.add_argument("--stream", choices=("uniform", "epoch"), default="uniform", help="epoch: pair2 and xstop drawn without replacement over pairs (an epoch visits every pair once)")
-    ap.add_argument("--epochs", type=float, default=0.0, help="with --stream epoch: set --steps to this many epochs of the largest epoch category")
+    ap.add_argument("--epochs", type=float, default=0.0, help="with --stream epoch: run until pair2 (the clock) has visited every entry this many times (--steps ignored; --max-steps a cap)")
     ap.add_argument("--no-eval-train", dest="eval_train", action="store_false", help="skip the fixed slices of training pair2 / xstop rows in the eval")
     ap.add_argument("--eval-every", type=int, default=50)
     ap.add_argument("--eval-n", type=int, default=512, help="rows an eval slice")

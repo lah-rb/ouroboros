@@ -1183,6 +1183,14 @@
       "path": "~/models/rock-olmo/p30g-c7-xml8-r53-s3/final",
       "run_dir": "~/models/rock-olmo/p30g-c7-xml8-r53-s3",
       "result": "§30g the second RL iteration (GRPO on the slot-2 decision over the base's OWN pairs: the corpus's slot rows plus xstop twins built FROM the corpus pairs, pair2 and xstop drawn without replacement, one epoch = 2,646 steps x 32 prompts x 8 samples at temperature 1, LoRA r32 over p30b-s2a, KL 0.04, lr 2e-5; 13 h 45 min on one card; the last step merged bf16) -- FAILS S1, S2 and S4, R4 at the edge; R3 and R6 PASS; NOT promoted. S1 the + row on the base's own probe pairs Raman 29.1 -> 6.6, LIBS 57.6 -> 38.4 (bars 40 / 68); S2 the twins' stop 38.2 -> 100 but the pairs' stop 5.9 -> 46.1 (guard <= 5); S4 the absent pairs' Raman 9.3 -> 0.3 and the absent twins' stop 14.4 -> 100; R3 96.6 / 100 / 96.8; R4 the elements fact 89.6 -> 87.1, real k8 singles 46.5 -> 42.2; R6 58.78 / 35.96 / 21.30 / 44.6 / 0.200 against 58.77 / 35.91 / 21.03 / 44.7 / 0.197; D the Raman two-phase chain 7.0 -> 0.8 with 98.7 % of Raman two-phase rows stopped after one name, the LIBS chain level by cancellation (own pairs 56.1 -> 36.9, absent 23.6 -> 25.6), the real mixtures unchanged. The mechanism: two shortcuts, not the band judgment -- the LIBS twins' elements line (the major's own set against the pair's union) taught 'no unexplained element -> stop', fatal on same-element pairs (39 % of the base's own probe pairs, 0.9 % of random ones); the Raman twins, with no elements line and a weak base second name, taught a blanket stop (98.6 %). The stops were learned by step 100; the greedy eval slices mixed the forms and hid it. Kept as the record (Q8 on file, the demo column); the lookup-checked chain (§30d canon) over p30b-s2a stays the deployment. PROCEDURE §30g Result; report_rl_flips_p30g.md."
+    },
+    {
+      "name": "p30i-c7-xml8-r54-s3",
+      "date": "2026-11-08",
+      "parent": "p30b-c7-xml8-r51-s2a",
+      "path": "~/models/rock-olmo/p30i-c7-xml8-r54-s3/final",
+      "run_dir": "~/models/rock-olmo/p30i-c7-xml8-r54-s3",
+      "result": "running: §30i the third RL iteration -- GRPO on the slot-2 decision over the base's OWN pairs with §30g's four changes: LIBS-form twins from same-element pairs only (2,327; no Raman-form twins), the Raman pair2 rows visited twice an epoch, unanimous groups out of the update with the batch topped up to 32 informative groups (~85 prompts a step), two pair2 epochs (~2,000 steps); weights pair2 0.5 / xstop 0.15 / single_stop 0.2 / pair_stop 0.05 / triple 0.1; LoRA r32 over p30b-s2a, 8 x T=1, KL 0.04, lr 2e-5; the §30h standard (shared prefill, grouped logprobs, micro 64, gen-chunk 32), cuda:1"
     }
   ],
   "groups": [
@@ -1699,6 +1707,15 @@
       "design": "running: §30g the second RL iteration -- GRPO on the slot-2 decision over the base's OWN pairs (operator 2026-11-07: 'not to introduce new info during the RL stage, but allow the model to learn from the pairs already trained in the base'): LoRA r32 over p30b-s2a; the population the corpus's pair2 / pair_stop / triple / single_stop rows plus xstop twins built FROM the corpus pairs (impurity twins of the trained pairs, the stop due; no probe pairs), pair2 and xstop drawn without replacement so one epoch visits every trained pair in each shape; weights pair2 0.35 / xstop 0.35 / single_stop 0.2 / pair_stop 0.05 / triple 0.05; the held-out tenth of pairs the within-corpus control; 32 x 8 at T=1, KL 0.04, lr 2e-5 (PROCEDURE §30g)",
       "models": [
         "p30g-c7-xml8-r53-s3"
+      ]
+    },
+    {
+      "r": 54,
+      "launched": "2026-11-08",
+      "section": "30i",
+      "design": "running: §30i the third RL iteration -- GRPO on the slot-2 decision over the base's OWN pairs with §30g's four changes: LIBS-form twins from same-element pairs only (2,327; no Raman-form twins), the Raman pair2 rows visited twice an epoch, unanimous groups out of the update with the batch topped up to 32 informative groups (~85 prompts a step), two pair2 epochs (~2,000 steps); weights pair2 0.5 / xstop 0.15 / single_stop 0.2 / pair_stop 0.05 / triple 0.1; LoRA r32 over p30b-s2a, 8 x T=1, KL 0.04, lr 2e-5; the §30h standard (shared prefill, grouped logprobs, micro 64, gen-chunk 32), cuda:1",
+      "models": [
+        "p30i-c7-xml8-r54-s3"
       ]
     }
   ]

@@ -53,13 +53,24 @@ def pair_sets(train: dict, held: dict) -> tuple[set, set, set]:
     return trained, heldp - trained, singles
 
 
-def sampled_from(stream, steps: int, batch: int):
-    """Replay a stream: (Counter of pairs drawn, Counter of singles drawn, Counter of categories drawn)."""
+def step_counts(run: dict) -> list[int] | None:
+    """The prompts each step drew, from the run's train.jsonl (`n_prompts`; the batch where a row lacks it) -- a §30i
+    run with --drop-unanimous tops the batch up, so its draws a step vary; None without a train.jsonl."""
+    p = os.path.join(os.path.expanduser(run.get("out") or ""), "train.jsonl")
+    if not run.get("out") or not os.path.isfile(p):
+        return None
+    out = [int(d.get("n_prompts") or run["batch"]) for d in (json.loads(l) for l in open(p)) if d.get("step", 0) >= 1 and "reward" in d]
+    return out or None
+
+
+def sampled_from(stream, steps: int, batch: int, counts: list[int] | None = None):
+    """Replay a stream: (Counter of pairs drawn, Counter of singles drawn, Counter of categories drawn); `counts` = the
+    prompts drawn each step when they varied, else `batch` for `steps` steps."""
     pairs: collections.Counter = collections.Counter()
     singles: collections.Counter = collections.Counter()
     cats: collections.Counter = collections.Counter()
-    for _ in range(steps):
-        for r in stream.draw(batch):
+    for n in counts if counts is not None else [batch] * steps:
+        for r in stream.draw(n):
             cats[r["category"]] += 1
             if len(r["phases"]) == 1 and not r.get("pair"):
                 singles[r["phases"][0]] += 1
@@ -76,7 +87,7 @@ def replay(run: dict) -> dict:
     train, held, _ = T.population(run)
     trained, heldp, singles = pair_sets(train, held)
     stream = T.make_stream(run, train, run["weights"])
-    pairs, ssingles, cats = sampled_from(stream, run["steps"], run["batch"])
+    pairs, ssingles, cats = sampled_from(stream, run["steps"], run["batch"], step_counts(run))
     return {"trained": trained, "held": heldp, "singles": singles, "sampled": pairs, "sampled_singles": ssingles, "cats": cats}
 
 
