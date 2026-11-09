@@ -96,7 +96,7 @@ def test_a_new_row_must_follow_the_scheme_its_lineage_and_its_declarations():
     with pytest.raises(ValueError, match="family"):
         R.add(reg, name=f"p23-c6-zzz1-r{nxt}-s1", parent="base")
     with pytest.raises(ValueError, match="by hand"):
-        R.add(reg, name=f"p26-c7-xml9-r{nxt}-s2", parent="p23-c7-xml1-r17-s1")  # a version nobody declared
+        R.add(reg, name=f"p26-c7-xml99-r{nxt}-s2", parent="p23-c7-xml1-r17-s1")  # a version nobody declared (xml9 is p31's since 2026-11-09)
     with pytest.raises(ValueError, match="next launch takes"):
         R.add(reg, name=f"p27-c7-xml2-r{nxt + 1}-s2", parent="p23-c7-xml1-r17-s1")  # skips a number
     with pytest.raises(ValueError, match="next launch takes"):
