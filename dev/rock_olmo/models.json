@@ -1200,6 +1200,15 @@
       "path": "~/models/rock-olmo/p30j-c7-xml8-r55-s3/final",
       "run_dir": "~/models/rock-olmo/p30j-c7-xml8-r55-s3",
       "result": "§30j the fourth RL iteration, the p30 series' last (GRPO on the slot-2 decision over the base's OWN pairs, r54's design minus the twins: weights pair2 0.6 / single_stop 0.25 / pair_stop 0.05 / triple 0.1, the Raman pair2 rows visited twice an epoch, unanimous groups out of the update with the batch topped up (~96 prompts a step for ~24 groups with a signal), two pair2 epochs = 1,441 steps x 8 samples at temperature 1; LoRA r32 over p30b-s2a, KL 0.04, lr 2e-5; 4 h 17 min on one card at the §30h standard; the last step merged bf16) -- S1 PASS both forms (the + row on the base's own pairs Raman 30.1 -> 46.6, LIBS 58.2 -> 69.2; bars 45 / 68), S1b the pairs' greedy stop fell in every class (the covered class 42.4 -> 30.5, the base's own prior), S4 PASS (the absent pairs +5.4 / +2.2; the probe twins' stop 14.4 -> 6.8 with no twin trained), R3 FAIL (one phase declared on singles 87.7 < 90), R4 FAIL at the edge (the elements fact 89.6 -> 85.0, the real k8 singles -3.7), R6 PASS (58.52 / 35.98 / 21.32 / 44.2 / 0.193), D: the chain alone LIBS pairs 27.3 -> 33.3 and Raman-only 7.0 -> 9.7 (the guard held), the real mixtures 3.8 -> 7.7; pass@8 rose on every pair (LIBS 50.9 -> 54.9, Raman 16.8 -> 21.4). By the pre-registered rule not auto-promoted (R3, R4); by the deployment read the best model-side endpoint of the series -- its promotion to the chain's slot-2 model is the operator's call. The series' RL recipe: pair rows only, the Raman rows twice an epoch, ~5 visits a pair, unanimous groups out, no stop negative; its limit: -4 to -5 on the elements fact and -3 to -4 on the real k8 singles in every RL endpoint."
+    },
+    {
+      "name": "p31-c7-xml9-r56-s2",
+      "date": "2026-11-09",
+      "parent": "p27b-c7-xml4-r44-s1",
+      "path": "~/models/rock-olmo/p31-c7-xml9-r56-s2/final",
+      "run_dir": "~/models/rock-olmo/p31-c7-xml9-r56-s2",
+      "result": "running: §31 stage 2 budget arm in xml9 (p30-s2a's recipe plus the assignment row: xml8's read, elslot / slot, the fact pairs, and <assign id content=\"bands\"> over the remainder block, the name given; every associate and same-element pair at clean | 0.75 | 0.50 | 0.25 x two floor scales, the common ring on): one epoch of v7/stage2a9b held at 2.13757e-5 from p27b's hot stage-1 end, Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31)",
+      "fp32": "~/models/rock-olmo/p31-c7-xml9-r56-s2/final_fp32"
     }
   ],
   "groups": [
@@ -1734,6 +1743,15 @@
       "design": "running: §30j the fourth RL iteration, the p30 series' last -- GRPO on the slot-2 decision over the base's OWN pairs, r54's design minus the twins (no xstop; the twins closed by §30i: a stop negative from any pair class becomes a stop prior on that class): weights pair2 0.6 / single_stop 0.25 / pair_stop 0.05 / triple 0.1, the Raman pair2 rows visited twice an epoch, unanimous groups out of the update with the batch topped up (96 prompts a step at most), two pair2 epochs (~1,450 steps); LoRA r32 over p30b-s2a, 8 x T=1, KL 0.04, lr 2e-5; the §30h standard, cuda:1",
       "models": [
         "p30j-c7-xml8-r55-s3"
+      ]
+    },
+    {
+      "r": 56,
+      "launched": "2026-11-09",
+      "section": "31",
+      "design": "running: §31 stage 2 budget arm in xml9 (p30-s2a's recipe plus the assignment row: xml8's read, elslot / slot, the fact pairs, and <assign id content=\"bands\"> over the remainder block, the name given; every associate and same-element pair at clean | 0.75 | 0.50 | 0.25 x two floor scales, the common ring on): one epoch of v7/stage2a9b held at 2.13757e-5 from p27b's hot stage-1 end, Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31)",
+      "models": [
+        "p31-c7-xml9-r56-s2"
       ]
     }
   ]
