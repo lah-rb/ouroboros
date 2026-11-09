@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  xml9 — xml8 plus the assignment row (PROCEDURE §31, the operator's rulings of 2026-11-09; corpus_xml9.py). The
+  first-phase predictor's corpus: p30-s2a's recipe with the assignment component added and nothing else. The rows:
+    read      <libs> then <elements>; the blank is the element set (lines -> elements) — xml8's, unchanged
+    elslot    <elements>, the block, then the phases declared up to i; the blank is phase i's species or STOP — xml8's
+    slot      the same without the elements line — xml8's
+    fact      species -> formula, species -> elements, formula -> elements — xml8's
+    assign    NEW: <elements> when the sample has LIBS, the block of the bands NOT yet assigned to an earlier phase
+              (phase 1 sees the whole block; phase k the remainder, as the chain re-renders it in deployment), the
+              phases declared up to k (all named), then <assign id="k" content="bands"> whose text is the blank: one
+              0 or 1 a band of the block above, in block (position) order, space-separated — 1 = the band belongs to
+              phase k, 0 = it stays for the next step. `content` names the instrument's items the digits run over
+              ("bands": the Raman block; a LIBS assignment would be "lines" under this same grammar). The prediction
+              line is last, as xml8 rules. The grammar cannot count the bands against the digits; schema_check does.
+  STOP is the reserved token <|extra_id_0|>, read as <stop/> by schema_check; only the last declared phase may carry
+  it, and a sample with an assign line has no stop (the assigned phase is named).
+  Trained by: p31 (r56), pending the operator's go.
+-->
+<grammar xmlns="http://relaxng.org/ns/structure/1.0" xmlns:a="http://relaxng.org/ns/compatibility/annotations/1.0"
+         datatypeLibrary="http://www.w3.org/2001/XMLSchema-datatypes">
+  <include href="common.rng"/>
+  <start>
+    <choice><ref name="sample"/><ref name="read"/><ref name="fact"/></choice>
+  </start>
+
+  <define name="formula">
+    <a:documentation>The species' formula as the records spell it, XML-escaped in the text; non-empty, no
+      surrounding space (xml5 / xml6 / xml7 / xml8's formula).</a:documentation>
+    <element name="formula"><data type="string"><param name="pattern">\S([^\n]*\S)?</param></data></element>
+  </define>
+  <define name="id.attr">
+    <attribute name="id"><ref name="num.plain"/></attribute>
+  </define>
+  <define name="phase.named">
+    <a:documentation>A phase the sample declares: its id (its slot) and its species.</a:documentation>
+    <element name="phase"><ref name="id.attr"/><ref name="species"/></element>
+  </define>
+  <define name="phase.stop">
+    <a:documentation>The slot after the last phase: no further species is represented in the block.</a:documentation>
+    <element name="phase"><ref name="id.attr"/><element name="species"><element name="stop"><empty/></element></element></element>
+  </define>
+  <define name="assign">
+    <a:documentation>The assignment line: one 0 or 1 a band of the block above, in block order, space-separated;
+      `id` is the last declared phase's; `content` the instrument's items the digits run over.</a:documentation>
+    <element name="assign">
+      <ref name="id.attr"/>
+      <attribute name="content"><choice><value>bands</value><value>lines</value></choice></attribute>
+      <data type="string"><param name="pattern">[01]( [01])*</param></data>
+    </element>
+  </define>
+  <define name="sample">
+    <a:documentation>The slot or assign document, blank last: the element set when the sample has LIBS, the observed
+      block (phase 1's whole block, a later phase's remainder), then the phases declared so far — the last may be the
+      stop (a slot row) or may be followed by its assignment line (an assign row).</a:documentation>
+    <element name="sample">
+      <optional><ref name="elements"/></optional>
+      <ref name="raman.observed"/>
+      <oneOrMore><ref name="phase.named"/></oneOrMore>
+      <optional><choice><ref name="phase.stop"/><ref name="assign"/></choice></optional>
+    </element>
+  </define>
+  <define name="read">
+    <a:documentation>The LIBS block and its element set, the block above and the set last.</a:documentation>
+    <element name="sample"><ref name="libs.peaks"/><ref name="elements"/></element>
+  </define>
+  <define name="fact">
+    <a:documentation>One given field and one blank on the same line: species with its formula or its elements, or a
+      formula with its elements. Never three fields.</a:documentation>
+    <element name="sample">
+      <element name="phase">
+        <choice>
+          <group><ref name="species"/><choice><ref name="formula"/><ref name="elements"/></choice></group>
+          <group><ref name="formula"/><ref name="elements"/></group>
+        </choice>
+      </element>
+    </element>
+  </define>
+</grammar>

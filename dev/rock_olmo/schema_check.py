@@ -32,7 +32,7 @@ from lxml import etree  # noqa: E402
 from fim_transform import fim_unwrap  # noqa: E402
 
 SCHEMA_DIR = os.path.join(HERE, "schema")
-VERSIONS = ("xml1", "xml2", "xml3", "xml4", "xml5", "xml6", "xml7", "xml8")
+VERSIONS = ("xml1", "xml2", "xml3", "xml4", "xml5", "xml6", "xml7", "xml8", "xml9")
 #: reserved tokens a format writes as is in its text that are not XML text: read as an element before parsing
 #: (xml7's stop slot, corpus_xml7.STOP)
 RESERVED = {"<|extra_id_0|>": "<stop/>"}
@@ -91,7 +91,21 @@ def check(text: str, version: str, cut: bool = False) -> tuple[str, str]:
         if not g.validate(etree.ElementTree(root)):
             err = g.error_log.last_error
             return "invalid", f"{err.message} (element <{root.tag}>)" if err else "invalid"
+        bad = assign_mismatch(root)
+        if bad:
+            return "invalid", bad
     return "valid", ""
+
+
+def assign_mismatch(root) -> str:
+    """xml9's assign line: one digit a band of the block above; the grammar cannot count, so this does.
+    '' when consistent (or no assign line)."""
+    a = root.find("assign")
+    if a is None:
+        return ""
+    digits = (a.text or "").split()
+    items = root.findall("raman/band") if (a.get("content") or "bands") == "bands" else root.findall("libs/peak")
+    return "" if len(digits) == len(items) else f"assign: {len(digits)} digits for {len(items)} {a.get('content') or 'bands'} (element <assign>)"
 
 
 def check_bundle(text: str, version: str) -> tuple[str, str]:
@@ -116,6 +130,8 @@ def corpus_version(corpus: str) -> str:
 
 
 def row_version(kind: str, corpus_fmt: str) -> str:
+    if kind.startswith("x9:"):
+        return "xml9"
     if kind.startswith("x8:"):
         return "xml8"
     if kind.startswith("x7:"):

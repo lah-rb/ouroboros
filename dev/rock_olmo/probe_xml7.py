@@ -83,7 +83,7 @@ STOP = x7.STOP
 MARK = x6.MARK
 #: generation caps, each above the longest trained answer (acb: read 20, b2e 17, slot 12, recall / e2b 181, formula 49,
 #: elements 12, lines 77 tokens)
-MAX_NEW = {"read": 40, "lines": 120, "slot": 24, "recall": 256, "b2e": 40, "e2b": 256, "formula": 96, "elements": 40, "species": 24,
+MAX_NEW = {"assign": 64, "read": 40, "lines": 120, "slot": 24, "recall": 256, "b2e": 40, "e2b": 256, "formula": 96, "elements": 40, "species": 24,
            "count": 4, "fill": 220, "lookup": 24}  # fmt: skip
 FLOOR = 4
 MAX_PHASES = 3
@@ -284,6 +284,40 @@ def slot_prompt8(s: x2.Sample, names_before: list[str], elements: str | None) ->
 def slot_ctx_prompt(s: x2.Sample, elements: str, names_before: list[str]) -> str:
     """The "+" ask: the slot with the element line beside it (xml6's layout without num) -- no xml7 row has it."""
     return fim(x7.doc(x4.elements_line(elements), x6.phases_text(list(names_before) + ["?"], len(names_before)), x6.block(s) if s.bands else ""))
+
+
+def assign_prompt9(s: x2.Sample, names: list[str], k: int, remaining: list, elements: str | None) -> str:
+    """corpus_xml9's assign bytes (§31): the elements line when there is one, the block of the bands `remaining`
+    (phase 1 the whole block, a later phase the remainder), the phases declared up to k (all named), then the assign
+    line with the blank last."""
+    el = x4.elements_line(elements) if elements else ""
+    line = f'<assign id="{k + 1}" content="bands">{MARK}</assign>'
+    return fim(x8.doc(el, x6.block(s, bands=remaining), x6.phases_text(list(names[: k + 1])), line))
+
+
+def parse_mask(gen: str, n: int) -> list[int] | None:
+    """The first n digits 0 / 1 of an assign completion, in order; None when fewer were written."""
+    digits = [int(c) for c in re.findall(r"[01]", clean(gen).split("</assign>")[0])]
+    return digits[:n] if len(digits) >= n else None
+
+
+def score_mask(pred: list[int] | None, gold: list[int]) -> dict:
+    """Per-band accuracy, the whole mask exact, the all-ones baseline (the class-1 share), precision / recall of the 1s."""
+    n, ones = len(gold), sum(gold)
+    out = {"n_bands": n, "gold_ones": ones, "all_ones_acc": ones / n, "parsed": pred is not None}
+    if pred is None:
+        return {**out, "band_acc": 0.0, "exact": False, "precision": None, "recall": None}
+    tp = sum(p == 1 and g == 1 for p, g in zip(pred, gold))
+    pp = sum(pred)
+    return {**out, "band_acc": sum(p == g for p, g in zip(pred, gold)) / n, "exact": pred == gold,
+            "precision": tp / pp if pp else None, "recall": tp / ones if ones else None}  # fmt: skip
+
+
+def remainder_sample(s: x2.Sample, keep: list[int]) -> x2.Sample:
+    """The sample's bands `keep` as the remainder block, rel as the sample shows it (corpus_xml9 renders the remainder
+    without renormalising; sub_sample renormalises for the recall-check chain)."""
+    kept = [(b, r, o) for b, r, o in s.bands if b in set(keep)]
+    return x2.Sample(kept, s.grid, s.show_rel, list(s.phases), s.libs, s.kind, dict(s.meta), s.libs_bare)
 
 
 def libs_slot_prompt(s: x2.Sample) -> str:
@@ -685,6 +719,105 @@ def drive(gen, items: list[dict], fmt=None, trace: list | None = None) -> list[d
     return res
 
 
+def drive_assign(gen, items: list[dict], fmt=None, trace: list | None = None) -> list[dict]:
+    """§31's chain with the model's own assignment: the read; then, on the current block, the name (xml8's slot row, the
+    elements line the read's elements the names so far do not explain) and its assign row (xml9); code removes the
+    1-bands and the next name is asked on the remainder -- until the stop, a name repeated, an empty or unparsed
+    assignment (the chain cannot proceed), fewer than FLOOR bands left, or MAX_PHASES. The names are the model's and
+    the groups its own assignments, so score_chain's bands_right / partition_right read the model's partition."""
+    fmt = fmt or Fmt8()
+    res = [{"read": None, "names": [], "model_live": True, "model_stop": False, "count": None, "masks": {}, "assign_failed": None} for _ in items]
+
+    def note(i, **kw):
+        if trace is not None:
+            trace.append({"i": i, **kw})
+
+    withl = [i for i, it in enumerate(items) if it["sample"].libs]
+    P = [read_prompt(items[i]["sample"]) for i in withl]
+    for i, p, g in zip(withl, P, gen(P, "read")):
+        res[i]["read"] = ps.parse_elements(clean(g))
+        note(i, step="read", prompt=p, output=g, parsed=res[i]["read"])
+    groups = [dict() for _ in items]
+    taken = [set() for _ in items]
+    elements: dict = {}
+
+    def left_elements(i):
+        r = res[i]
+        if not r["read"]:
+            return None
+        expl = set().union(*(set(elements.get(n, "").split()) for n in r["names"])) if r["names"] else set()
+        return " ".join(sorted(set(r["read"].split()) - expl)) or None
+
+    for k in range(MAX_PHASES + 1):
+        live = [i for i in range(len(items)) if res[i]["model_live"]]
+        subs = {}
+        for i in live:
+            s = items[i]["sample"]
+            left = [b for b, _, _ in s.bands if b not in taken[i]]
+            if k and len(left) < FLOOR:
+                res[i]["model_live"] = False
+                continue
+            subs[i] = remainder_sample(s, left)
+        live = [i for i in live if i in subs]
+        if not live:
+            break
+        P = [slot_prompt8(subs[i], res[i]["names"], left_elements(i)) for i in live]
+        named = []
+        for i, p, g in zip(live, P, gen(P, "slot")):
+            a = parse_slot(g)
+            note(i, step="slot", k=k, prompt=p, output=g, parsed=a, left=[b for b, _, _ in subs[i].bands])
+            if a == STOP or k == MAX_PHASES or any(hit(a, n) for n in res[i]["names"]) or not a:
+                res[i]["model_live"] = False
+                res[i]["model_stop"] = a == STOP
+            else:
+                res[i]["names"].append(a)
+                named.append(i)
+        new_el = sorted({res[i]["names"][-1] for i in named} - set(elements))
+        if new_el:
+            E, PE = fmt.elements(gen, new_el)
+            elements.update(E)
+            for n, p in zip(new_el, PE):
+                note(-1, step="elements", name=n, prompt=p, parsed=E[n])
+        if not named:
+            continue
+        P2 = []
+        for i in named:
+            sub, names = subs[i], res[i]["names"]
+            expl = set().union(*(set(elements.get(n, "").split()) for n in names[:-1])) if names[:-1] else set()
+            el = (" ".join(sorted(set(res[i]["read"].split()) - expl)) or None) if res[i]["read"] else None
+            P2.append(assign_prompt9(sub, names, len(names) - 1, sub.bands, el))
+        for i, p, g in zip(named, P2, gen(P2, "assign")):
+            sub, name = subs[i], res[i]["names"][-1]
+            positions = [b for b, _, _ in sorted(sub.bands, key=lambda x: x[0])]
+            m = parse_mask(g, len(positions))
+            res[i]["masks"][name] = m
+            note(i, step="assign", k=k, name=name, prompt=p, output=g, parsed=m)
+            if m is None or not any(m):
+                res[i]["assign_failed"] = "unparsed" if m is None else "empty"
+                res[i]["model_live"] = False
+                continue
+            claimed = [b for b, d in zip(positions, m) if d]
+            groups[i][name] = claimed
+            taken[i] |= set(claimed)
+    conf = [(i, fmt.confirm(items[i]["sample"], res[i]["names"])) for i in range(len(items))]
+    conf = [(i, p) for i, (p, _) in conf if p]
+    for (i, p), g in zip(conf, gen([p for _, p in conf], "slot")):
+        res[i]["confirm"] = parse_slot(g) == STOP
+        note(i, step="confirm", prompt=p, output=g, parsed=parse_slot(g))
+    for i, it in enumerate(items):
+        s = it["sample"]
+        r = res[i]
+        r["model_names"] = list(r["names"])
+        r["checked_names"] = list(r["names"])
+        r["groups"] = [groups[i].get(n, []) for n in r["names"]]
+        r["leftover"] = sorted(b for b, _, _ in s.bands if b not in taken[i])
+        expl = set().union(*(set(elements.get(n, "").split()) for n in r["names"])) if r["names"] else set()
+        r["name_elements"] = {n: elements.get(n, "") for n in r["names"]}
+        r["unexplained"] = sorted(set((r["read"] or "").split()) - expl) if r["read"] else None
+        r["recalled"] = {}
+    return res
+
+
 def chain_extras(gen, items, res, trace=None):
     """xml7's last steps: each final name's formula and its formula -> elements (against species -> elements), and each
     read element's lines against the block (the block's temperature stated)."""
@@ -952,19 +1085,46 @@ def set_recall_form(form: str, refs, stage1_docs: str = STAGE1_DOCS) -> None:
         print(f"[recall s1prose] {len(S1_PROMPTS)} species' trained frames from {stage1_docs}", flush=True)
 
 
+def run_assign(args, gen, refs) -> list[dict]:
+    """§31: the assign row on gold prefixes -- for each sample and each gold phase k (slot order), the remainder after
+    the earlier gold phases' bands, the gold names declared up to k, the elements line the gold set when the sample has
+    LIBS; the model's mask against the owners, per band and whole, beside the all-ones baseline."""
+    items = [it for it in items_for(args) if it["cond"] != "lookup" and it["sample"].bands and not it.get("no_owners")]
+    jobs = []
+    for it in items:
+        s = it["sample"]
+        order = gold_order(s)
+        idx = [next(i for i, (n, _) in enumerate(s.phases) if n == g) for g in order]
+        remaining = sorted(s.bands, key=lambda x: x[0])
+        el = x4.elements_of(s) if s.libs else None
+        for k, pi in enumerate(idx):
+            gold = [1 if pi in o else 0 for _, _, o in remaining]
+            if not any(gold):
+                continue
+            jobs.append((it, k, order[: k + 1], gold, assign_prompt9(s, order, k, remaining, el)))
+            remaining = [(b, r, o) for b, r, o in remaining if pi not in o]
+    rows = []
+    for (it, k, names, gold, p), g in zip(jobs, gen([j[-1] for j in jobs], "assign")):
+        pred = parse_mask(g, len(gold))
+        rows.append({**meta(it), "step": "assign", "k": k, "names": names, "gold_n": len(it["sample"].phases), "libs": bool(it["sample"].libs),
+                     "gold_mask": gold, "pred_mask": pred, "output": clean(g)[:80], **score_mask(pred, gold)})  # fmt: skip
+    return rows
+
+
 def run_chain(args, gen, refs, trace=None) -> list[dict]:
     items = [it for it in items_for(args) if it["cond"] != "lookup" and it["sample"].bands]
     if getattr(args, "libs_twins", False):
         items = libs_twins(items, refs[0])
     fmt = FORMATS[args.format]()
     set_recall_form(getattr(args, "recall_form", None) or "own", refs, getattr(args, "stage1_docs", None) or STAGE1_DOCS)
-    res = drive(gen, items, fmt, trace)
+    res = drive_assign(gen, items, fmt, trace) if getattr(args, "assign", "none") == "model" else drive(gen, items, fmt, trace)
     if args.format == "xml7":
         chain_extras(gen, items, res, trace)
     rows = []
     for it, r in zip(items, res):
         keep = {k: v for k, v in r.items() if k not in ("model_live",)}
-        rows.append({**meta(it), "step": "chain", "format": args.format, "recall_form": RECALL_FORM, "gold_n": len(it["sample"].phases), **keep,
+        rows.append({**meta(it), "step": "chain", "format": args.format, "recall_form": "assign" if getattr(args, "assign", "none") == "model" else RECALL_FORM,
+                     "gold_n": len(it["sample"].phases), **keep,
                      **score_chain(it, r)})  # fmt: skip
     return rows
 
@@ -1021,12 +1181,12 @@ def run(args) -> int:
     gen = make_gen(backend)
     t0 = time.time()
     try:
-        rows = {"shapes": run_shapes, "plus": run_plus, "chain": run_chain, "libsroute": run_libsroute}[args.mode](args, gen, refs)
+        rows = {"shapes": run_shapes, "plus": run_plus, "chain": run_chain, "libsroute": run_libsroute, "assign": run_assign}[args.mode](args, gen, refs)
     finally:
         backend.close()
     for r in rows:
         r.update({"model": args.label, "mode": args.mode, "seed": args.seed, "backend": args.backend, "libs_at": LIBS_AT, "elements_at": ELEMENTS_AT,
-                  "minor_floor": getattr(args, "minor_floor", None), "gate_model_names": GATE_MODEL_NAMES})  # fmt: skip
+                  "minor_floor": getattr(args, "minor_floor", None), "gate_model_names": GATE_MODEL_NAMES, "assign": getattr(args, "assign", "none")})  # fmt: skip
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as fh:
         for r in rows:
@@ -1052,8 +1212,23 @@ def _set(r: dict) -> str:
     return f"{r.get('cond', '')} · {r.get('sub', '')}{minor}"
 
 
+def report_assign(rows: list[dict]) -> str:
+    """The assign readout by model and set: rows, parsed %, per-band accuracy, the whole mask exact %, the all-ones
+    baseline's per-band accuracy, precision / recall of the 1s; the two-phase sets by slot."""
+    by: dict = collections.defaultdict(list)
+    for r in rows:
+        by[(r["model"], _set(r), r["k"] + 1 if r["gold_n"] >= 2 else 0)].append(r)
+    L = ["| model | set | slot | n | parsed | band acc | mask exact | all-ones acc | precision | recall |", "|---|---|---|---|---|---|---|---|---|---|"]
+    for (m, st, slot), rs in sorted(by.items()):
+        L.append(f"| {m} | {st} | {slot or '-'} | {len(rs)} | {_pct(r['parsed'] for r in rs)} | {_pct(r['band_acc'] for r in rs)} | {_pct(r['exact'] for r in rs)} | "
+                 f"{_pct(r['all_ones_acc'] for r in rs)} | {_pct(r['precision'] for r in rs)} | {_pct(r['recall'] for r in rs)} |")
+    return "\n".join(L)
+
+
 def report(paths: list[str]) -> str:
     rows = [json.loads(x) for p in paths for x in open(p)]
+    if rows and rows[0].get("step") == "assign":
+        return report_assign(rows)
     L = ["### The xml7 probe (`probe_xml7.py`)", ""]
     for m in dict.fromkeys(r["model"] for r in rows):
         R = [r for r in rows if r["model"] == m]
@@ -1195,7 +1370,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", help="a registry name")
     ap.add_argument("--label", default="")
-    ap.add_argument("--mode", choices=("shapes", "plus", "chain", "libsroute"), default="shapes")
+    ap.add_argument("--mode", choices=("shapes", "plus", "chain", "libsroute", "assign"), default="shapes")
+    ap.add_argument("--assign", choices=("none", "model"), default="none", help="§31 chain: the model's own assign row partitions the block (model) instead of the recall check")
     ap.add_argument("--format", choices=sorted(FORMATS), default="xml7", help="the prompts' format: xml7, xml8 (§30: the elements line and the blank last), xml6 / xml5 (the chain's baselines)")
     ap.add_argument("--remainder-elements", choices=("left", "read", "none"), default="left", help="xml8's remainder slot: the unexplained elements, the whole read, or none")
     ap.add_argument("--recall-form", choices=RECALL_FORMS, default="own", help="the chain's recall: the format's own row, stage 1's reference frame (s1prose), or the reference list in code (canon)")
