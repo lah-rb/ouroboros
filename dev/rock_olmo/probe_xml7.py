@@ -323,8 +323,10 @@ class Server:
 
     BIN = os.path.expanduser("~/Repos/llama.cpp/build/bin/llama-server")
 
+    RETRIES = 3  # a request that fails this many times stands in as an empty completion (r55's seed-1 chain died of one HTTP 500 in 41k calls)
+
     def __init__(self, gguf: str, device: str, port: int, slots: int = 16, ctx: int = 32768, log: str = ""):
-        self.url, self.slots = f"http://127.0.0.1:{port}", slots
+        self.url, self.slots, self.failed = f"http://127.0.0.1:{port}", slots, 0
         env = {**os.environ, "CUDA_VISIBLE_DEVICES": str(device)}
         cmd = [self.BIN, "-m", gguf, "--host", "127.0.0.1", "--port", str(port), "-ngl", "99", "-np", str(slots), "-c", str(ctx), "--special", "--no-warmup"]
         self.proc = subprocess.Popen(cmd, env=env, stdout=open(log or os.devnull, "w"), stderr=subprocess.STDOUT, start_new_session=True)
@@ -338,14 +340,25 @@ class Server:
 
     def one(self, prompt: str, max_new: int) -> str:
         body = json.dumps({"prompt": prompt, "n_predict": max_new, "temperature": 0, "cache_prompt": True}).encode()
-        req = urllib.request.Request(self.url + "/completion", body, {"Content-Type": "application/json"})
-        return clean(json.load(urllib.request.urlopen(req, timeout=600))["content"])
+        err: Exception | None = None
+        for attempt in range(self.RETRIES):
+            req = urllib.request.Request(self.url + "/completion", body, {"Content-Type": "application/json"})
+            try:
+                return clean(json.load(urllib.request.urlopen(req, timeout=600))["content"])
+            except (urllib.error.URLError, json.JSONDecodeError, KeyError, TimeoutError) as e:  # HTTPError is a URLError
+                err = e
+                time.sleep(2 * (attempt + 1))
+        self.failed += 1
+        print(f"[server] a request failed {self.RETRIES} times ({err!r}); an empty completion stands in", file=sys.stderr, flush=True)
+        return ""
 
     def generate(self, prompts: list[str], max_new: int) -> list[str]:
         with cf.ThreadPoolExecutor(self.slots) as ex:
             return list(ex.map(lambda p: self.one(p, max_new), prompts))
 
     def close(self):
+        if self.failed:
+            print(f"[server] {self.failed} request(s) failed and stood in as empty completions", file=sys.stderr, flush=True)
         self.proc.terminate()
         self.proc.wait(timeout=60)
 

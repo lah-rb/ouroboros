@@ -27,6 +27,7 @@ STOP = "<|extra_id_0|>"
 B = os.path.join(ROOT, "bench")
 #: the lineage, newest first: (label, corpus format, what the page says about it, the chain files on file)
 MODELS = [
+    ("p30j-s3", "xml8", "p30j — r55, the p30 series' last: GRPO over the base's own pairs with no twins, the Raman pair rows doubled, unanimous groups dropped, two epochs (LoRA over p30b-s2a): the second name sharpened in both forms, no stop prior", [f"xml8/chain_p30j-s3_mf2_s{s}.s1prose.jsonl" for s in (1, 2, 3)]),
     ("p30i-s3", "xml8", "p30i — r54, GRPO over the base's own pairs with same-element LIBS twins only, the Raman pair rows doubled, unanimous groups dropped, two epochs (LoRA over p30b-s2a): the Raman second name sharpened, the same-element LIBS pairs collapsed to the stop", [f"xml8/chain_p30i-s3_mf2_s{s}.s1prose.jsonl" for s in (1, 2, 3)]),
     ("p30g-s3", "xml8", "p30g — r53, GRPO over the base's own pairs with corpus-pair stop twins (LoRA over p30b-s2a): the twins' stop learned as two shortcuts (the elements line; a blanket Raman stop)", [f"xml8/chain_p30g-s3_mf2_s{s}.s1prose.jsonl" for s in (1, 2, 3)]),
     ("p30e-s3", "xml8", "p30e — r52, GRPO on the slot-2 decision (LoRA over p30b-s2a): the lineage's first RL endpoint", [f"xml8/chain_p30e-s3_mf2_s{s}.s1prose.jsonl" for s in (1, 2, 3)]),
