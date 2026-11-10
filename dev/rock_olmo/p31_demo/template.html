@@ -431,9 +431,19 @@ td.num, th.num { text-align: right; }
           add("code", `<div class="top"><span class="ttl">Remove the marked bands<span class="who">code</span></span><span class="sub">${kept.length} left</span></div>${bandRow(kept, "")}`); }
       }
     }
+    const fl = tr.find(t => t.step === "floor");
+    if (fl) add("code", `<div class="top"><span class="ttl">Stop: ${fl.left.length} band${fl.left.length === 1 ? "" : "s"} left<span class="who">code · a later phase needs ${fl.floor}</span></span><span class="sub">no further name asked</span></div>${bandRow(fl.left, b => { const o = s.owners[String(b)] || []; return o.length ? `right${o[0] % 3 + 1}` : ""; })}`);
     const conf = tr.find(t => t.step === "confirm");
-    if (conf) add("model", `<div class="top"><span class="ttl">The stop, asked on the full declaration<span class="who">model · given ${esc(R.names.join(", ") || "nothing")}</span></span>${chip(conf.parsed === STOP ? "HIT" : "NEAR", conf.parsed === STOP ? "stop" : "another name")}</div><p class="ans">→ <span class="out">${esc(show(conf.parsed))}</span></p>${promptView(conf.prompt, conf.output)}`);
+    if (conf) add("model", `<div class="top"><span class="ttl">The stop, asked on the full declaration<span class="who">model · given ${esc(R.names.join(", ") || "nothing")} · a check only: its answer is not added</span></span>${confirmChip(s, R.names || [], conf.parsed)}</div><p class="ans">→ <span class="out">${esc(show(conf.parsed))}</span></p>${promptView(conf.prompt, conf.output)}`);
     return out;
+  }
+  // what the stop asked on the full declaration answered: right to stop, a phase the chain missed, a repeat, or another species
+  function confirmChip(s, names, a) {
+    const missed = s.phases.map(p => p.name).filter(g => !names.some(n => norm(n) === norm(g)));
+    if (a === STOP) return missed.length ? chip("MISS", `stop, though ${missed.join(", ")} was missed`) : chip("HIT", "stop, right");
+    if (missed.some(g => norm(g) === norm(a))) return chip("NEAR", `names the missed phase`);
+    if (names.some(n => norm(n) === norm(a))) return chip("MISS", "repeats a name");
+    return chip("MISS", missed.length ? "another species" : "a name past the end");
   }
   function recallSteps(s, C) {
     const tr = C.trace, R = C.result, rec = C.recalls || {}, out = []; let n = 0;
@@ -457,6 +467,8 @@ td.num, th.num { text-align: right; }
       if (t.step === "remainder") add("model", `<div class="top"><span class="ttl">Slot 1 on the unclaimed bands<span class="who">model</span></span><span class="sub">${t.left.length} bands</span></div><p class="ans">→ <span class="out">${esc(show(t.parsed))}</span></p>${promptView(t.prompt, t.output)}`);
       else claimStep(t.name, t.parsed, t.accepted);
     }
+    const conf = tr.find(t => t.step === "confirm");
+    if (conf) add("model", `<div class="top"><span class="ttl">The stop, asked on the full declaration<span class="who">model · given ${esc((R.checked_names || []).join(", ") || "nothing")} · a check only</span></span>${confirmChip(s, R.checked_names || [], conf.parsed)}</div><p class="ans">→ <span class="out">${esc(show(conf.parsed))}</span></p>${promptView(conf.prompt, conf.output)}`);
     return out;
   }
   function chainSteps(s, kind) {

@@ -103,6 +103,7 @@ FORMAT = "xml7"
 REMAINDER_ELEMENTS: str | None = "left"
 #: --recall-form (§30 H3b): own (the format's recall row), s1prose (stage 1's reference frame), canon (the reference list)
 RECALL_FORM = "own"
+ASSIGN_MIN = FLOOR  # §31a: the assign chain asks (and, fresh, keeps) a later phase on at least this many bands; run() sets it to the sets' --minor-floor (the mf2 sets: 2)
 ASSIGN_NAMES = "declared"  # §31a: the assign chain's later name rows -- the earlier names declared over the remainder (the ruled form; xml9 trains no such row), or "fresh": slot 1 on the remainder (the trained single-sample row), the name kept only when its assignment marks FLOOR bands
 RECALL_FORMS = ("own", "s1prose", "canon")
 STAGE1_DOCS = os.path.expanduser("~/corpora/rock-olmo-training/v7/stage1/docs/reference.jsonl")
@@ -755,8 +756,9 @@ def drive_assign(gen, items: list[dict], fmt=None, trace: list | None = None) ->
         for i in live:
             s = items[i]["sample"]
             left = [b for b, _, _ in s.bands if b not in taken[i]]
-            if k and len(left) < FLOOR:
+            if k and len(left) < ASSIGN_MIN:
                 res[i]["model_live"] = False
+                note(i, step="floor", k=k, left=left, floor=ASSIGN_MIN)  # the chain ends on the bands left, not on the model
                 continue
             subs[i] = remainder_sample(s, left)
         live = [i for i in live if i in subs]
@@ -793,7 +795,7 @@ def drive_assign(gen, items: list[dict], fmt=None, trace: list | None = None) ->
             m = parse_mask(g, len(positions))
             res[i]["masks"][name] = m
             note(i, step="assign", k=k, name=name, prompt=p, output=g, parsed=m, positions=positions)
-            if ASSIGN_NAMES == "fresh" and k and (m is None or sum(m) < FLOOR):  # the remainder's name not borne out by its own assignment
+            if ASSIGN_NAMES == "fresh" and k and (m is None or sum(m) < ASSIGN_MIN):  # the remainder's name not borne out by its own assignment
                 res[i]["names"].pop()
                 res[i]["assign_failed"] = "gated"
                 res[i]["model_live"] = False
@@ -1169,10 +1171,11 @@ def run_libsroute(args, gen, refs) -> list[dict]:
 
 
 def run(args) -> int:
-    global LIBS_AT, ELEMENTS_AT, GATE_MODEL_NAMES, FORMAT, REMAINDER_ELEMENTS, ASSIGN_NAMES
+    global LIBS_AT, ELEMENTS_AT, GATE_MODEL_NAMES, FORMAT, REMAINDER_ELEMENTS, ASSIGN_NAMES, ASSIGN_MIN
     LIBS_AT, ELEMENTS_AT = getattr(args, "libs_at", None), getattr(args, "elements_at", None)
     GATE_MODEL_NAMES = bool(getattr(args, "gate_model_names", False))
     ASSIGN_NAMES = getattr(args, "assign_names", "declared") or "declared"
+    ASSIGN_MIN = getattr(args, "minor_floor", None) or FLOOR  # a later phase holds the sets' own minor floor (the first phase's 4 is the floor's primary rule)
     FORMAT = "xml8" if args.format == "xml8" else "xml7"
     REMAINDER_ELEMENTS = {"none": None}.get(getattr(args, "remainder_elements", "left"), getattr(args, "remainder_elements", "left"))
     refs = load_refs(args.records)
@@ -1193,7 +1196,7 @@ def run(args) -> int:
         backend.close()
     for r in rows:
         r.update({"model": args.label, "mode": args.mode, "seed": args.seed, "backend": args.backend, "libs_at": LIBS_AT, "elements_at": ELEMENTS_AT,
-                  "minor_floor": getattr(args, "minor_floor", None), "gate_model_names": GATE_MODEL_NAMES, "assign": getattr(args, "assign", "none"), "assign_names": ASSIGN_NAMES})  # fmt: skip
+                  "minor_floor": getattr(args, "minor_floor", None), "gate_model_names": GATE_MODEL_NAMES, "assign": getattr(args, "assign", "none"), "assign_names": ASSIGN_NAMES, "assign_min": ASSIGN_MIN})  # fmt: skip
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as fh:
         for r in rows:

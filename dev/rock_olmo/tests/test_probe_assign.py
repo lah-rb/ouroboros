@@ -132,3 +132,28 @@ def test_the_fresh_variant_asks_slot_1_on_the_remainder_and_gates_a_thin_assignm
 
     r2 = p7.drive_assign(gen_thin, [{"cond": "mixture", "sub": "raman", "gold": ["Quartz", "Calcite"], "sample": mix()}], p7.Fmt8())[0]
     assert r2["names"] == ["Quartz"] and r2["assign_failed"] == "gated" and r2["leftover"] == [156, 300, 712, 1086, 1435]
+
+
+def test_a_later_phase_is_asked_down_to_the_sets_minor_floor(monkeypatch):
+    """A two-band minor (the mf2 sets' minor floor) is asked for when ASSIGN_MIN is 2, and cut off at the primary's 4."""
+    bands = [(205, 0.3, frozenset({0})), (465, 1.0, frozenset({0})), (128, 0.2, frozenset({0})), (282, 0.4, frozenset({0})), (712, 0.3, frozenset({1})), (1086, 0.8, frozenset({1}))]
+    s = x2.Sample(bands, 1, True, [("Quartz", "O Si"), ("Calcite", "C Ca O")], None, "mix2")
+    monkeypatch.setattr(p7, "FORMAT", "xml8")
+    monkeypatch.setattr(p7, "ASSIGN_NAMES", "fresh")
+
+    def gen(prompts, step):
+        if not prompts:
+            return []
+        if step == "slot":
+            return ["Quartz" if p.count("<band") == 6 else "Calcite" for p in prompts]
+        if step == "elements":
+            return ["O Si" if "Quartz" in p else "C Ca O" for p in prompts]
+        return ["1 1 1 1 0 0" if p.count("<band") == 6 else "1 1" for p in prompts]
+
+    item = lambda: [{"cond": "mixture", "sub": "raman", "gold": ["Quartz", "Calcite"], "sample": s}]  # noqa: E731
+    monkeypatch.setattr(p7, "ASSIGN_MIN", 4)
+    r4 = p7.drive_assign(gen, item(), p7.Fmt8())[0]
+    assert r4["names"] == ["Quartz"] and r4["leftover"] == [712, 1086]
+    monkeypatch.setattr(p7, "ASSIGN_MIN", 2)
+    r2 = p7.drive_assign(gen, item(), p7.Fmt8())[0]
+    assert r2["names"] == ["Quartz", "Calcite"] and r2["groups"] == [[128, 205, 282, 465], [712, 1086]] and r2["leftover"] == []

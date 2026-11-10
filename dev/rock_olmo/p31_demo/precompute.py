@@ -60,20 +60,20 @@ def mask_summary(rows: list[dict]) -> dict:
     return {k: pct(r.get(k) for r in rows) for k in keys} | {"n": len(rows)}
 
 
-def assign_failure(r: dict) -> str:
+def assign_failure(r: dict, min_bands: int = 2) -> str:
     """Why a two-phase assign chain did not name both phases."""
     if r.get("model_every"):
         return "every phase named"
     if not r.get("model_first_ok"):
         return "the first name wrong"
     if r.get("assign_failed") == "gated":
-        return "the second name's assignment under 4 bands (gated)"
+        return f"the second name's assignment under {min_bands} bands (gated)"
     if r.get("assign_failed") in ("empty", "unparsed"):
         return f"the first assignment {r['assign_failed']}"
     if r.get("model_stop"):
         return "stopped after the first phase"
-    if len(r.get("leftover") or []) < p7.FLOOR:
-        return "the first assignment left under 4 bands"
+    if len(r.get("leftover") or []) < min_bands:
+        return f"the first assignment left under {min_bands} bands"
     return "the second name wrong"
 
 
@@ -267,6 +267,7 @@ def main() -> int:
 
     t0 = time.time()
     p7.FORMAT, p7.REMAINDER_ELEMENTS = "xml8", "left"
+    p7.ASSIGN_MIN = json.load(open(CARDS)).get("minor_floor") or p7.FLOOR  # a later phase holds the sets' minor floor (§31a erratum)
     refs = p7.load_refs(ps.pl.RECORDS)
     p7.set_recall_form("s1prose", refs)
     ro = readout()

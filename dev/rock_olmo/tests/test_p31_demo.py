@@ -31,10 +31,10 @@ def test_why_an_assign_chain_fell_short():
     base = {"model_every": False, "model_first_ok": True, "assign_failed": None, "model_stop": False, "leftover": [1, 2, 3, 4, 5]}
     assert pc.assign_failure({**base, "model_every": True}) == "every phase named"
     assert pc.assign_failure({**base, "model_first_ok": False}) == "the first name wrong"
-    assert pc.assign_failure({**base, "assign_failed": "gated"}).startswith("the second name's assignment under 4")
+    assert pc.assign_failure({**base, "assign_failed": "gated"}).startswith("the second name's assignment under 2")
     assert pc.assign_failure({**base, "assign_failed": "empty"}) == "the first assignment empty"
     assert pc.assign_failure({**base, "model_stop": True}) == "stopped after the first phase"
-    assert pc.assign_failure({**base, "leftover": [1, 2]}) == "the first assignment left under 4 bands"
+    assert pc.assign_failure({**base, "leftover": [1]}) == "the first assignment left under 2 bands"
     assert pc.assign_failure(base) == "the second name wrong"
 
 
