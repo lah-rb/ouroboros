@@ -1219,6 +1219,15 @@
       "run_dir": "~/models/rock-olmo/p31-c7-xml9-r56-s2a",
       "result": "§31a the standard 1,000-step anneal (1-sqrt to 0 over 0.31575 of v7/stage2a9l, moments carried) -- A1 FAIL above the floor: the assign row at slot 1 on two-phase blocks 81.0 % per band against 66.9 % all-ones (+14, xml6's labels +8.5), the mask exact 16.4 % (33 % at a 0.10 minor), slot 2 94.3, singles with impurities 84.7 (floor 80.2), parsed 100 %; A2 FAIL on LIBS / pooled / the partition, PASS on Raman / early stops (corrected 11-10: the later phase held to the sets' minor floor of 2 bands, not 4): the fresh assign chain every phase LIBS 29.9 / Raman 10.7 / pooled 17.8 against the base's recall check 28.5 / 7.4 / 15.4 -- the best chain on file, from a first name 8.5 points worse -- early stops 5.7 %, the partition 4.7 %, bands right 45 % vs the code-side check's 24 %; the ruled declared form stops 67 % at its untrained step 2; A3 FAIL (s1prose -4.6 / -2.0); I1 FAIL: the first species -8.4 pooled (65.7 -> 57.3; sort mixtures -14.5) -- the assign rows' token share (22.8 %) cost identification as xml6's labels did; I2 PASS; G FAIL: GENERAL 57.31, full MMLU 33.15 (a letter-prior swing in the anneal: 'B' on 74 % of answers), wikitext 23.47, LAMBADA 40.2, copy 0.163. Not the base as built; the next build proposed: the assign share down (slot-1 rows of multi-phase samples), the remainder name row trained, short keys in the identification rows.",
       "fp32": "~/models/rock-olmo/p31-c7-xml9-r56-s2a/final_fp32"
+    },
+    {
+      "name": "p31b-c7-xml10-r57-s2",
+      "date": "2026-11-10",
+      "parent": "p27b-c7-xml4-r44-s1",
+      "path": "~/models/rock-olmo/p31b-c7-xml10-r57-s2/final",
+      "run_dir": "~/models/rock-olmo/p31b-c7-xml10-r57-s2",
+      "result": "running: §31b stage 2 budget arm in xml10 (p31's plan and recipe with the assign row written as the bands, <band> elements in block order, instead of the 0 / 1 mask; every other row byte for byte p31's): one epoch of v7/stage2a10b held at 2.13757e-5 from p27b's hot stage-1 end, Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31b)",
+      "fp32": "~/models/rock-olmo/p31b-c7-xml10-r57-s2/final_fp32"
     }
   ],
   "groups": [
@@ -1763,6 +1772,15 @@
       "models": [
         "p31-c7-xml9-r56-s2",
         "p31-c7-xml9-r56-s2a"
+      ]
+    },
+    {
+      "r": 57,
+      "launched": "2026-11-10",
+      "section": "31b",
+      "design": "running: §31b stage 2 budget arm in xml10 (p31's plan and recipe with the assign row written as the bands, <band> elements in block order, instead of the 0 / 1 mask; every other row byte for byte p31's): one epoch of v7/stage2a10b held at 2.13757e-5 from p27b's hot stage-1 end, Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31b)",
+      "models": [
+        "p31b-c7-xml10-r57-s2"
       ]
     }
   ]
