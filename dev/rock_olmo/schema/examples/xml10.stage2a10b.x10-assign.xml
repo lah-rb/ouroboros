@@ -1,0 +1,7 @@
+<!-- v7/stage2a10b x10:assign (x10:Abelsonite:mix:10:x9:assign:0, psm). The blank (the row's completion): <band>2 9 6</band><band>1 0 9 8</band> -->
+<sample>
+<elements>C Ca H Mg N Ni O</elements>
+<raman resolution_cm1="1"><band>2 9 6</band><band>3 4 2</band><band>7 2 0</band><band>7 5 7</band><band>8 2 6</band><band>9 0 5</band><band>9 5 1</band><band>9 6 1</band><band>9 7 5</band><band>9 9 7</band><band>1 0 9 5</band><band>1 0 9 8</band><band>1 1 1 6</band><band>1 1 4 7</band></raman>
+<phase id="1"><species>Dolomite</species></phase>
+<assign id="1" content="bands"><band>2 9 6</band><band>1 0 9 8</band></assign>
+</sample>

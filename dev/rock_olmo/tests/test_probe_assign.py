@@ -157,3 +157,31 @@ def test_a_later_phase_is_asked_down_to_the_sets_minor_floor(monkeypatch):
     monkeypatch.setattr(p7, "ASSIGN_MIN", 2)
     r2 = p7.drive_assign(gen, item(), p7.Fmt8())[0]
     assert r2["names"] == ["Quartz", "Calcite"] and r2["groups"] == [[128, 205, 282, 465], [712, 1086]] and r2["leftover"] == []
+
+
+def test_the_written_bands_parse_to_the_mask_with_their_extras(monkeypatch):
+    """§31b: xml10's completion maps onto the block's positions, so p31b scores on p31's mask; a band not in the block
+    is stray (not a mark), a repeat marks once, nothing written is unparsed."""
+    pos = [128, 156, 205, 282, 300]
+    m, ex = p7.parse_written("<band>1 2 8</band><band>2 0 5</band><band>2 8 2</band></assign>\n</sample>", pos)
+    assert m == [1, 0, 1, 1, 0] and ex == {"n_written": 3, "stray": 0, "repeats": 0, "in_order": True, "complete": True}
+    m, ex = p7.parse_written("<band>2 0 5</band><band>1 2 8</band><band>2 0 5</band><band>9 9 9</band><band>1 0", pos)
+    assert m == [1, 0, 1, 0, 0] and ex["stray"] == 1 and ex["repeats"] == 1 and not ex["in_order"] and not ex["complete"]  # cut inside an element
+    assert p7.parse_written("<band>1 2 8</band><band>2 0 5</band>", pos)[1]["complete"]  # the EOS is not returned: a whole last band is complete
+    assert p7.parse_written("</assign>", pos)[0] is None
+    monkeypatch.setattr(p7, "ASSIGN_FORM", "bands")
+    assert p7.parse_assign("<band>1 5 6</band>", pos)[0] == [0, 1, 0, 0, 0]
+    monkeypatch.setattr(p7, "ASSIGN_FORM", "mask")
+    assert p7.parse_assign("0 1 0 0 0", pos) == ([0, 1, 0, 0, 0], {})
+
+
+def test_run_assign_in_the_written_form_scores_on_the_same_gold(monkeypatch):
+    it = {"cond": "mixture", "sub": "raman", "share": 0.5, "a": "Quartz", "b": "Calcite", "gold": ["Quartz", "Calcite"], "sample": mix()}
+    monkeypatch.setattr(p7, "items_for", lambda args: [it])
+    monkeypatch.setattr(p7, "ASSIGN_FORM", "bands")
+    out = ["<band>1 2 8</band><band>2 0 5</band><band>2 8 2</band><band>4 6 5</band></assign>", "<band>1 5 6</band><band>7 1 2</band></assign>"]
+    rows = p7.run_assign(argparse.Namespace(), lambda prompts, step: out[: len(prompts)], None)
+    assert rows[0]["gold_mask"] == [1, 0, 1, 1, 0, 1, 0, 0, 0] and rows[0]["exact"] and rows[0]["n_written"] == 4
+    assert rows[1]["pred_mask"] == [1, 0, 1, 0, 0] and rows[1]["band_acc"] == pytest.approx(0.6) and rows[1]["assign_form"] == "bands"
+    text = p7.report_assign([{**r, "model": "m"} for r in rows])
+    assert "The bands written out" in text and "| m | 2 | 3.00 | 4.00 | 0.0 |" in text

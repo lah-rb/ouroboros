@@ -52,13 +52,24 @@ PROFILES = {
     "budget31": {**x8.PROFILES["budget30"], "assign_clean_share": ASSIGN_CLEAN_SHARE},
     "anneal31": {**x8.PROFILES["anneal30"], "assign_clean_share": ASSIGN_CLEAN_SHARE},
 }
-ASSIGN: dict = {"clean_share": ASSIGN_CLEAN_SHARE}  # set by main() from the profile
+ASSIGN: dict = {"clean_share": ASSIGN_CLEAN_SHARE, "form": "mask"}  # set by main() from the profile; corpus_xml10 sets form "bands"
 
 
 # ── the assignment row ────────────────────────────────────────────────
 def mask(remaining: list, k: int) -> list[str]:
     """One digit a band of `remaining` (position order): 1 when phase k owns the band."""
     return ["1" if k in o else "0" for _, _, o in sorted(remaining, key=lambda x: x[0])]
+
+
+def written_bands(remaining: list, k: int) -> str:
+    """Form 3 (§31b, corpus_xml10): phase k's bands of `remaining` written out as the grammar's band elements, in
+    block order, the position only (`<band>1 8 6</band>`, no rel) -- the content-addressed twin of the mask."""
+    return "".join(x6.band_el(b, None, None) for b, _, o in sorted(remaining, key=lambda x: x[0]) if k in o)
+
+
+def assign_middle(remaining: list, k: int) -> str:
+    """The assign row's completion: the mask (xml9) or the bands written out (xml10), by ASSIGN["form"]."""
+    return written_bands(remaining, k) if ASSIGN["form"] == "bands" else " ".join(mask(remaining, k))
 
 
 def assign_parts(s: x2.Sample, names: list[str], k: int, remaining: list) -> tuple[str, str]:
@@ -82,7 +93,7 @@ def assign_pieces(s: x2.Sample, rng: random.Random) -> list[tuple]:
         m = mask(remaining, k)
         clean = len(names) == 1 and all(d == "1" for d in m)
         if not clean or rng.random() < ASSIGN["clean_share"]:
-            out.append(("x9:assign", k, assign_parts(s, names, k, remaining), " ".join(m)))
+            out.append(("x9:assign", k, assign_parts(s, names, k, remaining), assign_middle(remaining, k)))
         remaining = [(b, r, o) for b, r, o in remaining if k not in o]
     return out
 
@@ -126,9 +137,10 @@ def rows_for_sample(s: x2.Sample, ex: str, rng: random.Random, *, val: bool, **k
                "prompt": fim_wrap(parts[0], "", parts[1], order), "completion": mid, "val": val, "grid": s.grid, "rel": s.show_rel,
                "libs": bool(s.libs), "libs_bare": bool(s.libs) and s.libs_bare, "phase_index": i, "n_phases": len(s.phases),
                "stop": mid == STOP, "bands_shown": sorted(b for b, _, _ in s.bands), **s.meta}  # fmt: skip
-        if kind == "x9:assign":
-            digits = mid.split()
-            row.update(mask_len=len(digits), ones=digits.count("1"))
+        if kind == "x9:assign":  # the mask's length = the bands in the block; its ones = the bands phase k owns (either form)
+            n_block = (parts[0] + parts[1]).count("<band")
+            ones = mid.count("<band") if ASSIGN["form"] == "bands" else mid.split().count("1")
+            row.update(mask_len=n_block, ones=ones)
         out.append(row)
     return out
 

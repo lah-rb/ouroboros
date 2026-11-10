@@ -1,7 +1,8 @@
 """The phase pairs a packed xml corpus actually trained: every multi-phase sample's phases read back from the shards
-(not regenerated from the builder -- the xml rows were cut to the role budget, so the shards are the truth).
+(not regenerated from the builder: its manifest records the planned pairs, not which draws fell under the floor or
+lost a phase, so the packed rows are the record).
 
-A sample's rows share the doc-id stem before the second ":x9:" (``x9:<species>:<kind>:...``). Its phases are read from
+A sample's rows share the doc-id stem before the row tag (``x9:<species>:<kind>:...:x9:<row>:<i>``). Its phases are read from
 the rows that declare them: a slot / elslot row at slot i declares phases 1..i as ``<species>X</species>`` and holds
 phase i+1 (or the stop, a special token) as its FIM middle; an assign row at k declares phases 1..k+1. The longest
 order read wins. Single-phase kinds (single, lookup, libsonly, fact) are skipped: their impurities are not phases.
@@ -31,22 +32,23 @@ SPECIES = re.compile(r"<species>([^<]+)</species>")
 TOK = os.path.expanduser("~/models/OLMo-2-0425-1B")
 
 
+ROW_ID = re.compile(r"^(x\d+):(.+?):x\d+:([a-z]*):?(\d*)$")
+
+
 def stem_kind(doc_id: str) -> tuple[str, str, str, int] | None:
-    """(sample stem, sample kind, row kind, row index) for an x9 row id; None for other docs or facts."""
-    if not doc_id.startswith(("x9:", "x8:")):
+    """(sample stem, sample kind, row kind, row index) for an xml row id (``x9:Foo:mix:4:x9:elslot:1``; an xml10 id
+    keeps the inner row tag, ``x10:Foo:mix:4:x9:assign:0``); None for other docs and for facts (no row part)."""
+    m = ROW_ID.match(doc_id)
+    if not m:
         return None
-    fam = doc_id[:3]
-    stem, sep, row = doc_id[3:].partition(":" + fam)
-    if not sep:
-        return None
-    parts = stem.split(":")
+    fam, body, rk, ri = m.groups()
+    parts = body.split(":")
     kind = "pack" if parts[0] == "pack" else (parts[1] if len(parts) > 1 else "?")
-    rk, _, ri = row.partition(":")
-    try:
-        idx = int(ri) if ri else 0
-    except ValueError:
-        idx = 0
-    return fam + stem, kind, rk, idx
+    return f"{fam}:{body}", kind, rk, int(ri) if ri else 0
+
+
+def stem_species(stem: str) -> str:
+    return stem.split(":")[1]
 
 
 def phases_of(text: str, row_kind: str) -> list[str]:
@@ -78,7 +80,7 @@ def corpus_samples(corpus: str, tok, per_stem: int = 2) -> tuple[dict[str, list[
             for did, s, e in block:
                 sk = stem_kind(did)
                 if sk is not None and sk[1] not in MULTI_KINDS:
-                    stems.setdefault(sk[0], sk[0].split(":")[1])
+                    stems.setdefault(sk[0], stem_species(sk[0]))
                 if sk is None or sk[1] not in MULTI_KINDS:
                     continue
                 stem, kind, rk, idx = sk
@@ -110,7 +112,7 @@ def corpus_samples(corpus: str, tok, per_stem: int = 2) -> tuple[dict[str, list[
                 out[stem] = ph
     for stem, sp in stems.items():
         out.setdefault(stem, [sp])
-        kinds.setdefault(stem, stem_kind(stem + ":x9:read:")[1] if stem.startswith("x9:") else "?")
+        kinds.setdefault(stem, stem_kind(stem + ":x9:read:")[1])
     return out, dict(has_assign), kinds
 
 

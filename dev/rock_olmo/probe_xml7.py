@@ -104,6 +104,7 @@ REMAINDER_ELEMENTS: str | None = "left"
 #: --recall-form (§30 H3b): own (the format's recall row), s1prose (stage 1's reference frame), canon (the reference list)
 RECALL_FORM = "own"
 ASSIGN_MIN = FLOOR  # §31a: the assign chain asks (and, fresh, keeps) a later phase on at least this many bands; run() sets it to the sets' --minor-floor (the mf2 sets: 2)
+ASSIGN_FORM = "mask"  # §31b: the assign row's completion -- one 0 / 1 a band (xml9, p31) or the bands written out (xml10, p31b); run() sets it from --assign-form
 ASSIGN_NAMES = "declared"  # §31a: the assign chain's later name rows -- the earlier names declared over the remainder (the ruled form; xml9 trains no such row), or "fresh": slot 1 on the remainder (the trained single-sample row), the name kept only when its assignment marks FLOOR bands
 RECALL_FORMS = ("own", "s1prose", "canon")
 STAGE1_DOCS = os.path.expanduser("~/corpora/rock-olmo-training/v7/stage1/docs/reference.jsonl")
@@ -301,6 +302,31 @@ def parse_mask(gen: str, n: int) -> list[int] | None:
     """The first n digits 0 / 1 of an assign completion, in order; None when fewer were written."""
     digits = [int(c) for c in re.findall(r"[01]", clean(gen).split("</assign>")[0])]
     return digits[:n] if len(digits) >= n else None
+
+
+def parse_written(gen: str, positions: list[int]) -> tuple[list[int] | None, dict]:
+    """xml10's assign completion (the bands written out) -> the mask over the block's `positions` (a written band
+    marks the block band at its position), with what else was written: bands not in the block (stray), repeats, the
+    order, and whether the line is complete -- it ends on a whole band element or the closing tag (the trained middle
+    ends at the EOS, which the server does not return; a line cut at the cap ends inside an element); None when no
+    band was written."""
+    body = clean(gen)
+    head = body.split("</assign>")[0]
+    complete = "</assign>" in body or head.rstrip().endswith("</band>")
+    written = [int(b.replace(" ", "")) for b in ps._BAND.findall(head)]
+    extra = {"n_written": len(written), "stray": sum(w not in set(positions) for w in written), "repeats": len(written) - len(set(written)),
+             "in_order": written == sorted(written), "complete": complete}
+    if not written:
+        return None, extra
+    hit_ = set(written)
+    return [1 if b in hit_ else 0 for b in positions], extra
+
+
+def parse_assign(gen: str, positions: list[int]) -> tuple[list[int] | None, dict]:
+    """The assign completion in the run's form (ASSIGN_FORM) -> (the mask over `positions` or None, the form's extras)."""
+    if ASSIGN_FORM == "bands":
+        return parse_written(gen, positions)
+    return parse_mask(gen, len(positions)), {}
 
 
 def score_mask(pred: list[int] | None, gold: list[int]) -> dict:
@@ -792,9 +818,9 @@ def drive_assign(gen, items: list[dict], fmt=None, trace: list | None = None) ->
         for i, p, g in zip(named, P2, gen(P2, "assign")):
             sub, name = subs[i], res[i]["names"][-1]
             positions = [b for b, _, _ in sorted(sub.bands, key=lambda x: x[0])]
-            m = parse_mask(g, len(positions))
+            m, extra = parse_assign(g, positions)
             res[i]["masks"][name] = m
-            note(i, step="assign", k=k, name=name, prompt=p, output=g, parsed=m, positions=positions)
+            note(i, step="assign", k=k, name=name, prompt=p, output=g, parsed=m, positions=positions, **extra)
             if ASSIGN_NAMES == "fresh" and k and (m is None or sum(m) < ASSIGN_MIN):  # the remainder's name not borne out by its own assignment
                 res[i]["names"].pop()
                 res[i]["assign_failed"] = "gated"
@@ -1109,13 +1135,14 @@ def run_assign(args, gen, refs) -> list[dict]:
             gold = [1 if pi in o else 0 for _, _, o in remaining]
             if not any(gold):
                 continue
-            jobs.append((it, k, order[: k + 1], gold, assign_prompt9(s, order, k, remaining, el)))
+            jobs.append((it, k, order[: k + 1], gold, [b for b, _, _ in remaining], assign_prompt9(s, order, k, remaining, el)))
             remaining = [(b, r, o) for b, r, o in remaining if pi not in o]
     rows = []
-    for (it, k, names, gold, p), g in zip(jobs, gen([j[-1] for j in jobs], "assign")):
-        pred = parse_mask(g, len(gold))
+    for (it, k, names, gold, positions, p), g in zip(jobs, gen([j[-1] for j in jobs], "assign")):
+        pred, extra = parse_assign(g, positions)
         rows.append({**meta(it), "step": "assign", "k": k, "names": names, "gold_n": len(it["sample"].phases), "libs": bool(it["sample"].libs),
-                     "gold_mask": gold, "pred_mask": pred, "output": clean(g)[:80], **score_mask(pred, gold)})  # fmt: skip
+                     "gold_mask": gold, "pred_mask": pred, "output": clean(g)[:80 if ASSIGN_FORM == "mask" else 400], "assign_form": ASSIGN_FORM,
+                     **extra, **score_mask(pred, gold)})  # fmt: skip
     return rows
 
 
@@ -1171,10 +1198,12 @@ def run_libsroute(args, gen, refs) -> list[dict]:
 
 
 def run(args) -> int:
-    global LIBS_AT, ELEMENTS_AT, GATE_MODEL_NAMES, FORMAT, REMAINDER_ELEMENTS, ASSIGN_NAMES, ASSIGN_MIN
+    global LIBS_AT, ELEMENTS_AT, GATE_MODEL_NAMES, FORMAT, REMAINDER_ELEMENTS, ASSIGN_NAMES, ASSIGN_MIN, ASSIGN_FORM
     LIBS_AT, ELEMENTS_AT = getattr(args, "libs_at", None), getattr(args, "elements_at", None)
     GATE_MODEL_NAMES = bool(getattr(args, "gate_model_names", False))
     ASSIGN_NAMES = getattr(args, "assign_names", "declared") or "declared"
+    ASSIGN_FORM = getattr(args, "assign_form", "mask") or "mask"
+    MAX_NEW["assign"] = 256 if ASSIGN_FORM == "bands" else 64  # 16 written bands of four digits run ~160 tokens; a mask ~32
     ASSIGN_MIN = getattr(args, "minor_floor", None) or FLOOR  # a later phase holds the sets' own minor floor (the first phase's 4 is the floor's primary rule)
     FORMAT = "xml8" if args.format == "xml8" else "xml7"
     REMAINDER_ELEMENTS = {"none": None}.get(getattr(args, "remainder_elements", "left"), getattr(args, "remainder_elements", "left"))
@@ -1196,7 +1225,7 @@ def run(args) -> int:
         backend.close()
     for r in rows:
         r.update({"model": args.label, "mode": args.mode, "seed": args.seed, "backend": args.backend, "libs_at": LIBS_AT, "elements_at": ELEMENTS_AT,
-                  "minor_floor": getattr(args, "minor_floor", None), "gate_model_names": GATE_MODEL_NAMES, "assign": getattr(args, "assign", "none"), "assign_names": ASSIGN_NAMES, "assign_min": ASSIGN_MIN})  # fmt: skip
+                  "minor_floor": getattr(args, "minor_floor", None), "gate_model_names": GATE_MODEL_NAMES, "assign": getattr(args, "assign", "none"), "assign_names": ASSIGN_NAMES, "assign_min": ASSIGN_MIN, "assign_form": ASSIGN_FORM})  # fmt: skip
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as fh:
         for r in rows:
@@ -1232,6 +1261,15 @@ def report_assign(rows: list[dict]) -> str:
     for (m, st, slot), rs in sorted(by.items()):
         L.append(f"| {m} | {st} | {slot or '-'} | {len(rs)} | {_pct(r['parsed'] for r in rs)} | {_pct(r['band_acc'] for r in rs)} | {_pct(r['exact'] for r in rs)} | "
                  f"{_pct(r['all_ones_acc'] for r in rs)} | {_pct(r['precision'] for r in rs)} | {_pct(r['recall'] for r in rs)} |")
+    written = [r for r in rows if "n_written" in r]
+    if written:  # §31b: what the written form adds -- bands not in the block, repeats, order, the line complete
+        L += ["", "The bands written out (xml10): per model, the written bands a row against the gold's, the share of written bands not in the block, rows with a repeat, rows in block order, rows complete (ending on a whole band, not cut at the cap).", "",
+              "| model | rows | written a row | gold a row | stray (of written) | rows with a repeat | in order | complete |", "|---|---|---|---|---|---|---|---|"]
+        for m in sorted({r["model"] for r in written}):
+            rs = [r for r in written if r["model"] == m]
+            nw = sum(r["n_written"] for r in rs)
+            L.append(f"| {m} | {len(rs)} | {_m([r['n_written'] for r in rs]):.2f} | {_m([r['gold_ones'] for r in rs]):.2f} | {100 * sum(r['stray'] for r in rs) / max(1, nw):.1f} | "
+                     f"{_pct(r['repeats'] > 0 for r in rs)} | {_pct(r['in_order'] for r in rs)} | {_pct(r['complete'] for r in rs)} |")
     return "\n".join(L)
 
 
@@ -1382,6 +1420,7 @@ def main() -> int:
     ap.add_argument("--label", default="")
     ap.add_argument("--mode", choices=("shapes", "plus", "chain", "libsroute", "assign"), default="shapes")
     ap.add_argument("--assign", choices=("none", "model"), default="none", help="§31 chain: the model's own assign row partitions the block (model) instead of the recall check")
+    ap.add_argument("--assign-form", choices=("mask", "bands"), default="mask", help="§31b: the assign row's completion -- the 0 / 1 mask (xml9, p31) or the bands written out (xml10, p31b)")
     ap.add_argument("--assign-names", choices=("declared", "fresh"), default="declared", help="§31a assign chain: later names asked with the earlier names declared over the remainder (the ruled form), or as slot 1 on the remainder (fresh; kept when its assignment marks FLOOR bands)")
     ap.add_argument("--format", choices=sorted(FORMATS), default="xml7", help="the prompts' format: xml7, xml8 (§30: the elements line and the blank last), xml6 / xml5 (the chain's baselines)")
     ap.add_argument("--remainder-elements", choices=("left", "read", "none"), default="left", help="xml8's remainder slot: the unexplained elements, the whole read, or none")

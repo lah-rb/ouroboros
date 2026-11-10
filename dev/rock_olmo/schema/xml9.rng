@@ -15,7 +15,7 @@
               line is last, as xml8 rules. The grammar cannot count the bands against the digits; schema_check does.
   STOP is the reserved token <|extra_id_0|>, read as <stop/> by schema_check; only the last declared phase may carry
   it, and a sample with an assign line has no stop (the assigned phase is named).
-  Trained by: p31 (r56), pending the operator's go.
+  Trained by: p31 (r56, 2026-11-09; PROCEDURE §31a).
 -->
 <grammar xmlns="http://relaxng.org/ns/structure/1.0" xmlns:a="http://relaxng.org/ns/compatibility/annotations/1.0"
          datatypeLibrary="http://www.w3.org/2001/XMLSchema-datatypes">

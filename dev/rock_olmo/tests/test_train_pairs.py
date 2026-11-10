@@ -38,3 +38,8 @@ def test_pair_table_counts_each_pair_of_a_sample_with_order_and_species():
     assert ab["n"] == 2 and ab["n_assign"] == 1 and ab["first"] == {"A": 1, "B": 1} and ab["by_kind"] == {"mix": 1, "plan": 1}
     assert tab["species"] == {"A": 3, "B": 2, "C": 1}  # the single counts for A's familiarity, not as a pair
     assert tab["samples"] == {"c1 mix 3-phase": 1, "c1 plan 2-phase": 1}
+
+
+def test_an_xml10_id_keeps_its_inner_row_tag():
+    assert tp.stem_kind("x10:Foo:mix:4:x9:assign:0") == ("x10:Foo:mix:4", "mix", "assign", 0)
+    assert tp.stem_species("x10:Foo:mix:4") == "Foo"
