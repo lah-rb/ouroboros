@@ -97,3 +97,38 @@ def test_drive_assign_partitions_the_block_with_the_models_own_masks(monkeypatch
 
     r2 = p7.drive_assign(gen2, [{"cond": "mixture", "sub": "raman", "gold": ["Quartz", "Calcite"], "sample": mix()}], p7.Fmt8())[0]
     assert r2["names"] == ["Quartz"] and r2["assign_failed"] == "empty" and r2["groups"] == [[]] and len(r2["leftover"]) == 9
+
+
+def test_the_fresh_variant_asks_slot_1_on_the_remainder_and_gates_a_thin_assignment(monkeypatch):
+    monkeypatch.setattr(p7, "FORMAT", "xml8")
+    monkeypatch.setattr(p7, "ASSIGN_NAMES", "fresh")
+    seen = []
+
+    def gen(prompts, step):
+        if not prompts:
+            return []
+        if step == "slot":
+            seen.extend(prompts)
+            return ["Quartz" if p.count("<band") == 9 else "Calcite" for p in prompts]
+        if step == "elements":
+            return ["O Si" if "Quartz" in p else "C Ca O" for p in prompts]
+        if step == "assign":
+            return ["1 0 1 1 0 1 0 0 0" if p.count("<band") == 9 else "1 0 1 1 1" for p in prompts]
+        raise AssertionError(step)
+
+    r = p7.drive_assign(gen, [{"cond": "mixture", "sub": "raman", "gold": ["Quartz", "Calcite"], "sample": mix()}], p7.Fmt8())[0]
+    remainder_slot = [p for p in seen if p.count("<band") == 5][0]
+    assert '<phase id="1"><species>' in remainder_slot and "Quartz" not in remainder_slot  # slot 1 on the remainder, no names declared
+    assert r["names"] == ["Quartz", "Calcite"] and r["groups"][1] == [156, 712, 1086, 1435]
+
+    def gen_thin(prompts, step):
+        if not prompts:
+            return []
+        if step == "slot":
+            return ["Quartz" if p.count("<band") == 9 else "Calcite" for p in prompts]
+        if step == "elements":
+            return ["O Si" for _ in prompts]
+        return ["1 0 1 1 0 1 0 0 0" if p.count("<band") == 9 else "0 0 0 1 0" for p in prompts]
+
+    r2 = p7.drive_assign(gen_thin, [{"cond": "mixture", "sub": "raman", "gold": ["Quartz", "Calcite"], "sample": mix()}], p7.Fmt8())[0]
+    assert r2["names"] == ["Quartz"] and r2["assign_failed"] == "gated" and r2["leftover"] == [156, 300, 712, 1086, 1435]

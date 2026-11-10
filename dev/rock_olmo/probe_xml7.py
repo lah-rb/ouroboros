@@ -103,6 +103,7 @@ FORMAT = "xml7"
 REMAINDER_ELEMENTS: str | None = "left"
 #: --recall-form (§30 H3b): own (the format's recall row), s1prose (stage 1's reference frame), canon (the reference list)
 RECALL_FORM = "own"
+ASSIGN_NAMES = "declared"  # §31a: the assign chain's later name rows -- the earlier names declared over the remainder (the ruled form; xml9 trains no such row), or "fresh": slot 1 on the remainder (the trained single-sample row), the name kept only when its assignment marks FLOOR bands
 RECALL_FORMS = ("own", "s1prose", "canon")
 STAGE1_DOCS = os.path.expanduser("~/corpora/rock-olmo-training/v7/stage1/docs/reference.jsonl")
 S1_PROMPTS: dict[str, str] = {}  # species -> the trained statement frame's prompt (s1prose)
@@ -761,7 +762,7 @@ def drive_assign(gen, items: list[dict], fmt=None, trace: list | None = None) ->
         live = [i for i in live if i in subs]
         if not live:
             break
-        P = [slot_prompt8(subs[i], res[i]["names"], left_elements(i)) for i in live]
+        P = [slot_prompt8(subs[i], res[i]["names"] if (ASSIGN_NAMES == "declared" or k == 0) else [], left_elements(i)) for i in live]
         named = []
         for i, p, g in zip(live, P, gen(P, "slot")):
             a = parse_slot(g)
@@ -792,6 +793,11 @@ def drive_assign(gen, items: list[dict], fmt=None, trace: list | None = None) ->
             m = parse_mask(g, len(positions))
             res[i]["masks"][name] = m
             note(i, step="assign", k=k, name=name, prompt=p, output=g, parsed=m)
+            if ASSIGN_NAMES == "fresh" and k and (m is None or sum(m) < FLOOR):  # the remainder's name not borne out by its own assignment
+                res[i]["names"].pop()
+                res[i]["assign_failed"] = "gated"
+                res[i]["model_live"] = False
+                continue
             if m is None or not any(m):
                 res[i]["assign_failed"] = "unparsed" if m is None else "empty"
                 res[i]["model_live"] = False
@@ -1163,9 +1169,10 @@ def run_libsroute(args, gen, refs) -> list[dict]:
 
 
 def run(args) -> int:
-    global LIBS_AT, ELEMENTS_AT, GATE_MODEL_NAMES, FORMAT, REMAINDER_ELEMENTS
+    global LIBS_AT, ELEMENTS_AT, GATE_MODEL_NAMES, FORMAT, REMAINDER_ELEMENTS, ASSIGN_NAMES
     LIBS_AT, ELEMENTS_AT = getattr(args, "libs_at", None), getattr(args, "elements_at", None)
     GATE_MODEL_NAMES = bool(getattr(args, "gate_model_names", False))
+    ASSIGN_NAMES = getattr(args, "assign_names", "declared") or "declared"
     FORMAT = "xml8" if args.format == "xml8" else "xml7"
     REMAINDER_ELEMENTS = {"none": None}.get(getattr(args, "remainder_elements", "left"), getattr(args, "remainder_elements", "left"))
     refs = load_refs(args.records)
@@ -1186,7 +1193,7 @@ def run(args) -> int:
         backend.close()
     for r in rows:
         r.update({"model": args.label, "mode": args.mode, "seed": args.seed, "backend": args.backend, "libs_at": LIBS_AT, "elements_at": ELEMENTS_AT,
-                  "minor_floor": getattr(args, "minor_floor", None), "gate_model_names": GATE_MODEL_NAMES, "assign": getattr(args, "assign", "none")})  # fmt: skip
+                  "minor_floor": getattr(args, "minor_floor", None), "gate_model_names": GATE_MODEL_NAMES, "assign": getattr(args, "assign", "none"), "assign_names": ASSIGN_NAMES})  # fmt: skip
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as fh:
         for r in rows:
@@ -1372,6 +1379,7 @@ def main() -> int:
     ap.add_argument("--label", default="")
     ap.add_argument("--mode", choices=("shapes", "plus", "chain", "libsroute", "assign"), default="shapes")
     ap.add_argument("--assign", choices=("none", "model"), default="none", help="§31 chain: the model's own assign row partitions the block (model) instead of the recall check")
+    ap.add_argument("--assign-names", choices=("declared", "fresh"), default="declared", help="§31a assign chain: later names asked with the earlier names declared over the remainder (the ruled form), or as slot 1 on the remainder (fresh; kept when its assignment marks FLOOR bands)")
     ap.add_argument("--format", choices=sorted(FORMATS), default="xml7", help="the prompts' format: xml7, xml8 (§30: the elements line and the blank last), xml6 / xml5 (the chain's baselines)")
     ap.add_argument("--remainder-elements", choices=("left", "read", "none"), default="left", help="xml8's remainder slot: the unexplained elements, the whole read, or none")
     ap.add_argument("--recall-form", choices=RECALL_FORMS, default="own", help="the chain's recall: the format's own row, stage 1's reference frame (s1prose), or the reference list in code (canon)")
