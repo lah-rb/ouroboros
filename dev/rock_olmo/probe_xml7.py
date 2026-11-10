@@ -792,7 +792,7 @@ def drive_assign(gen, items: list[dict], fmt=None, trace: list | None = None) ->
             positions = [b for b, _, _ in sorted(sub.bands, key=lambda x: x[0])]
             m = parse_mask(g, len(positions))
             res[i]["masks"][name] = m
-            note(i, step="assign", k=k, name=name, prompt=p, output=g, parsed=m)
+            note(i, step="assign", k=k, name=name, prompt=p, output=g, parsed=m, positions=positions)
             if ASSIGN_NAMES == "fresh" and k and (m is None or sum(m) < FLOOR):  # the remainder's name not borne out by its own assignment
                 res[i]["names"].pop()
                 res[i]["assign_failed"] = "gated"
