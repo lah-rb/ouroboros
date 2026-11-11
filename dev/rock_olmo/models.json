@@ -1226,8 +1226,17 @@
       "parent": "p27b-c7-xml4-r44-s1",
       "path": "~/models/rock-olmo/p31b-c7-xml10-r57-s2/final",
       "run_dir": "~/models/rock-olmo/p31b-c7-xml10-r57-s2",
-      "result": "running: §31b stage 2 budget arm in xml10 (p31's plan and recipe with the assign row written as the bands, <band> elements in block order, instead of the 0 / 1 mask; every other row byte for byte p31's): one epoch of v7/stage2a10b held at 2.13757e-5 from p27b's hot stage-1 end, Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31b)",
+      "result": "§31b stage 2 budget arm in xml10 (p31's plan and recipe with the assign row's blank written as the bands, <band> elements in block order, instead of the 0 / 1 mask; every other row byte for byte p31's; a10b 834,925 rows / 190.3 M xml tokens, the assign rows 10.6 % of the trained tokens): one epoch = 9,876 steps held at 2.13757e-5 from p27b's hot stage-1 end, 2026-11-10 13:00 - 11-11 01:06, 26.75 M tok/h, no fault: GENERAL 55.79, wikitext 22.72, LAMBADA 38.1, copy exact 0.144, full MMLU 26.29 raw ('A' on 71.7 %) / 30.71 position-debiased (p31's held 36.07 / 36.47) (PROCEDURE §31b Result)",
       "fp32": "~/models/rock-olmo/p31b-c7-xml10-r57-s2/final_fp32"
+    },
+    {
+      "name": "p31b-c7-xml10-r57-s2a",
+      "date": "2026-11-11",
+      "parent": "p31b-c7-xml10-r57-s2",
+      "path": "~/models/rock-olmo/p31b-c7-xml10-r57-s2a/final",
+      "run_dir": "~/models/rock-olmo/p31b-c7-xml10-r57-s2a",
+      "result": "§31b the standard 1,000-step anneal (1-sqrt to 0 over 0.29937 of v7/stage2a10l, moments carried) -- B1 BANDS WIN: the assign row on gold prefixes at slot 1 of two-phase blocks 82.6 % per band / 22.6 % mask exact against p31's 80.9 / 16.3 (all-ones 66.8; every minor share and set up, the gain in the first phase's own bands found, missed 14.8 -> 11.2 %, others' claimed 28.9 -> 30.9 %), slot 2 96.2 / 81.0 (94.3 / 73.4), singles 84.8 (84.7), the form clean (stray 0.0 %, in order / complete / parsed 100 %); I1 the matrix first 62.1 pooled (p31 57.3, p30-s2a 65.7; the pairs +7 to +11, the singles' index flat 41.2); B2 the fresh assign chain every phase LIBS / Raman-only / pooled 34.8 / 12.4 / 20.7 (p31 29.9 / 10.7 / 17.8; every seed ahead), partition 7.5 % (4.7), early stops 3.1 (5.7) -- A2's pooled / Raman / early-stop bars met, LIBS 0.2 short, partition far short; the chain's wall now the first assignment's over-claim (44.6 % of two-phase samples left under two bands); G GENERAL 56.49 / wikitext 23.99 / LAMBADA 38.3 / copy 0.165 inside the bars, full MMLU 30.57 raw ('B' 65 %) / 33.41 position-debiased against p31-s2a's 38.19 -- a real ~5-point loss the GPU bench's MMLU (32.41 vs 32.72) does not show. The written form is the assign form from here (PROCEDURE §31b Result)",
+      "fp32": "~/models/rock-olmo/p31b-c7-xml10-r57-s2a/final_fp32"
     }
   ],
   "groups": [
@@ -1780,7 +1789,8 @@
       "section": "31b",
       "design": "running: §31b stage 2 budget arm in xml10 (p31's plan and recipe with the assign row written as the bands, <band> elements in block order, instead of the 0 / 1 mask; every other row byte for byte p31's): one epoch of v7/stage2a10b held at 2.13757e-5 from p27b's hot stage-1 end, Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31b)",
       "models": [
-        "p31b-c7-xml10-r57-s2"
+        "p31b-c7-xml10-r57-s2",
+        "p31b-c7-xml10-r57-s2a"
       ]
     }
   ]
