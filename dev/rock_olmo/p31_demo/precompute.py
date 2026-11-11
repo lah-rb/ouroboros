@@ -61,11 +61,16 @@ def mask_summary(rows: list[dict]) -> dict:
 
 
 def assign_failure(r: dict, min_bands: int = 2) -> str:
-    """Why a two-phase assign chain did not name both phases."""
+    """Why a two-phase assign chain did not name both phases. A chain that kept two names asked the second and got it
+    wrong (its own assignment then took bands, so the leftover says nothing about the first assignment): that is
+    tested before the floor -- corrected 2026-11-11 (§31b Erratum), when the leftover was read first and a wrong
+    second name was miscounted as "the first assignment left under N bands"."""
     if r.get("model_every"):
         return "every phase named"
     if not r.get("model_first_ok"):
         return "the first name wrong"
+    if len(r.get("model_names") or []) >= 2:
+        return "the second name wrong"
     if r.get("assign_failed") == "gated":
         return f"the second name's assignment under {min_bands} bands (gated)"
     if r.get("assign_failed") in ("empty", "unparsed"):
@@ -74,7 +79,7 @@ def assign_failure(r: dict, min_bands: int = 2) -> str:
         return "stopped after the first phase"
     if len(r.get("leftover") or []) < min_bands:
         return f"the first assignment left under {min_bands} bands"
-    return "the second name wrong"
+    return "the second name not kept (a repeat or no name)"
 
 
 # ── the readout on file ──────────────────────────────────────────────

@@ -28,14 +28,16 @@ def test_the_mask_summary():
 
 
 def test_why_an_assign_chain_fell_short():
-    base = {"model_every": False, "model_first_ok": True, "assign_failed": None, "model_stop": False, "leftover": [1, 2, 3, 4, 5]}
+    base = {"model_every": False, "model_first_ok": True, "assign_failed": None, "model_stop": False, "leftover": [1, 2, 3, 4, 5], "model_names": ["A"]}
     assert pc.assign_failure({**base, "model_every": True}) == "every phase named"
     assert pc.assign_failure({**base, "model_first_ok": False}) == "the first name wrong"
     assert pc.assign_failure({**base, "assign_failed": "gated"}).startswith("the second name's assignment under 2")
     assert pc.assign_failure({**base, "assign_failed": "empty"}) == "the first assignment empty"
     assert pc.assign_failure({**base, "model_stop": True}) == "stopped after the first phase"
     assert pc.assign_failure({**base, "leftover": [1]}) == "the first assignment left under 2 bands"
-    assert pc.assign_failure(base) == "the second name wrong"
+    assert pc.assign_failure(base) == "the second name not kept (a repeat or no name)"
+    # a kept wrong second name is the second name, whatever its own assignment left (§31b Erratum)
+    assert pc.assign_failure({**base, "model_names": ["A", "B"], "leftover": [1]}) == "the second name wrong"
 
 
 def test_the_template_has_the_tokens_the_slots_and_the_smoke_hook():
