@@ -112,3 +112,16 @@ def test_the_report_renders():
     rows = [{**base, "arm": a} for a in ("self", "nocount", "count")] + [{**base, "arm": "count", "gold_n": 1, "gold": ["Quartz"], "model_names": ["Quartz"]}]
     text = H.report(rows)
     assert "p27b names, the count in context" in text and "Where each two-phase chain ended" in text and "| p31b names (reference) | 100.0 |" in text
+
+
+def test_the_first_assignments_errors_and_the_count_pairing():
+    s = mix()
+    r = {"model_names": ["Quartz", "Calcite"], "groups": [[128, 205, 282, 1086], [156, 712]]}
+    assert H.first_errors(s, r) == {"own": 4, "missed_own": 1, "others": 4, "took_other": 1, "took_impurity": 0}  # 465 missed, 1086 taken
+    base = {"cond": "mixture", "sub": "raman", "gold": ["Quartz", "Calcite"], "gold_n": 2, "seed": 1, "idx": 0, "model_first_ok": True, "model_every": False,
+            "model_exact_set": False, "bands_right": 0.8, "partition_right": False, "end": "count reached", "model_names": ["Quartz", "Dolomite"],
+            "answers": ["Quartz", "Dolomite"], "first_group_exact": False, "first_errors": {"own": 4, "missed_own": 1, "others": 4, "took_other": 1, "took_impurity": 0}}
+    rows = [{**base, "arm": "nocount"}, {**base, "arm": "count", "answers": ["Quartz", "Calcite"], "model_names": ["Quartz", "Calcite"]}]
+    text = H.report(rows)
+    assert "How much p27b uses the count" in text and "| step 2, two-phase (num 1) | 1 | 100.0 | 0.0 | 100.0 | 0.0 |" in text
+    assert "The first assignment, when step 1 named a gold phase" in text and "| p27b names, no count | 25.0 | 25.0 | 0.0 | 0.0 | 0.0 | 100.0 |" in text

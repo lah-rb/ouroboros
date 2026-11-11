@@ -177,6 +177,7 @@ def run(args) -> int:
     rows = []
     for it, r in zip(items, res):
         r["first_group_exact"] = first_group_exact(it["sample"], r)
+        r["first_errors"] = first_errors(it["sample"], r)
         rows.append({**p7.meta(it), "step": "hybrid", "arm": arm, "namer": args.namer, "assigner": args.assigner, "gold_n": len(it["sample"].phases),
                      "seed": args.seed, "minor_floor": args.minor_floor, **r, **p7.score_chain(it, r)})  # fmt: skip
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
@@ -240,6 +241,45 @@ def report(rows: list[dict]) -> str:
         clean = [r for r in asked2 if step_gold(r, 0) is not None and r.get("first_group_exact")]
         L.append(f"| {label[a]} | {100 * len(g1) / max(1, len(tw)):.1f} | {pct(r['model_first_ok'] for r in tw)} | {100 * sum(not r['model_first_ok'] for r in g1) / max(1, len(tw)):.1f} | "
                  f"{pct(r.get('first_group_exact') for r in g1)} | {100 * len(asked2) / max(1, len(tw)):.1f} | {pct(other(r) for r in asked2)} | {pct(other(r) for r in clean)} (n={len(clean)}) |")
+    if any(r.get("first_errors") for r in rows):
+        L += ["", "**The first assignment, when step 1 named a gold phase and step 2 was asked** (two-phase samples): its errors, and the second name after each.", "",
+              "| arm | own bands missed (of own) | the other's own bands taken (of them) | exact | missed own only | took the other's only | both | step 2 right: exact / missed only / took only / both |",
+              "|---|---|---|---|---|---|---|---|"]
+        for a in arms:
+            tw = [r for r in rows if r["arm"] == a and two_phase(r) and r.get("first_errors") and len(r["answers"]) >= 2]
+            if not tw:
+                continue
+            fe = [r["first_errors"] for r in tw]
+            kind = lambda e: ("both" if e["missed_own"] and e["took_other"] else "missed" if e["missed_own"] else "took" if e["took_other"] else "exact")  # noqa: E731
+            ok = lambda r: step_gold(r, 1) not in (None, step_gold(r, 0))  # noqa: E731
+            by = {k: [r for r in tw if kind(r["first_errors"]) == k] for k in ("exact", "missed", "took", "both")}
+            L.append(f"| {label[a]} | {100 * sum(e['missed_own'] for e in fe) / max(1, sum(e['own'] for e in fe)):.1f} | "
+                     f"{100 * sum(e['took_other'] for e in fe) / max(1, sum(e['others'] for e in fe)):.1f} | "
+                     + " | ".join(f"{100 * len(by[k]) / len(tw):.1f}" for k in ("exact", "missed", "took", "both")) + " | "
+                     + " / ".join(pct(ok(r) for r in by[k]) for k in ("exact", "missed", "took", "both")) + " |")
+    if "nocount" in arms and "count" in arms:
+        L += ["", "**How much p27b uses the count** (the same sample, the same seed, the two arms; step 2 compared where step 1 kept the same name).", "",
+              "| step | samples | answer changed | right → wrong | wrong → right | wrong → another wrong |", "|---|---|---|---|---|---|"]
+        idx = {(r["seed"], r["idx"]): r for r in rows if r["arm"] == "count" and r.get("idx") is not None}
+        for step, lab in ((0, "step 1, singles (num 1)"), (0, "step 1, two-phase (num 2)"), (1, "step 2, two-phase (num 1)")):
+            n = ch = rw = wr = ww = 0
+            for a in (r for r in rows if r["arm"] == "nocount"):
+                b = idx.get((a["seed"], a.get("idx")))
+                if b is None or a["gold_n"] != (1 if "singles" in lab else 2) or len(a["answers"]) <= step or len(b["answers"]) <= step:
+                    continue
+                if step and a["model_names"][:1] != b["model_names"][:1]:
+                    continue
+                n += 1
+                x, y = a["answers"][step], b["answers"][step]
+                if p7.hit(x, y) and p7.hit(y, x):
+                    continue
+                ch += 1
+                gx, gy = step_gold(a, step) is not None, step_gold(b, step) is not None
+                rw += gx and not gy
+                wr += gy and not gx
+                ww += not gx and not gy
+            if n:
+                L.append(f"| {lab} | {n} | {100 * ch / n:.1f} | {100 * rw / n:.1f} | {100 * wr / n:.1f} | {100 * ww / n:.1f} |")
     return "\n".join(L)
 
 
@@ -253,6 +293,22 @@ def step_gold(r: dict, j: int) -> int | None:
     return next((g for g, n in enumerate(r["gold"]) if p7.hit(r["answers"][j], n)), None)
 
 
+def first_errors(s: x2.Sample, r: dict) -> dict | None:
+    """The first assignment against the first-named gold phase: its own bands missed (left in the remainder), the
+    other phases' own bands taken (gone from the remainder; a shared band is the first owner's, as the corpus assigns
+    it), impurity bands taken; None when step 1 named no gold phase or nothing was assigned."""
+    if not r["model_names"] or not r["groups"] or not r["groups"][0]:
+        return None
+    j = next((i for i, (n, _) in enumerate(s.phases) if p7.hit(r["model_names"][0], n)), None)
+    if j is None:
+        return None
+    cl = set(r["groups"][0])
+    own = {b for b, _, o in s.bands if j in o}
+    others = {b for b, _, o in s.bands if o and j not in o}
+    imp = {b for b, _, o in s.bands if not o}
+    return {"own": len(own), "missed_own": len(own - cl), "others": len(others), "took_other": len(cl & others), "took_impurity": len(cl & imp)}
+
+
 def first_group_exact(s: x2.Sample, r: dict) -> bool | None:
     """Whether the first assignment claimed exactly the first-named phase's own bands (a band it shares goes to it,
     as the corpus assigns a shared band to its first owner); None when there was no first assignment."""
@@ -262,6 +318,21 @@ def first_group_exact(s: x2.Sample, r: dict) -> bool | None:
     if j is None:
         return False
     return set(r["groups"][0]) == {b for b, _, o in s.bands if j in o}
+
+
+def attach_first_errors(rows: list[dict], args) -> None:
+    """For rows written before `first_errors`: rebuild each seed's items (deterministic) and attach it in file order."""
+    by_seed = collections.defaultdict(list)
+    for r in rows:
+        if "first_errors" not in r:
+            by_seed[r["seed"]].append(r)
+    for seed, rs in by_seed.items():
+        a = argparse.Namespace(**{**vars(args), "seed": seed})
+        items = [it for it in p7.items_for(a) if it["cond"] != "lookup" and it["sample"].bands]
+        for r in rs:
+            it = items[r["idx"]]
+            assert it["gold"] == r["gold"], (seed, r["idx"])
+            r["first_errors"] = first_errors(it["sample"], r)
 
 
 def main(argv=None) -> int:
@@ -282,9 +353,14 @@ def main(argv=None) -> int:
     ap.add_argument("--libs-all", action="store_true")
     ap.add_argument("--out")
     ap.add_argument("--report", nargs="+")
+    ap.add_argument("--rebuild-items", action="store_true", help="with --report: rebuild each seed's probe items (the set flags given) to attach the first assignment's errors to rows made before the field")
     args = ap.parse_args(argv)
     if args.report:
-        rows = [json.loads(line) for p in args.report for line in open(p)]
+        rows = []
+        for p in args.report:
+            rows += [{**json.loads(line), "idx": i} for i, line in enumerate(open(p))]
+        if args.rebuild_items:
+            attach_first_errors(rows, args)
         print(report(rows))
         return 0
     return run(args)
