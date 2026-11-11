@@ -125,3 +125,12 @@ def test_the_first_assignments_errors_and_the_count_pairing():
     text = H.report(rows)
     assert "How much p27b uses the count" in text and "| step 2, two-phase (num 1) | 1 | 100.0 | 0.0 | 100.0 | 0.0 |" in text
     assert "The first assignment, when step 1 named a gold phase" in text and "| p27b names, no count | 25.0 | 25.0 | 0.0 | 0.0 | 0.0 | 100.0 |" in text
+
+
+def test_the_split_arm_asks_the_first_name_of_the_xml8_model(monkeypatch):
+    setup(monkeypatch)
+    ga, gn, gf = assigner([QUARTZ, CALCITE]), namer(["Calcite"]), namer(["Quartz"])
+    r = H.drive(ga, gn, [item(LIBS)], "lookup", False, gen_first=gf)[0]
+    assert r["model_names"] == ["Quartz", "Calcite"] and len(gf.seen) == 1 and len(gn.seen) == 1
+    assert '<phase id="1"><species>' in gf.seen[0] and "<elements>C Ca O Si</elements>" in gf.seen[0]  # xml8 slot 1 on the whole block
+    assert "2 0 5</band>" not in gn.seen[0]  # p27b's lookup on the remainder
