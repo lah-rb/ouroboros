@@ -29,14 +29,24 @@ def _m(xs):
     return statistics.fmean(xs) if xs else float("nan")
 
 
+def first(r: dict) -> str:
+    """The phase the row's slot 1 asks (the readout's `names`; a sample lists its phases in its own order, which is
+    not the slot order on ~2 % of rows)."""
+    return (r.get("names") or r["gold"])[0]
+
+
+def other(r: dict) -> str:
+    return next((g for g in r["gold"] if g != first(r)), r["gold"][-1])
+
+
 def classify(r: dict, pairs: dict) -> dict:
     """The record's pair classes; None fields off the two-phase sets."""
     p = frozenset(r["gold"])
     d = pairs.get(p)
     n = d["n"] if d else 0
-    first = r["gold"][0]
+    first_ = first(r)
     return {"trained": n > 0, "n": n, "n_assign": d["n_assign"] if d else 0,
-            "same_order": bool(d and d["first"].get(first, 0) > 0), "assoc": bool(r.get("hom_pair")),
+            "same_order": bool(d and d["first"].get(first_, 0) > 0), "assoc": bool(r.get("hom_pair")),
             "group": r.get("group") or ("real" if r["cond"] == "realmix" else "?")}
 
 
@@ -115,6 +125,7 @@ def report(rows: list[dict], pairs: dict, title: str, species: dict | None = Non
 
 
 STRATA = ((0, 230), (230, 300), (300, 500), (500, 1000), (1000, None))
+FREQ = ((0, 220), (220, 260), (260, 320), (320, 500), (500, 1000), (1000, 2000), (2000, None))
 
 
 def familiarity(r: dict, species: dict) -> int:
@@ -126,7 +137,7 @@ def paired_phase1(s1: list[dict]) -> dict:
     """The same phase-1 species in a trained and an untrained pair: the per-species difference in lift and exact."""
     by: dict = collections.defaultdict(lambda: {True: [], False: []})
     for r in s1:
-        by[r["gold"][0]][r["_c"]["trained"]].append(r)
+        by[first(r)][r["_c"]["trained"]].append(r)
     dl, de = [], []
     for v in by.values():
         if v[True] and v[False]:
@@ -147,7 +158,7 @@ def design(rs: list[dict], species: dict, elements: dict | None) -> list[list[fl
 
     X = []
     for r in rs:
-        a, b = r["gold"]
+        a, b = first(r), other(r)
         ea, eb = (elements or {}).get(a), (elements or {}).get(b)
         jac = len(ea & eb) / len(ea | eb) if ea and eb else 0.0
         sh = min(r["share"], 1 - r["share"]) if r["cond"] != "realmix" else None
@@ -197,6 +208,12 @@ def controls(s1: list[dict], s2: list[dict], species: dict, elements: dict | Non
         for t in (True, False):
             sub = [r for r in s1 if tr(r) == t and familiarity(r, species) >= lo and (hi is None or familiarity(r, species) < hi)]
             L.append(row(f"{lo}-{hi if hi else ''} samples, {'trained' if t else 'not trained'}", sub))
+    L += ["", "## slot 1: by the phase-1 mineral's own training samples (any kind)", "", *HEAD]
+    for lo, hi in FREQ:
+        L.append(row(f"{lo}-{hi if hi else ''} samples", [r for r in s1 if species.get(first(r), 0) >= lo and (hi is None or species.get(first(r), 0) < hi)]))
+    L += ["", "The same on pairs never seen together in training (no association, not trained):", "", *HEAD]
+    for lo, hi in FREQ:
+        L.append(row(f"{lo}-{hi if hi else ''} samples", [r for r in s1 if not tr(r) and not r["_c"]["assoc"] and species.get(first(r), 0) >= lo and (hi is None or species.get(first(r), 0) < hi)]))
     p = paired_phase1(s1)
     if p["n"]:
         L += ["", f"Paired on the phase-1 species (the {p['n']} species that are phase 1 of both a trained and an untrained probe pair): "

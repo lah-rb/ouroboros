@@ -92,7 +92,31 @@ Exposure = the training samples (any kind) showing the less-trained of the two s
 | 1000- samples, trained | 651 | 21 | 88.9 | 65.8 | +23.1 | 35.0 | 89.1 | 93.5 |
 | 1000- samples, not trained | 0 | 0 | – | – | – | – | – | – |
 
-Paired on the phase-1 species (the 64 species that are phase 1 of both a trained and an untrained probe pair): trained minus untrained, lift -6.6 (median -3.4), mask exact -2.7; 25 species better on the trained pair, 39 on the untrained.
+## slot 1: by the phase-1 mineral's own training samples (any kind)
+
+| class | n | pairs | band acc | all-ones | lift | mask exact | precision | recall |
+|---|---|---|---|---|---|---|---|---|
+| 0-220 samples | 2309 | 359 | 78.4 | 62.3 | +16.2 | 13.0 | 82.6 | 81.5 |
+| 220-260 samples | 2765 | 387 | 78.6 | 68.3 | +10.3 | 14.3 | 84.3 | 82.8 |
+| 260-320 samples | 2927 | 410 | 80.2 | 68.4 | +11.8 | 13.4 | 85.7 | 83.6 |
+| 320-500 samples | 1943 | 287 | 80.7 | 68.4 | +12.3 | 13.9 | 86.0 | 84.6 |
+| 500-1000 samples | 955 | 134 | 85.1 | 66.7 | +18.4 | 21.2 | 88.0 | 89.8 |
+| 1000-2000 samples | 734 | 69 | 88.9 | 66.0 | +22.8 | 29.7 | 89.1 | 93.6 |
+| 2000- samples | 427 | 29 | 90.9 | 64.0 | +26.9 | 44.5 | 91.0 | 94.9 |
+
+The same on pairs never seen together in training (no association, not trained):
+
+| class | n | pairs | band acc | all-ones | lift | mask exact | precision | recall |
+|---|---|---|---|---|---|---|---|---|
+| 0-220 samples | 2193 | 345 | 78.6 | 62.1 | +16.5 | 13.2 | 82.7 | 81.4 |
+| 220-260 samples | 2691 | 375 | 78.6 | 68.3 | +10.3 | 14.2 | 84.2 | 82.7 |
+| 260-320 samples | 2867 | 400 | 80.1 | 68.4 | +11.7 | 13.4 | 85.6 | 83.5 |
+| 320-500 samples | 1847 | 272 | 80.7 | 68.5 | +12.1 | 13.9 | 86.0 | 84.3 |
+| 500-1000 samples | 733 | 117 | 85.4 | 66.7 | +18.7 | 21.6 | 88.2 | 89.5 |
+| 1000-2000 samples | 288 | 44 | 89.9 | 63.7 | +26.2 | 30.9 | 89.9 | 93.7 |
+| 2000- samples | 37 | 8 | 88.8 | 58.9 | +29.9 | 27.0 | 86.1 | 98.2 |
+
+Paired on the phase-1 species (the 64 species that are phase 1 of both a trained and an untrained probe pair): trained minus untrained, lift -5.7 (median -2.8), mask exact -1.7; 27 species better on the trained pair, 37 on the untrained.
 
 ## slot 1: OLS with the controls (12060 records, 945 pairs; 95 % CIs from 500 bootstraps over pairs)
 
@@ -100,31 +124,31 @@ Paired on the phase-1 species (the 64 species that are phase 1 of both a trained
 |---|---|---|---|---|
 | trained | +1.5 | -1.8 .. +5.0 | +2.3 | -5.1 .. +10.6 |
 | association | +2.8 | -2.5 .. +7.6 | +3.6 | -9.6 .. +14.8 |
-| log2 exposure, phase 1 | +3.7 | +2.7 .. +4.7 | +7.0 | +4.8 .. +9.5 |
-| log2 exposure, phase 2 | +0.1 | -0.7 .. +0.9 | -0.0 | -2.0 .. +1.8 |
-| element Jaccard | -11.3 | -14.7 .. -8.2 | -10.3 | -18.3 .. -1.4 |
-| minor 0.25 | +3.5 | +2.5 .. +4.3 | -16.3 | -18.6 .. -14.1 |
+| log2 exposure, phase 1 | +3.6 | +2.6 .. +4.6 | +7.0 | +4.5 .. +9.4 |
+| log2 exposure, phase 2 | +0.2 | -0.7 .. +1.0 | -0.0 | -2.1 .. +1.8 |
+| element Jaccard | -11.2 | -14.7 .. -8.2 | -10.2 | -18.2 .. -1.3 |
+| minor 0.25 | +3.5 | +2.5 .. +4.4 | -16.3 | -18.6 .. -14.1 |
 | minor 0.50 | -5.5 | -6.9 .. -4.3 | -27.5 | -29.9 .. -25.3 |
 | sortmix | +1.8 | +1.4 .. +2.1 | -5.4 | -6.4 .. -4.5 |
-| realmix | +0.2 | -12.1 .. +9.5 | -30.1 | -42.7 .. -16.5 |
+| realmix | +0.2 | -12.0 .. +9.7 | -30.0 | -42.7 .. -16.5 |
 | raman+libs | -0.3 | -0.5 .. -0.0 | -1.0 | -1.7 .. -0.4 |
-| association pair seen in training vs random unseen (trained + association) | +4.3 | +0.4 .. +8.1 | +5.9 | -2.4 .. +14.3 |
+| association pair seen in training vs random unseen (trained + association) | +4.3 | +0.5 .. +8.0 | +5.9 | -2.3 .. +14.3 |
 | trained, no controls | +6.7 | | +13.7 | |
 
 ## slot 2: OLS with the controls (12060 records, 945 pairs; 95 % CIs from 500 bootstraps over pairs)
 
 | term | lift | 95 % CI | mask exact | 95 % CI |
 |---|---|---|---|---|
-| trained | -0.2 | -3.2 .. +1.9 | +1.2 | -6.8 .. +7.9 |
+| trained | -0.2 | -3.2 .. +1.8 | +1.2 | -6.8 .. +7.9 |
 | association | +1.2 | -0.9 .. +4.7 | +1.8 | -5.1 .. +11.2 |
-| log2 exposure, phase 1 | +0.0 | -0.4 .. +0.4 | +0.8 | -1.0 .. +2.4 |
-| log2 exposure, phase 2 | +1.4 | +1.1 .. +1.8 | +5.4 | +4.2 .. +6.6 |
-| element Jaccard | -0.8 | -2.5 .. +0.8 | -2.8 | -9.5 .. +3.4 |
+| log2 exposure, phase 1 | +0.0 | -0.4 .. +0.4 | +0.5 | -1.3 .. +2.1 |
+| log2 exposure, phase 2 | +1.5 | +1.1 .. +1.8 | +5.7 | +4.4 .. +7.1 |
+| element Jaccard | -0.8 | -2.5 .. +0.9 | -2.7 | -9.5 .. +3.4 |
 | minor 0.25 | -5.1 | -5.5 .. -4.5 | -21.9 | -23.9 .. -19.9 |
-| minor 0.50 | -1.3 | -1.8 .. -0.8 | -7.3 | -9.3 .. -5.5 |
+| minor 0.50 | -1.3 | -1.8 .. -0.8 | -7.3 | -9.2 .. -5.4 |
 | sortmix | +9.5 | +9.0 .. +10.0 | -42.1 | -44.2 .. -39.8 |
-| realmix | -0.1 | -5.5 .. +5.2 | -39.7 | -63.1 .. -19.0 |
+| realmix | -0.1 | -5.5 .. +5.2 | -39.8 | -63.1 .. -18.8 |
 | raman+libs | +0.3 | +0.2 .. +0.5 | +1.2 | +0.7 .. +1.8 |
-| association pair seen in training vs random unseen (trained + association) | +1.0 | -0.6 .. +2.8 | +3.0 | -2.2 .. +9.8 |
+| association pair seen in training vs random unseen (trained + association) | +1.0 | -0.6 .. +2.8 | +3.0 | -2.3 .. +9.7 |
 | trained, no controls | +3.1 | | +12.2 | |
 

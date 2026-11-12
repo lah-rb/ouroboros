@@ -33,7 +33,7 @@ def test_report_renders_every_section():
             _rec("Albite", "Rutile"), _rec("Albite", "Rutile", k=1, acc=0.9), _rec("Quartz", "Rutile", acc=0.7)]
     text = A.report(rows, PAIRS, "t", species={"Quartz": 2000, "Calcite": 3000, "Albite": 220, "Rutile": 600}, n_boot=5)
     for head in ("## slot 1: association x trained", "## slot 2: association x trained", "draw group x trained", "by training exposure",
-                 "the phase order", "rarer phase's training exposure", "Paired on the phase-1 species"):
+                 "the phase order", "rarer phase's training exposure", "Paired on the phase-1 species", "by the phase-1 mineral's own training samples"):
         assert head in text
     assert "| association, trained | 1 | 1 | 90.0 | 65.0 | +25.0 | 100.0 |" in text
 
