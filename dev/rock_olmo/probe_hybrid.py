@@ -56,7 +56,7 @@ def lookup_prompt(sub: x2.Sample, elements: str | None, num: int | None = None) 
     return x4.prompt((pre, suf))
 
 
-def drive(gen_a, gen_n, items: list[dict], namer: str, count_in_context: bool, trace: list | None = None, gen_first=None) -> list[dict]:
+def drive(gen_a, gen_n, items: list[dict], namer: str, count_in_context: bool, trace: list | None = None, gen_first=None, assign_first: bool = False) -> list[dict]:
     """The hybrid chain over `items` (module docstring). `gen_a` asks the assigner, `gen_n` the namer (the same
     generator for namer "self")."""
     fmt = p7.Fmt8()
@@ -98,6 +98,9 @@ def drive(gen_a, gen_n, items: list[dict], namer: str, count_in_context: bool, t
         live = sorted(subs)
         if not live:
             break
+        if assign_first:
+            _assign_then_name(gen_a, gen_n, namer, items, res, subs, live, k, taken, groups, elements, unexplained, fmt, note)
+            continue
         if k == 0 and gen_first is not None:  # the split arm: an xml8 model names the first phase on the whole block
             P = [p7.slot_prompt8(subs[i], [], res[i]["read"]) for i in live]
             G = gen_first(P, "slot")
@@ -155,6 +158,49 @@ def drive(gen_a, gen_n, items: list[dict], namer: str, count_in_context: bool, t
     return res
 
 
+def _assign_then_name(gen_a, gen_n, namer, items, res, subs, live, k, taken, groups, elements, unexplained, fmt, note) -> None:
+    """The assign-first step (§31c, the operator 2026-11-11: "asked to assign before the first species is predicted,
+    then predicts off of the assignments"): the assign row on the current block with NO phase declared (a prompt
+    xml10 never trained: its assign rows always carry the name), then the name asked on the assigned bands alone --
+    the assigner's slot 1 (namer self) or p27b's lookup -- and the bands come off when a name is kept."""
+    P = [p7.assign_prompt9(subs[i], [], 0, subs[i].bands, unexplained(i, res[i]["names"])) for i in live]
+    grp = {}
+    for i, p, g in zip(live, P, gen_a(P, "assign")):
+        positions = [b for b, _, _ in sorted(subs[i].bands, key=lambda x: x[0])]
+        m, extra = p7.parse_assign(g, positions)
+        note(i, step="assign", k=k, prompt=p, output=g, parsed=m, positions=positions, **extra)
+        if m is None or not any(m) or (k and sum(m) < p7.ASSIGN_MIN):
+            res[i]["live"] = False
+            res[i]["end"] = "assignment unparsed" if m is None else "assignment empty" if not any(m) else "gated"
+            res[i]["assign_failed"] = "unparsed" if m is None else "empty" if not any(m) else "gated"
+            continue
+        grp[i] = [b for b, d in zip(positions, m) if d]
+    ask = sorted(grp)
+    blocks = {i: p7.remainder_sample(items[i]["sample"], grp[i]) for i in ask}
+    if namer == "self":
+        P = [p7.slot_prompt8(blocks[i], [], unexplained(i, res[i]["names"])) for i in ask]
+        G = gen_a(P, "slot")
+    else:
+        P = [lookup_prompt(blocks[i], res[i]["read"]) for i in ask]
+        G = gen_n(P, "slot")
+    for i, p, g in zip(ask, P, G):
+        a = p7.parse_slot(g)
+        res[i]["answers"].append(a)
+        note(i, step="name", k=k, prompt=p, output=g, parsed=a)
+        if a == p7.STOP or not a or any(p7.hit(a, n) for n in res[i]["names"]):
+            res[i]["live"] = False
+            res[i]["end"] = "stop" if a == p7.STOP else ("repeat" if a else "empty name")
+            continue
+        res[i]["names"].append(a)
+        res[i]["masks"][a] = grp[i]
+        groups[i][a] = grp[i]
+        taken[i] |= set(grp[i])
+    new = sorted({res[i]["names"][-1] for i in ask if res[i]["live"]} - set(elements))
+    if new:
+        E, _ = fmt.elements(gen_a, new)
+        elements.update(E)
+
+
 def run(args) -> int:
     import quantize_q8 as q8
     import registry
@@ -174,14 +220,14 @@ def run(args) -> int:
     t0 = time.time()
     try:
         items = [it for it in p7.items_for(args) if it["cond"] != "lookup" and it["sample"].bands]
-        res = drive(gen_a, gen_n, items, "self" if args.namer == "self" else "lookup", args.count_in_context, gen_first=gen_f)
+        res = drive(gen_a, gen_n, items, "self" if args.namer == "self" else "lookup", args.count_in_context, gen_first=gen_f, assign_first=args.assign_first)
     finally:
         sa.close()
         if sn is not None:
             sn.close()
         if sf is not None:
             sf.close()
-    arm = "split" if args.first_namer else "self" if args.namer == "self" else ("count" if args.count_in_context else "nocount")
+    arm = ("afirst_self" if args.namer == "self" else "afirst_p27b") if args.assign_first else "split" if args.first_namer else "self" if args.namer == "self" else ("count" if args.count_in_context else "nocount")
     rows = []
     for it, r in zip(items, res):
         r["first_group_exact"] = first_group_exact(it["sample"], r)
@@ -215,8 +261,8 @@ def pct(xs) -> str:
 
 
 def report(rows: list[dict]) -> str:
-    arms = [a for a in ("self", "nocount", "count", "split") if any(r["arm"] == a for r in rows)]
-    label = {"split": "split: an xml8 model names the first, p27b the rest", "self": "p31b names (reference)", "nocount": "p27b names, no count", "count": "p27b names, the count in context"}
+    arms = [a for a in ("self", "nocount", "count", "split", "afirst_self", "afirst_p27b") if any(r["arm"] == a for r in rows)]
+    label = {"afirst_self": "assign first (no name), then p31b names the assigned bands", "afirst_p27b": "assign first (no name), then p27b names the assigned bands", "split": "split: an xml8 model names the first, p27b the rest", "self": "p31b names (reference)", "nocount": "p27b names, no count", "count": "p27b names, the count in context"}
     seeds = sorted({r["seed"] for r in rows})
     L = [f"# The hybrid chain (§31c option C): the namer, p31b assigning (seeds {', '.join(map(str, seeds))}; the gold count stops every arm)", ""]
     L += ["| arm | first right | every phase named: two-phase · LIBS pairs · Raman pairs · singles | exact set two-phase | bands right two / one | partition right two / one | by seed (every, two-phase) |",
@@ -348,6 +394,7 @@ def main(argv=None) -> int:
     ap.add_argument("--assigner", default="p31b-c7-xml10-r57-s2a")
     ap.add_argument("--namer", default="p27b-c7-xml4-r44-s2a", help='a registry name (asked in xml4\'s lookup form) or "self" (the assigner names, xml8 slot 1)')
     ap.add_argument("--first-namer", default="", help="the split arm: this xml8 model names the first phase on the whole block (slot 1, the read's elements); --namer names the rest")
+    ap.add_argument("--assign-first", action="store_true", help="the assign row before any name (no phase declared), then the name on the assigned bands")
     ap.add_argument("--count-in-context", action="store_true", help="the namer's sample tag carries num = the phases still to name")
     ap.add_argument("--device", default="0")
     ap.add_argument("--port", type=int, default=8141)

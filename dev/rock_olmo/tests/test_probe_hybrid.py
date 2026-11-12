@@ -134,3 +134,13 @@ def test_the_split_arm_asks_the_first_name_of_the_xml8_model(monkeypatch):
     assert r["model_names"] == ["Quartz", "Calcite"] and len(gf.seen) == 1 and len(gn.seen) == 1
     assert '<phase id="1"><species>' in gf.seen[0] and "<elements>C Ca O Si</elements>" in gf.seen[0]  # xml8 slot 1 on the whole block
     assert "2 0 5</band>" not in gn.seen[0]  # p27b's lookup on the remainder
+
+
+def test_assign_first_asks_the_assignment_without_a_name_then_names_the_group(monkeypatch):
+    setup(monkeypatch)
+    ga, gn = assigner([QUARTZ, CALCITE]), namer(["Quartz", "Calcite"])
+    r = H.drive(ga, gn, [item()], "lookup", False, assign_first=True)[0]
+    assert r["model_names"] == ["Quartz", "Calcite"] and r["groups"] == [[128, 205, 282, 465], [156, 712, 1086, 1435]] and r["end"] == "count reached"
+    a1, a2 = ga.seen["assign"]
+    assert "<species>" not in a1 and '<assign id="1" content="bands">' in a1 and '<assign id="1" content="bands">' in a2 and "2 0 5</band>" not in a2
+    assert "1 5 6</band>" not in gn.seen[0] and "2 0 5</band>" in gn.seen[0]  # the name asked on the assigned bands alone
