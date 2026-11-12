@@ -906,7 +906,7 @@ def score_chain(it: dict, r: dict) -> dict:
 def items_for(args):
     sets = set(args.sets.split(","))
     items = ps.build(sets, args.records, args.realmix, seed=args.seed, scale=args.scale, floor=args.floor, libs_all=args.libs_all,
-                     minor_floor=getattr(args, "minor_floor", None))  # fmt: skip
+                     minor_floor=getattr(args, "minor_floor", None), pairs_file=getattr(args, "pairs_file", None))  # fmt: skip
     return items + (base_items(args.records) if "base" in sets else [])
 
 
@@ -1438,6 +1438,7 @@ def main() -> int:
     ap.add_argument("--floor", action="store_true")
     ap.add_argument("--minor-floor", type=int, default=None, help="§28e's corrected floor on the sets: the primary 4, later phases this many own bands, a mixture under it dropped")
     ap.add_argument("--libs-all", action="store_true", help="every two-phase mixture's raman+libs twin (probe_steps.build)")
+    ap.add_argument("--pairs-file", default=None, help="§31d: a designed pair list {\"pairs\": [[a, b, group], ...]} for the mixture / sortmix sets in place of the drawn pairs")
     ap.add_argument("--gate-model-names", action="store_true", help="the chain: the model's own later names face the remainder's 4-claim gate (dropped and their bands freed)")
     ap.add_argument("--libs-twins", action="store_true", help="every Raman-only sample with its phases' LIBS lines (chain / libsroute)")
     ap.add_argument("--libs-at", choices=("before", "after"), default=None, help="the slot prompts show the LIBS block before the phases / after the Raman block")

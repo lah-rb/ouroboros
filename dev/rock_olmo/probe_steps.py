@@ -289,7 +289,7 @@ def floored(items: list[dict], floor: int = 4, rel_floor: float = 0.03, minor_fl
 
 
 def build(sets: set[str], records: str, realmix: str, seed: int | None = None, scale: float = 1.0, floor: bool = False,
-          libs_all: bool = False, minor_floor: int | None = None) -> list[dict]:
+          libs_all: bool = False, minor_floor: int | None = None, pairs_file: str | None = None) -> list[dict]:
     """The probe sets. `seed` None: the readout's fixed sets (T-60, R-100, 150 random pairs, fixed draw keys), as
     every readout before the noise run. A `seed`: the noise run's broader draw -- species, pairs and every random
     variant (varied singles, impurity draws, LIBS draws) drawn afresh under that seed, `scale` times the size.
@@ -306,6 +306,9 @@ def build(sets: set[str], records: str, realmix: str, seed: int | None = None, s
     tag = "" if seed is None else str(seed)  # draw keys: "probe" / "sort" / "modality" unchanged without a seed
     n_pairs = 150 if seed is None else round(150 * scale)
     pairs_of = (lambda mp: pm.pairs_for(mp, 150)) if seed is None else (lambda mp: seeded_pairs(mp, seed, n_pairs))  # noqa: E731
+    if pairs_file:  # §31d: a designed pair list, [[a, b, group], ...] -- the mixture and sortmix sets run over it
+        given = [tuple(p) for p in json.load(open(os.path.expanduser(pairs_file)))["pairs"]]
+        pairs_of = lambda mp: [(a, b, g) for a, b, g in given if a in mp and b in mp]  # noqa: E731
     assoc = x4.association_graph(train_names)
     edge = lambda a, b: b in assoc.get(a, []) or a in assoc.get(b, [])  # noqa: E731
     items = []

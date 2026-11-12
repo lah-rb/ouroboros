@@ -408,6 +408,7 @@ def main(argv=None) -> int:
     ap.add_argument("--floor", action="store_true")
     ap.add_argument("--minor-floor", type=int, default=None)
     ap.add_argument("--libs-all", action="store_true")
+    ap.add_argument("--pairs-file", default=None)
     ap.add_argument("--out")
     ap.add_argument("--report", nargs="+")
     ap.add_argument("--rebuild-items", action="store_true", help="with --report: rebuild each seed's probe items (the set flags given) to attach the first assignment's errors to rows made before the field")

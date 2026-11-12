@@ -63,11 +63,23 @@ OTHER_FILES = ("reference.jsonl", "hom.jsonl", "webmineral.jsonl", "mindat_prose
 BORROWED_VAL = ("paper_markdown", "replay", "reference", "fim")
 
 
-def parse_mix(text: str) -> tuple[int, int, int, int]:
-    parts = [int(x) for x in text.split(",")]
-    if len(parts) != 4 or sum(parts) != 100:
-        raise SystemExit("--mix must be four integers summing to 100 (xml,paper,other,replay)")
+def parse_mix(text: str) -> tuple[float, float, float, float]:
+    parts = [float(x) for x in text.split(",")]
+    if len(parts) != 4 or abs(sum(parts) - 100) > 1e-6:
+        raise SystemExit("--mix must be four numbers summing to 100 (xml,paper,other,replay)")
     return parts[0], parts[1], parts[2], parts[3]
+
+
+def used_doc_ids(corpora: list[str]) -> set[str]:
+    """Every doc id a packed corpus's train shards carry (§31d: a continuation draws prose its base did not show)."""
+    import glob
+
+    out: set[str] = set()
+    for c in corpora:
+        for f in sorted(glob.glob(os.path.join(os.path.expanduser(c), "train-*.idx.json"))):
+            for block in json.load(open(f)):
+                out.update(did for did, _, _ in block)
+    return out
 
 
 def _pool(stage1: str, files: tuple[str, ...]) -> list[dict]:
@@ -84,7 +96,9 @@ def main() -> int:
     ap.add_argument("--fim-loss", choices=("middle", "full"), default="middle")
     ap.add_argument("--seq", type=int, default=SEQ)
     ap.add_argument("--seed", type=int, default=20260919)
+    ap.add_argument("--exclude-used", action="append", default=[], help="a packed corpus whose paper / other / replay docs are left out of the pools (repeatable)")
     args = ap.parse_args()
+    used = used_doc_ids(args.exclude_used) if args.exclude_used else set()
     mix = parse_mix(args.mix)
     t0 = time.time()
     rng = random.Random(args.seed)
@@ -118,9 +132,10 @@ def main() -> int:
         flush=True,
     )
 
-    paper_docs, paper_tokens = pick_to_token_budget(_pool(args.stage1, PAPER_FILES), budgets["paper"], rng, tok, normalise=True)
-    other_docs, other_tokens = pick_to_token_budget(_pool(args.stage1, OTHER_FILES), budgets["other"], rng, tok, normalise=True)
-    replay_pool = [d for d in read_jsonl([args.replay]) if not d.get("val")] if os.path.exists(args.replay) else []
+    fresh = lambda pool: [d for d in pool if d["doc_id"] not in used] if used else pool  # noqa: E731
+    paper_docs, paper_tokens = pick_to_token_budget(fresh(_pool(args.stage1, PAPER_FILES)), budgets["paper"], rng, tok, normalise=True)
+    other_docs, other_tokens = pick_to_token_budget(fresh(_pool(args.stage1, OTHER_FILES)), budgets["other"], rng, tok, normalise=True)
+    replay_pool = fresh([d for d in read_jsonl([args.replay]) if not d.get("val")]) if os.path.exists(args.replay) else []
     replay_docs, replay_tokens = pick_to_token_budget(replay_pool, budgets["replay"], rng, tok, normalise=False)
     print(
         f"[{time.time()-t0:.0f}s] carried paper {len(paper_docs):,} docs ({paper_tokens:,}); other {len(other_docs):,} ({other_tokens:,}); replay {len(replay_docs):,} ({replay_tokens:,})",
