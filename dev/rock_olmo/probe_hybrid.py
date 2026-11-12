@@ -205,8 +205,8 @@ def run(args) -> int:
     import quantize_q8 as q8
     import registry
 
-    p7.FORMAT, p7.ASSIGN_FORM, p7.REMAINDER_ELEMENTS = "xml8", "bands", "left"
-    p7.MAX_NEW["assign"] = 256
+    p7.FORMAT, p7.ASSIGN_FORM, p7.REMAINDER_ELEMENTS = "xml8", args.assign_form, "left"
+    p7.MAX_NEW["assign"] = 256 if args.assign_form == "bands" else 64
     p7.ASSIGN_MIN = args.minor_floor or p7.FLOOR
     reg = registry.load()
     sa = p7.Server(str(q8.gguf_path(registry.resolve(reg, args.assigner))), args.device, args.port, log=args.server_log)
@@ -395,6 +395,7 @@ def main(argv=None) -> int:
     ap.add_argument("--namer", default="p27b-c7-xml4-r44-s2a", help='a registry name (asked in xml4\'s lookup form) or "self" (the assigner names, xml8 slot 1)')
     ap.add_argument("--first-namer", default="", help="the split arm: this xml8 model names the first phase on the whole block (slot 1, the read's elements); --namer names the rest")
     ap.add_argument("--assign-first", action="store_true", help="the assign row before any name (no phase declared), then the name on the assigned bands")
+    ap.add_argument("--assign-form", choices=("bands", "mask"), default="bands", help="the assigner's assign row: xml10's written bands (p31b) or xml9's mask (p31)")
     ap.add_argument("--count-in-context", action="store_true", help="the namer's sample tag carries num = the phases still to name")
     ap.add_argument("--device", default="0")
     ap.add_argument("--port", type=int, default=8141)
