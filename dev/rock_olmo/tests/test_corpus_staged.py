@@ -20,6 +20,19 @@ def test_choose_draws_the_levels_evenly_from_the_eligible_band():
     assert lv == S.choose(counts, sorted(counts), (500, 1000, 5000), 10, (150, 250), 1)  # the seed fixes it
 
 
+def test_choose_keeps_an_earlier_plans_minerals_and_draws_the_rest():
+    counts = collections.Counter({f"m{i}": 150 + i % 100 for i in range(300)})
+    names = sorted(counts)
+    keep = ["m7", "m11", "m42"]
+    lv = S.choose(counts, names, (500,), 10, (150, 250), 1, include=keep)
+    assert len(lv) == 10 and set(keep) <= set(lv) and set(lv.values()) == {500}
+    assert S.choose(counts, names, (500,), 10, (150, 250), 1) == S.choose(counts, names, (500,), 10, (150, 250), 1, include=())  # none included: the draw as before
+    import pytest
+
+    with pytest.raises(SystemExit):
+        S.choose(collections.Counter({"a": 200, "b": 900}), ["a", "b"], (500,), 1, (150, 250), 1, include=["b"])  # an included mineral outside the band
+
+
 def test_the_pairing_gives_every_mineral_its_quota_and_no_self_pairs():
     need = {"a": 40, "b": 38, "c": 31, "d": 7}
     pairs = S.pair_stubs(need, random.Random(0))

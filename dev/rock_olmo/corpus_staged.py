@@ -86,14 +86,19 @@ def base_index(base: str) -> tuple[collections.Counter, dict, list[str]]:
     return counts, units, val_lines
 
 
-def choose(counts: collections.Counter, names: list[str], levels, n_per: int, eligible: tuple[int, int], seed: int) -> dict[str, int]:
-    """{mineral: level}: `n_per` minerals to each level, drawn at random from those with `eligible` base appearances."""
+def choose(counts: collections.Counter, names: list[str], levels, n_per: int, eligible: tuple[int, int], seed: int, include=()) -> dict[str, int]:
+    """{mineral: level}: `n_per` minerals to each level, drawn at random from those with `eligible` base appearances;
+    `include` (§31e: an earlier plan's minerals, staged again) take the first places, the draw fills the rest."""
     pool = sorted(n for n in names if eligible[0] <= counts.get(n, 0) <= eligible[1])
     need = n_per * len(levels)
-    if len(pool) < need:
-        raise SystemExit(f"only {len(pool)} eligible minerals for {need} places")
+    first = sorted(set(include))
+    if set(first) - set(pool):
+        raise SystemExit(f"{len(set(first) - set(pool))} included minerals are not eligible")
+    rest = [n for n in pool if n not in set(first)]
+    if len(first) > need or len(rest) < need - len(first):
+        raise SystemExit(f"only {len(pool)} eligible minerals for {need} places ({len(first)} included)")
     rng = random.Random(f"staged-choose|{seed}")
-    picked = rng.sample(pool, need)
+    picked = first + rng.sample(rest, need - len(first))
     return {m: levels[i % len(levels)] for i, m in enumerate(picked)}
 
 
@@ -182,7 +187,9 @@ def staged_rows(ctx: dict) -> list[dict]:
     cfg = CFG
     counts, units, val_lines = base_index(cfg["base"])
     names = [n for n in ctx["train_names"] if n in cfg["pool"]]
-    level = choose(counts, names, cfg["levels"], cfg["n_per_level"], cfg["eligible"], cfg["seed"])
+    level = choose(counts, names, cfg["levels"], cfg["n_per_level"], cfg["eligible"], cfg["seed"], cfg.get("include", ()))
+    forbid = cfg.get("forbid", set())  # pairs kept out of the staged samples: a probe's, so its pairs stay untrained
+    forbidden = 0
     need = {m: lvl - counts[m] for m, lvl in level.items()}
     rng = random.Random(f"staged-pairs|{cfg['seed']}")
     quarters = Quarters(cfg["quarters"])
@@ -196,14 +203,18 @@ def staged_rows(ctx: dict) -> list[dict]:
     partners: dict = collections.defaultdict(set)
     given_up = samples = rows_n = 0
     i = 0
-    for rnd in range(8):
+    rounds = cfg.get("rounds") or 8  # re-pairing passes over what is still owed (forbidden pairs and failed draws leave some)
+    for rnd in range(rounds):
         todo = {m: need[m] - got[m] for m in need if need[m] - got[m] > 0}
         if not todo:
             break
-        for a, b in pair_stubs({**{m: 0 for m in need}, **todo}, rng, force=rnd >= 5):  # the late rounds place a lone mineral's remainder
+        for a, b in pair_stubs({**{m: 0 for m in need}, **todo}, rng, force=rnd >= rounds - 3):  # the late rounds place a lone mineral's remainder
             i += 1
             if rng.random() < 0.5:
                 a, b = b, a
+            if frozenset((a, b)) in forbid:  # the two appearances stay owed: the next round pairs them elsewhere
+                forbidden += 1
+                continue
             s = draw(ctx, a, b, i)
             if s is None:
                 given_up += 1
@@ -224,7 +235,8 @@ def staged_rows(ctx: dict) -> list[dict]:
     for f in files:
         f.close()
     PLAN.update(levels=list(cfg["levels"]), n_per_level=cfg["n_per_level"], eligible=list(cfg["eligible"]), seed=cfg["seed"], quarters=cfg["quarters"],
-                base=cfg["base"], samples=samples, rows=rows_n, draws_given_up=given_up,
+                base=cfg["base"], samples=samples, rows=rows_n, draws_given_up=given_up, included=len(cfg.get("include", ())),
+                forbidden_pairs=len(forbid), draws_forbidden=forbidden,
                 minerals={m: {"level": level[m], "base": counts[m], "added": got[m], "total": counts[m] + got[m], "led": led[m],
                               "partners": len(partners[m]), "by_quarter": list(quarters.by[m])} for m in sorted(level)},
                 quarter_samples=list(quarters.size))  # fmt: skip
@@ -285,7 +297,7 @@ def write_quarters(cfg: dict, plan: dict) -> dict:
         root = f"{cfg['out']}_q{q + 1}"
         open(os.path.join(root, "docs", "xml_plain.jsonl"), "w").close()
         shutil.copyfile(os.path.join(cfg["base"], "docs", "xml_records.json"), os.path.join(root, "docs", "xml_records.json"))
-        man = {"arm": f"xml10 staged exposure (§31d), quarter {q + 1} of {cfg['quarters']}", "schema": "xml10", "base": cfg["base"],
+        man = {"arm": f"{cfg.get('arm') or 'xml10 staged exposure (§31d)'}, quarter {q + 1} of {cfg['quarters']}", "schema": "xml10", "base": cfg["base"],
                "rows": {"train": counts[q]["staged_rows"] + counts[q]["rehearsal_rows"], "val": counts[q]["val_rows"]}, **counts[q],
                "staged_samples": plan["quarter_samples"][q], "rehearsal_share": cfg["rehearsal"], "built_at": time.strftime("%Y-%m-%dT%H:%M:%S")}  # fmt: skip
         json.dump(man, open(os.path.join(root, "docs_manifest.json"), "w"), indent=1)
@@ -309,14 +321,22 @@ def main(argv=None) -> int:
     ap.add_argument("--n-per-level", type=int, default=N_PER_LEVEL)
     ap.add_argument("--levels", default=",".join(map(str, LEVELS)))
     ap.add_argument("--seed", type=int, default=SEED)
+    ap.add_argument("--quarters", type=int, default=QUARTERS, help="the stage in this many corpora, each its own run (its endpoint kept)")
+    ap.add_argument("--rehearsal", type=float, default=REHEARSAL, help="the share of the base's units without a staged mineral that are rehearsed")
+    ap.add_argument("--include", action="append", default=[], help="an earlier plan (<out>_plan.json) whose minerals are staged again (repeatable)")
+    ap.add_argument("--forbid", action="append", default=[], help='a probe\'s pair list ({"pairs": [[a, b, ...]]}) whose pairs no staged sample may hold (repeatable)')
+    ap.add_argument("--arm", default="", help="the manifests' arm line")
+    ap.add_argument("--rounds", type=int, default=8, help="re-pairing passes over the appearances still owed (more when --forbid leaves many)")
     args = ap.parse_args(argv)
     out = os.path.expanduser(args.out)
-    for q in range(QUARTERS):
+    include = sorted({m for p in args.include for m in json.load(open(os.path.expanduser(p)))["minerals"]})
+    forbid = {frozenset(x[:2]) for p in args.forbid for x in json.load(open(os.path.expanduser(p)))["pairs"]}
+    for q in range(args.quarters):
         if os.path.exists(f"{out}_q{q + 1}"):
             raise SystemExit(f"{out}_q{q + 1} exists: stopping")
     mpool, _, _ = pm.load_pool(pl.RECORDS)
     CFG.update(base=os.path.expanduser(args.base), out=out, levels=tuple(int(x) for x in args.levels.split(",")), n_per_level=args.n_per_level,
-               eligible=ELIGIBLE, seed=args.seed, quarters=QUARTERS, rehearsal=REHEARSAL, pool=set(mpool))  # fmt: skip
+               eligible=ELIGIBLE, seed=args.seed, quarters=args.quarters, rehearsal=args.rehearsal, pool=set(mpool), include=include, forbid=forbid, arm=args.arm, rounds=args.rounds)  # fmt: skip
     # the recipe's globals, as corpus_xml10.main sets them
     x9.ASSIGN["form"] = "bands"
     x9.ASSIGN["clean_share"] = float(PROFILE["assign_clean_share"])

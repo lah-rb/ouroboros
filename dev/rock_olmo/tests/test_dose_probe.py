@@ -18,3 +18,16 @@ def test_the_design_pairs_staged_with_unstaged_and_avoids_trained_pairs():
     assert len(ctrl) == 10 and not any(frozenset(p[:2]) in trained for p in pairs)
     assert len({frozenset(p[:2]) for p in pairs}) == len(pairs)
     assert pairs == D.design(staged, unstaged, trained, 6, 10, 1)
+
+
+def test_the_pairs_of_two_staged_minerals_split_by_whether_the_stage_trained_them():
+    import dose_probe as D
+
+    staged = {"a": 500, "b": 500, "c": 1000, "d": 5000}
+    trained = {frozenset(("a", "d")): 3, frozenset(("c", "d")): 9, frozenset(("b", "d")): 1}
+    pairs = D.both_staged(staged, trained, n_trained=2, seed=1)
+    un = [p[:2] for p in pairs if p[2] == "untrained"]
+    assert un == [["a", "b"], ["a", "c"], ["b", "c"]]  # every untrained pair, the lower level first
+    tr = [p[:2] for p in pairs if p[2] == "trained"]
+    assert len(tr) == 2 and all(frozenset(p) in trained for p in tr) and D.both_staged(staged, trained, 2, 1) == pairs
+
