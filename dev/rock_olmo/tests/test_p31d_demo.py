@@ -1,6 +1,6 @@
 """The p31d dose demo's pattern functions: a staged mineral's appearances at each checkpoint, the card's choice of probe
 mixtures, full MMLU raw and position-debiased, the training log's eval rounds and closing line, the same exposure split
-by checkpoint; and the template carries the theme tokens, the data and fonts slots, and the smoke hook."""
+by checkpoint, the box-and-whisker summary of a level; and the template carries the theme tokens, the data and fonts slots, and the smoke hook."""
 
 from __future__ import annotations
 
@@ -77,6 +77,18 @@ def test_the_same_exposure_split_by_checkpoint():
     assert [c["n"] for c in out[0]["cells"]] == [2, 0, 0, 0, 0]  # both at 200 at the fork
     assert [c["n"] for c in out[1]["cells"]] == [0, 1, 1, 1, 1] and out[1]["cells"][1] == {"n": 1, "rate": 0.2}  # a at 300 ... 600
     assert out[2]["hi"] is None and [c["rate"] for c in out[2]["cells"]] == [None, 0.6, 0.7, 0.8, 0.9]  # b at 800 and up
+
+
+def test_the_box_and_whisker_summary():
+    vals = [("a", 0.0), ("e", 1.0), ("b", 0.1), ("d", 0.3), ("c", 0.2)]
+    s = pc.box_stats(vals)
+    assert s["n"] == 5 and s["median"] == pytest.approx(0.2) and s["q1"] == pytest.approx(0.1) and s["q3"] == pytest.approx(0.3)
+    assert s["mean"] == pytest.approx(0.32)  # the high point pulls the mean off the median
+    assert (s["lo"], s["hi"]) == (0.0, 0.3)  # the whiskers stop at the furthest points within 1.5 box lengths (-0.2 .. 0.6)
+    assert s["out"] == [{"name": "e", "value": 1.0}]
+    even = pc.box_stats([(str(i), x) for i, x in enumerate((0.2, 0.4, 0.6, 0.8))])  # quartiles interpolated between the ordered values
+    assert even["q1"] == pytest.approx(0.35) and even["median"] == pytest.approx(0.5) and even["q3"] == pytest.approx(0.65) and even["out"] == []
+    assert pc.box_stats([("a", 0.5)]) == {} and pc.box_stats([]) == {}
 
 
 def test_mask_strings():

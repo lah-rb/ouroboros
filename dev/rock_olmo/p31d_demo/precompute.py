@@ -6,7 +6,8 @@ Reads §31d's readout on file (PROCEDURE §31d: r58 = p31d-c7-xml10-r58-s2[-e025
 of p31b's held stage that raised 200 minerals to 500 ... 5,000 appearances) and writes demo.jsonl for build_page.py:
 
   the registered reads   dose_report.tables -- D1 the dose between minerals, D2 within minerals over the fork and the
-                         quarter ends, D3 the errors, C1 the controls, N1 the name -- the numbers the report prints
+                         quarter ends, D3 the errors, C1 the controls, N1 the name -- the numbers the report prints;
+                         and the spread behind D1's level means (box_stats: quartiles, whiskers, the minerals beyond)
   the standard reads     the mf2 assign readout and the fresh assign chain (seeds 1-3) split by whether a staged mineral
                          is in the sample, the lineage matrix, the general bench with full MMLU raw and position-debiased
   the run                the plan, the four quarter corpora's manifests, the eval losses and rates from the training logs
@@ -160,6 +161,20 @@ def by_exposure(points: dict, staged: dict, bins) -> list[dict]:
             cells.append({"n": len(v), "rate": statistics.fmean(v) if v else None})
         out.append({"lo": lo, "hi": hi if hi < 10**8 else None, "cells": cells})
     return out
+
+
+def box_stats(vals: list[tuple[str, float]]) -> dict:
+    """A box-and-whisker summary of (name, value) points, Tukey's: the quartiles by linear interpolation between the
+    ordered values (the "inclusive" method, numpy's default), the whiskers at the furthest points within one and a half
+    box lengths of the box, the points beyond them by name; and the mean, to set beside the median."""
+    xs = sorted(v for _, v in vals)
+    if len(xs) < 2:
+        return {}
+    q1, med, q3 = statistics.quantiles(xs, n=4, method="inclusive")
+    reach = 1.5 * (q3 - q1)
+    lo, hi = min(x for x in xs if x >= q1 - reach), max(x for x in xs if x <= q3 + reach)
+    return {"n": len(xs), "mean": statistics.fmean(xs), "median": med, "q1": q1, "q3": q3, "lo": lo, "hi": hi,
+            "out": [{"name": n, "value": v} for n, v in sorted(vals, key=lambda t: t[1]) if v < lo or v > hi]}  # fmt: skip
 
 
 def mask_str(mask) -> str | None:
@@ -340,6 +355,8 @@ def main() -> int:
                      "dose_probe_pairs.json; bench/xml9/{assign,chain}_{p31b,p31d}-s2a_mf2_s{1,2,3}; bench/lineage/matrix_{p31b,p31d}-s2a_s1.jsonl; "
                      "bench/gpu, bench/p27_s0_dense (the general bench, copy, full MMLU); v7/stage2a10d_plan.json and the quarters' manifests; the training logs"}  # fmt: skip
     minerals = cards(plan, R, C)
+    T["box"] = [{"level": lvl, **{role: box_stats([(m["name"], m["rates"][lab]["exact"]) for m in minerals if m["level"] == lvl and m["rates"][lab]["n"]])
+                                  for role, lab in (("ctrl", dr.CTRL), ("end", dr.END))}} for lvl in T["levels"]]  # the spread behind D1's level means
     with open(a.out + ".tmp", "w", encoding="utf-8") as fh:
         for x in [meta, *minerals]:
             fh.write(json.dumps(x, ensure_ascii=False, default=list) + "\n")

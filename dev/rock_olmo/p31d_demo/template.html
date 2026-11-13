@@ -240,6 +240,12 @@ td.num, th.num { text-align: right; }
 .dot.s-end { fill: var(--s-end); } .dot.s-ctrl { fill: var(--s-ctrl); }
 .dot.open.s-end { fill: var(--card); stroke: var(--s-end); } .dot.open.s-ctrl { fill: var(--card); stroke: var(--s-ctrl); }
 .pt { opacity: 0.5; } .pt.s-end { fill: var(--s-end); } .pt.s-ctrl { fill: var(--s-ctrl); }
+.wh { stroke-width: 1.5; } .bx { fill-opacity: 0.18; stroke-width: 1.5; } .md { stroke-width: 2.5; } .mn { fill: var(--card); stroke-width: 2; stroke-linejoin: round; }
+.wh.s-end, .bx.s-end, .md.s-end, .mn.s-end { stroke: var(--s-end); } .wh.s-ctrl, .bx.s-ctrl, .md.s-ctrl, .mn.s-ctrl { stroke: var(--s-ctrl); }
+.bx.s-end { fill: var(--s-end); } .bx.s-ctrl { fill: var(--s-ctrl); }
+.wh.g, .bx.g, .md.g, .mn.g { stroke: var(--muted); } .bx.g { fill: var(--muted); } .dot.g { fill: var(--muted); }
+.boxkey { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--muted); align-items: center; }
+.boxkey svg { vertical-align: -4px; margin-right: 6px; }
 .legend svg.k { vertical-align: -1px; margin-right: 6px; }
 .multi { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px 16px; }
 .mini { display: grid; gap: 2px; min-width: 0; }
@@ -283,7 +289,7 @@ td.num, th.num { text-align: right; }
   const lines = document.getElementById("demo-data").textContent.trim().split("\n").filter(Boolean).map(l => JSON.parse(l));
   const META = lines.find(l => l.type === "meta"), T = META.tables, STD = META.standard, GEN = META.general, PLAN = META.plan, TR = META.training;
   const MIN = lines.filter(l => l.type === "mineral"), CK = META.checkpoints, END = META.end, CTRL = META.ctrl, HELD = META.held, LEVELS = T.levels;
-  const byId = Object.fromEntries(MIN.map(m => [m.id, m])), ckOf = k => CK.find(c => c.key === k);
+  const byId = Object.fromEntries(MIN.map(m => [m.id, m])), byName = Object.fromEntries(MIN.map(m => [m.name, m])), ckOf = k => CK.find(c => c.key === k);
   const PRE = "<|fim_prefix|>", SUF = "<|fim_suffix|>", MID = "<|fim_middle|>";
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -374,6 +380,40 @@ td.num, th.num { text-align: right; }
     CHARTS[id] = { kind: "strip", W, dots };
     return `<figure class="chart" data-chart="${id}" tabindex="0" role="img" aria-label="Each staged mineral's whole-mask rate at the control and at the annealed endpoint, by level"><svg viewBox="0 0 ${W} ${H}" style="max-width: ${Math.round(W * 1.1)}px">${g}${top}<circle class="hl" r="7" visibility="hidden"/></svg></figure>`;
   }
+
+  // the same columns as the dot chart, as boxes: the quartiles, the median, Tukey's whiskers, the minerals beyond them, the mean
+  function boxChart() {
+    const id = "c" + chartN++, W = 980, H = 360, ml = 48, mr = 64, mt = 14, mb = 46, bw = (W - ml - mr) / LEVELS.length, Y = v => H - mb - v * (H - mt - mb), hw = 11;
+    let g = "";
+    const cols = [], dots = [], side = [["ctrl", "s-ctrl", -0.22], ["end", "s-end", 0.22]];
+    for (const v of [0, 0.25, 0.5, 0.75, 1]) g += `<line class="grid" x1="${ml}" x2="${W - mr}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${ml - 8}" y="${Y(v) + 4}" text-anchor="end">${v * 100}%</text>`;
+    g += `<line class="axis" x1="${ml}" x2="${W - mr}" y1="${H - mb}" y2="${H - mb}"/><text x="${W - mr}" y="${H - 6}" text-anchor="end">total appearances after the stage</text>`;
+    T.box.forEach((b, li) => {
+      const cx = ml + (li + 0.5) * bw;
+      cols.push({ x: cx, li });
+      g += `<text x="${cx.toFixed(1)}" y="${H - mb + 19}" text-anchor="middle">${b.level.toLocaleString("en-US")}</text>`;
+      for (const [role, cls, off] of side) {
+        const s = b[role];
+        if (!s || !s.n) continue;
+        const x = +(cx + off * bw).toFixed(1), f = v => Y(v).toFixed(1);
+        g += `<line class="wh ${cls}" x1="${x}" x2="${x}" y1="${f(s.hi)}" y2="${f(s.q3)}"/><line class="wh ${cls}" x1="${x}" x2="${x}" y1="${f(s.q1)}" y2="${f(s.lo)}"/>`
+          + `<line class="wh ${cls}" x1="${x - 5}" x2="${x + 5}" y1="${f(s.hi)}" y2="${f(s.hi)}"/><line class="wh ${cls}" x1="${x - 5}" x2="${x + 5}" y1="${f(s.lo)}" y2="${f(s.lo)}"/>`
+          + `<rect class="bx ${cls}" x="${x - hw}" y="${f(s.q3)}" width="${2 * hw}" height="${Math.max(1, Y(s.q1) - Y(s.q3)).toFixed(1)}" rx="2"/>`
+          + `<line class="md ${cls}" x1="${x - hw}" x2="${x + hw}" y1="${f(s.median)}" y2="${f(s.median)}"/>`
+          + `<path class="mn ${cls}" d="M${x} ${(Y(s.mean) - 5).toFixed(1)}l5 5l-5 5l-5 -5z"/>`;
+        for (const o of s.out) { const m = byName[o.name]; dots.push({ x, y: Y(o.value), id: m && m.id }); g += `<circle class="dot ${cls}" cx="${x}" cy="${f(o.value)}" r="4"/>`; }
+        if (li === LEVELS.length - 1) g += `<text class="lab" x="${(cx + 0.22 * bw + hw + 8).toFixed(1)}" y="${(Y(s.median) + 4).toFixed(1)}">${pct(s.median)}</text>`;
+      }
+    });
+    g += `<line class="cross" x1="0" x2="0" y1="${mt}" y2="${H - mb}" visibility="hidden"/><circle class="hl" r="8" visibility="hidden"/>`;
+    CHARTS[id] = { kind: "box", W, cols, dots };
+    return `<figure class="chart" data-chart="${id}" tabindex="0" role="img" aria-label="Box and whisker by level: the staged minerals' whole-mask rates at the control and at the annealed endpoint"><svg viewBox="0 0 ${W} ${H}" style="max-width: ${Math.round(W * 1.1)}px">${g}</svg></figure>`;
+  }
+  const boxKey = `<div class="boxkey"><span><svg viewBox="0 0 22 16" width="22" height="16" aria-hidden="true"><rect class="bx g" x="5" y="2" width="12" height="12" rx="2"/></svg>box: the middle half of the level's minerals</span>`
+    + `<span><svg viewBox="0 0 22 16" width="22" height="16" aria-hidden="true"><line class="md g" x1="3" x2="19" y1="8" y2="8"/></svg>line: the median</span>`
+    + `<span><svg viewBox="0 0 22 16" width="22" height="16" aria-hidden="true"><path class="mn g" d="M11 3l5 5l-5 5l-5 -5z"/></svg>diamond: the mean</span>`
+    + `<span><svg viewBox="0 0 22 16" width="22" height="16" aria-hidden="true"><line class="wh g" x1="11" x2="11" y1="2" y2="14"/><line class="wh g" x1="6" x2="16" y1="2" y2="2"/><line class="wh g" x1="6" x2="16" y1="14" y2="14"/></svg>whiskers: the furthest mineral within 1.5 box lengths</span>`
+    + `<span><svg viewBox="0 0 22 16" width="22" height="16" aria-hidden="true"><circle class="dot g" cx="11" cy="8" r="4"/></svg>dot: a mineral beyond the whiskers</span></div>`;
 
   // ── the block and the masks ───────────────────────────────────────
   function spectrum(e) {
@@ -491,17 +531,23 @@ td.num, th.num { text-align: right; }
   }
 
   // ── the dose ──────────────────────────────────────────────────────
-  const two = [{ name: S_CTRL, cls: "s-ctrl" }, { name: S_END, cls: "s-end" }];
+  const two = [{ name: S_CTRL, cls: "s-ctrl" }, { name: S_END, cls: "s-end" }], nw = x => `<span class="nw">${x}</span>`;
   function tabDose() {
     const d1 = T.d1.map(r => [int(r.level), r.minerals, num(r.records, 1), pct(r.ctrl), pct(r.end), pts(r.gain), pct(r.ctrl_band), pct(r.end_band)]);
-    const nw = x => `<span class="nw">${x}</span>`;
     const sl = T.slopes.map(s => [esc(s.name), s.minerals, pts(s.paired[0]), nw(`${pts(s.paired[1])} .. ${pts(s.paired[2])}`), pts(s.unpaired[0]), nw(`${pts(s.unpaired[1])} .. ${pts(s.unpaired[2])}`)]);
     const d3 = T.d3.map(r => [int(r.level), pct(r.ctrl[0]), pct(r.end[0]), pct(r.ctrl[1]), pct(r.end[1])]);
     const dC = c1(END).control - c1(CTRL).control;
+    const top = T.box.filter(b => b.level >= 3000), under = T.box.filter(b => b.end.mean < b.end.median).length, over = T.box.filter(b => b.ctrl.mean > b.ctrl.median).length;
+    const outE = T.box.flatMap(b => b.end.out), outC = T.box.flatMap(b => b.ctrl.out);
     return `
       <p class="lead">The assign row on gold names, slot 1 of a two-phase block, the written form: the staged mineral is phase 1 and its partner an unstaged mineral it never trained with. The control is p31b-s2a, the same recipe with no staging.</p>
       ${panel("Every staged mineral, before and after", `${legendOf(two)}<p class="axis-note">Whole masks exact. A dot is one mineral (26 – 29 probe records each); the line joins the level means. Hover or use ← → for a mineral, Enter or click to open it.</p>${stripChart()}`,
         "The lowest level is already far above its own control; from 3,000 appearances the means sit between 80% and 88%, and the minerals' own spread inside a level is wider than the differences between the upper levels.")}
+      ${panel("The spread inside each level", `${legendOf(two.map(s => ({ ...s, line: false })))}${boxKey}<p class="axis-note">Whole masks exact, the same columns as the dots above. Hover or use ← → for a level's numbers; a dot opens its mineral.</p>${boxChart()}
+        <div class="grid2">${[["ctrl", "p31b-s2a, the control"], ["end", "p31d-s2a"]].map(([role, title]) => `<div><p class="axis-note">${title}</p>${tbl(["level", "#mean", "#median", "#quartiles", "#whiskers", "beyond the whiskers"],
+          T.box.map(b => { const s = b[role]; return [int(b.level), pct(s.mean), pct(s.median), nw(`${pct(s.q1)} – ${pct(s.q3)}`), nw(`${pct(s.lo)} – ${pct(s.hi)}`),
+            s.out.map(o => `${byName[o.name] ? `<button type="button" class="go" data-mineral="${byName[o.name].id}">${esc(o.name)}</button>` : esc(o.name)} ${pct(o.value)}`).join(", ") || "–"]; }))}</div>`).join("")}</div>`,
+        `Twenty minerals a level. At the endpoint the mean sits under the median at ${under} of the ten levels: the rates crowd toward the ceiling and a low tail pulls the mean down, so from 3,000 appearances the medians run ${range(top.map(b => b.end.median))} against means of ${range(top.map(b => b.end.mean))}. At the control it is the reverse at ${over} of ten: most minerals sit near the floor and a few read high. ${outE.length} mineral${outE.length === 1 ? "" : "s"} fall${outE.length === 1 ? "s" : ""} beyond the whiskers at the endpoint, ${outC.length} at the control. Quartiles are interpolated between the ordered values; whiskers are Tukey's.`)}
       <div class="grid2">
         ${panel("By level", tbl(["level", "#minerals", "#records a mineral", "#whole masks: control", "#p31d-s2a", "#paired gain", "#per band: control", "#p31d-s2a"], d1),
           "Each mineral is paired with its own control score; the gain is the mean of those pairs, in points.")}
@@ -668,12 +714,19 @@ td.num, th.num { text-align: right; }
   function chartAt(fig, i, cx, cy) {  // the crosshair (or the ring) at index i, and every series' value there
     const C = CHARTS[fig.dataset.chart], svg = fig.querySelector("svg");
     if (!C) return;
-    const n = C.kind === "strip" ? C.dots.length : C.xs.length;
+    const n = C.kind === "strip" ? C.dots.length : C.kind === "box" ? C.cols.length + C.dots.length : C.xs.length;
     i = Math.max(0, Math.min(n - 1, i)); fig.dataset.i = i;
     const r = svg.getBoundingClientRect(), at = (x, y) => [r.left + x / C.W * r.width, r.top + y / C.W * r.width];
     document.querySelectorAll(".chart .cross, .chart .hl").forEach(c => c.setAttribute("visibility", "hidden"));
-    if (C.kind === "strip") {
-      const d = C.dots[i], m = byId[d.id], hl = svg.querySelector(".hl");
+    if (C.kind === "box" && i < C.cols.length) {  // a level: both endpoints' boxes in numbers
+      const c = C.cols[i], b = T.box[c.li], cross = svg.querySelector(".cross");
+      cross.setAttribute("x1", c.x); cross.setAttribute("x2", c.x); cross.setAttribute("visibility", "visible");
+      if (cx == null) [cx, cy] = at(c.x, 40);
+      const line = (s, cls, name) => `<div class="r"><span class="k ${cls}"></span><b>${pct(s.median)}</b><span>median, ${name} · half between ${pct(s.q1)} and ${pct(s.q3)} · mean ${pct(s.mean)}${s.out.length ? ` · ${s.out.length} beyond the whiskers` : ""}</span></div>`;
+      return showTip(`<div class="h">${int(b.level)} appearances · ${b.end.n} minerals</div>${line(b.ctrl, "s-ctrl", "the control")}${line(b.end, "s-end", "p31d-s2a")}`, cx, cy);
+    }
+    if (C.kind === "strip" || C.kind === "box") {
+      const d = C.dots[C.kind === "box" ? i - C.cols.length : i], m = byId[d.id], hl = svg.querySelector(".hl");
       hl.setAttribute("cx", d.x); hl.setAttribute("cy", d.y); hl.setAttribute("visibility", "visible");
       if (cx == null) [cx, cy] = at(d.x, d.y);
       return showTip(`<div class="h">${esc(m.name)} · level ${int(m.level)}</div><div class="r"><span class="k s-ctrl"></span><b>${pct(m.rates[CTRL].exact)}</b><span>the control</span></div><div class="r"><span class="k s-end"></span><b>${pct(m.rates[END].exact)}</b><span>p31d-s2a</span></div><div class="h">${m.rates[END].n} records · click to open</div>`, cx, cy);
@@ -688,6 +741,10 @@ td.num, th.num { text-align: right; }
     const C = CHARTS[fig.dataset.chart], r = fig.querySelector("svg").getBoundingClientRect(), px = (e.clientX - r.left) / r.width * C.W, py = (e.clientY - r.top) / r.width * C.W;
     let best = 0, bd = Infinity;
     if (C.kind === "strip") C.dots.forEach((d, i) => { const q = (d.x - px) ** 2 + (d.y - py) ** 2; if (q < bd) { bd = q; best = i; } });
+    else if (C.kind === "box") {  // a mineral beyond the whiskers when the pointer is on it, else the level
+      C.dots.forEach((d, i) => { const q = (d.x - px) ** 2 + (d.y - py) ** 2; if (q < 12 * 12 && q < bd) { bd = q; best = C.cols.length + i; } });
+      if (bd === Infinity) C.cols.forEach((c, i) => { const q = Math.abs(c.x - px); if (q < bd) { bd = q; best = i; } });
+    }
     else C.xs.forEach((x, i) => { const q = Math.abs(C.X(x) - px); if (q < bd) { bd = q; best = i; } });
     return C.kind === "strip" && bd > 30 * 30 ? -1 : best;
   }
@@ -720,7 +777,9 @@ td.num, th.num { text-align: right; }
     const lv = e.target.closest("#mlevels button"); if (lv) { st.level = lv.dataset.level; st.id = null; st.ex = 0; render(); return; }
     const it = e.target.closest("#mlist .item"); if (it) { st.id = it.dataset.id; st.ex = 0; render(); return; }
     const ex = e.target.closest("#exsw button"); if (ex) { st.ex = +ex.dataset.ex; render(); return; }
-    const fig = e.target.closest(".chart"); if (fig && CHARTS[fig.dataset.chart] && CHARTS[fig.dataset.chart].kind === "strip") { const i = nearest(fig, e); if (i >= 0) openMineral(CHARTS[fig.dataset.chart].dots[i].id); }
+    const fig = e.target.closest(".chart"), C = fig && CHARTS[fig.dataset.chart];
+    if (C && C.kind === "strip") { const i = nearest(fig, e); if (i >= 0) openMineral(C.dots[i].id); }
+    else if (C && C.kind === "box") { const i = nearest(fig, e); if (i >= C.cols.length) openMineral(C.dots[i - C.cols.length].id); }
   });
   document.addEventListener("keydown", e => {
     if (e.target.closest("input, textarea, select") || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -729,6 +788,7 @@ td.num, th.num { text-align: right; }
       const C = CHARTS[fig.dataset.chart], i = +(fig.dataset.i || 0), by = C.kind === "strip" ? 2 : 1;
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); chartAt(fig, i + (e.key === "ArrowRight" ? by : -by)); }
       else if (e.key === "Enter" && C.kind === "strip") { e.preventDefault(); openMineral(C.dots[i].id); }
+      else if (e.key === "Enter" && C.kind === "box" && i >= C.cols.length) { e.preventDefault(); openMineral(C.dots[i - C.cols.length].id); }
       else if (e.key === "Escape") hideTip();
       return;
     }

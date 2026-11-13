@@ -12,8 +12,10 @@ read on the dose probe at seven checkpoints. It sits beside `p31_demo/` (the ass
   reads, the facts, the general bench) against p31b-s2a with the registered rule's verdict; the reading; one probe mixture
   with every checkpoint's written assignment laid over the block.
 - **The dose** between minerals: every staged mineral at the control and at the annealed endpoint, a dot a mineral with
-  the level means joined (hover or ← → for a mineral, click or Enter to open it); the table by level; the slopes a
-  doubling with their intervals and the rule; own bands missed and the other phase's bands claimed by level.
+  the level means joined (hover or ← → for a mineral, click or Enter to open it); beneath it the same columns as boxes
+  and whiskers (the quartiles, the median, Tukey's whiskers, the minerals beyond them, the mean as a diamond) with the
+  numbers in a table; the table by level; the slopes a doubling with their intervals and the rule; own bands missed and
+  the other phase's bands claimed by level.
 - **Quarter by quarter**, within minerals on held weights: the whole mask pooled by the appearances a mineral had at
   the read; one panel a level across the fork and the four quarter ends; the same exposure reached early or late in the
   stage (how much of the rise is time rather than appearances).
