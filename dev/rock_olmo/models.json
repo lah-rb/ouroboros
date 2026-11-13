@@ -1244,8 +1244,44 @@
       "parent": "p31b-c7-xml10-r57-s2",
       "path": "~/models/rock-olmo/p31d-c7-xml10-r58-s2-e025/final",
       "run_dir": "~/models/rock-olmo/p31d-c7-xml10-r58-s2-e025",
-      "result": "running: §31d the staged-exposure continuation of p31b's held stage, through quarter 1 of 4 (v7/stage2a10d_q1: staged x staged mixtures raising 200 minerals toward 500 .. 5,000 appearances, a 25 % rehearsal of a10b, replay 12 %), held at 2.13757e-5 from p31b-c7-xml10-r57-s2 with its moments; Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31d)",
+      "result": "§31d the staged-exposure continuation of p31b's held stage (200 minerals raised toward 500 .. 5,000 appearances by staged x staged mixtures, a 25 % rehearsal of a10b, replay 12 %), held at 2.13757e-5: through quarter 1 of 4 (4,701 steps, 2026-11-12 00:27 - 06:15) -- the staged minerals' whole mask at slot 1 (the dose probe, held weights) 57.6 % on average against 14.9 at the fork; the control pairs 14.3 (15.6) (PROCEDURE §31d Result)",
       "fp32": "~/models/rock-olmo/p31d-c7-xml10-r58-s2-e025/final_fp32"
+    },
+    {
+      "name": "p31d-c7-xml10-r58-s2-e050",
+      "date": "2026-11-12",
+      "parent": "p31d-c7-xml10-r58-s2-e025",
+      "path": "~/models/rock-olmo/p31d-c7-xml10-r58-s2-e050/final",
+      "run_dir": "~/models/rock-olmo/p31d-c7-xml10-r58-s2-e050",
+      "result": "§31d the staged-exposure continuation of p31b's held stage (200 minerals raised toward 500 .. 5,000 appearances by staged x staged mixtures, a 25 % rehearsal of a10b, replay 12 %), held at 2.13757e-5: through quarter 2 of 4 (4,715 steps, to 12:04) -- the staged minerals' whole mask 67.8 % (fork 14.9); the control pairs 14.0 (PROCEDURE §31d Result)",
+      "fp32": "~/models/rock-olmo/p31d-c7-xml10-r58-s2-e050/final_fp32"
+    },
+    {
+      "name": "p31d-c7-xml10-r58-s2-e075",
+      "date": "2026-11-12",
+      "parent": "p31d-c7-xml10-r58-s2-e050",
+      "path": "~/models/rock-olmo/p31d-c7-xml10-r58-s2-e075/final",
+      "run_dir": "~/models/rock-olmo/p31d-c7-xml10-r58-s2-e075",
+      "result": "§31d the staged-exposure continuation of p31b's held stage (200 minerals raised toward 500 .. 5,000 appearances by staged x staged mixtures, a 25 % rehearsal of a10b, replay 12 %), held at 2.13757e-5: through quarter 3 of 4 (4,709 steps, to 17:54) -- the staged minerals' whole mask 71.1 % (fork 14.9); the control pairs 12.6 (PROCEDURE §31d Result)",
+      "fp32": "~/models/rock-olmo/p31d-c7-xml10-r58-s2-e075/final_fp32"
+    },
+    {
+      "name": "p31d-c7-xml10-r58-s2",
+      "date": "2026-11-12",
+      "parent": "p31d-c7-xml10-r58-s2-e075",
+      "path": "~/models/rock-olmo/p31d-c7-xml10-r58-s2/final",
+      "run_dir": "~/models/rock-olmo/p31d-c7-xml10-r58-s2",
+      "result": "§31d the staged-exposure continuation of p31b's held stage (200 minerals raised toward 500 .. 5,000 appearances by staged x staged mixtures, a 25 % rehearsal of a10b, replay 12 %), held at 2.13757e-5: the stage's end (quarter 4, 4,715 steps, to 23:44; 18,840 steps in all at 26.5 M tok/h, no fault) -- the staged minerals' whole mask 76.3 % (fork 14.9), the control pairs 15.9 (15.6); GENERAL 50.18, wikitext 39.31, LAMBADA 28.1, copy exact 0.135, full MMLU 25.32 raw ('B' on 96.9 %) / 29.80 position-debiased (p31b's held 55.79 / 22.72 / 38.1 / 0.144 / 26.29 / 30.71) (PROCEDURE §31d Result)",
+      "fp32": "~/models/rock-olmo/p31d-c7-xml10-r58-s2/final_fp32"
+    },
+    {
+      "name": "p31d-c7-xml10-r58-s2a",
+      "date": "2026-11-13",
+      "parent": "p31d-c7-xml10-r58-s2",
+      "path": "~/models/rock-olmo/p31d-c7-xml10-r58-s2a/final",
+      "run_dir": "~/models/rock-olmo/p31d-c7-xml10-r58-s2a",
+      "result": "§31d p31b's own anneal (1,000 steps, 1-sqrt, 0.29937 of v7/stage2a10l) after the staged stage; p31b-s2a the control -- D1 the staged minerals' whole mask at slot 1 by level 500 .. 5,000: 59.7 / 69.5 / 78.5 / 81.1 / 73.6 / 83.0 / 87.6 / 80.3 / 85.4 / 81.5 against the control's ~20 (paired gains +39 .. +68), slopes a doubling +6.9 all levels (4.3 .. 9.3), top half +2.3 (-11.9 .. 16.3): the registered rule UNDETERMINED at the top; D2 within minerals +18.6 a doubling (17.3 .. 20.0), pooled by exposure steep to ~1,200 appearances and level near 80 % past ~2,600; D3 own bands missed 11 -> 0.5 - 4 %, the other's claimed 31 - 43 -> 3 - 11 %; N1 the first name on mixtures a staged mineral leads 97 - 100 % at every level (57 - 79); C1 the controls up (control pairs 24.3 vs 20.3; the standard probe's unstaged records 85.0 / 27.3 vs 82.8 / 22.9); the standard reads: a staged mineral as phase 1 97.1 per band / 75.1 whole masks (81.0 / 19.3), the fresh chain every phase LIBS / Raman / pooled 43.3 / 20.5 / 28.8 (34.8 / 12.4 / 20.7), partition 13.3 %, the matrix first 64.7 (62.1); the facts down (species -> elements 81.8 vs 89.1); G FELL HARD: GENERAL 50.89 (56.49), wikitext 38.91 (23.99), LAMBADA 29.1 (38.3), copy 0.151, full MMLU 27.75 raw / 30.37 position-debiased (33.41) -- an experiment, not a candidate (PROCEDURE §31d Result)",
+      "fp32": "~/models/rock-olmo/p31d-c7-xml10-r58-s2a/final_fp32"
     }
   ],
   "groups": [
@@ -1808,7 +1844,11 @@
       "section": "31d",
       "design": "running: §31d the staged-exposure continuation of p31b's held stage, through quarter 1 of 4 (v7/stage2a10d_q1: staged x staged mixtures raising 200 minerals toward 500 .. 5,000 appearances, a 25 % rehearsal of a10b, replay 12 %), held at 2.13757e-5 from p31b-c7-xml10-r57-s2 with its moments; Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31d)",
       "models": [
-        "p31d-c7-xml10-r58-s2-e025"
+        "p31d-c7-xml10-r58-s2-e025",
+        "p31d-c7-xml10-r58-s2-e050",
+        "p31d-c7-xml10-r58-s2-e075",
+        "p31d-c7-xml10-r58-s2",
+        "p31d-c7-xml10-r58-s2a"
       ]
     }
   ]
