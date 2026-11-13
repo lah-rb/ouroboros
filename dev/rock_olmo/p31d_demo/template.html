@@ -1,0 +1,754 @@
+<title>The p31d Dose Demo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<!--@@FONTS@@-->
+<style>
+/* The p31d dose demo: the staged-exposure result (§31d). Tokens and components follow p31_demo/template.html. */
+:root {
+  --paper: #f3f5f7; --card: #ffffff; --ink: #17202b; --muted: #5a6676; --line: #d8dee6; --code: #f6f7f9;
+  --accent: #2b4c9b; --accent-soft: #e5ebf7;
+  --blank: #7a4fb8; --blank-soft: #efe7fa;
+  --hit: #22794a; --hit-soft: #e2f3e9; --near: #9a6200; --near-soft: #fbf0db; --miss: #b0302f; --miss-soft: #f9e4e3;
+  --own0: #2b4c9b; --own1: #b8467d; --own2: #a8790e; --imp: #8a96a6;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0e131a; --card: #151c26; --ink: #e5eaf1; --muted: #93a0b1; --line: #263140; --code: #10161f;
+    --accent: #8fb0ff; --accent-soft: #1b2944; --blank: #c4a3f5; --blank-soft: #2a2140;
+    --hit: #5fcf90; --hit-soft: #16301f; --near: #e8aa45; --near-soft: #33270f; --miss: #f08080; --miss-soft: #3a1b1b;
+    --own0: #8fb0ff; --own1: #f08cbc; --own2: #e3b341; --imp: #6f7c8e;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0e131a; --card: #151c26; --ink: #e5eaf1; --muted: #93a0b1; --line: #263140; --code: #10161f;
+  --accent: #8fb0ff; --accent-soft: #1b2944; --blank: #c4a3f5; --blank-soft: #2a2140;
+  --hit: #5fcf90; --hit-soft: #16301f; --near: #e8aa45; --near-soft: #33270f; --miss: #f08080; --miss-soft: #3a1b1b;
+  --own0: #8fb0ff; --own1: #f08cbc; --own2: #e3b341; --imp: #6f7c8e;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 var(--sans); }
+.page { max-width: 1280px; margin: 0 auto; padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 22px; }
+h1, h2, h3 { margin: 0; font-weight: 600; text-wrap: balance; }
+h1 { font-size: 30px; letter-spacing: -0.01em; }
+h2 { font-size: 19px; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); }
+.eyebrow { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+button { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; }
+header .sub { color: var(--muted); max-width: 64ch; margin-top: 6px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; background: var(--card); padding: 3px; gap: 2px; }
+.seg button { border: 0; border-radius: 999px; padding: 6px 14px; background: transparent; }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+.seg-label { font-size: 13px; color: var(--muted); margin-right: 8px; }
+.controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+
+.how { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.how li { list-style: none; padding: 14px 16px; display: grid; gap: 4px; align-content: start; border-left: 1px solid var(--line); }
+.how li:first-child { border-left: 0; }
+.how ol { display: contents; }
+.how .n { font: 500 12px var(--mono); color: var(--muted); }
+.how .t { font-weight: 600; }
+.how .who { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+.how .who.model { color: var(--blank); }
+.how .who.code { color: var(--muted); }
+.how .d { font-size: 14px; color: var(--muted); }
+
+.readout { display: grid; gap: 8px; }
+.tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 2px; }
+.tile .l { font-size: 13px; color: var(--muted); line-height: 1.3; min-height: 2.6em; }
+.tile .v { font: 600 24px/1.2 var(--sans); color: var(--accent); font-variant-numeric: tabular-nums; }
+.tile .o { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.readout .note { font-size: 13px; color: var(--muted); }
+
+.work { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; align-items: start; }
+.rail { display: grid; gap: 10px; position: sticky; top: max(12px, env(safe-area-inset-top, 0px)); max-height: calc(100vh - 24px); overflow: auto; }
+.groups { display: flex; flex-wrap: wrap; gap: 6px; }
+.groups button { border-radius: 999px; font-size: 14px; padding: 5px 11px; }
+.groups button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 500; }
+.groups .c { color: var(--muted); font-variant-numeric: tabular-nums; margin-left: 3px; }
+.list { display: grid; gap: 6px; }
+.item { text-align: left; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 9px 11px; border-radius: 10px; }
+.item[aria-current="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.item .nm { font-weight: 500; overflow-wrap: anywhere; }
+.item .cd { grid-column: 1; font-size: 13px; color: var(--muted); }
+.item .chip { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
+
+.chip { display: inline-block; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+.chip.HIT { color: var(--hit); background: var(--hit-soft); }
+.chip.NEAR { color: var(--near); background: var(--near-soft); }
+.chip.MISS { color: var(--miss); background: var(--miss-soft); }
+.chip.NONE { color: var(--muted); background: var(--code); }
+
+.walk { display: grid; gap: 14px; min-width: 0; }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 12px; min-width: 0; }
+.walk-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.walk-head .cond { color: var(--muted); font-size: 15px; margin-top: 2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; align-items: center; }
+.legend .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+.legend .sw.imp { background: transparent; border: 1.5px dashed var(--imp); }
+.legend .el { font-family: var(--mono); font-size: 13px; color: var(--muted); margin-left: 4px; }
+.spec-wrap { overflow-x: auto; }
+svg.spec { width: 100%; min-width: 520px; height: auto; display: block; }
+svg.spec text { font-family: var(--mono); }
+.spec-note { font-size: 13px; color: var(--muted); }
+
+.stepper { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
+.stepper .hint { color: var(--muted); }
+kbd { font: 12px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--code); }
+
+.steps { display: grid; gap: 10px; }
+.step { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; }
+.step .rail-n { display: flex; flex-direction: column; align-items: center; }
+.step .dotn { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font: 500 13px var(--mono); border: 1.5px solid var(--line); background: var(--card); color: var(--muted); }
+.step.model .dotn { border-color: var(--blank); color: var(--blank); background: var(--blank-soft); }
+.step .stem { flex: 1; width: 2px; background: var(--line); margin-top: 4px; min-height: 12px; }
+.step:last-child .stem { display: none; }
+.step .body { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 10px; min-width: 0; }
+.step.code .body { background: transparent; border-style: dashed; }
+.step .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
+.step .ttl { font-weight: 600; }
+.step .ttl .who { font-weight: 400; font-size: 13px; color: var(--muted); margin-left: 8px; }
+.step .q { color: var(--muted); font-size: 15px; }
+.ans { font: 15px/1.5 var(--mono); }
+.ans .out { color: var(--blank); background: var(--blank-soft); border-radius: 4px; padding: 0 5px; }
+.ans .gold { color: var(--muted); }
+.bands { display: flex; flex-wrap: wrap; gap: 4px; font: 13px/1.3 var(--mono); font-variant-numeric: tabular-nums; }
+.b { padding: 2px 6px; border-radius: 5px; border: 1px solid transparent; background: var(--code); color: var(--muted); }
+.b.ok { background: var(--hit-soft); color: var(--hit); }
+.b.off { background: var(--miss-soft); color: var(--miss); }
+.b.lost { background: transparent; border: 1px dashed var(--hit); color: var(--hit); }
+.b.imp { background: transparent; border: 1px dashed var(--imp); color: var(--muted); }
+.b.res { background: var(--near-soft); color: var(--near); }
+.keyline { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); }
+.keyline .b { font-size: 12px; }
+details.prompt summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+details.prompt pre { margin: 8px 0 0; background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+  font: 12.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
+pre .fill { color: var(--blank); background: var(--blank-soft); border-radius: 3px; padding: 0 3px; }
+pre .sent { color: var(--muted); font-size: 11px; border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; }
+.verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.step[hidden] { display: none; }
+
+footer { font-size: 13px; color: var(--muted); display: grid; gap: 4px; max-width: 90ch; }
+
+@media (max-width: 1020px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .how { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .how li { border-left: 0; border-top: 1px solid var(--line); } }
+@media (max-width: 820px) {
+  .work { grid-template-columns: minmax(0, 1fr); }
+  .rail { position: static; max-height: none; }
+  .list { grid-auto-flow: column; grid-auto-columns: minmax(220px, 70%); overflow-x: auto; padding-bottom: 4px; }
+}
+@media (max-width: 520px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .how { grid-template-columns: minmax(0, 1fr); } h1 { font-size: 26px; } }
+@media (prefers-reduced-motion: no-preference) { .step.reveal .body { animation: rise 0.25s ease-out; } }
+@keyframes rise { from { transform: translateY(6px); opacity: 0.4; } to { transform: none; opacity: 1; } }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.tabs button { border-radius: 999px; font-size: 14px; padding: 6px 13px; }
+.tabs button[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 500; }
+.tabs .c { color: var(--muted); font-variant-numeric: tabular-nums; margin-left: 4px; font-size: 13px; }
+.section { display: grid; gap: 14px; }
+.lead { color: var(--muted); max-width: 78ch; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.panel { align-content: start; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.card .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.card .ttl { font-weight: 600; overflow-wrap: anywhere; }
+.card .sub { font-size: 13px; color: var(--muted); }
+.tbl-wrap { overflow-x: auto; }
+table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; width: 100%; }
+th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 500; color: var(--muted); font-size: 13px; }
+td.num, th.num { text-align: right; }
+.flags { display: grid; gap: 8px; }
+.flag { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 12px; align-items: baseline; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+.flag .what { font-weight: 600; }
+.flag .why { grid-column: 2; color: var(--muted); font-size: 14px; }
+.flag .go { grid-row: 1 / span 2; grid-column: 3; align-self: center; }
+.flag .chip { grid-row: 1 / span 2; align-self: center; }
+.chip.POLISH { color: var(--near); background: var(--near-soft); }
+.chip.HOLDS { color: var(--hit); background: var(--hit-soft); }
+.chip.WALL { color: var(--miss); background: var(--miss-soft); }
+.b.l0 { background: transparent; border: 1px dashed var(--imp); color: var(--muted); }
+.b.l1 { background: color-mix(in srgb, var(--own0) 16%, transparent); color: var(--own0); }
+.b.l2 { background: color-mix(in srgb, var(--own1) 16%, transparent); color: var(--own1); }
+.b.l3 { background: color-mix(in srgb, var(--own2) 18%, transparent); color: var(--own2); }
+.b .w { font-weight: 700; margin-left: 4px; }
+.b.wrong { outline: 1.5px solid var(--miss); outline-offset: 0; }
+.doc pre { margin: 0; background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font: 12.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bar { height: 8px; border-radius: 4px; background: var(--code); overflow: hidden; display: flex; }
+.bar span { display: block; height: 100%; }
+@media (max-width: 820px) { .grid2 { grid-template-columns: minmax(0, 1fr); } .cards { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { .flag { grid-template-columns: auto minmax(0, 1fr); } .flag .chip { grid-row: auto; } .flag .why { grid-column: 1 / -1; }
+  .flag .go { grid-row: auto; grid-column: 1 / -1; justify-self: start; } }
+</style>
+
+<style>
+/* this page's own: the chart series (validated in both themes), charts, the mask strips, the tooltip */
+:root { --s-end: #2b4c9b; --s-ctrl: #a8790e; --shadow: rgb(20 30 45 / 0.14); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --s-end: #5d8af0; --s-ctrl: #c2882a; --shadow: rgb(0 0 0 / 0.5); } }
+:root[data-theme="dark"] { --s-end: #5d8af0; --s-ctrl: #c2882a; --shadow: rgb(0 0 0 / 0.5); }
+.b.right1 { background: color-mix(in srgb, var(--own0) 16%, transparent); color: var(--own0); }
+.b.right2 { background: color-mix(in srgb, var(--own1) 16%, transparent); color: var(--own1); }
+.b.right0 { background: var(--code); color: var(--muted); }
+.b.missed { background: transparent; border: 1.5px dashed var(--miss); color: var(--miss); }
+.b.claimed { background: var(--miss-soft); color: var(--miss); text-decoration: line-through; }
+.b.both { background: linear-gradient(90deg, color-mix(in srgb, var(--own0) 18%, transparent) 50%, color-mix(in srgb, var(--own1) 18%, transparent) 50%); color: var(--ink); }
+.chip.HOLDS { color: var(--hit); background: var(--hit-soft); }
+.strips { display: grid; gap: 6px; }
+.strip { display: grid; grid-template-columns: 104px minmax(0, 1fr) 150px; gap: 4px 12px; align-items: center; }
+.strip > div:last-child { text-align: right; }
+.strip .who { font-size: 13px; color: var(--muted); line-height: 1.25; }
+.strip .who b { color: var(--ink); font-weight: 500; display: block; }
+.strip.sep { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 2px; }
+.exsw { display: flex; flex-wrap: wrap; gap: 6px; }
+.exsw button { border-radius: 999px; font-size: 14px; padding: 5px 12px; }
+.exsw button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 500; }
+.item .v { grid-row: 1 / span 2; grid-column: 2; align-self: center; font: 500 13px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.go { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font: inherit; }
+.reading { display: grid; gap: 10px; max-width: 86ch; }
+.reading p b { font-weight: 600; }
+.axis-note { font-size: 13px; color: var(--muted); }
+.nw { white-space: nowrap; }
+.reads td:nth-child(3), .reads td:nth-child(4) { min-width: 190px; }
+.reads td:nth-child(6) { white-space: nowrap; }
+
+.chart { margin: 0; overflow-x: auto; border-radius: 8px; }
+.chart:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chart svg { width: 100%; min-width: 640px; height: auto; display: block; }
+.chart.small svg { min-width: 0; }
+.chart text { font: 12px var(--mono); fill: var(--muted); }
+.chart text.lab { fill: var(--ink); font-weight: 500; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .axis { stroke: var(--muted); stroke-width: 1; }
+.chart .cross { stroke: var(--muted); stroke-width: 1; }
+.chart .hl { fill: none; stroke: var(--ink); stroke-width: 2; }
+.ln { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ln.s-end { stroke: var(--s-end); } .ln.s-ctrl { stroke: var(--s-ctrl); }
+.dot { stroke: var(--card); stroke-width: 2; }
+.dot.s-end { fill: var(--s-end); } .dot.s-ctrl { fill: var(--s-ctrl); }
+.dot.open.s-end { fill: var(--card); stroke: var(--s-end); } .dot.open.s-ctrl { fill: var(--card); stroke: var(--s-ctrl); }
+.pt { opacity: 0.5; } .pt.s-end { fill: var(--s-end); } .pt.s-ctrl { fill: var(--s-ctrl); }
+.legend svg.k { vertical-align: -1px; margin-right: 6px; }
+.multi { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px 16px; }
+.mini { display: grid; gap: 2px; min-width: 0; }
+.mini .t { font-weight: 600; font-size: 14px; }
+.mini .v { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tip { position: fixed; z-index: 20; pointer-events: none; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+  font-size: 13px; box-shadow: 0 6px 20px var(--shadow); max-width: 300px; display: grid; gap: 3px; }
+.tip[hidden] { display: none; }
+.tip .h { color: var(--muted); }
+.tip .r { display: grid; grid-template-columns: 16px auto minmax(0, 1fr); gap: 8px; align-items: center; }
+.tip .r b { font-variant-numeric: tabular-nums; font-weight: 600; }
+.tip .r span:last-child { color: var(--muted); }
+.tip .k { width: 14px; height: 0; border-top: 2px solid var(--muted); }
+.tip .k.s-end { border-color: var(--s-end); } .tip .k.s-ctrl { border-color: var(--s-ctrl); }
+.facts { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.facts div { background: var(--code); border-radius: 8px; padding: 8px 10px; display: grid; gap: 1px; }
+.facts .l { font-size: 12px; color: var(--muted); line-height: 1.3; }
+.facts .n { font: 600 17px var(--sans); }
+@media (max-width: 1020px) { .multi { grid-template-columns: repeat(3, minmax(0, 1fr)); } .facts { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .multi { grid-template-columns: repeat(2, minmax(0, 1fr)); } .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .strip { grid-template-columns: minmax(0, 1fr); } .strip > div:last-child { text-align: left; } .strip .who b { display: inline; margin-right: 6px; } }
+</style>
+<div class="page">
+  <header>
+    <div>
+      <p class="eyebrow">rock_olmo · §31d · r58, the staged-exposure continuation</p>
+      <h1>The p31d Dose Demo</h1>
+      <p class="sub">p31d continues p31b's held stage with 200 minerals raised to 500 … 5,000 appearances in two-phase mixtures, to measure what exposure buys the assign row: given the species, write out the bands of the block that are its own. This page shows the dose between and within minerals, every staged mineral's probe mixtures at each checkpoint, the name and the chain, and what the run cost.</p>
+    </div>
+    <div class="controls"><span class="seg-label" id="model-label"></span></div>
+  </header>
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Section"></nav>
+  <main id="main" class="section"></main>
+  <footer id="foot"></footer>
+</div>
+<div id="tip" class="tip" role="status" hidden></div>
+
+<script id="demo-data" type="application/json">@@DATA@@</script>
+<script>
+(() => {
+  const lines = document.getElementById("demo-data").textContent.trim().split("\n").filter(Boolean).map(l => JSON.parse(l));
+  const META = lines.find(l => l.type === "meta"), T = META.tables, STD = META.standard, GEN = META.general, PLAN = META.plan, TR = META.training;
+  const MIN = lines.filter(l => l.type === "mineral"), CK = META.checkpoints, END = META.end, CTRL = META.ctrl, HELD = META.held, LEVELS = T.levels;
+  const byId = Object.fromEntries(MIN.map(m => [m.id, m])), ckOf = k => CK.find(c => c.key === k);
+  const PRE = "<|fim_prefix|>", SUF = "<|fim_suffix|>", MID = "<|fim_middle|>";
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const pct = x => x == null || Number.isNaN(x) ? "–" : (Math.round(x * 1000) / 10).toFixed(1) + "%";
+  const pts = x => x == null ? "–" : (x >= 0 ? "+" : "−") + Math.abs(x * 100).toFixed(1);  // a difference or a slope, in points
+  const num = (x, d = 2) => x == null ? "–" : Number(x).toFixed(d);
+  const int = x => x == null ? "–" : Math.round(x).toLocaleString("en-US");
+  const lk = l => (l % 1000 ? (l / 1000).toFixed(1) : l / 1000) + "k";
+  const mean = xs => { xs = xs.filter(x => x != null); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null; };
+  const median = xs => { const s = [...xs].sort((a, b) => a - b), h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; };
+  const range = (xs, f = pct) => { xs = xs.filter(x => x != null); return xs.length ? `${f(Math.min(...xs))} – ${f(Math.max(...xs))}` : "–"; };
+  const gen = k => GEN.find(g => g.name === ckOf(k).name) || {};
+  const st = { tab: "findings", id: null, level: String(LEVELS[0]), ex: 0 };
+  try { Object.assign(st, JSON.parse(localStorage.getItem("p31d-demo") || "{}")); } catch (e) {}
+  const save = () => { try { localStorage.setItem("p31d-demo", JSON.stringify(st)); } catch (e) {} };
+
+  // ── shared pieces ─────────────────────────────────────────────────
+  function promptView(prompt, output, label) {
+    if (!prompt) return "";
+    const body = String(prompt).split(MID)[0];
+    let pre = body, suf = "";
+    if (body.startsWith(PRE)) [pre, suf] = body.slice(PRE.length).split(SUF);
+    return `<details class="prompt"><summary>${label}</summary><pre>${esc(pre)}<span class="fill">${esc(output)}</span>${esc(suf)}</pre></details>`;
+  }
+  const chip = (cls, text) => `<span class="chip ${cls}">${esc(text)}</span>`;
+  const tbl = (head, rows) => `<div class="tbl-wrap"><table><thead><tr>${head.map(h => `<th${h.startsWith("#") ? ' class="num"' : ""}>${esc(h.replace(/^#/, ""))}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td${head[i] && head[i].startsWith("#") ? ' class="num"' : ""}>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  const panel = (title, body, lead) => `<div class="panel"><h2>${title}</h2>${lead ? `<p class="lead">${lead}</p>` : ""}${body}</div>`;
+  const key = s => `<span><svg class="k" viewBox="0 0 22 10" width="22" height="10" aria-hidden="true">${s.line === false ? "" : `<line class="ln ${s.cls}" x1="1" x2="21" y1="5" y2="5"/>`}${s.dots === false ? "" : `<circle class="dot ${s.cls}${s.open ? " open" : ""}" cx="11" cy="5" r="3.5"/>`}</svg>${esc(s.name)}</span>`;
+  const legendOf = series => `<div class="legend">${series.map(key).join("")}</div>`;
+  const S_CTRL = "p31b-s2a, the control (no staging)", S_END = "p31d-s2a (staged, annealed)";
+
+  // ── charts: one x axis, one y axis; a crosshair and one tooltip for every series; each has its table beside it ──
+  let CHARTS = {}, chartN = 0;
+  function ticks(lo, hi, n = 4) {
+    const raw = (hi - lo) / n || 1, mag = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 2.5, 5, 10].map(k => k * mag).find(s => s >= raw - 1e-12);
+    const out = [];
+    for (let v = Math.floor(lo / step + 1e-9) * step; v <= hi + step * (1 - 1e-9); v += step) out.push(+v.toFixed(10));
+    return out;
+  }
+  const pctTick = v => +(v * 100).toFixed(1) + "%";
+  function chart(o) {
+    const id = "c" + chartN++, W = o.w || 720, H = o.h || 280, ml = o.ml ?? 48, mr = o.mr ?? 18, mt = 14, mb = o.xtitle ? 46 : 30;
+    const xs = [...new Set(o.series.flatMap(s => s.pts.map(p => p[0])))].sort((a, b) => a - b), ys = o.series.flatMap(s => s.pts.map(p => p[1])).filter(v => v != null);
+    const x0 = o.x0 ?? xs[0], x1 = o.x1 ?? xs[xs.length - 1], yt = o.yt || ticks(Math.min(...ys), Math.max(...ys), o.yn || 4), y0 = yt[0], y1 = yt[yt.length - 1];
+    const X = v => ml + (x1 === x0 ? 0.5 : (v - x0) / (x1 - x0)) * (W - ml - mr), Y = v => H - mb - (v - y0) / (y1 - y0 || 1) * (H - mt - mb), fmt = o.fmt || pct;
+    let g = "";
+    for (const v of yt) g += `<line class="grid" x1="${ml}" x2="${W - mr}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text x="${ml - 8}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${esc((o.yfmt || (o.fmt ? fmt : pctTick))(v))}</text>`;
+    for (const v of o.rules || []) g += `<line class="grid" x1="${X(v).toFixed(1)}" x2="${X(v).toFixed(1)}" y1="${mt}" y2="${H - mb}"/>`;
+    g += `<line class="axis" x1="${ml}" x2="${W - mr}" y1="${H - mb}" y2="${H - mb}"/>`;
+    for (const [v, lab] of o.xt) g += `<line class="axis" x1="${X(v).toFixed(1)}" x2="${X(v).toFixed(1)}" y1="${H - mb}" y2="${H - mb + 5}"/>${lab ? `<text x="${X(v).toFixed(1)}" y="${H - mb + 19}" text-anchor="middle">${esc(lab)}</text>` : ""}`;
+    if (o.xtitle) g += `<text x="${W - mr}" y="${H - 6}" text-anchor="end">${esc(o.xtitle)}</text>`;
+    for (const s of o.series) {
+      const p = s.pts.filter(q => q[1] != null);
+      if (s.line !== false && p.length > 1) g += `<path class="ln ${s.cls}" d="${p.map((q, i) => `${i ? "L" : "M"}${X(q[0]).toFixed(1)} ${Y(q[1]).toFixed(1)}`).join("")}"/>`;
+      if (s.dots !== false) for (const q of p) g += `<circle class="dot ${s.cls}${s.open ? " open" : ""}" cx="${X(q[0]).toFixed(1)}" cy="${Y(q[1]).toFixed(1)}" r="${s.r || 4.5}"/>`;
+      if (s.label && p.length) { const q = p[p.length - 1]; g += `<text class="lab" x="${(X(q[0]) + 9).toFixed(1)}" y="${(Y(q[1]) + 4).toFixed(1)}">${esc(s.label)}</text>`; }
+    }
+    g += `<line class="cross" x1="0" x2="0" y1="${mt}" y2="${H - mb}" visibility="hidden"/>`;
+    CHARTS[id] = { W, X, xs, series: o.series, fmt, xlab: o.xlab || (x => (o.xt.find(t => t[0] === x) || [0, String(x)])[1]) };
+    return `<figure class="chart${o.small ? " small" : ""}" data-chart="${id}" tabindex="0" role="img" aria-label="${esc(o.aria)}"><svg viewBox="0 0 ${W} ${H}" style="max-width: ${Math.round(W * 1.1)}px">${g}</svg></figure>`;
+  }
+  const levelXT = every => LEVELS.map((l, i) => [l, i % (every || 1) ? "" : lk(l)]);
+  // the two annealed endpoints by level: one pair of lines
+  const pairChart = (rows, kc, ke, o = {}) => chart({ w: 460, h: 240, small: true, xt: levelXT(o.every), xtitle: "total appearances", yt: o.yt, aria: o.aria, mr: 20, xlab: x => `${int(x)} appearances`,
+    series: [{ name: S_CTRL, cls: "s-ctrl", pts: rows.map(r => [r.level, kc(r)]) }, { name: S_END, cls: "s-end", pts: rows.map(r => [r.level, ke(r)]) }] });
+
+  // every staged mineral before and after: a dot a mineral at each annealed endpoint, the level means joined
+  function stripChart() {
+    const id = "c" + chartN++, W = 980, H = 360, ml = 48, mr = 64, mt = 14, mb = 46, bw = (W - ml - mr) / LEVELS.length, Y = v => H - mb - v * (H - mt - mb);
+    let g = "", top = "";
+    const dots = [], line = { [CTRL]: [], [END]: [] }, side = [[CTRL, "s-ctrl", -0.22], [END, "s-end", 0.22]];
+    for (const v of [0, 0.25, 0.5, 0.75, 1]) g += `<line class="grid" x1="${ml}" x2="${W - mr}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${ml - 8}" y="${Y(v) + 4}" text-anchor="end">${v * 100}%</text>`;
+    g += `<line class="axis" x1="${ml}" x2="${W - mr}" y1="${H - mb}" y2="${H - mb}"/><text x="${W - mr}" y="${H - 6}" text-anchor="end">total appearances after the stage</text>`;
+    LEVELS.forEach((lvl, li) => {
+      const ms = MIN.filter(m => m.level === lvl && m.rates[END].n), cx = ml + (li + 0.5) * bw, d1 = T.d1[li];
+      g += `<text x="${cx.toFixed(1)}" y="${H - mb + 19}" text-anchor="middle">${lvl.toLocaleString("en-US")}</text>`;
+      ms.forEach((m, i) => {
+        const j = ((i * 7) % ms.length) / Math.max(1, ms.length - 1) - 0.5;  // a fixed spread across the column, not a random one
+        for (const [k, cls, off] of side) { const x = cx + (off + j * 0.3) * bw, y = Y(m.rates[k].exact); dots.push({ x, y, id: m.id }); g += `<circle class="pt ${cls}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3"/>`; }
+      });
+      line[CTRL].push([cx - 0.22 * bw, Y(d1.ctrl), d1.ctrl]); line[END].push([cx + 0.22 * bw, Y(d1.end), d1.end]);
+    });
+    for (const [k, cls] of side) {
+      const p = line[k], last = p[p.length - 1];
+      top += `<path class="ln ${cls}" d="${p.map((q, i) => `${i ? "L" : "M"}${q[0].toFixed(1)} ${q[1].toFixed(1)}`).join("")}"/>${p.map(q => `<circle class="dot ${cls}" cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="5"/>`).join("")}`;
+      top += `<text class="lab" x="${(last[0] + 10).toFixed(1)}" y="${(last[1] + 4).toFixed(1)}">${pct(last[2])}</text>`;
+    }
+    CHARTS[id] = { kind: "strip", W, dots };
+    return `<figure class="chart" data-chart="${id}" tabindex="0" role="img" aria-label="Each staged mineral's whole-mask rate at the control and at the annealed endpoint, by level"><svg viewBox="0 0 ${W} ${H}" style="max-width: ${Math.round(W * 1.1)}px">${g}${top}<circle class="hl" r="7" visibility="hidden"/></svg></figure>`;
+  }
+
+  // ── the block and the masks ───────────────────────────────────────
+  function spectrum(e) {
+    const bands = [...e.bands].sort((a, b) => a[0] - b[0]);
+    const W = 1000, H = 200, x0 = 46, x1 = 980, yTop = 20, yBase = 158;
+    let lo = Math.floor((bands[0][0] - 40) / 100) * 100, hi = Math.ceil((bands[bands.length - 1][0] + 40) / 100) * 100;
+    if (hi - lo < 400) { const mid = (hi + lo) / 2; lo = Math.floor((mid - 200) / 100) * 100; hi = lo + 400; }
+    lo = Math.max(0, lo);
+    const X = v => x0 + (v - lo) / (hi - lo) * (x1 - x0), step = hi - lo > 2400 ? 500 : hi - lo > 1200 ? 200 : 100;
+    let g = `<line x1="${x0}" y1="${yBase}" x2="${x1}" y2="${yBase}" stroke="var(--line)" stroke-width="1.5"/>`;
+    for (let t = Math.ceil(lo / step) * step; t <= hi; t += step) g += `<line x1="${X(t)}" y1="${yBase}" x2="${X(t)}" y2="${yBase + 6}" stroke="var(--line)"/><text x="${X(t)}" y="${yBase + 22}" text-anchor="middle" font-size="14" fill="var(--muted)">${t}</text>`;
+    g += `<text x="${x1}" y="${H - 2}" text-anchor="end" font-size="13" fill="var(--muted)">Raman shift, cm⁻¹</text>`;
+    const bw = bands.length > 14 ? 5 : 7;
+    for (const [pos, rel, owners] of bands) {
+      const h = (e.show_rel ? Math.max(0.06, rel) : 0.62) * (yBase - yTop), x = X(pos), y = yBase - h;
+      if (owners.length === 1) g += `<rect x="${x - bw / 2}" y="${y}" width="${bw}" height="${h}" rx="1.5" fill="var(--own${owners[0] % 3})"/>`;
+      else g += `<rect x="${x - bw / 2}" y="${y}" width="${bw / 2}" height="${h}" fill="var(--own${owners[0] % 3})"/><rect x="${x}" y="${y}" width="${bw / 2}" height="${h}" fill="var(--own${owners[1] % 3})"/>`;
+    }
+    return `<div class="spec-wrap"><svg class="spec" viewBox="0 0 ${W} ${H}" role="img" aria-label="The block's Raman bands, coloured by the phase each belongs to">${g}</svg></div>`;
+  }
+  const phaseLegend = e => `<div class="legend">${e.phases.map((p, i) => `<span><span class="sw" style="background: var(--own${i % 3})"></span>${esc(p.name)}<span class="el">${esc(p.elements || "")}</span></span>`).join("")}</div>`;
+  const ratio = e => `${Math.round(e.share * 100)} / ${Math.round((1 - e.share) * 100)}`;
+  const formOf = e => e.sub === "raman" ? "Raman alone" : "Raman with LIBS";
+  function strips(e, keys) {
+    const pos = e.bands.map(b => b[0]), gold = e.gold;
+    const row = (label, sub, cells, right, sep) => `<div class="strip${sep ? " sep" : ""}"><div class="who"><b>${esc(label)}</b>${esc(sub)}</div><div class="bands">${cells}</div><div>${right}</div></div>`;
+    const goldCells = pos.map((p, j) => `<span class="b ${e.bands[j][2].length > 1 ? "both" : gold[j] === "1" ? "right1" : "right2"}">${p}</span>`).join("");
+    let out = row("the gold owners", "by phase", goldCells, "", false);
+    (keys || CK.map(c => c.key)).forEach((k, i) => {
+      const c = ckOf(k), mask = e.masks[k];
+      let miss = 0, claim = 0;
+      const cells = pos.map((p, j) => {
+        if (mask == null) return `<span class="b">${p}</span>`;
+        const d = mask[j] === "1", g = gold[j] === "1";
+        if (g && !d) miss++; if (d && !g) claim++;
+        return `<span class="b ${d && g ? "right1" : !d && !g ? "right0" : g ? "missed" : "claimed"}">${p}</span>`;
+      }).join("");
+      const right = mask == null ? chip("NONE", "unparsed") : miss + claim === 0 ? chip("HIT", "whole") : chip("MISS", [miss ? `${miss} missed` : "", claim ? `${claim} claimed` : ""].filter(Boolean).join(" · "));
+      out += row(c.short, c.role === "held" ? "held weights" : c.role === "ctrl" ? "p31b annealed" : "p31d annealed", cells, right, i === 0 || c.role !== "held" && i > 0);
+    });
+    return `<div class="strips">${out}</div>`;
+  }
+  const maskKey = `<div class="keyline"><span><span class="b right1">its own, written</span></span><span><span class="b right0">the other's, left out</span></span><span><span class="b missed">its own, left out</span></span><span><span class="b claimed">the other's, written</span></span><span><span class="b both">shared by both</span></span></div>`;
+  function exampleView(m, e, keys) {
+    const ch = k => e.chains[k], nm = k => ch(k) ? `${esc((ch(k).names || []).join(" + ") || "(no name)")}` : "–";
+    const chains = tbl(["the chain of", "names it gave (fresh assign chain)", "outcome"], [CTRL, END].map(k => [esc(k), nm(k), ch(k) ? chip(ch(k).every ? "HIT" : ch(k).first ? "NEAR" : "MISS", ch(k).why) : "–"]));
+    return `<p class="lead">${esc(m.name)} ${ratio(e)} ${esc(e.b)}, ${formOf(e)}${e.elements ? ` (the elements line: <span class="mono">${esc(e.elements)}</span>)` : ""}. The assign row is asked with the name given: <span class="mono">${esc(m.name)}</span> is phase 1.</p>
+      ${phaseLegend(e)}${spectrum(e)}${strips(e, keys)}${maskKey}${chains}
+      ${promptView(e.prompt, e.output, "The prompt as sent, with p31d-s2a's written bands in its blank")}`;
+  }
+
+  // ── findings ──────────────────────────────────────────────────────
+  const ci = s => `${pts(s[0])} (${pts(s[1])} .. ${pts(s[2])})`;
+  const c1 = k => T.c1.find(r => r.label === k);
+  function reads() {
+    const d1 = T.d1, sl = T.slopes, held = HELD.map((_, i) => mean(T.d2.rows.map(r => r.rates[i])));
+    const ce = c1(END), cc = c1(CTRL), S = STD[END], S0 = STD[CTRL], ge = gen(END), gc = gen(CTRL), gh = gen("p31d-s2"), gf = gen("p31b-s2");
+    const dC = ce.control - cc.control, dP = ce.partner - cc.partner, dU = S.slot1_unstaged.exact - S0.slot1_unstaged.exact, within = Math.max(Math.abs(dC), Math.abs(dP), Math.abs(dU)) <= 0.03;
+    const gl = g => `<span class="nw">${num(g.general)} · ${num(g.wikitext)} · ${num(g.lambada, 1)}</span> <span class="nw">${num(g.copy, 3)} · ${num(100 * g.mmlu.raw)} / ${num(100 * g.mmlu.debiased)}</span>`;
+    const dM = 100 * (ge.mmlu.debiased - gc.mmlu.debiased), vchip = T.verdict.startsWith("STEEP") ? "HIT" : T.verdict.startsWith("FLAT") ? "NEAR" : "NONE";
+    const ch = s => `${pct(s.chain.every_libs)} / ${pct(s.chain.every_raman)} / ${pct(s.chain.every_two)}`;
+    return [
+      ["D1 the dose, between minerals", "whole masks exact at slot 1 with the staged mineral as phase 1, across the ten levels (annealed)", range(d1.map(r => r.ctrl)), range(d1.map(r => r.end)),
+        `paired gains ${range(d1.map(r => r.gain), pts)}; slope a doubling ${ci(sl[0].paired)}, the top half ${ci(sl[2].paired)}`, chip(vchip, "rule: " + T.verdict.toLowerCase())],
+      ["D2 the dose, within minerals", "the same minerals at the fork and after each quarter (held weights), mean over the levels", "–", held.map(pct).join(" → "),
+        `mean within-mineral slope ${ci(T.d2.mean_slope)} a doubling`, chip(held.every((v, i) => !i || v > held[i - 1]) ? "HIT" : "NEAR", "the mean rises every quarter")],
+      ["D3 the errors", "own bands missed · the other phase's bands claimed, across the levels", `${range(T.d3.map(r => r.ctrl[0]))} · ${range(T.d3.map(r => r.ctrl[1]))}`, `${range(T.d3.map(r => r.end[0]))} · ${range(T.d3.map(r => r.end[1]))}`,
+        "§31c predicted both fall with exposure", chip(T.d3.every(r => r.end[0] < r.ctrl[0] && r.end[1] < r.ctrl[1]) ? "HIT" : "MISS", "both fall at every level")],
+      ["C1 the controls", "whole masks: control pairs (two unstaged) · the unstaged partner as phase 1 · the standard probe's samples with no staged mineral", `${pct(cc.control)} · ${pct(cc.partner)} · ${pct(S0.slot1_unstaged.exact)}`, `${pct(ce.control)} · ${pct(ce.partner)} · ${pct(S.slot1_unstaged.exact)}`,
+        `${pts(dC)} · ${pts(dP)} · ${pts(dU)}: ${within ? "inside the 3-point band" : "outside the 3-point band, upward, so by the rule D1 is read against the controls"}; the unstaged minerals did not lose the assignment`, chip(within ? "HOLDS" : "NEAR", within ? "within 3" : "outside 3, above")],
+      ["N1 the name", "the first name right · every phase named, on the probe's mixtures the staged mineral leads, across the levels", `${range(T.n1.rows.map(r => r.first_ctrl))} · ${range(T.n1.rows.map(r => r.every_ctrl))}`, `${range(T.n1.rows.map(r => r.first_end))} · ${range(T.n1.rows.map(r => r.every_end))}`,
+        `control pairs ${T.n1.controls.map(r => `${pct(r.first)} · ${pct(r.every)}`).join(" → ")}`, chip("NONE", "reported")],
+      ["the standard reads", "mf2 slot 1 with a staged mineral as phase 1, per band / whole · the fresh chain, every phase: LIBS / Raman / pooled · the matrix's first name", `${pct(S0.slot1_staged.band)} / ${pct(S0.slot1_staged.exact)} · ${ch(S0)} · ${pct(S0.matrix.first)}`,
+        `${pct(S.slot1_staged.band)} / ${pct(S.slot1_staged.exact)} · ${ch(S)} · ${pct(S.matrix.first)}`, `${int(S.slot1_staged.n)} slot-1 records; the chain's partition right ${pct(S0.chain.partition_two)} → ${pct(S.chain.partition_two)}`, chip("NONE", "reported")],
+      ["I2 the facts", "species → formula · species → elements (the matrix)", `${pct(S0.matrix.species_formula)} · ${pct(S0.matrix.species_elements)}`, `${pct(S.matrix.species_formula)} · ${pct(S.matrix.species_elements)}`,
+        `${pts(S.matrix.species_formula - S0.matrix.species_formula)} · ${pts(S.matrix.species_elements - S0.matrix.species_elements)}: the fact rows were rehearsed at a quarter, and not at all for the staged minerals`, chip("MISS", "fell")],
+      ["G general", "GENERAL · wikitext · LAMBADA · copy · full MMLU raw / position-debiased; annealed, the held endpoint beneath", `${gl(gc)}<br><span class="muted">${gl(gf)}</span>`, `${gl(ge)}<br><span class="muted">${gl(gh)}</span>`,
+        `no bar; debiased MMLU ${num(dM, 1)} against the control (flagged past −3)`, chip(dM < -3 ? "NEAR" : "NONE", dM < -3 ? "flagged" : "no flag")],
+    ];
+  }
+  function findings() {
+    const all = k => mean(MIN.filter(m => m.rates[k].n).map(m => m.rates[k].exact));
+    const nameAll = k => { let a = 0, n = 0; for (const m of MIN) { a += (m.naming[k].first || 0) * m.naming[k].n; n += m.naming[k].n; } return n ? a / n : null; };
+    const pool = T.d2.pooled, p26 = pool.find(b => b.lo === 2600), p36 = pool.find(b => b.lo === 3600), lo = T.d1[0], lowAdd = Math.round(mean(MIN.filter(m => m.level === LEVELS[0]).map(m => m.added)));
+    const tiles = [
+      ["Staged minerals, whole masks exact", pct(all(END)), `the control ${pct(all(CTRL))}`],
+      [`At the lowest level, ${int(LEVELS[0])} appearances`, pct(lo.end), `the control ${pct(lo.ctrl)}; about ${lowAdd} mixtures added`],
+      ["Held weights, 2,600 – 3,600 appearances", pct(p26.rate), `over 3,600: ${pct(p36.rate)}`],
+      ["First name right where a staged mineral leads", pct(nameAll(END)), `the control ${pct(nameAll(CTRL))}`],
+      ["Control pairs, no staged mineral", pct(c1(END).control), `the control ${pct(c1(CTRL).control)}`],
+      ["GENERAL, the four-task mean", num(gen(END).general), `p31b annealed ${num(gen(CTRL).general)}`],
+    ];
+    const q = PLAN.quarters_rows, steps = TR.filter(t => /^Q\d$/.test(t.run)).reduce((a, t) => a + (t.steps || 0), 0);
+    const how = [
+      ["Pick 200 minerals", "the design", `Trained, in the probe's mixture pool, with ${PLAN.eligible[0]} – ${PLAN.eligible[1]} appearances in p31b's corpus: the flat part of §31c's curve.`],
+      ["Stage them", "the corpus", `${PLAN.n_per_level} minerals a level, raised to ${int(LEVELS[0])} … ${int(LEVELS[LEVELS.length - 1])} total appearances by ${int(PLAN.samples)} two-phase mixtures of staged minerals, each leading half of its own.`],
+      ["Continue p31b's held stage", "training", `${int(steps)} steps in four quarters at the held rate, every quarter's endpoint kept; a ${Math.round(PLAN.rehearsal.share * 100)}% rehearsal of the base's samples without a staged mineral.`],
+      ["Anneal as p31b", "training", "The same anneal p31b had, so p31b-s2a is the exact control: the same recipe without the staging."],
+      ["Read the dose probe", "the readout", `Every staged mineral with ${META.probe.partners_a_staged_mineral} unstaged partners it never trained with, and 200 control pairs: ${int(META.probe.rows)} assign rows a checkpoint, seven checkpoints.`],
+    ];
+    const m0 = MIN.find(m => m.examples.some(e => e.masks[END] === e.gold && e.masks[CTRL] !== e.gold)) || MIN[0], e0 = m0.examples.find(e => e.masks[END] === e.gold && e.masks[CTRL] !== e.gold) || m0.examples[0];
+    return `
+      <section class="readout"><div class="tiles">${tiles.map(([l, v, o]) => `<div class="tile"><span class="l">${esc(l)}</span><span class="v">${v}</span><span class="o">${esc(o)}</span></div>`).join("")}</div>
+      <p class="note">Every rate is the readout on file (${esc(META.files)}). Whole masks exact: the model wrote exactly the phase-1 mineral's bands of a two-phase block, no band missed and none of the other phase's taken.</p></section>
+      <div class="how"><ol>${how.map(([t, who, d], i) => `<li><span class="n">${i + 1}</span><span class="t">${esc(t)}</span><span class="who code">${esc(who)}</span><span class="d">${esc(d)}</span></li>`).join("")}</ol></div>
+      ${panel("The pre-registered reads (PROCEDURE §31d)", `<div class="reads">${tbl(["read", "what is read", "p31b-s2a (the control)", "p31d-s2a", "result", "verdict"], reads().map(r => r.map((x, i) => i < 2 ? esc(x) : x)))}</div>`,
+        "The control is the same recipe without the staging, annealed the same way. A range is the lowest and highest of the ten levels.")}
+      ${panel("The reading", `<div class="reading">
+        <p><b>Exposure to led mixtures is the lever, and it is large.</b> About ${lowAdd} added mixtures take a mineral's whole masks from ${pct(lo.ctrl)} to ${pct(lo.end)}; the levels from 3,000 up sit at ${range(T.d1.filter(r => r.level >= 3000).map(r => r.end))}. Both errors go, and the first name follows faster still: right on ${range(T.n1.rows.map(r => r.first_end))} of the mixtures a staged mineral leads, the lowest level included. <button type="button" class="go" data-tab="dose">The dose</button></p>
+        <p><b>The curve flattens near four fifths.</b> By the registered rule the top is undetermined: twenty minerals a level could not narrow the top half's slope (${ci(T.slopes[2].paired)} a doubling). The within-mineral read is the sharper one: steep to about 1,200 appearances, slower to 2,600, level near 80% beyond. That reading stands beside the rule's verdict, not in its place. <button type="button" class="go" data-tab="quarters">Quarter by quarter</button></p>
+        <p><b>It is the mixtures a mineral leads that count.</b> §31c's curve was flat under 500 appearances because a mineral's appearances in the base are mostly lookups and singles (a median of ${int(median(MIN.map(m => m.base)))} for the staged minerals, about 78 of them in mixtures and half of those led: PROCEDURE §31d). Every staged appearance is a two-phase mixture, so the lowest level multiplies a mineral's mixture appearances almost five-fold.</p>
+        <p><b>The assignment held for the rest; the general heads did not.</b> The unstaged minerals' whole masks rose a few points. The facts fell, the xml validation loss rose through the stage, and GENERAL went from ${num(gen(CTRL).general)} to ${num(gen(END).general)} with wikitext perplexity from ${num(gen(CTRL).wikitext, 1)} to ${num(gen(END).wikitext, 1)}: a long hot continuation at ${Math.round(100 * META.corpora[0].share_by_role.xml_fim)}% xml with replay at ${Math.round(100 * META.corpora[0].share_by_role.replay)}%. The endpoint is an experiment, not a candidate. <button type="button" class="go" data-tab="cost">Controls &amp; cost</button></p></div>`)}
+      ${panel(`One probe mixture at every checkpoint: ${esc(m0.name)}, level ${int(m0.level)}`, exampleView(m0, e0),
+        `Each row is one checkpoint's written assignment laid over the block: p31b annealed, then the fork and the four quarter ends on held weights, then p31d annealed. <button type="button" class="go" data-mineral="${m0.id}">Open this mineral</button>`)}`;
+  }
+
+  // ── the dose ──────────────────────────────────────────────────────
+  const two = [{ name: S_CTRL, cls: "s-ctrl" }, { name: S_END, cls: "s-end" }];
+  function tabDose() {
+    const d1 = T.d1.map(r => [int(r.level), r.minerals, num(r.records, 1), pct(r.ctrl), pct(r.end), pts(r.gain), pct(r.ctrl_band), pct(r.end_band)]);
+    const nw = x => `<span class="nw">${x}</span>`;
+    const sl = T.slopes.map(s => [esc(s.name), s.minerals, pts(s.paired[0]), nw(`${pts(s.paired[1])} .. ${pts(s.paired[2])}`), pts(s.unpaired[0]), nw(`${pts(s.unpaired[1])} .. ${pts(s.unpaired[2])}`)]);
+    const d3 = T.d3.map(r => [int(r.level), pct(r.ctrl[0]), pct(r.end[0]), pct(r.ctrl[1]), pct(r.end[1])]);
+    const dC = c1(END).control - c1(CTRL).control;
+    return `
+      <p class="lead">The assign row on gold names, slot 1 of a two-phase block, the written form: the staged mineral is phase 1 and its partner an unstaged mineral it never trained with. The control is p31b-s2a, the same recipe with no staging.</p>
+      ${panel("Every staged mineral, before and after", `${legendOf(two)}<p class="axis-note">Whole masks exact. A dot is one mineral (26 – 29 probe records each); the line joins the level means. Hover or use ← → for a mineral, Enter or click to open it.</p>${stripChart()}`,
+        "The lowest level is already far above its own control; from 3,000 appearances the means sit between 80% and 88%, and the minerals' own spread inside a level is wider than the differences between the upper levels.")}
+      <div class="grid2">
+        ${panel("By level", tbl(["level", "#minerals", "#records a mineral", "#whole masks: control", "#p31d-s2a", "#paired gain", "#per band: control", "#p31d-s2a"], d1),
+          "Each mineral is paired with its own control score; the gain is the mean of those pairs, in points.")}
+        ${panel("The slope, and the registered rule", `${tbl(["slope, points a doubling of total appearances", "#minerals", "#paired with the control", "95%", "#unpaired", "95%"], sl)}
+          <p class="verdict">${chip(T.verdict.startsWith("STEEP") ? "HIT" : T.verdict.startsWith("FLAT") ? "NEAR" : "NONE", T.verdict)}<span class="muted">steep: the top half's interval excludes 0 with an estimate of +${META.bar * 100} or more; flattening: the interval lies below +${META.bar * 100} and below the lower half's estimate; otherwise undetermined.</span></p>`,
+          `Intervals are bootstrapped over minerals. The controls moved ${pts(dC)} over the same anneal (outside the registered 3-point band, upward), so the gains net of the controls are that much smaller.`)}
+      </div>
+      ${panel("The errors by level", `${legendOf(two)}<div class="grid2">
+          <div><p class="axis-note">Own bands missed (left out of the written list)</p>${pairChart(T.d3, r => r.ctrl[0], r => r.end[0], { yt: [0, 0.05, 0.1, 0.15], aria: "Own bands missed by level, the control against p31d-s2a" })}</div>
+          <div><p class="axis-note">The other phase's bands claimed</p>${pairChart(T.d3, r => r.ctrl[1], r => r.end[1], { yt: [0, 0.15, 0.3, 0.45], aria: "The other phase's bands claimed by level, the control against p31d-s2a" })}</div></div>
+        ${tbl(["level", "#own missed: control", "#p31d-s2a", "#the other's claimed: control", "#p31d-s2a"], d3)}`,
+        "The over-claim was the error costing the chain its second name: a first phase that takes the other's bands leaves too few to name it from. Rates are over the bands of each kind.")}`;
+  }
+
+  // ── quarter by quarter ────────────────────────────────────────────
+  const binLabel = b => b.hi == null ? `over ${int(b.lo)}` : b.lo === 0 ? `under ${int(b.hi)}` : `${int(b.lo)}–${int(b.hi)}`;
+  const QN = ["the fork", "after quarter 1", "after quarter 2", "after quarter 3", "after quarter 4"];
+  function tabQuarters() {
+    const bins = T.d2.pooled, held = [{ name: "held weights: the fork and the four quarter ends", cls: "s-end" }, { name: "annealed", cls: "s-end", open: true, line: false }];
+    const pooled = chart({ w: 860, h: 300, x0: -0.4, x1: bins.length - 0.6, mr: 18, xt: bins.map((b, i) => [i, binLabel(b)]), xtitle: "appearances at the time of the read", yt: [0, 0.25, 0.5, 0.75, 1],
+      aria: "Whole masks exact pooled by the appearances a mineral had at the read", xlab: x => `${binLabel(bins[x])} appearances · ${bins[x].n} points`,
+      series: [{ name: "staged minerals, held weights", cls: "s-end", pts: bins.map((b, i) => [i, b.rate]) }] });
+    const minis = T.d2.rows.map((r, i) => `<div class="mini"><span class="t">${int(r.level)}</span><span class="v">${pct(r.rates[0])} → ${pct(r.rates[4])}, ${pts(r.slope)} a doubling</span>${chart({ w: 230, h: 150, small: true, ml: 36, mr: 12, x0: -0.3, x1: 5.5,
+      yt: [0, 0.5, 1], xt: [[0, "fork"], [1, ""], [2, "Q2"], [3, ""], [4, "Q4"], [5.2, "ann."]], xlab: x => x === 5.2 ? "annealed" : QN[x], aria: `Level ${r.level}: whole masks exact at the fork, the quarter ends and annealed`,
+      series: [{ name: "held weights", cls: "s-end", r: 3.5, pts: r.rates.map((v, q) => [q, v]) }, { name: "annealed", cls: "s-end", open: true, line: false, r: 3.5, pts: [[5.2, T.d1[i].end]] }] })}</div>`).join("");
+    const d2 = T.d2.rows.map(r => [int(r.level), ...r.rates.map(pct), pts(r.slope)]);
+    const dips = T.d2.rows.flatMap(r => r.rates.slice(1).map((v, q) => r.rates[q] - v)).filter(d => d > 0);
+    const be = T.by_exposure.map(b => [binLabel(b), ...b.cells.map(c => c.n ? `${pct(c.rate)} <span class="muted">(${c.n})</span>` : "–")]);
+    return `
+      <p class="lead">The same 200 minerals read five times on held weights: at the fork (p31b's held endpoint, before any staging) and at the end of each quarter, when a mineral had its base appearances plus a quarter, a half, three quarters and all of its added ones.</p>
+      ${panel("Pooled by exposure", `<p class="axis-note">Whole masks exact; each point pools the mineral × checkpoint reads in that range of appearances.</p>${pooled}
+        ${tbl(["appearances at the read", "#mineral × checkpoint points", "#whole masks exact"], bins.map(b => [binLabel(b), b.n, pct(b.rate)]))}`,
+        `Steep to about 1,200 appearances, slower to 2,600, level near 80% beyond. The mean within-mineral slope is ${ci(T.d2.mean_slope)} points a doubling over ${T.d2.n} minerals.`)}
+      ${panel("Each level across the stage", `${legendOf(held)}<div class="multi">${minis}</div>`, `One panel a level (the mean of its twenty minerals), all on the same scale. The mean over the levels rises at every quarter; ${dips.length} of the ${T.d2.rows.length * 4} level steps dip, by at most ${(100 * Math.max(...dips)).toFixed(1)} points.`)}
+      <div class="grid2">
+        ${panel("By level and checkpoint", tbl(["level", "#fork", "#Q1", "#Q2", "#Q3", "#Q4", "#slope a doubling"], d2), "Held weights. The slope is the mean of each mineral's own fit over its five points.")}
+        ${panel("The same exposure, early or late", tbl(["appearances", "#fork", "#Q1", "#Q2", "#Q3", "#Q4"], be),
+          "The same range of appearances reached at different quarters (points in brackets). Where a later quarter reads higher at equal exposure, part of the within-mineral rise is time in the stage, so the plateau's place is approximate.")}
+      </div>`;
+  }
+
+  // ── minerals ──────────────────────────────────────────────────────
+  const shown = () => MIN.filter(m => st.level === "all" || String(m.level) === st.level);
+  function mineralView(m) {
+    const e = m.examples[Math.min(st.ex, m.examples.length - 1)] || null, R = m.rates, tot = m.total;
+    const curve = chart({ w: 860, h: 270, x0: 0, x1: tot * 1.04, mr: 18, xt: ticks(0, tot, 5).filter(v => v <= tot * 1.04).map(v => [v, int(v)]), xtitle: "appearances in training", yt: [0, 0.25, 0.5, 0.75, 1],
+      aria: `${m.name}: whole masks exact against its appearances`, xlab: x => `${int(x)} appearances`,
+      series: [{ name: "p31b annealed, the control", cls: "s-ctrl", line: false, pts: [[m.seen[0], R[CTRL].exact, "annealed"]] },
+               { name: "held weights: the fork and the quarter ends", cls: "s-end", pts: HELD.map((k, q) => [m.seen[q], R[k].exact, ckOf(k).short]) },
+               { name: "p31d annealed", cls: "s-end", open: true, line: false, pts: [[m.seen[4], R[END].exact, "annealed"]] }] });
+    const rows = CK.map(c => { const r = R[c.key], q = c.role === "held" ? c.q : c.role === "end" ? 4 : 0;
+      return [esc(c.title), int(m.seen[q]), pct(r.exact), pct(r.band), pct(r.errors[0]), pct(r.errors[1]), r.n]; });
+    const nm = m.naming[END], nm0 = m.naming[CTRL];
+    return `<div class="walk">
+      <div class="panel"><div class="walk-head"><div><h2>${esc(m.name)}</h2><p class="cond"><span class="mono">${esc(m.elements || "")}</span> · staged to ${int(m.level)} appearances</p></div>
+        <div>${chip("NONE", `${pct(R[CTRL].exact)} → ${pct(R[END].exact)}`)}</div></div>
+        <div class="facts"><div><span class="l">appearances in the base corpus</span><span class="n">${int(m.base)}</span></div><div><span class="l">mixtures added by the stage</span><span class="n">${int(m.added)}</span></div>
+          <div><span class="l">total after the stage</span><span class="n">${int(m.total)}</span></div><div><span class="l">mixtures it leads, in all</span><span class="n">${int(m.led)}</span></div>
+          <div><span class="l">staged partners it met</span><span class="n">${int(m.partners)}</span></div><div><span class="l">probe records at slot 1</span><span class="n">${R[END].n}</span></div></div>
+        ${legendOf([{ name: "p31b annealed, the control", cls: "s-ctrl", line: false }, { name: "held weights: the fork and the quarter ends", cls: "s-end" }, { name: "p31d annealed", cls: "s-end", open: true, line: false }])}
+        <p class="axis-note">Whole masks exact on this mineral's probe mixtures (it is phase 1; the partner never trained with it)</p>${curve}
+        ${tbl(["checkpoint", "#appearances", "#whole masks", "#per band", "#own missed", "#the other's claimed", "#records"], rows)}
+        <p class="lead">On the ${nm.n} probe mixtures it leads, the chain's first name is right on ${pct(nm.first)} (the control ${pct(nm0.first)}) and every phase is named on ${pct(nm.every)} (${pct(nm0.every)}).</p></div>
+      ${e ? `<div class="panel"><h2>Its probe mixtures</h2><div class="exsw" id="exsw">${m.examples.map((x, i) => `<button type="button" data-ex="${i}" aria-pressed="${x === e}">with ${esc(x.b)} · ${ratio(x)} · ${x.sub === "raman" ? "Raman" : "Raman + LIBS"}</button>`).join("")}</div>
+        ${exampleView(m, e)}</div>` : ""}</div>`;
+  }
+  function tabMinerals() {
+    let list = shown();
+    if (!list.length) { st.level = "all"; list = MIN; }
+    if (!list.some(m => m.id === st.id)) { st.id = list[0].id; st.ex = 0; }
+    const m = byId[st.id];
+    const groups = [["all", "All", MIN.length], ...LEVELS.map(l => [String(l), lk(l), MIN.filter(x => x.level === l).length])];
+    return `<p class="lead">Each of the 200 staged minerals: what the plan gave it, its whole-mask rate at every checkpoint, and four of its probe mixtures with each checkpoint's written assignment laid over the block. <kbd>↑</kbd> <kbd>↓</kbd> mineral, <kbd>←</kbd> <kbd>→</kbd> mixture.</p>
+      <div class="work"><aside class="rail"><div class="groups" id="mlevels" role="group" aria-label="Level">${groups.map(([k, l, c]) => `<button type="button" data-level="${k}" aria-pressed="${k === st.level}">${l}<span class="c">${c}</span></button>`).join("")}</div>
+        <div class="list" id="mlist">${list.map(x => `<button type="button" class="item" data-id="${x.id}" aria-current="${x.id === st.id}"><span class="nm">${esc(x.name)}</span><span class="cd">level ${int(x.level)} · control ${pct(x.rates[CTRL].exact)}</span><span class="v">${pct(x.rates[END].exact)}</span></button>`).join("")}</div></aside>
+        ${mineralView(m)}</div>`;
+  }
+
+  // ── the name and the chain ────────────────────────────────────────
+  function tabName() {
+    const n1 = T.n1.rows.map(r => [int(r.level), r.n, pct(r.first_ctrl), pct(r.first_end), pct(r.every_ctrl), pct(r.every_end)]).concat(T.n1.controls.map(r => [`control pairs, ${esc(r.label)}`, r.n, pct(r.first), "", pct(r.every), ""]));
+    const S = STD[END], S0 = STD[CTRL], row = (name, f) => [esc(name), f(S0), f(S)];
+    const std = [
+      row("the assign row at slot 1, a staged mineral as phase 1: per band / whole masks", s => `${pct(s.slot1_staged.band)} / ${pct(s.slot1_staged.exact)} <span class="muted">(${int(s.slot1_staged.n)})</span>`),
+      row("the same, samples with no staged mineral", s => `${pct(s.slot1_unstaged.band)} / ${pct(s.slot1_unstaged.exact)} <span class="muted">(${int(s.slot1_unstaged.n)})</span>`),
+      row("the fresh chain, every phase named: LIBS pairs / Raman alone / pooled", s => `${pct(s.chain.every_libs)} / ${pct(s.chain.every_raman)} / ${pct(s.chain.every_two)}`),
+      row("the pooled rate by seed (1, 2, 3)", s => s.chain.by_seed.map(pct).join(" / ")),
+      row("two-phase samples with a staged mineral · with none", s => `${pct(s.chain.every_two_staged)} · ${pct(s.chain.every_two_unstaged)}`),
+      row("the chain's partition right · its first name right (two-phase)", s => `${pct(s.chain.partition_two)} · ${pct(s.chain.first_two)}`),
+      row("the matrix: first name · second name · the remainder's name", s => `${pct(s.matrix.first)} · ${pct(s.matrix.second)} · ${pct(s.matrix.remainder)}`),
+    ];
+    const f0 = S0.chain.failures, f1 = S.chain.failures, classes = [...new Set([...Object.keys(f1), ...Object.keys(f0)])].sort((a, b) => (f1[b] || 0) - (f1[a] || 0));
+    const fail = classes.map(k => [esc(k), pct((f0[k] || 0) / S0.chain.n), pct((f1[k] || 0) / S.chain.n)]);
+    return `
+      <p class="lead">The operator's question for every path forward was the initial recognition of a mixture's first phase. The fresh assign chain's first step is that name; here it is read on the dose probe's mixtures whose dominant phase is the staged mineral.</p>
+      ${panel("The name by level", `${legendOf(two)}<div class="grid2">
+          <div><p class="axis-note">The first name right</p>${pairChart(T.n1.rows, r => r.first_ctrl, r => r.first_end, { yt: [0, 0.25, 0.5, 0.75, 1], aria: "The first name right by level, the control against p31d-s2a" })}</div>
+          <div><p class="axis-note">Every phase named</p>${pairChart(T.n1.rows, r => r.every_ctrl, r => r.every_end, { yt: [0, 0.25, 0.5, 0.75, 1], aria: "Every phase named by level, the control against p31d-s2a" })}</div></div>
+        ${tbl(["level", "#records", "#first name right: control", "#p31d-s2a", "#every phase named: control", "#p31d-s2a"], n1)}`,
+        "The name saturates at once: right nearly always from the lowest level. Naming both phases stops at two in five, because the second name is an unstaged partner still at its baseline.")}
+      <div class="grid2">
+        ${panel("The standard reads", tbl(["read (mf2 sets, seeds 1 – 3)", "p31b-s2a", "p31d-s2a"], std), "The readouts every model of the lineage has. A twelfth of the minerals were staged; the standard sets draw their pairs at random, so most samples hold none.")}
+        ${panel("Where the two-phase chains end", tbl(["outcome", "#p31b-s2a", "#p31d-s2a"], fail), `Shares of the ${int(S.chain.n)} two-phase chains of the standard sets. The classes are the p31 demo's.`)}
+      </div>`;
+  }
+
+  // ── controls and cost ─────────────────────────────────────────────
+  function tabCost() {
+    const c1rows = CK.map(c => { const r = c1(c.key); return [esc(c.title), r.control_n, pct(r.control), pct(r.control_band), r.partner_n, pct(r.partner), pct(r.partner_band)]; });
+    const gen4 = GEN.map(g => [esc(g.title), num(g.general), num(g.wikitext), num(g.lambada, 1), num(g.copy, 3), num(100 * g.mmlu.raw), num(100 * g.mmlu.debiased), ["A", "B", "C", "D"].map(l => pct(g.mmlu.letters[l])).join(" / ")]);
+    const stage = TR.filter(t => /^Q\d$/.test(t.run)), ann = TR.find(t => t.run === "anneal"), ann0 = TR.find(t => t.run === "p31b anneal");
+    const SETS = [["xml_fim", "The xml rows (the base corpus's validation rows; the stage only)"], ["paper_markdown", "Papers"], ["replay", "Replay (the pretraining mix)"], ["reference", "Reference (stage 1's documents)"]];
+    const series = {}, bounds = [[0, "fork"]];
+    let off = 0;
+    for (const t of stage) {
+      for (const ev of t.evals) { if (off && ev.step === 0) continue; for (const [k] of SETS) (series[k] = series[k] || []).push([off + ev.step, ev[k]]); }
+      off += t.steps; bounds.push([off, t.run]);
+    }
+    const stageEnd = off;
+    if (ann) for (const ev of ann.evals) { if (ev.step === 0) continue; for (const [k] of SETS.slice(1)) series[k].push([off + ev.step, ev[k]]); }
+    const lossCharts = !stage.length ? "" : SETS.map(([k, title]) => { const xt = k === "xml_fim" || !ann ? bounds : [...bounds, [stageEnd + ann.steps, ""]];
+      return `<div><p class="axis-note">${esc(title)}</p>${chart({ w: 460, h: 220, small: true, ml: 52, mr: 16, xt, rules: bounds.slice(1, k === "xml_fim" ? -1 : undefined).map(b => b[0]), x0: 0, x1: xt[xt.length - 1][0], yn: 3, fmt: v => num(v, 3),
+        aria: `${title}: the validation loss across the stage`, xlab: x => `step ${int(x)}`, series: [{ name: "validation loss", cls: "s-end", dots: false, pts: series[k] }] })}</div>`; }).join("");
+    const last = t => t && t.evals.length ? t.evals[t.evals.length - 1] : {}, first = t => t && t.evals.length ? t.evals[0] : {};
+    const qmean = t => mean(t.evals.filter(ev => ev.step > 0).map(ev => ev.xml_fim)), st0 = TR.find(t => t.run === "p31b stage"), base10 = st0 ? mean(st0.evals.slice(-10).map(ev => ev.xml_fim)) : null;
+    const lrow = (name, ev, xa, xm, xl) => [esc(name), xa == null ? "–" : num(xa, 3), xm == null ? "–" : num(xm, 3), xl || "–", num(ev.paper_markdown, 3), num(ev.replay, 3), num(ev.reference, 3)];
+    const losses = [lrow("the fork (p31b held)", first(stage[0]), first(stage[0]).xml_fim), ...stage.map(t => lrow(`after ${t.run}`, last(t), last(t).xml_fim, qmean(t))),
+      lrow("p31d annealed", last(ann), null, null, ann ? `${num(first(ann).xml_fim, 3)} → ${num(last(ann).xml_fim, 3)}` : null), lrow("p31b annealed (the control)", last(ann0), null, null, ann0 ? `${num(first(ann0).xml_fim, 3)} → ${num(last(ann0).xml_fim, 3)}` : null)];
+    const runs = META.corpora.map((c, i) => { const t = stage[i] || {};
+      return [`quarter ${c.quarter}`, int(c.staged_samples), int(c.staged_rows), int(c.rehearsal_rows), `<span class="nw">${(c.tokens / 1e6).toFixed(1)} M</span>`, int(t.steps), t.tok_h ? `<span class="nw">${(t.tok_h / 1e6).toFixed(2)} M</span>` : "–"]; });
+    const mix = META.corpora[0].share_by_role;
+    const S = STD[END], S0 = STD[CTRL], asks = [["read", "the read: LIBS lines → elements"], ["first", "the first species"], ["second", "the second species"], ["remainder", "the remainder's species"], ["stop", "the stop"],
+      ["species_formula", "species → formula"], ["species_elements", "species → elements"]];
+    const mx = asks.map(([k, l]) => [esc(l), pct(S0.matrix[k]), pct(S.matrix[k]), pts(S.matrix[k] - S0.matrix[k])]);
+    const ge = gen(END), gc = gen(CTRL);
+    return `
+      <p class="lead">What the stage did to everything it did not stage, and what it cost. The general read carried no bar (the operator: general bench performance does not track task performance well), so it is recorded, not judged.</p>
+      ${panel("The controls at every checkpoint", tbl(["checkpoint", "#control pairs: records", "#whole masks", "#per band", "#the unstaged partner as phase 1: records", "#whole masks", "#per band"], c1rows),
+        `Slot 1 of the dose probe on samples the staging did not lead: pairs of two unstaged minerals, and the dose pairs where the unstaged partner is the dominant phase. Flat through the stage on held weights, then ${pts(c1(END).control - c1(CTRL).control)} and ${pts(c1(END).partner - c1(CTRL).partner)} over the control once annealed: outside the registered 3-point band, upward.`)}
+      ${panel("The general bench", tbl(["model", "#GENERAL", "#wikitext", "#LAMBADA", "#copy", "#MMLU raw", "#MMLU debiased", "MMLU letters A / B / C / D"], gen4),
+        `GENERAL is the mean of LAMBADA, HellaSwag, PIQA and Winogrande; wikitext is word perplexity (lower is better); copy is the suffix-copy exact rate. MMLU is read position-debiased because the raw answers collapse onto one letter. GENERAL fell ${num(gc.general - ge.general, 1)} points and wikitext perplexity rose from ${num(gc.wikitext, 1)} to ${num(ge.wikitext, 1)}; the anneal did not give it back.`)}
+      ${panel("The validation losses across the stage", `<div class="grid2">${lossCharts}</div>
+        ${tbl(["at", "#xml rows, the base's validation rows: the last reading", "#the quarter's mean", "#xml rows, the anneal corpus's own", "#papers", "#replay", "#reference"], losses)}`,
+        !stage.length ? "The training logs were not on this machine when the page was built." : `The vertical rules are the quarter ends and, for the three sets every run shares, the last segment is the anneal. On the xml rows a single reading swings by up to a tenth, so a quarter's mean says more than its last reading: p31b's own stage averaged ${num(base10, 3)} over its last ten readings (the fork's ${num(first(stage[0]).xml_fim, 3)} is one of them), and the quarters' means run ${stage.map(t => num(qmean(t), 3)).join(", ")}. Papers, replay and reference drift up throughout and the anneal gives part back. The anneal reads its xml loss on its own corpus's validation rows, a different set: that column is compared with p31b's anneal, not with the stage, and p31d ends ${ann && ann0 ? num(last(ann).xml_fim - last(ann0).xml_fim, 3) : "–"} above the control there.`)}
+      <div class="grid2">
+        ${panel("The matrix, ask by ask", tbl(["ask", "#p31b-s2a", "#p31d-s2a", "#difference"], mx), "The lineage matrix at seed 1. The names rose; the facts fell, most on species → elements.")}
+        ${panel("The four quarters", tbl(["corpus", "#staged mixtures", "#staged rows", "#rehearsal rows", "#tokens", "#steps", "#tokens an hour"], runs),
+          `${int(PLAN.samples)} staged mixtures in all (${int(PLAN.rows)} rows), each quarter a separate run from the previous endpoint with its moments. The rehearsal is ${int(PLAN.rehearsal.units)} of the base's ${int(PLAN.rehearsal.units_without_a_staged_mineral)} samples that hold no staged mineral. Every quarter's token mix: xml ${pct(mix.xml_fim)}, papers ${pct(mix.paper)}, other ${pct(mix.other)}, replay ${pct(mix.replay)}.`)}
+      </div>`;
+  }
+
+  // ── tabs, the tooltip and events ──────────────────────────────────
+  const TABS = [["findings", "Findings", findings], ["dose", "The dose", tabDose], ["quarters", "Quarter by quarter", tabQuarters], ["minerals", "Minerals", tabMinerals], ["name", "The name & the chain", tabName], ["cost", "Controls & cost", tabCost]];
+  const tip = $("tip");
+  function showTip(html, cx, cy) {
+    tip.innerHTML = html; tip.hidden = false;
+    const r = tip.getBoundingClientRect();
+    let x = cx + 14, y = cy + 14;
+    if (x + r.width > innerWidth - 8) x = cx - r.width - 14;
+    if (y + r.height > innerHeight - 8) y = cy - r.height - 14;
+    tip.style.left = Math.max(8, x) + "px"; tip.style.top = Math.max(8, y) + "px";
+  }
+  function hideTip() { tip.hidden = true; document.querySelectorAll(".chart .cross, .chart .hl").forEach(c => c.setAttribute("visibility", "hidden")); }
+  function chartAt(fig, i, cx, cy) {  // the crosshair (or the ring) at index i, and every series' value there
+    const C = CHARTS[fig.dataset.chart], svg = fig.querySelector("svg");
+    if (!C) return;
+    const n = C.kind === "strip" ? C.dots.length : C.xs.length;
+    i = Math.max(0, Math.min(n - 1, i)); fig.dataset.i = i;
+    const r = svg.getBoundingClientRect(), at = (x, y) => [r.left + x / C.W * r.width, r.top + y / C.W * r.width];
+    document.querySelectorAll(".chart .cross, .chart .hl").forEach(c => c.setAttribute("visibility", "hidden"));
+    if (C.kind === "strip") {
+      const d = C.dots[i], m = byId[d.id], hl = svg.querySelector(".hl");
+      hl.setAttribute("cx", d.x); hl.setAttribute("cy", d.y); hl.setAttribute("visibility", "visible");
+      if (cx == null) [cx, cy] = at(d.x, d.y);
+      return showTip(`<div class="h">${esc(m.name)} · level ${int(m.level)}</div><div class="r"><span class="k s-ctrl"></span><b>${pct(m.rates[CTRL].exact)}</b><span>the control</span></div><div class="r"><span class="k s-end"></span><b>${pct(m.rates[END].exact)}</b><span>p31d-s2a</span></div><div class="h">${m.rates[END].n} records · click to open</div>`, cx, cy);
+    }
+    const x = C.xs[i], cross = svg.querySelector(".cross");
+    cross.setAttribute("x1", C.X(x)); cross.setAttribute("x2", C.X(x)); cross.setAttribute("visibility", "visible");
+    if (cx == null) [cx, cy] = at(C.X(x), 40);
+    const rows = C.series.map(s => { const p = s.pts.find(q => q[0] === x); return p && p[1] != null ? `<div class="r"><span class="k ${s.cls}"></span><b>${esc(C.fmt(p[1]))}</b><span>${esc(s.name)}${p[2] ? " · " + esc(p[2]) : ""}</span></div>` : ""; }).join("");
+    showTip(`<div class="h">${esc(C.xlab(x))}</div>${rows}`, cx, cy);
+  }
+  function nearest(fig, e) {
+    const C = CHARTS[fig.dataset.chart], r = fig.querySelector("svg").getBoundingClientRect(), px = (e.clientX - r.left) / r.width * C.W, py = (e.clientY - r.top) / r.width * C.W;
+    let best = 0, bd = Infinity;
+    if (C.kind === "strip") C.dots.forEach((d, i) => { const q = (d.x - px) ** 2 + (d.y - py) ** 2; if (q < bd) { bd = q; best = i; } });
+    else C.xs.forEach((x, i) => { const q = Math.abs(C.X(x) - px); if (q < bd) { bd = q; best = i; } });
+    return C.kind === "strip" && bd > 30 * 30 ? -1 : best;
+  }
+  const overChart = e => { const fig = e.target.closest && e.target.closest(".chart"); if (!fig || !CHARTS[fig.dataset.chart]) { if (!tip.hidden) hideTip(); return; }
+    const i = nearest(fig, e); if (i < 0) hideTip(); else chartAt(fig, i, e.clientX, e.clientY); };
+  document.addEventListener("pointermove", overChart);
+  document.addEventListener("pointerdown", overChart);
+  document.addEventListener("focusin", e => { const fig = e.target.closest && e.target.closest(".chart"); if (fig && fig.matches(":focus-visible")) chartAt(fig, +(fig.dataset.i || 0)); });
+  document.addEventListener("focusout", e => { if (e.target.closest && e.target.closest(".chart")) hideTip(); });
+  window.addEventListener("scroll", () => { if (!tip.hidden) hideTip(); }, { passive: true });
+
+  function openMineral(id) { const m = byId[id]; if (!m) return; st.tab = "minerals"; st.id = id; st.ex = 0; if (st.level !== "all") st.level = String(m.level); render(); window.scrollTo(0, 0); }
+  function render() {
+    if (!TABS.some(t => t[0] === st.tab)) st.tab = "findings";
+    CHARTS = {}; chartN = 0; hideTip();
+    $("tabs").innerHTML = TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === st.tab}">${esc(l)}</button>`).join("");
+    $("main").innerHTML = TABS.find(t => t[0] === st.tab)[2]();
+    const cur = document.querySelector('#mlist .item[aria-current="true"]');
+    if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: "nearest", inline: "nearest" });
+    save();
+  }
+  function step(dm, de) {  // the minerals tab: another mineral of the shown level, another of its mixtures
+    const list = shown(), i = list.findIndex(m => m.id === st.id);
+    if (dm) { const j = Math.max(0, Math.min(list.length - 1, i + dm)); if (j !== i) { st.id = list[j].id; st.ex = 0; render(); } }
+    if (de) { const n = byId[st.id].examples.length, j = Math.max(0, Math.min(n - 1, st.ex + de)); if (j !== st.ex) { st.ex = j; render(); } }
+  }
+  document.addEventListener("click", e => {
+    const t = e.target.closest("[data-tab]"); if (t) { st.tab = t.dataset.tab; render(); window.scrollTo(0, 0); return; }
+    const mn = e.target.closest("[data-mineral]"); if (mn) return openMineral(mn.dataset.mineral);
+    const lv = e.target.closest("#mlevels button"); if (lv) { st.level = lv.dataset.level; st.id = null; st.ex = 0; render(); return; }
+    const it = e.target.closest("#mlist .item"); if (it) { st.id = it.dataset.id; st.ex = 0; render(); return; }
+    const ex = e.target.closest("#exsw button"); if (ex) { st.ex = +ex.dataset.ex; render(); return; }
+    const fig = e.target.closest(".chart"); if (fig && CHARTS[fig.dataset.chart] && CHARTS[fig.dataset.chart].kind === "strip") { const i = nearest(fig, e); if (i >= 0) openMineral(CHARTS[fig.dataset.chart].dots[i].id); }
+  });
+  document.addEventListener("keydown", e => {
+    if (e.target.closest("input, textarea, select") || e.metaKey || e.ctrlKey || e.altKey) return;
+    const fig = e.target.closest(".chart");
+    if (fig && CHARTS[fig.dataset.chart]) {  // a focused chart: the arrows walk its points
+      const C = CHARTS[fig.dataset.chart], i = +(fig.dataset.i || 0), by = C.kind === "strip" ? 2 : 1;
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); chartAt(fig, i + (e.key === "ArrowRight" ? by : -by)); }
+      else if (e.key === "Enter" && C.kind === "strip") { e.preventDefault(); openMineral(C.dots[i].id); }
+      else if (e.key === "Escape") hideTip();
+      return;
+    }
+    if (st.tab !== "minerals") return;
+    if (e.key === "ArrowDown") { e.preventDefault(); step(1, 0); } else if (e.key === "ArrowUp") { e.preventDefault(); step(-1, 0); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); step(0, 1); } else if (e.key === "ArrowLeft") { e.preventDefault(); step(0, -1); }
+  });
+  if (location.hash === "#smoke") {  // the headless check: every tab, every mineral and every one of its mixtures rendered once
+    const keep = { ...st };
+    let n = 0;
+    for (const [k, , f] of TABS) { st.tab = k; f(); }
+    for (const m of MIN) for (let i = 0; i < m.examples.length; i++) { st.ex = i; mineralView(m); n++; }
+    Object.assign(st, keep);
+    document.title = `smoke ok: ${TABS.length} tabs, ${MIN.length} minerals, ${n} mixtures`;
+  }
+  const end = ckOf(END);
+  $("model-label").innerHTML = `r58 · <span class="mono">${esc(end.path.replace(/^.*rock-olmo\//, ""))}</span>`;
+  $("foot").innerHTML = `<p>Precomputed ${esc(META.built_at.replace("T", " "))} from the files on record, no model run: the registered reads are dose_report.tables (the numbers bench/xml10/report_dose_p31d.md prints); the blocks are the dose probe's samples rebuilt from its pair list (probe_steps.build, seed 1) and matched to the rows on file in order; each prompt is the xml10 assign row (schema/xml10.rng) as probe_xml7 sent it. Local only.</p>`;
+  const h = location.hash.slice(1);
+  if (TABS.some(t => t[0] === h)) st.tab = h;  // a bare #tab opens that tab
+  render();
+})();
+</script>

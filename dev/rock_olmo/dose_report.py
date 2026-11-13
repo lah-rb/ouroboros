@@ -107,46 +107,42 @@ def pct(x: float | None, signed: bool = False) -> str:
     return "–" if x is None else f"{100 * x:+.1f}" if signed else f"{100 * x:.1f}"
 
 
-def report(plan: dict, d: str) -> str:
+BINS = ((0, 300), (300, 700), (700, 1200), (1200, 1800), (1800, 2600), (2600, 3600), (3600, 10**9))  # D2's pooled read, by appearances
+
+
+def mean(xs) -> float | None:
+    xs = [x for x in xs if x is not None]
+    return st.fmean(xs) if xs else None
+
+
+def tables(plan: dict, d: str, R: dict | None = None, C: dict | None = None) -> dict:
+    """The registered reads as numbers (rates are fractions): what report() prints and what the demo page charts
+    (p31d_demo/precompute.py). `R` / `C`: the assign / chain rows by label when the caller has them loaded."""
     staged = plan["minerals"]
     levels = sorted({v["level"] for v in staged.values()})
-    R = {lab: load(d, lab) for lab in (*HELD, END, CTRL)}
-    L = [f"# The staged-exposure read (§31d): {len(staged)} minerals at {levels[0]} … {levels[-1]} appearances", "",
-         "The assign row on gold names, slot 1 of two-phase blocks, the written form; a staged mineral's records are those where it is the slot-1 phase "
-         "(the dose pairs: an unstaged partner never trained with it). Rates in %.", ""]
-    have = [lab for lab in R if R[lab]]
-    L += [f"Files read: {', '.join(have) or 'none'}.", ""]
+    R = R or {lab: load(d, lab) for lab in (*HELD, END, CTRL)}
+    T: dict = {"levels": levels, "have": [lab for lab in R if R[lab]]}
     # ── D1 ──
     end, ctrl = by_mineral(R[END], staged), by_mineral(R[CTRL], staged)
     ref = end or ctrl
-    L += ["## D1. Between minerals, by level", "",
-          f"| level | minerals with records | records a mineral | whole mask exact: {CTRL} | {END} | paired gain | per band: {CTRL} | {END} |", "|---|---|---|---|---|---|---|---|"]
+    T["d1"] = []
     for lvl in levels:
         ms = [m for m in staged if staged[m]["level"] == lvl and ref.get(m)]
-        c = [rate(ctrl[m]) for m in ms if ctrl.get(m)]
-        e = [rate(end[m]) for m in ms if end.get(m)]
-        gain = [rate(end[m]) - rate(ctrl[m]) for m in ms if end.get(m) and ctrl.get(m)]
-        cb = [rate(ctrl[m], "band_acc") for m in ms if ctrl.get(m)]
-        eb = [rate(end[m], "band_acc") for m in ms if end.get(m)]
-        L.append(f"| {lvl} | {len(ms)} | {st.fmean(len(ref[m]) for m in ms):.1f} | {pct(st.fmean(c) if c else None)} | {pct(st.fmean(e) if e else None)} | "
-                 f"{pct(st.fmean(gain) if gain else None, True)} | {pct(st.fmean(cb) if cb else None)} | {pct(st.fmean(eb) if eb else None)} |" if ms else f"| {lvl} | 0 | – | – | – | – | – | – |")
+        T["d1"].append({"level": lvl, "minerals": len(ms), "records": st.fmean(len(ref[m]) for m in ms) if ms else None,
+                        "ctrl": mean(rate(ctrl[m]) for m in ms if ctrl.get(m)), "end": mean(rate(end[m]) for m in ms if end.get(m)),
+                        "gain": mean(rate(end[m]) - rate(ctrl[m]) for m in ms if end.get(m) and ctrl.get(m)),
+                        "ctrl_band": mean(rate(ctrl[m], "band_acc") for m in ms if ctrl.get(m)),
+                        "end_band": mean(rate(end[m], "band_acc") for m in ms if end.get(m))})  # fmt: skip
+    T["slopes"], T["verdict"] = [], None
     if end:
         x = {m: math.log2(staged[m]["total"]) for m in end}
-        paired = [(x[m], rate(end[m]) - rate(ctrl[m])) for m in end if ctrl.get(m)]
-        raw = [(x[m], rate(end[m])) for m in end]
         cut = levels[len(levels) // 2 - 1]
-        L += ["", "| slope, points a doubling of total appearances | minerals | paired with the control | 95 % | unpaired | 95 % |", "|---|---|---|---|---|---|"]
-        segs = {}
         for name, sel in (("all levels", lambda m: True), (f"the lower half (to {cut})", lambda m: staged[m]["level"] <= cut),
                           (f"the top half (over {cut})", lambda m: staged[m]["level"] > cut)):
             pp = [(x[m], rate(end[m]) - rate(ctrl[m])) for m in end if ctrl.get(m) and sel(m)]
             rr = [(x[m], rate(end[m])) for m in end if sel(m)]
-            a, b = boot_slope(pp or rr), boot_slope(rr)
-            segs[name] = a
-            L.append(f"| {name} | {len(rr)} | {pct(a[0], True)} | {pct(a[1], True)} .. {pct(a[2], True)} | {pct(b[0], True)} | {pct(b[1], True)} .. {pct(b[2], True)} |")
-        names = list(segs)
-        L += ["", f"**The registered rule: {verdict(segs[names[1]], segs[names[2]])}.**", ""]
-        del paired, raw
+            T["slopes"].append({"name": name, "minerals": len(rr), "paired": boot_slope(pp or rr), "unpaired": boot_slope(rr)})
+        T["verdict"] = verdict(T["slopes"][1]["paired"], T["slopes"][2]["paired"])
     # ── D2 ──
     pts: dict = collections.defaultdict(list)  # mineral -> [(log2 appearances, rate)]
     held_rows = {lab: by_mineral(R[lab], staged) for lab in HELD}
@@ -154,67 +150,110 @@ def report(plan: dict, d: str) -> str:
         for m, rs in held_rows[lab].items():
             seen = staged[m]["base"] + sum(staged[m]["by_quarter"][:q])
             pts[m].append((math.log2(seen), rate(rs)))
+    pts = dict(pts)
+    T["points"], T["d2"] = pts, None
     if any(len(v) >= 3 for v in pts.values()):
-        L += ["## D2. Within minerals: the fork and the quarter ends (held weights)", "",
-              "| level | " + " | ".join(HELD) + " | within-mineral slope, points a doubling |", "|---|" + "---|" * (len(HELD) + 1)]
+        own = {m: slope([a for a, _ in pts[m]], [b for _, b in pts[m]]) for m in pts if len(pts[m]) >= 3}
+        rows = []
         for lvl in levels:
             ms = [m for m in staged if staged[m]["level"] == lvl]
-            cells = []
-            for lab in HELD:
-                v = [rate(held_rows[lab][m]) for m in ms if held_rows[lab].get(m)]
-                cells.append(pct(st.fmean(v)) if v else "–")
-            sl = [slope([a for a, _ in pts[m]], [b for _, b in pts[m]]) for m in ms if len(pts[m]) >= 3]
-            sl = [s for s in sl if s is not None]
-            L.append(f"| {lvl} | " + " | ".join(cells) + f" | {pct(st.fmean(sl), True) if sl else '–'} |")
-        allsl = [(m, slope([a for a, _ in pts[m]], [b for _, b in pts[m]])) for m in pts if len(pts[m]) >= 3]
-        allsl = [s for _, s in allsl if s is not None]
+            rows.append({"level": lvl, "rates": [mean(rate(held_rows[lab][m]) for m in ms if held_rows[lab].get(m)) for lab in HELD],
+                         "slope": mean(own.get(m) for m in ms)})  # fmt: skip
+        allsl = [s for s in own.values() if s is not None]
         rng = random.Random(0)
         bs = sorted(st.fmean(rng.choices(allsl, k=len(allsl))) for _ in range(2000))
-        L += ["", f"Mean within-mineral slope over {len(allsl)} minerals: {pct(st.fmean(allsl), True)} points a doubling (95 % {pct(bs[50], True)} .. {pct(bs[1949], True)}).", "",
-              "The same points pooled by the appearances at the time of the read:", "", "| appearances | mineral × checkpoint points | whole mask exact |", "|---|---|---|"]
-        bins = [(0, 300), (300, 700), (700, 1200), (1200, 1800), (1800, 2600), (2600, 3600), (3600, 10**9)]
-        for lo, hi in bins:
+        pooled = []
+        for lo, hi in BINS:
             v = [y for m in pts for xv, y in pts[m] if lo <= 2**xv < hi]
-            L.append(f"| {lo}–{hi if hi < 10**8 else ''} | {len(v)} | {pct(st.fmean(v)) if v else '–'} |")
-        L.append("")
+            pooled.append({"lo": lo, "hi": hi if hi < 10**8 else None, "n": len(v), "rate": st.fmean(v) if v else None})
+        T["d2"] = {"rows": rows, "n": len(allsl), "mean_slope": (st.fmean(allsl), bs[50], bs[1949]), "pooled": pooled, "own": own}
     # ── D3 ──
-    L += ["## D3. The errors by level", "", f"| level | own bands missed: {CTRL} | {END} | the other phase's bands claimed: {CTRL} | {END} |", "|---|---|---|---|---|"]
+    T["d3"] = []
     for lvl in levels:
         ms = [m for m in staged if staged[m]["level"] == lvl]
-        ec = errors([r for m in ms for r in ctrl.get(m, [])])
-        ee = errors([r for m in ms for r in end.get(m, [])])
-        L.append(f"| {lvl} | {pct(ec[0])} | {pct(ee[0])} | {pct(ec[1])} | {pct(ee[1])} |")
+        T["d3"].append({"level": lvl, "ctrl": errors([r for m in ms for r in ctrl.get(m, [])]), "end": errors([r for m in ms for r in end.get(m, [])])})
     # ── C1 ──
-    L += ["", "## C1. The controls (slot 1)", "", "| model | control pairs (two unstaged): records | whole mask exact | per band | the unstaged partner as phase 1 (its minor a staged mineral): records | whole mask exact | per band |",
-          "|---|---|---|---|---|---|---|"]
+    T["c1"] = []
     for lab in (*HELD, END, CTRL):
         rs = slot1(R[lab])
         if not rs:
             continue
         c = [r for r in rs if r.get("group") == "control"]
         p = [r for r in rs if r.get("group") == "dose" and first(r) not in staged]
-        L.append(f"| {lab} | {len(c)} | {pct(rate(c))} | {pct(rate(c, 'band_acc'))} | {len(p)} | {pct(rate(p))} | {pct(rate(p, 'band_acc'))} |")
+        T["c1"].append({"label": lab, "control_n": len(c), "control": rate(c), "control_band": rate(c, "band_acc"),
+                        "partner_n": len(p), "partner": rate(p), "partner_band": rate(p, "band_acc")})  # fmt: skip
     # ── N1 ──
-    C = {lab: load(d, lab, "chain") for lab in (END, CTRL)}
+    C = C or {lab: load(d, lab, "chain") for lab in (END, CTRL)}
+    T["n1"] = None
     if any(C.values()):
-        L += ["", "## N1. The first name on the probe's mixtures whose dominant phase is the staged mineral (the fresh chain's first step)", "",
-              f"| level | records | first name right: {CTRL} | {END} | every phase named: {CTRL} | {END} |", "|---|---|---|---|---|---|"]
-
-        def lead(r):  # the pair is [staged, partner] and `share` the first's: the staged mineral leads above a half
-            return r.get("group") == "dose" and r.get("gold_n") == 2 and (r.get("share") or 0) > 0.5 and r.get("a") in staged
-
+        rows = []
         for lvl in levels:
-            cells, n = [], 0
+            cell, n = {}, 0
             for key in ("model_first_ok", "model_every"):
                 for lab in (CTRL, END):
-                    rs = [r for r in C[lab] if lead(r) and staged[r["a"]]["level"] == lvl]
+                    rs = [r for r in C[lab] if leads(r, staged) and staged[r["a"]]["level"] == lvl]
                     n = max(n, len(rs))
-                    cells.append(pct(rate(rs, key)) if rs else "–")
-            L.append(f"| {lvl} | {n} | " + " | ".join(cells) + " |")
+                    cell[key, lab] = rate(rs, key)
+            rows.append({"level": lvl, "n": n, "first_ctrl": cell["model_first_ok", CTRL], "first_end": cell["model_first_ok", END],
+                         "every_ctrl": cell["model_every", CTRL], "every_end": cell["model_every", END]})  # fmt: skip
+        controls = []
         for lab in (CTRL, END):
             rs = [r for r in C[lab] if r.get("group") == "control" and r.get("gold_n") == 2]
             if rs:
-                L.append(f"| control pairs, {lab} | {len(rs)} | {pct(rate(rs, 'model_first_ok'))} | | {pct(rate(rs, 'model_every'))} | |")
+                controls.append({"label": lab, "n": len(rs), "first": rate(rs, "model_first_ok"), "every": rate(rs, "model_every")})
+        T["n1"] = {"rows": rows, "controls": controls}
+    return T
+
+
+def leads(r: dict, staged: dict) -> bool:
+    """A chain row of the dose probe whose dominant phase is the staged mineral: the pair is [staged, partner] and
+    `share` the first's, so the staged mineral leads above a half."""
+    return r.get("group") == "dose" and r.get("gold_n") == 2 and (r.get("share") or 0) > 0.5 and r.get("a") in staged
+
+
+def report(plan: dict, d: str) -> str:
+    T = tables(plan, d)
+    staged, levels = plan["minerals"], T["levels"]
+    L = [f"# The staged-exposure read (§31d): {len(staged)} minerals at {levels[0]} … {levels[-1]} appearances", "",
+         "The assign row on gold names, slot 1 of two-phase blocks, the written form; a staged mineral's records are those where it is the slot-1 phase "
+         "(the dose pairs: an unstaged partner never trained with it). Rates in %.", ""]
+    L += [f"Files read: {', '.join(T['have']) or 'none'}.", ""]
+    L += ["## D1. Between minerals, by level", "",
+          f"| level | minerals with records | records a mineral | whole mask exact: {CTRL} | {END} | paired gain | per band: {CTRL} | {END} |", "|---|---|---|---|---|---|---|---|"]
+    for r in T["d1"]:
+        L.append(f"| {r['level']} | {r['minerals']} | {'–' if r['records'] is None else format(r['records'], '.1f')} | {pct(r['ctrl'])} | {pct(r['end'])} | "
+                 f"{pct(r['gain'], True)} | {pct(r['ctrl_band'])} | {pct(r['end_band'])} |")
+    if T["slopes"]:
+        L += ["", "| slope, points a doubling of total appearances | minerals | paired with the control | 95 % | unpaired | 95 % |", "|---|---|---|---|---|---|"]
+        for s in T["slopes"]:
+            a, b = s["paired"], s["unpaired"]
+            L.append(f"| {s['name']} | {s['minerals']} | {pct(a[0], True)} | {pct(a[1], True)} .. {pct(a[2], True)} | {pct(b[0], True)} | {pct(b[1], True)} .. {pct(b[2], True)} |")
+        L += ["", f"**The registered rule: {T['verdict']}.**", ""]
+    if T["d2"]:
+        L += ["## D2. Within minerals: the fork and the quarter ends (held weights)", "",
+              "| level | " + " | ".join(HELD) + " | within-mineral slope, points a doubling |", "|---|" + "---|" * (len(HELD) + 1)]
+        for r in T["d2"]["rows"]:
+            L.append(f"| {r['level']} | " + " | ".join(pct(v) for v in r["rates"]) + f" | {pct(r['slope'], True)} |")
+        est, lo, hi = T["d2"]["mean_slope"]
+        L += ["", f"Mean within-mineral slope over {T['d2']['n']} minerals: {pct(est, True)} points a doubling (95 % {pct(lo, True)} .. {pct(hi, True)}).", "",
+              "The same points pooled by the appearances at the time of the read:", "", "| appearances | mineral × checkpoint points | whole mask exact |", "|---|---|---|"]
+        for b in T["d2"]["pooled"]:
+            L.append(f"| {b['lo']}–{b['hi'] if b['hi'] is not None else ''} | {b['n']} | {pct(b['rate'])} |")
+        L.append("")
+    L += ["## D3. The errors by level", "", f"| level | own bands missed: {CTRL} | {END} | the other phase's bands claimed: {CTRL} | {END} |", "|---|---|---|---|---|"]
+    for r in T["d3"]:
+        L.append(f"| {r['level']} | {pct(r['ctrl'][0])} | {pct(r['end'][0])} | {pct(r['ctrl'][1])} | {pct(r['end'][1])} |")
+    L += ["", "## C1. The controls (slot 1)", "", "| model | control pairs (two unstaged): records | whole mask exact | per band | the unstaged partner as phase 1 (its minor a staged mineral): records | whole mask exact | per band |",
+          "|---|---|---|---|---|---|---|"]
+    for r in T["c1"]:
+        L.append(f"| {r['label']} | {r['control_n']} | {pct(r['control'])} | {pct(r['control_band'])} | {r['partner_n']} | {pct(r['partner'])} | {pct(r['partner_band'])} |")
+    if T["n1"]:
+        L += ["", "## N1. The first name on the probe's mixtures whose dominant phase is the staged mineral (the fresh chain's first step)", "",
+              f"| level | records | first name right: {CTRL} | {END} | every phase named: {CTRL} | {END} |", "|---|---|---|---|---|---|"]
+        for r in T["n1"]["rows"]:
+            L.append(f"| {r['level']} | {r['n']} | {pct(r['first_ctrl'])} | {pct(r['first_end'])} | {pct(r['every_ctrl'])} | {pct(r['every_end'])} |")
+        for r in T["n1"]["controls"]:
+            L.append(f"| control pairs, {r['label']} | {r['n']} | {pct(r['first'])} | | {pct(r['every'])} | |")
     return "\n".join(L) + "\n"
 
 

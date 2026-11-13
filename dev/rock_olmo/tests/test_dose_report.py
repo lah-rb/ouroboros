@@ -64,3 +64,30 @@ def test_the_verdict_rule():
     assert D.verdict((0.30, 0.2, 0.4), (0.02, -0.05, 0.08)) == "FLATTENING at the top"
     assert D.verdict((0.30, 0.2, 0.4), (0.08, -0.02, 0.18)) == "UNDETERMINED at the top"
     assert D.verdict((0.05, 0.0, 0.1), (0.04, -0.03, 0.09)) == "UNDETERMINED at the top"  # below +10 but not below the lower half's estimate
+
+
+def test_the_tables_are_the_reports_numbers(tmp_path):
+    """tables() is what report() prints and what the demo page charts (p31d_demo): the same reads as numbers."""
+    plan, rng = _plan(), random.Random(0)
+    dose = lambda m, v: min(0.95, 0.15 + 0.2 * math.log2(v["total"] / 500))  # noqa: E731
+    _write(tmp_path, D.CTRL, _rows(plan, lambda m, v: 0.15, rng))
+    _write(tmp_path, D.END, _rows(plan, dose, rng))
+    for q, lab in enumerate(D.HELD):
+        _write(tmp_path, lab, _rows(plan, lambda m, v, q=q: 0.15 + 0.1 * q, rng))
+    lead = [{"group": "dose", "gold_n": 2, "share": 0.9, "a": "s0", "model_first_ok": True, "model_every": False},
+            {"group": "dose", "gold_n": 2, "share": 0.1, "a": "s0", "model_first_ok": False, "model_every": False},  # the partner leads: not read
+            {"group": "control", "gold_n": 2, "share": 0.5, "a": "u1", "model_first_ok": False, "model_every": False}]  # fmt: skip
+    _write(tmp_path, D.END, lead, kind="chain")
+    T, text = D.tables(plan, str(tmp_path)), D.report(plan, str(tmp_path))
+    assert T["levels"] == list(LEVELS) and [r["minerals"] for r in T["d1"]] == [12] * len(LEVELS) and T["have"] == [*D.HELD, D.END, D.CTRL]
+    for r in T["d1"]:  # every D1 line of the report is its row of the table
+        assert f"| {r['level']} | 12 | {r['records']:.1f} | {D.pct(r['ctrl'])} | {D.pct(r['end'])} | {D.pct(r['gain'], True)} |" in text
+    assert T["verdict"] in text and len(T["slopes"]) == 3 and T["slopes"][0]["minerals"] == 72
+    assert T["d2"]["n"] == 72 and len(T["points"]["s0"]) == len(D.HELD) and [b["lo"] for b in T["d2"]["pooled"]] == [lo for lo, _ in D.BINS]
+    assert T["d2"]["pooled"][-1]["hi"] is None and f"points a doubling (95 % {D.pct(T['d2']['mean_slope'][1], True)} .. " in text
+    c = {r["label"]: r for r in T["c1"]}
+    assert c[D.CTRL]["control_n"] == 5 and c[D.CTRL]["control"] == 1.0 and c[D.CTRL]["partner_n"] == 72
+    n1 = T["n1"]["rows"][0]  # s0 is a level-500 mineral: one chain it leads, the first name right
+    assert n1["level"] == 500 and n1["n"] == 1 and n1["first_end"] == 1.0 and n1["first_ctrl"] is None
+    assert T["n1"]["controls"] == [{"label": D.END, "n": 1, "first": 0.0, "every": 0.0}]
+    assert D.leads(lead[0], plan["minerals"]) and not D.leads(lead[1], plan["minerals"]) and not D.leads(lead[2], plan["minerals"])
