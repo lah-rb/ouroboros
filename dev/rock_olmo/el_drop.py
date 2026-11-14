@@ -14,8 +14,8 @@ references give (the gold set less the first mineral's record elements). Two rea
             left exactly the follower's own bands -- under four lines, the block the same:
               model      the chain's own line                        reference  the references' line
               read       the model's whole read (nothing dropped)    none       no line
-            The re-ask is the name alone: the chain also drops a name its own assignment does not bear out, so the
-            file's rate sits a little under the `model` arm's.
+            The re-ask is the name alone (the chain also drops a name its own assignment does not bear out); the
+            report states how often it repeats the file's answer.
 
   E1  THE MODEL'S LINE SERVES if `reference` is less than 2 points over `model` (a lookup would add little)
   E2  THE DROP PAYS if `model` is 5 points or more over `read`
