@@ -86,3 +86,92 @@ The second name on a clean remainder by bands left, every class pooled (p31d-s2a
 | 3,000 – 5,000 → 1,000 | 82.1 (7) | 85.7 (23) | 62.5 | 69.6 |
 | 3,000 – 5,000 → 1,500 – 2,500 | 50.0 (1) | 88.4 (53) | 66.7 | 74.2 |
 
+## r59: flat 500 for 400 minerals
+
+### F1. The flat level: an r58 mineral as phase 1, its partner unstaged
+
+| model | minerals | whole mask exact | per band |
+|---|---|---|---|
+| p31b-s2a | 199 | 19.8 | 81.2 |
+| p31d-s2a | 199 | 78.3 | 97.2 |
+| p31e-s2 | 199 | 46.5 | 92.2 |
+| p31e-s2a | 199 | 51.3 | 92.6 |
+
+The paired gain over p31b-s2a: +31.5 (+28.4 .. +34.7) over 199 minerals. **The registered rule (inside r58's 500-level interval, 50.9 – 68.5): REPRODUCED (51.3).**
+
+r58's twenty 500-level minerals, here against there on the same records: 50.6 against 60.6, -10.0 (-16.1 .. -3.3).
+
+### F2. The familiar partner: the same minerals with a staged partner
+
+- a staged partner among the 200 new (the dose probe): 53.8 (169) against 51.7 with an unstaged partner; paired +2.0 (-3.1 .. +6.7) over 168 minerals — **NO EFFECT**.
+- a staged partner among r58's (the staged probe, untrained pairs): 54.5 (189) against 51.3 with an unstaged partner; paired +3.4 (+0.2 .. +6.6) over 188 minerals — **HELPS**.
+
+### F3. The chain by class
+
+| who leads → who follows | model | chains | first name right | its assignment whole | a clean remainder | the second name on it | every phase named |
+|---|---|---|---|---|---|---|---|
+| 500 → unstaged | p31e-s2a | 4464 | 91.4 | 53.4 | 53.4 | 38.9 | 33.0 |
+| 500 → unstaged | p31d-s2a | 4464 | 90.7 | 77.3 | 77.3 | 43.7 | 39.9 |
+| 500 → unstaged | p31b-s2a | 4464 | 62.1 | 25.7 | 25.7 | 33.2 | 16.7 |
+| unstaged → 500 | p31e-s2a | 4434 | 52.8 | 27.1 | 27.1 | 53.3 | 29.3 |
+| unstaged → 500 | p31d-s2a | 4434 | 60.0 | 29.8 | 29.8 | 61.9 | 40.8 |
+| unstaged → 500 | p31b-s2a | 4434 | 61.1 | 24.7 | 24.7 | 34.8 | 18.1 |
+| 500 → 500 | p31e-s2a | 3030 | 86.0 | 57.2 | 57.2 | 62.0 | 55.8 |
+| 500 → 500 | p31d-s2a | 3030 | 76.0 | 60.9 | 60.9 | 51.6 | 43.7 |
+| 500 → 500 | p31b-s2a | 3030 | 60.8 | 25.2 | 25.2 | 32.9 | 17.1 |
+| unstaged → unstaged | p31e-s2a | 1074 | 55.0 | 29.3 | 29.3 | 35.8 | 16.3 |
+| unstaged → unstaged | p31d-s2a | 1074 | 61.5 | 31.3 | 31.3 | 35.3 | 18.3 |
+| unstaged → unstaged | p31b-s2a | 1074 | 61.6 | 24.3 | 24.3 | 32.3 | 16.7 |
+
+**The registered rule: THE FLAT BUILD LIFTS THE CHAIN** (both staged 55.8, a staged mineral leading an unstaged one 33.0).
+
+The staged probe's pairs (two of r58's minerals; both at 500 here, at their r58 levels on p31d-s2a):
+
+| who leads → who follows | model | chains | first name right | its assignment whole | a clean remainder | the second name on it | every phase named |
+|---|---|---|---|---|---|---|---|
+| 500 → 500 | p31e-s2a | 13376 | 87.9 | 58.9 | 58.9 | 57.7 | 53.1 |
+| 500 → 500 | p31d-s2a | 13376 | 88.6 | 74.2 | 74.2 | 65.5 | 63.4 |
+| 500 → 500 | p31b-s2a | 13376 | 64.5 | 25.2 | 25.2 | 29.8 | 15.6 |
+
+### F4. The dose within minerals, across the two runs (an r58 mineral as phase 1, its partner unstaged)
+
+| r58 level | minerals | p31b-s2a | p31d-s2a (at its level) | p31e-s2a (at 500) | p31e-s2a − p31d-s2a |
+|---|---|---|---|---|---|
+| 500 | 20 | 21.0 | 60.6 | 50.6 | -10.0 (-16.1 .. -3.3) |
+| 1000 | 20 | 10.2 | 68.9 | 46.5 | -22.4 (-33.4 .. -12.1) |
+| 1500 | 20 | 18.4 | 77.1 | 55.3 | -21.7 (-29.8 .. -14.0) |
+| 2000 | 20 | 32.4 | 83.6 | 57.8 | -25.8 (-34.8 .. -17.1) |
+| 2500 | 20 | 19.8 | 75.6 | 45.6 | -30.0 (-41.5 .. -19.4) |
+| 3000 | 20 | 17.8 | 83.8 | 54.4 | -29.4 (-35.7 .. -22.9) |
+| 3500 | 19 | 17.3 | 87.5 | 51.0 | -36.5 (-48.5 .. -24.7) |
+| 4000 | 20 | 21.0 | 78.2 | 44.5 | -33.7 (-42.6 .. -25.2) |
+| 4500 | 20 | 25.4 | 85.5 | 52.1 | -33.4 (-41.8 .. -25.2) |
+| 5000 | 20 | 14.9 | 82.4 | 55.3 | -27.2 (-33.9 .. -20.2) |
+
+### F5. The 200 new minerals as phase 1
+
+| partner | model | minerals | whole mask exact |
+|---|---|---|---|
+| unstaged (the control pairs) | p31b-s2a | 67 | 22.2 |
+| unstaged (the control pairs) | p31d-s2a | 67 | 27.8 |
+| unstaged (the control pairs) | p31e-s2a | 67 | 55.8 |
+| an r58 mineral, staged (the dose pairs) | p31b-s2a | 165 | 21.7 |
+| an r58 mineral, staged (the dose pairs) | p31d-s2a | 165 | 27.1 |
+| an r58 mineral, staged (the dose pairs) | p31e-s2a | 165 | 56.8 |
+
+### C1. The controls: pairs with no staged mineral
+
+| model | records | whole mask exact | per band |
+|---|---|---|---|
+| p31b-s2a | 1074 | 21.1 | 81.7 |
+| p31d-s2a | 1074 | 25.1 | 83.9 |
+| p31e-s2 | 1074 | 9.1 | 78.7 |
+| p31e-s2a | 1074 | 22.5 | 82.4 |
+
+**The registered rule (within 3 points of p31b-s2a): WITHIN (+1.4).**
+
+### N1. The first name where a staged mineral leads (the chains above)
+
+- 500 → unstaged: p31e-s2a 91.4, p31d-s2a 90.7, p31b-s2a 62.1.
+- 500 → 500: p31e-s2a 86.0, p31d-s2a 76.0, p31b-s2a 60.8.
+
