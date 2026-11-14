@@ -9732,7 +9732,7 @@ The second step right (the follower named and kept), the same chains under each 
 
 Known before any ask, from the samples alone: at 16 bands the leader keeps 9.7 bands of its own at two phases and 7.9 / 6.3 / 5.3 at three / four / five in the twice scheme (7.0 – 8.2 in the 0.6 scheme), and every mineral keeps a band of its own in the block.
 
-### 31e. Result — the first name against the number of minerals mixed (2026-11-14 15:16 – 15:24, p31f-s2a at Q8 on card 0; 18,400 samples, no failed ask; `bench/xml10/report_phase_scaling_p31f.md`)
+### 31e. Result — the first name against the number of minerals mixed (2026-11-14 15:08 – 15:24, p31f-s2a at Q8 on card 0; 18,400 samples, no failed ask; `bench/xml10/report_phase_scaling_p31f.md`)
 
 The leader named first, 16 bands shown, %; the paired difference against the same tuples at two phases:
 
