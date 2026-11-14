@@ -9591,3 +9591,31 @@ So the hypothesis holds for the read and the stop and fails for the other two: t
 | (C, first-step rows only: withdrawn) | 503 | 24.8 h · 31.2 h | 34.2 h · 40.8 h |
 
 One more read from the same split: the stop after ONE phase is 4 – 6 points lower for staged minerals (76.1 / 77.7 against 81.7 – 81.9 for the rest and the control): a mineral shown hundreds of mixtures and no more singles leans toward a second name on its own spectrum — the build should give the singles their share beside the pairings. r61 is then not a lean test: it is either the build itself with A (and B on the operator's word), or, if a short run is wanted first, the phase-2 assignment alone taken off (does the leader's row carry the follower's mask). The operator's call.
+
+### 31e. The elements line of the second ask — where it comes from and what it is worth: the read on file, the arms pre-registered (2026-11-14; operator: "One subtle thing seems to be doing work we should quantify. Are the elements dropping between id requests able to come from the model?"; `el_drop.py`, `tests/test_el_drop.py`)
+
+**Where the line comes from.** Between the first name and the second, the elements line beside the block shrinks from the whole read to the elements the first name does not explain (Tangeite / Vonsenite: `B Ca Cu Fe H O V` → `B Fe`). In the fresh assign chain (`probe_xml7.drive_assign`) nothing in that line is looked up: the read is the model's own completion of the read row on the LIBS block, the first name's elements are the model's own completion of the species → elements fact row, and code takes the set difference — the same kind of bookkeeping as removing the bands the model assigned. Every chain number on record since §31 was made that way. The references enter only in the CORPUS: the remainder name rows (r60) show the line the references give, the gold set less the first mineral's record elements.
+
+**On file (r60's dose and staged chains, 6,501 + 6,688 two-phase LIBS chains; no model run; made before the arms below were written).** dose · staged:
+
+| | dose | staged |
+|---|---|---|
+| the read exact (first name right) | 99.4 | 99.9 |
+| the first name's elements recalled exactly | 79.9 | 78.4 |
+| the line shown equals the references' | 84.1 | 82.4 |
+| the leader's elements left in it (the recall missed them) | 11.6 | 12.9 |
+| the follower's elements dropped (the recall claimed them) | 2.0 | 3.3 |
+| both | 2.3 | 1.5 |
+
+The second name on a clean remainder: 89.9 · 86.8 where the line is right (n 1,907 · 2,760), 70.3 · 76.8 with the leader's elements left in (283 · 453), 86.6 · 85.6 with the follower's dropped (67 · 125), 56.5 · 50.0 with both (62 · 54). Where the line is right, by the elements it holds: none (no line is shown; the follower adds no element) 50.0 · 25.0 (n 12 · 20), one 76.6 · 68.8, two 87.3 · 87.6, three 92.2 · 89.8, four or more 94.6 · 91.7. The same pairs in both forms, clean in both: Raman-only 64.9 → with LIBS 86.4 (+21.5, 2,080 pairs) · 59.9 → 84.8 (+24.8, 3,138 pairs) — beside the references' own ceiling of 77.5 → 98.0 (+20.5, `report_remainder_ceiling.md`).
+
+**What the files cannot show.** (a) The drop itself: no chain asked the second name beside the whole read. (b) What a wrong line costs: the 13 – 19 points between a right line and one with the leader's elements left in are confounded with how well the model knows the leader (a mineral whose elements it misrecalls is a mineral it knows less well). (c) The Raman-only comparison differs in the first ask as well.
+
+**The arms, registered before any ask (inference only: p31f-s2a at Q8, one card; `el_drop.py --run`).** On every clean LIBS remainder of the two probe files (the first name right, its assignment left exactly the follower's own bands: 2,319 + 3,392) the second name is re-asked as slot 1 on the same block under four lines: `model` the chain's own, `reference` the references', `read` the model's whole read with nothing dropped, `none` no line. The re-ask is the name alone — the chain also drops a name its own assignment does not bear out, so the file's rate sits a little under the `model` arm's; the report states how often the re-ask repeats the file's answer. Differences are paired over the same remainders, the interval resampling followers.
+
+- **E1 — THE MODEL'S LINE SERVES** if `reference` is less than 2 points over `model`; else A LOOKUP WOULD ADD TWO POINTS OR MORE.
+- **E2 — THE DROP PAYS** if `model` is 5 points or more over `read`; else THE DROP DOES NOT PAY FIVE POINTS.
+- **E3**, reported: `model` less `none` — the line's worth with the block and the first ask held.
+- Reported beside them: the arms by the kind of line the chain showed (the causal cost of a wrong line is `reference` less `model` on those remainders), by the elements in the references' line, by the bands left, and what was answered under each arm (right, the leader again, another mineral, the stop).
+
+**What each outcome means.** E1 serves → the chain needs no lookup for the line, and what is left is the fact row's (the species → elements recall, 78 – 80 % exact on first names; fact rows are 0.6 % of the flat corpora's rows and FACTS fell 5 – 6 points in r59). E1 fails → the leader's recall is costing second names: the lever is that fact row's mass, or remainder rows that show the line as the chain will, not a lookup in deployment. E2 pays → the drop is a load-bearing step and the remainder rows' line is the right one to train. E2 does not pay → the line's worth is the read's alone and the recall step could leave the chain.
