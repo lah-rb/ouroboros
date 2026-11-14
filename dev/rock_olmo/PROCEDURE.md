@@ -9571,3 +9571,23 @@ The first-step rows are 503 tokens, a third of the mixture. **r61 proposed = the
 | a floor of 1,000 pairings | 66.7 · 69.4 h, xml 77 · 74 % | 34.2 · 40.8 h, xml 68 · 57 % |
 
 If the lean pairing holds, the operator's floor of 1,000 costs what a floor of 500 does today and runs at an xml share under p31b's own 62 %, which is the general read's best protection on file; if a dropped row turns out to matter, that row goes back and the price is known. Alternatives: the build now with every row (the left column); the remainder row's dose (64 a mineral was one guess) — smaller questions that can ride in the build's dose arm. The from-scratch build carries the fact rows at their base share by construction (they fell only where a continuation left them out). The operator's call; r61.
+
+**The dropped rows, row by row — the proposal corrected (2026-11-14; operator: "what would we be the hypothesis of the effect from the drops? I don't see a path where they can be dropped permanently").** The operator is right on the corpus (every skill stays trained: a from-scratch build keeps a10b's 76 k two-phase samples with all their rows) and, by the files on record, right about two of the four rows even on the ADDED pairings. The hypothesis was that a pairing's later rows teach generic procedures that do not need a mineral's exposure. Read on r59 / r60, where 400 minerals had the rows 154 times more than the rest:
+
+| the row dropped | its skill, staged · unstaged minerals (p31e-s2a; p31f-s2a) | the control (p31b-s2a) | does exposure move it | the fresh chain uses it |
+|---|---|---|---|---|
+| the read | 98.6 · 98.6; 99.3 · 98.6 | 97.9 · 98.8 | no: saturated | yes |
+| the stop after two names | 98.8 – 99.4 · 99.5; 99.6 – 100 · 99.4 | 99.9 – 100 · 99.5 | no: saturated | not in this form (the chain ends on the bands left) |
+| the follower's assignment (phase 2), whole mask | **98.4 · 87.7; 99.0 · 88.2** | 90.5 · 90.2 | **yes: +8 to +11** | yes (it confirms the second name) |
+| the second name on the whole block, the first declared | **48.8 · 21.5; 51.6 · 31.6** | 16.0 · 23.1 | **yes: +27 / +20** | no (it asks on the remainder: 79.5 · 80.5 with the row); the declared and the lookup-checked chains do |
+
+So the hypothesis holds for the read and the stop and fails for the other two: the pairings are what took a staged follower's mask from 90 to 98 – 99 %, and whether the leader's rows alone would carry that is unknown; the declared second name is a per-mineral gain in a form only the other chain forms ask. The lean pairing as proposed (first-step rows only) is withdrawn. What stands: **A — the read and the stop off the added pairings** (963 of 1,464 tokens; both skills are at 98.6 – 100 % whatever the exposure), which needs no run of its own, only the read and the stop among the build's guards; **B — the declared second name off as well** (728 tokens), a decision about which chain is to be deployed, not an experiment. From scratch, every mineral, the remainder rows in (held; replay 12 % · to the pool):
+
+| | tokens a pairing | a floor of 500 | a floor of 1,000 |
+|---|---|---|---|
+| every row | 1,464 | 39.3 h, xml 70 % · 45.3 h, 61 % | 66.7 h, xml 77 % · 69.4 h, 74 % |
+| A, the read and the stop off | 963 | 31.7 h, 66 % · 38.7 h, 54 % | 49.7 h, 74 % · 54.5 h, 67 % |
+| B, the declared second name off too | 728 | 28.2 h, 63 % · 35.4 h, 50 % | 41.8 h, 71 % · 47.5 h, 63 % |
+| (C, first-step rows only: withdrawn) | 503 | 24.8 h · 31.2 h | 34.2 h · 40.8 h |
+
+One more read from the same split: the stop after ONE phase is 4 – 6 points lower for staged minerals (76.1 / 77.7 against 81.7 – 81.9 for the rest and the control): a mineral shown hundreds of mixtures and no more singles leans toward a second name on its own spectrum — the build should give the singles their share beside the pairings. r61 is then not a lean test: it is either the build itself with A (and B on the operator's word), or, if a short run is wanted first, the phase-2 assignment alone taken off (does the leader's row carry the follower's mask). The operator's call.
