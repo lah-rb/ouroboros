@@ -102,7 +102,7 @@ def chain_classes(pairs_file: str, label: str, kind: str, level_of) -> dict[str,
         if r["gold_n"] != 2:
             continue
         lead = [n for n, _ in s.phases].index(r["gold"][0])
-        out[f"{bucket(level_of(r['gold'][0]))} → {bucket(level_of(r['gold'][1]))}"].append(cl.classify(r, positions, owners, lead) | {"group": r.get("group")})
+        out[f"{bucket(level_of(r['gold'][0]))} → {bucket(level_of(r['gold'][1]))}"].append(cl.classify(r, positions, owners, lead) | {"group": r.get("group"), "sub": r["sub"], "share": r.get("share")})
     return out
 
 
