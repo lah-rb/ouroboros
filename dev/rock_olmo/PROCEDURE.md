@@ -9686,3 +9686,37 @@ Of the 64.1 points with LIBS, 25.6 come by the exact path's first three steps, 3
 - Reported beside them: the three arms by what the first assignment left; the headline with every mask whole and with no mask at all; what the second step came to under each arm; how often `as assigned` repeats the file's own second step.
 
 **What each outcome means.** M1 and M2 pass → the delta is the model's own tolerance of an imperfect mask, the whole-mask rate understates what a build's assignment is worth to the naming chain, and the headline is to be priced through the classes. M1 passes and M2 fails → the model does use a partial mask, but a good part of those chains would be named without one (the elements line): the delta is then the line's as much as the mask's. M1 fails → the partial masks do little and the accounting misled. M3 tells whether the whole mask is worth what the record says to the headline.
+
+### 31e. Result — the partial first assignment and the headline's delta (2026-11-14 13:57 – 14:05, p31f-s2a at Q8, the forms on the two cards; 3,444 + 3,485 leader-first chains, 16,081 name prompts and 11,569 assign prompts, none failed; `bench/xml9/report_mask_tolerance_p31f.md`)
+
+The second step right (the follower named and kept), the same chains under each block, %:
+
+| what the first assignment left | with LIBS: chains | as assigned | whole mask | no mask | Raman only: chains | as assigned | whole mask | no mask |
+|---|---|---|---|---|---|---|---|---|
+| the follower's own bands, whole (clean) | 29.0 | 88.0 | 88.0 | 15.6 | 29.9 | 68.0 | 68.0 | 0.2 |
+| short of the follower's own | 8.1 | 81.5 | 90.7 | 28.3 | 7.8 | 41.6 | 80.7 | 0.0 |
+| the leader's own bands left in | 6.0 | 80.9 | 89.0 | 17.6 | 5.0 | 41.2 | 60.5 | 0.4 |
+| both | 30.8 | 62.3 | 87.8 | 21.6 | 31.5 | 17.5 | 71.4 | 0.0 |
+| under the floor (no second ask) | 1.8 | 0.0 | 78.8 | 26.2 | 2.4 | 0.0 | 51.8 | 0.0 |
+| **partial masks** (not whole, a second name asked) | **45.3** | **68.5** | **88.6** | **22.3** | **44.6** | **24.6** | **71.7** | **0.0** |
+
+`as assigned` repeats the file's own second step on 99.5 % and 99.4 % of the chains asked.
+
+| | with LIBS | Raman only |
+|---|---|---|
+| **M1** — of what a whole mask adds over no mask, the model's own partial mask keeps | 69.8 %: **THE PARTIAL MASK WORKS** | 34.3 %: **THE PARTIAL MASK KEEPS UNDER HALF** |
+| as assigned − no mask, partial chains | +46.3 (+42.8 … +49.4) | +24.6 (+22.0 … +27.2) |
+| whole mask − as assigned, partial chains | +20.1 (+17.6 … +22.6) | +47.1 (+44.1 … +50.1) |
+| the delta (every phase named less the exact path's first three steps) | 38.6 | 13.6 |
+| of it, through the partial-mask chains | 31.0 | 11.0 |
+| — the masks' own doing (as assigned less no mask) | 20.9 | 11.0 |
+| — named with no mask at all | 10.1 | 0.0 |
+| **M2** | **THE PARTIAL MASK MAKES MOST OF THE DELTA** (54 %) | **THE PARTIAL MASK MAKES MOST OF THE DELTA** (81 %) |
+| the headline as run | 64.1 | 34.0 |
+| with every first assignment whole | 74.6 (+10.5; the estimate +10.3) | 56.3 (+22.3; the estimate +20.8) |
+| **M3** | **THE ESTIMATE HOLDS** | **THE ESTIMATE HOLDS** |
+| with no mask at all | 22.6 | 2.8 |
+
+**Reading.** (1) **With LIBS the delta is what the accounting said, and the test makes it causal.** The partial-mask chains bring 31.0 of the delta's 38.6 points; take the mask away and 10.1 of those survive (the elements line on the whole block names the follower on 22.3 % of them, the leader again on 36.4 %), so 20.9 points are the partial masks' own doing; the rest of the delta is the other order (7.1) and 0.4. The model's own imperfect mask keeps 70 % of a whole mask's worth: 68.5 % of followers named against 88.6 with a whole mask. (2) **The classes are not harder samples.** Given a whole mask, every class is named at the clean class's rate or over it (87.8 – 90.7 against 88.0 with LIBS); what the partial classes lose is the mask's errors and nothing else, which is why the class-rate estimate held to 0.2 points. (3) **In the Raman form the delta is all the masks' and the tolerance is weak.** With no mask the model names the leader again on 99.4 % of chains, so every one of the 11.0 points is the partial mask's doing — M2 passes — but the partial mask keeps a third of a whole mask's worth (24.6 against 71.7): M1 fails as registered. The registered gloss for a failed M1 ("the partial masks do little and the accounting misled") is half right here: they do little, the accounting did not mislead. Without the elements line a remainder with wrong bands in it is named wrong 74.5 % of the time. (4) **What a whole first mask is worth to the headline at r60's naming: +10.5 points with LIBS (to 74.6) and +22.3 Raman only (to 56.3)** — the ceiling for anything that only improves the first assignment. Past it, the leader-first chains name the follower on 88.1 / 69.7 % with a whole mask, and the first name's own loss stands (16.4 / 20.6 points of chains). (5) The chains that end under the floor (1.8 / 2.4 %) would be named 78.8 / 51.8 % with a whole mask.
+
+**What follows.** The two halves of today's reads agree: the elements line is what lets the chain live with an imperfect mask (with it a partial remainder is named 68.5 %, without it 24.6 %), and the drop that makes that line is the model's own. For a build, the first assignment's worth to the naming chain is now a measured ceiling by form, not the whole-mask rate: 10.5 points where LIBS is present, 22.3 where it is not; the first name is worth about as much with LIBS (about 11 by the class rates, not intervened on).
