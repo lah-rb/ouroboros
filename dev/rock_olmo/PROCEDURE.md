@@ -9551,3 +9551,23 @@ Only the two-band Raman remainder is short of information (ten species fit at th
 **4. The validation loss (the watcher's note).** r60's xml validation loss ran above r59's — on a10b's rows 1.166 at the stage's end against about 1.11, on the anneal corpus's rows 1.057 against 1.004 — and no read bears a cost out: the names are up, the stop, the mask at every slot and the facts are level, the borrowed sets equal r59's (papers 1.381, replay 2.474, reference 0.517). The validation rows are built around minerals the corpus never trains (19 species appear in no train row; 3,389 of the 5,494 rows ask a name), so a model that names more decidedly is charged more for the names it cannot know. That reading is not verified row by row.
 
 **What it means (PROPOSED; the operator's call).** (a) The remainder name row belongs in every later corpus: about 12 M tokens for all 1,666 minerals. (b) The exposure floor is to be re-priced against it. Exposure no longer has to buy the second name; it buys the leader's mask (51 – 57 % whole at 500, about 80 % by 2,600) and the leader's name (86 – 91 % staged against 69 – 75 %). With the row, both phases at 500 already give 64 – 65 % chains — about what the probe read for both at 1,000 or more without it. (c) Open: the row's own dose (64 a mineral was one guess; two- and three-band Raman remainders are where the room is), and whether the first step has the same kind of gap — a short-block name row moved the first name ten points without being built for it. p31f-s2a is an experiment on a quarter-staged corpus, not a candidate (the facts and the general read as r59's). `_smoke31f-s2` / `-s2a` and the rotating checkpoints are reclaimable under the 11-01 rule; the held endpoint's fp32 and moments kept; the jsonl rows untracked. Next would be r61; nothing launches without the go.
+
+**r61 as it stands, PROPOSED (2026-11-14; operator: "Can you break down what r61 looks like at this point?"). Nothing built.** With the second name bought by the remainder row, what a pairing still has to teach is the first step — the leader's name and its mask. A staged mixture in r59 / r60 carries every row of the sample; counted in the packed corpus (61,428 staged mixtures, 1,464 tokens each):
+
+| row of a staged mixture | tokens a mixture | what it trains |
+|---|---|---|
+| the name, slot 1 | 213 | the leader's name on the whole block |
+| the assign row, phase 1 | 290 | the leader's mask |
+| the name, slot 2 (the first declared) | 235 | the second name on the whole block — not the form the chain asks |
+| the assign row, phase 2 | 225 | the follower's mask on the remainder |
+| the stop | 259 | the stop after both names |
+| the read (half the mixtures) | 242 | LIBS lines → elements |
+
+The first-step rows are 503 tokens, a third of the mixture. **r61 proposed = the lean pairing as a single variable on r60's own setup**: r60's corpus with each staged mixture cut to its slot-1 name and phase-1 assign rows; the rehearsal and the remainder rows as they are; the same 400 minerals, pairs, probes, mix, fork point and anneal. 54.3 M xml tokens against r60's 113.3 M: about 2,430 steps, 3.0 h held, about 7 h with the anneal and the readouts. Reads to register against r60: the leader's mask (52.5 % whole), the first name where a staged mineral leads (91.1 / 85.9), the chains (64.7 both staged, 62.9 a staged mineral leading an unstaged one, 43.9 standard) within 3; and the skills whose rows are dropped, held up only by the base and the rehearsal — the phase-2 assignment (mf2 slot 2 96.6 per band / 83.4 whole), the stop (91.8), the read (98.9), the second name on a clean remainder (78.0) — within 3. **What it decides is the build's size and mix** (from scratch, every mineral, the remainder rows in; replay 12 % · to the pool):
+
+| | every row | lean pairings |
+|---|---|---|
+| a floor of 500 pairings | 39.3 · 45.3 h held, xml 70 · 61 % | 24.8 · 31.2 h, xml 60 · 48 % |
+| a floor of 1,000 pairings | 66.7 · 69.4 h, xml 77 · 74 % | 34.2 · 40.8 h, xml 68 · 57 % |
+
+If the lean pairing holds, the operator's floor of 1,000 costs what a floor of 500 does today and runs at an xml share under p31b's own 62 %, which is the general read's best protection on file; if a dropped row turns out to matter, that row goes back and the price is known. Alternatives: the build now with every row (the left column); the remainder row's dose (64 a mineral was one guess) — smaller questions that can ride in the build's dose arm. The from-scratch build carries the fact rows at their base share by construction (they fell only where a continuation left them out). The operator's call; r61.
