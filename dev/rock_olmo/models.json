@@ -1300,6 +1300,24 @@
       "run_dir": "~/models/rock-olmo/p31e-c7-xml10-r59-s2a",
       "result": "§31e p31b's own anneal (1,000 steps, 1-sqrt, 0.29937 of v7/stage2a10l) after the flat stage; p31b-s2a the control, p31d-s2a the comparison -- F1 the r58 minerals at 500 with an unstaged partner 51.3 whole masks (control 19.8; paired +31.5, 28.4 .. 34.7): REPRODUCED by the rule at the edge of r58's 500-level interval, r58's twenty 500-level minerals -10.0 (-16.1 .. -3.3) against r58; F2 a staged partner +2.0 (no effect, dose probe) / +3.4 (helps, staged probe); F3 every phase named 55.8 both staged against 33.0 a staged mineral leading an unstaged one (the flat build lifts the chain), 53.1 on the staged probe; F5 the 200 new minerals 55.8 / 56.8; C1 controls +1.4 (within 3); N1 first name 91.4 / 86.0 where a staged mineral leads, but 4 - 8 points DOWN where an unstaged one leads (its wrong names are staged minerals' 46 % of the time, control 17 %); mf2 chain 40.6 / 17.9 / 26.3 (p31b 34.8 / 12.4 / 20.7); facts 91.0 / 82.8 (95.6 / 89.1); GENERAL 54.73 (56.49), wikitext 28.32 (23.99), LAMBADA 35.8 (38.3), copy 0.155, MMLU 33.19 raw / 35.31 debiased (no flag). An experiment, not a candidate (PROCEDURE §31e Result)",
       "fp32": "~/models/rock-olmo/p31e-c7-xml10-r59-s2a/final_fp32"
+    },
+    {
+      "name": "p31f-c7-xml10-r60-s2",
+      "date": "2026-11-13",
+      "parent": "p31b-c7-xml10-r57-s2",
+      "path": "~/models/rock-olmo/p31f-c7-xml10-r60-s2/final",
+      "run_dir": "~/models/rock-olmo/p31f-c7-xml10-r60-s2",
+      "result": "§31e r60 the remainder name row: r59's flat corpus plus 64 remainder name rows for every one of the 1,666 minerals (v7/stage2a10f_q1; a name asked on what the first assignment leaves, the chain's second step; no probe pair drawn), r59's mix; 5,057 steps at 26.72 M tok/h, 2026-11-13 23:03 - 2026-11-14 05:15, no fault. Held: GENERAL 53.40, wikitext 28.32, LAMBADA 33.8, copy 0.152, MMLU 30.37 raw / 33.36 debiased. The fp32 endpoint and moments kept (PROCEDURE §31e Result r60)",
+      "fp32": "~/models/rock-olmo/p31f-c7-xml10-r60-s2/final_fp32"
+    },
+    {
+      "name": "p31f-c7-xml10-r60-s2a",
+      "date": "2026-11-14",
+      "parent": "p31f-c7-xml10-r60-s2",
+      "path": "~/models/rock-olmo/p31f-c7-xml10-r60-s2a/final",
+      "run_dir": "~/models/rock-olmo/p31f-c7-xml10-r60-s2a",
+      "result": "§31e r60 p31b's own anneal after the stage; p31e-s2a (r59) the control for the row -- R1 THE ROW PAYS: the second name on a clean remainder, a staged mineral leading an unstaged one, 38.9 -> 78.0 (2 / 3 / 4 bands 64 / 73 / 77; Raman alone 68.6, with LIBS 87.4), as high for an unstaged follower as for a staged one; every phase named 62.9 staged leads unstaged (33.0), 64.7 both staged (55.8), 35.2 neither (16.3); the standard mf2 chain 64.1 LIBS / 34.0 Raman / 43.9 pooled (40.6 / 17.9 / 26.3; p31b 34.8 / 12.4 / 20.7), the best on file; guards: first name where a staged mineral leads WITHIN 3, the matrix's first name OUTSIDE 2 upward (73.4 against 63.8), singles' exact set OUTSIDE 3 upward (63.1 against 53.2), the stop WITHIN 2, the mask WITHIN 3 (+1.2); facts as r59 (91.4 / 81.7); GENERAL 54.28 (r59 54.73, p31b-s2a 56.49), wikitext 28.86, LAMBADA 35.0, copy 0.161, MMLU 32.17 raw / 35.56 debiased (no flag). An experiment on a quarter-staged corpus, not a candidate (PROCEDURE §31e Result r60)",
+      "fp32": "~/models/rock-olmo/p31f-c7-xml10-r60-s2a/final_fp32"
     }
   ],
   "groups": [
@@ -1877,6 +1895,16 @@
       "models": [
         "p31e-c7-xml10-r59-s2",
         "p31e-c7-xml10-r59-s2a"
+      ]
+    },
+    {
+      "r": 60,
+      "launched": "2026-11-13",
+      "section": "31f",
+      "design": "running: §31e r60 the remainder name row: r59's flat corpus (400 minerals at 500 appearances) plus 64 remainder name rows for every mineral (v7/stage2a10f_q1; a name asked on what the first assignment leaves, the chain's second step; no probe pair drawn), r59's mix, held at 2.13757e-5 from p31b-c7-xml10-r57-s2 with its moments; Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31e)",
+      "models": [
+        "p31f-c7-xml10-r60-s2",
+        "p31f-c7-xml10-r60-s2a"
       ]
     }
   ]
