@@ -9637,3 +9637,39 @@ The second name right, the same remainder under each line (%); differences paire
 **At the chain's scale.** Clean LIBS remainders are 35.7 % of the dose probe's two-phase LIBS chains and 50.7 % of the staged probe's, so the drop carries about 7 – 9 points of those chains' second names and a perfect line would add 1.2 – 1.5. The standard sets agree on the inputs (mf2 seeds 1 – 3, 4,528 two-phase LIBS chains, read on file after the result): the first name's elements recalled exactly 80.5 %, the line right 82 – 87 % where the follower adds an element; the follower adds no element in 4.7 % of them (0.7 – 0.8 % of the probes' pairs).
 
 **What follows.** The answer to the operator's question is yes, and it already does: read, recall and so the drop are the model's in every chain on record. The one weak input is the species → elements fact row — 78 – 80 % exact on the first names here, on a row that is 0.6 % of the flat corpora's rows and whose readout fell 5 – 6 points in r59. Two ways to take the 3 points: model-side, give that row its mass in the next corpus (and, optionally, let some remainder rows show a line with a leader's element left in, as the chain will meet it); or in deployment take the first name's elements from the reference table, which the lookup-checked chain already holds. Neither moves the wall, which stays the first assignment. Not measured here: the second ASSIGN row takes the same line (`assign_prompt9`), so a leaky line may cost the follower's mask as well.
+
+### 31e. The steps multiplied against the chain as run (2026-11-14; operator: "Taking the probabilities of success for each process of the chain, how closly does this approaximate the actual percent success when the chain is fully run?"; `chain_product.py`, `tests/test_chain_product.py`, `bench/xml9/report_chain_product.md`; the chain files on record, no model run)
+
+A two-phase fresh assign chain is exactly right when four steps are: the leader is named first, its assignment is whole (it leaves exactly the follower's own bands), the second name on that clean remainder is right, the second assignment takes the whole remainder. Each rate is read over the chains whose earlier steps were right, so the product is the share of chains on that exact path. r60 (p31f-s2a), the standard sets (mf2, seeds 1 – 3; 4,528 two-phase mixtures a form), %:
+
+| | with LIBS | Raman only |
+|---|---|---|
+| the leader named first | 76.1 | 77.0 |
+| × its assignment whole | 38.2 | 38.9 |
+| × the second name right | 88.0 | 68.2 |
+| × the second assignment whole | 96.0 | 93.9 |
+| **= the product** | **24.5** | **19.2** |
+| the same with the assign readout's rates on gold names (32.7 / 91.8 · 33.7 / 92.9), as if independent | 20.1 | 16.4 |
+| chains with the partition right (both names, every band's owner) | 26.1 | 20.0 |
+| chains with the exact set of names | 61.7 | 33.5 |
+| **chains naming every phase (the headline)** | **64.1** | **34.0** |
+
+Over the 24 rows on file (p31b, p31d, p31e, p31f; the standard sets and the dose and staged probes; both forms): the partition right sits +0.1 … +3.6 points over the product (mean +1.5), every phase named +3.9 … +39.6 over it (mean +19.9), the gap widest on the best model.
+
+**Reading.** (1) **The product is a close estimate of the strictly right chain and of nothing looser.** It lands within a point or two of the partition-right rate everywhere; what it misses are chains right in the other order. (2) **The readouts multiplied as independent run under the chain's own product** (20.1 against 24.5, 16.4 against 19.2; 1 – 4 points on every model): the steps are positively correlated — where the model names the leader right it also assigns better (the whole first mask 38.2 % given the name against 32.7 % over every sample; the second 96.0 against 91.8). (3) **The headline is 2.6 times the product with LIBS and 1.8 times in the Raman form, because naming survives an imperfect assignment.** With the leader named first, its block is 16 bands at the median and 1.8 of them fall on the wrong side of the first assignment on average; every chain by what was left (share of chains → of those, every phase named):
+
+| named first | what the first assignment left | with LIBS | Raman only |
+|---|---|---|---|
+| the leader | the follower's own bands, whole (clean) | 29.0 → 88.1 | 29.9 → 68.2 |
+| the leader | short of the follower's own | 8.1 → 81.7 | 7.8 → 41.9 |
+| the leader | the leader's own bands left in | 6.0 → 81.2 | 5.0 → 40.8 |
+| the leader | both | 30.8 → 62.4 | 31.5 → 18.0 |
+| the leader | under the floor (no second ask) | 1.8 → 0 | 2.4 → 0 |
+| the follower | – | 8.7 → 81.3 | 4.0 → 62.6 |
+| neither | – | 15.2 → 2.6 | 19.1 → 0.1 |
+
+Of the 64.1 points with LIBS, 25.6 come by the exact path's first three steps, 31.1 from a first assignment that was not whole, 7.1 from the phases named in the other order. The elements line is what carries the unclean remainders: the same classes in the Raman form keep 18 – 42 % against 62 – 82 %.
+
+**Where the chains are lost (r60, the standard sets).** With LIBS, 35.9 points: neither phase named first 14.8, the other order then failed 1.6, a clean remainder and a wrong second name 3.4, an unclean remainder and a wrong second name 14.2 (11.6 of it in the class with errors both ways), under the floor 1.8. Raman only, 66.0 points: 19.1, 1.5, 9.5, 33.3 (25.8), 2.4.
+
+**A correction to "Result — r60".** That section called the first assignment the wall on its whole-mask rate (54 – 58 % for staged leaders, 25 % for unstaged). The whole mask is the wall for the PARTITION and for the Raman-form chain; for the naming chain with LIBS it overstates it. If every leader-first remainder were clean and named at the clean class's rate the LIBS chain would gain about 10 points (76.1 × 88.1 = 67.0 against 56.7 today), and if the 15.2 % of chains that name neither phase first did as the leader-first chains do it would gain about 11: the first name and the first assignment are level there. In the Raman form the same two estimates are about 21 and 8, with the second name on a clean remainder (68.2) a third loss of its own. A build should be judged on the chain's headline and the partition both, and neither predicted from the whole-mask rate alone.
