@@ -9769,3 +9769,18 @@ With the 3,500 / 2,500 / 1,500 taper and the read and stop off, replay to the po
 **The floor is the cost, not the top.** The floor is 67 % of the staged mixtures at 500 and 87 % at 1,000; the whole three-tier taper is 113 – 167 k mixtures (6 – 7 h with the read and stop off), the step from a floor of 500 to 1,000 is 413 k (14 – 16 h; 21 – 27 h with every row). So the top minerals' weight barely moves the optimum: the taper can be chosen for what it is to buy and the floor is the budget's decision — and the mix's: with the read and stop off and replay to the pool the stage is 61 % xml at a floor of 500 (p31b's own 62 %) and 70 % at 1,000 (r58 at 72 % cost GENERAL 5.6 points). What the floor buys, from the files: r58's whole first masks by level (medians, in appearances — about 120 more than pairings) 55.5 at 500, 76.0 at 1,000, 79.5 at 1,500, a flat build reading about 10 under at 500 (r59 51 – 57 %); today's ceiling puts every first mask whole at +10.5 headline points with LIBS and +22.3 without, so the step 500 → 1,000 is a share of that, largest for Raman-only samples; the first name at 500 is already 88 – 95 % for a staged leader at two phases.
 
 **Cautions.** The taper follows commonness, so the build's own dose read is confounded with it: a randomized arm (30 floor minerals lifted to 3,500) is 45 k mixtures, 1.7 h. The tier lists want one pass by hand (23 + 68 names) for the riders. Partners: the probe found no pair memory, so a common mineral's extra pairings should keep their partner variety.
+
+**A smooth decay below tier 3 instead of the step to the floor (operator, 2026-11-14: "What does a smooth position based formulaic degrade from the 1500 tier 3 tail to the 500 min land time wise?"; `taper_smooth.py` beside the other two scripts).** Tiers 1 – 3 as steps (3,500 / 2,500 / 1,500); the other 1,435 minerals in position by association mass (15.7 associates at position 1, 10 at 100, 8 at 400, 5 at 800, 1 at 1,098; 337 with none), then the commodity weight; the level falls from 1,500 at position 1 to the 500 floor. Held hours from scratch, the read and stop off · every row, replay to the pool:
+
+| the decay over the 1,435 | their mean level | level at position 100 / 400 / 800 / 1,200 | staged mixtures | read + stop off | every row |
+|---|---|---|---|---|---|
+| the step: every one at 500 | 500 | 500 / 500 / 500 / 500 | 501 k | 45.1 h | 55.1 h |
+| geometric, halving every 50 positions | 550 | 750 / 504 / 500 / 500 | 537 k | 46.5 (+1.4) | 57.2 (+2.1) |
+| geometric, halving every 100 | 600 | 1,000 / 562 / 504 / 500 | 573 k | 47.8 (+2.8) | 59.3 (+4.2) |
+| geometric, halving every 200 | 699 | 1,207 / 750 / 562 / 516 | 644 k | 50.6 (+5.5) | 63.4 (+8.3) |
+| geometric, halving every 400 | 868 | 1,341 / 1,000 / 750 / 625 | 765 k | 55.2 (+10.1) | 70.5 (+15.4) |
+| linear to the last mineral with an associate | 883 | 1,410 / 1,136 / 772 / 500 | 775 k | 55.6 (+10.5) | 71.1 (+16.0) |
+| by the mass itself (log: 16 associates 1,500, one 500) | 968 | 1,396 / 1,202 / 1,000 / 500 | 837 k | 58.0 (+12.9) | 74.6 (+19.6) |
+| linear to the last mineral | 1,000 | 1,431 / 1,222 / 943 / 664 | 860 k | 58.8 (+13.8) | 76.0 (+20.9) |
+
+The cost is the decay's mean level and nothing else: every 100 pairings of mean level over the 1,435 is 72 k mixtures, 2.8 h with the read and stop off (4.2 h with every row), and about two points of xml share (61 % at the step, 63 % halving every 100, 65 % every 200, 70 % linear). A linear decay costs what a flat floor of 1,000 does, because the mass below tier 3 is itself nearly flat (most of the 1,435 hold 4 – 15 associates). A decay that is to stay near the floor's price has to be convex: halving every 100 – 200 positions lifts the 100 – 400 minerals next under tier 3 for 3 – 6 h.
