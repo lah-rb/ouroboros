@@ -1318,6 +1318,15 @@
       "run_dir": "~/models/rock-olmo/p31f-c7-xml10-r60-s2a",
       "result": "§31e r60 p31b's own anneal after the stage; p31e-s2a (r59) the control for the row -- R1 THE ROW PAYS: the second name on a clean remainder, a staged mineral leading an unstaged one, 38.9 -> 78.0 (2 / 3 / 4 bands 64 / 73 / 77; Raman alone 68.6, with LIBS 87.4), as high for an unstaged follower as for a staged one; every phase named 62.9 staged leads unstaged (33.0), 64.7 both staged (55.8), 35.2 neither (16.3); the standard mf2 chain 64.1 LIBS / 34.0 Raman / 43.9 pooled (40.6 / 17.9 / 26.3; p31b 34.8 / 12.4 / 20.7), the best on file; guards: first name where a staged mineral leads WITHIN 3, the matrix's first name OUTSIDE 2 upward (73.4 against 63.8), singles' exact set OUTSIDE 3 upward (63.1 against 53.2), the stop WITHIN 2, the mask WITHIN 3 (+1.2); facts as r59 (91.4 / 81.7); GENERAL 54.28 (r59 54.73, p31b-s2a 56.49), wikitext 28.86, LAMBADA 35.0, copy 0.161, MMLU 32.17 raw / 35.56 debiased (no flag). An experiment on a quarter-staged corpus, not a candidate (PROCEDURE §31e Result r60)",
       "fp32": "~/models/rock-olmo/p31f-c7-xml10-r60-s2a/final_fp32"
+    },
+    {
+      "name": "p31g-c7-xml10-r61-s2-e025",
+      "date": "2026-11-14",
+      "parent": "p27b-c7-xml4-r44-s1",
+      "path": "~/models/rock-olmo/p31g-c7-xml10-r61-s2-e025/final",
+      "run_dir": "~/models/rock-olmo/p31g-c7-xml10-r61-s2-e025",
+      "result": "running: §31e r61 the long run from scratch, through quarter 1 of 4 (v7/stage2a10g_q1: a quarter of a10b's rows, every mineral raised toward its level in pairings -- 3,500 / 2,500 / 1,500 for the tiers, then halving every 100 positions to a floor of 500 -- the read and stop rows off the added mixtures, the dose arm, the remainder rows, the species -> elements fact rows once more, replay 30 %), held at 2.13757e-5 from p27b-c7-xml4-r44-s1 with its moments; Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31e)",
+      "fp32": "~/models/rock-olmo/p31g-c7-xml10-r61-s2-e025/final_fp32"
     }
   ],
   "groups": [
@@ -1905,6 +1914,15 @@
       "models": [
         "p31f-c7-xml10-r60-s2",
         "p31f-c7-xml10-r60-s2a"
+      ]
+    },
+    {
+      "r": 61,
+      "launched": "2026-11-14",
+      "section": "31g",
+      "design": "running: §31e r61 the long run from scratch, through quarter 1 of 4 (v7/stage2a10g_q1: a quarter of a10b's rows, every mineral raised toward its level in pairings -- 3,500 / 2,500 / 1,500 for the tiers, then halving every 100 positions to a floor of 500 -- the read and stop rows off the added mixtures, the dose arm, the remainder rows, the species -> elements fact rows once more, replay 30 %), held at 2.13757e-5 from p27b-c7-xml4-r44-s1 with its moments; Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31e)",
+      "models": [
+        "p31g-c7-xml10-r61-s2-e025"
       ]
     }
   ]

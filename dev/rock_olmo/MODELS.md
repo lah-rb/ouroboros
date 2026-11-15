@@ -44,7 +44,7 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 
 ## Runs
 
-Every training launch since the first, in order; the next takes r61. A number is kept whatever happened to the run; a planned name that never launched took none.
+Every training launch since the first, in order; the next takes r62. A number is kept whatever happened to the run; a planned name that never launched took none.
 
 | r | launched | section | design | checkpoints |
 |---|---|---|---|---|
@@ -108,6 +108,7 @@ Every training launch since the first, in order; the next takes r61. A number is
 | r58 | 2026-11-12 | 31d | running: §31d the staged-exposure continuation of p31b's held stage, through quarter 1 of 4 (v7/stage2a10d_q1: staged x staged mixtures raising 200 minerals toward 500 .. 5,000 appearances, a 25 % rehearsal of a10b, replay 12 %), held at 2.13757e-5 from p31b-c7-xml10-r57-s2 with its moments; Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31d) | `p31d-c7-xml10-r58-s2-e025`, `p31d-c7-xml10-r58-s2-e050`, `p31d-c7-xml10-r58-s2-e075`, `p31d-c7-xml10-r58-s2`, `p31d-c7-xml10-r58-s2a` |
 | r59 | 2026-11-13 | 31e | running: §31e flat 500 for a subset, a continuation of p31b's held stage (v7/stage2a10e_q1: 400 minerals -- r58's 200 and 200 new -- each raised to 500 appearances by staged x staged mixtures, no probe pair trained, a rehearsal of a10b in r58's proportion, replay 12 %), held at 2.13757e-5 from p31b-c7-xml10-r57-s2 with its moments; Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31e) | `p31e-c7-xml10-r59-s2`, `p31e-c7-xml10-r59-s2a` |
 | r60 | 2026-11-13 | 31f | running: §31e r60 the remainder name row: r59's flat corpus (400 minerals at 500 appearances) plus 64 remainder name rows for every mineral (v7/stage2a10f_q1; a name asked on what the first assignment leaves, the chain's second step; no probe pair drawn), r59's mix, held at 2.13757e-5 from p31b-c7-xml10-r57-s2 with its moments; Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31e) | `p31f-c7-xml10-r60-s2`, `p31f-c7-xml10-r60-s2a` |
+| r61 | 2026-11-14 | 31g | running: §31e r61 the long run from scratch, through quarter 1 of 4 (v7/stage2a10g_q1: a quarter of a10b's rows, every mineral raised toward its level in pairings -- 3,500 / 2,500 / 1,500 for the tiers, then halving every 100 positions to a floor of 500 -- the read and stop rows off the added mixtures, the dose arm, the remainder rows, the species -> elements fact rows once more, replay 30 %), held at 2.13757e-5 from p27b-c7-xml4-r44-s1 with its moments; Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31e) | `p31g-c7-xml10-r61-s2-e025` |
 
 ## Corpora
 
@@ -226,6 +227,7 @@ Every training launch since the first, in order; the next takes r61. A number is
 | `p31e-c7-xml10-r59-s2a` |  | `p31e-c7-xml10-r59-s2` | 2026-11-13 |  | §31e p31b's own anneal (1,000 steps, 1-sqrt, 0.29937 of v7/stage2a10l) after the flat stage; p31b-s2a the control, p31d-s2a the comparison -- F1 the r58 minerals at 500 with an unstaged partner 51.3 whole masks (control 19.8; paired +31.5, 28.4 .. 34.7): REPRODUCED by the rule at the edge of r58's 500-level interval, r58's twenty 500-level minerals -10.0 (-16.1 .. -3.3) against r58; F2 a staged partner +2.0 (no effect, dose probe) / +3.4 (helps, staged probe); F3 every phase named 55.8 both staged against 33.0 a staged mineral leading an unstaged one (the flat build lifts the chain), 53.1 on the staged probe; F5 the 200 new minerals 55.8 / 56.8; C1 controls +1.4 (within 3); N1 first name 91.4 / 86.0 where a staged mineral leads, but 4 - 8 points DOWN where an unstaged one leads (its wrong names are staged minerals' 46 % of the time, control 17 %); mf2 chain 40.6 / 17.9 / 26.3 (p31b 34.8 / 12.4 / 20.7); facts 91.0 / 82.8 (95.6 / 89.1); GENERAL 54.73 (56.49), wikitext 28.32 (23.99), LAMBADA 35.8 (38.3), copy 0.155, MMLU 33.19 raw / 35.31 debiased (no flag). An experiment, not a candidate (PROCEDURE §31e Result) |
 | `p31f-c7-xml10-r60-s2` |  | `p31b-c7-xml10-r57-s2` | 2026-11-13 |  | §31e r60 the remainder name row: r59's flat corpus plus 64 remainder name rows for every one of the 1,666 minerals (v7/stage2a10f_q1; a name asked on what the first assignment leaves, the chain's second step; no probe pair drawn), r59's mix; 5,057 steps at 26.72 M tok/h, 2026-11-13 23:03 - 2026-11-14 05:15, no fault. Held: GENERAL 53.40, wikitext 28.32, LAMBADA 33.8, copy 0.152, MMLU 30.37 raw / 33.36 debiased. The fp32 endpoint and moments kept (PROCEDURE §31e Result r60) |
 | `p31f-c7-xml10-r60-s2a` |  | `p31f-c7-xml10-r60-s2` | 2026-11-14 |  | §31e r60 p31b's own anneal after the stage; p31e-s2a (r59) the control for the row -- R1 THE ROW PAYS: the second name on a clean remainder, a staged mineral leading an unstaged one, 38.9 -> 78.0 (2 / 3 / 4 bands 64 / 73 / 77; Raman alone 68.6, with LIBS 87.4), as high for an unstaged follower as for a staged one; every phase named 62.9 staged leads unstaged (33.0), 64.7 both staged (55.8), 35.2 neither (16.3); the standard mf2 chain 64.1 LIBS / 34.0 Raman / 43.9 pooled (40.6 / 17.9 / 26.3; p31b 34.8 / 12.4 / 20.7), the best on file; guards: first name where a staged mineral leads WITHIN 3, the matrix's first name OUTSIDE 2 upward (73.4 against 63.8), singles' exact set OUTSIDE 3 upward (63.1 against 53.2), the stop WITHIN 2, the mask WITHIN 3 (+1.2); facts as r59 (91.4 / 81.7); GENERAL 54.28 (r59 54.73, p31b-s2a 56.49), wikitext 28.86, LAMBADA 35.0, copy 0.161, MMLU 32.17 raw / 35.56 debiased (no flag). An experiment on a quarter-staged corpus, not a candidate (PROCEDURE §31e Result r60) |
+| `p31g-c7-xml10-r61-s2-e025` |  | `p27b-c7-xml4-r44-s1` | 2026-11-14 |  | running: §31e r61 the long run from scratch, through quarter 1 of 4 (v7/stage2a10g_q1: a quarter of a10b's rows, every mineral raised toward its level in pairings -- 3,500 / 2,500 / 1,500 for the tiers, then halving every 100 positions to a floor of 500 -- the read and stop rows off the added mixtures, the dose arm, the remainder rows, the species -> elements fact rows once more, replay 30 %), held at 2.13757e-5 from p27b-c7-xml4-r44-s1 with its moments; Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31e) |
 
 ## Lineage
 
@@ -330,6 +332,7 @@ Every training launch since the first, in order; the next takes r61. A number is
           - `p31e-c7-xml10-r59-s2a`
         - `p31f-c7-xml10-r60-s2`
           - `p31f-c7-xml10-r60-s2a`
+      - `p31g-c7-xml10-r61-s2-e025`
   - `p24d-c6-xml1-r28-s0`
   - `p24e-c6-xml1-r29-s0`
   - `p24g-c6-xml1-r30-s0`
