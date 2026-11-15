@@ -109,14 +109,27 @@ def designs() -> list[tuple[int, str, str]]:
 
 
 # ── the samples ──────────────────────────────────────────────────────
-def build(seed: int = SEED, n_tuples: int = TUPLES) -> list[dict]:
+def tuples(seed: int = SEED, n_tuples: int = TUPLES):
+    """(the tuples, the pool's records, its peaks, the staged minerals)."""
     import probe_mixtures as pm
     import probe_steps as ps
 
     by, peaks, _ = pm.load_pool(ps.pl.RECORDS)
     staged = set(json.load(open(PLAN))["minerals"])
+    return draw(sorted(by), staged, n_tuples, seed), by, peaks, staged
+
+
+def tuple_pairs(ts: list[list[str]]) -> list[list[str]]:
+    """Every pair of minerals that share a tuple (a later build keeps them untrained with --forbid)."""
+    return [list(p) for p in sorted({tuple(sorted((a, b))) for t in ts for i, a in enumerate(t) for b in t[i + 1:]})]
+
+
+def build(seed: int = SEED, n_tuples: int = TUPLES) -> list[dict]:
+    import probe_steps as ps
+
+    ts, by, peaks, staged = tuples(seed, n_tuples)
     items = []
-    for t, names in enumerate(draw(sorted(by), staged, n_tuples, seed)):
+    for t, names in enumerate(ts):
         for n, scheme, cap in designs():
             spec = shown(mix_n([peaks[m] for m in names[:n]], shares(n, scheme), pm.MERGE_TOL), cap_of(n, cap))
             phases = [(m, ps.cx.record_elements(by[m])) for m in names[:n]]
@@ -230,7 +243,15 @@ def main() -> int:
     ap.add_argument("--server-log", default="")
     ap.add_argument("--rows", default="")
     ap.add_argument("--out", default="")
+    ap.add_argument("--pairs-out", default="", help='write the pairs that share a tuple ({"pairs": [...]}) and stop')
     args = ap.parse_args()
+    if args.pairs_out:
+        pairs = tuple_pairs(tuples()[0])
+        with open(args.pairs_out + ".tmp", "w", encoding="utf-8") as fh:
+            json.dump({"pairs": pairs, "about": "the pairs of minerals that share a tuple of the phase-scaling check (§31e)"}, fh, ensure_ascii=False)
+        os.replace(args.pairs_out + ".tmp", args.pairs_out)
+        print(f"{len(pairs)} pairs -> {args.pairs_out}")
+        return 0
     if args.run:
         return run(args)
     path = args.rows or os.path.join(B10, f"phase_scaling_{args.label}.jsonl")

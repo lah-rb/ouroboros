@@ -53,3 +53,7 @@ def test_the_draw_is_nested_and_balanced():
 def test_the_registered_rule():
     assert P.holds((-0.05, None, None, 9)) == "THE FIRST NAME HOLDS" and P.holds((-0.051, None, None, 9)) == "THE FIRST NAME FALLS"
     assert P.holds((0.02, None, None, 9)) == "THE FIRST NAME HOLDS" and P.holds((None, None, None, 0)) == "no read"
+
+
+def test_the_pairs_that_share_a_tuple():
+    assert P.tuple_pairs([["C", "A", "B"], ["A", "D", "C"]]) == [["A", "B"], ["A", "C"], ["A", "D"], ["B", "C"], ["C", "D"]]

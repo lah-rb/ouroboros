@@ -35,8 +35,10 @@ TONNES_TIERS = ((1e8, 1), (4e6, 2), (2e5, 3))  # world production, tonnes a year
 OVERRIDE = {"Quartz": 4.4e8, "Ilmenite": 9.4e6, "Rutile": 9.4e6}
 #: fixed nitrogen is not mined as the mineral the map lists for it (nitratine)
 DROP = {"Nitrogen(fixed) - Ammonia"}
-#: the operator's hand pass over the top names: mineral -> tier (1 - 3) or None for the decay; empty until ruled
-HAND: dict[str, int | None] = {}
+#: the operator's hand pass over the top names (2026-11-14, "Demote two riders"): mineral -> tier (1 - 3) or None for the
+#: decay. Both sat in tier 1 only through a commodity they serve in name (iron ore, phosphate rock); each falls to
+#: what its own association mass gives it
+HAND: dict[str, int | None] = {"Chlorapatite": 2, "Lepidocrocite": None}
 
 
 def split_mass(entries, resolve, groups: dict[str, tuple]) -> collections.Counter:

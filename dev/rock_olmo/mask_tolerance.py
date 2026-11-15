@@ -42,7 +42,8 @@ import el_drop as ed
 
 ARMS = ("as assigned", "whole mask", "no mask")
 PARTIAL = cp.LEFT[1:5]  # clean plus a shared band, short, the leader's own left in, both: not whole, a second name asked
-ESTIMATE = {True: 0.103, False: 0.208}  # PROCEDURE §31e "The steps multiplied": the gain with every remainder clean, by the class rates
+#: PROCEDURE §31e "The steps multiplied": the gain with every remainder clean, by the class rates -- r60's, the one model M3 was registered for
+ESTIMATES = {"p31f-s2a": {True: 0.103, False: 0.208}}
 HALF, BAND = 0.5, 0.03
 ANSWERS = ("the follower, kept", "the follower, dropped by its assignment", "another mineral", "the leader again", "the stop", "none")
 F = frozenset
@@ -83,9 +84,11 @@ def makes_delta(own: float | None, delta: float | None) -> str:
     return "THE PARTIAL MASK MAKES MOST OF THE DELTA" if own >= HALF * delta - 1e-9 else "UNDER HALF OF THE DELTA IS THE PARTIAL MASK'S"
 
 
-def holds(gain: float | None, estimate: float) -> str:
-    """M3's registered rule on the headline's gain with every mask whole."""
-    return "no read" if gain is None else "THE ESTIMATE HOLDS" if abs(gain - estimate) <= BAND + 1e-9 else "THE ESTIMATE IS OFF BY MORE THAN THREE POINTS"
+def holds(gain: float | None, estimate: float | None) -> str:
+    """M3's registered rule on the headline's gain with every mask whole (a model with no estimate on record has no rule)."""
+    if gain is None or estimate is None:
+        return "no read" if gain is None else "no estimate on record"
+    return "THE ESTIMATE HOLDS" if abs(gain - estimate) <= BAND + 1e-9 else "THE ESTIMATE IS OFF BY MORE THAN THREE POINTS"
 
 
 def summarize(facts: list[dict], rows: list[dict]) -> dict:
@@ -185,7 +188,7 @@ def pct(x, signed: bool = False) -> str:
     return ed.pct(x, signed)
 
 
-def section(form: str, libs: bool, facts: list[dict], rows: list[dict]) -> list[str]:
+def section(form: str, libs: bool, facts: list[dict], rows: list[dict], estimate: float | None = None) -> list[str]:
     S = summarize(facts, rows)
     arm = lambda a, sel=lambda r: True: [dict(r, right=r["ok"]) for r in rows if r["arm"] == a and sel(r)]  # noqa: E731
     part = lambda r: r["cls"] in PARTIAL  # noqa: E731
@@ -201,7 +204,7 @@ def section(form: str, libs: bool, facts: list[dict], rows: list[dict]) -> list[
           f"(as assigned − no mask {ed.diff_cell(a_n)}; whole mask − as assigned {ed.diff_cell(w_a)}; intervals resample followers).", "",
           f"**M2: {makes_delta(S['own'], S['delta'])}** — of the delta's {pct(S['delta'])} points, the partial-mask chains bring {pct(S['via_partial'])}: {pct(S['own'])} are the masks' own doing "
           f"(as assigned less no mask) and {pct(S['without'])} would be named with no mask at all; the rest of the delta is chains off the leader-first path.", "",
-          f"**M3: {holds(S['gain_whole'], ESTIMATE[libs])}** — with every first assignment whole the headline would be {pct(S['headline'] + S['gain_whole'])} ({pct(S['gain_whole'], True)}; the estimate on record {pct(ESTIMATE[libs], True)}); "
+          f"**M3: {holds(S['gain_whole'], estimate)}** — with every first assignment whole the headline would be {pct(S['headline'] + S['gain_whole'])} ({pct(S['gain_whole'], True)}; the estimate on record {pct(estimate, True)}); "
           f"with no mask at all {pct(S['headline'] + S['gain_none'])} ({pct(S['gain_none'], True)}).", ""]  # fmt: skip
     asked = [r for r in rows if r["arm"] == ARMS[0] and r["asked"]]
     L += [f"The re-ask against the file: `as assigned` gives the file's own second step (the follower named second and kept, or not) on "
@@ -221,7 +224,7 @@ def report(label: str) -> str:
     for form, libs in cp.FORMS:
         path = os.path.join(cp.B9, f"mask_tolerance_{label}_{'libs' if libs else 'raman'}.jsonl")
         if os.path.exists(path):
-            L += section(form, libs, [d for d in facts if d["libs"] == libs], [json.loads(line) for line in open(path)])
+            L += section(form, libs, [d for d in facts if d["libs"] == libs], [json.loads(line) for line in open(path)], ESTIMATES.get(label, {}).get(libs))
     return "\n".join(L) + "\n"
 
 

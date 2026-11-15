@@ -29,6 +29,7 @@ def test_the_registered_rules():
     assert M.works(0.5, 0.5, 0.5) == "THE PARTIAL MASK KEEPS UNDER HALF" and M.works(None, 0.9, 0.2) == "no read"  # a whole mask adding nothing: nothing to keep
     assert M.makes_delta(0.2, 0.4) == "THE PARTIAL MASK MAKES MOST OF THE DELTA" and M.makes_delta(0.1, 0.3) == "UNDER HALF OF THE DELTA IS THE PARTIAL MASK'S"
     assert M.holds(0.12, 0.103) == "THE ESTIMATE HOLDS" and M.holds(0.14, 0.103) == "THE ESTIMATE IS OFF BY MORE THAN THREE POINTS" and M.holds(None, 0.1) == "no read"
+    assert M.holds(0.12, None) == "no estimate on record" and M.ESTIMATES["p31f-s2a"] == {True: 0.103, False: 0.208}
 
 
 def _row(names, groups, every, part=False):
