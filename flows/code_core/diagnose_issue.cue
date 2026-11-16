@@ -192,7 +192,7 @@ diagnose_issue: #FlowDefinition & {
 			// traced_symbols mirrors investigation_turn: seed it here so the
 			// initial [] is in the accumulator from turn 0, the gate reads a
 			// real (growing) list, and the conclude recap shows the full trail.
-			publishes: ["diagnosis_session_id", "inference_session_id", "investigation_turn", "traced_symbols"]
+			publishes: ["diagnosis_session_id", "inference_session_id", "investigation_turn", "traced_symbols", "unresolved_symbols"]
 		}
 
 		// ══════════════════════════════════════════════════════════
@@ -346,6 +346,9 @@ diagnose_issue: #FlowDefinition & {
 					// action reads 0 every turn, the guard never sees the
 					// correction laps, and an invalid-target loop runs to the
 					// max-step crash.
+					// Names the project does not define (§20.1): refused on a
+					// repeat, never entered into traced_symbols.
+					"unresolved_symbols",
 					"trace_corrections",
 					"file_context",
 					"working_directory",
@@ -360,7 +363,7 @@ diagnose_issue: #FlowDefinition & {
 					{condition: "true", transition: "check_budget"},
 				]
 			}
-			publishes: ["investigation_turn", "traced_symbols", "trace_corrections"]
+			publishes: ["investigation_turn", "traced_symbols", "unresolved_symbols", "trace_corrections"]
 		}
 
 		// ══════════════════════════════════════════════════════════
@@ -438,6 +441,11 @@ diagnose_issue: #FlowDefinition & {
 				required: ["diagnosis_session_id"]
 				optional: [
 					"investigation_turn", "traced_symbols",
+					// §20.1: persisted onto the goal as diagnosis_unresolved.
+					"unresolved_symbols",
+					// §16.6/§20.2: how many times this session's conclusion was
+					// contradicted by the project and re-asked.
+					"conclusion_corrections",
 					// The investigate turn's full response object. When it
 					// carries choice=="conclude" with usable diagnosis
 					// fields, the action records THAT payload and skips its
@@ -454,6 +462,10 @@ diagnose_issue: #FlowDefinition & {
 					// correction injection names the missing keys and the
 					// session resumes (uncapped, so the retry is cheap and
 					// in-vocabulary).
+					// A second conclusion the project contradicts is not a
+					// diagnosis: the round ends failed with the reason (bail_reason),
+					// and the sweep re-diagnoses from the play-test (§11.3).
+					{condition: "result.conclusion_rejected == true", transition: "end_session_failure"},
 					{condition: "result.payload_incomplete == true", transition: "investigate"},
 					// Diagnosis ready — widen by pattern before closing.
 					{condition: "true", transition: "systemic_scan"},
@@ -484,6 +496,9 @@ diagnose_issue: #FlowDefinition & {
 				// recommended_flow == "retest". LOAD-BEARING — undeclared,
 				// _build_step_input filters it out before compile_diagnosis.
 				"test_guidance",
+				// §16.6/§20.2: the re-ask counter, and the reason a rejected
+				// conclusion ended the round (read by compile_report_failure).
+				"conclusion_corrections", "bail_reason",
 			]
 		}
 
@@ -653,7 +668,7 @@ diagnose_issue: #FlowDefinition & {
 		compile_report_failure: #StepDefinition & {
 			action:      "compile_directive_report"
 			description: "Summarize failed diagnosis for goal report"
-			context: optional: ["diagnosis_text"]
+			context: optional: ["diagnosis_text", "bail_reason"]
 			params: {
 				flow_name: "diagnose_issue"
 				status:    "failed"

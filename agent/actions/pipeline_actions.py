@@ -2347,6 +2347,58 @@ async def _run_authored_checks(effects, checks: list[dict]) -> dict:
     return {"passed": passed, "report": "\n\n".join(lines)}
 
 
+async def _quarantine_authored_file(effects, path: str, who: str) -> None:
+    """RELOCATE a retired authored test to .agent/quarantine/ (best-effort).
+    Left in tests/ it is harness residue wearing project clothes: it keeps
+    `pytest tests/` red in the deliverable, and scanners treat its imports as
+    project imports (a 2026-08-22 quality gate added pytest to a game's
+    runtime dependencies that way). .agent/ is excluded from staging, scans
+    and judging."""
+    if not path:
+        return
+    try:
+        await effects.makedirs(".agent/quarantine", exist_ok=True)
+        mv = await effects.run_command(
+            ["mv", path, f".agent/quarantine/{path.rsplit('/', 1)[-1]}"]
+        )
+        if getattr(mv, "return_code", 1) != 0:
+            logger.warning(
+                "%s: could not relocate quarantined test %s (left in place): %s",
+                who,
+                path,
+                str(getattr(mv, "stderr", ""))[:200],
+            )
+    except Exception as e:  # noqa: BLE001 — relocation is best-effort
+        logger.warning("%s: quarantine relocation failed for %s: %s", who, path, e)
+
+
+# What identifies WHICH assertion a pytest red stopped at: the failure site
+# (`file.py:LINE: Error`) and the first `E` line beneath it.
+_FAIL_SITE_RE = re.compile(r"(?m)^(\S+\.py:\d+): (\w+)$")
+_E_LINE_RE = re.compile(r"(?m)^E\s+(.*)$")
+
+
+def _failure_signature(output: str) -> tuple[str, str, str]:
+    """(first failing node, first failure site, first E line) of a pytest
+    run — empty strings for whatever the output lacks."""
+    nodes, _ok = _parse_pytest_output(output or "")
+    site = _FAIL_SITE_RE.search(output or "")
+    e_line = _E_LINE_RE.search(output or "")
+    return (
+        nodes[0] if nodes else "",
+        f"{site.group(1)}: {site.group(2)}" if site else "",
+        e_line.group(1).strip() if e_line else "",
+    )
+
+
+def _same_failure(red_before: str, red_after: str) -> bool:
+    """True when two reds stopped at the same node, site and message — the
+    test never reached what changed between them (FIX_LIST tier_20260924
+    §1.1: commit 6131's test was red at line 56 before and after the fix)."""
+    a, b = _failure_signature(red_before), _failure_signature(red_after)
+    return bool(a[0]) and a == b
+
+
 def _harness_red(output: str) -> bool:
     """True when a red never reached an assertion — a broken test harness.
 
@@ -2561,29 +2613,7 @@ async def action_reconcile_acceptance(step_input: StepInput) -> StepOutput:
             # .agent/ is already excluded from staging, scans, and judging,
             # and the pending warning above names the new location.
             _qpath = str((getattr(goal, "authored_test", None) or {}).get("path") or "")
-            if _qpath:
-                try:
-                    await effects.makedirs(".agent/quarantine", exist_ok=True)
-                    _mv = await effects.run_command(
-                        [
-                            "mv",
-                            _qpath,
-                            f".agent/quarantine/{_qpath.rsplit('/', 1)[-1]}",
-                        ]
-                    )
-                    if getattr(_mv, "return_code", 1) != 0:
-                        logger.warning(
-                            "reconcile: could not relocate quarantined test "
-                            "%s (left in place): %s",
-                            _qpath,
-                            str(getattr(_mv, "stderr", ""))[:200],
-                        )
-                except Exception as _e:  # noqa: BLE001 — relocation is best-effort
-                    logger.warning(
-                        "reconcile: quarantine relocation failed for %s: %s",
-                        _qpath,
-                        _e,
-                    )
+            await _quarantine_authored_file(effects, _qpath, "reconcile")
             logger.warning(
                 "reconcile: QUARANTINED authored test on '%s' after %d "
                 "behaviour contradictions",

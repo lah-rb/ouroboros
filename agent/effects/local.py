@@ -282,6 +282,16 @@ class LocalEffects:
         ctx.setdefault("branch", get_current_branch())
         return await self._history.checkpoint(source, trigger, ctx)
 
+    async def history_restore(self, commit_sha: str, trigger: str = "") -> bool:
+        """Restore the workspace tree to a recorded commit through the store
+        (see HistoryStore.restore_tree). False when history is off or has no
+        snapshotter — the caller then reports that the edit stayed."""
+        if self._history is None:
+            return False
+        ctx = dict(get_step_context() or {})
+        ctx.setdefault("branch", get_current_branch())
+        return await self._history.restore_tree(commit_sha, trigger=trigger, ctx=ctx)
+
     async def history_close(self, final_status: str = "ended") -> None:
         """Finalize the ledger into the run's summary and close the store.
         Called by drain_effects at teardown; events after this only fold

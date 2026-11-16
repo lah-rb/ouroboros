@@ -53,6 +53,17 @@ GUIDANCE = (
 )
 
 
+# The conclude step now checks a `fix` against its file (FIX_LIST tier_20260924
+# §20.2): the targets these fixtures name must exist, with their symbols.
+_FILES = {
+    "engine.py": "class GameEngine:\n    def _do_attack(self):\n        pass\n",
+    "x.py": "def f():\n    pass\n",
+    "src/x.py": "def f():\n    pass\n",
+    "flask/helpers.py": "def make_response():\n    pass\n",
+    "world.json": "{}",
+}
+
+
 def _mission(goals=None) -> MissionState:
     return MissionState(
         objective="t",
@@ -122,7 +133,7 @@ async def test_list_valued_guidance_joins_to_clean_steps():
         )
         + "\n```"
     )
-    effects = MockEffects(inference_responses=[fenced])
+    effects = MockEffects(inference_responses=[fenced], files=_FILES)
     out = await action_conclude_diagnosis(
         _conclude_input(effects, diagnosis_session_id="s", investigation_turn=1)
     )
@@ -136,7 +147,7 @@ async def test_list_valued_guidance_joins_to_clean_steps():
 async def test_retest_without_guidance_is_demoted():
     """A retest verdict with no steps is an unactionable promise — the sweep
     would dispatch a session no better charted than the one that failed."""
-    effects = MockEffects(inference_responses=[_retest_json(guidance="")])
+    effects = MockEffects(inference_responses=[_retest_json(guidance="")], files=_FILES)
     out = await action_conclude_diagnosis(
         _conclude_input(effects, diagnosis_session_id="s", investigation_turn=1)
     )
@@ -167,7 +178,7 @@ async def test_guidance_on_a_fix_verdict_is_kept():
         )
         + "\n```"
     )
-    effects = MockEffects(inference_responses=[fenced])
+    effects = MockEffects(inference_responses=[fenced], files=_FILES)
     out = await action_conclude_diagnosis(
         _conclude_input(effects, diagnosis_session_id="s", investigation_turn=1)
     )
@@ -195,7 +206,7 @@ async def test_a_fix_verdicts_guidance_reaches_the_post_fix_retest():
         )
         + "\n```"
     )
-    effects = MockEffects(inference_responses=[fenced], mission=mission)
+    effects = MockEffects(inference_responses=[fenced], mission=mission, files=_FILES)
     await action_conclude_diagnosis(
         _conclude_input(
             effects, goal.id, diagnosis_session_id="s", investigation_turn=1
@@ -234,7 +245,7 @@ async def test_a_later_fix_verdict_clears_stale_goal_guidance():
         '```json\n{"target_file": "x.py", "target_symbol": "f", "kind": "fix",'
         ' "recommended_flow": "file_ops"}\n```'
     )
-    effects = MockEffects(inference_responses=[fenced], mission=mission)
+    effects = MockEffects(inference_responses=[fenced], mission=mission, files=_FILES)
     await action_conclude_diagnosis(
         _conclude_input(
             effects, goal.id, diagnosis_session_id="s", investigation_turn=1

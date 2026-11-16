@@ -3080,6 +3080,274 @@ async def _sweep_capability_build(goal: Any, last_report: Any) -> StepOutput:
     )
 
 
+# ── The authored test runs the moment the fix lands ──────────────────
+# (FIX_LIST tier_20260924 §1.1 / §5.1 / §12.2). The goal's authored
+# regression test — probed RED against the broken code when it was armed —
+# used to be consulted only by the next play-test's acceptance gate, three
+# behavioural rounds after the edit. Run at landing it answers three
+# questions at once: a test red at the SAME assertion as before the fix
+# never reached what the fix changed (drop it, before it vetoes a working
+# feature); a test that was green and is red now was broken BY the fix
+# (reject the fix, revert the tree, re-diagnose with the failure); a green
+# test is the behavioural check a syntax-and-startup "pass" never was.
+
+# Flows whose writes are "the fix" when the history store's commits are read
+# backwards from a landed edit. Any other flow's workspace change ends the
+# walk: no revert rather than a wrong one.
+_FIX_FLOWS = frozenset(
+    {
+        "file_ops",
+        "patch",
+        "rewrite",
+        "add_symbol",
+        "create_file",
+        "patch_module",
+        "data_patch",
+    }
+)
+
+
+def _fix_round_parent(commits: list[dict]) -> str:
+    """The tree before the latest run of fix-flow commits: the parent of the
+    oldest trailing commit a fix flow wrote. Commits that moved only mission
+    state (workspace_changed False — every save_mission makes one) are
+    stepped over. "" when the tail holds no fix commit."""
+    parent = ""
+    for row in reversed(commits or []):
+        if not row.get("workspace_changed", True):
+            continue
+        if str(row.get("flow", "") or "") not in _FIX_FLOWS:
+            break
+        parent = str(row.get("parent_sha", "") or "")
+    return parent
+
+
+def _load_fix_commits(effects: Any) -> list[dict]:
+    store = getattr(effects, "history", None)
+    working_dir = (
+        str(getattr(store, "working_dir", "") or "") if store is not None else ""
+    )
+    if not working_dir:
+        return []
+    from agent.history import reader
+
+    try:
+        return reader.load_commits(os.path.join(working_dir, ".agent"))
+    except Exception:  # noqa: BLE001 — no readable commits means no revert
+        logger.debug("history commits unreadable", exc_info=True)
+        return []
+
+
+async def _revert_fix_tree(effects: Any, trigger: str) -> str:
+    """Restore the workspace to the tree before the fix round through the
+    history store. Returns the commit the tree was restored to, "" when the
+    store cannot do it — the edit then stays, and the diagnosis is told."""
+    restore = getattr(effects, "history_restore", None)
+    if restore is None:
+        return ""
+    parent = _fix_round_parent(_load_fix_commits(effects))
+    if not parent:
+        return ""
+    try:
+        ok = await restore(parent, trigger=trigger)
+    except Exception:  # noqa: BLE001 — a failed revert is reported, never raised
+        logger.warning(
+            "authored test at landing: revert to %s failed", parent[:12], exc_info=True
+        )
+        return ""
+    return parent if ok else ""
+
+
+def _failed_attempts_context(goal: Any) -> list[dict]:
+    """The attempt dicts a diagnosis seed renders, each carrying the goal's
+    cross-round ledgers (the renderer reads them off the last one)."""
+    traced = list(getattr(goal, "diagnosis_traced", []) or [])
+    unresolved = list(getattr(goal, "diagnosis_unresolved", []) or [])
+    return [
+        {
+            "target_file": a.target_file,
+            "target_symbol": getattr(a, "target_symbol", ""),
+            "flow": a.flow,
+            "reason": a.reason,
+            "diagnosis_summary": a.diagnosis_summary,
+            "pre_headline": getattr(a, "pre_headline", ""),
+            "prior_traced": traced,
+            "prior_unresolved": unresolved,
+        }
+        for a in getattr(goal, "failed_attempts", None) or []
+    ]
+
+
+_PYTEST_SPOKE_RE = re.compile(r"(?m)^(FAILED|ERROR) |\b\d+ (passed|failed|errors?)\b")
+
+
+def _pytest_spoke(report: str) -> bool:
+    """True when the output carries a pytest result line — a verdict, as
+    opposed to a shell or interpreter error before any test ran."""
+    return bool(_PYTEST_SPOKE_RE.search(report or ""))
+
+
+def _failure_site(report: str) -> str:
+    from agent.actions.pipeline_actions import _failure_signature
+
+    node, site, e_line = _failure_signature(report)
+    return (
+        " ".join(x for x in (node, site, e_line) if x)
+        or "no failure site in the output"
+    )
+
+
+async def _authored_test_at_landing(
+    goal: Any,
+    mission: Any,
+    effects: Any,
+    goal_mode: str,
+    run_command: str,
+    interactive_prompt: str,
+) -> StepOutput | None:
+    """Run the goal's authored test now that a fix landed. None lets the
+    sweep carry on to the retest (the test is green, red for a new reason,
+    dropped, or could not be judged); a StepOutput is the regression
+    dispatch."""
+    from agent.actions.pipeline_actions import (
+        _quarantine_authored_file,
+        _run_authored_checks,
+        _same_failure,
+    )
+    from agent.persistence.models import NoteRecord
+
+    rec = dict(getattr(goal, "authored_test", None) or {})
+    command = str(rec.get("command", "") or "")
+    path = str(rec.get("path", "") or "")
+    if not command or effects is None or rec.get("quarantined"):
+        return None
+    observed = await _run_authored_checks(
+        effects, [{"command": command, "timeout": rec.get("timeout", 30)}]
+    )
+    report = str(observed.get("report", "") or "")
+    if "(could not be run" in report or not _pytest_spoke(report):
+        # No test result at all (a shell that could not find python, a
+        # missing pytest, a crash before collection) is neither red nor
+        # green: unjudged, and the record keeps its last real result.
+        logger.info(
+            "authored test at landing: %s produced no test result for '%s' — "
+            "unjudged (%s)",
+            path,
+            goal.description[:50],
+            report.strip().splitlines()[-1][:120] if report.strip() else "no output",
+        )
+        return None
+    was_green = rec.get("last_result") == "green"
+    rec["last_result"] = "green" if observed.get("passed") else "red"
+    rec["last_run"] = report
+    goal.authored_test = rec
+    if observed.get("passed"):
+        logger.info(
+            "authored test at landing: %s GREEN for '%s' — retesting",
+            path,
+            goal.description[:50],
+        )
+        return None
+    if was_green:
+        # §5.1: green before the edit, red after it — the fix broke the
+        # behaviour the test protects. Reject it: revert the tree where the
+        # store can, and re-diagnose with the failure as the evidence. The
+        # test is never quarantined for this.
+        reverted = await _revert_fix_tree(
+            effects, trigger=f"authored test {path} regressed"
+        )
+        if goal.failed_attempts:
+            goal.failed_attempts[-1].reason = (
+                f"regressed the authored test {path} (green before the edit, "
+                f"red after it): {_failure_site(report)}"
+            )
+        state = (
+            "The workspace was restored to the tree before the edit "
+            f"(commit {reverted[:12]})."
+            if reverted
+            else "The edit is still in place (the history store could not restore the tree)."
+        )
+        what = (
+            f"The fix regressed the authored test `{path}`: it was green before this "
+            f"edit and is red after it. {state}"
+        )
+        dispatch_config = {
+            "goal_id": goal.id,
+            "goal_description": goal.description,
+            "goal_type": "functional",
+            "goal_files": goal.associated_files or [],
+            "flow": "diagnose_issue",
+            "target_file_path": "",
+            "flow_directive": (
+                "The last edit broke the authored regression test that protects "
+                "this goal's behaviour (it was green before the edit). Diagnose "
+                "what the edit changed against what the test asserts:\n"
+                + goal.description
+            ),
+            "error_output": report,
+            "what_happened": what,
+            "error_headline": f"authored test {path} regressed by the fix",
+            "failed_attempts_context": _failed_attempts_context(goal),
+        }
+        logger.warning(
+            "authored test at landing: %s REGRESSED by the fix for '%s' — %s; "
+            "re-diagnosing",
+            path,
+            goal.description[:50],
+            "tree reverted" if reverted else "edit left in place",
+        )
+        if effects:
+            await effects.save_mission(mission)
+        return StepOutput(
+            result={"sweep_complete": False, "needs_fix": True},
+            observations=(
+                f"Functional sweep: the fix regressed authored test {path} on "
+                f"'{goal.description[:50]}' — re-diagnosing"
+            ),
+            context_updates={"dispatch_config": dispatch_config},
+        )
+    if rec.get("red_evidence") and _same_failure(str(rec.get("red_evidence")), report):
+        # §1.1: red at the same assertion before and after the fix — the
+        # test never reached what the fix changed. Drop it now, before it
+        # vetoes a working feature; the play-test judges the fix.
+        rec["quarantined"] = (
+            "red at the same assertion before and after the fix — the test "
+            "never reached what the fix changed"
+        )
+        goal.authored_test = rec
+        for c in goal.acceptance_checks or []:
+            if c.get("source") == "authored":
+                c["required"] = False
+        await _quarantine_authored_file(effects, path, "landing")
+        mission.notes.append(
+            NoteRecord(
+                content=(
+                    f"authored regression test DROPPED at fix landing for "
+                    f"'{goal.description[:70]}': {rec['quarantined']} "
+                    f"({_failure_site(report)})"
+                ),
+                category="failure_analysis",
+                tags=["authored_test", "dropped"],
+                source_flow="functional_sweep",
+            )
+        )
+        logger.warning(
+            "authored test at landing: %s DROPPED for '%s' — red at the same "
+            "assertion before and after the fix",
+            path,
+            goal.description[:50],
+        )
+        return None
+    logger.info(
+        "authored test at landing: %s red for a new reason after the fix for "
+        "'%s' (%s) — the play-test decides",
+        path,
+        goal.description[:50],
+        _failure_site(report),
+    )
+    return None
+
+
 async def _sweep_after_file_ops(
     goal: Any,
     mission: Any,
@@ -3158,6 +3426,12 @@ async def _sweep_after_file_ops(
     )
 
     if report_status == "success":
+        # The authored test runs the moment the fix lands (§1.1/§5.1/§12.2).
+        landing = await _authored_test_at_landing(
+            goal, mission, effects, goal_mode, run_command, interactive_prompt
+        )
+        if landing is not None:
+            return landing
         # Repair goal: re-test against the repo's OWN suite, and run a
         # cheap COLLECTION FLOOR first. An edit that breaks imports (the
         # astropy `str | None` on py3.9) fails the WHOLE suite at
@@ -3218,6 +3492,9 @@ async def _sweep_after_file_ops(
                                 "pre_headline": getattr(a, "pre_headline", ""),
                                 "prior_traced": list(
                                     getattr(goal, "diagnosis_traced", []) or []
+                                ),
+                                "prior_unresolved": list(
+                                    getattr(goal, "diagnosis_unresolved", []) or []
                                 ),
                             }
                             for a in goal.failed_attempts
@@ -3300,6 +3577,9 @@ async def _sweep_after_file_ops(
                 # dict (same value) — the seed renderer reads it off the last
                 # one. Rides existing plumbing: no new flow input needed.
                 "prior_traced": list(getattr(goal, "diagnosis_traced", []) or []),
+                "prior_unresolved": list(
+                    getattr(goal, "diagnosis_unresolved", []) or []
+                ),
             }
             for a in goal.failed_attempts
         ]
@@ -3939,6 +4219,9 @@ async def _sweep_interact_failure(
                 # dict (same value) — the seed renderer reads it off the last
                 # one. Rides existing plumbing: no new flow input needed.
                 "prior_traced": list(getattr(goal, "diagnosis_traced", []) or []),
+                "prior_unresolved": list(
+                    getattr(goal, "diagnosis_unresolved", []) or []
+                ),
             }
             for a in goal.failed_attempts
         ]

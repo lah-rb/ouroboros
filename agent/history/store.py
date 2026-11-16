@@ -556,6 +556,48 @@ class HistoryStore:
 
     # ── summary / runs row / close ────────────────────────────────────
 
+    async def restore_tree(
+        self, commit_sha: str, *, trigger: str = "", ctx: Optional[dict] = None
+    ) -> bool:
+        """Make the workspace equal to ``commit_sha``'s tree from inside the
+        running mission, the way `history rollback` does from the CLI: a
+        pre_rollback checkpoint (so the state being undone stays readable),
+        the restore, a rollback checkpoint and a rollback event. Mission
+        state files are kept. False without a snapshotter."""
+        if self._snapshotter is None:
+            return False
+        ctx = ctx or {}
+        pre = (
+            await self.checkpoint(
+                "pre_rollback", trigger=trigger or commit_sha, ctx=ctx, force=True
+            )
+            or self.head()
+        )
+        report = await asyncio.to_thread(
+            self._snapshotter.restore, commit_sha, keep_agent_state=True
+        )
+        post = (
+            await self.checkpoint("rollback", trigger=trigger or commit_sha, ctx=ctx)
+            or self.head()
+        )
+        self.ingest(
+            {
+                "event_type": "rollback",
+                "mission_id": self.mission_id,
+                "flow": ctx.get("flow", ""),
+                "step": ctx.get("step", ""),
+                "target_commit": commit_sha,
+                "turn_id": "",
+                "pre_rollback_commit": pre,
+                "rollback_commit": post,
+                "restored": list(getattr(report, "restored", []) or []),
+                "deleted": list(getattr(report, "deleted", []) or []),
+                "skipped": list(getattr(report, "skipped", []) or []),
+                "keep_mission_state": True,
+            }
+        )
+        return True
+
     def summary_path(self) -> str:
         return os.path.join(self.history_dir, "runs", f"{self.run_id}.summary.json")
 

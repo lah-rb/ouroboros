@@ -19,6 +19,16 @@ from agent.actions.diagnosis_session_actions import action_conclude_diagnosis
 from agent.effects.mock import MockEffects
 from agent.models import FlowMeta, StepInput
 
+# The conclude step now checks a `fix` against its file (FIX_LIST tier_20260924
+# §20.2): the targets these fixtures name must exist, with their symbols.
+_FILES = {
+    "engine.py": "class GameEngine:\n    def _do_attack(self):\n        pass\n",
+    "x.py": "def f():\n    pass\n",
+    "src/x.py": "def f():\n    pass\n",
+    "flask/helpers.py": "def make_response():\n    pass\n",
+    "world.json": "{}",
+}
+
 
 def _step_input(effects: MockEffects, **context) -> StepInput:
     return StepInput(
@@ -198,7 +208,7 @@ async def test_conclude_persists_expected_error_onto_goal():
         "}\n"
         "```"
     )
-    effects = MockEffects(inference_responses=[fenced], mission=mission)
+    effects = MockEffects(inference_responses=[fenced], mission=mission, files=_FILES)
     out = await action_conclude_diagnosis(
         _step_input_with_goal(
             effects, goal.id, diagnosis_session_id="s", investigation_turn=1
@@ -224,7 +234,7 @@ async def test_conclude_clears_stale_expected_error_on_redigagnose():
     fenced = (
         '```json\n{"target_file": "x.py", "target_symbol": "f", "kind": "fix"}\n```'
     )
-    effects = MockEffects(inference_responses=[fenced], mission=mission)
+    effects = MockEffects(inference_responses=[fenced], mission=mission, files=_FILES)
     out = await action_conclude_diagnosis(
         _step_input_with_goal(
             effects, goal.id, diagnosis_session_id="s", investigation_turn=1
@@ -302,11 +312,12 @@ async def test_no_answer_path_still_runs_the_fallback_inference():
     """No investigation_response at all (retries exhausted / crash guard):
     the legacy CONCLUDE_PROMPT inference is the fallback, unchanged."""
     effects = MockEffects(
+        files=_FILES,
         inference_responses=[
             '```json\n{"target_file": "src/x.py", "target_symbol": "f", '
             '"root_cause": "r", "change_spec": "c", "kind": "code_fix", '
             '"confidence": "medium", "recommended_flow": "file_ops"}\n```'
-        ]
+        ],
     )
     out = await action_conclude_diagnosis(
         _step_input(effects, diagnosis_session_id="s1", investigation_turn=9)

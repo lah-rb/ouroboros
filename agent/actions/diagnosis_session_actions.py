@@ -508,6 +508,25 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
                 "current evidence implicates it specifically. Spend your "
                 "traces on what earlier rounds have NOT seen."
             )
+        # Names earlier rounds asked to trace that the project does not
+        # define (FIX_LIST tier_20260924 §20.1). They used to sit in the
+        # ledger above as "already traced"; a round then reasoned "the
+        # ledger says traced, so it exists" and targeted one of them.
+        _unresolved = []
+        for att in reversed(recent):
+            if isinstance(att, dict) and att.get("prior_unresolved"):
+                _unresolved = [str(s) for s in att["prior_unresolved"] if s]
+                break
+        if _unresolved:
+            parts.append("")
+            parts.append(
+                "Names earlier rounds asked to trace that are NOT in this project:"
+            )
+            parts.append("  " + ", ".join(_unresolved))
+            parts.append(
+                "They do not exist — do not target, trace or reason from them. "
+                "Trace a file's index to see what it does define."
+            )
 
         # Target-repeat guard. 902 round: the prior "Note: X has been patched
         # multiple times… Consider a different target" framing was soft advice
@@ -637,6 +656,9 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
         # canonicalized to ``file:symbol_part`` (no leading/trailing
         # whitespace, exact symbol the action successfully traced).
         "traced_symbols": [],
+        # Names asked for that the project does not define (§20.1) — kept
+        # out of traced_symbols so a guess never becomes a fact.
+        "unresolved_symbols": [],
     }
     queue_injection(context_updates, step_input.context, seed_prompt)
 
@@ -901,6 +923,14 @@ async def action_execute_symbol_trace(step_input: StepInput) -> StepOutput:
             f"symbol or pick `conclude` if you have enough "
             f"evidence."
         )
+    # A name the file does not define (§20.1): the earlier observation
+    # already showed the file in its place; asking again returns nothing new.
+    if canonical_ref in (ctx.get("unresolved_symbols") or []):
+        return _correction(
+            f"`{canonical_ref}` is not defined in `{file_part}` — the earlier "
+            f"observation showed the file itself in its place. Trace a symbol "
+            f"the file does define, a line range, or pick `conclude`."
+        )
 
     # ── 2. Read the file ────────────────────────────────────────
     from agent.actions.ast_actions import action_extract_symbol_bodies
@@ -1075,16 +1105,162 @@ async def action_execute_symbol_trace(step_input: StepInput) -> StepOutput:
     # conclude prompt (v11) both read this list. canonical_ref is already
     # file_part:symbol_part stripped of whitespace from the validation block
     # above.
+    # ONLY A RESOLVED SYMBOL ENTERS THE LEDGER (FIX_LIST tier_20260924
+    # §20.1). trace_function shows the file itself when the name is not in
+    # its symbol table (symbol_count 0); recording that name as "traced"
+    # made guesses into facts — a later round's seed listed six engine.py
+    # methods that never existed, and the conclusion targeted one. An
+    # unresolved name goes to its own list, and the seed shows it as "not
+    # in this project".
+    resolved = int((trace_output.result or {}).get("symbol_count", 0) or 0) > 0
     new_traced = list(traced_symbols)
-    new_traced.append(canonical_ref)
+    new_unresolved = list(ctx.get("unresolved_symbols") or [])
+    if resolved:
+        new_traced.append(canonical_ref)
+    elif canonical_ref not in new_unresolved:
+        new_unresolved.append(canonical_ref)
     return StepOutput(
-        result={"trace_ok": True},
-        observations=f"Turn {turn + 1}: traced {canonical_ref}",
+        result={"trace_ok": True, "resolved": resolved},
+        observations=(
+            f"Turn {turn + 1}: traced {canonical_ref}"
+            + ("" if resolved else " (not defined — shown the file instead)")
+        ),
         context_updates={
             **pending,
             "investigation_turn": turn + 1,
             "traced_symbols": new_traced,
+            "unresolved_symbols": new_unresolved,
         },
+    )
+
+
+# ── A conclusion is checked against the project before anything dispatches
+# on it (FIX_LIST tier_20260924 §16.6 / §20.2). Two facts the project itself
+# can state: whether the symbol a `fix` targets exists in its file, and
+# whether a test the conclusion says is failing actually fails. Conclusion
+# 83727 targeted `GameEngine._dispatch_command`, which engine.py never
+# defined, and file_ops added it; conclusion 104251 rewrote both NPCs'
+# dialogue because `test_npc_dialogue_hints_…` "fails" — it passed. Each
+# check refutes only what it can see: a file with no extractable symbols,
+# or a project whose tests cannot be listed or run, is left unjudged.
+
+_CITED_TEST_RE = re.compile(r"\btest_[A-Za-z0-9_]+")
+# A cited name is a claim of FAILURE only when the sentence around it says so.
+_FAILURE_WORDS_RE = re.compile(r"fail|\bred\b|error|assert|broken|regress", re.I)
+_LIST_TESTS_CMD = "grep -rnoE 'def test_[A-Za-z0-9_]+' --include='*.py' . 2>/dev/null"
+_FIX_KINDS = ("fix", "code_fix")
+
+
+def _cited_failing_tests(text: str) -> list[str]:
+    """Test names the text presents as failing (a failure word within the
+    same ~120 characters), in order of first mention."""
+    names: list[str] = []
+    for m in _CITED_TEST_RE.finditer(text or ""):
+        lo, hi = max(0, m.start() - 120), m.end() + 120
+        if _FAILURE_WORDS_RE.search(text[lo:hi]) and m.group(0) not in names:
+            names.append(m.group(0))
+    return names
+
+
+async def _project_tests(effects: Any) -> dict[str, list[str]] | None:
+    """{test_name: [files]} from one grep over the workspace. None when the
+    project cannot be listed — unjudged, never a violation."""
+    try:
+        res = await effects.run_command(["/bin/sh", "-c", _LIST_TESTS_CMD], timeout=60)
+    except Exception:  # noqa: BLE001
+        return None
+    if getattr(res, "return_code", 1) not in (0, 1):  # grep: 1 = no matches
+        return None
+    found: dict[str, list[str]] = {}
+    for line in (getattr(res, "stdout", "") or "").splitlines():
+        m = re.match(r"^(.*?):\d+:def (test_[A-Za-z0-9_]+)$", line.strip())
+        if m:
+            found.setdefault(m.group(2), []).append(m.group(1).lstrip("./"))
+    return found
+
+
+async def _refute_cited_tests(effects: Any, text: str) -> str:
+    """The reason the conclusion's cited failing test refutes it, or ""."""
+    cited = _cited_failing_tests(text)
+    if not cited:
+        return ""
+    tests = await _project_tests(effects)
+    if tests is None:
+        logger.info(
+            "conclude: cited tests unjudged — the project's tests could not be listed"
+        )
+        return ""
+    for name in cited:
+        # The model truncates long names; a unique prefix still names the test.
+        matches = (
+            [name] if name in tests else sorted(n for n in tests if n.startswith(name))
+        )
+        if not matches:
+            return f"no test named `{name}` exists in this project."
+        real = matches[0]
+        cmd = f"python -m pytest -q --no-header -p no:cacheprovider {tests[real][0]} -k {real}"
+        try:
+            res = await effects.run_command(["/bin/sh", "-c", cmd], timeout=120)
+        except Exception:  # noqa: BLE001
+            logger.info("conclude: `%s` unjudged — it could not be run", real)
+            continue
+        out = (
+            (getattr(res, "stdout", "") or "") + (getattr(res, "stderr", "") or "")
+        ).strip()
+        if getattr(res, "return_code", 1) == 0 and "passed" in out:
+            return f"`{real}` is not failing — it passes:\n$ {cmd}\n{out}"
+        # red, or nothing collected: the premise holds or cannot be judged
+    return ""
+
+
+async def _refute_target_symbol(
+    effects: Any, cu: dict, traced_symbols: list[str]
+) -> str:
+    """The reason a `fix` on a symbol the file does not define refutes the
+    conclusion, or "". A symbol a resolved trace showed exists by
+    construction; a file with nothing extractable is unjudged."""
+    kind = str(cu.get("diagnosis_kind", "") or "").strip().lower()
+    if kind not in _FIX_KINDS or cu.get("recommended_flow") == "retest":
+        return ""
+    target_file = str(cu.get("target_file", "") or "").strip()
+    target_symbol = str(cu.get("target_symbol", "") or "").strip()
+    if not target_file or not target_symbol:
+        return ""
+    if f"{target_file}:{target_symbol}" in (traced_symbols or []):
+        return ""
+    try:
+        fc = await effects.read_file(target_file)
+    except Exception:  # noqa: BLE001
+        return ""
+    if not getattr(fc, "exists", False):
+        return (
+            f"`{target_file}` does not exist in this project; a `{kind}` changes "
+            f"code that exists (a file that must be created is kind `new_file`)."
+        )
+    from agent.repomap import extract_file_symbols
+
+    try:
+        defs, _refs = extract_file_symbols(
+            target_file, getattr(fc, "content", "") or ""
+        )
+    except Exception:  # noqa: BLE001
+        return ""
+    if not defs:
+        return ""
+    names: set[str] = set()
+    listed: list[str] = []
+    for d in defs:
+        names.add(d.name)
+        qualified = f"{d.parent}.{d.name}" if d.parent else d.name
+        names.add(qualified)
+        listed.append(qualified)
+    if target_symbol in names:
+        return ""
+    return (
+        f"`{target_symbol}` is not defined in `{target_file}`. It defines: "
+        f"{', '.join(sorted(set(listed)))}. A `{kind}` changes code that exists — "
+        f"name one of these; if the symbol must be created, conclude with kind "
+        f"`enhancement` and say what calls it."
     )
 
 
@@ -1117,6 +1293,9 @@ async def action_conclude_diagnosis(
     traced_symbols = step_input.context.get("traced_symbols")
     if not isinstance(traced_symbols, list):
         traced_symbols = []
+    unresolved_symbols = step_input.context.get("unresolved_symbols")
+    if not isinstance(unresolved_symbols, list):
+        unresolved_symbols = []
 
     # ── Inline conclude payload (2026-08-19: one menu shape per session) ──
     # The investigate turn's conclude choice carries the diagnosis fields in
@@ -1182,6 +1361,58 @@ async def action_conclude_diagnosis(
         effects, session_id, turn, traced_symbols, inline_text=inline_text
     )
 
+    # The project checks the conclusion before anything dispatches on it
+    # (§16.6 / §20.2). Told once, the model concludes again; told twice and
+    # concluding the same way, it has no diagnosis — the round ends failed
+    # with the reason, and the sweep (§11.3) starts the next from the
+    # play-test.
+    cu_out = out.context_updates or {}
+    refuted = await _refute_target_symbol(
+        effects, cu_out, traced_symbols
+    ) or await _refute_cited_tests(
+        effects, f"{cu_out.get('root_cause', '')}\n{cu_out.get('change_spec', '')}"
+    )
+    if refuted:
+        corrections = int(step_input.context.get("conclusion_corrections", 0) or 0)
+        if corrections >= 1:
+            logger.warning(
+                "Conclude: REJECTED — a second conclusion the project contradicts: %s",
+                refuted[:200],
+            )
+            return StepOutput(
+                result={"conclusion_rejected": True, "investigation_complete": True},
+                observations=f"conclusion rejected: {refuted[:120]}",
+                context_updates={
+                    "bail_reason": (
+                        "the conclusion was contradicted by the project twice: "
+                        + refuted
+                    ),
+                    "investigation_turn": turn + 1,
+                },
+            )
+        from agent.session_injections import queue as queue_injection
+
+        context_updates = {
+            "conclusion_corrections": corrections + 1,
+            "investigation_turn": turn + 1,
+        }
+        queue_injection(
+            context_updates,
+            step_input.context,
+            f"[Your conclusion is contradicted by the project: {refuted}\n"
+            "Conclude again on evidence that holds, or `trace` further first.]",
+        )
+        logger.warning(
+            "Conclude: REFUTED — %s; correction injected, resuming the "
+            "investigate menu",
+            refuted[:200],
+        )
+        return StepOutput(
+            result={"payload_incomplete": True},
+            observations=f"conclusion refuted: {refuted[:120]} — correction injected",
+            context_updates=context_updates,
+        )
+
     # Persist the should-raise contract onto the goal. The deterministic retest
     # evaluator runs in a LATER, separate dispatch (the functional sweep fires
     # interact after file_ops returns), by which point this diagnose flow's
@@ -1215,13 +1446,23 @@ async def action_conclude_diagnosis(
                 if goal is not None
                 else []
             )
+            _unresolved = (
+                sorted(
+                    set(getattr(goal, "diagnosis_unresolved", []) or [])
+                    | set(unresolved_symbols)
+                )
+                if goal is not None
+                else []
+            )
             if goal is not None and (
                 getattr(goal, "expected_error", "") != expected_error
                 or getattr(goal, "test_guidance", "") != test_guidance
                 or list(getattr(goal, "diagnosis_traced", []) or []) != _ledger
+                or list(getattr(goal, "diagnosis_unresolved", []) or []) != _unresolved
             ):
                 goal.expected_error = expected_error
                 goal.test_guidance = test_guidance
+                goal.diagnosis_unresolved = _unresolved
                 # The cross-round trace ledger — union, never replace: round
                 # N+1's seed shows everything ANY prior round traced, which is
                 # what stops it re-tracing the same five symbols (71% of the

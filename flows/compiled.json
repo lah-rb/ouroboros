@@ -4256,7 +4256,8 @@
           "diagnosis_session_id",
           "inference_session_id",
           "investigation_turn",
-          "traced_symbols"
+          "traced_symbols",
+          "unresolved_symbols"
         ],
         "effects": [],
         "terminal": false
@@ -4348,6 +4349,7 @@
             "investigation_choice_arg",
             "investigation_turn",
             "traced_symbols",
+            "unresolved_symbols",
             "trace_corrections",
             "file_context",
             "working_directory"
@@ -4367,6 +4369,7 @@
         "publishes": [
           "investigation_turn",
           "traced_symbols",
+          "unresolved_symbols",
           "trace_corrections"
         ],
         "effects": [],
@@ -4412,6 +4415,8 @@
           "optional": [
             "investigation_turn",
             "traced_symbols",
+            "unresolved_symbols",
+            "conclusion_corrections",
             "investigation_response"
           ]
         },
@@ -4420,6 +4425,10 @@
         "resolver": {
           "type": "rule",
           "rules": [
+            {
+              "condition": "result.conclusion_rejected == true",
+              "transition": "end_session_failure"
+            },
             {
               "condition": "result.payload_incomplete == true",
               "transition": "investigate"
@@ -4444,7 +4453,9 @@
           "root_cause",
           "module_statement",
           "related_symbols",
-          "test_guidance"
+          "test_guidance",
+          "conclusion_corrections",
+          "bail_reason"
         ],
         "effects": [],
         "terminal": false
@@ -4702,7 +4713,8 @@
         "context": {
           "required": [],
           "optional": [
-            "diagnosis_text"
+            "diagnosis_text",
+            "bail_reason"
           ]
         },
         "params": {

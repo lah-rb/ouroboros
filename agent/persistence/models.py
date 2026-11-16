@@ -376,6 +376,14 @@ class GoalRecord(BaseModel):
     # map blind. The seed renders this so round N+1 starts from the ledger.
     # Cleared with failed_attempts when the goal completes (archive.py).
     diagnosis_traced: list[str] = Field(default_factory=list)
+    # Names a diagnosis round asked to trace that are NOT in the project
+    # (FIX_LIST tier_20260924 §20.1): a file:symbol the trace could not
+    # resolve, where the model was shown the file itself instead. Kept apart
+    # from the ledger above, which used to absorb them as "already traced" —
+    # six invented engine.py methods rode that ledger into a later round's
+    # seed as facts, and the conclusion targeted one of them. Union across
+    # rounds; cleared with the ledger on completion.
+    diagnosis_unresolved: list[str] = Field(default_factory=list)
     interaction_mode: Literal["deterministic", "exploratory"] | None = None
     # Provenance: "design" (planned at build time) vs "quality_gate" (harvested
     # from a gate finding). finding_signature is the normalized finding text —
