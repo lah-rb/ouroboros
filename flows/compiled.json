@@ -4144,7 +4144,8 @@
           "mission",
           "search_brief",
           "expected_outcome",
-          "force_consult"
+          "force_consult",
+          "escalation_prior"
         ],
         "effects": [],
         "terminal": false
@@ -4179,7 +4180,8 @@
         },
         "params": {},
         "publishes": [
-          "escalation_summary"
+          "escalation_summary",
+          "escalation_started"
         ],
         "resolver": {
           "type": "rule",
@@ -4201,7 +4203,9 @@
           ],
           "optional": [
             "escalation_summary",
-            "research_summary"
+            "research_summary",
+            "escalation_started",
+            "escalation_prior"
           ]
         },
         "params": {},
@@ -4416,7 +4420,7 @@
             "investigation_turn",
             "traced_symbols",
             "unresolved_symbols",
-            "conclusion_corrections",
+            "conclusion_refuted",
             "investigation_response"
           ]
         },
@@ -4428,6 +4432,10 @@
             {
               "condition": "result.conclusion_rejected == true",
               "transition": "end_session_failure"
+            },
+            {
+              "condition": "result.conclusion_refuted == true",
+              "transition": "check_budget"
             },
             {
               "condition": "result.payload_incomplete == true",
@@ -4454,8 +4462,11 @@
           "module_statement",
           "related_symbols",
           "test_guidance",
-          "conclusion_corrections",
-          "bail_reason"
+          "conclusion_refuted",
+          "bail_reason",
+          "conclusion_rejected",
+          "diagnosis_contradiction",
+          "unresolved_symbols"
         ],
         "effects": [],
         "terminal": false
@@ -4684,7 +4695,8 @@
           "optional": [
             "diagnosis",
             "diagnosis_text",
-            "fix_task_created"
+            "fix_task_created",
+            "diagnosis_contradiction"
           ]
         },
         "params": {
@@ -4714,7 +4726,10 @@
           "required": [],
           "optional": [
             "diagnosis_text",
-            "bail_reason"
+            "bail_reason",
+            "conclusion_rejected",
+            "target_file",
+            "target_symbol"
           ]
         },
         "params": {
@@ -4815,6 +4830,11 @@
         "type": "list",
         "from": "context.escalation_files",
         "optional": true
+      },
+      "escalation_started": {
+        "type": "bool",
+        "from": "context.escalation_started",
+        "optional": true
       }
     },
     "projections": {},
@@ -4873,6 +4893,7 @@
         "publishes": [
           "inference_session_id",
           "escalation_session_id",
+          "escalation_started",
           "escalation_turn",
           "escalation_corrections",
           "escalation_files",

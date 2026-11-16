@@ -250,6 +250,12 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
             f"The evaluator returned no verdict: {reason}. "
             "The session's behaviour was not judged."
         )
+    elif flow_name == "diagnose_issue" and status == "failed" and bail_reason:
+        # A diagnosis that ended on a stated reason (a conclusion the project
+        # contradicted twice — §16.6/§20.2) reports that reason verbatim: the
+        # next round is seeded from it, and a re-telling is how a refutation
+        # becomes a rumour (§2.1).
+        summary = f"The diagnosis ended without a usable conclusion: {bail_reason}"
     elif effects and evidence_parts:
         prompt = (
             f"Summarize what happened in this {flow_name} execution in 2-3 sentences.\n"
@@ -341,6 +347,22 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
     # terminal publishes it; nothing was written. Rides the report so the
     # sweep can tell a refused dispatch from a failed edit.
     edit_refused = bool(ctx.get("edit_refused", False))
+    # Rejected conclusion (§20.2): the diagnosis named, again after being
+    # told, a target the project does not hold. The refuted target rides the
+    # report so the sweep can book the round as an attempt.
+    conclusion_rejected = bool(ctx.get("conclusion_rejected", False))
+    if conclusion_rejected:
+        target_file = target_file or str(ctx.get("target_file", "") or "")
+        target_symbol = target_symbol or str(ctx.get("target_symbol", "") or "")
+    # A contradiction the diagnosis stood by (§16.6): appended to the
+    # summary AFTER any summarizing, verbatim, because the summary is what
+    # the fix directive and the next seed carry.
+    contradiction = str(ctx.get("diagnosis_contradiction", "") or "").strip()
+    if contradiction:
+        summary = (
+            f"{summary}\n\nThe project's own run disagreed with part of this "
+            f"conclusion, and the diagnosis stood by it: {contradiction}"
+        )
 
     from agent.persistence.models import DirectiveReport
 
@@ -364,6 +386,8 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
         acceptance_vetoed=acceptance_vetoed,
         edit_refused=edit_refused,
         verdict_lost=verdict_lost,
+        conclusion_rejected=conclusion_rejected,
+        contradiction=contradiction,
     )
 
     return _wrap_report(report, flow_name, status)

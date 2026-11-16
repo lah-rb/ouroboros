@@ -201,7 +201,8 @@ async def test_a_diagnosis_that_did_not_run_is_diagnosed_again_not_resolved():
     dc = out.context_updates["dispatch_config"]
     assert dc["flow"] == "diagnose_issue"
     assert dc["what_happened"].startswith(PLAY_TEST)
-    assert "could not run" in dc["what_happened"]
+    # The failed report's own account rides the note, whatever it was.
+    assert "diagnosis session could not start" in dc["what_happened"]
 
 
 # ── 11.4 / 20.3: a refused edit is not an attempt, and never the seed ───

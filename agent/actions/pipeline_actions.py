@@ -2087,7 +2087,14 @@ async def action_gate_goal_acceptance(step_input: StepInput) -> StepOutput:
     # authored check goes advisory and the dispute is raised, exactly as the
     # quarantine would have. Nothing is deleted; the test stays readable.
     if getattr(goal, "authored_test", None) and checks:
-        attempts = len(getattr(goal, "failed_attempts", None) or [])
+        # FIX attempts: a rejected diagnosis (§20.2) is booked on the goal so
+        # it reaches the stuck-goal escalation, but it edited nothing and is
+        # no evidence about the test.
+        attempts = sum(
+            1
+            for a in (getattr(goal, "failed_attempts", None) or [])
+            if getattr(a, "flow", "") != "diagnose_issue"
+        )
         armed = [
             c
             for c in checks

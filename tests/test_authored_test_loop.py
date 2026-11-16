@@ -1149,6 +1149,34 @@ async def test_a_green_authored_test_is_not_demoted_at_the_ceiling():
 
 
 @pytest.mark.asyncio
+async def test_a_rejected_diagnosis_is_not_a_fix_attempt_at_the_ceiling():
+    """FIX_LIST tier_20260924 §20.2. A conclusion rejected for naming a target
+    the project does not hold is booked on the goal (so it reaches the
+    stuck-goal escalation), but it edited nothing: it is no evidence about
+    the test, and must not bring the ceiling forward."""
+    from agent.actions.pipeline_actions import _AUTHORED_ATTEMPT_CEILING
+    from agent.persistence.models import FailedAttempt
+
+    goal = _armed_goal(_AUTHORED_ATTEMPT_CEILING - 1)
+    goal.failed_attempts.append(
+        FailedAttempt(
+            target_file="game.py",
+            target_symbol="Game._dispatch",
+            flow="diagnose_issue",
+            reason="the conclusion named a target the project does not hold",
+            diagnosis_summary="",
+        )
+    )
+    m = _mission(goal)
+    fx = MockEffects(mission=m, commands={_CEILING_RUN: _RED})
+
+    await action_gate_goal_acceptance(_si(fx))
+
+    assert goal.acceptance_checks[0]["required"] is True
+    assert not fx.calls_to("run_command"), "still below the ceiling"
+
+
+@pytest.mark.asyncio
 async def test_the_ceiling_leaves_a_test_alone_while_the_fixer_has_a_fair_run():
     from agent.actions.pipeline_actions import _AUTHORED_ATTEMPT_CEILING
 

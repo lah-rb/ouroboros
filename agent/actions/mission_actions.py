@@ -3769,8 +3769,34 @@ async def _sweep_after_diagnose(
     # fell back to a blind models.py rewrite. The menu is for a diagnosis
     # that RAN and named a junk target (the b75 placeholder markers below).
     if getattr(last_report, "status", "") == "failed":
+        if getattr(last_report, "conclusion_rejected", False):
+            # A REJECTED CONCLUSION IS AN ATTEMPT (§20.2). Unlike a diagnosis
+            # that never started, this round ran and named, twice, a target
+            # the project does not hold. Booked, a second such round reaches
+            # the stuck-goal escalation and a third the boss consult;
+            # unbooked, reject → re-diagnose would cycle with nothing
+            # counting. The retest streak is left alone: no code changed.
+            from agent.persistence.models import FailedAttempt
+
+            goal.failed_attempts.append(
+                FailedAttempt(
+                    target_file=getattr(last_report, "target_file", "") or "",
+                    target_symbol=getattr(last_report, "target_symbol", "") or "",
+                    flow="diagnose_issue",
+                    reason=getattr(last_report, "summary", "") or "",
+                    diagnosis_summary="",
+                    pre_headline=next(
+                        (
+                            getattr(r, "headline", "") or ""
+                            for r in reversed(goal.reports)
+                            if getattr(r, "flow", "") == "interact"
+                        ),
+                        "",
+                    ),
+                )
+            )
         logger.info(
-            "Functional sweep: diagnosis for '%s' did not run (%s) — "
+            "Functional sweep: diagnosis for '%s' gave no usable conclusion (%s) — "
             "diagnosing again from the last play-test, no target resolution",
             goal.description[:50],
             (getattr(last_report, "summary", "") or "")[:80],
@@ -3780,7 +3806,7 @@ async def _sweep_after_diagnose(
             mission,
             effects,
             note=(
-                f"Previous round: the diagnosis could not run "
+                f"Previous round: the diagnosis produced no usable conclusion "
                 f"({getattr(last_report, 'summary', '')})."
             ),
             fallback_report=last_report,

@@ -127,7 +127,10 @@ diagnose_issue: #FlowDefinition & {
 					{condition: "true", transition: "start_session"},
 				]
 			}
-			publishes: ["mission", "search_brief", "expected_outcome", "force_consult"]
+			// escalation_prior: the goal's counters before this gate booked the
+			// escalation — restored by store_search_findings when the escalation
+			// never started (§11.1).
+			publishes: ["mission", "search_brief", "expected_outcome", "force_consult", "escalation_prior"]
 		}
 
 		do_escalate: #StepDefinition & {
@@ -149,7 +152,7 @@ diagnose_issue: #FlowDefinition & {
 			// nothing in diagnose consumes it (the escalation's edits show up
 			// in the traced code itself), and an unconsumed publish is lint
 			// noise. The summary is the contract.
-			publishes: ["escalation_summary"]
+			publishes: ["escalation_summary", "escalation_started"]
 		}
 
 		store_search_findings: #StepDefinition & {
@@ -157,7 +160,7 @@ diagnose_issue: #FlowDefinition & {
 			description: "Store the escalation summary on the goal (freshest wins)"
 			context: {
 				required: ["mission"]
-				optional: ["escalation_summary", "research_summary"]
+				optional: ["escalation_summary", "research_summary", "escalation_started", "escalation_prior"]
 			}
 			resolver: {
 				type: "rule"
@@ -443,9 +446,10 @@ diagnose_issue: #FlowDefinition & {
 					"investigation_turn", "traced_symbols",
 					// §20.1: persisted onto the goal as diagnosis_unresolved.
 					"unresolved_symbols",
-					// §16.6/§20.2: how many times this session's conclusion was
-					// contradicted by the project and re-asked.
-					"conclusion_corrections",
+					// §16.6/§20.2: the names this session's conclusions were
+					// already refuted for — a missing symbol named twice ends
+					// the round; a passing test shown once is not shown again.
+					"conclusion_refuted",
 					// The investigate turn's full response object. When it
 					// carries choice=="conclude" with usable diagnosis
 					// fields, the action records THAT payload and skips its
@@ -462,10 +466,14 @@ diagnose_issue: #FlowDefinition & {
 					// correction injection names the missing keys and the
 					// session resumes (uncapped, so the retry is cheap and
 					// in-vocabulary).
-					// A second conclusion the project contradicts is not a
-					// diagnosis: the round ends failed with the reason (bail_reason),
-					// and the sweep re-diagnoses from the play-test (§11.3).
+					// The same missing target named again after being told is not
+					// a diagnosis: the round ends failed with the reason
+					// (bail_reason), the sweep books it as an attempt and
+					// re-diagnoses from the play-test (§11.3).
 					{condition: "result.conclusion_rejected == true", transition: "end_session_failure"},
+					// A refuted conclusion is re-asked THROUGH the budget gate: a
+					// re-ask is a lap, bounded by the one engine guard.
+					{condition: "result.conclusion_refuted == true", transition: "check_budget"},
 					{condition: "result.payload_incomplete == true", transition: "investigate"},
 					// Diagnosis ready — widen by pattern before closing.
 					{condition: "true", transition: "systemic_scan"},
@@ -496,9 +504,14 @@ diagnose_issue: #FlowDefinition & {
 				// recommended_flow == "retest". LOAD-BEARING — undeclared,
 				// _build_step_input filters it out before compile_diagnosis.
 				"test_guidance",
-				// §16.6/§20.2: the re-ask counter, and the reason a rejected
-				// conclusion ended the round (read by compile_report_failure).
-				"conclusion_corrections", "bail_reason",
+				// §16.6/§20.2: what was already refuted; why a rejected
+				// conclusion ended the round (read by compile_report_failure);
+				// and a test contradiction the model stood by (read by
+				// compile_report_done).
+				"conclusion_refuted", "bail_reason", "conclusion_rejected",
+				"diagnosis_contradiction",
+				// A refuted target joins the not-in-this-project names (§20.1).
+				"unresolved_symbols",
 			]
 		}
 
@@ -653,7 +666,7 @@ diagnose_issue: #FlowDefinition & {
 		compile_report_done: #StepDefinition & {
 			action:      "compile_directive_report"
 			description: "Summarize diagnosis for goal report"
-			context: optional: ["diagnosis", "diagnosis_text", "fix_task_created"]
+			context: optional: ["diagnosis", "diagnosis_text", "fix_task_created", "diagnosis_contradiction"]
 			params: {
 				flow_name: "diagnose_issue"
 				status:    "diagnosed"
@@ -668,7 +681,7 @@ diagnose_issue: #FlowDefinition & {
 		compile_report_failure: #StepDefinition & {
 			action:      "compile_directive_report"
 			description: "Summarize failed diagnosis for goal report"
-			context: optional: ["diagnosis_text", "bail_reason"]
+			context: optional: ["diagnosis_text", "bail_reason", "conclusion_rejected", "target_file", "target_symbol"]
 			params: {
 				flow_name: "diagnose_issue"
 				status:    "failed"

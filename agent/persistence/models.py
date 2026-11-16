@@ -282,6 +282,18 @@ class DirectiveReport(BaseModel):
     # "What happened". A bail (a patch that did not apply) is NOT this — a
     # bail did target a diagnosed symbol, and it keeps counting.
     edit_refused: bool = False
+    # Conclusion rejected (FIX_LIST tier_20260924 §20.2). True when this
+    # failed diagnose report ended because the conclusion named, again after
+    # being told, a target the project does not hold. Unlike a diagnosis
+    # that never started (infrastructure), this round RAN and produced
+    # nothing usable: the sweep books it as an attempt, so repeated
+    # rejections reach the stuck-goal escalation instead of spinning.
+    conclusion_rejected: bool = False
+    # A contradiction the diagnosis stood by (§16.6): a test it says is
+    # failing passed when run at conclude time. The conclusion was accepted
+    # — one run is a challenge, not a verdict — and this is the record,
+    # also appended to `summary` so the fixer and the next seed read it.
+    contradiction: str = ""
     # Verdict lost (FIX_LIST tier_20260924 §6.1). True when this failed
     # interact report has NO verdict: the evaluation turn produced no answer
     # (an over-window prompt, a busy pool, a degenerate generation) and the

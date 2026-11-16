@@ -469,6 +469,16 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
             target = att.get("target_file", "") or "?"
             symbol = att.get("target_symbol", "") or ""
             pre = att.get("pre_headline", "") or ""
+            if att.get("flow") == "diagnose_issue":
+                # A rejected conclusion (§20.2), booked so the round counts:
+                # nothing was edited, and saying "patched" would send the
+                # next round looking for a change that was never made.
+                named = f"{target}:{symbol}" if symbol else target
+                parts.append(
+                    f"Attempt {display_n}: no edit — the diagnosis concluded "
+                    f"on {named}, which the project does not hold"
+                )
+                continue
             target_line = f"Attempt {display_n}: patched {target}"
             if symbol:
                 target_line += f":{symbol}"
@@ -508,7 +518,7 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
                 "current evidence implicates it specifically. Spend your "
                 "traces on what earlier rounds have NOT seen."
             )
-        # Names earlier rounds asked to trace that the project does not
+        # Names earlier rounds traced or targeted that the project does not
         # define (FIX_LIST tier_20260924 §20.1). They used to sit in the
         # ledger above as "already traced"; a round then reasoned "the
         # ledger says traced, so it exists" and targeted one of them.
@@ -520,7 +530,7 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
         if _unresolved:
             parts.append("")
             parts.append(
-                "Names earlier rounds asked to trace that are NOT in this project:"
+                "Names earlier rounds traced or targeted that are NOT in this project:"
             )
             parts.append("  " + ", ".join(_unresolved))
             parts.append(
@@ -534,8 +544,8 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
         # the current phrasing and why it is worded the way it is.
         target_counts: dict[str, int] = {}
         for att in recent:
-            if not isinstance(att, dict):
-                continue
+            if not isinstance(att, dict) or att.get("flow") == "diagnose_issue":
+                continue  # a rejected conclusion edited nothing
             tgt = att.get("target_file", "")
             sym = att.get("target_symbol", "")
             key = f"{tgt}:{sym}" if sym else tgt
@@ -923,13 +933,13 @@ async def action_execute_symbol_trace(step_input: StepInput) -> StepOutput:
             f"symbol or pick `conclude` if you have enough "
             f"evidence."
         )
-    # A name the file does not define (§20.1): the earlier observation
-    # already showed the file in its place; asking again returns nothing new.
+    # A name the file does not define (§20.1) — found by an earlier trace,
+    # or by a refuted conclusion: asking again returns nothing new.
     if canonical_ref in (ctx.get("unresolved_symbols") or []):
         return _correction(
-            f"`{canonical_ref}` is not defined in `{file_part}` — the earlier "
-            f"observation showed the file itself in its place. Trace a symbol "
-            f"the file does define, a line range, or pick `conclude`."
+            f"`{canonical_ref}` is not defined in `{file_part}` — you were "
+            f"already shown what that file holds. Trace a symbol it does "
+            f"define, a line range, or pick `conclude`."
         )
 
     # ── 2. Read the file ────────────────────────────────────────
@@ -1145,122 +1155,252 @@ async def action_execute_symbol_trace(step_input: StepInput) -> StepOutput:
 # or a project whose tests cannot be listed or run, is left unjudged.
 
 _CITED_TEST_RE = re.compile(r"\btest_[A-Za-z0-9_]+")
-# A cited name is a claim of FAILURE only when the sentence around it says so.
-_FAILURE_WORDS_RE = re.compile(r"fail|\bred\b|error|assert|broken|regress", re.I)
-_LIST_TESTS_CMD = "grep -rnoE 'def test_[A-Za-z0-9_]+' --include='*.py' . 2>/dev/null"
 _FIX_KINDS = ("fix", "code_fix")
+
+# WHEN A CITATION IS A CLAIM OF FAILURE. Read per sentence, with the test
+# references themselves removed (a test called test_error_on_bad_input says
+# nothing about itself), and only in the present tense: "fails", "is failing",
+# "is red", "does not pass". Everything else is left unjudged — a hypothetical
+# ("would fail if…"), a negation ("did not fail"), a description ("fails if
+# the guard is removed"), the past ("failed before the fix"), and any sentence
+# that also says something passes.
+#
+# Sized on the corpus, not on fixtures: replayed over tier_20260924's 95
+# conclusions, a looser rule (any failure word within 120 characters — it
+# counted "regression", "asserts" and "the interact session failed") flagged
+# 8 and was right about 2; the other 6 were retest verdicts saying the test
+# PASSES, which the check would then have contradicted. This rule flags 3 of
+# the 95 and refutes the 2 that claim a failure the run does not show.
+_TEST_REF_RE = re.compile(r"(?:[\w./-]*/)?test_[A-Za-z0-9_]+(?:\.py)?(?:::[\w:.]+)?")
+_CLAUSE_SPLIT_RE = re.compile(r"(?<=[.;!?])\s+|\n+")
+_NOT_A_FAILURE_RE = re.compile(
+    r"\b(?:would|should|will|could|might|may|must|can|cannot|to|not|never|"
+    r"no longer|without|from)\s+(?:\w+\s+)?fail\w*"
+    r"|\w+n't\s+(?:\w+\s+)?fail\w*"
+    r"|\bfails?\s+(?:if|unless)\b",
+    re.I,
+)
+_NOT_PASSING = (
+    r"\b(?:does|do|will|can|is|are)\s*(?:not|n't)\s+pass(?:ing)?\b"
+    r"|\b(?:cannot|never)\s+pass(?:es)?\b"
+)
+_FAILING_RE = re.compile(
+    r"\bfails?\b|\bfailing\b|\b(?:is|are|stays?|remains?|still)\s+red\b|"
+    + _NOT_PASSING,
+    re.I,
+)
+_NOT_PASSING_RE = re.compile(_NOT_PASSING, re.I)
+_PASSING_RE = re.compile(r"\bpass(?:es|ed|ing)?\b|\bgreen\b", re.I)
+_PASSED_RE = re.compile(r"\b\d+ passed\b")
 
 
 def _cited_failing_tests(text: str) -> list[str]:
-    """Test names the text presents as failing (a failure word within the
-    same ~120 characters), in order of first mention."""
+    """Test names the text claims are failing NOW, in order of first mention
+    (see the rule above)."""
     names: list[str] = []
-    for m in _CITED_TEST_RE.finditer(text or ""):
-        lo, hi = max(0, m.start() - 120), m.end() + 120
-        if _FAILURE_WORDS_RE.search(text[lo:hi]) and m.group(0) not in names:
-            names.append(m.group(0))
+    for clause in _CLAUSE_SPLIT_RE.split(text or ""):
+        cited = _CITED_TEST_RE.findall(clause)
+        if not cited:
+            continue
+        words = _NOT_A_FAILURE_RE.sub(" ", _TEST_REF_RE.sub(" ", clause))
+        if not _FAILING_RE.search(words):
+            continue
+        if _PASSING_RE.search(_NOT_PASSING_RE.sub(" ", words)):
+            continue  # "X passes but Y fails": whose failure is not readable here
+        for name in cited:
+            if name not in names:
+                names.append(name)
     return names
 
 
-async def _project_tests(effects: Any) -> dict[str, list[str]] | None:
-    """{test_name: [files]} from one grep over the workspace. None when the
-    project cannot be listed — unjudged, never a violation."""
+async def _project_tests(
+    effects: Any,
+) -> tuple[dict[str, list[str]], dict[str, list[str]]] | None:
+    """({test function: [files]}, {test file stem: [files]}) from one grep
+    over the workspace, vendor/cache/.agent dirs excluded (the shared history
+    excludes — a quarantined test is not a project test). None when the
+    project cannot be listed: unjudged, never a violation."""
+    from agent.history.excludes import EXCLUDED_DIR_PATTERNS
+
+    cmd = [
+        "grep",
+        "-rnoE",
+        "--include=*.py",
+        *(f"--exclude-dir={d}" for d in EXCLUDED_DIR_PATTERNS),
+        "-e",
+        r"def test_[A-Za-z0-9_]+",
+        ".",
+    ]
     try:
-        res = await effects.run_command(["/bin/sh", "-c", _LIST_TESTS_CMD], timeout=60)
+        res = await effects.run_command(cmd, timeout=60)
     except Exception:  # noqa: BLE001
         return None
-    if getattr(res, "return_code", 1) not in (0, 1):  # grep: 1 = no matches
+    if getattr(res, "return_code", 2) not in (0, 1):  # grep: 1 = no matches
         return None
-    found: dict[str, list[str]] = {}
+    functions: dict[str, list[str]] = {}
+    stems: dict[str, list[str]] = {}
     for line in (getattr(res, "stdout", "") or "").splitlines():
         m = re.match(r"^(.*?):\d+:def (test_[A-Za-z0-9_]+)$", line.strip())
-        if m:
-            found.setdefault(m.group(2), []).append(m.group(1).lstrip("./"))
-    return found
+        if not m:
+            continue
+        path = m.group(1)[2:] if m.group(1).startswith("./") else m.group(1)
+        functions.setdefault(m.group(2), [])
+        if path not in functions[m.group(2)]:
+            functions[m.group(2)].append(path)
+        stem = path.rsplit("/", 1)[-1][: -len(".py")]
+        stems.setdefault(stem, [])
+        if path not in stems[stem]:
+            stems[stem].append(path)
+    return functions, stems
 
 
-async def _refute_cited_tests(effects: Any, text: str) -> str:
-    """The reason the conclusion's cited failing test refutes it, or ""."""
+def _resolve_cited_test(
+    name: str, functions: dict[str, list[str]], stems: dict[str, list[str]]
+) -> str:
+    """The pytest target a citation names — a function (`file::name`) or a
+    whole test file — or "" when it names nothing, or nothing uniquely.
+    Models cite a test by its function OR by its file (three of this run's
+    eight citations were file names), and truncate long names; a unique
+    prefix still names the test."""
+
+    def one(table: dict[str, list[str]], key: str) -> str:
+        files = table.get(key) or []
+        return files[0] if len(files) == 1 else ""
+
+    if one(functions, name):
+        return f"{one(functions, name)}::{name}"
+    if one(stems, name):
+        return one(stems, name)
+    # A prefix names a test only when everything it could mean lives in ONE
+    # file: one function there, or the file itself.
+    fn = [n for n in functions if n.startswith(name)]
+    st = [n for n in stems if n.startswith(name)]
+    files = {f for n in fn for f in functions[n]} | {f for n in st for f in stems[n]}
+    if len(files) != 1:
+        return ""
+    (only,) = files
+    return f"{only}::{fn[0]}" if len(fn) == 1 else only
+
+
+async def _refute_cited_tests(effects: Any, text: str) -> list[tuple[str, str]]:
+    """[(cited name, reason)] for every test the conclusion says is failing
+    that was RUN and PASSED. One that cannot be found, resolved uniquely or
+    run is unjudged (a log line), never a refutation."""
     cited = _cited_failing_tests(text)
     if not cited:
-        return ""
-    tests = await _project_tests(effects)
-    if tests is None:
+        return []
+    listed = await _project_tests(effects)
+    if listed is None:
         logger.info(
             "conclude: cited tests unjudged — the project's tests could not be listed"
         )
-        return ""
+        return []
+    functions, stems = listed
+    refuted: list[tuple[str, str]] = []
     for name in cited:
-        # The model truncates long names; a unique prefix still names the test.
-        matches = (
-            [name] if name in tests else sorted(n for n in tests if n.startswith(name))
-        )
-        if not matches:
-            return f"no test named `{name}` exists in this project."
-        real = matches[0]
-        cmd = f"python -m pytest -q --no-header -p no:cacheprovider {tests[real][0]} -k {real}"
+        target = _resolve_cited_test(name, functions, stems)
+        if not target:
+            logger.info("conclude: `%s` unjudged — it names no test uniquely", name)
+            continue
+        cmd = f"python -m pytest -q --no-header -p no:cacheprovider {target}"
         try:
             res = await effects.run_command(["/bin/sh", "-c", cmd], timeout=120)
         except Exception:  # noqa: BLE001
-            logger.info("conclude: `%s` unjudged — it could not be run", real)
+            logger.info("conclude: `%s` unjudged — it could not be run", target)
             continue
         out = (
             (getattr(res, "stdout", "") or "") + (getattr(res, "stderr", "") or "")
         ).strip()
-        if getattr(res, "return_code", 1) == 0 and "passed" in out:
-            return f"`{real}` is not failing — it passes:\n$ {cmd}\n{out}"
-        # red, or nothing collected: the premise holds or cannot be judged
-    return ""
+        if getattr(res, "return_code", 1) == 0 and _PASSED_RE.search(out):
+            refuted.append((name, f"`{name}` passes when run:\n$ {cmd}\n{out}"))
+        # red, or nothing ran: the premise holds or cannot be judged
+    return refuted
+
+
+_DOTTED_NAME_RE = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*")
+
+
+def _stated_symbol(target_file: str, target_symbol: str) -> str:
+    """The dotted name a target_symbol states, or "" when it states none.
+    Models also write `parser.py:Command` (file-qualified) and `run()`; prose
+    ("player_turn healing logic") is not a name and is left unjudged."""
+    sym = target_symbol.strip().strip("`").strip()
+    head, sep, tail = sym.partition(":")
+    if sep and head in (target_file, target_file.rsplit("/", 1)[-1]):
+        sym = tail.strip()
+    if sym.endswith("()"):
+        sym = sym[:-2]
+    return sym if _DOTTED_NAME_RE.fullmatch(sym) else ""
 
 
 async def _refute_target_symbol(
     effects: Any, cu: dict, traced_symbols: list[str]
-) -> str:
-    """The reason a `fix` on a symbol the file does not define refutes the
-    conclusion, or "". A symbol a resolved trace showed exists by
-    construction; a file with nothing extractable is unjudged."""
+) -> tuple[str, str]:
+    """(reason, missing name) when a `fix` targets a symbol its file does not
+    define — the reason refutes the conclusion, and the name (`file:symbol`,
+    or the file) joins the goal's not-in-this-project list. ("", "") when
+    there is nothing to refute.
+
+    Refutes only what the file itself can state: the name is not among its
+    definitions AND appears nowhere in its text. A name the file mentions
+    without defining — a method it calls that does not exist, an instance
+    attribute — is a legitimate thing to fix and is left alone, as is a
+    symbol a resolved trace showed, a target that is not a plain name, and a
+    file with nothing extractable. Replayed over 752 archived fix conclusions
+    from 25 arms: 749 name a plain dotted symbol, 2 are file-qualified, 1 is
+    prose."""
+    nothing = ("", "")
     kind = str(cu.get("diagnosis_kind", "") or "").strip().lower()
     if kind not in _FIX_KINDS or cu.get("recommended_flow") == "retest":
-        return ""
+        return nothing
     target_file = str(cu.get("target_file", "") or "").strip()
     target_symbol = str(cu.get("target_symbol", "") or "").strip()
     if not target_file or not target_symbol:
-        return ""
+        return nothing
     if f"{target_file}:{target_symbol}" in (traced_symbols or []):
-        return ""
+        return nothing
+    symbol = _stated_symbol(target_file, target_symbol)
+    if not symbol:
+        return nothing
     try:
         fc = await effects.read_file(target_file)
     except Exception:  # noqa: BLE001
-        return ""
+        return nothing
     if not getattr(fc, "exists", False):
         return (
             f"`{target_file}` does not exist in this project; a `{kind}` changes "
-            f"code that exists (a file that must be created is kind `new_file`)."
+            f"code that exists (a file that must be created is kind `new_file`).",
+            target_file,
         )
+    content = getattr(fc, "content", "") or ""
     from agent.repomap import extract_file_symbols
 
     try:
-        defs, _refs = extract_file_symbols(
-            target_file, getattr(fc, "content", "") or ""
-        )
+        defs, _refs = extract_file_symbols(target_file, content)
     except Exception:  # noqa: BLE001
-        return ""
+        return nothing
     if not defs:
-        return ""
+        return nothing
     names: set[str] = set()
     listed: list[str] = []
     for d in defs:
+        if getattr(d, "kind", "") == "import":
+            continue
         names.add(d.name)
         qualified = f"{d.parent}.{d.name}" if d.parent else d.name
         names.add(qualified)
         listed.append(qualified)
-    if target_symbol in names:
-        return ""
+    if symbol in names:
+        return nothing
+    leaf = symbol.rsplit(".", 1)[-1]
+    if re.search(rf"\b{re.escape(leaf)}\b", content):
+        return nothing  # mentioned but not defined: unjudged
     return (
-        f"`{target_symbol}` is not defined in `{target_file}`. It defines: "
-        f"{', '.join(sorted(set(listed)))}. A `{kind}` changes code that exists — "
-        f"name one of these; if the symbol must be created, conclude with kind "
-        f"`enhancement` and say what calls it."
+        f"`{symbol}` is not defined in `{target_file}`, and nothing in that file "
+        f"refers to `{leaf}`. It defines: {', '.join(sorted(set(listed)))}. "
+        f"A `{kind}` changes code that exists — name one of these; if the symbol "
+        f"must be created, conclude with kind `enhancement` and say what calls it.",
+        f"{target_file}:{symbol}",
     )
 
 
@@ -1362,55 +1502,108 @@ async def action_conclude_diagnosis(
     )
 
     # The project checks the conclusion before anything dispatches on it
-    # (§16.6 / §20.2). Told once, the model concludes again; told twice and
-    # concluding the same way, it has no diagnosis — the round ends failed
-    # with the reason, and the sweep (§11.3) starts the next from the
-    # play-test.
+    # (§16.6 / §20.2). The two checks do not carry the same weight, so they
+    # do not carry the same consequence:
+    #
+    #   A MISSING SYMBOL IS A FACT ABOUT THE FILE — the name is neither
+    #   defined nor mentioned in it. Told once, with the file's own symbols
+    #   and the legitimate route (kind `enhancement` for code that must be
+    #   created), the model concludes again. A different target is a new
+    #   conclusion and is checked afresh; naming the SAME missing symbol again
+    #   is not a diagnosis, and the round ends failed with the reason.
+    #
+    #   A PASSING TEST IS A CHALLENGE, NOT A VERDICT — the run is one
+    #   invocation at one moment. Of the two this fired on in the run it was
+    #   built from, one (69442) cited a test that really had failed in the
+    #   session, under bare `pytest`, and passes under `python -m pytest`. So
+    #   the model is shown the command and its output once; if it stands by
+    #   the claim, the conclusion is accepted and the contradiction rides the
+    #   report to the fixer and the next diagnosis.
+    #
+    # Re-asks are laps: each goes back through check_budget, so the session's
+    # one engine guard bounds them. No count of their own.
     cu_out = out.context_updates or {}
-    refuted = await _refute_target_symbol(
-        effects, cu_out, traced_symbols
-    ) or await _refute_cited_tests(
-        effects, f"{cu_out.get('root_cause', '')}\n{cu_out.get('change_spec', '')}"
-    )
-    if refuted:
-        corrections = int(step_input.context.get("conclusion_corrections", 0) or 0)
-        if corrections >= 1:
-            logger.warning(
-                "Conclude: REJECTED — a second conclusion the project contradicts: %s",
-                refuted[:200],
-            )
-            return StepOutput(
-                result={"conclusion_rejected": True, "investigation_complete": True},
-                observations=f"conclusion rejected: {refuted[:120]}",
-                context_updates={
-                    "bail_reason": (
-                        "the conclusion was contradicted by the project twice: "
-                        + refuted
-                    ),
-                    "investigation_turn": turn + 1,
-                },
-            )
+    goal_id = str((step_input.inputs or {}).get("goal_id", "") or "")
+    already = [str(n) for n in (step_input.context.get("conclusion_refuted") or [])]
+
+    def _reask(names: list[str], message: str, why: str) -> StepOutput:
         from agent.session_injections import queue as queue_injection
 
-        context_updates = {
-            "conclusion_corrections": corrections + 1,
+        context_updates: dict = {
+            "conclusion_refuted": [*already, *names],
             "investigation_turn": turn + 1,
+            "unresolved_symbols": unresolved_symbols,
         }
-        queue_injection(
-            context_updates,
-            step_input.context,
-            f"[Your conclusion is contradicted by the project: {refuted}\n"
-            "Conclude again on evidence that holds, or `trace` further first.]",
-        )
-        logger.warning(
-            "Conclude: REFUTED — %s; correction injected, resuming the "
-            "investigate menu",
-            refuted[:200],
-        )
+        queue_injection(context_updates, step_input.context, message)
+        logger.warning("Conclude: %s — re-asked in the session", why[:200])
         return StepOutput(
-            result={"payload_incomplete": True},
-            observations=f"conclusion refuted: {refuted[:120]} — correction injected",
+            result={"conclusion_refuted": True},
+            observations=f"conclusion re-asked: {why[:120]}",
             context_updates=context_updates,
+        )
+
+    reason, missing = await _refute_target_symbol(effects, cu_out, traced_symbols)
+    if reason:
+        # A target the project does not hold is a name "not in this project"
+        # by the same evidence as an unresolved trace (§20.1): the trace step
+        # refuses it from here on, and the next round's seed lists it.
+        if missing not in unresolved_symbols:
+            unresolved_symbols = [*unresolved_symbols, missing]
+        if missing in already:
+            logger.warning(
+                "Conclude: REJECTED — the same missing target again after "
+                "being told: %s",
+                reason[:200],
+            )
+            # The round ends without a diagnosis, but what it LEARNED is
+            # kept: the traces it resolved and the names it found missing.
+            await _persist_ledgers(effects, goal_id, traced_symbols, unresolved_symbols)
+            return StepOutput(
+                result={"conclusion_rejected": True, "investigation_complete": True},
+                observations=f"conclusion rejected: {reason[:120]}",
+                context_updates={
+                    "bail_reason": (
+                        "the conclusion named, again after being told, a "
+                        "target the project does not hold: " + reason
+                    ),
+                    "conclusion_rejected": True,
+                    # The refuted target, for the attempt the sweep books.
+                    "target_file": str(cu_out.get("target_file", "") or ""),
+                    "target_symbol": str(cu_out.get("target_symbol", "") or ""),
+                    "investigation_turn": turn + 1,
+                    "unresolved_symbols": unresolved_symbols,
+                },
+            )
+        return _reask(
+            [missing],
+            f"[Your conclusion is contradicted by the project: {reason}\n"
+            "Conclude again on a target that exists, or `trace` further first.]",
+            reason,
+        )
+
+    tests = await _refute_cited_tests(
+        effects, f"{cu_out.get('root_cause', '')}\n{cu_out.get('change_spec', '')}"
+    )
+    fresh = [(name, why) for name, why in tests if name not in already]
+    if fresh:
+        shown = "\n".join(why for _name, why in fresh)
+        return _reask(
+            [name for name, _why in fresh],
+            f"[The project's own run disagrees with your conclusion: {shown}\n"
+            "If the test fails in a way this run does not show — another "
+            "command, state the session left behind — say how in root_cause and "
+            "conclude again. Otherwise conclude on evidence that holds, or "
+            "`trace` further first.]",
+            shown,
+        )
+    if tests:
+        # Shown the run, the model stood by its claim. Accepted — and the
+        # disagreement is recorded where the fixer and the next diagnosis read.
+        contradiction = "\n".join(why for _name, why in tests)
+        cu_out["diagnosis_contradiction"] = contradiction
+        logger.info(
+            "Conclude: accepted over a standing contradiction — %s",
+            contradiction[:200],
         )
 
     # Persist the should-raise contract onto the goal. The deterministic retest
@@ -1419,7 +1612,6 @@ async def action_conclude_diagnosis(
     # context is gone — so the goal is the only durable carrier. Refresh on
     # every conclude (set OR clear): a re-diagnose that's no longer should-raise
     # must not leave a stale expected_error relaxing a normal retest.
-    goal_id = str((step_input.inputs or {}).get("goal_id", "") or "")
     if goal_id:
         expected_error = str(
             (out.context_updates or {}).get("expected_error", "") or ""
@@ -1473,6 +1665,36 @@ async def action_conclude_diagnosis(
             pass  # non-critical — evaluator falls back to blanket error scan
 
     return out
+
+
+async def _persist_ledgers(
+    effects: Any, goal_id: str, traced: list[str], unresolved: list[str]
+) -> None:
+    """Union a session's resolved traces and not-in-project names into the
+    goal's cross-round ledgers. Best-effort: a ledger is an aid, and a save
+    that fails must not turn a finished round into a crash."""
+    if not goal_id:
+        return
+    try:
+        mission = await effects.load_mission()
+        goal = next(
+            (g for g in getattr(mission, "goals", []) or [] if g.id == goal_id), None
+        )
+        if goal is None:
+            return
+        ledger = sorted(set(getattr(goal, "diagnosis_traced", []) or []) | set(traced))
+        missing = sorted(
+            set(getattr(goal, "diagnosis_unresolved", []) or []) | set(unresolved)
+        )
+        if (
+            list(getattr(goal, "diagnosis_traced", []) or []) != ledger
+            or list(getattr(goal, "diagnosis_unresolved", []) or []) != missing
+        ):
+            goal.diagnosis_traced = ledger
+            goal.diagnosis_unresolved = missing
+            await effects.save_mission(mission)
+    except Exception:  # noqa: BLE001
+        logger.debug("conclude: ledger persist failed", exc_info=True)
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -2065,6 +2287,13 @@ async def action_goal_search_gate(step_input: StepInput) -> StepOutput:
     # quarantine (3 contradictions) fingerprints a check/harness fault, not
     # code — escalate with that framing instead of re-diagnosing the code.
     streak = int(getattr(goal, "retest_streak", 0) or 0)
+    # What the goal held before this gate books anything: restored by
+    # store_goal_search_findings when the escalation never started.
+    prior = {
+        "escalation_count": int(getattr(goal, "escalation_count", 0) or 0),
+        "last_escalation_attempts": last_at,
+        "retest_streak": streak,
+    }
     if streak >= _RETEST_STREAK_ESCALATE:
         goal.escalation_count = int(getattr(goal, "escalation_count", 0) or 0) + 1
         goal.last_escalation_attempts = attempts
@@ -2128,6 +2357,7 @@ async def action_goal_search_gate(step_input: StepInput) -> StepOutput:
                 "search_brief": evidence,
                 "expected_outcome": expected,
                 "force_consult": goal.escalation_count >= 3,
+                "escalation_prior": prior,
             },
         )
     if attempts < 2 or attempts - last_at < 2:
@@ -2182,6 +2412,7 @@ async def action_goal_search_gate(step_input: StepInput) -> StepOutput:
             "search_brief": evidence,
             "expected_outcome": expected,
             "force_consult": force_consult,
+            "escalation_prior": prior,
         },
     )
 
@@ -2517,6 +2748,34 @@ async def action_store_goal_search_findings(step_input: StepInput) -> StepOutput
     )
     if goal is None:
         return StepOutput(result={"stored": False}, observations="goal-search: no goal")
+    # AN ESCALATION THAT NEVER STARTED IS NOT AN ESCALATION (FIX_LIST
+    # tier_20260924 §11.1). Five times in one run the session could not open
+    # ("All inference instances are busy") and the flow ended at
+    # deferred_no_session with no inference at all — yet the gate had already
+    # booked it: escalation_count rose, the retest streak reset, and the
+    # goal's findings were overwritten with "(escalation produced no
+    # summary)". Goal 40ab721a spent all three of its escalations that way,
+    # the forced boss consult among them. Keyed on the escalation's own
+    # positive signal: a loop that started and then crashed stays booked.
+    if step_input.context.get("escalation_started") is False:
+        prior = step_input.context.get("escalation_prior") or {}
+        for field in ("escalation_count", "last_escalation_attempts", "retest_streak"):
+            if field in prior:
+                setattr(goal, field, int(prior[field] or 0))
+        if effects:
+            await effects.save_mission(mission)
+        logger.info(
+            "goal-escalation: the escalation for '%s' never started — not "
+            "counted (escalation_count=%d, retest_streak=%d); earlier findings kept",
+            goal.description[:50],
+            int(getattr(goal, "escalation_count", 0) or 0),
+            int(getattr(goal, "retest_streak", 0) or 0),
+        )
+        return StepOutput(
+            result={"stored": False, "escalation_unbooked": True},
+            observations="goal-search: the escalation never started — not counted",
+            context_updates={"mission": mission},
+        )
     summary = str(
         step_input.context.get("escalation_summary", "")
         or step_input.context.get("research_summary", "")
