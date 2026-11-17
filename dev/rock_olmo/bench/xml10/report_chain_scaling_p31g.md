@@ -150,6 +150,36 @@
 
 Assignments cut at the 384-token cap: 8.
 
+## The declared chain (every name on the whole block, no assignment); bands shown: 16
+
+| n | form | every mineral named | minerals named | names not in it, a chain | exact set | short / exact / over | ended on the stop / a repeat / the name cap |
+|---|---|---|---|---|---|---|---|
+| 1 | with LIBS | **100.0** | 100.0 | 0.01 | 99.5 | 0.0 / 99.5 / 0.5 | 100.0 / 0.0 / 0.0 |
+| 2 | with LIBS | **92.5** | 96.2 | 0.08 | 92.0 | 0.0 / 99.5 / 0.5 | 99.5 / 0.5 / 0.0 |
+| 3 | with LIBS | **18.0** | 62.2 | 0.67 | 18.0 | 46.0 / 54.0 / 0.0 | 98.0 / 2.0 / 0.0 |
+| 5 | with LIBS | **0.0** | 21.8 | 1.80 | 0.0 | 100.0 / 0.0 / 0.0 | 96.5 / 3.5 / 0.0 |
+| 7 | with LIBS | **0.0** | 9.1 | 2.35 | 0.0 | 100.0 / 0.0 / 0.0 | 97.5 / 2.5 / 0.0 |
+| 1 | Raman only | **99.5** | 99.5 | 0.05 | 95.5 | 0.0 / 95.5 / 4.5 | 100.0 / 0.0 / 0.0 |
+| 2 | Raman only | **71.0** | 84.5 | 0.30 | 71.0 | 1.5 / 97.5 / 1.0 | 97.5 / 2.5 / 0.0 |
+| 3 | Raman only | **1.0** | 44.3 | 0.70 | 1.0 | 95.0 / 5.0 / 0.0 | 97.5 / 2.5 / 0.0 |
+| 5 | Raman only | **0.0** | 17.8 | 1.28 | 0.0 | 100.0 / 0.0 / 0.0 | 98.5 / 1.5 / 0.0 |
+| 7 | Raman only | **0.0** | 8.3 | 1.63 | 0.0 | 100.0 / 0.0 / 0.0 | 98.0 / 2.0 / 0.0 |
+
+## The declared chain (every name on the whole block, no assignment); bands shown: 8 a phase
+
+| n | form | every mineral named | minerals named | names not in it, a chain | exact set | short / exact / over | ended on the stop / a repeat / the name cap |
+|---|---|---|---|---|---|---|---|
+| 1 | with LIBS | **100.0** | 100.0 | 0.01 | 99.5 | 0.0 / 99.5 / 0.5 | 100.0 / 0.0 / 0.0 |
+| 2 | with LIBS | **92.5** | 96.2 | 0.08 | 92.0 | 0.0 / 99.5 / 0.5 | 99.5 / 0.5 / 0.0 |
+| 3 | with LIBS | **24.0** | 67.8 | 0.31 | 24.0 | 65.5 / 34.5 / 0.0 | 99.0 / 1.0 / 0.0 |
+| 5 | with LIBS | **0.0** | 22.0 | 1.31 | 0.0 | 100.0 / 0.0 / 0.0 | 99.0 / 1.0 / 0.0 |
+| 7 | with LIBS | **0.0** | 9.1 | 1.56 | 0.0 | 100.0 / 0.0 / 0.0 | 98.0 / 2.0 / 0.0 |
+| 1 | Raman only | **99.5** | 99.5 | 0.05 | 95.5 | 0.0 / 95.5 / 4.5 | 100.0 / 0.0 / 0.0 |
+| 2 | Raman only | **71.0** | 84.5 | 0.30 | 71.0 | 1.5 / 97.5 / 1.0 | 97.5 / 2.5 / 0.0 |
+| 3 | Raman only | **3.5** | 51.5 | 0.55 | 3.5 | 90.5 / 9.5 / 0.0 | 100.0 / 0.0 / 0.0 |
+| 5 | Raman only | **0.0** | 19.7 | 1.08 | 0.0 | 100.0 / 0.0 / 0.0 | 99.0 / 1.0 / 0.0 |
+| 7 | Raman only | **0.0** | 8.1 | 1.48 | 0.0 | 100.0 / 0.0 / 0.0 | 99.5 / 0.5 / 0.0 |
+
 ## pass@8 on gold inputs (bf16, temperature 1.0, 8 bands a mineral; 100 tuples): the right answer is a mineral not yet declared before k = n, the stop at k = n
 
 | form | n | k declared | prompts | the mean sample right | pass@8 | the samples: stop / missing / repeat / outsider |

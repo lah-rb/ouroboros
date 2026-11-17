@@ -17,10 +17,11 @@ STOP = p7.STOP
 
 @pytest.fixture(autouse=True)
 def _restore_the_format():
-    """multi_rows asks in xml8's bytes (it sets probe_xml7.FORMAT); the tests after these expect the module's own."""
-    before = p7.FORMAT
+    """multi_rows asks in xml8's bytes with the bands written (it sets probe_xml7.FORMAT and ASSIGN_FORM); the tests
+    after these expect the module's own."""
+    before = (p7.FORMAT, p7.ASSIGN_FORM, p7.MAX_NEW["assign"])
     yield
-    p7.FORMAT = before
+    p7.FORMAT, p7.ASSIGN_FORM, p7.MAX_NEW["assign"] = before
 
 
 def sample():
@@ -164,3 +165,15 @@ def test_same_element_tuples():
 
     el = lambda m: set(ps.cx.record_elements(by[m]).split())  # noqa: E731
     assert len(ts) == 5 and all(len(set(t)) == 8 and all(el(m) <= el(t[0]) for m in t[1:]) for t in ts) and MR.same_element_tuples(by, 5, 2, 8) == ts
+
+
+def test_the_claim_items_and_their_report():
+    items = MR.claim_items(n_tuples=2, ns=(2, 3), forms=("libs",))
+    assert {it["block"] for it in items} == {"clean", "junk", "impurity"}
+    for it in items:
+        assert len(it["truth"]) == len(it["left"]) == len(it["positions"]) and it["prompt"].count("<assign id=\"1\" content=\"bands\">") == 1
+        assert not any(a and b for a, b in zip(it["truth"], it["left"]))  # a leftover band is never the leader's
+        assert sum(it["left"]) == (0 if it["block"] == "clean" else 1 if it["block"] == "impurity" else sum(it["left"])) and (it["block"] != "junk" or sum(it["left"]) >= 2)
+    rows = [{"kind": "claim", "form": "libs", "block": "junk", "n": 2, "n_left": 4, "left_claimed": 1, "whole": False, "f1": 0.9},
+            {"kind": "claim", "form": "libs", "block": "junk", "n": 2, "n_left": 4, "left_claimed": 0, "whole": True, "f1": 1.0}]
+    assert "| with LIBS | junk | 2 | 2 | 50.0 | 95.0 | 12.5 | 50.0 |" in MR.claims_report(rows, "x")

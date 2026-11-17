@@ -315,6 +315,91 @@ def run(args) -> int:
     return 0
 
 
+# ── does the assignment claim the leftover? (junk: the robustness read; the impurity's band beside it) ──
+CLAIM_KINDS = ("clean", "junk", "impurity")
+
+
+def claim_items(n_tuples: int = 100, ns=NS, forms=CS.FORMS) -> list[dict]:
+    """The first assignment on the probe blocks: the leader declared on the clean block, on its junk twin (the last
+    mineral's own bands at random positions) and on its impurity block (one band of a dilute mineral) -- the assign
+    row's prompt (xml10's written bands, the gold elements line with LIBS), the block's positions, the leader's own
+    bands, and the leftover positions no nameable mineral owns."""
+    import probe_block_geometry as pbg
+    import probe_steps as ps
+    import probe_xml7 as p7
+
+    p7.FORMAT, p7.ASSIGN_FORM = "xml8", "bands"
+    ts, by, peaks, _ = CS.pool_and_tuples(CS.SEED, n_tuples)
+    _, _, pool = pbg.pool_species(ps.pl.RECORDS)
+    out = []
+    for t, tup in enumerate(ts):
+        for n in ns:
+            for form in forms:
+                s = CS.mix_sample(tup[:n], by, peaks, CAP, form)
+                names = p7.gold_order(s)
+                last = next(i for i, (m, _) in enumerate(s.phases) if m == names[-1])
+                blocks = {"clean": s}
+                if sum(o == F({last}) for _, _, o in s.bands) >= MIN_OWN:
+                    blocks["junk"] = junk_twin(s, last, random.Random(f"multi|{CS.SEED}|{t}|{n}"), pool)  # rows_of's twin
+                if n < len(tup):
+                    m = tup[n]
+                    d = with_dilute(s, m, ps.cx.record_elements(by[m]), peaks[m], random.Random("dilute|" + "|".join(names) + "|" + m))
+                    if d is not None:
+                        blocks["impurity"] = d
+                for kind, b in blocks.items():
+                    lead = next(i for i, (m, _) in enumerate(b.phases) if m == names[0])
+                    nameable = {i for i, (m, _) in enumerate(b.phases) if m in names and (kind != "junk" or m != names[-1])}
+                    positions = [x for x, _, _ in sorted(b.bands, key=lambda x: x[0])]
+                    owners = {x: o for x, _, o in b.bands}
+                    out.append({"t": t, "n": n, "form": form, "block": kind, "positions": positions, "truth": [1 if lead in owners[x] else 0 for x in positions],
+                                "left": [1 if not (owners[x] & nameable) else 0 for x in positions],
+                                "prompt": p7.assign_prompt9(b, names[:1], 0, b.bands, p7.x4.elements_of(b) if form == "libs" else None)})  # fmt: skip
+    return out
+
+
+def run_claims(args) -> int:
+    import probe_xml7 as p7
+    import quantize_q8 as q8
+    import registry
+
+    items = [it for it in claim_items(args.tuples) if it["form"] == args.form]
+    p7.MAX_NEW["assign"] = CS.ASSIGN_CAP
+    backend = p7.Server(str(q8.gguf_path(registry.resolve(registry.load(), args.model))), args.device.replace("cuda:", ""), args.port, log=args.server_log)
+    gen = p7.make_gen(backend)
+    try:
+        outs = gen([it["prompt"] for it in items], "assign")
+    finally:
+        failed = backend.failed
+        backend.close()
+    out = args.rows or os.path.join(B10, f"rl_claims_{args.label}.{args.form}.jsonl")
+    with open(out + ".tmp", "w", encoding="utf-8") as fh:
+        for it, g in zip(items, outs):
+            m, extra = p7.parse_written(g, it["positions"])
+            m = m or [0] * len(it["positions"])
+            fh.write(json.dumps({"kind": "claim", **{k: v for k, v in it.items() if k not in ("prompt", "positions", "truth", "left")}, "n_bands": len(it["positions"]),
+                                 "n_left": sum(it["left"]), "left_claimed": sum(a and b for a, b in zip(m, it["left"])), "whole": m == it["truth"],
+                                 "f1": CS.band_f1(m, it["truth"]), "complete": extra.get("complete"), "model": args.label}, ensure_ascii=False) + "\n")  # fmt: skip
+    os.replace(out + ".tmp", out)
+    print(f"{len(items)} first assignments ({failed} failed asks) -> {out}", flush=True)
+    return 1 if failed else 0
+
+
+def claims_report(rows: list[dict], label: str) -> str:
+    L = [f"# Does the first assignment claim the leftover? ({label}, §31g)", "",
+         "The leader declared on the probe blocks (2 – 7 minerals, 8 bands a mineral): the clean block, its junk twin (the last mineral's own bands moved to random positions: never trained) and its impurity block (one band of a mineral too dilute to name). Rates in %.", "",
+         "| form | block | n | rows | the leader's bands whole | band F1 | leftover bands claimed (of them) | rows with a leftover band claimed |", "|---|---|---|---|---|---|---|---|"]  # fmt: skip
+    for f in CS.FORMS[::-1]:
+        for kind in CLAIM_KINDS:
+            for n in (*NS, "all"):
+                v = [r for r in rows if r["form"] == f and r["block"] == kind and (n == "all" or r["n"] == n)]
+                if not v:
+                    continue
+                tot = sum(r["n_left"] for r in v)
+                L.append(f"| {CS.form_name(f)} | {kind} | {n} | {len(v)} | {pct(mean(r['whole'] for r in v))} | {pct(mean(r['f1'] for r in v))} | "
+                         f"{pct(sum(r['left_claimed'] for r in v) / tot) if tot else '–'} | {pct(mean(r['left_claimed'] > 0 for r in v)) if tot else '–'} |")  # fmt: skip
+    return "\n".join(L) + "\n"
+
+
 # ── the report ───────────────────────────────────────────────────────
 pct, mean = CS.pct, CS.mean
 CLASSES = ("stop", "missing", "repeat", "outsider")
@@ -417,6 +502,10 @@ def report(rows: list[dict], label: str = CS.LABEL) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--run", action="store_true", help="the checks for one form (bf16 sampling)")
+    ap.add_argument("--claims", action="store_true", help="the first assignment on the clean / junk / impurity blocks for one form (Q8 server); with neither flag and --claims-out, its report")
+    ap.add_argument("--claims-out", default="", help="write the claims report for --label here")
+    ap.add_argument("--port", type=int, default=8173)
+    ap.add_argument("--server-log", default="")
     ap.add_argument("--form", choices=CS.FORMS, default="libs")
     ap.add_argument("--model", default=CS.MODEL)
     ap.add_argument("--label", default=CS.LABEL)
@@ -431,6 +520,16 @@ def main() -> int:
     args = ap.parse_args()
     if args.run:
         return run(args)
+    if args.claims:
+        return run_claims(args)
+    if args.claims_out:
+        rows = [json.loads(x) for f in CS.FORMS for p in [os.path.join(B10, f"rl_claims_{args.label}.{f}.jsonl")] if os.path.exists(p) for x in open(p)]
+        text = claims_report(rows, args.label)
+        with open(args.claims_out + ".tmp", "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(args.claims_out + ".tmp", args.claims_out)
+        print(text)
+        return 0
     import glob
 
     rows = [json.loads(x) for f in CS.FORMS for p in sorted(glob.glob(os.path.join(B10, f"rl_preflight*_{args.label}.{f}.jsonl"))) for x in open(p)]

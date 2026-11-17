@@ -115,3 +115,13 @@ def test_the_assignment_truth_and_f1():
     assert CS.assign_truth(s, 0, [100, 200, 300, 400, 500]) == [1, 1, 0, 0, 1] and CS.assign_truth(s, 1, [300, 500]) == [1, 1]
     assert CS.band_f1([1, 1, 0, 0, 1], [1, 1, 0, 0, 1]) == 1.0 and CS.band_f1(None, [1, 0]) == 0.0
     assert abs(CS.band_f1([1, 0, 1, 0], [1, 1, 0, 0]) - 0.5) < 1e-9
+
+
+def test_how_the_declared_chain_ended():
+    assert CS.declared_end({"model_stop": True}, {"k": 2, "parsed": STOP}) == "stop"
+    assert CS.declared_end({}, {"k": 8, "parsed": "H"}, max_phases=8) == "name cap" and CS.declared_end({}, {"k": 2, "parsed": "A"}) == "repeat"
+    assert CS.declared_end({}, {"k": 1, "parsed": ""}) == "empty" and CS.declared_end({}, None) == "empty"
+    rows = [{"kind": "declared_chain", "form": "libs", "n": 3, "cap": "8 a phase", "every": True, "share": 1.0, "extra": 0, "exact_set": True, "count": "exact", "ended": "stop"},
+            {"kind": "declared_chain", "form": "libs", "n": 3, "cap": "8 a phase", "every": False, "share": 2 / 3, "extra": 1, "exact_set": False, "count": "exact", "ended": "stop"}]  # fmt: skip
+    text = "\n".join(CS.declared_report(rows))
+    assert "| 3 | with LIBS | **50.0** | 83.3 | 0.50 | 50.0 | 0.0 / 100.0 / 0.0 | 100.0 / 0.0 / 0.0 |" in text

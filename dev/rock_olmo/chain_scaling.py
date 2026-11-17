@@ -224,6 +224,74 @@ def run(args) -> int:
     return 1 if failed else 0
 
 
+# ── the declared chain (§31g: read beside the fresh one) ─────────────
+def declared_end(r: dict, last: dict | None, max_phases: int = MAX_PHASES) -> str:
+    """How the declared chain stopped naming: the model's stop, the cap on names, an empty answer, or a repeat."""
+    if r.get("model_stop"):
+        return "stop"
+    if last is not None and last.get("k") == max_phases:
+        return "name cap"
+    return "empty" if last is None or not last.get("parsed") else "repeat"
+
+
+def run_declared(args) -> int:
+    """The declared chain on the same samples: the read, then slots on the WHOLE block with every name so far declared
+    (xml8's slot row, the model's read as the elements line) until the stop, a repeat, an empty answer or MAX_PHASES
+    names -- no assignment and no remainder, so it does not depend on the claiming."""
+    import probe_steps as ps
+    import probe_xml7 as p7
+    import quantize_q8 as q8
+    import registry
+
+    p7.FORMAT, p7.MAX_PHASES = "xml8", MAX_PHASES
+    items = [it for it in build(n_tuples=args.tuples) if it["form"] == args.form]
+    backend = p7.Server(str(q8.gguf_path(registry.resolve(registry.load(), args.model))), args.device, args.port, log=args.server_log)
+    gen = p7.make_gen(backend)
+    res = [{"read": None, "names": [], "model_live": True, "model_stop": False} for _ in items]
+    last: dict = {}
+    try:
+        withl = [i for i, it in enumerate(items) if it["sample"].libs]
+        for i, g in zip(withl, gen([p7.read_prompt(items[i]["sample"]) for i in withl], "read")):
+            res[i]["read"] = ps.parse_elements(p7.clean(g))
+            items[i]["sample"].meta["read"] = res[i]["read"]  # slot_elements: the chain's read as the line
+        p7.Fmt8().full_slots(gen, items, res, lambda i, **kw: last.__setitem__(i, kw))
+    finally:
+        failed = backend.failed
+        backend.close()
+    out = args.rows or os.path.join(B10, f"chain_scaling_declared_{args.label}.{args.form}.jsonl")
+    with open(out + ".tmp", "w", encoding="utf-8") as fh:
+        for i, (it, r) in enumerate(zip(items, res)):
+            names, got = it["names"], r["names"]
+            found = [any(p7.hit(p, m) for p in got) for m in names]
+            extra = sum(not any(p7.hit(p, m) for m in names) for p in got)
+            fh.write(json.dumps({"kind": "declared_chain", "t": it["t"], "n": it["n"], "cap": it["cap"], "form": it["form"], "names": names, "n_bands": len(it["sample"].bands),
+                                 "read": r["read"], "model_names": got, "found": sum(found), "share": sum(found) / it["n"], "extra": extra, "every": all(found),
+                                 "exact_set": all(found) and not extra, "count": "short" if len(got) < it["n"] else "exact" if len(got) == it["n"] else "over",
+                                 "ended": declared_end(r, last.get(i))}, ensure_ascii=False) + "\n")  # fmt: skip
+    os.replace(out + ".tmp", out)
+    print(f"{len(items)} declared chains ({failed} failed asks; calls {dict(gen.calls)}) -> {out}", flush=True)
+    return 1 if failed else 0
+
+
+def declared_report(rows: list[dict]) -> list[str]:
+    D = [r for r in rows if r["kind"] == "declared_chain"]
+    if not D:
+        return []
+    L = []
+    for cap in CAPS:
+        L += ["", f"## The declared chain (every name on the whole block, no assignment); bands shown: {cap}", "",
+              "| n | form | every mineral named | minerals named | names not in it, a chain | exact set | short / exact / over | ended on the stop / a repeat / the name cap |", "|---|---|---|---|---|---|---|---|"]  # fmt: skip
+        for f in FORMS[::-1]:
+            for n in NS:
+                v = [r for r in D if r["form"] == f and r["n"] == n and (r["cap"] == cap or n <= 2)]
+                if not v:
+                    continue
+                c, e = collections.Counter(r["count"] for r in v), collections.Counter(r["ended"] for r in v)
+                L.append(f"| {n} | {form_name(f)} | **{pct(mean(r['every'] for r in v))}** | {pct(mean(r['share'] for r in v))} | {mean(r['extra'] for r in v):.2f} | {pct(mean(r['exact_set'] for r in v))} | "
+                         f"{pct(c['short'] / len(v))} / {pct(c['exact'] / len(v))} / {pct(c['over'] / len(v))} | {pct(e['stop'] / len(v))} / {pct(e['repeat'] / len(v))} / {pct(e['name cap'] / len(v))} |")  # fmt: skip
+    return L
+
+
 # ── pass@8 on gold inputs (a planning read: what an RL stage could harvest) ──
 PASSK_NS, PASSK_K, PASSK_T = (2, 3, 5, 7), 8, 1.0
 
@@ -461,6 +529,7 @@ def report(rows: list[dict], label: str = LABEL) -> str:
     L += [f"| {n} | {pct(mean(r['share'] for r in hi if r['n'] == n))} | {pct(mean(r['share'] for r in lo if r['n'] == n))} |" for n in NS]
     capped = sum(r["capped"] for r in C)
     L += ["", f"Assignments cut at the {ASSIGN_CAP}-token cap: {capped}."]
+    L += declared_report(rows)
     L += passk_report(rows)
     L += passk_assign_report(rows)
     return "\n".join(L) + "\n"
@@ -469,6 +538,7 @@ def report(rows: list[dict], label: str = LABEL) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--run", action="store_true", help="run the chains and the gold stops for one form (inference)")
+    ap.add_argument("--declared", action="store_true", help="§31g: the declared chain (no assignment) for one form (inference)")
     ap.add_argument("--passk", action="store_true", help="pass@8 on the gold slots for one form (bf16 sampling; a planning read)")
     ap.add_argument("--passk-assign", action="store_true", help="pass@8 of the first assignment on gold inputs for one form (bf16; a planning read)")
     ap.add_argument("--batch", type=int, default=16, help="--passk: prompts a sampling batch")
@@ -484,11 +554,13 @@ def main() -> int:
     args = ap.parse_args()
     if args.run:
         return run(args)
+    if args.declared:
+        return run_declared(args)
     if args.passk:
         return run_passk(args)
     if args.passk_assign:
         return run_passk_assign(args)
-    rows = [json.loads(line) for f in FORMS for name in ("chain_scaling", "chain_scaling_passk", "chain_scaling_passk_assign") for p in [os.path.join(B10, f"{name}_{args.label}.{f}.jsonl")]
+    rows = [json.loads(line) for f in FORMS for name in ("chain_scaling", "chain_scaling_declared", "chain_scaling_passk", "chain_scaling_passk_assign") for p in [os.path.join(B10, f"{name}_{args.label}.{f}.jsonl")]
             if os.path.exists(p) for line in open(p)]  # fmt: skip
     text = report(rows, args.label)
     if args.out:

@@ -138,3 +138,17 @@ def test_update_agrees_between_the_two_paths(policy):
     assert torch.allclose(g_old, g_new, rtol=1e-3, atol=1e-6)
     assert u_new["t_ref"] >= 0 and u_new["t_pol"] >= 0
     assert tg.form(rows[0]) == "raman" and tg.form(rows[1]) == "libs"
+
+
+def test_a_replica_syncs_to_the_policy_and_reports_a_lag():
+    r = tg.Replica.__new__(tg.Replica)  # the sync alone: no model is loaded
+    policy = [torch.nn.Parameter(torch.randn(3, 4)), torch.nn.Parameter(torch.randn(2))]
+    r.params = [torch.zeros(3, 4), torch.zeros(2)]
+    assert r.max_diff(policy) > 0
+    r.sync(policy)
+    assert r.max_diff(policy) == 0.0 and all(torch.equal(a.detach(), b) for a, b in zip(policy, r.params))
+    with torch.no_grad():
+        policy[0].add_(0.5)  # an optimizer step the copy has not had
+    assert abs(r.max_diff(policy) - 0.5) < 1e-6
+    with pytest.raises(AssertionError):
+        r.sync(policy[:1])

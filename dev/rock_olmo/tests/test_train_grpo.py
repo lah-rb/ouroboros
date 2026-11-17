@@ -132,3 +132,35 @@ def test_budget_chunks():
     assert ch[0] == [0, 5] and all(len(c) * max(L[i] for i in c) <= 1800 for c in ch)  # 2 x 900 fits, a third would not
     assert tg.budget_chunks(L, 500, 8)[0] == [0]  # over the budget alone
     assert all(len(c) <= 2 for c in tg.budget_chunks([10] * 7, 10**6, 2)) and tg.budget_chunks([], 100, 4) == []
+
+
+def test_split_load_balances_and_keeps_every_index():
+    L = [900, 60, 450, 450, 60, 880, 300]
+    parts = tg.split_load(L, 2)
+    assert sorted(i for p in parts for i in p) == list(range(len(L))) and parts[0][0] == 0 and parts[1][0] == 5  # the two longest lead a part each
+    loads = [sum(L[i] for i in p) for p in parts]
+    assert loads == [1470, 1630] and tg.split_load([5], 2) == [[0], []] and tg.split_load([], 2) == [[], []]  # each item to the lighter part: within the last large item of each other
+
+
+def test_the_rollout_is_split_between_the_policy_and_its_copies(monkeypatch):
+    import argparse
+
+    calls = []
+
+    def fake(model, tok, prompts, group, temperature, max_new, chunk):
+        calls.append((model, list(prompts)))
+        return [[[len(p)] * 2 for _ in range(group)] for p in prompts]  # a completion that names its prompt
+
+    monkeypatch.setattr(tg, "sample_shared", fake)
+    args = argparse.Namespace(shared_prefill=True, gen_tokens=0, group=2, temperature=1.0, max_new=4, gen_chunk=8)
+    tok = lambda p, add_special_tokens=False: {"input_ids": list(range(len(p)))}  # noqa: E731
+    prompts = ["a" * n for n in (9, 2, 5, 5, 1, 8, 3)]
+    alone = tg.sample_rows("policy", tok, prompts, args)
+    assert len(calls) == 1 and calls[0][0] == "policy"
+    calls.clear()
+    copy = type("R", (), {"model": "copy", "tok": staticmethod(tok)})()
+    monkeypatch.setattr(tg, "_REPLICAS", [copy])
+    both = tg.sample_rows("policy", tok, prompts, args)
+    assert both == alone  # the same completions, in the prompts' order
+    assert sorted(m for m, _ in calls) == ["copy", "policy"] and sorted(p for _, ps_ in calls for p in ps_) == sorted(prompts)
+    assert all(ps_ for _, ps_ in calls)  # each card took a share

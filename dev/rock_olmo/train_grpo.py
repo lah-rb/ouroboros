@@ -616,9 +616,70 @@ def budget_chunks(lengths: list[int], budget: int, cap: int) -> list[list[int]]:
     return out
 
 
+# ── sampling on more than one card (§31g; OFF by default: --rollout-devices) ──
+#: the policy's copies on other cards; the rollout's prompts are split between the policy and these, each sampling its
+#: share on its own card. Built 2026-11-17 for the run after r62; NOT yet used in a registered run: the strict
+#: equivalence test (grpo_replica_check.py: the copies' weights equal the policy's, and the same seed and prompts give
+#: the same completions and log-probabilities on either card) is owed before it is.
+_REPLICAS: list = []
+
+
+class Replica:
+    """A copy of the policy on another card, for sampling only: the same base weights and LoRA shape; `sync` copies the
+    policy's trainable tensors over (after every optimizer step), `max_diff` is their largest absolute difference
+    (zero when in sync -- a copy that lags would sample off policy without a sign)."""
+
+    def __init__(self, path: str, device: str, rank: int):
+        self.model, self.tok = load_policy(path, device, rank)
+        self.params = [p for p in self.model.parameters() if p.requires_grad]
+        for p in self.params:
+            p.requires_grad_(False)
+
+    def sync(self, params: list) -> None:
+        import torch
+
+        assert len(params) == len(self.params) and all(a.shape == b.shape for a, b in zip(params, self.params)), "the copy's adapter is not the policy's shape"
+        with torch.no_grad():
+            for a, b in zip(params, self.params):
+                b.copy_(a)
+
+    def max_diff(self, params: list) -> float:
+        return max(float((a.detach().float().cpu() - b.detach().float().cpu()).abs().max()) for a, b in zip(params, self.params))
+
+
+def split_load(lengths: list[int], k: int) -> list[list[int]]:
+    """The indices in `k` parts of near-equal padded load: longest first, each to the part with the least tokens so
+    far (ties to the earlier part); every index once, a part may be empty when there are fewer items than parts."""
+    parts: list[list[int]] = [[] for _ in range(k)]
+    load = [0] * k
+    for i in sorted(range(len(lengths)), key=lambda i: (-lengths[i], i)):
+        j = min(range(k), key=lambda j: (load[j], j))
+        parts[j].append(i)
+        load[j] += lengths[i]
+    return parts
+
+
 def sample_rows(model, tok, prompts: list[str], args) -> list[list[list[int]]]:
-    """A group of completions a prompt: sample / sample_shared in --gen-chunk prompts a call, or with --gen-tokens in
-    budget_chunks (the prompts sorted by length; the completions returned in the prompts' order)."""
+    """sample_on for the policy alone, or with replicas the prompts split by load between the policy and its copies,
+    each part sampled on its own card in a thread; the completions returned in the prompts' order."""
+    if not _REPLICAS or len(prompts) < 2:
+        return sample_on(model, tok, prompts, args)
+    import concurrent.futures as cf
+
+    workers = [(model, tok)] + [(r.model, r.tok) for r in _REPLICAS]
+    parts = split_load([len(tok(p, add_special_tokens=False)["input_ids"]) for p in prompts], len(workers))
+    with cf.ThreadPoolExecutor(len(workers)) as ex:
+        res = list(ex.map(lambda wp: sample_on(wp[0][0], wp[0][1], [prompts[i] for i in wp[1]], args), zip(workers, parts)))
+    out: list = [None] * len(prompts)
+    for idx, comps in zip(parts, res):
+        for i, c in zip(idx, comps):
+            out[i] = c
+    return out
+
+
+def sample_on(model, tok, prompts: list[str], args) -> list[list[list[int]]]:
+    """A group of completions a prompt on one model: sample / sample_shared in --gen-chunk prompts a call, or with
+    --gen-tokens in budget_chunks (the prompts sorted by length; the completions returned in the prompts' order)."""
     fn = sample_shared if getattr(args, "shared_prefill", True) else sample
     budget = getattr(args, "gen_tokens", 0)
     if not budget or not prompts:
@@ -763,6 +824,12 @@ def run(args) -> int:
     model.print_trainable_parameters()
     params = [p for p in model.parameters() if p.requires_grad]
     opt = torch.optim.AdamW(params, lr=args.lr, betas=(0.9, 0.99), weight_decay=0.0)
+    _REPLICAS.clear()
+    for dev in [d for d in str(getattr(args, "rollout_devices", "") or "").split(",") if d]:
+        r = Replica(path, dev, args.rank)
+        r.sync(params)
+        _REPLICAS.append(r)
+        print(f"[{time.time() - t0:.0f}s] a sampling copy of the policy on {dev} (max difference {r.max_diff(params):g})", flush=True)
     json.dump({**vars(args), "init_path": path, "train_rows": census, "held_rows": census_held, "weights": weights, "eval_n": {c: len(v) for c, v in slices.items()}, "population": notes},
               open(os.path.join(args.out, "run.json"), "w"), indent=1, default=str)  # fmt: skip
     log = open(os.path.join(args.out, "train.jsonl"), "a", encoding="utf-8")
@@ -784,6 +851,12 @@ def run(args) -> int:
         ro = rollout(model, tok, rows, args, draw=stream.draw)
         t_gen = time.time() - ts
         u = update(model, tok, opt, params, rows, ro, args)
+        for r in _REPLICAS:  # the copies sample the next step's rollout: they must hold this step's update
+            r.sync(params)
+        if _REPLICAS and step % 50 == 0:
+            worst = max(r.max_diff(params) for r in _REPLICAS)
+            if worst != 0.0:
+                raise RuntimeError(f"step {step}: a sampling copy differs from the policy by {worst:g} after its sync")
         rows, R, A, flat_rows, flat_comps, signal, gn = ro["rows"], ro["R"], ro["A"], ro["flat_rows"], ro["flat_comps"], ro["signal"], u["grad_norm"]
         by_cat, by_form, sig_cat = collections.defaultdict(list), collections.defaultdict(list), collections.defaultdict(list)
         for r, x in zip(flat_rows, R):
@@ -846,6 +919,8 @@ def main() -> int:
     ap.add_argument("--rank", type=int, default=32)
     ap.add_argument("--micro", type=int, default=64, help="completions a logprob micro-batch (whole groups with grouped logprobs; §30h: 8 groups)")
     ap.add_argument("--gen-chunk", type=int, default=32, help="prompts a prefill / generate call")
+    ap.add_argument("--rollout-devices", default="", help="§31g: further cards (comma list) that each hold a copy of the policy and sample a share of the rollout; "
+                    "OFF by default and not to be used in a registered run before its equivalence test is on file (grpo_replica_check.py)")
     ap.add_argument("--gen-tokens", type=int, default=0, help="§31g: sample in chunks of at most this many padded prompt tokens (prompts x the longest; 0 = --gen-chunk prompts a call)")
     ap.add_argument("--micro-tokens", type=int, default=0, help="§31g: with grouped logprobs, the groups a micro-batch by this padded prompt-token budget (0 = --micro)")
     ap.add_argument("--shared-prefill", dest="shared_prefill", action="store_true", default=True,
