@@ -1363,6 +1363,14 @@
       "run_dir": "~/models/rock-olmo/p31g-c7-xml10-r61-s2a",
       "result": "§31e r61 the long run, annealed (p31b's 1,000-step 1-sqrt anneal) — THE NEW BASE on every task read: L1 THE BUILD PAYS (the standard chain names every phase 92.4 % with LIBS / 75.3 % Raman only, r60 64.1 / 34.0; the first assignment whole 74 % from 38 %; the partition right 66.4 / 56.5); D1 the dose arm +9.4 (500 → 3,500 pairings) DOES NOT HOLD 15; E1 element recall 98.5 / 98.9 THE FACT ROWS PAY; G1 PAST (GENERAL 52.48, wikitext 34.50, MMLU 28.13 / 29.87 debiased); G2 OUTSIDE upward; G3 read −1.7 OUTSIDE, stop WITHIN; G4 HOLDS (PROCEDURE §31e Result — r61)",
       "fp32": "~/models/rock-olmo/p31g-c7-xml10-r61-s2a/final_fp32"
+    },
+    {
+      "name": "p31h-c7-xml10-r62-s3",
+      "date": "2026-11-17",
+      "parent": "p31g-c7-xml10-r61-s2a",
+      "path": "~/models/rock-olmo/p31h-c7-xml10-r62-s3/final",
+      "run_dir": "~/models/rock-olmo/p31h-c7-xml10-r62-s3",
+      "result": "§31g r62: direct GRPO over r61 (no warm start; the operator's direction), one-decision rows on generated samples of one to seven minerals (multi_rows: first / declared / stop / the impurity stop / the fresh remainder), the stop trained on impurity leftovers only (a real mineral too dilute to name; the stop or that mineral itself right), the random-position junk read and never trained; the p30j recipe (LoRA r32, 8 samples at T 1, KL 0.04, lr 2e-5, unanimous groups out, the Raman rows twice), 1,500 steps — LAUNCHED 2026-11-17, result pending"
     }
   ],
   "groups": [
@@ -1963,6 +1971,15 @@
         "p31g-c7-xml10-r61-s2-e075",
         "p31g-c7-xml10-r61-s2",
         "p31g-c7-xml10-r61-s2a"
+      ]
+    },
+    {
+      "r": 62,
+      "launched": "2026-11-17",
+      "section": "31h",
+      "design": "§31g r62: direct GRPO over r61 (no warm start; the operator's direction), one-decision rows on generated samples of one to seven minerals (multi_rows: first / declared / stop / the impurity stop / the fresh remainder), the stop trained on impurity leftovers only (a real mineral too dilute to name; the stop or that mineral itself right), the random-position junk read and never trained; the p30j recipe (LoRA r32, 8 samples at T 1, KL 0.04, lr 2e-5, unanimous groups out, the Raman rows twice), 1,500 steps — LAUNCHED 2026-11-17, result pending",
+      "models": [
+        "p31h-c7-xml10-r62-s3"
       ]
     }
   ]

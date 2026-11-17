@@ -44,7 +44,7 @@ Every name is a symlink under `~/models/rock-olmo/` to the checkpoint where it w
 
 ## Runs
 
-Every training launch since the first, in order; the next takes r62. A number is kept whatever happened to the run; a planned name that never launched took none.
+Every training launch since the first, in order; the next takes r63. A number is kept whatever happened to the run; a planned name that never launched took none.
 
 | r | launched | section | design | checkpoints |
 |---|---|---|---|---|
@@ -109,6 +109,7 @@ Every training launch since the first, in order; the next takes r62. A number is
 | r59 | 2026-11-13 | 31e | running: §31e flat 500 for a subset, a continuation of p31b's held stage (v7/stage2a10e_q1: 400 minerals -- r58's 200 and 200 new -- each raised to 500 appearances by staged x staged mixtures, no probe pair trained, a rehearsal of a10b in r58's proportion, replay 12 %), held at 2.13757e-5 from p31b-c7-xml10-r57-s2 with its moments; Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31e) | `p31e-c7-xml10-r59-s2`, `p31e-c7-xml10-r59-s2a` |
 | r60 | 2026-11-13 | 31f | running: §31e r60 the remainder name row: r59's flat corpus (400 minerals at 500 appearances) plus 64 remainder name rows for every mineral (v7/stage2a10f_q1; a name asked on what the first assignment leaves, the chain's second step; no probe pair drawn), r59's mix, held at 2.13757e-5 from p31b-c7-xml10-r57-s2 with its moments; Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31e) | `p31f-c7-xml10-r60-s2`, `p31f-c7-xml10-r60-s2a` |
 | r61 | 2026-11-14 | 31g | running: §31e r61 the long run from scratch, through quarter 1 of 4 (v7/stage2a10g_q1: a quarter of a10b's rows, every mineral raised toward its level in pairings -- 3,500 / 2,500 / 1,500 for the tiers, then halving every 100 positions to a floor of 500 -- the read and stop rows off the added mixtures, the dose arm, the remainder rows, the species -> elements fact rows once more, replay 30 %), held at 2.13757e-5 from p27b-c7-xml4-r44-s1 with its moments; Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31e) | `p31g-c7-xml10-r61-s2-e025`, `p31g-c7-xml10-r61-s2-e050`, `p31g-c7-xml10-r61-s2-e075`, `p31g-c7-xml10-r61-s2`, `p31g-c7-xml10-r61-s2a` |
+| r62 | 2026-11-17 | 31h | §31g r62: direct GRPO over r61 (no warm start; the operator's direction), one-decision rows on generated samples of one to seven minerals (multi_rows: first / declared / stop / the impurity stop / the fresh remainder), the stop trained on impurity leftovers only (a real mineral too dilute to name; the stop or that mineral itself right), the random-position junk read and never trained; the p30j recipe (LoRA r32, 8 samples at T 1, KL 0.04, lr 2e-5, unanimous groups out, the Raman rows twice), 1,500 steps — LAUNCHED 2026-11-17, result pending | `p31h-c7-xml10-r62-s3` |
 
 ## Corpora
 
@@ -232,6 +233,7 @@ Every training launch since the first, in order; the next takes r62. A number is
 | `p31g-c7-xml10-r61-s2-e075` |  | `p31g-c7-xml10-r61-s2-e050` | 2026-11-15 |  | §31e r61 the long run, the end of quarter 3 of 4 (11,105 steps more): GENERAL 52.0, wikitext 31.1, MMLU 29.5; guard OK; fp32 + moments kept (PROCEDURE §31e Result — r61) |
 | `p31g-c7-xml10-r61-s2` |  | `p31g-c7-xml10-r61-s2-e075` | 2026-11-16 |  | §31e r61 the long run's held end (44,405 steps, 1,367 M tokens, four quarters, no hold): GENERAL 51.7, wikitext 34.0, full MMLU 29.01 raw / 28.99 debiased; the loss slowing every quarter (−5.3 / −2.9 / −2.2 / −0.3 GENERAL); fp32 + moments kept (PROCEDURE §31e Result — r61) |
 | `p31g-c7-xml10-r61-s2a` |  | `p31g-c7-xml10-r61-s2` | 2026-11-17 |  | §31e r61 the long run, annealed (p31b's 1,000-step 1-sqrt anneal) — THE NEW BASE on every task read: L1 THE BUILD PAYS (the standard chain names every phase 92.4 % with LIBS / 75.3 % Raman only, r60 64.1 / 34.0; the first assignment whole 74 % from 38 %; the partition right 66.4 / 56.5); D1 the dose arm +9.4 (500 → 3,500 pairings) DOES NOT HOLD 15; E1 element recall 98.5 / 98.9 THE FACT ROWS PAY; G1 PAST (GENERAL 52.48, wikitext 34.50, MMLU 28.13 / 29.87 debiased); G2 OUTSIDE upward; G3 read −1.7 OUTSIDE, stop WITHIN; G4 HOLDS (PROCEDURE §31e Result — r61) |
+| `p31h-c7-xml10-r62-s3` |  | `p31g-c7-xml10-r61-s2a` | 2026-11-17 |  | §31g r62: direct GRPO over r61 (no warm start; the operator's direction), one-decision rows on generated samples of one to seven minerals (multi_rows: first / declared / stop / the impurity stop / the fresh remainder), the stop trained on impurity leftovers only (a real mineral too dilute to name; the stop or that mineral itself right), the random-position junk read and never trained; the p30j recipe (LoRA r32, 8 samples at T 1, KL 0.04, lr 2e-5, unanimous groups out, the Raman rows twice), 1,500 steps — LAUNCHED 2026-11-17, result pending |
 
 ## Lineage
 
@@ -341,6 +343,7 @@ Every training launch since the first, in order; the next takes r62. A number is
           - `p31g-c7-xml10-r61-s2-e075`
             - `p31g-c7-xml10-r61-s2`
               - `p31g-c7-xml10-r61-s2a`
+                - `p31h-c7-xml10-r62-s3`
   - `p24d-c6-xml1-r28-s0`
   - `p24e-c6-xml1-r29-s0`
   - `p24g-c6-xml1-r30-s0`

@@ -21,6 +21,17 @@ leader twice each other mineral, 8 bands a mineral), the names declared in the c
   rem_junk     slot 1 on leftovers when every mineral is removed: the twin's       the stop
                impurity bands alone (`imp`), or the weakest band of up to three
                of the minerals (`strag`: what an under-claiming assignment leaves)
+  imp_stop     the block plus ONE band of a further real mineral too dilute to     the stop (or that mineral itself:
+               name (its strongest free band at 3 - 10 % of the block's strongest;  it is in the sample -- only an
+               with LIBS its elements stay on the line), every nameable mineral     invented name is wrong)
+               declared -- its sibling: `declared` on the block where that mineral
+               is at strength
+
+The operator's terms (2026-11-17): an IMPURITY is a leftover that is not an identifiable set of bands -- a real mineral
+too dilute to name, or a large set of unknown bands (a plastic; no reference for one today, so not built) -- "easy to
+describe, useful", trained and a goal of its own; JUNK is randomly generated leftover bands, "meaningless, but a
+different vector for robustness testing". So `imp_stop` (and the stragglers, real bands) train; the twins (`junk_stop`,
+`rem_junk` `imp`: random positions) are read, never trained.
 
 With LIBS the declared forms carry the gold elements line (the twin's: its real minerals' elements) and the remainder
 the elements left; `same_el` marks a name-due row whose missing minerals add no element to the declared ones' (the
@@ -50,7 +61,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 B10 = CS.B10
 NS, CAP, K_SAMPLES, TEMP = (2, 3, 4, 5, 6, 7), CS.CAPS[1], 8, 1.0
 MIN_OWN, MIN_BANDS, STRAGGLERS = 2, 2, 3
-FAMILIES = ("first", "declared", "stop", "junk_stop", "remainder", "rem_junk")
+DILUTE_REL, TOL = (0.03, 0.10), 2.0  # the dilute mineral's one band against the block's strongest; probe_mixtures.MERGE_TOL
+FAMILIES = ("first", "declared", "stop", "junk_stop", "remainder", "rem_junk", "imp_stop")
+JUNK = ("junk_stop", "imp")  # the random-position leftovers: the family, and rem_junk's kind -- read, never trained
 F = frozenset
 
 
@@ -79,6 +92,21 @@ def junk_twin(s, drop: int, rng: random.Random, pool: list):
     return x2.Sample(kept + new, s.grid, s.show_rel, [s.phases[i] for i in keep], s.libs, s.kind, {**s.meta, "junk_twin": True}, s.libs_bare)
 
 
+def with_dilute(s, mineral: str, elements: str, peaks: list, rng: random.Random):
+    """The block plus one band of a real mineral too dilute to name: its strongest band that sits more than the merge
+    tolerance from every shown band, at DILUTE_REL of the block's strongest; the mineral joins the sample's phases with
+    that one band (so the elements line carries its elements). None when no band of it is free."""
+    import corpus_xml2 as x2
+
+    taken = [b for b, _, _ in s.bands]
+    for pos, _ in sorted(peaks, key=lambda x: (-x[1], x[0])):
+        b = int(round(pos))
+        if all(abs(b - t) > TOL for t in taken):
+            band = (b, rng.uniform(*DILUTE_REL), F({len(s.phases)}))
+            return x2.Sample(s.bands + [band], s.grid, s.show_rel, list(s.phases) + [(mineral, elements)], s.libs, s.kind, {**s.meta, "dilute": mineral}, s.libs_bare)
+    return None
+
+
 def elements_left(s, removed: list[str]) -> str | None:
     """The sample's elements the `removed` minerals do not explain (the chain's line for a remainder), or None."""
     el = dict(s.phases)
@@ -93,8 +121,9 @@ def same_elements(s, declared: list[str]) -> bool:
     return all(set(el[m].split()) <= have for m in el if m not in declared)
 
 
-def rows_of(s, form: str, rng: random.Random, pool: list, p7) -> list[dict]:
-    """Every family's rows for one block (p7 = probe_xml7 with FORMAT "xml8")."""
+def rows_of(s, form: str, rng: random.Random, pool: list, p7, dilute: tuple | list | None = None) -> list[dict]:
+    """Every family's rows for one block (p7 = probe_xml7 with FORMAT "xml8"); `dilute` = (mineral, its elements, its
+    peaks) of a further mineral for the impurity row, or a list of them (an impurity row each)."""
     names = p7.gold_order(s)
     n, libs = len(names), form == "libs"
     idx = {m: i for i, (m, _) in enumerate(s.phases)}
@@ -109,6 +138,11 @@ def rows_of(s, form: str, rng: random.Random, pool: list, p7) -> list[dict]:
     for k in range(1, n):
         add("declared", k, p7.slot_prompt8(s, names[:k], gold_el), names[:k], n_bands=len(s.bands), same_el=same_elements(s, names[:k]) if libs else None)
     add("stop", n, p7.slot_prompt8(s, names, gold_el), names, n_bands=len(s.bands))
+    for dl in [dilute] if isinstance(dilute, tuple) else (dilute or []):
+        d = with_dilute(s, *dl, random.Random("dilute|" + "|".join(names) + "|" + dl[0]))
+        if d is not None:
+            add("imp_stop", n, p7.slot_prompt8(d, names, p7.x4.elements_of(d) if libs else None), names, n_bands=len(d.bands), dilute=dl[0], or_name=[dl[0]],
+                same_el=(set(dl[1].split()) <= {e for _, els in s.phases for e in els.split()}) if libs else None)  # fmt: skip
     if n < 2:
         return rows
     last = idx[names[-1]]
@@ -137,9 +171,11 @@ def rows_of(s, form: str, rng: random.Random, pool: list, p7) -> list[dict]:
     return rows
 
 
-def build(seed: int = CS.SEED, n_tuples: int = 100, ns=NS, forms=CS.FORMS, tuples: list | None = None, schemes=(CS.SCHEME,)) -> list[dict]:
+def build(seed: int = CS.SEED, n_tuples: int = 100, ns=NS, forms=CS.FORMS, tuples: list | None = None, schemes=(CS.SCHEME,), variants: int = 1) -> list[dict]:
     """The rows of every family for each tuple's n-mineral samples (the tuple's first n), in each form. `schemes`: the
-    shares a sample is mixed at, one drawn a (tuple, n) -- the probe's own alone by default."""
+    shares a sample is mixed at, one drawn a (tuple, n) -- the probe's own alone by default. The impurity row's dilute
+    mineral is the tuple's next one; on samples of one and two minerals `variants` of them, each a row (the stop at
+    one and two names declared has no other source)."""
     import probe_block_geometry as pbg
     import probe_steps as ps
     import probe_xml7 as p7
@@ -152,24 +188,46 @@ def build(seed: int = CS.SEED, n_tuples: int = 100, ns=NS, forms=CS.FORMS, tuple
     for t, tup in enumerate(ts):
         for n in ns:
             scheme = schemes[0] if len(schemes) == 1 else random.Random(f"scheme|{seed}|{t}|{n}").choice(list(schemes))
+            extra = [(m, ps.cx.record_elements(by[m]), peaks[m]) for m in tup[n : n + (variants if n <= 2 else 1)]]  # the next mineral(s), too dilute to name
             for form in forms:
                 s = CS.mix_sample(tup[:n], by, peaks, CAP, form, scheme)
-                for r in rows_of(s, form, random.Random(f"multi|{seed}|{t}|{n}"), pool, p7):
+                for r in rows_of(s, form, random.Random(f"multi|{seed}|{t}|{n}"), pool, p7, extra):
                     out.append({"t": t, "seed": seed, "scheme": scheme, **r})
     return out
 
 
 # ── the training population (train_grpo --multi-seeds) ───────────────
-TRAIN_NS, TRAIN_SCHEMES = (1, 2, 3, 4, 5, 6, 7), ("twice", "0.6", "equal")
-CATEGORIES = ("m_first", "m_dec1", "m_dec2", "m_dec3p", "m_stop", "m_junk_stop", "m_rem", "m_rem_junk")
+TRAIN_NS, TRAIN_SCHEMES, TRAIN_SIZE, SAME_FRAC, RAMAN_REPS = (1, 2, 3, 4, 5, 6, 7), ("twice", "0.6", "equal"), 8, 1 / 3, 2
+DILUTE_VARIANTS = 3  # impurity rows a one- or two-mineral sample (a different dilute mineral each)
+CATEGORIES = ("m_first", "m_dec1", "m_dec2", "m_dec3p", "m_stop", "m_imp1", "m_imp2", "m_imp3p", "m_rem", "m_rem_left")
+
+
+def trained(r: dict) -> bool:
+    """Whether a row is one the stage trains: every family but the junk (random-position leftovers)."""
+    return r["cat"] != "junk_stop" and not (r["cat"] == "rem_junk" and r.get("junk_kind") == "imp")
 
 
 def category(r: dict) -> str:
-    """The stream's category of a row: the declared slot split by the names declared (one, two, three and more -- the
-    rows past three carry no gradient on r61 and are logged apart)."""
-    if r["cat"] == "declared":
-        return "m_dec" + bucket(r["k"]).replace("+", "p")
-    return {"first": "m_first", "stop": "m_stop", "junk_stop": "m_junk_stop", "remainder": "m_rem", "rem_junk": "m_rem_junk"}[r["cat"]]
+    """The stream's category of a trained row: the declared slot and the impurity stop split by the names declared
+    (one, two, three and more -- the rows past three carry no gradient on r61 and are logged apart); `m_rem_left` the
+    fresh form's stragglers."""
+    if r["cat"] in ("declared", "imp_stop"):
+        return ("m_dec" if r["cat"] == "declared" else "m_imp") + bucket(r["k"]).replace("+", "p")
+    return {"first": "m_first", "stop": "m_stop", "remainder": "m_rem", "rem_junk": "m_rem_left"}[r["cat"]]
+
+
+def same_element_tuples(by: dict, n: int, seed: int, size: int = TRAIN_SIZE) -> list[list[str]]:
+    """`n` tuples whose every later mineral's elements are a subset of the leader's: with the leader declared, a
+    mineral still due adds no element to the line (the counter-case to "nothing unexplained -> stop", r53's
+    shortcut; random tuples supply almost none)."""
+    import probe_steps as ps
+
+    el = {m: frozenset(ps.cx.record_elements(by[m]).split()) for m in by}
+    names = sorted(el)
+    sub = {a: [b for b in names if b != a and el[b] <= el[a]] for a in names}
+    leaders = [a for a in names if len(sub[a]) >= size - 1]
+    rng = random.Random(f"same-element|{seed}")
+    return [[lead] + rng.sample(sub[lead], size - 1) for lead in rng.sample(leaders, min(n, len(leaders)))]
 
 
 def probe_pairs(n_tuples: int = CS.TUPLES) -> set:
@@ -184,25 +242,39 @@ def clean_tuples(ts: list[list[str]], forbid: set) -> list[list[str]]:
     return [t for t in ts if not any(tuple(sorted((a, b))) in forbid for i, a in enumerate(t) for b in t[i + 1 :])]
 
 
-def population(seeds: list[int], n_tuples: int, holdout_frac: float, held_out, ns=TRAIN_NS, schemes=TRAIN_SCHEMES) -> tuple[dict, dict, dict]:
-    """(train, held, notes): {category: [row]} from `n_tuples` tuples a seed (never the probe's seed), the tuples
-    holding a probe pair dropped, a `holdout_frac` of the rest (by `held_out`, a stable hash on the tuple) the eval's.
-    A row carries train_grpo's fields (prompt, phases, declared, category, kind, libs)."""
+def population(seeds: list[int], n_tuples: int, holdout_frac: float, held_out, ns=TRAIN_NS, schemes=TRAIN_SCHEMES, size: int = TRAIN_SIZE,
+               same_frac: float = SAME_FRAC, raman_reps: int = RAMAN_REPS) -> tuple[dict, dict, dict]:  # fmt: skip
+    """(train, held, notes): {category: [row]} from `n_tuples` tuples of `size` a seed (never the probe's seed) -- a
+    `same_frac` of them same-element tuples, the rest drawn as the probe's -- the tuples holding a probe pair dropped,
+    a `holdout_frac` of the rest (by `held_out`, a stable hash on the tuple) the eval's. The junk rows are left out; a
+    Raman-form row stands `raman_reps` times in the stream's lists (the p30j recipe; once in the eval's). A row carries
+    train_grpo's fields (prompt, phases, declared, category, kind, libs)."""
     if CS.SEED in seeds:
         raise ValueError(f"seed {CS.SEED} is the probe's (the §31f tuples); draw the training tuples at other seeds")
     forbid = probe_pairs()
     train: dict = {c: [] for c in CATEGORIES}
     held: dict = {c: [] for c in CATEGORIES}
-    notes = {"seeds": list(seeds), "tuples_drawn": 0, "tuples_kept": 0, "tuples_held": 0, "ns": list(ns), "schemes": list(schemes)}
+    notes = {"seeds": list(seeds), "tuples_drawn": 0, "tuples_kept": 0, "tuples_held": 0, "same_element_kept": 0, "ns": list(ns), "schemes": list(schemes),
+             "size": size, "raman_reps": raman_reps, "dilute_variants": DILUTE_VARIANTS}  # fmt: skip
     for seed in seeds:
-        drawn = CS.pool_and_tuples(seed, n_tuples)[0]
-        ts = clean_tuples(drawn, forbid)
-        notes["tuples_drawn"] += len(drawn)
+        n_same = int(round(n_tuples * same_frac))
+        drawn, by, _, _ = CS.pool_and_tuples(seed, n_tuples - n_same, size)
+        same = clean_tuples(same_element_tuples(by, n_same, seed, size), forbid)
+        ts = clean_tuples(drawn, forbid) + same
+        notes["tuples_drawn"] += n_tuples
         notes["tuples_kept"] += len(ts)
-        for r in build(seed, n_tuples, ns, CS.FORMS, tuples=ts, schemes=schemes):
-            out = held if held_out("|".join(ts[r["t"]]), holdout_frac) else train
+        notes["same_element_kept"] += len(same)
+        is_same = {tuple(t) for t in same}
+        for r in build(seed, len(ts), ns, CS.FORMS, tuples=ts, schemes=schemes, variants=DILUTE_VARIANTS):
+            if not trained(r):
+                continue
+            tup = ts[r["t"]]
             libs = r["form"] == "libs"
-            out[category(r)].append({**r, "category": category(r), "kind": "x8:elslot" if libs else "x8:slot", "libs": libs, "pair": ts[r["t"]]})
+            row = {**r, "category": category(r), "kind": "x8:elslot" if libs else "x8:slot", "libs": libs, "pair": tup, "same_set": tuple(tup) in is_same}
+            if held_out("|".join(tup), holdout_frac):
+                held[row["category"]].append(row)
+            else:
+                train[row["category"]] += [row] * (1 if libs else raman_reps)
         notes["tuples_held"] += sum(held_out("|".join(t), holdout_frac) for t in ts)
     return train, held, notes
 
@@ -212,6 +284,8 @@ def judge(answer: str, row: dict, stop: str, hit) -> tuple[str, bool]:
     """(the answer's class, whether it is the row's right decision) -- train_grpo.reward's rule with the class kept."""
     left = [m for m in row["phases"] if not any(hit(m, d) for d in row["declared"])]
     cls = CS.classify(answer, row["declared"], left, stop, hit)
+    if cls == "outsider" and any(hit(answer, m) for m in row.get("or_name") or ()):
+        return "dilute", True  # the impurity's own mineral, named from its one band: in the sample, so not an error (train_grpo.reward's or_name)
     return cls, cls == ("stop" if not left else "missing")
 
 
@@ -220,13 +294,14 @@ def run(args) -> int:
     import probe_xml7 as p7
     import registry
 
-    rows = [r for r in build(n_tuples=args.tuples) if r["form"] == args.form]
+    ns = tuple(int(x) for x in args.ns.split(",")) if args.ns else NS
+    rows = [r for r in build(n_tuples=args.tuples, ns=ns) if r["form"] == args.form and (not args.only or r["cat"] in args.only.split(","))]
     sampler = pk.Sampler(registry.resolve(registry.load(), args.model), args.device)
     P_ = [r["prompt"] for r in rows]
     greedy = sampler.greedy(P_, p7.MAX_NEW["slot"], args.batch * 4)
     print(f"greedy on {len(P_)} prompts", flush=True)
     samples = sampler.sample(P_, K_SAMPLES, TEMP, p7.MAX_NEW["slot"], args.batch)
-    out = args.rows or os.path.join(B10, f"rl_preflight_{args.label}.{args.form}.jsonl")
+    out = args.rows or os.path.join(B10, f"rl_preflight{'_' + args.tag if args.tag else ''}_{args.label}.{args.form}.jsonl")
     with open(out + ".tmp", "w", encoding="utf-8") as fh:
         for r, g, S in zip(rows, greedy, samples):
             gc, gr = judge(p7.parse_slot(g), r, p7.STOP, p7.hit)
@@ -245,11 +320,25 @@ pct, mean = CS.pct, CS.mean
 CLASSES = ("stop", "missing", "repeat", "outsider")
 
 
-def line(v: list[dict]) -> str:
+def right_classes(r: dict) -> tuple:
+    """The answer classes that are a row's right decision (judge's rule, read off the stored classes so rows written
+    under an earlier rule report under this one): a mineral due; the stop; on an impurity row the stop or its own
+    dilute mineral."""
+    if not r["stop_due"]:
+        return ("missing",)
+    return ("stop", "dilute") if r["cat"] == "imp_stop" else ("stop",)
+
+
+def line(v: list[dict], classes=CLASSES) -> str:
     c = collections.Counter(x for r in v for x in r["classes"])
     tot = sum(c.values()) or 1
-    return (f"{len(v)} | {pct(mean(r['greedy_right'] for r in v))} | {pct(mean(r['mean_right'] for r in v))} | **{pct(mean(r['pass_k'] for r in v))}** | "
-            f"**{pct(mean(r['mixed'] for r in v))}** | " + " / ".join(pct(c[x] / tot) for x in CLASSES))  # fmt: skip
+    ok = [[x in right_classes(r) for x in r["classes"]] for r in v]
+    return (f"{len(v)} | {pct(mean(r['greedy_class'] in right_classes(r) for r in v))} | {pct(mean(sum(o) / len(o) for o in ok))} | **{pct(mean(any(o) for o in ok))}** | "
+            f"**{pct(mean(0 < sum(o) < len(o) for o in ok))}** | " + " / ".join(pct(c[x] / tot) for x in classes))  # fmt: skip
+
+
+IMP_CLASSES = ("stop", "dilute", "repeat", "outsider")
+IMP_HEAD = "rows | greedy right | the mean sample right | pass@8 | groups with mixed rewards | the samples: stop / the dilute mineral named / an accounted one / an outsider |"
 
 
 HEAD = "rows | greedy right | the mean sample right | pass@8 | groups with mixed rewards | the samples: stop / a mineral due / an accounted one / an outsider |"
@@ -269,14 +358,29 @@ def report(rows: list[dict], label: str = CS.LABEL) -> str:
             continue
         L += [f"## {CS.form_name(f)}: by family", "", "| family | " + HEAD, "|---|" + "---|" * 6]
         for cat, what in (("first", "first: nothing declared"), ("declared", "declared: a mineral due"), ("stop", "stop: every mineral declared"),
-                          ("junk_stop", "junk_stop: the leftover is junk, the stop due"), ("remainder", "remainder: a mineral due (fresh)")):  # fmt: skip
+                          ("imp_stop", "imp_stop: an impurity (one band of a dilute mineral), the stop due or that mineral itself"),
+                          ("junk_stop", "junk_stop: the leftover is junk (random positions), the stop due"), ("remainder", "remainder: a mineral due (fresh)")):  # fmt: skip
             v = [r for r in R if r["cat"] == cat]
             if v:
                 L.append(f"| {what} | {line(v)} |")
-        for kind, what in (("imp", "rem_junk: impurity bands alone, the stop due (fresh)"), ("strag", "rem_junk: stragglers, the stop due (fresh)")):
+        for kind, what in (("imp", "rem_junk: random-position bands alone, the stop due (fresh)"), ("strag", "rem_junk: stragglers, the stop due (fresh)")):
             v = [r for r in R if r["cat"] == "rem_junk" and r.get("junk_kind") == kind]
             if v:
                 L.append(f"| {what} | {line(v)} |")
+        imp = [r for r in R if r["cat"] == "imp_stop"]
+        if imp:
+            L += ["", f"## {CS.form_name(f)}: the impurity stop (the block plus one band of a mineral too dilute to name, every nameable mineral declared), by the names declared", "",
+                  "| declared | " + IMP_HEAD, "|---|" + "---|" * 6]  # fmt: skip
+            for k in sorted({r["k"] for r in imp}):
+                L.append(f"| {k} | {line([r for r in imp if r['k'] == k], IMP_CLASSES)} |")
+            L.append(f"| all | {line(imp, IMP_CLASSES)} |")
+            if f == "libs":
+                L += ["", "## with LIBS: the impurity stop by whether the dilute mineral's elements show on the line", "", "| declared | the dilute mineral | " + IMP_HEAD, "|---|---|" + "---|" * 6]
+                for b in ("1", "2", "3+"):
+                    for same, what in ((False, "adds an element (unexplained on the line)"), (True, "adds none")):
+                        v = [r for r in imp if bucket(r["k"]) == b and r.get("same_el") is same]
+                        if v:
+                            L.append(f"| {b} | {what} | {line(v, IMP_CLASSES)} |")
         L += ["", f"## {CS.form_name(f)}: the junk stop beside its sibling, by the names declared", "",
               "| declared | the leftover | " + HEAD, "|---|---|" + "---|" * 6]
         for k in range(1, 7):
@@ -320,11 +424,16 @@ def main() -> int:
     ap.add_argument("--tuples", type=int, default=100)
     ap.add_argument("--batch", type=int, default=12)
     ap.add_argument("--rows", default="")
+    ap.add_argument("--ns", default="", help="--run: the sample sizes (default 2 ... 7)")
+    ap.add_argument("--only", default="", help="--run: these families alone (comma list)")
+    ap.add_argument("--tag", default="", help="--run: a tag in the rows file's name (the report reads every tag)")
     ap.add_argument("--out", default="")
     args = ap.parse_args()
     if args.run:
         return run(args)
-    rows = [json.loads(x) for f in CS.FORMS for p in [os.path.join(B10, f"rl_preflight_{args.label}.{f}.jsonl")] if os.path.exists(p) for x in open(p)]
+    import glob
+
+    rows = [json.loads(x) for f in CS.FORMS for p in sorted(glob.glob(os.path.join(B10, f"rl_preflight*_{args.label}.{f}.jsonl"))) for x in open(p)]
     text = report(rows, args.label)
     if args.out:
         with open(args.out + ".tmp", "w", encoding="utf-8") as fh:

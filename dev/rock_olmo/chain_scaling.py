@@ -70,17 +70,17 @@ def subset(ts: list, n: int) -> list:
     return ts if n >= len(ts) else ts[:: len(ts) // n][:n]
 
 
-def pool_and_tuples(seed: int = SEED, n_tuples: int = TUPLES):
+def pool_and_tuples(seed: int = SEED, n_tuples: int = TUPLES, size: int = SIZE):
     """(the tuples, the pool's records by name, its peaks, r61's levels). At the probe's seed the tuples are always
-    the registered TUPLES-draw, fewer an even slice of it (a draw of fewer is a different draw: its partners differ);
-    at any other seed `n_tuples` are drawn."""
+    the registered TUPLES-draw of SIZE, fewer an even slice of it (a draw of fewer is a different draw: its partners
+    differ); at any other seed `n_tuples` of `size` are drawn."""
     import probe_mixtures as pm
     import probe_steps as ps
 
     by, peaks, _ = pm.load_pool(ps.pl.RECORDS)
     levels = json.load(open(LEVELS))["levels"]
     high = {m for m, v in levels.items() if v >= TIER}
-    ts = subset(draw(sorted(by), high, TUPLES, SEED), n_tuples) if seed == SEED else draw(sorted(by), high, n_tuples, seed)
+    ts = subset(draw(sorted(by), high, TUPLES, SEED), n_tuples) if seed == SEED else draw(sorted(by), high, n_tuples, seed, size)
     return ts, by, peaks, levels
 
 

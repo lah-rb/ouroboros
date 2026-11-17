@@ -66,6 +66,7 @@ def test_the_families_and_their_reward_fields():
     rem = by["remainder"]
     assert [r["k"] for r in rem] == [1, 2] and all('<phase id="1"><species><|fim_suffix|>' in r["prompt"] and "<species>Alphaite" not in r["prompt"] for r in rem)
     assert rem[0]["n_bands"] == 4 and "<elements>Si</elements>" in rem[0]["prompt"]  # Alphaite's bands and the shared 800 gone; Fe and O explained
+    assert "imp_stop" not in by  # no dilute mineral given
     kinds = {r["junk_kind"]: r for r in by["rem_junk"]}
     assert set(kinds) == {"imp", "strag"} and all(r["stop_due"] and "<elements>" not in r["prompt"] for r in kinds.values())
     assert kinds["imp"]["n_bands"] == j["junk"] and kinds["strag"]["n_bands"] == 3
@@ -95,14 +96,28 @@ def test_the_training_population():
     assert tuple(sorted(probe[0][:2])) in forbid and len(forbid) > 4000
     assert MR.clean_tuples([probe[0], ["x", "y", "z"]], forbid) == [["x", "y", "z"]]
     assert [MR.category({"cat": "declared", "k": k}) for k in (1, 2, 3, 6)] == ["m_dec1", "m_dec2", "m_dec3p", "m_dec3p"]
+    assert [MR.category({"cat": "imp_stop", "k": k}) for k in (1, 2, 5)] == ["m_imp1", "m_imp2", "m_imp3p"] and MR.category({"cat": "rem_junk", "junk_kind": "strag"}) == "m_rem_left"
+    assert not MR.trained({"cat": "junk_stop"}) and not MR.trained({"cat": "rem_junk", "junk_kind": "imp"}) and MR.trained({"cat": "rem_junk", "junk_kind": "strag"}) and MR.trained({"cat": "imp_stop"})
     train, held, notes = MR.population([2], 12, 0.25, tg.held_out, ns=(1, 2, 3))
-    assert set(train) == set(MR.CATEGORIES) and notes["tuples_kept"] <= 12 and notes["tuples_held"] >= 1
+    assert set(train) == set(MR.CATEGORIES) and notes["tuples_kept"] <= 12 and notes["tuples_held"] >= 1 and notes["same_element_kept"] >= 3
     rows = [r for v in train.values() for r in v] + [r for v in held.values() for r in v]
+    assert all(MR.trained(r) for r in rows) and all(len(r["pair"]) == 8 for r in rows)  # no junk; tuples of eight (a dilute extra at every size)
+    tr = [r for v in train.values() for r in v]
+    assert sum(not r["libs"] for r in tr) == 2 * sum(r["libs"] for r in tr)  # the Raman rows stand twice in the stream
+    imp = [r for r in rows if r["cat"] == "imp_stop"]
+    assert imp and all(r["stop_due"] and r["dilute"] in r["pair"][r["n"] : r["n"] + 3] and tg.reward(tg.STOP, r) == 1.0 and tg.reward(r["dilute"], r) == 1.0
+                       and tg.reward("Notamineralite", r) == 0.0 and tg.reward(r["declared"][0], r) == 0.0 for r in imp)  # the stop or the dilute mineral itself; never an invention or a repeat
+    held_t = {tuple(r["pair"]) for v in held.values() for r in v}
+    one_t = [r for r in imp if r["n"] == 1 and r["libs"] and tuple(r["pair"]) in held_t]
+    assert len({r["dilute"] for r in one_t}) > len({tuple(r["pair"]) for r in one_t})  # several dilute minerals a one-mineral sample
+    same = [r for r in rows if r["same_set"] and r["libs"] and r["cat"] == "declared" and r["scheme"] != "equal"]
+    assert same and sum(bool(r["same_el"]) for r in same) >= 0.8 * len(same)  # with the leader declared (nearly always, at these shares) a mineral still due adds no element
+    assert any(r["same_el"] is False for r in imp if r["libs"] and not r["same_set"]) and all(r["same_el"] for r in imp if r["libs"] and r["same_set"])
     assert all(not any(tuple(sorted((a, b))) in forbid for i, a in enumerate(r["phases"]) for b in r["phases"][i + 1 :]) for r in rows)
     assert {tuple(r["pair"]) for v in train.values() for r in v}.isdisjoint({tuple(r["pair"]) for v in held.values() for r in v})  # a tuple is the eval's or the stream's
     assert {r["n"] for r in rows} == {1, 2, 3} and {r["kind"] for r in rows} == {"x8:elslot", "x8:slot"} and len({r["scheme"] for r in rows}) > 1
     one = [r for r in rows if r["n"] == 1]
-    assert {r["category"] for r in one} == {"m_first", "m_stop"} and all(tg.reward(tg.STOP, r) == 1.0 for r in one if r["category"] == "m_stop")
+    assert {r["category"] for r in one} == {"m_first", "m_stop", "m_imp1"} and all(tg.reward(tg.STOP, r) == 1.0 for r in one if r["category"] == "m_stop")
     try:
         MR.population([1], 4, 0.1, tg.held_out)
         raise AssertionError("the probe's seed must be refused")
@@ -121,3 +136,31 @@ def test_the_trainer_takes_the_multi_population():
     assert {r["category"] for r in drawn} <= {"m_first", "m_dec1", "m_stop"} and {tg.form(r) for r in drawn} == {"libs", "raman"}
     slices = tg.eval_slices(held, [], 8, 1)
     assert any(slices[c] for c in tg.MULTI)
+
+
+def test_the_dilute_mineral():
+    s = sample()
+    peaks = [(100.4, 90.0), (350.0, 60.0), (801.0, 80.0), (900.0, 10.0)]  # its strongest sits on a shown band, the next within the tolerance of 800
+    d = MR.with_dilute(s, "Deltaite", "Cu O", peaks, random.Random(3))
+    assert [n for n, _ in d.phases][-1] == "Deltaite" and len(d.bands) == len(s.bands) + 1
+    b, rel, own = d.bands[-1]
+    assert b == 350 and 0.03 <= rel <= 0.10 and own == F({3})  # the strongest FREE band, weak, the dilute mineral's alone
+    assert MR.with_dilute(s, "Deltaite", "Cu O", [(100.0, 1.0), (201.0, 1.0)], random.Random(3)) is None
+    p7.FORMAT = "xml8"
+    rows = MR.rows_of(s, "libs", random.Random(1), [float(x) for x in range(900, 1500, 7)], p7, ("Deltaite", "Cu O", peaks))
+    imp = next(r for r in rows if r["cat"] == "imp_stop")
+    order = p7.gold_order(s)
+    assert imp["declared"] == order and imp["stop_due"] and imp["k"] == 3 and imp["same_el"] is False and imp["n_bands"] == 9
+    assert "<elements>Cu Fe O Si</elements>" in imp["prompt"] and "Deltaite" not in imp["prompt"] and '<phase id="4"><species><|fim_suffix|>' in imp["prompt"]
+    assert MR.judge("Deltaite", imp, STOP, p7.hit) == ("dilute", True) and MR.judge(STOP, imp, STOP, p7.hit) == ("stop", True) and MR.judge("Zedite", imp, STOP, p7.hit) == ("outsider", False)
+    assert tg.reward("Deltaite", imp) == 1.0 and tg.reward(STOP, imp) == 1.0 and tg.reward("Zedite", imp) == 0.0
+    assert [r for r in MR.rows_of(s, "libs", random.Random(1), [float(x) for x in range(900, 1500, 7)], p7) if r["cat"] != "imp_stop"] == [r for r in rows if r["cat"] != "imp_stop"]  # the other rows unchanged
+
+
+def test_same_element_tuples():
+    by = MR.CS.pool_and_tuples(2, 1)[1]
+    ts = MR.same_element_tuples(by, 5, 2, 8)
+    import probe_steps as ps
+
+    el = lambda m: set(ps.cx.record_elements(by[m]).split())  # noqa: E731
+    assert len(ts) == 5 and all(len(set(t)) == 8 and all(el(m) <= el(t[0]) for m in t[1:]) for t in ts) and MR.same_element_tuples(by, 5, 2, 8) == ts

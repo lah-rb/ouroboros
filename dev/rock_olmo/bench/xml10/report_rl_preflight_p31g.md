@@ -9,10 +9,33 @@
 | first: nothing declared | 600 | 75.2 | 56.8 | **84.5** | **53.3** | 0.0 / 56.8 / 0.0 / 43.2 |
 | declared: a mineral due | 2100 | 22.5 | 16.1 | **29.8** | **23.0** | 52.1 / 16.1 / 0.2 / 31.6 |
 | stop: every mineral declared | 600 | 100.0 | 97.9 | **100.0** | **11.0** | 97.9 / 0.0 / 0.3 / 1.8 |
-| junk_stop: the leftover is junk, the stop due | 552 | 84.4 | 80.5 | **88.9** | **18.1** | 80.5 / 0.0 / 3.8 / 15.8 |
+| imp_stop: an impurity (one band of a dilute mineral), the stop due or that mineral itself | 600 | 88.8 | 83.0 | **93.7** | **25.0** | 73.4 / 0.0 / 0.3 / 16.7 |
+| junk_stop: the leftover is junk (random positions), the stop due | 552 | 84.4 | 80.5 | **88.9** | **18.1** | 80.5 / 0.0 / 3.8 / 15.8 |
 | remainder: a mineral due (fresh) | 2051 | 69.8 | 51.5 | **81.7** | **54.4** | 0.0 / 51.5 / 0.0 / 48.4 |
-| rem_junk: impurity bands alone, the stop due (fresh) | 552 | 0.0 | 0.0 | **0.2** | **0.2** | 0.0 / 0.0 / 0.1 / 99.9 |
+| rem_junk: random-position bands alone, the stop due (fresh) | 552 | 0.0 | 0.0 | **0.2** | **0.2** | 0.0 / 0.0 / 0.1 / 99.9 |
 | rem_junk: stragglers, the stop due (fresh) | 600 | 0.0 | 0.1 | **0.7** | **0.7** | 0.1 / 0.0 / 0.3 / 99.6 |
+
+## with LIBS: the impurity stop (the block plus one band of a mineral too dilute to name, every nameable mineral declared), by the names declared
+
+| declared | rows | greedy right | the mean sample right | pass@8 | groups with mixed rewards | the samples: stop / the dilute mineral named / an accounted one / an outsider |
+|---|---|---|---|---|---|---|
+| 1 | 100 | 60.0 | 52.5 | **77.0** | **49.0** | 4.1 / 48.4 / 0.1 / 47.4 |
+| 2 | 100 | 73.0 | 50.5 | **85.0** | **72.0** | 41.0 / 9.5 / 1.0 / 48.4 |
+| 3 | 100 | 100.0 | 99.9 | **100.0** | **1.0** | 99.9 / 0.0 / 0.0 / 0.1 |
+| 4 | 100 | 100.0 | 98.6 | **100.0** | **5.0** | 98.6 / 0.0 / 0.2 / 1.1 |
+| 5 | 100 | 100.0 | 98.2 | **100.0** | **12.0** | 98.2 / 0.0 / 0.1 / 1.6 |
+| 6 | 100 | 100.0 | 98.4 | **100.0** | **11.0** | 98.4 / 0.0 / 0.1 / 1.5 |
+| all | 600 | 88.8 | 83.0 | **93.7** | **25.0** | 73.4 / 9.6 / 0.3 / 16.7 |
+
+## with LIBS: the impurity stop by whether the dilute mineral's elements show on the line
+
+| declared | the dilute mineral | rows | greedy right | the mean sample right | pass@8 | groups with mixed rewards | the samples: stop / the dilute mineral named / an accounted one / an outsider |
+|---|---|---|---|---|---|---|---|
+| 1 | adds an element (unexplained on the line) | 100 | 60.0 | 52.5 | **77.0** | **49.0** | 4.1 / 48.4 / 0.1 / 47.4 |
+| 2 | adds an element (unexplained on the line) | 97 | 72.2 | 50.3 | **84.5** | **71.1** | 40.5 / 9.8 / 0.9 / 48.7 |
+| 2 | adds none | 3 | 100.0 | 58.3 | **100.0** | **100.0** | 58.3 / 0.0 / 4.2 / 37.5 |
+| 3+ | adds an element (unexplained on the line) | 347 | 100.0 | 98.7 | **100.0** | **7.5** | 98.7 / 0.0 / 0.1 / 1.2 |
+| 3+ | adds none | 53 | 100.0 | 99.3 | **100.0** | **5.7** | 99.3 / 0.0 / 0.2 / 0.5 |
 
 ## with LIBS: the junk stop beside its sibling, by the names declared
 
@@ -123,10 +146,23 @@
 | first: nothing declared | 600 | 71.2 | 52.2 | **80.7** | **54.2** | 0.0 / 52.2 / 0.0 / 47.8 |
 | declared: a mineral due | 2100 | 15.7 | 11.2 | **22.5** | **18.2** | 58.4 / 11.2 / 0.2 / 30.2 |
 | stop: every mineral declared | 600 | 100.0 | 98.5 | **100.0** | **8.5** | 98.5 / 0.0 / 0.1 / 1.5 |
-| junk_stop: the leftover is junk, the stop due | 552 | 80.8 | 77.3 | **81.3** | **13.9** | 77.3 / 0.0 / 0.6 / 22.1 |
+| imp_stop: an impurity (one band of a dilute mineral), the stop due or that mineral itself | 600 | 94.8 | 89.0 | **97.5** | **21.7** | 88.8 / 0.0 / 0.1 / 11.0 |
+| junk_stop: the leftover is junk (random positions), the stop due | 552 | 80.8 | 77.3 | **81.3** | **13.9** | 77.3 / 0.0 / 0.6 / 22.1 |
 | remainder: a mineral due (fresh) | 2051 | 61.5 | 44.0 | **74.2** | **53.0** | 0.0 / 44.0 / 0.0 / 56.0 |
-| rem_junk: impurity bands alone, the stop due (fresh) | 552 | 0.0 | 0.1 | **0.5** | **0.5** | 0.1 / 0.0 / 0.1 / 99.8 |
+| rem_junk: random-position bands alone, the stop due (fresh) | 552 | 0.0 | 0.1 | **0.5** | **0.5** | 0.1 / 0.0 / 0.1 / 99.8 |
 | rem_junk: stragglers, the stop due (fresh) | 600 | 0.0 | 0.1 | **0.5** | **0.5** | 0.1 / 0.0 / 0.4 / 99.6 |
+
+## Raman only: the impurity stop (the block plus one band of a mineral too dilute to name, every nameable mineral declared), by the names declared
+
+| declared | rows | greedy right | the mean sample right | pass@8 | groups with mixed rewards | the samples: stop / the dilute mineral named / an accounted one / an outsider |
+|---|---|---|---|---|---|---|
+| 1 | 100 | 70.0 | 46.1 | **85.0** | **71.0** | 44.9 / 1.2 / 0.2 / 53.6 |
+| 2 | 100 | 99.0 | 89.9 | **100.0** | **41.0** | 89.9 / 0.0 / 0.1 / 10.0 |
+| 3 | 100 | 100.0 | 100.0 | **100.0** | **0.0** | 100.0 / 0.0 / 0.0 / 0.0 |
+| 4 | 100 | 100.0 | 99.5 | **100.0** | **4.0** | 99.5 / 0.0 / 0.0 / 0.5 |
+| 5 | 100 | 100.0 | 99.4 | **100.0** | **5.0** | 99.4 / 0.0 / 0.0 / 0.6 |
+| 6 | 100 | 100.0 | 98.9 | **100.0** | **9.0** | 98.9 / 0.0 / 0.1 / 1.0 |
+| all | 600 | 94.8 | 89.0 | **97.5** | **21.7** | 88.8 / 0.2 / 0.1 / 11.0 |
 
 ## Raman only: the junk stop beside its sibling, by the names declared
 

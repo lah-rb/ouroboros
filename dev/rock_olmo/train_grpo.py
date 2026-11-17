@@ -40,7 +40,7 @@ import probe_steps as ps  # noqa: E402
 import probe_xml7 as p7  # noqa: E402
 
 STOP = p7.STOP
-MULTI = ("m_first", "m_dec1", "m_dec2", "m_dec3p", "m_stop", "m_junk_stop", "m_rem", "m_rem_junk")  # multi_rows.CATEGORIES (§31g; a test holds them equal)
+MULTI = ("m_first", "m_dec1", "m_dec2", "m_dec3p", "m_stop", "m_imp1", "m_imp2", "m_imp3p", "m_rem", "m_rem_left")  # multi_rows.CATEGORIES (§31g; a test holds them equal)
 CATEGORIES = ("pair2", "single_stop", "pair_stop", "triple", "xpair", "xstop") + MULTI
 #: xpair / xstop (the §30e decision rule's second and third branches, --twin-seeds): the probe sets' own draws at seeds other than
 #: the test seed -- every Raman-only two-phase mixture at the probe shares (0.10 / 0.25 / 0.50) with its impurity twin, in the
@@ -324,14 +324,17 @@ def parse_answer(text: str) -> str:
 
 def reward(text: str, row: dict) -> float:
     """One for the gold decision: the stop when every phase is declared, else a phase of the sample not yet declared.
-    Zero for a repeat, another name, a malformed line, or a stop too early."""
+    Zero for a repeat, another name, a malformed line, or a stop too early. §31g: a row's `or_name` lists names that
+    are right beside its decision -- an impurity row's dilute mineral, which is in the sample: the stop is due, and
+    naming that mineral itself is not an error (with LIBS r61 names it from its one band and its elements in 48 % of
+    its samples); only an invented name is."""
     a = parse_answer(text)
     left = [n for n in row["phases"] if not any(p7.hit(n, d) for d in row["declared"])]
     if a == STOP:
         return 1.0 if not left else 0.0
     if not a:
         return 0.0
-    return 1.0 if any(p7.hit(a, n) for n in left) else 0.0
+    return 1.0 if any(p7.hit(a, n) for n in left + list(row.get("or_name") or ())) else 0.0
 
 
 def advantages(rewards: list[float], group: int) -> list[float]:
