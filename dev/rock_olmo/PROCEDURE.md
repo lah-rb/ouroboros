@@ -9869,3 +9869,87 @@ A quarter whose bench is missing after the re-run is decided on **sound** alone:
 **Reading.** (1) **Exposure for every mineral is the lever the week pointed to, and it carries.** The standard chain names every phase on 92.4 % of LIBS samples and 75.3 % of Raman-only ones, from 64.1 and 34.0; the partition is right 2.5 – 2.8 times as often. It came where §31e said it would: the first assignment (whole 74 % from 38 %), with the first name and the second name on the remainder both up as well. (2) **The floor did most of it, the taper less than priced.** The dose arm's controls, held at the floor of 500 pairings, assign whole on 76.6 % of their untrained pairs on gold names — r59's flat continuation read 51 – 57 % at 500 appearances on the same kind of read — and the lifted minerals 86.0 %: +9.4 points from 500 to 3,500 pairings (D1 fails its 15) and +4.6 on the chain; in the standard chain the first assignment is whole on 72.2 % where a floor mineral leads and 80.7 % where a tier-1 one does — exposure beyond the floor buys little once every mineral, and every partner, has its floor. (3) **The fact rows fixed the elements recall** (98.5 – 98.9 % from 78 – 80) and with it the line's last 3 points. (4) **The two dropped rows:** the stop after two names held (99.1), the read on two-phase samples fell 1.7 points (96.9) — G3 reads outside by 0.7; the singles' stop and exact set rose. (5) **The cost is general ability**, levelling off by the last quarter but beneath r60: GENERAL −1.8, wikitext +5.6, debiased MMLU −5.7.
 
 **What follows.** r61 is the new base on every task read on file and the candidate for the demo and for the adaptor stage (the operator's direction: a p30-lineage LoRA for the stop and samples of three and more minerals). Beside it: the general cost, if it matters for a later build, is where the mix would move (replay, the taper's hours).
+
+### 31f. r61 past two minerals — the chain at 3, 5 and 7 and its stops, pre-registered (2026-11-17; operator: "Currently, we should measure how well r61 extends to 3, 5, and 7 mineral sets and how often its stops are correct. Then plan an RL stage LoRA to see if we can improve these figures as an extension of the p30 lineage results."; `chain_scaling.py`, `tests/test_chain_scaling.py`)
+
+Inference only: r61 (`p31g-c7-xml10-r61-s2a`) at Q8, the readouts' backend.
+
+**The samples.** 200 tuples of seven distinct minerals from the probe pool (seed 1; the leaders distinct, half of them at r61 levels of 1,500 pairings or more, half under), mixed as `phase_scaling.py` mixes them (each spectrum scaled to its strongest band and weighted by its share, bands within the merge tolerance merged, under 3 % of the strongest dropped). A tuple's n-mineral sample is its first n minerals, n = 1, 2, 3, 5, 7, the leader twice each other mineral; bands shown 16 (the trained block size) and 8 a mineral (24 / 40 / 56 at 3 / 5 / 7; the two are one block at n ≤ 2); Raman only, and with LIBS (every mineral's lines). 16 samples a tuple, 3,200 in all. The corpus trains one to three minerals and never more; at 16 bands a seven-mineral sample shows some minerals no band of their own.
+
+**The chain.** The fresh assign chain as the readouts and the demo run it (xml8 prompts, the model's read as the elements line, the remainder named fresh with the elements left, the bands written, the minor floor 2), with two caps raised so the chain can run to its own end: MAX_PHASES 3 → 8 (a seven-mineral chain can name all and one more) and the assignment's 256 → 384 tokens (above the longest gold answer; a capped answer recorded). The chain ends on the floor (under 2 bands left), the model's stop, a repeated or empty name, an assignment that fails or claims under 2 bands (the gate), or eight names; then the confirm (every kept name declared on the whole block, the next slot blank).
+
+**The stop on gold inputs.** Each sample's whole block with its first k gold names declared (tuple order, the leader first; the gold elements line with LIBS), the next slot blank, k = 1 … n: at k = n the stop is right; at k < n a mineral of the sample not yet declared is right and the stop is premature. This is the p30 lineage's slot decision, at every depth.
+
+**Reads** (by n, form and cap):
+- the chain: every mineral named; the share of the sample's minerals named and the names not in it; every mineral with 2 or more bands of its own named; bands to the right mineral and the partition right; how the chain ended; names short / exact / over; each step at each depth (the name right, its assignment whole);
+- the confirm: the stop when the chain's names are the sample's set (right), the stop when some are missing (wrong), and, not stopping on a short set, whether it names a missing mineral;
+- the gold stop: the stop at k = n; at k < n the premature stop, a missing mineral named, a repeat, an outsider; by depth.
+
+**Registered rules** (the targets the RL stage will be planned against):
+- **X1 THE CHAIN EXTENDS** to n if, with LIBS and 8 bands a mineral, the share of minerals named is within 10 points of the same tuples' two-mineral share; read at n = 3, 5, 7; else THE CHAIN FALLS at n.
+- **X2 THE STOP HOLDS** at n if, on gold inputs with LIBS and 8 bands a mineral, the stop at k = n is 90 % or more and the premature stop over k < n 10 % or less; read at n = 2, 3, 5, 7; else THE STOP FAILS at n.
+
+### 31f. Result — r61 past two minerals (2026-11-17 12:28 – 12:43, p31g-s2a at Q8, the forms on the two cards; 3,200 chains and 13,200 gold stop asks, none failed; 8 assignments cut at the 384 cap; `bench/xml10/report_chain_scaling_p31g.md`, the rows `bench/xml10/chain_scaling_p31g-s2a.{libs,raman}.jsonl` untracked as the bench rows)
+
+**The registered reads (with LIBS, 8 bands a mineral).**
+
+| n | minerals named | against two (95 % interval) | X1 | the stop at k = n | the premature stop, k < n | X2 |
+|---|---|---|---|---|---|---|
+| 2 | 97.2 | – | – | 99.0 | 0.0 | THE STOP HOLDS |
+| 3 | 83.7 | −13.6 (−17.0 … −10.2) | **THE CHAIN FALLS** | 100.0 | 20.2 | **THE STOP FAILS** |
+| 5 | 41.1 | −56.1 (−60.0 … −52.2) | **THE CHAIN FALLS** | 100.0 | 56.2 | **THE STOP FAILS** |
+| 7 | 16.9 | −80.4 (−83.0 … −77.9) | **THE CHAIN FALLS** | 100.0 | 71.8 | **THE STOP FAILS** |
+
+**(1) The stop is a count, not a judgment.** On gold inputs the model stops at every n once three names are declared — 100.0 % at k = 3, 4, 5, 6 on five- and seven-mineral blocks in both forms, whatever is left unnamed — never with one declared, and with two declared 26 – 64 % of the time on samples of three or more (40 / 26 % with LIBS at n = 3 / 5, 64 / 58 % Raman only). The corpus trains one to three phases and so never shows a fourth name after a third: "three declared → stop" has been right in every row it saw. The 100 % stop at k = n is therefore not evidence of the skill past three, and the in-chain confirm reads the same way (it stops on 100 % of chains holding three or more names, complete or not).
+
+**(2) The chain names outsiders as minerals are added, and never stops itself.** The fresh chain's own stop fired on no chain at any n: it ends on the floor (bands run out) or, at seven minerals, on the cap of eight names (54 % with LIBS). The name at each depth is a mineral of the sample 98.5 / 96 % at n = 2, 93 → 78 % over the depths at n = 3, 67 → 19 % at n = 5 and 40 → 9 % at n = 7; the rest are minerals not in the sample (6.0 a chain at n = 7), not repeats. Every mineral named: 94.5 / 61.0 / 5.5 / 0.0 % with LIBS (87.5 / 44.5 / 1.0 / 0.0 Raman only).
+
+**(3) The assignment degrades with the block.** The first assignment, its name right, is whole on 65.5 % at n = 2, 40.9 at n = 3, 13.4 at n = 5 and 3.8 at n = 7 (with LIBS); bands to the right mineral 93.7 / 80.0 / 35.1 / 11.8 %, the partition right 63.5 / 16.0 / 0.5 / 0.0 %.
+
+**(4) At 16 bands** (the trained block size) the samples past three minerals show 2.6 – 3.2 minerals with two or more bands of their own, so the chain cannot name the rest: minerals named 66.5 / 22.1 / 9.4 % with LIBS, chains short of names 39 – 100 %. The leader's exposure level does not move any of it (minerals named within 5 points at 1,500+ pairings and under, every n).
+
+**Reading.** X1 and X2 fail at 3, 5 and 7. Past two minerals r61 has three separable faults: a count-based stop that ends the declared form at three names; naming on large or partial blocks that drifts to minerals not in the sample; and an assignment that loses wholeness as bands are added. All three sit outside the corpus's range (one to three phases, 6 – 18 bands), which is where the RL stage would have to work.
+
+**What an RL stage could harvest: pass@8 on gold inputs** (a planning read, descriptive, added after the registered reads; bf16 `final` sampled at temperature 1, top-p 1, no top-k, 8 samples a prompt, as `probe_passk.py` samples; 100 of the tuples, 8 bands a mineral; 13:02; `chain_scaling.py --passk / --passk-assign`, rows `bench/xml10/chain_scaling_passk[_assign]_p31g-s2a.{libs,raman}.jsonl`, the tables in the report).
+
+| with LIBS (Raman only) | n = 3 | n = 5 | n = 7 |
+|---|---|---|---|
+| the first name (k = 0): the mean sample a mineral of the sample / pass@8 | 73.8 / 98 (64.2 / 91) | 39.2 / 77 (35.5 / 74) | 16.2 / 46 (14.5 / 45) |
+| one declared (k = 1): mean / pass@8 | 67.9 / 89 (47.1 / 77) | 21.8 / 58 (16.0 / 45) | 10.8 / 41 (10.9 / 30) |
+| two declared (k = 2): mean / pass@8; the samples' stop | 44.8 / 68; 28.5 (20.1 / 40; 52.1) | 17.9 / 48; 15.8 (7.5 / 23; 37.4) | 8.6 / 30; 13.9 (4.4 / 15; 43.8) |
+| three or more declared, k < n: pass@8 of a missing mineral | – | 0 – 2 (0 – 1) | 0 – 2 (0 – 1) |
+| the first assignment, the leader declared: greedy whole / pass@8 whole; greedy band F1 / the best of 8 | 44 / 56; 92.9 / 96.2 (43 / 59; 93.0 / 96.3) | 15 / 24; 82.2 / 88.9 (14 / 20; 81.3 / 88.0) | 3 / 9; 70.9 / 80.6 (4 / 5; 69.7 / 78.1) |
+
+At two minerals the same reads stand at 90.6 / 100 (the first name), 94.0 / 100 (the second) and 59 / 82 whole (the assignment). Three things follow. (a) **Past three declared there is nothing to harvest**: the stop holds 97 – 100 % of the sampled mass, so every group is unanimous and GRPO's advantage is zero — the count prior cannot be moved by the p30 recipe alone. (b) **The naming has signal at every n**: the first name's pass@8 is 2 – 3 × its mean sample at five and seven minerals, the continuation's at one and two declared likewise; the outsiders are where the mass goes. (c) **The assignment is mostly right and rarely whole**: band F1 82 at five minerals with 15 % whole; an exact-mask reward has little to reach past three (pass@8 24 / 9), a band-F1 reward has a margin of 3 – 10 points best-of-8 over greedy. A stop at slot 1 (a remainder with nothing left) was never sampled at any n (0.0 %).
+
+### 31f. The adaptor stage for three minerals and more, planned — PROPOSED, not registered (2026-11-17; operator: "Then plan an RL stage LoRA to see if we can improve these figures as an extension of the p30 lineage results."). Nothing built; the design and the go are the operator's
+
+**Name.** r62 = `p31h-c7-xml10-r62-s3`: one LoRA (rank 32, alpha 64, q / k / v / o / gate / up / down, as r52 – r55) over r61's bf16 `final`; the reference r61 itself (the adapter disabled), so the KL leash is to r61 whatever phase A does.
+
+**Why two phases.** The pass@8 read splits the faults: the naming past two minerals is in reach of GRPO (signal at every n), the stop past three is not (no sampled mass), and the remainder's own stop is never sampled. RL in the p30 sense sharpens what the policy samples; a decision it never samples has to be put in first. So:
+
+- **Phase A, a supervised warm start on the adaptor (the decisions RL cannot reach).** Rows in xml8's bytes, built as §31f builds its samples (tuples of up to seven from the probe pool at seeds other than 1, every pair of the §31f probe tuples held out, 8 bands a mineral and 16, both forms), the completion the gold decision, loss on the completion only:
+  - the declared slot past three, n = 4 … 7, k = 3 … n: a missing mineral before k = n (the strongest remaining, the corpus's gold order), the stop at k = n — the mix balanced so the count of names declared does not predict the stop at any k ≥ 3 (the r53 – r54 lesson: a population where a surface feature predicts the answer teaches the feature);
+  - the declared slot at k = 1, 2 on n ≥ 3 (the premature stop at two declared, 26 – 64 %);
+  - the remainder ask (the fresh chain's own later name: slot 1 on the gold remainder with the elements left): a mineral of the remainder; on a remainder of stragglers (no mineral with two bands of its own left) the stop — the chain's own end, which today only the floor provides.
+  Size and length to price: ~40 – 60 k rows, one epoch, lr 1e-4 (train_lora's), on one card.
+- **Phase B, GRPO on the p30j recipe** over the phase-A adapter: the same three row families as one-decision episodes plus the first name on blocks of two to seven minerals (k = 0, any mineral of the sample right); `train_grpo.reward` unchanged (a mineral not yet declared / still in the remainder, the stop when none is left); 8 samples at T = 1, KL 0.04, lr 2e-5, warmup 20, unanimous groups out with top-up 3, every sample visited ~5 times, shared prefill and grouped logprobs; the two p30 notes taken up — a flag keeping the unanimous stop groups in the update (R3's miss), and the Raman rows doubled.
+- **Not in this stage: the assignment.** Its completions run 100 – 400 tokens (per-episode cost ~10 × a name's) and its exact-mask reward has little past three; a band-F1 reward has a margin. A second adaptor arm (r63) if phase B pays, or corpus rows at three to seven minerals if it does not.
+
+**Trainer work (to build after the go).** A population builder for generated samples (the §31f generator at other seeds, the held-out pairs, the categories first / continue / past-three / stop-n / remainder / remainder-stop, the gold completion for phase A); `train_grpo.py --init-adapter` (start phase B from phase A's adapter; the reference stays the base with the adapter disabled) and `--keep-unanimous stop`; a phase-A SFT entry (train_lora takes text documents, not prompt / completion rows: a small completion-only loop on the same rows, or train_grpo `--sft-steps`). Tests beside each.
+
+**Bars, pre-registered with the build (the read = §31f rerun on the same tuples, the standard sets' chain, the lineage matrix, the GPU bench).**
+
+| | read | r61 | bar |
+|---|---|---|---|
+| A1 the stop past three | the premature stop, gold inputs, with LIBS, 8 bands a mineral, k < n: n = 5 / 7 | 56.2 / 71.8 | ≤ 15 / ≤ 15, the stop at k = n ≥ 95 at every n |
+| A2 the chain extends | minerals named, with LIBS, 8 bands a mineral: n = 3 / 5 / 7 | 83.7 / 41.1 / 16.9 | ≥ 90 / ≥ 55 / ≥ 30 |
+| A3 the chain's own end | chains ending on the model's stop (a remainder of stragglers) rather than the floor or the name cap, n = 5 / 7, and over-naming (names not in the sample a chain) | 0 / 0; 4.0 / 6.0 | reported; over-naming halved |
+| G1 two minerals held | every phase named on the standard sets, with LIBS / Raman only | 92.4 / 75.3 | within 2 |
+| G2 the subtraction's input | the first name's elements recalled exactly (standard sets) | 98.8 | within 2 (every p30 adaptor cost the elements fact 4 – 5 points) |
+| G3 singles | the stop after one name; identification (the lineage matrix's first name, singles / two-phase) | 99.5 (§31f n = 1); 75.9 / 93.3 | ≥ 98; within 2 |
+| G4 general | the GPU bench | r61's | reported, weighed last (operator, 2026-11-17) |
+
+**Cost.** The build and smokes ~2 h; phase A ~1 h; phase B ~5 – 6 h on one card (the prompts run to ~800 tokens at seven minerals, about twice p30's; ~1,500 steps); the readouts ~1.5 h on both cards. About 10 h from the go, an overnight run.
+
+**The alternative, for the operator's weighing.** The same rows as corpus rows in a short stage-2 continuation from r61's held moments with the one anneal (the established lever: r60's remainder row was a corpus row) — every weight moves, the general cost with it, ~6 – 10 h; the adaptor keeps r61 untouched behind a switch. The read's own caveat for either: at 16 bands shown, samples past three minerals show only ~3 minerals with two bands of their own, so an instrument that reports the top 16 bands cannot resolve five or seven by bands alone — the elements line is what would carry the rest.
