@@ -106,7 +106,8 @@ def test_the_batch_builder_aligns_completions_to_the_kept_logits():
 
 def test_the_weights_parse():
     w = tg.parse_weights("pair2=0.5,single_stop=0.5,pair_stop=0,triple=0")
-    assert w == {"pair2": 0.5, "single_stop": 0.5, "pair_stop": 0.0, "triple": 0.0, "xpair": 0.0, "xstop": 0.0} and tg.parse_weights("") == tg.DEFAULT_WEIGHTS
+    assert {k: v for k, v in w.items() if k not in tg.MULTI} == {"pair2": 0.5, "single_stop": 0.5, "pair_stop": 0.0, "triple": 0.0, "xpair": 0.0, "xstop": 0.0}
+    assert all(w[c] == 0.0 for c in tg.MULTI) and tg.parse_weights("") == tg.DEFAULT_WEIGHTS  # §31g's rows take no weight unless given one
 
 
 def test_the_probe_draws_become_xpair_and_xstop_rows():
@@ -122,3 +123,12 @@ def test_the_probe_draws_become_xpair_and_xstop_rows():
     with pytest.raises(ValueError):
         tg.probe_rows("x", "y", [1], 0.1)
     assert "xpair" in tg.CATEGORIES and tg.DEFAULT_WEIGHTS["xstop"] == 0.0
+
+
+def test_budget_chunks():
+    L = [900, 60, 450, 450, 60, 880, 300]
+    ch = tg.budget_chunks(L, 1800, 8)
+    assert sorted(i for c in ch for i in c) == list(range(len(L)))  # every item once
+    assert ch[0] == [0, 5] and all(len(c) * max(L[i] for i in c) <= 1800 for c in ch)  # 2 x 900 fits, a third would not
+    assert tg.budget_chunks(L, 500, 8)[0] == [0]  # over the budget alone
+    assert all(len(c) <= 2 for c in tg.budget_chunks([10] * 7, 10**6, 2)) and tg.budget_chunks([], 100, 4) == []

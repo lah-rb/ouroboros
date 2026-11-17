@@ -40,11 +40,12 @@ import probe_steps as ps  # noqa: E402
 import probe_xml7 as p7  # noqa: E402
 
 STOP = p7.STOP
-CATEGORIES = ("pair2", "single_stop", "pair_stop", "triple", "xpair", "xstop")
+MULTI = ("m_first", "m_dec1", "m_dec2", "m_dec3p", "m_stop", "m_junk_stop", "m_rem", "m_rem_junk")  # multi_rows.CATEGORIES (§31g; a test holds them equal)
+CATEGORIES = ("pair2", "single_stop", "pair_stop", "triple", "xpair", "xstop") + MULTI
 #: xpair / xstop (the §30e decision rule's second and third branches, --twin-seeds): the probe sets' own draws at seeds other than
 #: the test seed -- every Raman-only two-phase mixture at the probe shares (0.10 / 0.25 / 0.50) with its impurity twin, in the
 #: elslot form (the gold line) and the plain slot form; the second name due on the pair, the stop on the twin
-DEFAULT_WEIGHTS = {"pair2": 0.4, "single_stop": 0.4, "pair_stop": 0.1, "triple": 0.1, "xpair": 0.0, "xstop": 0.0}
+DEFAULT_WEIGHTS = {"pair2": 0.4, "single_stop": 0.4, "pair_stop": 0.1, "triple": 0.1, "xpair": 0.0, "xstop": 0.0, **{c: 0.0 for c in MULTI}}
 _DECLARED = re.compile(r'<phase id="\d+"><species>([^<]*)</species>')
 CORPORA = [os.path.expanduser(f"~/corpora/rock-olmo-training/v7/{c}/docs/xml_fim.jsonl") for c in ("stage2aeb", "stage2ael")]
 
@@ -297,6 +298,14 @@ def population(cfg: dict) -> tuple[dict, dict, dict]:
         held["xstop"] += tw_held["xstop"]
         notes["corpus_twins"] = {"pairs": len(pairs), "train_rows": len(tw_train["xstop"]), "held_rows": len(tw_held["xstop"]), "skipped": skipped,
                                  "forms": list(forms), "pairs_rule": "same-element" if same else "all"}  # fmt: skip
+    if cfg.get("multi_seeds"):  # §31g: one-decision rows on generated samples of one to seven minerals (multi_rows)
+        import multi_rows as mr
+
+        m_train, m_held, m_notes = mr.population([int(s) for s in str(cfg["multi_seeds"]).split(",")], int(cfg["multi_tuples"]), cfg["holdout_frac"], held_out)
+        for c in MULTI:
+            train[c] += m_train[c]
+            held[c] += m_held[c]
+        notes["multi"] = m_notes
     return train, held, notes
 
 
@@ -587,14 +596,45 @@ def informative(A: list[float], group: int) -> list[int]:
     return [i for i in range(len(A) // group) if any(a != 0.0 for a in A[i * group : (i + 1) * group])]
 
 
+def budget_chunks(lengths: list[int], budget: int, cap: int) -> list[list[int]]:
+    """The indices in chunks, longest first, each of at most `cap` items and (items x its longest length) <= `budget`
+    padded tokens (one item alone when it is over the budget). §31g: prompts of one to seven minerals run 60 to 900
+    tokens, and a fixed chunk sized for the longest wastes the card on the short ones."""
+    order = sorted(range(len(lengths)), key=lambda i: (-lengths[i], i))
+    out, cur = [], []
+    for i in order:
+        longest = lengths[cur[0]] if cur else lengths[i]
+        if cur and (len(cur) >= cap or (len(cur) + 1) * longest > budget):
+            out.append(cur)
+            cur = []
+        cur.append(i)
+    if cur:
+        out.append(cur)
+    return out
+
+
+def sample_rows(model, tok, prompts: list[str], args) -> list[list[list[int]]]:
+    """A group of completions a prompt: sample / sample_shared in --gen-chunk prompts a call, or with --gen-tokens in
+    budget_chunks (the prompts sorted by length; the completions returned in the prompts' order)."""
+    fn = sample_shared if getattr(args, "shared_prefill", True) else sample
+    budget = getattr(args, "gen_tokens", 0)
+    if not budget or not prompts:
+        return fn(model, tok, prompts, args.group, args.temperature, args.max_new, args.gen_chunk)
+    lengths = [len(tok(p, add_special_tokens=False)["input_ids"]) for p in prompts]
+    out: list = [None] * len(prompts)
+    for idx in budget_chunks(lengths, budget, 4 * args.gen_chunk):
+        for i, c in zip(idx, fn(model, tok, [prompts[i] for i in idx], args.group, args.temperature, args.max_new, len(idx))):
+            out[i] = c
+    return out
+
+
 def rollout(model, tok, rows: list[dict], args, draw=None) -> dict:
     """Sample a group a prompt (one prefill a prompt with shared prefill), score, normalise. §30i --drop-unanimous with
     a `draw`: groups whose rewards all agree carry no gradient, so more prompts are drawn in their place (at most
     `topup` x batch a step) until `batch` groups carry a signal, and `keep` names the groups the update takes."""
-    fn = sample_shared if getattr(args, "shared_prefill", True) else sample
     g = args.group
     rows = list(rows)
-    comps = fn(model, tok, [r["prompt"] for r in rows], g, args.temperature, args.max_new, args.gen_chunk)
+    comps = sample_rows(model, tok, [r["prompt"] for r in rows], args)
     drop = getattr(args, "drop_unanimous", False)
     if drop and draw is not None:
         cap = max(1, getattr(args, "topup", 1)) * args.batch
@@ -603,7 +643,7 @@ def rollout(model, tok, rows: list[dict], args, draw=None) -> dict:
             if need <= 0 or len(rows) >= cap:
                 break
             more = draw(min(need, cap - len(rows)))
-            comps += fn(model, tok, [r["prompt"] for r in more], g, args.temperature, args.max_new, args.gen_chunk)
+            comps += sample_rows(model, tok, [r["prompt"] for r in more], args)
             rows += more
     flat_rows, flat_comps, R, A = score(tok, rows, comps, g)
     live = informative(A, g)
@@ -631,8 +671,12 @@ def update(model, tok, opt, params, rows: list[dict], ro: dict, args, step: bool
         keep = list(range(len(rows))) if args.kl > 0 else informative(A, g)
     if getattr(args, "grouped_logprobs", True):
         total, mg = len(keep) * g, max(1, args.micro // g)
-        for i in range(0, len(keep), mg):
-            idx = keep[i : i + mg]
+        if getattr(args, "micro_tokens", 0):  # §31g: the groups a micro-batch by a padded prompt-token budget, longest first
+            lengths = [len(tok(rows[j]["prompt"], add_special_tokens=False)["input_ids"]) for j in keep]
+            batches = [[keep[i] for i in c] for c in budget_chunks(lengths, args.micro_tokens, 4 * mg)]
+        else:
+            batches = [keep[i : i + mg] for i in range(0, len(keep), mg)]
+        for idx in batches:
             prompts, cps = [rows[j]["prompt"] for j in idx], [ro["comps"][j] for j in idx]
             adv = torch.tensor([A[j * g + k] for j in idx for k in range(g)], dtype=torch.float32, device=dev)
             sync()
@@ -696,7 +740,7 @@ def run(args) -> int:
     slices = eval_slices(held, twins, args.eval_n, args.seed)
     if args.eval_train:  # fixed slices of TRAINING rows: the reward on the pairs the stream visits (§30f: the gain sits there)
         rng_t = random.Random(args.seed + 1)
-        for c in ("pair2", "xstop"):
+        for c in ("pair2", "xstop") + MULTI:
             if train.get(c):
                 slices[f"train_{c}"] = rng_t.sample(train[c], min(args.eval_n, len(train[c])))
         slices.update(form_slices(train.get("pair2") or [], "train_pair2", args.eval_n, random.Random(args.seed + 8)))
@@ -799,6 +843,8 @@ def main() -> int:
     ap.add_argument("--rank", type=int, default=32)
     ap.add_argument("--micro", type=int, default=64, help="completions a logprob micro-batch (whole groups with grouped logprobs; §30h: 8 groups)")
     ap.add_argument("--gen-chunk", type=int, default=32, help="prompts a prefill / generate call")
+    ap.add_argument("--gen-tokens", type=int, default=0, help="§31g: sample in chunks of at most this many padded prompt tokens (prompts x the longest; 0 = --gen-chunk prompts a call)")
+    ap.add_argument("--micro-tokens", type=int, default=0, help="§31g: with grouped logprobs, the groups a micro-batch by this padded prompt-token budget (0 = --micro)")
     ap.add_argument("--shared-prefill", dest="shared_prefill", action="store_true", default=True,
                     help="sample with one prefill a prompt, the KV cache repeated for the group (sample_shared; the §30h standard, on)")  # fmt: skip
     ap.add_argument("--no-shared-prefill", dest="shared_prefill", action="store_false", help="sample with generate, the prompt prefilled once a sample")
@@ -816,6 +862,8 @@ def main() -> int:
     ap.add_argument("--weights", default="", help="pair2=0.4,single_stop=0.4,pair_stop=0.1,triple=0.1[,xpair=…,xstop=…]")
     ap.add_argument("--twin-seeds", default="", help="the probe sets' draws at these seeds (never 1) as xpair / xstop rows; give them weight")
     ap.add_argument("--corpus-twins", action="store_true", help="§30g: xstop rows built from the corpus's own pairs (impurity twins of the trained pairs; the held-out pairs' twins go to the eval)")
+    ap.add_argument("--multi-seeds", default="", help="§31g: multi_rows' generated samples of one to seven minerals at these seeds (never 1, the probe's) as the m_* rows; give them weight")
+    ap.add_argument("--multi-tuples", type=int, default=300, help="with --multi-seeds: tuples of seven minerals drawn a seed")
     ap.add_argument("--stream", choices=("uniform", "epoch"), default="uniform", help="epoch: pair2 and xstop drawn without replacement over pairs (an epoch visits every pair once)")
     ap.add_argument("--epochs", type=float, default=0.0, help="with --stream epoch: run until pair2 (the clock) has visited every entry this many times (--steps ignored; --max-steps a cap)")
     ap.add_argument("--no-eval-train", dest="eval_train", action="store_false", help="skip the fixed slices of training pair2 / xstop rows in the eval")

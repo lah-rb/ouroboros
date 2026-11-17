@@ -65,22 +65,47 @@ def own_counts(s) -> list[int]:
     return [sum(o == frozenset({i}) for _, _, o in s.bands) for i in range(len(s.phases))]
 
 
-def build(seed: int = SEED, n_tuples: int = TUPLES) -> list[dict]:
+def subset(ts: list, n: int) -> list:
+    """`n` of the tuples at an even stride (the draw lists the high-level leaders first: a prefix would be one half)."""
+    return ts if n >= len(ts) else ts[:: len(ts) // n][:n]
+
+
+def pool_and_tuples(seed: int = SEED, n_tuples: int = TUPLES):
+    """(the tuples, the pool's records by name, its peaks, r61's levels). At the probe's seed the tuples are always
+    the registered TUPLES-draw, fewer an even slice of it (a draw of fewer is a different draw: its partners differ);
+    at any other seed `n_tuples` are drawn."""
     import probe_mixtures as pm
     import probe_steps as ps
 
     by, peaks, _ = pm.load_pool(ps.pl.RECORDS)
     levels = json.load(open(LEVELS))["levels"]
-    ts = draw(sorted(by), {m for m, v in levels.items() if v >= TIER}, n_tuples, seed)
+    high = {m for m, v in levels.items() if v >= TIER}
+    ts = subset(draw(sorted(by), high, TUPLES, SEED), n_tuples) if seed == SEED else draw(sorted(by), high, n_tuples, seed)
+    return ts, by, peaks, levels
+
+
+def mix_sample(names: list[str], by: dict, peaks: dict, cap: str, form: str, scheme: str = SCHEME):
+    """The sample of `names` mixed as phase_scaling mixes them (the leader first in `names`), its phases strongest
+    first; with LIBS the lines of every mineral."""
+    import probe_mixtures as pm
+    import probe_steps as ps
+
+    n = len(names)
+    spec = P.shown(P.mix_n([peaks[m] for m in names], P.shares(n, scheme), pm.MERGE_TOL), P.cap_of(n, cap))
+    phases = [(m, ps.cx.record_elements(by[m])) for m in names]
+    s = ps.ordered(ps.px._sample([(p, r) for p, r, _ in spec], [o for _, _, o in spec], phases, rel=True, kind="mix" if n > 1 else "single"))
+    if form == "libs":
+        s.libs = (list(ps.cr._peaks_at("".join(by[m].formula for m in names), ps.cx.LIBS_T)), ps.cx.LIBS_T)
+    return s
+
+
+def build(seed: int = SEED, n_tuples: int = TUPLES) -> list[dict]:
+    ts, by, peaks, levels = pool_and_tuples(seed, n_tuples)
     items = []
     for t, names in enumerate(ts):
         for n, cap in designs():
-            spec = P.shown(P.mix_n([peaks[m] for m in names[:n]], P.shares(n, SCHEME), pm.MERGE_TOL), P.cap_of(n, cap))
-            phases = [(m, ps.cx.record_elements(by[m])) for m in names[:n]]
             for form in FORMS:
-                s = ps.ordered(ps.px._sample([(p, r) for p, r, _ in spec], [o for _, _, o in spec], phases, rel=True, kind="mix" if n > 1 else "single"))
-                if form == "libs":
-                    s.libs = (list(ps.cr._peaks_at("".join(by[m].formula for m in names[:n]), ps.cx.LIBS_T)), ps.cx.LIBS_T)
+                s = mix_sample(names[:n], by, peaks, cap, form)
                 own = dict(zip([p for p, _ in s.phases], own_counts(s)))
                 items.append({"t": t, "n": n, "cap": cap, "form": form, "names": names[:n], "level": levels.get(names[0]), "sample": s,
                               "own": [own.get(m, 0) for m in names[:n]], "cond": "mixture" if n > 1 else "single"})  # fmt: skip

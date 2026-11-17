@@ -26,6 +26,14 @@ def test_the_draw_and_the_designs():
     assert d == [(1, "16"), (2, "16"), (3, "16"), (3, "8 a phase"), (5, "16"), (5, "8 a phase"), (7, "16"), (7, "8 a phase")]
 
 
+def test_fewer_probe_tuples_are_a_slice_of_the_registered_draw():
+    full = CS.pool_and_tuples(CS.SEED, CS.TUPLES)[0]
+    assert CS.pool_and_tuples(CS.SEED, 100)[0] == full[::2] and CS.pool_and_tuples(CS.SEED, 4)[0] == [full[0], full[50], full[100], full[150]]
+    assert CS.subset(list(range(10)), 10) == list(range(10)) and CS.subset(list(range(10)), 3) == [0, 3, 6]
+    other = CS.pool_and_tuples(2, 6)[0]
+    assert len(other) == 6 and not any(t in full for t in other)
+
+
 def test_the_samples_build_from_the_pool():
     items = CS.build(n_tuples=2)
     assert len(items) == 2 * 8 * 2
