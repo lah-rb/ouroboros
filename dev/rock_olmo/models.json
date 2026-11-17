@@ -1325,8 +1325,44 @@
       "parent": "p27b-c7-xml4-r44-s1",
       "path": "~/models/rock-olmo/p31g-c7-xml10-r61-s2-e025/final",
       "run_dir": "~/models/rock-olmo/p31g-c7-xml10-r61-s2-e025",
-      "result": "running: §31e r61 the long run from scratch, through quarter 1 of 4 (v7/stage2a10g_q1: a quarter of a10b's rows, every mineral raised toward its level in pairings -- 3,500 / 2,500 / 1,500 for the tiers, then halving every 100 positions to a floor of 500 -- the read and stop rows off the added mixtures, the dose arm, the remainder rows, the species -> elements fact rows once more, replay 30 %), held at 2.13757e-5 from p27b-c7-xml4-r44-s1 with its moments; Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31e)",
+      "result": "§31e r61 the long run, the end of quarter 1 of 4 (11,091 steps held at 2.13757e-5 from p27b's stage-1 end; v7/stage2a10g_q1, replay 30 %): GENERAL 57.1, wikitext 21.5, MMLU 34.8 (lm-eval 40/subject); guard OK; fp32 + moments kept (PROCEDURE §31e Result — r61)",
       "fp32": "~/models/rock-olmo/p31g-c7-xml10-r61-s2-e025/final_fp32"
+    },
+    {
+      "name": "p31g-c7-xml10-r61-s2-e050",
+      "date": "2026-11-15",
+      "parent": "p31g-c7-xml10-r61-s2-e025",
+      "path": "~/models/rock-olmo/p31g-c7-xml10-r61-s2-e050/final",
+      "run_dir": "~/models/rock-olmo/p31g-c7-xml10-r61-s2-e050",
+      "result": "§31e r61 the long run, the end of quarter 2 of 4 (11,092 steps more): GENERAL 54.2, wikitext 27.9, MMLU 31.4; guard OK; fp32 + moments kept (PROCEDURE §31e Result — r61)",
+      "fp32": "~/models/rock-olmo/p31g-c7-xml10-r61-s2-e050/final_fp32"
+    },
+    {
+      "name": "p31g-c7-xml10-r61-s2-e075",
+      "date": "2026-11-15",
+      "parent": "p31g-c7-xml10-r61-s2-e050",
+      "path": "~/models/rock-olmo/p31g-c7-xml10-r61-s2-e075/final",
+      "run_dir": "~/models/rock-olmo/p31g-c7-xml10-r61-s2-e075",
+      "result": "§31e r61 the long run, the end of quarter 3 of 4 (11,105 steps more): GENERAL 52.0, wikitext 31.1, MMLU 29.5; guard OK; fp32 + moments kept (PROCEDURE §31e Result — r61)",
+      "fp32": "~/models/rock-olmo/p31g-c7-xml10-r61-s2-e075/final_fp32"
+    },
+    {
+      "name": "p31g-c7-xml10-r61-s2",
+      "date": "2026-11-16",
+      "parent": "p31g-c7-xml10-r61-s2-e075",
+      "path": "~/models/rock-olmo/p31g-c7-xml10-r61-s2/final",
+      "run_dir": "~/models/rock-olmo/p31g-c7-xml10-r61-s2",
+      "result": "§31e r61 the long run's held end (44,405 steps, 1,367 M tokens, four quarters, no hold): GENERAL 51.7, wikitext 34.0, full MMLU 29.01 raw / 28.99 debiased; the loss slowing every quarter (−5.3 / −2.9 / −2.2 / −0.3 GENERAL); fp32 + moments kept (PROCEDURE §31e Result — r61)",
+      "fp32": "~/models/rock-olmo/p31g-c7-xml10-r61-s2/final_fp32"
+    },
+    {
+      "name": "p31g-c7-xml10-r61-s2a",
+      "date": "2026-11-17",
+      "parent": "p31g-c7-xml10-r61-s2",
+      "path": "~/models/rock-olmo/p31g-c7-xml10-r61-s2a/final",
+      "run_dir": "~/models/rock-olmo/p31g-c7-xml10-r61-s2a",
+      "result": "§31e r61 the long run, annealed (p31b's 1,000-step 1-sqrt anneal) — THE NEW BASE on every task read: L1 THE BUILD PAYS (the standard chain names every phase 92.4 % with LIBS / 75.3 % Raman only, r60 64.1 / 34.0; the first assignment whole 74 % from 38 %; the partition right 66.4 / 56.5); D1 the dose arm +9.4 (500 → 3,500 pairings) DOES NOT HOLD 15; E1 element recall 98.5 / 98.9 THE FACT ROWS PAY; G1 PAST (GENERAL 52.48, wikitext 34.50, MMLU 28.13 / 29.87 debiased); G2 OUTSIDE upward; G3 read −1.7 OUTSIDE, stop WITHIN; G4 HOLDS (PROCEDURE §31e Result — r61)",
+      "fp32": "~/models/rock-olmo/p31g-c7-xml10-r61-s2a/final_fp32"
     }
   ],
   "groups": [
@@ -1922,7 +1958,11 @@
       "section": "31g",
       "design": "running: §31e r61 the long run from scratch, through quarter 1 of 4 (v7/stage2a10g_q1: a quarter of a10b's rows, every mineral raised toward its level in pairings -- 3,500 / 2,500 / 1,500 for the tiers, then halving every 100 positions to a floor of 500 -- the read and stop rows off the added mixtures, the dose arm, the remainder rows, the species -> elements fact rows once more, replay 30 %), held at 2.13757e-5 from p27b-c7-xml4-r44-s1 with its moments; Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31e)",
       "models": [
-        "p31g-c7-xml10-r61-s2-e025"
+        "p31g-c7-xml10-r61-s2-e025",
+        "p31g-c7-xml10-r61-s2-e050",
+        "p31g-c7-xml10-r61-s2-e075",
+        "p31g-c7-xml10-r61-s2",
+        "p31g-c7-xml10-r61-s2a"
       ]
     }
   ]

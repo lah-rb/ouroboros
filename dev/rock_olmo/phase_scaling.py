@@ -125,6 +125,7 @@ def tuple_pairs(ts: list[list[str]]) -> list[list[str]]:
 
 
 def build(seed: int = SEED, n_tuples: int = TUPLES) -> list[dict]:
+    import probe_mixtures as pm
     import probe_steps as ps
 
     ts, by, peaks, staged = tuples(seed, n_tuples)

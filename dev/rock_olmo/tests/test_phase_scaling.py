@@ -57,3 +57,16 @@ def test_the_registered_rule():
 
 def test_the_pairs_that_share_a_tuple():
     assert P.tuple_pairs([["C", "A", "B"], ["A", "D", "C"]]) == [["A", "B"], ["A", "C"], ["A", "D"], ["B", "C"], ["C", "D"]]
+
+
+def test_the_samples_build_from_the_pool():
+    import os
+
+    import pytest
+
+    import probe_steps as ps
+
+    if not os.path.exists(os.path.expanduser(ps.pl.RECORDS)) or not os.path.exists(P.PLAN):
+        pytest.skip("the records or the plan are not on this machine")
+    items = P.build(n_tuples=2)
+    assert len(items) == 2 * len(P.designs()) * len(P.FORMS) and {it["n"] for it in items} == {1, 2, 3, 4, 5}
