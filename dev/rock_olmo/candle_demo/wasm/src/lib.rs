@@ -26,7 +26,7 @@ mod qolmo2;
 
 use anyhow::{anyhow, Result};
 use candle_core::quantized::gguf_file;
-use candle_core::Device;
+use candle_core::{Device, Tensor};
 use std::cell::RefCell;
 use std::io::{Read, Seek, SeekFrom};
 use tokenizers::Tokenizer;
@@ -102,7 +102,21 @@ struct Loaded {
     model: qolmo2::Model,
     tok: Tokenizer,
     quant: String,
+    slots: Vec<Slot>, // the prefix cache (see `generate`)
+    clock: u64,
 }
+
+/// A finished generation's cached keys and values and the tokens they stand for (the prompt and every token fed
+/// back). One thread computes ~10 tokens a second, so a prompt sharing a prefix with an earlier one (the talk's chain
+/// asks the same block again with the name written in) runs only the tokens after the prefix. 2026-11-17.
+struct Slot {
+    ids: Vec<u32>,
+    kv: Vec<Option<(Tensor, Tensor)>>,
+    used: u64,
+}
+const SLOTS: usize = 6; // ~80 MB each at 300 tokens (16 layers x 2 x 2048 f32 a token)
+const MIN_SLOT: usize = 48; // shorter generations are not kept
+const MIN_REUSE: usize = 8; // a shorter shared prefix is not worth restoring
 
 thread_local! {
     static STATE: RefCell<Option<Loaded>> = const { RefCell::new(None) };
@@ -161,7 +175,7 @@ fn load(total_len: f64) -> Result<Loaded> {
     let quant = text("demo.quant")?;
     let vb = qnn::VarBuilder::from_content(&content, &mut reader, &Device::Cpu)?;
     let model = qolmo2::Model::new(&cfg, vb)?;
-    Ok(Loaded { model, tok, quant })
+    Ok(Loaded { model, tok, quant, slots: Vec::new(), clock: 0 })
 }
 
 #[no_mangle]
@@ -195,9 +209,22 @@ pub extern "C" fn spectra_info() -> i32 {
 fn generate(m: &mut Loaded, prompt: &str, max_new: usize, stops: &[String]) -> Result<serde_json::Value> {
     let ids = m.tok.encode(prompt, true).map_err(|e| anyhow!("encode: {e}"))?.get_ids().to_vec();
     let t0 = unsafe { now_ms() };
-    m.model.clear_cache();
-    let mut next = qolmo2::argmax(&m.model.forward(&ids, 0)?)?;
+    // The slot sharing the longest prefix with this prompt; at least one prompt token always runs (its logits).
+    let shared = |s: &Slot| s.ids.iter().zip(&ids).take_while(|(a, b)| a == b).count().min(ids.len().saturating_sub(1));
+    let best = m.slots.iter().enumerate().map(|(i, s)| (i, shared(s))).max_by_key(|&(_, n)| n);
+    let reuse = match best {
+        Some((i, n)) if n >= MIN_REUSE => {
+            m.model.restore_cache(&m.slots[i].kv, n)?;
+            n
+        }
+        _ => {
+            m.model.clear_cache();
+            0
+        }
+    };
+    let mut next = qolmo2::argmax(&m.model.forward(&ids[reuse..], reuse)?)?;
     let ms_prefill = unsafe { now_ms() } - t0;
+    let mut seen = ids.clone(); // the tokens whose keys and values are now cached
     let mut out: Vec<u32> = Vec::new();
     let mut stop = "max_new".to_string();
     let mut text = String::new();
@@ -216,10 +243,28 @@ fn generate(m: &mut Loaded, prompt: &str, max_new: usize, stops: &[String]) -> R
         if out.len() == max_new {
             break;
         }
+        seen.push(next);
         next = qolmo2::argmax(&m.model.forward(&[next], ids.len() + out.len() - 1)?)?;
     }
+    // Keep this cache: in place of the slot it grew from when it shares most of that slot (the same question asked
+    // further on), else in a free slot or the least recently used one.
+    m.clock += 1;
+    if seen.len() >= MIN_SLOT {
+        let slot = Slot { ids: seen, kv: m.model.cache_snapshot(), used: m.clock };
+        let grew = best.filter(|&(i, n)| reuse > 0 && 2 * n >= m.slots[i].ids.len()).map(|(i, _)| i);
+        match grew {
+            Some(i) => m.slots[i] = slot,
+            None if m.slots.len() < SLOTS => m.slots.push(slot),
+            None => {
+                let lru = (0..m.slots.len()).min_by_key(|&i| m.slots[i].used).unwrap();
+                m.slots[lru] = slot;
+            }
+        }
+    } else if let Some((i, _)) = best.filter(|_| reuse > 0) {
+        m.slots[i].used = m.clock; // a short question that reused a slot keeps it fresh
+    }
     Ok(serde_json::json!({
-        "text": text, "n_prompt": ids.len(), "n_gen": out.len(),
+        "text": text, "n_prompt": ids.len(), "n_cached": reuse, "n_gen": out.len(),
         "ms_prefill": ms_prefill, "ms_total": unsafe { now_ms() } - t0, "stop": stop,
     }))
 }

@@ -235,6 +235,26 @@ impl Model {
             l.attn.cache = None;
         }
     }
+
+    /// The cached keys and values, one entry a layer (tensors are reference-counted: no copy). The in-browser engine
+    /// keeps a few of these so a prompt that shares a prefix with an earlier one runs only the tokens after it.
+    #[allow(dead_code)]
+    pub fn cache_snapshot(&self) -> Vec<Option<(Tensor, Tensor)>> {
+        self.layers.iter().map(|l| l.attn.cache.clone()).collect()
+    }
+
+    /// Restore a snapshot's first `len` positions as the cache (`len` 0 clears it); the next `forward` then takes
+    /// `offset = len`.
+    #[allow(dead_code)]
+    pub fn restore_cache(&mut self, snap: &[Option<(Tensor, Tensor)>], len: usize) -> Result<()> {
+        for (l, c) in self.layers.iter_mut().zip(snap) {
+            l.attn.cache = match c {
+                Some((k, v)) if len > 0 => Some((k.narrow(2, 0, len)?, v.narrow(2, 0, len)?)),
+                _ => None,
+            };
+        }
+        Ok(())
+    }
 }
 
 /// Argmax over the logits (greedy decoding, as the probes ran).

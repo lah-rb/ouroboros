@@ -331,7 +331,7 @@ The IMA formula of <span class="v">Hematite</span> is Fe3+2O3.</pre>
           </div>
         </div>
       </div>
-      <aside class="notes">Load r61 before the talk starts if possible: it takes a few seconds served, or pick the file. Each live step takes about half a minute a mixture in the browser (it reads ~250 tokens of prompt at ~10 a second, then writes); talk over it. "recorded" on each slide fills in the rehearsal run if anything goes wrong.</aside>
+      <aside class="notes">Load r61 before the talk starts if possible: it takes a few seconds served, or pick the file. In the browser a fresh prompt costs ~25 s (~250 tokens read at ~10 a second); a step that asks the same block again reuses what it already read, so claim and stop are quick. The whole chain is about 3 minutes; talk over the read and name steps. "recorded" on each slide fills in the rehearsal run if anything goes wrong.</aside>
     </section>
 
     <!--@@STAGE_SLIDES@@-->
@@ -509,7 +509,7 @@ function renderOut(i, key) {
   const el = performance.now() - (o.t0 || 0);
   const meta = o.pending
     ? `<span><span class="spin"></span>${text ? "writing" : "reading the prompt"} &middot; ${secs(el)}</span>`
-    : `<span>${o.src === "live" ? "live &middot; " + esc(o.model) + " &middot; " + secs(o.ms) + (o.n_prompt ? ` &middot; ${o.n_prompt} tokens in, ${o.n_gen} out` : "") : "recorded &middot; r61 rehearsal"}</span>${o.prompt && o.prompt !== prompt ? '<span class="stale">input changed: run again</span>' : ""}`;
+    : `<span>${o.src === "live" ? "live &middot; " + esc(o.model) + " &middot; " + secs(o.ms) + (o.n_prompt ? ` &middot; ${o.n_prompt} tokens in${o.n_cached ? ` (${o.n_cached} reused)` : ""}, ${o.n_gen} out` : "") : "recorded &middot; r61 rehearsal"}</span>${o.prompt && o.prompt !== prompt ? '<span class="stale">input changed: run again</span>' : ""}`;
   let main = "", extra = "";
   if (key === "read") {
     const e = C.parseElements(text);
@@ -688,7 +688,7 @@ async function runStage(key) {
       if (!pendingTimer) pendingTimer = setInterval(tick, 250);
       try {
         const g = await gen(prompt, MAXNEW(sp.kind), (t) => { if (outs[i][key].pending) outs[i][key].partial = t; });
-        outs[i][key] = { text: g.text, src: "live", model: RUN.key, ms: g.ms_total, n_prompt: g.n_prompt, n_gen: g.n_gen, prompt };
+        outs[i][key] = { text: g.text, src: "live", model: RUN.key, ms: g.ms_total, n_prompt: g.n_prompt, n_cached: g.n_cached || 0, n_gen: g.n_gen, prompt };
       } catch (e) {
         outs[i][key] = { error: String(e.message || e) };
       }
