@@ -243,3 +243,17 @@ Measured on the §22l T group: 60 trained species, PSM, the demo's three pairs, 
 - Q6_K loses 6–7 points on the forward numeric recall.
 - On the canned set, Q8_0 and Q6_K give the same verdicts as bf16.
 - The Q6_K files (1.2 GB each) are in `~/models/spectra-demo/` if RAM is tight.
+
+## The part-3 talk (`talk/`)
+
+A reveal.js deck (the part-2 deck's style) with the fresh assign chain live in the page: two Hematite + Quartz mixtures (90/10, 50/50), one slide a step (read, name, claim, subtract, name, claim, stop), the prompt pretty-printed with an arrow to the model's answer, one button running both mixtures in turn.
+
+```
+./.venv/bin/python candle_demo/talk/rehearse.py --out ~/tmp/demo_r61/trace_r61_Hematite_Quartz.json   # needs spectra-demo serve on :8090
+./.venv/bin/python candle_demo/talk/build_talk_data.py --trace ~/tmp/demo_r61/trace_r61_Hematite_Quartz.json
+node candle_demo/talk/test_talk_chain.js        # the page's chain rebuilds every rehearsal prompt byte for byte
+python3 candle_demo/talk/build_talk.py          # -> ~/Downloads/rockOLMo_pt3/rockOLMo_pt3.html + models/ links
+cd ~/Downloads/rockOLMo_pt3 && python3 -m http.server 8000   # then http://localhost:8000/ ; or open the file and pick the .gguf
+```
+
+In the browser (WebAssembly, one thread, Q8_0) a step reads its ~250-token prompt at ~10 tokens a second and writes ~7 a second: the seven steps for both mixtures take about 5.3 minutes (2026-11-17, headless Chromium on the i9; every answer identical to the CUDA rehearsal). Serving the folder with `spectra-demo serve --static ~/Downloads/rockOLMo_pt3 --model r61=<gguf>` adds a "model server" choice on the set-up slide. Each step slide also has "recorded", which fills in the rehearsal's answers.

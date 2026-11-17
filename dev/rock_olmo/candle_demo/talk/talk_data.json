@@ -1,0 +1,452 @@
+{
+ "models": [
+  {
+   "key": "r61",
+   "label": "r61 · the new base, Nov 17 · p31g-c7-xml10-r61-s2a",
+   "file": "olmo2-1b-p31g-r61-q8_0.gguf"
+  },
+  {
+   "key": "r60",
+   "label": "r60 · the run before, Nov 14 · p31f-c7-xml10-r60-s2a",
+   "file": "olmo2-1b-p31f-r60-q8_0.gguf"
+  },
+  {
+   "key": "base",
+   "label": "OLMo 2 1B · no rock_olmo training at all",
+   "file": "olmo2-1b-base-q8_0.gguf"
+  }
+ ],
+ "rehearsal_model": "r61",
+ "samples": [
+  {
+   "id": "Hematite-Quartz-90",
+   "label": "Hematite 90 · Quartz 10",
+   "a": "Hematite",
+   "b": "Quartz",
+   "share": 0.9,
+   "gold": [
+    "Hematite",
+    "Quartz"
+   ],
+   "grid": 1,
+   "bands": [
+    {
+     "b": 205,
+     "rel": 0.0369,
+     "el": "<band rel=\"4\">2 0 5</band>",
+     "owners": [
+      "Quartz"
+     ]
+    },
+    {
+     "b": 226,
+     "rel": 0.611,
+     "el": "<band rel=\"61\">2 2 6</band>",
+     "owners": [
+      "Hematite"
+     ]
+    },
+    {
+     "b": 245,
+     "rel": 0.531,
+     "el": "<band rel=\"53\">2 4 5</band>",
+     "owners": [
+      "Hematite"
+     ]
+    },
+    {
+     "b": 294,
+     "rel": 0.251,
+     "el": "<band rel=\"25\">2 9 4</band>",
+     "owners": [
+      "Hematite"
+     ]
+    },
+    {
+     "b": 410,
+     "rel": 1.0,
+     "el": "<band rel=\"100\">4 1 0</band>",
+     "owners": [
+      "Hematite"
+     ]
+    },
+    {
+     "b": 465,
+     "rel": 0.1111,
+     "el": "<band rel=\"11\">4 6 5</band>",
+     "owners": [
+      "Quartz"
+     ]
+    },
+    {
+     "b": 500,
+     "rel": 0.141,
+     "el": "<band rel=\"14\">5 0 0</band>",
+     "owners": [
+      "Hematite"
+     ]
+    },
+    {
+     "b": 611,
+     "rel": 0.351,
+     "el": "<band rel=\"35\">6 1 1</band>",
+     "owners": [
+      "Hematite"
+     ]
+    },
+    {
+     "b": 624,
+     "rel": 0.113,
+     "el": "<band rel=\"11\">6 2 4</band>",
+     "owners": [
+      "Hematite"
+     ]
+    },
+    {
+     "b": 659,
+     "rel": 0.112,
+     "el": "<band rel=\"11\">6 5 9</band>",
+     "owners": [
+      "Hematite"
+     ]
+    },
+    {
+     "b": 667,
+     "rel": 0.087,
+     "el": "<band rel=\"9\">6 6 7</band>",
+     "owners": [
+      "Hematite"
+     ]
+    },
+    {
+     "b": 817,
+     "rel": 0.084,
+     "el": "<band rel=\"8\">8 1 7</band>",
+     "owners": [
+      "Hematite"
+     ]
+    },
+    {
+     "b": 1045,
+     "rel": 0.101,
+     "el": "<band rel=\"10\">1 0 4 5</band>",
+     "owners": [
+      "Hematite"
+     ]
+    },
+    {
+     "b": 1055,
+     "rel": 0.094,
+     "el": "<band rel=\"9\">1 0 5 5</band>",
+     "owners": [
+      "Hematite"
+     ]
+    }
+   ],
+   "libs": "<libs temperature_k=\"10000\"><peak rel=\"43\">2 1 2 . 4 1</peak><peak rel=\"100\">2 4 8 . 3 3</peak><peak rel=\"68\">2 4 8 . 8 1</peak><peak rel=\"42\">2 4 9 . 0 6</peak><peak rel=\"100\">2 5 1 . 6 1</peak><peak rel=\"39\">2 5 2 . 2 8</peak><peak rel=\"33\">2 5 2 . 8 5</peak><peak rel=\"58\">2 8 8 . 1 6</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak></libs>",
+   "elements": "Fe O Si",
+   "n_peaks": 12,
+   "rehearsal": {
+    "read": {
+     "prompt": "<|fim_prefix|><sample>\n<libs temperature_k=\"10000\"><peak rel=\"43\">2 1 2 . 4 1</peak><peak rel=\"100\">2 4 8 . 3 3</peak><peak rel=\"68\">2 4 8 . 8 1</peak><peak rel=\"42\">2 4 9 . 0 6</peak><peak rel=\"100\">2 5 1 . 6 1</peak><peak rel=\"39\">2 5 2 . 2 8</peak><peak rel=\"33\">2 5 2 . 8 5</peak><peak rel=\"58\">2 8 8 . 1 6</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak></libs>\n<elements><|fim_suffix|></elements>\n</sample><|fim_middle|>",
+     "output": "Fe O Si"
+    },
+    "name1": {
+     "prompt": "<|fim_prefix|><sample>\n<elements>Fe O Si</elements>\n<raman resolution_cm1=\"1\"><band rel=\"4\">2 0 5</band><band rel=\"61\">2 2 6</band><band rel=\"53\">2 4 5</band><band rel=\"25\">2 9 4</band><band rel=\"100\">4 1 0</band><band rel=\"11\">4 6 5</band><band rel=\"14\">5 0 0</band><band rel=\"35\">6 1 1</band><band rel=\"11\">6 2 4</band><band rel=\"11\">6 5 9</band><band rel=\"9\">6 6 7</band><band rel=\"8\">8 1 7</band><band rel=\"10\">1 0 4 5</band><band rel=\"9\">1 0 5 5</band></raman>\n<phase id=\"1\"><species><|fim_suffix|></species></phase>\n</sample><|fim_middle|>",
+     "output": "Hematite"
+    },
+    "assign1": {
+     "prompt": "<|fim_prefix|><sample>\n<elements>Fe O Si</elements>\n<raman resolution_cm1=\"1\"><band rel=\"4\">2 0 5</band><band rel=\"61\">2 2 6</band><band rel=\"53\">2 4 5</band><band rel=\"25\">2 9 4</band><band rel=\"100\">4 1 0</band><band rel=\"11\">4 6 5</band><band rel=\"14\">5 0 0</band><band rel=\"35\">6 1 1</band><band rel=\"11\">6 2 4</band><band rel=\"11\">6 5 9</band><band rel=\"9\">6 6 7</band><band rel=\"8\">8 1 7</band><band rel=\"10\">1 0 4 5</band><band rel=\"9\">1 0 5 5</band></raman>\n<phase id=\"1\"><species>Hematite</species></phase>\n<assign id=\"1\" content=\"bands\"><|fim_suffix|></assign>\n</sample><|fim_middle|>",
+     "output": "<band>2 2 6</band><band>2 4 5</band><band>2 9 4</band><band>4 1 0</band><band>5 0 0</band><band>6 1 1</band><band>6 2 4</band><band>6 5 9</band><band>6 6 7</band><band>8 1 7</band><band>1 0 4 5</band><band>1 0 5 5</band>"
+    },
+    "name2": {
+     "prompt": "<|fim_prefix|><sample>\n<elements>Si</elements>\n<raman resolution_cm1=\"1\"><band rel=\"4\">2 0 5</band><band rel=\"11\">4 6 5</band></raman>\n<phase id=\"1\"><species><|fim_suffix|></species></phase>\n</sample><|fim_middle|>",
+     "output": "Quartz"
+    },
+    "assign2": {
+     "prompt": "<|fim_prefix|><sample>\n<elements>Si</elements>\n<raman resolution_cm1=\"1\"><band rel=\"4\">2 0 5</band><band rel=\"11\">4 6 5</band></raman>\n<phase id=\"1\"><species>Hematite</species></phase><phase id=\"2\"><species>Quartz</species></phase>\n<assign id=\"2\" content=\"bands\"><|fim_suffix|></assign>\n</sample><|fim_middle|>",
+     "output": "<band>2 0 5</band><band>4 6 5</band>"
+    },
+    "confirm": {
+     "prompt": "<|fim_prefix|><sample>\n<elements>Fe O Si</elements>\n<raman resolution_cm1=\"1\"><band rel=\"4\">2 0 5</band><band rel=\"61\">2 2 6</band><band rel=\"53\">2 4 5</band><band rel=\"25\">2 9 4</band><band rel=\"100\">4 1 0</band><band rel=\"11\">4 6 5</band><band rel=\"14\">5 0 0</band><band rel=\"35\">6 1 1</band><band rel=\"11\">6 2 4</band><band rel=\"11\">6 5 9</band><band rel=\"9\">6 6 7</band><band rel=\"8\">8 1 7</band><band rel=\"10\">1 0 4 5</band><band rel=\"9\">1 0 5 5</band></raman>\n<phase id=\"1\"><species>Hematite</species></phase><phase id=\"2\"><species>Quartz</species></phase><phase id=\"3\"><species><|fim_suffix|></species></phase>\n</sample><|fim_middle|>",
+     "output": "<|extra_id_0|>"
+    },
+    "recall1": {
+     "prompt": "<|fim_prefix|><sample>\n<phase><species>Hematite</species><elements><|fim_suffix|></elements></phase>\n</sample><|fim_middle|>",
+     "output": "Fe O"
+    }
+   }
+  },
+  {
+   "id": "Hematite-Quartz-50",
+   "label": "Hematite 50 · Quartz 50",
+   "a": "Hematite",
+   "b": "Quartz",
+   "share": 0.5,
+   "gold": [
+    "Hematite",
+    "Quartz"
+   ],
+   "grid": 1,
+   "bands": [
+    {
+     "b": 205,
+     "rel": 0.332,
+     "el": "<band rel=\"33\">2 0 5</band>",
+     "owners": [
+      "Quartz"
+     ]
+    },
+    {
+     "b": 226,
+     "rel": 0.611,
+     "el": "<band rel=\"61\">2 2 6</band>",
+     "owners": [
+      "Hematite"
+     ]
+    },
+    {
+     "b": 245,
+     "rel": 0.531,
+     "el": "<band rel=\"53\">2 4 5</band>",
+     "owners": [
+      "Hematite"
+     ]
+    },
+    {
+     "b": 266,
+     "rel": 0.108,
+     "el": "<band rel=\"11\">2 6 6</band>",
+     "owners": [
+      "Quartz"
+     ]
+    },
+    {
+     "b": 294,
+     "rel": 0.251,
+     "el": "<band rel=\"25\">2 9 4</band>",
+     "owners": [
+      "Hematite"
+     ]
+    },
+    {
+     "b": 356,
+     "rel": 0.075,
+     "el": "<band rel=\"8\">3 5 6</band>",
+     "owners": [
+      "Quartz"
+     ]
+    },
+    {
+     "b": 410,
+     "rel": 1.0,
+     "el": "<band rel=\"100\">4 1 0</band>",
+     "owners": [
+      "Hematite"
+     ]
+    },
+    {
+     "b": 465,
+     "rel": 1.0,
+     "el": "<band rel=\"100\">4 6 5</band>",
+     "owners": [
+      "Quartz"
+     ]
+    },
+    {
+     "b": 500,
+     "rel": 0.141,
+     "el": "<band rel=\"14\">5 0 0</band>",
+     "owners": [
+      "Hematite"
+     ]
+    },
+    {
+     "b": 611,
+     "rel": 0.351,
+     "el": "<band rel=\"35\">6 1 1</band>",
+     "owners": [
+      "Hematite"
+     ]
+    },
+    {
+     "b": 624,
+     "rel": 0.113,
+     "el": "<band rel=\"11\">6 2 4</band>",
+     "owners": [
+      "Hematite"
+     ]
+    },
+    {
+     "b": 659,
+     "rel": 0.112,
+     "el": "<band rel=\"11\">6 5 9</band>",
+     "owners": [
+      "Hematite"
+     ]
+    },
+    {
+     "b": 667,
+     "rel": 0.087,
+     "el": "<band rel=\"9\">6 6 7</band>",
+     "owners": [
+      "Hematite"
+     ]
+    },
+    {
+     "b": 817,
+     "rel": 0.084,
+     "el": "<band rel=\"8\">8 1 7</band>",
+     "owners": [
+      "Hematite"
+     ]
+    },
+    {
+     "b": 1045,
+     "rel": 0.101,
+     "el": "<band rel=\"10\">1 0 4 5</band>",
+     "owners": [
+      "Hematite"
+     ]
+    },
+    {
+     "b": 1055,
+     "rel": 0.094,
+     "el": "<band rel=\"9\">1 0 5 5</band>",
+     "owners": [
+      "Hematite"
+     ]
+    }
+   ],
+   "libs": "<libs temperature_k=\"10000\"><peak rel=\"43\">2 1 2 . 4 1</peak><peak rel=\"100\">2 4 8 . 3 3</peak><peak rel=\"68\">2 4 8 . 8 1</peak><peak rel=\"42\">2 4 9 . 0 6</peak><peak rel=\"100\">2 5 1 . 6 1</peak><peak rel=\"39\">2 5 2 . 2 8</peak><peak rel=\"33\">2 5 2 . 8 5</peak><peak rel=\"58\">2 8 8 . 1 6</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak></libs>",
+   "elements": "Fe O Si",
+   "n_peaks": 12,
+   "rehearsal": {
+    "read": {
+     "prompt": "<|fim_prefix|><sample>\n<libs temperature_k=\"10000\"><peak rel=\"43\">2 1 2 . 4 1</peak><peak rel=\"100\">2 4 8 . 3 3</peak><peak rel=\"68\">2 4 8 . 8 1</peak><peak rel=\"42\">2 4 9 . 0 6</peak><peak rel=\"100\">2 5 1 . 6 1</peak><peak rel=\"39\">2 5 2 . 2 8</peak><peak rel=\"33\">2 5 2 . 8 5</peak><peak rel=\"58\">2 8 8 . 1 6</peak><peak rel=\"100\">7 7 7 . 1 9</peak><peak rel=\"71\">7 7 7 . 4 2</peak><peak rel=\"43\">7 7 7 . 5 4</peak><peak rel=\"43\">8 4 4 . 6 4</peak></libs>\n<elements><|fim_suffix|></elements>\n</sample><|fim_middle|>",
+     "output": "Fe O Si"
+    },
+    "name1": {
+     "prompt": "<|fim_prefix|><sample>\n<elements>Fe O Si</elements>\n<raman resolution_cm1=\"1\"><band rel=\"33\">2 0 5</band><band rel=\"61\">2 2 6</band><band rel=\"53\">2 4 5</band><band rel=\"11\">2 6 6</band><band rel=\"25\">2 9 4</band><band rel=\"8\">3 5 6</band><band rel=\"100\">4 1 0</band><band rel=\"100\">4 6 5</band><band rel=\"14\">5 0 0</band><band rel=\"35\">6 1 1</band><band rel=\"11\">6 2 4</band><band rel=\"11\">6 5 9</band><band rel=\"9\">6 6 7</band><band rel=\"8\">8 1 7</band><band rel=\"10\">1 0 4 5</band><band rel=\"9\">1 0 5 5</band></raman>\n<phase id=\"1\"><species><|fim_suffix|></species></phase>\n</sample><|fim_middle|>",
+     "output": "Quartz"
+    },
+    "assign1": {
+     "prompt": "<|fim_prefix|><sample>\n<elements>Fe O Si</elements>\n<raman resolution_cm1=\"1\"><band rel=\"33\">2 0 5</band><band rel=\"61\">2 2 6</band><band rel=\"53\">2 4 5</band><band rel=\"11\">2 6 6</band><band rel=\"25\">2 9 4</band><band rel=\"8\">3 5 6</band><band rel=\"100\">4 1 0</band><band rel=\"100\">4 6 5</band><band rel=\"14\">5 0 0</band><band rel=\"35\">6 1 1</band><band rel=\"11\">6 2 4</band><band rel=\"11\">6 5 9</band><band rel=\"9\">6 6 7</band><band rel=\"8\">8 1 7</band><band rel=\"10\">1 0 4 5</band><band rel=\"9\">1 0 5 5</band></raman>\n<phase id=\"1\"><species>Quartz</species></phase>\n<assign id=\"1\" content=\"bands\"><|fim_suffix|></assign>\n</sample><|fim_middle|>",
+     "output": "<band>2 0 5</band><band>2 6 6</band><band>3 5 6</band><band>4 6 5</band><band>5 0 0</band><band>8 1 7</band>"
+    },
+    "name2": {
+     "prompt": "<|fim_prefix|><sample>\n<elements>Fe</elements>\n<raman resolution_cm1=\"1\"><band rel=\"61\">2 2 6</band><band rel=\"53\">2 4 5</band><band rel=\"25\">2 9 4</band><band rel=\"100\">4 1 0</band><band rel=\"35\">6 1 1</band><band rel=\"11\">6 2 4</band><band rel=\"11\">6 5 9</band><band rel=\"9\">6 6 7</band><band rel=\"10\">1 0 4 5</band><band rel=\"9\">1 0 5 5</band></raman>\n<phase id=\"1\"><species><|fim_suffix|></species></phase>\n</sample><|fim_middle|>",
+     "output": "Hematite"
+    },
+    "assign2": {
+     "prompt": "<|fim_prefix|><sample>\n<elements>Fe</elements>\n<raman resolution_cm1=\"1\"><band rel=\"61\">2 2 6</band><band rel=\"53\">2 4 5</band><band rel=\"25\">2 9 4</band><band rel=\"100\">4 1 0</band><band rel=\"35\">6 1 1</band><band rel=\"11\">6 2 4</band><band rel=\"11\">6 5 9</band><band rel=\"9\">6 6 7</band><band rel=\"10\">1 0 4 5</band><band rel=\"9\">1 0 5 5</band></raman>\n<phase id=\"1\"><species>Quartz</species></phase><phase id=\"2\"><species>Hematite</species></phase>\n<assign id=\"2\" content=\"bands\"><|fim_suffix|></assign>\n</sample><|fim_middle|>",
+     "output": "<band>2 2 6</band><band>2 4 5</band><band>2 9 4</band><band>4 1 0</band><band>6 1 1</band><band>6 2 4</band><band>6 5 9</band><band>6 6 7</band><band>1 0 4 5</band><band>1 0 5 5</band>"
+    },
+    "confirm": {
+     "prompt": "<|fim_prefix|><sample>\n<elements>Fe O Si</elements>\n<raman resolution_cm1=\"1\"><band rel=\"33\">2 0 5</band><band rel=\"61\">2 2 6</band><band rel=\"53\">2 4 5</band><band rel=\"11\">2 6 6</band><band rel=\"25\">2 9 4</band><band rel=\"8\">3 5 6</band><band rel=\"100\">4 1 0</band><band rel=\"100\">4 6 5</band><band rel=\"14\">5 0 0</band><band rel=\"35\">6 1 1</band><band rel=\"11\">6 2 4</band><band rel=\"11\">6 5 9</band><band rel=\"9\">6 6 7</band><band rel=\"8\">8 1 7</band><band rel=\"10\">1 0 4 5</band><band rel=\"9\">1 0 5 5</band></raman>\n<phase id=\"1\"><species>Quartz</species></phase><phase id=\"2\"><species>Hematite</species></phase><phase id=\"3\"><species><|fim_suffix|></species></phase>\n</sample><|fim_middle|>",
+     "output": "<|extra_id_0|>"
+    },
+    "recall1": {
+     "prompt": "<|fim_prefix|><sample>\n<phase><species>Quartz</species><elements><|fim_suffix|></elements></phase>\n</sample><|fim_middle|>",
+     "output": "O Si"
+    }
+   }
+  }
+ ],
+ "numbers": {
+  "p31b-s2a": {
+   "libs": {
+    "first": 64.4,
+    "whole1": 29.8,
+    "second": 59.8,
+    "whole2": 96.5,
+    "part": 11.6,
+    "exact": 33.6,
+    "every": 34.8
+   },
+   "raman": {
+    "first": 67.3,
+    "whole1": 31.4,
+    "second": 29.4,
+    "whole2": 94.3,
+    "part": 6.5,
+    "exact": 12.2,
+    "every": 12.4
+   },
+   "matrix": {
+    "first1": 55.9,
+    "first2": 66.5,
+    "elements": 89.1
+   },
+   "recall": 94.5
+  },
+  "p31f-s2a": {
+   "libs": {
+    "first": 76.1,
+    "whole1": 38.2,
+    "second": 88.0,
+    "whole2": 96.0,
+    "part": 26.1,
+    "exact": 61.7,
+    "every": 64.1
+   },
+   "raman": {
+    "first": 77.0,
+    "whole1": 38.9,
+    "second": 68.2,
+    "whole2": 93.9,
+    "part": 20.0,
+    "exact": 33.5,
+    "every": 34.0
+   },
+   "matrix": {
+    "first1": 65.1,
+    "first2": 79.3,
+    "elements": 81.7
+   },
+   "recall": 87.6
+  },
+  "p31g-s2a": {
+   "libs": {
+    "first": 86.7,
+    "whole1": 74.4,
+    "second": 96.0,
+    "whole2": 98.7,
+    "part": 66.4,
+    "exact": 91.3,
+    "every": 92.4
+   },
+   "raman": {
+    "first": 87.7,
+    "whole1": 73.6,
+    "second": 83.2,
+    "whole2": 98.5,
+    "part": 56.5,
+    "exact": 74.7,
+    "every": 75.3
+   },
+   "matrix": {
+    "first1": 75.9,
+    "first2": 93.3,
+    "elements": 93.6
+   },
+   "recall": 98.8
+  }
+ },
+ "n_standard": 4528,
+ "scaling": [
+  93.8,
+  78.2,
+  62.5,
+  44.5
+ ],
+ "mark": "\u0000",
+ "stop": "<|extra_id_0|>",
+ "assign_min": 2,
+ "max_new": {
+  "read": 40,
+  "slot": 24,
+  "assign": 256,
+  "elements": 40
+ }
+}

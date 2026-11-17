@@ -1,0 +1,47 @@
+[
+ {
+  "family": "IBM Plex Mono",
+  "weight": 400,
+  "file": "IBMPlexMono-latin-0.woff2"
+ },
+ {
+  "family": "IBM Plex Mono",
+  "weight": 500,
+  "file": "IBMPlexMono-latin-1.woff2"
+ },
+ {
+  "family": "IBM Plex Sans",
+  "weight": 400,
+  "file": "IBMPlexSans-latin-2.woff2"
+ },
+ {
+  "family": "IBM Plex Sans",
+  "weight": 500,
+  "file": "IBMPlexSans-latin-2.woff2"
+ },
+ {
+  "family": "IBM Plex Sans",
+  "weight": 600,
+  "file": "IBMPlexSans-latin-2.woff2"
+ },
+ {
+  "family": "Space Grotesk",
+  "weight": 400,
+  "file": "SpaceGrotesk-latin-3.woff2"
+ },
+ {
+  "family": "Space Grotesk",
+  "weight": 500,
+  "file": "SpaceGrotesk-latin-3.woff2"
+ },
+ {
+  "family": "Space Grotesk",
+  "weight": 600,
+  "file": "SpaceGrotesk-latin-3.woff2"
+ },
+ {
+  "family": "Space Grotesk",
+  "weight": 700,
+  "file": "SpaceGrotesk-latin-3.woff2"
+ }
+]

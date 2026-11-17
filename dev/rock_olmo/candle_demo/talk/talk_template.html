@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>From Shallow to Deep — the chain, live</title>
+<style>
+/*@@BASE_CSS@@*/
+</style>
+<style>
+/* ============================================================
+   part 3 — the stages and the live chain (built on the part-2 system)
+   ============================================================ */
+:root {
+  --hem: var(--copper);      /* Hematite, in the demo's truth marks */
+  --qtz: var(--teal);        /* Quartz */
+  --ok:  #6fbf73;
+  --bad: #d9675b;
+  --snip-bg: #0e1118;
+}
+[hidden] { display: none !important; }
+.slide.demo { padding: 40px 64px 30px 64px; justify-content: flex-start; }
+.slide.stage { padding-top: 60px; }
+.job { font-size: 19px; color: var(--ink-dim); max-width: 900px; line-height: 1.5; margin: 6px 0 0 0; }
+.job b { color: var(--ink); font-weight: 600; }
+.facts { font-family: var(--mono); font-size: 13px; color: var(--ink-faint); margin-top: 14px; letter-spacing: 0.02em; }
+.facts span + span::before { content: "·"; margin: 0 10px; color: var(--line); }
+
+/* example rows */
+.rows { display: grid; gap: 14px; margin-top: 22px; }
+.rows.two { grid-template-columns: 1fr 1fr; gap: 22px; }
+.row-card { background: var(--bg-alt); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; min-width: 0; }
+.row-card .rc-lbl { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-faint); margin-bottom: 7px; }
+.row-card .code-snip { font-size: 12.5px; line-height: 1.55; }
+.row-card .rc-ans { font-family: var(--mono); font-size: 12.5px; color: var(--ink-dim); margin-top: 8px; }
+.row-card .rc-ans .hit { color: var(--gold); background: rgba(212,169,74,0.13); border-radius: 2px; padding: 0 3px; }
+.code-snip .k { color: var(--teal); }
+.code-snip .t { color: var(--ink-faint); }
+.code-snip .a { color: var(--teal-dim); }
+.code-snip .v { color: var(--ink); }
+.code-snip .blank { color: #12151c; background: var(--gold); border-radius: 2px; padding: 0 3px; font-weight: 600; }
+.code-snip .el { color: var(--ink-faint); font-style: italic; }
+.rw-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 13px; }
+.rw-table td { padding: 5px 8px; border-bottom: 1px solid var(--line); color: var(--ink-dim); }
+.rw-table td.r1 { color: var(--ok); }
+.rw-table td.r0 { color: var(--ink-faint); }
+
+/* overview flow */
+.chain-flow { display: flex; align-items: stretch; gap: 0; margin-top: 26px; }
+.cf-node { flex: 1 1 0; min-width: 0; background: var(--bg-alt); border: 1px solid var(--line); border-radius: 6px; padding: 10px 10px 9px; }
+.cf-node.code { border-style: dashed; }
+.cf-node .n { font-family: var(--mono); font-size: 11px; color: var(--gold); letter-spacing: 0.06em; }
+.cf-node .nm { font-family: var(--display); font-size: 16px; font-weight: 600; margin: 3px 0 2px; }
+.cf-node .ds { font-size: 12.5px; color: var(--ink-dim); line-height: 1.35; }
+.cf-arrow { flex: 0 0 16px; align-self: center; height: 2px; background: var(--line); margin: 0 3px; position: relative; }
+.cf-arrow::after { content: ""; position: absolute; right: -1px; top: -4px; border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-left: 6px solid var(--line); }
+.ladder { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 26px; }
+.ladder .lg { border-top: 3px solid var(--gold-dim); padding-top: 10px; }
+.ladder .lg.now { border-color: var(--gold); }
+.ladder .lg .n { font-family: var(--mono); font-size: 12px; color: var(--gold); letter-spacing: 0.08em; }
+.ladder .lg h4 { font-size: 18px; margin: 4px 0 4px; }
+.ladder .lg p { font-size: 14px; color: var(--ink-dim); margin: 0; line-height: 1.4; }
+
+/* buttons and controls */
+.btn { font-family: var(--mono); font-size: 14px; letter-spacing: 0.04em; color: var(--gold); background: transparent; border: 1px solid var(--gold-dim); border-radius: 5px; padding: 9px 16px; cursor: pointer; }
+.btn:hover:not(:disabled) { border-color: var(--gold); background: rgba(212,169,74,0.08); }
+.btn.primary { background: var(--gold); color: #12151c; border-color: var(--gold); font-weight: 500; }
+.btn.primary:hover:not(:disabled) { background: #e2b95a; }
+.btn.small { font-size: 12px; padding: 6px 11px; color: var(--ink-dim); border-color: var(--line); }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.btn:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+
+/* prep slide */
+.prep { display: grid; grid-template-columns: 430px 1fr; gap: 40px; margin-top: 20px; }
+.model-list { display: flex; flex-direction: column; gap: 10px; }
+.model-opt { display: flex; gap: 12px; align-items: flex-start; background: var(--bg-alt); border: 1px solid var(--line); border-radius: 6px; padding: 11px 13px; cursor: pointer; }
+.model-opt:has(input:checked) { border-color: var(--gold); }
+.model-opt input { margin-top: 4px; accent-color: var(--gold); }
+.model-opt .mo-nm { font-family: var(--display); font-weight: 600; font-size: 17px; }
+.model-opt .mo-ds { font-size: 13px; color: var(--ink-dim); margin-top: 2px; }
+.load-row { display: flex; gap: 10px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
+.where-row { display: flex; gap: 16px; font-size: 14px; color: var(--ink-dim); margin-top: 12px; }
+.where-row label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.where-row input { accent-color: var(--gold); }
+.bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 14px; }
+.bar > div { height: 100%; width: 0; background: var(--gold); transition: width 0.2s; }
+.engine-line { font-family: var(--mono); font-size: 13px; color: var(--ink-dim); margin-top: 10px; min-height: 2.6em; line-height: 1.5; }
+.engine-line .ok { color: var(--ok); }
+.engine-line .err { color: var(--bad); }
+.samples { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.sample-card { background: var(--bg-alt); border: 1px solid var(--line); border-radius: 6px; padding: 10px 14px 6px; }
+.sample-card .sc-hd { display: flex; justify-content: space-between; align-items: baseline; }
+.sample-card .sc-nm { font-family: var(--display); font-weight: 600; font-size: 17px; }
+.sample-card .sc-ds { font-family: var(--mono); font-size: 12px; color: var(--ink-faint); }
+.sample-card svg { display: block; width: 100%; height: auto; }
+.legend { display: flex; gap: 16px; font-size: 13px; color: var(--ink-dim); align-items: center; flex-wrap: wrap; }
+.legend .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.sw.hem { background: var(--hem); } .sw.qtz { background: var(--qtz); }
+
+/* live stage slides */
+.demo-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; }
+.demo-head h2.headline { font-size: 34px; margin-bottom: 4px; }
+.demo-head .job { font-size: 16.5px; max-width: 780px; }
+.demo-ctl { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex-shrink: 0; padding-top: 6px; }
+.demo-ctl .ctl-row { display: flex; gap: 8px; }
+.demo-ctl .ctl-note { font-family: var(--mono); font-size: 12px; color: var(--ink-faint); text-align: right; max-width: 260px; min-height: 1.3em; }
+.demo-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 14px; }
+.demo-col { min-width: 0; display: flex; flex-direction: column; }
+.col-hd { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+.col-hd .ch-nm { font-family: var(--display); font-weight: 600; font-size: 16px; }
+.col-hd .ch-src { font-family: var(--mono); font-size: 11px; color: var(--ink-faint); }
+pre.prompt { font-size: 11px; line-height: 1.45; height: 290px; overflow: auto; white-space: pre; word-break: normal; margin: 0; }
+#stage-recall1 pre.prompt { height: 96px; }
+pre.prompt .own { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 4px; vertical-align: 1px; }
+pre.prompt .own.hem { background: var(--hem); } pre.prompt .own.qtz { background: var(--qtz); }
+.to-model { display: flex; align-items: center; justify-content: center; gap: 10px; height: 34px; }
+.to-model svg { width: 18px; height: 30px; }
+.to-model span { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold); }
+.out-box { background: var(--bg-alt); border: 1px solid var(--gold-dim); border-radius: 6px; padding: 10px 14px; min-height: 118px; position: relative; }
+.out-box.live { border-color: var(--gold); }
+.out-meta { font-family: var(--mono); font-size: 11px; color: var(--ink-faint); display: flex; justify-content: space-between; gap: 10px; }
+.out-meta .stale { color: var(--gold); }
+.out-main { font-family: var(--display); font-size: 26px; font-weight: 600; margin-top: 4px; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; min-height: 34px; }
+.out-main .verdict { font-family: var(--body); font-size: 14px; font-weight: 500; }
+.verdict.ok { color: var(--ok); } .verdict.bad { color: var(--bad); }
+.out-raw { font-family: var(--mono); font-size: 11px; color: var(--ink-dim); margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.out-wait { font-family: var(--mono); font-size: 13px; color: var(--ink-faint); margin-top: 30px; text-align: center; }
+.out-note { font-size: 14px; color: var(--ink-dim); margin-top: 26px; text-align: center; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.chip { font-family: var(--mono); font-size: 12.5px; border: 1px solid var(--line); border-radius: 4px; padding: 2px 7px; color: var(--ink); display: inline-flex; align-items: center; gap: 5px; }
+.chip .d { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.chip .d.hem { background: var(--hem); } .chip .d.qtz { background: var(--qtz); }
+.chip.wrong { border-color: var(--bad); }
+.chip.el { font-size: 15px; padding: 2px 9px; }
+.code-step { font-family: var(--mono); font-size: 12px; color: var(--ink-dim); border-top: 1px dashed var(--line); margin-top: 8px; padding-top: 6px; line-height: 1.55; }
+.code-step b { color: var(--ink); font-weight: 500; }
+.code-step .lbl { color: var(--teal); }
+.stop-mark { display: inline-block; width: 16px; height: 16px; background: var(--ink); border-radius: 2px; vertical-align: -1px; margin-right: 8px; }
+.final-line { font-size: 13.5px; color: var(--ink-dim); margin-top: 6px; line-height: 1.45; }
+.spin { display: inline-block; width: 9px; height: 9px; border: 2px solid var(--gold-dim); border-top-color: var(--gold); border-radius: 50%; animation: spin 0.9s linear infinite; vertical-align: -1px; margin-right: 6px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.footnote.tight { margin-top: 12px; font-size: 12px; max-width: none; }
+
+/* results slide */
+.results { display: grid; grid-template-columns: 1fr 330px; gap: 40px; margin-top: 18px; }
+.chart-wrap { position: relative; min-width: 0; }
+.chart-wrap svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart-title { font-family: var(--display); font-size: 17px; font-weight: 600; margin-bottom: 2px; }
+.chart-sub { font-size: 13px; color: var(--ink-faint); margin-bottom: 10px; }
+.tip { position: absolute; pointer-events: none; background: #0b0d12; border: 1px solid var(--line); border-radius: 5px; padding: 7px 10px; font-size: 13px; color: var(--ink); white-space: nowrap; opacity: 0; transition: opacity 0.1s; z-index: 5; }
+.tip .tl { font-family: var(--mono); font-size: 11px; color: var(--ink-faint); }
+.tiles { display: flex; flex-direction: column; gap: 12px; }
+.tile { background: var(--bg-alt); border: 1px solid var(--line); border-radius: 6px; padding: 12px 16px; }
+.tile .big { font-family: var(--display); font-size: 36px; font-weight: 700; color: var(--ink); line-height: 1.05; }
+.tile .big small { font-size: 15px; font-weight: 500; color: var(--ink-faint); margin-left: 8px; }
+.tile .lbl { font-size: 14px; color: var(--ink-dim); margin-top: 3px; line-height: 1.35; }
+.tile.next { border-style: dashed; }
+.tile.next .lbl { color: var(--ink); }
+table.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<div class="reveal">
+  <div class="slides">
+
+    <!-- 1 — TITLE -->
+    <section data-background-color="#12151c">
+      <div class="slide title-slide">
+        <div class="motif corner-br"><svg viewBox="0 0 300 120" preserveAspectRatio="none"><defs><pattern id="lat1" width="30" height="26" patternUnits="userSpaceOnUse"><circle cx="0" cy="0" r="2.2" fill="currentColor"/><circle cx="30" cy="0" r="2.2" fill="currentColor"/><circle cx="15" cy="13" r="2.2" fill="currentColor"/><line x1="0" y1="0" x2="30" y2="0" stroke="currentColor" stroke-width="1" opacity="0.6"/><line x1="0" y1="0" x2="15" y2="13" stroke="currentColor" stroke-width="1" opacity="0.6"/><line x1="30" y1="0" x2="15" y2="13" stroke="currentColor" stroke-width="1" opacity="0.6"/></pattern></defs><rect width="300" height="120" fill="url(#lat1)"/></svg></div>
+        <div class="kicker">Research architecture &middot; session 3</div>
+        <h1>From shallow to deep</h1>
+        <p class="subtitle">One mixture, one question at a time: how the model was trained, then the model itself, running live in this browser.</p>
+        <div class="title-line"><span class="dot"></span><span class="dot b"></span><span>rockOLMo &middot; OLMo 2 1B &middot; r61 &middot; Raman + LIBS</span></div>
+      </div>
+      <aside class="notes">Session 3. Last time was the data; today is what the model does with it. Short on slides, most of the time on the live demo.</aside>
+    </section>
+
+    <!-- 2 — OVERVIEW -->
+    <section data-background-color="#12151c">
+      <div class="slide top">
+        <h2 class="headline">Name every mineral, then say which bands are whose</h2>
+        <p class="lede">A sample's Raman spectrum is one list of bands from every mineral in it at once; its LIBS spectrum gives the elements. The model answers one small question at a time, and a few lines of code pass each answer to the next question.</p>
+        <div class="chain-flow">
+          <div class="cf-node"><div class="n">01</div><div class="nm">Read</div><div class="ds">LIBS lines &rarr; elements</div></div><div class="cf-arrow"></div>
+          <div class="cf-node"><div class="n">02</div><div class="nm">Name</div><div class="ds">the strongest phase</div></div><div class="cf-arrow"></div>
+          <div class="cf-node"><div class="n">03</div><div class="nm">Claim</div><div class="ds">its bands</div></div><div class="cf-arrow"></div>
+          <div class="cf-node code"><div class="n">04</div><div class="nm">Subtract</div><div class="ds">its elements and bands</div></div><div class="cf-arrow"></div>
+          <div class="cf-node"><div class="n">05</div><div class="nm">Name</div><div class="ds">what is left</div></div><div class="cf-arrow"></div>
+          <div class="cf-node"><div class="n">06</div><div class="nm">Claim</div><div class="ds">the rest</div></div><div class="cf-arrow"></div>
+          <div class="cf-node"><div class="n">07</div><div class="nm">Stop?</div><div class="ds">anything else</div></div>
+        </div>
+        <div class="ladder">
+          <div class="lg"><div class="n">STAGE 0</div><h4>General text</h4><p>Keep the language; learn to fill a blank.</p></div>
+          <div class="lg"><div class="n">STAGE 1</div><h4>Mineral prose</h4><p>Papers and reference tables, read as text.</p></div>
+          <div class="lg now"><div class="n">STAGE 2</div><h4>The chain's rows</h4><p>Each question above, asked and answered.</p></div>
+          <div class="lg"><div class="n">STAGE 3</div><h4>Reinforcement</h4><p>One decision, scored on the model's own answers.</p></div>
+        </div>
+        <p class="tagline">Four short stage reminders &rarr; the chain live on two mixtures &rarr; how r61 does on 4,528 of them.</p>
+      </div>
+      <aside class="notes">The chain is the whole idea: small questions the model can answer, glued by code it does not have to learn. Step 4 is dashed because it is code, not the model. The ladder is the training order.</aside>
+    </section>
+
+    <!-- 3 — STAGE 0 -->
+    <section data-background-color="#10191a">
+      <div class="slide top stage">
+        <div class="eyebrow">Stage 0 &middot; general text</div>
+        <h2 class="headline">Keep the language, learn the blank</h2>
+        <p class="job">Start from OLMo 2 1B mid-way through its own training and keep going on its own kind of text, rearranged as <b>fill-in-the-middle</b>: the start, the end, then the missing middle. Every later question uses this form: leave a blank and let the model fill it.</p>
+        <div class="rows">
+          <div class="row-card">
+            <div class="rc-lbl">A Wikipedia row, as trained</div>
+<pre class="code-snip"><span class="k">&lt;|fim_prefix|&gt;</span>John Aikins
+
+John Somerset Aikins (1850 – May 5, 1911) was a realtor, financier and political figure in Manitoba.<span class="k">&lt;|fim_suffix|&gt;</span> General Hospital. Aikins died in Winnipeg.<span class="k">&lt;|fim_middle|&gt;</span><span class="hit"> He represented Rockwood from 1879 to 1883 in the Legislative Assembly of Manitoba as a Liberal-Conservative. <span class="el">[… four sentences …]</span> He served as a director for the Winnipeg</span></pre>
+            <div class="rc-ans">The model sees the start and the end; it writes the <span class="hit">middle</span>, which runs straight into the suffix (&ldquo;&hellip; the Winnipeg&rdquo; + &ldquo;General Hospital&rdquo;).</div>
+          </div>
+        </div>
+        <p class="facts"><span>from OLMo's step 17,000, its own optimizer state</span><span>Dolmino: peS2o papers, Wikipedia, DCLM web</span><span>one learning rate, held through every stage</span></p>
+      </div>
+      <aside class="notes">Why this matters later: every chain question is a blank in a document. Stage 0 makes the blank a native move without costing the model its English. Learning rate held hot through every stage, one anneal at the end.</aside>
+    </section>
+
+    <!-- 4 — STAGE 1 -->
+    <section data-background-color="#10191a">
+      <div class="slide top stage">
+        <div class="eyebrow">Stage 1 &middot; mineral prose</div>
+        <h2 class="headline">Read the field before answering questions about it</h2>
+        <p class="job">The mineralogy literature and the reference tables, as plain text: so <b>names, formulas and band positions</b> already mean something before any structured question arrives.</p>
+        <div class="rows two">
+          <div class="row-card">
+            <div class="rc-lbl">Reference frames, written from the reference data</div>
+<pre class="code-snip" style="white-space:pre-wrap">The Raman spectrum of <span class="v">Hematite</span> (Fe3+2O3) at 532 nm excitation has bands at 225.7, 245.4, 294.1, 410.3, 499.5, 611.4, 624.4, 658.6, 667.3, 817.2, 1045.3, 1055.4 cm-1; positions peak-picked from the RRUFF spectrum (R040024).
+
+The Raman band set 225.7, 245.4, 294.1, 410.3 cm-1 belongs to <span class="v">Hematite</span>, Fe3+2O3.
+
+The IMA formula of <span class="v">Hematite</span> is Fe3+2O3.</pre>
+          </div>
+          <div class="row-card">
+            <div class="rc-lbl">A paper, OCR'd and packed</div>
+<pre class="code-snip" style="white-space:pre-wrap"><span class="el">… The absence of characteristic peaks of iron oxide responsible for the red colour</span> (hematite, $ Fe_2O_3 $) <span class="el">is due to the fact that they lay at a spectral range lower than 500cm $ ^{-1} $.</span> Vibrational bands of $ Fe_2O_3 $ can be directly identified (figure 6) by application of $ \mu $-Raman spectroscopy 220, 245 296, 408, 612, 1315cm $ ^{-1} $.</pre>
+            <div class="rc-ans">Zorba et al., the frescos of Karaach Teke (doi 10.1002/adic.200790032)</div>
+          </div>
+        </div>
+        <p class="facts"><span>&asymp; 189 M tokens an epoch, two epochs</span><span>papers &middot; reference frames &middot; Handbook of Mineralogy &middot; mindat &middot; webmineral</span><span>general replay alongside</span></p>
+      </div>
+      <aside class="notes">Same mineral, two voices: the clean reference frame and a real paper with its OCR noise and rounded positions. Stage 1 is where the model learns that 1315 and 1320 are the same hematite feature, in prose.</aside>
+    </section>
+
+    <!-- 5 — STAGE 2 -->
+    <section data-background-color="#10191a">
+      <div class="slide top stage">
+        <div class="eyebrow">Stage 2 &middot; the chain's rows</div>
+        <h2 class="headline">Every question in the chain, asked and answered</h2>
+        <p class="job">The chain's own questions as training rows, in one small XML form. The blank (<span style="font-family:var(--mono);color:var(--gold)">▢</span>) is where the model writes; the rest is given. Numbers are written digit by digit.</p>
+        <div class="rows two" style="gap:14px 22px">
+          <div class="row-card"><div class="rc-lbl">Name a phase</div>
+<pre class="code-snip"><span class="t">&lt;elements&gt;</span>Fe O Si<span class="t">&lt;/elements&gt;</span>
+<span class="t">&lt;raman&gt;&lt;band rel="4"&gt;</span>2 0 5<span class="t">&lt;/band&gt;</span><span class="el"> … </span><span class="t">&lt;/raman&gt;</span>
+<span class="t">&lt;phase id="1"&gt;&lt;species&gt;</span><span class="blank">▢</span><span class="t">&lt;/species&gt;&lt;/phase&gt;</span></pre>
+            <div class="rc-ans">&rarr; <span class="hit">Hematite</span></div></div>
+          <div class="row-card"><div class="rc-lbl">Claim its bands</div>
+<pre class="code-snip"><span class="el">… the same block …</span>
+<span class="t">&lt;phase id="1"&gt;&lt;species&gt;</span>Hematite<span class="t">&lt;/species&gt;&lt;/phase&gt;</span>
+<span class="t">&lt;assign id="1" content="bands"&gt;</span><span class="blank">▢</span><span class="t">&lt;/assign&gt;</span></pre>
+            <div class="rc-ans">&rarr; <span class="hit">&lt;band&gt;2 2 6&lt;/band&gt;&lt;band&gt;2 4 5&lt;/band&gt;…</span></div></div>
+          <div class="row-card"><div class="rc-lbl">Read the elements</div>
+<pre class="code-snip"><span class="t">&lt;libs temperature_k="10000"&gt;&lt;peak rel="43"&gt;</span>2 1 2 . 4 1<span class="t">&lt;/peak&gt;</span><span class="el">…</span><span class="t">&lt;/libs&gt;</span>
+<span class="t">&lt;elements&gt;</span><span class="blank">▢</span><span class="t">&lt;/elements&gt;</span></pre>
+            <div class="rc-ans">&rarr; <span class="hit">Fe O Si</span></div></div>
+          <div class="row-card"><div class="rc-lbl">Recall a name's elements</div>
+<pre class="code-snip"><span class="t">&lt;phase&gt;&lt;species&gt;</span>Hematite<span class="t">&lt;/species&gt;&lt;elements&gt;</span><span class="blank">▢</span><span class="t">&lt;/elements&gt;&lt;/phase&gt;</span></pre>
+            <div class="rc-ans">&rarr; <span class="hit">Fe O</span></div></div>
+        </div>
+        <p class="facts"><span>r61: 44,405 steps &middot; 1.37 B tokens</span><span>615,691 added two-mineral mixtures: every mineral &ge; 500, common ones up to 3,500</span><span>30 % general replay</span><span>one anneal</span></p>
+      </div>
+      <aside class="notes">These are the rows the live demo will ask, in the same form. r61's change was exposure: every mineral appears in at least 500 two-mineral mixtures, the common ones up to 3,500, plus the remainder name rows and the element-recall rows. 30 % replay of general text to keep it a language model.</aside>
+    </section>
+
+    <!-- 6 — STAGE 3 -->
+    <section data-background-color="#10191a">
+      <div class="slide top stage">
+        <div class="eyebrow">Stage 3 &middot; reinforcement</div>
+        <h2 class="headline">Score the model's own answers to one decision</h2>
+        <p class="job">After a name, what comes next: <b>the next mineral, or stop?</b> The rows teach it only weakly. Here the model samples eight answers to the same question, each scores 1 if right and 0 if not, and the update moves toward the better-than-average answers while staying close to the stage-2 model (GRPO, a LoRA adaptor).</p>
+        <div class="rows two">
+          <div class="row-card"><div class="rc-lbl">The question: slot 2, after Hematite</div>
+<pre class="code-snip"><span class="t">&lt;elements&gt;</span>Fe O Si<span class="t">&lt;/elements&gt;</span>
+<span class="t">&lt;raman&gt;</span><span class="el">… the whole block …</span><span class="t">&lt;/raman&gt;</span>
+<span class="t">&lt;phase id="1"&gt;&lt;species&gt;</span>Hematite<span class="t">&lt;/species&gt;&lt;/phase&gt;</span>
+<span class="t">&lt;phase id="2"&gt;&lt;species&gt;</span><span class="blank">▢</span><span class="t">&lt;/species&gt;&lt;/phase&gt;</span></pre>
+            <div class="rc-ans">After both names, slot 3's right answer is the stop token.</div></div>
+          <div class="row-card"><div class="rc-lbl">Eight samples and their rewards (illustrative)</div>
+            <table class="rw-table">
+              <tr><td>Quartz</td><td class="r1">1</td><td>Hematite</td><td class="r0">0 &middot; a repeat</td></tr>
+              <tr><td>Quartz</td><td class="r1">1</td><td>&lt;stop&gt;</td><td class="r0">0 &middot; too early</td></tr>
+              <tr><td>Quartz</td><td class="r1">1</td><td>Magnetite</td><td class="r0">0 &middot; not in it</td></tr>
+              <tr><td>Quartz</td><td class="r1">1</td><td>&lt;stop&gt;</td><td class="r0">0 &middot; too early</td></tr>
+            </table>
+          </div>
+        </div>
+        <p class="facts"><span>run on the earlier line (r52&ndash;r55): fixed the stop as a habit, taught the pairs it sampled</span><span>r61 has no stage 3 yet: next, an adaptor for the stop and for 3+ minerals</span></p>
+      </div>
+      <aside class="notes">Honest status: RL worked as a stop prior and on pairs it actually sampled, not beyond. r61 is a stage-2 model; the demo runs it as is. The adaptor for the stop and for three or more minerals is the next piece.</aside>
+    </section>
+
+    <!-- 7 — PREP THE DEMO -->
+    <section data-background-color="#12151c" id="prep-slide">
+      <div class="slide demo">
+        <div class="eyebrow">Live &middot; set up</div>
+        <h2 class="headline">Load a model into this browser</h2>
+        <p class="job">8-bit weights, 1.6 GB, run on this machine's CPU inside the page (candle compiled to WebAssembly). Decoding is greedy, so the same model on the same input writes the same answer every time.</p>
+        <div class="prep">
+          <div>
+            <div class="model-list" id="model-list"></div>
+            <div class="where-row" id="where-row" hidden>
+              <label><input type="radio" name="where" value="wasm" checked> in this browser</label>
+              <label><input type="radio" name="where" value="server"> on the model server <span id="server-dev"></span></label>
+            </div>
+            <div class="load-row">
+              <button class="btn primary" id="load-btn">Load model</button>
+              <button class="btn small" id="pick-btn">choose a .gguf&hellip;</button>
+              <button class="btn small" id="clear-btn">clear outputs</button>
+              <input type="file" id="pick-file" accept=".gguf" hidden>
+            </div>
+            <div class="bar"><div id="load-bar"></div></div>
+            <div class="engine-line" id="engine-line">starting the engine&hellip;</div>
+          </div>
+          <div class="samples">
+            <div class="legend"><span><span class="sw hem"></span>Hematite bands</span><span><span class="sw qtz"></span>Quartz bands</span><span style="color:var(--ink-faint)">the truth, which the model never sees</span></div>
+            <div id="sample-cards" class="samples"></div>
+          </div>
+        </div>
+      </div>
+      <aside class="notes">Load r61 before the talk starts if possible: it takes a few seconds served, or pick the file. Each live step takes about half a minute a mixture in the browser (it reads ~250 tokens of prompt at ~10 a second, then writes); talk over it. "recorded" on each slide fills in the rehearsal run if anything goes wrong.</aside>
+    </section>
+
+    <!--@@STAGE_SLIDES@@-->
+
+    <!-- RESULTS -->
+    <section data-background-color="#12151c">
+      <div class="slide top" style="padding-top:56px">
+        <div class="eyebrow">r61 &middot; the chain on 4,528 mixtures</div>
+        <h2 class="headline" style="max-width:none">r61 names every mineral in 92&nbsp;% of two-mineral samples</h2>
+        <div class="results">
+          <div class="chart-wrap" id="chart-wrap">
+            <div class="chart-title">Every phase named, by run</div>
+            <div class="chart-sub">Two-mineral mixtures, the chain as in the demo, greedy</div>
+            <div class="legend" id="chart-legend" style="margin-bottom:6px"></div>
+            <svg id="chart" viewBox="0 0 640 330" role="img" aria-label="Every phase named: r57, r60 and r61, with LIBS and Raman only"></svg>
+            <div class="tip" id="chart-tip"></div>
+            <table class="sr-only" id="chart-table"></table>
+          </div>
+          <div class="tiles" id="tiles"></div>
+        </div>
+        <p class="footnote tight" id="results-foot"></p>
+      </div>
+      <aside class="notes">Read the chart left to right: three runs, each better. The tiles say where r61's gain came from: the first mineral's bands claimed whole, which lets the second name see a clean remainder. Next is the RL adaptor for the stop and more minerals: the first name holds at two minerals and falls away by five.</aside>
+    </section>
+
+    <!-- CLOSE -->
+    <section data-background-color="#12151c">
+      <div class="slide">
+        <div class="motif full-fade"><svg viewBox="0 0 1200 220" preserveAspectRatio="none"><defs><pattern id="sigPattern" width="60" height="60" patternUnits="userSpaceOnUse"><polyline points="0,30 10,20 20,45 30,10 40,38 50,25 60,30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></pattern></defs><rect width="1200" height="220" fill="url(#sigPattern)"/></svg></div>
+        <h2 class="headline">Questions &amp; discussion</h2>
+        <div class="closing-line">Small questions, answered in order. <span class="hl-g">The chain does the rest.</span></div>
+      </div>
+      <aside class="notes">Leave up for Q&amp;A. Likely questions: three minerals (next stage), real spectra vs synthetic mixtures, why code does the subtraction instead of the model.</aside>
+    </section>
+
+  </div>
+</div>
+
+<script type="application/json" id="talk-data">@@DATA@@</script>
+<script>/*@@WASM_ENGINE@@*/</script>
+<script type="application/octet-stream" id="wasm">@@WASM@@</script>
+<script>/*@@CHAIN@@*/</script>
+<script>
+/*@@REVEAL@@*/
+</script>
+<script>
+"use strict";
+const C = window.RockChain;
+const D = JSON.parse(document.getElementById("talk-data").textContent);
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+// ── the stage slides, one per step of the chain ─────────────────────
+const STAGES = [
+  { key: "read", title: "Read the elements", job: "The LIBS spectrum's emission lines &rarr; the elements in the sample. Everything after this sees the model's own answer, not the truth." },
+  { key: "name1", title: "Name the strongest phase", job: "The elements and the whole Raman band list &rarr; one mineral name, asked in the first phase slot." },
+  { key: "assign1", title: "Claim its bands", job: "With the name written in, the model lists the bands that mineral explains." },
+  { key: "recall1", title: "Subtract what it explains", job: "The model recalls the named mineral's elements; then code removes its claimed bands and those elements, leaving the rest." },
+  { key: "name2", title: "Name what is left", job: "The same naming question, now on the leftover bands and the leftover elements." },
+  { key: "assign2", title: "Claim the rest", job: "Both names written in; the model lists the second mineral's bands from what is left." },
+  { key: "confirm", title: "Anything else?", job: "The whole sample, both names, a third slot left open. The right answer is the stop token: nothing more to name." },
+];
+const ARROW = '<svg viewBox="0 0 18 30" aria-hidden="true"><line x1="9" y1="1" x2="9" y2="24" stroke="#d4a94a" stroke-width="2"/><polyline points="3,19 9,27 15,19" fill="none" stroke="#d4a94a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+(function buildStageSlides() {
+  const marker = [...document.querySelector(".slides").childNodes].find((n) => n.nodeType === 8 && n.textContent.includes("@@STAGE_SLIDES@@"));
+  STAGES.forEach((S, n) => {
+    const sec = document.createElement("section");
+    sec.setAttribute("data-background-color", "#12151c");
+    sec.id = `stage-${S.key}`;
+    const cols = D.samples.map((s, i) => `
+      <div class="demo-col">
+        <div class="col-hd"><span class="ch-nm">${esc(s.label)}</span><span class="ch-src" id="src-${S.key}-${i}"></span></div>
+        <pre class="code-snip prompt" id="in-${S.key}-${i}"></pre>
+        <div class="to-model">${ARROW}<span>the model</span></div>
+        <div class="out-box" id="out-${S.key}-${i}"></div>
+      </div>`).join("");
+    sec.innerHTML = `
+      <div class="slide demo">
+        <div class="demo-head">
+          <div>
+            <div class="eyebrow">Live &middot; step ${n + 1} of ${STAGES.length}</div>
+            <h2 class="headline">${S.title}</h2>
+            <p class="job">${S.job}</p>
+          </div>
+          <div class="demo-ctl">
+            <div class="ctl-row"><button class="btn small" data-recorded="${S.key}" title="fill in the rehearsal run (r61, recorded)">recorded</button><button class="btn primary" data-run="${S.key}">Run both &#9654;</button></div>
+            <div class="ctl-note" id="note-${S.key}"></div>
+          </div>
+        </div>
+        <div class="demo-cols">${cols}</div>
+      </div>
+      <aside class="notes">Run both: the 90/10 mixture, then the 50/50. The prompt on the left of each arrow is exactly what the model gets (shown indented; it sees it on one line per element, as trained). The dots mark which mineral each band truly belongs to; the model never sees them.</aside>`;
+    marker.parentNode.insertBefore(sec, marker);
+  });
+})();
+
+// ── outputs: live runs, else the rehearsal for building later inputs ──
+const outs = D.samples.map(() => ({}));   // outs[i][key] = {text, src: "live"|"recorded", model, ms, n_prompt, n_gen, prompt} | {pending, t0, partial, prompt} | {error}
+const outText = (i, k) => { const o = outs[i][k]; return o && !o.pending && !o.error && o.text != null ? o.text : D.samples[i].rehearsal[k].output; };
+function stateBefore(i, key) {
+  const st = {};
+  for (const k of C.STEPS) { if (k === key) break; C.apply(k, D.samples[i], st, outText(i, k)); }
+  return st;
+}
+const stateAfter = (i, key) => C.apply(key, D.samples[i], stateBefore(i, key), outText(i, key));
+// Where this step's input came from: every earlier step live, or some from the recorded run.
+function inputSource(i, key) {
+  const before = C.STEPS.slice(0, C.STEPS.indexOf(key));
+  if (!before.length) return "the sample";
+  const live = before.filter((k) => outs[i][k] && outs[i][k].src === "live" && !outs[i][k].pending);
+  return live.length === before.length ? "built from this run's answers" : live.length ? "earlier answers partly recorded" : "earlier answers: the recorded run";
+}
+
+// ── pretty printing: the document as the model gets it, indented ─────
+const owner = (s, b) => { const x = s.bands.find((y) => y.b === b); return x ? x.owners : []; };
+const ownClass = (names) => names.includes("Hematite") ? "hem" : names.includes("Quartz") ? "qtz" : "";
+function hl(str) {
+  return String(str).replace(/(<[^>]+>)|(\u0000)|([^<\u0000]+)/g, (m, tag, mark, txt) => {
+    if (mark) return '<span class="blank">▢</span>';
+    if (txt) return `<span class="v">${esc(txt)}</span>`;
+    return `<span class="t">${esc(tag).replace(/(&quot;[^&]*&quot;)/g, '<span class="a">$1</span>')}</span>`;
+  });
+}
+function pretty(text, s) {
+  const out = [];
+  for (const line of text.split("\n")) {
+    if (line === "<sample>" || line === "</sample>") { out.push(hl(line)); continue; }
+    const m = line.match(/^(<(raman|libs)[^>]*>)(.*)(<\/\2>)$/);
+    if (m) {
+      out.push("  " + hl(m[1]));
+      const items = m[3].match(/<(band|peak)[^>]*>[^<]*<\/\1>/g) || [];
+      for (let j = 0; j < items.length; j += 2) {
+        out.push("    " + items.slice(j, j + 2).map((it) => {
+          const bm = it.match(/^<band[^>]*>([\d ]+)<\/band>$/);
+          const dot = bm ? `<span class="own ${ownClass(owner(s, parseInt(bm[1].replace(/ /g, ""), 10)))}"></span>` : "";
+          return dot + hl(it);
+        }).join("  "));
+      }
+      out.push("  " + hl(m[4]));
+      continue;
+    }
+    const ph = line.match(/<phase[^>]*>.*?<\/phase>/g);
+    if (ph && ph.join("") === line) { ph.forEach((p) => out.push("  " + hl(p))); continue; }
+    out.push("  " + hl(line));
+  }
+  return out.join("\n");
+}
+
+// ── rendering a stage ────────────────────────────────────────────────
+const secs = (ms) => `${(ms / 1000).toFixed(1)} s`;
+const chips = (bands, s, named) => bands.map((b) => {
+  const own = owner(s, b), cls = ownClass(own), right = !named || own.some((o) => C.same(o, named));
+  return `<span class="chip${right ? "" : " wrong"}" title="${b} cm-1 · truly ${esc(own.join(" + ") || "no mineral")}"><span class="d ${cls}"></span>${b}</span>`;
+}).join("");
+function verdict(ok, yes, no) { return `<span class="verdict ${ok ? "ok" : "bad"}">${ok ? "✓ " + yes : "✗ " + no}</span>`; }
+function partitionLine(i) {
+  const s = D.samples[i], st = stateAfter(i, "confirm"), names = [st.name1, st.name2].filter(C.named);
+  let right = 0;
+  for (const x of s.bands) {
+    const who = (st.claimed1 || []).includes(x.b) ? st.name1 : (st.claimed2 || []).includes(x.b) ? st.name2 : null;
+    if (who && x.owners.some((o) => C.same(o, who))) right++;
+  }
+  const every = s.gold.every((g) => names.some((n) => C.same(n, g))) && names.length === s.gold.length;
+  return `${every ? "Every mineral named" : "Named: " + esc(names.join(", ") || "nothing")} &middot; ${right} of ${s.bands.length} bands to the right mineral${right === s.bands.length ? " &middot; partition right" : ""}`;
+}
+function renderOut(i, key) {
+  const s = D.samples[i], box = $(`#out-${key}-${i}`), o = outs[i][key];
+  const st = stateBefore(i, key), sp = C.step(key, s, st), prompt = C.fim(sp.text);
+  const why = C.blocked(key, s, st);
+  box.classList.toggle("live", !!(o && o.src === "live"));
+  if (why) { box.innerHTML = `<div class="out-note">${esc(why)}</div>`; return; }
+  if (!o) { box.innerHTML = `<div class="out-wait">press Run</div>`; return; }
+  if (o.error) { box.innerHTML = `<div class="out-note" style="color:var(--bad)">${esc(o.error)}</div>`; return; }
+  const text = o.pending ? o.partial || "" : o.text;
+  const el = performance.now() - (o.t0 || 0);
+  const meta = o.pending
+    ? `<span><span class="spin"></span>${text ? "writing" : "reading the prompt"} &middot; ${secs(el)}</span>`
+    : `<span>${o.src === "live" ? "live &middot; " + esc(o.model) + " &middot; " + secs(o.ms) + (o.n_prompt ? ` &middot; ${o.n_prompt} tokens in, ${o.n_gen} out` : "") : "recorded &middot; r61 rehearsal"}</span>${o.prompt && o.prompt !== prompt ? '<span class="stale">input changed: run again</span>' : ""}`;
+  let main = "", extra = "";
+  if (key === "read") {
+    const e = C.parseElements(text);
+    main = e ? e.split(" ").map((x) => `<span class="chip el">${esc(x)}</span>`).join("") : "";
+    if (!o.pending) main += verdict(e === s.elements, "the sample's elements", "the sample holds " + s.elements);
+  } else if (key === "name1" || key === "name2" || key === "confirm") {
+    const n = C.parseSlot(text);
+    if (n === C.STOP) main = `<span><span class="stop-mark"></span>stop</span>`;
+    else main = esc(n);
+    if (!o.pending) {
+      if (key === "confirm") {
+        main += verdict(n === C.STOP, "nothing more to name", "the stop was due");
+        extra = `<div class="final-line">${partitionLine(i)}</div>`;
+      } else {
+        const inS = s.gold.some((g) => C.same(g, n)), repeat = key === "name2" && C.same(n, st.name1);
+        main += verdict(inS && !repeat, "in the sample", n === C.STOP ? "stopped early" : repeat ? "a repeat" : "not in the sample");
+      }
+    }
+  } else if (key === "assign1" || key === "assign2") {
+    const named = key === "assign1" ? st.name1 : st.name2, p = C.parseWritten(text, sp.positions) || { claimed: [], stray: [] };
+    main = `<div class="chips">${chips(p.claimed, s, named)}${p.stray.map((b) => `<span class="chip wrong" title="not in the block">${b}?</span>`).join("")}</div>`;
+    if (!o.pending) {
+      const truth = sp.positions.filter((b) => owner(s, b).some((x) => C.same(x, named)));
+      const right = p.claimed.filter((b) => truth.includes(b)).length, wrong = p.claimed.length - right + p.stray.length;
+      const whole = right === truth.length && wrong === 0;
+      extra = `<div class="final-line">${p.claimed.length} claimed for ${esc(named)}: ${right} of its ${truth.length}${wrong ? `, ${wrong} not its own` : ""} ${verdict(whole, "whole", "not whole")}</div>`;
+    }
+  } else if (key === "recall1") {
+    const e = C.parseElements(text);
+    main = e ? e.split(" ").map((x) => `<span class="chip el">${esc(x)}</span>`).join("") : "";
+    if (!o.pending) {
+      const after = C.apply(key, s, { ...st }, text), rest = s.bands.filter((x) => !(after.claimed1 || []).includes(x.b)).map((x) => x.b);
+      const left = C.minus(after.read, after.recall1);
+      extra = `<div class="code-step"><span class="lbl">code</span> bands left: <b>${rest.join(" ") || "none"}</b> (${s.bands.length} &minus; ${(after.claimed1 || []).length} claimed)<br><span class="lbl">code</span> elements left: ${esc(after.read || "")} &minus; ${esc(after.recall1 || "")} = <b>${esc(left || "none")}</b></div>`;
+    }
+  }
+  const raw = text ? `<div class="out-raw" title="${esc(text)}">${esc(text)}</div>` : "";
+  box.innerHTML = `<div class="out-meta">${meta}</div><div class="out-main">${main}</div>${key.startsWith("assign") ? extra + raw : raw + extra}`;
+}
+function renderStage(key) {
+  D.samples.forEach((s, i) => {
+    const st = stateBefore(i, key), why = C.blocked(key, s, st);
+    $(`#in-${key}-${i}`).innerHTML = why ? `<span class="el">${esc(why)}</span>` : pretty(C.step(key, s, st).text, s);
+    $(`#src-${key}-${i}`).textContent = inputSource(i, key);
+    renderOut(i, key);
+  });
+}
+const renderAll = () => STAGES.forEach((S) => renderStage(S.key));
+let pendingTimer = null;
+function tick() {  // keep the timers moving while something runs
+  const live = [];
+  D.samples.forEach((_, i) => C.STEPS.forEach((k) => { if (outs[i][k] && outs[i][k].pending) live.push([i, k]); }));
+  live.forEach(([i, k]) => renderOut(i, k));
+  if (!live.length) { clearInterval(pendingTimer); pendingTimer = null; }
+}
+
+// ── the engine: WebAssembly in this page, or the model server ──────
+const RUN = { where: "wasm", key: null, label: null, server: null };
+let engine = null, busy = false;
+const served = location.protocol === "http:" || location.protocol === "https:";
+function setEngineLine(html) { $("#engine-line").innerHTML = html; }
+function setBar(f) { $("#load-bar").style.width = `${Math.max(0, Math.min(1, f)) * 100}%`; }
+const chosen = () => D.models.find((m) => m.key === (document.querySelector('input[name="model"]:checked') || {}).value) || D.models[0];
+function engineReadyLine() {
+  if (RUN.where === "server") return RUN.server ? `<span class="ok">model server</span> &middot; ${esc(RUN.server.device)} &middot; ${esc(Object.keys(RUN.server.models).join(", "))}` : "the model server is not answering";
+  if (RUN.key) return `<span class="ok">${esc(RUN.label)}</span> loaded &middot; ${esc(engine.quant || "")} &middot; in this browser (${esc(engine.where)})`;
+  return engine ? `engine ready (${esc(engine.where)}) &middot; no model loaded` : "starting the engine…";
+}
+async function startEngine() {
+  try {
+    const b64 = $("#wasm").textContent.trim(), bin = atob(b64), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    engine = new SpectraEngine(bytes.buffer, () => {});
+    await engine.start();
+    setEngineLine(engineReadyLine());
+  } catch (e) {
+    engine = null;
+    setEngineLine(`<span class="err">the engine did not start: ${esc(e.message || e)}</span>`);
+  }
+}
+async function probeServer() {
+  if (!served) return;
+  try {
+    const r = await fetch("api/health", { cache: "no-store" });
+    if (!r.ok) return;
+    RUN.server = await r.json();
+    $("#where-row").hidden = false;
+    $("#server-dev").textContent = `(${RUN.server.device})`;
+  } catch (e) { /* a plain file server: the browser engine only */ }
+}
+async function fetchModel(file, onProgress) {
+  const r = await fetch(`models/${file}`, { cache: "no-store" });
+  if (!r.ok) throw new Error(`models/${file}: ${r.status}`);
+  const total = Number(r.headers.get("Content-Length")) || 0, reader = r.body.getReader();
+  const buf = total ? new Uint8Array(total) : null, parts = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (buf) buf.set(value, got); else parts.push(value);
+    got += value.length;
+    onProgress(got, total);
+  }
+  if (buf) return buf.buffer;
+  const out = new Uint8Array(got);
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out.buffer;
+}
+async function loadBytes(bytes, m, name) {
+  setEngineLine(`parsing ${esc(name)}…`);
+  const t = await engine.load(bytes, m.key, name);
+  RUN.key = m.key; RUN.label = m.key; RUN.where = "wasm";
+  setBar(1);
+  setEngineLine(engineReadyLine() + ` &middot; ${(t.ms / 1000).toFixed(1)} s to parse`);
+}
+async function loadChosen() {
+  const m = chosen();
+  const where = (document.querySelector('input[name="where"]:checked') || {}).value || "wasm";
+  if (where === "server") {
+    if (!RUN.server || !RUN.server.models[m.key]) { setEngineLine(`<span class="err">the model server does not hold ${esc(m.key)}</span>`); return; }
+    RUN.where = "server"; RUN.key = m.key; RUN.label = m.key;
+    setBar(1); setEngineLine(engineReadyLine() + ` &middot; running ${esc(m.key)}`);
+    return;
+  }
+  if (!engine) { setEngineLine('<span class="err">the in-browser engine is not running</span>'); return; }
+  if (!served) { $("#pick-file").click(); return; }
+  $("#load-btn").disabled = true;
+  try {
+    setBar(0);
+    const bytes = await fetchModel(m.file, (got, total) => {
+      setBar(total ? got / total : 0);
+      setEngineLine(`fetching ${esc(m.file)} &middot; ${(got / 1e6).toFixed(0)}${total ? " / " + (total / 1e6).toFixed(0) : ""} MB`);
+    });
+    await loadBytes(bytes, m, m.file);
+  } catch (e) {
+    setEngineLine(`<span class="err">${esc(e.message || e)}</span> &middot; choose the file instead`);
+  } finally { $("#load-btn").disabled = false; }
+}
+async function loadPicked(file) {
+  if (!engine || !file) return;
+  const m = D.models.find((x) => x.file === file.name) || D.models.find((x) => file.name.includes(x.key)) || chosen();
+  try {
+    setEngineLine(`reading ${esc(file.name)}…`);
+    await loadBytes(await file.arrayBuffer(), m, file.name);
+  } catch (e) { setEngineLine(`<span class="err">${esc(e.message || e)}</span>`); }
+}
+async function gen(prompt, maxNew, onToken) {
+  if (RUN.where === "server") {
+    const t0 = performance.now();
+    const r = await fetch("api/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: RUN.key, prompt, max_new: Math.min(maxNew, 128), stop: [] }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    return { ...j, ms_total: j.ms_total ?? performance.now() - t0 };
+  }
+  return engine.generate(prompt, maxNew, [], onToken);
+}
+const ready = () => (RUN.where === "server" ? !!(RUN.server && RUN.key) : !!(engine && RUN.key && engine.key === RUN.key));
+const MAXNEW = (kind) => D.max_new[kind === "elements" ? "elements" : kind];
+
+async function runStage(key) {
+  const note = $(`#note-${key}`);
+  if (busy) return;
+  if (!ready()) { note.innerHTML = 'load a model first: <a href="#/prep-slide" style="color:var(--gold)">set up</a>'; return; }
+  busy = true;
+  document.querySelectorAll("[data-run],[data-recorded]").forEach((b) => (b.disabled = true));
+  note.textContent = `running on ${RUN.key}…`;
+  const t00 = performance.now();
+  try {
+    for (let i = 0; i < D.samples.length; i++) {
+      const s = D.samples[i], st = stateBefore(i, key);
+      if (C.blocked(key, s, st)) { renderOut(i, key); continue; }
+      const sp = C.step(key, s, st), prompt = C.fim(sp.text);
+      outs[i][key] = { pending: true, t0: performance.now(), partial: "", prompt };
+      renderOut(i, key);
+      if (!pendingTimer) pendingTimer = setInterval(tick, 250);
+      try {
+        const g = await gen(prompt, MAXNEW(sp.kind), (t) => { if (outs[i][key].pending) outs[i][key].partial = t; });
+        outs[i][key] = { text: g.text, src: "live", model: RUN.key, ms: g.ms_total, n_prompt: g.n_prompt, n_gen: g.n_gen, prompt };
+      } catch (e) {
+        outs[i][key] = { error: String(e.message || e) };
+      }
+      renderAll();
+    }
+    note.textContent = `both done in ${secs(performance.now() - t00)}`;
+  } finally {
+    busy = false;
+    document.querySelectorAll("[data-run],[data-recorded]").forEach((b) => (b.disabled = false));
+  }
+}
+function fillRecorded(key) {
+  if (busy) return;
+  D.samples.forEach((s, i) => { outs[i][key] = { text: s.rehearsal[key].output, src: "recorded" }; });
+  $(`#note-${key}`).textContent = "the rehearsal run (r61), not live";
+  renderAll();
+}
+
+// ── the prep slide ───────────────────────────────────────────────────
+function stickPlot(s) {
+  const W = 560, H = 128, x0 = 30, x1 = W - 10, y0 = H - 30, y1 = 8, lo = 150, hi = 1100;
+  const X = (b) => x0 + ((b - lo) / (hi - lo)) * (x1 - x0), Y = (r) => y0 - Math.max(0.03, r) * (y0 - y1);
+  const ticks = [200, 400, 600, 800, 1000].map((t) => `<line x1="${X(t)}" x2="${X(t)}" y1="${y0}" y2="${y0 + 4}" stroke="#5c6273"/><text x="${X(t)}" y="${y0 + 14}" fill="#5c6273" font-size="10" text-anchor="middle" font-family="IBM Plex Mono, monospace">${t}</text>`).join("");
+  const sticks = s.bands.map((x) => {
+    const c = ownClass(x.owners) === "hem" ? "#c4784a" : "#4fb8c4";
+    return `<g><line x1="${X(x.b)}" x2="${X(x.b)}" y1="${y0}" y2="${Y(x.rel)}" stroke="${c}" stroke-width="2.5" stroke-linecap="round"/><circle cx="${X(x.b)}" cy="${Y(x.rel)}" r="7" fill="transparent"><title>${x.b} cm-1 · rel ${Math.round(100 * x.rel)} · ${x.owners.join(" + ")}</title></circle></g>`;
+  }).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Raman bands of ${esc(s.label)}"><line x1="${x0}" x2="${x1}" y1="${y0}" y2="${y0}" stroke="#2a2f3c"/>${ticks}${sticks}<text x="${x1}" y="${H - 1}" fill="#5c6273" font-size="10" text-anchor="end" font-family="IBM Plex Mono, monospace">Raman shift, cm-1</text></svg>`;
+}
+function buildPrep() {
+  $("#model-list").innerHTML = D.models.map((m, i) => `<label class="model-opt"><input type="radio" name="model" value="${m.key}"${i === 0 ? " checked" : ""}><div><div class="mo-nm">${esc(m.label.split(" · ")[0])}</div><div class="mo-ds">${esc(m.label.split(" · ").slice(1).join(" · "))}</div></div></label>`).join("");
+  $("#sample-cards").innerHTML = D.samples.map((s) => `<div class="sample-card"><div class="sc-hd"><span class="sc-nm">${esc(s.label)}</span><span class="sc-ds">${s.bands.length} Raman bands &middot; LIBS ${s.n_peaks} peaks &rarr; ${esc(s.elements)}</span></div>${stickPlot(s)}</div>`).join("");
+  $("#load-btn").addEventListener("click", loadChosen);
+  $("#pick-btn").addEventListener("click", () => $("#pick-file").click());
+  $("#pick-file").addEventListener("change", (e) => loadPicked(e.target.files[0]));
+  $("#clear-btn").addEventListener("click", () => { if (busy) return; outs.forEach((o) => Object.keys(o).forEach((k) => delete o[k])); STAGES.forEach((S) => ($(`#note-${S.key}`).textContent = "")); renderAll(); });
+  document.addEventListener("click", (e) => {
+    const r = e.target.closest("[data-run]"), c = e.target.closest("[data-recorded]");
+    if (r) runStage(r.dataset.run);
+    if (c) fillRecorded(c.dataset.recorded);
+  });
+}
+
+// ── the results slide ────────────────────────────────────────────────
+const RUNS = [  // fixed order and colours (validated against the slide surface)
+  { lab: "p31b-s2a", name: "r57", date: "11-11", color: "#3987e5" },
+  { lab: "p31f-s2a", name: "r60", date: "11-14", color: "#d95926" },
+  { lab: "p31g-s2a", name: "r61", date: "11-17", color: "#199e70" },
+];
+function buildResults() {
+  const N = D.numbers, forms = [{ k: "libs", name: "Raman + LIBS" }, { k: "raman", name: "Raman only" }];
+  const W = 640, H = 330, L = 44, R = 10, T = 14, B = 40, ih = H - T - B, gw = (W - L - R) / forms.length, bw = 54, gap = 4;
+  const Y = (v) => T + ih - (v / 100) * ih;
+  let g = "";
+  [0, 25, 50, 75, 100].forEach((t) => { g += `<line x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="#2a2f3c" stroke-width="1"/><text x="${L - 8}" y="${Y(t) + 4}" fill="#5c6273" font-size="11" text-anchor="end" font-family="IBM Plex Mono, monospace">${t}%</text>`; });
+  forms.forEach((f, fi) => {
+    const cx = L + gw * fi + gw / 2, x0 = cx - (RUNS.length * bw + (RUNS.length - 1) * gap) / 2;
+    RUNS.forEach((r, ri) => {
+      const v = N[r.lab][f.k].every, x = x0 + ri * (bw + gap), y = Y(v), h = T + ih - y, rad = Math.min(4, h);
+      const path = `M${x},${T + ih} V${y + rad} Q${x},${y} ${x + rad},${y} H${x + bw - rad} Q${x + bw},${y} ${x + bw},${y + rad} V${T + ih} Z`;
+      g += `<path d="${path}" fill="${r.color}" data-tip="${r.name} (${r.date}) · ${f.name}|every phase named ${v.toFixed(1)} % · first name ${N[r.lab][f.k].first.toFixed(1)} % · partition right ${N[r.lab][f.k].part.toFixed(1)} %"/>`;
+      g += `<text x="${x + bw / 2}" y="${y - 6}" fill="#edeae3" font-size="13" font-weight="600" text-anchor="middle" font-family="IBM Plex Sans, sans-serif">${Math.round(v)}%</text>`;
+      g += `<text x="${x + bw / 2}" y="${T + ih + 15}" fill="#9aa1b0" font-size="11" text-anchor="middle" font-family="IBM Plex Mono, monospace">${r.name}</text>`;
+    });
+    g += `<text x="${cx}" y="${H - 4}" fill="#edeae3" font-size="14" font-weight="500" text-anchor="middle" font-family="IBM Plex Sans, sans-serif">${f.name}</text>`;
+  });
+  $("#chart").innerHTML = g;
+  $("#chart-legend").innerHTML = RUNS.map((r) => `<span><span class="sw" style="background:${r.color}"></span>${r.name} &middot; ${r.date}</span>`).join("");
+  $("#chart-table").innerHTML = "<tr><th>run</th>" + forms.map((f) => `<th>${f.name}</th>`).join("") + "</tr>" + RUNS.map((r) => `<tr><td>${r.name}</td>${forms.map((f) => `<td>${N[r.lab][f.k].every}</td>`).join("")}</tr>`).join("");
+  const tip = $("#chart-tip"), wrap = $("#chart-wrap");
+  $("#chart").addEventListener("mousemove", (e) => {
+    const t = e.target.getAttribute && e.target.getAttribute("data-tip");
+    if (!t) { tip.style.opacity = 0; return; }
+    const [a, b] = t.split("|"), rc = wrap.getBoundingClientRect(), sc = rc.width / wrap.offsetWidth || 1;
+    tip.innerHTML = `<div class="tl">${esc(a)}</div>${esc(b)}`;
+    tip.style.left = `${(e.clientX - rc.left) / sc + 12}px`; tip.style.top = `${(e.clientY - rc.top) / sc - 10}px`; tip.style.opacity = 1;
+  });
+  $("#chart").addEventListener("mouseleave", () => (tip.style.opacity = 0));
+  const n61 = N["p31g-s2a"], n60 = N["p31f-s2a"], pc = (v) => `${Math.round(v)}\u00a0%`;
+  $("#tiles").innerHTML = [
+    `<div class="tile"><div class="big">${pc(n61.libs.whole1)}<small>r60 ${pc(n60.libs.whole1)}</small></div><div class="lbl">the first mineral's bands claimed whole, once it is named right</div></div>`,
+    `<div class="tile"><div class="big">${pc(n61.libs.part)}<small>r60 ${pc(n60.libs.part)}</small></div><div class="lbl">every band given to the right mineral (${pc(n61.raman.part)} Raman only)</div></div>`,
+    `<div class="tile"><div class="big">${n61.recall.toFixed(1)}\u00a0%<small>r60 ${n60.recall.toFixed(1)}\u00a0%</small></div><div class="lbl">a named mineral's elements recalled exactly: the subtraction step's input</div></div>`,
+    `<div class="tile next"><div class="lbl"><b>Next:</b> past two minerals the first name falls (${pc(D.scaling[0])} at two, ${pc(D.scaling[3])} at five). The stage-3 adaptor is for that and for the stop.</div></div>`,
+  ].join("");
+  $("#results-foot").textContent = `${D.n_standard.toLocaleString()} two-mineral mixtures a form, the standard probe sets over three seeds; the fresh assign chain as run in the demo, greedy, on 8-bit (Q8_0) weights. General-ability benches left out.`;
+}
+
+// ── start ───────────────────────────────────────────────────────────
+buildPrep();
+buildResults();
+renderAll();
+Reveal.initialize({
+  hash: true, controls: true, progress: true, slideNumber: "c/t", transition: "fade", transitionSpeed: "fast", backgroundTransition: "fade",
+  width: 1280, height: 720, margin: 0.03, minScale: 0.2, maxScale: 1.5, center: false,
+});
+startEngine().then(probeServer);
+</script>
+</body>
+</html>
