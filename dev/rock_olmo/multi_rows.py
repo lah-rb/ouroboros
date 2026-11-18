@@ -499,6 +499,18 @@ def report(rows: list[dict], label: str = CS.LABEL) -> str:
     return "\n".join(L) + "\n"
 
 
+def unique_rows(rows: list[dict]) -> list[dict]:
+    """Each row once: a family run in two files (the impurity rows are in the tagged run and, since they joined the
+    builder, in the every-family run as well) keeps its first copy -- the tagged file's, read first."""
+    seen, out = set(), []
+    for r in rows:
+        key = (r["form"], r["cat"], r["t"], r["n"], r["k"], r.get("dilute"), r.get("junk_kind"))
+        if key not in seen:
+            seen.add(key)
+            out.append(r)
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--run", action="store_true", help="the checks for one form (bf16 sampling)")
@@ -532,7 +544,7 @@ def main() -> int:
         return 0
     import glob
 
-    rows = [json.loads(x) for f in CS.FORMS for p in sorted(glob.glob(os.path.join(B10, f"rl_preflight*_{args.label}.{f}.jsonl"))) for x in open(p)]
+    rows = unique_rows([json.loads(x) for f in CS.FORMS for p in sorted(glob.glob(os.path.join(B10, f"rl_preflight*_{args.label}.{f}.jsonl"))) for x in open(p)])
     text = report(rows, args.label)
     if args.out:
         with open(args.out + ".tmp", "w", encoding="utf-8") as fh:

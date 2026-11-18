@@ -177,3 +177,9 @@ def test_the_claim_items_and_their_report():
     rows = [{"kind": "claim", "form": "libs", "block": "junk", "n": 2, "n_left": 4, "left_claimed": 1, "whole": False, "f1": 0.9},
             {"kind": "claim", "form": "libs", "block": "junk", "n": 2, "n_left": 4, "left_claimed": 0, "whole": True, "f1": 1.0}]
     assert "| with LIBS | junk | 2 | 2 | 50.0 | 95.0 | 12.5 | 50.0 |" in MR.claims_report(rows, "x")
+
+
+def test_a_row_in_two_files_is_read_once():
+    a = {"form": "libs", "cat": "imp_stop", "t": 0, "n": 2, "k": 2, "dilute": "X", "tag": "first"}
+    rows = MR.unique_rows([a, {**a, "tag": "second"}, {**a, "dilute": "Y"}, {**a, "form": "raman"}, {"form": "libs", "cat": "first", "t": 0, "n": 2, "k": 0}])
+    assert len(rows) == 4 and rows[0]["tag"] == "first"

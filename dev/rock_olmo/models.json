@@ -1370,7 +1370,7 @@
       "parent": "p31g-c7-xml10-r61-s2a",
       "path": "~/models/rock-olmo/p31h-c7-xml10-r62-s3/final",
       "run_dir": "~/models/rock-olmo/p31h-c7-xml10-r62-s3",
-      "result": "§31g r62: direct GRPO over r61 (no warm start; the operator's direction), one-decision rows on generated samples of one to seven minerals (multi_rows: first / declared / stop / the impurity stop / the fresh remainder), the stop trained on impurity leftovers only (a real mineral too dilute to name; the stop or that mineral itself right), the random-position junk read and never trained; the p30j recipe (LoRA r32, 8 samples at T 1, KL 0.04, lr 2e-5, unanimous groups out, the Raman rows twice), 1,500 steps — LAUNCHED 2026-11-17, result pending"
+      "result": "§31g r62: direct GRPO over r61 (no warm start), one-decision slot rows on samples of one to seven minerals, the stop trained on impurity leftovers (the stop or the dilute mineral itself right), 1,500 steps — NOT A CANDIDATE, not promoted. A1 PASS: the premature stop on gold inputs 20.2 / 56.2 / 71.8 → 1.2 / 3.5 / 13.3 at 3 / 5 / 7 minerals with the stop at k = n 95.5 – 99.5 (the two families with no gradient at the start moved by transfer: a mineral due past three declared 0 → 23 % right, the fresh form's stop on stragglers 0 → 96 %); but the count stop gave way mostly to invented names (71 – 76 % of samples past three). A2 FAIL: the fresh chain's minerals named 83.7 / 41.1 / 16.9 → 46.8 / 14.4 / 7.4 — r62 writes names or the stop in the ASSIGN blank on blocks past the corpus's sizes (band F1 93 → 35 at three minerals, 80 → 3 at five); the adaptor as a switch (r62 the slot decisions, r61 the rest) is r61's level (81.5 / 39.4 / 20.1). G1 FAIL (two minerals 92.4 / 75.3 → 86.9 / 64.2: the impurity stop leaked onto 10 % minors), G2 FAIL (element recall 98.8 → 95.6), G3 singles' first name −5.4, G5 FAIL (first assignment whole −7), G4 level (GENERAL 52.26, MMLU 28.0); junk (never trained): the stop 93.5 → 7.6 at two names (it was the count, not a reading); stop-or-truth converged on the stop (the dilute mineral named 48 % → 1 %). The two-card rollout's equivalence test FAILED (a CUDA illegal memory access in the threaded split) (PROCEDURE §31g Result — r62)"
     },
     {
       "name": "p31i-c7-xml10-r63-s3",
@@ -1378,7 +1378,7 @@
       "parent": "p31g-c7-xml10-r61-s2a",
       "path": "~/models/rock-olmo/p31i-c7-xml10-r63-s3/final",
       "run_dir": "~/models/rock-olmo/p31i-c7-xml10-r63-s3",
-      "result": "§31g r63: r62's run repeated (the same population, weights and settings; the rollout on two cards and r62's seed if the two-card equivalence test passes, one card and seed 2 otherwise) to read the run-to-run spread of an RL run and the two-card rollout in a real run — QUEUED 2026-11-17 behind r62's readouts on the operator's word, result pending"
+      "result": "§31g r63: r62's run repeated (the same population, weights and settings) to read the run-to-run spread of an RL run — LAUNCHED 2026-11-18 01:42 on ONE card with seed 2 (the two-card rollout failed its equivalence test), result pending"
     }
   ],
   "groups": [
