@@ -1378,7 +1378,7 @@
       "parent": "p31g-c7-xml10-r61-s2a",
       "path": "~/models/rock-olmo/p31i-c7-xml10-r63-s3/final",
       "run_dir": "~/models/rock-olmo/p31i-c7-xml10-r63-s3",
-      "result": "§31g r63: r62's run repeated (the same population, weights and settings) to read the run-to-run spread of an RL run — LAUNCHED 2026-11-18 01:42 on ONE card with seed 2 (the two-card rollout failed its equivalence test), result pending"
+      "result": "§31g r63: r62's run repeated (the same population, weights and settings; one card, seed 2 — the two-card rollout failed its equivalence test) — NOT a candidate; it reproduces r62: the premature stop on gold inputs 0.8 / 3.4 / 11.1 at 3 / 5 / 7 minerals (r62 1.2 / 3.5 / 13.3), the declared slot at two / past three names 49.0 / 23.4 (46.4 / 22.8), the impurity stop converged on the stop, the junk stop collapsed, two minerals 87.9 / 67.7 (86.9 / 64.2; r61 92.4 / 75.3), element recall 96.4 (95.6), the first assignment whole 67.7 / 68.3 (67.1 / 67.3), names in the assign blank past the corpus's sizes (band F1 at five minerals 16; r62 3, r61 80). The spread of two RL runs: 0.1 – 3.5 points on the large reads, 5 – 9 on a few probe cells (the first name 75.0 vs 68.7, the stop with every mineral declared 97.0 vs 92.0 — A1's ≥ 95 clause passes in r62 and fails here), and the onset of the assign failure unstable (band F1 at three minerals 35 vs 81; the fresh chain's minerals named at three 46.8 vs 70.0) (PROCEDURE §31g Result — r63)"
     }
   ],
   "groups": [
