@@ -1371,6 +1371,14 @@
       "path": "~/models/rock-olmo/p31h-c7-xml10-r62-s3/final",
       "run_dir": "~/models/rock-olmo/p31h-c7-xml10-r62-s3",
       "result": "§31g r62: direct GRPO over r61 (no warm start; the operator's direction), one-decision rows on generated samples of one to seven minerals (multi_rows: first / declared / stop / the impurity stop / the fresh remainder), the stop trained on impurity leftovers only (a real mineral too dilute to name; the stop or that mineral itself right), the random-position junk read and never trained; the p30j recipe (LoRA r32, 8 samples at T 1, KL 0.04, lr 2e-5, unanimous groups out, the Raman rows twice), 1,500 steps — LAUNCHED 2026-11-17, result pending"
+    },
+    {
+      "name": "p31i-c7-xml10-r63-s3",
+      "date": "2026-11-17",
+      "parent": "p31g-c7-xml10-r61-s2a",
+      "path": "~/models/rock-olmo/p31i-c7-xml10-r63-s3/final",
+      "run_dir": "~/models/rock-olmo/p31i-c7-xml10-r63-s3",
+      "result": "§31g r63: r62's run repeated (the same population, weights and settings; the rollout on two cards and r62's seed if the two-card equivalence test passes, one card and seed 2 otherwise) to read the run-to-run spread of an RL run and the two-card rollout in a real run — QUEUED 2026-11-17 behind r62's readouts on the operator's word, result pending"
     }
   ],
   "groups": [
@@ -1980,6 +1988,15 @@
       "design": "§31g r62: direct GRPO over r61 (no warm start; the operator's direction), one-decision rows on generated samples of one to seven minerals (multi_rows: first / declared / stop / the impurity stop / the fresh remainder), the stop trained on impurity leftovers only (a real mineral too dilute to name; the stop or that mineral itself right), the random-position junk read and never trained; the p30j recipe (LoRA r32, 8 samples at T 1, KL 0.04, lr 2e-5, unanimous groups out, the Raman rows twice), 1,500 steps — LAUNCHED 2026-11-17, result pending",
       "models": [
         "p31h-c7-xml10-r62-s3"
+      ]
+    },
+    {
+      "r": 63,
+      "launched": "2026-11-17",
+      "section": "31i",
+      "design": "§31g r63: r62's run repeated (the same population, weights and settings; the rollout on two cards and r62's seed if the two-card equivalence test passes, one card and seed 2 otherwise) to read the run-to-run spread of an RL run and the two-card rollout in a real run — QUEUED 2026-11-17 behind r62's readouts on the operator's word, result pending",
+      "models": [
+        "p31i-c7-xml10-r63-s3"
       ]
     }
   ]

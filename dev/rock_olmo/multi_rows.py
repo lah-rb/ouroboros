@@ -339,7 +339,7 @@ def claim_items(n_tuples: int = 100, ns=NS, forms=CS.FORMS) -> list[dict]:
                 names = p7.gold_order(s)
                 last = next(i for i, (m, _) in enumerate(s.phases) if m == names[-1])
                 blocks = {"clean": s}
-                if sum(o == F({last}) for _, _, o in s.bands) >= MIN_OWN:
+                if n >= 2 and sum(o == F({last}) for _, _, o in s.bands) >= MIN_OWN:  # a one-mineral block's twin would drop the leader
                     blocks["junk"] = junk_twin(s, last, random.Random(f"multi|{CS.SEED}|{t}|{n}"), pool)  # rows_of's twin
                 if n < len(tup):
                     m = tup[n]

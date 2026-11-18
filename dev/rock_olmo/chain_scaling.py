@@ -186,6 +186,21 @@ def chain_row(it: dict, r: dict, notes: list[dict], score: dict, hit, stop: str)
             "steps": depth_steps(it, notes, hit, stop), "capped": sum(1 for x in notes if x["step"] == "assign" and x.get("complete") is False)}  # fmt: skip
 
 
+def route_gen(base, slot=None):
+    """A chain's `gen` with the slot decisions (the names, the stop, the confirm) asked of another model: the adaptor
+    switched on for the decisions it trained and off for the read, the assignment and the element recall (§31g: r62
+    writes names in the assign blank on blocks past the corpus's sizes)."""
+    if slot is None:
+        return base
+
+    def gen(prompts: list[str], step: str) -> list[str]:
+        return (slot if step == "slot" else base)(prompts, step)
+
+    gen.calls = base.calls
+    gen.slot_calls = slot.calls
+    return gen
+
+
 def run(args) -> int:
     import probe_steps as ps
     import probe_xml7 as p7
@@ -198,16 +213,21 @@ def run(args) -> int:
     p7.set_recall_form("s1prose", p7.load_refs(ps.pl.RECORDS), p7.STAGE1_DOCS)
     items = [it for it in build(n_tuples=args.tuples) if it["form"] == args.form]
     backend = p7.Server(str(q8.gguf_path(registry.resolve(registry.load(), args.model))), args.device, args.port, log=args.server_log)
-    gen = p7.make_gen(backend)
-    trace: list = []
+    slot_backend = None
     try:
+        if args.slot_model:  # the slot decisions from this model, everything else from --model
+            slot_backend = p7.Server(str(q8.gguf_path(registry.resolve(registry.load(), args.slot_model))), args.device, args.port + 20, log=args.server_log + ".slot" if args.server_log else "")
+        gen = route_gen(p7.make_gen(backend), p7.make_gen(slot_backend) if slot_backend else None)
+        trace: list = []
         res = p7.drive_assign(gen, items, p7.Fmt8(), trace)
         asks = [(i, k) for i, it in enumerate(items) for k in range(1, it["n"] + 1)]
         P_ = [p7.slot_prompt8(items[i]["sample"], items[i]["names"][:k], p7.x4.elements_of(items[i]["sample"]) if items[i]["sample"].libs else None) for i, k in asks]
         stops = [p7.parse_slot(g) for g in gen(P_, "slot")]
     finally:
-        failed = backend.failed
+        failed = backend.failed + (slot_backend.failed if slot_backend else 0)
         backend.close()
+        if slot_backend:
+            slot_backend.close()
     by = collections.defaultdict(list)
     for x in trace:
         by[x["i"]].append(x)
@@ -544,6 +564,7 @@ def main() -> int:
     ap.add_argument("--batch", type=int, default=16, help="--passk: prompts a sampling batch")
     ap.add_argument("--form", choices=FORMS, default="libs")
     ap.add_argument("--model", default=MODEL)
+    ap.add_argument("--slot-model", default="", help="--run: a second model that answers the slot decisions (names, stop, confirm); --model does the read, the assignment and the element recall")
     ap.add_argument("--label", default=LABEL)
     ap.add_argument("--device", default="0")
     ap.add_argument("--port", type=int, default=8171)

@@ -125,3 +125,21 @@ def test_how_the_declared_chain_ended():
             {"kind": "declared_chain", "form": "libs", "n": 3, "cap": "8 a phase", "every": False, "share": 2 / 3, "extra": 1, "exact_set": False, "count": "exact", "ended": "stop"}]  # fmt: skip
     text = "\n".join(CS.declared_report(rows))
     assert "| 3 | with LIBS | **50.0** | 83.3 | 0.50 | 50.0 | 0.0 / 100.0 / 0.0 | 100.0 / 0.0 / 0.0 |" in text
+
+
+def test_the_slot_decisions_route_to_the_other_model():
+    import collections
+
+    def make(tag):
+        def gen(prompts, step):
+            gen.calls[step] += len(prompts)
+            return [f"{tag}:{step}" for _ in prompts]
+
+        gen.calls = collections.Counter()
+        return gen
+
+    base, slot = make("base"), make("slot")
+    assert CS.route_gen(base) is base
+    gen = CS.route_gen(base, slot)
+    assert gen(["p"], "slot") == ["slot:slot"] and gen(["p", "q"], "assign") == ["base:assign"] * 2 and gen(["p"], "read") == ["base:read"] and gen(["p"], "elements") == ["base:elements"]
+    assert dict(gen.calls) == {"assign": 2, "read": 1, "elements": 1} and dict(gen.slot_calls) == {"slot": 1}
