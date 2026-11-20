@@ -1,0 +1,385 @@
+<title>The p31h Chains Demo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<!--@@FONTS@@-->
+<style>
+/* The p31h chains demo: names past three declared, on real chains (§31g). Tokens and components follow p31d_demo/template.html. */
+:root {
+  --paper: #f3f5f7; --card: #ffffff; --ink: #17202b; --muted: #5a6676; --line: #d8dee6; --code: #f6f7f9;
+  --accent: #2b4c9b; --accent-soft: #e5ebf7;
+  --blank: #7a4fb8; --blank-soft: #efe7fa;
+  --hit: #22794a; --hit-soft: #e2f3e9; --near: #9a6200; --near-soft: #fbf0db; --miss: #b0302f; --miss-soft: #f9e4e3;
+  --gone: #a9b2bf;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0e131a; --card: #151c26; --ink: #e5eaf1; --muted: #93a0b1; --line: #263140; --code: #10161f;
+    --accent: #8fb0ff; --accent-soft: #1b2944; --blank: #c4a3f5; --blank-soft: #2a2140;
+    --hit: #5fcf90; --hit-soft: #16301f; --near: #e8aa45; --near-soft: #33270f; --miss: #f08080; --miss-soft: #3a1b1b;
+    --gone: #4a5667;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0e131a; --card: #151c26; --ink: #e5eaf1; --muted: #93a0b1; --line: #263140; --code: #10161f;
+  --accent: #8fb0ff; --accent-soft: #1b2944; --blank: #c4a3f5; --blank-soft: #2a2140;
+  --hit: #5fcf90; --hit-soft: #16301f; --near: #e8aa45; --near-soft: #33270f; --miss: #f08080; --miss-soft: #3a1b1b;
+  --gone: #4a5667;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 var(--sans); }
+.page { max-width: 1320px; margin: 0 auto; padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 22px; }
+h1, h2, h3 { margin: 0; font-weight: 600; text-wrap: balance; }
+h1 { font-size: 30px; letter-spacing: -0.01em; }
+h2 { font-size: 19px; }
+h3 { font-size: 15px; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); }
+.eyebrow { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+button { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; }
+header .sub { color: var(--muted); max-width: 72ch; margin-top: 6px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; background: var(--card); padding: 3px; gap: 2px; }
+.seg button { border: 0; border-radius: 999px; padding: 6px 14px; background: transparent; }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+.seg-label { font-size: 13px; color: var(--muted); margin-right: 8px; }
+.controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 12px; min-width: 0; }
+.notes { display: grid; gap: 6px; padding-left: 20px; margin: 0; max-width: 100ch; }
+.notes li { padding-left: 2px; }
+.notes b { font-weight: 600; }
+
+/* the grid: right by minerals in the sample (rows) and names declared (columns) */
+.grids { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.gridbox { display: grid; gap: 6px; min-width: 0; }
+.gridbox .who { font-weight: 600; }
+.gridbox .what { font-size: 13px; color: var(--muted); }
+.tblwrap { overflow-x: auto; }
+table.grid { border-collapse: separate; border-spacing: 2px; font-variant-numeric: tabular-nums; width: 100%; }
+table.grid th { font: 500 12px var(--mono); color: var(--muted); padding: 2px 4px; text-align: center; white-space: nowrap; }
+table.grid th.row { text-align: right; padding-right: 8px; }
+table.grid td { text-align: center; padding: 5px 1px 4px; border-radius: 6px; min-width: 38px; line-height: 1.15; background: color-mix(in srgb, var(--hit) calc(var(--v) * 0.55%), var(--code)); }
+table.grid td .v { font-weight: 600; font-size: 15px; }
+table.grid td .o { display: block; font: 10px var(--mono); color: var(--muted); white-space: nowrap; }
+table.grid th.cap { font-family: var(--sans); text-align: left; padding-left: 6px; }
+table.grid td.last { box-shadow: inset 0 0 0 1.5px var(--near); }
+table.grid td.none { background: transparent; }
+.gridkey { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; }
+.gridkey .sw { display: inline-block; width: 14px; height: 14px; border-radius: 4px; vertical-align: -2px; margin-right: 6px; }
+.gridkey .sw.last { box-shadow: inset 0 0 0 1.5px var(--near); background: var(--code); }
+.gridkey .sw.ramp { width: 60px; background: linear-gradient(90deg, var(--code), color-mix(in srgb, var(--hit) 55%, var(--code))); }
+
+.work { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 18px; align-items: start; }
+.rail { display: grid; gap: 10px; position: sticky; top: max(12px, env(safe-area-inset-top, 0px)); max-height: calc(100vh - 24px); overflow: auto; }
+.list { display: grid; gap: 6px; }
+.list h3 { margin-top: 6px; color: var(--muted); font-weight: 500; }
+.item { text-align: left; display: grid; gap: 2px; padding: 9px 11px; border-radius: 10px; }
+.item[aria-current="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.item .nm { font-weight: 500; overflow-wrap: anywhere; display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.item .cd { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chip { display: inline-block; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; padding: 2px 9px; border-radius: 999px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.chip.HIT { color: var(--hit); background: var(--hit-soft); }
+.chip.NEAR { color: var(--near); background: var(--near-soft); }
+.chip.MISS { color: var(--miss); background: var(--miss-soft); }
+.chip.NONE { color: var(--muted); background: var(--code); }
+button.chip { border: 1px solid transparent; cursor: pointer; font-family: var(--sans); }
+button.chip:hover, button.chip[aria-pressed="true"] { border-color: currentColor; }
+.chip .x { font-weight: 400; opacity: 0.8; margin-left: 4px; }
+
+.walk { display: grid; gap: 14px; min-width: 0; }
+.walk-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.walk-head .cond { color: var(--muted); font-size: 15px; margin-top: 2px; }
+table.tbl { border-collapse: collapse; width: 100%; font-size: 14px; }
+table.tbl th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; padding: 4px 10px 6px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.tbl td { padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.tbl td.num, table.tbl th.num { text-align: right; font-variant-numeric: tabular-nums; }
+table.tbl tr:last-child td { border-bottom: 0; }
+table.tbl .el { font-family: var(--mono); font-size: 13px; color: var(--muted); }
+table.minerals tr { cursor: default; }
+table.minerals tr.hot td { background: var(--blank-soft); }
+table.minerals tr.done td { color: var(--muted); }
+table.steps tr.step { cursor: pointer; }
+table.steps tr.step:hover td { background: var(--code); }
+table.steps tr.step[aria-selected="true"] td { background: var(--accent-soft); }
+table.steps td.k { font: 500 14px var(--mono); white-space: nowrap; }
+table.steps tr.sum td { font-weight: 600; font-variant-numeric: tabular-nums; border-top: 1px solid var(--line); }
+table.steps tr.sum td:first-child { font-weight: 400; color: var(--muted); text-align: right; }
+table.steps td.due { min-width: 280px; }
+table.steps td .chip { max-width: 190px; }
+.two { display: grid; grid-template-columns: minmax(0, 0.72fr) minmax(0, 1.28fr); gap: 18px; align-items: start; }
+.spec-wrap { overflow-x: auto; }
+svg.spec { width: 100%; min-width: 480px; height: auto; display: block; }
+svg.spec text { font-family: var(--mono); fill: var(--muted); font-size: 11px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; align-items: center; color: var(--muted); }
+.legend .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+pre.prompt { margin: 0; background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font: 12.5px/1.5 var(--mono); overflow-x: auto; white-space: pre; }
+pre.prompt .t { color: var(--muted); }
+pre.prompt .v { color: var(--ink); }
+pre.prompt .gone .t, pre.prompt .gone .v { color: var(--gone); }
+pre.prompt .free .v { color: var(--accent); font-weight: 500; }
+pre.prompt .both .v { color: var(--near); }
+pre.prompt .name { color: var(--ink); font-weight: 600; }
+pre.prompt .blank { background: var(--blank); color: var(--card); border-radius: 3px; padding: 0 4px; font-weight: 600; }
+.answers { display: grid; gap: 10px; }
+.ans { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.ans:first-child { border-top: 0; padding-top: 0; }
+.ans .m { font-weight: 600; }
+.ans .m small { font-weight: 400; color: var(--muted); font-size: 12px; margin-left: 6px; }
+.ans .row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; font-size: 13px; }
+.ans .lbl { color: var(--muted); font-size: 12px; min-width: 62px; }
+.pin { font-size: 13px; color: var(--muted); min-height: 1.5em; }
+.pin b { color: var(--ink); font-weight: 600; }
+.runs { display: grid; gap: 8px; }
+.run { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; font-size: 13px; }
+.run .m { font-weight: 600; min-width: 44px; }
+.run .arrow { color: var(--muted); }
+.run .end { color: var(--muted); margin-left: 4px; }
+.keyline { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+@media (max-width: 980px) {
+  .work { grid-template-columns: 1fr; }
+  .rail { position: static; max-height: none; }
+  .grids, .two { grid-template-columns: 1fr; }
+}
+</style>
+
+<div class="page">
+  <header>
+    <div>
+      <div class="eyebrow">rock_olmo · §31g · r61, r62, r63</div>
+      <h1>Names past three declared, on real chains</h1>
+      <p class="sub">Ten probe samples of five and seven minerals, the gold names declared one more at each step: the prompt as the model gets it, what each model answers, and what it samples. The question: does the picture past three names differ from the one before?</p>
+    </div>
+    <div class="controls"><span class="seg-label">Form</span><div class="seg" id="form-seg" role="group" aria-label="Form"></div></div>
+  </header>
+
+  <section class="panel" aria-labelledby="g-h">
+    <h2 id="g-h">Nothing changes at three names: r62 keeps naming the one mineral it recognises</h2>
+    <ul class="notes" id="notes"></ul>
+    <div class="grids" id="grids"></div>
+    <div class="gridkey"><span><span class="sw ramp"></span>greedy answer names a mineral still due, % of 100 samples</span><span><span class="sw last"></span>one mineral left to name</span><span>under each, in %: <span class="mono">s</span> it stops · <span class="mono">i</span> it invents a name</span></div>
+  </section>
+
+  <div class="work">
+    <nav class="rail" aria-label="Samples"><div class="list" id="list"></div></nav>
+    <main class="walk" id="walk"></main>
+  </div>
+</div>
+
+<script id="demo-data" type="application/json">@@DATA@@</script>
+<script>
+(() => {
+  const lines = document.getElementById("demo-data").textContent.trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  const META = lines.find((l) => l.type === "meta"), GRID = lines.find((l) => l.type === "grid"), SAMPLES = lines.filter((l) => l.type === "sample");
+  const MODELS = META.models, STOP = META.stop;
+  const $ = (s, el = document) => el.querySelector(s);
+  const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const FORM_NAME = { libs: "with LIBS", raman: "Raman only" };
+  const state = { form: "libs", id: SAMPLES[0].id, k: 3, pin: null, hot: null };
+  const pct = (x) => Math.round(100 * x);
+
+  // ── the form toggle ──
+  function renderForm() {
+    $("#form-seg").innerHTML = META.forms.map((f) => `<button type="button" data-form="${f}" aria-pressed="${f === state.form}">${FORM_NAME[f]}</button>`).join("");
+  }
+  $("#form-seg").addEventListener("click", (e) => { const b = e.target.closest("[data-form]"); if (b) { state.form = b.dataset.form; state.pin = null; renderAll(); } });
+
+  // ── the grid ──
+  function renderGrid() {
+    const N = GRID.notes, a = N.r61[state.form], b = N.r62[state.form], g = GRID.grid.r62[state.form], d5 = b.distinct[5], d7 = b.distinct[7];
+    const at = (n, k) => pct(g[n][k][0] / g[n][k][3]);
+    $("#notes").innerHTML = [
+      `<li><b>Read along a row.</b> On five-mineral samples r62 names a mineral still due on ${at(5, 1)} % with one name declared, ${at(5, 2)} % with two and ${at(5, 3)} % with three; on seven-mineral samples ${at(7, 1)}, ${at(7, 2)}, ${at(7, 3)} and ${at(7, 4)} % with four. The pooled "past three" figure looked like a drop because only large samples have a fourth name, and large samples are hard at every step. r61 is the one with a cliff: past three names it stops on ${pct(GRID.grid.r61[state.form][5][3][1] / GRID.grid.r61[state.form][5][3][3])} % of five-mineral samples.</li>`,
+      `<li><b>Most right answers are one mineral named again.</b> A right answer is any mineral still due, so a mineral the model recognises scores at every step until it is declared. On five-mineral samples r62 is right at ${d5[0].toFixed(1)} of 5 steps and names ${d5[1].toFixed(1)} distinct minerals; on seven, ${d7[0].toFixed(1)} of 7 steps and ${d7[1].toFixed(1)} minerals, none at all on ${pct(d7[2])} % of samples (r61: ${N.r61[state.form].distinct[7][0].toFixed(1)} steps, ${N.r61[state.form].distinct[7][1].toFixed(1)} minerals). ${pct(b.same)} % of r62's right answers repeat its answer of the step before (r61 ${pct(a.same)} %). A mineral after the leader is named at some step on ${b.ever[5].slice(1).map(pct).join(", ")} % of five-mineral samples by its place in the order: the same early or late. r62's best cases below are one mineral, the last to be declared, named at every step.</li>`,
+      `<li><b>The fall along a row is the shrinking set still due, not the names declared.</b> Each declared name takes one candidate away. With one mineral left (outlined) the answer is right only when that one is a mineral the model recognises: ${at(5, 4)} % at five minerals, ${at(7, 6)} % at seven. One count habit is left: with six names declared r62 stops on ${pct(g[7][6][1] / g[7][6][3])} % of seven-mineral samples, the top of what it trained on.</li>`,
+      `<li><b>The invented names fit nothing.</b> An invented mineral has ${b.invented_bands.toFixed(1)} of its ${META.top} strongest bands on a band the declared minerals leave unexplained (a right name ${b.right_bands.toFixed(1)}), and only ${pct(b.invented_elements)} % have all their elements in the sample. They are guesses where r61 stopped, not look-alikes.</li>`,
+    ].join("");
+    $("#grids").innerHTML = MODELS.map((m) => {
+      const G = GRID.grid[m.key][state.form];
+      const head = '<tr><th></th><th class="cap" colspan="7">names declared →</th></tr><tr><th class="row">minerals</th>' + [0, 1, 2, 3, 4, 5, 6].map((k) => `<th scope="col">${k}</th>`).join("") + "</tr>";
+      const body = [2, 3, 4, 5, 6, 7].map((n) => `<tr><th class="row" scope="row">${n}</th>` + [0, 1, 2, 3, 4, 5, 6].map((k) => {
+        const c = G[n][k];
+        if (!c) return '<td class="none"></td>';
+        const [r, s, i, t] = c, v = pct(r / t);
+        return `<td style="--v:${v}" class="${k === n - 1 && n > 2 ? "last" : ""}" title="${n} minerals, ${k} declared: right ${v} %, stops ${pct(s / t)} %, invents ${pct(i / t)} % (${t} samples)"><span class="v">${v}</span><span class="o">s${pct(s / t)} i${pct(i / t)}</span></td>`;
+      }).join("") + "</tr>").join("");
+      return `<div class="gridbox"><div><span class="who">${m.key}</span> <span class="what">${esc(m.what)}</span></div><div class="tblwrap"><table class="grid"><thead>${head}</thead><tbody>${body}</tbody></table></div></div>`;
+    }).join("");
+  }
+
+  // ── the sample list ──
+  const leader = (s) => s.forms[state.form].minerals.find((m) => m.leader).name;
+  function renderList() {
+    const groups = [[5, "Five minerals"], [7, "Seven minerals"]];
+    $("#list").innerHTML = groups.map(([n, title]) => `<h3>${title}</h3>` + SAMPLES.filter((s) => s.n === n).map((s) => {
+      const sc = s.forms[state.form].score, ds = s.forms[state.form].distinct;
+      return `<button type="button" class="item" data-id="${s.id}" aria-current="${s.id === state.id}"><span class="nm"><span>${esc(leader(s))} + ${s.n - 1}</span><span class="chip ${s.rank === "best" ? "HIT" : "MISS"}">${s.rank}</span></span>` +
+        `<span class="cd">steps right of ${s.n} (minerals named): ${MODELS.map((m) => `${m.key} ${sc[m.key]} (${ds[m.key]})`).join(" · ")}</span></button>`;
+    }).join("")).join("");
+  }
+  $("#list").addEventListener("click", (e) => { const b = e.target.closest("[data-id]"); if (b) { state.id = b.dataset.id; state.pin = null; const s = cur(); state.k = Math.min(3, s.n - 1); renderAll(); } });
+  const cur = () => SAMPLES.find((s) => s.id === state.id);
+
+  // ── an answer chip ──
+  const CLS = (a, step) => a.cls === "due" ? "HIT" : a.cls === "stop" ? (step.due.length ? "MISS" : "HIT") : a.cls === "invented" ? "MISS" : a.cls === "repeat" ? "NEAR" : "NONE";
+  const WHAT = { due: "a mineral still due", stop: "the stop", invented: "a mineral not in the sample", repeat: "one already declared", unknown: "not a mineral of the pool", empty: "nothing" };
+  const show = (a) => a.cls === "stop" ? "■ stop" : a.name ? (a.name.length > 30 ? a.name.slice(0, 29) + "…" : a.name) : "(empty)";
+  function chip(a, step, model, where) {
+    const f = cur().forms[state.form], nref = a.on_free != null ? refOf(f, keyOf(f, a.name)).length || META.top : META.top;
+    const tip = `${WHAT[a.cls]}${a.elements ? ` · ${a.elements}` : ""}${a.on_free != null ? ` · ${a.on_free} of its ${nref} strongest bands on unexplained bands` : ""}`;
+    const pressed = state.pin && state.pin.name === a.name && state.pin.k === step.k;
+    const can = a.cls !== "stop" && a.on_free != null;
+    return `<${can ? "button type=\"button\"" : "span"} class="chip ${CLS(a, step)}" title="${esc(tip)}"${can ? ` data-pin="${esc(a.name)}" data-k="${step.k}" aria-pressed="${!!pressed}"` : ""}>${esc(show(a))}${a.times ? `<span class="x">×${a.times}</span>` : ""}${where && a.on_free != null && a.cls !== "stop" ? `<span class="x">${a.times ? "· " : ""}${a.on_free}/${nref}</span>` : ""}</${can ? "button" : "span"}>`;
+  }
+
+  // ── the block ──
+  function statusOf(owners, gone) {
+    const d = owners.filter((o) => gone.has(o)).length;
+    return d === 0 ? "free" : d === owners.length ? "gone" : "both";
+  }
+  const span = (f) => [Math.min(...f.bands.map((b) => b[0])) - 25, Math.max(...f.bands.map((b) => b[0])) + 25];
+  const keyOf = (f, name) => Object.keys(f.refs).find((n) => name.toLowerCase().startsWith(n.toLowerCase())) || (f.minerals.find((m) => name.toLowerCase().startsWith(m.name.toLowerCase())) || {}).name || name;
+  const refOf = (f, key) => f.refs[key] || (f.minerals.find((m) => m.name === key) || {}).ref || [];
+  const pinRef = (f) => refOf(f, state.pin.key);
+  function spectrum(f, step) {
+    const W = 1100, H = 210, L = 16, R = 16, T = 26, B = 34, bands = f.bands;
+    const [lo, hi] = span(f);
+    const X = (p) => L + ((p - lo) / (hi - lo)) * (W - L - R), Y = (r) => H - B - Math.max(0.02, r) * (H - T - B);
+    const gone = new Set(f.minerals.filter((m) => step.declared.includes(m.name)).map((m) => m.phase));
+    const hot = state.hot != null ? f.minerals.find((m) => m.name === state.hot) : null;
+    const COL = { free: "var(--accent)", gone: "var(--gone)", both: "var(--near)" };
+    let g = `<line x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}" stroke="var(--line)"/>`;
+    const wide = hi - lo, stepT = wide > 2400 ? 500 : wide > 1200 ? 250 : 100;
+    for (let t = Math.ceil(lo / stepT) * stepT; t <= hi; t += stepT) g += `<line x1="${X(t)}" x2="${X(t)}" y1="${H - B}" y2="${H - B + 4}" stroke="var(--line)"/><text x="${X(t)}" y="${H - B + 16}" text-anchor="middle">${t}</text>`;
+    g += `<text x="${W - R}" y="${H - 2}" text-anchor="end">Raman shift, cm⁻¹</text>`;
+    for (const [p, r, o] of bands) {
+      const st = statusOf(o, gone), isHot = hot && o.includes(hot.phase);
+      const who = o.map((i) => f.minerals.find((m) => m.phase === i).name).join(" + ");
+      g += `<line x1="${X(p)}" x2="${X(p)}" y1="${H - B}" y2="${Y(r)}" stroke="${isHot ? "var(--blank)" : COL[st]}" stroke-width="${isHot ? 4 : 2.5}" stroke-linecap="round"><title>${p} cm⁻¹ · rel ${Math.round(100 * r)} · ${esc(who)}${st === "gone" ? " (declared)" : st === "both" ? " (shared with a declared mineral)" : ""}</title></line>`;
+    }
+    if (state.pin && state.pin.k === step.k) {
+      const ref = pinRef(f);
+      const col = state.pin.cls === "due" ? "var(--hit)" : "var(--miss)";
+      for (const p of ref) if (p >= lo && p <= hi) g += `<path d="M${X(p) - 5},${T - 16} L${X(p) + 5},${T - 16} L${X(p)},${T - 6} Z" fill="${col}"><title>${esc(state.pin.key)}: a reference band at ${Math.round(p)} cm⁻¹</title></path>`;
+    }
+    return `<svg class="spec" viewBox="0 0 ${W} ${H}" role="img" aria-label="The sample's Raman bands at this step">${g}</svg>`;
+  }
+
+  // ── the prompt, as sent, indented ──
+  function hl(str) {
+    return String(str).replace(/(<[^>]+>)|([^<]+)/g, (m, tag, txt) => txt ? `<span class="v">${esc(txt)}</span>` : `<span class="t">${esc(tag)}</span>`);
+  }
+  function pretty(prompt, f, step) {
+    const gone = new Set(f.minerals.filter((m) => step.declared.includes(m.name)).map((m) => m.phase));
+    const own = Object.fromEntries(f.bands.map(([p, , o]) => [p, o]));
+    const text = prompt.replace("<|fim_prefix|>", "").replace("<|fim_middle|>", "").replace("<|fim_suffix|>", "\u0000");
+    const out = [];
+    for (const line of text.split("\n")) {
+      if (line === "<sample>" || line === "</sample>") { out.push(hl(line)); continue; }
+      const m = line.match(/^(<raman[^>]*>)(.*)(<\/raman>)$/);
+      if (m) {
+        out.push("  " + hl(m[1]));
+        const items = m[2].match(/<band[^>]*>[^<]*<\/band>/g) || [];
+        for (let j = 0; j < items.length; j += 2) {
+          out.push("    " + items.slice(j, j + 2).map((it) => {
+            const pos = parseInt(it.replace(/<[^>]+>/g, "").replace(/ /g, ""), 10);
+            return `<span class="${statusOf(own[pos] || [], gone)}">${hl(it)}</span>`;
+          }).join(" "));
+        }
+        out.push("  " + hl(m[3]));
+        continue;
+      }
+      const ph = line.match(/<phase[^>]*>.*?<\/phase>/g);
+      if (ph && ph.join("") === line) {
+        ph.forEach((p) => out.push("  " + (p.includes("\u0000")
+          ? hl(p.split("\u0000")[0]) + '<span class="blank">▢</span>' + hl(p.split("\u0000")[1])
+          : p.replace(/^(<phase[^>]*><species>)([^<]*)(<\/species><\/phase>)$/, (_, a, n, z) => `<span class="t">${esc(a)}</span><span class="name">${esc(n)}</span><span class="t">${esc(z)}</span>`))));
+        continue;
+      }
+      out.push("  " + hl(line));
+    }
+    return out.join("\n");
+  }
+
+  // ── the sample ──
+  function renderWalk() {
+    const s = cur(), f = s.forms[state.form], step = f.steps[state.k];
+    const mins = f.minerals.map((m, i) => `<tr data-hot="${esc(m.name)}" class="${step.declared.includes(m.name) ? "done" : ""}${state.hot === m.name ? " hot" : ""}"><td class="num">${i + 1}</td><td>${esc(m.name)}${m.leader ? ' <span class="muted">(twice the share)</span>' : ""}</td><td class="el">${esc(m.elements)}</td><td class="num">${m.own}</td><td class="num">${Math.round(100 * m.top_rel)}</td><td>${step.declared.includes(m.name) ? "declared" : '<span style="color:var(--accent)">due</span>'}</td></tr>`).join("");
+    const rows = f.steps.map((st) => `<tr class="step" data-k="${st.k}" aria-selected="${st.k === state.k}" tabindex="0"><td class="k">${st.k} declared</td><td class="due">${st.due.length ? esc(st.due.join(", ")) : '<span class="muted">none: the stop is due</span>'}</td><td class="num">${st.free}</td>` +
+      MODELS.map((m) => `<td>${chip(st.answers[m.key].greedy, st, m.key, true)}</td>`).join("") + "</tr>").join("") +
+      `<tr class="sum"><td colspan="3">steps right of ${s.n} · distinct minerals named</td>${MODELS.map((m) => `<td>${f.score[m.key]} · ${f.distinct[m.key]}</td>`).join("")}</tr>`;
+    const outside = state.pin && state.pin.k === step.k ? pinRef(f).filter((p) => p < span(f)[0] || p > span(f)[1]).length : 0;
+    const pinNote = state.pin && state.pin.k === step.k
+      ? `Markers above the plot: the ${pinRef(f).length} strongest reference bands of <b>${esc(state.pin.key)}</b>${state.pin.elements ? ` (${esc(state.pin.elements)})` : ""}; ${state.pin.on_free} of them sit on a band the declared minerals leave unexplained${outside ? `, ${outside} lie outside the block's range and are not drawn` : ""}.`
+      : "Click a named answer to lay that mineral's reference bands over the plot.";
+    const answers = MODELS.map((m) => {
+      const a = step.answers[m.key];
+      return `<div class="ans"><div class="m">${m.key}<small>${esc(m.what)}</small></div><div><div class="row"><span class="lbl">greedy</span>${chip(a.greedy, step, m.key, true)}</div>` +
+        `<div class="row" style="margin-top:5px"><span class="lbl">${META.k_samples} samples</span>${a.samples.map((x) => chip(x, step, m.key, true)).join("")}</div></div></div>`;
+    }).join("");
+    const runs = MODELS.filter((m) => f.as_run[m.key]).map((m) => {
+      const r = f.as_run[m.key];
+      return `<div class="run"><span class="m">${m.key}</span>${r.names.map((x) => `<span class="chip ${x.cls === "due" ? "HIT" : x.cls === "repeat" ? "NEAR" : "MISS"}" title="${WHAT[x.cls]}">${esc(x.name)}</span>`).join('<span class="arrow">→</span>')}<span class="end">then ${r.ended === "stop" ? "it stops" : r.ended === "repeat" ? "it repeats a name" : r.ended}; ${r.found} of ${s.n} named</span></div>`;
+    }).join("");
+    $("#walk").innerHTML = `
+      <section class="panel">
+        <div class="walk-head"><div><h2>${esc(leader(s))} and ${s.n - 1} more · ${FORM_NAME[state.form]}</h2>
+          <div class="cond">${f.bands.length} bands shown${f.elements ? ` · elements line <span class="mono">${esc(f.elements)}</span>` : " · no elements line"} · a ${s.rank} case for r62 by steps right</div></div></div>
+        <div class="tblwrap"><table class="tbl minerals"><thead><tr><th class="num">#</th><th>mineral, in the order the names are declared</th><th>elements</th><th class="num">bands of its own</th><th class="num">strongest band</th><th>at this step</th></tr></thead><tbody>${mins}</tbody></table></div>
+      </section>
+      <section class="panel">
+        <h2>One more gold name declared at each step</h2>
+        <p class="muted" style="font-size:14px;max-width:95ch">Every declared name explains its own bands away, so each step leaves fewer and weaker bands to name from. Click a step to see its prompt.</p>
+        <div class="tblwrap"><table class="tbl steps"><thead><tr><th>step</th><th>still due</th><th class="num">unexplained bands</th>${MODELS.map((m) => `<th>${m.key} answers</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>
+        <div class="keyline"><span class="chip HIT">a mineral still due · or the stop when none is</span><span class="chip MISS">a mineral not in the sample · or a stop too early</span><span class="chip NEAR">one already declared</span><span>after a name: how many of its strongest reference bands (up to ${META.top}) sit on unexplained bands</span></div>
+      </section>
+      <section class="panel">
+        <h2>Step ${step.k}: ${step.k} declared, ${step.due.length ? `${step.due.length} still due` : "nothing left to name"}</h2>
+        <div class="legend"><span><span class="sw" style="background:var(--accent)"></span>a mineral still due</span><span><span class="sw" style="background:var(--gone)"></span>a declared mineral's</span><span><span class="sw" style="background:var(--near)"></span>shared by both</span><span><span class="sw" style="background:var(--blank)"></span>the mineral under the pointer (first table)</span></div>
+        <div class="spec-wrap">${spectrum(f, step)}</div>
+        <div class="pin">${pinNote}</div>
+        <div class="two">
+          <div style="display:grid;gap:8px;min-width:0"><div class="eyebrow">What each model writes in the blank</div><div class="answers">${answers}</div></div>
+          <div style="display:grid;gap:6px;min-width:0"><div class="eyebrow">The prompt as sent (indented here; the model gets each block on one line)</div><pre class="prompt" tabindex="0">${pretty(step.prompt, f, step)}</pre>
+            <div class="keyline"><span>Band colours as in the plot: grey = a declared mineral's, blue = unexplained, amber = shared.</span></div></div>
+        </div>
+      </section>
+      ${runs ? `<section class="panel"><h2>The declared chain on its own names</h2><p class="muted" style="font-size:14px">Each model's own answers declared, not the gold names: what the chain does when nobody corrects it (run for r61 and r62; r63's was not run).</p><div class="runs">${runs}</div></section>` : ""}`;
+  }
+  $("#walk").addEventListener("click", (e) => {
+    const p = e.target.closest("[data-pin]");
+    if (p) {
+      const s = cur(), f = s.forms[state.form], k = +p.dataset.k, step = f.steps[k];
+      const all = MODELS.flatMap((m) => [step.answers[m.key].greedy, ...step.answers[m.key].samples]);
+      const a = all.find((x) => x.name === p.dataset.pin && x.on_free != null);
+      const key = keyOf(f, a.name);
+      state.pin = state.pin && state.pin.name === a.name && state.pin.k === k ? null : { name: a.name, key, k, cls: a.cls, elements: a.elements, on_free: a.on_free };
+      state.k = k;
+      renderWalk();
+      return;
+    }
+    const r = e.target.closest("tr.step");
+    if (r) { state.k = +r.dataset.k; if (state.pin && state.pin.k !== state.k) state.pin = null; renderWalk(); }
+  });
+  $("#walk").addEventListener("keydown", (e) => {
+    const r = e.target.closest && e.target.closest("tr.step");
+    if (r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); state.k = +r.dataset.k; renderWalk(); }
+  });
+  $("#walk").addEventListener("mouseover", (e) => {
+    const r = e.target.closest("tr[data-hot]"), name = r ? r.dataset.hot : null;
+    if (name !== state.hot) { state.hot = name; const w = $(".spec-wrap"); if (w) { const s = cur(), f = s.forms[state.form]; w.innerHTML = spectrum(f, f.steps[state.k]); } document.querySelectorAll("tr[data-hot]").forEach((x) => x.classList.toggle("hot", x.dataset.hot === name)); }
+  });
+  $("#walk").addEventListener("mouseleave", () => { if (state.hot) { state.hot = null; const s = cur(), f = s.forms[state.form]; $(".spec-wrap").innerHTML = spectrum(f, f.steps[state.k]); document.querySelectorAll("tr[data-hot]").forEach((x) => x.classList.remove("hot")); } });
+
+  function renderAll() { renderForm(); renderGrid(); renderList(); renderWalk(); }
+  renderAll();
+})();
+</script>
+</content>
+</invoke>
