@@ -147,23 +147,33 @@ pre.prompt .blank { background: var(--blank); color: var(--card); border-radius:
   .rail { position: static; max-height: none; }
   .grids, .two { grid-template-columns: 1fr; }
 }
+table.grid.lead { width: auto; margin-bottom: 2px; }
+table.grid.lead td { min-width: 62px; padding: 6px 4px; }
+table.grid.lead th.row { text-align: left; font-family: var(--sans); font-size: 13px; color: var(--ink); padding-right: 14px; white-space: nowrap; }
+table.grid.lead th.row .what { color: var(--muted); font-size: 12px; margin-left: 4px; }
+table.grid.lead thead th.row { color: var(--muted); font-size: 12px; }
+table.grid.lead th.cap { text-align: center; padding: 2px 10px; border-bottom: 1px solid var(--line); }
+.runs + h3, .panel h3 { color: var(--muted); font-weight: 500; }
 </style>
-
 <div class="page">
   <header>
     <div>
       <div class="eyebrow">rock_olmo · §31g · r61, r62, r63</div>
       <h1>Names past three declared, on real chains</h1>
-      <p class="sub">Ten probe samples of five and seven minerals, the gold names declared one more at each step: the prompt as the model gets it, what each model answers, and what it samples. The question: does the picture past three names differ from the one before?</p>
+      <p class="sub">Ten probe samples of five and seven minerals, one more gold mineral accounted for at each step, asked two ways: on the whole block with the names declared, and on the block cleared of their bands. The prompt as the model gets it, what each model answers, and what it samples.</p>
     </div>
-    <div class="controls"><span class="seg-label">Form</span><div class="seg" id="form-seg" role="group" aria-label="Form"></div></div>
+    <div class="controls">
+      <span class="seg-label">Block</span><div class="seg" id="view-seg" role="group" aria-label="Block"></div>
+      <span class="seg-label" style="margin-left:10px">Form</span><div class="seg" id="form-seg" role="group" aria-label="Form"></div>
+    </div>
   </header>
 
   <section class="panel" aria-labelledby="g-h">
-    <h2 id="g-h">Nothing changes at three names: r62 keeps naming the one mineral it recognises</h2>
+    <h2 id="g-h">The whole block is what overwhelms it: cleared, the last minerals are the easy ones</h2>
+    <div class="tblwrap"><table class="grid lead" id="lead"></table></div>
     <ul class="notes" id="notes"></ul>
     <div class="grids" id="grids"></div>
-    <div class="gridkey"><span><span class="sw ramp"></span>greedy answer names a mineral still due, % of 100 samples</span><span><span class="sw last"></span>one mineral left to name</span><span>under each, in %: <span class="mono">s</span> it stops · <span class="mono">i</span> it invents a name</span></div>
+    <div class="gridkey" id="gridkey"></div>
   </section>
 
   <div class="work">
@@ -177,40 +187,54 @@ pre.prompt .blank { background: var(--blank); color: var(--card); border-radius:
 (() => {
   const lines = document.getElementById("demo-data").textContent.trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
   const META = lines.find((l) => l.type === "meta"), GRID = lines.find((l) => l.type === "grid"), SAMPLES = lines.filter((l) => l.type === "sample");
-  const MODELS = META.models, STOP = META.stop;
+  const MODELS = META.models;
   const $ = (s, el = document) => el.querySelector(s);
   const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const FORM_NAME = { libs: "with LIBS", raman: "Raman only" };
-  const state = { form: "libs", id: SAMPLES[0].id, k: 3, pin: null, hot: null };
+  const VIEW_NAME = { whole: "whole, names declared", cleared: "cleared, asked fresh" };
+  const state = { form: "libs", view: "whole", id: SAMPLES[0].id, k: 3, pin: null, hot: null };
   const pct = (x) => Math.round(100 * x);
+  const cleared = () => state.view === "cleared";
 
-  // ── the form toggle ──
-  function renderForm() {
+  // ── the toggles ──
+  function renderSegs() {
     $("#form-seg").innerHTML = META.forms.map((f) => `<button type="button" data-form="${f}" aria-pressed="${f === state.form}">${FORM_NAME[f]}</button>`).join("");
+    $("#view-seg").innerHTML = Object.keys(VIEW_NAME).map((v) => `<button type="button" data-view="${v}" aria-pressed="${v === state.view}">${VIEW_NAME[v]}</button>`).join("");
   }
   $("#form-seg").addEventListener("click", (e) => { const b = e.target.closest("[data-form]"); if (b) { state.form = b.dataset.form; state.pin = null; renderAll(); } });
+  $("#view-seg").addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) { state.view = b.dataset.view; state.pin = null; renderAll(); } });
 
-  // ── the grid ──
-  function renderGrid() {
-    const N = GRID.notes, a = N.r61[state.form], b = N.r62[state.form], g = GRID.grid.r62[state.form], d5 = b.distinct[5], d7 = b.distinct[7];
-    const at = (n, k) => pct(g[n][k][0] / g[n][k][3]);
+  // ── the comparison, the notes, the grid ──
+  const rate = (c, i = 0) => (c && c[3] ? pct(c[i] / c[3]) : null);
+  function renderTop() {
+    const F = state.form, W = (m) => GRID.grid[m][F], C = (m) => GRID.cleared[m][F], N = GRID.notes, CH = GRID.chain;
+    const cols = [[5, 3], [5, 4], [7, 5], [7, 6]];  // [minerals, accounted for]: two left, one left
+    const td = (v) => (v == null ? '<td class="none"></td>' : `<td style="--v:${v}"><span class="v">${v}</span></td>`);
+    $("#lead").innerHTML = `<thead><tr><th></th>${cols.map(([n, k]) => `<th class="cap" colspan="2">${n} minerals, ${n - k === 2 ? "two left" : "the last one left"}</th>`).join("")}</tr>` +
+      `<tr><th class="row">a mineral still left named, %</th>${cols.map(() => "<th>whole</th><th>cleared</th>").join("")}</tr></thead><tbody>` +
+      MODELS.map((m) => `<tr><th class="row" scope="row">${m.key} <span class="what">${esc(m.what)}</span></th>${cols.map(([n, k]) => td(rate(W(m.key)[n][k])) + td(rate(C(m.key)[n][k]))).join("")}</tr>`).join("") + "</tbody>";
+    const w = (m, n, k, i = 0) => rate(W(m)[n][k], i), c = (m, n, k, i = 0) => rate(C(m)[n][k], i);
+    const rep = Math.max(...[2, 3, 4, 5, 6, 7].flatMap((n) => Object.values(W("r62")[n]).map((x) => pct(x[4] / x[3]))));
+    const b = N.r62[F], a = N.r61[F], sh = (m, n) => pct(CH[m][F][n][0]);
     $("#notes").innerHTML = [
-      `<li><b>Read along a row.</b> On five-mineral samples r62 names a mineral still due on ${at(5, 1)} % with one name declared, ${at(5, 2)} % with two and ${at(5, 3)} % with three; on seven-mineral samples ${at(7, 1)}, ${at(7, 2)}, ${at(7, 3)} and ${at(7, 4)} % with four. The pooled "past three" figure looked like a drop because only large samples have a fourth name, and large samples are hard at every step. r61 is the one with a cliff: past three names it stops on ${pct(GRID.grid.r61[state.form][5][3][1] / GRID.grid.r61[state.form][5][3][3])} % of five-mineral samples.</li>`,
-      `<li><b>Most right answers are one mineral named again.</b> A right answer is any mineral still due, so a mineral the model recognises scores at every step until it is declared. On five-mineral samples r62 is right at ${d5[0].toFixed(1)} of 5 steps and names ${d5[1].toFixed(1)} distinct minerals; on seven, ${d7[0].toFixed(1)} of 7 steps and ${d7[1].toFixed(1)} minerals, none at all on ${pct(d7[2])} % of samples (r61: ${N.r61[state.form].distinct[7][0].toFixed(1)} steps, ${N.r61[state.form].distinct[7][1].toFixed(1)} minerals). ${pct(b.same)} % of r62's right answers repeat its answer of the step before (r61 ${pct(a.same)} %). A mineral after the leader is named at some step on ${b.ever[5].slice(1).map(pct).join(", ")} % of five-mineral samples by its place in the order: the same early or late. r62's best cases below are one mineral, the last to be declared, named at every step.</li>`,
-      `<li><b>The fall along a row is the shrinking set still due, not the names declared.</b> Each declared name takes one candidate away. With one mineral left (outlined) the answer is right only when that one is a mineral the model recognises: ${at(5, 4)} % at five minerals, ${at(7, 6)} % at seven. One count habit is left: with six names declared r62 stops on ${pct(g[7][6][1] / g[7][6][3])} % of seven-mineral samples, the top of what it trained on.</li>`,
-      `<li><b>The invented names fit nothing.</b> An invented mineral has ${b.invented_bands.toFixed(1)} of its ${META.top} strongest bands on a band the declared minerals leave unexplained (a right name ${b.right_bands.toFixed(1)}), and only ${pct(b.invented_elements)} % have all their elements in the sample. They are guesses where r61 stopped, not look-alikes.</li>`,
+      `<li><b>Nothing is cleared in the declared rows.</b> There, every name is declared on the whole block: no assignment, no band removed. It is the form the RL stage trained, and the first view here. <i>Cleared</i> is the same step with every band a declared mineral owns taken out and no name listed: what the fresh chain asks after a perfect assignment.</li>`,
+      `<li><b>Cleared, the late names are the easy ones.</b> With two minerals left r61 names one of them on ${c("r61", 5, 3)} % of five-mineral samples and ${c("r61", 7, 5)} % of seven (whole block: ${w("r61", 5, 3)} and ${w("r61", 7, 5)} %, its count stop). The last mineral alone is named on ${c("r61", 5, 4)} and ${c("r61", 7, 6)} %. r62 is the same within a few points there (${c("r62", 5, 3)} / ${c("r62", 7, 5)} and ${c("r62", 5, 4)} / ${c("r62", 7, 6)} %), and ahead where more minerals are still in the block: at seven minerals with one to four removed, ${[1, 2, 3, 4].map((k) => c("r62", 7, k)).join(", ")} % against r61's ${[1, 2, 3, 4].map((k) => c("r61", 7, k)).join(", ")}.</li>`,
+      `<li><b>It is not looping.</b> The probe declares the gold name whatever the model answered, so the mineral it named is still due and naming it again is right; a name already declared comes back on at most ${rep} % of r62's steps. On the whole block that one mineral is most of what it can pick out: at seven minerals r62 is right at ${b.distinct[7][0].toFixed(1)} of 7 steps on ${b.distinct[7][1].toFixed(1)} distinct minerals (r61 ${a.distinct[7][0].toFixed(1)} on ${a.distinct[7][1].toFixed(1)}). Cleared, it is right at ${b.cleared[7][0].toFixed(1)} steps on ${b.cleared[7][1].toFixed(1)} minerals (r61 ${a.cleared[7][0].toFixed(1)} on ${a.cleared[7][1].toFixed(1)}).</li>`,
+      `<li><b>What stays hard is the crowded block.</b> The first name falls with the sample's size: r61 ${w("r61", 2, 0)}, ${w("r61", 5, 0)} and ${w("r61", 7, 0)} % at two, five and seven minerals, and the cleared ask with six or five of seven still in the block is no better (${c("r61", 7, 1)} and ${c("r61", 7, 2)} %). Those early steps set the chain: on its own names and its own assignments r61's fresh chain names ${sh("r61", 5)} % of the minerals at five and ${sh("r61", 7)} % at seven.</li>`,
+      `<li><b>The invented names fit nothing.</b> On the whole block an invented mineral has ${b.invented_bands.toFixed(1)} of its ${META.top} strongest bands on an unexplained band (a right name ${b.right_bands.toFixed(1)}), and ${pct(b.invented_elements)} % have all their elements in the sample.</li>`,
     ].join("");
+    const G = (m) => (cleared() ? C(m) : W(m));
     $("#grids").innerHTML = MODELS.map((m) => {
-      const G = GRID.grid[m.key][state.form];
-      const head = '<tr><th></th><th class="cap" colspan="7">names declared →</th></tr><tr><th class="row">minerals</th>' + [0, 1, 2, 3, 4, 5, 6].map((k) => `<th scope="col">${k}</th>`).join("") + "</tr>";
+      const head = `<tr><th></th><th class="cap" colspan="7">${cleared() ? "minerals removed →" : "names declared →"}</th></tr><tr><th class="row">minerals</th>` + [0, 1, 2, 3, 4, 5, 6].map((k) => `<th scope="col">${k}</th>`).join("") + "</tr>";
       const body = [2, 3, 4, 5, 6, 7].map((n) => `<tr><th class="row" scope="row">${n}</th>` + [0, 1, 2, 3, 4, 5, 6].map((k) => {
-        const c = G[n][k];
-        if (!c) return '<td class="none"></td>';
-        const [r, s, i, t] = c, v = pct(r / t);
-        return `<td style="--v:${v}" class="${k === n - 1 && n > 2 ? "last" : ""}" title="${n} minerals, ${k} declared: right ${v} %, stops ${pct(s / t)} %, invents ${pct(i / t)} % (${t} samples)"><span class="v">${v}</span><span class="o">s${pct(s / t)} i${pct(i / t)}</span></td>`;
+        const x = G(m.key)[n][k];
+        if (!x || !x[3]) return '<td class="none"></td>';
+        const [r, s, i, t] = x, v = pct(r / t);
+        return `<td style="--v:${v}" class="${k === n - 1 && n > 2 ? "last" : ""}" title="${n} minerals, ${k} ${cleared() ? "removed" : "declared"}: right ${v} %, stops ${pct(s / t)} %, invents ${pct(i / t)} % (${t} samples)"><span class="v">${v}</span><span class="o">s${pct(s / t)} i${pct(i / t)}</span></td>`;
       }).join("") + "</tr>").join("");
       return `<div class="gridbox"><div><span class="who">${m.key}</span> <span class="what">${esc(m.what)}</span></div><div class="tblwrap"><table class="grid"><thead>${head}</thead><tbody>${body}</tbody></table></div></div>`;
     }).join("");
+    $("#gridkey").innerHTML = `<span><b>${cleared() ? "The block cleared, asked fresh" : "The whole block, names declared"}</b> (the Block toggle switches)</span><span><span class="sw ramp"></span>greedy answer names a mineral still ${cleared() ? "in the block" : "due"}, % of samples</span><span><span class="sw last"></span>one mineral left</span><span>under each, in %: <span class="mono">s</span> it stops · <span class="mono">i</span> it invents a name</span>`;
   }
 
   // ── the sample list ──
@@ -218,24 +242,31 @@ pre.prompt .blank { background: var(--blank); color: var(--card); border-radius:
   function renderList() {
     const groups = [[5, "Five minerals"], [7, "Seven minerals"]];
     $("#list").innerHTML = groups.map(([n, title]) => `<h3>${title}</h3>` + SAMPLES.filter((s) => s.n === n).map((s) => {
-      const sc = s.forms[state.form].score, ds = s.forms[state.form].distinct;
+      const f = s.forms[state.form], sc = cleared() ? f.score_cleared : f.score, ds = cleared() ? f.distinct_cleared : f.distinct;
       return `<button type="button" class="item" data-id="${s.id}" aria-current="${s.id === state.id}"><span class="nm"><span>${esc(leader(s))} + ${s.n - 1}</span><span class="chip ${s.rank === "best" ? "HIT" : "MISS"}">${s.rank}</span></span>` +
-        `<span class="cd">steps right of ${s.n} (minerals named): ${MODELS.map((m) => `${m.key} ${sc[m.key]} (${ds[m.key]})`).join(" · ")}</span></button>`;
+        `<span class="cd">${cleared() ? "cleared" : "whole"}: steps right of ${s.n} (minerals named): ${MODELS.map((m) => `${m.key} ${sc[m.key]} (${ds[m.key]})`).join(" · ")}</span></button>`;
     }).join("")).join("");
   }
   $("#list").addEventListener("click", (e) => { const b = e.target.closest("[data-id]"); if (b) { state.id = b.dataset.id; state.pin = null; const s = cur(); state.k = Math.min(3, s.n - 1); renderAll(); } });
   const cur = () => SAMPLES.find((s) => s.id === state.id);
 
+  // ── what is asked at a step, in the view ──
+  function askOf(st, n) {
+    if (!cleared() || st.k === 0) return { ok: true, prompt: st.prompt, answers: st.answers, due: st.due, bands: st.free, k: st.k };
+    if (st.cleared) return { ok: true, prompt: st.cleared.prompt, answers: st.cleared.answers, due: st.cleared.left, bands: st.cleared.bands, k: st.k };
+    return { ok: false, k: st.k, due: [], why: st.k >= n ? "every mineral is removed: nothing is left to ask" : "fewer than two bands are left: not asked" };
+  }
+
   // ── an answer chip ──
-  const CLS = (a, step) => a.cls === "due" ? "HIT" : a.cls === "stop" ? (step.due.length ? "MISS" : "HIT") : a.cls === "invented" ? "MISS" : a.cls === "repeat" ? "NEAR" : "NONE";
-  const WHAT = { due: "a mineral still due", stop: "the stop", invented: "a mineral not in the sample", repeat: "one already declared", unknown: "not a mineral of the pool", empty: "nothing" };
+  const CLS = (a, ask) => a.cls === "due" ? "HIT" : a.cls === "stop" ? (ask.due.length ? "MISS" : "HIT") : a.cls === "invented" ? "MISS" : a.cls === "repeat" ? "NEAR" : "NONE";
+  const WHAT = () => ({ due: cleared() ? "a mineral still in the block" : "a mineral still due", stop: "the stop", invented: "a mineral not in the sample", repeat: cleared() ? "one already removed" : "one already declared", unknown: "not a mineral of the pool", empty: "nothing" });
   const show = (a) => a.cls === "stop" ? "■ stop" : a.name ? (a.name.length > 30 ? a.name.slice(0, 29) + "…" : a.name) : "(empty)";
-  function chip(a, step, model, where) {
+  function chip(a, ask) {
     const f = cur().forms[state.form], nref = a.on_free != null ? refOf(f, keyOf(f, a.name)).length || META.top : META.top;
-    const tip = `${WHAT[a.cls]}${a.elements ? ` · ${a.elements}` : ""}${a.on_free != null ? ` · ${a.on_free} of its ${nref} strongest bands on unexplained bands` : ""}`;
-    const pressed = state.pin && state.pin.name === a.name && state.pin.k === step.k;
+    const tip = `${WHAT()[a.cls]}${a.elements ? ` · ${a.elements}` : ""}${a.on_free != null ? ` · ${a.on_free} of its ${nref} strongest bands on unexplained bands` : ""}`;
+    const pressed = state.pin && state.pin.name === a.name && state.pin.k === ask.k;
     const can = a.cls !== "stop" && a.on_free != null;
-    return `<${can ? "button type=\"button\"" : "span"} class="chip ${CLS(a, step)}" title="${esc(tip)}"${can ? ` data-pin="${esc(a.name)}" data-k="${step.k}" aria-pressed="${!!pressed}"` : ""}>${esc(show(a))}${a.times ? `<span class="x">×${a.times}</span>` : ""}${where && a.on_free != null && a.cls !== "stop" ? `<span class="x">${a.times ? "· " : ""}${a.on_free}/${nref}</span>` : ""}</${can ? "button" : "span"}>`;
+    return `<${can ? "button type=\"button\"" : "span"} class="chip ${CLS(a, ask)}" title="${esc(tip)}"${can ? ` data-pin="${esc(a.name)}" data-k="${ask.k}" aria-pressed="${!!pressed}"` : ""}>${esc(show(a))}${a.times ? `<span class="x">×${a.times}</span>` : ""}${a.on_free != null && a.cls !== "stop" ? `<span class="x">${a.times ? "· " : ""}${a.on_free}/${nref}</span>` : ""}</${can ? "button" : "span"}>`;
   }
 
   // ── the block ──
@@ -248,7 +279,7 @@ pre.prompt .blank { background: var(--blank); color: var(--card); border-radius:
   const refOf = (f, key) => f.refs[key] || (f.minerals.find((m) => m.name === key) || {}).ref || [];
   const pinRef = (f) => refOf(f, state.pin.key);
   function spectrum(f, step) {
-    const W = 1100, H = 210, L = 16, R = 16, T = 26, B = 34, bands = f.bands;
+    const W = 1100, H = 210, L = 16, R = 16, T = 26, B = 34, bands = f.bands, off = cleared() && step.k > 0;
     const [lo, hi] = span(f);
     const X = (p) => L + ((p - lo) / (hi - lo)) * (W - L - R), Y = (r) => H - B - Math.max(0.02, r) * (H - T - B);
     const gone = new Set(f.minerals.filter((m) => step.declared.includes(m.name)).map((m) => m.phase));
@@ -259,9 +290,10 @@ pre.prompt .blank { background: var(--blank); color: var(--card); border-radius:
     for (let t = Math.ceil(lo / stepT) * stepT; t <= hi; t += stepT) g += `<line x1="${X(t)}" x2="${X(t)}" y1="${H - B}" y2="${H - B + 4}" stroke="var(--line)"/><text x="${X(t)}" y="${H - B + 16}" text-anchor="middle">${t}</text>`;
     g += `<text x="${W - R}" y="${H - 2}" text-anchor="end">Raman shift, cm⁻¹</text>`;
     for (const [p, r, o] of bands) {
-      const st = statusOf(o, gone), isHot = hot && o.includes(hot.phase);
+      const st = statusOf(o, gone), isHot = hot && o.includes(hot.phase), out = off && st !== "free";
       const who = o.map((i) => f.minerals.find((m) => m.phase === i).name).join(" + ");
-      g += `<line x1="${X(p)}" x2="${X(p)}" y1="${H - B}" y2="${Y(r)}" stroke="${isHot ? "var(--blank)" : COL[st]}" stroke-width="${isHot ? 4 : 2.5}" stroke-linecap="round"><title>${p} cm⁻¹ · rel ${Math.round(100 * r)} · ${esc(who)}${st === "gone" ? " (declared)" : st === "both" ? " (shared with a declared mineral)" : ""}</title></line>`;
+      const note = out ? " (removed: not shown to the model)" : st === "gone" ? " (declared)" : st === "both" ? " (shared with a declared mineral)" : "";
+      g += `<line x1="${X(p)}" x2="${X(p)}" y1="${H - B}" y2="${Y(r)}" stroke="${isHot ? "var(--blank)" : out ? "var(--line)" : COL[st]}" stroke-width="${isHot ? 4 : out ? 1 : 2.5}" stroke-linecap="round"${out ? ' stroke-dasharray="3 3"' : ""}><title>${p} cm⁻¹ · rel ${Math.round(100 * r)} · ${esc(who)}${note}</title></line>`;
     }
     if (state.pin && state.pin.k === step.k) {
       const ref = pinRef(f);
@@ -308,55 +340,71 @@ pre.prompt .blank { background: var(--blank); color: var(--card); border-radius:
   }
 
   // ── the sample ──
+  const ENDED = { stop: "it stops", repeat: "it repeats a name", floor: "the remainder runs out", gate: "its assignment is refused at the gate", "assign failed": "its assignment fails", "name cap": "it reaches the cap of 8 names", empty: "it writes an empty name" };
+  function chain(f, s, key) {
+    return MODELS.filter((m) => f[key][m.key]).map((m) => {
+      const r = f[key][m.key];
+      return `<div class="run"><span class="m">${m.key}</span>${r.names.length ? r.names.map((x) => `<span class="chip ${x.cls === "due" ? "HIT" : x.cls === "repeat" ? "NEAR" : x.cls === "unknown" ? "NONE" : "MISS"}">${esc(x.name.length > 30 ? x.name.slice(0, 29) + "…" : x.name)}</span>`).join('<span class="arrow">→</span>') : '<span class="muted">no name</span>'}<span class="end">then ${ENDED[r.ended] || r.ended}; ${r.found} of ${s.n} named</span></div>`;
+    }).join("");
+  }
   function renderWalk() {
-    const s = cur(), f = s.forms[state.form], step = f.steps[state.k];
-    const mins = f.minerals.map((m, i) => `<tr data-hot="${esc(m.name)}" class="${step.declared.includes(m.name) ? "done" : ""}${state.hot === m.name ? " hot" : ""}"><td class="num">${i + 1}</td><td>${esc(m.name)}${m.leader ? ' <span class="muted">(twice the share)</span>' : ""}</td><td class="el">${esc(m.elements)}</td><td class="num">${m.own}</td><td class="num">${Math.round(100 * m.top_rel)}</td><td>${step.declared.includes(m.name) ? "declared" : '<span style="color:var(--accent)">due</span>'}</td></tr>`).join("");
-    const rows = f.steps.map((st) => `<tr class="step" data-k="${st.k}" aria-selected="${st.k === state.k}" tabindex="0"><td class="k">${st.k} declared</td><td class="due">${st.due.length ? esc(st.due.join(", ")) : '<span class="muted">none: the stop is due</span>'}</td><td class="num">${st.free}</td>` +
-      MODELS.map((m) => `<td>${chip(st.answers[m.key].greedy, st, m.key, true)}</td>`).join("") + "</tr>").join("") +
-      `<tr class="sum"><td colspan="3">steps right of ${s.n} · distinct minerals named</td>${MODELS.map((m) => `<td>${f.score[m.key]} · ${f.distinct[m.key]}</td>`).join("")}</tr>`;
+    const s = cur(), f = s.forms[state.form], step = f.steps[state.k], ask = askOf(step, s.n), V = cleared();
+    const left = V && step.cleared ? step.cleared.left : null;
+    const at = (m) => step.declared.includes(m.name) ? (V ? "removed" : "declared") : V && left && !left.includes(m.name) ? '<span class="muted">no band left</span>' : `<span style="color:var(--accent)">${V ? "in the block" : "due"}</span>`;
+    const mins = f.minerals.map((m, i) => `<tr data-hot="${esc(m.name)}" class="${step.declared.includes(m.name) ? "done" : ""}${state.hot === m.name ? " hot" : ""}"><td class="num">${i + 1}</td><td>${esc(m.name)}${m.leader ? ' <span class="muted">(twice the share)</span>' : ""}</td><td class="el">${esc(m.elements)}</td><td class="num">${m.own}</td><td class="num">${Math.round(100 * m.top_rel)}</td><td>${at(m)}</td></tr>`).join("");
+    const rows = f.steps.map((st) => {
+      const a = askOf(st, s.n);
+      return `<tr class="step" data-k="${st.k}" aria-selected="${st.k === state.k}" tabindex="0"><td class="k">${st.k} ${V ? "removed" : "declared"}</td>` +
+        (a.ok ? `<td class="due">${a.due.length ? esc(a.due.join(", ")) : '<span class="muted">none: the stop is due</span>'}</td><td class="num">${a.bands}</td>` + MODELS.map((m) => `<td>${chip(a.answers[m.key].greedy, a)}</td>`).join("")
+          : `<td class="due muted" colspan="${2 + MODELS.length}">${a.why}</td>`) + "</tr>";
+    }).join("") + `<tr class="sum"><td colspan="3">steps right of ${s.n} · distinct minerals named</td>${MODELS.map((m) => `<td>${(V ? f.score_cleared : f.score)[m.key]} · ${(V ? f.distinct_cleared : f.distinct)[m.key]}</td>`).join("")}</tr>`;
     const outside = state.pin && state.pin.k === step.k ? pinRef(f).filter((p) => p < span(f)[0] || p > span(f)[1]).length : 0;
     const pinNote = state.pin && state.pin.k === step.k
-      ? `Markers above the plot: the ${pinRef(f).length} strongest reference bands of <b>${esc(state.pin.key)}</b>${state.pin.elements ? ` (${esc(state.pin.elements)})` : ""}; ${state.pin.on_free} of them sit on a band the declared minerals leave unexplained${outside ? `, ${outside} lie outside the block's range and are not drawn` : ""}.`
+      ? `Markers above the plot: the ${pinRef(f).length} strongest reference bands of <b>${esc(state.pin.key)}</b>${state.pin.elements ? ` (${esc(state.pin.elements)})` : ""}; ${state.pin.on_free} of them sit on a band the ${V ? "removed" : "declared"} minerals leave unexplained${outside ? `, ${outside} lie outside the block's range and are not drawn` : ""}.`
       : "Click a named answer to lay that mineral's reference bands over the plot.";
-    const answers = MODELS.map((m) => {
-      const a = step.answers[m.key];
-      return `<div class="ans"><div class="m">${m.key}<small>${esc(m.what)}</small></div><div><div class="row"><span class="lbl">greedy</span>${chip(a.greedy, step, m.key, true)}</div>` +
-        `<div class="row" style="margin-top:5px"><span class="lbl">${META.k_samples} samples</span>${a.samples.map((x) => chip(x, step, m.key, true)).join("")}</div></div></div>`;
+    const answers = !ask.ok ? "" : MODELS.map((m) => {
+      const a = ask.answers[m.key];
+      return `<div class="ans"><div class="m">${m.key}<small>${esc(m.what)}</small></div><div><div class="row"><span class="lbl">greedy</span>${chip(a.greedy, ask)}</div>` +
+        `<div class="row" style="margin-top:5px"><span class="lbl">${META.k_samples} samples</span>${a.samples.map((x) => chip(x, ask)).join("")}</div></div></div>`;
     }).join("");
-    const runs = MODELS.filter((m) => f.as_run[m.key]).map((m) => {
-      const r = f.as_run[m.key];
-      return `<div class="run"><span class="m">${m.key}</span>${r.names.map((x) => `<span class="chip ${x.cls === "due" ? "HIT" : x.cls === "repeat" ? "NEAR" : "MISS"}" title="${WHAT[x.cls]}">${esc(x.name)}</span>`).join('<span class="arrow">→</span>')}<span class="end">then ${r.ended === "stop" ? "it stops" : r.ended === "repeat" ? "it repeats a name" : r.ended}; ${r.found} of ${s.n} named</span></div>`;
-    }).join("");
+    const declared = chain(f, s, "as_run"), fresh = chain(f, s, "fresh_run");
+    const legend = V && step.k > 0
+      ? `<span><span class="sw" style="background:var(--accent)"></span>shown to the model</span><span><span class="sw" style="background:var(--line)"></span>removed with the first ${step.k} mineral${step.k > 1 ? "s" : ""} (dashed: not in the prompt)</span>`
+      : `<span><span class="sw" style="background:var(--accent)"></span>a mineral still due</span><span><span class="sw" style="background:var(--gone)"></span>a declared mineral's</span><span><span class="sw" style="background:var(--near)"></span>shared by both</span>`;
     $("#walk").innerHTML = `
       <section class="panel">
         <div class="walk-head"><div><h2>${esc(leader(s))} and ${s.n - 1} more · ${FORM_NAME[state.form]}</h2>
-          <div class="cond">${f.bands.length} bands shown${f.elements ? ` · elements line <span class="mono">${esc(f.elements)}</span>` : " · no elements line"} · a ${s.rank} case for r62 by steps right</div></div></div>
-        <div class="tblwrap"><table class="tbl minerals"><thead><tr><th class="num">#</th><th>mineral, in the order the names are declared</th><th>elements</th><th class="num">bands of its own</th><th class="num">strongest band</th><th>at this step</th></tr></thead><tbody>${mins}</tbody></table></div>
+          <div class="cond">${f.bands.length} bands in the whole block${f.elements ? ` · elements line <span class="mono">${esc(f.elements)}</span>` : " · no elements line"} · a ${s.rank} case for r62 by steps right on the whole block</div></div></div>
+        <div class="tblwrap"><table class="tbl minerals"><thead><tr><th class="num">#</th><th>mineral, in the order they are ${V ? "removed" : "declared"}</th><th>elements</th><th class="num">bands of its own</th><th class="num">strongest band</th><th>at this step</th></tr></thead><tbody>${mins}</tbody></table></div>
       </section>
       <section class="panel">
-        <h2>One more gold name declared at each step</h2>
-        <p class="muted" style="font-size:14px;max-width:95ch">Every declared name explains its own bands away, so each step leaves fewer and weaker bands to name from. Click a step to see its prompt.</p>
-        <div class="tblwrap"><table class="tbl steps"><thead><tr><th>step</th><th>still due</th><th class="num">unexplained bands</th>${MODELS.map((m) => `<th>${m.key} answers</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>
-        <div class="keyline"><span class="chip HIT">a mineral still due · or the stop when none is</span><span class="chip MISS">a mineral not in the sample · or a stop too early</span><span class="chip NEAR">one already declared</span><span>after a name: how many of its strongest reference bands (up to ${META.top}) sit on unexplained bands</span></div>
+        <h2>${V ? "One more gold mineral's bands removed at each step, the name asked fresh" : "One more gold name declared at each step, on the whole block"}</h2>
+        <p class="muted" style="font-size:14px;max-width:95ch">${V ? "Every band a removed mineral owns is taken out (a band it shares with a later mineral goes with it); no name is listed and slot 1 is blank. Step 0 is the whole block." : "Nothing is removed: every band stays in the prompt and only the list of names grows."} Click a step to see its prompt.</p>
+        <div class="tblwrap"><table class="tbl steps"><thead><tr><th>step</th><th>${V ? "left in the block" : "still due"}</th><th class="num">${V ? "bands shown" : "unexplained bands"}</th>${MODELS.map((m) => `<th>${m.key} answers</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>
+        <div class="keyline"><span class="chip HIT">${V ? "a mineral still in the block" : "a mineral still due · or the stop when none is"}</span><span class="chip MISS">a mineral not in the sample · or a stop too early</span><span class="chip NEAR">${V ? "one already removed" : "one already declared"}</span><span>after a name: how many of its strongest reference bands (up to ${META.top}) sit on ${V ? "bands shown" : "unexplained bands"}</span></div>
       </section>
       <section class="panel">
-        <h2>Step ${step.k}: ${step.k} declared, ${step.due.length ? `${step.due.length} still due` : "nothing left to name"}</h2>
-        <div class="legend"><span><span class="sw" style="background:var(--accent)"></span>a mineral still due</span><span><span class="sw" style="background:var(--gone)"></span>a declared mineral's</span><span><span class="sw" style="background:var(--near)"></span>shared by both</span><span><span class="sw" style="background:var(--blank)"></span>the mineral under the pointer (first table)</span></div>
+        <h2>Step ${step.k}: ${step.k} ${V ? "removed" : "declared"}, ${ask.ok ? (ask.due.length ? `${ask.due.length} ${V ? "left in the block" : "still due"}` : "nothing left to name") : "not asked"}</h2>
+        <div class="legend">${legend}<span><span class="sw" style="background:var(--blank)"></span>the mineral under the pointer (first table)</span></div>
         <div class="spec-wrap">${spectrum(f, step)}</div>
-        <div class="pin">${pinNote}</div>
+        ${ask.ok ? `<div class="pin">${pinNote}</div>
         <div class="two">
           <div style="display:grid;gap:8px;min-width:0"><div class="eyebrow">What each model writes in the blank</div><div class="answers">${answers}</div></div>
-          <div style="display:grid;gap:6px;min-width:0"><div class="eyebrow">The prompt as sent (indented here; the model gets each block on one line)</div><pre class="prompt" tabindex="0">${pretty(step.prompt, f, step)}</pre>
-            <div class="keyline"><span>Band colours as in the plot: grey = a declared mineral's, blue = unexplained, amber = shared.</span></div></div>
-        </div>
+          <div style="display:grid;gap:6px;min-width:0"><div class="eyebrow">The prompt as sent (indented here; the model gets each block on one line)</div><pre class="prompt" tabindex="0">${pretty(ask.prompt, f, step)}</pre>
+            <div class="keyline"><span>${V && step.k > 0 ? "Only the bands no removed mineral owns are in the prompt, at the strength the whole block showed them." : "Band colours as in the plot: grey = a declared mineral's, blue = unexplained, amber = shared."}</span></div></div>
+        </div>` : `<p class="muted">In the cleared view ${ask.why}.</p>`}
       </section>
-      ${runs ? `<section class="panel"><h2>The declared chain on its own names</h2><p class="muted" style="font-size:14px">Each model's own answers declared, not the gold names: what the chain does when nobody corrects it (run for r61 and r62; r63's was not run).</p><div class="runs">${runs}</div></section>` : ""}`;
+      <section class="panel"><h2>The chains on their own</h2>
+        <p class="muted" style="font-size:14px;max-width:95ch">No gold name fed back: each model's own answers carried forward.</p>
+        ${fresh ? `<h3>The fresh chain: its own names, its own assignments clearing the block</h3><div class="runs">${fresh}</div>` : ""}
+        ${declared ? `<h3 style="margin-top:6px">The declared chain: its own names declared on the whole block (not run for r63)</h3><div class="runs">${declared}</div>` : ""}
+      </section>`;
   }
   $("#walk").addEventListener("click", (e) => {
     const p = e.target.closest("[data-pin]");
     if (p) {
-      const s = cur(), f = s.forms[state.form], k = +p.dataset.k, step = f.steps[k];
-      const all = MODELS.flatMap((m) => [step.answers[m.key].greedy, ...step.answers[m.key].samples]);
+      const s = cur(), f = s.forms[state.form], k = +p.dataset.k, ask = askOf(f.steps[k], s.n);
+      const all = MODELS.flatMap((m) => [ask.answers[m.key].greedy, ...ask.answers[m.key].samples]);
       const a = all.find((x) => x.name === p.dataset.pin && x.on_free != null);
       const key = keyOf(f, a.name);
       state.pin = state.pin && state.pin.name === a.name && state.pin.k === k ? null : { name: a.name, key, k, cls: a.cls, elements: a.elements, on_free: a.on_free };
@@ -377,9 +425,7 @@ pre.prompt .blank { background: var(--blank); color: var(--card); border-radius:
   });
   $("#walk").addEventListener("mouseleave", () => { if (state.hot) { state.hot = null; const s = cur(), f = s.forms[state.form]; $(".spec-wrap").innerHTML = spectrum(f, f.steps[state.k]); document.querySelectorAll("tr[data-hot]").forEach((x) => x.classList.remove("hot")); } });
 
-  function renderAll() { renderForm(); renderGrid(); renderList(); renderWalk(); }
+  function renderAll() { renderSegs(); renderTop(); renderList(); renderWalk(); }
   renderAll();
 })();
 </script>
-</content>
-</invoke>

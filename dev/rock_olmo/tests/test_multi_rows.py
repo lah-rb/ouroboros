@@ -49,6 +49,15 @@ def test_the_elements():
     assert MR.same_elements(s, ["Alphaite"]) is False  # Betaite brings Si
 
 
+def test_the_block_cleared_of_the_first_minerals():
+    s, names = sample(), ["Alphaite", "Betaite", "Gammaite"]
+    assert MR.remainder_keep(s, names, 0) == ([100, 200, 300, 400, 500, 600, 700, 800], names)
+    assert MR.remainder_keep(s, names, 1) == ([400, 500, 600, 700], ["Betaite", "Gammaite"])  # 800, shared with the removed leader, goes with it
+    assert MR.remainder_keep(s, names, 2) == ([600, 700], ["Gammaite"])
+    assert MR.remainder_keep(s, ["Gammaite", "Betaite", "Alphaite"], 2) == ([100, 200, 300], ["Alphaite"])  # by the order given
+    assert MR.remainder_keep(s, names, 3) == ([], [])
+
+
 def test_the_families_and_their_reward_fields():
     p7.FORMAT = "xml8"
     rows = MR.rows_of(sample(), "libs", random.Random(1), [float(x) for x in range(900, 1500, 7)], p7)

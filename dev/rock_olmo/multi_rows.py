@@ -121,6 +121,16 @@ def same_elements(s, declared: list[str]) -> bool:
     return all(set(el[m].split()) <= have for m in el if m not in declared)
 
 
+def remainder_keep(s, names: list[str], j: int) -> tuple[list[int], list[str]]:
+    """The block cleared of the first j minerals: the bands none of names[:j] owns (a band they share with a later
+    mineral goes with them), and the minerals of names[j:] that still hold one of those bands."""
+    idx = {m: i for i, (m, _) in enumerate(s.phases)}
+    gone = {idx[m] for m in names[:j]}
+    keep = [b for b, _, o in s.bands if not (o & gone)]
+    held = set(keep)
+    return keep, [m for m in names[j:] if any(idx[m] in o for b, _, o in s.bands if b in held)]
+
+
 def rows_of(s, form: str, rng: random.Random, pool: list, p7, dilute: tuple | list | None = None) -> list[dict]:
     """Every family's rows for one block (p7 = probe_xml7 with FORMAT "xml8"); `dilute` = (mineral, its elements, its
     peaks) of a further mineral for the impurity row, or a list of them (an impurity row each)."""
@@ -152,12 +162,8 @@ def rows_of(s, form: str, rng: random.Random, pool: list, p7, dilute: tuple | li
         add("junk_stop", n - 1, p7.slot_prompt8(twin, names[:-1], p7.x4.elements_of(twin) if libs else None), names[:-1], phases=names[:-1],
             n_bands=len(twin.bands), junk=own_last)  # fmt: skip
     for j in range(1, n):
-        gone = {idx[m] for m in names[:j]}
-        keep = [b for b, _, o in s.bands if not (o & gone)]
-        if len(keep) < MIN_BANDS:
-            continue
-        still = [m for m in names[j:] if any(idx[m] in o for b, _, o in s.bands if b in set(keep))]
-        if not still:
+        keep, still = remainder_keep(s, names, j)
+        if len(keep) < MIN_BANDS or not still:
             continue
         add("remainder", j, p7.slot_prompt8(p7.remainder_sample(s, keep), [], elements_left(s, names[:j]) if libs else None), names[:j], phases=names[:j] + still,
             n_bands=len(keep), left=len(still))  # fmt: skip

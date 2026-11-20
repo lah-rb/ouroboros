@@ -84,9 +84,25 @@ def test_the_grid_counts_right_stop_and_invented_by_minerals_and_names_declared(
     rows = {("libs", 0, 3, 0): row("first", "missing"), ("libs", 1, 3, 0): row("first", "outsider"), ("libs", 0, 3, 2): row("declared", "stop"),
             ("libs", 1, 3, 2): row("declared", "declared"), ("libs", 0, 3, 3): row("stop", "stop"), ("raman", 0, 2, 1): row("declared", "missing")}  # fmt: skip
     g = pc.grid({"m": rows})["m"]
-    assert g["libs"][3] == {0: [1, 0, 1, 2], 1: [0, 0, 0, 0], 2: [0, 1, 0, 2]}  # the true-stop row (k = n) is not a name-due row
-    assert g["raman"][2] == {0: [0, 0, 0, 0], 1: [1, 0, 0, 1]}
+    assert g["libs"][3] == {0: [1, 0, 1, 2, 0], 1: [0, 0, 0, 0, 0], 2: [0, 1, 0, 2, 0]}  # the true-stop row (k = n) is not a name-due row
+    assert g["raman"][2] == {0: [0, 0, 0, 0, 0], 1: [1, 0, 0, 1, 0]}
+    rep = pc.grid({"m": {("libs", 0, 2, 1): row("declared", "repeat"), ("libs", 1, 2, 1): row("remainder", "missing")}})["m"]["libs"][2][1]
+    assert rep == [1, 0, 0, 2, 1]  # a name already declared is counted apart; the cleared asks (remainder rows) read the same way
     assert sorted(g["libs"]) == [2, 3, 4, 5, 6, 7] and sorted(g["libs"][7]) == list(range(7))
+
+
+def test_a_chains_own_names_are_classed_in_order():
+    names = ["Quartz", "Albite", "Calcite"]
+    got = pc.chain_classes(["Albite", "Graphite", "Albite", "otonite", "Quartz, a silica"], names, POOL, lambda a, m: a.strip().lower().split(",")[0] == m.lower())
+    assert [x["cls"] for x in got] == ["due", "invented", "repeat", "unknown", "due"]
+    assert [x["name"] for x in got][4] == "Quartz, a silica"  # the name as written
+    assert pc.chain_classes([], names, POOL, hit) == []
+
+
+def test_the_fresh_chains_shares_by_form_and_size():
+    rows = {("libs", ("A", "B")): {"share": 1.0, "extra": 0}, ("libs", ("C", "D")): {"share": 0.5, "extra": 1}, ("libs", ("A", "B", "C")): {"share": 1 / 3, "extra": 2},
+            ("raman", ("A", "B")): {"share": 0.5, "extra": 0}}  # fmt: skip
+    assert pc.chain_shares(rows) == {"libs": {2: [0.75, 0.5], 3: [0.3333, 2.0]}, "raman": {2: [0.5, 0.0]}}
 
 
 def test_the_template_carries_the_tokens_and_the_slots():
@@ -96,3 +112,4 @@ def test_the_template_carries_the_tokens_and_the_slots():
         assert t.count(token + ":") >= 3, token  # light, the dark media block, the dark attribute block
     assert 'prefers-color-scheme: dark' in t and ':root[data-theme="dark"]' in t and ':root:not([data-theme="light"])' in t
     assert "<title>The p31h Chains Demo</title>" in t
+    assert 'data-view="${v}"' in t and "GRID.cleared" in t  # the whole / cleared toggle and its grid

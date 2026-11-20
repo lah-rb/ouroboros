@@ -1,40 +1,58 @@
 # The p31h Chains Demo
 
-A page for one question about §31g (r62 = `p31h-c7-xml10-r62-s3`, direct GRPO over r61; r63 its repeat): do the names
-past three declared differ from the names before (the operator, 2026-11-20: "the picture should look similar to the
-ones it named before")? Local only: open **`p31h-chains.html`** in a browser. One self-contained file with the fonts
-and the data inside; it works offline.
+A page for two questions about §31g (r62 = `p31h-c7-xml10-r62-s3`, direct GRPO over r61; r63 its repeat). The first:
+do the names past three declared differ from the names before (the operator, 2026-11-20: "the picture should look
+similar to the ones it named before")? The second, on seeing the first answered: "Are the named bands not being
+cleared after assignment? ... How does it act if it is only shown the last two phase rows?" Local only: open
+**`p31h-chains.html`** in a browser. One self-contained file with the fonts and the data inside; it works offline.
+
+## The two views (the Block toggle)
+
+- **Whole, names declared.** The declared-slot row: every band stays in the prompt and the list of names grows by one
+  gold name a step. No assignment, nothing cleared. This is the form the RL stage trained.
+- **Cleared, asked fresh.** The same step with every band a removed mineral owns taken out (a band it shares with a
+  later mineral goes with it), no name listed, slot 1 blank, the elements line cut to what the removed minerals do not
+  explain: `multi_rows`' remainder row, what the fresh chain asks after a perfect assignment. Step 0 is the whole block.
 
 ## What it shows
 
-- **The grid.** For r61, r62 and r63: the greedy answer names a mineral still due, by the minerals in the sample (rows,
-  2 – 7) and the names declared (columns, 0 – 6), with the stop and invented-name rates under each figure and the
-  last-mineral step outlined. Read along a row: at a fixed sample size r62's naming falls gently from one name declared
-  to three and four, and the drop is at the last mineral. The pooled "past three" figure mixed sample sizes. Four notes
-  above the grid carry the numbers (they follow the form toggle); the second is the answer to the question: a right
-  answer is any mineral still due, and over a sample's steps the right answers are mostly **one mineral named again**
-  (r62 with LIBS at seven minerals: right at 1.9 of 7 steps, 1.1 distinct minerals).
-- **Ten samples**, chosen on r62 with LIBS: at five minerals the three it names most of and the three it names fewest
-  of, at seven two and two (ties by the tuple's number). For each:
-  - its minerals in the order the names are declared, with their elements, the bands only they own and their strongest
-    band (point at a row to light its bands in the plot);
-  - one row a step, k = 0 … n names declared: what is still due, how many bands no declared mineral owns, each
-    model's greedy answer (green: a mineral still due, or the stop when none is; red: a mineral not in the sample, or a
-    stop too early; amber: one already declared; grey: not a mineral of the pool) and, in the last row, its steps right
+- **The comparison.** With two minerals left and with the last one left, at five and seven minerals: a mineral still
+  left named, whole against cleared, for r61, r62 and r63. The whole block is what overwhelms the model (r61 0 %, its
+  count stop; r62 5 – 37 %); cleared, the late names are the easy ones (72 – 91 % with LIBS).
+- **Five notes** with the numbers (they follow the Form toggle): nothing is cleared in the declared rows; cleared, the
+  late names are easy; the model is not looping (the probe declares the gold name, so the mineral it named is still
+  due, and a right answer is ANY mineral still due — hence steps right against distinct minerals named); what stays
+  hard is the crowded block (the first names of a large sample), which sets the fresh chain on its own; the invented
+  names fit nothing.
+- **The grid** for the view: the greedy answer names a mineral still due / still in the block, by the minerals in the
+  sample (rows, 2 – 7) and the names declared / minerals removed (columns), with the stop and invented-name rates.
+- **Ten samples**, chosen on r62 with LIBS on the whole block: at five minerals the three it is right on at most steps
+  and the three at fewest, at seven two and two (ties by the tuple's number). For each, in the view:
+  - its minerals in the order they are declared / removed, with their elements, the bands only they own and their
+    strongest band (point at a row to light its bands in the plot);
+  - one row a step: what is still due / left in the block, the bands unexplained / shown, each model's greedy answer
+    (green: a mineral still due, or the stop when none is; red: a mineral not in the sample, or a stop too early;
+    amber: one already declared / removed; grey: not a mineral of the pool) and, in the last row, its steps right
     against the distinct minerals it named;
-  - for the selected step: the block as sticks (a declared mineral's bands grey, the unexplained ones blue, shared ones
-    amber), **the prompt as sent**, indented, with the blank marked and the bands coloured the same way, and every
-    model's greedy answer and its 8 samples at temperature 1 with their counts. A named answer carries how many of its 8
-    strongest reference bands sit on an unexplained band; click it to lay those reference bands over the plot;
-  - the declared chain as r61 and r62 ran it on their own names (`chain_scaling --declared`; not run for r63).
+  - for the selected step: the block as sticks (whole: a declared mineral's bands grey, the unexplained ones blue,
+    shared ones amber; cleared: the bands shown blue, the removed ones dashed), **the prompt as sent**, indented, with
+    the blank marked, and every model's greedy answer and its 8 samples at temperature 1 with their counts. A named
+    answer carries how many of its strongest reference bands sit on an unexplained band; click it to lay those
+    reference bands over the plot;
+  - the chains on their own, no gold name fed back: the fresh chain (own names, own assignments clearing the block;
+    r61, r62, r63) and the declared chain (own names declared on the whole block; r61 and r62).
 
 ## Where the numbers come from
 
-- The grid, the notes and every greedy answer: the §31g checks' rows on file,
+- The grids, the comparison, the notes and every greedy answer: the §31g checks' rows on file,
   `bench/xml10/rl_preflight*_<label>.<form>.jsonl` (`multi_rows.py`), the 100 registered tuples at each size.
-- The 8 samples a step: `precompute.py --sample` runs the three models on the ten samples' prompts (bf16, the rows'
-  own prompts) and writes `samples.json`. That run's greedy differs from the rows on file on a few steps (a bf16
-  near-tie turns with the batch); the page shows the rows on file, so the samples and the grid agree with the reports.
+- The cleared asks: the remainder rows of the same files (`multi_rows.remainder_keep` is the one rule for what is
+  kept; the page asserts the cleared block is the whole view's unexplained bands). The chains on their own:
+  `bench/xml10/chain_scaling_<label>.<form>.jsonl` and `chain_scaling_declared_<label>.<form>.jsonl`.
+- The 8 samples a step: `precompute.py --sample` runs the three models on the ten samples' prompts in both views
+  (bf16, the rows' own prompts) and writes `samples.json`; it runs only the prompts the file lacks (`--fresh`: all).
+  That run's greedy differs from the rows on file on a few steps (a bf16 near-tie turns with the batch); the page
+  shows the rows on file, so the samples and the grid agree with the reports.
 - The samples themselves: `chain_scaling.pool_and_tuples` (seed 1) and `mix_sample` (the leader at twice each other
   mineral's share, 8 bands a mineral), the prompts `probe_xml7.slot_prompt8` with the gold names declared.
 
