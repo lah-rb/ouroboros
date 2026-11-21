@@ -10632,3 +10632,26 @@ The validation loss of the held-out rows: L 0.261 at step 0, 0.159 at step 100 (
 
 **What follows (the direction is the operator's).** r65 is a diagnostic endpoint and no candidate: by design its row is uneven (166 minerals lifted, the rest slipping). The result reverses §31k's view of an extension. Priced at r64's mix and rate: every mineral to r65's first-quarter level (19 more visits = 31,650 samples) is about 4,000 steps, 5 h and the anneal; every mineral to a hundred visits (76 more = 126,600 samples) about 16,100 steps, 20 h. An extension for all is also the test this arm could not make — flat prior, the corpus's own density — and the instruments are built for it: the five cells' held-out asks and validation sets read it as they read this stage. The diff on a block of two or more minerals still has no row, and the chain needs it there.
 
+### 31l. The extension for every mineral from r64's held end, priced by increments of 20 visits — PROPOSED, not registered, nothing built (2026-11-21; operator: "Can you price out the lift by increments of 20 from the r64 endpoint?")
+
+**The unit.** r64's stage is the measure: 24 visits a mineral in each place = 39,981 two-phase samples (each a diff row, its name row, a quarter a nothing-left row), 8 singles' nothing-left rows a mineral, a 10 % refresh of a10g, the mix xml 57.14 / papers 10.87 / other 1.99 / replay 30.0 = 40,689 blocks = 5,086 steps. One visit for every mineral is 1,666 samples and 212 steps. An increment of 20 visits is five sixths of r64's stage, from `p31j-c7-xml11-r64-s2` (final_fp32 with its moments, the held rate), every mineral flat at 24.
+
+| every mineral at (visits) | 44 | 64 | 84 | 104 |
+|---|---|---|---|---|
+| added visits | +20 | +40 | +60 | +80 |
+| two-phase samples added | 33,320 | 66,640 | 99,960 | 133,280 |
+| refresh of a10g | 8.3 % | 16.7 % | 25.0 % | 33.3 % |
+| steps | 4,238 | 8,477 | 12,715 | 16,953 |
+| the stage, at 26.0 – 26.85 M tok/h (with and without the five diff validation sets) | 5.2 – 5.3 h | 10.3 – 10.7 h | 15.5 – 16.0 h | 20.7 – 21.4 h |
+| new replay tokens (pes2o 80 %, wiki 10, dclm 10) | 39 M | 78 M | 117 M | 156 M |
+| papers, a second pass of | 11 % of the pool | 22 % | 32 % | 43 % |
+| the dose arm's lifted cell at the nearest visits (43 / 62 / 81 / 100): the line exact · false put-backs — a reference, not a forecast | 80.7 · 6.3 | 83.1 · 6.1 | 84.4 · 4.5 | 87.0 · 4.5 |
+
+**Beside each stage.** The build, the audit and the packing about 15 minutes, the replay draw about 5. A read at an increment's end — the dose asks (9,942, two minutes), the bench and the check-in — about 10 minutes with the cards free. For an endpoint taken as a candidate: p31b's anneal 1.2 h and r64's full readouts 2.3 h. Kept on disk about 45 GB an increment's endpoint (fp32, moments, the last checkpoint); 745 GB are free.
+
+**What is on hand.** *Replay*: 3.4 M tokens of the pool are unshown; the rest is drawn from shards on disk past the records read — pes2o-0025 has 46,564 records left of 54,442 (about 216 M tokens: enough for all four); wiki-0001 has 1.63 M records left of 2.95 M (about 13 – 15 M science-filtered tokens: enough to +60, the last increment takes the unread tail of wiki-0000); dclm-0001 has 82,773 left of 243,473 (about 6.8 M tokens: enough for +20, the later increments take the unread tails of the dclm-0000 shards). No download. *Papers*: the pool is 4,616 documents, 131.5 M tokens; r61 packed each once, r64 took 13 % of a second pass and r65 4 %. *The probe*: the five cells' 9,942 held-out asks and their validation sets read an extension for all as they stand — their pairs stay forbidden, and with every mineral lifted alike the five cells are a sample of 415 minerals of the pool.
+
+**How the increments can be bought.** As stages that carry the moments from one to the next (r61's quarters did), each ending on a read: the cost accrues 5.3 h an increment and the run can stop at any boundary. The arm's curve put nearly all of its lift in the first twenty visits (+27.5 points of the line, then +2.4, +1.3 and +2.6); whether an extension for all has that shape is what its first increment would measure — the arm's prior and its density of visits are not in it. I make no forecast of the size (§31l Result: three of mine on this row were wrong).
+
+**Levers that change the price, the operator's.** The diff family is 13.6 % of a stage's xml tokens and the refresh 86.4 %: the refresh share is r64's ruling ("28d's level") and halving it would nearly halve the stage, at a risk to the rows the guards watch that is not measured. The singles' nothing-left rows scale with the visits (7 a mineral an increment). The row on blocks of two or more minerals is not in any of these prices.
+
