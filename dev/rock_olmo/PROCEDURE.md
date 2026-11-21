@@ -10359,3 +10359,24 @@ The names not in the sample fall with `back_50` by 0.25 a chain at three mineral
 The row's tokens are given at §28d's 174 a row and at r61's 226; a diff row (the read's elements and the remainder's block in, the elements still unexplained out) costs about the same as a bands → elements row on the same block. The refresh is sized as §28d's own proportion; §31d's rehearsal (25 % of the base's samples that show no added mineral) would be 196 M tokens here, +6 h. Disk is not a limit (3.2 TB free on `/mnt/rockolmo2`).
 
 **Not priced, and the operator's:** which row (bands → elements as xml7 wrote it, or the diff §31j simulated, or both); which blocks (singles, two-phase, the remainders of three and more — the last are where the line is needed and the corpus has none past its own sizes); whether the levels follow r61's taper or sit flat; the bar it is read against (§31j: half the old row's per-element errors, beside the removal). No launch without the go; the run would be r64.
+
+### 31k. The operator's rulings for the row, and how far the partners can bias it off the common elements (2026-11-20; operator: "Flat rows training the diff seems like the best potential extension for this mission. sticking with singles and doubles like the rest of the corpus makes the most sense for this run. I know the balance is not fully controlable, but can we bias away from the common elements at any significant rate?"; `diff_pairing.py`, `tests/test_diff_pairing.py`). Still PROPOSED: nothing built, nothing registered
+
+**Ruled.** The row is the **diff** (§31j: the elements the names took off the line that the block still holds); the levels are **flat** (every mineral the same visits); the samples are **singles and two-phase**, as the rest of the corpus.
+
+**What the diff row is on a two-phase sample.** A + B with A named first: A's elements leave the line, and the diff puts back the ones B, still in the block, also holds. Every element of A is one decision; the put-back elements are the two minerals' shared ones. Flat levels fix how often each mineral is A and is B, so they fix how often each element is asked (oxygen in 92 % of rows, hydrogen in 64 %). What is free is who is paired with whom.
+
+**The read** (`diff_pairing.py`: the 1,666-mineral pool, every mineral A twelve times and B twelve times in every scheme, 19,992 pairs; a partner's weight raised for each shared element outside O H Si Ca Al by the inverse of its share of the pool, and for each common element of A it lacks):
+
+| partners | put back a row | of the put-back elements: O | H | Si Ca Al | the other 62 | rows that put back only common ones | nothing |
+|---|---|---|---|---|---|---|---|
+| random | 1.70 | 49 % | 24 | 12 | **14** | 66 % | 12 |
+| steered a little | 2.00 | 42 | 21 | 12 | 26 | 49 | 8 |
+| steered | 2.09 | 40 | 17 | 7 | **36** | 30 | 6 |
+| steered hard | 2.18 | 38 | 15 | 4 | **42** | 17 | 3 |
+
+Put back when asked, random → steered → steered hard: S 19 → 37 → 42 %, Fe 19 → 38 → 44, Cu 14 → 34 → 40, C 10 → 36 → 44, Te 1 → 25 → 36, Hg 1 → 24 → 28; the median of the 62 uncommon elements 2 → 25 → 33 %. The common ones the other way: H 64 → 57 → 53, Si 31 → 25 → 19, Ca 25 → 14 → 8, Al 22 → 12 → 7. The pairs stay distinct (97 – 100 %).
+
+**So: yes, at a significant rate, for everything but oxygen.** With random partners a rare element is asked and almost never put back (a median of 2 %: the row would teach "no" for it); steered, it is put back a quarter to a third of the time, the uncommon elements' share of what is put back goes from a seventh to more than a third, and the rows whose answer is common elements alone fall from two in three to under one in three. **Oxygen does not move: 91 – 92 % put back under every scheme**, because only 8 % of the pool's minerals are without it and flat levels fix how often they appear; it stays about two-fifths of everything put back. The steer has a price to name: its pairs are chemical relatives by construction (two copper minerals, two tellurium minerals), the hardest pairs to tell apart and not the mix a random sample is.
+
+**Open before a build, the operator's:** how hard to steer; what to do with oxygen — train it as it falls (a near-constant "yes"), leave it out of the diff's answer, or weight it down in the loss; whether the remainder's name rows are re-rendered with the line as the diff would write it (they train today on the line as the removal leaves it; r61 gained 8 – 15 points from the fuller line with no training, §31i E1); and the level (§31k's table: 43 visits a mineral about 10 h, 500 about 19 – 22 h). A read that would settle the oxygen question without training: §31i's oracle line with oxygen left off it, on the gold-fed asks and in the chain (ten minutes of inference).
