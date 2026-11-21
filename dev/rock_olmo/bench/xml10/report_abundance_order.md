@@ -553,4 +553,166 @@ Over the right first names of samples that hold both a well-trained mineral (a l
 | log | 5 | 31.8 | 0.0 | 2.59 | 55 of 100 | +0.77 | 84 | +0.48 (23) | 67 | 63 / 49 / 27 / 17 / 3 |
 | log | 7 | 16.7 | 0.0 | 3.41 | 33 of 100 | +0.86 | 85 | +0.69 (13) | 57 | 46 / 35 / 14 / 9 / 7 / 5 / 1 |
 
+## O5. The names a chain gives on its own: the next mineral, one lower in the chain, a repeat, or no mineral of the sample (added on the operator's word, after the rows)
+
+`next` = the most abundant mineral not yet named; `lower` = another mineral of the sample not yet named. Under `twice` and `flat` the places are tied past the first (flat: all of them), so `next` and `lower` are given together as `in the sample`. The look-alike columns: of the outsider names that are pool minerals, the share of their eight strongest reference bands on a band of the whole block and the share whose elements all stand in the sample's, each beside a pool mineral drawn at random; the last column is the sample's own minerals' bands on the block.
+
+| model, form | chain | curve | minerals | names | next | lower | repeat | not in the sample | of the names off the next: lower | repeat | not in the sample | the outsiders that are pool minerals | their bands on the block | a random mineral's | their elements in the sample's | a random mineral's | the sample's own bands |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| r61, with LIBS | fresh | twice | 3 | 618 | in the sample: 81 | – | 0 | 19 | – | – | – | 100 | 20 | 11 | 50 | 7 | 89 |
+| r61, with LIBS | fresh | twice | 5 | 1214 | in the sample: 34 | – | 0 | 66 | – | – | – | 100 | 25 | 20 | 47 | 13 | 90 |
+| r61, with LIBS | fresh | twice | 7 | 1438 | in the sample: 16 | – | 0 | 84 | – | – | – | 100 | 31 | 26 | 53 | 22 | 92 |
+| r61, with LIBS | fresh | flat | 3 | 323 | in the sample: 70 | – | 0 | 30 | – | – | – | 100 | 20 | 13 | 55 | 7 | 90 |
+| r61, with LIBS | fresh | flat | 5 | 603 | in the sample: 28 | – | 0 | 72 | – | – | – | 100 | 25 | 19 | 46 | 14 | 91 |
+| r61, with LIBS | fresh | flat | 7 | 724 | in the sample: 17 | – | 0 | 83 | – | – | – | 100 | 30 | 28 | 48 | 23 | 93 |
+| r61, with LIBS | fresh | linear | 3 | 298 | 81 | 8 | 0 | 11 | 44 | 0 | 56 | 100 | 20 | 11 | 47 | 9 | 87 |
+| r61, with LIBS | fresh | linear | 5 | 589 | 25 | 13 | 0 | 62 | 17 | 0 | 83 | 100 | 27 | 19 | 45 | 15 | 89 |
+| r61, with LIBS | fresh | linear | 7 | 729 | 8 | 8 | 0 | 83 | 9 | 0 | 91 | 100 | 30 | 25 | 51 | 20 | 90 |
+| r61, with LIBS | fresh | log | 3 | 296 | 80 | 7 | 0 | 14 | 33 | 0 | 67 | 100 | 19 | 12 | 62 | 18 | 86 |
+| r61, with LIBS | fresh | log | 5 | 531 | 32 | 14 | 0 | 55 | 20 | 0 | 80 | 100 | 25 | 17 | 50 | 15 | 84 |
+| r61, with LIBS | fresh | log | 7 | 687 | 13 | 9 | 0 | 78 | 10 | 0 | 90 | 100 | 28 | 24 | 52 | 22 | 83 |
+| r61, with LIBS | declared | twice | 3 | 469 | in the sample: 87 | – | 0 | 13 | – | – | – | 100 | 22 | 12 | 48 | 11 | 88 |
+| r61, with LIBS | declared | twice | 5 | 482 | in the sample: 46 | – | 0 | 54 | – | – | – | 100 | 26 | 19 | 49 | 15 | 90 |
+| r61, with LIBS | declared | twice | 7 | 440 | in the sample: 29 | – | 0 | 71 | – | – | – | 100 | 31 | 27 | 44 | 24 | 92 |
+| r61, with LIBS | declared | flat | 3 | 244 | in the sample: 76 | – | 0 | 24 | – | – | – | 100 | 20 | 14 | 64 | 7 | 90 |
+| r61, with LIBS | declared | flat | 5 | 241 | in the sample: 37 | – | 0 | 63 | – | – | – | 100 | 28 | 19 | 49 | 15 | 91 |
+| r61, with LIBS | declared | flat | 7 | 226 | in the sample: 20 | – | 0 | 80 | – | – | – | 100 | 30 | 27 | 43 | 28 | 93 |
+| r61, with LIBS | declared | linear | 3 | 233 | 82 | 8 | 0 | 11 | 42 | 0 | 58 | 100 | 18 | 8 | 56 | 4 | 86 |
+| r61, with LIBS | declared | linear | 5 | 234 | 37 | 14 | 0 | 50 | 22 | 0 | 78 | 100 | 26 | 17 | 52 | 11 | 89 |
+| r61, with LIBS | declared | linear | 7 | 227 | 17 | 15 | 0 | 68 | 18 | 0 | 82 | 100 | 31 | 27 | 45 | 27 | 90 |
+| r61, with LIBS | declared | log | 3 | 225 | 83 | 7 | 0 | 10 | 39 | 0 | 61 | 100 | 21 | 11 | 65 | 9 | 83 |
+| r61, with LIBS | declared | log | 5 | 232 | 47 | 10 | 0 | 43 | 19 | 0 | 81 | 100 | 25 | 16 | 51 | 11 | 84 |
+| r61, with LIBS | declared | log | 7 | 227 | 26 | 11 | 0 | 63 | 15 | 0 | 85 | 100 | 29 | 21 | 53 | 24 | 83 |
+| r61, Raman only | fresh | twice | 3 | 635 | in the sample: 70 | – | 0 | 30 | – | – | – | 100 | 22 | 12 | 18 | 7 | 88 |
+| r61, Raman only | fresh | twice | 5 | 1123 | in the sample: 29 | – | 0 | 71 | – | – | – | 100 | 27 | 19 | 23 | 13 | 90 |
+| r61, Raman only | fresh | twice | 7 | 1364 | in the sample: 14 | – | 0 | 86 | – | – | – | 100 | 33 | 25 | 36 | 23 | 92 |
+| r61, Raman only | fresh | flat | 3 | 339 | in the sample: 48 | – | 0 | 52 | – | – | – | 100 | 20 | 14 | 19 | 6 | 89 |
+| r61, Raman only | fresh | flat | 5 | 580 | in the sample: 23 | – | 0 | 77 | – | – | – | 100 | 27 | 19 | 22 | 13 | 91 |
+| r61, Raman only | fresh | flat | 7 | 680 | in the sample: 13 | – | 0 | 87 | – | – | – | 100 | 32 | 28 | 34 | 22 | 93 |
+| r61, Raman only | fresh | linear | 3 | 307 | 66 | 6 | 0 | 27 | 18 | 0 | 82 | 100 | 21 | 12 | 14 | 5 | 87 |
+| r61, Raman only | fresh | linear | 5 | 561 | 20 | 11 | 0 | 70 | 13 | 0 | 87 | 100 | 27 | 20 | 25 | 13 | 89 |
+| r61, Raman only | fresh | linear | 7 | 713 | 9 | 8 | 0 | 83 | 9 | 0 | 91 | 100 | 33 | 26 | 33 | 21 | 90 |
+| r61, Raman only | fresh | log | 3 | 296 | 72 | 5 | 0 | 24 | 17 | 0 | 83 | 100 | 17 | 10 | 10 | 9 | 84 |
+| r61, Raman only | fresh | log | 5 | 510 | 30 | 8 | 0 | 62 | 12 | 0 | 88 | 100 | 26 | 17 | 21 | 10 | 84 |
+| r61, Raman only | fresh | log | 7 | 637 | 13 | 8 | 0 | 78 | 10 | 0 | 90 | 100 | 30 | 23 | 31 | 25 | 83 |
+| r61, Raman only | declared | twice | 3 | 419 | in the sample: 74 | – | 0 | 26 | – | – | – | 100 | 24 | 14 | 18 | 4 | 89 |
+| r61, Raman only | declared | twice | 5 | 414 | in the sample: 48 | – | 0 | 52 | – | – | – | 100 | 28 | 20 | 28 | 13 | 90 |
+| r61, Raman only | declared | twice | 7 | 408 | in the sample: 28 | – | 0 | 72 | – | – | – | 100 | 31 | 23 | 38 | 26 | 92 |
+| r61, Raman only | declared | flat | 3 | 214 | in the sample: 58 | – | 0 | 42 | – | – | – | 100 | 24 | 10 | 25 | 7 | 89 |
+| r61, Raman only | declared | flat | 5 | 207 | in the sample: 35 | – | 0 | 65 | – | – | – | 100 | 28 | 19 | 24 | 19 | 91 |
+| r61, Raman only | declared | flat | 7 | 200 | in the sample: 20 | – | 0 | 80 | – | – | – | 100 | 30 | 28 | 32 | 26 | 93 |
+| r61, Raman only | declared | linear | 3 | 205 | 72 | 9 | 0 | 19 | 33 | 0 | 67 | 100 | 24 | 11 | 28 | 0 | 88 |
+| r61, Raman only | declared | linear | 5 | 205 | 41 | 12 | 0 | 46 | 21 | 0 | 79 | 100 | 29 | 19 | 26 | 17 | 89 |
+| r61, Raman only | declared | linear | 7 | 204 | 21 | 10 | 0 | 69 | 12 | 0 | 88 | 100 | 34 | 26 | 38 | 31 | 90 |
+| r61, Raman only | declared | log | 3 | 201 | 75 | 5 | 0 | 19 | 22 | 0 | 78 | 100 | 23 | 9 | 31 | 5 | 86 |
+| r61, Raman only | declared | log | 5 | 206 | 52 | 9 | 0 | 39 | 18 | 0 | 82 | 100 | 28 | 16 | 22 | 15 | 85 |
+| r61, Raman only | declared | log | 7 | 203 | 36 | 8 | 0 | 56 | 12 | 0 | 88 | 100 | 29 | 22 | 35 | 27 | 84 |
+| r62, with LIBS | fresh | twice | 3 | 341 | in the sample: 82 | – | 0 | 17 | – | – | – | 100 | 21 | 12 | 32 | 5 | 90 |
+| r62, with LIBS | fresh | twice | 5 | 225 | in the sample: 64 | – | 0 | 36 | – | – | – | 100 | 28 | 17 | 41 | 10 | 90 |
+| r62, with LIBS | fresh | twice | 7 | 224 | in the sample: 46 | – | 0 | 54 | – | – | – | 100 | 35 | 23 | 37 | 25 | 93 |
+| r62, with LIBS | declared | twice | 3 | 588 | in the sample: 70 | – | 0 | 30 | – | – | – | 99 | 23 | 11 | 37 | 7 | 88 |
+| r62, with LIBS | declared | twice | 5 | 874 | in the sample: 38 | – | 0 | 62 | – | – | – | 100 | 28 | 19 | 38 | 15 | 90 |
+| r62, with LIBS | declared | twice | 7 | 1046 | in the sample: 24 | – | 0 | 76 | – | – | – | 100 | 33 | 26 | 40 | 25 | 92 |
+| r62, with LIBS | declared | flat | 3 | 293 | in the sample: 66 | – | 0 | 34 | – | – | – | 100 | 23 | 11 | 39 | 7 | 90 |
+| r62, with LIBS | declared | flat | 5 | 427 | in the sample: 37 | – | 0 | 63 | – | – | – | 99 | 28 | 19 | 38 | 16 | 91 |
+| r62, with LIBS | declared | flat | 7 | 513 | in the sample: 25 | – | 0 | 75 | – | – | – | 99 | 34 | 27 | 41 | 20 | 93 |
+| r62, with LIBS | declared | linear | 3 | 297 | 59 | 13 | 0 | 28 | 32 | 1 | 67 | 99 | 23 | 11 | 44 | 5 | 85 |
+| r62, with LIBS | declared | linear | 5 | 438 | 24 | 18 | 0 | 58 | 23 | 0 | 76 | 100 | 28 | 18 | 41 | 14 | 89 |
+| r62, with LIBS | declared | linear | 7 | 524 | 10 | 17 | 0 | 73 | 18 | 0 | 81 | 100 | 33 | 27 | 44 | 20 | 90 |
+| r62, with LIBS | declared | log | 3 | 292 | 61 | 10 | 0 | 28 | 27 | 0 | 73 | 100 | 21 | 10 | 40 | 4 | 84 |
+| r62, with LIBS | declared | log | 5 | 434 | 29 | 15 | 0 | 56 | 21 | 0 | 79 | 100 | 26 | 17 | 42 | 9 | 84 |
+| r62, with LIBS | declared | log | 7 | 508 | 17 | 13 | 0 | 70 | 15 | 0 | 85 | 99 | 32 | 24 | 44 | 24 | 83 |
+| r62, Raman only | fresh | twice | 3 | 287 | in the sample: 78 | – | 0 | 22 | – | – | – | 100 | 25 | 16 | 14 | 2 | 90 |
+| r62, Raman only | fresh | twice | 5 | 201 | in the sample: 66 | – | 0 | 34 | – | – | – | 100 | 29 | 18 | 35 | 17 | 90 |
+| r62, Raman only | fresh | twice | 7 | 207 | in the sample: 43 | – | 0 | 57 | – | – | – | 100 | 34 | 22 | 32 | 23 | 92 |
+| r62, Raman only | declared | twice | 3 | 597 | in the sample: 61 | – | 0 | 39 | – | – | – | 99 | 25 | 12 | 22 | 5 | 88 |
+| r62, Raman only | declared | twice | 5 | 881 | in the sample: 31 | – | 0 | 69 | – | – | – | 100 | 28 | 19 | 29 | 15 | 90 |
+| r62, Raman only | declared | twice | 7 | 1031 | in the sample: 20 | – | 0 | 80 | – | – | – | 99 | 34 | 26 | 33 | 23 | 92 |
+| r62, Raman only | declared | flat | 3 | 296 | in the sample: 55 | – | 0 | 45 | – | – | – | 100 | 24 | 11 | 20 | 8 | 89 |
+| r62, Raman only | declared | flat | 5 | 430 | in the sample: 30 | – | 0 | 70 | – | – | – | 100 | 31 | 19 | 29 | 17 | 91 |
+| r62, Raman only | declared | flat | 7 | 514 | in the sample: 19 | – | 0 | 81 | – | – | – | 100 | 34 | 26 | 39 | 23 | 93 |
+| r62, Raman only | declared | linear | 3 | 295 | 47 | 13 | 0 | 40 | 24 | 1 | 76 | 100 | 24 | 10 | 20 | 4 | 86 |
+| r62, Raman only | declared | linear | 5 | 433 | 19 | 15 | 0 | 66 | 19 | 0 | 81 | 100 | 29 | 19 | 28 | 15 | 89 |
+| r62, Raman only | declared | linear | 7 | 508 | 9 | 14 | 0 | 77 | 15 | 0 | 85 | 99 | 34 | 25 | 34 | 21 | 90 |
+| r62, Raman only | declared | log | 3 | 296 | 50 | 8 | 0 | 42 | 17 | 0 | 83 | 99 | 24 | 12 | 26 | 6 | 84 |
+| r62, Raman only | declared | log | 5 | 443 | 22 | 13 | 0 | 65 | 17 | 0 | 83 | 100 | 26 | 17 | 28 | 15 | 84 |
+| r62, Raman only | declared | log | 7 | 512 | 14 | 12 | 0 | 74 | 13 | 0 | 87 | 99 | 32 | 23 | 37 | 22 | 83 |
+| r63, with LIBS | fresh | twice | 3 | 526 | in the sample: 80 | – | 0 | 20 | – | – | – | 100 | 23 | 12 | 28 | 9 | 88 |
+| r63, with LIBS | fresh | twice | 5 | 331 | in the sample: 46 | – | 0 | 54 | – | – | – | 100 | 30 | 20 | 29 | 18 | 90 |
+| r63, with LIBS | fresh | twice | 7 | 413 | in the sample: 25 | – | 1 | 73 | – | – | – | 100 | 33 | 25 | 34 | 24 | 92 |
+| r63, with LIBS | declared | flat | 3 | 299 | in the sample: 65 | – | 0 | 35 | – | – | – | 100 | 21 | 13 | 35 | 5 | 89 |
+| r63, with LIBS | declared | flat | 5 | 433 | in the sample: 36 | – | 1 | 63 | – | – | – | 100 | 28 | 20 | 38 | 15 | 91 |
+| r63, with LIBS | declared | flat | 7 | 480 | in the sample: 21 | – | 0 | 78 | – | – | – | 98 | 35 | 28 | 36 | 22 | 93 |
+| r63, with LIBS | declared | linear | 3 | 307 | 55 | 13 | 0 | 32 | 29 | 0 | 71 | 100 | 20 | 10 | 44 | 5 | 85 |
+| r63, with LIBS | declared | linear | 5 | 425 | 20 | 18 | 1 | 61 | 23 | 1 | 76 | 100 | 28 | 18 | 39 | 14 | 89 |
+| r63, with LIBS | declared | linear | 7 | 486 | 8 | 14 | 0 | 78 | 15 | 0 | 85 | 100 | 34 | 25 | 38 | 21 | 90 |
+| r63, with LIBS | declared | log | 3 | 293 | 60 | 11 | 0 | 30 | 26 | 0 | 74 | 100 | 20 | 11 | 55 | 5 | 84 |
+| r63, with LIBS | declared | log | 5 | 428 | 26 | 15 | 0 | 58 | 21 | 1 | 79 | 100 | 26 | 19 | 36 | 14 | 83 |
+| r63, with LIBS | declared | log | 7 | 478 | 15 | 13 | 0 | 71 | 16 | 0 | 84 | 99 | 32 | 23 | 44 | 22 | 83 |
+| r63, Raman only | fresh | twice | 3 | 488 | in the sample: 64 | – | 0 | 36 | – | – | – | 100 | 25 | 13 | 17 | 6 | 89 |
+| r63, Raman only | fresh | twice | 5 | 290 | in the sample: 46 | – | 1 | 54 | – | – | – | 100 | 31 | 19 | 31 | 13 | 90 |
+| r63, Raman only | fresh | twice | 7 | 393 | in the sample: 25 | – | 0 | 75 | – | – | – | 100 | 35 | 25 | 32 | 27 | 92 |
+| r63, Raman only | declared | flat | 3 | 295 | in the sample: 53 | – | 0 | 47 | – | – | – | 99 | 22 | 11 | 23 | 5 | 89 |
+| r63, Raman only | declared | flat | 5 | 415 | in the sample: 31 | – | 0 | 68 | – | – | – | 100 | 30 | 19 | 28 | 15 | 91 |
+| r63, Raman only | declared | flat | 7 | 479 | in the sample: 18 | – | 0 | 82 | – | – | – | 100 | 35 | 26 | 35 | 20 | 93 |
+| r63, Raman only | declared | linear | 3 | 294 | 42 | 14 | 0 | 45 | 23 | 0 | 77 | 100 | 23 | 10 | 18 | 5 | 86 |
+| r63, Raman only | declared | linear | 5 | 418 | 19 | 17 | 1 | 63 | 21 | 1 | 78 | 100 | 28 | 19 | 33 | 12 | 89 |
+| r63, Raman only | declared | linear | 7 | 469 | 8 | 13 | 0 | 78 | 14 | 0 | 85 | 100 | 33 | 25 | 34 | 23 | 90 |
+| r63, Raman only | declared | log | 3 | 293 | 50 | 11 | 0 | 39 | 21 | 0 | 79 | 99 | 24 | 12 | 21 | 8 | 84 |
+| r63, Raman only | declared | log | 5 | 419 | 22 | 16 | 0 | 62 | 20 | 0 | 79 | 100 | 26 | 19 | 25 | 10 | 84 |
+| r63, Raman only | declared | log | 7 | 460 | 13 | 12 | 0 | 74 | 14 | 0 | 85 | 100 | 33 | 23 | 34 | 22 | 83 |
+
+### O5 by the name's position in its chain: the next mineral / one lower in the chain / no mineral of the sample, % of the chains that gave a name there
+
+| model, form | chain | curve | minerals | name 1 | name 2 | name 3 | name 4 | name 5 | after a chain's first outsider, the names that are outsiders too |
+|---|---|---|---|---|---|---|---|---|---|
+| r61, with LIBS | fresh | linear | 3 | 95 / 1 / 4 (100) | 73 / 19 / 8 (100) | 82 / 6 / 13 (87) | 20 / 0 / 80 (10) | 0 / 0 / 100 (1) | 46 of 24 |
+| r61, with LIBS | fresh | linear | 5 | 65 / 7 / 28 (100) | 31 / 20 / 49 (100) | 23 / 18 / 59 (100) | 17 / 19 / 64 (95) | 12 / 8 / 80 (85) | 84 of 330 |
+| r61, with LIBS | fresh | linear | 7 | 34 / 8 / 58 (100) | 11 / 19 / 70 (100) | 5 / 10 / 85 (100) | 4 / 7 / 89 (98) | 3 / 4 / 93 (95) | 89 of 569 |
+| r61, with LIBS | fresh | log | 3 | 97 / 1 / 2 (100) | 73 / 17 / 10 (100) | 76 / 2 / 22 (83) | 25 / 0 / 75 (12) | 0 / 0 / 100 (1) | 60 of 25 |
+| r61, with LIBS | fresh | log | 5 | 79 / 1 / 20 (100) | 39 / 18 / 43 (100) | 25 / 22 / 54 (97) | 17 / 20 / 62 (93) | 11 / 11 / 77 (79) | 78 of 256 |
+| r61, with LIBS | fresh | log | 7 | 53 / 5 / 42 (100) | 19 / 16 / 64 (98) | 6 / 13 / 81 (98) | 6 / 6 / 88 (96) | 2 / 8 / 90 (91) | 88 of 500 |
+| r61, with LIBS | declared | linear | 3 | 95 / 2 / 3 (100) | 73 / 14 / 13 (100) | 67 / 6 / 27 (33) | – | – | 38 of 8 |
+| r61, with LIBS | declared | linear | 5 | 65 / 7 / 28 (100) | 19 / 18 / 63 (99) | 6 / 20 / 74 (35) | – | – | 72 of 54 |
+| r61, with LIBS | declared | linear | 7 | 33 / 7 / 60 (100) | 6 / 20 / 74 (100) | 0 / 26 / 74 (27) | – | – | 74 of 84 |
+| r61, with LIBS | declared | log | 3 | 97 / 1 / 2 (100) | 73 / 13 / 14 (99) | 69 / 4 / 27 (26) | – | – | 29 of 7 |
+| r61, with LIBS | declared | log | 5 | 79 / 1 / 20 (100) | 26 / 16 / 58 (100) | 12 / 19 / 69 (32) | – | – | 71 of 42 |
+| r61, with LIBS | declared | log | 7 | 52 / 5 / 43 (100) | 6 / 13 / 81 (100) | 0 / 30 / 70 (27) | – | – | 71 of 70 |
+| r61, Raman only | fresh | linear | 3 | 88 / 0 / 12 (100) | 70 / 14 / 16 (100) | 53 / 6 / 41 (87) | 0 / 0 / 100 (18) | 0 / 0 / 100 (2) | 70 of 53 |
+| r61, Raman only | fresh | linear | 5 | 67 / 5 / 28 (100) | 26 / 20 / 54 (99) | 13 / 16 / 71 (99) | 5 / 13 / 82 (98) | 0 / 6 / 94 (86) | 87 of 335 |
+| r61, Raman only | fresh | linear | 7 | 34 / 5 / 61 (100) | 14 / 18 / 68 (99) | 5 / 11 / 84 (98) | 6 / 10 / 84 (97) | 3 / 9 / 88 (94) | 88 of 559 |
+| r61, Raman only | fresh | log | 3 | 92 / 0 / 8 (100) | 75 / 12 / 13 (100) | 54 / 1 / 45 (83) | 0 / 12 / 88 (8) | 0 / 0 / 100 (3) | 70 of 37 |
+| r61, Raman only | fresh | log | 5 | 82 / 1 / 17 (100) | 45 / 11 / 44 (98) | 15 / 13 / 71 (97) | 6 / 15 / 79 (94) | 11 / 3 / 87 (76) | 84 of 258 |
+| r61, Raman only | fresh | log | 7 | 60 / 4 / 36 (100) | 22 / 11 / 67 (97) | 2 / 21 / 77 (95) | 1 / 9 / 90 (94) | 0 / 6 / 94 (88) | 90 of 447 |
+| r61, Raman only | declared | linear | 3 | 88 / 0 / 12 (100) | 58 / 18 / 24 (99) | 33 / 17 / 50 (6) | – | – | 47 of 15 |
+| r61, Raman only | declared | linear | 5 | 67 / 5 / 28 (100) | 18 / 17 / 65 (99) | 0 / 50 / 50 (6) | – | – | 65 of 34 |
+| r61, Raman only | declared | linear | 7 | 34 / 5 / 61 (100) | 9 / 14 / 77 (100) | 0 / 25 / 75 (4) | – | – | 77 of 65 |
+| r61, Raman only | declared | log | 3 | 91 / 0 / 9 (100) | 60 / 10 / 30 (97) | 50 / 25 / 25 (4) | – | – | 55 of 11 |
+| r61, Raman only | declared | log | 5 | 82 / 1 / 17 (100) | 26 / 14 / 60 (100) | 0 / 50 / 50 (6) | – | – | 76 of 21 |
+| r61, Raman only | declared | log | 7 | 61 / 3 / 36 (100) | 12 / 12 / 76 (100) | 0 / 33 / 67 (3) | – | – | 74 of 39 |
+| r62, with LIBS | declared | linear | 3 | 87 / 7 / 6 (100) | 56 / 24 / 20 (100) | 34 / 9 / 56 (93) | 0 / 0 / 100 (4) | – | 53 of 34 |
+| r62, with LIBS | declared | linear | 5 | 58 / 18 / 24 (100) | 24 / 24 / 52 (100) | 15 / 18 / 66 (98) | 7 / 12 / 81 (91) | 4 / 15 / 79 (48) | 77 of 204 |
+| r62, with LIBS | declared | linear | 7 | 32 / 23 / 45 (100) | 10 / 22 / 68 (99) | 5 / 14 / 80 (93) | 4 / 17 / 79 (90) | 1 / 11 / 87 (85) | 82 of 345 |
+| r62, with LIBS | declared | log | 3 | 90 / 4 / 6 (100) | 64 / 16 / 20 (99) | 30 / 11 / 60 (84) | 11 / 11 / 78 (9) | – | 53 of 36 |
+| r62, with LIBS | declared | log | 5 | 74 / 10 / 16 (100) | 31 / 17 / 52 (100) | 13 / 21 / 65 (98) | 5 / 10 / 85 (92) | 10 / 17 / 74 (42) | 76 of 194 |
+| r62, with LIBS | declared | log | 7 | 54 / 13 / 33 (100) | 19 / 18 / 62 (98) | 9 / 11 / 79 (97) | 3 / 16 / 80 (92) | 4 / 5 / 90 (82) | 83 of 311 |
+| r62, Raman only | declared | linear | 3 | 76 / 9 / 15 (100) | 42 / 19 / 39 (100) | 24 / 9 / 66 (89) | 0 / 17 / 83 (6) | – | 65 of 63 |
+| r62, Raman only | declared | linear | 5 | 47 / 20 / 33 (100) | 23 / 22 / 55 (99) | 7 / 13 / 79 (97) | 3 / 11 / 86 (92) | 7 / 2 / 91 (44) | 81 of 231 |
+| r62, Raman only | declared | linear | 7 | 31 / 20 / 49 (100) | 7 / 16 / 77 (99) | 6 / 10 / 84 (94) | 2 / 13 / 84 (91) | 1 / 13 / 86 (76) | 85 of 344 |
+| r62, Raman only | declared | log | 3 | 86 / 5 / 9 (100) | 52 / 14 / 34 (99) | 12 / 3 / 85 (86) | 0 / 27 / 73 (11) | – | 79 of 53 |
+| r62, Raman only | declared | log | 5 | 67 / 12 / 21 (100) | 23 / 19 / 58 (99) | 8 / 14 / 77 (97) | 1 / 12 / 86 (90) | 0 / 2 / 98 (53) | 84 of 224 |
+| r62, Raman only | declared | log | 7 | 50 / 14 / 36 (100) | 14 / 17 / 68 (98) | 6 / 16 / 78 (96) | 2 / 5 / 92 (93) | 1 / 7 / 92 (84) | 88 of 320 |
+| r63, with LIBS | declared | linear | 3 | 79 / 8 / 13 (100) | 54 / 23 / 23 (100) | 35 / 10 / 55 (94) | 15 / 0 / 85 (13) | – | 49 of 57 |
+| r63, with LIBS | declared | linear | 5 | 49 / 22 / 29 (100) | 21 / 29 / 50 (98) | 14 / 16 / 68 (95) | 4 / 10 / 86 (90) | 0 / 7 / 90 (41) | 81 of 204 |
+| r63, with LIBS | declared | linear | 7 | 24 / 22 / 54 (100) | 8 / 19 / 73 (97) | 3 / 13 / 84 (92) | 4 / 4 / 92 (85) | 0 / 10 / 90 (73) | 87 of 322 |
+| r63, with LIBS | declared | log | 3 | 85 / 5 / 10 (100) | 64 / 17 / 19 (99) | 30 / 11 / 60 (84) | 11 / 0 / 89 (9) | 100 / 0 / 0 (1) | 45 of 42 |
+| r63, with LIBS | declared | log | 5 | 68 / 13 / 19 (100) | 26 / 23 / 51 (100) | 13 / 18 / 67 (97) | 4 / 12 / 83 (89) | 2 / 0 / 98 (41) | 82 of 189 |
+| r63, with LIBS | declared | log | 7 | 45 / 18 / 37 (100) | 12 / 24 / 61 (98) | 5 / 11 / 84 (93) | 8 / 2 / 90 (86) | 3 / 10 / 88 (73) | 87 of 280 |
+| r63, Raman only | declared | linear | 3 | 72 / 12 / 16 (100) | 38 / 22 / 40 (98) | 15 / 7 / 78 (87) | 11 / 0 / 89 (9) | – | 73 of 66 |
+| r63, Raman only | declared | linear | 5 | 42 / 19 / 39 (100) | 19 / 27 / 53 (98) | 10 / 16 / 73 (94) | 8 / 6 / 82 (83) | 5 / 12 / 83 (42) | 76 of 222 |
+| r63, Raman only | declared | linear | 7 | 23 / 22 / 55 (100) | 9 / 18 / 73 (96) | 5 / 12 / 83 (92) | 3 / 5 / 91 (78) | 0 / 10 / 88 (69) | 88 of 304 |
+| r63, Raman only | declared | log | 3 | 84 / 5 / 11 (100) | 45 / 17 / 37 (99) | 21 / 10 / 69 (81) | 0 / 8 / 92 (12) | 100 / 0 / 0 (1) | 62 of 61 |
+| r63, Raman only | declared | log | 5 | 59 / 13 / 28 (100) | 23 / 25 / 52 (99) | 8 / 15 / 77 (95) | 2 / 16 / 80 (82) | 0 / 5 / 95 (41) | 79 of 207 |
+| r63, Raman only | declared | log | 7 | 39 / 17 / 44 (100) | 12 / 13 / 74 (98) | 3 / 12 / 83 (94) | 5 / 10 / 85 (81) | 0 / 13 / 87 (62) | 86 of 282 |
+
 Tau: Kendall's, the places of the minerals a chain found against the order it named them (+1 = from the most abundant down). Under `twice` and `flat` the places after the first are tied (no abundance order to follow): tau is not given; under `flat` the tau past the tuple's first mineral is the control (no order: 0).

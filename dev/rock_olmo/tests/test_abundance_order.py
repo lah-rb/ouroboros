@@ -58,6 +58,31 @@ def test_the_step_read():
     assert empty["right"] == 0 and empty["top"] is None and empty["chance"] is None
 
 
+def test_each_name_of_a_chain_is_classed_against_what_is_left():
+    assert AO.name_classes(["Alphaite", "Gammaite", "Quartz", "Alphaite", "Betaite", "Deltaite"], ABUND, hit) == ["next", "lower", "outsider", "repeat", "next", "next"]
+    assert AO.name_classes(["Deltaite"], ABUND, hit) == ["lower"] and AO.name_classes([], ABUND, hit) == []
+    s = AO.names_read([{"abund": ABUND, "model_names": ["Alphaite", "Gammaite", "Quartz", "Alphaite"]}, {"abund": ABUND, "model_names": ["Quartz", "Calcite"]}], hit)
+    assert s["names"] == 6 and s["next"] == pytest.approx(1 / 6) and s["lower"] == pytest.approx(1 / 6) and s["outsider"] == 0.5 and s["repeat"] == pytest.approx(1 / 6)
+    assert s["off"] == 5 and s["off_lower"] == 0.2 and s["off_outsider"] == 0.6 and s["off_repeat"] == 0.2
+    assert s["first_off"] == 1 and s["first_off_outsider"] == 1 and s["first_off_lower"] == 0
+    assert AO.names_read([], hit)["names"] == 0 and AO.names_read([], hit)["next"] is None
+
+
+def test_the_names_by_their_position_in_the_chain():
+    chains = [{"abund": ABUND, "model_names": ["Alphaite", "Gammaite", "Quartz", "Calcite", "Betaite"]}, {"abund": ABUND, "model_names": ["Quartz"]}, {"abund": ABUND, "model_names": []}]
+    b = AO.names_by_position(chains, hit, upto=3)
+    assert b["pos"] == [[2, 1, 0, 1], [1, 0, 1, 0], [1, 0, 0, 1]]  # [chains with a name there, next, lower, outsider]
+    assert b["after_names"] == 2 and b["after"] == 0.5  # after the first chain's first outsider: Calcite (an outsider), Betaite (a mineral of it)
+    assert AO.names_by_position([], hit)["after"] is None
+
+
+def test_the_look_alike_helpers():
+    lower = {"quartz": "Quartz", "monazite-(ce)": "Monazite-(Ce)"}
+    assert AO.pool_name("Quartz, a silica", lower) == "Quartz" and AO.pool_name("monazite-(ce)", lower) == "Monazite-(Ce)" and AO.pool_name("otonite", lower) is None
+    assert AO.on_block([100.0, 205.5, 300.0, 400.0], [102, 204, 310]) == 0.5 and AO.on_block([], [100]) == 0.0
+    assert AO.strongest([(500.0, 0.2), (300.0, 1.0), (100.0, 0.2)], 2) == [300.0, 100.0]
+
+
 def test_the_familiar_read():
     levels = {"Alphaite": 500, "Betaite": 3500, "Gammaite": 510, "Deltaite": 1500}  # Betaite and Deltaite well-trained
     rows = [row("first", [], "Betaite"),  # a well-trained one, not the most abundant: a conflict lost by abundance

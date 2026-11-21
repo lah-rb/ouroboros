@@ -115,6 +115,72 @@ def step_read(rows: list[dict], hit, past_first: bool = False) -> dict:
     return {"asked": sum(len(left_by_abundance(r)) >= 2 for r in rows), "right": right, "top": mean(top), "next": mean(nxt), "chance": mean(chance), "quantile": mean(q)}
 
 
+NAME_CLASSES = ("next", "lower", "repeat", "outsider")
+
+
+def name_classes(model_names: list[str], abund: list[str], hit) -> list[str]:
+    """Each name a chain gives, in order, against the sample (`abund`: the most abundant first): `next` = the most
+    abundant mineral not yet named, `lower` = another mineral of the sample not yet named (one further down the
+    chain, named early), `repeat` = one it named before, `outsider` = no mineral of the sample."""
+    seen: list[int] = []
+    out = []
+    for a in model_names:
+        i = place_named(a, abund, hit)
+        if i is None:
+            out.append("outsider")
+        elif i in seen:
+            out.append("repeat")
+        else:
+            out.append("next" if i == min(j for j in range(len(abund)) if j not in seen) else "lower")
+            seen.append(i)
+    return out
+
+
+def names_read(rows: list[dict], hit) -> dict:
+    """Over one cell's chains: the names given, each class's share of them, and of the names that are NOT the next
+    mineral the shares that are one lower in the chain, a repeat, and no mineral of the sample; the same shares for
+    the first name alone."""
+    c, first = collections.Counter(), collections.Counter()
+    for r in rows:
+        cls = name_classes(r["model_names"], r["abund"], hit)
+        c.update(cls)
+        first.update(cls[:1])
+    n, off, f_off = sum(c.values()), sum(c.values()) - c["next"], sum(first.values()) - first["next"]
+    return {"names": n, **{k: c[k] / n if n else None for k in NAME_CLASSES}, "off": off, **{f"off_{k}": c[k] / off if off else None for k in NAME_CLASSES[1:]},
+            "first_off": f_off, **{f"first_off_{k}": first[k] / f_off if f_off else None for k in ("lower", "outsider")}}  # fmt: skip
+
+
+def names_by_position(rows: list[dict], hit, upto: int = 5) -> dict:
+    """By a name's position in its chain (the first `upto`): [chains that gave a name there, next, lower, outsider]
+    as counts; and `after`: of the names that follow a chain's first outsider, the share that are outsiders too."""
+    pos = [[0, 0, 0, 0] for _ in range(upto)]
+    after = collections.Counter()
+    for r in rows:
+        cls = name_classes(r["model_names"], r["abund"], hit)
+        for i, k in enumerate(cls[:upto]):
+            pos[i][0] += 1
+            if k in ("next", "lower", "outsider"):
+                pos[i][("next", "lower", "outsider").index(k) + 1] += 1
+        if "outsider" in cls:
+            after.update(cls[cls.index("outsider") + 1 :])
+    return {"pos": pos, "after": after["outsider"] / sum(after.values()) if after else None, "after_names": sum(after.values())}
+
+
+def pool_name(answer: str, lower: dict) -> str | None:
+    """The pool mineral an answer names: the whole answer, or what stands before its first comma or bracket."""
+    a = answer.strip().lower()
+    return lower.get(a) or lower.get(a.split(",")[0].split("(")[0].strip())
+
+
+def on_block(ref: list[float], block: list[int], tol: float = MR.TOL) -> float:
+    """The share of a mineral's reference positions that sit within `tol` of a band of the block."""
+    return sum(any(abs(p - b) <= tol for b in block) for p in ref) / len(ref) if ref else 0.0
+
+
+def strongest(peaks: list, k: int = 8) -> list[float]:
+    return [float(p) for p, _ in sorted(peaks, key=lambda x: (-x[1], x[0]))[:k]]
+
+
 def familiar_read(rows: list[dict], levels: dict, hit, tier: int = CS.TIER) -> dict:
     """Which mineral takes the first name by how well it was trained (the operator, 2026-11-20: "I would expect the
     model to be biased towards naming tier 1 types like quartz first"). Over the right first names of samples that
@@ -185,6 +251,45 @@ def rows_for(scheme: str, form: str, n_tuples: int = TUPLES, ns=NS) -> list[dict
     return out
 
 
+_BLOCK: dict = {}
+
+
+def outsider_read(rows: list[dict], scheme: str, form: str, by: dict, peaks: dict, hit) -> dict:
+    """Are the names of no mineral of the sample look-alikes of what the block shows? Over a cell's chains: the
+    outsider names, the share that are minerals of the pool at all; for those, the mean share of their eight strongest
+    reference bands that sit on a band of the WHOLE block and the share whose elements all stand in the sample's --
+    beside the same two figures for a pool mineral drawn at random for each (what any wrong mineral scores by chance)
+    and the band figure for the sample's own minerals."""
+    import probe_steps as ps
+
+    lower = {m.lower(): m for m in by}
+    els = lambda m: set(ps.cx.record_elements(by[m]).split())  # noqa: E731
+    n_out, pool, bands, el, r_bands, r_el, own = 0, 0, [], [], [], [], []
+    for r in rows:
+        cls = name_classes(r["model_names"], r["abund"], hit)
+        if "outsider" not in cls:
+            continue
+        key = (scheme, form, tuple(r["abund"]))
+        if key not in _BLOCK:
+            _BLOCK[key] = [b for b, _, _ in CS.mix_sample(list(r["abund"]), by, peaks, CAP, form, scheme).bands]
+        block, have = _BLOCK[key], set().union(*(els(m) for m in r["abund"]))
+        own += [on_block(strongest(peaks[m]), block) for m in r["abund"]]
+        for a, c in zip(r["model_names"], cls):
+            if c != "outsider":
+                continue
+            n_out += 1
+            m = pool_name(a, lower)
+            if m is None:
+                continue
+            pool += 1
+            rnd = random.Random(f"outsider|{r['t']}|{len(r['abund'])}|{a}").choice([x for x in sorted(by) if x not in r["abund"]])
+            bands.append(on_block(strongest(peaks[m]), block))
+            el.append(els(m) <= have)
+            r_bands.append(on_block(strongest(peaks[rnd]), block))
+            r_el.append(els(rnd) <= have)
+    return {"outsiders": n_out, "pool": pool / n_out if n_out else None, "bands": mean(bands), "elements": mean(el), "random_bands": mean(r_bands), "random_elements": mean(r_el), "own_bands": mean(own)}
+
+
 def path(kind: str, scheme: str, label: str, form: str) -> str:
     return os.path.join(B10, f"abundance_{kind}_{scheme}_{label}.{form}.jsonl")
 
@@ -232,8 +337,9 @@ ORDER = ("twice", "flat", "linear", "log")
 WHAT = {"twice": "one leader at twice each other (on file)", "flat": "equal shares (the control)", "linear": "n, n − 1, … 1", "log": "ln((n + 1) / place)"}
 
 
-def report(data: dict, hit, levels: dict | None = None) -> str:
-    """data = {(model key, form): load(...)}; `levels` = the minerals' appearance levels (the control's split)."""
+def report(data: dict, hit, levels: dict | None = None, pool: tuple | None = None) -> str:
+    """data = {(model key, form): load(...)}; `levels` = the minerals' appearance levels (the control's split); `pool`
+    = (the records by name, their peaks) for the look-alike read of the outsider names."""
     import phase_scaling as P
 
     out = ["# The naming order against abundance: flat, linear and log curves (abundance_order.py, §31h)", "",
@@ -324,6 +430,38 @@ def report(data: dict, hit, levels: dict | None = None) -> str:
                     tp = "–" if c == "twice" or s["tau_past"] is None else f"{s['tau_past']:+.2f} ({s['two_past']})"
                     out.append(f"| {c} | {n} | {pct(s['share'], 1)} | {pct(s['every'], 1)} | {s['extra']:.2f} | {s['two']} of {s['chains']} | {t} | "
                                f"{'–' if tied else pct(s['in_order'])} | {tp} | {pct(s['first_top'])} | {' / '.join(pct(x) for x in s['by_place'])} |")  # fmt: skip
+    out += ["", "## O5. The names a chain gives on its own: the next mineral, one lower in the chain, a repeat, or no mineral of the sample (added on the operator's word, after the rows)", "",
+            "`next` = the most abundant mineral not yet named; `lower` = another mineral of the sample not yet named. Under `twice` and `flat` the places are tied past the first (flat: all of them), "
+            "so `next` and `lower` are given together as `in the sample`. The look-alike columns: of the outsider names that are pool minerals, the share of their eight strongest reference bands on a band of the whole block "
+            "and the share whose elements all stand in the sample's, each beside a pool mineral drawn at random; the last column is the sample's own minerals' bands on the block.", "",
+            "| model, form | chain | curve | minerals | names | next | lower | repeat | not in the sample | of the names off the next: lower | repeat | not in the sample | the outsiders that are pool minerals | their bands on the block | a random mineral's | their elements in the sample's | a random mineral's | the sample's own bands |",
+            "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
+    for key, form in shown:
+        for kind, what in (("fresh", "fresh"), ("declared", "declared")):
+            for c in ORDER:
+                for n in NS:
+                    rows = [r for r in data[(key, form)][c][kind] if r["size"] == n]
+                    if not rows:
+                        continue
+                    s = names_read(rows, hit)
+                    tied = c in ("twice", "flat")
+                    o = outsider_read(rows, CURVES.get(c, c), form, pool[0], pool[1], hit) if pool else {}
+                    both = pct((s["next"] or 0) + (s["lower"] or 0)) if s["names"] else "–"
+                    out.append(f"| {key}, {FORM_NAME[form]} | {what} | {c} | {n} | {s['names']} | {'in the sample: ' + both if tied else pct(s['next'])} | {'–' if tied else pct(s['lower'])} | {pct(s['repeat'])} | {pct(s['outsider'])} | "
+                               f"{'–' if tied else pct(s['off_lower'])} | {'–' if tied else pct(s['off_repeat'])} | {'–' if tied else pct(s['off_outsider'])} | {pct(o.get('pool'))} | {pct(o.get('bands'))} | {pct(o.get('random_bands'))} | "
+                               f"{pct(o.get('elements'))} | {pct(o.get('random_elements'))} | {pct(o.get('own_bands'))} |")  # fmt: skip
+    out += ["", "### O5 by the name's position in its chain: the next mineral / one lower in the chain / no mineral of the sample, % of the chains that gave a name there", "",
+            "| model, form | chain | curve | minerals | name 1 | name 2 | name 3 | name 4 | name 5 | after a chain's first outsider, the names that are outsiders too |", "|---|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
+    for key, form in shown:
+        for kind in ("fresh", "declared"):
+            for c in ("linear", "log"):
+                for n in NS:
+                    rows = [r for r in data[(key, form)][c][kind] if r["size"] == n]
+                    if not rows:
+                        continue
+                    b = names_by_position(rows, hit)
+                    cells = [f"{pct(x[1] / x[0])} / {pct(x[2] / x[0])} / {pct(x[3] / x[0])} ({x[0]})" if x[0] else "–" for x in b["pos"]]
+                    out.append(f"| {key}, {FORM_NAME[form]} | {kind} | {c} | {n} | {' | '.join(cells)} | {pct(b['after'])} of {b['after_names']} |")
     out += ["", "Tau: Kendall's, the places of the minerals a chain found against the order it named them (+1 = from the most abundant down). "
             "Under `twice` and `flat` the places after the first are tied (no abundance order to follow): tau is not given; under `flat` the tau past the tuple's first mineral is the control (no order: 0).", ""]  # fmt: skip
     return "\n".join(out)
@@ -347,7 +485,8 @@ def main() -> int:
     import probe_xml7 as p7
 
     data = {(key, form): load(label, form) for key, label, _ in MODELS for form in CS.FORMS}
-    text = report(data, p7.hit, CS.pool_and_tuples(CS.SEED, TUPLES)[3])
+    _, by, peaks, levels = CS.pool_and_tuples(CS.SEED, TUPLES)
+    text = report(data, p7.hit, levels, (by, peaks))
     if args.out:
         with open(args.out + ".tmp", "w", encoding="utf-8") as fh:
             fh.write(text)
