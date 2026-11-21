@@ -232,3 +232,16 @@ def test_the_standard_chains_under_a_diff_against_the_same_chains_as_run():
     assert dict(d["missed"]) == {"shared": 2}  # oxygen twice (rows 1 and 4); nothing of the second mineral's alone
     assert {k: v for k, v in d["shared"].items()} == {"only O": [4, 2, 3]}
     assert ER.standard_lines({}, base, rec, hit, stop)["n"] == 0
+
+
+def test_two_models_on_the_same_items():
+    a = {1: {"x": 1.0}, 2: {"x": 0.0}, 3: {"x": 1.0}, 4: {"x": 1.0}}
+    b = {1: {"x": 1.0}, 2: {"x": 1.0}, 3: {"x": 0.0}, 4: {"x": 0.0}, 5: {"x": 1.0}}  # item 5 is the second model's alone: left out
+    v = ER.versus(a, b, lambda r: r["x"])
+    assert v[0] == 0.75 and v[1] == 0.5 and v[2] == pytest.approx(-0.25) and v[5] == 4
+    assert v[3] < v[2] < v[4] and (v[3], v[4]) == pytest.approx(ER.paired({k: r["x"] for k, r in a.items()}, {k: r["x"] for k, r in b.items()})[1:3])
+    assert ER.versus(a, {9: {"x": 1.0}}, lambda r: r["x"]) is None and ER.versus({}, {}, lambda r: r["x"]) is None
+    assert ER.versus_cells(None) == "– | – | –"
+    assert ER.versus_cells((0.75, 0.5, -0.25, -0.4, -0.1, 4)) == "75.0 | 50.0 | -25.0 (-40.0 … -10.0)"
+    same = ER.versus(a, a, lambda r: r["x"])
+    assert same[2] == 0 and same[3] == 0 and same[4] == 0  # the same answers: no difference, no interval

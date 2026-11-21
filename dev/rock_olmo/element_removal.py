@@ -223,6 +223,19 @@ def paired(a: dict, b: dict) -> tuple | None:
     return m, m - h, m + h, len(d)
 
 
+def versus(a: dict, b: dict, f) -> tuple | None:
+    """Two models on the same items ({key: row} each): f's mean over the items both hold for each, and b - a paired:
+    (mean a, mean b, the difference, low, high, items)."""
+    keys = [k for k in a if k in b]
+    d = paired({k: f(a[k]) for k in keys}, {k: f(b[k]) for k in keys})
+    return (sum(f(a[k]) for k in keys) / len(keys), sum(f(b[k]) for k in keys) / len(keys), *d) if d else None
+
+
+def versus_cells(v: tuple | None, scale: float = 100.0) -> str:
+    """A versus() result as three table cells: a | b | b - a (its interval)."""
+    return "– | – | –" if v is None else f"{scale * v[0]:.1f} | {scale * v[1]:.1f} | {scale * v[2]:+.1f} ({scale * v[3]:+.1f} … {scale * v[4]:+.1f})"
+
+
 # ── the rows ─────────────────────────────────────────────────────────
 def samples(n_tuples: int = TUPLES, ns=NS):
     """[(t, n, the LIBS sample, its gold names)] of the registered tuples at the probe's shares."""
@@ -441,12 +454,70 @@ def on_file(label: str, form: str) -> list[dict]:
 
 
 # ── the report ───────────────────────────────────────────────────────
-def standard_chains(label: str) -> dict:
-    """{(seed, place among them): row} of the standard two-phase chains with LIBS on file for a label (mf2, seeds 1 - 3)."""
+def standard_chains(label: str, gold_n: int = 2, sub: str | None = "raman+libs") -> dict:
+    """{(seed, place among them): row} of the standard chains on file for a label (mf2, seeds 1 - 3): the two-phase
+    ones with LIBS, or another size and set (`sub` None: every set of that size)."""
     out = {}
     for seed in (1, 2, 3):
-        rows = [r for r in read_jsonl(os.path.join(B9, f"chain_{label}_mf2_s{seed}.assign_fresh.jsonl")) if r["gold_n"] == 2 and r["sub"] == "raman+libs"]
+        rows = [r for r in read_jsonl(os.path.join(B9, f"chain_{label}_mf2_s{seed}.assign_fresh.jsonl")) if r["gold_n"] == gold_n and (sub is None or r["sub"] == sub)]
         out.update({(seed, i): r for i, r in enumerate(rows)})
+    return out
+
+
+AS_RUN = (("r61", CS.LABEL), ("r64", "p31j-s2a"))  # section H: the base and the model read against it, each as run
+
+
+def as_run_section(old: tuple, new: tuple, hit) -> list[str]:
+    """Section H: one model's chain as run against the base's on the same items, paired -- the fresh chain on the probe
+    tuples, the standard sets, and the gold-fed rows of the §31g checks."""
+    (ok, ol), (nk, nl) = old, new
+    out, head = [], f"{ok} | {nk} | {nk} − {ok}"
+    rule = "|---|---|---|" + "---|---|---|" * 3
+    chain = lambda label, form: {(r["n"], tuple(r["names"])): r for r in read_jsonl(os.path.join(B10, f"chain_scaling_{label}.{form}.jsonl"))  # noqa: E731
+                                 if r.get("kind") == "chain" and (r["cap"] == CAP or r["n"] <= 2)}  # fmt: skip
+    first = lambda r: float(bool(r["model_names"]) and any(hit(r["model_names"][0], g) for g in r["names"]))  # noqa: E731
+    rows = []
+    for form, name in (("libs", "with LIBS"), ("raman", "Raman only")):
+        a, b = chain(ol, form), chain(nl, form)
+        for n in (2, *NS):
+            sel = lambda d: {k: r for k, r in d.items() if k[0] == n}  # noqa: E731
+            v = [versus(sel(a), sel(b), f) for f in (lambda r: r["share"], lambda r: float(r["share"] == 1.0), first)]
+            if v[0]:
+                rows.append(f"| {name} | {n} | {v[0][5]} | " + " | ".join(versus_cells(x) for x in v) + " |")
+    if rows:
+        out += ["### The fresh chain on the probe tuples (8 bands a mineral)", "",
+                f"| form | minerals | tuples | minerals named: {head} | every mineral named: {head} | the first name a mineral of the sample: {head} |", rule] + rows + [""]  # fmt: skip
+    rows = []
+    same = lambda x, y: [n.strip().lower() for n in x.get("model_names") or []] == [n.strip().lower() for n in y.get("model_names") or []]  # noqa: E731
+    for name, gold_n, sub, key in (("two-phase, with LIBS", 2, "raman+libs", "model_every"), ("two-phase, Raman only", 2, "raman", "model_every"), ("singles, every set", 1, None, "model_exact_set")):
+        a, b = standard_chains(ol, gold_n, sub), standard_chains(nl, gold_n, sub)
+        keys = [k for k in a if k in b and a[k]["gold"] == b[k]["gold"]]
+        if len(keys) < 2:
+            continue
+        a, b = {k: a[k] for k in keys}, {k: b[k] for k in keys}
+        v = [versus(a, b, f) for f in (lambda r: float(bool(r["model_every"])), lambda r: float(bool(r["model_exact_set"])), lambda r: float(bool(r.get("partition_right"))))]
+        only = [sum(bool(x[k][key]) and not y[k][key] for k in keys) / len(keys) for x, y in ((a, b), (b, a))]
+        rows.append(f"| {name} | {len(keys)} | " + " | ".join(versus_cells(x) for x in v) + f" | {pct(sum(same(a[k], b[k]) for k in keys) / len(keys), 1)} | {pct(only[0], 1)} / {pct(only[1], 1)} |")
+    if rows:
+        out += ["### The standard sets (mf2, seeds 1 – 3)", "", "`right in only one` is over every phase named for the two-phase sets and over the exact set for the singles.", "",
+                f"| set | samples | every phase named: {head} | the exact set: {head} | the partition right: {head} | the same names in the same order | right in only {ok} / only {nk} |",
+                rule + "---|---|"] + rows + [""]  # fmt: skip
+    rows = []
+    for form, name in (("libs", "with LIBS"), ("raman", "Raman only")):
+        got = [{(r["cat"], r["t"], r["n"], r["k"], r.get("dilute"), r.get("junk_kind")): r for r in
+                MR.unique_rows([json.loads(x) for p in sorted(glob.glob(os.path.join(B10, f"rl_preflight*_{label}.{form}.jsonl"))) for x in open(p)])} for label in (ol, nl)]  # fmt: skip
+        for family, test in (("the first name, two and three minerals", lambda r: r["cat"] == "first" and r["n"] <= 3), ("the first name, four and five", lambda r: r["cat"] == "first" and 4 <= r["n"] <= 5),
+                             ("the first name, six and seven", lambda r: r["cat"] == "first" and r["n"] >= 6), ("the cleared block asked fresh, one mineral left", lambda r: r["cat"] == "remainder" and r["left"] == 1),
+                             ("the cleared block, two left", lambda r: r["cat"] == "remainder" and r["left"] == 2), ("the cleared block, three or more left", lambda r: r["cat"] == "remainder" and r["left"] >= 3),
+                             ("the cleared block, every row", lambda r: r["cat"] == "remainder"), ("the declared slot, a mineral due", lambda r: r["cat"] == "declared"),
+                             ("the stop, every mineral declared", lambda r: r["cat"] == "stop")):  # fmt: skip
+            a, b = ({k: r for k, r in d.items() if test(r)} for d in got)
+            v = versus(a, b, lambda r: float(r["greedy_right"]))
+            if v:
+                rows.append(f"| {name} | {family} | {v[5]} | {versus_cells(v)} |")
+    if rows:
+        out += ["### The gold-fed rows of the §31g checks (greedy right; with LIBS the cleared block is asked beside the removal's line)", "",
+                f"| form | row | rows | {head} |", "|---|---|---|---|---|---|"] + rows + [""]  # fmt: skip
     return out
 
 
@@ -594,6 +665,10 @@ def report() -> str:
         out += ["", "## G. The standard two-phase chain under each wiring of the diff (mf2, seeds 1 – 3, with LIBS) — a reading of the rows on file, made after the results (§31k)", "",
                 "The chains the readouts ran, split by the line the second name was asked with against the second mineral's elements from the records. "
                 "As run the line is the read less the first name's elements; no row of this section was registered.", ""] + std  # fmt: skip
+    run = as_run_section(*AS_RUN, p7.hit)
+    if run:
+        out += ["", f"## H. {AS_RUN[1][0]}'s chain as run against {AS_RUN[0][0]}'s — no diff step, the removal's line; paired on the same items (a reading of the rows on file, §31k)", "",
+                "Each difference with its 95 % interval over the pairs. About fifty intervals are read here: two or three clear of zero by chance alone are expected.", ""] + run  # fmt: skip
     out += ["", "## E2 / E3 / E4. The fresh chain on its own: the removal as run, nothing removed, the near-universal elements spared, and the oracle line (the same 100 tuples)", "",
             "`left` = the chain as run (on file), `read` = the whole read beside every block (nothing removed), `oracle` = the true elements of the minerals no name so far hits "
             "(E3, added after E1 and E2: a ceiling for any better removal, not a chain that could be run on an unknown sample), `spare_*` = the removal as run but never taking the spared elements (E4), `diff_*` / `back_*` = a predicted diff at 100 / 50 / 25 % of the old bands → elements row's errors, in place of the removal / beside it (§31j D2).", "",
