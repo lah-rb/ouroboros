@@ -306,6 +306,42 @@ def diff_table(rows: list[dict], rates: dict) -> list[str]:
     return out
 
 
+COMMON = ("O", "H", "Si", "Ca", "Al")
+
+
+def diff_standing(rows: list[dict], rates: dict, only=None) -> dict | None:
+    """Where a set of diff answers stands between the old bands -> elements row and gold, on the same decisions: the
+    put-back when the block holds the element (the model's, and what the old row's per-element recall gives over those
+    decisions) and when it does not (the model's and the old row's false positives), and the model's errors as a share
+    of the old row's -- 1.0 the old row, 0.5 §31j's bar, 0 gold. `only`: a test on the element (a subset of them)."""
+    rate = lambda e, i: (rates["elements"].get(e) or rates["pooled"])[i]  # noqa: E731
+    keep = only or (lambda e: True)
+    held = [e for r in rows for e in r["held"] if keep(e)]
+    gone = [e for r in rows for e in r["gone"] if keep(e)]
+    if not held or not gone:
+        return None
+    back = sum(sum(keep(e) for e in r["back"]) for r in rows)
+    false = sum(sum(keep(e) for e in r["false"]) for r in rows)
+    old_miss, old_false = sum(1 - rate(e, 0) for e in held), sum(rate(e, 1) for e in gone)
+    return {"held": len(held), "back": back / len(held), "old_back": 1 - old_miss / len(held), "miss_share": (len(held) - back) / old_miss if old_miss else None,
+            "gone": len(gone), "false": false / len(gone), "old_false": old_false / len(gone), "false_share": false / old_false if old_false else None}  # fmt: skip
+
+
+def standing_table(rows: list[dict], rates: dict) -> list[str]:
+    """diff_standing by the minerals left in the block, every element and the uncommon ones apart."""
+    out = ["| minerals left | elements | decisions (held / not) | put back when held: the model | §28d's row | gold | its misses, % of §28d's | put back when not: the model | §28d's row | gold | "
+           "its false put-backs, % of §28d's |", "|---|---|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
+    groups = (("one", lambda r: r["left"] == 1), ("two", lambda r: r["left"] == 2), ("three or more", lambda r: r["left"] >= 3))
+    for name, test in groups:
+        v = [r for r in rows if r["kind"] == "back" and test(r)]
+        for what, only in (("all", None), ("O H Si Ca Al", lambda e: e in COMMON), ("the other 62", lambda e: e not in COMMON)):
+            d = diff_standing(v, rates, only)
+            if d:
+                out.append(f"| {name} | {what} | {d['held']} / {d['gone']} | {pct(d['back'])} | {pct(d['old_back'])} | 100 | {pct(d['miss_share'])} | {pct(d['false'], 1)} | {pct(d['old_false'], 1)} | 0 | "
+                           f"{pct(d['false_share'])} |")  # fmt: skip
+    return out
+
+
 def lines_path(line: str, label: str) -> str:
     return os.path.join(B10, f"element_lines_{line}_{label}.libs.jsonl")
 
@@ -451,6 +487,8 @@ def report() -> str:
                 if read_jsonl(diff_path(label, True)):
                     out += [f"### {key}: asked fresh -- the last name alone beside the line it was asked with (added 2026-11-21)", ""] \
                         + diff_table(read_jsonl(diff_path(label, True)), json.load(open(RATES))) + [""]
+                    out += [f"### {key}, asked fresh: where it stands between §28d's bands → elements row and gold (the same decisions; 100 % of §28d's errors = that row, 50 % = §31j's bar, 0 = gold)", ""] \
+                        + standing_table(read_jsonl(diff_path(label, True)), json.load(open(RATES))) + [""]
     out += ["", "## E2 / E3 / E4. The fresh chain on its own: the removal as run, nothing removed, the near-universal elements spared, and the oracle line (the same 100 tuples)", "",
             "`left` = the chain as run (on file), `read` = the whole read beside every block (nothing removed), `oracle` = the true elements of the minerals no name so far hits "
             "(E3, added after E1 and E2: a ceiling for any better removal, not a chain that could be run on an unknown sample), `spare_*` = the removal as run but never taking the spared elements (E4), `diff_*` / `back_*` = a predicted diff at 100 / 50 / 25 % of the old bands → elements row's errors, in place of the removal / beside it (§31j D2).", "",

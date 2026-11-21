@@ -176,3 +176,21 @@ def test_the_diff_asked_fresh_names_the_last_mineral_alone_beside_its_own_line()
             assert set(b["truth"].split()) <= set(b["read"].split())  # what is left is on the line it is asked beside
     assert any(a["prompt"] != b["prompt"] for a, b in zip(declared, fresh) if a["j"] >= 2)
     assert ER.diff_path("x", True).endswith("element_diff_fresh_x.libs.jsonl") and ER.diff_path("x").endswith("element_diff_x.libs.jsonl")
+
+
+def test_where_a_diff_stands_between_the_old_row_and_gold():
+    rates = {"pooled": [0.5, 0.1], "elements": {"O": [0.9, 0.3, 9, 9], "Cu": [0.2, 0.05, 9, 9]}}
+    rows = [{"kind": "back", "left": 1, "held": ["O", "Cu"], "back": ["O", "Cu"], "gone": ["Ca"], "false": []},
+            {"kind": "back", "left": 1, "held": ["O", "Cu"], "back": ["O"], "gone": ["Ca", "Si"], "false": ["Si"]}]
+    d = ER.diff_standing(rows, rates)
+    assert d["held"] == 4 and d["back"] == 0.75 and d["old_back"] == pytest.approx((0.9 + 0.2) / 2)
+    assert d["miss_share"] == pytest.approx(1 / (0.1 + 0.8 + 0.1 + 0.8))  # one miss where the old row would make 1.8
+    assert d["gone"] == 3 and d["false"] == pytest.approx(1 / 3) and d["old_false"] == pytest.approx(0.1) and d["false_share"] == pytest.approx(1 / 0.3)
+    assert ER.diff_standing(rows, rates, lambda e: e not in ER.COMMON) is None  # no uncommon element was taken and gone: nothing to place
+    common = ER.diff_standing(rows, rates, lambda e: e in ER.COMMON)
+    assert common["held"] == 2 and common["back"] == 1.0 and common["gone"] == 3 and common["miss_share"] == 0
+    assert ER.diff_standing([], rates) is None
+    perfect = ER.diff_standing([{"kind": "back", "left": 1, "held": ["O"], "back": ["O"], "gone": ["Ca"], "false": []}], rates)
+    assert perfect["miss_share"] == 0 and perfect["false_share"] == 0  # gold
+    t = ER.standing_table(rows, rates)
+    assert len(t) >= 3 and t[2].startswith("| one | all | 4 / 3 | 75 |")
