@@ -91,10 +91,13 @@ def left_by_abundance(row: dict) -> list[str]:
     return [m for m in row["abund"] if m in can]
 
 
-def step_read(rows: list[dict], hit) -> dict:
+def step_read(rows: list[dict], hit, past_first: bool = False) -> dict:
     """Over rows of one cell: the right answers, of them the share naming the most abundant mineral left and the share
     naming the corpus's next (the first of the gold order left), the chance of the first (the mean of 1 / minerals
-    left), and the mean place named as a quantile (0 = the most abundant left, 1 = the least)."""
+    left), and the mean place named as a quantile (0 = the most abundant left, 1 = the least). `past_first`: only the
+    rows where the tuple's first mineral is no longer left (the tuples' first minerals are drawn half from the
+    well-trained ones; the other places are exchangeable)."""
+    rows = [r for r in rows if not (past_first and r["abund"][0] in left_by_abundance(r))]
     top, nxt, chance, q, right = [], [], [], [], 0
     for r in rows:
         left = left_by_abundance(r)
@@ -112,12 +115,35 @@ def step_read(rows: list[dict], hit) -> dict:
     return {"asked": sum(len(left_by_abundance(r)) >= 2 for r in rows), "right": right, "top": mean(top), "next": mean(nxt), "chance": mean(chance), "quantile": mean(q)}
 
 
+def familiar_read(rows: list[dict], levels: dict, hit, tier: int = CS.TIER) -> dict:
+    """Which mineral takes the first name by how well it was trained (the operator, 2026-11-20: "I would expect the
+    model to be biased towards naming tier 1 types like quartz first"). Over the right first names of samples that
+    hold both a well-trained mineral (a level of `tier` appearances or more) and another: the share naming a
+    well-trained one, against their share of the sample (chance). `conflict`: the samples whose most abundant mineral
+    is not a well-trained one -- the share naming the most abundant, and the share naming a well-trained one."""
+    fam_named, chance, ab, fm = [], [], [], []
+    for r in rows:
+        if r["greedy_class"] != "missing":
+            continue
+        i = place_named(r["greedy"], r["abund"], hit)
+        fam = [levels.get(m, 0) >= tier for m in r["abund"]]
+        if i is None or not any(fam) or all(fam):
+            continue
+        fam_named.append(fam[i])
+        chance.append(sum(fam) / len(fam))
+        if not fam[0]:
+            ab.append(i == 0)
+            fm.append(fam[i])
+    return {"rows": len(fam_named), "familiar": mean(fam_named), "chance": mean(chance), "conflict": len(ab), "abundant": mean(ab), "familiar_in_conflict": mean(fm)}
+
+
 def chain_read(rows: list[dict], hit) -> dict:
     """Over one cell's chains (each row: `abund` and `model_names`): the mean share of the sample's minerals named,
     every mineral named, the names not in the sample; over chains with two or more minerals found the mean tau and the
     share named wholly in abundance order; the share whose first right name is the most abundant mineral; and by
-    place the share of chains that name the mineral there."""
-    taus, first, by_place, share, every, extra = [], [], collections.Counter(), [], [], []
+    place the share of chains that name the mineral there. `tau_past`: the same tau over the places after the tuple's
+    first mineral alone (exchangeable minerals)."""
+    taus, past, first, by_place, share, every, extra = [], [], [], collections.Counter(), [], [], []
     for r in rows:
         seq = found_places(r["model_names"], r["abund"], hit)
         n = len(r["abund"])
@@ -130,8 +156,10 @@ def chain_read(rows: list[dict], hit) -> dict:
             first.append(seq[0] == 0)
         if len(seq) >= 2:
             taus.append(tau(seq))
+        if len([i for i in seq if i]) >= 2:
+            past.append(tau([i for i in seq if i]))
     n = max((len(r["abund"]) for r in rows), default=0)
-    return {"chains": len(rows), "share": mean(share), "every": mean(every), "extra": mean(extra), "two": len(taus), "tau": mean(taus),
+    return {"chains": len(rows), "share": mean(share), "every": mean(every), "extra": mean(extra), "two": len(taus), "tau": mean(taus), "two_past": len(past), "tau_past": mean(past),
             "in_order": mean([t == 1 for t in taus]), "first_top": mean(first), "by_place": [by_place[i] / len(rows) for i in range(n)] if rows else []}  # fmt: skip
 
 
@@ -204,8 +232,8 @@ ORDER = ("twice", "flat", "linear", "log")
 WHAT = {"twice": "one leader at twice each other (on file)", "flat": "equal shares (the control)", "linear": "n, n − 1, … 1", "log": "ln((n + 1) / place)"}
 
 
-def report(data: dict, hit) -> str:
-    """data = {(model key, form): load(...)}."""
+def report(data: dict, hit, levels: dict | None = None) -> str:
+    """data = {(model key, form): load(...)}; `levels` = the minerals' appearance levels (the control's split)."""
     import phase_scaling as P
 
     out = ["# The naming order against abundance: flat, linear and log curves (abundance_order.py, §31h)", "",
@@ -226,6 +254,30 @@ def report(data: dict, hit) -> str:
                 if first:
                     own = [[r["own"][i] for r in first] for i in range(n)]
                     out.append(f"| {c} | {n} | {' / '.join(f'{mean(v):.1f}' for v in own)} | {' / '.join(pct(mean([x < 2 for x in v])) for v in own)} |")
+    out += ["", "## The control: under flat, is the tuple's first mineral named at chance?", "",
+            "The share of the right first names that name the tuple's first mineral, against chance 1 / n; then apart by whether that mineral is one of the well-trained ones "
+            f"(a level of {CS.TIER} appearances or more: the tuples draw half their first minerals from those, the other places from the whole pool).", "",
+            "| model, form | minerals | right first names | the tuple's first named | chance | off chance | a well-trained first mineral | another |", "|---|---|---|---|---|---|---|---|"]  # fmt: skip
+    for key, form in shown:
+        for n in NS:
+            rows = [r for r in data[(key, form)]["flat"]["rows"] if r["cat"] == "first" and r["size"] == n and r["greedy_class"] == "missing"]
+            if not rows:
+                continue
+            top = lambda v: mean([place_named(r["greedy"], r["abund"], hit) == 0 for r in v])  # noqa: E731
+            hi = [r for r in rows if (levels or {}).get(r["abund"][0], 0) >= CS.TIER]
+            lo = [r for r in rows if r not in hi]
+            out.append(f"| {key}, {FORM_NAME[form]} | {n} | {len(rows)} | {pct(top(rows))} | {pct(1 / n)} | {100 * (top(rows) - 1 / n):+.0f} | {pct(top(hi))} ({len(hi)}) | {pct(top(lo))} ({len(lo)}) |")
+    out += ["", "## Familiarity: does a well-trained mineral take the first name? (added on the operator's word, after the rows)", "",
+            f"Over the right first names of samples that hold both a well-trained mineral (a level of {CS.TIER} appearances or more: Quartz, Calcite, Albite ...) and another. "
+            "In conflict: the samples whose most abundant mineral (under flat: the tuple's first, no more abundant than the rest) is not a well-trained one.", "",
+            "| model, form | curve | minerals | right first names | a well-trained mineral named | their share of the sample (chance) | in conflict | the most abundant named | a well-trained one named |",
+            "|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
+    for key, form in shown:
+        for c in ("flat", "linear", "log"):
+            for n in NS:
+                f = familiar_read([r for r in data[(key, form)][c]["rows"] if r["cat"] == "first" and r["size"] == n], levels or {}, hit)
+                if f["rows"]:
+                    out.append(f"| {key}, {FORM_NAME[form]} | {c} | {n} | {f['rows']} | {pct(f['familiar'])} | {pct(f['chance'])} | {f['conflict']} | {pct(f['abundant'])} | {pct(f['familiar_in_conflict'])} |")
     for key, form in shown:
         d = data[(key, form)]
         out += ["", f"## {key}, {FORM_NAME[form]}", "", "### O1. The first name on the whole block", "",
@@ -247,12 +299,20 @@ def report(data: dict, hit) -> str:
                 cl = step_read([r for r in d[c]["rows"] if r["cat"] == "remainder" and r["size"] == n], hit)
                 if w["asked"] or cl["asked"]:
                     out.append(f"| {c} | {n} | {w['right']} of {w['asked']} | {pct(w['top'])} | {pct(w['chance'])} | {pct(w['next'])} | {cl['right']} of {cl['asked']} | {pct(cl['top'])} | {pct(cl['chance'])} | {pct(cl['next'])} |")
+        out += ["", "### O2, past the tuple's first mineral (added after the control: the steps where that mineral is already declared or removed; the places left are exchangeable)", "",
+                "| curve | minerals | the whole block: right answers | the most abundant left | chance | the cleared block: right answers | the most abundant left | chance |", "|---|---|---|---|---|---|---|---|"]  # fmt: skip
+        for c in ("flat", "linear", "log"):
+            for n in NS:
+                w = step_read([r for r in d[c]["rows"] if r["cat"] == "declared" and r["size"] == n], hit, past_first=True)
+                cl = step_read([r for r in d[c]["rows"] if r["cat"] == "remainder" and r["size"] == n], hit, past_first=True)
+                if w["asked"] or cl["asked"]:
+                    out.append(f"| {c} | {n} | {w['right']} of {w['asked']} | {pct(w['top'])} | {pct(w['chance'])} | {cl['right']} of {cl['asked']} | {pct(cl['top'])} | {pct(cl['chance'])} |")
         for kind, title in (("fresh", "O3. The fresh chain on its own names and its own assignments"), ("declared", "O4. The declared chain on its own names (the whole block)")):
             if not any(d[c][kind] for c in ORDER):
                 continue
             out += ["", f"### {title}", "",
-                    "| curve | minerals | minerals named | every mineral | names not in it, a chain | chains with two or more found | tau | wholly in abundance order | the first right name is the most abundant | named, by place |",
-                    "|---|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
+                    "| curve | minerals | minerals named | every mineral | names not in it, a chain | chains with two or more found | tau | wholly in abundance order | tau past the tuple's first (chains) | the first right name is the most abundant | named, by place |",
+                    "|---|---|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
             for c in ORDER:
                 for n in NS:
                     rows = [r for r in d[c][kind] if r["size"] == n]
@@ -261,10 +321,11 @@ def report(data: dict, hit) -> str:
                     s = chain_read(rows, hit)
                     tied = c in ("twice", "flat")
                     t = "–" if tied or s["tau"] is None else f"{s['tau']:+.2f}"
+                    tp = "–" if c == "twice" or s["tau_past"] is None else f"{s['tau_past']:+.2f} ({s['two_past']})"
                     out.append(f"| {c} | {n} | {pct(s['share'], 1)} | {pct(s['every'], 1)} | {s['extra']:.2f} | {s['two']} of {s['chains']} | {t} | "
-                               f"{'–' if tied else pct(s['in_order'])} | {pct(s['first_top'])} | {' / '.join(pct(x) for x in s['by_place'])} |")  # fmt: skip
+                               f"{'–' if tied else pct(s['in_order'])} | {tp} | {pct(s['first_top'])} | {' / '.join(pct(x) for x in s['by_place'])} |")  # fmt: skip
     out += ["", "Tau: Kendall's, the places of the minerals a chain found against the order it named them (+1 = from the most abundant down). "
-            "Under `twice` and `flat` the places after the first are tied (no abundance order to follow): tau is not given, and under `flat` the first place is the tuple's first mineral, an arbitrary one (the control: chance).", ""]  # fmt: skip
+            "Under `twice` and `flat` the places after the first are tied (no abundance order to follow): tau is not given; under `flat` the tau past the tuple's first mineral is the control (no order: 0).", ""]  # fmt: skip
     return "\n".join(out)
 
 
@@ -286,7 +347,7 @@ def main() -> int:
     import probe_xml7 as p7
 
     data = {(key, form): load(label, form) for key, label, _ in MODELS for form in CS.FORMS}
-    text = report(data, p7.hit)
+    text = report(data, p7.hit, CS.pool_and_tuples(CS.SEED, TUPLES)[3])
     if args.out:
         with open(args.out + ".tmp", "w", encoding="utf-8") as fh:
             fh.write(text)
