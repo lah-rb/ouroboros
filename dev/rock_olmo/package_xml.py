@@ -97,6 +97,8 @@ def main() -> int:
     ap.add_argument("--seq", type=int, default=SEQ)
     ap.add_argument("--seed", type=int, default=20260919)
     ap.add_argument("--exclude-used", action="append", default=[], help="a packed corpus whose paper / other / replay docs are left out of the pools (repeatable)")
+    ap.add_argument("--reuse-prose", action="store_true", help="with --exclude-used: only the replay pool leaves the used docs out; the paper and other pools are drawn whole "
+                    "(a continuation of a run that packed every paper once: its stage-1 prose is a second pass, its replay is new)")
     args = ap.parse_args()
     used = used_doc_ids(args.exclude_used) if args.exclude_used else set()
     mix = parse_mix(args.mix)
@@ -133,8 +135,9 @@ def main() -> int:
     )
 
     fresh = lambda pool: [d for d in pool if d["doc_id"] not in used] if used else pool  # noqa: E731
-    paper_docs, paper_tokens = pick_to_token_budget(fresh(_pool(args.stage1, PAPER_FILES)), budgets["paper"], rng, tok, normalise=True)
-    other_docs, other_tokens = pick_to_token_budget(fresh(_pool(args.stage1, OTHER_FILES)), budgets["other"], rng, tok, normalise=True)
+    prose = (lambda pool: pool) if args.reuse_prose else fresh  # noqa: E731
+    paper_docs, paper_tokens = pick_to_token_budget(prose(_pool(args.stage1, PAPER_FILES)), budgets["paper"], rng, tok, normalise=True)
+    other_docs, other_tokens = pick_to_token_budget(prose(_pool(args.stage1, OTHER_FILES)), budgets["other"], rng, tok, normalise=True)
     replay_pool = fresh([d for d in read_jsonl([args.replay]) if not d.get("val")]) if os.path.exists(args.replay) else []
     replay_docs, replay_tokens = pick_to_token_budget(replay_pool, budgets["replay"], rng, tok, normalise=False)
     print(

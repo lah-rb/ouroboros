@@ -135,3 +135,29 @@ def test_the_diff_lines_on_the_cleared_rows():
     for rows in (back, diff, ER.line_rows("spare_O", n_tuples=2, ns=(5,)), ER.line_rows("whole", n_tuples=2, ns=(5,))):
         for a, b in zip(true, rows):  # only the elements line differs: the block and its band count are the cleared ask's own
             assert block(a) == block(b) and "<band" in block(b) and a["n_bands"] == b["n_bands"] >= 2
+
+
+def test_a_diff_answer_is_scored_element_by_element():
+    row = {"truth": "C Cu H O", "taken": "C Ca O", "read": "C Ca Cu H O"}  # Calcite named; Malachite left
+    s = ER.score_diff("C Cu H O", row, p7.STOP)
+    assert s["exact"] and not s["stop"] and s["held"] == ["C", "O"] and s["back"] == ["C", "O"] and s["gone"] == ["Ca"] and s["false"] == [] and (s["own"], s["kept"]) == (2, 2)
+    s = ER.score_diff("Ca Cu H", row, p7.STOP)  # the removal's own line plus a wrong put-back
+    assert not s["exact"] and s["back"] == [] and s["false"] == ["Ca"] and s["kept"] == 2
+    assert ER.score_diff(p7.STOP, row, p7.STOP) == {"exact": False, "stop": True, "held": ["C", "O"], "back": [], "gone": ["Ca"], "false": [], "own": 2, "kept": 0}
+    done = {"truth": p7.STOP, "taken": "C Ca O", "read": "C Ca O"}
+    assert ER.score_diff(p7.STOP, done, p7.STOP)["exact"] and not ER.score_diff("O", done, p7.STOP)["exact"] and ER.score_diff("O", done, p7.STOP)["false"] == ["O"]
+    assert not ER.score_diff(None, row, p7.STOP)["exact"]
+
+
+def test_the_diff_asks_cover_the_corpus_sizes_and_past_them():
+    rows = ER.diff_asks(n_tuples=2, ns=(1, 2, 3))
+    kinds = {(r["n"], r["kind"]) for r in rows}
+    assert {(1, "done"), (2, "back"), (2, "done"), (3, "back"), (3, "done")} <= kinds and (1, "back") not in kinds
+    for r in rows:
+        assert "<left><|fim_suffix|>" in r["prompt"] and f"<elements>{r['read']}</elements>" in r["prompt"] and set(r["taken"].split()) <= set(r["read"].split())
+        if r["kind"] == "back":
+            assert set(r["truth"].split()) <= set(r["read"].split()) and r["left"] == r["n"] - r["j"] and r["prompt"].count("<phase id=") == r["j"]
+        else:
+            assert r["truth"] == p7.STOP and r["prompt"].count("<phase id=") == r["n"] and 2 <= r["prompt"].count("<band") <= 3 * r["n"]
+    t = ER.diff_table([{**r, "answer": r["truth"], **ER.score_diff(r["truth"], r, p7.STOP)} for r in rows], {"pooled": [0.5, 0.1], "elements": {}})
+    assert len(t) >= 6 and all("100" in line for line in t[2:])  # every answer right: every cell 100 where it has a count

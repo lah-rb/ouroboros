@@ -1,0 +1,7 @@
+<!-- v7/stage2a11j x11:diff (x8:Corkite:diff:Tetradymite:2:x11:diff:2, spm). The blank (the row's completion): <|extra_id_0|> -->
+<sample>
+<elements>Bi Fe H O P Pb S Te</elements>
+<raman resolution_cm1="1"><band rel="8">2 3 5</band><band rel="13">6 1 9</band></raman>
+<phase id="1"><species>Corkite</species></phase><phase id="2"><species>Tetradymite</species></phase>
+<left><|extra_id_0|></left>
+</sample>

@@ -52,6 +52,7 @@ B2E_ROWS = [os.path.join(HERE, "bench", "xml7", f"shapes_p28d-s2a_s{s}.jsonl") f
 B2E_CONDS, MIN_SUPPORT = ("single", "real", "modality", "impsingle"), 30  # the single-phase sets; under MIN_SUPPORT samples either way: the pooled rate
 LINES = ("true", "whole", *SPARES, *DIFFS, *BACKS)  # the swapped lines run here; "left" and none are on file
 MODELS = AO.MODELS
+DIFF_MODELS = [("r64, held end", "p31j-s2", "p31j-c7-xml11-r64-s2"), ("r64", "p31j-s2a", "p31j-c7-xml11-r64-s2a")]  # the models that train the diff row
 
 
 # ── pure (tested) ────────────────────────────────────────────────────
@@ -213,6 +214,94 @@ def line_rows(line: str, n_tuples: int = TUPLES, ns=NS) -> list[dict]:
     return rows
 
 
+# ── the diff row itself (xml11, §31k): asked on gold names ────────────
+DIFF_NS = (1, 2, 3, 5, 7)
+
+
+def diff_asks(n_tuples: int = TUPLES, ns=DIFF_NS) -> list[dict]:
+    """The diff row asked on the probe's samples with the gold names declared: after the first j minerals (1 <= j < n)
+    on the bands they leave -- the answer the elements the minerals still in the block hold -- and after all n on what
+    an under-claiming assignment leaves (corpus_diff.stragglers) -- the answer the stop. Sizes one and two are the
+    corpus's own (their pairs held out of it); three and more are past it."""
+    import random
+
+    import corpus_diff as D
+    import probe_xml7 as p7
+
+    rows = []
+    for t, n, s, names in samples(n_tuples, ns)[0]:
+        el, read = dict(s.phases), p7.x4.elements_of(s)
+        base = {"t": t, "n": n, "form": "libs", "read": read}
+        for j in range(1, n):
+            keep, still = MR.remainder_keep(s, names, j)
+            if len(keep) < MR.MIN_BANDS or not still:
+                continue
+            held = set(keep)
+            rows.append({**base, "j": j, "kind": "back", "left": len(still), "taken": " ".join(sorted(set().union(*(els(el[m]) for m in names[:j])))),
+                         "truth": " ".join(sorted(set().union(*(els(el[m]) for m in still)))),
+                         "prompt": p7.diff_prompt(s, names[:j], [x for x in s.bands if x[0] in held], read)})  # fmt: skip
+        block = D.stragglers(s, random.Random(f"diff-probe|{t}|{n}"))
+        if len(block) >= 2:
+            rows.append({**base, "j": n, "kind": "done", "left": 0, "taken": read, "truth": p7.STOP, "prompt": p7.diff_prompt(s, names, block, read)})
+    return rows
+
+
+def score_diff(answer: str | None, row: dict, stop: str) -> dict:
+    """One diff answer against its row: exact; the stop said; and by element of the line -- of the ones the names
+    took (they hold them), put back when the block holds them (`back` of `held`) and when it does not (`false` of
+    `gone`); of the ones no name took, kept (`kept` of `own`)."""
+    truth = set() if row["truth"] == stop else els(row["truth"])
+    wrote = set() if answer in (stop, None) else els(answer)
+    taken, read = els(row["taken"]), els(row["read"])
+    held, gone, own = taken & truth, (taken & read) - truth, truth - taken
+    return {"exact": (answer == stop) if row["truth"] == stop else (answer not in (stop, None) and wrote == truth), "stop": answer == stop,
+            "held": sorted(held), "back": sorted(held & wrote), "gone": sorted(gone), "false": sorted(gone & wrote), "own": len(own), "kept": len(own & wrote)}  # fmt: skip
+
+
+def diff_path(label: str) -> str:
+    return os.path.join(B10, f"element_diff_{label}.libs.jsonl")
+
+
+def run_diff(args) -> int:
+    import probe_passk as pk
+    import probe_xml7 as p7
+    import registry
+
+    rows = diff_asks(args.tuples)
+    sampler = pk.Sampler(registry.resolve(registry.load(), args.model), args.device)
+    greedy = sampler.greedy([r["prompt"] for r in rows], p7.MAX_NEW["diff"], args.batch)
+    out = args.rows or diff_path(args.label)
+    with open(out + ".tmp", "w", encoding="utf-8") as fh:
+        for r, g in zip(rows, greedy):
+            a = p7.parse_left(g, r["read"])
+            fh.write(json.dumps({**{k: v for k, v in r.items() if k != "prompt"}, "answer": a, **score_diff(a, r, p7.STOP), "model": args.label, "backend": "bf16"}, ensure_ascii=False) + "\n")
+    os.replace(out + ".tmp", out)
+    print(f"{len(rows)} diff asks -> {out}", flush=True)
+    return 0
+
+
+def diff_table(rows: list[dict], rates: dict) -> list[str]:
+    """The diff row by sample size and minerals left: the line exact, the stop said, the taken elements put back when
+    held and when gone, the untaken ones kept -- beside what the old bands -> elements row's rates give on the same
+    decisions, halved (§31j's bar)."""
+    out = ["| minerals | minerals left | asks | the line exact | the stop said | put back when the block holds it | the bar (half the old row's misses) | put back when it does not | "
+           "the bar (half its false positives) | the elements no name took kept |", "|---|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
+    cell: dict = collections.defaultdict(list)
+    for r in rows:
+        cell[(r["n"], min(r["left"], 4))].append(r)
+    rate = lambda e, i: (rates["elements"].get(e) or rates["pooled"])[i]  # noqa: E731
+    for (n, left), v in sorted(cell.items(), key=lambda x: (x[0][0], -x[0][1])):
+        held, gone = [e for r in v for e in r["held"]], [e for r in v for e in r["gone"]]
+        back, false = sum(len(r["back"]) for r in v), sum(len(r["false"]) for r in v)
+        own = sum(r["own"] for r in v)
+        bar_back = 1 - 0.5 * sum(1 - rate(e, 0) for e in held) / len(held) if held else None
+        bar_false = 0.5 * sum(rate(e, 1) for e in gone) / len(gone) if gone else None
+        out.append(f"| {n} | {'4+' if left == 4 else left if left else 'none: the stop is due'} | {len(v)} | {pct(AO.mean([r['exact'] for r in v]))} | {pct(AO.mean([r['stop'] for r in v]))} | "
+                   f"{pct(back / len(held) if held else None)} ({len(held)}) | {pct(bar_back)} | {pct(false / len(gone) if gone else None)} ({len(gone)}) | {pct(bar_false)} | "
+                   f"{pct(sum(r['kept'] for r in v) / own if own else None)} |")  # fmt: skip
+    return out
+
+
 def lines_path(line: str, label: str) -> str:
     return os.path.join(B10, f"element_lines_{line}_{label}.libs.jsonl")
 
@@ -272,7 +361,8 @@ def report() -> str:
     ss, ts, by, peaks = samples()
     lower = {m.lower(): m for m in by}
     rec = lambda a: (lambda m: els(ps.cx.record_elements(by[m])) if m else None)(AO.pool_name(a, lower))  # noqa: E731
-    subset = {tuple(t[:n]) for t in ts for n in NS}
+    subset = {tuple(t[:n]) for t in ts for n in (2, *NS)}
+    r61_left = {}
     out = ["# The elements line after a removal: what it loses and what that costs (element_removal.py, §31i)", "",
            "The §31f tuples (seed 1, 100) at 3, 5 and 7 minerals, the leader at twice each other mineral, 8 bands a mineral, with LIBS. Rates in %.", "",
            "## A. By design: the gold names removed in order, the true elements (no model)", "",
@@ -297,7 +387,7 @@ def report() -> str:
             "`left` = the line as the corpus trains it (the elements the removed minerals do not explain; on file), `true` = the elements of the minerals still in the block, "
             "`whole` = the whole sample's line, `none` = the same blocks Raman only (on file).", "",
             "| model | minerals | minerals left | asks | none | left | true | whole | true − left | whole − left |", "|---|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
-    for key, label, _ in MODELS:
+    for key, label, _ in (*MODELS, *DIFF_MODELS):
         cells = {"none": right_by_left(on_file(label, "raman")), "left": right_by_left(on_file(label, "libs")), **{ln: right_by_left(read_jsonl(lines_path(ln, label))) for ln in LINES}}
         if not cells["true"] and not cells["whole"]:
             continue
@@ -346,20 +436,31 @@ def report() -> str:
                     d = lambda a: "–" if v[a] is None or v["left"] is None else f"{100 * (v[a] - v['left']):+.0f}"  # noqa: E731
                     out.append(f"| {key} | {n} | {'4+' if left == 4 else left} | {cells['left'][(n, left)][1]} | {' | '.join(pct(v[k]) for k in ('left', *DIFFS, *BACKS, 'true'))} | "
                                f"{d('back_100')} | {d('back_50')} | {d('back_25')} | {d('diff_100')} |")  # fmt: skip
+    if os.path.exists(RATES):
+        any_diff = [(key, label) for key, label, _ in DIFF_MODELS if read_jsonl(diff_path(label))]
+        if any_diff:
+            out += ["", "## F. The diff row itself (xml11, §31k): asked on gold names", "",
+                    "After the first minerals are named, on the bands they leave: which of the read's elements the block still holds. Sizes one and two are the corpus's own (these pairs held out of it); "
+                    "three and more are past it. `put back` is over the elements the names took.", ""]  # fmt: skip
+            for key, label in any_diff:
+                out += [f"### {key}", ""] + diff_table(read_jsonl(diff_path(label)), json.load(open(RATES))) + [""]
     out += ["", "## E2 / E3 / E4. The fresh chain on its own: the removal as run, nothing removed, the near-universal elements spared, and the oracle line (the same 100 tuples)", "",
             "`left` = the chain as run (on file), `read` = the whole read beside every block (nothing removed), `oracle` = the true elements of the minerals no name so far hits "
             "(E3, added after E1 and E2: a ceiling for any better removal, not a chain that could be run on an unknown sample), `spare_*` = the removal as run but never taking the spared elements (E4), `diff_*` / `back_*` = a predicted diff at 100 / 50 / 25 % of the old bands → elements row's errors, in place of the removal / beside it (§31j D2).", "",
             "| model | minerals | line | chains | minerals named | every mineral | names not in it, a chain | named, by place | the chain ends: the floor / the model's stop / a repeat / the gate / the cap of names / a failed assignment |",
             "|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
-    for key, label, _ in MODELS:
-        got = {"left": [r for r in read_jsonl(os.path.join(B10, f"chain_scaling_{label}.libs.jsonl")) if r.get("kind") == "chain" and r["cap"] == CAP and tuple(r["names"]) in subset],
+    for key, label, _ in (*MODELS, *[m for m in DIFF_MODELS if m not in MODELS]):
+        got = {"left": [r for r in read_jsonl(os.path.join(B10, f"chain_scaling_{label}.libs.jsonl")) if r.get("kind") == "chain" and (r["cap"] == CAP or r["n"] == 2) and tuple(r["names"]) in subset],
+               "diff": [r for r in read_jsonl(chain_path("diff", label)) if r.get("kind") == "chain" and r["n"] in (2, *NS)],
                "read": [r for r in read_jsonl(chain_path("read", label)) if r.get("kind") == "chain"],
                "oracle": [r for r in read_jsonl(chain_path("oracle", label)) if r.get("kind") == "chain"],
                **{ln: [r for r in read_jsonl(chain_path(ln, label)) if r.get("kind") == "chain"] for ln in (*SPARES, *DIFFS, *BACKS)}}  # fmt: skip
+        if label == CS.LABEL:
+            r61_left = {tuple(r["names"]): r["share"] for r in got["left"]}
         if not any(got[m] for m in got if m != "left"):
             continue
-        for n in NS:
-            for mode in ("left", "read", *SPARES, *DIFFS, *BACKS, "oracle"):
+        for n in (2, *NS) if got["diff"] else NS:
+            for mode in ("left", "diff", "read", *SPARES, *DIFFS, *BACKS, "oracle"):
                 rows = [dict(r, abund=r["names"]) for r in got[mode] if r["n"] == n]
                 if not rows:
                     continue
@@ -369,16 +470,21 @@ def report() -> str:
                            f"{' / '.join(str(e[k]) for k in ('floor', 'stop', 'repeat', 'gate', 'name cap', 'assign failed'))} |")  # fmt: skip
             share = {mode: {tuple(r["names"]): r["share"] for r in got[mode] if r["n"] == n} for mode in got}
             extra = {mode: {tuple(r["names"]): r["extra"] for r in got[mode] if r["n"] == n} for mode in got}
-            for mode in ("read", *SPARES, *DIFFS, *BACKS, "oracle"):
+            for mode in ("diff", "read", *SPARES, *DIFFS, *BACKS, "oracle"):
                 d, x = paired(share["left"], share[mode]), paired(extra["left"], extra[mode])
                 if d:
                     out.append(f"| {key} | {n} | {mode} − left, paired | {d[3]} | {100 * d[0]:+.1f} ({100 * d[1]:+.1f} … {100 * d[2]:+.1f}) | | {x[0]:+.2f} ({x[1]:+.2f} … {x[2]:+.2f}) | | |")
+            if label != CS.LABEL and share["diff"]:  # the headline: this model's chain with its diff against r61's chain as run
+                d = paired({k: v for k, v in r61_left.items() if len(k) == n}, share["diff"])
+                if d:
+                    out.append(f"| {key} | {n} | diff − r61's chain as run, paired | {d[3]} | {100 * d[0]:+.1f} ({100 * d[1]:+.1f} … {100 * d[2]:+.1f}) | | | | |")
     return "\n".join(out) + "\n"
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--run-lines", action="store_true", help="the cleared asks with the line swapped, one model (bf16, greedy)")
+    ap.add_argument("--run-diff", action="store_true", help="the diff row asked on gold names, one model (bf16, greedy)")
     ap.add_argument("--rates", action="store_true", help="write bench/xml7/b2e_element_rates.json from p28d's bands -> elements answers on file")
     ap.add_argument("--line", choices=LINES, default="true")
     ap.add_argument("--model", default=CS.MODEL)
@@ -399,6 +505,8 @@ def main() -> int:
         return 0
     if args.run_lines:
         return run_lines(args)
+    if args.run_diff:
+        return run_diff(args)
     text = report()
     if args.out:
         with open(args.out + ".tmp", "w", encoding="utf-8") as fh:

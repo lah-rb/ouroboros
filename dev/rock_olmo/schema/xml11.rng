@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  xml11 — xml10 with one row more, the diff (PROCEDURE §31k; corpus_diff.py). Every xml10 row is valid xml11 byte for
+  byte. The new row:
+    diff      <elements> (the sample's whole element set, as the read gives it), the block of the bands NOT assigned
+              to any declared phase (what is left once the phases below are named and their bands taken), the phases
+              declared so far (all named), then <left> whose content is the blank: the elements of the line above that
+              the block still holds — those of the minerals not yet named — in the line's own (alphabetical) order;
+              or the stop when the block holds none of them (every element is explained by the phases declared: the
+              block is their own leftover bands). The grammar cannot compare the two lines; schema_check does (each
+              written element is one of the line's).
+  The diff's answer is the <elements> line the next name is asked with (the remainder's slot row, unchanged in shape):
+  what the removal of the named phases' elements leaves, with the ones the block still holds put back.
+  STOP is the reserved token <|extra_id_0|>, read as <stop/> by schema_check: the last declared phase of a slot row,
+  or the whole content of <left>.
+  Trained by: p31j (r64), pending the operator's go.
+-->
+<grammar xmlns="http://relaxng.org/ns/structure/1.0" xmlns:a="http://relaxng.org/ns/compatibility/annotations/1.0"
+         datatypeLibrary="http://www.w3.org/2001/XMLSchema-datatypes">
+  <include href="common.rng"/>
+  <start>
+    <choice><ref name="sample"/><ref name="read"/><ref name="fact"/><ref name="diff"/></choice>
+  </start>
+
+  <define name="formula">
+    <a:documentation>The species' formula as the records spell it, XML-escaped in the text; non-empty, no
+      surrounding space (xml5 / xml6 / xml7 / xml8's formula).</a:documentation>
+    <element name="formula"><data type="string"><param name="pattern">\S([^\n]*\S)?</param></data></element>
+  </define>
+  <define name="id.attr">
+    <attribute name="id"><ref name="num.plain"/></attribute>
+  </define>
+  <define name="phase.named">
+    <a:documentation>A phase the sample declares: its id (its slot) and its species.</a:documentation>
+    <element name="phase"><ref name="id.attr"/><ref name="species"/></element>
+  </define>
+  <define name="phase.stop">
+    <a:documentation>The slot after the last phase: no further species is represented in the block.</a:documentation>
+    <element name="phase"><ref name="id.attr"/><element name="species"><element name="stop"><empty/></element></element></element>
+  </define>
+  <define name="assign">
+    <a:documentation>The assignment line written out: phase k's bands of the block above as band elements, in block
+      order, the position only; `id` is the last declared phase's; `content` the instrument's items written.</a:documentation>
+    <element name="assign">
+      <ref name="id.attr"/>
+      <attribute name="content"><value>bands</value></attribute>
+      <oneOrMore><element name="band"><ref name="num.spaced"/></element></oneOrMore>
+    </element>
+  </define>
+  <define name="sample">
+    <a:documentation>The slot or assign document, blank last: the element set when the sample has LIBS, the observed
+      block (phase 1's whole block, a later phase's remainder), then the phases declared so far — the last may be the
+      stop (a slot row) or may be followed by its assignment line (an assign row).</a:documentation>
+    <element name="sample">
+      <optional><ref name="elements"/></optional>
+      <ref name="raman.observed"/>
+      <oneOrMore><ref name="phase.named"/></oneOrMore>
+      <optional><choice><ref name="phase.stop"/><ref name="assign"/></choice></optional>
+    </element>
+  </define>
+  <define name="left">
+    <a:documentation>The diff line: the elements of the line above that the block still holds once the declared
+      phases' bands are taken, or the stop when it holds none of them.</a:documentation>
+    <element name="left">
+      <choice><ref name="symbols"/><element name="stop"><empty/></element></choice>
+    </element>
+  </define>
+  <define name="diff">
+    <a:documentation>The diff document, blank last: the sample's element set, the block left by the declared phases,
+      those phases (all named), then what of the element set is left in the block.</a:documentation>
+    <element name="sample">
+      <ref name="elements"/>
+      <ref name="raman.observed"/>
+      <oneOrMore><ref name="phase.named"/></oneOrMore>
+      <ref name="left"/>
+    </element>
+  </define>
+  <define name="read">
+    <a:documentation>The LIBS block and its element set, the block above and the set last.</a:documentation>
+    <element name="sample"><ref name="libs.peaks"/><ref name="elements"/></element>
+  </define>
+  <define name="fact">
+    <a:documentation>One given field and one blank on the same line: species with its formula or its elements, or a
+      formula with its elements. Never three fields.</a:documentation>
+    <element name="sample">
+      <element name="phase">
+        <choice>
+          <group><ref name="species"/><choice><ref name="formula"/><ref name="elements"/></choice></group>
+          <group><ref name="formula"/><ref name="elements"/></group>
+        </choice>
+      </element>
+    </element>
+  </define>
+</grammar>

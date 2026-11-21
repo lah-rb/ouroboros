@@ -32,7 +32,7 @@ from lxml import etree  # noqa: E402
 from fim_transform import fim_unwrap  # noqa: E402
 
 SCHEMA_DIR = os.path.join(HERE, "schema")
-VERSIONS = ("xml1", "xml2", "xml3", "xml4", "xml5", "xml6", "xml7", "xml8", "xml9", "xml10")
+VERSIONS = ("xml1", "xml2", "xml3", "xml4", "xml5", "xml6", "xml7", "xml8", "xml9", "xml10", "xml11")
 #: reserved tokens a format writes as is in its text that are not XML text: read as an element before parsing
 #: (xml7's stop slot, corpus_xml7.STOP)
 RESERVED = {"<|extra_id_0|>": "<stop/>"}
@@ -91,7 +91,7 @@ def check(text: str, version: str, cut: bool = False) -> tuple[str, str]:
         if not g.validate(etree.ElementTree(root)):
             err = g.error_log.last_error
             return "invalid", f"{err.message} (element <{root.tag}>)" if err else "invalid"
-        bad = assign_mismatch(root)
+        bad = assign_mismatch(root) or left_mismatch(root)
         if bad:
             return "invalid", bad
     return "valid", ""
@@ -119,6 +119,20 @@ def assign_mismatch(root) -> str:
     return "" if len(digits) == len(items) else f"assign: {len(digits)} digits for {len(items)} {a.get('content') or 'bands'} (element <assign>)"
 
 
+def left_mismatch(root) -> str:
+    """xml11's diff line: every element written in <left> is one of the <elements> line above, none twice, in the
+    line's own order. The grammar cannot compare the two lines, so this does. '' when consistent (or no <left>)."""
+    left = root.find("left")
+    if left is None or left.find("stop") is not None:
+        return ""
+    line, written = (root.findtext("elements") or "").split(), (left.text or "").split()
+    stray = [e for e in written if e not in line]
+    if stray:
+        return f"left: written element {stray[0]!r} is not in the elements line (element <left>)"
+    idx = [line.index(e) for e in written]
+    return "" if idx == sorted(set(idx)) else "left: written elements out of the line's order or repeated (element <left>)"
+
+
 def check_bundle(text: str, version: str) -> tuple[str, str]:
     """A reference bundle: each top-level document by its own root -- a <mineral> is an xml1 record (xml2's corpora
     bundle their kept records beside their samples under one header), a <sample> the bundle's format."""
@@ -141,6 +155,8 @@ def corpus_version(corpus: str) -> str:
 
 
 def row_version(kind: str, corpus_fmt: str) -> str:
+    if kind.startswith("x11:"):
+        return "xml11"
     if kind.startswith("x10:"):
         return "xml10"
     if kind.startswith("x9:"):

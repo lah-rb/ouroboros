@@ -83,7 +83,7 @@ STOP = x7.STOP
 MARK = x6.MARK
 #: generation caps, each above the longest trained answer (acb: read 20, b2e 17, slot 12, recall / e2b 181, formula 49,
 #: elements 12, lines 77 tokens)
-MAX_NEW = {"assign": 64, "read": 40, "lines": 120, "slot": 24, "recall": 256, "b2e": 40, "e2b": 256, "formula": 96, "elements": 40, "species": 24,
+MAX_NEW = {"diff": 40, "assign": 64, "read": 40, "lines": 120, "slot": 24, "recall": 256, "b2e": 40, "e2b": 256, "formula": 96, "elements": 40, "species": 24,
            "count": 4, "fill": 220, "lookup": 24}  # fmt: skip
 FLOOR = 4
 MAX_PHASES = 3
@@ -298,6 +298,23 @@ def assign_prompt9(s: x2.Sample, names: list[str], k: int, remaining: list, elem
     el = x4.elements_line(elements) if elements else ""
     line = f'<assign id="{k + 1}" content="bands">{MARK}</assign>'
     return fim(x8.doc(el, x6.block(s, bands=remaining), x6.phases_text(list(names[: k + 1])), line))
+
+
+def diff_prompt(s: x2.Sample, names: list[str], remaining: list, elements: str) -> str:
+    """corpus_diff's diff bytes (xml11, §31k): the sample's whole element set, the block of the bands no declared
+    phase owns, the phases named so far, then the <left> line with the blank last."""
+    return fim(x8.doc(x4.elements_line(elements), x6.block(s, bands=remaining), x6.phases_text(list(names)), f"<left>{MARK}</left>"))
+
+
+def parse_left(gen: str, line: str) -> str | None:
+    """The diff's answer: STOP, or the elements it wrote that the line holds, in the line's order (None: nothing
+    usable was written)."""
+    g = clean(gen).lstrip()
+    if g.startswith(STOP):
+        return STOP
+    wrote = set(ps.parse_elements(g.split("</left>", 1)[0]).split())
+    kept = [e for e in line.split() if e in wrote]
+    return " ".join(kept) or None
 
 
 def parse_mask(gen: str, n: int) -> list[int] | None:
@@ -771,14 +788,19 @@ def drive_assign(gen, items: list[dict], fmt=None, trace: list | None = None) ->
     taken = [set() for _ in items]
     elements: dict = {}
 
+    diffed: dict = {}  # REMAINDER_ELEMENTS "diff": the line the model's own diff wrote for the ask in hand, by item
+
     def left_elements(i, names=None):
         """The elements line beside the block: the read's elements `names` (the names so far) do not explain
-        (REMAINDER_ELEMENTS "left", the form the corpus trains), the whole read at every step ("read": nothing
-        removed), the gold elements of the minerals not yet named ("oracle": what a removal that spared every element
-        still needed, and took none for a wrong name, would leave), or no line (None)."""
+        (REMAINDER_ELEMENTS "left", the form the corpus trains up to xml10), the line the model's own diff row wrote
+        ("diff", xml11: asked before every later name), the whole read at every step ("read": nothing removed), the
+        gold elements of the minerals not yet named ("oracle": what a removal that spared every element still needed,
+        and took none for a wrong name, would leave), or no line (None)."""
         r = res[i]
         if not r["read"] or REMAINDER_ELEMENTS is None:
             return None
+        if REMAINDER_ELEMENTS == "diff":
+            return diffed.get(i, r["read"])  # the first ask: the read itself
         if REMAINDER_ELEMENTS == "read":
             return r["read"]
         names = r["names"] if names is None else names
@@ -806,6 +828,19 @@ def drive_assign(gen, items: list[dict], fmt=None, trace: list | None = None) ->
         live = [i for i in live if i in subs]
         if not live:
             break
+        if REMAINDER_ELEMENTS == "diff" and k:  # the diff before every later name: what of the read the block still holds, or nothing
+            ask = [i for i in live if res[i]["read"]]
+            PD = [diff_prompt(items[i]["sample"], res[i]["names"], subs[i].bands, res[i]["read"]) for i in ask]
+            for i, p, g in zip(ask, PD, gen(PD, "diff")):
+                a = parse_left(g, res[i]["read"])
+                note(i, step="diff", k=k, prompt=p, output=g, parsed=a)
+                res[i].setdefault("lines", []).append(a)
+                if a == STOP:  # nothing of the read is left in the block: the chain ends on the diff's stop
+                    res[i]["model_live"], res[i]["model_stop"], res[i]["diff_stop"] = False, True, True
+                diffed[i] = None if a in (STOP, None) else a
+            live = [i for i in live if res[i]["model_live"]]
+            if not live:
+                continue
         P = [slot_prompt8(subs[i], res[i]["names"] if (ASSIGN_NAMES == "declared" or k == 0) else [], left_elements(i)) for i in live]
         named = []
         for i, p, g in zip(live, P, gen(P, "slot")):
@@ -828,7 +863,7 @@ def drive_assign(gen, items: list[dict], fmt=None, trace: list | None = None) ->
         P2 = []
         for i in named:
             sub, names = subs[i], res[i]["names"]
-            P2.append(assign_prompt9(sub, names, len(names) - 1, sub.bands, left_elements(i, names[:-1])))  # the line its name was asked with
+            P2.append(assign_prompt9(sub, names, len(names) - 1, sub.bands, left_elements(i, names[:-1])))  # the line its name was asked with (the diff's when it wrote one)
         for i, p, g in zip(named, P2, gen(P2, "assign")):
             sub, name = subs[i], res[i]["names"][-1]
             positions = [b for b, _, _ in sorted(sub.bands, key=lambda x: x[0])]
@@ -1437,7 +1472,8 @@ def main() -> int:
     ap.add_argument("--assign-form", choices=("mask", "bands"), default="mask", help="§31b: the assign row's completion -- the 0 / 1 mask (xml9, p31) or the bands written out (xml10, p31b)")
     ap.add_argument("--assign-names", choices=("declared", "fresh"), default="declared", help="§31a assign chain: later names asked with the earlier names declared over the remainder (the ruled form), or as slot 1 on the remainder (fresh; kept when its assignment marks FLOOR bands)")
     ap.add_argument("--format", choices=sorted(FORMATS), default="xml7", help="the prompts' format: xml7, xml8 (§30: the elements line and the blank last), xml6 / xml5 (the chain's baselines)")
-    ap.add_argument("--remainder-elements", choices=("left", "read", "none"), default="left", help="xml8's remainder slot: the unexplained elements, the whole read, or none")
+    ap.add_argument("--remainder-elements", choices=("left", "diff", "read", "none"), default="left",
+                    help="xml8's remainder slot: the unexplained elements, the line the model's own diff row writes (xml11; the assign chain), the whole read, or none")
     ap.add_argument("--recall-form", choices=RECALL_FORMS, default="own", help="the chain's recall: the format's own row, stage 1's reference frame (s1prose), or the reference list in code (canon)")
     ap.add_argument("--stage1-docs", default=STAGE1_DOCS, help="s1prose: the stage-1 reference documents the frames are cut from")
     ap.add_argument("--backend", choices=("q8", "hf"), default="q8")

@@ -7,5 +7,7 @@
   "xml3.phase-without-its-name-first.xml": ["xml3", "invalid"],
   "xml2.raw-block-in-a-sample.xml": ["xml2", "invalid"],
   "xml1.unknown-system.xml": ["xml1", "invalid"],
-  "xml1.formula-with-raw-markup.xml": ["xml1", "not-well-formed"]
+  "xml1.formula-with-raw-markup.xml": ["xml1", "not-well-formed"],
+  "xml11.left-not-in-the-line.xml": ["xml11", "invalid"],
+  "xml11.diff-without-its-elements-line.xml": ["xml11", "invalid"]
 }

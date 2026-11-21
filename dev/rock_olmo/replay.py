@@ -114,7 +114,13 @@ def main() -> int:
         default=None,
         help="share of docs flagged val (default 0.01)",
     )
+    ap.add_argument(
+        "--skip-seen",
+        default="",
+        help="name=N;...: pass over a subset's first N records of its shard (what an earlier draw read: its manifest's docs_seen), so a further draw from the same shard takes new documents",
+    )
     a = ap.parse_args()
+    skip = {k.strip(): int(v) for k, v in (x.split("=") for x in a.skip_seen.split(";") if x.strip())}
     if a.out_dir:
         OUT = os.path.join(os.path.expanduser(a.out_dir), "replay.jsonl")
         MANIFEST = os.path.join(os.path.expanduser(a.out_dir), "replay_manifest.json")
@@ -150,6 +156,8 @@ def main() -> int:
                     except ValueError:
                         continue
                     seen += 1
+                    if seen <= skip.get(name, 0):  # an earlier draw's records
+                        continue
                     text = (rec.get("text") or "").strip()
                     if len(text) < 400:
                         continue
