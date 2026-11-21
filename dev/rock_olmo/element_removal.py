@@ -43,7 +43,14 @@ NS, TUPLES, CAP = (3, 5, 7), 100, CS.CAPS[1]
 # E4: the elements a removal spares. The pool's elements by the share of its 1,666 minerals that hold them: O 92 %, H 64, Si 31, Ca 26, Al 22 (then S and Fe 19).
 SPARES = {"spare_O": ("O",), "spare_OH": ("O", "H"), "spare_common": ("O", "H", "Si", "Ca", "Al")}  # held by 90 % and more / half and more / a fifth and more
 SPARE_FLOOR = {"spare_O": 0.90, "spare_OH": 0.50, "spare_common": 0.20}
-LINES = ("true", "whole", *SPARES)  # the swapped lines run here; "left" and none are on file
+# §31j: the oracle line as a predicted diff would write it -- wrong, element by element, at a share of the errors of the
+# one bands -> elements row ever trained (xml7's b2e on p28d; RATES written by --rates from its answers on file).
+DIFFS = {"diff_100": 1.0, "diff_50": 0.5, "diff_25": 0.25}  # the diff writes the whole line (in place of the removal)
+BACKS = {"back_100": 1.0, "back_50": 0.5, "back_25": 0.25}  # the line as run stays and the diff only puts back elements the names took (beside the removal)
+RATES = os.path.join(HERE, "bench", "xml7", "b2e_element_rates.json")
+B2E_ROWS = [os.path.join(HERE, "bench", "xml7", f"shapes_p28d-s2a_s{s}.jsonl") for s in (1, 2, 3)]
+B2E_CONDS, MIN_SUPPORT = ("single", "real", "modality", "impsingle"), 30  # the single-phase sets; under MIN_SUPPORT samples either way: the pooled rate
+LINES = ("true", "whole", *SPARES, *DIFFS, *BACKS)  # the swapped lines run here; "left" and none are on file
 MODELS = AO.MODELS
 
 
@@ -99,6 +106,50 @@ def summarise_steps(steps: list[dict]) -> dict:
             "none_left": sum(s["none_left"] for s in steps) / unf, "empty": sum(s["empty"] for s in steps) / n}  # fmt: skip
 
 
+def b2e_rates(rows: list[dict], min_support: int = MIN_SUPPORT) -> dict:
+    """From bands -> elements answers ({"gold", "out"} element strings): for each element its recall (written when the
+    sample holds it) and its false-positive rate (written when it does not), and the same pooled over every element;
+    an element seen under `min_support` times on either side takes the pooled rate there."""
+    held, hit_, absent, fp = collections.Counter(), collections.Counter(), collections.Counter(), collections.Counter()
+    every = sorted({e for r in rows for e in els(r["gold"]) | els(r["out"])})
+    for r in rows:
+        g, o = els(r["gold"]), els(r["out"])
+        for e in every:
+            if e in g:
+                held[e] += 1
+                hit_[e] += e in o
+            else:
+                absent[e] += 1
+                fp[e] += e in o
+    pooled = [sum(hit_.values()) / max(1, sum(held.values())), sum(fp.values()) / max(1, sum(absent.values()))]
+    return {"pooled": pooled, "rows": len(rows),
+            "elements": {e: [hit_[e] / held[e] if held[e] >= min_support else pooled[0], fp[e] / absent[e] if absent[e] >= min_support else pooled[1], held[e], absent[e]] for e in every}}  # fmt: skip
+
+
+def noisy_line(candidates: set, needed: set, rates: dict, scale: float, key: str, keep: set | frozenset = frozenset()) -> set:
+    """The line a diff of some quality writes: of `candidates` (the read's elements) each one still needed is kept
+    unless missed, each one not needed is written by mistake, at `scale` times the element's miss and false-positive
+    rates (`rates` as b2e_rates gives them); scale 0 is the oracle. The elements of `keep` (the line as the removal
+    leaves it) are on the line whatever the diff says: it then judges only what the names took. Deterministic in
+    (key, element)."""
+    import random
+
+    out = set(keep) & set(candidates)
+    for e in sorted(set(candidates) - set(keep)):
+        recall, fp = (rates["elements"].get(e) or rates["pooled"])[:2]
+        u = random.Random(f"diff|{key}|{e}").random()
+        if (u >= scale * (1 - recall)) if e in needed else (u < scale * fp):
+            out.add(e)
+    return out
+
+
+def line_hook(scale: float, keep_left: bool = False):
+    """probe_xml7.LINE_HOOK for the chain: the noisy line at `scale` (the key carries the scale: each level its own
+    draws); `keep_left`: the line as run stays whole and the diff only puts back."""
+    rates = json.load(open(RATES))
+    return lambda read, needed, key, left: noisy_line(read, needed, rates, scale, f"{scale}|{key}", left if keep_left else frozenset())
+
+
 def paired(a: dict, b: dict) -> tuple | None:
     """The mean of b - a over the keys both hold, with its 95 % interval (normal): (mean, low, high, pairs)."""
     d = [b[k] - a[k] for k in a if k in b]
@@ -140,6 +191,7 @@ def line_rows(line: str, n_tuples: int = TUPLES, ns=NS) -> list[dict]:
     import probe_xml7 as p7
 
     rows = []
+    rates = json.load(open(RATES)) if line in DIFFS or line in BACKS else None
     for t, n, s, names in samples(n_tuples, ns)[0]:
         el = dict(s.phases)
         for j in range(1, n):
@@ -150,6 +202,9 @@ def line_rows(line: str, n_tuples: int = TUPLES, ns=NS) -> list[dict]:
                 text = " ".join(sorted(set().union(*(els(el[m]) for m in still))))
             elif line in SPARES:
                 text = " ".join(sorted(els(MR.elements_left(s, names[:j])) | (set(SPARES[line]) & els(p7.x4.elements_of(s)))))
+            elif line in DIFFS or line in BACKS:  # the whole sample's elements stand for a right read; needed = the left minerals' own
+                scale, keep = (DIFFS[line], frozenset()) if line in DIFFS else (BACKS[line], els(MR.elements_left(s, names[:j])))
+                text = " ".join(sorted(noisy_line(els(p7.x4.elements_of(s)), set().union(*(els(el[m]) for m in still)), rates, scale, f"{scale}|{t}|{n}|{j}", keep)))
             else:
                 text = p7.x4.elements_of(s)
             rows.append({"t": t, "n": n, "form": "libs", "cat": "remainder", "k": j, "phases": names[:j] + still, "declared": names[:j], "stop_due": False, "left": len(still),
@@ -268,20 +323,43 @@ def report() -> str:
                 d = lambda a: "–" if v[a] is None or v["left"] is None else f"{100 * (v[a] - v['left']):+.0f}"  # noqa: E731
                 out.append(f"| {key} | {n} | {'4+' if left == 4 else left} | {cells['left'][(n, left)][1]} | {pct(v['left'])} | {pct(v['spare_O'])} | {pct(v['spare_OH'])} | {pct(v['spare_common'])} | {pct(v['true'])} | "
                            f"{d('spare_O')} | {d('spare_OH')} | {d('spare_common')} |")  # fmt: skip
+    if os.path.exists(RATES):
+        R = json.load(open(RATES))
+        common = ("O", "H", "Si", "Ca", "Al", "C", "S", "P", "As", "Fe", "Na", "Mg", "Cu", "Pb")
+        out += ["", "## D. The oracle line as a predicted diff would write it (§31j)", "",
+                f"Each element of the read still needed is kept unless missed, each one not needed written by mistake, at 100 / 50 / 25 % of the errors of xml7's bands → elements row on p28d "
+                f"({R['rows']} single-phase answers on file; pooled recall {pct(R['pooled'][0])} %, false positives {pct(R['pooled'][1], 1)} %). Its rates, recall / false positives, %: "
+                + ", ".join(f"{e} {pct(R['elements'][e][0])} / {pct(R['elements'][e][1])}" for e in common if e in R["elements"]) + ".", "",
+                "`diff_*` = the diff writes the whole line, in place of the removal; `back_*` = the line as run stays and the diff only puts back elements the names took, beside the removal.", "",
+                "### D1. The gold-fed cleared asks: a mineral still in the block named", "",
+                "| model | minerals | minerals left | asks | left | diff_100 | diff_50 | diff_25 | back_100 | back_50 | back_25 | true | back_100 − left | back_50 − left | back_25 − left | diff_100 − left |",
+                "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
+        for key, label, _ in MODELS:
+            cells = {"left": right_by_left(on_file(label, "libs")), **{ln: right_by_left(read_jsonl(lines_path(ln, label))) for ln in (*DIFFS, *BACKS, "true")}}
+            if not any(cells[ln] for ln in (*DIFFS, *BACKS)):
+                continue
+            for n in NS:
+                for left in (4, 3, 2, 1):
+                    if (n, left) not in cells["left"]:
+                        continue
+                    v = {k: (c[(n, left)][0] / c[(n, left)][1] if c.get((n, left), [0, 0])[1] else None) for k, c in cells.items()}
+                    d = lambda a: "–" if v[a] is None or v["left"] is None else f"{100 * (v[a] - v['left']):+.0f}"  # noqa: E731
+                    out.append(f"| {key} | {n} | {'4+' if left == 4 else left} | {cells['left'][(n, left)][1]} | {' | '.join(pct(v[k]) for k in ('left', *DIFFS, *BACKS, 'true'))} | "
+                               f"{d('back_100')} | {d('back_50')} | {d('back_25')} | {d('diff_100')} |")  # fmt: skip
     out += ["", "## E2 / E3 / E4. The fresh chain on its own: the removal as run, nothing removed, the near-universal elements spared, and the oracle line (the same 100 tuples)", "",
             "`left` = the chain as run (on file), `read` = the whole read beside every block (nothing removed), `oracle` = the true elements of the minerals no name so far hits "
-            "(E3, added after E1 and E2: a ceiling for any better removal, not a chain that could be run on an unknown sample), `spare_*` = the removal as run but never taking the spared elements (E4).", "",
+            "(E3, added after E1 and E2: a ceiling for any better removal, not a chain that could be run on an unknown sample), `spare_*` = the removal as run but never taking the spared elements (E4), `diff_*` / `back_*` = a predicted diff at 100 / 50 / 25 % of the old bands → elements row's errors, in place of the removal / beside it (§31j D2).", "",
             "| model | minerals | line | chains | minerals named | every mineral | names not in it, a chain | named, by place | the chain ends: the floor / the model's stop / a repeat / the gate / the cap of names / a failed assignment |",
             "|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
     for key, label, _ in MODELS:
         got = {"left": [r for r in read_jsonl(os.path.join(B10, f"chain_scaling_{label}.libs.jsonl")) if r.get("kind") == "chain" and r["cap"] == CAP and tuple(r["names"]) in subset],
                "read": [r for r in read_jsonl(chain_path("read", label)) if r.get("kind") == "chain"],
                "oracle": [r for r in read_jsonl(chain_path("oracle", label)) if r.get("kind") == "chain"],
-               **{ln: [r for r in read_jsonl(chain_path(ln, label)) if r.get("kind") == "chain"] for ln in SPARES}}  # fmt: skip
+               **{ln: [r for r in read_jsonl(chain_path(ln, label)) if r.get("kind") == "chain"] for ln in (*SPARES, *DIFFS, *BACKS)}}  # fmt: skip
         if not any(got[m] for m in got if m != "left"):
             continue
         for n in NS:
-            for mode in ("left", "read", *SPARES, "oracle"):
+            for mode in ("left", "read", *SPARES, *DIFFS, *BACKS, "oracle"):
                 rows = [dict(r, abund=r["names"]) for r in got[mode] if r["n"] == n]
                 if not rows:
                     continue
@@ -291,7 +369,7 @@ def report() -> str:
                            f"{' / '.join(str(e[k]) for k in ('floor', 'stop', 'repeat', 'gate', 'name cap', 'assign failed'))} |")  # fmt: skip
             share = {mode: {tuple(r["names"]): r["share"] for r in got[mode] if r["n"] == n} for mode in got}
             extra = {mode: {tuple(r["names"]): r["extra"] for r in got[mode] if r["n"] == n} for mode in got}
-            for mode in ("read", *SPARES, "oracle"):
+            for mode in ("read", *SPARES, *DIFFS, *BACKS, "oracle"):
                 d, x = paired(share["left"], share[mode]), paired(extra["left"], extra[mode])
                 if d:
                     out.append(f"| {key} | {n} | {mode} − left, paired | {d[3]} | {100 * d[0]:+.1f} ({100 * d[1]:+.1f} … {100 * d[2]:+.1f}) | | {x[0]:+.2f} ({x[1]:+.2f} … {x[2]:+.2f}) | | |")
@@ -301,6 +379,7 @@ def report() -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--run-lines", action="store_true", help="the cleared asks with the line swapped, one model (bf16, greedy)")
+    ap.add_argument("--rates", action="store_true", help="write bench/xml7/b2e_element_rates.json from p28d's bands -> elements answers on file")
     ap.add_argument("--line", choices=LINES, default="true")
     ap.add_argument("--model", default=CS.MODEL)
     ap.add_argument("--label", default=CS.LABEL)
@@ -310,6 +389,14 @@ def main() -> int:
     ap.add_argument("--rows", default="")
     ap.add_argument("--out", default="")
     args = ap.parse_args()
+    if args.rates:
+        rows = [r for p in B2E_ROWS for r in read_jsonl(p) if r.get("step") == "b2e" and r.get("cond") in B2E_CONDS]
+        R = b2e_rates(rows)
+        with open(RATES + ".tmp", "w", encoding="utf-8") as fh:
+            json.dump({"source": "xml7's bands -> elements row on p28d-s2a, the single-phase sets of bench/xml7/shapes_p28d-s2a_s{1,2,3}.jsonl", "min_support": MIN_SUPPORT, **R}, fh, indent=1, sort_keys=True)
+        os.replace(RATES + ".tmp", RATES)
+        print(f"{R['rows']} answers; pooled recall {R['pooled'][0]:.3f}, false positives {R['pooled'][1]:.4f}; {len(R['elements'])} elements -> {RATES}")
+        return 0
     if args.run_lines:
         return run_lines(args)
     text = report()

@@ -102,6 +102,7 @@ FORMAT = "xml7"
 #: explain ("left"), the whole read ("read"), or none (the plain slot form on the leftover bands)
 REMAINDER_ELEMENTS: str | None = "left"
 SPARE_ELEMENTS: frozenset = frozenset()  # drive_assign, REMAINDER_ELEMENTS "left": elements a name never takes off the line (element_removal.py, §31i E4)
+LINE_HOOK = None  # drive_assign, REMAINDER_ELEMENTS "noisy": (the read's elements, those still needed, a key, the line as run) -> the line (element_removal.py, §31j)
 #: --recall-form (§30 H3b): own (the format's recall row), s1prose (stage 1's reference frame), canon (the reference list)
 RECALL_FORM = "own"
 ASSIGN_MIN = FLOOR  # §31a: the assign chain asks (and, fresh, keeps) a later phase on at least this many bands; run() sets it to the sets' --minor-floor (the mf2 sets: 2)
@@ -781,9 +782,13 @@ def drive_assign(gen, items: list[dict], fmt=None, trace: list | None = None) ->
         if REMAINDER_ELEMENTS == "read":
             return r["read"]
         names = r["names"] if names is None else names
-        if REMAINDER_ELEMENTS == "oracle":  # a ceiling, not a chain: the true elements of the sample's minerals no name so far hits
+        if REMAINDER_ELEMENTS in ("oracle", "noisy"):  # a ceiling, not a chain: the true elements of the sample's minerals no name so far hits
             need = [e for m, e in items[i]["sample"].phases if not any(hit(a, m) for a in names)]
-            return " ".join(sorted(set(" ".join(need).split()))) or None
+            need = set(" ".join(need).split())
+            if REMAINDER_ELEMENTS == "noisy":  # ... as a predicted diff of some quality would write it: a subset of the read, wrong at LINE_HOOK's rates
+                expl = set().union(*(set(elements.get(n, "").split()) for n in names)) if names else set()
+                need = LINE_HOOK(set(r["read"].split()), need, "|".join(m for m, _ in items[i]["sample"].phases) + f"|{len(names)}", set(r["read"].split()) - expl)
+            return " ".join(sorted(need)) or None
         expl = set().union(*(set(elements.get(n, "").split()) for n in names)) if names else set()
         return " ".join(sorted(set(r["read"].split()) - (expl - SPARE_ELEMENTS))) or None
 

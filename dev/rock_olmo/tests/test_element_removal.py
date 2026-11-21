@@ -95,3 +95,39 @@ def test_the_chain_spares_an_element():
 
     src = inspect.getsource(p7.drive_assign)
     assert "expl - SPARE_ELEMENTS" in src and p7.SPARE_ELEMENTS == frozenset()  # off by default
+
+
+def test_the_rates_of_a_bands_to_elements_row():
+    rows = [{"gold": "Fe O", "out": "O S"}, {"gold": "O", "out": "O"}, {"gold": "Fe O S", "out": "Fe O"}, {"gold": "S", "out": ""}]
+    r = ER.b2e_rates(rows, min_support=1)
+    assert r["rows"] == 4 and r["elements"]["O"] == [1.0, 0.0, 3, 1]  # written every time it is held, never when it is not
+    assert r["elements"]["Fe"] == [0.5, 0.0, 2, 2] and r["elements"]["S"] == [0.0, 0.5, 2, 2]
+    assert r["pooled"] == [pytest.approx(4 / 7), pytest.approx(1 / 5)]
+    thin = ER.b2e_rates(rows, min_support=3)  # an element seen too seldom takes the pooled rate on that side
+    assert thin["elements"]["Fe"][:2] == thin["pooled"] and thin["elements"]["O"][0] == 1.0 and thin["elements"]["O"][1] == thin["pooled"][1]
+
+
+def test_the_noisy_line():
+    rates = {"pooled": [0.5, 0.1], "elements": {"O": [1.0, 1.0, 9, 9], "Cu": [0.0, 0.0, 9, 9]}}
+    read, need = {"O", "Cu", "K", "Nb", "Si"}, {"Cu", "K", "O"}
+    assert ER.noisy_line(read, need, rates, 0.0, "k") == need  # no error: the oracle
+    full = ER.noisy_line(read, need, rates, 1.0, "k")
+    assert "O" in full and "Cu" not in full  # O never missed; Cu always missed at its own rates
+    assert ER.noisy_line(read, need, rates, 1.0, "k") == full and ER.noisy_line(read, set(), {"pooled": [1, 1], "elements": {}}, 1.0, "k") == read  # deterministic; every false positive
+    assert ER.noisy_line(read, need, rates, 1.0, "k", keep={"Cu", "Si"}) >= {"Cu", "Si", "O"}  # what the removal left stays on the line
+    assert ER.noisy_line({"O"}, {"O", "Cu"}, rates, 0.0, "k") == {"O"}  # only the read's elements can be written
+    kept = [("K" in ER.noisy_line({"K"}, {"K"}, rates, 1.0, f"k{i}")) for i in range(400)]
+    assert 0.4 < sum(kept) / 400 < 0.6  # a pooled recall of one half
+    half = [("K" in ER.noisy_line({"K"}, {"K"}, rates, 0.5, f"k{i}")) for i in range(400)]
+    assert 0.68 < sum(half) / 400 < 0.82  # half the misses
+
+
+def test_the_diff_lines_on_the_cleared_rows():
+    if not __import__("os").path.exists(ER.RATES):
+        pytest.skip("the rates file is written by element_removal.py --rates")
+    true, back, diff = (ER.line_rows(ln, n_tuples=2, ns=(5,)) for ln in ("true", "back_100", "diff_100"))
+    for a, b, d in zip(true, back, diff):
+        left, whole = set((b["line_left"] or "").split()), None
+        assert left <= set(b["line_text"].split())  # beside the removal: the line as run stays whole
+        assert a["phases"] == b["phases"] == d["phases"]
+    assert ER.line_rows("back_100", n_tuples=2, ns=(5,)) == back  # the same draws every build

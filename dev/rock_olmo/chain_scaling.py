@@ -220,6 +220,10 @@ def run(args) -> int:
     p7.FORMAT, p7.ASSIGN_NAMES, p7.ASSIGN_FORM, p7.ASSIGN_MIN = "xml8", "fresh", "bands", ASSIGN_MIN
     p7.REMAINDER_ELEMENTS = {"none": None}.get(args.remainder_elements, args.remainder_elements)  # "left" (the corpus's form), "read" (nothing removed), none
     p7.SPARE_ELEMENTS = frozenset(x for x in args.spare_elements.split(",") if x)  # with "left": elements no name takes off the line
+    if args.remainder_elements == "noisy":  # the oracle line as a diff of --diff-scale times the old bands -> elements row's errors would write it
+        import element_removal as ER
+
+        p7.LINE_HOOK = ER.line_hook(args.diff_scale, args.diff_keep_left)
     p7.MAX_PHASES = MAX_PHASES
     p7.MAX_NEW["assign"] = ASSIGN_CAP
     p7.set_recall_form("s1prose", p7.load_refs(ps.pl.RECORDS), p7.STAGE1_DOCS)
@@ -586,7 +590,9 @@ def main() -> int:
     ap.add_argument("--scheme", default=SCHEME, help="--run / --declared: the shares the samples are mixed at (phase_scaling.shares; give --rows with any other than the probe's)")
     ap.add_argument("--ns", default="", help="--run / --declared: these sample sizes alone (comma list)")
     ap.add_argument("--spare-elements", default="", help="--run with --remainder-elements left: elements a name never takes off the line (comma list, e.g. O,H)")
-    ap.add_argument("--remainder-elements", choices=("left", "read", "oracle", "none"), default="left",
+    ap.add_argument("--diff-keep-left", action="store_true", help="--remainder-elements noisy: the line as run stays whole and the diff only puts back what the names took")
+    ap.add_argument("--diff-scale", type=float, default=1.0, help="--run with --remainder-elements noisy: the share of the old bands -> elements row's per-element errors the line carries")
+    ap.add_argument("--remainder-elements", choices=("left", "read", "oracle", "noisy", "none"), default="left",
                     help="--run: the elements line of the later asks -- the read less what the names so far explain (the corpus's form), the whole read, the gold elements of the minerals not yet named (a ceiling), or none (element_removal.py)")
     ap.add_argument("--cap", default="", help="--run / --declared: this cap alone above two minerals")
     ap.add_argument("--out", default="")
