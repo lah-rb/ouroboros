@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import phase_scaling as P
 import probe_mixtures as pm
 
@@ -34,6 +36,11 @@ def test_the_designs():
     for n in (2, 3, 4, 5):
         w = P.shares(n, "twice")
         assert abs(sum(w) - 1) < 1e-9 and all(abs(w[0] - 2 * x) < 1e-9 for x in w[1:])  # the leader twice each other mineral at every n
+    lin, log = P.shares(5, "linear"), P.shares(5, "log")
+    assert [round(x * 15) for x in lin] == [5, 4, 3, 2, 1] and abs(sum(lin) - 1) < 1e-9 and abs(sum(log) - 1) < 1e-9
+    assert all(a > b for a, b in zip(log, log[1:])) and abs(log[0] / log[1] - math.log(6) / math.log(3)) < 1e-9  # ln(6/1) : ln(6/2) : ...
+    assert log[0] - log[1] > log[1] - log[2] > log[3] - log[4] and abs((lin[0] - lin[1]) - (lin[3] - lin[4])) < 1e-9  # the log curve falls fastest first, the linear by equal steps
+    assert abs(log[-1] / log[0] - math.log(6 / 5) / math.log(6)) < 1e-9 and P.shares(1, "log") == [1.0] and P.shares(1, "linear") == [1.0]
     assert P.cap_of(5, "16") == 16 and P.cap_of(5, "8 a phase") == 40 and P.cap_of(2, "8 a phase") == 16
     d = P.designs()
     assert len(d) == len(set(d)) == 2 + 3 + 3 * 6 and (2, "equal", "16") in d and (2, "twice", "8 a phase") not in d

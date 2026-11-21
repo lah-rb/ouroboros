@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import collections
 import json
+import math
 import os
 import random
 
@@ -51,6 +52,9 @@ def shares(n: int, scheme: str) -> list[float]:
         return [1.0]
     if scheme == "twice":
         return [2.0 / (n + 1)] + [1.0 / (n + 1)] * (n - 1)
+    if scheme in ("linear", "log"):  # the share against the place: both fall to zero one place past the last
+        w = [float(n - i) for i in range(n)] if scheme == "linear" else [math.log((n + 1) / (i + 1)) for i in range(n)]
+        return [x / sum(w) for x in w]
     return [LEAD] + [(1.0 - LEAD) / (n - 1)] * (n - 1) if scheme == "0.6" else [1.0 / n] * n
 
 

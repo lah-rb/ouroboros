@@ -99,13 +99,23 @@ def mix_sample(names: list[str], by: dict, peaks: dict, cap: str, form: str, sch
     return s
 
 
-def build(seed: int = SEED, n_tuples: int = TUPLES) -> list[dict]:
+def only_designs(args) -> list | None:
+    """--ns / --cap: these designs alone (None = the registered designs)."""
+    if not (args.ns or args.cap):
+        return None
+    ns = [int(x) for x in args.ns.split(",")] if args.ns else list(NS)
+    return [(n, c) for n, c in designs() if n in ns and (not args.cap or c == args.cap or n <= 2)]
+
+
+def build(seed: int = SEED, n_tuples: int = TUPLES, scheme: str = SCHEME, only: list | None = None) -> list[dict]:
+    """The probe's items; `scheme` the shares the samples are mixed at (the probe's own by default), `only` the
+    (n, cap) designs to keep (abundance_order.py: other curves at three sizes)."""
     ts, by, peaks, levels = pool_and_tuples(seed, n_tuples)
     items = []
     for t, names in enumerate(ts):
-        for n, cap in designs():
+        for n, cap in designs() if only is None else only:
             for form in FORMS:
-                s = mix_sample(names[:n], by, peaks, cap, form)
+                s = mix_sample(names[:n], by, peaks, cap, form, scheme)
                 own = dict(zip([p for p, _ in s.phases], own_counts(s)))
                 items.append({"t": t, "n": n, "cap": cap, "form": form, "names": names[:n], "level": levels.get(names[0]), "sample": s,
                               "own": [own.get(m, 0) for m in names[:n]], "cond": "mixture" if n > 1 else "single"})  # fmt: skip
@@ -211,7 +221,7 @@ def run(args) -> int:
     p7.MAX_PHASES = MAX_PHASES
     p7.MAX_NEW["assign"] = ASSIGN_CAP
     p7.set_recall_form("s1prose", p7.load_refs(ps.pl.RECORDS), p7.STAGE1_DOCS)
-    items = [it for it in build(n_tuples=args.tuples) if it["form"] == args.form]
+    items = [it for it in build(n_tuples=args.tuples, scheme=args.scheme, only=only_designs(args)) if it["form"] == args.form]
     backend = p7.Server(str(q8.gguf_path(registry.resolve(registry.load(), args.model))), args.device, args.port, log=args.server_log)
     slot_backend = None
     try:
@@ -264,7 +274,7 @@ def run_declared(args) -> int:
     import registry
 
     p7.FORMAT, p7.MAX_PHASES = "xml8", MAX_PHASES
-    items = [it for it in build(n_tuples=args.tuples) if it["form"] == args.form]
+    items = [it for it in build(n_tuples=args.tuples, scheme=args.scheme, only=only_designs(args)) if it["form"] == args.form]
     backend = p7.Server(str(q8.gguf_path(registry.resolve(registry.load(), args.model))), args.device, args.port, log=args.server_log)
     gen = p7.make_gen(backend)
     res = [{"read": None, "names": [], "model_live": True, "model_stop": False} for _ in items]
@@ -571,6 +581,9 @@ def main() -> int:
     ap.add_argument("--server-log", default="")
     ap.add_argument("--tuples", type=int, default=TUPLES, help="fewer for a smoke run")
     ap.add_argument("--rows", default="")
+    ap.add_argument("--scheme", default=SCHEME, help="--run / --declared: the shares the samples are mixed at (phase_scaling.shares; give --rows with any other than the probe's)")
+    ap.add_argument("--ns", default="", help="--run / --declared: these sample sizes alone (comma list)")
+    ap.add_argument("--cap", default="", help="--run / --declared: this cap alone above two minerals")
     ap.add_argument("--out", default="")
     args = ap.parse_args()
     if args.run:

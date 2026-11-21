@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""Does the model name a sample's minerals in the order of their abundance? (PROCEDURE §31h; the operator, 2026-11-20:
+"Is the model still approximating the sample abundance in its ordering? How does this change for flat, linear, and log
+curves that dictate abundance in the sample against position?")
+
+The corpus orders a sample's names by the strongest band no earlier phase owns (corpus_xml7.next_candidates), which
+follows the abundance where the shares differ. The probes so far mixed one leader at twice each other mineral's share
+(`twice`): one step of abundance, then a tie. Here the share falls with the mineral's place in the tuple along three
+curves (phase_scaling.shares):
+
+  flat     1/n each: no abundance order at all -- the control (the place in the tuple must not matter)
+  linear   n, n - 1, ... 1: equal steps
+  log      ln((n + 1) / (i + 1)): the steepest step first, then a long weak tail
+
+on the §31f tuples (seed 1, the 100 the §31g checks use) at 3, 5 and 7 minerals, 8 bands a mineral, both forms.
+`twice` is read beside them from the rows on file.
+
+  --run      (bf16, greedy) multi_rows' one-decision rows on those samples -- the first name on the whole block, the
+             declared slots (the gold names declared, nothing cleared), the cleared asks (the gold minerals' bands
+             removed, asked fresh) and the stop -- each with the tuple's order (`abund`: the most abundant first) and
+             each mineral's own bands shown (`own`)
+  the chains chain_scaling.py --run / --declared --scheme S --ns 3,5,7 --cap "8 a phase" --rows <the files below>:
+             the fresh assign chain and the declared chain on their own names (Q8)
+  (no flag)  the report over every model with rows on file
+
+  ./.venv/bin/python abundance_order.py --run --scheme linear --form libs --model p31g-c7-xml10-r61-s2a --label p31g-s2a --device cuda:0
+  ./.venv/bin/python abundance_order.py --out bench/xml10/report_abundance_order.md
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import glob
+import json
+import os
+import random
+
+import chain_scaling as CS
+import multi_rows as MR
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+B10 = CS.B10
+CURVES = {"flat": "equal", "linear": "linear", "log": "log"}  # the curve's name: phase_scaling's scheme
+NS, TUPLES, CAP = (3, 5, 7), 100, CS.CAPS[1]
+FAMILIES = ("first", "declared", "stop", "remainder")
+MODELS = [("r61", "p31g-s2a", "p31g-c7-xml10-r61-s2a"), ("r62", "p31h-s3", "p31h-c7-xml10-r62-s3"), ("r63", "p31i-s3", "p31i-c7-xml10-r63-s3")]
+FORM_NAME = {"libs": "with LIBS", "raman": "Raman only"}
+
+
+# ── pure (tested) ────────────────────────────────────────────────────
+def place_named(answer: str, left: list[str], hit) -> int | None:
+    """The place of the mineral an answer names among `left` (the minerals still to name, the most abundant first):
+    0 = the most abundant of them; None when it names none of them."""
+    return next((i for i, m in enumerate(left) if hit(answer, m)), None)
+
+
+def found_places(model_names: list[str], abund: list[str], hit) -> list[int]:
+    """The abundance places (0 = the most abundant) of the sample's minerals in the order a chain first names them;
+    names of no mineral of the sample and repeats are passed over."""
+    out: list[int] = []
+    for a in model_names:
+        i = place_named(a, abund, hit)
+        if i is not None and i not in out:
+            out.append(i)
+    return out
+
+
+def tau(seq: list[int]) -> float | None:
+    """Kendall's tau of a sequence of distinct places against the order they were named in: 1 = named from the most
+    abundant down, -1 = from the least up, 0 = no relation; None under two names."""
+    n = len(seq)
+    if n < 2:
+        return None
+    pairs = [(a, b) for i, a in enumerate(seq) for b in seq[i + 1 :]]
+    return sum(1 if a < b else -1 for a, b in pairs) / len(pairs)
+
+
+def mean(v: list) -> float | None:
+    return sum(v) / len(v) if v else None
+
+
+def pct(x: float | None, digits: int = 0) -> str:
+    return "–" if x is None else f"{100 * x:.{digits}f}"
+
+
+def left_by_abundance(row: dict) -> list[str]:
+    """The minerals a row's answer may name, the most abundant first: on the whole block every shown mineral not yet
+    declared, on the cleared block those that still hold a band."""
+    can = set(row["phases"][len(row["declared"]) :]) if row["cat"] == "remainder" else set(row["phases"]) - set(row["declared"])
+    return [m for m in row["abund"] if m in can]
+
+
+def step_read(rows: list[dict], hit) -> dict:
+    """Over rows of one cell: the right answers, of them the share naming the most abundant mineral left and the share
+    naming the corpus's next (the first of the gold order left), the chance of the first (the mean of 1 / minerals
+    left), and the mean place named as a quantile (0 = the most abundant left, 1 = the least)."""
+    top, nxt, chance, q, right = [], [], [], [], 0
+    for r in rows:
+        left = left_by_abundance(r)
+        if r["greedy_class"] != "missing" or len(left) < 2:
+            continue
+        i = place_named(r["greedy"], left, hit)
+        if i is None:
+            continue
+        right += 1
+        top.append(i == 0)
+        gold_left = [m for m in r["phases"][len(r["declared"]) :] if m in left] if r["cat"] == "remainder" else [m for m in r["phases"] if m in left]
+        nxt.append(hit(r["greedy"], gold_left[0]))
+        chance.append(1 / len(left))
+        q.append(i / (len(left) - 1))
+    return {"asked": sum(len(left_by_abundance(r)) >= 2 for r in rows), "right": right, "top": mean(top), "next": mean(nxt), "chance": mean(chance), "quantile": mean(q)}
+
+
+def chain_read(rows: list[dict], hit) -> dict:
+    """Over one cell's chains (each row: `abund` and `model_names`): the mean share of the sample's minerals named,
+    every mineral named, the names not in the sample; over chains with two or more minerals found the mean tau and the
+    share named wholly in abundance order; the share whose first right name is the most abundant mineral; and by
+    place the share of chains that name the mineral there."""
+    taus, first, by_place, share, every, extra = [], [], collections.Counter(), [], [], []
+    for r in rows:
+        seq = found_places(r["model_names"], r["abund"], hit)
+        n = len(r["abund"])
+        share.append(len(seq) / n)
+        every.append(len(seq) == n)
+        extra.append(sum(place_named(a, r["abund"], hit) is None for a in r["model_names"]))
+        for i in seq:
+            by_place[i] += 1
+        if seq:
+            first.append(seq[0] == 0)
+        if len(seq) >= 2:
+            taus.append(tau(seq))
+    n = max((len(r["abund"]) for r in rows), default=0)
+    return {"chains": len(rows), "share": mean(share), "every": mean(every), "extra": mean(extra), "two": len(taus), "tau": mean(taus),
+            "in_order": mean([t == 1 for t in taus]), "first_top": mean(first), "by_place": [by_place[i] / len(rows) for i in range(n)] if rows else []}  # fmt: skip
+
+
+# ── the rows ─────────────────────────────────────────────────────────
+def rows_for(scheme: str, form: str, n_tuples: int = TUPLES, ns=NS) -> list[dict]:
+    """multi_rows' rows (FAMILIES) on the tuples' samples mixed at `scheme`, each with the tuple's order and the own
+    bands each mineral shows."""
+    import probe_block_geometry as pbg
+    import probe_steps as ps
+    import probe_xml7 as p7
+
+    p7.FORMAT = "xml8"
+    ts, by, peaks, _ = CS.pool_and_tuples(CS.SEED, n_tuples)
+    _, _, pool = pbg.pool_species(ps.pl.RECORDS)
+    out = []
+    for t, tup in enumerate(ts):
+        for n in ns:
+            s = CS.mix_sample(tup[:n], by, peaks, CAP, form, scheme)
+            own = dict(zip([m for m, _ in s.phases], CS.own_counts(s)))
+            for r in MR.rows_of(s, form, random.Random(f"multi|{CS.SEED}|{t}|{n}"), pool, p7):
+                if r["cat"] in FAMILIES:
+                    out.append({"t": t, "size": n, "scheme": scheme, "abund": tup[:n], "own": [own.get(m, 0) for m in tup[:n]], **r})
+    return out
+
+
+def path(kind: str, scheme: str, label: str, form: str) -> str:
+    return os.path.join(B10, f"abundance_{kind}_{scheme}_{label}.{form}.jsonl")
+
+
+def run(args) -> int:
+    import probe_passk as pk
+    import probe_xml7 as p7
+    import registry
+
+    rows = rows_for(args.scheme, args.form, args.tuples)
+    sampler = pk.Sampler(registry.resolve(registry.load(), args.model), args.device)
+    greedy = sampler.greedy([r["prompt"] for r in rows], p7.MAX_NEW["slot"], args.batch)
+    out = args.rows or path("rows", args.scheme, args.label, args.form)
+    with open(out + ".tmp", "w", encoding="utf-8") as fh:
+        for r, g in zip(rows, greedy):
+            cls, right = MR.judge(p7.parse_slot(g), r, p7.STOP, p7.hit)
+            fh.write(json.dumps({**{k: v for k, v in r.items() if k != "prompt"}, "greedy": p7.parse_slot(g), "greedy_class": cls, "greedy_right": right,
+                                 "model": args.label, "backend": "bf16"}, ensure_ascii=False) + "\n")  # fmt: skip
+    os.replace(out + ".tmp", out)
+    print(f"{len(rows)} rows ({args.scheme}, {args.form}) -> {out}", flush=True)
+    return 0
+
+
+def load(label: str, form: str) -> dict:
+    """{curve: {"rows": [...], "fresh": [...], "declared": [...]}} for one model and form: the three curves' files, and
+    `twice` from the files on record (the §31g checks' rows and chain_scaling's chains at 8 bands a mineral)."""
+    def read(p):
+        return [json.loads(x) for x in open(p)] if os.path.exists(p) else []
+
+    out = {}
+    for curve, scheme in CURVES.items():
+        chains = {k: [dict(r, abund=r["names"], size=r["n"]) for r in read(path(k, scheme, label, form)) if r.get("kind") in ("chain", "declared_chain")] for k in ("chain", "declared")}
+        out[curve] = {"rows": read(path("rows", scheme, label, form)), "fresh": chains["chain"], "declared": chains["declared"]}
+    ts = CS.pool_and_tuples(CS.SEED, TUPLES)[0]
+    twice = MR.unique_rows([json.loads(x) for p in sorted(glob.glob(os.path.join(B10, f"rl_preflight*_{label}.{form}.jsonl"))) for x in open(p)])
+    keep = lambda r: r.get("kind") in ("chain", "declared_chain") and r["n"] in NS and r["cap"] == CAP  # noqa: E731
+    out["twice"] = {"rows": [dict(r, size=r["n"], abund=ts[r["t"]][: r["n"]]) for r in twice if r["cat"] in FAMILIES and r["n"] in NS],
+                    "fresh": [dict(r, abund=r["names"], size=r["n"]) for r in read(os.path.join(B10, f"chain_scaling_{label}.{form}.jsonl")) if keep(r)],
+                    "declared": [dict(r, abund=r["names"], size=r["n"]) for r in read(os.path.join(B10, f"chain_scaling_declared_{label}.{form}.jsonl")) if keep(r)]}  # fmt: skip
+    return out
+
+
+# ── the report ───────────────────────────────────────────────────────
+ORDER = ("twice", "flat", "linear", "log")
+WHAT = {"twice": "one leader at twice each other (on file)", "flat": "equal shares (the control)", "linear": "n, n − 1, … 1", "log": "ln((n + 1) / place)"}
+
+
+def report(data: dict, hit) -> str:
+    """data = {(model key, form): load(...)}."""
+    import phase_scaling as P
+
+    out = ["# The naming order against abundance: flat, linear and log curves (abundance_order.py, §31h)", "",
+           "The §31f tuples (seed 1, 100) at 3, 5 and 7 minerals, 8 bands a mineral; the share of a mineral falls with its place in the tuple. "
+           "Greedy answers (bf16) on the one-decision rows; the chains on their own names (Q8). Rates in %.", "",
+           "| curve | the shares at five minerals, % | at seven, % |", "|---|---|---|"]  # fmt: skip
+    for c in ORDER:
+        sh = lambda n: " / ".join(f"{100 * x:.0f}" for x in P.shares(n, CURVES.get(c, c)))  # noqa: E731
+        out.append(f"| {c}: {WHAT[c]} | {sh(5)} | {sh(7)} |")
+    shown = [(k, f) for k, _, _ in MODELS for f in CS.FORMS[::-1] if (k, f) in data and any(data[(k, f)][c]["rows"] for c in CURVES)]
+    out += ["", "## What the block shows of each place (own bands shown, the mean; with LIBS and Raman only alike)", "",
+            "| curve | minerals | own bands by place, the most abundant first | places with fewer than two own bands, % of samples |", "|---|---|---|---|"]  # fmt: skip
+    if shown:
+        d = data[shown[0]]
+        for c in ("flat", "linear", "log"):
+            for n in NS:
+                first = [r for r in d[c]["rows"] if r["cat"] == "first" and r["size"] == n]
+                if first:
+                    own = [[r["own"][i] for r in first] for i in range(n)]
+                    out.append(f"| {c} | {n} | {' / '.join(f'{mean(v):.1f}' for v in own)} | {' / '.join(pct(mean([x < 2 for x in v])) for v in own)} |")
+    for key, form in shown:
+        d = data[(key, form)]
+        out += ["", f"## {key}, {FORM_NAME[form]}", "", "### O1. The first name on the whole block", "",
+                "| curve | minerals | the first name right | of the right: the most abundant mineral | chance | the corpus's first | the place named, 0 = most abundant, 1 = least |", "|---|---|---|---|---|---|---|"]  # fmt: skip
+        for c in ORDER:
+            for n in NS:
+                rows = [r for r in d[c]["rows"] if r["cat"] == "first" and r["size"] == n]
+                if not rows:
+                    continue
+                s = step_read(rows, hit)
+                q = "–" if c == "twice" or s["quantile"] is None else f"{s['quantile']:.2f}"
+                out.append(f"| {c} | {n} | {pct(mean([r['greedy_class'] == 'missing' for r in rows]))} | {pct(s['top'])} ({s['right']}) | {pct(s['chance'])} | {pct(s['next'])} | {q} |")
+        out += ["", "### O2. The gold-fed steps with two or more minerals left: which one is named", "",
+                "| curve | minerals | the whole block, names declared: right answers | the most abundant left | chance | the corpus's next | the cleared block: right answers | the most abundant left | chance | the corpus's next |",
+                "|---|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
+        for c in ("flat", "linear", "log"):
+            for n in NS:
+                w = step_read([r for r in d[c]["rows"] if r["cat"] == "declared" and r["size"] == n], hit)
+                cl = step_read([r for r in d[c]["rows"] if r["cat"] == "remainder" and r["size"] == n], hit)
+                if w["asked"] or cl["asked"]:
+                    out.append(f"| {c} | {n} | {w['right']} of {w['asked']} | {pct(w['top'])} | {pct(w['chance'])} | {pct(w['next'])} | {cl['right']} of {cl['asked']} | {pct(cl['top'])} | {pct(cl['chance'])} | {pct(cl['next'])} |")
+        for kind, title in (("fresh", "O3. The fresh chain on its own names and its own assignments"), ("declared", "O4. The declared chain on its own names (the whole block)")):
+            if not any(d[c][kind] for c in ORDER):
+                continue
+            out += ["", f"### {title}", "",
+                    "| curve | minerals | minerals named | every mineral | names not in it, a chain | chains with two or more found | tau | wholly in abundance order | the first right name is the most abundant | named, by place |",
+                    "|---|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
+            for c in ORDER:
+                for n in NS:
+                    rows = [r for r in d[c][kind] if r["size"] == n]
+                    if not rows:
+                        continue
+                    s = chain_read(rows, hit)
+                    tied = c in ("twice", "flat")
+                    t = "–" if tied or s["tau"] is None else f"{s['tau']:+.2f}"
+                    out.append(f"| {c} | {n} | {pct(s['share'], 1)} | {pct(s['every'], 1)} | {s['extra']:.2f} | {s['two']} of {s['chains']} | {t} | "
+                               f"{'–' if tied else pct(s['in_order'])} | {pct(s['first_top'])} | {' / '.join(pct(x) for x in s['by_place'])} |")  # fmt: skip
+    out += ["", "Tau: Kendall's, the places of the minerals a chain found against the order it named them (+1 = from the most abundant down). "
+            "Under `twice` and `flat` the places after the first are tied (no abundance order to follow): tau is not given, and under `flat` the first place is the tuple's first mineral, an arbitrary one (the control: chance).", ""]  # fmt: skip
+    return "\n".join(out)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--run", action="store_true", help="the one-decision rows for one curve and form (bf16, greedy)")
+    ap.add_argument("--scheme", default="linear", help="phase_scaling's scheme: equal (flat), linear, log")
+    ap.add_argument("--form", choices=CS.FORMS, default="libs")
+    ap.add_argument("--model", default=CS.MODEL)
+    ap.add_argument("--label", default=CS.LABEL)
+    ap.add_argument("--device", default="cuda:0")
+    ap.add_argument("--tuples", type=int, default=TUPLES)
+    ap.add_argument("--batch", type=int, default=48)
+    ap.add_argument("--rows", default="")
+    ap.add_argument("--out", default="")
+    args = ap.parse_args()
+    if args.run:
+        return run(args)
+    import probe_xml7 as p7
+
+    data = {(key, form): load(label, form) for key, label, _ in MODELS for form in CS.FORMS}
+    text = report(data, p7.hit)
+    if args.out:
+        with open(args.out + ".tmp", "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(args.out + ".tmp", args.out)
+    print(text)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

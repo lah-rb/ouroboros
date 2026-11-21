@@ -10154,3 +10154,32 @@ The cleared ask by the minerals removed, with LIBS: r61 at five minerals 75 / 61
 **Correction.** The reading above said the limit on a long chain is how many minerals of a block the model recognises at all. That holds for the WHOLE block only: it is how many it can pick out from under the other minerals' bands. The minerals themselves are nameable — the last one alone on 80 – 91 % with LIBS. The operator's word for it is the right one: the whole block overwhelms it.
 
 **What stays hard is the crowded block.** The first name falls with the sample's size (r61 99 / 75 / 39 % at two / five / seven minerals) and the cleared ask with six or five of seven still in the block is no better (29 / 42 %). Those early steps, and the assignment at sizes past the corpus (§31f), set the chain when nothing is fed back: on its own names and its own assignments r61's fresh chain names 41.1 % of the minerals at five and 16.9 % at seven with 4.0 and 6.0 names not in the sample a chain (the rows of §31f). So for names past three the declared slot on the whole block is the hard road and the fresh chain the easy one once the block is cleared; what the fresh chain lacks is the first names of a large block, an assignment that holds at that size, and its stop on what is left (the stragglers' stop: r61 0 %, r62 96 %, §31g Result).
+
+### 31h. The naming order against abundance: flat, linear and log curves — a probe, pre-registered (2026-11-20; operator: "Is the model still approximating the sample abundance in its ordering? How does this change for flat, linear, and log curves that dictate abundance in the sample against position?"; `abundance_order.py`, `tests/test_abundance_order.py`; `phase_scaling.shares` takes `linear` and `log`, `chain_scaling.py --scheme / --ns / --cap`). Inference only on r61, r62 and r63; nothing trained, nothing registered
+
+**Why a new probe.** The corpus orders a sample's names by the strongest band no earlier phase owns (`corpus_xml7.next_candidates`), which follows the abundance where the shares differ. Every probe of §31f and §31g mixed one leader at twice each other mineral's share (`twice`): one step of abundance, then a tie — so the places after the leader carried no abundance order to follow (which is why §31g's reading found a mineral after the leader named as often late as early). On file for `twice`: of r61's right first names with LIBS the leader is 88 % at five minerals and 79 % at seven.
+
+**The curves** (the share against the mineral's place in the tuple, `phase_scaling.shares`; both falling curves reach zero one place past the last):
+
+| curve | rule | five minerals, % | seven minerals, % |
+|---|---|---|---|
+| flat | 1 / n — the control: no abundance order | 20 each | 14 each |
+| linear | n, n − 1, … 1 | 33 / 27 / 20 / 13 / 7 | 25 / 21 / 18 / 14 / 11 / 7 / 4 |
+| log | ln((n + 1) / place) | 43 / 26 / 17 / 10 / 4 | 34 / 23 / 16 / 11 / 8 / 5 / 2 |
+| twice (on file) | the leader at twice each other | 33 / 17 × 4 | 25 / 12.5 × 6 |
+
+"Log" is read as the logarithmic curve (the share falls with the logarithm of the place: the steepest step first, then a long weak tail), not a geometric one (which at seven minerals would put the last places under the 3 % display floor).
+
+**The samples.** The §31f tuples (seed 1, the 100 the §31g checks use), a tuple's first 3, 5 and 7 minerals, 8 bands a mineral, both forms; the same minerals under each curve, only the shares differ.
+
+**The asks.** `abundance_order.py --run` (bf16, greedy): the first name on the whole block, the declared slots (the gold names declared), the cleared asks (the gold minerals' bands removed, asked fresh), the stop. `chain_scaling.py --run` for r61 and `--declared` for r61, r62 and r63 (Q8): the chains on their own names.
+
+**The reads.**
+- **O1 the first name.** Right; of the right answers the share naming the most abundant mineral, against chance 1 / n; the share naming the corpus's first; the mean place named.
+- **O2 the gold-fed steps with two or more minerals left**, the whole block and the cleared block apart: of the right answers the share naming the most abundant mineral left, against chance (the mean of 1 / minerals left), and the share naming the corpus's next.
+- **O3 / O4 the chains on their own** (the fresh chain; the declared chain): the minerals named, every mineral named, names not in the sample; over chains with two or more minerals found Kendall's tau of their abundance places against the order named, and the share wholly in abundance order; the share whose first right name is the most abundant; the share of chains naming the mineral at each place.
+- Beside them what each place shows: its own bands in the block.
+
+**The rule for the words.** A read *follows abundance* when the share naming the most abundant left is at least twice chance and at least 50 %; *leans* when above chance by more than 10 points but short of that; *does not* within 10 points of chance. A chain is *in abundance order* at a mean tau of 0.5 or more, *leans* from 0.2. **Flat is the control**: its "most abundant" is the tuple's first mineral, an arbitrary one, and must sit at chance — more than 15 points off on O1 means the probe leaks the tuple's order and voids the reads.
+
+**Expected, written before the rows.** Linear and log both follow abundance on O1, log more than linear (its first step is steeper: 34 against 23 % at seven, linear 25 against 21); the order holds less well down a chain than at its first name; under log the last places are named least (few bands of their own above the floor), so the minerals named fall from flat to log while the first name rises.
