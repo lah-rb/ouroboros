@@ -24,3 +24,12 @@ def test_used_doc_ids_reads_every_train_shards_index(tmp_path):
     (a / "val-xml_fim.idx.json").write_text(json.dumps([[["paper:val", 0, 3]]]))
     (b / "train-000.idx.json").write_text(json.dumps([[["ref:9", 0, 4]]]))
     assert P.used_doc_ids([str(a), str(b)]) == {"paper:1", "x10:Q:mix:1:x9:slot:0", "replay:7", "ref:9"}
+
+
+def test_a_validation_row_that_names_its_set_is_packed_apart():
+    rows = [{"val": False}, {"val": True}, {"val": True, "val_set": "diff_L"}, {}, {"val": True, "val_set": "diff_farN"}, {"val": True, "val_set": "diff_L"}]
+    train, val, sets = P.split_rows(rows)
+    assert train == [0, 3] and val == [1] and sets == {"diff_L": [2, 5], "diff_farN": [4]}
+    assert P.split_rows([{"val": False}, {"val": True}]) == ([0], [1], {})  # no named set: the corpus packs as before
+    with pytest.raises(SystemExit):
+        P.split_rows([{"val": True, "val_set": "diff-L"}])  # a hyphen would cut the set's name where the trainer reads it

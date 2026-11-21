@@ -102,10 +102,22 @@ def stragglers(s: x2.Sample, rng: random.Random) -> list:
     return sorted(((b, r, o) for r, b, o in pick), key=lambda x: x[0])
 
 
+def diff_doc(s: x2.Sample, k: int, block: list) -> str:
+    """The diff document with its blank: the whole element set, the block, the first k phases named, the <left> line."""
+    names = [n for n, _ in s.phases]
+    return x8.doc(x4.elements_line(x4.elements_of(s)), x6.block(s, bands=block), x6.phases_text(names[:k]), f"<left>{MARK}</left>")
+
+
 def diff_parts(s: x2.Sample, k: int, block: list) -> tuple[str, str]:
     """((prefix, suffix)) of the diff document: the whole element set, the block, the first k phases named, the blank."""
-    names = [n for n, _ in s.phases]
-    return x6.split(x8.doc(x4.elements_line(x4.elements_of(s)), x6.block(s, bands=block), x6.phases_text(names[:k]), f"<left>{MARK}</left>"))
+    return x6.split(diff_doc(s, k, block))
+
+
+def dose_ask(s: x2.Sample, **meta) -> dict:
+    """A probe ask of the dose arm (diff_dose.py) on an ORDERED two-phase sample after its first name: the document
+    the probe wraps as the model's own prompt, and what element_removal.score_diff reads -- the line, the elements the
+    name took, the elements the block still holds."""
+    return {"doc": diff_doc(s, 1, left_bands(s, 1)), "read": x4.elements_of(s), "taken": " ".join(sorted(s.phases[0][1].split())), "truth": held(s, 1), **meta}
 
 
 def _row(s: x2.Sample, ex: str, kind: str, variant: str, parts: tuple, completion: str, k: int, block: list, rng: random.Random, **meta) -> dict:
@@ -161,13 +173,32 @@ def weights(names: list[str], elements: dict, lam: float, gam: float):
     return (1 + lam * shared) * gam**lacking
 
 
-def plan(names: list[str], W, lead: dict, follow: dict, forbid: set, seed: int) -> list[tuple[str, str]]:
+def plan(names: list[str], W, lead: dict, follow: dict, forbid: set, seed: int, by: str = "first") -> list[tuple[str, str]]:
     """[(first, second)] for what each mineral still owes: every first place drawn a partner by the steer over the
-    minerals that still owe a second place (never itself, never a forbidden pair)."""
+    minerals that still owe a second place (never itself, never a forbidden pair). `by` "second": every second place
+    draws its first the same way (the dose arm lifts a few minerals in one place and spreads their partners flat)."""
     import numpy as np
 
     rng = np.random.default_rng(seed)
     idx = {m: i for i, m in enumerate(names)}
+    if by == "second":
+        owe = np.array([float(lead[m]) for m in names])
+        order = [m for m in names for _ in range(follow[m])]
+        rng.shuffle(order)
+        out = []
+        for b in order:
+            w = W[:, idx[b]] * owe
+            w[idx[b]] = 0.0
+            for a in forbid.get(b, ()) if isinstance(forbid, dict) else ():
+                if a in idx:
+                    w[idx[a]] = 0.0
+            t = w.sum()
+            if t <= 0:
+                continue
+            j = int(rng.choice(len(names), p=w / t))
+            owe[j] -= 1
+            out.append((names[j], b))
+        return out
     owe = np.array([float(follow[m]) for m in names])
     order = [m for m in names for _ in range(lead[m])]
     rng.shuffle(order)
@@ -185,6 +216,13 @@ def plan(names: list[str], W, lead: dict, follow: dict, forbid: set, seed: int) 
         owe[j] -= 1
         out.append((a, names[j]))
     return out
+
+
+def group_shares(back: dict, asked: dict) -> dict:
+    """Of the times an element the first name holds is asked, how often the second holds it too: oxygen, hydrogen,
+    the three other common elements, the rest (the corpus's put-back share by group)."""
+    groups = (("O", ("O",)), ("H", ("H",)), ("Si Ca Al", ("Si", "Ca", "Al")), ("the others", tuple(e for e in asked if e not in DP.COMMON)))
+    return {k: round(sum(back.get(e, 0) for e in els) / max(1, sum(asked.get(e, 0) for e in els)), 4) for k, els in groups}
 
 
 # ── the build hook ────────────────────────────────────────────────────
@@ -222,6 +260,34 @@ def single(ctx: dict, m: str, j: int):
     return None
 
 
+def dose_rows(ctx: dict, fh, cfg: dict) -> None:
+    """The dose arm's held-out pairs (cfg["dose_pairs"]: [named, left, cell, mineral], none of them drawn for a
+    training row): each a two-phase sample by the recipe's own call, written as a probe ask (cfg["asks"]) and, for the
+    first cfg["val_per"] asks of a cell's mineral, as a validation row of the set diff_<cell>."""
+    seen: collections.Counter = collections.Counter()
+    with open(cfg["asks"], "w", encoding="utf-8") as out:
+        for j, (a, b, cell, mineral) in enumerate(cfg["dose_pairs"]):
+            got = None
+            for t in range(4):
+                d = draw(ctx, a, b, 10_000_000 + 10 * j + t)
+                if d is not None:
+                    row = diff_row(d[0], f"x8:{a}:dose:{b}:{j}", random.Random(f"dose-row|{j}"), diff_share=d[1], diff_scale=d[2], dose_cell=cell)
+                    if row is not None:
+                        got = (d, row)
+                        break
+            if got is None:
+                STATS["dose asks refused"] += 1
+                continue
+            (s, share, scale), row = got
+            out.write(json.dumps(dose_ask(s, cell=cell, mineral=mineral, named=a, left=b, share=share, scale=scale, j=j), ensure_ascii=False) + "\n")
+            STATS[f"dose asks {cell}"] += 1
+            if seen[(cell, mineral)] < cfg["val_per"]:
+                seen[(cell, mineral)] += 1
+                row.update(val=True, val_set=f"diff_{cell}")
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+                STATS[f"val rows diff_{cell}"] += 1
+
+
 def diff_rows(ctx: dict) -> list[dict]:
     """corpus_xml5.build's plan hook: the rows written to CFG["rows"]; returns none (the build's own output is discarded)."""
     cfg = CFG
@@ -233,47 +299,60 @@ def diff_rows(ctx: dict) -> list[dict]:
         a, b = tuple(pr)
         forbid[a].add(b)
         forbid[b].add(a)
-    lead, follow = dict.fromkeys(names, cfg["per"]), dict.fromkeys(names, cfg["per"])
+    # one flat pass (r64), or the dose arm's passes: each its own quotas, the place its partners are drawn from, and a tag on its rows
+    passes = cfg.get("passes") or [{"tag": "", "by": "first", "lead": dict.fromkeys(names, cfg["per"]), "follow": dict.fromkeys(names, cfg["per"])}]
     led, followed, pairs = collections.Counter(), collections.Counter(), collections.Counter()
     back, asked = collections.Counter(), collections.Counter()
+    by_pass: dict = {}
     with open(cfg["rows"], "w", encoding="utf-8") as fh:
         i = 0
-        for rnd in range(cfg["rounds"]):
-            todo = plan(names, W, lead, follow, forbid, cfg["seed"] + rnd)
-            if not todo:
-                break
-            for a, b in todo:
-                if lead[a] <= 0 or follow[b] <= 0:
-                    continue
-                i += 1
-                d = draw(ctx, a, b, i)
-                if d is None:
-                    STATS["draws refused"] += 1
-                    continue
-                s, share, scale = d
-                ex, rr = f"x8:{a}:diff:{b}:{i}", random.Random(f"diff-row|{i}")
-                rows = [diff_row(s, ex, rr, diff_share=share, diff_scale=scale), name_row(s, ex, rr, rem_share=share, rem_scale=scale)]
-                if rows[0] is None:
-                    STATS["under the floor"] += 1
-                    continue
-                if rr.random() < cfg["done_share"]:
-                    done = done_row(s, ex, rr)
-                    rows.append(done)
-                    STATS["nothing left, two-phase"] += done is not None
-                for r in rows:
-                    if r is not None:
-                        fh.write(json.dumps(r, ensure_ascii=False) + "\n")
-                        STATS[f"rows {r['kind']} {r['variant']}"] += 1
-                lead[a] -= 1
-                follow[b] -= 1
-                led[a] += 1
-                followed[b] += 1
-                pairs[(a, b)] += 1
-                asked.update(elements[a])
-                back.update(elements[a] & elements[b])
-                STATS["two-phase samples"] += 1
-                STATS[f"bands {min(len(rows[0]['bands_shown']), 8)}"] += 1
-            STATS["rounds"] += 1
+        for pi, ps_ in enumerate(passes):
+            lead, follow = {m: int(ps_["lead"].get(m, 0)) for m in names}, {m: int(ps_["follow"].get(m, 0)) for m in names}
+            tag = {"dose_arm": ps_["tag"]} if ps_["tag"] else {}
+            pb, pa, pn = collections.Counter(), collections.Counter(), 0
+            for rnd in range(cfg["rounds"]):
+                todo = plan(names, W, lead, follow, forbid, cfg["seed"] + 1000 * pi + rnd, by=ps_["by"])
+                if not todo:
+                    break
+                for a, b in todo:
+                    if lead[a] <= 0 or follow[b] <= 0:
+                        continue
+                    i += 1
+                    d = draw(ctx, a, b, i)
+                    if d is None:
+                        STATS["draws refused"] += 1
+                        continue
+                    s, share, scale = d
+                    ex, rr = f"x8:{a}:diff:{b}:{i}", random.Random(f"diff-row|{i}")
+                    rows = [diff_row(s, ex, rr, diff_share=share, diff_scale=scale, **tag), name_row(s, ex, rr, rem_share=share, rem_scale=scale, **tag)]
+                    if rows[0] is None:
+                        STATS["under the floor"] += 1
+                        continue
+                    if rr.random() < cfg["done_share"]:
+                        done = done_row(s, ex, rr, **tag)
+                        rows.append(done)
+                        STATS["nothing left, two-phase"] += done is not None
+                    for r in rows:
+                        if r is not None:
+                            fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+                            STATS[f"rows {r['kind']} {r['variant']}"] += 1
+                    lead[a] -= 1
+                    follow[b] -= 1
+                    led[a] += 1
+                    followed[b] += 1
+                    pairs[(a, b)] += 1
+                    asked.update(elements[a])
+                    back.update(elements[a] & elements[b])
+                    pa.update(elements[a])
+                    pb.update(elements[a] & elements[b])
+                    pn += 1
+                    STATS["two-phase samples"] += 1
+                    STATS[f"bands {min(len(rows[0]['bands_shown']), 8)}"] += 1
+                STATS["rounds"] += 1
+            if ps_["tag"]:
+                by_pass[ps_["tag"]] = {"samples": pn, "put_back_when_asked": group_shares(pb, pa)}
+        if cfg.get("dose_pairs"):
+            dose_rows(ctx, fh, cfg)
         singles = collections.Counter()
         for m in names:
             for j in range(3 * cfg["per_single"]):
@@ -290,6 +369,8 @@ def diff_rows(ctx: dict) -> list[dict]:
                 fh.write(json.dumps(r, ensure_ascii=False) + "\n")
                 singles[m] += 1
                 STATS[f"rows {r['kind']} single"] += 1
+    if by_pass:
+        PLAN.update(dose={"passes": by_pass, "first_place": dict(led), "second_place": dict(followed), "all_rows_put_back_when_asked": group_shares(back, asked)})
     q = lambda c: (lambda v: [v[0], v[len(v) // 2], v[-1]])(sorted(c.get(m, 0) for m in names))  # noqa: E731
     tot = sum(back.values())
     PLAN.update(minerals=len(names), per=cfg["per"], per_single=cfg["per_single"], done_share=cfg["done_share"], steer=[cfg["lam"], cfg["gam"]], seed=cfg["seed"],
@@ -342,6 +423,12 @@ def main(argv=None) -> int:
     ap.add_argument("--refresh", type=float, default=0.10, help="the share of each base quarter's units refreshed")
     ap.add_argument("--forbid", action="append", default=[], help='a probe\'s pair list ({"pairs": [[a, b, ...]]}) whose pairs are not drawn (repeatable)')
     ap.add_argument("--seed", type=int, default=SEED)
+    ap.add_argument("--dose", default="", help="the dose arm's cells and held-out pairs (diff_dose.py --cells): the lifted minerals' rows alone are drawn, their partners spread flat; "
+                    "the pairs are written as probe asks and validation sets, never as training rows")
+    ap.add_argument("--extra", type=int, default=72, help="--dose: the lifted place's rows a lifted mineral")
+    ap.add_argument("--spread", type=int, default=4, help="--dose: the most rows a mineral partners a lifted one in the other place")
+    ap.add_argument("--val-per", type=int, default=6, help="--dose: the asks of a cell's mineral that are also validation rows")
+    ap.add_argument("--arm-note", default="", help="the manifest's line for the corpus")
     args = ap.parse_args(argv)
     bases, out = [os.path.expanduser(b) for b in args.base], os.path.expanduser(args.out)
     if os.path.exists(out):
@@ -351,6 +438,13 @@ def main(argv=None) -> int:
     os.makedirs(os.path.join(out, "docs"))
     CFG.update(rows=os.path.join(out, "docs", "diff.jsonl"), per=args.per, per_single=args.per_single, done_share=args.done_share, lam=args.lam, gam=args.gam,
                rounds=args.rounds, forbid=forbid, seed=args.seed, pool=set(mpool))  # fmt: skip
+    if args.dose:
+        import diff_dose as DD
+
+        dose = json.load(open(os.path.expanduser(args.dose)))
+        forbid |= {frozenset(x[:2]) for x in dose["pairs"]}
+        CFG.update(forbid=forbid, passes=DD.quotas(dose["cells"], sorted(mpool), args.extra, args.spread), dose_pairs=[tuple(x) for x in dose["pairs"]],
+                   asks=os.path.join(out, "docs", "dose_asks.jsonl"), val_per=args.val_per)  # fmt: skip
     x9.ASSIGN["form"] = "bands"
     x9.ASSIGN["clean_share"] = float(S.PROFILE["assign_clean_share"])
     x8.STOPS.update(S.PROFILE["stop_shares"])
@@ -368,7 +462,7 @@ def main(argv=None) -> int:
         with open(CFG["rows"], encoding="utf-8") as src:
             for line in src:
                 fh.write(line)
-                n["new"] += 1
+                n["new val" if '"val": true' in line else "new"] += 1
         val: list[str] = []
         for bi, base in enumerate(bases):
             _, units, val_lines = S.base_index(base)
@@ -394,8 +488,8 @@ def main(argv=None) -> int:
     os.remove(CFG["rows"])
     open(os.path.join(out, "docs", "xml_plain.jsonl"), "w").close()
     shutil.copyfile(os.path.join(bases[0], "docs", "xml_records.json"), os.path.join(out, "docs", "xml_records.json"))
-    man = {"arm": "xml11: the diff row, flat and steered, on two-phase samples and singles; the remainder name row with the diff's line; a refresh of the base (§31k, r64)",
-           "schema": "xml11", "base": bases, "rows": {"train": n["new"] + n["refresh"], "val": len(val)}, "new_rows": n["new"], "refresh_rows": n["refresh"],
+    man = {"arm": args.arm_note or "xml11: the diff row, flat and steered, on two-phase samples and singles; the remainder name row with the diff's line; a refresh of the base (§31k, r64)",
+           "schema": "xml11", "base": bases, "rows": {"train": n["new"] + n["refresh"], "val": len(val) + n["new val"]}, "new_rows": n["new"], "new_val_rows": n["new val"], "refresh_rows": n["refresh"],
            "refresh_share": args.refresh, "refresh_by_kind": {k[8:]: v for k, v in sorted(n.items()) if k.startswith("refresh ")}, "stale_left_out": n["stale left out"],
            "stats": dict(STATS), "plan": PLAN, "built_at": time.strftime("%Y-%m-%dT%H:%M:%S")}  # fmt: skip
     json.dump(man, open(os.path.join(out, "docs_manifest.json"), "w"), indent=1)

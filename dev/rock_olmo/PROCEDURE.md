@@ -10535,3 +10535,60 @@ With two or more minerals left (the block no row showed) the hit rate falls with
 
 **What would answer it (proposed; nothing built or run).** Either is cheap to add to a next run and neither exists for r64: (a) quarter checkpoints of the stage and a few hundred held-out diff rows in the validation sets — a curve over visits for nothing; (b) a dose arm in the diff rows as r61's corpus had for the pairings — a tenth of the minerals at two to four times the visits, the pairs of the probe held out as now — with the element shares held equal across the arms so the count and the prior come apart.
 
+### 31l. The diff's dose arm built and pre-registered — r65 = `p31k-c7-xml11-r65-s2`: a continuation of r64's held end with two lifted cells; NOT launched (2026-11-21; operator: "There is enough here to diagnose properly. Lets build out the dose arm."; `diff_dose.py`, `corpus_diff.py --dose` / `plan(by=)` / `dose_ask`, `package_xml.split_rows`, their tests; `bench/xml10/diff_dose_cells.json`, `report_diff_dose.md`; `~/tmp/p31k_chain.sh`, `~/tmp/p31k_readouts.sh`, `~/tmp/r65_replay.sh`)
+
+**The question.** Does more exposure to the diff's rows lift the diff — and is what it lifts a better reading of the bands or a prior for the minerals seen more? r64 could not say: its rows were flat by mineral, it kept no checkpoint before step 5,000 and its validation rows held no diff row.
+
+**The design: a part of an extension.** The operator's fourth ruling for r64 was "We can always extend if unsatisfactory". The dose arm is that extension for a tenth of the minerals: one more stage from r64's held end (`p31j-c7-xml11-r64-s2`, final_fp32 with its moments, the held rate 2.13757e-5), in which two cells get three times r64's diff rows again and every other mineral next to none. No anneal: the read is this stage's held end against r64's held end on the same asks, and r64's own readings (held end against annealed) say the row does not move over the anneal.
+
+- **L — 83 minerals lifted as the mineral LEFT in the block** (the bands the diff reads): 72 more rows each, their first names drawn from every other mineral.
+- **N — 83 minerals lifted as the mineral NAMED** (the elements asked about are its own): 72 more rows each, their second minerals drawn from every other mineral.
+- **The partners are spread flat** (at most 4 rows a mineral in the other place; `corpus_diff.plan(by="second")` draws a first for each second place of an L mineral, the steer unchanged): a held mineral gets 4 more rows in each place. At the stage's end an L mineral has stood left about 100 times (r64's 24 and 73 – 76 more: 4.1 times a held mineral's 28), an N mineral named as often.
+- **Each sample carries what r64's carried**: the diff row, the same sample's remainder name row with the diff's line, the nothing-left row on a quarter; and 2 singles' nothing-left rows for every mineral. The dose is of the family as r64 trained it — what an extension would repeat.
+- **The element shares are r64's** (the count and the prior come apart only if they are): put back of the times asked, O / H / Si Ca Al / the other elements — the L rows 88 / 54 / 15 / 30 %, the N rows 91 / 57 / 17 / 31 %; r64's corpus 91 / 57 / 18 / 32 %. A row puts back 2.04 elements (r64 2.10).
+
+**The corpus (`v7/stage2a11k`, built 12:05; every row valid under its format).** 11,952 two-phase samples (5,976 a cell; 11,162 distinct pairs) = 11,952 diff rows, 11,952 name rows, 3,034 nothing-left rows, 3,332 singles' nothing-left rows; a 3 % refresh of a10g's four quarters by r64's rule (102,145 rows; 1,594 stale left out) and a10g's validation rows. No pair of the six held-back lists or of the dose arm's own is drawn (checked on the written rows: 0 of 26,938). Packed at r64's mix — xml 57.14 % / papers 10.87 / other 1.99 / replay 30.0 of 50.0 M tokens = 12,214 blocks = **1,526 steps**. The replay is new: r64 left 11.5 M tokens of its pool and the stage needs 14.1 M, so 6 M more were drawn by the stream's recipe past r64's records (`~/tmp/r65_replay.sh`: pes2o-0025 from record 6,842, the wiki and dclm shards from 1,242,908 and 153,630). Two earlier builds of the day are set aside in `~/tmp/stage2a11k_{first,second}_build_2026-11-21` (the first drew the held-out pairs' partners without the flat spread and its test cells' element shares stood off the corpus's; the second had 12 asks a mineral).
+
+**The instruments r64 lacked.** A checkpoint is kept every 382 steps (the lifted cells at about 42, 61, 80 and 100 visits). The held-out rows of the five cells are validation sets of their own (`package_xml.split_rows`: a validation row that names its set is packed apart; 498 rows a cell, `eval_diff_<cell>_loss` every 100 steps); the base's xml_fim series is untouched.
+
+**The five cells (`diff_dose.py --cells`, seed 20261121; 83 minerals each, none in two).** L, N and their controls farL, farN are ONE draw of 332 minerals, the draw of 5,000 nearest the pool — and each lifted cell nearest its control — on the elements a twentieth of the pool holds and on the share at the base's floor. **near**: for each L mineral the held mineral whose eight strongest bands are most like its own (within 8 cm⁻¹, both directions; overlap 0.50 / 0.675 / 1.0 at the least, the median and the most), read as the mineral left.
+
+| cell | at the base's floor | O | H | Si | Ca | Al | S | Fe | Cu |
+|---|---|---|---|---|---|---|---|---|---|
+| L | 65.1 | 88.0 | 60.2 | 26.5 | 25.3 | 16.9 | 21.7 | 19.3 | 8.4 |
+| near | 61.4 | 83.1 | 51.8 | 27.7 | 20.5 | 30.1 | 24.1 | 20.5 | 15.7 |
+| farL | 67.5 | 91.6 | 59.0 | 33.7 | 21.7 | 19.3 | 14.5 | 19.3 | 14.5 |
+| N | 65.1 | 90.4 | 71.1 | 27.7 | 24.1 | 19.3 | 22.9 | 24.1 | 14.5 |
+| farN | 69.9 | 92.8 | 65.1 | 33.7 | 28.9 | 18.1 | 19.3 | 22.9 | 8.4 |
+| the pool (1,666) | 66.3 | 91.5 | 63.6 | 31.4 | 25.5 | 21.7 | 19.0 | 18.8 | 13.6 |
+
+**The probe.** 24 held-out pairs a cell's mineral (9,942 asks; 18 draws refused), each a two-phase sample by the corpus's own mixture call (the leader at 0.90 / 0.75 / 0.50, the recipe's floors and scales, LIBS), the diff asked on the gold first name — the trained row. The partner is a mineral of no cell, drawn by the steer and spread flat as the corpus's are (the asks' put-back shares: O 83 – 91, H 45 – 55, Si Ca Al 16 – 18, the others 28 – 31 %). No test pair is one r64's diff rows showed. A cell is read by its minerals: a rate is a mineral's over its asks, a change is paired by mineral, an interval is 95 % over the 83.
+
+**Before — r64's held end on the asks (`bench/xml10/diff_dose_p31j-s2.jsonl`, 12:10).**
+
+| cell | asks | the line exact | put back when the block holds it | when it does not | the stop said |
+|---|---|---|---|---|---|
+| L | 1,990 | 53.2 | 87.1 | 17.1 | 1.1 |
+| near | 1,986 | 55.3 | 85.0 | 15.6 | 1.6 |
+| farL | 1,988 | 57.4 | 88.0 | 15.9 | 0.7 |
+| N | 1,987 | 58.3 | 87.7 | 15.9 | 1.0 |
+| farN | 1,991 | 59.7 | 88.4 | 14.8 | 0.8 |
+
+The cells start level (the line's standard error across a cell's minerals is 1.7 – 2.8 points). On the corpus's own mixtures the row is weaker than on the probe tuples (there, at this endpoint: the line exact 69 %, put back 94.1 %, false put-backs 11.1 %): the tuples show eight clean bands a mineral with the leader at twice the other; the corpus's samples carry the recipe's shares, floors and impurities. It is the level the standard chain met (§31k: the line exact on 60 % of real chains).
+
+**The registered reads (`diff_dose.py --out`; the stage's end against r64's held end; the bars are in the code: LIFT, PRIOR, FALSE).**
+- **D1 — the mineral left lifted.** The line exact on L, its change less farL's change. **EXPOSURE LIFTS THE ROW** at +5 points or more with the interval clear of zero; **NO LIFT** when the whole interval lies under +5; otherwise UNDECIDED.
+- **D2 — the mineral named lifted.** The same on N against farN.
+- **D3 — a prior or a reading.** The line exact on near, its change less farL's. **A PRIOR** at −3 points or worse with the interval clear of zero: the minerals that look like the lifted ones lose.
+- **D4 — the false put-backs** (the clause K1 missed, and the costlier error in the chain): on L, the change less farL's. **FALL WITH EXPOSURE** at −2 points or more with the interval clear of zero.
+- **D5 — the curve (reported, no rule).** The same contrasts at the three kept checkpoints, and the five validation losses every 100 steps: whether a lift is still growing at four times the visits.
+- **Guards (reported unless said).** The controls' own change — flagged if farL's or farN's line falls more than 3 points (the stage itself would be costing the row). GENERAL not more than 1.0 under r64's held end (51.53) and wikitext not more than 2.0 over it (34.92). The base's xml_fim validation series. r64's diff read on the probe tuples asked fresh, before (two / three / five / seven minerals with one left: the line exact 69 / 66 / 68 / 67, put back 94.1 / 92.4 / 96.4 / 94.3, false put-backs 11.1 / 11.2 / 9.9 / 10.6) and after.
+
+**What the design cannot separate — said before the rows.** (1) *The mineral's own prior.* A lifted mineral stands in its place four times as often as a held one. For L that alone favours the lifted minerals wherever a block could be one of two minerals — a gain an extension for every mineral would not keep. D3 is the check on it and it is partial: it sees a prior only where it costs the look-alikes. For N the named mineral is in the prompt and no such prior exists. (2) *The name rows travel with the diff rows*: an L mineral is also the name due in 72 more remainder name rows. That is the family an extension would repeat, and it is not the diff row alone. (3) *The controls are not untouched*: 4 more rows in each place, a sixth of their 24.
+
+**Expected, stated before the run and no part of a rule.** From §31k's reading — the row no better for the minerals the base knows well, the element counts reading as a prior — D1 a small lift, +2 to +5 on the line, most of it in the put-back when held; D2 under D1 (the named mineral's elements are recalled from its name at 98 %); D3 no sign of a prior at its bar; D4 the false put-backs do not fall. Held loosely: what I expected of this row before r64's readouts was wrong on K3 and G1.
+
+**What each outcome means.** D1 lifts and D3 shows no prior → more of the same rows teach the row for the mineral left; the curve says whether four times the visits is the end of it, and an extension for every mineral is worth pricing. D1 lifts and D3 shows a prior → part of the lift is frequency, and an extension would keep less than the arm shows. D1 no lift → at four times the visits the row stands where it stood: the errors on the corpus's own mixtures are not a shortage of this row, and the place to look is the block the row is asked on. D2 lifts → repetition of a named mineral teaches which of its elements return, a thing the fact rows do not carry. D4 falls → the clause K1 missed is exposure's to mend.
+
+**Price and state.** The stage about 2.0 h (1,526 steps at r64's 26.85 M tok/h, the five validation sets a tenth more eval), the smoke, the bench and the reads about 0.4 h more; about 115 GB of checkpoints kept. `registry.py next` = r65; the model letter follows the registry's order (r64 = p31j stood under §31k). The chain script checks the corpus, the audit, the five validation sets, the read before and the registry, runs a 20-step smoke from r64's held end, registers, and gates the stage on the held rate, the moments, Liger and the five diff losses at step 0. **Nothing has trained: the launch waits for the operator's go.**
+

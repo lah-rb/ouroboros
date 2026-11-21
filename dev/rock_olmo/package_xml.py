@@ -87,6 +87,20 @@ def _pool(stage1: str, files: tuple[str, ...]) -> list[dict]:
     return [d for d in read_jsonl(paths) if not d.get("val")]
 
 
+def split_rows(rows: list[dict]) -> tuple[list[int], list[int], dict]:
+    """(the train rows, the validation rows of val-xml_fim, {set: rows}) by index. A validation row that names its own
+    set (`val_set`) is packed apart as val-<set>: an eval series of its own, out of the base's xml_fim series."""
+    train = [i for i, r in enumerate(rows) if not r.get("val")]
+    val = [i for i, r in enumerate(rows) if r.get("val") and not r.get("val_set")]
+    sets: dict = collections.defaultdict(list)
+    for i, r in enumerate(rows):
+        if r.get("val") and r.get("val_set"):
+            if not r["val_set"].replace("_", "").isalnum():
+                raise SystemExit(f"val_set {r['val_set']!r}: letters, digits and underscores only (the trainer reads the set's name off the shard's file name)")
+            sets[r["val_set"]].append(i)
+    return train, val, dict(sets)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--corpus", required=True, help="stage-2 dir (docs/xml_fim.jsonl, docs/xml_plain.jsonl)")
@@ -111,8 +125,7 @@ def main() -> int:
     bundles = read_jsonl([os.path.join(docs_dir, "xml_plain.jsonl")])
     P = tok([r["prompt"] for r in rows], add_special_tokens=False)["input_ids"]
     C = tok([r["completion"] for r in rows], add_special_tokens=False)["input_ids"]
-    train_rows = [i for i, r in enumerate(rows) if not r.get("val")]
-    val_rows = [i for i, r in enumerate(rows) if r.get("val")]
+    train_rows, val_rows, val_sets = split_rows(rows)
     fim_tokens = sum(len(P[i]) + len(C[i]) + 1 for i in train_rows)
     bundle_paras = tokenize_docs(tok, bundles)
     train_bundles = [i for i, b in enumerate(bundles) if not b.get("val")]
@@ -208,6 +221,12 @@ def main() -> int:
         vp.add_example(rows[i]["ex_id"], P[i], C[i])
     vp.finish()
     val_stats["xml_fim"] = write_shards(args.corpus, "val-xml_fim", vp, rng, shuffle=False)
+    for name in sorted(val_sets):
+        vs = Packer(args.seq)
+        for i in val_sets[name]:
+            vs.add_example(rows[i]["ex_id"], P[i], C[i])
+        vs.finish()
+        val_stats[name] = write_shards(args.corpus, f"val-{name}", vs, rng, shuffle=False)
     vb = Packer(args.seq)
     for i in val_bundles:
         vb.add_document(bundles[i]["doc_id"], bundle_paras[i])
@@ -245,6 +264,7 @@ def main() -> int:
             "other": len(other_docs),
             "replay": len(replay_docs),
             "val_fim_rows": len(val_rows),
+            "val_set_rows": {k: len(v) for k, v in sorted(val_sets.items())},
             "val_bundles": len(val_bundles),
         },
         "fim_rows_by_kind": dict(by_kind),
