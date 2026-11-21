@@ -40,7 +40,10 @@ import multi_rows as MR
 HERE = os.path.dirname(os.path.abspath(__file__))
 B10 = CS.B10
 NS, TUPLES, CAP = (3, 5, 7), 100, CS.CAPS[1]
-LINES = ("true", "whole")  # the swapped lines run here; "left" and none are on file
+# E4: the elements a removal spares. The pool's elements by the share of its 1,666 minerals that hold them: O 92 %, H 64, Si 31, Ca 26, Al 22 (then S and Fe 19).
+SPARES = {"spare_O": ("O",), "spare_OH": ("O", "H"), "spare_common": ("O", "H", "Si", "Ca", "Al")}  # held by 90 % and more / half and more / a fifth and more
+SPARE_FLOOR = {"spare_O": 0.90, "spare_OH": 0.50, "spare_common": 0.20}
+LINES = ("true", "whole", *SPARES)  # the swapped lines run here; "left" and none are on file
 MODELS = AO.MODELS
 
 
@@ -131,7 +134,9 @@ def design() -> dict:
 
 def line_rows(line: str, n_tuples: int = TUPLES, ns=NS) -> list[dict]:
     """The cleared asks (multi_rows' remainder rows, with LIBS) with the elements line swapped: `true` = the elements
-    of the minerals still in the block, `whole` = the whole sample's line. Each with the line as trained beside it."""
+    of the minerals still in the block, `whole` = the whole sample's line, `spare_*` = the line as trained plus the
+    spared elements the sample holds (what a removal that never takes them leaves). Each with the line as trained
+    beside it."""
     import probe_xml7 as p7
 
     rows = []
@@ -141,7 +146,12 @@ def line_rows(line: str, n_tuples: int = TUPLES, ns=NS) -> list[dict]:
             keep, still = MR.remainder_keep(s, names, j)
             if len(keep) < MR.MIN_BANDS or not still:
                 continue
-            text = " ".join(sorted(set().union(*(els(el[m]) for m in still)))) if line == "true" else p7.x4.elements_of(s)
+            if line == "true":
+                text = " ".join(sorted(set().union(*(els(el[m]) for m in still))))
+            elif line in SPARES:
+                text = " ".join(sorted(els(MR.elements_left(s, names[:j])) | (set(SPARES[line]) & els(p7.x4.elements_of(s)))))
+            else:
+                text = p7.x4.elements_of(s)
             rows.append({"t": t, "n": n, "form": "libs", "cat": "remainder", "k": j, "phases": names[:j] + still, "declared": names[:j], "stop_due": False, "left": len(still),
                          "n_bands": len(keep), "line": line, "line_text": text, "line_left": MR.elements_left(s, names[:j]),
                          "prompt": p7.slot_prompt8(p7.remainder_sample(s, keep), [], text or None)})  # fmt: skip
@@ -243,19 +253,35 @@ def report() -> str:
                 v = {k: (c[(n, left)][0] / c[(n, left)][1] if c.get((n, left), [0, 0])[1] else None) for k, c in cells.items()}
                 d = lambda a: "–" if v[a] is None or v["left"] is None else f"{100 * (v[a] - v['left']):+.0f}"  # noqa: E731
                 out.append(f"| {key} | {n} | {'4+' if left == 4 else left} | {cells['left'][(n, left)][1]} | {pct(v['none'])} | {pct(v['left'])} | {pct(v['true'])} | {pct(v['whole'])} | {d('true')} | {d('whole')} |")
-    out += ["", "## E2 / E3. The fresh chain on its own: the removal as run, nothing removed, and the oracle line (the same 100 tuples)", "",
+    out += ["", "## E4. The gold-fed cleared asks with the near-universal elements spared: a mineral still in the block named", "",
+            "`spare_O` = the line as trained with oxygen never taken; `spare_OH` = oxygen and hydrogen; `spare_common` = O, H, Si, Ca, Al (each held by a fifth of the pool's minerals or more).", "",
+            "| model | minerals | minerals left | asks | left | spare_O | spare_OH | spare_common | true | spare_O − left | spare_OH − left | spare_common − left |", "|---|---|---|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
+    for key, label, _ in MODELS:
+        cells = {"left": right_by_left(on_file(label, "libs")), **{ln: right_by_left(read_jsonl(lines_path(ln, label))) for ln in (*SPARES, "true")}}
+        if not any(cells[ln] for ln in SPARES):
+            continue
+        for n in NS:
+            for left in (4, 3, 2, 1):
+                if (n, left) not in cells["left"]:
+                    continue
+                v = {k: (c[(n, left)][0] / c[(n, left)][1] if c.get((n, left), [0, 0])[1] else None) for k, c in cells.items()}
+                d = lambda a: "–" if v[a] is None or v["left"] is None else f"{100 * (v[a] - v['left']):+.0f}"  # noqa: E731
+                out.append(f"| {key} | {n} | {'4+' if left == 4 else left} | {cells['left'][(n, left)][1]} | {pct(v['left'])} | {pct(v['spare_O'])} | {pct(v['spare_OH'])} | {pct(v['spare_common'])} | {pct(v['true'])} | "
+                           f"{d('spare_O')} | {d('spare_OH')} | {d('spare_common')} |")  # fmt: skip
+    out += ["", "## E2 / E3 / E4. The fresh chain on its own: the removal as run, nothing removed, the near-universal elements spared, and the oracle line (the same 100 tuples)", "",
             "`left` = the chain as run (on file), `read` = the whole read beside every block (nothing removed), `oracle` = the true elements of the minerals no name so far hits "
-            "(E3, added after E1 and E2: a ceiling for any better removal, not a chain that could be run on an unknown sample).", "",
+            "(E3, added after E1 and E2: a ceiling for any better removal, not a chain that could be run on an unknown sample), `spare_*` = the removal as run but never taking the spared elements (E4).", "",
             "| model | minerals | line | chains | minerals named | every mineral | names not in it, a chain | named, by place | the chain ends: the floor / the model's stop / a repeat / the gate / the cap of names / a failed assignment |",
             "|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
     for key, label, _ in MODELS:
         got = {"left": [r for r in read_jsonl(os.path.join(B10, f"chain_scaling_{label}.libs.jsonl")) if r.get("kind") == "chain" and r["cap"] == CAP and tuple(r["names"]) in subset],
                "read": [r for r in read_jsonl(chain_path("read", label)) if r.get("kind") == "chain"],
-               "oracle": [r for r in read_jsonl(chain_path("oracle", label)) if r.get("kind") == "chain"]}  # fmt: skip
-        if not got["read"] and not got["oracle"]:
+               "oracle": [r for r in read_jsonl(chain_path("oracle", label)) if r.get("kind") == "chain"],
+               **{ln: [r for r in read_jsonl(chain_path(ln, label)) if r.get("kind") == "chain"] for ln in SPARES}}  # fmt: skip
+        if not any(got[m] for m in got if m != "left"):
             continue
         for n in NS:
-            for mode in ("left", "read", "oracle"):
+            for mode in ("left", "read", *SPARES, "oracle"):
                 rows = [dict(r, abund=r["names"]) for r in got[mode] if r["n"] == n]
                 if not rows:
                     continue
@@ -265,7 +291,7 @@ def report() -> str:
                            f"{' / '.join(str(e[k]) for k in ('floor', 'stop', 'repeat', 'gate', 'name cap', 'assign failed'))} |")  # fmt: skip
             share = {mode: {tuple(r["names"]): r["share"] for r in got[mode] if r["n"] == n} for mode in got}
             extra = {mode: {tuple(r["names"]): r["extra"] for r in got[mode] if r["n"] == n} for mode in got}
-            for mode in ("read", "oracle"):
+            for mode in ("read", *SPARES, "oracle"):
                 d, x = paired(share["left"], share[mode]), paired(extra["left"], extra[mode])
                 if d:
                     out.append(f"| {key} | {n} | {mode} − left, paired | {d[3]} | {100 * d[0]:+.1f} ({100 * d[1]:+.1f} … {100 * d[2]:+.1f}) | | {x[0]:+.2f} ({x[1]:+.2f} … {x[2]:+.2f}) | | |")

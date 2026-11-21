@@ -66,3 +66,32 @@ def test_the_paired_difference():
     assert n == 3 and m == pytest.approx(0.2) and lo == pytest.approx(0.2) and hi == pytest.approx(0.2)  # the same step for every pair: no spread
     m, lo, hi, n = ER.paired({"x": 0.0, "y": 0.0}, {"x": 1.0, "y": 0.0})
     assert m == 0.5 and lo < 0 < hi and ER.paired({"x": 1}, {"x": 2}) is None and ER.paired({}, {}) is None
+
+
+def test_the_spared_sets_are_the_pools_most_common_elements():
+    import collections
+
+    import chain_scaling as CS
+    import probe_steps as ps
+
+    by = CS.pool_and_tuples(CS.SEED, 2)[1]
+    held = collections.Counter(e for m in by for e in set(ps.cx.record_elements(by[m]).split()))
+    for name, floor in ER.SPARE_FLOOR.items():
+        assert set(ER.SPARES[name]) == {e for e, k in held.items() if k / len(by) >= floor}, name
+
+
+def test_a_spared_line_is_the_trained_line_plus_the_spared_elements_the_sample_holds():
+    left, spared = ER.line_rows("true", n_tuples=2, ns=(5,)), ER.line_rows("spare_OH", n_tuples=2, ns=(5,))
+    assert len(left) == len(spared)
+    for a, b in zip(left, spared):
+        trained, line = set((b["line_left"] or "").split()), set(b["line_text"].split())
+        assert trained <= line and line - trained <= {"O", "H"} and b["line"] == "spare_OH"
+    assert any(set(b["line_text"].split()) - set((b["line_left"] or "").split()) for b in spared)  # oxygen comes back somewhere
+
+
+def test_the_chain_spares_an_element():
+    """drive_assign's line with SPARE_ELEMENTS: a name's oxygen stays on it."""
+    import inspect
+
+    src = inspect.getsource(p7.drive_assign)
+    assert "expl - SPARE_ELEMENTS" in src and p7.SPARE_ELEMENTS == frozenset()  # off by default

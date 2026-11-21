@@ -219,6 +219,7 @@ def run(args) -> int:
 
     p7.FORMAT, p7.ASSIGN_NAMES, p7.ASSIGN_FORM, p7.ASSIGN_MIN = "xml8", "fresh", "bands", ASSIGN_MIN
     p7.REMAINDER_ELEMENTS = {"none": None}.get(args.remainder_elements, args.remainder_elements)  # "left" (the corpus's form), "read" (nothing removed), none
+    p7.SPARE_ELEMENTS = frozenset(x for x in args.spare_elements.split(",") if x)  # with "left": elements no name takes off the line
     p7.MAX_PHASES = MAX_PHASES
     p7.MAX_NEW["assign"] = ASSIGN_CAP
     p7.set_recall_form("s1prose", p7.load_refs(ps.pl.RECORDS), p7.STAGE1_DOCS)
@@ -584,6 +585,7 @@ def main() -> int:
     ap.add_argument("--rows", default="")
     ap.add_argument("--scheme", default=SCHEME, help="--run / --declared: the shares the samples are mixed at (phase_scaling.shares; give --rows with any other than the probe's)")
     ap.add_argument("--ns", default="", help="--run / --declared: these sample sizes alone (comma list)")
+    ap.add_argument("--spare-elements", default="", help="--run with --remainder-elements left: elements a name never takes off the line (comma list, e.g. O,H)")
     ap.add_argument("--remainder-elements", choices=("left", "read", "oracle", "none"), default="left",
                     help="--run: the elements line of the later asks -- the read less what the names so far explain (the corpus's form), the whole read, the gold elements of the minerals not yet named (a ceiling), or none (element_removal.py)")
     ap.add_argument("--cap", default="", help="--run / --declared: this cap alone above two minerals")
