@@ -772,13 +772,17 @@ def drive_assign(gen, items: list[dict], fmt=None, trace: list | None = None) ->
     def left_elements(i, names=None):
         """The elements line beside the block: the read's elements `names` (the names so far) do not explain
         (REMAINDER_ELEMENTS "left", the form the corpus trains), the whole read at every step ("read": nothing
-        removed), or no line (None)."""
+        removed), the gold elements of the minerals not yet named ("oracle": what a removal that spared every element
+        still needed, and took none for a wrong name, would leave), or no line (None)."""
         r = res[i]
         if not r["read"] or REMAINDER_ELEMENTS is None:
             return None
         if REMAINDER_ELEMENTS == "read":
             return r["read"]
         names = r["names"] if names is None else names
+        if REMAINDER_ELEMENTS == "oracle":  # a ceiling, not a chain: the true elements of the sample's minerals no name so far hits
+            need = [e for m, e in items[i]["sample"].phases if not any(hit(a, m) for a in names)]
+            return " ".join(sorted(set(" ".join(need).split()))) or None
         expl = set().union(*(set(elements.get(n, "").split()) for n in names)) if names else set()
         return " ".join(sorted(set(r["read"].split()) - expl)) or None
 

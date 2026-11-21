@@ -584,8 +584,8 @@ def main() -> int:
     ap.add_argument("--rows", default="")
     ap.add_argument("--scheme", default=SCHEME, help="--run / --declared: the shares the samples are mixed at (phase_scaling.shares; give --rows with any other than the probe's)")
     ap.add_argument("--ns", default="", help="--run / --declared: these sample sizes alone (comma list)")
-    ap.add_argument("--remainder-elements", choices=("left", "read", "none"), default="left",
-                    help="--run: the elements line of the later asks -- the read less what the names so far explain (the corpus's form), the whole read, or none (element_removal.py)")
+    ap.add_argument("--remainder-elements", choices=("left", "read", "oracle", "none"), default="left",
+                    help="--run: the elements line of the later asks -- the read less what the names so far explain (the corpus's form), the whole read, the gold elements of the minerals not yet named (a ceiling), or none (element_removal.py)")
     ap.add_argument("--cap", default="", help="--run / --declared: this cap alone above two minerals")
     ap.add_argument("--out", default="")
     args = ap.parse_args()

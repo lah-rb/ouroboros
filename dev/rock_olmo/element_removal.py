@@ -243,17 +243,19 @@ def report() -> str:
                 v = {k: (c[(n, left)][0] / c[(n, left)][1] if c.get((n, left), [0, 0])[1] else None) for k, c in cells.items()}
                 d = lambda a: "–" if v[a] is None or v["left"] is None else f"{100 * (v[a] - v['left']):+.0f}"  # noqa: E731
                 out.append(f"| {key} | {n} | {'4+' if left == 4 else left} | {cells['left'][(n, left)][1]} | {pct(v['none'])} | {pct(v['left'])} | {pct(v['true'])} | {pct(v['whole'])} | {d('true')} | {d('whole')} |")
-    out += ["", "## E2. The fresh chain on its own, the removal against none (the same 100 tuples)", "",
-            "`left` = the chain as run (on file), `read` = the whole read beside every block (nothing removed).", "",
+    out += ["", "## E2 / E3. The fresh chain on its own: the removal as run, nothing removed, and the oracle line (the same 100 tuples)", "",
+            "`left` = the chain as run (on file), `read` = the whole read beside every block (nothing removed), `oracle` = the true elements of the minerals no name so far hits "
+            "(E3, added after E1 and E2: a ceiling for any better removal, not a chain that could be run on an unknown sample).", "",
             "| model | minerals | line | chains | minerals named | every mineral | names not in it, a chain | named, by place | the chain ends: the floor / the model's stop / a repeat / the gate / the cap of names / a failed assignment |",
             "|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
     for key, label, _ in MODELS:
         got = {"left": [r for r in read_jsonl(os.path.join(B10, f"chain_scaling_{label}.libs.jsonl")) if r.get("kind") == "chain" and r["cap"] == CAP and tuple(r["names"]) in subset],
-               "read": [r for r in read_jsonl(chain_path("read", label)) if r.get("kind") == "chain"]}  # fmt: skip
-        if not got["read"]:
+               "read": [r for r in read_jsonl(chain_path("read", label)) if r.get("kind") == "chain"],
+               "oracle": [r for r in read_jsonl(chain_path("oracle", label)) if r.get("kind") == "chain"]}  # fmt: skip
+        if not got["read"] and not got["oracle"]:
             continue
         for n in NS:
-            for mode in ("left", "read"):
+            for mode in ("left", "read", "oracle"):
                 rows = [dict(r, abund=r["names"]) for r in got[mode] if r["n"] == n]
                 if not rows:
                     continue
@@ -261,11 +263,12 @@ def report() -> str:
                 e = collections.Counter(r["ended"] for r in rows)
                 out.append(f"| {key} | {n} | {mode} | {s['chains']} | {pct(s['share'], 1)} | {pct(s['every'], 1)} | {s['extra']:.2f} | {' / '.join(pct(x) for x in s['by_place'])} | "
                            f"{' / '.join(str(e[k]) for k in ('floor', 'stop', 'repeat', 'gate', 'name cap', 'assign failed'))} |")  # fmt: skip
-            share = {mode: {tuple(r["names"]): r["share"] for r in got[mode] if r["n"] == n} for mode in ("left", "read")}
-            extra = {mode: {tuple(r["names"]): r["extra"] for r in got[mode] if r["n"] == n} for mode in ("left", "read")}
-            d, x = paired(share["left"], share["read"]), paired(extra["left"], extra["read"])
-            if d:
-                out.append(f"| {key} | {n} | read − left, paired | {d[3]} | {100 * d[0]:+.1f} ({100 * d[1]:+.1f} … {100 * d[2]:+.1f}) | | {x[0]:+.2f} ({x[1]:+.2f} … {x[2]:+.2f}) | | |")
+            share = {mode: {tuple(r["names"]): r["share"] for r in got[mode] if r["n"] == n} for mode in got}
+            extra = {mode: {tuple(r["names"]): r["extra"] for r in got[mode] if r["n"] == n} for mode in got}
+            for mode in ("read", "oracle"):
+                d, x = paired(share["left"], share[mode]), paired(extra["left"], extra[mode])
+                if d:
+                    out.append(f"| {key} | {n} | {mode} − left, paired | {d[3]} | {100 * d[0]:+.1f} ({100 * d[1]:+.1f} … {100 * d[2]:+.1f}) | | {x[0]:+.2f} ({x[1]:+.2f} … {x[2]:+.2f}) | | |")
     return "\n".join(out) + "\n"
 
 
