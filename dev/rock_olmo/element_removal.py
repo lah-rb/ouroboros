@@ -218,11 +218,13 @@ def line_rows(line: str, n_tuples: int = TUPLES, ns=NS) -> list[dict]:
 DIFF_NS = (1, 2, 3, 5, 7)
 
 
-def diff_asks(n_tuples: int = TUPLES, ns=DIFF_NS) -> list[dict]:
-    """The diff row asked on the probe's samples with the gold names declared: after the first j minerals (1 <= j < n)
-    on the bands they leave -- the answer the elements the minerals still in the block hold -- and after all n on what
-    an under-claiming assignment leaves (corpus_diff.stragglers) -- the answer the stop. Sizes one and two are the
-    corpus's own (their pairs held out of it); three and more are past it."""
+def diff_asks(n_tuples: int = TUPLES, ns=DIFF_NS, fresh: bool = False) -> list[dict]:
+    """The diff row asked on the probe's samples with the gold names: after the first j minerals (1 <= j < n) on the
+    bands they leave -- the answer the elements the minerals still in the block hold -- and after all n on what an
+    under-claiming assignment leaves (corpus_diff.stragglers) -- the answer the stop. Sizes one and two are the
+    corpus's own (their pairs held out of it); three and more are past it. Declared (the default): every name so far
+    beside the whole read. `fresh`: the cleared, asked-fresh form -- the LAST name alone beside the line that name was
+    asked with (the elements of the minerals from it on), the row's own shape at every step; at j = 1 the two are one."""
     import random
 
     import corpus_diff as D
@@ -230,19 +232,21 @@ def diff_asks(n_tuples: int = TUPLES, ns=DIFF_NS) -> list[dict]:
 
     rows = []
     for t, n, s, names in samples(n_tuples, ns)[0]:
-        el, read = dict(s.phases), p7.x4.elements_of(s)
-        base = {"t": t, "n": n, "form": "libs", "read": read}
+        el, whole = dict(s.phases), p7.x4.elements_of(s)
+        line = lambda j: " ".join(sorted(set().union(*(els(el[m]) for m in names[j - 1 :])))) if fresh else whole  # noqa: E731
+        said = lambda j: names[j - 1 : j] if fresh else names[:j]  # noqa: E731
+        base = {"t": t, "n": n, "form": "libs", "ask": "fresh" if fresh else "declared"}
         for j in range(1, n):
             keep, still = MR.remainder_keep(s, names, j)
             if len(keep) < MR.MIN_BANDS or not still:
                 continue
             held = set(keep)
-            rows.append({**base, "j": j, "kind": "back", "left": len(still), "taken": " ".join(sorted(set().union(*(els(el[m]) for m in names[:j])))),
+            rows.append({**base, "read": line(j), "j": j, "kind": "back", "left": len(still), "taken": " ".join(sorted(set().union(*(els(el[m]) for m in said(j))))),
                          "truth": " ".join(sorted(set().union(*(els(el[m]) for m in still)))),
-                         "prompt": p7.diff_prompt(s, names[:j], [x for x in s.bands if x[0] in held], read)})  # fmt: skip
+                         "prompt": p7.diff_prompt(s, said(j), [x for x in s.bands if x[0] in held], line(j))})  # fmt: skip
         block = D.stragglers(s, random.Random(f"diff-probe|{t}|{n}"))
         if len(block) >= 2:
-            rows.append({**base, "j": n, "kind": "done", "left": 0, "taken": read, "truth": p7.STOP, "prompt": p7.diff_prompt(s, names, block, read)})
+            rows.append({**base, "read": line(n), "j": n, "kind": "done", "left": 0, "taken": line(n), "truth": p7.STOP, "prompt": p7.diff_prompt(s, said(n), block, line(n))})
     return rows
 
 
@@ -258,8 +262,8 @@ def score_diff(answer: str | None, row: dict, stop: str) -> dict:
             "held": sorted(held), "back": sorted(held & wrote), "gone": sorted(gone), "false": sorted(gone & wrote), "own": len(own), "kept": len(own & wrote)}  # fmt: skip
 
 
-def diff_path(label: str) -> str:
-    return os.path.join(B10, f"element_diff_{label}.libs.jsonl")
+def diff_path(label: str, fresh: bool = False) -> str:
+    return os.path.join(B10, f"element_diff{'_fresh' if fresh else ''}_{label}.libs.jsonl")
 
 
 def run_diff(args) -> int:
@@ -267,10 +271,10 @@ def run_diff(args) -> int:
     import probe_xml7 as p7
     import registry
 
-    rows = diff_asks(args.tuples)
+    rows = diff_asks(args.tuples, fresh=args.fresh)
     sampler = pk.Sampler(registry.resolve(registry.load(), args.model), args.device)
     greedy = sampler.greedy([r["prompt"] for r in rows], p7.MAX_NEW["diff"], args.batch)
-    out = args.rows or diff_path(args.label)
+    out = args.rows or diff_path(args.label, args.fresh)
     with open(out + ".tmp", "w", encoding="utf-8") as fh:
         for r, g in zip(rows, greedy):
             a = p7.parse_left(g, r["read"])
@@ -443,7 +447,10 @@ def report() -> str:
                     "After the first minerals are named, on the bands they leave: which of the read's elements the block still holds. Sizes one and two are the corpus's own (these pairs held out of it); "
                     "three and more are past it. `put back` is over the elements the names took.", ""]  # fmt: skip
             for key, label in any_diff:
-                out += [f"### {key}", ""] + diff_table(read_jsonl(diff_path(label)), json.load(open(RATES))) + [""]
+                out += [f"### {key}: every name so far declared beside the whole read", ""] + diff_table(read_jsonl(diff_path(label)), json.load(open(RATES))) + [""]
+                if read_jsonl(diff_path(label, True)):
+                    out += [f"### {key}: asked fresh -- the last name alone beside the line it was asked with (added 2026-11-21)", ""] \
+                        + diff_table(read_jsonl(diff_path(label, True)), json.load(open(RATES))) + [""]
     out += ["", "## E2 / E3 / E4. The fresh chain on its own: the removal as run, nothing removed, the near-universal elements spared, and the oracle line (the same 100 tuples)", "",
             "`left` = the chain as run (on file), `read` = the whole read beside every block (nothing removed), `oracle` = the true elements of the minerals no name so far hits "
             "(E3, added after E1 and E2: a ceiling for any better removal, not a chain that could be run on an unknown sample), `spare_*` = the removal as run but never taking the spared elements (E4), `diff_*` / `back_*` = a predicted diff at 100 / 50 / 25 % of the old bands → elements row's errors, in place of the removal / beside it (§31j D2).", "",
@@ -452,6 +459,7 @@ def report() -> str:
     for key, label, _ in (*MODELS, *[m for m in DIFF_MODELS if m not in MODELS]):
         got = {"left": [r for r in read_jsonl(os.path.join(B10, f"chain_scaling_{label}.libs.jsonl")) if r.get("kind") == "chain" and (r["cap"] == CAP or r["n"] == 2) and tuple(r["names"]) in subset],
                "diff": [r for r in read_jsonl(chain_path("diff", label)) if r.get("kind") == "chain" and r["n"] in (2, *NS)],
+               "diff_fresh": [r for r in read_jsonl(chain_path("diff_fresh", label)) if r.get("kind") == "chain" and r["n"] in (2, *NS)],
                "read": [r for r in read_jsonl(chain_path("read", label)) if r.get("kind") == "chain"],
                "oracle": [r for r in read_jsonl(chain_path("oracle", label)) if r.get("kind") == "chain"],
                **{ln: [r for r in read_jsonl(chain_path(ln, label)) if r.get("kind") == "chain"] for ln in (*SPARES, *DIFFS, *BACKS)}}  # fmt: skip
@@ -460,7 +468,7 @@ def report() -> str:
         if not any(got[m] for m in got if m != "left"):
             continue
         for n in (2, *NS) if got["diff"] else NS:
-            for mode in ("left", "diff", "read", *SPARES, *DIFFS, *BACKS, "oracle"):
+            for mode in ("left", "diff", "diff_fresh", "read", *SPARES, *DIFFS, *BACKS, "oracle"):
                 rows = [dict(r, abund=r["names"]) for r in got[mode] if r["n"] == n]
                 if not rows:
                     continue
@@ -470,14 +478,14 @@ def report() -> str:
                            f"{' / '.join(str(e[k]) for k in ('floor', 'stop', 'repeat', 'gate', 'name cap', 'assign failed'))} |")  # fmt: skip
             share = {mode: {tuple(r["names"]): r["share"] for r in got[mode] if r["n"] == n} for mode in got}
             extra = {mode: {tuple(r["names"]): r["extra"] for r in got[mode] if r["n"] == n} for mode in got}
-            for mode in ("diff", "read", *SPARES, *DIFFS, *BACKS, "oracle"):
+            for mode in ("diff", "diff_fresh", "read", *SPARES, *DIFFS, *BACKS, "oracle"):
                 d, x = paired(share["left"], share[mode]), paired(extra["left"], extra[mode])
                 if d:
                     out.append(f"| {key} | {n} | {mode} − left, paired | {d[3]} | {100 * d[0]:+.1f} ({100 * d[1]:+.1f} … {100 * d[2]:+.1f}) | | {x[0]:+.2f} ({x[1]:+.2f} … {x[2]:+.2f}) | | |")
-            if label != CS.LABEL and share["diff"]:  # the headline: this model's chain with its diff against r61's chain as run
-                d = paired({k: v for k, v in r61_left.items() if len(k) == n}, share["diff"])
+            for mode in ("diff", "diff_fresh"):  # the headline: this model's chain with its diff against r61's chain as run
+                d = paired({k: v for k, v in r61_left.items() if len(k) == n}, share[mode]) if label != CS.LABEL and share[mode] else None
                 if d:
-                    out.append(f"| {key} | {n} | diff − r61's chain as run, paired | {d[3]} | {100 * d[0]:+.1f} ({100 * d[1]:+.1f} … {100 * d[2]:+.1f}) | | | | |")
+                    out.append(f"| {key} | {n} | {mode} − r61's chain as run, paired | {d[3]} | {100 * d[0]:+.1f} ({100 * d[1]:+.1f} … {100 * d[2]:+.1f}) | | | | |")
     return "\n".join(out) + "\n"
 
 
@@ -485,6 +493,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--run-lines", action="store_true", help="the cleared asks with the line swapped, one model (bf16, greedy)")
     ap.add_argument("--run-diff", action="store_true", help="the diff row asked on gold names, one model (bf16, greedy)")
+    ap.add_argument("--fresh", action="store_true", help="--run-diff: asked fresh -- the last name alone beside the line it was asked with")
     ap.add_argument("--rates", action="store_true", help="write bench/xml7/b2e_element_rates.json from p28d's bands -> elements answers on file")
     ap.add_argument("--line", choices=LINES, default="true")
     ap.add_argument("--model", default=CS.MODEL)

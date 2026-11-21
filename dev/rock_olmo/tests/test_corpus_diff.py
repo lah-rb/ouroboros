@@ -177,3 +177,49 @@ def test_the_removal_as_run_is_unchanged_by_default(monkeypatch):
 
     r = p7.drive_assign(gen, [{"cond": "mixture", "sub": "raman+libs", "gold": ["Quartz", "Calcite"], "sample": mix(LIBS)}], p7.Fmt8())[0]
     assert r["names"] == ["Quartz", "Calcite"] and "diff" not in seen and "<elements>C Ca</elements>" in seen["slot"][1]  # oxygen went with Quartz
+
+
+def test_the_chain_asks_the_diff_fresh_with_the_last_name_and_the_line_it_was_asked_with(monkeypatch):
+    import probe_xml7 as p7
+    from test_probe_assign import LIBS
+
+    F3 = frozenset
+    # three minerals: Quartz (O Si) 128 205 465; Calcite (C Ca O) 156 712 1086; Halite (Cl Na) 300 350 400
+    bands = [(128, 0.2, F3({0})), (205, 0.3, F3({0})), (465, 1.0, F3({0})), (156, 0.2, F3({1})), (712, 0.3, F3({1})), (1086, 0.8, F3({1})), (300, 0.1, F3({2})), (350, 0.15, F3({2})),
+             (400, 0.12, F3({2}))]  # fmt: skip
+    s = x2.Sample(bands, 1, True, [("Quartz", "O Si"), ("Calcite", "C Ca O"), ("Halite", "Cl Na")], LIBS, "mix3")
+    own = {"Quartz": {128, 205, 465}, "Calcite": {156, 712, 1086}, "Halite": {300, 350, 400}}
+    monkeypatch.setattr(p7, "FORMAT", "xml8")
+    monkeypatch.setattr(p7, "ASSIGN_FORM", "bands")
+    monkeypatch.setattr(p7, "ASSIGN_NAMES", "fresh")  # the chain as chain_scaling runs it: each later name asked fresh, down to two bands left
+    monkeypatch.setattr(p7, "ASSIGN_MIN", 2)
+    slots, diffs, seen = iter(["Quartz", "Calcite", "Halite", p7.STOP]), iter(["C Ca Cl Na O", "Cl Na", p7.STOP]), collections.defaultdict(list)
+
+    def gen(prompts, step):
+        seen[step] += prompts
+        if step == "read":
+            return ["C Ca Cl Na O Si" for _ in prompts]
+        if step == "slot":
+            return [next(slots) for _ in prompts]
+        if step == "diff":
+            return [next(diffs) for _ in prompts]
+        if step == "elements":
+            return [{"Quartz": "O Si", "Calcite": "C Ca O", "Halite": "Cl Na"}[next(n for n in own if n in p)] for p in prompts]
+        if step == "assign":  # the last declared phase's own bands, written out
+            last = lambda p: [n for n in own if f"<species>{n}</species>" in p][-1]  # noqa: E731
+            return ["".join(f"<band>{' '.join(str(b))}</band>" for b in sorted(own[last(p)])) for p in prompts]
+        raise AssertionError(step)
+
+    for mode, want in (("diff_fresh", 1), ("diff", 2)):
+        slots, diffs = iter(["Quartz", "Calcite", "Halite", p7.STOP]), iter(["C Ca Cl Na O", "Cl Na", p7.STOP])
+        seen.clear()
+        monkeypatch.setattr(p7, "REMAINDER_ELEMENTS", mode)
+        r = p7.drive_assign(gen, [{"cond": "mixture", "sub": "raman+libs", "gold": ["Quartz", "Calcite", "Halite"], "sample": s}], p7.Fmt8())[0]
+        assert r["names"] == ["Quartz", "Calcite", "Halite"] and r["lines"][:2] == ["C Ca Cl Na O", "Cl Na"], mode
+        second = seen["diff"][1]
+        assert second.count("<phase id=") == want  # fresh: the last name alone; declared: both names
+        if mode == "diff_fresh":
+            assert "<elements>C Ca Cl Na O</elements>" in second and '<phase id="1"><species>Calcite</species></phase>' in second and "Quartz" not in second
+        else:
+            assert "<elements>C Ca Cl Na O Si</elements>" in second and '<phase id="2"><species>Calcite</species></phase>' in second
+        assert "<elements>Cl Na</elements>" in seen["slot"][2]  # the diff's line reaches the third name either way

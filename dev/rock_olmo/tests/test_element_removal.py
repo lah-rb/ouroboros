@@ -161,3 +161,18 @@ def test_the_diff_asks_cover_the_corpus_sizes_and_past_them():
             assert r["truth"] == p7.STOP and r["prompt"].count("<phase id=") == r["n"] and 2 <= r["prompt"].count("<band") <= 3 * r["n"]
     t = ER.diff_table([{**r, "answer": r["truth"], **ER.score_diff(r["truth"], r, p7.STOP)} for r in rows], {"pooled": [0.5, 0.1], "elements": {}})
     assert len(t) >= 6 and all("100" in line for line in t[2:])  # every answer right: every cell 100 where it has a count
+
+
+def test_the_diff_asked_fresh_names_the_last_mineral_alone_beside_its_own_line():
+    declared, fresh = ER.diff_asks(n_tuples=2, ns=(2, 3)), ER.diff_asks(n_tuples=2, ns=(2, 3), fresh=True)
+    assert len(declared) == len(fresh)
+    for a, b in zip(declared, fresh):
+        assert (a["t"], a["n"], a["j"], a["kind"], a["truth"]) == (b["t"], b["n"], b["j"], b["kind"], b["truth"]) and b["ask"] == "fresh"
+        assert b["prompt"].count("<phase id=") == 1 and '<phase id="1">' in b["prompt"]  # one name, the row's own shape
+        assert set(b["read"].split()) <= set(a["read"].split()) and set(b["taken"].split()) <= set(b["read"].split())
+        if a["j"] == 1:
+            assert a["prompt"] == b["prompt"]  # after the first name the two forms are one
+        if b["kind"] == "back":
+            assert set(b["truth"].split()) <= set(b["read"].split())  # what is left is on the line it is asked beside
+    assert any(a["prompt"] != b["prompt"] for a, b in zip(declared, fresh) if a["j"] >= 2)
+    assert ER.diff_path("x", True).endswith("element_diff_fresh_x.libs.jsonl") and ER.diff_path("x").endswith("element_diff_x.libs.jsonl")
