@@ -799,7 +799,7 @@ def drive_assign(gen, items: list[dict], fmt=None, trace: list | None = None) ->
         r = res[i]
         if not r["read"] or REMAINDER_ELEMENTS is None:
             return None
-        if REMAINDER_ELEMENTS in ("diff", "diff_fresh"):
+        if REMAINDER_ELEMENTS in ("diff", "diff_fresh", "diff_beside"):
             return diffed.get(i, r["read"])  # the first ask: the read itself
         if REMAINDER_ELEMENTS == "read":
             return r["read"]
@@ -828,16 +828,25 @@ def drive_assign(gen, items: list[dict], fmt=None, trace: list | None = None) ->
         live = [i for i in live if i in subs]
         if not live:
             break
-        if REMAINDER_ELEMENTS in ("diff", "diff_fresh") and k:  # the diff before every later name: what of the line the block still holds, or nothing
+        if REMAINDER_ELEMENTS in ("diff", "diff_fresh", "diff_beside") and k:  # the diff before every later name: what of the line the block still holds, or nothing
             # "diff": every name so far declared beside the whole read (past the first step a form no row trains: with two
             # phases declared the corpus's diff always answers the stop). "diff_fresh": the cleared, asked-fresh form -- the
-            # LAST name alone beside the line that name was asked with, the row's own shape at every step.
-            fresh = REMAINDER_ELEMENTS == "diff_fresh"
+            # LAST name alone beside the line that name was asked with, the row's own shape at every step. "diff_beside":
+            # asked fresh, and its answer used BESIDE the removal, not in place of it (§31j) -- the line's elements the last
+            # name does not hold stay whatever the diff says; of the ones it holds, those the diff writes are put back; the
+            # chain ends on the diff's stop only when the removal leaves nothing either.
+            fresh = REMAINDER_ELEMENTS != "diff"
             line = lambda i: diffed.get(i, res[i]["read"]) if fresh else res[i]["read"]  # noqa: E731
             ask = [i for i in live if res[i]["read"] and line(i)]
             PD = [diff_prompt(items[i]["sample"], res[i]["names"][-1:] if fresh else res[i]["names"], subs[i].bands, line(i)) for i in ask]
             for i, p, g in zip(ask, PD, gen(PD, "diff")):
                 a = parse_left(g, line(i))
+                if REMAINDER_ELEMENTS == "diff_beside":
+                    took = set(elements.get(res[i]["names"][-1], "").split())
+                    stays = {e for e in line(i).split() if e not in took}
+                    back = set() if a in (STOP, None) else {e for e in a.split() if e in took}
+                    if not (a == STOP and not stays):
+                        a = " ".join(e for e in line(i).split() if e in stays | back) or None
                 note(i, step="diff", k=k, prompt=p, output=g, parsed=a)
                 res[i].setdefault("lines", []).append(a)
                 if a == STOP:  # nothing of the read is left in the block: the chain ends on the diff's stop
@@ -1477,7 +1486,7 @@ def main() -> int:
     ap.add_argument("--assign-form", choices=("mask", "bands"), default="mask", help="§31b: the assign row's completion -- the 0 / 1 mask (xml9, p31) or the bands written out (xml10, p31b)")
     ap.add_argument("--assign-names", choices=("declared", "fresh"), default="declared", help="§31a assign chain: later names asked with the earlier names declared over the remainder (the ruled form), or as slot 1 on the remainder (fresh; kept when its assignment marks FLOOR bands)")
     ap.add_argument("--format", choices=sorted(FORMATS), default="xml7", help="the prompts' format: xml7, xml8 (§30: the elements line and the blank last), xml6 / xml5 (the chain's baselines)")
-    ap.add_argument("--remainder-elements", choices=("left", "diff", "diff_fresh", "read", "none"), default="left",
+    ap.add_argument("--remainder-elements", choices=("left", "diff", "diff_fresh", "diff_beside", "read", "none"), default="left",
                     help="xml8's remainder slot: the unexplained elements, the line the model's own diff row writes (xml11; the assign chain; diff_fresh asks it with the last name alone), "
                          "the whole read, or none")
     ap.add_argument("--recall-form", choices=RECALL_FORMS, default="own", help="the chain's recall: the format's own row, stage 1's reference frame (s1prose), or the reference list in code (canon)")

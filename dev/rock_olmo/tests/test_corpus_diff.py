@@ -223,3 +223,34 @@ def test_the_chain_asks_the_diff_fresh_with_the_last_name_and_the_line_it_was_as
         else:
             assert "<elements>C Ca Cl Na O Si</elements>" in second and '<phase id="2"><species>Calcite</species></phase>' in second
         assert "<elements>Cl Na</elements>" in seen["slot"][2]  # the diff's line reaches the third name either way
+
+
+def test_the_diff_beside_the_removal_keeps_what_no_name_took_and_stops_only_on_an_empty_line(monkeypatch):
+    import probe_xml7 as p7
+    from test_probe_assign import LIBS, mix
+
+    def run(diff_answer, read="C Ca O Si"):
+        monkeypatch.setattr(p7, "FORMAT", "xml8")
+        monkeypatch.setattr(p7, "REMAINDER_ELEMENTS", "diff_beside")
+        slots, seen = iter(["Quartz", "Calcite", p7.STOP]), collections.defaultdict(list)
+
+        def gen(prompts, step):
+            seen[step] += prompts
+            return {"read": [read], "slot": [next(slots)] if step == "slot" else None, "elements": ["O Si" if "Quartz" in p else "C Ca O" for p in prompts],
+                    "assign": ["1 0 1 1 0 1 0 0 0" if p.count("<band") == 9 else "1 0 1 1 1" for p in prompts], "diff": [diff_answer for _ in prompts]}[step]  # fmt: skip
+
+        r = p7.drive_assign(gen, [{"cond": "mixture", "sub": "raman+libs", "gold": ["Quartz", "Calcite"], "sample": mix(LIBS)}], p7.Fmt8())[0]
+        return r, seen
+
+    # Quartz (O Si) named: the removal leaves C Ca. The diff writes only "O": oxygen is put back, and C Ca stay though the diff left them out.
+    r, seen = run("O</left>")
+    assert r["lines"] == ["C Ca O"] and "<elements>C Ca O</elements>" in seen["slot"][1] and r["names"] == ["Quartz", "Calcite"]
+    # The diff writes Si back and a stray C: only what Quartz holds can be put back; C was never taken (it stays anyway).
+    r, _ = run("C Si</left>")
+    assert r["lines"] == ["C Ca Si"]
+    # The diff says nothing is left while the removal leaves C Ca: the removal wins, the chain goes on with its line.
+    r, seen = run(p7.STOP)
+    assert r["lines"] == ["C Ca"] and r["names"] == ["Quartz", "Calcite"] and not r.get("diff_stop") and "<elements>C Ca</elements>" in seen["slot"][1]
+    # ... and it ends on the diff's stop only when the removal leaves nothing either.
+    r, seen = run(p7.STOP, read="O Si")
+    assert r["names"] == ["Quartz"] and r["diff_stop"] is True and r["lines"] == [p7.STOP]

@@ -460,6 +460,7 @@ def report() -> str:
         got = {"left": [r for r in read_jsonl(os.path.join(B10, f"chain_scaling_{label}.libs.jsonl")) if r.get("kind") == "chain" and (r["cap"] == CAP or r["n"] == 2) and tuple(r["names"]) in subset],
                "diff": [r for r in read_jsonl(chain_path("diff", label)) if r.get("kind") == "chain" and r["n"] in (2, *NS)],
                "diff_fresh": [r for r in read_jsonl(chain_path("diff_fresh", label)) if r.get("kind") == "chain" and r["n"] in (2, *NS)],
+               "diff_beside": [r for r in read_jsonl(chain_path("diff_beside", label)) if r.get("kind") == "chain" and r["n"] in (2, *NS)],
                "read": [r for r in read_jsonl(chain_path("read", label)) if r.get("kind") == "chain"],
                "oracle": [r for r in read_jsonl(chain_path("oracle", label)) if r.get("kind") == "chain"],
                **{ln: [r for r in read_jsonl(chain_path(ln, label)) if r.get("kind") == "chain"] for ln in (*SPARES, *DIFFS, *BACKS)}}  # fmt: skip
@@ -468,7 +469,7 @@ def report() -> str:
         if not any(got[m] for m in got if m != "left"):
             continue
         for n in (2, *NS) if got["diff"] else NS:
-            for mode in ("left", "diff", "diff_fresh", "read", *SPARES, *DIFFS, *BACKS, "oracle"):
+            for mode in ("left", "diff", "diff_fresh", "diff_beside", "read", *SPARES, *DIFFS, *BACKS, "oracle"):
                 rows = [dict(r, abund=r["names"]) for r in got[mode] if r["n"] == n]
                 if not rows:
                     continue
@@ -478,11 +479,11 @@ def report() -> str:
                            f"{' / '.join(str(e[k]) for k in ('floor', 'stop', 'repeat', 'gate', 'name cap', 'assign failed'))} |")  # fmt: skip
             share = {mode: {tuple(r["names"]): r["share"] for r in got[mode] if r["n"] == n} for mode in got}
             extra = {mode: {tuple(r["names"]): r["extra"] for r in got[mode] if r["n"] == n} for mode in got}
-            for mode in ("diff", "diff_fresh", "read", *SPARES, *DIFFS, *BACKS, "oracle"):
+            for mode in ("diff", "diff_fresh", "diff_beside", "read", *SPARES, *DIFFS, *BACKS, "oracle"):
                 d, x = paired(share["left"], share[mode]), paired(extra["left"], extra[mode])
                 if d:
                     out.append(f"| {key} | {n} | {mode} − left, paired | {d[3]} | {100 * d[0]:+.1f} ({100 * d[1]:+.1f} … {100 * d[2]:+.1f}) | | {x[0]:+.2f} ({x[1]:+.2f} … {x[2]:+.2f}) | | |")
-            for mode in ("diff", "diff_fresh"):  # the headline: this model's chain with its diff against r61's chain as run
+            for mode in ("diff", "diff_fresh", "diff_beside"):  # the headline: this model's chain with its diff against r61's chain as run
                 d = paired({k: v for k, v in r61_left.items() if len(k) == n}, share[mode]) if label != CS.LABEL and share[mode] else None
                 if d:
                     out.append(f"| {key} | {n} | {mode} − r61's chain as run, paired | {d[3]} | {100 * d[0]:+.1f} ({100 * d[1]:+.1f} … {100 * d[2]:+.1f}) | | | | |")

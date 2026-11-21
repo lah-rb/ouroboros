@@ -592,7 +592,7 @@ def main() -> int:
     ap.add_argument("--spare-elements", default="", help="--run with --remainder-elements left: elements a name never takes off the line (comma list, e.g. O,H)")
     ap.add_argument("--diff-keep-left", action="store_true", help="--remainder-elements noisy: the line as run stays whole and the diff only puts back what the names took")
     ap.add_argument("--diff-scale", type=float, default=1.0, help="--run with --remainder-elements noisy: the share of the old bands -> elements row's per-element errors the line carries")
-    ap.add_argument("--remainder-elements", choices=("left", "diff", "diff_fresh", "read", "oracle", "noisy", "none"), default="left",
+    ap.add_argument("--remainder-elements", choices=("left", "diff", "diff_fresh", "diff_beside", "read", "oracle", "noisy", "none"), default="left",
                     help="--run: the elements line of the later asks -- the read less what the names so far explain (the corpus's form), the line the model's own diff row writes (xml11), the whole read, the gold elements of the minerals not yet named (a ceiling), or none (element_removal.py)")
     ap.add_argument("--cap", default="", help="--run / --declared: this cap alone above two minerals")
     ap.add_argument("--out", default="")

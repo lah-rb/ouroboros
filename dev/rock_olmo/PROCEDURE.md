@@ -10435,3 +10435,11 @@ The answer is the `<elements>` line the next name is asked with. In the chain (`
 - **G1f** — the standard two-phase chain (mf2, seeds 1 – 3) with the diff asked fresh, with LIBS: not more than 2 under r61's 92.4.
 
 **Expected.** The early stop goes (it was the declared form's only trained answer); the later steps' put-back sits near the two-mineral row's; the chain gains less than §31i's oracle (+6.0 / +7.6 at three / five) because a wrong drop now compounds, and nothing at seven.
+
+### 31k. The diff beside the removal — one more read, added before its rows (2026-11-21 08:20; the asked-fresh rows of K1f – K4f are on file and judged in the Result)
+
+**What the asked-fresh rows showed, in one line each.** Asked fresh with ONE mineral left the row holds at every sample size (three / five / seven minerals: the line exact 69 / 71 / 66 %, put back when held 90 / 94 / 94 %, when not 8 / 8 / 11 %, the stop said 0 – 1 %, the elements no name took kept 97 – 99 %). With TWO OR MORE minerals left — a block the corpus never shows a diff — it keeps only 67 – 81 % of the elements no name took. In the chain that is the first ask of every sample of three and more, and the chain used the diff's answer as the whole line: the lost elements are gone for good and the chain names 14.0 / 9.4 points fewer minerals at three / five than the same model as run.
+
+**The fault is in how the chain used the row, and §31j had said so**: a diff pays beside the removal, not in place of it. `REMAINDER_ELEMENTS "diff_beside"`: the diff asked fresh; the line's elements the last name does not hold stay whatever the diff writes; of the ones it holds, those the diff writes are put back; the chain ends on the diff's stop only when the removal leaves nothing either.
+
+**K3b / K4b** — r64's chain with the diff beside the removal against the same model's chain as run and against r61's, paired, K3's and K4's rules. **Expected**: level at two minerals (the removal's line plus oxygen and its like), a gain at three and five of the order of §31j's `back_*` lines (+0 to +5: the row's put-back with one left is about the half-error line, with more left about the full-error one), nothing at seven.
