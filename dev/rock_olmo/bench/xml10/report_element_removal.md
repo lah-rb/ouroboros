@@ -331,6 +331,41 @@ Each difference with its 95 % interval over the pairs. About fifty intervals are
 | Raman only | the stop, every mineral declared | 600 | 100.0 | 100.0 | +0.0 (+0.0 … +0.0) |
 
 
+## I. Does exposure lift the diff? The diff asked fresh on gold names against what the corpus showed (a reading of the rows on file, §31k)
+
+The diff rows are flat by mineral (every mineral 23 – 24 times in each place), so the only exposure that varies inside the row is the element's: how often an element the name took was put back, and how often not. The stage kept no checkpoint before its last hundred steps and its validation rows hold no diff row: there is no curve over the stage.
+
+### r64: by element, against the put-back decisions the corpus showed (39,981 diff rows)
+
+| minerals left | elements | how many | put back in training, an element | not put back in training | put back of the times asked in training, % | the test: put back when the block holds it | when it does not | the first less the second |
+|---|---|---|---|---|---|---|---|---|
+| one | O | 1 | 33,410 | 3,187 | 91 | 99.7 ± 0.7 (286 / 287) | 11.1 ± 9.2 (5 / 45) | +89 |
+| one | H | 1 | 14,530 | 10,883 | 57 | 92.4 ± 4.5 (122 / 132) | 15.6 ± 7.5 (14 / 90) | +77 |
+| one | Si Ca Al | 3 | 1,070 – 3,127 | 7,617 – 9,423 | 18 | 75.8 ± 10.7 (47 / 62) | 6.2 ± 2.9 (16 / 258) | +70 |
+| one | the other elements put back 1,000 times and more | 11 | 1,001 – 2,918 | 2,575 – 4,754 | 35 | 81.0 ± 9.7 (51 / 63) | 10.0 ± 2.7 (48 / 482) | +71 |
+| one | put back 300 – 999 times | 10 | 327 – 909 | 812 – 2,235 | 29 | 90.0 ± 18.6 (9 / 10) | 7.8 ± 4.2 (12 / 154) | – |
+| one | put back under 300 times | 30 | 0 – 257 | 24 – 846 | 24 | 100.0 ± 0.0 (2 / 2) | 4.6 ± 3.6 (6 / 130) | – |
+| two or more | O | 1 | 33,410 | 3,187 | 91 | 95.6 ± 1.4 (777 / 813) | 22.2 ± 27.2 (2 / 9) | – |
+| two or more | H | 1 | 14,530 | 10,883 | 57 | 83.6 ± 3.4 (387 / 463) | 54.2 ± 14.1 (26 / 48) | +29 |
+| two or more | Si Ca Al | 3 | 1,070 – 3,127 | 7,617 – 9,423 | 18 | 43.3 ± 4.5 (200 / 462) | 20.5 ± 4.6 (61 / 298) | +23 |
+| two or more | the other elements put back 1,000 times and more | 11 | 1,001 – 2,918 | 2,575 – 4,754 | 35 | 46.9 ± 4.4 (230 / 490) | 27.5 ± 3.2 (210 / 765) | +19 |
+| two or more | put back 300 – 999 times | 10 | 327 – 909 | 812 – 2,235 | 29 | 36.9 ± 11.7 (24 / 65) | 20.4 ± 4.1 (75 / 367) | +16 |
+| two or more | put back under 300 times | 31 | 0 – 257 | 24 – 846 | 24 | 29.2 ± 18.2 (7 / 24) | 10.0 ± 3.6 (26 / 261) | +19 |
+
+### r64: with one mineral left, by the minerals' exposure in the base and by whether the model names the mineral left
+
+| split | group | asks | the line exact | put back when the block holds it | when it does not |
+|---|---|---|---|---|---|
+| the mineral left: r61's pairings | under 600 | 240 | 70.8 ± 5.8 (170 / 240) | 94.4 ± 2.4 (338 / 358) | 9.0 ± 2.1 (65 / 726) |
+| the mineral left: r61's pairings | 600 – 1,499 | 72 | 72.2 ± 10.3 (52 / 72) | 89.7 ± 5.5 (105 / 117) | 6.1 ± 3.1 (14 / 231) |
+| the mineral left: r61's pairings | 1,500 and more | 62 | 66.1 ± 11.8 (41 / 62) | 91.4 ± 6.1 (74 / 81) | 10.9 ± 4.3 (22 / 202) |
+| the mineral named: r61's pairings | under 600 | 219 | 70.3 ± 6.1 (154 / 219) | 93.0 ± 2.8 (294 / 316) | 9.1 ± 2.1 (67 / 740) |
+| the mineral named: r61's pairings | 600 – 1,499 | 54 | 64.8 ± 12.7 (35 / 54) | 93.8 ± 4.8 (90 / 96) | 9.0 ± 4.5 (14 / 156) |
+| the mineral named: r61's pairings | 1,500 and more | 101 | 73.3 ± 8.6 (74 / 101) | 92.4 ± 4.3 (133 / 144) | 7.6 ± 3.2 (20 / 263) |
+| the same model's name for the same cleared block | right | 342 | 70.5 ± 4.8 (241 / 342) | 92.9 ± 2.2 (470 / 506) | 8.7 ± 1.7 (91 / 1046) |
+| the same model's name for the same cleared block | wrong | 32 | 68.8 ± 16.1 (22 / 32) | 94.0 ± 6.6 (47 / 50) | 8.8 ± 5.2 (10 / 113) |
+
+
 ## E2 / E3 / E4. The fresh chain on its own: the removal as run, nothing removed, the near-universal elements spared, and the oracle line (the same 100 tuples)
 
 `left` = the chain as run (on file), `read` = the whole read beside every block (nothing removed), `oracle` = the true elements of the minerals no name so far hits (E3, added after E1 and E2: a ceiling for any better removal, not a chain that could be run on an unknown sample), `spare_*` = the removal as run but never taking the spared elements (E4), `diff_*` / `back_*` = a predicted diff at 100 / 50 / 25 % of the old bands → elements row's errors, in place of the removal / beside it (§31j D2).

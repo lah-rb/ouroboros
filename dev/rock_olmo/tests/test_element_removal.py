@@ -245,3 +245,24 @@ def test_two_models_on_the_same_items():
     assert ER.versus_cells((0.75, 0.5, -0.25, -0.4, -0.1, 4)) == "75.0 | 50.0 | -25.0 (-40.0 … -10.0)"
     same = ER.versus(a, a, lambda r: r["x"])
     assert same[2] == 0 and same[3] == 0 and same[4] == 0  # the same answers: no difference, no interval
+
+
+def test_the_corpus_diff_rows_as_decisions_by_element():
+    rec = lambda m: GOLD.get(m)  # noqa: E731
+    row = lambda named, left, line, answer: {"phases": [named, left], "prompt": f"<sample>\n<elements>{line}</elements>\n<raman>…</raman>", "completion": answer}  # noqa: E731
+    D = ER.train_decisions([row("Alphaite", "Betaite", "C Ca Fe O", "C Ca O"),  # oxygen put back, iron not
+                            row("Alphaite", "Gammaite", "Fe K Nb O", "K Nb O"),
+                            row("Betaite", "Alphaite", "C Ca Fe", "Fe"),  # the read missed oxygen: no decision for it; carbon and calcium not put back
+                            row("Zetaite", "Alphaite", "Fe O", "Fe O")], rec)  # the named mineral has no record: left out
+    assert D == {"rows": 3, "held": {"O": 2}, "gone": {"Fe": 2, "C": 1, "Ca": 1}}
+
+
+def test_the_diffs_rates_by_how_often_an_element_was_put_back():
+    groups = dict(ER.exposure_groups({"O": 9000, "H": 5000, "Si": 900, "S": 2000, "Cu": 400, "Te": 12}))
+    name = lambda e: next(k for k, t in groups.items() if t(e))  # noqa: E731
+    assert [name(e) for e in ("O", "H", "Si", "Ca", "S", "Cu", "Te", "Hg")] == ["O", "H", "Si Ca Al", "Si Ca Al", "the other elements put back 1,000 times and more",
+                                                                               "put back 300 – 999 times", "put back under 300 times", "put back under 300 times"]  # fmt: skip
+    rows = [{"held": ["O", "S"], "back": ["O"], "gone": ["Cu"], "false": ["Cu"]}, {"held": ["O"], "back": ["O"], "gone": ["S", "Cu"], "false": []}]
+    assert ER.group_rates(rows, groups["O"]) == {"elements": ["O"], "held": 2, "back": 2, "gone": 0, "false": 0}
+    assert ER.group_rates(rows, lambda e: e in ("S", "Cu")) == {"elements": ["Cu", "S"], "held": 1, "back": 0, "gone": 3, "false": 1}
+    assert ER.share_ci(0, 0) == "–" and ER.share_ci(5, 10) == "50.0 ± 31.0 (5 / 10)" and ER.share_ci(3, 3) == "100.0 ± 0.0 (3 / 3)"

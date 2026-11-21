@@ -54,6 +54,9 @@ LINES = ("true", "whole", *SPARES, *DIFFS, *BACKS)  # the swapped lines run here
 MODELS = AO.MODELS
 DIFF_MODELS = [("r64, held end", "p31j-s2", "p31j-c7-xml11-r64-s2"), ("r64", "p31j-s2a", "p31j-c7-xml11-r64-s2a")]  # the models that train the diff row
 B9 = os.path.join(HERE, "bench", "xml9")
+DECISIONS = os.path.join(B10, "diff_train_decisions.json")  # section I: by element, how often the corpus's diff rows put it back and how often not (--decisions)
+DIFF_CORPUS = os.path.expanduser("~/corpora/rock-olmo-training/v7/stage2a11j/docs/xml_fim.jsonl")
+PLAN = os.path.expanduser("~/corpora/rock-olmo-training/v7/stage2a10g_plan.json")  # r61's pairings a mineral
 STANDARD = (("the diff declared, as the whole line", "-diff"), ("the diff asked fresh, as the whole line", "-fresh"), ("the diff beside the removal", "-beside"))  # the mf2 chains' label suffixes
 
 
@@ -221,6 +224,47 @@ def paired(a: dict, b: dict) -> tuple | None:
     sd = (sum((x - m) ** 2 for x in d) / (len(d) - 1)) ** 0.5
     h = 1.96 * sd / len(d) ** 0.5
     return m, m - h, m + h, len(d)
+
+
+def train_decisions(rows, rec) -> dict:
+    """The corpus's diff rows ({"phases": [named, left], "prompt", "completion"}) as decisions: for each element of
+    the named mineral on the row's line, whether the answer puts it back ("held": the left mineral shares it) or not
+    ("gone") -- counted by element. A row whose named mineral has no record is left out."""
+    held, gone, n = collections.Counter(), collections.Counter(), 0
+    for r in rows:
+        first = rec(r["phases"][0])
+        if first is None:
+            continue
+        n += 1
+        line, answer = els(r["prompt"].split("<elements>")[1].split("</elements>")[0]), els(r["completion"])
+        for e in first & line:
+            (held if e in answer else gone)[e] += 1
+    return {"rows": n, "held": dict(held), "gone": dict(gone)}
+
+
+def exposure_groups(held: dict) -> tuple:
+    """The elements by how often the corpus put them back: oxygen, hydrogen, the three other common ones, and the
+    rest by their count -- (name, test on the element)."""
+    n = lambda e: held.get(e, 0)  # noqa: E731
+    return (("O", lambda e: e == "O"), ("H", lambda e: e == "H"), ("Si Ca Al", lambda e: e in ("Si", "Ca", "Al")),
+            ("the other elements put back 1,000 times and more", lambda e: e not in COMMON and n(e) >= 1000),
+            ("put back 300 – 999 times", lambda e: e not in COMMON and 300 <= n(e) < 1000), ("put back under 300 times", lambda e: e not in COMMON and n(e) < 300))  # fmt: skip
+
+
+def group_rates(rows: list[dict], test) -> dict:
+    """Scored diff answers (score_diff's fields) over the elements a test keeps: the decisions where the block holds
+    the element and how many were put back, where it does not and how many were put back all the same."""
+    return {"elements": sorted({e for r in rows for e in (*r["held"], *r["gone"]) if test(e)}),
+            "held": sum(test(e) for r in rows for e in r["held"]), "back": sum(test(e) for r in rows for e in r["back"]),
+            "gone": sum(test(e) for r in rows for e in r["gone"]), "false": sum(test(e) for r in rows for e in r["false"])}  # fmt: skip
+
+
+def share_ci(k: int, n: int) -> str:
+    """k of n as a percentage with its 95 % half-width (normal) and the counts; a dash when nothing was asked."""
+    if not n:
+        return "–"
+    x = k / n
+    return f"{100 * x:.1f} ± {100 * 1.96 * (x * (1 - x) / n) ** 0.5:.1f} ({k} / {n})"
 
 
 def versus(a: dict, b: dict, f) -> tuple | None:
@@ -464,6 +508,52 @@ def standard_chains(label: str, gold_n: int = 2, sub: str | None = "raman+libs")
     return out
 
 
+def exposure_section(key: str, label: str) -> list[str]:
+    """Section I: the diff asked fresh on gold names against exposure -- by element, the count of put-back decisions
+    the corpus showed; by mineral, r61's pairings of the mineral left and of the one named, and whether the same
+    model names the left mineral on the same cleared block."""
+    rows = [r for r in read_jsonl(diff_path(label, True)) if r["kind"] == "back"]
+    if not rows or not os.path.exists(DECISIONS):
+        return []
+    D = json.load(open(DECISIONS))
+    span = lambda v: "–" if not v else f"{min(v):,}" if min(v) == max(v) else f"{min(v):,} – {max(v):,}"  # noqa: E731
+    out = [f"### {key}: by element, against the put-back decisions the corpus showed ({D['rows']:,} diff rows)", "",
+           "| minerals left | elements | how many | put back in training, an element | not put back in training | put back of the times asked in training, % | the test: put back when the block holds it | "
+           "when it does not | the first less the second |", "|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
+    pool = lambda E: round(100 * sum(D["held"].get(e, 0) for e in E) / max(1, sum(D["held"].get(e, 0) + D["gone"].get(e, 0) for e in E)))  # noqa: E731
+    for name, test in (("one", lambda r: r["left"] == 1), ("two or more", lambda r: r["left"] >= 2)):
+        v = [r for r in rows if test(r)]
+        for group, keep in exposure_groups(D["held"]):
+            g = group_rates(v, keep)
+            if g["held"] + g["gone"]:
+                j = f"{100 * (g['back'] / g['held'] - g['false'] / g['gone']):+.0f}" if g["held"] >= 20 and g["gone"] >= 20 else "–"
+                out.append(f"| {name} | {group} | {len(g['elements'])} | {span([D['held'].get(e, 0) for e in g['elements']])} | {span([D['gone'].get(e, 0) for e in g['elements']])} | "
+                           f"{pool(g['elements'])} | {share_ci(g['back'], g['held'])} | {share_ci(g['false'], g['gone'])} | {j} |")  # fmt: skip
+    if os.path.exists(PLAN):
+        level = {m: v["level"] for m, v in json.load(open(PLAN))["minerals"].items()}
+        S = {(t, n): (s, names) for t, n, s, names in samples(TUPLES, DIFF_NS)[0]}
+        named = {(r["t"], r["n"], r["k"]): r["greedy_right"] for r in MR.unique_rows([json.loads(x) for p in sorted(glob.glob(os.path.join(B10, f"rl_preflight*_{label}.libs.jsonl"))) for x in open(p)])
+                 if r["cat"] == "remainder"}  # fmt: skip
+        band = lambda m: None if m not in level else "under 600" if level[m] < 600 else "600 – 1,499" if level[m] < 1500 else "1,500 and more"  # noqa: E731
+        G: dict = collections.defaultdict(list)
+        for r in rows:
+            if r["left"] != 1 or (r["t"], r["n"]) not in S:
+                continue
+            s, names = S[(r["t"], r["n"])]
+            left = MR.remainder_keep(s, names, r["j"])[1][0]
+            G[("the mineral left: r61's pairings", band(left))].append(r)
+            G[("the mineral named: r61's pairings", band(names[r["j"] - 1]))].append(r)
+            if (r["t"], r["n"], r["j"]) in named:
+                G[("the same model's name for the same cleared block", "right" if named[(r["t"], r["n"], r["j"])] else "wrong")].append(r)
+        out += ["", f"### {key}: with one mineral left, by the minerals' exposure in the base and by whether the model names the mineral left", "",
+                "| split | group | asks | the line exact | put back when the block holds it | when it does not |", "|---|---|---|---|---|---|"]
+        order = {"under 600": 0, "600 – 1,499": 1, "1,500 and more": 2, "right": 0, "wrong": 1}
+        for (split, group), v in sorted(((k, v) for k, v in G.items() if k[1]), key=lambda x: (x[0][0], order[x[0][1]])):
+            out.append(f"| {split} | {group} | {len(v)} | {share_ci(sum(r['exact'] for r in v), len(v))} | {share_ci(sum(len(r['back']) for r in v), sum(len(r['held']) for r in v))} | "
+                       f"{share_ci(sum(len(r['false']) for r in v), sum(len(r['gone']) for r in v))} |")  # fmt: skip
+    return out + [""]
+
+
 AS_RUN = (("r61", CS.LABEL), ("r64", "p31j-s2a"))  # section H: the base and the model read against it, each as run
 
 
@@ -669,6 +759,11 @@ def report() -> str:
     if run:
         out += ["", f"## H. {AS_RUN[1][0]}'s chain as run against {AS_RUN[0][0]}'s — no diff step, the removal's line; paired on the same items (a reading of the rows on file, §31k)", "",
                 "Each difference with its 95 % interval over the pairs. About fifty intervals are read here: two or three clear of zero by chance alone are expected.", ""] + run  # fmt: skip
+    dose = exposure_section(*DIFF_MODELS[-1][:2])
+    if dose:
+        out += ["", "## I. Does exposure lift the diff? The diff asked fresh on gold names against what the corpus showed (a reading of the rows on file, §31k)", "",
+                "The diff rows are flat by mineral (every mineral 23 – 24 times in each place), so the only exposure that varies inside the row is the element's: how often an element the name took "
+                "was put back, and how often not. The stage kept no checkpoint before its last hundred steps and its validation rows hold no diff row: there is no curve over the stage.", ""] + dose  # fmt: skip
     out += ["", "## E2 / E3 / E4. The fresh chain on its own: the removal as run, nothing removed, the near-universal elements spared, and the oracle line (the same 100 tuples)", "",
             "`left` = the chain as run (on file), `read` = the whole read beside every block (nothing removed), `oracle` = the true elements of the minerals no name so far hits "
             "(E3, added after E1 and E2: a ceiling for any better removal, not a chain that could be run on an unknown sample), `spare_*` = the removal as run but never taking the spared elements (E4), `diff_*` / `back_*` = a predicted diff at 100 / 50 / 25 % of the old bands → elements row's errors, in place of the removal / beside it (§31j D2).", "",
@@ -722,7 +817,20 @@ def main() -> int:
     ap.add_argument("--batch", type=int, default=48)
     ap.add_argument("--rows", default="")
     ap.add_argument("--out", default="")
+    ap.add_argument("--decisions", action="store_true", help=f"write {os.path.relpath(DECISIONS, HERE)} from the diff corpus: by element, the put-back decisions it shows")
     args = ap.parse_args()
+    if args.decisions:
+        import probe_steps as ps
+
+        by = samples()[2]
+        lower = {m.lower(): m for m in by}
+        rec = lambda a: (lambda m: els(ps.cx.record_elements(by[m])) if m else None)(AO.pool_name(a, lower))  # noqa: E731
+        D = train_decisions((r for r in (json.loads(x) for x in open(DIFF_CORPUS) if '"x11:diff"' in x) if r.get("variant") == "diff"), rec)
+        with open(DECISIONS + ".tmp", "w", encoding="utf-8") as fh:
+            json.dump({"source": "the diff rows of v7/stage2a11j (corpus_diff.diff_row): each element of the named mineral on the row's line, put back by the answer or not", **D}, fh, indent=1, sort_keys=True)
+        os.replace(DECISIONS + ".tmp", DECISIONS)
+        print(f"{D['rows']} diff rows; {len(set(D['held']) | set(D['gone']))} elements with a decision -> {DECISIONS}")
+        return 0
     if args.rates:
         rows = [r for p in B2E_ROWS for r in read_jsonl(p) if r.get("step") == "b2e" and r.get("cond") in B2E_CONDS]
         R = b2e_rates(rows)
