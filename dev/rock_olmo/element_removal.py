@@ -53,6 +53,8 @@ B2E_CONDS, MIN_SUPPORT = ("single", "real", "modality", "impsingle"), 30  # the 
 LINES = ("true", "whole", *SPARES, *DIFFS, *BACKS)  # the swapped lines run here; "left" and none are on file
 MODELS = AO.MODELS
 DIFF_MODELS = [("r64, held end", "p31j-s2", "p31j-c7-xml11-r64-s2"), ("r64", "p31j-s2a", "p31j-c7-xml11-r64-s2a")]  # the models that train the diff row
+B9 = os.path.join(HERE, "bench", "xml9")
+STANDARD = (("the diff declared, as the whole line", "-diff"), ("the diff asked fresh, as the whole line", "-fresh"), ("the diff beside the removal", "-beside"))  # the mf2 chains' label suffixes
 
 
 # ── pure (tested) ────────────────────────────────────────────────────
@@ -149,6 +151,65 @@ def line_hook(scale: float, keep_left: bool = False):
     draws); `keep_left`: the line as run stays whole and the diff only puts back."""
     rates = json.load(open(RATES))
     return lambda read, needed, key, left: noisy_line(read, needed, rates, scale, f"{scale}|{key}", left if keep_left else frozenset())
+
+
+def line_state(line: str | None, stop: str, second: set) -> str | None:
+    """A two-phase chain's line for its second name against the second mineral's elements: "stop" (the diff ended the
+    chain), "exact", "misses" (an element of the second mineral is not on it, whatever else is) or "extra" (every
+    element of the second and one it lacks); None when the chain made no such line."""
+    if line is None:
+        return None
+    if line == stop:
+        return "stop"
+    got = els(line)
+    return "exact" if got == second else "misses" if second - got else "extra"
+
+
+def shared_class(first: set, second: set) -> str:
+    """What the two minerals of a pair share, as the removal sees it: nothing, oxygen alone, oxygen and hydrogen, or
+    an element past those."""
+    both = first & second
+    return "no element" if not both else "only O" if both == {"O"} else "O and H only" if both <= {"O", "H"} else "a further element"
+
+
+def standard_lines(rows: dict, base: dict, rec, hit, stop: str) -> dict:
+    """The standard two-phase chains of one line mode ({key: row}) against the same model's chains as run on the same
+    samples (`base`): every phase named in each; the chains by their line's state (line_state; over the chains whose
+    first name is a mineral of the sample) with the share of each that named every phase; the same by what the pair
+    shares; the elements of the second mineral the line lacks, by whether the first holds them ("shared") or not ("own"); and
+    the chains as run named whole that this mode lost, by how they ended ("stop": the diff's stop after one name;
+    "named": a second name given)."""
+    out = {"n": 0, "every": 0, "base": 0, "off": 0, "state": collections.defaultdict(lambda: [0, 0]), "shared": collections.defaultdict(lambda: [0, 0, 0]),
+           "missed": collections.Counter(), "lost": collections.Counter(), "won": 0}  # fmt: skip
+    for k, r in rows.items():
+        b = base.get(k)
+        if b is None or b["gold"] != r["gold"]:
+            continue
+        out["n"] += 1
+        out["every"] += bool(r["model_every"])
+        out["base"] += bool(b["model_every"])
+        names = r.get("model_names") or []
+        if b["model_every"] and not r["model_every"]:
+            out["lost"]["stop" if r.get("diff_stop") and len(names) == 1 else "named" if len(names) >= 2 else "other"] += 1
+        out["won"] += bool(r["model_every"] and not b["model_every"])
+        first = next((g for g in r["gold"] if names and hit(names[0], g)), None)
+        e1, e2 = (rec(first), rec(next(g for g in r["gold"] if g != first))) if first else (None, None)
+        if e1 is None or e2 is None:
+            out["off"] += 1
+            continue
+        c = out["shared"][shared_class(e1, e2)]
+        c[0] += 1
+        c[1] += bool(r["model_every"])
+        c[2] += bool(b["model_every"])
+        state = line_state((r.get("lines") or [None])[0], stop, e2)
+        if state is None:
+            continue
+        out["state"][state][0] += 1
+        out["state"][state][1] += bool(r["model_every"])
+        if state in ("misses", "extra", "exact"):
+            for e in e2 - els(r["lines"][0]):
+                out["missed"]["shared" if e in e1 else "own"] += 1
+    return out
 
 
 def paired(a: dict, b: dict) -> tuple | None:
@@ -380,6 +441,45 @@ def on_file(label: str, form: str) -> list[dict]:
 
 
 # ── the report ───────────────────────────────────────────────────────
+def standard_chains(label: str) -> dict:
+    """{(seed, place among them): row} of the standard two-phase chains with LIBS on file for a label (mf2, seeds 1 - 3)."""
+    out = {}
+    for seed in (1, 2, 3):
+        rows = [r for r in read_jsonl(os.path.join(B9, f"chain_{label}_mf2_s{seed}.assign_fresh.jsonl")) if r["gold_n"] == 2 and r["sub"] == "raman+libs"]
+        out.update({(seed, i): r for i, r in enumerate(rows)})
+    return out
+
+
+def standard_section(key: str, label: str, rec, hit, stop: str) -> list[str]:
+    """Section G for one model: its standard chains under each diff wiring against its own chains as run."""
+    base = standard_chains(label)
+    got = [(name, standard_lines(standard_chains(label + suffix), base, rec, hit, stop)) for name, suffix in STANDARD]
+    got = [(name, d) for name, d in got if d["n"]]
+    if not base or not got:
+        return []
+    share = lambda a, b: pct(a / b, 1) if b else "–"  # noqa: E731
+    out = [f"### {key}: the chains", "", "| the line | chains | every phase named | the same model as run | lost: named whole as run, not here | of them on the diff's stop after one name | "
+           "of them with a second name given | won |", "|---|---|---|---|---|---|---|---|"]  # fmt: skip
+    for name, d in got:
+        lost = sum(d["lost"].values())
+        out.append(f"| {name} | {d['n']} | {share(d['every'], d['n'])} | {share(d['base'], d['n'])} | {share(lost, d['n'])} | {share(d['lost']['stop'], d['n'])} | "
+                   f"{share(d['lost']['named'], d['n'])} | {share(d['won'], d['n'])} |")  # fmt: skip
+    out += ["", f"### {key}: by the line the second name was asked with (the first name a mineral of the sample)", "",
+            "| the line | chains | exact: share · every phase named | misses an element of the second mineral | keeps one it lacks | the diff's stop | "
+            "missed elements: shared with the first / the second's alone |", "|---|---|---|---|---|---|---|"]  # fmt: skip
+    for name, d in got:
+        n = sum(v[0] for v in d["state"].values())
+        cell = lambda st: f"{share(d['state'][st][0], n)} · {share(d['state'][st][1], d['state'][st][0])}"  # noqa: E731
+        out.append(f"| {name} | {n} | {cell('exact')} | {cell('misses')} | {cell('extra')} | {cell('stop')} | {d['missed']['shared']} / {d['missed']['own']} |")
+    out += ["", f"### {key}: by what the pair shares", "", "| the line | the pair shares | chains | every phase named | the same model as run | the difference |", "|---|---|---|---|---|---|"]
+    for name, d in got:
+        for cls in ("no element", "only O", "O and H only", "a further element"):
+            n, a, b = d["shared"][cls]
+            if n:
+                out.append(f"| {name} | {cls} | {n} | {share(a, n)} | {share(b, n)} | {100 * (a - b) / n:+.1f} |")
+    return out + [""]
+
+
 def pct(x, d: int = 0) -> str:
     return AO.pct(x, d)
 
@@ -489,6 +589,11 @@ def report() -> str:
                         + diff_table(read_jsonl(diff_path(label, True)), json.load(open(RATES))) + [""]
                     out += [f"### {key}, asked fresh: where it stands between §28d's bands → elements row and gold (the same decisions; 100 % of §28d's errors = that row, 50 % = §31j's bar, 0 = gold)", ""] \
                         + standing_table(read_jsonl(diff_path(label, True)), json.load(open(RATES))) + [""]
+    std = [x for key, label, _ in DIFF_MODELS for x in standard_section(key, label, rec, p7.hit, p7.STOP)]
+    if std:
+        out += ["", "## G. The standard two-phase chain under each wiring of the diff (mf2, seeds 1 – 3, with LIBS) — a reading of the rows on file, made after the results (§31k)", "",
+                "The chains the readouts ran, split by the line the second name was asked with against the second mineral's elements from the records. "
+                "As run the line is the read less the first name's elements; no row of this section was registered.", ""] + std  # fmt: skip
     out += ["", "## E2 / E3 / E4. The fresh chain on its own: the removal as run, nothing removed, the near-universal elements spared, and the oracle line (the same 100 tuples)", "",
             "`left` = the chain as run (on file), `read` = the whole read beside every block (nothing removed), `oracle` = the true elements of the minerals no name so far hits "
             "(E3, added after E1 and E2: a ceiling for any better removal, not a chain that could be run on an unknown sample), `spare_*` = the removal as run but never taking the spared elements (E4), `diff_*` / `back_*` = a predicted diff at 100 / 50 / 25 % of the old bands → elements row's errors, in place of the removal / beside it (§31j D2).", "",

@@ -194,3 +194,41 @@ def test_where_a_diff_stands_between_the_old_row_and_gold():
     assert perfect["miss_share"] == 0 and perfect["false_share"] == 0  # gold
     t = ER.standing_table(rows, rates)
     assert len(t) >= 3 and t[2].startswith("| one | all | 4 / 3 | 75 |")
+
+
+def test_a_two_phase_chains_line_against_its_second_mineral():
+    stop, second = "<|extra_id_0|>", {"Ca", "C", "O"}
+    assert ER.line_state(None, stop, second) is None  # no line was made (the floor, the gate)
+    assert ER.line_state(stop, stop, second) == "stop"
+    assert ER.line_state("C Ca O", stop, second) == "exact"
+    assert ER.line_state("Ca O", stop, second) == "misses"
+    assert ER.line_state("Ca Fe O", stop, second) == "misses"  # an element short counts as short whatever else the line holds
+    assert ER.line_state("C Ca Fe O", stop, second) == "extra"
+    assert ER.shared_class({"Fe", "S"}, {"Ca", "C", "O"}) == "no element"
+    assert ER.shared_class({"Fe", "O"}, {"Ca", "C", "O"}) == "only O"
+    assert ER.shared_class({"Fe", "O", "H"}, {"Ca", "H", "O"}) == "O and H only"
+    assert ER.shared_class({"Fe", "H"}, {"Ca", "H"}) == "O and H only"
+    assert ER.shared_class({"Ca", "Mg", "C", "O"}, {"Ca", "C", "O"}) == "a further element"
+
+
+def test_the_standard_chains_under_a_diff_against_the_same_chains_as_run():
+    stop = "<|extra_id_0|>"
+    rec = lambda m: GOLD.get(m)  # noqa: E731
+    row = lambda gold, names, line, every, **kw: {"gold": gold, "model_names": names, "lines": [line] if line else [], "model_every": every, **kw}  # noqa: E731
+    pair = ["Alphaite", "Betaite"]  # Fe O and Ca C O: the pair shares oxygen alone
+    base = {i: row(pair, pair, None, True) for i in range(5)}
+    base[4] = row(pair, ["Alphaite", "Zetaite"], None, False)
+    base[5] = row(["Alphaite", "Gammaite"], ["Alphaite"], None, False)  # another sample at the place: left out
+    rows = {0: row(pair, pair, "C Ca O", True),  # the line exact, named whole
+            1: row(pair, ["Alphaite", "Zetaite"], "C Ca", False),  # oxygen, shared with the first, not put back: the second name wrong
+            2: row(pair, ["Alphaite"], stop, False, diff_stop=True),  # the diff's stop after one name
+            3: row(pair, ["Zetaite", "Betaite"], "C Ca O", False),  # the first name no mineral of the sample: not placed by its line
+            4: row(pair, ["Betaite", "Alphaite"], "Fe", True),  # the follower first, the line the leader's own element short of oxygen: named whole all the same
+            5: row(pair, pair, "C Ca O", True), 6: row(pair, pair, "C Ca O", True)}  # 5: the base holds another sample; 6: no base row
+    d = ER.standard_lines(rows, base, rec, hit, stop)
+    assert (d["n"], d["every"], d["base"], d["off"], d["won"]) == (5, 2, 4, 1, 1)
+    assert dict(d["lost"]) == {"named": 2, "stop": 1}  # rows 1 and 3 gave a second name, row 2 ended on the diff's stop
+    assert {k: v for k, v in d["state"].items()} == {"exact": [1, 1], "misses": [2, 1], "stop": [1, 0]}
+    assert dict(d["missed"]) == {"shared": 2}  # oxygen twice (rows 1 and 4); nothing of the second mineral's alone
+    assert {k: v for k, v in d["shared"].items()} == {"only O": [4, 2, 3]}
+    assert ER.standard_lines({}, base, rec, hit, stop)["n"] == 0

@@ -1387,8 +1387,17 @@
       "parent": "p31g-c7-xml10-r61-s2",
       "path": "~/models/rock-olmo/p31j-c7-xml11-r64-s2/final",
       "run_dir": "~/models/rock-olmo/p31j-c7-xml11-r64-s2",
-      "result": "running: §31k the diff row added at r61's held end: one stage of v7/stage2a11j (xml11: 63 k diff rows flat and steered on two-phase samples and singles, the remainder name rows with the diff's line, a 10 % refresh of a10g, replay 30 %), held at 2.13757e-5 from p31g-c7-xml10-r61-s2 with its moments; Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31k)",
+      "result": "§31k r64, the held end: the diff row added at r61's held end — one stage of v7/stage2a11j (xml11: 63 k diff rows flat and steered on two-phase samples and singles, the remainder name rows with the diff's line, a 10 % refresh of a10g, replay 30 %), 5,086 steps held at 2.13757e-5 from p31g-c7-xml10-r61-s2 with its moments, 26.85 M tok/h, no fault. xml_fim validation 1.166 → 1.144 (a peak of 1.238 at step 2,900), replay flat at 2.45. GENERAL 51.53, wikitext 34.92, full MMLU 28.47 raw / 29.16 debiased (r61's held end 51.75 / 33.96 / 29.01 / 28.99). The diff on gold names, two minerals with one left: put back when held 94.1 %, when not 10.8 %, the line exact 70 %. The fork for the anneal; read through -s2a (PROCEDURE §31k Result)",
       "fp32": "~/models/rock-olmo/p31j-c7-xml11-r64-s2/final_fp32"
+    },
+    {
+      "name": "p31j-c7-xml11-r64-s2a",
+      "date": "2026-11-21",
+      "parent": "p31j-c7-xml11-r64-s2",
+      "path": "~/models/rock-olmo/p31j-c7-xml11-r64-s2a/final",
+      "run_dir": "~/models/rock-olmo/p31j-c7-xml11-r64-s2a",
+      "result": "§31k r64, annealed (p31b's 1,000-step 1-sqrt anneal over v7/stage2a10l; r61-s2a the control) — NOT A CANDIDATE, r61 stays the base. The diff row (bands left after a name → the line's elements the block still holds) is learned with ONE mineral left at every sample size (put back when held 90 – 94 %, the stop said 0 – 1 %; 31 % of §28d's bands → elements misses, 69 % of its false put-backs) and K1 is not met as registered by 2 points of false put-backs (8.2 % against 6.1); with two or more minerals left (no such row in the corpus) it is §28d's row or worse. In the chain it pays in no wiring: declared as the whole line −16.3 / −5.2 minerals named at three / five against the same model as run (K3 COSTS), asked fresh −14.0 / −9.4, beside the removal −4.3 / −0.6; against r61 as run nothing gains (K4 DOES NOT PAY). The standard two-mineral chain with LIBS 81.9 (declared) / 82.2 (fresh) / 86.1 (beside) against 91.7 as run and r61's 92.4 (G1 FAILS): on real chains the diff's line is exact on 60 % and its stop ends 3.6 % after one name. As run r64 is r61 (91.7 / 76.4 two-mineral; 96.5 / 85.0 / 39.8 / 18.9 at 2 / 3 / 5 / 7); K2, G2, G3, G4 hold: GENERAL 52.35, wikitext 35.53 (+1.03), full MMLU 30.45 raw / 30.42 debiased. Two faults of the chain's wiring found and corrected in the reads: the declared form past the first step, and the diff as the whole line where §31j said beside the removal (PROCEDURE §31k Result)",
+      "fp32": "~/models/rock-olmo/p31j-c7-xml11-r64-s2a/final_fp32"
     }
   ],
   "groups": [
@@ -2015,7 +2024,8 @@
       "section": "31j",
       "design": "running: §31k the diff row added at r61's held end: one stage of v7/stage2a11j (xml11: 63 k diff rows flat and steered on two-phase samples and singles, the remainder name rows with the diff's line, a 10 % refresh of a10g, replay 30 %), held at 2.13757e-5 from p31g-c7-xml10-r61-s2 with its moments; Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31k)",
       "models": [
-        "p31j-c7-xml11-r64-s2"
+        "p31j-c7-xml11-r64-s2",
+        "p31j-c7-xml11-r64-s2a"
       ]
     }
   ]

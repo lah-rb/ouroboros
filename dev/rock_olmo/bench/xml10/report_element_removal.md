@@ -71,6 +71,16 @@ Over the asks made after a name while a mineral of the sample is still unfound. 
 | r63 | 7 | 3 | 100 | 52 | 64 | 68 | 56 | +4 | -8 |
 | r63 | 7 | 2 | 100 | 65 | 77 | 85 | 63 | +8 | -14 |
 | r63 | 7 | 1 | 88 | 64 | 80 | 94 | 57 | +15 | -23 |
+| r64 | 3 | 2 | 99 | 84 | 86 | 94 | – | +8 | – |
+| r64 | 3 | 1 | 93 | 91 | 96 | 98 | – | +2 | – |
+| r64 | 5 | 4+ | 100 | 44 | 56 | 57 | – | +1 | – |
+| r64 | 5 | 3 | 99 | 58 | 61 | 73 | – | +12 | – |
+| r64 | 5 | 2 | 100 | 65 | 81 | 89 | – | +8 | – |
+| r64 | 5 | 1 | 93 | 84 | 89 | 100 | – | +11 | – |
+| r64 | 7 | 4+ | 298 | 33 | 38 | 41 | – | +2 | – |
+| r64 | 7 | 3 | 100 | 47 | 47 | 61 | – | +14 | – |
+| r64 | 7 | 2 | 100 | 66 | 64 | 87 | – | +23 | – |
+| r64 | 7 | 1 | 88 | 73 | 83 | 100 | – | +17 | – |
 
 ## E4. The gold-fed cleared asks with the near-universal elements spared: a mineral still in the block named
 
@@ -149,6 +159,126 @@ Each element of the read still needed is kept unless missed, each one not needed
 | r63 | 7 | 3 | 100 | 64 | 56 | 61 | 69 | 63 | 72 | 68 | 68 | -1 | +8 | +4 | -8 |
 | r63 | 7 | 2 | 100 | 77 | 65 | 73 | 84 | 74 | 77 | 85 | 85 | -3 | +0 | +8 | -12 |
 | r63 | 7 | 1 | 88 | 80 | 56 | 70 | 84 | 80 | 84 | 91 | 94 | +0 | +5 | +11 | -24 |
+
+## F. The diff row itself (xml11, §31k): asked on gold names
+
+After the first minerals are named, on the bands they leave: which of the read's elements the block still holds. Sizes one and two are the corpus's own (these pairs held out of it); three and more are past it. `put back` is over the elements the names took.
+
+### r64, held end: every name so far declared beside the whole read
+
+| minerals | minerals left | asks | the line exact | the stop said | put back when the block holds it | the bar (half the old row's misses) | put back when it does not | the bar (half its false positives) | the elements no name took kept |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | none: the stop is due | 100 | 100 | 100 | – (0) | – | 0 (431) | 8 | – |
+| 2 | 1 | 100 | 70 | 0 | 94 (152) | 88 | 11 (279) | 6 | 97 |
+| 2 | none: the stop is due | 100 | 100 | 100 | – (0) | – | 0 (754) | 7 | – |
+| 3 | 2 | 99 | 11 | 0 | 75 (205) | 86 | 22 (225) | 5 | 82 |
+| 3 | 1 | 93 | 12 | 47 | 42 (182) | 87 | 11 (513) | 6 | 51 |
+| 3 | none: the stop is due | 99 | 89 | 89 | – (0) | – | 7 (989) | 7 | – |
+| 5 | 4+ | 100 | 3 | 0 | 75 (272) | 84 | 36 (164) | 4 | 74 |
+| 5 | 3 | 99 | 0 | 9 | 60 (364) | 82 | 30 (368) | 4 | 58 |
+| 5 | 2 | 100 | 1 | 4 | 73 (354) | 82 | 44 (609) | 5 | 67 |
+| 5 | 1 | 93 | 2 | 12 | 75 (232) | 84 | 42 (864) | 5 | 73 |
+| 5 | none: the stop is due | 99 | 0 | 0 | – (0) | – | 64 (1350) | 6 | – |
+| 7 | 4+ | 298 | 0 | 9 | 66 (1253) | 81 | 39 (902) | 3 | 59 |
+| 7 | 3 | 100 | 0 | 16 | 64 (503) | 80 | 34 (665) | 4 | 53 |
+| 7 | 2 | 100 | 0 | 1 | 79 (434) | 81 | 48 (914) | 4 | 59 |
+| 7 | 1 | 88 | 1 | 0 | 86 (262) | 82 | 55 (1059) | 5 | 70 |
+| 7 | none: the stop is due | 97 | 0 | 0 | – (0) | – | 61 (1614) | 6 | – |
+
+### r64: every name so far declared beside the whole read
+
+| minerals | minerals left | asks | the line exact | the stop said | put back when the block holds it | the bar (half the old row's misses) | put back when it does not | the bar (half its false positives) | the elements no name took kept |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | none: the stop is due | 100 | 100 | 100 | – (0) | – | 0 (431) | 8 | – |
+| 2 | 1 | 100 | 75 | 0 | 93 (152) | 88 | 8 (279) | 6 | 96 |
+| 2 | none: the stop is due | 100 | 100 | 100 | – (0) | – | 0 (754) | 7 | – |
+| 3 | 2 | 99 | 6 | 0 | 72 (205) | 86 | 20 (225) | 5 | 81 |
+| 3 | 1 | 93 | 18 | 42 | 47 (182) | 87 | 10 (513) | 6 | 59 |
+| 3 | none: the stop is due | 99 | 94 | 94 | – (0) | – | 5 (989) | 7 | – |
+| 5 | 4+ | 100 | 0 | 0 | 74 (272) | 84 | 32 (164) | 4 | 71 |
+| 5 | 3 | 99 | 0 | 9 | 58 (364) | 82 | 27 (368) | 4 | 53 |
+| 5 | 2 | 100 | 1 | 7 | 67 (354) | 82 | 33 (609) | 5 | 67 |
+| 5 | 1 | 93 | 2 | 28 | 62 (232) | 84 | 31 (864) | 5 | 69 |
+| 5 | none: the stop is due | 99 | 4 | 4 | – (0) | – | 58 (1350) | 6 | – |
+| 7 | 4+ | 298 | 0 | 10 | 58 (1253) | 81 | 31 (902) | 3 | 53 |
+| 7 | 3 | 100 | 0 | 29 | 50 (503) | 80 | 27 (665) | 4 | 45 |
+| 7 | 2 | 100 | 0 | 1 | 78 (434) | 81 | 45 (914) | 4 | 58 |
+| 7 | 1 | 88 | 1 | 1 | 82 (262) | 82 | 50 (1059) | 5 | 69 |
+| 7 | none: the stop is due | 97 | 0 | 0 | – (0) | – | 59 (1614) | 6 | – |
+
+### r64: asked fresh -- the last name alone beside the line it was asked with (added 2026-11-21)
+
+| minerals | minerals left | asks | the line exact | the stop said | put back when the block holds it | the bar (half the old row's misses) | put back when it does not | the bar (half its false positives) | the elements no name took kept |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | none: the stop is due | 100 | 100 | 100 | – (0) | – | 0 (431) | 8 | – |
+| 2 | 1 | 100 | 75 | 0 | 93 (152) | 88 | 8 (279) | 6 | 96 |
+| 2 | none: the stop is due | 100 | 98 | 98 | – (0) | – | 1 (475) | 8 | – |
+| 3 | 2 | 99 | 5 | 0 | 72 (205) | 86 | 20 (225) | 5 | 80 |
+| 3 | 1 | 93 | 69 | 0 | 90 (144) | 88 | 8 (312) | 7 | 99 |
+| 3 | none: the stop is due | 99 | 93 | 93 | – (0) | – | 6 (433) | 8 | – |
+| 5 | 4+ | 100 | 0 | 0 | 74 (272) | 84 | 32 (164) | 4 | 71 |
+| 5 | 3 | 99 | 6 | 0 | 67 (267) | 84 | 21 (206) | 5 | 73 |
+| 5 | 2 | 100 | 9 | 0 | 70 (216) | 87 | 20 (239) | 6 | 81 |
+| 5 | 1 | 93 | 71 | 0 | 94 (138) | 88 | 8 (303) | 6 | 98 |
+| 5 | none: the stop is due | 99 | 24 | 24 | – (0) | – | 59 (427) | 8 | – |
+| 7 | 4+ | 298 | 0 | 0 | 70 (903) | 83 | 29 (470) | 4 | 67 |
+| 7 | 3 | 100 | 6 | 0 | 70 (247) | 85 | 22 (195) | 5 | 74 |
+| 7 | 2 | 100 | 17 | 0 | 69 (207) | 86 | 14 (249) | 5 | 81 |
+| 7 | 1 | 88 | 66 | 1 | 94 (122) | 89 | 11 (265) | 6 | 97 |
+| 7 | none: the stop is due | 97 | 3 | 3 | – (0) | – | 76 (429) | 8 | – |
+
+### r64, asked fresh: where it stands between §28d's bands → elements row and gold (the same decisions; 100 % of §28d's errors = that row, 50 % = §31j's bar, 0 = gold)
+
+| minerals left | elements | decisions (held / not) | put back when held: the model | §28d's row | gold | its misses, % of §28d's | put back when not: the model | §28d's row | gold | its false put-backs, % of §28d's |
+|---|---|---|---|---|---|---|---|---|---|---|
+| one | all | 556 / 1159 | 93 | 77 | 100 | 31 | 8.7 | 12.7 | 0 | 69 |
+| one | O H Si Ca Al | 481 / 393 | 95 | 83 | 100 | 31 | 8.9 | 26.0 | 0 | 34 |
+| one | the other 62 | 75 / 766 | 83 | 40 | 100 | 29 | 8.6 | 5.8 | 0 | 149 |
+| two | all | 628 / 713 | 71 | 72 | 100 | 106 | 17.7 | 10.4 | 0 | 169 |
+| two | O H Si Ca Al | 502 / 180 | 77 | 80 | 100 | 115 | 21.7 | 25.1 | 0 | 86 |
+| two | the other 62 | 126 / 533 | 43 | 39 | 100 | 93 | 16.3 | 5.5 | 0 | 299 |
+| three or more | all | 1689 / 1035 | 70 | 67 | 100 | 90 | 26.5 | 8.2 | 0 | 323 |
+| three or more | O H Si Ca Al | 1236 / 175 | 79 | 78 | 100 | 95 | 28.6 | 23.2 | 0 | 123 |
+| three or more | the other 62 | 453 / 860 | 46 | 37 | 100 | 86 | 26.0 | 5.1 | 0 | 506 |
+
+
+## G. The standard two-phase chain under each wiring of the diff (mf2, seeds 1 – 3, with LIBS) — a reading of the rows on file, made after the results (§31k)
+
+The chains the readouts ran, split by the line the second name was asked with against the second mineral's elements from the records. As run the line is the read less the first name's elements; no row of this section was registered.
+
+### r64: the chains
+
+| the line | chains | every phase named | the same model as run | lost: named whole as run, not here | of them on the diff's stop after one name | of them with a second name given | won |
+|---|---|---|---|---|---|---|---|
+| the diff declared, as the whole line | 4528 | 81.9 | 91.7 | 11.7 | 3.2 | 8.0 | 2.0 |
+| the diff asked fresh, as the whole line | 4528 | 82.2 | 91.7 | 11.4 | 3.2 | 7.8 | 2.0 |
+| the diff beside the removal | 4528 | 86.1 | 91.7 | 7.6 | 2.0 | 5.1 | 2.0 |
+
+### r64: by the line the second name was asked with (the first name a mineral of the sample)
+
+| the line | chains | exact: share · every phase named | misses an element of the second mineral | keeps one it lacks | the diff's stop | missed elements: shared with the first / the second's alone |
+|---|---|---|---|---|---|---|
+| the diff declared, as the whole line | 4389 | 59.9 · 98.6 | 20.8 · 56.1 | 15.6 · 87.3 | 3.6 · 0.0 | 801 / 407 |
+| the diff asked fresh, as the whole line | 4391 | 59.9 · 98.7 | 20.8 · 56.7 | 15.7 · 87.4 | 3.6 · 0.0 | 792 / 406 |
+| the diff beside the removal | 4391 | 60.4 · 98.6 | 16.9 · 66.0 | 20.3 · 87.1 | 2.3 · 0.0 | 918 / 57 |
+
+### r64: by what the pair shares
+
+| the line | the pair shares | chains | every phase named | the same model as run | the difference |
+|---|---|---|---|---|---|
+| the diff declared, as the whole line | no element | 485 | 90.1 | 96.3 | -6.2 |
+| the diff declared, as the whole line | only O | 1187 | 90.3 | 97.7 | -7.4 |
+| the diff declared, as the whole line | O and H only | 1011 | 91.3 | 97.7 | -6.4 |
+| the diff declared, as the whole line | a further element | 1709 | 74.4 | 88.8 | -14.4 |
+| the diff asked fresh, as the whole line | no element | 486 | 90.7 | 96.1 | -5.3 |
+| the diff asked fresh, as the whole line | only O | 1187 | 90.7 | 97.7 | -7.0 |
+| the diff asked fresh, as the whole line | O and H only | 1012 | 91.1 | 97.7 | -6.6 |
+| the diff asked fresh, as the whole line | a further element | 1709 | 74.7 | 88.9 | -14.2 |
+| the diff beside the removal | no element | 486 | 91.8 | 96.1 | -4.3 |
+| the diff beside the removal | only O | 1188 | 94.5 | 97.7 | -3.2 |
+| the diff beside the removal | O and H only | 1011 | 94.2 | 97.7 | -3.6 |
+| the diff beside the removal | a further element | 1709 | 79.7 | 88.9 | -9.2 |
+
 
 ## E2 / E3 / E4. The fresh chain on its own: the removal as run, nothing removed, the near-universal elements spared, and the oracle line (the same 100 tuples)
 
@@ -240,3 +370,43 @@ Each element of the read still needed is kept unless missed, each one not needed
 | r63 | 7 | oracle | 100 | 7.3 | 0.0 | 1.28 | 29 / 5 / 3 / 3 / 2 / 4 / 5 | 2 / 0 / 3 / 27 / 7 / 61 |
 | r63 | 7 | read − left, paired | 100 | -0.4 (-1.4 … +0.6) | | -0.43 (-0.77 … -0.09) | | |
 | r63 | 7 | oracle − left, paired | 100 | +0.6 (-0.5 … +1.7) | | -0.42 (-0.79 … -0.05) | | |
+| r64 | 2 | left | 100 | 96.5 | 93.0 | 0.10 | 99 / 94 | 100 / 0 / 0 / 0 / 0 / 0 |
+| r64 | 2 | diff | 100 | 95.0 | 90.0 | 0.10 | 99 / 91 | 94 / 6 / 0 / 0 / 0 / 0 |
+| r64 | 2 | diff_fresh | 100 | 94.0 | 88.0 | 0.11 | 99 / 89 | 93 / 5 / 0 / 2 / 0 / 0 |
+| r64 | 2 | diff_beside | 100 | 96.0 | 92.0 | 0.09 | 99 / 93 | 96 / 3 / 0 / 1 / 0 / 0 |
+| r64 | 2 | diff − left, paired | 100 | -1.5 (-3.2 … +0.2) | | +0.00 (-0.05 … +0.05) | | |
+| r64 | 2 | diff_fresh − left, paired | 100 | -2.5 (-4.6 … -0.4) | | +0.01 (-0.05 … +0.07) | | |
+| r64 | 2 | diff_beside − left, paired | 100 | -0.5 (-1.5 … +0.5) | | -0.01 (-0.06 … +0.04) | | |
+| r64 | 2 | diff − r61's chain as run, paired | 100 | -2.0 (-4.8 … +0.8) | | | | |
+| r64 | 2 | diff_fresh − r61's chain as run, paired | 100 | -3.0 (-5.7 … -0.3) | | | | |
+| r64 | 2 | diff_beside − r61's chain as run, paired | 100 | -1.0 (-3.4 … +1.4) | | | | |
+| r64 | 3 | left | 100 | 85.0 | 63.0 | 0.61 | 93 / 84 / 78 | 93 / 0 / 0 / 7 / 0 / 0 |
+| r64 | 3 | diff | 100 | 68.7 | 22.0 | 0.49 | 93 / 61 / 52 | 41 / 55 / 1 / 3 / 0 / 0 |
+| r64 | 3 | diff_fresh | 100 | 71.0 | 30.0 | 0.83 | 93 / 65 / 55 | 55 / 31 / 6 / 8 / 0 / 0 |
+| r64 | 3 | diff_beside | 100 | 80.7 | 52.0 | 0.53 | 94 / 80 / 68 | 78 / 9 / 2 / 11 / 0 / 0 |
+| r64 | 3 | diff − left, paired | 100 | -16.3 (-21.2 … -11.5) | | -0.12 (-0.37 … +0.13) | | |
+| r64 | 3 | diff_fresh − left, paired | 100 | -14.0 (-19.3 … -8.7) | | +0.22 (-0.05 … +0.49) | | |
+| r64 | 3 | diff_beside − left, paired | 100 | -4.3 (-8.5 … -0.2) | | -0.08 (-0.29 … +0.13) | | |
+| r64 | 3 | diff − r61's chain as run, paired | 100 | -16.3 (-21.7 … -11.0) | | | | |
+| r64 | 3 | diff_fresh − r61's chain as run, paired | 100 | -14.0 (-19.6 … -8.4) | | | | |
+| r64 | 3 | diff_beside − r61's chain as run, paired | 100 | -4.3 (-9.2 … +0.6) | | | | |
+| r64 | 5 | left | 100 | 39.8 | 2.0 | 4.07 | 69 / 35 / 35 / 24 / 36 | 80 / 0 / 4 / 10 / 6 / 0 |
+| r64 | 5 | diff | 100 | 34.6 | 0.0 | 2.75 | 69 / 29 / 30 / 21 / 24 | 31 / 46 / 14 / 9 / 0 / 0 |
+| r64 | 5 | diff_fresh | 100 | 30.4 | 0.0 | 3.90 | 68 / 24 / 20 / 22 / 18 | 24 / 43 / 30 / 2 / 1 / 0 |
+| r64 | 5 | diff_beside | 100 | 39.2 | 0.0 | 3.85 | 69 / 33 / 35 / 30 / 29 | 51 / 13 / 18 / 15 / 3 / 0 |
+| r64 | 5 | diff − left, paired | 100 | -5.2 (-9.6 … -0.8) | | -1.32 (-1.77 … -0.87) | | |
+| r64 | 5 | diff_fresh − left, paired | 100 | -9.4 (-13.9 … -4.9) | | -0.17 (-0.58 … +0.24) | | |
+| r64 | 5 | diff_beside − left, paired | 100 | -0.6 (-4.4 … +3.2) | | -0.22 (-0.55 … +0.11) | | |
+| r64 | 5 | diff − r61's chain as run, paired | 100 | -6.4 (-11.6 … -1.2) | | | | |
+| r64 | 5 | diff_fresh − r61's chain as run, paired | 100 | -10.6 (-16.1 … -5.1) | | | | |
+| r64 | 5 | diff_beside − r61's chain as run, paired | 100 | -1.8 (-7.2 … +3.6) | | | | |
+| r64 | 7 | left | 100 | 18.9 | 0.0 | 5.97 | 45 / 18 / 11 / 15 / 17 / 12 / 14 | 36 / 0 / 4 / 12 / 48 / 0 |
+| r64 | 7 | diff | 100 | 12.0 | 0.0 | 3.32 | 38 / 11 / 3 / 8 / 8 / 7 / 9 | 11 / 61 / 14 / 5 / 9 / 0 |
+| r64 | 7 | diff_fresh | 100 | 14.9 | 0.0 | 5.23 | 42 / 18 / 6 / 12 / 9 / 7 / 10 | 13 / 25 / 31 / 5 / 26 / 0 |
+| r64 | 7 | diff_beside | 100 | 15.4 | 0.0 | 5.67 | 42 / 16 / 10 / 8 / 8 / 14 / 10 | 24 / 4 / 19 / 14 / 39 / 0 |
+| r64 | 7 | diff − left, paired | 100 | -6.9 (-9.7 … -4.0) | | -2.65 (-3.13 … -2.17) | | |
+| r64 | 7 | diff_fresh − left, paired | 100 | -4.0 (-6.8 … -1.2) | | -0.74 (-1.16 … -0.32) | | |
+| r64 | 7 | diff_beside − left, paired | 100 | -3.4 (-6.4 … -0.5) | | -0.30 (-0.68 … +0.08) | | |
+| r64 | 7 | diff − r61's chain as run, paired | 100 | -5.9 (-9.1 … -2.6) | | | | |
+| r64 | 7 | diff_fresh − r61's chain as run, paired | 100 | -3.0 (-6.2 … +0.2) | | | | |
+| r64 | 7 | diff_beside − r61's chain as run, paired | 100 | -2.4 (-5.7 … +0.9) | | | | |
