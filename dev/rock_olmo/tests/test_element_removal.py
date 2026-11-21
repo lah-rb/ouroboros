@@ -131,3 +131,7 @@ def test_the_diff_lines_on_the_cleared_rows():
         assert left <= set(b["line_text"].split())  # beside the removal: the line as run stays whole
         assert a["phases"] == b["phases"] == d["phases"]
     assert ER.line_rows("back_100", n_tuples=2, ns=(5,)) == back  # the same draws every build
+    block = lambda r: r["prompt"].split("<raman", 1)[1].split("</raman>", 1)[0]  # noqa: E731
+    for rows in (back, diff, ER.line_rows("spare_O", n_tuples=2, ns=(5,)), ER.line_rows("whole", n_tuples=2, ns=(5,))):
+        for a, b in zip(true, rows):  # only the elements line differs: the block and its band count are the cleared ask's own
+            assert block(a) == block(b) and "<band" in block(b) and a["n_bands"] == b["n_bands"] >= 2

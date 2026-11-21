@@ -10313,3 +10313,27 @@ On the cleared asks of five and seven minerals the line as run keeps 62 % of the
 **Rule.** A line *gains* if in D2 it names more minerals than the chain as run by 3 points or more at three or five minerals with an interval clear of zero; it *costs* if fewer by as much. **Worth training at the quality on record** if `back_100` or `diff_100` gains; **worth it only if the row halves the old errors** if `_50` gains and `_100` does not; **out of reach of anything measured** if only `_25` or the oracle gains.
 
 **Expected, written before the rows.** `diff_100` costs (it keeps less of what is needed than the removal does); `back_100` is level — it puts most of the needed elements back but half a wrong element an ask rides with them, and §31i E4 showed what stray elements cost; `back_50` and `back_25` gain part of the oracle's 6 – 8 points; `diff_25` gains a little.
+
+### 31j. Result — a diff at the old row's quality gains nothing; beside the removal with half its errors it gains 4 – 5 points (2026-11-20 20:59 – 21:22 on both cards, no failed ask; `bench/xml10/report_element_removal.md` D and the chain table)
+
+**A fault of the first D1 run, found on reading it and rerun.** `line_rows` reused the name of the kept bands for the kept elements on the `diff_*` / `back_*` lines, so those prompts were built on an empty block and every figure sat at 3 – 60 %. Seen because `back_25` (96 % of the needed elements, 0.14 wrong) read 31 % where the true line reads 93. The lines were rerun 21:17 – 21:22; a test now holds every swapped line to the cleared ask's own block (`test_the_diff_lines_on_the_cleared_rows`), and the E1 and E4 lines pass it (their rows stand). The chains (D2) never went through that code.
+
+**D2 r61's chain on its own** (the minerals named against the chain as run, paired over the 100 tuples; three / five / seven minerals):
+
+| line | three | five | seven |
+|---|---|---|---|
+| `back_100` beside the removal, the old errors | 0.0 (−3.6 … +3.6) | +0.6 (−3.9 … +5.1) | +0.7 (−2.2 … +3.6) |
+| `back_50` half the errors | **+5.3** (+1.3 … +9.4) | **+4.4** (+0.2 … +8.6) | −1.6 (−4.1 … +1.0) |
+| `back_25` a quarter | +6.7 (+3.2 … +10.1) | +3.8 (−1.1 … +8.7) | +0.4 (−2.4 … +3.3) |
+| the oracle (§31i E3) | +6.0 (+2.0 … +10.0) | +7.6 (+2.4 … +12.8) | 0.0 (−3.4 … +3.4) |
+| `diff_100` in place of the removal | −35.3 (−42.5 … −28.2) | −12.4 (−18.2 … −6.6) | −2.0 (−5.0 … +1.0) |
+| `diff_50` | −10.0 (−15.7 … −4.3) | −0.4 (−6.2 … +5.4) | +0.1 (−2.8 … +3.1) |
+| `diff_25` | −3.3 (−8.9 … +2.2) | +6.6 (+1.1 … +12.1) | +0.6 (−2.7 … +3.8) |
+
+The names not in the sample fall with `back_50` by 0.25 a chain at three minerals and 0.62 at five (`back_25` 0.29 and 0.98). By the rule: **not worth training at the quality on record; worth it if the row halves the old errors**, used beside the removal. In place of the removal the old quality is far worse than the removal itself — the line is then wrong from the first ask on, where nothing has been taken yet (the first name of a three-mineral sample right 96 → 75 %).
+
+**D1 the gold-fed cleared asks** (r61, a mineral still in the block named; as run → `back_100` / `back_50` / `back_25` → the true line): five minerals, two left 80 → 75 / 82 / 83 → 88, one left 91 → 89 / 92 / 98 → 99; seven minerals, three left 56 → 56 / 68 / 68 → 72, two left 71 → 65 / 78 / 87 → 86, one left 85 → 74 / 88 / 94 → 99. The old errors are level to a loss (−11 … +3), half of them a gain at most late cells (+1 … +12), a quarter close to the true line. `diff_100` loses 21 – 42 points. r62 and r63 the same order, smaller (seven minerals, one left: 81 → 81 / 83 / 88 and 80 → 80 / 84 / 91).
+
+**Reading.** The answer to "promising enough to train a diff off of" is: not as it was, and the bar is known now. A diff is only of use beside the removal (the subtraction keeps for free every element no name explains; the diff judges the rest), and there it needs about half the old row's per-element errors — recall near 80 % on the anion-group elements and 65 % on the metals with false positives halved — to bring 4 – 5 points of minerals named at three and five; a quarter brings the oracle's. Half an extra element an ask undoes what the restored ones give (`back_100`: 86 % of the needed elements back, and level). At seven minerals no line moves the chain. Whether a diff row reaches that bar is not measured: the old row was open prediction over 67 elements on a model that named a single from its bands 53 % of the time; a diff chooses among the dozen elements of the read, on r61. **Against what was expected:** right on every line — `diff_100` costs, `back_100` level, `back_50` and `back_25` gain part of the oracle's, `diff_25` gains at five.
+
+**Open, the operator's:** a diff row is a corpus change and a training run (the remainder rows train the line); the cheaper test of whether r61 could learn it at all is a LoRA on a diff row alone read against this bar. Nothing started.

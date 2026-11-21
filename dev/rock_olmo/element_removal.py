@@ -203,8 +203,8 @@ def line_rows(line: str, n_tuples: int = TUPLES, ns=NS) -> list[dict]:
             elif line in SPARES:
                 text = " ".join(sorted(els(MR.elements_left(s, names[:j])) | (set(SPARES[line]) & els(p7.x4.elements_of(s)))))
             elif line in DIFFS or line in BACKS:  # the whole sample's elements stand for a right read; needed = the left minerals' own
-                scale, keep = (DIFFS[line], frozenset()) if line in DIFFS else (BACKS[line], els(MR.elements_left(s, names[:j])))
-                text = " ".join(sorted(noisy_line(els(p7.x4.elements_of(s)), set().union(*(els(el[m]) for m in still)), rates, scale, f"{scale}|{t}|{n}|{j}", keep)))
+                scale, stays = (DIFFS[line], frozenset()) if line in DIFFS else (BACKS[line], els(MR.elements_left(s, names[:j])))
+                text = " ".join(sorted(noisy_line(els(p7.x4.elements_of(s)), set().union(*(els(el[m]) for m in still)), rates, scale, f"{scale}|{t}|{n}|{j}", stays)))
             else:
                 text = p7.x4.elements_of(s)
             rows.append({"t": t, "n": n, "form": "libs", "cat": "remainder", "k": j, "phases": names[:j] + still, "declared": names[:j], "stop_due": False, "left": len(still),
