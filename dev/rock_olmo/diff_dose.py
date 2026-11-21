@@ -188,6 +188,41 @@ def under(c: tuple | None, bar: float, yes: str, no: str) -> str:
     return "–" if c is None else yes if c[0] <= bar and c[2] < 0 else no
 
 
+def twin_trace(rows: list[dict], twin: dict, elements: dict, stop: str) -> dict:
+    """What a prior for the lifted minerals would leave on the asks of minerals that each have a lifted `twin`
+    ({mineral: twin}): the answer is the line the TWIN would leave, where that is not the truth ("captured" of
+    "differ"); a held element the twin lacks is missed ("missed" of "own"); an element the block does not hold is put
+    back, apart for the ones the twin holds ("twin_false" of "twin_gone") and the rest ("rest_false" of "rest_gone")."""
+    out: collections.Counter = collections.Counter()
+    for r in rows:
+        t = elements[twin[r["mineral"]]]
+        line, taken, truth = ER.els(r["read"]), ER.els(r["taken"]), ER.els(r["truth"])
+        wrote = set() if r["answer"] in (None, stop) else ER.els(r["answer"])
+        if t & line != truth:
+            out["differ"] += 1
+            out["captured"] += bool(t & line) and wrote == t & line
+        for e in (taken & line) - truth:
+            out["twin_gone" if e in t else "rest_gone"] += 1
+            out["twin_false" if e in t else "rest_false"] += e in wrote
+        for e in (taken & truth) - t:
+            out["own"] += 1
+            out["missed"] += e not in wrote
+    return dict(out)
+
+
+def by_block(pre: list[dict], post: list[dict], bands: dict) -> dict:
+    """{the block's size: [asks, exact before, exact after]} over the asks both reads hold (bands: {ask j: bands shown})."""
+    after = {r["j"]: r for r in post}
+    out: dict = collections.defaultdict(lambda: [0, 0, 0])
+    for r in pre:
+        if r["j"] in after and r["j"] in bands:
+            c = out["two or three bands" if bands[r["j"]] <= 3 else "four or five" if bands[r["j"]] <= 5 else "six and more"]
+            c[0] += 1
+            c[1] += bool(r["exact"])
+            c[2] += bool(after[r["j"]]["exact"])
+    return dict(out)
+
+
 # ── the cells ────────────────────────────────────────────────────────
 def pool():
     """(names, {mineral: its elements}, r61's levels, the reference peaks)."""
@@ -323,6 +358,31 @@ def report(pre: str, post: str, between: list[str], log: str = "") -> str:
                   f"(the rule: the near cell's line {pct(PRIOR, True)} or worse against the control's change, the interval clear of zero).", "",
                   f"**D4 — the false put-backs: {under(contrast(C[('L', fp)], C[('farL', fp)]), FALSE, 'FALL WITH EXPOSURE', 'DO NOT FALL')}** (the rule: {pct(FALSE, True)} or more against the control's change, the interval clear of zero).",
                   ""]  # fmt: skip
+        L.append("")
+    if cells and A and cell_rows(post):
+        import probe_xml7 as p7
+
+        elements = pool()[1]
+        twin = {near: lifted for lifted, near in cells["near_of"].items()}
+        Ls = sorted(cells["cells"]["L"])
+        stand_in = {m: Ls[i % len(Ls)] for i, m in enumerate(sorted(cells["cells"]["farL"]))}
+        share = lambda t, a, b: ER.share_ci(t.get(a, 0), t.get(b, 0))  # noqa: E731
+        L += ["## After the results: what a prior would leave on the look-alikes (a reading made after the rows; no rule was set)", "",
+              "Each near mineral against the L mineral it looks like; each farL mineral against an L mineral it was not chosen for (a stand-in: the base rate). ± the 95 % half-width over the decisions.", "",
+              "| read | cell | the answer is the line the lifted mineral would leave (where that is not the truth) | a held element the lifted mineral lacks is missed | "
+              "an element the block does not hold is put back: one the lifted mineral holds | one it does not |", "|---|---|---|---|---|---|"]  # fmt: skip
+        for label in (pre, *between, post):
+            R = cell_rows(label)
+            for cell, tw in (("near", twin), ("farL", stand_in)):
+                if R.get(cell):
+                    t = twin_trace(R[cell], tw, elements, p7.STOP)
+                    L.append(f"| {label} | {cell} | {share(t, 'captured', 'differ')} | {share(t, 'missed', 'own')} | {share(t, 'twin_false', 'twin_gone')} | {share(t, 'rest_false', 'rest_gone')} |")
+        bands = {r["j"]: r["doc"].count("<band") for r in ER.read_jsonl(ASKS)}
+        B = cell_rows(post)
+        L += ["", f"## After the results: the line exact by the block's size, {pre} → {post}", "", "| cell | two or three bands | four or five | six and more |", "|---|---|---|---|"]
+        for k in CELLS:
+            g = by_block(A.get(k, []), B.get(k, []), bands)
+            L.append(f"| {CELL_NAMES[k]} | " + " | ".join(f"{pct(g[x][1] / g[x][0])} → {pct(g[x][2] / g[x][0])} ({g[x][0]})" if x in g else "–" for x in ("two or three bands", "four or five", "six and more")) + " |")
         L.append("")
     S = val_series(log) if log else []
     if S:

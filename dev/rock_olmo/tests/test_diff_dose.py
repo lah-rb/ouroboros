@@ -122,3 +122,22 @@ def test_the_validation_series_by_cell(tmp_path):
                    "{'loss': 1.0}\n{'eval_diff_L_loss': '0.300', 'eval_diff_farL_loss': '0.400', 'eval_diff_near_loss': '0.500', 'num_input_tokens_seen': 3276800}\n")
     assert DD.val_series(str(log)) == [{"step": 0, "L": 0.412, "farL": 0.398}, {"step": 100, "L": 0.3, "farL": 0.4, "near": 0.5}]
     assert DD.val_series(str(tmp_path / "none.log")) == []
+
+
+def test_what_a_prior_would_leave_on_a_look_alike():
+    stop = "<|extra_id_0|>"
+    el = {"Twin": F({"Cu", "O", "S"}), "Near": F({"Cu", "H", "O"})}
+    # the name took C Ca Cu H O S; the block (Near) holds Cu H O; the twin would leave Cu O S
+    ask = lambda answer: {"mineral": "Near", "read": "C Ca Cu H O S", "taken": "C Ca Cu H O S", "truth": "Cu H O", "answer": answer}  # noqa: E731
+    t = DD.twin_trace([ask("Cu H O"), ask("Cu O S"), ask("Cu O"), ask(stop), ask(None)], {"Near": "Twin"}, el, stop)
+    assert (t["differ"], t["captured"]) == (5, 1)  # one answer is the twin's own line
+    assert (t["own"], t["missed"]) == (5, 4)  # hydrogen, which the twin lacks, is missed by every answer but the right one
+    assert (t["twin_gone"], t["twin_false"]) == (5, 1) and (t["rest_gone"], t["rest_false"]) == (10, 0)  # sulfur put back once; carbon and calcium never
+    same = DD.twin_trace([ask("Cu H O")], {"Near": "Near"}, el, stop)
+    assert same.get("differ", 0) == 0 and same.get("own", 0) == 0  # a twin with the same elements leaves no trace to read
+
+
+def test_the_line_by_the_blocks_size_before_and_after():
+    pre = [{"j": 1, "exact": False}, {"j": 2, "exact": True}, {"j": 3, "exact": False}, {"j": 4, "exact": True}]
+    post = [{"j": 1, "exact": True}, {"j": 2, "exact": True}, {"j": 3, "exact": True}]  # ask 4 has no after: left out
+    assert DD.by_block(pre, post, {1: 2, 2: 3, 3: 7, 4: 5}) == {"two or three bands": [2, 1, 2], "six and more": [1, 0, 1]}
