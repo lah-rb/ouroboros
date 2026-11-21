@@ -769,11 +769,17 @@ def drive_assign(gen, items: list[dict], fmt=None, trace: list | None = None) ->
     taken = [set() for _ in items]
     elements: dict = {}
 
-    def left_elements(i):
+    def left_elements(i, names=None):
+        """The elements line beside the block: the read's elements `names` (the names so far) do not explain
+        (REMAINDER_ELEMENTS "left", the form the corpus trains), the whole read at every step ("read": nothing
+        removed), or no line (None)."""
         r = res[i]
-        if not r["read"]:
+        if not r["read"] or REMAINDER_ELEMENTS is None:
             return None
-        expl = set().union(*(set(elements.get(n, "").split()) for n in r["names"])) if r["names"] else set()
+        if REMAINDER_ELEMENTS == "read":
+            return r["read"]
+        names = r["names"] if names is None else names
+        expl = set().union(*(set(elements.get(n, "").split()) for n in names)) if names else set()
         return " ".join(sorted(set(r["read"].split()) - expl)) or None
 
     for k in range(MAX_PHASES + 1):
@@ -812,9 +818,7 @@ def drive_assign(gen, items: list[dict], fmt=None, trace: list | None = None) ->
         P2 = []
         for i in named:
             sub, names = subs[i], res[i]["names"]
-            expl = set().union(*(set(elements.get(n, "").split()) for n in names[:-1])) if names[:-1] else set()
-            el = (" ".join(sorted(set(res[i]["read"].split()) - expl)) or None) if res[i]["read"] else None
-            P2.append(assign_prompt9(sub, names, len(names) - 1, sub.bands, el))
+            P2.append(assign_prompt9(sub, names, len(names) - 1, sub.bands, left_elements(i, names[:-1])))  # the line its name was asked with
         for i, p, g in zip(named, P2, gen(P2, "assign")):
             sub, name = subs[i], res[i]["names"][-1]
             positions = [b for b, _, _ in sorted(sub.bands, key=lambda x: x[0])]

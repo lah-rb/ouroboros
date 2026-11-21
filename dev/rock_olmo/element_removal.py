@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""Does removing a named mineral's elements from the line doom the end of the chain? (PROCEDURE §31i; the operator,
+2026-11-20: "How often does the element removal remove an element still in the chain? I am wondering if the auto
+removal is partly dooming the end of the chain.")
+
+After each name the fresh chain asks the next on the remainder with the read's elements the names so far do not
+explain (probe_xml7.drive_assign, REMAINDER_ELEMENTS "left"; the corpus's remainder rows carry the same line). The
+subtraction takes every element of a named mineral -- also the ones a mineral still to be named shares (oxygen above
+all), and the elements of a name that is no mineral of the sample.
+
+  A  by design     (no model) the gold names removed in order, the true elements: how much of the left minerals'
+                   elements the line still holds
+  B  in the chain  (the fresh chains on file) the line each later ask had, rebuilt from the chain's read and its names
+                   with each name's elements from the records: the elements of minerals still unfound that are
+                   missing, by what took them -- a right name that shares them, a wrong name, or the read itself
+  E1 the line swapped on the gold-fed cleared asks (--run-lines, bf16 greedy): as trained (`left`, on file), the
+                   elements of the minerals still in the block (`true`), the whole sample's (`whole`), none (the Raman
+                   only rows on file)
+  E2 the chain on its own with nothing removed: chain_scaling.py --run --remainder-elements read (Q8) against the
+                   chains on file
+
+  ./.venv/bin/python element_removal.py --run-lines --line true --model p31g-c7-xml10-r61-s2a --label p31g-s2a --device cuda:0
+  ./.venv/bin/python chain_scaling.py --run --remainder-elements read --ns 3,5,7 --cap "8 a phase" --tuples 100 --form libs \\
+      --rows bench/xml10/element_chain_read_p31g-s2a.libs.jsonl ...
+  ./.venv/bin/python element_removal.py --out bench/xml10/report_element_removal.md
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import glob
+import json
+import os
+
+import abundance_order as AO
+import chain_scaling as CS
+import multi_rows as MR
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+B10 = CS.B10
+NS, TUPLES, CAP = (3, 5, 7), 100, CS.CAPS[1]
+LINES = ("true", "whole")  # the swapped lines run here; "left" and none are on file
+MODELS = AO.MODELS
+
+
+# ── pure (tested) ────────────────────────────────────────────────────
+def els(text: str | None) -> set:
+    return set((text or "").split())
+
+
+def line_after(read: set, removed: list[set]) -> set:
+    """The remainder's line: the read's elements none of the removed minerals holds."""
+    return read - set().union(*removed) if removed else set(read)
+
+
+def design_step(line: set, left: list[set]) -> dict:
+    """One ask against the minerals still left (their element sets, the next first): whether an element of a left
+    mineral is missing from the line, the share of their elements it keeps, the share of the next mineral's it keeps,
+    whether the next has none of its elements in it, whether the line is empty."""
+    need = set().union(*left)
+    return {"lost": bool(need - line), "kept": len(need & line) / len(need), "next_kept": len(left[0] & line) / len(left[0]), "next_none": not (left[0] & line), "empty": not line}
+
+
+def chain_steps(read: set, names: list[str], gold: dict, name_els, hit) -> list[dict]:
+    """The asks a chain made after its first name, with what the line lacked. `gold` = {mineral: its elements} for the
+    sample, `name_els(name)` the elements removed for a name (None: nothing known, nothing removed). Each step k >= 1
+    (k names given) with a mineral still unfound: the line, the elements of unfound minerals missing from it and what
+    took each -- `read` (never in the chain's read), `shared` (a right name holds it), `wrong` (only names of no
+    mineral of the sample hold it) -- and the unfound minerals with none of their elements in the line."""
+    out = []
+    for k in range(1, len(names) + 1):
+        given = names[:k]
+        found = [m for m in gold if any(hit(a, m) for a in given)]
+        unfound = [m for m in gold if m not in found]
+        if not unfound:
+            continue
+        right = set().union(*(gold[m] for m in found)) if found else set()
+        wrong = set().union(*((name_els(a) or set()) for a in given if not any(hit(a, m) for m in gold)))
+        line = read - right - wrong
+        need = set().union(*(gold[m] for m in unfound))
+        missing = need - line
+        cause = {e: "read" if e not in read else "shared" if e in right else "wrong" for e in missing}
+        out.append({"k": k, "line": len(line), "need": len(need), "missing": len(missing), **{c: sum(v == c for v in cause.values()) for c in ("read", "shared", "wrong")},
+                    "unfound": len(unfound), "none_left": sum(not (gold[m] & line) for m in unfound), "empty": not line})  # fmt: skip
+    return out
+
+
+def summarise_steps(steps: list[dict]) -> dict:
+    n = len(steps)
+    if not n:
+        return {"steps": 0}
+    need, unf = sum(s["need"] for s in steps), sum(s["unfound"] for s in steps)
+    return {"steps": n, "any": sum(s["missing"] > 0 for s in steps) / n, "kept": 1 - sum(s["missing"] for s in steps) / need,
+            **{c: sum(s[c] for s in steps) / need for c in ("read", "shared", "wrong")}, "by_wrong": sum(s["wrong"] > 0 for s in steps) / n,
+            "none_left": sum(s["none_left"] for s in steps) / unf, "empty": sum(s["empty"] for s in steps) / n}  # fmt: skip
+
+
+def paired(a: dict, b: dict) -> tuple | None:
+    """The mean of b - a over the keys both hold, with its 95 % interval (normal): (mean, low, high, pairs)."""
+    d = [b[k] - a[k] for k in a if k in b]
+    if len(d) < 2:
+        return None
+    m = sum(d) / len(d)
+    sd = (sum((x - m) ** 2 for x in d) / (len(d) - 1)) ** 0.5
+    h = 1.96 * sd / len(d) ** 0.5
+    return m, m - h, m + h, len(d)
+
+
+# ── the rows ─────────────────────────────────────────────────────────
+def samples(n_tuples: int = TUPLES, ns=NS):
+    """[(t, n, the LIBS sample, its gold names)] of the registered tuples at the probe's shares."""
+    import probe_xml7 as p7
+
+    p7.FORMAT = "xml8"
+    ts, by, peaks, _ = CS.pool_and_tuples(CS.SEED, n_tuples)
+    return [(t, n, s, p7.gold_order(s)) for t, tup in enumerate(ts) for n in ns for s in [CS.mix_sample(tup[:n], by, peaks, CAP, "libs")]], ts, by, peaks
+
+
+def design() -> dict:
+    """{(n, minerals left): [design_step]} over the cleared asks multi_rows builds (the gold names removed in order)."""
+    out = collections.defaultdict(list)
+    for _, n, s, names in samples()[0]:
+        el = {m: els(e) for m, e in s.phases}
+        for j in range(1, n):
+            keep, still = MR.remainder_keep(s, names, j)
+            if len(keep) >= MR.MIN_BANDS and still:
+                out[(n, len(still))].append(design_step(els(MR.elements_left(s, names[:j])), [el[m] for m in still]))
+    return out
+
+
+def line_rows(line: str, n_tuples: int = TUPLES, ns=NS) -> list[dict]:
+    """The cleared asks (multi_rows' remainder rows, with LIBS) with the elements line swapped: `true` = the elements
+    of the minerals still in the block, `whole` = the whole sample's line. Each with the line as trained beside it."""
+    import probe_xml7 as p7
+
+    rows = []
+    for t, n, s, names in samples(n_tuples, ns)[0]:
+        el = dict(s.phases)
+        for j in range(1, n):
+            keep, still = MR.remainder_keep(s, names, j)
+            if len(keep) < MR.MIN_BANDS or not still:
+                continue
+            text = " ".join(sorted(set().union(*(els(el[m]) for m in still)))) if line == "true" else p7.x4.elements_of(s)
+            rows.append({"t": t, "n": n, "form": "libs", "cat": "remainder", "k": j, "phases": names[:j] + still, "declared": names[:j], "stop_due": False, "left": len(still),
+                         "n_bands": len(keep), "line": line, "line_text": text, "line_left": MR.elements_left(s, names[:j]),
+                         "prompt": p7.slot_prompt8(p7.remainder_sample(s, keep), [], text or None)})  # fmt: skip
+    return rows
+
+
+def lines_path(line: str, label: str) -> str:
+    return os.path.join(B10, f"element_lines_{line}_{label}.libs.jsonl")
+
+
+def chain_path(mode: str, label: str) -> str:
+    return os.path.join(B10, f"element_chain_{mode}_{label}.libs.jsonl")
+
+
+def run_lines(args) -> int:
+    import probe_passk as pk
+    import probe_xml7 as p7
+    import registry
+
+    rows = line_rows(args.line, args.tuples)
+    sampler = pk.Sampler(registry.resolve(registry.load(), args.model), args.device)
+    greedy = sampler.greedy([r["prompt"] for r in rows], p7.MAX_NEW["slot"], args.batch)
+    out = args.rows or lines_path(args.line, args.label)
+    with open(out + ".tmp", "w", encoding="utf-8") as fh:
+        for r, g in zip(rows, greedy):
+            cls, right = MR.judge(p7.parse_slot(g), r, p7.STOP, p7.hit)
+            fh.write(json.dumps({**{k: v for k, v in r.items() if k != "prompt"}, "greedy": p7.parse_slot(g), "greedy_class": cls, "greedy_right": right, "model": args.label,
+                                 "backend": "bf16"}, ensure_ascii=False) + "\n")  # fmt: skip
+    os.replace(out + ".tmp", out)
+    print(f"{len(rows)} cleared asks with the {args.line} line -> {out}", flush=True)
+    return 0
+
+
+def read_jsonl(p: str) -> list[dict]:
+    return [json.loads(x) for x in open(p)] if os.path.exists(p) else []
+
+
+def on_file(label: str, form: str) -> list[dict]:
+    """The §31g checks' cleared asks at the probe's sizes (the line as trained with LIBS; no line Raman only)."""
+    rows = MR.unique_rows([json.loads(x) for p in sorted(glob.glob(os.path.join(B10, f"rl_preflight*_{label}.{form}.jsonl"))) for x in open(p)])
+    return [r for r in rows if r["cat"] == "remainder" and r["n"] in NS]
+
+
+# ── the report ───────────────────────────────────────────────────────
+def pct(x, d: int = 0) -> str:
+    return AO.pct(x, d)
+
+
+def right_by_left(rows: list[dict]) -> dict:
+    """{(n, minerals left, 4 = four and more): [right, asked]}."""
+    out = collections.defaultdict(lambda: [0, 0])
+    for r in rows:
+        c = out[(r["n"], min(r["left"], 4))]
+        c[0] += r["greedy_class"] == "missing"
+        c[1] += 1
+    return out
+
+
+def report() -> str:
+    import probe_steps as ps
+    import probe_xml7 as p7
+
+    ss, ts, by, peaks = samples()
+    lower = {m.lower(): m for m in by}
+    rec = lambda a: (lambda m: els(ps.cx.record_elements(by[m])) if m else None)(AO.pool_name(a, lower))  # noqa: E731
+    subset = {tuple(t[:n]) for t in ts for n in NS}
+    out = ["# The elements line after a removal: what it loses and what that costs (element_removal.py, §31i)", "",
+           "The §31f tuples (seed 1, 100) at 3, 5 and 7 minerals, the leader at twice each other mineral, 8 bands a mineral, with LIBS. Rates in %.", "",
+           "## A. By design: the gold names removed in order, the true elements (no model)", "",
+           "| minerals | minerals left | asks | an element of a left mineral is missing from the line | the left minerals' elements still in it | the next mineral's | the next mineral has none of its elements in it | the line is empty |",
+           "|---|---|---|---|---|---|---|---|"]  # fmt: skip
+    for (n, left), v in sorted(design().items(), key=lambda x: (x[0][0], -x[0][1])):
+        m = lambda k: AO.mean([x[k] for x in v])  # noqa: E731
+        out.append(f"| {n} | {left} | {len(v)} | {pct(m('lost'))} | {pct(m('kept'))} | {pct(m('next_kept'))} | {pct(m('next_none'))} | {pct(m('empty'))} |")
+    out += ["", "## B. In the chain on its own: the line each later ask had (the fresh chains on file; each name's elements from the records)", "",
+            "Over the asks made after a name while a mineral of the sample is still unfound. Missing = an element of an unfound mineral that the line lacks; by what took it: a right name that shares it, "
+            "a name of no mineral of the sample (alone), or the chain's read never held it.", "",
+            "| model | minerals | asks | an element of an unfound mineral missing | the unfound minerals' elements still in the line | taken by a right name that shares them | taken by a wrong name alone | never in the read | asks where a wrong name took one | unfound minerals with none of their elements in the line | the line empty |",
+            "|---|---|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
+    for key, label, _ in MODELS:
+        rows = [r for r in read_jsonl(os.path.join(B10, f"chain_scaling_{label}.libs.jsonl")) if r.get("kind") == "chain" and r["cap"] == CAP and r["n"] in NS and r.get("read")]
+        for n in NS:
+            steps = [st for r in rows if r["n"] == n for st in chain_steps(els(r["read"]), r["model_names"], {m: els(ps.cx.record_elements(by[m])) for m in r["names"]}, rec, p7.hit)]
+            s = summarise_steps(steps)
+            if s["steps"]:
+                out.append(f"| {key} | {n} | {s['steps']} | {pct(s['any'])} | {pct(s['kept'])} | {pct(s['shared'])} | {pct(s['wrong'])} | {pct(s['read'])} | {pct(s['by_wrong'])} | {pct(s['none_left'])} | {pct(s['empty'])} |")
+    out += ["", "## E1. The gold-fed cleared asks with the line swapped: a mineral still in the block named", "",
+            "`left` = the line as the corpus trains it (the elements the removed minerals do not explain; on file), `true` = the elements of the minerals still in the block, "
+            "`whole` = the whole sample's line, `none` = the same blocks Raman only (on file).", "",
+            "| model | minerals | minerals left | asks | none | left | true | whole | true − left | whole − left |", "|---|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
+    for key, label, _ in MODELS:
+        cells = {"none": right_by_left(on_file(label, "raman")), "left": right_by_left(on_file(label, "libs")), **{ln: right_by_left(read_jsonl(lines_path(ln, label))) for ln in LINES}}
+        if not cells["true"] and not cells["whole"]:
+            continue
+        for n in NS:
+            for left in (4, 3, 2, 1):
+                if (n, left) not in cells["left"]:
+                    continue
+                v = {k: (c[(n, left)][0] / c[(n, left)][1] if c.get((n, left), [0, 0])[1] else None) for k, c in cells.items()}
+                d = lambda a: "–" if v[a] is None or v["left"] is None else f"{100 * (v[a] - v['left']):+.0f}"  # noqa: E731
+                out.append(f"| {key} | {n} | {'4+' if left == 4 else left} | {cells['left'][(n, left)][1]} | {pct(v['none'])} | {pct(v['left'])} | {pct(v['true'])} | {pct(v['whole'])} | {d('true')} | {d('whole')} |")
+    out += ["", "## E2. The fresh chain on its own, the removal against none (the same 100 tuples)", "",
+            "`left` = the chain as run (on file), `read` = the whole read beside every block (nothing removed).", "",
+            "| model | minerals | line | chains | minerals named | every mineral | names not in it, a chain | named, by place | the chain ends: the floor / the model's stop / a repeat / the gate / the cap of names / a failed assignment |",
+            "|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
+    for key, label, _ in MODELS:
+        got = {"left": [r for r in read_jsonl(os.path.join(B10, f"chain_scaling_{label}.libs.jsonl")) if r.get("kind") == "chain" and r["cap"] == CAP and tuple(r["names"]) in subset],
+               "read": [r for r in read_jsonl(chain_path("read", label)) if r.get("kind") == "chain"]}  # fmt: skip
+        if not got["read"]:
+            continue
+        for n in NS:
+            for mode in ("left", "read"):
+                rows = [dict(r, abund=r["names"]) for r in got[mode] if r["n"] == n]
+                if not rows:
+                    continue
+                s = AO.chain_read(rows, p7.hit)
+                e = collections.Counter(r["ended"] for r in rows)
+                out.append(f"| {key} | {n} | {mode} | {s['chains']} | {pct(s['share'], 1)} | {pct(s['every'], 1)} | {s['extra']:.2f} | {' / '.join(pct(x) for x in s['by_place'])} | "
+                           f"{' / '.join(str(e[k]) for k in ('floor', 'stop', 'repeat', 'gate', 'name cap', 'assign failed'))} |")  # fmt: skip
+            share = {mode: {tuple(r["names"]): r["share"] for r in got[mode] if r["n"] == n} for mode in ("left", "read")}
+            extra = {mode: {tuple(r["names"]): r["extra"] for r in got[mode] if r["n"] == n} for mode in ("left", "read")}
+            d, x = paired(share["left"], share["read"]), paired(extra["left"], extra["read"])
+            if d:
+                out.append(f"| {key} | {n} | read − left, paired | {d[3]} | {100 * d[0]:+.1f} ({100 * d[1]:+.1f} … {100 * d[2]:+.1f}) | | {x[0]:+.2f} ({x[1]:+.2f} … {x[2]:+.2f}) | | |")
+    return "\n".join(out) + "\n"
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--run-lines", action="store_true", help="the cleared asks with the line swapped, one model (bf16, greedy)")
+    ap.add_argument("--line", choices=LINES, default="true")
+    ap.add_argument("--model", default=CS.MODEL)
+    ap.add_argument("--label", default=CS.LABEL)
+    ap.add_argument("--device", default="cuda:0")
+    ap.add_argument("--tuples", type=int, default=TUPLES)
+    ap.add_argument("--batch", type=int, default=48)
+    ap.add_argument("--rows", default="")
+    ap.add_argument("--out", default="")
+    args = ap.parse_args()
+    if args.run_lines:
+        return run_lines(args)
+    text = report()
+    if args.out:
+        with open(args.out + ".tmp", "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(args.out + ".tmp", args.out)
+    print(text)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
