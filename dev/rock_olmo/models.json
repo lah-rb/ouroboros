@@ -1407,6 +1407,24 @@
       "run_dir": "~/models/rock-olmo/p31k-c7-xml11-r65-s2",
       "result": "§31l r65: the diff's dose arm, a continuation of r64's held end (1,526 steps of v7/stage2a11k held at 2.13757e-5, no anneal; 83 minerals lifted as the mineral left and 83 as the mineral named, 72 more diff rows each with their name rows, the partners spread flat; quarter checkpoints kept at steps 382 / 764 / 1,146) — a DIAGNOSTIC endpoint, not a candidate (its row is uneven by design). On 24 held-out pairs a mineral, against r64's held end: the mineral LEFT lifted (about 100 visits against 28) — the line exact 53.2 → 87.0, +35.6 against its control's change (+29.1 … +42.1; D1 EXPOSURE LIFTS THE ROW), the false put-backs 17.1 → 4.5 (D4 FALL WITH EXPOSURE), 53 → 81 already at 43 visits; the mineral NAMED lifted +3.0 of its own, +6.5 against a control that fell 3.5 (D2 lifts by the rule); the look-alikes of the lifted minerals −2.1 against the control (D3 no sign of a prior at the bar; after the rows a small one is measured: 3.9 % of look-alike asks give the lifted twin's line). The held minerals' row slips 2 – 4 points over the stage. GENERAL 51.85, wikitext 34.80 (r64's held end 51.53 / 34.92). The arm cannot size what an extension for every mineral would keep: the prior, the density of the visits and the speed of the lift ride with it (PROCEDURE §31l Result)",
       "fp32": "~/models/rock-olmo/p31k-c7-xml11-r65-s2/final_fp32"
+    },
+    {
+      "name": "p31l-c7-xml11-r66-s2",
+      "date": "2026-11-21",
+      "parent": "p31j-c7-xml11-r64-s2",
+      "path": "~/models/rock-olmo/p31l-c7-xml11-r66-s2/final",
+      "run_dir": "~/models/rock-olmo/p31l-c7-xml11-r66-s2",
+      "result": "§31m r66, the held end: from r64's held end, one stage of v7/stage2a11l (6,802 steps held at 2.13757e-5, 26.34 M tok/h, no fault): the diff topped up to exactly 50 visits a mineral in each place and 100,000 facies first-name rows (GEOROC norms, CGI definitions, USGS deposits; the handheld floor, the cap of 16 bands); quarter checkpoints kept. The facies first name 64.1 → 88.0 on 5,053 held-out asks (+23.9; F1 THE ROW TEACHES); the diff's line exact over the dose arm's five cells 56.8 → 66.2 (+9.4; X1 CARRIES IN PART), false put-backs 15.8 → 9.4 (X2 FALL). GENERAL 51.08, wikitext 35.81, full MMLU 25.42 raw / 27.41 debiased (r64's held end 51.53 / 34.92 / 28.47 / 29.16) (PROCEDURE §31m Result)",
+      "fp32": "~/models/rock-olmo/p31l-c7-xml11-r66-s2/final_fp32"
+    },
+    {
+      "name": "p31l-c7-xml11-r66-s2a",
+      "date": "2026-11-22",
+      "parent": "p31l-c7-xml11-r66-s2",
+      "path": "~/models/rock-olmo/p31l-c7-xml11-r66-s2a/final",
+      "run_dir": "~/models/rock-olmo/p31l-c7-xml11-r66-s2a",
+      "result": "§31m r66, annealed (p31b's anneal; r64-s2a the control) — a candidate on the facies task, level with r61 on the guards. The facies first name right on 87.8 % of held-out rock compositions (r61 70.0, +17.8). The diff: with one mineral left K1 is now MET (put back when held 95.4 %, when not 4.7 %; 21 % of §28d's misses, 33 % of its false put-backs); blocks of two and more minerals stay at §28d's row; the extension for every mineral kept about a third of the dose arm's per-mineral lift, all in the false put-backs. In the chain the diff beside the removal costs at three minerals (−4.0) and is level at five; the standard two-mineral chain with it 87.0 (FAILS); as run 91.9 / 76.9 (G1 holds). The facies row does not carry to the probe tuples' longer blocks (first family −3.3 against r61, F3). G3 holds six of seven (the matrix's read outside upward). GENERAL 51.86, wikitext 36.34 (G4 holds); full MMLU 25.36 raw / 28.17 debiased — 2.3 under r64, 1.7 under r61: flagged (PROCEDURE §31m Result)",
+      "fp32": "~/models/rock-olmo/p31l-c7-xml11-r66-s2a/final_fp32"
     }
   ],
   "groups": [
@@ -2044,6 +2062,16 @@
       "design": "running: §31l the diff's dose arm, a continuation of r64's held end: one stage of v7/stage2a11k (83 minerals lifted as the mineral left and 83 as the mineral named, 72 more diff rows each with their name rows; the partners spread flat; a 3 % refresh of a10g, replay 30 %), held at 2.13757e-5 from p31j-c7-xml11-r64-s2 with its moments, the quarter checkpoints kept, no anneal; Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31l)",
       "models": [
         "p31k-c7-xml11-r65-s2"
+      ]
+    },
+    {
+      "r": 66,
+      "launched": "2026-11-21",
+      "section": "31l",
+      "design": "running: §31m the diff topped up to 50 visits a mineral and 100,000 facies first-name rows, a continuation of r64's held end: one stage of v7/stage2a11l held at 2.13757e-5 from p31j-c7-xml11-r64-s2 with its moments, the quarter checkpoints kept; Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31m)",
+      "models": [
+        "p31l-c7-xml11-r66-s2",
+        "p31l-c7-xml11-r66-s2a"
       ]
     }
   ]

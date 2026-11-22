@@ -10794,3 +10794,57 @@ The largest: twelve names at 1 % in an adakite (albite, anorthite, diopside, hed
 
 **State.** `registry.py next` = r66. The chain checks the corpora, the audit, the eight validation sets, the two reads before and the registry, runs both smokes, registers, and gates the stage on the held rate, the moments, Liger and the eight new losses at step 0. **Nothing has trained: the launch waits for the operator's go.**
 
+### 31m. Result — r66 = `p31l-c7-xml11-r66-s2` / `-s2a`: the facies row teaches its own task by 24 points; the diff extension carries in part — a third of the dose arm's per-mineral lift, all of it in the false put-backs — and K1 now passes; neither carries to the chain or to the probe tuples' crowded blocks (launched on the operator's "Go ahead and launch." 2026-11-21 18:04; the smokes to 18:09; the stage 18:09 – 02:37 11-22, 6,802 steps at 26.34 M tok/h; the held end's bench to 02:45; the anneal 02:45 – 03:57 at 27.31 M tok/h; its bench to 04:06; the readouts 04:06 – 06:24; no fault, no failed ask; `bench/xml10/{report_diff_dose_p31l,report_facies_probe,report_element_removal,report_chain_scaling_p31l,report_rl_checks_p31l}.md`, `bench/xml9/{report_chain_p31l_assign_fresh,report_assign_p31l,report_chain_product_p31l}.md`, `bench/lineage/matrix_p31l-s2a_s1.jsonl`, `bench/p31l_checkins`; the jsonl rows untracked)
+
+**The run.** From r64's held end, the rate, the moments, Liger and the eight new validation sets gated at step 0 (the base's losses r64's last: xml_fim 1.144, replay 2.452). Over the stage: xml_fim 1.144 → 1.063 (a low of 1.016), replay 2.452 → 2.457, fim 2.665 → 2.601, paper_markdown 1.411 → 1.416, reference 0.637 → 0.651. **The facies validation losses** GEOROC 0.764 → 0.350, CGI 0.669 → 0.362, USGS deposits 0.853 → 0.406 — two thirds of each fall by step 300, flat after step 2,500. **The diff validation losses**, the five cells' mean 0.237 → 0.202, a slow slide over the whole stage. The anneal: xml_fim 0.984 → 0.997, replay 2.457 → 2.448. Checkpoints kept at steps 1,701, 3,402, 5,103 and 6,802 (every mineral at about 30, 37, 43 and 50 visits). PSM copy_suffix 0.196 at the held end, 0.204 annealed.
+
+**The registered verdicts (the stage's held end against r64's held end on the same asks unless said).**
+
+| read | r66 | the bar, or the comparison | verdict |
+|---|---|---|---|
+| **X1** the diff's line exact, the five cells together (415 minerals) | 56.8 → **66.2**, +9.4 (+7.7 … +11.2) | +13 carries; under +5 does not | **THE EXTENSION CARRIES IN PART** |
+| **X2** the false put-backs, the five cells | 15.8 → **9.4**, −6.4 (−7.2 … −5.7) | −5 or more | **FALL** |
+| **X4** K1 again: the probe tuples asked fresh, annealed, two minerals with one left — put back when held · when not | 145 / 152 = **95.4** · 13 / 279 = **4.7** | at or over 88.4 · at or under 6.1 | **MET, both clauses** (r64: 93.4 · 8.2) |
+| **X5** the chain with the diff beside the removal − the same model as run, minerals named at 3 / 5 (annealed, the 100 tuples) | **−4.0** (−7.9 … −0.1) / +1.2 (−3.0 … +5.4) | +3 pays; −3 costs | **COSTS** at three by the rule; level at five |
+| **X5** the same − r61 as run | −3.3 (−8.5 … +1.9) / −0.2 (−6.4 … +6.0) | | **DOES NOT PAY** |
+| **X5** the standard two-mineral chain with the diff beside the removal | **87.0** | not more than 2 under 92.4 | **FAILS** (−5.4) |
+| **F1** the facies first name right, 5,053 held-out asks: all · GEOROC · CGI · deposits | 64.1 → **88.0**, +23.9 (+22.6 … +25.3) · +28.2 · +20.9 · +21.6 | +10 overall, +5 each source, intervals clear of zero | **THE ROW TEACHES** |
+| **F3** the first name on the probe tuples' blocks (the §31g first family, annealed, against r61), with LIBS | 75.2 → **71.8**, −3.3 (−6.3 … −0.4) | +3 with the interval clear of zero | **DOES NOT CARRY** (r64 on the same rows −2.2) |
+| **F3** the chain as run on the 200 tuples at 3 / 5 / 7 | 82.2 / 38.9 / 18.5 (r61 83.7 / 41.1 / 16.9) | reported | level, every interval on zero |
+| **G1** the standard chain as run, every phase named: with LIBS · Raman only | **91.9** · **76.9** | not more than 2 under 92.4 · 75.3 | **HOLDS** both (−0.6 · +1.6) |
+| **G3** elements recalled; the first assignment whole LIBS · Raman; the singles' exact set; the matrix's read on two-phase samples; its stop after two names; species → formula; → elements | 99.5; 75.2 · 75.3; 69.6; **98.7**; 99.7; 93.4; 93.5 | 98.8 ±1.5; 74.4 · 73.6 ±3; 69.6 ±3; 96.9 ±1.5; 99.1 ±1; 94.1, 93.6 −2 | **HOLDS** six of seven; the matrix's read **OUTSIDE upward** (+1.8) |
+| **G4** GENERAL · wikitext, annealed | **51.86** · **36.34** | not more than 1.0 under 52.35 · 2.0 over 35.53 | **HOLDS** (−0.49 · +0.81) |
+
+Against r61 the facies row's gain is +17.8 (+16.6 … +18.9) annealed (70.0 → 87.8; GEOROC +19.0, CGI +17.5, deposits +15.9); the anneal costs it nothing (−0.3, on zero).
+
+**X3 — the diff's curve (reported).** The five cells together:
+
+| | r64's held end | step 1,701 | 3,402 | 5,103 | the end (6,802) |
+|---|---|---|---|---|---|
+| a mineral's visits in each place, about | 24 | 30 | 37 | 43 | 50 |
+| the line exact | 56.8 | 61.7 | 62.6 | 66.3 | 66.2 |
+| put back when the block holds it | 87.2 | 89.2 | 86.6 | 87.3 | 86.2 |
+| put back when it does not | 15.8 | 13.8 | 11.7 | 9.6 | 9.4 |
+
+The line rises with the false put-backs falling; the put-back when held does not move. With every mineral treated alike the five cells are five samples of the pool, and they agree within their intervals (the line +7.7 to +12.9 by cell).
+
+**F2 — by size and form (reported; held end · annealed against r64's held end).** Three minerals 66.2 → 88.7 · 88.2; four 58.3 → 85.9 · 87.0; five 48.5 → 84.3 · 82.1 (134 asks). With LIBS 71.8 → 91.0 · 91.3; Raman only 56.6 → 85.1 · 84.4. The curve: 85.2 at the first checkpoint (about 25,000 facies rows), 86.9, 86.3, 88.0 at the end. An answer names a mineral of the rock on 90.8 % of the asks annealed: three in a hundred name another mineral of the rock, nine an outsider.
+
+**General ability (reported).** Held end: GENERAL 51.08, wikitext 35.81, full MMLU 25.42 raw / 27.41 debiased (r64's held end 51.53 / 34.92 / 28.47 / 29.16). Annealed: GENERAL 51.86, wikitext 36.34, full MMLU 25.36 raw / **28.17 debiased** (r64 30.45 / 30.42; r61 28.13 / 29.87). 92 % of the raw MMLU answers are "B" — most of the raw fall is a letter preference — and **2.3 debiased points against r64 remain, under r61 by 1.7: flagged.**
+
+**What the diff extension says, read beside the dose arm.** At 43 visits the arm's lifted cell read the line exact on 80.7 % from 53.2 (+27.5); the same 19 extra visits for every mineral, spread over the stage, give +9.5 (step 5,103), and 26 give +9.4. **An extension for every mineral keeps about a third of the per-mineral lift the arm showed**, and the part it keeps is the false put-backs (−6.4 against the arm's −12.6); the put-back when held, which the arm lifted +7.8, does not move. §31l's Result said the arm could not size this — the prior (83 minerals holding half the left places), the density (a visit every 20 steps against every 262 here) and the speed rode with the visits — and this is the size: most of the arm's lift was the prior and the density. What exposure does buy for all is exactly the clause K1 missed: **with one mineral left the row now makes 21 % of §28d's misses and 33 % of its false put-backs — past §31j's half-error bar on both** (r64 31 % / 69 %); with two left it is §28d's row (108 % / 102 %), with three and more no better (105 % / 257 %).
+
+**Why it does not reach the chain (`report_element_removal.md` G, a reading made after the rows).** On real chains the diff's line beside the removal is exact on 72.1 % (r64 60.4 %) — misses an element of the second mineral on 13.4 % (16.9), keeps one it lacks on 12.2 (20.3), ends on the stop after one name on 2.3 (2.3) — and the standard chain with it names every phase on 87.0 % against 91.9 % as run: lost on the stop 1.9, on a second name given 5.1. The removal's line already serves the second name at two minerals, so every remaining error of the diff is a net cost there; past two the first diff ask is a block of two and more minerals, where no row was shown. The ask's error rates moved; the reason the chain cannot gain did not.
+
+**Why the facies row does not reach the probe tuples (a reading made after the rows).** The facies asks show at most 16 bands (the cap, kept by the operator's ruling) and r66 names a mineral of the rock on 91 % of them; the probe tuples' first family shows eight bands a mineral, 32 – 56 bands at four to seven minerals — longer blocks than any facies row. On the tuples' two- and three-mineral blocks the first name is level (98.0 → 98.0 with LIBS); at four to seven it is lower by 5.0 with LIBS and 7.5 Raman only (r64 3.8 and 6.8): the slip is r64's, deepened a little, and the facies row does not reach blocks longer than it trained.
+
+**What the compositions are and are not.** GEOROC's are CIPW norms of real analyses — real chemistry, ideal anhydrous minerals, no micas or amphiboles. The CGI ones are the definitions' members inside their stated bounds, filled at random, with species and companion minerals I chose. The deposits' are real mineral lists with weights I made from commodity ranks. A CGI ask is a new draw of a trained entry; the GEOROC and deposit asks are compositions no row showed, and the row is as good on them (91.5 and 84.8 at the held end) as on the CGI draws (86.2). What the row learned is the first name of a three-to-five-mineral block of these kinds at the corpus's band count; whether a measured rock spectrum behaves like these renders is untested.
+
+**What went wrong or differs from the plan.** (1) The readouts' chain table prints the two-mineral rows only where the declared diff was run, and r66's was not; computed apart: the diff beside the removal −1.5 (−3.2 … +0.2) and asked fresh −2.0 (−3.9 … −0.1) at two minerals against r66 as run. (2) G3's matrix read came out above its band (98.7 against 96.9 ± 1.5) — the wrong way to call a loss, the rule's way to call it outside. (3) The debiased MMLU loss above. (4) The first corpus build left six minerals at 49 visits; rebuilt with more pairing rounds before the launch (stated in the pre-registration).
+
+**What I expected against what came.** For the diff I stated nothing. For the facies row I wrote that the base "has about thirty points to work on"; it took 24 of them.
+
+**Reading.** (1) **The facies row works where it was asked**: +24 points on held-out rocks of all three kinds, most of it within the first quarter of the rows, kept through the anneal. (2) **The diff extension buys the false put-backs and K1, not the chain**: one mineral left is now a good row; blocks of two and more are §28d's; the chain is level at five and costs at three. (3) **The dose arm overstated what an extension buys by about three times** — the arm's own caveat, now sized. (4) **Neither new row moves the probe tuples**; the crowded-block first name keeps r64's slip. (5) **The base's rows hold** (G1, G3), general ability holds its bars, and MMLU (debiased) is down 2.3 against r64.
+
+**What follows (the direction is the operator's).** r66 is a candidate on the facies task and level with r61 on everything the guards read, at 2.3 debiased MMLU points under r64 and 1.7 under r61. The two open roads the rows point to: a row for the diff on blocks of two and more minerals (the chain's need, still unshown), and facies blocks at the probe tuples' band counts (a ruling on the band limits, held for now).
+

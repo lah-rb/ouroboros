@@ -81,6 +81,16 @@ Over the asks made after a name while a mineral of the sample is still unfound. 
 | r64 | 7 | 3 | 100 | 47 | 47 | 61 | – | +14 | – |
 | r64 | 7 | 2 | 100 | 66 | 64 | 87 | – | +23 | – |
 | r64 | 7 | 1 | 88 | 73 | 83 | 100 | – | +17 | – |
+| r66 | 3 | 2 | 99 | 84 | 87 | 96 | – | +9 | – |
+| r66 | 3 | 1 | 93 | 88 | 94 | 98 | – | +4 | – |
+| r66 | 5 | 4+ | 100 | 52 | 53 | 55 | – | +2 | – |
+| r66 | 5 | 3 | 99 | 51 | 54 | 72 | – | +18 | – |
+| r66 | 5 | 2 | 100 | 66 | 82 | 91 | – | +9 | – |
+| r66 | 5 | 1 | 93 | 83 | 90 | 99 | – | +9 | – |
+| r66 | 7 | 4+ | 298 | 33 | 38 | 41 | – | +3 | – |
+| r66 | 7 | 3 | 100 | 52 | 52 | 65 | – | +13 | – |
+| r66 | 7 | 2 | 100 | 64 | 66 | 87 | – | +21 | – |
+| r66 | 7 | 1 | 88 | 75 | 84 | 98 | – | +14 | – |
 
 ## E4. The gold-fed cleared asks with the near-universal elements spared: a mineral still in the block named
 
@@ -185,6 +195,41 @@ After the first minerals are named, on the bands they leave: which of the read's
 | 7 | 1 | 88 | 1 | 0 | 86 (262) | 82 | 55 (1059) | 5 | 70 |
 | 7 | none: the stop is due | 97 | 0 | 0 | – (0) | – | 61 (1614) | 6 | – |
 
+### r64, held end: asked fresh -- the last name alone beside the line it was asked with (added 2026-11-21)
+
+| minerals | minerals left | asks | the line exact | the stop said | put back when the block holds it | the bar (half the old row's misses) | put back when it does not | the bar (half its false positives) | the elements no name took kept |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | none: the stop is due | 100 | 100 | 100 | – (0) | – | 0 (431) | 8 | – |
+| 2 | 1 | 100 | 69 | 0 | 94 (152) | 88 | 11 (279) | 6 | 97 |
+| 2 | none: the stop is due | 100 | 92 | 92 | – (0) | – | 6 (475) | 8 | – |
+| 3 | 2 | 99 | 11 | 0 | 75 (205) | 86 | 21 (225) | 5 | 82 |
+| 3 | 1 | 93 | 66 | 0 | 92 (144) | 88 | 11 (312) | 7 | 98 |
+| 3 | none: the stop is due | 99 | 83 | 83 | – (0) | – | 15 (433) | 8 | – |
+| 5 | 4+ | 100 | 2 | 0 | 75 (272) | 84 | 35 (164) | 4 | 74 |
+| 5 | 3 | 99 | 6 | 0 | 70 (267) | 84 | 26 (206) | 5 | 75 |
+| 5 | 2 | 100 | 6 | 0 | 74 (216) | 87 | 23 (239) | 6 | 82 |
+| 5 | 1 | 93 | 68 | 0 | 96 (138) | 88 | 10 (303) | 6 | 97 |
+| 5 | none: the stop is due | 99 | 7 | 7 | – (0) | – | 74 (427) | 8 | – |
+| 7 | 4+ | 298 | 0 | 0 | 72 (903) | 83 | 37 (470) | 4 | 69 |
+| 7 | 3 | 100 | 4 | 0 | 72 (247) | 85 | 24 (195) | 5 | 75 |
+| 7 | 2 | 100 | 14 | 0 | 75 (207) | 86 | 20 (249) | 5 | 82 |
+| 7 | 1 | 88 | 67 | 0 | 94 (122) | 89 | 11 (265) | 6 | 98 |
+| 7 | none: the stop is due | 97 | 0 | 0 | – (0) | – | 82 (429) | 8 | – |
+
+### r64, held end, asked fresh: where it stands between §28d's bands → elements row and gold (the same decisions; 100 % of §28d's errors = that row, 50 % = §31j's bar, 0 = gold)
+
+| minerals left | elements | decisions (held / not) | put back when held: the model | §28d's row | gold | its misses, % of §28d's | put back when not: the model | §28d's row | gold | its false put-backs, % of §28d's |
+|---|---|---|---|---|---|---|---|---|---|---|
+| one | all | 556 / 1159 | 94 | 77 | 100 | 25 | 10.7 | 12.7 | 0 | 85 |
+| one | O H Si Ca Al | 481 / 393 | 95 | 83 | 100 | 30 | 8.9 | 26.0 | 0 | 34 |
+| one | the other 62 | 75 / 766 | 91 | 40 | 100 | 16 | 11.6 | 5.8 | 0 | 200 |
+| two | all | 628 / 713 | 75 | 72 | 100 | 91 | 21.2 | 10.4 | 0 | 203 |
+| two | O H Si Ca Al | 502 / 180 | 80 | 80 | 100 | 100 | 25.0 | 25.1 | 0 | 99 |
+| two | the other 62 | 126 / 533 | 51 | 39 | 100 | 80 | 19.9 | 5.5 | 0 | 364 |
+| three or more | all | 1689 / 1035 | 72 | 67 | 100 | 85 | 31.8 | 8.2 | 0 | 387 |
+| three or more | O H Si Ca Al | 1236 / 175 | 83 | 78 | 100 | 78 | 40.6 | 23.2 | 0 | 175 |
+| three or more | the other 62 | 453 / 860 | 43 | 37 | 100 | 91 | 30.0 | 5.1 | 0 | 583 |
+
 ### r64: every name so far declared beside the whole read
 
 | minerals | minerals left | asks | the line exact | the stop said | put back when the block holds it | the bar (half the old row's misses) | put back when it does not | the bar (half its false positives) | the elements no name took kept |
@@ -241,6 +286,118 @@ After the first minerals are named, on the bands they leave: which of the read's
 | three or more | O H Si Ca Al | 1236 / 175 | 79 | 78 | 100 | 95 | 28.6 | 23.2 | 0 | 123 |
 | three or more | the other 62 | 453 / 860 | 46 | 37 | 100 | 86 | 26.0 | 5.1 | 0 | 506 |
 
+### r66, held end: every name so far declared beside the whole read
+
+| minerals | minerals left | asks | the line exact | the stop said | put back when the block holds it | the bar (half the old row's misses) | put back when it does not | the bar (half its false positives) | the elements no name took kept |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | none: the stop is due | 100 | 100 | 100 | – (0) | – | 0 (431) | 8 | – |
+| 2 | 1 | 100 | 79 | 0 | 95 (152) | 88 | 6 (279) | 6 | 98 |
+| 2 | none: the stop is due | 100 | 100 | 100 | – (0) | – | 0 (754) | 7 | – |
+| 3 | 2 | 99 | 5 | 0 | 72 (205) | 86 | 13 (225) | 5 | 73 |
+| 3 | 1 | 93 | 1 | 76 | 7 (182) | 87 | 2 (513) | 6 | 7 |
+| 3 | none: the stop is due | 99 | 100 | 100 | – (0) | – | 0 (989) | 7 | – |
+| 5 | 4+ | 100 | 0 | 0 | 60 (272) | 84 | 16 (164) | 4 | 60 |
+| 5 | 3 | 99 | 0 | 33 | 18 (364) | 82 | 10 (368) | 4 | 26 |
+| 5 | 2 | 100 | 1 | 29 | 42 (354) | 82 | 14 (609) | 5 | 44 |
+| 5 | 1 | 93 | 5 | 70 | 22 (232) | 84 | 9 (864) | 5 | 27 |
+| 5 | none: the stop is due | 99 | 61 | 61 | – (0) | – | 18 (1350) | 6 | – |
+| 7 | 4+ | 298 | 0 | 38 | 29 (1253) | 81 | 10 (902) | 3 | 32 |
+| 7 | 3 | 100 | 0 | 53 | 27 (503) | 80 | 10 (665) | 4 | 21 |
+| 7 | 2 | 100 | 0 | 18 | 53 (434) | 81 | 23 (914) | 4 | 41 |
+| 7 | 1 | 88 | 1 | 3 | 67 (262) | 82 | 32 (1059) | 5 | 54 |
+| 7 | none: the stop is due | 97 | 3 | 3 | – (0) | – | 44 (1614) | 6 | – |
+
+### r66, held end: asked fresh -- the last name alone beside the line it was asked with (added 2026-11-21)
+
+| minerals | minerals left | asks | the line exact | the stop said | put back when the block holds it | the bar (half the old row's misses) | put back when it does not | the bar (half its false positives) | the elements no name took kept |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | none: the stop is due | 100 | 100 | 100 | – (0) | – | 0 (431) | 8 | – |
+| 2 | 1 | 100 | 79 | 0 | 95 (152) | 88 | 6 (279) | 6 | 98 |
+| 2 | none: the stop is due | 100 | 98 | 98 | – (0) | – | 2 (475) | 8 | – |
+| 3 | 2 | 99 | 5 | 0 | 72 (205) | 86 | 13 (225) | 5 | 74 |
+| 3 | 1 | 93 | 80 | 0 | 95 (144) | 88 | 5 (312) | 7 | 98 |
+| 3 | none: the stop is due | 99 | 95 | 95 | – (0) | – | 5 (433) | 8 | – |
+| 5 | 4+ | 100 | 0 | 0 | 60 (272) | 84 | 16 (164) | 4 | 60 |
+| 5 | 3 | 99 | 2 | 0 | 60 (267) | 84 | 17 (206) | 5 | 62 |
+| 5 | 2 | 100 | 7 | 0 | 71 (216) | 87 | 9 (239) | 6 | 73 |
+| 5 | 1 | 93 | 82 | 0 | 98 (138) | 88 | 5 (303) | 6 | 97 |
+| 5 | none: the stop is due | 99 | 48 | 48 | – (0) | – | 36 (427) | 8 | – |
+| 7 | 4+ | 298 | 0 | 0 | 59 (903) | 83 | 14 (470) | 4 | 55 |
+| 7 | 3 | 100 | 2 | 0 | 61 (247) | 85 | 13 (195) | 5 | 63 |
+| 7 | 2 | 100 | 9 | 0 | 70 (207) | 86 | 9 (249) | 5 | 74 |
+| 7 | 1 | 88 | 80 | 0 | 97 (122) | 89 | 7 (265) | 6 | 97 |
+| 7 | none: the stop is due | 97 | 23 | 23 | – (0) | – | 59 (429) | 8 | – |
+
+### r66, held end, asked fresh: where it stands between §28d's bands → elements row and gold (the same decisions; 100 % of §28d's errors = that row, 50 % = §31j's bar, 0 = gold)
+
+| minerals left | elements | decisions (held / not) | put back when held: the model | §28d's row | gold | its misses, % of §28d's | put back when not: the model | §28d's row | gold | its false put-backs, % of §28d's |
+|---|---|---|---|---|---|---|---|---|---|---|
+| one | all | 556 / 1159 | 96 | 77 | 100 | 17 | 5.7 | 12.7 | 0 | 45 |
+| one | O H Si Ca Al | 481 / 393 | 96 | 83 | 100 | 22 | 4.6 | 26.0 | 0 | 18 |
+| one | the other 62 | 75 / 766 | 95 | 40 | 100 | 9 | 6.3 | 5.8 | 0 | 108 |
+| two | all | 628 / 713 | 71 | 72 | 100 | 105 | 10.4 | 10.4 | 0 | 100 |
+| two | O H Si Ca Al | 502 / 180 | 79 | 80 | 100 | 108 | 17.2 | 25.1 | 0 | 69 |
+| two | the other 62 | 126 / 533 | 38 | 39 | 100 | 101 | 8.1 | 5.5 | 0 | 148 |
+| three or more | all | 1689 / 1035 | 59 | 67 | 100 | 122 | 14.9 | 8.2 | 0 | 181 |
+| three or more | O H Si Ca Al | 1236 / 175 | 72 | 78 | 100 | 128 | 18.9 | 23.2 | 0 | 81 |
+| three or more | the other 62 | 453 / 860 | 26 | 37 | 100 | 117 | 14.1 | 5.1 | 0 | 274 |
+
+### r66: every name so far declared beside the whole read
+
+| minerals | minerals left | asks | the line exact | the stop said | put back when the block holds it | the bar (half the old row's misses) | put back when it does not | the bar (half its false positives) | the elements no name took kept |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | none: the stop is due | 100 | 99 | 99 | – (0) | – | 0 (431) | 8 | – |
+| 2 | 1 | 100 | 84 | 0 | 95 (152) | 88 | 5 (279) | 6 | 99 |
+| 2 | none: the stop is due | 100 | 100 | 100 | – (0) | – | 0 (754) | 7 | – |
+| 3 | 2 | 99 | 6 | 0 | 72 (205) | 86 | 12 (225) | 5 | 77 |
+| 3 | 1 | 93 | 9 | 65 | 18 (182) | 87 | 4 (513) | 6 | 25 |
+| 3 | none: the stop is due | 99 | 100 | 100 | – (0) | – | 0 (989) | 7 | – |
+| 5 | 4+ | 100 | 0 | 0 | 68 (272) | 84 | 21 (164) | 4 | 67 |
+| 5 | 3 | 99 | 1 | 4 | 49 (364) | 82 | 22 (368) | 4 | 47 |
+| 5 | 2 | 100 | 1 | 13 | 58 (354) | 82 | 24 (609) | 5 | 57 |
+| 5 | 1 | 93 | 6 | 54 | 41 (232) | 84 | 15 (864) | 5 | 41 |
+| 5 | none: the stop is due | 99 | 18 | 18 | – (0) | – | 43 (1350) | 6 | – |
+| 7 | 4+ | 298 | 0 | 16 | 47 (1253) | 81 | 25 (902) | 3 | 46 |
+| 7 | 3 | 100 | 0 | 31 | 48 (503) | 80 | 22 (665) | 4 | 37 |
+| 7 | 2 | 100 | 0 | 2 | 71 (434) | 81 | 38 (914) | 4 | 50 |
+| 7 | 1 | 88 | 1 | 0 | 78 (262) | 82 | 43 (1059) | 5 | 51 |
+| 7 | none: the stop is due | 97 | 0 | 0 | – (0) | – | 51 (1614) | 6 | – |
+
+### r66: asked fresh -- the last name alone beside the line it was asked with (added 2026-11-21)
+
+| minerals | minerals left | asks | the line exact | the stop said | put back when the block holds it | the bar (half the old row's misses) | put back when it does not | the bar (half its false positives) | the elements no name took kept |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | none: the stop is due | 100 | 99 | 99 | – (0) | – | 0 (431) | 8 | – |
+| 2 | 1 | 100 | 84 | 0 | 95 (152) | 88 | 5 (279) | 6 | 99 |
+| 2 | none: the stop is due | 100 | 97 | 97 | – (0) | – | 2 (475) | 8 | – |
+| 3 | 2 | 99 | 6 | 0 | 72 (205) | 86 | 12 (225) | 5 | 77 |
+| 3 | 1 | 93 | 84 | 0 | 95 (144) | 88 | 3 (312) | 7 | 98 |
+| 3 | none: the stop is due | 99 | 95 | 95 | – (0) | – | 5 (433) | 8 | – |
+| 5 | 4+ | 100 | 0 | 0 | 68 (272) | 84 | 21 (164) | 4 | 67 |
+| 5 | 3 | 99 | 3 | 0 | 65 (267) | 84 | 18 (206) | 5 | 69 |
+| 5 | 2 | 100 | 11 | 0 | 71 (216) | 87 | 9 (239) | 6 | 76 |
+| 5 | 1 | 93 | 85 | 0 | 95 (138) | 88 | 4 (303) | 6 | 99 |
+| 5 | none: the stop is due | 99 | 20 | 20 | – (0) | – | 59 (427) | 8 | – |
+| 7 | 4+ | 298 | 0 | 0 | 65 (903) | 83 | 24 (470) | 4 | 62 |
+| 7 | 3 | 100 | 1 | 0 | 62 (247) | 85 | 15 (195) | 5 | 69 |
+| 7 | 2 | 100 | 13 | 0 | 66 (207) | 86 | 11 (249) | 5 | 77 |
+| 7 | 1 | 88 | 81 | 0 | 95 (122) | 89 | 6 (265) | 6 | 99 |
+| 7 | none: the stop is due | 97 | 8 | 8 | – (0) | – | 74 (429) | 8 | – |
+
+### r66, asked fresh: where it stands between §28d's bands → elements row and gold (the same decisions; 100 % of §28d's errors = that row, 50 % = §31j's bar, 0 = gold)
+
+| minerals left | elements | decisions (held / not) | put back when held: the model | §28d's row | gold | its misses, % of §28d's | put back when not: the model | §28d's row | gold | its false put-backs, % of §28d's |
+|---|---|---|---|---|---|---|---|---|---|---|
+| one | all | 556 / 1159 | 95 | 77 | 100 | 21 | 4.2 | 12.7 | 0 | 33 |
+| one | O H Si Ca Al | 481 / 393 | 96 | 83 | 100 | 23 | 3.1 | 26.0 | 0 | 12 |
+| one | the other 62 | 75 / 766 | 89 | 40 | 100 | 18 | 4.8 | 5.8 | 0 | 83 |
+| two | all | 628 / 713 | 70 | 72 | 100 | 108 | 10.7 | 10.4 | 0 | 102 |
+| two | O H Si Ca Al | 502 / 180 | 78 | 80 | 100 | 112 | 15.0 | 25.1 | 0 | 60 |
+| two | the other 62 | 126 / 533 | 37 | 39 | 100 | 104 | 9.2 | 5.5 | 0 | 168 |
+| three or more | all | 1689 / 1035 | 65 | 67 | 100 | 105 | 21.1 | 8.2 | 0 | 257 |
+| three or more | O H Si Ca Al | 1236 / 175 | 77 | 78 | 100 | 104 | 21.7 | 23.2 | 0 | 93 |
+| three or more | the other 62 | 453 / 860 | 34 | 37 | 100 | 106 | 20.9 | 5.1 | 0 | 407 |
+
 
 ## G. The standard two-phase chain under each wiring of the diff (mf2, seeds 1 – 3, with LIBS) — a reading of the rows on file, made after the results (§31k)
 
@@ -278,6 +435,27 @@ The chains the readouts ran, split by the line the second name was asked with ag
 | the diff beside the removal | only O | 1188 | 94.5 | 97.7 | -3.2 |
 | the diff beside the removal | O and H only | 1011 | 94.2 | 97.7 | -3.6 |
 | the diff beside the removal | a further element | 1709 | 79.7 | 88.9 | -9.2 |
+
+### r66: the chains
+
+| the line | chains | every phase named | the same model as run | lost: named whole as run, not here | of them on the diff's stop after one name | of them with a second name given | won |
+|---|---|---|---|---|---|---|---|
+| the diff beside the removal | 4528 | 87.0 | 91.9 | 7.2 | 1.9 | 5.1 | 2.4 |
+
+### r66: by the line the second name was asked with (the first name a mineral of the sample)
+
+| the line | chains | exact: share · every phase named | misses an element of the second mineral | keeps one it lacks | the diff's stop | missed elements: shared with the first / the second's alone |
+|---|---|---|---|---|---|---|
+| the diff beside the removal | 4382 | 72.1 · 98.5 | 13.4 · 62.3 | 12.2 · 83.2 | 2.3 · 0.0 | 744 / 28 |
+
+### r66: by what the pair shares
+
+| the line | the pair shares | chains | every phase named | the same model as run | the difference |
+|---|---|---|---|---|---|
+| the diff beside the removal | no element | 492 | 96.7 | 97.4 | -0.6 |
+| the diff beside the removal | only O | 1184 | 95.6 | 98.5 | -2.9 |
+| the diff beside the removal | O and H only | 1006 | 93.9 | 97.9 | -4.0 |
+| the diff beside the removal | a further element | 1707 | 80.4 | 88.5 | -8.1 |
 
 
 ## H. r64's chain as run against r61's — no diff step, the removal's line; paired on the same items (a reading of the rows on file, §31k)
@@ -328,6 +506,57 @@ Each difference with its 95 % interval over the pairs. About fifty intervals are
 | Raman only | the cleared block, three or more left | 996 | 45.6 | 43.6 | -2.0 (-4.7 … +0.7) |
 | Raman only | the cleared block, every row | 2051 | 61.5 | 61.4 | -0.1 (-1.7 … +1.5) |
 | Raman only | the declared slot, a mineral due | 2100 | 15.7 | 15.4 | -0.2 (-1.3 … +0.8) |
+| Raman only | the stop, every mineral declared | 600 | 100.0 | 100.0 | +0.0 (+0.0 … +0.0) |
+
+
+## H. r66's chain as run against r61's — no diff step, the removal's line; paired on the same items (a reading of the rows on file, §31k)
+
+Each difference with its 95 % interval over the pairs. About fifty intervals are read here: two or three clear of zero by chance alone are expected.
+
+### The fresh chain on the probe tuples (8 bands a mineral)
+
+| form | minerals | tuples | minerals named: r61 | r66 | r66 − r61 | every mineral named: r61 | r66 | r66 − r61 | the first name a mineral of the sample: r61 | r66 | r66 − r61 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| with LIBS | 2 | 200 | 97.2 | 97.0 | -0.2 (-1.7 … +1.2) | 94.5 | 94.5 | +0.0 (-2.8 … +2.8) | 98.5 | 97.5 | -1.0 (-2.4 … +0.4) |
+| with LIBS | 3 | 200 | 83.7 | 82.2 | -1.5 (-5.0 … +2.0) | 61.0 | 59.5 | -1.5 (-8.5 … +5.5) | 93.0 | 94.0 | +1.0 (-2.4 … +4.4) |
+| with LIBS | 5 | 200 | 41.1 | 38.9 | -2.2 (-6.6 … +2.2) | 5.5 | 3.5 | -2.0 (-5.4 … +1.4) | 67.0 | 66.0 | -1.0 (-6.7 … +4.7) |
+| with LIBS | 7 | 200 | 16.9 | 18.5 | +1.6 (-0.8 … +4.1) | 0.0 | 0.0 | +0.0 (+0.0 … +0.0) | 40.0 | 32.5 | -7.5 (-13.4 … -1.6) |
+| Raman only | 2 | 200 | 92.5 | 92.5 | +0.0 (-2.8 … +2.8) | 87.5 | 87.0 | -0.5 (-4.8 … +3.8) | 94.5 | 95.5 | +1.0 (-1.8 … +3.8) |
+| Raman only | 3 | 200 | 74.0 | 72.8 | -1.2 (-4.3 … +2.0) | 44.5 | 45.5 | +1.0 (-5.7 … +7.7) | 88.0 | 88.0 | +0.0 (-2.8 … +2.8) |
+| Raman only | 5 | 200 | 32.2 | 30.6 | -1.6 (-5.0 … +1.8) | 1.0 | 0.5 | -0.5 (-2.2 … +1.2) | 66.5 | 62.5 | -4.0 (-8.8 … +0.8) |
+| Raman only | 7 | 200 | 13.9 | 14.9 | +1.0 (-1.3 … +3.3) | 0.0 | 0.0 | +0.0 (+0.0 … +0.0) | 40.5 | 32.5 | -8.0 (-13.6 … -2.4) |
+
+### The standard sets (mf2, seeds 1 – 3)
+
+`right in only one` is over every phase named for the two-phase sets and over the exact set for the singles.
+
+| set | samples | every phase named: r61 | r66 | r66 − r61 | the exact set: r61 | r66 | r66 − r61 | the partition right: r61 | r66 | r66 − r61 | the same names in the same order | right in only r61 / only r66 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| two-phase, with LIBS | 4528 | 92.4 | 91.9 | -0.6 (-1.3 … +0.2) | 91.3 | 91.2 | -0.1 (-0.9 … +0.7) | 66.4 | 67.0 | +0.6 (-0.6 … +1.9) | 85.8 | 3.6 / 3.0 |
+| two-phase, Raman only | 4528 | 75.3 | 76.9 | +1.6 (+0.5 … +2.8) | 74.7 | 76.1 | +1.5 (+0.3 … +2.6) | 56.5 | 58.6 | +2.0 (+0.7 … +3.4) | 72.3 | 6.9 / 8.5 |
+| singles, every set | 8528 | 75.7 | 75.4 | -0.3 (-0.8 … +0.3) | 69.6 | 69.6 | -0.0 (-0.6 … +0.5) | 61.0 | 60.2 | -0.8 (-1.4 … -0.2) | 76.5 | 3.5 / 3.4 |
+
+### The gold-fed rows of the §31g checks (greedy right; with LIBS the cleared block is asked beside the removal's line)
+
+| form | row | rows | r61 | r66 | r66 − r61 |
+|---|---|---|---|---|---|
+| with LIBS | the first name, two and three minerals | 200 | 98.0 | 98.0 | +0.0 (-2.8 … +2.8) |
+| with LIBS | the first name, four and five | 200 | 80.0 | 77.0 | -3.0 (-8.2 … +2.2) |
+| with LIBS | the first name, six and seven | 200 | 47.5 | 40.5 | -7.0 (-13.6 … -0.4) |
+| with LIBS | the cleared block asked fresh, one mineral left | 557 | 91.6 | 90.8 | -0.7 (-2.8 … +1.3) |
+| with LIBS | the cleared block, two left | 498 | 80.7 | 77.7 | -3.0 (-6.1 … +0.1) |
+| with LIBS | the cleared block, three or more left | 996 | 52.2 | 49.8 | -2.4 (-5.3 … +0.5) |
+| with LIBS | the cleared block, every row | 2051 | 69.8 | 67.7 | -2.1 (-3.8 … -0.4) |
+| with LIBS | the declared slot, a mineral due | 2100 | 22.5 | 21.7 | -0.9 (-2.2 … +0.4) |
+| with LIBS | the stop, every mineral declared | 600 | 100.0 | 99.8 | -0.2 (-0.5 … +0.2) |
+| Raman only | the first name, two and three minerals | 200 | 90.5 | 92.0 | +1.5 (-1.4 … +4.4) |
+| Raman only | the first name, four and five | 200 | 75.0 | 68.5 | -6.5 (-11.1 … -1.9) |
+| Raman only | the first name, six and seven | 200 | 48.0 | 39.5 | -8.5 (-15.0 … -2.0) |
+| Raman only | the cleared block asked fresh, one mineral left | 557 | 83.8 | 84.2 | +0.4 (-2.1 … +2.8) |
+| Raman only | the cleared block, two left | 498 | 68.3 | 69.1 | +0.8 (-2.5 … +4.1) |
+| Raman only | the cleared block, three or more left | 996 | 45.6 | 43.3 | -2.3 (-5.2 … +0.6) |
+| Raman only | the cleared block, every row | 2051 | 61.5 | 60.7 | -0.8 (-2.6 … +0.9) |
+| Raman only | the declared slot, a mineral due | 2100 | 15.7 | 15.3 | -0.3 (-1.4 … +0.7) |
 | Raman only | the stop, every mineral declared | 600 | 100.0 | 100.0 | +0.0 (+0.0 … +0.0) |
 
 
@@ -496,3 +725,24 @@ The diff rows are flat by mineral (every mineral 23 – 24 times in each place),
 | r64 | 7 | diff − r61's chain as run, paired | 100 | -5.9 (-9.1 … -2.6) | | | | |
 | r64 | 7 | diff_fresh − r61's chain as run, paired | 100 | -3.0 (-6.2 … +0.2) | | | | |
 | r64 | 7 | diff_beside − r61's chain as run, paired | 100 | -2.4 (-5.7 … +0.9) | | | | |
+| r66 | 3 | left | 100 | 85.7 | 66.0 | 0.51 | 97 / 84 / 76 | 98 / 0 / 0 / 2 / 0 / 0 |
+| r66 | 3 | diff_fresh | 100 | 69.7 | 29.0 | 0.89 | 96 / 63 / 50 | 52 / 39 / 3 / 6 / 0 / 0 |
+| r66 | 3 | diff_beside | 100 | 81.7 | 55.0 | 0.59 | 98 / 75 / 72 | 82 / 10 / 2 / 6 / 0 / 0 |
+| r66 | 3 | diff_fresh − left, paired | 100 | -16.0 (-20.9 … -11.1) | | +0.38 (+0.15 … +0.61) | | |
+| r66 | 3 | diff_beside − left, paired | 100 | -4.0 (-7.9 … -0.1) | | +0.08 (-0.11 … +0.27) | | |
+| r66 | 3 | diff_fresh − r61's chain as run, paired | 100 | -15.3 (-21.5 … -9.1) | | | | |
+| r66 | 3 | diff_beside − r61's chain as run, paired | 100 | -3.3 (-8.5 … +1.9) | | | | |
+| r66 | 5 | left | 100 | 39.6 | 5.0 | 4.15 | 67 / 42 / 36 / 31 / 22 | 82 / 0 / 1 / 11 / 6 / 0 |
+| r66 | 5 | diff_fresh | 100 | 29.8 | 0.0 | 3.71 | 68 / 27 / 16 / 24 / 14 | 16 / 44 / 30 / 9 / 1 / 0 |
+| r66 | 5 | diff_beside | 100 | 40.8 | 5.0 | 3.79 | 69 / 37 / 35 / 34 / 29 | 53 / 13 / 12 / 20 / 2 / 0 |
+| r66 | 5 | diff_fresh − left, paired | 100 | -9.8 (-14.1 … -5.5) | | -0.44 (-0.85 … -0.03) | | |
+| r66 | 5 | diff_beside − left, paired | 100 | +1.2 (-3.0 … +5.4) | | -0.36 (-0.71 … -0.01) | | |
+| r66 | 5 | diff_fresh − r61's chain as run, paired | 100 | -11.2 (-17.1 … -5.3) | | | | |
+| r66 | 5 | diff_beside − r61's chain as run, paired | 100 | -0.2 (-6.4 … +6.0) | | | | |
+| r66 | 7 | left | 100 | 18.6 | 0.0 | 5.80 | 45 / 22 / 15 / 13 / 7 / 18 / 10 | 35 / 0 / 4 / 13 / 48 / 0 |
+| r66 | 7 | diff_fresh | 100 | 13.9 | 0.0 | 5.18 | 35 / 14 / 12 / 11 / 7 / 8 / 10 | 11 / 21 / 36 / 5 / 27 / 0 |
+| r66 | 7 | diff_beside | 100 | 16.6 | 0.0 | 5.69 | 42 / 17 / 12 / 13 / 10 / 14 / 8 | 26 / 9 / 12 / 13 / 40 / 0 |
+| r66 | 7 | diff_fresh − left, paired | 100 | -4.7 (-7.6 … -1.8) | | -0.62 (-1.05 … -0.19) | | |
+| r66 | 7 | diff_beside − left, paired | 100 | -2.0 (-4.7 … +0.7) | | -0.11 (-0.43 … +0.21) | | |
+| r66 | 7 | diff_fresh − r61's chain as run, paired | 100 | -4.0 (-7.6 … -0.4) | | | | |
+| r66 | 7 | diff_beside − r61's chain as run, paired | 100 | -1.3 (-4.7 … +2.1) | | | | |
