@@ -10736,3 +10736,61 @@ The largest: twelve names at 1 % in an adakite (albite, anorthite, diopside, hed
 
 **What this changes in the proposal.** (1) The bands shown is now the decision that sizes the systems: at the cap the row teaches six-mineral blocks, at eight bands a mineral ten-mineral ones at twice the tokens. (2) GEOROC alone is narrow (23 names, one dominant first name); the deposit lists on host rocks from the vocabularies are the route to breadth, at the cost of amounts that are ranks. (3) To be confirmed before any of it is stored: that the deposit file is what the operator meant, and the terms of the CGI file, GEOROC and BGS.
 
+### 31m. r66 built and pre-registered — `p31l-c7-xml11-r66-s2` / `-s2a`: the diff to a clean 50 visits and 100,000 facies first-name rows in one stage; NOT launched (2026-11-21; operator: "You USGS interpretation is correct. Knowing the project we will side with the handheld floor. I believe CGI is CC BY 4.0 from github, so this might be a good avenue for estimating additional realish compositions. I think we keep the current corpus band imits since we have not moved p lineage yet. I think shooting for a clean 50 mineral diff visits in conjunction fits the timeline I would like to see as well."; `facies.py`, `corpus_facies.py`, `facies_probe.py`, `corpus_diff.py --top-up / --dose-probe / --facies`, `corpus_xml2.mixture_sample(shares=)`, `diff_dose.py --flat`, their tests; `~/corpora/mineral-refs/{macrostrat,cgi_simple_lithology,mrds}` with `_acquire/litho_vocabs.py`; `bench/xml10/report_facies_compositions.md`, `report_facies_probe.md`; `~/tmp/p31l_chain.sh`, `~/tmp/p31l_readouts.sh`, `~/tmp/r66_replay.sh`)
+
+**Settled by the operator.** The first ID is the owner of the strongest band. The floor is the handheld unit's. The corpus's band limits stand (the cap of 16 shown bands). The facies rows at the upper end, 100,000. The diff to a clean 50 visits a mineral, in the same stage. The CGI vocabulary's licence is confirmed: the repository's LICENSE is the CC BY 4.0 deed and its README says so. The USGS source is the Mineral Resources Data System.
+
+**The sources, stored** (`_acquire/litho_vocabs.py`, each folder with a manifest): Macrostrat's definitions (not yet used by a row), the CGI Simple Lithology file with its licence, the USGS deposit file. GEOROC was on disk; its terms are still to be confirmed.
+
+**The compositions (`facies.py`; one form: the pool's minerals and their weights).**
+- *GEOROC*: the CIPW norm of a real whole-rock analysis (`georoc_norm`), 71 igneous rock types drawn flat.
+- *CGI*: 18 definitions written as compositions — each concept's named members inside its stated bounds, the members together raised to the definition's floor where it states one ("75 percent or more omphacite and garnet"; a test caught my first table letting an eclogite fall under it): amphibolite, eclogite, the greenschist and blueschist concepts, marble, quartzite, serpentinite, skarn, limestone, impure limestone, dolomitic rock, iron-rich rock, phosphorite, evaporite, arenite, wacke, siliceous rock, peridotite. **Mine, not the vocabulary's:** the species that stand for a member group (plagioclase → albite, anorthite; garnet → five species; hornblende → pargasite, edenite …) and, for most entries, a short list of companion minerals the definition does not name (quartz and kyanite in an eclogite, tremolite and diopside in a marble).
+- *USGS deposits*: a deposit's gangue minerals at weight 3, each ore mineral at the rank of the commodity it holds — major 3, minor 1.5, trace 0.6, unranked 1 — every weight jittered by half; for half the deposits whose host rock has a composition to stand for it (a GEOROC rock type or a CGI entry), 40 – 80 % host rock. **These weights are mine**: the file ranks commodities and lists minerals alphabetically.
+
+**What a handheld unit shows of them (`report_facies_compositions.md`; mixed from the reference spectra, every band at 0.15 of the strongest and more, the strongest 16, a mineral counted at two bands).**
+
+| source | compositions | usable (3 minerals and more) | minerals of the pool | a system's minerals, the mean | the most | 5 and more | distinct first names | the commonest first name |
+|---|---|---|---|---|---|---|---|---|
+| GEOROC | 27,279 | 25,373 | 22 | 5.5 | 10 | 75.2 % | 20 | albite 39.0 % |
+| CGI | 27,000 | 13,074 | 61 | 3.8 | 7 | 21.3 % | 54 | quartz 16.6 % |
+| USGS deposits | 35,834 | 21,333 | 302 | 4.8 | 19 | 44.1 % | 246 | quartz 26.0 % |
+| all | 90,113 | 59,780 | 305 | 4.9 | 19 | 52.3 % | 252 | albite 18.8 % |
+
+**The rows (`corpus_facies.py`).** A composition is cut to its handheld system and mixed by the recipe's own call at those proportions (`mixture_sample(shares=)`: the instrument, the brightness and the variation drawn as for every sample; no new format). The corpus's floor then judges the phases — the first must claim four bands, a later one two — and a later phase under that is demoted: out of the phases, its bands left in the block unowned. A sample of three phases and more is kept and its row is the corpus's first-name row, byte for byte (`x10:slot`, `x10:elslot` with the read; tested against `corpus_xml8`'s row). 100,000 rows: GEOROC 30,000, CGI 20,000, the deposits 50,000 (the split is mine: half to the breadth). **As rendered: 292 minerals, 256 distinct first names (the commonest: albite in 27 % of GEOROC's rows, quartz in 15 % of the deposits' and 9 % of CGI's); three phases in 73.8 % of the rows, four in 23.2 %, five in 2.9 %, six in 0.1 %.** The cap of 16 bands and the floor hold the labelled phases down — the block still carries the demoted minerals' bands. Half the corpus's samples show no relative strengths, and on those the rule allows any phase first: 61 % of the held-out asks have more than one right answer.
+
+**The diff, topped up (`corpus_diff.py --top-up 50 --count-from v7/stage2a11j`).** 43,319 two-phase samples; with r64's rows counted in **every one of the 1,666 minerals stands at exactly 50 in each place** (a first build with 8 pairing rounds left six at 49 and is set aside; 24 rounds filled them). The put-back shares are r64's (O 91 %, H 57, Si Ca Al 18, the others 32). Each sample carries its name row and, a quarter, the nothing-left row; 9 singles' nothing-left rows a mineral.
+
+**The corpus (`v7/stage2a11l`, built 17:58; every row valid under its format).** New rows 212,523 (diff 43,319, name 43,319, nothing-left 10,891 + 14,994, facies 100,000), a 10.8 % refresh of a10g (367,880 rows; 5,685 stale left out), a10g's validation rows. Held out as validation sets of their own and as probe asks: the dose arm's five cells (2,490 rows; the 9,942 asks are byte for byte the ones r64 was read on) and three facies sets (500 rows each; 5,053 asks — a twentieth of GEOROC's analyses and of the deposits by a hash of their ids, compositions no row shows, and separate draws of the CGI entries). Packed at the mix — xml 57.3 % / papers 10.9 / other 2.0 / replay 29.8 of 210.1 M tokens = 54,419 blocks = **6,802 steps**; the replay is new (65.8 M tokens drawn by the stream's recipe past the records read, `~/tmp/r66_replay.sh`).
+
+**The run (`~/tmp/p31l_chain.sh`).** From r64's HELD end (`p31j-c7-xml11-r64-s2`, final_fp32 with its moments, the held rate) — not r65's, whose row is uneven by design — one stage → `p31l-c7-xml11-r66-s2`, a checkpoint kept every 1,701 steps (every mineral at about 30, 37, 43 and 50 visits); then p31b's own anneal (1,000 steps, 1-sqrt, `v7/stage2a10l`) → `-s2a`. About 8.5 h, the benches, 1.2 h, and the readouts about 3 h.
+
+**Before (bf16, greedy).** *The diff* on the five cells' asks at r64's held end, the cells together (415 minerals): the line exact 56.8 %, put back when held 87.2, false put-backs 15.8. *The facies first name* on the 5,053 held-out asks:
+
+| | asks | r61 (annealed) | r64's held end |
+|---|---|---|---|
+| GEOROC | 2,000 | 71.8 | 63.3 |
+| CGI | 2,000 | 69.5 | 65.3 |
+| USGS deposits | 1,053 | 67.5 | 63.2 |
+| all | 5,053 | 70.0 | 64.1 |
+| with LIBS · Raman only | | 77.1 · 63.1 | 71.8 · 56.6 |
+| three · four · five minerals | 3,845 · 1,070 · 134 | 71.9 · 65.0 · 56.7 | 66.2 · 58.3 · 48.5 |
+
+**The registered reads (the stage's held end against r64's held end on the same asks unless said; `diff_dose.py --flat`, `facies_probe.py`).**
+- **X1 — the extension for every mineral.** The diff's line exact over the five cells together (paired by mineral). **THE EXTENSION CARRIES** at +13 points or more with the interval clear of zero (half of what the arm's lifted cell had at 43 visits); **DOES NOT CARRY** when the whole interval lies under +5; between, IN PART.
+- **X2 — the false put-backs** over the five cells: **FALL** at −5 points or more with the interval clear of zero.
+- **X3 — the curve (reported).** The same at the three kept checkpoints, and the five diff validation losses every 100 steps.
+- **X4 — K1 again** (the probe tuples asked fresh at the annealed endpoint, two minerals with one left): put back when held at or over 88.4, when not at or under 6.1 — §31k's bars.
+- **X5 — the diff in the chain** (the annealed endpoint, the 100 tuples, with LIBS): the chain with the diff beside the removal against the same model as run, and against r61 as run. **PAYS** at +3 points of minerals named at three or five with the interval clear of zero; **COSTS** at −3. The standard two-mineral chain with the diff beside the removal: not more than 2 under r61's 92.4.
+- **F1 — the facies row.** The first name right on the 5,053 held-out asks. **THE ROW TEACHES** at +10 points or more overall with the interval clear of zero and +5 or more on each source.
+- **F2 — by size and form (reported)**; the three facies validation losses.
+- **F3 — does it carry off the facies** (the annealed endpoint against r61): the first name on the probe tuples' blocks (the §31g checks' first family, greedy, 600 rows a form: r61 75.2 with LIBS, 71.2 Raman only), and the chain as run on the 200 tuples (minerals named at three / five / seven: r61 83.7 / 41.1 / 16.9). **CARRIES** at +3 on the first family with LIBS with the interval clear of zero.
+- **G1 — the standard chain as run** (mf2, seeds 1 – 3, every phase named): with LIBS not more than 2 under r61's 92.4, Raman only not more than 2 under 75.3.
+- **G3 — the rows not touched**: r64's seven reads and bars (elements recalled 98.8 within 1.5; the first assignment whole 74.4 / 73.6 within 3; the singles' exact set 69.6 within 3; the matrix's read 96.9 within 1.5 and its stop after two names 99.1 within 1; species → formula 94.1 and → elements 93.6 within 2).
+- **G4 — general** at the annealed endpoint: GENERAL not more than 1.0 under r64's 52.35 and wikitext not more than 2.0 over its 35.53; full MMLU debiased reported (r64 30.42).
+
+**No expectation is stated for the diff** (§31l: three of mine on this row were wrong). For the facies row: the base already names the first mineral on 64 – 70 % of these asks, so the row has about thirty points to work on.
+
+**What the build cannot answer.** The compositions are estimates: a norm is not a mode, the CGI entries are bounds filled at random, the deposits' weights are ranks I turned into numbers. The pool lacks the clay minerals, halite, galena, hornblende and biotite as such, so the sedimentary and the ore systems are thinner than the rocks. A CGI ask is a new draw of a trained entry, not an unseen rock; the GEOROC and deposit asks are unseen compositions.
+
+**State.** `registry.py next` = r66. The chain checks the corpora, the audit, the eight validation sets, the two reads before and the registry, runs both smokes, registers, and gates the stage on the held rate, the moments, Liger and the eight new losses at step 0. **Nothing has trained: the launch waits for the operator's go.**
+

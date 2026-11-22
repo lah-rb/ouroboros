@@ -52,7 +52,9 @@ B2E_ROWS = [os.path.join(HERE, "bench", "xml7", f"shapes_p28d-s2a_s{s}.jsonl") f
 B2E_CONDS, MIN_SUPPORT = ("single", "real", "modality", "impsingle"), 30  # the single-phase sets; under MIN_SUPPORT samples either way: the pooled rate
 LINES = ("true", "whole", *SPARES, *DIFFS, *BACKS)  # the swapped lines run here; "left" and none are on file
 MODELS = AO.MODELS
-DIFF_MODELS = [("r64, held end", "p31j-s2", "p31j-c7-xml11-r64-s2"), ("r64", "p31j-s2a", "p31j-c7-xml11-r64-s2a")]  # the models that train the diff row
+DIFF_MODELS = [("r64, held end", "p31j-s2", "p31j-c7-xml11-r64-s2"), ("r64", "p31j-s2a", "p31j-c7-xml11-r64-s2a"),
+               ("r66, held end", "p31l-s2", "p31l-c7-xml11-r66-s2"), ("r66", "p31l-s2a", "p31l-c7-xml11-r66-s2a")]  # the models that train the diff row
+EXPOSURE_MODEL = ("r64", "p31j-s2a")  # section I reads the diff against r64's own corpus (bench/xml10/diff_train_decisions.json)
 B9 = os.path.join(HERE, "bench", "xml9")
 DECISIONS = os.path.join(B10, "diff_train_decisions.json")  # section I: by element, how often the corpus's diff rows put it back and how often not (--decisions)
 DIFF_CORPUS = os.path.expanduser("~/corpora/rock-olmo-training/v7/stage2a11j/docs/xml_fim.jsonl")
@@ -554,7 +556,7 @@ def exposure_section(key: str, label: str) -> list[str]:
     return out + [""]
 
 
-AS_RUN = (("r61", CS.LABEL), ("r64", "p31j-s2a"))  # section H: the base and the model read against it, each as run
+AS_RUNS = ((("r61", CS.LABEL), ("r64", "p31j-s2a")), (("r61", CS.LABEL), ("r66", "p31l-s2a")))  # section H: the base and a model read against it, each as run
 
 
 def as_run_section(old: tuple, new: tuple, hit) -> list[str]:
@@ -755,11 +757,12 @@ def report() -> str:
         out += ["", "## G. The standard two-phase chain under each wiring of the diff (mf2, seeds 1 – 3, with LIBS) — a reading of the rows on file, made after the results (§31k)", "",
                 "The chains the readouts ran, split by the line the second name was asked with against the second mineral's elements from the records. "
                 "As run the line is the read less the first name's elements; no row of this section was registered.", ""] + std  # fmt: skip
-    run = as_run_section(*AS_RUN, p7.hit)
-    if run:
-        out += ["", f"## H. {AS_RUN[1][0]}'s chain as run against {AS_RUN[0][0]}'s — no diff step, the removal's line; paired on the same items (a reading of the rows on file, §31k)", "",
-                "Each difference with its 95 % interval over the pairs. About fifty intervals are read here: two or three clear of zero by chance alone are expected.", ""] + run  # fmt: skip
-    dose = exposure_section(*DIFF_MODELS[-1][:2])
+    for AS_RUN in AS_RUNS:
+        run = as_run_section(*AS_RUN, p7.hit)
+        if run:
+            out += ["", f"## H. {AS_RUN[1][0]}'s chain as run against {AS_RUN[0][0]}'s — no diff step, the removal's line; paired on the same items (a reading of the rows on file, §31k)", "",
+                    "Each difference with its 95 % interval over the pairs. About fifty intervals are read here: two or three clear of zero by chance alone are expected.", ""] + run  # fmt: skip
+    dose = exposure_section(*EXPOSURE_MODEL)
     if dose:
         out += ["", "## I. Does exposure lift the diff? The diff asked fresh on gold names against what the corpus showed (a reading of the rows on file, §31k)", "",
                 "The diff rows are flat by mineral (every mineral 23 – 24 times in each place), so the only exposure that varies inside the row is the element's: how often an element the name took "

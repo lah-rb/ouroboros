@@ -141,3 +141,10 @@ def test_the_line_by_the_blocks_size_before_and_after():
     pre = [{"j": 1, "exact": False}, {"j": 2, "exact": True}, {"j": 3, "exact": False}, {"j": 4, "exact": True}]
     post = [{"j": 1, "exact": True}, {"j": 2, "exact": True}, {"j": 3, "exact": True}]  # ask 4 has no after: left out
     assert DD.by_block(pre, post, {1: 2, 2: 3, 3: 7, 4: 5}) == {"two or three bands": [2, 1, 2], "six and more": [1, 0, 1]}
+
+
+def test_the_verdict_on_an_extension_for_every_mineral():
+    assert DD.carries((0.57, 0.75, 0.18, 0.15, 0.21, 415)) == "THE EXTENSION CARRIES"
+    assert DD.carries((0.57, 0.66, 0.09, 0.06, 0.12, 415)) == "THE EXTENSION CARRIES IN PART"  # over the part's bar, under the carry's
+    assert DD.carries((0.57, 0.58, 0.01, -0.02, 0.04, 415)) == "THE EXTENSION DOES NOT CARRY" and DD.carries(None) == "–"
+    assert DD.carries((0.57, 0.71, 0.14, -0.01, 0.29, 3)) == "THE EXTENSION CARRIES IN PART"  # at the bar but the interval is on zero

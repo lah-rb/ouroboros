@@ -32,6 +32,7 @@ Five cells of 83 minerals, 24 held-out pairs a mineral, the diff asked on gold n
 | farL: held, as the mineral left (the control) | 57.4 | 58.2 | +0.8 (-3.1 … +4.7) | 88.0 | 85.6 | -2.5 (-4.2 … -0.7) | 15.9 | 13.8 | -2.2 (-3.8 … -0.6) |
 | N: lifted as the mineral named | 58.3 | 58.0 | -0.2 (-3.1 … +2.6) | 87.7 | 84.9 | -2.8 (-4.4 … -1.2) | 15.9 | 12.0 | -3.8 (-5.7 … -1.9) |
 | farN: held, as the mineral named (the control) | 59.7 | 57.2 | -2.5 (-4.8 … -0.2) | 88.4 | 86.3 | -2.2 (-3.4 … -1.0) | 14.8 | 13.6 | -1.2 (-2.4 … -0.1) |
+| the five cells together | 56.8 | 61.6 | +4.8 (+2.8 … +6.8) | 87.2 | 86.5 | -0.7 (-1.6 … +0.1) | 15.8 | 11.9 | -4.0 (-4.8 … -3.2) |
 
 | the change against the control's | the line exact | put back when the block holds it | put back when it does not |
 |---|---|---|---|
@@ -48,6 +49,7 @@ Five cells of 83 minerals, 24 held-out pairs a mineral, the diff asked on gold n
 | farL: held, as the mineral left (the control) | 57.4 | 56.1 | -1.3 (-5.7 … +3.0) | 88.0 | 86.9 | -1.1 (-3.0 … +0.8) | 15.9 | 14.3 | -1.6 (-3.2 … +0.0) |
 | N: lifted as the mineral named | 58.3 | 59.7 | +1.5 (-0.8 … +3.8) | 87.7 | 87.2 | -0.5 (-2.0 … +1.0) | 15.9 | 13.5 | -2.4 (-4.2 … -0.6) |
 | farN: held, as the mineral named (the control) | 59.7 | 57.2 | -2.5 (-5.0 … +0.0) | 88.4 | 87.6 | -0.8 (-2.2 … +0.5) | 14.8 | 14.2 | -0.6 (-2.0 … +0.8) |
+| the five cells together | 56.8 | 61.7 | +5.0 (+2.8 … +7.1) | 87.2 | 87.6 | +0.4 (-0.6 … +1.3) | 15.8 | 12.6 | -3.2 (-4.1 … -2.3) |
 
 | the change against the control's | the line exact | put back when the block holds it | put back when it does not |
 |---|---|---|---|
@@ -64,6 +66,7 @@ Five cells of 83 minerals, 24 held-out pairs a mineral, the diff asked on gold n
 | farL: held, as the mineral left (the control) | 57.4 | 55.5 | -1.9 (-6.6 … +2.8) | 88.0 | 83.9 | -4.2 (-6.4 … -2.0) | 15.9 | 12.9 | -3.0 (-4.7 … -1.4) |
 | N: lifted as the mineral named | 58.3 | 59.0 | +0.7 (-1.8 … +3.2) | 87.7 | 85.2 | -2.5 (-4.2 … -0.9) | 15.9 | 12.1 | -3.7 (-5.7 … -1.8) |
 | farN: held, as the mineral named (the control) | 59.7 | 57.2 | -2.5 (-4.8 … -0.2) | 88.4 | 85.6 | -2.9 (-4.2 … -1.5) | 14.8 | 13.3 | -1.5 (-2.8 … -0.2) |
+| the five cells together | 56.8 | 61.0 | +4.2 (+2.0 … +6.4) | 87.2 | 85.5 | -1.7 (-2.7 … -0.8) | 15.8 | 11.3 | -4.6 (-5.5 … -3.7) |
 
 | the change against the control's | the line exact | put back when the block holds it | put back when it does not |
 |---|---|---|---|
@@ -80,6 +83,7 @@ Five cells of 83 minerals, 24 held-out pairs a mineral, the diff asked on gold n
 | farL: held, as the mineral left (the control) | 57.4 | 55.6 | -1.9 (-6.5 … +2.8) | 88.0 | 87.0 | -1.0 (-2.9 … +0.8) | 15.9 | 15.2 | -0.7 (-2.7 … +1.2) |
 | N: lifted as the mineral named | 58.3 | 61.2 | +3.0 (+0.2 … +5.8) | 87.7 | 87.2 | -0.5 (-2.3 … +1.3) | 15.9 | 12.5 | -3.4 (-5.2 … -1.5) |
 | farN: held, as the mineral named (the control) | 59.7 | 56.1 | -3.5 (-5.7 … -1.3) | 88.4 | 87.3 | -1.2 (-2.6 … +0.2) | 14.8 | 15.1 | +0.3 (-1.0 … +1.5) |
+| the five cells together | 56.8 | 62.3 | +5.5 (+3.2 … +7.8) | 87.2 | 87.8 | +0.6 (-0.4 … +1.5) | 15.8 | 12.2 | -3.7 (-4.6 … -2.7) |
 
 | the change against the control's | the line exact | put back when the block holds it | put back when it does not |
 |---|---|---|---|

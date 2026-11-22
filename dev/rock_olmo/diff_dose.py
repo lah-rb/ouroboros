@@ -51,6 +51,7 @@ CELL_NAMES = {"L": "L: lifted as the mineral left", "near": "near: held, the ban
               "N": "N: lifted as the mineral named", "farN": "farN: held, as the mineral named (the control)"}  # fmt: skip
 CONTROL = {"L": "farL", "near": "farL", "N": "farN"}
 LIFT, PRIOR, FALSE = 0.05, -0.03, -0.02  # the registered bars: the line exact against the control; the near cell against it; the false put-backs against it
+CARRY, PART, FALSE_ALL = 0.13, 0.05, -0.05  # §31m, an extension for every mineral: the pooled line's rise that carries (half the arm's at 43 visits), that is a part; the false put-backs' fall
 
 
 # ── pure (tested) ────────────────────────────────────────────────────
@@ -181,6 +182,15 @@ def lifts(c: tuple | None, bar: float = LIFT) -> str:
     if c is None:
         return "–"
     return "EXPOSURE LIFTS THE ROW" if c[0] >= bar and c[1] > 0 else "NO LIFT" if c[2] < bar else "UNDECIDED"
+
+
+def carries(c: tuple | None) -> str:
+    """The verdict on an extension for every mineral, from the pooled line's change (before, after, change, low,
+    high, minerals): CARRIES at CARRY or more with the interval clear of zero; DOES NOT CARRY when the whole interval
+    lies under PART; else CARRIES IN PART."""
+    if c is None:
+        return "–"
+    return "THE EXTENSION CARRIES" if c[2] >= CARRY and c[3] > 0 else "THE EXTENSION DOES NOT CARRY" if c[4] < PART else "THE EXTENSION CARRIES IN PART"
 
 
 def under(c: tuple | None, bar: float, yes: str, no: str) -> str:
@@ -317,7 +327,7 @@ def val_series(log: str) -> list[dict]:
     return [{"step": k, **v} for k, v in out.items()]
 
 
-def report(pre: str, post: str, between: list[str], log: str = "") -> str:
+def report(pre: str, post: str, between: list[str], log: str = "", flat: bool = False) -> str:
     cells = json.load(open(CELLS_FILE)) if os.path.exists(CELLS_FILE) else {}
     A = cell_rows(pre)
     L = ["# The diff's dose arm: does more exposure lift the diff row? (diff_dose.py, §31l)", "",
@@ -343,9 +353,19 @@ def report(pre: str, post: str, between: list[str], log: str = "") -> str:
         if not B:
             continue
         C = {(k, name): change(A.get(k, []), B.get(k, []), f, g) for k in CELLS for name, f, g in READS}
+        every = lambda X: [r for k in CELLS for r in X.get(k, [])]  # noqa: E731
+        C.update({("all", name): change(every(A), every(B), f, g) for name, f, g in READS})
         L += [f"## {label} against {pre}", "", "| cell | " + " | ".join(f"{name}: before | after | the change" for name, _, _ in READS) + " |", "|---|" + "---|---|---|" * len(READS)]
-        for k in CELLS:
-            L.append(f"| {CELL_NAMES[k]} | " + " | ".join("– | – | –" if not C[(k, n)] else f"{pct(C[(k, n)][0])} | {pct(C[(k, n)][1])} | {span(C[(k, n)][2:5])}" for n, _, _ in READS) + " |")
+        for k in (*CELLS, "all"):
+            L.append(f"| {CELL_NAMES.get(k, 'the five cells together')} | " + " | ".join("– | – | –" if not C[(k, n)] else f"{pct(C[(k, n)][0])} | {pct(C[(k, n)][1])} | {span(C[(k, n)][2:5])}" for n, _, _ in READS) + " |")
+        if flat:
+            if label == post:
+                ex, fp = READS[0][0], READS[2][0]
+                L += ["", f"**X1 — the extension for every mineral: {carries(C[('all', ex)])}** (the rule: the five cells' line exact up {pct(CARRY, True)} or more, the interval clear of zero; "
+                      f"DOES NOT CARRY when the whole interval lies under {pct(PART, True)}).", "",
+                      f"**X2 — the false put-backs: {under(C[('all', fp)] and C[('all', fp)][2:5], FALSE_ALL, 'FALL', 'DO NOT FALL')}** (the rule: {pct(FALSE_ALL, True)} or more, the interval clear of zero).", ""]  # fmt: skip
+            L.append("")
+            continue
         L += ["", "| the change against the control's | " + " | ".join(n for n, _, _ in READS) + " |", "|---|" + "---|" * len(READS)]
         for k, ctl in CONTROL.items():
             L.append(f"| {k} − {ctl} | " + " | ".join(span(contrast(C[(k, n)], C[(ctl, n)])) for n, _, _ in READS) + " |")
@@ -412,13 +432,14 @@ def main() -> int:
     ap.add_argument("--post", default="p31k-s2")
     ap.add_argument("--between", default="", help="the checkpoints between, in order, comma-separated labels")
     ap.add_argument("--log", default="", help="the stage's training log: the validation series by cell")
+    ap.add_argument("--flat", action="store_true", help="the report of an extension for every mineral: the five cells together, no cell against another")
     ap.add_argument("--out", default="")
     args = ap.parse_args()
     if args.cells:
         return write_cells(args)
     if args.run:
         return run(args)
-    text = report(args.pre, args.post, [x for x in args.between.split(",") if x], args.log)
+    text = report(args.pre, args.post, [x for x in args.between.split(",") if x], args.log, args.flat)
     if args.out:
         with open(args.out + ".tmp", "w", encoding="utf-8") as fh:
             fh.write(text)

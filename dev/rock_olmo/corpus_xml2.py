@@ -335,16 +335,23 @@ def real_spectra(pool: dict, species: str, canon_peaks, cap: int) -> list[dict]:
 
 def mixture_sample(recs: list[cx.XmlRecord], peaks: list, *key, libs: bool | None = None, impurity_share: float = 0.0,
                    pool=None, min_later_bands: int = MIN_PHASE_BANDS, k_range: tuple | None = None,
-                   inst_floor: bool = False, major_share: float | None = None, floor_scale: float = 1.0) -> Sample | None:
+                   inst_floor: bool = False, major_share: float | None = None, floor_scale: float = 1.0,
+                   shares: list[float] | None = None) -> Sample | None:
     """None when the strongest phase keeps fewer than MIN_PHASE_BANDS shown bands or a later one fewer than
     `min_later_bands` (the caller draws again; §26c V2 lets a later phase show one band). (§26c V1) with
     `impurity_share` and a `pool`, that share of mixtures also shows 1-2 impurity bands no phase claims.
     §28b: `major_share` fixes the first record's share of a two-phase sample (the draw is skipped, so every other
     draw under the key is unchanged); `floor_scale` multiplies the instrument's floor (0.5 shows more of the weak
-    bands, 2 fewer) so the same pair can be shown at several band counts. Both default to the §28 behaviour."""
+    bands, 2 fewer) so the same pair can be shown at several band counts. Both default to the §28 behaviour.
+    §31m: `shares` fixes every record's share (a rock's composition; the share draw is skipped as `major_share`
+    skips it), for any number of records."""
     rng = sv.rng_for("x2-mix", *(r.species for r in recs), *key)
     n = len(recs)
-    if n == 2:
+    if shares is not None:
+        if len(shares) != n or min(shares) <= 0:
+            raise ValueError("shares: one positive share a record")
+        shares = [float(x) / sum(shares) for x in shares]
+    elif n == 2:
         major = rng.uniform(*MAJOR_SHARE) if major_share is None else float(major_share)
         shares = [major, 1.0 - major]
     else:

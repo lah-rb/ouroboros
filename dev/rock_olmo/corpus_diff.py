@@ -300,7 +300,7 @@ def diff_rows(ctx: dict) -> list[dict]:
         forbid[a].add(b)
         forbid[b].add(a)
     # one flat pass (r64), or the dose arm's passes: each its own quotas, the place its partners are drawn from, and a tag on its rows
-    passes = cfg.get("passes") or [{"tag": "", "by": "first", "lead": dict.fromkeys(names, cfg["per"]), "follow": dict.fromkeys(names, cfg["per"])}]
+    passes = cfg.get("passes") or [{"tag": "", "by": "first", "lead": cfg.get("lead") or dict.fromkeys(names, cfg["per"]), "follow": cfg.get("follow") or dict.fromkeys(names, cfg["per"])}]
     led, followed, pairs = collections.Counter(), collections.Counter(), collections.Counter()
     back, asked = collections.Counter(), collections.Counter()
     by_pass: dict = {}
@@ -353,6 +353,10 @@ def diff_rows(ctx: dict) -> list[dict]:
                 by_pass[ps_["tag"]] = {"samples": pn, "put_back_when_asked": group_shares(pb, pa)}
         if cfg.get("dose_pairs"):
             dose_rows(ctx, fh, cfg)
+        if cfg.get("facies_rows"):
+            import corpus_facies as CF
+
+            PLAN.update(facies=CF.facies_rows(ctx, fh, cfg))
         singles = collections.Counter()
         for m in names:
             for j in range(3 * cfg["per_single"]):
@@ -371,6 +375,12 @@ def diff_rows(ctx: dict) -> list[dict]:
                 STATS[f"rows {r['kind']} single"] += 1
     if by_pass:
         PLAN.update(dose={"passes": by_pass, "first_place": dict(led), "second_place": dict(followed), "all_rows_put_back_when_asked": group_shares(back, asked)})
+    if cfg.get("before"):  # a top-up: what every mineral stands at with the base's rows counted in
+        b1, b2 = cfg["before"]
+        after = lambda b, c: (lambda v: [v[0], v[len(v) // 2], v[-1]])(sorted(b.get(m, 0) + c.get(m, 0) for m in names))  # noqa: E731
+        PLAN.update(top_up={"to": cfg["top_up"], "first_place_after_min_median_max": after(b1, led), "second_place_after_min_median_max": after(b2, followed),
+                            "short_first": sum(b1.get(m, 0) + led.get(m, 0) < cfg["top_up"] for m in names), "short_second": sum(b2.get(m, 0) + followed.get(m, 0) < cfg["top_up"] for m in names),
+                            "put_back_when_asked": group_shares(back, asked)})  # fmt: skip
     q = lambda c: (lambda v: [v[0], v[len(v) // 2], v[-1]])(sorted(c.get(m, 0) for m in names))  # noqa: E731
     tot = sum(back.values())
     PLAN.update(minerals=len(names), per=cfg["per"], per_single=cfg["per_single"], done_share=cfg["done_share"], steer=[cfg["lam"], cfg["gam"]], seed=cfg["seed"],
@@ -384,6 +394,24 @@ def diff_rows(ctx: dict) -> list[dict]:
 
 
 # ── the refresh and the corpus ────────────────────────────────────────
+def visits(corpus: str) -> tuple[dict, dict]:
+    """({mineral: its diff rows as the first name}, {mineral: as the mineral left}) of a built corpus's train rows."""
+    first, second = collections.Counter(), collections.Counter()
+    with open(os.path.join(os.path.expanduser(corpus), "docs", "xml_fim.jsonl"), encoding="utf-8") as fh:
+        for line in fh:
+            if '"x11:diff"' in line and '"variant": "diff"' in line:
+                r = json.loads(line)
+                if not r.get("val") and len(r["phases"]) == 2:
+                    first[r["phases"][0]] += 1
+                    second[r["phases"][1]] += 1
+    return dict(first), dict(second)
+
+
+def owed(names: list[str], before: tuple[dict, dict], to: int) -> tuple[dict, dict]:
+    """What each mineral still owes in each place to stand at `to` visits (never under zero)."""
+    return ({m: max(0, to - before[0].get(m, 0)) for m in names}, {m: max(0, to - before[1].get(m, 0)) for m in names})
+
+
 def refresh_units(units: dict, share: float, seed: int, tag: str) -> set:
     """`share` of a base quarter's units, drawn within each kind."""
     by_kind: dict = collections.defaultdict(list)
@@ -429,6 +457,10 @@ def main(argv=None) -> int:
     ap.add_argument("--spread", type=int, default=4, help="--dose: the most rows a mineral partners a lifted one in the other place")
     ap.add_argument("--val-per", type=int, default=6, help="--dose: the asks of a cell's mineral that are also validation rows")
     ap.add_argument("--arm-note", default="", help="the manifest's line for the corpus")
+    ap.add_argument("--top-up", type=int, default=0, help="with --count-from: every mineral drawn up to this many diff rows in each place, the base's rows counted in (in place of --per)")
+    ap.add_argument("--count-from", action="append", default=[], help="--top-up: a built corpus whose diff rows are counted (repeatable)")
+    ap.add_argument("--dose-probe", default="", help="the dose arm's cells and held-out pairs as probe asks and validation sets only: the pairs are forbidden, the rows stay flat")
+    ap.add_argument("--facies", type=int, default=0, help="this many facies first-name rows (corpus_facies), their held-out compositions as validation sets and probe asks")
     args = ap.parse_args(argv)
     bases, out = [os.path.expanduser(b) for b in args.base], os.path.expanduser(args.out)
     if os.path.exists(out):
@@ -438,6 +470,20 @@ def main(argv=None) -> int:
     os.makedirs(os.path.join(out, "docs"))
     CFG.update(rows=os.path.join(out, "docs", "diff.jsonl"), per=args.per, per_single=args.per_single, done_share=args.done_share, lam=args.lam, gam=args.gam,
                rounds=args.rounds, forbid=forbid, seed=args.seed, pool=set(mpool))  # fmt: skip
+    if args.top_up:
+        b1, b2 = collections.Counter(), collections.Counter()
+        for c in args.count_from:
+            f, t = visits(c)
+            b1.update(f)
+            b2.update(t)
+        lead, follow = owed(sorted(mpool), (b1, b2), args.top_up)
+        CFG.update(lead=lead, follow=follow, before=(dict(b1), dict(b2)), top_up=args.top_up)
+    if args.dose_probe:
+        dose = json.load(open(os.path.expanduser(args.dose_probe)))
+        forbid |= {frozenset(x[:2]) for x in dose["pairs"]}
+        CFG.update(forbid=forbid, dose_pairs=[tuple(x) for x in dose["pairs"]], asks=os.path.join(out, "docs", "dose_asks.jsonl"), val_per=args.val_per)
+    if args.facies:
+        CFG.update(facies_rows=args.facies, facies_asks=os.path.join(out, "docs", "facies_asks.jsonl"))
     if args.dose:
         import diff_dose as DD
 
