@@ -1131,17 +1131,19 @@ async def stream_tool_completion(
         if backend.capabilities.manual_pooling:
             instance = await backend.acquire_instance()
 
+        stream = None
         try:
             accumulated = ""  # Full text for this generation
             yielded_up_to = 0  # How much we've already sent to client
             found_tool = False
 
-            async for chunk in backend.generate_stream_async(
+            stream = backend.generate_stream_async(
                 instance=instance or backend,
                 prompt_tokens=full_prompt,
                 max_tokens=max_tokens,
                 temperature=temperature,
-            ):
+            )
+            async for chunk in stream:
                 # Handle delimiter stripping on first chunk
                 delim = _get_delimiter()
                 if delim and not accumulated and chunk:
@@ -1181,6 +1183,17 @@ async def stream_tool_completion(
                             yield (emit, False)
                             yielded_up_to += len(emit)
         finally:
+            # A tool call ends the loop above while the model may still be
+            # writing. Close the stream HERE, before the seat or instance is
+            # given back and before the next iteration opens a stream. Left
+            # to lazy asyncgen finalization, the abandoned stream's release
+            # reached a batched seat the engine still held as live: the clear
+            # was refused and the seat was never issued again (2026-11-21,
+            # Kippa under decode_mode batched: one seat lost for good per
+            # tool call the model wrote past).
+            _close = getattr(stream, "aclose", None)
+            if _close is not None:
+                await _close()
             if backend.capabilities.manual_pooling and instance is not None:
                 await backend.release_instance(instance)
 
