@@ -69,21 +69,74 @@ def parse_tool_call(text: str) -> Optional[ToolCallRequest]:
     try:
         payload = json.loads(raw_json)
     except json.JSONDecodeError as exc:
-        log.warning("⚠️ Tool call JSON parse error: %s", exc)
-        return None
+        # Not our JSON: the model may have written the call in the form IT
+        # was trained on (see _parse_arg_key_form).
+        native = _parse_arg_key_form(raw_json)
+        if native is None:
+            log.warning("⚠️ Tool call JSON parse error: %s", exc)
+            return None
+        name, params = native
+        return ToolCallRequest(name=name, params=params, raw_match=match.group(0))
 
+    if not isinstance(payload, dict):
+        log.warning("⚠️ Tool call is not a JSON object")
+        return None
     name = payload.get("name")
-    params = payload.get("params", {})
+    # "params" is this protocol's word. "arguments" is what the chatml/hermes
+    # models were trained to write inside the same <tool_call> tags, and
+    # "args" is Inkling's; a model that falls back on its habit is still
+    # making a valid call.
+    params = {}
+    for key in ("params", "arguments", "args"):
+        if isinstance(payload.get(key), dict):
+            params = payload[key]
+            break
 
     if not isinstance(name, str) or not name:
         log.warning("⚠️ Tool call missing 'name' field")
         return None
 
-    return ToolCallRequest(
-        name=name,
-        params=params if isinstance(params, dict) else {},
-        raw_match=match.group(0),
-    )
+    return ToolCallRequest(name=name, params=params, raw_match=match.group(0))
+
+
+_ARG_PAIR_RE = re.compile(
+    r"<arg_key>(.*?)</arg_key>\s*<arg_value>(.*?)(?:</arg_value>|(?=<arg_key>)|\Z)",
+    re.DOTALL,
+)
+
+
+def _parse_arg_key_form(body: str):
+    """``name<arg_key>k</arg_key><arg_value>v</arg_value>…`` -> (name, params).
+
+    The native tool-call form of the GLM-4 and Flint families, which share
+    this protocol's ``<tool_call>`` tags (they are special tokens there) but
+    not its JSON body. Flint, told to send
+    ``{"name": "card_lookup", "params": {"query": …}}``, wrote
+    ``card_lookup<arg_key>params</arg_key><arg_value>{"query": "Liliel"}`` —
+    the tool's whole parameter object as ONE argument, its closing tag left
+    off (2026-11-22). Both are accepted: a value is read up to its closer,
+    the next key, or the end; and a single argument named params / arguments
+    / args that holds an object IS the parameter object.
+
+    Returns None when the body is not this form.
+    """
+    head, sep, rest = body.partition("<arg_key>")
+    name = head.strip()
+    if not sep or not re.fullmatch(r"[A-Za-z_][\w.-]*", name):
+        return None
+    params: Dict[str, Any] = {}
+    for key, value in _ARG_PAIR_RE.findall(sep + rest):
+        value = value.strip()
+        try:
+            value = json.loads(value)
+        except (json.JSONDecodeError, ValueError):
+            pass  # a bare string argument
+        params[key.strip()] = value
+    if len(params) == 1:
+        ((key, value),) = params.items()
+        if key in ("params", "arguments", "args") and isinstance(value, dict):
+            params = value
+    return name, params
 
 
 def has_tool_call(text: str) -> bool:

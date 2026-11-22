@@ -310,6 +310,42 @@ def _strip_delimiter(text: str, prefilled_think: bool | None = None) -> str:
         return text.strip()
 
 
+#: A stream's phases are re-read at every marker boundary, and otherwise only
+#: every this-many chunks: the FSM walks the whole text each time.
+_PHASE_EVERY_CHUNKS = 8
+
+
+def _content_so_far(raw: str, prefilled_think: bool | None = None) -> str:
+    """The CONTENT phase of a stream that is still being written.
+
+    The same extraction ``_strip_delimiter`` gives a finished completion,
+    for the streaming tool loop: reasoning and structural markers never
+    reach the reader, and a tool call is looked for in the answer, not in
+    the model's thoughts about making one. Leading whitespace is dropped
+    (the gap a model leaves after closing its reasoning); the tail is left
+    as it is, so that successive calls extend one another.
+
+    A family without a delimiter has nothing to strip and gets its text
+    back unchanged.
+    """
+    if not _get_delimiter():
+        return raw
+    try:
+        from core.featurizer import featurize
+        from core.fsm_labeller import label_atoms
+
+        family = _get_fsm_family()
+        labelled = label_atoms(
+            featurize(raw, family=family),
+            family=family,
+            prefilled_think=prefilled_think,
+        )
+        return "".join(text for text, label in labelled if label == "C").lstrip()
+    except Exception as e:  # noqa: BLE001 — as _strip_delimiter: show something
+        log.error("❌ FSM extraction failed mid-stream: %s — passing raw text", e)
+        return raw
+
+
 def _approximate_token_count(text: str) -> int:
     """
     Approximate token count from generated text.
@@ -1133,9 +1169,12 @@ async def stream_tool_completion(
 
         stream = None
         try:
-            accumulated = ""  # Full text for this generation
-            yielded_up_to = 0  # How much we've already sent to client
+            raw = ""  # Everything the model wrote, reasoning and markers too
+            accumulated = ""  # Its CONTENT phase so far — all a reader sees
+            yielded_up_to = 0  # How much of that we've already sent
             found_tool = False
+            unread = 0  # Chunks since the phases were last read
+            prefilled = _prefills_think(None)
 
             stream = backend.generate_stream_async(
                 instance=instance or backend,
@@ -1144,14 +1183,20 @@ async def stream_tool_completion(
                 temperature=temperature,
             )
             async for chunk in stream:
-                # Handle delimiter stripping on first chunk
-                delim = _get_delimiter()
-                if delim and not accumulated and chunk:
-                    idx = chunk.find(delim)
-                    if idx != -1:
-                        chunk = chunk[idx + len(delim) :]
-
-                accumulated += chunk
+                raw += chunk
+                unread += 1
+                # CONTENT ONLY (2026-11-22). This loop used to stream the raw
+                # text, which was right for the one model it had ever served
+                # (no reasoning). A thinking model's whole deliberation, and
+                # markers like <|end_message|>, went to the reader with it.
+                # Markers arrive as whole tokens, so a chunk without a marker
+                # character cannot change the phase: those are batched.
+                if unread < _PHASE_EVERY_CHUNKS and not any(c in chunk for c in "<>[]"):
+                    continue
+                unread = 0
+                accumulated = _content_so_far(raw, prefilled)
+                if len(accumulated) < yielded_up_to:
+                    continue  # a marker took back what was held; wait
 
                 # Check if we've started seeing a tool call marker
                 start_idx = accumulated.find(TOOL_CALL_START)
@@ -1176,12 +1221,19 @@ async def stream_tool_completion(
                     if len(accumulated) > yielded_up_to:
                         new_text = accumulated[yielded_up_to:]
                         # Hold back a small buffer in case TOOL_CALL_START
-                        # is being received across chunk boundaries
+                        # is being received across chunk boundaries (the
+                        # same buffer keeps a marker's first character
+                        # back until the FSM has seen the rest of it)
                         safety = len(TOOL_CALL_START)
                         if len(new_text) > safety:
                             emit = new_text[:-safety]
                             yield (emit, False)
                             yielded_up_to += len(emit)
+            if not found_tool:
+                # The stream ended between two readings of its phases.
+                accumulated = _content_so_far(raw, prefilled)
+                if TOOL_CALL_START in accumulated and TOOL_CALL_END in accumulated:
+                    found_tool = True
         finally:
             # A tool call ends the loop above while the model may still be
             # writing. Close the stream HERE, before the seat or instance is
@@ -1200,7 +1252,7 @@ async def stream_tool_completion(
         if not found_tool:
             # No tool call — flush remaining buffer and finish
             if len(accumulated) > yielded_up_to:
-                remaining = accumulated[yielded_up_to:].strip()
+                remaining = accumulated[yielded_up_to:].rstrip()
                 if remaining:
                     yield (remaining, False)
             log_interaction(
