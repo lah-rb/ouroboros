@@ -133,6 +133,41 @@ def minerals_of(norm: dict, floor: float, phases: bool = False) -> list[str]:
     return sorted(k for k, v in real.items() if 100 * v / total >= floor)
 
 
+def shown_bands(weights: dict, peaks: dict, floor: float, cap: int | None, tol: float = 2.0) -> tuple[list, dict]:
+    """A composition as the recipe shows a mixture (corpus_xml2.mixture_sample with no instrument variation): every
+    mineral's reference bands scaled to its strongest and weighted by its share; a band within `tol` cm-1 of another
+    mineral's joins it; the bands at `floor` of the strongest and more, the strongest `cap` of them. Returns (the
+    owners of the strongest band -- the first name's candidates, the corpus's rule -- and {mineral: shown bands it
+    owns})."""
+    items = []
+    for m, w in weights.items():
+        if w > 0 and m in peaks:
+            top = max(r for _, r in peaks[m])
+            items += [(float(p), w * r / top, m) for p, r in peaks[m]]
+    merged: list[list] = []
+    for p, r, m in sorted(items, key=lambda x: (-x[1], x[0])):
+        for g in merged:
+            if m not in g[2] and abs(g[0] - p) <= tol:
+                g[1] += r
+                g[2].add(m)
+                break
+        else:
+            merged.append([p, r, {m}])
+    merged.sort(key=lambda g: -g[1])
+    if not merged:
+        return [], {}
+    kept = [g for g in merged if g[1] >= floor * merged[0][1]][: cap or len(merged)]
+    own: collections.Counter = collections.Counter(m for g in kept for m in g[2])
+    return sorted(kept[0][2]), dict(own)
+
+
+def two_band_share(peaks: list, floor: float) -> float:
+    """The least weight, as a share of the leader's, at which a mineral shows two bands over the floor: the floor
+    over its second band's strength against its first (the leader's strongest band is the measure)."""
+    v = sorted((r for _, r in peaks), reverse=True)
+    return floor * v[0] / v[1] if len(v) > 1 and v[1] > 0 else float("inf")
+
+
 # ── the files ────────────────────────────────────────────────────────
 def num(text: str | None) -> float | None:
     try:
@@ -253,11 +288,81 @@ def report() -> str:
     return "\n".join(L) + "\n"
 
 
+FLOORS = ((0.015, "the recipe's least: a sharp unit's floor at the half scale"), (0.03, "a sharp unit's floor"), (0.09, "the middle of the instruments' range"),
+          (0.15, "a wide unit's floor"))
+MIN_BANDS, CAP, PER_ROCK = 2, 16, 400  # the recipe's two bands a later phase must show; its cap of shown bands; compositions drawn a rock type
+
+
+def band_report(seed: int = 20261121) -> str:
+    """The compositions as the recipe would show them: how many minerals show two bands and more, who owns the
+    strongest band -- drawn flat by rock type."""
+    import random
+
+    import probe_mixtures as pm
+    import probe_steps as ps
+
+    peaks = pm.load_pool(ps.pl.RECORDS)[1]
+    by_rock: dict = collections.defaultdict(list)
+    for rock, ox in analyses():
+        by_rock[rock].append(ox)
+    rng = random.Random(seed)
+    sample = [(rock, ox) for rock in sorted(by_rock) for ox in rng.sample(by_rock[rock], min(PER_ROCK, len(by_rock[rock])))]
+    norms = []
+    for rock, ox in sample:
+        n = {k: v for k, v in cipw(ox).items() if k in MINERALS and k not in NOT_A_MINERAL and k in peaks}
+        if n:
+            norms.append((rock, n))
+    mean = lambda c: sum(k * v for k, v in c.items()) / sum(c.values())  # noqa: E731
+    L = ["# The GEOROC compositions as the recipe would show them: the minerals that show two bands (georoc_norm.py, §31m)", "",
+         f"{len(norms):,} compositions, up to {PER_ROCK} drawn from each of {len(by_rock)} rock types (flat by rock type, seed {seed}). Each is mixed as the corpus mixes a sample — every mineral's reference bands scaled to "
+         "its strongest and weighted by its normative weight, a band within 2 cm⁻¹ of another's joined to it — and shown at a floor: every band at that share of the strongest and more. "
+         f"A mineral is counted when it owns {MIN_BANDS} shown bands and more, the recipe's rule for a phase after the first. No instrument variation and no brightness draw (the recipe varies a mineral's brightness 0.3 to 3 times).", "",
+         "## The number of minerals that show two bands", "",
+         "| the floor (share of the strongest band) | bands shown | the mean | the most | share of compositions with 3 and more | 4 | 5 | 6 | 7 | 8 | 9 |", "|---|---|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
+    firsts: dict = {}
+    most: dict = {}
+    for floor, what in FLOORS:
+        for cap in (CAP, None):
+            c: collections.Counter = collections.Counter()
+            f: collections.Counter = collections.Counter()
+            for rock, n in norms:
+                first, own = shown_bands(n, peaks, floor, cap)
+                k = sum(v >= MIN_BANDS for v in own.values())
+                c[k] += 1
+                for m in first:
+                    f[m] += 1 / len(first)
+                if k > most.get((floor, cap), (0,))[0]:
+                    most[(floor, cap)] = (k, rock, sorted(m for m, v in own.items() if v >= MIN_BANDS))
+            firsts[(floor, cap)] = f
+            t = sum(c.values())
+            L.append(f"| {floor:g} — {what} | {'the cap of ' + str(cap) if cap else 'every band over the floor'} | {mean(c):.1f} | {max(c)} | "
+                     + " | ".join(f"{100 * sum(v for k, v in c.items() if k >= x) / t:.1f}" for x in (3, 4, 5, 6, 7, 8, 9)) + " |")
+    L += ["", "## The largest", "", "| the floor | bands shown | minerals | the rock type | the minerals |", "|---|---|---|---|---|"]
+    for (floor, cap), (k, rock, names) in most.items():
+        L.append(f"| {floor:g} | {'cap ' + str(cap) if cap else 'no cap'} | {k} | {rock.replace('_', ' ').lower()} | {', '.join(names)} |")
+    f = firsts[(0.03, CAP)]
+    t = sum(f.values())
+    L += ["", "## The first name: the owner of the strongest band (the floor 0.03, the cap of 16; a band two minerals share is split between them)", "",
+          "| mineral | share of compositions |", "|---|---|"] + [f"| {m} | {100 * v / t:.1f} |" for m, v in f.most_common()]
+    L += ["", "## The weight a mineral needs to show two bands, as a share of the leader's", "",
+          "The floor over the strength of its second band against its first (its reference spectrum). At the recipe's least floor, 0.015:", "",
+          "| mineral | its second band, of its first | the weight it needs, % of the leader's: at 0.015 | at 0.03 | at 0.09 | at 0.15 |", "|---|---|---|---|---|---|"]
+    for m in sorted(MINERALS):
+        if m in peaks:
+            v = sorted((r for _, r in peaks[m]), reverse=True)
+            L.append(f"| {m} | {v[1] / v[0]:.2f} | " + " | ".join(f"{100 * two_band_share(peaks[m], fl):.1f}" for fl, _ in FLOORS) + " |")
+    x = sorted(two_band_share(pk, 0.015) for pk in peaks.values())
+    L += ["", f"Over the pool's {len(x):,} minerals at the floor 0.015: the least {100 * x[0]:.1f} %, a tenth of them under {100 * x[len(x) // 10]:.1f} %, the median {100 * x[len(x) // 2]:.1f} %, nine tenths under {100 * x[9 * len(x) // 10]:.1f} %, "
+          f"the most {100 * x[-1]:.1f} % of the leader's weight.", ""]  # fmt: skip
+    return "\n".join(L) + "\n"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default="")
+    ap.add_argument("--bands", action="store_true", help="the compositions as the recipe would show them: the minerals that show two bands, the first name")
     args = ap.parse_args()
-    text = report()
+    text = band_report() if args.bands else report()
     if args.out:
         with open(args.out + ".tmp", "w", encoding="utf-8") as fh:
             fh.write(text)

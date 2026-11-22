@@ -62,3 +62,21 @@ def test_the_minerals_of_a_composition_by_the_floor_and_as_phases():
     assert G.minerals_of(norm, 5.0) == ["Albite", "Anorthite", "Diopside", "Magnetite", "Quartz"]
     assert G.minerals_of(norm, 5.0, phases=True) == ["Magnetite", "Quartz", "clinopyroxene", "plagioclase"]  # two end members, one phase
     assert G.minerals_of(norm, 10.0, phases=True) == ["Quartz", "clinopyroxene", "plagioclase"] and G.minerals_of({}, 1.0) == []
+
+
+def test_a_composition_as_the_recipe_shows_it():
+    peaks = {"A": [(100.0, 1.0), (200.0, 0.5), (300.0, 0.1)], "B": [(101.0, 0.4), (500.0, 1.0), (600.0, 0.2)], "C": [(900.0, 1.0)]}
+    first, own = G.shown_bands({"A": 60.0, "B": 30.0, "C": 10.0}, peaks, 0.03, None)
+    # A's bands 60 / 30 / 6, B's 12 (joins A's at 100: within 2 cm-1) / 30 / 6, C's 10; the floor 0.03 of 72 keeps them all
+    assert first == ["A", "B"] and own == {"A": 3, "B": 3, "C": 1}  # the strongest band is shared: both may be named first
+    first, own = G.shown_bands({"A": 60.0, "B": 30.0, "C": 10.0}, peaks, 0.15, None)
+    assert own == {"A": 2, "B": 2} and first == ["A", "B"]  # the floor 10.8: A's and B's third bands and C's one are under it
+    assert G.shown_bands({"A": 60.0, "B": 30.0, "C": 10.0}, peaks, 0.03, 3)[1] == {"A": 2, "B": 2}  # the cap keeps the three strongest
+    assert G.shown_bands({"A": 10.0, "C": 90.0}, peaks, 0.03, None) == (["C"], {"C": 1, "A": 2})  # the owner of the strongest band leads; A's third band (1 against a floor of 2.7) is not shown
+    assert G.shown_bands({}, peaks, 0.03, None) == ([], {}) and G.shown_bands({"Z": 5.0}, peaks, 0.03, None) == ([], {})  # a mineral with no spectrum shows nothing
+
+
+def test_the_weight_a_mineral_needs_to_show_two_bands():
+    assert G.two_band_share([(100.0, 1.0), (200.0, 0.5), (300.0, 0.1)], 0.03) == pytest.approx(0.06)  # the floor over its second band
+    assert G.two_band_share([(100.0, 80.0), (200.0, 20.0)], 0.15) == pytest.approx(0.6)  # strengths on any scale
+    assert G.two_band_share([(100.0, 1.0)], 0.03) == float("inf")  # one band: never two
