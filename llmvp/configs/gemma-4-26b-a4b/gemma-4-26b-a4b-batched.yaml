@@ -32,8 +32,9 @@ model:
   # stream's window — so it must be re-sized, and that re-sizing is a
   # consequence of the strategy rather than an independent choice.
   #
-  # 131,072 at the measured 225,280 B/tok = 29.5GB KV + 14.2GB weights =
-  # 43.7GB resident. Comfortable: this is the cheapest model in the fleet by
+  # 131,072 at the measured 225,280 B/tok = 29.5GB KV + 20.6GB weights =
+  # 50.1GB resident on the APEX I-Quality file the base loads since
+  # 2026-11-22 (it was 14.2GB + 29.5GB = 43.7GB on the unsloth QAT file). Comfortable: this is the cheapest model in the fleet by
   # weights, which is why it is the right one to spend an extra arm on.
   n_ctx: 131072
   # PER-STREAM window pinned to the S2 arm's n_ctx (65,536) so the two arms
