@@ -5514,7 +5514,7 @@ class LlamaCppBackend(BaseBackend):
             )
             for token in instance.generate(gen_prompt, **gen_kwargs):
                 # End-of-generation token check (caller-side by contract)
-                if llama_cpp.llama_token_is_eog(instance._model.vocab, token):
+                if llama_cpp.llama_vocab_is_eog(instance._model.vocab, token):
                     log.debug(
                         "🔧 EOG token received after %d tokens", len(completion_tokens)
                     )

@@ -21,7 +21,7 @@ from conftest import FakeGenLlama, make_pool_backend
 def eog(monkeypatch):
     import llama_cpp
 
-    monkeypatch.setattr(llama_cpp, "llama_token_is_eog", lambda vocab, t: t == 0)
+    monkeypatch.setattr(llama_cpp, "llama_vocab_is_eog", lambda vocab, t: t == 0)
 
 
 def _run(backend, inst, temperature, **kw):

@@ -2106,7 +2106,7 @@ class BatchedEngine:
     def _default_is_eog(self, token: int) -> bool:
         import llama_cpp
 
-        return bool(llama_cpp.llama_token_is_eog(self._llama._model.vocab, token))
+        return bool(llama_cpp.llama_vocab_is_eog(self._llama._model.vocab, token))
 
     def _ensure_batch(self) -> Any:
         if self._batch is None:
