@@ -1,0 +1,171 @@
+# Inkling 2 Mini (26.4B, 3.4B active) — mudler/Inkling-2-Mini-APEX-GGUF,
+# APEX I-Balanced.
+#
+# Onboarded 2026-11-22 by the procedure at the top of configs/reference.yaml.
+# What each step found is recorded here, in the procedure's order.
+#
+# ── 1. HEADERS (dev/gguf_geometry.py --template) ─────────────────────
+#   arch=inkling2_loop  24 layers of weights, layers 6–17 run THREE times
+#   per token (48 layer applications; the card: "5.4B effective active
+#   parameters per token")  128 experts, 8 used, no shared expert
+#   8 KV heads, head_dim 128, embd 2304
+#   trained ctx 1,048,576 · vocab 200,058 · add_bos_token=false
+#   weights 20.7 GB decimal (one shard)
+#   ATTENTION CLASS: interleaved SWA. 20 of the 24 layers are sliding-window
+#   (inkling2_loop.attention.sliding_window = 1024), 4 are full attention.
+#   KV: THE HEADER FORMULA IS HALF THE TRUTH HERE. 24 layers x 8 KV heads x
+#   128 gives 96 KiB/token, but the loop keeps a cache per layer
+#   APPLICATION, and there are 48 of those. Read off the boot (2026-11-22):
+#   8,192 MiB for 8 full-attention applications + 40,960 MiB for 40 windowed
+#   ones held full-size = 49,152 MiB for 262,144 cells = 192 KiB/token.
+#       n_ctx    KV GB   weights+KV GB      (measured rate)
+#       32768      6.4       27.1
+#      131072     25.8       46.5
+#      262144     51.5       72.2     <- what this config allocates
+#     1048576    206.2      226.9     <- the trained range: not on this box
+#
+# ── 2. MODEL CARD (read 2026-11-22) ──────────────────────────────────
+#   https://huggingface.co/thinkingmachines/Inkling-2-Mini     (the maker)
+#   https://huggingface.co/mudler/Inkling-2-Mini-APEX-GGUF     (this file)
+#   https://huggingface.co/unsloth/Inkling-2-Mini-GGUF (Mainline_Support)
+# The maker's card gives no sampling table; its generation_config.json is
+# `do_sample: true, temperature: 1.0` and nothing else. Unsloth's run guide
+# spells that out for llama.cpp: "temperature 1.0 with no truncation (top-p
+# 1.0, top-k off, min-p 0)".
+# CHOSEN: temperature 1.0, top-p 1.0, top-k 0, min-p 0.
+# REJECTED: top-p 0.95 from a community quant's card (nobody's published
+# profile for this model), and temperature 0, which that same card warns
+# sends the model into endless repetition after its answer.
+# From the maker's limitations: "Repetitive reasoning. In internal testing
+# the model sometimes became stuck in long reasoning loops … We recommend
+# setting limits on output tokens", and "Setting reasoning effort to its
+# minimum does not fully disable reasoning."
+# llama.cpp: the inkling2_loop arch is PR #32694 (merged 2026-11-20), and
+# #32704 (2026-11-21) fixes the looped layers' per-expert scales for NVFP4
+# files. The fork pin 0.4.2 / b11372 cannot load it; 0.4.8 carries both.
+# The quant's card measured the APEX tiers against BF16 (PPL 6.873 against
+# 6.862 for the Quality tier); this I-Balanced tier is among those it did
+# not evaluate.
+#
+# ── 3. FAMILY ────────────────────────────────────────────────────────
+# formats/inkling.yaml, written from this GGUF's own template and vocab: a
+# channel family whose channel is a token (<|content_thinking|> /
+# <|content_text|>), the turn ending on <|content_model_end_sampling|>.
+# Rendering is byte-identical to the GGUF's template at every effort level,
+# up to one prefilled token (<|message_model|>), stated in the yaml.
+#
+# ── 3b. EXTRACTION, ON A REAL COMPLETION ─────────────────────────────
+# Raw stream, GGUF driven directly, no stop strings:
+#   <|message_model|><|content_thinking|>…<|end_message|>
+#   <|message_model|><|content_text|>943<|end_message|>
+#   <|content_model_end_sampling|>   and then the content message again,
+#   three times, until the probe's budget ran out.
+# The FSM returns T and C non-empty and seals that orbit
+# (tests/test_fsm_labeller.py, the inkling cases).
+#
+# ── 3c. PRIOR-TURN REASONING: STRIPPED ───────────────────────────────
+# The template renders a prior turn's reasoning only when the caller passes
+# reasoning_content back, with no last-turn gate, and neither card asks for
+# it to be kept. By the procedure's reading that makes the stripped history
+# the canonical one (the muse-glimmer shape): strip_prior_reasoning true.
+#
+# ── 3d. REASONING DIAL ───────────────────────────────────────────────
+# Six levels, all mapped in the format yaml (none 0 · minimal 0.1 · low 0.2
+# · medium 0.7 · high 0.9 · xhigh 0.99), carried in a system message of
+# their own. The template's default is 0.9.
+# Measured on one rules question (one sample each, so a direction, not a
+# curve): none 327 reasoning tokens, low 589, high 500, before answers of
+# about 65 tokens. `none` shortens the reasoning and does not remove it.
+# NOT DONE: steps 3–5 of the dial procedure (reasoning_head_swap on a
+# resident boot, the pinned-heads line, a swap line per level). The level
+# here is the BAKED head: `thinking: per_request` with `thinking_mode`
+# naming it. A variant that wants another level states its own
+# thinking_mode.
+#
+# ── 4. STRATEGY AND swa_full ─────────────────────────────────────────
+# resident, the default. swa_full TRUE: interleaved SWA, and LLMvp pins a
+# static head that seats and sessions fork from (reference.yaml step 1).
+#
+# ── 5. BOOT VERDICT (read under the batched variant, 2026-11-22) ─────
+#   🧬 Hybrid/recurrent model detected   (a recurrent-state buffer beside
+#      the KV: 25.6 MiB for 7 sequences — the arch's short convolution)
+#   🧩 Resident-seq cache ACTIVE (memory_can_shift=True)
+#   under batched: the restricted hybrid profile, sessions full-replay,
+#   turn rollback none. The POOL verdict of this base (session strategy,
+#   turn rollback) has not been read: it has only been booted batched.
+# Speed, one stream on this Mac: the 24,146-token head of the Kippa persona
+# prefilled in 190.9 s (126 tok/s); decode 19–23 tok/s. Three passes through
+# the middle layers are paid on every token.
+#
+# ── 6. CONTEXT CEILING: NOT PROBED ───────────────────────────────────
+# n_ctx and model_max_context are 262,144 on purpose, a quarter of the
+# trained range. The context probe opens its ladder just under the physical
+# ceiling; at the measured 192 KiB/token that is about 500k tokens and
+# 120 GB of this machine's 137, and nothing asked of this model so far
+# needs more than this. 262,144 itself loaded and decoded.
+
+app:
+  host: "0.0.0.0"
+  port: 8008
+  log_level: "info"
+  cors_origins: ["*"]
+  backend_timeout: 180
+
+graphql:
+  max_query_depth: 10
+  max_tokens: 262144
+  max_aliases: 50
+  introspection_enabled: true
+
+cache_strategy: resident
+
+model:
+  name: "inkling-2-mini-26b-a3"
+  family: "inkling"
+  path: /Users/lah-rb/.lmstudio/models/mudler/Inkling-2-Mini-APEX-GGUF/Inkling-2-Mini-APEX-I-Balanced.gguf
+  n_ctx: 262144
+  model_max_context: 262144
+  # Read off the boot's KV lines, not from --probe-context (see step 1 and
+  # step 6 above): 49,152 MiB / 262,144 cells. Without it the preflight
+  # prices this model at half its KV.
+  kv_bytes_per_token_measured: 196608
+  n_gpu_layers: -1
+  seed: -1
+  verbose: false
+  flash_attn_type: auto
+  n_batch: 2048
+  thinking_available: true
+  thinking: "per_request"
+  thinking_mode: high
+  swa_full: true
+  strip_prior_reasoning: true
+
+prompt:
+  persona_file: "./knowledge/SOUL.md"
+
+generation:
+  # The maker asks for a limit on output tokens (reasoning loops).
+  max_tokens_default: 32768
+  temperature_default: 1.0
+  top_p: 1.0
+  top_k: 0
+  min_p: 0.0
+  presence_penalty: 0.0
+  repeat_penalty: 1.0
+  streaming_default: true
+
+knowledge:
+  tokens_bin: "./data/inkling-2-mini-26b-a3.tokens.bin"
+  token_limit: 32768
+
+resources:
+  cpu_threads: 15
+  max_concurrent_requests: 1
+
+tools:
+  enabled: false
+  max_iterations: 3
+
+logging:
+  enabled: true
+  directory: "./logs"

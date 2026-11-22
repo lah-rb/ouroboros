@@ -25,6 +25,12 @@
 # attention class — it decides `swa_full` (step 4), and nothing else will tell
 # you: SWA/iSWA (gpt-oss, gemma, laguna) NEED swa_full for any pinned prefix;
 # MLA (glm) and dense (hy3) do not and are correct without it.
+# The formula can also be SHORT. A looped arch (inkling2_loop: 24 layers of
+# weights, the middle 12 run three times) keeps a cache per layer
+# APPLICATION, not per layer of weights: the headers gave 96 KiB/token and
+# the first boot allocated 192 (2026-11-22). Read the `llama_kv_cache: size`
+# lines of that boot and state kv_bytes_per_token_measured before trusting
+# the preflight on any arch the reader has not seen.
 #
 # ── 2. WEB-SEARCH THE MODEL CARD. THIS IS THE STEP THAT GETS SKIPPED ──
 # Look up the vendor/community sampling profile before the first run, and put
