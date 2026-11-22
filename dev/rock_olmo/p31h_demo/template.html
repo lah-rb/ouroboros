@@ -57,7 +57,7 @@ header .sub { color: var(--muted); max-width: 72ch; margin-top: 6px; }
 .notes b { font-weight: 600; }
 
 /* the grid: right by minerals in the sample (rows) and names declared (columns) */
-.grids { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.grids { display: grid; grid-template-columns: repeat(var(--gcols, 3), minmax(0, 1fr)); gap: 14px 22px; }  /* --gcols: set from the number of models (four sit two by two) */
 .gridbox { display: grid; gap: 6px; min-width: 0; }
 .gridbox .who { font-weight: 600; }
 .gridbox .what { font-size: 13px; color: var(--muted); }
@@ -111,8 +111,10 @@ table.steps tr.step[aria-selected="true"] td { background: var(--accent-soft); }
 table.steps td.k { font: 500 14px var(--mono); white-space: nowrap; }
 table.steps tr.sum td { font-weight: 600; font-variant-numeric: tabular-nums; border-top: 1px solid var(--line); }
 table.steps tr.sum td:first-child { font-weight: 400; color: var(--muted); text-align: right; }
-table.steps td.due { min-width: 280px; }
-table.steps td .chip { max-width: 190px; }
+table.steps td.due { min-width: 170px; }
+table.steps td .chip { max-width: 150px; }
+table.steps th.num { white-space: normal; line-height: 1.25; min-width: 86px; }  /* four models' answers beside it: the count's heading wraps */
+table.steps td.k { padding-right: 14px; }
 .two { display: grid; grid-template-columns: minmax(0, 0.72fr) minmax(0, 1.28fr); gap: 18px; align-items: start; }
 .spec-wrap { overflow-x: auto; }
 svg.spec { width: 100%; min-width: 480px; height: auto; display: block; }
@@ -158,9 +160,9 @@ table.grid.lead th.cap { text-align: center; padding: 2px 10px; border-bottom: 1
 <div class="page">
   <header>
     <div>
-      <div class="eyebrow">rock_olmo · §31g · r61, r62, r63</div>
+      <div class="eyebrow">rock_olmo · §31g · r61, r62, r63 · §31m · r66</div>
       <h1>Names past three declared, on real chains</h1>
-      <p class="sub">Ten probe samples of five and seven minerals, one more gold mineral accounted for at each step, asked two ways: on the whole block with the names declared, and on the block cleared of their bands. The prompt as the model gets it, what each model answers, and what it samples.</p>
+      <p class="sub">Ten probe samples of five and seven minerals, one more gold mineral accounted for at each step, asked two ways: on the whole block with the names declared, and on the block cleared of their bands. The prompt as the model gets it, what each model answers, and what it samples. r66, the §31m model, is asked the same steps.</p>
     </div>
     <div class="controls">
       <span class="seg-label">Block</span><div class="seg" id="view-seg" role="group" aria-label="Block"></div>
@@ -222,7 +224,9 @@ table.grid.lead th.cap { text-align: center; padding: 2px 10px; border-bottom: 1
       `<li><b>It is not looping.</b> The probe declares the gold name whatever the model answered, so the mineral it named is still due and naming it again is right; a name already declared comes back on at most ${rep} % of r62's steps. On the whole block that one mineral is most of what it can pick out: at seven minerals r62 is right at ${b.distinct[7][0].toFixed(1)} of 7 steps on ${b.distinct[7][1].toFixed(1)} distinct minerals (r61 ${a.distinct[7][0].toFixed(1)} on ${a.distinct[7][1].toFixed(1)}). Cleared, it is right at ${b.cleared[7][0].toFixed(1)} steps on ${b.cleared[7][1].toFixed(1)} minerals (r61 ${a.cleared[7][0].toFixed(1)} on ${a.cleared[7][1].toFixed(1)}).</li>`,
       `<li><b>What stays hard is the crowded block.</b> The first name falls with the sample's size: r61 ${w("r61", 2, 0)}, ${w("r61", 5, 0)} and ${w("r61", 7, 0)} % at two, five and seven minerals, and the cleared ask with six or five of seven still in the block is no better (${c("r61", 7, 1)} and ${c("r61", 7, 2)} %). Those early steps set the chain: on its own names and its own assignments r61's fresh chain names ${sh("r61", 5)} % of the minerals at five and ${sh("r61", 7)} % at seven.</li>`,
       `<li><b>The invented names fit nothing.</b> On the whole block an invented mineral has ${b.invented_bands.toFixed(1)} of its ${META.top} strongest bands on an unexplained band (a right name ${b.right_bands.toFixed(1)}), and ${pct(b.invented_elements)} % have all their elements in the sample.</li>`,
+      r66Note(F, w, sh),
     ].join("");
+    $("#grids").style.setProperty("--gcols", MODELS.length > 3 ? 2 : MODELS.length);
     const G = (m) => (cleared() ? C(m) : W(m));
     $("#grids").innerHTML = MODELS.map((m) => {
       const head = `<tr><th></th><th class="cap" colspan="7">${cleared() ? "minerals removed →" : "names declared →"}</th></tr><tr><th class="row">minerals</th>` + [0, 1, 2, 3, 4, 5, 6].map((k) => `<th scope="col">${k}</th>`).join("") + "</tr>";
@@ -235,6 +239,23 @@ table.grid.lead th.cap { text-align: center; padding: 2px 10px; border-bottom: 1
       return `<div class="gridbox"><div><span class="who">${m.key}</span> <span class="what">${esc(m.what)}</span></div><div class="tblwrap"><table class="grid"><thead>${head}</thead><tbody>${body}</tbody></table></div></div>`;
     }).join("");
     $("#gridkey").innerHTML = `<span><b>${cleared() ? "The block cleared, asked fresh" : "The whole block, names declared"}</b> (the Block toggle switches)</span><span><span class="sw ramp"></span>greedy answer names a mineral still ${cleared() ? "in the block" : "due"}, % of samples</span><span><span class="sw last"></span>one mineral left</span><span>under each, in %: <span class="mono">s</span> it stops · <span class="mono">i</span> it invents a name</span>`;
+  }
+
+  // r66 (§31m) on these asks, against the base and paired by sample: its first name was trained on rocks; here it is read on the tuples
+  const pts = (x) => (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(100 * x).toFixed(1);
+  const gap = (v) => `${pts(v[2])} points (${pts(v[3])} … ${pts(v[4])})`;
+  const side = (v, base) => (v[4] < 0 ? `under ${base}` : v[3] > 0 ? `over ${base}` : `level with ${base}`);
+  function r66Note(F, w, sh) {
+    const V = GRID.versus && GRID.versus.r66 && GRID.versus.r66[F], base = META.base;
+    if (!V || !V.first) return "";
+    const fac = (m) => (GRID.facies && GRID.facies[m] && GRID.facies[m][F][1] ? (100 * GRID.facies[m][F][0] / GRID.facies[m][F][1]).toFixed(1) : null);
+    const B = GRID.bands[F], carries = V.first[3] > 0;
+    return `<li><b>r66 learned its first name on rocks; on these blocks it ${carries ? "carries" : "does not carry"}.</b> The §31m model was shown 100,000 real-ish rocks of three minerals and more with the first name asked` +
+      (fac("r66") ? `, and names it right on ${fac("r66")} % of held-out rocks ${FORM_NAME[F]}${fac(base) ? ` (${base} ${fac(base)} %)` : ""}` : "") +
+      `. Here its first name on the whole block is right on ${pct(V.first[1])} % of the samples of two to seven minerals against ${base}'s ${pct(V.first[0])} %: ${gap(V.first)}, paired by sample; at four to seven minerals ${gap(V.crowded)}. ` +
+      `Cleared, with two and more left it is ${side(V.more_left, base)}, ${gap(V.more_left)}, and on the last one ${side(V.last, base)}, ${gap(V.last)}. ` +
+      `It is no RL model: on the whole block it stops by the count as ${base} does (${w("r66", 5, 3)} and ${w("r66", 7, 5)} % with two left), and its fresh chain names ${sh("r66", 5)} % of the minerals at five and ${sh("r66", 7)} % at seven (${base} ${sh(base, 5)} and ${sh(base, 7)}). ` +
+      `A reading made after the result: a block here shows ${B[4][0]} to ${B[7][1]} bands at four to seven minerals, and a facies row never showed more than ${META.facies_cap}.</li>`;
   }
 
   // ── the sample list ──
@@ -367,14 +388,14 @@ table.grid.lead th.cap { text-align: center; padding: 2px 10px; border-bottom: 1
       return `<div class="ans"><div class="m">${m.key}<small>${esc(m.what)}</small></div><div><div class="row"><span class="lbl">greedy</span>${chip(a.greedy, ask)}</div>` +
         `<div class="row" style="margin-top:5px"><span class="lbl">${META.k_samples} samples</span>${a.samples.map((x) => chip(x, ask)).join("")}</div></div></div>`;
     }).join("");
-    const declared = chain(f, s, "as_run"), fresh = chain(f, s, "fresh_run");
+    const declared = chain(f, s, "as_run"), fresh = chain(f, s, "fresh_run"), notRun = MODELS.filter((m) => !f.as_run[m.key]).map((m) => m.key);
     const legend = V && step.k > 0
       ? `<span><span class="sw" style="background:var(--accent)"></span>shown to the model</span><span><span class="sw" style="background:var(--line)"></span>removed with the first ${step.k} mineral${step.k > 1 ? "s" : ""} (dashed: not in the prompt)</span>`
       : `<span><span class="sw" style="background:var(--accent)"></span>a mineral still due</span><span><span class="sw" style="background:var(--gone)"></span>a declared mineral's</span><span><span class="sw" style="background:var(--near)"></span>shared by both</span>`;
     $("#walk").innerHTML = `
       <section class="panel">
         <div class="walk-head"><div><h2>${esc(leader(s))} and ${s.n - 1} more · ${FORM_NAME[state.form]}</h2>
-          <div class="cond">${f.bands.length} bands in the whole block${f.elements ? ` · elements line <span class="mono">${esc(f.elements)}</span>` : " · no elements line"} · a ${s.rank} case for r62 by steps right on the whole block</div></div></div>
+          <div class="cond">${f.bands.length} bands in the whole block${f.elements ? ` · elements line <span class="mono">${esc(f.elements)}</span>` : " · no elements line"} · a ${s.rank} case for ${META.picked_on} by steps right on the whole block</div></div></div>
         <div class="tblwrap"><table class="tbl minerals"><thead><tr><th class="num">#</th><th>mineral, in the order they are ${V ? "removed" : "declared"}</th><th>elements</th><th class="num">bands of its own</th><th class="num">strongest band</th><th>at this step</th></tr></thead><tbody>${mins}</tbody></table></div>
       </section>
       <section class="panel">
@@ -397,7 +418,7 @@ table.grid.lead th.cap { text-align: center; padding: 2px 10px; border-bottom: 1
       <section class="panel"><h2>The chains on their own</h2>
         <p class="muted" style="font-size:14px;max-width:95ch">No gold name fed back: each model's own answers carried forward.</p>
         ${fresh ? `<h3>The fresh chain: its own names, its own assignments clearing the block</h3><div class="runs">${fresh}</div>` : ""}
-        ${declared ? `<h3 style="margin-top:6px">The declared chain: its own names declared on the whole block (not run for r63)</h3><div class="runs">${declared}</div>` : ""}
+        ${declared ? `<h3 style="margin-top:6px">The declared chain: its own names declared on the whole block${notRun.length ? ` (not run for ${notRun.join(", ")})` : ""}</h3><div class="runs">${declared}</div>` : ""}
       </section>`;
   }
   $("#walk").addEventListener("click", (e) => {

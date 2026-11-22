@@ -25,6 +25,15 @@ What it writes (demo.jsonl, one JSON object a line):
   grid     also `cleared`: the same grid on the cleared asks, by the minerals removed; and `chain`: the share of a
            sample's minerals the fresh chain names on its own (chain_scaling's rows, 8 bands a mineral)
 
+  grid     also `versus`: each model against the base on the same asks, paired by ask (the first name on the whole
+           block at two to seven minerals -- §31m's F3 -- and at four to seven; the cleared asks with two and more
+           left, and with the last one left); `bands`: the bands a block of each size shows; `facies`: the first name
+           right on §31m's held-out rocks (facies_probe's rows), by the form
+
+r66 = p31l-c7-xml11-r66-s2a (§31m: the diff to 50 visits a mineral and 100,000 facies first-name rows over r64's held
+end, annealed; no RL) is asked the same steps (the operator, 2026-11-22: "Can you work the r66 result into the p31h
+chains demo?"); the ten samples stay the ones chosen on r62.
+
 The samples: at five and at seven minerals, the tuples r62 names most and fewest of over k = 0 ... n - 1 with LIBS
 (greedy, the rows on file), ties broken by the tuple's number; three best and three worst at five, two and two at seven.
 
@@ -48,7 +57,10 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 
 MODELS = [("r61", "p31g-s2a", "p31g-c7-xml10-r61-s2a", "the base (no RL)"), ("r62", "p31h-s3", "p31h-c7-xml10-r62-s3", "direct GRPO over r61"),
-          ("r63", "p31i-s3", "p31i-c7-xml10-r63-s3", "r62 repeated, another seed")]  # fmt: skip
+          ("r63", "p31i-s3", "p31i-c7-xml10-r63-s3", "r62 repeated, another seed"),
+          ("r66", "p31l-s2a", "p31l-c7-xml11-r66-s2a", "the facies rows + the diff to 50 visits (§31m, no RL)")]  # fmt: skip
+BASE = "r61"  # the model the others are read against, paired by ask
+PICKED_ON = "r62"  # the ten samples are chosen on this model's rows (the page's question was r62's): a model added later never moves them
 FORMS = ("libs", "raman")
 PICK = {5: (3, 3), 7: (2, 2)}  # n: (best, worst)
 K_SAMPLES, TEMP, TOP, TOL = 8, 1.0, 8, 2.0
@@ -125,6 +137,51 @@ def chain_classes(model_names: list[str], names: list[str], pool: set, hit) -> l
         got.append({"name": a, "cls": cls})
         seen.append(a)
     return got
+
+
+RIGHT = lambda r: r["greedy_class"] == "missing"  # noqa: E731  the greedy answer names a mineral still due / still in the block
+READS = {  # a paired read: which rows (the whole block / the cleared asks) and which of them, by the key (form, t, n, k) and the row
+    "first": ("whole", lambda k, r: r["cat"] == "first"),  # the first name on the whole block, two to seven minerals (§31m's F3)
+    "crowded": ("whole", lambda k, r: r["cat"] == "first" and k[2] >= 4),  # the same at four to seven
+    "more_left": ("cleared", lambda k, r: r["cat"] == "remainder" and k[2] >= 4 and k[3] <= k[2] - 2),  # cleared, two and more left
+    "last": ("cleared", lambda k, r: r["cat"] == "remainder" and k[2] >= 4 and k[3] == k[2] - 1),  # cleared, the last one left
+}
+
+
+def against(base: dict, other: dict, keep, right=RIGHT) -> list | None:
+    """Two models on the same asks ({key: row} each; `keep(key, row)` picks the asks): [the base's rate, the other's,
+    the other less the base, low, high (95 %, paired by ask), the asks both hold]; None under two such asks."""
+    import element_removal as ER
+
+    a, b = ({k: r for k, r in rows.items() if keep(k, r)} for rows in (base, other))
+    v = ER.versus(a, b, lambda r: float(right(r)))
+    return [*(round(x, 6) for x in v[:5]), v[5]] if v else None  # six places: the page rounds once, to a tenth of a point
+
+
+def pairs(whole: dict, cleared: dict, base: str = BASE, reads: dict = READS) -> dict:
+    """{model: {form: {read: against(the base, the model)}}} for every model but the base."""
+    rows = {"whole": whole, "cleared": cleared}
+    return {m: {f: {name: against(rows[w][base], rows[w][m], lambda k, r, f=f, keep=keep: k[0] == f and keep(k, r)) for name, (w, keep) in reads.items()} for f in FORMS}
+            for m in whole if m != base}  # fmt: skip
+
+
+def band_span(rows: dict) -> dict:
+    """{form: {n: [the fewest bands a whole block of n minerals shows, the most]}} over the first-name rows."""
+    v: dict = collections.defaultdict(list)
+    for (form, _, n, _), r in rows.items():
+        if r["cat"] == "first":
+            v[(form, n)].append(r["n_bands"])
+    return {f: {n: [min(x), max(x)] for (ff, n), x in sorted(v.items()) if ff == f} for f in FORMS}
+
+
+def facies_rates(rows: list[dict]) -> dict:
+    """{form: [the first name right, the asks]} of a model's facies-probe rows (§31m: held-out rock compositions)."""
+    out = {f: [0, 0] for f in FORMS}
+    for r in rows:
+        c = out["libs" if r["libs"] else "raman"]
+        c[0] += bool(r["right"])
+        c[1] += 1
+    return out
 
 
 # ── the rows on file ─────────────────────────────────────────────────
@@ -214,7 +271,7 @@ def sample_answers(args) -> int:
     import probe_xml7 as p7
     import registry
 
-    chosen = choose(rows_on_file("p31h-s3"))
+    chosen = choose(rows_on_file(next(lab for key, lab, _, _ in MODELS if key == PICKED_ON)))
     samples, _, _ = build_samples(chosen)
     every = [(n, t, form, k, p) for n, t, _, _, forms in samples for form in FORMS for k, p in enumerate(forms[form][2])]
     every += [(n, t, form, f"c{j}", c[0]) for n, t, _, _, forms in samples for form in FORMS for j, c in sorted(forms[form][3].items())]
@@ -363,17 +420,22 @@ def main() -> int:
     by_model = {key: rows_on_file(label) for key, label, _, _ in MODELS}
     S = json.load(open(os.path.join(HERE, "samples.json")))
     chosen = {int(n): (v[0], v[1]) for n, v in S["chosen"].items()}
-    assert chosen == choose(by_model["r62"]), "samples.json was drawn for another choice of samples: rerun --sample"
+    assert chosen == choose(by_model[PICKED_ON]), "samples.json was drawn for another choice of samples: rerun --sample"
     samples, by, peaks = build_samples(chosen)
     pool = {m.lower() for m in by}
     lower = {m.lower(): m for m in by}
     runs = {key: as_run(label) for key, label, _, _ in MODELS}
     fresh = {key: fresh_run(label) for key, label, _, _ in MODELS}
     by_cleared = {key: cleared_on_file(label) for key, label, _, _ in MODELS}
+    import element_removal as ER
+    import facies as F
+    import facies_probe as FP
+
+    facies = {key: facies_rates(rows) for key, label, _, _ in MODELS for rows in [ER.read_jsonl(FP.rows_path(label))] if rows}
     lines = [{"type": "meta", "models": [{"key": k, "label": lab, "name": nm, "what": w} for k, lab, nm, w in MODELS], "forms": list(FORMS), "k_samples": S["k_samples"],
-              "temperature": S["temperature"], "top": TOP, "tol": TOL, "stop": p7.STOP, "mark": "\u0000"},
+              "temperature": S["temperature"], "top": TOP, "tol": TOL, "stop": p7.STOP, "mark": "\u0000", "base": BASE, "picked_on": PICKED_ON, "facies_cap": F.CAP},
              {"type": "grid", "grid": grid(by_model), "cleared": grid(by_cleared), "notes": notes(by_model, by, peaks, lower, by_cleared),
-              "chain": {key: chain_shares(fresh[key]) for key, _, _, _ in MODELS}}]  # fmt: skip
+              "chain": {key: chain_shares(fresh[key]) for key, _, _, _ in MODELS}, "versus": pairs(by_model, by_cleared), "bands": band_span(by_model[BASE]), "facies": facies}]  # fmt: skip
 
     differ = 0
 

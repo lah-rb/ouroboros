@@ -1,7 +1,8 @@
 """The p31h chains demo's pure functions: the class of an answer, the pool mineral a run-on completion names, the
 reference bands that sit on a block's bands, a mineral's strongest bands, the choice of best and worst samples, the
-tally of sampled answers, the grid by minerals and names declared; and the template carries the theme tokens and the
-data and fonts slots."""
+tally of sampled answers, the grid by minerals and names declared, two models read on the same asks paired (r66
+against the base, §31m), the bands a block shows; and the template carries the theme tokens and the data and fonts
+slots."""
 
 from __future__ import annotations
 
@@ -105,6 +106,47 @@ def test_the_fresh_chains_shares_by_form_and_size():
     assert pc.chain_shares(rows) == {"libs": {2: [0.75, 0.5], 3: [0.3333, 2.0]}, "raman": {2: [0.5, 0.0]}}
 
 
+def test_two_models_are_read_on_the_same_asks_paired():
+    row = lambda cat, cls: {"cat": cat, "greedy_class": cls}  # noqa: E731
+    base = {("libs", t, 4, 0): row("first", "missing") for t in range(4)} | {("libs", 9, 4, 0): row("first", "missing"), ("libs", 0, 4, 1): row("declared", "missing")}
+    other = {("libs", 0, 4, 0): row("first", "missing"), ("libs", 1, 4, 0): row("first", "outsider"), ("libs", 2, 4, 0): row("first", "stop"), ("libs", 3, 4, 0): row("first", "missing"),
+             ("libs", 0, 4, 1): row("declared", "stop")}  # fmt: skip
+    v = pc.against(base, other, lambda k, r: r["cat"] == "first")
+    assert v[:3] == [1.0, 0.5, -0.5] and v[5] == 4  # the four asks both hold: the base's fifth and the declared row are out
+    assert v[3] < -0.5 < v[4] and round(v[4] - v[2], 3) == round(v[2] - v[3], 3)  # the paired interval, about the difference
+    assert pc.against(base, {("libs", 0, 4, 0): row("first", "missing")}, lambda k, r: True) is None  # one ask in common is no read
+
+
+def test_the_paired_reads_are_by_form_and_leave_the_base_out():
+    row = lambda cat, cls: {"cat": cat, "greedy_class": cls}  # noqa: E731
+    first = lambda form, n, cls: {(form, t, n, 0): row("first", cls) for t in range(3)}  # noqa: E731
+    rem = lambda form, n, k, cls: {(form, t, n, k): row("remainder", cls) for t in range(3)}  # noqa: E731
+    whole = {"r61": first("libs", 2, "missing") | first("libs", 5, "missing") | first("raman", 5, "missing"), "x": first("libs", 2, "missing") | first("libs", 5, "outsider") | first("raman", 5, "missing")}
+    cleared = {"r61": rem("libs", 5, 2, "missing") | rem("libs", 5, 4, "missing") | rem("libs", 3, 2, "missing"), "x": rem("libs", 5, 2, "stop") | rem("libs", 5, 4, "missing") | rem("libs", 3, 2, "stop")}
+    P = pc.pairs(whole, cleared)
+    assert list(P) == ["x"] and sorted(P["x"]) == ["libs", "raman"] and sorted(P["x"]["libs"]) == ["crowded", "first", "last", "more_left"]
+    assert P["x"]["libs"]["first"][:3] == [1.0, 0.5, -0.5] and P["x"]["libs"]["first"][5] == 6  # two and five minerals
+    assert P["x"]["libs"]["crowded"][:3] == [1.0, 0.0, -1.0] and P["x"]["libs"]["crowded"][5] == 3  # four minerals and more
+    assert P["x"]["libs"]["more_left"][:3] == [1.0, 0.0, -1.0] and P["x"]["libs"]["more_left"][5] == 3  # five minerals, two removed; three minerals are out
+    assert P["x"]["libs"]["last"][:3] == [1.0, 1.0, 0.0]
+    assert P["x"]["raman"]["first"][2] == 0.0 and P["x"]["raman"]["last"] is None  # no cleared ask Raman only here
+
+
+def test_the_bands_a_block_shows_and_the_facies_rates_by_form():
+    rows = {("libs", 0, 4, 0): {"cat": "first", "n_bands": 25}, ("libs", 1, 4, 0): {"cat": "first", "n_bands": 32}, ("libs", 0, 4, 1): {"cat": "declared", "n_bands": 99},
+            ("raman", 0, 7, 0): {"cat": "first", "n_bands": 56}}  # fmt: skip
+    assert pc.band_span(rows) == {"libs": {4: [25, 32]}, "raman": {7: [56, 56]}}
+    f = pc.facies_rates([{"libs": True, "right": True}, {"libs": True, "right": False}, {"libs": False, "right": True}])
+    assert f == {"libs": [1, 2], "raman": [1, 1]} and pc.facies_rates([]) == {"libs": [0, 0], "raman": [0, 0]}
+
+
+def test_the_models_and_the_samples_choice():
+    keys = [k for k, _, _, _ in pc.MODELS]
+    assert len(set(keys)) == len(keys) and pc.BASE in keys and pc.PICKED_ON in keys
+    assert ("r66", "p31l-s2a", "p31l-c7-xml11-r66-s2a") in [m[:3] for m in pc.MODELS]  # §31m's annealed endpoint, beside the annealed base
+    assert pc.PICKED_ON == "r62"  # a model added later never moves the ten samples
+
+
 def test_the_template_carries_the_tokens_and_the_slots():
     t = open(os.path.join(HERE, "p31h_demo", "template.html"), encoding="utf-8").read()
     assert t.count("<!--@@FONTS@@-->") == 1 and t.count("@@DATA@@") == 1
@@ -113,3 +155,6 @@ def test_the_template_carries_the_tokens_and_the_slots():
     assert 'prefers-color-scheme: dark' in t and ':root[data-theme="dark"]' in t and ':root:not([data-theme="light"])' in t
     assert "<title>The p31h Chains Demo</title>" in t
     assert 'data-view="${v}"' in t and "GRID.cleared" in t  # the whole / cleared toggle and its grid
+    assert "--gcols" in t and "MODELS.length" in t  # the grids are laid out by the number of models
+    assert "GRID.versus" in t and "META.facies_cap" in t and "GRID.bands" in t  # r66's note is written from the data
+    assert "not run for r63" not in t and "META.picked_on" in t  # which chains were not run, and whose samples, come from the data

@@ -26,3 +26,18 @@ def test_the_asks_by_the_samples_size_and_the_tables():
     assert FP.table(rows, lambda r: r["source"]) == {"mrds": [2, 1, 2, 0], "cgi": [1, 0, 0, 1]}
     assert FP.pct(1, 4) == "25.0" and FP.pct(0, 0) == "–"
     assert FP.report(["a label with no rows on file"]).startswith("# The facies first-name probe")
+
+
+def test_a_pooled_group_pairs_every_ask_of_every_source(monkeypatch):
+    """An ask's number starts again in every source: the paired column of a row that pools sources reads them all."""
+    row = lambda source, j, right, libs=True: {"source": source, "j": j, "right": right, "in_rock": right, "stop": False, "libs": libs, "phases": ["a", "b", "c"]}  # noqa: E731
+    pre = [row("georoc", 0, False), row("georoc", 1, False), row("mrds", 0, True), row("mrds", 1, True)]
+    post = [row("georoc", 0, True), row("georoc", 1, True), row("mrds", 0, True), row("mrds", 1, True)]
+    assert sorted(FP.by_item(pre)) == [("georoc", 0), ("georoc", 1), ("mrds", 0), ("mrds", 1)]
+    assert FP.by_item([{"source": "cgi"}, {"source": "cgi"}]).keys() == {("cgi", 0), ("cgi", 1)}  # rows without a number: their place
+    monkeypatch.setattr(FP.ER, "read_jsonl", lambda p: pre if p.endswith("_pre.jsonl") else post)
+    text = FP.report(["pre", "post"])
+    cell = lambda group: next(x for x in text.split("## by source")[1].split("##")[0].splitlines() if x.startswith(f"| {group} |")).split("|")[-2].strip()  # noqa: E731
+    assert cell("GEOROC norms (held-out analyses)").startswith("+100.0")
+    assert cell("USGS deposits (held-out deposits)").startswith("+0.0")
+    assert cell("all").startswith("+50.0")  # all four asks: keyed by the number alone it read the last source's two (+0.0)

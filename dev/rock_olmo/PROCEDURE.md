@@ -10848,3 +10848,40 @@ The line rises with the false put-backs falling; the put-back when held does not
 
 **What follows (the direction is the operator's).** r66 is a candidate on the facies task and level with r61 on everything the guards read, at 2.3 debiased MMLU points under r64 and 1.7 under r61. The two open roads the rows point to: a row for the diff on blocks of two and more minerals (the chain's need, still unshown), and facies blocks at the probe tuples' band counts (a ruling on the band limits, held for now).
 
+### 31m. r66 in the p31h chains demo, and two corrections — the facies report's paired column and the bands a probe block shows (2026-11-22 08:05 – 08:40; operator: "Can you work the r66 result into the p31h chains demo?")
+
+**What was added.** `p31h_demo/p31h-chains.html` (local, never published) asks r66 = `p31l-c7-xml11-r66-s2a` the same steps as r61, r62 and r63: a fourth row of the comparison, a fourth grid (the four sit two by two), a fourth answer at every step with its 8 samples at temperature 1, its fresh chain and its declared chain, and a sixth note that reads r66 against r61 on the same asks, paired by ask (`precompute.pairs`; it follows the Form toggle). The ten samples stay the ones chosen on r62 (`precompute.PICKED_ON`). The annealed endpoint, beside the annealed base. No run is registered: the note's figures are the rows on file, and its first line is F3 as judged.
+
+**Two reads run for the page (inference, both cards free).** (1) r66's greedy answer and 8 samples on the ten samples' 230 prompts (bf16). (2) r66's declared chain, `chain_scaling.py --declared`, 1,600 chains a form, no failed ask; `report_chain_scaling_p31l.md` gains its two tables. Minerals named at two / three / five / seven (8 bands a mineral):
+
+| the declared chain | with LIBS | Raman only | ends on the stop at five · seven (of 200, with LIBS) |
+|---|---|---|---|
+| r61 | 96.2 / 67.8 / 22.0 / 9.1 | 84.5 / 51.5 / 19.7 / 8.1 | 198 · 196 |
+| r62 | 92.5 / 68.5 / 33.5 / 17.9 | 79.5 / 60.3 / 27.2 / 14.7 | 178 · 144 |
+| **r66** | 97.2 / 65.8 / 21.7 / 8.1 | 88.0 / 51.5 / 19.0 / 7.2 | 200 · 200 |
+
+r66's declared chain is r61's: the count stop at three names, untouched by either new row.
+
+**What the page shows of r66** (r66 − r61 on the same asks, paired; the §31g checks' rows on file, 100 tuples a size):
+
+| read | asks | with LIBS | Raman only |
+|---|---|---|---|
+| the first name on the whole block, two to seven minerals (F3's read) | 600 | 75.2 → 71.8, −3.3 (−6.3 … −0.4) | 71.2 → 66.7, −4.5 (−7.3 … −1.7) |
+| the same at four to seven | 400 | 63.8 → 58.8, −5.0 (−9.2 … −0.8) | 61.5 → 54.0, −7.5 (−11.5 … −3.5) |
+| cleared and asked fresh, two and more left (four to seven minerals) | 1,399 | 60.0 → 57.1, −2.9 (−5.1 … −0.6) | 51.3 → 49.7, −1.5 (−3.8 … +0.8) |
+| cleared, the last one left | 360 | 88.9 → 88.3, −0.6 (−3.3 … +2.2) | 78.6 → 80.0, +1.4 (−1.9 … +4.7) |
+| the facies first name, held-out rocks (the model's own task) | 2,497 · 2,556 | 77.1 → 91.3, +14.2 (+12.6 … +15.8) | 63.1 → 84.4, +21.2 (+19.4 … +23.0) |
+
+On the whole block with the names declared r66 stops by the count as r61 does (a mineral still left named with two left at five / seven: 1 / 0 %). r64 on the same four reads with LIBS: −2.2 (−4.8 … +0.4), −3.8 (−7.6 … +0.1), −3.5 (−5.8 … −1.3), −0.8 (−3.6 … +1.9) — the slips on the crowded block and on the cleared block with two and more left were r64's; r66 keeps them. Nothing here changes the Result.
+
+**Correction 1 — the facies report's paired column on its pooled rows.** `facies_probe.report` keyed an ask by its number, and the number starts again in every source; a row that pools sources ("all", the sizes, the forms) kept one source's ask a number and paired only those — 2,000 of the 5,053 on "all". The rates and the three by-source rows were right. Fixed (`facies_probe.by_item`, the source in the key; tested) and the report regenerated; its last column is p31l-s2a − p31j-s2:
+
+| row | as committed | corrected |
+|---|---|---|
+| all | +22.2 (+20.1 … +24.3) | +23.7 (+22.4 … +25.0) |
+| three minerals · four · five | +21.0 · +28.4 · +33.3 | +21.9 · +28.7 · +33.6 |
+| with LIBS · Raman only | +19.6 · +26.4 | +19.5 · +27.8 |
+
+The Result's own figures did not come from that column; recomputed with the right key they are as written: +23.9 (+22.6 … +25.3) at the held end against r64's, +17.8 (+16.6 … +18.9) annealed against r61, the anneal −0.3 (−1.0 … +0.4). F1's verdict is untouched.
+
+**Correction 2 — the bands a probe block shows.** I wrote that the tuples' first family shows "32 – 56 bands at four to seven minerals". That is eight a mineral before shared bands merge. As shown, a block holds 25 – 32 / 34 – 40 / 38 – 48 / 38 – 56 bands at four / five / six / seven minerals (the rows' `n_bands`). The reading stands: every one is longer than a facies row's 16.

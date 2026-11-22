@@ -50,6 +50,13 @@ def table(rows: list[dict], key) -> dict:
     return dict(out)
 
 
+def by_item(rows: list[dict]) -> dict:
+    """{(source, the ask's number in its source): row}. The number starts again in every source, so the source is part
+    of an ask's key: keyed by the number alone, a group that pools sources keeps one source's ask a number and pairs
+    only those (the report's last column on its pooled rows before 2026-11-22)."""
+    return {(r["source"], r.get("j", i)): r for i, r in enumerate(rows)}
+
+
 # ── the read ─────────────────────────────────────────────────────────
 def rows_path(label: str) -> str:
     return os.path.join(B10, f"facies_probe_{label}.jsonl")
@@ -99,10 +106,7 @@ def report(labels: list[str]) -> str:
             n = sum(x[0] for x in T[first].values()) if g == "all" else T[first].get(g, [0])[0]
             line = f"| {dict(SOURCES).get(g, g)} | {n} | " + " | ".join(cells)
             if len(R) > 1:
-                a = {r["j"] if "j" in r else i: r for i, r in enumerate(R[first]) if g == "all" or key(r) == g}
-                last = list(R)[-1]
-                b = {r["j"] if "j" in r else i: r for i, r in enumerate(R[last]) if g == "all" or key(r) == g}
-                a, b = ({(r["source"], k): r for k, r in d.items()} for d in (a, b))
+                a, b = ({k: r for k, r in by_item(R[lab]).items() if g == "all" or key(r) == g} for lab in (first, list(R)[-1]))
                 v = ER.versus(a, b, lambda r: float(r["right"]))
                 line += " | " + ("–" if not v else f"{100 * v[2]:+.1f} ({100 * v[3]:+.1f} … {100 * v[4]:+.1f})")
             L.append(line + " |")
