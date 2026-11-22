@@ -34,8 +34,12 @@ log = logging.getLogger("llm-mvp")
 TOOL_CALL_START = "<tool_call>"
 TOOL_CALL_END = "</tool_call>"
 
+# A call runs to its closer, or — when the model ended its turn on the call
+# without writing one — to the end of the text. Flint does both (2026-11-22):
+# its turn ends on the tool reply's opener, a stop token, and the closing tag
+# before it is sometimes left off.
 _TOOL_CALL_RE = re.compile(
-    re.escape(TOOL_CALL_START) + r"(.*?)" + re.escape(TOOL_CALL_END),
+    re.escape(TOOL_CALL_START) + r"(.*?)(?:" + re.escape(TOOL_CALL_END) + r"|\Z)",
     re.DOTALL,
 )
 
@@ -59,6 +63,10 @@ def parse_tool_call(text: str) -> Optional[ToolCallRequest]:
     """
     Extract the first ``<tool_call>...</tool_call>`` from *text*.
 
+    *text* is a FINISHED generation: a call whose closer never came is read
+    to the end of the text (the turn ended on it). A caller still receiving
+    the stream must wait for the closer or for the stream's end.
+
     Returns ``None`` if no tool call is found or if parsing fails.
     """
     match = _TOOL_CALL_RE.search(text)
@@ -76,7 +84,9 @@ def parse_tool_call(text: str) -> Optional[ToolCallRequest]:
             log.warning("⚠️ Tool call JSON parse error: %s", exc)
             return None
         name, params = native
-        return ToolCallRequest(name=name, params=params, raw_match=match.group(0))
+        return ToolCallRequest(
+            name=name, params=_fit_params(name, params), raw_match=match.group(0)
+        )
 
     if not isinstance(payload, dict):
         log.warning("⚠️ Tool call is not a JSON object")
@@ -100,9 +110,11 @@ def parse_tool_call(text: str) -> Optional[ToolCallRequest]:
 
 
 _ARG_PAIR_RE = re.compile(
-    r"<arg_key>(.*?)</arg_key>\s*<arg_value>(.*?)(?:</arg_value>|(?=<arg_key>)|\Z)",
+    r"<arg_key>(.*?)</arg_key>\s*(?:<arg_value>)?(.*?)"
+    r"(?:</arg_value>|(?=<arg_key>)|\Z)",
     re.DOTALL,
 )
+_TOOL_NAME_RE = re.compile(r"[A-Za-z_][\w.-]*")
 
 
 def _parse_arg_key_form(body: str):
@@ -118,12 +130,19 @@ def _parse_arg_key_form(body: str):
     the next key, or the end; and a single argument named params / arguments
     / args that holds an object IS the parameter object.
 
+    Seen from the same model over 100 questions, and read too: the value
+    without its ``<arg_value>`` opener (``…</arg_key>{"query": "hilbert"}``),
+    and the bare tool name with no argument at all (a call with no
+    parameters — the tool answers what it needs).
+
     Returns None when the body is not this form.
     """
     head, sep, rest = body.partition("<arg_key>")
     name = head.strip()
-    if not sep or not re.fullmatch(r"[A-Za-z_][\w.-]*", name):
+    if not _TOOL_NAME_RE.fullmatch(name):
         return None
+    if not sep:
+        return name, {}
     params: Dict[str, Any] = {}
     for key, value in _ARG_PAIR_RE.findall(sep + rest):
         value = value.strip()
@@ -139,9 +158,37 @@ def _parse_arg_key_form(body: str):
     return name, params
 
 
+def _fit_params(name: str, params: Dict[str, Any]) -> Dict[str, Any]:
+    """A lone argument named params / arguments / args whose value is NOT an
+    object, given to a tool that takes exactly one parameter, is that
+    parameter: ``card_lookup<arg_key>params</arg_key><arg_value>boat`` means
+    ``{"query": "boat"}``. Anything less clear is left as the model wrote it,
+    for the tool to refuse."""
+    if len(params) != 1:
+        return params
+    ((key, value),) = params.items()
+    if key not in ("params", "arguments", "args") or isinstance(value, dict):
+        return params
+    tool = get_registry().get(name)
+    properties = (getattr(tool, "parameters", None) or {}).get("properties") or {}
+    if len(properties) != 1:
+        return params
+    return {next(iter(properties)): value}
+
+
 def has_tool_call(text: str) -> bool:
-    """Quick check whether *text* contains a tool-call marker."""
-    return TOOL_CALL_START in text and TOOL_CALL_END in text
+    """Whether a FINISHED generation contains a tool call. The opener alone
+    counts: a model that ends its turn on the call may leave the closer off
+    (see _TOOL_CALL_RE)."""
+    return TOOL_CALL_START in text
+
+
+def strip_tool_calls(text: str) -> str:
+    """*text* up to its first tool call. What a reader is given when a call
+    cannot be run (unreadable, or the loop is out of rounds): the words
+    before it, never the markup."""
+    start = text.find(TOOL_CALL_START)
+    return text if start == -1 else text[:start].rstrip()
 
 
 # ------------------------------------------------------------------

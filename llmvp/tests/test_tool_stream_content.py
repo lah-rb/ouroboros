@@ -6,6 +6,13 @@ the one model it had ever served (no reasoning) and wrong for every thinking
 model tried in its place: the whole deliberation, and markers such as
 ``<|end_message|>``, reached the reader, and Flint's native tool call was
 refused as bad JSON so no answer came at all.
+
+The first run of 100 questions on Flint (same day) then showed what was still
+unread, in both loops: a call the model left open at the end of its turn, a
+value without its ``<arg_value>`` opener, a bare tool name, and a call made in
+the last round. Each of those came back to the asker as raw ``<tool_call>``
+text. The second half of this file pins that a call in any of those forms is
+run, and that markup is never what a reader is given.
 """
 
 from __future__ import annotations
@@ -20,7 +27,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from core import inference  # noqa: E402
-from tools.protocol import parse_tool_call  # noqa: E402
+from tools.protocol import has_tool_call, parse_tool_call  # noqa: E402
 
 
 class _Backend:
@@ -47,8 +54,17 @@ class _Backend:
 
         return gen()
 
+    async def generate_async(
+        self, *, instance, prompt_tokens, max_tokens, temperature, **kw
+    ):
+        self.prompts.append(prompt_tokens)
+        return self.generations.pop(0)
 
-def _run(monkeypatch, family, generations, tool_result='{"dice": "D8"}'):
+
+def _run(monkeypatch, family, generations, tool_result='{"dice": "D8"}', whole=False):
+    """Ask one question through the streaming loop, or — ``whole`` — through
+    the loop behind the ``completion`` field. Returns the reader's text, the
+    tool calls that ran, and the backend."""
     backend = _Backend(generations)
     cfg = SimpleNamespace(
         tools=SimpleNamespace(enabled=True, max_iterations=3),
@@ -83,6 +99,8 @@ def _run(monkeypatch, family, generations, tool_result='{"dice": "D8"}'):
     monkeypatch.setattr(registry, "get_registry", lambda: _Registry())
 
     async def collect():
+        if whole:
+            return (await inference.run_tool_completion("question")).text
         out = []
         async for text, done in inference.stream_tool_completion("question"):
             out.append(text)
@@ -174,6 +192,10 @@ def test_flints_native_tool_call_runs_and_the_answer_follows(monkeypatch):
             "<arg_key>defender</arg_key><arg_value>Angelic</arg_value>",
             {"attacker": "Avian", "defender": "Angelic"},
         ),
+        # The value without its <arg_value> opener.
+        ('card_lookup<arg_key>params</arg_key>{"query": "Brox"}', {"query": "Brox"}),
+        # The bare name: a call with no parameters.
+        ("keal_means_check", {}),
     ],
 )
 def test_tool_call_forms(body, expected):
@@ -186,3 +208,109 @@ def test_tool_call_forms(body, expected):
 def test_a_body_that_is_neither_form_is_still_refused():
     assert parse_tool_call("<tool_call>look up Brox please</tool_call>") is None
     assert parse_tool_call('<tool_call>["card_lookup"]</tool_call>') is None
+
+
+# ── What the first 100 questions on Flint showed was still unread ────────
+
+_CALL = '{"name": "card_lookup", "params": {"query": "Liliel"}}'
+_OPEN_CALL = (
+    "<tool_call>keal_means_check<arg_key>params</arg_key>"
+    '{"attacker_types": ["Avian"], "defender_types": ["Angelic"]}'
+)
+_MARKUP = ("<tool_call", "</tool_call", "<arg_key", "<arg_value")
+
+
+def _no_markup(text):
+    return not any(m in text for m in _MARKUP)
+
+
+def test_a_call_left_open_at_the_end_of_the_turn_is_a_call():
+    text = f"Let me look.\n\n<tool_call>{_CALL}"
+    assert has_tool_call(text)
+    call = parse_tool_call(text)
+    assert (call.name, call.params) == ("card_lookup", {"query": "Liliel"})
+    # ... and one cut off inside its body is not.
+    assert parse_tool_call('<tool_call>{"name": "card_lookup", "params": {"qu') is None
+
+
+def test_a_lone_scalar_argument_goes_to_a_one_parameter_tool():
+    from tools.registry import Tool, get_registry
+
+    registry = get_registry()
+    schema = {"type": "object", "properties": {"query": {"type": "string"}}}
+    two = {"type": "object", "properties": {"a": {}, "b": {}}}
+    registry.register(Tool("probe_one", "", schema, lambda p: ""))
+    registry.register(Tool("probe_two", "", two, lambda p: ""))
+    try:
+        body = "<arg_key>params</arg_key><arg_value>boat</arg_value>"
+        one = parse_tool_call(f"<tool_call>probe_one{body}</tool_call>")
+        assert one.params == {"query": "boat"}
+        # Two parameters: which one is meant is a guess, so it is not made.
+        other = parse_tool_call(f"<tool_call>probe_two{body}</tool_call>")
+        assert other.params == {"params": "boat"}
+        # An unknown tool is left for the registry to refuse.
+        unknown = parse_tool_call(f"<tool_call>probe_none{body}</tool_call>")
+        assert unknown.params == {"params": "boat"}
+    finally:
+        registry.unregister("probe_one")
+        registry.unregister("probe_two")
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_a_call_left_open_runs_and_the_answer_follows(monkeypatch, whole):
+    text, calls, backend = _run(
+        monkeypatch,
+        "flint",
+        ["<think>Types: look it up.</think>" + _OPEN_CALL, "The modifier is -1."],
+        whole=whole,
+    )
+    assert calls == [
+        (
+            "keal_means_check",
+            {"attacker_types": ["Avian"], "defender_types": ["Angelic"]},
+        )
+    ]
+    assert text == "The modifier is -1."
+    assert len(backend.prompts) == 2
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_words_before_an_open_call_reach_the_reader_once(monkeypatch, whole):
+    text, calls, _ = _run(
+        monkeypatch,
+        "chatml",
+        ["Let me check.\n\n" + _OPEN_CALL, "It is -1."],
+        whole=whole,
+    )
+    assert len(calls) == 1
+    assert _no_markup(text)
+    # The streaming reader saw the words before the call as they came; the
+    # whole answer is the final generation alone, as it always was.
+    assert text == ("It is -1." if whole else "Let me check.\n\nIt is -1.")
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_an_unreadable_call_is_never_what_the_reader_gets(monkeypatch, whole):
+    text, calls, _ = _run(
+        monkeypatch,
+        "chatml",
+        ["I will look.\n<tool_call>look up Brox please</tool_call>"],
+        whole=whole,
+    )
+    assert calls == []
+    assert _no_markup(text)
+    assert text.strip() == "I will look."
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_a_call_in_the_last_round_is_not_run_and_not_shown(monkeypatch, whole):
+    # max_iterations is 3 in _run: two rounds run a tool, the third generation
+    # is the last, and a call in it has no generation left to read its result.
+    call = f"<tool_call>{_CALL}</tool_call>"
+    text, calls, backend = _run(
+        monkeypatch, "chatml", [call, call, "Still looking. " + call], whole=whole
+    )
+    assert len(calls) == 2
+    assert len(backend.prompts) == 3
+    assert _no_markup(text)
+    assert text.strip() == "Still looking."

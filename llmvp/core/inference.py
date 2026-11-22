@@ -1009,7 +1009,12 @@ async def run_tool_completion(
     logical request from the caller's side, so a polling client stays matched
     across the tool round-trips rather than losing its identity mid-turn.
     """
-    from tools.protocol import parse_tool_call, has_tool_call, format_tool_result
+    from tools.protocol import (
+        parse_tool_call,
+        has_tool_call,
+        format_tool_result,
+        strip_tool_calls,
+    )
     from tools.registry import get_registry
 
     tools_cfg = config.tools
@@ -1069,9 +1074,24 @@ async def run_tool_completion(
             )
 
         tc = parse_tool_call(answer)
-        if tc is None:
-            # Malformed tool call — return as-is
-            log_interaction(prompt=prompt, response=answer, mode="tool")
+        if tc is None or iteration + 1 == tools_cfg.max_iterations:
+            # A call that cannot be run: unreadable, or made in the last
+            # round, where no generation is left to read its result (running
+            # it would be work nobody sees). The reader gets the words before
+            # it and NEVER the markup — until 2026-11-22 both cases returned
+            # the raw <tool_call> text as the answer.
+            if tc is None:
+                log.warning("⚠️ Unreadable tool call — answering without it")
+            else:
+                log.warning(
+                    "⚠️ Tool loop hit max iterations (%d)", tools_cfg.max_iterations
+                )
+            answer = strip_tool_calls(answer)
+            log_interaction(
+                prompt=prompt,
+                response=answer,
+                mode="tool" if tc is None else "tool-max-iter",
+            )
             return CompletionOutcome(
                 text=answer,
                 tokens_generated=total_tokens,
@@ -1096,16 +1116,13 @@ async def run_tool_completion(
             {"role": "user", "content": format_tool_result(tc.name, result_json)}
         )
 
-    # Exhausted iterations — return last answer
-    log.warning("⚠️ Tool loop hit max iterations (%d)", tools_cfg.max_iterations)
-    log_interaction(prompt=prompt, response=answer, mode="tool-max-iter")
-    # Same shape as every other exit — the GraphQL resolver reads .text, so a
-    # bare tuple here crashed completion(use_tools=true) on iteration exhaustion.
-    return CompletionOutcome(
-        text=answer,
-        tokens_generated=total_tokens,
-        generated_tokens=total_tokens,
+    # Not reached while max_iterations >= 1: the last round returns above.
+    # Kept so that a configuration of zero rounds still answers in the shape
+    # the GraphQL resolver reads (.text) instead of falling off the end.
+    log.warning(
+        "⚠️ Tool loop ran no round (max_iterations=%d)", tools_cfg.max_iterations
     )
+    return CompletionOutcome(text="", tokens_generated=0, generated_tokens=0)
 
 
 async def stream_tool_completion(
@@ -1133,6 +1150,7 @@ async def stream_tool_completion(
         TOOL_CALL_END,
         parse_tool_call,
         format_tool_result,
+        strip_tool_calls,
     )
     from tools.registry import get_registry
 
@@ -1230,10 +1248,19 @@ async def stream_tool_completion(
                             yield (emit, False)
                             yielded_up_to += len(emit)
             if not found_tool:
-                # The stream ended between two readings of its phases.
+                # The stream ended: read its phases one last time. A call
+                # still open here is a call all the same — the model ended
+                # its turn on it and left the closer off (Flint, 2026-11-22;
+                # until then the open call was flushed to the reader as text).
                 accumulated = _content_so_far(raw, prefilled)
-                if TOOL_CALL_START in accumulated and TOOL_CALL_END in accumulated:
+                start_idx = accumulated.find(TOOL_CALL_START)
+                if start_idx != -1:
                     found_tool = True
+                    if start_idx > yielded_up_to:
+                        pre = accumulated[yielded_up_to:start_idx].rstrip()
+                        if pre:
+                            yield (pre, False)
+                    yielded_up_to = max(yielded_up_to, start_idx)
         finally:
             # A tool call ends the loop above while the model may still be
             # writing. Close the stream HERE, before the seat or instance is
@@ -1263,12 +1290,21 @@ async def stream_tool_completion(
 
         # ── Tool call detected — execute it ──────────────────
         tc = parse_tool_call(accumulated)
-        if tc is None:
-            # Malformed — flush everything and finish
-            if len(accumulated) > yielded_up_to:
-                yield (accumulated[yielded_up_to:], False)
+        if tc is None or iteration + 1 == tools_cfg.max_iterations:
+            # A call that cannot be run: unreadable, or made in the last
+            # round, where no generation is left to read its result. The
+            # words before it have been sent; the markup never is.
+            if tc is None:
+                log.warning("⚠️ Unreadable tool call in stream — ending without it")
+            else:
+                log.warning(
+                    "⚠️ Stream tool loop hit max iterations (%d)",
+                    tools_cfg.max_iterations,
+                )
             log_interaction(
-                prompt=prompt, response=accumulated.strip(), mode="stream-tool"
+                prompt=prompt,
+                response=strip_tool_calls(accumulated),
+                mode="stream-tool",
             )
             yield ("", True)
             return
@@ -1292,8 +1328,7 @@ async def stream_tool_completion(
         )
         # Loop continues — next iteration streams the tool-augmented response
 
-    # Exhausted iterations
-    log.warning("⚠️ Stream tool loop hit max iterations (%d)", tools_cfg.max_iterations)
+    # Not reached while max_iterations >= 1 (the last round returns above).
     yield ("", True)
 
 
