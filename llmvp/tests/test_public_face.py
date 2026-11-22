@@ -1,0 +1,336 @@
+"""The public face (app.public) offers three operations and nothing else.
+
+A server anyone can reach must not carry the full schema: that one swaps and
+unloads models, opens sessions, and lets a request choose its own budget,
+grammar, static prefix and model. The public face leaves all of it out of the
+schema, so these tests pin what is IN it and that the rest is refused when the
+request is parsed, before a resolver runs.
+
+Pinned:
+  - the operations: health, completion, streamCompletion; no mutation type.
+  - the request: `prompt` alone reaches the inference functions.
+  - introspection is refused whatever graphql.introspection_enabled says.
+  - a prompt over app.public_prompt_chars is refused before inference.
+  - what fails inside is told to the caller in one fixed sentence.
+  - a stream the caller stops listening to is closed at once.
+  - app.public cannot be combined with app.openai_shim.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from strawberry.types.execution import PreExecutionError
+
+import core.inference as inference
+from api import public_face
+from core.config import AppConfig
+from core.inference import CompletionOutcome
+
+
+async def _subscribe(schema, operation: str) -> list:
+    """The results of a subscription, read the way strawberry's web socket
+    handler reads them (graphql_transport_ws run_operation): a FIRST result
+    that is a refusal ends it. The schema's own generator does not stop there
+    (strawberry 0.314 goes on to execute a document that failed validation if
+    it is read further), so reading on would test something no caller can
+    reach."""
+    source = await schema.subscribe(operation)
+    if not hasattr(source, "__aiter__"):
+        return [source]
+    results = []
+    try:
+        async for result in source:
+            results.append(result)
+            if len(results) == 1 and isinstance(result, PreExecutionError):
+                break
+    finally:
+        await source.aclose()
+    return results
+
+
+@pytest.fixture
+def schema(installed_config):
+    # Introspection ON in the config: the public face must refuse it anyway.
+    installed_config.graphql.introspection_enabled = True
+    return public_face.build_schema(installed_config.graphql)
+
+
+@pytest.fixture
+def calls(monkeypatch):
+    """Stand-ins for the four inference functions; records what reached them."""
+    seen: list[tuple[str, dict]] = []
+
+    def run(name):
+        async def fn(**kwargs):
+            seen.append((name, kwargs))
+            return CompletionOutcome(
+                text=f"{name}: {kwargs['prompt']}", tokens_generated=3
+            )
+
+        return fn
+
+    def stream(name):
+        async def fn(**kwargs):
+            seen.append((name, kwargs))
+            yield ("a", False)
+            yield ("b", False)
+            yield ("", True)
+
+        return fn
+
+    monkeypatch.setattr(inference, "run_completion", run("run"))
+    monkeypatch.setattr(inference, "run_tool_completion", run("run_tool"))
+    monkeypatch.setattr(inference, "stream_completion", stream("stream"))
+    monkeypatch.setattr(inference, "stream_tool_completion", stream("stream_tool"))
+    return seen
+
+
+# ── what is offered ───────────────────────────────────────────────────
+
+
+def test_the_schema_holds_three_operations_and_no_mutation(schema):
+    sdl = schema.as_str()
+    query = sdl.split("type Query {")[1].split("}")[0]
+    subscription = sdl.split("type Subscription {")[1].split("}")[0]
+    assert sorted(
+        line.split("(")[0].split(":")[0].strip() for line in query.strip().splitlines()
+    ) == [
+        "completion",
+        "health",
+    ]
+    assert [
+        line.split("(")[0].strip() for line in subscription.strip().splitlines()
+    ] == ["streamCompletion"]
+    assert "type Mutation" not in sdl
+    # The request is a prompt and nothing else.
+    request = sdl.split("input CompletionRequest {")[1].split("}")[0]
+    assert request.strip() == "prompt: String!"
+
+
+@pytest.mark.asyncio
+async def test_the_site_s_query_is_answered_with_the_prompt_alone(schema, calls):
+    result = await schema.execute(
+        'query { completion(request: { prompt: "How do I win?" }, useTools: true)'
+        " { text tokensGenerated } }"
+    )
+    assert result.errors is None
+    assert result.data["completion"] == {
+        "text": "run_tool: How do I win?",
+        "tokensGenerated": 3,
+    }
+    assert calls == [("run_tool", {"prompt": "How do I win?"})]
+
+
+@pytest.mark.asyncio
+async def test_without_tools_the_plain_completion_runs(schema, calls):
+    result = await schema.execute(
+        'query { completion(request: { prompt: "p" }) { text } }'
+    )
+    assert result.errors is None
+    assert calls == [("run", {"prompt": "p"})]
+
+
+@pytest.mark.asyncio
+async def test_the_site_s_subscription_streams_with_the_prompt_alone(schema, calls):
+    results = await _subscribe(
+        schema,
+        'subscription { streamCompletion(request: { prompt: "q" }, useTools: true)'
+        " { text isComplete } }",
+    )
+    chunks = [r.data["streamCompletion"] for r in results]
+    assert chunks == [
+        {"text": "a", "isComplete": False},
+        {"text": "b", "isComplete": False},
+        {"text": "", "isComplete": True},
+    ]
+    assert calls == [("stream_tool", {"prompt": "q"})]
+
+
+@pytest.mark.asyncio
+async def test_health_carries_the_fields_the_launcher_waits_on(schema, monkeypatch):
+    monkeypatch.setattr(
+        inference,
+        "get_health_status",
+        lambda: {
+            "status": "ok",
+            "pool_size": 6,
+            "available_instances": 5,
+            "in_flight": 1,
+        },
+    )
+    # The exact query of api/main.py's readiness poll.
+    result = await schema.execute(
+        "{ health { status poolSize availableInstances activeInstances inFlight jitEnabled } }"
+    )
+    assert result.errors is None
+    assert result.data["health"] == {
+        "status": "ok",
+        "poolSize": 6,
+        "availableInstances": 5,
+        "activeInstances": 6,
+        "inFlight": 1,
+        "jitEnabled": False,
+    }
+
+
+# ── what is refused, before anything runs ─────────────────────────────
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "operation",
+    [
+        # the full schema's operations
+        'mutation { swapModel(name: "x") { ok } }',
+        'mutation { unloadModel(name: "x") { ok } }',
+        'mutation { loadModel(name: "x") { ok } }',
+        "mutation { refreshContext { ok } }",
+        "mutation { startSession { sessionId } }",
+        'mutation { createCompletion(request: { prompt: "p" }) { text } }',
+        'query { rawCompletion(request: { prompt: "p" }) { text } }',
+        "query { models { name } }",
+        "query { tools { name } }",
+        'query { toolResult(name: "card_lookup", params: "{}") { result } }',
+        'query { tokenCount(texts: ["a"]) { counts } }',
+        "query { thinking { text } }",
+        "subscription { capacity { poolSize } }",
+        # the full request's fields
+        'query { completion(request: { prompt: "p", maxTokens: 100000 }) { text } }',
+        'query { completion(request: { prompt: "p", temperature: 2.0 }) { text } }',
+        'query { completion(request: { prompt: "p", model: "boss-opus" }) { text } }',
+        'query { completion(request: { prompt: "p", grammar: "root ::= [a]" }) { text } }',
+        'query { completion(request: { prompt: "p", staticPrefix: "s" }) { text } }',
+        'subscription { streamCompletion(request: { prompt: "p", maxTokens: 9 }) { text } }',
+        # the full response's fields
+        'query { completion(request: { prompt: "p" }) { text flowKey } }',
+        # introspection
+        "query { __schema { types { name } } }",
+        'query { __type(name: "Query") { fields { name } } }',
+    ],
+)
+async def test_everything_else_is_refused_before_inference(schema, calls, operation):
+    if operation.startswith("subscription"):
+        results = await _subscribe(schema, operation)
+        assert len(results) == 1 and isinstance(
+            results[0], PreExecutionError
+        ), operation
+        errors = results[0].errors
+    else:
+        errors = (await schema.execute(operation)).errors
+    assert errors, operation
+    assert calls == [], operation
+
+
+@pytest.mark.asyncio
+async def test_a_prompt_over_the_limit_is_refused_before_inference(
+    schema, calls, installed_config
+):
+    installed_config.app.public_prompt_chars = 10
+    result = await schema.execute(
+        'query { completion(request: { prompt: "12345678901" }) { text } }'
+    )
+    assert [e.message for e in result.errors] == [
+        "The prompt is longer than 10 characters."
+    ]
+    assert calls == []
+
+    results = await _subscribe(
+        schema,
+        'subscription { streamCompletion(request: { prompt: "12345678901" }) { text } }',
+    )
+    assert [e.message for r in results for e in (r.errors or [])] == [
+        "The prompt is longer than 10 characters."
+    ]
+    assert calls == []
+
+    # At the limit it is read.
+    result = await schema.execute(
+        'query { completion(request: { prompt: "1234567890" }) { text } }'
+    )
+    assert result.errors is None
+
+
+# ── what a caller is told when it goes wrong inside ───────────────────
+
+
+@pytest.mark.asyncio
+async def test_an_inner_failure_is_told_in_one_fixed_sentence(schema, monkeypatch):
+    async def broken(**kwargs):
+        raise RuntimeError("/Users/someone/models/secret.gguf: seat 4 on fire")
+
+    async def broken_stream(**kwargs):
+        yield ("a", False)
+        raise RuntimeError("/Users/someone/models/secret.gguf: seat 4 on fire")
+
+    monkeypatch.setattr(inference, "run_completion", broken)
+    monkeypatch.setattr(inference, "stream_completion", broken_stream)
+
+    result = await schema.execute(
+        'query { completion(request: { prompt: "p" }) { text } }'
+    )
+    assert [e.message for e in result.errors] == [public_face.COULD_NOT_ANSWER]
+
+    results = await _subscribe(
+        schema, 'subscription { streamCompletion(request: { prompt: "p" }) { text } }'
+    )
+    assert results[0].data == {"streamCompletion": {"text": "a"}}
+    assert [e.message for r in results for e in (r.errors or [])] == [
+        public_face.COULD_NOT_ANSWER
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_is_one_line_in_the_log_and_no_traceback(schema, calls, caplog):
+    import logging
+
+    with caplog.at_level(logging.DEBUG):
+        await schema.execute('mutation { swapModel(name: "x") { ok } }')
+        await schema.execute(
+            'query { completion(request: { prompt: "p", model: "m" }) { text } }'
+        )
+    assert [r.levelname for r in caplog.records] == ["INFO", "INFO"]
+    assert all(r.exc_info is None for r in caplog.records)
+    assert all(r.getMessage().startswith("🌐 refused: ") for r in caplog.records)
+
+
+# ── a caller that stops listening ─────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_a_stream_no_longer_listened_to_is_closed_at_once(
+    installed_config, monkeypatch
+):
+    """The resolver's generator is closed by the server when a caller sends
+    `complete` mid-answer. The inference stream beneath it must be closed in
+    that same step: left to be finalized later, its seat is given back late
+    and out of order (the tool loop's lost seat, 2026-11-21)."""
+    closed = []
+
+    async def endless(**kwargs):
+        try:
+            while True:
+                yield ("x", False)
+        finally:
+            closed.append(True)
+
+    monkeypatch.setattr(inference, "stream_completion", endless)
+
+    resolver = public_face.Subscription().stream_completion(
+        request=public_face.PublicRequest(prompt="p")
+    )
+    assert (await resolver.__anext__()).text == "x"
+    assert closed == []
+    await resolver.aclose()
+    assert closed == [True]
+
+
+# ── the switch ────────────────────────────────────────────────────────
+
+
+def test_public_and_the_openai_shim_cannot_be_combined():
+    base = {"host": "0.0.0.0", "port": 1, "log_level": "info"}
+    assert AppConfig(**base).public is False
+    assert AppConfig(**base, public=True).public_prompt_chars == 48000
+    with pytest.raises(ValueError, match="cannot both be true"):
+        AppConfig(**base, public=True, openai_shim=True)

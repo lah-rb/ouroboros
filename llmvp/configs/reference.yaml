@@ -287,6 +287,20 @@ app:
   # [O] Type: int — seconds `--backend` waits for the pool to be ready.
   # Default: 120
   backend_timeout: 120
+  # [O] Type: bool — the public face (api/public_face.py), for a server that
+  # anyone can reach. The schema then holds ONLY health, completion and
+  # streamCompletion; a completion takes a prompt and nothing else (budget
+  # and temperature are the generation defaults). No mutations, so no model
+  # swap/load/unload, no sessions, no vision, no raw completion; no
+  # per-request max_tokens, grammar, static prefix or model. Introspection is
+  # off whatever graphql.introspection_enabled says, and the GraphQL IDE,
+  # queries over GET and FastAPI's /docs are not served. Cannot be combined
+  # with openai_shim (refused at load). Default: false
+  public: false
+  # [O] Type: int — longest prompt, in characters, the public face reads; a
+  # longer one is refused before it is tokenized. Only consulted when
+  # public is true. Default: 48000
+  public_prompt_chars: 48000
 
 # -----------------------------------------------------------------------------
 # GRAPHQL SECURITY - query limits (all [O])

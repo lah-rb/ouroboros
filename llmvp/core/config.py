@@ -712,6 +712,33 @@ class AppConfig(BaseModel):
     cors_origins: List[str] = Field(default_factory=lambda: ["*"])
     openai_shim: bool = False
     backend_timeout: int = 120  # Timeout in seconds for --backend pool ready wait
+    # The public face (api/public_face.py): for a server anyone can reach.
+    # The schema then holds a health check, a completion and a streamed
+    # completion and nothing else, each completion taking a prompt alone;
+    # introspection, the GraphQL IDE, queries over GET and FastAPI's own
+    # /docs are off. Everything the full schema adds (model swap/load/unload,
+    # sessions, vision, raw completion, per-request budget, grammar, static
+    # prefix and model) is absent, not guarded.
+    public: bool = False
+    # Longest prompt, in characters, the public face will read. A longer one
+    # is refused before it is tokenized. The per-stream token ceiling
+    # (model.stream_context_limit) still applies beneath it.
+    public_prompt_chars: int = 48000
+
+    @model_validator(mode="after")
+    def _public_face_stands_alone(self):
+        # The OpenAI shim is a second door with its own request fields
+        # (max_tokens, temperature, ...): it cannot stand beside a face whose
+        # point is that there is one door.
+        if self.public and self.openai_shim:
+            raise ValueError(
+                "app.public and app.openai_shim cannot both be true: the "
+                "public face offers GraphQL health, completion and "
+                "streamCompletion and nothing else."
+            )
+        if self.public_prompt_chars < 1:
+            raise ValueError("app.public_prompt_chars must be at least 1.")
+        return self
 
 
 class GraphQLSecurityConfig(BaseModel):
