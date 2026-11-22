@@ -1152,3 +1152,129 @@ class TestRecipientChannelFamily:
         assert _recipient_form("<|channel|>") == ("", "")
         _, hword, hsep, _, _ = _channel_vocab("harmony")
         assert (hword, hsep) == ("", "")
+
+
+# ── Flint (Recursive): bare <think> tags, a turn that ends on <|user|> ──
+
+
+def test_flint_thinking_and_answer_are_separated():
+    """The raw capture of 2026-11-22: the model opens its own think block
+    (the generation prompt is the bare role token), closes it, answers."""
+    raw = (
+        "<think>User asks simple addition, wants reply with only the number. "
+        'Compute 347+596=943. Reply only "943".</think>943'
+    )
+    phases = fsm_extract_phases(raw, family="flint")
+    assert phases["C"] == "943"
+    assert phases["T"].startswith("User asks simple addition")
+    assert "think" not in phases["C"]
+
+
+def test_flint_pre_closed_think_is_all_content():
+    """Thinking off prefills `<think></think>` in the PROMPT, so the stream is
+    the answer from its first token."""
+    raw = "Your soul can move **1** space.\n\nIt needs an escort."
+    phases = fsm_extract_phases(raw, family="flint")
+    assert phases["C"] == raw
+    assert phases["T"] == ""
+
+
+def test_flint_turn_ends_on_the_user_token_and_the_orbit_is_sealed():
+    """Flint ends an assistant turn on <|user|> (an EOG token), not on EOS. A
+    stream that ran past it must not leak the role word into the answer, nor
+    append the answer of the turn the model then plays against itself."""
+    raw = (
+        "<think>Compute 347+596=943.</think>943"
+        "<|user|><think>The user asks again.</think>944"
+    )
+    assert fsm_extract_content(raw, family="flint") == "943"
+
+
+def test_flint_other_stop_tokens_close_the_turn_too():
+    for stop in ("<|observation|>", "<|developer|>", "<|end_of_text|>", "<|system|>"):
+        raw = f"<think>short</think>the answer{stop}more text that is not ours"
+        assert fsm_extract_content(raw, family="flint") == "the answer", stop
+
+
+def test_flint_words_that_name_roles_stay_content_outside_pipe_tokens():
+    """Only the whole `<|user|>` token closes a turn: the word itself, and a
+    comparison against it in code, are content."""
+    raw = "<think>t</think>The user moves first; `if system < user: pass`."
+    assert (
+        fsm_extract_content(raw, family="flint")
+        == "The user moves first; `if system < user: pass`."
+    )
+
+
+def test_glm4_turn_ending_on_the_user_token_is_sealed_as_well():
+    """The same derivation reaches glm4, which shares the turn terminator."""
+    raw = (
+        "<think>t</think>first answer<|user|>second question<|assistant|>second answer"
+    )
+    assert fsm_extract_content(raw, family="glm4") == "first answer"
+
+
+# ── Inkling 2 (Thinking Machines): the channel name is itself a token ──
+
+_INKLING_TURN = (
+    "<|content_thinking|>The user wants only the number. 347+596 = 943."
+    "<|end_message|><|message_model|><|content_text|>943<|end_message|>"
+)
+
+
+def test_inkling_thinking_and_answer_are_separated():
+    """The raw capture of 2026-11-22, from the generation prompt's
+    <|message_model|> on: a reasoning message, then a text message."""
+    phases = fsm_extract_phases(_INKLING_TURN, family="inkling")
+    assert phases["C"] == "943"
+    assert phases["T"] == "The user wants only the number. 347+596 = 943."
+
+
+def test_inkling_stream_that_writes_its_own_role_token():
+    """Driven with the template's empty generation prompt the model opens
+    with <|message_model|> itself; the role token is never content."""
+    raw = "<|message_model|>" + _INKLING_TURN + "<|content_model_end_sampling|>"
+    phases = fsm_extract_phases(raw, family="inkling")
+    assert phases["C"] == "943"
+    assert "message_model" not in phases["C"] + phases["T"]
+
+
+def test_inkling_orbit_after_the_end_token_is_sealed():
+    """Past <|content_model_end_sampling|> the model repeats its content
+    message (captured: three more times). The first answer is the answer."""
+    orbit = "<|message_model|><|content_text|>944<|end_message|>"
+    raw = _INKLING_TURN + "<|content_model_end_sampling|>" + orbit * 3
+    assert fsm_extract_content(raw, family="inkling") == "943"
+
+
+def test_inkling_answer_without_a_reasoning_message():
+    raw = "<|content_text|>Its movement is 1.<|end_message|>"
+    phases = fsm_extract_phases(raw, family="inkling")
+    assert phases["C"] == "Its movement is 1."
+    assert phases["T"] == ""
+
+
+def test_inkling_a_turn_cut_off_mid_thought_has_no_content():
+    """Reasoning that never closes must not be handed over as the answer."""
+    raw = "<|content_thinking|>Let me work through the table again and again"
+    phases = fsm_extract_phases(raw, family="inkling")
+    assert phases["C"] == ""
+    assert phases["T"].startswith("Let me work through")
+
+
+def test_inkling_a_hallucinated_user_turn_ends_the_answer():
+    raw = (
+        "<|content_text|>Its movement is 1.<|end_message|>"
+        "<|message_user|><|content_text|>And with an escort?<|end_message|>"
+        "<|message_model|><|content_text|>Then it moves 1.<|end_message|>"
+    )
+    assert fsm_extract_content(raw, family="inkling") == "Its movement is 1."
+
+
+def test_channel_names_as_bare_words_still_need_their_message_marker():
+    """The token form is declared per family: harmony's channel names are
+    bare words after <|channel|>, and a pipe token spelling one of them is
+    not a header there."""
+    raw = "<|channel|>final<|message|>the answer<|end|>"
+    assert fsm_extract_content(raw, family="harmony") == "the answer"
+    assert fsm_extract_content("<|final|>not a header", family="harmony") == ""

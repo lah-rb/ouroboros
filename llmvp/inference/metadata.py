@@ -101,7 +101,17 @@ def read_metadata(llm_instance) -> ModelMetadata:
     has_thinking: bool | None = None
     if chat_template:
         template_lower = chat_template.lower()
-        probes = ("<think>", "[think]", "<|think|>", "enable_thinking")
+        probes = (
+            "<think>",
+            "[think]",
+            "<|think|>",
+            "enable_thinking",
+            # Inkling 2: reasoning is a message of its own content type, and
+            # the template knows no <think> tag — without this probe every
+            # boot warned that a thinking model's template "lacks thinking
+            # tags".
+            "<|content_thinking|>",
+        )
         has_thinking = any(p in template_lower for p in probes)
 
     return ModelMetadata(

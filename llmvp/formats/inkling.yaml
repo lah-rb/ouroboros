@@ -1,0 +1,181 @@
+# Inkling format schema — Thinking Machines Lab, Inkling 2
+#
+# References (read 2026-11-22):
+#   https://huggingface.co/thinkingmachines/Inkling-2-Mini        (the card)
+#   https://huggingface.co/mudler/Inkling-2-Mini-APEX-GGUF        (the quant)
+#   https://unsloth.ai/docs/models/inkling-2-mini                 (run guide)
+#
+# Read out of Inkling-2-Mini-APEX-I-Balanced.gguf (tokenizer.chat_template +
+# the vocab) and OBSERVED the same day: rendering diffed against the GGUF's
+# own template, and a raw capture of the stream with no stop strings.
+#
+#     <|message_system|><|content_text|>{system}<|end_message|>
+#     <|message_system|><|content_text|>Thinking effort level: {n}<|end_message|>
+#     <|message_user|><|content_text|>{user}<|end_message|>
+#     <|message_model|><|content_thinking|>{reasoning}<|end_message|>
+#     <|message_model|><|content_text|>{answer}<|end_message|>
+#     <|content_model_end_sampling|>
+#
+# (one line per message here for reading; the template emits NO newlines
+# between them.)
+#
+# ── A CHANNEL FAMILY WHOSE CHANNEL IS A TOKEN ────────────────────────
+# Like harmony and muse-glimmer, one assistant turn is several messages —
+# a reasoning message, then a content message — each opened by the role.
+# Unlike them there is no separate "message" marker: the header is two
+# special tokens back to back, the role (<|message_model|>) and the content
+# type (<|content_thinking|> / <|content_text|>), and the body follows the
+# second directly. The existing channel machinery spells that exactly:
+#     msg_open "<|message_" + role "model|>" + channel_token "<|" +
+#     channel name "content_thinking" + msg_content "|>"
+# and `channel_token: "<|"` with `msg_content: "|>"` is what tells the FSM
+# that the channel name IS the header's last token, so the phase opens at
+# its closing `|>` instead of at a <|message|> that never comes
+# (core/fsm_labeller.py, _channel_is_token).
+#
+# ── TWO CLOSERS, AND WHICH ONE STOPS ─────────────────────────────────
+# <|end_message|> (200010) closes EVERY message, the reasoning one included,
+# so it must never be a stop: stopping there truncates the answer before
+# the content message opens (the muse <|eom|> case). The turn ends on
+# <|content_model_end_sampling|> (200006), which is both eos_token_id and
+# eot_token_id in this GGUF. In history the content message is followed by
+# that token, hence msg_close below carries both and thinking_close only
+# the first.
+#
+# ── THE GENERATION PROMPT PREFILLS ONE TOKEN ─────────────────────────
+# The template has no add_generation_prompt branch: it emits nothing and
+# the model writes its own <|message_model|>. This schema renders that
+# token as the generation prompt (msg_open + role). Every assistant output
+# in the template starts with it — reasoning, text and tool call alike —
+# and it was the first token of every raw capture, so the prefill forces
+# what the model would write anyway. Stated here because it is the one
+# place this rendering is not the template's bytes.
+#
+# ── THINKING EFFORT IS A SYSTEM MESSAGE OF ITS OWN ───────────────────
+# The template inserts `<|message_system|><|content_text|>Thinking effort
+# level: {n}<|end_message|>` before the first message that is not a system
+# message: post_system below, exactly. {n} is a number in [0, 0.99]; the
+# template's own names for it are the levels map at the foot of this file.
+# The template's default when the caller says nothing is 0.9 (high).
+# From the card: "Setting reasoning effort to its minimum does not fully
+# disable reasoning."
+#
+# ── TOKEN TYPES, CHECKED ─────────────────────────────────────────────
+#   <|message_user|> 200000 · <|message_model|> 200001
+#   <|message_system|> 200002 · <|message_tool|> 200003
+#   <|content_text|> 200004 · <|content_model_end_sampling|> 200006
+#   <|content_thinking|> 200008 · <|end_message|> 200010
+#   <|content_invoke_tool_json|> 200049           all type-3 CONTROL
+# No BOS: add_bos_token is false and the template emits none
+# (<|begin_of_text|> 200028 exists and is not used).
+#
+# ── STATUS: RENDERED AND OBSERVED 2026-11-22 ─────────────────────────
+#   * Rendering: byte-identical to the GGUF's template for system + two
+#     turns (with and without reasoning in history) at every effort level,
+#     up to the one prefilled token named above.
+#   * Raw stream (GGUF driven directly, no stops):
+#     <|message_model|><|content_thinking|>…<|end_message|>
+#     <|message_model|><|content_text|>943<|end_message|>
+#     <|content_model_end_sampling|>
+#     and, past the end token, the same content message again and again —
+#     the orbit the FSM's single-turn seal exists for.
+#   * Extraction: T and C non-empty on that stream, the orbit sealed
+#     (tests/test_fsm_labeller.py, the inkling cases).
+
+family: inkling
+display_name: "Inkling 2 (Thinking Machines)"
+
+tokens:
+  msg_open: "<|message_"
+  msg_content: "|>"
+  # The content message's close in a finished turn: the message closer and
+  # the turn's end token together, as the template renders history.
+  msg_close: "<|end_message|><|content_model_end_sampling|>"
+  # The reasoning message closes with the message closer alone.
+  thinking_close: "<|end_message|>"
+  gen_stop: "<|content_model_end_sampling|>"
+  history_close: "<|content_model_end_sampling|>"
+  # The tool reply's opener: after a tool call the model must not write the
+  # tool's answer itself. (<|message_user|> and <|message_system|> come from
+  # the fake-turn opener derivation in stop_tokens().)
+  extra_gen_stops: ["<|message_tool|>"]
+  bos: ""
+
+roles:
+  system: "system|>"
+  user: "user|>"
+  assistant: "model|>"
+
+role_tokens:
+  system:
+    msg_open: "<|message_system|>"
+    msg_content: "<|content_text|>"
+    msg_close: "<|end_message|>"
+  user:
+    msg_open: "<|message_user|>"
+    msg_content: "<|content_text|>"
+    msg_close: "<|end_message|>"
+  # NO entry for assistant, on purpose: an entry would take the per-role
+  # frame and lose the channel (reasoning / text) the assistant's messages
+  # are told apart by.
+
+thinking:
+  style: channel
+  channel_token: "<|"
+  channel_name: "content_thinking"
+  content_channel: "content_text"
+
+system_block:
+  # The template has no default system message.
+  identity: ""
+  # The template's own default effort (0.9), by its canonical name.
+  reasoning_default: "high"
+  channel_directive: ""
+  template: "{persona}"
+  post_system: "<|message_system|><|content_text|>Thinking effort level: {reasoning}<|end_message|>"
+
+traits:
+  fold_system_into_first_user: false
+  supports_developer_role: false
+
+generation:
+  # The maker's generation_config.json: do_sample true, temperature 1.0 and
+  # nothing else — no truncation. Unsloth's run guide spells the same thing
+  # out for llama.cpp: "temperature 1.0 with no truncation (top-p 1.0,
+  # top-k off, min-p 0)". NOT taken: a community quant's top-p 0.95, which
+  # is nobody's published profile for this model.
+  temperature: 1.0
+  top_p: 1.0
+  top_k: 0
+  min_p: 0.0
+  repeat_penalty: 1.0
+
+turn_transition:
+  # Generation stops ON the end token without ingesting it; the next turn
+  # needs it in place, as the template has it after every assistant turn.
+  needs_close: true
+  after_generation: "<|content_model_end_sampling|>"
+
+# The template's effort_map, every level it names:
+#   none 0.0 · minimal 0.1 · low 0.2 · medium 0.7 · high 0.9 ·
+#   xhigh 0.99 · max 0.99
+# rendered as the template renders them (0.0 prints as "0"). The canonical
+# router levels (low / medium / high / xhigh) are four of them; `none` and
+# `minimal` are reachable as a config's thinking_mode.
+# HEAD LENGTHS, measured with this GGUF's tokenizer (2026-11-22): the effort
+# message is 12 tokens for minimal / low / medium / high / xhigh ("0", ".",
+# one digit token; "99" is one token too) and 10 tokens for none ("0"
+# alone). So the five graded levels are equal as they stand and can be
+# swapped on a resident head; `none` cannot (the swap requires equal heads)
+# and is NOT padded: padding would put bytes into the effort line that the
+# template never writes. `none` is reachable as a config's baked head
+# (model.thinking_mode: none).
+reasoning:
+  levels:
+    none: "0"
+    minimal: "0.1"
+    low: "0.2"
+    medium: "0.7"
+    high: "0.9"
+    xhigh: "0.99"
+    max: "0.99"

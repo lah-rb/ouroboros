@@ -156,6 +156,33 @@ def _shape_for(family: str) -> "_ThinkShape":
     return _ThinkShape.BRACKET if open_tag.startswith("[") else _ThinkShape.ANGLE
 
 
+def _channel_is_token(family: str) -> bool:
+    """Whether a channel family names its channel with a TOKEN of its own.
+
+    Harmony writes ``<|channel|>final<|message|>``: a marker, the name as a
+    bare word, then a second marker that opens the body. Inkling 2 writes
+    ``<|content_text|>``: the name IS a special token and the body follows it
+    directly — there is no ``<|message|>`` to wait for, so a machine that
+    opens a phase only on that marker never opens one, and the whole stream,
+    reasoning and answer alike, labels D (the muse-glimmer failure of
+    2026-08-11 by another road).
+
+    Read from the spec, never from the family's name: the channel token is
+    the bare pipe opener and the header ends at the pipe closer
+    (``channel_token: "<|"``, ``msg_content: "|>"``), which is how the
+    renderer spells ``<|NAME|>`` out of the existing channel fields.
+    """
+    spec = _spec_for(family)
+    if spec is None:
+        return False
+    think = spec.thinking
+    return (
+        getattr(think, "style", "") == "channel"
+        and (getattr(think, "channel_token", "") or "").strip() == "<|"
+        and (getattr(spec.tokens, "msg_content", "") or "").strip() == "|>"
+    )
+
+
 def _tag_tail_for(family: str) -> str:
     """Text a family puts BETWEEN the marker word and the tag's closing char.
 
@@ -441,6 +468,9 @@ def label_atoms(
     # Atoms in this set are always labelled D; everything else
     # takes its label from the current phase.
     structural_cats = _structural_cats_for(family)
+    # Channel families whose channel name is itself a token (inkling): the
+    # phase opens at that token's closing pipe. See _channel_is_token.
+    token_channels = shape is _ThinkShape.CHANNEL and _channel_is_token(family)
 
     # Tracking sub-states for recognizing compound transitions.
     # Harmony: <|channel|> ... <|message|> needs both seen.
@@ -552,6 +582,30 @@ def label_atoms(
                 saw_chan_analysis_or_commentary = False
             # else: bare <|message|> without channel — stay in current
             # phase; the subsequent <|end|> will eventually reset us
+
+        # ── Channel-token families: <|NAME|> completes the header ──
+        # The closing pipe of a token whose word is a declared channel name
+        # plays <|message|>'s part. Only the exact trigram <| NAME |> counts,
+        # and only for a family that declares the form, so a channel name
+        # met as a bare word (harmony's `final`, muse's `user`) is untouched.
+        if (
+            token_channels
+            and cat == ObsCategory.ANGLE_PIPE_CLOSE
+            and i >= 2
+            and atoms[i - 2].category == ObsCategory.ANGLE_PIPE_OPEN
+            and atoms[i - 1].category
+            in (
+                ObsCategory.CHAN_FINAL,
+                ObsCategory.CHAN_ANALYSIS,
+                ObsCategory.CHAN_TOOL,
+            )
+        ):
+            if saw_chan_final:
+                phase = Phase.CONTENT
+                saw_chan_final = False
+            elif saw_chan_analysis_or_commentary:
+                phase = Phase.THINKING
+                saw_chan_analysis_or_commentary = False
 
         # ── Harmony: <|end|> closes any phase → back to DELIM ────
         # (Handled AFTER the atom itself is labeled D below.)
