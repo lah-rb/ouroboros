@@ -410,6 +410,90 @@ def project_quality_overview(mission: MissionState, params: dict) -> dict:
     }
 
 
+def _proposal_status(mission: MissionState, note) -> tuple[str, str]:
+    """(goal description, what became of a diagnosis note's recommended fix),
+    read from the goal's own report chain — no edit after the diagnosis means
+    it was never applied."""
+    goal_id = next(
+        (t[len("goal:") :] for t in (note.tags or []) if str(t).startswith("goal:")),
+        "",
+    )
+    goal = next((g for g in mission.goals if g.id == goal_id), None)
+    if goal is None:
+        return "", "what became of it was not recorded"
+    if goal.status == "complete":
+        return goal.description, "its goal has since been completed"
+    reports = list(goal.reports or [])
+    start = next(
+        (
+            i
+            for i, r in enumerate(reports)
+            if r.flow == "diagnose_issue" and r.timestamp >= note.timestamp
+        ),
+        None,
+    )
+    if start is None:
+        return goal.description, "what became of it was not recorded"
+    for r in reports[start + 1 :]:
+        if r.flow in ("file_ops", "project_ops"):
+            return goal.description, (
+                "APPLIED — an edit followed it"
+                if r.status == "success"
+                else "attempted — the edit did not land"
+            )
+        if r.flow == "diagnose_issue":
+            break  # a newer diagnosis replaced it before any edit
+    return goal.description, "NOT APPLIED — no edit followed it"
+
+
+def _recent_issues(mission: MissionState) -> list[str]:
+    """Failed reports and failure_analysis notes as labelled lines, oldest
+    first.
+
+    FIX_LIST tier_20260924 §14.2. The block used to be bare text: every
+    failed-report summary, then every failure_analysis note. A diagnosis note
+    carries its "Recommended fix" whether or not anyone dispatched it, and
+    nothing said which had landed — charter 53666 turned a never-applied fix
+    ("set the ghost's weakness_item to the vial") into a test step, and the
+    tester spent 75 turns at the wrong gate; 84020 did the same with a
+    weakness-weapon rule that was never written. Each entry now says what it
+    is — an observation, a failed edit, or a PROPOSAL and whether it was
+    applied — and reports and notes are ordered together by time, so five
+    notes no longer push every observation out of the window.
+    """
+    entries: list[tuple[str, str]] = []
+    for goal in mission.goals:
+        about = f"'{goal.description}'"
+        for report in goal.reports:
+            if report.status != "failed" or not report.summary:
+                continue
+            if report.flow == "interact":
+                text = f"Play-test of {about} — observed: {report.summary}"
+            elif report.flow in ("file_ops", "project_ops"):
+                text = f"Fix attempt on {about} did not land: {report.summary}"
+            elif report.flow == "diagnose_issue":
+                text = f"Diagnosis of {about} gave no conclusion: {report.summary}"
+            else:
+                text = f"{report.flow} on {about} failed: {report.summary}"
+            entries.append((report.timestamp, text))
+    for note in mission.notes:
+        if note.category != "failure_analysis":
+            continue
+        if note.source_flow == "diagnose_issue":
+            described, status = _proposal_status(mission, note)
+            whose = f" of '{described}'" if described else ""
+            text = (
+                f"A diagnosis{whose} PROPOSED the following ({status}). It is a "
+                f"proposal, not a description of the program as it is:\n"
+                f"{note.content}"
+            )
+        else:
+            text = f"Note ({note.source_flow}): {note.content}"
+        entries.append((note.timestamp, text))
+    entries.sort(key=lambda e: e[0])
+    return [text for _ts, text in entries]
+
+
 @register("project_interaction_context")
 def project_interaction_context(mission: MissionState, params: dict) -> dict:
     """Context for the interact flow.
@@ -504,18 +588,10 @@ def project_interaction_context(mission: MissionState, params: dict) -> dict:
                     )
                     command_vocabulary = commands
 
-    # Recent issues — from failed goal reports and failure_analysis notes
-    recent_issues = []
-    for goal in mission.goals:
-        for report in goal.reports:
-            if report.status == "failed" and report.summary:
-                recent_issues.append(report.summary)
-    for note in mission.notes:
-        if note.category == "failure_analysis":
-            recent_issues.append(note.content)
-
-    # Cap at 5 most recent
-    recent_issues = recent_issues[-5:]
+    # Recent issues — failed goal reports and failure_analysis notes, each
+    # saying what it is and what became of it, in the order they happened.
+    # The window (the last 5) is unchanged.
+    recent_issues = _recent_issues(mission)[-5:]
 
     return {
         "objective": mission.objective,

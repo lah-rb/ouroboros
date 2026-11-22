@@ -2120,8 +2120,10 @@ async def action_gate_goal_acceptance(step_input: StepInput) -> StepOutput:
                 goal.description[:50],
             )
         elif observed is not None:
+            from agent.actions.authored_test_actions import authored_test_exhibit
             from agent.persistence.models import WarningRecord
 
+            exhibit = await authored_test_exhibit(effects, goal)
             for c in armed:
                 c["required"] = False
             mission.pending_warnings.append(
@@ -2140,6 +2142,7 @@ async def action_gate_goal_acceptance(step_input: StepInput) -> StepOutput:
                         f"fix is genuinely out of reach, or the test cannot "
                         f"reach the state it asserts (e.g. it drives a "
                         f"scenario that cannot succeed)."
+                        + (f"\n\n{exhibit}" if exhibit else "")
                     ),
                     prescribed_fix=(
                         "Read the test and decide which: repair the code, or "
@@ -2512,8 +2515,11 @@ async def action_reconcile_acceptance(step_input: StepInput) -> StepOutput:
     quarantined: set[str] = set()
     advisory: set[str] = set()  # authored + already quarantined = no veto left
     harness: set[str] = set()  # red on its own setup — not a contradiction at all
+    # What each failing check printed this round, for the warning's reader.
+    printed: dict[str, str] = {}
     for row in failed:
         k = _key(row)
+        printed[k] = f"{row.get('stdout', '') or ''}\n{row.get('stderr', '') or ''}"
         # A CONTRADICTION IS AN ASSERTION THAT DISAGREES WITH THE EVALUATOR.
         # A test that never reached its assertion contradicts nothing — it is
         # red on its own harness, and counting that as evidence against the
@@ -2541,6 +2547,16 @@ async def action_reconcile_acceptance(step_input: StepInput) -> StepOutput:
         if goal.acceptance_conflicts[k] >= _ACCEPTANCE_DISARM_K:
             disarmed.add(k)
 
+    if harness or quarantined:
+        # Read the test BEFORE it is moved: the diagnosis this warning opens
+        # cannot trace into .agent/, and without the source it guessed (§1.4).
+        from agent.actions.authored_test_actions import authored_test_exhibit
+
+        exhibits = {
+            k: await authored_test_exhibit(effects, goal, printed.get(k, ""))
+            for k in (harness | quarantined)
+        }
+
     if harness:
         from agent.persistence.models import WarningRecord
 
@@ -2559,6 +2575,7 @@ async def action_reconcile_acceptance(step_input: StepInput) -> StepOutput:
                         f"the test changes the working directory and the "
                         f"program then cannot find its own data files. "
                         f"Command: {k[:200]}."
+                        + (f"\n\n{exhibits[k]}" if exhibits.get(k) else "")
                     ),
                     prescribed_fix=(
                         "Repair the TEST, not the code: the behaviour it "
@@ -2600,6 +2617,7 @@ async def action_reconcile_acceptance(step_input: StepInput) -> StepOutput:
                         f"Either the test asserts something the code no longer "
                         f"owes, or the behaviour is passing for the wrong "
                         f"reason and the evaluator is being fooled."
+                        + (f"\n\n{exhibits[k]}" if exhibits.get(k) else "")
                     ),
                     prescribed_fix=(
                         "Read the test and decide which side is wrong: correct "

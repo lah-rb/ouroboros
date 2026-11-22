@@ -271,6 +271,7 @@ def build_action_registry() -> ActionRegistry:
         action_close_interactive_session,
         action_flush_transient_files,
         action_probe_eval_context,
+        action_note_lost_ux_assessment,
         action_size_world_view,
         action_fetch_world_entry,
         action_snapshot_workspace,
@@ -658,6 +659,7 @@ def build_action_registry() -> ActionRegistry:
     registry.register("flush_transient_files", action_flush_transient_files)
     registry.register("snapshot_workspace", action_snapshot_workspace)
     registry.register("probe_eval_context", action_probe_eval_context)
+    registry.register("note_lost_ux_assessment", action_note_lost_ux_assessment)
     registry.register("size_world_view", action_size_world_view)
     registry.register("fetch_world_entry", action_fetch_world_entry)
     # Pre-close confirmation: the first model-chosen close draws a

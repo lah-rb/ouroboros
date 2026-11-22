@@ -690,7 +690,7 @@ mission_control_swarm: #FlowDefinition & {
 					{condition: "true", transition: "check_phase"},
 				]
 			}
-			publishes: ["mission", "env_failure_evidence", "env_expected_outcome", "env_affected_goal_ids"]
+			publishes: ["mission", "env_failure_evidence", "env_expected_outcome", "env_affected_goal_ids", "env_common_cause_signature"]
 		}
 
 		// Direct escalate dispatch for a common-cause failure (operator
@@ -712,7 +712,9 @@ mission_control_swarm: #FlowDefinition & {
 				type: "rule"
 				rules: [{condition: "true", transition: "store_env_escalation"}]
 			}
-			publishes: ["escalation_summary"]
+			// escalation_started: False when no session could open — the
+			// store step then re-arms the signature instead of storing.
+			publishes: ["escalation_summary", "escalation_started"]
 		}
 
 		store_env_escalation: #StepDefinition & {
@@ -720,7 +722,7 @@ mission_control_swarm: #FlowDefinition & {
 			description: "Write the escalation's findings onto the affected goals"
 			context: {
 				required: ["mission"]
-				optional: ["escalation_summary", "env_affected_goal_ids"]
+				optional: ["escalation_summary", "env_affected_goal_ids", "escalation_started", "env_common_cause_signature"]
 			}
 			resolver: {
 				type: "rule"

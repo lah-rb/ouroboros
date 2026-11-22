@@ -66,10 +66,24 @@ def _coerce_ops(parsed: Any) -> list[DataOp]:
     return ops
 
 
-def _defer(reason: str) -> StepOutput:
+# THE HOP'S OWN RECORD (FIX_LIST tier_20260924 §9.1 / §9.3). data_patch has two
+# callers. file_ops, when the data file IS the diagnosed target, falls back to
+# a whole-file rewrite on anything but success. The patch walk, when the file
+# was named beside a code change, rejoins its queue whatever happened — and
+# until now learned NOTHING from the hop: the outcome was returned through
+# aliased `returns` the runtime never unpacked for a parent, so even a hop
+# that wrote the file was missing from the patch's files and summary, and one
+# that did nothing vanished. Every outcome is now published under
+# `data_edit_summary` (and `data_files_changed` when the file was written),
+# keys only the walk reads, so file_ops' own edit_summary is never touched by
+# a hop the rewrite then supersedes.
+def _defer(reason: str, path: str = "") -> StepOutput:
     return StepOutput(
         result={"status": "full_rewrite_requested"},
         observations=f"data_patch deferring to rewrite: {reason}",
+        context_updates=(
+            {"data_edit_summary": f"NOT DONE on {path} — {reason}"} if path else {}
+        ),
     )
 
 
@@ -92,9 +106,9 @@ async def action_translate_data_ops_turn(step_input: StepInput) -> StepOutput:
         except Exception:  # noqa: BLE001
             content = ""
     if not content:
-        return _defer("no file content")
+        return _defer("no file content", path)
     if effects is None:
-        return _defer("no effects available")
+        return _defer("no effects available", path)
 
     skeleton = extract_data_skeleton(content, path) or "(shape unavailable)"
 
@@ -131,7 +145,7 @@ async def action_translate_data_ops_turn(step_input: StepInput) -> StepOutput:
         text = getattr(res, "text", "") or ""
     except Exception as e:  # noqa: BLE001
         logger.debug("data-ops translation inference failed", exc_info=True)
-        return _defer(f"translation inference failed ({type(e).__name__})")
+        return _defer(f"translation inference failed ({type(e).__name__})", path)
 
     # AN ERRORED INFERENCE NEVER RAN — say so. The effect reports some
     # failures on the result instead of raising: live 2026-09-26 the call
@@ -142,22 +156,37 @@ async def action_translate_data_ops_turn(step_input: StepInput) -> StepOutput:
     # tier_20260924 §9.2).
     error = str(getattr(res, "error", "") or "").strip()
     if error and not text.strip():
-        return _defer(f"translation inference failed: {error}")
+        return _defer(f"translation inference failed: {error}", path)
 
-    ops = _coerce_ops(parse_llm_json(text))
+    parsed = parse_llm_json(text)
+    ops = _coerce_ops(parsed)
     logger.info(
         "data_patch %s: model proposed %d op(s): %s",
         path,
         len(ops),
         "; ".join(f"{o.op} {o.path}" for o in ops[:8]) or "(none)",
     )
+    if not ops and isinstance(parsed, dict) and parsed.get("no_change") is True:
+        # The file was named beside the change, not as part of it (live: a
+        # code-only fix listed two world.json entries as related context, and
+        # the only empty answer this turn could give was "needs full
+        # rewrite"). A stated outcome of its own, so the walk can book it and
+        # a real miss is not hidden behind it.
+        reason = str(parsed.get("reason", "") or "").strip() or "no reason given"
+        return StepOutput(
+            result={"status": "no_change"},
+            observations=f"data_patch: no change needed in {path} — {reason}",
+            context_updates={
+                "data_edit_summary": f"no change needed in {path} — {reason}"
+            },
+        )
     if not ops:
-        return _defer("no valid data ops produced")
+        return _defer("no valid data ops produced", path)
 
     patched = patch_text(content, fmt, ops)
     if not patched.ok:
         reasons = "; ".join(r for _op, r in patched.failed)[:160] or "ops did not apply"
-        return _defer(reasons)
+        return _defer(reasons, path)
 
     # APPLIED IS NOT CHANGED. Every op can succeed and still net to nothing —
     # setting a key to the value it already holds, re-adding an entry that is
@@ -169,7 +198,8 @@ async def action_translate_data_ops_turn(step_input: StepInput) -> StepOutput:
     if patched.text == content:
         return _defer(
             f"{len(patched.applied)} op(s) applied but the file is unchanged — "
-            f"the edit was a no-op"
+            f"the edit was a no-op",
+            path,
         )
 
     return StepOutput(
@@ -194,9 +224,9 @@ async def action_apply_data_ops(step_input: StepInput) -> StepOutput:
     path = str(_param(step_input, "target_file_path"))
     text = str(step_input.context.get("data_patched_text", ""))
     if not text or not path:
-        return _defer("no patched text/path")
+        return _defer("no patched text/path", path)
     if effects is None:
-        return _defer("no effects available")
+        return _defer("no effects available", path)
     try:
         existing = await effects.read_file(path)
         existing_content = (
@@ -209,15 +239,15 @@ async def action_apply_data_ops(step_input: StepInput) -> StepOutput:
         # success as a landed change and the quality sweep completes the goal on
         # it, so a no-op here closes a goal that nothing has fixed.
         if existing_content is not None and text == existing_content:
-            return _defer(f"{path} is already byte-identical — nothing to write")
+            return _defer(f"{path} is already byte-identical — nothing to write", path)
         parse_err = scaffold_parse_error(path, text, existing_content)
         if parse_err:
-            return _defer(f"patched {path} would not parse ({parse_err})")
+            return _defer(f"patched {path} would not parse ({parse_err})", path)
         wr = await effects.write_file(path, text)
     except Exception as e:  # noqa: BLE001
-        return _defer(f"write raised ({type(e).__name__})")
+        return _defer(f"write raised ({type(e).__name__})", path)
     if not getattr(wr, "success", False):
-        return _defer(f"write failed ({getattr(wr, 'error', '')})")
+        return _defer(f"write failed ({getattr(wr, 'error', '')})", path)
 
     summary = str(step_input.context.get("data_ops_summary", "data patch"))
     return StepOutput(
@@ -226,5 +256,7 @@ async def action_apply_data_ops(step_input: StepInput) -> StepOutput:
         context_updates={
             "files_changed": [path],
             "edit_summary": f"data_ops: {summary} on {path}",
+            "data_files_changed": [path],
+            "data_edit_summary": f"{summary} on {path}",
         },
     )

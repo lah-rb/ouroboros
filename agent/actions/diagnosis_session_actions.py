@@ -462,6 +462,7 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
         # targets of a long goal — exactly the repeat pattern this section
         # exists to show. Most recent last, so it reads chronologically.
         recent = failed_attempts
+        had_conclusions = False
         for idx, att in enumerate(recent):
             if not isinstance(att, dict):
                 continue
@@ -485,6 +486,20 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
             parts.append(target_line)
             if pre:
                 parts.append(f"  State before patch: {pre}")
+            # What that round DECIDED (FIX_LIST tier_20260924 §5.2). The seed
+            # used to show only where each attempt patched; a second diagnosis
+            # reversed the first one's design decision without ever seeing it.
+            concluded = _as_text(att.get("diagnosis_summary", "")).strip()
+            if concluded:
+                parts.append(f"  That round's diagnosis concluded: {concluded}")
+                had_conclusions = True
+
+        if had_conclusions:
+            parts.append(
+                "Those conclusions are earlier rounds' reasoning, not "
+                "observations. A change now either keeps what they decided or "
+                "says why it overturns it."
+            )
 
         # Final "After" — the current cycle's headline, i.e. state
         # AFTER the most recent patch. This is the evidence this
@@ -586,6 +601,13 @@ async def action_start_diagnosis_session(step_input: StepInput) -> StepOutput:
             parts.append("")
         goal_id = str(step_input.inputs.get("goal_id", "") or "")
         goal = next((g for g in mission.goals if g.id == goal_id), None)
+        # This goal's regression test (§5.2): the place an earlier diagnosis
+        # recorded what the behaviour must be. The framework runs it itself,
+        # by its declared command, before every verdict.
+        test_block = await _goal_test_block(effects, goal)
+        if test_block:
+            parts.append(test_block)
+            parts.append("")
         findings = (getattr(goal, "search_findings", "") or "").strip()
         if findings and not findings.startswith("(no relevant"):
             # The heading names WHO concluded this. "(web search)" was the
@@ -2240,6 +2262,70 @@ async def action_systemic_scan(step_input: StepInput) -> StepOutput:
 # (start_diagnosis_session) surfaces the stored hits every later diagnose.
 
 
+async def _goal_test_block(effects: Any, goal: Any) -> str:
+    """The seed section for a goal's authored regression test, or ""."""
+    rec = dict(getattr(goal, "authored_test", None) or {}) if goal is not None else {}
+    if not rec.get("path"):
+        return ""
+    from agent.actions.authored_test_actions import authored_test_exhibit
+
+    if rec.get("quarantined"):
+        status = (
+            f"Status: dropped — {rec['quarantined']}. It no longer counts "
+            f"toward the verdict."
+        )
+        last_run = str(rec.get("last_run", "") or "")
+    elif rec.get("last_result") in ("green", "red"):
+        status = (
+            f"Status: {rec['last_result'].upper()} when the framework last ran "
+            f"it, right after the most recent fix landed."
+        )
+        last_run = str(rec.get("last_run", "") or "")
+    else:
+        status = (
+            "Status: not run since it was written. It was RED against the code "
+            "as it stood then — that run is below."
+        )
+        last_run = str(rec.get("red_evidence", "") or "")
+    exhibit = await authored_test_exhibit(effects, goal, last_run)
+    if not exhibit:
+        return ""
+    return (
+        "## This goal's regression test\n"
+        "An earlier diagnosis of this goal wrote this test to pin what the "
+        "behaviour must be. The framework runs it itself, with the command "
+        "below, before every verdict.\n"
+        f"{status}\n\n{exhibit}"
+    )
+
+
+def _streak_play_tests(goal: Any) -> list:
+    """The play-test reports behind the current retest streak: every interact
+    report since the goal's last code change, oldest first."""
+    plays: list = []
+    for r in reversed(getattr(goal, "reports", None) or []):
+        flow = getattr(r, "flow", "")
+        if flow in ("file_ops", "project_ops"):
+            break
+        if flow == "interact":
+            plays.append(r)
+    return list(reversed(plays))
+
+
+def _play_test_line(report: Any) -> tuple[bool, str]:
+    """(behaviour passed, one line saying what the play-test showed)."""
+    headline = (getattr(report, "headline", "") or "").strip()
+    summary = (getattr(report, "summary", "") or "").strip()
+    said = headline or summary or "(no account recorded)"
+    if getattr(report, "acceptance_vetoed", False):
+        return True, f"- behaviour PASSED; the replay check vetoed the pass — {said}"
+    if getattr(report, "verdict_lost", False):
+        return False, f"- no verdict — {summary or said}"
+    if getattr(report, "status", "") == "success":
+        return True, f"- PASSED — {said}"
+    return False, f"- FAILED — {said}"
+
+
 # One more than the quarantine's 3 contradictions (operator: "larger than
 # what a single quarantine requires"): a loop that outlasts the strongest
 # existing wear-out bound has earned the environment-suspicion escalation.
@@ -2320,31 +2406,71 @@ async def action_goal_search_gate(step_input: StepInput) -> StepOutput:
             ):
                 last_failure = str(n.content)
                 break
+        # THE BRIEF SAYS WHAT THE PLAY-TESTS SHOWED (FIX_LIST tier_20260924
+        # §8.1). The streak has two writers: a replay-check veto (behaviour
+        # PASSED) and an honoured retest verdict (behaviour FAILED, the
+        # diagnosis called the code correct). The brief was written for the
+        # first and sent for both — three escalations in one run were told
+        # "each behavioural session PASSED" about sessions that had failed
+        # ("Reliquary access unreachable; Bog Thrall permanently blocks…"),
+        # and each concluded the harness was broken. So it is built from the
+        # goal's own reports: every play-test since the last code change, in
+        # the evaluator's words, and the framing follows what they show.
+        played = [_play_test_line(r) for r in _streak_play_tests(goal)]
+        behaviour_held = bool(played) and all(ok for ok, _line in played)
         evidence = (
             f"Goal (functional): {goal.description.strip()}\n\n"
-            f"SUSPECTED BROAD ENVIRONMENT / HARNESS FAILURE. This goal has "
-            f"now been re-verified {streak} consecutive times: each "
-            f"diagnosis honestly certified the code correct (retest "
-            f"verdict), each behavioural session PASSED, and no code change "
-            f"occurred — yet its required acceptance check keeps failing "
-            f"and the regression sweep keeps reopening it. Working code "
-            f"plus a persistently red check with no edits in between means "
-            f"the CHECK or the HARNESS it runs on is broken, not the code.\n"
+            f"This goal has now been re-verified {streak} consecutive times "
+            f"with no code change in between: each diagnosis certified the "
+            f"code correct (a retest verdict).\n"
         )
+        if played:
+            evidence += (
+                "What each play-test since the last code change showed:\n"
+                + "\n".join(line for _ok, line in played)
+                + "\n"
+            )
+        if behaviour_held or not played:
+            evidence += (
+                "SUSPECTED BROAD ENVIRONMENT / HARNESS FAILURE. The behaviour "
+                "held each time, yet the goal's required acceptance check "
+                "keeps failing and the regression sweep keeps reopening it. "
+                "Working code plus a persistently red check with no edits in "
+                "between means the CHECK or the HARNESS it runs on is broken, "
+                "not the code.\n"
+            )
+        else:
+            evidence += (
+                "THE DIAGNOSES AND THE PLAY-TESTS DISAGREE. The diagnoses say "
+                "the code is correct; the play-tests above kept failing. One "
+                "of the two is wrong: either the code has a defect the "
+                "diagnoses did not see, or something on the way to the "
+                "behaviour stops every session before it gets there. Start "
+                "from the last play-test's failure and find which.\n"
+            )
         if check_cmds:
             evidence += "The check(s): " + "; ".join(check_cmds) + "\n"
         if last_failure:
             evidence += f"Last recorded check failure: {last_failure}\n"
-        evidence += (
-            "Run the check by hand and read its error before anything else. "
-            "If the interpreter/venv cannot run it (missing module, broken "
-            "venv), the repair is an environment fix, never a code edit."
-        )
-        expected = (
-            "The goal's acceptance check runs and passes, or the specific "
-            "harness/environment fault preventing it from running is "
-            "identified and named."
-        )
+        if behaviour_held or not played:
+            evidence += (
+                "Run the check by hand and read its error before anything "
+                "else. If the interpreter/venv cannot run it (missing module, "
+                "broken venv), the repair is an environment fix, never a code "
+                "edit."
+            )
+            expected = (
+                "The goal's acceptance check runs and passes, or the specific "
+                "harness/environment fault preventing it from running is "
+                "identified and named."
+            )
+        else:
+            expected = (
+                f"A behavioural test session can observe this working: "
+                f"{goal.description.strip()} — or the specific defect or "
+                f"blocked step that keeps the play-tests from getting there is "
+                f"identified and named."
+            )
         return StepOutput(
             result={"should_search": True},
             observations=(

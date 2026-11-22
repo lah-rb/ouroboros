@@ -66,6 +66,12 @@ diagnose_issue: #FlowDefinition & {
 		"""
 
 	context_tier: "flow_directive"
+
+	// THE SESSION'S ONE ENGINE GUARD, stated once. Every lap in the
+	// session — a trace, a correction, a re-asked conclusion, a trace by
+	// the test author — counts toward it; check_budget and author_budget
+	// both read it, so the two loops cannot drift apart.
+	_engine_guard: "context.investigation_turn + context.get('trace_corrections', 0) >= 55"
 	returns: {
 		root_cause:        {type: "string", from: "context.diagnosis.root_cause", optional: true}
 		fix_task_created:  {type: "bool",   from: "context.fix_task_created",     optional: true}
@@ -401,7 +407,7 @@ diagnose_issue: #FlowDefinition & {
 					// instead of dying as a failed sub-flow. Corrections
 					// count here too (2026-09-26, replacing their own cap
 					// of 8): a lap is a lap.
-					{condition: "context.investigation_turn + context.get('trace_corrections', 0) >= 55", transition: "conclude"},
+					{condition: _engine_guard, transition: "conclude"},
 					{condition: "true", transition:                  "investigate"},
 				]
 			}
@@ -580,11 +586,110 @@ diagnose_issue: #FlowDefinition & {
 			resolver: {
 				type: "rule"
 				rules: [
-					{condition: "result.should_author == true", transition: "author_test"},
+					{condition: "result.should_author == true", transition: "author_prepare"},
 					{condition: "true", transition: "end_session"},
 				]
 			}
 			publishes: ["author_test_brief"]
+		}
+
+		// The author may READ before it writes (FIX_LIST tier_20260924 §1.2).
+		// The authoring turn used to be one shot with no way to look anything
+		// up: a helper the traced code called had been seen only as a
+		// signature, the author guessed what it did ("_clean_target doesn't
+		// lower. So target in name true"), and the test asserted the guess —
+		// red before the fix and red after it, at the same line, vetoing a
+		// working feature for three rounds. Same menu as the investigation:
+		// trace a symbol, or go on and write.
+		//
+		// The arm's invariant holds: every exit of these three steps leads to
+		// author_test (a mute model goes straight there), and the loop is
+		// bounded by the session's one engine guard.
+		author_prepare: #StepDefinition & {
+			action:      "inference"
+			description: "Before writing the regression test: trace what it needs, or write"
+			context: {
+				required: ["diagnosis_session_id"]
+				optional: ["investigation_turn"]
+			}
+			turn: #Turn & {
+				response_shape: "menu_compound"
+				sections: [
+					{type: "role", template:        "personas/diagnose_issue"},
+					{type: "instruction", template: "diagnose_issue/author_prepare_instruction"},
+					{type: "options"},
+					{type: "envelope"},
+				]
+				response: {
+					options: {
+						trace: #MenuOption & {
+							key:         "trace"
+							description: "Read a symbol's body and every place it's called from"
+							arg: {
+								name:        "symbol_ref"
+								description: "file:symbol — e.g. parser.py:CommandParser._normalize"
+							}
+						}
+						write: #MenuOption & {
+							key:         "write"
+							description: "I have read what the test needs — ask me for the test"
+						}
+					}
+					// The SAME selection key as investigate, so execute_symbol_trace
+					// reads its argument from the same place.
+					publish_selection: "investigation_choice"
+				}
+				transitions: {
+					options: {
+						trace: "author_trace"
+						write: "author_test"
+					}
+					default:   "author_test"
+					no_answer: "author_test"
+				}
+				// LOW: which symbol to read, or go on — a menu pick.
+				config: reasoning:   "low"
+				config: temperature: "t*0.3"
+				retries: 2
+			}
+		}
+
+		author_trace: #StepDefinition & {
+			action:      "execute_symbol_trace"
+			description: "Trace the symbol the test author asked for; queue its body for the next turn"
+			context: {
+				required: ["diagnosis_session_id"]
+				optional: [
+					"investigation_choice_arg",
+					"investigation_turn",
+					"traced_symbols",
+					"unresolved_symbols",
+					"trace_corrections",
+					"file_context",
+					"working_directory",
+				]
+			}
+			resolver: {
+				type: "rule"
+				rules: [{condition: "true", transition: "author_budget"}]
+			}
+			publishes: ["investigation_turn", "traced_symbols", "unresolved_symbols", "trace_corrections"]
+		}
+
+		author_budget: #StepDefinition & {
+			action:      "noop"
+			description: "Back to the author's menu, or on to the test at the engine guard"
+			context: {
+				required: ["investigation_turn"]
+				optional: ["trace_corrections"]
+			}
+			resolver: {
+				type: "rule"
+				rules: [
+					{condition: _engine_guard, transition: "author_test"},
+					{condition: "true", transition:       "author_prepare"},
+				]
+			}
 		}
 
 		author_test: #StepDefinition & {

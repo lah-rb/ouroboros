@@ -18,6 +18,17 @@ description: "Assess UX session for quality gate — in-session evaluation"
 
 sections:
 
+# Present only on the STATELESS path, which computes ux_transcript from the
+# session's terminal output and fits it to the window. In session the model
+# already holds every turn, the key does not exist, and this is omitted.
+- id: transcript
+  when: context.ux_transcript
+  content: |
+    The UX verification session's transcript — the commands the tester
+    typed and what the program printed:
+
+    {context.ux_transcript}
+
 - id: transition
   content: |
     ---TERMINAL CLOSED---

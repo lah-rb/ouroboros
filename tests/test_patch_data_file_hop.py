@@ -191,11 +191,246 @@ class TestTheFlowGraphRoutesTheHop:
         opt = patch_flow["steps"]["finalize"]["context"]["optional"]
         assert "data_files_changed" in opt and "data_edit_summary" in opt
 
-    def test_data_patch_exposes_the_aliases(self):
+    def test_data_patch_publishes_the_hop_keys_itself(self):
+        """They were ALIASES of files_changed / edit_summary, and an alias
+        exists only under the sub-flow's `_returns` — a parent step receives
+        keys found in the sub-flow's context. So the hop's steps publish them
+        under their own names, and the returns read from those."""
         compiled = json.loads((ROOT / "flows" / "compiled.json").read_text())
-        rets = compiled["data_patch"]["returns"]
-        assert rets["data_files_changed"]["from"] == "context.files_changed"
-        assert rets["data_edit_summary"]["from"] == "context.edit_summary"
+        flow = compiled["data_patch"]
+        rets = flow["returns"]
+        assert rets["data_files_changed"]["from"] == "context.data_files_changed"
+        assert rets["data_edit_summary"]["from"] == "context.data_edit_summary"
+        steps = flow["steps"]
+        assert "data_edit_summary" in steps["translate_ops"]["publishes"]
+        for key in ("data_files_changed", "data_edit_summary"):
+            assert key in steps["apply_ops"]["publishes"], key
+
+    def test_the_walk_keeps_every_hop(self, patch_flow):
+        """Each hop replaces data_files_changed / data_edit_summary on
+        publish, so advance_file folds them and finalize reads the fold."""
+        advance = patch_flow["steps"]["advance_file"]
+        for key in (
+            "data_files_changed",
+            "data_edit_summary",
+            "data_hop_files",
+            "data_hop_notes",
+        ):
+            assert key in advance["context"]["optional"], key
+            assert key in advance["publishes"], key
+        opt = patch_flow["steps"]["finalize"]["context"]["optional"]
+        assert "data_hop_files" in opt and "data_hop_notes" in opt
+
+    def test_a_no_change_hop_has_its_own_status_and_file_ops_still_rewrites(self):
+        compiled = json.loads((ROOT / "flows" / "compiled.json").read_text())
+        rules = compiled["data_patch"]["steps"]["translate_ops"]["resolver"]["rules"]
+        no_change = next(r for r in rules if "no_change" in r["condition"])
+        assert no_change["transition"] == "no_change"
+        assert compiled["data_patch"]["steps"]["no_change"]["status"] == "no_change"
+        # In file_ops the data file IS the diagnosed target: the rewrite decides.
+        rules = compiled["file_ops"]["steps"]["run_data_patch"]["resolver"]["rules"]
+        routed = next(r for r in rules if "no_change" in r["condition"])
+        assert routed["transition"] == "run_rewrite"
+
+
+# ── the hop's outcome reaches the walk (FIX_LIST tier_20260924 §9.1 / §9.3) ──
+#
+# Conclusion 29748 fixed combat.py and listed two world.json entries as related
+# context. The walk sent world.json to data_patch with a change spec that had
+# nothing to do with data; the translation's only empty answer was "needs full
+# rewrite"; the walk rejoined and nothing ran the rewrite or said so. And when
+# these tests were written it turned out the walk had never received ANY hop
+# outcome — not even a written file — because the returns it published were
+# aliases the runtime does not unpack. The proof that was missing is the first
+# test here: the real data_patch flow, run under a parent step.
+
+CODE_ONLY_SPEC = (
+    "In CombatEngine.handle_command, move the weakness-item check ahead of the "
+    "heal check."
+)
+
+
+def _run_hop(inference: str, *, world: str = WORLD, effects_cls=MockEffects):
+    from agent.actions.registry import build_action_registry
+    from agent.models import FlowDefinition
+    from agent.runtime import execute_flow
+    from tests.conftest import load_compiled_flow
+
+    patch_step = json.loads((ROOT / "flows" / "compiled.json").read_text())["patch"][
+        "steps"
+    ]["patch_data_file"]
+    parent = FlowDefinition.model_validate(
+        {
+            "flow": "walk_probe",
+            "version": 1,
+            "description": "the walk's data hop, alone",
+            "input": {"required": [], "optional": []},
+            "steps": {
+                "hop": {
+                    "action": "flow",
+                    "flow": "data_patch",
+                    "description": "data hop",
+                    "input_map": {
+                        "target_file_path": "world.json",
+                        "file_content": world,
+                        "change_spec": CODE_ONLY_SPEC,
+                        "flow_directive": CODE_ONLY_SPEC,
+                    },
+                    "resolver": {
+                        "type": "rule",
+                        "rules": [{"condition": "true", "transition": "end"}],
+                    },
+                    # Exactly what the walk's step publishes.
+                    "publishes": patch_step["publishes"],
+                },
+                "end": {
+                    "action": "noop",
+                    "description": "end",
+                    "terminal": True,
+                    "status": "success",
+                },
+            },
+            "entry": "hop",
+        }
+    )
+    fx = effects_cls(files={"world.json": world}, inference_responses=[inference])
+    result = asyncio.run(
+        execute_flow(
+            flow_def=parent,
+            inputs={},
+            action_registry=build_action_registry(),
+            effects=fx,
+            flow_registry={"data_patch": load_compiled_flow("data_patch")},
+        )
+    )
+    return result, fx
+
+
+class BusyEffects(MockEffects):
+    """The edit session holds the only seat: the stateless translation is
+    refused (the §9.2 case)."""
+
+    async def run_inference(self, *a, **kw):
+        from agent.effects.inference import InferenceResult
+
+        return InferenceResult(
+            text="",
+            tokens_generated=0,
+            finished=False,
+            error="All inference instances are busy (active=1, limit=1)",
+        )
+
+
+class TestTheWalkLearnsWhatTheHopDid:
+    def test_a_hop_that_wrote_the_file_reaches_the_walk(self):
+        result, fx = _run_hop(
+            '{"ops": [{"op": "set", "path": "/monsters/0/health", "value": 8}],'
+            ' "reason": "lower it"}'
+        )
+        assert result.context["data_files_changed"] == ["world.json"]
+        assert result.context["data_edit_summary"] == "1 op(s) on world.json"
+        assert '"health": 8' in asyncio.run(fx.read_file("world.json")).content
+
+    def test_a_file_named_as_context_is_booked_as_no_change_needed(self):
+        """29748's shape: the change is code-only; world.json was context."""
+        result, fx = _run_hop(
+            '{"ops": [], "no_change": true, "reason": "the fix reorders two '
+            'checks in combat.py; no entry here changes"}'
+        )
+        assert "data_files_changed" not in result.context
+        assert result.context["data_edit_summary"] == (
+            "no change needed in world.json — the fix reorders two checks in "
+            "combat.py; no entry here changes"
+        )
+        assert asyncio.run(fx.read_file("world.json")).content == WORLD
+
+    @pytest.mark.parametrize(
+        "inference, effects_cls, said",
+        [
+            (
+                '{"ops": [], "reason": "needs full rewrite"}',
+                MockEffects,
+                "no valid data ops",
+            ),
+            ("", BusyEffects, "instances are busy"),
+        ],
+        ids=["needs-a-rewrite-the-walk-does-not-run", "translation-never-served"],
+    )
+    def test_an_edit_that_was_not_made_says_so(self, inference, effects_cls, said):
+        result, _fx = _run_hop(inference, effects_cls=effects_cls)
+        note = result.context["data_edit_summary"]
+        assert note.startswith("NOT DONE on world.json — ")
+        assert said in note
+        assert "data_files_changed" not in result.context
+
+    def test_ops_outrank_a_no_change_flag(self):
+        """Both at once is a contradiction; the edit the model spelled out is
+        the one it meant."""
+        result, _fx = _run_hop(
+            '{"ops": [{"op": "set", "path": "/monsters/0/health", "value": 8}],'
+            ' "no_change": true, "reason": "x"}'
+        )
+        assert result.context["data_files_changed"] == ["world.json"]
+
+
+class TestEveryHopIsKept:
+    def _advance_after_hop(self, ctx):
+        return asyncio.run(
+            action_load_next_file(
+                StepInput(
+                    context={"cross_file_queue": [], "unresolved_symbols": [], **ctx},
+                    params={},
+                    meta=FlowMeta(flow_name="patch", step_id="advance_file"),
+                    effects=MockEffects(),
+                )
+            )
+        )
+
+    def test_advance_file_folds_the_hop_and_clears_its_keys(self):
+        out = self._advance_after_hop(
+            {
+                "data_files_changed": ["world.json"],
+                "data_edit_summary": "1 op(s) on world.json",
+            }
+        )
+        cu = out.context_updates
+        assert cu["data_hop_files"] == ["world.json"]
+        assert cu["data_hop_notes"] == ["1 op(s) on world.json"]
+        assert cu["data_files_changed"] == [] and cu["data_edit_summary"] == ""
+
+    def test_a_second_hop_does_not_replace_the_first(self):
+        out = self._advance_after_hop(
+            {
+                "data_hop_files": ["world.json"],
+                "data_hop_notes": ["1 op(s) on world.json"],
+                "data_edit_summary": "NOT DONE on items.yaml — no valid data ops produced",
+            }
+        )
+        cu = out.context_updates
+        assert cu["data_hop_files"] == ["world.json"]
+        assert cu["data_hop_notes"] == [
+            "1 op(s) on world.json",
+            "NOT DONE on items.yaml — no valid data ops produced",
+        ]
+
+    def test_finalize_reports_every_hop(self):
+        out = TestFinalizeMergesTheDataHop._finalize(
+            {
+                "files_changed": ["combat.py"],
+                "edit_summary_parts": ["CombatEngine.handle_command"],
+                "data_hop_files": ["world.json"],
+                "data_hop_notes": [
+                    "1 op(s) on world.json",
+                    "no change needed in items.yaml — context only",
+                ],
+                "data_edit_summary": "NOT DONE on npcs.json — needs full rewrite",
+            }
+        )
+        assert out.context_updates["files_changed"] == ["combat.py", "world.json"]
+        summary = out.context_updates["edit_summary"]
+        assert "1 op(s) on world.json" in summary
+        assert "no change needed in items.yaml" in summary
+        assert "NOT DONE on npcs.json" in summary  # §9.3's done-when
 
 
 class TestUnresolvedTargetsRaiseWarnings:

@@ -66,12 +66,16 @@ MIGRATED = [
     # said "omit otherwise"). A fix verdict's guidance is the post-fix
     # retest's route, and the conclude step no longer zeroes it (FIX_LIST
     # tier_20260924 §12.5). Text change only.
+    # Re-frozen 2026-11-18: the guidance definition says the framework runs
+    # the project's tests itself (FIX_LIST tier_20260924 §18.1) — a tester
+    # told to run `pytest … -v` retyped the declared command, and its
+    # import error was counted against the product. Text change only.
     (
         "diagnose/conclude",
         "diagnosis_session_actions",
         "CONCLUDE_PROMPT",
-        8514,
-        "d655c0829a",
+        8646,
+        "92a3db357e",
     ),
     (
         "diagnose/systemic_scan",
@@ -196,7 +200,11 @@ MIGRATED = [
         "c12f0099b7",
     ),
     ("file_ops/localize", "frame_actions", "LOCALIZE_PROMPT", 822, "6cb436ae67"),
-    ("data_patch/translate", "data_ops_actions", "DATA_OPS_PROMPT", 1201, "bf2e057d88"),
+    # Re-frozen 2026-11-18: gained the `no_change` answer (FIX_LIST
+    # tier_20260924 §9.1). The only empty answer used to be "needs full
+    # rewrite", so a data file named as CONTEXT for a code change had no
+    # honest reply.
+    ("data_patch/translate", "data_ops_actions", "DATA_OPS_PROMPT", 1425, "63e04bbce5"),
     (
         "diagnose_batch/worker",
         "contract_swarm_actions",

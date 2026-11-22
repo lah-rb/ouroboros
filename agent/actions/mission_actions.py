@@ -5533,6 +5533,7 @@ async def action_regression_sweep(step_input: StepInput) -> StepOutput:
     ran = 0
     torn = 0  # reopen-direction failures that did not survive a quiet re-run
     common_cause = False
+    env_signature = ""
     env_evidence = env_expected = ""
     env_goal_ids: list[str] = []
     if complete_pairs or recomplete_pairs:
@@ -5694,6 +5695,7 @@ async def action_regression_sweep(step_input: StepInput) -> StepOutput:
                 continue
             mission.common_cause_seen.append(sig)
             common_cause = True
+            env_signature = sig
             env_goal_ids = list(distinct)
             goal_lines = "\n".join(
                 f"- {g.description}\n    check: {c.get('command')}"
@@ -5846,6 +5848,9 @@ async def action_regression_sweep(step_input: StepInput) -> StepOutput:
                 "env_failure_evidence": env_evidence,
                 "env_expected_outcome": env_expected,
                 "env_affected_goal_ids": env_goal_ids,
+                # Un-marked by store_env_escalation if the escalation never
+                # started, so the next wave tries it again.
+                "env_common_cause_signature": env_signature,
             }
         )
     return StepOutput(
@@ -5880,6 +5885,30 @@ async def action_store_env_escalation_findings(step_input: StepInput) -> StepOut
             mission = None
     if mission is None:
         return StepOutput(result={"stored": 0}, observations="env-store: no mission")
+
+    # AN ESCALATION THAT NEVER STARTED IS NOT AN ESCALATION (the §11.1 rule,
+    # here). The sweep marks a shared-cause signature as seen when it fires
+    # the escalation, and only a wave in which the signature no longer fails
+    # re-arms it. If the escalation's session could not open, nothing looked
+    # at the shared cause — so the mark comes off and the next wave fires it
+    # again, instead of every affected goal being diagnosed one at a time.
+    if step_input.context.get("escalation_started") is False:
+        signature = str(step_input.context.get("env_common_cause_signature") or "")
+        seen = list(getattr(mission, "common_cause_seen", None) or [])
+        if signature and signature in seen:
+            mission.common_cause_seen = [s for s in seen if s != signature]
+        logger.info(
+            "env-store: the common-cause escalation never started — its "
+            "signature is re-armed for the next wave (%s)",
+            signature[:100],
+        )
+        if effects:
+            await effects.save_mission(mission)
+        return StepOutput(
+            result={"stored": 0, "escalation_unbooked": True},
+            observations="env-store: the escalation never started — re-armed",
+            context_updates={"mission": mission},
+        )
 
     summary = str(step_input.context.get("escalation_summary") or "").strip()
     ids = {str(i) for i in (step_input.context.get("env_affected_goal_ids") or [])}

@@ -2406,12 +2406,12 @@
       },
       "data_files_changed": {
         "type": "list",
-        "from": "context.files_changed",
+        "from": "context.data_files_changed",
         "optional": true
       },
       "data_edit_summary": {
         "type": "string",
-        "from": "context.edit_summary",
+        "from": "context.data_edit_summary",
         "optional": true
       }
     },
@@ -2469,6 +2469,10 @@
               "transition": "apply_ops"
             },
             {
+              "condition": "result.status == 'no_change'",
+              "transition": "no_change"
+            },
+            {
               "condition": "true",
               "transition": "request_rewrite"
             }
@@ -2476,7 +2480,8 @@
         },
         "publishes": [
           "data_patched_text",
-          "data_ops_summary"
+          "data_ops_summary",
+          "data_edit_summary"
         ],
         "effects": [],
         "terminal": false
@@ -2513,7 +2518,9 @@
         },
         "publishes": [
           "files_changed",
-          "edit_summary"
+          "edit_summary",
+          "data_files_changed",
+          "data_edit_summary"
         ],
         "effects": [],
         "terminal": false
@@ -2531,6 +2538,20 @@
         "effects": [],
         "terminal": true,
         "status": "success"
+      },
+      "no_change": {
+        "action": "noop",
+        "description": "Nothing in this file is part of the change",
+        "context": {
+          "required": [],
+          "optional": []
+        },
+        "params": {},
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": true,
+        "status": "no_change"
       },
       "request_rewrite": {
         "action": "noop",
@@ -4527,7 +4548,7 @@
           "rules": [
             {
               "condition": "result.should_author == true",
-              "transition": "author_test"
+              "transition": "author_prepare"
             },
             {
               "condition": "true",
@@ -4538,6 +4559,146 @@
         "publishes": [
           "author_test_brief"
         ],
+        "effects": [],
+        "terminal": false
+      },
+      "author_prepare": {
+        "action": "inference",
+        "description": "Before writing the regression test: trace what it needs, or write",
+        "context": {
+          "required": [
+            "diagnosis_session_id"
+          ],
+          "optional": [
+            "investigation_turn"
+          ]
+        },
+        "params": {},
+        "turn": {
+          "response_shape": "menu_compound",
+          "sections": [
+            {
+              "type": "role",
+              "template": "personas/diagnose_issue",
+              "required": false
+            },
+            {
+              "type": "instruction",
+              "template": "diagnose_issue/author_prepare_instruction",
+              "required": false
+            },
+            {
+              "type": "options",
+              "required": false
+            },
+            {
+              "type": "envelope",
+              "required": false
+            }
+          ],
+          "response": {
+            "options": {
+              "trace": {
+                "key": "trace",
+                "description": "Read a symbol's body and every place it's called from",
+                "arg": {
+                  "name": "symbol_ref",
+                  "description": "file:symbol \u2014 e.g. parser.py:CommandParser._normalize"
+                },
+                "terminal": false
+              },
+              "write": {
+                "key": "write",
+                "description": "I have read what the test needs \u2014 ask me for the test",
+                "terminal": false
+              }
+            },
+            "publish_selection": "investigation_choice"
+          },
+          "transitions": {
+            "default": "author_test",
+            "no_answer": "author_test",
+            "options": {
+              "trace": "author_trace",
+              "write": "author_test"
+            }
+          },
+          "config": {
+            "temperature": "t*0.3",
+            "reasoning": "low"
+          },
+          "retries": 2,
+          "rewind_on_retry": false
+        },
+        "config": {},
+        "publishes": [],
+        "effects": [],
+        "terminal": false
+      },
+      "author_trace": {
+        "action": "execute_symbol_trace",
+        "description": "Trace the symbol the test author asked for; queue its body for the next turn",
+        "context": {
+          "required": [
+            "diagnosis_session_id"
+          ],
+          "optional": [
+            "investigation_choice_arg",
+            "investigation_turn",
+            "traced_symbols",
+            "unresolved_symbols",
+            "trace_corrections",
+            "file_context",
+            "working_directory"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "author_budget"
+            }
+          ]
+        },
+        "publishes": [
+          "investigation_turn",
+          "traced_symbols",
+          "unresolved_symbols",
+          "trace_corrections"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "author_budget": {
+        "action": "noop",
+        "description": "Back to the author's menu, or on to the test at the engine guard",
+        "context": {
+          "required": [
+            "investigation_turn"
+          ],
+          "optional": [
+            "trace_corrections"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "context.investigation_turn + context.get('trace_corrections', 0) >= 55",
+              "transition": "author_test"
+            },
+            {
+              "condition": "true",
+              "transition": "author_prepare"
+            }
+          ]
+        },
+        "publishes": [],
         "effects": [],
         "terminal": false
       },
@@ -6096,6 +6257,10 @@
             },
             {
               "condition": "result.status == 'full_rewrite_requested'",
+              "transition": "run_rewrite"
+            },
+            {
+              "condition": "result.status == 'no_change'",
               "transition": "run_rewrite"
             },
             {
@@ -10046,7 +10211,8 @@
           "mission",
           "env_failure_evidence",
           "env_expected_outcome",
-          "env_affected_goal_ids"
+          "env_affected_goal_ids",
+          "env_common_cause_signature"
         ],
         "effects": [],
         "terminal": false
@@ -10075,7 +10241,8 @@
         },
         "params": {},
         "publishes": [
-          "escalation_summary"
+          "escalation_summary",
+          "escalation_started"
         ],
         "resolver": {
           "type": "rule",
@@ -10097,7 +10264,9 @@
           ],
           "optional": [
             "escalation_summary",
-            "env_affected_goal_ids"
+            "env_affected_goal_ids",
+            "escalation_started",
+            "env_common_cause_signature"
           ]
         },
         "params": {},
@@ -10586,7 +10755,11 @@
           "optional": [
             "cross_file_queue",
             "unresolved_symbols",
-            "working_directory"
+            "working_directory",
+            "data_files_changed",
+            "data_edit_summary",
+            "data_hop_files",
+            "data_hop_notes"
           ]
         },
         "params": {},
@@ -10617,7 +10790,11 @@
           "file_content_updated",
           "symbol_table",
           "unresolved_symbols",
-          "data_sections"
+          "data_sections",
+          "data_files_changed",
+          "data_edit_summary",
+          "data_hop_files",
+          "data_hop_notes"
         ],
         "effects": [],
         "terminal": false
@@ -10686,6 +10863,8 @@
             "unresolved_symbols",
             "data_files_changed",
             "data_edit_summary",
+            "data_hop_files",
+            "data_hop_notes",
             "change_spec",
             "dropped_rewrites"
           ]
@@ -13093,10 +13272,118 @@
           "rules": [
             {
               "condition": "true",
-              "transition": "evaluate_ux_session"
+              "transition": "choose_ux_eval_mode"
             }
           ]
         },
+        "terminal": false
+      },
+      "choose_ux_eval_mode": {
+        "action": "probe_eval_context",
+        "description": "Assess in the tester's session when the assessment fits there, else stateless",
+        "context": {
+          "required": [],
+          "optional": [
+            "inference_session_id"
+          ]
+        },
+        "params": {
+          "objective_key": "mission_objective",
+          "templates": [
+            "quality_gate/evaluate_ux_session"
+          ]
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.in_session_fits == true",
+              "transition": "evaluate_ux_session"
+            },
+            {
+              "condition": "true",
+              "transition": "release_ux_session"
+            }
+          ]
+        },
+        "publishes": [],
+        "effects": [],
+        "terminal": false
+      },
+      "release_ux_session": {
+        "action": "end_inference_session",
+        "description": "Release the tester's session so the assessment runs stateless",
+        "context": {
+          "required": [],
+          "optional": [
+            "inference_session_id"
+          ]
+        },
+        "params": {},
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "evaluate_ux_stateless"
+            }
+          ]
+        },
+        "publishes": [],
+        "effects": [],
+        "terminal": false
+      },
+      "evaluate_ux_stateless": {
+        "action": "inference",
+        "context": {
+          "required": [],
+          "optional": [
+            "terminal_output"
+          ]
+        },
+        "description": "Assess the UX session from its transcript (the session did not fit)",
+        "fit": {
+          "ux_transcript": "tail"
+        },
+        "params": {},
+        "prompt_template": {
+          "template": "quality_gate/evaluate_ux_session",
+          "context_keys": [
+            "ux_transcript"
+          ],
+          "input_keys": [
+            "mission_objective"
+          ]
+        },
+        "pre_compute": [
+          {
+            "formatter": "format_session_tail",
+            "output_key": "ux_transcript",
+            "params": {
+              "source": {
+                "$ref": "context.terminal_output"
+              }
+            }
+          }
+        ],
+        "config": {
+          "temperature": "t*0.2"
+        },
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "check_ux_assessment"
+            }
+          ]
+        },
+        "publishes": [
+          "ux_session_assessment"
+        ],
+        "effects": [],
         "terminal": false
       },
       "evaluate_ux_session": {
@@ -13123,6 +13410,33 @@
         "config": {
           "temperature": "t*0.2"
         },
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "true",
+              "transition": "check_ux_assessment"
+            }
+          ]
+        },
+        "publishes": [
+          "ux_session_assessment"
+        ],
+        "effects": [],
+        "terminal": false
+      },
+      "check_ux_assessment": {
+        "action": "note_lost_ux_assessment",
+        "description": "If the assessment came back empty, record that the UX half was not judged",
+        "context": {
+          "required": [],
+          "optional": [
+            "ux_session_assessment",
+            "inference_error"
+          ]
+        },
+        "params": {},
+        "config": {},
         "resolver": {
           "type": "rule",
           "rules": [
@@ -19355,7 +19669,8 @@
           "mission",
           "env_failure_evidence",
           "env_expected_outcome",
-          "env_affected_goal_ids"
+          "env_affected_goal_ids",
+          "env_common_cause_signature"
         ],
         "effects": [],
         "terminal": false
@@ -19384,7 +19699,8 @@
         },
         "params": {},
         "publishes": [
-          "escalation_summary"
+          "escalation_summary",
+          "escalation_started"
         ],
         "resolver": {
           "type": "rule",
@@ -19406,7 +19722,9 @@
           ],
           "optional": [
             "escalation_summary",
-            "env_affected_goal_ids"
+            "env_affected_goal_ids",
+            "escalation_started",
+            "env_common_cause_signature"
           ]
         },
         "params": {},
@@ -20725,7 +21043,8 @@
           "mission",
           "env_failure_evidence",
           "env_expected_outcome",
-          "env_affected_goal_ids"
+          "env_affected_goal_ids",
+          "env_common_cause_signature"
         ],
         "effects": [],
         "terminal": false
@@ -20754,7 +21073,8 @@
         },
         "params": {},
         "publishes": [
-          "escalation_summary"
+          "escalation_summary",
+          "escalation_started"
         ],
         "resolver": {
           "type": "rule",
@@ -20776,7 +21096,9 @@
           ],
           "optional": [
             "escalation_summary",
-            "env_affected_goal_ids"
+            "env_affected_goal_ids",
+            "escalation_started",
+            "env_common_cause_signature"
           ]
         },
         "params": {},
@@ -22175,7 +22497,8 @@
           "mission",
           "env_failure_evidence",
           "env_expected_outcome",
-          "env_affected_goal_ids"
+          "env_affected_goal_ids",
+          "env_common_cause_signature"
         ],
         "effects": [],
         "terminal": false
@@ -22204,7 +22527,8 @@
         },
         "params": {},
         "publishes": [
-          "escalation_summary"
+          "escalation_summary",
+          "escalation_started"
         ],
         "resolver": {
           "type": "rule",
@@ -22226,7 +22550,9 @@
           ],
           "optional": [
             "escalation_summary",
-            "env_affected_goal_ids"
+            "env_affected_goal_ids",
+            "escalation_started",
+            "env_common_cause_signature"
           ]
         },
         "params": {},

@@ -49,6 +49,12 @@ content: |
     steps into TEST STEPS essentially verbatim, keeping their counts and
     order. Guidance OVERRIDES the step-count cap and the simplest-instance
     rule above; expand to as many steps as the guidance needs.
+  - Every test step is something a player does in the running program.
+    The project's automated tests are not test steps: the framework runs
+    them itself, by their declared commands, before the verdict, and
+    combines the result with this session's. If the guidance includes
+    running a test suite or reading source files, carry its play steps
+    and leave those to the framework.
 
   ## PASS CRITERIA
   One or two sentences: the capability is satisfied the moment it is

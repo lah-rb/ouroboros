@@ -165,6 +165,7 @@ async def action_create_fix_task_from_diagnosis(step_input: StepInput) -> StepOu
     selected_fix = str(diagnosis.get("selected_fix", ""))
     root_cause = str(diagnosis.get("root_cause", ""))
     target_file = str(step_input.context.get("target_file_path", ""))
+    goal_id = str((step_input.inputs or {}).get("goal_id", "") or "")
 
     # Build note content from diagnosis
     note_parts = []
@@ -188,7 +189,13 @@ async def action_create_fix_task_from_diagnosis(step_input: StepInput) -> StepOu
     saved = await effects.push_note(
         content=note_content,
         category="failure_analysis",
-        tags=[target_file] if target_file else [],
+        # goal:<id> lets a reader of this note find what became of the fix
+        # it recommends (FIX_LIST tier_20260924 §14.2): the goal's report
+        # chain says whether an edit followed.
+        tags=[
+            *([target_file] if target_file else []),
+            *([f"goal:{goal_id}"] if goal_id else []),
+        ],
         source_flow="diagnose_issue",
     )
 

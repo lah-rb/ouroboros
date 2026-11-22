@@ -264,7 +264,14 @@ patch: #FlowDefinition & {
 		advance_file: #StepDefinition & {
 			action:      "load_next_file"
 			description: "Load the next file in the cross-file batch (re-read + re-extract)"
-			context: optional: ["cross_file_queue", "unresolved_symbols", "working_directory"]
+			// data_*: the hop that just ran (patch_data_file always returns
+			// here). Each hop REPLACES data_files_changed / data_edit_summary,
+			// so this step folds them into data_hop_files / data_hop_notes and
+			// clears them — a walk with two data files keeps both.
+			context: optional: [
+				"cross_file_queue", "unresolved_symbols", "working_directory",
+				"data_files_changed", "data_edit_summary", "data_hop_files", "data_hop_notes",
+			]
 			resolver: {
 				type: "rule"
 				rules: [
@@ -282,6 +289,7 @@ patch: #FlowDefinition & {
 				"current_symbol", "rewrite_queue", "cross_file_queue",
 				"file_path", "file_content", "file_content_updated",
 				"symbol_table", "unresolved_symbols", "data_sections",
+				"data_files_changed", "data_edit_summary", "data_hop_files", "data_hop_notes",
 			]
 		}
 
@@ -327,6 +335,7 @@ patch: #FlowDefinition & {
 				optional: [
 					"files_changed", "edit_summary_parts", "unresolved_symbols",
 					"data_files_changed", "data_edit_summary",
+					"data_hop_files", "data_hop_notes",
 					// change_spec: quoted into the unresolved-edit-target
 					// warning's evidence so the diverted diagnosis sees WHAT
 					// was prescribed, not just which ref was dropped.

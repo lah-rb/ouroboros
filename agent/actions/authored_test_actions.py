@@ -358,15 +358,30 @@ async def action_author_regression_test(step_input: StepInput) -> StepOutput:
     if effects is None or not session_id or not isinstance(brief, dict) or not brief:
         return _out(False, "no session/brief — skipped")
 
+    # A trace the author asked for just before this step (the engine guard
+    # can route here straight from one) is still queued for the session:
+    # deliver it with the authoring prompt, or the body it read is lost.
+    from agent.session_injections import consume as consume_injections
+
+    lead, clears = consume_injections(ctx, "")
     try:
-        return await _author(step_input, effects, session_id, brief, goal_id, _out)
+        out = await _author(
+            step_input, effects, session_id, brief, goal_id, _out, lead=lead
+        )
     except Exception as exc:  # noqa: BLE001 - the fix dispatch is never at risk
         logger.warning("author_test: unhandled error (%s)", exc, exc_info=True)
-        return _out(False, f"error ({exc}) — skipped")
+        out = _out(False, f"error ({exc}) — skipped")
+    if clears:
+        out = out.model_copy(
+            update={"context_updates": {**(out.context_updates or {}), **clears}}
+        )
+    return out
 
 
-async def _author(step_input, effects, session_id, brief, goal_id, _out) -> StepOutput:
-    prompt = _render_prompt(brief)
+async def _author(
+    step_input, effects, session_id, brief, goal_id, _out, lead: str = ""
+) -> StepOutput:
+    prompt = lead + _render_prompt(brief)
     written_path = ""
 
     async def _cleanup(path: str) -> None:
@@ -624,6 +639,44 @@ def _render_prompt(brief: dict) -> str:
     for token, value in fields.items():
         text = text.replace(token, value)
     return text
+
+
+async def authored_test_exhibit(effects, goal, last_run: str = "") -> str:
+    """The goal's authored test, laid out for a reader who is asked about it:
+    where it is, how the framework runs it, its source whole, and what its
+    last run printed.
+
+    FIX_LIST tier_20260924 §1.4 / §5.2. A diagnosis sent after a quarantine
+    was given the warning's two sentences and nothing else — the test had
+    been moved under .agent/, which a trace cannot reach — and it INVENTED
+    what the test asserted (6887: "asserts cmd.verb == 'examine'"; it
+    asserted 'look'). Another reversed a design decision the first diagnosis
+    had recorded in the test, never having seen it. Read it before moving it:
+    the quarantined copy is looked for second.
+    """
+    rec = dict(getattr(goal, "authored_test", None) or {})
+    path = str(rec.get("path", "") or "")
+    if not path:
+        return ""
+    parts = [f"Test file: {path}"]
+    if rec.get("command"):
+        parts.append(f"The framework runs it with: {rec['command']}")
+    source = ""
+    for candidate in (path, f".agent/quarantine/{path.rsplit('/', 1)[-1]}"):
+        try:
+            fc = await effects.read_file(candidate)
+        except Exception:  # noqa: BLE001 - an exhibit never breaks its caller
+            continue
+        if getattr(fc, "exists", False) and getattr(fc, "content", ""):
+            source = fc.content.rstrip()
+            if candidate != path:
+                parts.append(f"(moved to {candidate})")
+            break
+    if source:
+        parts.append(f"Its source:\n{source}")
+    if (last_run or "").strip():
+        parts.append(f"Its last run printed:\n{last_run.strip()}")
+    return "\n\n".join(parts)
 
 
 async def _load_goal(effects, goal_id: str):

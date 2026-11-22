@@ -28,5 +28,9 @@ content: |
 
   Return ONLY this JSON object:
   {{"ops": [ ... ], "reason": "<one line>"}}
-  If the change cannot be expressed as a few targeted ops, return
+  If the fix above changes nothing in THIS file — the file was named as
+  context for the change, not as part of it — return
+  {{"ops": [], "no_change": true, "reason": "<why this file stays as it is>"}}.
+  If this file does need a change but it cannot be expressed as a few
+  targeted ops, return
   {{"ops": [], "reason": "needs full rewrite"}}.

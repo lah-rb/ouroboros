@@ -402,6 +402,11 @@ file_ops: #FlowDefinition & {
 				rules: [
 					{condition: "result.status == 'success'", transition: "lookup_env"},
 					{condition: "result.status == 'full_rewrite_requested'", transition: "run_rewrite"},
+					// Here the data file IS the diagnosed target, so a translator
+					// that finds nothing to change does not get the last word:
+					// the rewrite decides, as it did when this arrived as an
+					// empty op list.
+					{condition: "result.status == 'no_change'", transition: "run_rewrite"},
 					{condition: "true", transition: "compile_report_failure"},
 				]
 			}
