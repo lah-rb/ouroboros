@@ -124,6 +124,29 @@ thinking:
   channel_token: "<|"
   channel_name: "content_thinking"
   content_channel: "content_text"
+  # ── "OFF" IS NOT IN THE TEMPLATE. IT IS MEASURED. ──────────────────
+  # The template has no off: effort 0 is its minimum, and at 0 the model
+  # still opens a reasoning message every time (65 to 127 tokens on three
+  # plain questions; 63% of what it wrote for Kippa's 100, 2026-11-22). The
+  # card: "Setting reasoning effort to its minimum does not fully disable
+  # reasoning."
+  # What was measured instead (2026-11-23, effort line at 0, six tries each):
+  #   * an EMPTY reasoning message, closed, and nothing more: the model
+  #     opened a second reasoning message and thought in it, 6 of 6. A
+  #     finished thought is not taken as "do not think".
+  #   * the same, with the ANSWER message opened after it: no reasoning, 6
+  #     of 6, the sums right. That is the form below.
+  #   * the answer message opened with no reasoning message before it (what
+  #     the template renders in history for a turn that had none): no
+  #     reasoning either, but on the first day's probe two of two answers
+  #     to a sum went off the question.
+  # Appended after the role when a config says thinking "off"; a config
+  # that leaves thinking per_request never sees it. It is a few probes, not
+  # a study, and no published form: say so where it is used.
+  # Because the answer's header is then in the prompt and not in the
+  # stream, the renderer reports it (prefilled_content_header) and the
+  # extraction puts it back before reading the stream.
+  prefill_closed_literal: "<|content_thinking|><|end_message|><|message_model|><|content_text|>"
 
 system_block:
   # The template has no default system message.

@@ -206,6 +206,25 @@ def _prefills_think(reasoning: "str | None") -> bool:
     return _get_format_renderer(config.model.family).prefills_think_opener(reasoning)
 
 
+def _with_prefilled_header(text: str) -> str:
+    """``text`` with the answer header the generation prompt already supplied
+    put back in front of it (formats/renderer.py prefilled_content_header).
+
+    Only a channel family whose thinking-off form opens the answer message in
+    the prompt has one (inkling). Its stream begins inside the answer, and the
+    extraction — which finds the answer by its header — returned nothing at
+    all for it. The chat and tool paths render the generation prompt at the
+    default level, which is the level asked here.
+    """
+    try:
+        head = _get_format_renderer(config.model.family).prefilled_content_header(None)
+    except Exception:  # noqa: BLE001 — a renderer without it has no such form
+        return text
+    if head and not text.startswith(head):
+        return head + text
+    return text
+
+
 def _get_fsm_family() -> str:
     """Return the model family name to drive FSM phase transitions.
 
@@ -262,7 +281,7 @@ def _strip_delimiter(text: str, prefilled_think: bool | None = None) -> str:
 
         family = _get_fsm_family()
         phases = fsm_extract_phases(
-            text, family=family, prefilled_think=prefilled_think
+            _with_prefilled_header(text), family=family, prefilled_think=prefilled_think
         )
         content = phases.get("C", "").strip()
         thinking = phases.get("T", "").strip()
@@ -336,7 +355,7 @@ def _content_so_far(raw: str, prefilled_think: bool | None = None) -> str:
 
         family = _get_fsm_family()
         labelled = label_atoms(
-            featurize(raw, family=family),
+            featurize(_with_prefilled_header(raw), family=family),
             family=family,
             prefilled_think=prefilled_think,
         )

@@ -177,6 +177,14 @@ class FormatRenderer:
         else:
             reasoning_value = _effective or self.s.system_block.reasoning_default
         _level_map = self.s.reasoning.levels
+        if _avail and _mode == "off" and "none" in _level_map:
+            # "Off" is the family's LOWEST level, and canonical `low` is not
+            # always that: a family whose own scale reaches below it says so
+            # with a `none` level (inkling: none is effort 0, low is 0.2).
+            # Without this an off config rendered 0.2 in the head while
+            # prefilling the reasoning away — the two halves of the dial
+            # disagreeing, which the resolver above exists to prevent.
+            reasoning_value = "none"
         if _level_map and reasoning_value in _level_map:
             reasoning_value = _level_map[reasoning_value]
         # Top-of-system reasoning prefix (Step/chatml). Only emit when both a
@@ -448,6 +456,14 @@ class FormatRenderer:
                     if self.s.thinking.open_tag_newline:
                         parts.append("\n")
                 parts.append(self.s.thinking.close_tag)
+        elif not thinking_enabled and self.s.thinking.prefill_closed_literal:
+            # A CHANNEL family that declares a disabled form (inkling,
+            # 2026-11-23): where reasoning is a message of its own, "off" can
+            # only be stated by supplying the messages — an empty reasoning
+            # message, and the answer message opened after it. No channel
+            # family declared one before, so harmony and muse render as they
+            # did: the role, and the model's own header.
+            parts.append(self.s.thinking.prefill_closed_literal)
 
         return "".join(parts)
 
@@ -455,6 +471,24 @@ class FormatRenderer:
         """Generation-prompt as a single framing segment (empty if none)."""
         s = self.render_generation_prompt(reasoning=reasoning)
         return [(s, True)] if s else []
+
+    def prefilled_content_header(self, reasoning: str | None = None) -> str:
+        """The answer channel's header, when THIS request's generation prompt
+        ends with it — so the output starts INSIDE the answer and never
+        announces it. Empty otherwise.
+
+        The mirror of ``prefills_think_opener`` for channel families: their
+        extraction finds the answer by its header, and a stream whose header
+        sits in the prompt has none. The caller puts this string back in front
+        of the stream before extracting (core/inference.py). Decided from the
+        rendered prompt, like its twin, so it cannot drift from it.
+        """
+        t = self.s.thinking
+        if t.style != "channel" or not t.content_channel:
+            return ""
+        header = f"{t.channel_token}{t.content_channel}{self.s.tokens.msg_content}"
+        prompt = self.render_generation_prompt(reasoning=reasoning)
+        return header if prompt.endswith(header) else ""
 
     def prefills_think_opener(self, reasoning: str | None = None) -> bool:
         """Whether THIS request's generation prompt ends with the think opener.
