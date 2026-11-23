@@ -20,6 +20,8 @@ log = logging.getLogger("llm-mvp")
 
 _FORMATS_DIR = Path(__file__).parent
 _cache: dict[str, FormatRenderer] = {}
+# family -> ((mtime_ns, size) of its file, the parsed schema). See load_schema.
+_schemas: dict[str, tuple[tuple[int, int], FormatSchema]] = {}
 
 
 def load_schema(family: str) -> FormatSchema:
@@ -35,15 +37,36 @@ def load_schema(family: str) -> FormatSchema:
 
     Raises:
         FileNotFoundError: If no schema file exists for the family.
+
+    PARSED ONCE PER FILE VERSION (2026-11-23). This used to read and parse the
+    YAML on every call, which nobody noticed while extraction ran once per
+    completion. The streaming tool loop now reads a stream's phases as it
+    grows, and each read came here five times (the featurizer, and the
+    labeller's spec and shape lookups): 15 to 40 ms of YAML per read, a dozen
+    reads a second across the seats, on the thread the decode loop shares the
+    interpreter with. Qwen 3.8 Flash Next lost 14% of its throughput to it
+    (92 against 80 tok/s, same boot, 2026-11-23). The file's mtime and size
+    are still checked on every call, so an edited schema is picked up without
+    a restart. The object returned is shared: read it, do not change it.
     """
     path = _FORMATS_DIR / f"{family}.yaml"
-    if not path.is_file():
-        raise FileNotFoundError(f"No format schema for family {family!r} at {path}")
+    try:
+        stat = path.stat()
+    except OSError:
+        raise FileNotFoundError(
+            f"No format schema for family {family!r} at {path}"
+        ) from None
+    stamp = (stat.st_mtime_ns, stat.st_size)
+    cached = _schemas.get(family)
+    if cached is not None and cached[0] == stamp:
+        return cached[1]
 
     with open(path, encoding="utf-8") as f:
         raw = yaml.safe_load(f)
 
-    return FormatSchema(**raw)
+    schema = FormatSchema(**raw)
+    _schemas[family] = (stamp, schema)
+    return schema
 
 
 def get_renderer(family: str) -> FormatRenderer:
@@ -63,8 +86,9 @@ def get_renderer(family: str) -> FormatRenderer:
 
 
 def clear_cache() -> None:
-    """Clear the renderer cache (useful for testing)."""
+    """Clear the renderer and schema caches (useful for testing)."""
     _cache.clear()
+    _schemas.clear()
 
 
 def available_families() -> list[str]:
