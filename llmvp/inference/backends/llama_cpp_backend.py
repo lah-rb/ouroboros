@@ -1812,6 +1812,14 @@ class LlamaCppBackend(BaseBackend):
             ),
         )
         engine.family = self.config.model.family
+        engine.count_shared_head_once = bool(
+            getattr(self.config.resources, "count_shared_head_once", False)
+        )
+        if engine.count_shared_head_once:
+            log.info(
+                "🧮 pool accounting: a seat's fork of a pinned head is counted "
+                "ONCE, with the head (resources.count_shared_head_once)"
+            )
         engine._long_cycle_enabled = gen_cfg.long_cycle_guard_enabled is not False
         if gen_cfg.repetition_guard_enabled is not False:
             from inference.repetition import (

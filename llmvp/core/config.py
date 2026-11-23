@@ -781,6 +781,20 @@ class ResourcesConfig(BaseModel):
     # latency for live streams while a long prompt joins; higher = faster
     # prompt ingestion.
     batched_prefill_chunk: Optional[int] = None
+    # Batched pool accounting. A seat is prepared by FORKING a pinned head
+    # (memory_seq_cp), and under kv_unified a fork shares the head's cells: N
+    # seats behind one head hold the head ONCE plus each seat's own tokens.
+    # Admission has always counted positions instead — every seat at its full
+    # length, head included. That is exact for a short head under long
+    # generations (the swarm) and N times too much for a long head under short
+    # answers: Kippa's 21,621-token head needed 53,248 cells to admit two
+    # streams, where 24 forks of it decode side by side in 32,768
+    # (2026-11-22). True counts each pinned head once and each seat by what
+    # lies beyond its fork, so n_ctx is sized head + seats x (question +
+    # answer budget) + slack. Default False: the counting every existing
+    # deployment, and every scheduler reading free_cells, was tuned against.
+    # decode_mode batched only (the pool has one context per slot).
+    count_shared_head_once: bool = False
     jit_concurrency_limit: Optional[int] = None  # null = pre-allocate all at startup
     # Persona assignment per pool slot (index = slot). Length must equal
     # max_concurrent_requests when set. Names must exist in the root

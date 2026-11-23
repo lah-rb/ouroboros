@@ -842,6 +842,16 @@ resources:
   # latency while a long prompt joins; higher = faster prompt ingestion.
   # null => model.n_batch.
   batched_prefill_chunk: null
+  # [O] Type: bool — batched pool accounting. A seat is a FORK of a pinned
+  # head, and under kv_unified a fork shares the head's cells; admission
+  # nevertheless counts every seat at its full length, head included. Exact
+  # for a short head under long generations; N times too much for a long
+  # head under short answers (a 21.6k-token knowledge head: 53,248 cells
+  # admitted two streams, 24 forks decode in 32,768). true counts each
+  # pinned head once and each seat by what lies beyond its fork, so size
+  # n_ctx as head + seats x (question + answer budget) + two batches.
+  # Default: false (the counting existing configs were tuned against).
+  count_shared_head_once: false
   # [O] Type: Optional[int] — JIT pool scaling limit. null = pre-allocate
   # all slots at startup.
   jit_concurrency_limit: null

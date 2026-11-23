@@ -792,6 +792,39 @@ class BatchedEngine:
 
     # -- admission ----------------------------------------------------------
 
+    # -- a forked head is the head's cells, not a copy of them ---------------
+    #
+    # A seat is prepared by forking a pinned head (memory_seq_cp), and under
+    # kv_unified — which this engine requires — a fork adds the seat's id to
+    # the head's cells: N seats behind one head hold the head ONCE. The
+    # counting below has always been by POSITION, every seat at its full
+    # length with its head in it. That is exact where it was written (a 2k
+    # head under 40k generations) and N times too much where the head is the
+    # bulk of every seat: Kippa's 21,621-token head under 1k answers needed a
+    # 53,248-cell pool to admit TWO streams, while 24 forks of that head
+    # decoded side by side in 32,768 cells (2026-11-22, gemma-4-31b driven
+    # directly). `count_shared_head_once` (resources.count_shared_head_once,
+    # default False) counts each pinned head once and each seat by what lies
+    # beyond its fork. Off, every number below is what it always was.
+    count_shared_head_once: bool = False
+
+    def _shared_len(self, seat: Any) -> int:
+        """Leading cells of `seat` that belong to a pinned head. `static_len`
+        is only ever set by a fork of one (prepare_seat, the refork paths, the
+        reasoning head swap) and zeroed by a bare clear."""
+        if not self.count_shared_head_once or seat is None:
+            return 0
+        return int(getattr(seat, "static_len", 0) or 0)
+
+    def _head_cells(self) -> int:
+        """The pinned heads themselves, once each — held on their own seqs,
+        which the per-seat sums never visit."""
+        if not self.count_shared_head_once:
+            return 0
+        return sum(int(h.n_tokens) for h in self._persona_heads.values()) + sum(
+            int(h.n_tokens) for h in self._reasoning_heads.values()
+        )
+
     def _pinned_occupancy(self) -> int:
         """Cells that will still be held after every evictable stream is gone.
 
@@ -800,12 +833,13 @@ class BatchedEngine:
         request that cannot fit above it can never be admitted, however long it
         waits, so it is failed rather than queued forever.
         """
-        held = 0
+        held = self._head_cells()
         for seat in self._seats:
             if seat.pinned:
                 held += max(int(seat.n_tokens), int(seat.static_len))
             else:
                 held += int(seat.static_len)
+            held -= self._shared_len(seat)
         return held
 
     def _live_occupancy(self, exclude: Optional[StreamRequest] = None) -> int:
@@ -823,6 +857,7 @@ class BatchedEngine:
             ):
                 continue
             held += int(s.gen_start_pos) + int(s.effective_max)
+            held -= self._shared_len(s.slot)
         return held
 
     def _band_occupancy(self) -> int:
@@ -867,7 +902,7 @@ class BatchedEngine:
             live_by_seq[seq] = (
                 live_by_seq.get(seq, 0) + int(st.gen_start_pos) + int(st.effective_max)
             )
-        held, seen = 0, set()
+        held, seen = self._head_cells(), set()
         for seat in self._seats:
             seq = int(seat.seq)
             seen.add(seq)
@@ -879,6 +914,9 @@ class BatchedEngine:
             # Media cell debt is PHYSICAL cache the position count cannot
             # see; it exists regardless of the pinned-vs-live view.
             held += max(pinned, live_by_seq.get(seq, 0)) + int(seat.cell_debt)
+            # The seat's fork of its head is the head's cells (counted once,
+            # above), whichever view — pinned or live — set the length.
+            held -= self._shared_len(seat)
         # A live stream on a seq with no seat still holds real cells.
         held += sum(v for seq, v in live_by_seq.items() if seq not in seen)
         return held
