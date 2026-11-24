@@ -684,6 +684,14 @@ class KnowledgeConfig(BaseModel):
 
     tokens_bin: Path
     token_limit: int
+    # <!-- vision --> tags in the persona (preprocessing/head_images.py):
+    # true evaluates each tagged image into the pinned head through
+    # model.mmproj_path; false (default) removes the tags, and the head is
+    # the text it would be without them.
+    images: bool = False
+    # The projector's token budget per head image (mtmd image_max_tokens);
+    # None leaves the projector's own default.
+    image_max_tokens: Optional[int] = None
 
 
 class PersonaConfig(BaseModel):
@@ -872,6 +880,25 @@ class Config(BaseModel):
     # knowledge.tokens_bin — and may be omitted from (or overridden in) this
     # map. Absent map => single-persona behavior, all existing configs valid.
     personas: Dict[str, PersonaConfig] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _validate_head_images(self) -> "Config":
+        """knowledge.images evaluates images into the pinned head: it needs a
+        projector, and the batched engine's pin (the pool's warmup does not
+        carry images)."""
+        if not self.knowledge.images:
+            return self
+        if not self.model.mmproj_path:
+            raise ValueError(
+                "knowledge.images: true needs model.mmproj_path (the projector "
+                "that reads the images)"
+            )
+        if self.resources.decode_mode != "batched":
+            raise ValueError(
+                "knowledge.images: true needs resources.decode_mode: batched "
+                "(images are evaluated into the batched engine's pinned heads)"
+            )
+        return self
 
     @model_validator(mode="after")
     def _validate_decode_mode(self) -> "Config":

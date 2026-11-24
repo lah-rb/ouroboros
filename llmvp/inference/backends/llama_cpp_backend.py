@@ -1520,15 +1520,25 @@ class LlamaCppBackend(BaseBackend):
             # installed by inference/vision_batched.py.
             heads["vision"] = PersonaHead(name="vision", seq=-1, tokens=[])
         for persona, head_seq in seq_map.persona_seqs.items():
-            tokens = list(get_static_tokens(persona, config=self.config))
+            # The bin's ids (raw): a head with images is expanded by its pin,
+            # and a re-pin must start from the slots again.
+            raw = list(get_static_tokens(persona, config=self.config, raw=True))
             started = time.perf_counter()
             ctx.memory_seq_rm(SEQ_WORKING, 0, -1)
             soft_reset(primary)
-            if tokens:
-                primary.eval(tokens)
+            tokens, debt = raw, 0
+            if raw:
+                tokens, debt = self._eval_head(primary, raw, persona)
                 ctx.memory_seq_rm(head_seq, 0, -1)
                 ctx.memory_seq_cp(SEQ_WORKING, head_seq, -1, -1)
-            heads[persona] = PersonaHead(name=persona, seq=head_seq, tokens=tokens)
+            if tokens is not raw:
+                from preprocessing.static_tokens import manager as static_manager
+
+                # Requests are built on the head as pinned.
+                static_manager.set_expanded(persona, self.config, tokens)
+            heads[persona] = PersonaHead(
+                name=persona, seq=head_seq, tokens=tokens, cell_debt=debt
+            )
             log.info(
                 "🧩 Pinned persona head [%s] — %d tokens on seq %d in %.2fs",
                 persona,
@@ -1558,12 +1568,13 @@ class LlamaCppBackend(BaseBackend):
                     )
                     ctx.memory_seq_rm(SEQ_WORKING, 0, -1)
                     soft_reset(primary)
+                    debt = 0
                     if toks:
-                        primary.eval(toks)
+                        toks, debt = self._eval_head(primary, toks, "default")
                         ctx.memory_seq_rm(seq, 0, -1)
                         ctx.memory_seq_cp(SEQ_WORKING, seq, -1, -1)
                     reasoning_heads[level] = PersonaHead(
-                        name=level, seq=seq, tokens=toks
+                        name=level, seq=seq, tokens=toks, cell_debt=debt
                     )
                 log.info(
                     "🧠 pinned %d reasoning heads %s (batched band)",
@@ -1579,6 +1590,59 @@ class LlamaCppBackend(BaseBackend):
         ctx.memory_seq_rm(SEQ_WORKING, 0, -1)
         soft_reset(primary)
         return heads, reasoning_heads
+
+    def _eval_head(self, primary: Any, tokens: List[int], persona: str) -> tuple:
+        """Evaluate a static head onto seq 0 (rewound by the caller). A head
+        whose persona marks images (knowledge.images) has them evaluated into
+        the KV through the projector. Returns (the head as pinned, its media
+        cell debt)."""
+        from preprocessing.head_images import IMAGE_SLOT
+
+        if IMAGE_SLOT not in tokens:
+            primary.eval(tokens)
+            return tokens, 0
+        from inference.batched_engine import BatchedEngine
+        from inference.vision_head import eval_head_with_images
+        from preprocessing.head_images import persona_images
+
+        persona_file = self.config.resolve_persona(persona).persona_file
+        pinned, debt, info = eval_head_with_images(
+            primary,
+            tokens,
+            persona_images(persona_file),
+            self._head_image_encoder(),
+            BatchedEngine.MEDIA_SENTINEL,
+        )
+        for row in info:
+            log.info(
+                "🖼  head image [%s] %s at %d: %d cells over %d positions%s, %.2fs",
+                persona,
+                row["image"],
+                row["at"],
+                row["cells"],
+                row["positions"],
+                " (non-causal)" if row["non_causal"] else "",
+                row["seconds"],
+            )
+        return pinned, debt
+
+    def _head_image_encoder(self) -> Any:
+        """The projector for head images, made on first use and kept: a re-pin
+        (latch rebuild, refresh) needs it again. It binds the model, not a
+        context, and holds the projector's weights (about 1 GB) meanwhile."""
+        enc = getattr(self, "_head_encoder", None)
+        if enc is None:
+            from inference.vision_batched import MtmdEncoder
+
+            mcfg = self.config.model
+            enc = MtmdEncoder(
+                str(mcfg.mmproj_path),
+                projector_device=getattr(mcfg, "vision_projector_device", None),
+                use_gpu=bool(getattr(mcfg, "vision_projector_gpu", True)),
+                image_max_tokens=self.config.knowledge.image_max_tokens,
+            )
+            self._head_encoder = enc
+        return enc
 
     def _make_drafter(self, primary: Any) -> Any:
         """The DFlash drafter, or None (plain decoding). A drafter that fails

@@ -145,11 +145,17 @@ class FlowPin:
 
 @dataclass
 class PersonaHead:
-    """A pinned persona static head: its seq id and the tokens it holds."""
+    """A pinned persona static head: its seq id and the tokens it holds.
+
+    A head pinned with images (knowledge.images) holds MEDIA_SENTINEL for
+    each POSITION an image takes; under M-RoPE an image takes more cells than
+    positions, and ``cell_debt`` is the difference (the per-seat cell_debt
+    convention, for the head)."""
 
     name: str
     seq: int
     tokens: List[int]
+    cell_debt: int = 0
 
     @property
     def n_tokens(self) -> int:
@@ -821,9 +827,15 @@ class BatchedEngine:
         which the per-seat sums never visit."""
         if not self.count_shared_head_once:
             return 0
-        return sum(int(h.n_tokens) for h in self._persona_heads.values()) + sum(
-            int(h.n_tokens) for h in self._reasoning_heads.values()
+        heads = list(self._persona_heads.values()) + list(
+            self._reasoning_heads.values()
         )
+        return sum(int(h.n_tokens) + int(getattr(h, "cell_debt", 0)) for h in heads)
+
+    def _fork_debt(self, head: "PersonaHead") -> int:
+        """The head's media cell debt as a seat forking it books it: none when
+        the head is counted once (_head_cells holds it), all of it otherwise."""
+        return 0 if self.count_shared_head_once else int(head.cell_debt)
 
     def _pinned_occupancy(self) -> int:
         """Cells that will still be held after every evictable stream is gone.
@@ -1728,8 +1740,10 @@ class BatchedEngine:
         slot.static_len = head.n_tokens
         slot.n_tokens = head.n_tokens
         slot.input_ids = list(head.tokens)
+        # has_media is about rows ABOVE the head (they cannot be replayed); a
+        # head's own images stay below every rollback, window and snapshot.
         slot.has_media = False
-        slot.cell_debt = 0
+        slot.cell_debt = self._fork_debt(head)
         slot._needs_context_refresh = False
         slot._last_completion_tokens = None
 
@@ -2004,6 +2018,8 @@ class BatchedEngine:
             slot.n_tokens = head.n_tokens
             slot.static_len = head.n_tokens
             slot.input_ids = list(head.tokens)
+            slot.has_media = False
+            slot.cell_debt = self._fork_debt(head)
             # Whole-seq install = the head IS whatever we just put there; the
             # backend re-stamps the level right after a reasoning install.
             slot._reasoning_current = None

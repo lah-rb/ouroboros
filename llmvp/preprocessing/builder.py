@@ -85,7 +85,16 @@ def static_input_paths(config, persona: str = "default") -> list[Path]:
     paths: list[Path] = []
     persona_file, _ = _resolve_persona(config, persona)
     if persona_file:
-        paths.append(Path(persona_file).expanduser().resolve())
+        persona_path = Path(persona_file).expanduser().resolve()
+        paths.append(persona_path)
+        # Images a <!-- vision --> tag names may live outside knowledge/.
+        try:
+            from preprocessing.head_images import image_paths
+
+            text = persona_path.read_text(encoding="utf-8")
+            paths.extend(image_paths(text, persona_path.parent))
+        except OSError:
+            pass
     knowledge_dir = Path("knowledge")
     if knowledge_dir.is_dir():
         paths.extend(p for p in knowledge_dir.rglob("*") if p.is_file())
@@ -179,6 +188,13 @@ def build_static_tokens(
     renderer = get_renderer(config.model.family)
     emit(f"📐 Format: {renderer.s.display_name} (family={config.model.family})")
 
+    from preprocessing.head_images import (
+        images_enabled,
+        mark_tags,
+        strip_tags,
+        tokenize_with_images,
+    )
+
     persona_text = ""
     persona_file, _ = _resolve_persona(config, persona)
     if persona_file:
@@ -188,6 +204,13 @@ def build_static_tokens(
             emit(
                 f"📄 Persona [{persona}]: {persona_path.name} ({len(persona_text)} chars)"
             )
+            # <!-- vision --> tags: an image slot each for a model that sees
+            # (knowledge.images), gone for one that does not.
+            if images_enabled(config):
+                persona_text, images = mark_tags(persona_text, persona_path.parent)
+                emit(f"🖼  {len(images)} image(s) for the projector")
+            else:
+                persona_text = strip_tags(persona_text)
         else:
             emit(f"⚠️  Persona file not found: {persona_path}")
 
@@ -229,7 +252,9 @@ def build_static_tokens(
         f"🧩 Tokenizing (add_bos={needs_bos}; GGUF add_bos={metadata.add_bos}, "
         f"spec bos={spec_bos!r}, template_bos={template_bos}) …"
     )
-    return tokenize_segments(tokenizer, static_segments, add_bos=needs_bos)
+    return tokenize_with_images(
+        tokenize_segments, tokenizer, static_segments, add_bos=needs_bos
+    )
 
 
 def _tokenizer_n_vocab(tokenizer) -> int:

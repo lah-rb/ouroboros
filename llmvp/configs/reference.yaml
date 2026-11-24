@@ -818,6 +818,19 @@ knowledge:
   tokens_bin: "data/model-name.tokens.bin"
   # [M] Type: int — token budget for the static stream
   token_limit: 4096
+  # [O] Type: bool — images in the static head (default false). A persona
+  # marks an image with a comment tag: `![alt](path)<!-- vision -->` (the
+  # Markdown image it follows) or `<!-- vision: path -->` (lines after the
+  # path are a caption shown before the image); paths are relative to the
+  # persona file. true: each tagged image is read by model.mmproj_path and
+  # evaluated into the pinned head at warmup, so every seat forks a head
+  # that holds it (needs decode_mode: batched; give opaque PNG or JPEG, an
+  # alpha channel is dropped, not composited). false: the tags are removed,
+  # captions and all, and the head is its text alone.
+  images: false
+  # [O] Type: int — the projector's token budget per head image (mtmd
+  # image_max_tokens); omit for the projector's default
+  image_max_tokens: 1024
 
 # -----------------------------------------------------------------------------
 # RESOURCES - concurrency architecture

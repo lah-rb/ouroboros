@@ -106,11 +106,15 @@ class MtmdEncoder:
         n_threads: int = 4,
         projector_device: Optional[str] = None,
         use_gpu: bool = True,
+        image_max_tokens: Optional[int] = None,
     ) -> None:
         self.mmproj_path = mmproj_path
         self.n_threads = n_threads
         self.projector_device = projector_device
         self.use_gpu = use_gpu
+        # mtmd's per-image token budget (dynamic-resolution projectors);
+        # None leaves the projector's default.
+        self.image_max_tokens = image_max_tokens
         self.lock = threading.Lock()
         self._ctx: Any = None
         self._marker: Optional[str] = None
@@ -133,6 +137,8 @@ class MtmdEncoder:
             params.print_timings = False
             params.n_threads = self.n_threads
             params.warmup = True
+            if self.image_max_tokens and hasattr(params, "image_max_tokens"):
+                params.image_max_tokens = int(self.image_max_tokens)
             prev = os.environ.get("MTMD_BACKEND_DEVICE")
             try:
                 if self.projector_device and self.use_gpu:
@@ -168,6 +174,38 @@ class MtmdEncoder:
         """mtmd_tokenize the marker-bearing prompt against the images and
         return the three-way split. Chunks are copied out of the
         container; the caller owns SplitPrompt.free()."""
+        segments = self.tokenize_chunks(prompt_text, images, add_special)
+        # Split: everything through the LAST media chunk is the install
+        # prefix; the trailing text segment is the stream's prompt.
+        last_media = max(
+            (i for i, s in enumerate(segments) if isinstance(s, MediaChunk)),
+            default=-1,
+        )
+        if last_media < 0:
+            raise VisionInstallError("no media chunk in prompt")
+        pre = segments[: last_media + 1]
+        tail_segs = segments[last_media + 1 :]
+        text2: List[int] = []
+        for seg in tail_segs:
+            if isinstance(seg, MediaChunk):  # unreachable by construction
+                seg.free()
+                raise VisionInstallError("media after last media chunk")
+            text2.extend(seg)
+        if not text2:
+            for seg in pre:
+                if isinstance(seg, MediaChunk):
+                    seg.free()
+            raise VisionInstallError(
+                "prompt has no text after the final image — the generation "
+                "head must follow the media marker"
+            )
+        return SplitPrompt(pre=pre, text2=text2)
+
+    def tokenize_chunks(
+        self, prompt_text: str, images: List[bytes], add_special: bool
+    ) -> List[Any]:
+        """mtmd_tokenize the marker-bearing text against the images: text
+        token lists and MediaChunks in order (the caller frees the chunks)."""
         from llama_cpp import mtmd_cpp as M
 
         assert self._ctx is not None, "ensure() first"
@@ -237,31 +275,14 @@ class MtmdEncoder:
 
         if not segments:
             raise VisionInstallError("tokenize produced no chunks")
-        # Split: everything through the LAST media chunk is the install
-        # prefix; the trailing text segment is the stream's prompt.
-        last_media = max(
-            (i for i, s in enumerate(segments) if isinstance(s, MediaChunk)),
-            default=-1,
-        )
-        if last_media < 0:
-            raise VisionInstallError("no media chunk in prompt")
-        pre = segments[: last_media + 1]
-        tail_segs = segments[last_media + 1 :]
-        text2: List[int] = []
-        for seg in tail_segs:
-            if isinstance(seg, MediaChunk):  # unreachable by construction
-                seg.free()
-                raise VisionInstallError("media after last media chunk")
-            text2.extend(seg)
-        if not text2:
-            for seg in pre:
-                if isinstance(seg, MediaChunk):
-                    seg.free()
-            raise VisionInstallError(
-                "prompt has no text after the final image — the generation "
-                "head must follow the media marker"
-            )
-        return SplitPrompt(pre=pre, text2=text2)
+        return segments
+
+    def non_causal(self, chunk: MediaChunk) -> bool:
+        """Does this image decode with non-causal attention (Gemma's)? Then
+        it must fit one micro-batch."""
+        from llama_cpp import mtmd_cpp as M
+
+        return bool(M.mtmd_decode_use_non_causal(self._ctx, chunk.ptr))
 
     def encode(self, chunk: MediaChunk, n_embd_inp: int) -> Any:
         """CLIP forward for one media chunk; returns a float32 numpy COPY
