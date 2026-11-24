@@ -1167,6 +1167,7 @@ async def stream_tool_completion(
     from tools.protocol import (
         TOOL_CALL_START,
         TOOL_CALL_END,
+        open_fence_start,
         parse_tool_call,
         format_tool_result,
         strip_tool_calls,
@@ -1239,9 +1240,11 @@ async def stream_tool_completion(
                 start_idx = accumulated.find(TOOL_CALL_START)
                 if start_idx != -1:
                     # Yield everything BEFORE the marker that hasn't
-                    # been yielded yet
+                    # been yielded yet — but not a code fence opened for
+                    # the call (tools/protocol.py, open_fence_start)
                     if start_idx > yielded_up_to:
-                        pre = accumulated[yielded_up_to:start_idx]
+                        cut = open_fence_start(accumulated[:start_idx])
+                        pre = accumulated[yielded_up_to : max(cut, yielded_up_to)]
                         if pre:
                             yield (pre, False)
                         yielded_up_to = start_idx
@@ -1276,7 +1279,10 @@ async def stream_tool_completion(
                 if start_idx != -1:
                     found_tool = True
                     if start_idx > yielded_up_to:
-                        pre = accumulated[yielded_up_to:start_idx].rstrip()
+                        cut = open_fence_start(accumulated[:start_idx])
+                        pre = accumulated[
+                            yielded_up_to : max(cut, yielded_up_to)
+                        ].rstrip()
                         if pre:
                             yield (pre, False)
                     yielded_up_to = max(yielded_up_to, start_idx)

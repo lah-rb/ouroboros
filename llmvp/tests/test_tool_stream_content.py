@@ -314,3 +314,86 @@ def test_a_call_in_the_last_round_is_not_run_and_not_shown(monkeypatch, whole):
     assert len(backend.prompts) == 3
     assert _no_markup(text)
     assert text.strip() == "Still looking."
+
+
+# ── A call inside a Markdown code fence (Qwen 3.8 27B, 2026-11-24) ───────
+# The tool instructions show the call's format inside a ``` fence, and the
+# model copied the fence: on Kippa's gold Q036, 3 tries in 10 wrote the form
+# below and ended the turn on it. The call was refused as bad JSON ("Extra
+# data": the closing fence was read as part of its body) and the reader got
+# the opening fence alone, "```".
+
+_DUTY = '{"name": "card_lookup", "params": {"query": "duty"}}'
+_FENCED_OPEN = f"```\n<tool_call>\n{_DUTY}\n```"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _FENCED_OPEN,  # the form seen: the closer left off, the fence closed
+        f"```\n<tool_call>\n{_DUTY}\n</tool_call>\n```",
+        f"<tool_call>\n```json\n{_DUTY}\n```\n</tool_call>",
+        f"<tool_call>```{_DUTY}```</tool_call>",
+    ],
+)
+def test_a_call_inside_a_code_fence_is_read(text):
+    call = parse_tool_call(text)
+    assert call is not None
+    assert (call.name, call.params) == ("card_lookup", {"query": "duty"})
+
+
+def test_a_fence_opened_for_the_call_is_not_words_for_the_reader():
+    from tools.protocol import open_fence_start, strip_tool_calls
+
+    assert open_fence_start("```\n") == 0
+    assert open_fence_start("```") == 0
+    assert open_fence_start("Let me look.\n```json\n") == len("Let me look.\n")
+    # A block of the model's own, closed before the call, is the model's.
+    own = "Example:\n```\nD8\n```\n"
+    assert open_fence_start(own) == len(own)
+    assert open_fence_start("No fence here.\n") == len("No fence here.\n")
+    assert strip_tool_calls("I will look.\n```\n<tool_call>look up") == "I will look."
+    assert strip_tool_calls(_FENCED_OPEN) == ""
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_a_fenced_call_runs_and_the_reader_never_sees_the_fence(monkeypatch, whole):
+    text, calls, backend = _run(
+        monkeypatch,
+        "chatml",
+        [_FENCED_OPEN, "The rules do not list Duty's arrows."],
+        whole=whole,
+    )
+    assert calls == [("card_lookup", {"query": "duty"})]
+    assert len(backend.prompts) == 2
+    assert text == "The rules do not list Duty's arrows."
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_words_before_a_fenced_call_reach_the_reader_without_the_fence(
+    monkeypatch, whole
+):
+    text, calls, _ = _run(
+        monkeypatch,
+        "chatml",
+        ["Let me look.\n" + _FENCED_OPEN, "It is a Society motive."],
+        whole=whole,
+    )
+    assert len(calls) == 1
+    assert "```" not in text
+    assert text == (
+        "It is a Society motive." if whole else "Let me look.\nIt is a Society motive."
+    )
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_an_unreadable_fenced_call_leaves_no_fence_behind(monkeypatch, whole):
+    text, calls, _ = _run(
+        monkeypatch,
+        "chatml",
+        ["I will look.\n```\n<tool_call>look up Duty please\n```"],
+        whole=whole,
+    )
+    assert calls == []
+    assert _no_markup(text)
+    assert text.strip() == "I will look."

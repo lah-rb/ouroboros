@@ -73,7 +73,7 @@ def parse_tool_call(text: str) -> Optional[ToolCallRequest]:
     if match is None:
         return None
 
-    raw_json = match.group(1).strip()
+    raw_json = _unfenced(match.group(1))
     try:
         payload = json.loads(raw_json)
     except json.JSONDecodeError as exc:
@@ -81,7 +81,9 @@ def parse_tool_call(text: str) -> Optional[ToolCallRequest]:
         # was trained on (see _parse_arg_key_form).
         native = _parse_arg_key_form(raw_json)
         if native is None:
-            log.warning("⚠️ Tool call JSON parse error: %s", exc)
+            log.warning(
+                "⚠️ Tool call JSON parse error: %s; body %r", exc, raw_json[:200]
+            )
             return None
         name, params = native
         return ToolCallRequest(
@@ -107,6 +109,50 @@ def parse_tool_call(text: str) -> Optional[ToolCallRequest]:
         return None
 
     return ToolCallRequest(name=name, params=params, raw_match=match.group(0))
+
+
+# ── A call written inside a Markdown code fence ──────────────────────
+# format_tool_instructions() shows the call's format inside a ``` fence, and a
+# model may copy the fence along with the format. Qwen 3.8 27B did, 2026-11-24
+# (Kippa's gold Q036, 3 tries in 10):
+#
+#     ```
+#     <tool_call>
+#     {"name": "card_lookup", "params": {"query": "duty"}}
+#     ```
+#
+# and ended its turn there, the closer left off. The call is read to the end
+# of the text, so its body was the JSON plus the closing fence; json refused
+# it ("Extra data"), the call was dropped as unreadable, and the reader was
+# given the words before it: the opening fence, and nothing else. Both fences
+# are the model's formatting, not the call's: a fence around the body (inside
+# the tags, or closing after a call left open) is not part of it, and a fence
+# opened just before the call is not words for the reader.
+_FENCE_LINE_RE = re.compile(r"(?m)^[ \t]*```")
+# A fence's opener: a language tag and its line break, or the body right after.
+_BODY_FENCE_OPEN_RE = re.compile(r"\A```(?:[\w+.-]*[ \t]*(?:\n|\Z)|(?=[\[{]))")
+_BODY_FENCE_CLOSE_RE = re.compile(r"\s*```[ \t]*\Z")
+# At the start of its own line, so the line break before it stays with the
+# words: the streaming reader gets the next round's answer right after them.
+_TRAILING_FENCE_RE = re.compile(r"(?m)^[ \t]*```[\w+.-]*[ \t]*\n?\Z")
+
+
+def _unfenced(body: str) -> str:
+    """A call's body without a code fence around it."""
+    body = _BODY_FENCE_OPEN_RE.sub("", body.strip(), count=1)
+    return _BODY_FENCE_CLOSE_RE.sub("", body, count=1).strip()
+
+
+def open_fence_start(text: str) -> int:
+    """Where a code fence opened at the very end of *text* begins, or
+    ``len(text)`` when none is. *text* is the words before a tool call: a
+    fence opened there was opened for the call (see above), and the reader
+    must not be left inside it. A fence that CLOSES a block of the model's
+    own (an even number of fence lines) is the model's, and stays."""
+    m = _TRAILING_FENCE_RE.search(text)
+    if m is None or len(_FENCE_LINE_RE.findall(text)) % 2 == 0:
+        return len(text)
+    return m.start()
 
 
 _ARG_PAIR_RE = re.compile(
@@ -186,9 +232,12 @@ def has_tool_call(text: str) -> bool:
 def strip_tool_calls(text: str) -> str:
     """*text* up to its first tool call. What a reader is given when a call
     cannot be run (unreadable, or the loop is out of rounds): the words
-    before it, never the markup."""
+    before it, never the markup, nor a code fence opened for the call."""
     start = text.find(TOOL_CALL_START)
-    return text if start == -1 else text[:start].rstrip()
+    if start == -1:
+        return text
+    before = text[:start]
+    return before[: open_fence_start(before)].rstrip()
 
 
 # ------------------------------------------------------------------
