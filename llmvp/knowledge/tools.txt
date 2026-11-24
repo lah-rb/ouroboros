@@ -14,7 +14,7 @@ Only call one tool at a time.
 ## Available Tools
 
 ### keal_means_check
-Look up or calculate the KEAL means damage bonus.  Each KEAL means has up to 3 archetypal types; every attacker type is compared against every defender type and the modifiers are summed.  For a single-pair lookup pass one-element arrays.
+Look up or calculate the KEAL means damage bonus.  Each KEAL means has up to 3 adaptations; every attacker type is compared against every defender type and the modifiers are summed.  For a single-pair lookup pass one-element arrays.
 
 **Parameters (JSON):**
 ```json
@@ -26,14 +26,14 @@ Look up or calculate the KEAL means damage bonus.  Each KEAL means has up to 3 a
       "items": {
         "type": "string"
       },
-      "description": "List of attacker KEAL means archetypal adaptations (1-3 types)"
+      "description": "List of attacker KEAL means adaptations (1-3 types)"
     },
     "defender_types": {
       "type": "array",
       "items": {
         "type": "string"
       },
-      "description": "List of defender KEAL means archetypal adaptations (1-3 types)"
+      "description": "List of defender KEAL means adaptations (1-3 types)"
     }
   },
   "required": [
@@ -44,7 +44,7 @@ Look up or calculate the KEAL means damage bonus.  Each KEAL means has up to 3 a
 ```
 
 ### card_lookup
-Look up a Kipukas card by name, slug, type, or keywords. Returns card details including type, stats, keal means, genetic disposition, description, and lore.
+Look up a Kipukas card by name, slug, type, or keywords. Returns card details including type, stats, keal means, core adaptation, game effects, and history.
 
 **Parameters (JSON):**
 ```json
