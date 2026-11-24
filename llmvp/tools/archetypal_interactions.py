@@ -83,7 +83,7 @@ def _normalise(name: str) -> str:
     canonical = _CANONICAL.get(key)
     if canonical is None:
         raise ValueError(
-            f"Unknown archetype: {name!r}.  " f"Valid types: {', '.join(ARCHETYPES)}"
+            f"Unknown adaptation: {name!r}.  " f"Valid adaptations: {', '.join(ARCHETYPES)}"
         )
     return canonical
 
@@ -154,7 +154,7 @@ def register() -> None:
             name="keal_means_check",
             description=(
                 "Look up or calculate the KEAL means damage bonus.  "
-                "Each KEAL means has up to 3 archetypal types; every "
+                "Each KEAL means has up to 3 adaptations; every "
                 "attacker type is compared against every defender type "
                 "and the modifiers are summed.  For a single-pair lookup "
                 "pass one-element arrays."
@@ -166,7 +166,7 @@ def register() -> None:
                         "type": "array",
                         "items": {"type": "string"},
                         "description": (
-                            "List of attacker KEAL means archetypal "
+                            "List of attacker KEAL means "
                             "adaptations (1-3 types)"
                         ),
                     },
@@ -174,7 +174,7 @@ def register() -> None:
                         "type": "array",
                         "items": {"type": "string"},
                         "description": (
-                            "List of defender KEAL means archetypal "
+                            "List of defender KEAL means "
                             "adaptations (1-3 types)"
                         ),
                     },

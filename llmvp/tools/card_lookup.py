@@ -62,7 +62,7 @@ def _fuzzy_match(query: str, cards: List[Dict[str, Any]]) -> List[Dict[str, Any]
         slug_norm = _normalize(card.get("slug", ""))
         title_norm = _normalize(card.get("title", ""))
         tags_norm = _normalize(card.get("tags", ""))
-        desc_norm = _normalize(card.get("description", "") or "")
+        desc_norm = _normalize(card.get("history", "") or "")
         type_norm = _normalize(card.get("type", ""))
 
         # Exact slug match — highest score
@@ -113,15 +113,15 @@ def _format_card(card: Dict[str, Any]) -> Dict[str, Any]:
 
     # Include non-null optional fields
     for field in [
-        "variation",
-        "genetic_disposition",
+        "card_variation",
+        "core_adaptation",
         "motivation",
         "habitat",
         "scarcity",
         "die",
-        "brawl_sequence",
-        "play_style",
-        "tamability",
+        "brawl_power",
+        "game_effects",
+        "tameability",
     ]:
         val = card.get(field)
         if val is not None:
@@ -130,8 +130,8 @@ def _format_card(card: Dict[str, Any]) -> Dict[str, Any]:
     # Stats (only if non-zero)
     if card.get("injury_tolerance", 0) > 0:
         result["injury_tolerance"] = card["injury_tolerance"]
-    if card.get("movement", 0) > 0:
-        result["movement"] = card["movement"]
+    if card.get("movement_range", 0) > 0:
+        result["movement_range"] = card["movement_range"]
 
     # Keal means
     keal = card.get("keal_means", [])
@@ -139,9 +139,9 @@ def _format_card(card: Dict[str, Any]) -> Dict[str, Any]:
         result["keal_means"] = keal
 
     # Description
-    desc = card.get("description")
+    desc = card.get("history")
     if desc:
-        result["description"] = desc
+        result["history"] = desc
 
     # Tags
     tags = card.get("tags")
@@ -209,7 +209,7 @@ _registry.register(
         description=(
             "Look up a Kipukas card by name, slug, type, or keywords. "
             "Returns card details including type, stats, keal means, "
-            "genetic disposition, description, and lore."
+            "core adaptation, game effects, and history."
         ),
         parameters={
             "type": "object",
