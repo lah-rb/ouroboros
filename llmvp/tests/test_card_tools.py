@@ -1,0 +1,270 @@
+"""The card tools: a search that gives titles, a lookup that gives the fields
+asked for.
+
+One tool used to answer any query with up to five whole cards, their history
+included (see tools/card_lookup.py). These tests run on a small catalog of
+their own, so they hold wherever the binder's catalog is not.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+import tools.card_lookup as cards  # noqa: E402
+from tools.registry import get_registry  # noqa: E402
+
+_STORY = "A long story of where it came from and what it wants. " * 12
+
+
+def _card(slug, title, kind, **more):
+    base = {
+        "slug": slug,
+        "title": title,
+        "type": kind,
+        "core_adaptation": None,
+        "motivation": None,
+        "movement_range": 0,
+        "tameability": None,
+        "keal_means": [],
+        "tags": "",
+        "history": _STORY,
+        "game_effects": None,
+        "url": f"https://example.test/{slug}/",
+    }
+    base.update(more)
+    return base
+
+
+_CATALOG = [
+    _card(
+        "alder_wolf",
+        "Alder Wolf: Night Singer",
+        "Species",
+        core_adaptation="Astral",
+        motivation="Spirit",
+        movement_range=1,
+        tameability=4,
+        keal_means=[{"name": "Howl", "adaptations": ["Astral"], "count": 1}],
+        tags="wolf forest night",
+        game_effects="May turn a day roll into night every other turn.",
+    ),
+    _card(
+        "ash_wolf",
+        "Ash Wolf",
+        "Species",
+        core_adaptation="Brutal",
+        movement_range=2,
+        tameability=6,
+        tags="wolf ember",
+        game_effects="Takes no damage from a first storm roll.",
+    ),
+    _card(
+        "tin_lantern",
+        "Tin Lantern",
+        "Item",
+        tags="light tool",
+        game_effects="Reveals traps in the territory it is carried into.",
+    ),
+    _card(
+        "mira_field_medic",
+        "Mira: Field Medic",
+        "Character",
+        core_adaptation="Angelic",
+        motivation="Duty",
+        movement_range=1,
+        tags="healer woman",
+        game_effects="Treats 1 keal means damage every other diel cycle.",
+        history="Mira once sheltered a wolf through a storm. " + _STORY,
+    ),
+    _card("pit_snare", "Pit Snare", "Trap", tags="hole rope"),
+]
+
+
+@pytest.fixture(autouse=True)
+def _small_catalog(monkeypatch):
+    monkeypatch.setattr(cards, "_CATALOG", list(_CATALOG))
+    monkeypatch.setattr(cards, "_PLAN", None)
+
+
+def _call(tool, **params):
+    return json.loads(get_registry().execute(tool, params))
+
+
+# ── The search gives titles, and nothing of the cards themselves ─────────
+
+
+def test_a_search_gives_titles_only():
+    out = _call("card_search", query="wolf")
+    assert [m["title"] for m in out["matches"]] == [
+        "Alder Wolf: Night Singer",
+        "Ash Wolf",
+        # Found in a card's story, after the cards named or tagged so.
+        "Mira: Field Medic",
+    ]
+    assert [m["found_in"] for m in out["matches"]] == ["title", "title", "history"]
+    assert out["total_matches"] == 3
+    assert set(out["matches"][0]) == {"title", "type", "found_in"}
+    # It says what a lookup can be asked for.
+    assert "game_effects" in out["fields"] and "history" in out["fields"]
+    assert "A long story" not in json.dumps(out)
+
+
+@pytest.mark.parametrize(
+    "query, titles",
+    [
+        ("healer", ["Mira: Field Medic"]),  # a tag
+        ("Species", ["Alder Wolf: Night Singer", "Ash Wolf"]),  # a type
+        ("species cards", ["Alder Wolf: Night Singer", "Ash Wolf"]),
+        # A type, in the plural; then a card whose effects use the word.
+        ("traps", ["Pit Snare", "Tin Lantern"]),
+        ("storm roll", ["Ash Wolf"]),  # a word of its effects
+        ("the tin lantern card", ["Tin Lantern"]),
+    ],
+)
+def test_what_a_search_finds(query, titles):
+    assert [m["title"] for m in _call("card_search", query=query)["matches"]] == titles
+
+
+def test_a_search_for_a_rules_word_says_the_cards_are_not_the_rules():
+    out = _call("card_search", query="final blow")
+    assert out["matches"] == []
+    assert "not the rules" in out["message"]
+    # A word in no card's name or tags does not bring back cards whose story
+    # happens to use one of the phrase's other words.
+    assert _call("card_search", query="zzzz storm")["matches"] == []
+
+
+# ── The lookup gives what was asked for ──────────────────────────────────
+
+
+def test_a_named_card_is_looked_up_without_a_search_first():
+    out = _call("card_lookup", cards=["Mira"])
+    (card,) = out["cards"]
+    assert card["title"] == "Mira: Field Medic"
+    assert card["url"] == "https://example.test/mira_field_medic/"
+    assert card["game_effects"].startswith("Treats 1 keal means")
+    # The play data: what the card has, and not its story.
+    assert "history" not in card
+    assert "tameability" not in card and "keal_means" not in card  # it has none
+    # ... but the model is told the story can be asked for.
+    assert out["other_fields"] == ["history"]
+
+
+def test_only_the_fields_asked_for_come_back():
+    out = _call("card_lookup", cards=["Ash Wolf"], fields=["game_effects"])
+    assert out["cards"] == [
+        {
+            "title": "Ash Wolf",
+            "type": "Species",
+            "url": "https://example.test/ash_wolf/",
+            "game_effects": "Takes no damage from a first storm roll.",
+        }
+    ]
+    assert "other_fields" not in out
+
+
+def test_a_field_the_card_does_not_have_is_said_to_be_null():
+    out = _call("card_lookup", cards=["Mira"], fields=["tameability"])
+    assert out["cards"][0]["tameability"] is None
+
+
+def test_the_history_comes_when_it_is_asked_for():
+    out = _call("card_lookup", cards=["Mira"], fields=["history"])
+    assert out["cards"][0]["history"].startswith("Mira once sheltered")
+    assert "game_effects" not in out["cards"][0]
+    everything = _call("card_lookup", cards=["Mira"], fields=["all"])["cards"][0]
+    assert "history" in everything and "game_effects" in everything
+
+
+def test_several_cards_in_one_call():
+    out = _call(
+        "card_lookup",
+        cards=["Mira", "Ash Wolf"],
+        fields=["core_adaptation", "game_effects"],
+    )
+    assert [c["title"] for c in out["cards"]] == ["Mira: Field Medic", "Ash Wolf"]
+    assert [c["core_adaptation"] for c in out["cards"]] == ["Angelic", "Brutal"]
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        ["game effects", "Core Adaptation"],  # as a person writes them
+        ["effects", "adaptation"],  # what a model calls them
+        "game_effects, core_adaptation",  # one string
+    ],
+)
+def test_fields_by_any_reasonable_name(fields):
+    card = _call("card_lookup", cards=["Ash Wolf"], fields=fields)["cards"][0]
+    assert card["core_adaptation"] == "Brutal"
+    assert card["game_effects"].startswith("Takes no damage")
+
+
+def test_an_unknown_field_still_gets_an_answer_and_the_list_of_fields():
+    out = _call("card_lookup", cards=["Ash Wolf"], fields=["powers"])
+    assert out["unknown_fields"] == ["powers"]
+    assert "game_effects" in out["fields"]
+    # The play data comes all the same: no round is lost to a wrong name.
+    assert out["cards"][0]["game_effects"].startswith("Takes no damage")
+
+
+def test_a_name_that_fits_several_cards_gets_their_titles():
+    out = _call("card_lookup", cards=["wolf"])
+    (entry,) = out["cards"]
+    assert entry["found"] is False
+    assert [m["title"] for m in entry["matches"]] == [
+        "Alder Wolf: Night Singer",
+        "Ash Wolf",
+    ]
+    assert "full title" in entry["message"]
+    # The full title of one whose name another's begins with resolves.
+    assert _call("card_lookup", cards=["Ash Wolf"])["cards"][0]["title"] == "Ash Wolf"
+
+
+def test_a_rules_word_is_not_a_card():
+    (entry,) = _call("card_lookup", cards=["final blow"])["cards"]
+    assert entry["found"] is False and entry["matches"] == []
+    assert "not the rules" in entry["message"]
+
+
+def test_the_old_call_still_works():
+    """{"query": "..."} was the one parameter before the tool was split."""
+    out = _call("card_lookup", query="tin lantern")
+    assert out["cards"][0]["title"] == "Tin Lantern"
+    assert _call("card_lookup")["error"]
+
+
+def test_which_fields_are_long_is_read_from_the_catalog(monkeypatch):
+    """Cards will get richer: a new long field is left out of the play data
+    without being listed anywhere, and a new short one is in it."""
+    richer = [
+        dict(c, field_notes="How to play it well. " * 40, artist="R. Example")
+        for c in _CATALOG
+    ]
+    monkeypatch.setattr(cards, "_CATALOG", richer)
+    monkeypatch.setattr(cards, "_PLAN", None)
+    out = _call("card_lookup", cards=["Tin Lantern"])
+    card = out["cards"][0]
+    assert card["artist"] == "R. Example"
+    assert "field_notes" not in card and "history" not in card
+    assert out["other_fields"] == ["history", "field_notes"]
+    asked = _call("card_lookup", cards=["Tin Lantern"], fields=["field_notes"])
+    assert asked["cards"][0]["field_notes"].startswith("How to play it well.")
+
+
+def test_a_lookup_is_small():
+    """What the split is for: a named card's play data is a fraction of the
+    whole card, and a search's answer does not grow with the cards' text."""
+    whole = len(json.dumps(_CATALOG[3]))
+    assert len(get_registry().execute("card_lookup", {"cards": ["Mira"]})) < whole / 2
+    asked = get_registry().execute(
+        "card_lookup", {"cards": ["Mira"], "fields": ["game_effects"]}
+    )
+    assert len(asked) < 220
+    assert len(get_registry().execute("card_search", {"query": "wolf"})) < 600

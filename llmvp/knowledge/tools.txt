@@ -43,8 +43,8 @@ Look up or calculate the KEAL means damage bonus.  Each KEAL means has up to 3 a
 }
 ```
 
-### card_lookup
-Look up a Kipukas card by name, slug, type, or keywords. Returns card details including type, stats, keal means, core adaptation, game effects, and history.
+### card_search
+Search the Kipukas cards by keyword: part of a name, a tag, a card type, or a word from a card's effects. Returns the TITLES of the matching cards and nothing else. Follow up with card_lookup for what you need from one of them. It searches the cards only, not the rules.
 
 **Parameters (JSON):**
 ```json
@@ -53,11 +53,40 @@ Look up a Kipukas card by name, slug, type, or keywords. Returns card details in
   "properties": {
     "query": {
       "type": "string",
-      "description": "Search query \u2014 card name, slug, tags, or card type (e.g. 'hilbert', 'frost otter', 'Species', 'dragon')"
+      "description": "A keyword \u2014 part of a card's name, a tag, or a card type (e.g. 'dragon', 'healer', 'Species')"
     }
   },
   "required": [
     "query"
+  ]
+}
+```
+
+### card_lookup
+Look up Kipukas cards by name and get the fields you ask for. Name one card or several; a partial name is enough when it fits one card. Name the fields you need (e.g. game_effects, keal_means, core_adaptation, motivation, habitat, die, tameability, movement_range, injury_tolerance, history). Without fields you get the card's play data; the history (its story) comes only when you ask for it.
+
+**Parameters (JSON):**
+```json
+{
+  "type": "object",
+  "properties": {
+    "cards": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Card names or titles (e.g. ['Hilbert'] or ['Tejas', 'Brox the Defiant'])"
+    },
+    "fields": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The fields to return (e.g. ['game_effects', 'keal_means']). Leave out for the play data."
+    }
+  },
+  "required": [
+    "cards"
   ]
 }
 ```
