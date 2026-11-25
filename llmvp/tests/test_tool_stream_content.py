@@ -397,3 +397,208 @@ def test_an_unreadable_fenced_call_leaves_no_fence_behind(monkeypatch, whole):
     assert calls == []
     assert _no_markup(text)
     assert text.strip() == "I will look."
+
+
+# ── Several calls in one turn, the opener twice (Qwen 3.8 27B, 2026-11-25) ──
+# Kippa's expanded run, thinking off: 5 generations wrote one call after
+# another with no closer between them, or the opener twice over. The first
+# call's body was read to the end of the text, so it held the next call too
+# ("Extra data") or began with a tag ("Expecting value"); the call was dropped
+# and the player got nothing, twice running in two conversations.
+
+_LILIEL = '{"name": "card_lookup", "params": {"query": "liliel"}}'
+_KEAL = (
+    '{"name": "keal_means_check", "params": '
+    '{"attacker_types": ["cenozoic"], "defender_types": ["angelic"]}}'
+)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # The forms seen, as the server logged them.
+        f"<tool_call>\n{_LILIEL}\n<tool_call>\n{_KEAL}",
+        f"<tool_call>\n{_LILIEL}\n<tool_call>\n{_LILIEL}\n<tool_call>\n{_KEAL}",
+        f"<tool_call>\n{_LILIEL}\n<tool_call>",
+        f"<tool_call><tool_call>{_LILIEL}",
+        f"<tool_call>\n<tool_call>\n{_LILIEL}",
+        # And with closers, where a model writes them.
+        f"<tool_call>\n<tool_call>\n{_LILIEL}\n</tool_call>",
+        f"<tool_call>{_LILIEL}</tool_call>\n<tool_call>{_KEAL}</tool_call>",
+    ],
+)
+def test_the_first_call_with_a_body_is_the_call(text):
+    call = parse_tool_call(text)
+    assert call is not None
+    assert (call.name, call.params) == ("card_lookup", {"query": "liliel"})
+    # A stray opener belongs to the call's markup, not to the words before it.
+    assert text.index(call.raw_match) == 0
+    assert _KEAL not in call.raw_match
+
+
+def test_an_opener_with_nothing_after_it_is_not_a_call():
+    assert parse_tool_call("Let me look.\n<tool_call>") is None
+    assert parse_tool_call("<tool_call>\n<tool_call>\n") is None
+
+
+@pytest.mark.parametrize("whole", [False, True])
+@pytest.mark.parametrize(
+    "first",
+    [
+        f"<tool_call>\n{_LILIEL}\n<tool_call>\n{_KEAL}",
+        f"<tool_call>\n<tool_call>\n{_LILIEL}",
+        f"<tool_call>\n{_LILIEL}\n<tool_call>",
+    ],
+)
+def test_one_of_several_calls_runs_and_the_answer_follows(monkeypatch, whole, first):
+    text, calls, backend = _run(
+        monkeypatch,
+        "chatml",
+        ["Let me check.\n" + first, "Liliel is a Character."],
+        whole=whole,
+    )
+    assert calls == [("card_lookup", {"query": "liliel"})]
+    assert len(backend.prompts) == 2
+    assert _no_markup(text)
+    assert text == (
+        "Liliel is a Character." if whole else "Let me check.\nLiliel is a Character."
+    )
+    # What the model is shown of its own turn: its words and the one call that
+    # ran, without the call that was not read.
+    # (prompts[1] is the head, the question, the model's turn, the result.)
+    own_turn = backend.prompts[1][2]["content"]
+    assert own_turn.startswith("Let me check.\n<tool_call>")
+    assert _LILIEL in own_turn and _KEAL not in own_turn
+
+
+# ── A tool call in a message of its own (Inkling 2 Mini, 2026-11-25) ─────
+# Kippa's expanded run asked six questions about cards the rules do not name.
+# At effort none Inkling answered five of them with nothing, twice running;
+# with its reasoning prefilled empty, all six with a line of intent ("I need
+# to check the card") and no more. The raw streams, read afterwards, held the
+# call every time it was made: in the model's native tool message, in the
+# protocol's tags with no answer header (once with the '<' left off), or, with
+# the answer message prefilled, in a second answer message after the first
+# had closed. The fixtures below are those streams as the model wrote them.
+
+_R = "<|message_model|>"
+_E = "<|end_message|>"
+_THOUGHT = f"<|content_thinking|>Need card lookup.{_E}"
+_WONDERER = '{"name": "card_lookup", "params": {"query": "Arctechnic Wonderer"}}'
+_INKLING_ANSWER = (
+    f"<|content_thinking|>The card says so.{_E}"
+    f"{_R}<|content_text|>It takes no damage.{_E}<|content_model_end_sampling|>"
+)
+_INKLING_CALLS = {
+    "no header, the opener's '<' left off": f"{_R}tool_call>{_WONDERER}</tool_call>{_E}",
+    "no header": f"{_R}<tool_call>{_WONDERER}</tool_call>{_E}",
+    "no header, no closer": f"{_R}tool_call>{_WONDERER}{_E}",
+    "native, our body": f"{_R}card_lookup<|content_invoke_tool_json|>{_WONDERER}{_E}",
+    "native header, the tag's name": (
+        f"{_R}tool_call<|content_invoke_tool_json|>{_WONDERER}{_E}"
+    ),
+    # Not seen, but what the model's template writes: the arguments alone.
+    "native, arguments alone": (
+        f"{_R}card_lookup<|content_invoke_tool_json|>"
+        f'{{"query": "Arctechnic Wonderer"}}{_E}'
+    ),
+    # Seen: a second call after the first, with a thought between.
+    "two calls, a thought between": (
+        f"{_R}tool_call>{_WONDERER}</tool_call>{_E}{_R}<|content_thinking|>One "
+        f"tool at a time.{_E}{_R}tool_call>{_WONDERER}</tool_call>{_E}"
+    ),
+}
+
+
+@pytest.mark.parametrize("whole", [False, True])
+@pytest.mark.parametrize("form", sorted(_INKLING_CALLS))
+def test_a_call_in_a_message_of_its_own_runs_inkling(monkeypatch, whole, form):
+    text, calls, backend = _run(
+        monkeypatch,
+        "inkling",
+        [_THOUGHT + _INKLING_CALLS[form], _INKLING_ANSWER],
+        whole=whole,
+    )
+    assert calls == [("card_lookup", {"query": "Arctechnic Wonderer"})]
+    assert len(backend.prompts) == 2
+    assert text == "It takes no damage."
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_a_call_after_a_closed_answer_message_runs_inkling_off(monkeypatch, whole):
+    """Thinking "off" prefills the answer's header, so the stream starts
+    inside the answer: a line of intent, the message closed, and the call in
+    a second answer message, which the single-turn seal used to leave unread."""
+    from unittest.mock import patch
+
+    off = SimpleNamespace(
+        model=SimpleNamespace(
+            family="inkling",
+            thinking="off",
+            thinking_available=True,
+            thinking_mode="none",
+        )
+    )
+    first = (
+        f"I need to check that card first.{_E}"
+        f"{_R}<|content_text|><tool_call>{_WONDERER}</tool_call>{_E}"
+    )
+    with patch("core.config.get_config", return_value=off):
+        text, calls, backend = _run(
+            monkeypatch,
+            "inkling",
+            [first, f"It takes no damage.{_E}<|content_model_end_sampling|>"],
+            whole=whole,
+        )
+    assert calls == [("card_lookup", {"query": "Arctechnic Wonderer"})]
+    assert len(backend.prompts) == 2
+    assert _no_markup(text)
+    assert text == (
+        "It takes no damage."
+        if whole
+        else "I need to check that card first.\nIt takes no damage."
+    )
+
+
+def test_the_words_before_a_call_never_change_as_the_stream_grows(monkeypatch):
+    """The streaming loop sends what it has read and counts it: a rewrite
+    may add to the content, never alter what came before the call."""
+    import re
+
+    cfg = SimpleNamespace(model=SimpleNamespace(family="inkling"))
+    monkeypatch.setattr(inference, "config", cfg)
+    for form in _INKLING_CALLS.values():
+        stream = f"<|content_text|>Let me check.{_E}" + form
+        seen = ""
+        raw = ""
+        for piece in re.findall(r"<[^<>]*>|[^<]{1,5}", stream):
+            raw += piece
+            content = inference._content_so_far(raw)
+            before = content.split("<tool_call>")[0]
+            assert before.startswith(seen.rstrip("\n")), (raw, content)
+            seen = before
+        assert seen == "Let me check.\n"
+        assert parse_tool_call(inference._content_so_far(stream)).params == {
+            "query": "Arctechnic Wonderer"
+        }
+
+
+def test_only_the_tool_loops_read_a_call_in_a_message_of_its_own(monkeypatch):
+    """A plain completion runs no tool: there the message is left out of the
+    content, as it always was, and no markup is shown in its place."""
+    cfg = SimpleNamespace(model=SimpleNamespace(family="inkling"))
+    monkeypatch.setattr(inference, "config", cfg)
+    stream = _THOUGHT + _INKLING_CALLS["native, our body"]
+    assert inference._strip_delimiter(stream) == ""
+    assert has_tool_call(inference._strip_delimiter(stream, tool_calls=True))
+
+
+def test_a_family_without_a_native_tool_message_is_not_rewritten():
+    from formats.registry import get_renderer
+
+    text = "<think>x</think>Let me look.\n<tool_call>" + _CALL + "</tool_call>"
+    for family in ("chatml", "flint", "harmony", "qwen38"):
+        assert get_renderer(family).tool_messages_as_text(text) == text
+    # ... and an answer after the reasoning is left where it is for inkling.
+    answer = _INKLING_ANSWER
+    assert get_renderer("inkling").tool_messages_as_text(answer) == answer

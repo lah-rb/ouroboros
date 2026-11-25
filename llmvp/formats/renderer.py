@@ -11,6 +11,8 @@ text strings that the caller tokenizes.
 from __future__ import annotations
 
 import datetime
+import json
+import re
 
 from .schema import FormatSchema
 
@@ -489,6 +491,88 @@ class FormatRenderer:
         header = f"{t.channel_token}{t.content_channel}{self.s.tokens.msg_content}"
         prompt = self.render_generation_prompt(reasoning=reasoning)
         return header if prompt.endswith(header) else ""
+
+    def tool_messages_as_text(self, text: str) -> str:
+        """*text* (a generation, finished or still being written) with a tool
+        call the model put in a MESSAGE OF ITS OWN rewritten as text of an
+        answer message, in the tools protocol's tags. Unchanged for a family
+        that declares no ``tokens.tool_invoke``.
+
+        The protocol (tools/protocol.py) is ``<tool_call>{json}</tool_call>``
+        written in the answer. Inkling, on questions about a card, wrote
+        instead (2026-11-25, Kippa's expanded run; R = <|message_model|>,
+        E = <|end_message|>):
+
+            R card_lookup<|content_invoke_tool_json|>{"name": ..}E   native
+            R tool_call<|content_invoke_tool_json|>{"name": ..}E     both at once
+            R tool_call>{"name": ..}</tool_call>E     no header, '<' left off
+            R <tool_call>{"name": ..}</tool_call>E    no header
+
+        None of these messages has the answer's header, so none of it was
+        content: the asker got nothing, twice running (5 of the 6 card
+        questions at effort none). And with the answer message prefilled
+        (thinking "off"), the call came in a SECOND answer message, after a
+        line of intent had closed the first; the single-turn seal reads
+        nothing past a closed answer.
+
+        Each form becomes ``R<|content_text|><tool_call>…``; a native body
+        that is the tool's arguments alone is wrapped with the name the
+        header gave; and a call that opens the message after a closed ANSWER
+        message is joined to that answer, as if the model had written the
+        call where the protocol asks for it. A message after a closed
+        REASONING message is left where it is: it is the answer.
+        """
+        invoke = getattr(self.s.tokens, "tool_invoke", "")
+        t = self.s.thinking
+        if not invoke or t.style != "channel" or not t.content_channel:
+            return text
+        role = self.s.tokens.msg_open + self.s.roles.get("assistant", "")
+        if role not in text:
+            return text
+        mc = self.s.tokens.msg_content
+        header = f"{t.channel_token}{t.content_channel}{mc}"
+        think = f"{t.channel_token}{t.channel_name}{mc}"
+        end = self.s.tokens.thinking_close or self.s.tokens.msg_close
+        opened = role + header + "<tool_call>"
+
+        def native(m):
+            name, body, closed = m.group(1), m.group(2).strip(), m.group(3)
+            try:
+                args = json.loads(body)
+            except ValueError:
+                args = None  # still being written, or not JSON: as it stands
+            if (
+                isinstance(args, dict)
+                and "name" not in args
+                and name
+                and name != "tool_call"
+            ):
+                body = json.dumps({"name": name, "params": args})
+            return opened + body + ("</tool_call>" + closed if closed else "")
+
+        text = re.sub(
+            re.escape(role)
+            + r"\s*([A-Za-z_][\w.-]*)?\s*"
+            + re.escape(invoke)
+            + r"(.*?)("
+            + re.escape(end)
+            + r"|\Z)",
+            native,
+            text,
+            flags=re.DOTALL,
+        )
+        text = re.sub(re.escape(role) + r"\s*<?tool_call>", lambda m: opened, text)
+
+        # A call that opens the message after a closed answer message.
+        seam = end + opened
+        at = text.find(seam)
+        while at != -1:
+            if text.rfind(header, 0, at) > text.rfind(think, 0, at):
+                text = text[:at] + "\n<tool_call>" + text[at + len(seam) :]
+                at = text.find(seam, at)
+            else:
+                at = text.find(seam, at + len(seam))
+        return text
 
     def prefills_think_opener(self, reasoning: str | None = None) -> bool:
         """Whether THIS request's generation prompt ends with the think opener.

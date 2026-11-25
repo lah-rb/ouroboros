@@ -99,6 +99,12 @@ tokens:
   # tool's answer itself. (<|message_user|> and <|message_system|> come from
   # the fake-turn opener derivation in stop_tokens().)
   extra_gen_stops: ["<|message_tool|>"]
+  # The native tool message's header. The tools protocol is text in the
+  # answer message, and on Kippa's card questions the model wrote its own
+  # form instead, or the protocol's tags with no answer header (2026-11-25).
+  # The renderer rewrites those as the protocol's text before the phases
+  # are read (tool_messages_as_text; the forms seen are listed there).
+  tool_invoke: "<|content_invoke_tool_json|>"
   bos: ""
 
 roles:

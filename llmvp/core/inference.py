@@ -225,6 +225,17 @@ def _with_prefilled_header(text: str) -> str:
     return text
 
 
+def _tool_messages_as_text(text: str) -> str:
+    """``text`` with a tool call the model put in a message of its own
+    rewritten as the tools protocol's text in an answer message
+    (formats/renderer.py tool_messages_as_text). For the tool loops only:
+    where no tool can run, a call is not something to show the asker."""
+    try:
+        return _get_format_renderer(config.model.family).tool_messages_as_text(text)
+    except Exception:  # noqa: BLE001 — a renderer without it has no such form
+        return text
+
+
 def _get_fsm_family() -> str:
     """Return the model family name to drive FSM phase transitions.
 
@@ -236,7 +247,9 @@ def _get_fsm_family() -> str:
     return config.model.family
 
 
-def _strip_delimiter(text: str, prefilled_think: bool | None = None) -> str:
+def _strip_delimiter(
+    text: str, prefilled_think: bool | None = None, tool_calls: bool = False
+) -> str:
     """Strip delimiter tokens from model output using the FSM labeller.
 
     The FSM walks the atom stream produced by ``training.featurizer``
@@ -259,6 +272,10 @@ def _strip_delimiter(text: str, prefilled_think: bool | None = None) -> str:
             stream-content inference; True lets it label an UNTERMINATED
             prefilled think as thinking rather than content — see
             ``fsm_labeller.label_atoms``.
+        tool_calls: The caller runs tools: a call the model wrote in a
+            message of its own is read as the tools protocol's text
+            (``_tool_messages_as_text``). False leaves such a message out of
+            the content, as it always was.
 
     Returns:
         Cleaned response text (content phase only). Empty string if no
@@ -280,8 +297,11 @@ def _strip_delimiter(text: str, prefilled_think: bool | None = None) -> str:
         from core.generation_tracker import get_tracker
 
         family = _get_fsm_family()
+        text = _with_prefilled_header(text)
+        if tool_calls:
+            text = _tool_messages_as_text(text)
         phases = fsm_extract_phases(
-            _with_prefilled_header(text), family=family, prefilled_think=prefilled_think
+            text, family=family, prefilled_think=prefilled_think
         )
         content = phases.get("C", "").strip()
         thinking = phases.get("T", "").strip()
@@ -355,7 +375,9 @@ def _content_so_far(raw: str, prefilled_think: bool | None = None) -> str:
 
         family = _get_fsm_family()
         labelled = label_atoms(
-            featurize(_with_prefilled_header(raw), family=family),
+            featurize(
+                _tool_messages_as_text(_with_prefilled_header(raw)), family=family
+            ),
             family=family,
             prefilled_think=prefilled_think,
         )
@@ -1076,7 +1098,9 @@ async def run_tool_completion(
                 temperature=temperature,
                 **({"request_id": str(request_id)} if request_id else {}),
             )
-            answer = _strip_delimiter(answer, prefilled_think=_prefills_think(None))
+            answer = _strip_delimiter(
+                answer, prefilled_think=_prefills_think(None), tool_calls=True
+            )
             total_tokens += _approximate_token_count(answer)
         finally:
             if backend.capabilities.manual_pooling and instance is not None:
@@ -1253,6 +1277,14 @@ async def stream_tool_completion(
                     end_idx = accumulated.find(TOOL_CALL_END, start_idx)
                     if end_idx != -1:
                         # Full tool call captured — stop streaming
+                        found_tool = True
+                        break
+                    # A second call opened after a first one with a body and
+                    # no closer: the first is the call (tools/protocol.py,
+                    # _TOOL_CALL_RE), and nothing written after it is read.
+                    body_from = start_idx + len(TOOL_CALL_START)
+                    next_idx = accumulated.find(TOOL_CALL_START, body_from)
+                    if next_idx != -1 and accumulated[body_from:next_idx].strip():
                         found_tool = True
                         break
                     # else: keep accumulating until </tool_call> arrives

@@ -38,8 +38,31 @@ TOOL_CALL_END = "</tool_call>"
 # without writing one — to the end of the text. Flint does both (2026-11-22):
 # its turn ends on the tool reply's opener, a stop token, and the closing tag
 # before it is sometimes left off.
+#
+# It also ends where ANOTHER call opens. Qwen 3.8 27B, thinking off, wrote
+# several calls in one turn with no closer between them, and the opener twice
+# over (2026-11-25, Kippa's expanded run: 5 generations, in 3 answers of 131):
+#
+#     <tool_call>
+#     {"name": "card_lookup", "params": {"query": "liliel"}}
+#     <tool_call>
+#     {"name": "keal_means_check", "params": {...}}
+#
+#     <tool_call>
+#     <tool_call>
+#     {"name": "card_lookup", "params": {"query": "Tejas"}}
+#
+# Read to the end of the text, the first call's body held the next call too
+# ("Extra data") or began with a tag ("Expecting value"); the call was dropped
+# as unreadable and the player got no answer. One call is run per round, so
+# the first call WITH A BODY is the call, and what follows it is not read.
 _TOOL_CALL_RE = re.compile(
-    re.escape(TOOL_CALL_START) + r"(.*?)(?:" + re.escape(TOOL_CALL_END) + r"|\Z)",
+    re.escape(TOOL_CALL_START)
+    + r"(.*?)(?:"
+    + re.escape(TOOL_CALL_END)
+    + r"|(?="
+    + re.escape(TOOL_CALL_START)
+    + r")|\Z)",
     re.DOTALL,
 )
 
@@ -67,11 +90,23 @@ def parse_tool_call(text: str) -> Optional[ToolCallRequest]:
     to the end of the text (the turn ended on it). A caller still receiving
     the stream must wait for the closer or for the stream's end.
 
+    An opener with nothing after it but another opener is not a call: the
+    first call with a body is read, and ``raw_match`` starts at the first
+    opener, so that a stray one is never counted among the words before it.
+
     Returns ``None`` if no tool call is found or if parsing fails.
     """
-    match = _TOOL_CALL_RE.search(text)
+    first = match = None
+    for found in _TOOL_CALL_RE.finditer(text):
+        first = first or found
+        if found.group(1).strip():
+            match = found
+            break
     if match is None:
+        if first is not None:
+            log.warning("⚠️ Tool call with an empty body")
         return None
+    raw_match = text[first.start() : match.end()]
 
     raw_json = _unfenced(match.group(1))
     try:
@@ -87,7 +122,7 @@ def parse_tool_call(text: str) -> Optional[ToolCallRequest]:
             return None
         name, params = native
         return ToolCallRequest(
-            name=name, params=_fit_params(name, params), raw_match=match.group(0)
+            name=name, params=_fit_params(name, params), raw_match=raw_match
         )
 
     if not isinstance(payload, dict):
@@ -108,7 +143,7 @@ def parse_tool_call(text: str) -> Optional[ToolCallRequest]:
         log.warning("⚠️ Tool call missing 'name' field")
         return None
 
-    return ToolCallRequest(name=name, params=params, raw_match=match.group(0))
+    return ToolCallRequest(name=name, params=params, raw_match=raw_match)
 
 
 # ── A call written inside a Markdown code fence ──────────────────────

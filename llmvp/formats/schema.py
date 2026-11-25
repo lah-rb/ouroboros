@@ -47,6 +47,15 @@ class TokenSpec(BaseModel):
     # 2026-07-29 incident burned 70k tokens on via <|user|>. Audited by
     # dev/stop_token_audit.py against GGUF eot/eom headers.
     extra_gen_stops: list = []
+    # The header token of the family's NATIVE tool message, where it has one
+    # (inkling: <|message_model|>card_lookup<|content_invoke_tool_json|>{...}).
+    # The tools protocol is text inside an answer message, and a model that
+    # falls back on its own form writes a message that is neither reasoning
+    # nor answer: the extraction read it as nothing, and the asker got an
+    # empty answer. Declared, the renderer rewrites such a message as the
+    # protocol's text before the phases are read (tool_messages_as_text).
+    # Empty = the family has no such message; nothing is rewritten.
+    tool_invoke: str = ""
     # Wrappers around each media marker in a vision prompt. Families whose
     # template brackets images with structural tokens (PaddleOCR-VL:
     # <|IMAGE_START|>{img}<|IMAGE_END|>) declare them here so the batched
