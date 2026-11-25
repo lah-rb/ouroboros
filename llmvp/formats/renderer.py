@@ -563,16 +563,30 @@ class FormatRenderer:
         )
         text = re.sub(re.escape(role) + r"\s*<?tool_call>", lambda m: opened, text)
 
-        # A call that opens the message after a closed answer message.
-        seam = end + opened
-        at = text.find(seam)
-        while at != -1:
-            if text.rfind(header, 0, at) > text.rfind(think, 0, at):
-                text = text[:at] + "\n<tool_call>" + text[at + len(seam) :]
-                at = text.find(seam, at)
+        # A call that opens a message after a closed ANSWER message, with
+        # nothing between them but reasoning ("I'll look up that card
+        # first.", a thought, then the call: Inkling at effort none, the same
+        # day). The reasoning between is not the reader's and is dropped.
+        seam = re.compile(
+            re.escape(end)
+            + r"(?:\s*"
+            + re.escape(role + think)
+            + r".*?"
+            + re.escape(end)
+            + r")*\s*"
+            + re.escape(opened),
+            re.DOTALL,
+        )
+        at = 0
+        while True:
+            m = seam.search(text, at)
+            if m is None:
+                return text
+            if text.rfind(header, 0, m.start()) > text.rfind(think, 0, m.start()):
+                text = text[: m.start()] + "\n<tool_call>" + text[m.end() :]
+                at = m.start()
             else:
-                at = text.find(seam, at + len(seam))
-        return text
+                at = m.start() + len(end)
 
     def prefills_think_opener(self, reasoning: str | None = None) -> bool:
         """Whether THIS request's generation prompt ends with the think opener.

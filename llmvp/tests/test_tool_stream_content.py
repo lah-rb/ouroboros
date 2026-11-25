@@ -602,3 +602,119 @@ def test_a_family_without_a_native_tool_message_is_not_rewritten():
     # ... and an answer after the reasoning is left where it is for inkling.
     answer = _INKLING_ANSWER
     assert get_renderer("inkling").tool_messages_as_text(answer) == answer
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_reasoning_between_the_answer_and_the_call_is_dropped_inkling(
+    monkeypatch, whole
+):
+    """A line of intent, a thought, then the call in a message of its own
+    (seen behind answers that were nothing but "I'll look up that card
+    first.", 2026-11-25). The call is the answer's; the thought between is
+    not the reader's."""
+    first = (
+        _THOUGHT
+        + f"{_R}<|content_text|>I'll look up that card first.{_E}"
+        + f"{_R}<|content_thinking|>Now the call.{_E}"
+        + f"{_R}<|content_thinking|>One tool.{_E}"
+        + _INKLING_CALLS["native, our body"]
+    )
+    text, calls, backend = _run(
+        monkeypatch, "inkling", [first, _INKLING_ANSWER], whole=whole
+    )
+    assert calls == [("card_lookup", {"query": "Arctechnic Wonderer"})]
+    assert len(backend.prompts) == 2
+    assert "Now the call" not in text and _no_markup(text)
+    assert text == (
+        "It takes no damage."
+        if whole
+        else "I'll look up that card first.\nIt takes no damage."
+    )
+
+
+def test_a_placeholder_name_is_read_as_the_tool_its_parameters_fit():
+    from tools.registry import Tool, get_registry
+
+    # Parameter names of the probes' own: other tests register the real tools.
+    registry = get_registry()
+    one = {
+        "type": "object",
+        "properties": {"probe_cards": {}, "probe_fields": {}},
+        "required": ["probe_cards"],
+    }
+    two = {
+        "type": "object",
+        "properties": {"probe_query": {}},
+        "required": ["probe_query"],
+    }
+    both = {
+        "type": "object",
+        "properties": {"probe_cards": {}, "probe_query": {}},
+        "required": [],
+    }
+    registry.register(Tool("probe_lookup", "", one, lambda p: ""))
+    registry.register(Tool("probe_search", "", two, lambda p: ""))
+
+    def name_of(name, params):
+        import json
+
+        body = json.dumps({"name": name, "params": params})
+        return parse_tool_call(f"<tool_call>{body}</tool_call>").name
+
+    try:
+        assert name_of("tool_call", {"probe_cards": ["x"]}) == "probe_lookup"
+        assert name_of("tool_name", {"probe_query": "x"}) == "probe_search"
+        # Parameters that fit no tool, a name that is not a placeholder, or
+        # no parameters at all: left as written, for the registry to refuse.
+        assert name_of("tool_call", {"colour": "x"}) == "tool_call"
+        assert name_of("card_find", {"probe_query": "x"}) == "card_find"
+        assert name_of("tool_call", {}) == "tool_call"
+        # ... and so are parameters that fit two tools.
+        registry.register(Tool("probe_either", "", both, lambda p: ""))
+        assert name_of("tool_call", {"probe_query": "x"}) == "tool_call"
+    finally:
+        for name in ("probe_lookup", "probe_search", "probe_either"):
+            if registry.get(name) is not None:
+                registry.unregister(name)
+
+
+# ── A call left open and written past (Qwen 3.8 27B, 2026-11-25) ─────────
+# The call, no closer, then the result the model expected, made up, and an
+# answer built on it. Read to the end of the text, the body was the call plus
+# all of that ("Extra data"); the call was dropped and the player was left
+# with "Let me look up the details for you."
+
+_MADE_UP = "\n\n\nBased on the search results, here are the dragon cards: Emberwing."
+
+
+def test_a_call_written_past_is_read_and_what_follows_is_not_kept():
+    text = "Let me look.\n<tool_call>" + _CALL + _MADE_UP
+    call = parse_tool_call(text)
+    assert (call.name, call.params) == ("card_lookup", {"query": "Liliel"})
+    assert call.raw_match == "<tool_call>" + _CALL
+    # Inside a fence, and after a line break, as models write it.
+    fenced = "```\n<tool_call>\n" + _CALL + "\n```" + _MADE_UP
+    assert parse_tool_call(fenced).params == {"query": "Liliel"}
+    # What the body opens with must be a whole call that names a tool.
+    assert parse_tool_call('<tool_call>{"query": "x"}\nand more') is None
+    assert parse_tool_call("<tool_call>look it up\n" + _CALL) is None
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_a_call_written_past_runs_and_the_made_up_result_reaches_nobody(
+    monkeypatch, whole
+):
+    text, calls, backend = _run(
+        monkeypatch,
+        "chatml",
+        ["Let me look.\n<tool_call>" + _CALL + _MADE_UP, "Liliel is a Character."],
+        whole=whole,
+    )
+    assert calls == [("card_lookup", {"query": "Liliel"})]
+    assert "Emberwing" not in text and _no_markup(text)
+    assert text == (
+        "Liliel is a Character." if whole else "Let me look.\nLiliel is a Character."
+    )
+    # ... nor the model itself, in the next round.
+    own_turn = backend.prompts[1][2]["content"]
+    assert own_turn == "Let me look.\n<tool_call>" + _CALL

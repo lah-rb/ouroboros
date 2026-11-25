@@ -1191,6 +1191,7 @@ async def stream_tool_completion(
     from tools.protocol import (
         TOOL_CALL_START,
         TOOL_CALL_END,
+        open_call_is_whole,
         open_fence_start,
         parse_tool_call,
         format_tool_result,
@@ -1285,6 +1286,11 @@ async def stream_tool_completion(
                     body_from = start_idx + len(TOOL_CALL_START)
                     next_idx = accumulated.find(TOOL_CALL_START, body_from)
                     if next_idx != -1 and accumulated[body_from:next_idx].strip():
+                        found_tool = True
+                        break
+                    # The call is whole and the model is writing on without
+                    # closing it: what follows is a result it made up.
+                    if open_call_is_whole(accumulated[start_idx:]):
                         found_tool = True
                         break
                     # else: keep accumulating until </tool_call> arrives

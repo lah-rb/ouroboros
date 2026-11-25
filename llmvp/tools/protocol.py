@@ -115,15 +115,24 @@ def parse_tool_call(text: str) -> Optional[ToolCallRequest]:
         # Not our JSON: the model may have written the call in the form IT
         # was trained on (see _parse_arg_key_form).
         native = _parse_arg_key_form(raw_json)
-        if native is None:
+        if native is not None:
+            name, params = native
+            return ToolCallRequest(
+                name=name, params=_fit_params(name, params), raw_match=raw_match
+            )
+        # Or it wrote the call, left the closer off, and WENT ON WRITING: the
+        # result it expected, made up, and an answer built on it (Qwen 3.8
+        # 27B, 2026-11-25: the call, then "Based on the search results, here
+        # are the dragon cards ..."). The call is the object the body opens
+        # with; what follows it was never the tool's and is not kept.
+        opened = _leading_object(match.group(1))
+        if opened is None:
             log.warning(
                 "⚠️ Tool call JSON parse error: %s; body %r", exc, raw_json[:200]
             )
             return None
-        name, params = native
-        return ToolCallRequest(
-            name=name, params=_fit_params(name, params), raw_match=raw_match
-        )
+        payload, length = opened
+        raw_match = text[first.start() : match.start(1) + length]
 
     if not isinstance(payload, dict):
         log.warning("⚠️ Tool call is not a JSON object")
@@ -143,7 +152,34 @@ def parse_tool_call(text: str) -> Optional[ToolCallRequest]:
         log.warning("⚠️ Tool call missing 'name' field")
         return None
 
-    return ToolCallRequest(name=name, params=params, raw_match=raw_match)
+    return ToolCallRequest(
+        name=_named_tool(name, params), params=params, raw_match=raw_match
+    )
+
+
+#: What a model writes for the name when it copies the format and not the
+#: tool: the instructions' own placeholder, or the tag's name (Inkling,
+#: 2026-11-25: {"name": "tool_call", "params": {"cards": ["Arctechnic
+#: Wonderer"]}}).
+_PLACEHOLDER_NAMES = {"tool_name", "tool_call", "tool", "function"}
+
+
+def _named_tool(name: str, params: Dict[str, Any]) -> str:
+    """*name*, or — when it is a placeholder and not a tool — the ONE
+    registered tool these parameters fit: every key one of its parameters,
+    every required parameter there. Anything less clear is left as written,
+    for the registry to refuse."""
+    registry = get_registry()
+    if name not in _PLACEHOLDER_NAMES or registry.get(name) is not None or not params:
+        return name
+    fits = []
+    for tool in registry.list_tools():
+        schema = getattr(tool, "parameters", None) or {}
+        properties = schema.get("properties") or {}
+        required = schema.get("required") or []
+        if set(params) <= set(properties) and set(required) <= set(params):
+            fits.append(tool.name)
+    return fits[0] if len(fits) == 1 else name
 
 
 # ── A call written inside a Markdown code fence ──────────────────────
@@ -170,6 +206,33 @@ _BODY_FENCE_CLOSE_RE = re.compile(r"\s*```[ \t]*\Z")
 # At the start of its own line, so the line break before it stays with the
 # words: the streaming reader gets the next round's answer right after them.
 _TRAILING_FENCE_RE = re.compile(r"(?m)^[ \t]*```[\w+.-]*[ \t]*\n?\Z")
+
+
+def _leading_object(body: str) -> Optional[tuple]:
+    """(the JSON object *body* opens with, how far into *body* it runs), or
+    None when it does not open with a whole one that names a tool. A code
+    fence opened before the object is passed over."""
+    lead = len(body) - len(body.lstrip())
+    fence = _BODY_FENCE_OPEN_RE.match(body[lead:])
+    if fence:
+        lead += fence.end()
+        lead += len(body[lead:]) - len(body[lead:].lstrip())
+    try:
+        payload, end = json.JSONDecoder().raw_decode(body, lead)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(payload, dict) or not isinstance(payload.get("name"), str):
+        return None
+    return payload, end
+
+
+def open_call_is_whole(text: str) -> bool:
+    """Whether the call *text* opens with (from its ``<tool_call>``) already
+    holds a whole JSON call, though no closer has come. A stream need not be
+    read further: whatever the model writes after it is not the call's."""
+    if not text.startswith(TOOL_CALL_START):
+        return False
+    return _leading_object(text[len(TOOL_CALL_START) :]) is not None
 
 
 def _unfenced(body: str) -> str:
