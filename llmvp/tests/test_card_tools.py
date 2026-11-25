@@ -157,16 +157,34 @@ def test_a_named_card_is_looked_up_without_a_search_first():
 
 
 def test_only_the_fields_asked_for_come_back():
-    out = _call("card_lookup", cards=["Ash Wolf"], fields=["game_effects"])
+    out = _call("card_lookup", cards=["Ash Wolf"], fields=["tameability"])
     assert out["cards"] == [
         {
             "title": "Ash Wolf",
             "type": "Species",
             "url": "https://example.test/ash_wolf/",
+            # What it is and what it does: always there.
+            "core_adaptation": "Brutal",
             "game_effects": "Takes no damage from a first storm roll.",
+            "tameability": 6,
         }
     ]
     assert "other_fields" not in out
+
+
+def test_what_a_card_is_and_does_comes_with_every_lookup():
+    """One card's effect is stated in terms of another's adaptation or
+    motive, and a card's own effect can overrule the rule a question is
+    about: whichever field is asked for, both are there."""
+    out = _call("card_lookup", cards=["Mira", "Ash Wolf"], fields=["tags"])
+    mira, wolf = out["cards"]
+    assert (mira["core_adaptation"], mira["motivation"]) == ("Angelic", "Duty")
+    assert mira["game_effects"].startswith("Treats 1 keal means")
+    assert wolf["core_adaptation"] == "Brutal" and "motivation" not in wolf
+    assert wolf["game_effects"] == "Takes no damage from a first storm roll."
+    # A card that has none of the first three (an item) gets none of them.
+    lantern = _call("card_lookup", cards=["Tin Lantern"], fields=["tags"])
+    assert set(lantern["cards"][0]) == {"title", "type", "url", "game_effects", "tags"}
 
 
 def test_a_field_the_card_does_not_have_is_said_to_be_null():
@@ -177,7 +195,8 @@ def test_a_field_the_card_does_not_have_is_said_to_be_null():
 def test_the_history_comes_when_it_is_asked_for():
     out = _call("card_lookup", cards=["Mira"], fields=["history"])
     assert out["cards"][0]["history"].startswith("Mira once sheltered")
-    assert "game_effects" not in out["cards"][0]
+    assert "tags" not in out["cards"][0] and "movement_range" not in out["cards"][0]
+    assert out["cards"][0]["core_adaptation"] == "Angelic"
     everything = _call("card_lookup", cards=["Mira"], fields=["all"])["cards"][0]
     assert "history" in everything and "game_effects" in everything
 
@@ -264,7 +283,7 @@ def test_a_lookup_is_small():
     whole = len(json.dumps(_CATALOG[3]))
     assert len(get_registry().execute("card_lookup", {"cards": ["Mira"]})) < whole / 2
     asked = get_registry().execute(
-        "card_lookup", {"cards": ["Mira"], "fields": ["game_effects"]}
+        "card_lookup", {"cards": ["Mira"], "fields": ["movement_range"]}
     )
-    assert len(asked) < 220
+    assert len(asked) < 320
     assert len(get_registry().execute("card_search", {"query": "wolf"})) < 600

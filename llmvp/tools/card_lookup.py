@@ -23,6 +23,11 @@ unless it is named, and which fields are long is worked out from the
 catalog itself: cards will only get richer, and a new long field should not
 have to be listed here before it stops being sent with every lookup.
 
+Whatever is asked for, a looked-up card comes with its title, type and
+link, with what it IS (core adaptation, motivation, habitat) and with what
+it DOES (its game effects): the fields an answer most often turns on, which
+a model cannot pick out before it has read the card.
+
 A card's name need not be searched for first. ``card_lookup`` resolves a
 name that fits one card (``"Hilbert"``), takes several cards in one call,
 and answers a name that fits none or several with the titles to choose
@@ -48,6 +53,17 @@ _CATALOG_PATH = (
 
 #: Given with every card that is looked up, asked for or not.
 _ALWAYS = ("title", "type", "url")
+#: What a card IS and DOES, given with every lookup too, where the card has
+#: it. Which field holds the fact a question turns on is not something a
+#: model can know before it has read the card, and both ways of guessing
+#: wrong were seen within hours (2026-11-25): asked whether Tejas can heal
+#: Brox, two models of three looked up the game effects of both and never
+#: learned what Brox is; asked what a storm does to a card whose game effect
+#: is about storms, two models asked for its habitat alone. A card's effects
+#: can overrule any rule, and its adaptation, motive and habitat are what
+#: other cards' effects are stated in terms of. They are short; the long
+#: fields are the ones worth asking for by name.
+_IDENTITY = ("core_adaptation", "motivation", "habitat", "game_effects")
 #: Never offered as a field: the title names the card.
 _INTERNAL = ("slug",)
 #: A field is LONG, and given only when named, when its median length over
@@ -319,6 +335,7 @@ def _exec_card_lookup(params: dict) -> str:
         if len(exact) == 1 or len(named) == 1:
             card = (exact or named)[0]
             entry: Dict[str, Any] = {k: card.get(k) for k in _ALWAYS}
+            entry.update({k: card[k] for k in _IDENTITY if not _empty(card.get(k))})
             if everything:
                 entry.update(
                     {k: card.get(k) for k in fields if not _empty(card.get(k))}
@@ -406,11 +423,12 @@ _registry.register(
         description=(
             "Look up Kipukas cards by name and get the fields you ask for. "
             "Name one card or several; a partial name is enough when it fits "
-            "one card. Name the fields you need (e.g. game_effects, "
-            "keal_means, core_adaptation, motivation, habitat, die, "
-            "tameability, movement_range, injury_tolerance, history). "
-            "Without fields you get the card's play data; the history (its "
-            "story) comes only when you ask for it."
+            "one card. Every card comes with its type, core adaptation, "
+            "motivation, habitat and game effects. Name the other fields you "
+            "need (e.g. keal_means, die, tameability, movement_range, "
+            "injury_tolerance, brawl_power, history). Without fields you get "
+            "all of the card's play data; the history (its story) comes only "
+            "when you ask for it."
         ),
         parameters={
             "type": "object",
@@ -427,8 +445,8 @@ _registry.register(
                     "type": "array",
                     "items": {"type": "string"},
                     "description": (
-                        "The fields to return (e.g. ['game_effects', "
-                        "'keal_means']). Leave out for the play data."
+                        "The fields to return (e.g. ['keal_means', "
+                        "'tameability']). Leave out for the play data."
                     ),
                 },
             },

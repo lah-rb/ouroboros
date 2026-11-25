@@ -63,7 +63,7 @@ Search the Kipukas cards by keyword: part of a name, a tag, a card type, or a wo
 ```
 
 ### card_lookup
-Look up Kipukas cards by name and get the fields you ask for. Name one card or several; a partial name is enough when it fits one card. Name the fields you need (e.g. game_effects, keal_means, core_adaptation, motivation, habitat, die, tameability, movement_range, injury_tolerance, history). Without fields you get the card's play data; the history (its story) comes only when you ask for it.
+Look up Kipukas cards by name and get the fields you ask for. Name one card or several; a partial name is enough when it fits one card. Every card comes with its type, core adaptation, motivation, habitat and game effects. Name the other fields you need (e.g. keal_means, die, tameability, movement_range, injury_tolerance, brawl_power, history). Without fields you get all of the card's play data; the history (its story) comes only when you ask for it.
 
 **Parameters (JSON):**
 ```json
@@ -82,7 +82,7 @@ Look up Kipukas cards by name and get the fields you ask for. Name one card or s
       "items": {
         "type": "string"
       },
-      "description": "The fields to return (e.g. ['game_effects', 'keal_means']). Leave out for the play data."
+      "description": "The fields to return (e.g. ['keal_means', 'tameability']). Leave out for the play data."
     }
   },
   "required": [
