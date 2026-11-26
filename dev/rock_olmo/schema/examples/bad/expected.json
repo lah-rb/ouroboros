@@ -9,5 +9,7 @@
   "xml1.unknown-system.xml": ["xml1", "invalid"],
   "xml1.formula-with-raw-markup.xml": ["xml1", "not-well-formed"],
   "xml11.left-not-in-the-line.xml": ["xml11", "invalid"],
-  "xml11.diff-without-its-elements-line.xml": ["xml11", "invalid"]
+  "xml11.diff-without-its-elements-line.xml": ["xml11", "invalid"],
+  "xml12.absent-band-is-in-the-block.xml": ["xml12", "invalid"],
+  "xml12.absent-elements-without-the-line.xml": ["xml12", "invalid"]
 }

@@ -193,7 +193,8 @@ def chain_row(it: dict, r: dict, notes: list[dict], score: dict, hit, stop: str)
             "ended": ended(r, notes), "count": "short" if len(got) < n else "exact" if len(got) == n else "over",
             "confirm": conf_a, "confirm_stop": conf_a == stop, "complete": bool(score["model_every"]) and score["model_n_extra"] == 0,
             "confirm_names_missing": bool(conf_a) and conf_a != stop and any(hit(conf_a, m) for m in missing),
-            "steps": depth_steps(it, notes, hit, stop), "capped": sum(1 for x in notes if x["step"] == "assign" and x.get("complete") is False)}  # fmt: skip
+            "steps": depth_steps(it, notes, hit, stop), "capped": sum(1 for x in notes if x["step"] == "assign" and x.get("complete") is False),
+            **{k: r[k] for k in ("checks", "replaced", "kept_objected") if k in r}}  # fmt: skip
 
 
 def route_gen(base, slot=None):
@@ -220,6 +221,7 @@ def run(args) -> int:
     p7.FORMAT, p7.ASSIGN_NAMES, p7.ASSIGN_FORM, p7.ASSIGN_MIN = "xml8", "fresh", "bands", ASSIGN_MIN
     p7.REMAINDER_ELEMENTS = {"none": None}.get(args.remainder_elements, args.remainder_elements)  # "left" (the corpus's form), "read" (nothing removed), none
     p7.SPARE_ELEMENTS = frozenset(x for x in args.spare_elements.split(",") if x)  # with "left": elements no name takes off the line
+    p7.CHECK, p7.CHECK_GATE, p7.CHECK_TRIES = args.check or None, args.check_gate, args.check_tries  # xml12 (§31n): the absent row beside every name
     if args.remainder_elements == "noisy":  # the oracle line as a diff of --diff-scale times the old bands -> elements row's errors would write it
         import element_removal as ER
 
@@ -595,6 +597,9 @@ def main() -> int:
     ap.add_argument("--remainder-elements", choices=("left", "diff", "diff_fresh", "diff_beside", "read", "oracle", "noisy", "none"), default="left",
                     help="--run: the elements line of the later asks -- the read less what the names so far explain (the corpus's form), the line the model's own diff row writes (xml11), the whole read, the gold elements of the minerals not yet named (a ceiling), or none (element_removal.py)")
     ap.add_argument("--cap", default="", help="--run / --declared: this cap alone above two minerals")
+    ap.add_argument("--check", choices=("absent",), default=None, help="--run (xml12, §31n): every name read against the whole block with the absent row (give --rows)")
+    ap.add_argument("--check-gate", choices=("any", "two"), default="any", help="--check: the report objects when it lists anything, or two bands and more")
+    ap.add_argument("--check-tries", type=int, default=7, help="--check: the names sampled after a name is objected to")
     ap.add_argument("--out", default="")
     args = ap.parse_args()
     if args.run:

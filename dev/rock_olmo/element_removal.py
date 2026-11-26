@@ -556,7 +556,7 @@ def exposure_section(key: str, label: str) -> list[str]:
     return out + [""]
 
 
-AS_RUNS = ((("r61", CS.LABEL), ("r64", "p31j-s2a")), (("r61", CS.LABEL), ("r66", "p31l-s2a")))  # section H: the base and a model read against it, each as run
+AS_RUNS = ((("r61", CS.LABEL), ("r64", "p31j-s2a")), (("r61", CS.LABEL), ("r66", "p31l-s2a")), (("r61", CS.LABEL), ("r67", "p31m-s2a")))  # section H: the base and a model read against it, each as run
 
 
 def as_run_section(old: tuple, new: tuple, hit) -> list[str]:

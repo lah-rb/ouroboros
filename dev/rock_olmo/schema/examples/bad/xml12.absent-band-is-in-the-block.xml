@@ -1,0 +1,5 @@
+<sample>
+<raman resolution_cm1="1"><band rel="26">1 2 5</band><band rel="13">1 6 9</band><band rel="37">1 8 2</band><band rel="22">1 9 1</band><band rel="13">2 3 6</band><band rel="60">3 0 1</band><band rel="42">3 4 1</band><band rel="100">3 7 5</band><band rel="23">4 0 9</band><band rel="16">5 5 2</band><band rel="82">6 5 4</band><band rel="63">8 1 6</band><band rel="15">8 3 9</band></raman>
+<phase id="1"><species>Nickelhexahydrite</species></phase>
+<absent id="1" content="bands"><band>1 2 5</band><band>6 8 2</band></absent>
+</sample>

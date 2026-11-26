@@ -1,0 +1,6 @@
+<sample>
+<elements>As Cu Fe H O S</elements>
+<raman resolution_cm1="1"><band>1 0 4</band><band>1 2 5</band><band>1 8 3</band><band>1 9 6</band><band>2 2 2</band><band>2 4 0</band><band>2 5 5</band><band>2 9 7</band><band>3 0 8</band><band>3 6 0</band><band>4 1 6</band><band>4 3 2</band><band>4 4 1</band><band>5 6 4</band><band>5 7 2</band><band>6 2 5</band><band>1 1 0 7</band></raman>
+<phase id="1"><species>Hydroniumjarosite</species></phase>
+<absent id="1" content="bands"><|extra_id_0|></absent>
+</sample>

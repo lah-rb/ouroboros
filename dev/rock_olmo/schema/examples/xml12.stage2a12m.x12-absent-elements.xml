@@ -1,0 +1,6 @@
+<sample>
+<elements>Al C Cu F H O P Si V</elements>
+<raman resolution_cm1="1"><band rel="26">1 5 0</band><band rel="13">1 7 0</band><band rel="28">1 8 9</band><band rel="8">2 4 0</band><band rel="21">2 4 7</band><band rel="17">2 6 9</band><band rel="35">3 0 1</band><band rel="16">3 4 5</band><band rel="15">4 7 1</band><band rel="15">4 8 4</band><band rel="18">4 9 6</band><band rel="26">7 6 6</band><band rel="83">7 8 9</band><band rel="33">7 9 8</band><band rel="9">9 2 8</band><band rel="100">9 6 9</band><band rel="64">9 7 3</band></raman>
+<phase id="1"><species>Meierite</species></phase>
+<absent id="1" content="elements">Ba Cl</absent>
+</sample>

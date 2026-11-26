@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  xml12 — xml10 with one row more, the check of a name against the block (PROCEDURE §31n; corpus_absent.py). Every
+  xml10 row is valid xml12 byte for byte; xml11's diff row is NOT in it (the lineage is r61's, which has no diff).
+  The new row, the assign row's twin:
+    absent    <elements> when the sample has LIBS, the WHOLE observed block, ONE phase declared — a candidate name,
+              right or wrong — then <absent id="1" content="bands"> whose content is the blank: of the three strongest
+              bands the reference gives that species, those the block does not show within the instrument's tolerance
+              (corpus_absent.TOL by the block's resolution_cm1; a band under the unit's reach is not judged), written
+              as band elements in position order, the position only, on the block's grid —
+              <band>2 8 9</band><band>4 7 8</band> — or the stop when none is absent. With content="elements" the
+              blank is the species' elements the <elements> line above does not hold, alphabetical, or the stop.
+              The grammar cannot look a species up; schema_check checks what it can (a written band is not one of the
+              block's and the bands ascend; a written element is not on the line and the elements ascend).
+  The row reports; it does not judge. Assign writes the block's bands that are the name's, this the name's bands the
+  block lacks; a chain reads it beside the slot (probe_xml7.CHECK).
+  STOP is the reserved token <|extra_id_0|>, read as <stop/> by schema_check: the last declared phase of a slot row,
+  or the whole content of <absent>.
+  Trained by: p31m (r67), pending the operator's go.
+-->
+<grammar xmlns="http://relaxng.org/ns/structure/1.0" xmlns:a="http://relaxng.org/ns/compatibility/annotations/1.0"
+         datatypeLibrary="http://www.w3.org/2001/XMLSchema-datatypes">
+  <include href="common.rng"/>
+  <start>
+    <choice><ref name="sample"/><ref name="read"/><ref name="fact"/><ref name="check"/></choice>
+  </start>
+
+  <define name="formula">
+    <a:documentation>The species' formula as the records spell it, XML-escaped in the text; non-empty, no
+      surrounding space (xml5 / xml6 / xml7 / xml8's formula).</a:documentation>
+    <element name="formula"><data type="string"><param name="pattern">\S([^\n]*\S)?</param></data></element>
+  </define>
+  <define name="id.attr">
+    <attribute name="id"><ref name="num.plain"/></attribute>
+  </define>
+  <define name="phase.named">
+    <a:documentation>A phase the sample declares: its id (its slot) and its species.</a:documentation>
+    <element name="phase"><ref name="id.attr"/><ref name="species"/></element>
+  </define>
+  <define name="phase.stop">
+    <a:documentation>The slot after the last phase: no further species is represented in the block.</a:documentation>
+    <element name="phase"><ref name="id.attr"/><element name="species"><element name="stop"><empty/></element></element></element>
+  </define>
+  <define name="assign">
+    <a:documentation>The assignment line written out: phase k's bands of the block above as band elements, in block
+      order, the position only; `id` is the last declared phase's; `content` the instrument's items written.</a:documentation>
+    <element name="assign">
+      <ref name="id.attr"/>
+      <attribute name="content"><value>bands</value></attribute>
+      <oneOrMore><element name="band"><ref name="num.spaced"/></element></oneOrMore>
+    </element>
+  </define>
+  <define name="sample">
+    <a:documentation>The slot or assign document, blank last: the element set when the sample has LIBS, the observed
+      block (phase 1's whole block, a later phase's remainder), then the phases declared so far — the last may be the
+      stop (a slot row) or may be followed by its assignment line (an assign row).</a:documentation>
+    <element name="sample">
+      <optional><ref name="elements"/></optional>
+      <ref name="raman.observed"/>
+      <oneOrMore><ref name="phase.named"/></oneOrMore>
+      <optional><choice><ref name="phase.stop"/><ref name="assign"/></choice></optional>
+    </element>
+  </define>
+  <define name="absent">
+    <a:documentation>The check line: of the three strongest bands the reference gives the declared species, those the
+      block above does not show (band elements, position order, the position only), or with content "elements" the
+      species' elements the elements line does not hold; the stop when none is absent. `id` is the declared
+      phase's.</a:documentation>
+    <element name="absent">
+      <ref name="id.attr"/>
+      <choice>
+        <group>
+          <attribute name="content"><value>bands</value></attribute>
+          <choice><oneOrMore><element name="band"><ref name="num.spaced"/></element></oneOrMore><element name="stop"><empty/></element></choice>
+        </group>
+        <group>
+          <attribute name="content"><value>elements</value></attribute>
+          <choice><ref name="symbols"/><element name="stop"><empty/></element></choice>
+        </group>
+      </choice>
+    </element>
+  </define>
+  <define name="check">
+    <a:documentation>The check document, blank last: the element set when the sample has LIBS, the whole observed
+      block, one declared phase (the candidate), then what of it the block lacks.</a:documentation>
+    <element name="sample">
+      <optional><ref name="elements"/></optional>
+      <ref name="raman.observed"/>
+      <ref name="phase.named"/>
+      <ref name="absent"/>
+    </element>
+  </define>
+  <define name="read">
+    <a:documentation>The LIBS block and its element set, the block above and the set last.</a:documentation>
+    <element name="sample"><ref name="libs.peaks"/><ref name="elements"/></element>
+  </define>
+  <define name="fact">
+    <a:documentation>One given field and one blank on the same line: species with its formula or its elements, or a
+      formula with its elements. Never three fields.</a:documentation>
+    <element name="sample">
+      <element name="phase">
+        <choice>
+          <group><ref name="species"/><choice><ref name="formula"/><ref name="elements"/></choice></group>
+          <group><ref name="formula"/><ref name="elements"/></group>
+        </choice>
+      </element>
+    </element>
+  </define>
+</grammar>

@@ -83,7 +83,7 @@ STOP = x7.STOP
 MARK = x6.MARK
 #: generation caps, each above the longest trained answer (acb: read 20, b2e 17, slot 12, recall / e2b 181, formula 49,
 #: elements 12, lines 77 tokens)
-MAX_NEW = {"diff": 40, "assign": 64, "read": 40, "lines": 120, "slot": 24, "recall": 256, "b2e": 40, "e2b": 256, "formula": 96, "elements": 40, "species": 24,
+MAX_NEW = {"absent": 48, "diff": 40, "assign": 64, "read": 40, "lines": 120, "slot": 24, "recall": 256, "b2e": 40, "e2b": 256, "formula": 96, "elements": 40, "species": 24,
            "count": 4, "fill": 220, "lookup": 24}  # fmt: skip
 FLOOR = 4
 MAX_PHASES = 3
@@ -108,6 +108,13 @@ RECALL_FORM = "own"
 ASSIGN_MIN = FLOOR  # §31a: the assign chain asks (and, fresh, keeps) a later phase on at least this many bands; run() sets it to the sets' --minor-floor (the mf2 sets: 2)
 ASSIGN_FORM = "mask"  # §31b: the assign row's completion -- one 0 / 1 a band (xml9, p31) or the bands written out (xml10, p31b); run() sets it from --assign-form
 ASSIGN_NAMES = "declared"  # §31a: the assign chain's later name rows -- the earlier names declared over the remainder (the ruled form; xml9 trains no such row), or "fresh": slot 1 on the remainder (the trained single-sample row), the name kept only when its assignment marks FLOOR bands
+#: --check absent (xml12, §31n): drive_assign reads every name the slot writes against the WHOLE block with the absent row
+#: (the elements form when there is a read, then the bands form). The name stands unless the report objects by CHECK_GATE
+#: ("any": anything listed; "two": two bands and more, or any element); then up to CHECK_TRIES further names are sampled at
+#: temperature 1 from the same slot prompt and the first the report does not object to takes its place -- none: the name stands
+CHECK: str | None = None
+CHECK_GATE = "any"
+CHECK_TRIES = 7
 RECALL_FORMS = ("own", "s1prose", "canon")
 STAGE1_DOCS = os.path.expanduser("~/corpora/rock-olmo-training/v7/stage1/docs/reference.jsonl")
 S1_PROMPTS: dict[str, str] = {}  # species -> the trained statement frame's prompt (s1prose)
@@ -306,6 +313,14 @@ def diff_prompt(s: x2.Sample, names: list[str], remaining: list, elements: str) 
     return fim(x8.doc(x4.elements_line(elements), x6.block(s, bands=remaining), x6.phases_text(list(names)), f"<left>{MARK}</left>"))
 
 
+def absent_prompt(s: x2.Sample, name: str, content: str, elements: str | None) -> str:
+    """corpus_absent's check bytes (xml12, §31n): the elements line when there is one, the whole block, the candidate
+    declared, then the <absent> line with the blank last."""
+    import corpus_absent as CA
+
+    return fim(CA.check_doc(s, name, content, elements=elements or ""))
+
+
 def parse_left(gen: str, line: str) -> str | None:
     """The diff's answer: STOP, or the elements it wrote that the line holds, in the line's order (None: nothing
     usable was written)."""
@@ -419,8 +434,12 @@ class Server:
                 time.sleep(0.5)
         raise RuntimeError(f"llama-server on {gguf} did not come up")
 
-    def one(self, prompt: str, max_new: int) -> str:
-        body = json.dumps({"prompt": prompt, "n_predict": max_new, "temperature": 0, "cache_prompt": True}).encode()
+    def one(self, prompt: str, max_new: int, seed: int | None = None) -> str:
+        """Greedy; with a `seed`, one plain sample at temperature 1 (no top-k, top-p or min-p cut: probe_passk's draw)."""
+        req_ = {"prompt": prompt, "n_predict": max_new, "temperature": 0, "cache_prompt": True}
+        if seed is not None:
+            req_.update(temperature=1.0, top_k=0, top_p=1.0, min_p=0.0, typical_p=1.0, seed=int(seed))
+        body = json.dumps(req_).encode()
         err: Exception | None = None
         for attempt in range(self.RETRIES):
             req = urllib.request.Request(self.url + "/completion", body, {"Content-Type": "application/json"})
@@ -436,6 +455,11 @@ class Server:
     def generate(self, prompts: list[str], max_new: int) -> list[str]:
         with cf.ThreadPoolExecutor(self.slots) as ex:
             return list(ex.map(lambda p: self.one(p, max_new), prompts))
+
+    def sample(self, prompts: list[str], max_new: int, seed: int) -> list[str]:
+        """One sample a prompt at temperature 1, the prompt's place in the list added to the seed."""
+        with cf.ThreadPoolExecutor(self.slots) as ex:
+            return list(ex.map(lambda jp: self.one(jp[1], max_new, seed + jp[0]), enumerate(prompts)))
 
     def close(self):
         if self.failed:
@@ -465,7 +489,13 @@ def make_gen(backend):
         calls[step] += len(prompts)
         return backend.generate(prompts, MAX_NEW[step]) if prompts else []
 
+    def sample(prompts: list[str], step: str, seed: int) -> list[str]:
+        calls[step + "~"] += len(prompts)
+        return backend.sample(prompts, MAX_NEW[step], seed) if prompts else []
+
     gen.calls = calls
+    if hasattr(backend, "sample"):
+        gen.sample = sample
     return gen
 
 
@@ -814,6 +844,23 @@ def drive_assign(gen, items: list[dict], fmt=None, trace: list | None = None) ->
         expl = set().union(*(set(elements.get(n, "").split()) for n in names)) if names else set()
         return " ".join(sorted(set(r["read"].split()) - (expl - SPARE_ELEMENTS))) or None
 
+    def check(pairs: list, k: int) -> dict:
+        """{i: whether the absent row objects to the name} for [(i, name)], each read against the item's WHOLE block
+        (the read beside it when there is one: the elements form first, then the bands form)."""
+        import corpus_absent as CA
+
+        asks = [(i, n, c) for i, n in pairs for c in (("elements", "bands") if res[i]["read"] else ("bands",))]
+        PA = [absent_prompt(items[i]["sample"], n, c, res[i]["read"]) for i, n, c in asks]
+        got: dict = collections.defaultdict(dict)
+        for (i, n, c), p, g in zip(asks, PA, gen(PA, "absent")):
+            got[i][c] = CA.parse_answer(g, c)
+            note(i, step="check", k=k, name=n, content=c, prompt=p, output=g, parsed=got[i][c])
+        out = {}
+        for i, n in pairs:
+            out[i] = CA.objects(got[i].get("bands"), got[i].get("elements"), CHECK_GATE)
+            res[i].setdefault("checks", []).append({"k": k, "name": n, "bands": got[i].get("bands"), "elements": got[i].get("elements"), "objects": out[i]})
+        return out
+
     for k in range(MAX_PHASES + 1):
         live = [i for i in range(len(items)) if res[i]["model_live"]]
         subs = {}
@@ -866,6 +913,30 @@ def drive_assign(gen, items: list[dict], fmt=None, trace: list | None = None) ->
             else:
                 res[i]["names"].append(a)
                 named.append(i)
+        if CHECK and named:  # the check beside the slot: the name stands unless the report objects and a sampled name passes
+            slot_p = dict(zip(live, P))
+            verdict = check([(i, res[i]["names"][-1]) for i in named], k)
+            pending = [i for i in named if verdict[i]]
+            tried = {i: [res[i]["names"][-1]] for i in pending}
+            for t in range(CHECK_TRIES if hasattr(gen, "sample") else 0):
+                if not pending:
+                    break
+                alt = {}
+                for i, g in zip(pending, gen.sample([slot_p[i] for i in pending], "slot", 100_003 * (k + 1) + 1009 * t)):
+                    a = parse_slot(g)
+                    note(i, step="retry", k=k, t=t, output=g, parsed=a)
+                    if a and a != STOP and not any(hit(a, n) for n in res[i]["names"][:-1] + tried[i]):
+                        alt[i] = a
+                        tried[i].append(a)
+                if alt:
+                    v = check(sorted(alt.items()), k)
+                    for i, a in alt.items():
+                        if not v[i]:
+                            res[i].setdefault("replaced", []).append({"k": k, "from": tried[i][0], "to": a, "try": t + 1})
+                            res[i]["names"][-1] = a
+                    pending = [i for i in pending if not (i in alt and not v[i])]
+            for i in pending:  # nothing passed: the slot's own name stands
+                res[i].setdefault("kept_objected", []).append({"k": k, "name": tried[i][0], "tried": tried[i][1:]})
         new_el = sorted({res[i]["names"][-1] for i in named} - set(elements))
         if new_el:
             E, PE = fmt.elements(gen, new_el)
@@ -1261,7 +1332,8 @@ def run_libsroute(args, gen, refs) -> list[dict]:
 
 
 def run(args) -> int:
-    global LIBS_AT, ELEMENTS_AT, GATE_MODEL_NAMES, FORMAT, REMAINDER_ELEMENTS, ASSIGN_NAMES, ASSIGN_MIN, ASSIGN_FORM
+    global LIBS_AT, ELEMENTS_AT, GATE_MODEL_NAMES, FORMAT, REMAINDER_ELEMENTS, ASSIGN_NAMES, ASSIGN_MIN, ASSIGN_FORM, CHECK, CHECK_GATE, CHECK_TRIES
+    CHECK, CHECK_GATE, CHECK_TRIES = getattr(args, "check", None) or None, getattr(args, "check_gate", "any") or "any", int(getattr(args, "check_tries", 7))
     LIBS_AT, ELEMENTS_AT = getattr(args, "libs_at", None), getattr(args, "elements_at", None)
     GATE_MODEL_NAMES = bool(getattr(args, "gate_model_names", False))
     ASSIGN_NAMES = getattr(args, "assign_names", "declared") or "declared"
@@ -1288,7 +1360,8 @@ def run(args) -> int:
         backend.close()
     for r in rows:
         r.update({"model": args.label, "mode": args.mode, "seed": args.seed, "backend": args.backend, "libs_at": LIBS_AT, "elements_at": ELEMENTS_AT,
-                  "minor_floor": getattr(args, "minor_floor", None), "gate_model_names": GATE_MODEL_NAMES, "assign": getattr(args, "assign", "none"), "assign_names": ASSIGN_NAMES, "assign_min": ASSIGN_MIN, "assign_form": ASSIGN_FORM})  # fmt: skip
+                  "minor_floor": getattr(args, "minor_floor", None), "gate_model_names": GATE_MODEL_NAMES, "assign": getattr(args, "assign", "none"), "assign_names": ASSIGN_NAMES, "assign_min": ASSIGN_MIN, "assign_form": ASSIGN_FORM,
+                  **({"check": CHECK, "check_gate": CHECK_GATE, "check_tries": CHECK_TRIES} if CHECK else {})})  # fmt: skip
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as fh:
         for r in rows:
@@ -1489,6 +1562,10 @@ def main() -> int:
     ap.add_argument("--remainder-elements", choices=("left", "diff", "diff_fresh", "diff_beside", "read", "none"), default="left",
                     help="xml8's remainder slot: the unexplained elements, the line the model's own diff row writes (xml11; the assign chain; diff_fresh asks it with the last name alone), "
                          "the whole read, or none")
+    ap.add_argument("--check", choices=("absent",), default=None, help="xml12 (§31n), the assign chain: every name the slot writes is read against the whole block with the absent row; "
+                    "a name it objects to gives way to the first sampled name it does not object to")
+    ap.add_argument("--check-gate", choices=("any", "two"), default="any", help="--check: the report objects when it lists anything, or two bands and more (an element always objects)")
+    ap.add_argument("--check-tries", type=int, default=7, help="--check: the names sampled at temperature 1 after a name is objected to")
     ap.add_argument("--recall-form", choices=RECALL_FORMS, default="own", help="the chain's recall: the format's own row, stage 1's reference frame (s1prose), or the reference list in code (canon)")
     ap.add_argument("--stage1-docs", default=STAGE1_DOCS, help="s1prose: the stage-1 reference documents the frames are cut from")
     ap.add_argument("--backend", choices=("q8", "hf"), default="q8")
