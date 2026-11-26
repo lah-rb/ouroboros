@@ -72,6 +72,7 @@ class _Engine:
         self.seat_type = seat_type
         self.seats = []
         self.released = []
+        self.open_at_release = []  # a stream was still open on the seat
         self.rounds = []
 
     async def acquire_instance(self):
@@ -80,6 +81,7 @@ class _Engine:
 
     async def release_instance(self, instance):
         self.released.append(instance)
+        self.open_at_release.append(getattr(instance, "stream_open", False))
 
     def tokenize(self, text, special=False):
         # One token: chatml's end of turn, and the opener of a tool's reply
@@ -128,12 +130,14 @@ class _Engine:
         async def gen():
             delivered = 0
             ended = False
+            seat.stream_open = True
             try:
                 for piece in pieces:
                     delivered += 1  # sampled; in the cache once the next is
                     yield piece
                 ended = True
             finally:
+                seat.stream_open = False
                 written = [1000 + n for n in range(delivered)]
                 if not ended:
                     # Cut by the consumer: the last token it saw was never fed.
@@ -507,6 +511,10 @@ def test_the_asker_hanging_up_returns_the_seat(monkeypatch):
 
     asyncio.run(hang_up())
     assert engine.released == [engine.seats[0]]
+    # The generation was closed BEFORE its seat went back, not left for the
+    # collector to close on a seat that may have been issued again.
+    assert engine.open_at_release == [False]
+    assert engine.seats[0]._last_end_reason == "abandoned"
 
 
 def test_a_pool_instance_is_taken_and_returned_each_round_as_before(monkeypatch):

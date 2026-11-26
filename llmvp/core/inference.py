@@ -1419,14 +1419,17 @@ async def stream_tool_completion(
     # Conversation turns for multi-round tool use
     messages: list = [{"role": "user", "content": prompt}]
     seat = _ToolSeat()
+    rounds = _stream_tool_rounds(prompt, messages, seat, max_tokens, temperature)
     try:
-        async for piece in _stream_tool_rounds(
-            prompt, messages, seat, max_tokens, temperature
-        ):
+        async for piece in rounds:
             yield piece
     finally:
         # Whatever ends the answer (its last round, an error, the asker
-        # hanging up), the seat goes back once, here.
+        # hanging up), the seat goes back once, here: AFTER the rounds are
+        # closed. An asker who hangs up leaves a round suspended with its
+        # generation still open; closing the rounds closes that first, so the
+        # seat is never given back with a stream alive on it.
+        await rounds.aclose()
         await seat.release()
 
 
