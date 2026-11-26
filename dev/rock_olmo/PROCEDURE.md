@@ -10885,3 +10885,24 @@ On the whole block with the names declared r66 stops by the count as r61 does (a
 The Result's own figures did not come from that column; recomputed with the right key they are as written: +23.9 (+22.6 … +25.3) at the held end against r64's, +17.8 (+16.6 … +18.9) annealed against r61, the anneal −0.3 (−1.0 … +0.4). F1's verdict is untouched.
 
 **Correction 2 — the bands a probe block shows.** I wrote that the tuples' first family shows "32 – 56 bands at four to seven minerals". That is eight a mineral before shared bands merge. As shown, a block holds 25 – 32 / 34 – 40 / 38 – 48 / 38 – 56 bands at four / five / six / seven minerals (the rows' `n_bands`). The reading stands: every one is longer than a facies row's 16.
+
+### 31n. Do the wrong names fit the block? — a read of the misses on file, registered before the numbers (2026-11-26; operator: "Can you run through the misses and check if the bad guesses have band sets close to subsets of the presented bands when the guess was made within hand held tolerance? This is one signal that might communicate more precisely where the model issue is.")
+
+**The question.** When a model names a mineral that is not in the sample, is that mineral's band set nearly a subset of the bands it was shown at that step — a reading a handheld unit could not rule out — or is it not on the block?
+
+**The rows.** No run. The §31g checks' rows on file, greedy, for r61, r64 and r66 (r62 beside them, the RL contrast): the first name on the whole block (600 asks a form) and the cleared asks (the removed minerals' bands gone, no name listed; 2,051 a form), the 100 tuples at two to seven minerals, 8 bands a mineral. `miss_bands.py` rebuilds every block (5,302; the band counts and the names agree with every row on file, checked before any answer was read) and reads the answers against them.
+
+**The read.**
+- A **miss**: the answer names a mineral outside the sample that has a reference spectrum (1,785 canonical spectra). A removed mineral named again, a mineral of the sample with no band left, the stop and a name with no spectrum are counted apart.
+- Its **band set**: its eight strongest reference bands (fewer when the spectrum holds fewer) — what this probe shows of a mineral.
+- **On the block**: a band shown in the prompt lies within the tolerance of it. The tolerance is a handheld unit's, **±5 cm⁻¹** (`synth_variance.RAMAN_TOL`'s wider handheld figure, half the handheld grid of 10). The block itself is at reference positions on a 1 cm⁻¹ grid, so this asks what a handheld unit could not exclude, not what the probe's block excludes.
+- **Near a subset**: all of the set on the block, or all but one band. **One mineral's look-alike**: near a subset of the bands one mineral of the block owns. **Pieced from several**: near a subset of the block and of no one mineral's bands. **Half and more** on the block; **not on the block** (under half).
+- **The null**: a crowded block covers much of the range at ±5, so every ask carries its own chance — every reference mineral outside the sample, read on the same block. A guess's **place** is the share of that null whose set is less on the block (0.5 a mineral at random).
+
+**The rule** (a model, a form and an ask at a time, at ±5): **LOOK-ALIKES** when half the misses and more are near a subset and that is at least three times the null's rate on the same blocks; **NOT ON THE BLOCK** when the guess's median place is under 0.75 and the near-subset rate under twice the null's; **PARTLY** between.
+
+**What each outcome would say.** LOOK-ALIKES: the model reads the bands and lands on a mineral the block supports — the lever is what separates look-alikes (the relative strengths, the line), and positions alone cap the read; one-mineral look-alikes are twins of a member, pieced ones are made by the crowd and should grow with the block. NOT ON THE BLOCK: the name is not read off the bands shown — a failure to read a long block (a prior, familiarity), which is corpus work on longer blocks. PARTLY: the name answers some of the bands and is not checked against the rest.
+
+**Reported beside it, no bar.** The tolerance at ±2 (the probe's merge), ±3 and ±10; the set as a handheld unit shows it (the bands at 15 % of the strongest and more); with LIBS, whether the line as shown allows the guess; whether a block is missed more when it holds more look-alikes; by the block's size.
+
+**What I expect.** PARTLY, with low confidence: guesses placed well above the null (around 0.9) and under a third of them near a subset; more near subsets on the small cleared blocks than on the crowded whole block; pieced outnumbering one-mineral look-alikes where the block is crowded. The one figure on file is a different ask — r62's invented names on the whole block with names declared had 1.2 of 8 strongest bands on an unexplained band at ±2, a right name 6.7.
