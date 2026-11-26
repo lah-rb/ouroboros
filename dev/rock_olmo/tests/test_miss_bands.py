@@ -87,12 +87,15 @@ def test_the_library_reads_every_mineral_as_the_one_at_a_time_count_does():
     assert lib.index["m0"] == 0 and int(lib.size[lib.index["m7"]]) == len(sets["m7"])
 
 
+INFO = {"lost": {}, "library": 1785, "with elements": 1666, "tier": 1500, "pool": 1666, "pool_high": 230}
+
+
 def _rec(who, hits=None, one=None, size=8, **kw):
-    null = {"share": 0.30, "kinds": [1, 9, 190, 800], "n": 1000, "near": {str(t): 0.01 for t in MB.TOLS}, "near_floor": 0.02, "line": 0.2, "near_line": 0.002}
+    null = {"share": 0.30, "kinds": [1, 9, 190, 800], "n": 1000, "near": {str(t): 0.01 for t in MB.TOLS}, "near_floor": 0.02, "line": 0.2, "near_line": 0.002, "top": 0.05}
     r = {"model": "r61", "form": "libs", "family": "first", "t": 0, "n": 7, "j": 0, "bands": 56, "left": 7, "who": who, "answer": "x", "guess": "X" if hits is not None else None,
          "ref": hits is not None, "names": ["A", "B"], "null": null, "alike": 10, "alike_line": 2}  # fmt: skip
     if hits is not None:
-        r.update(size=size, hits={str(t): hits for t in MB.TOLS}, one={str(t): one for t in MB.TOLS}, floor=[hits, size], top=False, place=0.9 if who == "outside" else None, line_ok=True)
+        r.update(size=size, hits={str(t): hits for t in MB.TOLS}, one={str(t): one for t in MB.TOLS}, floor=[hits, size], top=hits >= 7, place=0.9 if who == "outside" else None, line_ok=True, level=2000 if hits >= 7 else 500)
     return {**r, **kw}
 
 
@@ -111,9 +114,36 @@ def test_the_summary_reads_the_misses_against_the_null_on_their_own_blocks():
 
 def test_the_report_writes_its_tables_from_the_records():
     recs = [_rec("right", 8, 8), _rec("outside", 8, 7), _rec("outside", 2, 1, model="r66"), _rec("right", 8, 8, model="r66", form="raman", family="remainder", j=2, bands=12)]
-    text = MB.report(recs, {"lost": {}, "library": 1785, "with elements": 1666})
+    text = MB.report(recs, INFO)
     assert text.startswith("# Do the wrong names fit the block?")
     for head in ("## The misses' sets on the block", "## What kind of fit", "## By the size of the block", "## By the tolerance", "## With LIBS", "## Is a block missed more", "## Some misses"):
         assert head in text, head
     assert "**LOOK-ALIKES**" in text and "**NOT ON THE BLOCK**" not in text
+    no_line = {k: v for k, v in _rec("outside", 8, 7).items() if k not in ("alike_line", "line_ok")}  # a cleared ask whose line is used up shows none
+    assert MB.alikes(no_line) == 10 and MB.alikes(_rec("right", 8, 8)) == 2 and MB.is_alike(no_line)
+    assert MB.is_alike(_rec("outside", 8, 7)) and not MB.is_alike(_rec("outside", 8, 7, line_ok=False)) and not MB.is_alike(_rec("outside", 4, 2)) and not MB.is_alike(_rec("stop"))
+    assert "## Is a block missed more" in MB.report([no_line, _rec("right", 8, 8)], INFO)
     assert MB.binned(0, MB.ALIKE_BINS) == "none" and MB.binned(7, MB.ALIKE_BINS) == "6 – 10" and MB.binned(40, MB.BAND_BINS) == "33 and more"
+
+
+def test_the_other_direction_counts_the_bands_shown_that_a_mineral_explains():
+    lib = MB.Library({"a": [100.0, 200.0, 300.0], "b": [104.0, 500.0], "c": []})
+    assert [int(x) for x in lib.covers([101.0, 198.0, 400.0], 5.0)] == [2, 1, 0]  # a explains two of the three shown, b one
+    assert [int(x) for x in lib.covers([101.0, 103.0], 5.0)] == [2, 2, 0]  # two shown bands on one band of the mineral both count
+    assert [int(x) for x in lib.covers([], 5.0)] == [0, 0, 0]
+
+
+def test_the_reads_made_after_the_numbers_are_marked_and_split_at_the_median():
+    lo, hi = MB.halves([{"x": 1}, {"x": 2}, {"x": 2}, {"x": 9}], lambda r: r["x"])
+    assert [r["x"] for r in lo] == [1, 2, 2] and [r["x"] for r in hi] == [9] and MB.halves([], len) == ([], [])
+    last = _rec("outside", 2, 2, family="remainder", j=6, left=1, bands=5, cover=[4, 5])
+    last["null"] = {**last["null"], "cover": 0.2, "explains": 0.001}
+    recs = [_rec("right", 8, 8), _rec("outside", 8, 7), _rec("outside", 2, 1), last, _rec("right", 8, 8, family="remainder", j=6, left=1, bands=5)]
+    text = MB.after(recs, INFO)
+    assert text.lstrip().startswith("# Read after the numbers (not registered)")
+    for head in ("## Is the wrong name on the block's strongest band?", "## The last mineral left", "## At a fixed size", "## Are the wrong names the well-trained minerals?"):
+        assert head in text, head
+    row = next(x for x in text.splitlines() if x.startswith("| r61 | with LIBS | the first name on the whole block | 2 | **50.0**"))
+    assert "| 5.0 | 10.0 |" in row and row.endswith("| 100.0 |")  # one of the two wrong names sits on the strongest band: ten times the null's 5 %; the right name does
+    assert "| r61 | with LIBS | 2 | 50.0 | 1 | 80.0 | **100.0** | 20.0 · 0.1 | 5.0 |" in text  # the last one left: four of the five bands shown explained
+    assert MB.report(recs, INFO).count("# Read after the numbers (not registered)") == 1

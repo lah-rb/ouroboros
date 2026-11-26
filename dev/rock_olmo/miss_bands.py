@@ -31,6 +31,12 @@ THE RULE (registered before the numbers; a model, a form and a family at a time,
   NOT ON THE BLOCK   the guess's median place under 0.75 and the near-subset rate under twice the null's
   PARTLY             anything between: on the block more than chance, short of a subset
 
+READ AFTER THE NUMBERS (not registered; the report says so over each): whether the guess has a band on the block's
+strongest band (the corpus's rule for the first name), against the null; with the last mineral left, the other
+direction -- whether the guess's whole spectrum EXPLAINS the bands shown (every one, or all but one of four and more);
+at a fixed size, whether the blocks with more look-alikes are missed more; whether the wrong names are the
+well-trained minerals (r61's levels, chain_scaling.LEVELS / TIER); a right name's own rate beside the line's.
+
   ./.venv/bin/python miss_bands.py --out bench/xml10/report_miss_bands.md [--rows bench/xml10/miss_bands.jsonl]
 """
 
@@ -155,6 +161,14 @@ class Library:
             d = np.fmin(np.abs(self.ref - b[np.clip(i - 1, 0, len(b) - 1)]), np.abs(b[np.clip(i, 0, len(b) - 1)] - self.ref))
             return (d <= tol).sum(axis=1)
 
+    def covers(self, bands: list[float], tol: float) -> np.ndarray:
+        """The other direction: for every mineral, how many of `bands` have a band of its set within `tol`."""
+        b = np.asarray(bands, dtype=float)
+        if not len(b):
+            return np.zeros(len(self.names), dtype=int)
+        with np.errstate(invalid="ignore"):
+            return (np.abs(self.ref[:, :, None] - b[None, None, :]) <= tol).any(axis=1).sum(axis=1)
+
     def near(self, hits: np.ndarray) -> np.ndarray:
         return np.where(self.size >= 4, hits >= self.size - 1, hits == self.size) & (self.size > 0)
 
@@ -205,11 +219,14 @@ def read(models=MODELS) -> tuple[list[dict], dict]:
     """One record an ask and a model: who the answer names; when it is a reference mineral, its set on the block at
     every tolerance (and on one mineral's bands), its place in the block's null, whether the line allows it; and the
     block's null (its near-subset rate, its kinds, its mean share on the block, the look-alikes it holds)."""
+    import chain_scaling as CS
     import probe_steps as ps
     import probe_xml7 as p7
 
     B, by, canon = blocks()
     lib, lib_floor = Library({m: band_set(pk) for m, pk in canon.items()}), Library({m: floor_set(pk) for m, pk in canon.items()})
+    lib_full = Library({m: sorted(float(q) for q, _ in pk) for m, pk in canon.items()})  # every reference band: what a mineral could explain
+    levels = json.load(open(CS.LEVELS))["levels"]
     lower = {m.lower(): m for m in lib.names}
     elements = {m: set(ps.cx.record_elements(r).split()) for m, r in by.items()}
     has_el = np.array([m in elements for m in lib.names])
@@ -224,6 +241,8 @@ def read(models=MODELS) -> tuple[list[dict], dict]:
                 one = np.max([lib.hits(b["own"][m], tol) for m in b["still"]], axis=0)
                 out["tol"][tol] = (h, one)
             out["floor"] = lib_floor.hits(b["bands"], HANDHELD)
+            out["top"] = lib.hits([b["top"]], HANDHELD) > 0
+            out["cover"] = lib_full.covers(b["bands"], HANDHELD) if key[3] and len(b["still"]) == 1 else None
             out["line_ok"] = np.array([m in elements and elements[m] <= b["line"] for m in lib.names]) if b["line"] is not None else None
             cache[key] = out
         return cache[key]
@@ -245,6 +264,10 @@ def read(models=MODELS) -> tuple[list[dict], dict]:
             near5 = lib.near(h5)
             rec["null"] = {"share": float(share5.mean()), "kinds": [int(x) for x in np.bincount(lib.kinds(h5, one5)[out_], minlength=4)], "n": int(out_.sum()),
                            "near": {str(tol): float(lib.near(N["tol"][tol][0])[out_].mean()) for tol in TOLS}, "near_floor": float(lib_floor.near(N["floor"])[out_].mean())}  # fmt: skip
+            rec["null"]["top"] = float(N["top"][out_].mean())
+            if N["cover"] is not None:  # the last mineral left: the bands shown are one mineral's
+                shown = len(b["bands"])
+                rec["null"].update(cover=float((N["cover"][out_] / shown).mean()), explains=float(np.mean([near(int(c), shown) for c in N["cover"][out_]])))
             rec["alike"] = int((near5 & out_).sum())
             if N["line_ok"] is not None:
                 rec["alike_line"] = int((near5 & out_ & N["line_ok"]).sum())
@@ -255,12 +278,15 @@ def read(models=MODELS) -> tuple[list[dict], dict]:
                 rec.update(size=int(lib.size[i]), hits={str(tol): int(N["tol"][tol][0][i]) for tol in TOLS}, one={str(tol): int(N["tol"][tol][1][i]) for tol in TOLS},
                            floor=[int(N["floor"][i]), int(lib_floor.size[i])], top=on_block([b["top"]], [float(x) for x in lib.ref[i, : lib.size[i]]], HANDHELD) == 1)  # fmt: skip
                 rec["place"] = place(int(h5[i]) / int(lib.size[i]), [float(x) for x in share5]) if w == "outside" else None
+                rec["level"] = levels.get(guess)
+                if N["cover"] is not None:
+                    rec["cover"] = [int(N["cover"][i]), len(b["bands"])]
                 if w == "right":
                     rec["one"] = {str(tol): on_block([float(x) for x in lib.ref[i, : lib.size[i]]], [float(x) for x in b["own"][guess]], tol) for tol in TOLS}
                 if N["line_ok"] is not None and guess in elements:
                     rec["line_ok"] = bool(N["line_ok"][i])
             recs.append(rec)
-    return recs, {"lost": dict(lost), "library": len(lib.names), "with elements": int(has_el.sum())}
+    return recs, {"lost": dict(lost), "library": len(lib.names), "with elements": int(has_el.sum()), "tier": CS.TIER, "pool": len(levels), "pool_high": sum(v >= CS.TIER for v in levels.values())}
 
 
 # ── the tables (pure over the records) ───────────────────────────────
@@ -297,6 +323,17 @@ def summary(recs: list[dict], tol: float = HANDHELD) -> dict:
     out["times"] = out["near"] / out["null_near"] if M and out["null_near"] else None
     out["verdict"] = verdict(out["near"], out["null_near"], out["place"]) if tol == HANDHELD else None
     return out
+
+
+def alikes(r: dict) -> int:
+    """A block's look-alikes: the reference minerals outside the sample near a subset of it at the handheld tolerance;
+    where the ask shows a line, those the line also allows (a cleared ask whose line is used up shows none)."""
+    return r.get("alike_line", r["alike"])
+
+
+def is_alike(r: dict) -> bool:
+    """Whether the answer names one of the block's look-alikes."""
+    return r["who"] == "outside" and bool(r["ref"]) and near(r["hits"][str(HANDHELD)], r["size"]) and ("alike_line" not in r or r.get("line_ok", False))
 
 
 def group(recs: list[dict], **want) -> list[dict]:
@@ -356,26 +393,26 @@ def report(recs: list[dict], info: dict) -> str:
                     L.append(f"| {key} | {fname} | {famname} | " + " | ".join(cells) + " |")
     L += ["", "## With LIBS: does the elements line allow the guess?", "",
           "The line as the ask shows it (the cleared asks: the read less what the removed minerals explain). A guess is allowed when every element of it is on the line; the null is the reference minerals with a record.", "",
-          "| model | the ask | misses with a record | every element on the line | near a subset AND allowed | the null: allowed · near a subset and allowed |", "|---|---|---|---|---|---|"]  # fmt: skip
+          "| model | the ask | misses with a record | every element on the line | near a subset AND allowed | the null: allowed · near a subset and allowed | a right name: allowed (added after the numbers) |", "|---|---|---|---|---|---|---|"]  # fmt: skip
     for key, _, _ in MODELS:
         for fam, famname in FAMILIES:
             M = [r for r in misses(group(recs, model=key, form="libs", family=fam)) if "line_ok" in r]
+            R = [r for r in group(recs, model=key, form="libs", family=fam, who="right") if "line_ok" in r]
             if M:
                 L.append(f"| {key} | {famname} | {len(M)} | {pct(mean(r['line_ok'] for r in M))} | {pct(mean(r['line_ok'] and near(r['hits'][str(HANDHELD)], r['size']) for r in M))} | "
-                         f"{pct(mean(r['null']['line'] for r in M))} · {pct(mean(r['null']['near_line'] for r in M), 2)} |")  # fmt: skip
+                         f"{pct(mean(r['null']['line'] for r in M))} · {pct(mean(r['null']['near_line'] for r in M), 2)} | {pct(mean(r['line_ok'] for r in R))} |")  # fmt: skip
     L += ["", "## Is a block missed more when it holds more look-alikes?", "",
-          "A block's look-alikes: the reference minerals outside the sample whose set is near a subset of it at ±5 (with LIBS, those the line also allows).", "",
+          "A block's look-alikes: the reference minerals outside the sample whose set is near a subset of it at ±5 (where the ask shows a line, those the line also allows).", "",
           "| model | form | the ask | look-alikes on the block | asks | missed | the miss names one of them |", "|---|---|---|---|---|---|---|"]  # fmt: skip
     for key in ("r61", "r66"):
         for f, fname in FORMS:
-            a = "alike_line" if f == "libs" else "alike"
             for fam, famname in FAMILIES:
                 g = group(recs, model=key, form=f, family=fam)
                 for _, _, name in ALIKE_BINS:
-                    v = [r for r in g if binned(r[a], ALIKE_BINS) == name]
+                    v = [r for r in g if binned(alikes(r), ALIKE_BINS) == name]
                     if v:
                         wrong = [r for r in v if r["who"] != "right"]
-                        named = mean(bool(r["ref"]) and r["who"] == "outside" and near(r["hits"][str(HANDHELD)], r["size"]) and (f != "libs" or r.get("line_ok", False)) for r in wrong)
+                        named = mean(is_alike(r) for r in wrong)
                         L.append(f"| {key} | {fname} | {famname} | {name} | {len(v)} | {pct(len(wrong) / len(v))} | {pct(named)} |")
     L += ["", "## Some misses (r66, with LIBS, the first name at seven minerals: the nearest to a subset first)", "",
           "| tuple | the sample | it names | its set on the block at ±5 | on one mineral's bands at most | its place | the line allows it |", "|---|---|---|---|---|---|---|"]  # fmt: skip
@@ -383,6 +420,63 @@ def report(recs: list[dict], info: dict) -> str:
     for r in ex[:6] + ex[-4:]:
         allowed = "–" if "line_ok" not in r else "yes" if r["line_ok"] else "no"
         L.append(f"| {r['t']} | {', '.join(r['names'])} | {r['guess']} | {r['hits'][str(HANDHELD)]} of {r['size']} | {r['one'][str(HANDHELD)]} | {num(r['place'])} | {allowed} |")
+    return "\n".join(L) + "\n" + after(recs, info)
+
+
+def halves(v: list[dict], key) -> tuple[list[dict], list[dict]]:
+    """A group split at the median of `key`: (at the median and under, over it)."""
+    if not v:
+        return [], []
+    m = statistics.median(key(r) for r in v)
+    return [r for r in v if key(r) <= m], [r for r in v if key(r) > m]
+
+
+def after(recs: list[dict], info: dict) -> str:
+    """The reads made after the registered tables were seen."""
+    t = str(HANDHELD)
+    L = ["", "# Read after the numbers (not registered)", "",
+         "## Is the wrong name on the block's strongest band? (the corpus's rule: the first name owns it)", "",
+         "| model | form | the ask | misses | the guess has a band within ±5 of the block's strongest | the null on the same blocks | times the null | of those misses: near a subset | a right name: a band on the strongest |", "|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
+    for key, _, _ in MODELS:
+        for f, fname in FORMS:
+            for fam, famname in FAMILIES:
+                g = group(recs, model=key, form=f, family=fam)
+                M = misses(g)
+                if M:
+                    a, b = mean(r["top"] for r in M), mean(r["null"]["top"] for r in M)
+                    L.append(f"| {key} | {fname} | {famname} | {len(M)} | **{pct(a)}** | {pct(b)} | {num(a / b if b else None, 1)} | {pct(mean(near(r['hits'][t], r['size']) for r in M if r['top']))} | "
+                             f"{pct(mean(r['top'] for r in g if r['who'] == 'right' and r['ref']))} |")  # fmt: skip
+    L += ["", "## The last mineral left: does the wrong name explain the bands shown?", "",
+          "The other direction. The bands shown are one mineral's; a name EXPLAINS them when every one lies within ±5 of a band of its whole reference spectrum (all but one, of four bands and more). The right mineral always does.", "",
+          "| model | form | asks | missed | misses with a reference | the bands shown on the guess's spectrum, mean | the guess explains the block | the null: mean · explains | the bands shown, mean |", "|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
+    for key, _, _ in MODELS:
+        for f, fname in FORMS:
+            g = [r for r in group(recs, model=key, form=f, family="remainder") if r["left"] == 1]
+            M = [r for r in misses(g) if "cover" in r]
+            if g:
+                L.append(f"| {key} | {fname} | {len(g)} | {pct(mean(r['who'] != 'right' for r in g))} | {len(M)} | {pct(mean(r['cover'][0] / r['cover'][1] for r in M))} | **{pct(mean(near(*r['cover']) for r in M))}** | "
+                         f"{pct(mean(r['null']['cover'] for r in M))} · {pct(mean(r['null']['explains'] for r in M))} | {num(mean(r['bands'] for r in M), 1)} |")  # fmt: skip
+    L += ["", "## At a fixed size, are the blocks with more look-alikes missed more?", "",
+          "The first name on the whole block; the blocks of one size split at the median of their look-alikes (those the line allows, with LIBS).", "",
+          "| model | form | minerals | asks: at the median and under · over | look-alikes, mean: under · over | missed: under · over |", "|---|---|---|---|---|---|"]  # fmt: skip
+    for key in ("r61", "r66"):
+        for f, fname in FORMS:
+            for n in (4, 5, 6, 7):
+                lo, hi = halves(group(recs, model=key, form=f, family="first", n=n), alikes)
+                if lo and hi:
+                    L.append(f"| {key} | {fname} | {n} | {len(lo)} · {len(hi)} | {num(mean(alikes(r) for r in lo), 1)} · {num(mean(alikes(r) for r in hi), 1)} | {pct(mean(r['who'] != 'right' for r in lo))} · {pct(mean(r['who'] != 'right' for r in hi))} |")
+    L += ["", "## Are the wrong names the well-trained minerals?", "",
+          f"A mineral's level is its rows in r61's corpus (`chain_scaling.LEVELS`); {info['pool_high']} of the pool's {info['pool']} minerals ({pct(info['pool_high'] / info['pool'])} %) stand at {info['tier']} and more. The share of the names at that level:", "",
+          "| model | form | the ask | the wrong names | the right names | the wrong names near a subset · not |", "|---|---|---|---|---|---|"]  # fmt: skip
+    high = lambda v: mean(r["level"] >= info["tier"] for r in v if r.get("level") is not None)  # noqa: E731
+    for key, _, _ in MODELS:
+        for f, fname in FORMS:
+            for fam, famname in FAMILIES:
+                g = group(recs, model=key, form=f, family=fam)
+                M = misses(g)
+                if M:
+                    L.append(f"| {key} | {fname} | {famname} | **{pct(high(M))}** | {pct(high([r for r in g if r['who'] == 'right' and r['ref']]))} | "
+                             f"{pct(high([r for r in M if near(r['hits'][t], r['size'])]))} · {pct(high([r for r in M if not near(r['hits'][t], r['size'])]))} |")  # fmt: skip
     return "\n".join(L) + "\n"
 
 
