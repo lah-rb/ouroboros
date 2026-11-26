@@ -226,6 +226,86 @@ def _leading_object(body: str) -> Optional[tuple]:
     return payload, end
 
 
+# ── A call with no tags at all ───────────────────────────────────────
+# Qwen 3.8 27B, 2026-11-25, twice in some 130 answers and never in 700
+# before the tool instructions were rewritten that day: the whole answer was
+#
+#     ```json
+#     {"name": "card_lookup", "params": {"cards": ["Arctechnic Wonderer"]}}
+#     ```
+#
+# the call's body in the fence the instructions show a tool's parameters in,
+# and no <tool_call>. With no tag there was no call, and the asker was shown
+# the JSON. It is read as a call when it is the FIRST thing in the answer and
+# names a registered tool; an answer that merely shows some JSON further down
+# is left alone.
+_BARE_CALL_CAP = 800  # characters held back while it may still be a call
+
+
+def _bare_call(text: str):
+    """(the object, where it ends in *text*) when *text* opens with a whole
+    call that names a registered tool, written with no tags; else None."""
+    if TOOL_CALL_START in text:
+        return None
+    opened = _leading_object(text)
+    if opened is None:
+        return None
+    payload, end = opened
+    if get_registry().get(payload["name"]) is None:
+        return None
+    if not any(
+        isinstance(payload.get(k), dict) for k in ("params", "arguments", "args")
+    ):
+        return None
+    return payload, end
+
+
+def bare_call_as_tagged(text: str) -> str:
+    """*text*, with a call it OPENS with and wrote without tags put inside
+    them, so that every reader of calls reads it. Unchanged otherwise."""
+    found = _bare_call(text)
+    if found is None:
+        return text
+    payload, end = found
+    # The closing of the fence it was written in is the call's, not words.
+    rest = re.sub(r"\A\s*```[ \t]*", "", text[end:], count=1)
+    return TOOL_CALL_START + json.dumps(payload) + TOOL_CALL_END + rest
+
+
+def may_open_bare_call(text: str) -> bool:
+    """Whether *text*, the answer so far, may yet turn out to open with a call
+    written without tags: a fence or a brace first, and nothing so far that a
+    call could not begin with. While this holds nothing of it is shown."""
+    if TOOL_CALL_START in text or len(text) > _BARE_CALL_CAP:
+        return False
+    rest = text.lstrip()
+    if not rest:
+        return False
+    if rest.startswith("`"):
+        fence = _BODY_FENCE_OPEN_RE.match(rest)
+        if fence is None or rest.rstrip("`").rstrip() == "":
+            # "`", "``", "```", "```js" with no line break yet: still a fence
+            # being opened, if it is only backticks and a language word.
+            return re.fullmatch(r"`{1,3}[\w+.-]*[ \t]*", rest) is not None
+        rest = rest[fence.end() :].lstrip()
+        if not rest:
+            return True
+    if not rest.startswith("{"):
+        return False
+    squeezed = re.sub(r"\s+", "", rest)
+    lead = '{"name":"'
+    if len(squeezed) < len(lead):
+        return lead.startswith(squeezed)
+    if not squeezed.startswith(lead):
+        return False
+    # A name is being or has been written: is it a tool's, or may it become one?
+    name = squeezed[len(lead) :].split('"', 1)
+    names = [t.name for t in get_registry().list_tools()]
+    if len(name) == 1:
+        return any(n.startswith(name[0]) for n in names)
+    return name[0] in names and _bare_call(text) is None
+
+
 def open_call_is_whole(text: str) -> bool:
     """Whether the call *text* opens with (from its ``<tool_call>``) already
     holds a whole JSON call, though no closer has come. A stream need not be

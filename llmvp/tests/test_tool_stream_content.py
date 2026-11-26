@@ -718,3 +718,92 @@ def test_a_call_written_past_runs_and_the_made_up_result_reaches_nobody(
     # ... nor the model itself, in the next round.
     own_turn = backend.prompts[1][2]["content"]
     assert own_turn == "Let me look.\n<tool_call>" + _CALL
+
+
+# ── A call with no tags at all (Qwen 3.8 27B, 2026-11-25) ────────────────
+# The whole answer was the call's JSON in a ```json fence: no <tool_call>, so
+# no call, and the asker was shown the JSON.
+
+
+@pytest.fixture
+def probe_bare():
+    from tools.registry import Tool, get_registry
+
+    schema = {"type": "object", "properties": {"query": {}}, "required": ["query"]}
+    get_registry().register(Tool("probe_bare", "", schema, lambda p: ""))
+    yield '{"name": "probe_bare", "params": {"query": "Liliel"}}'
+    get_registry().unregister("probe_bare")
+
+
+def test_a_call_with_no_tags_is_put_inside_them(probe_bare):
+    from tools.protocol import bare_call_as_tagged
+
+    for text in (
+        f"```json\n{probe_bare}\n```",
+        f"```\n{probe_bare}\n```\n",
+        probe_bare,
+        f"\n{probe_bare}\n",
+        f"```json\n{probe_bare}",  # the fence left open
+    ):
+        tagged = bare_call_as_tagged(text)
+        call = parse_tool_call(tagged)
+        assert (call.name, call.params) == ("probe_bare", {"query": "Liliel"}), text
+        assert tagged[tagged.index("</tool_call>") :].strip() == "</tool_call>"
+    # What a model wrote after it stays after it (and is never shown).
+    past = bare_call_as_tagged(f"```json\n{probe_bare}\n```\nBased on the result")
+    assert past.endswith("</tool_call>\nBased on the result")
+
+
+def test_json_that_is_not_a_call_is_left_as_written(probe_bare):
+    from tools.protocol import bare_call_as_tagged
+
+    for text in (
+        '```json\n{"dice": "D8"}\n```',  # no name
+        '{"name": "no_such_tool", "params": {"query": "x"}}',  # not a tool
+        '{"name": "probe_bare"}',  # no parameters: a mention, not a call
+        f"The call would be:\n```json\n{probe_bare}\n```",  # not the first thing
+        f"<tool_call>{probe_bare}</tool_call>",  # tagged already
+    ):
+        assert bare_call_as_tagged(text) == text
+
+
+def test_what_may_still_be_a_bare_call_is_held_back(probe_bare):
+    from tools.protocol import may_open_bare_call
+
+    whole = f"```json\n{probe_bare}"
+    # Every prefix short of the whole object may still be one ...
+    for n in range(1, len(whole)):
+        assert may_open_bare_call(whole[:n]), whole[:n]
+    for n in range(1, len(probe_bare)):
+        assert may_open_bare_call(probe_bare[:n]), probe_bare[:n]
+    # ... and none of these may.
+    for text in (
+        "",
+        "Yes.",
+        "```python\nprint(1)",
+        '```json\n{"dice": "D8"',
+        '{"name": "no_such',
+        '{"name": "probe_bare", "params": {"query": "x"}} and so on ' * 20,
+        "`keal_means_check` is the tool for that.",
+    ):
+        assert not may_open_bare_call(text), text
+
+
+@pytest.mark.parametrize("whole", [False, True])
+@pytest.mark.parametrize("fenced", [True, False])
+def test_a_bare_call_runs_and_its_json_is_never_shown(
+    monkeypatch, probe_bare, whole, fenced
+):
+    first = f"```json\n{probe_bare}\n```" if fenced else probe_bare
+    text, calls, backend = _run(
+        monkeypatch, "chatml", [first, "Liliel is a Character."], whole=whole
+    )
+    assert calls == [("probe_bare", {"query": "Liliel"})]
+    assert len(backend.prompts) == 2
+    assert text == "Liliel is a Character."
+
+
+def test_an_answer_that_opens_with_other_json_is_shown_whole(monkeypatch, probe_bare):
+    answer = '```json\n{"dice": "D8"}\n```\nThat is how a result looks.'
+    text, calls, _ = _run(monkeypatch, "chatml", [answer])
+    assert calls == [] and text == answer

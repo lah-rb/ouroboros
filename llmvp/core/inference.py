@@ -1030,6 +1030,191 @@ async def run_chat_completion(
             await backend.release_instance(instance)
 
 
+# ── The seat a tool-using answer runs on ─────────────────────────────────
+#
+# Until 2026-11-25 every round of a tool loop was a request of its own: the
+# seat was given back when a call was read, and the next round took a seat
+# again and read the question, the model's call and the tool's result from
+# the head up. Three costs, all seen on Kippa that day: about a fifth of what
+# a lookup-heavy run read was read a second time; between rounds a
+# half-answered asker went to the back of the line behind new arrivals; and
+# the hand-back in the middle of an answer is where a seat was once lost for
+# good (2026-11-21).
+#
+# Now the answer keeps its seat from its first generation to its last. After
+# a round whose turn ended cleanly, the next round APPENDS to what the seat
+# holds: the close of the model's turn, the tool's result as a user turn, and
+# the generation prompt. The model's turn stays as it wrote it, reasoning
+# included. When the seat cannot be shown to end exactly on the model's turn
+# (the loop cut the stream short, the model wrote past its call, a stop that
+# was more than one token), the seat is put back to its head and the round is
+# read in full, as every round used to be: slower, never wrong. A recurrent
+# model's state can be added to but not cut back, which is why nothing here
+# cuts: it appends, or it starts the seat over.
+#
+# Only seats of the batched engine are kept (they can be put back to their
+# head, SeqSlot.purge_to). A pool instance is taken and returned round by
+# round as before, and a backend that pools for itself has nothing to keep.
+
+#: Chunks read after a call's closer on a kept seat, waiting for the turn to
+#: end itself (a model writes its end-of-turn right after the closer, in a
+#: token or two). More than this and it is writing on: the stream is cut.
+_AFTER_CALL_CHUNKS = 6
+
+
+def _one_token_stops(backend) -> set:
+    """The stop strings of the active family that are ONE token. A turn that
+    ends on one of them leaves nothing of it in the cache (the token that
+    stops a stream is never fed); a stop of several tokens leaves its first
+    tokens behind."""
+    out = set()
+    tokenize = getattr(backend, "tokenize", None)
+    if tokenize is None:
+        return out
+    for text in _get_format_renderer(config.model.family).stop_tokens():
+        try:
+            ids = tokenize(text, special=True)
+        except Exception:  # noqa: BLE001 — a stop that cannot be read is not one token
+            continue
+        if len(ids) == 1:
+            out.add(int(ids[0]))
+    return out
+
+
+def _seat_ends_on_the_turn(seat, backend) -> bool:
+    """Whether the seat's cache ends exactly where the model's turn ended:
+    every token the model wrote is in it, and nothing of what stopped it.
+    Decided on the engine's own count of what was sampled and what was fed
+    (SeqSlot._last_* and n_tokens), not on the text."""
+    try:
+        if getattr(seat, "dead", False) or getattr(
+            seat, "_needs_context_refresh", False
+        ):
+            return False
+        if getattr(seat, "_last_end_reason", "") != "completed":
+            return False
+        written = list(getattr(seat, "_last_completion_tokens", None) or [])
+        start = getattr(seat, "_last_gen_start_pos", None)
+        if start is None or not written:
+            return False
+        fed = int(seat.n_tokens) - int(start)
+        if fed == len(written):
+            return True  # stopped on an end-of-generation token
+        if fed == len(written) - 1:
+            return int(written[-1]) in _one_token_stops(backend)
+        return False
+    except Exception:  # noqa: BLE001 — any doubt reads the round in full
+        return False
+
+
+def _tool_result_turn_tokens(result_text: str, tokenizer) -> list:
+    """What is appended to a seat that ends on the model's turn: the close of
+    that turn, the tool's result as a user turn, the generation prompt. The
+    same three pieces a session's next turn is built from."""
+    renderer = _get_format_renderer(config.model.family)
+    segments: list = []
+    segments += renderer.render_turn_transition_segments()
+    segments += renderer.render_user_segments(result_text)
+    segments += renderer.render_generation_prompt_segments()
+    return tokenize_segments(tokenizer, segments)
+
+
+def _nothing_after_call(tail: str) -> bool:
+    """Whether the answer held nothing after its call but the closing of a
+    code fence the call was written in."""
+    tail = tail.strip()
+    return not tail or tail == "```"
+
+
+class _ToolSeat:
+    """The seat (or pool instance) of one tool-using answer."""
+
+    def __init__(self) -> None:
+        self.backend: Any = None
+        self.instance: Any = None
+        self.kept = False  # a batched seat: ours until the answer is done
+        self._append: Optional[list] = None  # next round's tokens, on top
+        self.rounds_appended = 0
+        self.rounds_reread = 0
+
+    async def take(self, backend) -> Any:
+        """The instance this round generates on (None when the backend pools
+        for itself)."""
+        self.backend = backend
+        if self.instance is None and backend.capabilities.manual_pooling:
+            self.instance = await backend.acquire_instance()
+            self.kept = hasattr(self.instance, "purge_to")
+            self._append = None
+        return self.instance
+
+    def prompt(self, static_tokens, messages: list, tokenizer) -> tuple:
+        """(prompt tokens, generate kwargs, tokens the stream will hold)."""
+        if self._append is not None:
+            total = int(self.instance.n_tokens) + len(self._append)
+            return self._append, {"static_in_prompt": False}, total
+        full = list(static_tokens) + _build_messages_tokens(messages, tokenizer)
+        return full, {}, len(full)
+
+    async def round_over(self) -> None:
+        """A round's generation is closed. An instance that is not kept goes
+        back now, as it always did."""
+        if self.instance is not None and not self.kept:
+            await self.release()
+
+    async def next_round(self, result_text: str, clean: bool, tokenizer) -> None:
+        """Make the kept seat ready for the round that reads ``result_text``:
+        append to it when it ends on the model's turn, else put it back to
+        its head."""
+        self._append = None
+        seat = self.instance
+        if seat is None or not self.kept:
+            return
+        if clean and _seat_ends_on_the_turn(seat, self.backend):
+            self._append = _tool_result_turn_tokens(result_text, tokenizer)
+            self.rounds_appended += 1
+            log.info(
+                "🪑 tool seat seq %s kept: next round appends %d tokens to %d",
+                getattr(seat, "seq", "?"),
+                len(self._append),
+                int(seat.n_tokens),
+            )
+            return
+        self.rounds_reread += 1
+        log.info(
+            "🪑 tool seat seq %s kept, started over: %s",
+            getattr(seat, "seq", "?"),
+            (
+                "the turn did not end on its call"
+                if not clean
+                else f"the cache does not end on the turn "
+                f"({getattr(seat, '_last_end_reason', '?')})"
+            ),
+        )
+        from fastapi.concurrency import run_in_threadpool
+
+        try:
+            await run_in_threadpool(seat.purge_to, int(seat.static_len))
+            fresh = (
+                int(seat.n_tokens) == int(seat.static_len)
+                and not getattr(seat, "_needs_context_refresh", False)
+                and not getattr(seat, "dead", False)
+            )
+        except (
+            Exception
+        ) as exc:  # noqa: BLE001 — a seat that cannot be reset is returned
+            log.warning("⚠️ seat could not be put back to its head: %s", exc)
+            fresh = False
+        if not fresh:
+            # Not a seat to build on: return it and take another next round.
+            await self.release()
+
+    async def release(self) -> None:
+        instance, self.instance = self.instance, None
+        self._append = None
+        if instance is not None:
+            await self.backend.release_instance(instance)
+
+
 async def run_tool_completion(
     prompt: str,
     max_tokens: Optional[int] = None,
@@ -1050,14 +1235,6 @@ async def run_tool_completion(
     logical request from the caller's side, so a polling client stays matched
     across the tool round-trips rather than losing its identity mid-turn.
     """
-    from tools.protocol import (
-        parse_tool_call,
-        has_tool_call,
-        format_tool_result,
-        strip_tool_calls,
-    )
-    from tools.registry import get_registry
-
     tools_cfg = config.tools
     if not tools_cfg.enabled:
         return await run_completion(
@@ -1066,45 +1243,73 @@ async def run_tool_completion(
 
     max_tokens = resolve_max_tokens(max_tokens)
     temperature = resolve_temperature(temperature)
-    registry = get_registry()
 
     # Start with the user's original prompt
     messages: list = [{"role": "user", "content": prompt}]
+    seat = _ToolSeat()
+    try:
+        return await _run_tool_rounds(
+            prompt, messages, seat, max_tokens, temperature, request_id
+        )
+    finally:
+        await seat.release()
+
+
+async def _run_tool_rounds(
+    prompt: str,
+    messages: list,
+    seat: "_ToolSeat",
+    max_tokens: int,
+    temperature: float,
+    request_id: Optional[str],
+) -> "CompletionOutcome":
+    """run_tool_completion's rounds, on one seat (see _ToolSeat)."""
+    from tools.protocol import (
+        bare_call_as_tagged,
+        parse_tool_call,
+        has_tool_call,
+        format_tool_result,
+        strip_tool_calls,
+    )
+    from tools.registry import get_registry
+
+    tools_cfg = config.tools
+    registry = get_registry()
     total_tokens = 0
 
     for iteration in range(tools_cfg.max_iterations):
         # Build full token sequence: static knowledge + conversation
         static_tokens = static_tokens_manager.get_static_tokens()
         tokenizer = get_cached_tokenizer()
-        dynamic_ids = _build_messages_tokens(messages, tokenizer)
-        full_prompt = list(static_tokens) + dynamic_ids
+        backend = await _get_backend()
+        instance = await seat.take(backend)
+        prompt_tokens, gen_kwargs, held = seat.prompt(
+            static_tokens, messages, tokenizer
+        )
 
-        if len(full_prompt) > config.model.stream_context_limit:
+        if held > config.model.stream_context_limit:
             raise ValueError(
-                f"Combined prompt length ({len(full_prompt)}) exceeds "
+                f"Combined prompt length ({held}) exceeds "
                 f"per-stream context limit ({config.model.stream_context_limit})."
             )
-
-        backend = await _get_backend()
-        instance = None
-        if backend.capabilities.manual_pooling:
-            instance = await backend.acquire_instance()
 
         try:
             answer = await backend.generate_async(
                 instance=instance or backend,
-                prompt_tokens=full_prompt,
+                prompt_tokens=prompt_tokens,
                 max_tokens=max_tokens,
                 temperature=temperature,
+                **gen_kwargs,
                 **({"request_id": str(request_id)} if request_id else {}),
             )
-            answer = _strip_delimiter(
-                answer, prefilled_think=_prefills_think(None), tool_calls=True
+            answer = bare_call_as_tagged(
+                _strip_delimiter(
+                    answer, prefilled_think=_prefills_think(None), tool_calls=True
+                )
             )
             total_tokens += _approximate_token_count(answer)
         finally:
-            if backend.capabilities.manual_pooling and instance is not None:
-                await backend.release_instance(instance)
+            await seat.round_over()
 
         # Check for a tool call in the output
         if not has_tool_call(answer):
@@ -1152,11 +1357,18 @@ async def run_tool_completion(
 
         # Build the next conversation turn
         # Strip everything after the tool call from the assistant message
-        pre_call = answer[: answer.index(tc.raw_match)].strip()
+        at = answer.index(tc.raw_match)
+        pre_call = answer[:at].strip()
         assistant_msg = f"{pre_call}\n{tc.raw_match}" if pre_call else tc.raw_match
+        result_text = format_tool_result(tc.name, result_json)
         messages.append({"role": "assistant", "content": assistant_msg})
-        messages.append(
-            {"role": "user", "content": format_tool_result(tc.name, result_json)}
+        messages.append({"role": "user", "content": result_text})
+        # A whole generation always ends by itself: the seat can be built on
+        # when the call was the last thing in the answer.
+        await seat.next_round(
+            result_text,
+            clean=_nothing_after_call(answer[at + len(tc.raw_match) :]),
+            tokenizer=tokenizer,
         )
 
     # Not reached while max_iterations >= 1: the last round returns above.
@@ -1188,9 +1400,42 @@ async def stream_tool_completion(
 
     Falls back to plain ``stream_completion()`` when tools are disabled.
     """
+    tools_cfg = config.tools
+    if not tools_cfg.enabled:
+        async for chunk in stream_completion(prompt, max_tokens, temperature):
+            yield chunk
+        return
+
+    max_tokens = resolve_max_tokens(max_tokens)
+    temperature = resolve_temperature(temperature)
+
+    # Conversation turns for multi-round tool use
+    messages: list = [{"role": "user", "content": prompt}]
+    seat = _ToolSeat()
+    try:
+        async for piece in _stream_tool_rounds(
+            prompt, messages, seat, max_tokens, temperature
+        ):
+            yield piece
+    finally:
+        # Whatever ends the answer (its last round, an error, the asker
+        # hanging up), the seat goes back once, here.
+        await seat.release()
+
+
+async def _stream_tool_rounds(
+    prompt: str,
+    messages: list,
+    seat: "_ToolSeat",
+    max_tokens: int,
+    temperature: float,
+) -> AsyncGenerator[Tuple[str, bool], None]:
+    """stream_tool_completion's rounds, on one seat (see _ToolSeat)."""
     from tools.protocol import (
         TOOL_CALL_START,
         TOOL_CALL_END,
+        bare_call_as_tagged,
+        may_open_bare_call,
         open_call_is_whole,
         open_fence_start,
         parse_tool_call,
@@ -1200,53 +1445,52 @@ async def stream_tool_completion(
     from tools.registry import get_registry
 
     tools_cfg = config.tools
-    if not tools_cfg.enabled:
-        async for chunk in stream_completion(prompt, max_tokens, temperature):
-            yield chunk
-        return
-
-    max_tokens = resolve_max_tokens(max_tokens)
-    temperature = resolve_temperature(temperature)
     registry = get_registry()
-
-    # Conversation turns for multi-round tool use
-    messages: list = [{"role": "user", "content": prompt}]
 
     for iteration in range(tools_cfg.max_iterations):
         # Build token sequence
         static_tokens = static_tokens_manager.get_static_tokens()
         tokenizer = get_cached_tokenizer()
-        dynamic_ids = _build_messages_tokens(messages, tokenizer)
-        full_prompt = list(static_tokens) + dynamic_ids
+        backend = await _get_backend()
+        instance = await seat.take(backend)
+        prompt_tokens, gen_kwargs, held = seat.prompt(
+            static_tokens, messages, tokenizer
+        )
 
-        if len(full_prompt) > config.model.stream_context_limit:
+        if held > config.model.stream_context_limit:
             raise ValueError(
-                f"Combined prompt length ({len(full_prompt)}) exceeds "
+                f"Combined prompt length ({held}) exceeds "
                 f"per-stream context limit ({config.model.stream_context_limit})."
             )
 
-        backend = await _get_backend()
-        instance = None
-        if backend.capabilities.manual_pooling:
-            instance = await backend.acquire_instance()
-
         stream = None
+        ended = False  # the stream ran to its own end (we did not cut it)
         try:
             raw = ""  # Everything the model wrote, reasoning and markers too
             accumulated = ""  # Its CONTENT phase so far — all a reader sees
             yielded_up_to = 0  # How much of that we've already sent
             found_tool = False
             unread = 0  # Chunks since the phases were last read
+            after_call = 0  # Chunks read past a closed call, on a kept seat
             prefilled = _prefills_think(None)
 
             stream = backend.generate_stream_async(
                 instance=instance or backend,
-                prompt_tokens=full_prompt,
+                prompt_tokens=prompt_tokens,
                 max_tokens=max_tokens,
                 temperature=temperature,
+                **gen_kwargs,
             )
             async for chunk in stream:
                 raw += chunk
+                if found_tool:
+                    # The call is closed and the seat is kept: nothing more
+                    # is for the reader. Wait for the turn to end itself, so
+                    # that the seat ends on it; a model that writes on is cut.
+                    after_call += 1
+                    if after_call > _AFTER_CALL_CHUNKS:
+                        break
+                    continue
                 unread += 1
                 # CONTENT ONLY (2026-11-22). This loop used to stream the raw
                 # text, which was right for the one model it had ever served
@@ -1257,9 +1501,11 @@ async def stream_tool_completion(
                 if unread < _PHASE_EVERY_CHUNKS and not any(c in chunk for c in "<>[]"):
                     continue
                 unread = 0
-                accumulated = _content_so_far(raw, prefilled)
+                accumulated = bare_call_as_tagged(_content_so_far(raw, prefilled))
                 if len(accumulated) < yielded_up_to:
                     continue  # a marker took back what was held; wait
+                if yielded_up_to == 0 and may_open_bare_call(accumulated):
+                    continue  # it may be a call with no tags: nothing is sent yet
 
                 # Check if we've started seeing a tool call marker
                 start_idx = accumulated.find(TOOL_CALL_START)
@@ -1277,8 +1523,12 @@ async def stream_tool_completion(
                     # Check if the closing marker has arrived
                     end_idx = accumulated.find(TOOL_CALL_END, start_idx)
                     if end_idx != -1:
-                        # Full tool call captured — stop streaming
+                        # Full tool call captured — stop streaming. On a kept
+                        # seat the stream is read to the turn's own end (see
+                        # the top of this loop); elsewhere it is cut here.
                         found_tool = True
+                        if seat.kept:
+                            continue
                         break
                     # A second call opened after a first one with a body and
                     # no closer: the first is the call (tools/protocol.py,
@@ -1288,10 +1538,16 @@ async def stream_tool_completion(
                     if next_idx != -1 and accumulated[body_from:next_idx].strip():
                         found_tool = True
                         break
-                    # The call is whole and the model is writing on without
-                    # closing it: what follows is a result it made up.
+                    # The call is whole though no closer has come. A model
+                    # that ends its turn there (a native tool message has no
+                    # closer of ours) does so within a token or two, and on a
+                    # kept seat that end is waited for; one that writes on is
+                    # making up a result, and is cut: at once where the seat
+                    # is not kept, after the wait where it is.
                     if open_call_is_whole(accumulated[start_idx:]):
                         found_tool = True
+                        if seat.kept:
+                            continue
                         break
                     # else: keep accumulating until </tool_call> arrives
                 else:
@@ -1307,12 +1563,17 @@ async def stream_tool_completion(
                             emit = new_text[:-safety]
                             yield (emit, False)
                             yielded_up_to += len(emit)
+            else:
+                ended = True
+            if found_tool and ended:
+                # Read to the turn's end: what came after the closer counts.
+                accumulated = bare_call_as_tagged(_content_so_far(raw, prefilled))
             if not found_tool:
                 # The stream ended: read its phases one last time. A call
                 # still open here is a call all the same — the model ended
                 # its turn on it and left the closer off (Flint, 2026-11-22;
                 # until then the open call was flushed to the reader as text).
-                accumulated = _content_so_far(raw, prefilled)
+                accumulated = bare_call_as_tagged(_content_so_far(raw, prefilled))
                 start_idx = accumulated.find(TOOL_CALL_START)
                 if start_idx != -1:
                     found_tool = True
@@ -1336,11 +1597,16 @@ async def stream_tool_completion(
             _close = getattr(stream, "aclose", None)
             if _close is not None:
                 await _close()
-            if backend.capabilities.manual_pooling and instance is not None:
-                await backend.release_instance(instance)
+            await seat.round_over()
 
         if not found_tool:
-            # No tool call — flush remaining buffer and finish
+            # No tool call — flush remaining buffer and finish. The seat goes
+            # back FIRST: what is left to send needs no seat, and a consumer
+            # is not obliged to come back for it promptly (a socket that has
+            # its answer may leave this generator suspended at its last yield
+            # until it is collected; 24 seats were held that way by 16 askers,
+            # 2026-11-25).
+            await seat.release()
             if len(accumulated) > yielded_up_to:
                 remaining = accumulated[yielded_up_to:].rstrip()
                 if remaining:
@@ -1357,6 +1623,7 @@ async def stream_tool_completion(
             # A call that cannot be run: unreadable, or made in the last
             # round, where no generation is left to read its result. The
             # words before it have been sent; the markup never is.
+            await seat.release()  # before the last yield, as above
             if tc is None:
                 log.warning("⚠️ Unreadable tool call in stream — ending without it")
             else:
@@ -1383,11 +1650,18 @@ async def stream_tool_completion(
             result_json = f'{{"error": "{exc}"}}'
 
         # Build next conversation turn
-        pre_call = accumulated[: accumulated.index(tc.raw_match)].strip()
+        at = accumulated.index(tc.raw_match)
+        pre_call = accumulated[:at].strip()
         assistant_msg = f"{pre_call}\n{tc.raw_match}" if pre_call else tc.raw_match
+        result_text = format_tool_result(tc.name, result_json)
         messages.append({"role": "assistant", "content": assistant_msg})
-        messages.append(
-            {"role": "user", "content": format_tool_result(tc.name, result_json)}
+        messages.append({"role": "user", "content": result_text})
+        # The seat is built on when the stream ended by itself with the call
+        # as the last thing in the answer; otherwise it starts over.
+        await seat.next_round(
+            result_text,
+            clean=ended and _nothing_after_call(accumulated[at + len(tc.raw_match) :]),
+            tokenizer=tokenizer,
         )
         # Loop continues — next iteration streams the tool-augmented response
 
