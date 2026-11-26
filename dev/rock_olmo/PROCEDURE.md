@@ -10943,3 +10943,56 @@ Four wrong first names in five, and nineteen wrong cleared names in twenty, leav
 **Limits.** Greedy only; 100 tuples; 149 – 200 wrong first names a cell, so a share of them carries about ±6 points and r66's slightly closer fit than r61's (22 – 23 against 16 – 20 % near a subset) is not separable. The blocks are at reference positions, so ±5 is what a handheld could not exclude, not a jittered measurement. The levels are r61's corpus for every model. The declared-slot rows are not read here.
 
 **What follows (the direction is the operator's).** Nothing is registered. If the reading holds, the levers are on verification rather than on telling twins apart: a row that makes the model check a name against the block (its bands present or missing; with LIBS its elements against the line), with wrong candidates drawn as the model draws them — well-trained minerals sharing the strongest band — and the same check at the crowded sizes, where the name leaves the block most.
+
+### 31n. The absent row — its form, its rule checked on the rows on file, and the price off r61's held end; PROPOSED, not registered, nothing built (2026-11-26; operator: "Can you show me what that proposed line would look like?" and then "This seems worth a try. Can you price it off of r61?")
+
+**The row** — the assign row's twin. Assign writes the block's bands that are the name's; this writes the name's own strongest bands that the block lacks, or the stop. Shown on a real miss (tuple 91 at three minerals with LIBS — heterosite, parsonsite, braunite — where r66 answered albite):
+
+    <sample>
+    <elements>Fe Mn O P Pb Si U</elements>
+    <raman resolution_cm1="1">…the whole block, 24 bands…</raman>
+    <phase id="1"><species>Albite</species></phase>          a candidate, declared as a name is
+    <absent id="1" content="bands">…</absent>                the blank: <band>2 8 9</band><band>4 7 8</band>
+    </sample>
+
+With `Heterosite` declared the answer is the stop (nothing absent), as the diff answers when nothing is left. With LIBS an elements twin, `<absent id="1" content="elements">`: `Al Na` for albite, the stop for a right name.
+
+**The rule.** Of the name's three strongest reference bands, those with no band of the block within the row's own instrument tolerance (lab ±2, portable ±3, handheld ±5), strongest first; the elements twin, the name's elements the line does not show. The wrong names drawn as the model draws them (§31n: well-trained minerals with a band on the block's strongest band), half the rows a right name. In the chain beside the slot — the name stands unless the row lists something, then the next candidate is asked — and always on the WHOLE block.
+
+**The rule on the rows on file** (a scratch read, not registered: `~/tmp/check_row_sketch_2026-11-26.py`; the probe's blocks are on a 1 cm⁻¹ grid, so ±2 is their own tolerance):
+
+| objected to (one of its three strongest absent from the whole block) | ±2 | ±5 |
+|---|---|---|
+| a right name, the leader (100 a size) | 0 – 1 % | 0 |
+| a right name, a later mineral | 1 – 6.5 % | 1 – 5.5 % |
+| a wrong first name, the bands alone (r61, r64, r66) | 95 – 98 % | 69 – 76 % |
+| a wrong first name, the bands or the line (with LIBS) | 97 – 100 % | 88 – 93 % |
+| a wrong cleared name, against the whole block | 93 – 97 % | 69 – 77 % |
+
+On the cleared block itself 25 – 32 % of the right names would be objected to (a strongest band gone with a removed mineral): hence the whole block. With two bands in place of three: 87 – 90 % of the wrong first names at ±2, 54 – 62 % at ±5. **The retry's ceiling**: where the greedy first name is wrong, a right name is among the 8 samples at temperature 1 on 32 – 48 % of the asks; the rest become refusals, not right names. The same rule in code against a reference table gives these figures with no training; whether the chain may carry the table is the operator's.
+
+**The base.** `p31g-c7-xml10-r61-s2`, the held end: `final_fp32` and `final_moments.safetensors` are on disk, so the stage runs hot at 2.13757e-5 as r64's did, then p31b's anneal. It would be r67.
+
+**Unit costs** (measured). A step 32,768 tokens; at the mix a million xml tokens are 56.6 steps, and a held stage runs 803 steps an hour — the method gives r64's stage 5,084 steps and 6.3 h (5,086 and 6.2 run) and r66's 6,811 and 8.5 h (6,802 and 8.5). An absent row through the packer's tokenizer, on the corpus's two-phase blocks (14 bands at the mean): 206 tokens with two bands listed, 186 with the stop, 187 for the elements twin. **As priced:** a two-phase sample by the recipe's own call carries a wrong name's bands row and a right name's, and with LIBS (47 % of the samples) the two elements twins — 2.94 rows and 568 tokens a sample; flat, every one of the 1,666 minerals the wrong name and the right name as often. One visit for every mineral is 1,666 samples, 4,898 rows, 0.95 M tokens, 54 steps, four minutes.
+
+| every mineral as the wrong name and as the right (visits) | 25 | 50 | 100 |
+|---|---|---|---|
+| samples · rows | 41,650 · 122 k | 83,300 · 245 k | 166,600 · 490 k |
+| the family's tokens (its share of the xml) | 23.7 M (23 %) | 47.3 M (38 %) | 94.7 M (55 %) |
+| the refresh of a10g at r64's and r66's level (10 %, once) | 77.6 M | 77.6 M | 77.6 M |
+| steps · the held stage | 5,732 · **7.1 h** | 7,071 · **8.8 h** | 9,750 · **12.1 h** |
+| with the bench, p31b's anneal (1.2 h) and the readouts (about 3.5 h) | about 12 h | about 13.5 h | about 17 h |
+| replay · papers (a second pass of the pool) | 53 M · 15 % | 65 M · 18 % | 90 M · 25 % |
+
+At 100 visits the family would be 55 % of the xml, more than any stage has carried (r66's new rows were 30 %); with the refresh raised to r66's ratio that stage is 15,538 steps and **19.3 h** held. The family alone is 1.7 / 3.3 / 6.7 h — the refresh is most of the smaller stages, and it is r64's ruling.
+
+**Beside the stage.** The build, about a day with no card: the schema (a new format, xml10 plus this row — r61 has no diff row; the version is declared by hand), the rows with their rule and the flat pairing, the probe (held-out asks as validation sets of their own; the §31g tuples' whole blocks with their members and with the wrong names on file, which is the read at 25 – 56 bands), the chain's check beside the slot with its retry, their tests, the replay and chain scripts. Packing a quarter of an hour. **On hand:** the replay drawn for r64, r65 and r66 (46.8, 14.1 and 62.7 M tokens) is on disk and unseen by r61's lineage, so no draw and no download; the papers are a second pass as r64's were; 302 GB are free where the models are (r64 kept 119 GB, r66 163) and 3.2 TB on the second drive.
+
+**What the price does not settle, the operator's.**
+1. **The visits.** No row has asked this model to write a mineral's bands from its name, so the dose is not known; the diff was learned mineral by mineral and met K1 at 50 visits. The stage can be built for the larger size with a checkpoint each quarter and the row's own validation sets, and stopped at a boundary.
+2. **The blocks.** As priced the rows sit on the corpus's sizes, under the cap of 16 bands. The misses are on blocks of 25 – 56 bands, and r66's facies rows at the cap did not carry there (F3). Rows on such blocks cost 354 tokens at three minerals of 8 bands and 540 at five — each 10,000 samples 0.7 and 1.1 h — and need the ruling on the band limits.
+3. **Three bands or two.** Three suits a first name; a weak later mineral may honestly show only two (the corpus's minor floor).
+4. **The wrong names by rule or harvested** from r61's own answers on training blocks (an inference pass, under an hour of one card for 100,000 blocks at the facies probe's rate).
+5. **The refresh** (above), and **the general guard**: r61's held end stands at the bound (GENERAL 51.7, wikitext 34.0 against 51.0 / 34); r64 and r66 ran 11,888 further steps and the annealed bars held, the wikitext one narrowly (r66: GENERAL 51.86 against 51.48, wikitext 36.34 against 36.50), with debiased MMLU 1.7 under r61.
+
+I make no forecast of the row's size or of what it buys the chain: the retry's ceiling is the only bound on file. No launch without the go.
