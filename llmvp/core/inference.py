@@ -9,6 +9,7 @@ Now uses the pluggable backend system for backend-agnostic inference.
 """
 
 import logging
+import re
 from dataclasses import dataclass
 from typing import Any, AsyncGenerator, List, Optional, Tuple
 
@@ -1056,6 +1057,10 @@ async def run_chat_completion(
 # head, SeqSlot.purge_to). A pool instance is taken and returned round by
 # round as before, and a backend that pools for itself has nothing to keep.
 
+#: Structural markers of the channel families (<|end_message|> and the like):
+#: not counted when a round's writing is measured.
+_STRUCTURAL_MARKER_RE = re.compile(r"<\|[^|<>]{1,40}\|>")
+
 #: Chunks read after a call's closer on a kept seat, waiting for the turn to
 #: end itself (a model writes its end-of-turn right after the closer, in a
 #: token or two). More than this and it is writing on: the stream is cut.
@@ -1611,6 +1616,14 @@ async def _stream_tool_rounds(
             if _close is not None:
                 await _close()
             await seat.round_over()
+            # What the model wrote this round and how much of it the reader
+            # is given: the rest is reasoning. Logged because a thinking
+            # setting is judged by exactly this.
+            log.info(
+                "🧠 round written: %d characters, %d of them answer",
+                len(_STRUCTURAL_MARKER_RE.sub("", raw)),
+                len(accumulated),
+            )
 
         if not found_tool:
             # No tool call — flush remaining buffer and finish. The seat goes
