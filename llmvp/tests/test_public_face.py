@@ -12,6 +12,8 @@ Pinned:
   - introspection is refused whatever graphql.introspection_enabled says.
   - a prompt over app.public_prompt_chars is refused before inference.
   - what fails inside is told to the caller in one fixed sentence.
+  - an answer with nothing in it is asked for once more here, with a notice
+    to a streaming caller meanwhile, and is one fixed sentence if still empty.
   - a stream the caller stops listening to is closed at once.
   - app.public cannot be combined with app.openai_shim.
 """
@@ -292,6 +294,155 @@ async def test_a_refusal_is_one_line_in_the_log_and_no_traceback(schema, calls, 
     assert [r.levelname for r in caplog.records] == ["INFO", "INFO"]
     assert all(r.exc_info is None for r in caplog.records)
     assert all(r.getMessage().startswith("🌐 refused: ") for r in caplog.records)
+
+
+# ── an answer with nothing in it ──────────────────────────────────────
+
+_STREAM = (
+    'subscription { streamCompletion(request: { prompt: "p" }) '
+    "{ text isComplete notice } }"
+)
+
+
+def _chunks(results):
+    assert all(r.errors is None for r in results), results
+    return [r.data["streamCompletion"] for r in results]
+
+
+def _scripted_stream(monkeypatch, *tries):
+    """Each try is a list of (text, is_complete) chunks; returns the list
+    that records each try as it starts and as it is closed."""
+    seen: list = []
+    left = [list(t) for t in tries]
+
+    async def fn(**kwargs):
+        chunks = left.pop(0)
+        seen.append("started")
+        try:
+            for chunk in chunks:
+                yield chunk
+        finally:
+            seen.append("closed")
+
+    monkeypatch.setattr(inference, "stream_completion", fn)
+    return seen
+
+
+@pytest.mark.asyncio
+async def test_an_empty_streamed_answer_is_asked_for_again_with_a_notice(
+    schema, monkeypatch
+):
+    seen = _scripted_stream(
+        monkeypatch,
+        [("", True)],
+        [("It moves ", False), ("1.", False), ("", True)],
+    )
+    chunks = _chunks(await _subscribe(schema, _STREAM))
+    assert chunks == [
+        # The empty answer's completion is NOT sent; this is, in its place.
+        {"text": "", "isComplete": False, "notice": public_face.TAKING_LONGER},
+        {"text": "It moves ", "isComplete": False, "notice": ""},
+        {"text": "1.", "isComplete": False, "notice": ""},
+        {"text": "", "isComplete": True, "notice": ""},
+    ]
+    # The first try was closed before the second began.
+    assert seen == ["started", "closed", "started", "closed"]
+
+
+@pytest.mark.asyncio
+async def test_white_space_alone_is_an_empty_answer(schema, monkeypatch):
+    _scripted_stream(
+        monkeypatch, [("\n", False), (" ", True)], [("Yes.", False), ("", True)]
+    )
+    chunks = _chunks(await _subscribe(schema, _STREAM))
+    assert [c["notice"] for c in chunks if c["notice"]] == [public_face.TAKING_LONGER]
+    assert "".join(c["text"] for c in chunks).strip() == "Yes."
+    assert chunks[-1]["isComplete"] is True
+
+
+@pytest.mark.asyncio
+async def test_two_empty_tries_end_in_one_fixed_sentence(schema, monkeypatch):
+    seen = _scripted_stream(monkeypatch, [("", True)], [("", True)])
+    chunks = _chunks(await _subscribe(schema, _STREAM))
+    assert chunks == [
+        {"text": "", "isComplete": False, "notice": public_face.TAKING_LONGER},
+        {"text": public_face.NO_ANSWER, "isComplete": True, "notice": ""},
+    ]
+    assert seen.count("started") == public_face.EMPTY_TRIES == 2
+
+
+@pytest.mark.asyncio
+async def test_an_answer_with_text_is_never_asked_for_twice(schema, calls):
+    chunks = _chunks(await _subscribe(schema, _STREAM))
+    assert [c["text"] for c in chunks] == ["a", "b", ""]
+    assert all(c["notice"] == "" for c in chunks)
+    assert [name for name, _ in calls] == ["stream"]
+
+
+@pytest.mark.asyncio
+async def test_a_caller_that_does_not_ask_for_the_notice_is_served_as_before(
+    schema, monkeypatch
+):
+    """The site as it was written: `{ text isComplete }`. The notice chunk
+    reaches it as an empty piece of text, and the answer after it."""
+    _scripted_stream(monkeypatch, [("", True)], [("Yes.", False), ("", True)])
+    results = await _subscribe(
+        schema,
+        'subscription { streamCompletion(request: { prompt: "p" }) '
+        "{ text isComplete } }",
+    )
+    assert _chunks(results) == [
+        {"text": "", "isComplete": False},
+        {"text": "Yes.", "isComplete": False},
+        {"text": "", "isComplete": True},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_failure_in_the_second_try_is_the_one_fixed_sentence(
+    schema, monkeypatch
+):
+    tries = []
+
+    async def fn(**kwargs):
+        tries.append(1)
+        if len(tries) == 2:
+            raise RuntimeError("seat 4 on fire")
+        yield ("", True)
+
+    monkeypatch.setattr(inference, "stream_completion", fn)
+    results = await _subscribe(schema, _STREAM)
+    assert results[0].data["streamCompletion"]["notice"] == public_face.TAKING_LONGER
+    assert [e.message for r in results for e in (r.errors or [])] == [
+        public_face.COULD_NOT_ANSWER
+    ]
+
+
+@pytest.mark.asyncio
+async def test_an_empty_whole_answer_is_asked_for_again(schema, monkeypatch):
+    texts = ["", "It moves 1."]
+    asked = []
+
+    async def run(**kwargs):
+        asked.append(kwargs)
+        return CompletionOutcome(text=texts.pop(0), tokens_generated=4)
+
+    monkeypatch.setattr(inference, "run_completion", run)
+    result = await schema.execute(
+        'query { completion(request: { prompt: "p" }) { text tokensGenerated } }'
+    )
+    assert result.errors is None
+    assert result.data["completion"] == {"text": "It moves 1.", "tokensGenerated": 4}
+    assert len(asked) == 2
+
+    # Empty twice: the fixed sentence, and no third try.
+    texts[:] = ["", " ", "never asked for"]
+    asked.clear()
+    result = await schema.execute(
+        'query { completion(request: { prompt: "p" }) { text } }'
+    )
+    assert result.data["completion"]["text"] == public_face.NO_ANSWER
+    assert len(asked) == 2
 
 
 # ── a caller that stops listening ─────────────────────────────────────

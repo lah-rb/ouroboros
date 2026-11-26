@@ -23,6 +23,13 @@ What is fixed for a public caller:
   - introspection: off, whatever graphql.introspection_enabled says.
   - errors: what goes wrong inside is logged here and told to the caller in
     one fixed sentence.
+  - an answer with nothing in it: asked for once more HERE, so that a caller
+    never has to. A model can spend its whole budget reasoning and write
+    nothing; the site used to see the empty answer and ask again itself.
+    While the second try runs, a streaming caller is sent a NOTICE (a field
+    of its own on the chunk, not part of the answer's text) that this is
+    taking longer; if the second try is empty too, the answer is one fixed
+    sentence saying so.
 
 The GraphQL names (HealthStatus, CompletionRequest, CompletionResponse,
 CompletionChunk) and the six health fields are those the first LLMvp server
@@ -47,6 +54,16 @@ log = logging.getLogger("llm-mvp")
 
 # The one thing a caller is told when the server could not answer.
 COULD_NOT_ANSWER = "The server could not answer just now. Please try again."
+# How many times a question is put to the model before an empty answer is
+# accepted as its answer.
+EMPTY_TRIES = 2
+# What the answer is when every try came back with nothing.
+NO_ANSWER = (
+    "Sorry, I couldn't come up with an answer that time. Please try asking again."
+)
+# What a streaming caller is told, beside the answer, when a try came back
+# with nothing and the question is being asked again.
+TAKING_LONGER = "This is taking longer than expected. Still working on it."
 
 
 class PublicError(Exception):
@@ -88,6 +105,10 @@ class PublicChunk:
 
     text: str
     is_complete: bool
+    # Word from the server about the answer, never part of it (TAKING_LONGER).
+    # Empty on every other chunk. A caller that does not ask for the field
+    # sees such a chunk as an empty piece of text.
+    notice: str = ""
 
 
 def _prompt(request: PublicRequest) -> str:
@@ -133,15 +154,19 @@ class Query:
         prompt = _prompt(request)
         run = inference.run_tool_completion if use_tools else inference.run_completion
         try:
-            outcome = await graphql_api._run_retiring_on_disconnect(
-                info, lambda: run(prompt=prompt)
-            )
+            for attempt in range(1, EMPTY_TRIES + 1):
+                outcome = await graphql_api._run_retiring_on_disconnect(
+                    info, lambda: run(prompt=prompt)
+                )
+                if outcome.text.strip():
+                    break
+                log.info("🌐 empty answer (try %d of %d)", attempt, EMPTY_TRIES)
         except Exception:
             log.exception("🌐 public completion failed")
             raise PublicError(COULD_NOT_ANSWER) from None
         budget = inference.resolve_max_tokens(None)
         return PublicCompletion(
-            text=outcome.text,
+            text=outcome.text if outcome.text.strip() else NO_ANSWER,
             tokens_generated=outcome.tokens_generated,
             truncated=(
                 outcome.tokens_generated >= budget
@@ -167,19 +192,32 @@ class Subscription:
             if use_tools
             else inference.stream_completion
         )
-        stream = stream_fn(prompt=prompt)
-        try:
-            async for text, is_complete in stream:
-                yield PublicChunk(text=text, is_complete=is_complete)
-        except Exception:
-            log.exception("🌐 public stream failed")
-            raise PublicError(COULD_NOT_ANSWER) from None
-        finally:
-            # A caller may stop listening mid-answer (the site does after two
-            # minutes). Close the stream here, so that its seat is given back
-            # now and in order, not whenever the abandoned generator happens
-            # to be finalized.
-            await stream.aclose()
+        for attempt in range(1, EMPTY_TRIES + 1):
+            stream = stream_fn(prompt=prompt)
+            said = False  # this try has sent the caller some text
+            try:
+                async for text, is_complete in stream:
+                    said = said or bool(text.strip())
+                    if is_complete and not said:
+                        break  # an answer with nothing in it is not sent
+                    yield PublicChunk(text=text, is_complete=is_complete)
+                    if is_complete:
+                        return
+            except Exception:
+                log.exception("🌐 public stream failed")
+                raise PublicError(COULD_NOT_ANSWER) from None
+            finally:
+                # A caller may stop listening mid-answer (the site does after
+                # two minutes). Close the stream here, so that its seat is
+                # given back now and in order, not whenever the abandoned
+                # generator happens to be finalized.
+                await stream.aclose()
+            if said:
+                return  # text was sent and the stream ended without its last chunk
+            log.info("🌐 empty answer (try %d of %d)", attempt, EMPTY_TRIES)
+            if attempt < EMPTY_TRIES:
+                yield PublicChunk(text="", is_complete=False, notice=TAKING_LONGER)
+        yield PublicChunk(text=NO_ANSWER, is_complete=True)
 
 
 class PublicSchema(strawberry.Schema):
