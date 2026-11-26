@@ -1426,6 +1426,15 @@
       "run_dir": "~/models/rock-olmo/p31l-c7-xml11-r66-s2a",
       "result": "§31m r66, annealed (p31b's anneal; r64-s2a the control) — a candidate on the facies task, level with r61 on the guards. The facies first name right on 87.8 % of held-out rock compositions (r61 70.0, +17.8). The diff: with one mineral left K1 is now MET (put back when held 95.4 %, when not 4.7 %; 21 % of §28d's misses, 33 % of its false put-backs); blocks of two and more minerals stay at §28d's row; the extension for every mineral kept about a third of the dose arm's per-mineral lift, all in the false put-backs. In the chain the diff beside the removal costs at three minerals (−4.0) and is level at five; the standard two-mineral chain with it 87.0 (FAILS); as run 91.9 / 76.9 (G1 holds). The facies row does not carry to the probe tuples' longer blocks (first family −3.3 against r61, F3). G3 holds six of seven (the matrix's read outside upward). GENERAL 51.86, wikitext 36.34 (G4 holds); full MMLU 25.36 raw / 28.17 debiased — 2.3 under r64, 1.7 under r61: flagged (PROCEDURE §31m Result)",
       "fp32": "~/models/rock-olmo/p31l-c7-xml11-r66-s2a/final_fp32"
+    },
+    {
+      "name": "p31m-c7-xml12-r67-s2",
+      "date": "2026-11-26",
+      "parent": "p31g-c7-xml10-r61-s2",
+      "path": "~/models/rock-olmo/p31m-c7-xml12-r67-s2/final",
+      "run_dir": "~/models/rock-olmo/p31m-c7-xml12-r67-s2",
+      "result": "running: §31n the absent row (a name checked against the block) added at r61's held end: one stage of v7/stage2a12m (xml12: 166,600 two-phase samples, every mineral 100 times the wrong name and about 100 the right, the bands form and with LIBS the elements form; a 10 % refresh of a10g, replay 30 %) held at 2.13757e-5 from p31g-c7-xml10-r61-s2 with its moments, the quarter checkpoints kept; Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31n)",
+      "fp32": "~/models/rock-olmo/p31m-c7-xml12-r67-s2/final_fp32"
     }
   ],
   "groups": [
@@ -2073,6 +2082,15 @@
       "models": [
         "p31l-c7-xml11-r66-s2",
         "p31l-c7-xml11-r66-s2a"
+      ]
+    },
+    {
+      "r": 67,
+      "launched": "2026-11-26",
+      "section": "31m",
+      "design": "running: §31n the absent row (a name checked against the block) added at r61's held end: one stage of v7/stage2a12m (xml12: 166,600 two-phase samples, every mineral 100 times the wrong name and about 100 the right, the bands form and with LIBS the elements form; a 10 % refresh of a10g, replay 30 %) held at 2.13757e-5 from p31g-c7-xml10-r61-s2 with its moments, the quarter checkpoints kept; Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31n)",
+      "models": [
+        "p31m-c7-xml12-r67-s2"
       ]
     }
   ]
