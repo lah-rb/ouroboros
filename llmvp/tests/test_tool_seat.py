@@ -26,6 +26,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from core import inference  # noqa: E402
+from core.pair_times import parse_line  # noqa: E402
 
 _HEAD = 4  # tokens of the pinned head
 _EOG = "eog"  # the stream ends on an end-of-generation token
@@ -34,6 +35,12 @@ _TWO = "two-token stop"  # ... on a stop string of two: its first is fed
 _STOP_ONE, _STOP_TWO = 901, (902, 903)
 _CALL = '<tool_call>{"name": "card_lookup", "params": {"query": "Liliel"}}</tool_call>'
 _RESULT = 'Tool result for card_lookup: {"dice": "D8"}'
+
+
+def _pieces(text: str) -> list:
+    """The chunks a scripted generation comes in: a marker whole, the rest in
+    pieces of up to five characters. One chunk stands for one token."""
+    return re.findall(r"<[^<>]*>|[^<]{1,5}", text)
 
 
 class _Seat:
@@ -107,7 +114,7 @@ class _Engine:
         )
         seat.input_ids += dynamic
         seat.n_tokens += len(dynamic)
-        pieces = re.findall(r"<[^<>]*>|[^<]{1,5}", text)
+        pieces = _pieces(text)
         return pieces, ending, seat.n_tokens
 
     @staticmethod
@@ -594,3 +601,94 @@ def test_nothing_after_the_call():
     assert inference._nothing_after_call("\n  \n")
     assert inference._nothing_after_call("\n```\n")  # the fence it was written in
     assert not inference._nothing_after_call("\nDone.")
+
+
+# ── The line the pair leaves in the log (core/pair_times.py) ─────────────
+
+
+def _pair_lines(caplog) -> list:
+    return [f for f in map(parse_line, caplog.messages) if f]
+
+
+_ANSWER = "Liliel is a Character."
+# Both rounds' tokens: the call's ends on a stop of one token, which the seat
+# counts as written; the answer's ends on an end-of-generation token.
+_BOTH_ROUNDS = len(_pieces(_CALL)) + 1 + len(_pieces(_ANSWER))
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_a_tool_answer_leaves_one_line_that_counts_every_round(
+    monkeypatch, caplog, whole
+):
+    caplog.set_level("INFO", logger="llm-mvp")
+    engine = _Engine([(_CALL, _ONE), (_ANSWER, _EOG)])
+    engine.seats_in_use = lambda: (len(engine.seats) - len(engine.released), 4)
+    text, calls, engine = _run(monkeypatch, None, whole=whole, engine=engine)
+    assert text == _ANSWER and len(calls) == 1
+    (line,) = _pair_lines(caplog)
+    assert line["mode"] == ("tool" if whole else "stream-tool")
+    assert line["outcome"] == "answered" and line["tries"] == 1
+    assert line["generations"] == 2
+    assert line["tokens"] == _BOTH_ROUNDS and not line["tokens_estimated"]
+    assert line["first_token"] is not None and line["first_text"] is not None
+    # Its own seat, held from the first round to the last, of the four.
+    assert (line["seats_busy"], line["seats_total"]) == (1, 4)
+    assert (line["seats_low"], line["seats_high"]) == (1, 1)
+
+
+def test_a_round_that_left_no_count_is_estimated_not_counted_twice(monkeypatch, caplog):
+    """A kept seat still shows its previous round's count when a round leaves
+    none of its own."""
+    caplog.set_level("INFO", logger="llm-mvp")
+    engine = _Engine([(_CALL, _ONE), (_ANSWER, _EOG)])
+    close = engine._close
+
+    def close_first_only(seat, start, written, fed, reason):
+        kept = seat._last_completion_tokens
+        close(seat, start, written, fed, reason)
+        if kept is not None:
+            seat._last_completion_tokens = kept  # the second round leaves none
+
+    engine._close = close_first_only
+    text, _calls, engine = _run(monkeypatch, None, engine=engine)
+    assert text == _ANSWER
+    (line,) = _pair_lines(caplog)
+    assert line["generations"] == 2 and line["tokens_estimated"]
+    assert line["tokens"] == (
+        len(_pieces(_CALL)) + 1 + inference._approximate_token_count(_ANSWER)
+    )
+
+
+def test_the_line_is_written_before_the_last_piece_is_handed_over(monkeypatch, caplog):
+    caplog.set_level("INFO", logger="llm-mvp")
+    engine = _Engine([("It moves 1 space.", _EOG)])
+    written_when = []
+
+    async def collect():
+        stream = inference.stream_tool_completion("question")
+        async for _text, done in stream:
+            if done:
+                written_when.append(len(_pair_lines(caplog)))
+                # ... and the generator is left where it is, never closed.
+                return
+
+    _prepare(monkeypatch, engine)
+    asyncio.run(collect())
+    assert written_when == [1]
+
+
+def test_an_asker_who_hangs_up_leaves_a_line_that_says_so(monkeypatch, caplog):
+    caplog.set_level("INFO", logger="llm-mvp")
+    engine = _Engine([("It moves 1 space, and then some more.", _EOG)])
+
+    async def hang_up():
+        stream = inference.stream_tool_completion("question")
+        async for _text, _done in stream:
+            break
+        await stream.aclose()
+
+    _prepare(monkeypatch, engine)
+    asyncio.run(hang_up())
+    (line,) = _pair_lines(caplog)
+    assert line["outcome"] == "asker left" and line["generations"] == 1
+    assert engine.released == [engine.seats[0]]

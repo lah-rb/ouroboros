@@ -10,6 +10,7 @@ Now uses the pluggable backend system for backend-agnostic inference.
 
 import logging
 import re
+import time
 from dataclasses import dataclass
 from typing import Any, AsyncGenerator, List, Optional, Tuple
 
@@ -25,6 +26,7 @@ from inference.tokenizer import (
     flow_head_tokens,
 )
 from core.interaction_logger import log_interaction
+from core.pair_times import PairTimes
 from formats.registry import get_renderer as _get_format_renderer
 
 # Live view, not a snapshot — a snapshot here outlives a model swap.
@@ -452,6 +454,93 @@ async def _get_backend(model: Optional[str] = None):
     return backend
 
 
+async def _take_instance(backend, times: PairTimes) -> Any:
+    """backend.acquire_instance(), with the wait for it counted in the pair's
+    times (core/pair_times.py)."""
+    asked = time.monotonic()
+    instance = await backend.acquire_instance()
+    times.seat_taken(backend, time.monotonic() - asked)
+    return instance
+
+
+def _generation_over(
+    times: PairTimes,
+    backend: Any,
+    target: Any,
+    raw: str,
+    wrote_from: Optional[float],
+    already: Any = None,
+) -> Any:
+    """Fold a generation that has just closed into its pair's times.
+
+    ``target`` is what the backend leaves its token count on (the instance,
+    or the backend itself); ``wrote_from`` is when the generation's first
+    token came, None if none did. ``already`` is the count a previous round on
+    the same seat was counted by: a round that left no count of its own is
+    estimated from ``raw``, never counted by its predecessor's. Returns the
+    count this round was counted by, for the next round's ``already``."""
+    tokens = getattr(target, "_last_completion_tokens", None)
+    if tokens is already:
+        tokens = None
+    seconds = time.monotonic() - wrote_from if wrote_from is not None else 0.0
+    if tokens is None:
+        times.generation(_approximate_token_count(raw), seconds, estimated=bool(raw))
+    else:
+        times.generation(len(tokens), seconds)
+    times.seats(backend)
+    return already if tokens is None else tokens
+
+
+def _whole_generation_over(
+    times: PairTimes,
+    backend: Any,
+    target: Any,
+    raw: str,
+    started: float,
+    already: Any = None,
+) -> Any:
+    """_generation_over for a generation that came back whole. Its writing is
+    the span the backend measured (a batched seat keeps one), else all the
+    time since ``started``; its first token is placed where the writing
+    began."""
+    wrote = float(getattr(target, "_last_decode_s", 0) or 0) or (
+        time.monotonic() - started
+    )
+    times.token(ago=wrote)
+    return _generation_over(
+        times, backend, target, raw, time.monotonic() - wrote, already
+    )
+
+
+async def _pair_stream(
+    pieces: AsyncGenerator[Tuple[str, bool], None], times: PairTimes, own: bool
+) -> AsyncGenerator[Tuple[str, bool], None]:
+    """A completion's stream handed on, with the pair's first text marked.
+
+    When the pair is this completion's own (``own``), its line is written
+    here: BEFORE the last piece is handed over, because a consumer that has
+    its answer need not come back for more, or when the stream ends any other
+    way. Whatever ends this stream, the inner one is closed here and in
+    order, not left for the collector."""
+    try:
+        async for text, is_complete in pieces:
+            if text.strip():
+                times.text()
+            if is_complete and own:
+                times.log()
+            yield (text, is_complete)
+        if own:
+            times.log()
+    except Exception:
+        if own:
+            times.log("failed")
+        raise
+    finally:
+        await pieces.aclose()
+        if own:
+            times.log("asker left")
+
+
 async def run_completion(
     prompt: str,
     max_tokens: Optional[int] = None,
@@ -461,6 +550,7 @@ async def run_completion(
     flow_key: Optional[str] = None,
     reasoning: Optional[str] = None,
     request_id: Optional[str] = None,
+    times: Optional[PairTimes] = None,
 ) -> Tuple[str, int]:
     """
     Run a non-streaming completion.
@@ -481,6 +571,11 @@ async def run_completion(
         RuntimeError: If static buffer not loaded
         ValueError: If prompt is empty or exceeds context window
     """
+    # The line this question and its answer leave in the log: ours to
+    # write unless the caller keeps the pair's times itself.
+    own_times = times is None
+    times = times or PairTimes(prompt or "", "whole")
+
     if not prompt:
         raise ValueError("`prompt` must be a non-empty string")
 
@@ -559,7 +654,7 @@ async def run_completion(
     instance = None
 
     if backend.capabilities.manual_pooling:
-        instance = await backend.acquire_instance()
+        instance = await _take_instance(backend, times)
 
     try:
         # Build extra kwargs for grammar support
@@ -586,6 +681,7 @@ async def run_completion(
         # stashes per-request cache telemetry (_last_*) — the pooled instance,
         # or the backend itself when not manually pooled.
         gen_target = instance or backend
+        started = time.monotonic()
         answer = await backend.generate_async(
             instance=gen_target,
             prompt_tokens=full_prompt,
@@ -593,6 +689,8 @@ async def run_completion(
             temperature=temperature,
             **gen_kwargs,
         )
+
+        _whole_generation_over(times, backend, gen_target, answer, started)
 
         # Capture raw output for training before any post-processing
         from core.interaction_logger import log_raw_generation
@@ -668,6 +766,10 @@ async def run_completion(
                 reasoning_tokens * 100.0 / real_gen,
             )
 
+        if answer.strip():
+            times.text()
+        if own_times:
+            times.log()
         return CompletionOutcome(
             text=answer,
             tokens_generated=tokens_generated,
@@ -703,9 +805,15 @@ async def run_completion(
             ),
         )
 
+    except Exception:
+        if own_times:
+            times.log("failed")
+        raise
     finally:
         if backend.capabilities.manual_pooling and instance is not None:
             await backend.release_instance(instance)
+        if own_times:
+            times.log("asker left")
 
 
 async def run_raw_completion(
@@ -802,11 +910,12 @@ async def run_raw_completion(
             await backend.release_instance(instance)
 
 
-async def stream_completion(
+def stream_completion(
     prompt: str,
     max_tokens: Optional[int] = None,
     temperature: Optional[float] = None,
     grammar: Optional[str] = None,
+    times: Optional[PairTimes] = None,
 ) -> AsyncGenerator[Tuple[str, bool], None]:
     """
     Run a streaming completion.
@@ -815,6 +924,9 @@ async def stream_completion(
         prompt: User prompt text
         max_tokens: Maximum tokens to generate (uses config default if None)
         temperature: Sampling temperature (uses config default if None)
+        times: The pair's times, when the caller keeps them and writes the
+            pair's log line itself (core/pair_times.py); else made and
+            written here.
 
     Yields:
         Tuple of (text_chunk, is_complete)
@@ -823,6 +935,21 @@ async def stream_completion(
         RuntimeError: If static buffer not loaded
         ValueError: If prompt is empty or exceeds context window
     """
+    own = times is None
+    times = times or PairTimes(prompt or "", "stream")
+    return _pair_stream(
+        _stream_plain(prompt, max_tokens, temperature, grammar, times), times, own
+    )
+
+
+async def _stream_plain(
+    prompt: str,
+    max_tokens: Optional[int],
+    temperature: Optional[float],
+    grammar: Optional[str],
+    times: PairTimes,
+) -> AsyncGenerator[Tuple[str, bool], None]:
+    """stream_completion's stream, before the pair's line is seen to."""
     if not prompt:
         raise ValueError("`prompt` must be a non-empty string")
 
@@ -853,8 +980,10 @@ async def stream_completion(
     instance = None
 
     if backend.capabilities.manual_pooling:
-        instance = await backend.acquire_instance()
+        instance = await _take_instance(backend, times)
 
+    wrote_from = None  # when the first token came
+    written: List[str] = []  # every chunk, reasoning too
     try:
         delim = _get_delimiter()
         buffer = ""
@@ -875,6 +1004,10 @@ async def stream_completion(
             max_tokens=max_tokens,
             temperature=temperature,
         ):
+            if wrote_from is None:
+                wrote_from = time.monotonic()
+                times.token()
+            written.append(chunk)
             if not delim:
                 # No delimiter, yield everything
                 if chunk:
@@ -940,6 +1073,9 @@ async def stream_completion(
         yield ("", True)
 
     finally:
+        _generation_over(
+            times, backend, instance or backend, "".join(written), wrote_from
+        )
         if backend.capabilities.manual_pooling and instance is not None:
             await backend.release_instance(instance)
 
@@ -1134,9 +1270,13 @@ def _nothing_after_call(tail: str) -> bool:
 class _ToolSeat:
     """The seat (or pool instance) of one tool-using answer."""
 
-    def __init__(self) -> None:
+    def __init__(self, times: Optional[PairTimes] = None) -> None:
         self.backend: Any = None
         self.instance: Any = None
+        # The pair's times (core/pair_times.py). Kept by whoever asked; a
+        # seat nobody keeps times for has its own, which are never written.
+        self.times = times or PairTimes("", "seat")
+        self._counted: Any = None  # the token count the last round left
         self.kept = False  # a batched seat: ours until the answer is done
         self._append: Optional[list] = None  # next round's tokens, on top
         self.rounds_appended = 0
@@ -1147,10 +1287,26 @@ class _ToolSeat:
         for itself)."""
         self.backend = backend
         if self.instance is None and backend.capabilities.manual_pooling:
-            self.instance = await backend.acquire_instance()
+            self.instance = await _take_instance(backend, self.times)
             self.kept = hasattr(self.instance, "purge_to")
             self._append = None
+            self._counted = None
         return self.instance
+
+    def round_written(self, raw: str, wrote_from: Optional[float]) -> None:
+        """A streamed round is closed: fold it into the pair's times. Called
+        BEFORE round_over, which may give the instance and its count back."""
+        target = self.instance if self.instance is not None else self.backend
+        self._counted = _generation_over(
+            self.times, self.backend, target, raw, wrote_from, self._counted
+        )
+
+    def whole_round_written(self, raw: str, started: float) -> None:
+        """round_written for a round that came back whole."""
+        target = self.instance if self.instance is not None else self.backend
+        self._counted = _whole_generation_over(
+            self.times, self.backend, target, raw, started, self._counted
+        )
 
     def prompt(self, static_tokens, messages: list, tokenizer) -> tuple:
         """(prompt tokens, generate kwargs, tokens the stream will hold)."""
@@ -1226,6 +1382,7 @@ async def run_tool_completion(
     temperature: Optional[float] = None,
     grammar: Optional[str] = None,
     request_id: Optional[str] = None,
+    times: Optional[PairTimes] = None,
 ) -> Tuple[str, int]:
     """
     Run a completion with tool-call support.
@@ -1243,21 +1400,34 @@ async def run_tool_completion(
     tools_cfg = config.tools
     if not tools_cfg.enabled:
         return await run_completion(
-            prompt, max_tokens, temperature, request_id=request_id
+            prompt, max_tokens, temperature, request_id=request_id, times=times
         )
 
+    own_times = times is None
+    times = times or PairTimes(prompt or "", "tool")
     max_tokens = resolve_max_tokens(max_tokens)
     temperature = resolve_temperature(temperature)
 
     # Start with the user's original prompt
     messages: list = [{"role": "user", "content": prompt}]
-    seat = _ToolSeat()
+    seat = _ToolSeat(times)
     try:
-        return await _run_tool_rounds(
+        outcome = await _run_tool_rounds(
             prompt, messages, seat, max_tokens, temperature, request_id
         )
+        if outcome.text.strip():
+            times.text()
+        if own_times:
+            times.log()
+        return outcome
+    except Exception:
+        if own_times:
+            times.log("failed")
+        raise
     finally:
         await seat.release()
+        if own_times:
+            times.log("asker left")
 
 
 async def _run_tool_rounds(
@@ -1299,6 +1469,8 @@ async def _run_tool_rounds(
                 f"per-stream context limit ({config.model.stream_context_limit})."
             )
 
+        started = time.monotonic()
+        whole = ""  # the round as the model wrote it
         try:
             answer = await backend.generate_async(
                 instance=instance or backend,
@@ -1308,6 +1480,7 @@ async def _run_tool_rounds(
                 **gen_kwargs,
                 **({"request_id": str(request_id)} if request_id else {}),
             )
+            whole = answer
             answer = bare_call_as_tagged(
                 _strip_delimiter(
                     answer, prefilled_think=_prefills_think(None), tool_calls=True
@@ -1316,6 +1489,7 @@ async def _run_tool_rounds(
             )
             total_tokens += _approximate_token_count(answer)
         finally:
+            seat.whole_round_written(whole, started)
             await seat.round_over()
 
         # Check for a tool call in the output
@@ -1387,11 +1561,12 @@ async def _run_tool_rounds(
     return CompletionOutcome(text="", tokens_generated=0, generated_tokens=0)
 
 
-async def stream_tool_completion(
+def stream_tool_completion(
     prompt: str,
     max_tokens: Optional[int] = None,
     temperature: Optional[float] = None,
     grammar: Optional[str] = None,
+    times: Optional[PairTimes] = None,
 ) -> AsyncGenerator[Tuple[str, bool], None]:
     """
     Streaming completion with inline tool detection.
@@ -1406,11 +1581,32 @@ async def stream_tool_completion(
        its tokens resume streaming to the client.
 
     Falls back to plain ``stream_completion()`` when tools are disabled.
+
+    ``times``: the pair's times, when the caller keeps them and writes the
+    pair's log line itself (core/pair_times.py); else made and written here.
     """
+    own = times is None
+    times = times or PairTimes(prompt or "", "stream-tool")
+    return _pair_stream(
+        _stream_tool(prompt, max_tokens, temperature, times), times, own
+    )
+
+
+async def _stream_tool(
+    prompt: str,
+    max_tokens: Optional[int],
+    temperature: Optional[float],
+    times: PairTimes,
+) -> AsyncGenerator[Tuple[str, bool], None]:
+    """stream_tool_completion's stream, before the pair's line is seen to."""
     tools_cfg = config.tools
     if not tools_cfg.enabled:
-        async for chunk in stream_completion(prompt, max_tokens, temperature):
-            yield chunk
+        plain = stream_completion(prompt, max_tokens, temperature, times=times)
+        try:
+            async for chunk in plain:
+                yield chunk
+        finally:
+            await plain.aclose()
         return
 
     max_tokens = resolve_max_tokens(max_tokens)
@@ -1418,7 +1614,7 @@ async def stream_tool_completion(
 
     # Conversation turns for multi-round tool use
     messages: list = [{"role": "user", "content": prompt}]
-    seat = _ToolSeat()
+    seat = _ToolSeat(times)
     rounds = _stream_tool_rounds(prompt, messages, seat, max_tokens, temperature)
     try:
         async for piece in rounds:
@@ -1478,6 +1674,7 @@ async def _stream_tool_rounds(
 
         stream = None
         ended = False  # the stream ran to its own end (we did not cut it)
+        wrote_from = None  # when this round's first token came
         try:
             raw = ""  # Everything the model wrote, reasoning and markers too
             accumulated = ""  # Its CONTENT phase so far — all a reader sees
@@ -1495,6 +1692,9 @@ async def _stream_tool_rounds(
                 **gen_kwargs,
             )
             async for chunk in stream:
+                if wrote_from is None:
+                    wrote_from = time.monotonic()
+                    seat.times.token()
                 raw += chunk
                 if found_tool:
                     # The call is closed and the seat is kept: nothing more
@@ -1618,6 +1818,7 @@ async def _stream_tool_rounds(
             _close = getattr(stream, "aclose", None)
             if _close is not None:
                 await _close()
+            seat.round_written(raw, wrote_from)
             await seat.round_over()
             # What the model wrote this round and how much of it the reader
             # is given: the rest is reasoning. Logged because a thinking

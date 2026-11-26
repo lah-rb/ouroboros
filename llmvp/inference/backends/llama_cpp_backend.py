@@ -21,7 +21,7 @@ from core.config import resolve_working_seats
 import os
 import time
 from collections import OrderedDict, deque
-from typing import Any, AsyncGenerator, Dict, Iterator, List, Optional
+from typing import Any, AsyncGenerator, Dict, Iterator, List, Optional, Tuple
 
 import anyio
 import numpy as np
@@ -6090,6 +6090,12 @@ class LlamaCppBackend(BaseBackend):
     # ------------------------------------------------------------------
     # Health & tokenization
     # ------------------------------------------------------------------
+
+    def seats_in_use(self) -> Optional[Tuple[int, int]]:
+        """(seats held by a request, seats there are). A seat is held from
+        its checkout to its release, so a session pinned between turns
+        counts, as it does in health's ``checked_out``."""
+        return (int(self._checked_out), int(self._pool_size))
 
     def get_health_status(self) -> dict:
         """Get backend health status.

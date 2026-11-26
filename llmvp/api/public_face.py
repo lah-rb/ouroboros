@@ -30,6 +30,10 @@ What is fixed for a public caller:
     of its own on the chunk, not part of the answer's text) that this is
     taking longer; if the second try is empty too, the answer is one fixed
     sentence saying so.
+  - the log: one line for each question and its answer, with how long it
+    waited for a seat, when its first token and its first text came, how
+    fast it was written and how many seats were busy (core/pair_times.py).
+    The line is for the pair, so a second try is counted into the same line.
 
 The GraphQL names (HealthStatus, CompletionRequest, CompletionResponse,
 CompletionChunk) and the six health fields are those the first LLMvp server
@@ -49,6 +53,7 @@ from strawberry.extensions import (
 
 from core import inference
 from core.config import get_config
+from core.pair_times import PairTimes
 
 log = logging.getLogger("llm-mvp")
 
@@ -153,17 +158,24 @@ class Query:
 
         prompt = _prompt(request)
         run = inference.run_tool_completion if use_tools else inference.run_completion
+        times = PairTimes(prompt, "public")
         try:
             for attempt in range(1, EMPTY_TRIES + 1):
+                times.tries = attempt
                 outcome = await graphql_api._run_retiring_on_disconnect(
-                    info, lambda: run(prompt=prompt)
+                    info, lambda: run(prompt=prompt, times=times)
                 )
                 if outcome.text.strip():
+                    times.text()
                     break
                 log.info("🌐 empty answer (try %d of %d)", attempt, EMPTY_TRIES)
+            times.log()
         except Exception:
+            times.log("failed")
             log.exception("🌐 public completion failed")
             raise PublicError(COULD_NOT_ANSWER) from None
+        finally:
+            times.log("asker left")  # written already unless the caller went
         budget = inference.resolve_max_tokens(None)
         return PublicCompletion(
             text=outcome.text if outcome.text.strip() else NO_ANSWER,
@@ -192,32 +204,47 @@ class Subscription:
             if use_tools
             else inference.stream_completion
         )
-        for attempt in range(1, EMPTY_TRIES + 1):
-            stream = stream_fn(prompt=prompt)
-            said = False  # this try has sent the caller some text
-            try:
-                async for text, is_complete in stream:
-                    said = said or bool(text.strip())
-                    if is_complete and not said:
-                        break  # an answer with nothing in it is not sent
-                    yield PublicChunk(text=text, is_complete=is_complete)
-                    if is_complete:
-                        return
-            except Exception:
-                log.exception("🌐 public stream failed")
-                raise PublicError(COULD_NOT_ANSWER) from None
-            finally:
-                # A caller may stop listening mid-answer (the site does after
-                # two minutes). Close the stream here, so that its seat is
-                # given back now and in order, not whenever the abandoned
-                # generator happens to be finalized.
-                await stream.aclose()
-            if said:
-                return  # text was sent and the stream ended without its last chunk
-            log.info("🌐 empty answer (try %d of %d)", attempt, EMPTY_TRIES)
-            if attempt < EMPTY_TRIES:
-                yield PublicChunk(text="", is_complete=False, notice=TAKING_LONGER)
-        yield PublicChunk(text=NO_ANSWER, is_complete=True)
+        times = PairTimes(prompt, "public stream")
+        try:
+            for attempt in range(1, EMPTY_TRIES + 1):
+                times.tries = attempt
+                stream = stream_fn(prompt=prompt, times=times)
+                said = False  # this try has sent the caller some text
+                try:
+                    async for text, is_complete in stream:
+                        if text.strip():
+                            said = True
+                            times.text()
+                        if is_complete and not said:
+                            break  # an answer with nothing in it is not sent
+                        if is_complete:
+                            # The pair's line, BEFORE the last chunk: a caller
+                            # that has its answer need not come back for more.
+                            times.log()
+                        yield PublicChunk(text=text, is_complete=is_complete)
+                        if is_complete:
+                            return
+                except Exception:
+                    times.log("failed")
+                    log.exception("🌐 public stream failed")
+                    raise PublicError(COULD_NOT_ANSWER) from None
+                finally:
+                    # A caller may stop listening mid-answer (the site does
+                    # after two minutes). Close the stream here, so that its
+                    # seat is given back now and in order, not whenever the
+                    # abandoned generator happens to be finalized.
+                    await stream.aclose()
+                if said:
+                    # text was sent and the stream ended without its last chunk
+                    times.log()
+                    return
+                log.info("🌐 empty answer (try %d of %d)", attempt, EMPTY_TRIES)
+                if attempt < EMPTY_TRIES:
+                    yield PublicChunk(text="", is_complete=False, notice=TAKING_LONGER)
+            times.log()  # every try came back with nothing
+            yield PublicChunk(text=NO_ANSWER, is_complete=True)
+        finally:
+            times.log("asker left")  # written already unless the caller went
 
 
 class PublicSchema(strawberry.Schema):

@@ -15,6 +15,8 @@ Pinned:
   - an answer with nothing in it is asked for once more here, with a notice
     to a streaming caller meanwhile, and is one fixed sentence if still empty.
   - a stream the caller stops listening to is closed at once.
+  - each question and its answer leave ONE line in the log, a second try
+    included, and the line does not hold the question.
   - app.public cannot be combined with app.openai_shim.
 """
 
@@ -28,6 +30,7 @@ import core.inference as inference
 from api import public_face
 from core.config import AppConfig
 from core.inference import CompletionOutcome
+from core.pair_times import PairTimes, pair_id, parse_line
 
 
 async def _subscribe(schema, operation: str) -> list:
@@ -60,11 +63,16 @@ def schema(installed_config):
 
 @pytest.fixture
 def calls(monkeypatch):
-    """Stand-ins for the four inference functions; records what reached them."""
+    """Stand-ins for the four inference functions; records what reached them.
+
+    ``times`` is the server's own (the pair's log line, core/pair_times.py)
+    and never the caller's to send: it is checked for what it is and left out
+    of the record, which then holds what the CALLER had a say in."""
     seen: list[tuple[str, dict]] = []
 
     def run(name):
         async def fn(**kwargs):
+            assert isinstance(kwargs.pop("times"), PairTimes)
             seen.append((name, kwargs))
             return CompletionOutcome(
                 text=f"{name}: {kwargs['prompt']}", tokens_generated=3
@@ -74,6 +82,7 @@ def calls(monkeypatch):
 
     def stream(name):
         async def fn(**kwargs):
+            assert isinstance(kwargs.pop("times"), PairTimes)
             seen.append((name, kwargs))
             yield ("a", False)
             yield ("b", False)
@@ -443,6 +452,93 @@ async def test_an_empty_whole_answer_is_asked_for_again(schema, monkeypatch):
     )
     assert result.data["completion"]["text"] == public_face.NO_ANSWER
     assert len(asked) == 2
+
+
+# ── the line a question and its answer leave in the log ──────────────
+
+
+def _pair_lines(caplog) -> list:
+    return [f for f in map(parse_line, caplog.messages) if f]
+
+
+@pytest.mark.asyncio
+async def test_a_question_asked_twice_leaves_one_line_for_the_pair(
+    schema, monkeypatch, caplog
+):
+    caplog.set_level("INFO", logger="llm-mvp")
+    _scripted_stream(monkeypatch, [("", True)], [("Yes.", False), ("", True)])
+    _chunks(await _subscribe(schema, _STREAM))
+    (line,) = _pair_lines(caplog)
+    assert line["id"] == pair_id("p") and line["mode"] == "public stream"
+    assert line["outcome"] == "answered" and line["tries"] == 2
+    assert line["first_text"] is not None
+
+
+@pytest.mark.asyncio
+async def test_the_line_is_written_before_the_last_chunk_is_handed_over(
+    installed_config, monkeypatch, caplog
+):
+    """A caller that has its answer need not come back for more: its line
+    must not wait on it."""
+    caplog.set_level("INFO", logger="llm-mvp")
+    _scripted_stream(monkeypatch, [("Yes.", False), ("", True)])
+    resolver = public_face.Subscription().stream_completion(
+        request=public_face.PublicRequest(prompt="p")
+    )
+    assert (await resolver.__anext__()).text == "Yes."
+    assert _pair_lines(caplog) == []
+    assert (await resolver.__anext__()).is_complete
+    # ... and the generator is left where it is, never closed.
+    assert [line["outcome"] for line in _pair_lines(caplog)] == ["answered"]
+
+
+@pytest.mark.asyncio
+async def test_the_line_tells_an_empty_a_failed_and_a_left_pair_apart(
+    schema, installed_config, monkeypatch, caplog
+):
+    caplog.set_level("INFO", logger="llm-mvp")
+    _scripted_stream(monkeypatch, [("", True)], [(" ", True)])
+    _chunks(await _subscribe(schema, _STREAM))
+
+    async def broken(**kwargs):
+        raise RuntimeError("seat 4 on fire")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(inference, "stream_completion", broken)
+    await _subscribe(schema, _STREAM)
+
+    _scripted_stream(monkeypatch, [("x", False), ("y", False), ("", True)])
+    resolver = public_face.Subscription().stream_completion(
+        request=public_face.PublicRequest(prompt="p")
+    )
+    await resolver.__anext__()
+    await resolver.aclose()
+
+    lines = _pair_lines(caplog)
+    assert [line["outcome"] for line in lines] == ["empty", "failed", "asker left"]
+    assert lines[0]["tries"] == 2 and lines[0]["first_text"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_whole_answer_leaves_one_line_and_not_the_question(
+    schema, monkeypatch, caplog
+):
+    caplog.set_level("INFO", logger="llm-mvp")
+    texts = ["", "It moves 1."]
+
+    async def run(**kwargs):
+        return CompletionOutcome(text=texts.pop(0), tokens_generated=4)
+
+    monkeypatch.setattr(inference, "run_completion", run)
+    question = "Where does the Frost Otter live?"
+    result = await schema.execute(
+        "query { completion(request: { prompt: %s }) { text } }" % f'"{question}"'
+    )
+    assert result.errors is None
+    (line,) = _pair_lines(caplog)
+    assert line["mode"] == "public" and line["tries"] == 2
+    assert line["outcome"] == "answered" and line["id"] == pair_id(question)
+    assert not any("Otter" in m for m in caplog.messages if "Chat pair" in m)
 
 
 # ── a caller that stops listening ─────────────────────────────────────
