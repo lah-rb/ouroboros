@@ -1276,6 +1276,7 @@ async def _run_tool_rounds(
     tools_cfg = config.tools
     registry = get_registry()
     total_tokens = 0
+    json_calls = getattr(tools_cfg, "call_format", "markup") == "json"
 
     for iteration in range(tools_cfg.max_iterations):
         # Build full token sequence: static knowledge + conversation
@@ -1305,7 +1306,8 @@ async def _run_tool_rounds(
             answer = bare_call_as_tagged(
                 _strip_delimiter(
                     answer, prefilled_think=_prefills_think(None), tool_calls=True
-                )
+                ),
+                anywhere=json_calls,
             )
             total_tokens += _approximate_token_count(answer)
         finally:
@@ -1435,7 +1437,7 @@ async def _stream_tool_rounds(
         TOOL_CALL_START,
         TOOL_CALL_END,
         bare_call_as_tagged,
-        may_open_bare_call,
+        bare_call_hold_from,
         open_call_is_whole,
         open_fence_start,
         parse_tool_call,
@@ -1446,6 +1448,9 @@ async def _stream_tool_rounds(
 
     tools_cfg = config.tools
     registry = get_registry()
+    # The JSON call format: a call is fenced JSON, read wherever it starts a
+    # line. Under markup only a call the answer opens with is read that way.
+    json_calls = getattr(tools_cfg, "call_format", "markup") == "json"
 
     for iteration in range(tools_cfg.max_iterations):
         # Build token sequence
@@ -1501,11 +1506,14 @@ async def _stream_tool_rounds(
                 if unread < _PHASE_EVERY_CHUNKS and not any(c in chunk for c in "<>[]"):
                     continue
                 unread = 0
-                accumulated = bare_call_as_tagged(_content_so_far(raw, prefilled))
+                accumulated = bare_call_as_tagged(
+                    _content_so_far(raw, prefilled), anywhere=json_calls
+                )
                 if len(accumulated) < yielded_up_to:
                     continue  # a marker took back what was held; wait
-                if yielded_up_to == 0 and may_open_bare_call(accumulated):
-                    continue  # it may be a call with no tags: nothing is sent yet
+                # What may yet be a call with no tags is not shown until it
+                # is one, or is not (tools/protocol.py, bare_call_hold_from).
+                hold_from = bare_call_hold_from(accumulated, anywhere=json_calls)
 
                 # Check if we've started seeing a tool call marker
                 start_idx = accumulated.find(TOOL_CALL_START)
@@ -1559,21 +1567,26 @@ async def _stream_tool_rounds(
                         # same buffer keeps a marker's first character
                         # back until the FSM has seen the rest of it)
                         safety = len(TOOL_CALL_START)
-                        if len(new_text) > safety:
-                            emit = new_text[:-safety]
+                        upto = min(len(accumulated) - safety, hold_from)
+                        if upto > yielded_up_to:
+                            emit = accumulated[yielded_up_to:upto]
                             yield (emit, False)
                             yielded_up_to += len(emit)
             else:
                 ended = True
             if found_tool and ended:
                 # Read to the turn's end: what came after the closer counts.
-                accumulated = bare_call_as_tagged(_content_so_far(raw, prefilled))
+                accumulated = bare_call_as_tagged(
+                    _content_so_far(raw, prefilled), anywhere=json_calls
+                )
             if not found_tool:
                 # The stream ended: read its phases one last time. A call
                 # still open here is a call all the same — the model ended
                 # its turn on it and left the closer off (Flint, 2026-11-22;
                 # until then the open call was flushed to the reader as text).
-                accumulated = bare_call_as_tagged(_content_so_far(raw, prefilled))
+                accumulated = bare_call_as_tagged(
+                    _content_so_far(raw, prefilled), anywhere=json_calls
+                )
                 start_idx = accumulated.find(TOOL_CALL_START)
                 if start_idx != -1:
                     found_tool = True
@@ -1642,6 +1655,9 @@ async def _stream_tool_rounds(
         log.info(
             "🔧 Stream tool call [iter %d]: %s(%s)", iteration + 1, tc.name, tc.params
         )
+        # As the model wrote it, markers and all: which form a model falls
+        # into is what a call format is chosen by.
+        log.info("🔧 call as written: %r", raw[-360:])
         try:
             result_json = registry.execute(tc.name, tc.params)
         except KeyError:

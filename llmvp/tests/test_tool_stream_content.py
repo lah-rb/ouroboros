@@ -61,13 +61,20 @@ class _Backend:
         return self.generations.pop(0)
 
 
-def _run(monkeypatch, family, generations, tool_result='{"dice": "D8"}', whole=False):
+def _run(
+    monkeypatch,
+    family,
+    generations,
+    tool_result='{"dice": "D8"}',
+    whole=False,
+    call_format="markup",
+):
     """Ask one question through the streaming loop, or — ``whole`` — through
     the loop behind the ``completion`` field. Returns the reader's text, the
     tool calls that ran, and the backend."""
     backend = _Backend(generations)
     cfg = SimpleNamespace(
-        tools=SimpleNamespace(enabled=True, max_iterations=3),
+        tools=SimpleNamespace(enabled=True, max_iterations=3, call_format=call_format),
         model=SimpleNamespace(family=family, stream_context_limit=10**9),
     )
     monkeypatch.setattr(inference, "config", cfg)
@@ -807,3 +814,107 @@ def test_an_answer_that_opens_with_other_json_is_shown_whole(monkeypatch, probe_
     answer = '```json\n{"dice": "D8"}\n```\nThat is how a result looks.'
     text, calls, _ = _run(monkeypatch, "chatml", [answer])
     assert calls == [] and text == answer
+
+
+# ── The JSON call format (tools.call_format: "json") ─────────────────────
+# A call is the object as fenced JSON and nothing else, the form Ouroboros's
+# own prompts ask for. It is then read wherever it starts a line: words a
+# model puts before it are its own to say, and the JSON is never shown.
+
+
+def _run_json(monkeypatch, generations, whole=False):
+    """_run, under tools.call_format "json"."""
+    return _run(monkeypatch, "chatml", generations, whole=whole, call_format="json")
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_json_format_the_fenced_call_alone(monkeypatch, probe_bare, whole):
+    text, calls, backend = _run_json(
+        monkeypatch,
+        [f"```json\n{probe_bare}\n```", "Liliel is a Character."],
+        whole=whole,
+    )
+    assert calls == [("probe_bare", {"query": "Liliel"})]
+    assert len(backend.prompts) == 2
+    assert text == "Liliel is a Character."
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_json_format_words_before_the_call_are_said_and_the_json_is_not(
+    monkeypatch, probe_bare, whole
+):
+    text, calls, _ = _run_json(
+        monkeypatch,
+        [f"Let me look that up.\n```json\n{probe_bare}\n```", "She is a Character."],
+        whole=whole,
+    )
+    assert calls == [("probe_bare", {"query": "Liliel"})]
+    assert "probe_bare" not in text and "```" not in text
+    assert text == (
+        "She is a Character." if whole else "Let me look that up.\nShe is a Character."
+    )
+
+
+def test_json_format_a_pretty_printed_call_is_read(monkeypatch, probe_bare):
+    pretty = '```json\n{\n  "name": "probe_bare",\n  "params": {\n    "query": "Liliel"\n  }\n}\n```'
+    text, calls, _ = _run_json(monkeypatch, [pretty, "Liliel is a Character."])
+    assert calls == [("probe_bare", {"query": "Liliel"})]
+    assert text == "Liliel is a Character."
+
+
+def test_json_format_still_reads_a_tagged_call(monkeypatch, probe_bare):
+    text, calls, _ = _run_json(
+        monkeypatch,
+        [f"<tool_call>{probe_bare}</tool_call>", "Liliel is a Character."],
+    )
+    assert calls == [("probe_bare", {"query": "Liliel"})]
+    assert text == "Liliel is a Character."
+
+
+def test_json_format_other_json_in_an_answer_is_shown(monkeypatch, probe_bare):
+    answer = 'A result looks like this:\n```json\n{"dice": "D8"}\n```\nThat is all.'
+    text, calls, _ = _run_json(monkeypatch, [answer])
+    assert calls == [] and text == answer
+
+
+def test_markup_format_reads_a_bare_call_only_where_the_answer_opens(probe_bare):
+    from tools.protocol import bare_call_as_tagged, bare_call_hold_from
+
+    after_words = f"The call would be:\n```json\n{probe_bare}\n```"
+    assert bare_call_as_tagged(after_words) == after_words
+    assert "<tool_call>" in bare_call_as_tagged(after_words, anywhere=True)
+    assert bare_call_as_tagged(after_words, anywhere=True).startswith(
+        "The call would be:\n<tool_call>"
+    )
+    # What a streaming reader is shown meanwhile: the words, not the block.
+    partial = f"The call would be:\n```json\n{probe_bare[:20]}"
+    assert bare_call_hold_from(partial) == len(partial)
+    assert bare_call_hold_from(partial, anywhere=True) == len("The call would be:\n")
+    assert bare_call_hold_from("Plain words.\nMore words", anywhere=True) == len(
+        "Plain words.\nMore words"
+    )
+
+
+def test_the_generic_instructions_in_either_format(probe_bare):
+    from tools.protocol import format_tool_instructions
+
+    markup = format_tool_instructions()
+    assert '<tool_call>{"name": "tool_name"' in markup and "fenced" not in markup
+    as_json = format_tool_instructions("json")
+    assert "<tool_call>" not in as_json
+    assert '```json\n{"name": "tool_name", "params": {"key": "value"}}\n```' in as_json
+    assert as_json.rstrip().splitlines()[0] == "## Tool Use"
+    assert "return ONLY the fenced JSON." in as_json
+    # The tools themselves are described the same way in both.
+    assert (
+        markup.split("## Available Tools")[1] == as_json.split("## Available Tools")[1]
+    )
+
+
+def test_the_call_format_is_one_of_two():
+    from core.config import ToolsConfig
+
+    assert ToolsConfig().call_format == "markup"
+    assert ToolsConfig(call_format="json").call_format == "json"
+    with pytest.raises(ValueError, match="markup.*json"):
+        ToolsConfig(call_format="xml")

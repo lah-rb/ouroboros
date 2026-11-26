@@ -831,6 +831,24 @@ class ToolsConfig(BaseModel):
 
     enabled: bool = False
     max_iterations: int = 3
+    # How the model is asked to write a tool call, and so how leniently one
+    # is read (tools/protocol.py):
+    #   "markup"  <tool_call>{"name": .., "params": {..}}</tool_call> in the
+    #             answer. The first protocol, and the default.
+    #   "json"    the same object as fenced JSON and nothing else, the form
+    #             local models fall into unasked and the one Ouroboros's own
+    #             prompts ask for. A fenced or bare JSON object that names a
+    #             registered tool is then a call wherever it starts a line.
+    # Either way a call written the OTHER way is still read; the setting says
+    # which one the instructions teach.
+    call_format: str = "markup"
+
+    @field_validator("call_format")
+    @classmethod
+    def _known_call_format(cls, value: str) -> str:
+        if value not in ("markup", "json"):
+            raise ValueError("tools.call_format must be 'markup' or 'json'")
+        return value
 
 
 class LoggingConfig(BaseModel):

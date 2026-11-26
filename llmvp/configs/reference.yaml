@@ -907,6 +907,14 @@ personas: {}
 tools:
   enabled: false      # [O] bool, default false
   max_iterations: 3   # [O] int, default 3
+  # [O] "markup" | "json", default "markup" — how the model is asked to write
+  # a tool call, and how leniently one is read. markup: the object inside
+  # <tool_call> tags in the answer. json: the same object as fenced JSON and
+  # nothing else (what Ouroboros's own JSON prompts ask for, and what local
+  # models fall into unasked); a JSON object naming a registered tool is then
+  # a call wherever it starts a line. A call written the other way is read
+  # under either setting.
+  call_format: "markup"
 
 # -----------------------------------------------------------------------------
 # LOGGING - interaction logging (all [O])

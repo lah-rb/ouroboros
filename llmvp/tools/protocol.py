@@ -260,16 +260,56 @@ def _bare_call(text: str):
     return payload, end
 
 
-def bare_call_as_tagged(text: str) -> str:
-    """*text*, with a call it OPENS with and wrote without tags put inside
-    them, so that every reader of calls reads it. Unchanged otherwise."""
-    found = _bare_call(text)
+def _bare_call_at(text: str, anywhere: bool):
+    """(where it starts, the object, where it ends) for the first call in
+    *text* written with no tags: at the very start, or — ``anywhere``, the
+    JSON call format — at the start of any line."""
+    if TOOL_CALL_START in text:
+        return None
+    starts = [0]
+    if anywhere:
+        starts += [m.end() for m in re.finditer(r"\n", text)]
+    for q in starts:
+        if q and not text[q:].lstrip(" \t").startswith(("{", "`")):
+            continue
+        found = _bare_call(text[q:])
+        if found is not None:
+            return q, found[0], q + found[1]
+    return None
+
+
+def bare_call_as_tagged(text: str, anywhere: bool = False) -> str:
+    """*text*, with a call it wrote without tags put inside them, so that
+    every reader of calls reads it. Unchanged otherwise.
+
+    Under the markup format only a call the answer OPENS with is one (a model
+    that fell into JSON; see above). Under the JSON format (``anywhere``)
+    that is how calls are written, and one is read wherever it starts a
+    line: words before it are the model's to say."""
+    found = _bare_call_at(text, anywhere)
     if found is None:
         return text
-    payload, end = found
+    start, payload, end = found
     # The closing of the fence it was written in is the call's, not words.
     rest = re.sub(r"\A\s*```[ \t]*", "", text[end:], count=1)
-    return TOOL_CALL_START + json.dumps(payload) + TOOL_CALL_END + rest
+    return text[:start] + TOOL_CALL_START + json.dumps(payload) + TOOL_CALL_END + rest
+
+
+def bare_call_hold_from(text: str, anywhere: bool = False) -> int:
+    """Where in *text*, the answer so far, something begins that may yet turn
+    out to be a call written without tags; ``len(text)`` when nothing does.
+    A streaming reader is shown the text before that point and not what
+    follows it, until it is a call (and never shown) or is not (and is)."""
+    if TOOL_CALL_START in text:
+        return len(text)
+    starts = [0]
+    if anywhere:
+        floor = max(0, len(text) - _BARE_CALL_CAP)
+        starts += [m.end() for m in re.finditer(r"\n", text) if m.end() >= floor]
+    for q in starts:
+        if may_open_bare_call(text[q:]):
+            return q
+    return len(text)
 
 
 def may_open_bare_call(text: str) -> bool:
@@ -430,10 +470,15 @@ def format_tool_result(name: str, result_json: str) -> str:
     return f"Tool result for {name}: {result_json}"
 
 
-def format_tool_instructions() -> str:
+def format_tool_instructions(call_format: str = "markup") -> str:
     """
     Generate a system-prompt fragment that teaches the model
     how to use tools and lists all registered tools.
+
+    ``call_format`` is config.tools.call_format: the markup tags, or fenced
+    JSON and nothing else (the wording of the latter follows the conventions
+    Ouroboros's own JSON prompts are written to: the exact shape, a right and
+    a wrong example, one line of reinforcement at the end).
 
     Returns empty string if no tools are registered.
     """
@@ -442,21 +487,48 @@ def format_tool_instructions() -> str:
     if not tools:
         return ""
 
-    lines = [
-        "## Tool Use",
-        "",
-        "When you need to look up or calculate data that a tool provides,",
-        "emit a tool call in your response using this exact format:",
-        "",
-        "```",
-        f'{TOOL_CALL_START}{{"name": "tool_name", "params": {{"key": "value"}}}}{TOOL_CALL_END}',
-        "```",
-        "",
-        "The system will execute the tool and provide the result.",
-        "Then use the result to complete your answer.",
-        "Only call one tool at a time.",
-        "",
-    ]
+    shape = '{"name": "tool_name", "params": {"key": "value"}}'
+    if call_format == "json":
+        lines = [
+            "## Tool Use",
+            "",
+            "When you need to look up or calculate data that a tool provides,",
+            "reply with a JSON object inside a fenced code block, in this exact format:",
+            "",
+            "```json",
+            shape,
+            "```",
+            "",
+            "✅ CORRECT — the fenced JSON and nothing else.",
+            "",
+            "❌ WRONG — do not add explanation before or after:",
+            "Let me look that up for you:",
+            "```json",
+            shape,
+            "```",
+            "",
+            "The system will execute the tool and provide the result.",
+            "Then use the result to complete your answer.",
+            "Only call one tool at a time.",
+            "When you call a tool, return ONLY the fenced JSON.",
+            "",
+        ]
+    else:
+        lines = [
+            "## Tool Use",
+            "",
+            "When you need to look up or calculate data that a tool provides,",
+            "emit a tool call in your response using this exact format:",
+            "",
+            "```",
+            f"{TOOL_CALL_START}{shape}{TOOL_CALL_END}",
+            "```",
+            "",
+            "The system will execute the tool and provide the result.",
+            "Then use the result to complete your answer.",
+            "Only call one tool at a time.",
+            "",
+        ]
 
     # Append the registry's tool descriptions
     lines.append(registry.tools_system_prompt())
