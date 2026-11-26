@@ -5,11 +5,26 @@ Deterministic lookup for Kipukas KEAL means damage bonuses.
 The 15×15 Archetypal Interactions Table encodes how each attacker
 archetype modifier applies against each defender archetype.
 
-One tool is registered:
+Two tools are registered:
 
 **keal_means_check** — KEAL means calculation: every attacker type ×
 defender type, with itemised pairs and a summed total.  Works for both
 single-pair lookups (arrays of length 1) and full multi-type matchups.
+
+**motive_check** — what two souls' motives do in a Final Blow: whether the
+attacker adds 10, and which of the two principal effects (what a motive
+fights to preserve) count, each on the side it belongs to.  With one motive
+it tells everything that motive does; with none, all nine.  Given the two
+souls' core adaptations as well, it adds their matchup and so gives the whole
+Final Blow modifier in one call: a question about two named cards is then a
+card lookup and this, which fits a loop that allows two calls.
+
+Why motives have a calculator and not only a table.  A model given the table
+read the +10 from it reliably, but put a principal effect on the wrong side
+about one time in eight where both souls had one (a Society attacker against
+a Set defender), and left one of the two out more often than that.  The
+effects are a rule about SIDES: the tool is told who attacks and who defends,
+and says which effects count and which do not.
 """
 
 from __future__ import annotations
@@ -75,6 +90,198 @@ for defender, row in _RAW.items():
 
 
 # ------------------------------------------------------------------
+# Motives  —  the Motivation Anagram and the principal motive effects
+# ------------------------------------------------------------------
+# motive: (motive group, what it fights to preserve, the motive it adds 10
+# against when it attacks).  The arrows never cross between the Practical
+# and the Spectral motives.
+MOTIVES: Dict[str, tuple] = {
+    "Spirit": ("Spectral", "Society", "Possessor"),
+    "Possessor": ("Spectral", "Self", "Conscience"),
+    "Conscience": ("Spectral", "Set", "Spirit"),
+    "Duty": ("Practical", "Society", "Sacrifice"),
+    "Sacrifice": ("Practical", "Set", "Passion"),
+    "Passion": ("Practical", "Set", "Service"),
+    "Service": ("Practical", "Society", "Satisfaction"),
+    "Satisfaction": ("Practical", "Self", "Survival"),
+    "Survival": ("Practical", "Self", "Duty"),
+}
+# What a motive does by what it fights to preserve: (the side it counts on,
+# the effect as the rules' table words it, what it means for a Final Blow,
+# whose first win it nullifies).
+PRINCIPAL_EFFECTS: Dict[str, tuple] = {
+    "Society": (
+        "attacker",
+        "When attacking, nullifies the defender's first win",
+        "the defender's first win is nullified: the first roll the attacker "
+        "loses does not count",
+        "defender",
+    ),
+    "Self": (
+        "defender",
+        "When defending, may attempt a retreat before the Final Blow",
+        "the defender may attempt a retreat before the Final Blow",
+        None,
+    ),
+    "Set": (
+        "defender",
+        "When defending, nullifies the attacker's first win",
+        "the attacker's first win is nullified: the first roll the attacker "
+        "wins does not count",
+        "attacker",
+    ),
+}
+_A = {"attacker": "an attacker's", "defender": "a defender's"}
+_ROLE = {"attacker": "attacking", "defender": "defending"}
+# The result names roles, and a model was seen to fill in an owner ("your
+# Survival soul" for the opponent's). Said in the result itself, where it is
+# read last.
+_WHOSE = (
+    "This tool does not know whose soul is whose. The attacking soul is the "
+    "one giving the Final Blow, the defending soul the downed one receiving "
+    "it: take 'your' and 'their' from the user's own words."
+)
+_MOTIVE_CANONICAL: Dict[str, str] = {m.lower(): m for m in MOTIVES}
+_BEATEN_BY: Dict[str, str] = {beaten: m for m, (_, _, beaten) in MOTIVES.items()}
+_NULLIFIED = (
+    "A nullified first win does not count, and the Final Blow is rolled "
+    "again: that side must win a second time."
+)
+
+
+def _motive(name: Any) -> str:
+    """Return the canonical motive name or raise ValueError."""
+    key = str(name).strip().lower()
+    canonical = _MOTIVE_CANONICAL.get(key)
+    if canonical is None:
+        if key in _CANONICAL:
+            raise ValueError(
+                f"{_CANONICAL[key]} is an adaptation, not a motive: "
+                "keal_means_check is the tool for adaptations."
+            )
+        raise ValueError(
+            f"Unknown motive: {name!r}.  Valid motives: {', '.join(MOTIVES)}"
+        )
+    return canonical
+
+
+def motive_row(name: str) -> Dict[str, str]:
+    """Everything one motive does."""
+    motive = _motive(name)
+    group, preserve, beats = MOTIVES[motive]
+    return {
+        "motive": motive,
+        "motive_group": group,
+        "fights_to_preserve": preserve,
+        "principal_effect": PRINCIPAL_EFFECTS[preserve][1],
+        "adds_10_when_it_attacks": beats,
+        "attacker_that_adds_10_against_it": _BEATEN_BY[motive],
+    }
+
+
+def check_motives(
+    attacker_motive: str,
+    defender_motive: str,
+    attacker_core_adaptation: Any = None,
+    defender_core_adaptation: Any = None,
+) -> Dict[str, Any]:
+    """What the two motives do in a Final Blow, each on its own side.
+
+    The attacker adds 10 when its motive's arrow points at the defender's.
+    A principal effect counts only on the side it names: the attacker's
+    motive brings its effect when that is an attacker's (Society), the
+    defender's when that is a defender's (Self, Set).
+
+    With both souls' core adaptations, their matchup is added: a Final Blow
+    compares the core adaptations as a KEAL means bout compares materials.
+    """
+    attacker, defender = _motive(attacker_motive), _motive(defender_motive)
+    if bool(attacker_core_adaptation) != bool(defender_core_adaptation):
+        raise ValueError(
+            "Give both souls' core adaptations, or neither: one alone has "
+            "nothing to be compared with."
+        )
+    a_group, a_preserve, a_beats = MOTIVES[attacker]
+    d_group, d_preserve, d_beats = MOTIVES[defender]
+
+    if a_beats == defender:
+        bonus = 10
+        reason = f"{attacker} adds 10 to its attack roll when it attacks {defender}."
+    else:
+        bonus = 0
+        reason = f"No bonus: {attacker} adds 10 only when it attacks {a_beats}."
+        if a_group != d_group:
+            reason += f" {a_group} and {d_group} motives do not interact."
+        if d_beats == attacker:
+            reason += (
+                f" {defender} would add 10 if IT were attacking {attacker}; "
+                "defending, it adds nothing."
+            )
+
+    counts, does_not, nullified = [], [], []
+    for side, motive, preserve in (
+        ("attacker", attacker, a_preserve),
+        ("defender", defender, d_preserve),
+    ):
+        effect_side, _, meaning, loses_first_win = PRINCIPAL_EFFECTS[preserve]
+        if effect_side == side:
+            counts.append(
+                f"The {_ROLE[side]} soul's motive, {motive}, fights to preserve "
+                f"{preserve}, so {meaning}."
+            )
+            if loses_first_win:
+                nullified.append(loses_first_win)
+        else:
+            does_not.append(
+                f"The {_ROLE[side]} soul's motive, {motive}, fights to preserve "
+                f"{preserve}. That effect is {_A[effect_side]}: it does nothing "
+                f"while {motive} is {_ROLE[side]}."
+            )
+
+    result: Dict[str, Any] = {
+        "attacker": {
+            "motive": attacker,
+            "motive_group": a_group,
+            "fights_to_preserve": a_preserve,
+        },
+        "defender": {
+            "motive": defender,
+            "motive_group": d_group,
+            "fights_to_preserve": d_preserve,
+        },
+        "attack_roll_bonus": bonus,
+        "bonus_reason": reason,
+        "effects_that_count": counts,
+        "effects_that_do_not_count": does_not,
+    }
+    if len(nullified) == 2:
+        result["nullified_first_wins"] = (
+            f"{_NULLIFIED} Here BOTH effects count: the attacker's first win and "
+            "the defender's first win are each nullified, so each side must win a "
+            "second time."
+        )
+    elif nullified:
+        other = "attacker" if nullified[0] == "defender" else "defender"
+        result["nullified_first_wins"] = (
+            f"{_NULLIFIED} Here that is the {nullified[0]}; a single win is "
+            f"still enough for the {other}."
+        )
+    if attacker_core_adaptation:
+        a_core = _normalise(str(attacker_core_adaptation))
+        d_core = _normalise(str(defender_core_adaptation))
+        core = TABLE[d_core][a_core]
+        result["core_adaptation_modifier"] = core
+        result["attack_roll_modifier"] = core + bonus
+        result["attack_roll_modifier_reason"] = (
+            f"{a_core} attacking {d_core} is {core:+d}, and the motives add "
+            f"{bonus}: {core + bonus:+d} to the attacker's roll in all, before "
+            "any affinity bonus."
+        )
+    result["whose_souls"] = _WHOSE
+    return result
+
+
+# ------------------------------------------------------------------
 # Helpers
 # ------------------------------------------------------------------
 def _normalise(name: str) -> str:
@@ -82,6 +289,11 @@ def _normalise(name: str) -> str:
     key = name.strip().lower()
     canonical = _CANONICAL.get(key)
     if canonical is None:
+        if key in _MOTIVE_CANONICAL:
+            raise ValueError(
+                f"{_MOTIVE_CANONICAL[key]} is a motive, not an adaptation: "
+                "motive_check is the tool for motives."
+            )
         raise ValueError(
             f"Unknown adaptation: {name!r}.  " f"Valid adaptations: {', '.join(ARCHETYPES)}"
         )
@@ -142,6 +354,35 @@ def _exec_check(params: Dict[str, Any]) -> str:
         return json.dumps({"error": str(exc)})
 
 
+def _exec_motive_check(params: Dict[str, Any]) -> str:
+    """Execute the motive check: a matchup, one motive, or all nine."""
+    attacker = params.get("attacker_motive")
+    defender = params.get("defender_motive")
+    try:
+        if attacker and defender:
+            return json.dumps(
+                check_motives(
+                    attacker,
+                    defender,
+                    params.get("attacker_core_adaptation"),
+                    params.get("defender_core_adaptation"),
+                )
+            )
+        if attacker or defender:
+            return json.dumps(
+                {
+                    "motive": motive_row(attacker or defender),
+                    "next": (
+                        "For what happens between two souls in a Final Blow, "
+                        "call again with attacker_motive and defender_motive."
+                    ),
+                }
+            )
+        return json.dumps({"motives": [motive_row(m) for m in MOTIVES]})
+    except ValueError as exc:
+        return json.dumps({"error": str(exc)})
+
+
 # ------------------------------------------------------------------
 # Self-registration
 # ------------------------------------------------------------------
@@ -182,6 +423,56 @@ def register() -> None:
                 "required": ["attacker_types", "defender_types"],
             },
             execute=_exec_check,
+        )
+    )
+
+    registry.register(
+        Tool(
+            name="motive_check",
+            description=(
+                "Look up what two souls' motives do in a Final Blow: "
+                "whether the attacker adds 10 to its attack roll, and which "
+                "principal effects (Society, Self, Set) count.  The attacker "
+                "is the soul giving the Final Blow; the defender is the "
+                "downed soul receiving it.  Give both souls' core "
+                "adaptations too and the result has the whole attack roll "
+                "modifier of the Final Blow.  Name one motive alone to see "
+                "everything it does, or none to list all nine."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "attacker_motive": {
+                        "type": "string",
+                        "description": (
+                            "Motive of the soul giving the Final Blow " "(e.g. 'Duty')"
+                        ),
+                    },
+                    "defender_motive": {
+                        "type": "string",
+                        "description": (
+                            "Motive of the downed soul receiving the Final "
+                            "Blow (e.g. 'Sacrifice')"
+                        ),
+                    },
+                    "attacker_core_adaptation": {
+                        "type": "string",
+                        "description": (
+                            "Optional: core adaptation of the soul giving "
+                            "the Final Blow (e.g. 'Avian')"
+                        ),
+                    },
+                    "defender_core_adaptation": {
+                        "type": "string",
+                        "description": (
+                            "Optional: core adaptation of the downed soul "
+                            "(e.g. 'Angelic')"
+                        ),
+                    },
+                },
+                "required": [],
+            },
+            execute=_exec_motive_check,
         )
     )
 

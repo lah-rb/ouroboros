@@ -43,6 +43,35 @@ Look up or calculate the KEAL means damage bonus.  Each KEAL means has up to 3 a
 }
 ```
 
+### motive_check
+Look up what two souls' motives do in a Final Blow: whether the attacker adds 10 to its attack roll, and which principal effects (Society, Self, Set) count.  The attacker is the soul giving the Final Blow; the defender is the downed soul receiving it.  Give both souls' core adaptations too and the result has the whole attack roll modifier of the Final Blow.  Name one motive alone to see everything it does, or none to list all nine.
+
+**Parameters (JSON):**
+```json
+{
+  "type": "object",
+  "properties": {
+    "attacker_motive": {
+      "type": "string",
+      "description": "Motive of the soul giving the Final Blow (e.g. 'Duty')"
+    },
+    "defender_motive": {
+      "type": "string",
+      "description": "Motive of the downed soul receiving the Final Blow (e.g. 'Sacrifice')"
+    },
+    "attacker_core_adaptation": {
+      "type": "string",
+      "description": "Optional: core adaptation of the soul giving the Final Blow (e.g. 'Avian')"
+    },
+    "defender_core_adaptation": {
+      "type": "string",
+      "description": "Optional: core adaptation of the downed soul (e.g. 'Angelic')"
+    }
+  },
+  "required": []
+}
+```
+
 ### card_search
 Search the Kipukas cards by keyword: part of a name, a tag, a card type, or a word from a card's effects. Returns the TITLES of the matching cards and nothing else. Follow up with card_lookup for what you need from one of them. It searches the cards only, not the rules.
 
