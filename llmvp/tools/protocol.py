@@ -251,12 +251,20 @@ def _bare_call(text: str):
     if opened is None:
         return None
     payload, end = opened
-    if get_registry().get(payload["name"]) is None:
+    tool = get_registry().get(payload["name"])
+    if tool is None:
         return None
     if not any(
         isinstance(payload.get(k), dict) for k in ("params", "arguments", "args")
     ):
-        return None
+        # No parameters. For a tool that REQUIRES one that is a mention, not
+        # a call. For a tool that requires none it is the call with nothing
+        # to pass: Qwen 3.8 27B, 2026-11-26, asked for every motive, answered
+        # with {"name": "motive_check"} in its fence and nothing else, and
+        # the asker was shown it. Only the name alone counts: an object with
+        # other keys is some JSON that happens to have a "name".
+        if set(payload) != {"name"} or tool.parameters.get("required"):
+            return None
     return payload, end
 
 

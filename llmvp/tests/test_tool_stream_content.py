@@ -774,6 +774,31 @@ def test_json_that_is_not_a_call_is_left_as_written(probe_bare):
         assert bare_call_as_tagged(text) == text
 
 
+def test_a_tool_that_requires_nothing_is_called_by_its_name_alone(probe_bare):
+    """{"name": "tool"} with no parameters is a mention for a tool that
+    requires one (above). For a tool that requires none it is the call: a
+    model asked a calculator for everything it has this way, and the asker
+    was shown the JSON."""
+    from tools.protocol import bare_call_as_tagged
+    from tools.registry import Tool, get_registry
+
+    schema = {"type": "object", "properties": {"motive": {}}, "required": []}
+    get_registry().register(Tool("probe_all", "", schema, lambda p: ""))
+    try:
+        for text in (
+            '```json\n{"name": "probe_all"}\n```',
+            '{"name": "probe_all"}',
+            '```json\n{"name": "probe_all", "params": {}}\n```',
+        ):
+            call = parse_tool_call(bare_call_as_tagged(text))
+            assert (call.name, call.params) == ("probe_all", {}), text
+        # Other keys beside the name: some JSON, not a call.
+        other = '{"name": "probe_all", "note": "an example"}'
+        assert bare_call_as_tagged(other) == other
+    finally:
+        get_registry().unregister("probe_all")
+
+
 def test_what_may_still_be_a_bare_call_is_held_back(probe_bare):
     from tools.protocol import may_open_bare_call
 
@@ -837,6 +862,27 @@ def test_json_format_the_fenced_call_alone(monkeypatch, probe_bare, whole):
     assert calls == [("probe_bare", {"query": "Liliel"})]
     assert len(backend.prompts) == 2
     assert text == "Liliel is a Character."
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_json_format_a_call_by_name_alone_runs_and_is_never_shown(monkeypatch, whole):
+    """The whole of an answer seen from Qwen 3.8 27B, 2026-11-26: the name of a
+    tool that requires no parameter, in its fence, and no "params"."""
+    from tools.registry import Tool, get_registry
+
+    schema = {"type": "object", "properties": {"motive": {}}, "required": []}
+    get_registry().register(Tool("probe_all", "", schema, lambda p: ""))
+    try:
+        text, calls, backend = _run_json(
+            monkeypatch,
+            ['```json\n{"name": "probe_all"}\n```', "Here are all nine."],
+            whole=whole,
+        )
+    finally:
+        get_registry().unregister("probe_all")
+    assert calls == [("probe_all", {})]
+    assert len(backend.prompts) == 2
+    assert text == "Here are all nine."
 
 
 @pytest.mark.parametrize("whole", [False, True])
