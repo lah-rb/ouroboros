@@ -1267,6 +1267,74 @@ def _nothing_after_call(tail: str) -> bool:
     return not tail or tail == "```"
 
 
+def _unopened_think_close(raw: str, prefilled_think: bool) -> int:
+    """Where ``raw`` closes a thought that was never opened, or -1.
+
+    A model whose thinking is off sometimes writes its answer, or its tool
+    call, then the mark that closes a thought, then an answer (Qwen 3.8 with
+    its thinking prefilled closed: 6 of Kippa's 175 answers, raw text read
+    2026-11-27). Four times the answer came twice over, word for word; once
+    it came again in other words; once a card lookup was written, then the
+    mark, then an answer saying the card could not be found.
+
+    By the format's grammar a closer with no opener in the stream means the
+    opener was in the prompt, so all that came before it is thought
+    (fsm_labeller, _chatml_start_phase). Here the caller knows the prompt
+    opened none (``prefilled_think`` is False: a thinking-off config, a think
+    prefilled closed), so what came before the mark was written as the
+    answer: it has been sent to the reader as it came, and a call in it was
+    meant. The streaming tool loop reads the two sides of the mark apart.
+
+    Only the tag-shaped families have such a mark.
+    """
+    if prefilled_think:
+        return -1
+    try:
+        thinking = _get_format_renderer(config.model.family).s.thinking
+    except Exception:  # noqa: BLE001 — a family that cannot be read has none
+        return -1
+    if thinking.style != "inline_tags" or not thinking.close_tag:
+        return -1
+    close_at = raw.find(thinking.close_tag)
+    if close_at == -1:
+        return -1
+    opened = raw.find(thinking.open_tag) if thinking.open_tag else -1
+    return close_at if opened == -1 or opened > close_at else -1
+
+
+def _second_writing_from(
+    shown: str, text: str, firm: int, call_at: int
+) -> Optional[int]:
+    """Where the reader stands in ``text``, a SECOND writing of an answer
+    whose first writing they have already been sent (``shown``): what a model
+    wrote after closing a thought it never opened (_unopened_think_close).
+
+    The first writing has been sent as it came and cannot be taken back.
+    Sending the second from the length already sent, as this loop did until
+    2026-11-27, spliced the two wherever they differed ("What would you
+    l.cards/using_the_binder#kippa)"), and left the first eleven characters
+    short where the second was the shorter ("...game_rules/index.h").
+
+    ``firm`` is how much of ``text`` could be sent were it a first writing
+    (the rest is held back: a marker or a call may be in the making);
+    ``call_at`` is where a tool call opens in it, or -1.
+
+    Returns the index up to which ``text`` is what the reader has, for the
+    loop to go on from: the second writing goes on from the first, or makes a
+    call (the words before a call are not sent a second time). -1: it says
+    the same again so far, wait. None: it says something else, so the first
+    writing stands and nothing more of this one is for the reader.
+    """
+    if call_at != -1:
+        return len(shown) if text[:call_at].startswith(shown) else call_at
+    said = text[:firm]
+    if said.startswith(shown):
+        return len(shown)
+    if shown.startswith(said):
+        return -1
+    return None
+
+
 class _ToolSeat:
     """The seat (or pool instance) of one tool-using answer."""
 
@@ -1481,12 +1549,26 @@ async def _run_tool_rounds(
                 **({"request_id": str(request_id)} if request_id else {}),
             )
             whole = answer
-            answer = bare_call_as_tagged(
-                _strip_delimiter(
-                    answer, prefilled_think=_prefills_think(None), tool_calls=True
-                ),
-                anywhere=json_calls,
-            )
+            prefilled = _prefills_think(None)
+
+            def content_of(text: str) -> str:
+                return bare_call_as_tagged(
+                    _strip_delimiter(text, prefilled_think=prefilled, tool_calls=True),
+                    anywhere=json_calls,
+                )
+
+            answer = content_of(whole)
+            # A thought closed that was never opened (_unopened_think_close).
+            # Nothing has been sent here, so what follows the mark is the
+            # answer, as the grammar has it, with two exceptions: a call
+            # written before the mark is made (what follows it answers a
+            # result the model was never given), and text that nothing
+            # follows is the answer.
+            close_at = _unopened_think_close(whole, prefilled)
+            if close_at != -1:
+                first = content_of(whole[:close_at])
+                if has_tool_call(first) or not answer.strip():
+                    answer = first
             total_tokens += _approximate_token_count(answer)
         finally:
             seat.whole_round_written(whole, started)
@@ -1545,10 +1627,13 @@ async def _run_tool_rounds(
         messages.append({"role": "assistant", "content": assistant_msg})
         messages.append({"role": "user", "content": result_text})
         # A whole generation always ends by itself: the seat can be built on
-        # when the call was the last thing in the answer.
+        # when the call was the last thing in the answer. (Not when the turn
+        # closed a thought it never opened: what it wrote after the mark is
+        # in the seat too.)
         await seat.next_round(
             result_text,
-            clean=_nothing_after_call(answer[at + len(tc.raw_match) :]),
+            clean=close_at == -1
+            and _nothing_after_call(answer[at + len(tc.raw_match) :]),
             tokenizer=tokenizer,
         )
 
@@ -1679,10 +1764,24 @@ async def _stream_tool_rounds(
             raw = ""  # Everything the model wrote, reasoning and markers too
             accumulated = ""  # Its CONTENT phase so far — all a reader sees
             yielded_up_to = 0  # How much of that we've already sent
+            shown = ""  # This round's text as it was sent
+            # A thought closed that was never opened (_unopened_think_close):
+            marked = False  # ... has been seen in this round
+            second = False  # ... after text was sent: what follows rewrites it
+            parted = False  # ... and says something else than what was sent
+            unsent = ""  # ... before any was sent: the answer, if none follows
             found_tool = False
             unread = 0  # Chunks since the phases were last read
             after_call = 0  # Chunks read past a closed call, on a kept seat
             prefilled = _prefills_think(None)
+            # Held back from the reader at the end of what has been read: a
+            # marker or a call's opener may be arriving across chunks.
+            safety = len(TOOL_CALL_START)
+
+            def content_of(text: str) -> str:
+                return bare_call_as_tagged(
+                    _content_so_far(text, prefilled), anywhere=json_calls
+                )
 
             stream = backend.generate_stream_async(
                 instance=instance or backend,
@@ -1714,10 +1813,56 @@ async def _stream_tool_rounds(
                 if unread < _PHASE_EVERY_CHUNKS and not any(c in chunk for c in "<>[]"):
                     continue
                 unread = 0
-                accumulated = bare_call_as_tagged(
-                    _content_so_far(raw, prefilled), anywhere=json_calls
-                )
-                if len(accumulated) < yielded_up_to:
+                accumulated = content_of(raw)
+                if not marked:
+                    close_at = _unopened_think_close(raw, prefilled)
+                    if close_at != -1:
+                        # The model closed a thought it never opened. What
+                        # it wrote before the mark was written as its answer.
+                        marked = True
+                        first = content_of(raw[:close_at])
+                        call_at = first.find(TOOL_CALL_START)
+                        log.warning(
+                            "🧠 a thought closed that was never opened, after "
+                            "%d characters (%d of them sent): %s",
+                            len(first),
+                            len(shown),
+                            (
+                                "they hold a call, which is made"
+                                if call_at != -1
+                                else (
+                                    "they stand, and what follows is read "
+                                    "against them"
+                                    if shown
+                                    else "what follows is the answer"
+                                )
+                            ),
+                        )
+                        if call_at != -1:
+                            # A call: it is made. What follows the mark
+                            # answers a result the model has not been given.
+                            accumulated = first
+                            if call_at > yielded_up_to:
+                                cut = open_fence_start(first[:call_at])
+                                pre = first[yielded_up_to : max(cut, yielded_up_to)]
+                                if pre:
+                                    yield (pre, False)
+                            found_tool = True
+                            break
+                        if shown:
+                            # The reader has most of it: they are sent the
+                            # rest now, and what the model writes next is
+                            # read against it (_second_writing_from).
+                            second = True
+                            rest = ""
+                            if first.startswith(shown):
+                                rest = first[len(shown) :].rstrip()
+                            if rest:
+                                yield (rest, False)
+                                shown += rest
+                        else:
+                            unsent = first
+                if not second and len(accumulated) < yielded_up_to:
                     continue  # a marker took back what was held; wait
                 # What may yet be a call with no tags is not shown until it
                 # is one, or is not (tools/protocol.py, bare_call_hold_from).
@@ -1725,6 +1870,15 @@ async def _stream_tool_rounds(
 
                 # Check if we've started seeing a tool call marker
                 start_idx = accumulated.find(TOOL_CALL_START)
+                if second:
+                    firm = max(0, min(len(accumulated) - safety, hold_from))
+                    at = _second_writing_from(shown, accumulated, firm, start_idx)
+                    if at is None:
+                        parted = True
+                        break
+                    if at < 0:
+                        continue
+                    yielded_up_to = at
                 if start_idx != -1:
                     # Yield everything BEFORE the marker that hasn't
                     # been yielded yet — but not a code fence opened for
@@ -1734,6 +1888,7 @@ async def _stream_tool_rounds(
                         pre = accumulated[yielded_up_to : max(cut, yielded_up_to)]
                         if pre:
                             yield (pre, False)
+                            shown += pre
                         yielded_up_to = start_idx
 
                     # Check if the closing marker has arrived
@@ -1774,27 +1929,68 @@ async def _stream_tool_rounds(
                         # is being received across chunk boundaries (the
                         # same buffer keeps a marker's first character
                         # back until the FSM has seen the rest of it)
-                        safety = len(TOOL_CALL_START)
                         upto = min(len(accumulated) - safety, hold_from)
                         if upto > yielded_up_to:
                             emit = accumulated[yielded_up_to:upto]
                             yield (emit, False)
+                            shown += emit
                             yielded_up_to += len(emit)
             else:
                 ended = True
             if found_tool and ended:
                 # Read to the turn's end: what came after the closer counts.
-                accumulated = bare_call_as_tagged(
-                    _content_so_far(raw, prefilled), anywhere=json_calls
-                )
-            if not found_tool:
+                accumulated = content_of(raw)
+                if TOOL_CALL_START not in accumulated:
+                    # ... unless it was the mark that closes a thought, the
+                    # turn ending on it: read whole, the call is thought.
+                    close_at = _unopened_think_close(raw, prefilled)
+                    if close_at != -1:
+                        marked = True
+                        accumulated = content_of(raw[:close_at])
+            if not found_tool and not parted:
                 # The stream ended: read its phases one last time. A call
                 # still open here is a call all the same — the model ended
                 # its turn on it and left the closer off (Flint, 2026-11-22;
                 # until then the open call was flushed to the reader as text).
-                accumulated = bare_call_as_tagged(
-                    _content_so_far(raw, prefilled), anywhere=json_calls
+                accumulated = content_of(raw)
+                if second:
+                    # All of it is firm now. A second writing that ended
+                    # short of the first, or on other last words, adds nothing.
+                    at = _second_writing_from(
+                        shown,
+                        accumulated,
+                        len(accumulated),
+                        accumulated.find(TOOL_CALL_START),
+                    )
+                    parted = at is None or at < 0
+                    if not parted:
+                        yielded_up_to = at
+                elif unsent and not accumulated.strip():
+                    # Nothing followed the mark: what came before it is the
+                    # answer, where the grammar alone gives none at all.
+                    accumulated = unsent
+            if second:
+                log.info(
+                    "🧠 the second writing %s",
+                    (
+                        "made a call"
+                        if found_tool
+                        else (
+                            "said something else and was cut"
+                            if parted and not ended
+                            else (
+                                "added nothing"
+                                if parted or len(accumulated) <= len(shown)
+                                else "went on from the first"
+                            )
+                        )
+                    ),
                 )
+            if parted:
+                # The first writing is the answer: the reader has all of it.
+                accumulated = shown
+                yielded_up_to = len(shown)
+            elif not found_tool:
                 start_idx = accumulated.find(TOOL_CALL_START)
                 if start_idx != -1:
                     found_tool = True
@@ -1890,10 +2086,14 @@ async def _stream_tool_rounds(
         messages.append({"role": "assistant", "content": assistant_msg})
         messages.append({"role": "user", "content": result_text})
         # The seat is built on when the stream ended by itself with the call
-        # as the last thing in the answer; otherwise it starts over.
+        # as the last thing in the answer; otherwise it starts over. (A turn
+        # that closed a thought it never opened is not one to build on: the
+        # mark stays out of what the next round reads.)
         await seat.next_round(
             result_text,
-            clean=ended and _nothing_after_call(accumulated[at + len(tc.raw_match) :]),
+            clean=ended
+            and not marked
+            and _nothing_after_call(accumulated[at + len(tc.raw_match) :]),
             tokenizer=tokenizer,
         )
         # Loop continues — next iteration streams the tool-augmented response

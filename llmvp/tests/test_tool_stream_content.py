@@ -38,6 +38,7 @@ class _Backend:
     def __init__(self, generations):
         self.generations = list(generations)
         self.prompts = []
+        self.read = 0  # chunks the caller took, over all generations
 
     def generate_stream_async(
         self, *, instance, prompt_tokens, max_tokens, temperature
@@ -50,6 +51,7 @@ class _Backend:
             import re
 
             for piece in re.findall(r"<[^<>]*>|[^<]{1,5}", text):
+                self.read += 1
                 yield piece
 
         return gen()
