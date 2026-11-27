@@ -1433,8 +1433,17 @@
       "parent": "p31g-c7-xml10-r61-s2",
       "path": "~/models/rock-olmo/p31m-c7-xml12-r67-s2/final",
       "run_dir": "~/models/rock-olmo/p31m-c7-xml12-r67-s2",
-      "result": "running: §31n the absent row (a name checked against the block) added at r61's held end: one stage of v7/stage2a12m (xml12: 166,600 two-phase samples, every mineral 100 times the wrong name and about 100 the right, the bands form and with LIBS the elements form; a 10 % refresh of a10g, replay 30 %) held at 2.13757e-5 from p31g-c7-xml10-r61-s2 with its moments, the quarter checkpoints kept; Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31n)",
+      "result": "§31n r67, the held end: from r61's held end, one stage of v7/stage2a12m (11,096 steps held at 2.13757e-5, 27.15 M tok/h, no fault): the absent row (xml12: a candidate name on the whole block, its three strongest reference bands the block lacks, or the stop; an elements form with LIBS), every mineral 100 times the wrong name and about 100 the right; quarter checkpoints kept (2774 / 5548 / 8322 / 11096). The row's validation losses absent_wrong 1.706 → 0.065, absent_right 2.181 → 0.111, absent_el 3.964 → 0.036. On the corpus's held-out asks exact: the bands form 57.5 % of the wrong names, 63.9 % of the right (69.1 at the third quarter); the elements form 95.8 / 99.4. GENERAL 50.91, wikitext 35.61, full MMLU 26.92 raw / 27.05 debiased (PROCEDURE §31n Result).",
       "fp32": "~/models/rock-olmo/p31m-c7-xml12-r67-s2/final_fp32"
+    },
+    {
+      "name": "p31m-c7-xml12-r67-s2a",
+      "date": "2026-11-27",
+      "parent": "p31m-c7-xml12-r67-s2",
+      "path": "~/models/rock-olmo/p31m-c7-xml12-r67-s2a/final",
+      "run_dir": "~/models/rock-olmo/p31m-c7-xml12-r67-s2a",
+      "result": "§31n r67, annealed (p31b's anneal; r61-s2a the control) — NOT a candidate; r61 stays the base. The absent row is learned at the corpus's sizes only: exact on 53.6 % of wrong names and 60.8 % of right (bands; A1 NOT LEARNED against 60 / 70), the elements form 97.6 / 98.6; on the probe tuples' whole blocks at four to seven minerals it objects to 95 % of the true minerals (A3 DOES NOT CARRY) — it copies bands of the block and elements of the line, the assign row's behaviour. The check in the chain is level (A4) and the build does not pay against r61 (A5); the row alone costs the first name on crowded blocks (−3.8 with LIBS, A6) and the chain as run (−6.4 at five). G1 fails as run Raman only (72.7 vs 75.3; holds with the check), G3 six of seven (the first assignment whole −4.7 / −3.9), G4 GENERAL 51.45 against 51.48 (fails by 0.03), wikitext 35.86; full MMLU 27.86 raw / 28.25 debiased (r61 29.87).",
+      "fp32": "~/models/rock-olmo/p31m-c7-xml12-r67-s2a/final_fp32"
     }
   ],
   "groups": [
@@ -2090,7 +2099,8 @@
       "section": "31m",
       "design": "running: §31n the absent row (a name checked against the block) added at r61's held end: one stage of v7/stage2a12m (xml12: 166,600 two-phase samples, every mineral 100 times the wrong name and about 100 the right, the bands form and with LIBS the elements form; a 10 % refresh of a10g, replay 30 %) held at 2.13757e-5 from p31g-c7-xml10-r61-s2 with its moments, the quarter checkpoints kept; Liger + micro-batch 4 + eval-batch 2 (PROCEDURE §31n)",
       "models": [
-        "p31m-c7-xml12-r67-s2"
+        "p31m-c7-xml12-r67-s2",
+        "p31m-c7-xml12-r67-s2a"
       ]
     }
   ]

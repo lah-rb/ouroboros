@@ -560,6 +560,57 @@ Each difference with its 95 % interval over the pairs. About fifty intervals are
 | Raman only | the stop, every mineral declared | 600 | 100.0 | 100.0 | +0.0 (+0.0 … +0.0) |
 
 
+## H. r67's chain as run against r61's — no diff step, the removal's line; paired on the same items (a reading of the rows on file, §31k)
+
+Each difference with its 95 % interval over the pairs. About fifty intervals are read here: two or three clear of zero by chance alone are expected.
+
+### The fresh chain on the probe tuples (8 bands a mineral)
+
+| form | minerals | tuples | minerals named: r61 | r67 | r67 − r61 | every mineral named: r61 | r67 | r67 − r61 | the first name a mineral of the sample: r61 | r67 | r67 − r61 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| with LIBS | 2 | 200 | 97.2 | 97.0 | -0.2 (-2.2 … +1.7) | 94.5 | 95.0 | +0.5 (-2.8 … +3.8) | 98.5 | 97.5 | -1.0 (-3.0 … +1.0) |
+| with LIBS | 3 | 200 | 83.7 | 81.8 | -1.8 (-5.2 … +1.5) | 61.0 | 61.0 | +0.0 (-6.5 … +6.5) | 93.0 | 91.0 | -2.0 (-4.8 … +0.8) |
+| with LIBS | 5 | 200 | 41.1 | 34.7 | -6.4 (-10.5 … -2.3) | 5.5 | 3.0 | -2.5 (-6.0 … +1.0) | 67.0 | 63.5 | -3.5 (-9.9 … +2.9) |
+| with LIBS | 7 | 200 | 16.9 | 14.1 | -2.7 (-5.0 … -0.4) | 0.0 | 0.0 | +0.0 (+0.0 … +0.0) | 40.0 | 35.0 | -5.0 (-11.2 … +1.2) |
+| Raman only | 2 | 200 | 92.5 | 90.0 | -2.5 (-5.2 … +0.2) | 87.5 | 82.5 | -5.0 (-9.3 … -0.7) | 94.5 | 93.0 | -1.5 (-3.7 … +0.7) |
+| Raman only | 3 | 200 | 74.0 | 70.2 | -3.8 (-7.2 … -0.5) | 44.5 | 40.0 | -4.5 (-10.6 … +1.6) | 88.0 | 85.0 | -3.0 (-6.9 … +0.9) |
+| Raman only | 5 | 200 | 32.2 | 27.6 | -4.6 (-8.0 … -1.2) | 1.0 | 0.5 | -0.5 (-1.5 … +0.5) | 66.5 | 60.0 | -6.5 (-12.4 … -0.6) |
+| Raman only | 7 | 200 | 13.9 | 13.1 | -0.8 (-2.9 … +1.3) | 0.0 | 0.0 | +0.0 (+0.0 … +0.0) | 40.5 | 34.5 | -6.0 (-11.8 … -0.2) |
+
+### The standard sets (mf2, seeds 1 – 3)
+
+`right in only one` is over every phase named for the two-phase sets and over the exact set for the singles.
+
+| set | samples | every phase named: r61 | r67 | r67 − r61 | the exact set: r61 | r67 | r67 − r61 | the partition right: r61 | r67 | r67 − r61 | the same names in the same order | right in only r61 / only r67 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| two-phase, with LIBS | 4528 | 92.4 | 90.9 | -1.6 (-2.3 … -0.8) | 91.3 | 90.1 | -1.2 (-2.0 … -0.3) | 66.4 | 62.5 | -3.9 (-5.2 … -2.6) | 86.1 | 4.3 / 2.7 |
+| two-phase, Raman only | 4528 | 75.3 | 72.7 | -2.5 (-3.7 … -1.4) | 74.7 | 72.2 | -2.5 (-3.7 … -1.4) | 56.5 | 53.2 | -3.4 (-4.7 … -2.0) | 71.4 | 9.3 / 6.8 |
+| singles, every set | 8528 | 75.7 | 74.5 | -1.2 (-1.7 … -0.7) | 69.6 | 69.0 | -0.6 (-1.2 … -0.0) | 61.0 | 60.5 | -0.5 (-1.1 … +0.1) | 76.5 | 3.9 / 3.3 |
+
+### The gold-fed rows of the §31g checks (greedy right; with LIBS the cleared block is asked beside the removal's line)
+
+| form | row | rows | r61 | r67 | r67 − r61 |
+|---|---|---|---|---|---|
+| with LIBS | the first name, two and three minerals | 200 | 98.0 | 97.0 | -1.0 (-3.0 … +1.0) |
+| with LIBS | the first name, four and five | 200 | 80.0 | 74.0 | -6.0 (-11.3 … -0.7) |
+| with LIBS | the first name, six and seven | 200 | 47.5 | 43.0 | -4.5 (-10.8 … +1.8) |
+| with LIBS | the cleared block asked fresh, one mineral left | 557 | 91.6 | 90.1 | -1.4 (-3.5 … +0.7) |
+| with LIBS | the cleared block, two left | 498 | 80.7 | 77.9 | -2.8 (-5.7 … +0.1) |
+| with LIBS | the cleared block, three or more left | 996 | 52.2 | 48.2 | -4.0 (-6.8 … -1.3) |
+| with LIBS | the cleared block, every row | 2051 | 69.8 | 66.8 | -3.0 (-4.6 … -1.4) |
+| with LIBS | the declared slot, a mineral due | 2100 | 22.5 | 21.0 | -1.5 (-2.8 … -0.2) |
+| with LIBS | the stop, every mineral declared | 600 | 100.0 | 100.0 | +0.0 (+0.0 … +0.0) |
+| Raman only | the first name, two and three minerals | 200 | 90.5 | 90.0 | -0.5 (-3.1 … +2.1) |
+| Raman only | the first name, four and five | 200 | 75.0 | 66.0 | -9.0 (-13.6 … -4.4) |
+| Raman only | the first name, six and seven | 200 | 48.0 | 41.0 | -7.0 (-13.3 … -0.7) |
+| Raman only | the cleared block asked fresh, one mineral left | 557 | 83.8 | 82.9 | -0.9 (-3.1 … +1.3) |
+| Raman only | the cleared block, two left | 498 | 68.3 | 65.1 | -3.2 (-6.5 … +0.1) |
+| Raman only | the cleared block, three or more left | 996 | 45.6 | 40.9 | -4.7 (-7.5 … -1.9) |
+| Raman only | the cleared block, every row | 2051 | 61.5 | 58.2 | -3.3 (-5.0 … -1.6) |
+| Raman only | the declared slot, a mineral due | 2100 | 15.7 | 14.1 | -1.6 (-2.7 … -0.5) |
+| Raman only | the stop, every mineral declared | 600 | 100.0 | 100.0 | +0.0 (+0.0 … +0.0) |
+
+
 ## I. Does exposure lift the diff? The diff asked fresh on gold names against what the corpus showed (a reading of the rows on file, §31k)
 
 The diff rows are flat by mineral (every mineral 23 – 24 times in each place), so the only exposure that varies inside the row is the element's: how often an element the name took was put back, and how often not. The stage kept no checkpoint before its last hundred steps and its validation rows hold no diff row: there is no curve over the stage.
