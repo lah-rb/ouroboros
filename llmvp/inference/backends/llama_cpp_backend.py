@@ -5367,6 +5367,18 @@ class LlamaCppBackend(BaseBackend):
                 _th_n,
             )
 
+        # Think-shut on the POOL path, by the same seam: the close tag cannot
+        # be sampled while no thought is open (inference/think_shut.py). It
+        # and think-hold are never both sent: one engages when the prompt
+        # prefills the opener, the other when it does not.
+        _think_shut = kwargs.pop("think_shut", None)
+        if _think_shut:
+            from inference.think_shut import logits_processor as _shut_processor
+
+            kwargs["logits_processor"] = _shut_processor(
+                int(_think_shut["close_id"]), int(_think_shut["open_id"])
+            )
+
         # Split prompt into static (already in KV cache) and dynamic parts.
         #
         # COMPLETION path: prompt_tokens = [static prefix] + [dynamic], so we
@@ -6030,6 +6042,10 @@ class LlamaCppBackend(BaseBackend):
         _think_hold = kwargs.pop("think_hold", None)
         if _think_hold:
             sampling_kwargs["think_hold"] = dict(_think_hold)
+        # Think-shut, likewise (inference/think_shut.py).
+        _think_shut = kwargs.pop("think_shut", None)
+        if _think_shut:
+            sampling_kwargs["think_shut"] = dict(_think_shut)
         grammar = kwargs.pop("grammar", None)
         request_id = kwargs.get("request_id", "")
 

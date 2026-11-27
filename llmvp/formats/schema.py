@@ -139,6 +139,16 @@ class ThinkingSpec(BaseModel):
     # attempt, got 115 tokens of clean CoT, a self-chosen close, and the
     # correct answer. 0 = disabled. See inference/think_hold.py.
     force_open_hold_tokens: int = 0
+    # THINK-SHUT (Qwen 3.8, 2026-11-27): the close tag cannot be sampled while
+    # no thought is open, whenever the generation prompt opens none (a
+    # thinking-off config, a gate-closed level, a think prefilled closed).
+    # For families that write the closer now and then with their thinking
+    # off: Qwen 3.8 27B did in five or six answers of 175, after its answer
+    # or its tool call, and then answered again. The ban lifts within a
+    # stream when the model opens a thought itself. A prompt that prefills
+    # the opener never engages it, so a thinking variant cannot inherit the
+    # ban the way it can a config's logit_bias. See inference/think_shut.py.
+    ban_unopened_close: bool = False
     # Whether a newline follows the prefilled opener (and separates opener
     # from closer in the pre-closed form). Byte fidelity to the family's own
     # template is the lesson the gemma golden test taught: gemma's official

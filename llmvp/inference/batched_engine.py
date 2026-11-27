@@ -321,6 +321,10 @@ class StreamRequest:
     fit_logged_at: float = 0.0  # last "does not fit" log (throttled per request)
 
 
+#: Whether the think-shut line has been logged in this process.
+_think_shut_said = False
+
+
 def build_sampling_params(
     sampling_kwargs: Dict[str, Any],
     *,
@@ -411,6 +415,32 @@ def build_sampling_params(
             int(th["token_id"]),
             int(th["n"]),
         )
+
+    # Think-shut — request-level close-tag ban while no thought is open
+    # (inference/think_shut.py; Qwen 3.8 closing a thought it never opened).
+    # A fresh sampler instance per stream: whether a thought is open is
+    # stream state. Never together with think-hold: that one engages when
+    # the prompt prefills the opener, this one when it does not.
+    ts = sampling_kwargs.get("think_shut")
+    if ts:
+        from llama_cpp._internals import CommonSamplerType
+
+        from inference.think_shut import ThinkShutSampler
+
+        shut = ThinkShutSampler(int(ts["close_id"]), int(ts["open_id"]))
+        params.custom_samplers.append(shut.as_custom_sampler())
+        if CommonSamplerType.CUSTOM not in params.samplers:
+            params.samplers.insert(3, CommonSamplerType.CUSTOM)
+        # Said once: it is armed on every stream of a thinking-off config.
+        global _think_shut_said
+        if not _think_shut_said:
+            _think_shut_said = True
+            logger.info(
+                "🤔 think-shut armed (batched; said once): token %d cannot be "
+                "sampled until token %d has opened a thought",
+                int(ts["close_id"]),
+                int(ts["open_id"]),
+            )
 
     return params
 

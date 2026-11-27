@@ -200,6 +200,35 @@ def _resolve_think_hold(reasoning: "str | None") -> "dict | None":
         return None
 
 
+def _resolve_think_shut(reasoning: "str | None") -> "dict | None":
+    """Request-level think-shut payload (see inference/think_shut.py), or None:
+    on a family that declares it, the close tag cannot be sampled while no
+    thought is open, when the generation prompt rendered at ``reasoning``
+    opens none. Pass the SAME level the prompt was rendered with (None for
+    the chat and tool paths).
+
+    Best-effort by construction: a failure here must never fail a request.
+    """
+    try:
+        from inference.think_shut import resolve_think_shut_kwargs
+
+        return resolve_think_shut_kwargs(
+            _get_format_renderer(config.model.family),
+            get_cached_tokenizer(),
+            reasoning,
+        )
+    except Exception:  # noqa: BLE001
+        log.debug("think_shut resolution failed", exc_info=True)
+        return None
+
+
+def _with_think_shut(gen_kwargs: dict, reasoning: "str | None" = None) -> dict:
+    """``gen_kwargs`` with this request's think-shut payload, when it has one.
+    The key is left out otherwise: a backend is not sent what it need not read."""
+    shut = _resolve_think_shut(reasoning)
+    return {**gen_kwargs, "think_shut": shut} if shut else gen_kwargs
+
+
 def _prefills_think(reasoning: "str | None") -> bool:
     """Whether a generation prompt rendered at ``reasoning`` ended with the
     think opener — the FSM hint that keeps an unterminated think from being
@@ -676,6 +705,9 @@ async def run_completion(
         _hold = _resolve_think_hold(reasoning)
         if _hold:
             gen_kwargs["think_hold"] = _hold
+        # Think-shut (inference/think_shut.py), its mirror: when the genprompt
+        # opens no thought, the close tag cannot be sampled until one is open.
+        gen_kwargs = _with_think_shut(gen_kwargs, reasoning)
 
         # Use backend's async generation. gen_target is where the backend
         # stashes per-request cache telemetry (_last_*) — the pooled instance,
@@ -890,6 +922,7 @@ async def run_raw_completion(
         _hold = _resolve_think_hold(reasoning)
         if _hold:
             gen_kwargs["think_hold"] = _hold
+        gen_kwargs = _with_think_shut(gen_kwargs, reasoning)
 
         answer = await backend.generate_async(
             instance=instance or backend,
@@ -1003,6 +1036,7 @@ async def _stream_plain(
             prompt_tokens=full_prompt,
             max_tokens=max_tokens,
             temperature=temperature,
+            **_with_think_shut({}),
         ):
             if wrote_from is None:
                 wrote_from = time.monotonic()
@@ -1150,7 +1184,7 @@ async def run_chat_completion(
     if backend.capabilities.manual_pooling:
         instance = await backend.acquire_instance()
     try:
-        gen_kwargs = {"grammar": grammar} if grammar else {}
+        gen_kwargs = _with_think_shut({"grammar": grammar} if grammar else {})
         answer = await backend.generate_async(
             instance=instance or backend,
             prompt_tokens=full_prompt,
@@ -1530,6 +1564,7 @@ async def _run_tool_rounds(
         prompt_tokens, gen_kwargs, held = seat.prompt(
             static_tokens, messages, tokenizer
         )
+        gen_kwargs = _with_think_shut(gen_kwargs)
 
         if held > config.model.stream_context_limit:
             raise ValueError(
@@ -1750,6 +1785,7 @@ async def _stream_tool_rounds(
         prompt_tokens, gen_kwargs, held = seat.prompt(
             static_tokens, messages, tokenizer
         )
+        gen_kwargs = _with_think_shut(gen_kwargs)
 
         if held > config.model.stream_context_limit:
             raise ValueError(

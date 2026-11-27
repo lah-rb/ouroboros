@@ -627,6 +627,25 @@ class FormatRenderer:
             return (t.close_tag, n)
         return None
 
+    def think_shut(self, reasoning: str | None = None) -> tuple | None:
+        """(close_tag, open_tag) when THIS request should think-shut.
+
+        Engages iff the family declares ``ban_unopened_close`` AND the
+        generation prompt this request would render opens NO thought: the
+        mirror of ``think_hold``, decided from the same rendered string
+        (``prefills_think_opener``), so the two can never both engage and
+        neither can drift from the prompt. A thinking config, or a level that
+        prefills the opener, returns None. See inference/think_shut.py.
+        """
+        t = self.s.thinking
+        if not getattr(t, "ban_unopened_close", False):
+            return None
+        if t.style != "inline_tags" or not t.open_tag or not t.close_tag:
+            return None
+        if self.prefills_think_opener(reasoning):
+            return None
+        return (t.close_tag, t.open_tag)
+
     def render_assistant_history_segments(
         self,
         content: str,

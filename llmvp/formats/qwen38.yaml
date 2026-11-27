@@ -80,6 +80,13 @@ thinking:
   # Official disabled branch, byte-exact: two newlines inside, two trailing.
   # No composition of the boolean flags emits this (see ThinkingSpec).
   prefill_closed_literal: "<think>\n\n</think>\n\n"
+  # With its thinking off this model still writes the closer now and then
+  # (27B, five or six answers of 175 in each of three runs, 2026-11-27):
+  # after its answer, which it then writes again, or after a tool call, whose
+  # result it then makes up. So the closer cannot be sampled while no thought
+  # is open and the prompt opened none (inference/think_shut.py). A thinking
+  # config prefills the opener and never sees this.
+  ban_unopened_close: true
   # NO gate_levels — see the header. Effort and on/off are independent axes,
   # so every level keeps the opener and the config flag alone decides off.
 
