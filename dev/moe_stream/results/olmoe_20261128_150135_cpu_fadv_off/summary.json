@@ -1,0 +1,18 @@
+[
+ {
+  "arm": "stream_24s_io4",
+  "args": [
+   "--moe-stream-cache",
+   "24s",
+   "--moe-stream-io-threads",
+   "4"
+  ],
+  "text": "The Raman spectrum of calcite shows a strong symmetric stretching band of the carbonate ion near 1086 cm-1, lattice modes near 155 and 282 cm-1, and an in-plane bending mode near 712 cm-1. The presence of these bands indicates that calcite has a carbonate ion (CO3)2- structure, with each carbonate ion bonded to three other ions or atoms. The strong symmetric stretching band of the carbonate ion near 1086 cm-1 suggests that the carbonate ion is in a bent or distorted form, which is consistent with the presence of an in-plane bending mode near 712 cm-1.",
+  "prompt_n": 677,
+  "prompt_tps": 60.8,
+  "gen_tps": 38.2,
+  "reference": "baseline",
+  "matches_baseline": true,
+  "common_prefix_chars": 557
+ }
+]

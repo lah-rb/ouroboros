@@ -1,0 +1,71 @@
+{
+ "model": "MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf",
+ "split_mode": "tensor",
+ "read_chunk_kb": 4096,
+ "read_threads": 32,
+ "overlap": true,
+ "pinned": true,
+ "fadv_random": false,
+ "direct": false,
+ "direct_chunked": true,
+ "direct_chunked_logged": true,
+ "pinned_logged": true,
+ "cache_freed_gb": 0.1,
+ "no_read_ahead_logged": false,
+ "o_direct_logged": true,
+ "slots": 16,
+ "io_threads": 8,
+ "n_predict": 256,
+ "exit": 0,
+ "tag": "stripe-dchunk-1-chunk-4096",
+ "model_path": "/mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf",
+ "volume": {
+  "device": "md127",
+  "disk": "md127",
+  "members": [
+   "nvme1n1p1",
+   "nvme2n1p5"
+  ],
+  "read_ahead_kb": 2048
+ },
+ "drives": {
+  "rockolmo": "nvme0n1",
+  "new": "nvme1n1",
+  "boot": "nvme2n1"
+ },
+ "cold": true,
+ "model_cached_gb_at_start": 0.0,
+ "model_cached_gb_at_end": 22.86,
+ "wall_s": 277,
+ "page_cache_gb_at_start": 6.2,
+ "disk_read_gb": {
+  "new": 1215.4,
+  "boot": 1215.0,
+  "rockolmo": 0.0
+ },
+ "process_rchar_gb": 2423.5,
+ "process_disk_read_gb": 2423.6,
+ "prompt_eval": "68117.26 ms /    89 tokens (  765.36 ms per token,     1.31 tokens per second)",
+ "eval": "196360.37 ms /   255 runs   (  770.04 ms per token,     1.30 tokens per second)",
+ "stream_hits": "remap calls = 23648, expert hits = 69207, misses = 119977 (19443 cold), hit rate = 36.58%",
+ "stream_stall": "load stall = 253352.23 ms total (10.713 ms per remap call)",
+ "stream_io": "io per load = read 7.580 ms, upload 2.839 ms, total 10.428 ms (119977 loads, chunk 4096 KiB, overlap, pinned)",
+ "peak_mb_s": {
+  "new": 4969.4,
+  "boot": 4940.1,
+  "rockolmo": 0.0
+ },
+ "mean_mb_s_while_busy": {
+  "new": 4390.6,
+  "boot": 4389.3,
+  "rockolmo": 0.0
+ },
+ "busy_s": {
+  "new": 276,
+  "boot": 276,
+  "rockolmo": 0
+ },
+ "two_drives_busy_s": 276,
+ "sampled_s": 276,
+ "answer": "<think>The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/rotation) at 282 cm\u207b\u00b9, and lattice mode (libration/rotation of CO3 about c-axis) at 155 cm\u207b\u00b9. Actually calcite lattice modes: 155 cm\u207b\u00b9 (L, translation of Ca\u00b2\u207a against CO3 along c / rotation of CO3 about c) and 282 cm\u207b\u00b9 (L, translation). Standard calcite Raman: 155 (L), 282 (L), 712 (\u03bd4), 1086 (\u03bd1), 1432 (\u03bd3, weak/broad), 1752 (\u03bd1+\u03bd4 combination). So calcite.\n\nAragonite: \u03bd1 at "
+}

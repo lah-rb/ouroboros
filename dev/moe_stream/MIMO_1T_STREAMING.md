@@ -1,6 +1,6 @@
 # A 1T MoE from NVMe: MiMo-V2.6-Pro on two RTX 3090s
 
-*2026-10-14. The detailed lab notes are in `README.md` in this folder; this page is the method and the result.*
+*2026-10-14, updated 2026-11-28. The detailed lab notes are in `README.md` in this folder; this page is the method and the result.*
 
 ## Result
 
@@ -23,7 +23,29 @@ MiMo-V2.6-Pro-RL runs on this machine at **about 0.8 tokens/s**, for both readin
   - On one drive the best is 1.10 tok/s, at ~80 % of that drive's read floor.
 - The reasoning it produced was correct mineralogy. With greedy decoding and a 256-token budget it was still reasoning when the budget ran out.
 
+- **2026-11-28: 1.45 tok/s** from the RAID0 stripe with the page cache freed first. See the update below; October's numbers in this section were all measured with a shared page cache.
+
 Whether this is useful depends on one thing: whether a 1T model's extra intelligence beats a smaller model that reaches a good answer faster. That calls for a quality-per-wall-clock comparison (see the end).
+
+## Update 2026-11-28: the stripe, the read-ahead and the page cache
+
+A second 4 TB SN850X went in on 2026-11-13, and `/mnt/stream` is an md RAID0 (512 KiB chunks) of one partition on it and one on the boot drive. The model's seven parts were copied there and compared byte for byte. Step 11 in `README.md` has the three windows; every run below produced October's text and the same 119,977 misses.
+
+| generation tok/s | one drive | two drives, split by tensor | the stripe |
+|---|---|---|---|
+| October's settings, the page cache as other work left it | 0.93 | 1.18 | 1.05 |
+| the stripe read without read-ahead in 512 KiB chunks, the same cache | 0.92 | 1.17 | 1.23 |
+| the page cache freed first | **1.19** | **1.41** | **1.45** |
+
+- **Striping alone was slower than the two-drive split.** The md device reads ahead 2 MiB (a plain drive 128 KiB), so at 2 MiB chunks the kernel read 27 % more bytes than the loader asked for. `LLAMA_MOE_STREAM_FADV_RANDOM=1` (`patch_fadvise_random.py`) turns read-ahead off on the model's files; with 512 KiB chunks the stripe then passes the split.
+- **Freeing the page cache is the larger gain, on every layout:** +28 % on one drive, +19 % on the split, +18 % on the stripe.
+  - The RAM tier is whatever the page cache has left for the model. On 2026-11-28 that was 43 GB of 120 GB: old training checkpoints sat on the kernel's active list, which it does not shrink while the model churns the rest.
+  - `measure_mimo.py --free-cache` drops those files from the cache with `posix_fadvise` (no root). The model then holds 115 GB and RAM serves 46 % of the expert bytes, against 20 % before and 30–38 % in October.
+- **O_DIRECT now has the chunked reads and pinned uploads too** (`patch_direct_chunked.py`, `LLAMA_MOE_STREAM_DIRECT_CHUNKED=1`): 1.42 tok/s on the stripe, against 1.33 for the PR's own O_DIRECT path. With the cache freed the buffered path is still ahead (1.45), because RAM serves nearly half the bytes.
+- **RAID0 did not reach the ~1.6 tok/s projected below.** Through the page cache the stripe reads at about 10 GB/s, not the drives' 13.8, and the read wait is now 5 ms of a 9.6 ms stall. The uploads (2–3 ms) are the next limit.
+- **Not run:** three drives at once (every `ffn_down_exps` on the first 4 TB drive, the rest on the stripe). A CPU read bench puts it 24 % over the stripe for a cold layer, roughly 1.5–1.6 tok/s. It needs 177 GB on the first drive and 377 GB more on the stripe.
+
+At 1.45 tok/s a 1,000-token answer takes about 11.5 minutes.
 
 ## Hardware
 
@@ -34,6 +56,7 @@ Whether this is useful depends on one thing: whether a 1T model's extra intellig
 | RAM | 128 GB; about 100 GB is usable as page cache |
 | model drive | WD SN850X 4 TB, PCIe 4.0 x4 on CPU lanes, 6.9 GB/s reads (measured) |
 | second drive | WD SN850X 2 TB boot drive, PCIe 4.0 x4 via the chipset, 6.9 GB/s |
+| third drive (from 2026-11-13) | WD SN850X 4 TB, PCIe 4.0 x4 via the chipset, 6.9 GB/s; one partition is half of the `/mnt/stream` RAID0 with a partition of the boot drive (13.8 GB/s read with `fio`) |
 
 Both drives read together at 13.8 GB/s, so the chipset link does not limit the pair (step 1 in `README.md`, `diskbench.py`).
 
@@ -170,7 +193,7 @@ Proposed head-to-head: MiMo-V2.6-Pro here against Qwen 3.8 Flash on the Mac.
 What would make the 1T model worth it: answers the smaller model gets wrong or cannot reach, not a small average gain.
 
 Levers not yet pulled:
-- RAID0 over equal partitions on both drives, for a true 50/50 split (see "What limits the speed"); or a third NVMe.
+- Three drives at once: the split set with `ffn_down_exps` on the first 4 TB drive and the rest on the stripe (see the 2026-11-28 update). RAID0 itself is done.
 - A REAP-pruned Pro, with fewer experts, giving a smaller file and fewer misses.
 - Speculative decoding with the shipped DFlash and MTP drafters. This is blocked by `-ub 1`: verifying several tokens needs batches, and batches need 24 slots, which do not fit.
 
@@ -182,6 +205,8 @@ Levers not yet pulled:
    python dev/moe_stream/patch_tensor_split.py   # only needed for -sm tensor
    python dev/moe_stream/patch_chunked_reads.py  # LLAMA_MOE_STREAM_READ_CHUNK_KB=2048 turns it on
    python dev/moe_stream/patch_upload_overlap.py # LLAMA_MOE_STREAM_OVERLAP=1, LLAMA_MOE_STREAM_PINNED=1
+   python dev/moe_stream/patch_fadvise_random.py # LLAMA_MOE_STREAM_FADV_RANDOM=1: no kernel read-ahead (needed on the stripe)
+   python dev/moe_stream/patch_direct_chunked.py # LLAMA_MOE_STREAM_DIRECT_CHUNKED=1: chunks and pinned staging under O_DIRECT
    cmake -B build -G Ninja -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=86 -DCMAKE_BUILD_TYPE=Release
    cmake --build build --target llama-server llama-completion
    ```
@@ -196,10 +221,13 @@ Levers not yet pulled:
    python dev/moe_stream/measure_mimo.py --slots 16
    python dev/moe_stream/resplit_by_tensor.py <part 1> --out-dir <dir on drive A> --moved-dir <dir on drive B> --name <name>
    python dev/moe_stream/measure_mimo.py --model <the split's part 1> --slots 16 --io-threads 8 --sm tensor \
-       --read-chunk-kb 2048 --overlap --pinned   # the best config
+       --read-chunk-kb 2048 --overlap --pinned   # October's best config
+   python dev/moe_stream/stripe_window.py --free-cache --order stripe@fadv=1@chunk=512   # the best config since 2026-11-28
+   python dev/moe_stream/stripe_window.py --free-cache   # one drive, the split and the stripe in one window
    ```
 
 Files in `dev/moe_stream/`:
 - `README.md`: lab notes, steps 1–10.
 - `diskbench.py`, `validate_olmoe.py`, `run_mimo.py`, `measure_mimo.py`, `readpath_bench.py`, `resolve_merge.py`, `patch_tensor_split.py`, `patch_chunked_reads.py`, `patch_upload_overlap.py`, `resplit_by_tensor.py`.
+- Since 2026-11-28: `stripe_window.py` (arms in one window), `readahead_bench.py` (read-ahead and three-drive read bench, CPU only), `patch_fadvise_random.py`, `patch_direct_chunked.py`.
 - `results/`.

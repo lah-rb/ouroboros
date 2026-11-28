@@ -1,0 +1,66 @@
+{
+ "model": "MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf",
+ "split_mode": "tensor",
+ "read_chunk_kb": 2048,
+ "read_threads": 32,
+ "overlap": true,
+ "pinned": true,
+ "fadv_random": true,
+ "direct": false,
+ "no_read_ahead_logged": true,
+ "o_direct_logged": false,
+ "slots": 16,
+ "io_threads": 8,
+ "n_predict": 4,
+ "exit": 0,
+ "tag": "stripe-fadv-1-n-4",
+ "model_path": "/mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf",
+ "volume": {
+  "device": "md127",
+  "disk": "md127",
+  "members": [
+   "nvme1n1p1",
+   "nvme2n1p5"
+  ],
+  "read_ahead_kb": 2048
+ },
+ "drives": {
+  "rockolmo": "nvme0n1",
+  "new": "nvme1n1",
+  "boot": "nvme2n1"
+ },
+ "cold": true,
+ "model_cached_gb_at_start": 0.0,
+ "wall_s": 96,
+ "page_cache_gb_at_start": 79.0,
+ "disk_read_gb": {
+  "new": 265.5,
+  "boot": 265.4,
+  "rockolmo": 0.0
+ },
+ "process_rchar_gb": 663.3,
+ "process_disk_read_gb": 528.2,
+ "prompt_eval": "79445.15 ms /    89 tokens (  892.64 ms per token,     1.12 tokens per second)",
+ "eval": "3146.44 ms /     3 runs   ( 1048.81 ms per token,     0.95 tokens per second)",
+ "stream_hits": "remap calls = 6260, expert hits = 17992, misses = 32088 (13962 cold), hit rate = 35.93%",
+ "stream_stall": "load stall = 78962.35 ms total (12.614 ms per remap call)",
+ "stream_io": "io per load = read 8.022 ms, upload 2.398 ms, total 10.452 ms (32088 loads, chunk 2048 KiB, overlap, pinned)",
+ "peak_mb_s": {
+  "new": 3686.1,
+  "boot": 3669.4,
+  "rockolmo": 0.0
+ },
+ "mean_mb_s_while_busy": {
+  "new": 2780.2,
+  "boot": 2778.5,
+  "rockolmo": 0.0
+ },
+ "busy_s": {
+  "new": 95,
+  "boot": 95,
+  "rockolmo": 0
+ },
+ "two_drives_busy_s": 95,
+ "sampled_s": 95,
+ "answer": "<think>The Raman"
+}

@@ -401,3 +401,180 @@ The check was all 691 tensors, VERIFY PASS. Before that, OLMoE was re-split the 
 **Where it stands:** the 4 TB drive still carries 2/3 of each layer's bytes, 47.9 MB per layer-token, at ~4.4 GB/s inside the stall. It remains the bottleneck.
 - With three equal tensors per expert, 2/3 is the best any placement can do, because a tensor cannot span files.
 - RAID0 splits every read in half: projected ~8.5 ms, **~1.6 tok/s** (not measured). It needs equal partitions of ~280–300 GB on both drives: one from the Windows shrink, one from shrinking the rockolmo ext4.
+
+## Step 11: the stripe (2026-11-28)
+
+The operator's ask (2026-11-28): run MiMo-V2.6-Pro from the striped partitions and compare with the earlier runs from the plain partition. Step 10 projected ~8.5 ms of stall and ~1.6 tok/s for a true 50/50 split; this measures it.
+
+**The stripe** (built 2026-11-13, empty until today): `/mnt/stream` is an md RAID0 with 512 KiB chunks over two equal partitions of 1,024,000,000 sectors, ext4, 960 GiB.
+- One member is the 2 TB boot drive's partition 5 (root port 00:1a.0, chipset). The other is partition 1 of the second 4 TB SN850X, installed 2026-11-13 (root port 00:1b.0, also chipset). Both sit behind the DMI 4.0 x8 uplink; rockolmo is alone on CPU lanes (00:06.0).
+- `fio` on the day it was built: 13.8 GB/s read through the stripe, 6.9 GB/s through one drive.
+- The kernel reads ahead 2,048 KiB on the md device and 128 KiB on each plain drive. That is how the volumes are configured; changing it needs root. Every request is still cut to 128 KiB (`max_sectors_kb`) on all four devices.
+- **The kernel's drive names have moved since October** (rockolmo is `nvme0n1`, the new drive `nvme1n1`, the boot drive `nvme2n1`). `measure_mimo.py` now finds the drives by serial and reports them by role: `rockolmo`, `boot`, `new`.
+
+**The weights on the stripe:** the original seven parts (554 GB) copied to `/mnt/stream/mimo-v2.6-pro-rl/` by `~/tmp/moe_stripe/copy_to_stripe.sh`: seven `cp`s at once, 128 s (4.3 GB/s), then `cmp` of every part against its source. The source is only read. RAID0 has no redundancy and one member is on the system drive, so the stripe holds only this copy.
+
+**The window** (`stripe_window.py`): three arms, each step 10's best configuration — tensor split, 2 MiB chunked reads on 32 readers, upload overlap, pinned staging, 16 slots, 8 I/O threads, `-ub 1`, 256 greedy tokens of the same prompt.
+
+| arm | the weights | steps 9–10 measured |
+|---|---|---|
+| A, one drive | the original set on rockolmo | 1.10 tok/s warm (step 9), 1.04 cold (step 10) |
+| B, two drives, split by tensor | the re-split set: every `ffn_down_exps` on the boot drive, the rest on rockolmo | 1.28 tok/s (step 10) |
+| C, the stripe | the original set on `/mnt/stream` | — |
+
+- Order A B C C B A, in one window: windows differ by ~5 % (step 8), and the two runs of an arm give the window's own spread.
+- **Every arm starts cold.** `measure_mimo.py --cold` evicts all three sets from the page cache before each run, and records how much of the arm's set the cache still holds (`fincore`). In October the arms started with whatever the previous run had left.
+- No mission and no LLMVP are running, so there is nothing to pause or restore.
+
+**Registered before any run:**
+- **S1, exact.** C's text equals A's, and both equal October's tensor-split text (622 characters); every run has the same 119,977 misses. If not, the speeds are not comparable until the difference is explained.
+- **S2, the speed** (generation tok/s, the mean of an arm's two runs; the spread is the largest gap between an arm's two runs):
+  - **AS PROJECTED** if the stripe is at 1.50 tok/s or more;
+  - **IN PART** if it is under 1.50 and beats the split by more than the spread;
+  - **LEVEL WITH THE SPLIT** if it is within the spread of the split;
+  - **BELOW THE SPLIT** otherwise.
+- **S3, both members at once.** The two members are both reading in at least 90 % of the seconds either reads, and the bytes divide 45–55 % each.
+- **S4, where the time goes.** The read wait per load against A's (step 10: 9.18 ms one drive, 7.06 ms split). Halved would be ~4.6 ms.
+
+**What I expect:** 1.40–1.55 tok/s. A's stall of ~13.5 ms is ~9.2 ms of read wait plus ~4.3 ms that a second drive does not touch (the upload, the remap, the gap before a layer's reads start). Halving the read gives ~8.9 ms and ~1.55 tok/s; if md and the shared chipset uplink leave the read at ~5.5 ms, ~1.4. Either way the part the drives do not touch becomes about half of the stall, so a third drive would buy less than this one does.
+
+### Step 11, the follow-up window: registered 2026-11-28 15:08, before it ran
+
+The registered window (result below) put the stripe under the split, and the same run read 26 % more bytes from the stripe's drives than from one drive. `readahead_bench.py` (CPU only) then showed the page cache taking in 1.27 bytes for every byte asked of the stripe at 2 MiB chunks, 1.02 on rockolmo. These are readings made after the first numbers. The follow-up tests them in the loader, one run an arm (the first window's two runs agreed to 0.001 tok/s), every arm cold as before:
+
+| arm | what changes |
+|---|---|
+| stripe | nothing: the first window's arm on the rebuilt binary (the build recompiled everything; the source differs only by the new switch, off here) |
+| stripe, no read-ahead | `LLAMA_MOE_STREAM_FADV_RANDOM=1` (`patch_fadvise_random.py`) |
+| stripe, no read-ahead, 512 KiB chunks | and `LLAMA_MOE_STREAM_READ_CHUNK_KB=512` |
+| stripe, 512 KiB chunks | the chunk size alone, read-ahead as the volume has it |
+| split, no read-ahead | the two-drive split with the switch |
+| one drive, no read-ahead | rockolmo with the switch |
+| stripe, O_DIRECT | `--moe-stream-direct`: the PR's own path, which drops the chunked reads, the overlap and the pinned staging |
+
+- **F1.** With read-ahead off the stripe's drives read within 5 % of what one drive read (1,932 GB), down from 2,440 GB.
+- **F2.** The stripe with read-ahead off is more than 3 % faster than the stripe as it is. I expect 1.10–1.15 tok/s, and 1.12–1.17 with 512 KiB chunks: **still at or under the split's 1.18.** The bench reads the stripe through the page cache at 9–10.6 GB/s whatever the chunk size, against 12.2–13.2 with O_DIRECT; the split's rockolmo carries two thirds of the bytes at 6.3 GB/s, which is 9.5 GB/s for the whole load. The two are the same speed.
+- **F3.** The switch moves the one-drive and split arms by under 2 %: their read-ahead is 128 KiB.
+- **F4, no expectation registered:** the PR's O_DIRECT path on the stripe. It reads at the drives' full rate but gives up the page cache's fifth of the bytes and the pinned uploads.
+- Every text equals October's and every run has 119,977 misses, or the arm is void.
+
+### Step 11, the third window: registered 2026-11-28 15:53, before it ran
+
+Two things the follow-up window left open (its result is below), both readings made after its numbers:
+
+- **The page cache gave the model 43 GB, not the ~100 GB the October notes assume.** `fincore` on the model's files during a run: 42–44 GB of a 120 GB cache. The rest was old work: 47 GB on the kernel's active list (r61's and r67's checkpoints and moments, read twice by the readouts), which the kernel does not shrink while the streamed model churns the inactive list. That is why every buffered arm today is ~10 % under October (one drive 0.93 against 1.04, the split 1.18 against 1.28): the cache served 20 % of the bytes asked, against 30 % then. `measure_mimo.py --free-cache` drops those files from the cache (the same `posix_fadvise` call as `--cold`, no root; 67 GB came free), so the model gets the whole tier.
+- **The fastest arm was the PR's own O_DIRECT path, with pageable uploads at 3.2 ms a load.** `patch_direct_chunked.py` runs the chunked reads, the overlap and the pinned staging on the O_DIRECT descriptors (`LLAMA_MOE_STREAM_DIRECT_CHUNKED=1`). Gate, OLMoE on CPU at 24 slots: the text and the 3,296 misses are the same through the buffered chunked path, the PR's O_DIRECT path, and the new path at 2,048, 64 and 4 KiB chunks (`~/tmp/moe_stripe/gate/`; `results/olmoe_20261128_15*_cpu_direct_*` for the server arms against October's text). An O_DIRECT read lands in CUDA pinned memory on this machine (`~/tmp/moe_stripe/direct_into_pinned.py`).
+
+The window, every arm cold and with the cache freed first (`stripe_window.py --free-cache`), one run an arm:
+
+| arm | settings |
+|---|---|
+| one drive | step 10's best, as in the first window |
+| split | the same |
+| stripe, buffered | no read-ahead, 512 KiB chunks (the follow-up's best buffered arm) |
+| stripe, O_DIRECT, the PR's path | `--moe-stream-direct` |
+| stripe, O_DIRECT chunked | 2 MiB chunks, overlap, pinned |
+| stripe, O_DIRECT chunked | 4 MiB chunks |
+
+- **G1.** With the cache freed, the one-drive and split arms come back to October's cold numbers within 5 % (1.04 and 1.28 tok/s), and the drives' share of the bytes asked falls from 80 % to about 70 %.
+- **G2.** The PR's O_DIRECT path repeats the follow-up's 1.32 tok/s within 2 %: it does not use the cache.
+- **G3.** O_DIRECT chunked with pinned staging beats the PR's O_DIRECT path by more than 5 %. I expect 1.40–1.47 tok/s: the upload falls from 3.2 to about 2.3 ms a load and overlaps the reads.
+- **G4.** The buffered stripe arm with the whole cache: I expect 1.30–1.40. Whether it passes O_DIRECT is open; I register no direction.
+- S2's bar stays where it was: **1.50 tok/s is "as projected"** for any stripe arm.
+- Every text equals October's and every run has 119,977 misses, or the arm is void.
+
+### Step 11, result of the registered window (2026-11-28 14:21–14:56)
+
+`results/stripe_window_20261128_142115.json`, six runs in the order A B C C B A. An arm's two runs agree to 0.001 tok/s and 0.01 ms of stall, so each row is both runs.
+
+| arm | prompt / gen tok/s | against one drive | stall per layer-token | per load: read / upload / total | read from rockolmo / boot / new | of the bytes asked, from the drives |
+|---|---|---|---|---|---|---|
+| A, one drive | 0.93 / **0.929** | — | 15.12 ms | 11.07 / 2.32 / 13.40 ms | 1,932 / 0 / 0 GB | 80 % |
+| B, two drives, split by tensor | 1.19 / **1.184** | +27 % | 11.75 ms | 8.06 / 2.48 / 10.56 ms | 1,294 / 634 / 0 GB | 79 % |
+| C, the stripe | 1.06 / **1.045** | +12.5 % | 13.35 ms | 8.57 / 2.29 / 10.90 ms | 0 / 1,211 / 1,229 GB | **100.5 %** |
+
+- **S1 holds.** All six texts equal October's tensor-split text (622 characters) and every run has 119,977 misses.
+- **S2: BELOW THE SPLIT.** The stripe is 1.045 tok/s against the split's 1.184 and the projected 1.50. It is 12.5 % over one drive; the split is 27 %.
+- **S3 holds.** Both members read in 340 of the 340 seconds sampled, and the bytes divide 50.4 / 49.6 %.
+- **S4: the read wait fell by 23 %, not by half:** 11.07 → 8.57 ms a load.
+- **My expectation of 1.40–1.55 was wrong.**
+- **The stripe's drives read more bytes than the loader asked for.** The loader asks for the same 2,404 GB of experts in every arm. One drive read 1,932 GB of it and the page cache served the rest; the stripe's two members read 2,440 GB. That is the lead the follow-up window took.
+- **Every arm is ~10 % under October's** (0.93 against 1.04 cold, 1.18 against 1.28). The third window finds why: the page cache.
+
+### Step 11, the read-ahead (`readahead_bench.py`, CPU only, 2026-11-28 14:58–15:08; read after the first window's numbers)
+
+One layer's misses (5 experts × 3 weights, 100 MB at their real offsets), read cold the way the patched loader reads them, 40 interleaved trials an arm (`results/readahead_20261128_150748.json`; the sweeps are `..._1506*.json`, `_150756`, `_150805`):
+
+| volume | 2 MiB chunks, as opened | 2 MiB, no read-ahead | 512 KiB, as opened | 512 KiB, no read-ahead | O_DIRECT |
+|---|---|---|---|---|---|
+| rockolmo (read-ahead 128 KiB) | 6.2 GB/s, 1.02 cached per byte asked | 6.3 GB/s, 1.00 | 6.3, 1.02 | 6.4, 1.00 | 6.4–6.5 GB/s |
+| the stripe (read-ahead 2,048 KiB) | **8.0 GB/s, 1.27** | 9.3 GB/s, 1.00 | 10.0, 1.05 | 10.4, 1.00 | 12.2–13.2 GB/s |
+| three drives: `ffn_down` from rockolmo, gate and up from the stripe | 10.7 GB/s, 1.19 | 12.1, 1.00 | 12.3, 1.02 | 13.0, 1.00 | 17.0–18.0 GB/s |
+
+- **On the stripe every 2 MiB chunk drags in bytes nobody asked for.** The md device's read-ahead window is 2 MiB, so the kernel follows each chunk with the next 2 MiB; at the end of a weight that is the neighbouring expert. The page cache takes in 1.27 bytes for every byte asked (1.44–1.49 at 4–8 MiB chunks). That matches the window: 2,440 GB read against the 1,932 GB one drive needed is ×1.26.
+- **`posix_fadvise(POSIX_FADV_RANDOM)` on the descriptor stops it** (exactly 1.00), and so, nearly, does a chunk smaller than the window (1.03–1.05 at 512 KiB–1 MiB).
+- **Through the page cache the stripe tops out near 10 GB/s whatever the chunk size or reader count; O_DIRECT gets the drives' 12–13 GB/s.** On one drive the two are within 4 %, because the drive is the limit there.
+- **The split's layout is as fast as the buffered stripe.** Rockolmo carries two thirds of every load at 6.3 GB/s, which is 9.5 GB/s for the whole load, against the stripe's 9–10.6. So the stripe could not have beaten the split by much through the page cache.
+- **Three drives is the layout that uses the new drive.** The two volumes hold the same files, so the bench could read each expert's `ffn_down` slab from rockolmo and its gate and up slabs from the stripe without any new copy: 12–13 GB/s buffered, 17–18 GB/s with O_DIRECT. Not run in the loader: it needs the split set's 377 GB on the stripe and its 177 GB `ffn_down` part on rockolmo.
+
+`patch_fadvise_random.py` adds the switch to the loader (`LLAMA_MOE_STREAM_FADV_RANDOM=1`; buffered descriptors only; off = the loader as it was). The rebuild recompiled the whole tree (system headers have changed since October). Gate: OLMoE on CPU at 24 slots gives October's streamed text with the switch off and on (`results/olmoe_20261128_150135_cpu_fadv_off/`, `..._150206_cpu_fadv_on/`).
+
+### Step 11, result of the follow-up window (2026-11-28 15:08–15:46)
+
+`results/stripe_window_20261128_150835.json`, one run an arm, every arm cold. All seven texts equal October's; 119,977 misses each.
+
+| arm | prompt / gen tok/s | stall per layer-token | per load: read / upload / total | read from the drives | of the bytes asked |
+|---|---|---|---|---|---|
+| stripe, as it is (the rebuilt binary) | 1.04 / 1.020 | 13.65 ms | 8.85 / 2.26 / 11.14 ms | 2,526 GB | 104 % |
+| stripe, no read-ahead | 1.15 / 1.125 | 12.32 ms | 7.90 / 2.35 / 10.28 ms | 1,934 GB | 80 % |
+| stripe, no read-ahead, 512 KiB chunks | 1.25 / **1.228** | 11.28 ms | 6.58 / 2.15 / 8.75 ms | 1,933 GB | 80 % |
+| stripe, 512 KiB chunks | 1.22 / 1.199 | 11.56 ms | 6.83 / 2.12 / 8.97 ms | 2,049 GB | 84 % |
+| split, no read-ahead | 1.19 / 1.172 | 11.84 ms | 8.02 / 2.49 / 10.53 ms | 1,934 GB | 80 % |
+| one drive, no read-ahead | 0.94 / 0.922 | 15.19 ms | 11.05 / 2.31 / 13.38 ms | 1,934 GB | 80 % |
+| stripe, O_DIRECT (the PR's path) | 1.33 / **1.320** | 10.52 ms | 7.50 / 3.18 / 10.68 ms | 2,430 GB | 100 % |
+
+- **F1 holds.** With read-ahead off the stripe's drives read 1,934 GB, the same as one drive, down from 2,526 GB.
+- **F2 holds in part, and my guess about the split was wrong.** Read-ahead off is +10 % (1.020 → 1.125); with 512 KiB chunks it is +20 % (1.228), which is **above the split** (1.172–1.184) by 4–5 %, not at or under it. The chunk size alone gets most of it (1.199), with no patch.
+- **F3 holds.** The switch leaves the split and the one-drive arm where they were (−1.0 % and −0.8 % against the first window, which is the rebuilt binary: the stripe's own control is −2.4 %).
+- **F4: the PR's O_DIRECT path is the fastest arm, 1.320 tok/s,** with none of our three read patches active, pageable uploads at 3.18 ms a load and no page cache. Its reads take 7.50 ms for a whole load's 20 MB times five in parallel: the drives' full 13 GB/s. In October O_DIRECT did not pay on one drive, because the drive was the limit either way and the cache served part of the misses for free.
+
+### Step 11, result of the third window (2026-11-28 15:53–16:21)
+
+`results/stripe_window_20261128_155336.json`, one run an arm, every arm cold with the page cache freed first. All six texts equal October's; 119,977 misses each. At the end of a buffered run the cache holds 115 GB of the model (43 GB before).
+
+| arm | prompt / gen tok/s | stall per layer-token | per load: read / upload / total | read from the drives | of the bytes asked |
+|---|---|---|---|---|---|
+| one drive | 1.09 / **1.193** | 11.96 ms | 7.43 / 2.75 / 10.20 ms | 1,307 GB | 54 % |
+| split | 1.34 / **1.412** | 9.94 ms | 5.78 / 2.94 / 8.74 ms | 1,308 GB | 54 % |
+| stripe, buffered: no read-ahead, 512 KiB chunks | 1.38 / **1.450** | 9.64 ms | 5.05 / 2.68 / 7.77 ms | 1,280 GB | 53 % |
+| stripe, O_DIRECT, the PR's path | 1.35 / 1.334 | 10.41 ms | 7.47 / 3.08 / 10.55 ms | 2,430 GB | 100 % |
+| stripe, O_DIRECT chunked, 2 MiB, pinned | 1.43 / 1.416 | 9.79 ms | 6.08 / 2.01 / 8.09 ms | 2,430 GB | 100 % |
+| stripe, O_DIRECT chunked, 4 MiB | 1.31 / 1.299 | 10.71 ms | 7.58 / 2.84 / 10.43 ms | 2,430 GB | 100 % |
+
+- **G1 fails, upward.** The one-drive and split arms did not come back to October's 1.04 and 1.28; they passed them by 15 % and 10 % (1.193 and 1.412). The drives' share of the bytes asked fell to 54 %, not 70 %: with the whole cache the RAM tier serves 46 % of the bytes, against 20 % this morning and 30–38 % in October. October's cache was shared too (the paused mission's files), which nobody measured.
+- **G2 holds.** The PR's O_DIRECT path repeats: 1.334 against 1.320 (+1.1 %).
+- **G3 holds.** O_DIRECT chunked with pinned staging is 1.416, +6.1 % over the PR's path: uploads 3.08 → 2.01 ms a load, reads 7.47 → 6.08 ms. 4 MiB chunks lose it all (a 6.4 MiB weight is then two chunks).
+- **G4: the buffered stripe is the fastest arm, 1.450 tok/s,** over my 1.30–1.40 and 2.4 % over O_DIRECT chunked. With 46 % of the bytes coming from RAM, giving up the page cache costs more than O_DIRECT's faster reads return.
+- **No arm reaches the projected 1.50.** By S2's rule on this window's numbers the stripe is IN PART: 2.7 % over the split, 21.5 % over one drive.
+- **Generation is faster than the prompt in the buffered arms** (1.45 against 1.38 on the stripe): each run starts cold and the cache fills during the 89 prompt tokens. A longer answer runs at the generation rate.
+
+### Step 11: where it stands
+
+| | one drive | split | stripe |
+|---|---|---|---|
+| October's best (steps 9–10), cache as it happened to be | 1.04–1.10 | 1.28 | — |
+| today, October's settings, the cache as r67's readouts left it | 0.929 | 1.184 | 1.045 |
+| today, the stripe's reads fixed, the same cache | 0.922 | 1.172 | 1.228 |
+| today, the cache freed | **1.193** | **1.412** | **1.450** |
+
+- **The stripe as it was set up is slower than the two-drive split** (1.045 against 1.184 tok/s), because the md device's 2 MiB read-ahead makes the kernel read 27 % more than the loader asks for at 2 MiB chunks. With read-ahead off and 512 KiB chunks it passes the split by 4–5 % on this morning's cache and by 2.7 % once the cache is freed.
+- **The larger find is the page cache.** Freeing what other work left in it is worth +28 % on one drive, +19 % on the split and +18 % on the stripe, on any layout, with no patch. The best run is now **1.45 tok/s** against October's 1.28.
+- **Striping did not give step 10's ~1.6 tok/s.** The projection halved the whole read wait. On the stripe the buffered read path tops out near 10 GB/s, not the drives' 13.8, and the read wait is now 5 ms of a 9.6 ms stall: the uploads (2.7 ms) and what the drives do not touch are as large.
+- **The best configuration:** `stripe_window.py --free-cache --order stripe@fadv=1@chunk=512`, which is `measure_mimo.py --model /mnt/stream/mimo-v2.6-pro-rl/...-00001-of-00007.gguf --slots 16 --io-threads 8 --sm tensor --read-chunk-kb 512 --overlap --pinned --fadv-random --cold --free-cache`.
+
+Levers, none run in the loader:
+- **Three drives.** The CPU bench reads a cold layer 24 % faster with `ffn_down` on rockolmo and gate and up on the stripe (13.0 against 10.4 GB/s buffered). That is roughly 1.5–1.6 tok/s by the windows' stall arithmetic. It needs the split set's 377 GB on the stripe and its 177 GB `ffn_down` part on rockolmo: the operator's call.
+- **The stripe's read-ahead set to 128 KiB** (`sudo blockdev --setra 256 /dev/md127`, not persistent) would fix the over-read for every reader, not only a patched loader. Not tried: it needs root.
+- **The uploads** are now 2.0–2.9 ms of a ~9.7 ms stall, and the PCIe ceiling of step 7 (~3 tok/s under tensor split) is the next wall after the drives.
+
+Left on disk: `/mnt/stream/mimo-v2.6-pro-rl/` (554 GB, a verified copy; the stripe is 54 % full). The build at `~/build/moe_stream/llama.cpp` now carries five patches (`patch_tensor_split.py`, `patch_chunked_reads.py`, `patch_upload_overlap.py`, `patch_fadvise_random.py`, `patch_direct_chunked.py`), each off unless its switch is set.

@@ -1,0 +1,37 @@
+{
+ "experts": 5,
+ "trials": 30,
+ "layers": 30,
+ "layer_mb": 100.27,
+ "chunk_kb": 4096,
+ "readers": 32,
+ "rows": [
+  {
+   "volume": "stripe",
+   "read_ahead_kb": 2048,
+   "mode": "default",
+   "median_ms": 14.61,
+   "p90_ms": 15.29,
+   "gb_s": 6.86,
+   "cached_per_asked": 1.44
+  },
+  {
+   "volume": "stripe",
+   "read_ahead_kb": 2048,
+   "mode": "random",
+   "median_ms": 11.1,
+   "p90_ms": 11.44,
+   "gb_s": 9.03,
+   "cached_per_asked": 1.001
+  },
+  {
+   "volume": "stripe",
+   "read_ahead_kb": 2048,
+   "mode": "direct",
+   "median_ms": 7.65,
+   "p90_ms": 7.9,
+   "gb_s": 13.11,
+   "cached_per_asked": null
+  }
+ ]
+}

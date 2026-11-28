@@ -12,6 +12,12 @@ GPUs must be free (mission paused, LLMVP stopped).
 
     python dev/moe_stream/measure_mimo.py [--slots 16] [--io-threads 4] [--n-predict 1024] [--sm tensor]
                                           [--read-chunk-kb 2048 --read-threads 32] [--overlap] [--pinned]
+                                          [--fadv-random] [--direct | --direct-chunked] [--cold] [--free-cache]
+                                          [--tag NAME]
+
+Since step 11 (2026-11-28) the drives are found by serial (the kernel's nvme names move between boots),
+`--cold` evicts every MiMo set from the page cache before the run so that arms on different volumes start
+alike, and the summary carries the answer's text.
 """
 
 from __future__ import annotations
@@ -34,7 +40,17 @@ MODEL = (
     Path.home()
     / "models/moe_stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf"
 )
-DRIVES = ("nvme0n1", "nvme1n1")  # 4 TB data drive (holds the model), 2 TB boot drive
+STRIPE = Path("/mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf")  # the same seven parts on the md RAID0
+SPLIT = (
+    Path.home()
+    / "models/moe_stream/mimo-v2.6-pro-rl-splitdown/MiMo-V2.6-Pro-RL-MXFP4-splitdown-00001-of-00008.gguf"
+)
+# The drives by serial: "rockolmo" = the 4 TB data drive (steps 3 - 10 read the model from it), "boot" = the 2 TB
+# system drive (/home, and one member of the stripe), "new" = the second 4 TB drive (the stripe's other member).
+SERIALS = {"rockolmo": "240156800429", "boot": "24072A800397", "new": "233105801399"}
+BUSY_MB_S = 50  # a drive is "busy" in a second it read more than this
+# where earlier work leaves large files in the page cache (training checkpoints, corpora, builds)
+CACHE_ROOTS = tuple(Path.home() / d for d in ("models", "corpora", "rock-olmo-runs", ".cache", "tmp", "build", "Repos"))
 PROMPT = (
     "You are a mineralogist. A Raman spectrum of an unknown white mineral shows strong bands at 1086, 712, "
     "282 and 155 cm-1, and the sample effervesces in dilute HCl. Identify the mineral, explain which band "
@@ -42,12 +58,103 @@ PROMPT = (
 )
 
 
+def drives() -> dict[str, str]:
+    """The kernel name of each drive in SERIALS, as this boot numbered them."""
+    out = {}
+    for d in sorted(Path("/sys/block").glob("nvme*n1")):
+        try:
+            serial = (d / "device/serial").read_text().strip()
+        except OSError:
+            continue
+        for role, want in SERIALS.items():
+            if serial == want:
+                out[role] = d.name
+    return out
+
+
+def volume(path: Path) -> dict:
+    """The block device under a file, and how the kernel reads ahead on it."""
+    st = os.stat(path)
+    dev = Path(os.path.realpath(f"/sys/dev/block/{os.major(st.st_dev)}:{os.minor(st.st_dev)}"))
+    disk = dev if (dev / "queue").is_dir() else dev.parent  # a partition's queue is its disk's
+    members = sorted(m.name for m in (disk / "slaves").glob("*")) if (disk / "slaves").is_dir() else []
+    return {"device": dev.name, "disk": disk.name, "members": members,
+            "read_ahead_kb": int((disk / "queue/read_ahead_kb").read_text())}  # fmt: skip
+
+
+def parts(first: Path) -> list[Path]:
+    """Every part of a split set, from its first part."""
+    return sorted(first.parent.glob(re.sub(r"-\d{5}-of-", "-?????-of-", first.name)))
+
+
+def evict(first: Path) -> int:
+    """Drop a set's pages from the page cache. The files are only ever read, so every page is clean and goes."""
+    n = 0
+    for part in parts(first):
+        fd = os.open(part, os.O_RDONLY)  # follows the split set's symlink onto the other drive
+        try:
+            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+        finally:
+            os.close(fd)
+        n += 1
+    return n
+
+
+def free_cache(min_mb: int = 20) -> float:
+    """Drop from the page cache what other work left in it: every file of ours over min_mb under CACHE_ROOTS that the
+    cache holds some of. Returns the GB dropped. The same call as evict(): clean pages only, no root, the files
+    untouched and read back from the drive when next used. Why: the kernel keeps twice-read pages on its active
+    list and does not shrink that list while the streamed model churns the inactive one, so 75 GB of old
+    checkpoints left the model 43 GB of a 120 GB cache (2026-11-28)."""
+    found = subprocess.run(["find", "-L", *[str(r) for r in CACHE_ROOTS if r.exists()], "-type", "f", "-size", f"+{min_mb}M", "-print0"],
+                           capture_output=True).stdout.split(b"\0")  # fmt: skip
+    files, dropped = sorted({os.path.realpath(os.fsdecode(f)) for f in found if f}), 0  # one name a file: the roots alias each other
+    for i in range(0, len(files), 200):
+        out = subprocess.run(["fincore", "--bytes", "--noheadings", "--output", "RES,FILE", *files[i : i + 200]],
+                             capture_output=True, text=True).stdout  # fmt: skip
+        for line in out.splitlines():
+            res, _, name = line.strip().partition(" ")
+            if not res.isdigit() or int(res) == 0:
+                continue
+            try:
+                fd = os.open(name.strip(), os.O_RDONLY)
+            except OSError:
+                continue
+            try:
+                os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+            finally:
+                os.close(fd)
+            dropped += int(res)
+    return round(dropped / 1e9, 1)
+
+
+def cached_gb(first: Path) -> float | None:
+    """How much of a set the page cache holds (fincore), or None without the tool."""
+    try:
+        out = subprocess.run(["fincore", "--bytes", "--noheadings", "--output", "RES", *map(str, parts(first))],
+                             capture_output=True, text=True, check=True).stdout  # fmt: skip
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return round(sum(int(x) for x in out.split()) / 1e9, 2)
+
+
+def answer(log: str) -> str | None:
+    """The generated text: what follows the prompt's echo, up to the first timestamped log line."""
+    at = log.rfind(PROMPT + "assistant\n")
+    if at < 0:
+        return None
+    rest = log[at + len(PROMPT) + len("assistant\n"):]
+    end = re.search(r"^\d+\.\d\d\.\d{3}\.\d{3} [A-Z] ", rest, re.M)
+    return (rest[: end.start()] if end else rest).rstrip("\n")
+
+
 def _disk_read_bytes() -> dict[str, int]:
+    names = {name: role for role, name in drives().items()}
     out = {}
     for line in open("/proc/diskstats"):
         f = line.split()
-        if f[2] in DRIVES:
-            out[f[2]] = int(f[5]) * 512  # sectors read
+        if f[2] in names:
+            out[names[f[2]]] = int(f[5]) * 512  # sectors read
     return out
 
 
@@ -97,14 +204,31 @@ def main() -> None:
     ap.add_argument("--read-threads", type=int, default=32, help="reader pool size for chunked reads")
     ap.add_argument("--overlap", action="store_true", help="upload each weight as its chunks land (patch_upload_overlap.py)")
     ap.add_argument("--pinned", action="store_true", help="pinned staging buffers (patch_upload_overlap.py)")
+    ap.add_argument("--fadv-random", action="store_true",
+                    help="no kernel read-ahead on the model files (patch_fadvise_random.py)")
+    ap.add_argument("--direct", action="store_true",
+                    help="--moe-stream-direct: O_DIRECT, the PR's own path (the loader then ignores chunks, overlap and pinned)")
+    ap.add_argument("--direct-chunked", action="store_true",
+                    help="O_DIRECT with the chunked reads, the overlap and the pinned staging (patch_direct_chunked.py)")
+    ap.add_argument("--free-cache", action="store_true",
+                    help="first drop from the page cache the large files other work left in it (see free_cache)")
+    ap.add_argument("--cold", action="store_true", help="evict every MiMo set (and --model's) from the page cache first")
+    ap.add_argument("--tag", default="", help="a name for the arm, appended to the results directory")
     a = ap.parse_args()
-    out = HERE / "results" / f"mimo_measure_{time.strftime('%Y%m%d_%H%M%S')}"
+    out = HERE / "results" / f"mimo_measure_{time.strftime('%Y%m%d_%H%M%S')}{'_' + a.tag if a.tag else ''}"
     out.mkdir(parents=True, exist_ok=True)
+    freed = free_cache() if a.free_cache else None
+    if a.cold:
+        for first in {p for p in (MODEL, SPLIT, STRIPE, a.model) if p.exists()}:
+            evict(first)
+    model_cached = cached_gb(a.model)
 
     args = [str(BIN / "llama-completion"), "-m", str(a.model), "-ngl", "99", "-sm", a.sm, "-ts", "1,1",
             "-c", "8192", "-fa", "on", "-ub", "1", "-b", "512", "--moe-stream-cache", f"{a.slots}s",
             "--moe-stream-io-threads", str(a.io_threads), "-cnv", "-st", "--jinja", "-p", PROMPT,
             "-n", str(a.n_predict), "--temp", "0", "--top-k", "1", "--seed", "1", "--no-warmup", "-lv", "4"]  # fmt: skip
+    if a.direct or a.direct_chunked:
+        args.append("--moe-stream-direct")
     dmon_log = open(out / "pcie_dmon.txt", "w")
     dmon = subprocess.Popen(["nvidia-smi", "dmon", "-s", "tu", "-d", "1"], stdout=dmon_log,
                             stderr=subprocess.STDOUT)  # fmt: skip
@@ -116,6 +240,8 @@ def main() -> None:
                                          LLAMA_MOE_STREAM_READ_CHUNK_KB=str(a.read_chunk_kb),
                                          LLAMA_MOE_STREAM_READ_THREADS=str(a.read_threads),
                                          LLAMA_MOE_STREAM_OVERLAP=str(int(a.overlap)),
+                                         LLAMA_MOE_STREAM_FADV_RANDOM=str(int(a.fadv_random)),
+                                         LLAMA_MOE_STREAM_DIRECT_CHUNKED=str(int(a.direct_chunked)),
                                          LLAMA_MOE_STREAM_PINNED=str(int(a.pinned))))  # fmt: skip
         stop, rows = threading.Event(), []
         th = threading.Thread(target=sample, args=(proc.pid, stop, rows), daemon=True)
@@ -134,8 +260,13 @@ def main() -> None:
     grab = lambda pat: (m.group(1) if (m := re.search(pat, log)) else None)
     summary = {
         "model": a.model.name, "split_mode": a.sm, "read_chunk_kb": a.read_chunk_kb, "read_threads": a.read_threads if a.read_chunk_kb else None,
-        "overlap": a.overlap, "pinned": a.pinned,
+        "overlap": a.overlap, "pinned": a.pinned, "fadv_random": a.fadv_random, "direct": a.direct,
+        "direct_chunked": a.direct_chunked, "direct_chunked_logged": bool(re.search(r"KiB chunks on \d+ reader threads[^\n]*O_DIRECT", log)),
+        "pinned_logged": bool(re.search(r"streaming staging: (?!pageable)", log)), "cache_freed_gb": freed,
+        "no_read_ahead_logged": "reads without read-ahead" in log, "o_direct_logged": "uses O_DIRECT" in log,
         "slots": a.slots, "io_threads": a.io_threads, "n_predict": a.n_predict, "exit": proc.returncode,
+        "tag": a.tag, "model_path": str(a.model), "volume": volume(a.model), "drives": drives(), "cold": a.cold,
+        "model_cached_gb_at_start": model_cached, "model_cached_gb_at_end": cached_gb(a.model),
         "wall_s": round(wall), "page_cache_gb_at_start": round(cached0 / 1e9, 1),
         "disk_read_gb": {k: round((disk1[k] - disk0[k]) / 1e9, 1) for k in disk1},
         "process_rchar_gb": round(io_last.get("rchar", 0) / 1e9, 1),
@@ -145,14 +276,14 @@ def main() -> None:
         "stream_hits": grab(r"moe stream: (remap calls[^\n]*)"),
         "stream_stall": grab(r"moe stream: (load stall[^\n]*)"),
         "stream_io": grab(r"moe stream: (io per load[^\n]*)"),
-        "peak_drive_mb_s": max((r.get("nvme0n1_mb_s", 0) for r in rows), default=0),
-        "mean_drive_mb_s_while_busy": round(
-            sum(r.get("nvme0n1_mb_s", 0) for r in rows if r.get("nvme0n1_mb_s", 0) > 50)
-            / max(1, sum(1 for r in rows if r.get("nvme0n1_mb_s", 0) > 50)), 1),
-        # the boot drive only carries model reads for a resplit_by_tensor.py set
-        "mean_boot_drive_mb_s_while_busy": round(
-            sum(r.get("nvme1n1_mb_s", 0) for r in rows if r.get("nvme1n1_mb_s", 0) > 50)
-            / max(1, sum(1 for r in rows if r.get("nvme1n1_mb_s", 0) > 50)), 1),
+        # per drive (by role, see SERIALS): the peak second, the mean over its busy seconds, how many it was busy
+        "peak_mb_s": {k: max((r.get(f"{k}_mb_s", 0) for r in rows), default=0) for k in disk1},
+        "mean_mb_s_while_busy": {k: round(sum(b) / max(1, len(b)), 1) for k in disk1
+                                 for b in [[r[f"{k}_mb_s"] for r in rows if r.get(f"{k}_mb_s", 0) > BUSY_MB_S]]},
+        "busy_s": {k: sum(1 for r in rows if r.get(f"{k}_mb_s", 0) > BUSY_MB_S) for k in disk1},
+        "two_drives_busy_s": sum(1 for r in rows if sum(r.get(f"{k}_mb_s", 0) > BUSY_MB_S for k in disk1) >= 2),
+        "sampled_s": len(rows),
+        "answer": answer(log),
     }  # fmt: skip
     (out / "samples.json").write_text(json.dumps(rows))
     (out / "summary.json").write_text(json.dumps(summary, indent=1))
