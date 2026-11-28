@@ -332,27 +332,31 @@ def test_a_trap_s_text_names_its_two_players(_with_cards_that_say_you):
     opponent steals an item from your revealed hand" told them the opposite
     of what the card does (three configurations of two models, 2026-11-28).
     The result names the two players where the card says "your" and "your
-    opponent", and says who is who ahead of the text."""
+    opponent", and says who is who ahead of the text. The player whose card
+    it is, is its CONTROLLER: a trap can change hands."""
     trap = _call("card_lookup", cards=["Toll Gate"])["cards"][0]
-    assert "laid the trap" in trap["who_is_who"]
+    assert "who laid it" in trap["who_is_who"]
+    assert "controller" in trap["who_is_who"] and "owner" not in trap["who_is_who"]
     assert list(trap).index("who_is_who") < list(trap).index("criteria")
     assert trap["activation"] == (
-        "If it does not increase the card owner's hand size beyond 3, steal a "
+        "If it does not increase the controller's hand size beyond 3, steal a "
         "card from the other player's revealed hand or deck."
     )
     assert trap["detection"] == (
         "If it does not increase their hand size beyond 3, the other player "
-        "steals an item from the card owner's revealed hand or deck."
+        "steals an item from the controller's revealed hand or deck."
     )
-    # A "you" stays, with its player beside it: "The card's owner lose" would
-    # not be a sentence.
-    assert "You [the card's owner] lose the territory" in trap["criteria"]
+    # A "you" stays, with its player beside it: "The card's controller lose"
+    # would not be a sentence.
+    assert "You [the card's controller] lose the territory" in trap["criteria"]
 
 
 def test_a_sabotage_card_s_text_names_its_two_players(_with_cards_that_say_you):
     sour = _call("card_lookup", cards=["Sour Milk"])["cards"][0]
-    assert "played it" in sour["who_is_who"]
-    assert sour["success"].startswith("The lands side with you [the card's owner].")
+    assert "played this card" in sour["who_is_who"]
+    assert sour["success"].startswith(
+        "The lands side with you [the card's controller]."
+    )
     assert sour["failure"] == (
         "The lands side with the other player. The other player chooses 2 "
         "territories."
@@ -370,6 +374,30 @@ def test_the_players_are_named_however_the_fields_are_asked_for(
     assert "who_is_who" in trap
     for field in ("criteria", "activation", "detection"):
         assert "your" not in trap[field].lower(), (fields, field)
+
+
+def test_a_card_that_names_its_players_itself_is_given_as_written(
+    monkeypatch,
+):
+    """A card written with the two players named has no "you" to turn: its
+    text comes through untouched, and the note still says who is who."""
+    named = _card(
+        "named_gate",
+        "Named Gate",
+        "Trap",
+        criteria="<b>Activation:</b> Std. <br> <b>Detection:</b> Std.",
+        activation=(
+            "The card's controller steals a card from the other player's "
+            "revealed hand."
+        ),
+        detection="The other player steals an item from the controller's hand.",
+    )
+    monkeypatch.setattr(cards, "_CATALOG", list(_CATALOG) + [named])
+    monkeypatch.setattr(cards, "_PLAN", None)
+    trap = _call("card_lookup", cards=["Named Gate"])["cards"][0]
+    assert "who_is_who" in trap
+    for field in ("criteria", "activation", "detection"):
+        assert trap[field] == named[field]
 
 
 def test_a_card_of_another_type_keeps_its_own_words(_with_cards_that_say_you):

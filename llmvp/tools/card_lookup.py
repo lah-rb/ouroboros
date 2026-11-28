@@ -82,29 +82,35 @@ _IDENTITY = _IS + _DOES
 #: (2026-11-28). A sentence saying so among the tool's instructions changed
 #: little, and so did a note beside the text in the result: the card's words
 #: are quoted from the result, and its "you" lands on the user. So the result
-#: gives these fields with the two players NAMED ("the card's owner", "the
-#: other player") where the card says "your" and "your opponent", and says
-#: which is which ahead of them. A "you" stays, with its player beside it,
-#: because the verb after it would not survive the swap ("You lose").
+#: gives these fields with the two players NAMED ("the card's controller",
+#: "the other player") where the card says "your" and "your opponent", and
+#: says which is which ahead of them. A "you" stays, with its player beside
+#: it, because the verb after it would not survive the swap ("You lose").
+#:
+#: "Controller", not "owner": a card can be played by someone who does not
+#: own it (a stolen card, a trap taken over with the ground it lies in). And
+#: a card may name the two players itself, in these same words: then there
+#: is nothing to put in, and the note ahead of the text still says which of
+#: the two is which.
 _WHO_IS_WHO = {
     "trap": (
-        "This card's own wording speaks to the player who laid the trap. "
-        'Below, that player is "the card\'s owner", and the player whose '
-        'soul comes upon the trap is "the other player". Work out which of '
-        "the two the user is before you answer, and tell them what happens "
-        "in their own terms."
+        'Below, "the card\'s controller" (or "the controller") is the player '
+        "who controls this trap: the player who laid it, unless it has "
+        'changed hands since. "The other player" is the player whose soul '
+        "comes upon the trap. Work out which of the two the user is before "
+        "you answer, and tell them what happens in their own terms."
     ),
     "sabotage": (
-        "This card's own wording speaks to the player who played it. Below, "
-        'that player is "the card\'s owner", and their opponent is "the '
-        'other player". Work out which of the two the user is before you '
-        "answer, and tell them what happens in their own terms."
+        'Below, "the card\'s controller" (or "the controller") is the player '
+        'who played this card, and "the other player" is their opponent. '
+        "Work out which of the two the user is before you answer, and tell "
+        "them what happens in their own terms."
     ),
 }
 _ROLES = (
     (re.compile(r"\b([Yy])our opponent's"), "the other player's"),
     (re.compile(r"\b([Yy])our opponent\b"), "the other player"),
-    (re.compile(r"\b([Yy])our\b"), "the card owner's"),
+    (re.compile(r"\b([Yy])our\b"), "the controller's"),
 )
 _YOU = re.compile(r"\b([Yy]ou)\b")
 
@@ -118,7 +124,7 @@ def _in_roles(text: str) -> str:
             ),
             text,
         )
-    return _YOU.sub(lambda m: f"{m.group(1)} [the card's owner]", text)
+    return _YOU.sub(lambda m: f"{m.group(1)} [the card's controller]", text)
 
 
 #: Never offered as a field: the title names the card.
