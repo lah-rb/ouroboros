@@ -37,6 +37,7 @@ works.
 """
 
 import json
+import re
 import statistics
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -71,7 +72,55 @@ _ALWAYS = ("title", "type", "url")
 #: 2026-11-27 the catalog left these out, and a lookup of a trap answered
 #: with a title and a story.
 _DOES = ("criteria", "activation", "detection", "success", "failure")
-_IDENTITY = ("core_adaptation", "motivation", "habitat", "game_effects") + _DOES
+_IS = ("core_adaptation", "motivation", "habitat", "game_effects")
+_IDENTITY = _IS + _DOES
+#: Who such a card's text speaks to. A card is written to the player who
+#: plays it: a trap's "your opponent steals an item from your revealed hand"
+#: is said to the player who LAID the trap. A model that reads it out to the
+#: player who walked into the trap tells them the opposite of what the card
+#: does. Asked by that player, three configurations of two models all did
+#: (2026-11-28). A sentence saying so among the tool's instructions changed
+#: little, and so did a note beside the text in the result: the card's words
+#: are quoted from the result, and its "you" lands on the user. So the result
+#: gives these fields with the two players NAMED ("the card's owner", "the
+#: other player") where the card says "your" and "your opponent", and says
+#: which is which ahead of them. A "you" stays, with its player beside it,
+#: because the verb after it would not survive the swap ("You lose").
+_WHO_IS_WHO = {
+    "trap": (
+        "This card's own wording speaks to the player who laid the trap. "
+        'Below, that player is "the card\'s owner", and the player whose '
+        'soul comes upon the trap is "the other player". Work out which of '
+        "the two the user is before you answer, and tell them what happens "
+        "in their own terms."
+    ),
+    "sabotage": (
+        "This card's own wording speaks to the player who played it. Below, "
+        'that player is "the card\'s owner", and their opponent is "the '
+        'other player". Work out which of the two the user is before you '
+        "answer, and tell them what happens in their own terms."
+    ),
+}
+_ROLES = (
+    (re.compile(r"\b([Yy])our opponent's"), "the other player's"),
+    (re.compile(r"\b([Yy])our opponent\b"), "the other player"),
+    (re.compile(r"\b([Yy])our\b"), "the card owner's"),
+)
+_YOU = re.compile(r"\b([Yy]ou)\b")
+
+
+def _in_roles(text: str) -> str:
+    """``text`` with the card's two players named: see _WHO_IS_WHO."""
+    for pattern, role in _ROLES:
+        text = pattern.sub(
+            lambda m, role=role: (
+                role[0].upper() + role[1:] if m.group(1) == "Y" else role
+            ),
+            text,
+        )
+    return _YOU.sub(lambda m: f"{m.group(1)} [the card's owner]", text)
+
+
 #: Never offered as a field: the title names the card.
 _INTERNAL = ("slug",)
 #: A field is LONG, and given only when named, when its median length over
@@ -359,7 +408,12 @@ def _exec_card_lookup(params: dict) -> str:
         if len(exact) == 1 or len(named) == 1:
             card = (exact or named)[0]
             entry: Dict[str, Any] = {k: card.get(k) for k in _ALWAYS}
-            entry.update({k: card[k] for k in _IDENTITY if not _empty(card.get(k))})
+            entry.update({k: card[k] for k in _IS if not _empty(card.get(k))})
+            does = {k: card[k] for k in _DOES if not _empty(card.get(k))}
+            who = _WHO_IS_WHO.get(_normalize(str(card.get("type") or "")))
+            if does and who:
+                entry["who_is_who"] = who
+            entry.update(does)
             if everything:
                 entry.update(
                     {k: card.get(k) for k in fields if not _empty(card.get(k))}
@@ -377,6 +431,11 @@ def _exec_card_lookup(params: dict) -> str:
                         if k not in long_fields and not _empty(card.get(k))
                     }
                 )
+            if "who_is_who" in entry:
+                # Last, so that it holds however the fields were asked for.
+                for k in _DOES:
+                    if isinstance(entry.get(k), str):
+                        entry[k] = _in_roles(entry[k])
             cards_out.append(entry)
             continue
         candidates = [(c, "title") for c in named] or _search(name, catalog)

@@ -285,6 +285,108 @@ def test_a_search_reads_what_a_trap_or_a_sabotage_card_does(
     assert "activation" in out["fields"] and "failure" in out["fields"]
 
 
+# ── Whose "you" a trap's or a sabotage card's text is ────────────────────
+
+_TOLL = _card(
+    "toll_gate",
+    "Toll Gate",
+    "Trap",
+    criteria=(
+        "<b>Activation:</b> You lose the territory this trap is laid in <br> "
+        "<b>Detection:</b> Std. D20: 17, 18, 19, 20"
+    ),
+    activation=(
+        "If it does not increase your hand size beyond 3, steal a card from "
+        "your opponent's revealed hand or deck."
+    ),
+    detection=(
+        "If it does not increase their hand size beyond 3, your opponent "
+        "steals an item from your revealed hand or deck."
+    ),
+)
+_SOUR = _card(
+    "sour_milk",
+    "Sour Milk",
+    "Sabotage",
+    criteria="Roll any set of doubles.",
+    success="The lands side with you. Choose a territory that can't be taken.",
+    failure="The lands side with your opponent. Your opponent chooses 2 territories.",
+)
+_CHARM = _card(
+    "brass_charm",
+    "Brass Charm",
+    "Item",
+    game_effects="Your opponent cannot look at your hand while you hold this.",
+)
+
+
+@pytest.fixture
+def _with_cards_that_say_you(monkeypatch):
+    monkeypatch.setattr(cards, "_CATALOG", list(_CATALOG) + [_TOLL, _SOUR, _CHARM])
+    monkeypatch.setattr(cards, "_PLAN", None)
+
+
+def test_a_trap_s_text_names_its_two_players(_with_cards_that_say_you):
+    """A card speaks to the player who plays it, and a model quotes it to
+    whoever asks: read out to the player who walked into the trap, "your
+    opponent steals an item from your revealed hand" told them the opposite
+    of what the card does (three configurations of two models, 2026-11-28).
+    The result names the two players where the card says "your" and "your
+    opponent", and says who is who ahead of the text."""
+    trap = _call("card_lookup", cards=["Toll Gate"])["cards"][0]
+    assert "laid the trap" in trap["who_is_who"]
+    assert list(trap).index("who_is_who") < list(trap).index("criteria")
+    assert trap["activation"] == (
+        "If it does not increase the card owner's hand size beyond 3, steal a "
+        "card from the other player's revealed hand or deck."
+    )
+    assert trap["detection"] == (
+        "If it does not increase their hand size beyond 3, the other player "
+        "steals an item from the card owner's revealed hand or deck."
+    )
+    # A "you" stays, with its player beside it: "The card's owner lose" would
+    # not be a sentence.
+    assert "You [the card's owner] lose the territory" in trap["criteria"]
+
+
+def test_a_sabotage_card_s_text_names_its_two_players(_with_cards_that_say_you):
+    sour = _call("card_lookup", cards=["Sour Milk"])["cards"][0]
+    assert "played it" in sour["who_is_who"]
+    assert sour["success"].startswith("The lands side with you [the card's owner].")
+    assert sour["failure"] == (
+        "The lands side with the other player. The other player chooses 2 "
+        "territories."
+    )
+
+
+@pytest.mark.parametrize("fields", [None, ["detection"], ["tags"], ["all"]])
+def test_the_players_are_named_however_the_fields_are_asked_for(
+    _with_cards_that_say_you, fields
+):
+    params = {"cards": ["Toll Gate"]}
+    if fields:
+        params["fields"] = fields
+    trap = _call("card_lookup", **params)["cards"][0]
+    assert "who_is_who" in trap
+    for field in ("criteria", "activation", "detection"):
+        assert "your" not in trap[field].lower(), (fields, field)
+
+
+def test_a_card_of_another_type_keeps_its_own_words(_with_cards_that_say_you):
+    """A soul's or an item's effects are asked about by the player who holds
+    the card, far more often than not: they are given as written."""
+    charm = _call("card_lookup", cards=["Brass Charm"])["cards"][0]
+    assert charm["game_effects"] == _CHARM["game_effects"]
+    assert "who_is_who" not in charm
+
+
+def test_a_search_still_reads_the_card_s_own_words(_with_cards_that_say_you):
+    out = _call("card_search", query="lands side with you")
+    assert [(m["title"], m["found_in"]) for m in out["matches"]] == [
+        ("Sour Milk", "success")
+    ]
+
+
 # ── How much a soul takes is the hearts of its keal means ────────────────
 
 
