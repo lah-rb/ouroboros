@@ -50,7 +50,7 @@ _CATALOG = [
         motivation="Spirit",
         movement_range=1,
         tameability=4,
-        keal_means=[{"name": "Howl", "adaptations": ["Astral"], "count": 1}],
+        keal_means=[{"name": "Howl", "adaptations": ["Astral"], "hearts": 2}],
         tags="wolf forest night",
         game_effects="May turn a day roll into night every other turn.",
     ),
@@ -185,6 +185,125 @@ def test_what_a_card_is_and_does_comes_with_every_lookup():
     # A card that has none of the first three (an item) gets none of them.
     lantern = _call("card_lookup", cards=["Tin Lantern"], fields=["tags"])
     assert set(lantern["cards"][0]) == {"title", "type", "url", "game_effects", "tags"}
+
+
+# ── A trap and a sabotage card say what they do ──────────────────────────
+
+_TRAP = _card(
+    "bell_wire",
+    "Bell Wire",
+    "Trap",
+    tags="bell rope",
+    criteria=(
+        "<b>Activation:</b> D20: 1, 2, 3 <br> "
+        "<b>Detection:</b> Std. D20: 17, 18, 19, 20"
+    ),
+    activation="The soul that sprang it cannot move until the next day.",
+    detection="The bell is cut down and the wire is removed from play.",
+)
+_SABOTAGE = _card(
+    "salted_well",
+    "Salted Well",
+    "Sabotage",
+    tags="well salt",
+    criteria="Roll a D20 against two D6 and win.",
+    success="The souls in the base camp spend the next day fetching water.",
+    failure="The soul that carried the salt is wasted.",
+)
+_DOES = {"criteria", "activation", "detection", "success", "failure"}
+
+
+@pytest.fixture
+def _with_a_trap_and_a_sabotage(monkeypatch):
+    monkeypatch.setattr(cards, "_CATALOG", list(_CATALOG) + [_TRAP, _SABOTAGE])
+    monkeypatch.setattr(cards, "_PLAN", None)
+
+
+def test_a_trap_and_a_sabotage_card_say_what_they_do(_with_a_trap_and_a_sabotage):
+    """Their pages show criteria and what follows from them, and no game
+    effects: a lookup that gave game effects alone gave a title and a story
+    (the catalog left these fields out until 2026-11-27)."""
+    trap = _call("card_lookup", cards=["Bell Wire"])["cards"][0]
+    assert trap["criteria"].startswith("<b>Activation:</b> D20: 1, 2, 3")
+    assert trap["activation"] == _TRAP["activation"]
+    assert trap["detection"] == _TRAP["detection"]
+    assert "success" not in trap and "failure" not in trap
+    assert "game_effects" not in trap  # it has none
+    sabotage = _call("card_lookup", cards=["Salted Well"])["cards"][0]
+    assert sabotage["criteria"] == _SABOTAGE["criteria"]
+    assert sabotage["success"] == _SABOTAGE["success"]
+    assert sabotage["failure"] == _SABOTAGE["failure"]
+    assert "activation" not in sabotage and "detection" not in sabotage
+
+
+def test_what_a_trap_does_comes_whatever_field_is_asked_for(
+    _with_a_trap_and_a_sabotage,
+):
+    """As a soul's game effects do: a model cannot know which field the
+    answer turns on before it has read the card."""
+    trap, sabotage = _call(
+        "card_lookup", cards=["Bell Wire", "Salted Well"], fields=["tags"]
+    )["cards"]
+    assert _DOES & set(trap) == {"criteria", "activation", "detection"}
+    assert _DOES & set(sabotage) == {"criteria", "success", "failure"}
+    # A card of another type has none of them, and is not sent them as nulls.
+    wolf = _call("card_lookup", cards=["Ash Wolf"], fields=["tags"])["cards"][0]
+    assert not _DOES & set(wolf)
+    assert not _DOES & set(_call("card_lookup", cards=["Ash Wolf"])["cards"][0])
+
+
+def test_a_trap_s_fields_by_the_names_its_page_gives_them(
+    _with_a_trap_and_a_sabotage,
+):
+    out = _call(
+        "card_lookup",
+        cards=["Salted Well"],
+        fields=["Success Criteria", "Failure Consequence"],
+    )
+    assert "unknown_fields" not in out
+    assert out["cards"][0]["failure"] == _SABOTAGE["failure"]
+    out = _call(
+        "card_lookup",
+        cards=["Bell Wire"],
+        fields=["Activation-detection Criteria", "On Activation", "on detection"],
+    )
+    assert "unknown_fields" not in out
+    assert out["cards"][0]["detection"] == _TRAP["detection"]
+
+
+def test_a_search_reads_what_a_trap_or_a_sabotage_card_does(
+    _with_a_trap_and_a_sabotage,
+):
+    out = _call("card_search", query="fetching water")
+    assert [(m["title"], m["found_in"]) for m in out["matches"]] == [
+        ("Salted Well", "success")
+    ]
+    out = _call("card_search", query="bell is cut down")
+    assert [(m["title"], m["found_in"]) for m in out["matches"]] == [
+        ("Bell Wire", "detection")
+    ]
+    assert "activation" in out["fields"] and "failure" in out["fields"]
+
+
+# ── How much a soul takes is the hearts of its keal means ────────────────
+
+
+def test_keal_means_come_with_their_hearts():
+    card = _call("card_lookup", cards=["Alder Wolf"])["cards"][0]
+    assert card["keal_means"] == [
+        {"name": "Howl", "adaptations": ["Astral"], "hearts": 2}
+    ]
+
+
+@pytest.mark.parametrize("field", ["injury_tolerance", "injury", "hearts"])
+def test_the_retired_injury_tolerance_is_answered_with_the_keal_means(field):
+    """The cards carried a number of their own for it until 2026-11-27. A
+    model that asks by the old name gets what replaced it, not an unknown
+    field."""
+    out = _call("card_lookup", cards=["Alder Wolf"], fields=[field])
+    assert "unknown_fields" not in out
+    assert out["cards"][0]["keal_means"][0]["hearts"] == 2
+    assert "injury_tolerance" not in out["cards"][0]
 
 
 def test_a_field_the_card_does_not_have_is_said_to_be_null():

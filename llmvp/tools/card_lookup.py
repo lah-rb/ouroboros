@@ -25,8 +25,9 @@ have to be listed here before it stops being sent with every lookup.
 
 Whatever is asked for, a looked-up card comes with its title, type and
 link, with what it IS (core adaptation, motivation, habitat) and with what
-it DOES (its game effects): the fields an answer most often turns on, which
-a model cannot pick out before it has read the card.
+it DOES (its game effects; for a trap or a sabotage card, its criteria and
+what follows from them): the fields an answer most often turns on, which a
+model cannot pick out before it has read the card.
 
 A card's name need not be searched for first. ``card_lookup`` resolves a
 name that fits one card (``"Hilbert"``), takes several cards in one call,
@@ -63,7 +64,14 @@ _ALWAYS = ("title", "type", "url")
 #: can overrule any rule, and its adaptation, motive and habitat are what
 #: other cards' effects are stated in terms of. They are short; the long
 #: fields are the ones worth asking for by name.
-_IDENTITY = ("core_adaptation", "motivation", "habitat", "game_effects")
+#: What a trap or a sabotage card DOES. Such a card has no game effects: its
+#: page gives the criteria (a trap's activation and detection numbers, what
+#: a sabotage asks of the player) and what follows from them (a trap's
+#: activation and detection, a sabotage's success and failure). Until
+#: 2026-11-27 the catalog left these out, and a lookup of a trap answered
+#: with a title and a story.
+_DOES = ("criteria", "activation", "detection", "success", "failure")
+_IDENTITY = ("core_adaptation", "motivation", "habitat", "game_effects") + _DOES
 #: Never offered as a field: the title names the card.
 _INTERNAL = ("slug",)
 #: A field is LONG, and given only when named, when its median length over
@@ -85,7 +93,22 @@ _FIELD_ALIASES = {
     "motive": "motivation",
     "movement": "movement_range",
     "range": "movement_range",
-    "injury": "injury_tolerance",
+    # How much a soul takes is the hearts of its keal means. The cards had
+    # a number of their own for it until 2026-11-27; a model that asks by
+    # the old name is given the keal means.
+    "injury": "keal_means",
+    "injuries": "keal_means",
+    "injury_tolerance": "keal_means",
+    "hearts": "keal_means",
+    "health": "keal_means",
+    # A trap's and a sabotage card's fields, as their pages head them.
+    "trigger": "criteria",
+    "activation_detection_criteria": "criteria",
+    "success_criteria": "criteria",
+    "on_activation": "activation",
+    "on_detection": "detection",
+    "successful_sabotage_result": "success",
+    "failure_consequence": "failure",
     "dice": "die",
     "die_rolls": "die",
     "brawl": "brawl_power",
@@ -206,7 +229,8 @@ def _name_matches(query: str, cards: List[Dict[str, Any]]) -> List[Dict[str, Any
 
 def _search(query: str, cards: List[Dict[str, Any]]) -> List[Tuple[Dict, str]]:
     """(card, where the query was found), best first: its name, its tags,
-    its type, its game effects, its history."""
+    its type, what it does (its game effects, or a trap's and a sabotage
+    card's criteria and what follows from them), its history."""
     if not _normalize(query):
         return []
     words = _keywords(query)
@@ -215,7 +239,7 @@ def _search(query: str, cards: List[Dict[str, Any]]) -> List[Tuple[Dict, str]]:
     named = _name_matches(query, cards)
     found = [(card, "title") for card in named]
     seen = {id(card) for card in named}
-    for where in ("tags", "type", "game_effects", "history"):
+    for where in ("tags", "type", "game_effects") + _DOES + ("history",):
         for card in cards:
             if id(card) in seen:
                 continue
@@ -424,11 +448,15 @@ _registry.register(
             "Look up Kipukas cards by name and get the fields you ask for. "
             "Name one card or several; a partial name is enough when it fits "
             "one card. Every card comes with its type, core adaptation, "
-            "motivation, habitat and game effects. Name the other fields you "
-            "need (e.g. keal_means, die, tameability, movement_range, "
-            "injury_tolerance, brawl_power, history). Without fields you get "
-            "all of the card's play data; the history (its story) comes only "
-            "when you ask for it."
+            "motivation, habitat and game effects; a trap comes with its "
+            "criteria (its activation and detection numbers) and what "
+            "happens on activation and on detection, a sabotage card with "
+            "its criteria and what happens on success and on failure. Name "
+            "the other fields you need (e.g. keal_means, die, tameability, "
+            "movement_range, brawl_power, history). keal_means gives each "
+            "KEAL means with its hearts: how many injuries it takes. "
+            "Without fields you get all of the card's play data; the "
+            "history (its story) comes only when you ask for it."
         ),
         parameters={
             "type": "object",
