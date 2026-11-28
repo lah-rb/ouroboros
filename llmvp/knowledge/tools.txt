@@ -92,7 +92,7 @@ Search the Kipukas cards by keyword: part of a name, a tag, a card type, or a wo
 ```
 
 ### card_lookup
-Look up Kipukas cards by name and get the fields you ask for. Name one card or several; a partial name is enough when it fits one card. Every card comes with its type, core adaptation, motivation, habitat and game effects. Name the other fields you need (e.g. keal_means, die, tameability, movement_range, injury_tolerance, brawl_power, history). Without fields you get all of the card's play data; the history (its story) comes only when you ask for it.
+Look up Kipukas cards by name and get the fields you ask for. Name one card or several; a partial name is enough when it fits one card. Every card comes with its type, core adaptation, motivation, habitat and game effects; a trap comes with its criteria (its activation and detection numbers) and what happens on activation and on detection, a sabotage card with its criteria and what happens on success and on failure. Name the other fields you need (e.g. keal_means, die, tameability, movement_range, brawl_power, history). keal_means gives each KEAL means with its hearts: how many injuries it takes. Without fields you get all of the card's play data; the history (its story) comes only when you ask for it.
 
 **Parameters (JSON):**
 ```json
