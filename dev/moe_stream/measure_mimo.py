@@ -41,13 +41,18 @@ MODEL = (
     / "models/moe_stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf"
 )
 STRIPE = Path("/mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf")  # the same seven parts on the md RAID0
+# Since 2026-11-28 17:57 the stripe has THREE members (one on each drive below) and ~/models lives on the second 4 TB
+# drive: the "one drive" set (MODEL) and the split set's first seven parts are read from it, not from the first drive.
 SPLIT = (
     Path.home()
     / "models/moe_stream/mimo-v2.6-pro-rl-splitdown/MiMo-V2.6-Pro-RL-MXFP4-splitdown-00001-of-00008.gguf"
 )
-# The drives by serial: "rockolmo" = the 4 TB data drive (steps 3 - 10 read the model from it), "boot" = the 2 TB
-# system drive (/home, and one member of the stripe), "new" = the second 4 TB drive (the stripe's other member).
-SERIALS = {"rockolmo": "240156800429", "boot": "24072A800397", "new": "233105801399"}
+# The drives by serial. "first4tb" = the first 4 TB drive, on CPU lanes (it held /mnt/rockolmo until 2026-11-28 and
+# steps 3 - 11 read the one-drive model from it; now a stripe member and /mnt/rockolmo2). "boot" = the 2 TB system
+# drive behind the chipset (/home and a stripe member). "second4tb" = the second 4 TB drive, behind the chipset (a
+# stripe member, and /mnt/rockolmo since 2026-11-28). Step 11's summaries call the 4 TB drives "rockolmo" and "new".
+SERIALS = {"first4tb": "240156800429", "boot": "24072A800397", "second4tb": "233105801399"}
+OLD_ROLES = {"rockolmo": "first4tb", "new": "second4tb"}  # step 11's names for the same drives
 BUSY_MB_S = 50  # a drive is "busy" in a second it read more than this
 # where earlier work leaves large files in the page cache (training checkpoints, corpora, builds)
 CACHE_ROOTS = tuple(Path.home() / d for d in ("models", "corpora", "rock-olmo-runs", ".cache", "tmp", "build", "Repos"))
@@ -282,6 +287,7 @@ def main() -> None:
                                  for b in [[r[f"{k}_mb_s"] for r in rows if r.get(f"{k}_mb_s", 0) > BUSY_MB_S]]},
         "busy_s": {k: sum(1 for r in rows if r.get(f"{k}_mb_s", 0) > BUSY_MB_S) for k in disk1},
         "two_drives_busy_s": sum(1 for r in rows if sum(r.get(f"{k}_mb_s", 0) > BUSY_MB_S for k in disk1) >= 2),
+        "three_drives_busy_s": sum(1 for r in rows if sum(r.get(f"{k}_mb_s", 0) > BUSY_MB_S for k in disk1) >= 3),
         "sampled_s": len(rows),
         "answer": answer(log),
     }  # fmt: skip

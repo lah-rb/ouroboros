@@ -1,0 +1,64 @@
+{
+ "experts": 5,
+ "trials": 40,
+ "layers": 40,
+ "layer_mb": 100.27,
+ "chunk_kb": 512,
+ "readers": 64,
+ "rows": [
+  {
+   "volume": "rockolmo",
+   "read_ahead_kb": "128",
+   "mode": "default",
+   "median_ms": 15.74,
+   "p90_ms": 16.24,
+   "gb_s": 6.37,
+   "cached_per_asked": 1.024
+  },
+  {
+   "volume": "rockolmo",
+   "read_ahead_kb": "128",
+   "mode": "random",
+   "median_ms": 15.5,
+   "p90_ms": 16.1,
+   "gb_s": 6.47,
+   "cached_per_asked": 1.001
+  },
+  {
+   "volume": "rockolmo",
+   "read_ahead_kb": "128",
+   "mode": "direct",
+   "median_ms": 15.5,
+   "p90_ms": 15.78,
+   "gb_s": 6.47,
+   "cached_per_asked": null
+  },
+  {
+   "volume": "stripe",
+   "read_ahead_kb": "3072",
+   "mode": "default",
+   "median_ms": 8.47,
+   "p90_ms": 9.54,
+   "gb_s": 11.84,
+   "cached_per_asked": 1.042
+  },
+  {
+   "volume": "stripe",
+   "read_ahead_kb": "3072",
+   "mode": "random",
+   "median_ms": 8.18,
+   "p90_ms": 8.73,
+   "gb_s": 12.26,
+   "cached_per_asked": 1.001
+  },
+  {
+   "volume": "stripe",
+   "read_ahead_kb": "3072",
+   "mode": "direct",
+   "median_ms": 5.92,
+   "p90_ms": 6.17,
+   "gb_s": 16.93,
+   "cached_per_asked": null
+  }
+ ]
+}

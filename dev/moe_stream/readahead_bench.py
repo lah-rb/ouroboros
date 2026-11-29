@@ -45,6 +45,8 @@ from gguf import GGUFReader  # noqa: E402  (the in-tree gguf-py, which knows MXF
 import measure_mimo as M  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
+# "rockolmo" is the volume under ~/models: the first 4 TB drive (CPU lanes) in step 11, the second (chipset) since the
+# swap of 2026-11-28 17:23. The "three" layout below meant three drives only while the stripe had two members.
 VOLUMES = {"rockolmo": M.MODEL, "stripe": M.STRIPE}
 # where a layer's three tensors are read from, in the file's order (ffn_down_exps, ffn_gate_exps, ffn_up_exps)
 LAYOUTS = {"rockolmo": ("rockolmo",) * 3, "stripe": ("stripe",) * 3, "three": ("rockolmo", "stripe", "stripe")}

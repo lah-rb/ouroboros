@@ -23,7 +23,7 @@ MiMo-V2.6-Pro-RL runs on this machine at **about 0.8 tokens/s**, for both readin
   - On one drive the best is 1.10 tok/s, at ~80 % of that drive's read floor.
 - The reasoning it produced was correct mineralogy. With greedy decoding and a 256-token budget it was still reasoning when the budget ran out.
 
-- **2026-11-28: 1.45 tok/s** from the RAID0 stripe with the page cache freed first. See the update below; October's numbers in this section were all measured with a shared page cache.
+- **2026-11-28: 1.85 tok/s** from a three-drive RAID0 stripe read with O_DIRECT (1.45 on two drives, buffered, with the page cache freed first). See the two updates below; October's numbers in this section were all measured with a shared page cache.
 
 Whether this is useful depends on one thing: whether a 1T model's extra intelligence beats a smaller model that reaches a good answer faster. That calls for a quality-per-wall-clock comparison (see the end).
 
@@ -43,9 +43,23 @@ A second 4 TB SN850X went in on 2026-11-13, and `/mnt/stream` is an md RAID0 (51
   - `measure_mimo.py --free-cache` drops those files from the cache with `posix_fadvise` (no root). The model then holds 115 GB and RAM serves 46 % of the expert bytes, against 20 % before and 30–38 % in October.
 - **O_DIRECT now has the chunked reads and pinned uploads too** (`patch_direct_chunked.py`, `LLAMA_MOE_STREAM_DIRECT_CHUNKED=1`): 1.42 tok/s on the stripe, against 1.33 for the PR's own O_DIRECT path. With the cache freed the buffered path is still ahead (1.45), because RAM serves nearly half the bytes.
 - **RAID0 did not reach the ~1.6 tok/s projected below.** Through the page cache the stripe reads at about 10 GB/s, not the drives' 13.8, and the read wait is now 5 ms of a 9.6 ms stall. The uploads (2–3 ms) are the next limit.
-- **Not run:** three drives at once (every `ffn_down_exps` on the first 4 TB drive, the rest on the stripe). A CPU read bench puts it 24 % over the stripe for a cold layer, roughly 1.5–1.6 tok/s. It needs 177 GB on the first drive and 377 GB more on the stripe.
+- **Three drives:** a CPU read bench put a file-level three-drive layout 24 % over the two-member stripe for a cold layer. The operator took the simpler route the same evening, a third stripe member (next section).
 
 At 1.45 tok/s a 1,000-token answer takes about 11.5 minutes.
+
+## Update 2026-11-28, evening: three drives in the stripe
+
+The first 4 TB drive sits on CPU lanes; the other two drives share the chipset's uplink. To give the stripe a member there, its 2.96 TB of data was copied to the second 4 TB drive and verified file by file, the mounts were swapped, and the first drive was repartitioned as a stripe member plus an empty volume. `/mnt/stream` is now a RAID0 of three equal members, 1.43 TiB. Step 12 in `README.md` has the window.
+
+| generation tok/s, page cache freed | one drive | split | stripe, buffered | stripe, O_DIRECT chunked |
+|---|---|---|---|---|
+| two members (morning) | 1.19 | 1.41 | 1.45 | 1.42 |
+| three members (evening) | 1.22 | 1.39 | 1.54 | 1.73 at 2 MiB chunks, **1.85** at 128 KiB |
+
+- **O_DIRECT is now the fastest mode.** The three members give O_DIRECT 18.6 GB/s (12.8 on two) and the page cache path 12.7 GB/s (10.4). With two members, RAM's 46 % share of the bytes outweighed O_DIRECT's faster reads; with three it does not.
+- **The best run is 1.85 tok/s:** 128 KiB chunks (the drives' largest single request), upload overlap, pinned staging, `LLAMA_MOE_STREAM_DIRECT_CHUNKED=1` with `--moe-stream-direct`. That is +45 % over October's 1.28 and passes the ~1.6 projected for RAID0 below. Chunks from 2 MiB down to 128 KiB each gain a little (1.73 → 1.85); 64 KiB loses it (1.71).
+- A token costs 540 ms: 69 layers × 7.4 ms of stall (3.5 ms waiting on reads, 1.9 ms uploading) plus ~32 ms of compute. **A 1,000-token answer takes about 9 minutes.**
+- The uploads and the gaps around each layer's reads are now as large as the reads. More drives would return less than the third one did.
 
 ## Hardware
 
@@ -56,7 +70,8 @@ At 1.45 tok/s a 1,000-token answer takes about 11.5 minutes.
 | RAM | 128 GB; about 100 GB is usable as page cache |
 | model drive | WD SN850X 4 TB, PCIe 4.0 x4 on CPU lanes, 6.9 GB/s reads (measured) |
 | second drive | WD SN850X 2 TB boot drive, PCIe 4.0 x4 via the chipset, 6.9 GB/s |
-| third drive (from 2026-11-13) | WD SN850X 4 TB, PCIe 4.0 x4 via the chipset, 6.9 GB/s; one partition is half of the `/mnt/stream` RAID0 with a partition of the boot drive (13.8 GB/s read with `fio`) |
+| third drive (from 2026-11-13) | WD SN850X 4 TB, PCIe 4.0 x4 via the chipset, 6.9 GB/s; one partition is a member of the `/mnt/stream` RAID0 with a partition of the boot drive (13.8 GB/s read with `fio`) |
+| since 2026-11-28 17:57 | the stripe has a third member on the first 4 TB drive (CPU lanes), and `~/models` lives on the second 4 TB drive |
 
 Both drives read together at 13.8 GB/s, so the chipset link does not limit the pair (step 1 in `README.md`, `diskbench.py`).
 
@@ -193,7 +208,7 @@ Proposed head-to-head: MiMo-V2.6-Pro here against Qwen 3.8 Flash on the Mac.
 What would make the 1T model worth it: answers the smaller model gets wrong or cannot reach, not a small average gain.
 
 Levers not yet pulled:
-- Three drives at once: the split set with `ffn_down_exps` on the first 4 TB drive and the rest on the stripe (see the 2026-11-28 update). RAID0 itself is done.
+- Done 2026-11-28: RAID0 over two drives, then over three (see the updates above).
 - A REAP-pruned Pro, with fewer experts, giving a smaller file and fewer misses.
 - Speculative decoding with the shipped DFlash and MTP drafters. This is blocked by `-ub 1`: verifying several tokens needs batches, and batches need 24 slots, which do not fit.
 
@@ -222,7 +237,8 @@ Levers not yet pulled:
    python dev/moe_stream/resplit_by_tensor.py <part 1> --out-dir <dir on drive A> --moved-dir <dir on drive B> --name <name>
    python dev/moe_stream/measure_mimo.py --model <the split's part 1> --slots 16 --io-threads 8 --sm tensor \
        --read-chunk-kb 2048 --overlap --pinned   # October's best config
-   python dev/moe_stream/stripe_window.py --free-cache --order stripe@fadv=1@chunk=512   # the best config since 2026-11-28
+   python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128             # the best config: three-member stripe, O_DIRECT chunked
+   python dev/moe_stream/stripe_window.py --free-cache --order stripe@fadv=1@chunk=512   # the best buffered config
    python dev/moe_stream/stripe_window.py --free-cache   # one drive, the split and the stripe in one window
    ```
 

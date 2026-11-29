@@ -2,10 +2,12 @@
 """Step 11: MiMo-V2.6-Pro from the stripe, against one drive and against the two-drive split, in ONE GPU window.
 
 Three places the same weights live:
-  one     the original seven parts on rockolmo (one drive; steps 3 - 9)
-  split   the re-split set: every layer's ffn_down_exps on the boot drive, the rest on rockolmo (step 10)
-  stripe  the original seven parts copied to /mnt/stream, the md RAID0 of the boot drive's partition 5 and the
-          second 4 TB drive's partition 1 (512 KiB chunks)
+  one     the original seven parts under ~/models (one drive; steps 3 - 9)
+  split   the re-split set: every layer's ffn_down_exps on the boot drive, the rest under ~/models (step 10)
+  stripe  the original seven parts copied to /mnt/stream, the md RAID0 (512 KiB chunks)
+Step 11 (2026-11-28) ran with ~/models on the first 4 TB drive and a two-member stripe (the boot drive's partition 5
+and the second 4 TB drive's partition 1). Since 17:57 that day ~/models is on the second 4 TB drive and the stripe
+has a third member on the first one (step 12).
 
 Every arm is step 10's best configuration (tensor split, 2 MiB chunked reads on 32 readers, upload overlap, pinned
 staging, 16 slots, 8 I/O threads, -ub 1, 256 greedy tokens) and starts cold: measure_mimo.py --cold evicts every
@@ -38,7 +40,7 @@ import measure_mimo as M
 
 HERE = Path(__file__).resolve().parent
 ARMS = {"one": M.MODEL, "split": M.SPLIT, "stripe": M.STRIPE}
-NAMES = {"one": "one drive (rockolmo)", "split": "two drives, split by tensor", "stripe": "the stripe (RAID0)"}
+NAMES = {"one": "one drive", "split": "two drives, split by tensor", "stripe": "the stripe (RAID0)"}
 ORDER = "one,split,stripe,stripe,split,one"
 BEST = {"chunk": 2048, "readers": 32, "io": 8, "slots": 16, "n": 256, "sm": "tensor", "fadv": 0, "direct": 0, "dchunk": 0}
 PROJECTED = 1.50  # tokens/s: step 10 projected about 1.6 for a true 50/50 split
@@ -104,11 +106,13 @@ def report(runs: list[dict]) -> str:
     """The window's table and, when the three registered arms are there, the registered reads."""
     f = lambda x, n=2: "–" if x is None else f"{x:.{n}f}"  # noqa: E731
     first = M.answer(OCTOBER.read_text(errors="replace")) if OCTOBER.exists() else None
-    lines = ["| arm | prompt / gen tok/s | stall per layer-token | per load: read / upload / total | read from rockolmo / boot / new (GB) | of the bytes asked, from the drives | mean while busy (GB/s) | two drives busy | text and misses |",
+    roles = lambda m: {M.OLD_ROLES.get(k, k): v for k, v in (m or {}).items()}  # noqa: E731  (step 11's drive names)
+    lines = ["| arm | prompt / gen tok/s | stall per layer-token | per load: read / upload / total | read from the first 4 TB / boot / second 4 TB (GB) | of the bytes asked, from the drives | mean while busy (GB/s) | drives busy at once | text and misses |",
              "|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
     for r in runs:
         s, g = r["summary"], figures(r["summary"])
-        d, b = s.get("disk_read_gb", {}), s.get("mean_mb_s_while_busy", {})
+        d, b = roles(s.get("disk_read_gb")), roles(s.get("mean_mb_s_while_busy"))
+        busy = f"3: {s['three_drives_busy_s']}, 2+: {s.get('two_drives_busy_s', 0)}" if "three_drives_busy_s" in s else f"2: {s.get('two_drives_busy_s', 0)}"
         text = "–" if first is None or s.get("answer") is None else ("October's" if s["answer"] == first else "TEXT DIFFERS")
         if g["misses"] is not None and g["misses"] != MISSES and r["config"].get("n", BEST["n"]) == BEST["n"]:
             text += f", MISSES {g['misses']:.0f}"
@@ -116,7 +120,7 @@ def report(runs: list[dict]) -> str:
         lines.append(
             f"| {r['label']} | {f(g['prompt'])} / **{f(g['gen'])}** | {f(g['stall'])} ms | {f(g['read'])} / {f(g['upload'])} / {f(g['total'])} ms"
             f" | {' / '.join(f(d.get(k), 0) for k in M.SERIALS)} | {f(share, 0)} % | {' / '.join(f(b.get(k, 0) / 1e3) for k in M.SERIALS)}"
-            f" | {s.get('two_drives_busy_s', 0)} of {s.get('sampled_s', 0)} s | {text} |"
+            f" | {busy} of {s.get('sampled_s', 0)} s | {text} |"
         )
     by = {a: [figures(r["summary"]) for r in runs if r["label"] == a and r["summary"].get("exit") == 0] for a in ARMS}
     if all(len(by[a]) >= 2 and all(x["gen"] for x in by[a]) for a in ARMS):

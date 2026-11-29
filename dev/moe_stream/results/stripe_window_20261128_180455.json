@@ -1,0 +1,629 @@
+{
+ "order": [
+  "one",
+  "split",
+  "stripe@fadv=1@chunk=512",
+  "stripe@dchunk=1",
+  "stripe@dchunk=1@chunk=1024",
+  "stripe@direct=1",
+  "stripe"
+ ],
+ "free_cache": true,
+ "runs": [
+  {
+   "arm": "one",
+   "label": "one",
+   "config": {
+    "chunk": 2048,
+    "readers": 32,
+    "io": 8,
+    "slots": 16,
+    "n": 256,
+    "sm": "tensor",
+    "fadv": 0,
+    "direct": 0,
+    "dchunk": 0
+   },
+   "dir": "mimo_measure_20261128_180455_one",
+   "summary": {
+    "model": "MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf",
+    "split_mode": "tensor",
+    "read_chunk_kb": 2048,
+    "read_threads": 32,
+    "overlap": true,
+    "pinned": true,
+    "fadv_random": false,
+    "direct": false,
+    "direct_chunked": false,
+    "direct_chunked_logged": false,
+    "pinned_logged": true,
+    "cache_freed_gb": 0.4,
+    "no_read_ahead_logged": false,
+    "o_direct_logged": false,
+    "slots": 16,
+    "io_threads": 8,
+    "n_predict": 256,
+    "exit": 0,
+    "tag": "one",
+    "model_path": "/home/lah-rb/models/moe_stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf",
+    "volume": {
+     "device": "nvme1n1p2",
+     "disk": "nvme1n1",
+     "members": [],
+     "read_ahead_kb": 128
+    },
+    "drives": {
+     "first4tb": "nvme0n1",
+     "second4tb": "nvme1n1",
+     "boot": "nvme2n1"
+    },
+    "cold": true,
+    "model_cached_gb_at_start": 0.0,
+    "model_cached_gb_at_end": 117.79,
+    "wall_s": 303,
+    "page_cache_gb_at_start": 4.5,
+    "disk_read_gb": {
+     "second4tb": 1293.8,
+     "boot": 0.0,
+     "first4tb": 0.0
+    },
+    "process_rchar_gb": 2423.9,
+    "process_disk_read_gb": 1291.4,
+    "prompt_eval": "79191.08 ms /    89 tokens (  889.79 ms per token,     1.12 tokens per second)",
+    "eval": "208757.81 ms /   255 runs   (  818.66 ms per token,     1.22 tokens per second)",
+    "stream_hits": "remap calls = 23648, expert hits = 69207, misses = 119977 (19443 cold), hit rate = 36.58%",
+    "stream_stall": "load stall = 275902.51 ms total (11.667 ms per remap call)",
+    "stream_io": "io per load = read 7.219 ms, upload 2.780 ms, total 10.020 ms (119977 loads, chunk 2048 KiB, overlap, pinned)",
+    "peak_mb_s": {
+     "second4tb": 6006.8,
+     "boot": 21.2,
+     "first4tb": 0.0
+    },
+    "mean_mb_s_while_busy": {
+     "second4tb": 4275.7,
+     "boot": 0.0,
+     "first4tb": 0.0
+    },
+    "busy_s": {
+     "second4tb": 302,
+     "boot": 0,
+     "first4tb": 0
+    },
+    "two_drives_busy_s": 0,
+    "three_drives_busy_s": 0,
+    "sampled_s": 302,
+    "answer": "<think>The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/rotation) at 282 cm\u207b\u00b9, and lattice mode (libration/rotation of CO3 about c-axis) at 155 cm\u207b\u00b9. Actually calcite lattice modes: 155 cm\u207b\u00b9 (L, translation of Ca\u00b2\u207a against CO3 along c / rotation of CO3 about c) and 282 cm\u207b\u00b9 (L, translation). Standard calcite Raman: 155 (L), 282 (L), 712 (\u03bd4), 1086 (\u03bd1), 1432 (\u03bd3, weak/broad), 1752 (\u03bd1+\u03bd4 combination). So calcite.\n\nAragonite: \u03bd1 at "
+   }
+  },
+  {
+   "arm": "split",
+   "label": "split",
+   "config": {
+    "chunk": 2048,
+    "readers": 32,
+    "io": 8,
+    "slots": 16,
+    "n": 256,
+    "sm": "tensor",
+    "fadv": 0,
+    "direct": 0,
+    "dchunk": 0
+   },
+   "dir": "mimo_measure_20261128_181005_split",
+   "summary": {
+    "model": "MiMo-V2.6-Pro-RL-MXFP4-splitdown-00001-of-00008.gguf",
+    "split_mode": "tensor",
+    "read_chunk_kb": 2048,
+    "read_threads": 32,
+    "overlap": true,
+    "pinned": true,
+    "fadv_random": false,
+    "direct": false,
+    "direct_chunked": false,
+    "direct_chunked_logged": false,
+    "pinned_logged": true,
+    "cache_freed_gb": 116.4,
+    "no_read_ahead_logged": false,
+    "o_direct_logged": false,
+    "slots": 16,
+    "io_threads": 8,
+    "n_predict": 256,
+    "exit": 0,
+    "tag": "split",
+    "model_path": "/home/lah-rb/models/moe_stream/mimo-v2.6-pro-rl-splitdown/MiMo-V2.6-Pro-RL-MXFP4-splitdown-00001-of-00008.gguf",
+    "volume": {
+     "device": "nvme1n1p2",
+     "disk": "nvme1n1",
+     "members": [],
+     "read_ahead_kb": 128
+    },
+    "drives": {
+     "first4tb": "nvme0n1",
+     "second4tb": "nvme1n1",
+     "boot": "nvme2n1"
+    },
+    "cold": true,
+    "model_cached_gb_at_start": 0.0,
+    "model_cached_gb_at_end": 117.93,
+    "wall_s": 267,
+    "page_cache_gb_at_start": 4.5,
+    "disk_read_gb": {
+     "second4tb": 870.5,
+     "boot": 423.7,
+     "first4tb": 0.0
+    },
+    "process_rchar_gb": 2428.9,
+    "process_disk_read_gb": 1294.1,
+    "prompt_eval": "67524.78 ms /    89 tokens (  758.71 ms per token,     1.32 tokens per second)",
+    "eval": "183837.86 ms /   255 runs   (  720.93 ms per token,     1.39 tokens per second)",
+    "stream_hits": "remap calls = 23648, expert hits = 69207, misses = 119977 (19443 cold), hit rate = 36.58%",
+    "stream_stall": "load stall = 239363.33 ms total (10.122 ms per remap call)",
+    "stream_io": "io per load = read 5.883 ms, upload 2.808 ms, total 8.712 ms (119977 loads, chunk 2048 KiB, overlap, pinned)",
+    "peak_mb_s": {
+     "second4tb": 5218.7,
+     "boot": 2606.3,
+     "first4tb": 0.0
+    },
+    "mean_mb_s_while_busy": {
+     "second4tb": 3269.9,
+     "boot": 1679.8,
+     "first4tb": 0.0
+    },
+    "busy_s": {
+     "second4tb": 266,
+     "boot": 252,
+     "first4tb": 0
+    },
+    "two_drives_busy_s": 252,
+    "three_drives_busy_s": 0,
+    "sampled_s": 266,
+    "answer": "<think>The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/rotation) at 282 cm\u207b\u00b9, and lattice mode (libration/rotation of CO3 about c-axis) at 155 cm\u207b\u00b9. Actually calcite lattice modes: 155 cm\u207b\u00b9 (L, translation of Ca\u00b2\u207a against CO3 along c / rotation of CO3 about c) and 282 cm\u207b\u00b9 (L, translation). Standard calcite Raman: 155 (L), 282 (L), 712 (\u03bd4), 1086 (\u03bd1), 1432 (\u03bd3, weak/broad), 1752 (\u03bd1+\u03bd4 combination). So calcite.\n\nAragonite: \u03bd1 at "
+   }
+  },
+  {
+   "arm": "stripe",
+   "label": "stripe@fadv=1@chunk=512",
+   "config": {
+    "chunk": 512,
+    "readers": 32,
+    "io": 8,
+    "slots": 16,
+    "n": 256,
+    "sm": "tensor",
+    "fadv": 1,
+    "direct": 0,
+    "dchunk": 0
+   },
+   "dir": "mimo_measure_20261128_181442_stripe-fadv-1-chunk-512",
+   "summary": {
+    "model": "MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf",
+    "split_mode": "tensor",
+    "read_chunk_kb": 512,
+    "read_threads": 32,
+    "overlap": true,
+    "pinned": true,
+    "fadv_random": true,
+    "direct": false,
+    "direct_chunked": false,
+    "direct_chunked_logged": false,
+    "pinned_logged": true,
+    "cache_freed_gb": 117.3,
+    "no_read_ahead_logged": true,
+    "o_direct_logged": false,
+    "slots": 16,
+    "io_threads": 8,
+    "n_predict": 256,
+    "exit": 0,
+    "tag": "stripe-fadv-1-chunk-512",
+    "model_path": "/mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf",
+    "volume": {
+     "device": "md127",
+     "disk": "md127",
+     "members": [
+      "nvme0n1p1",
+      "nvme1n1p1",
+      "nvme2n1p5"
+     ],
+     "read_ahead_kb": 3072
+    },
+    "drives": {
+     "first4tb": "nvme0n1",
+     "second4tb": "nvme1n1",
+     "boot": "nvme2n1"
+    },
+    "cold": true,
+    "model_cached_gb_at_start": 0.0,
+    "model_cached_gb_at_end": 118.02,
+    "wall_s": 238,
+    "page_cache_gb_at_start": 4.5,
+    "disk_read_gb": {
+     "second4tb": 422.2,
+     "boot": 422.1,
+     "first4tb": 422.1
+    },
+    "process_rchar_gb": 2428.4,
+    "process_disk_read_gb": 1266.3,
+    "prompt_eval": "59789.33 ms /    89 tokens (  671.79 ms per token,     1.49 tokens per second)",
+    "eval": "165896.16 ms /   255 runs   (  650.57 ms per token,     1.54 tokens per second)",
+    "stream_hits": "remap calls = 23648, expert hits = 69207, misses = 119977 (19443 cold), hit rate = 36.58%",
+    "stream_stall": "load stall = 213538.24 ms total (9.030 ms per remap call)",
+    "stream_io": "io per load = read 4.495 ms, upload 2.910 ms, total 7.441 ms (119977 loads, chunk 512 KiB, overlap, pinned)",
+    "peak_mb_s": {
+     "second4tb": 3026.4,
+     "boot": 3032.8,
+     "first4tb": 3034.2
+    },
+    "mean_mb_s_while_busy": {
+     "second4tb": 1780.1,
+     "boot": 1779.8,
+     "first4tb": 1779.7
+    },
+    "busy_s": {
+     "second4tb": 237,
+     "boot": 237,
+     "first4tb": 237
+    },
+    "two_drives_busy_s": 237,
+    "three_drives_busy_s": 237,
+    "sampled_s": 237,
+    "answer": "<think>The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/rotation) at 282 cm\u207b\u00b9, and lattice mode (libration/rotation of CO3 about c-axis) at 155 cm\u207b\u00b9. Actually calcite lattice modes: 155 cm\u207b\u00b9 (L, translation of Ca\u00b2\u207a against CO3 along c / rotation of CO3 about c) and 282 cm\u207b\u00b9 (L, translation). Standard calcite Raman: 155 (L), 282 (L), 712 (\u03bd4), 1086 (\u03bd1), 1432 (\u03bd3, weak/broad), 1752 (\u03bd1+\u03bd4 combination). So calcite.\n\nAragonite: \u03bd1 at "
+   }
+  },
+  {
+   "arm": "stripe",
+   "label": "stripe@dchunk=1",
+   "config": {
+    "chunk": 2048,
+    "readers": 32,
+    "io": 8,
+    "slots": 16,
+    "n": 256,
+    "sm": "tensor",
+    "fadv": 0,
+    "direct": 0,
+    "dchunk": 1
+   },
+   "dir": "mimo_measure_20261128_181851_stripe-dchunk-1",
+   "summary": {
+    "model": "MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf",
+    "split_mode": "tensor",
+    "read_chunk_kb": 2048,
+    "read_threads": 32,
+    "overlap": true,
+    "pinned": true,
+    "fadv_random": false,
+    "direct": false,
+    "direct_chunked": true,
+    "direct_chunked_logged": true,
+    "pinned_logged": true,
+    "cache_freed_gb": 0.0,
+    "no_read_ahead_logged": false,
+    "o_direct_logged": true,
+    "slots": 16,
+    "io_threads": 8,
+    "n_predict": 256,
+    "exit": 0,
+    "tag": "stripe-dchunk-1",
+    "model_path": "/mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf",
+    "volume": {
+     "device": "md127",
+     "disk": "md127",
+     "members": [
+      "nvme0n1p1",
+      "nvme1n1p1",
+      "nvme2n1p5"
+     ],
+     "read_ahead_kb": 3072
+    },
+    "drives": {
+     "first4tb": "nvme0n1",
+     "second4tb": "nvme1n1",
+     "boot": "nvme2n1"
+    },
+    "cold": true,
+    "model_cached_gb_at_start": 0.0,
+    "model_cached_gb_at_end": 22.86,
+    "wall_s": 211,
+    "page_cache_gb_at_start": 4.5,
+    "disk_read_gb": {
+     "second4tb": 810.3,
+     "boot": 810.1,
+     "first4tb": 810.0
+    },
+    "process_rchar_gb": 2428.6,
+    "process_disk_read_gb": 2428.7,
+    "prompt_eval": "51126.24 ms /    89 tokens (  574.45 ms per token,     1.74 tokens per second)",
+    "eval": "147627.41 ms /   255 runs   (  578.93 ms per token,     1.73 tokens per second)",
+    "stream_hits": "remap calls = 23648, expert hits = 69207, misses = 119977 (19443 cold), hit rate = 36.58%",
+    "stream_stall": "load stall = 187722.50 ms total (7.938 ms per remap call)",
+    "stream_io": "io per load = read 4.602 ms, upload 2.157 ms, total 6.769 ms (119977 loads, chunk 2048 KiB, overlap, pinned)",
+    "peak_mb_s": {
+     "second4tb": 4305.9,
+     "boot": 4312.7,
+     "first4tb": 4312.8
+    },
+    "mean_mb_s_while_busy": {
+     "second4tb": 3855.1,
+     "boot": 3854.1,
+     "first4tb": 3853.9
+    },
+    "busy_s": {
+     "second4tb": 210,
+     "boot": 210,
+     "first4tb": 210
+    },
+    "two_drives_busy_s": 210,
+    "three_drives_busy_s": 210,
+    "sampled_s": 210,
+    "answer": "<think>The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/rotation) at 282 cm\u207b\u00b9, and lattice mode (libration/rotation of CO3 about c-axis) at 155 cm\u207b\u00b9. Actually calcite lattice modes: 155 cm\u207b\u00b9 (L, translation of Ca\u00b2\u207a against CO3 along c / rotation of CO3 about c) and 282 cm\u207b\u00b9 (L, translation). Standard calcite Raman: 155 (L), 282 (L), 712 (\u03bd4), 1086 (\u03bd1), 1432 (\u03bd3, weak/broad), 1752 (\u03bd1+\u03bd4 combination). So calcite.\n\nAragonite: \u03bd1 at "
+   }
+  },
+  {
+   "arm": "stripe",
+   "label": "stripe@dchunk=1@chunk=1024",
+   "config": {
+    "chunk": 1024,
+    "readers": 32,
+    "io": 8,
+    "slots": 16,
+    "n": 256,
+    "sm": "tensor",
+    "fadv": 0,
+    "direct": 0,
+    "dchunk": 1
+   },
+   "dir": "mimo_measure_20261128_182232_stripe-dchunk-1-chunk-1024",
+   "summary": {
+    "model": "MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf",
+    "split_mode": "tensor",
+    "read_chunk_kb": 1024,
+    "read_threads": 32,
+    "overlap": true,
+    "pinned": true,
+    "fadv_random": false,
+    "direct": false,
+    "direct_chunked": true,
+    "direct_chunked_logged": true,
+    "pinned_logged": true,
+    "cache_freed_gb": 0.0,
+    "no_read_ahead_logged": false,
+    "o_direct_logged": true,
+    "slots": 16,
+    "io_threads": 8,
+    "n_predict": 256,
+    "exit": 0,
+    "tag": "stripe-dchunk-1-chunk-1024",
+    "model_path": "/mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf",
+    "volume": {
+     "device": "md127",
+     "disk": "md127",
+     "members": [
+      "nvme0n1p1",
+      "nvme1n1p1",
+      "nvme2n1p5"
+     ],
+     "read_ahead_kb": 3072
+    },
+    "drives": {
+     "first4tb": "nvme0n1",
+     "second4tb": "nvme1n1",
+     "boot": "nvme2n1"
+    },
+    "cold": true,
+    "model_cached_gb_at_start": 0.0,
+    "model_cached_gb_at_end": 22.86,
+    "wall_s": 206,
+    "page_cache_gb_at_start": 4.5,
+    "disk_read_gb": {
+     "second4tb": 810.3,
+     "boot": 810.1,
+     "first4tb": 810.0
+    },
+    "process_rchar_gb": 2430.4,
+    "process_disk_read_gb": 2430.4,
+    "prompt_eval": "49837.79 ms /    89 tokens (  559.98 ms per token,     1.79 tokens per second)",
+    "eval": "143721.61 ms /   255 runs   (  563.61 ms per token,     1.77 tokens per second)",
+    "stream_hits": "remap calls = 23648, expert hits = 69207, misses = 119977 (19443 cold), hit rate = 36.58%",
+    "stream_stall": "load stall = 182488.92 ms total (7.717 ms per remap call)",
+    "stream_io": "io per load = read 4.182 ms, upload 1.898 ms, total 6.090 ms (119977 loads, chunk 1024 KiB, overlap, pinned)",
+    "peak_mb_s": {
+     "second4tb": 4368.1,
+     "boot": 4359.4,
+     "first4tb": 4356.9
+    },
+    "mean_mb_s_while_busy": {
+     "second4tb": 3950.8,
+     "boot": 3949.9,
+     "first4tb": 3949.6
+    },
+    "busy_s": {
+     "second4tb": 205,
+     "boot": 205,
+     "first4tb": 205
+    },
+    "two_drives_busy_s": 205,
+    "three_drives_busy_s": 205,
+    "sampled_s": 205,
+    "answer": "<think>The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/rotation) at 282 cm\u207b\u00b9, and lattice mode (libration/rotation of CO3 about c-axis) at 155 cm\u207b\u00b9. Actually calcite lattice modes: 155 cm\u207b\u00b9 (L, translation of Ca\u00b2\u207a against CO3 along c / rotation of CO3 about c) and 282 cm\u207b\u00b9 (L, translation). Standard calcite Raman: 155 (L), 282 (L), 712 (\u03bd4), 1086 (\u03bd1), 1432 (\u03bd3, weak/broad), 1752 (\u03bd1+\u03bd4 combination). So calcite.\n\nAragonite: \u03bd1 at "
+   }
+  },
+  {
+   "arm": "stripe",
+   "label": "stripe@direct=1",
+   "config": {
+    "chunk": 2048,
+    "readers": 32,
+    "io": 8,
+    "slots": 16,
+    "n": 256,
+    "sm": "tensor",
+    "fadv": 0,
+    "direct": 1,
+    "dchunk": 0
+   },
+   "dir": "mimo_measure_20261128_182601_stripe-direct-1",
+   "summary": {
+    "model": "MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf",
+    "split_mode": "tensor",
+    "read_chunk_kb": 2048,
+    "read_threads": 32,
+    "overlap": true,
+    "pinned": true,
+    "fadv_random": false,
+    "direct": true,
+    "direct_chunked": false,
+    "direct_chunked_logged": false,
+    "pinned_logged": false,
+    "cache_freed_gb": 0.0,
+    "no_read_ahead_logged": false,
+    "o_direct_logged": true,
+    "slots": 16,
+    "io_threads": 8,
+    "n_predict": 256,
+    "exit": 0,
+    "tag": "stripe-direct-1",
+    "model_path": "/mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf",
+    "volume": {
+     "device": "md127",
+     "disk": "md127",
+     "members": [
+      "nvme0n1p1",
+      "nvme1n1p1",
+      "nvme2n1p5"
+     ],
+     "read_ahead_kb": 3072
+    },
+    "drives": {
+     "first4tb": "nvme0n1",
+     "second4tb": "nvme1n1",
+     "boot": "nvme2n1"
+    },
+    "cold": true,
+    "model_cached_gb_at_start": 0.0,
+    "model_cached_gb_at_end": 22.86,
+    "wall_s": 234,
+    "page_cache_gb_at_start": 4.5,
+    "disk_read_gb": {
+     "second4tb": 810.3,
+     "boot": 810.1,
+     "first4tb": 810.0
+    },
+    "process_rchar_gb": 2427.4,
+    "process_disk_read_gb": 2427.4,
+    "prompt_eval": "57011.40 ms /    89 tokens (  640.58 ms per token,     1.56 tokens per second)",
+    "eval": "164878.95 ms /   255 runs   (  646.58 ms per token,     1.55 tokens per second)",
+    "stream_hits": "remap calls = 23648, expert hits = 69207, misses = 119977 (19443 cold), hit rate = 36.58%",
+    "stream_stall": "load stall = 210818.19 ms total (8.915 ms per remap call)",
+    "stream_io": "io per load = read 5.512 ms, upload 3.503 ms, total 9.015 ms (119977 loads, chunk 0 KiB)",
+    "peak_mb_s": {
+     "second4tb": 3805.2,
+     "boot": 3800.5,
+     "first4tb": 3790.8
+    },
+    "mean_mb_s_while_busy": {
+     "second4tb": 3472.5,
+     "boot": 3471.6,
+     "first4tb": 3471.4
+    },
+    "busy_s": {
+     "second4tb": 233,
+     "boot": 233,
+     "first4tb": 233
+    },
+    "two_drives_busy_s": 233,
+    "three_drives_busy_s": 233,
+    "sampled_s": 233,
+    "answer": "<think>The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/rotation) at 282 cm\u207b\u00b9, and lattice mode (libration/rotation of CO3 about c-axis) at 155 cm\u207b\u00b9. Actually calcite lattice modes: 155 cm\u207b\u00b9 (L, translation of Ca\u00b2\u207a against CO3 along c / rotation of CO3 about c) and 282 cm\u207b\u00b9 (L, translation). Standard calcite Raman: 155 (L), 282 (L), 712 (\u03bd4), 1086 (\u03bd1), 1432 (\u03bd3, weak/broad), 1752 (\u03bd1+\u03bd4 combination). So calcite.\n\nAragonite: \u03bd1 at "
+   }
+  },
+  {
+   "arm": "stripe",
+   "label": "stripe",
+   "config": {
+    "chunk": 2048,
+    "readers": 32,
+    "io": 8,
+    "slots": 16,
+    "n": 256,
+    "sm": "tensor",
+    "fadv": 0,
+    "direct": 0,
+    "dchunk": 0
+   },
+   "dir": "mimo_measure_20261128_182958_stripe",
+   "summary": {
+    "model": "MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf",
+    "split_mode": "tensor",
+    "read_chunk_kb": 2048,
+    "read_threads": 32,
+    "overlap": true,
+    "pinned": true,
+    "fadv_random": false,
+    "direct": false,
+    "direct_chunked": false,
+    "direct_chunked_logged": false,
+    "pinned_logged": true,
+    "cache_freed_gb": 0.0,
+    "no_read_ahead_logged": false,
+    "o_direct_logged": false,
+    "slots": 16,
+    "io_threads": 8,
+    "n_predict": 256,
+    "exit": 0,
+    "tag": "stripe",
+    "model_path": "/mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf",
+    "volume": {
+     "device": "md127",
+     "disk": "md127",
+     "members": [
+      "nvme0n1p1",
+      "nvme1n1p1",
+      "nvme2n1p5"
+     ],
+     "read_ahead_kb": 3072
+    },
+    "drives": {
+     "first4tb": "nvme0n1",
+     "second4tb": "nvme1n1",
+     "boot": "nvme2n1"
+    },
+    "cold": true,
+    "model_cached_gb_at_start": 0.0,
+    "model_cached_gb_at_end": 118.04,
+    "wall_s": 249,
+    "page_cache_gb_at_start": 4.5,
+    "disk_read_gb": {
+     "second4tb": 435.8,
+     "boot": 435.7,
+     "first4tb": 435.7
+    },
+    "process_rchar_gb": 2422.2,
+    "process_disk_read_gb": 1303.5,
+    "prompt_eval": "63387.93 ms /    89 tokens (  712.22 ms per token,     1.40 tokens per second)",
+    "eval": "173989.65 ms /   255 runs   (  682.31 ms per token,     1.47 tokens per second)",
+    "stream_hits": "remap calls = 23648, expert hits = 69207, misses = 119977 (19443 cold), hit rate = 36.58%",
+    "stream_stall": "load stall = 225327.10 ms total (9.528 ms per remap call)",
+    "stream_io": "io per load = read 5.233 ms, upload 3.072 ms, total 8.339 ms (119977 loads, chunk 2048 KiB, overlap, pinned)",
+    "peak_mb_s": {
+     "second4tb": 2801.5,
+     "boot": 2810.5,
+     "first4tb": 2799.3
+    },
+    "mean_mb_s_while_busy": {
+     "second4tb": 1752.1,
+     "boot": 1751.8,
+     "first4tb": 1751.8
+    },
+    "busy_s": {
+     "second4tb": 248,
+     "boot": 248,
+     "first4tb": 248
+    },
+    "two_drives_busy_s": 248,
+    "three_drives_busy_s": 248,
+    "sampled_s": 248,
+    "answer": "<think>The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/rotation) at 282 cm\u207b\u00b9, and lattice mode (libration/rotation of CO3 about c-axis) at 155 cm\u207b\u00b9. Actually calcite lattice modes: 155 cm\u207b\u00b9 (L, translation of Ca\u00b2\u207a against CO3 along c / rotation of CO3 about c) and 282 cm\u207b\u00b9 (L, translation). Standard calcite Raman: 155 (L), 282 (L), 712 (\u03bd4), 1086 (\u03bd1), 1432 (\u03bd3, weak/broad), 1752 (\u03bd1+\u03bd4 combination). So calcite.\n\nAragonite: \u03bd1 at "
+   }
+  }
+ ]
+}
