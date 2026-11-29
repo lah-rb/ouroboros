@@ -1046,3 +1046,39 @@ llama.cpp's own 6.0 ms: the remap operation 1.8, the two-card backend looking up
 - **Fewer bytes:** more RAM for the cache, or a smaller model.
 
 Not levers, by this measurement: the 24 ms a token the cards compute (6 %), llama.cpp's own 6 ms, the AllReduce's 1.3 ms, and anything about CPU time.
+
+## Step 18: reading ahead of the routing (2026-11-29)
+
+The operator (2026-11-29, after step 17's three levers): "Lift is retracted. Go ahead with 1." Lever 1 is to use the readers' idle time to read a layer's likely experts into the RAM cache before that layer's routing is known. It is exact: a wrong guess only wastes a read.
+
+**What the numbers and the code already say, before any run.**
+- A token makes 343 loads, 4.97 a layer: 44.5 % come from the RAM cache and 55.5 % from the drives (2.76 a layer). By step 13's cache sweep the stall falls 0.042 ms for each point of loads that needs no read, so one drive load a layer turned into a RAM hit is worth about 0.85 ms of the 5.4 ms stall.
+- The readers have nothing queued for 29 % of a token (step 17), about 1.2 experts' worth of reading a layer.
+- **Recency is used up.** The slots and the RAM cache already hold whatever was used in the last 27 tokens of loads, so a drive load is by construction an expert that was not used lately. A guess has to come from the token's own state. Candidates: (a) the next layer's router applied to this layer's router input (a "lookahead": one small matrix product in the graph, no new weights); (b) which experts followed which, counted as the run goes; (c) plain popularity.
+- **A wrong guess must not evict a useful slab.** The cache's hits are proportional to its size, so guesses placed in the cache's own order would push recent slabs out (by my arithmetic they would lose below a precision of about 44 %). Guesses therefore need a small pool of their own (about 128 slots, 2.5 % of the cache, a point of hits) and move into the cache only when used.
+
+**Phase A, measure before building.** `patch_log_routing.py` (`LLAMA_MOE_STREAM_LOG_ROUTING=<file>`) writes for every layer of every token: the experts chosen, where each one was (slot, RAM, drive), which of the layer's experts were cached, and the router's input. One 1,024-token run of the best configuration; `routing_predict.py` then scores each predictor offline: with m guesses a layer among the experts not cached, how many are drive loads of the next layer (precision) and what share of those loads they cover.
+
+**Registered 2026-11-29 09:39, before the log exists.**
+- The lookahead one layer ahead: its top 8 share 40–70 % with the true routing; on the drive loads its precision at one guess a layer is 30–60 %. I am about 50 % sure it reaches 40 %.
+- The predictors that need only the log, (b) and (c): precision under 20 %.
+- **The rule:** build the prefetcher if a predictor reaches a precision of 40 % at one guess a layer or more (sized: 1.2 guesses × 0.4 × 0.85 ms = 0.41 ms of the 5.4 ms stall, about +7 %); stop and report if the best is under 25 %; between the two I say what I would do and why.
+- The logged run's text must equal step 13's 1,024-token text and its misses: the logging may not change the output.
+
+### Step 18, phase A result (2026-11-29 09:41–09:50; `results/routing_20261129_n1024.json`, the log `~/tmp/moe_stripe/routing/n1024.bin`, 1.9 GB)
+
+The logged run gave step 13's 1,024-token text to the character and its 379,763 misses, so the logging changes nothing (OLMoE on the CPU likewise, `~/tmp/moe_stripe/gate6/`). Offline, the logged router inputs through the model's own router weights give back 613,117 of the 613,120 logged experts, so the replica is right. Scored on the 935 generated tokens (a layer then takes 3.17 experts from its slots, 2.29 from RAM and 2.54 from a drive):
+
+| predictor of the next layer's drive loads | precision at 1 guess a layer | at 2 | at 3 | share of the drive loads covered at 1 / 2 / 3 |
+|---|---|---|---|---|
+| lookahead, one layer ahead | **64.2 %** | 54.8 % | 47.5 % | 25.5 / 43.4 / 56.5 % |
+| lookahead, two layers ahead | 53.9 % | 45.2 % | 39.0 % | 21.5 / 36.1 / 46.7 % |
+| lookahead, three layers ahead | 46.6 % | 38.7 % | 33.3 % | 18.7 / 31.1 / 40.1 % |
+| which experts followed which, counted as the run goes | 31.2 % | 27.7 % | 25.2 % | 12.4 / 22.0 / 29.9 % |
+| popularity | 6.1 % | 5.7 % | 5.4 % | 2.4 / 4.5 / 6.4 % |
+| chance | 0.8 % | | | |
+| a perfect predictor (a layer does not always have that many drive loads) | 83.9 % | 73.3 % | 63.3 % | 33.3 / 58.1 / 75.3 % |
+
+- **The lookahead works.** The next layer's router applied to this layer's input names 73.9 % of the next layer's eight experts (63.2 % two layers ahead, 55.6 % three). Guessing every expert of its top 6 that is not cached is 1.97 guesses a layer, 69.7 % of them right, covering 54.4 % of the next layer's drive loads; its top 8 is 2.86 guesses at 61.5 %, covering 69.7 %. The precision is the same at every depth (64 % in each third of the layers).
+- **Against the registration:** the overlap is just above the 40–70 % I expected and the precision at one guess above the 30–60 %. The counted followers reach 31 %, not the "under 20 %" I registered; popularity is useless as expected.
+- **By the rule the prefetcher gets built:** 64 % at one guess a layer against the mark of 40 %.

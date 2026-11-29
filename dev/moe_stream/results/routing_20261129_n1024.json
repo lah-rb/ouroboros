@@ -1,0 +1,160 @@
+{
+ "log": "/home/lah-rb/tmp/moe_stripe/routing/n1024.bin",
+ "model": "/mnt/stream/mimo-v2.6-pro-rl",
+ "records": 76640,
+ "tokens": 1024,
+ "from_token": 89,
+ "replica": 0.999995106993737,
+ "overlap": {
+  "1": 0.7388349323686694,
+  "2": 0.6321214781706441,
+  "3": 0.5564657267865823
+ },
+ "rows": [
+  {
+   "predictor": "lookahead 1",
+   "pairs": 63580,
+   "precision@1": 0.6422459893048128,
+   "coverage@1": 0.25471262647055154,
+   "precision@2": 0.5476407675369613,
+   "coverage@2": 0.43438501939942864,
+   "precision@3": 0.474777183600713,
+   "coverage@3": 0.5648851628678718,
+   "precision@4": 0.4174819125511167,
+   "coverage@4": 0.6622877602704692
+  },
+  {
+   "predictor": "lookahead 2",
+   "pairs": 62645,
+   "precision@1": 0.538750099768537,
+   "coverage@1": 0.21483131763208146,
+   "precision@2": 0.45217495410647296,
+   "coverage@2": 0.3606174411203055,
+   "precision@3": 0.3903956155053609,
+   "coverage@3": 0.46702100572883515,
+   "precision@4": 0.3445326841727193,
+   "coverage@4": 0.5495416931890515
+  },
+  {
+   "predictor": "lookahead 3",
+   "pairs": 61710,
+   "precision@1": 0.4656457624372063,
+   "coverage@1": 0.18695389099615486,
+   "precision@2": 0.3871981850591476,
+   "coverage@2": 0.3109153486314338,
+   "precision@3": 0.33332793172365366,
+   "coverage@3": 0.40148730327063586,
+   "precision@4": 0.2942675417274348,
+   "coverage@4": 0.4725863852544876
+  },
+  {
+   "predictor": "followers (counted online)",
+   "pairs": 63580,
+   "precision@1": 0.3122680088078012,
+   "coverage@1": 0.123844455256559,
+   "precision@2": 0.2772491349480969,
+   "coverage@2": 0.21991217236174007,
+   "precision@3": 0.2516986473733879,
+   "coverage@3": 0.2994685429843931,
+   "precision@4": 0.23007628184963824,
+   "coverage@4": 0.36498995720897737
+  },
+  {
+   "predictor": "popular (counted online)",
+   "pairs": 63580,
+   "precision@1": 0.06100975149418056,
+   "coverage@1": 0.024196264830270594,
+   "precision@2": 0.05699905630701479,
+   "coverage@2": 0.04521127287697893,
+   "precision@3": 0.05404215162000629,
+   "coverage@3": 0.06429881357835249,
+   "precision@4": 0.05163966656181189,
+   "coverage@4": 0.08192048105592774
+  },
+  {
+   "predictor": "random",
+   "pairs": 63580,
+   "precision@1": 0.008383139351997483,
+   "coverage@1": 0.0033247252267425177,
+   "precision@2": 0.008666247247562127,
+   "coverage@2": 0.006874009755854137,
+   "precision@3": 0.008729160113243158,
+   "coverage@3": 0.010385867734570904,
+   "precision@4": 0.00864265492293174,
+   "coverage@4": 0.013710592961313422
+  },
+  {
+   "predictor": "a perfect predictor",
+   "pairs": 63580,
+   "precision@1": 0.8394149103491664,
+   "coverage@1": 0.3329091657621917,
+   "precision@2": 0.7329977980497011,
+   "coverage@2": 0.5814089848671982,
+   "precision@3": 0.6326412918108419,
+   "coverage@3": 0.752710306024427,
+   "precision@4": 0.54542702107581,
+   "coverage@4": 0.8652581808201405
+  }
+ ],
+ "inside_top": [
+  {
+   "top": 4,
+   "guesses_a_layer": 1.1916640452972633,
+   "precision": 0.7697648021540004,
+   "coverage": 0.3637985453547413
+  },
+  {
+   "top": 6,
+   "guesses_a_layer": 1.9675998741742686,
+   "precision": 0.697242206235012,
+   "coverage": 0.5440884763651335
+  },
+  {
+   "top": 8,
+   "guesses_a_layer": 2.859311104120793,
+   "precision": 0.614681371874914,
+   "coverage": 0.6970445500704867
+  },
+  {
+   "top": 10,
+   "guesses_a_layer": 3.881519345706197,
+   "precision": 0.4946330236195586,
+   "coverage": 0.7614369300248263
+  },
+  {
+   "top": 12,
+   "guesses_a_layer": 4.975699905630702,
+   "precision": 0.4068941537197136,
+   "coverage": 0.802942974412715
+  },
+  {
+   "top": 16,
+   "guesses_a_layer": 7.3364108210128975,
+   "precision": 0.29338470014942686,
+   "coverage": 0.8536309991641404
+  },
+  {
+   "top": 24,
+   "guesses_a_layer": 12.450346020761245,
+   "precision": 0.18233107164919346,
+   "coverage": 0.9003081452649176
+  }
+ ],
+ "by_depth": [
+  {
+   "layers": "2\u201323",
+   "precision@1": 0.6397666504618377,
+   "drive_loads_a_layer": 3.5212931453573164
+  },
+  {
+   "layers": "24\u201346",
+   "precision@1": 0.6491048593350384,
+   "drive_loads_a_layer": 2.2368286445012786
+  },
+  {
+   "layers": "47\u201369",
+   "precision@1": 0.6377586607765636,
+   "drive_loads_a_layer": 1.8497093699139735
+  }
+ ]
+}
