@@ -1,0 +1,50 @@
+{
+ "arm": "simple7",
+ "slots": 16,
+ "ub": 2,
+ "spec": [
+  "--spec-type",
+  "draft-simple",
+  "-md",
+  "/home/lah-rb/models/qwen3-0.6b/Qwen3-0.6B-Q8_0.gguf",
+  "--spec-draft-n-max",
+  "7",
+  "--spec-draft-ngl",
+  "99",
+  "--spec-draft-device",
+  "CUDA1"
+ ],
+ "n_predict": 256,
+ "dir": "mimo_spec_20261128_224309_simple7",
+ "load_s": 28.5,
+ "wall_s": 322.6,
+ "text": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/libration) at 282 cm\u207b\u00b9, and lattice mode at 155 cm\u207b\u00b9. Yes, calcite classic: 1085, 712, 282, 155. Aragonite: 1085 (\u03bd1), 705 and 701 (\u03bd4 doublet), 206, 154... Actually aragonite lattice modes: 206, 154, 113? Let me recall aragonite Raman: bands at 1085 (\u03bd1), 705 (\u03bd4), 700 (\u03bd4), 206, 154, ",
+ "timings": {
+  "cache_n": 0,
+  "prompt_n": 89,
+  "prompt_ms": 34078.182,
+  "prompt_per_token_ms": 382.9009213483146,
+  "prompt_per_second": 2.611641665626412,
+  "predicted_n": 256,
+  "predicted_ms": 288476.56,
+  "predicted_per_token_ms": 1131.2806274509803,
+  "predicted_per_second": 0.8839539683917473,
+  "draft_n": 697,
+  "draft_n_accepted": 155
+ },
+ "usage": {
+  "completion_tokens": 256,
+  "prompt_tokens": 89,
+  "total_tokens": 345,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  }
+ },
+ "exit": 0,
+ "stream_hits": "remap calls = 30661, expert hits = 112381, misses = 318552 (21338 cold), hit rate = 26.08%",
+ "stream_stall": "load stall = 303957.68 ms total (9.913 ms per remap call)",
+ "stream_io": "io per load = read 1.799 ms, upload 3.850 ms, total 5.658 ms (318552 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5131 slots (96.0 GiB, pinned), hits = 193395 of 318552 loads (60.71%)",
+ "aborted": null,
+ "spec_stats": "statistics draft-simple: #calls(b,g,a) = 1 100 100, #gen drafts = 100, #acc drafts = 44, #gen tokens = 697, #acc tokens = 155, #mean acc len = 2.55, #acc rate/pos = (0.440, 0.300, 0.230, 0.190, 0.150, 0.130, 0.110), dur(b,g,a) = 0.006, 1600.301, 0.024 ms"
+}

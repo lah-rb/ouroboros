@@ -1,0 +1,57 @@
+{
+ "arms": [
+  "simple1"
+ ],
+ "runs": [
+  {
+   "arm": "simple1",
+   "slots": 16,
+   "ub": 2,
+   "spec": [
+    "--spec-type",
+    "draft-simple",
+    "-md",
+    "/home/lah-rb/models/qwen3-0.6b/Qwen3-0.6B-Q8_0.gguf",
+    "--spec-draft-n-max",
+    "1",
+    "--spec-draft-ngl",
+    "99",
+    "--spec-draft-device",
+    "CUDA1"
+   ],
+   "n_predict": 24,
+   "dir": "mimo_spec_20261128_222805_simple1",
+   "load_s": 29.5,
+   "wall_s": 46.4,
+   "text": "The Raman spectrum: strong bands at 1086, 712, 282",
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 35181.431,
+    "prompt_per_token_ms": 395.2969775280898,
+    "prompt_per_second": 2.52974360252714,
+    "predicted_n": 24,
+    "predicted_ms": 11217.917,
+    "predicted_per_token_ms": 487.73552173913043,
+    "predicted_per_second": 2.0502915113385134,
+    "draft_n": 13,
+    "draft_n_accepted": 9
+   },
+   "usage": {
+    "completion_tokens": 24,
+    "prompt_tokens": 89,
+    "total_tokens": 113,
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    }
+   },
+   "exit": 0,
+   "stream_hits": "remap calls = 4096, expert hits = 15186, misses = 41429 (15321 cold), hit rate = 26.82%",
+   "stream_stall": "load stall = 44839.81 ms total (10.947 ms per remap call)",
+   "stream_io": "io per load = read 3.232 ms, upload 2.678 ms, total 5.919 ms (41429 loads, chunk 128 KiB, overlap, pinned)",
+   "stream_ram": "ram cache = 5131 slots (96.0 GiB, pinned), hits = 15890 of 41429 loads (38.35%)",
+   "aborted": null,
+   "spec_stats": "statistics draft-simple: #calls(b,g,a) = 1 13 13, #gen drafts = 13, #acc drafts = 9, #gen tokens = 13, #acc tokens = 9, #mean acc len = 1.69, #acc rate/pos = (0.692), dur(b,g,a) = 0.005, 43.379, 0.006 ms"
+  }
+ ]
+}

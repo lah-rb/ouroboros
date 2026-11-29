@@ -93,6 +93,7 @@ The model's repository ships a DFlash drafter (4.9 GB, five blocks, a block of 8
 - The drafter is good: 85 % of its first tokens are accepted.
 - It cannot pay here because a token's cost is loading its experts, and that does not batch: a pass that verifies two tokens takes 1.95 times as long as a pass with one. A perfect, free drafter would gain 2.7 %.
 - Every wrong draft is a wasted expert load: 9 % more loads at one drafted token, 71 % more at seven.
+- An independent drafter on the card does worse (step 15): Qwen3-0.6B, which shares MiMo's tokenizer, has 57 % of its drafts accepted and costs 15 % at one drafted token, 65 % at seven. Held to guesses it is 95 % sure of it still loses 2.8 %. Qwen 3.5 cannot be used: its vocabulary is a different one.
 
 ## Hardware
 

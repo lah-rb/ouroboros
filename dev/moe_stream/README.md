@@ -873,3 +873,40 @@ The first window's three longer arms aborted on a setting of mine: the drafter a
 - **And a wrong draft is paid for in full.** Its experts are read and uploaded before anyone knows it is wrong: 9 % more loads at one drafted token, 25 % at three, 71 % at seven. The drafting itself is cheap, 52 ms a step on the CPU and 34 ms with two blocks on a card.
 - **`ub2` without a drafter is 3.2 % under base16, not within the 1 % registered.** Its text leaves the base's at the fourth character: processing the prompt two tokens a pass changes the float order, and from there it is another answer with other experts. The DFlash arms at `-ub 2` follow the base's text for 236 of 615 characters; verified one token a pass the text is the base's to the end.
 - **MTP, the other sidecar, would meet the same arithmetic:** what limits it is the target's verification, not the drafter.
+
+## Step 15: an independent drafter on the card (2026-11-28 late)
+
+The operator (2026-11-28): "Does Mimo v2.6 pro have a drafter style that is fully independent and could sit on the gpu? Something like running qwen 3.5 0.9B in tensor between the cards?", and after my answer that it could be done and would lose: "Let's measure it anyway just to see how much worse the option is. Unsloth Q8 version should work well."
+
+**The drafter.**
+- MiMo ships none of this kind: its DFlash and MTP sidecars both read the target's hidden states. An independent one is `--spec-type draft-simple` with any small model that shares the target's tokenizer.
+- **Qwen 3.5 does not share it.** Unsloth publishes the small one as `Qwen3.5-0.8B` (there is no 0.9B). Its vocabulary is another one: 248,320 tokens under the `qwen35` pre-tokenizer, with ids apart from MiMo's from 280 on (152,295 of the 152,576 shared ids hold other text). It could draft for MiMo only through a text translation layer, which this build does not have. Its Q8 file (0.8 GB) is on disk at `~/models/qwen3.5-0.8b/`, unused.
+- **Qwen3-0.6B does.** MiMo's tokenizer is the Qwen 2 / 3 one (`qwen2`, EOS 151,645). `unsloth/Qwen3-0.6B-GGUF`, `Qwen3-0.6B-Q8_0.gguf` (0.64 GB, 28 layers of width 1024, `~/models/qwen3-0.6b/`) has the same text and type for every id below 151,669; six ids differ (MiMo's audio and video markers where Qwen3 has padding) and MiMo has 640 more. This is the drafter measured.
+- `patch_spec_vocab_shared.py` (`LLAMA_SPEC_VOCAB_SHARED_N=151669`): the build's check wants the two vocabularies equal and within 128 tokens in size; with the switch only the ids below the given one are compared. The output is safe either way, since a drafted token is accepted only when it is the target's own next token.
+- It fits on a card: on CUDA1 it takes about 1.5 GB of the 2.1 GB free there at 16 slots. Smoke, 24 tokens: 13 drafted, 9 accepted, 3 ms a draft step.
+
+**The window, registered 2026-11-28 22:29 before it ran.** The arms of step 14, the drafter exchanged: base16 again for this window, then Qwen3-0.6B with at most 1, 3 and 7 drafted tokens a step, one drafted token with the drafter across both cards, one drafted token offered only when the drafter gives it a probability of 0.90 or 0.95, and one drafted token verified one token a pass.
+
+- **I expect every arm under base16, and under DFlash at the same setting.** At one drafted token: 60–72 % accepted and **−12 to −22 %** (DFlash: 85 % and −10.9 %). At 3 and 7: −30 % and worse. Where the drafter sits changes nothing I can measure: its step is 3 ms of an 800 ms pass.
+- With the probability floor it drafts less and is right more often, so it should lose less: −3 to −10 %. Step 14's arithmetic says it needs about 95 % of its offered drafts accepted to break even, so I do not expect either floor to get over the base.
+
+### Step 15, result (2026-11-28 22:29–22:58, `results/spec_window_20261128_222948.json`)
+
+| arm | gen tok/s | against base16 | DFlash at the same setting | drafted / accepted | accepted by position | expert loads |
+|---|---|---|---|---|---|---|
+| **base16** (this window) | **2.502** | — | | — | | 120,692 |
+| Qwen3-0.6B, 1 drafted token, on the second card | 2.120 | **−15.3 %** | −10.9 % | 162 / 93 | 57 % | +21 % |
+| the same, across both cards | 2.104 | −15.9 % | | 162 / 93 | 57 % | +21 % |
+| up to 3 | 1.499 | −40.1 % | −22.1 % | 355 / 136 | 50 / 36 / 29 % | +63 % |
+| up to 7 | 0.884 | −64.7 % | −43.9 % | 697 / 155 | 44 / 30 / 23 / 19 / 15 / 13 / 11 % | +164 % |
+| 1 token, offered only at probability ≥ 0.90 | 2.398 | −4.1 % | | 84 / 76 | 90 % | +5 % |
+| 1 token, offered only at probability ≥ 0.95 | 2.432 | −2.8 % | | 58 / 55 | 95 % | +3 % |
+| 1 token, verified one token a pass | 1.984 | −20.7 % | −16.2 % | 165 / 89 | 54 % | +20 % |
+
+- **As registered: every arm is under the base, and under DFlash at the same setting.** One drafted token is −15.3 % (−12 to −22 % expected). 57 % of its drafts are accepted, a little under the 60–72 % I expected and well under DFlash's 85 %. That is the gap between a 0.6B model guessing from the text and a drafter that reads the target's hidden states.
+- **Where it sits does not matter.** On one card a draft step is 3.4 ms, across both 5.1 ms, of an 800 ms pass: −15.3 % and −15.9 %.
+- **Longer drafts are much worse:** at seven the target loads 2.6 times the experts of the base (+164 %) to keep 155 of 697 drafted tokens, and runs at a third of the base's speed.
+- **A probability floor gets close to the base and not over it.** Offering a draft only when the drafter is 95 % sure, 55 of 58 are accepted, and the run is still 2.8 % under: it now offers a draft in 58 of 199 passes, and those are the two-token passes that return at most 2.7 %.
+- Verified one token a pass the text is the base's to the last character, as with DFlash.
+
+**Steps 14 and 15 together:** no drafter pays on the streamed model, whatever it is and wherever it runs. The order is no drafter (2.50), an independent one held to its surest guesses (2.43), DFlash at one token (2.23), the independent one at one token (2.12), and every longer draft below that.

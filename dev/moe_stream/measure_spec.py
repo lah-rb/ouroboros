@@ -36,6 +36,10 @@ HERE = Path(__file__).resolve().parent
 PORT = 8093
 DFLASH = M.MODEL.parent / "dflash-MiMo-V2.6-Pro-RL-Q8_0.gguf"
 MTP = M.MODEL.parent / "mtp-MiMo-V2.6-Pro-RL-Q4_0.gguf"
+# an independent drafter (step 15): Qwen3-0.6B shares MiMo's tokenizer below id 151,669, where MiMo's own special tokens
+# begin. Qwen3.5-0.8B, the model first asked for, does not: its vocabulary is another one (248,320 tokens, ids apart from 280 on)
+QWEN3 = Path.home() / "models/qwen3-0.6b/Qwen3-0.6B-Q8_0.gguf"
+SHARED_N = "151669"
 ENV = {  # step 13's best streaming configuration
     "LLAMA_MOE_STREAM_READ_CHUNK_KB": "128", "LLAMA_MOE_STREAM_READ_THREADS": "32", "LLAMA_MOE_STREAM_OVERLAP": "1",
     "LLAMA_MOE_STREAM_PINNED": "1", "LLAMA_MOE_STREAM_DIRECT_CHUNKED": "1", "GGML_META_PARALLEL_SET": "1",
@@ -55,6 +59,20 @@ def dflash(n_max: int, ngl: int = 0, slots: int = 16, ub: int = 2, extra: tuple 
     return {"slots": slots, "ub": ub, "spec": ["--spec-type", "draft-dflash", "-md", str(DFLASH), "--spec-draft-n-max", str(n_max),
                                                "--spec-draft-ngl", str(ngl), "--spec-draft-n-ubatch", "8", *extra]}  # fmt: skip
 
+
+def simple(n_max: int, slots: int = 16, ub: int = 2, device: str = "CUDA1", extra: tuple = ()) -> dict:
+    """A small language model of its own as the drafter (draft-simple), all of it on the cards."""
+    return {"slots": slots, "ub": ub, "env": {"LLAMA_SPEC_VOCAB_SHARED_N": SHARED_N},
+            "spec": ["--spec-type", "draft-simple", "-md", str(QWEN3), "--spec-draft-n-max", str(n_max), "--spec-draft-ngl", "99",
+                     "--spec-draft-device", device, *extra]}  # fmt: skip
+
+
+for n in (1, 3, 7):
+    ARMS[f"simple{n}"] = simple(n)  # on the second card, which has the room (the desktop holds 1 GB of the first)
+    ARMS[f"simple{n}split"] = simple(n, device="CUDA0,CUDA1")  # across both cards
+    ARMS[f"simple{n}ub1"] = simple(n, ub=1)
+    for p in (80, 90, 95):
+        ARMS[f"simple{n}p{p}"] = simple(n, extra=("--spec-draft-p-min", f"0.{p}"))  # drafts only what it is that sure of
 
 for n in (1, 2, 3, 5, 7):  # the drafter's block is 8: its anchor and up to seven drafted tokens
     ARMS[f"dflash{n}"] = dflash(n)  # the drafter on the CPU: its 4.9 GB do not fit beside 16 slots (3.0 GB of VRAM free)
@@ -101,7 +119,7 @@ def run(name: str, n_predict: int, extra: list[str]) -> dict:
         # its sources when the target's graph is rebuilt, about 40 KB a level, and overflows the usual 8 MB.
         proc = subprocess.Popen(cmd, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True,
                                 preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_STACK, (resource.RLIM_INFINITY, resource.RLIM_INFINITY)),
-                                env=dict(os.environ, LD_LIBRARY_PATH=str(M.BIN), **ENV))  # fmt: skip
+                                env=dict(os.environ, LD_LIBRARY_PATH=str(M.BIN), **ENV, **arm.get("env", {})))  # fmt: skip
     try:
         if not up(proc):
             row["error"] = f"the server did not come up (exit {proc.poll()})"
@@ -131,7 +149,8 @@ def run(name: str, n_predict: int, extra: list[str]) -> dict:
     grab = lambda pat: (m.group(1) if (m := re.search(pat, log)) else None)  # noqa: E731
     row.update(stream_hits=grab(r"moe stream: (remap calls[^\n]*)"), stream_stall=grab(r"moe stream: (load stall[^\n]*)"),
                stream_io=grab(r"moe stream: (io per load[^\n]*)"), stream_ram=grab(r"moe stream: (ram cache[^\n]*)"),
-               aborted=grab(r"(GGML_ABORT[^\n]*|GGML_ASSERT[^\n]*|terminate called[^\n]*)"))  # fmt: skip
+               aborted=grab(r"(GGML_ABORT[^\n]*|GGML_ASSERT[^\n]*|terminate called[^\n]*)"),
+               spec_stats=(lambda m: re.sub(r"\s+", " ", m[-1]) if m else None)(re.findall(r"statistics\s+draft-[a-z0-9]+:[^\n]*", log)))  # fmt: skip
     (out / "summary.json").write_text(json.dumps(row, indent=1))
     t = row.get("timings", {})
     print(f"{time.strftime('%H:%M:%S')} {name}: {t.get('predicted_n')} tokens at {t.get('predicted_per_second', 0):.3f} tok/s, "

@@ -1,0 +1,50 @@
+{
+ "arm": "simple1ub1",
+ "slots": 16,
+ "ub": 1,
+ "spec": [
+  "--spec-type",
+  "draft-simple",
+  "-md",
+  "/home/lah-rb/models/qwen3-0.6b/Qwen3-0.6B-Q8_0.gguf",
+  "--spec-draft-n-max",
+  "1",
+  "--spec-draft-ngl",
+  "99",
+  "--spec-draft-device",
+  "CUDA1"
+ ],
+ "n_predict": 256,
+ "dir": "mimo_spec_20261128_225503_simple1ub1",
+ "load_s": 28.7,
+ "wall_s": 164.4,
+ "text": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/rotation) at 282 cm\u207b\u00b9, and lattice mode (libration/rotation of CO3 about c-axis) at 155 cm\u207b\u00b9. Actually calcite lattice modes: 155 cm\u207b\u00b9 (L, translation of Ca\u00b2\u207a against CO3 along c / rotation of CO3 about c) and 282 cm\u207b\u00b9 (L, translation). Standard calcite Raman: 155 (L), 282 (L), 712 (\u03bd4), 1086 (\u03bd1), 1432 (\u03bd3, weak/broad), 1752 (\u03bd1+\u03bd4 combination). So calcite.\n\nAragonite: \u03bd1 at ",
+ "timings": {
+  "cache_n": 0,
+  "prompt_n": 89,
+  "prompt_ms": 35873.752,
+  "prompt_per_token_ms": 403.07586516853934,
+  "prompt_per_second": 2.4809225419186705,
+  "predicted_n": 256,
+  "predicted_ms": 128517.409,
+  "predicted_per_token_ms": 503.9898392156863,
+  "predicted_per_second": 1.9841669855015518,
+  "draft_n": 165,
+  "draft_n_accepted": 89
+ },
+ "usage": {
+  "completion_tokens": 256,
+  "prompt_tokens": 89,
+  "total_tokens": 345,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  }
+ },
+ "exit": 0,
+ "stream_hits": "remap calls = 29029, expert hits = 87836, misses = 144396 (20029 cold), hit rate = 37.82%",
+ "stream_stall": "load stall = 151387.24 ms total (5.215 ms per remap call)",
+ "stream_io": "io per load = read 1.752 ms, upload 2.240 ms, total 4.002 ms (144396 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5131 slots (96.0 GiB, pinned), hits = 67398 of 144396 loads (46.68%)",
+ "aborted": null,
+ "spec_stats": "statistics draft-simple: #calls(b,g,a) = 1 165 165, #gen drafts = 165, #acc drafts = 89, #gen tokens = 165, #acc tokens = 89, #mean acc len = 1.54, #acc rate/pos = (0.539), dur(b,g,a) = 0.006, 574.896, 0.042 ms"
+}

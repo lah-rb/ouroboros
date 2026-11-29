@@ -1,0 +1,405 @@
+{
+ "arms": [
+  "base16",
+  "simple1",
+  "simple1split",
+  "simple3",
+  "simple7",
+  "simple1p90",
+  "simple1p95",
+  "simple1ub1"
+ ],
+ "runs": [
+  {
+   "arm": "base16",
+   "slots": 16,
+   "ub": 1,
+   "spec": [],
+   "n_predict": 256,
+   "dir": "mimo_spec_20261128_222948_base16",
+   "load_s": 28.3,
+   "wall_s": 137.9,
+   "text": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/rotation) at 282 cm\u207b\u00b9, and lattice mode (libration/rotation of CO3 about c-axis) at 155 cm\u207b\u00b9. Actually calcite lattice modes: 155 cm\u207b\u00b9 (L, translation of Ca\u00b2\u207a against CO3 along c / rotation of CO3 about c) and 282 cm\u207b\u00b9 (L, translation). Standard calcite Raman: 155 (L), 282 (L), 712 (\u03bd4), 1086 (\u03bd1), 1432 (\u03bd3, weak/broad), 1752 (\u03bd1+\u03bd4 combination). So calcite.\n\nAragonite: \u03bd1 at ",
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 35926.498,
+    "prompt_per_token_ms": 403.6685168539326,
+    "prompt_per_second": 2.4772801401350057,
+    "predicted_n": 256,
+    "predicted_ms": 101935.388,
+    "predicted_per_token_ms": 399.7466196078432,
+    "predicted_per_second": 2.5015846312371908
+   },
+   "usage": {
+    "completion_tokens": 256,
+    "prompt_tokens": 89,
+    "total_tokens": 345,
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    }
+   },
+   "exit": 0,
+   "stream_hits": "remap calls = 23785, expert hits = 69588, misses = 120692 (19583 cold), hit rate = 36.57%",
+   "stream_stall": "load stall = 128005.44 ms total (5.382 ms per remap call)",
+   "stream_io": "io per load = read 1.842 ms, upload 2.199 ms, total 4.051 ms (120692 loads, chunk 128 KiB, overlap, pinned)",
+   "stream_ram": "ram cache = 5131 slots (96.0 GiB, pinned), hits = 54276 of 120692 loads (44.97%)",
+   "aborted": null,
+   "spec_stats": null
+  },
+  {
+   "arm": "simple1",
+   "slots": 16,
+   "ub": 2,
+   "spec": [
+    "--spec-type",
+    "draft-simple",
+    "-md",
+    "/home/lah-rb/models/qwen3-0.6b/Qwen3-0.6B-Q8_0.gguf",
+    "--spec-draft-n-max",
+    "1",
+    "--spec-draft-ngl",
+    "99",
+    "--spec-draft-device",
+    "CUDA1"
+   ],
+   "n_predict": 256,
+   "dir": "mimo_spec_20261128_223243_simple1",
+   "load_s": 28.8,
+   "wall_s": 154.3,
+   "text": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/libration) at 282 cm\u207b\u00b9, and lattice mode at 155 cm\u207b\u00b9. Yes, calcite classic: 1085, 712, 282, 155. Aragonite: 1085 (\u03bd1), 705 and 701 (\u03bd4 doublet), 206, 154... Actually aragonite lattice modes: 206, 154, 113? Let me recall aragonite Raman: bands at 1085 (\u03bd1), 705 (\u03bd4), 700 (\u03bd4), 206, 154, ",
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 34018.468,
+    "prompt_per_token_ms": 382.2299775280899,
+    "prompt_per_second": 2.6162259864259614,
+    "predicted_n": 256,
+    "predicted_ms": 120296.219,
+    "predicted_per_token_ms": 471.74987843137257,
+    "predicted_per_second": 2.1197673719071752,
+    "draft_n": 162,
+    "draft_n_accepted": 93
+   },
+   "usage": {
+    "completion_tokens": 256,
+    "prompt_tokens": 89,
+    "total_tokens": 345,
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    }
+   },
+   "exit": 0,
+   "stream_hits": "remap calls = 14308, expert hits = 54841, misses = 145528 (19880 cold), hit rate = 27.37%",
+   "stream_stall": "load stall = 146469.20 ms total (10.237 ms per remap call)",
+   "stream_io": "io per load = read 2.633 ms, upload 3.006 ms, total 5.647 ms (145528 loads, chunk 128 KiB, overlap, pinned)",
+   "stream_ram": "ram cache = 5131 slots (96.0 GiB, pinned), hits = 67548 of 145528 loads (46.42%)",
+   "aborted": null,
+   "spec_stats": "statistics draft-simple: #calls(b,g,a) = 1 162 162, #gen drafts = 162, #acc drafts = 93, #gen tokens = 162, #acc tokens = 93, #mean acc len = 1.57, #acc rate/pos = (0.574), dur(b,g,a) = 0.005, 546.932, 0.043 ms"
+  },
+  {
+   "arm": "simple1split",
+   "slots": 16,
+   "ub": 2,
+   "spec": [
+    "--spec-type",
+    "draft-simple",
+    "-md",
+    "/home/lah-rb/models/qwen3-0.6b/Qwen3-0.6B-Q8_0.gguf",
+    "--spec-draft-n-max",
+    "1",
+    "--spec-draft-ngl",
+    "99",
+    "--spec-draft-device",
+    "CUDA0,CUDA1"
+   ],
+   "n_predict": 256,
+   "dir": "mimo_spec_20261128_223555_simple1split",
+   "load_s": 28.6,
+   "wall_s": 155.3,
+   "text": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/libration) at 282 cm\u207b\u00b9, and lattice mode at 155 cm\u207b\u00b9. Yes, calcite classic: 1085, 712, 282, 155. Aragonite: 1085 (\u03bd1), 705 and 701 (\u03bd4 doublet), 206, 154... Actually aragonite lattice modes: 206, 154, 113? Let me recall aragonite Raman: bands at 1085 (\u03bd1), 705 (\u03bd4), 700 (\u03bd4), 206, 154, ",
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 34158.655,
+    "prompt_per_token_ms": 383.80511235955055,
+    "prompt_per_second": 2.6054890041777115,
+    "predicted_n": 256,
+    "predicted_ms": 121182.121,
+    "predicted_per_token_ms": 475.2240039215686,
+    "predicted_per_second": 2.1042708107081243,
+    "draft_n": 162,
+    "draft_n_accepted": 93
+   },
+   "usage": {
+    "completion_tokens": 256,
+    "prompt_tokens": 89,
+    "total_tokens": 345,
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    }
+   },
+   "exit": 0,
+   "stream_hits": "remap calls = 14308, expert hits = 54997, misses = 145505 (19875 cold), hit rate = 27.43%",
+   "stream_stall": "load stall = 146548.04 ms total (10.242 ms per remap call)",
+   "stream_io": "io per load = read 2.637 ms, upload 3.006 ms, total 5.650 ms (145505 loads, chunk 128 KiB, overlap, pinned)",
+   "stream_ram": "ram cache = 5131 slots (96.0 GiB, pinned), hits = 67538 of 145505 loads (46.42%)",
+   "aborted": null,
+   "spec_stats": "statistics draft-simple: #calls(b,g,a) = 1 162 162, #gen drafts = 162, #acc drafts = 93, #gen tokens = 162, #acc tokens = 93, #mean acc len = 1.57, #acc rate/pos = (0.574), dur(b,g,a) = 0.005, 828.854, 0.023 ms"
+  },
+  {
+   "arm": "simple3",
+   "slots": 16,
+   "ub": 2,
+   "spec": [
+    "--spec-type",
+    "draft-simple",
+    "-md",
+    "/home/lah-rb/models/qwen3-0.6b/Qwen3-0.6B-Q8_0.gguf",
+    "--spec-draft-n-max",
+    "3",
+    "--spec-draft-ngl",
+    "99",
+    "--spec-draft-device",
+    "CUDA1"
+   ],
+   "n_predict": 256,
+   "dir": "mimo_spec_20261128_223907_simple3",
+   "load_s": 29.4,
+   "wall_s": 204.1,
+   "text": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/libration) at 282 cm\u207b\u00b9, and lattice mode at 155 cm\u207b\u00b9. Yes, calcite classic: 1085, 712, 282, 155. Aragonite: 1085 (\u03bd1), 705 and 701 (\u03bd4 doublet), 206, 154... Actually aragonite lattice modes: 206, 154, 113? Let me recall aragonite Raman: bands at 1085 (\u03bd1), 705 (\u03bd4), 700 (\u03bd4), 206, 154, ",
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 34037.95,
+    "prompt_per_token_ms": 382.44887640449434,
+    "prompt_per_second": 2.614728560327517,
+    "predicted_n": 256,
+    "predicted_ms": 170086.841,
+    "predicted_per_token_ms": 667.0072196078431,
+    "predicted_per_second": 1.499234147102538,
+    "draft_n": 355,
+    "draft_n_accepted": 136
+   },
+   "usage": {
+    "completion_tokens": 256,
+    "prompt_tokens": 89,
+    "total_tokens": 345,
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    }
+   },
+   "exit": 0,
+   "stream_hits": "remap calls = 19483, expert hits = 76519, misses = 196380 (20510 cold), hit rate = 28.04%",
+   "stream_stall": "load stall = 192853.79 ms total (9.899 ms per remap call)",
+   "stream_io": "io per load = read 2.261 ms, upload 3.351 ms, total 5.620 ms (196380 loads, chunk 128 KiB, overlap, pinned)",
+   "stream_ram": "ram cache = 5131 slots (96.0 GiB, pinned), hits = 102847 of 196380 loads (52.37%)",
+   "aborted": null,
+   "spec_stats": "statistics draft-simple: #calls(b,g,a) = 1 119 119, #gen drafts = 119, #acc drafts = 59, #gen tokens = 355, #acc tokens = 136, #mean acc len = 2.14, #acc rate/pos = (0.496, 0.361, 0.286), dur(b,g,a) = 0.005, 944.324, 0.025 ms"
+  },
+  {
+   "arm": "simple7",
+   "slots": 16,
+   "ub": 2,
+   "spec": [
+    "--spec-type",
+    "draft-simple",
+    "-md",
+    "/home/lah-rb/models/qwen3-0.6b/Qwen3-0.6B-Q8_0.gguf",
+    "--spec-draft-n-max",
+    "7",
+    "--spec-draft-ngl",
+    "99",
+    "--spec-draft-device",
+    "CUDA1"
+   ],
+   "n_predict": 256,
+   "dir": "mimo_spec_20261128_224309_simple7",
+   "load_s": 28.5,
+   "wall_s": 322.6,
+   "text": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/libration) at 282 cm\u207b\u00b9, and lattice mode at 155 cm\u207b\u00b9. Yes, calcite classic: 1085, 712, 282, 155. Aragonite: 1085 (\u03bd1), 705 and 701 (\u03bd4 doublet), 206, 154... Actually aragonite lattice modes: 206, 154, 113? Let me recall aragonite Raman: bands at 1085 (\u03bd1), 705 (\u03bd4), 700 (\u03bd4), 206, 154, ",
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 34078.182,
+    "prompt_per_token_ms": 382.9009213483146,
+    "prompt_per_second": 2.611641665626412,
+    "predicted_n": 256,
+    "predicted_ms": 288476.56,
+    "predicted_per_token_ms": 1131.2806274509803,
+    "predicted_per_second": 0.8839539683917473,
+    "draft_n": 697,
+    "draft_n_accepted": 155
+   },
+   "usage": {
+    "completion_tokens": 256,
+    "prompt_tokens": 89,
+    "total_tokens": 345,
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    }
+   },
+   "exit": 0,
+   "stream_hits": "remap calls = 30661, expert hits = 112381, misses = 318552 (21338 cold), hit rate = 26.08%",
+   "stream_stall": "load stall = 303957.68 ms total (9.913 ms per remap call)",
+   "stream_io": "io per load = read 1.799 ms, upload 3.850 ms, total 5.658 ms (318552 loads, chunk 128 KiB, overlap, pinned)",
+   "stream_ram": "ram cache = 5131 slots (96.0 GiB, pinned), hits = 193395 of 318552 loads (60.71%)",
+   "aborted": null,
+   "spec_stats": "statistics draft-simple: #calls(b,g,a) = 1 100 100, #gen drafts = 100, #acc drafts = 44, #gen tokens = 697, #acc tokens = 155, #mean acc len = 2.55, #acc rate/pos = (0.440, 0.300, 0.230, 0.190, 0.150, 0.130, 0.110), dur(b,g,a) = 0.006, 1600.301, 0.024 ms"
+  },
+  {
+   "arm": "simple1p90",
+   "slots": 16,
+   "ub": 2,
+   "spec": [
+    "--spec-type",
+    "draft-simple",
+    "-md",
+    "/home/lah-rb/models/qwen3-0.6b/Qwen3-0.6B-Q8_0.gguf",
+    "--spec-draft-n-max",
+    "1",
+    "--spec-draft-ngl",
+    "99",
+    "--spec-draft-device",
+    "CUDA1",
+    "--spec-draft-p-min",
+    "0.90"
+   ],
+   "n_predict": 256,
+   "dir": "mimo_spec_20261128_224909_simple1p90",
+   "load_s": 29.1,
+   "wall_s": 140.5,
+   "text": "The question: Raman spectrum of unknown white mineral with strong bands at 1086, 712, 282, 155 cm\u207b\u00b9, effervesces in dilute HCl \u2192 carbonate. Calcite: \u03bd1 symmetric stretch ~1086 cm\u207b\u00b9, \u03bd4 in-plane bend ~712 cm\u207b\u00b9, \u03bd2 out-of-plane bend ~714? Wait, careful.\n\nFor calcite (CaCO\u2083, Raman): \u03bd1 (CO\u2083 symmetric stretch) 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, \u03b4) 712 cm\u207b\u00b9, \u03bd2 (out-of-plane bending) 714 cm\u207b\u00b9? Actually in calcite, \u03bd2 (out-of-plane bend) is at ~712 cm\u207b\u00b9 and \u03bd4 (in-plane bend) at ~714? Let me recall standard values.\n\nStandard calcite Raman: 155 (lattice, Ca\u2013CO\u2083 translation/libration), 282 (lattice mode, Ca\u2013CO\u2083), 712 (\u03bd4, in-plane bending O\u2013C\u2013O), 1",
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 34137.023,
+    "prompt_per_token_ms": 383.5620561797753,
+    "prompt_per_second": 2.607140054362678,
+    "predicted_n": 256,
+    "predicted_ms": 106347.643,
+    "predicted_per_token_ms": 417.0495803921568,
+    "predicted_per_second": 2.3977964419954283,
+    "draft_n": 84,
+    "draft_n_accepted": 76
+   },
+   "usage": {
+    "completion_tokens": 256,
+    "prompt_tokens": 89,
+    "total_tokens": 345,
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    }
+   },
+   "exit": 0,
+   "stream_hits": "remap calls = 15481, expert hits = 50374, misses = 126946 (19673 cold), hit rate = 28.41%",
+   "stream_stall": "load stall = 131847.06 ms total (8.517 ms per remap call)",
+   "stream_io": "io per load = read 2.638 ms, upload 2.645 ms, total 5.292 ms (126946 loads, chunk 128 KiB, overlap, pinned)",
+   "stream_ram": "ram cache = 5131 slots (96.0 GiB, pinned), hits = 54279 of 126946 loads (42.76%)",
+   "aborted": null,
+   "spec_stats": "statistics draft-simple: #calls(b,g,a) = 1 178 84, #gen drafts = 84, #acc drafts = 76, #gen tokens = 84, #acc tokens = 76, #mean acc len = 1.90, #acc rate/pos = (0.905), dur(b,g,a) = 0.005, 627.743, 0.018 ms"
+  },
+  {
+   "arm": "simple1p95",
+   "slots": 16,
+   "ub": 2,
+   "spec": [
+    "--spec-type",
+    "draft-simple",
+    "-md",
+    "/home/lah-rb/models/qwen3-0.6b/Qwen3-0.6B-Q8_0.gguf",
+    "--spec-draft-n-max",
+    "1",
+    "--spec-draft-ngl",
+    "99",
+    "--spec-draft-device",
+    "CUDA1",
+    "--spec-draft-p-min",
+    "0.95"
+   ],
+   "n_predict": 256,
+   "dir": "mimo_spec_20261128_225207_simple1p95",
+   "load_s": 29.4,
+   "wall_s": 138.8,
+   "text": "The question: Raman spectrum of unknown white mineral with strong bands at 1086, 712, 282, 155 cm\u207b\u00b9, effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 symmetric stretch ~1086 cm\u207b\u00b9, \u03bd4 in-plane bend ~712 cm\u207b\u00b9, \u03bd2 out-of-plane bend ~283 cm\u207b\u00b9 (often weak/IR-active but Raman active at ~282), lattice mode (external, translational) ~155 cm\u207b\u00b9 (calcite has lattice modes at ~155 and ~282... wait). Let me recall calcite Raman spectrum: strong bands at 1085 (\u03bd1, CO3 symmetric stretch), 712 (\u03bd4, in-plane bending), 282 (lattice mode, Ca\u2013CO3 translation/rotation), 155 (lattice mode). Actually calcite's \u03bd2 out-of-plane bend is at 712? No.\n\nStandard calcite Raman: 1085 cm\u207b\u00b9 (\u03bd1 symmetric C\u2013O stretch), 712 cm\u207b\u00b9",
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 33982.754,
+    "prompt_per_token_ms": 381.8286966292135,
+    "prompt_per_second": 2.618975495629342,
+    "predicted_n": 256,
+    "predicted_ms": 104858.047,
+    "predicted_per_token_ms": 411.2080274509804,
+    "predicted_per_second": 2.4318591400047724,
+    "draft_n": 58,
+    "draft_n_accepted": 55
+   },
+   "usage": {
+    "completion_tokens": 256,
+    "prompt_tokens": 89,
+    "total_tokens": 345,
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    }
+   },
+   "exit": 0,
+   "stream_hits": "remap calls = 16930, expert hits = 53103, misses = 124293 (19626 cold), hit rate = 29.93%",
+   "stream_stall": "load stall = 129680.05 ms total (7.660 ms per remap call)",
+   "stream_io": "io per load = read 2.498 ms, upload 2.532 ms, total 5.039 ms (124293 loads, chunk 128 KiB, overlap, pinned)",
+   "stream_ram": "ram cache = 5131 slots (96.0 GiB, pinned), hits = 53214 of 124293 loads (42.81%)",
+   "aborted": null,
+   "spec_stats": "statistics draft-simple: #calls(b,g,a) = 1 199 58, #gen drafts = 58, #acc drafts = 55, #gen tokens = 58, #acc tokens = 55, #mean acc len = 1.95, #acc rate/pos = (0.948), dur(b,g,a) = 0.005, 715.599, 0.010 ms"
+  },
+  {
+   "arm": "simple1ub1",
+   "slots": 16,
+   "ub": 1,
+   "spec": [
+    "--spec-type",
+    "draft-simple",
+    "-md",
+    "/home/lah-rb/models/qwen3-0.6b/Qwen3-0.6B-Q8_0.gguf",
+    "--spec-draft-n-max",
+    "1",
+    "--spec-draft-ngl",
+    "99",
+    "--spec-draft-device",
+    "CUDA1"
+   ],
+   "n_predict": 256,
+   "dir": "mimo_spec_20261128_225503_simple1ub1",
+   "load_s": 28.7,
+   "wall_s": 164.4,
+   "text": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/rotation) at 282 cm\u207b\u00b9, and lattice mode (libration/rotation of CO3 about c-axis) at 155 cm\u207b\u00b9. Actually calcite lattice modes: 155 cm\u207b\u00b9 (L, translation of Ca\u00b2\u207a against CO3 along c / rotation of CO3 about c) and 282 cm\u207b\u00b9 (L, translation). Standard calcite Raman: 155 (L), 282 (L), 712 (\u03bd4), 1086 (\u03bd1), 1432 (\u03bd3, weak/broad), 1752 (\u03bd1+\u03bd4 combination). So calcite.\n\nAragonite: \u03bd1 at ",
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 35873.752,
+    "prompt_per_token_ms": 403.07586516853934,
+    "prompt_per_second": 2.4809225419186705,
+    "predicted_n": 256,
+    "predicted_ms": 128517.409,
+    "predicted_per_token_ms": 503.9898392156863,
+    "predicted_per_second": 1.9841669855015518,
+    "draft_n": 165,
+    "draft_n_accepted": 89
+   },
+   "usage": {
+    "completion_tokens": 256,
+    "prompt_tokens": 89,
+    "total_tokens": 345,
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    }
+   },
+   "exit": 0,
+   "stream_hits": "remap calls = 29029, expert hits = 87836, misses = 144396 (20029 cold), hit rate = 37.82%",
+   "stream_stall": "load stall = 151387.24 ms total (5.215 ms per remap call)",
+   "stream_io": "io per load = read 1.752 ms, upload 2.240 ms, total 4.002 ms (144396 loads, chunk 128 KiB, overlap, pinned)",
+   "stream_ram": "ram cache = 5131 slots (96.0 GiB, pinned), hits = 67398 of 144396 loads (46.68%)",
+   "aborted": null,
+   "spec_stats": "statistics draft-simple: #calls(b,g,a) = 1 165 165, #gen drafts = 165, #acc drafts = 89, #gen tokens = 165, #acc tokens = 89, #mean acc len = 1.54, #acc rate/pos = (0.539), dur(b,g,a) = 0.006, 574.896, 0.042 ms"
+  }
+ ]
+}

@@ -1,0 +1,52 @@
+{
+ "arm": "simple1p95",
+ "slots": 16,
+ "ub": 2,
+ "spec": [
+  "--spec-type",
+  "draft-simple",
+  "-md",
+  "/home/lah-rb/models/qwen3-0.6b/Qwen3-0.6B-Q8_0.gguf",
+  "--spec-draft-n-max",
+  "1",
+  "--spec-draft-ngl",
+  "99",
+  "--spec-draft-device",
+  "CUDA1",
+  "--spec-draft-p-min",
+  "0.95"
+ ],
+ "n_predict": 256,
+ "dir": "mimo_spec_20261128_225207_simple1p95",
+ "load_s": 29.4,
+ "wall_s": 138.8,
+ "text": "The question: Raman spectrum of unknown white mineral with strong bands at 1086, 712, 282, 155 cm\u207b\u00b9, effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 symmetric stretch ~1086 cm\u207b\u00b9, \u03bd4 in-plane bend ~712 cm\u207b\u00b9, \u03bd2 out-of-plane bend ~283 cm\u207b\u00b9 (often weak/IR-active but Raman active at ~282), lattice mode (external, translational) ~155 cm\u207b\u00b9 (calcite has lattice modes at ~155 and ~282... wait). Let me recall calcite Raman spectrum: strong bands at 1085 (\u03bd1, CO3 symmetric stretch), 712 (\u03bd4, in-plane bending), 282 (lattice mode, Ca\u2013CO3 translation/rotation), 155 (lattice mode). Actually calcite's \u03bd2 out-of-plane bend is at 712? No.\n\nStandard calcite Raman: 1085 cm\u207b\u00b9 (\u03bd1 symmetric C\u2013O stretch), 712 cm\u207b\u00b9",
+ "timings": {
+  "cache_n": 0,
+  "prompt_n": 89,
+  "prompt_ms": 33982.754,
+  "prompt_per_token_ms": 381.8286966292135,
+  "prompt_per_second": 2.618975495629342,
+  "predicted_n": 256,
+  "predicted_ms": 104858.047,
+  "predicted_per_token_ms": 411.2080274509804,
+  "predicted_per_second": 2.4318591400047724,
+  "draft_n": 58,
+  "draft_n_accepted": 55
+ },
+ "usage": {
+  "completion_tokens": 256,
+  "prompt_tokens": 89,
+  "total_tokens": 345,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  }
+ },
+ "exit": 0,
+ "stream_hits": "remap calls = 16930, expert hits = 53103, misses = 124293 (19626 cold), hit rate = 29.93%",
+ "stream_stall": "load stall = 129680.05 ms total (7.660 ms per remap call)",
+ "stream_io": "io per load = read 2.498 ms, upload 2.532 ms, total 5.039 ms (124293 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5131 slots (96.0 GiB, pinned), hits = 53214 of 124293 loads (42.81%)",
+ "aborted": null,
+ "spec_stats": "statistics draft-simple: #calls(b,g,a) = 1 199 58, #gen drafts = 58, #acc drafts = 55, #gen tokens = 58, #acc tokens = 55, #mean acc len = 1.95, #acc rate/pos = (0.948), dur(b,g,a) = 0.005, 715.599, 0.010 ms"
+}
