@@ -1,0 +1,7 @@
+upload_bench --mem malloc --devs 01 --total-gb 30, GB/s card 0 / card 1 (2026-11-29 11:05)
+                                      alone            beside read_load.py 32 threads   64 threads
+1 thread, wait after every copy, 2d   11.131 / 11.809  11.096 / 11.730                  11.060 / 11.733
+the same again                        11.105 / 11.807  11.111 / 11.732                  11.093 / 11.723
+3 threads, wait after every copy, 2d  11.179 / 11.878  11.158 / 11.801                  11.157 / 11.807
+1 thread, one wait at the end, 1d     11.270 / 11.938  11.236 / 11.850                  11.223 / 11.862
+read load (128 KiB O_DIRECT at random places of the stripe's files): 15.72 GB/s on 32 threads, 16.97 GB/s on 64

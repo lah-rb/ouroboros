@@ -1116,3 +1116,108 @@ Every text is October's with 117,956 misses. The percentages are against the two
 - **Why the speed did not follow the cache: the cards' links are the wall now.** The reads did get out of the way (read time a load 1.86 → 1.19 ms), but the upload time a load rose from 2.25 to 2.71 ms and the stall fell only 0.34 ms, where step 13's rule of 0.042 ms a point gave 0.96. That rule was measured where a load from RAM arrived alone; with two thirds of a layer's loads ready at once, their copies queue on the two links. A layer sends 100 MB to the cards; in 5.12 ms that is 9.8 GB/s a card for the whole stall, the rate one uncontended load reaches (10.5 GB/s, step 13). The drives are full as well with two guesses: 66 MB a layer including the wrong guesses, 12.9 GB/s.
 - **So the next lever is the rate of a copy to a card,** step 17's second lever. An expert goes up as three copies of 3.3 MB a card, each launched and waited for separately; at 10.5 GB/s against a link that can carry 14, a copy seems to cost 50–80 µs beyond its bytes (not measured yet). In software: one wait a load instead of three, or fewer, larger copies. Under a root shell: the cards' maximum read request and the IOMMU.
 - **The best configuration is now** `stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2`. It reads 18 % more from the drives for its 5 %.
+
+## Step 19: the rate of a copy to a card (2026-11-29)
+
+The operator (2026-11-29): "Do you have thoughts on patterns that might reach closer to the 14GB/s limit?", then "Proceed". After step 18 the cards' links are the wall: a layer sends 100 MB and the stall is that at 9.8 GB/s a card.
+
+**How a slab goes up today, read from the code.** `ggml_backend_meta_buffer_set_tensor` hands each card its half of a weight as one `ggml_backend_tensor_set_2d`, which is `cudaMemcpy2DAsync` (one row) followed at once by `cudaStreamSynchronize` on the calling thread's own stream (`ggml-cuda.cu`). So an expert is three copies of 3.34 MB a card, each launched and waited for before the next; card 0's on the I/O worker, card 1's on that worker's helper thread; up to eight workers at once.
+
+**The patterns to try**, all moving the same bytes: (1) queue a load's copies and wait once, or once a layer; (2) one uploading thread a card; (3) the flat copy call in place of the 2D one; (4) the cache's memory on 2 MiB pages (step 17 saw the kernel pin it 4 KiB at a time, and the cards are behind a translating IOMMU); (5) fewer, larger copies, which needs another layout on the cards.
+
+**First a benchmark without the model** (`upload_bench.cpp`, `upload_bench.py`): pinned host memory to both cards in expert-sized pieces, by pattern. It says what each pattern can reach before llama.cpp is touched.
+
+**Registered 2026-11-29 10:42, before the benchmark exists.**
+- Today's pattern, one thread a card, both cards at once: 10–10.8 GB/s a card (the 10.5 one uncontended load reaches in the runs). If the benchmark does not land there it is not measuring what the loader does.
+- Copies queued with one wait at the end, one thread a card: **12 GB/s or more** (I am about 60 % sure); the earlier logs' best rate on these links is about 12.7.
+- The flat call against the 2D one: no difference (70 % sure).
+- More threads a card with today's pattern: no more in total than one thread with queued copies.
+- 2 MiB pages under the host memory: 0 to +10 %; I give it 40 % to be worth more than 3 %.
+- Both cards at once against one alone: within 5 % a card.
+
+### Step 19, the benchmark's result (2026-11-29 10:44, `results/upload_bench_20261129_104459.json`; 4 GB a card a configuration, the median of three)
+
+| pattern (3.34 MB pieces unless said) | card 0 | card 1 |
+|---|---|---|
+| today's: the 2D call, a wait after every copy, one thread a card | 11.04 GB/s | 11.81 GB/s |
+| the flat call instead | 11.11 | 11.81 |
+| a wait every 3 copies (once an expert) | 11.14 | 11.89 |
+| a wait every 15 copies (once a layer) | 11.25 | 11.93 |
+| one wait at the very end | 11.27 | 11.94 |
+| today's with 2, 3, 4 or 8 threads a card | 11.16–11.21 | 11.88–11.93 |
+| pieces of 0.26 / 1.05 / 10 / 50 / 200 MB, a wait after each | 9.40 / 10.66 / 11.23 / 11.27 / 11.29 | 10.03 / 11.41 / 11.94 / 11.99 / 12.00 |
+| today's from memory on 2 MiB pages (all 4 GiB of it was) | 11.29 | 11.96 |
+| one wait at the end, from 2 MiB pages | 11.48 | 12.08 |
+
+Both cards at once; a card alone is within 1 % of the same figure.
+
+- **No pattern gets near 14 GB/s. The links carry 11.3 GB/s (card 0, which also holds the desktop) and 12.0 GB/s (card 1) whatever the pattern,** and today's pattern already reaches 98 % of that. A copy costs about 6 µs beyond its bytes (the rate by piece size), not the 50–80 µs I supposed in step 18.
+- **Against the registration:** today's pattern lands at 11.0 / 11.8, above the 10–10.8 I expected (the loader's 10.5 has its own gaps in it). Queued copies do NOT reach 12 on card 0 (11.3) and barely miss it on card 1: my 60 % was wrong, the gain from queueing is 1–2 %. The flat call makes no difference, more threads make none, the two cards do not disturb each other: as registered. Pages of 2 MiB give 1.3–2.2 %, under the 3 % I gave 40 % to.
+- **So none of the patterns is worth building:** the best of them together (one wait a layer, 2 MiB pages) would raise the links' rate by about 4 %, and the run does not use the rate they already have.
+- **What it says about the run, and a correction to step 18.** In the run a card receives 9.8 GB/s over the stall, 86 % of what its link carries with this very pattern. The missing 14 % is the link waiting for bytes, not the way they are copied. Step 18 called the links "the wall"; that was too strong. With two guesses a layer the DRIVES are the fuller of the two: 66 MB a layer including the wrong guesses, 12.9 GB/s, against about 14 with every reader busy. And a load that waits for a guess still being read is not counted in the loader's read time, which is why the read time a load fell while the stall barely did: 43 % of the guesses used were still in flight when asked for.
+- The gap between 12 and 14 GB/s lies under the software: the cards ask for memory in requests of 512 bytes and every one is translated by the IOMMU. Only the two root tests of step 17 reach it.
+
+### Step 19, follow-up window: the read-ahead's waste and the readers. Registered 2026-11-29 10:47, before it runs
+
+If the drives are the fuller side, two knobs that need no code should move the speed: guessing only from the lookahead's top 4 or 6 (fewer wrong guesses: phase A has 77 % and 70 % right there against 62 % in the top 8), and more readers (the 32 readers set the drives' queue depth, and with the read-ahead they are never idle; 48 readers lost 1 % in step 13, when they idled 29 % of the time). Arms on two guesses a layer: the top 8 as it is (twice), the top 4, the top 6, 48 readers, 64 readers.
+- Top 4 or top 6: 0 to +2 % over the top 8.
+- 48 or 64 readers: 0 to +4 %; I am not sure of the sign.
+- More than 1.5 % over the mean of the two top-8 runs counts as paying. Every text October's with 117,956 misses.
+
+### Step 19, result of the follow-up window (2026-11-29 10:47–11:04, `results/stripe_window_20261129_104702.json`)
+
+| two guesses a layer, and | a token | against the top 8 | read from the drives | guesses read / used |
+|---|---|---|---|---|
+| from the lookahead's top 8 (twice) | 387.87 · 388.06 ms | | 1,578 GB | 38,835 / 27,743 (71.4 %) |
+| from its top 4 | 388.15 ms | −0.0 % | 1,416 GB | 23,746 / 20,749 (87.4 %) |
+| from its top 6 | 387.08 ms | +0.2 % | 1,498 GB | 32,550 / 25,468 (78.2 %) |
+| 48 readers | 389.01 ms | −0.3 % | 1,578 GB | |
+| 64 readers | 391.69 ms | −1.0 % | 1,578 GB | |
+
+Every text October's, 117,956 misses. **Neither knob moves the speed, and that refutes what I wrote two sections up:** the top-4 arm reads 10 % less from the drives and is not a millisecond faster, so the drives are not the fuller side. Nothing pays by the 1.5 % mark. The stall is 5.11–5.12 ms in every arm.
+
+**Two checks without the model** (`upload_bench` again, 30 GB a card; `results/upload_bench_20261129_readload/`): with 32 threads reading the stripe at 15.7 GB/s beside it, the copies run at 11.10 / 11.73 GB/s against 11.13 / 11.81 alone, so the drives and the links do not get in each other's way; and the stripe gives 15.7 GB/s to 32 readers and 17.0 to 64 in 128 KiB reads, well above the 12.9 the run asks of it.
+
+**The stall, split** (`patch_stall_split.py`: counters in the loader, one more line in its statistics; `results/stripe_window_20261129_110746.json`, both texts October's):
+
+| | stall a layer | before the first copy | with a copy to the cards in flight | between copies | after the last |
+|---|---|---|---|---|---|
+| base | 5.459 ms | 0.093 ms | 4.734 ms at 21.13 GB/s (both cards) | 0.628 ms | 0.004 ms |
+| two guesses a layer | 5.113 ms | 0.064 ms | 4.702 ms at 21.27 GB/s | 0.343 ms | 0.004 ms |
+
+- **The copies take 4.7 ms a layer in both, and that is the floor the stall sits on.** The read-ahead's whole gain is the gaps between copies, 0.63 → 0.34 ms. Step 18's reading was right: the cards' links set the pace.
+- While a copy is in flight the two cards together receive 21.3 GB/s. The benchmark's rates for this pattern are 11.04 and 11.81; but a weight's two halves are sent together and the next weight waits for both, so the faster card idles behind the slower: twice 11.04 is 22.1 GB/s, and the run is at 96 % of that.
+- **What is left above the floor, by these numbers:** the gaps (0.34 + 0.06 ms, 8 % of the stall); the coupling of the two cards (3.4 % of the copy time); one wait a load in place of one a copy (1–2 %); 2 MiB pages (1–2 %). And under the software, the links' own rate.
+
+### Step 19, the build: each card's copies queued, one wait a load (`patch_deferred_upload.py`, `LLAMA_MOE_STREAM_DEFER_SYNC=1`)
+
+The I/O worker launches a weight's copy to each card without waiting (`cudaMemcpy2DAsync` on its own stream on that card), goes on to the next weight, and waits once for both cards when the load's last copy is launched. No helper threads; each card works through its own queue, so neither waits for the other.
+
+**Registered 2026-11-29 11:14, before the build.** Against two guesses a layer (387.9 ms a token, the copies 4.70 ms a layer at 21.3 GB/s):
+- The copy time a layer falls to 4.40–4.55 ms (22.0–22.7 GB/s) and the gaps do not grow.
+- **Generation +3 to +6 %** (366–377 ms a token). Paying means more than 2 %.
+- Every text October's with 117,956 misses, or the arm is void.
+- If it does not pay, the likeliest reason: the cards interleave the queued copies of several loads, so each load's last byte arrives later even though the link is never idle, and the stall is the wait for the last load.
+
+### Step 19, result of the build (2026-11-29 11:17–11:32, `results/stripe_window_20261129_111735.json`; gates `results/gate_20261129_stall_split/`, `results/gate_20261129_defer/`)
+
+| two guesses a layer, and | a token | against the reference | stall a layer | of it with a copy in flight |
+|---|---|---|---|---|
+| a wait after every copy, both cards side by side (the reference, twice) | 389.71 · 388.39 ms | | 5.104 · 5.120 ms | 4.71 ms at 21.3 GB/s |
+| **copies queued, one wait a load** (no helper threads) | 387.89 ms | **+0.3 %** | 5.130 ms | 4.90 ms* |
+| queued on card 0, the helper still waiting on card 1 | 388.52 ms | +0.1 % | 5.118 ms | 4.92 ms* |
+| a wait after every copy, one card after the other (step 13's lever 1 off) | 400.20 ms | −2.8 % | 5.286 ms | 5.25 ms at 19.1 GB/s |
+
+Every text October's with 117,956 misses. *With queued copies the count runs from a load's first launch to its one wait, so it includes the load's waits for its reads and is not the same measure.
+
+- **It does not pay: +0.3 % against the +3 to +6 % I registered.** The stall did not move (5.13 against 5.11 ms). The patch stays in the build, off; the best configuration keeps `pup=1` and no `defer`.
+- **Why, read after the fact:** letting each card work through its own queue can only speed the faster card, and the stall is the slower one. Card 0 takes 11.04 GB/s in the benchmark and card 1 11.81; card 0's half of a layer, 49.9 MB, is 4.52 ms at that rate whatever card 1 does. I registered the gain without asking which card the stall waits for.
+- Step 13's lever 1 is still worth what it was: without it the run is 2.8 % slower.
+
+### Step 19: where it stands
+
+- **The operator's question, answered by measurement:** no copy pattern reaches 14 GB/s. These links carry 11.3 GB/s (card 0) and 12.0 GB/s (card 1) from pinned memory in any pattern; the loader's pattern was already at 98 % of that, and the one pattern change worth trying was built and is level.
+- **The floor and the gap.** A layer's stall cannot be shorter than card 0's 4.52 ms. It is 5.11 ms. Three guesses of mine about the 0.6 ms between them were each tested and each wrong: a fixed cost a copy (6 µs, not 50–80), the drives being full of wrong guesses (reading 10 % less changes nothing; they give 15.7 GB/s and are asked for 12.9), and the two cards waiting for each other.
+- **What I have not looked at:** when, inside a layer, card 0's link has nothing to send. The loader's counters cannot say; a trace of every read and copy of a few hundred layers would.
+- **Under the software:** card 0's link is 6.5 % slower than card 1's, and it is the card that holds the desktop; whether that is the desktop or the slot is not known. Both links stop at 12 GB/s where the wire could carry 14: the cards' 512-byte read requests and the IOMMU are the two untested suspects, both needing root.
+- Tools added: `upload_bench.cpp` / `upload_bench.py` (the copy benchmark), `patch_stall_split.py` (the stall's split in the loader's statistics, always on), `patch_deferred_upload.py` (`LLAMA_MOE_STREAM_DEFER_SYNC=1`; `stripe_window.py` `defer=1` with `pup=0`).

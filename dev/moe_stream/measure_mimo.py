@@ -227,6 +227,8 @@ def main() -> None:
                          "2 = one ring in place of the reader pool, in queue order, --read-threads in flight (patch_uring_fifo.py)")
     ap.add_argument("--ram-cache-gb", type=float, default=0.0,
                     help="GiB of host memory for the loader's own cache of expert slabs (patch_ram_cache.py); 0 = none")
+    ap.add_argument("--defer-sync", action="store_true",
+                    help="launch a load's copies to the cards and wait once (patch_deferred_upload.py); use without --parallel-upload")
     ap.add_argument("--prefetch", type=int, default=0,
                     help="read ahead of the routing: guesses a layer at most (patch_prefetch.py); 0 = off")
     ap.add_argument("--prefetch-top", type=int, default=0, help="... taken from the lookahead's top this many (0 = the loader's 8)")
@@ -272,6 +274,7 @@ def main() -> None:
                                          LLAMA_MOE_STREAM_URING=str(a.uring),
                                          LLAMA_MOE_STREAM_SPIN_US=str(a.spin_us),
                                          LLAMA_MOE_STREAM_PREFETCH=str(a.prefetch),
+                                         LLAMA_MOE_STREAM_DEFER_SYNC=str(int(a.defer_sync)),
                                          **({"LLAMA_MOE_STREAM_PREFETCH_TOP": str(a.prefetch_top)} if a.prefetch_top else {}),
                                          **({"LLAMA_MOE_STREAM_PREFETCH_POOL": str(a.prefetch_pool)} if a.prefetch_pool else {}),
                                          **({"LLAMA_MOE_STREAM_PREFETCH_READERS": str(a.prefetch_readers)} if a.prefetch_readers else {}),
@@ -310,6 +313,8 @@ def main() -> None:
         "stream_hits": grab(r"moe stream: (remap calls[^\n]*)"),
         "stream_stall": grab(r"moe stream: (load stall[^\n]*)"),
         "stream_io": grab(r"moe stream: (io per load[^\n]*)"),
+        "stream_split": grab(r"moe stream: (stall split[^\n]*)"),
+        "defer_sync": a.defer_sync, "defer_logged": "waits for them once" in log,
         "spin_us": a.spin_us, "upload_spin_us": a.upload_spin_us, "env": extra_env, "threads": a.threads,
         "allreduce": grab(r"(NCCL not compiled in[^\n]*|initialized AllReduce pipeline[^\n]*|NCCL[^\n]*initiali[sz]ed[^\n]*)"),
         "uring": a.uring, "uring_logged": "through io_uring" in log, "ram_cache_gb": a.ram_cache_gb, "stream_ram": grab(r"moe stream: (ram cache[^\n]*)"),

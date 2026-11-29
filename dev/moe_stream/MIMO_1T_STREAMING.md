@@ -109,6 +109,7 @@ Step 18 uses that time. The next layer's router, applied to the current layer's 
 
 - 71–78 % of the guesses are used, and the RAM cache's share of loads rises from 44 % to 67 %.
 - The gain is smaller than the cache's share suggests because the uploads to the two cards are now the limit: each layer still sends 100 MB over the links.
+- A benchmark without the model (step 19) put a number on that limit: the two PCIe 4.0 x8 links carry 11.3 and 12.0 GB/s from pinned memory in any copy pattern, not the 14 the wire allows, and the loader's pattern already reaches 98 % of it. Queueing each card's copies separately was built and is level.
 - The whole machine was about 3 % slower that morning than the night before (2.46 against 2.54 for the same configuration, cause unknown), so the table's numbers are lower than the headline's while the comparison inside it holds.
 
 ## Hardware
@@ -299,7 +300,7 @@ Levers not yet pulled:
    ```
 
 Files in `dev/moe_stream/`:
-- `README.md`: lab notes, steps 1–18.
+- `README.md`: lab notes, steps 1–19.
 - `diskbench.py`, `validate_olmoe.py`, `run_mimo.py`, `measure_mimo.py`, `readpath_bench.py`, `resolve_merge.py`, `patch_tensor_split.py`, `patch_chunked_reads.py`, `patch_upload_overlap.py`, `resplit_by_tensor.py`.
 - Since 2026-11-28: `stripe_window.py` (arms in one window), `readahead_bench.py` (read-ahead and three-drive read bench, CPU only), `patch_fadvise_random.py`, `patch_direct_chunked.py`, `patch_parallel_upload.py`, `patch_ram_cache.py`, `patch_uring.py`, `patch_uring_fifo.py`.
 - Since 2026-11-29: `link_sampler.py`, `perf_profile.py` (the host profile), `patch_log_routing.py` and `routing_predict.py` (how well the routing can be guessed), `patch_prefetch.py` (reading ahead).
