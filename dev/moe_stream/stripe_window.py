@@ -20,7 +20,11 @@ run twice, in the order A B C C B A.
 
 An arm may carry settings after an @: chunk=<KiB>, readers=<n>, io=<n>, slots=<n>, n=<tokens>, sm=<layer|tensor>,
 fadv=1 (no kernel read-ahead: patch_fadvise_random.py), direct=1 (--moe-stream-direct, the PR's O_DIRECT path),
-dchunk=1 (O_DIRECT with the chunks, the overlap and the pinned staging: patch_direct_chunked.py).
+dchunk=1 (O_DIRECT with the chunks, the overlap and the pinned staging: patch_direct_chunked.py),
+pup=1 (a split slab uploaded to both GPUs at once: patch_parallel_upload.py),
+ram=<GiB> (the loader's RAM cache of expert slabs: patch_ram_cache.py),
+uring=1 (chunk reads through io_uring, a ring per I/O thread: patch_uring.py) or uring=2 (one ring in place of the
+reader pool, in queue order, readers=<n> in flight: patch_uring_fifo.py).
 --free-cache drops what other work left in the page cache before every arm (measure_mimo.free_cache).
 GPUs must be free.
 """
@@ -42,7 +46,7 @@ HERE = Path(__file__).resolve().parent
 ARMS = {"one": M.MODEL, "split": M.SPLIT, "stripe": M.STRIPE}
 NAMES = {"one": "one drive", "split": "two drives, split by tensor", "stripe": "the stripe (RAID0)"}
 ORDER = "one,split,stripe,stripe,split,one"
-BEST = {"chunk": 2048, "readers": 32, "io": 8, "slots": 16, "n": 256, "sm": "tensor", "fadv": 0, "direct": 0, "dchunk": 0}
+BEST = {"chunk": 2048, "readers": 32, "io": 8, "slots": 16, "n": 256, "sm": "tensor", "fadv": 0, "direct": 0, "dchunk": 0, "pup": 0, "ram": 0, "uring": 0}
 PROJECTED = 1.50  # tokens/s: step 10 projected about 1.6 for a true 50/50 split
 FREE_MIB = 2000  # a card is free under this much memory in use (the desktop holds about 1 GB of card 0)
 OCTOBER = HERE / "results" / "mimo_measure_20261014_214107" / "completion.log"  # step 10's control: the tensor-split text
@@ -59,7 +63,7 @@ def spec(arm: str) -> tuple[str, dict]:
         k, _, v = s.partition("=")
         if k not in cfg:
             raise SystemExit(f"unknown setting {k!r} in {arm!r}: one of {sorted(cfg)}")
-        cfg[k] = v if k == "sm" else int(v)
+        cfg[k] = v if k == "sm" else float(v) if k == "ram" else int(v)
     return name, cfg
 
 
@@ -141,6 +145,9 @@ def run(arm: str, stamp: str, free_cache: bool = False) -> dict:
            "--io-threads", str(cfg["io"]), "--n-predict", str(cfg["n"]), "--sm", cfg["sm"], "--read-chunk-kb", str(cfg["chunk"]),
            "--read-threads", str(cfg["readers"]), "--overlap", "--pinned", "--cold", "--tag", re.sub(r"[^a-z0-9]+", "-", arm)]  # fmt: skip
     cmd += ["--fadv-random"] * bool(cfg["fadv"]) + ["--direct"] * bool(cfg["direct"]) + ["--direct-chunked"] * bool(cfg["dchunk"])
+    cmd += ["--parallel-upload"] * bool(cfg["pup"])
+    cmd += ["--ram-cache-gb", str(cfg["ram"])] * bool(cfg["ram"])
+    cmd += ["--uring", str(cfg["uring"])] * bool(cfg["uring"])
     cmd += ["--free-cache"] * free_cache
     t0 = time.time()
     out = subprocess.run(cmd, capture_output=True, text=True).stdout

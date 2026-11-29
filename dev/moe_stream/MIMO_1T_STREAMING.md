@@ -23,7 +23,7 @@ MiMo-V2.6-Pro-RL runs on this machine at **about 0.8 tokens/s**, for both readin
   - On one drive the best is 1.10 tok/s, at ~80 % of that drive's read floor.
 - The reasoning it produced was correct mineralogy. With greedy decoding and a 256-token budget it was still reasoning when the budget ran out.
 
-- **2026-11-28: 1.85 tok/s** from a three-drive RAID0 stripe read with O_DIRECT (1.45 on two drives, buffered, with the page cache freed first). See the two updates below; October's numbers in this section were all measured with a shared page cache.
+- **2026-11-28: 2.5 tok/s** (2.57 sustained over a 1,024-token answer): a three-drive RAID0 stripe read with O_DIRECT, a 96 GiB RAM cache of expert slabs in the loader, and uploads to both cards at once. See the three updates below; October's numbers in this section were all measured with a shared page cache.
 
 Whether this is useful depends on one thing: whether a 1T model's extra intelligence beats a smaller model that reaches a good answer faster. That calls for a quality-per-wall-clock comparison (see the end).
 
@@ -60,6 +60,24 @@ The first 4 TB drive sits on CPU lanes; the other two drives share the chipset's
 - **The best run is 1.85 tok/s:** 128 KiB chunks (the drives' largest single request), upload overlap, pinned staging, `LLAMA_MOE_STREAM_DIRECT_CHUNKED=1` with `--moe-stream-direct`. That is +45 % over October's 1.28 and passes the ~1.6 projected for RAID0 below. Chunks from 2 MiB down to 128 KiB each gain a little (1.73 → 1.85); 64 KiB loses it (1.71).
 - A token costs 540 ms: 69 layers × 7.4 ms of stall (3.5 ms waiting on reads, 1.9 ms uploading) plus ~32 ms of compute. **A 1,000-token answer takes about 9 minutes.**
 - The uploads and the gaps around each layer's reads are now as large as the reads. More drives would return less than the third one did.
+
+## Update 2026-11-28, night: a RAM cache in the loader, and both cards at once
+
+Four more levers were tried one at a time on the three-member stripe (step 13 in `README.md`); every run kept October's text.
+
+| | generation tok/s |
+|---|---|
+| three-member stripe, O_DIRECT chunked at 128 KiB (the evening's best) | 1.85 |
+| + each expert uploaded to both cards at once (`GGML_META_PARALLEL_SET=1`) | 1.89 |
+| + a 96 GiB RAM cache of expert slabs (`LLAMA_MOE_STREAM_RAM_CACHE_GB=96`) | 2.51 |
+| + a 17th cache slot per layer | **2.54** |
+| the same over a 1,024-token answer | **2.57** |
+
+- **The RAM cache is the large one.** O_DIRECT reads the drives fastest but had given up the page cache's share. The loader now keeps the slabs of the experts it loaded last in pinned host memory and uploads straight from there on a repeat: 45 % of loads read nothing. Every 32 GiB of cache is worth about 0.2 tok/s, and 96 GiB is what this 128 GB machine can pin.
+- **Both cards at once** halves an expert's upload (1.86 → 0.95 ms) but gains only 2 %: the uploads were already overlapped with the reads.
+- **io_uring did not pay** in either of two designs (−0.5 to −4.7 %). The pool of 32 blocking reader threads finishes a layer's loads one after another, which keeps their uploads spread out; that order turned out to matter more than how the reads are issued.
+- **A 1,024-token answer now takes 6.6 minutes of generation,** against about 24 minutes in October. A token is 393 ms: 69 layers × 5.3 ms of stall plus ~27 ms of compute.
+- **The PCIe links are the wall now.** About 100 MB a layer crosses two x8 links, some 4 ms of the 5.3 ms stall, and the drives sit at 40 % of what they can deliver. What is left changes the output (more cache slots by shrinking the always-loaded weights, or a reasoning budget) or needs more RAM.
 
 ## Hardware
 
@@ -222,6 +240,10 @@ Levers not yet pulled:
    python dev/moe_stream/patch_upload_overlap.py # LLAMA_MOE_STREAM_OVERLAP=1, LLAMA_MOE_STREAM_PINNED=1
    python dev/moe_stream/patch_fadvise_random.py # LLAMA_MOE_STREAM_FADV_RANDOM=1: no kernel read-ahead (needed on the stripe)
    python dev/moe_stream/patch_direct_chunked.py # LLAMA_MOE_STREAM_DIRECT_CHUNKED=1: chunks and pinned staging under O_DIRECT
+   python dev/moe_stream/patch_parallel_upload.py # GGML_META_PARALLEL_SET=1: a split slab goes to both GPUs at once
+   python dev/moe_stream/patch_ram_cache.py      # LLAMA_MOE_STREAM_RAM_CACHE_GB=<n>: the loader's own RAM cache of expert slabs
+   python dev/moe_stream/patch_uring.py          # LLAMA_MOE_STREAM_URING=1 (did not pay; needs -DLLAMA_MOE_STREAM_URING_ROOT=...)
+   python dev/moe_stream/patch_uring_fifo.py     # LLAMA_MOE_STREAM_URING=2 (level with the reader pool at best)
    cmake -B build -G Ninja -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=86 -DCMAKE_BUILD_TYPE=Release
    cmake --build build --target llama-server llama-completion
    ```
@@ -237,7 +259,8 @@ Levers not yet pulled:
    python dev/moe_stream/resplit_by_tensor.py <part 1> --out-dir <dir on drive A> --moved-dir <dir on drive B> --name <name>
    python dev/moe_stream/measure_mimo.py --model <the split's part 1> --slots 16 --io-threads 8 --sm tensor \
        --read-chunk-kb 2048 --overlap --pinned   # October's best config
-   python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128             # the best config: three-member stripe, O_DIRECT chunked
+   python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17   # the best config (2.54 tok/s)
+   python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128             # the same without the RAM cache (1.85)
    python dev/moe_stream/stripe_window.py --free-cache --order stripe@fadv=1@chunk=512   # the best buffered config
    python dev/moe_stream/stripe_window.py --free-cache   # one drive, the split and the stripe in one window
    ```
@@ -245,5 +268,5 @@ Levers not yet pulled:
 Files in `dev/moe_stream/`:
 - `README.md`: lab notes, steps 1–10.
 - `diskbench.py`, `validate_olmoe.py`, `run_mimo.py`, `measure_mimo.py`, `readpath_bench.py`, `resolve_merge.py`, `patch_tensor_split.py`, `patch_chunked_reads.py`, `patch_upload_overlap.py`, `resplit_by_tensor.py`.
-- Since 2026-11-28: `stripe_window.py` (arms in one window), `readahead_bench.py` (read-ahead and three-drive read bench, CPU only), `patch_fadvise_random.py`, `patch_direct_chunked.py`.
+- Since 2026-11-28: `stripe_window.py` (arms in one window), `readahead_bench.py` (read-ahead and three-drive read bench, CPU only), `patch_fadvise_random.py`, `patch_direct_chunked.py`, `patch_parallel_upload.py`, `patch_ram_cache.py`, `patch_uring.py`, `patch_uring_fifo.py`.
 - `results/`.

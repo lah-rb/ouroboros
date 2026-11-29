@@ -215,6 +215,13 @@ def main() -> None:
                     help="--moe-stream-direct: O_DIRECT, the PR's own path (the loader then ignores chunks, overlap and pinned)")
     ap.add_argument("--direct-chunked", action="store_true",
                     help="O_DIRECT with the chunked reads, the overlap and the pinned staging (patch_direct_chunked.py)")
+    ap.add_argument("--parallel-upload", action="store_true",
+                    help="a split slab goes to both GPUs at once (patch_parallel_upload.py, GGML_META_PARALLEL_SET=1)")
+    ap.add_argument("--uring", type=int, default=0, choices=(0, 1, 2),
+                    help="chunk reads through io_uring: 1 = a ring per I/O thread, a whole load in flight (patch_uring.py); "
+                         "2 = one ring in place of the reader pool, in queue order, --read-threads in flight (patch_uring_fifo.py)")
+    ap.add_argument("--ram-cache-gb", type=float, default=0.0,
+                    help="GiB of host memory for the loader's own cache of expert slabs (patch_ram_cache.py); 0 = none")
     ap.add_argument("--free-cache", action="store_true",
                     help="first drop from the page cache the large files other work left in it (see free_cache)")
     ap.add_argument("--cold", action="store_true", help="evict every MiMo set (and --model's) from the page cache first")
@@ -247,6 +254,9 @@ def main() -> None:
                                          LLAMA_MOE_STREAM_OVERLAP=str(int(a.overlap)),
                                          LLAMA_MOE_STREAM_FADV_RANDOM=str(int(a.fadv_random)),
                                          LLAMA_MOE_STREAM_DIRECT_CHUNKED=str(int(a.direct_chunked)),
+                                         GGML_META_PARALLEL_SET=str(int(a.parallel_upload)),
+                                         LLAMA_MOE_STREAM_RAM_CACHE_GB=str(a.ram_cache_gb),
+                                         LLAMA_MOE_STREAM_URING=str(a.uring),
                                          LLAMA_MOE_STREAM_PINNED=str(int(a.pinned))))  # fmt: skip
         stop, rows = threading.Event(), []
         th = threading.Thread(target=sample, args=(proc.pid, stop, rows), daemon=True)
@@ -266,7 +276,7 @@ def main() -> None:
     summary = {
         "model": a.model.name, "split_mode": a.sm, "read_chunk_kb": a.read_chunk_kb, "read_threads": a.read_threads if a.read_chunk_kb else None,
         "overlap": a.overlap, "pinned": a.pinned, "fadv_random": a.fadv_random, "direct": a.direct,
-        "direct_chunked": a.direct_chunked, "direct_chunked_logged": bool(re.search(r"KiB chunks on \d+ reader threads[^\n]*O_DIRECT", log)),
+        "parallel_upload": a.parallel_upload, "direct_chunked": a.direct_chunked, "direct_chunked_logged": bool(re.search(r"KiB chunks on \d+ reader threads[^\n]*O_DIRECT", log)),
         "pinned_logged": bool(re.search(r"streaming staging: (?!pageable)", log)), "cache_freed_gb": freed,
         "no_read_ahead_logged": "reads without read-ahead" in log, "o_direct_logged": "uses O_DIRECT" in log,
         "slots": a.slots, "io_threads": a.io_threads, "n_predict": a.n_predict, "exit": proc.returncode,
@@ -281,6 +291,8 @@ def main() -> None:
         "stream_hits": grab(r"moe stream: (remap calls[^\n]*)"),
         "stream_stall": grab(r"moe stream: (load stall[^\n]*)"),
         "stream_io": grab(r"moe stream: (io per load[^\n]*)"),
+        "uring": a.uring, "uring_logged": "through io_uring" in log, "ram_cache_gb": a.ram_cache_gb, "stream_ram": grab(r"moe stream: (ram cache[^\n]*)"),
+        "ram_alloc": grab(r"MoE expert streaming (RAM cache:[^\n]*)"),
         # per drive (by role, see SERIALS): the peak second, the mean over its busy seconds, how many it was busy
         "peak_mb_s": {k: max((r.get(f"{k}_mb_s", 0) for r in rows), default=0) for k in disk1},
         "mean_mb_s_while_busy": {k: round(sum(b) / max(1, len(b)), 1) for k in disk1

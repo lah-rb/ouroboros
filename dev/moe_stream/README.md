@@ -463,7 +463,7 @@ The registered window (result below) put the stripe under the split, and the sam
 Two things the follow-up window left open (its result is below), both readings made after its numbers:
 
 - **The page cache gave the model 43 GB, not the ~100 GB the October notes assume.** `fincore` on the model's files during a run: 42–44 GB of a 120 GB cache. The rest was old work: 47 GB on the kernel's active list (r61's and r67's checkpoints and moments, read twice by the readouts), which the kernel does not shrink while the streamed model churns the inactive list. That is why every buffered arm today is ~10 % under October (one drive 0.93 against 1.04, the split 1.18 against 1.28): the cache served 20 % of the bytes asked, against 30 % then. `measure_mimo.py --free-cache` drops those files from the cache (the same `posix_fadvise` call as `--cold`, no root; 67 GB came free), so the model gets the whole tier.
-- **The fastest arm was the PR's own O_DIRECT path, with pageable uploads at 3.2 ms a load.** `patch_direct_chunked.py` runs the chunked reads, the overlap and the pinned staging on the O_DIRECT descriptors (`LLAMA_MOE_STREAM_DIRECT_CHUNKED=1`). Gate, OLMoE on CPU at 24 slots: the text and the 3,296 misses are the same through the buffered chunked path, the PR's O_DIRECT path, and the new path at 2,048, 64 and 4 KiB chunks (`~/tmp/moe_stripe/gate/`; `results/olmoe_20261128_15*_cpu_direct_*` for the server arms against October's text). An O_DIRECT read lands in CUDA pinned memory on this machine (`~/tmp/moe_stripe/direct_into_pinned.py`).
+- **The fastest arm was the PR's own O_DIRECT path, with pageable uploads at 3.2 ms a load.** `patch_direct_chunked.py` runs the chunked reads, the overlap and the pinned staging on the O_DIRECT descriptors (`LLAMA_MOE_STREAM_DIRECT_CHUNKED=1`). Gate, OLMoE on CPU at 24 slots: the text and the 3,296 misses are the same through the buffered chunked path, the PR's O_DIRECT path, and the new path at 2,048, 64 and 4 KiB chunks (`results/gate_20261128_direct_chunked/`; `results/olmoe_20261128_15*_cpu_direct_*` for the server arms against October's text). An O_DIRECT read lands in CUDA pinned memory on this machine (`~/tmp/moe_stripe/direct_into_pinned.py`).
 
 The window, every arm cold and with the cache freed first (`stripe_window.py --free-cache`), one run an arm:
 
@@ -679,3 +679,146 @@ The operator (2026-11-28): "Can you prepare a partition to stripe against on roc
 - **A token now costs 540 ms:** 69 layers × 7.4 ms of stall plus ~32 ms of compute. Of the stall, 3.5 ms is the read wait and 1.9 ms the upload.
 - **A 1,000-token answer is about 9 minutes,** against 13 at October's best.
 - **What is left on the read side:** the three members deliver 18.6 GB/s to O_DIRECT (2.8 drives' worth), and they ran at 4.1 GB/s each while busy, so the drives idle about a third of the time between layers. The uploads and the gaps between a layer's router and its reads are now as large as the reads.
+
+## Step 13: four more levers, one at a time (2026-11-28 night)
+
+The operator (2026-11-28), after I listed what I saw left: "Implement 1-4 itteratively testing between implementations." The four, in my order: (1) upload a split slab to both GPUs at once, (2) a RAM cache in front of the O_DIRECT reads, (3) the cheap knobs, (4) io_uring in place of the blocking reader threads. Every arm below is the three-member stripe, O_DIRECT chunked at 128 KiB, overlap, pinned, 16 slots, 8 I/O threads, 32 readers, cold, 256 greedy tokens, unless it says otherwise. The base is step 12's best: 1.851 tok/s, 7.37 ms of stall a layer-token (read wait 3.47 ms and upload 1.85 ms a load).
+
+**Where the 540 ms of a token goes** (the base run, `results/mimo_measure_20261128_184846_stripe-dchunk-1-chunk-128/`): 509 ms waiting on loads and 32 ms of compute. A layer moves 102 MB; at the drives' 18.6 GB/s that is 5.5 ms of the 7.4. The drives averaged 13 GB/s over the run and each card's link 7.4 GB/s, about 60 % of what a Gen4 x8 link carries.
+
+### Lever 3, the knobs (`results/stripe_window_20261128_190613.json`; run first because it needed no code, not registered)
+
+| arm | gen tok/s | stall | per load: read / upload / total |
+|---|---|---|---|
+| the base again | 1.850 | 7.37 ms | 3.47 / 1.85 / 5.34 ms |
+| 16 readers | 1.565 | 8.79 ms | 4.38 / 1.82 / 6.21 ms |
+| 48 readers | 1.835 | 7.43 ms | 3.53 / 1.85 / 5.40 ms |
+| 16 I/O threads | 1.849 | 7.37 ms | 3.47 / 1.85 / 5.33 ms |
+| 17 slots | **1.879** | 7.26 ms | 3.43 / 1.85 / 5.29 ms |
+
+- The base repeats to 0.05 % (540.49 against 540.30 ms a token).
+- **32 readers and 8 I/O threads stay.** With 128 KiB chunks a blocking reader is one request in flight, so 16 readers starve the drives (−15 %); 48 gain nothing.
+- **A 17th slot fits and is worth +1.6 %:** 117,956 misses instead of 119,977, with 2.0 GB of VRAM left at the end (3.3 GB at 16). An 18th would leave about 0.6 GB. The text is unchanged.
+
+### Lever 1, both cards at once: registered 2026-11-28 19:26 before its window
+
+Found by reading the code: `ggml_backend_meta_buffer_set_tensor` walks the devices in turn, and each device's copy is a `cudaMemcpy2DAsync` followed at once by `cudaStreamSynchronize`. A slab's first half goes to GPU 0, the call waits, then the second half goes to GPU 1. `patch_parallel_upload.py` (`GGML_META_PARALLEL_SET=1`) makes the calling thread do the first device's copies while a helper thread kept per calling thread does the other's; the call returns when both are done.
+
+- Gate: gpt-oss-20b under `-sm tensor`, streaming with real misses at 8 slots and `-ub 1`, gives its baseline's text with the switch off and on (`results/olmoe_20261128_192336_tensor_gptoss_pup_off/`, `..._192506_tensor_gptoss_pup_on/`); the streamed arm is 19.3 → 21.0 tok/s there.
+- **Registered:** the upload falls from 1.85 ms a load to under 1.3 ms, and generation rises by more than 3 %. I expect **1.94–2.03 tok/s** (+5 to +10 %). The text is October's and the misses 119,977, or the arm is void.
+
+### Lever 1, result (2026-11-28 19:27–19:40, `results/stripe_window_20261128_192653.json`)
+
+| arm | gen tok/s | stall | per load: read wait / upload / total |
+|---|---|---|---|
+| the base, on the rebuilt binary | 1.845 | 7.40 ms | 3.47 / 1.86 / 5.35 ms |
+| both cards at once | **1.883** | 7.25 ms | 4.11 / 0.95 / 5.07 ms |
+| both cards at once, 256 KiB chunks | 1.888 | 7.22 ms | 4.19 / 0.96 / 5.16 ms |
+| both cards at once, 17 slots | 1.874 | 7.23 ms | 4.07 / 1.01 / 5.10 ms |
+
+Every text is October's; 119,977 misses (117,956 at 17 slots).
+
+- **The upload halves, as registered:** 1.86 → 0.95 ms a load.
+- **Generation gains 2.1 %, not the 3 % registered, and not my 5–10 %.** The stall fell by only 0.15 ms. With the overlap of step 9 an upload already ran while the readers fetched the next weight, so most of it was off the critical path. The worker now gets back to waiting sooner, which is why its read wait reads higher (3.47 → 4.11 ms) while the load's total falls by 0.28 ms.
+- **The drives are the critical path:** a layer's 102 MB at 18.6 GB/s is 5.5 ms, and a load's total is 5.1 ms. Only fewer bytes from the drives moves that, which is lever 2.
+- 256 KiB chunks and 128 KiB are level with it on (0.3 %). The 17-slot arm is level with 17 slots without it (1.879): its gain there is inside the 0.3 % that a rebuild moved the base.
+- The switch stays on for the levers that follow.
+
+### Lever 2, a RAM cache in front of the O_DIRECT reads: registered 2026-11-28 19:41 before its window
+
+`patch_ram_cache.py` (`LLAMA_MOE_STREAM_RAM_CACHE_GB=<n>`): the loader keeps the slabs of the experts it loaded last in pinned host memory, one slot of 20.08 MiB per (layer, expert), the least recently used slot reused. A load whose expert is held uploads straight from its slot and reads nothing. Any other load reads into a slot in place of the worker's staging, so a first read costs no extra copy. Blocks of about 1 GiB are pinned at load.
+
+- Gate, OLMoE on CPU at 24 slots (`results/gate_20261128_ram_cache/`): the buffered text, with the same 3,296 misses, through O_DIRECT with a cache of 7 slots (0 hits of 3,977 loads; loads fall back to the staging when every slot is busy), 78 slots (164 hits), 1,044 slots (everything fits: 3,047 hits, 77 %), buffered with 78 slots, and 4 KiB chunks with 78 slots.
+- The window: the base with both cards at once, then caches of 32, 64 and 96 GiB (this machine has 123 GiB; 96 leaves about 16 for everything else). Every run starts with the cache empty, as every buffered run started with the page cache evicted.
+- **Registered:** at 96 GiB the cache serves 40–48 % of the loads over the cold 344-token run (the page cache's 115 GB served 46 % of the bytes), and generation is at least 15 % over the base, **2.17 tok/s or more; I expect 2.2–2.5.** At 32 GiB I expect about 2.0 and at 64 about 2.2. Texts and misses as always.
+- What would make it fall short: the uploads. A hit skips the read but its 20 MB still crosses PCIe, and at about 4 ms of link time a layer for both cards the uploads become the critical path as the reads shrink.
+
+### Lever 2, result (2026-11-28 19:41–19:54, `results/stripe_window_20261128_194147.json`)
+
+| arm | gen tok/s | stall | per load: read wait / upload / total | read from the drives | loads served from RAM |
+|---|---|---|---|---|---|
+| the base with both cards at once | 1.885 | 7.26 ms | 4.11 / 0.95 / 5.08 ms | 2,430 GB | — |
+| RAM cache 32 GiB (1,710 slots) | 2.077 | 6.50 ms | 3.29 / 1.21 / 4.50 ms | 2,054 GB | 15.6 % |
+| RAM cache 64 GiB (3,421 slots) | 2.318 | 5.83 ms | 2.45 / 1.72 / 4.18 ms | 1,653 GB | 32.3 % |
+| RAM cache 96 GiB (5,131 slots) | **2.500** | 5.40 ms | 1.85 / 2.20 / 4.06 ms | 1,350 GB | 45.0 % |
+
+Every text is October's; 119,977 misses each. A slot is 19.16 MiB (the 20.08 in the registration was MB).
+
+- **As registered.** At 96 GiB the cache serves 45.0 % of the loads (40–48 % registered) and generation is 2.500 tok/s, +32.6 % over the base (2.17 or more registered; 2.2–2.5 expected). 32 and 64 GiB land on the 2.0 and 2.2 expected (2.08 and 2.32).
+- **Every 32 GiB of cache is worth about 0.2 tok/s,** and the curve has not flattened at 96: more RAM would give more. 96 GiB is what this machine can pin with room left for everything else.
+- **The uploads are now the critical path, as the registration warned.** The read wait a load fell from 4.11 to 1.85 ms, and the upload rose from 0.95 to 2.20 ms: hits arrive together and queue on the two links. A layer's 102 MB still crosses PCIe whatever RAM holds, and at the cards' x8 links that is about 4 ms of the 5.4 ms stall.
+- **Pinning takes time at load:** 5 s for 32 GiB, 10 s for 64, 31 s for 96. It is outside the token timings.
+- **A token is 400 ms** (69 × 5.4 ms of stall plus ~28 ms), so a 1,000-token answer is 6.7 minutes. A run that goes on past 256 tokens should do better: 16 % of this run's loads were first-ever reads, which no cache can serve.
+
+### Lever 4, io_uring in place of the reader threads: registered 2026-11-28 19:57 before its window
+
+`patch_uring.py` (`LLAMA_MOE_STREAM_URING=1`): each I/O worker owns an io_uring. A load's chunks are queued as read requests and submitted together; the worker waits for completions on its ring and uploads each weight as its chunks come in. No reader thread handles the load, and up to 512 of its requests are in flight at once (the pool allowed 32 in all).
+
+- The operator allowed installing the headers; sudo still wants a password from me, so `liburing-dev` 2.14-1 was fetched with `apt-get download` and unpacked under `~/build/moe_stream/liburing-dev/root` (the installed `liburing2` is the same version). The build takes the headers from there (`-DLLAMA_MOE_STREAM_URING_ROOT=…`) and links the system's `liburing.so.2`.
+- Gate, OLMoE on CPU at 24 slots (`results/gate_20261128_uring/`): the buffered text and the same 3,296 misses through O_DIRECT with io_uring, with the RAM cache, buffered with io_uring, at 4 KiB chunks (more requests than fit in flight at once) and without the overlap. At 4 KiB chunks a load's reads take 1.8 ms through the ring, against 6.4 ms through the reader pool this afternoon.
+- The window: with no RAM cache (the drives are the critical path) and with 96 GiB (the uploads are), each against the reader pool; then other chunk sizes through the ring.
+- **Registered:** more than 1 % in either regime counts as paying. I expect **+2 to +6 % with no RAM cache** and **0 to +3 % with 96 GiB**, where only 55 % of the loads read at all. Texts and misses as always.
+
+### Lever 4, result of the first try (2026-11-28 19:57–20:17, `results/stripe_window_20261128_195702.json`)
+
+| arm | gen tok/s | stall | per load: read wait / upload / total |
+|---|---|---|---|
+| reader pool, no RAM cache | 1.885 | 7.24 ms | 4.10 / 0.95 / 5.06 ms |
+| a ring per worker, no RAM cache | 1.797 | 7.61 ms | 5.96 / 1.61 / 7.58 ms |
+| reader pool, 96 GiB | 2.510 | 5.38 ms | 1.84 / 2.20 / 4.05 ms |
+| a ring per worker, 96 GiB | 2.428 | 5.58 ms | 2.59 / 2.31 / 4.91 ms |
+| a ring per worker, 96 GiB, 64 KiB chunks | 2.426 | 5.58 ms | 2.58 / 2.31 / 4.89 ms |
+| a ring per worker, 96 GiB, 512 KiB chunks | 2.424 | 5.58 ms | 2.62 / 2.32 / 4.94 ms |
+
+Every text is October's; 119,977 misses each; the cache serves the same 45.0 % of loads.
+
+- **It does not pay: −4.7 % with no RAM cache and −3.3 % with 96 GiB.** I expected +2 to +6 % and 0 to +3 %. Both were wrong.
+- **Why, read after the numbers:** the order the reads finish in matters more than the threads they run on. The pool takes chunks from one queue in order, 32 at a time, so a layer's loads finish one after another and each uploads while the next is still being read. With a whole load in flight on every worker's ring, all of a layer's loads finish together and their uploads queue up behind the reads: a load's total goes from 5.06 to 7.58 ms.
+- The chunk size stops mattering through the ring (64, 128 and 512 KiB are within 0.2 %), which is the per-chunk thread cost gone. That was the part the lever was meant to buy, and it is small.
+
+**Second try, registered 2026-11-28 20:18 before its window:** `patch_uring_fifo.py` (`LLAMA_MOE_STREAM_URING=2`) keeps the pool's order and removes only its threads. One thread takes chunk reads from the same queue in the same order and keeps `LLAMA_MOE_STREAM_READ_THREADS` of them in flight on one ring. Gate (`results/gate_20261128_uring/fifo_*`): the buffered text and misses through O_DIRECT, with the RAM cache, buffered, and with 4 KiB chunks at 3 in flight. **Registered:** at 32 in flight it is within 1 % of the pool either way (the order is the same, and the first try showed the thread cost is small); a wider window of 64 or 128 is the open question, and more than 1 % over the pool would count as paying.
+
+### Lever 4, result of the second try (2026-11-28 20:18–20:37, `results/stripe_window_20261128_201836.json`)
+
+| arm | gen tok/s | stall | per load: read wait / upload / total |
+|---|---|---|---|
+| reader pool, 96 GiB | 2.510 | 5.38 ms | 1.84 / 2.19 / 4.05 ms |
+| one ring in queue order, 32 in flight, 96 GiB | 2.489 | 5.41 ms | 1.83 / 2.22 / 4.05 ms |
+| … 64 in flight | 2.467 | 5.46 ms | 1.93 / 2.19 / 4.12 ms |
+| … 128 in flight | 2.443 | 5.53 ms | 2.04 / 2.21 / 4.25 ms |
+| one ring in queue order, 32 in flight, no RAM cache | 1.875 | 7.27 ms | 4.11 / 0.96 / 5.08 ms |
+| … 64 in flight | 1.866 | 7.31 ms | 4.25 / 0.99 / 5.25 ms |
+
+Every text is October's; 119,977 misses each.
+
+- **As registered at 32 in flight: level with the pool** (−0.8 % with the cache, −0.5 % without, against 1.885).
+- **A wider window is worse, not better** (−1.7 % at 64, −2.7 % at 128): more in flight means more of a layer's loads overlapping, the first try's loss in small.
+- **Lever 4 does not pay. The reader pool of 32 blocking threads stays.** What it leaves behind is the reason: on this path the order reads finish in is worth more than how they are issued. Both switches stay in the build, off.
+
+### Step 13, the last window and where it stands (2026-11-28 20:37–20:47, `results/stripe_window_20261128_203658.json`)
+
+| arm | gen tok/s | stall | per load: read wait / upload / total | loads served from RAM |
+|---|---|---|---|---|
+| everything that paid, 17 slots, 256 tokens | **2.543** | 5.31 ms | 1.85 / 2.15 / 4.02 ms | 44.5 % |
+| the same, 1,024 tokens | **2.570** | 5.20 ms | 1.73 / 2.26 / 4.00 ms | 47.2 % |
+
+The 256-token text is October's (117,956 misses, as at 17 slots before). The 1,024-token text begins with it and runs on for 2,429 characters, still reasoning. 1.6 GB of VRAM is left at 17 slots.
+
+| what | gen tok/s | against the step before |
+|---|---|---|
+| step 12's best: three-member stripe, O_DIRECT chunked at 128 KiB | 1.851 | — |
+| lever 1, both cards at once | 1.885 | +2 % |
+| lever 2, a 96 GiB RAM cache | 2.510 | +33 % |
+| lever 3, a 17th slot | 2.543 | +1.3 % |
+| lever 4, io_uring | not used | −0.5 to −4.7 % |
+| sustained over 1,023 generated tokens | 2.570 | |
+
+- **MiMo runs at 2.5 tok/s, twice October's best of 1.28** and 2.4 times this morning's stripe as it was set up (1.045).
+- **A 1,024-token answer takes 6.6 minutes of generation** (467 s of wall with the load, 31 s of it pinning the cache, and the 89-token prompt). October's 1,023-token run took 1,473 s.
+- **The best configuration:** `stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17`, which is `measure_mimo.py --model /mnt/stream/mimo-v2.6-pro-rl/...-00001-of-00007.gguf --slots 17 --io-threads 8 --sm tensor --read-chunk-kb 128 --read-threads 32 --overlap --pinned --direct-chunked --parallel-upload --ram-cache-gb 96 --cold`.
+- **A token is 393 ms:** 69 layers × 5.3 ms of stall plus ~27 ms of compute.
+- **The uploads are the wall now.** A layer's ~100 MB crosses two PCIe 4.0 x8 links, about 4 ms of the 5.3 ms stall; each card's link ran at a median 10 GB/s of the 12.7 it peaked at. The drives are down to 2.7 GB/s each, 40 % of what they can do.
+- **What is left, none of it exact and free:** fewer misses (more slots means shrinking the always-loaded weights, which changes the output), more RAM for the cache (about 0.2 tok/s per 32 GiB, not yet flattening), or fewer tokens an answer.
+- **What I got wrong on the way:** lever 1's size (+2 %, not +5 to +10: the uploads were already hidden behind the reads) and lever 4's sign (io_uring loses 3–5 % when it puts a whole load in flight, because the loads then finish together and their uploads bunch up). Lever 2 landed where registered.
+
+The build at `~/build/moe_stream/llama.cpp` now carries nine patches, each off unless its switch is set: `patch_tensor_split.py`, `patch_chunked_reads.py`, `patch_upload_overlap.py`, `patch_fadvise_random.py`, `patch_direct_chunked.py`, `patch_parallel_upload.py`, `patch_ram_cache.py`, `patch_uring.py`, `patch_uring_fifo.py`. It is configured with `-DLLAMA_MOE_STREAM_URING_ROOT=$HOME/build/moe_stream/liburing-dev/root`.

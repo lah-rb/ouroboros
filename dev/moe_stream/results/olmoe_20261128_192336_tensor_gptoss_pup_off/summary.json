@@ -1,0 +1,61 @@
+[
+ {
+  "arm": "baseline",
+  "args": [],
+  "text": "We have a question: \"The Raman spectrum of calcite shows a strong symmetric stretching band of the carbonate ion near 1086 cm-1, lattice modes near 155 and 282 cm-1, and an in-plane bending mode near 712 cm-1. Summarize what these bands say about the mineral's structure, in detail.\"\n\nWe need to answer: The Raman spectrum of calcite shows a strong symmetric stretching band of the carbonate ion near 1086 cm-1, lattice modes near 155 and 282 cm-1, and an in-plane bending mode near 712 cm-1. Summarize",
+  "prompt_n": 703,
+  "prompt_tps": 5048.5,
+  "gen_tps": 237.8,
+  "reference": "baseline",
+  "matches_baseline": true,
+  "common_prefix_chars": 502
+ },
+ {
+  "arm": "baseline_ub1",
+  "args": [
+   "-ub",
+   "1"
+  ],
+  "text": "We have a question: \"The Raman spectrum of calcite shows a strong symmetric stretching band of the carbonate ion near 1086 cm-1, lattice modes near 155 and 282 cm-1, and an in-plane bending mode near 712 cm-1. Summarize what these bands say about the mineral's structure, in detail.\"\n\nWe need to answer: The Raman spectrum of calcite shows a strong symmetric stretching band of the carbonate ion near 1086 cm-1, lattice modes near 155 and 282 cm-1, and an in-plane bending mode near 712 cm-1. Summarize",
+  "prompt_n": 703,
+  "prompt_tps": 292.6,
+  "gen_tps": 236.6,
+  "reference": "baseline_ub1",
+  "matches_baseline": true,
+  "common_prefix_chars": 502
+ },
+ {
+  "arm": "stream_all",
+  "args": [
+   "--moe-stream-cache",
+   "32s",
+   "--moe-stream-io-threads",
+   "4"
+  ],
+  "text": "We have a question: \"The Raman spectrum of calcite shows a strong symmetric stretching band of the carbonate ion near 1086 cm-1, lattice modes near 155 and 282 cm-1, and an in-plane bending mode near 712 cm-1. Summarize what these bands say about the mineral's structure, in detail.\"\n\nWe need to answer: The Raman spectrum of calcite shows a strong symmetric stretching band of the carbonate ion near 1086 cm-1, lattice modes near 155 and 282 cm-1, and an in-plane bending mode near 712 cm-1. Summarize",
+  "prompt_n": 703,
+  "prompt_tps": 5029.6,
+  "gen_tps": 238.4,
+  "reference": "baseline",
+  "matches_baseline": true,
+  "common_prefix_chars": 502
+ },
+ {
+  "arm": "stream_few_ub1",
+  "args": [
+   "--moe-stream-cache",
+   "8s",
+   "--moe-stream-io-threads",
+   "4",
+   "-ub",
+   "1"
+  ],
+  "text": "We have a question: \"The Raman spectrum of calcite shows a strong symmetric stretching band of the carbonate ion near 1086 cm-1, lattice modes near 155 and 282 cm-1, and an in-plane bending mode near 712 cm-1. Summarize what these bands say about the mineral's structure, in detail.\"\n\nWe need to answer: The Raman spectrum of calcite shows a strong symmetric stretching band of the carbonate ion near 1086 cm-1, lattice modes near 155 and 282 cm-1, and an in-plane bending mode near 712 cm-1. Summarize",
+  "prompt_n": 703,
+  "prompt_tps": 29.2,
+  "gen_tps": 19.3,
+  "reference": "baseline_ub1",
+  "matches_baseline": true,
+  "common_prefix_chars": 502
+ }
+]
