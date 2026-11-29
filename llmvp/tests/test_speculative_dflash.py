@@ -329,6 +329,100 @@ def test_every_draft_row_is_an_output_the_anchor_included():
     ]
 
 
+# ── DFlash2: a selector, a lattice, equal blocks (2026-11-29) ─────────
+# The Qwen3.8-27B drafter of z-lab is the second kind. Two things about it
+# were found on the machine: its graph aborts the PROCESS when the blocks of
+# a draft batch are not all the same length (models/dflash2.cpp), and its
+# draft is a walk of the selector's lattice, where the first kind took each
+# row's argmax.
+
+
+def _lattice_row(cands, table, width=16):
+    """One nextn row: the candidates, then the scores of each candidate
+    given the candidate taken before it (table[pred][cand])."""
+    import numpy as np
+
+    row = np.zeros(width, dtype=np.float32)
+    k = len(cands)
+    row[:k] = cands
+    for pred in range(k):
+        row[k + pred * k : k + (pred + 1) * k] = table[pred]
+    return row
+
+
+def test_the_lattice_walk_follows_the_best_score_given_the_token_before():
+    import numpy as np
+
+    from inference.speculative_dflash import walk_lattice
+
+    rows = np.stack(
+        [
+            np.zeros(16, dtype=np.float32),  # the anchor's row: nothing to read
+            # after the anchor every predecessor row is the same table
+            _lattice_row([70, 71], [[0.1, 0.9], [0.1, 0.9]]),
+            # 71 was taken (candidate 1): its row says 80; candidate 0's said 81
+            _lattice_row([80, 81], [[0.2, 0.8], [0.7, 0.3]]),
+            _lattice_row([90, 91], [[0.6, 0.4], [0.1, 0.5]]),
+        ]
+    )
+    assert walk_lattice(rows, 1, 3, 2) == [71, 80, 90]
+    assert walk_lattice(rows, 1, 1, 2) == [71]
+    # each row's own best candidate, read without the one before, differs
+    assert [int(r[int(np.argmax(r[2:4]))]) for r in rows[1:]] != [71, 80, 90]
+
+
+def test_a_selector_drafter_makes_every_block_the_same_length():
+    import ctypes
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    d = _bare_drafter()
+    d.selector_top_k = 2
+    d.n_embd_dec = 16
+    rows = []
+
+    class _B:
+        def __init__(self):
+            self.batch = SimpleNamespace(n_tokens=0, pos=[0] * 64)
+
+        def reset(self):
+            self.batch.n_tokens = 0
+            rows.clear()
+
+        def add_token(self, token, pos, seqs, logits):
+            self.batch.pos[self.batch.n_tokens] = pos
+            self.batch.n_tokens += 1
+            rows.append((token, pos, tuple(seqs), logits))
+
+    d._b_draft = _B()
+    d.n_batch = 64
+    d.mask = 999
+    cut = []
+    d.ctx = SimpleNamespace(ctx=object(), memory_seq_rm=lambda *a: cut.append(a))
+    block = [
+        np.zeros(16, dtype=np.float32),
+        _lattice_row([70, 71], [[0.1, 0.9], [0.1, 0.9]]),
+        _lattice_row([80, 81], [[0.2, 0.8], [0.7, 0.3]]),
+        _lattice_row([90, 91], [[0.6, 0.4], [0.1, 0.5]]),
+    ]
+    lattice = np.ascontiguousarray(np.stack(block + block))
+    d._lc = SimpleNamespace(
+        llama_decode=lambda ctx, batch: 0,
+        llama_get_embeddings_nextn=lambda ctx: lattice.ctypes.data_as(
+            ctypes.POINTER(ctypes.c_float)
+        ),
+    )
+    # one stream may take three drafts, the other has room for one
+    out = d.draft([(4, 50, 7, 3), (5, 20, 8, 1)])
+    assert [r[:3] for r in rows] == [
+        (7, 50, (4,)), (999, 51, (4,)), (999, 52, (4,)), (999, 53, (4,)),
+        (8, 20, (5,)), (999, 21, (5,)), (999, 22, (5,)), (999, 23, (5,)),
+    ]  # fmt: skip
+    assert out == {4: [71, 80, 90], 5: [71]}, "each takes what it asked for"
+    assert cut == [(4, 50, -1), (5, 20, -1)], "the mask blocks are removed again"
+
+
 def test_each_verify_step_is_counted_under_its_stream_kind():
     spec = FakeSpec(drafts=[[11, 12, 13]])
     eng, ctx, sampler, req = _running(spec, [11, 12, 13, 14])

@@ -326,11 +326,21 @@ class ModelConfig(BaseModel):
     # ops hold on both families, while a partial seq_cp and a front seq_rm are
     # ACCEPTED and corrupt the recurrent state silently, and seq_add aborts the
     # process on GDN. So under this flag the engine refuses windowing, head
-    # splices, partial flow pins and speculative drafts; sessions run FULL
-    # REPLAY (the resident cache is forced off: its purge / strip / window are
-    # tail and middle surgery); the snapshot, flow and reasoning bands are not
-    # allocated (each reserved seq costs a whole recurrent state, 50-80 MB).
+    # splices and partial flow pins; sessions run FULL REPLAY (the resident
+    # cache is forced off: its purge / strip / window are tail and middle
+    # surgery); the snapshot, flow and reasoning bands are not allocated (each
+    # reserved seq costs a whole recurrent state, 50-80 MB).
     # Requires decode_mode: batched + kv_unified; not resident_seq_cache/swa_full.
+    #
+    # A DFlash drafter (speculative_type) is ALLOWED since 2026-11-29. Its
+    # rejected rows are cut with a tail seq_rm, which recurrent state refused;
+    # llama.cpp now keeps a ring of recurrent-state snapshots a sequence
+    # (context param n_rs_seq, the qwen35 architectures) and accepts a cut of
+    # the last decode's rows inside it. The backend asks for a ring of
+    # speculative_n_max + 1; the engine drafts only when the context granted
+    # it, and checks every cut. Probed on Qwen3.8-27B on Metal: exact
+    # (dev/rs_rollback_probe.py). A ring costs one recurrent state a snapshot
+    # a sequence (157 MB a seat at ring 4 on that model).
     hybrid_batched: bool = False
     # In-place reasoning strip for RESIDENT memoryful sessions (Factor 4). When on
     # (and resident_seq_cache is active and the model is a thinking family), each
@@ -1000,12 +1010,6 @@ class Config(BaseModel):
                         if self.model.hybrid_batched
                         else " (resident single-context seq machinery)"
                     )
-                )
-            if self.model.hybrid_batched and self.model.speculative_type is not None:
-                raise ValueError(
-                    "model.hybrid_batched is incompatible with model.speculative_type "
-                    "— rejecting drafted rows needs a tail seq_rm, which recurrent "
-                    "state refuses"
                 )
             if self.model.speculative:
                 raise ValueError(

@@ -31,6 +31,18 @@ depends on the drafter -- the target verifies every drafted token; a bad
 draft only costs speed. Any drafter failure disables speculation for the
 process (the target engine is never touched by it).
 
+DFLASH2 (2026-11-29, the Qwen3.8-27B drafter of z-lab). A second kind of
+drafter carries a SELECTOR: its decode leaves, for each block position, the
+top-k candidate tokens and a k x k table of scores for each candidate given
+the one chosen before it, and the draft is a WALK of that lattice, not the
+argmax of each row's logits (llama.cpp common/speculative.cpp,
+common_speculative_impl_draft_dflash2). Its graph also needs every sequence's
+block in a draft batch to be the SAME length: it reshapes the batch into
+[block, sequences] and aborts the process otherwise (models/dflash2.cpp,
+GGML_ASSERT(n_tokens % n_blocks == 0)), which two streams near their budgets
+would trip. So for such a drafter every block of a draft batch is as long as
+the longest one asked for, and each stream takes the tokens it asked for.
+
 PLACEMENT TRAP. The drafter borrows the target's output.weight through
 ctx_other; under tensor split that tensor lives in the meta backend's buffer,
 so the drafter MUST be loaded with the target's placement (split mode, tensor
@@ -131,6 +143,28 @@ def covered_rows(rows: Sequence[Tuple[int, List[int]]], pos_max: Any) -> List[in
     return keep
 
 
+def walk_lattice(rows: Any, first: int, k: int, top_k: int) -> List[int]:
+    """The draft a DFlash2 selector wrote for one block: ``k`` tokens.
+
+    ``rows`` is the drafter's nextn output, one row a batch row; the block's
+    mask rows are ``first .. first + k - 1`` (its anchor is the row before).
+    A row holds the position's ``top_k`` candidate tokens, then ``top_k`` rows
+    of ``top_k`` scores: the score of each candidate, given which candidate
+    was taken at the position before. The first position follows the anchor,
+    a token and no candidate set, so its table is the same for every
+    predecessor and the walk starts at 0. Greedy: the best score each step
+    (llama.cpp's common_speculative_impl_draft_dflash2 with nothing sampled).
+    """
+    toks: List[int] = []
+    pred = 0
+    for j in range(int(k)):
+        row = rows[int(first) + j]
+        scores = row[top_k + pred * top_k : top_k + (pred + 1) * top_k]
+        pred = int(scores.argmax())
+        toks.append(int(row[pred]))
+    return toks
+
+
 class DFlashDrafter:
     """The drafter model + its context, attached to one target context."""
 
@@ -193,6 +227,15 @@ class DFlashDrafter:
                 pass
         # DFlash denoises [id_last, mask * (block-1)] in place: at most block-1.
         self.n_max = max(1, min(int(n_max), block - 1))
+        # DFlash2: the selector's candidates a position (0 = the first kind,
+        # whose draft is each row's argmax). See the module docstring.
+        self.selector_top_k = 0
+        top_k = getattr(llama_cpp, "llama_model_dflash_selector_top_k", None)
+        if top_k is not None:
+            try:
+                self.selector_top_k = max(0, int(top_k(m)))
+            except Exception:  # noqa: BLE001 -- an older binding: the first kind
+                self.selector_top_k = 0
 
         self.ctx: Any = None
         self.target: Any = None
@@ -215,13 +258,18 @@ class DFlashDrafter:
         self.create_ctx(primary._ctx)
         logger.info(
             "🚀 DFlash drafter loaded in %.1fs: %s (target layers %s, n_max %d, "
-            "block %d, KV %s)",
+            "block %d, KV %s, %s)",
             time.perf_counter() - t0,
             self.draft_path,
             self.layers,
             self.n_max,
             block,
             self.cache_type,
+            (
+                f"selector top-{self.selector_top_k}: drafts walk its lattice"
+                if self.selector_top_k
+                else "no selector: drafts are each row's argmax"
+            ),
         )
 
     # ── context lifecycle ─────────────────────────────────────────
@@ -483,7 +531,16 @@ class DFlashDrafter:
         b = self._b_draft
         b.reset()
         spans: List[Tuple[int, int, int]] = []  # (seq, first mask row, k)
+        # A selector drafter needs equal blocks (module docstring): every
+        # block is the longest asked for, and a stream takes its first k.
+        top_k = int(getattr(self, "selector_top_k", 0) or 0)
+        lattice = top_k > 0
+        block = max((int(k) for _, _, _, k in items), default=0) if lattice else 0
+        asked: Dict[int, int] = {}
         for seq, n_past, last, k in items:
+            asked[int(seq)] = int(k)
+            if lattice:
+                k = block
             if b.batch.n_tokens + 1 + k > self.n_batch:
                 break
             # EVERY row an output, the anchor included: llama.cpp drops
@@ -504,6 +561,17 @@ class DFlashDrafter:
             if rc != 0:
                 self._fail(f"draft decode rc={rc}")
                 return {}
+            if lattice:
+                ptr = lc.llama_get_embeddings_nextn(self.ctx.ctx)
+                if not ptr:
+                    self._fail("the selector left no lattice")
+                    return {}
+                rows = np.ctypeslib.as_array(
+                    ptr, shape=(int(b.batch.n_tokens), self.n_embd_dec)
+                )
+                for seq, first, k in spans:
+                    out[seq] = walk_lattice(rows, first, k, top_k)[: asked[seq]]
+                return out
             for seq, first, k in spans:
                 toks = []
                 for j in range(k):
@@ -537,6 +605,7 @@ class DFlashDrafter:
             "enabled": self.enabled,
             "disabled_reason": self.disabled_reason or None,
             "n_max": self.n_max,
+            "selector_top_k": int(getattr(self, "selector_top_k", 0)),
             "drafted": self.h_drafted,
             "accepted": self.h_accepted,
             "accept_rate": (

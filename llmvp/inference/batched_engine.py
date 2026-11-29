@@ -36,8 +36,12 @@ and append, N streams per step, per-seat state moves. A tail seq_rm is
 refused by the recurrent half (it returns False) and a partial seq_cp / a
 front seq_rm are ACCEPTED and corrupt the state silently, so in this profile
 every tail cut is verified against the cache and replaced by a refork or a
-scrub, and windowing, head splices, partial flow pins and speculative drafts
-are refused before they reach llama.cpp.
+scrub, and windowing, head splices and partial flow pins are refused before
+they reach llama.cpp. Speculative drafts are made only where the context
+keeps a ring of recurrent-state snapshots (llama.cpp n_rs_seq, the qwen35
+architectures; 2026-11-29): inside it a cut of the last decode's rows is
+accepted and exact (dev/rs_rollback_probe.py), and the engine still checks
+each one.
 """
 
 from __future__ import annotations
@@ -629,6 +633,11 @@ class BatchedEngine:
         # Speculative drafter (inference/speculative_dflash.DFlashDrafter),
         # injected by the backend when the config asks for it. None = plain.
         self._spec: Any = None
+        # Recurrent-state snapshots a sequence the context keeps (llama.cpp
+        # n_rs_seq), set by the backend. On the hybrid profile a draft's
+        # rejected rows can only be cut inside this ring: 0 = no drafting.
+        self._rs_ring = 0
+        self.h_draft_cut_refusals = 0
 
     # -- lifecycle -------------------------------------------------------
 
@@ -1303,20 +1312,51 @@ class BatchedEngine:
                     )
                 written = base_past + 1 + len(draft)
                 if s.n_past < written:
-                    # Mirrored onto the drafter's KV by the attachment.
-                    self._llama._ctx.memory_seq_rm(s.slot.seq, s.n_past, -1)
+                    # Mirrored onto the drafter's KV by the attachment. The
+                    # hybrid profile checks the cut (_rewind_seq): recurrent
+                    # state takes it only inside its ring.
+                    cut = self._rewind_seq(s.slot.seq, s.n_past)
                     del s.slot.input_ids[len(s.slot.input_ids) - (written - s.n_past) :]
+                    if not cut:
+                        self._draft_cut_refused(s, written - s.n_past)
             s.i_batch = -1
             s.draft = []
+
+    def _draft_cut_refused(self, s: "StreamState", rows: int) -> None:
+        """The target would not cut a draft's rejected rows (hybrid profile,
+        DECODE THREAD): the seat now holds rows its stream never accepted.
+        The seat is emptied -- a stream still writing fails alone with a
+        retriable error -- and drafting stops for the process: a ring that
+        refuses once would refuse again."""
+        self.h_draft_cut_refusals += 1
+        why = f"the cut of {rows} rejected draft row(s) was refused"
+        logger.error(
+            "🧬 seq %d: %s (ring %d) -- refusal #%d",
+            s.slot.seq,
+            why,
+            int(self._rs_ring),
+            self.h_draft_cut_refusals,
+        )
+        if s.phase is StreamPhase.DONE:
+            self._scrub_seat(s.slot, why)
+        else:
+            self._scrub_stream(s, why)
+        disable = getattr(self._spec, "disable", None)
+        if disable is not None:
+            disable(why)
+        else:
+            self._spec = None
 
     def _draft_for(self, active: List["StreamState"]) -> Dict[str, List[int]]:
         """{stream_id: drafted tokens} for this step (empty without a drafter)."""
         spec = self._spec
         if spec is None or not getattr(spec, "enabled", False):
             return {}
-        if self._hybrid:
-            # Rejected draft rows are cut with a tail seq_rm -- refused by
-            # recurrent state. Config validation already forbids the pairing.
+        if self._hybrid and int(self._rs_ring) <= int(spec.n_max):
+            # Rejected draft rows are cut with a tail seq_rm, which recurrent
+            # state takes only inside its rollback ring (n_rs_seq), and a
+            # step undone under KV pressure cuts the last token with them.
+            # No ring, or one too short for a whole block: plain decoding.
             return {}
         items, owners = [], []
         for s in active:
@@ -2367,6 +2407,8 @@ class BatchedEngine:
             "memory_profile": "hybrid" if self._hybrid else "full",
             "hybrid_refusals": self.h_hybrid_refusals,
             "hybrid_scrubs": self.h_hybrid_scrubs,
+            "rollback_ring": int(self._rs_ring),
+            "draft_cut_refusals": self.h_draft_cut_refusals,
             "engine_fatal": str(self._fatal) if self._fatal else None,
             "speculative": self._spec.stats() if self._spec is not None else None,
         }

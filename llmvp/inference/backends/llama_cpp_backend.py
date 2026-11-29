@@ -785,7 +785,40 @@ class LlamaCppBackend(BaseBackend):
             # RoPE/YaRN overrides — omitted entirely unless a config sets them,
             # so the default path is byte-identical to before this existed.
             **self._rope_kwargs(),
+            # The recurrent rollback ring: only for a hybrid model with a
+            # drafter (see _rs_ring), omitted otherwise.
+            **self._ring_kwargs(),
         )
+
+    def _rs_ring(self) -> int:
+        """Recurrent-state snapshots a sequence the context is asked to keep
+        (llama.cpp ``n_rs_seq``), or 0. Only a hybrid model with a DFlash
+        drafter asks. A verify step writes a stream's last token and up to
+        ``speculative_n_max`` drafts in one batch, and the rows past the last
+        accepted one are cut again; recurrent state accepts that cut only
+        inside its ring, and only for rows of the last decode
+        (dev/rs_rollback_probe.py). One more than n_max, so that the whole
+        block can go back when the step's decode has to be undone."""
+        m = self.config.model
+        if not getattr(m, "hybrid_batched", False):
+            return 0
+        if getattr(m, "speculative_type", None) != "dflash":
+            return 0
+        return int(getattr(m, "speculative_n_max", 3) or 3) + 1
+
+    def _ring_kwargs(self) -> dict:
+        n = self._rs_ring()
+        return {"n_rs_seq": n} if n > 0 else {}
+
+    def _granted_ring(self, primary: Any) -> int:
+        """The ring the context actually has: llama.cpp clamps it to 0 on an
+        architecture whose recurrent state cannot be rolled back."""
+        try:
+            import llama_cpp as _lc
+
+            return int(_lc.llama_n_rs_seq(primary._ctx.ctx))
+        except Exception:  # noqa: BLE001 -- unaskable reads as no ring
+            return 0
 
     def _ctx_checkpoints(self) -> int:
         """The binding's hybrid checkpoint FIFO depth: the config's
@@ -1911,6 +1944,23 @@ class LlamaCppBackend(BaseBackend):
             engine._repetition_guard_factory = lambda: None
         engine._reasoning_heads = reasoning_heads
         engine._spec = self._spec
+        asked = self._rs_ring()
+        if asked:
+            engine._rs_ring = self._granted_ring(primary)
+            if engine._rs_ring >= asked:
+                log.info(
+                    "🪢 recurrent rollback ring: %d snapshots a sequence "
+                    "(n_rs_seq), for the drafter's rejected rows",
+                    engine._rs_ring,
+                )
+            else:
+                log.warning(
+                    "🪢 recurrent rollback ring: asked for %d, the context has %d "
+                    "-- this architecture's recurrent state cannot be rolled "
+                    "back, so the drafter will not draft",
+                    asked,
+                    engine._rs_ring,
+                )
         # Cells the engine cannot see: the snapshot band lives in the backend's
         # registry, and under kv_unified those pins are free until their source
         # seat is cleared — then they are not. Admission over-reported free
