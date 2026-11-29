@@ -550,9 +550,12 @@ class FormatRenderer:
                 body = json.dumps({"name": name, "params": args})
             return opened + body + ("</tool_call>" + closed if closed else "")
 
+        # The name and the blanks after it are one optional group: written as
+        # two runs of blanks around an optional name, a long run of blanks
+        # after the role was split between them every possible way.
         text = re.sub(
             re.escape(role)
-            + r"\s*([A-Za-z_][\w.-]*)?\s*"
+            + r"\s*(?:([A-Za-z_][\w.-]*)\s*)?"
             + re.escape(invoke)
             + r"(.*?)("
             + re.escape(end)
@@ -567,26 +570,42 @@ class FormatRenderer:
         # nothing between them but reasoning ("I'll look up that card
         # first.", a thought, then the call: Inkling at effort none, the same
         # day). The reasoning between is not the reader's and is dropped.
-        seam = re.compile(
-            re.escape(end)
-            + r"(?:\s*"
+        #
+        # Read with two plain searches, each linear in the text. Until
+        # 2026-11-29 it was one pattern,
+        #     end (?: \s* role think .*? end )* \s* opened
+        # and on a turn of many reasoning messages with no call after them
+        # the pattern tried every way of grouping those messages: its time
+        # doubled with each one. Inkling with its reasoning prefilled empty
+        # wrote such a turn, and the server's one thread stood in the search
+        # for a quarter of an hour, every other reader waiting behind it.
+        # What that pattern matched, and these searches find, is: from the
+        # first closed message that a reasoning message or the call follows,
+        # to the first call that opens a message after a closed one.
+        blanks_then = re.escape(end) + r"\s*"
+        lead = re.compile(
+            blanks_then
+            + "(?:"
             + re.escape(role + think)
-            + r".*?"
-            + re.escape(end)
-            + r")*\s*"
-            + re.escape(opened),
-            re.DOTALL,
+            + "|"
+            + re.escape(opened)
+            + ")"
         )
+        call = re.compile(blanks_then + re.escape(opened))
         at = 0
         while True:
-            m = seam.search(text, at)
-            if m is None:
+            first = lead.search(text, at)
+            if first is None:
                 return text
-            if text.rfind(header, 0, m.start()) > text.rfind(think, 0, m.start()):
-                text = text[: m.start()] + "\n<tool_call>" + text[m.end() :]
-                at = m.start()
+            last = call.search(text, first.start())
+            if last is None:
+                return text  # no call after it, so none after a later one
+            start = first.start()
+            if text.rfind(header, 0, start) > text.rfind(think, 0, start):
+                text = text[:start] + "\n<tool_call>" + text[last.end() :]
+                at = start
             else:
-                at = m.start() + len(end)
+                at = start + len(end)
 
     def prefills_think_opener(self, reasoning: str | None = None) -> bool:
         """Whether THIS request's generation prompt ends with the think opener.

@@ -641,6 +641,140 @@ def test_reasoning_between_the_answer_and_the_call_is_dropped_inkling(
     )
 
 
+# ── A turn of many reasoning messages (Inkling, 2026-11-29) ──────────────
+# With its reasoning prefilled empty, Inkling answered one question of a
+# probe with reasoning message after reasoning message and no call. The join
+# above was then one pattern, `end (?:\s* role think .*? end)* \s* opened`,
+# and with no call to end on it tried every way of grouping the messages:
+# twice the time for each message more. The server's one thread stood in that
+# search for a quarter of an hour, with every other reader waiting behind it,
+# until the server was killed. It is two plain searches now.
+
+_HEADER = "<|content_text|>"
+_THINK = "<|content_thinking|>"
+
+
+def _joined_by_the_one_pattern(text):
+    """The join as it was written until 2026-11-29: what the searches that
+    took its place must still find."""
+    import re
+
+    opened = _R + _HEADER + "<tool_call>"
+    seam = re.compile(
+        re.escape(_E)
+        + r"(?:\s*"
+        + re.escape(_R + _THINK)
+        + r".*?"
+        + re.escape(_E)
+        + r")*\s*"
+        + re.escape(opened),
+        re.DOTALL,
+    )
+    at = 0
+    while True:
+        m = seam.search(text, at)
+        if m is None:
+            return text
+        if text.rfind(_HEADER, 0, m.start()) > text.rfind(_THINK, 0, m.start()):
+            text = text[: m.start()] + "\n<tool_call>" + text[m.end() :]
+            at = m.start()
+        else:
+            at = m.start() + len(_E)
+
+
+def test_the_join_finds_what_the_one_pattern_found():
+    import random
+
+    from formats.registry import get_renderer
+
+    inkling = get_renderer("inkling")
+    rng = random.Random(20261129)
+    pieces = [
+        f"{_R}{_HEADER}I'll look that up.{_E}",
+        f"{_R}{_HEADER}It takes no damage.{_E}",
+        f"{_R}{_THINK}Need the card.{_E}",
+        f"{_R}{_THINK}One tool.\nThen answer.{_E}",
+        f"{_R}{_HEADER}<tool_call>{_WONDERER}</tool_call>{_E}",
+        f"{_R}{_HEADER}<tool_call>{_WONDERER}",  # a call left open
+        "\n",
+        " \n\n",
+    ]
+    starts = ["", f"{_THINK}Need card lookup.{_E}", f"{_HEADER}Let me check.{_E}"]
+    joined = 0
+    for _ in range(4000):
+        text = rng.choice(starts) + "".join(
+            rng.choice(pieces) for _ in range(rng.randint(0, 8))
+        )
+        want = _joined_by_the_one_pattern(text)
+        assert inkling.tool_messages_as_text(text) == want, text
+        joined += want != text
+    assert joined > 400  # the generator does write turns that are joined
+
+
+def test_many_reasoning_messages_and_no_call_are_read_at_once():
+    import time
+
+    from formats.registry import get_renderer
+
+    inkling = get_renderer("inkling")
+    turn = f"{_HEADER}I'll check the card.{_E}" + "".join(
+        f"{_R}{_THINK}Thought {n}: still deciding.{_E}\n" for n in range(400)
+    )
+    t0 = time.perf_counter()
+    for cut in range(len(turn) - 2000, len(turn), 40):  # as a stream grows
+        assert inkling.tool_messages_as_text(turn[:cut]) == turn[:cut]
+    # ... and with a call at the end of them all it is the answer's.
+    called = turn + f"{_R}{_HEADER}<tool_call>{_WONDERER}</tool_call>{_E}"
+    assert inkling.tool_messages_as_text(called) == (
+        f"{_HEADER}I'll check the card.\n<tool_call>{_WONDERER}</tool_call>{_E}"
+    )
+    # Thirty such messages took the one pattern minutes; these take
+    # milliseconds, and the bound leaves room for a slow machine.
+    assert time.perf_counter() - t0 < 5
+
+
+def test_a_long_run_of_blanks_after_the_role_is_read_at_once():
+    import time
+
+    from formats.registry import get_renderer
+
+    inkling = get_renderer("inkling")
+    turn = f"{_THINK}Need card lookup.{_E}{_R}" + " \n" * 20000
+    t0 = time.perf_counter()
+    assert inkling.tool_messages_as_text(turn) == turn
+    assert time.perf_counter() - t0 < 5
+    # The native header still reads with blanks around the tool's name.
+    native = f"{_R} \n card_lookup \n <|content_invoke_tool_json|>{_WONDERER}{_E}"
+    assert inkling.tool_messages_as_text(native) == (
+        f"{_R}{_HEADER}<tool_call>{_WONDERER}</tool_call>{_E}"
+    )
+
+
+def test_a_turn_of_reasoning_messages_ends_and_the_reader_has_its_words(monkeypatch):
+    """The stream as the server met it: thinking "off", a line of intent,
+    then reasoning messages to the end of the turn."""
+    import time
+    from unittest.mock import patch
+
+    off = SimpleNamespace(
+        model=SimpleNamespace(
+            family="inkling",
+            thinking="off",
+            thinking_available=True,
+            thinking_mode="none",
+        )
+    )
+    turn = f"I'll check the card.{_E}" + "".join(
+        f"{_R}{_THINK}Thought {n}: still deciding.{_E}" for n in range(120)
+    )
+    t0 = time.perf_counter()
+    with patch("core.config.get_config", return_value=off):
+        text, calls, backend = _run(monkeypatch, "inkling", [turn])
+    assert time.perf_counter() - t0 < 20
+    assert calls == [] and len(backend.prompts) == 1
+    assert text == "I'll check the card."
+
+
 def test_a_placeholder_name_is_read_as_the_tool_its_parameters_fit():
     from tools.registry import Tool, get_registry
 
