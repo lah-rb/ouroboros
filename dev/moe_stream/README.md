@@ -1221,3 +1221,29 @@ Every text October's with 117,956 misses. *With queued copies the count runs fro
 - **What I have not looked at:** when, inside a layer, card 0's link has nothing to send. The loader's counters cannot say; a trace of every read and copy of a few hundred layers would.
 - **Under the software:** card 0's link is 6.5 % slower than card 1's, and it is the card that holds the desktop; whether that is the desktop or the slot is not known. Both links stop at 12 GB/s where the wire could carry 14: the cards' 512-byte read requests and the IOMMU are the two untested suspects, both needing root.
 - Tools added: `upload_bench.cpp` / `upload_bench.py` (the copy benchmark), `patch_stall_split.py` (the stall's split in the loader's statistics, always on), `patch_deferred_upload.py` (`LLAMA_MOE_STREAM_DEFER_SYNC=1`; `stripe_window.py` `defer=1` with `pup=0`).
+
+## Step 20: a restart for the last open levers (2026-11-29)
+
+The operator (2026-11-29): "Can you prep the machine for restart so that we can test the last open levers?" The levers are the two under the software from steps 17 and 19, both about how fast a card reads host memory (11.3 / 12.0 GB/s where the wire could carry 14), and the question of card 0:
+- the cards' maximum read request, 512 bytes (the PCIe default) → 4096: `setpci`, root, any time;
+- the IOMMU translating every transfer (`DMA-FQ`) → passed through: a kernel parameter, so a restart;
+- card 0's link 6.5 % slower than card 1's: the desktop, or the slot? The benchmark with the display manager stopped says which.
+
+**What a restart touches, checked without root.**
+- The next boot runs the same kernel (7.0.0-44, the newest installed) with the NVIDIA module built for it (595.99.02); nothing waits for a restart (`/var/run/reboot-required` absent); Secure Boot is off.
+- The three-member array has never been through a boot. Its UUID in the kernel (13dac2a4-…) is the one in `/etc/mdadm/mdadm.conf`, the initramfs was rebuilt after that line was written (2026-11-28 17:57), and `/etc/fstab` mounts `/mnt/stream`, `/mnt/rockolmo` and `/mnt/rockolmo2` by filesystem UUID with `nofail` and a 10 s device timeout, so a slow or failed assembly cannot hold the boot.
+- Nothing is running that a restart would hurt: no mission, no LLMVP, no training, no containers, no terminal multiplexer. `/tmp` is in RAM: its 300 KB (this session's scratch files) are copied to `~/tmp/claude_tmp_rescue_2026-11-29/`. The repository is committed and the fleet copy level.
+- **Remote access does not come back by itself:** no automatic login in `/etc/gdm3/custom.conf`, RustDesk (a Flatpak) is not among the autostart entries, `ssh` is inactive. Somebody logs in at the machine after the restart.
+- `kernel.perf_event_paranoid` and `kptr_restrict` both read 0 at the moment; the restart puts them back to 4 and 1.
+
+**Scripts** (`dev/moe_stream/reboot/`, the operator's checklist in its `README.md`): `10_mrrs.sh show|4096|512` (root), `20_iommu.sh show|on|off` (root; one file under `/etc/default/grub.d/` and `update-grub`), `30_after_boot.sh` (no root: kernel, command line, IOMMU group types, array, mounts, the model's files, the build), `40_headless_bench.sh` (root, optional, from a text console before the desktop login: the benchmark with the display manager stopped, at both request sizes). The two without root were dry-run today.
+
+**The baselines of this boot** (IOMMU translating, 512-byte requests, the desktop on card 0): the copy benchmark 11.04 / 11.81 GB/s in the loader's pattern, 11.27 / 11.94 queued, 11.29 / 11.96 from 2 MiB pages; the best configuration (`…@pup=1@ram=96@slots=17@pf=2`) 388.4–389.7 ms a token on this build, stall 5.11 ms a layer of which 4.70 ms with a copy in flight at 21.3 GB/s; without the read-ahead 406.8 ms.
+
+**Registered 2026-11-29 11:49, before any of it.**
+- The array assembles and mounts by itself after the restart: about 85 % sure. If not, `sudo mount /mnt/stream` after `cat /proc/mdstat`.
+- Read requests of 4096 bytes, in the benchmark: within 1 % of 512 (65 %); a gain of more than 2 % (25 %).
+- The IOMMU passed through, in the benchmark: 0 to +3 % (the 2 MiB pages, which spare it most of its work, gave 1.3–2.2 %); more than 3 % I give 30 %.
+- With the display manager stopped card 0 reaches card 1's rate (11.8 GB/s): 60 %. Otherwise it is the slot or the link.
+- The model follows the benchmark in part only: a gain of x % in the links' rate lowers the 4.52 ms floor by x %, and the stall is 0.6 ms above the floor for reasons not found. More than 1.5 % over the same boot's reference counts as paying; a restart alone may move the base by a per cent or two (it moved 3 % between yesterday evening and this morning without one).
+- Every text October's with 117,956 misses.
