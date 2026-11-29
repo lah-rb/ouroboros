@@ -842,6 +842,12 @@ class ToolsConfig(BaseModel):
     # Either way a call written the OTHER way is still read; the setting says
     # which one the instructions teach.
     call_format: str = "markup"
+    # Whether the tools may add a line of their own under the user's question
+    # before the model reads it (tools/registry.py question_notes): what a
+    # tool sees in the question at a glance, such as the cards it names
+    # ("card_match", tools/card_lookup.py). Off by default: the model's
+    # instructions have to say what such a line is.
+    question_notes: bool = False
 
     @field_validator("call_format")
     @classmethod

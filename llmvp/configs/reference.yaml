@@ -915,6 +915,11 @@ tools:
   # a call wherever it starts a line. A call written the other way is read
   # under either setting.
   call_format: "markup"
+  # [O] bool, default false — let the tools add a line of their own under the
+  # user's question before the model reads it: what a tool sees in the
+  # question at a glance (the card tools: `card_match: ["<title>", ...]`, the
+  # cards the question names in full). The persona must say what the line is.
+  question_notes: false
 
 # -----------------------------------------------------------------------------
 # LOGGING - interaction logging (all [O])

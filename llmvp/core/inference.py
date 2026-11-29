@@ -181,6 +181,30 @@ def _render_dynamic_prompt(user_prompt: str) -> str:
     return renderer.render_user(user_prompt) + renderer.render_generation_prompt()
 
 
+def _with_question_notes(prompt: str) -> str:
+    """The user's turn as the model is given it on the tool paths: ``prompt``
+    and, under it, what the registered tools have to say of it
+    (tools/registry.py question_notes), when the config asks for that
+    (tools.question_notes). The pair's log line and the interaction log keep
+    the question as it was asked; the lines added are logged here.
+
+    Best-effort by construction: a failure here must never fail a request.
+    """
+    if not prompt or not getattr(config.tools, "question_notes", False):
+        return prompt
+    try:
+        from tools.registry import get_registry
+
+        notes = get_registry().question_notes(prompt)
+    except Exception:  # noqa: BLE001
+        log.debug("question notes failed", exc_info=True)
+        return prompt
+    if not notes:
+        return prompt
+    log.info("🗒️ question notes: %s", " | ".join(notes))
+    return prompt.rstrip() + "\n\n" + "\n".join(notes)
+
+
 def _resolve_think_hold(reasoning: "str | None") -> "dict | None":
     """Request-level think-hold payload (see inference/think_hold.py), or None.
 
@@ -1511,7 +1535,7 @@ async def run_tool_completion(
     temperature = resolve_temperature(temperature)
 
     # Start with the user's original prompt
-    messages: list = [{"role": "user", "content": prompt}]
+    messages: list = [{"role": "user", "content": _with_question_notes(prompt)}]
     seat = _ToolSeat(times)
     try:
         outcome = await _run_tool_rounds(
@@ -1740,7 +1764,7 @@ async def _stream_tool(
     temperature = resolve_temperature(temperature)
 
     # Conversation turns for multi-round tool use
-    messages: list = [{"role": "user", "content": prompt}]
+    messages: list = [{"role": "user", "content": _with_question_notes(prompt)}]
     seat = _ToolSeat(times)
     rounds = _stream_tool_rounds(prompt, messages, seat, max_tokens, temperature)
     try:

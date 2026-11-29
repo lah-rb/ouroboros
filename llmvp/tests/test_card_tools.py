@@ -90,6 +90,7 @@ _CATALOG = [
 def _small_catalog(monkeypatch):
     monkeypatch.setattr(cards, "_CATALOG", list(_CATALOG))
     monkeypatch.setattr(cards, "_PLAN", None)
+    monkeypatch.setattr(cards, "_NAMES", None)
 
 
 def _call(tool, **params):
@@ -217,6 +218,7 @@ _DOES = {"criteria", "activation", "detection", "success", "failure"}
 def _with_a_trap_and_a_sabotage(monkeypatch):
     monkeypatch.setattr(cards, "_CATALOG", list(_CATALOG) + [_TRAP, _SABOTAGE])
     monkeypatch.setattr(cards, "_PLAN", None)
+    monkeypatch.setattr(cards, "_NAMES", None)
 
 
 def test_a_trap_and_a_sabotage_card_say_what_they_do(_with_a_trap_and_a_sabotage):
@@ -324,6 +326,7 @@ _CHARM = _card(
 def _with_cards_that_say_you(monkeypatch):
     monkeypatch.setattr(cards, "_CATALOG", list(_CATALOG) + [_TOLL, _SOUR, _CHARM])
     monkeypatch.setattr(cards, "_PLAN", None)
+    monkeypatch.setattr(cards, "_NAMES", None)
 
 
 def test_a_trap_s_text_names_its_two_players(_with_cards_that_say_you):
@@ -394,6 +397,7 @@ def test_a_card_that_names_its_players_itself_is_given_as_written(
     )
     monkeypatch.setattr(cards, "_CATALOG", list(_CATALOG) + [named])
     monkeypatch.setattr(cards, "_PLAN", None)
+    monkeypatch.setattr(cards, "_NAMES", None)
     trap = _call("card_lookup", cards=["Named Gate"])["cards"][0]
     assert "who_is_who" in trap
     for field in ("criteria", "activation", "detection"):
@@ -517,6 +521,7 @@ def test_which_fields_are_long_is_read_from_the_catalog(monkeypatch):
     ]
     monkeypatch.setattr(cards, "_CATALOG", richer)
     monkeypatch.setattr(cards, "_PLAN", None)
+    monkeypatch.setattr(cards, "_NAMES", None)
     out = _call("card_lookup", cards=["Tin Lantern"])
     card = out["cards"][0]
     assert card["artist"] == "R. Example"
@@ -536,3 +541,61 @@ def test_a_lookup_is_small():
     )
     assert len(asked) < 320
     assert len(get_registry().execute("card_search", {"query": "wolf"})) < 600
+
+
+# ── The cards a question names (the card_match note) ─────────────────────
+
+
+@pytest.mark.parametrize(
+    "question, titles",
+    [
+        # A title written out, whatever its capitals.
+        ("How far does the ash wolf move?", ["Ash Wolf"]),
+        ("My soul starts in my Tin Lantern territory.", ["Tin Lantern"]),
+        # The name ahead of a colon, and the whole title.
+        ("Can Mira heal herself?", ["Mira: Field Medic"]),
+        ("Is Mira: Field Medic a healer?", ["Mira: Field Medic"]),
+        ("What does the Alder Wolf do at night?", ["Alder Wolf: Night Singer"]),
+        # A possessive, straight or curly, still ends the name.
+        ("What are Ash Wolf's KEAL means?", ["Ash Wolf"]),
+        ("What are Ash Wolf\u2019s KEAL means?", ["Ash Wolf"]),
+        # In the order the question names them, each once.
+        (
+            "Pit Snare against the Ash Wolf, then the pit snare again",
+            ["Pit Snare", "Ash Wolf"],
+        ),
+        # A word out of a title is not the card: "wolf", "night", "field".
+        ("Does a wolf get a bonus at night in the field?", []),
+        ("What is a storm roll?", []),
+        ("", []),
+    ],
+)
+def test_the_cards_a_question_names(question, titles):
+    assert cards.names_in(question) == titles
+
+
+def test_a_title_with_an_apostrophe_or_a_leading_the(monkeypatch):
+    more = [
+        _card("shards_desert", "Shard's Desert", "TerrainFeature"),
+        _card("the_causal_sophist", "The Causal Sophist", "Character"),
+        _card("mira_night_nurse", "Mira: Night Nurse", "Character"),
+    ]
+    monkeypatch.setattr(cards, "_CATALOG", list(_CATALOG) + more)
+    monkeypatch.setattr(cards, "_NAMES", None)
+    assert cards.names_in("into my opponent's Shard's Desert") == ["Shard's Desert"]
+    assert cards.names_in("is shards desert a trap?") == ["Shard's Desert"]
+    assert cards.names_in("What does Causal Sophist roll?") == ["The Causal Sophist"]
+    assert cards.names_in("The Causal Sophist's dice") == ["The Causal Sophist"]
+    # A name two cards share gives both; a whole title gives its own card.
+    assert cards.names_in("Who is Mira?") == ["Mira: Field Medic", "Mira: Night Nurse"]
+    assert cards.names_in("Mira: Night Nurse") == ["Mira: Night Nurse"]
+
+
+def test_the_note_is_the_list_a_lookup_takes():
+    """What the model is shown under the question: the titles as the JSON
+    list card_lookup's ``cards`` takes. Nothing when no card is named."""
+    (line,) = get_registry().question_notes("Can Mira heal the Ash Wolf?")
+    assert line == 'card_match: ["Mira: Field Medic", "Ash Wolf"]'
+    out = _call("card_lookup", cards=json.loads(line.split(": ", 1)[1]))
+    assert [c["title"] for c in out["cards"]] == ["Mira: Field Medic", "Ash Wolf"]
+    assert get_registry().question_notes("What is a storm roll?") == []

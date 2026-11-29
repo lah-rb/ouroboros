@@ -333,6 +333,103 @@ def _titles(found: List[Tuple[Dict, str]]) -> List[Dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
+# The cards a question names
+# ---------------------------------------------------------------------------
+#
+# A model does not always see that a name is a card's. Asked how far a soul
+# gets from "my Losetany Steppes territory", two models of three took the
+# name for a place and answered from the rules, with no lookup (2026-11-28);
+# a sentence in the instructions moved one of them. The catalog knows every
+# card's name, and reading a question for them costs a few dictionary lookups
+# a word. So the question is read HERE, and what is found is told to the
+# model in a line under the question (``card_match``, a note on the question:
+# tools/registry.py), where the config asks for such lines.
+#
+# A card is called by its title, by its title without a leading "the", and by
+# the name ahead of a colon ("Hilbert" for "Hilbert: King of Avian Frogs").
+# No single word out of the middle of a title counts: most are ordinary words
+# ("Heart", "Night", "Colony"), and one that is not may be a word of the
+# rules ("Glitch" is the last word of a card's title and the name of an
+# adaptation). The line says which cards are named in full. A card spoken of
+# by a nickname is still the model's to find, as before.
+
+_NAMES: Optional[Tuple[int, Dict[str, List[str]], int]] = None
+_NAME_WORD = re.compile(r"[a-z0-9]+(?:'[a-z0-9]+)*")
+
+
+def _name_words(text: str) -> List[Tuple[str, str]]:
+    """The words of ``text``, each as (written, without a possessive 's).
+    An apostrophe inside a word is dropped, so "Shard's Desert" and "Shards
+    Desert" are the same two words; and "Brox the Defiant's dice" still ends
+    a name on ``defiant``."""
+    out = []
+    for word in _NAME_WORD.findall(str(text).lower().replace("\u2019", "'")):
+        plain = word.replace("'", "")
+        out.append((plain, plain[:-1] if word.endswith("'s") else plain))
+    return out
+
+
+def _name_index(catalog: List[Dict[str, Any]]) -> Tuple[Dict[str, List[str]], int]:
+    """(what a card may be called -> the titles so called, the most words in
+    any such name), read from the catalog."""
+    global _NAMES
+    if _NAMES is not None and _NAMES[0] == id(catalog):
+        return _NAMES[1], _NAMES[2]
+    index: Dict[str, List[str]] = {}
+    for card in catalog:
+        title = str(card.get("title") or "")
+        words = [w for w, _ in _name_words(title)]
+        called = [" ".join(words)]
+        if words[:1] == ["the"]:
+            called.append(" ".join(words[1:]))
+        if ":" in title:
+            called.append(" ".join(w for w, _ in _name_words(title.split(":")[0])))
+        for name in called:
+            if name and title not in index.setdefault(name, []):
+                index[name].append(title)
+    longest = max((len(name.split()) for name in index), default=0)
+    _NAMES = (id(catalog), index, longest)
+    return index, longest
+
+
+def names_in(text: str) -> List[str]:
+    """The titles of the cards ``text`` names, in the order it names them.
+    The longest name is taken where two begin at the same word, and a name
+    two cards share gives both."""
+    catalog = _load_catalog()
+    if not catalog:
+        return []
+    index, longest = _name_index(catalog)
+    words = _name_words(text)
+    found: List[str] = []
+    at = 0
+    while at < len(words):
+        step = 1
+        for n in range(min(longest, len(words) - at), 0, -1):
+            head = [w for w, _ in words[at : at + n - 1]]
+            titles: List[str] = []
+            for last in dict.fromkeys(words[at + n - 1]):
+                titles = index.get(" ".join(head + [last]), [])
+                if titles:
+                    break
+            if titles:
+                found += [t for t in titles if t not in found]
+                step = n
+                break
+        at += step
+    return found
+
+
+def _card_match_note(question: str) -> Optional[str]:
+    """The note on a question that names cards: their titles, as the list a
+    card_lookup takes."""
+    titles = names_in(question)
+    if not titles:
+        return None
+    return "card_match: " + json.dumps(titles[:_MAX_TITLES], ensure_ascii=False)
+
+
+# ---------------------------------------------------------------------------
 # Tool execution
 # ---------------------------------------------------------------------------
 
@@ -480,6 +577,7 @@ def _exec_card_lookup(params: dict) -> str:
 # ---------------------------------------------------------------------------
 
 _registry = get_registry()
+_registry.register_note("card_match", _card_match_note)
 _registry.register(
     Tool(
         name="card_search",
