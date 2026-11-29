@@ -317,7 +317,7 @@ Levers not yet pulled:
    ```
 
 Files in `dev/moe_stream/`:
-- `README.md`: lab notes, steps 1–20.
+- `README.md`: lab notes, steps 1–21.
 - `diskbench.py`, `validate_olmoe.py`, `run_mimo.py`, `measure_mimo.py`, `readpath_bench.py`, `resolve_merge.py`, `patch_tensor_split.py`, `patch_chunked_reads.py`, `patch_upload_overlap.py`, `resplit_by_tensor.py`.
 - Since 2026-11-28: `stripe_window.py` (arms in one window), `readahead_bench.py` (read-ahead and three-drive read bench, CPU only), `patch_fadvise_random.py`, `patch_direct_chunked.py`, `patch_parallel_upload.py`, `patch_ram_cache.py`, `patch_uring.py`, `patch_uring_fifo.py`.
 - Since 2026-11-29: `link_sampler.py`, `perf_profile.py` (the host profile), `patch_log_routing.py` and `routing_predict.py` (how well the routing can be guessed), `patch_prefetch.py` (reading ahead), `upload_bench.cpp` / `.py` (the copy benchmark), `patch_stall_split.py`, `patch_deferred_upload.py`, `reboot/` (the scripts and checklist of the restart).

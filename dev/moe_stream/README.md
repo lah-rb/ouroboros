@@ -1309,3 +1309,28 @@ Every text October's with 117,956 misses; the 1,024-token text is step 13's to t
 - **What a restart alone does is not separated here:** the model runs compare two boots. The benchmarks without the model put the gain on the drives, and a restart has not moved the base by more than 3 % before.
 - **Where it stands:** the stall is at card 0's link. Left on this machine: no remote session during a run (about 3 %, by the benchmark), and fewer bytes. The links' framing (step 20, before the restart) is below anything set here.
 - **Passthrough is in the boot configuration** (`/etc/default/grub.d/zz-moe-iommu-passthrough.cfg`) and stays until `20_iommu.sh off`. With it a device is not kept from reading or writing any memory; the kernel still translates for devices plugged in from outside (Thunderbolt). Keeping it is the operator's call.
+
+## Step 21: NCCL again, now that the stall is at the links (2026-11-29 afternoon)
+
+The operator (2026-11-29): "Can you see if NCCL stacks better on this setup even if the output will diverge a little?" Step 16 built the CUDA backend with NCCL for the two cards' per-layer AllReduce: +0.6 % (390.8 → 388.3 ms a token), and the text left October's after 210 of 622 characters because NCCL sums the cards' partial results in another order; the build went back. The operator now accepts the divergence.
+
+- This time the NCCL build is a second build directory of the same sources (`~/build/moe_stream/llama.cpp/build-nccl`, the same options plus `-DGGML_CUDA_NCCL=ON` and NCCL 2.21.5 from the training environment), so the reference build is not touched and both run in one window. `measure_mimo.py --build-dir`, `stripe_window.py` `build=nccl`.
+- What NCCL can touch: step 17 put the AllReduce at 1.3 ms of the main thread's token, inside the ~36 ms a token outside the stall. It does not touch the loads.
+
+**Registered 2026-11-29 14:08, before the build.** Arms on the best configuration under passthrough, each cold: the reference, NCCL, NCCL, the reference.
+- **Speed: +0.3 to +1.5 % for NCCL** (best guess +0.7 %: the 2.4 ms a token of step 16 on a 342 ms token). "Stacks better" would be more than 1.5 %.
+- **Output:** the NCCL text leaves October's within the first few hundred characters, as in step 16, and its misses differ; the two NCCL runs give the same text as each other (I am about 80 % sure NCCL's order is fixed from run to run).
+- One prompt cannot say whether the diverged answer is worse; I read both and say what I see, no more.
+
+### Step 21, result (2026-11-29 14:09–14:20, `results/stripe_window_20261129_140952.json`)
+
+| build | a token | gen tok/s | stall a layer | misses | text |
+|---|---|---|---|---|---|
+| the reference (internal AllReduce) | 341.67 · 342.06 ms | 2.927 · 2.923 | 4.43 ms | 117,956 | October's, all 622 characters |
+| with NCCL | 341.39 · 341.27 ms | 2.929 · 2.930 | 4.42 ms | 117,780 | October's for the first 210 characters, then its own (584 in all); the same in both runs |
+
+- **NCCL does not stack: +0.16 %** (341.33 against 341.87 ms), and the two reference runs are 0.39 ms apart from each other. It is under the +0.3 to +1.5 % I registered and far from the 1.5 % that "stacks better" needed. Step 16's 2.4 ms were mostly that window's noise between rebuilds; side by side from two build directories the difference is 0.5 ms a token.
+- It could not have been much: the AllReduce is 1.3 ms of a 342 ms token on the host (step 17), and the stall, which NCCL does not touch, is 90 % of the token.
+- NCCL was in use: the build's CUDA library calls `ncclAllReduce` and prints no fallback warning, and the routing and the text differ exactly as in step 16.
+- **The output:** repeatable, as registered (both NCCL runs give the same text and the same 117,780 misses). It parts from the reference inside one sentence of the model's reasoning. One thing to see at that point: the reference calls the 282 cm⁻¹ band of calcite a lattice mode, which is the standard assignment, and the NCCL text calls it "ν2 (out-of-plane bend)", which it is not, before going on to list the same four bands. That is one sentence of one answer and says nothing about quality in general; it does show that "diverges a little" means a different chain of reasoning from the first flipped token on, not a small edit.
+- **The build stays without NCCL.** The second build directory (`~/build/moe_stream/llama.cpp/build-nccl`, 1.5 GB) is left in place; removing it is the operator's call.

@@ -227,6 +227,8 @@ def main() -> None:
                          "2 = one ring in place of the reader pool, in queue order, --read-threads in flight (patch_uring_fifo.py)")
     ap.add_argument("--ram-cache-gb", type=float, default=0.0,
                     help="GiB of host memory for the loader's own cache of expert slabs (patch_ram_cache.py); 0 = none")
+    ap.add_argument("--build-dir", default="",
+                    help="another build directory of the same llama.cpp tree, e.g. build-nccl (default: the one in BIN)")
     ap.add_argument("--defer-sync", action="store_true",
                     help="launch a load's copies to the cards and wait once (patch_deferred_upload.py); use without --parallel-upload")
     ap.add_argument("--prefetch", type=int, default=0,
@@ -247,7 +249,9 @@ def main() -> None:
             evict(first)
     model_cached = cached_gb(a.model)
 
-    args = [str(BIN / "llama-completion"), "-m", str(a.model), "-ngl", "99", "-sm", a.sm, "-ts", "1,1",
+    bin_dir = BIN.parent.parent / a.build_dir / "bin" if a.build_dir else BIN
+    assert (bin_dir / "llama-completion").exists(), f"no llama-completion in {bin_dir}"
+    args = [str(bin_dir / "llama-completion"), "-m", str(a.model), "-ngl", "99", "-sm", a.sm, "-ts", "1,1",
             "-c", "8192", "-fa", "on", "-ub", "1", "-b", "512", "--moe-stream-cache", f"{a.slots}s",
             "--moe-stream-io-threads", str(a.io_threads), "-cnv", "-st", "--jinja", "-p", PROMPT,
             "-n", str(a.n_predict), "--temp", "0", "--top-k", "1", "--seed", "1", "--no-warmup", "-lv", "4"]  # fmt: skip
@@ -263,7 +267,7 @@ def main() -> None:
     t0 = time.time()
     with open(out / "completion.log", "w") as fh:
         proc = subprocess.Popen(args, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                env=dict(os.environ, LD_LIBRARY_PATH=str(BIN),
+                                env=dict(os.environ, LD_LIBRARY_PATH=str(bin_dir),
                                          LLAMA_MOE_STREAM_READ_CHUNK_KB=str(a.read_chunk_kb),
                                          LLAMA_MOE_STREAM_READ_THREADS=str(a.read_threads),
                                          LLAMA_MOE_STREAM_OVERLAP=str(int(a.overlap)),
@@ -314,6 +318,7 @@ def main() -> None:
         "stream_stall": grab(r"moe stream: (load stall[^\n]*)"),
         "stream_io": grab(r"moe stream: (io per load[^\n]*)"),
         "stream_split": grab(r"moe stream: (stall split[^\n]*)"),
+        "build_dir": a.build_dir or BIN.parent.name, "bin_dir": str(bin_dir),
         "defer_sync": a.defer_sync, "defer_logged": "waits for them once" in log,
         "spin_us": a.spin_us, "upload_spin_us": a.upload_spin_us, "env": extra_env, "threads": a.threads,
         "allreduce": grab(r"(NCCL not compiled in[^\n]*|initialized AllReduce pipeline[^\n]*|NCCL[^\n]*initiali[sz]ed[^\n]*)"),
