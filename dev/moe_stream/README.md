@@ -1247,3 +1247,19 @@ The operator (2026-11-29): "Can you prep the machine for restart so that we can 
 - With the display manager stopped card 0 reaches card 1's rate (11.8 GB/s): 60 %. Otherwise it is the slot or the link.
 - The model follows the benchmark in part only: a gain of x % in the links' rate lowers the 4.52 ms floor by x %, and the stall is 0.6 ms above the floor for reasons not found. More than 1.5 % over the same boot's reference counts as paying; a restart alone may move the base by a per cent or two (it moved 3 % between yesterday evening and this morning without one).
 - Every text October's with 117,956 misses.
+
+### Step 20, before the restart: read requests of 4096 bytes (2026-11-29 11:57, `results/upload_bench_20261129_115732.json`)
+
+The operator ran `10_mrrs.sh 4096` (both cards: Device Control 0x593f, maximum read request 4096 bytes) and `20_iommu.sh on` (`grub.cfg` carries `iommu.passthrough=1` on 4 kernel lines; the saved default entry is `gnulinux-simple-308ad6b5-…`). The benchmark again, the IOMMU still translating:
+
+| pattern | 512 bytes (10:44) | 4096 bytes |
+|---|---|---|
+| the loader's (a wait after every copy) | 11.04 / 11.81 GB/s | 11.10 / 11.81 |
+| queued, one wait at the end | 11.27 / 11.94 | 11.26 / 11.94 |
+| pieces of 200 MB | 11.29 / 12.00 | 11.30 / 12.01 |
+| the loader's, from 2 MiB pages | 11.29 / 11.96 | 11.20 / 11.96 |
+
+- **The read request size is not a lever:** every figure is within 0.8 % of its 512-byte one, as registered (65 %). No model run followed.
+- What the cards send upstream did not change either: card 1 sent 1,432 MB/s for 13,480 MB/s received during the benchmark (`results/upload_bench_20261129_mrrs4096/dmon_during_bench.txt`), 10.6 %, against 11.2 % in a model run at 512 bytes. Either the cards do not ask in larger requests when allowed to, or that traffic is not the requests.
+- **Seen in the same counters:** card 1 receives 13.48 GB/s on the wire for 11.81 GB/s of data, 14 % of framing, and the wire's raw rate is 15.75 GB/s. So the link is 86 % full of packets while it delivers 75 % of its raw rate as data; with 256-byte payloads the framing would be about 8 %. The host seems to answer the cards' reads in packets smaller than the 256 bytes allowed (my reading of the ratio, not measured directly), and that, not anything the loader does, is most of the distance between 12 and 14 GB/s.
+- The setting falls back to 512 at the restart.
