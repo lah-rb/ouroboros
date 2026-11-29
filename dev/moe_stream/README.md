@@ -989,4 +989,60 @@ Both texts October's, 117,956 misses, 44.46 % of loads from the RAM cache, as la
 
 - **Both links hold 16 GT/s through the whole run.** 36,154 samples at 195 a second. Card 0 never left 16 GT/s. Card 1 rose from 2.5 to 16 GT/s 0.35 s after the run started, stayed there for all 103.5 s of generation without one change, and fell back 1.6 s after the process ended (5 GT/s, then 2.5 GT/s 1.8 s later). The expectation held; the link speed is not a lever.
 - **The registered band was missed, and not by the sampler.** The sampled run was 3.0 % under last night's base, outside the 1 % I registered as the sign of a disturbed run. The control without the sampler is the same to 0.08 % (406.79 against 406.48 ms a token), so the sampler does not disturb and the link reading stands. I registered the band as a test of the sampler and it turned out to test the morning instead.
-- **The base is 3 % lower this morning (read after the fact, cause not tested).** The loss is on the upload side: 2.156 → 2.251 ms a load (+4.4 %), reads level (+0.6 %). Card 0 carries a remote-desktop session this morning: RustDesk's connection manager started at 08:42, seven minutes before the run (RustDesk 318 MiB and `gnome-remote-desktop` 260 MiB on the card; 1,053 MiB in use against 697 last night, 111 W at 2 % utilisation). That is a candidate and no more: I did not close the operator's session to test it. It is one more reason to compare arms only inside one window.
+- **The base is 3 % lower this morning (read after the fact, cause not tested).** The loss is on the upload side: 2.156 → 2.251 ms a load (+4.4 %), reads level (+0.6 %). Card 0 carries a remote-desktop session this morning: RustDesk's connection manager started at 08:42, seven minutes before the run (RustDesk 318 MiB and `gnome-remote-desktop` 260 MiB on the card; 1,053 MiB in use against 697 last night, 111 W at 2 % utilisation). That is a candidate and no more: I did not close the operator's session to test it. It is one more reason to compare arms only inside one window. **Withdrawn the same morning.** The operator: "It is not likely rustdesk as I usually remote into this machine to work and it has been running this whole time through Olmo and Mimo work." The runs' own logs agree: on 2026-11-28 at 20:37 the encoder on card 0 was at 6–8 % with the same traffic as this morning (`pcie_dmon.txt` of `mimo_measure_20261128_203658_*`) and that run was 2.543 tok/s; the runs at 23:33–23:52 with the encoder idle were 2.556–2.575. A session costs 1 % at the most, so this morning's 3 % has no known cause.
+
+## Step 17: a profile of the host side (2026-11-29 morning; the operator lifted the block on `perf`)
+
+The operator set `kernel.perf_event_paranoid=0` and `kernel.kptr_restrict=0` (until the next boot). One run of the best configuration with three recordings beside it (`perf_profile.py`, `results/perf_20261129_091105/perf_window.sh`):
+- every CPU's on-CPU samples for the whole run (cycles, 499 a second, kernel call chains);
+- for 15 s of the generation, every context switch of every thread of `llama-completion` with the kernel stack it blocked in and the time it came back: off-CPU time by reason;
+- for the same 15 s, the main thread's on-CPU samples with full call chains;
+- each thread's CPU time from the scheduler's counters and the size of the output, once a second.
+
+Found while setting up, before any run: both cards are behind the IOMMU in translated mode (their groups' type is `DMA-FQ`; the kernel command line sets nothing about it), and the loader's 96 GiB cache is `cudaMallocHost` memory. What the translation costs the cards' own transfers cannot be seen from the host; what it costs the CPUs can.
+
+**Registered 2026-11-29 09:11, before the run.** A token this morning is 406.5–406.8 ms: 69 × 5.46 ms of stall (377 ms) and about 30 ms outside it.
+- **E1, the claim step 16 ended on** ("the time is in waits on the drives and the cards, not in compiled code"): on the main thread, llama.cpp's own code (the binary, `libllama`, the `libggml` libraries and the C++ runtime under them) is **under 20 ms a token (5 %)**; I expect 5–15 ms and am about 70 % sure of the mark. More than 20 ms would be a software lever and the call chains name it. The rest of the main thread's token is blocked (waiting for loads) or inside the NVIDIA libraries and driver.
+- **E2:** the I/O workers and the readers spend under 10 % of their on-CPU time copying memory; their time off the CPU is in the drives' reads and in the NVIDIA driver.
+- **E3:** the kernel's IOMMU work (map, unmap, flush queue) is **under 3 % of all on-CPU samples during generation** (about 60 % sure). Above that, a boot with the IOMMU in passthrough is worth the operator's reboot on the CPU side alone.
+- **E4:** everything that is not `llama-completion` or the kernel working for it (the desktop, RustDesk, `gnome-remote-desktop`, VS Code and this session) takes under one CPU of the 32 during generation.
+- **E5:** the profiled run is within 1.5 % of this morning's 406.5–406.8 ms a token with October's text and 117,956 misses; outside that, the recorders disturbed it and the times are read with that in mind.
+- What a host profile cannot show: time on the cards themselves, and the links.
+
+### Step 17, result (2026-11-29 09:11–09:14, `results/perf_20261129_091105/report.md`; the recordings, 600 MB, are in `~/tmp/moe_stripe/perf_20261129_091105/`)
+
+The profiled run: 401.46 ms a token (2.491 tok/s), October's text, 117,956 misses, no lost events. That is 1.3 % FASTER than the two controls twenty minutes earlier (406.5–406.8), inside the registered band, so the recorders did not slow it (E5 holds) and the base moves by more than a per cent inside one morning.
+
+**A token's 401 ms on the main thread** (its CPU time from the scheduler's counters, split by 681 samples with full call chains; its time off the CPU from every switch in a 15 s slice, 37 tokens):
+
+| | ms a token | share |
+|---|---|---|
+| blocked, waiting for a layer's expert loads (the stall) | 366.7 | 91 % |
+| inside the NVIDIA library, waiting for the cards to finish a layer (`ggml_backend_cuda_synchronize`) | 24.4 | 6.1 % |
+| inside the NVIDIA library otherwise (sending the routing, the AllReduce 1.3 ms, starting the kernels) | 5.1 | 1.3 % |
+| llama.cpp's own code | 6.0 | 1.5 % |
+
+llama.cpp's own 6.0 ms: the remap operation 1.8, the two-card backend looking up where each tensor lives (`get_split_state`) 1.4, the check whether the CUDA graph must be rebuilt 0.7, the rest under 0.4 each (the sampler 0.25).
+
+**The other threads during a token** (ms a token summed over the group; a token is 401 ms, so 32 threads have 12,847 ms):
+
+| group | on the CPU | off the CPU |
+|---|---|---|
+| 32 readers | 235 ms (1.8 %): the kernel's direct-read path 185, IOMMU mapping 18 | 8,785 ms (68 %) inside a drive's read; 3,767 ms (29 %) idle, nothing queued |
+| 16 upload threads (8 I/O workers and their 8 helpers) | 1,403 ms (22 %): all of it spinning in `libcuda` for a copy to a card to finish | 5,174 ms idle on a condition variable |
+
+- On average 21.9 of the 32 readers are inside a drive read (30,400 reads of 128 KiB a token, 0.29 ms each), and 3.1 of the 16 upload threads are waiting on a copy.
+- `llama-completion` uses 4.17 CPUs of the 32, 3.6 of them spinning in `libcuda` and reading the clock while a card works. Everything else on the machine uses 0.43 CPUs (VS Code 0.13, the desktop 0.08, `perf` itself 0.07, RustDesk and the screen capture about 0.08).
+
+**Against the registration.**
+- **E1 holds.** llama.cpp's own code on the main thread is 6.0 ms a token (1.5 %), under the 20 ms mark and inside the 5–15 ms I expected. Step 16's claim stands on a measurement now: compiler flags, LTO or a tidier graph walk have 6 ms to work on.
+- **E2 holds.** Nothing copies memory: the readers' CPU time is the kernel pinning the pages and building the requests (`try_get_folio`, `gup_fast_pte_range`, `bio_split_io_at`), not copies, and it is 7.7 µs of CPU a read against 290 µs in the drive.
+- **E3: missed as registered, held in the unit that means something.** I registered "under 3 % of on-CPU samples" and the count is 3.8 %. But a sample is not a slice of time here: in frequency mode a CPU that is busy a tenth of the time still gives 499 samples a second (my first table had `llama-completion` on 11.4 CPUs; the scheduler says 4.17). Weighted by cycles the IOMMU work is **1.5 % of the busy cycles, 28 ms of CPU a token** spread over 32 readers and the interrupt handlers. With 28 of 32 CPUs idle that CPU time buys nothing back, so the CPU side of the IOMMU is not a lever. What the translation costs inside the transfers themselves is still unseen from the host.
+- **E4 holds:** 0.43 CPUs for everything else.
+
+**What the profile says about the stall.** No software on the host is in the way: during the stall the main thread sleeps, the readers sit in the drives and the upload threads wait on the cards. But neither device works the whole time. The readers spend 68 % of a token inside a read and 29 % with nothing queued (a layer queues some 400 reads at once, so they are all busy or all idle); the drives deliver 9.5 GB/s over the token and about 14 GB/s while reads are queued. Each card's link carries 9.5 GB/s over the token, payload and framing (`pcie_dmon.txt`), which is 60 % of the 15.75 GB/s a PCIe 4.0 x8 link can carry; how that splits into idle time and a lower rate while a copy runs is not measured. The gaps are the pipeline's shape: a layer's loads cannot start until the layer before has been computed (0.35 ms on the cards, 0.16 ms on the host), and its last copy to the cards has to end after its last read. So the levers left on the host are three, none of them low-level tuning:
+- **Read ahead of the routing.** The readers have nothing queued for 29 % of a token; reading the next layer's likely experts into the RAM cache during that time is exact (a wrong guess only wastes a read). Its size depends on how well a layer's experts can be guessed before the layer before it has run, which is not measured.
+- **The links' rate while a copy runs,** two unseen things a root shell can test: the cards' maximum read request is the default 512 bytes (`setpci`, back at the next boot), and the IOMMU translates every transfer (one boot with `iommu.passthrough=1`). I cannot size either from here.
+- **Fewer bytes:** more RAM for the cache, or a smaller model.
+
+Not levers, by this measurement: the 24 ms a token the cards compute (6 %), llama.cpp's own 6 ms, the AllReduce's 1.3 ms, and anything about CPU time.

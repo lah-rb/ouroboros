@@ -1,0 +1,6 @@
+09:14:00 stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17: exit 0, 102373.03 ms /   255 runs   (  401.46 ms per token,     2.49 tokens per second), 172 s
+| arm | prompt / gen tok/s | stall per layer-token | per load: read / upload / total | read from the first 4 TB / boot / second 4 TB (GB) | of the bytes asked, from the drives | mean while busy (GB/s) | drives busy at once | text and misses |
+|---|---|---|---|---|---|---|---|---|
+| stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17 | 2.42 / **2.49** | 5.39 ms | 1.86 / 2.20 / 4.07 ms | 446 / 446 / 446 | 100 % | 2.95 / 2.95 / 2.95 | 3: 151, 2+: 151 of 171 s | October's, MISSES 117956 |
+wrote /home/lah-rb/Repos/ouroboros/dev/moe_stream/results/stripe_window_20261129_091108.json
+WINDOW DONE
