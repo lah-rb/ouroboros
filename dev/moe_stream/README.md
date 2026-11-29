@@ -910,3 +910,48 @@ The operator (2026-11-28): "Does Mimo v2.6 pro have a drafter style that is full
 - Verified one token a pass the text is the base's to the last character, as with DFlash.
 
 **Steps 14 and 15 together:** no drafter pays on the streamed model, whatever it is and wherever it runs. The order is no drafter (2.50), an independent one held to its surest guesses (2.43), DFlash at one token (2.23), the independent one at one token (2.12), and every longer draft below that.
+
+## Step 16: lower-level levers (2026-11-28, towards midnight)
+
+The operator (2026-11-28): "Are there any lower level optimizations in llama.cpp or its build that mighr feasibly gain more speed?" What I looked at, and what it turned up before any run:
+
+- **The CPUs' idle states.** `intel_idle` offers C1 (1 µs to leave), C2 (127 µs) and C3 (1,048 µs, the firmware's worst case). During a streamed run the 32 CPUs enter C2 and C3 60,000 times a second and stay 0.25 and 0.5 ms each time (the kernel's own counters, `results/cstate_20261128/idle_stats.py` and `ab.log`): the loader's threads sleep and wake many times inside every 5 ms layer. The main thread sleeps for the layer's loads, the I/O workers sleep between layers, the upload helpers between weights, and each wake-up waits for a CPU to come back.
+  - A first, root-free test was not valid and is recorded as such: an idle-priority spinner on every CPU (`keepawake.c`) kept all 32 out of their idle states and HALVED the speed (2.556 → 1.325 tok/s) with every core still at full frequency and 53 °C. Anything in the pipeline that yields the CPU while it spins hands it to a spinner for a scheduler tick.
+  - `patch_spin_wait.py` instead makes the loader's own waits spin before they sleep (`LLAMA_MOE_STREAM_SPIN_US` for the main thread and the I/O workers, `GGML_META_PARALLEL_SET_SPIN_US` for the upload helpers). Gate: OLMoE's text and misses unchanged with it on (`results/gate_20261128_spin/`).
+- **The two cards' exchange.** Under tensor split every layer combines partial results across the cards. The run logs say: "NCCL not compiled in; falling back to internal AllReduce. Recompile with -DGGML_CUDA_NCCL=ON for best multi-GPU performance." Direct card-to-card access is also off unless `GGML_CUDA_P2P` is set or NCCL is compiled in, although the NVLink bridge is up (4 links at 14 GB/s). NCCL 2.21.5 is on disk in the training environment's `nvidia-nccl-cu12`.
+- **Not levers:** the split decision uses regular expressions, but it is cached per tensor; CUDA already spin-waits on a machine with more CPUs than contexts; the token embedding is already on the host.
+
+**Registered 2026-11-28 23:33, before the window.** The base is step 13's best (2.543–2.556 tok/s; a token is 391 ms: 69 × 5.3 ms of stall plus ~27 ms outside it). The link time for a layer's 100 MB is about 4.1 ms, so about 1.2 ms a layer is neither reading nor uploading.
+- Spinning the main thread and the I/O workers: I expect **+3 to +12 %**; with the upload helpers spinning too, a little more.
+- `GGML_CUDA_P2P=1`: **0 to +3 %**. It can only touch the ~27 ms a token outside the stall.
+- One CPU thread instead of eight (`-t 1`; the only CPU op is the remap): 0 to +1 %.
+- An NCCL build follows in its own window: 0 to +3 %, for the same reason as P2P.
+- More than 1 % over the base counts as paying. Texts and misses as always.
+
+### Step 16, result (2026-11-28 23:33 – 2026-11-29 00:00, `results/stripe_window_20261128_233315.json`, `stripe_window_20261128_235236.json`, `stripe_window_20261128_235735.json`)
+
+| lever | gen tok/s | against the base | stall a layer-token |
+|---|---|---|---|
+| the base (step 13's best) | 2.559 | — | 5.29 ms |
+| the main thread and the I/O workers spin instead of sleeping | 2.568 | +0.3 % | 5.29 ms |
+| and the upload helpers, 0.5 ms | 2.568 | +0.3 % | 5.28 ms |
+| and the upload helpers, 3 ms | 2.568 | +0.4 % | 5.28 ms |
+| direct card-to-card access (`GGML_CUDA_P2P=1`) | 2.559 | 0.0 % | 5.29 ms |
+| one CPU thread (`-t 1`) | 2.558 | 0.0 % | 5.29 ms |
+| built with NCCL | 2.575 | (+0.6 %) | 5.24 ms |
+| the base again, NCCL taken back out | 2.535 | −0.9 % | 5.32 ms |
+
+Every text is October's with 117,956 misses, except the NCCL build's.
+
+- **None of them pays** by the registered mark of 1 %. A rebuild alone moves the base by up to 1 % (the last row), which is more than any lever here.
+- **Spinning: +0.3 %, not the +3 to +12 % I expected.** The CPUs do drop into deep idle states 60,000 times a second, but the wake-ups that cost anything are not on a token's path. The stall did not move.
+- **NCCL changes the output.** It sums the two cards' partial results in another order, so the text leaves October's after 210 of 622 characters and the routing with it (117,780 misses). Its 0.6 % is therefore not a like-for-like gain, and the build is back without it. The internal AllReduce stays, with the text every step here is checked against.
+- **Why nothing low-level is left, read from step 13's cache sweep:** the stall falls in a straight line with the share of loads served from RAM (7.26, 6.50, 5.83 and 5.38 ms at 0, 15.6, 32.3 and 45.0 %), 0.042 ms a point. That is the drives' rate for what is read and the links' rate for everything: hardware time, which no waiting strategy or library changes.
+
+**Not run, and why.**
+- The cards' PCIe maximum payload size: if the links run at 128-byte payloads, 256 would carry a few per cent more. Reading it needs root (`sudo lspci -vv`), and changing it is a kernel parameter or a firmware setting.
+- A profile of where the remaining ~25 ms a token outside the stall goes: `perf` is installed, but `kernel.perf_event_paranoid` is 4, so it needs root.
+- Sending a load's six copies with one synchronize instead of six: at most the tail after a layer's last read, a per cent or two.
+- Compiler flags, LTO or profile-guided builds: the time is in waits on the drives and the cards, not in compiled code.
+
+The build keeps `patch_spin_wait.py` (off unless its switches are set) and is configured without NCCL.

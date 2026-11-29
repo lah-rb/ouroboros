@@ -217,6 +217,11 @@ def main() -> None:
                     help="O_DIRECT with the chunked reads, the overlap and the pinned staging (patch_direct_chunked.py)")
     ap.add_argument("--parallel-upload", action="store_true",
                     help="a split slab goes to both GPUs at once (patch_parallel_upload.py, GGML_META_PARALLEL_SET=1)")
+    ap.add_argument("--spin-us", type=int, default=0,
+                    help="the main thread and the I/O workers spin this long before sleeping (patch_spin_wait.py)")
+    ap.add_argument("--upload-spin-us", type=int, default=0, help="the upload helpers and their callers likewise")
+    ap.add_argument("--env", action="append", default=[], metavar="KEY=VALUE", help="a further environment variable for the run")
+    ap.add_argument("--threads", type=int, default=0, help="-t for llama-completion (0 = its default)")
     ap.add_argument("--uring", type=int, default=0, choices=(0, 1, 2),
                     help="chunk reads through io_uring: 1 = a ring per I/O thread, a whole load in flight (patch_uring.py); "
                          "2 = one ring in place of the reader pool, in queue order, --read-threads in flight (patch_uring_fifo.py)")
@@ -241,6 +246,9 @@ def main() -> None:
             "-n", str(a.n_predict), "--temp", "0", "--top-k", "1", "--seed", "1", "--no-warmup", "-lv", "4"]  # fmt: skip
     if a.direct or a.direct_chunked:
         args.append("--moe-stream-direct")
+    if a.threads:
+        args += ["-t", str(a.threads)]
+    extra_env = dict(kv.split("=", 1) for kv in a.env)
     dmon_log = open(out / "pcie_dmon.txt", "w")
     dmon = subprocess.Popen(["nvidia-smi", "dmon", "-s", "tu", "-d", "1"], stdout=dmon_log,
                             stderr=subprocess.STDOUT)  # fmt: skip
@@ -257,6 +265,8 @@ def main() -> None:
                                          GGML_META_PARALLEL_SET=str(int(a.parallel_upload)),
                                          LLAMA_MOE_STREAM_RAM_CACHE_GB=str(a.ram_cache_gb),
                                          LLAMA_MOE_STREAM_URING=str(a.uring),
+                                         LLAMA_MOE_STREAM_SPIN_US=str(a.spin_us),
+                                         GGML_META_PARALLEL_SET_SPIN_US=str(a.upload_spin_us), **extra_env,
                                          LLAMA_MOE_STREAM_PINNED=str(int(a.pinned))))  # fmt: skip
         stop, rows = threading.Event(), []
         th = threading.Thread(target=sample, args=(proc.pid, stop, rows), daemon=True)
@@ -291,6 +301,8 @@ def main() -> None:
         "stream_hits": grab(r"moe stream: (remap calls[^\n]*)"),
         "stream_stall": grab(r"moe stream: (load stall[^\n]*)"),
         "stream_io": grab(r"moe stream: (io per load[^\n]*)"),
+        "spin_us": a.spin_us, "upload_spin_us": a.upload_spin_us, "env": extra_env, "threads": a.threads,
+        "allreduce": grab(r"(NCCL not compiled in[^\n]*|initialized AllReduce pipeline[^\n]*|NCCL[^\n]*initiali[sz]ed[^\n]*)"),
         "uring": a.uring, "uring_logged": "through io_uring" in log, "ram_cache_gb": a.ram_cache_gb, "stream_ram": grab(r"moe stream: (ram cache[^\n]*)"),
         "ram_alloc": grab(r"MoE expert streaming (RAM cache:[^\n]*)"),
         # per drive (by role, see SERIALS): the peak second, the mean over its busy seconds, how many it was busy

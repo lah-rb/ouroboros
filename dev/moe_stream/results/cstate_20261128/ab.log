@@ -1,0 +1,16 @@
+23:24:01 stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17: exit 0, 99777.93 ms /   255 runs   (  391.29 ms per token,     2.56 tokens per second), 169 s
+keepawake: 32 idle-class spinners
+23:29:10 stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17: exit 0, 192460.49 ms /   255 runs   (  754.75 ms per token,     1.32 tokens per second), 307 s
+== as it is
+over 169 s, all 32 CPUs:
+  C1_ACPI  entries    5325368  (    31477 /s)  time in state    712.1 cpu-s ( 13.2 % of all CPU time)
+  C2_ACPI  entries    4566425  (    26991 /s)  time in state   1145.3 cpu-s ( 21.2 % of all CPU time)
+  C3_ACPI  entries    5637208  (    33321 /s)  time in state   2905.7 cpu-s ( 53.7 % of all CPU time)
+  POLL     entries      15286  (       90 /s)  time in state      0.7 cpu-s (  0.0 % of all CPU time)
+== every CPU kept awake
+over 307 s, all 32 CPUs:
+  C1_ACPI  entries          0  (        0 /s)  time in state      0.0 cpu-s (  0.0 % of all CPU time)
+  C2_ACPI  entries          0  (        0 /s)  time in state      0.0 cpu-s (  0.0 % of all CPU time)
+  C3_ACPI  entries          0  (        0 /s)  time in state      0.0 cpu-s (  0.0 % of all CPU time)
+  POLL     entries          0  (        0 /s)  time in state      0.0 cpu-s (  0.0 % of all CPU time)
+AB DONE
