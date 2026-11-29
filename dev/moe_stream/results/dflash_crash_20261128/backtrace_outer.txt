@@ -1,0 +1,33 @@
+556:Thread 1 "llama-server" received signal SIGSEGV, Segmentation fault.
+557-0x00007ffff7ec753c in ggml_backend_meta_get_split_state(ggml_backend_meta_simple_tensor_container&, ggml_tensor const*, bool)::{lambda()#1}::operator()() const () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.so.0
+558-#404 0x00007ffff7ec776d in ggml_backend_meta_get_split_state(ggml_backend_meta_simple_tensor_container&, ggml_tensor const*, bool)::{lambda()#1}::operator()() const () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.
+559-#405 0x00007ffff7ec5612 in ggml_backend_meta_get_split_state(ggml_backend_meta_simple_tensor_container&, ggml_tensor const*, bool) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.so.0
+560-#406 0x00007ffff7ec776d in ggml_backend_meta_get_split_state(ggml_backend_meta_simple_tensor_container&, ggml_tensor const*, bool)::{lambda()#1}::operator()() const () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.
+561-#407 0x00007ffff7ec5612 in ggml_backend_meta_get_split_state(ggml_backend_meta_simple_tensor_container&, ggml_tensor const*, bool) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.so.0
+562-#408 0x00007ffff7ec776d in ggml_backend_meta_get_split_state(ggml_backend_meta_simple_tensor_container&, ggml_tensor const*, bool)::{lambda()#1}::operator()() const () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.
+563-#409 0x00007ffff7ec5612 in ggml_backend_meta_get_split_state(ggml_backend_meta_simple_tensor_container&, ggml_tensor const*, bool) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.so.0
+564-#410 0x00007ffff7ec776d in ggml_backend_meta_get_split_state(ggml_backend_meta_simple_tensor_container&, ggml_tensor const*, bool)::{lambda()#1}::operator()() const () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.
+565-#411 0x00007ffff7ec5612 in ggml_backend_meta_get_split_state(ggml_backend_meta_simple_tensor_container&, ggml_tensor const*, bool) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.so.0
+566-#412 0x00007ffff7ec776d in ggml_backend_meta_get_split_state(ggml_backend_meta_simple_tensor_container&, ggml_tensor const*, bool)::{lambda()#1}::operator()() const () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.
+567-#413 0x00007ffff7ec5612 in ggml_backend_meta_get_split_state(ggml_backend_meta_simple_tensor_container&, ggml_tensor const*, bool) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.so.0
+568-#414 0x00007ffff7ec776d in ggml_backend_meta_get_split_state(ggml_backend_meta_simple_tensor_container&, ggml_tensor const*, bool)::{lambda()#1}::operator()() const () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.
+569-#415 0x00007ffff7ec5612 in ggml_backend_meta_get_split_state(ggml_backend_meta_simple_tensor_container&, ggml_tensor const*, bool) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.so.0
+570-#416 0x00007ffff7ec776d in ggml_backend_meta_get_split_state(ggml_backend_meta_simple_tensor_container&, ggml_tensor const*, bool)::{lambda()#1}::operator()() const () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.
+571-#417 0x00007ffff7ec5612 in ggml_backend_meta_get_split_state(ggml_backend_meta_simple_tensor_container&, ggml_tensor const*, bool) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.so.0
+572-#418 0x00007ffff7ed2e77 in ggml_backend_meta_buffer_init_tensor_impl(ggml_backend_meta_simple_tensor_container&, ggml_tensor*) [clone .isra.0] () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.so.0
+573-#419 0x00007ffff7ed41ba in ggml_backend_meta_buffer_init_tensor(ggml_backend_buffer*, ggml_tensor*) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.so.0
+574-#420 0x00007ffff7eb8d55 in ggml_gallocr_alloc_graph () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.so.0
+575-#421 0x00007ffff7ebfb6a in ggml_backend_sched_alloc_graph () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libggml-base.so.0
+576-#422 0x00007ffff662c6ef in llama_context::process_ubatch(llama_ubatch const&, llm_graph_type, llama_memory_context_i*, ggml_status&) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama.so.0
+577-#423 0x00007ffff66361f6 in llama_context::decode(llama_batch_ext const&) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama.so.0
+578-#424 0x00007ffff7980572 in std::_Function_handler<void (), server_context_impl::decode(int&, int)::{lambda()#1}>::_M_invoke(std::_Any_data const&) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama-server-impl.so
+579-#425 0x00007ffff792e379 in server_queue::yield_to_queue(std::function<void ()>&&) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama-server-impl.so
+580-#426 0x00007ffff798ea9f in server_context_impl::decode(int&, int) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama-server-impl.so
+581-#427 0x00007ffff7990838 in server_context_impl::update_slots() () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama-server-impl.so
+582-#428 0x00007ffff79318f8 in server_queue::start_loop(long) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama-server-impl.so
+583-#429 0x00007ffff78e006e in llama_server(common_params&, int, char**, server_child&) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama-server-impl.so
+584-#430 0x00007ffff78e1ca7 in llama_server(int, char**) () from /home/lah-rb/build/moe_stream/llama.cpp/build/bin/libllama-server-impl.so
+585-#431 0x00007ffff702a601 in __libc_start_call_main (main=main@entry=0x5555555552f0 <main>, argc=argc@entry=38, argv=argv@entry=0x7fffffffccf8) at ../sysdeps/nptl/libc_start_call_main.h:59
+586-#432 0x00007ffff702a718 in __libc_start_main_impl (main=0x5555555552f0 <main>, argc=38, argv=0x7fffffffccf8, init=<optimized out>, fini=<optimized out>, rtld_fini=<optimized out>, stack_end=0x7fffffffcce8) at ../csu/libc-start.c:360
+587-#433 0x0000555555555325 in _start ()
+588-A syntax error in expression, near `._sifields._sigfault.si_addr'.

@@ -1,0 +1,51 @@
+{
+ "arm": "dflash1g2",
+ "slots": 16,
+ "ub": 2,
+ "spec": [
+  "--spec-type",
+  "draft-dflash",
+  "-md",
+  "/home/lah-rb/models/moe_stream/mimo-v2.6-pro-rl/dflash-MiMo-V2.6-Pro-RL-Q8_0.gguf",
+  "--spec-draft-n-max",
+  "1",
+  "--spec-draft-ngl",
+  "2",
+  "--spec-draft-n-ubatch",
+  "8",
+  "--spec-draft-device",
+  "CUDA1"
+ ],
+ "n_predict": 256,
+ "dir": "mimo_spec_20261128_221035_dflash1g2",
+ "load_s": 29.7,
+ "wall_s": 146.0,
+ "text": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/libration) at 282 cm\u207b\u00b9, and lattice mode at 155 cm\u207b\u00b9. Yes, calcite classic: 1085, 712, 282, 155. Aragonite: 1085 (\u03bd1), 705 and 701 (\u03bd4 doublet), 206, 154... Actually aragonite lattice modes: 206, 154, 113? Let me recall aragonite Raman: bands at 1085 (\u03bd1), 705 (\u03bd4), 700 (\u03bd4), 206, 154, ",
+ "timings": {
+  "cache_n": 0,
+  "prompt_n": 89,
+  "prompt_ms": 34943.108,
+  "prompt_per_token_ms": 392.61919101123596,
+  "prompt_per_second": 2.546997250502159,
+  "predicted_n": 256,
+  "predicted_ms": 111046.882,
+  "predicted_per_token_ms": 435.477968627451,
+  "predicted_per_second": 2.296327419620841,
+  "draft_n": 138,
+  "draft_n_accepted": 117
+ },
+ "usage": {
+  "completion_tokens": 256,
+  "prompt_tokens": 89,
+  "total_tokens": 345,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  }
+ },
+ "exit": 0,
+ "stream_hits": "remap calls = 12696, expert hits = 47085, misses = 131631 (19565 cold), hit rate = 26.35%",
+ "stream_stall": "load stall = 134683.27 ms total (10.608 ms per remap call)",
+ "stream_io": "io per load = read 2.804 ms, upload 2.919 ms, total 5.732 ms (131631 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5131 slots (96.0 GiB, pinned), hits = 58246 of 131631 loads (44.25%)",
+ "aborted": null
+}

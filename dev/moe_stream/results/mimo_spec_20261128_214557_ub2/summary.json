@@ -1,0 +1,36 @@
+{
+ "arm": "ub2",
+ "slots": 16,
+ "ub": 2,
+ "spec": [],
+ "n_predict": 256,
+ "dir": "mimo_spec_20261128_214557_ub2",
+ "load_s": 28.4,
+ "wall_s": 139.6,
+ "text": "The question: Raman spectrum of unknown white mineral with strong bands at 1086, 712, 282, 155 cm\u207b\u00b9, effervesces in dilute HCl \u2192 carbonate. Calcite: \u03bd1 symmetric stretch ~1086 cm\u207b\u00b9, \u03bd4 in-plane bend ~712 cm\u207b\u00b9, \u03bd2 out-of-plane bend ~714? Let's recall calcite Raman: 1086 (\u03bd1, CO3 symmetric stretch), 712 (\u03bd4, in-plane bending), 282 (lattice mode, Ca\u2013CO3 translation/libration), 155 (lattice mode, external). Also calcite has \u03bd2 (out-of-plane bend) at ~712? Actually \u03bd2 is IR active, Raman inactive (or weak) in calcite \u2014 the out-of-plane bend \u03bd2 at ~875 cm\u207b\u00b9 is IR active and Raman inactive (it's the \"umbrella\" mode). Wait: \u03bd2 (out-of-plane bending) is at ~875 cm\u207b\u00b9? Let's be careful.\n\nCarbonate ion CO3\u00b2\u207b (D3h",
+ "timings": {
+  "cache_n": 0,
+  "prompt_n": 89,
+  "prompt_ms": 34391.196,
+  "prompt_per_token_ms": 386.4179325842697,
+  "prompt_per_second": 2.5878716169103275,
+  "predicted_n": 256,
+  "predicted_ms": 105191.431,
+  "predicted_per_token_ms": 412.5154156862745,
+  "predicted_per_second": 2.424151830390063
+ },
+ "usage": {
+  "completion_tokens": 256,
+  "prompt_tokens": 89,
+  "total_tokens": 345,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  }
+ },
+ "exit": 0,
+ "stream_hits": "remap calls = 20725, expert hits = 61645, misses = 122554 (19760 cold), hit rate = 33.47%",
+ "stream_stall": "load stall = 130404.96 ms total (6.292 ms per remap call)",
+ "stream_io": "io per load = read 2.219 ms, upload 2.300 ms, total 4.528 ms (122554 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5131 slots (96.0 GiB, pinned), hits = 52439 of 122554 loads (42.79%)",
+ "aborted": null
+}

@@ -1,0 +1,36 @@
+{
+ "arm": "ub2",
+ "slots": 16,
+ "ub": 2,
+ "spec": [],
+ "n_predict": 8,
+ "dir": "mimo_spec_20261128_213120_ub2",
+ "load_s": 29.7,
+ "wall_s": 38.5,
+ "text": "The question: Raman spectrum of",
+ "timings": {
+  "cache_n": 0,
+  "prompt_n": 89,
+  "prompt_ms": 35028.308,
+  "prompt_per_token_ms": 393.5764943820224,
+  "prompt_per_second": 2.540802142084625,
+  "predicted_n": 8,
+  "predicted_ms": 3460.903,
+  "predicted_per_token_ms": 494.41471428571424,
+  "predicted_per_second": 2.0225935254469714
+ },
+ "usage": {
+  "completion_tokens": 8,
+  "prompt_tokens": 89,
+  "total_tokens": 97,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  }
+ },
+ "exit": 0,
+ "stream_hits": null,
+ "stream_stall": null,
+ "stream_io": null,
+ "stream_ram": null,
+ "aborted": null
+}

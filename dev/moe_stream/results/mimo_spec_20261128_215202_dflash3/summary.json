@@ -1,0 +1,25 @@
+{
+ "arm": "dflash3",
+ "slots": 16,
+ "ub": 2,
+ "spec": [
+  "--spec-type",
+  "draft-dflash",
+  "-md",
+  "/home/lah-rb/models/moe_stream/mimo-v2.6-pro-rl/dflash-MiMo-V2.6-Pro-RL-Q8_0.gguf",
+  "--spec-draft-n-max",
+  "3",
+  "--spec-draft-ngl",
+  "0"
+ ],
+ "n_predict": 256,
+ "dir": "mimo_spec_20261128_215202_dflash3",
+ "load_s": 30.7,
+ "error": "RemoteDisconnected: Remote end closed connection without response",
+ "exit": -6,
+ "stream_hits": null,
+ "stream_stall": null,
+ "stream_io": null,
+ "stream_ram": null,
+ "aborted": "GGML_ASSERT((cparams.causal_attn || cparams.n_ubatch >= n_tokens_all) && \"non-causal attention requires n_ubatch >= n_tokens\") failed"
+}

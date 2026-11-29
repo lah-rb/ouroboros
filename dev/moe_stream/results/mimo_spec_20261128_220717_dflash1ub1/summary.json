@@ -1,0 +1,49 @@
+{
+ "arm": "dflash1ub1",
+ "slots": 16,
+ "ub": 1,
+ "spec": [
+  "--spec-type",
+  "draft-dflash",
+  "-md",
+  "/home/lah-rb/models/moe_stream/mimo-v2.6-pro-rl/dflash-MiMo-V2.6-Pro-RL-Q8_0.gguf",
+  "--spec-draft-n-max",
+  "1",
+  "--spec-draft-ngl",
+  "0",
+  "--spec-draft-n-ubatch",
+  "8"
+ ],
+ "n_predict": 256,
+ "dir": "mimo_spec_20261128_220717_dflash1ub1",
+ "load_s": 30.7,
+ "wall_s": 158.5,
+ "text": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/rotation) at 282 cm\u207b\u00b9, and lattice mode (libration/rotation of CO3 about c-axis) at 155 cm\u207b\u00b9. Actually calcite lattice modes: 155 cm\u207b\u00b9 (L, translation of Ca\u00b2\u207a against CO3 along c / rotation of CO3 about c) and 282 cm\u207b\u00b9 (L, translation). Standard calcite Raman: 155 (L), 282 (L), 712 (\u03bd4), 1086 (\u03bd1), 1432 (\u03bd3, weak/broad), 1752 (\u03bd1+\u03bd4 combination). So calcite.\n\nAragonite: \u03bd1 at ",
+ "timings": {
+  "cache_n": 0,
+  "prompt_n": 89,
+  "prompt_ms": 36913.149,
+  "prompt_per_token_ms": 414.7544831460674,
+  "prompt_per_second": 2.4110649568260896,
+  "predicted_n": 256,
+  "predicted_ms": 121572.586,
+  "predicted_per_token_ms": 476.75523921568623,
+  "predicted_per_second": 2.0975123454230054,
+  "draft_n": 143,
+  "draft_n_accepted": 111
+ },
+ "usage": {
+  "completion_tokens": 256,
+  "prompt_tokens": 89,
+  "total_tokens": 345,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  }
+ },
+ "exit": 0,
+ "stream_hits": "remap calls = 26081, expert hits = 77371, misses = 131277 (19885 cold), hit rate = 37.08%",
+ "stream_stall": "load stall = 139111.24 ms total (5.334 ms per remap call)",
+ "stream_io": "io per load = read 1.823 ms, upload 2.204 ms, total 4.037 ms (131277 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5131 slots (96.0 GiB, pinned), hits = 59625 of 131277 loads (45.42%)",
+ "aborted": null
+}

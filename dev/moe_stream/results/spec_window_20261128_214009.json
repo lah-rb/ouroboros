@@ -1,0 +1,269 @@
+{
+ "arms": [
+  "base",
+  "base16",
+  "ub2",
+  "dflash1",
+  "dflash3",
+  "dflash7",
+  "dflash1ub1",
+  "dflash1g3"
+ ],
+ "runs": [
+  {
+   "arm": "base",
+   "slots": 17,
+   "ub": 1,
+   "spec": [],
+   "n_predict": 256,
+   "dir": "mimo_spec_20261128_214009_base",
+   "load_s": 28.5,
+   "wall_s": 136.2,
+   "text": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/rotation) at 282 cm\u207b\u00b9, and lattice mode (libration/rotation of CO3 about c-axis) at 155 cm\u207b\u00b9. Actually calcite lattice modes: 155 cm\u207b\u00b9 (L, translation of Ca\u00b2\u207a against CO3 along c / rotation of CO3 about c) and 282 cm\u207b\u00b9 (L, translation). Standard calcite Raman: 155 (L), 282 (L), 712 (\u03bd4), 1086 (\u03bd1), 1432 (\u03bd3, weak/broad), 1752 (\u03bd1+\u03bd4 combination). So calcite.\n\nAragonite: \u03bd1 at ",
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 35764.228,
+    "prompt_per_token_ms": 401.8452584269663,
+    "prompt_per_second": 2.4885200933178258,
+    "predicted_n": 256,
+    "predicted_ms": 100387.107,
+    "predicted_per_token_ms": 393.6749294117647,
+    "predicted_per_second": 2.540166836364753
+   },
+   "usage": {
+    "completion_tokens": 256,
+    "prompt_tokens": 89,
+    "total_tokens": 345,
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    }
+   },
+   "exit": 0,
+   "stream_hits": "remap calls = 23785, expert hits = 71646, misses = 118634 (19583 cold), hit rate = 37.65%",
+   "stream_stall": "load stall = 126347.99 ms total (5.312 ms per remap call)",
+   "stream_io": "io per load = read 1.853 ms, upload 2.154 ms, total 4.017 ms (118634 loads, chunk 128 KiB, overlap, pinned)",
+   "stream_ram": "ram cache = 5131 slots (96.0 GiB, pinned), hits = 52728 of 118634 loads (44.45%)",
+   "aborted": null
+  },
+  {
+   "arm": "base16",
+   "slots": 16,
+   "ub": 1,
+   "spec": [],
+   "n_predict": 256,
+   "dir": "mimo_spec_20261128_214302_base16",
+   "load_s": 28.4,
+   "wall_s": 137.8,
+   "text": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/rotation) at 282 cm\u207b\u00b9, and lattice mode (libration/rotation of CO3 about c-axis) at 155 cm\u207b\u00b9. Actually calcite lattice modes: 155 cm\u207b\u00b9 (L, translation of Ca\u00b2\u207a against CO3 along c / rotation of CO3 about c) and 282 cm\u207b\u00b9 (L, translation). Standard calcite Raman: 155 (L), 282 (L), 712 (\u03bd4), 1086 (\u03bd1), 1432 (\u03bd3, weak/broad), 1752 (\u03bd1+\u03bd4 combination). So calcite.\n\nAragonite: \u03bd1 at ",
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 35978.89,
+    "prompt_per_token_ms": 404.25719101123593,
+    "prompt_per_second": 2.4736727564413465,
+    "predicted_n": 256,
+    "predicted_ms": 101832.729,
+    "predicted_per_token_ms": 399.34403529411765,
+    "predicted_per_second": 2.5041065137319456
+   },
+   "usage": {
+    "completion_tokens": 256,
+    "prompt_tokens": 89,
+    "total_tokens": 345,
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    }
+   },
+   "exit": 0,
+   "stream_hits": "remap calls = 23785, expert hits = 69588, misses = 120692 (19583 cold), hit rate = 36.57%",
+   "stream_stall": "load stall = 127977.88 ms total (5.381 ms per remap call)",
+   "stream_io": "io per load = read 1.844 ms, upload 2.195 ms, total 4.049 ms (120692 loads, chunk 128 KiB, overlap, pinned)",
+   "stream_ram": "ram cache = 5131 slots (96.0 GiB, pinned), hits = 54274 of 120692 loads (44.97%)",
+   "aborted": null
+  },
+  {
+   "arm": "ub2",
+   "slots": 16,
+   "ub": 2,
+   "spec": [],
+   "n_predict": 256,
+   "dir": "mimo_spec_20261128_214557_ub2",
+   "load_s": 28.4,
+   "wall_s": 139.6,
+   "text": "The question: Raman spectrum of unknown white mineral with strong bands at 1086, 712, 282, 155 cm\u207b\u00b9, effervesces in dilute HCl \u2192 carbonate. Calcite: \u03bd1 symmetric stretch ~1086 cm\u207b\u00b9, \u03bd4 in-plane bend ~712 cm\u207b\u00b9, \u03bd2 out-of-plane bend ~714? Let's recall calcite Raman: 1086 (\u03bd1, CO3 symmetric stretch), 712 (\u03bd4, in-plane bending), 282 (lattice mode, Ca\u2013CO3 translation/libration), 155 (lattice mode, external). Also calcite has \u03bd2 (out-of-plane bend) at ~712? Actually \u03bd2 is IR active, Raman inactive (or weak) in calcite \u2014 the out-of-plane bend \u03bd2 at ~875 cm\u207b\u00b9 is IR active and Raman inactive (it's the \"umbrella\" mode). Wait: \u03bd2 (out-of-plane bending) is at ~875 cm\u207b\u00b9? Let's be careful.\n\nCarbonate ion CO3\u00b2\u207b (D3h",
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 34391.196,
+    "prompt_per_token_ms": 386.4179325842697,
+    "prompt_per_second": 2.5878716169103275,
+    "predicted_n": 256,
+    "predicted_ms": 105191.431,
+    "predicted_per_token_ms": 412.5154156862745,
+    "predicted_per_second": 2.424151830390063
+   },
+   "usage": {
+    "completion_tokens": 256,
+    "prompt_tokens": 89,
+    "total_tokens": 345,
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    }
+   },
+   "exit": 0,
+   "stream_hits": "remap calls = 20725, expert hits = 61645, misses = 122554 (19760 cold), hit rate = 33.47%",
+   "stream_stall": "load stall = 130404.96 ms total (6.292 ms per remap call)",
+   "stream_io": "io per load = read 2.219 ms, upload 2.300 ms, total 4.528 ms (122554 loads, chunk 128 KiB, overlap, pinned)",
+   "stream_ram": "ram cache = 5131 slots (96.0 GiB, pinned), hits = 52439 of 122554 loads (42.79%)",
+   "aborted": null
+  },
+  {
+   "arm": "dflash1",
+   "slots": 16,
+   "ub": 2,
+   "spec": [
+    "--spec-type",
+    "draft-dflash",
+    "-md",
+    "/home/lah-rb/models/moe_stream/mimo-v2.6-pro-rl/dflash-MiMo-V2.6-Pro-RL-Q8_0.gguf",
+    "--spec-draft-n-max",
+    "1",
+    "--spec-draft-ngl",
+    "0"
+   ],
+   "n_predict": 256,
+   "dir": "mimo_spec_20261128_214854_dflash1",
+   "load_s": 30.6,
+   "wall_s": 148.9,
+   "text": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/libration) at 282 cm\u207b\u00b9, and lattice mode at 155 cm\u207b\u00b9. Yes, calcite classic: 1085, 712, 282, 155. Aragonite: 1085 (\u03bd1), 705 and 701 (\u03bd4 doublet), 206, 154... Actually aragonite lattice modes: 206, 154, 113? Let me recall aragonite Raman: bands at 1085 (\u03bd1), 705 (\u03bd4), 700 (\u03bd4), 206, 154, ",
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 34927.849,
+    "prompt_per_token_ms": 392.44774157303374,
+    "prompt_per_second": 2.5481099623397934,
+    "predicted_n": 256,
+    "predicted_ms": 113988.509,
+    "predicted_per_token_ms": 447.0137607843138,
+    "predicted_per_second": 2.237067597752331,
+    "draft_n": 138,
+    "draft_n_accepted": 117
+   },
+   "usage": {
+    "completion_tokens": 256,
+    "prompt_tokens": 89,
+    "total_tokens": 345,
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    }
+   },
+   "exit": 0,
+   "stream_hits": "remap calls = 12696, expert hits = 47085, misses = 131631 (19565 cold), hit rate = 26.35%",
+   "stream_stall": "load stall = 134553.43 ms total (10.598 ms per remap call)",
+   "stream_io": "io per load = read 2.806 ms, upload 2.911 ms, total 5.725 ms (131631 loads, chunk 128 KiB, overlap, pinned)",
+   "stream_ram": "ram cache = 5131 slots (96.0 GiB, pinned), hits = 58244 of 131631 loads (44.25%)",
+   "aborted": null
+  },
+  {
+   "arm": "dflash3",
+   "slots": 16,
+   "ub": 2,
+   "spec": [
+    "--spec-type",
+    "draft-dflash",
+    "-md",
+    "/home/lah-rb/models/moe_stream/mimo-v2.6-pro-rl/dflash-MiMo-V2.6-Pro-RL-Q8_0.gguf",
+    "--spec-draft-n-max",
+    "3",
+    "--spec-draft-ngl",
+    "0"
+   ],
+   "n_predict": 256,
+   "dir": "mimo_spec_20261128_215202_dflash3",
+   "load_s": 30.7,
+   "error": "RemoteDisconnected: Remote end closed connection without response",
+   "exit": -6,
+   "stream_hits": null,
+   "stream_stall": null,
+   "stream_io": null,
+   "stream_ram": null,
+   "aborted": "GGML_ASSERT((cparams.causal_attn || cparams.n_ubatch >= n_tokens_all) && \"non-causal attention requires n_ubatch >= n_tokens\") failed"
+  },
+  {
+   "arm": "dflash7",
+   "slots": 16,
+   "ub": 2,
+   "spec": [
+    "--spec-type",
+    "draft-dflash",
+    "-md",
+    "/home/lah-rb/models/moe_stream/mimo-v2.6-pro-rl/dflash-MiMo-V2.6-Pro-RL-Q8_0.gguf",
+    "--spec-draft-n-max",
+    "7",
+    "--spec-draft-ngl",
+    "0"
+   ],
+   "n_predict": 256,
+   "dir": "mimo_spec_20261128_215318_dflash7",
+   "load_s": 30.7,
+   "error": "RemoteDisconnected: Remote end closed connection without response",
+   "exit": -6,
+   "stream_hits": null,
+   "stream_stall": null,
+   "stream_io": null,
+   "stream_ram": null,
+   "aborted": "GGML_ASSERT((cparams.causal_attn || cparams.n_ubatch >= n_tokens_all) && \"non-causal attention requires n_ubatch >= n_tokens\") failed"
+  },
+  {
+   "arm": "dflash1ub1",
+   "slots": 16,
+   "ub": 1,
+   "spec": [
+    "--spec-type",
+    "draft-dflash",
+    "-md",
+    "/home/lah-rb/models/moe_stream/mimo-v2.6-pro-rl/dflash-MiMo-V2.6-Pro-RL-Q8_0.gguf",
+    "--spec-draft-n-max",
+    "1",
+    "--spec-draft-ngl",
+    "0"
+   ],
+   "n_predict": 256,
+   "dir": "mimo_spec_20261128_215435_dflash1ub1",
+   "error": "the server did not come up (exit -6)",
+   "exit": -6,
+   "stream_hits": null,
+   "stream_stall": null,
+   "stream_io": null,
+   "stream_ram": null,
+   "aborted": "GGML_ASSERT((cparams.causal_attn || cparams.n_ubatch >= n_tokens_all) && \"non-causal attention requires n_ubatch >= n_tokens\") failed"
+  },
+  {
+   "arm": "dflash1g3",
+   "slots": 16,
+   "ub": 2,
+   "spec": [
+    "--spec-type",
+    "draft-dflash",
+    "-md",
+    "/home/lah-rb/models/moe_stream/mimo-v2.6-pro-rl/dflash-MiMo-V2.6-Pro-RL-Q8_0.gguf",
+    "--spec-draft-n-max",
+    "1",
+    "--spec-draft-ngl",
+    "3",
+    "--spec-draft-device",
+    "CUDA1"
+   ],
+   "n_predict": 256,
+   "dir": "mimo_spec_20261128_215515_dflash1g3",
+   "error": "the server did not come up (exit 1)",
+   "exit": 1,
+   "stream_hits": "remap calls = 0, expert hits = 0, misses = 0 (0 cold), hit rate = 0.00%",
+   "stream_stall": "load stall = 0.00 ms total (0.000 ms per remap call)",
+   "stream_io": null,
+   "stream_ram": "ram cache = 5131 slots (96.0 GiB, pinned), hits = 0 of 0 loads (0.00%)",
+   "aborted": null
+  }
+ ]
+}

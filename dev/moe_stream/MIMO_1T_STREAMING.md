@@ -79,6 +79,21 @@ Four more levers were tried one at a time on the three-member stripe (step 13 in
 - **A 1,024-token answer now takes 6.6 minutes of generation,** against about 24 minutes in October. A token is 393 ms: 69 layers × 5.3 ms of stall plus ~27 ms of compute.
 - **The PCIe links are the wall now.** About 100 MB a layer crosses two x8 links, some 4 ms of the 5.3 ms stall, and the drives sit at 40 % of what they can deliver. What is left changes the output (more cache slots by shrinking the always-loaded weights, or a reasoning budget) or needs more RAM.
 
+## Update 2026-11-28, late: the DFlash drafter slows it
+
+The model's repository ships a DFlash drafter (4.9 GB, five blocks, a block of 8 tokens). It runs on this setup: with 16 cache slots the streamed model can verify two tokens in one pass, the drafter sits on the CPU, and `llama-server` needs its stack limit lifted (the two-card split recurses deeply when the graph is rebuilt). Step 14 in `README.md`.
+
+| | generation tok/s |
+|---|---|
+| no drafter, 16 slots | 2.50 |
+| DFlash, 1 drafted token a step | 2.23 (−11 %) |
+| DFlash, up to 3 | 1.95 (−22 %) |
+| DFlash, up to 7 | 1.40 (−44 %) |
+
+- The drafter is good: 85 % of its first tokens are accepted.
+- It cannot pay here because a token's cost is loading its experts, and that does not batch: a pass that verifies two tokens takes 1.95 times as long as a pass with one. A perfect, free drafter would gain 2.7 %.
+- Every wrong draft is a wasted expert load: 9 % more loads at one drafted token, 71 % more at seven.
+
 ## Hardware
 
 | part | details |
@@ -228,7 +243,7 @@ What would make the 1T model worth it: answers the smaller model gets wrong or c
 Levers not yet pulled:
 - Done 2026-11-28: RAID0 over two drives, then over three (see the updates above).
 - A REAP-pruned Pro, with fewer experts, giving a smaller file and fewer misses.
-- Speculative decoding with the shipped DFlash and MTP drafters. This is blocked by `-ub 1`: verifying several tokens needs batches, and batches need 24 slots, which do not fit.
+- Done 2026-11-28: speculative decoding with the shipped DFlash drafter. It runs (two tokens can be verified in a pass at 16 slots), and it slows the model by 8–44 %: see the DFlash note above.
 
 ## Reproduce
 

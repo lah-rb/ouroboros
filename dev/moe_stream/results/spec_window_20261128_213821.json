@@ -1,0 +1,54 @@
+{
+ "arms": [
+  "dflash1"
+ ],
+ "runs": [
+  {
+   "arm": "dflash1",
+   "slots": 16,
+   "ub": 2,
+   "spec": [
+    "--spec-type",
+    "draft-dflash",
+    "-md",
+    "/home/lah-rb/models/moe_stream/mimo-v2.6-pro-rl/dflash-MiMo-V2.6-Pro-RL-Q8_0.gguf",
+    "--spec-draft-n-max",
+    "1",
+    "--spec-draft-ngl",
+    "0"
+   ],
+   "n_predict": 16,
+   "dir": "mimo_spec_20261128_213821_dflash1",
+   "load_s": 30.0,
+   "wall_s": 43.3,
+   "text": "The Raman spectrum: strong bands at 1086, ",
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 35742.204,
+    "prompt_per_token_ms": 401.59779775280896,
+    "prompt_per_second": 2.4900534953020808,
+    "predicted_n": 16,
+    "predicted_ms": 7508.51,
+    "predicted_per_token_ms": 500.56733333333335,
+    "predicted_per_second": 1.9977332386851716,
+    "draft_n": 7,
+    "draft_n_accepted": 7
+   },
+   "usage": {
+    "completion_tokens": 16,
+    "prompt_tokens": 89,
+    "total_tokens": 105,
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    }
+   },
+   "exit": 0,
+   "stream_hits": "remap calls = 3726, expert hits = 13630, misses = 37840 (15024 cold), hit rate = 26.48%",
+   "stream_stall": "load stall = 41454.81 ms total (11.126 ms per remap call)",
+   "stream_io": "io per load = read 3.420 ms, upload 2.540 ms, total 5.969 ms (37840 loads, chunk 128 KiB, overlap, pinned)",
+   "stream_ram": "ram cache = 5131 slots (96.0 GiB, pinned), hits = 13547 of 37840 loads (35.80%)",
+   "aborted": null
+  }
+ ]
+}

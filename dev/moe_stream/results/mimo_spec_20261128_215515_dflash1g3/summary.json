@@ -1,0 +1,26 @@
+{
+ "arm": "dflash1g3",
+ "slots": 16,
+ "ub": 2,
+ "spec": [
+  "--spec-type",
+  "draft-dflash",
+  "-md",
+  "/home/lah-rb/models/moe_stream/mimo-v2.6-pro-rl/dflash-MiMo-V2.6-Pro-RL-Q8_0.gguf",
+  "--spec-draft-n-max",
+  "1",
+  "--spec-draft-ngl",
+  "3",
+  "--spec-draft-device",
+  "CUDA1"
+ ],
+ "n_predict": 256,
+ "dir": "mimo_spec_20261128_215515_dflash1g3",
+ "error": "the server did not come up (exit 1)",
+ "exit": 1,
+ "stream_hits": "remap calls = 0, expert hits = 0, misses = 0 (0 cold), hit rate = 0.00%",
+ "stream_stall": "load stall = 0.00 ms total (0.000 ms per remap call)",
+ "stream_io": null,
+ "stream_ram": "ram cache = 5131 slots (96.0 GiB, pinned), hits = 0 of 0 loads (0.00%)",
+ "aborted": null
+}

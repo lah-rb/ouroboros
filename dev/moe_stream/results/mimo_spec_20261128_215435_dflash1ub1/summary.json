@@ -1,0 +1,24 @@
+{
+ "arm": "dflash1ub1",
+ "slots": 16,
+ "ub": 1,
+ "spec": [
+  "--spec-type",
+  "draft-dflash",
+  "-md",
+  "/home/lah-rb/models/moe_stream/mimo-v2.6-pro-rl/dflash-MiMo-V2.6-Pro-RL-Q8_0.gguf",
+  "--spec-draft-n-max",
+  "1",
+  "--spec-draft-ngl",
+  "0"
+ ],
+ "n_predict": 256,
+ "dir": "mimo_spec_20261128_215435_dflash1ub1",
+ "error": "the server did not come up (exit -6)",
+ "exit": -6,
+ "stream_hits": null,
+ "stream_stall": null,
+ "stream_io": null,
+ "stream_ram": null,
+ "aborted": "GGML_ASSERT((cparams.causal_attn || cparams.n_ubatch >= n_tokens_all) && \"non-causal attention requires n_ubatch >= n_tokens\") failed"
+}

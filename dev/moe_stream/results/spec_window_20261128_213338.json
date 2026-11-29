@@ -1,0 +1,32 @@
+{
+ "arms": [
+  "dflash1"
+ ],
+ "runs": [
+  {
+   "arm": "dflash1",
+   "slots": 16,
+   "ub": 2,
+   "spec": [
+    "--spec-type",
+    "draft-dflash",
+    "-md",
+    "/home/lah-rb/models/moe_stream/mimo-v2.6-pro-rl/dflash-MiMo-V2.6-Pro-RL-Q8_0.gguf",
+    "--spec-draft-n-max",
+    "1",
+    "--spec-draft-ngl",
+    "0"
+   ],
+   "n_predict": 16,
+   "dir": "mimo_spec_20261128_213338_dflash1",
+   "load_s": 31.1,
+   "error": "RemoteDisconnected: Remote end closed connection without response",
+   "exit": -11,
+   "stream_hits": null,
+   "stream_stall": null,
+   "stream_io": null,
+   "stream_ram": null,
+   "aborted": null
+  }
+ ]
+}

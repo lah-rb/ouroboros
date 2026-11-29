@@ -1,0 +1,49 @@
+{
+ "arm": "dflash7",
+ "slots": 16,
+ "ub": 2,
+ "spec": [
+  "--spec-type",
+  "draft-dflash",
+  "-md",
+  "/home/lah-rb/models/moe_stream/mimo-v2.6-pro-rl/dflash-MiMo-V2.6-Pro-RL-Q8_0.gguf",
+  "--spec-draft-n-max",
+  "7",
+  "--spec-draft-ngl",
+  "0",
+  "--spec-draft-n-ubatch",
+  "8"
+ ],
+ "n_predict": 256,
+ "dir": "mimo_spec_20261128_220301_dflash7",
+ "load_s": 30.5,
+ "wall_s": 216.4,
+ "text": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/libration) at 282 cm\u207b\u00b9, and lattice mode at 155 cm\u207b\u00b9. Yes, calcite classic: 1085, 712, 282, 155. Aragonite: 1085 (\u03bd1), 705 and 701 (\u03bd4 doublet), 206, 154... Actually aragonite lattice modes: 206, 154, 113? Let me recall aragonite Raman: bands at 1085 (\u03bd1), 705 (\u03bd4), 700 (\u03bd4), 206, 154, ",
+ "timings": {
+  "cache_n": 0,
+  "prompt_n": 89,
+  "prompt_ms": 34778.327,
+  "prompt_per_token_ms": 390.7677191011236,
+  "prompt_per_second": 2.559065017704848,
+  "predicted_n": 256,
+  "predicted_ms": 181611.227,
+  "predicted_per_token_ms": 712.2008901960785,
+  "predicted_per_second": 1.4040982169015352,
+  "draft_n": 426,
+  "draft_n_accepted": 194
+ },
+ "usage": {
+  "completion_tokens": 256,
+  "prompt_tokens": 89,
+  "total_tokens": 345,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  }
+ },
+ "exit": 0,
+ "stream_hits": "remap calls = 20010, expert hits = 74141, misses = 206298 (20604 cold), hit rate = 26.44%",
+ "stream_stall": "load stall = 200800.70 ms total (10.035 ms per remap call)",
+ "stream_io": "io per load = read 2.035 ms, upload 3.629 ms, total 5.674 ms (206298 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5131 slots (96.0 GiB, pinned), hits = 116609 of 206298 loads (56.52%)",
+ "aborted": null
+}

@@ -822,3 +822,54 @@ The 256-token text is October's (117,956 misses, as at 17 slots before). The 1,0
 - **What I got wrong on the way:** lever 1's size (+2 %, not +5 to +10: the uploads were already hidden behind the reads) and lever 4's sign (io_uring loses 3–5 % when it puts a whole load in flight, because the loads then finish together and their uploads bunch up). Lever 2 landed where registered.
 
 The build at `~/build/moe_stream/llama.cpp` now carries nine patches, each off unless its switch is set: `patch_tensor_split.py`, `patch_chunked_reads.py`, `patch_upload_overlap.py`, `patch_fadvise_random.py`, `patch_direct_chunked.py`, `patch_parallel_upload.py`, `patch_ram_cache.py`, `patch_uring.py`, `patch_uring_fifo.py`. It is configured with `-DLLAMA_MOE_STREAM_URING_ROOT=$HOME/build/moe_stream/liburing-dev/root`.
+
+## Step 14: the DFlash drafter on the streamed model (2026-11-28 night)
+
+The operator (2026-11-28): "Is it possible to use the built in dflash drafter on this setup? If so I would like to see if it speeds or slows the model."
+
+**It is possible.** What it took:
+- **The drafter** is a sidecar in the model's repository, not in the weights already on disk: `dflash-MiMo-V2.6-Pro-RL-Q8_0.gguf`, 4.94 GB, downloaded beside the weights. Five blocks of width 6144, a block of 8 tokens, reading the target's hidden states at layers 1, 16, 32, 48 and 70. This build has `--spec-type draft-dflash` (it lives in `llama-server`, so the harness is `measure_spec.py`, server-based).
+- **Two tokens in a pass, no more.** Step 3's note that speculation "needs batches, which need 24 slots" was too strong. A micro-batch runs in one pass when its tokens cannot need more distinct experts than the cache has slots (`n_tokens × 8 ≤ slots`, `llama-graph.cpp`); only above that does it need waves and 24 slots. With 16 slots, `-ub 2` verifies two tokens in a pass. A longer draft is verified two at a time, pass after pass.
+- **The drafter runs on the CPU.** At 16 slots 3.0 GB of VRAM is free and the drafter is 4.9 GB.
+- **A crash, and its workaround.** With the drafter attached the server segfaulted at the first token after the prompt: `ggml_backend_meta_get_split_state` (the two-card tensor split) derives a tensor's split by recursing through its sources when the target's graph is rebuilt, about 40 KB of stack a level, and ran through the 8 MB stack 208 levels down (`results/dflash_crash_20261128/`). It is deep, not endless: with the stack limit lifted for the server (`RLIMIT_STACK`, in the harness) it runs. Nothing in the streaming code is involved.
+- `patch_stats_at_exit.py` (`LLAMA_MOE_STREAM_STATS_AT_EXIT=1`) makes the loader print its statistics when the server exits; `llama-server` never prints them otherwise.
+- Smoke, 16 tokens at `--spec-draft-n-max 1`: 7 tokens drafted, 7 accepted.
+
+**The window, registered 2026-11-28 21:40 before it ran.** Step 13's best streaming configuration in every arm, each cold, 256 greedy tokens of the same chat turn through `llama-server`:
+
+| arm | slots | `-ub` | drafter |
+|---|---|---|---|
+| base | 17 | 1 | none: step 13's best, to tie this harness to `llama-completion`'s 2.543 |
+| base16 | 16 | 1 | none: the base the drafter arms are read against |
+| ub2 | 16 | 2 | none |
+| dflash1 / dflash3 / dflash7 | 16 | 2 | DFlash on the CPU, at most 1 / 3 / 7 drafted tokens a step |
+| dflash1ub1 | 16 | 1 | DFlash, verified one token a pass |
+| dflash1g3 | 16 | 2 | DFlash with three of its five blocks on the second card, if they fit |
+
+- "Speeds" is more than 2 % over base16, "slows" more than 2 % under.
+- **I expect it to be level or slower: −15 % to +3 % at one drafted token, and slower still at 3 and 7.** Two reasons. First, the cost of a token here is loading its experts, and that does not batch: the prompt ran two tokens a pass at 393–402 ms a token against ~410–418 one at a time, so the most a perfect drafter can return is about 5 %. Second, a drafted token is verified with a full expert load before anyone knows whether it is accepted, so every rejection is a wasted load.
+- `ub2` without a drafter is within 1 % of base16. Verified one token a pass, the drafter can only cost.
+- Two tokens in a pass change the float order, so a drafter arm's text may leave the base's after a while; how far they agree is recorded.
+
+### Step 14, result (2026-11-28 21:40–22:13, `results/spec_window_20261128_214009.json` and `_215630.json`)
+
+The first window's three longer arms aborted on a setting of mine: the drafter attends over its whole block, so its own micro-batch must hold the block (`--spec-draft-n-ubatch 8`); left at the target's `-ub` it asserts as soon as it drafts more than one token. The second window reran them with it set, and `dflash1` again (2.232 against 2.237).
+
+| arm | gen tok/s | against base16 | drafted / accepted | accepted by position | target passes | expert loads |
+|---|---|---|---|---|---|---|
+| base, 17 slots | 2.540 | | — | | 345 | 118,634 |
+| **base16** | **2.504** | — | — | | 345 | 120,692 |
+| ub2, no drafter | 2.424 | −3.2 % | — | | 300 | 122,554 |
+| DFlash, 1 drafted token | 2.232 | **−10.9 %** | 138 / 117 | 85 % | 184 | 131,631 |
+| DFlash, 1 token, two of its blocks on the second card | 2.296 | −8.3 % | 138 / 117 | 85 % | 184 | 131,631 |
+| DFlash, up to 3 | 1.952 | −22.1 % | 251 / 171 | 85 / 67 / 52 % | 214 | 151,328 |
+| DFlash, up to 7 | 1.404 | −43.9 % | 426 / 194 | 82 / 61 / 53 / 34 / 31 / 31 / 26 % | 290 | 206,298 |
+| DFlash, 1 token, verified one token a pass | 2.098 | −16.2 % | 143 / 111 | 78 % | 378 | 131,277 |
+
+- **The harness agrees with `llama-completion`:** base is 2.540 through the server, 2.543 in step 13.
+- **DFlash slows the model in every arm, as registered** (−15 % to +3 % expected at one drafted token; −10.9 % measured, −8.3 % with part of the drafter on a card; slower still at 3 and 7).
+- **The drafter is not the problem.** 85 % of its first tokens are accepted, and at 7 it lands 4.2 tokens a step. On a model that fits in VRAM that is a large speedup.
+- **Why it cannot pay here:** a token's cost on this setup is loading its experts, and that does not get cheaper when two tokens share a pass. One token is 399 ms; a pass with two is 777 ms, 1.95 times as much. Even a drafter that was always right and cost nothing would gain 2.7 %.
+- **And a wrong draft is paid for in full.** Its experts are read and uploaded before anyone knows it is wrong: 9 % more loads at one drafted token, 25 % at three, 71 % at seven. The drafting itself is cheap, 52 ms a step on the CPU and 34 ms with two blocks on a card.
+- **`ub2` without a drafter is 3.2 % under base16, not within the 1 % registered.** Its text leaves the base's at the fourth character: processing the prompt two tokens a pass changes the float order, and from there it is another answer with other experts. The DFlash arms at `-ub 2` follow the base's text for 236 of 615 characters; verified one token a pass the text is the base's to the end.
+- **MTP, the other sidecar, would meet the same arithmetic:** what limits it is the target's verification, not the drafter.
