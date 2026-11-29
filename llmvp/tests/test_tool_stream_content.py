@@ -1033,3 +1033,76 @@ def test_the_call_format_is_one_of_two():
     assert ToolsConfig(call_format="json").call_format == "json"
     with pytest.raises(ValueError, match="markup.*json"):
         ToolsConfig(call_format="xml")
+
+
+# ── A call that cannot be read is never the answer (2026-11-28) ──────────
+# Qwen 3.8 27B, thinking off, three answers in some hundred: the whole
+# answer was a call with no tags that the reader could not take for one,
+# and the asker was shown its JSON.
+
+
+def test_an_object_opened_as_a_list_is_read_as_the_call_it_was_meant_to_be(
+    probe_bare,
+):
+    """{"name": "card_lookup", "params": ["cards": ["Self Care"]}}: a list's
+    bracket where the brace of the parameters belongs."""
+    from tools.protocol import bare_call_as_tagged
+
+    slip = '{"name": "probe_bare", "params": ["query": "Liliel"}}'
+    for text in (f"```json\n{slip}\n```", slip, f"<tool_call>{slip}</tool_call>"):
+        call = parse_tool_call(bare_call_as_tagged(text, anywhere=True))
+        assert (call.name, call.params) == ("probe_bare", {"query": "Liliel"}), text
+    # A list that is one stays one.
+    listed = '<tool_call>{"name": "probe_bare", "params": ["Liliel"]}</tool_call>'
+    assert parse_tool_call(listed).params == {"query": ["Liliel"]}
+
+
+def test_where_an_unreadable_call_without_tags_begins(probe_bare):
+    from tools.protocol import unreadable_bare_call_from
+
+    broken = '```json\n{"name": "probe_bare", "params": {"query": }\n```'
+    assert unreadable_bare_call_from(broken) == 0
+    assert unreadable_bare_call_from('{"name": "probe_bare"}') == 0
+    after = "Let me check.\n" + broken
+    assert unreadable_bare_call_from(after) == -1  # not the first thing
+    assert unreadable_bare_call_from(after, anywhere=True) == len("Let me check.\n")
+    for text in (
+        "Yes.",
+        f"```json\n{probe_bare}\n```",  # a call that reads
+        'Here:\n```json\n{"dice": "D8"}\n```',  # other JSON
+        "An answer.\n```",  # a fence of the model's own
+        '{"name": "no_such_tool", "params": {"query": }',  # not a tool
+        f"<tool_call>{probe_bare}",  # tagged: read elsewhere
+    ):
+        assert unreadable_bare_call_from(text, anywhere=True) == -1, text
+
+
+@pytest.mark.parametrize("whole", [False, True])
+@pytest.mark.parametrize("json_calls", [False, True])
+def test_an_unreadable_call_without_tags_is_never_shown(
+    monkeypatch, probe_bare, whole, json_calls
+):
+    broken = '```json\n{"name": "probe_bare", "params": {"query": }\n```'
+    run = (
+        _run_json
+        if json_calls
+        else (lambda m, g, whole=False: _run(m, "chatml", g, whole=whole))
+    )
+    text, calls, backend = run(monkeypatch, [broken], whole=whole)
+    assert calls == [] and text == "" and len(backend.prompts) == 1
+    # Under the JSON format a call may follow words, and the words are kept.
+    if json_calls:
+        text, calls, _ = run(monkeypatch, ["Let me check.\n" + broken], whole=whole)
+        # (A stream has sent the words' line break by then, as before a call
+        # it runs.)
+        assert calls == [] and text.rstrip() == "Let me check."
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_json_format_the_bracket_slip_runs_as_a_call(monkeypatch, probe_bare, whole):
+    slip = '```json\n{"name": "probe_bare", "params": ["query": "Liliel"}}\n```'
+    text, calls, backend = _run_json(
+        monkeypatch, [slip, "Liliel is a Character."], whole=whole
+    )
+    assert calls == [("probe_bare", {"query": "Liliel"})]
+    assert len(backend.prompts) == 2 and text == "Liliel is a Character."

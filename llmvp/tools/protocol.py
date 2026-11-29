@@ -222,10 +222,29 @@ def _leading_object(body: str) -> Optional[tuple]:
     try:
         payload, end = json.JSONDecoder().raw_decode(body, lead)
     except json.JSONDecodeError:
-        return None
+        mended = _OBJECT_OPENED_AS_LIST_RE.sub(r"\1{\2", body, count=1)
+        if mended == body:
+            return None
+        try:
+            payload, end = json.JSONDecoder().raw_decode(mended, lead)
+        except json.JSONDecodeError:
+            return None
     if not isinstance(payload, dict) or not isinstance(payload.get("name"), str):
         return None
     return payload, end
+
+
+# The object of parameters opened with a list's bracket and closed with a
+# brace (Qwen 3.8 27B, thinking off, 2026-11-28, the whole of an answer):
+#
+#     {"name": "card_lookup", "params": ["cards": ["Self Care"]}}
+#
+# A key and its colon right after the bracket is no list: the bracket is a
+# slip for a brace, and with it put right the call reads. One character for
+# one, so every position in the text stays what it was.
+_OBJECT_OPENED_AS_LIST_RE = re.compile(
+    r"""("(?:params|arguments|args)"\s*:\s*)\[(\s*"(?:[^"\\]|\\.)*"\s*:)"""
+)
 
 
 # ── A call with no tags at all ───────────────────────────────────────
@@ -322,6 +341,44 @@ def bare_call_hold_from(text: str, anywhere: bool = False) -> int:
         if may_open_bare_call(text[q:]):
             return q
     return len(text)
+
+
+def unreadable_bare_call_from(text: str, anywhere: bool = False) -> int:
+    """Where in *text*, a FINISHED answer, something begins that set out to
+    be a call written without tags and cannot be read as one; -1 when there
+    is nothing of the kind.
+
+    It opens as a call does (a fence or a brace, then ``{"name": "`` and the
+    whole name of a registered tool) and is no call: its JSON does not parse,
+    or gives no parameters to a tool that requires one. While the answer was
+    being written it was held back as what may yet be a call
+    (bare_call_hold_from); at the end it used to be handed to the reader,
+    JSON and all (Qwen 3.8 27B, 2026-11-28, three answers in some hundred).
+    It is an unreadable call like one written in tags: the reader gets the
+    words before it and never the JSON."""
+    if TOOL_CALL_START in text:
+        return -1
+    starts = [0]
+    if anywhere:
+        starts += [m.end() for m in re.finditer(r"\n", text)]
+    names = {t.name for t in get_registry().list_tools()}
+    for q in starts:
+        rest = text[q:]
+        if not may_open_bare_call(rest):
+            continue
+        opened = rest.lstrip()
+        fence = _BODY_FENCE_OPEN_RE.match(opened)
+        if fence:
+            opened = opened[fence.end() :]
+        squeezed = re.sub(r"\s+", "", opened)
+        lead = '{"name":"'
+        if (
+            squeezed.startswith(lead)
+            and squeezed[len(lead) :].split('"', 1)[0] in names
+        ):
+            if '"' in squeezed[len(lead) :]:
+                return q
+    return -1
 
 
 def may_open_bare_call(text: str) -> bool:

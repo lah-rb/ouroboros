@@ -1547,6 +1547,7 @@ async def _run_tool_rounds(
         has_tool_call,
         format_tool_result,
         strip_tool_calls,
+        unreadable_bare_call_from,
     )
     from tools.registry import get_registry
 
@@ -1611,7 +1612,13 @@ async def _run_tool_rounds(
 
         # Check for a tool call in the output
         if not has_tool_call(answer):
-            # No tool call — we're done
+            # No tool call — we're done. What set out to be a call without
+            # tags and cannot be read is not the answer: the reader gets the
+            # words before it (tools/protocol.py, unreadable_bare_call_from).
+            cut = unreadable_bare_call_from(answer, anywhere=json_calls)
+            if cut != -1:
+                log.warning("⚠️ Unreadable tool call (no tags) — answering without it")
+                answer = answer[:cut].rstrip()
             log_interaction(prompt=prompt, response=answer, mode="tool")
             return CompletionOutcome(
                 text=answer,
@@ -1767,6 +1774,7 @@ async def _stream_tool_rounds(
         parse_tool_call,
         format_tool_result,
         strip_tool_calls,
+        unreadable_bare_call_from,
     )
     from tools.registry import get_registry
 
@@ -2069,6 +2077,15 @@ async def _stream_tool_rounds(
             # until it is collected; 24 seats were held that way by 16 askers,
             # 2026-11-25).
             await seat.release()
+            # What was held back as a call that may yet come, and at the end
+            # is one that cannot be read, is not sent: the reader has the
+            # words before it (tools/protocol.py, unreadable_bare_call_from).
+            cut = unreadable_bare_call_from(accumulated, anywhere=json_calls)
+            if cut != -1:
+                log.warning(
+                    "⚠️ Unreadable tool call (no tags) in stream — ending without it"
+                )
+                accumulated = accumulated[:cut]
             if len(accumulated) > yielded_up_to:
                 remaining = accumulated[yielded_up_to:].rstrip()
                 if remaining:
