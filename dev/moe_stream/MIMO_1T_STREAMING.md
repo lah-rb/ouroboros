@@ -27,6 +27,8 @@ MiMo-V2.6-Pro-RL runs on this machine at **about 0.8 tokens/s**, for both readin
 
 - **2026-11-29: 2.92 tok/s** (2.93 sustained over a 1,024-token answer, 5.8 minutes of generation), with the output unchanged: reading ahead of the routing (+5 %), and then one kernel parameter, `iommu.passthrough=1` (+14 %). See the two updates of that date below.
 
+- **2026-11-29, evening: 3.08 tok/s exact,** by loading the next layer's likeliest expert while the cards compute the current one (step 23). **And 4.1 to 5.1 tok/s if the output may differ:** a router that leans towards the experts already loaded (step 24) picks the same top token as the exact model on about 95 % of positions and leaves the perplexity where it was; what it does to hard reasoning is not measured.
+
 Whether this is useful depends on one thing: whether a 1T model's extra intelligence beats a smaller model that reaches a good answer faster. That calls for a quality-per-wall-clock comparison (see the end).
 
 ## Update 2026-11-28: the stripe, the read-ahead and the page cache
@@ -311,13 +313,15 @@ Levers not yet pulled:
        --read-chunk-kb 2048 --overlap --pinned   # October's best config
    python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17   # the best config before the read-ahead (2.54 tok/s)
    python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2   # with the read-ahead (2.92 tok/s when the kernel runs with iommu.passthrough=1)
+   python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2@ua=1   # the best exact config (3.08 tok/s)
+   python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2@ua=1@lean=0.2   # NOT exact (4.08 tok/s)
    python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128             # the same without the RAM cache (1.85)
    python dev/moe_stream/stripe_window.py --free-cache --order stripe@fadv=1@chunk=512   # the best buffered config
    python dev/moe_stream/stripe_window.py --free-cache   # one drive, the split and the stripe in one window
    ```
 
 Files in `dev/moe_stream/`:
-- `README.md`: lab notes, steps 1–21.
+- `README.md`: lab notes, steps 1–24.
 - `diskbench.py`, `validate_olmoe.py`, `run_mimo.py`, `measure_mimo.py`, `readpath_bench.py`, `resolve_merge.py`, `patch_tensor_split.py`, `patch_chunked_reads.py`, `patch_upload_overlap.py`, `resplit_by_tensor.py`.
 - Since 2026-11-28: `stripe_window.py` (arms in one window), `readahead_bench.py` (read-ahead and three-drive read bench, CPU only), `patch_fadvise_random.py`, `patch_direct_chunked.py`, `patch_parallel_upload.py`, `patch_ram_cache.py`, `patch_uring.py`, `patch_uring_fifo.py`.
 - Since 2026-11-29: `link_sampler.py`, `perf_profile.py` (the host profile), `patch_log_routing.py` and `routing_predict.py` (how well the routing can be guessed), `patch_prefetch.py` (reading ahead), `upload_bench.cpp` / `.py` (the copy benchmark), `patch_stall_split.py`, `patch_deferred_upload.py`, `reboot/` (the scripts and checklist of the restart).

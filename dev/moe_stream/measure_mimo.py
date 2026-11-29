@@ -227,6 +227,8 @@ def main() -> None:
                          "2 = one ring in place of the reader pool, in queue order, --read-threads in flight (patch_uring_fifo.py)")
     ap.add_argument("--ram-cache-gb", type=float, default=0.0,
                     help="GiB of host memory for the loader's own cache of expert slabs (patch_ram_cache.py); 0 = none")
+    ap.add_argument("--route-lean", type=float, default=0.0,
+                    help="NOT EXACT: the router's choice leans this many logits towards the experts already in a layer's slots (patch_route_lean.py)")
     ap.add_argument("--upload-ahead", type=int, default=0,
                     help="load this many of the next layer's guessed experts into its slots while the cards compute (patch_upload_ahead.py); needs --prefetch")
     ap.add_argument("--upload-ahead-top", type=int, default=0, help="... taken from the lookahead's first this many (0 = the loader's 4)")
@@ -283,6 +285,7 @@ def main() -> None:
                                          LLAMA_MOE_STREAM_PREFETCH=str(a.prefetch),
                                          LLAMA_MOE_STREAM_DEFER_SYNC=str(int(a.defer_sync)),
                                          LLAMA_MOE_STREAM_UPLOAD_AHEAD=str(a.upload_ahead),
+                                         LLAMA_MOE_STREAM_ROUTE_LEAN=str(a.route_lean),
                                          **({"LLAMA_MOE_STREAM_UPLOAD_AHEAD_TOP": str(a.upload_ahead_top)} if a.upload_ahead_top else {}),
                                          **({"LLAMA_MOE_STREAM_PREFETCH_TOP": str(a.prefetch_top)} if a.prefetch_top else {}),
                                          **({"LLAMA_MOE_STREAM_PREFETCH_POOL": str(a.prefetch_pool)} if a.prefetch_pool else {}),
@@ -324,6 +327,7 @@ def main() -> None:
         "stream_io": grab(r"moe stream: (io per load[^\n]*)"),
         "stream_split": grab(r"moe stream: (stall split[^\n]*)"),
         "build_dir": a.build_dir or BIN.parent.name, "bin_dir": str(bin_dir),
+        "route_lean": a.route_lean, "stream_lean": grab(r"moe stream: (route lean[^\n]*)"),
         "upload_ahead": a.upload_ahead, "upload_ahead_top": a.upload_ahead_top,
         "stream_ahead": grab(r"moe stream: (upload-ahead[^\n]*)"),
         "defer_sync": a.defer_sync, "defer_logged": "waits for them once" in log,

@@ -4,7 +4,8 @@
 Every load is 20 MB up the cards' links, and that is nearly all of a token's time. The router's eighth and ninth
 choices are often almost tied (cache_aware_sim.py). With LLAMA_MOE_STREAM_ROUTE_LEAN=<d> (in logits; the scores of
 a token spread about 1.04 logits) the choice of experts is made on score + d for every expert in the layer's slots,
-resident or being loaded, and on the plain score for the others. The weights the chosen experts are mixed by stay
+resident or being loaded, and on the plain score for the others (the bonus goes on the logit, before the gating
+function and before a model's own selection bias, which MiMo has). The weights the chosen experts are mixed by stay
 the router's own. This changes which experts compute a token, so the output is another one than the model's.
 
   loader   route_lean, and fill_route_lean(): d for every (layer, expert) in a slot
@@ -112,8 +113,8 @@ class llm_graph_input_pos : public llm_graph_input_i {
         ("""void llm_graph_input_pos::set_input(const llama_ubatch * ubatch) {
 """, """void llm_graph_input_moe_lean::set_input(const llama_ubatch * ubatch) {
     GGML_UNUSED(ubatch);
-    if (lean == nullptr || ms == nullptr) {
-        return;
+    if (lean == nullptr || ms == nullptr || lean->buffer == nullptr) {
+        return; // no layer of this graph took the lean
     }
     std::vector<float> data((size_t) ggml_nelements(lean));
     ms->fill_route_lean(data.data(), lean->ne[0], lean->ne[1]);
@@ -122,18 +123,26 @@ class llm_graph_input_pos : public llm_graph_input_i {
 
 void llm_graph_input_pos::set_input(const llama_ubatch * ubatch) {
 """),
-        ("""    if (selected_experts == nullptr) {
-        selected_experts = ggml_argsort_top_k(ctx0, selection_probs, n_expert_used); // [n_expert_used, n_tokens]
-""", """    if (selected_experts == nullptr) {
-        if (moe_stream_lean != nullptr && logits != nullptr && selection_probs == probs && n_expert == (int64_t) hparams.n_expert &&
-            mstream != nullptr && mstream->layer(il) != nullptr) {
-            // LLAMA_MOE_STREAM_ROUTE_LEAN (NOT exact): the experts already in this layer's slots get a bonus for the
-            // choice; the weights the chosen experts are mixed by stay the router's own
-            ggml_tensor * lean = ggml_view_1d(ctx0, moe_stream_lean, n_expert, (size_t) il*n_expert*sizeof(float));
-            selection_probs = ggml_add(ctx0, logits, lean); // [n_expert, n_tokens]
-            cb(selection_probs, "ffn_moe_scores_lean", il);
+        ("""    ggml_tensor * selection_probs = probs;
+    if (exp_probs_b != nullptr) {
+        selection_probs = ggml_add(ctx0, probs, exp_probs_b);
+""", """    ggml_tensor * selection_probs = probs;
+    if (moe_stream_lean != nullptr && logits != nullptr && n_expert == (int64_t) hparams.n_expert &&
+        mstream != nullptr && mstream->layer(il) != nullptr) {
+        // LLAMA_MOE_STREAM_ROUTE_LEAN (NOT exact): the experts already in this layer's slots get a bonus on their
+        // logit for the choice only; the weights the chosen experts are mixed by stay the router's own (probs)
+        ggml_tensor * lean   = ggml_view_1d(ctx0, moe_stream_lean, n_expert, (size_t) il*n_expert*sizeof(float));
+        ggml_tensor * leaned = ggml_add(ctx0, logits, lean); // [n_expert, n_tokens]
+        switch (gating_op) {
+            case LLAMA_EXPERT_GATING_FUNC_TYPE_SOFTMAX:       selection_probs = ggml_soft_max(ctx0, leaned); break;
+            case LLAMA_EXPERT_GATING_FUNC_TYPE_SIGMOID:       selection_probs = ggml_sigmoid(ctx0, leaned); break;
+            case LLAMA_EXPERT_GATING_FUNC_TYPE_SQRT_SOFTPLUS: selection_probs = ggml_sqrt(ctx0, ggml_softplus(ctx0, leaned)); break;
+            default:                                          selection_probs = leaned; break;
         }
-        selected_experts = ggml_argsort_top_k(ctx0, selection_probs, n_expert_used); // [n_expert_used, n_tokens]
+        cb(selection_probs, "ffn_moe_probs_lean", il);
+    }
+    if (exp_probs_b != nullptr) {
+        selection_probs = ggml_add(ctx0, selection_probs, exp_probs_b);
 """),
         ("""void llm_graph_context::build_moe_stream_hint(ggml_tensor * ffn_inp, ggml_tensor * next_norm, ggml_tensor * next_gate_inp, int il) {
     moe_stream_hint = nullptr;

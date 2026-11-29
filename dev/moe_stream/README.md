@@ -1407,3 +1407,50 @@ Every text is October's.
 - **No remote session:** not measured as such (one was always connected), but the reference's 1.3 % between an encoder at 4 % and at 7 % is the same effect in small.
 - **Not built:** the lossless coding of the weights and llama.cpp's own 6 ms, for the reasons registered.
 - **The best exact configuration is now** `stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2@ua=1`: 3.08 tok/s.
+
+## Step 24: the divergence option, a router that leans towards loaded experts (2026-11-29, late afternoon)
+
+The operator's second half: "then continue to the divergence option." `patch_route_lean.py` (`LLAMA_MOE_STREAM_ROUTE_LEAN=<d>`, in logits; a token's scores spread about 1.04 logits): the choice of a layer's eight experts is made on score + d for every expert in the layer's slots and on the plain score for the others; the weights the chosen experts are mixed by stay the router's own. One input tensor carries the bonus for every (expert, layer), refilled before each decode from the slots as the previous token left them. **This is not exact:** other experts compute the token, so the output is not the model's.
+
+Two measurements, on the best exact configuration (`…@pf=2@ua=1`, 324 ms a token):
+- **speed and loads**, the usual 256-token window at d = 0.05, 0.1, 0.2 and 0.5;
+- **how far the output moves**, with `llama-perplexity`'s comparison against the exact run's saved logits on the same text: the mean KL divergence a token, how often the top token is the same, and the perplexity (`lean_quality.py`).
+
+**Registered 2026-11-29 16:01, before the patch is applied.** Step 22's replay was open loop; closed loop I expect its savings to within a third either way.
+- Loads: −8 to −14 % at d = 0.1, −15 to −26 % at 0.2, −35 to −50 % at 0.5.
+- Speed, a token being about 36 ms plus the loads: **+7 to +13 % at 0.1, +15 to +27 % at 0.2, +40 to +70 % at 0.5.** The read-ahead and the upload-ahead guess from the plain scores and will be right less often.
+- The output: the same top token as the exact model on at least 97 % of positions at 0.1, 95 % at 0.2, and 88–95 % at 0.5; perplexity within 1 %, 2 % and 2–8 % of the exact run's. These are guesses; I have no measurement to anchor them.
+- The 256-token answer will differ from October's at every d above 0.
+- What is acceptable is the operator's to say; I report the trade.
+
+### Step 24, results (2026-11-29 16:07–16:51; `results/stripe_window_20261129_160726.json`, `results/lean_quality_20261129_162031/`, `results/lean_quality_control_20261129_164517/`; gate `results/gate_20261129_route_lean/`)
+
+**A first build did not run on the two cards.** MiMo has a selection bias for every expert (`exp_probs_b`, nearly constant within a layer), and my patch only leaned models without one, so the lean's input tensor was created and used by no layer; the two-card backend then refused to write it. The CPU gate had passed because OLMoE has no such bias. The patch now puts the bonus on the logit, before the gating function and before the model's bias, and the input skips its write if no layer took it.
+
+**Speed, the 256-token answer** (the reference is the best exact configuration, `…@pf=2@ua=1`, 323.94 and 324.09 ms a token, text October's):
+
+| lean d (logits) | a token | gen tok/s | against exact | loads | stall a layer | upload-ahead right |
+|---|---|---|---|---|---|---|
+| 0 (exact) | 324.0 ms | 3.09 | | 118,382 | 4.08 ms | 90.4 % |
+| 0.05 | 300.47 ms | 3.33 | **+7.8 %** | −7.6 % | 3.73 ms | 89.7 % |
+| 0.1 | 274.67 ms | 3.64 | **+18.0 %** | −16.2 % | 3.37 ms | 86.6 % |
+| 0.2 | 245.12 ms | 4.08 | **+32.2 %** | −26.8 % | 2.95 ms | 84.8 % |
+| 0.5 | 196.20 ms | 5.10 | **+65.1 %** | −43.9 % | 2.26 ms | 75.2 % |
+
+**How far the output moves** (`llama-perplexity` against the exact run's saved logits; the head of wikitext-2's test set, 1,024 tokens read one a pass, 512 scored):
+
+| lean d | perplexity | against exact | mean KL divergence a token | median | the same top token |
+|---|---|---|---|---|---|
+| 0 (exact) | 2.299 ± 0.178 | | | | |
+| exact once more (the control) | | 1.0002 ± 0.0002 | 0.000000 | 0.000000 | 100.0 % |
+| 0.05 | 2.269 | 0.987 ± 0.007 | 0.0098 ± 0.0013 | 0.0013 | 95.5 ± 0.9 % |
+| 0.1 | 2.268 | 0.987 ± 0.007 | 0.0141 ± 0.0028 | 0.0020 | 95.7 ± 0.9 % |
+| 0.2 | 2.274 | 0.990 ± 0.009 | 0.0175 ± 0.0023 | 0.0026 | 94.9 ± 1.0 % |
+| 0.5 | 2.264 | 0.985 ± 0.009 | 0.0269 ± 0.0036 | 0.0042 | 94.5 ± 1.0 % |
+
+- **The speed is more than registered at the small leans** (+18 % and +32 % against +7 to +13 % and +15 to +27 %) and as registered at 0.5 (+65 %). Closed loop the loads fall a little more than step 22's replay said (−16 % and −27 % against −13 % and −24 %), less at 0.5 (−44 % against −47 %).
+- **The output moves, and by about the same amount at every lean.** The control shows the comparison has no noise of its own, so all of it is the lean. Already at 0.05 the top token differs from the exact model's on 4.5 % of positions, which is under the 97 % I registered for 0.1; from there to 0.5 it goes only from 95.5 to 94.5 %, above the 88–95 % I registered. The mean divergence grows 2.7-fold from 0.05 to 0.5 while the speed gain grows eightfold. The perplexity does not move at any lean (ratios 0.985–0.990, each within two of its own errors of 1, on the same text).
+- **So the first step costs the most:** any lean flips some near-tied tokens, and a larger lean adds little to that. If a divergent run is acceptable at all, 0.2 or 0.5 is the better trade by these measures than 0.05.
+- **What this does not measure.** One text of 512 scored tokens, which the model predicts very well (a perplexity of 2.3 suggests it has largely seen it), and one prompt's answer, which stays sensible mineralogy at every lean (the answers part from October's within the first 25 characters). Whether the reasoning on hard problems holds is not known from this; that needs a task the operator trusts, run at 0 and at a lean.
+- The read-ahead and the upload-ahead still guess from the plain scores and are right less often under a lean (upload-ahead 90 → 75 %, read-ahead 75 → 54 % at 0.5); a lookahead that applied the lean itself would guess better. Not built.
+- The lean is off unless `LLAMA_MOE_STREAM_ROUTE_LEAN` is set; the loader prints a warning when it is.
