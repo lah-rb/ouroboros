@@ -1334,3 +1334,34 @@ The operator (2026-11-29): "Can you see if NCCL stacks better on this setup even
 - NCCL was in use: the build's CUDA library calls `ncclAllReduce` and prints no fallback warning, and the routing and the text differ exactly as in step 16.
 - **The output:** repeatable, as registered (both NCCL runs give the same text and the same 117,780 misses). It parts from the reference inside one sentence of the model's reasoning. One thing to see at that point: the reference calls the 282 cm⁻¹ band of calcite a lattice mode, which is the standard assignment, and the NCCL text calls it "ν2 (out-of-plane bend)", which it is not, before going on to list the same four bands. That is one sentence of one answer and says nothing about quality in general; it does show that "diverges a little" means a different chain of reasoning from the first flipped token on, not a small edit.
 - **The build stays without NCCL.** The second build directory (`~/build/moe_stream/llama.cpp/build-nccl`, 1.5 GB) is left in place; removing it is the operator's call.
+
+## Step 22: what is left without a smaller model or other hardware (2026-11-29 afternoon; offline, nothing registered)
+
+The operator (2026-11-29): "Are there any other levers you can think of to try at all other than a smaller model/quant or hardware changes?" Where a token stands: 342 ms = 69 × 4.44 ms of stall, which is the layer's 100 MB going up the two links, plus 36 ms outside it (24 ms the cards computing, 6 ms llama.cpp's own code). So a lever has to send fewer bytes, use the tenth of a token the links idle, or shorten the 36 ms. Five candidates were sized offline from the routing log of step 18 and the model's files (no GPU run, exploratory):
+
+- **Where the VRAM goes** (a run's own log): the KV cache is 475 MiB at a context of 8,192 (60 of the 70 layers attend over a 256-token window), so the context is no lever. 1.6 GB is free over both cards at 17 slots; a slot costs 1.38 GB.
+- **The slot cache replayed** (`slot_sim.py`, `results/slot_sim_20261129_142904.json`; its copy of the loader's rule gives 372,041 misses where the run had 379,763, 2 % apart):
+
+| slots a layer | the loader's rule | least recently used | the future known |
+|---|---|---|---|
+| 17 | 372,041 | +9.6 % | −16.8 % |
+| 18 | −1.7 % | | |
+| 20 | −4.7 % | | |
+| 24 | −10.4 % | | |
+
+  The same 1,173 slots split unevenly among the layers by greatest saving: −0.7 %. Early layers miss more (6.4 a token in the first third, 3.9 in the last) but gain no more from a slot.
+- **Eviction rules that see the router's scores** (`slot_policy.py`, `results/slot_policy_20261129_143014.json`): a running mean of "was in the router's top k" or of the score itself, for every expert chosen or not, in 18 variants: all between 0.9 % and 4.2 % WORSE than the loader's rule. A rule that knew the future would save 17 %, and nothing I can compute from a token's own scores gets any of it.
+- **Lossless compression of the expert weights** (18 slabs of three layers): the 4-bit codes carry 3.70–3.83 bits and the exponent byte of each block of 32 carries 0.6–1.6 bits of its 8, so an ideal coder needs 3.82 bits a weight where the file has 4.25: 10 % fewer bytes, about half of it from the exponents alone. `xz` gets 5.5 %. It would need a re-encoded copy on the drives and a decoder on the cards.
+- **A router that leans towards the experts already loaded** (`cache_aware_sim.py`, `results/cache_aware_sim_20261129_143120.json`). NOT exact, and replayed open loop (a changed layer would change later scores, which this ignores). The lean is in units of the spread of a token's scores (1.04 logits on average):
+
+| lean | loads | chosen experts not the router's own | router weight kept |
+|---|---|---|---|
+| 0.05 | −6.3 % | 4.1 % | 99.97 % |
+| 0.1 | −12.7 % | 8.6 % | 99.88 % |
+| 0.2 | −23.9 % | 16.1 % | 99.53 % |
+| 0.35 | −37.1 % | 24.7 % | 98.70 % |
+| 0.5 | −47.2 % | 31.4 % | 97.56 % |
+
+  The router's eighth and ninth choices are often nearly tied, so many loads buy almost no routing weight. This is the one large lever left, and it changes the output; what it does to the answers is not known from this.
+
+**Not sized here, by reasoning only:** uploading the next layer's guessed experts while the cards compute (the links idle about a tenth of a token; at most about half an expert a layer fits there, and a wrong guess evicts a slot); the 24 ms a token the cards compute (many small kernels and the two-card exchange; a GPU-side profile would say); llama.cpp's own 6 ms; no remote session during a run (+3.6 % on card 0's link, step 20); an 18th slot if a gigabyte can be found on each card.
