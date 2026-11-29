@@ -1263,3 +1263,49 @@ The operator ran `10_mrrs.sh 4096` (both cards: Device Control 0x593f, maximum r
 - What the cards send upstream did not change either: card 1 sent 1,432 MB/s for 13,480 MB/s received during the benchmark (`results/upload_bench_20261129_mrrs4096/dmon_during_bench.txt`), 10.6 %, against 11.2 % in a model run at 512 bytes. Either the cards do not ask in larger requests when allowed to, or that traffic is not the requests.
 - **Seen in the same counters:** card 1 receives 13.48 GB/s on the wire for 11.81 GB/s of data, 14 % of framing, and the wire's raw rate is 15.75 GB/s. So the link is 86 % full of packets while it delivers 75 % of its raw rate as data; with 256-byte payloads the framing would be about 8 %. The host seems to answer the cards' reads in packets smaller than the 256 bytes allowed (my reading of the ratio, not measured directly), and that, not anything the loader does, is most of the distance between 12 and 14 GB/s.
 - The setting falls back to 512 at the restart.
+
+### Step 20, after the restart (2026-11-29, up since 13:06): what came back, and the benchmark under passthrough
+
+- **The restart.** The same kernel; `iommu.passthrough=1` on the command line and every card's and drive's IOMMU group of type `identity`; **the three-member array assembled and mounted by itself** (as registered), `/mnt/rockolmo`, `/mnt/rockolmo2` and `/home` too. The kernel's drive names moved again (the boot drive is `nvme0n1` now). `30_after_boot.sh` said NOT READY for two false reasons: it looked for the model and the build under `$HOME`, and it was run with `sudo`, where that is root's home. The script now uses the fixed path, and says READY. The optional headless benchmark was not run.
+- **The copy benchmark** (`results/upload_bench_20261129_131006.json`, 13:10; 512-byte read requests again):
+
+| pattern | translated (10:44) | passed through | card 0 / card 1 |
+|---|---|---|---|
+| the loader's (a wait after every copy) | 11.04 / 11.81 GB/s | **11.96 / 11.97** | +8.3 % / +1.4 % |
+| queued, one wait at the end | 11.27 / 11.94 | 12.08 / 12.09 | +7.2 % / +1.3 % |
+| pieces of 200 MB | 11.29 / 12.00 | 12.14 / 12.14 | +7.5 % / +1.2 % |
+| the loader's, from 2 MiB pages | 11.29 / 11.96 | 11.96 / 11.97 | |
+
+- **Passthrough is worth 1.2–1.4 % of the links' rate,** read on card 1, where nothing else changed; inside the registered 0 to +3 %. The 2 MiB pages now add nothing, which fits: they were sparing the IOMMU the same work.
+- **Card 0 has caught up with card 1,** +7 to +8 %, and that is more than passthrough. The other thing that changed for card 0: no remote-desktop session was connected during this benchmark (card 0 holds 695 MiB and its encoder is idle), while this morning's benchmarks ran with one (1,065 MiB, and 430–450 MB/s leaving card 0 for the host even when idle: the screen being read back). So "the desktop or the slot" has a likely answer without the headless test, the remote session, but the two changes came together and it is not shown yet. The check is the 10-second benchmark with a RustDesk session connected.
+- The operator's doubt of this morning (RustDesk runs through all the work) was about the 3 % between yesterday evening and this morning; this is another quantity, card 0's link rate, and the session's cost there was measured against a card without one.
+
+**The model window. Registered 2026-11-29 13:11, before it runs:** the best configuration, the base without the read-ahead, the best again.
+- Card 0's half of a layer now takes 4.17 ms (49.9 MB at 11.96 GB/s) where it took 4.52. If the stall keeps its 0.6 ms above that floor it falls from 5.11 to about 4.76 ms and a token from 389 to about 365 ms: **I expect 362–378 ms for the best configuration (+3 to +7.5 %)** and 385–398 ms for the base.
+- More than 1.5 % over this morning's 388.4–389.7 ms counts as paying, with the caveat already registered that a restart alone can move the base.
+- How much of any gain is passthrough and how much the missing remote session cannot be told from this window; the encoder's load during each run is in its `pcie_dmon.txt`.
+- Every text October's with 117,956 misses.
+
+### Step 20, result under passthrough (2026-11-29 13:11–13:27, `results/stripe_window_20261129_131132.json`, the 1,024-token run after it; a RustDesk session connected through all of it, as this morning)
+
+| | this morning, translated | passed through | |
+|---|---|---|---|
+| the best configuration, a token | 388.4–389.7 ms (2.57 tok/s) | **342.73 · 342.23 ms (2.92 tok/s)** | **+13.6 %** |
+| the same over a 1,024-token answer | 389.2 ms (2.57, last night) | **341.27 ms (2.93 tok/s)**, 349 s of generation | |
+| the base without the read-ahead | 406.8 ms (2.46) | 351.77 ms (2.84) | +15.6 % |
+| stall a layer (best) | 5.11 ms | 4.44 ms | |
+| … with a copy in flight | 4.70 ms at 21.3 GB/s | 4.36 ms at 23.0 GB/s | |
+| … gaps between copies, and before the first | 0.34 + 0.06 ms | 0.04 + 0.04 ms | |
+| read time a load (best) | 1.19 ms | 0.65 ms | |
+| the stripe alone, 128 KiB reads, 32 / 64 readers | 15.7 / 17.0 GB/s | 17.9 / 19.9 GB/s | +13.5 / +17 % |
+
+Every text October's with 117,956 misses; the 1,024-token text is step 13's to the character with its 379,763 misses.
+
+- **It pays, and far more than I registered** (342 ms against the 362–378 I expected). MiMo runs at 2.92 tok/s; a 1,000-token answer takes 5.7 minutes.
+- **The gain is the drives, not the cards.** The links gained 1.3 % (card 1). The drives gained 13–17 % read alone, and in the run the read time a load halved and the gaps between copies closed. Under translation every 128 KiB read had its 32 pages mapped into the IOMMU for that one read, and the drive then wrote to addresses the IOMMU had not seen before. Step 17 saw the CPU's side of that, 1.5 % of the busy cycles, and I wrote that the IOMMU's CPU side was no lever and its device side unseen; the device side was the lever. (That the drive's writes were slowed by the translation is my reading of these numbers, not a measurement of it.)
+- **The 0.6 ms of step 19 is found.** With a session connected card 0's link carries 11.54 GB/s, so its half of a layer is 4.32 ms; the stall is 4.44 ms, 0.12 above the floor where it was 0.6 above. The stall was waiting for bytes the drives delivered late, which none of my three guesses was.
+- **The read-ahead is worth less now,** +2.7 % (351.8 → 342.5 ms) against +5 % under translation: with the drives quicker there is less idle time to use. It still reads 18 % more from the drives for it.
+- **Card 0 and the remote session, settled in one boot** (`results/upload_bench_20261129_passthrough/`): with no session connected the two cards are equal, 11.97 / 11.97 GB/s; with a RustDesk session 11.54 / 11.95. The session costs card 0's link 3.6 % (the screen is read back off the card, 450 MB/s even when idle, and encoded there) and card 1 nothing. So it is not the slot, and the headless test is not needed. The stall waits for card 0, so a run with no session connected should be about 3 % faster than these; not measured, all four runs had one.
+- **What a restart alone does is not separated here:** the model runs compare two boots. The benchmarks without the model put the gain on the drives, and a restart has not moved the base by more than 3 % before.
+- **Where it stands:** the stall is at card 0's link. Left on this machine: no remote session during a run (about 3 %, by the benchmark), and fewer bytes. The links' framing (step 20, before the restart) is below anything set here.
+- **Passthrough is in the boot configuration** (`/etc/default/grub.d/zz-moe-iommu-passthrough.cfg`) and stays until `20_iommu.sh off`. With it a device is not kept from reading or writing any memory; the kernel still translates for devices plugged in from outside (Thunderbolt). Keeping it is the operator's call.

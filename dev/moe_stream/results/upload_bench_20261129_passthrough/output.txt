@@ -1,0 +1,12 @@
+IOMMU passed through (iommu.passthrough=1), 512-byte read requests, 2026-11-29 after the restart of 13:06.
+upload_bench --mem malloc --devs 01 --total-gb 30, GB/s card 0 / card 1, three times each:
+                                      no remote session (13:13)   a RustDesk session connected (13:20)
+1 thread, wait after every copy, 2d   11.965 / 11.974             11.543 / 11.953
+                                      11.967 / 11.974             11.540 / 11.952
+                                      11.970 / 11.976             11.540 / 11.952
+1 thread, one wait at the end, 1d     12.088 / 12.091             11.676 / 12.072
+                                      12.084 / 12.088             11.664 / 12.071
+                                      12.090 / 12.092             11.673 / 12.071
+card 0 with the session: encoder 7-8 %, 446-465 MB/s leaving the card when idle (dmon_with_session.txt); without: 0 %, 0-2 MB/s.
+read_load.py (128 KiB O_DIRECT at random places of the stripe's files, 10 s): 17.85 GB/s on 32 threads, 19.89 GB/s on 64
+  (translated, this morning: 15.72 and 16.97)

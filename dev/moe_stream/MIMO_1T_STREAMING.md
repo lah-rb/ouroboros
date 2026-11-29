@@ -1,6 +1,6 @@
 # A 1T MoE from NVMe: MiMo-V2.6-Pro on two RTX 3090s
 
-*2026-10-14, updated 2026-11-28. The detailed lab notes are in `README.md` in this folder; this page is the method and the result.*
+*2026-10-14, updated 2026-11-29. The detailed lab notes are in `README.md` in this folder; this page is the method and the result.*
 
 ## Result
 
@@ -24,6 +24,8 @@ MiMo-V2.6-Pro-RL runs on this machine at **about 0.8 tokens/s**, for both readin
 - The reasoning it produced was correct mineralogy. With greedy decoding and a 256-token budget it was still reasoning when the budget ran out.
 
 - **2026-11-28: 2.5 tok/s** (2.57 sustained over a 1,024-token answer): a three-drive RAID0 stripe read with O_DIRECT, a 96 GiB RAM cache of expert slabs in the loader, and uploads to both cards at once. See the three updates below; October's numbers in this section were all measured with a shared page cache.
+
+- **2026-11-29: 2.92 tok/s** (2.93 sustained over a 1,024-token answer, 5.8 minutes of generation), with the output unchanged: reading ahead of the routing (+5 %), and then one kernel parameter, `iommu.passthrough=1` (+14 %). See the two updates of that date below.
 
 Whether this is useful depends on one thing: whether a 1T model's extra intelligence beats a smaller model that reaches a good answer faster. That calls for a quality-per-wall-clock comparison (see the end).
 
@@ -111,6 +113,21 @@ Step 18 uses that time. The next layer's router, applied to the current layer's 
 - The gain is smaller than the cache's share suggests because the uploads to the two cards are now the limit: each layer still sends 100 MB over the links.
 - A benchmark without the model (step 19) put a number on that limit: the two PCIe 4.0 x8 links carry 11.3 and 12.0 GB/s from pinned memory in any copy pattern, not the 14 the wire allows, and the loader's pattern already reaches 98 % of it. Queueing each card's copies separately was built and is level.
 - The whole machine was about 3 % slower that morning than the night before (2.46 against 2.54 for the same configuration, cause unknown), so the table's numbers are lower than the headline's while the comparison inside it holds.
+
+## Update 2026-11-29, afternoon: the IOMMU
+
+The last two levers lay under the software and needed root (step 20). A copy benchmark without the model (step 19) had shown that no way of issuing the copies gets the two PCIe links past 11.3 and 12.0 GB/s. Two settings were left: the size of the cards' read requests, and the IOMMU, which translated the address of every transfer of every card and drive.
+
+| | generation tok/s |
+|---|---|
+| the best configuration, IOMMU translating (the default) | 2.57 |
+| the cards' read requests 4096 bytes instead of 512 | no change in the copy benchmark |
+| `iommu.passthrough=1` on the kernel's command line | **2.92** (2.93 over 1,024 tokens) |
+
+- The gain is on the drives: the stripe alone reads at 17.9 GB/s instead of 15.7 with the same 32 readers. With translation on, every 128 KiB read had its pages mapped into the IOMMU for that one read.
+- The links gained 1.3 %. The stall of a layer is now 4.44 ms, within 0.12 ms of what the slower card's link allows for the layer's 100 MB.
+- That slower card is the one a remote-desktop session captures the screen from: with a session connected its link carries 3.6 % less.
+- The parameter removes the IOMMU's protection against a device reading or writing memory it should not; it is a setting for a machine one trusts the devices of.
 
 ## Hardware
 
@@ -293,15 +310,15 @@ Levers not yet pulled:
    python dev/moe_stream/measure_mimo.py --model <the split's part 1> --slots 16 --io-threads 8 --sm tensor \
        --read-chunk-kb 2048 --overlap --pinned   # October's best config
    python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17   # the best config before the read-ahead (2.54 tok/s)
-   python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2   # with the read-ahead (+5 %)
+   python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2   # with the read-ahead (2.92 tok/s when the kernel runs with iommu.passthrough=1)
    python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128             # the same without the RAM cache (1.85)
    python dev/moe_stream/stripe_window.py --free-cache --order stripe@fadv=1@chunk=512   # the best buffered config
    python dev/moe_stream/stripe_window.py --free-cache   # one drive, the split and the stripe in one window
    ```
 
 Files in `dev/moe_stream/`:
-- `README.md`: lab notes, steps 1–19.
+- `README.md`: lab notes, steps 1–20.
 - `diskbench.py`, `validate_olmoe.py`, `run_mimo.py`, `measure_mimo.py`, `readpath_bench.py`, `resolve_merge.py`, `patch_tensor_split.py`, `patch_chunked_reads.py`, `patch_upload_overlap.py`, `resplit_by_tensor.py`.
 - Since 2026-11-28: `stripe_window.py` (arms in one window), `readahead_bench.py` (read-ahead and three-drive read bench, CPU only), `patch_fadvise_random.py`, `patch_direct_chunked.py`, `patch_parallel_upload.py`, `patch_ram_cache.py`, `patch_uring.py`, `patch_uring_fifo.py`.
-- Since 2026-11-29: `link_sampler.py`, `perf_profile.py` (the host profile), `patch_log_routing.py` and `routing_predict.py` (how well the routing can be guessed), `patch_prefetch.py` (reading ahead).
+- Since 2026-11-29: `link_sampler.py`, `perf_profile.py` (the host profile), `patch_log_routing.py` and `routing_predict.py` (how well the routing can be guessed), `patch_prefetch.py` (reading ahead), `upload_bench.cpp` / `.py` (the copy benchmark), `patch_stall_split.py`, `patch_deferred_upload.py`, `reboot/` (the scripts and checklist of the restart).
 - `results/`.
