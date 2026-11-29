@@ -329,6 +329,60 @@ def test_every_draft_row_is_an_output_the_anchor_included():
     ]
 
 
+# ── drafting by load (model.speculative_max_streams, 2026-11-29) ──────
+# On Qwen3.8-27B on Metal the drafter gave 1.2-1.9x at 1 to 4 streams and
+# took 6 to 17% away at 8 and 16: a verify step is n_max + 1 rows a stream.
+# The owner: "Is using the drafter a decision LLMvp could potentially make on
+# the fly based on waiting requests?" It is made each step.
+
+
+def test_drafting_stands_down_past_the_stream_limit_and_takes_up_again():
+    from tests.test_batched_engine import _slot
+
+    ctx = FakeCtx()
+    a, b = FakeSampler([10, 11, 12, 13, 14, 15]), FakeSampler([20, EOG])
+    eng = _engine_with(ctx, samplers={"a": a, "b": b})
+    spec = FakeSpec(drafts=[[12, 13, 14]])
+    eng._spec, eng._spec_max_streams = spec, 1
+    ra = _req("a", [100, 101], max_tokens=16, slot=_slot(0))
+    ra._stream_id = "a"
+    rb = _req("b", [200, 201], max_tokens=16, slot=_slot(1))
+    rb._stream_id = "b"
+    eng._admit(ra)
+    eng._admit(rb)
+    eng._step()  # both prefill; a samples 10, b samples 20
+    eng._step()  # two streams writing, the limit is one: no draft asked
+    assert spec.items == [] and eng.h_draft_stand_downs == 1
+    assert "b" not in eng._streams, "b ended on its second token"
+    eng._step()  # one stream left: it drafts
+    assert spec.items == [[(0, 5, 11, 3)]]
+    assert eng._streams["a"].completion_tokens == [10, 11, 12, 13, 14, 15]
+    assert eng.h_draft_stand_downs == 1, "only the step with two writing"
+    eng._spec = None  # health() reads a real drafter's stats
+    h = eng.health()
+    assert h["draft_max_streams"] == 1 and h["draft_stand_downs"] == 1
+
+
+def test_no_limit_drafts_at_any_load_and_a_limit_below_one_is_refused():
+    from core.config import Config
+    from tests.test_batched_engine import _BATCHED_MODEL_FLAGS, _cfg
+
+    drafter = {**_BATCHED_MODEL_FLAGS, "speculative_type": "dflash",
+               "speculative_draft_model": "/m/d.gguf"}  # fmt: skip
+    assert (
+        Config.model_validate(_cfg("batched", drafter)).model.speculative_max_streams
+        is None
+    )
+    ok = Config.model_validate(
+        _cfg("batched", {**drafter, "speculative_max_streams": 4})
+    )
+    assert ok.model.speculative_max_streams == 4
+    with pytest.raises(ValueError, match="speculative_max_streams"):
+        Config.model_validate(
+            _cfg("batched", {**drafter, "speculative_max_streams": 0})
+        )
+
+
 # ── DFlash2: a selector, a lattice, equal blocks (2026-11-29) ─────────
 # The Qwen3.8-27B drafter of z-lab is the second kind. Two things about it
 # were found on the machine: its graph aborts the PROCESS when the blocks of

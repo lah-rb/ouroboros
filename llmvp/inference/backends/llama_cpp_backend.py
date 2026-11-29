@@ -1944,6 +1944,9 @@ class LlamaCppBackend(BaseBackend):
             engine._repetition_guard_factory = lambda: None
         engine._reasoning_heads = reasoning_heads
         engine._spec = self._spec
+        engine._spec_max_streams = getattr(
+            self.config.model, "speculative_max_streams", None
+        )
         asked = self._rs_ring()
         if asked:
             engine._rs_ring = self._granted_ring(primary)

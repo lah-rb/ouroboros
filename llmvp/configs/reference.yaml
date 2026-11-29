@@ -472,6 +472,8 @@ model:
   # speculative_draft_model: /path/to/dflash-kquant.gguf  # [O] required with dflash
   # speculative_n_max: 3                     # [O] int >= 1, default 3 (measured best)
   # speculative_draft_cache_type: q8_0       # [O] f16 | q8_0 | q4_0 | bf16 | f32, default q8_0
+  # speculative_max_streams: 4               # [O] int >= 1 | null: draft only while at most
+  #                                          #     this many streams write in a step (decided each step)
 
   # ── Thinking / reasoning ────────────────────────────────────────────────
   # [O] Type: bool — does the MODEL support thinking at all (a fact about the

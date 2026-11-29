@@ -638,6 +638,10 @@ class BatchedEngine:
         # rejected rows can only be cut inside this ring: 0 = no drafting.
         self._rs_ring = 0
         self.h_draft_cut_refusals = 0
+        # Draft only while at most this many streams are writing in a step
+        # (config model.speculative_max_streams); None = at any load.
+        self._spec_max_streams: Optional[int] = None
+        self.h_draft_stand_downs = 0  # steps decoded plainly for that reason
 
     # -- lifecycle -------------------------------------------------------
 
@@ -1358,6 +1362,19 @@ class BatchedEngine:
             # step undone under KV pressure cuts the last token with them.
             # No ring, or one too short for a whole block: plain decoding.
             return {}
+        if self._spec_max_streams is not None:
+            # Decided each step, on the streams writing in it: a verify step
+            # costs n_max + 1 rows a stream, and past some load that is more
+            # than the drafts give back. The drafter keeps reading the rows
+            # this step decodes, so the next step may draft again.
+            writing = sum(
+                1
+                for s in active
+                if s.phase is StreamPhase.DECODING and s.last_token is not None
+            )
+            if writing > int(self._spec_max_streams):
+                self.h_draft_stand_downs += 1
+                return {}
         items, owners = [], []
         for s in active:
             if s.phase is not StreamPhase.DECODING or s.last_token is None:
@@ -2409,6 +2426,8 @@ class BatchedEngine:
             "hybrid_scrubs": self.h_hybrid_scrubs,
             "rollback_ring": int(self._rs_ring),
             "draft_cut_refusals": self.h_draft_cut_refusals,
+            "draft_max_streams": self._spec_max_streams,
+            "draft_stand_downs": self.h_draft_stand_downs,
             "engine_fatal": str(self._fatal) if self._fatal else None,
             "speculative": self._spec.stats() if self._spec is not None else None,
         }

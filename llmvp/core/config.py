@@ -198,6 +198,16 @@ class ModelConfig(BaseModel):
     speculative_draft_model: Optional[str] = None
     speculative_n_max: int = 3
     speculative_draft_cache_type: str = "q8_0"
+    # Draft only while at most this many streams are writing in the step;
+    # with more, every stream decodes plainly that step. The choice is made
+    # each step, so drafting takes up again the moment streams finish: the
+    # drafter goes on reading every decoded row meanwhile, which is what
+    # standing down still costs. A verify step writes n_max + 1 rows a stream
+    # where a plain step writes one, and on a machine whose batches are
+    # already full that costs more than the accepted drafts give back
+    # (Qwen3.8-27B on Metal, 2026-11-29: 1.2-1.9x at 1 to 4 streams, 0.8-0.9x
+    # at 8 and 16). None = draft at any load.
+    speculative_max_streams: Optional[int] = None
     # ── THE TWO THINKING LEVERS (operator design, 2026-08-03) ──────────
     # Together these make a config instantly auditable for how it will act
     # when called, replacing the old ambiguous bool.
@@ -1040,6 +1050,14 @@ class Config(BaseModel):
                 )
             if self.model.speculative_n_max < 1:
                 raise ValueError("model.speculative_n_max must be >= 1")
+            if (
+                self.model.speculative_max_streams is not None
+                and self.model.speculative_max_streams < 1
+            ):
+                raise ValueError(
+                    "model.speculative_max_streams must be >= 1 (or unset: draft "
+                    "at any load)"
+                )
         # An INERT flow cache. Since the M8 save_state-blob path was deleted
         # (2026-07-30) the flow cache is a seq-ops mechanism only, so without
         # the resident cache there is nothing to pin onto: the request takes
