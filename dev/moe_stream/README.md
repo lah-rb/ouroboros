@@ -949,9 +949,44 @@ Every text is October's with 117,956 misses, except the NCCL build's.
 - **Why nothing low-level is left, read from step 13's cache sweep:** the stall falls in a straight line with the share of loads served from RAM (7.26, 6.50, 5.83 and 5.38 ms at 0, 15.6, 32.3 and 45.0 %), 0.042 ms a point. That is the drives' rate for what is read and the links' rate for everything: hardware time, which no waiting strategy or library changes.
 
 **Not run, and why.**
-- The cards' PCIe maximum payload size: if the links run at 128-byte payloads, 256 would carry a few per cent more. Reading it needs root (`sudo lspci -vv`), and changing it is a kernel parameter or a firmware setting.
-- A profile of where the remaining ~25 ms a token outside the stall goes: `perf` is installed, but `kernel.perf_event_paranoid` is 4, so it needs root.
+- The cards' PCIe maximum payload size: if the links run at 128-byte payloads, 256 would carry a few per cent more. Reading it needs root (`sudo lspci -vv`), and changing it is a kernel parameter or a firmware setting. *(Closed 2026-11-29: the operator read it and it is already 256, the most the ports allow; see "the cards' links" below.)*
+- A profile of where the remaining ~25 ms a token outside the stall goes: `perf` is installed, but `kernel.perf_event_paranoid` is 4, so it needs root. To lift it until the next boot: `sudo sysctl kernel.perf_event_paranoid=0 kernel.kptr_restrict=0` (the second makes kernel symbols readable); back with `=4` and `=1`.
 - Sending a load's six copies with one synchronize instead of six: at most the tail after a layer's last read, a per cent or two.
 - Compiler flags, LTO or profile-guided builds: the time is in waits on the drives and the cards, not in compiled code.
 
 The build keeps `patch_spin_wait.py` (off unless its switches are set) and is configured without NCCL.
+
+### Step 16, the cards' links: the operator's `lspci` output, and a check registered 2026-11-29 08:49 before its run
+
+The operator ran `sudo lspci -vv` and saved the payload lines (`~/maxpay.txt`, 2026-11-29 08:43). Read with the link speeds the kernel shows without root (`/sys/bus/pci/devices/*/current_link_speed`):
+
+| device | port | payload in use | the most the device and its port allow | link |
+|---|---|---|---|---|
+| card 0 (`01:00.0`) | CPU, `00:01.0` | 256 bytes | 256 | 16 GT/s x8 |
+| card 1 (`02:00.0`) | CPU, `00:01.1` | 256 bytes | 256 | 16 GT/s x8 capable; **2.5 GT/s x8 while idle** |
+| first 4 TB drive (`03:00.0`) | CPU, `00:06.0` | 256 bytes | 256 (the drive 512, the port 256) | 16 GT/s x4 |
+| the two chipset drives (`04:00.0`, `05:00.0`) | chipset, `00:1a.0` / `00:1b.0` | 256 bytes | 256 (the drives 512, the ports 256) | 16 GT/s x4 |
+
+- **The payload size is not a lever.** Every link on a token's path already runs the largest payload its root port supports. The item in "Not run" above is closed.
+- **Seen on the way:** card 1's link sits at 2.5 GT/s when the card is idle (the driver's power saving; `nvidia-smi` shows generation 1 of 4 and state P8). Card 0 holds the desktop and sits at 16 GT/s. In a streamed run the cards compute for a few milliseconds a layer and wait the rest, so the question is whether the driver ever drops a link during a run.
+
+**The check.** `link_sampler.py` reads both cards' link speed about 200 times a second beside one run of the best configuration (`stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17`, 256 tokens).
+
+Registered:
+- I expect **both links at 16 GT/s for at least 99 % of the generation's samples** (about 85 % sure). A load's upload measures 0.95 ms for about 10 MB a card, 10.5 GB/s, which 8 GT/s x8 cannot carry (7.9 GB/s), so the links are at full speed for most uploads at least.
+- A link under 16 GT/s for more than 1 % of the generation would be a lever (keep the card at its top performance level), sized by the share.
+- The run itself should land within 1 % of 2.535–2.559 tok/s with October's text and 117,956 misses; otherwise the sampler disturbed it and the reading is void.
+
+### Step 16, the cards' links: result (2026-11-29 08:49–08:56, `results/link_20261129_084937.json`, `stripe_window_20261129_084940.json`, `stripe_window_20261129_085306.json`)
+
+| run | gen tok/s | a token | stall a layer-token | per load: read / upload |
+|---|---|---|---|---|
+| last night's base (step 16, after the rebuild) | 2.535 | 394.52 ms | 5.320 ms | 1.853 / 2.156 ms |
+| this morning, the sampler beside it | 2.460 | 406.48 ms | 5.45 ms | 1.86 / 2.24 ms |
+| this morning, no sampler (the control, straight after) | 2.458 | 406.79 ms | 5.460 ms | 1.864 / 2.251 ms |
+
+Both texts October's, 117,956 misses, 44.46 % of loads from the RAM cache, as last night.
+
+- **Both links hold 16 GT/s through the whole run.** 36,154 samples at 195 a second. Card 0 never left 16 GT/s. Card 1 rose from 2.5 to 16 GT/s 0.35 s after the run started, stayed there for all 103.5 s of generation without one change, and fell back 1.6 s after the process ended (5 GT/s, then 2.5 GT/s 1.8 s later). The expectation held; the link speed is not a lever.
+- **The registered band was missed, and not by the sampler.** The sampled run was 3.0 % under last night's base, outside the 1 % I registered as the sign of a disturbed run. The control without the sampler is the same to 0.08 % (406.79 against 406.48 ms a token), so the sampler does not disturb and the link reading stands. I registered the band as a test of the sampler and it turned out to test the morning instead.
+- **The base is 3 % lower this morning (read after the fact, cause not tested).** The loss is on the upload side: 2.156 → 2.251 ms a load (+4.4 %), reads level (+0.6 %). Card 0 carries a remote-desktop session this morning: RustDesk's connection manager started at 08:42, seven minutes before the run (RustDesk 318 MiB and `gnome-remote-desktop` 260 MiB on the card; 1,053 MiB in use against 697 last night, 111 W at 2 % utilisation). That is a candidate and no more: I did not close the operator's session to test it. It is one more reason to compare arms only inside one window.
