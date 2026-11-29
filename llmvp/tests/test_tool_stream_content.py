@@ -801,6 +801,52 @@ def test_a_tool_that_requires_nothing_is_called_by_its_name_alone(probe_bare):
         get_registry().unregister("probe_all")
 
 
+def test_parameters_written_as_a_bare_value_mean_the_one_required_parameter():
+    """Qwen 3.8 27B, thinking off, 2026-11-28, twice in 75 answers: the whole
+    answer was the call with the card's name AS its params, a list where the
+    object belongs. It was no call, and the asker was shown the JSON."""
+    from tools.protocol import bare_call_as_tagged
+    from tools.registry import Tool, get_registry
+
+    registry = get_registry()
+    lookup = {
+        "type": "object",
+        "properties": {"cards": {}, "fields": {}},
+        "required": ["cards"],
+    }
+    either = {"type": "object", "properties": {"a": {}, "b": {}}, "required": []}
+    registry.register(Tool("probe_lookup", "", lookup, lambda p: ""))
+    registry.register(Tool("probe_either", "", either, lambda p: ""))
+    try:
+        for text, value in (
+            (
+                '```json\n{"name": "probe_lookup", "params": ["A", "B"]}\n```',
+                ["A", "B"],
+            ),
+            ('{"name": "probe_lookup", "params": "A"}', "A"),
+            ('```json\n{"name": "probe_lookup", "arguments": ["A"]}\n```\n', ["A"]),
+        ):
+            tagged = bare_call_as_tagged(text)
+            call = parse_tool_call(tagged)
+            assert (call.name, call.params) == ("probe_lookup", {"cards": value}), text
+            assert tagged[tagged.index("</tool_call>") :].strip() == "</tool_call>"
+        # Inside the tags it is read the same way.
+        tagged = '<tool_call>{"name": "probe_lookup", "params": ["A"]}</tool_call>'
+        assert parse_tool_call(tagged).params == {"cards": ["A"]}
+        # Which of two parameters is meant, when none is required, is a guess:
+        # it is not made, and the JSON is left as some JSON.
+        guess = '{"name": "probe_either", "params": ["A"]}'
+        assert bare_call_as_tagged(guess) == guess
+        assert parse_tool_call(f"<tool_call>{guess}</tool_call>").params == {}
+        # Nothing given is still nothing: a mention, not a call.
+        for empty in ("[]", '""', "null"):
+            mention = '{"name": "probe_lookup", "params": %s}' % empty
+            assert bare_call_as_tagged(mention) == mention
+    finally:
+        registry.unregister("probe_lookup")
+        registry.unregister("probe_either")
+
+
 def test_what_may_still_be_a_bare_call_is_held_back(probe_bare):
     from tools.protocol import may_open_bare_call
 
@@ -863,6 +909,27 @@ def test_json_format_the_fenced_call_alone(monkeypatch, probe_bare, whole):
     )
     assert calls == [("probe_bare", {"query": "Liliel"})]
     assert len(backend.prompts) == 2
+    assert text == "Liliel is a Character."
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_json_format_a_call_with_bare_value_params_runs_and_is_never_shown(
+    monkeypatch, probe_bare, whole
+):
+    """The whole of two answers seen from Qwen 3.8 27B, 2026-11-28: the value
+    given as the params themselves, once as the first thing written and once
+    after a lookup's result."""
+    bare = '```json\n{"name": "probe_bare", "params": ["Liliel"]}\n```'
+    text, calls, backend = _run_json(
+        monkeypatch,
+        [f"```json\n{probe_bare}\n```", bare, "Liliel is a Character."],
+        whole=whole,
+    )
+    assert calls == [
+        ("probe_bare", {"query": "Liliel"}),
+        ("probe_bare", {"query": ["Liliel"]}),
+    ]
+    assert len(backend.prompts) == 3
     assert text == "Liliel is a Character."
 
 

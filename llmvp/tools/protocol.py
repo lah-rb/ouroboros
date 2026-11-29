@@ -151,6 +151,8 @@ def parse_tool_call(text: str) -> Optional[ToolCallRequest]:
     if not isinstance(name, str) or not name:
         log.warning("⚠️ Tool call missing 'name' field")
         return None
+    if not params:
+        params = _bare_value_params(payload) or params
 
     return ToolCallRequest(
         name=_named_tool(name, params), params=params, raw_match=raw_match
@@ -254,6 +256,8 @@ def _bare_call(text: str):
     tool = get_registry().get(payload["name"])
     if tool is None:
         return None
+    if _bare_value_params(payload) is not None:
+        return payload, end
     if not any(
         isinstance(payload.get(k), dict) for k in ("params", "arguments", "args")
     ):
@@ -432,8 +436,9 @@ def _parse_arg_key_form(body: str):
 
 def _fit_params(name: str, params: Dict[str, Any]) -> Dict[str, Any]:
     """A lone argument named params / arguments / args whose value is NOT an
-    object, given to a tool that takes exactly one parameter, is that
-    parameter: ``card_lookup<arg_key>params</arg_key><arg_value>boat`` means
+    object, given to a tool where it can mean only one parameter (see
+    _lone_parameter), is that parameter:
+    ``card_search<arg_key>params</arg_key><arg_value>boat`` means
     ``{"query": "boat"}``. Anything less clear is left as the model wrote it,
     for the tool to refuse."""
     if len(params) != 1:
@@ -441,11 +446,53 @@ def _fit_params(name: str, params: Dict[str, Any]) -> Dict[str, Any]:
     ((key, value),) = params.items()
     if key not in ("params", "arguments", "args") or isinstance(value, dict):
         return params
-    tool = get_registry().get(name)
-    properties = (getattr(tool, "parameters", None) or {}).get("properties") or {}
-    if len(properties) != 1:
+    lone = _lone_parameter(name)
+    if lone is None:
         return params
-    return {next(iter(properties)): value}
+    return {lone: value}
+
+
+def _lone_parameter(name: str) -> Optional[str]:
+    """The one parameter a value given to tool *name* without a key can only
+    mean: the tool's only parameter, or the only one it requires. None when
+    *name* is not a tool or the choice would be a guess."""
+    tool = get_registry().get(name)
+    schema = getattr(tool, "parameters", None) or {}
+    properties = schema.get("properties") or {}
+    if len(properties) == 1:
+        return next(iter(properties))
+    required = [r for r in schema.get("required") or [] if r in properties]
+    return required[0] if len(required) == 1 else None
+
+
+# ── The parameters written as a bare value ───────────────────────────
+# Qwen 3.8 27B, thinking off, 2026-11-28, twice in 75 answers (the JSON call
+# format): the whole answer was
+#
+#     ```json
+#     {"name": "card_lookup", "params": ["Losetany Steppes"]}
+#     ```
+#
+# the card's name given AS the parameters, not under "cards". With no object
+# under "params" that was a mention and not a call, and the asker was shown
+# the JSON. The value is the tool's one required parameter: there is nothing
+# else it could be.
+def _bare_value_params(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The parameters of a call that gives a bare value (a list, a string, a
+    number) where the object of parameters belongs, when the tool it names
+    leaves no doubt which parameter is meant; else None."""
+    name = payload.get("name")
+    if not isinstance(name, str):
+        return None
+    for key in ("params", "arguments", "args"):
+        value = payload.get(key)
+        if isinstance(value, dict):
+            return None
+        if value is None or value == "" or value == []:
+            continue
+        lone = _lone_parameter(name)
+        return None if lone is None else {lone: value}
+    return None
 
 
 def has_tool_call(text: str) -> bool:
