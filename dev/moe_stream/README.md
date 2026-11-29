@@ -1365,3 +1365,45 @@ The operator (2026-11-29): "Are there any other levers you can think of to try a
   The router's eighth and ninth choices are often nearly tied, so many loads buy almost no routing weight. This is the one large lever left, and it changes the output; what it does to the answers is not known from this.
 
 **Not sized here, by reasoning only:** uploading the next layer's guessed experts while the cards compute (the links idle about a tenth of a token; at most about half an expert a layer fits there, and a wrong guess evicts a slot); the 24 ms a token the cards compute (many small kernels and the two-card exchange; a GPU-side profile would say); llama.cpp's own 6 ms; no remote session during a run (+3.6 % on card 0's link, step 20); an 18th slot if a gigabyte can be found on each card.
+
+## Step 23: the exact levers of step 22, built and measured (2026-11-29 afternoon)
+
+The operator (2026-11-29): "Make the exactness changes and measurements first, then continue to the divergence option." The exact candidates of step 22 in order of cost, under passthrough, each against the best configuration (341.3–342.7 ms a token today) in its own window:
+
+1. **An 18th slot** (`slots=18`): no code, if the memory is there.
+2. **The cards' 24 ms a token.** No profile of the cards is at hand, so two switches the CUDA backend already has: `GGML_CUDA_DISABLE_GRAPHS` (are CUDA graphs carrying the many small kernels now?) and `GGML_CUDA_GRAPH_OPT=1` (its optional reordering onto concurrent streams).
+3. **Upload-ahead** (to build): when a layer's loads are done and the cards start computing it, the links idle for about 0.4 ms. In that time the loader starts loading the likeliest guessed expert of the NEXT layer into one of that layer's slots, as a load issued early. If the guess is right the next layer finds it resident or under way; if wrong the slot holds an expert of no use, the first to be evicted.
+4. **No remote session during a run:** not mine to switch; read off any run that happens to have none.
+5. **Not built now, and why:** lossless coding of the weights (at most 10 % fewer bytes for a re-encoded copy of 500 GB and a decoder on the cards; the largest build here by far, so it waits for the operator's word after the others are in); llama.cpp's own 6 ms (under 1 % to win).
+
+**Registered 2026-11-29 15:32, before the first window.**
+- The 18th slot: I give it 40 % to fit at all (1.6 GB free over both cards, 1.38 GB needed, and the desktop's card is the tighter). If it runs: 1.7 % fewer loads and +1 to +2 %.
+- CUDA graphs disabled: if they are in use now the run slows by 2–6 % (60 %); if nothing changes they are not in effect, and making them take is a candidate.
+- `GGML_CUDA_GRAPH_OPT=1`: −1 to +2 %; if the text is not October's the arm is out of the exact list.
+- Upload-ahead, one guess a layer: **+2 to +5 %**; paying means more than 1.5 %.
+- No remote session: +2 to +3.5 %, from the benchmark.
+- Every text October's with 117,956 misses (the 18-slot arm has its own count of misses).
+
+### Step 23, results (2026-11-29 15:32–16:00; `results/stripe_window_20261129_153234.json`, `…_153559.json` (the arms after the failed one), `…_154658.json`; gate `results/gate_20261129_upload_ahead/`)
+
+A RustDesk session was connected through all of it. Its load on card 0 moves the reference by itself: 337.3–337.5 ms a token in the two runs where the card's encoder averaged 4–5 %, 342.0–342.6 ms in the three where it averaged 7 %.
+
+| lever | a token | against the reference | |
+|---|---|---|---|
+| an 18th slot | did not start | | card 0 ran out of memory by under 200 MiB (the KV buffer's allocation failed) |
+| CUDA graphs disabled | 344.40 ms | −0.6 % | (reference in that window 342.20 · 342.57) |
+| `GGML_CUDA_GRAPH_OPT=1` | 342.02 ms | +0.1 % | text October's |
+| **upload-ahead, 1 guess from the lookahead's top 4** | **324.21 ms (3.08 tok/s)** | **+4.8 %** | 21,241 loads issued ahead, 90.4 % asked for |
+| upload-ahead, 1 guess from its top 8 | 324.26 ms | +4.8 % | 23,332 issued, 88.0 % asked for |
+| upload-ahead, 2 guesses from its top 8 | 334.26 ms | +1.7 % | 46,132 issued, 82.3 % asked for |
+| (reference in the upload-ahead window) | 337.54 · 342.05 ms | | |
+
+Every text is October's.
+
+- **Upload-ahead pays, +4.8 %,** inside the registered +2 to +5 %. The three upload-ahead runs had the encoder at 7 %; against the reference run with the same load (342.05 ms) it is +5.5 %. The stall falls from 4.43 to 4.08 ms a layer. A second guess a layer takes most of it back: its copy is still on the links when the layer's real loads start.
+- **Its cost:** a wrong guess gives up a slot, and now and then that slot's expert is asked for again: 118,383 misses against 117,956 (+0.4 %) at one guess, 119,255 (+1.1 %) at two. The routing is the model's own (the texts are identical); the count of misses is no longer its fingerprint when upload-ahead is on.
+- **The 18th slot does not fit** while card 0 also carries the desktop and a remote session (I had given it 40 %). With no session it would have about 350 MiB more; not tried.
+- **CUDA graphs are in use already** and worth 0.6 %; I had expected 2–6 % if they were. The optional reordering is level. Nothing found to shorten the cards' 24 ms a token without a profile of the cards.
+- **No remote session:** not measured as such (one was always connected), but the reference's 1.3 % between an encoder at 4 % and at 7 % is the same effect in small.
+- **Not built:** the lossless coding of the weights and llama.cpp's own 6 ms, for the reasons registered.
+- **The best exact configuration is now** `stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2@ua=1`: 3.08 tok/s.

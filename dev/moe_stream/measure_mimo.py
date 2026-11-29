@@ -227,6 +227,9 @@ def main() -> None:
                          "2 = one ring in place of the reader pool, in queue order, --read-threads in flight (patch_uring_fifo.py)")
     ap.add_argument("--ram-cache-gb", type=float, default=0.0,
                     help="GiB of host memory for the loader's own cache of expert slabs (patch_ram_cache.py); 0 = none")
+    ap.add_argument("--upload-ahead", type=int, default=0,
+                    help="load this many of the next layer's guessed experts into its slots while the cards compute (patch_upload_ahead.py); needs --prefetch")
+    ap.add_argument("--upload-ahead-top", type=int, default=0, help="... taken from the lookahead's first this many (0 = the loader's 4)")
     ap.add_argument("--build-dir", default="",
                     help="another build directory of the same llama.cpp tree, e.g. build-nccl (default: the one in BIN)")
     ap.add_argument("--defer-sync", action="store_true",
@@ -279,6 +282,8 @@ def main() -> None:
                                          LLAMA_MOE_STREAM_SPIN_US=str(a.spin_us),
                                          LLAMA_MOE_STREAM_PREFETCH=str(a.prefetch),
                                          LLAMA_MOE_STREAM_DEFER_SYNC=str(int(a.defer_sync)),
+                                         LLAMA_MOE_STREAM_UPLOAD_AHEAD=str(a.upload_ahead),
+                                         **({"LLAMA_MOE_STREAM_UPLOAD_AHEAD_TOP": str(a.upload_ahead_top)} if a.upload_ahead_top else {}),
                                          **({"LLAMA_MOE_STREAM_PREFETCH_TOP": str(a.prefetch_top)} if a.prefetch_top else {}),
                                          **({"LLAMA_MOE_STREAM_PREFETCH_POOL": str(a.prefetch_pool)} if a.prefetch_pool else {}),
                                          **({"LLAMA_MOE_STREAM_PREFETCH_READERS": str(a.prefetch_readers)} if a.prefetch_readers else {}),
@@ -319,6 +324,8 @@ def main() -> None:
         "stream_io": grab(r"moe stream: (io per load[^\n]*)"),
         "stream_split": grab(r"moe stream: (stall split[^\n]*)"),
         "build_dir": a.build_dir or BIN.parent.name, "bin_dir": str(bin_dir),
+        "upload_ahead": a.upload_ahead, "upload_ahead_top": a.upload_ahead_top,
+        "stream_ahead": grab(r"moe stream: (upload-ahead[^\n]*)"),
         "defer_sync": a.defer_sync, "defer_logged": "waits for them once" in log,
         "spin_us": a.spin_us, "upload_spin_us": a.upload_spin_us, "env": extra_env, "threads": a.threads,
         "allreduce": grab(r"(NCCL not compiled in[^\n]*|initialized AllReduce pipeline[^\n]*|NCCL[^\n]*initiali[sz]ed[^\n]*)"),
