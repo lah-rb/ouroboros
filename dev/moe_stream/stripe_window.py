@@ -25,6 +25,8 @@ pup=1 (a split slab uploaded to both GPUs at once: patch_parallel_upload.py),
 ram=<GiB> (the loader's RAM cache of expert slabs: patch_ram_cache.py),
 spin=<us> / uspin=<us> (the loader's threads / the upload helpers spin that long before sleeping: patch_spin_wait.py),
 t=<n> (CPU threads), env.NAME=value (a further environment variable),
+pf=<m> (read ahead of the routing, m guesses a layer: patch_prefetch.py), with pftop=<r> (from the lookahead's top r),
+pfpool=<slots> (RAM slots for guesses not yet used) and pfread=<n> (their chunk reads in flight at most),
 uring=1 (chunk reads through io_uring, a ring per I/O thread: patch_uring.py) or uring=2 (one ring in place of the
 reader pool, in queue order, readers=<n> in flight: patch_uring_fifo.py).
 --free-cache drops what other work left in the page cache before every arm (measure_mimo.free_cache).
@@ -48,7 +50,7 @@ HERE = Path(__file__).resolve().parent
 ARMS = {"one": M.MODEL, "split": M.SPLIT, "stripe": M.STRIPE}
 NAMES = {"one": "one drive", "split": "two drives, split by tensor", "stripe": "the stripe (RAID0)"}
 ORDER = "one,split,stripe,stripe,split,one"
-BEST = {"chunk": 2048, "readers": 32, "io": 8, "slots": 16, "n": 256, "sm": "tensor", "fadv": 0, "direct": 0, "dchunk": 0, "pup": 0, "ram": 0, "uring": 0, "spin": 0, "uspin": 0, "t": 0}
+BEST = {"chunk": 2048, "readers": 32, "io": 8, "slots": 16, "n": 256, "sm": "tensor", "fadv": 0, "direct": 0, "dchunk": 0, "pup": 0, "ram": 0, "uring": 0, "spin": 0, "uspin": 0, "t": 0, "pf": 0, "pftop": 0, "pfpool": 0, "pfread": 0}
 PROJECTED = 1.50  # tokens/s: step 10 projected about 1.6 for a true 50/50 split
 FREE_MIB = 2000  # a card is free under this much memory in use (the desktop holds about 1 GB of card 0)
 OCTOBER = HERE / "results" / "mimo_measure_20261014_214107" / "completion.log"  # step 10's control: the tensor-split text
@@ -155,6 +157,8 @@ def run(arm: str, stamp: str, free_cache: bool = False) -> dict:
     cmd += ["--uring", str(cfg["uring"])] * bool(cfg["uring"])
     cmd += ["--spin-us", str(cfg["spin"])] * bool(cfg["spin"]) + ["--upload-spin-us", str(cfg["uspin"])] * bool(cfg["uspin"])
     cmd += ["--threads", str(cfg["t"])] * bool(cfg["t"])
+    cmd += ["--prefetch", str(cfg["pf"])] * bool(cfg["pf"]) + ["--prefetch-top", str(cfg["pftop"])] * bool(cfg["pftop"])
+    cmd += ["--prefetch-pool", str(cfg["pfpool"])] * bool(cfg["pfpool"]) + ["--prefetch-readers", str(cfg["pfread"])] * bool(cfg["pfread"])
     for k, v in cfg["env"].items():
         cmd += ["--env", f"{k}={v}"]
     cmd += ["--free-cache"] * free_cache

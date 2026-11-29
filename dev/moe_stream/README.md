@@ -1067,7 +1067,7 @@ The operator (2026-11-29, after step 17's three levers): "Lift is retracted. Go 
 
 ### Step 18, phase A result (2026-11-29 09:41–09:50; `results/routing_20261129_n1024.json`, the log `~/tmp/moe_stripe/routing/n1024.bin`, 1.9 GB)
 
-The logged run gave step 13's 1,024-token text to the character and its 379,763 misses, so the logging changes nothing (OLMoE on the CPU likewise, `~/tmp/moe_stripe/gate6/`). Offline, the logged router inputs through the model's own router weights give back 613,117 of the 613,120 logged experts, so the replica is right. Scored on the 935 generated tokens (a layer then takes 3.17 experts from its slots, 2.29 from RAM and 2.54 from a drive):
+The logged run gave step 13's 1,024-token text to the character and its 379,763 misses, so the logging changes nothing (OLMoE on the CPU likewise, `results/gate_20261129_log_routing/`). Offline, the logged router inputs through the model's own router weights give back 613,117 of the 613,120 logged experts, so the replica is right. Scored on the 935 generated tokens (a layer then takes 3.17 experts from its slots, 2.29 from RAM and 2.54 from a drive):
 
 | predictor of the next layer's drive loads | precision at 1 guess a layer | at 2 | at 3 | share of the drive loads covered at 1 / 2 / 3 |
 |---|---|---|---|---|
@@ -1082,3 +1082,37 @@ The logged run gave step 13's 1,024-token text to the character and its 379,763 
 - **The lookahead works.** The next layer's router applied to this layer's input names 73.9 % of the next layer's eight experts (63.2 % two layers ahead, 55.6 % three). Guessing every expert of its top 6 that is not cached is 1.97 guesses a layer, 69.7 % of them right, covering 54.4 % of the next layer's drive loads; its top 8 is 2.86 guesses at 61.5 %, covering 69.7 %. The precision is the same at every depth (64 % in each third of the layers).
 - **Against the registration:** the overlap is just above the 40–70 % I expected and the precision at one guess above the 30–60 %. The counted followers reach 31 %, not the "under 20 %" I registered; popularity is useless as expected.
 - **By the rule the prefetcher gets built:** 64 % at one guess a layer against the mark of 40 %.
+
+### Step 18, phase B: the prefetcher (`patch_prefetch.py`, `LLAMA_MOE_STREAM_PREFETCH=<m>`)
+
+- **Graph:** `build_moe_stream_hint()` adds the lookahead (the next layer's norm weights and router on this layer's FFN input, then a top-k) and `build_moe_ffn` hands its top 8 to the remap op as a second source. Wired into the MiMo and OLMoE builders.
+- **Loader:** when a layer's routing arrives, the guesses for the next layer that are in neither the card's slots nor the RAM cache are queued, m at most. Four prefetch threads read them into RAM cache slots; their chunk reads are served only when no demand read is queued. A demand load that finds its expert being read ahead moves the rest of that read to the front of the demand queue and waits for it, so nothing is read twice. Nothing is uploaded early.
+- **Cache:** a guess not yet used lives in a pool of 128 RAM slots that recycles its own oldest; a guess that comes true joins the cache proper.
+- **Gate (CPU, OLMoE, 24 slots, `results/gate_20261129_prefetch/`):** the text and the 3,296 misses are the same with the read-ahead off, at 2 guesses a layer and at 4 (O_DIRECT) and at 2 buffered; unset, the graph and the loader are as before. At 2 guesses 2,004 were read and 1,599 used (79.8 %), the RAM cache's hits went from 4 % to 44 % of loads and the O_DIRECT stall from 1.77 to 1.24 ms a call; at 4 guesses the stall was back at 1.81 ms (half the guesses wrong, 1,933 loads waiting on a read-ahead still in flight).
+- `measure_mimo.py --prefetch` and `stripe_window.py` `pf=`, `pftop=`, `pfpool=`, `pfread=`.
+
+**Registered 2026-11-29 09:56, before the window.** Arms, each cold, on the best configuration: the base, 1, 2 and 3 guesses a layer, 2 guesses with the guesses' reads capped at 16 of the 32 readers, and the base again.
+- Every text October's and 117,956 misses in every arm.
+- The RAM cache's share of loads rises from 44.5 % by the guesses that came true: to about 57 % at one guess and about 65 % at two (phase A's precisions times the guesses queued).
+- Speed: a guess does not remove a read, it moves it into the 29 % of a token the readers idle, about 1.2 experts' worth a layer. At two guesses I expect the stall down by 0.4 to 0.9 ms of the 5.4 and **generation +7 to +17 % (best guess +10 %)**; at one guess +4 to +10 %; three guesses no better than two.
+- Paying means more than 2 % over the mean of the two base runs.
+- If it does not pay, the likeliest reason: a guess's chunk read already in a reader holds that reader for 0.3 ms when the next layer's real reads arrive, and a load that joins a half-read guess still waits for its second half.
+
+### Step 18, phase B result (2026-11-29 09:56–10:13, `results/stripe_window_20261129_095634.json`)
+
+| arm | a token | gen tok/s | against the base | stall a layer-token | per load: read / upload | loads served from RAM | read from the drives | guesses read / used |
+|---|---|---|---|---|---|---|---|---|
+| base | 406.88 ms | 2.458 | | 5.46 ms | 1.86 / 2.25 ms | 44.5 % | 1,339 GB | |
+| 1 guess a layer | 388.73 ms | 2.572 | **+4.7 %** | 5.13 ms | 1.34 / 2.69 ms | 58.0 % | 1,452 GB | 21,532 / 16,754 (77.8 %) |
+| 2 guesses | 387.73 ms | **2.579** | **+5.0 %** | 5.12 ms | 1.19 / 2.71 ms | 67.3 % | 1,578 GB | 38,847 / 27,751 (71.4 %) |
+| 3 guesses | 389.67 ms | 2.566 | +4.5 % | 5.18 ms | 1.10 / 2.54 ms | 73.1 % | 1,673 GB | 50,467 / 34,661 (68.7 %) |
+| 2 guesses, their reads capped at 16 readers | 395.48 ms | 2.529 | +3.0 % | 5.22 ms | 1.26 / 2.57 ms | 67.2 % | 1,577 GB | 38,730 / 27,707 (71.5 %) |
+| base again | 407.47 ms | 2.454 | | 5.47 ms | 1.86 / 2.26 ms | 44.5 % | 1,338 GB | |
+
+Every text is October's with 117,956 misses. The percentages are against the two base runs' mean, 407.18 ms.
+
+- **It pays, about 5 %,** by the registered mark of 2 %. One guess a layer gets nearly all of it; a third guess and a cap on the guesses' readers both cost.
+- **Against the registration:** one guess is inside its range (+4 to +10 %); two guesses, +5.0 %, is under the +7 to +17 % I registered. The cache's share of loads moved as predicted (58 % and 67 % against 57 % and 65 %), and the guesses are better in the run than phase A scored them (78 % and 71 % used against 64 % and 55 %).
+- **Why the speed did not follow the cache: the cards' links are the wall now.** The reads did get out of the way (read time a load 1.86 → 1.19 ms), but the upload time a load rose from 2.25 to 2.71 ms and the stall fell only 0.34 ms, where step 13's rule of 0.042 ms a point gave 0.96. That rule was measured where a load from RAM arrived alone; with two thirds of a layer's loads ready at once, their copies queue on the two links. A layer sends 100 MB to the cards; in 5.12 ms that is 9.8 GB/s a card for the whole stall, the rate one uncontended load reaches (10.5 GB/s, step 13). The drives are full as well with two guesses: 66 MB a layer including the wrong guesses, 12.9 GB/s.
+- **So the next lever is the rate of a copy to a card,** step 17's second lever. An expert goes up as three copies of 3.3 MB a card, each launched and waited for separately; at 10.5 GB/s against a link that can carry 14, a copy seems to cost 50–80 µs beyond its bytes (not measured yet). In software: one wait a load instead of three, or fewer, larger copies. Under a root shell: the cards' maximum read request and the IOMMU.
+- **The best configuration is now** `stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2`. It reads 18 % more from the drives for its 5 %.

@@ -95,6 +95,22 @@ The model's repository ships a DFlash drafter (4.9 GB, five blocks, a block of 8
 - Every wrong draft is a wasted expert load: 9 % more loads at one drafted token, 71 % more at seven.
 - An independent drafter on the card does worse (step 15): Qwen3-0.6B, which shares MiMo's tokenizer, has 57 % of its drafts accepted and costs 15 % at one drafted token, 65 % at seven. Held to guesses it is 95 % sure of it still loses 2.8 %. Qwen 3.5 cannot be used: its vocabulary is a different one.
 
+## Update 2026-11-29: reading ahead of the routing
+
+A host profile (`perf`, step 17) showed nothing in software in the way: a token's 401 ms is 367 ms waiting for expert loads, 24 ms of the cards computing and 6 ms of llama.cpp's own code. But the drives' readers had nothing queued for 29 % of a token, because a layer's loads cannot start until the layer before it has run.
+
+Step 18 uses that time. The next layer's router, applied to the current layer's input, names 74 % of the next layer's eight experts a layer early. The loader reads the likeliest ones that are cached nowhere into its RAM cache while the current layer is still loading (`patch_prefetch.py`). A wrong guess only wastes a read, so the output is unchanged.
+
+| same morning, same window | generation tok/s |
+|---|---|
+| the best configuration so far | 2.46 |
+| reading ahead, 1 guess a layer | 2.57 (+4.7 %) |
+| reading ahead, 2 guesses a layer | 2.58 (+5.0 %) |
+
+- 71–78 % of the guesses are used, and the RAM cache's share of loads rises from 44 % to 67 %.
+- The gain is smaller than the cache's share suggests because the uploads to the two cards are now the limit: each layer still sends 100 MB over the links.
+- The whole machine was about 3 % slower that morning than the night before (2.46 against 2.54 for the same configuration, cause unknown), so the table's numbers are lower than the headline's while the comparison inside it holds.
+
 ## Hardware
 
 | part | details |
@@ -275,14 +291,16 @@ Levers not yet pulled:
    python dev/moe_stream/resplit_by_tensor.py <part 1> --out-dir <dir on drive A> --moved-dir <dir on drive B> --name <name>
    python dev/moe_stream/measure_mimo.py --model <the split's part 1> --slots 16 --io-threads 8 --sm tensor \
        --read-chunk-kb 2048 --overlap --pinned   # October's best config
-   python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17   # the best config (2.54 tok/s)
+   python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17   # the best config before the read-ahead (2.54 tok/s)
+   python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2   # with the read-ahead (+5 %)
    python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128             # the same without the RAM cache (1.85)
    python dev/moe_stream/stripe_window.py --free-cache --order stripe@fadv=1@chunk=512   # the best buffered config
    python dev/moe_stream/stripe_window.py --free-cache   # one drive, the split and the stripe in one window
    ```
 
 Files in `dev/moe_stream/`:
-- `README.md`: lab notes, steps 1–10.
+- `README.md`: lab notes, steps 1–18.
 - `diskbench.py`, `validate_olmoe.py`, `run_mimo.py`, `measure_mimo.py`, `readpath_bench.py`, `resolve_merge.py`, `patch_tensor_split.py`, `patch_chunked_reads.py`, `patch_upload_overlap.py`, `resplit_by_tensor.py`.
 - Since 2026-11-28: `stripe_window.py` (arms in one window), `readahead_bench.py` (read-ahead and three-drive read bench, CPU only), `patch_fadvise_random.py`, `patch_direct_chunked.py`, `patch_parallel_upload.py`, `patch_ram_cache.py`, `patch_uring.py`, `patch_uring_fifo.py`.
+- Since 2026-11-29: `link_sampler.py`, `perf_profile.py` (the host profile), `patch_log_routing.py` and `routing_predict.py` (how well the routing can be guessed), `patch_prefetch.py` (reading ahead).
 - `results/`.

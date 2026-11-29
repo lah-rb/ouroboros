@@ -227,6 +227,11 @@ def main() -> None:
                          "2 = one ring in place of the reader pool, in queue order, --read-threads in flight (patch_uring_fifo.py)")
     ap.add_argument("--ram-cache-gb", type=float, default=0.0,
                     help="GiB of host memory for the loader's own cache of expert slabs (patch_ram_cache.py); 0 = none")
+    ap.add_argument("--prefetch", type=int, default=0,
+                    help="read ahead of the routing: guesses a layer at most (patch_prefetch.py); 0 = off")
+    ap.add_argument("--prefetch-top", type=int, default=0, help="... taken from the lookahead's top this many (0 = the loader's 8)")
+    ap.add_argument("--prefetch-pool", type=int, default=0, help="RAM slots for guesses not yet used (0 = the loader's 128)")
+    ap.add_argument("--prefetch-readers", type=int, default=0, help="chunk reads of guesses in flight at most (0 = no cap)")
     ap.add_argument("--free-cache", action="store_true",
                     help="first drop from the page cache the large files other work left in it (see free_cache)")
     ap.add_argument("--cold", action="store_true", help="evict every MiMo set (and --model's) from the page cache first")
@@ -266,6 +271,10 @@ def main() -> None:
                                          LLAMA_MOE_STREAM_RAM_CACHE_GB=str(a.ram_cache_gb),
                                          LLAMA_MOE_STREAM_URING=str(a.uring),
                                          LLAMA_MOE_STREAM_SPIN_US=str(a.spin_us),
+                                         LLAMA_MOE_STREAM_PREFETCH=str(a.prefetch),
+                                         **({"LLAMA_MOE_STREAM_PREFETCH_TOP": str(a.prefetch_top)} if a.prefetch_top else {}),
+                                         **({"LLAMA_MOE_STREAM_PREFETCH_POOL": str(a.prefetch_pool)} if a.prefetch_pool else {}),
+                                         **({"LLAMA_MOE_STREAM_PREFETCH_READERS": str(a.prefetch_readers)} if a.prefetch_readers else {}),
                                          GGML_META_PARALLEL_SET_SPIN_US=str(a.upload_spin_us), **extra_env,
                                          LLAMA_MOE_STREAM_PINNED=str(int(a.pinned))))  # fmt: skip
         stop, rows = threading.Event(), []
@@ -305,6 +314,8 @@ def main() -> None:
         "allreduce": grab(r"(NCCL not compiled in[^\n]*|initialized AllReduce pipeline[^\n]*|NCCL[^\n]*initiali[sz]ed[^\n]*)"),
         "uring": a.uring, "uring_logged": "through io_uring" in log, "ram_cache_gb": a.ram_cache_gb, "stream_ram": grab(r"moe stream: (ram cache[^\n]*)"),
         "ram_alloc": grab(r"MoE expert streaming (RAM cache:[^\n]*)"),
+        "prefetch": a.prefetch, "prefetch_top": a.prefetch_top, "prefetch_pool": a.prefetch_pool, "prefetch_readers": a.prefetch_readers,
+        "stream_prefetch": grab(r"moe stream: (read-ahead[^\n]*)"), "prefetch_logged": grab(r"MoE expert streaming (reads ahead:[^\n]*)"),
         # per drive (by role, see SERIALS): the peak second, the mean over its busy seconds, how many it was busy
         "peak_mb_s": {k: max((r.get(f"{k}_mb_s", 0) for r in rows), default=0) for k in disk1},
         "mean_mb_s_while_busy": {k: round(sum(b) / max(1, len(b)), 1) for k in disk1
