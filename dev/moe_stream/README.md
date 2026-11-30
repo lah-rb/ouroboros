@@ -1753,10 +1753,71 @@ The operator (2026-11-30): "One can you measure the model speed with the initial
 
 - **The ceiling of this setup is about 32 tok/s** (registered 25–30): with nothing to load a token takes 31.3 ms, the cards' computing and the host's share of it. The exact configuration is at 11 % of that; the stall is everything between.
 - **Found on the way: the guessing paths cost about 5 ms a token on their own** (36.7 against 31.3 ms, while guessing nothing: every guess is an expert already in a slot). The lookahead is a small matrix product and a top-k a layer, but its result has to come back to the host for every layer. In a normal exact token that is 1.8 % of 290 ms; at a routing lean of 1 about 4 % of 122 ms. Fetching it together with the layer's routing would take most of it back.
-- **Free memory**, at the busiest moment of generation (537 samples): card 0 uses 23,512 of 24,576 MiB, **1,064 MiB free** (of which the desktop takes about 620 MiB when idle); card 1 22,910 MiB, **1,666 MiB free**. One slot more needs 660 MiB on each card (three weights' halves, 10.03 MB a layer, 69 layers). So an 18th slot should fit while no remote session is connected; step 23's attempt failed by under 200 MiB with one connected. Not yet tried this way.
+- **Free memory**, at the busiest moment of generation (537 samples): card 0 uses 23,512 of 24,576 MiB, **1,064 MiB free** (of which the desktop takes about 620 MiB when idle); card 1 22,910 MiB, **1,666 MiB free**. One slot more needs 660 MiB on each card (three weights' halves, 10.03 MB a layer, 69 layers). So an 18th slot should fit while no remote session is connected; step 23's attempt failed by under 200 MiB with one connected. Not yet tried this way. **Corrected 2026-11-30 (step 34):** `nvidia-smi`'s "used" leaves out the 453 MiB a card the driver reserves, so the free memory at that moment was 615 MiB on card 0 and 1,222 on card 1; with the desktop on card 0 an 18th slot does not fit there (the registration, about 0.9 GB free on card 0 and an 18th slot on card 1 only, was the closer reading).
 
 ## Step 33: the lean from 0.5 to 1 in steps of 0.1 (2026-11-30)
 
 The operator (2026-11-30): "Can you run ,1 increments between a .5 lean and a 1 lean? I would like to know a more exact number for when the lean stops being cheap on quality." Routing leans 0.6, 0.7, 0.8 and 0.9 on step 27's three texts against its saved exact logits (`run_step33.sh`), each twice, because a leaned run moves by one to two points between runs (step 30). The lookahead lean is left at 0: step 30 found it adds no cost.
 
 **Registered 2026-11-30 01:30:** pooled over the three texts and both passes, the perplexity change climbs from about zero at 0.5 to about +1.5–2 % at 1. I expect the first lean whose pooled change sits more than one pooled error above zero at 0.7 or 0.8. With these errors (about ±0.6 % pooled a lean) the knee can be placed to about ±0.1, not finer.
+
+**Extended while it ran** (the operator, 2026-11-30: "With that in mind it might make sense to plot out the shape between 1 and 2 by tenths as well."): routing leans 1.1 to 1.9 by tenths on the same three texts, once each (`run_step33b.sh`; above 1 the costs are larger than the one-to-two-point spread between runs), and afterwards a speed window over every tenth from 0.5 to 2 (format 3, lookahead lean equal to the routing lean) so that each cost has its speed. Registered 2026-11-30 02:55: the pooled perplexity change climbs from about +1.6 % at 1 to about +8 % at 2 (step 27); I expect it to grow faster than linearly (+3 % near 1.4, +5 % near 1.7), as the jump from 2 (+8 %) to 4 (+50 %) suggests.
+
+
+### Step 33, results (2026-11-30 01:53–05:24; `results/lean_quality_{reasoning,code,prose}_20261130_015324/`, `…_020524/`, `…_022405/` (first pass), `…_024249/`, `…_025455/`, `…_031334/` (second pass), `…_033216/`, `…_035322/`, `…_042512/` (1.1 to 1.9); the speed window `results/stripe_window_20261130_045724.json`; the table from `lean_knee.py --speed results/stripe_window_20261130_045724.json`, saved in `results/lean_knee_latest.json`)
+
+Every routing lean on the three unseen texts against the exact logits, steps 27, 30 and 33 pooled (per text the mean of its runs; over the texts inverse-variance), with the KL divergence and the share of positions where exact's top token stays on top (mean over the texts), and each lean's speed in one window (format 3, lookahead lean equal to the routing lean, 256 tokens, one run a lean; the exact reference twice, 289.8 and 289.2 ms, opening and closing the window). The fit is cost = 1.689 % × lean^2.42 (weighted least squares over every lean, χ² 11.9 on 16 degrees of freedom).
+
+| routing lean | perplexity change, pooled | fitted | mean KL divergence | same top token | a token | tok/s | × exact | slot hits |
+|---|---|---|---|---|---|---|---|---|
+| NCCL (reordered arithmetic, harmless) | +0.31 % | | 0.0201 | 94.7 % | | | | |
+| 0 (exact) | | | | | 289.5 ms | 3.45 | 1.00 | 37.4 % |
+| 0.2 | −0.25 ± 0.53 % | +0.03 % | 0.0320 | 93.7 % | | | | |
+| 0.5 | +0.13 ± 0.47 % | +0.32 % | 0.0451 | 92.9 % | 166.8 ms | 5.99 | 1.73 | 66.3 % |
+| 0.6 | +0.68 ± 0.44 % | +0.49 % | 0.0467 | 92.2 % | 155.8 ms | 6.42 | 1.86 | 69.0 % |
+| 0.7 | +1.30 ± 0.50 % | +0.71 % | 0.0528 | 91.9 % | 147.0 ms | 6.80 | 1.97 | 71.1 % |
+| 0.8 | +0.76 ± 0.53 % | +0.98 % | 0.0576 | 91.7 % | 133.9 ms | 7.47 | 2.16 | 74.2 % |
+| 0.9 | +1.43 ± 0.59 % | +1.31 % | 0.0620 | 91.9 % | 128.5 ms | 7.78 | 2.25 | 75.6 % |
+| 1.0 | +1.61 ± 0.68 % | +1.69 % | 0.0681 | 91.4 % | 124.8 ms | 8.02 | 2.32 | 76.8 % |
+| 1.1 | +3.38 ± 0.98 % | +2.13 % | 0.0796 | 90.2 % | 116.8 ms | 8.57 | 2.48 | 78.6 % |
+| 1.2 | +4.00 ± 0.97 % | +2.63 % | 0.0850 | 90.0 % | 107.8 ms | 9.28 | 2.68 | 80.7 % |
+| 1.3 | +4.05 ± 0.99 % | +3.19 % | 0.0878 | 89.4 % | 100.6 ms | 9.94 | 2.88 | 82.2 % |
+| 1.4 | +4.02 ± 1.08 % | +3.81 % | 0.0983 | 88.2 % | 98.8 ms | 10.12 | 2.93 | 83.0 % |
+| 1.5 | +4.70 ± 1.09 % | +4.51 % | 0.0991 | 89.0 % | 94.7 ms | 10.56 | 3.06 | 84.2 % |
+| 1.6 | +5.65 ± 1.30 % | +5.27 % | 0.1149 | 87.2 % | 92.8 ms | 10.77 | 3.12 | 84.7 % |
+| 1.7 | +4.05 ± 1.27 % | +6.10 % | 0.1226 | 87.1 % | 86.8 ms | 11.51 | 3.33 | 86.1 % |
+| 1.8 | +6.78 ± 1.32 % | +7.01 % | 0.1399 | 86.6 % | 83.7 ms | 11.95 | 3.46 | 87.0 % |
+| 1.9 | +6.20 ± 1.37 % | +7.99 % | 0.1390 | 86.9 % | 78.9 ms | 12.67 | 3.67 | 88.0 % |
+| 2.0 | +8.20 ± 1.38 % | +9.04 % | 0.1586 | 85.8 % | 78.2 ms | 12.78 | 3.70 | 88.4 % |
+| 4.0 | +50.5 ± 3.9 % | +48.4 % | 0.5294 | 72.4 % | 83.8 ms (format 2, step 27) | 11.94 | | |
+
+- **There is no knee; the cost grows smoothly, about as the lean to the power 2.4.** The fitted cost reaches 0.25 % at a lean of 0.45, **0.5 % at 0.60, 1 % at 0.81, 2 % at 1.07**, 5 % at 1.57 and 9 % at 2. Read lean by lean: 0.5 is the last lean whose perplexity change (+0.13 ± 0.47 %) is level with NCCL's harmless reordering (+0.31 ± 0.42 %); 0.6 sits 1.6 errors above zero and 0.7 2.6 errors, and from 0.7 on every lean is clearly above. Registered: the first lean more than one error above zero at 0.7 or 0.8; it is 0.6 (by 1.6 errors), so the cost starts a tenth earlier than I expected. Registered +1.5–2 % at 1: +1.61 %.
+- **Between 1 and 2 the cost rises faster than I registered:** +3 % is reached near 1.27 (registered 1.4) and +5 % near 1.57 (registered 1.7). The single runs scatter around the curve by one to two points, as step 30 found (1.7 reads +4.05 % between +5.65 at 1.6 and +6.78 at 1.8), so the curve, not a single lean, is the reading. Faster than linear, as registered.
+- **The divergence itself grows almost in a straight line,** from 0.045 at 0.5 to 0.159 at 2 (about 0.075 a unit of lean), with the share of unchanged top tokens falling from 92.9 to 85.8 %. Even 0.2 diverges 1.6 times as much as NCCL's reordering; the perplexity, which only counts whether the change hurts, shows no cost there. The lean moves the output from the first tenth on; it starts to make it worse between 0.5 and 0.7.
+- **The speed rises steadily:** 5.99 tok/s at 0.5, 8.02 at 1, 12.78 at 2 (1.73, 2.32 and 3.70 times exact), the slots' hit rate going from 37 % exact to 66, 77 and 88 %. One run a lean, so each point carries about one window's spread (~1.4 %); the two flat steps (1.3 to 1.4, 1.9 to 2.0) are inside it. These agree with step 31 (6.03 at 0.5, 8.22 at 1 with its lookahead leans) within 2.5 %.
+- **What a percent of perplexity buys falls fourfold over the range:** from 0.5 to 0.8, +1.5 tok/s for +0.7 % (fitted); from 0.8 to 1.1, +1.1 tok/s for +1.2 %; from 1.1 to 1.5, +2.0 tok/s for +2.4 %; from 1.5 to 2, +2.2 tok/s for +4.5 %. So the cheap end is 0.5 (no measurable cost, 6.0 tok/s), the "about 1 %" point is 0.8 (7.5 tok/s, 2.16 times exact), and past about 1.1 every further tok/s costs more than a percent. Free-generation task accuracy is still not measured; perplexity and top-token agreement on three texts are all this says.
+
+## Step 34: an 18th slot, with half the context (2026-11-30)
+
+Step 33's window tried an 18th slot (`results/stripe_window_20261130_052127.json`): it ran out of memory on card 0 at the first token, in the packed decode's staging allocation (`cudaMalloc` of the arena, `ggml_backend_cuda_moe_unpack`), after the cache itself had been allocated. Reading the memory again, step 32's free figures were wrong: `nvidia-smi`'s "used" leaves out 453 MiB a card that the driver reserves (`memory.reserved`; total = reserved + used + free). At the busiest moment at 17 slots card 0 has **615 MiB free**, not 1,064, and card 1 **1,222 MiB**, not 1,666. A slot needs 660 MiB a card (`Meta() expert cache size` 11,876.62 MiB at 18 slots against 11,216.81 at 17), so card 0 is about 45 MiB short while it carries the desktop (622 MiB now: the GNOME remote desktop daemon 260, VS Code's GPU process 88, the shell 88, RustDesk 23 and others).
+
+The context's own KV cache is 200 MiB a card at 8,192 tokens (10 full-attention layers; the sliding-window cache is 37.5 MiB and does not grow with it). At 4,096 tokens it is 100 MiB, enough for the prompt and 256 tokens many times over. `ctx=<tokens>` is a new setting of `stripe_window.py` (`--ctx` of `measure_mimo.py`). Window: 17 and 18 slots at a context of 4,096, exact, in the order A B B A, then the pair at a lean of 0.8 (step 33's "about 1 %" point).
+
+**Registered 2026-11-30 05:26, before the run:** the 18th slot now fits on card 0 by about 55 MiB. Exact text unchanged (the exact path does not depend on which experts are cached). About 1.7 % fewer misses (step 23's simulation) and +1 to +2 % in speed, which is about one window's spread between repeats (~1.4 %), so it may read as level. At a lean of 0.8 a bigger share, +2 to +4 %, because the lean also has one more expert a layer to lean towards. A 19th slot would need 1,320 MiB a card and fits on neither.
+
+### Step 34, result (2026-11-30 05:27–05:38, `results/stripe_window_20261130_052657.json`, VRAM in `results/step34_20261130/step34_vram.csv`; the failed 18-slot try at the full context in `results/stripe_window_20261130_052127.json` and `results/step33_20261130/slots18_vram.csv`)
+
+| arm (format 3, context 4,096) | a token | gen tok/s | misses | slot hits | busiest moment, free MiB (card 0 / card 1) |
+|---|---|---|---|---|---|
+| 17 slots, exact | 289.48 / 289.20 ms | 3.46 | 118,383 / 118,381 | 37.4 % | 713 / 1,322 |
+| **18 slots, exact** | **285.55 / 285.39 ms** | **3.50** | 116,452 / 116,450 | 38.5 % | **52 / 662** |
+| 18 slots, lean 0.8 (lookahead lean 0.8) | 135.66 ms | 7.37 | 49,260 | 74.0 % | 46 / 656 |
+| 17 slots, lean 0.8 (lookahead lean 0.8) | 136.60 ms | 7.32 | 49,980 | 73.6 % | 707 / 1,322 |
+
+Free memory here is 24,576 MiB less "used" and "reserved", at the busiest half-second sample of each run.
+
+- **The 18th slot fits at a context of 4,096 tokens and is worth +1.4 % exact** (285.5 against 289.3 ms, 3.50 tok/s), from 1.6 % fewer misses; the repeats agree to 0.3 ms and the text is October's. As registered (+1 to +2 %, about 1.7 % fewer misses).
+- **Under a lean of 0.8 it is level** (+0.7 %, inside the spread between leaned runs; the lean picks among what is loaded, and one more slot changes its hit rate by 0.4 points). Registered +2 to +4 %: not so. The 17-slot leaned run here (136.6 ms) is 2 % slower than step 33's at the full context (133.9 ms), the usual spread between leaned runs.
+- **Card 0 keeps 52 MiB at 18 slots.** Halving the context freed 98–100 MiB a card, as the KV sizes said, and the 18th slot took 660. That is a thin margin: a desktop program that takes more of card 0 before the run starts would stop it, and an 8,192-token context does not fit at 18 slots while the desktop is on card 0. A 19th slot needs 1,320 MiB a card and does not fit on either card even at 4,096 tokens (card 1 has 1,322 at 17 slots; card 0, without the desktop, about 1,335).
+- **Found on the way:** each card's memory in use climbs steadily by about 185 MiB (22,846 to 23,034 MiB on card 0) over the 16 s in which the loader pins its 96 GiB RAM cache, and stops when the pinning ends: about 2 MiB of each card for every GiB of pinned host memory, which I take to be the cards' mapping of it (with unified addressing every pinned allocation is mapped). A smaller RAM cache would give some of it back, at a cost in hits far larger than one slot's worth; not pursued.
+- So the cards have about 0.6 GB (card 0) and 1.2 GB (card 1) to spare at the standard 17 slots and 8,192 tokens, and an 18th slot is a small exact lever (+1.4 %) that costs half the context. I leave `slots=17` with the full context as the standard; `slots=18@ctx=4096` is there for short exact runs.

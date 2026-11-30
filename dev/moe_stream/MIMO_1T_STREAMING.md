@@ -1,6 +1,6 @@
 # A 1T MoE from NVMe: MiMo-V2.6-Pro on two RTX 3090s
 
-*2026-10-14, updated 2026-11-29. The detailed lab notes are in `README.md` in this folder; this page is the method and the result.*
+*2026-10-14, updated 2026-11-30. The detailed lab notes are in `README.md` in this folder; this page is the method and the result.*
 
 ## Result
 
@@ -32,6 +32,22 @@ MiMo-V2.6-Pro-RL runs on this machine at **about 0.8 tokens/s**, for both readin
 - **2026-11-29, 18:00: 3.18 tok/s exact** with the expert weights packed losslessly (0.91 of their bytes) and decoded on the cards (step 25); 4.2 and 5.3 tok/s with the routing lean at 0.2 and 0.5.
 
 - **2026-11-29, night: 3.34 tok/s exact** with a packing format the cards decode faster (step 26). With the routing lean: 5.5 tok/s at 0.5, which costs nothing measurable in perplexity on text the model has not seen (no more than reordering the cards' sums does), 7.0 tok/s at 1 for about 2 % perplexity, 9.7 tok/s at 2 for about 8 % (step 27).
+
+- **2026-11-30: 3.45 tok/s exact** with a third packing format (0.906 of the bytes; step 31). The routing lean's cost and speed, every tenth from 0.5 to 2 (step 33):
+
+  | routing lean | perplexity change (fitted) | same top token as exact | tok/s | × exact |
+  |---|---|---|---|---|
+  | 0 (exact) | 0 | 100 % | 3.45 | 1.00 |
+  | 0.5 | +0.3 % (level with NCCL's reordering) | 92.9 % | 5.99 | 1.73 |
+  | 0.6 | +0.5 % | 92.2 % | 6.42 | 1.86 |
+  | 0.8 | +1.0 % | 91.7 % | 7.47 | 2.16 |
+  | 1.0 | +1.7 % | 91.4 % | 8.02 | 2.32 |
+  | 1.5 | +4.5 % | 89.0 % | 10.56 | 3.06 |
+  | 2.0 | +9.0 % | 85.8 % | 12.78 | 3.70 |
+
+  There is no knee: the perplexity cost grows about as the lean to the power 2.4, measurably from 0.6–0.7 on, and what a percent of perplexity buys in speed falls fourfold from 0.5 to 2. NCCL's reordered sums, a harmless change, keep the top token on 94.7 % of positions. Task accuracy in free generation is not measured.
+- **The ceiling of this setup is about 32 tok/s** (step 32): with every expert the first token used frozen on the cards and nothing loaded again, a token takes 31.3 ms. The exact configuration runs at 11 % of that.
+- **The cards' spare memory** at 17 slots and an 8,192-token context: about 0.6 GB on card 0 (which also carries the desktop) and 1.2 GB on card 1, counting the 453 MiB a card the driver reserves. A slot takes 0.66 GB a card, so an 18th fits only with the context halved to 4,096 tokens, and is worth +1.4 % exact (3.50 tok/s) and nothing measurable under a lean (step 34).
 
 Whether this is useful depends on one thing: whether a 1T model's extra intelligence beats a smaller model that reaches a good answer faster. That calls for a quality-per-wall-clock comparison (see the end).
 
@@ -300,6 +316,10 @@ Levers not yet pulled:
    python dev/moe_stream/patch_ram_cache.py      # LLAMA_MOE_STREAM_RAM_CACHE_GB=<n>: the loader's own RAM cache of expert slabs
    python dev/moe_stream/patch_uring.py          # LLAMA_MOE_STREAM_URING=1 (did not pay; needs -DLLAMA_MOE_STREAM_URING_ROOT=...)
    python dev/moe_stream/patch_uring_fifo.py     # LLAMA_MOE_STREAM_URING=2 (level with the reader pool at best)
+   python dev/moe_stream/patch_prefetch.py       # LLAMA_MOE_STREAM_PREFETCH=<m>: read m guesses a layer ahead of the routing
+   python dev/moe_stream/patch_upload_ahead.py   # LLAMA_MOE_STREAM_UPLOAD_AHEAD=<n>: load the next layer's guesses while the cards compute
+   python dev/moe_stream/patch_route_lean.py     # LLAMA_MOE_STREAM_ROUTE_LEAN / _LOOKAHEAD_LEAN=<logits> (NOT exact)
+   python dev/moe_stream/patch_packed.py         # LLAMA_MOE_STREAM_PACKED=<pack dir>: packed experts, decoded on the cards
    cmake -B build -G Ninja -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=86 -DCMAKE_BUILD_TYPE=Release
    cmake --build build --target llama-server llama-completion
    ```
@@ -307,6 +327,7 @@ Levers not yet pulled:
    ```
    hf download ggml-org/MiMo-V2.6-Pro-RL-GGUF --include "MiMo-V2.6-Pro-RL-MXFP4-*" \
        --local-dir ~/models/moe_stream/mimo-v2.6-pro-rl
+   python dev/moe_stream/moe_pack.py --format 3 --out /mnt/stream/mimo-v2.6-pro-rl-pack3   # the packed experts (format 3)
    ```
 3. Run. First pause the mission and stop LLMVP so the GPUs are free. Then:
    ```
@@ -317,16 +338,19 @@ Levers not yet pulled:
        --read-chunk-kb 2048 --overlap --pinned   # October's best config
    python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17   # the best config before the read-ahead (2.54 tok/s)
    python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2   # with the read-ahead (2.92 tok/s when the kernel runs with iommu.passthrough=1)
-   python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2@ua=1@pack=2   # the best exact config (3.34 tok/s)
-   python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2@ua=1@pack=2@lean=0.5   # NOT exact (5.5 tok/s)
+   python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2@ua=1@pack=3   # the best exact config (3.45 tok/s)
+   python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2@ua=1@pack=3@lean=0.5@lalean=0.5   # NOT exact (6.0 tok/s)
+   python dev/moe_stream/lean_quality.py --text <text> --label <name> --leans 0.5,0.8,1   # what a lean costs in perplexity against exact
+   python dev/moe_stream/lean_knee.py --speed results/stripe_window_20261130_045724.json   # step 33's table
    python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128             # the same without the RAM cache (1.85)
    python dev/moe_stream/stripe_window.py --free-cache --order stripe@fadv=1@chunk=512   # the best buffered config
    python dev/moe_stream/stripe_window.py --free-cache   # one drive, the split and the stripe in one window
    ```
 
 Files in `dev/moe_stream/`:
-- `README.md`: lab notes, steps 1–27.
+- `README.md`: lab notes, steps 1–34.
 - `diskbench.py`, `validate_olmoe.py`, `run_mimo.py`, `measure_mimo.py`, `readpath_bench.py`, `resolve_merge.py`, `patch_tensor_split.py`, `patch_chunked_reads.py`, `patch_upload_overlap.py`, `resplit_by_tensor.py`.
 - Since 2026-11-28: `stripe_window.py` (arms in one window), `readahead_bench.py` (read-ahead and three-drive read bench, CPU only), `patch_fadvise_random.py`, `patch_direct_chunked.py`, `patch_parallel_upload.py`, `patch_ram_cache.py`, `patch_uring.py`, `patch_uring_fifo.py`.
-- Since 2026-11-29: `link_sampler.py`, `perf_profile.py` (the host profile), `patch_log_routing.py` and `routing_predict.py` (how well the routing can be guessed), `patch_prefetch.py` (reading ahead), `upload_bench.cpp` / `.py` (the copy benchmark), `patch_stall_split.py`, `patch_deferred_upload.py`, `reboot/` (the scripts and checklist of the restart).
+- Since 2026-11-29: `link_sampler.py`, `perf_profile.py` (the host profile), `patch_log_routing.py` and `routing_predict.py` (how well the routing can be guessed), `patch_prefetch.py` (reading ahead), `upload_bench.cpp` / `.py` (the copy benchmark), `patch_stall_split.py`, `patch_deferred_upload.py`, `reboot/` (the scripts and checklist of the restart), `patch_upload_ahead.py`, `patch_route_lean.py`, `lean_quality.py`, `patch_packed.py`, `moe_pack.cpp` / `moe_pack.py` (the packer), `unpack_bench*.cu`, `entropy_bounds.py`, `nvcomp_bench.cu` / `.py`, `slot_sim.py`, `slot_policy.py`, `cache_aware_sim.py`.
+- Since 2026-11-30: `format3_sizes.py`, `pack_probe.py` (step 31), `lean_knee.py` (step 33).
 - `results/`.
