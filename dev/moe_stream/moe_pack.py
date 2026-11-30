@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Pack a model's MXFP4 expert weights, a file a layer, for expert streaming (2026-11-29, step 25). CPU only.
+
+Builds moe_pack.cpp and runs it for every layer that has expert tensors (the codec and the file layout are described
+there). The encoder decodes every piece again and compares it with its source before writing, so a .pack file that
+exists is exact. The manifest lists each layer's sizes.
+
+    python -u dev/moe_stream/moe_pack.py --model /mnt/stream/mimo-v2.6-pro-rl --out /mnt/stream/mimo-v2.6-pro-rl-pack
+                                         [--layers 35] [--threads 24]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path.home() / "build/moe_stream/llama.cpp/gguf-py"))
+from gguf import GGUFReader  # noqa: E402
+
+HERE = Path(__file__).resolve().parent
+BUILD = Path.home() / "tmp/moe_stripe/moe_pack"
+
+
+def tensors(model: Path) -> dict:
+    """{layer: [(tensor name, part, data offset, bytes an expert, n_expert, split axis, bytes a column), ...] in name order}.
+
+    The tensor split (llama-model.cpp) cuts ffn_down_exps on axis 0 and the gate and up weights on axis 1."""
+    out: dict = {}
+    parts = sorted(model.glob("*.gguf")) if model.is_dir() else [model]
+    for part in parts:
+        for t in GGUFReader(part).tensors:
+            if "_exps." in t.name and t.tensor_type.name == "MXFP4":
+                n = int(t.shape[-1])
+                axis = 0 if "ffn_down_exps" in t.name else 1
+                col = int(t.shape[0]) // 32 * 17  # MXFP4: 17 bytes for 32 weights
+                out.setdefault(int(t.name.split(".")[1]), []).append((t.name, str(part), int(t.data_offset), int(t.n_bytes) // n, n, axis, col))
+    return {l: sorted(v) for l, v in sorted(out.items())}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", type=Path, required=True)
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--layers", default="", help="comma-separated; default all")
+    ap.add_argument("--threads", type=int, default=24)
+    ap.add_argument("--sample-step", type=int, default=24, help="the tables are built from every this-many-th expert")
+    a = ap.parse_args()
+    BUILD.mkdir(parents=True, exist_ok=True)
+    exe = BUILD / "moe_pack"
+    subprocess.run(["g++", "-O3", "-march=native", "-std=c++17", "-o", str(exe), str(HERE / "moe_pack.cpp"), "-lpthread"], check=True)
+    a.out.mkdir(parents=True, exist_ok=True)
+    table = tensors(a.model)
+    want = [int(x) for x in a.layers.split(",")] if a.layers else list(table)
+    manifest = a.out / "manifest.json"
+    done = json.loads(manifest.read_text()) if manifest.exists() else {"model": str(a.model), "layers": {}}
+    for layer in want:
+        ts = table[layer]
+        assert len({t[3] for t in ts}) == 1 and len({t[4] for t in ts}) == 1, f"layer {layer}: its expert tensors differ in size"
+        dest = a.out / f"blk.{layer}.pack"
+        cmd = [str(exe), str(dest) + ".tmp", str(layer), str(ts[0][4]), str(ts[0][3]), str(a.sample_step), str(a.threads)]
+        for _, part, off, _, _, axis, col in ts:
+            cmd += [part, str(off), str(axis), str(col)]
+        t0 = time.time()
+        r = json.loads(subprocess.run(cmd, capture_output=True, text=True, check=True).stdout)
+        (Path(str(dest) + ".tmp")).rename(dest)
+        r.update(seconds=round(time.time() - t0, 1), weights=[{"name": t[0], "part": Path(t[1]).name, "offset": t[2], "axis": t[5], "col_bytes": t[6]} for t in ts])
+        done["layers"][str(layer)] = r
+        manifest.write_text(json.dumps(done, indent=1))
+        print(f"{time.strftime('%H:%M:%S')} layer {layer}: packed / raw {r['packed'] / r['raw']:.4f}, file {r['file'] / 1e9:.2f} GB, {r['seconds']} s", flush=True)
+    raw = sum(v["raw"] for v in done["layers"].values())
+    packed = sum(v["packed"] for v in done["layers"].values())
+    print(f"{len(done['layers'])} layers: {raw / 1e9:.1f} GB raw, {packed / 1e9:.1f} GB packed ({packed / raw:.4f}), {sum(v['file'] for v in done['layers'].values()) / 1e9:.1f} GB on disk")
+
+
+if __name__ == "__main__":
+    main()

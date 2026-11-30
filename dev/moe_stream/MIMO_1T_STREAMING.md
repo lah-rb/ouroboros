@@ -29,6 +29,8 @@ MiMo-V2.6-Pro-RL runs on this machine at **about 0.8 tokens/s**, for both readin
 
 - **2026-11-29, evening: 3.08 tok/s exact,** by loading the next layer's likeliest expert while the cards compute the current one (step 23). **And 4.1 to 5.1 tok/s if the output may differ:** a router that leans towards the experts already loaded (step 24) picks the same top token as the exact model on about 95 % of positions and leaves the perplexity where it was; what it does to hard reasoning is not measured.
 
+- **2026-11-29, 18:00: 3.18 tok/s exact** with the expert weights packed losslessly (0.91 of their bytes) and decoded on the cards (step 25); 4.2 and 5.3 tok/s with the routing lean at 0.2 and 0.5.
+
 Whether this is useful depends on one thing: whether a 1T model's extra intelligence beats a smaller model that reaches a good answer faster. That calls for a quality-per-wall-clock comparison (see the end).
 
 ## Update 2026-11-28: the stripe, the read-ahead and the page cache
@@ -321,7 +323,7 @@ Levers not yet pulled:
    ```
 
 Files in `dev/moe_stream/`:
-- `README.md`: lab notes, steps 1–24.
+- `README.md`: lab notes, steps 1–25.
 - `diskbench.py`, `validate_olmoe.py`, `run_mimo.py`, `measure_mimo.py`, `readpath_bench.py`, `resolve_merge.py`, `patch_tensor_split.py`, `patch_chunked_reads.py`, `patch_upload_overlap.py`, `resplit_by_tensor.py`.
 - Since 2026-11-28: `stripe_window.py` (arms in one window), `readahead_bench.py` (read-ahead and three-drive read bench, CPU only), `patch_fadvise_random.py`, `patch_direct_chunked.py`, `patch_parallel_upload.py`, `patch_ram_cache.py`, `patch_uring.py`, `patch_uring_fifo.py`.
 - Since 2026-11-29: `link_sampler.py`, `perf_profile.py` (the host profile), `patch_log_routing.py` and `routing_predict.py` (how well the routing can be guessed), `patch_prefetch.py` (reading ahead), `upload_bench.cpp` / `.py` (the copy benchmark), `patch_stall_split.py`, `patch_deferred_upload.py`, `reboot/` (the scripts and checklist of the restart).

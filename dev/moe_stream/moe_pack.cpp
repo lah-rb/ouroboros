@@ -1,0 +1,280 @@
+// Pack one layer's MXFP4 expert weights for expert streaming (2026-11-29, step 25 in README.md). Lossless.
+//
+//   moe_pack <out.pack> <layer> <n_expert> <nb_expert> <sample_step> <threads> (<gguf part> <data offset> <axis> <col bytes>){n_weights}
+//
+// Every weight's slab of every expert is cut into N_PIECES equal pieces, the parts the two cards hold under
+// -sm tensor -ts 1,1. A weight split on axis 1 (gate, up) gives each card a contiguous half of the slab. A weight
+// split on axis 0 (down) gives each card half of EVERY column (col bytes a column): a card's piece is then its
+// halves of the columns one after the other, which is how they lie in the card's own tensor. A piece's bytes are Huffman-coded, the exponent byte of each 17-byte block with one table and its 16
+// code bytes with another, codes of at most 12 bits, MSB first; the stream is cut into chunks of 32 blocks that
+// start on a byte, and the chunks' byte offsets (uint32, from the end of the offset table) come first:
+//
+//   piece = [uint32 offset[n_chunks]] [chunk 0] [chunk 1] ...        n_chunks = ceil(blocks / 32)
+//
+// File, everything little-endian, pieces on 4 KiB boundaries so they can be read with O_DIRECT:
+//   0      header   magic "MOEPACK1", u32 layer, n_expert, n_weights, n_pieces, block_bytes (17), chunk_blocks (32),
+//                   max_len (12), u64 nb_expert, u64 max_record (the largest expert record, for the reader's buffers),
+//                   per weight (16 bytes): u64 source data offset in its GGUF part (the loader matches weights by
+//                   it), u32 split axis, u32 col bytes
+//   4096   tables   per weight: u8 len_exp[256], u8 len_code[256]   (canonical codes: by length, then by symbol)
+//   8192   index    per expert, weight, piece: u64 file offset, u32 packed bytes, u32 0
+//   65536+ data     an expert's pieces one after the other, each padded to 4 KiB
+// Every piece is decoded again and compared with its source before it is written.
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <queue>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <fcntl.h>
+#include <unistd.h>
+
+static const int    BLOCK = 17, CHUNK_BLOCKS = 32, MAXLEN = 12, N_PIECES = 2;
+static const size_t ALIGN = 4096, DATA_START = 65536;
+
+static void die(const char * m) { perror(m); exit(1); }
+
+// code lengths of at most MAXLEN for 256 symbols, every symbol given a code (counts are smoothed by one)
+static void lengths(const uint64_t * cnt, uint8_t * len) {
+    struct node { uint64_t w; int l, r; };
+    std::vector<node> t;
+    typedef std::pair<uint64_t, int> qe;
+    std::priority_queue<qe, std::vector<qe>, std::greater<qe>> q;
+    for (int i = 0; i < 256; i++) { t.push_back({ cnt[i] + 1, -1, -1 }); q.push({ cnt[i] + 1, i }); }
+    while (q.size() > 1) {
+        qe a = q.top(); q.pop();
+        qe b = q.top(); q.pop();
+        t.push_back({ a.first + b.first, a.second, b.second });
+        q.push({ a.first + b.first, (int) t.size() - 1 });
+    }
+    std::vector<std::pair<int, int>> st{ { (int) t.size() - 1, 0 } };
+    while (!st.empty()) {
+        auto [n, d] = st.back(); st.pop_back();
+        if (t[n].l < 0) { len[n] = (uint8_t) std::min(d, MAXLEN); continue; }
+        st.push_back({ t[n].l, d + 1 });
+        st.push_back({ t[n].r, d + 1 });
+    }
+    // clamping can break Kraft's inequality: lengthen the rarest symbols that still can be until it holds
+    std::vector<int> order(256);
+    for (int i = 0; i < 256; i++) order[i] = i;
+    std::sort(order.begin(), order.end(), [&](int a, int b) { return cnt[a] < cnt[b]; });
+    auto kraft = [&]() { uint64_t k = 0; for (int i = 0; i < 256; i++) k += (uint64_t) 1 << (MAXLEN - len[i]); return k; };
+    while (kraft() > ((uint64_t) 1 << MAXLEN)) {
+        bool moved = false;
+        for (int s : order) if (len[s] < MAXLEN) { len[s]++; moved = true; break; }
+        if (!moved) { fprintf(stderr, "cannot limit the code lengths\n"); exit(1); }
+    }
+}
+
+struct table {
+    uint8_t  len[256];
+    uint16_t code[256];
+    uint16_t lut[1 << MAXLEN]; // (symbol << 4) | length, indexed by the next MAXLEN bits
+    void build() {
+        uint32_t c = 0;
+        for (int l = 1; l <= MAXLEN; l++) {
+            for (int s = 0; s < 256; s++) if (len[s] == l) {
+                code[s] = (uint16_t) c;
+                for (uint32_t i = c << (MAXLEN - l); i < ((c + 1) << (MAXLEN - l)); i++) lut[i] = (uint16_t) ((s << 4) | l);
+                c++;
+            }
+            c <<= 1;
+        }
+    }
+};
+
+static void encode(const uint8_t * src, size_t n_blocks, const table & te, const table & tc, std::vector<uint8_t> & out) {
+    const size_t n_chunks = (n_blocks + CHUNK_BLOCKS - 1) / CHUNK_BLOCKS;
+    out.assign(4 * n_chunks, 0);
+    for (size_t c = 0; c < n_chunks; c++) {
+        const uint32_t off = (uint32_t) (out.size() - 4 * n_chunks);
+        memcpy(&out[4 * c], &off, 4);
+        uint64_t buf = 0;
+        int nbits = 0;
+        const size_t b1 = std::min(n_blocks, (c + 1) * CHUNK_BLOCKS);
+        for (size_t b = c * CHUNK_BLOCKS; b < b1; b++) {
+            for (int i = 0; i < BLOCK; i++) {
+                const uint8_t s = src[b * BLOCK + i];
+                const table & t = i == 0 ? te : tc;
+                buf = (buf << t.len[s]) | t.code[s];
+                nbits += t.len[s];
+                while (nbits >= 8) { out.push_back((uint8_t) (buf >> (nbits - 8))); nbits -= 8; }
+            }
+        }
+        if (nbits > 0) out.push_back((uint8_t) (buf << (8 - nbits)));
+    }
+    out.resize(out.size() + 8, 0); // the decoder's refill may look 7 bytes past a chunk's end
+}
+
+// the reference decoder: what the kernel on the card does, a chunk at a time
+static void decode(const uint8_t * piece, size_t n_blocks, const table & te, const table & tc, uint8_t * dst) {
+    const size_t n_chunks = (n_blocks + CHUNK_BLOCKS - 1) / CHUNK_BLOCKS;
+    for (size_t c = 0; c < n_chunks; c++) {
+        uint32_t off;
+        memcpy(&off, piece + 4 * c, 4);
+        const uint8_t * p = piece + 4 * n_chunks + off;
+        uint64_t buf = 0;
+        int nbits = 0;
+        const size_t b1 = std::min(n_blocks, (c + 1) * CHUNK_BLOCKS);
+        for (size_t b = c * CHUNK_BLOCKS; b < b1; b++) {
+            for (int i = 0; i < BLOCK; i++) {
+                while (nbits <= 56) { buf |= (uint64_t) (*p++) << (56 - nbits); nbits += 8; }
+                const uint16_t e = (i == 0 ? te : tc).lut[buf >> (64 - MAXLEN)];
+                dst[b * BLOCK + i] = (uint8_t) (e >> 4);
+                buf <<= (e & 15);
+                nbits -= (e & 15);
+            }
+        }
+    }
+}
+
+static void pread_all(int fd, uint8_t * dst, size_t n, size_t off) {
+    while (n > 0) {
+        ssize_t r = pread(fd, dst, n, (off_t) off);
+        if (r <= 0) die("pread");
+        dst += r; n -= (size_t) r; off += (size_t) r;
+    }
+}
+
+static void pwrite_all(int fd, const uint8_t * src, size_t n, size_t off) {
+    while (n > 0) {
+        ssize_t r = pwrite(fd, src, n, (off_t) off);
+        if (r <= 0) die("pwrite");
+        src += r; n -= (size_t) r; off += (size_t) r;
+    }
+}
+
+int main(int argc, char ** argv) {
+    if (argc < 11 || (argc - 7) % 4 != 0) {
+        fprintf(stderr, "usage: moe_pack <out.pack> <layer> <n_expert> <nb_expert> <sample_step> <threads> (<gguf part> <data offset> <axis> <col bytes>)...\n");
+        return 1;
+    }
+    const char * out_path = argv[1];
+    const uint32_t layer = (uint32_t) atoi(argv[2]), n_expert = (uint32_t) atoi(argv[3]);
+    const uint64_t nb_expert = strtoull(argv[4], nullptr, 10);
+    const int sample_step = std::max(1, atoi(argv[5])), n_threads = std::max(1, atoi(argv[6]));
+    const uint32_t n_w = (uint32_t) (argc - 7) / 4;
+    if (nb_expert % (BLOCK * N_PIECES) != 0) { fprintf(stderr, "nb_expert is not %d pieces of whole blocks\n", N_PIECES); return 1; }
+    const size_t nb_piece = nb_expert / N_PIECES, n_blocks = nb_piece / BLOCK;
+    std::vector<int> fd(n_w);
+    std::vector<uint64_t> src_off(n_w);
+    std::vector<uint32_t> axis(n_w), col(n_w);
+    for (uint32_t w = 0; w < n_w; w++) {
+        fd[w] = open(argv[7 + 4 * w], O_RDONLY);
+        if (fd[w] < 0) die(argv[7 + 4 * w]);
+        src_off[w] = strtoull(argv[8 + 4 * w], nullptr, 10);
+        axis[w]    = (uint32_t) atoi(argv[9 + 4 * w]);
+        col[w]     = (uint32_t) atoi(argv[10 + 4 * w]);
+        if (axis[w] > 1 || (axis[w] == 0 && (col[w] == 0 || col[w] % (BLOCK * N_PIECES) != 0 || nb_expert % col[w] != 0))) {
+            fprintf(stderr, "weight %u: axis %u with %u bytes a column cannot be cut into the cards' pieces\n", w, axis[w], col[w]);
+            return 1;
+        }
+    }
+
+    // the tables, from every sample_step-th expert
+    std::vector<table> te(n_w), tc(n_w);
+    {
+        std::vector<uint8_t> slab(nb_expert);
+        for (uint32_t w = 0; w < n_w; w++) {
+            uint64_t ce[256] = { 0 }, cc[256] = { 0 };
+            for (uint32_t e = 0; e < n_expert; e += (uint32_t) sample_step) {
+                pread_all(fd[w], slab.data(), nb_expert, src_off[w] + (uint64_t) e * nb_expert);
+                for (size_t b = 0; b < nb_expert / BLOCK; b++) {
+                    ce[slab[b * BLOCK]]++;
+                    for (int i = 1; i < BLOCK; i++) cc[slab[b * BLOCK + i]]++;
+                }
+            }
+            lengths(ce, te[w].len); te[w].build();
+            lengths(cc, tc[w].len); tc[w].build();
+        }
+    }
+
+    const int out = open(out_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (out < 0) die(out_path);
+    struct entry { uint64_t off; uint32_t size; uint32_t zero; };
+    std::vector<entry> index((size_t) n_expert * n_w * N_PIECES);
+    std::vector<std::vector<uint8_t>> rec(n_expert);   // an expert's record: its pieces, each padded to ALIGN
+    std::vector<std::vector<uint32_t>> rec_sizes(n_expert);
+    std::atomic<uint32_t> next{0};
+    std::atomic<uint64_t> raw_total{0}, packed_total{0};
+    uint64_t file_off = DATA_START, max_record = 0;
+    const uint32_t batch = (uint32_t) std::max(1, n_threads * 2);
+    for (uint32_t e0 = 0; e0 < n_expert; e0 += batch) {
+        const uint32_t e1 = std::min(n_expert, e0 + batch);
+        next = e0;
+        std::vector<std::thread> th;
+        for (int t = 0; t < n_threads; t++) th.emplace_back([&]() {
+            std::vector<uint8_t> slab(nb_expert), part(nb_piece), piece, back(nb_piece);
+            for (;;) {
+                const uint32_t e = next.fetch_add(1);
+                if (e >= e1) break;
+                rec[e].clear();
+                rec_sizes[e].clear();
+                for (uint32_t w = 0; w < n_w; w++) {
+                    pread_all(fd[w], slab.data(), nb_expert, src_off[w] + (uint64_t) e * nb_expert);
+                    for (int j = 0; j < N_PIECES; j++) {
+                        const uint8_t * src = slab.data() + (size_t) j * nb_piece; // axis 1: a contiguous half
+                        if (axis[w] == 0) {
+                            // axis 0: this card's half of every column, the columns one after the other
+                            const size_t h = col[w] / N_PIECES;
+                            for (size_t c = 0; c < nb_expert / col[w]; c++) memcpy(part.data() + c * h, slab.data() + c * col[w] + (size_t) j * h, h);
+                            src = part.data();
+                        }
+                        encode(src, n_blocks, te[w], tc[w], piece);
+                        decode(piece.data(), n_blocks, te[w], tc[w], back.data());
+                        if (memcmp(back.data(), src, nb_piece) != 0) {
+                            fprintf(stderr, "layer %u expert %u weight %u piece %d does not decode to its source\n", layer, e, w, j);
+                            exit(1);
+                        }
+                        rec_sizes[e].push_back((uint32_t) piece.size());
+                        rec[e].insert(rec[e].end(), piece.begin(), piece.end());
+                        rec[e].resize((rec[e].size() + ALIGN - 1) / ALIGN * ALIGN, 0);
+                        raw_total += nb_piece;
+                        packed_total += piece.size();
+                    }
+                }
+            }
+        });
+        for (auto & t : th) t.join();
+        for (uint32_t e = e0; e < e1; e++) {
+            size_t o = 0;
+            for (uint32_t k = 0; k < n_w * N_PIECES; k++) {
+                index[(size_t) e * n_w * N_PIECES + k] = { file_off + o, rec_sizes[e][k], 0 };
+                o += (rec_sizes[e][k] + ALIGN - 1) / ALIGN * ALIGN;
+            }
+            pwrite_all(out, rec[e].data(), rec[e].size(), file_off);
+            file_off += rec[e].size();
+            max_record = std::max<uint64_t>(max_record, rec[e].size());
+            std::vector<uint8_t>().swap(rec[e]);
+        }
+    }
+
+    std::vector<uint8_t> head(DATA_START, 0);
+    memcpy(head.data(), "MOEPACK1", 8);
+    const uint32_t h[7] = { layer, n_expert, n_w, (uint32_t) N_PIECES, (uint32_t) BLOCK, (uint32_t) CHUNK_BLOCKS, (uint32_t) MAXLEN };
+    memcpy(head.data() + 8, h, sizeof(h));
+    memcpy(head.data() + 40, &nb_expert, 8);
+    memcpy(head.data() + 48, &max_record, 8);
+    for (uint32_t w = 0; w < n_w; w++) {
+        memcpy(head.data() + 56 + 16 * w, &src_off[w], 8);
+        memcpy(head.data() + 64 + 16 * w, &axis[w], 4);
+        memcpy(head.data() + 68 + 16 * w, &col[w], 4);
+    }
+    for (uint32_t w = 0; w < n_w; w++) {
+        memcpy(head.data() + 4096 + 512 * w, te[w].len, 256);
+        memcpy(head.data() + 4096 + 512 * w + 256, tc[w].len, 256);
+    }
+    if (8192 + index.size() * sizeof(entry) > DATA_START) { fprintf(stderr, "the index does not fit its place\n"); return 1; }
+    memcpy(head.data() + 8192, index.data(), index.size() * sizeof(entry));
+    pwrite_all(out, head.data(), head.size(), 0);
+    if (fsync(out) != 0) die("fsync");
+    close(out);
+    printf("{\"layer\": %u, \"n_expert\": %u, \"raw\": %llu, \"packed\": %llu, \"file\": %llu, \"max_record\": %llu}\n", layer, n_expert,
+           (unsigned long long) raw_total.load(), (unsigned long long) packed_total.load(), (unsigned long long) file_off, (unsigned long long) max_record);
+    return 0;
+}

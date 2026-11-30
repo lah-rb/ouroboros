@@ -1,0 +1,8 @@
+unpack_bench /mnt/stream/mimo-v2.6-pro-rl-pack/blk.35.pack <card> 7 50   (2026-11-29 17:33; one expert's six pieces, 18.45 MB packed for 20.05 MB)
+ms a piece, the best of 50 rounds, every output the same as the CPU decoder's:
+                                             card 1    card 0
+the copy alone                               0.2528    0.2527
+the copy and the first kernel, one stream    0.4683    0.4624
+the copy and the second kernel, one stream   0.3928    0.3930
+the second kernel on a second stream         0.2751    0.2749
+A raw piece (3.342 MB) at the same link rate would take 0.275 ms.

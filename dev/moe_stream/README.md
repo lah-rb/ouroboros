@@ -1454,3 +1454,48 @@ Two measurements, on the best exact configuration (`…@pf=2@ua=1`, 324 ms a tok
 - **What this does not measure.** One text of 512 scored tokens, which the model predicts very well (a perplexity of 2.3 suggests it has largely seen it), and one prompt's answer, which stays sensible mineralogy at every lean (the answers part from October's within the first 25 characters). Whether the reasoning on hard problems holds is not known from this; that needs a task the operator trusts, run at 0 and at a lean.
 - The read-ahead and the upload-ahead still guess from the plain scores and are right less often under a lean (upload-ahead 90 → 75 %, read-ahead 75 → 54 % at 0.5); a lookahead that applied the lean itself would guess better. Not built.
 - The lean is off unless `LLAMA_MOE_STREAM_ROUTE_LEAN` is set; the loader prints a warning when it is.
+
+## Step 25: lossless packing of the expert weights (2026-11-29 evening)
+
+The operator (2026-11-29, after step 24): "That is a very big lever. Go ahead with the lossless compression build." The stall is the layer's bytes going up the two links, so fewer bytes are less stall, whatever the routing; it adds to the lean.
+
+**The codec** (`pack_probe.py` measured it on 45 slabs of five layers before anything was built: packed / raw 0.913 on average, 0.925 at worst, 0.864 at best; tables, offsets and padding included):
+- An MXFP4 block is 17 bytes: one shared exponent and 16 bytes of 4-bit codes. Every byte is Huffman-coded with one of two tables (exponent bytes, which take 3–10 values a slab, get 1.1–2.5 bits; code bytes 7.1–7.7), no code longer than 12 bits so that one table lookup decodes a byte.
+- The stream is cut into chunks of 32 blocks (544 bytes), each starting on a byte, with a table of the chunks' offsets in front, so a card decodes all 6,144 chunks of a piece at once, one thread a chunk.
+- One pair of tables per (layer, weight), built from a sample of its experts.
+- A weight is packed as the two halves the two cards hold (the tensor split of `-ts 1,1`), each piece on its own: a piece goes to one card as one copy and is decoded there into the slot.
+
+**The parts.** `moe_pack.cpp` / `moe_pack.py`: the encoder (a `.pack` file a layer, every piece decoded again and compared before it is written) and its reference decoder. In the CUDA backend: the decode kernel and `ggml_backend_cuda_moe_unpack()`. In the two-card backend: a helper that names a card's own tensor behind a split one. In the loader, `LLAMA_MOE_STREAM_PACKED=<dir>`: reads, the RAM cache and the read-ahead handle packed records; a load copies each piece to its card and decodes it there, all launched without waiting and waited for once. `LLAMA_MOE_STREAM_PACKED_VERIFY=1` reads every decoded slot back from the cards and compares it with the model's own file.
+
+**Registered 2026-11-29 17:01, before the encoder exists.**
+- The whole set packs to 0.91–0.92 of its 517 GB.
+- The stall follows the bytes: from 4.08 ms a layer to about 3.75 ms, and a token from 324 ms to **298–305 ms (+6 to +8.5 %, about 3.3 tok/s)** on the best exact configuration. The decode on the cards runs beside the copies and should add under 0.1 ms a layer; if it adds more, the gain shrinks by that.
+- The RAM cache holds 9 % more experts in the same 96 GiB.
+- Exact: with the verification on, no slot differs; every text October's.
+- With a lean of 0.5 on top: about 5.5 tok/s.
+
+### Step 25, the build and its results (2026-11-29 17:00–18:00)
+
+**The packing** (`moe_pack.py`, `/mnt/stream/mimo-v2.6-pro-rl-pack/`, 69 files): 531.4 GB of expert weights to 484.6 GB, **0.912**, in six and a half minutes on 24 threads; the encoder decoded every one of the 158,976 pieces again and compared it before writing. Early layers pack best (0.87–0.88), the rest 0.92.
+
+**Three things went wrong on the way, in order:**
+1. *The cards' pieces.* I had assumed each card holds a contiguous half of every weight. That is so for the gate and up weights (split on axis 1). The down weight is split on axis 0: each card holds half of EVERY column, 6,144 strips of 544 bytes. The loader's own check refused the first pack set at the first load. The encoder now builds a card's piece of such a weight from its strips, the file records each weight's axis and the loader compares it with the cards'. The first set (452 GiB, of no use) is moved to `/mnt/stream/mimo-v2.6-pro-rl-pack.first_layout/` and waits for the operator's word to delete; the stripe is 99 % full until then.
+2. *The decode was as slow as the link.* The first complete run was exact and 1.3 % SLOWER (335.4 against 331.2 ms a token): a layer's copies took 4.26 ms where the raw ones took 4.02. `unpack_bench.cu` took the kernel apart on its own: copying a packed piece takes 0.253 ms, and the first kernel added 0.22 ms to every piece because each decoded byte waited for two reads of the card's memory and a piece's decode stood in line between two copies.
+3. *The fix:* the tables in shared memory, the stream read a word at a time with the next word fetched ahead, the output written a word at a time (0.14 ms a piece), and the decodes on a second stream that waits for each copy by an event, so a decode runs while the next piece is copied: 0.275 ms a piece in the bench against 0.393, every output the same as the CPU's (`results/unpack_bench_20261129/output.txt`).
+
+**Exactness.** `LLAMA_MOE_STREAM_PACKED_VERIFY=1` on a 16-token run, with each kernel: all 36,769 decoded slots read back from the cards equal the model's own file; 0.909 of the raw bytes went to the cards. Every text below without a lean is October's.
+
+**Speed** (`results/stripe_window_20261129_174104.json`, `…_175056.json`; the reference is the best exact configuration, `…@pf=2@ua=1`, in the same window):
+
+| | raw | packed | |
+|---|---|---|---|
+| exact | 331.53 · 331.05 ms (3.02 tok/s) | **312.65 · 316.65 ms (3.18 tok/s)** | **+5.3 %** |
+| … stall a layer | 4.19 ms | 3.88 · 3.92 ms | |
+| lean 0.2 (not exact) | 249.02 ms (4.02 tok/s) | 240.41 ms (4.16 tok/s) | +3.6 % |
+| lean 0.5 (not exact) | 195.54 ms (5.11 tok/s) | 189.73 ms (**5.27 tok/s**) | +3.1 % |
+
+- **It pays, +5.3 % exact,** a little under the +6 to +8.5 % registered: the bytes fell by 9 % as measured, but the last piece of a layer still waits 0.14 ms for its decode, and with a lean, where a layer has fewer loads, that wait is a larger share.
+- The RAM cache holds 5,329 experts in 96 GiB where it held 5,131 (+4 %, not the 9 % I registered: a slot is as large as the LARGEST record, and the early layers' largest are barely smaller than raw).
+- The reference itself is 331 ms in these windows where it was 324 ms two hours earlier (the remote session's load, as in step 23); the comparison is inside one window.
+- **Still on the table:** chunks of 8 blocks in place of 32 would cut the decode from 0.14 to about 0.05 ms a piece for 0.75 % more bytes, worth perhaps 1.5 % more; it needs the format, the kernel and another packing.
+- **The best configurations now:** exact `stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2@ua=1@pack=1` (3.18 tok/s); with a lean, the same and `@lean=0.2` (4.16) or `@lean=0.5` (5.27).

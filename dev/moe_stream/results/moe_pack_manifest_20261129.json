@@ -1,0 +1,2213 @@
+{
+ "model": "/mnt/stream/mimo-v2.6-pro-rl",
+ "layers": {
+  "1": {
+   "layer": 1,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7037994805,
+   "file": 7042727936,
+   "max_record": 19341312,
+   "seconds": 6.0,
+   "weights": [
+    {
+     "name": "blk.1.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 2912,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.1.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 2566916960,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.1.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 5133831008,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "2": {
+   "layer": 2,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 6969885726,
+   "file": 6974595072,
+   "max_record": 19075072,
+   "seconds": 6.0,
+   "weights": [
+    {
+     "name": "blk.2.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 7700745056,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.2.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 10267659104,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.2.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 12834573152,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "3": {
+   "layer": 3,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 6866698198,
+   "file": 6871461888,
+   "max_record": 18878464,
+   "seconds": 6.0,
+   "weights": [
+    {
+     "name": "blk.3.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 15401487200,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.3.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 17968401248,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.3.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 20535315296,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "4": {
+   "layer": 4,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 6845894086,
+   "file": 6850658304,
+   "max_record": 18690048,
+   "seconds": 5.9,
+   "weights": [
+    {
+     "name": "blk.4.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 23102229344,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.4.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 25669143392,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.4.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 28236057440,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "5": {
+   "layer": 5,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 6783101462,
+   "file": 6787850240,
+   "max_record": 18505728,
+   "seconds": 6.1,
+   "weights": [
+    {
+     "name": "blk.5.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 30802971488,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.5.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 33369885536,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.5.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 35936799584,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "6": {
+   "layer": 6,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 6761905757,
+   "file": 6766780416,
+   "max_record": 18763776,
+   "seconds": 6.4,
+   "weights": [
+    {
+     "name": "blk.6.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 38503713632,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.6.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 41070627680,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.6.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 43637541728,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "7": {
+   "layer": 7,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 6802165580,
+   "file": 6807015424,
+   "max_record": 18509824,
+   "seconds": 6.1,
+   "weights": [
+    {
+     "name": "blk.7.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 46204455776,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.7.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 48771369824,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.7.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 51338283872,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "8": {
+   "layer": 8,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 6735495089,
+   "file": 6740226048,
+   "max_record": 18354176,
+   "seconds": 6.0,
+   "weights": [
+    {
+     "name": "blk.8.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 53905197920,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.8.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 56472111968,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.8.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 59039026016,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "9": {
+   "layer": 9,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 6729864690,
+   "file": 6734639104,
+   "max_record": 18386944,
+   "seconds": 6.4,
+   "weights": [
+    {
+     "name": "blk.9.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 61605940064,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.9.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 64172854112,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.9.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 66739768160,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "10": {
+   "layer": 10,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 6743421252,
+   "file": 6748237824,
+   "max_record": 18874368,
+   "seconds": 6.6,
+   "weights": [
+    {
+     "name": "blk.10.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 69306682208,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.10.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 71873596256,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.10.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 74440510304,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "11": {
+   "layer": 11,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 6761021749,
+   "file": 6765727744,
+   "max_record": 18620416,
+   "seconds": 6.8,
+   "weights": [
+    {
+     "name": "blk.11.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 77007424352,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.11.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 79574338400,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.11.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 82141252448,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "12": {
+   "layer": 12,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 6724847201,
+   "file": 6729715712,
+   "max_record": 18755584,
+   "seconds": 6.6,
+   "weights": [
+    {
+     "name": "blk.12.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 84708166496,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.12.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 87275080544,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.12.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 89841994592,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "13": {
+   "layer": 13,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 6782666303,
+   "file": 6787420160,
+   "max_record": 18731008,
+   "seconds": 6.6,
+   "weights": [
+    {
+     "name": "blk.13.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 92408908640,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.13.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00002-of-00007.gguf",
+     "offset": 94975822688,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.13.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 2944,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "14": {
+   "layer": 14,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 6843430559,
+   "file": 6848172032,
+   "max_record": 18423808,
+   "seconds": 6.1,
+   "weights": [
+    {
+     "name": "blk.14.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 2566916992,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.14.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 5133831040,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.14.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 7700745088,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "15": {
+   "layer": 15,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 6884933869,
+   "file": 6889820160,
+   "max_record": 18767872,
+   "seconds": 6.4,
+   "weights": [
+    {
+     "name": "blk.15.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 10267659136,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.15.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 12834573184,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.15.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 15401487232,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "16": {
+   "layer": 16,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 6868936999,
+   "file": 6873726976,
+   "max_record": 18747392,
+   "seconds": 6.5,
+   "weights": [
+    {
+     "name": "blk.16.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 17968401280,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.16.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 20535315328,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.16.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 23102229376,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "17": {
+   "layer": 17,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 6929831688,
+   "file": 6934523904,
+   "max_record": 18800640,
+   "seconds": 6.9,
+   "weights": [
+    {
+     "name": "blk.17.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 25669143424,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.17.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 28236057472,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.17.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 30802971520,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "18": {
+   "layer": 18,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 6991076662,
+   "file": 6995976192,
+   "max_record": 18792448,
+   "seconds": 6.4,
+   "weights": [
+    {
+     "name": "blk.18.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 33369885568,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.18.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 35936799616,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.18.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 38503713664,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "19": {
+   "layer": 19,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7060214562,
+   "file": 7064891392,
+   "max_record": 18513920,
+   "seconds": 6.3,
+   "weights": [
+    {
+     "name": "blk.19.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 41070627712,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.19.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 43637541760,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.19.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 46204455808,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "20": {
+   "layer": 20,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7069215536,
+   "file": 7074004992,
+   "max_record": 18509824,
+   "seconds": 6.2,
+   "weights": [
+    {
+     "name": "blk.20.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 48771369856,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.20.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 51338283904,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.20.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 53905197952,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "21": {
+   "layer": 21,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7067650828,
+   "file": 7072542720,
+   "max_record": 18595840,
+   "seconds": 6.1,
+   "weights": [
+    {
+     "name": "blk.21.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 56472112000,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.21.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 59039026048,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.21.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 61605940096,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "22": {
+   "layer": 22,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7069473941,
+   "file": 7074279424,
+   "max_record": 18567168,
+   "seconds": 6.8,
+   "weights": [
+    {
+     "name": "blk.22.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 64172854144,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.22.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 66739768192,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.22.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 69306682240,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "23": {
+   "layer": 23,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7071398983,
+   "file": 7075958784,
+   "max_record": 18489344,
+   "seconds": 6.9,
+   "weights": [
+    {
+     "name": "blk.23.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 71873596288,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.23.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 74440510336,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.23.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 77007424384,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "24": {
+   "layer": 24,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7072599389,
+   "file": 7077277696,
+   "max_record": 18497536,
+   "seconds": 7.0,
+   "weights": [
+    {
+     "name": "blk.24.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 79574338432,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.24.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 82141252480,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.24.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 84708166528,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "25": {
+   "layer": 25,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7074471520,
+   "file": 7079182336,
+   "max_record": 18513920,
+   "seconds": 6.8,
+   "weights": [
+    {
+     "name": "blk.25.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 87275080576,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.25.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 89841994624,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.25.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 92408908672,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "26": {
+   "layer": 26,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7078645447,
+   "file": 7083446272,
+   "max_record": 18505728,
+   "seconds": 6.9,
+   "weights": [
+    {
+     "name": "blk.26.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00003-of-00007.gguf",
+     "offset": 94975822720,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.26.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 2944,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.26.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 2566916992,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "27": {
+   "layer": 27,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7081214375,
+   "file": 7085907968,
+   "max_record": 18505728,
+   "seconds": 7.4,
+   "weights": [
+    {
+     "name": "blk.27.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 5133831040,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.27.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 7700745088,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.27.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 10267659136,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "28": {
+   "layer": 28,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7081831620,
+   "file": 7086641152,
+   "max_record": 18505728,
+   "seconds": 6.6,
+   "weights": [
+    {
+     "name": "blk.28.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 12834573184,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.28.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 15401487232,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.28.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 17968401280,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "29": {
+   "layer": 29,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7081725998,
+   "file": 7086514176,
+   "max_record": 18526208,
+   "seconds": 6.3,
+   "weights": [
+    {
+     "name": "blk.29.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 20535315328,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.29.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 23102229376,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.29.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 25669143424,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "30": {
+   "layer": 30,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7078501980,
+   "file": 7083364352,
+   "max_record": 18518016,
+   "seconds": 5.1,
+   "weights": [
+    {
+     "name": "blk.30.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 28236057472,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.30.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 30802971520,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.30.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 33369885568,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "31": {
+   "layer": 31,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7084733472,
+   "file": 7089537024,
+   "max_record": 18513920,
+   "seconds": 5.4,
+   "weights": [
+    {
+     "name": "blk.31.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 35936799616,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.31.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 38503713664,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.31.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 41070627712,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "32": {
+   "layer": 32,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7085688363,
+   "file": 7090401280,
+   "max_record": 18513920,
+   "seconds": 5.2,
+   "weights": [
+    {
+     "name": "blk.32.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 43637541760,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.32.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 46204455808,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.32.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 48771369856,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "33": {
+   "layer": 33,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7086077906,
+   "file": 7090876416,
+   "max_record": 18522112,
+   "seconds": 5.6,
+   "weights": [
+    {
+     "name": "blk.33.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 51338283904,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.33.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 53905197952,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.33.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 56472112000,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "34": {
+   "layer": 34,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7086290747,
+   "file": 7091040256,
+   "max_record": 18526208,
+   "seconds": 5.4,
+   "weights": [
+    {
+     "name": "blk.34.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 59039026048,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.34.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 61605940096,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.34.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 64172854144,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "35": {
+   "layer": 35,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7086688124,
+   "file": 7091462144,
+   "max_record": 18522112,
+   "seconds": 5.7,
+   "weights": [
+    {
+     "name": "blk.35.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 66739768192,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.35.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 69306682240,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.35.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 71873596288,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "36": {
+   "layer": 36,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7087951309,
+   "file": 7092834304,
+   "max_record": 18522112,
+   "seconds": 5.4,
+   "weights": [
+    {
+     "name": "blk.36.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 74440510336,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.36.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 77007424384,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.36.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 79574338432,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "37": {
+   "layer": 37,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7089455109,
+   "file": 7094366208,
+   "max_record": 18522112,
+   "seconds": 5.5,
+   "weights": [
+    {
+     "name": "blk.37.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 82141252480,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.37.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 84708166528,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.37.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 87275080576,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "38": {
+   "layer": 38,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7087181673,
+   "file": 7091912704,
+   "max_record": 18530304,
+   "seconds": 5.7,
+   "weights": [
+    {
+     "name": "blk.38.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 89841994624,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.38.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 92408908672,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.38.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00004-of-00007.gguf",
+     "offset": 94975822720,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "39": {
+   "layer": 39,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7090906065,
+   "file": 7095681024,
+   "max_record": 18522112,
+   "seconds": 5.5,
+   "weights": [
+    {
+     "name": "blk.39.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 2944,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.39.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 2566916992,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.39.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 5133831040,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "40": {
+   "layer": 40,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7090659082,
+   "file": 7095517184,
+   "max_record": 18530304,
+   "seconds": 5.8,
+   "weights": [
+    {
+     "name": "blk.40.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 7700745088,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.40.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 10267659136,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.40.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 12834573184,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "41": {
+   "layer": 41,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7091054772,
+   "file": 7095910400,
+   "max_record": 18526208,
+   "seconds": 5.4,
+   "weights": [
+    {
+     "name": "blk.41.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 15401487232,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.41.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 17968401280,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.41.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 20535315328,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "42": {
+   "layer": 42,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7091612234,
+   "file": 7096369152,
+   "max_record": 18538496,
+   "seconds": 5.5,
+   "weights": [
+    {
+     "name": "blk.42.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 23102229376,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.42.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 25669143424,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.42.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 28236057472,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "43": {
+   "layer": 43,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7092268793,
+   "file": 7096954880,
+   "max_record": 18546688,
+   "seconds": 5.6,
+   "weights": [
+    {
+     "name": "blk.43.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 30802971520,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.43.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 33369885568,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.43.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 35936799616,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "44": {
+   "layer": 44,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7092152832,
+   "file": 7096938496,
+   "max_record": 18546688,
+   "seconds": 5.2,
+   "weights": [
+    {
+     "name": "blk.44.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 38503713664,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.44.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 41070627712,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.44.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 43637541760,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "45": {
+   "layer": 45,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7091501191,
+   "file": 7096356864,
+   "max_record": 18550784,
+   "seconds": 5.7,
+   "weights": [
+    {
+     "name": "blk.45.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 46204455808,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.45.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 48771369856,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.45.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 51338283904,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "46": {
+   "layer": 46,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7090860930,
+   "file": 7095554048,
+   "max_record": 18546688,
+   "seconds": 5.4,
+   "weights": [
+    {
+     "name": "blk.46.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 53905197952,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.46.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 56472112000,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.46.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 59039026048,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "47": {
+   "layer": 47,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7093093984,
+   "file": 7097843712,
+   "max_record": 18546688,
+   "seconds": 5.5,
+   "weights": [
+    {
+     "name": "blk.47.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 61605940096,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.47.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 64172854144,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.47.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 66739768192,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "48": {
+   "layer": 48,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7093505806,
+   "file": 7098335232,
+   "max_record": 18554880,
+   "seconds": 5.3,
+   "weights": [
+    {
+     "name": "blk.48.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 69306682240,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.48.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 71873596288,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.48.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 74440510336,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "49": {
+   "layer": 49,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7094631100,
+   "file": 7099449344,
+   "max_record": 18550784,
+   "seconds": 5.5,
+   "weights": [
+    {
+     "name": "blk.49.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 77007424384,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.49.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 79574338432,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.49.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 82141252480,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "50": {
+   "layer": 50,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7094975489,
+   "file": 7099928576,
+   "max_record": 18546688,
+   "seconds": 6.1,
+   "weights": [
+    {
+     "name": "blk.50.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 84708166528,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.50.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 87275080576,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.50.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 89841994624,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "51": {
+   "layer": 51,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7095243780,
+   "file": 7099973632,
+   "max_record": 18554880,
+   "seconds": 5.4,
+   "weights": [
+    {
+     "name": "blk.51.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 92408908672,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.51.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00005-of-00007.gguf",
+     "offset": 94975822720,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.51.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 2944,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "52": {
+   "layer": 52,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7095274673,
+   "file": 7100047360,
+   "max_record": 18554880,
+   "seconds": 5.7,
+   "weights": [
+    {
+     "name": "blk.52.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 2566916992,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.52.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 5133831040,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.52.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 7700745088,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "53": {
+   "layer": 53,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7094757672,
+   "file": 7099478016,
+   "max_record": 18546688,
+   "seconds": 5.9,
+   "weights": [
+    {
+     "name": "blk.53.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 10267659136,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.53.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 12834573184,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.53.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 15401487232,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "54": {
+   "layer": 54,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7094451511,
+   "file": 7099273216,
+   "max_record": 18550784,
+   "seconds": 5.4,
+   "weights": [
+    {
+     "name": "blk.54.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 17968401280,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.54.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 20535315328,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.54.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 23102229376,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "55": {
+   "layer": 55,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7097027113,
+   "file": 7101779968,
+   "max_record": 18554880,
+   "seconds": 5.7,
+   "weights": [
+    {
+     "name": "blk.55.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 25669143424,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.55.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 28236057472,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.55.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 30802971520,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "56": {
+   "layer": 56,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7097568877,
+   "file": 7102316544,
+   "max_record": 18554880,
+   "seconds": 5.5,
+   "weights": [
+    {
+     "name": "blk.56.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 33369885568,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.56.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 35936799616,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.56.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 38503713664,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "57": {
+   "layer": 57,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7097544534,
+   "file": 7102369792,
+   "max_record": 18554880,
+   "seconds": 5.6,
+   "weights": [
+    {
+     "name": "blk.57.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 41070627712,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.57.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 43637541760,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.57.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 46204455808,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "58": {
+   "layer": 58,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7098081651,
+   "file": 7102779392,
+   "max_record": 18546688,
+   "seconds": 6.1,
+   "weights": [
+    {
+     "name": "blk.58.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 48771369856,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.58.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 51338283904,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.58.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 53905197952,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "59": {
+   "layer": 59,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7098306964,
+   "file": 7103049728,
+   "max_record": 18550784,
+   "seconds": 5.4,
+   "weights": [
+    {
+     "name": "blk.59.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 56472112000,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.59.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 59039026048,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.59.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 61605940096,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "60": {
+   "layer": 60,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7098656756,
+   "file": 7103381504,
+   "max_record": 18563072,
+   "seconds": 5.9,
+   "weights": [
+    {
+     "name": "blk.60.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 64172854144,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.60.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 66739768192,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.60.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 69306682240,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "61": {
+   "layer": 61,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7098825140,
+   "file": 7103533056,
+   "max_record": 18554880,
+   "seconds": 5.6,
+   "weights": [
+    {
+     "name": "blk.61.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 71873596288,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.61.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 74440510336,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.61.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 77007424384,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "62": {
+   "layer": 62,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7099898495,
+   "file": 7104716800,
+   "max_record": 18550784,
+   "seconds": 5.5,
+   "weights": [
+    {
+     "name": "blk.62.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 79574338432,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.62.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 82141252480,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.62.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 84708166528,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "63": {
+   "layer": 63,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7099600675,
+   "file": 7104380928,
+   "max_record": 18558976,
+   "seconds": 5.7,
+   "weights": [
+    {
+     "name": "blk.63.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 87275080576,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.63.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 89841994624,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.63.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 92408908672,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "64": {
+   "layer": 64,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7099726370,
+   "file": 7104569344,
+   "max_record": 18563072,
+   "seconds": 5.3,
+   "weights": [
+    {
+     "name": "blk.64.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00006-of-00007.gguf",
+     "offset": 94975822720,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.64.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00007-of-00007.gguf",
+     "offset": 29888,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.64.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00007-of-00007.gguf",
+     "offset": 2566943936,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "65": {
+   "layer": 65,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7100471672,
+   "file": 7105327104,
+   "max_record": 18558976,
+   "seconds": 5.6,
+   "weights": [
+    {
+     "name": "blk.65.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00007-of-00007.gguf",
+     "offset": 5133857984,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.65.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00007-of-00007.gguf",
+     "offset": 7700772032,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.65.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00007-of-00007.gguf",
+     "offset": 10267686080,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "66": {
+   "layer": 66,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7100559777,
+   "file": 7105343488,
+   "max_record": 18554880,
+   "seconds": 5.6,
+   "weights": [
+    {
+     "name": "blk.66.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00007-of-00007.gguf",
+     "offset": 12834600128,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.66.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00007-of-00007.gguf",
+     "offset": 15401514176,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.66.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00007-of-00007.gguf",
+     "offset": 17968428224,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "67": {
+   "layer": 67,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7099867757,
+   "file": 7104602112,
+   "max_record": 18563072,
+   "seconds": 5.5,
+   "weights": [
+    {
+     "name": "blk.67.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00007-of-00007.gguf",
+     "offset": 20535342272,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.67.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00007-of-00007.gguf",
+     "offset": 23102256320,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.67.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00007-of-00007.gguf",
+     "offset": 25669170368,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "68": {
+   "layer": 68,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7099751017,
+   "file": 7104544768,
+   "max_record": 18571264,
+   "seconds": 5.9,
+   "weights": [
+    {
+     "name": "blk.68.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00007-of-00007.gguf",
+     "offset": 28236084416,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.68.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00007-of-00007.gguf",
+     "offset": 30802998464,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.68.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00007-of-00007.gguf",
+     "offset": 33369912512,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  },
+  "69": {
+   "layer": 69,
+   "n_expert": 384,
+   "raw": 7700742144,
+   "packed": 7080030781,
+   "file": 7084859392,
+   "max_record": 19005440,
+   "seconds": 5.2,
+   "weights": [
+    {
+     "name": "blk.69.ffn_down_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00007-of-00007.gguf",
+     "offset": 35936826560,
+     "axis": 0,
+     "col_bytes": 1088
+    },
+    {
+     "name": "blk.69.ffn_gate_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00007-of-00007.gguf",
+     "offset": 38503740608,
+     "axis": 1,
+     "col_bytes": 3264
+    },
+    {
+     "name": "blk.69.ffn_up_exps.weight",
+     "part": "MiMo-V2.6-Pro-RL-MXFP4-00007-of-00007.gguf",
+     "offset": 41070654656,
+     "axis": 1,
+     "col_bytes": 3264
+    }
+   ]
+  }
+ }
+}
