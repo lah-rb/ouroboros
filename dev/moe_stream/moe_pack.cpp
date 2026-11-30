@@ -1,15 +1,21 @@
 // Pack one layer's MXFP4 expert weights for expert streaming (2026-11-29, step 25 in README.md). Lossless.
 //
-//   moe_pack <out.pack> <layer> <n_expert> <nb_expert> <sample_step> <threads> (<gguf part> <data offset> <axis> <col bytes>){n_weights}
+//   moe_pack <out.pack> <layer> <n_expert> <nb_expert> <sample_step> <threads> <format> (<gguf part> <data offset> <axis> <col bytes>){n_weights}
 //
 // Every weight's slab of every expert is cut into N_PIECES equal pieces, the parts the two cards hold under
 // -sm tensor -ts 1,1. A weight split on axis 1 (gate, up) gives each card a contiguous half of the slab. A weight
 // split on axis 0 (down) gives each card half of EVERY column (col bytes a column): a card's piece is then its
 // halves of the columns one after the other, which is how they lie in the card's own tensor. A piece's bytes are Huffman-coded, the exponent byte of each 17-byte block with one table and its 16
-// code bytes with another, codes of at most 12 bits, MSB first; the stream is cut into chunks of 32 blocks that
-// start on a byte, and the chunks' byte offsets (uint32, from the end of the offset table) come first:
+// code bytes with another, codes of at most 12 bits, MSB first; the stream is cut into chunks that start on a byte,
+// so that every chunk can be decoded on its own. Two formats:
 //
-//   piece = [uint32 offset[n_chunks]] [chunk 0] [chunk 1] ...        n_chunks = ceil(blocks / 32)
+//   format 1 ("MOEPACK1", step 25): chunks of 32 blocks; a uint32 byte offset a chunk (from the end of the table)
+//     piece = [uint32 offset[n_chunks]] [chunk 0] [chunk 1] ...                      n_chunks = ceil(blocks / 32)
+//   format 2 ("MOEPACK2", step 26): chunks of 8 blocks, in groups of 32 chunks; a uint32 byte offset a group (from
+//     the start of the chunks) and a uint8 length a chunk (at most 204 bytes); a chunk's offset is its group's plus
+//     the lengths of the chunks before it in the group (the card adds them up across a warp)
+//     piece = [uint32 base[n_groups]] [uint8 len[n_chunks], padded to 4] [chunk 0] [chunk 1] ...
+//   Both end in 8 zero bytes, which the decoders may read past a chunk's end.
 //
 // File, everything little-endian, pieces on 4 KiB boundaries so they can be read with O_DIRECT:
 //   0      header   magic "MOEPACK1", u32 layer, n_expert, n_weights, n_pieces, block_bytes (17), chunk_blocks (32),
@@ -34,7 +40,8 @@
 #include <fcntl.h>
 #include <unistd.h>
 
-static const int    BLOCK = 17, CHUNK_BLOCKS = 32, MAXLEN = 12, N_PIECES = 2;
+static const int    BLOCK = 17, MAXLEN = 12, N_PIECES = 2, GROUP = 32;
+static int          CHUNK_BLOCKS = 32, FORMAT = 1;
 static const size_t ALIGN = 4096, DATA_START = 65536;
 
 static void die(const char * m) { perror(m); exit(1); }
@@ -88,7 +95,47 @@ struct table {
     }
 };
 
+// one chunk's bits, appended to out from a byte on
+static void encode_chunk(const uint8_t * src, size_t b0, size_t b1, const table & te, const table & tc, std::vector<uint8_t> & out) {
+    uint64_t buf = 0;
+    int nbits = 0;
+    for (size_t b = b0; b < b1; b++) {
+        for (int i = 0; i < BLOCK; i++) {
+            const uint8_t s = src[b * BLOCK + i];
+            const table & t = i == 0 ? te : tc;
+            buf = (buf << t.len[s]) | t.code[s];
+            nbits += t.len[s];
+            while (nbits >= 8) { out.push_back((uint8_t) (buf >> (nbits - 8))); nbits -= 8; }
+        }
+    }
+    if (nbits > 0) out.push_back((uint8_t) (buf << (8 - nbits)));
+}
+
+static void encode2(const uint8_t * src, size_t n_blocks, const table & te, const table & tc, std::vector<uint8_t> & out) {
+    const size_t n_chunks = (n_blocks + CHUNK_BLOCKS - 1) / CHUNK_BLOCKS, n_groups = (n_chunks + GROUP - 1) / GROUP;
+    const size_t head = 4 * n_groups + (n_chunks + 3) / 4 * 4;
+    std::vector<uint8_t> data;
+    out.assign(head, 0);
+    for (size_t c = 0; c < n_chunks; c++) {
+        const size_t start = data.size();
+        if (c % GROUP == 0) {
+            const uint32_t base = (uint32_t) start;
+            memcpy(&out[4 * (c / GROUP)], &base, 4);
+        }
+        encode_chunk(src, c * CHUNK_BLOCKS, std::min(n_blocks, (c + 1) * CHUNK_BLOCKS), te, tc, data);
+        const size_t len = data.size() - start;
+        if (len > 255) { fprintf(stderr, "a chunk of %zu bytes does not fit a byte's length\n", len); exit(1); }
+        out[4 * n_groups + c] = (uint8_t) len;
+    }
+    out.insert(out.end(), data.begin(), data.end());
+    out.resize(out.size() + 8, 0);
+}
+
 static void encode(const uint8_t * src, size_t n_blocks, const table & te, const table & tc, std::vector<uint8_t> & out) {
+    if (FORMAT == 2) {
+        encode2(src, n_blocks, te, tc, out);
+        return;
+    }
     const size_t n_chunks = (n_blocks + CHUNK_BLOCKS - 1) / CHUNK_BLOCKS;
     out.assign(4 * n_chunks, 0);
     for (size_t c = 0; c < n_chunks; c++) {
@@ -113,11 +160,20 @@ static void encode(const uint8_t * src, size_t n_blocks, const table & te, const
 
 // the reference decoder: what the kernel on the card does, a chunk at a time
 static void decode(const uint8_t * piece, size_t n_blocks, const table & te, const table & tc, uint8_t * dst) {
-    const size_t n_chunks = (n_blocks + CHUNK_BLOCKS - 1) / CHUNK_BLOCKS;
+    const size_t n_chunks = (n_blocks + CHUNK_BLOCKS - 1) / CHUNK_BLOCKS, n_groups = (n_chunks + GROUP - 1) / GROUP;
+    const size_t head2 = 4 * n_groups + (n_chunks + 3) / 4 * 4;
     for (size_t c = 0; c < n_chunks; c++) {
-        uint32_t off;
-        memcpy(&off, piece + 4 * c, 4);
-        const uint8_t * p = piece + 4 * n_chunks + off;
+        const uint8_t * p;
+        if (FORMAT == 2) {
+            uint32_t base;
+            memcpy(&base, piece + 4 * (c / GROUP), 4);
+            for (size_t j = c / GROUP * GROUP; j < c; j++) base += piece[4 * n_groups + j];
+            p = piece + head2 + base;
+        } else {
+            uint32_t off;
+            memcpy(&off, piece + 4 * c, 4);
+            p = piece + 4 * n_chunks + off;
+        }
         uint64_t buf = 0;
         int nbits = 0;
         const size_t b1 = std::min(n_blocks, (c + 1) * CHUNK_BLOCKS);
@@ -150,26 +206,29 @@ static void pwrite_all(int fd, const uint8_t * src, size_t n, size_t off) {
 }
 
 int main(int argc, char ** argv) {
-    if (argc < 11 || (argc - 7) % 4 != 0) {
-        fprintf(stderr, "usage: moe_pack <out.pack> <layer> <n_expert> <nb_expert> <sample_step> <threads> (<gguf part> <data offset> <axis> <col bytes>)...\n");
+    if (argc < 12 || (argc - 8) % 4 != 0) {
+        fprintf(stderr, "usage: moe_pack <out.pack> <layer> <n_expert> <nb_expert> <sample_step> <threads> <format 1|2> (<gguf part> <data offset> <axis> <col bytes>)...\n");
         return 1;
     }
+    FORMAT       = atoi(argv[7]);
+    CHUNK_BLOCKS = FORMAT == 2 ? 8 : 32;
+    if (FORMAT != 1 && FORMAT != 2) { fprintf(stderr, "format is 1 or 2\n"); return 1; }
     const char * out_path = argv[1];
     const uint32_t layer = (uint32_t) atoi(argv[2]), n_expert = (uint32_t) atoi(argv[3]);
     const uint64_t nb_expert = strtoull(argv[4], nullptr, 10);
     const int sample_step = std::max(1, atoi(argv[5])), n_threads = std::max(1, atoi(argv[6]));
-    const uint32_t n_w = (uint32_t) (argc - 7) / 4;
+    const uint32_t n_w = (uint32_t) (argc - 8) / 4;
     if (nb_expert % (BLOCK * N_PIECES) != 0) { fprintf(stderr, "nb_expert is not %d pieces of whole blocks\n", N_PIECES); return 1; }
     const size_t nb_piece = nb_expert / N_PIECES, n_blocks = nb_piece / BLOCK;
     std::vector<int> fd(n_w);
     std::vector<uint64_t> src_off(n_w);
     std::vector<uint32_t> axis(n_w), col(n_w);
     for (uint32_t w = 0; w < n_w; w++) {
-        fd[w] = open(argv[7 + 4 * w], O_RDONLY);
-        if (fd[w] < 0) die(argv[7 + 4 * w]);
-        src_off[w] = strtoull(argv[8 + 4 * w], nullptr, 10);
-        axis[w]    = (uint32_t) atoi(argv[9 + 4 * w]);
-        col[w]     = (uint32_t) atoi(argv[10 + 4 * w]);
+        fd[w] = open(argv[8 + 4 * w], O_RDONLY);
+        if (fd[w] < 0) die(argv[8 + 4 * w]);
+        src_off[w] = strtoull(argv[9 + 4 * w], nullptr, 10);
+        axis[w]    = (uint32_t) atoi(argv[10 + 4 * w]);
+        col[w]     = (uint32_t) atoi(argv[11 + 4 * w]);
         if (axis[w] > 1 || (axis[w] == 0 && (col[w] == 0 || col[w] % (BLOCK * N_PIECES) != 0 || nb_expert % col[w] != 0))) {
             fprintf(stderr, "weight %u: axis %u with %u bytes a column cannot be cut into the cards' pieces\n", w, axis[w], col[w]);
             return 1;
@@ -255,7 +314,7 @@ int main(int argc, char ** argv) {
     }
 
     std::vector<uint8_t> head(DATA_START, 0);
-    memcpy(head.data(), "MOEPACK1", 8);
+    memcpy(head.data(), FORMAT == 2 ? "MOEPACK2" : "MOEPACK1", 8);
     const uint32_t h[7] = { layer, n_expert, n_w, (uint32_t) N_PIECES, (uint32_t) BLOCK, (uint32_t) CHUNK_BLOCKS, (uint32_t) MAXLEN };
     memcpy(head.data() + 8, h, sizeof(h));
     memcpy(head.data() + 40, &nb_expert, 8);

@@ -51,10 +51,16 @@ static __device__ __forceinline__ uint32_t be32(uint32_t w) {
     return (w >> 24) | ((w >> 8) & 0x0000ff00u) | ((w << 8) & 0x00ff0000u) | (w << 24);
 }
 
-// src and dst are 4-byte aligned; the piece has 8 spare bytes behind its last chunk
+// src and dst are 4-byte aligned; the piece has 8 spare bytes behind its last chunk. WIDE: the table is loaded into
+// shared memory 16 bytes at a time instead of 2 (step 26)
+template <bool WIDE>
 static __global__ void k_v2(const uint8_t * __restrict__ src, const uint16_t * __restrict__ lut, uint8_t * __restrict__ dst, const int n_chunks, const int n_blocks) {
-    __shared__ uint16_t s_lut[8192];
-    for (int i = threadIdx.x; i < 8192; i += blockDim.x) s_lut[i] = lut[i];
+    __shared__ __align__(16) uint16_t s_lut[8192];
+    if (WIDE) {
+        for (int i = threadIdx.x; i < 1024; i += blockDim.x) ((uint4 *) s_lut)[i] = ((const uint4 *) lut)[i];
+    } else {
+        for (int i = threadIdx.x; i < 8192; i += blockDim.x) s_lut[i] = lut[i];
+    }
     __syncthreads();
     const int c = blockIdx.x*blockDim.x + threadIdx.x;
     if (c >= n_chunks) return;
@@ -162,18 +168,19 @@ int main(int argc, char ** argv) {
     CHECK(cudaMalloc((void **) &d_out, n_k*nb_piece));
     std::vector<uint8_t> back(nb_piece);
     printf("{\"pack\": \"%s\", \"device\": %d, \"expert\": %d, \"pieces\": %zu, \"raw_mb\": %.3f, \"packed_mb\": %.3f", argv[1], device, expert, n_k, n_k*nb_piece/1e6, total/1e6);
-    for (int ver = 0; ver <= 3; ver++) {
+    for (int ver = 0; ver <= 4; ver++) {
         double best = 1e9;
         for (int r = 0; r < reps + 2; r++) {
             const double t0 = now();
             for (size_t k = 0; k < n_k; k++) {
                 CHECK(cudaMemcpyAsync(d_stage + at[k], h_packed + at[k], ix[k].size, cudaMemcpyHostToDevice, st));
                 if (ver == 1) k_v1<<<(n_chunks + 63)/64, 64, 0, st>>>(d_stage + at[k], d_lut[k/n_p], d_out + k*nb_piece, (int) n_chunks, (int) n_blocks);
-                if (ver == 2) k_v2<<<(n_chunks + 63)/64, 64, 0, st>>>(d_stage + at[k], d_lut[k/n_p], d_out + k*nb_piece, (int) n_chunks, (int) n_blocks);
-                if (ver == 3) {
+                if (ver == 2) k_v2<false><<<(n_chunks + 63)/64, 64, 0, st>>>(d_stage + at[k], d_lut[k/n_p], d_out + k*nb_piece, (int) n_chunks, (int) n_blocks);
+                if (ver >= 3) {
                     CHECK(cudaEventRecord(ev[k], st));
                     CHECK(cudaStreamWaitEvent(st2, ev[k], 0));
-                    k_v2<<<(n_chunks + 63)/64, 64, 0, st2>>>(d_stage + at[k], d_lut[k/n_p], d_out + k*nb_piece, (int) n_chunks, (int) n_blocks);
+                    if (ver == 4) k_v2<true><<<(n_chunks + 63)/64, 64, 0, st2>>>(d_stage + at[k], d_lut[k/n_p], d_out + k*nb_piece, (int) n_chunks, (int) n_blocks);
+                    else k_v2<false><<<(n_chunks + 63)/64, 64, 0, st2>>>(d_stage + at[k], d_lut[k/n_p], d_out + k*nb_piece, (int) n_chunks, (int) n_blocks);
                 }
             }
             CHECK(cudaStreamSynchronize(st));
@@ -185,7 +192,7 @@ int main(int argc, char ** argv) {
             CHECK(cudaMemcpy(back.data(), d_out + k*nb_piece, nb_piece, cudaMemcpyDeviceToHost));
             same = same && memcmp(back.data(), ref[k].data(), nb_piece) == 0;
         }
-        printf(", \"%s\": {\"ms_a_piece\": %.4f, \"same_as_cpu\": %s}", ver == 0 ? "copy_only" : ver == 1 ? "v1" : ver == 2 ? "v2" : "v2_second_stream", best*1e3/n_k, same ? "true" : "false");
+        printf(", \"%s\": {\"ms_a_piece\": %.4f, \"same_as_cpu\": %s}", ver == 0 ? "copy_only" : ver == 1 ? "v1" : ver == 2 ? "v2" : ver == 3 ? "v2_second_stream" : "v2_second_stream_wide_table", best*1e3/n_k, same ? "true" : "false");
         CHECK(cudaMemset(d_out, 0, n_k*nb_piece));
     }
     printf("}\n");

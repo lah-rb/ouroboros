@@ -1499,3 +1499,77 @@ The operator (2026-11-29, after step 24): "That is a very big lever. Go ahead wi
 - The reference itself is 331 ms in these windows where it was 324 ms two hours earlier (the remote session's load, as in step 23); the comparison is inside one window.
 - **Still on the table:** chunks of 8 blocks in place of 32 would cut the decode from 0.14 to about 0.05 ms a piece for 0.75 % more bytes, worth perhaps 1.5 % more; it needs the format, the kernel and another packing.
 - **The best configurations now:** exact `stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2@ua=1@pack=1` (3.18 tok/s); with a lean, the same and `@lean=0.2` (4.16) or `@lean=0.5` (5.27).
+
+## Step 26: smaller decode chunks (2026-11-29 evening)
+
+The operator (2026-11-29): "Go ahead with the smaller decode chuncks pass." After step 25 each layer's last packed piece still waits about 0.14 ms for its decode, because one GPU thread decodes 544 bytes one after another.
+
+- **A correction to step 25's last note.** I wrote that chunks of 8 blocks would cost "0.75 % more bytes". With format 1's offset table (4 bytes a chunk) it would cost 2.5 %, which would have eaten most of the gain. **Format 2** (`moe_pack.cpp`, "MOEPACK2") keeps one 4-byte offset a group of 32 chunks and a 1-byte length a chunk (a chunk of 8 blocks is at most 204 bytes); the card adds the lengths up across a warp (a prefix sum by shuffles). On layer 35 it costs +0.36 % bytes over format 1 (0.9236 against 0.9203 of raw).
+- **The kernel, measured on its own first** (`unpack_bench2.cu`, one expert's six pieces, every output the same as the CPU's; ms a piece, card 1, card 0 alike):
+
+| | copied and decoded on a second stream | the decode alone |
+|---|---|---|
+| the copy alone | 0.2537 | |
+| format 1, the kernel in the build | 0.2754 | about 0.14 |
+| format 1, the table loaded 16 bytes at a time | 0.2705 | |
+| format 2, a thread a chunk, the table loaded 2 bytes at a time | 0.2670 | 0.082 |
+| format 2, the table loaded 16 bytes at a time, 128 threads a block | **0.2614** | **0.047** |
+| format 2, each warp's group staged in shared memory first | 0.2626–0.2632 | 0.052–0.054 |
+
+  Each thread block loads its own 16 KB copy of the decode table into shared memory, and with 4× as many chunks the 2-byte loads of that copy were half the decode time. Staging the stream through shared memory gains nothing. The build takes the direct kernel with 16-byte table loads, for both formats.
+
+**Registered 2026-11-29 18:16, before the build.** Against format 1 in the same window (312.7–316.7 ms a token in step 25):
+- The decode tail of a layer falls from about 0.14 to 0.05 ms and the bytes rise 0.36 %: the stall falls by 0.05–0.10 ms a layer, **+1 to +2.5 %** a token (about 3.22–3.26 tok/s exact). Paying means more than 1 %.
+- Exact: every decoded slot equal to the model's file under `pverify`, every text October's.
+
+**A correction to step 25, found while building this.** My rewrite of `patch_packed.py` for step 25's faster kernel searched for a function name that also occurs in the header section, and left the patch with two entries for `ggml-cuda.cu`. In a Python dict the second wins, and the second paired the second decode stream with the FIRST kernel (the table read from the card's memory, a byte at a time). So step 25's +5.3 % was measured with the first kernel on its own stream, not with the word-wise kernel I described; the verification and the texts stand. The patch now has one entry, with the word-wise kernel for format 1 and the format-2 kernel; step 25's binaries are kept as `~/build/moe_stream/llama.cpp/build-pack25/` (`stripe_window.py` `build=pack25`) for this window. Both formats verified on the cards with the new kernels: 36,769 of 36,769 slots each equal to the model's file.
+
+**Registered 2026-11-29 18:29, before the window** (raw, step 25's build on format 1, the new kernels on format 1 and on format 2, the packed arms twice each):
+- New kernel, format 1, against step 25's build: **+0.5 to +2 %** (the tail of a layer from about 0.2 ms to 0.1 ms).
+- Format 2 against the new kernel on format 1: **+0.5 to +1.5 %**; against step 25's build +1 to +3.5 %.
+- Every text October's.
+
+### Step 26, result (2026-11-29 18:29–18:50, `results/stripe_window_20261129_182951.json`)
+
+| | a token (two runs) | against raw | |
+|---|---|---|---|
+| raw | 333.29 · 339.50 ms (2.97 tok/s) | | stall 4.27 ms a layer |
+| step 25's build, format 1 (first kernel, second stream) | 315.54 · 316.49 ms (3.16) | +6.4 % | stall 3.94 ms |
+| new kernels, format 1 | 307.34 · 304.74 ms (3.27) | +9.9 % | stall 3.83 ms |
+| **new kernels, format 2** | **300.04 · 299.34 ms (3.34 tok/s)** | **+12.2 %** | stall 3.69 ms |
+
+Every text October's; the misses as with upload-ahead (118,369–118,383).
+
+- **Both steps pay more than registered:** the word-wise kernel +3.3 % over step 25's build (registered +0.5 to +2 %), format 2 another +2.1 % (registered +0.5 to +1.5 %); format 2 against step 25's build +5.5 % (registered +1 to +3.5 %). A layer's copies now take 3.66 ms for 0.912 of the raw bytes where the raw copies take 4.03–4.15: packing is close to its byte saving.
+- **The best exact configuration is** `stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2@ua=1@pack=2`: 3.34 tok/s, about 12 % over the same configuration unpacked.
+- The format-1 set (`/mnt/stream/mimo-v2.6-pro-rl-pack/`, 452 GiB) is now superseded; the stripe is 99 % full with both. Removing it is the operator's call.
+
+## Step 27: are strong leans costing anything real, and can the lean go past 0.5? (2026-11-29 evening)
+
+The operator (2026-11-29): "I was more wondering if the stronger leans were costing anything real from the base MXFP4 or if the difference was mostly superficial. Can the lean go past 0.5?"
+
+Step 24's comparison was one text, the head of wikitext-2, which MiMo predicts at a perplexity of 2.3 and has very likely seen; its perplexity did not move at any lean, but a memorized text may be a poor judge. And a divergence has no scale without a reference. So:
+- **Three texts it cannot have seen** (`~/tmp/moe_stripe/lean_quality/`): Python from this repo written in the last two days (`text_code.txt`), English prose from these notes (`text_prose.txt`, steps 17 onward), and MiMo's own 1,024-token answer to the reference prompt (`text_reasoning.txt`, its in-distribution text). `lean_quality.py --text`; every run with format-2 packing (exact).
+- **A reference for "superficial":** the NCCL build against the same exact logits. It changes nothing but the order the two cards' partial sums are added, so its divergence is what reordered arithmetic alone does (including the expert choices it happens to flip). `--reference-build build-nccl`.
+- **Leans of 0.2, 0.5, 1, 2 and 4**, and a speed window at 0.5–4 on format 2.
+
+**Registered 2026-11-29 18:50, before any of it runs.**
+- The NCCL reference: mean KL divergence 0.002–0.008, the same top token on 97–99.5 % of positions, perplexity within 0.5 %.
+- On the unseen texts the leans diverge more than on wikitext: mean KL divergence 0.015–0.03 at 0.2, 0.03–0.06 at 0.5, 0.05–0.12 at 1, 0.1–0.3 at 2, 0.3–1 at 4.
+- **The perplexity, the measure of real cost here** (how well the model predicts text it has not seen): within 1 % at 0.2 and 0.5, up 1–3 % at 1, 3–10 % at 2, more than 10 % at 4.
+- Speed with format 2: about 185 ms a token at 0.5 (5.4 tok/s), 140 at 1 (7), 105 at 2 (9.5), 80 at 4 (12); the floor is the ~36 ms a token outside the loads (about 27 tok/s).
+- Reading I will use: a lean whose perplexity change is inside the NCCL reference's (or inside the run's own error) costs nothing measurable; one that raises it beyond both costs something real.
+
+### Step 27, the speed past 0.5 (2026-11-29 18:50–19:06, `results/stripe_window_20261129_185043.json`, format 2)
+
+| lean | a token | gen tok/s | loads (256 tokens) | stall a layer |
+|---|---|---|---|---|
+| 0 (exact, twice) | 305.42 · 305.40 ms | 3.27 | 118,370 | 3.78 ms |
+| 0.5 | 182.53 ms | 5.48 | 65,289 (−45 %) | 2.02 ms |
+| 1 | 142.57 ms | 7.01 | 47,493 (−60 %) | 1.44 ms |
+| 2 | 103.16 ms | 9.69 | 28,644 (−76 %) | 0.86 ms |
+| 4 | 83.79 ms | 11.94 | 16,935 (−86 %) | 0.54 ms |
+
+- Within a few per cent of the registered 185 / 140 / 105 / 80 ms. The lean can go as far as one likes; past 2 the gain flattens towards the ~36 ms a token outside the loads.
+- Read off the answers (one prompt, not a measurement): at every lean the answer is still sound carbonate mineralogy; at 2 it lists the calcite and aragonite bands correctly, at 4 it gives the textbook ranges of the four carbonate modes. The answers part from the exact one within the first 7–141 characters.
+- (The exact reference ran at 305.4 ms here against 299.7 ms an hour earlier; the remote session's load, as before.)

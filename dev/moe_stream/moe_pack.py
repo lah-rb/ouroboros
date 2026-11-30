@@ -48,6 +48,7 @@ def main() -> None:
     ap.add_argument("--layers", default="", help="comma-separated; default all")
     ap.add_argument("--threads", type=int, default=24)
     ap.add_argument("--sample-step", type=int, default=24, help="the tables are built from every this-many-th expert")
+    ap.add_argument("--format", type=int, default=2, choices=(1, 2), help="1: chunks of 32 blocks (step 25); 2: chunks of 8 in groups (step 26)")
     a = ap.parse_args()
     BUILD.mkdir(parents=True, exist_ok=True)
     exe = BUILD / "moe_pack"
@@ -56,12 +57,13 @@ def main() -> None:
     table = tensors(a.model)
     want = [int(x) for x in a.layers.split(",")] if a.layers else list(table)
     manifest = a.out / "manifest.json"
-    done = json.loads(manifest.read_text()) if manifest.exists() else {"model": str(a.model), "layers": {}}
+    done = json.loads(manifest.read_text()) if manifest.exists() else {"model": str(a.model), "format": a.format, "layers": {}}
+    assert done.get("format", 1) == a.format, f"{a.out} holds format {done.get('format', 1)} files"
     for layer in want:
         ts = table[layer]
         assert len({t[3] for t in ts}) == 1 and len({t[4] for t in ts}) == 1, f"layer {layer}: its expert tensors differ in size"
         dest = a.out / f"blk.{layer}.pack"
-        cmd = [str(exe), str(dest) + ".tmp", str(layer), str(ts[0][4]), str(ts[0][3]), str(a.sample_step), str(a.threads)]
+        cmd = [str(exe), str(dest) + ".tmp", str(layer), str(ts[0][4]), str(ts[0][3]), str(a.sample_step), str(a.threads), str(a.format)]
         for _, part, off, _, _, axis, col in ts:
             cmd += [part, str(off), str(axis), str(col)]
         t0 = time.time()

@@ -12,6 +12,7 @@ launched without waiting and waited for once. The read-ahead and the upload-ahea
                     memory (a small arena per thread and card) and the decode kernel, one thread a chunk of 32 blocks;
                     the copies run on the thread's stream and the decodes on a second one (unpack_bench.cu)
   loader            open_packs(), load_packed(), and the read-ahead's packed reads
+Both pack formats of moe_pack.cpp are read (1: chunks of 32 blocks; 2: chunks of 8 in groups, step 26).
 LLAMA_MOE_STREAM_PACKED_VERIFY=1 reads every decoded slot back from the cards and compares it with the GGUF's bytes
 (slow; the gate). Needs the two-card tensor split (-sm tensor -ts 1,1) and the chunked reader pool. Unset: nothing
 changes. Apply after patch_upload_ahead.py and patch_route_lean.py. Idempotent.
@@ -84,9 +85,10 @@ static void ggml_backend_meta_buffer_set_tensor(ggml_backend_buffer_t buffer, gg
 
 // LLAMA_MOE_STREAM_PACKED (the expert-streaming loader): packed MXFP4 pieces (dev/moe_stream/moe_pack.cpp) are copied
 // to the card and decoded there. unpack_table registers a pair of decode tables (4096 entries for the exponent
-// bytes, then 4096 for the code bytes) and returns its id; unpack copies one piece from host memory and decodes it
-// into dst_size bytes of tensor's data at dst_off, on the calling thread's stream (waited for unless it defers)
-GGML_BACKEND_API int  ggml_backend_cuda_moe_unpack_table(const uint16_t * lut, size_t n);
+// bytes, then 4096 for the code bytes) for pieces of the given format (1: chunks of 32 blocks, 2: chunks of 8 in
+// groups) and returns its id; unpack copies one piece from host memory and decodes it into dst_size bytes of
+// tensor's data at dst_off, on the calling thread's stream (waited for unless it defers)
+GGML_BACKEND_API int  ggml_backend_cuda_moe_unpack_table(const uint16_t * lut, size_t n, int format);
 GGML_BACKEND_API void ggml_backend_cuda_moe_unpack(struct ggml_tensor * tensor, size_t dst_off, size_t dst_size, const void * packed, size_t packed_size, int table_id);
 """),
     ],
@@ -135,51 +137,46 @@ void ggml_backend_cuda_defer_sync_flush(void) {
 
 struct ggml_cuda_moe_table {
     std::vector<uint16_t> host;
+    int        format = 1;
     uint16_t * dev[GGML_CUDA_MAX_DEVICES] = {};
 };
 static std::mutex g_cuda_moe_tables_mtx;
 static std::vector<std::unique_ptr<ggml_cuda_moe_table>> g_cuda_moe_tables;
 
-int ggml_backend_cuda_moe_unpack_table(const uint16_t * lut, size_t n) {
+int ggml_backend_cuda_moe_unpack_table(const uint16_t * lut, size_t n, int format) {
     std::lock_guard<std::mutex> lock(g_cuda_moe_tables_mtx);
     auto t = std::make_unique<ggml_cuda_moe_table>();
     t->host.assign(lut, lut + n);
+    t->format = format;
     g_cuda_moe_tables.push_back(std::move(t));
     return (int) g_cuda_moe_tables.size() - 1;
 }
 
-// one thread a chunk of 32 blocks of 17 bytes. src = [uint32 offset[n_chunks]] [the chunks, each from a byte on];
-// lut = 4096 entries for a block's first byte (the exponent), then 4096 for its other 16; an entry is
+// format 1: one thread a chunk of 32 blocks of 17 bytes. src = [uint32 offset[n_chunks]] [the chunks, each from a
+// byte on]; lut = 4096 entries for a block's first byte (the exponent), then 4096 for its other 16; an entry is
 // (byte << 4) | code length, indexed by the next 12 bits of the stream, most significant bit first.
-// A thread decodes its 544 bytes one after the other and is bound by that chain, not by memory: the tables sit in
-// shared memory, the stream is read a 32-bit word at a time with the next word fetched ahead, and the output is
-// written a word at a time (dev/moe_stream/unpack_bench.cu: 0.14 ms a piece of 3.3 MB, the first version 0.22 ms).
+// A thread decodes its bytes one after the other and is bound by that chain, not by memory: the table sits in shared
+// memory (every block copies the 16 KB, 16 bytes a load), the stream is read a 32-bit word at a time with the next
+// word fetched ahead, and the output is written a word at a time (dev/moe_stream/unpack_bench.cu).
 // src and dst must be 4-byte aligned and src have 16 readable bytes behind the piece
 static __device__ __forceinline__ uint32_t moe_be32(uint32_t w) {
     return (w >> 24) | ((w >> 8) & 0x0000ff00u) | ((w << 8) & 0x00ff0000u) | (w << 24);
 }
 
-static __global__ void k_moe_unpack(const uint8_t * __restrict__ src, const uint16_t * __restrict__ lut, uint8_t * __restrict__ dst,
-                                    const int n_chunks, const int n_blocks) {
-    __shared__ uint16_t s_lut[8192];
-    for (int i = threadIdx.x; i < 8192; i += blockDim.x) {
-        s_lut[i] = lut[i];
+static __device__ __forceinline__ void moe_load_lut(uint16_t * s_lut, const uint16_t * lut) {
+    for (int i = threadIdx.x; i < 8192*2/16; i += blockDim.x) {
+        ((uint4 *) s_lut)[i] = ((const uint4 *) lut)[i];
     }
-    __syncthreads();
-    const int c = blockIdx.x*blockDim.x + threadIdx.x;
-    if (c >= n_chunks) {
-        return;
-    }
-    const uint32_t off = ((const uint32_t *) src)[c];
-    const size_t   at  = 4*(size_t) n_chunks + off; // the chunk's first byte in src
-    const uint32_t * w = (const uint32_t *) (src + (at & ~(size_t) 3));
-    const int skip = (int) (at & 3)*8;              // bits of the first word that belong to the chunk before
-    uint64_t buf   = (uint64_t) moe_be32(w[0]) << (32 + skip);
+}
+
+// n output bytes decoded from the word-aligned stream w, starting at byte bytepos; written to out a word at a time
+static __device__ __forceinline__ void moe_decode_run(const uint32_t * __restrict__ w, const int bytepos, const uint16_t * lut, uint32_t * __restrict__ out, const int n) {
+    int k = bytepos >> 2;
+    const int skip = (bytepos & 3)*8;
+    uint64_t buf   = (uint64_t) moe_be32(w[k]) << (32 + skip);
     int      nbits = 32 - skip;
-    uint32_t nxt   = moe_be32(w[1]);
-    int      k     = 1;
-    uint32_t * out = (uint32_t *) (dst + (size_t) c*(32*17));
-    const int n = (n_blocks - c*32 < 32 ? n_blocks - c*32 : 32)*17;
+    uint32_t nxt   = moe_be32(w[k + 1]);
+    k++;
     uint32_t ow  = 0;
     int      i17 = 0;
     for (int i = 0; i < n; i++) {
@@ -188,7 +185,7 @@ static __global__ void k_moe_unpack(const uint8_t * __restrict__ src, const uint
             nbits += 32;
             nxt    = moe_be32(w[++k]);
         }
-        const uint32_t e = s_lut[(i17 == 0 ? 0 : 4096) + (int) (buf >> 52)];
+        const uint32_t e = lut[(i17 == 0 ? 0 : 4096) + (int) (buf >> 52)];
         i17 = i17 == 16 ? 0 : i17 + 1;
         buf   <<= (e & 15);
         nbits  -= (e & 15);
@@ -200,95 +197,48 @@ static __global__ void k_moe_unpack(const uint8_t * __restrict__ src, const uint
     }
 }
 
-void ggml_backend_cuda_moe_unpack(struct ggml_tensor * tensor, size_t dst_off, size_t dst_size, const void * packed, size_t packed_size, int table_id);
-"""),
-    ],
-    CU: [
-        ("""void ggml_backend_cuda_defer_sync_flush(void) {
-    for (int d = 0; g_cuda_defer_devices != 0; d++) {
-        if (g_cuda_defer_devices & (1u << d)) {
-            ggml_cuda_set_device(d);
-            CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
-            g_cuda_defer_devices &= ~(1u << d);
-        }
-    }
-}
-""", """// LLAMA_MOE_STREAM_PACKED: this thread's staging memory on each card, handed out piece after piece and taken back
-// whole once the thread's streams on that card have been waited for. The copies go on the thread's own stream and
-// the decodes on a second one, each waiting for its copy by an event, so a decode runs while the next piece is copied
-struct ggml_cuda_moe_arena {
-    uint8_t * ptr  = nullptr;
-    size_t    cap  = 0;
-    size_t    used = 0;
-    cudaStream_t decode = nullptr;
-    std::vector<cudaEvent_t> events;
-    size_t    n_events = 0; // in use since the last wait
-};
-static thread_local ggml_cuda_moe_arena g_cuda_moe_arena[GGML_CUDA_MAX_DEVICES];
-
-// wait for everything this thread launched on the current card and take its staging memory back
-static void ggml_cuda_moe_arena_wait(ggml_cuda_moe_arena & arena) {
-    CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
-    if (arena.decode != nullptr) {
-        CUDA_CHECK(cudaStreamSynchronize(arena.decode));
-    }
-    arena.used     = 0;
-    arena.n_events = 0;
-}
-
-void ggml_backend_cuda_defer_sync_flush(void) {
-    for (int d = 0; g_cuda_defer_devices != 0; d++) {
-        if (g_cuda_defer_devices & (1u << d)) {
-            ggml_cuda_set_device(d);
-            ggml_cuda_moe_arena_wait(g_cuda_moe_arena[d]);
-            g_cuda_defer_devices &= ~(1u << d);
-        }
-    }
-}
-
-struct ggml_cuda_moe_table {
-    std::vector<uint16_t> host;
-    uint16_t * dev[GGML_CUDA_MAX_DEVICES] = {};
-};
-static std::mutex g_cuda_moe_tables_mtx;
-static std::vector<std::unique_ptr<ggml_cuda_moe_table>> g_cuda_moe_tables;
-
-int ggml_backend_cuda_moe_unpack_table(const uint16_t * lut, size_t n) {
-    std::lock_guard<std::mutex> lock(g_cuda_moe_tables_mtx);
-    auto t = std::make_unique<ggml_cuda_moe_table>();
-    t->host.assign(lut, lut + n);
-    g_cuda_moe_tables.push_back(std::move(t));
-    return (int) g_cuda_moe_tables.size() - 1;
-}
-
-// one thread a chunk of 32 blocks of 17 bytes. src = [uint32 offset[n_chunks]] [the chunks, each from a byte on];
-// lut = 4096 entries for a block's first byte (the exponent), then 4096 for its other 16; an entry is
-// (byte << 4) | code length, indexed by the next 12 bits of the stream, most significant bit first
 static __global__ void k_moe_unpack(const uint8_t * __restrict__ src, const uint16_t * __restrict__ lut, uint8_t * __restrict__ dst,
                                     const int n_chunks, const int n_blocks) {
+    __shared__ __align__(16) uint16_t s_lut[8192];
+    moe_load_lut(s_lut, lut);
+    __syncthreads();
     const int c = blockIdx.x*blockDim.x + threadIdx.x;
     if (c >= n_chunks) {
         return;
     }
-    const uint8_t * po = src + 4*(size_t) c;
-    const uint32_t off = (uint32_t) po[0] | ((uint32_t) po[1] << 8) | ((uint32_t) po[2] << 16) | ((uint32_t) po[3] << 24);
-    const uint8_t * p   = src + 4*(size_t) n_chunks + off;
-    uint8_t       * out = dst + (size_t) c*(32*17);
-    const int nb = n_blocks - c*32 < 32 ? n_blocks - c*32 : 32;
-    uint64_t buf   = 0;
-    int      nbits = 0;
-    for (int b = 0; b < nb; b++) {
-        for (int i = 0; i < 17; i++) {
-            while (nbits <= 56) {
-                buf |= (uint64_t) (*p++) << (56 - nbits);
-                nbits += 8;
-            }
-            const uint16_t e = lut[(i == 0 ? 0 : 4096) + (int) (buf >> 52)];
-            out[b*17 + i] = (uint8_t) (e >> 4);
-            buf   <<= (e & 15);
-            nbits  -= (e & 15);
+    const int at = 4*n_chunks + (int) ((const uint32_t *) src)[c];
+    const int n  = (n_blocks - c*32 < 32 ? n_blocks - c*32 : 32)*17;
+    moe_decode_run((const uint32_t *) src, at, s_lut, (uint32_t *) (dst + (size_t) c*32*17), n);
+}
+
+// format 2 (step 26): chunks of 8 blocks in groups of 32; src = [uint32 base[n_groups]] [uint8 len[n_chunks], padded
+// to 4] [the chunks]. A warp is a group: its threads add up the lengths before them by shuffles. Launched with
+// blocks of 128 threads (dev/moe_stream/unpack_bench2.cu: 0.047 ms a piece of 3.3 MB on its own)
+static __global__ void k_moe_unpack2(const uint8_t * __restrict__ src, const uint16_t * __restrict__ lut, uint8_t * __restrict__ dst,
+                                     const int n_chunks, const int n_blocks) {
+    __shared__ __align__(16) uint16_t s_lut[8192];
+    moe_load_lut(s_lut, lut);
+    __syncthreads();
+    const int n_groups = (n_chunks + 31)/32;
+    const int head     = 4*n_groups + ((n_chunks + 3) & ~3);
+    const int c = blockIdx.x*blockDim.x + threadIdx.x, lane = threadIdx.x & 31, g = c >> 5;
+    if (g >= n_groups) {
+        return; // the whole warp
+    }
+    const int len = c < n_chunks ? src[4*n_groups + c] : 0;
+    int incl = len;
+    for (int d = 1; d < 32; d <<= 1) {
+        const int v = __shfl_up_sync(0xffffffffu, incl, d);
+        if (lane >= d) {
+            incl += v;
         }
     }
+    if (c >= n_chunks) {
+        return;
+    }
+    const int at = head + (int) ((const uint32_t *) src)[g] + incl - len;
+    const int n  = (n_blocks - c*8 < 8 ? n_blocks - c*8 : 8)*17;
+    moe_decode_run((const uint32_t *) src, at, s_lut, (uint32_t *) (dst + (size_t) c*8*17), n);
 }
 
 void ggml_backend_cuda_moe_unpack(struct ggml_tensor * tensor, size_t dst_off, size_t dst_size, const void * packed, size_t packed_size, int table_id) {
@@ -297,10 +247,12 @@ void ggml_backend_cuda_moe_unpack(struct ggml_tensor * tensor, size_t dst_off, s
     ggml_cuda_set_device(device);
 
     uint16_t * lut = nullptr;
+    int format = 1;
     {
         std::lock_guard<std::mutex> lock(g_cuda_moe_tables_mtx);
         GGML_ASSERT(table_id >= 0 && (size_t) table_id < g_cuda_moe_tables.size());
         ggml_cuda_moe_table * t = g_cuda_moe_tables[table_id].get();
+        format = t->format;
         if (t->dev[device] == nullptr) {
             CUDA_CHECK(cudaMalloc((void **) &t->dev[device], t->host.size()*sizeof(uint16_t)));
             CUDA_CHECK(cudaMemcpy(t->dev[device], t->host.data(), t->host.size()*sizeof(uint16_t), cudaMemcpyHostToDevice));
@@ -336,11 +288,16 @@ void ggml_backend_cuda_moe_unpack(struct ggml_tensor * tensor, size_t dst_off, s
     uint8_t * dst = (uint8_t *) tensor->data + dst_off;
     GGML_ASSERT(((uintptr_t) dst & 3) == 0 && dst_size % (17*4) == 0 && "the packed pieces need 4-byte aligned cache slots");
     const int n_blocks = (int) (dst_size/17);
-    const int n_chunks = (n_blocks + 31)/32;
     CUDA_CHECK(cudaMemcpyAsync(stage, packed, packed_size, cudaMemcpyHostToDevice, cudaStreamPerThread));
     CUDA_CHECK(cudaEventRecord(copied, cudaStreamPerThread));
     CUDA_CHECK(cudaStreamWaitEvent(arena.decode, copied, 0));
-    k_moe_unpack<<<(n_chunks + 63)/64, 64, 0, arena.decode>>>(stage, lut, dst, n_chunks, n_blocks);
+    if (format == 2) {
+        const int n_chunks = (n_blocks + 7)/8;
+        k_moe_unpack2<<<(n_chunks + 127)/128, 128, 0, arena.decode>>>(stage, lut, dst, n_chunks, n_blocks);
+    } else {
+        const int n_chunks = (n_blocks + 31)/32;
+        k_moe_unpack<<<(n_chunks + 63)/64, 64, 0, arena.decode>>>(stage, lut, dst, n_chunks, n_blocks);
+    }
     CUDA_CHECK(cudaGetLastError());
     if (g_cuda_defer_sync) {
         g_cuda_defer_devices |= 1u << device;
@@ -375,7 +332,8 @@ void ggml_backend_cuda_moe_unpack(struct ggml_tensor * tensor, size_t dst_off, s
     size_t pack_max_record = 0;         // the largest expert record of any layer
     bool   packed          = false;
     bool   pack_verify     = false;     // LLAMA_MOE_STREAM_PACKED_VERIFY: read every decoded slot back and compare
-    int  (*pk_unpack_table)(const uint16_t *, size_t) = nullptr;
+    int  (*pk_unpack_table)(const uint16_t *, size_t, int) = nullptr;
+    int    pack_format = 0;                  // 1 or 2, the same for every layer
     void (*pk_unpack)(ggml_tensor *, size_t, size_t, const void *, size_t, int) = nullptr;
     ggml_tensor * (*pk_slot_tensor)(const ggml_tensor *, size_t, size_t *, size_t *, int *) = nullptr;
     void (*pk_defer_sync)(bool)  = nullptr;
@@ -391,7 +349,7 @@ void ggml_backend_cuda_moe_unpack(struct ggml_tensor * tensor, size_t dst_off, s
     if (const char * ds = std::getenv("LLAMA_MOE_STREAM_DEFER_SYNC");""", """#ifndef _WIN32
     if (const char * pd = std::getenv("LLAMA_MOE_STREAM_PACKED"); pd != nullptr && pd[0] != '\\0') {
         packed_dir      = pd;
-        pk_unpack_table = (int (*)(const uint16_t *, size_t)) dlsym(RTLD_DEFAULT, "ggml_backend_cuda_moe_unpack_table");
+        pk_unpack_table = (int (*)(const uint16_t *, size_t, int)) dlsym(RTLD_DEFAULT, "ggml_backend_cuda_moe_unpack_table");
         pk_unpack       = (void (*)(ggml_tensor *, size_t, size_t, const void *, size_t, int)) dlsym(RTLD_DEFAULT, "ggml_backend_cuda_moe_unpack");
         pk_slot_tensor  = (ggml_tensor * (*)(const ggml_tensor *, size_t, size_t *, size_t *, int *)) dlsym(RTLD_DEFAULT, "ggml_backend_meta_slot_tensor");
         pk_defer_sync   = (void (*)(bool)) dlsym(RTLD_DEFAULT, "ggml_backend_cuda_defer_sync");
@@ -536,10 +494,12 @@ void llama_moe_stream::open_packs() {
         if (fdb >= 0) {
             close(fdb);
         }
-        if (!got || memcmp(head.data(), "MOEPACK1", 8) != 0) {
-            fail(il, "missing or not a pack file");
+        const int format = !got ? 0 : memcmp(head.data(), "MOEPACK1", 8) == 0 ? 1 : memcmp(head.data(), "MOEPACK2", 8) == 0 ? 2 : 0;
+        if (format == 0 || (pack_format != 0 && format != pack_format)) {
+            fail(il, format == 0 ? "missing or not a pack file" : "of another format than the layers before it");
             return;
         }
+        pack_format = format;
         uint32_t h[7];
         uint64_t nb_expert = 0, rec = 0;
         memcpy(h, head.data() + 8, sizeof(h));
@@ -549,7 +509,7 @@ void llama_moe_stream::open_packs() {
         pk.n_w      = h[2];
         pk.n_pieces = h[3];
         bool ok = h[0] == (uint32_t) il && h[1] == sl->n_expert && pk.n_w == sl->weights.size() && pk.n_pieces == 2 &&
-                  h[4] == 17 && h[5] == 32 && h[6] == 12 && pk.n_w*pk.n_pieces <= 8 &&
+                  h[4] == 17 && h[5] == (pack_format == 2 ? 8u : 32u) && h[6] == 12 && pk.n_w*pk.n_pieces <= 8 &&
                   8192 + (size_t) sl->n_expert*pk.n_w*pk.n_pieces*sizeof(pack_piece) <= head_size;
         for (uint32_t k = 0; ok && k < pk.n_w; k++) {
             uint64_t src = 0;
@@ -566,7 +526,7 @@ void llama_moe_stream::open_packs() {
             std::vector<uint16_t> lut(2*4096);
             ok = found >= 0 && moe_pack_lut(head.data() + 4096 + 512*k, lut.data()) && moe_pack_lut(head.data() + 4096 + 512*k + 256, lut.data() + 4096);
             pk.weight_of.push_back(found);
-            pk.table_id.push_back(ok ? pk_unpack_table(lut.data(), lut.size()) : -1);
+            pk.table_id.push_back(ok ? pk_unpack_table(lut.data(), lut.size(), pack_format) : -1);
         }
         if (!ok) {
             fail(il, "does not match the layer (experts, weights, sizes or tables)");
@@ -588,8 +548,8 @@ void llama_moe_stream::open_packs() {
     packs           = std::move(out);
     pack_max_record = max_record;
     packed          = true;
-    LLAMA_LOG_INFO("%s: MoE expert streaming takes %zu layers' experts packed from %s (largest record %.2f MiB), decoded on the cards%s\\n",
-            __func__, n_layers, packed_dir.c_str(), max_record/1024.0/1024.0, pack_verify ? "; every decoded slot is read back and compared" : "");
+    LLAMA_LOG_INFO("%s: MoE expert streaming takes %zu layers' experts packed (format %d) from %s (largest record %.2f MiB), decoded on the cards%s\\n",
+            __func__, n_layers, pack_format, packed_dir.c_str(), max_record/1024.0/1024.0, pack_verify ? "; every decoded slot is read back and compared" : "");
 }
 
 // one load from a pack file: the expert's record into its RAM cache slot (or the worker's staging), each piece
