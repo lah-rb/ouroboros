@@ -55,7 +55,7 @@ import uuid
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from inference.decode_constants import BUFFER_MODE_MAX_TOKENS, END_LENGTH
 from inference.token_pipeline import (  # noqa: F401 — Verdict re-exported
     TokenPipeline,
@@ -641,7 +641,21 @@ class BatchedEngine:
         # Draft only while at most this many streams are writing in a step
         # (config model.speculative_max_streams); None = at any load.
         self._spec_max_streams: Optional[int] = None
-        self.h_draft_stand_downs = 0  # steps decoded plainly for that reason
+        # Or the block by load (config model.speculative_scheme): entry i is
+        # the drafts a stream when i + 1 streams are writing; 0 or past the
+        # end = plain. Set with set_draft_scheme; None = n_max at any load.
+        self._spec_scheme: Optional[Tuple[int, ...]] = None
+        self.h_draft_stand_downs = 0  # steps decoded plainly by the load rule
+        # The block the last _draft_for chose (0 = the step decodes plainly).
+        self._step_block = 0
+        # STEP PROFILE: what a step of pure decoding costs and yields, by
+        # (streams writing, block). Steps that also prefill, or that KV
+        # pressure undid, are left out: their rows are another cost. This is
+        # what dev/draft_scheme.py reads to choose a scheme -- tokens a second
+        # with exactly that many streams writing, with no tail of a stretch in
+        # it. A dict update a step; read with step_profile().
+        self._profile: Dict[Tuple[int, int], List[float]] = {}
+        self._profile_lock = threading.Lock()
 
     # -- lifecycle -------------------------------------------------------
 
@@ -1182,6 +1196,7 @@ class BatchedEngine:
     # -- the step loop -------------------------------------------------------
 
     def _step(self) -> None:
+        t_step = time.perf_counter()
         batch = self._ensure_batch()
         batch.reset()
         rows = 0
@@ -1192,9 +1207,16 @@ class BatchedEngine:
             s.mark = (s.n_past, s.prompt_pos)
             s.i_batch = -1
             s.draft = []
+        writing = [
+            s
+            for s in active
+            if s.phase is StreamPhase.DECODING and s.last_token is not None
+        ]
+        written_before = sum(len(s.completion_tokens) for s in writing)
 
         # 0. Speculative drafts (DFlash): k tokens per DECODING stream whose
         # seq the drafter covers, never past the stream's own budget.
+        self._step_block = 0
         drafts = self._draft_for(active)
 
         # 1. Generation rows — one token per DECODING stream, then its drafted
@@ -1214,6 +1236,7 @@ class BatchedEngine:
                     s.draft.append(tok)
 
         # 2. Chunked prefill interleave (join order).
+        decode_rows = rows
         budget = min(self._live_prefill_budget, self._n_batch - rows)
         for s in active:
             if s.phase is not StreamPhase.PREFILL or budget <= 0:
@@ -1326,6 +1349,78 @@ class BatchedEngine:
             s.i_batch = -1
             s.draft = []
 
+        if writing and rows == decode_rows:
+            self._profile_step(
+                len(writing),
+                self._step_block,
+                sum(len(s.completion_tokens) for s in writing) - written_before,
+                rows,
+                time.perf_counter() - t_step,
+            )
+
+    # -- the step profile (dev/draft_scheme.py) ------------------------------
+
+    def _profile_step(
+        self, writing: int, block: int, tokens: int, rows: int, seconds: float
+    ) -> None:
+        """Book one step of pure decoding: ``writing`` streams, drafting
+        ``block`` a stream (0 = plainly), ``tokens`` written in ``rows``
+        batch rows over ``seconds``. DECODE THREAD."""
+        with self._profile_lock:
+            got = self._profile.get((writing, block))
+            if got is None:
+                got = self._profile[(writing, block)] = [0, 0, 0, 0.0]
+            got[0] += 1
+            got[1] += int(tokens)
+            got[2] += int(rows)
+            got[3] += float(seconds)
+
+    def step_profile(self, reset: bool = False) -> Dict[str, dict]:
+        """{"<streams writing>,<block>": {steps, tokens, rows, seconds,
+        tokens_per_second}} over the steps of pure decoding so far; with
+        ``reset`` the counts start again from nothing. Any thread."""
+        with self._profile_lock:
+            items = sorted(self._profile.items())
+            if reset:
+                self._profile = {}
+        return {
+            f"{w},{k}": {
+                "steps": int(n),
+                "tokens": int(t),
+                "rows": int(r),
+                "seconds": round(sec, 4),
+                "tokens_per_second": round(t / sec, 3) if sec else None,
+            }
+            for (w, k), (n, t, r, sec) in items
+        }
+
+    def set_draft_scheme(self, scheme: Optional[Sequence[int]]) -> None:
+        """The block by load from now on (see _spec_scheme); None = n_max at
+        any load. Each entry 0 to the drafter's n_max: a longer block than
+        the rollback ring holds would draft rows it cannot cut. Any thread:
+        the decode thread reads the tuple once a step."""
+        if scheme is None:
+            self._spec_scheme = None
+            return
+        blocks = tuple(int(k) for k in scheme)
+        n_max = int(getattr(self._spec, "n_max", 0) or 0)
+        if not blocks or any(k < 0 or k > n_max for k in blocks):
+            raise ValueError(
+                f"draft scheme {list(blocks)}: every block 0 to n_max ({n_max})"
+            )
+        self._spec_scheme = blocks
+
+    def _block_for(self, writing: int, n_max: int) -> int:
+        """Drafts a stream this step, with ``writing`` streams writing."""
+        scheme = self._spec_scheme
+        if scheme is not None:
+            if not 0 < writing <= len(scheme):
+                return 0
+            return min(int(n_max), int(scheme[writing - 1]))
+        if self._spec_max_streams is not None and writing > int(self._spec_max_streams):
+            return 0
+        return int(n_max)
+
     def _draft_cut_refused(self, s: "StreamState", rows: int) -> None:
         """The target would not cut a draft's rejected rows (hybrid profile,
         DECODE THREAD): the seat now holds rows its stream never accepted.
@@ -1362,24 +1457,26 @@ class BatchedEngine:
             # step undone under KV pressure cuts the last token with them.
             # No ring, or one too short for a whole block: plain decoding.
             return {}
-        if self._spec_max_streams is not None:
-            # Decided each step, on the streams writing in it: a verify step
-            # costs n_max + 1 rows a stream, and past some load that is more
-            # than the drafts give back. The drafter keeps reading the rows
-            # this step decodes, so the next step may draft again.
-            writing = sum(
-                1
-                for s in active
-                if s.phase is StreamPhase.DECODING and s.last_token is not None
-            )
-            if writing > int(self._spec_max_streams):
+        # Decided each step, on the streams writing in it: a verify step costs
+        # block + 1 rows a stream, and what a row costs depends on how many
+        # the batch already has (speculative_scheme, speculative_max_streams).
+        # The drafter keeps reading the rows this step decodes, so the next
+        # step may draft again.
+        writing = sum(
+            1
+            for s in active
+            if s.phase is StreamPhase.DECODING and s.last_token is not None
+        )
+        block = self._block_for(writing, int(spec.n_max))
+        if block <= 0:
+            if writing:
                 self.h_draft_stand_downs += 1
-                return {}
+            return {}
         items, owners = [], []
         for s in active:
             if s.phase is not StreamPhase.DECODING or s.last_token is None:
                 continue
-            k = min(int(spec.n_max), s.effective_max - len(s.completion_tokens) - 1)
+            k = min(block, s.effective_max - len(s.completion_tokens) - 1)
             if k <= 0 or not spec.covered(s.slot.seq, s.n_past):
                 continue
             items.append((s.slot.seq, s.n_past, s.last_token, k))
@@ -1391,11 +1488,14 @@ class BatchedEngine:
         except Exception:  # noqa: BLE001 — a drafter fault never fails a stream
             logger.exception("DFlash draft failed — this step decodes plainly")
             return {}
-        return {
+        drafts = {
             s.stream_id: list(by_seq[s.slot.seq])
             for s in owners
             if by_seq.get(s.slot.seq)
         }
+        if drafts:
+            self._step_block = block  # the step profile books it under this block
+        return drafts
 
     def _consume_token(self, s: "StreamState", tok: int) -> bool:
         """One sampled token through the stream's hooks: EOG, pipeline, emit,
@@ -2427,6 +2527,9 @@ class BatchedEngine:
             "rollback_ring": int(self._rs_ring),
             "draft_cut_refusals": self.h_draft_cut_refusals,
             "draft_max_streams": self._spec_max_streams,
+            "draft_scheme": (
+                list(self._spec_scheme) if self._spec_scheme is not None else None
+            ),
             "draft_stand_downs": self.h_draft_stand_downs,
             "engine_fatal": str(self._fatal) if self._fatal else None,
             "speculative": self._spec.stats() if self._spec is not None else None,

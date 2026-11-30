@@ -383,6 +383,140 @@ def test_no_limit_drafts_at_any_load_and_a_limit_below_one_is_refused():
         )
 
 
+# ── the block by load (model.speculative_scheme, 2026-11-29) ──────────
+# A decode step's cost rises in flats by the rows in the whole batch, and a
+# verify step writes streams x (block + 1) rows: on Qwen3.8-27B on an M1
+# Ultra, 4 a block paid best for one stream, 3 for two, 1 for four, none
+# from five. The owner: "Could you build the plumbing generally so that we
+# could measure any model on any machine and find a scheme for the setup?"
+
+
+def _two_writing(spec, a_tokens, b_tokens):
+    from tests.test_batched_engine import _slot
+
+    ctx = FakeCtx()
+    a, b = FakeSampler(a_tokens), FakeSampler(b_tokens)
+    eng = _engine_with(ctx, samplers={"a": a, "b": b})
+    eng._spec = spec
+    ra = _req("a", [100, 101], max_tokens=16, slot=_slot(0))
+    ra._stream_id = "a"
+    rb = _req("b", [200, 201], max_tokens=16, slot=_slot(1))
+    rb._stream_id = "b"
+    eng._admit(ra)
+    eng._admit(rb)
+    return eng, ctx
+
+
+def test_a_scheme_drafts_the_block_for_the_streams_writing():
+    spec = FakeSpec(drafts=[[11], [21], [13, 14, 15]])
+    eng, ctx = _two_writing(spec, [10, 11, 12, 13, 14, 15, 16], [20, EOG])
+    eng.set_draft_scheme([3, 1])
+    eng._step()  # both prefill; a samples 10, b samples 20
+    eng._step()  # two writing: one draft each
+    assert spec.items[0] == [(0, 4, 10, 1), (1, 4, 20, 1)]
+    assert "b" not in eng._streams, "b ended on its second token"
+    eng._step()  # one writing: three
+    assert spec.items[1] == [(0, 6, 12, 3)]
+    assert eng._streams["a"].completion_tokens == [10, 11, 12, 13, 14, 15, 16]
+    assert eng.h_draft_stand_downs == 0
+    prof = eng.step_profile()
+    assert prof["2,1"]["steps"] == 1 and prof["2,1"]["tokens"] == 2
+    assert prof["2,1"]["rows"] == 4, "two streams, the last token and one draft each"
+    assert prof["1,3"] == {**prof["1,3"], "steps": 1, "tokens": 4, "rows": 4}
+    assert set(prof) == {"2,1", "1,3"}, "the prefill step is not profiled"
+
+
+def test_a_scheme_stands_down_past_its_end_and_at_a_zero():
+    spec = FakeSpec(drafts=[[12, 13, 14]])
+    eng, _ = _two_writing(spec, [10, 11, 12, 13, 14, 15], [20, EOG])
+    eng.set_draft_scheme([3])  # drafting stops at two streams writing
+    eng._step()
+    eng._step()
+    assert spec.items == [] and eng.h_draft_stand_downs == 1
+    eng._step()
+    assert spec.items == [[(0, 5, 11, 3)]]
+    assert eng.step_profile()["2,0"]["tokens"] == 1, "a wrote 11; b's end is no token"
+
+    spec = FakeSpec(drafts=[[12, 13, 14]])
+    eng, _ = _two_writing(spec, [10, 11, 12, 13, 14, 15], [20, EOG])
+    eng.set_draft_scheme([3, 0])
+    eng._step()
+    eng._step()
+    assert spec.items == [] and eng.h_draft_stand_downs == 1
+    eng._step()
+    assert spec.items == [[(0, 5, 11, 3)]]
+
+
+def test_set_draft_scheme_holds_every_block_to_the_drafters_n_max():
+    eng, _ = _two_writing(FakeSpec(), [10], [20])
+    with pytest.raises(ValueError, match="n_max"):
+        eng.set_draft_scheme([4])  # FakeSpec.n_max is 3
+    with pytest.raises(ValueError, match="n_max"):
+        eng.set_draft_scheme([])
+    with pytest.raises(ValueError, match="n_max"):
+        eng.set_draft_scheme([2, -1])
+    eng.set_draft_scheme((3, 2, 1))
+    assert eng._spec_scheme == (3, 2, 1)
+    assert eng._block_for(2, 3) == 2 and eng._block_for(4, 3) == 0
+    assert eng._block_for(1, 2) == 2, "and never past the drafter's own n_max"
+    eng.set_draft_scheme(None)
+    assert eng._block_for(9, 3) == 3, "no scheme: n_max at any load"
+    eng._spec = None
+    assert eng.health()["draft_scheme"] is None
+
+
+def test_the_step_profile_starts_again_on_reset_and_leaves_out_prefill():
+    spec = FakeSpec(drafts=[[11, 12, 13]])
+    eng, ctx, sampler, req = _running(spec, [11, 12, 13, 14])
+    assert eng.step_profile() == {}, "the step that prefilled is not booked"
+    eng._step()
+    got = eng.step_profile(reset=True)
+    assert list(got) == ["1,3"] and got["1,3"]["tokens"] == 4
+    assert got["1,3"]["seconds"] >= 0 and got["1,3"]["tokens_per_second"] is not None
+    assert eng.step_profile() == {}
+
+
+def test_a_scheme_in_the_config_is_checked_against_n_max_and_the_stream_limit():
+    from core.config import Config
+    from tests.test_batched_engine import _BATCHED_MODEL_FLAGS, _cfg
+
+    drafter = {**_BATCHED_MODEL_FLAGS, "speculative_type": "dflash",
+               "speculative_draft_model": "/m/d.gguf"}  # fmt: skip
+    ok = Config.model_validate(
+        _cfg("batched", {**drafter, "speculative_n_max": 4,
+                         "speculative_scheme": [4, 3, 1, 1]})  # fmt: skip
+    )
+    assert ok.model.speculative_scheme == [4, 3, 1, 1]
+    assert (
+        Config.model_validate(_cfg("batched", drafter)).model.speculative_scheme is None
+    )
+    with pytest.raises(ValueError, match="speculative_n_max"):
+        Config.model_validate(_cfg("batched", {**drafter, "speculative_scheme": [4]}))
+    with pytest.raises(ValueError, match="empty"):
+        Config.model_validate(_cfg("batched", {**drafter, "speculative_scheme": []}))
+    with pytest.raises(ValueError, match="both say where drafting stops"):
+        Config.model_validate(
+            _cfg("batched", {**drafter, "speculative_scheme": [3],
+                             "speculative_max_streams": 2})  # fmt: skip
+        )
+
+
+def test_the_drafter_counts_acceptance_by_the_block_it_drafted():
+    d = _bare_drafter()
+    d.n_max = 4
+    d.selector_top_k = 0
+    for name in ("h_drafted", "h_accepted", "h_steps", "h_uncovered",
+                 "h_injected_rows", "h_skipped_rows"):  # fmt: skip
+        setattr(d, name, 0)
+    d.h_by_kind, d.h_by_block = {}, {}
+    for drafted, accepted in ((4, 4), (4, 1), (1, 1), (1, 0), (1, 1)):
+        d.record(drafted, accepted)
+    by = d.stats()["by_block"]
+    assert by["4"] == {"verify_steps": 2, "accepted": 5, "accept_rate": 0.625,
+                       "tokens_per_step": 3.5, "accepted_hist": [0, 1, 0, 0, 1]}  # fmt: skip
+    assert by["1"]["accepted_hist"] == [1, 2] and by["1"]["accept_rate"] == 0.6667
+
+
 # ── DFlash2: a selector, a lattice, equal blocks (2026-11-29) ─────────
 # The Qwen3.8-27B drafter of z-lab is the second kind. Two things about it
 # were found on the machine: its graph aborts the PROCESS when the blocks of

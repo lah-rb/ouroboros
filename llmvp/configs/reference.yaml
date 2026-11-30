@@ -474,6 +474,10 @@ model:
   # speculative_draft_cache_type: q8_0       # [O] f16 | q8_0 | q4_0 | bf16 | f32, default q8_0
   # speculative_max_streams: 4               # [O] int >= 1 | null: draft only while at most
   #                                          #     this many streams write in a step (decided each step)
+  # speculative_scheme: [4, 3, 1, 1]         # [O] list of int 0..speculative_n_max | null: drafts a
+  #                                          #     stream when 1, 2, 3 ... streams write in the step;
+  #                                          #     0 or past the end = plain. Replaces max_streams.
+  #                                          #     Measure it per machine: dev/draft_scheme.py
 
   # ── Thinking / reasoning ────────────────────────────────────────────────
   # [O] Type: bool — does the MODEL support thinking at all (a fact about the

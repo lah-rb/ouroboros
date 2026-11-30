@@ -1947,6 +1947,19 @@ class LlamaCppBackend(BaseBackend):
         engine._spec_max_streams = getattr(
             self.config.model, "speculative_max_streams", None
         )
+        scheme = getattr(self.config.model, "speculative_scheme", None)
+        if scheme is not None and self._spec is not None:
+            # Clamped to the drafter's own n_max (a DFlash block holds at most
+            # block_size - 1 drafts), which may be below the config's.
+            n = int(self._spec.n_max)
+            engine.set_draft_scheme([min(int(k), n) for k in scheme])
+            log.info(
+                "🚀 drafting by load: %s drafts a stream for 1 .. %d streams "
+                "writing, plainly from %d",
+                list(engine._spec_scheme),
+                len(scheme),
+                len(scheme) + 1,
+            )
         asked = self._rs_ring()
         if asked:
             engine._rs_ring = self._granted_ring(primary)

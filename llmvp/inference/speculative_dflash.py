@@ -255,6 +255,10 @@ class DFlashDrafter:
         # The pooled rate cannot say whether a vision answer drafts as well
         # as prose (2026-10-03, vision work entering the pipeline).
         self.h_by_kind: Dict[str, list] = {}
+        # Per BLOCK drafted (a scheme drafts different lengths at different
+        # loads): {drafted: [verify steps, accepted, accepted-length
+        # histogram 0..drafted]}. dev/draft_scheme.py reads it.
+        self.h_by_block: Dict[int, list] = {}
         self.create_ctx(primary._ctx)
         logger.info(
             "🚀 DFlash drafter loaded in %.1fs: %s (target layers %s, n_max %d, "
@@ -597,6 +601,15 @@ class DFlashDrafter:
         by[2] += 1
         if 0 <= int(accepted) < len(by[3]):
             by[3][int(accepted)] += 1
+        blocks = getattr(self, "h_by_block", None)
+        if blocks is not None:
+            got = blocks.get(int(drafted))
+            if got is None:
+                got = blocks[int(drafted)] = [0, 0, [0] * (int(drafted) + 1)]
+            got[0] += 1
+            got[1] += int(accepted)
+            if 0 <= int(accepted) <= int(drafted):
+                got[2][int(accepted)] += 1
         if self.h_steps % 100 == 0:
             logger.info("🚀 DFlash: %s", self.stats())
 
@@ -630,5 +643,16 @@ class DFlashDrafter:
                     "accepted_hist": list(hist),
                 }
                 for kind, (d, a, n, hist) in sorted(self.h_by_kind.items())
+            },
+            "by_block": {
+                str(k): {
+                    "verify_steps": n,
+                    "accepted": a,
+                    "accept_rate": round(a / (n * k), 4) if n and k else None,
+                    "tokens_per_step": round((a + n) / n, 3) if n else None,
+                    # verify steps that accepted 0, 1, ..., k of the k drafts
+                    "accepted_hist": list(hist),
+                }
+                for k, (n, a, hist) in sorted(getattr(self, "h_by_block", {}).items())
             },
         }

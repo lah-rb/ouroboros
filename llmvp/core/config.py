@@ -208,6 +208,20 @@ class ModelConfig(BaseModel):
     # (Qwen3.8-27B on Metal, 2026-11-29: 1.2-1.9x at 1 to 4 streams, 0.8-0.9x
     # at 8 and 16). None = draft at any load.
     speculative_max_streams: Optional[int] = None
+    # How many tokens each stream drafts, by the number of streams writing in
+    # the step: entry i is the block when i + 1 streams are writing; 0, or a
+    # load past the end of the list, decodes that step plainly. Decided each
+    # step, like speculative_max_streams, which it replaces (the list's length
+    # is where drafting stops). WHY a block by load: the cost of a decode step
+    # rises in flats by the rows in the whole batch (on Metal, tiles of eight
+    # rows), and a verify step writes streams x (block + 1) rows, so the block
+    # that pays best shrinks as streams are added (Qwen3.8-27B on an M1 Ultra,
+    # 2026-11-29: 4 a block for one stream, 3 for two, 1 for four, none from
+    # five). The flats are the machine's, the weights' and the build's:
+    # measure them with dev/draft_scheme.py, which writes this list. Every
+    # entry at most speculative_n_max, which sizes the rollback ring.
+    # None = speculative_n_max at every load (speculative_max_streams applies).
+    speculative_scheme: Optional[List[int]] = None
     # ── THE TWO THINKING LEVERS (operator design, 2026-08-03) ──────────
     # Together these make a config instantly auditable for how it will act
     # when called, replacing the old ambiguous bool.
@@ -1058,6 +1072,28 @@ class Config(BaseModel):
                     "model.speculative_max_streams must be >= 1 (or unset: draft "
                     "at any load)"
                 )
+            scheme = self.model.speculative_scheme
+            if scheme is not None:
+                if not scheme:
+                    raise ValueError(
+                        "model.speculative_scheme is empty: give the block for one "
+                        "stream writing first (or unset it)"
+                    )
+                bad = [
+                    k for k in scheme if not 0 <= int(k) <= self.model.speculative_n_max
+                ]
+                if bad:
+                    raise ValueError(
+                        f"model.speculative_scheme {list(scheme)}: every block must be "
+                        f"0 to speculative_n_max ({self.model.speculative_n_max}), "
+                        "which sizes the rollback ring"
+                    )
+                if self.model.speculative_max_streams is not None:
+                    raise ValueError(
+                        "model.speculative_scheme and model.speculative_max_streams "
+                        "both say where drafting stops: keep the scheme (its length "
+                        "is the limit)"
+                    )
         # An INERT flow cache. Since the M8 save_state-blob path was deleted
         # (2026-07-30) the flow cache is a seq-ops mechanism only, so without
         # the resident cache there is nothing to pin onto: the request takes
