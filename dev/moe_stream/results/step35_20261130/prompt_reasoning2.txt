@@ -1,0 +1,1 @@
+Find every triple of positive integers (x, y, z) with x <= y <= z <= 1000 that satisfies x^2 + y^2 + z^2 = 3xyz. Show how all of them arise from (1, 1, 1), list them all, and prove that there are no others.

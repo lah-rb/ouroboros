@@ -198,8 +198,11 @@ def sample(pid: int, stop: threading.Event, rows: list) -> None:
 
 
 def main() -> None:
+    global PROMPT
     ap = argparse.ArgumentParser()
     ap.add_argument("--slots", type=int, default=16)
+    ap.add_argument("--wrap", default="", help="run llama-completion under this command, e.g. an nsys profile line (step 36)")
+    ap.add_argument("--prompt-file", type=Path, help="ask this text instead of the reference prompt (step 35: a new text of MiMo's own)")
     ap.add_argument("--ctx", type=int, default=8192, help="-c, the context in tokens (its KV cache is 200 MiB a card at 8192)")
     ap.add_argument("--io-threads", type=int, default=4)
     ap.add_argument("--n-predict", type=int, default=1024)
@@ -252,6 +255,8 @@ def main() -> None:
     ap.add_argument("--cold", action="store_true", help="evict every MiMo set (and --model's) from the page cache first")
     ap.add_argument("--tag", default="", help="a name for the arm, appended to the results directory")
     a = ap.parse_args()
+    if a.prompt_file:
+        PROMPT = a.prompt_file.read_text().strip()
     out = HERE / "results" / f"mimo_measure_{time.strftime('%Y%m%d_%H%M%S')}{'_' + a.tag if a.tag else ''}"
     out.mkdir(parents=True, exist_ok=True)
     freed = free_cache() if a.free_cache else None
@@ -271,6 +276,10 @@ def main() -> None:
     if a.threads:
         args += ["-t", str(a.threads)]
     extra_env = dict(kv.split("=", 1) for kv in a.env)
+    if a.wrap:
+        import shlex
+
+        args = shlex.split(a.wrap) + args
     dmon_log = open(out / "pcie_dmon.txt", "w")
     dmon = subprocess.Popen(["nvidia-smi", "dmon", "-s", "tu", "-d", "1"], stdout=dmon_log,
                             stderr=subprocess.STDOUT)  # fmt: skip
@@ -322,7 +331,7 @@ def main() -> None:
         "parallel_upload": a.parallel_upload, "direct_chunked": a.direct_chunked, "direct_chunked_logged": bool(re.search(r"KiB chunks on \d+ reader threads[^\n]*O_DIRECT", log)),
         "pinned_logged": bool(re.search(r"streaming staging: (?!pageable)", log)), "cache_freed_gb": freed,
         "no_read_ahead_logged": "reads without read-ahead" in log, "o_direct_logged": "uses O_DIRECT" in log,
-        "slots": a.slots, "ctx": a.ctx, "io_threads": a.io_threads, "n_predict": a.n_predict, "exit": proc.returncode,
+        "slots": a.slots, "ctx": a.ctx, "prompt": PROMPT, "io_threads": a.io_threads, "n_predict": a.n_predict, "exit": proc.returncode,
         "tag": a.tag, "model_path": str(a.model), "volume": volume(a.model), "drives": drives(), "cold": a.cold,
         "model_cached_gb_at_start": model_cached, "model_cached_gb_at_end": cached_gb(a.model),
         "wall_s": round(wall), "page_cache_gb_at_start": round(cached0 / 1e9, 1),

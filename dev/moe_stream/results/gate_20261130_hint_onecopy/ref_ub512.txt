@@ -1,0 +1,6 @@
+The Raman spectrum of calcite shows a strong symmetric stretching band of the carbonate ion near 1086 cm-1. Summarize what the bands of calcite say about its structure, in detail:
+
+The strong symmetric stretching band of the carbonate ion near 1086 cm-1 is a result of the vibration of the carbonate ion. The carbonate ion is a linear molecule with a C=O bond, and the stretching of this bond causes a change in the dipole moment. This change in dipole moment results in a change in the electric field, which in turn causes a change in the electromagnetic radiation that is absorbed or emitted by the molecule.
+
+The strong symmetric stretching band
+

@@ -47,6 +47,8 @@ MiMo-V2.6-Pro-RL runs on this machine at **about 0.8 tokens/s**, for both readin
 
   There is no knee: the perplexity cost grows about as the lean to the power 2.4, measurably from 0.6–0.7 on, and what a percent of perplexity buys in speed falls fourfold from 0.5 to 2. NCCL's reordered sums, a harmless change, keep the top token on 94.7 % of positions. Task accuracy in free generation is not measured.
 - **The ceiling of this setup is about 32 tok/s** (step 32): with every expert the first token used frozen on the cards and nothing loaded again, a token takes 31.3 ms. The exact configuration runs at 11 % of that.
+- **No dip in the lean's cost** (step 35): the 1.7 that read low in step 33 reads between its neighbours on three new, longer texts and in repeats (+0.03 ± 0.35 points against its neighbours over six texts); single leaned runs move by 1–3 points, and how much a lean costs depends on the text (about 1 % at 1.5–1.9 on MiMo's own reasoning, 4–5 % on code, 6–12 % on the notes' prose).
+- **The guessing paths' overhead, mostly won back** (step 36): with nothing to load, the read-ahead and upload-ahead cost about 4 ms a token; fetching the routing and the guesses in one copy, a one-warp top-k for the guesses, and a cache that stops the two-card backend rebuilding every split's subgraphs on every call bring that to 1.7 ms. Exact speed does not move (the links are the wall); leaned runs gain 2–3 %. All exact, each behind a switch: `onecopy=1@topk=1@gcache=1`.
 - **The cards' spare memory** at 17 slots and an 8,192-token context: about 0.6 GB on card 0 (which also carries the desktop) and 1.2 GB on card 1, counting the 453 MiB a card the driver reserves. A slot takes 0.66 GB a card, so an 18th fits only with the context halved to 4,096 tokens, and is worth +1.4 % exact (3.50 tok/s) and nothing measurable under a lean (step 34).
 
 Whether this is useful depends on one thing: whether a 1T model's extra intelligence beats a smaller model that reaches a good answer faster. That calls for a quality-per-wall-clock comparison (see the end).
@@ -320,6 +322,9 @@ Levers not yet pulled:
    python dev/moe_stream/patch_upload_ahead.py   # LLAMA_MOE_STREAM_UPLOAD_AHEAD=<n>: load the next layer's guesses while the cards compute
    python dev/moe_stream/patch_route_lean.py     # LLAMA_MOE_STREAM_ROUTE_LEAN / _LOOKAHEAD_LEAN=<logits> (NOT exact)
    python dev/moe_stream/patch_packed.py         # LLAMA_MOE_STREAM_PACKED=<pack dir>: packed experts, decoded on the cards
+   python dev/moe_stream/patch_hint_onecopy.py   # LLAMA_MOE_STREAM_HINT_ONECOPY=1: routing and guesses in one copy
+   python dev/moe_stream/patch_hint_topk.py      # LLAMA_MOE_STREAM_HINT_TOPK=1: the guesses by a one-warp top-k
+   python dev/moe_stream/patch_meta_graph_cache.py # GGML_META_GRAPH_CACHE=1: the two-card backend keeps every split's subgraphs
    cmake -B build -G Ninja -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=86 -DCMAKE_BUILD_TYPE=Release
    cmake --build build --target llama-server llama-completion
    ```
@@ -338,8 +343,8 @@ Levers not yet pulled:
        --read-chunk-kb 2048 --overlap --pinned   # October's best config
    python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17   # the best config before the read-ahead (2.54 tok/s)
    python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2   # with the read-ahead (2.92 tok/s when the kernel runs with iommu.passthrough=1)
-   python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2@ua=1@pack=3   # the best exact config (3.45 tok/s)
-   python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2@ua=1@pack=3@lean=0.5@lalean=0.5   # NOT exact (6.0 tok/s)
+   python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2@ua=1@pack=3@onecopy=1@topk=1@gcache=1   # the best exact config (3.45 tok/s)
+   python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2@ua=1@pack=3@onecopy=1@topk=1@gcache=1@lean=0.5@lalean=0.5   # NOT exact (about 6 tok/s)
    python dev/moe_stream/lean_quality.py --text <text> --label <name> --leans 0.5,0.8,1   # what a lean costs in perplexity against exact
    python dev/moe_stream/lean_knee.py --speed results/stripe_window_20261130_045724.json   # step 33's table
    python dev/moe_stream/stripe_window.py --order stripe@dchunk=1@chunk=128             # the same without the RAM cache (1.85)
@@ -348,9 +353,9 @@ Levers not yet pulled:
    ```
 
 Files in `dev/moe_stream/`:
-- `README.md`: lab notes, steps 1–34.
+- `README.md`: lab notes, steps 1–36.
 - `diskbench.py`, `validate_olmoe.py`, `run_mimo.py`, `measure_mimo.py`, `readpath_bench.py`, `resolve_merge.py`, `patch_tensor_split.py`, `patch_chunked_reads.py`, `patch_upload_overlap.py`, `resplit_by_tensor.py`.
 - Since 2026-11-28: `stripe_window.py` (arms in one window), `readahead_bench.py` (read-ahead and three-drive read bench, CPU only), `patch_fadvise_random.py`, `patch_direct_chunked.py`, `patch_parallel_upload.py`, `patch_ram_cache.py`, `patch_uring.py`, `patch_uring_fifo.py`.
 - Since 2026-11-29: `link_sampler.py`, `perf_profile.py` (the host profile), `patch_log_routing.py` and `routing_predict.py` (how well the routing can be guessed), `patch_prefetch.py` (reading ahead), `upload_bench.cpp` / `.py` (the copy benchmark), `patch_stall_split.py`, `patch_deferred_upload.py`, `reboot/` (the scripts and checklist of the restart), `patch_upload_ahead.py`, `patch_route_lean.py`, `lean_quality.py`, `patch_packed.py`, `moe_pack.cpp` / `moe_pack.py` (the packer), `unpack_bench*.cu`, `entropy_bounds.py`, `nvcomp_bench.cu` / `.py`, `slot_sim.py`, `slot_policy.py`, `cache_aware_sim.py`.
-- Since 2026-11-30: `format3_sizes.py`, `pack_probe.py` (step 31), `lean_knee.py` (step 33).
+- Since 2026-11-30: `format3_sizes.py`, `pack_probe.py` (step 31), `lean_knee.py` (step 33), `dip_check.py` (step 35), `hint_variants.py`, `patch_hint_onecopy.py`, `patch_hint_topk.py`, `patch_meta_graph_cache.py`, and for diagnosis only `patch_hint_diag.py`, `patch_meta_timing.py`, `patch_argsort_shared.py`, `argsort_bench.cu` (step 36).
 - `results/`.
