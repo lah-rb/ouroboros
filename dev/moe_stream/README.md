@@ -1573,3 +1573,24 @@ Step 24's comparison was one text, the head of wikitext-2, which MiMo predicts a
 - Within a few per cent of the registered 185 / 140 / 105 / 80 ms. The lean can go as far as one likes; past 2 the gain flattens towards the ~36 ms a token outside the loads.
 - Read off the answers (one prompt, not a measurement): at every lean the answer is still sound carbonate mineralogy; at 2 it lists the calcite and aragonite bands correctly, at 4 it gives the textbook ranges of the four carbonate modes. The answers part from the exact one within the first 7–141 characters.
 - (The exact reference ran at 305.4 ms here against 299.7 ms an hour earlier; the remote session's load, as before.)
+
+### Step 27, result: what the leans cost (2026-11-29 19:00–20:45; `results/lean_quality_code_20261129_190045/`, `…_prose_20261129_194029/`, `…_reasoning_20261129_202006/`)
+
+Each text against the exact configuration's own logits (format-2 packing on in every run, which is exact). The perplexity ratio and its error are `llama-perplexity`'s own, paired token by token; 768 scored tokens for code and prose, 512 for the reasoning. The exact model's perplexity: code 3.25, prose 8.94, its own reasoning 1.55.
+
+| | perplexity against exact: code / prose / reasoning | mean KL divergence | the same top token | loads (code) |
+|---|---|---|---|---|
+| **NCCL build, exact configuration (the reference)** | +1.2 ± 0.8 / −1.1 ± 1.0 / +0.3 ± 0.6 % | 0.014 / 0.036 / 0.011 | 95.9 / 91.6 / 96.7 % | 563,501 |
+| lean 0.2 | +2.1 ± 1.1 / −2.6 ± 1.6 / −0.7 ± 0.6 % | 0.027 / 0.051 / 0.018 | 94.8 / 89.8 / 96.7 % | 415,123 |
+| lean 0.5 | +1.1 ± 1.2 / −1.6 ± 1.5 / +0.3 ± 1.0 % | 0.033 / 0.071 / 0.028 | 95.2 / 87.7 / 96.1 % | 309,908 |
+| lean 1 | +1.2 ± 1.4 / +2.1 ± 1.7 / **+3.3 ± 1.3 %** | 0.048 / 0.105 / 0.040 | 93.6 / 86.7 / 94.9 % | 215,161 |
+| lean 2 | **+7.7 ± 2.4 / +7.1 ± 3.5 / +8.9 ± 1.9 %** | 0.123 / 0.259 / 0.094 | 88.4 / 77.4 / 91.8 % | 121,809 |
+| lean 4 | **+43 ± 6 / +58 ± 8 / +57 ± 7 %** | 0.443 / 0.726 / 0.419 | 76.3 / 60.5 / 80.4 % | 65,506 |
+
+- **The reference changes the picture, and my registration was wrong about it.** I expected reordered arithmetic to diverge by a KL of 0.002–0.008 with the same top token on 97–99.5 % of positions. It diverges by 0.011–0.036 and agrees on only 91.6–96.7 %: the expert choices are discrete, so a last-bit difference in one layer flips an expert and everything after it. Disagreeing with the exact model on several per cent of tokens is therefore not, by itself, damage; NCCL does as much and nobody would call it a worse model.
+- **Up to a lean of 0.5 nothing measurable is lost.** The perplexity changes are inside their errors and scatter around zero (−2.6 to +2.1 %), as NCCL's do (−1.1 to +1.2 %). The divergence is 1.4–2.7 times NCCL's and the top-token agreement 0–4 points lower. My registration (within 1 %) holds for the mean, not for every text.
+- **At 1 the cost is small but probably real:** all three perplexities rise (+1.2, +2.1, +3.3 %; together about +2.2 ± 0.8 %), the reasoning text's on its own by 2.5 errors. Registered +1 to +3 %.
+- **At 2 the cost is real:** +7 to +9 % on every text, three to five errors each; registered 3–10 %. **At 4 the model is worse:** +43 to +58 %, and it agrees with itself on only 60–80 % of tokens.
+- So the operator's reading is right as far as 0.5: what the lean changes there is the kind of difference that reordered arithmetic makes. Beyond 1 it is a cost in how well the model predicts text it has not seen.
+- **What this does not measure:** accuracy on reasoning tasks in free generation. These are teacher-forced, token by token; small differences could compound over 1,000 tokens of reasoning, though NCCL's do as well. One prompt's answers stay sound mineralogy at every lean up to 4.
+- **The trade, on format 2:** exact 3.3 tok/s; **lean 0.5 5.5 tok/s with no measurable cost**; lean 1 7.0 tok/s for about 2 % perplexity; lean 2 9.7 tok/s for about 8 %.

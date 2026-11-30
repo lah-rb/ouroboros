@@ -1,0 +1,112 @@
+## Step 17: a profile of the host side (2026-11-29 morning; the operator lifted the block on `perf`)
+
+The operator set `kernel.perf_event_paranoid=0` and `kernel.kptr_restrict=0` (until the next boot). One run of the best configuration with three recordings beside it (`perf_profile.py`, `results/perf_20261129_091105/perf_window.sh`):
+- every CPU's on-CPU samples for the whole run (cycles, 499 a second, kernel call chains);
+- for 15 s of the generation, every context switch of every thread of `llama-completion` with the kernel stack it blocked in and the time it came back: off-CPU time by reason;
+- for the same 15 s, the main thread's on-CPU samples with full call chains;
+- each thread's CPU time from the scheduler's counters and the size of the output, once a second.
+
+Found while setting up, before any run: both cards are behind the IOMMU in translated mode (their groups' type is `DMA-FQ`; the kernel command line sets nothing about it), and the loader's 96 GiB cache is `cudaMallocHost` memory. What the translation costs the cards' own transfers cannot be seen from the host; what it costs the CPUs can.
+
+**Registered 2026-11-29 09:11, before the run.** A token this morning is 406.5–406.8 ms: 69 × 5.46 ms of stall (377 ms) and about 30 ms outside it.
+- **E1, the claim step 16 ended on** ("the time is in waits on the drives and the cards, not in compiled code"): on the main thread, llama.cpp's own code (the binary, `libllama`, the `libggml` libraries and the C++ runtime under them) is **under 20 ms a token (5 %)**; I expect 5–15 ms and am about 70 % sure of the mark. More than 20 ms would be a software lever and the call chains name it. The rest of the main thread's token is blocked (waiting for loads) or inside the NVIDIA libraries and driver.
+- **E2:** the I/O workers and the readers spend under 10 % of their on-CPU time copying memory; their time off the CPU is in the drives' reads and in the NVIDIA driver.
+- **E3:** the kernel's IOMMU work (map, unmap, flush queue) is **under 3 % of all on-CPU samples during generation** (about 60 % sure). Above that, a boot with the IOMMU in passthrough is worth the operator's reboot on the CPU side alone.
+- **E4:** everything that is not `llama-completion` or the kernel working for it (the desktop, RustDesk, `gnome-remote-desktop`, VS Code and this session) takes under one CPU of the 32 during generation.
+- **E5:** the profiled run is within 1.5 % of this morning's 406.5–406.8 ms a token with October's text and 117,956 misses; outside that, the recorders disturbed it and the times are read with that in mind.
+- What a host profile cannot show: time on the cards themselves, and the links.
+
+### Step 17, result (2026-11-29 09:11–09:14, `results/perf_20261129_091105/report.md`; the recordings, 600 MB, are in `~/tmp/moe_stripe/perf_20261129_091105/`)
+
+The profiled run: 401.46 ms a token (2.491 tok/s), October's text, 117,956 misses, no lost events. That is 1.3 % FASTER than the two controls twenty minutes earlier (406.5–406.8), inside the registered band, so the recorders did not slow it (E5 holds) and the base moves by more than a per cent inside one morning.
+
+**A token's 401 ms on the main thread** (its CPU time from the scheduler's counters, split by 681 samples with full call chains; its time off the CPU from every switch in a 15 s slice, 37 tokens):
+
+| | ms a token | share |
+|---|---|---|
+| blocked, waiting for a layer's expert loads (the stall) | 366.7 | 91 % |
+| inside the NVIDIA library, waiting for the cards to finish a layer (`ggml_backend_cuda_synchronize`) | 24.4 | 6.1 % |
+| inside the NVIDIA library otherwise (sending the routing, the AllReduce 1.3 ms, starting the kernels) | 5.1 | 1.3 % |
+| llama.cpp's own code | 6.0 | 1.5 % |
+
+llama.cpp's own 6.0 ms: the remap operation 1.8, the two-card backend looking up where each tensor lives (`get_split_state`) 1.4, the check whether the CUDA graph must be rebuilt 0.7, the rest under 0.4 each (the sampler 0.25).
+
+**The other threads during a token** (ms a token summed over the group; a token is 401 ms, so 32 threads have 12,847 ms):
+
+| group | on the CPU | off the CPU |
+|---|---|---|
+| 32 readers | 235 ms (1.8 %): the kernel's direct-read path 185, IOMMU mapping 18 | 8,785 ms (68 %) inside a drive's read; 3,767 ms (29 %) idle, nothing queued |
+| 16 upload threads (8 I/O workers and their 8 helpers) | 1,403 ms (22 %): all of it spinning in `libcuda` for a copy to a card to finish | 5,174 ms idle on a condition variable |
+
+- On average 21.9 of the 32 readers are inside a drive read (30,400 reads of 128 KiB a token, 0.29 ms each), and 3.1 of the 16 upload threads are waiting on a copy.
+- `llama-completion` uses 4.17 CPUs of the 32, 3.6 of them spinning in `libcuda` and reading the clock while a card works. Everything else on the machine uses 0.43 CPUs (VS Code 0.13, the desktop 0.08, `perf` itself 0.07, RustDesk and the screen capture about 0.08).
+
+**Against the registration.**
+- **E1 holds.** llama.cpp's own code on the main thread is 6.0 ms a token (1.5 %), under the 20 ms mark and inside the 5–15 ms I expected. Step 16's claim stands on a measurement now: compiler flags, LTO or a tidier graph walk have 6 ms to work on.
+- **E2 holds.** Nothing copies memory: the readers' CPU time is the kernel pinning the pages and building the requests (`try_get_folio`, `gup_fast_pte_range`, `bio_split_io_at`), not copies, and it is 7.7 µs of CPU a read against 290 µs in the drive.
+- **E3: missed as registered, held in the unit that means something.** I registered "under 3 % of on-CPU samples" and the count is 3.8 %. But a sample is not a slice of time here: in frequency mode a CPU that is busy a tenth of the time still gives 499 samples a second (my first table had `llama-completion` on 11.4 CPUs; the scheduler says 4.17). Weighted by cycles the IOMMU work is **1.5 % of the busy cycles, 28 ms of CPU a token** spread over 32 readers and the interrupt handlers. With 28 of 32 CPUs idle that CPU time buys nothing back, so the CPU side of the IOMMU is not a lever. What the translation costs inside the transfers themselves is still unseen from the host.
+- **E4 holds:** 0.43 CPUs for everything else.
+
+**What the profile says about the stall.** No software on the host is in the way: during the stall the main thread sleeps, the readers sit in the drives and the upload threads wait on the cards. But neither device works the whole time. The readers spend 68 % of a token inside a read and 29 % with nothing queued (a layer queues some 400 reads at once, so they are all busy or all idle); the drives deliver 9.5 GB/s over the token and about 14 GB/s while reads are queued. Each card's link carries 9.5 GB/s over the token, payload and framing (`pcie_dmon.txt`), which is 60 % of the 15.75 GB/s a PCIe 4.0 x8 link can carry; how that splits into idle time and a lower rate while a copy runs is not measured. The gaps are the pipeline's shape: a layer's loads cannot start until the layer before has been computed (0.35 ms on the cards, 0.16 ms on the host), and its last copy to the cards has to end after its last read. So the levers left on the host are three, none of them low-level tuning:
+- **Read ahead of the routing.** The readers have nothing queued for 29 % of a token; reading the next layer's likely experts into the RAM cache during that time is exact (a wrong guess only wastes a read). Its size depends on how well a layer's experts can be guessed before the layer before it has run, which is not measured.
+- **The links' rate while a copy runs,** two unseen things a root shell can test: the cards' maximum read request is the default 512 bytes (`setpci`, back at the next boot), and the IOMMU translates every transfer (one boot with `iommu.passthrough=1`). I cannot size either from here.
+- **Fewer bytes:** more RAM for the cache, or a smaller model.
+
+Not levers, by this measurement: the 24 ms a token the cards compute (6 %), llama.cpp's own 6 ms, the AllReduce's 1.3 ms, and anything about CPU time.
+
+## Step 18: reading ahead of the routing (2026-11-29)
+
+The operator (2026-11-29, after step 17's three levers): "Lift is retracted. Go ahead with 1." Lever 1 is to use the readers' idle time to read a layer's likely experts into the RAM cache before that layer's routing is known. It is exact: a wrong guess only wastes a read.
+
+**What the numbers and the code already say, before any run.**
+- A token makes 343 loads, 4.97 a layer: 44.5 % come from the RAM cache and 55.5 % from the drives (2.76 a layer). By step 13's cache sweep the stall falls 0.042 ms for each point of loads that needs no read, so one drive load a layer turned into a RAM hit is worth about 0.85 ms of the 5.4 ms stall.
+- The readers have nothing queued for 29 % of a token (step 17), about 1.2 experts' worth of reading a layer.
+- **Recency is used up.** The slots and the RAM cache already hold whatever was used in the last 27 tokens of loads, so a drive load is by construction an expert that was not used lately. A guess has to come from the token's own state. Candidates: (a) the next layer's router applied to this layer's router input (a "lookahead": one small matrix product in the graph, no new weights); (b) which experts followed which, counted as the run goes; (c) plain popularity.
+- **A wrong guess must not evict a useful slab.** The cache's hits are proportional to its size, so guesses placed in the cache's own order would push recent slabs out (by my arithmetic they would lose below a precision of about 44 %). Guesses therefore need a small pool of their own (about 128 slots, 2.5 % of the cache, a point of hits) and move into the cache only when used.
+
+**Phase A, measure before building.** `patch_log_routing.py` (`LLAMA_MOE_STREAM_LOG_ROUTING=<file>`) writes for every layer of every token: the experts chosen, where each one was (slot, RAM, drive), which of the layer's experts were cached, and the router's input. One 1,024-token run of the best configuration; `routing_predict.py` then scores each predictor offline: with m guesses a layer among the experts not cached, how many are drive loads of the next layer (precision) and what share of those loads they cover.
+
+**Registered 2026-11-29 09:39, before the log exists.**
+- The lookahead one layer ahead: its top 8 share 40–70 % with the true routing; on the drive loads its precision at one guess a layer is 30–60 %. I am about 50 % sure it reaches 40 %.
+- The predictors that need only the log, (b) and (c): precision under 20 %.
+- **The rule:** build the prefetcher if a predictor reaches a precision of 40 % at one guess a layer or more (sized: 1.2 guesses × 0.4 × 0.85 ms = 0.41 ms of the 5.4 ms stall, about +7 %); stop and report if the best is under 25 %; between the two I say what I would do and why.
+- The logged run's text must equal step 13's 1,024-token text and its misses: the logging may not change the output.
+
+### Step 18, phase A result (2026-11-29 09:41–09:50; `results/routing_20261129_n1024.json`, the log `~/tmp/moe_stripe/routing/n1024.bin`, 1.9 GB)
+
+The logged run gave step 13's 1,024-token text to the character and its 379,763 misses, so the logging changes nothing (OLMoE on the CPU likewise, `results/gate_20261129_log_routing/`). Offline, the logged router inputs through the model's own router weights give back 613,117 of the 613,120 logged experts, so the replica is right. Scored on the 935 generated tokens (a layer then takes 3.17 experts from its slots, 2.29 from RAM and 2.54 from a drive):
+
+| predictor of the next layer's drive loads | precision at 1 guess a layer | at 2 | at 3 | share of the drive loads covered at 1 / 2 / 3 |
+|---|---|---|---|---|
+| lookahead, one layer ahead | **64.2 %** | 54.8 % | 47.5 % | 25.5 / 43.4 / 56.5 % |
+| lookahead, two layers ahead | 53.9 % | 45.2 % | 39.0 % | 21.5 / 36.1 / 46.7 % |
+| lookahead, three layers ahead | 46.6 % | 38.7 % | 33.3 % | 18.7 / 31.1 / 40.1 % |
+| which experts followed which, counted as the run goes | 31.2 % | 27.7 % | 25.2 % | 12.4 / 22.0 / 29.9 % |
+| popularity | 6.1 % | 5.7 % | 5.4 % | 2.4 / 4.5 / 6.4 % |
+| chance | 0.8 % | | | |
+| a perfect predictor (a layer does not always have that many drive loads) | 83.9 % | 73.3 % | 63.3 % | 33.3 / 58.1 / 75.3 % |
+
+- **The lookahead works.** The next layer's router applied to this layer's input names 73.9 % of the next layer's eight experts (63.2 % two layers ahead, 55.6 % three). Guessing every expert of its top 6 that is not cached is 1.97 guesses a layer, 69.7 % of them right, covering 54.4 % of the next layer's drive loads; its top 8 is 2.86 guesses at 61.5 %, covering 69.7 %. The precision is the same at every depth (64 % in each third of the layers).
+- **Against the registration:** the overlap is just above the 40–70 % I expected and the precision at one guess above the 30–60 %. The counted followers reach 31 %, not the "under 20 %" I registered; popularity is useless as expected.
+- **By the rule the prefetcher gets built:** 64 % at one guess a layer against the mark of 40 %.
+
+### Step 18, phase B: the prefetcher (`patch_prefetch.py`, `LLAMA_MOE_STREAM_PREFETCH=<m>`)
+
+- **Graph:** `build_moe_stream_hint()` adds the lookahead (the next layer's norm weights and router on this layer's FFN input, then a top-k) and `build_moe_ffn` hands its top 8 to the remap op as a second source. Wired into the MiMo and OLMoE builders.
+- **Loader:** when a layer's routing arrives, the guesses for the next layer that are in neither the card's slots nor the RAM cache are queued, m at most. Four prefetch threads read them into RAM cache slots; their chunk reads are served only when no demand read is queued. A demand load that finds its expert being read ahead moves the rest of that read to the front of the demand queue and waits for it, so nothing is read twice. Nothing is uploaded early.
+- **Cache:** a guess not yet used lives in a pool of 128 RAM slots that recycles its own oldest; a guess that comes true joins the cache proper.
+- **Gate (CPU, OLMoE, 24 slots, `results/gate_20261129_prefetch/`):** the text and the 3,296 misses are the same with the read-ahead off, at 2 guesses a layer and at 4 (O_DIRECT) and at 2 buffered; unset, the graph and the loader are as before. At 2 guesses 2,004 were read and 1,599 used (79.8 %), the RAM cache's hits went from 4 % to 44 % of loads and the O_DIRECT stall from 1.77 to 1.24 ms a call; at 4 guesses the stall was back at 1.81 ms (half the guesses wrong, 1,933 loads waiting on a read-ahead still in flight).
+- `measure_mimo.py --prefetch` and `stripe_window.py` `pf=`, `pftop=`, `pfpool=`, `pfread=`.
+
+**Registered 2026-11-29 09:56, before the window.** Arms, each cold, on the best configuration: the base, 1, 2 and 3 guesses a layer, 2 guesses with the guesses' reads capped at 16 of the 32 readers, and the base again.
+- Every text October's and 117,956 misses in every arm.
+- The RAM cache's share of loads rises from 44.5 % by the guesses that came true: to about 57 % at one guess and about 65 % at two (phase A's precisions times the guesses queued).
+- Speed: a guess does not remove a read, it moves it into the 29 % of a token the readers idle, about 1.2 experts' worth a layer. At two guesses I expect the stall down by 0.4 to 0.9 ms of the 5.4 and **generation +7 to +17 % (best guess +10 %)**; at one guess +4 to +10 %; three guesses no better than two.
+- Paying means more than 2 % over the mean of the two base runs.
+- If it does not pay, the likeliest reason: a guess's chunk read already in a reader holds that reader for 0.3 ms when the next layer's real reads arrive, and a load that joins a half-read guess still waits for its second half.
+
+### Step 18, phase B result (2026-11-29 09:56–10:13, `results/stripe_window_20261129_095634.json`)
+
+| arm | a token | gen tok/s | against the base | stall a layer-token | per load: read / upload | loads served from RAM | read from the drives | guesses read / used |
+|---|---|---|---|---|---|---|---|---|
+| base | 406.88 ms | 2.458 | | 5.46 ms | 1.86 / 2.25 ms | 44.5 % | 1
