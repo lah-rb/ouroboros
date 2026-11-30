@@ -232,6 +232,8 @@ def main() -> None:
     ap.add_argument("--packed-verify", action="store_true", help="read every decoded slot back and compare it with the model's file (slow)")
     ap.add_argument("--route-lean", type=float, default=0.0,
                     help="NOT EXACT: the router's choice leans this many logits towards the experts already in a layer's slots (patch_route_lean.py)")
+    ap.add_argument("--lookahead-lean", type=float, default=0.0,
+                    help="the read-ahead's and upload-ahead's guesses lean this many logits towards loaded experts (patch_route_lean.py, step 29)")
     ap.add_argument("--upload-ahead", type=int, default=0,
                     help="load this many of the next layer's guessed experts into its slots while the cards compute (patch_upload_ahead.py); needs --prefetch")
     ap.add_argument("--upload-ahead-top", type=int, default=0, help="... taken from the lookahead's first this many (0 = the loader's 4)")
@@ -289,6 +291,7 @@ def main() -> None:
                                          LLAMA_MOE_STREAM_DEFER_SYNC=str(int(a.defer_sync)),
                                          LLAMA_MOE_STREAM_UPLOAD_AHEAD=str(a.upload_ahead),
                                          LLAMA_MOE_STREAM_ROUTE_LEAN=str(a.route_lean),
+                                         LLAMA_MOE_STREAM_LOOKAHEAD_LEAN=str(a.lookahead_lean),
                                          LLAMA_MOE_STREAM_PACKED=a.packed,
                                          LLAMA_MOE_STREAM_PACKED_VERIFY=str(int(a.packed_verify)),
                                          **({"LLAMA_MOE_STREAM_UPLOAD_AHEAD_TOP": str(a.upload_ahead_top)} if a.upload_ahead_top else {}),
@@ -335,6 +338,7 @@ def main() -> None:
         "packed": a.packed, "packed_verify": a.packed_verify, "stream_packed": grab(r"moe stream: (packed =[^\n]*)"),
         "packed_logged": grab(r"MoE expert streaming (takes [^\n]*)"),
         "route_lean": a.route_lean, "stream_lean": grab(r"moe stream: (route lean[^\n]*)"),
+        "lookahead_lean": a.lookahead_lean, "stream_lookahead_lean": grab(r"moe stream: (lookahead lean[^\n]*)"),
         "upload_ahead": a.upload_ahead, "upload_ahead_top": a.upload_ahead_top,
         "stream_ahead": grab(r"moe stream: (upload-ahead[^\n]*)"),
         "defer_sync": a.defer_sync, "defer_logged": "waits for them once" in log,

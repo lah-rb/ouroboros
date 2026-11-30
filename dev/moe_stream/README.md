@@ -1625,3 +1625,38 @@ Layers 3 and 66 the same way. On the bytes as they are it loses 3–7 %: one tab
 - It feeds itself: an expert that is kept in a slot is a candidate again at the next token, so the slots' hit rate rises and the loads fall (on format 2, 118,370 loads in 256 tokens exact, 65,289 at 0.5, 28,644 at 2). A token is about 36 ms plus 69 times the stall, and the stall follows the loads: 3.78 ms a layer exact, 2.02 at 0.5, 0.86 at 2, hence 305 → 183 → 103 ms a token.
 - What it costs is that a token is computed with a somewhat different set of experts. Up to 0.5 the swapped experts are ones the router barely preferred and the perplexity does not move (step 27); from about 1 on the lean starts replacing experts that mattered.
 - One thing it leaves on the table: the read-ahead and the upload-ahead still guess from the plain scores, so under a lean they guess less well (upload-ahead 90 → 75 % used at 0.5). A lookahead that applies the lean as well would guess better.
+
+## Step 29: a little lean in the guesses as well (2026-11-29, night)
+
+The operator (2026-11-29): "Let's see a how a little lean in the other areas works as well. If an old pack set needs to be deleted you should delete it without my permission if it can be recreated from what we have on disc. Consider it a standing permission for this Mimo side project."
+
+- **Deleted under that permission:** the format-1 pack set (`/mnt/stream/mimo-v2.6-pro-rl-pack/`, 452 GiB, superseded by format 2). `moe_pack.py --format 1 --out /mnt/stream/mimo-v2.6-pro-rl-pack` rebuilds it from the GGUF on the stripe in about seven minutes. The stripe has 471 GiB free.
+- **The change** (`patch_route_lean.py`): the read-ahead and the upload-ahead guess the next layer's experts from a lookahead, the next layer's router applied to this layer's input (step 18). Under a routing lean they guessed the plain choice, not the leaned one (step 28's last point). `LLAMA_MOE_STREAM_LOOKAHEAD_LEAN=<d2>` (`stripe_window.py` `lalean=`) puts d2 on the lookahead's score of every expert in the next layer's slots, from the same input the router's lean comes from. That input is now a 0/1 marker of the slots, which the router scales by its lean and the lookahead by its own.
+- **Gate** (OLMoE, CPU, `results/gate_20261129_lookahead_lean/`): with the routing exact and a lookahead lean of 0.2 the text is the exact one and more of the guesses are used (read-ahead 80.5 → 88.6 %, upload-ahead 93.9 → 95.3 %). With a routing lean of 0.2 the new build gives step 24's text (five runs over the two builds), so the marker routes the same.
+- **Found by the gate: a routing lean with the guessing paths on is not quite deterministic.** One run in six gave another text. Under a lean a token's routing depends on which experts are in the slots, and whether a guessed load is still in flight changes which slot is given up next (a loading slot is never evicted). Without the read-ahead and the upload-ahead the lean runs are identical. It does not touch the exact path, whose output never depends on the slots.
+
+**Registered 2026-11-29 22:56, before the window** (format 2, the best configuration, `pack=2`):
+- Routing exact, lookahead lean 0.2 or 0.5: the output stays October's; speed level to −2 % (the leaned guesses skip experts that are in the slots anyway, so fewer get guessed and the guesses that remain are the uncached ones the plain lookahead also had).
+- Routing lean 0.5, lookahead lean 0.5: the guesses are used more (upload-ahead 75 → 85 %+), **+2 to +5 %** over the routing lean alone (182.5 ms); with 0.25 about half of that. Routing lean 1 with lookahead lean 1: +3 to +7 % over lean 1 alone (142.6 ms).
+- A run-to-run spread of a per cent or so in the lean arms, from the nondeterminism above.
+
+### Step 29, result (2026-11-29 22:56–23:37; `results/stripe_window_20261129_225629.json`, `…_231424.json`)
+
+| arm (format 2) | a token, every run | mean | read-ahead: read, used | upload-ahead: issued, used |
+|---|---|---|---|---|
+| routing exact | 305.4 · 305.5 · 305.5 ms | 305.5 | 38,180, 74 % | 21,242, 90 % |
+| exact, lookahead lean 0.2 | 300.5 | | 32,041, 78 % | 18,243, 91 % |
+| exact, lookahead lean 0.5 | 299.8 · 312.4 · 312.2 | (see below) | 24,400, 83 % | 14,389, 93 % |
+| exact, lookahead lean 1 | 316.8 · 316.9 | 316.8 (−3.6 %) | 16,098, 91 % | 10,300, 95 % |
+| routing lean 0.5 | 182.6 · 178.3 · 179.4 · 183.3 | 180.9 | 31,800–32,500, 49–52 % | 21,500, 73–75 % |
+| lean 0.5, lookahead 0.25 | 174.4 · 174.6 · 181.7 | **176.9 (+2.3 %)** | 26,000–27,600, 55–58 % | 18,000, 84–86 % |
+| lean 0.5, lookahead 0.5 | 176.5 · 179.2 | 177.9 (+1.7 %) | 20,000–21,100, 69–71 % | 15,000, 91 % |
+| routing lean 1 | 136.9 | | 30,703, 39 % | 21,582, 66 % |
+| lean 1, lookahead 1 | **130.9 (7.64 tok/s)** | (+4.6 %) | 12,926, 74 % | 11,316, 92 % |
+
+Every exact-routing text is October's.
+
+- **With the routing exact a lookahead lean costs speed** (registered: level to −2 %): −2.2 % at 0.5 and −3.6 % at 1, each repeating to 0.2 ms. The lean pushes experts that are in the slots anyway into the lookahead's top places, so fewer uncached experts get guessed. The remaining guesses are more often right, but more of the reads now fall inside the stall (read time a load 0.70 → 0.90 → 1.01 ms). The first window's 299.8 ms at 0.5 made the same guesses to within three (24,395 read-aheads) and ran while the remote session loaded card 0 less (encoder 5.5 % against about 7 %), its links at 27.2 GB/s against 26.2; it is the session, not the lean.
+- **Under a routing lean it pays a little:** +2.3 % at 0.5 with a lookahead of 0.25, +1.7 % with 0.5 (registered +2 to +5 %), and +4.6 % at 1 with a lookahead of 1 (registered +3 to +7 %; single runs). The guesses are used far more often (upload-ahead 74 → 91 %, read-ahead 50 → 70 %), and they drop the experts the leaned router would have passed over for a loaded one.
+- The lean arms spread by ±1.4 % run to run (178.3–183.3 ms at 0.5), the nondeterminism found in the gate; the gains at 0.5 are one to two of those spreads, so they are probable, not certain.
+- **Settings now:** exact `…@pack=2` with no lookahead lean (3.27–3.34 tok/s depending on the remote session); divergent `…@pack=2@lean=0.5@lalean=0.25` (176.9 ms, 5.65 tok/s) and `…@lean=1@lalean=1` (7.64 tok/s, with step 27's ~2 % perplexity cost of the routing lean of 1).

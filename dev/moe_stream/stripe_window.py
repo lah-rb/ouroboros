@@ -31,6 +31,7 @@ defer=1 (a load's copies to the cards launched and waited for once: patch_deferr
 pack=1 or pack=2 (the experts packed in format 1 or 2, decoded on the cards: patch_packed.py, moe_pack.py) and pverify=1 (every decoded slot
 read back and compared with the model's file),
 lean=<logits> (NOT EXACT: the router leans towards the experts already loaded: patch_route_lean.py),
+lalean=<logits> (the read-ahead's and upload-ahead's guesses lean the same way; exact on its own: step 29),
 ua=<n> (upload-ahead: n of the next layer's guessed experts loaded into its slots while the cards compute:
 patch_upload_ahead.py; with pf) and uatop=<r> (from the lookahead's first r),
 build=<name> (the binaries of ~/build/moe_stream/llama.cpp/build-<name>, e.g. build=nccl),
@@ -54,12 +55,13 @@ from pathlib import Path
 import measure_mimo as M
 
 HERE = Path(__file__).resolve().parent
-PACK = Path("/mnt/stream/mimo-v2.6-pro-rl-pack")    # moe_pack.py's output for the stripe's copy, format 1 (pack=1)
+PACK = Path("/mnt/stream/mimo-v2.6-pro-rl-pack")    # moe_pack.py's output for the stripe's copy, format 1 (pack=1);
+# deleted 2026-11-29 as superseded: moe_pack.py --format 1 --out <this> rebuilds it from the GGUF in about 7 minutes
 PACK2 = Path("/mnt/stream/mimo-v2.6-pro-rl-pack2")  # ... format 2, chunks of 8 blocks (pack=2)
 ARMS = {"one": M.MODEL, "split": M.SPLIT, "stripe": M.STRIPE}
 NAMES = {"one": "one drive", "split": "two drives, split by tensor", "stripe": "the stripe (RAID0)"}
 ORDER = "one,split,stripe,stripe,split,one"
-BEST = {"chunk": 2048, "readers": 32, "io": 8, "slots": 16, "n": 256, "sm": "tensor", "fadv": 0, "direct": 0, "dchunk": 0, "pup": 0, "ram": 0, "uring": 0, "spin": 0, "uspin": 0, "t": 0, "pf": 0, "pftop": 0, "pfpool": 0, "pfread": 0, "defer": 0, "build": "", "ua": 0, "uatop": 0, "lean": 0.0, "pack": 0, "pverify": 0}
+BEST = {"chunk": 2048, "readers": 32, "io": 8, "slots": 16, "n": 256, "sm": "tensor", "fadv": 0, "direct": 0, "dchunk": 0, "pup": 0, "ram": 0, "uring": 0, "spin": 0, "uspin": 0, "t": 0, "pf": 0, "pftop": 0, "pfpool": 0, "pfread": 0, "defer": 0, "build": "", "ua": 0, "uatop": 0, "lean": 0.0, "lalean": 0.0, "pack": 0, "pverify": 0}
 PROJECTED = 1.50  # tokens/s: step 10 projected about 1.6 for a true 50/50 split
 FREE_MIB = 2000  # a card is free under this much memory in use (the desktop holds about 1 GB of card 0)
 OCTOBER = HERE / "results" / "mimo_measure_20261014_214107" / "completion.log"  # step 10's control: the tensor-split text
@@ -79,7 +81,7 @@ def spec(arm: str) -> tuple[str, dict]:
             continue
         if k not in cfg:
             raise SystemExit(f"unknown setting {k!r} in {arm!r}: one of {sorted(cfg)}")
-        cfg[k] = v if k in ("sm", "build") else float(v) if k in ("ram", "lean") else int(v)
+        cfg[k] = v if k in ("sm", "build") else float(v) if k in ("ram", "lean", "lalean") else int(v)
     return name, cfg
 
 
@@ -167,7 +169,7 @@ def run(arm: str, stamp: str, free_cache: bool = False) -> dict:
     cmd += ["--spin-us", str(cfg["spin"])] * bool(cfg["spin"]) + ["--upload-spin-us", str(cfg["uspin"])] * bool(cfg["uspin"])
     cmd += ["--threads", str(cfg["t"])] * bool(cfg["t"])
     cmd += ["--packed", str(PACK2 if cfg["pack"] == 2 else PACK)] * bool(cfg["pack"]) + ["--packed-verify"] * bool(cfg["pverify"])
-    cmd += ["--route-lean", str(cfg["lean"])] * bool(cfg["lean"])
+    cmd += ["--route-lean", str(cfg["lean"])] * bool(cfg["lean"]) + ["--lookahead-lean", str(cfg["lalean"])] * bool(cfg["lalean"])
     cmd += ["--upload-ahead", str(cfg["ua"])] * bool(cfg["ua"]) + ["--upload-ahead-top", str(cfg["uatop"])] * bool(cfg["uatop"])
     cmd += ["--defer-sync"] * bool(cfg["defer"]) + ["--build-dir", f"build-{cfg['build']}"] * bool(cfg["build"])
     cmd += ["--prefetch", str(cfg["pf"])] * bool(cfg["pf"]) + ["--prefetch-top", str(cfg["pftop"])] * bool(cfg["pftop"])
