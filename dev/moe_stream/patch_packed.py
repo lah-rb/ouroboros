@@ -12,7 +12,8 @@ launched without waiting and waited for once. The read-ahead and the upload-ahea
                     memory (a small arena per thread and card) and the decode kernel, one thread a chunk of 32 blocks;
                     the copies run on the thread's stream and the decodes on a second one (unpack_bench.cu)
   loader            open_packs(), load_packed(), and the read-ahead's packed reads
-Both pack formats of moe_pack.cpp are read (1: chunks of 32 blocks; 2: chunks of 8 in groups, step 26).
+Every pack format of moe_pack.cpp is read (1: chunks of 32 blocks; 2: chunks of 8 in groups, step 26; 3: code tables by
+exponent, chunks bit by bit, step 31).
 LLAMA_MOE_STREAM_PACKED_VERIFY=1 reads every decoded slot back from the cards and compares it with the GGUF's bytes
 (slow; the gate). Needs the two-card tensor split (-sm tensor -ts 1,1) and the chunked reader pool. Unset: nothing
 changes. Apply after patch_upload_ahead.py and patch_route_lean.py. Idempotent.
@@ -241,6 +242,77 @@ static __global__ void k_moe_unpack2(const uint8_t * __restrict__ src, const uin
     moe_decode_run((const uint32_t *) src, at, s_lut, (uint32_t *) (dst + (size_t) c*8*17), n);
 }
 
+// format 3 (step 31): as format 2, but a block's code bytes are coded with one of three tables chosen by its exponent,
+// and the chunks follow one another bit by bit. src = [uint32 W] [per group: uint32 bit offset, uint32 shortest
+// length] [per group: W words holding its 32 chunks' excess lengths, W bits each] [the chunks]; lut = 4 x 4096
+// entries (the exponent, then the three classes of code bytes) and 256 bytes of class by exponent
+// (dev/moe_stream/unpack_bench3.cu)
+static __global__ void k_moe_unpack3(const uint8_t * __restrict__ src, const uint16_t * __restrict__ lut, uint8_t * __restrict__ dst,
+                                     const int n_chunks, const int n_blocks) {
+    __shared__ __align__(16) uint16_t s_lut[4*4096 + 128];
+    for (int i = threadIdx.x; i < (4*4096 + 128)*2/16; i += blockDim.x) {
+        ((uint4 *) s_lut)[i] = ((const uint4 *) lut)[i];
+    }
+    __syncthreads();
+    const uint8_t * cls = (const uint8_t *) (s_lut + 4*4096);
+    const int n_groups = (n_chunks + 31)/32;
+    const uint32_t * w32 = (const uint32_t *) src;
+    const int W = (int) w32[0];
+    const int c = blockIdx.x*blockDim.x + threadIdx.x, lane = threadIdx.x & 31, g = c >> 5;
+    if (g >= n_groups) {
+        return; // the whole warp
+    }
+    const uint32_t base = w32[1 + 2*g], mn = w32[2 + 2*g];
+    const uint32_t * offs = w32 + 1 + 2*n_groups + (size_t) g*W;
+    const uint32_t * data = w32 + 1 + 2*n_groups + (size_t) n_groups*W;
+    const int bit = lane*W, sh = bit & 31;
+    uint32_t v = offs[bit >> 5] >> sh;
+    if (sh + W > 32) {
+        v |= offs[(bit >> 5) + 1] << (32 - sh);
+    }
+    const uint32_t len = c < n_chunks ? mn + (v & ((1u << W) - 1)) : 0;
+    uint32_t incl = len;
+    for (int d = 1; d < 32; d <<= 1) {
+        const uint32_t t = __shfl_up_sync(0xffffffffu, incl, d);
+        if (lane >= d) {
+            incl += t;
+        }
+    }
+    if (c >= n_chunks) {
+        return;
+    }
+    const uint32_t start = base + incl - len;
+    int k = (int) (start >> 5);
+    const int skip = (int) (start & 31);
+    uint64_t buf   = (((uint64_t) moe_be32(data[k]) << 32) | moe_be32(data[k + 1])) << skip;
+    int      nbits = 64 - skip;
+    uint32_t nxt   = moe_be32(data[k + 2]);
+    k += 2;
+    uint32_t * out = (uint32_t *) (dst + (size_t) c*8*17);
+    const int nb = n_blocks - c*8 < 8 ? n_blocks - c*8 : 8;
+    uint32_t ow = 0;
+    int i = 0;
+    for (int b = 0; b < nb; b++) {
+        if (nbits <= 32) { buf |= (uint64_t) nxt << (32 - nbits); nbits += 32; nxt = moe_be32(data[++k]); }
+        uint32_t e = s_lut[(int) (buf >> 52)];
+        buf <<= (e & 15);
+        nbits -= (e & 15);
+        const uint16_t * tq = s_lut + 4096*(1 + cls[e >> 4]);
+        ow |= (e >> 4) << (8*(i & 3));
+        if ((i & 3) == 3) { out[i >> 2] = ow; ow = 0; }
+        i++;
+        for (int j = 0; j < 16; j++) {
+            if (nbits <= 32) { buf |= (uint64_t) nxt << (32 - nbits); nbits += 32; nxt = moe_be32(data[++k]); }
+            e = tq[(int) (buf >> 52)];
+            buf <<= (e & 15);
+            nbits -= (e & 15);
+            ow |= (e >> 4) << (8*(i & 3));
+            if ((i & 3) == 3) { out[i >> 2] = ow; ow = 0; }
+            i++;
+        }
+    }
+}
+
 void ggml_backend_cuda_moe_unpack(struct ggml_tensor * tensor, size_t dst_off, size_t dst_size, const void * packed, size_t packed_size, int table_id) {
     ggml_backend_cuda_buffer_context * ctx = (ggml_backend_cuda_buffer_context *) tensor->buffer->context;
     const int device = ctx->device;
@@ -291,7 +363,10 @@ void ggml_backend_cuda_moe_unpack(struct ggml_tensor * tensor, size_t dst_off, s
     CUDA_CHECK(cudaMemcpyAsync(stage, packed, packed_size, cudaMemcpyHostToDevice, cudaStreamPerThread));
     CUDA_CHECK(cudaEventRecord(copied, cudaStreamPerThread));
     CUDA_CHECK(cudaStreamWaitEvent(arena.decode, copied, 0));
-    if (format == 2) {
+    if (format == 3) {
+        const int n_chunks = (n_blocks + 7)/8;
+        k_moe_unpack3<<<(n_chunks + 127)/128, 128, 0, arena.decode>>>(stage, lut, dst, n_chunks, n_blocks);
+    } else if (format == 2) {
         const int n_chunks = (n_blocks + 7)/8;
         k_moe_unpack2<<<(n_chunks + 127)/128, 128, 0, arena.decode>>>(stage, lut, dst, n_chunks, n_blocks);
     } else {
@@ -494,7 +569,8 @@ void llama_moe_stream::open_packs() {
         if (fdb >= 0) {
             close(fdb);
         }
-        const int format = !got ? 0 : memcmp(head.data(), "MOEPACK1", 8) == 0 ? 1 : memcmp(head.data(), "MOEPACK2", 8) == 0 ? 2 : 0;
+        const int format = !got ? 0 : memcmp(head.data(), "MOEPACK1", 8) == 0 ? 1 : memcmp(head.data(), "MOEPACK2", 8) == 0 ? 2
+                                    : memcmp(head.data(), "MOEPACK3", 8) == 0 ? 3 : 0;
         if (format == 0 || (pack_format != 0 && format != pack_format)) {
             fail(il, format == 0 ? "missing or not a pack file" : "of another format than the layers before it");
             return;
@@ -509,7 +585,7 @@ void llama_moe_stream::open_packs() {
         pk.n_w      = h[2];
         pk.n_pieces = h[3];
         bool ok = h[0] == (uint32_t) il && h[1] == sl->n_expert && pk.n_w == sl->weights.size() && pk.n_pieces == 2 &&
-                  h[4] == 17 && h[5] == (pack_format == 2 ? 8u : 32u) && h[6] == 12 && pk.n_w*pk.n_pieces <= 8 &&
+                  h[4] == 17 && h[5] == (pack_format >= 2 ? 8u : 32u) && h[6] == 12 && pk.n_w*pk.n_pieces <= 8 &&
                   8192 + (size_t) sl->n_expert*pk.n_w*pk.n_pieces*sizeof(pack_piece) <= head_size;
         for (uint32_t k = 0; ok && k < pk.n_w; k++) {
             uint64_t src = 0;
@@ -523,8 +599,25 @@ void llama_moe_stream::open_packs() {
                     found = (int32_t) iw;
                 }
             }
-            std::vector<uint16_t> lut(2*4096);
-            ok = found >= 0 && moe_pack_lut(head.data() + 4096 + 512*k, lut.data()) && moe_pack_lut(head.data() + 4096 + 512*k + 256, lut.data() + 4096);
+            std::vector<uint16_t> lut;
+            if (pack_format == 3) {
+                // the exponent's table, the three code tables, then the class of each exponent (256 bytes)
+                const uint8_t * t = head.data() + 4096 + 1280*k;
+                lut.assign(4*4096 + 128, 0);
+                ok = found >= 0;
+                for (int j = 0; j < 4 && ok; j++) {
+                    ok = moe_pack_lut(t + 256*j, lut.data() + 4096*j);
+                }
+                for (int x = 0; x < 256 && ok; x++) {
+                    ok = t[1024 + x] < 3;
+                }
+                if (ok) {
+                    memcpy(lut.data() + 4*4096, t + 1024, 256);
+                }
+            } else {
+                lut.assign(2*4096, 0);
+                ok = found >= 0 && moe_pack_lut(head.data() + 4096 + 512*k, lut.data()) && moe_pack_lut(head.data() + 4096 + 512*k + 256, lut.data() + 4096);
+            }
             pk.weight_of.push_back(found);
             pk.table_id.push_back(ok ? pk_unpack_table(lut.data(), lut.size(), pack_format) : -1);
         }

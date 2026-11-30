@@ -9,6 +9,7 @@ chunks of 512 tokens and the second half of each chunk is scored.
     python -u dev/moe_stream/lean_quality.py --leans 0.05,0.1,0.2,0.5 [--chunks 2]
     python -u dev/moe_stream/lean_quality.py --text ~/tmp/moe_stripe/lean_quality/text_code.txt --label code --leans 0.2,0.5,1,2,4
                                              [--chunks 3] [--packed /mnt/stream/mimo-v2.6-pro-rl-pack2] [--reference-build build-nccl]
+--base reuses saved exact logits (step 30); a lean "r:l" sets the routing's lean r and the lookahead's l (step 29).
 --reference-build runs that build's exact configuration against the base too: a divergence nobody would call damage
 (NCCL only sums the two cards' parts in another order).
     python -u dev/moe_stream/lean_quality.py --control ~/tmp/moe_stripe/lean_quality/base_logits_<stamp>.bin
@@ -44,22 +45,25 @@ def text_file(n_chars: int) -> Path:
 
 
 def run(lean: float, text: Path, base: Path, chunks: int, out: Path, compare: bool | None = None, bin_dir: Path | None = None,
-        tag: str = "", extra_env: dict | None = None) -> dict:
-    compare = bool(lean) if compare is None else compare
+        tag: str = "", extra_env: dict | None = None, lookahead: float = 0.0) -> dict:
+    compare = bool(lean or lookahead) if compare is None else compare
+    if lookahead:
+        tag += f"_la{lookahead}"
+        extra_env = {**(extra_env or {}), "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN": str(lookahead)}
     bin_dir = bin_dir or M.BIN
     args = [str(bin_dir / "llama-perplexity"), "-m", str(M.STRIPE), "-f", str(text), "-ngl", "99", "-sm", "tensor", "-ts", "1,1",
             "-c", "512", "-b", "512", "-ub", "1", "-fa", "on", "--chunks", str(chunks), "--moe-stream-cache", "17s",
             "--moe-stream-io-threads", "8", "--moe-stream-direct", "--no-warmup", "-lv", "4", "--kl-divergence-base", str(base)]  # fmt: skip
     if compare:
         args.append("--kl-divergence")
-    log = out / (f"lean_{lean}{tag}.log" if compare == bool(lean) else f"lean_{lean}_control{tag}.log")
+    log = out / (f"lean_{lean}{tag}.log" if compare == bool(lean or lookahead) else f"lean_{lean}_control{tag}.log")
     t0 = time.time()
     with log.open("w") as fh:
         code = subprocess.run(args, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                               env=dict(os.environ, LD_LIBRARY_PATH=str(bin_dir), LLAMA_MOE_STREAM_ROUTE_LEAN=str(lean), **ENV, **(extra_env or {}))).returncode  # fmt: skip
     s = log.read_text(errors="replace")
     grab = lambda pat: (m.group(1).strip() if (m := re.search(pat, s)) else None)  # noqa: E731
-    return {"lean": lean, "build": bin_dir.parent.name, "exit": code, "wall_s": round(time.time() - t0),
+    return {"lean": lean, "lookahead": lookahead, "build": bin_dir.parent.name, "exit": code, "wall_s": round(time.time() - t0),
             "ppl": grab(r"Final estimate: PPL = ([^\n]*)"), "mean_ppl_q": grab(r"Mean PPL\(Q\)\s*:\s*([^\n]*)"),
             "mean_ppl_base": grab(r"Mean PPL\(base\)\s*:\s*([^\n]*)"), "ppl_ratio": grab(r"Mean PPL\(Q\)/PPL\(base\)\s*:\s*([^\n]*)"),
             "mean_kld": grab(r"Mean\s+KLD:\s*([^\n]*)"), "median_kld": grab(r"Median\s+KLD:\s*([^\n]*)"),
@@ -78,6 +82,8 @@ def main() -> None:
     ap.add_argument("--label", default="wiki")
     ap.add_argument("--packed", default="", help="LLAMA_MOE_STREAM_PACKED for every run (exact: it only makes them faster)")
     ap.add_argument("--reference-build", default="", help="e.g. build-nccl: that build's exact configuration against the base, once")
+    ap.add_argument("--base", type=Path, help="reuse these saved exact logits of the same text and chunks instead of an exact run")
+    ap.add_argument("--exact-control", action="store_true", help="with --base: run this build's exact configuration once against them")
     a = ap.parse_args()
     extra = {"LLAMA_MOE_STREAM_PACKED": a.packed} if a.packed else {}
     if a.control:
@@ -91,17 +97,22 @@ def main() -> None:
     out = HERE / "results" / f"lean_quality_{a.label}_{time.strftime('%Y%m%d_%H%M%S')}"
     out.mkdir(parents=True)
     text = a.text if a.text else text_file(4000 * (a.chunks + 1))
-    base = SCRATCH / f"base_logits_{out.name}.bin"
+    base = a.base or SCRATCH / f"base_logits_{out.name}.bin"
     rows = []
-    plan = [(0.0, None)] + ([(0.0, a.reference_build)] if a.reference_build else []) + [(float(v), None) for v in a.leans.split(",")]
-    for lean, ref in plan:
-        if ref:
+    # a lean is "r" (the routing's) or "r:l" (the routing's and the lookahead's, step 29)
+    leans = [tuple(float(x) for x in (v.split(":") + ["0"])[:2]) for v in a.leans.split(",")]
+    plan = ([] if a.base else [(0.0, 0.0, None)]) + ([(0.0, 0.0, "control")] if a.base and a.exact_control else []) \
+        + ([(0.0, 0.0, a.reference_build)] if a.reference_build else []) + [(r, l, None) for r, l in leans]
+    for lean, lookahead, ref in plan:
+        if ref == "control":
+            rows.append(run(0.0, text, base, a.chunks, out, compare=True, extra_env=extra))
+        elif ref:
             rows.append(run(0.0, text, base, a.chunks, out, compare=True, bin_dir=M.BIN.parent.parent / ref / "bin", tag=f"_{ref}", extra_env=extra))
         else:
-            rows.append(run(lean, text, base, a.chunks, out, extra_env=extra))
-        (out / "summary.json").write_text(json.dumps({"text": str(text), "label": a.label, "chunks": a.chunks, "env": {**ENV, **extra}, "rows": rows}, indent=1))
+            rows.append(run(lean, text, base, a.chunks, out, extra_env=extra, lookahead=lookahead))
+        (out / "summary.json").write_text(json.dumps({"text": str(text), "label": a.label, "chunks": a.chunks, "base": str(base), "env": {**ENV, **extra}, "rows": rows}, indent=1))
         r = rows[-1]
-        print(f"{time.strftime('%H:%M:%S')} {r['build']} lean {lean}: exit {r['exit']}, {r['wall_s']} s | PPL {r['ppl'] or r['mean_ppl_q']} | KLD {r['mean_kld']} | same top {r['same_top']} | {r['misses']}", flush=True)
+        print(f"{time.strftime('%H:%M:%S')} {r['build']} lean {lean} lookahead {lookahead}: exit {r['exit']}, {r['wall_s']} s | PPL {r['ppl'] or r['mean_ppl_q']} | KLD {r['mean_kld']} | same top {r['same_top']} | {r['misses']}", flush=True)
         if r["exit"] != 0:
             break
     print(f"wrote {out}")

@@ -1,0 +1,6 @@
+# the same, the codes as an array of 16 unsigned bytes (numeric, so numeric codecs may be tried)
+record Block() {
+  e: UInt8,
+  q: UInt8[16]
+}
+blocks: Block[]

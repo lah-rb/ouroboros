@@ -1,0 +1,6 @@
+# an MXFP4 piece: blocks of 17 bytes, the block's shared exponent then 16 bytes of 4-bit codes (two a byte)
+record Block() {
+  e: UInt8,
+  q: Bytes(16)
+}
+blocks: Block[]

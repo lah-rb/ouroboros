@@ -28,7 +28,7 @@ t=<n> (CPU threads), env.NAME=value (a further environment variable),
 pf=<m> (read ahead of the routing, m guesses a layer: patch_prefetch.py), with pftop=<r> (from the lookahead's top r),
 pfpool=<slots> (RAM slots for guesses not yet used) and pfread=<n> (their chunk reads in flight at most),
 defer=1 (a load's copies to the cards launched and waited for once: patch_deferred_upload.py; with pup=0),
-pack=1 or pack=2 (the experts packed in format 1 or 2, decoded on the cards: patch_packed.py, moe_pack.py) and pverify=1 (every decoded slot
+pack=1, 2 or 3 (the experts packed in format 1, 2 or 3, decoded on the cards: patch_packed.py, moe_pack.py) and pverify=1 (every decoded slot
 read back and compared with the model's file),
 lean=<logits> (NOT EXACT: the router leans towards the experts already loaded: patch_route_lean.py),
 lalean=<logits> (the read-ahead's and upload-ahead's guesses lean the same way; exact on its own: step 29),
@@ -57,7 +57,9 @@ import measure_mimo as M
 HERE = Path(__file__).resolve().parent
 PACK = Path("/mnt/stream/mimo-v2.6-pro-rl-pack")    # moe_pack.py's output for the stripe's copy, format 1 (pack=1);
 # deleted 2026-11-29 as superseded: moe_pack.py --format 1 --out <this> rebuilds it from the GGUF in about 7 minutes
-PACK2 = Path("/mnt/stream/mimo-v2.6-pro-rl-pack2")  # ... format 2, chunks of 8 blocks (pack=2)
+PACK2 = Path("/mnt/stream/mimo-v2.6-pro-rl-pack2")  # ... format 2, chunks of 8 blocks (pack=2); deleted 2026-11-30 as
+# superseded by format 3: moe_pack.py --format 2 --out <this> rebuilds it from the GGUF in about 7 minutes
+PACK3 = Path("/mnt/stream/mimo-v2.6-pro-rl-pack3")  # ... format 3, code tables by exponent, chunks bit by bit (pack=3)
 ARMS = {"one": M.MODEL, "split": M.SPLIT, "stripe": M.STRIPE}
 NAMES = {"one": "one drive", "split": "two drives, split by tensor", "stripe": "the stripe (RAID0)"}
 ORDER = "one,split,stripe,stripe,split,one"
@@ -168,7 +170,7 @@ def run(arm: str, stamp: str, free_cache: bool = False) -> dict:
     cmd += ["--uring", str(cfg["uring"])] * bool(cfg["uring"])
     cmd += ["--spin-us", str(cfg["spin"])] * bool(cfg["spin"]) + ["--upload-spin-us", str(cfg["uspin"])] * bool(cfg["uspin"])
     cmd += ["--threads", str(cfg["t"])] * bool(cfg["t"])
-    cmd += ["--packed", str(PACK2 if cfg["pack"] == 2 else PACK)] * bool(cfg["pack"]) + ["--packed-verify"] * bool(cfg["pverify"])
+    cmd += ["--packed", str({1: PACK, 2: PACK2, 3: PACK3}.get(cfg["pack"], PACK))] * bool(cfg["pack"]) + ["--packed-verify"] * bool(cfg["pverify"])
     cmd += ["--route-lean", str(cfg["lean"])] * bool(cfg["lean"]) + ["--lookahead-lean", str(cfg["lalean"])] * bool(cfg["lalean"])
     cmd += ["--upload-ahead", str(cfg["ua"])] * bool(cfg["ua"]) + ["--upload-ahead-top", str(cfg["uatop"])] * bool(cfg["uatop"])
     cmd += ["--defer-sync"] * bool(cfg["defer"]) + ["--build-dir", f"build-{cfg['build']}"] * bool(cfg["build"])

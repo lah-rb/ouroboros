@@ -15,18 +15,27 @@
 //     the start of the chunks) and a uint8 length a chunk (at most 204 bytes); a chunk's offset is its group's plus
 //     the lengths of the chunks before it in the group (the card adds them up across a warp)
 //     piece = [uint32 base[n_groups]] [uint8 len[n_chunks], padded to 4] [chunk 0] [chunk 1] ...
-//   Both end in 8 zero bytes, which the decoders may read past a chunk's end.
+//   format 3 ("MOEPACK3", step 31): chunks of 8 blocks in groups of 32 as in format 2, but the code bytes of a block
+//     are coded with one of three tables chosen by the block's exponent (the weight's two commonest exponents each have
+//     a table, the others share the third), and the chunks follow one another bit by bit, not from a byte on. A
+//     chunk's length is stored in W bits as the excess over its group's shortest chunk (W the same for the piece):
+//     piece = [uint32 W] [per group: uint32 first chunk's bit offset, uint32 shortest length in bits]
+//             [per group: W uint32 words holding its 32 excesses, chunk i at bits i*W.. counted from the low end]
+//             [the chunks, MSB first]
+//   All end in 8 zero bytes, which the decoders may read past a chunk's end.
 //
 // File, everything little-endian, pieces on 4 KiB boundaries so they can be read with O_DIRECT:
-//   0      header   magic "MOEPACK1", u32 layer, n_expert, n_weights, n_pieces, block_bytes (17), chunk_blocks (32),
+//   0      header   magic "MOEPACK1" / "MOEPACK2" / "MOEPACK3", u32 layer, n_expert, n_weights, n_pieces, block_bytes (17), chunk_blocks (32),
 //                   max_len (12), u64 nb_expert, u64 max_record (the largest expert record, for the reader's buffers),
 //                   per weight (16 bytes): u64 source data offset in its GGUF part (the loader matches weights by
 //                   it), u32 split axis, u32 col bytes
-//   4096   tables   per weight: u8 len_exp[256], u8 len_code[256]   (canonical codes: by length, then by symbol)
+//   4096   tables   per weight: u8 len_exp[256], u8 len_code[256]   (canonical codes: by length, then by symbol);
+//                   format 3, per weight 1280 bytes: u8 len_exp[256], u8 len_code[3][256], u8 class_of_exponent[256]
 //   8192   index    per expert, weight, piece: u64 file offset, u32 packed bytes, u32 0
 //   65536+ data     an expert's pieces one after the other, each padded to 4 KiB
 // Every piece is decoded again and compared with its source before it is written.
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -158,6 +167,107 @@ static void encode(const uint8_t * src, size_t n_blocks, const table & te, const
     out.resize(out.size() + 8, 0); // the decoder's refill may look 7 bytes past a chunk's end
 }
 
+// format 3: the bits of a piece, chunk by chunk without padding; lens[] gets each chunk's length in bits
+struct bitw {
+    std::vector<uint8_t> & out;
+    uint64_t buf = 0;
+    int      nbits = 0;
+    uint64_t total = 0;
+    void put(uint32_t code, int len) {
+        buf = (buf << len) | code;
+        nbits += len;
+        total += (uint64_t) len;
+        while (nbits >= 8) { out.push_back((uint8_t) (buf >> (nbits - 8))); nbits -= 8; }
+    }
+    void flush() { if (nbits > 0) out.push_back((uint8_t) (buf << (8 - nbits))); nbits = 0; }
+};
+
+static void encode3(const uint8_t * src, size_t n_blocks, const table & te, const table * tq, const uint8_t * cls, std::vector<uint8_t> & out) {
+    const size_t n_chunks = (n_blocks + CHUNK_BLOCKS - 1) / CHUNK_BLOCKS, n_groups = (n_chunks + GROUP - 1) / GROUP;
+    std::vector<uint8_t> data;
+    std::vector<uint64_t> lens(n_chunks);
+    bitw bw{ data };
+    for (size_t c = 0; c < n_chunks; c++) {
+        const uint64_t start = bw.total;
+        for (size_t b = c * CHUNK_BLOCKS; b < std::min(n_blocks, (c + 1) * CHUNK_BLOCKS); b++) {
+            const uint8_t e = src[b * BLOCK];
+            bw.put(te.code[e], te.len[e]);
+            const table & t = tq[cls[e]];
+            for (int i = 1; i < BLOCK; i++) bw.put(t.code[src[b * BLOCK + i]], t.len[src[b * BLOCK + i]]);
+        }
+        lens[c] = bw.total - start;
+    }
+    bw.flush();
+    std::vector<uint64_t> base(n_groups), mn(n_groups, ~0ull);
+    uint32_t W = 1;
+    uint64_t acc = 0;
+    for (size_t g = 0; g < n_groups; g++) {
+        base[g] = acc;
+        uint64_t mx = 0;
+        for (size_t c = g * GROUP; c < std::min(n_chunks, (g + 1) * GROUP); c++) {
+            mn[g] = std::min(mn[g], lens[c]);
+            mx = std::max(mx, lens[c]);
+            acc += lens[c];
+        }
+        while (((uint64_t) 1 << W) <= mx - mn[g]) W++;
+    }
+    if (W > 16 || acc > 0xffffffffull) { fprintf(stderr, "format 3: lengths spread too far (W %u)\n", W); exit(1); }
+    const size_t head = 4 + 8 * n_groups + 4 * (size_t) W * n_groups;
+    out.assign(head, 0);
+    memcpy(&out[0], &W, 4);
+    for (size_t g = 0; g < n_groups; g++) {
+        const uint32_t b32 = (uint32_t) base[g], m32 = (uint32_t) mn[g];
+        memcpy(&out[4 + 8 * g], &b32, 4);
+        memcpy(&out[8 + 8 * g], &m32, 4);
+        uint32_t * words = (uint32_t *) &out[4 + 8 * n_groups + 4 * (size_t) W * g];
+        for (size_t c = g * GROUP; c < std::min(n_chunks, (g + 1) * GROUP); c++) {
+            const uint64_t v = lens[c] - mn[g];
+            const size_t bit = (c - g * GROUP) * W;
+            words[bit >> 5] |= (uint32_t) (v << (bit & 31));
+            if ((bit & 31) + W > 32) words[(bit >> 5) + 1] |= (uint32_t) (v >> (32 - (bit & 31)));
+        }
+    }
+    out.insert(out.end(), data.begin(), data.end());
+    out.resize(out.size() + 8, 0);
+}
+
+static void decode3(const uint8_t * piece, size_t n_blocks, const table & te, const table * tq, const uint8_t * cls, uint8_t * dst) {
+    const size_t n_chunks = (n_blocks + CHUNK_BLOCKS - 1) / CHUNK_BLOCKS, n_groups = (n_chunks + GROUP - 1) / GROUP;
+    uint32_t W;
+    memcpy(&W, piece, 4);
+    const uint8_t * data = piece + 4 + 8 * n_groups + 4 * (size_t) W * n_groups;
+    for (size_t c = 0; c < n_chunks; c++) {
+        const size_t g = c / GROUP;
+        uint32_t base, mn;
+        memcpy(&base, piece + 4 + 8 * g, 4);
+        memcpy(&mn, piece + 8 + 8 * g, 4);
+        const uint32_t * words = (const uint32_t *) (piece + 4 + 8 * n_groups + 4 * (size_t) W * g);
+        uint64_t start = base;
+        for (size_t j = g * GROUP; j < c; j++) {
+            const size_t bit = (j - g * GROUP) * W;
+            uint64_t v = words[bit >> 5] >> (bit & 31);
+            if ((bit & 31) + W > 32) v |= (uint64_t) words[(bit >> 5) + 1] << (32 - (bit & 31));
+            start += mn + (v & ((1u << W) - 1));
+        }
+        const uint8_t * p = data + (start >> 3);
+        uint64_t buf = 0;
+        int nbits = 0;
+        while (nbits <= 56) { buf |= (uint64_t) (*p++) << (56 - nbits); nbits += 8; }
+        buf <<= (start & 7);
+        nbits -= (int) (start & 7);
+        for (size_t b = c * CHUNK_BLOCKS; b < std::min(n_blocks, (c + 1) * CHUNK_BLOCKS); b++) {
+            for (int i = 0; i < BLOCK; i++) {
+                while (nbits <= 56) { buf |= (uint64_t) (*p++) << (56 - nbits); nbits += 8; }
+                const table & t = i == 0 ? te : tq[cls[dst[b * BLOCK]]];
+                const uint16_t e = t.lut[buf >> (64 - MAXLEN)];
+                dst[b * BLOCK + i] = (uint8_t) (e >> 4);
+                buf <<= (e & 15);
+                nbits -= (e & 15);
+            }
+        }
+    }
+}
+
 // the reference decoder: what the kernel on the card does, a chunk at a time
 static void decode(const uint8_t * piece, size_t n_blocks, const table & te, const table & tc, uint8_t * dst) {
     const size_t n_chunks = (n_blocks + CHUNK_BLOCKS - 1) / CHUNK_BLOCKS, n_groups = (n_chunks + GROUP - 1) / GROUP;
@@ -211,8 +321,8 @@ int main(int argc, char ** argv) {
         return 1;
     }
     FORMAT       = atoi(argv[7]);
-    CHUNK_BLOCKS = FORMAT == 2 ? 8 : 32;
-    if (FORMAT != 1 && FORMAT != 2) { fprintf(stderr, "format is 1 or 2\n"); return 1; }
+    CHUNK_BLOCKS = FORMAT >= 2 ? 8 : 32;
+    if (FORMAT < 1 || FORMAT > 3) { fprintf(stderr, "format is 1, 2 or 3\n"); return 1; }
     const char * out_path = argv[1];
     const uint32_t layer = (uint32_t) atoi(argv[2]), n_expert = (uint32_t) atoi(argv[3]);
     const uint64_t nb_expert = strtoull(argv[4], nullptr, 10);
@@ -237,6 +347,8 @@ int main(int argc, char ** argv) {
 
     // the tables, from every sample_step-th expert
     std::vector<table> te(n_w), tc(n_w);
+    std::vector<std::array<table, 3>> t3(n_w);         // format 3: the code bytes' tables by class of exponent
+    std::vector<std::array<uint8_t, 256>> cls(n_w);    // format 3: an exponent's class
     {
         std::vector<uint8_t> slab(nb_expert);
         for (uint32_t w = 0; w < n_w; w++) {
@@ -250,6 +362,25 @@ int main(int argc, char ** argv) {
             }
             lengths(ce, te[w].len); te[w].build();
             lengths(cc, tc[w].len); tc[w].build();
+            if (FORMAT == 3) {
+                // the two commonest exponents get a table each, the rest share the third; a second pass counts
+                int top[2] = { 0, 0 };
+                for (int x = 0; x < 256; x++) if (ce[x] > ce[top[0]]) top[0] = x;
+                top[1] = top[0] == 0 ? 1 : 0;
+                for (int x = 0; x < 256; x++) if (x != top[0] && ce[x] > ce[top[1]]) top[1] = x;
+                cls[w].fill(2);
+                cls[w][top[0]] = 0;
+                cls[w][top[1]] = 1;
+                uint64_t c3[3][256] = { { 0 } };
+                for (uint32_t e = 0; e < n_expert; e += (uint32_t) sample_step) {
+                    pread_all(fd[w], slab.data(), nb_expert, src_off[w] + (uint64_t) e * nb_expert);
+                    for (size_t b = 0; b < nb_expert / BLOCK; b++) {
+                        const int k = cls[w][slab[b * BLOCK]];
+                        for (int i = 1; i < BLOCK; i++) c3[k][slab[b * BLOCK + i]]++;
+                    }
+                }
+                for (int k = 0; k < 3; k++) { lengths(c3[k], t3[w][k].len); t3[w][k].build(); }
+            }
         }
     }
 
@@ -284,8 +415,13 @@ int main(int argc, char ** argv) {
                             for (size_t c = 0; c < nb_expert / col[w]; c++) memcpy(part.data() + c * h, slab.data() + c * col[w] + (size_t) j * h, h);
                             src = part.data();
                         }
-                        encode(src, n_blocks, te[w], tc[w], piece);
-                        decode(piece.data(), n_blocks, te[w], tc[w], back.data());
+                        if (FORMAT == 3) {
+                            encode3(src, n_blocks, te[w], t3[w].data(), cls[w].data(), piece);
+                            decode3(piece.data(), n_blocks, te[w], t3[w].data(), cls[w].data(), back.data());
+                        } else {
+                            encode(src, n_blocks, te[w], tc[w], piece);
+                            decode(piece.data(), n_blocks, te[w], tc[w], back.data());
+                        }
                         if (memcmp(back.data(), src, nb_piece) != 0) {
                             fprintf(stderr, "layer %u expert %u weight %u piece %d does not decode to its source\n", layer, e, w, j);
                             exit(1);
@@ -314,7 +450,7 @@ int main(int argc, char ** argv) {
     }
 
     std::vector<uint8_t> head(DATA_START, 0);
-    memcpy(head.data(), FORMAT == 2 ? "MOEPACK2" : "MOEPACK1", 8);
+    memcpy(head.data(), FORMAT == 3 ? "MOEPACK3" : FORMAT == 2 ? "MOEPACK2" : "MOEPACK1", 8);
     const uint32_t h[7] = { layer, n_expert, n_w, (uint32_t) N_PIECES, (uint32_t) BLOCK, (uint32_t) CHUNK_BLOCKS, (uint32_t) MAXLEN };
     memcpy(head.data() + 8, h, sizeof(h));
     memcpy(head.data() + 40, &nb_expert, 8);
@@ -325,8 +461,15 @@ int main(int argc, char ** argv) {
         memcpy(head.data() + 68 + 16 * w, &col[w], 4);
     }
     for (uint32_t w = 0; w < n_w; w++) {
-        memcpy(head.data() + 4096 + 512 * w, te[w].len, 256);
-        memcpy(head.data() + 4096 + 512 * w + 256, tc[w].len, 256);
+        if (FORMAT == 3) {
+            uint8_t * h = head.data() + 4096 + 1280 * w;
+            memcpy(h, te[w].len, 256);
+            for (int k = 0; k < 3; k++) memcpy(h + 256 * (1 + k), t3[w][k].len, 256);
+            memcpy(h + 1024, cls[w].data(), 256);
+        } else {
+            memcpy(head.data() + 4096 + 512 * w, te[w].len, 256);
+            memcpy(head.data() + 4096 + 512 * w + 256, tc[w].len, 256);
+        }
     }
     if (8192 + index.size() * sizeof(entry) > DATA_START) { fprintf(stderr, "the index does not fit its place\n"); return 1; }
     memcpy(head.data() + 8192, index.data(), index.size() * sizeof(entry));

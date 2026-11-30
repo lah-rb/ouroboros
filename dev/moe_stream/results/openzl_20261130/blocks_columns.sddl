@@ -1,0 +1,7 @@
+# the same, every byte position of a block its own field (and stream)
+record Block() {
+  e: UInt8,
+  q0: UInt8, q1: UInt8, q2: UInt8, q3: UInt8, q4: UInt8, q5: UInt8, q6: UInt8, q7: UInt8,
+  q8: UInt8, q9: UInt8, q10: UInt8, q11: UInt8, q12: UInt8, q13: UInt8, q14: UInt8, q15: UInt8
+}
+blocks: Block[]

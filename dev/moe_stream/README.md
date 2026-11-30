@@ -1660,3 +1660,103 @@ Every exact-routing text is October's.
 - **Under a routing lean it pays a little:** +2.3 % at 0.5 with a lookahead of 0.25, +1.7 % with 0.5 (registered +2 to +5 %), and +4.6 % at 1 with a lookahead of 1 (registered +3 to +7 %; single runs). The guesses are used far more often (upload-ahead 74 → 91 %, read-ahead 50 → 70 %), and they drop the experts the leaned router would have passed over for a loaded one.
 - The lean arms spread by ±1.4 % run to run (178.3–183.3 ms at 0.5), the nondeterminism found in the gate; the gains at 0.5 are one to two of those spreads, so they are probable, not certain.
 - **Settings now:** exact `…@pack=2` with no lookahead lean (3.27–3.34 tok/s depending on the remote session); divergent `…@pack=2@lean=0.5@lalean=0.25` (176.9 ms, 5.65 tok/s) and `…@lean=1@lalean=1` (7.64 tok/s, with step 27's ~2 % perplexity cost of the routing lean of 1).
+
+## Step 30: the lean with the lookahead lean, on step 27's quality test (2026-11-29/30, night)
+
+The operator (2026-11-29): "... if you can the best looking lean + lookahead configs on the same perplexity testing you used for just the lean to see where exceptable divergence lies." The lookahead lean changes which experts are loaded early, so under a routing lean it changes which are in the slots at the start of a token, and with that the routing. Step 27's three unseen texts and its saved exact logits (`lean_quality.py --base`), one exact run of this build against them as a control on the reasoning text, and these settings (routing : lookahead): 0.5 : 0.25 and 0.5 : 0.5 (step 29's best at 0.5), 1 : 1 and 1 : 0.5, and the plain 0.5 and 1 once more, which also shows how far a lean's numbers move between runs (the leaned runs are not deterministic, step 29).
+
+**Registered 2026-11-29 23:44, before the runs.**
+- The control: zero divergence and 100 % agreement (the exact path did not change).
+- A lookahead lean leaves the cost of its routing lean where it is: within about one error of the plain lean's perplexity change at the same routing lean, on every text. I.e. 0.5 : 0.25 and 0.5 : 0.5 cost nothing measurable, 1 : 1 and 1 : 0.5 about +2 %, like step 27's 0.5 and 1.
+- The repeats of the plain 0.5 and 1 land within one error of step 27's numbers.
+
+### Step 30, result (2026-11-29 23:44 – 2026-11-30 01:09; `results/lean_quality_reasoning_20261129_234415/`, `…_code_20261130_000930/`, `…_prose_20261130_003945/`)
+
+The control, this build's exact configuration against step 27's saved exact logits on the reasoning text: mean KL divergence 0.000000, the same top token on 100 % of positions, perplexity 1.545446 against 1.5454. The saved logits stand for this build. Then, every setting against them (perplexity change ± its paired error):
+
+| routing : lookahead lean | code | prose | reasoning | mean KL divergence | the same top token |
+|---|---|---|---|---|---|
+| 0.5 : 0 (step 27's setting again) | +0.9 ± 1.3 % | −1.3 ± 1.5 % | +0.2 ± 0.9 % | 0.032 / 0.078 / 0.028 | 95.0 / 88.2 / 95.3 % |
+| **0.5 : 0.25** | +1.0 ± 1.2 | −2.1 ± 2.0 | −0.7 ± 0.9 | 0.034 / 0.085 / 0.030 | 93.5 / 88.0 / 96.3 |
+| 0.5 : 0.5 | +1.1 ± 1.2 | −1.0 ± 1.3 | +0.4 ± 1.0 | 0.033 / 0.069 / 0.029 | 94.0 / 87.5 / 96.9 |
+| 1 : 0 (step 27's setting again) | +1.6 ± 1.5 | −1.6 ± 2.2 | +1.2 ± 1.3 | 0.053 / 0.124 / 0.040 | 92.7 / 84.6 / 96.1 |
+| 1 : 0.5 | +1.8 ± 1.5 | +2.4 ± 1.9 | +3.3 ± 1.1 | 0.049 / 0.121 / 0.036 | 92.5 / 85.0 / 95.7 |
+| **1 : 1** | +1.6 ± 1.5 | +1.8 ± 1.8 | +1.3 ± 1.2 | 0.051 / 0.114 / 0.042 | 92.2 / 84.4 / 94.7 |
+
+(Step 27 for comparison, the plain leans: 0.5 gave +1.1 / −1.6 / +0.3 %, 1 gave +1.2 / +2.1 / +3.3 %.)
+
+- **The lookahead lean adds no cost of its own** (as registered). At a routing lean of 0.5 all three variants scatter around zero inside their errors, as step 27's did. At 1 all of them sit above zero: over the four lean-1 measurements on each text, about +1.6 % (code), +0.7 % (prose), +2.3 % (reasoning).
+- **The repeats move.** The plain lean of 1 on the prose went from +2.1 % in step 27 to −1.6 % here, the reasoning text from +3.3 % to +1.2 %. A leaned run is not deterministic (step 29), so its perplexity change carries a spread of one to two points on top of its error. Settings closer together than about 2 % cannot be told apart by one run each.
+- **Where acceptable divergence lies, by this test:** a routing lean of 0.5, with a lookahead lean of up to 0.5, costs nothing measurable (−2.1 to +1.1 % around zero, like reordered arithmetic in step 27). A routing lean of 1, with or without a lookahead lean, costs about 1.5–2 % perplexity. Step 27 put 2 at 7–9 % and 4 at about 50 %. So with these numbers: **0.5 : 0.25 (5.65 tok/s) is free, 1 : 1 (7.64 tok/s) costs about 1.5–2 %**, and beyond 1 the cost grows quickly.
+
+## Step 31: OpenZL, and a third pack format from what it shows (2026-11-30, night)
+
+The operator (2026-11-29): "... if you can use OpenZL from meta to pack the weights better before the huffman decode?"
+
+**What OpenZL is and where it can sit.** OpenZL (Meta, github.com/facebook/openzl, v0.3.0 of 2026-09-28, built in `~/tmp/moe_stripe/openzl/src`) compresses data whose format it is told (SDDL, a data description language) by splitting it into typed streams and searching a graph of transforms and entropy coders for each (ACE training). Its decoder runs on the CPU. It cannot sit in front of the cards' Huffman decode: its output is already entropy-coded (a second entropy coder finds nothing to take), and decoding it on the CPU would send raw bytes over the links, which are the wall. What it can do is say how small a format-aware coder gets these bytes, and so what the packer leaves.
+
+**Measured so far** (`~/tmp/moe_stripe/openzl/desc/`: an MXFP4 piece as blocks of an exponent byte and 16 code bytes, as bytes; the same with every byte position a field of its own; layer 35, expert 7, piece 0, 3.34 MB):
+- generic profiles: `serial` (zstd) 0.948 of raw, `u8` 0.944;
+- the block description, trained on the piece itself (`--train-inline`, 5.5 minutes of ACE search): **0.903**, round trip exact, decoded on the CPU at 119 MB/s; the per-position description 0.906 (642 MB/s). The description with the code bytes as a numeric array fails inside OpenZL's struct conversion.
+- The format-2 packer gets **0.923** on the same layer. OpenZL lands at the order-0 bound of step 28 (about 0.90 for this layer) and the per-position split gains nothing: it finds no structure the packer misses, it only codes it 2 % tighter. Held-out training (12 pieces of eight other experts) is still running.
+
+**Where the packer's 2 % goes, and what a GPU format can take back** (`format3_sizes.py`, sizes only, calibrated: format 2 as modelled 0.9232 on layer 35, the file 0.9236): Huffman's whole bits on the exponent byte, the chunks' byte padding and length bytes, and one table for all code bytes where the block's exponent tells something about them (step 28). Modelled on layers 3, 35 and 66: code tables chosen by the exponent (3 classes) −0.8 %, chunks bit by bit with W-bit lengths −0.4 %, exponents coded in pairs −0.3 %; all three 0.900–0.908, within half a per cent of OpenZL.
+
+**Format 3** (`moe_pack.cpp` "MOEPACK3", `moe_pack.py --format 3`): format 2 plus the first two (the pairs need an escape path for 0.3 %, left out). Three layers packed (every piece decoded again and compared): layer 3 0.8923 (−0.31 % against format 2), layer 35 0.9128 (−1.17 %), layer 66 0.9121 (−1.43 %). `unpack_bench3.cu`: the card decodes one expert's six pieces to the raw bytes exactly (timed later, on idle cards). `patch_packed.py` reads format 3 (`k_moe_unpack3`; its tables are 32 KB in shared memory instead of 16).
+
+**Registered 2026-11-30 00:33, before format 3 is timed on the model:** the whole model packs to about 0.903 of raw (format 2: 0.9153); the bytes over the links fall by about 1.2 %; with the decode as fast as format 2's or nearly, **+0.7 to +1.5 %** a token over format 2 (exact, every text October's, every slot equal to the model's file under `pverify`).
+
+### Step 31, results (2026-11-30 00:00–01:41; `results/openzl_20261130/`, `results/stripe_window_20261130_011329.json`, `…_012918.json`)
+
+**OpenZL held out** (trained on 12 pieces of layer 35 from eight other experts: 57 minutes of ACE search for the block description, 5 for the per-position one; then compressed and decompressed on the CPU, every round trip exact). The plan it found splits the code bytes into 4-bit values (`zl.bitunpack`, 4) and tokenizes and clusters the streams before its entropy coders (`blocks_bytes.inspect.json`).
+
+| layer, expert | format 2 | **format 3** | OpenZL, block description | OpenZL, per position |
+|---|---|---|---|---|
+| 3, 7 | 0.9165 | 0.9057 | 0.8939 | 0.9015 (piece 0) |
+| 35, 7 | 0.9231 | 0.9127 | 0.9032 | 0.9056 (piece 0) |
+| 35, 101 | 0.9246 | 0.9133 | 0.9046 | |
+| 66, 7 | 0.9258 | 0.9116 | 0.9062 | 0.9100 (piece 0) |
+
+OpenZL compresses at 44 MB/s and decompresses at about 250 MB/s on one core. Format 3 takes half of the 2 % that OpenZL keeps over format 2. The rest is mostly what parallel decoding costs, the per-chunk lengths, plus Huffman's whole bits where OpenZL's coders use fractions.
+
+**Format 3 on the whole model:** 481.2 GB, **0.9056** of raw (format 2: 0.9153; registered about 0.903). Verified on the cards: all 36,769 decoded slots of a 16-token run equal the model's file, 0.9036 of the raw bytes sent. Its kernel decodes a piece in 0.055 ms against format 2's 0.047 (its tables are 32 KB), but the pipelined time a piece is lower (0.260 against 0.261 ms, `unpack_bench3.cu`).
+
+**Speed** (the second window ran with no remote session connected, the card-0 encoder at 0 %; the first had a session connecting partway and is confounded by it):
+
+| | format 2 | format 3 | |
+|---|---|---|---|
+| exact (three runs each) | 297.68 · 297.27 · 297.44 ms | **289.99 · 290.39 · 290.16 ms (3.45 tok/s)** | **+2.5 %** |
+| lean 0.5, lookahead 0.25 | 169.43 ms | 165.93 ms (6.03 tok/s) | +2.1 % |
+| lean 1, lookahead 1 | 129.33 ms | 121.61 ms (8.22 tok/s) | +6.3 % (single runs; ±1.4 % run to run) |
+
+Every exact text October's. **Format 3 pays more than registered** (+0.7 to +1.5 %): the links carry 28.7 GB/s while copying against 28.0, so the smaller pieces also keep the links busier. **The best exact configuration is now** `stripe@dchunk=1@chunk=128@pup=1@ram=96@slots=17@pf=2@ua=1@pack=3`: 3.45 tok/s with no remote session connected.
+
+Format 2's set was deleted under the operator's standing permission (`moe_pack.py --format 2` rebuilds it in about seven minutes); the stripe holds the GGUF and format 3, 476 GiB free.
+
+## Step 32: the speed ceiling, and the cards' free memory (2026-11-30)
+
+The operator (2026-11-30): "One can you measure the model speed with the initial experts frozen on to the gpu so that we know the max speed achieveable on this setup? Also, do the cards have any extra space on them with the experts fully loaded?"
+
+- **Frozen experts:** a routing lean of 1,000 logits with the read-ahead and the upload-ahead off. After a layer's first token every expert already in its slots outranks every other, so the router only ever picks among them, and nothing is loaded again: the experts of the first token stay frozen on the cards. The output is meaningless; the speed is what the setup does with no loads at all. Arms: the best exact configuration (format 3) as reference; frozen unpacked; frozen with format 3; frozen with the guessing paths on and a lookahead lean of 1,000 (to see that they then load nothing either).
+- **Free memory:** `nvidia-smi` every half second through the window, each card's memory in use against its 24,576 MiB.
+
+**Registered 2026-11-30 01:30:** zero loads after the first token; a token is then the ~36 ms outside the loads (24 ms of the cards computing, step 17), **25–30 tok/s**, and the packing makes no difference. Memory at 17 slots: card 0 about 0.9 GB free (the desktop holds 0.6 GB of the card), card 1 about 1.9 GB; a slot needs 0.69 GB on each card, so an 18th slot fits on card 1 only.
+
+### Step 32, result (2026-11-30 01:48–01:53, `results/stripe_window_20261130_014840.json`, `results/frozen_20261130/`; no remote session connected)
+
+| arm | a token | gen tok/s | prompt, a token | loads in the run |
+|---|---|---|---|---|
+| the best exact configuration (format 3) | 290.21 ms | 3.45 | 292.5 ms | 118,375 |
+| **experts frozen** (routing lean 1,000, no read-ahead or upload-ahead) | **31.32 ms** | **31.9** | 40.0 ms | 621 (the first token's) |
+| frozen, format 3 | 32.66 ms | 30.6 | 39.7 ms | 621 |
+| frozen, read-ahead and upload-ahead on, lookahead lean 1,000 | 36.72 ms | 27.2 | 42.5 ms | 625 |
+
+- **The ceiling of this setup is about 32 tok/s** (registered 25–30): with nothing to load a token takes 31.3 ms, the cards' computing and the host's share of it. The exact configuration is at 11 % of that; the stall is everything between.
+- **Found on the way: the guessing paths cost about 5 ms a token on their own** (36.7 against 31.3 ms, while guessing nothing: every guess is an expert already in a slot). The lookahead is a small matrix product and a top-k a layer, but its result has to come back to the host for every layer. In a normal exact token that is 1.8 % of 290 ms; at a routing lean of 1 about 4 % of 122 ms. Fetching it together with the layer's routing would take most of it back.
+- **Free memory**, at the busiest moment of generation (537 samples): card 0 uses 23,512 of 24,576 MiB, **1,064 MiB free** (of which the desktop takes about 620 MiB when idle); card 1 22,910 MiB, **1,666 MiB free**. One slot more needs 660 MiB on each card (three weights' halves, 10.03 MB a layer, 69 layers). So an 18th slot should fit while no remote session is connected; step 23's attempt failed by under 200 MiB with one connected. Not yet tried this way.
+
+## Step 33: the lean from 0.5 to 1 in steps of 0.1 (2026-11-30)
+
+The operator (2026-11-30): "Can you run ,1 increments between a .5 lean and a 1 lean? I would like to know a more exact number for when the lean stops being cheap on quality." Routing leans 0.6, 0.7, 0.8 and 0.9 on step 27's three texts against its saved exact logits (`run_step33.sh`), each twice, because a leaned run moves by one to two points between runs (step 30). The lookahead lean is left at 0: step 30 found it adds no cost.
+
+**Registered 2026-11-30 01:30:** pooled over the three texts and both passes, the perplexity change climbs from about zero at 0.5 to about +1.5–2 % at 1. I expect the first lean whose pooled change sits more than one pooled error above zero at 0.7 or 0.8. With these errors (about ±0.6 % pooled a lean) the knee can be placed to about ±0.1, not finer.

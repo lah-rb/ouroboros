@@ -48,7 +48,8 @@ def main() -> None:
     ap.add_argument("--layers", default="", help="comma-separated; default all")
     ap.add_argument("--threads", type=int, default=24)
     ap.add_argument("--sample-step", type=int, default=24, help="the tables are built from every this-many-th expert")
-    ap.add_argument("--format", type=int, default=2, choices=(1, 2), help="1: chunks of 32 blocks (step 25); 2: chunks of 8 in groups (step 26)")
+    ap.add_argument("--format", type=int, default=2, choices=(1, 2, 3),
+                    help="1: chunks of 32 blocks (step 25); 2: chunks of 8 in groups (step 26); 3: as 2, code tables by exponent, chunks bit by bit (step 31)")
     a = ap.parse_args()
     BUILD.mkdir(parents=True, exist_ok=True)
     exe = BUILD / "moe_pack"

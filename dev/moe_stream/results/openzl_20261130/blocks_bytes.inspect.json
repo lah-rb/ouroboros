@@ -1,0 +1,224 @@
+{
+  "version": 300,
+  "params": {
+    "79c1221f9e26b08e": {
+      "ints": {
+        1: 4
+      },
+      "blobs": {
+      }
+    },
+    "6926427d62fb86a6": {
+      "ints": {
+        4: 27
+      },
+      "blobs": {
+      }
+    },
+    "d08e81a25d3f8d99": {
+      "ints": {
+      },
+      "blobs": {
+        7685: "ggABAAQAAQAAAAAAAAAAAAEACQAQAQEAAAEBAAQAAQAQAAAAAAAAAAEACACCAAEABAABAAAAAAAAAAAAAgAJAAIAAgACAAgABAABAAAAAAAAAAAAAQAJAAUAAQABAAAABAABAAAAAAAAAAAAAgAJAAEABwAQAAgAgQABAAQABwAEAAIAAQAIAAQAAQABAAAAAAAAAAIADAA="
+      }
+    },
+    "b39905d2c5781e75": {
+      "ints": {
+      },
+      "blobs": {
+        315: "omhjbHVzdGVyc4KibXR5cGVTdWNjZXNzb3KkZHR5cGUCaGVsdFdpZHRoEGxzdWNjZXNzb3JJZHgAcmNsdXN0ZXJpbmdDb2RlY0lkeAFqbWVtYmVyVGFnc4EBom10eXBlU3VjY2Vzc29ypGR0eXBlBGhlbHRXaWR0aAFsc3VjY2Vzc29ySWR4AXJjbHVzdGVyaW5nQ29kZWNJZHgCam1lbWJlclRhZ3OBAGx0eXBlRGVmYXVsdHOA"
+      }
+    },
+    "743df94ee4c78a2a": {
+      "ints": {
+      },
+      "blobs": {
+      }
+    },
+    "df57f9f149cc369d": {
+      "ints": {
+        0: 1
+      },
+      "blobs": {
+      }
+    }
+  },
+  "mparams": {
+  },
+  "nodes": {
+    "tokenize_sorted#3": {
+      "base": "zl.tokenize_numeric",
+      "params": "df57f9f149cc369d"
+    },
+    "zl.bitunpack#1": {
+      "base": "zl.bitunpack",
+      "params": "79c1221f9e26b08e"
+    },
+    "zl.tokenize_numeric#0": {
+      "base": "zl.tokenize_numeric",
+      "params": "743df94ee4c78a2a"
+    },
+    "tokenize_sorted#2": {
+      "base": "zl.tokenize_string",
+      "params": "df57f9f149cc369d"
+    }
+  },
+  "graphs": {
+    "#3": {
+      "type": "static",
+      "node": "tokenize_sorted#2",
+      "successors": [
+        "zl.prefix#2",
+        "zl.zstd"
+      ],
+      "params": "743df94ee4c78a2a"
+    },
+    "zl.ace#9": {
+      "type": "parameterized",
+      "base": "#8",
+      "graphs": [
+        "zl.transformer_numeric"
+      ],
+      "nodes": [
+        "zl.bitunpack#1"
+      ],
+      "params": "743df94ee4c78a2a"
+    },
+    "zl.range_pack#14": {
+      "type": "static",
+      "node": "zl.range_pack",
+      "successors": [
+        "zl.zstd"
+      ],
+      "params": null
+    },
+    "zl.delta_int#0": {
+      "type": "static",
+      "node": "zl.delta_int",
+      "successors": [
+        "zl.field_lz"
+      ],
+      "params": null
+    },
+    "#6": {
+      "type": "static",
+      "node": "zl.range_pack",
+      "successors": [
+        "#5"
+      ],
+      "params": null
+    },
+    "#8": {
+      "type": "static",
+      "node": "zl.bitunpack#1",
+      "successors": [
+        "zl.transformer_numeric"
+      ],
+      "params": "743df94ee4c78a2a"
+    },
+    "#1": {
+      "type": "static",
+      "node": "tokenize_sorted#3",
+      "successors": [
+        "zl.delta_int#0",
+        "zl.field_lz"
+      ],
+      "params": "743df94ee4c78a2a"
+    },
+    "zl.prefix#2": {
+      "type": "static",
+      "node": "zl.prefix",
+      "successors": [
+        "zl.compress_generic",
+        "zl.zstd"
+      ],
+      "params": null
+    },
+    "zl.cluster#11": {
+      "type": "parameterized",
+      "base": "zl.cluster",
+      "graphs": [
+        "zl.ace#9",
+        "zl.ace#7"
+      ],
+      "nodes": [
+        "zl.concat_serial",
+        "zl.concat_struct",
+        "zl.concat_num",
+        "zl.concat_string"
+      ],
+      "params": "b39905d2c5781e75"
+    },
+    "zl.delta_int#13": {
+      "type": "static",
+      "node": "zl.delta_int",
+      "successors": [
+        "zl.field_lz"
+      ],
+      "params": null
+    },
+    "zl.ace#7": {
+      "type": "parameterized",
+      "base": "#6",
+      "graphs": [
+        "#5"
+      ],
+      "nodes": [
+        "zl.range_pack"
+      ],
+      "params": "743df94ee4c78a2a"
+    },
+    "zl.sddl2#12": {
+      "type": "parameterized",
+      "base": "zl.sddl2",
+      "graphs": [
+        "zl.cluster#11"
+      ],
+      "nodes": [
+      ],
+      "params": "d08e81a25d3f8d99"
+    },
+    "zl.range_pack#15": {
+      "type": "static",
+      "node": "zl.range_pack",
+      "successors": [
+        "zl.field_lz"
+      ],
+      "params": null
+    },
+    "#4": {
+      "type": "static",
+      "node": "zl.tokenize_numeric#0",
+      "successors": [
+        "zl.bitpack",
+        "zl.entropy"
+      ],
+      "params": null
+    },
+    "#5": {
+      "type": "static",
+      "node": "zl.convert_serial_to_num_le16",
+      "successors": [
+        "#4"
+      ],
+      "params": null
+    },
+    "zl.cluster#10": {
+      "type": "parameterized",
+      "base": "zl.cluster",
+      "graphs": [
+        "zl.ace#9",
+        "zl.ace#7"
+      ],
+      "nodes": [
+        "zl.concat_serial",
+        "zl.concat_struct",
+        "zl.concat_num",
+        "zl.concat_string"
+      ],
+      "params": "b39905d2c5781e75"
+    }
+  },
+  "start": "zl.sddl2#12",
+  "global_params": "6926427d62fb86a6"
+}
