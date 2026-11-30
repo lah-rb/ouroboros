@@ -36,7 +36,8 @@ ua=<n> (upload-ahead: n of the next layer's guessed experts loaded into its slot
 patch_upload_ahead.py; with pf) and uatop=<r> (from the lookahead's first r),
 onecopy=1 / topk=1 (the routing and the lookahead's guesses fetched in one copy / the guesses by a one-warp top-k:
 patch_hint_onecopy.py, patch_hint_topk.py), gcache=1 (the two-card backend keeps every split's subgraphs:
-patch_meta_graph_cache.py), all three step 36,
+patch_meta_graph_cache.py), all three step 36, gslot=1 (one slot a layer for the upload-ahead's guess:
+patch_guess_slot.py, step 37),
 ctx=<tokens> (the context, 8192 when not set; its KV cache is 200 MiB a card at 8192: step 33),
 build=<name> (the binaries of ~/build/moe_stream/llama.cpp/build-<name>, e.g. build=nccl),
 uring=1 (chunk reads through io_uring, a ring per I/O thread: patch_uring.py) or uring=2 (one ring in place of the
@@ -67,7 +68,7 @@ PACK3 = Path("/mnt/stream/mimo-v2.6-pro-rl-pack3")  # ... format 3, code tables 
 ARMS = {"one": M.MODEL, "split": M.SPLIT, "stripe": M.STRIPE}
 NAMES = {"one": "one drive", "split": "two drives, split by tensor", "stripe": "the stripe (RAID0)"}
 ORDER = "one,split,stripe,stripe,split,one"
-BEST = {"chunk": 2048, "readers": 32, "io": 8, "slots": 16, "n": 256, "sm": "tensor", "fadv": 0, "direct": 0, "dchunk": 0, "pup": 0, "ram": 0, "uring": 0, "spin": 0, "uspin": 0, "t": 0, "pf": 0, "pftop": 0, "pfpool": 0, "pfread": 0, "defer": 0, "build": "", "ua": 0, "uatop": 0, "lean": 0.0, "lalean": 0.0, "pack": 0, "pverify": 0, "ctx": 0, "onecopy": 0, "topk": 0, "gcache": 0}
+BEST = {"chunk": 2048, "readers": 32, "io": 8, "slots": 16, "n": 256, "sm": "tensor", "fadv": 0, "direct": 0, "dchunk": 0, "pup": 0, "ram": 0, "uring": 0, "spin": 0, "uspin": 0, "t": 0, "pf": 0, "pftop": 0, "pfpool": 0, "pfread": 0, "defer": 0, "build": "", "ua": 0, "uatop": 0, "lean": 0.0, "lalean": 0.0, "pack": 0, "pverify": 0, "ctx": 0, "onecopy": 0, "topk": 0, "gcache": 0, "gslot": 0}
 PROJECTED = 1.50  # tokens/s: step 10 projected about 1.6 for a true 50/50 split
 FREE_MIB = 2000  # a card is free under this much memory in use (the desktop holds about 1 GB of card 0)
 OCTOBER = HERE / "results" / "mimo_measure_20261014_214107" / "completion.log"  # step 10's control: the tensor-split text
@@ -184,7 +185,8 @@ def run(arm: str, stamp: str, free_cache: bool = False) -> dict:
         cmd += ["--env", f"{k}={v}"]
     cmd += ["--ctx", str(cfg["ctx"])] * bool(cfg["ctx"])
     # step 36: the routing and the guesses in one copy, the guesses by a one-warp top-k, the two-card graph cache
-    for k, e in (("onecopy", "LLAMA_MOE_STREAM_HINT_ONECOPY"), ("topk", "LLAMA_MOE_STREAM_HINT_TOPK"), ("gcache", "GGML_META_GRAPH_CACHE")):
+    for k, e in (("onecopy", "LLAMA_MOE_STREAM_HINT_ONECOPY"), ("topk", "LLAMA_MOE_STREAM_HINT_TOPK"), ("gcache", "GGML_META_GRAPH_CACHE"),
+                 ("gslot", "LLAMA_MOE_STREAM_GUESS_SLOT")):
         cmd += ["--env", f"{e}=1"] * bool(cfg[k])
     cmd += ["--free-cache"] * free_cache
     t0 = time.time()

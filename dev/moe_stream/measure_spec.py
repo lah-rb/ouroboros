@@ -74,12 +74,21 @@ for n in (1, 3, 7):
     for p in (80, 90, 95):
         ARMS[f"simple{n}p{p}"] = simple(n, extra=("--spec-draft-p-min", f"0.{p}"))  # drafts only what it is that sure of
 
+# step 37: 17 slots, the drafter on the CPU (two tokens a pass still fit: 2 x 8 <= 17); with --env for the streaming settings
+ARMS["base17"] = {"slots": 17, "ub": 1, "spec": []}
+ARMS["ub2_17"] = {"slots": 17, "ub": 2, "spec": []}
+for n in (1, 3):
+    ARMS[f"dflash{n}_17"] = dflash(n, slots=17)
+
 for n in (1, 2, 3, 5, 7):  # the drafter's block is 8: its anchor and up to seven drafted tokens
     ARMS[f"dflash{n}"] = dflash(n)  # the drafter on the CPU: its 4.9 GB do not fit beside 16 slots (3.0 GB of VRAM free)
     ARMS[f"dflash{n}gpu"] = dflash(n, ngl=99)
     ARMS[f"dflash{n}g3"] = dflash(n, ngl=3, extra=("--spec-draft-device", "CUDA1"))  # three of its five blocks on the second card: 2.2 GB, does not fit
     ARMS[f"dflash{n}g2"] = dflash(n, ngl=2, extra=("--spec-draft-device", "CUDA1"))  # two blocks there
     ARMS[f"dflash{n}ub1"] = dflash(n, slots=16, ub=1)  # verified one token a pass
+
+
+EXTRA_ENV: dict = {}  # --env, for every arm
 
 
 def post(path: str, body: dict, timeout: int = 3600) -> dict:
@@ -112,14 +121,15 @@ def run(name: str, n_predict: int, extra: list[str]) -> dict:
            "--jinja", "--port", str(PORT), "-np", "1", "--no-webui", "-lv", "4", *arm["spec"], *extra]  # fmt: skip
     for first in {p for p in (M.MODEL, M.SPLIT, M.STRIPE) if p.exists()}:
         M.evict(first)
-    row: dict = {"arm": name, "slots": arm["slots"], "ub": arm["ub"], "spec": arm["spec"], "n_predict": n_predict, "dir": out.name}
+    row: dict = {"arm": name, "slots": arm["slots"], "ub": arm["ub"], "spec": arm["spec"], "n_predict": n_predict, "dir": out.name,
+                 "env": dict(EXTRA_ENV)}
     t0 = time.time()
     with open(out / "server.log", "w") as fh:
         # The stack: with a drafter attached, the two-card (Meta) backend derives a tensor's split by recursing through
         # its sources when the target's graph is rebuilt, about 40 KB a level, and overflows the usual 8 MB.
         proc = subprocess.Popen(cmd, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True,
                                 preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_STACK, (resource.RLIM_INFINITY, resource.RLIM_INFINITY)),
-                                env=dict(os.environ, LD_LIBRARY_PATH=str(M.BIN), **ENV, **arm.get("env", {})))  # fmt: skip
+                                env=dict(os.environ, LD_LIBRARY_PATH=str(M.BIN), **ENV, **EXTRA_ENV, **arm.get("env", {})))  # fmt: skip
     try:
         if not up(proc):
             row["error"] = f"the server did not come up (exit {proc.poll()})"
@@ -188,8 +198,11 @@ def main() -> None:
     ap.add_argument("--arms", default="base,ub2,dflash1")
     ap.add_argument("--n-predict", type=int, default=256)
     ap.add_argument("--report", type=Path)
+    ap.add_argument("--env", action="append", default=[], metavar="KEY=VALUE",
+                    help="a further environment variable for every arm, e.g. the lean or the packing (step 37)")
     ap.add_argument("extra", nargs="*", help="further llama-server arguments for every arm (after --)")
     a = ap.parse_args()
+    EXTRA_ENV.update(dict(kv.split("=", 1) for kv in a.env))
     if a.report:
         print(report(json.loads(a.report.read_text())["runs"]))
         return
@@ -204,7 +217,7 @@ def main() -> None:
     rows = []
     for x in arms:
         rows.append(run(x, a.n_predict, a.extra))
-        out.write_text(json.dumps({"arms": arms, "runs": rows}, indent=1))
+        out.write_text(json.dumps({"arms": arms, "env": EXTRA_ENV, "runs": rows}, indent=1))
     print(report(rows))
     print(f"wrote {out}\nWINDOW DONE", flush=True)
 

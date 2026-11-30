@@ -1,0 +1,60 @@
+{
+ "arm": "dflash1_17",
+ "slots": 17,
+ "ub": 2,
+ "spec": [
+  "--spec-type",
+  "draft-dflash",
+  "-md",
+  "/home/lah-rb/models/moe_stream/mimo-v2.6-pro-rl/dflash-MiMo-V2.6-Pro-RL-Q8_0.gguf",
+  "--spec-draft-n-max",
+  "1",
+  "--spec-draft-ngl",
+  "0",
+  "--spec-draft-n-ubatch",
+  "8"
+ ],
+ "n_predict": 256,
+ "dir": "mimo_spec_20261130_144156_dflash1_17",
+ "env": {
+  "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+  "LLAMA_MOE_STREAM_PREFETCH": "2",
+  "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+  "LLAMA_MOE_STREAM_ROUTE_LEAN": "1",
+  "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN": "1",
+  "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+  "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+  "GGML_META_GRAPH_CACHE": "1"
+ },
+ "load_s": 30.6,
+ "wall_s": 51.2,
+ "text": "The question: Raman spectrum of unknown white mineral: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9; effervesces in dilute HCl \u2192 carbonate. Calcite (trigonal, R-3c) Raman: \u03bd1 symmetric stretch ~1086 cm\u207b\u00b9 (very strong), \u03bd4 in-plane bending ~712 cm\u207b\u00b9 (strong), lattice mode (Ca\u2013CO3 translation/libration) ~282 cm\u207b\u00b9, and lattice mode ~155 cm\u207b\u00b9. Yes, calcite.\n\nAragonite (Pmcn, D2h^16) Raman: \u03bd1 ~1085 cm\u207b\u00b9 (split into 1085 and 1080? Actually aragonite has \u03bd1 at ~1085 cm\u207b\u00b9 with a shoulder/splitting at ~1080 due to factor group splitting), \u03bd4 at 705 and 701 cm\u207b\u00b9 (doublet), \u03bd2 out-of-plane bend ~854 cm\u207b\u00b9 (weak, IR active but Raman weak), lattice modes at 20",
+ "timings": {
+  "cache_n": 0,
+  "prompt_n": 89,
+  "prompt_ms": 11029.189,
+  "prompt_per_token_ms": 123.92347191011237,
+  "prompt_per_second": 8.069496315640253,
+  "predicted_n": 256,
+  "predicted_ms": 40131.75,
+  "predicted_per_token_ms": 157.37941176470588,
+  "predicted_per_second": 6.3540712777289805,
+  "draft_n": 141,
+  "draft_n_accepted": 114
+ },
+ "usage": {
+  "completion_tokens": 256,
+  "prompt_tokens": 89,
+  "total_tokens": 345,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  }
+ },
+ "exit": 0,
+ "stream_hits": "remap calls = 12903, expert hits = 106152, misses = 47238 (11667 cold), hit rate = 69.20%",
+ "stream_stall": "load stall = 34988.98 ms total (2.712 ms per remap call)",
+ "stream_io": "io per load = read 0.451 ms, upload 2.453 ms, total 2.907 ms (47668 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 38372 of 47668 loads (80.50%)",
+ "aborted": null,
+ "spec_stats": "statistics draft-dflash: #calls(b,g,a) = 1 141 141, #gen drafts = 141, #acc drafts = 114, #gen tokens = 141, #acc tokens = 114, #mean acc len = 1.81, #acc rate/pos = (0.809), dur(b,g,a) = 0.002, 7750.963, 0.041 ms"
+}

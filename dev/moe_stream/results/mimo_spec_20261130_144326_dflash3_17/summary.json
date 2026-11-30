@@ -1,0 +1,60 @@
+{
+ "arm": "dflash3_17",
+ "slots": 17,
+ "ub": 2,
+ "spec": [
+  "--spec-type",
+  "draft-dflash",
+  "-md",
+  "/home/lah-rb/models/moe_stream/mimo-v2.6-pro-rl/dflash-MiMo-V2.6-Pro-RL-Q8_0.gguf",
+  "--spec-draft-n-max",
+  "3",
+  "--spec-draft-ngl",
+  "0",
+  "--spec-draft-n-ubatch",
+  "8"
+ ],
+ "n_predict": 256,
+ "dir": "mimo_spec_20261130_144326_dflash3_17",
+ "env": {
+  "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+  "LLAMA_MOE_STREAM_PREFETCH": "2",
+  "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+  "LLAMA_MOE_STREAM_ROUTE_LEAN": "1",
+  "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN": "1",
+  "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+  "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+  "GGML_META_GRAPH_CACHE": "1"
+ },
+ "load_s": 30.6,
+ "wall_s": 55.1,
+ "text": "The Raman spectrum shows strong bands at 1086, 712, 282, and 155 cm\u207b\u00b9. The sample is white and effervesces in dilute HCl (indicating a carbonate). Let me think about the Raman spectrum of calcite (CaCO\u2083).\n\nCalcite (CaCO\u2083) has the following well-known Raman bands:\n- ~1086 cm\u207b\u00b9: \u03bd\u2081 symmetric stretching mode of CO\u2083\u00b2\u207b (the most intense band)\n- ~712 cm\u207b\u00b9: \u03bd\u2084 in-plane bending mode of CO\u2083\u00b2\u207b\n- ~282 cm\u207b\u00b9: Ca\u2013CO\u2083 lattice mode (external mode, translation of Ca\u00b2\u207a relative to CO\u2083\u00b2\u207b)\n- ~155 cm\u207b\u00b9: Ca\u2013CO\u2083 lattice mode (external mode, another translational/rotational mode)\n\nThese are the classic calcite Raman bands. The mineral is calcite.\n\nNow, how to distinguish calcite from aragonite (both CaCO\u2083 polymorphs):\n\nAragonite Raman bands:\n- \u03bd\u2081 (symmetric stretch): ~1085 cm",
+ "timings": {
+  "cache_n": 0,
+  "prompt_n": 89,
+  "prompt_ms": 11107.851,
+  "prompt_per_token_ms": 124.80731460674158,
+  "prompt_per_second": 8.012350903878707,
+  "predicted_n": 256,
+  "predicted_ms": 44031.149,
+  "predicted_per_token_ms": 172.6711725490196,
+  "predicted_per_second": 5.791354661219493,
+  "draft_n": 248,
+  "draft_n_accepted": 171
+ },
+ "usage": {
+  "completion_tokens": 256,
+  "prompt_tokens": 89,
+  "total_tokens": 345,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  }
+ },
+ "exit": 0,
+ "stream_hits": "remap calls = 14697, expert hits = 119880, misses = 54789 (11959 cold), hit rate = 68.63%",
+ "stream_stall": "load stall = 40630.02 ms total (2.765 ms per remap call)",
+ "stream_io": "io per load = read 0.458 ms, upload 2.491 ms, total 2.952 ms (55260 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 44311 of 55260 loads (80.19%)",
+ "aborted": null,
+ "spec_stats": "statistics draft-dflash: #calls(b,g,a) = 1 83 83, #gen drafts = 83, #acc drafts = 73, #gen tokens = 248, #acc tokens = 171, #mean acc len = 3.06, #acc rate/pos = (0.880, 0.663, 0.518), dur(b,g,a) = 0.002, 5087.097, 0.025 ms"
+}

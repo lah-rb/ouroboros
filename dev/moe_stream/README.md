@@ -1937,3 +1937,45 @@ The base moved again: the best exact configuration ran at 304 ms a token in this
 - **What is left of the guessing paths' cost is the lookahead's work on the cards** (its norm, the 9.4 MB router product, the top-k, the concatenation), on the serial path between a layer's attention and the moment its routing reaches the host. Taking it off that path would need the lookahead to run on its own stream while the routing goes to the host, which the scheduler cannot express; a lower-precision copy of the next layers' routers would need VRAM the cards do not have (about 170 MB a card in Q8_0) for at most 0.3–0.5 ms.
 - **For use:** `…@pf=2@ua=1@pack=3@onecopy=1@topk=1@gcache=1` (the three new `stripe_window.py` settings; `LLAMA_MOE_STREAM_HINT_ONECOPY`, `LLAMA_MOE_STREAM_HINT_TOPK`, `GGML_META_GRAPH_CACHE`). `build/` now carries the three patches (each off unless set) and not the diagnostic ones (`patch_hint_diag.py`, `patch_meta_timing.py`), nor the shared-key argsort (`patch_argsort_shared.py`, no gain); `build-hint` keeps the diagnostic build of this step.
 - On the way: `nsys` 2023.4 (Ubuntu's package) leaves its importer where `nsys` does not look (`/usr/lib/nsight-systems/host-linux-x64/QdstrmImporter`), and run by hand it rejected every trace of these runs; `argsort_bench.cu` and the counters replaced it.
+
+## Step 37: a slot for the guess, and DFlash under a lean (2026-11-30)
+
+The operator (2026-11-30), after the reads were found to be four to five times faster than the uploads under a lean, and that nothing sets a slot aside for the upload-ahead's guess: "Test the natural varient. Also, It might be worth checking if dflash is still negative at lean 1.0 given some asymmetry to play with."
+
+**The guess slot (`patch_guess_slot.py`, `LLAMA_MOE_STREAM_GUESS_SLOT=1`, `stripe_window.py` `gslot=1`).** One slot of every layer takes only the upload-ahead's guess (one a layer); demand loads never evict it; when the routing uses the guess slot's expert, that slot joins the cache and the cache's least hot slot not in use becomes the guess slot (its expert stays until the next guess replaces it). With 18 slots the cache keeps 17 that guessing never touches. Exact; the CPU gate (OLMoE, `results/gate_20261130_guess_slot/`) gives the same text with it on and off at `-ub 512` (the multi-pass prompt) and at `-ub 2`.
+
+**Registered 14:18, the guess slot's window, before it runs:** all arms at a context of 4,096 (step 34: the only way an 18th slot fits), format 3, read-ahead, upload-ahead, `onecopy=1@topk=1@gcache=1`; 17 slots, 18 slots, 18 with the guess slot; exact in the order A B C C B A, then the same at a lean of 1 (lookahead 1). Expected: 18 slots +1.4 % exact over 17 (step 34); the guess slot between them, within 0.5 % of 18 plain, because only a wrong guess (about 9 %) costs a cached expert while the guess slot takes a slot out of what demand loads may use; under a lean of 1 all three level within the spread.
+
+**DFlash at a lean of 1 (`measure_spec.py`, now with `--env` for every arm and 17-slot arms; the drafter on the CPU, as in step 14, since its 4.9 GB do not fit on the cards).** Every arm at a routing lean of 1 and lookahead lean of 1, with the packing, read-ahead, upload-ahead and the three step-36 switches, 17 slots, 256 tokens: base (`-ub 1`, no drafter), `-ub 2` without a drafter, DFlash drafting at most 1 token and at most 3 (verified two tokens a pass), DFlash 1 again, base again.
+
+**Registered 14:18, before it runs:** under the lean a pass of two tokens should cost less than the 1.95 times a one-token pass that step 14 measured exact, because about 40 ms of a 125 ms token is fixed and shared and leaned routings overlap more; I expect 1.5 to 1.7 times. But a drafting step costs about 50 ms on the CPU (step 14), 40 % of a leaned token, and acceptance should be at or a little under step 14's 85 % (the leaned target is not the model the drafter learned). At 1.6 times, 50 ms and 80 %: (1.6 × 125 + 50) / 1.8 ≈ 139 ms a token against 125. **So still negative: −5 to −15 % at one drafted token, worse at three.** It would pay only if two tokens cost less than about 1.35 times one.
+
+**Added 14:40, after the guess slot's window and before running it:** under a lean of 1 the 18th slot gave +6.6 % (misses −6.3 %), where step 34 found it level at a lean of 0.8 (misses −1.4 %, one pair). A repeat at 0.8 (lookahead 0.8), 17, 18 and 18 with the guess slot, A B C C B A, after the DFlash window, says whether the value of a slot grows that fast between 0.8 and 1 or step 34's pair was off. Expected: between the two, about +3 to +4 % for the 18th slot at 0.8.
+
+### Step 37, results (2026-11-30 14:18–14:56; the guess slot `results/stripe_window_20261130_141830.json` and at 0.8 `…_144752.json`; DFlash `results/spec_window_20261130_143919.json`)
+
+**The guess slot**, context 4,096, format 3, read-ahead, upload-ahead and the three step-36 switches in every arm; ms a token (each run), misses:
+
+| | 17 slots | 18 slots | 18, guess slot | 18 over 17 | guess slot over 18 |
+|---|---|---|---|---|---|
+| exact | 289.67 / 289.85; 118,378 | 285.77 / 285.49; 116,450 | 285.99 / 285.95; 115,895 | +1.45 % | level (−0.1 %) |
+| lean 0.8 (lookahead 0.8) | 133.85 / 135.42; 49,518 | 132.27 / 129.93; 47,949 | 129.64 / 129.44; 46,706 | +2.7 % | +1.2 % |
+| lean 1 (lookahead 1) | 124.49 / 123.96; 43,917 | 117.00 / 116.18; 41,138 | 115.85 / 115.83; 39,930 | +6.6 % | +0.65 % |
+
+- **Exact, the guess slot is level with a plain 18th slot,** as registered (within 0.5 %); 0.5 % fewer misses, every text October's. **Under a lean it is a little faster: +1.2 % at 0.8, +0.65 % at 1** (registered level), with 2.6–2.9 % fewer misses than a plain 18th slot. A wrong guess no longer costs a cached expert, and a demoted expert left in the guess slot gets a second chance when it is asked for again (a third of the guess slot's "uses" at a lean of 1).
+- **Leaned runs with the guess slot came out the same twice,** text and misses to the unit, at both leans; plain 18-slot leaned runs did not. The upload-ahead's guess no longer competes with the demand loads for a victim, which is how an in-flight guess made leaned runs nondeterministic (step 29). Two repeats each, so "reproducible" is what was seen, not a guarantee.
+- **The 18th slot is worth more the stronger the lean:** +1.45 % exact, +2.7 % at 0.8, +6.6 % at 1 (misses −1.6, −3.2, −6.3 %). The lean favours whatever is in the slots, so each slot captures more of the routing. Step 34's one pair at 0.8 (+0.7 %) was low; registered for that repeat +3 to +4 %, got +2.7 (plain) and +3.9 (with the guess slot). The 18th slot still needs the context at 4,096 tokens (card 0 keeps 52 MiB).
+- **Fastest leaned configuration so far:** `…@ctx=4096@slots=18@gslot=1@lean=1@lalean=1`, 115.8 ms a token (8.63 tok/s) in this window against 124.2 ms (8.05) at 17 slots with an 8,192-token context.
+
+**DFlash at a lean of 1** (17 slots, the drafter on the CPU, every arm with the lean, packing, read-ahead, upload-ahead and the step-36 switches):
+
+| arm | gen tok/s | ms a token | drafted / accepted | target passes in generation | misses |
+|---|---|---|---|---|---|
+| base | 8.663 / 8.186 | 115.4 / 122.2 | — | 256 | 41,564 / 43,705 |
+| `-ub 2`, no drafter | 8.395 | 119.1 | — | 255 | 42,142 |
+| DFlash, 1 drafted token | 6.354 / 6.251 | 157.4 / 160.0 | 141 / 114 (81 %), 145 / 109 (75 %) | 142 / 147 | 47,238 / 47,655 |
+| DFlash, up to 3 | 5.791 | 172.7 | 248 / 171 (88 / 66 / 52 % by position) | 168 | 54,789 |
+
+- **Still negative, and more so than exact: −25 % at one drafted token, −31 % at three** (registered −5 to −15 %; step 14 exact −10.9 %).
+- **Two tokens still cost about twice one under the lean.** Of DFlash-1's 40.1 s, the drafter took 7.75 s (55 ms a draft on the CPU); the other 32.4 s over 142 passes is 228 ms a pass, 1.92 times a one-token pass (119 ms), against 1.95 exact (step 14). I had expected 1.5–1.7. The lean cuts how many experts a token loads, not how different two tokens' experts are: they barely overlap, and every one of them must cross the links. Misses rise 11 % (wrong drafts verified in full).
+- **No drafter could pay here:** at 1.92 and 1.81 tokens landed a step, even a free drafter gives 126 ms a token (−6 %), and a free drafter that is never wrong at most +4 %. And the drafting step, 55 ms on the CPU, is now 46 % of a token, against 13 % exact.

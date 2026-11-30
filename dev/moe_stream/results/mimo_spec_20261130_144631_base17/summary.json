@@ -1,0 +1,47 @@
+{
+ "arm": "base17",
+ "slots": 17,
+ "ub": 1,
+ "spec": [],
+ "n_predict": 256,
+ "dir": "mimo_spec_20261130_144631_base17",
+ "env": {
+  "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+  "LLAMA_MOE_STREAM_PREFETCH": "2",
+  "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+  "LLAMA_MOE_STREAM_ROUTE_LEAN": "1",
+  "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN": "1",
+  "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+  "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+  "GGML_META_GRAPH_CACHE": "1"
+ },
+ "load_s": 27.6,
+ "wall_s": 43.3,
+ "text": "The question: Raman spectrum of unknown white mineral shows strong bands at 1086, 712, 282, 155 cm\u207b\u00b9, effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 symmetric stretch ~1086 cm\u207b\u00b9, \u03bd4 in-plane bending ~712 cm\u207b\u00b9, \u03bd2 out-of-plane bending ~283 cm\u207b\u00b9 (Raman weak/IR active \u2014 actually calcite's \u03bd2 at 283 cm\u207b\u00b9 is weak in Raman but observed), lattice modes (external/translations) at 155 and 283? Let's recall calcite Raman spectrum: strong band at 1086 (\u03bd1 CO3 symmetric stretch), 712 (\u03bd4 in-plane bending), 283 (lattice mode, Ca\u2013CO3 translation), 155 (lattice mode). Actually standard calcite Raman: 1086 (\u03bd1), 712 (\u03bd4), 283 (lattice), 155 (lattice). The \u03bd2 out-of-plane bend at 875 cm\u207b\u00b9",
+ "timings": {
+  "cache_n": 0,
+  "prompt_n": 89,
+  "prompt_ms": 12191.439,
+  "prompt_per_token_ms": 136.9824606741573,
+  "prompt_per_second": 7.300204676412686,
+  "predicted_n": 256,
+  "predicted_ms": 31152.397,
+  "predicted_per_token_ms": 122.16626274509804,
+  "predicted_per_second": 8.185565945374925
+ },
+ "usage": {
+  "completion_tokens": 256,
+  "prompt_tokens": 89,
+  "total_tokens": 345,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  }
+ },
+ "exit": 0,
+ "stream_hits": "remap calls = 23785, expert hits = 146575, misses = 43705 (11046 cold), hit rate = 77.03%",
+ "stream_stall": "load stall = 30951.97 ms total (1.301 ms per remap call)",
+ "stream_io": "io per load = read 0.280 ms, upload 1.451 ms, total 1.734 ms (44564 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 37723 of 44564 loads (84.65%)",
+ "aborted": null,
+ "spec_stats": null
+}
