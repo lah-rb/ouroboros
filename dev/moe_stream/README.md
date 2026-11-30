@@ -1979,3 +1979,26 @@ The operator (2026-11-30), after the reads were found to be four to five times f
 - **Still negative, and more so than exact: −25 % at one drafted token, −31 % at three** (registered −5 to −15 %; step 14 exact −10.9 %).
 - **Two tokens still cost about twice one under the lean.** Of DFlash-1's 40.1 s, the drafter took 7.75 s (55 ms a draft on the CPU); the other 32.4 s over 142 passes is 228 ms a pass, 1.92 times a one-token pass (119 ms), against 1.95 exact (step 14). I had expected 1.5–1.7. The lean cuts how many experts a token loads, not how different two tokens' experts are: they barely overlap, and every one of them must cross the links. Misses rise 11 % (wrong drafts verified in full).
 - **No drafter could pay here:** at 1.92 and 1.81 tokens landed a step, even a free drafter gives 126 ms a token (−6 %), and a free drafter that is never wrong at most +4 %. And the drafting step, 55 ms on the CPU, is now 46 % of a token, against 13 % exact.
+
+## Step 38: the prompt read hot, in a follow-up question (2026-11-30)
+
+The operator (2026-11-30), after the 8.42 tok/s configuration (step 37's DFlash base: a lean of 1, 17 slots, 8,192 tokens, `-ub 1`) was found to read its 89-token prompt at 7.30 tok/s, cold: "Can you test the read speed hot? Perhaps during a follow up question?"
+
+`measure_followup.py`: one `llama-server` per arm, a conversation of three turns: the reference question (256 tokens of answer), then two follow-up questions of about 300 tokens each (`results/followup_texts/`: a second grain of the same vein; a mixed vein of several phases), each with the conversation before it and `cache_prompt` on, 32 tokens of answer each. The server reports each turn's tokens read (not reused from its KV cache), their time and rate. Arms, all with the step-36 configuration (packing, read-ahead, upload-ahead, one copy, top-k, graph cache) at 17 slots: a lean of 1 (lookahead 1) at `-ub 1` and at `-ub 2`, exact at `-ub 1` and at `-ub 2`.
+
+**Registered 15:54, before it runs:** hot, a prompt token at `-ub 1` takes the same path as a generated one, so the follow-ups read at about the generation rate: 8.0–8.6 tok/s at a lean of 1, 3.4–3.5 exact. Two tokens a pass cost a little under twice one (step 37: 1.72 for the cold prompt, 1.92 for drafts), so `-ub 2` reads about 10–15 % faster: 9.0–10 tok/s leaned, 3.5–3.8 exact. The new questions bring experts the first turn did not use, so some drive reads come back; the rates may sit a few percent under these.
+
+### Step 38, result (2026-11-30 15:54–16:12, `results/followup_window_20261130_155416.json`)
+
+Tokens read a second (the turn's new prompt tokens; the server reused 344 and 711 tokens of the conversation from its KV cache on the two follow-ups):
+
+| arm | first prompt, cold (89 tokens) | follow-up 1, hot (336) | follow-up 2, hot (368) | generation, first turn | generation after the follow-ups |
+|---|---|---|---|---|---|
+| **lean 1, `-ub 1`** (the 8.42 tok/s configuration) | 7.29 | **7.82** | **8.30** | 8.33 | 7.23 / 6.83 |
+| lean 1, `-ub 2` | 8.35 | 8.13 | 8.57 | 8.16 | 7.07 / 6.72 |
+| exact, `-ub 1` | 3.48 | 3.28 | 3.31 | 3.44 | 3.23 / 3.15 |
+| exact, `-ub 2` | 3.60 | 3.30 | 3.29 | 3.37 | 3.13 / 3.14 |
+
+- **Hot, the leaned configuration reads a follow-up at 7.8–8.3 tok/s, about its generation rate,** as registered for `-ub 1` (8.0–8.6, the first follow-up a little under). Against the cold first prompt (7.29) that is 7–14 % faster. Exact reads hot at 3.3 tok/s, a little *under* its cold 3.48 (registered 3.4–3.5).
+- **Hot buys little because reads were never the limit.** Over each conversation the RAM cache served 86 % of the leaned arm's loads (68 % exact), but every expert a token needs must still be uploaded to the cards, and a new question brings experts the first turn did not use. The generation after the follow-ups also slowed (7.2 and 6.8 against 8.3 leaned; 3.2 against 3.4 exact): new subject matter and a context of 700–1,100 tokens instead of 89–345; these runs do not separate the two.
+- **Two tokens a pass barely help a hot read: +4 % and +3 % leaned, nothing exact** (registered +10–15 %). Read in pairs, two tokens' experts have to be resident at once: the leaned arm's slot hit rate fell from 76.9 to 71.0 % and a load's upload took 2.33 ms instead of 1.46 as two tokens' loads queued together, so the shared fixed cost per pass is eaten by the extra loads. Only the cold first prompt gained from pairs (+15 % leaned), where many of the loads are needed by both tokens anyway.

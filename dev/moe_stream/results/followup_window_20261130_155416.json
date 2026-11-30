@@ -1,0 +1,302 @@
+{
+ "arms": [
+  "lean1_ub1",
+  "lean1_ub2",
+  "exact_ub1",
+  "exact_ub2"
+ ],
+ "runs": [
+  {
+   "arm": "lean1_ub1",
+   "slots": 17,
+   "ub": 1,
+   "env": {
+    "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+    "LLAMA_MOE_STREAM_PREFETCH": "2",
+    "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+    "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+    "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+    "GGML_META_GRAPH_CACHE": "1",
+    "LLAMA_MOE_STREAM_ROUTE_LEAN": "1",
+    "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN": "1"
+   },
+   "dir": "mimo_followup_20261130_155416_lean1_ub1",
+   "turns": [
+    {
+     "turn": 0,
+     "wall_s": 42.8,
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 89,
+      "prompt_ms": 12209.753,
+      "prompt_per_token_ms": 137.1882359550562,
+      "prompt_per_second": 7.289254745775773,
+      "predicted_n": 256,
+      "predicted_ms": 30607.572,
+      "predicted_per_token_ms": 120.02969411764705,
+      "predicted_per_second": 8.331271751970394
+     },
+     "reasoning": "The question: Raman spectrum of unknown white mineral with strong bands at 1086, 712, 282, 155 cm\u207b\u00b9, effervescence in dilute HCl \u2192 carbonate. Calcite (trigonal, R-3c) has Raman bands: 1086 cm\u207b\u00b9 (\u03bd1 symmetric stretch of CO\u2083\u00b2\u207b, totally symmetric A1g), 712 cm\u207b\u00b9 (\u03bd4 in-plane bending, Eg), 282 cm\u207b\u00b9 (external lattice mode, Eg \u2014 Ca\u2013CO\u2083 translation/libration), 155 cm\u207b\u00b9 (lattice mode, Eg \u2014 Ca\u2013CO\u2083 translation). Actually calcite's lattice modes: 155 cm\u207b\u00b9 (Eg) and 282 cm\u207b\u00b9 (Eg). Yes.\n\nAragonite (Pmcn, D2h^16) has \u03bd1 at 1085 cm\u207b\u00b9 (Ag), \u03bd4 at 705 and 701 cm\u207b\u00b9 (doublet, splitting due to lower symmetry factor group splitting), plus bands at 206, 154",
+     "content": ""
+    },
+    {
+     "turn": 1,
+     "wall_s": 47.2,
+     "timings": {
+      "cache_n": 344,
+      "prompt_n": 336,
+      "prompt_ms": 42958.156,
+      "prompt_per_token_ms": 127.85165476190477,
+      "prompt_per_second": 7.821564780387686,
+      "predicted_n": 32,
+      "predicted_ms": 4288.453,
+      "predicted_per_token_ms": 138.33719354838712,
+      "predicted_per_second": 7.228713944165879
+     },
+     "reasoning": "We need to identify: white mineral, rhombohedral grains, weakly soluble in warm dilute HCl (dolomite is only partially soluble",
+     "content": ""
+    },
+    {
+     "turn": 2,
+     "wall_s": 48.9,
+     "timings": {
+      "cache_n": 711,
+      "prompt_n": 368,
+      "prompt_ms": 44353.51,
+      "prompt_per_token_ms": 120.52584239130435,
+      "prompt_per_second": 8.296975819952017,
+      "predicted_n": 32,
+      "predicted_ms": 4536.052,
+      "predicted_per_token_ms": 146.32425806451613,
+      "predicted_per_second": 6.83413682206465
+     },
+     "reasoning": "Let me analyze this carefully.\n\nLine scan of 12 points along a thin vein cutting the same rock (carbonate rock \u2014 calcite/dolomite",
+     "content": ""
+    }
+   ],
+   "exit": 0,
+   "stream_hits": "remap calls = 75937, expert hits = 467362, misses = 140134 (15532 cold), hit rate = 76.93%",
+   "stream_io": "io per load = read 0.223 ms, upload 1.462 ms, total 1.687 ms (143617 loads, chunk 128 KiB, overlap, pinned)",
+   "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 123515 of 143613 loads (86.01%)",
+   "aborted": null
+  },
+  {
+   "arm": "lean1_ub2",
+   "slots": 17,
+   "ub": 2,
+   "env": {
+    "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+    "LLAMA_MOE_STREAM_PREFETCH": "2",
+    "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+    "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+    "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+    "GGML_META_GRAPH_CACHE": "1",
+    "LLAMA_MOE_STREAM_ROUTE_LEAN": "1",
+    "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN": "1"
+   },
+   "dir": "mimo_followup_20261130_155712_lean1_ub2",
+   "turns": [
+    {
+     "turn": 0,
+     "wall_s": 41.9,
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 89,
+      "prompt_ms": 10660.691,
+      "prompt_per_token_ms": 119.78304494382023,
+      "prompt_per_second": 8.348426945307766,
+      "predicted_n": 256,
+      "predicted_ms": 31238.518,
+      "predicted_per_token_ms": 122.50399215686275,
+      "predicted_per_second": 8.162999281848133
+     },
+     "reasoning": "The Raman spectrum with strong bands at 1086, 712, 282, and 155 cm\u207b\u00b9 is classic for calcite (CaCO\u2083). Let me assign the vibrational modes.\n\nCalcite (CaCO\u2083) belongs to space group R3\u0304c (D\u2083d\u2076). The carbonate ion (CO\u2083\u00b2\u207b) has D\u2083h symmetry in isolation, with four fundamental modes:\n- \u03bd\u2081 (symmetric stretch, A\u2081') ~1086 cm\u207b\u00b9 \u2014 Raman active\n- \u03bd\u2082 (out-of-plane bend, A\u2082'') ~879 cm\u207b\u00b9 \u2014 IR active (Raman inactive in free ion)\n- \u03bd\u2083 (asymmetric stretch, E') ~1415 cm\u207b\u00b9 \u2014 IR active (Raman inactive in free ion)\n- \u03bd\u2084 (in-plane bend, E') ~712 cm\u207b\u00b9 \u2014 both IR and Raman active\n\nIn the crystal, the site symmetry is lowered to C\u2083 (S\u2086 actually - the carbonate sits on a 3\u0304 axis, site symmetry C\u2083\u1d62 or S\u2086). This activates",
+     "content": ""
+    },
+    {
+     "turn": 1,
+     "wall_s": 45.7,
+     "timings": {
+      "cache_n": 344,
+      "prompt_n": 336,
+      "prompt_ms": 41303.469,
+      "prompt_per_token_ms": 122.92699107142856,
+      "prompt_per_second": 8.134909927299327,
+      "predicted_n": 32,
+      "predicted_ms": 4382.264,
+      "predicted_per_token_ms": 141.36335483870968,
+      "predicted_per_second": 7.0739690716944486
+     },
+     "reasoning": "The question: second white grain, rhombohedral, slightly cloudy, faint pinkish tint, pearly cleavage, doesn't fizz in cold dil",
+     "content": ""
+    },
+    {
+     "turn": 2,
+     "wall_s": 47.6,
+     "timings": {
+      "cache_n": 711,
+      "prompt_n": 368,
+      "prompt_ms": 42953.998,
+      "prompt_per_token_ms": 116.72282065217391,
+      "prompt_per_second": 8.5673049572708,
+      "predicted_n": 32,
+      "predicted_ms": 4610.448,
+      "predicted_per_token_ms": 148.72412903225808,
+      "predicted_per_second": 6.723858505724389
+     },
+     "reasoning": "Let me work through this carefully as a mineralogist.\n\nWe have a line scan of 12 points across a thin vein. Let me identify the",
+     "content": ""
+    }
+   ],
+   "exit": 0,
+   "stream_hits": "remap calls = 49077, expert hits = 356988, misses = 146167 (15694 cold), hit rate = 70.95%",
+   "stream_io": "io per load = read 0.314 ms, upload 2.328 ms, total 2.645 ms (148207 loads, chunk 128 KiB, overlap, pinned)",
+   "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 123675 of 148204 loads (83.45%)",
+   "aborted": null
+  },
+  {
+   "arm": "exact_ub1",
+   "slots": 17,
+   "ub": 1,
+   "env": {
+    "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+    "LLAMA_MOE_STREAM_PREFETCH": "2",
+    "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+    "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+    "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+    "GGML_META_GRAPH_CACHE": "1"
+   },
+   "dir": "mimo_followup_20261130_160004_exact_ub1",
+   "turns": [
+    {
+     "turn": 0,
+     "wall_s": 99.7,
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 89,
+      "prompt_ms": 25552.539,
+      "prompt_per_token_ms": 287.1071797752809,
+      "prompt_per_second": 3.4830198282839913,
+      "predicted_n": 256,
+      "predicted_ms": 74181.192,
+      "predicted_per_token_ms": 290.9066352941176,
+      "predicted_per_second": 3.4375290167890538
+     },
+     "reasoning": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/rotation) at 282 cm\u207b\u00b9, and lattice mode (libration/rotation of CO3 about c-axis) at 155 cm\u207b\u00b9. Actually calcite lattice modes: 155 cm\u207b\u00b9 (L, translation of Ca\u00b2\u207a against CO3 along c / rotation of CO3 about c) and 282 cm\u207b\u00b9 (L, translation). Standard calcite Raman: 155 (L), 282 (L), 712 (\u03bd4), 1086 (\u03bd1), 1432 (\u03bd3, weak/broad), 1752 (\u03bd1+\u03bd4 combination). So calcite.\n\nAragonite: \u03bd1 at ",
+     "content": ""
+    },
+    {
+     "turn": 1,
+     "wall_s": 112.1,
+     "timings": {
+      "cache_n": 344,
+      "prompt_n": 336,
+      "prompt_ms": 102479.688,
+      "prompt_per_token_ms": 304.9990714285714,
+      "prompt_per_second": 3.2786985065762497,
+      "predicted_n": 32,
+      "predicted_ms": 9601.382,
+      "predicted_per_token_ms": 309.722,
+      "predicted_per_second": 3.228701868126901
+     },
+     "reasoning": "The mineral: dolomite, CaMg(CO3)2. Rhombohedral grains, pearly cleavage (perfect rhombohedral",
+     "content": ""
+    },
+    {
+     "turn": 2,
+     "wall_s": 121.0,
+     "timings": {
+      "cache_n": 711,
+      "prompt_n": 368,
+      "prompt_ms": 111114.27,
+      "prompt_per_token_ms": 301.94095108695655,
+      "prompt_per_second": 3.311905842516897,
+      "predicted_n": 32,
+      "predicted_ms": 9839.431,
+      "predicted_per_token_ms": 317.401,
+      "predicted_per_second": 3.1505886874962585
+     },
+     "reasoning": "Let me parse the data.\n\nLine scan of 12 points along a thin vein.\n\n1. Strongest band moves between 1085 and",
+     "content": ""
+    }
+   ],
+   "exit": 0,
+   "stream_hits": "remap calls = 75937, expert hits = 208939, misses = 398557 (23645 cold), hit rate = 34.39%",
+   "stream_io": "io per load = read 0.753 ms, upload 1.861 ms, total 2.620 ms (405395 loads, chunk 128 KiB, overlap, pinned)",
+   "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 276448 of 405375 loads (68.20%)",
+   "aborted": null
+  },
+  {
+   "arm": "exact_ub2",
+   "slots": 17,
+   "ub": 2,
+   "env": {
+    "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+    "LLAMA_MOE_STREAM_PREFETCH": "2",
+    "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+    "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+    "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+    "GGML_META_GRAPH_CACHE": "1"
+   },
+   "dir": "mimo_followup_20261130_160614_exact_ub2",
+   "turns": [
+    {
+     "turn": 0,
+     "wall_s": 100.3,
+     "timings": {
+      "cache_n": 0,
+      "prompt_n": 89,
+      "prompt_ms": 24754.264,
+      "prompt_per_token_ms": 278.137797752809,
+      "prompt_per_second": 3.595340180584646,
+      "predicted_n": 256,
+      "predicted_ms": 75562.626,
+      "predicted_per_token_ms": 296.32402352941176,
+      "predicted_per_second": 3.374684199037762
+     },
+     "reasoning": "The question: Raman spectrum of unknown white mineral with strong bands at 1086, 712, 282, 155 cm\u207b\u00b9, effervesces in dilute HCl \u2192 carbonate. Calcite: \u03bd1 symmetric stretch ~1086 cm\u207b\u00b9, \u03bd4 in-plane bend ~712 cm\u207b\u00b9, \u03bd2 out-of-plane bend ~714? Let's recall calcite Raman: 1086 (\u03bd1, CO3 symmetric stretch), 712 (\u03bd4, in-plane bending), 282 (lattice mode, Ca\u2013CO3 translation/libration), 155 (lattice mode, external). Also calcite has \u03bd2 (out-of-plane bend) at ~712? Actually \u03bd2 is IR active, Raman inactive (or weak) in calcite \u2014 the out-of-plane bend \u03bd2 at ~875 cm\u207b\u00b9 is IR active and Raman inactive (it's the \"umbrella\" mode). Wait: \u03bd2 (out-of-plane bending) is at ~875 cm\u207b\u00b9? Let's be careful.\n\nCarbonate ion CO3\u00b2\u207b (D3h",
+     "content": ""
+    },
+    {
+     "turn": 1,
+     "wall_s": 111.6,
+     "timings": {
+      "cache_n": 344,
+      "prompt_n": 336,
+      "prompt_ms": 101718.066,
+      "prompt_per_token_ms": 302.7323392857143,
+      "prompt_per_second": 3.303248018891747,
+      "predicted_n": 32,
+      "predicted_ms": 9898.734,
+      "predicted_per_token_ms": 319.314,
+      "predicted_per_second": 3.1317136110536965
+     },
+     "reasoning": "We need to answer as mineralogist. The second grain: rhombohedral, weak reaction with warm dilute HCl (dolomite reacts",
+     "content": ""
+    },
+    {
+     "turn": 2,
+     "wall_s": 121.6,
+     "timings": {
+      "cache_n": 711,
+      "prompt_n": 368,
+      "prompt_ms": 111737.027,
+      "prompt_per_token_ms": 303.63322554347826,
+      "prompt_per_second": 3.2934472115496685,
+      "predicted_n": 32,
+      "predicted_ms": 9857.582,
+      "predicted_per_token_ms": 317.9865161290323,
+      "predicted_per_second": 3.144787433672882
+     },
+     "reasoning": "We need to identify phases in a mixed vein Raman line scan.\n\nBands:\n- 1085\u20131097 cm\u207b\u00b9",
+     "content": ""
+    }
+   ],
+   "exit": 0,
+   "stream_hits": "remap calls = 49077, expert hits = 156425, misses = 407416 (23654 cold), hit rate = 27.74%",
+   "stream_io": "io per load = read 1.213 ms, upload 2.577 ms, total 3.797 ms (411489 loads, chunk 128 KiB, overlap, pinned)",
+   "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 240852 of 411480 loads (58.53%)",
+   "aborted": null
+  }
+ ]
+}

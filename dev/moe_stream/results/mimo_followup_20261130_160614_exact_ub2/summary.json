@@ -1,0 +1,72 @@
+{
+ "arm": "exact_ub2",
+ "slots": 17,
+ "ub": 2,
+ "env": {
+  "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+  "LLAMA_MOE_STREAM_PREFETCH": "2",
+  "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+  "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+  "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+  "GGML_META_GRAPH_CACHE": "1"
+ },
+ "dir": "mimo_followup_20261130_160614_exact_ub2",
+ "turns": [
+  {
+   "turn": 0,
+   "wall_s": 100.3,
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 24754.264,
+    "prompt_per_token_ms": 278.137797752809,
+    "prompt_per_second": 3.595340180584646,
+    "predicted_n": 256,
+    "predicted_ms": 75562.626,
+    "predicted_per_token_ms": 296.32402352941176,
+    "predicted_per_second": 3.374684199037762
+   },
+   "reasoning": "The question: Raman spectrum of unknown white mineral with strong bands at 1086, 712, 282, 155 cm\u207b\u00b9, effervesces in dilute HCl \u2192 carbonate. Calcite: \u03bd1 symmetric stretch ~1086 cm\u207b\u00b9, \u03bd4 in-plane bend ~712 cm\u207b\u00b9, \u03bd2 out-of-plane bend ~714? Let's recall calcite Raman: 1086 (\u03bd1, CO3 symmetric stretch), 712 (\u03bd4, in-plane bending), 282 (lattice mode, Ca\u2013CO3 translation/libration), 155 (lattice mode, external). Also calcite has \u03bd2 (out-of-plane bend) at ~712? Actually \u03bd2 is IR active, Raman inactive (or weak) in calcite \u2014 the out-of-plane bend \u03bd2 at ~875 cm\u207b\u00b9 is IR active and Raman inactive (it's the \"umbrella\" mode). Wait: \u03bd2 (out-of-plane bending) is at ~875 cm\u207b\u00b9? Let's be careful.\n\nCarbonate ion CO3\u00b2\u207b (D3h",
+   "content": ""
+  },
+  {
+   "turn": 1,
+   "wall_s": 111.6,
+   "timings": {
+    "cache_n": 344,
+    "prompt_n": 336,
+    "prompt_ms": 101718.066,
+    "prompt_per_token_ms": 302.7323392857143,
+    "prompt_per_second": 3.303248018891747,
+    "predicted_n": 32,
+    "predicted_ms": 9898.734,
+    "predicted_per_token_ms": 319.314,
+    "predicted_per_second": 3.1317136110536965
+   },
+   "reasoning": "We need to answer as mineralogist. The second grain: rhombohedral, weak reaction with warm dilute HCl (dolomite reacts",
+   "content": ""
+  },
+  {
+   "turn": 2,
+   "wall_s": 121.6,
+   "timings": {
+    "cache_n": 711,
+    "prompt_n": 368,
+    "prompt_ms": 111737.027,
+    "prompt_per_token_ms": 303.63322554347826,
+    "prompt_per_second": 3.2934472115496685,
+    "predicted_n": 32,
+    "predicted_ms": 9857.582,
+    "predicted_per_token_ms": 317.9865161290323,
+    "predicted_per_second": 3.144787433672882
+   },
+   "reasoning": "We need to identify phases in a mixed vein Raman line scan.\n\nBands:\n- 1085\u20131097 cm\u207b\u00b9",
+   "content": ""
+  }
+ ],
+ "exit": 0,
+ "stream_hits": "remap calls = 49077, expert hits = 156425, misses = 407416 (23654 cold), hit rate = 27.74%",
+ "stream_io": "io per load = read 1.213 ms, upload 2.577 ms, total 3.797 ms (411489 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 240852 of 411480 loads (58.53%)",
+ "aborted": null
+}
