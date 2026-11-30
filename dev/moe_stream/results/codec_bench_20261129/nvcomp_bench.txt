@@ -1,0 +1,45 @@
+layer 3 expert 7: the packer (format 2) 0.9165 of raw, decode 0.047 ms a piece (unpack_bench2)
+   nvCOMP rANS on the bytes as they are, chunks of    16 KiB: 0.9826 of raw, exact True, decode 0.0461 ms a piece, 0.1145 ms all six
+   nvCOMP rANS on the bytes as they are, chunks of    64 KiB: 0.9582 of raw, exact True, decode 0.0449 ms a piece, 0.0960 ms all six
+   nvCOMP rANS on the bytes as they are, chunks of   256 KiB: 0.9522 of raw, exact True, decode 0.0440 ms a piece, 0.0922 ms all six
+   nvCOMP rANS on the bytes as they are, chunks of  1024 KiB: 0.9355 of raw, exact True, decode 0.1290 ms a piece, 0.1434 ms all six
+   nvCOMP rANS, exponents (chunks of   16 KiB) and codes (chunks of   16 KiB) apart: 0.9459 of raw, exact True, decode 0.0633 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of   16 KiB) and codes (chunks of   64 KiB) apart: 0.9229 of raw, exact True, decode 0.0614 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of   16 KiB) and codes (chunks of  256 KiB) apart: 0.9171 of raw, exact True, decode 0.0614 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of   16 KiB) and codes (chunks of 1024 KiB) apart: 0.9013 of raw, exact True, decode 0.1462 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of   64 KiB) and codes (chunks of   64 KiB) apart: 0.9221 of raw, exact True, decode 0.0604 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of   64 KiB) and codes (chunks of  256 KiB) apart: 0.9164 of raw, exact True, decode 0.0604 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of   64 KiB) and codes (chunks of 1024 KiB) apart: 0.9005 of raw, exact True, decode 0.1452 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of  256 KiB) and codes (chunks of  256 KiB) apart: 0.9146 of raw, exact True, decode 0.0695 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of  256 KiB) and codes (chunks of 1024 KiB) apart: 0.8988 of raw, exact True, decode 0.1543 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of 1024 KiB) and codes (chunks of 1024 KiB) apart: 0.8977 of raw, exact True, decode 0.2043 ms a piece (two calls, before re-interleaving)
+layer 35 expert 7: the packer (format 2) 0.9231 of raw, decode 0.047 ms a piece (unpack_bench2)
+   nvCOMP rANS on the bytes as they are, chunks of    16 KiB: 0.9934 of raw, exact True, decode 0.0461 ms a piece, 0.1126 ms all six
+   nvCOMP rANS on the bytes as they are, chunks of    64 KiB: 0.9689 of raw, exact True, decode 0.0449 ms a piece, 0.0952 ms all six
+   nvCOMP rANS on the bytes as they are, chunks of   256 KiB: 0.9628 of raw, exact True, decode 0.0440 ms a piece, 0.0911 ms all six
+   nvCOMP rANS on the bytes as they are, chunks of  1024 KiB: 0.9461 of raw, exact True, decode 0.1280 ms a piece, 0.1430 ms all six
+   nvCOMP rANS, exponents (chunks of   16 KiB) and codes (chunks of   16 KiB) apart: 0.9561 of raw, exact True, decode 0.0612 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of   16 KiB) and codes (chunks of   64 KiB) apart: 0.9330 of raw, exact True, decode 0.0601 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of   16 KiB) and codes (chunks of  256 KiB) apart: 0.9272 of raw, exact True, decode 0.0594 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of   16 KiB) and codes (chunks of 1024 KiB) apart: 0.9116 of raw, exact True, decode 0.1442 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of   64 KiB) and codes (chunks of   64 KiB) apart: 0.9322 of raw, exact True, decode 0.0601 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of   64 KiB) and codes (chunks of  256 KiB) apart: 0.9265 of raw, exact True, decode 0.0594 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of   64 KiB) and codes (chunks of 1024 KiB) apart: 0.9108 of raw, exact True, decode 0.1442 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of  256 KiB) and codes (chunks of  256 KiB) apart: 0.9246 of raw, exact True, decode 0.0663 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of  256 KiB) and codes (chunks of 1024 KiB) apart: 0.9090 of raw, exact True, decode 0.1511 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of 1024 KiB) and codes (chunks of 1024 KiB) apart: 0.9078 of raw, exact True, decode 0.1943 ms a piece (two calls, before re-interleaving)
+layer 66 expert 7: the packer (format 2) 0.9258 of raw, decode 0.047 ms a piece (unpack_bench2)
+   nvCOMP rANS on the bytes as they are, chunks of    16 KiB: 0.9961 of raw, exact True, decode 0.0461 ms a piece, 0.1137 ms all six
+   nvCOMP rANS on the bytes as they are, chunks of    64 KiB: 0.9716 of raw, exact True, decode 0.0450 ms a piece, 0.0952 ms all six
+   nvCOMP rANS on the bytes as they are, chunks of   256 KiB: 0.9655 of raw, exact True, decode 0.0440 ms a piece, 0.0919 ms all six
+   nvCOMP rANS on the bytes as they are, chunks of  1024 KiB: 0.9489 of raw, exact True, decode 0.1290 ms a piece, 0.1434 ms all six
+   nvCOMP rANS, exponents (chunks of   16 KiB) and codes (chunks of   16 KiB) apart: 0.9589 of raw, exact True, decode 0.0625 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of   16 KiB) and codes (chunks of   64 KiB) apart: 0.9358 of raw, exact True, decode 0.0604 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of   16 KiB) and codes (chunks of  256 KiB) apart: 0.9300 of raw, exact True, decode 0.0604 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of   16 KiB) and codes (chunks of 1024 KiB) apart: 0.9145 of raw, exact True, decode 0.1454 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of   64 KiB) and codes (chunks of   64 KiB) apart: 0.9351 of raw, exact True, decode 0.0596 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of   64 KiB) and codes (chunks of  256 KiB) apart: 0.9292 of raw, exact True, decode 0.0596 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of   64 KiB) and codes (chunks of 1024 KiB) apart: 0.9137 of raw, exact True, decode 0.1446 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of  256 KiB) and codes (chunks of  256 KiB) apart: 0.9274 of raw, exact True, decode 0.0676 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of  256 KiB) and codes (chunks of 1024 KiB) apart: 0.9119 of raw, exact True, decode 0.1526 ms a piece (two calls, before re-interleaving)
+   nvCOMP rANS, exponents (chunks of 1024 KiB) and codes (chunks of 1024 KiB) apart: 0.9107 of raw, exact True, decode 0.1986 ms a piece (two calls, before re-interleaving)

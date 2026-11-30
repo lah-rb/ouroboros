@@ -1594,3 +1594,34 @@ Each text against the exact configuration's own logits (format-2 packing on in e
 - So the operator's reading is right as far as 0.5: what the lean changes there is the kind of difference that reordered arithmetic makes. Beyond 1 it is a cost in how well the model predicts text it has not seen.
 - **What this does not measure:** accuracy on reasoning tasks in free generation. These are teacher-forced, token by token; small differences could compound over 1,000 tokens of reasoning, though NCCL's do as well. One prompt's answers stay sound mineralogy at every lean up to 4.
 - **The trade, on format 2:** exact 3.3 tok/s; **lean 0.5 5.5 tok/s with no measurable cost**; lean 1 7.0 tok/s for about 2 % perplexity; lean 2 9.7 tok/s for about 8 %.
+
+## Step 28: the decode kernel, the alternatives to it, and what the lean does (2026-11-29, night)
+
+The operator (2026-11-29): "Which kernel did you use? Are there competative kernels to also test? Can you explain what the lean mechanism does to achieve the speedup?"
+
+**The kernels in use.** The expert matrix products are llama.cpp's own, unchanged: at one token a layer's eight experts go through `mul_mat_vec_q` with the MXFP4 × Q8_1 dot product (`vec_dot_mxfp4_q8_1`), reading the weights from the cache slots. The decode of the packed weights is mine, `k_moe_unpack2` in `patch_packed.py`: a canonical Huffman code with two tables (a block's exponent byte, its sixteen code bytes) and codes of at most 12 bits, so one lookup in a 4,096-entry table decodes a byte. One GPU thread a chunk of 8 blocks (136 output bytes); a warp's 32 threads find their start in the stream by adding up the chunks' lengths with shuffles. Each block of 128 threads copies the 16 KB of tables into shared memory 16 bytes a load; the stream is read 32 bits at a time with the next word fetched ahead, and the output written 32 bits at a time. It runs on a second CUDA stream that waits for each piece's copy by an event, so a piece is decoded while the next is copied.
+
+**How much better could any lossless coder do?** (`entropy_bounds.py`, `results/codec_bench_20261129/entropy_bounds.txt`, 27 slabs of three layers):
+- The order-0 entropy of the packer's own model (exponent byte and code bytes apart) is 3.80 bits a weight, **0.894** of MXFP4's 4.25; the packer reaches 0.915 over the whole model. The 2 % between is Huffman's whole-bit codes (an exponent byte carries 0.6–2.2 bits but costs at least 1) and the chunks' lengths and padding.
+- A coder that models context gains a little more: a code byte given its block's exponent carries 0.07–0.33 bits less than on its own (7.54 against 7.62 in most layers); given the byte before it 0.01–0.1 less; given its position in the block nothing; the nibbles of a byte are nearly independent. With the best context for each, **0.881**.
+- So any coder can save at most about 3.5 % more bytes than the packer, a practical one perhaps half of that.
+
+**nvCOMP, NVIDIA's GPU compression library** (`nvcomp_bench.cu` / `.py`, `nvidia-nvcomp-cu12` 5.0.0.6 in a scratch environment, `results/codec_bench_20261129/nvcomp_bench.txt`): its rANS coder is the strongest general GPU entropy coder at hand. On one expert's six pieces, every round trip exact:
+
+| layer 35, expert 7 | of raw | decode of a piece |
+|---|---|---|
+| the packer, format 2 | **0.923** | **0.047 ms** |
+| nvCOMP rANS on the bytes as they are, chunks of 16 KiB – 1 MiB | 0.993 – 0.946 | 0.046 – 0.129 ms |
+| nvCOMP rANS, exponent and code bytes as two streams, chunks of 256 KiB | 0.925 | 0.059–0.067 ms, then a pass to interleave them again |
+| nvCOMP rANS, the two streams, code chunks of 1 MiB | 0.911 | 0.145 ms |
+
+Layers 3 and 66 the same way. On the bytes as they are it loses 3–7 %: one table for all bytes throws away what the exponent byte's low entropy gives. Split like the packer it reaches the packer's size at a third more decode time, and is 1.3 % smaller only with chunks so large that its decode takes three times as long. On a layer 1.3 % fewer bytes is about 0.05 ms of the 3.66 ms of copies, and the longer decode adds 0.1 ms to the tail: nvCOMP loses here. Not tested, and why: DietGPU (Meta's GPU rANS) is the same kind of coder; DFloat11's decoder is a Huffman decoder like this one with smaller tables (it codes BF16 exponents); self-synchronizing Huffman decoders do without the lengths, which cost 1.2 %. None of them can pass the bound above. The one candidate with room is a coder of my own: rANS with the code bytes' tables chosen by the block's exponent, which could take the packer from 0.915 to about 0.89 for perhaps 2 % of speed, if its decode is as fast.
+
+**What the lean does.**
+- In every layer the router scores all 384 experts from the token's state and the top 8 run; their outputs are mixed by weights from those scores (MiMo: a sigmoid of the score, then a per-expert selection bias for the choice only, the eight weights normalized).
+- The cards hold only 17 of a layer's 384 experts. Every chosen expert that is not among them has to be loaded (20 MB: from the RAM cache or the drives, then over the links) before the layer can run, and that is 90 % of a token's time.
+- The lean adds d to the score of every expert already in the layer's slots, for the choice of the eight only. The mixing weights stay the router's own. So where a loaded expert's score is within d of the eighth choice that is not loaded, the loaded one runs in its place, mixed in by its own (slightly lower) weight.
+- That is cheap because the choices near the cut are close: a token's 384 scores spread by about one logit, and the experts ranked 7th to 12th sit within small fractions of that. The replay of step 22 kept 99.5 % of the router's weight at d = 0.2 while changing 16 % of the chosen experts.
+- It feeds itself: an expert that is kept in a slot is a candidate again at the next token, so the slots' hit rate rises and the loads fall (on format 2, 118,370 loads in 256 tokens exact, 65,289 at 0.5, 28,644 at 2). A token is about 36 ms plus 69 times the stall, and the stall follows the loads: 3.78 ms a layer exact, 2.02 at 0.5, 0.86 at 2, hence 305 → 183 → 103 ms a token.
+- What it costs is that a token is computed with a somewhat different set of experts. Up to 0.5 the swapped experts are ones the router barely preferred and the perplexity does not move (step 27); from about 1 on the lean starts replacing experts that mattered.
+- One thing it leaves on the table: the read-ahead and the upload-ahead still guess from the plain scores, so under a lean they guess less well (upload-ahead 90 → 75 % used at 0.5). A lookahead that applies the lean as well would guess better.
