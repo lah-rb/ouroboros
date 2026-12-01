@@ -77,9 +77,40 @@ foreach(fn
         llama_model_n_embd_inp llama_model_n_embd_out llama_model_n_layer_nextn llama_model_n_swa
         llama_model_n_cls_out llama_model_n_expert llama_model_is_hybrid llama_model_is_diffusion
         llama_vocab_get_add_sep llama_vocab_mask llama_model_target_layer_ids llama_set_embeddings_nextn
-        llama_get_embeddings_nextn_ith llama_get_embeddings_layer_inp llama_n_ctx_seq llama_n_rs_seq)
+        llama_get_embeddings_nextn_ith llama_get_embeddings_layer_inp llama_n_ctx_seq llama_n_rs_seq
+        llama_sampler_init_temp_ext llama_sampler_init_xtc llama_sampler_init_top_n_sigma
+        llama_sampler_init_grammar_lazy_patterns llama_sampler_init_dry llama_sampler_init_infill
+        llama_sampler_init_adaptive_p)
     ouro_have_fn(${fn})
 endforeach()
+
+# libmtmd (tools/mtmd, or examples/mtmd in older trees and in ik_llama.cpp)
+set(MTMD_DIR "")
+foreach(d tools/mtmd examples/mtmd)
+    if (NOT MTMD_DIR AND EXISTS "${LLAMA_SRC}/${d}/mtmd.h" AND EXISTS "${LLAMA_SRC}/${d}/mtmd-helper.h")
+        set(MTMD_DIR "${LLAMA_SRC}/${d}")
+    endif()
+endforeach()
+find_library(LIB_MTMD NAMES mtmd PATHS "${LLAMA_BUILD_DIR}/bin" "${LLAMA_BUILD_DIR}/tools/mtmd" NO_DEFAULT_PATH)
+if (MTMD_DIR AND LIB_MTMD)
+    list(APPEND OURO_DEFS "OURO_HAVE_MTMD=1")
+    file(READ "${MTMD_DIR}/mtmd-helper.h" MTMD_HELPER_H)
+    string(FIND "${MTMD_HELPER_H}" "mtmd_helper_bitmap_wrapper" pos)
+    if (pos GREATER -1)
+        list(APPEND OURO_DEFS "OURO_HAVE_MTMD_BITMAP_WRAPPER=1")
+    else()
+        list(APPEND OURO_DEFS "OURO_HAVE_MTMD_BITMAP_WRAPPER=0")
+    endif()
+    string(FIND "${MTMD_HELPER_H}" "mtmd_helper_post_decode_callback" pos)
+    if (pos GREATER -1)
+        list(APPEND OURO_DEFS "OURO_HAVE_MTMD_DECODE_CB=1")
+    else()
+        list(APPEND OURO_DEFS "OURO_HAVE_MTMD_DECODE_CB=0")
+    endif()
+else()
+    list(APPEND OURO_DEFS "OURO_HAVE_MTMD=0")
+    set(LIB_MTMD "")
+endif()
 
 list(APPEND OURO_DEFS "OURO_TREE_DESC=\"${OURO_TREE_DESC}\"" "OURO_TREE_COMMIT=\"${OURO_TREE_COMMIT}\"")
 message(STATUS "ouro_llama against ${LLAMA_SRC} (${OURO_TREE_DESC}): ${OURO_DEFS}")
@@ -91,9 +122,9 @@ find_library(LIB_GGML_BASE NAMES ggml-base PATHS "${LLAMA_BUILD_DIR}/bin" "${LLA
 
 add_library(ouro_llama SHARED ouro_llama.cpp)
 target_include_directories(ouro_llama PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}" "${LLAMA_SRC}/include" "${LLAMA_SRC}/ggml/include" "${LLAMA_SRC}/src")
+    "${CMAKE_CURRENT_SOURCE_DIR}" "${LLAMA_SRC}/include" "${LLAMA_SRC}/ggml/include" "${LLAMA_SRC}/src" ${MTMD_DIR})
 target_compile_definitions(ouro_llama PRIVATE ${OURO_DEFS})
 target_compile_options(ouro_llama PRIVATE -Wall -Wextra -Wno-unused-parameter)
-target_link_libraries(ouro_llama PRIVATE "${LIB_LLAMA}" "${LIB_GGML}" "${LIB_GGML_BASE}" ${CMAKE_DL_LIBS})
+target_link_libraries(ouro_llama PRIVATE "${LIB_LLAMA}" "${LIB_GGML}" "${LIB_GGML_BASE}" ${LIB_MTMD} ${CMAKE_DL_LIBS})
 # a bundle keeps the shim beside the tree's libraries
 set_target_properties(ouro_llama PROPERTIES BUILD_RPATH "\$ORIGIN" INSTALL_RPATH "\$ORIGIN" BUILD_WITH_INSTALL_RPATH ON)

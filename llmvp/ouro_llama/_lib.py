@@ -44,6 +44,7 @@ CAPS = {
     "n_rs_seq": 1 << 9,
     "load_mode": 1 << 10,
     "batch_ext": 1 << 11,
+    "ctx_other": 1 << 12,
 }
 
 OK, ERR_UNKNOWN_KEY, ERR_UNSUPPORTED, ERR_BAD_VALUE, ERR_FULL, ERR_ARG = (
@@ -74,6 +75,30 @@ c_int32_p = POINTER(c_int32)
 c_uint8_p = POINTER(c_uint8)
 c_double_p = POINTER(c_double)
 LOG_CB = ctypes.CFUNCTYPE(None, c_int32, c_char_p, c_void_p)
+
+
+class TokenData(ctypes.Structure):
+    """ouro_token_data (= llama_token_data's layout, asserted in the shim)."""
+
+    _fields_ = [("id", c_int32), ("logit", c_float), ("p", c_float)]
+
+
+class TokenDataArray(ctypes.Structure):
+    """ouro_token_data_array (= llama_token_data_array's layout)."""
+
+    _fields_ = [
+        ("data", POINTER(TokenData)),
+        ("size", c_size_t),
+        ("selected", ctypes.c_int64),
+        ("sorted", c_bool),
+    ]
+
+
+APPLY_CB = ctypes.CFUNCTYPE(None, POINTER(TokenDataArray), c_void_p)
+ACCEPT_CB = ctypes.CFUNCTYPE(None, c_int32, c_void_p)
+RESET_CB = ctypes.CFUNCTYPE(None, c_void_p)
+c_char_pp = POINTER(c_char_p)
+c_size_p = POINTER(c_size_t)
 
 # name: (restype, argtypes)
 SIGNATURES: dict[str, tuple] = {
@@ -200,6 +225,74 @@ SIGNATURES: dict[str, tuple] = {
     "ouro_batch_set_logits": (c_int32, [c_void_p, c_int32, c_bool]),
     "ouro_batch_pos": (c_int32, [c_void_p, c_int32]),
     "ouro_batch_token": (c_int32, [c_void_p, c_int32]),
+    # linked contexts, sampling, multimodal (M2)
+    "ouro_params_set_ctx_other": (c_int32, [c_void_p, c_void_p]),
+    "ouro_sampler_chain_new": (c_void_p, [c_bool]),
+    "ouro_sampler_chain_add": (c_int32, [c_void_p, c_void_p]),
+    "ouro_sampler_chain_n": (c_int32, [c_void_p]),
+    "ouro_sampler_greedy": (c_void_p, []),
+    "ouro_sampler_dist": (c_void_p, [c_uint32]),
+    "ouro_sampler_top_k": (c_void_p, [c_int32]),
+    "ouro_sampler_top_p": (c_void_p, [c_float, c_size_t]),
+    "ouro_sampler_min_p": (c_void_p, [c_float, c_size_t]),
+    "ouro_sampler_typical": (c_void_p, [c_float, c_size_t]),
+    "ouro_sampler_temp": (c_void_p, [c_float]),
+    "ouro_sampler_temp_ext": (c_void_p, [c_float, c_float, c_float]),
+    "ouro_sampler_xtc": (c_void_p, [c_float, c_float, c_size_t, c_uint32]),
+    "ouro_sampler_top_n_sigma": (c_void_p, [c_float]),
+    "ouro_sampler_mirostat": (c_void_p, [c_int32, c_uint32, c_float, c_float, c_int32]),
+    "ouro_sampler_mirostat_v2": (c_void_p, [c_uint32, c_float, c_float]),
+    "ouro_sampler_grammar": (c_void_p, [c_void_p, c_char_p, c_char_p]),
+    "ouro_sampler_grammar_lazy": (
+        c_void_p,
+        [c_void_p, c_char_p, c_char_p, c_char_pp, c_size_t, c_int32_p, c_size_t],
+    ),
+    "ouro_sampler_penalties": (c_void_p, [c_int32, c_int32, c_float, c_float, c_float]),
+    "ouro_sampler_dry": (
+        c_void_p,
+        [c_void_p, c_float, c_float, c_int32, c_int32, c_char_pp, c_size_t],
+    ),
+    "ouro_sampler_logit_bias": (c_void_p, [c_int32, c_int32, c_int32_p, c_float_p]),
+    "ouro_sampler_infill": (c_void_p, [c_void_p]),
+    "ouro_sampler_adaptive_p": (c_void_p, [c_float, c_float, c_uint32]),
+    "ouro_sampler_custom": (
+        c_void_p,
+        [c_char_p, APPLY_CB, ACCEPT_CB, RESET_CB, c_void_p],
+    ),
+    "ouro_sampler_apply": (None, [c_void_p, POINTER(TokenDataArray)]),
+    "ouro_sampler_accept": (None, [c_void_p, c_int32]),
+    "ouro_sampler_reset": (None, [c_void_p]),
+    "ouro_sampler_clone": (c_void_p, [c_void_p]),
+    "ouro_sampler_free": (None, [c_void_p]),
+    "ouro_sampler_get_seed": (c_uint32, [c_void_p]),
+    "ouro_sampler_sample": (c_int32, [c_void_p, c_void_p, c_int32]),
+    "ouro_mtmd_init": (c_void_p, [c_char_p, c_void_p, c_void_p]),
+    "ouro_mtmd_free": (None, [c_void_p]),
+    "ouro_mtmd_default_marker": (c_char_p, []),
+    "ouro_mtmd_use_mrope": (c_bool, [c_void_p]),
+    "ouro_mtmd_use_non_causal": (c_bool, [c_void_p, c_void_p]),
+    "ouro_mtmd_support_vision": (c_bool, [c_void_p]),
+    "ouro_mtmd_bitmap_from_buf": (c_void_p, [c_void_p, c_uint8_p, c_size_t]),
+    "ouro_bitmap_free": (None, [c_void_p]),
+    "ouro_mtmd_tokenize": (
+        c_void_p,
+        [c_void_p, c_char_p, c_bool, c_bool, POINTER(c_void_p), c_size_t, c_int32_p],
+    ),
+    "ouro_chunks_size": (c_size_t, [c_void_p]),
+    "ouro_chunks_get": (c_void_p, [c_void_p, c_size_t]),
+    "ouro_chunks_free": (None, [c_void_p]),
+    "ouro_chunk_type": (c_int32, [c_void_p]),
+    "ouro_chunk_text_tokens": (c_int32_p, [c_void_p, c_size_p]),
+    "ouro_chunk_n_tokens": (c_size_t, [c_void_p]),
+    "ouro_chunk_n_pos": (c_int32, [c_void_p]),
+    "ouro_chunk_copy": (c_void_p, [c_void_p]),
+    "ouro_chunk_free": (None, [c_void_p]),
+    "ouro_mtmd_encode_chunk": (c_int32, [c_void_p, c_void_p]),
+    "ouro_mtmd_output_embd": (c_float_p, [c_void_p]),
+    "ouro_mtmd_decode_image_chunk": (
+        c_int32,
+        [c_void_p, c_void_p, c_void_p, c_float_p, c_int32, c_int32, c_int32, c_int32_p],
+    ),
 }
 
 

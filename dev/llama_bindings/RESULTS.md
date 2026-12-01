@@ -77,3 +77,60 @@ Notes:
 - Upstream has its own GPU cache for MoE experts kept in host memory (#29887, #30112 multi-GPU, #30966 misses run
   on the CPU; Oct–Nov 2026), now settable through the shim (`moe_cache_size`, `moe_cache_cpu_share`). It is not the
   MiMo regime (1 TB streamed from NVMe, not held in RAM), but M5 should measure it beside the streaming tree.
+
+## M2: sampling, multimodal, DFlash hooks, turn checkpoints (2026-12-01)
+
+The operator (2026-12-01): "That looks good and is roughly the update burden I expected this move to take on.
+Continue to step 2."
+
+The gate was set in PLAN.md before the work: each piece byte-identical to the fork on its own probe, over the
+same bundle. No timestamped forecast was written before these runs; the gate is an identity, not an estimate.
+
+What was added: the shim's sampler surface (llama.cpp's constructors, the chain, apply / accept / reset / clone,
+a callback sampler; the candidate structs asserted at compile time to keep llama.cpp's layout), linked contexts
+(`ctx_other`, for drafters), and libmtmd (init, marker, bitmaps, tokenize into chunks, chunk inspection, encode,
+mtmd's image-decode helper); in the package, `sampling.py` (a step-for-step port of the fork's LlamaSamplingParams /
+LlamaSamplingContext / LlamaSampler / CustomSampler / GrammarSampler / LlamaTokenDataArray), `mtmd.py`, and the
+DFlash hooks and `other=` on `Context`. The same source builds against both trees with no tree-specific code.
+
+### Results (run `~/tmp/llama_bindings/m2_final/`; `m2_probe.py`)
+
+**All gates PASSED** on the final code, in one chain: gate (a) again (4 / 4), the M2 probes (6 / 6), and M1b's
+perplexity gate on upstream (4 / 4).
+
+| probe | model | fork vs ouro | what it covered |
+|---|---|---|---|
+| sampling | Qwen2.5-7B | identical | 9 chains × 40 tokens: greedy, default, penalties, DRY, logit bias (finite − / + and a ban), top-n-sigma, mirostat 2, a GBNF grammar (answers "yes because …"), think-hold through LLMVP's own `ThinkHoldSampler` |
+| checkpoint | Qwen3.5-9B (hybrid) | identical | `turn_checkpoint.py`'s sequence: 52.7 MB partial state, restore, tail rm; the 24 tokens after restore equal the 24 before |
+| checkpoint | Gemma-4-12B (SWA) | identical | the same with a 196.6 MB partial (SWA) state; rollback exact |
+| dflash | muse-30B + drafter | identical | 5 target layers injected after every decode, 12 draft-verify-rollback steps, every draft and verify logits row |
+| vision | muse-30B + projector | identical | 2,835-token image through the embedding-batch install; reads the table's mineral headers |
+| vision | Gemma-4-12B + projector | identical | 962-token image through mtmd's atomic helper (non-causal); reads the same headers |
+
+On upstream, through ouro alone, every probe runs with no change to the shim: greedy sampling is token-identical to
+the pinned tree; seeded chains drift with upstream's logits; the grammar holds; checkpoint rollback is exact;
+DFlash runs (acceptance 0.36 against 0.17 pinned on this text, 36 drafted tokens each, so noisy); vision chunks
+the image identically and gives the same answer text.
+
+The DFlash probe's 17 % acceptance is far under the ~54 % LLMVP measured live on chat answers. It is the same on
+both sides, so it says nothing about the bindings; the probe continues raw document text, which a drafter predicts
+badly. It is not a measure of the drafter.
+
+### Found on the way
+
+- **The fork corrupts memory under XTC.** XTC narrows the candidates by moving their data pointer; the fork's
+  `sample()` then reads the token at the unmoved index (a wrong token) and never resets the pointer, so the next
+  step writes past its buffer (`corrupted double-linked list`, reproduced on the fork's own installed wheel). LLMVP
+  never enables XTC (`xtc_probability` stays 0, and the sampler returns at once), so production is not affected.
+  ouro_llama resets the pointer and reads through it; its Python path equals llama.cpp's own `llama_sampler_sample`
+  under XTC, and LLMVP's suite now tests the reset.
+- **Kept as the fork has it, to fix after the migration:** a logit bias is applied twice (by the chain's bias
+  sampler and again on the candidates), so finite biases count double; bans are unaffected.
+- **Not ported:** the fork's `ReasoningBudgetSampler` (no config sets `reasoning_budget`; the fork's version turns
+  logits into NaN); ouro raises if asked for it. The fork's `HybridCheckpointCache` is dormant in LLMVP
+  (`ctx_checkpoints: 0`; rollback is `turn_checkpoint.py` on the state calls, covered above), so it was not ported.
+- **LLMVP bug (pre-existing, not fixed here):** in batched mode a grammar arrives as a string and
+  `build_sampling_params` reads `grammar._grammar` from it, which raises, so every grammar-constrained batched
+  request fails. M3's port takes the string directly.
+- Left for M3: the dedicated vision path (the fork's Python chat-handler classes); it can likely be rebuilt on the
+  same mtmd calls the batched path uses.

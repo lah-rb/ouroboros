@@ -48,6 +48,7 @@ def test_resolve_bundle_looks_names_up_under_the_backends_root(tmp_path, monkeyp
 
 
 CONTRACT = textwrap.dedent("""
+    import numpy as np
     import ouro_llama as ol
     from ouro_llama import _lib
     b = ol.load(BUNDLE)
@@ -88,10 +89,53 @@ CONTRACT = textwrap.dedent("""
     bt.close()
 
     eb = ol.Batch(2, 8, 1)
-    import numpy as np
     assert eb.add_embeddings(np.ones((2, 8), np.float32), [0, 1], [0], [False, True]) == 0
     raises(ValueError, lambda: eb.add_embeddings(np.ones(7, np.float32), [2], [0]))
     eb.close()
+    # sampling, CPU only: a chain over a candidate buffer, a callback sampler, and the XTC pointer reset
+    from ouro_llama.sampling import TokenDataArrayBuffer
+    lib = b.lib
+    logits = np.arange(16, dtype=np.float32)  # token 15 scores highest
+    buf = TokenDataArrayBuffer(n_vocab=16)
+
+    def pick(chain):
+        buf.copy_logits(logits)
+        lib.ouro_sampler_apply(chain.sampler, ctypes.byref(buf.candidates))
+        return int(buf.candidates.data[buf.candidates.selected].id)
+
+    import ctypes
+    ch = ol.Sampler()
+    ch.add_logit_bias(16, [ol.LogitBias(15, float("-inf"))])
+    ch.add_greedy()
+    assert pick(ch) == 14
+    ch.close()
+    seen = []
+
+    def ban13(cur):
+        seen.append(int(cur.size))
+        for i in range(int(cur.size)):
+            if cur.data[i].id == 13:
+                cur.data[i].logit = -1e30
+
+    cs = ol.CustomSampler(apply_func=ban13, name="ban13")
+    ch = ol.Sampler()
+    ch.add_logit_bias(16, [ol.LogitBias(15, float("-inf")), ol.LogitBias(14, float("-inf"))])
+    ch.add_custom(cs)
+    ch.add_greedy()
+    assert pick(ch) == 12 and seen == [16]
+    raises(RuntimeError, ch.clone)  # a chain holding a Python sampler cannot be cloned
+    ch.close()
+    # XTC with p = 1 and threshold 0 moves the data pointer past all but min_keep tokens; the next copy resets it
+    base = ctypes.addressof(buf.candidates.data.contents)
+    ch = ol.Sampler()
+    ch.add_xtc(1.0, 0.0, 1, 5)
+    ch.add_greedy()
+    t = pick(ch)
+    assert ctypes.addressof(buf.candidates.data.contents) != base and 0 <= t < 16
+    buf.copy_logits(logits)
+    assert ctypes.addressof(buf.candidates.data.contents) == base and buf.candidates.size == 16
+    ch.close()
+    assert b.has("sampler_api") and b.has("ctx_other")
     print("CONTRACT OK")
     """)
 

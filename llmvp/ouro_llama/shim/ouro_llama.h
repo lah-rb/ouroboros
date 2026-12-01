@@ -59,6 +59,7 @@ typedef int32_t ouro_seq;
 #define OURO_CAP_N_RS_SEQ       (1ull << 9)  // recurrent-state snapshots per sequence (n_rs_seq)
 #define OURO_CAP_LOAD_MODE      (1ull << 10) // load_mode enum (else use_mmap / use_mlock booleans)
 #define OURO_CAP_BATCH_EXT      (1ull << 11) // decodes go through llama_batch_ext + llama_process (else llama_batch)
+#define OURO_CAP_CTX_OTHER      (1ull << 12) // linked contexts (ouro_params_set_ctx_other: DFlash / MTP drafters)
 
 OURO_API int32_t      ouro_abi_version(void);
 OURO_API uint64_t     ouro_caps(void);
@@ -212,6 +213,119 @@ OURO_API int32_t      ouro_batch_add_embd(ouro_batch * b, const float * rows, co
 OURO_API int32_t      ouro_batch_set_logits(ouro_batch * b, int32_t i, bool v);
 OURO_API ouro_pos     ouro_batch_pos(const ouro_batch * b, int32_t i);
 OURO_API ouro_token   ouro_batch_token(const ouro_batch * b, int32_t i);
+
+// ---- linked contexts (DFlash / MTP drafters) ----------------------------------------------------------------------
+// A drafter context reads another context's state (its output weights, its layer inputs): set before ouro_context_new.
+// The other context must outlive the drafter.
+
+OURO_API int32_t ouro_params_set_ctx_other(ouro_params * cparams, ouro_context * other);
+
+// ---- sampling (OURO_CAP_SAMPLER_API) ------------------------------------------------------------------------------
+// An ouro_sampler is a llama_sampler: a single sampler or a chain. A chain owns what is added to it. The candidate
+// structs have llama.cpp's layout (checked at compile time against the tree), so a sampler applies to them in place.
+
+typedef struct ouro_sampler ouro_sampler;
+
+typedef struct ouro_token_data {
+    ouro_token id;
+    float      logit;
+    float      p;
+} ouro_token_data;
+
+typedef struct ouro_token_data_array {
+    ouro_token_data * data;
+    size_t            size;
+    int64_t           selected; // index into data after sampling, -1 before
+    bool              sorted;
+} ouro_token_data_array;
+
+OURO_API ouro_sampler * ouro_sampler_chain_new(bool no_perf);
+OURO_API int32_t        ouro_sampler_chain_add(ouro_sampler * chain, ouro_sampler * s); // the chain takes ownership
+OURO_API int32_t        ouro_sampler_chain_n(const ouro_sampler * chain);
+
+// constructors (NULL, with ouro_last_error set, if the tree lacks the sampler)
+OURO_API ouro_sampler * ouro_sampler_greedy(void);
+OURO_API ouro_sampler * ouro_sampler_dist(uint32_t seed);
+OURO_API ouro_sampler * ouro_sampler_top_k(int32_t k);
+OURO_API ouro_sampler * ouro_sampler_top_p(float p, size_t min_keep);
+OURO_API ouro_sampler * ouro_sampler_min_p(float p, size_t min_keep);
+OURO_API ouro_sampler * ouro_sampler_typical(float p, size_t min_keep);
+OURO_API ouro_sampler * ouro_sampler_temp(float t);
+OURO_API ouro_sampler * ouro_sampler_temp_ext(float t, float delta, float exponent);
+OURO_API ouro_sampler * ouro_sampler_xtc(float p, float t, size_t min_keep, uint32_t seed);
+OURO_API ouro_sampler * ouro_sampler_top_n_sigma(float n);
+OURO_API ouro_sampler * ouro_sampler_mirostat(int32_t n_vocab, uint32_t seed, float tau, float eta, int32_t m);
+OURO_API ouro_sampler * ouro_sampler_mirostat_v2(uint32_t seed, float tau, float eta);
+OURO_API ouro_sampler * ouro_sampler_grammar(const ouro_model * m, const char * gbnf, const char * root);
+OURO_API ouro_sampler * ouro_sampler_grammar_lazy(const ouro_model * m, const char * gbnf, const char * root,
+                                                  const char ** patterns, size_t n_patterns,
+                                                  const ouro_token * tokens, size_t n_tokens);
+OURO_API ouro_sampler * ouro_sampler_penalties(int32_t n_vocab, int32_t last_n, float repeat, float freq, float present);
+OURO_API ouro_sampler * ouro_sampler_dry(const ouro_model * m, float multiplier, float base, int32_t allowed_length,
+                                         int32_t last_n, const char ** breakers, size_t n_breakers);
+OURO_API ouro_sampler * ouro_sampler_logit_bias(int32_t n_vocab, int32_t n, const ouro_token * tokens, const float * biases);
+OURO_API ouro_sampler * ouro_sampler_infill(const ouro_model * m);
+OURO_API ouro_sampler * ouro_sampler_adaptive_p(float target, float decay, uint32_t seed);
+
+// a sampler backed by callbacks (Python's think-hold, for one); callbacks may be NULL except apply. It cannot be
+// cloned (ouro_sampler_clone returns NULL for it or for a chain holding it).
+typedef void (*ouro_sampler_apply_cb)(ouro_token_data_array * cur, void * user);
+typedef void (*ouro_sampler_accept_cb)(ouro_token token, void * user);
+typedef void (*ouro_sampler_reset_cb)(void * user);
+OURO_API ouro_sampler * ouro_sampler_custom(const char * name, ouro_sampler_apply_cb apply, ouro_sampler_accept_cb accept,
+                                            ouro_sampler_reset_cb reset, void * user);
+
+OURO_API void           ouro_sampler_apply(ouro_sampler * s, ouro_token_data_array * cur);
+OURO_API void           ouro_sampler_accept(ouro_sampler * s, ouro_token token);
+OURO_API void           ouro_sampler_reset(ouro_sampler * s);
+OURO_API ouro_sampler * ouro_sampler_clone(const ouro_sampler * s);
+OURO_API void           ouro_sampler_free(ouro_sampler * s);
+OURO_API uint32_t       ouro_sampler_get_seed(const ouro_sampler * s);
+OURO_API ouro_token     ouro_sampler_sample(ouro_sampler * s, ouro_context * c, int32_t idx); // llama_sampler_sample
+
+// ---- multimodal (OURO_CAP_MTMD) -----------------------------------------------------------------------------------
+// libmtmd: a projector context bound to a model, media bitmaps, prompts tokenized into text and media chunks, the
+// media encoder, and the helper that decodes an encoded image chunk into a context (batching it, switching to
+// non-causal attention where the model needs it).
+
+typedef struct ouro_mtmd   ouro_mtmd;
+typedef struct ouro_bitmap ouro_bitmap;
+typedef struct ouro_chunks ouro_chunks;
+typedef struct ouro_chunk  ouro_chunk;
+
+// mtmd options (ouro_params kind 2): use_gpu, print_timings, n_threads, warmup, flash_attn (auto|on|off),
+// image_min_tokens, image_max_tokens, batch_max_tokens
+#define OURO_PARAMS_MTMD 2
+#define OURO_CHUNK_TEXT  0
+#define OURO_CHUNK_IMAGE 1
+#define OURO_CHUNK_AUDIO 2
+
+OURO_API ouro_mtmd *        ouro_mtmd_init(const char * mmproj_path, const ouro_model * m, const ouro_params * mparams);
+OURO_API void               ouro_mtmd_free(ouro_mtmd * x);
+OURO_API const char *       ouro_mtmd_default_marker(void);
+OURO_API bool               ouro_mtmd_use_mrope(const ouro_mtmd * x);
+OURO_API bool               ouro_mtmd_use_non_causal(const ouro_mtmd * x, const ouro_chunk * chunk);
+OURO_API bool               ouro_mtmd_support_vision(const ouro_mtmd * x);
+OURO_API ouro_bitmap *      ouro_mtmd_bitmap_from_buf(const ouro_mtmd * x, const uint8_t * buf, size_t len); // image / audio file bytes
+OURO_API void               ouro_bitmap_free(ouro_bitmap * b);
+// NULL on failure with *rc set to mtmd_tokenize's status (1 = marker / bitmap count mismatch, 2 = preprocess failed)
+OURO_API ouro_chunks *      ouro_mtmd_tokenize(ouro_mtmd * x, const char * text, bool add_special, bool parse_special,
+                                               ouro_bitmap ** bitmaps, size_t n_bitmaps, int32_t * rc);
+OURO_API size_t             ouro_chunks_size(const ouro_chunks * cs);
+OURO_API const ouro_chunk * ouro_chunks_get(const ouro_chunks * cs, size_t i); // borrowed from cs
+OURO_API void               ouro_chunks_free(ouro_chunks * cs);
+OURO_API int32_t            ouro_chunk_type(const ouro_chunk * c);
+OURO_API const ouro_token * ouro_chunk_text_tokens(const ouro_chunk * c, size_t * n); // text chunks
+OURO_API size_t             ouro_chunk_n_tokens(const ouro_chunk * c);
+OURO_API ouro_pos           ouro_chunk_n_pos(const ouro_chunk * c); // differs from n_tokens under M-RoPE
+OURO_API ouro_chunk *       ouro_chunk_copy(const ouro_chunk * c);  // owned: free with ouro_chunk_free
+OURO_API void               ouro_chunk_free(ouro_chunk * c);
+OURO_API int32_t            ouro_mtmd_encode_chunk(ouro_mtmd * x, const ouro_chunk * c); // 0 = ok
+OURO_API float *            ouro_mtmd_output_embd(ouro_mtmd * x); // the last encode's rows, valid until the next encode
+// 0 ok, -1 not an image chunk, 1 decode failed; *new_n_past = the position after the image
+OURO_API int32_t            ouro_mtmd_decode_image_chunk(ouro_mtmd * x, ouro_context * c, const ouro_chunk * chunk,
+                                                         float * embd, ouro_pos n_past, ouro_seq seq, int32_t n_batch,
+                                                         ouro_pos * new_n_past);
 
 #ifdef __cplusplus
 }

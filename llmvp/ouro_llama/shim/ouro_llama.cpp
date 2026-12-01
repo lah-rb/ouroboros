@@ -12,11 +12,17 @@
 #include "ggml.h"
 #include "ggml-backend.h"
 #include <dlfcn.h>
+#if OURO_HAVE_MTMD
+#  include "mtmd.h"
+#  include "mtmd-helper.h"
+#endif
 #if OURO_HAVE_LLAMA_EXT
 #  include "llama-ext.h"
 #endif
 
 #include <algorithm>
+#include <cstddef>
+#include <type_traits>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -65,7 +71,9 @@ OURO_FIELD(flash_attn) OURO_FIELD(ctx_type) OURO_FIELD(rope_freq_base) OURO_FIEL
 OURO_FIELD(yarn_ext_factor) OURO_FIELD(yarn_attn_factor) OURO_FIELD(yarn_beta_fast) OURO_FIELD(yarn_beta_slow)
 OURO_FIELD(yarn_orig_ctx) OURO_FIELD(defrag_thold) OURO_FIELD(type_k) OURO_FIELD(type_v) OURO_FIELD(embeddings)
 OURO_FIELD(offload_kqv) OURO_FIELD(no_perf) OURO_FIELD(op_offload) OURO_FIELD(swa_full) OURO_FIELD(kv_unified)
-OURO_FIELD(n_reused) OURO_FIELD(moe_cache_size) OURO_FIELD(moe_cache_cpu_share)
+OURO_FIELD(n_reused) OURO_FIELD(moe_cache_size) OURO_FIELD(moe_cache_cpu_share) OURO_FIELD(ctx_other)
+OURO_FIELD(use_gpu) OURO_FIELD(print_timings) OURO_FIELD(warmup) OURO_FIELD(image_min_tokens)
+OURO_FIELD(image_max_tokens) OURO_FIELD(batch_max_tokens)
 
 uint64_t ouro_caps(void) {
     uint64_t c = 0;
@@ -89,6 +97,10 @@ uint64_t ouro_caps(void) {
     if constexpr (has_kv_unified<llama_context_params>)     c |= OURO_CAP_KV_UNIFIED;
     if constexpr (has_n_rs_seq<llama_context_params>)       c |= OURO_CAP_N_RS_SEQ;
     if constexpr (has_load_mode<llama_model_params>)        c |= OURO_CAP_LOAD_MODE;
+    if constexpr (has_ctx_other<llama_context_params>)      c |= OURO_CAP_CTX_OTHER;
+#if OURO_HAVE_MTMD
+    c |= OURO_CAP_MTMD;
+#endif
 #if OURO_HAVE_PROCESS
     c |= OURO_CAP_BATCH_EXT;
 #endif
@@ -144,6 +156,9 @@ struct ouro_params {
     int32_t kind;
     llama_model_params   mp;
     llama_context_params cp;
+#if OURO_HAVE_MTMD
+    mtmd_context_params  tp;
+#endif
     std::vector<float> tensor_split;
     std::vector<llama_model_kv_override> kv;
 };
@@ -348,15 +363,51 @@ static int set_context(P & p, const char * key, const Val & v) {
     return OURO_ERR_UNKNOWN_KEY;
 }
 
+#define MTMD_KEYS(X, P) \
+    X("use_gpu", has_use_gpu<P>) X("print_timings", has_print_timings<P>) X("n_threads", has_n_threads<P>) \
+    X("warmup", has_warmup<P>) X("flash_attn", has_flash_attn_type<P>) X("image_min_tokens", has_image_min_tokens<P>) \
+    X("image_max_tokens", has_image_max_tokens<P>) X("batch_max_tokens", has_batch_max_tokens<P>)
+
+template <typename P>
+static int set_mtmd(P & p, const char * key, const Val & v) {
+    F_BOOL("use_gpu", use_gpu) F_BOOL("print_timings", print_timings) F_INT("n_threads", n_threads)
+    F_BOOL("warmup", warmup) F_INT("image_min_tokens", image_min_tokens) F_INT("image_max_tokens", image_max_tokens)
+    F_INT("batch_max_tokens", batch_max_tokens)
+    if (!strcmp(key, "flash_attn")) {
+        if (v.type != 's' && v.type != 'b') return OURO_ERR_BAD_VALUE;
+        const char * s = v.type == 'b' ? (v.b ? "on" : "off") : v.s;
+        if (eq(s, "enabled"))  s = "on";
+        if (eq(s, "disabled")) s = "off";
+        if constexpr (has_flash_attn_type<P>) {
+            if (eq(s, "auto")) { p.flash_attn_type = (decltype(p.flash_attn_type)) -1; return OURO_OK; }
+            if (eq(s, "off"))  { p.flash_attn_type = (decltype(p.flash_attn_type)) 0;  return OURO_OK; }
+            if (eq(s, "on"))   { p.flash_attn_type = (decltype(p.flash_attn_type)) 1;  return OURO_OK; }
+            return OURO_ERR_BAD_VALUE;
+        } else {
+            return OURO_ERR_UNSUPPORTED;
+        }
+    }
+    return OURO_ERR_UNKNOWN_KEY;
+}
+
+static const char * kind_name(int32_t kind) {
+    return kind == OURO_PARAMS_MODEL ? "model" : kind == OURO_PARAMS_CONTEXT ? "context" : "mtmd";
+}
+
 ouro_params * ouro_params_new(int32_t kind) {
-    if (kind != OURO_PARAMS_MODEL && kind != OURO_PARAMS_CONTEXT) {
-        set_err("params kind %d: 0 = model, 1 = context", kind);
+    const bool mtmd_ok = kind == OURO_PARAMS_MTMD && OURO_HAVE_MTMD;
+    if (kind != OURO_PARAMS_MODEL && kind != OURO_PARAMS_CONTEXT && !mtmd_ok) {
+        set_err("params kind %d: 0 = model, 1 = context, 2 = mtmd (this build: mtmd %s)", kind,
+                OURO_HAVE_MTMD ? "yes" : "no");
         return nullptr;
     }
     auto * p = new ouro_params();
     p->kind = kind;
     p->mp   = llama_model_default_params();
     p->cp   = llama_context_default_params();
+#if OURO_HAVE_MTMD
+    p->tp   = mtmd_context_params_default();
+#endif
     return p;
 }
 
@@ -367,9 +418,18 @@ static int32_t params_set(ouro_params * p, const char * key, const Val & v) {
         set_err("params: NULL argument");
         return OURO_ERR_ARG;
     }
-    const int rc = p->kind == OURO_PARAMS_MODEL ? set_model(p->mp, key, v) : set_context(p->cp, key, v);
+    int rc = OURO_ERR_UNKNOWN_KEY;
+    if (p->kind == OURO_PARAMS_MODEL) {
+        rc = set_model(p->mp, key, v);
+    } else if (p->kind == OURO_PARAMS_CONTEXT) {
+        rc = set_context(p->cp, key, v);
+    } else {
+#if OURO_HAVE_MTMD
+        rc = set_mtmd(p->tp, key, v);
+#endif
+    }
     if (rc == OURO_ERR_UNKNOWN_KEY) {
-        set_err("unknown %s option '%s'", p->kind == OURO_PARAMS_MODEL ? "model" : "context", key);
+        set_err("unknown %s option '%s'", kind_name(p->kind), key);
     } else if (rc == OURO_ERR_UNSUPPORTED) {
         set_err("option '%s' is not supported by this llama.cpp tree (%s)", key, OURO_TREE_DESC);
     } else if (rc == OURO_ERR_BAD_VALUE) {
@@ -429,15 +489,19 @@ int32_t ouro_params_add_kv_override(ouro_params * p, const char * key, int32_t t
 }
 
 const char * ouro_params_keys(int32_t kind) {
-    static std::string model, context;
-    if (kind != OURO_PARAMS_MODEL && kind != OURO_PARAMS_CONTEXT) return "";
-    std::string & out = kind == OURO_PARAMS_MODEL ? model : context;
+    static std::string model, context, mtmd;
+    if (kind != OURO_PARAMS_MODEL && kind != OURO_PARAMS_CONTEXT && kind != OURO_PARAMS_MTMD) return "";
+    std::string & out = kind == OURO_PARAMS_MODEL ? model : kind == OURO_PARAMS_CONTEXT ? context : mtmd;
     if (out.empty()) {
 #define OURO_LIST(K, H) { out += K; out += (H) ? "\t1\n" : "\t0\n"; }
         if (kind == OURO_PARAMS_MODEL) {
             MODEL_KEYS(OURO_LIST, llama_model_params)
-        } else {
+        } else if (kind == OURO_PARAMS_CONTEXT) {
             CONTEXT_KEYS(OURO_LIST, llama_context_params)
+        } else {
+#if OURO_HAVE_MTMD
+            MTMD_KEYS(OURO_LIST, mtmd_context_params)
+#endif
         }
 #undef OURO_LIST
     }
@@ -1031,3 +1095,387 @@ int32_t ouro_perf(ouro_context * c, double * out, int32_t n) {
 }
 
 void ouro_perf_reset(ouro_context * c) { if (c) llama_perf_context_reset(c->c); }
+
+// ---- linked contexts ----------------------------------------------------------------------------------------------
+
+template <typename P>
+static int32_t set_ctx_other(P & cp, llama_context * other) {
+    if constexpr (has_ctx_other<P>) {
+        cp.ctx_other = other;
+        return OURO_OK;
+    } else {
+        (void) cp; (void) other;
+        set_err("linked contexts (ctx_other) are not in this tree (%s)", OURO_TREE_DESC);
+        return OURO_ERR_UNSUPPORTED;
+    }
+}
+
+int32_t ouro_params_set_ctx_other(ouro_params * p, ouro_context * other) {
+    if (p == nullptr || p->kind != OURO_PARAMS_CONTEXT) {
+        set_err("ctx_other: context params required");
+        return OURO_ERR_ARG;
+    }
+    return set_ctx_other(p->cp, other != nullptr ? other->c : nullptr);
+}
+
+// ---- sampling -----------------------------------------------------------------------------------------------------
+
+static_assert(sizeof(ouro_token_data) == sizeof(llama_token_data) && offsetof(ouro_token_data, id) == offsetof(llama_token_data, id) &&
+              offsetof(ouro_token_data, logit) == offsetof(llama_token_data, logit) && offsetof(ouro_token_data, p) == offsetof(llama_token_data, p),
+              "llama_token_data changed layout: convert in the adapter");
+static_assert(sizeof(ouro_token_data_array) == sizeof(llama_token_data_array) &&
+              offsetof(ouro_token_data_array, data) == offsetof(llama_token_data_array, data) &&
+              offsetof(ouro_token_data_array, size) == offsetof(llama_token_data_array, size) &&
+              offsetof(ouro_token_data_array, selected) == offsetof(llama_token_data_array, selected) &&
+              offsetof(ouro_token_data_array, sorted) == offsetof(llama_token_data_array, sorted),
+              "llama_token_data_array changed layout: convert in the adapter");
+
+static llama_sampler * S(ouro_sampler * s) { return reinterpret_cast<llama_sampler *>(s); }
+static const llama_sampler * S(const ouro_sampler * s) { return reinterpret_cast<const llama_sampler *>(s); }
+static ouro_sampler * made(llama_sampler * s, const char * what) {
+    if (s == nullptr) set_err("could not create the %s sampler", what);
+    return reinterpret_cast<ouro_sampler *>(s);
+}
+[[maybe_unused]] static ouro_sampler * absent(const char * what) {
+    set_err("the %s sampler is not in this tree (%s)", what, OURO_TREE_DESC);
+    return nullptr;
+}
+
+ouro_sampler * ouro_sampler_chain_new(bool no_perf) {
+    llama_sampler_chain_params p = llama_sampler_chain_default_params();
+    p.no_perf = no_perf;
+    return made(llama_sampler_chain_init(p), "chain");
+}
+
+int32_t ouro_sampler_chain_add(ouro_sampler * chain, ouro_sampler * s) {
+    if (chain == nullptr || s == nullptr) { set_err("chain_add: NULL chain or sampler"); return OURO_ERR_ARG; }
+    llama_sampler_chain_add(S(chain), S(s));
+    return OURO_OK;
+}
+
+int32_t ouro_sampler_chain_n(const ouro_sampler * chain) { return chain ? llama_sampler_chain_n(S(chain)) : 0; }
+
+ouro_sampler * ouro_sampler_greedy(void)           { return made(llama_sampler_init_greedy(), "greedy"); }
+ouro_sampler * ouro_sampler_dist(uint32_t seed)    { return made(llama_sampler_init_dist(seed), "dist"); }
+ouro_sampler * ouro_sampler_top_k(int32_t k)       { return made(llama_sampler_init_top_k(k), "top_k"); }
+ouro_sampler * ouro_sampler_top_p(float p, size_t mk) { return made(llama_sampler_init_top_p(p, mk), "top_p"); }
+ouro_sampler * ouro_sampler_min_p(float p, size_t mk) { return made(llama_sampler_init_min_p(p, mk), "min_p"); }
+ouro_sampler * ouro_sampler_typical(float p, size_t mk) { return made(llama_sampler_init_typical(p, mk), "typical"); }
+ouro_sampler * ouro_sampler_temp(float t)          { return made(llama_sampler_init_temp(t), "temp"); }
+
+ouro_sampler * ouro_sampler_temp_ext(float t, float delta, float exponent) {
+#if OURO_HAVE_FN_llama_sampler_init_temp_ext
+    return made(llama_sampler_init_temp_ext(t, delta, exponent), "temp_ext");
+#else
+    (void) t; (void) delta; (void) exponent;
+    return absent("temp_ext");
+#endif
+}
+
+ouro_sampler * ouro_sampler_xtc(float p, float t, size_t min_keep, uint32_t seed) {
+#if OURO_HAVE_FN_llama_sampler_init_xtc
+    return made(llama_sampler_init_xtc(p, t, min_keep, seed), "xtc");
+#else
+    (void) p; (void) t; (void) min_keep; (void) seed;
+    return absent("xtc");
+#endif
+}
+
+ouro_sampler * ouro_sampler_top_n_sigma(float n) {
+#if OURO_HAVE_FN_llama_sampler_init_top_n_sigma
+    return made(llama_sampler_init_top_n_sigma(n), "top_n_sigma");
+#else
+    (void) n;
+    return absent("top_n_sigma");
+#endif
+}
+
+ouro_sampler * ouro_sampler_mirostat(int32_t n_vocab, uint32_t seed, float tau, float eta, int32_t m) {
+    return made(llama_sampler_init_mirostat(n_vocab, seed, tau, eta, m), "mirostat");
+}
+
+ouro_sampler * ouro_sampler_mirostat_v2(uint32_t seed, float tau, float eta) {
+    return made(llama_sampler_init_mirostat_v2(seed, tau, eta), "mirostat_v2");
+}
+
+ouro_sampler * ouro_sampler_grammar(const ouro_model * m, const char * gbnf, const char * root) {
+    if (m == nullptr || gbnf == nullptr) { set_err("grammar: a model and a grammar are required"); return nullptr; }
+    return made(llama_sampler_init_grammar(m->vocab, gbnf, root != nullptr ? root : "root"), "grammar");
+}
+
+ouro_sampler * ouro_sampler_grammar_lazy(const ouro_model * m, const char * gbnf, const char * root,
+                                         const char ** patterns, size_t n_patterns, const ouro_token * tokens, size_t n_tokens) {
+#if OURO_HAVE_FN_llama_sampler_init_grammar_lazy_patterns
+    if (m == nullptr || gbnf == nullptr) { set_err("grammar: a model and a grammar are required"); return nullptr; }
+    return made(llama_sampler_init_grammar_lazy_patterns(m->vocab, gbnf, root != nullptr ? root : "root", patterns, n_patterns,
+                                                         tokens, n_tokens), "lazy grammar");
+#else
+    (void) m; (void) gbnf; (void) root; (void) patterns; (void) n_patterns; (void) tokens; (void) n_tokens;
+    return absent("lazy grammar");
+#endif
+}
+
+// trees differ on whether llama_sampler_init_penalties takes n_vocab; both shapes are accepted
+template <typename F>
+static llama_sampler * init_penalties(F f, int32_t n_vocab, int32_t last_n, float repeat, float freq, float present) {
+    if constexpr (std::is_invocable_v<F, int32_t, int32_t, float, float, float>) {
+        return f(n_vocab, last_n, repeat, freq, present);
+    } else {
+        (void) n_vocab;
+        return f(last_n, repeat, freq, present);
+    }
+}
+
+ouro_sampler * ouro_sampler_penalties(int32_t n_vocab, int32_t last_n, float repeat, float freq, float present) {
+    return made(init_penalties(&llama_sampler_init_penalties, n_vocab, last_n, repeat, freq, present), "penalties");
+}
+
+ouro_sampler * ouro_sampler_dry(const ouro_model * m, float multiplier, float base, int32_t allowed_length, int32_t last_n,
+                                const char ** breakers, size_t n_breakers) {
+#if OURO_HAVE_FN_llama_sampler_init_dry
+    if (m == nullptr) { set_err("dry: a model is required"); return nullptr; }
+    return made(llama_sampler_init_dry(m->vocab, multiplier, base, allowed_length, last_n, breakers, n_breakers), "dry");
+#else
+    (void) m; (void) multiplier; (void) base; (void) allowed_length; (void) last_n; (void) breakers; (void) n_breakers;
+    return absent("dry");
+#endif
+}
+
+ouro_sampler * ouro_sampler_logit_bias(int32_t n_vocab, int32_t n, const ouro_token * tokens, const float * biases) {
+    if (n < 0 || (n > 0 && (tokens == nullptr || biases == nullptr))) { set_err("logit_bias: bad arrays"); return nullptr; }
+    std::vector<llama_logit_bias> lb((size_t) n);
+    for (int32_t i = 0; i < n; i++) lb[i] = {tokens[i], biases[i]};
+    return made(llama_sampler_init_logit_bias(n_vocab, n, lb.data()), "logit_bias");
+}
+
+ouro_sampler * ouro_sampler_infill(const ouro_model * m) {
+#if OURO_HAVE_FN_llama_sampler_init_infill
+    if (m == nullptr) { set_err("infill: a model is required"); return nullptr; }
+    return made(llama_sampler_init_infill(m->vocab), "infill");
+#else
+    (void) m;
+    return absent("infill");
+#endif
+}
+
+ouro_sampler * ouro_sampler_adaptive_p(float target, float decay, uint32_t seed) {
+#if OURO_HAVE_FN_llama_sampler_init_adaptive_p
+    return made(llama_sampler_init_adaptive_p(target, decay, seed), "adaptive_p");
+#else
+    (void) target; (void) decay; (void) seed;
+    return absent("adaptive_p");
+#endif
+}
+
+// a callback sampler: llama.cpp calls the iface; the iface calls the caller's functions with the caller's pointer
+struct ouro_custom {
+    std::string name;
+    ouro_sampler_apply_cb  apply;
+    ouro_sampler_accept_cb accept;
+    ouro_sampler_reset_cb  reset;
+    void * user;
+};
+
+static const char * cs_name(const llama_sampler * s) { return static_cast<const ouro_custom *>(s->ctx)->name.c_str(); }
+static void cs_apply(llama_sampler * s, llama_token_data_array * cur) {
+    auto * c = static_cast<ouro_custom *>(s->ctx);
+    if (c->apply != nullptr) c->apply(reinterpret_cast<ouro_token_data_array *>(cur), c->user);
+}
+static void cs_accept(llama_sampler * s, llama_token t) {
+    auto * c = static_cast<ouro_custom *>(s->ctx);
+    if (c->accept != nullptr) c->accept(t, c->user);
+}
+static void cs_reset(llama_sampler * s) {
+    auto * c = static_cast<ouro_custom *>(s->ctx);
+    if (c->reset != nullptr) c->reset(c->user);
+}
+static llama_sampler * cs_clone(const llama_sampler *) { return nullptr; } // the caller's state cannot be copied here
+static void cs_free(llama_sampler * s) { delete static_cast<ouro_custom *>(s->ctx); }
+
+static llama_sampler_i make_custom_iface() {
+    llama_sampler_i i{}; // the backend hooks stay NULL: a CPU sampler
+    i.name = cs_name;
+    i.accept = cs_accept;
+    i.apply = cs_apply;
+    i.reset = cs_reset;
+    i.clone = cs_clone;
+    i.free = cs_free;
+    return i;
+}
+static llama_sampler_i g_custom_iface = make_custom_iface();
+
+ouro_sampler * ouro_sampler_custom(const char * name, ouro_sampler_apply_cb apply, ouro_sampler_accept_cb accept,
+                                   ouro_sampler_reset_cb reset, void * user) {
+    if (apply == nullptr) { set_err("custom sampler: an apply callback is required"); return nullptr; }
+    auto * c = new ouro_custom{name != nullptr ? name : "custom", apply, accept, reset, user};
+    llama_sampler * s = llama_sampler_init(&g_custom_iface, c);
+    if (s == nullptr) delete c;
+    return made(s, "custom");
+}
+
+void ouro_sampler_apply(ouro_sampler * s, ouro_token_data_array * cur) {
+    if (s != nullptr && cur != nullptr) llama_sampler_apply(S(s), reinterpret_cast<llama_token_data_array *>(cur));
+}
+void ouro_sampler_accept(ouro_sampler * s, ouro_token t) { if (s != nullptr) llama_sampler_accept(S(s), t); }
+void ouro_sampler_reset(ouro_sampler * s) { if (s != nullptr) llama_sampler_reset(S(s)); }
+ouro_sampler * ouro_sampler_clone(const ouro_sampler * s) { return s ? made(llama_sampler_clone(S(s)), "clone of a") : nullptr; }
+void ouro_sampler_free(ouro_sampler * s) { if (s != nullptr) llama_sampler_free(S(s)); }
+uint32_t ouro_sampler_get_seed(const ouro_sampler * s) { return s ? llama_sampler_get_seed(S(s)) : 0; }
+ouro_token ouro_sampler_sample(ouro_sampler * s, ouro_context * c, int32_t idx) {
+    if (s == nullptr || c == nullptr) { set_err("sample: NULL sampler or context"); return -1; }
+    return llama_sampler_sample(S(s), c->c, idx);
+}
+
+// ---- multimodal ---------------------------------------------------------------------------------------------------
+
+#if OURO_HAVE_MTMD
+
+struct ouro_mtmd   { mtmd_context * x; };
+struct ouro_bitmap { mtmd_bitmap * b; void * video; };
+
+static mtmd_input_chunks *       CS(ouro_chunks * cs)       { return reinterpret_cast<mtmd_input_chunks *>(cs); }
+static const mtmd_input_chunks * CS(const ouro_chunks * cs) { return reinterpret_cast<const mtmd_input_chunks *>(cs); }
+static const mtmd_input_chunk *  CH(const ouro_chunk * c)   { return reinterpret_cast<const mtmd_input_chunk *>(c); }
+
+ouro_mtmd * ouro_mtmd_init(const char * mmproj_path, const ouro_model * m, const ouro_params * p) {
+    if (mmproj_path == nullptr || m == nullptr || (p != nullptr && p->kind != OURO_PARAMS_MTMD)) {
+        set_err("mtmd init: a projector path, a model and mtmd params (or NULL) are required");
+        return nullptr;
+    }
+    mtmd_context_params tp = p != nullptr ? p->tp : mtmd_context_params_default();
+    mtmd_context * x = mtmd_init_from_file(mmproj_path, m->m, tp);
+    if (x == nullptr) { set_err("mtmd_init_from_file failed for %s", mmproj_path); return nullptr; }
+    return new ouro_mtmd{x};
+}
+
+void ouro_mtmd_free(ouro_mtmd * x) {
+    if (x != nullptr) {
+        mtmd_free(x->x);
+        delete x;
+    }
+}
+
+const char * ouro_mtmd_default_marker(void) { return mtmd_default_marker(); }
+bool ouro_mtmd_use_mrope(const ouro_mtmd * x) { return x && mtmd_decode_use_mrope(x->x); }
+bool ouro_mtmd_use_non_causal(const ouro_mtmd * x, const ouro_chunk * c) { return x && c && mtmd_decode_use_non_causal(x->x, CH(c)); }
+bool ouro_mtmd_support_vision(const ouro_mtmd * x) { return x && mtmd_support_vision(x->x); }
+
+ouro_bitmap * ouro_mtmd_bitmap_from_buf(const ouro_mtmd * x, const uint8_t * buf, size_t len) {
+    if (x == nullptr || buf == nullptr || len == 0) { set_err("bitmap: NULL context or empty buffer"); return nullptr; }
+#if OURO_HAVE_MTMD_BITMAP_WRAPPER
+    mtmd_helper_bitmap_wrapper w = mtmd_helper_bitmap_init_from_buf(x->x, buf, len, false, mtmd_helper_init_opt_default());
+    if (w.bitmap == nullptr) { set_err("could not read the media buffer (%zu bytes)", len); return nullptr; }
+    return new ouro_bitmap{w.bitmap, (void *) w.video_ctx};
+#else
+    mtmd_bitmap * b = mtmd_helper_bitmap_init_from_buf(x->x, buf, len);
+    if (b == nullptr) { set_err("could not read the media buffer (%zu bytes)", len); return nullptr; }
+    return new ouro_bitmap{b, nullptr};
+#endif
+}
+
+void ouro_bitmap_free(ouro_bitmap * b) {
+    if (b == nullptr) return;
+    if (b->b != nullptr) mtmd_bitmap_free(b->b);
+#if OURO_HAVE_MTMD_BITMAP_WRAPPER
+    if (b->video != nullptr) mtmd_helper_video_free((mtmd_helper_video *) b->video);
+#endif
+    delete b;
+}
+
+ouro_chunks * ouro_mtmd_tokenize(ouro_mtmd * x, const char * text, bool add_special, bool parse_special,
+                                 ouro_bitmap ** bitmaps, size_t n_bitmaps, int32_t * rc) {
+    if (rc) *rc = 0;
+    if (x == nullptr || text == nullptr || (n_bitmaps > 0 && bitmaps == nullptr)) {
+        set_err("tokenize: NULL context, text or bitmaps");
+        if (rc) *rc = OURO_ERR_ARG;
+        return nullptr;
+    }
+    mtmd_input_text it{};
+    it.text = text;
+    it.text_len = strlen(text);
+    it.add_special = add_special;
+    it.parse_special = parse_special;
+    std::vector<const mtmd_bitmap *> bm(n_bitmaps);
+    for (size_t i = 0; i < n_bitmaps; i++) bm[i] = bitmaps[i] != nullptr ? bitmaps[i]->b : nullptr;
+    mtmd_input_chunks * cs = mtmd_input_chunks_init();
+    const int32_t r = mtmd_tokenize(x->x, cs, &it, bm.data(), n_bitmaps);
+    if (r != 0) {
+        mtmd_input_chunks_free(cs);
+        set_err("mtmd_tokenize returned %d", r);
+        if (rc) *rc = r;
+        return nullptr;
+    }
+    return reinterpret_cast<ouro_chunks *>(cs);
+}
+
+size_t ouro_chunks_size(const ouro_chunks * cs) { return cs ? mtmd_input_chunks_size(CS(cs)) : 0; }
+const ouro_chunk * ouro_chunks_get(const ouro_chunks * cs, size_t i) {
+    return cs ? reinterpret_cast<const ouro_chunk *>(mtmd_input_chunks_get(CS(cs), i)) : nullptr;
+}
+void ouro_chunks_free(ouro_chunks * cs) { if (cs) mtmd_input_chunks_free(CS(cs)); }
+int32_t ouro_chunk_type(const ouro_chunk * c) { return c ? (int32_t) mtmd_input_chunk_get_type(CH(c)) : -1; }
+const ouro_token * ouro_chunk_text_tokens(const ouro_chunk * c, size_t * n) {
+    if (n) *n = 0;
+    return c ? mtmd_input_chunk_get_tokens_text(CH(c), n) : nullptr;
+}
+size_t ouro_chunk_n_tokens(const ouro_chunk * c) { return c ? mtmd_input_chunk_get_n_tokens(CH(c)) : 0; }
+ouro_pos ouro_chunk_n_pos(const ouro_chunk * c) { return c ? mtmd_input_chunk_get_n_pos(CH(c)) : 0; }
+ouro_chunk * ouro_chunk_copy(const ouro_chunk * c) {
+    return c ? reinterpret_cast<ouro_chunk *>(mtmd_input_chunk_copy(CH(c))) : nullptr;
+}
+void ouro_chunk_free(ouro_chunk * c) { if (c) mtmd_input_chunk_free(reinterpret_cast<mtmd_input_chunk *>(c)); }
+int32_t ouro_mtmd_encode_chunk(ouro_mtmd * x, const ouro_chunk * c) {
+    if (x == nullptr || c == nullptr) { set_err("encode: NULL context or chunk"); return OURO_ERR_ARG; }
+    return mtmd_encode_chunk(x->x, CH(c));
+}
+float * ouro_mtmd_output_embd(ouro_mtmd * x) { return x ? mtmd_get_output_embd(x->x) : nullptr; }
+
+int32_t ouro_mtmd_decode_image_chunk(ouro_mtmd * x, ouro_context * c, const ouro_chunk * chunk, float * embd,
+                                     ouro_pos n_past, ouro_seq seq, int32_t n_batch, ouro_pos * new_n_past) {
+    if (x == nullptr || c == nullptr || chunk == nullptr || embd == nullptr) {
+        set_err("decode_image_chunk: NULL argument");
+        return OURO_ERR_ARG;
+    }
+    llama_pos np = 0;
+#if OURO_HAVE_MTMD_DECODE_CB
+    const int32_t r = mtmd_helper_decode_image_chunk(x->x, c->c, CH(chunk), embd, n_past, seq, n_batch, &np, nullptr, nullptr);
+#else
+    const int32_t r = mtmd_helper_decode_image_chunk(x->x, c->c, CH(chunk), embd, n_past, seq, n_batch, &np);
+#endif
+    if (new_n_past) *new_n_past = np;
+    return r;
+}
+
+#else // no libmtmd in this build: every entry point exists and reports it
+
+static void no_mtmd() { set_err("this build has no libmtmd (%s)", OURO_TREE_DESC); }
+ouro_mtmd * ouro_mtmd_init(const char *, const ouro_model *, const ouro_params *) { no_mtmd(); return nullptr; }
+void ouro_mtmd_free(ouro_mtmd *) {}
+const char * ouro_mtmd_default_marker(void) { return "<__media__>"; }
+bool ouro_mtmd_use_mrope(const ouro_mtmd *) { return false; }
+bool ouro_mtmd_use_non_causal(const ouro_mtmd *, const ouro_chunk *) { return false; }
+bool ouro_mtmd_support_vision(const ouro_mtmd *) { return false; }
+ouro_bitmap * ouro_mtmd_bitmap_from_buf(const ouro_mtmd *, const uint8_t *, size_t) { no_mtmd(); return nullptr; }
+void ouro_bitmap_free(ouro_bitmap *) {}
+ouro_chunks * ouro_mtmd_tokenize(ouro_mtmd *, const char *, bool, bool, ouro_bitmap **, size_t, int32_t * rc) {
+    no_mtmd();
+    if (rc) *rc = OURO_ERR_UNSUPPORTED;
+    return nullptr;
+}
+size_t ouro_chunks_size(const ouro_chunks *) { return 0; }
+const ouro_chunk * ouro_chunks_get(const ouro_chunks *, size_t) { return nullptr; }
+void ouro_chunks_free(ouro_chunks *) {}
+int32_t ouro_chunk_type(const ouro_chunk *) { return -1; }
+const ouro_token * ouro_chunk_text_tokens(const ouro_chunk *, size_t * n) { if (n) *n = 0; return nullptr; }
+size_t ouro_chunk_n_tokens(const ouro_chunk *) { return 0; }
+ouro_pos ouro_chunk_n_pos(const ouro_chunk *) { return 0; }
+ouro_chunk * ouro_chunk_copy(const ouro_chunk *) { return nullptr; }
+void ouro_chunk_free(ouro_chunk *) {}
+int32_t ouro_mtmd_encode_chunk(ouro_mtmd *, const ouro_chunk *) { no_mtmd(); return OURO_ERR_UNSUPPORTED; }
+float * ouro_mtmd_output_embd(ouro_mtmd *) { return nullptr; }
+int32_t ouro_mtmd_decode_image_chunk(ouro_mtmd *, ouro_context *, const ouro_chunk *, float *, ouro_pos, ouro_seq, int32_t, ouro_pos *) {
+    no_mtmd();
+    return OURO_ERR_UNSUPPORTED;
+}
+
+#endif

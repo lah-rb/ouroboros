@@ -427,6 +427,9 @@ class Context:
 
     `on_memory_change(seq_id=-1, *, suffix_start=None, keep_seq_id=None, device_only=False)` (optional) is told of
     memory changes under the fork's rules for its hybrid checkpoint caches (seq_id -1 = every sequence).
+
+    `other` links this context to another (a DFlash / MTP drafter reading its target); the other context must
+    outlive this one.
     """
 
     def __init__(
@@ -434,12 +437,16 @@ class Context:
         model: Model,
         options: Mapping[str, object] | None = None,
         on_memory_change: Callable[..., None] | None = None,
+        other: "Context | None" = None,
     ):
         self.b = loaded()
         self.lib = self.b.lib
         self.model = model
+        self.other = other
         p = _Params(CONTEXT, options)
         try:
+            if other is not None:
+                p._check(self.lib.ouro_params_set_ctx_other(p.h, other.h))
             self.h = self.lib.ouro_context_new(model.h, p.h)
         finally:
             p.close()
@@ -545,6 +552,25 @@ class Context:
 
     def get_embeddings_seq(self, seq_id: int):
         return self.lib.ouro_get_embeddings_seq(self.h, seq_id)
+
+    # ---- DFlash / MTP hooks (OURO_CAP_LLAMA_EXT) -----------------------------------------------------------------
+
+    def set_embeddings_layer_inp(self, layer: int, value: bool) -> None:
+        if self.lib.ouro_set_embeddings_layer_inp(self.h, layer, value) != 0:
+            raise UnsupportedOption(self.b.last_error())
+
+    def set_embeddings_nextn(self, value: bool, masked: bool) -> None:
+        if self.lib.ouro_set_embeddings_nextn(self.h, value, masked) != 0:
+            raise UnsupportedOption(self.b.last_error())
+
+    def get_embeddings_layer_inp(self, layer: int):
+        return self.lib.ouro_get_embeddings_layer_inp(self.h, layer)
+
+    def get_embeddings_nextn(self):
+        return self.lib.ouro_get_embeddings_nextn(self.h)
+
+    def get_embeddings_nextn_ith(self, i: int):
+        return self.lib.ouro_get_embeddings_nextn_ith(self.h, i)
 
     # ---- memory (the fork's checkpoint-invalidation rules) -------------------------------------------------------
 

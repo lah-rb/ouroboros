@@ -21,6 +21,16 @@ from ._lib import (
     resolve_bundle,
 )
 from .core import Batch, Context, DecodeAbort, Model
+from .mtmd import Bitmap, Chunk, Chunks, Mtmd
+from .sampling import (
+    CommonSamplerType,
+    CustomSampler,
+    GrammarSampler,
+    LogitBias,
+    Sampler,
+    SamplingContext,
+    SamplingParams,
+)
 
 STATE_SEQ_PARTIAL = 1
 STATE_SEQ_ON_DEVICE = 2
@@ -28,6 +38,17 @@ STATE_SEQ_ON_DEVICE = 2
 __all__ = [
     "CAPS",
     "Batch",
+    "Bitmap",
+    "Chunk",
+    "Chunks",
+    "CommonSamplerType",
+    "CustomSampler",
+    "GrammarSampler",
+    "LogitBias",
+    "Mtmd",
+    "Sampler",
+    "SamplingContext",
+    "SamplingParams",
     "Bundle",
     "Context",
     "DecodeAbort",

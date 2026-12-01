@@ -112,5 +112,12 @@ RESULTS.md. Two changes to the shim came out of it:
 `neutrality.py` now reads a frozen prompt (`neutrality_prompt.txt`, PLAN.md as M1 ran it) and has `--against`
 (another bundle through ouro alone, with an earlier run's options, options the tree lacks dropped and recorded).
 
-**Next: M2** (sampling chain + the callback sampler, mtmd, the DFlash hooks, hybrid checkpoints), each against the
-fork on its own probe.
+**M2 done (2026-12-01).** Sampling (the fork's sampling context ported step for step, with the callback sampler),
+linked contexts for drafters, libmtmd, and the turn-checkpoint state calls, each byte-identical to the fork on its
+own probe (`m2_probe.py`), and each running unchanged on upstream. Results, the XTC memory bug the fork has, and
+what was deliberately carried or left out: RESULTS.md.
+
+**Next: M3**: the LLMVP backend interface over `llama_compat.py`, call sites moved, `llama_backend: fork | ouro`,
+LLMVP's tests passing on both. Inside it: the batched engine's sampler factory and think-hold on ouro's sampling,
+DFlash's drafter on `Context(other=...)`, the batched vision path on `Mtmd`, a decision on the dedicated vision
+path, and the batched-grammar fix.
