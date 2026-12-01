@@ -2104,3 +2104,25 @@ The operator (2026-11-30): "with this fairly considerable improvement in prompt 
 
 - **Still negative everywhere, and more than registered** (−10 to −20 % for DFlash 3: got −37 / −44 %). **Verifying a draft in one batched pass saves nothing: four tokens cost 4.0–4.1 one-token passes, eight cost 7.7 (exact) and 9.4 (leaned)**, the waves' round trips eating what sharing a pass would save. A batch is cheap a token only when it touches most of a layer's experts, which takes a hundred tokens or more; a draft never does. On top of that the drafter takes 56–86 ms a step on the CPU, and its drafts were accepted less often than in step 14 (77 / 47 / 43 % against 85 / 67 / 52 % at a draft of 3).
 - So the batched read is a win for prompts and follow-ups only, not for generation, with or without a drafter.
+
+### Step 41, why a draft cannot ride the faster reading (2026-11-30, `union_curve.py` on step 18's routing log; offline, not registered)
+
+The operator (2026-11-30): "I thought a reading speed 5x quicker would gain some riding the forward pass. What is your take?"
+
+Distinct experts a layer touched by consecutive generated tokens taken N at a time (935 tokens, exact routing), against uniformly random routing:
+
+| tokens in a pass N | distinct experts a layer | expert cost a token | against one at a time | random routing, cost a token |
+|---|---|---|---|---|
+| 1 | 8.0 | 8.00 | 1.00 | 8.00 |
+| 2 | 14.1 | 7.03 | 0.88 | 7.92 |
+| 4 | 24.7 | 6.18 | 0.77 | 7.75 |
+| 8 | 42.5 | 5.31 | 0.66 | 7.44 |
+| 16 | 69.8 | 4.36 | 0.55 | 6.87 |
+| 64 | 149.9 | 2.34 | 0.29 | 4.44 |
+| 128 | 196.0 | 1.53 | 0.19 | 2.80 |
+| 512 | 274.2 | 0.54 | 0.07 | 0.75 |
+
+- The faster reading is not a faster forward pass: it is many tokens sharing each expert load, and the sharing only becomes large at hundreds of tokens (a 512-token batch loads 0.54 experts a token a layer; one token, 8).
+- Neighbouring tokens do share experts (4 consecutive tokens touch 24.7, not the 31 of random routing), but one-token decoding already collects that sharing through the slot cache: the previous tokens' experts are still in the slots (37 % of a token's experts at exact). So verifying 4 drafted tokens in one pass loads about as many experts as decoding them one after another (measured: 4.0–4.1 one-token passes). Batching adds only the sharing between tokens too far apart for 17 slots to remember, which a prompt has and a draft does not.
+- What a pass shares regardless of its size is the fixed part, about 32 ms (step 32): 11 % of an exact token, 30 % of a leaned one. A drafted token that is rejected is paid in full, and the drafter's 55–86 ms a step on the CPU costs more than that fixed part. So there is no margin here.
+- Where drafting would pay: where a token's time is mostly the fixed part, i.e. with the experts resident (step 32's frozen ceiling, 31 ms a token; or a machine that holds most experts in memory) and the drafter on a card. There a pass of 2–4 tokens costs little more than one, and DFlash's 1.8–3 tokens a step would be close to its usual speedup.
