@@ -1,0 +1,75 @@
+{
+ "arm": "exact_w_c1m_a4",
+ "slots": 16,
+ "ub": 512,
+ "env": {
+  "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+  "LLAMA_MOE_STREAM_PREFETCH": "2",
+  "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+  "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+  "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+  "GGML_META_GRAPH_CACHE": "1",
+  "LLAMA_MOE_STREAM_SKIP_WAVES": "1",
+  "LLAMA_MOE_STREAM_WAVE_CHUNK_KB": "1024",
+  "LLAMA_MOE_STREAM_WAVE_AHEAD": "4"
+ },
+ "dir": "mimo_followup_20261130_182459_exact_w_c1m_a4",
+ "turns": [
+  {
+   "turn": 0,
+   "wall_s": 95.6,
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 16735.043,
+    "prompt_per_token_ms": 188.03419101123598,
+    "prompt_per_second": 5.3181817339818,
+    "predicted_n": 256,
+    "predicted_ms": 78815.286,
+    "predicted_per_token_ms": 309.0795529411764,
+    "predicted_per_second": 3.235412988287577
+   },
+   "reasoning": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite Raman: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, \u03bd2 (out-of-plane bend) at ~282? Actually calcite lattice modes: 282 cm\u207b\u00b9 (Ca\u2013CO3 translation/libration, lattice mode) and 155 cm\u207b\u00b9 (external lattice mode, Ca\u2013CO3 translation). Yes, calcite: 1085 (\u03bd1), 712 (\u03bd4), 282 (lattice), 155 (lattice). \u03bd2 (out-of-plane bend) at ~875 cm\u207b\u00b9 is weak in Raman (IR active, Raman weak) \u2014 indeed calcite's \u03bd2 at 875 is weak in Raman. So the answer: calcite.\n\nDistinguish from aragonite: aragonite (orthorh",
+   "content": ""
+  },
+  {
+   "turn": 1,
+   "wall_s": 42.9,
+   "timings": {
+    "cache_n": 344,
+    "prompt_n": 336,
+    "prompt_ms": 32973.976,
+    "prompt_per_token_ms": 98.13683333333334,
+    "prompt_per_second": 10.189853962409627,
+    "predicted_n": 32,
+    "predicted_ms": 9898.183,
+    "predicted_per_token_ms": 319.2962258064516,
+    "predicted_per_second": 3.13188794347407
+   },
+   "reasoning": "We need to identify the mineral: dolomite (CaMg(CO3)2). Raman bands: \u03bd1 ~1097\u2013",
+   "content": ""
+  },
+  {
+   "turn": 2,
+   "wall_s": 44.9,
+   "timings": {
+    "cache_n": 711,
+    "prompt_n": 368,
+    "prompt_ms": 34555.769,
+    "prompt_per_token_ms": 93.90154619565217,
+    "prompt_per_second": 10.649451904832446,
+    "predicted_n": 32,
+    "predicted_ms": 10323.162,
+    "predicted_per_token_ms": 333.0052258064516,
+    "predicted_per_second": 3.002955877278686
+   },
+   "reasoning": "We need to identify phases in a mixed vein.\n\nBands:\n- 1085\u20131097 cm\u207b\u00b9 moving strongest band:",
+   "content": ""
+  }
+ ],
+ "exit": 0,
+ "stream_hits": "remap calls = 22489, expert hits = 117820, misses = 118405 (23627 cold), hit rate = 49.88%",
+ "stream_io": "io per load = read 0.833 ms, upload 2.769 ms, total 3.608 ms (175700 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 127261 of 175690 loads (72.43%)",
+ "aborted": null
+}

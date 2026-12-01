@@ -1,0 +1,79 @@
+{
+ "arm": "lean1_w_all_sumk",
+ "slots": 16,
+ "ub": 512,
+ "env": {
+  "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+  "LLAMA_MOE_STREAM_PREFETCH": "2",
+  "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+  "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+  "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+  "GGML_META_GRAPH_CACHE": "1",
+  "LLAMA_MOE_STREAM_SKIP_WAVES": "1",
+  "LLAMA_MOE_STREAM_WAVE_CHUNK_KB": "1024",
+  "LLAMA_MOE_STREAM_WAVE_AHEAD": "4",
+  "LLAMA_MOE_STREAM_WAVE_NOCACHE": "1",
+  "LLAMA_MOE_STREAM_WAVE_SUMK": "1",
+  "LLAMA_MOE_STREAM_ROUTE_LEAN": "1",
+  "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN": "1"
+ },
+ "dir": "mimo_followup_20261130_184520_lean1_w_all_sumk",
+ "turns": [
+  {
+   "turn": 0,
+   "wall_s": 41.0,
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 9720.886,
+    "prompt_per_token_ms": 109.2234382022472,
+    "prompt_per_second": 9.155544052260257,
+    "predicted_n": 256,
+    "predicted_ms": 31278.243,
+    "predicted_per_token_ms": 122.65977647058823,
+    "predicted_per_second": 8.152631846999846
+   },
+   "reasoning": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 symmetric stretch ~1086 cm\u207b\u00b9, \u03bd4 in-plane bending ~712 cm\u207b\u00b9, \u03bd2 out-of-plane bending ~714? Wait, calcite: \u03bd1 = 1086, \u03bd4 = 712 (in-plane bending), lattice modes 282 and 155 (Ca\u2013CO3 translations/rotations). Actually calcite's \u03bd2 (out-of-plane bend) is Raman inactive (or weak) at ~875 cm\u207b\u00b9 (IR active). So the four bands: 1086 \u03bd1 (CO3 symmetric stretch, A1g), 712 \u03bd4 (in-plane bend, Eg), 282 and 155 lattice modes (external modes: Ca\u2013CO3 translations and libration). Actually calcite lattice modes: 282 cm\u207b\u00b9 (Eg, Ca\u2013CO3 translation) and 155 cm\u207b\u00b9 (A",
+   "content": ""
+  },
+  {
+   "turn": 1,
+   "wall_s": 18.9,
+   "timings": {
+    "cache_n": 344,
+    "prompt_n": 336,
+    "prompt_ms": 14257.649,
+    "prompt_per_token_ms": 42.433479166666665,
+    "prompt_per_second": 23.56629764135728,
+    "predicted_n": 32,
+    "predicted_ms": 4641.28,
+    "predicted_per_token_ms": 149.71870967741935,
+    "predicted_per_second": 6.679191947049091
+   },
+   "reasoning": "The question: second grain, rhombohedral, weak effervescence only when warmed (dolomite reacts slowly/weakly in cold dil",
+   "content": ""
+  },
+  {
+   "turn": 2,
+   "wall_s": 19.1,
+   "timings": {
+    "cache_n": 711,
+    "prompt_n": 368,
+    "prompt_ms": 14332.536,
+    "prompt_per_token_ms": 38.947108695652176,
+    "prompt_per_second": 25.67584689827397,
+    "predicted_n": 32,
+    "predicted_ms": 4798.838,
+    "predicted_per_token_ms": 154.8012258064516,
+    "predicted_per_second": 6.459897166772457
+   },
+   "reasoning": "Let me analyze this mixed vein spectrum.\n\nPoint types:\n1. Bands moving between 1085 and 1097 cm\u207b\u00b9,",
+   "content": ""
+  }
+ ],
+ "exit": 0,
+ "stream_hits": "remap calls = 22489, expert hits = 173393, misses = 43346 (17462 cold), hit rate = 80.00%",
+ "stream_io": "io per load = read 0.665 ms, upload 2.581 ms, total 3.248 ms (78971 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 65185 of 71441 loads (91.24%)",
+ "aborted": null
+}

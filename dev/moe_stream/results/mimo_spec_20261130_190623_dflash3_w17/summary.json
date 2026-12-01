@@ -1,0 +1,65 @@
+{
+ "arm": "dflash3_w17",
+ "slots": 17,
+ "ub": 4,
+ "spec": [
+  "--spec-type",
+  "draft-dflash",
+  "-md",
+  "/home/lah-rb/models/moe_stream/mimo-v2.6-pro-rl/dflash-MiMo-V2.6-Pro-RL-Q8_0.gguf",
+  "--spec-draft-n-max",
+  "3",
+  "--spec-draft-ngl",
+  "0",
+  "--spec-draft-n-ubatch",
+  "8"
+ ],
+ "n_predict": 256,
+ "dir": "mimo_spec_20261130_190623_dflash3_w17",
+ "env": {
+  "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+  "LLAMA_MOE_STREAM_PREFETCH": "2",
+  "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+  "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+  "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+  "GGML_META_GRAPH_CACHE": "1",
+  "LLAMA_MOE_STREAM_SKIP_WAVES": "1",
+  "LLAMA_MOE_STREAM_WAVE_SUMK": "1",
+  "LLAMA_MOE_STREAM_WAVE_CHUNK_KB": "1024",
+  "LLAMA_MOE_STREAM_WAVE_AHEAD": "4",
+  "LLAMA_MOE_STREAM_WAVE_NOCACHE": "1",
+  "LLAMA_MOE_STREAM_ROUTE_LEAN": "1",
+  "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN": "1"
+ },
+ "load_s": 30.2,
+ "wall_s": 68.5,
+ "text": "The Raman spectrum: 1086, 712, 282, 155 cm\u207b\u00b9 \u2014 classic calcite (rhombohedral CaCO\u2083). Effervescence in dilute HCl confirms carbonate.\n\nCalcite Raman bands:\n- 1086 cm\u207b\u00b9: \u03bd\u2081 symmetric stretching (C\u2013O symmetric stretch, A\u2081g) of CO\u2083\u00b2\u207b \u2014 totally symmetric breathing mode of the planar carbonate ion.\n- 712 cm\u207b\u00b9: \u03bd\u2084 in-plane bending (E_g) \u2014 actually in calcite the \u03bd\u2084 (in-plane bending) is at ~712 cm\u207b\u00b9 (E_g mode). Yes, calcite: \u03bd\u2081 1086 (A\u2081g), \u03bd\u2084 712 (E_g), \u03bd\u2082 out-of-plane bend ~282? Hmm. Let's recall calcite Raman spectrum: 155 (lattice, E_g), 282 (lattice, A\u2081g? or E_g), 712 (\u03bd\u2084, E_g), 1086 (\u03bd\u2081, A\u2081g), 1",
+ "timings": {
+  "cache_n": 0,
+  "prompt_n": 89,
+  "prompt_ms": 13229.112,
+  "prompt_per_token_ms": 148.64170786516854,
+  "prompt_per_second": 6.727586855414029,
+  "predicted_n": 256,
+  "predicted_ms": 55262.177,
+  "predicted_per_token_ms": 216.71441960784315,
+  "predicted_per_second": 4.6143676171136,
+  "draft_n": 298,
+  "draft_n_accepted": 155
+ },
+ "usage": {
+  "completion_tokens": 256,
+  "prompt_tokens": 89,
+  "total_tokens": 345,
+  "prompt_tokens_details": {
+   "cached_tokens": 0
+  }
+ },
+ "exit": 0,
+ "stream_hits": "remap calls = 8556, expert hits = 132465, misses = 18792 (12498 cold), hit rate = 87.58%",
+ "stream_stall": "load stall = 1112.02 ms total (0.130 ms per remap call)",
+ "stream_io": "io per load = read 1.268 ms, upload 2.655 ms, total 3.929 ms (66619 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 42782 of 43635 loads (98.05%)",
+ "aborted": null,
+ "spec_stats": "statistics draft-dflash: #calls(b,g,a) = 1 100 100, #gen drafts = 100, #acc drafts = 74, #gen tokens = 298, #acc tokens = 155, #mean acc len = 2.55, #acc rate/pos = (0.740, 0.450, 0.360), dur(b,g,a) = 0.001, 6238.536, 0.034 ms"
+}

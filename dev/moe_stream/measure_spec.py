@@ -79,6 +79,11 @@ ARMS["base17"] = {"slots": 17, "ub": 1, "spec": []}
 ARMS["ub2_17"] = {"slots": 17, "ub": 2, "spec": []}
 for n in (1, 3):
     ARMS[f"dflash{n}_17"] = dflash(n, slots=17)
+# step 41: with waves that skip (patch_skip_waves.py, LLAMA_MOE_STREAM_SKIP_WAVES=1 in --env) a draft is verified in
+#   one pass of up to 8 tokens; -ub must hold the draft and its anchor
+for n in (3, 7):
+    ARMS[f"dflash{n}_w17"] = dflash(n, slots=17, ub=n + 1)
+ARMS["base17_ub8"] = {"slots": 17, "ub": 8, "spec": []}
 
 for n in (1, 2, 3, 5, 7):  # the drafter's block is 8: its anchor and up to seven drafted tokens
     ARMS[f"dflash{n}"] = dflash(n)  # the drafter on the CPU: its 4.9 GB do not fit beside 16 slots (3.0 GB of VRAM free)

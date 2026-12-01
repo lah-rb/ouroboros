@@ -1,0 +1,262 @@
+{
+ "arms": [
+  "base17",
+  "dflash1_17",
+  "dflash3_w17",
+  "dflash7_w17"
+ ],
+ "env": {
+  "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+  "LLAMA_MOE_STREAM_PREFETCH": "2",
+  "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+  "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+  "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+  "GGML_META_GRAPH_CACHE": "1",
+  "LLAMA_MOE_STREAM_SKIP_WAVES": "1",
+  "LLAMA_MOE_STREAM_WAVE_SUMK": "1",
+  "LLAMA_MOE_STREAM_WAVE_CHUNK_KB": "1024",
+  "LLAMA_MOE_STREAM_WAVE_AHEAD": "4",
+  "LLAMA_MOE_STREAM_WAVE_NOCACHE": "1"
+ },
+ "runs": [
+  {
+   "arm": "base17",
+   "slots": 17,
+   "ub": 1,
+   "spec": [],
+   "n_predict": 256,
+   "dir": "mimo_spec_20261130_185133_base17",
+   "env": {
+    "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+    "LLAMA_MOE_STREAM_PREFETCH": "2",
+    "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+    "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+    "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+    "GGML_META_GRAPH_CACHE": "1",
+    "LLAMA_MOE_STREAM_SKIP_WAVES": "1",
+    "LLAMA_MOE_STREAM_WAVE_SUMK": "1",
+    "LLAMA_MOE_STREAM_WAVE_CHUNK_KB": "1024",
+    "LLAMA_MOE_STREAM_WAVE_AHEAD": "4",
+    "LLAMA_MOE_STREAM_WAVE_NOCACHE": "1"
+   },
+   "load_s": 27.6,
+   "wall_s": 99.8,
+   "text": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/rotation) at 282 cm\u207b\u00b9, and lattice mode (libration/rotation of CO3 about c-axis) at 155 cm\u207b\u00b9. Actually calcite lattice modes: 155 cm\u207b\u00b9 (L, translation of Ca\u00b2\u207a against CO3 along c / rotation of CO3 about c) and 282 cm\u207b\u00b9 (L, translation). Standard calcite Raman: 155 (L), 282 (L), 712 (\u03bd4), 1086 (\u03bd1), 1432 (\u03bd3, weak/broad), 1752 (\u03bd1+\u03bd4 combination). So calcite.\n\nAragonite: \u03bd1 at ",
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 25818.686,
+    "prompt_per_token_ms": 290.097595505618,
+    "prompt_per_second": 3.4471157827319328,
+    "predicted_n": 256,
+    "predicted_ms": 73969.462,
+    "predicted_per_token_ms": 290.07632156862746,
+    "predicted_per_second": 3.4473685911085847
+   },
+   "usage": {
+    "completion_tokens": 256,
+    "prompt_tokens": 89,
+    "total_tokens": 345,
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    }
+   },
+   "exit": 0,
+   "stream_hits": "remap calls = 23785, expert hits = 71235, misses = 119045 (19583 cold), hit rate = 37.44%",
+   "stream_stall": "load stall = 86893.16 ms total (3.653 ms per remap call)",
+   "stream_io": "io per load = read 0.752 ms, upload 1.815 ms, total 2.573 ms (121122 loads, chunk 128 KiB, overlap, pinned)",
+   "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 82843 of 121118 loads (68.40%)",
+   "aborted": null,
+   "spec_stats": null
+  },
+  {
+   "arm": "dflash1_17",
+   "slots": 17,
+   "ub": 2,
+   "spec": [
+    "--spec-type",
+    "draft-dflash",
+    "-md",
+    "/home/lah-rb/models/moe_stream/mimo-v2.6-pro-rl/dflash-MiMo-V2.6-Pro-RL-Q8_0.gguf",
+    "--spec-draft-n-max",
+    "1",
+    "--spec-draft-ngl",
+    "0",
+    "--spec-draft-n-ubatch",
+    "8"
+   ],
+   "n_predict": 256,
+   "dir": "mimo_spec_20261130_185350_dflash1_17",
+   "env": {
+    "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+    "LLAMA_MOE_STREAM_PREFETCH": "2",
+    "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+    "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+    "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+    "GGML_META_GRAPH_CACHE": "1",
+    "LLAMA_MOE_STREAM_SKIP_WAVES": "1",
+    "LLAMA_MOE_STREAM_WAVE_SUMK": "1",
+    "LLAMA_MOE_STREAM_WAVE_CHUNK_KB": "1024",
+    "LLAMA_MOE_STREAM_WAVE_AHEAD": "4",
+    "LLAMA_MOE_STREAM_WAVE_NOCACHE": "1"
+   },
+   "load_s": 30.4,
+   "wall_s": 113.6,
+   "text": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/libration) at 282 cm\u207b\u00b9, and lattice mode at 155 cm\u207b\u00b9. Yes, calcite classic: 1085, 712, 282, 155. Aragonite: 1085 (\u03bd1), 705 and 701 (\u03bd4 doublet), 206, 154... Actually aragonite lattice modes: 206, 154, 113? Let me recall aragonite Raman: bands at 1085 (\u03bd1), 705 (\u03bd4), 700 (\u03bd4), 206, 154, ",
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 25315.447,
+    "prompt_per_token_ms": 284.4432247191011,
+    "prompt_per_second": 3.5156400754053445,
+    "predicted_n": 256,
+    "predicted_ms": 88331.054,
+    "predicted_per_token_ms": 346.39629019607844,
+    "predicted_per_second": 2.8868669448912043,
+    "draft_n": 138,
+    "draft_n_accepted": 117
+   },
+   "usage": {
+    "completion_tokens": 256,
+    "prompt_tokens": 89,
+    "total_tokens": 345,
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    }
+   },
+   "exit": 0,
+   "stream_hits": "remap calls = 12696, expert hits = 50118, misses = 128598 (19565 cold), hit rate = 28.04%",
+   "stream_stall": "load stall = 96577.14 ms total (7.607 ms per remap call)",
+   "stream_io": "io per load = read 1.290 ms, upload 2.888 ms, total 4.186 ms (129656 loads, chunk 128 KiB, overlap, pinned)",
+   "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 74993 of 129655 loads (57.84%)",
+   "aborted": null,
+   "spec_stats": "statistics draft-dflash: #calls(b,g,a) = 1 138 138, #gen drafts = 138, #acc drafts = 117, #gen tokens = 138, #acc tokens = 117, #mean acc len = 1.85, #acc rate/pos = (0.848), dur(b,g,a) = 0.002, 8110.402, 0.032 ms"
+  },
+  {
+   "arm": "dflash3_w17",
+   "slots": 17,
+   "ub": 4,
+   "spec": [
+    "--spec-type",
+    "draft-dflash",
+    "-md",
+    "/home/lah-rb/models/moe_stream/mimo-v2.6-pro-rl/dflash-MiMo-V2.6-Pro-RL-Q8_0.gguf",
+    "--spec-draft-n-max",
+    "3",
+    "--spec-draft-ngl",
+    "0",
+    "--spec-draft-n-ubatch",
+    "8"
+   ],
+   "n_predict": 256,
+   "dir": "mimo_spec_20261130_185622_dflash3_w17",
+   "env": {
+    "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+    "LLAMA_MOE_STREAM_PREFETCH": "2",
+    "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+    "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+    "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+    "GGML_META_GRAPH_CACHE": "1",
+    "LLAMA_MOE_STREAM_SKIP_WAVES": "1",
+    "LLAMA_MOE_STREAM_WAVE_SUMK": "1",
+    "LLAMA_MOE_STREAM_WAVE_CHUNK_KB": "1024",
+    "LLAMA_MOE_STREAM_WAVE_AHEAD": "4",
+    "LLAMA_MOE_STREAM_WAVE_NOCACHE": "1"
+   },
+   "load_s": 30.4,
+   "wall_s": 145.6,
+   "text": "The question: Raman spectrum of unknown white mineral with strong bands at 1086, 712, 282, 155 cm\u207b\u00b9, effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) ~1086 cm\u207b\u00b9, \u03bd4 (in-plane bending) ~712 cm\u207b\u00b9, lattice modes ~282 (Ca\u2013CO3 translation/libration, T(Ca\u00b2\u207a) or L) and 155 cm\u207b\u00b9 (external lattice mode, translation of Ca\u00b2\u207a). Actually calcite lattice modes: 155 cm\u207b\u00b9 (T(Ca\u00b2\u207a) or \"lattice translation\"), 282 cm\u207b\u00b9 (L(CO3\u00b2\u207b) libration or T(Ca\u00b2\u207a)). Standard assignments: calcite Raman: 155 cm\u207b\u00b9 (external lattice mode, Ca\u00b2\u207a translation), 282 cm\u207b\u00b9 (external lattice mode, CO3 libration / Ca\u2013CO3 translation), 712 cm\u207b\u00b9 (\u03bd4 in-plane bending), 1086 cm\u207b\u00b9 (\u03bd1",
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 27385.537,
+    "prompt_per_token_ms": 307.7026629213483,
+    "prompt_per_second": 3.249890626574166,
+    "predicted_n": 256,
+    "predicted_ms": 118215.754,
+    "predicted_per_token_ms": 463.59119215686275,
+    "predicted_per_second": 2.157072905866675,
+    "draft_n": 285,
+    "draft_n_accepted": 159
+   },
+   "usage": {
+    "completion_tokens": 256,
+    "prompt_tokens": 89,
+    "total_tokens": 345,
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    }
+   },
+   "exit": 0,
+   "stream_hits": "remap calls = 8280, expert hits = 154379, misses = 47519 (20310 cold), hit rate = 76.46%",
+   "stream_stall": "load stall = 1391.42 ms total (0.168 ms per remap call)",
+   "stream_io": "io per load = read 1.857 ms, upload 2.923 ms, total 4.786 ms (166288 loads, chunk 128 KiB, overlap, pinned)",
+   "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 97740 of 98898 loads (98.83%)",
+   "aborted": null,
+   "spec_stats": "statistics draft-dflash: #calls(b,g,a) = 1 95 95, #gen drafts = 95, #acc drafts = 73, #gen tokens = 285, #acc tokens = 159, #mean acc len = 2.67, #acc rate/pos = (0.768, 0.474, 0.432), dur(b,g,a) = 0.002, 5942.875, 0.030 ms"
+  },
+  {
+   "arm": "dflash7_w17",
+   "slots": 17,
+   "ub": 8,
+   "spec": [
+    "--spec-type",
+    "draft-dflash",
+    "-md",
+    "/home/lah-rb/models/moe_stream/mimo-v2.6-pro-rl/dflash-MiMo-V2.6-Pro-RL-Q8_0.gguf",
+    "--spec-draft-n-max",
+    "7",
+    "--spec-draft-ngl",
+    "0",
+    "--spec-draft-n-ubatch",
+    "8"
+   ],
+   "n_predict": 256,
+   "dir": "mimo_spec_20261130_185927_dflash7_w17",
+   "env": {
+    "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+    "LLAMA_MOE_STREAM_PREFETCH": "2",
+    "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+    "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+    "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+    "GGML_META_GRAPH_CACHE": "1",
+    "LLAMA_MOE_STREAM_SKIP_WAVES": "1",
+    "LLAMA_MOE_STREAM_WAVE_SUMK": "1",
+    "LLAMA_MOE_STREAM_WAVE_CHUNK_KB": "1024",
+    "LLAMA_MOE_STREAM_WAVE_AHEAD": "4",
+    "LLAMA_MOE_STREAM_WAVE_NOCACHE": "1"
+   },
+   "load_s": 30.4,
+   "wall_s": 204.3,
+   "text": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite Raman: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (translations) at 282 cm\u207b\u00b9 (Ca\u2013CO3 translation, \u03bd(T)) and 155 cm\u207b\u00b9 (lattice mode, libration/translation). Actually calcite standard: 1085.5 (\u03bd1), 711.5 (\u03bd4), 281 (lattice/Ca\u2013CO3 translation), 155 (lattice mode). Weak \u03bd3 at ~1435 and 2\u03bd2 ~1750 often weak/fluorescent. So calcite.\n\nAragonite: \u03bd1 at 1085\u20131086 (similar), \u03bd4 split into doublet at 705 and 701 (or 705/6",
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 25176.651,
+    "prompt_per_token_ms": 282.88371910112363,
+    "prompt_per_second": 3.5350213974050795,
+    "predicted_n": 256,
+    "predicted_ms": 179082.941,
+    "predicted_per_token_ms": 702.2860431372549,
+    "predicted_per_second": 1.4239212209497945,
+    "draft_n": 533,
+    "draft_n_accepted": 177
+   },
+   "usage": {
+    "completion_tokens": 256,
+    "prompt_tokens": 89,
+    "total_tokens": 345,
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    }
+   },
+   "exit": 0,
+   "stream_hits": "remap calls = 6279, expert hits = 212490, misses = 44038 (21081 cold), hit rate = 82.83%",
+   "stream_stall": "load stall = 1104.53 ms total (0.176 ms per remap call)",
+   "stream_io": "io per load = read 1.171 ms, upload 4.099 ms, total 5.274 ms (238034 loads, chunk 128 KiB, overlap, pinned)",
+   "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 175999 of 176907 loads (99.49%)",
+   "aborted": null,
+   "spec_stats": "statistics draft-dflash: #calls(b,g,a) = 1 78 78, #gen drafts = 78, #acc drafts = 62, #gen tokens = 533, #acc tokens = 177, #mean acc len = 3.27, #acc rate/pos = (0.795, 0.462, 0.333, 0.231, 0.192, 0.141, 0.115), dur(b,g,a) = 0.001, 6390.756, 0.020 ms"
+  }
+ ]
+}

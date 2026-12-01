@@ -45,6 +45,24 @@ ARMS = {
     "lean1_ub512w": {"slots": 16, "ub": 512, "env": {"LLAMA_MOE_STREAM_SKIP_WAVES": "1", **LEAN1}},
     "exact_ub1_16": {"slots": 16, "ub": 1, "env": {}},
 }
+# step 41: the waves' reads (patch_wave_reads.py): 1 MiB chunks, reading 4 waves ahead, keeping out of the RAM cache
+_W = {"LLAMA_MOE_STREAM_SKIP_WAVES": "1"}
+_C = {"LLAMA_MOE_STREAM_WAVE_CHUNK_KB": "1024"}
+_A = {"LLAMA_MOE_STREAM_WAVE_AHEAD": "4"}
+_N = {"LLAMA_MOE_STREAM_WAVE_NOCACHE": "1"}
+ARMS.update({
+    "exact_w_c1m": {"slots": 16, "ub": 512, "env": {**_W, **_C}},
+    "exact_w_c1m_a4": {"slots": 16, "ub": 512, "env": {**_W, **_C, **_A}},
+    "exact_w_all": {"slots": 16, "ub": 512, "env": {**_W, **_C, **_A, **_N}},
+    "lean1_w_all": {"slots": 16, "ub": 512, "env": {**_W, **_C, **_A, **_N, **LEAN1}},
+})
+# step 41: each wave weights and sums its pairs before the cards all-reduce (patch_wave_sumk.py)
+_S = {"LLAMA_MOE_STREAM_WAVE_SUMK": "1"}
+ARMS.update({
+    "exact_w_sumk": {"slots": 16, "ub": 512, "env": {**_W, **_S}},
+    "exact_w_all_sumk": {"slots": 16, "ub": 512, "env": {**_W, **_C, **_A, **_N, **_S}},
+    "lean1_w_all_sumk": {"slots": 16, "ub": 512, "env": {**_W, **_C, **_A, **_N, **_S, **LEAN1}},
+})
 
 
 def run(name: str, n_first: int, n_follow: int) -> dict:

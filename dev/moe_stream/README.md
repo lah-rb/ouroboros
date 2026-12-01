@@ -2032,3 +2032,75 @@ Tokens read a second, step 38's three-turn conversation (the two follow-ups 336 
 - **Leaned, follow-ups read 1.5 times as fast: 12.0–12.1 against 7.4–7.9** (registered about the same as exact: got a little more), but the short cold prompt is slower in a batch (6.60 against 7.00): 89 tokens touch only about half a layer's experts, and one token a pass under the lean loads fewer than half of that. Batched reading pays from somewhere above 100 tokens leaned, from the first prompt on exact.
 - **What bounds it now:** a 336-token follow-up runs about 3,260 waves (48 a layer, eight experts each); 32.5 s is about 10 ms a wave, about 150 MB of experts in 10 ms, some 15 GB/s, against the stripe's 17.9 GB/s with O_DIRECT. The waves' stall was 19.4 s of the 85 s of reading in that arm. **So the batched read is bound by the drives**, which makes read-side levers count for reading only: a fourth stripe member, reading further ahead than one wave (the whole layer's plan is known at its first wave), or not letting the sweep evict the RAM cache's working set (RAM served 46 % of the batched arm's loads against 68 % one token a pass; the sweep pushes out the experts generation reuses).
 - Batched reading needs 16 slots (17 ran out of memory with a 355 MiB compute buffer and RustDesk holding 318 MiB of card 0), costing generation about 1.6 % exact. All arms exact where marked; every leaned arm is not.
+
+## Step 40: is the chipset's link (DMI) the limit, and would a fourth drive help? (2026-11-30)
+
+The operator (2026-11-30): "There is only one more slot for a drive and checking the motherboard specs I believe that it has a separate x4 pcie lane. However, I am concerned that the 3 drives are already saturating the DMI 4.0 link and an additional drive will just throttle under pressure. Can you check my theory?"
+
+**Where the drives sit** (sysfs; EVGA Z790 Classified, i9-13900KF): the CPU's 16 Gen 5 lanes feed the two cards (x8 each) and its separate x4 feeds `nvme1` (4 TB, stripe member `nvme1n1p1`); `nvme0` (2 TB, the boot drive, member `nvme0n1p5`) and `nvme2` (4 TB, member `nvme2n1p1`) hang off chipset root ports `00:1a.0` and `00:1b.0`, behind DMI 4.0 x8 (16 GT/s × 8, 15.75 GB/s raw a direction), which also carries the 10G and 2.5G Ethernet, Thunderbolt, SATA and USB. Every drive links at Gen 4 x4. So two of the three members are behind DMI, not three. By EVGA's spec the board's M.2 sockets are three Gen 4 x4 (all in use) and its last free slot is a PCIe 4.0 x4 **through the PCH**: a fourth drive there (on an adapter) would sit behind DMI too.
+
+**Measured** (fio, O_DIRECT random reads, 32 in flight a drive, 20 s, on files already on each drive; for the CPU drive a 48 GB file on its empty partition, removed after; `results/dmi_20261130/`), GB/s:
+
+| | 128 KiB reads | 1 MiB reads |
+|---|---|---|
+| `nvme1` alone (CPU) | 6.92 | |
+| `nvme0` alone (chipset) | 6.57 | 6.96 |
+| `nvme2` alone (chipset) | 6.81 | 6.97 |
+| **both chipset drives at once** | **13.39** (the sum) | **13.93** (the sum) |
+| CPU drive + `nvme0` | 13.48 (the sum) | |
+| all three at once | 20.30 (the sum) | 20.90 |
+| the stripe (`md127`) | 16.63 | 19.87 |
+
+- **The theory, half right.** The two drives behind DMI do not saturate it today: together they read exactly the sum of what each reads alone, 13.9 GB/s at 1 MiB. But that is already about 88 % of DMI's raw 15.75 GB/s, and with the packets' overhead (256-byte payloads) the practical ceiling is about 14.4 GB/s, so they use about 97 % of what DMI can carry. **A fourth drive in the PCH slot would throttle as feared:** three chipset drives would want about 21 GB/s through a ~14.4 GB/s link, so the fourth would add at most about 0.5 GB/s to the stripe. Not worth buying for. (My estimate of the ceiling from the spec, not measured: nothing else fast enough sits behind the chipset to probe it.)
+- **Found on the way, a free read-side lever:** the stripe reads 16.6 GB/s with the loader's 128 KiB requests but 19.2–19.9 GB/s with 512 KiB–1 MiB requests, the drives' sum. Step 12 picked 128 KiB for one-token generation, where a layer's few loads favour small chunks; the batched read of step 39 is bound by bandwidth, so larger chunks for its loads should be worth up to ~19 %. (A single fio job spreading 32 reads over both chipset drives' files read only 7.8 GB/s at 1 MiB, an artefact of that layout; with a job group a drive it is the 13.93 above.)
+
+## Step 41: the batched read's reads, then DFlash again (2026-11-30)
+
+The operator (2026-11-30): "with this fairly considerable improvement in prompt read over generation, I would like to check dflash again after you tweak the read further ahead and protected ram cache routes."
+
+**`patch_wave_reads.py`** (for the loads of waves only: a slot a wave reserves is marked and its worker reads the mark): `LLAMA_MOE_STREAM_WAVE_CHUNK_KB` (the waves' chunk size, packed experts; step 40: the stripe reads 19.9 GB/s at 1 MiB against 16.6 at 128 KiB), `LLAMA_MOE_STREAM_WAVE_AHEAD=<waves>` (when wave w is staged, the experts of wave w+1+n are queued for the read-ahead threads, into the read-ahead pool at low priority; the layer's whole plan is known at its first wave), `LLAMA_MOE_STREAM_WAVE_NOCACHE=1` (a wave's load takes a RAM slot only if its expert is held already, without refreshing it or moving a read-ahead into the cache proper; otherwise it reads through the worker's staging). Exact by construction; OLMoE on one card with all three (1 MiB, 4 waves ahead, no cache) gives logits identical to no streaming at 17 slots (mean KL divergence 0, largest 6 × 10⁻⁵), and its read-ahead was 2,968 experts, every one used.
+
+**Registered 18:17, the window, before it runs** (`measure_followup.py`, step 38's conversation, 16 slots, `-ub 512`, skipping waves; arms: plain (step 39), + 1 MiB chunks, + 4 waves ahead, + no cache; and all three at a lean of 1): 1 MiB chunks +10 to +15 % on the follow-ups' reading (the stripe's +19 %, diluted by RAM hits and uploads); reading 4 waves ahead +5 to +10 % more; keeping out of the cache changes the reading little but keeps more of the RAM cache for generation: the RAM share over the conversation back up from 46 % towards 60 %, and generation after the follow-ups +2 to +5 %. Together about 12–13 tok/s exact on a follow-up (step 39: 10.4).
+
+### Step 41, first result: the read changes do not pay, and why (2026-11-30 18:17–18:35, `results/followup_window_20261130_181737.json`)
+
+| arm (16 slots, `-ub 512`, skipping waves, exact unless leaned) | follow-ups (336 / 368 tokens), tok/s | RAM share of loads | read / upload a load | waves' stall |
+|---|---|---|---|---|
+| plain (step 39) | 10.61 / 10.65 | 46 % | 2.06 / 1.87 ms | 19.9 s |
+| + 1 MiB chunks | 10.41 / 10.33 | 46 % | 2.05 / 2.00 ms | 19.3 s |
+| + reading 4 waves ahead | 10.19 / 10.65 | 72 % | 0.83 / 2.77 ms | 12.0 s |
+| + keeping out of the RAM cache | 10.28 / 10.75 | 77 % | 0.74 / 2.83 ms | 10.7 s |
+| all three, lean 1 | 11.96 / 12.46 | 92 % | 0.38 / 3.05 ms | 6.6 s |
+
+- **None of the three speeds the reading** (registered +15 to +25 % together). The read-ahead does what it was built for (RAM share 46 → 72–77 %, a read 2.06 → 0.74–0.83 ms, the waves' stall 19.9 → 10.7 s), yet the follow-ups take as long: the time moved into the uploads (1.87 → 2.8 ms a load) and between the waves. **My step-39 reading that the batched read is bound by the drives was wrong.**
+- **What fills a wave:** the two-card backend all-reduces every node whose result is a partial sum, unless the MoE tail it knows follows (weights, views, adds). Under the tensor split each card computes half of every expert's down projection, so each wave's down output [6,144 × 8 × 336] f32, 66 MB and mostly zeros, was all-reduced as it came out: about 3,300 times a follow-up, some 215 GB between the cards, over the links the uploads use. That explains both the time between waves and the uploads slowing as the reads got faster.
+
+**`patch_wave_sumk.py` (`LLAMA_MOE_STREAM_WAVE_SUMK=1`):** every wave builds the known tail itself and adds its [n_embd, n_tokens] sum into the layer's output, so the all-reduce is an eighth of the size (8.3 MB at 336 tokens). Exact up to the order of float additions (a pair's terms are now added wave by wave): OLMoE on one card gives a mean KL divergence of 0.0063–0.0067 against no streaming, inside what reordered sums give (0.0073–0.0079; step 39).
+
+**Registered 18:39, before it runs:** the cross-card traffic falls from ~215 to ~27 GB a follow-up; if it cost ~8–9 s of a follow-up's ~32 s, the follow-ups read at about 13–15 tok/s exact; with the read changes on as well a little more, since the uploads then have the links; leaned about 15–17.
+
+### Step 41, result: the per-wave sum (2026-11-30 18:39–18:51, `results/followup_window_20261130_183903.json`)
+
+| arm (16 slots, `-ub 512`, skipping waves) | first prompt, cold (89) | follow-ups, hot (336 / 368) | RAM share | waves' stall |
+|---|---|---|---|---|
+| exact, the three read changes, no per-wave sum (reference) | 5.3 | 10.66 / 11.09 | 77 % | 10.9 s |
+| **exact, per-wave sum** | 6.06 | **15.54 / 17.15** | 47 % | 40.9 s |
+| **exact, per-wave sum + the three read changes** | 6.54 | **16.40 / 17.95** | 77 % | 21.4 s |
+| **lean 1, per-wave sum + the three read changes** | 9.16 | **23.57 / 25.68** | 91 % | 13.6 s |
+
+- **The cross-card traffic was the cost: the follow-ups read 54–62 % faster exact (16.4 / 18.0 against 10.7 / 11.1) and twice as fast leaned (23.6 / 25.7 against 12.0 / 12.5).** Registered 13–15 exact, 15–17 leaned: more than I expected. Against reading one token a pass (step 39: 3.1 exact, 7.9 leaned) a follow-up is now read 5.5 times as fast exact and 3.2 times leaned, with generation unchanged.
+- **The read changes count again now:** with the all-reduce out of the way the waves wait for their loads (the stall 40.9 s without them), and reading ahead halves that wait (21.4 s) for +5 % on the follow-ups. So the batched read is bound by its loads once more, and read-side levers apply to it.
+
+**DFlash with batched verification (`measure_spec.py`: arms `dflash3_w17`, `dflash7_w17`, a draft verified in one pass of 4 or 8 tokens in skipping waves; every arm with the step-36 switches, skipping waves, the per-wave sum and the three read changes; 17 slots, the drafter on the CPU): base (`-ub 1`), DFlash 1 (two tokens a pass, no waves), DFlash 3 and 7 in waves; exact, then at a lean of 1. Registered 18:51, before it runs:** still negative. Batching pays when a batch touches most of a layer's experts (a hundred tokens or more); a draft of 3–7 tokens barely overlaps (four tokens touch about 3.7 tokens' worth), each pass adds 4–8 waves a layer of round trips, and the drafter still takes ~55 ms a step on the CPU. **DFlash 3 in waves −10 to −20 % against base, DFlash 7 worse, exact and leaned alike.**
+
+### Step 41, result: DFlash with batched verification (2026-11-30 18:51–19:10, `results/spec_window_20261130_185133.json` exact, `…_190330.json` lean 1)
+
+| arm (17 slots, drafter on the CPU) | exact tok/s | against base | lean 1 tok/s | against base | verification a step, × a one-token pass (exact / lean) | accepted by position (exact) |
+|---|---|---|---|---|---|---|
+| base (`-ub 1`) | 3.447 | | 8.189 | | | |
+| DFlash 1 (two tokens a pass) | 2.887 | −16 % | 6.054 | −26 % | 2.01 / 1.95 | 85 % |
+| DFlash 3, one pass of 4 in waves | 2.157 | −37 % | 4.614 | −44 % | 4.09 / 4.03 | 77 / 47 / 43 % |
+| DFlash 7, one pass of 8 in waves | 1.424 | −59 % | 2.932 | −64 % | 7.66 / 9.36 | 80 / 46 / 33 / 23 / 19 / 14 / 12 % |
+
+- **Still negative everywhere, and more than registered** (−10 to −20 % for DFlash 3: got −37 / −44 %). **Verifying a draft in one batched pass saves nothing: four tokens cost 4.0–4.1 one-token passes, eight cost 7.7 (exact) and 9.4 (leaned)**, the waves' round trips eating what sharing a pass would save. A batch is cheap a token only when it touches most of a layer's experts, which takes a hundred tokens or more; a draft never does. On top of that the drafter takes 56–86 ms a step on the CPU, and its drafts were accepted less often than in step 14 (77 / 47 / 43 % against 85 / 67 / 52 % at a draft of 3).
+- So the batched read is a win for prompts and follow-ups only, not for generation, with or without a drafter.

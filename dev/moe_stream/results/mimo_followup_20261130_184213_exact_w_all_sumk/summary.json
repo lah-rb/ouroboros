@@ -1,0 +1,77 @@
+{
+ "arm": "exact_w_all_sumk",
+ "slots": 16,
+ "ub": 512,
+ "env": {
+  "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+  "LLAMA_MOE_STREAM_PREFETCH": "2",
+  "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+  "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+  "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+  "GGML_META_GRAPH_CACHE": "1",
+  "LLAMA_MOE_STREAM_SKIP_WAVES": "1",
+  "LLAMA_MOE_STREAM_WAVE_CHUNK_KB": "1024",
+  "LLAMA_MOE_STREAM_WAVE_AHEAD": "4",
+  "LLAMA_MOE_STREAM_WAVE_NOCACHE": "1",
+  "LLAMA_MOE_STREAM_WAVE_SUMK": "1"
+ },
+ "dir": "mimo_followup_20261130_184213_exact_w_all_sumk",
+ "turns": [
+  {
+   "turn": 0,
+   "wall_s": 88.6,
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 13610.367,
+    "prompt_per_token_ms": 152.92547191011235,
+    "prompt_per_second": 6.539133000601673,
+    "predicted_n": 256,
+    "predicted_ms": 75035.211,
+    "predicted_per_token_ms": 294.25572941176466,
+    "predicted_per_second": 3.3984045170473367
+   },
+   "reasoning": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/libration) at 282 cm\u207b\u00b9, and lattice mode at 155 cm\u207b\u00b9. Yes, calcite classic: 1085 (\u03bd1), 712 (\u03bd4), 282 (L, Ca\u2013CO3 translation), 155 (L, libration/rotational). Aragonite: \u03bd1 at 1085\u20131086 too, but \u03bd4 splits into doublet at 705 and 701 (or 700/705), lattice modes at 206 and 155 (aragonite has bands at 206, 155, 113?). Actually aragonite",
+   "content": ""
+  },
+  {
+   "turn": 1,
+   "wall_s": 30.2,
+   "timings": {
+    "cache_n": 344,
+    "prompt_n": 336,
+    "prompt_ms": 20484.796,
+    "prompt_per_token_ms": 60.966654761904756,
+    "prompt_per_second": 16.402408889012126,
+    "predicted_n": 32,
+    "predicted_ms": 9743.466,
+    "predicted_per_token_ms": 314.30535483870966,
+    "predicted_per_second": 3.1816193539342157
+   },
+   "reasoning": "The question: second white grain, rhombohedral, weak effervescence only when warm (dolomite reacts slowly in cold dilute H",
+   "content": ""
+  },
+  {
+   "turn": 2,
+   "wall_s": 30.6,
+   "timings": {
+    "cache_n": 711,
+    "prompt_n": 368,
+    "prompt_ms": 20504.65,
+    "prompt_per_token_ms": 55.71915760869565,
+    "prompt_per_second": 17.94714857361623,
+    "predicted_n": 32,
+    "predicted_ms": 10090.133,
+    "predicted_per_token_ms": 325.4881612903226,
+    "predicted_per_second": 3.072308363031488
+   },
+   "reasoning": "Let me analyze the mixed vein spectrum.\n\nPoint types:\n\n1. Strongest band moves between 1085 and 1097 cm\u207b",
+   "content": ""
+  }
+ ],
+ "exit": 0,
+ "stream_hits": "remap calls = 22489, expert hits = 119392, misses = 116753 (23618 cold), hit rate = 50.56%",
+ "stream_io": "io per load = read 0.937 ms, upload 2.496 ms, total 3.437 ms (174148 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 124361 of 160911 loads (77.29%)",
+ "aborted": null
+}
