@@ -1,6 +1,6 @@
 # A 1T MoE from NVMe: MiMo-V2.6-Pro on two RTX 3090s
 
-*2026-10-14, updated 2026-11-30. The detailed lab notes are in `README.md` in this folder; this page is the method and the result.*
+*2026-10-14, updated 2026-12-01. The detailed lab notes are in `README.md` in this folder; this page is the method and the result.*
 
 ## Result
 
@@ -53,6 +53,13 @@ MiMo-V2.6-Pro-RL runs on this machine at **about 0.8 tokens/s**, for both readin
 - **Reading follow-ups at 18 tok/s exact, 26 leaned** (steps 40–41): the batched read was not bound by the drives but by the two cards all-reducing every wave's whole down projection; with each wave weighting and summing its pairs first (`patch_wave_sumk.py`) and reading ahead of the waves (`patch_wave_reads.py`), a ~350-token follow-up is read at 16.4–18.0 tok/s exact (5.5× one token a pass) and 23.6–25.7 at a lean of 1. The DMI link is not saturated by the two chipset drives but is ~97 % used: a fourth drive in the board's PCH x4 slot would add ~0.5 GB/s. DFlash stays negative (−16 to −64 %): a draft's verification costs as many one-token passes as it has tokens, batched or not.
 - **Reading the prompt in batches** (step 39): `patch_skip_waves.py` (`LLAMA_MOE_STREAM_SKIP_WAVES=1`, `-ub 512`, 16 slots) runs a large micro-batch in waves of eight experts, each loaded once a batch, skipping rather than computing the pairs of other waves. A ~350-token follow-up is read at 10.4 tok/s exact against 3.1 one token a pass, and 12.1 against 7.9 at a lean of 1, with generation unchanged; the result matches a run without streaming bit for bit where the GEMM's shape allows and within reordered sums otherwise (OLMoE). Batched reading is bound by the drives, so read-side levers now speed reading alone.
 - **The cards' spare memory** at 17 slots and an 8,192-token context: about 0.6 GB on card 0 (which also carries the desktop) and 1.2 GB on card 1, counting the 453 MiB a card the driver reserves. A slot takes 0.66 GB a card, so an 18th fits only with the context halved to 4,096 tokens, and is worth +1.4 % exact (3.50 tok/s) and nothing measurable under a lean (step 34).
+
+- **2026-12-01, the overnight items** (steps 42–46):
+  - **Configurations, as chat turns** (step 42): 16 slots in 512-token batches is the one for chat. A question of 350 new tokens with a 500-token answer takes 167 s exact against 251 s at 17 slots one token a pass, and 77 s against 101 s at a lean of 1; 17 slots only win a turn that writes more than about 3,100 tokens leaned (33,600 exact) for each 350 it reads. 17 slots with 256-token batches fit and lose every turn; 18 slots do not fit while the remote-desktop sessions hold ~640 MiB of card 0. Peer copies over NVLink are not a lever: the two-card sums go through ggml-cuda's own AllReduce, staged through pinned host memory in bf16.
+  - **One exchange between the cards a layer** (step 43, `patch_wave_defer.py`, exact): a layer's waves add into an accumulator kept partial on each card, exchanged once. Follow-ups read at 17.7 / 19.5 tok/s exact (+8–9 %) and 27.1 / 30.0 leaned (+15–16 %); the batched read is now bound by its loads, at about 82 % of the links' floor.
+  - **Long prompts in larger micro-batches** (step 46), against 31 minutes one token a pass: a 6,144-token prompt reads at 25.1 tok/s in 512-token batches (16 slots), 45.8 in 1,024 (15 slots), 74.8 in 2,048 (14 slots), **93.2 in 4,096 (12 slots), 66 s.** Generation after it 2.72–2.86 tok/s. For documents, 12 slots in 4,096-token batches; for chat, 16 in 512 (the server sizes its buffers once).
+  - **The routing on the cards** (step 44, `patch_gpu_route.py`): a token's graph stays on the cards, the routing exchanged through a pinned mailbox with a loader thread. It works and is exact, but needs `CUDA_MODULE_LOADING=EAGER`, `GGML_CUDA_DISABLE_GRAPHS=1` and `CUDA_DEVICE_MAX_CONNECTIONS=32` (each found as a deadlock: a kernel that waits on host work stalls whenever the host work needs the driver), and it buys nothing here: −2.8 % exact, −1.4 % leaned, +1.1 % with experts frozen (33.0 against 33.3 ms). The host round trip it removes costs only ~16 µs a layer since step 36's switches; a frozen token is the cards' own work. Its extra exact cost is not the kernel's polling of the mailbox (step 44's diagnostic).
+  - **The waves through the mailbox** (step 45, `patch_gpu_waves.py`): the waves' slot op exchanged the same way (with an arrival barrier across the cards, and the decode's resources made before the first graph, the fourth deadlock cured) also works and is exact, and reads the follow-ups level (−2.6 to +0.7 %): the batched read waits on its loads, not on round trips. Both stay off by default.
 
 Whether this is useful depends on one thing: whether a 1T model's extra intelligence beats a smaller model that reaches a good answer faster. That calls for a quality-per-wall-clock comparison (see the end).
 
@@ -291,6 +298,12 @@ Answer length (decisive for usefulness): at temperature 0 the 1,023 tokens were 
 
 A complete answer from this reasoning model is more than 1,000 tokens. At the PR's 0.8 tok/s that is **more than 20 minutes per question**. At the patched two-drive 1.28 tok/s it is about 13 minutes.
 
+**Where the limits stand on 2026-12-01** (steps 42–46; the October analysis above is kept as it was):
+- **Generation, exact (3.45 tok/s):** each token still moves about 344 experts' halves over each card's PCIe 4.0 x8 link, 268 ms at the links' measured 11.3–12 GB/s against 290 ms a token: 93 % of that floor. Only fewer bytes (more slots, a lean, a smaller expert format) or a wider link would move it.
+- **Generation, leaned (about 8.1–8.6 tok/s at a lean of 1):** about 130 loads, 102 ms of link time against 115–123 ms a token.
+- **Prompt reading:** bound by its loads; a micro-batch sweeps a layer's experts once, so the read speeds up with the micro-batch: 25 tok/s at 512 tokens, 93 at 4,096 (12 slots) for a 6,144-token prompt. The next lever for long prompts is to read a whole prompt one layer at a time, every expert loaded once a layer for the whole prompt, with the activations between layers parked in host memory (proposed, not built): a 6,144-token prompt would then cost one sweep of the experts, about 20 s of link time, instead of two sweeps at 4,096 (micro-batches of 4,096 and 2,048) or twelve at 512.
+- **With nothing to load** (experts frozen): 31–33 ms a token, the cards' own work (reading the always-loaded weights and the resident experts once a token, 140 exchanges between the cards). Moving the routing onto the cards (step 44) does not change it: the host round trips were already about 16 µs a layer.
+
 ## Next: is it useful?
 
 The question is not tokens/s but **quality per wall-clock**.
@@ -332,6 +345,12 @@ Levers not yet pulled:
    python dev/moe_stream/patch_skip_waves.py     # LLAMA_MOE_STREAM_SKIP_WAVES=1: large micro-batches in waves that skip, for reading prompts
    python dev/moe_stream/patch_wave_reads.py     # LLAMA_MOE_STREAM_WAVE_CHUNK_KB / _WAVE_AHEAD / _WAVE_NOCACHE: the waves' reads
    python dev/moe_stream/patch_wave_sumk.py      # LLAMA_MOE_STREAM_WAVE_SUMK=1: each wave weights and sums its pairs before the cards exchange them
+   python dev/moe_stream/patch_wave_defer.py     # LLAMA_MOE_STREAM_WAVE_DEFER=1: a layer's waves stay partial on each card, one exchange a layer
+   python dev/moe_stream/patch_gpu_route.py      # LLAMA_MOE_STREAM_GPU_ROUTE=1: the routing on the cards through a pinned mailbox; needs
+                                                 #   CUDA_MODULE_LOADING=EAGER GGML_CUDA_DISABLE_GRAPHS=1 CUDA_DEVICE_MAX_CONNECTIONS=32
+   python dev/moe_stream/patch_gpu_waves.py      # LLAMA_MOE_STREAM_GPU_WAVES=1: the batched read's waves through the same mailbox
+   python dev/moe_stream/patch_route_poll.py     # GGML_MOE_ROUTE_POLL_NS=<ns>: how often the routing kernel reads the mailbox (diagnosis)
+   python dev/moe_stream/patch_route_prepare.py  # with the routing on the cards, the loader's workers and decode resources made up front
    cmake -B build -G Ninja -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=86 -DCMAKE_BUILD_TYPE=Release
    cmake --build build --target llama-server llama-completion
    ```
@@ -361,9 +380,10 @@ Levers not yet pulled:
    ```
 
 Files in `dev/moe_stream/`:
-- `README.md`: lab notes, steps 1–41.
+- `README.md`: lab notes, steps 1–46.
 - `diskbench.py`, `validate_olmoe.py`, `run_mimo.py`, `measure_mimo.py`, `readpath_bench.py`, `resolve_merge.py`, `patch_tensor_split.py`, `patch_chunked_reads.py`, `patch_upload_overlap.py`, `resplit_by_tensor.py`.
 - Since 2026-11-28: `stripe_window.py` (arms in one window), `readahead_bench.py` (read-ahead and three-drive read bench, CPU only), `patch_fadvise_random.py`, `patch_direct_chunked.py`, `patch_parallel_upload.py`, `patch_ram_cache.py`, `patch_uring.py`, `patch_uring_fifo.py`.
 - Since 2026-11-29: `link_sampler.py`, `perf_profile.py` (the host profile), `patch_log_routing.py` and `routing_predict.py` (how well the routing can be guessed), `patch_prefetch.py` (reading ahead), `upload_bench.cpp` / `.py` (the copy benchmark), `patch_stall_split.py`, `patch_deferred_upload.py`, `reboot/` (the scripts and checklist of the restart), `patch_upload_ahead.py`, `patch_route_lean.py`, `lean_quality.py`, `patch_packed.py`, `moe_pack.cpp` / `moe_pack.py` (the packer), `unpack_bench*.cu`, `entropy_bounds.py`, `nvcomp_bench.cu` / `.py`, `slot_sim.py`, `slot_policy.py`, `cache_aware_sim.py`.
 - Since 2026-11-30: `format3_sizes.py`, `pack_probe.py` (step 31), `lean_knee.py` (step 33), `dip_check.py` (step 35), `hint_variants.py`, `patch_hint_onecopy.py`, `patch_hint_topk.py`, `patch_meta_graph_cache.py`, and for diagnosis only `patch_hint_diag.py`, `patch_meta_timing.py`, `patch_argsort_shared.py`, `argsort_bench.cu` (step 36), `patch_guess_slot.py` (step 37), `measure_followup.py` (step 38), `patch_skip_waves.py` (step 39), `patch_wave_reads.py`, `patch_wave_sumk.py` (step 41).
+- Since 2026-12-01: `followup_table.py` (a follow-up window's table and chat-turn times, step 42), `patch_wave_defer.py` (step 43), `patch_gpu_route.py`, `spin_test.cu`, `spin_test2.cu` (step 44: the routing on the cards and the deadlocks it met), `patch_gpu_waves.py`, `patch_route_prepare.py` (step 45), `patch_route_poll.py` (step 44's diagnosis); `measure_mimo.py --batch` (step 46).
 - `results/`.

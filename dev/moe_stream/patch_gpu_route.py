@@ -7,7 +7,7 @@ remap (which waits for any missing experts' loads), copies the slot ids back to 
 token is about 140 such splits, and the cards sit idle through every one.
 
 With LLAMA_MOE_STREAM_GPU_ROUTE=1 (with the one-copy hint path, LLAMA_MOE_STREAM_HINT_ONECOPY=1, -sm tensor or a single
-card, and CUDA_MODULE_LOADING=EAGER) the graph has no CPU op at a one-pass layer:
+card, and the three settings below) the graph has no CPU op at a one-pass layer:
 
   the graph     the routing is a CONT of the routing-and-guesses tensor, flagged (op_params[0] = GGML_MOE_ROUTE_MAGIC,
                 [1] = the layer, [2..3] = the address of a mailbox in pinned host memory)
@@ -21,10 +21,12 @@ card, and CUDA_MODULE_LOADING=EAGER) the graph has no CPU op at a one-pass layer
 The remap is the same function on the same inputs in the same order, so the slots and therefore the output are those
 of the CPU-op path: exact. Multi-pass waves (batched prompts) keep their CPU ops. Unset or 0: as before. Idempotent.
 
-CUDA_MODULE_LOADING=EAGER is required: under CUDA's default lazy loading, the first launch of any kernel while the
-routing kernel waits makes the driver hold the context until the cards are idle, so the loader's uploads block and the
-routing kernel waits forever (spin_test.cu reproduces it in 40 lines; the first gate hung so). Without it the loader
-warns and routes on the host.
+Three settings are required, each found as a deadlock: CUDA_MODULE_LOADING=EAGER (under the default lazy loading, the
+first launch of any kernel while the routing kernel waits makes the driver hold the context until the cards are idle,
+so the loader's uploads block; spin_test.cu reproduces it in 40 lines), GGML_CUDA_DISABLE_GRAPHS=1 (instantiating a
+CUDA graph holds the driver's lock while waiting for the cards to go idle; gdb on the two-card hang) and
+CUDA_DEVICE_MAX_CONNECTIONS=32 (with the default 8 hardware queues, a worker's decode stream can share the compute
+stream's queue and wait behind the routing kernel). Without all three the loader warns and routes on the host.
 
     python dev/moe_stream/patch_gpu_route.py [~/build/moe_stream/llama.cpp]
 """
@@ -251,14 +253,20 @@ static bool ggml_cuda_compute_forward(ggml_backend_cuda_context & ctx, struct gg
         // with CUDA's lazy module loading (its default), the first launch of a kernel while the routing kernel waits
         //   holds the context until the cards are idle, and the loads the routing waits for cannot be uploaded:
         //   a deadlock (reproduced in dev/moe_stream/spin_test.cu). Eager loading takes it away
+        //   Two more ways the routing kernel's wait deadlocks, found on two cards (step 44): a CUDA graph's
+        //   instantiation holds the driver's lock until the cards are idle (GGML_CUDA_DISABLE_GRAPHS), and with the
+        //   default 8 hardware queues a decode stream can share the compute stream's queue, behind the waiting kernel
+        //   (CUDA_DEVICE_MAX_CONNECTIONS=32)
         const char * ml = std::getenv("CUDA_MODULE_LOADING");
-        const bool eager = ml != nullptr && std::strcmp(ml, "EAGER") == 0;
+        const char * dg = std::getenv("GGML_CUDA_DISABLE_GRAPHS");
+        const char * mc = std::getenv("CUDA_DEVICE_MAX_CONNECTIONS");
+        const bool eager = ml != nullptr && std::strcmp(ml, "EAGER") == 0 && dg != nullptr && mc != nullptr && std::atoi(mc) >= 32;
 #ifndef _WIN32
         auto * alloc = eager ? (void * (*)(size_t)) dlsym(RTLD_DEFAULT, "ggml_backend_cuda_route_mailbox") : nullptr;
         route_mb = alloc != nullptr ? (ggml_moe_route_mailbox *) alloc(sizeof(ggml_moe_route_mailbox)) : nullptr;
 #endif
         if (!eager) {
-            LLAMA_LOG_WARN("%s: LLAMA_MOE_STREAM_GPU_ROUTE needs CUDA_MODULE_LOADING=EAGER (a kernel loaded lazily while the routing kernel waits deadlocks); routing on the host\\n", __func__);
+            LLAMA_LOG_WARN("%s: LLAMA_MOE_STREAM_GPU_ROUTE needs CUDA_MODULE_LOADING=EAGER, GGML_CUDA_DISABLE_GRAPHS=1 and CUDA_DEVICE_MAX_CONNECTIONS=32 (without them the routing kernel can deadlock); routing on the host\\n", __func__);
         } else if (route_mb != nullptr) {
             route_thread = std::thread([this] { route_loop(); });
             LLAMA_LOG_INFO("%s: MoE expert streaming routes one-pass layers on the cards, through a mailbox a loader thread serves\\n", __func__);

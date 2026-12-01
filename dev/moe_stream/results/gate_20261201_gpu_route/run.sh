@@ -8,7 +8,7 @@ M=/home/lah-rb/models/moe_stream/olmoe/olmoe-1b-7b-0924-instruct-q4_k_m.gguf
 L=/home/lah-rb/build/moe_stream/llama.cpp/build/bin
 T=/home/lah-rb/tmp/moe_stripe/lean_quality/wikitext2_test_head.txt
 P="The Raman spectrum of calcite shows a strong symmetric stretching band of the carbonate ion near 1086 cm-1. Summarize what the bands of calcite say about its structure, in detail:"
-export CUDA_MODULE_LOADING=EAGER CUDA_VISIBLE_DEVICES=1 LD_LIBRARY_PATH=$L LLAMA_MOE_STREAM_READ_CHUNK_KB=128 LLAMA_MOE_STREAM_READ_THREADS=32 LLAMA_MOE_STREAM_OVERLAP=1 \
+export CUDA_MODULE_LOADING=EAGER CUDA_DEVICE_MAX_CONNECTIONS=32 GGML_CUDA_DISABLE_GRAPHS=1 CUDA_VISIBLE_DEVICES=1 LD_LIBRARY_PATH=$L LLAMA_MOE_STREAM_READ_CHUNK_KB=128 LLAMA_MOE_STREAM_READ_THREADS=32 LLAMA_MOE_STREAM_OVERLAP=1 \
     LLAMA_MOE_STREAM_DIRECT_CHUNKED=1 LLAMA_MOE_STREAM_RAM_CACHE_GB=0.3 LLAMA_MOE_STREAM_PREFETCH=2 LLAMA_MOE_STREAM_PREFETCH_POOL=8 \
     LLAMA_MOE_STREAM_UPLOAD_AHEAD=1 LLAMA_MOE_STREAM_HINT_ONECOPY=1 LLAMA_MOE_STREAM_STATS_AT_EXIT=1
 S=(--moe-stream-cache 24s --moe-stream-io-threads 8 --moe-stream-direct -lv 4)

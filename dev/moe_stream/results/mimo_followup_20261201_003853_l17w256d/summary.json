@@ -1,0 +1,81 @@
+{
+ "arm": "l17w256d",
+ "slots": 17,
+ "ub": 256,
+ "ctx": 8192,
+ "env": {
+  "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+  "LLAMA_MOE_STREAM_PREFETCH": "2",
+  "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+  "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+  "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+  "GGML_META_GRAPH_CACHE": "1",
+  "LLAMA_MOE_STREAM_SKIP_WAVES": "1",
+  "LLAMA_MOE_STREAM_WAVE_CHUNK_KB": "1024",
+  "LLAMA_MOE_STREAM_WAVE_AHEAD": "4",
+  "LLAMA_MOE_STREAM_WAVE_NOCACHE": "1",
+  "LLAMA_MOE_STREAM_WAVE_SUMK": "1",
+  "LLAMA_MOE_STREAM_WAVE_DEFER": "1",
+  "LLAMA_MOE_STREAM_ROUTE_LEAN": "1",
+  "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN": "1"
+ },
+ "dir": "mimo_followup_20261201_003853_l17w256d",
+ "turns": [
+  {
+   "turn": 0,
+   "wall_s": 39.4,
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 9343.514,
+    "prompt_per_token_ms": 104.9833033707865,
+    "prompt_per_second": 9.525324198155,
+    "predicted_n": 256,
+    "predicted_ms": 30035.416,
+    "predicted_per_token_ms": 117.78594509803922,
+    "predicted_per_second": 8.489977298799523
+   },
+   "reasoning": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite Raman: 1086 (\u03bd1 symmetric CO3 stretch), 712 (\u03bd4 in-plane bending), 282 (lattice mode, Ca\u2013CO3 translation/libration), 155 (lattice mode). Yes, calcite.\n\nAragonite: \u03bd1 at 1085\u20131086 cm\u207b\u00b9 (similar), but \u03bd4 splits into doublet at 705 and 701 cm\u207b\u00b9 (two bands ~700-706), plus bands at 206, 154, 143 cm\u207b\u00b9 lattice modes; also aragonite has bands at 1085, 705, 701, 206, 154, 143. Actually aragonite Raman: 1085 (\u03bd1), 705 and 701 (\u03bd4 doublet, due to factor group",
+   "content": ""
+  },
+  {
+   "turn": 1,
+   "wall_s": 22.4,
+   "timings": {
+    "cache_n": 344,
+    "prompt_n": 336,
+    "prompt_ms": 17889.525,
+    "prompt_per_token_ms": 53.242633928571436,
+    "prompt_per_second": 18.781940828501593,
+    "predicted_n": 32,
+    "predicted_ms": 4480.637,
+    "predicted_per_token_ms": 144.53667741935482,
+    "predicted_per_second": 6.918659110300612
+   },
+   "reasoning": "The question: second white grain, rhombohedral, weak effervescence only in warm dilute HCl (magnesium carbonate \u2014 magn",
+   "content": ""
+  },
+  {
+   "turn": 2,
+   "wall_s": 22.7,
+   "timings": {
+    "cache_n": 711,
+    "prompt_n": 368,
+    "prompt_ms": 18114.629,
+    "prompt_per_token_ms": 49.22453532608696,
+    "prompt_per_second": 20.315072420196955,
+    "predicted_n": 32,
+    "predicted_ms": 4601.498,
+    "predicted_per_token_ms": 148.4354193548387,
+    "predicted_per_second": 6.736936536753901
+   },
+   "reasoning": "Let me analyze the mixed vein.\n\nPoint types:\n\n1. Strongest band moves between 1085 and 1097 cm\u207b\u00b9",
+   "content": ""
+  }
+ ],
+ "exit": 0,
+ "stream_hits": "remap calls = 22625, expert hits = 188794, misses = 41450 (17523 cold), hit rate = 82.00%",
+ "stream_io": "io per load = read 0.642 ms, upload 3.179 ms, total 3.824 ms (88756 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 74310 of 80201 loads (92.65%)",
+ "aborted": null
+}

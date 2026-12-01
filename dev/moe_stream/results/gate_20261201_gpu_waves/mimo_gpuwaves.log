@@ -1,0 +1,293 @@
+0.00.094.390 I cmn  common_init_: fitting params to device memory ...
+0.00.094.393 I cmn  common_init_: (for bugs during this step try to reproduce them with -fit off, or provide --verbose logs if the bug only occurs with -fit on)
+0.00.094.484 W common_fit_params: failed to fit params to free device memory: llama_params_fit is not implemented for SPLIT_MODE_TENSOR, abort
+0.00.094.492 I common_fit_params: fitting params to free memory took 0.00 seconds
+0.00.094.501 W llama_model_load: disabling mmap because MoE expert streaming is enabled
+0.00.125.936 I llama_model_loader: additional 6 GGUFs metadata loaded.
+0.00.125.942 I llama_model_loader: loaded meta data with 45 key-value pairs and 691 tensors from /mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf (version GGUF V3 (latest))
+0.00.125.955 I llama_model_loader: Dumping metadata keys/values. Note: KV overrides do not apply in this output.
+0.00.125.966 I llama_model_loader: - kv   0:                       general.architecture str              = mimo2
+0.00.125.966 I llama_model_loader: - kv   1:                               general.type str              = model
+0.00.125.970 I llama_model_loader: - kv   2:                     general.sampling.top_p f32              = 0.950000
+0.00.125.971 I llama_model_loader: - kv   3:                      general.sampling.temp f32              = 1.000000
+0.00.125.971 I llama_model_loader: - kv   4:                               general.name str              = MiMo-V2.6-Pro-RL
+0.00.125.972 I llama_model_loader: - kv   5:                         general.size_label str              = 384x24B
+0.00.125.972 I llama_model_loader: - kv   6:                            general.license str              = mit
+0.00.125.984 I llama_model_loader: - kv   7:                               general.tags arr[str,9]       = ["text-generation", "multimodal", "vi...
+0.00.125.985 I llama_model_loader: - kv   8:                          general.languages arr[str,2]       = ["en", "zh"]
+0.00.125.986 I llama_model_loader: - kv   9:                          mimo2.block_count u32              = 70
+0.00.125.986 I llama_model_loader: - kv  10:                       mimo2.context_length u32              = 1048576
+0.00.125.986 I llama_model_loader: - kv  11:                     mimo2.embedding_length u32              = 6144
+0.00.125.987 I llama_model_loader: - kv  12:                  mimo2.feed_forward_length u32              = 16384
+0.00.125.987 I llama_model_loader: - kv  13:                 mimo2.attention.head_count u32              = 128
+0.00.125.990 I llama_model_loader: - kv  14:              mimo2.attention.head_count_kv arr[i32,70]      = [8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, ...
+0.00.125.991 I llama_model_loader: - kv  15:                       mimo2.rope.freq_base f32              = 10000000.000000
+0.00.125.991 I llama_model_loader: - kv  16:                   mimo2.rope.freq_base_swa f32              = 10000.000000
+0.00.125.992 I llama_model_loader: - kv  17:                         mimo2.expert_count u32              = 384
+0.00.125.992 I llama_model_loader: - kv  18:                    mimo2.expert_used_count u32              = 8
+0.00.125.992 I llama_model_loader: - kv  19:                   mimo2.expert_group_count u32              = 1
+0.00.125.992 I llama_model_loader: - kv  20:              mimo2.expert_group_used_count u32              = 1
+0.00.125.993 I llama_model_loader: - kv  21:                   mimo2.expert_gating_func u32              = 2
+0.00.125.993 I llama_model_loader: - kv  22:                 mimo2.attention.key_length u32              = 192
+0.00.125.993 I llama_model_loader: - kv  23:               mimo2.attention.value_length u32              = 128
+0.00.125.993 I llama_model_loader: - kv  24:             mimo2.attention.sliding_window u32              = 128
+0.00.125.995 I llama_model_loader: - kv  25:     mimo2.attention.sliding_window_pattern arr[i32,70]      = [0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, ...
+0.00.125.996 I llama_model_loader: - kv  26:           mimo2.expert_feed_forward_length u32              = 2048
+0.00.125.996 I llama_model_loader: - kv  27:                 mimo2.rope.dimension_count u32              = 64
+0.00.125.997 I llama_model_loader: - kv  28:     mimo2.attention.layer_norm_rms_epsilon f32              = 0.000010
+0.00.125.997 I llama_model_loader: - kv  29:                mimo2.attention.value_scale f32              = 0.612000
+0.00.125.997 I llama_model_loader: - kv  30:                       tokenizer.ggml.model str              = gpt2
+0.00.125.997 I llama_model_loader: - kv  31:                         tokenizer.ggml.pre str              = qwen2
+0.00.135.084 I llama_model_loader: - kv  32:                      tokenizer.ggml.tokens arr[str,152576]  = ["!", "\"", "#", "$", "%", "&", "'", ...
+0.00.137.359 I llama_model_loader: - kv  33:                  tokenizer.ggml.token_type arr[i32,152576]  = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, ...
+0.00.146.035 I llama_model_loader: - kv  34:                      tokenizer.ggml.merges arr[str,151387]  = ["Ġ Ġ", "ĠĠ ĠĠ", "i n", "Ġ t",...
+0.00.146.036 I llama_model_loader: - kv  35:                tokenizer.ggml.eos_token_id u32              = 151645
+0.00.146.037 I llama_model_loader: - kv  36:            tokenizer.ggml.padding_token_id u32              = 151643
+0.00.146.037 I llama_model_loader: - kv  37:               tokenizer.ggml.add_bos_token bool             = false
+0.00.146.037 I llama_model_loader: - kv  38:               tokenizer.ggml.add_eos_token bool             = false
+0.00.146.038 I llama_model_loader: - kv  39:                    tokenizer.chat_template str              = {%- macro render_value(value) -%}\n   ...
+0.00.146.039 I llama_model_loader: - kv  40:               general.quantization_version u32              = 2
+0.00.146.039 I llama_model_loader: - kv  41:                          general.file_type u32              = 38
+0.00.146.039 I llama_model_loader: - kv  42:                                   split.no u16              = 0
+0.00.146.039 I llama_model_loader: - kv  43:                                split.count u16              = 7
+0.00.146.040 I llama_model_loader: - kv  44:                        split.tensors.count i32              = 691
+0.00.146.041 I llama_model_loader: - type  f32:  339 tensors
+0.00.146.041 I llama_model_loader: - type q8_0:  145 tensors
+0.00.146.042 I llama_model_loader: - type mxfp4:  207 tensors
+0.00.146.043 I print_info: file format = GGUF V3 (latest)
+0.00.146.044 I print_info: file type   = MXFP4 MoE
+0.00.146.045 I print_info: file size   = 516.14 GiB (4.34 BPW) 
+0.00.146.062 I llama_prepare_model_devices: skipping CPU (13th Gen Intel(R) Core(TM) i9-13900KF) for tensor parallelism
+0.00.146.063 I llama_prepare_model_devices: creating a Meta device for tensor parallelism from 2 devices:
+0.00.146.063 I llama_prepare_model_devices: - device 0: CUDA0 (NVIDIA GeForce RTX 3090)
+0.00.146.063 I llama_prepare_model_devices: - device 1: CUDA1 (NVIDIA GeForce RTX 3090)
+0.01.092.425 I llama_prepare_model_devices: using device Meta() (Meta()) (unknown id) - 46770 MiB free
+0.01.134.995 I load: 0 unused tokens
+0.01.135.563 W load: control-looking token: 128247 '</s>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.01.144.788 I load: printing all EOG tokens:
+0.01.144.790 I load:   - 128247 ('</s>')
+0.01.144.790 I load:   - 151643 ('<|endoftext|>')
+0.01.144.790 I load:   - 151645 ('<|im_end|>')
+0.01.144.790 I load:   - 151662 ('<|fim_pad|>')
+0.01.144.791 I load:   - 151663 ('<|repo_name|>')
+0.01.144.791 I load:   - 151664 ('<|file_sep|>')
+0.01.144.896 I load: special tokens cache size = 33
+0.01.168.579 I load: token to piece cache size = 0.9312 MB
+0.01.168.590 I print_info: arch                  = mimo2
+0.01.168.590 I print_info: vocab_only            = 0
+0.01.168.590 I print_info: no_alloc              = 0
+0.01.168.590 I print_info: n_ctx_train           = 1048576
+0.01.168.591 I print_info: n_embd_inp            = 6144
+0.01.168.591 I print_info: n_embd                = 6144
+0.01.168.592 I print_info: n_embd_out            = 6144
+0.01.168.593 I print_info: n_layer               = 70
+0.01.168.593 I print_info: n_layer_all           = 70
+0.01.168.606 I print_info: n_head                = 128
+0.01.168.608 I print_info: n_head_kv             = 8
+0.01.168.608 I print_info: n_rot                 = 64
+0.01.168.608 I print_info: n_swa                 = 128
+0.01.168.609 I print_info: is_swa_any            = 1
+0.01.168.609 I print_info: non_causal_type       = 0
+0.01.168.609 I print_info: n_embd_head_k         = 192
+0.01.168.609 I print_info: n_embd_head_v         = 128
+0.01.168.611 I print_info: n_gqa                 = 16
+0.01.168.614 I print_info: n_embd_k_gqa          = 1536
+0.01.168.616 I print_info: n_embd_v_gqa          = 1024
+0.01.168.617 I print_info: f_norm_eps            = 0.0e+00
+0.01.168.618 I print_info: f_norm_rms_eps        = 1.0e-05
+0.01.168.618 I print_info: f_clamp_kqv           = 0.0e+00
+0.01.168.618 I print_info: f_max_alibi_bias      = 0.0e+00
+0.01.168.618 I print_info: f_logit_scale         = 0.0e+00
+0.01.168.618 I print_info: f_attn_scale          = 0.0e+00
+0.01.168.619 I print_info: f_attn_value_scale    = 0.6120
+0.01.168.620 I print_info: n_ff                  = 16384
+0.01.168.620 I print_info: n_expert              = 384
+0.01.168.620 I print_info: n_expert_used         = 8
+0.01.168.621 I print_info: n_expert_groups       = 1
+0.01.168.621 I print_info: n_group_used          = 1
+0.01.168.621 I print_info: causal attn           = 1
+0.01.168.621 I print_info: pooling type          = -1
+0.01.168.621 I print_info: rope type             = 2
+0.01.168.621 I print_info: rope scaling          = linear
+0.01.168.622 I print_info: freq_base_train       = 10000000.0
+0.01.168.623 I print_info: freq_scale_train      = 1
+0.01.168.623 I print_info: freq_base_swa         = 10000.0
+0.01.168.624 I print_info: freq_scale_swa        = 1
+0.01.168.624 I print_info: n_embd_head_k_swa     = 192
+0.01.168.624 I print_info: n_embd_head_v_swa     = 128
+0.01.168.624 I print_info: n_rot_swa             = 64
+0.01.168.624 I print_info: n_ctx_orig_yarn       = 1048576
+0.01.168.624 I print_info: rope_yarn_log_mul     = 0.0000
+0.01.168.625 I print_info: rope_finetuned        = unknown
+0.01.168.625 I print_info: model type            = ?B
+0.01.168.625 I print_info: model params          = 1.02 T
+0.01.168.626 I print_info: general.name          = MiMo-V2.6-Pro-RL
+0.01.168.628 I print_info: vocab type            = BPE
+0.01.168.629 I print_info: n_vocab               = 152576
+0.01.168.629 I print_info: n_merges              = 151387
+0.01.168.629 I print_info: BOS token             = 11 ','
+0.01.168.630 I print_info: EOS token             = 151645 '<|im_end|>'
+0.01.168.630 I print_info: EOT token             = 151645 '<|im_end|>'
+0.01.168.630 I print_info: PAD token             = 151643 '<|endoftext|>'
+0.01.168.630 I print_info: LF token              = 198 'Ċ'
+0.01.168.630 I print_info: FIM PRE token         = 151659 '<|fim_prefix|>'
+0.01.168.630 I print_info: FIM SUF token         = 151661 '<|fim_suffix|>'
+0.01.168.631 I print_info: FIM MID token         = 151660 '<|fim_middle|>'
+0.01.168.631 I print_info: FIM PAD token         = 151662 '<|fim_pad|>'
+0.01.168.631 I print_info: FIM REP token         = 151663 '<|repo_name|>'
+0.01.168.631 I print_info: FIM SEP token         = 151664 '<|file_sep|>'
+0.01.168.631 I print_info: EOG token             = 128247 '</s>'
+0.01.168.631 I print_info: EOG token             = 151643 '<|endoftext|>'
+0.01.168.631 I print_info: EOG token             = 151645 '<|im_end|>'
+0.01.168.632 I print_info: EOG token             = 151662 '<|fim_pad|>'
+0.01.168.632 I print_info: EOG token             = 151663 '<|repo_name|>'
+0.01.168.632 I print_info: EOG token             = 151664 '<|file_sep|>'
+0.01.168.632 I print_info: max token length      = 256
+0.01.172.770 I load_tensors: loading model tensors, this can take a while... (load_mode = none)
+0.01.177.654 I llama_moe_stream: MoE expert streaming runs large ubatches in waves of half the slots, skipping other waves' pairs
+0.01.177.655 I llama_moe_stream: MoE expert streaming waves weight and sum their pairs before the cards exchange them
+0.01.177.656 I llama_moe_stream: MoE expert streaming waves keep a layer's output partial on each card; the cards exchange it once a layer
+0.01.178.371 I llama_moe_stream: MoE expert streaming routes one-pass layers on the cards, through a mailbox a loader thread serves
+0.01.178.373 I llama_moe_stream: MoE expert streaming serves the waves' slots from the cards too, through the routing mailbox
+0.01.178.374 I llama_moe_stream: MoE expert streaming waves read in 1024 KiB chunks, 4 waves ahead, keeping out of the RAM cache
+0.01.178.378 I llama_moe_stream: MoE expert streaming reads ahead: up to 2 guesses a layer from the lookahead's top 8, a pool of 128 RAM slots, 4 threads
+0.01.178.379 I llama_moe_stream: MoE expert streaming uploads ahead: up to 1 of the lookahead's top 4 a layer, while the cards compute
+0.01.178.379 I llama_moe_stream: MoE expert streaming takes the lookahead's guesses with a top-k, not an argsort
+0.01.178.379 I llama_moe_stream: MoE expert streaming fetches the routing and the lookahead's guesses in one copy
+0.01.178.379 I llama_moe_stream: MoE expert streaming reads in 128 KiB chunks on 32 reader threads, uploads overlapped with reads, O_DIRECT
+0.01.178.380 I load_tensors: MoE expert SSD streaming enabled, 15 of 384 experts cached per layer, 8 I/O threads
+0.01.365.054 I alloc_bufs:       Meta() expert cache size =  9897.19 MiB (15 slots per layer)
+0.01.365.788 I alloc_bufs: MoE expert streaming staging: CUDA_Host
+0.01.366.211 I open_files: MoE expert streaming uses O_DIRECT (page cache bypassed)
+0.01.376.554 I open_packs: MoE expert streaming takes 69 layers' experts packed (format 3) from /mnt/stream/mimo-v2.6-pro-rl-pack3 (largest record 18.62 MiB), decoded on the cards
+0.17.247.290 I alloc_ram_cache: MoE expert streaming RAM cache: 5278 slots of 18.62 MiB = 96.0 GiB (pinned), 5278 asked for, allocated in 15.9 s
+0.17.299.590 I open_files: MoE expert streaming made its 8 I/O workers' staging and decode resources ahead of the routing on the cards
+0.17.300.497 I load_tensors: offloading output layer to GPU
+0.17.300.498 I load_tensors: offloading 69 repeating layers to GPU
+0.17.300.498 I load_tensors: offloaded 71/71 layers to GPU
+0.17.300.501 I load_tensors:    CUDA_Host model buffer size =   949.88 MiB
+0.17.300.502 I load_tensors:       Meta() model buffer size = 10735.17 MiB
+.............................................................................................
+0.27.247.059 I cmn  common_init_: added </s> logit bias = -inf
+0.27.247.116 I cmn  common_init_: added <|endoftext|> logit bias = -inf
+0.27.247.117 I cmn  common_init_: added <|im_end|> logit bias = -inf
+0.27.247.117 I cmn  common_init_: added <|fim_pad|> logit bias = -inf
+0.27.247.117 I cmn  common_init_: added <|repo_name|> logit bias = -inf
+0.27.247.117 I cmn  common_init_: added <|file_sep|> logit bias = -inf
+0.27.247.168 I llama_context: constructing llama_context
+0.27.247.170 I llama_context: MoE expert streaming with 15 cache slots, n_ubatch = 512
+0.27.247.172 I llama_context: n_seq_max             = 1
+0.27.247.173 I llama_context: n_ctx                 = 512
+0.27.247.173 I llama_context: n_ctx_seq             = 512
+0.27.247.173 I llama_context: n_batch               = 512
+0.27.247.173 I llama_context: n_ubatch              = 512
+0.27.247.173 I llama_context: causal_attn           = 1
+0.27.247.174 I llama_context: flash_attn            = enabled
+0.27.247.174 I llama_context: kv_unified            = false
+0.27.247.176 I llama_context: freq_base             = 10000000.0
+0.27.247.176 I llama_context: freq_scale            = 1
+0.27.247.177 I llama_context: n_rs_seq              = 0
+0.27.247.177 I llama_context: n_outputs_max         = 512
+0.27.247.177 I llama_context: n_outputs_max_per_seq = 1
+0.27.247.177 I llama_context: n_ctx_seq (512) < n_ctx_train (1048576) -- the full capacity of the model will not be utilized
+0.27.247.193 W NCCL not compiled in; falling back to internal AllReduce.  Recompile with -DGGML_CUDA_NCCL=ON for best multi-GPU performance.
+0.27.259.141 I ggml_cuda_ar_pipeline_init: initialized AllReduce pipeline: 2 GPUs, 1024 KB chunked kernel staging + 32 MB copy-engine staging per GPU
+0.27.262.127 I llama_context:  CUDA_Host  output buffer size =     0.58 MiB
+0.27.262.136 I llama_kv_cache_iswa: creating non-SWA KV cache, size = 512 cells
+0.27.262.406 I llama_kv_cache:     Meta() KV buffer size =    12.50 MiB
+0.27.262.552 I llama_kv_cache: size =   25.00 MiB (   512 cells,  10 layers,  1/1 seqs), K (f16):   15.00 MiB, V (f16):   10.00 MiB
+0.27.262.553 I llama_kv_cache: n_rot_k = 0, n_embd_head_k_all = 192
+0.27.262.553 I llama_kv_cache: n_rot_v = 0, n_embd_head_k_all = 128
+0.27.262.554 I llama_kv_cache_iswa: creating     SWA KV cache, size = 512 cells
+0.27.263.363 I llama_kv_cache:     Meta() KV buffer size =    75.00 MiB
+0.27.263.564 I llama_kv_cache: size =  150.00 MiB (   512 cells,  60 layers,  1/1 seqs), K (f16):   90.00 MiB, V (f16):   60.00 MiB
+0.27.263.565 I llama_kv_cache: n_rot_k = 0, n_embd_head_k_all = 192
+0.27.263.565 I llama_kv_cache: n_rot_v = 0, n_embd_head_k_all = 128
+0.27.263.569 I sched_reserve: reserving ...
+0.27.286.566 I resolve_fused_ops: resolving fused DeepSeek V4 HC support:
+0.27.287.410 I resolve_fused_ops: fused DeepSeek V4 HC pre enabled
+0.27.288.286 I resolve_fused_ops: fused DeepSeek V4 HC comb enabled
+0.27.289.069 I resolve_fused_ops: fused DeepSeek V4 HC post enabled
+0.27.363.677 I sched_reserve:     Meta() compute buffer size =   347.02 MiB
+0.27.363.680 I sched_reserve:  CUDA_Host compute buffer size =    49.03 MiB
+0.27.363.682 I sched_reserve: graph (pp bs=512, tg bs=1): nodes = 90015 / 4588, splits = 2 / 4, input objects = 4 / 4, input tensors = 12 / 12
+0.27.363.684 I sched_reserve: reserve took 100.11 ms, sched copies = 1
+0.27.363.835 I cmn          init: llama threadpool init, n_threads = 8
+0.27.365.687 I cmn  common_init_: skipping warmup: not supported with MoE expert streaming
+0.27.365.691 I 
+0.27.365.740 I system_info: n_threads = 8 (n_threads_batch = 8) / 32 | CUDA : ARCHS = 860 | USE_GRAPHS = 1 | FA_QUANTS = q4_0-q4_0,q8_0-q8_0,f16-f16,bf16-bf16 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX_VNNI = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+0.27.384.719 I kl_divergence: computing over 2 chunks, n_ctx=512, batch_size=512, n_seq=1
+0.46.349.355 I kl_divergence: 18.96 seconds per pass - ETA 0.62 minutes
+
+chunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              Δp RMS            Same top p
+   1       1.3470 ±    0.0716      -0.00000 ±       -nan       0.00000 ±    0.00000     0.000 ±  0.000 %    100.000 ±  0.000 %
+   2       2.2828 ±    0.1766       0.00073 ±    0.00073       0.00000 ±    0.00000     0.000 ±  0.000 %    100.000 ±  0.000 %
+
+====== Perplexity statistics ======
+Mean PPL(Q)                   :   2.282783 ±   0.176619
+Mean PPL(base)                :   2.281111 ±   0.175798
+Cor(ln(PPL(Q)), ln(PPL(base))): 100.00%
+Mean ln(PPL(Q)/PPL(base))     :   0.000733 ±   0.000732
+Mean PPL(Q)/PPL(base)         :   1.000733 ±   0.000733
+Mean PPL(Q)-PPL(base)         :   0.001672 ±   0.001728
+
+====== KL divergence statistics ======
+Mean    KLD:   0.000001 ±   0.000000
+Maximum KLD:   0.000049
+99.9%   KLD:   0.000045
+99.0%   KLD:   0.000035
+95.0%   KLD:   0.000023
+90.0%   KLD:   0.000010
+Median  KLD:   0.000000
+10.0%   KLD:  -0.000005
+ 5.0%   KLD:  -0.000011
+ 1.0%   KLD:  -0.000025
+ 0.1%   KLD:  -0.000046
+Minimum KLD:  -0.000047
+
+====== Token probability statistics ======
+Mean    Δp: -0.000 ± 0.000 %
+Maximum Δp:  0.004%
+99.9%   Δp:  0.004%
+99.0%   Δp:  0.002%
+95.0%   Δp:  0.000%
+90.0%   Δp:  0.000%
+75.0%   Δp:  0.000%
+Median  Δp:  0.000%
+25.0%   Δp:  0.000%
+10.0%   Δp: -0.000%
+ 5.0%   Δp: -0.000%
+ 1.0%   Δp: -0.002%
+ 0.1%   Δp: -0.003%
+Minimum Δp: -0.004%
+RMS Δp    :  0.000 ± 0.000 %
+Same top p: 100.000 ± 0.000 %
+
+1.05.083.692 I llama_perf_context_print:        load time =   26293.04 ms
+1.05.083.694 I llama_perf_context_print: prompt eval time =   18704.65 ms /  1024 tokens (   18.27 ms per token,    54.75 tokens per second)
+1.05.083.694 I llama_perf_context_print:        eval time =       0.00 ms /     1 runs   (    0.00 ms per token,      inf tokens per second)
+1.05.083.695 I llama_perf_context_print:       total time =   63991.26 ms /  1025 tokens
+1.05.083.695 I llama_perf_context_print:    graphs reused =          1
+1.05.083.695 I llama_perf_context_print:   graph reallocs =          0    /     0        (same size) / (changed size)
+1.05.083.697 I print_stats: moe stream: remap calls = 138, expert hits = 38750, misses = 962 (22026 cold), hit rate = 97.58%
+1.05.083.698 I print_stats: moe stream: load stall = 0.00 ms total (0.000 ms per remap call)
+1.05.083.699 I print_stats: moe stream: io per load = read 3.522 ms, upload 1.170 ms, total 4.694 ms (39704 loads, chunk 128 KiB, overlap, pinned)
+1.05.083.700 I print_stats: moe stream: ram cache = 5278 slots (96.0 GiB, pinned), hits = 16952 of 16952 loads (100.00%)
+1.05.083.701 I print_stats: moe stream: read-ahead = 0 guesses queued, 16952 read, 16952 used (100.0% of those read), 16734 joined in flight, 20825 dropped
+1.05.083.701 I print_stats: moe stream: packed = 39704 loads, 0.9042 of the raw bytes sent to the cards, 0 slots verified against the model's file
+1.05.083.702 I print_stats: moe stream: upload-ahead = 0 loads issued ahead, 0 asked for by their layer (0.0%)
+1.05.083.702 I print_stats: moe stream: wave read-ahead = 37777 experts queued over 7590 waves staged
+1.05.083.702 I print_stats: moe stream: waves = 7590 (5721 non-empty), preloads issued = 38742 (ready on arrival = 13347), wave stall = 28594.32 ms
+1.05.085.385 I common_memory_breakdown_print: | memory breakdown [MiB] | total   free     self   model   context   compute    unaccounted |
+1.05.085.386 I common_memory_breakdown_print: |   - Meta() (Meta())    | 48249 = 3239 + (11169 = 10735 +      87 +     347) +       33839 |
+1.05.085.386 I common_memory_breakdown_print: |   - Host               |                   998 =   949 +       0 +      49                |
+1.05.124.486 I ~llama_moe_stream: MoE expert streaming served 0 routing requests and 7590 waves from the cards
+1.05.124.492 I print_stats: moe stream: remap calls = 138, expert hits = 38750, misses = 962 (22026 cold), hit rate = 97.58%
+1.05.124.493 I print_stats: moe stream: load stall = 0.00 ms total (0.000 ms per remap call)
+1.05.124.494 I print_stats: moe stream: io per load = read 3.522 ms, upload 1.170 ms, total 4.694 ms (39704 loads, chunk 128 KiB, overlap, pinned)
+1.05.124.495 I print_stats: moe stream: ram cache = 5278 slots (96.0 GiB, pinned), hits = 16952 of 16952 loads (100.00%)
+1.05.124.496 I print_stats: moe stream: read-ahead = 0 guesses queued, 16952 read, 16952 used (100.0% of those read), 16734 joined in flight, 20825 dropped
+1.05.124.497 I print_stats: moe stream: packed = 39704 loads, 0.9042 of the raw bytes sent to the cards, 0 slots verified against the model's file
+1.05.124.497 I print_stats: moe stream: upload-ahead = 0 loads issued ahead, 0 asked for by their layer (0.0%)
+1.05.124.497 I print_stats: moe stream: wave read-ahead = 37777 experts queued over 7590 waves staged
+1.05.124.498 I print_stats: moe stream: waves = 7590 (5721 non-empty), preloads issued = 38742 (ready on arrival = 13347), wave stall = 28594.32 ms

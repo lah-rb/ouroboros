@@ -1,0 +1,84 @@
+{
+ "arm": "e16wdg",
+ "slots": 16,
+ "ub": 512,
+ "ctx": 8192,
+ "env": {
+  "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+  "LLAMA_MOE_STREAM_PREFETCH": "2",
+  "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+  "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+  "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+  "GGML_META_GRAPH_CACHE": "1",
+  "LLAMA_MOE_STREAM_SKIP_WAVES": "1",
+  "LLAMA_MOE_STREAM_WAVE_CHUNK_KB": "1024",
+  "LLAMA_MOE_STREAM_WAVE_AHEAD": "4",
+  "LLAMA_MOE_STREAM_WAVE_NOCACHE": "1",
+  "LLAMA_MOE_STREAM_WAVE_SUMK": "1",
+  "LLAMA_MOE_STREAM_WAVE_DEFER": "1",
+  "LLAMA_MOE_STREAM_GPU_ROUTE": "1",
+  "GGML_CUDA_DISABLE_GRAPHS": "1",
+  "CUDA_MODULE_LOADING": "EAGER",
+  "CUDA_DEVICE_MAX_CONNECTIONS": "32",
+  "LLAMA_MOE_STREAM_GPU_WAVES": "1"
+ },
+ "dir": "mimo_followup_20261201_022723_e16wdg",
+ "turns": [
+  {
+   "turn": 0,
+   "wall_s": 92.5,
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 14010.275,
+    "prompt_per_token_ms": 157.4188202247191,
+    "prompt_per_second": 6.35248059013831,
+    "predicted_n": 256,
+    "predicted_ms": 78467.721,
+    "predicted_per_token_ms": 307.7165529411765,
+    "predicted_per_second": 3.249743929736407
+   },
+   "reasoning": "The question: Raman spectrum of unknown white mineral with strong bands at 1086, 712, 282, 155 cm\u207b\u00b9, effervesces in dilute HCl \u2192 carbonate. Calcite: \u03bd1 symmetric stretch ~1086 cm\u207b\u00b9, \u03bd4 in-plane bend ~712 cm\u207b\u00b9, \u03bd2 out-of-plane bend ~282 cm\u207b\u00b9 (actually calcite \u03bd2 is ~282 cm\u207b\u00b9), lattice modes (external/translations) ~155 cm\u207b\u00b9 (and 282 sometimes assigned as lattice mode... let's be careful).\n\nStandard calcite Raman: 1086 (\u03bd1, CO3 symmetric stretch), 712 (\u03bd4, in-plane bending), 282 (lattice mode, Ca\u2013CO3 translation/libration), 155 (lattice mode). Actually the \u03bd2 out-of-plane bend of calcite is at ~875 cm\u207b\u00b9 (weak in Raman, strong in IR). Wait \u2014 \u03bd2 (out-of-plane bending) is at 875 cm\u207b\u00b9 for calcite. Yes: calcite IR bands:",
+   "content": ""
+  },
+  {
+   "turn": 1,
+   "wall_s": 30.1,
+   "timings": {
+    "cache_n": 344,
+    "prompt_n": 336,
+    "prompt_ms": 19657.653,
+    "prompt_per_token_ms": 58.50491964285714,
+    "prompt_per_second": 17.09257966859014,
+    "predicted_n": 32,
+    "predicted_ms": 10458.414,
+    "predicted_per_token_ms": 337.3681935483871,
+    "predicted_per_second": 2.9641205635959715
+   },
+   "reasoning": "The question: second white grain, rhombohedral, doesn't fizz in cold dilute HCl but powdered scraping fizzes weakly when warmed \u2014",
+   "content": ""
+  },
+  {
+   "turn": 2,
+   "wall_s": 29.6,
+   "timings": {
+    "cache_n": 711,
+    "prompt_n": 368,
+    "prompt_ms": 19438.077,
+    "prompt_per_token_ms": 52.82086141304348,
+    "prompt_per_second": 18.931913892511073,
+    "predicted_n": 32,
+    "predicted_ms": 10156.218,
+    "predicted_per_token_ms": 327.619935483871,
+    "predicted_per_second": 3.052317309455153
+   },
+   "reasoning": "We need to identify phases in a mixed vein.\n\nBands:\n- 1085\u20131097 strongest band, sometimes single, sometimes",
+   "content": ""
+  }
+ ],
+ "exit": 0,
+ "stream_hits": "remap calls = 22489, expert hits = 117137, misses = 119155 (23588 cold), hit rate = 49.57%",
+ "stream_io": "io per load = read 0.966 ms, upload 2.667 ms, total 3.637 ms (176511 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 124629 of 162373 loads (76.75%)",
+ "aborted": null
+}

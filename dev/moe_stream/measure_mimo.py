@@ -204,6 +204,7 @@ def main() -> None:
     ap.add_argument("--wrap", default="", help="run llama-completion under this command, e.g. an nsys profile line (step 36)")
     ap.add_argument("--prompt-file", type=Path, help="ask this text instead of the reference prompt (step 35: a new text of MiMo's own)")
     ap.add_argument("--ub", type=int, default=1, help="-ub, the micro-batch (1: one token a pass; larger runs the prompt in multi-pass waves)")
+    ap.add_argument("--batch", type=int, default=512, help="-b, the logical batch (step 46: at least -ub, for micro-batches over 512)")
     ap.add_argument("--ctx", type=int, default=8192, help="-c, the context in tokens (its KV cache is 200 MiB a card at 8192)")
     ap.add_argument("--io-threads", type=int, default=4)
     ap.add_argument("--n-predict", type=int, default=1024)
@@ -269,7 +270,7 @@ def main() -> None:
     bin_dir = BIN.parent.parent / a.build_dir / "bin" if a.build_dir else BIN
     assert (bin_dir / "llama-completion").exists(), f"no llama-completion in {bin_dir}"
     args = [str(bin_dir / "llama-completion"), "-m", str(a.model), "-ngl", "99", "-sm", a.sm, "-ts", "1,1",
-            "-c", str(a.ctx), "-fa", "on", "-ub", str(a.ub), "-b", "512", "--moe-stream-cache", f"{a.slots}s",
+            "-c", str(a.ctx), "-fa", "on", "-ub", str(a.ub), "-b", str(max(a.batch, a.ub)), "--moe-stream-cache", f"{a.slots}s",
             "--moe-stream-io-threads", str(a.io_threads), "-cnv", "-st", "--jinja", "-p", PROMPT,
             "-n", str(a.n_predict), "--temp", "0", "--top-k", "1", "--seed", "1", "--no-warmup", "-lv", "4"]  # fmt: skip
     if a.direct or a.direct_chunked:
@@ -332,7 +333,7 @@ def main() -> None:
         "parallel_upload": a.parallel_upload, "direct_chunked": a.direct_chunked, "direct_chunked_logged": bool(re.search(r"KiB chunks on \d+ reader threads[^\n]*O_DIRECT", log)),
         "pinned_logged": bool(re.search(r"streaming staging: (?!pageable)", log)), "cache_freed_gb": freed,
         "no_read_ahead_logged": "reads without read-ahead" in log, "o_direct_logged": "uses O_DIRECT" in log,
-        "slots": a.slots, "ctx": a.ctx, "ub": a.ub, "prompt": PROMPT, "io_threads": a.io_threads, "n_predict": a.n_predict, "exit": proc.returncode,
+        "slots": a.slots, "ctx": a.ctx, "ub": a.ub, "batch": max(a.batch, a.ub), "prompt": PROMPT, "io_threads": a.io_threads, "n_predict": a.n_predict, "exit": proc.returncode,
         "tag": a.tag, "model_path": str(a.model), "volume": volume(a.model), "drives": drives(), "cold": a.cold,
         "model_cached_gb_at_start": model_cached, "model_cached_gb_at_end": cached_gb(a.model),
         "wall_s": round(wall), "page_cache_gb_at_start": round(cached0 / 1e9, 1),

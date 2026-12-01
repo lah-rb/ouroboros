@@ -1,0 +1,81 @@
+{
+ "arm": "l16wd",
+ "slots": 16,
+ "ub": 512,
+ "ctx": 8192,
+ "env": {
+  "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+  "LLAMA_MOE_STREAM_PREFETCH": "2",
+  "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+  "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+  "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+  "GGML_META_GRAPH_CACHE": "1",
+  "LLAMA_MOE_STREAM_SKIP_WAVES": "1",
+  "LLAMA_MOE_STREAM_WAVE_CHUNK_KB": "1024",
+  "LLAMA_MOE_STREAM_WAVE_AHEAD": "4",
+  "LLAMA_MOE_STREAM_WAVE_NOCACHE": "1",
+  "LLAMA_MOE_STREAM_WAVE_SUMK": "1",
+  "LLAMA_MOE_STREAM_WAVE_DEFER": "1",
+  "LLAMA_MOE_STREAM_ROUTE_LEAN": "1",
+  "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN": "1"
+ },
+ "dir": "mimo_followup_20261201_003337_l16wd",
+ "turns": [
+  {
+   "turn": 0,
+   "wall_s": 40.8,
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 9404.607,
+    "prompt_per_token_ms": 105.6697415730337,
+    "prompt_per_second": 9.463447010598104,
+    "predicted_n": 256,
+    "predicted_ms": 31382.796,
+    "predicted_per_token_ms": 123.06978823529411,
+    "predicted_per_second": 8.125471038335782
+   },
+   "reasoning": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate mineral. Calcite: \u03bd1 symmetric stretch ~1086 cm\u207b\u00b9, \u03bd4 in-plane bend ~712 cm\u207b\u00b9, lattice modes (external/rotational-translational) at 282 and 155 cm\u207b\u00b9. So calcite, CaCO\u2083, trigonal (rhombohedral), space group R3\u0304c.\n\nAragonite: \u03bd1 at ~1085\u20131086 too (actually aragonite \u03bd1 ~1085 cm\u207b\u00b9), but \u03bd4 splits into doublet at 705 and 701 cm\u207b\u00b9 (or 706/701), lattice modes at 206 and 154 (and 213?), aragonite has bands at ~154, 206, 213 cm\u207b\u00b9. Actually aragonite Raman: 154, 206, 213,",
+   "content": ""
+  },
+  {
+   "turn": 1,
+   "wall_s": 17.1,
+   "timings": {
+    "cache_n": 344,
+    "prompt_n": 336,
+    "prompt_ms": 12398.959,
+    "prompt_per_token_ms": 36.90166369047619,
+    "prompt_per_second": 27.099049202437072,
+    "predicted_n": 32,
+    "predicted_ms": 4665.29,
+    "predicted_per_token_ms": 150.49322580645162,
+    "predicted_per_second": 6.6448173639795165
+   },
+   "reasoning": "The question: second grain, rhombohedral, weak effervescence only in warm dilute HCl (dolomite is only soluble in",
+   "content": ""
+  },
+  {
+   "turn": 2,
+   "wall_s": 17.2,
+   "timings": {
+    "cache_n": 711,
+    "prompt_n": 368,
+    "prompt_ms": 12255.634,
+    "prompt_per_token_ms": 33.303353260869564,
+    "prompt_per_second": 30.0270063547916,
+    "predicted_n": 32,
+    "predicted_ms": 4961.116,
+    "predicted_per_token_ms": 160.036,
+    "predicted_per_second": 6.248594066335075
+   },
+   "reasoning": "Let me parse the Raman data.\n\nPoint types:\n\n1. Strongest band moving between 1085 and 1097 cm\u207b",
+   "content": ""
+  }
+ ],
+ "exit": 0,
+ "stream_hits": "remap calls = 22489, expert hits = 172722, misses = 43800 (17447 cold), hit rate = 79.77%",
+ "stream_io": "io per load = read 0.694 ms, upload 2.806 ms, total 3.502 ms (79217 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 65194 of 71469 loads (91.22%)",
+ "aborted": null
+}

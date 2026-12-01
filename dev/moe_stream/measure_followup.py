@@ -80,8 +80,10 @@ ARMS.update({
 # step 43: a layer's batched output kept partial on each card, exchanged once a layer (patch_wave_defer.py)
 _D = {"LLAMA_MOE_STREAM_WAVE_DEFER": "1"}
 # step 44: the routing on the cards, through a mailbox a loader thread serves (patch_gpu_route.py)
-_E = {"CUDA_MODULE_LOADING": "EAGER"}  # the routing needs it (lazy loading deadlocks, spin_test.cu); its references get it too
-_R = {"LLAMA_MOE_STREAM_GPU_ROUTE": "1", **_E}
+# the routing needs eager loading, 32 hardware queues and no CUDA graphs (each a deadlock otherwise, step 44); its
+#   references get the first two and keep their graphs
+_E = {"CUDA_MODULE_LOADING": "EAGER", "CUDA_DEVICE_MAX_CONNECTIONS": "32"}
+_R = {"LLAMA_MOE_STREAM_GPU_ROUTE": "1", "GGML_CUDA_DISABLE_GRAPHS": "1", **_E}
 ARMS.update({
     "e16wd": {"slots": 16, "ub": 512, "env": {**_WB, **_D}},
     "l16wd": {"slots": 16, "ub": 512, "env": {**_WB, **_D, **LEAN1}},
