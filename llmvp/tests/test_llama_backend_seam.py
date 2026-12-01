@@ -1,0 +1,214 @@
+"""The llama.cpp binding seam (model.llama_backend: fork | ouro; dev/llama_bindings/PLAN.md, M3, 2026-12-01).
+
+Config rules, the one-binding-per-process latch, the batched grammar fix, and the compat Llama's translation of
+the fork's keyword arguments. The bundle-loading check runs in a subprocess (one binding per process) and needs a
+built bundle plus a small GGUF; it skips without them.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+
+import contextlib
+
+from conftest import make_config
+from core.config import get_config, set_config
+from inference import llama_compat
+
+LLMVP = Path(__file__).resolve().parents[1]
+SMALL_GGUF = (
+    Path.home() / "models" / "unsloth" / "Qwen3.5-0.8B-GGUF" / "Qwen3.5-0.8B-Q8_0.gguf"
+)
+BUNDLE = os.environ.get("OURO_LLAMA_TEST_BUNDLE", "fork-b11372")
+
+
+@pytest.fixture(autouse=True)
+def _fresh_latch():
+    llama_compat._reset_for_tests()
+    yield
+    llama_compat._reset_for_tests()
+
+
+@contextlib.contextmanager
+def installed_config(cfg):
+    """Install cfg as the process config for the block; restore the previous one after."""
+    prev = getattr(get_config, "_config", None)
+    set_config(cfg)
+    try:
+        yield cfg
+    finally:
+        if prev is not None:
+            set_config(prev)
+        else:
+            get_config._config = None
+
+
+def _batched(**model_extra):
+    return make_config(
+        "batched",
+        model_extra={
+            "resident_seq_cache": True,
+            "swa_full": True,
+            "kv_unified": True,
+            **model_extra,
+        },
+    )
+
+
+def test_ouro_refuses_pool_mode():
+    with pytest.raises(ValueError, match="batched' only"):
+        make_config("pool", model_extra={"llama_backend": "ouro"})
+
+
+def test_ouro_refuses_ngram_speculation():
+    with pytest.raises(ValueError):
+        _batched(llama_backend="ouro", speculative=True)
+
+
+def test_unknown_binding_is_an_error():
+    with pytest.raises(ValueError, match="fork' or 'ouro'"):
+        _batched(llama_backend="ik")
+
+
+def test_the_binding_is_fixed_at_first_use():
+    with installed_config(_batched(llama_backend="ouro", ouro_bundle="x")):
+        assert llama_compat.backend_kind() == "ouro"
+    with installed_config(
+        _batched()
+    ):  # a later config naming the fork: refused, not switched
+        with pytest.raises(RuntimeError, match="its own"):
+            llama_compat.backend_kind()
+
+
+def test_default_binding_is_the_fork():
+    with installed_config(_batched()):
+        assert llama_compat.backend_kind() == "fork"
+        assert not llama_compat.is_ouro()
+
+
+def test_batched_grammar_accepts_the_gbnf_string():
+    # StreamRequest.grammar is the GBNF text; the builder used to read `grammar._grammar` from it and raise
+    from inference.batched_engine import build_sampling_params
+
+    with installed_config(_batched()):
+        p = build_sampling_params({}, seed=1, fallback_seed=0, grammar='root ::= "a"')
+        assert p.grammar == 'root ::= "a"'
+
+        class G:
+            _grammar = 'root ::= "b"'
+
+        assert (
+            build_sampling_params({}, seed=1, fallback_seed=0, grammar=G()).grammar
+            == 'root ::= "b"'
+        )
+        assert (
+            build_sampling_params({}, seed=1, fallback_seed=0, grammar=None).grammar
+            == ""
+        )
+
+
+def test_compat_options_follow_the_forks_defaults():
+    import multiprocessing
+
+    from ouro_llama.compat import _fork_kwargs_to_options
+
+    mo, co = _fork_kwargs_to_options(
+        {
+            "n_ctx": 32768,
+            "n_gpu_layers": -1,
+            "split_mode": 3,
+            "tensor_split": [1.0, 1.0],
+            "flash_attn_type": -1,
+            "swa_full": True,
+            "kv_unified": True,
+            "n_seq_max": 20,
+            "n_threads": 8,
+            "n_batch": 2048,
+        }
+    )
+    assert (
+        mo["n_gpu_layers"] == -1
+        and mo["split_mode"] == "tensor"
+        and mo["tensor_split"] == [1.0, 1.0]
+    )
+    assert (
+        mo["load_mode"] == "auto"
+        and mo["lazy_mode"] == "auto"
+        and mo["use_extra_bufts"] is True
+    )
+    assert co["n_batch"] == 2048 and co["n_ubatch"] == 512 and co["n_seq_max"] == 20
+    assert co["n_threads"] == 8 and co["n_threads_batch"] == multiprocessing.cpu_count()
+    assert (
+        co["flash_attn"] == "auto"
+        and co["swa_full"] is True
+        and co["kv_unified"] is True
+    )
+    # the fork's own YaRN defaults and per-seq outputs, not llama.cpp's
+    assert (
+        co["yarn_ext_factor"],
+        co["yarn_attn_factor"],
+        co["yarn_beta_fast"],
+        co["yarn_beta_slow"],
+    ) == (-1.0, 1.0, 32.0, 1.0)
+    assert co["n_outputs_max_per_seq"] == 1
+    # n_batch never exceeds n_ctx; op_offload left to llama.cpp when not given
+    assert (
+        _fork_kwargs_to_options({"n_ctx": 1024, "n_batch": 4096})[1]["n_batch"] == 1024
+    )
+    assert "op_offload" not in co
+
+
+def test_compat_rejects_unknown_and_dropped_arguments():
+    from ouro_llama.compat import OuroLlama
+
+    with pytest.raises(TypeError, match="unsupported keyword"):
+        OuroLlama("/nonexistent.gguf", n_ctxx=4096)
+
+
+def _bundle_ok() -> bool:
+    try:
+        from ouro_llama._lib import resolve_bundle
+
+        resolve_bundle(BUNDLE)
+        return SMALL_GGUF.is_file()
+    except Exception:
+        return False
+
+
+VOCAB = textwrap.dedent("""
+    from ouro_llama.compat import OuroLlama
+    t = OuroLlama(PATH, bundle=BUNDLE, n_ctx=4096, n_gpu_layers=-1, vocab_only=True, verbose=False)
+    ids = t.tokenize(b"Hello, world", add_bos=True, special=False)
+    assert ids and t.detokenize(ids[1:] if t._model.flag("add_bos") else ids) == b"Hello, world", ids
+    assert t._model.n_vocab() == t.n_vocab() > 1000 and isinstance(t.metadata, dict) and t.metadata
+    assert t._ctx is None  # vocab-only: no context
+    print("VOCAB OK")
+    """)
+
+
+@pytest.mark.skipif(
+    not _bundle_ok(), reason="needs a built ouro bundle and the small Qwen3.5 GGUF"
+)
+def test_compat_vocab_only_tokenizer_in_a_fresh_process():
+    env = dict(os.environ, CUDA_VISIBLE_DEVICES="")
+    r = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            f"PATH = {str(SMALL_GGUF)!r}\nBUNDLE = {BUNDLE!r}\n" + VOCAB,
+        ],
+        cwd=str(LLMVP),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    assert r.returncode == 0 and "VOCAB OK" in r.stdout, (
+        r.stdout[-2000:] + r.stderr[-4000:]
+    )

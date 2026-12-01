@@ -141,9 +141,9 @@ def _ggml() -> Any:
         return _GGML_LIB
     import ctypes
 
-    import llama_cpp.llama_cpp as C
+    from inference.llama_compat import ggml_lib
 
-    lib = C._lib
+    lib = ggml_lib()
     lib.ggml_backend_dev_count.restype = ctypes.c_size_t
     lib.ggml_backend_dev_get.restype = ctypes.c_void_p
     lib.ggml_backend_dev_get.argtypes = [ctypes.c_size_t]

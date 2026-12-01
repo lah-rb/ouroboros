@@ -153,7 +153,7 @@ def _install_ggml_log_forwarding() -> None:
         return  # once per process
     import ctypes
 
-    import llama_cpp
+    from inference.llama_compat import is_ouro
 
     def _cb(level: int, text: bytes, _user_data) -> None:
         try:
@@ -172,6 +172,17 @@ def _install_ggml_log_forwarding() -> None:
                     )
         except Exception:  # noqa: BLE001 — a log hook must never throw into C
             pass
+
+    if is_ouro():
+        from inference.llama_compat import ouro_module
+
+        _ggml_log_cb = _cb
+        ouro_module().loaded().set_log(
+            lambda level, text: _cb(level, text.encode("utf-8", errors="replace"), None)
+        )
+        log.info("🔎 ggml native log forwarding installed (ouro_llama)")
+        return
+    import llama_cpp
 
     _ggml_log_cb = llama_cpp.ggml_log_callback(_cb)
     llama_cpp.llama_log_set(_ggml_log_cb, ctypes.c_void_p(0))
@@ -657,11 +668,11 @@ class LlamaCppBackend(BaseBackend):
         )
 
     def _get_llama_class(self):
-        """Lazy import Llama class."""
+        """Lazy import Llama class: the fork's, or ouro_llama's compat Llama (model.llama_backend)."""
         if self._llama_module is None:
-            from llama_cpp import Llama
+            from inference.llama_compat import llama_class
 
-            self._llama_module = Llama
+            self._llama_module = llama_class()
         return self._llama_module
 
     # Map the human-readable flash_attn_type config to the llama.cpp enum.
@@ -1149,6 +1160,15 @@ class LlamaCppBackend(BaseBackend):
                 "vision is not configured: set model.mmproj_path for "
                 f"{self.config.model.name!r}"
             )
+        from inference.llama_compat import is_ouro
+
+        if is_ouro():
+            # The dedicated path runs the fork's Python chat handlers; on the ouro
+            # binding vision is the batched path only (dev/llama_bindings/PLAN.md, M3).
+            raise RuntimeError(
+                "the dedicated vision path is not available on llama_backend 'ouro' "
+                "(batched vision only: model.vision_batched)"
+            )
         async with self._spawn_lock:
             if self._vision_pool is not None:  # re-check under the lock
                 return
@@ -1244,13 +1264,9 @@ class LlamaCppBackend(BaseBackend):
         strategy is used for *all* model architectures.
         """
         try:
-            import llama_cpp as lc
+            from inference.llama_compat import model_is_hybrid_or_recurrent
 
-            model_ptr = llm_inst._model.model
-            return bool(
-                lc.llama_model_is_hybrid(model_ptr)
-                or lc.llama_model_is_recurrent(model_ptr)
-            )
+            return model_is_hybrid_or_recurrent(llm_inst._model)
         except Exception:
             return False
 
@@ -1609,7 +1625,7 @@ class LlamaCppBackend(BaseBackend):
         then re-pin every head. Runs ON the decode thread (via the engine's
         rebuild hook) or with the engine paused (refresh) — never while a
         step is in flight."""
-        from llama_cpp import internals
+        from inference.llama_compat import is_ouro
 
         primary = self._primary_instance
         started = time.perf_counter()
@@ -1633,36 +1649,48 @@ class LlamaCppBackend(BaseBackend):
                 self._spec.release_ctx()
             except Exception:  # noqa: BLE001
                 log.exception("⚠️ DFlash drafter release FAILED during rebuild")
-        try:
-            if primary._ctx is not None:
-                primary._ctx.close()
-        except Exception:
-            log.exception("⚠️ context close FAILED during batched rebuild")
-        try:
-            if primary._batch is not None:
-                primary._batch.close()
-        except Exception:
-            log.exception("⚠️ batch close FAILED during batched rebuild")
-        if _memwatch is not None:
-            _memwatch.mark("closed")
-        primary._ctx = internals.LlamaContext(
-            model=primary._model, params=primary.context_params, verbose=False
-        )
-        primary._batch = internals.LlamaBatch(
-            n_tokens=primary.n_batch,
-            embd=0,
-            n_seq_max=primary.context_params.n_seq_max,
-            verbose=False,
-        )
-        if _memwatch is not None:
-            _memwatch.mark("allocated")
-        primary.input_ids = np.ndarray((primary._n_ctx,), dtype=np.intc)
-        logits_rows = primary._n_ctx if primary._logits_all else 1
-        primary.scores = np.ndarray((logits_rows, primary._n_vocab), dtype=np.single)
-        primary._candidates = internals.LlamaTokenDataArray(n_vocab=primary._n_vocab)
-        primary.n_tokens = 0
-        primary._sampler = None
-        primary._sampling_ctx = None
+        if is_ouro():
+            # the compat Llama drops and rebuilds its context + batch from the same options
+            primary.rebuild_context()
+            if _memwatch is not None:
+                _memwatch.mark("allocated")
+        else:
+            from llama_cpp import internals
+
+            try:
+                if primary._ctx is not None:
+                    primary._ctx.close()
+            except Exception:
+                log.exception("⚠️ context close FAILED during batched rebuild")
+            try:
+                if primary._batch is not None:
+                    primary._batch.close()
+            except Exception:
+                log.exception("⚠️ batch close FAILED during batched rebuild")
+            if _memwatch is not None:
+                _memwatch.mark("closed")
+            primary._ctx = internals.LlamaContext(
+                model=primary._model, params=primary.context_params, verbose=False
+            )
+            primary._batch = internals.LlamaBatch(
+                n_tokens=primary.n_batch,
+                embd=0,
+                n_seq_max=primary.context_params.n_seq_max,
+                verbose=False,
+            )
+            if _memwatch is not None:
+                _memwatch.mark("allocated")
+            primary.input_ids = np.ndarray((primary._n_ctx,), dtype=np.intc)
+            logits_rows = primary._n_ctx if primary._logits_all else 1
+            primary.scores = np.ndarray(
+                (logits_rows, primary._n_vocab), dtype=np.single
+            )
+            primary._candidates = internals.LlamaTokenDataArray(
+                n_vocab=primary._n_vocab
+            )
+            primary.n_tokens = 0
+            primary._sampler = None
+            primary._sampling_ctx = None
         if self._spec is not None:
             try:
                 self._spec.create_ctx(primary._ctx)
@@ -3116,12 +3144,9 @@ class LlamaCppBackend(BaseBackend):
             detail = "batched seats"
         elif self._is_hybrid:
             ctx = getattr(self._primary_instance, "_ctx", None)
-            try:
-                import llama_cpp as _lc
+            from inference.llama_compat import n_rs_seq
 
-                n_rs = int(_lc.llama_n_rs_seq(ctx.ctx))
-            except Exception:  # noqa: BLE001 — unaskable reads as the default 0
-                n_rs = 0
+            n_rs = n_rs_seq(ctx)  # unaskable reads as the default 0
             try:
                 size = int(ctx.get_state_seq_size_ext(SEQ, PARTIAL_ONLY))
             except Exception:  # noqa: BLE001
@@ -3928,15 +3953,9 @@ class LlamaCppBackend(BaseBackend):
             mrope = False
             if not can_shift:
                 try:
-                    import llama_cpp as _lc
+                    from inference.llama_compat import model_rope_is_mrope
 
-                    rt = int(
-                        _lc.llama_model_rope_type(self._primary_instance._model.model)
-                    )
-                    mrope = rt in (
-                        int(_lc.llama_rope_type.LLAMA_ROPE_TYPE_MROPE),
-                        int(_lc.llama_rope_type.LLAMA_ROPE_TYPE_IMROPE),
-                    )
+                    mrope = model_rope_is_mrope(self._primary_instance._model)
                 except Exception:  # noqa: BLE001 — unknowable => keep old gate
                     mrope = False
             # ...and the exception is for M-RoPE ATTENTION caches only. The GDN
@@ -5242,8 +5261,8 @@ class LlamaCppBackend(BaseBackend):
         - Thinking stream capture (pre-delimiter content)
         - Diagnostics (eval duration, generation speed)
         """
-        import llama_cpp
         from core.generation_tracker import get_tracker
+        from inference.llama_compat import is_eog as _is_eog
 
         tracker = get_tracker()
 
@@ -5514,7 +5533,7 @@ class LlamaCppBackend(BaseBackend):
             )
             for token in instance.generate(gen_prompt, **gen_kwargs):
                 # End-of-generation token check (caller-side by contract)
-                if llama_cpp.llama_token_is_eog(instance._model.vocab, token):
+                if _is_eog(instance._model, token):
                     log.debug(
                         "🔧 EOG token received after %d tokens", len(completion_tokens)
                     )

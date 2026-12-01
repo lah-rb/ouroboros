@@ -67,9 +67,9 @@ class ThinkHoldSampler:
     def as_custom_sampler(self):
         """The llama_cpp CustomSampler wrapping this instance's callbacks."""
         if self._custom is None:
-            from llama_cpp._internals import CustomSampler
+            from inference.llama_compat import sampling
 
-            self._custom = CustomSampler(
+            self._custom = sampling().CustomSampler(
                 apply_func=self._apply,
                 accept_func=self._accept,
                 reset_func=self._reset,

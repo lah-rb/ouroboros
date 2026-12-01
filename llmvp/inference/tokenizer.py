@@ -31,9 +31,10 @@ def _is_mlc_model(path: str) -> bool:
 
 
 def _create_llama_tokenizer(config):
-    """Create a llama.cpp tokenizer for GGUF models."""
-    from llama_cpp import Llama
+    """Create a llama.cpp tokenizer for GGUF models (a vocab-only Llama on the process's binding)."""
+    from inference.llama_compat import llama_class
 
+    Llama = llama_class()
     return Llama(
         model_path=str(config.model.path),
         n_ctx=4096,

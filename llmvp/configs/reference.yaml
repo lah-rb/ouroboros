@@ -452,6 +452,17 @@ model:
   # speculative_n_max: 3                     # [O] int >= 1, default 3 (measured best)
   # speculative_draft_cache_type: q8_0       # [O] f16 | q8_0 | q4_0 | bf16 | f32, default q8_0
 
+  # ── llama.cpp binding (dev/llama_bindings/PLAN.md, 2026-12-01) ──────────
+  # [O] Which binding loads the model. "fork": the JamePeng llama-cpp-python
+  # fork (default). "ouro": LLMVP's own bindings (llmvp/ouro_llama), a C shim
+  # built against one llama.cpp tree into a bundle under ~/llmvp_backends/
+  # (dev/llama_bindings/build_bundle.py). ouro serves decode_mode: batched only
+  # (pool generation through the fork's Llama.generate was dropped) and has no
+  # n-gram speculation; the dedicated vision path stays fork-only (batched
+  # vision works). One binding per process.
+  # llama_backend: fork                      # [O] fork | ouro, default fork
+  # ouro_bundle: fork-b11372                 # [O] bundle name or path; default $OURO_LLAMA_BUNDLE
+
   # ── Thinking / reasoning ────────────────────────────────────────────────
   # [O] Type: bool — does the MODEL support thinking at all (a fact about the
   # weights/template, not a policy). devstral: false, mistral-medium: true.

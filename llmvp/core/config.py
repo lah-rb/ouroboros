@@ -196,6 +196,16 @@ class ModelConfig(BaseModel):
     # and loses at 8 streams). Unset = plain decoding.
     speculative_type: Optional[str] = None  # "dflash"
     speculative_draft_model: Optional[str] = None
+    # ── WHICH llama.cpp BINDING (dev/llama_bindings/PLAN.md, 2026-12-01) ─
+    # "fork": the JamePeng llama-cpp-python fork (the long-standing default).
+    # "ouro": LLMVP's own bindings (llmvp/ouro_llama): a C shim compiled
+    # against one llama.cpp tree into a bundle under ~/llmvp_backends/<name>
+    # (dev/llama_bindings/build_bundle.py), named by `ouro_bundle` or
+    # $OURO_LLAMA_BUNDLE. ouro serves decode_mode: batched only — pool mode's
+    # generation through the fork's Llama.generate was dropped (operator,
+    # 2026-12-01), so pool configs stay on the fork. One binding per process.
+    llama_backend: str = "fork"
+    ouro_bundle: Optional[str] = None
     speculative_n_max: int = 3
     speculative_draft_cache_type: str = "q8_0"
     # ── THE TWO THINKING LEVERS (operator design, 2026-08-03) ──────────
@@ -926,6 +936,22 @@ class Config(BaseModel):
                     "decode_mode 'batched' ignores resources.slot_personas — "
                     "every persona in `personas` is warmed as a pinned head and "
                     "any seat can serve any persona"
+                )
+        if self.model.llama_backend not in ("fork", "ouro"):
+            raise ValueError(
+                f"model.llama_backend must be 'fork' or 'ouro', got {self.model.llama_backend!r}"
+            )
+        if self.model.llama_backend == "ouro":
+            if mode != "batched":
+                raise ValueError(
+                    "model.llama_backend 'ouro' serves decode_mode 'batched' only "
+                    "(pool mode's generation runs on the fork's Llama.generate, a "
+                    "path the ouro bindings dropped); keep llama_backend: fork here"
+                )
+            if self.model.speculative:
+                raise ValueError(
+                    "model.llama_backend 'ouro' has no n-gram speculation "
+                    "(model.speculative); it was dropped"
                 )
         if self.model.speculative_type is not None:
             if self.model.speculative_type != "dflash":

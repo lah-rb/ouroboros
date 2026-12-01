@@ -870,6 +870,16 @@ ouro_token ouro_batch_token(const ouro_batch * b, int32_t i) {
     return (b && b->n_embd == 0 && i >= 0 && i < b->n) ? b->token[i] : -1;
 }
 
+int32_t ouro_batch_rows(const ouro_batch * b, ouro_pos * pos, int32_t * n_seq, ouro_seq * seqs) {
+    if (b == nullptr) return 0;
+    for (int32_t i = 0; i < b->n; i++) {
+        if (pos)   pos[i] = b->pos[(size_t) i * b->npos];
+        if (n_seq) n_seq[i] = b->n_seq[i];
+    }
+    if (seqs) memcpy(seqs, b->seq.data(), (size_t) b->n * b->n_seq_max * sizeof(ouro_seq));
+    return b->n;
+}
+
 // ---- decode, logits, embeddings -----------------------------------------------------------------------------------
 
 #if OURO_HAVE_PROCESS

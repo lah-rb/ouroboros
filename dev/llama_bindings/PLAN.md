@@ -117,7 +117,12 @@ linked contexts for drafters, libmtmd, and the turn-checkpoint state calls, each
 own probe (`m2_probe.py`), and each running unchanged on upstream. Results, the XTC memory bug the fork has, and
 what was deliberately carried or left out: RESULTS.md.
 
-**Next: M3**: the LLMVP backend interface over `llama_compat.py`, call sites moved, `llama_backend: fork | ouro`,
-LLMVP's tests passing on both. Inside it: the batched engine's sampler factory and think-hold on ouro's sampling,
-DFlash's drafter on `Context(other=...)`, the batched vision path on `Mtmd`, a decision on the dedicated vision
-path, and the batched-grammar fix.
+**M3 done (2026-12-01).** `model.llama_backend: fork | ouro`; the seam in `inference/llama_compat.py`; the
+compat Llama in `ouro_llama/compat.py`; DFlash and batched vision on ouro. LLMVP's own backend gives identical
+output on both bindings (production muse and the hybrid batched config), the real server serves on ouro, and LLMVP
+runs on the latest upstream through it. Pool configs and the dedicated vision path stay on the fork. RESULTS.md.
+
+**Next: M4**: gates b and c (the caching feature matrix, hybrid batched, vision, DFlash stats, swap and refresh;
+a canary soak) on the box, the 3060 box (the box's sm_86 bundle serves it: the shim is ctypes, so one build serves
+its Python 3.13) and the Mac (a Metal bundle built there). Open decisions for the operator: moving the pool configs
+off the fork, and rebuilding the dedicated vision path on mtmd.

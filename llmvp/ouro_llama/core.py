@@ -420,6 +420,24 @@ class Batch:
     def token(self, i: int) -> int:
         return int(self.lib.ouro_batch_token(self.h, i))
 
+    def rows(self):
+        """(positions, per-entry sequence counts, sequence ids [n, n_seq_max]) of every entry, as numpy arrays."""
+        import numpy as np
+
+        n = self.n_tokens()
+        pos = np.zeros(n, dtype=np.int32)
+        n_seq = np.zeros(n, dtype=np.int32)
+        seqs = np.zeros((n, self.n_seq_max), dtype=np.int32)
+        if n:
+            p = ctypes.POINTER(c_int32)
+            self.lib.ouro_batch_rows(
+                self.h,
+                pos.ctypes.data_as(p),
+                n_seq.ctypes.data_as(p),
+                seqs.ctypes.data_as(p),
+            )
+        return pos, n_seq, seqs
+
 
 class Context:
     """A context on a Model. Options: n_ctx, n_batch, n_ubatch, n_seq_max, flash_attn (auto|on|off), type_k, type_v,

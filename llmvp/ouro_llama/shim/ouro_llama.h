@@ -213,6 +213,9 @@ OURO_API int32_t      ouro_batch_add_embd(ouro_batch * b, const float * rows, co
 OURO_API int32_t      ouro_batch_set_logits(ouro_batch * b, int32_t i, bool v);
 OURO_API ouro_pos     ouro_batch_pos(const ouro_batch * b, int32_t i);
 OURO_API ouro_token   ouro_batch_token(const ouro_batch * b, int32_t i);
+// every entry at once: pos[n_tokens] (first dimension), n_seq[n_tokens], seqs[n_tokens * n_seq_max] (entry i's ids
+// at i * n_seq_max); returns n_tokens (any output pointer may be NULL)
+OURO_API int32_t      ouro_batch_rows(const ouro_batch * b, ouro_pos * pos, int32_t * n_seq, ouro_seq * seqs);
 
 // ---- linked contexts (DFlash / MTP drafters) ----------------------------------------------------------------------
 // A drafter context reads another context's state (its output weights, its layer inputs): set before ouro_context_new.

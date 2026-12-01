@@ -328,16 +328,24 @@ def build_sampling_params(
     everything else — the defaults of LlamaSamplingParams and of
     generate()'s signature are identical, verified against the fork.
     """
-    from llama_cpp._internals import LlamaSamplingParams
+    from inference.llama_compat import sampling
 
-    params = LlamaSamplingParams(
+    _s = sampling()
+    # A grammar arrives as the GBNF string itself (StreamRequest.grammar) or as
+    # an object carrying it; the string form used to raise here (``str._grammar``),
+    # failing every grammar-constrained batched request.
+    if isinstance(grammar, str):
+        grammar_text = grammar
+    else:
+        grammar_text = getattr(grammar, "_grammar", "") if grammar else ""
+    params = _s.SamplingParams(
         temp=float(sampling_kwargs.get("temp", 0.80)),
         top_p=float(sampling_kwargs.get("top_p", 0.95)),
         top_k=int(sampling_kwargs.get("top_k", 40)),
         min_p=float(sampling_kwargs.get("min_p", 0.05)),
         penalty_present=float(sampling_kwargs.get("present_penalty", 0.0)),
         penalty_repeat=float(sampling_kwargs.get("repeat_penalty", 1.0)),
-        grammar=grammar._grammar if grammar else "",
+        grammar=grammar_text,
         seed=seed if seed is not None else fallback_seed,
     )
 
@@ -378,11 +386,8 @@ def build_sampling_params(
     # suppress native tool-call tokens on models that emit them unprompted.
     bias = sampling_kwargs.get("logit_bias")
     if bias:
-        import llama_cpp as _lc
-
         params.logit_bias = [
-            _lc.llama_logit_bias(token=int(tok), bias=float(val))
-            for tok, val in dict(bias).items()
+            _s.logit_bias(int(tok), float(val)) for tok, val in dict(bias).items()
         ]
 
     # Think-hold — request-level close-tag ban for the first N generated
@@ -390,10 +395,9 @@ def build_sampling_params(
     # A fresh sampler instance per stream: the token counter is stream state.
     th = sampling_kwargs.get("think_hold")
     if th:
-        from llama_cpp._internals import CommonSamplerType
-
         from inference.think_hold import ThinkHoldSampler
 
+        CommonSamplerType = _s.CommonSamplerType
         hold = ThinkHoldSampler(int(th["token_id"]), int(th["n"]))
         params.custom_samplers.append(hold.as_custom_sampler())
         if CommonSamplerType.CUSTOM not in params.samplers:
@@ -1905,42 +1909,25 @@ class BatchedEngine:
         ≤ n_batch sub-batches, sequential positions, logits=False. Legal
         only for models needing neither non-causal attention nor M-RoPE
         for image decode (the caller checks; others take the atomic mtmd
-        helper). The payload lands via one memmove per sub-batch —
-        add_embeddings' per-element Python loop costs seconds at this
-        size (2.6M floats per 512-row sub-batch)."""
-        import ctypes
+        helper). The payload lands as one copy per sub-batch
+        (llama_compat.fill_embd_batch: a memmove into the fork's batch, one C
+        copy into ouro's) — the fork's add_embeddings' per-element Python
+        loop costs seconds at this size (2.6M floats per 512-row sub-batch)."""
+        from inference.llama_compat import fill_embd_batch, make_batch
 
         if self._embd_batch is None or self._embd_batch_width != int(n_embd):
-            from llama_cpp import internals
-
             if self._embd_batch is not None:
                 self._embd_batch.close()
-            self._embd_batch = internals.LlamaBatch(
-                n_tokens=self._n_batch,
-                embd=int(n_embd),
-                n_seq_max=self._seq_map.n_seq_max,
+            self._embd_batch = make_batch(
+                self._n_batch, int(n_embd), self._seq_map.n_seq_max
             )
             self._embd_batch_width = int(n_embd)
         batch = self._embd_batch
-        base = embd.ctypes.data
-        fsize = 4  # float32
         pos = slot.n_tokens
         row = 0
         while row < n_rows:
             take = min(self._n_batch, n_rows - row)
-            batch.reset()
-            raw = batch.batch
-            ctypes.memmove(
-                raw.embd,
-                base + row * n_embd * fsize,
-                take * n_embd * fsize,
-            )
-            for j in range(take):
-                raw.pos[j] = pos + j
-                raw.n_seq_id[j] = 1
-                raw.seq_id[j][0] = slot.seq
-                raw.logits[j] = 0
-            raw.n_tokens = take
+            fill_embd_batch(batch, embd, row, take, int(n_embd), pos, slot.seq)
             ret = self._llama._ctx.decode(batch)
             if ret != 0:
                 raise RuntimeError(
@@ -2093,7 +2080,7 @@ class BatchedEngine:
             pass
 
     def _default_sampler_factory(self, req: StreamRequest) -> Any:
-        from llama_cpp._internals import LlamaSamplingContext
+        from inference.llama_compat import sampling
 
         params = build_sampling_params(
             req.sampling_kwargs,
@@ -2101,20 +2088,18 @@ class BatchedEngine:
             fallback_seed=getattr(self._llama, "_seed", 0xFFFFFFFF),
             grammar=req.grammar,
         )
-        return LlamaSamplingContext(params, self._llama._model)
+        return sampling().SamplingContext(params, self._llama._model)
 
     def _default_is_eog(self, token: int) -> bool:
-        import llama_cpp
+        from inference.llama_compat import is_eog
 
-        return bool(llama_cpp.llama_token_is_eog(self._llama._model.vocab, token))
+        return is_eog(self._llama._model, token)
 
     def _ensure_batch(self) -> Any:
         if self._batch is None:
-            from llama_cpp import internals
+            from inference.llama_compat import make_batch
 
-            self._batch = internals.LlamaBatch(
-                n_tokens=self._n_batch, embd=0, n_seq_max=self._seq_map.n_seq_max
-            )
+            self._batch = make_batch(self._n_batch, 0, self._seq_map.n_seq_max)
         # NO BUDGET GROWTH HERE. This is where the 2026-08-24/25 livelock
         # lived: growing once per step cancelled _relieve_pressure's halving
         # exactly, so the ladder never descended and rung 2 was unreachable.

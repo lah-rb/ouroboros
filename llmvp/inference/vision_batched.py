@@ -69,9 +69,12 @@ class MediaChunk:
 
     def free(self) -> None:
         if not self._freed:
-            from llama_cpp import mtmd_cpp as M
+            if hasattr(self.ptr, "free"):  # an ouro_llama Chunk (owned copy)
+                self.ptr.free()
+            else:
+                from llama_cpp import mtmd_cpp as M
 
-            M.mtmd_input_chunk_free(self.ptr)
+                M.mtmd_input_chunk_free(self.ptr)
             self._freed = True
 
 
@@ -126,6 +129,12 @@ class MtmdEncoder:
         with self._init_lock:
             if self._ctx is not None:
                 return
+            from inference.llama_compat import is_ouro
+
+            self._ouro = is_ouro()
+            if self._ouro:
+                self._ensure_ouro(llama_model)
+                return
             from llama_cpp import mtmd_cpp as M
 
             params = M.mtmd_context_params_default()
@@ -157,6 +166,41 @@ class MtmdEncoder:
                 self.projector_device or "default",
             )
 
+    def _ensure_ouro(self, llama_model: Any) -> None:
+        """ensure() on ouro_llama: the same projector context through ouro_llama.Mtmd."""
+        import ouro_llama
+
+        prev = os.environ.get("MTMD_BACKEND_DEVICE")
+        try:
+            if self.projector_device and self.use_gpu:
+                os.environ["MTMD_BACKEND_DEVICE"] = str(self.projector_device)
+            ctx = ouro_llama.Mtmd(
+                self.mmproj_path,
+                llama_model,
+                {
+                    "use_gpu": bool(self.use_gpu),
+                    "print_timings": False,
+                    "n_threads": int(self.n_threads),
+                    "warmup": True,
+                },
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise VisionInstallError(
+                f"mtmd_init_from_file failed for {self.mmproj_path}: {exc}"
+            ) from exc
+        finally:
+            if self.projector_device and self.use_gpu:
+                if prev is None:
+                    os.environ.pop("MTMD_BACKEND_DEVICE", None)
+                else:
+                    os.environ["MTMD_BACKEND_DEVICE"] = prev
+        self._ctx = ctx
+        self._marker = ctx.marker
+        log.info(
+            "👁  batched-vision mtmd context ready (projector=%s, ouro_llama)",
+            self.projector_device or "default",
+        )
+
     @property
     def marker(self) -> str:
         assert self._marker is not None, "ensure() first"
@@ -168,9 +212,11 @@ class MtmdEncoder:
         """mtmd_tokenize the marker-bearing prompt against the images and
         return the three-way split. Chunks are copied out of the
         container; the caller owns SplitPrompt.free()."""
+        assert self._ctx is not None, "ensure() first"
+        if getattr(self, "_ouro", False):
+            return self._split_prompt_ouro(prompt_text, images, add_special)
         from llama_cpp import mtmd_cpp as M
 
-        assert self._ctx is not None, "ensure() first"
         bitmaps = []
         wrappers = []
         try:
@@ -235,6 +281,11 @@ class MtmdEncoder:
                 except Exception:  # noqa: BLE001 — never break intake
                     log.exception("bitmap free failed")
 
+        return self._three_way(segments)
+
+    @staticmethod
+    def _three_way(segments: List[Any]) -> "SplitPrompt":
+        """The install-prefix / generation-tail split of tokenized segments (both bindings)."""
         if not segments:
             raise VisionInstallError("tokenize produced no chunks")
         # Split: everything through the LAST media chunk is the install
@@ -263,11 +314,66 @@ class MtmdEncoder:
             )
         return SplitPrompt(pre=pre, text2=text2)
 
+    def _split_prompt_ouro(
+        self, prompt_text: str, images: List[bytes], add_special: bool
+    ) -> "SplitPrompt":
+        """split_prompt() on ouro_llama: the same chunks, through ouro_llama.Mtmd."""
+        mt = self._ctx
+        bitmaps = []
+        segments: List[Any] = []
+        try:
+            for data in images:
+                try:
+                    bitmaps.append(mt.bitmap(data))
+                except Exception as exc:  # noqa: BLE001
+                    raise VisionInstallError("bitmap init failed (bad image?)") from exc
+            try:
+                chunks = mt.tokenize(
+                    prompt_text,
+                    bitmaps,
+                    add_special=bool(add_special),
+                    parse_special=True,
+                )
+            except Exception as exc:  # noqa: BLE001
+                raise VisionInstallError(f"mtmd_tokenize failed: {exc}") from exc
+            try:
+                for ch in chunks:
+                    ctype = ch.type
+                    if ctype == 0:  # text
+                        segments.append(ch.text_tokens())
+                    elif ctype == 1:  # image
+                        segments.append(
+                            MediaChunk(
+                                ptr=ch.copy(),
+                                n_tokens=ch.n_tokens,
+                                needs_atomic=mt.use_non_causal(ch) or mt.use_mrope(),
+                            )
+                        )
+                    else:
+                        raise VisionInstallError(f"unsupported chunk type {ctype}")
+            finally:
+                chunks.free()
+        finally:
+            for b in bitmaps:
+                try:
+                    b.free()
+                except Exception:  # noqa: BLE001 — never break intake
+                    log.exception("bitmap free failed")
+        return self._three_way(segments)
+
     def encode(self, chunk: MediaChunk, n_embd_inp: int) -> Any:
         """CLIP forward for one media chunk; returns a float32 numpy COPY
         (mtmd scratch is clobbered by the next encode)."""
         import numpy as np
 
+        if getattr(self, "_ouro", False):
+            with self.lock:
+                try:
+                    return self._ctx.encode(chunk.ptr, n_embd_inp)
+                except Exception as exc:  # noqa: BLE001
+                    raise VisionInstallError(
+                        f"mtmd_encode_chunk failed: {exc}"
+                    ) from exc
         from llama_cpp import mtmd_cpp as M
 
         with self.lock:
@@ -290,6 +396,15 @@ class MtmdEncoder:
     ) -> int:
         """The atomic helper path (non-causal / M-RoPE models): one call,
         internal batching, returns new_n_past. DECODE-THREAD ONLY."""
+        if getattr(self, "_ouro", False):
+            try:
+                return int(
+                    self._ctx.decode_image_chunk(
+                        lctx, chunk.ptr, embd, n_past, seq_id, n_batch
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001
+                raise VisionInstallError(f"decode_image_chunk failed: {exc}") from exc
         from llama_cpp import mtmd_cpp as M
 
         newp = ctypes.c_int32(0)

@@ -134,3 +134,42 @@ badly. It is not a measure of the drafter.
   request fails. M3's port takes the string directly.
 - Left for M3: the dedicated vision path (the fork's Python chat-handler classes); it can likely be rebuilt on the
   same mtmd calls the batched path uses.
+
+## M3: LLMVP on its own bindings (2026-12-01)
+
+The operator (2026-12-01): "Continue to M3".
+
+**What changed in LLMVP.** `model.llama_backend: fork | ouro` (default fork) and `model.ouro_bundle` choose the
+binding; ouro requires `decode_mode: batched` (pool mode's generation runs on the fork's `Llama.generate`, a path
+the bindings dropped) and refuses n-gram speculation. `inference/llama_compat.py` is the seam: the binding is fixed
+at first use (a later config naming the other one is refused: two libggml copies cannot share a process), and the
+batches, sampling classes, end-of-generation test, log forwarding, model queries and the GPU-enumeration library
+come from it. `ouro_llama/compat.py` holds `OuroLlama`, the slice of the fork's `Llama` the batched path reaches
+through (`_ctx`, `_model`, `_batch`, `eval()` ported, the token ledger, `metadata`, a context rebuild), built with
+the fork's own defaults so both bindings construct the same structs. DFlash and batched vision have ouro branches;
+the fork's branches are unchanged. Also fixed for both bindings: batched grammar requests (`str._grammar` raised).
+
+**The gate (`m3_parity.py`).** LLMVP's real `LlamaCppBackend`, in process, on each binding over the same bundle,
+running the same scenario. Every sequential scenario identical:
+
+| config | stateless | reasoning low / high | grammar | 3-turn session | batched vision | after a context rebuild |
+|---|---|---|---|---|---|---|
+| muse-glimmer-30b-cuda (production: tensor split, DFlash, swa_full, 12 seats) | identical | identical | identical | identical | identical | identical |
+| qwen3.5-9b-3060-batched (hybrid batched, S4) | identical | identical | identical | identical | (no projector) | identical |
+
+DFlash on muse: acceptance 0.457 (fork) / 0.459 (ouro), no drafter failures. The ouro workers never imported
+`llama_cpp`. Concurrent identical streams are reported, not gated: co-batching follows timing, and a second run of
+the fork alone moved its own concurrent outputs (its second run happened to match ouro's).
+
+**The server.** The real LLMVP server (`llmvp.py --backend`) booted the production muse config on ouro: 12 seats,
+health ok, a GraphQL completion answered ("Helium, Neon, Argon"), the shim mapped and no fork library in the
+process; `active_config.txt` restored after.
+
+**On upstream.** LLMVP ran the same muse scenario on `upstream-b12902` through ouro: vision and grammar outputs
+identical to the pinned tree, the rest drifting as M1b measured, DFlash acceptance 0.454, no decode or drafter
+failures.
+
+**What stays on the fork for now:** every `decode_mode: pool` config (laguna-xs-2.1, hy3-reap-200b, ovis-ocr2,
+deepseek-v4-flash, paddle-ocr-vl, qwen3.8-27b translate, qwen3-next pool) and the dedicated vision path (the fork's
+Python chat handlers; on ouro a request for it fails with that message, batched vision works). Retiring the fork
+needs both moved: pool configs to batched or to a new path, the dedicated vision path rebuilt on the mtmd calls.

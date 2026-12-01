@@ -225,6 +225,7 @@ SIGNATURES: dict[str, tuple] = {
     "ouro_batch_set_logits": (c_int32, [c_void_p, c_int32, c_bool]),
     "ouro_batch_pos": (c_int32, [c_void_p, c_int32]),
     "ouro_batch_token": (c_int32, [c_void_p, c_int32]),
+    "ouro_batch_rows": (c_int32, [c_void_p, c_int32_p, c_int32_p, c_int32_p]),
     # linked contexts, sampling, multimodal (M2)
     "ouro_params_set_ctx_other": (c_int32, [c_void_p, c_void_p]),
     "ouro_sampler_chain_new": (c_void_p, [c_bool]),
@@ -334,10 +335,14 @@ class Bundle:
         self.manifest = json.loads((path / "manifest.json").read_text())
         libdir = path / "lib"
         self._deps = []
+        self.llama_lib = None  # the tree's libllama (resolves libggml's symbols too, e.g. device enumeration)
         for base in _PRELOAD:
             f = libdir / f"lib{base}.so"
             if f.exists():
-                self._deps.append(ctypes.CDLL(str(f), mode=ctypes.RTLD_GLOBAL))
+                h = ctypes.CDLL(str(f), mode=ctypes.RTLD_GLOBAL)
+                self._deps.append(h)
+                if base == "llama":
+                    self.llama_lib = h
         self.lib = ctypes.CDLL(
             str(libdir / "libouro_llama.so"), mode=ctypes.RTLD_GLOBAL
         )
