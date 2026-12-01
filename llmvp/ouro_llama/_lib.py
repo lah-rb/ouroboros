@@ -43,6 +43,7 @@ CAPS = {
     "kv_unified": 1 << 8,
     "n_rs_seq": 1 << 9,
     "load_mode": 1 << 10,
+    "batch_ext": 1 << 11,
 }
 
 OK, ERR_UNKNOWN_KEY, ERR_UNSUPPORTED, ERR_BAD_VALUE, ERR_FULL, ERR_ARG = (
@@ -199,7 +200,6 @@ SIGNATURES: dict[str, tuple] = {
     "ouro_batch_set_logits": (c_int32, [c_void_p, c_int32, c_bool]),
     "ouro_batch_pos": (c_int32, [c_void_p, c_int32]),
     "ouro_batch_token": (c_int32, [c_void_p, c_int32]),
-    "ouro_batch_raw": (c_void_p, [c_void_p]),
 }
 
 

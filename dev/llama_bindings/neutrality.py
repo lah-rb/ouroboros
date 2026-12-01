@@ -37,7 +37,8 @@ REPO = Path(__file__).resolve().parents[2]
 LLMVP = REPO / "llmvp"
 PYTHON = LLMVP / ".venv" / "bin" / "python"
 CUDA_LIBS = Path.home() / "cuda-libs"
-PROMPT_FILE = Path(__file__).resolve().parent / "PLAN.md"
+# a frozen copy of PLAN.md as M1 ran it (its sha is in every record); never edit it, or runs stop comparing
+PROMPT_FILE = Path(__file__).resolve().parent / "neutrality_prompt.txt"
 
 # the model families on the box, each with the options LLMVP's config gives it (llama_cpp_backend.py builds Llama
 # with these keyword names); n_seq_max 4 so the protocol's second sequence exists in every layout
@@ -360,9 +361,21 @@ def worker(a) -> None:
     else:
         params = json.loads(Path(a.params_from).read_text())
         mo, co = to_ouro_options(params)
+        dropped = {}
+        if a.drop_unsupported:
+            # options of another tree that this one lacks: dropped and recorded, never silently
+            sys.path.insert(0, str(LLMVP))
+            import ouro_llama as ol
+            b = ol.load()
+            for opts, kind in ((mo, 0), (co, 1)):
+                have = b.option_keys(kind)
+                for k in [k for k in opts if not have.get(k, False)]:
+                    dropped[k] = opts.pop(k)
         A = OuroAdapter(path, mo, co, spec["kw"]["n_seq_max"])
     t_load = time.time() - t0
     rec, rows = PROTOCOL(A, prompt)
+    if a.worker == "ouro":
+        rec["dropped_options"] = dropped
     rec.update({"side": a.worker, "readback": A.readback(), "libs": mapped_libs(), "t_load_s": round(t_load, 1),
                 "t_total_s": round(time.time() - t0, 1), "prompt_sha": hashlib.sha256(prompt).hexdigest()})
     out = Path(a.out)
@@ -375,12 +388,15 @@ def worker(a) -> None:
 
 # ---- the driver ------------------------------------------------------------------------------------------------------
 
-def launch(side: str, name: str, spec: dict, out: Path, env_extra: dict, params_from: Path | None = None) -> None:
+def launch(side: str, name: str, spec: dict, out: Path, env_extra: dict, params_from: Path | None = None,
+           drop_unsupported: bool = False) -> None:
     env = dict(os.environ)
     env.update(env_extra)
     cmd = [str(PYTHON), "-u", __file__, "--worker", side, "--model-json", json.dumps(spec), "--out", str(out)]
     if params_from is not None:
         cmd += ["--params-from", str(params_from)]
+    if drop_unsupported:
+        cmd += ["--drop-unsupported"]
     out.mkdir(parents=True, exist_ok=True)
     with open(out / "worker.log", "w") as log:
         r = subprocess.run(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, cwd=str(REPO))
@@ -429,6 +445,9 @@ def main() -> None:
     ap.add_argument("--bundle", default="fork-b11372")
     ap.add_argument("--models", nargs="+", default=list(MODELS))
     ap.add_argument("--drift", action="store_true", help="also run the fork on its own installed libraries")
+    ap.add_argument("--drop-unsupported", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--against", help="an earlier run's directory: run --bundle through ouro alone with that run's "
+                                      "options and compare to its ouro output (drift between trees)")
     a = ap.parse_args()
     if a.worker:
         worker(a)
@@ -442,6 +461,24 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     cuda = str(CUDA_LIBS)
     summary = {"bundle": str(bundle), "manifest": json.loads((bundle / "manifest.json").read_text()), "models": {}}
+    if a.against:
+        # another bundle through ouro alone (the fork cannot run on a tree past its pin), with the options of an
+        # earlier run, against that run's ouro output: drift between two trees, not a gate
+        ref = Path(a.against).expanduser()
+        for name in a.models:
+            spec = MODELS[name]
+            print(f"== {name}", flush=True)
+            d_ouro = out / name / "ouro"
+            launch("ouro", name, spec, d_ouro, {"LD_LIBRARY_PATH": cuda, "OURO_LLAMA_BUNDLE": str(bundle)},
+                   params_from=ref / name / "fork_on_bundle" / "params.json", drop_unsupported=True)
+            entry = {"against": str(ref / name / "ouro"), "drift": compare(ref / name / "ouro", d_ouro),
+                     "dropped_options": json.loads((d_ouro / "record.json").read_text())["dropped_options"]}
+            summary["models"][name] = entry
+            print(json.dumps({name: {"drift_identical": entry["drift"]["identical"],
+                                     "dropped": entry["dropped_options"]}}), flush=True)
+        (out / "summary.json").write_text(json.dumps(summary, indent=1))
+        print(f"drift run done; {out / 'summary.json'}")
+        return
     for name in a.models:
         spec = MODELS[name]
         print(f"== {name}", flush=True)

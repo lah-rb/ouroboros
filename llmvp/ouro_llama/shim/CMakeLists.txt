@@ -64,6 +64,14 @@ ouro_have_token(OURO_HAVE_MEMORY_API    "llama_memory_seq_rm")
 ouro_have_token(OURO_HAVE_SAMPLER_API   "llama_sampler_chain_init")
 ouro_have_token(OURO_HAVE_STATE_SEQ_EXT "llama_state_seq_get_size_ext")
 ouro_have_token(OURO_HAVE_SPLIT_TENSOR  "LLAMA_SPLIT_MODE_TENSOR")
+# decodes through llama_batch_ext + llama_process where the tree has both (upstream deprecated llama_batch for them)
+string(REGEX MATCH "[ *]llama_process[ \t]*\\(" have_process "${HDR}")
+string(FIND "${HDR}" "llama_batch_ext_init" have_ext_init)
+if (have_process AND have_ext_init GREATER -1)
+    list(APPEND OURO_DEFS "OURO_HAVE_PROCESS=1")
+else()
+    list(APPEND OURO_DEFS "OURO_HAVE_PROCESS=0")
+endif()
 
 foreach(fn
         llama_model_n_embd_inp llama_model_n_embd_out llama_model_n_layer_nextn llama_model_n_swa

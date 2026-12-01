@@ -58,6 +58,7 @@ typedef int32_t ouro_seq;
 #define OURO_CAP_KV_UNIFIED     (1ull << 8)  // the kv_unified context option
 #define OURO_CAP_N_RS_SEQ       (1ull << 9)  // recurrent-state snapshots per sequence (n_rs_seq)
 #define OURO_CAP_LOAD_MODE      (1ull << 10) // load_mode enum (else use_mmap / use_mlock booleans)
+#define OURO_CAP_BATCH_EXT      (1ull << 11) // decodes go through llama_batch_ext + llama_process (else llama_batch)
 
 OURO_API int32_t      ouro_abi_version(void);
 OURO_API uint64_t     ouro_caps(void);
@@ -73,7 +74,7 @@ OURO_API void ouro_log_set(ouro_log_cb cb, void * user); // NULL restores llama.
 // ---- options ------------------------------------------------------------------------------------------------------
 // kind 0 = model options, 1 = context options. Each starts from llama.cpp's defaults. Setters return OURO_OK or a
 // status above; an unknown key is always an error, so a misspelt option can never pass silently. Enums are set by
-// name with ouro_params_set_str: split_mode none|layer|row|tensor; flash_attn auto|on|off; type_k / type_v any ggml
+// name with ouro_params_set_str: split_mode none|layer|row|tensor; flash_attn auto|on|off (or enabled|disabled); type_k / type_v any ggml
 // type name (f16, q8_0, ...); rope_scaling_type none|linear|yarn|longrope; pooling_type none|mean|cls|last|rank;
 // load_mode auto|none|mmap|mlock|mmap_mlock|direct_io. ouro_params_keys(kind) lists the keys, one a line, each
 // followed by a tab and "1" if this tree supports it or "0" if not.
@@ -191,6 +192,7 @@ OURO_API int32_t  ouro_perf(ouro_context * c, double * out, int32_t n);
 OURO_API void     ouro_perf_reset(ouro_context * c);
 
 // ---- batch --------------------------------------------------------------------------------------------------------
+// The shim's own container, bound to no context; ouro_decode hands it to the tree in the tree's form.
 // n_embd = 0 for token batches; n_pos_per_token = 1, or 4 for M-RoPE embedding batches (positions then laid out as
 // llama.cpp expects: all tokens' first dimension, then the second, ...)
 
@@ -210,7 +212,6 @@ OURO_API int32_t      ouro_batch_add_embd(ouro_batch * b, const float * rows, co
 OURO_API int32_t      ouro_batch_set_logits(ouro_batch * b, int32_t i, bool v);
 OURO_API ouro_pos     ouro_batch_pos(const ouro_batch * b, int32_t i);
 OURO_API ouro_token   ouro_batch_token(const ouro_batch * b, int32_t i);
-OURO_API void *       ouro_batch_raw(ouro_batch * b); // the struct llama_batch *, for tree-specific helpers
 
 #ifdef __cplusplus
 }

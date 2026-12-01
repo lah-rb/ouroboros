@@ -99,5 +99,18 @@ no numbers on these models. One harness note: the fork-on-bundle worker also map
 (the fork's `ggml_backend_load_all_from_path` opens it, finds no backend entry point, and it stays mapped
 unregistered); the libllama check guards that the bundle's libraries did the work.
 
+**M1b (2026-12-01, the operator's middle milestone): the latest upstream through the bindings.** Results in
+RESULTS.md. Two changes to the shim came out of it:
+
+- an `ouro_batch` is now the shim's own container; `ouro_decode` fills the context's `llama_batch_ext` and calls
+  `llama_process` on trees that have them (upstream deprecated `llama_batch` / `llama_decode` for them; the pinned
+  tree has both), else hands llama.cpp a `llama_batch` view (cap `batch_ext` says which). `ouro_batch_raw` is
+  gone (unreleased, so the ABI stays 1). The pinned bundle rebuilt this way still passes gate (a) on all four;
+  the `llama_batch` view path is compiled only for trees without `llama_process` and is untested until one is built;
+- upstream's MoE expert cache options (`moe_cache_size`, `moe_cache_cpu_share`) are context options.
+
+`neutrality.py` now reads a frozen prompt (`neutrality_prompt.txt`, PLAN.md as M1 ran it) and has `--against`
+(another bundle through ouro alone, with an earlier run's options, options the tree lacks dropped and recorded).
+
 **Next: M2** (sampling chain + the callback sampler, mtmd, the DFlash hooks, hybrid checkpoints), each against the
 fork on its own probe.

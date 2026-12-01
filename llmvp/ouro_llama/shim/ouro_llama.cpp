@@ -65,7 +65,7 @@ OURO_FIELD(flash_attn) OURO_FIELD(ctx_type) OURO_FIELD(rope_freq_base) OURO_FIEL
 OURO_FIELD(yarn_ext_factor) OURO_FIELD(yarn_attn_factor) OURO_FIELD(yarn_beta_fast) OURO_FIELD(yarn_beta_slow)
 OURO_FIELD(yarn_orig_ctx) OURO_FIELD(defrag_thold) OURO_FIELD(type_k) OURO_FIELD(type_v) OURO_FIELD(embeddings)
 OURO_FIELD(offload_kqv) OURO_FIELD(no_perf) OURO_FIELD(op_offload) OURO_FIELD(swa_full) OURO_FIELD(kv_unified)
-OURO_FIELD(n_reused)
+OURO_FIELD(n_reused) OURO_FIELD(moe_cache_size) OURO_FIELD(moe_cache_cpu_share)
 
 uint64_t ouro_caps(void) {
     uint64_t c = 0;
@@ -89,6 +89,9 @@ uint64_t ouro_caps(void) {
     if constexpr (has_kv_unified<llama_context_params>)     c |= OURO_CAP_KV_UNIFIED;
     if constexpr (has_n_rs_seq<llama_context_params>)       c |= OURO_CAP_N_RS_SEQ;
     if constexpr (has_load_mode<llama_model_params>)        c |= OURO_CAP_LOAD_MODE;
+#if OURO_HAVE_PROCESS
+    c |= OURO_CAP_BATCH_EXT;
+#endif
     return c;
 }
 
@@ -197,7 +200,8 @@ static int ggml_type_by_name(const char * name, int * out) {
     X("yarn_orig_ctx", has_yarn_orig_ctx<P>) X("defrag_thold", has_defrag_thold<P>) X("type_k", has_type_k<P>) \
     X("type_v", has_type_v<P>) X("embeddings", has_embeddings<P>) X("offload_kqv", has_offload_kqv<P>) \
     X("no_perf", has_no_perf<P>) X("op_offload", has_op_offload<P>) X("swa_full", has_swa_full<P>) \
-    X("kv_unified", has_kv_unified<P>)
+    X("kv_unified", has_kv_unified<P>) X("moe_cache_size", has_moe_cache_size<P>) \
+    X("moe_cache_cpu_share", has_moe_cache_cpu_share<P>)
 
 template <typename P>
 static int set_model(P & p, const char * key, const Val & v) {
@@ -276,6 +280,8 @@ static int set_context(P & p, const char * key, const Val & v) {
     F_FLT("yarn_beta_fast", yarn_beta_fast) F_FLT("yarn_beta_slow", yarn_beta_slow) F_FLT("defrag_thold", defrag_thold)
     F_BOOL("embeddings", embeddings) F_BOOL("offload_kqv", offload_kqv) F_BOOL("no_perf", no_perf)
     F_BOOL("op_offload", op_offload) F_BOOL("swa_full", swa_full) F_BOOL("kv_unified", kv_unified)
+    // upstream's GPU cache for MoE experts kept in host memory (llama.cpp #29887, #30112, #30966; Oct-Nov 2026)
+    F_INT("moe_cache_size", moe_cache_size) F_FLT("moe_cache_cpu_share", moe_cache_cpu_share)
     if (!strcmp(key, "type_k") || !strcmp(key, "type_v")) {
         if (v.type != 's') return OURO_ERR_BAD_VALUE;
         int t = 0;
@@ -286,6 +292,9 @@ static int set_context(P & p, const char * key, const Val & v) {
     if (!strcmp(key, "flash_attn")) {
         if (v.type != 's' && v.type != 'b') return OURO_ERR_BAD_VALUE;
         const char * s = v.type == 'b' ? (v.b ? "on" : "off") : v.s;
+        // llama.cpp's own names for the resolved setting (its logs print these) are accepted too
+        if (eq(s, "enabled"))  s = "on";
+        if (eq(s, "disabled")) s = "off";
         if constexpr (has_flash_attn_type<P>) {
             if (eq(s, "auto")) { p.flash_attn_type = (decltype(p.flash_attn_type)) -1; return OURO_OK; }
             if (eq(s, "off"))  { p.flash_attn_type = (decltype(p.flash_attn_type)) 0;  return OURO_OK; }
@@ -617,6 +626,9 @@ int32_t ouro_detokenize(const ouro_model * m, const ouro_token * tokens, int32_t
 struct ouro_context {
     llama_context * c;
     ouro_model * m;
+#if OURO_HAVE_PROCESS
+    llama_batch_ext * ext = nullptr; // the context's batch for llama_process, refilled from an ouro_batch each call
+#endif
 };
 
 ouro_context * ouro_context_new(ouro_model * m, const ouro_params * p) {
@@ -637,6 +649,9 @@ ouro_context * ouro_context_new(ouro_model * m, const ouro_params * p) {
 
 void ouro_context_free(ouro_context * c) {
     if (c != nullptr) {
+#if OURO_HAVE_PROCESS
+        if (c->ext != nullptr) llama_batch_ext_free(c->ext);
+#endif
         llama_free(c->c);
         delete c;
     }
@@ -669,13 +684,23 @@ void ouro_set_n_threads(ouro_context * c, int32_t n, int32_t nb) { if (c) llama_
 void ouro_synchronize(ouro_context * c) { if (c) llama_synchronize(c->c); }
 
 // ---- batch --------------------------------------------------------------------------------------------------------
+// An ouro_batch is the shim's own container, bound to no context. ouro_decode hands it to llama.cpp the way the
+// tree wants: on trees with llama_process, by filling the context's llama_batch_ext; on older trees, as a
+// llama_batch view over these arrays (llama.cpp converts a llama_batch to the ext form itself where it has both,
+// so the two paths compute the same thing). Positions are kept token-major (pos[i * npos + j]).
 
 struct ouro_batch {
-    llama_batch b;
     int32_t cap;
     int32_t n_embd;
     int32_t n_seq_max;
     int32_t npos;
+    int32_t n = 0;
+    std::vector<llama_token>  token;  // cap (token batches)
+    std::vector<float>        embd;   // cap * n_embd (embedding batches)
+    std::vector<llama_pos>    pos;    // cap * npos, token-major
+    std::vector<int32_t>      n_seq;  // cap
+    std::vector<llama_seq_id> seq;    // cap * n_seq_max
+    std::vector<int8_t>       logits; // cap
 };
 
 ouro_batch * ouro_batch_new(int32_t n_tokens_max, int32_t n_embd, int32_t n_seq_max, int32_t n_pos_per_token) {
@@ -685,28 +710,22 @@ ouro_batch * ouro_batch_new(int32_t n_tokens_max, int32_t n_embd, int32_t n_seq_
         return nullptr;
     }
     auto * ob = new ouro_batch();
-    ob->b = llama_batch_init(n_tokens_max, n_embd, n_seq_max);
     ob->cap = n_tokens_max;
     ob->n_embd = n_embd;
     ob->n_seq_max = n_seq_max;
     ob->npos = n_pos_per_token;
-    if (n_pos_per_token > 1) {
-        // M-RoPE: llama.cpp reads n_pos_per_token positions a token; llama_batch_free frees pos with free()
-        free(ob->b.pos);
-        ob->b.pos = (llama_pos *) calloc((size_t) n_tokens_max * n_pos_per_token, sizeof(llama_pos));
-    }
+    if (n_embd == 0) ob->token.resize(n_tokens_max);
+    else ob->embd.resize((size_t) n_tokens_max * n_embd);
+    ob->pos.resize((size_t) n_tokens_max * n_pos_per_token);
+    ob->n_seq.resize(n_tokens_max);
+    ob->seq.resize((size_t) n_tokens_max * n_seq_max);
+    ob->logits.resize(n_tokens_max);
     return ob;
 }
 
-void ouro_batch_free(ouro_batch * b) {
-    if (b != nullptr) {
-        llama_batch_free(b->b);
-        delete b;
-    }
-}
-
-void ouro_batch_reset(ouro_batch * b) { if (b) b->b.n_tokens = 0; }
-int32_t ouro_batch_n_tokens(const ouro_batch * b) { return b ? b->b.n_tokens : 0; }
+void ouro_batch_free(ouro_batch * b) { delete b; }
+void ouro_batch_reset(ouro_batch * b) { if (b) b->n = 0; }
+int32_t ouro_batch_n_tokens(const ouro_batch * b) { return b ? b->n : 0; }
 int32_t ouro_batch_capacity(const ouro_batch * b) { return b ? b->cap : 0; }
 
 static int32_t put_seqs(ouro_batch * b, int32_t i, const ouro_seq * seqs, int32_t n_seqs) {
@@ -714,39 +733,39 @@ static int32_t put_seqs(ouro_batch * b, int32_t i, const ouro_seq * seqs, int32_
         set_err("batch: 1 to %d sequence ids a token (got %d)", b->n_seq_max, n_seqs);
         return OURO_ERR_ARG;
     }
-    b->b.n_seq_id[i] = n_seqs;
-    for (int32_t k = 0; k < n_seqs; k++) b->b.seq_id[i][k] = seqs[k];
+    b->n_seq[i] = n_seqs;
+    for (int32_t k = 0; k < n_seqs; k++) b->seq[(size_t) i * b->n_seq_max + k] = seqs[k];
     return OURO_OK;
 }
 
 int32_t ouro_batch_add_token(ouro_batch * b, ouro_token t, ouro_pos pos, const ouro_seq * seqs, int32_t n_seqs, bool logits) {
-    if (b == nullptr || b->n_embd != 0 || b->npos != 1) { set_err("batch: not a token batch"); return OURO_ERR_ARG; }
-    const int32_t i = b->b.n_tokens;
+    if (b == nullptr || b->n_embd != 0) { set_err("batch: not a token batch"); return OURO_ERR_ARG; }
+    const int32_t i = b->n;
     if (i >= b->cap) { set_err("batch full (%d tokens)", b->cap); return OURO_ERR_FULL; }
     if (put_seqs(b, i, seqs, n_seqs) != OURO_OK) return OURO_ERR_ARG;
-    b->b.token[i]  = t;
-    b->b.pos[i]    = pos;
-    b->b.logits[i] = logits;
-    b->b.n_tokens  = i + 1;
+    b->token[i]  = t;
+    b->pos[i]    = pos;
+    b->logits[i] = logits;
+    b->n = i + 1;
     return i;
 }
 
 int32_t ouro_batch_add_tokens(ouro_batch * b, const ouro_token * t, const ouro_pos * pos, int32_t n,
                               const ouro_seq * seqs, int32_t n_seqs, const uint8_t * logits) {
-    if (b == nullptr || b->n_embd != 0 || b->npos != 1 || t == nullptr || pos == nullptr || n < 0) {
+    if (b == nullptr || b->n_embd != 0 || t == nullptr || pos == nullptr || n < 0) {
         set_err("batch: not a token batch, or NULL tokens / positions");
         return OURO_ERR_ARG;
     }
-    const int32_t first = b->b.n_tokens;
+    const int32_t first = b->n;
     if (first + n > b->cap) { set_err("batch full: %d + %d > %d", first, n, b->cap); return OURO_ERR_FULL; }
     for (int32_t k = 0; k < n; k++) {
         const int32_t i = first + k;
         if (put_seqs(b, i, seqs, n_seqs) != OURO_OK) return OURO_ERR_ARG;
-        b->b.token[i]  = t[k];
-        b->b.pos[i]    = pos[k];
-        b->b.logits[i] = logits != nullptr ? (logits[k] != 0) : false;
+        b->token[i]  = t[k];
+        b->pos[i]    = pos[k];
+        b->logits[i] = logits != nullptr ? (logits[k] != 0) : 0;
     }
-    b->b.n_tokens = first + n;
+    b->n = first + n;
     return first;
 }
 
@@ -756,51 +775,123 @@ int32_t ouro_batch_add_embd(ouro_batch * b, const float * rows, const ouro_pos *
         set_err("batch: not an embedding batch, or NULL rows / positions");
         return OURO_ERR_ARG;
     }
-    const int32_t first = b->b.n_tokens;
+    const int32_t first = b->n;
     if (b->npos > 1 && first != 0) {
-        // M-RoPE positions are laid out dimension by dimension with the batch's final token count as the stride
+        // the ABI's M-RoPE layout is dimension by dimension with this call's row count as the stride
         set_err("batch: an M-RoPE embedding batch takes all its rows in one call");
         return OURO_ERR_ARG;
     }
     if (first + n > b->cap) { set_err("batch full: %d + %d > %d", first, n, b->cap); return OURO_ERR_FULL; }
-    memcpy(b->b.embd + (size_t) first * b->n_embd, rows, (size_t) n * b->n_embd * sizeof(float));
+    memcpy(b->embd.data() + (size_t) first * b->n_embd, rows, (size_t) n * b->n_embd * sizeof(float));
     for (int32_t k = 0; k < n; k++) {
         const int32_t i = first + k;
         if (put_seqs(b, i, seqs, n_seqs) != OURO_OK) return OURO_ERR_ARG;
-        b->b.logits[i] = logits != nullptr ? (logits[k] != 0) : false;
+        b->logits[i] = logits != nullptr ? (logits[k] != 0) : 0;
+        for (int32_t j = 0; j < b->npos; j++) b->pos[(size_t) i * b->npos + j] = pos[(size_t) j * n + k];
     }
-    if (b->npos == 1) {
-        for (int32_t k = 0; k < n; k++) b->b.pos[first + k] = pos[k];
-    } else {
-        memcpy(b->b.pos, pos, (size_t) n * b->npos * sizeof(llama_pos));
-    }
-    b->b.n_tokens = first + n;
+    b->n = first + n;
     return first;
 }
 
 int32_t ouro_batch_set_logits(ouro_batch * b, int32_t i, bool v) {
-    if (b == nullptr || i < 0 || i >= b->b.n_tokens) { set_err("batch: index %d out of range", i); return OURO_ERR_ARG; }
-    b->b.logits[i] = v;
+    if (b == nullptr || i < 0 || i >= b->n) { set_err("batch: index %d out of range", i); return OURO_ERR_ARG; }
+    b->logits[i] = v;
     return OURO_OK;
 }
 
-ouro_pos ouro_batch_pos(const ouro_batch * b, int32_t i) { return (b && i >= 0 && i < b->b.n_tokens) ? b->b.pos[i] : -1; }
-ouro_token ouro_batch_token(const ouro_batch * b, int32_t i) {
-    return (b && b->n_embd == 0 && i >= 0 && i < b->b.n_tokens) ? b->b.token[i] : -1;
+ouro_pos ouro_batch_pos(const ouro_batch * b, int32_t i) {
+    return (b && i >= 0 && i < b->n) ? b->pos[(size_t) i * b->npos] : -1;
 }
-void * ouro_batch_raw(ouro_batch * b) { return b != nullptr ? (void *) &b->b : nullptr; }
+ouro_token ouro_batch_token(const ouro_batch * b, int32_t i) {
+    return (b && b->n_embd == 0 && i >= 0 && i < b->n) ? b->token[i] : -1;
+}
 
 // ---- decode, logits, embeddings -----------------------------------------------------------------------------------
 
-int32_t ouro_decode(ouro_context * c, ouro_batch * b) {
+#if OURO_HAVE_PROCESS
+// fill the context's llama_batch_ext from b; 0, or -1 (llama_decode's "invalid input batch") with the reason set
+static int32_t fill_ext(ouro_context * c, const ouro_batch * b) {
+    if (c->ext == nullptr) c->ext = llama_batch_ext_init(c->c);
+    llama_batch_ext * e = c->ext;
+    llama_batch_ext_clear(e);
+    for (int32_t i = 0; i < b->n; i++) {
+        const llama_seq_id * s = b->seq.data() + (size_t) i * b->n_seq_max;
+        int32_t idx;
+        if (b->n_embd == 0) {
+            idx = llama_batch_ext_add_token(e, s[0], b->token[i]);
+        } else {
+            llama_embd row = {b->embd.data() + (size_t) i * b->n_embd, 1, (size_t) b->n_embd};
+            idx = llama_batch_ext_add_embd(e, s[0], row);
+        }
+        if (idx < 0) {
+            set_err("batch entry %d rejected (%s)", i,
+                    idx == -1 ? "more tokens than the context's n_batch" : idx == -3 ? "sequence id past n_seq_max" : "invalid token or embedding");
+            return -1;
+        }
+        for (int32_t k = 1; k < b->n_seq[i]; k++) {
+            if (!llama_batch_ext_add_seq(e, idx, s[k])) {
+                set_err("batch entry %d: sequence id %d rejected", i, s[k]);
+                return -1;
+            }
+        }
+        // a token takes one position; an embedding n_pos_per_embd of them (4 under M-RoPE: [t, y, x, z])
+        llama_pos p4[4];
+        const llama_pos * src = b->pos.data() + (size_t) i * b->npos;
+        if (b->npos == 4) {
+            memcpy(p4, src, sizeof(p4));
+        } else {
+            p4[0] = p4[1] = p4[2] = src[0];
+            p4[3] = 0;
+        }
+        llama_batch_ext_set_pos(e, idx, p4);
+        llama_batch_ext_set_output_logits(e, idx, b->logits[i] != 0);
+    }
+    return 0;
+}
+#else
+// a llama_batch view over b's arrays (older trees)
+struct legacy_view {
+    llama_batch lb;
+    std::vector<llama_seq_id *> seq_ptrs;
+    std::vector<llama_pos> pos_sm;
+};
+
+static void make_view(ouro_batch * b, legacy_view & v) {
+    v.seq_ptrs.resize(b->n);
+    for (int32_t i = 0; i < b->n; i++) v.seq_ptrs[i] = b->seq.data() + (size_t) i * b->n_seq_max;
+    llama_pos * pos = b->pos.data();
+    if (b->npos > 1) {
+        v.pos_sm.resize((size_t) b->n * b->npos);
+        for (int32_t i = 0; i < b->n; i++)
+            for (int32_t j = 0; j < b->npos; j++) v.pos_sm[(size_t) j * b->n + i] = b->pos[(size_t) i * b->npos + j];
+        pos = v.pos_sm.data();
+    }
+    v.lb = {};
+    v.lb.n_tokens = b->n;
+    v.lb.token    = b->n_embd == 0 ? b->token.data() : nullptr;
+    v.lb.embd     = b->n_embd != 0 ? b->embd.data() : nullptr;
+    v.lb.pos      = pos;
+    v.lb.n_seq_id = b->n_seq.data();
+    v.lb.seq_id   = v.seq_ptrs.data();
+    v.lb.logits   = b->logits.data();
+}
+#endif
+
+static int32_t run(ouro_context * c, ouro_batch * b, bool encode) {
     if (c == nullptr || b == nullptr) { set_err("decode: NULL context or batch"); return -1; }
-    return llama_decode(c->c, b->b);
+#if OURO_HAVE_PROCESS
+    const int32_t rc = fill_ext(c, b);
+    if (rc != 0) return rc;
+    return llama_process(c->c, encode ? LLAMA_PROCESS_TYPE_ENCODE : LLAMA_PROCESS_TYPE_DECODE, c->ext);
+#else
+    legacy_view v;
+    make_view(b, v);
+    return encode ? llama_encode(c->c, v.lb) : llama_decode(c->c, v.lb);
+#endif
 }
 
-int32_t ouro_encode(ouro_context * c, ouro_batch * b) {
-    if (c == nullptr || b == nullptr) { set_err("encode: NULL context or batch"); return -1; }
-    return llama_encode(c->c, b->b);
-}
+int32_t ouro_decode(ouro_context * c, ouro_batch * b) { return run(c, b, false); }
+int32_t ouro_encode(ouro_context * c, ouro_batch * b) { return run(c, b, true); }
 
 float * ouro_get_logits(ouro_context * c)                   { return c ? llama_get_logits(c->c) : nullptr; }
 float * ouro_get_logits_ith(ouro_context * c, int32_t i)    { return c ? llama_get_logits_ith(c->c, i) : nullptr; }
