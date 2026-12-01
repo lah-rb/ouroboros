@@ -953,6 +953,12 @@ class Config(BaseModel):
                     "model.llama_backend 'ouro' has no n-gram speculation "
                     "(model.speculative); it was dropped"
                 )
+            if str(getattr(self.model, "vision_path", "auto") or "auto") == "handler":
+                raise ValueError(
+                    "model.vision_path 'handler' is the fork's chat-handler path; "
+                    "llama_backend 'ouro' serves vision through the renderer-driven "
+                    "private path (vision_path: auto) and batched vision"
+                )
         if self.model.speculative_type is not None:
             if self.model.speculative_type != "dflash":
                 raise ValueError(

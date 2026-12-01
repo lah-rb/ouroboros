@@ -212,3 +212,32 @@ def test_compat_vocab_only_tokenizer_in_a_fresh_process():
     assert r.returncode == 0 and "VOCAB OK" in r.stdout, (
         r.stdout[-2000:] + r.stderr[-4000:]
     )
+
+
+def test_ouro_refuses_the_handler_vision_path():
+    with pytest.raises(ValueError, match="chat-handler path"):
+        _batched(llama_backend="ouro", vision_path="handler")
+
+
+def test_a_non_causal_image_past_n_ubatch_is_refused_not_aborted():
+    # llama.cpp GGML_ASSERTs (process abort) on a non-causal image larger than
+    # n_ubatch; the dedicated and batched paths refuse it as an intake error
+    from inference.vision_batched import MediaChunk, MtmdEncoder
+    from inference.vision_images import ImageIntakeError
+
+    class Ctx:
+        def n_ubatch(self):
+            return 512
+
+    big = MediaChunk(ptr=None, n_tokens=962, needs_atomic=True, non_causal=True)
+    with pytest.raises(ImageIntakeError, match="962 tokens"):
+        MtmdEncoder._check_fits_ubatch(Ctx(), big)
+    big._freed = True
+    for ok in (
+        MediaChunk(ptr=None, n_tokens=400, needs_atomic=True, non_causal=True),
+        MediaChunk(ptr=None, n_tokens=2835, needs_atomic=True, non_causal=False),
+    ):
+        MtmdEncoder._check_fits_ubatch(
+            Ctx(), ok
+        )  # fits, or causal (M-RoPE): no refusal
+        ok._freed = True

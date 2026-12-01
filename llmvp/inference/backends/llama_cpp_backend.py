@@ -1035,12 +1035,15 @@ class LlamaCppBackend(BaseBackend):
         single-owner ``close()``.
         """
         self._refuse_second_context_on_tensor_split("a vision context")
-        from llama_cpp import internals
-
-        from inference.vision_handlers import load_handler_class
+        from inference.llama_compat import is_ouro
 
         mcfg = self.config.model
         n_ctx = int(getattr(mcfg, "vision_n_ctx", 8192) or 8192)
+        if is_ouro():
+            return self._create_vision_instance_ouro(primary, n_ctx)
+        from llama_cpp import internals
+
+        from inference.vision_handlers import load_handler_class
 
         # SHALLOW CLONE, explicitly — NOT copy.copy. On builds where Llama
         # defines __setstate__, copy.copy routes through the pickle reduce
@@ -1144,6 +1147,34 @@ class LlamaCppBackend(BaseBackend):
         )
         return inst
 
+    def _create_vision_instance_ouro(self, primary: Any, n_ctx: int) -> Any:
+        """The private vision instance on the ouro binding: a second context on the
+        primary's weights (n_seq_max 1, vision_n_ctx) with its OWN mtmd context
+        (the projector binds the model), so the renderer-driven private path runs
+        exactly as it does on the fork, minus the fork's chat handler (which on
+        the fork only lends the private path its mtmd context, and is the
+        handler fallback; neither exists here)."""
+        from inference.vision_batched import MtmdEncoder
+
+        mcfg = self.config.model
+        inst = primary.sibling(n_ctx=n_ctx, n_seq_max=1)
+        inst._n_ctx_seq = n_ctx
+        inst._persona_n_ctx = None
+        inst.chat_handler = None
+        enc = MtmdEncoder(
+            str(mcfg.mmproj_path),
+            projector_device=getattr(mcfg, "vision_projector_device", None),
+            use_gpu=bool(getattr(mcfg, "vision_projector_gpu", True)),
+        )
+        enc.ensure(inst._model)
+        inst._private_mtmd = enc
+        log.info(
+            "👁  Vision instance ready — ouro_llama private context n_ctx=%d mmproj=%s",
+            n_ctx,
+            os.path.basename(str(mcfg.mmproj_path)),
+        )
+        return inst
+
     async def _build_vision_pool(self) -> None:
         """Build the vision contexts on first use (idempotent).
 
@@ -1160,15 +1191,7 @@ class LlamaCppBackend(BaseBackend):
                 "vision is not configured: set model.mmproj_path for "
                 f"{self.config.model.name!r}"
             )
-        from inference.llama_compat import is_ouro
 
-        if is_ouro():
-            # The dedicated path runs the fork's Python chat handlers; on the ouro
-            # binding vision is the batched path only (dev/llama_bindings/PLAN.md, M3).
-            raise RuntimeError(
-                "the dedicated vision path is not available on llama_backend 'ouro' "
-                "(batched vision only: model.vision_batched)"
-            )
         async with self._spawn_lock:
             if self._vision_pool is not None:  # re-check under the lock
                 return

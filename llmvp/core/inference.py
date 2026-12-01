@@ -1475,7 +1475,10 @@ async def _run_vision_private(
     try:
         async with backend.acquire_vision_instance() as inst:
             handler = getattr(inst, "chat_handler", None)
-            if handler is None or not hasattr(handler, "_init_mtmd_context"):
+            own = getattr(inst, "_private_mtmd", None)  # ouro: the instance's own mtmd
+            if own is None and (
+                handler is None or not hasattr(handler, "_init_mtmd_context")
+            ):
                 return None
             # THE WHOLE REQUEST IS GPU WORK, so the guard covers all of it --
             # mtmd init, the install's llama_decode calls, generation and the
@@ -1486,7 +1489,7 @@ async def _run_vision_private(
             # 07:48Z, 2 s after `ggml_metal_free` (the first overlap, at
             # 00:08:45, happened to survive).
             async with backend.generation_guard():
-                enc = getattr(inst, "_private_mtmd", None)
+                enc = own
                 if enc is None:
                     await run_in_threadpool(handler._init_mtmd_context, inst)
                     enc = MtmdEncoder(str(mcfg.mmproj_path))
@@ -2011,6 +2014,15 @@ async def run_vision_completion(
     # call. The exclusion that matters — one owner per vision context, so
     # concurrent requests cannot race on the handler's token ledger — comes
     # from the checkout below.
+    from inference.llama_compat import is_ouro
+
+    if is_ouro():
+        # The handler path is the fork's Python chat handler; ouro has the
+        # renderer-driven private path (above) and batched vision only.
+        raise RuntimeError(
+            "vision: the private path did not serve this request and the handler "
+            "path is fork-only (llama_backend 'ouro'); see the log for why"
+        )
     t0 = _time.time()
     async with backend.acquire_vision_instance() as inst:
         # Read while we still OWN the instance. Once the checkout closes the

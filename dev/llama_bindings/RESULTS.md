@@ -173,3 +173,31 @@ failures.
 deepseek-v4-flash, paddle-ocr-vl, qwen3.8-27b translate, qwen3-next pool) and the dedicated vision path (the fork's
 Python chat handlers; on ouro a request for it fails with that message, batched vision works). Retiring the fork
 needs both moved: pool configs to batched or to a new path, the dedicated vision path rebuilt on the mtmd calls.
+
+## M3b: the dedicated vision path on ouro (2026-12-01)
+
+The operator (2026-12-01): "Batched mode is the replacement for pooling, so we should migrate the configs. The one
+issue was with hybrid models; however, this has been fixed for a while. Go ahead and migrate the dedicated vision
+path."
+
+The dedicated (private, renderer-driven) vision path already used LLMVP's own renderer and mtmd install; from the
+fork it borrowed only the chat handler's mtmd context and `Llama.generate` (through `generate_sync`). Now:
+
+- the compat Llama gains `sibling()` (a second context on the same weights, n_seq_max 1, vision_n_ctx) and a port
+  of `generate()` (reset=False: the prompt appended, then sample / accept / evaluate per token, the same signature
+  as the fork's), and `eval()` records the last chunk's output window as the fork's does;
+- on ouro the vision instance is that sibling with its own `MtmdEncoder`; the private path uses the instance's own
+  encoder when present (else adopts the handler's, as before on the fork);
+- `vision_path: handler` (the fork's chat-handler path) is refused on ouro at config load, and the handler fallback
+  raises a clear error there instead of reaching for a fork object.
+
+**Parity** (`m3_parity.py` on gemma-4-12b-3060-vl run batched, a 640-px copy of the table): every scenario
+identical fork vs ouro, the vision answer included, served by the private path on both.
+
+**Found and guarded (both bindings):** a non-causal image (gemma) larger than the context's `n_ubatch` makes
+llama.cpp `GGML_ASSERT` and abort the process: the full-size table is 962 tokens against LLMVP's n_ubatch of 512
+(LLMVP never sets n_ubatch, so every context has the fork's default 512), and the fork's handler fallback decodes
+the same way. Both vision paths now refuse such an image as an intake error before the decode; the full-size table
+returns that error on both bindings and neither process dies. llama.cpp's own tools cap the projector's
+`image_max_tokens` at n_ubatch for these models; raising n_ubatch instead costs compute memory. Which one LLMVP
+wants is the operator's call.

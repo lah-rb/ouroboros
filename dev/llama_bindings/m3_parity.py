@@ -64,6 +64,15 @@ def worker(a) -> None:
         Path(resolve_config_path(a.config)).resolve(), logging.getLogger("m3"), apply_n_ctx=True
     )
     raw.setdefault("resources", {})["decode_mode"] = "batched"
+    import yaml
+
+    for item in a.set or []:  # --set model.swa_full=true (a YAML value), applied after resolution
+        key, _, value = item.partition("=")
+        node = raw
+        parts = key.split(".")
+        for part in parts[:-1]:
+            node = node.setdefault(part, {})
+        node[parts[-1]] = yaml.safe_load(value)
     raw["model"]["seed"] = 12345
     raw["model"]["llama_backend"] = a.binding
     if a.binding == "ouro":
@@ -107,8 +116,9 @@ def worker(a) -> None:
             sess.append(text)
         await mgr.end_session(info.session_id)
         out["session"] = sess
-        if getattr(config.model, "mmproj_path", None) and getattr(config.model, "vision_batched", False):
-            uri = "data:image/png;base64," + base64.b64encode(IMAGE.read_bytes()).decode()
+        if getattr(config.model, "mmproj_path", None):  # batched vision, or the dedicated private path
+            img = Path(a.image) if a.image else IMAGE
+            uri = "data:image/png;base64," + base64.b64encode(img.read_bytes()).decode()
             msgs = [{"role": "user", "content": [
                 {"type": "image_url", "image_url": {"url": uri}},
                 {"type": "text", "text": "List the mineral column headers in this table."}]}]
@@ -150,6 +160,8 @@ def main() -> None:
     ap.add_argument("--n-ctx", type=int, default=0, help="override model.n_ctx (0 = the config's)")
     ap.add_argument("--out")
     ap.add_argument("--only", choices=["fork", "ouro"], help="run one binding (no comparison)")
+    ap.add_argument("--set", action="append", help="override a resolved config key: --set model.swa_full=true")
+    ap.add_argument("--image", help="the vision scenario's image (default: the PTAL table)")
     a = ap.parse_args()
     if a.worker:
         worker(a)
@@ -169,6 +181,10 @@ def main() -> None:
         rec = out / f"{binding}.json"
         cmd = [str(PYTHON), "-u", __file__, "--worker", "--binding", binding, "--bundle", str(bundle),
                "--config", a.config, "--max-tokens", str(a.max_tokens), "--n-ctx", str(a.n_ctx), "--out", str(rec)]
+        for item in a.set or []:
+            cmd += ["--set", item]
+        if a.image:
+            cmd += ["--image", a.image]
         print(f"== {binding}", flush=True)
         with open(out / f"{binding}.log", "w") as log:
             r = subprocess.run(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, cwd=str(REPO))

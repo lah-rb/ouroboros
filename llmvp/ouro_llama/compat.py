@@ -326,6 +326,7 @@ class OuroLlama:
         self._kwargs = dict(kw)
         self._model_options, self._context_options = _fork_kwargs_to_options(kw)
         self._model = CompatModel(self.model_path, self._model_options)
+        self._owns_model = True
         self.metadata = (
             self._model.metadata()
         )  # the fork's Llama.metadata: GGUF key -> value strings
@@ -336,6 +337,8 @@ class OuroLlama:
         self._ctx: Optional[CompatContext] = None
         self._batch: Optional[CompatBatch] = None
         self.n_tokens = 0
+        self._last_eval_output_start = 0
+        self._last_eval_output_count = 0
         self.input_ids = np.ndarray((0,), dtype=np.intc)
         self.scores = np.ndarray((1, self._n_vocab), dtype=np.single)
         self._candidates = None
@@ -383,8 +386,37 @@ class OuroLlama:
         self._batch = None
         self._build_context()
 
+    def sibling(self, *, n_ctx: int, n_seq_max: int = 1) -> "OuroLlama":
+        """A second context on the same weights: the dedicated vision path's private context (the fork's
+        _create_vision_instance copies the primary and builds a context with n_ctx / n_seq_max changed; this is
+        that, with the shared model never freed by the sibling)."""
+        sib = object.__new__(OuroLlama)
+        skip = (
+            "_ctx",
+            "_batch",
+            "context_params",
+            "input_ids",
+            "scores",
+            "_sampling_ctx",
+        )
+        sib.__dict__.update({k: v for k, v in self.__dict__.items() if k not in skip})
+        sib._context_options = dict(
+            self._context_options, n_ctx=int(n_ctx), n_seq_max=int(n_seq_max)
+        )
+        sib._owns_model = False
+        sib._ctx = None
+        sib._batch = None
+        sib._sampling_ctx = None
+        sib._build_context()
+        return sib
+
     def close(self) -> None:
-        for name in ("_batch", "_ctx", "_model"):
+        names = (
+            ("_batch", "_ctx", "_model")
+            if getattr(self, "_owns_model", True)
+            else ("_batch", "_ctx")
+        )
+        for name in names:
             obj = getattr(self, name, None)
             if obj is not None:
                 try:
@@ -523,6 +555,8 @@ class OuroLlama:
                     )
                 size //= 2  # no KV slot: retry the first half
             max_batch = min(max_batch, done)
+            self._last_eval_output_start = n_past
+            self._last_eval_output_count = done
             self.input_ids[n_past : n_past + done] = tokens[i : i + done]
             self.n_tokens += done
             i += done
@@ -530,3 +564,164 @@ class OuroLlama:
             self.scores[0, :] = np.ctypeslib.as_array(
                 ctx.get_logits_ith(-1), shape=(self._n_vocab,)
             )
+
+    # ---- generate (a port of the fork's Llama.generate for reset=False, no speculation) ---------------------------
+
+    def generate(
+        self,
+        tokens: Sequence[int],
+        top_k: int = 40,
+        top_p: float = 0.95,
+        min_p: float = 0.05,
+        typical_p: float = 1.0,
+        temp: float = 0.80,
+        dynatemp_range: float = 0.0,
+        dynatemp_exponent: float = 1.0,
+        top_n_sigma: float = -1.00,
+        min_keep: int = 0,
+        penalty_last_n: int = 64,
+        repeat_penalty: float = 1.0,
+        frequency_penalty: float = 0.0,
+        present_penalty: float = 0.0,
+        reset: bool = True,
+        mirostat_mode: int = 0,
+        mirostat_tau: float = 5.0,
+        mirostat_eta: float = 0.1,
+        xtc_threshold: float = 0.1,
+        xtc_probability: float = 0.0,
+        dry_multiplier: float = 0.0,
+        dry_base: float = 1.75,
+        dry_allowed_length: int = 2,
+        dry_penalty_last_n: int = 64,
+        dry_seq_breakers: Optional[List[str]] = None,
+        adaptive_target: float = -1.0,
+        adaptive_decay: float = 0.9,
+        use_infill: bool = False,
+        ignore_eos: bool = False,
+        logit_bias: Optional[dict] = None,
+        logits_processor: Any = None,
+        stopping_criteria: Any = None,
+        grammar: Any = None,
+        grammar_lazy: bool = False,
+        seed: Optional[int] = None,
+        reasoning_budget: int = -1,
+        reasoning_start: str = "<think>",
+        reasoning_end: str = "</think>",
+        reasoning_budget_message: Optional[str] = None,
+        reasoning_start_in_prompt: bool = False,
+        reasoning_start_max_tokens: Optional[int] = 32,
+    ):
+        """Append tokens after the ledger (reset=False), then yield sampled tokens, evaluating each before the next
+        is sampled: the fork's loop without its prefix matching, speculation, LoRAs or checkpoints. A token yielded
+        last is sampled but not evaluated, as in the fork. The same signature as the fork's, so an argument the
+        fork would refuse is refused here too."""
+        from .sampling import (
+            CommonSamplerType,
+            CustomSampler,
+            LogitBias,
+            SamplingContext,
+            SamplingParams,
+        )
+
+        if reset:
+            raise NotImplementedError(
+                "OuroLlama.generate: reset=True (the fork's prefix matching) is not ported; LLMVP passes reset=False"
+            )
+        gram = ""
+        root = "root"
+        triggers: list = []
+        if grammar:
+            if isinstance(grammar, str):
+                gram = grammar
+            else:
+                gram = getattr(grammar, "grammar", "") or getattr(
+                    grammar, "_grammar", ""
+                )
+                root = getattr(grammar, "root", "root")
+                triggers = list(getattr(grammar, "triggers", []) or [])
+        params = SamplingParams(
+            top_k=top_k,
+            top_p=top_p,
+            min_p=min_p,
+            typical_p=typical_p,
+            temp=temp,
+            top_n_sigma=top_n_sigma,
+            min_keep=min_keep,
+            dynatemp_range=dynatemp_range,
+            dynatemp_exponent=dynatemp_exponent,
+            penalty_last_n=penalty_last_n,
+            penalty_repeat=repeat_penalty,
+            penalty_freq=frequency_penalty,
+            penalty_present=present_penalty,
+            mirostat=mirostat_mode,
+            mirostat_tau=mirostat_tau,
+            mirostat_eta=mirostat_eta,
+            xtc_probability=xtc_probability,
+            xtc_threshold=xtc_threshold,
+            dry_multiplier=dry_multiplier,
+            dry_base=dry_base,
+            dry_allowed_length=dry_allowed_length,
+            dry_penalty_last_n=dry_penalty_last_n,
+            dry_sequence_breakers=(
+                list(dry_seq_breakers)
+                if dry_seq_breakers is not None
+                else ["\n", ":", '"', "*"]
+            ),
+            adaptive_target=adaptive_target,
+            adaptive_decay=adaptive_decay,
+            ignore_eos=ignore_eos,
+            logit_bias=[
+                LogitBias(int(t), float(b)) for t, b in (logit_bias or {}).items()
+            ],
+            grammar=gram,
+            grammar_root=root,
+            grammar_triggers=triggers,
+            grammar_lazy=grammar_lazy,
+            seed=seed if seed is not None else self._seed,
+            reasoning_budget=reasoning_budget,
+            reasoning_start=reasoning_start,
+            reasoning_end=reasoning_end,
+            reasoning_budget_message=reasoning_budget_message,
+            reasoning_start_in_prompt=reasoning_start_in_prompt,
+            reasoning_start_max_tokens=reasoning_start_max_tokens,
+        )
+        if logits_processor:
+
+            def adapter(cur) -> None:
+                new_scores = logits_processor(self.input_ids, self.scores[0, :])
+                for i in range(int(cur.size)):
+                    tid = cur.data[i].id
+                    if tid < len(new_scores):
+                        cur.data[i].logit = new_scores[tid]
+
+            params.custom_samplers.append(CustomSampler(adapter))
+            if CommonSamplerType.CUSTOM not in params.samplers:
+                params.samplers.insert(3, CommonSamplerType.CUSTOM)
+        if self._sampling_ctx is not None:
+            self._sampling_ctx.close()
+            self._sampling_ctx = None
+        self._sampling_ctx = SamplingContext(params, self._model)
+        copy_logits = logits_processor is not None or stopping_criteria is not None
+        sample_idx = self.n_tokens + len(tokens) - 1
+        tokens = list(tokens)
+        while True:
+            if tokens:
+                self.eval(tokens, copy_logits=copy_logits)
+            while sample_idx < self.n_tokens:
+                out_idx = sample_idx - self._last_eval_output_start
+                if not 0 <= out_idx < self._last_eval_output_count:
+                    raise RuntimeError(
+                        "Llama.generate: sampling index is outside the most recent decode output batch"
+                    )
+                token = self._sampling_ctx.sample(self._ctx, idx=out_idx)
+                self._sampling_ctx.accept(token, grammar is not None)
+                sample_idx += 1
+                if stopping_criteria is not None and stopping_criteria(
+                    self.input_ids[:sample_idx], self.scores[0, :]
+                ):
+                    return
+                tokens_or_none = yield token
+                tokens.clear()
+                tokens.append(token)
+                if tokens_or_none is not None:
+                    tokens.extend(tokens_or_none)

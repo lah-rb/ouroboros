@@ -65,6 +65,9 @@ class MediaChunk:
     ptr: Any
     n_tokens: int
     needs_atomic: bool
+    # attention across the image is non-causal (gemma): the whole chunk must fit
+    # one micro-batch (llama.cpp aborts the process otherwise)
+    non_causal: bool = False
     _freed: bool = field(default=False, repr=False)
 
     def free(self) -> None:
@@ -250,14 +253,16 @@ class MtmdEncoder:
                     p = M.mtmd_input_chunk_get_tokens_text(ch, ctypes.byref(cnt))
                     segments.append([int(p[k]) for k in range(int(cnt.value))])
                 elif ctype == 1:  # image
-                    needs_atomic = bool(
-                        M.mtmd_decode_use_non_causal(self._ctx, ch)
-                    ) or bool(M.mtmd_decode_use_mrope(self._ctx))
+                    non_causal = bool(M.mtmd_decode_use_non_causal(self._ctx, ch))
+                    needs_atomic = non_causal or bool(
+                        M.mtmd_decode_use_mrope(self._ctx)
+                    )
                     segments.append(
                         MediaChunk(
                             ptr=M.mtmd_input_chunk_copy(ch),
                             n_tokens=int(M.mtmd_input_chunk_get_n_tokens(ch)),
                             needs_atomic=needs_atomic,
+                            non_causal=non_causal,
                         )
                     )
                 else:
@@ -342,11 +347,13 @@ class MtmdEncoder:
                     if ctype == 0:  # text
                         segments.append(ch.text_tokens())
                     elif ctype == 1:  # image
+                        non_causal = mt.use_non_causal(ch)
                         segments.append(
                             MediaChunk(
                                 ptr=ch.copy(),
                                 n_tokens=ch.n_tokens,
-                                needs_atomic=mt.use_non_causal(ch) or mt.use_mrope(),
+                                needs_atomic=non_causal or mt.use_mrope(),
+                                non_causal=non_causal,
                             )
                         )
                     else:
@@ -385,6 +392,28 @@ class MtmdEncoder:
                 src, shape=(chunk.n_tokens * n_embd_inp,)
             ).copy()
 
+    @staticmethod
+    def _check_fits_ubatch(lctx: Any, chunk: "MediaChunk") -> None:
+        """A non-causal image must fit one micro-batch: past n_ubatch llama.cpp
+        GGML_ASSERTs and takes the process down (found 2026-12-01 migrating the
+        dedicated path: a 962-token gemma table against n_ubatch 512). Refused
+        here as an intake error instead -- not a fallback, because the fork's
+        handler fallback decodes with the same n_ubatch and would abort too.
+        llama.cpp's own tools cap the projector's image_max_tokens at n_ubatch."""
+        if not getattr(chunk, "non_causal", False):
+            return
+        try:
+            n_ubatch = int(lctx.n_ubatch())
+        except Exception:  # noqa: BLE001 — unknowable: let llama.cpp decide
+            return
+        if int(chunk.n_tokens) > n_ubatch:
+            from inference.vision_images import ImageIntakeError
+
+            raise ImageIntakeError(
+                f"this image needs {int(chunk.n_tokens)} tokens of non-causal attention, "
+                f"more than the context's n_ubatch ({n_ubatch}); send a smaller image"
+            )
+
     def decode_image_atomic(
         self,
         lctx: Any,
@@ -396,6 +425,7 @@ class MtmdEncoder:
     ) -> int:
         """The atomic helper path (non-causal / M-RoPE models): one call,
         internal batching, returns new_n_past. DECODE-THREAD ONLY."""
+        self._check_fits_ubatch(lctx, chunk)
         if getattr(self, "_ouro", False):
             try:
                 return int(

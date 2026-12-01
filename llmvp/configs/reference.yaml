@@ -458,8 +458,9 @@ model:
   # built against one llama.cpp tree into a bundle under ~/llmvp_backends/
   # (dev/llama_bindings/build_bundle.py). ouro serves decode_mode: batched only
   # (pool generation through the fork's Llama.generate was dropped) and has no
-  # n-gram speculation; the dedicated vision path stays fork-only (batched
-  # vision works). One binding per process.
+  # n-gram speculation. Vision: batched vision and the dedicated (private,
+  # renderer-driven) path both work; `vision_path: handler` (the fork's chat
+  # handler) is fork-only. One binding per process.
   # llama_backend: fork                      # [O] fork | ouro, default fork
   # ouro_bundle: fork-b11372                 # [O] bundle name or path; default $OURO_LLAMA_BUNDLE
 
