@@ -123,7 +123,8 @@ model:
   # suppress STRUCTURALLY via the pre-closed genprompt (validated: zero CoT
   # even under a thinking head), and medium/high engage coherently.
   thinking_mode: medium
-  swa_full: false          # dense attention, 81 layers — no SWA to make full
+  # dense attention, 81 layers — no SWA layers, so full-size costs nothing; batched requires the flag
+  swa_full: true
   # FLIPPED 2026-07-30 per run cells_20260729-232251 (dev/caching/EXPERIMENT.md §Results): D2 = resident+unified is the
   # recipe — full 32,768 window (no /12 band division), flat ~1141 tok/turn
   # fresh, needle intact at depth 16. The sweep's decode failure was the
@@ -188,7 +189,8 @@ knowledge:
   token_limit: 8192
 
 resources:
-  decode_mode: pool
+  # 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
+  decode_mode: batched
   cpu_threads: 16
 
 logging:

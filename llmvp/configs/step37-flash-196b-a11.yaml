@@ -127,6 +127,8 @@ knowledge:
   tokens_bin: "./data/step37-flash-196b-a11.yaml.tokens.bin"
   token_limit: 32768
 
+# 2026-12-01: STAYS ON POOL: memory_can_shift() is False on this (non-hybrid) model, so the resident cache
+# batched requires is refused at load; the model is also absent from the Mac (dev/llama_bindings/RESULTS.md).
 resources:
   cpu_threads: 15
   max_concurrent_requests: 1

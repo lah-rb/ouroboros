@@ -71,7 +71,8 @@ model:
   thinking: "off"
 
 resources:
-  decode_mode: pool
+  # 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
+  decode_mode: batched
   # ONE SEAT IS NOW A HARD LIMIT, not only the test's design. Under tensor
   # split, llama.cpp aborts building a second context on the same model
   # (GGML_ASSERT in ggml-backend-meta; 2 x 131072 and 2 x 229376 both died at

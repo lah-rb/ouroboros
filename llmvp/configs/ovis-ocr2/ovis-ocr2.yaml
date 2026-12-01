@@ -55,6 +55,8 @@ graphql:
   max_aliases: 50
   introspection_enabled: true
 
+# 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c. OvisOCR2 is qwen35 (a GDN hybrid): S4.
+cache_strategy: hybrid_batched
 model:
   name: "ovis-ocr2"
   family: "qwen"
@@ -96,7 +98,6 @@ knowledge:
 resources:
   cpu_threads: 4
   max_concurrent_requests: 1
-  decode_mode: "pool"
 
 tools:
   enabled: false

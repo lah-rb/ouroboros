@@ -28,11 +28,13 @@ extends: qwen3-next-80b-a3
 
 model:
   name: "qwen3-next-80b-a3-pool"
-  n_ctx: 65536
+  # was 4 pool instances x 65,536; one shared pool of the same total cells
+  n_ctx: 262144
 
 knowledge:
   tokens_bin: "./data/qwen3-next-80b-a3-pool.tokens.bin"
 
 resources:
-  decode_mode: pool
+  # 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
+  decode_mode: batched
   max_concurrent_requests: 4

@@ -204,7 +204,8 @@ knowledge:
 # (open_tag_prefill_when_enabled: false), so the system head is the ONLY
 # per-level signal at medium/high — losing it would collapse the dial from
 # three states to two.
-cache_strategy: resident
+# 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
+cache_strategy: batched
 
 resources:
   cpu_threads: 15

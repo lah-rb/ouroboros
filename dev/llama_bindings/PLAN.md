@@ -124,5 +124,8 @@ runs on the latest upstream through it. Pool configs and the dedicated vision pa
 
 **Next: M4**: gates b and c (the caching feature matrix, hybrid batched, vision, DFlash stats, swap and refresh;
 a canary soak) on the box, the 3060 box (the box's sm_86 bundle serves it: the shim is ctypes, so one build serves
-its Python 3.13) and the Mac (a Metal bundle built there). Open decisions for the operator: moving the pool configs
-off the fork, and rebuilding the dedicated vision path on mtmd.
+its Python 3.13) and the Mac (a Metal bundle built there). M3b (the dedicated vision path on ouro) and M3c (32 of 36 pool
+configs migrated to batched; gemma-4-12b-3060, deepseek-v4-flash and step37 stay on pool with the reason in the
+file) are done: RESULTS.md. Open for the operator: the gemma-3060 path (a windowed batched profile, or a much
+smaller n_ctx), paddle's A/B (handler vs private vision), and the non-causal image cap (llama.cpp's image_max_tokens
+= n_ubatch, or a larger n_ubatch).

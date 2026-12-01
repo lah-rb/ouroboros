@@ -36,6 +36,8 @@ graphql:
   max_aliases: 50
   introspection_enabled: true
 
+# 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
+cache_strategy: hybrid_batched
 model:
   name: "qwen3.5-122b-a10"
   family: "qwen"  # split from chatml 2026-08-03 (think-dial audit) — see formats/qwen.yaml

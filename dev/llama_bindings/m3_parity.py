@@ -95,7 +95,10 @@ def worker(a) -> None:
         out["boot_s"] = round(time.monotonic() - t0, 1)
 
         async def comp(prompt, **kw):
-            r = await run_completion(prompt, max_tokens=a.max_tokens, temperature=T, **kw)
+            try:
+                r = await run_completion(prompt, max_tokens=a.max_tokens, temperature=T, **kw)
+            except Exception as exc:  # noqa: BLE001 — recorded (an OCR model looping on text, say)
+                return {"error": f"{type(exc).__name__}: {exc}"}
             text = getattr(r, "text", None)
             return text if text is not None else r[0]
 
@@ -111,9 +114,14 @@ def worker(a) -> None:
         mgr = SessionManager(backend)
         info = await mgr.start_session(ttl_seconds=600)
         sess = []
-        for t in TURNS:
-            text, n_tok, _ = await mgr.session_turn_complete(info.session_id, t, max_tokens=a.max_tokens, temperature=T)
-            sess.append(text)
+        try:
+            for t in TURNS:
+                text, n_tok, _ = await mgr.session_turn_complete(
+                    info.session_id, t, max_tokens=a.max_tokens, temperature=T
+                )
+                sess.append(text)
+        except Exception as exc:  # noqa: BLE001
+            sess.append({"error": f"{type(exc).__name__}: {exc}"})
         await mgr.end_session(info.session_id)
         out["session"] = sess
         if getattr(config.model, "mmproj_path", None):  # batched vision, or the dedicated private path
@@ -132,7 +140,7 @@ def worker(a) -> None:
         out["after_rebuild"] = await comp(PROMPTS[0])
         conc = await asyncio.gather(*(comp(PROMPTS[1]) for _ in range(3)))
         out["concurrent"] = list(conc)
-        out["concurrent_equal"] = len(set(conc)) == 1
+        out["concurrent_equal"] = len({json.dumps(c, sort_keys=True) for c in conc}) == 1
         h = backend.get_health_status()
         out["health"] = json.loads(json.dumps({k: h.get(k) for k in ("status", "batched_engine", "speculative",
                                                                     "dflash", "sessionStrategy")}, default=str))

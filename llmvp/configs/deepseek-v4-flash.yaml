@@ -213,6 +213,8 @@ knowledge:
   token_limit: 32768
 
 resources:
+  # 2026-12-01: STAYS ON POOL: batched requires swa_full (decode_mode_note), and the model is absent from
+  # the Mac; size swa_full from its GGUF header when it returns (dev/llama_bindings/RESULTS.md, M3c).
   decode_mode: pool
   cpu_threads: 16
 

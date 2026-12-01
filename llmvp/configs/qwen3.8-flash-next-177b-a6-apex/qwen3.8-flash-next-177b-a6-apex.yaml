@@ -101,7 +101,8 @@
 # qwen3-next (DeltaNet) grants can_shift while the GDN qwens refuse — and the
 # indexer is new memory machinery on top of that. Deliberately does NOT touch
 # swa_full, which is architecture-determined and stated in `model:` below.
-cache_strategy: replay
+# 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
+cache_strategy: hybrid_batched
 
 app:
   host: "0.0.0.0"

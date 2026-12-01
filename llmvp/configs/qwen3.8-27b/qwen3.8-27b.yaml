@@ -85,6 +85,8 @@ graphql:
   max_aliases: 50
   introspection_enabled: true
 
+# 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
+cache_strategy: hybrid_batched
 model:
   name: "qwen3.8-27b"
   family: "qwen38"  # NOT "qwen" — 3.8 added a depth dial 3.5/3.6 do not have

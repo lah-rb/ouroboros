@@ -86,6 +86,9 @@ model:
   # kv_unified the band divides nothing.
   flow_kv_cache: true
   kv_unified: true
+  # resident with swa_full false was correct only without SWA layers (dense); the flag is then free
+  # and batched requires it. Re-check with the kv preflight when the model is back on the Mac.
+  swa_full: true
   # Verified live 2026-07-22 on a trivial prompt. REQUIRES BOS: character salad without it, correct with it.
   # Both official templates specify <s>; this follows the evidence.
   template_bos: true
@@ -113,6 +116,8 @@ knowledge:
   token_limit: 32768
 
 resources:
+  # 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
+  decode_mode: batched
   cpu_threads: 15
   max_concurrent_requests: 1
   jit_concurrency_limit: null

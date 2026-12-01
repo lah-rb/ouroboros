@@ -201,3 +201,36 @@ the same way. Both vision paths now refuse such an image as an intake error befo
 returns that error on both bindings and neither process dies. llama.cpp's own tools cap the projector's
 `image_max_tokens` at n_ubatch for these models; raising n_ubatch instead costs compute memory. Which one LLMVP
 wants is the operator's call.
+
+## M3c: pool configs migrated to batched (2026-12-01)
+
+The operator (2026-12-01): "Batched mode is the replacement for pooling, so we should migrate the configs." Then,
+mid-way: "Don't run the mac tests quite yet." (Only read-only GGUF header reads ran on the Mac; no tests.)
+
+`migrate_pool_configs.py` applied the edits (each with a dated comment); `gguf_facts.py` read the headers that
+decided the classes. Of 36 non-archive, non-experiment configs on pool, 32 now resolve to batched:
+
+| class | configs | edit |
+|---|---|---|
+| resident (S2) → batched (S3) | devstral-2-small-24b, gemma-4-31b, gpt-oss-120b-a5, laguna-xs-2.1, muse-glimmer-30b (+mac), olmo-3.1-32b (+2), hy3-reap-200b, mistral-medium-3.5-128b | decode_mode batched; hy3 / mistral are dense, so the swa_full flag batched requires costs nothing |
+| hybrid → S4 (`cache_strategy: hybrid_batched`) | qwen3-next-80b-a3 (+pool, +coder), qwen3.5-122b, qwen3.6-35b, qwen3.8-27b (+cuda-translate, +nothink, +vision), qwen3.8-flash-next (+nothink), qwen3.5-9b-3060 (+pool2, +pool3, +think, +vl), ovis-ocr2 (+3060: qwen35, a GDN hybrid) | pool-size children keep their total KV (seats × the old window) |
+| OCR, not hybrid → S3 | paddle-ocr-vl (+3060, +mac) | no SWA; `vision_path: handler` (fork) kept until the A/B on real crops |
+| **stays on pool** | gemma-4-12b-3060 (+vl) | batched requires full-size SWA caches: gemma-4-12b's 40 windowed layers cost ~0.67 MB/token, ~33 GB at 49k on a 12 GB card |
+| **stays on pool** | deepseek-v4-flash, step37-flash-196b | deepseek: swa_full cost (its own note); step37: `memory_can_shift()` False on a non-hybrid model refuses the resident cache batched needs; both models are absent from the Mac |
+
+What S4 gives up: qwen3-next-coder-80b-a3 ran the resident cache (validated flow cache and snapshots) in pool; the
+hybrid profile full-replays sessions instead.
+
+**Model files.** Most of the Mac's configured models are no longer on the Mac (deepseek, devstral, hy3, laguna,
+mistral, olmo, qwen3.5-122b, qwen3.6-35b, step37, Qwen3-Next-Instruct, the Paddle copy; muse and qwen3.8-27b are
+present in other quantisations than the configs name). Those configs are migrated but unverifiable until their
+models are back; no Mac test ran.
+
+**Boot checks on the box** (`m3_parity.py`, LLMVP's real backend, fork vs ouro over the same bundle), every
+migrated config whose model is here: muse-glimmer-30b, ovis-ocr2, qwen3.8-27b-cuda-translate, qwen3.5-9b-3060 and
+its -vl: every text scenario identical across the bindings; vision identical on ovis and qwen3.5-9b-3060-vl.
+paddle-ocr-vl boots batched on the fork with its handler vision; run with `vision_path: auto` it is identical on
+both bindings. On this one table the private path read every header right while the handler misread one
+("Harmatte"), which is a data point for the A/B, not the A/B. Vision on muse-glimmer-30b (base: the Mac's 131k
+vision context does not fit a 3090; the box runs -cuda) and qwen3.8-27b-cuda-translate (tensor split refuses a
+second context) fails on both bindings as it did in pool.

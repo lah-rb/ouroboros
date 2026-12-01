@@ -57,6 +57,8 @@ knowledge:
   token_limit: 32768
 
 resources:
+  # 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
+  decode_mode: batched
   cpu_threads: 15
   max_concurrent_requests: 1
   jit_concurrency_limit: null  

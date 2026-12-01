@@ -106,6 +106,10 @@ knowledge:
   tokens_bin: "./data/gemma-4-12b-3060.tokens.bin"
   token_limit: 16384
 
+# 2026-12-01: STAYS ON POOL (the fork) while batched replaces pool elsewhere. Batched requires swa_full,
+# and gemma-4-12b's 40 sliding-window layers at full size cost ~0.67 MB/token: ~33 GB of KV at this
+# n_ctx on a 12 GB card (dev/llama_bindings/RESULTS.md, M3c). Needs a windowed batched profile or a
+# much smaller n_ctx; the operator's call.
 cache_strategy: replay
 
 resources:

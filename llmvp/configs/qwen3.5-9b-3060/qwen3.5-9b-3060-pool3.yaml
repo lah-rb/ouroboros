@@ -19,9 +19,11 @@
 extends: qwen3.5-9b-3060
 model:
   name: qwen3.5-9b-3060-pool3
-  n_ctx: 24576
+  # was 3 pool instances x 24,576; one shared pool of the same total cells
+  n_ctx: 73728
 knowledge:
   tokens_bin: "./data/qwen3.5-9b-3060-pool3.tokens.bin"
 resources:
-  decode_mode: pool
+  # 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
+  decode_mode: batched
   max_concurrent_requests: 3

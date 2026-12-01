@@ -101,7 +101,8 @@ knowledge:
   tokens_bin: "./data/qwen3.5-9b-3060.tokens.bin"
   token_limit: 16384
 
-cache_strategy: replay
+# 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c.
+cache_strategy: hybrid_batched
 
 resources:
   cpu_threads: 4
