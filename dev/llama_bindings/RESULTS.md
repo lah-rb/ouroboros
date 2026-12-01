@@ -297,3 +297,40 @@ private path's MtmdEncoder and the batched encoder pool). The 3060 is tight, so 
 512. `m3_parity.py` on it (windowed batched + private vision): every scenario identical across the bindings,
 vision included; PASSED. The full-size PTAL table that M3b had to refuse (962 tokens past n_ubatch 512) is now read
 on both bindings, all 11 rotated mineral headers right.
+
+## Paddle's vision path: handler vs private on real crops (2026-12-01)
+
+paddle-ocr-vl kept `vision_path: handler` (the fork's chat handler) "until the A/B on real crops"; ouro has no
+handler path. The operator approved the A/B (2026-12-01). `paddle_ab.py` recorded what production sends
+(`tools/pdf_extract/extract_batch.py`): 24 pages drawn at random from the spectra corpus (seed 11; 16 born-digital,
+8 scans, several Japanese), each run through the region pipeline (PP-DocLayoutV3 + paddlex's assembly) with a
+recorder in the recognizer's seat. That gave 287 crops (284 `OCR:`, 2 `Table Recognition:`, 1 `Formula
+Recognition:`) and the 16 born-digital pages whole with `_PAGE_PROMPT` (the "auto" route's page mode). Every arm
+read every request greedy through LLMVP's backend in process. A replay put each arm's crop texts back through the
+pipeline, giving the page markdown production would write, scored with `extract_batch._verify_page` against the
+text layer (minus the pipeline's ignored regions, as production does).
+
+| arm | crops: numeric / span | pages: numeric / span | loop flags crops / pages | tokens generated | wall |
+|---|---|---|---|---|---|
+| handler (fork) | 0.988 / 0.914 | 0.838 / 0.727 | 3 / 5 | 60,757 | 116 s |
+| private (fork) | 0.994 / 0.945 | 0.895 / 0.805 | 0 / 3 | 50,573 | 93 s |
+| private (ouro) | identical to the fork's on 303 / 303 requests | | | | |
+| exact template (experiment) | 0.994 / 0.945 | 0.875 / 0.844 | 0 / 0 | 39,968 | 79 s |
+
+Handler and private agree on 186 of 287 crops (median similarity of the rest 0.98) and on 0 of 16 pages. The
+pre-registered rule (switch if private is level within half a point on the truth rates with no more loops) is met,
+and private is better on every rate. **paddle-ocr-vl now runs `vision_path: auto`** (the private path), and with it
+paddle runs on ouro.
+
+**Found: both arms double paddle's image wrappers.** mtmd emits `<|IMAGE_START|>` / `<|IMAGE_END|>` around every
+paddle image itself (`PROJECTOR_TYPE_PADDLEOCR` in mtmd.cpp; its debug log shows each `add_text` twice). The fork's
+`PaddleOCRChatHandler` template writes them as text, and so does `formats/paddleocr.yaml` (`media_open` /
+`media_close`, the only schema that sets them). The private path also puts the image after the query (part order;
+the model's template renders images first). The 132-against-47 prompt counts are accounting only: the handler
+counts image tokens, the private path M-RoPE positions. The exact-template arm (image first, wrappers left to mtmd,
+no space; patched in the A/B worker only) equals private on crops, removes every page loop, and costs 21 % fewer
+tokens than private. Its page numeric is lower because of one page where LLMVP's degeneration guard aborted the
+decode (a period-2 cycle; 0 of 34 numbers). Production falls back to region mode for an empty page, and that page
+holds 31 of the 400 numbers. On the other differing pages it wins (20 vs 2 numbers, 6 vs 2). Adopting it is a
+two-variable change to a production OCR prompt (the schema's wrappers and the image order), so it is the operator's
+call; recommended, with a larger set first.

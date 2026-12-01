@@ -107,15 +107,18 @@ graphql:
   introspection_enabled: true
 
 # 2026-12-01: batched replaces pool (operator); dev/llama_bindings/RESULTS.md, M3c. paddleocr: no SWA, M-RoPE (the batched gate admits it,
-# dev/OCR_LANE_2026-08-29.md). vision_path stays handler (fork) until the A/B on real crops.
+# dev/OCR_LANE_2026-08-29.md).
 cache_strategy: batched
 model:
   swa_full: true  # no SWA layers: free; batched requires it
-  # Handler path kept (2026-10-06): the renderer-driven private path is the
-  # default elsewhere, but paddle's OCR (greedy, the injection guard, the
-  # truth-oracle rates) was tuned on the handler's GGUF-template prompt.
-  # Switch after an A/B on real crops.
-  vision_path: handler
+  # The private (renderer) vision path since 2026-12-01 (was handler, kept 2026-10-06 until "an A/B on
+  # real crops"; the operator approved it). The A/B (dev/llama_bindings/paddle_ab.py, RESULTS.md "Paddle's
+  # vision path"): 287 PP-DocLayoutV3 crops + 16 whole pages from 24 corpus pages, greedy. Against the text
+  # layer the private path scores numeric 0.994 / span 0.945 on crops (handler 0.988 / 0.914) and 0.895 /
+  # 0.805 on whole pages (0.838 / 0.727), with 0 / 3 loop flags (handler 3 / 5) and 17 % fewer tokens;
+  # identical on ouro and the fork (303 / 303). The prompts are the same bytes (the handler counts image
+  # tokens, the private path M-RoPE positions); the texts differ by decode numerics.
+  vision_path: auto
   name: "paddle-ocr-vl"
   family: "paddleocr"
   path: /home/lah-rb/models/PaddleOCR-VL-1.6.Q8_0.gguf
