@@ -1,0 +1,80 @@
+{
+ "arm": "l16w",
+ "slots": 16,
+ "ub": 512,
+ "ctx": 8192,
+ "env": {
+  "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+  "LLAMA_MOE_STREAM_PREFETCH": "2",
+  "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+  "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+  "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+  "GGML_META_GRAPH_CACHE": "1",
+  "LLAMA_MOE_STREAM_SKIP_WAVES": "1",
+  "LLAMA_MOE_STREAM_WAVE_CHUNK_KB": "1024",
+  "LLAMA_MOE_STREAM_WAVE_AHEAD": "4",
+  "LLAMA_MOE_STREAM_WAVE_NOCACHE": "1",
+  "LLAMA_MOE_STREAM_WAVE_SUMK": "1",
+  "LLAMA_MOE_STREAM_ROUTE_LEAN": "1",
+  "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN": "1"
+ },
+ "dir": "mimo_followup_20261130_233339_l16w",
+ "turns": [
+  {
+   "turn": 0,
+   "wall_s": 41.5,
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 9590.929,
+    "prompt_per_token_ms": 107.76324719101123,
+    "prompt_per_second": 9.279601590210916,
+    "predicted_n": 256,
+    "predicted_ms": 31863.375,
+    "predicted_per_token_ms": 124.95441176470588,
+    "predicted_per_second": 8.002918711530087
+   },
+   "reasoning": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch) 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending) 712 cm\u207b\u00b9, \u03bd2 (out-of-plane bending) ~282 cm\u207b\u00b9 (lattice/translation mode actually \u2014 calcite has lattice modes at 282 and 155 cm\u207b\u00b9). Actually calcite's Raman spectrum: 1086 (\u03bd1, CO3 symmetric stretch, Ag), 712 (\u03bd4, in-plane bending Eg), 282 (lattice mode, Eg \u2014 Ca\u2013CO3 translation/libration), 155 (lattice mode, Eg). The \u03bd2 out-of-plane bend at ~875 cm\u207b\u00b9 is weak in Raman (it's IR active, Raman inactive in calcite due to symmetry \u2014 actually \u03bd2 is Raman inactive in calcite because it's A2u). So the four bands given are exactly calcite's classic Raman spectrum.\n\n",
+   "content": ""
+  },
+  {
+   "turn": 1,
+   "wall_s": 19.3,
+   "timings": {
+    "cache_n": 344,
+    "prompt_n": 336,
+    "prompt_ms": 14598.061,
+    "prompt_per_token_ms": 43.44661011904762,
+    "prompt_per_second": 23.016755444438818,
+    "predicted_n": 32,
+    "predicted_ms": 4659.13,
+    "predicted_per_token_ms": 150.29451612903227,
+    "predicted_per_second": 6.653602711235789
+   },
+   "reasoning": "The question: second white grain, rhombohedral, weak reaction with warm dilute HCl (dolomite reacts only with warm acid \u2014 classic",
+   "content": ""
+  },
+  {
+   "turn": 2,
+   "wall_s": 18.7,
+   "timings": {
+    "cache_n": 711,
+    "prompt_n": 368,
+    "prompt_ms": 14235.435,
+    "prompt_per_token_ms": 38.6832472826087,
+    "prompt_per_second": 25.850983830139366,
+    "predicted_n": 32,
+    "predicted_ms": 4486.267,
+    "predicted_per_token_ms": 144.71829032258063,
+    "predicted_per_second": 6.9099766019276165
+   },
+   "reasoning": "We need to identify phases in a mixed vein.\n\nBands:\n- 1085\u20131097 cm\u207b\u00b9 moving/variable:",
+   "content": ""
+  }
+ ],
+ "exit": 0,
+ "stream_hits": "remap calls = 22489, expert hits = 172812, misses = 44160 (17589 cold), hit rate = 79.65%",
+ "stream_io": "io per load = read 0.660 ms, upload 2.597 ms, total 3.260 ms (79907 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 66309 of 72376 loads (91.62%)",
+ "aborted": null
+}

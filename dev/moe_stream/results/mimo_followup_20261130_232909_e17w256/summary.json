@@ -1,0 +1,78 @@
+{
+ "arm": "e17w256",
+ "slots": 17,
+ "ub": 256,
+ "ctx": 8192,
+ "env": {
+  "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+  "LLAMA_MOE_STREAM_PREFETCH": "2",
+  "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+  "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+  "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+  "GGML_META_GRAPH_CACHE": "1",
+  "LLAMA_MOE_STREAM_SKIP_WAVES": "1",
+  "LLAMA_MOE_STREAM_WAVE_CHUNK_KB": "1024",
+  "LLAMA_MOE_STREAM_WAVE_AHEAD": "4",
+  "LLAMA_MOE_STREAM_WAVE_NOCACHE": "1",
+  "LLAMA_MOE_STREAM_WAVE_SUMK": "1"
+ },
+ "dir": "mimo_followup_20261130_232909_e17w256",
+ "turns": [
+  {
+   "turn": 0,
+   "wall_s": 88.3,
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 13628.641,
+    "prompt_per_token_ms": 153.13079775280897,
+    "prompt_per_second": 6.530364986501589,
+    "predicted_n": 256,
+    "predicted_ms": 74662.569,
+    "predicted_per_token_ms": 292.79438823529415,
+    "predicted_per_second": 3.4153660048852594
+   },
+   "reasoning": "The question: Raman spectrum of unknown white mineral, strong bands at 1086, 712, 282, 155 cm\u207b\u00b9, effervesces in dilute HCl \u2192 carbonate. Calcite: \u03bd1 symmetric stretch ~1086 cm\u207b\u00b9, \u03bd4 in-plane bend ~712 cm\u207b\u00b9, \u03bd2 out-of-plane bend ~283 cm\u207b\u00b9 (often weak/IR-active but Raman active in calcite at ~282), lattice mode (external, translational) ~155 cm\u207b\u00b9 (calcite lattice mode at 155-156 cm\u207b\u00b9). So calcite.\n\nAragonite: \u03bd1 at 1085-1086 (similar), but \u03bd4 splits into doublet at 705/701 (two bands ~701 and 705 cm\u207b\u00b9), \u03bd2 at ~206 cm\u207b\u00b9 (out-of-plane bend ~206 cm\u207b\u00b9), lattice modes at 153, 206... Actually aragonite: bands at 1085 (\u03bd1), 705",
+   "content": ""
+  },
+  {
+   "turn": 1,
+   "wall_s": 40.3,
+   "timings": {
+    "cache_n": 344,
+    "prompt_n": 336,
+    "prompt_ms": 30345.382,
+    "prompt_per_token_ms": 90.3136369047619,
+    "prompt_per_second": 11.072524972663055,
+    "predicted_n": 32,
+    "predicted_ms": 9937.745,
+    "predicted_per_token_ms": 320.57241935483876,
+    "predicted_per_second": 3.1194199488918257
+   },
+   "reasoning": "We need to identify: white mineral, rhombohedral grains, doesn't fizz in cold dilute HCl but powdered scraping fizzes weakly when",
+   "content": ""
+  },
+  {
+   "turn": 2,
+   "wall_s": 41.6,
+   "timings": {
+    "cache_n": 711,
+    "prompt_n": 368,
+    "prompt_ms": 31705.113,
+    "prompt_per_token_ms": 86.15519836956523,
+    "prompt_per_second": 11.606960681704555,
+    "predicted_n": 32,
+    "predicted_ms": 9858.426,
+    "predicted_per_token_ms": 318.01374193548384,
+    "predicted_per_second": 3.1445182019928946
+   },
+   "reasoning": "Let me analyze this mixed vein spectrum.\n\nPoint types:\n\n1. Strongest band moves between 1085 and 1097 cm\u207b",
+   "content": ""
+  }
+ ],
+ "exit": 0,
+ "stream_hits": "remap calls = 22625, expert hits = 143815, misses = 117146 (23613 cold), hit rate = 55.11%",
+ "stream_io": "io per load = read 0.877 ms, upload 2.773 ms, total 3.655 ms (197848 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 146338 of 182035 loads (80.39%)",
+ "aborted": null
+}

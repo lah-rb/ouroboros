@@ -1,0 +1,73 @@
+{
+ "arm": "e17",
+ "slots": 17,
+ "ub": 1,
+ "ctx": 8192,
+ "env": {
+  "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+  "LLAMA_MOE_STREAM_PREFETCH": "2",
+  "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+  "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+  "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+  "GGML_META_GRAPH_CACHE": "1"
+ },
+ "dir": "mimo_followup_20261130_232259_e17",
+ "turns": [
+  {
+   "turn": 0,
+   "wall_s": 99.8,
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 25722.961,
+    "prompt_per_token_ms": 289.02203370786515,
+    "prompt_per_second": 3.45994382217506,
+    "predicted_n": 256,
+    "predicted_ms": 74065.091,
+    "predicted_per_token_ms": 290.45133725490194,
+    "predicted_per_second": 3.4429175277729693
+   },
+   "reasoning": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/rotation) at 282 cm\u207b\u00b9, and lattice mode (libration/rotation of CO3 about c-axis) at 155 cm\u207b\u00b9. Actually calcite lattice modes: 155 cm\u207b\u00b9 (L, translation of Ca\u00b2\u207a against CO3 along c / rotation of CO3 about c) and 282 cm\u207b\u00b9 (L, translation). Standard calcite Raman: 155 (L), 282 (L), 712 (\u03bd4), 1086 (\u03bd1), 1432 (\u03bd3, weak/broad), 1752 (\u03bd1+\u03bd4 combination). So calcite.\n\nAragonite: \u03bd1 at ",
+   "content": ""
+  },
+  {
+   "turn": 1,
+   "wall_s": 112.3,
+   "timings": {
+    "cache_n": 344,
+    "prompt_n": 336,
+    "prompt_ms": 102577.315,
+    "prompt_per_token_ms": 305.2896279761905,
+    "prompt_per_second": 3.2755780359429374,
+    "predicted_n": 32,
+    "predicted_ms": 9720.096,
+    "predicted_per_token_ms": 313.55148387096773,
+    "predicted_per_second": 3.189268912570411
+   },
+   "reasoning": "The mineral: dolomite, CaMg(CO3)2. Rhombohedral grains, pearly cleavage (perfect rhombohedral",
+   "content": ""
+  },
+  {
+   "turn": 2,
+   "wall_s": 120.9,
+   "timings": {
+    "cache_n": 711,
+    "prompt_n": 368,
+    "prompt_ms": 111059.519,
+    "prompt_per_token_ms": 301.7921711956522,
+    "prompt_per_second": 3.3135385720516224,
+    "predicted_n": 32,
+    "predicted_ms": 9836.258,
+    "predicted_per_token_ms": 317.2986451612903,
+    "predicted_per_second": 3.151605010767306
+   },
+   "reasoning": "Let me parse the data.\n\nLine scan of 12 points along a thin vein.\n\n1. Strongest band moves between 1085 and",
+   "content": ""
+  }
+ ],
+ "exit": 0,
+ "stream_hits": "remap calls = 75937, expert hits = 208945, misses = 398551 (23645 cold), hit rate = 34.39%",
+ "stream_io": "io per load = read 0.766 ms, upload 1.850 ms, total 2.621 ms (405371 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 276433 of 405357 loads (68.19%)",
+ "aborted": null
+}

@@ -2126,3 +2126,113 @@ Distinct experts a layer touched by consecutive generated tokens taken N at a ti
 - Neighbouring tokens do share experts (4 consecutive tokens touch 24.7, not the 31 of random routing), but one-token decoding already collects that sharing through the slot cache: the previous tokens' experts are still in the slots (37 % of a token's experts at exact). So verifying 4 drafted tokens in one pass loads about as many experts as decoding them one after another (measured: 4.0–4.1 one-token passes). Batching adds only the sharing between tokens too far apart for 17 slots to remember, which a prompt has and a draft does not.
 - What a pass shares regardless of its size is the fixed part, about 32 ms (step 32): 11 % of an exact token, 30 % of a leaned one. A drafted token that is rejected is paid in full, and the drafter's 55–86 ms a step on the CPU costs more than that fixed part. So there is no margin here.
 - Where drafting would pay: where a token's time is mostly the fixed part, i.e. with the experts resident (step 32's frozen ceiling, 31 ms a token; or a machine that holds most experts in memory) and the drafter on a card. There a pass of 2–4 tokens costs little more than one, and DFlash's 1.8–3 tokens a step would be close to its usual speedup.
+
+## Step 42: the whole set together, slots against batching, and a long prompt (2026-11-30/12-01, night)
+
+The operator (2026-11-30): "Go ahead and work on the 3 items overnight. We have come this far, so I would like to see how far this can be pushed for 1T class models." The three items, as proposed: (1) one window with every lever that has paid, the trade between a 17th or 18th slot and batched reading, and a long-context run; (2) the remaining per-wave exchange between the cards in batched reading; (3) the routing moved onto the cards, as a prototype.
+
+**On the way, peer copies are not a lever here.** I meant to try `GGML_CUDA_P2P=1` (peer copies over the NVLink bridge) for item 2. Reading `ggml-cuda`: with two cards and no NCCL the tensor split's sums go through the internal AllReduce pipeline (`ggml-cuda/allreduce.cu`), which always stages through pinned host memory over PCIe ("targets setups without NVLink"), converting f32 to bf16 on the way by default (`GGML_CUDA_AR_BF16_THRESHOLD=1`). `GGML_CUDA_P2P` only enables peer access for `cudaMemcpyPeerAsync`, which that pipeline does not use. So the arms with it were dropped before running. Two consequences for the notes: a wave's exchange is 4.1 MB a card in bf16, not 8.3 MB (about 14 GB a follow-up a card, not 27), and it travels down the same PCIe links as the uploads.
+
+**Window A** (`measure_followup.py`, step 38's three-turn conversation, every arm with the step-36 switches; the batched arms with skipping waves, the per-wave sum and the three read changes): exact and at a lean of 1, each as 17 slots one token a pass (`e17`, `l17`), 16 slots in 512-token batches (`e16w`, `l16w`), 17 slots in 256-token batches (`e17w256`, `l17w256`: does a smaller batch leave room for the 17th slot?), and 18 slots with the guess slot at a context of 4,096 (`e18g4k`, `l18g4k`). Card 0 holds 644 MiB of desktop and remote sessions at the start.
+
+**Registered 23:19, before it runs:**
+- One token a pass, 17 slots: as step 38 (exact: follow-ups 3.2–3.3 tok/s, generation 3.4 then 3.1–3.2; lean 1: follow-ups 7.4–8.3, generation 8.0–8.3 then 6.4–7.2).
+- 16 slots in 512-token batches: as step 41 (follow-ups 16–18 exact, 23–26 leaned), generation 1–2 % under 17 slots.
+- 17 slots in 256-token batches, if it fits (even odds): a follow-up of 336 or 368 tokens becomes two batches (256 + 80, 256 + 112), about 1.4 times the loads, so 11.5–13 tok/s exact and 16–19 leaned, with 17 slots' generation.
+- 18 slots + guess slot at 4,096, if it fits (even odds with the remote sessions on card 0): generation +1.5 % exact and +6 to +9 % leaned over 17 slots (step 37), reading as one token a pass.
+- **The trade, as a chat turn that reads 350 new tokens and writes 500:** exact, about 260 s at 17 or 18 slots one token a pass against about 180 s at 16 slots batched; leaned, about 115 s against 87 s. Batched reading should win any turn that does not write more than about 3,000 tokens leaned (17,000 exact) for each 350 it reads, and a context of 4,096 cannot hold such turns anyway. So I expect to recommend 16 slots batched as the one configuration for chat, and 18 slots only for a short, generation-heavy context.
+
+**Window B, a long prompt** (`measure_mimo.py --prompt-file results/longctx_texts/steps39_41_question.txt`: these notes' steps 39–41 and a question about them, 3,278 words, about 5,000 tokens; 16 slots, 512-token batches with all the batched read's switches, 256 tokens of answer, context 8,192; exact, then a lean of 1). **Registered 23:19, before it runs:** a 512-token batch touches about 290 of a layer's 384 experts, about 0.57 loads a token a layer against 0.85 for a 336-token follow-up, so the long prompt reads faster a token than a follow-up: **20–25 tok/s exact (about 3.5–4 minutes for the prompt, against about 25 minutes one token a pass), 25–30 leaned.** Generation at a context of ~5,000 about as at a short one (MiMo's attention costs little next to the experts' loads): 3.2–3.4 tok/s exact, 6.5–8 leaned.
+
+### Step 42, result: window A (2026-11-30 23:19–23:41, `results/followup_window_20261130_231954.json`; the tables from `followup_table.py`)
+
+| arm | slots / `-ub` / ctx | first prompt, cold (89) | follow-ups, hot (336 / 368) | generation, first turn (256) | after the follow-ups (32 each) | RAM share |
+|---|---|---|---|---|---|---|
+| **exact, 16 slots in 512-token batches** (`e16w`) | 16 / 512 / 8192 | 6.51 | **16.41 / 17.95** | 3.41 | 3.19 / 3.07 | 77 % |
+| exact, 17 slots one token a pass (`e17`) | 17 / 1 / 8192 | 3.46 | 3.28 / 3.31 | 3.44 | 3.19 / 3.15 | 68 % |
+| exact, 17 slots in 256-token batches (`e17w256`) | 17 / 256 / 8192 | 6.53 | 11.07 / 11.61 | 3.42 | 3.12 / 3.14 | 80 % |
+| exact, 18 slots + guess slot (`e18g4k`) | 18 / 1 / 4096 | out of memory on card 0 | | | | |
+| **lean 1, 16 slots in 512-token batches** (`l16w`) | 16 / 512 / 8192 | 9.28 | **23.02 / 25.85** | 8.00 | 6.65 / 6.91 | 92 % |
+| lean 1, 17 slots one token a pass (`l17`) | 17 / 1 / 8192 | 7.36 | 7.75 / 8.29 | 8.66 | 7.10 / 6.78 | 86 % |
+| lean 1, 17 slots in 256-token batches (`l17w256`) | 17 / 256 / 8192 | 9.18 | 17.10 / 18.57 | 8.13 | 6.49 / 6.81 | 92 % |
+| lean 1, 18 slots + guess slot (`l18g4k`) | 18 / 1 / 4096 | out of memory on card 0 | | | | |
+
+A chat turn that reads R new tokens and writes W, at each arm's follow-up read rate and first-turn generation rate:
+
+| arm | read 350, write 500 | read 350, write 2,000 | read 2,000, write 500 |
+|---|---|---|---|
+| exact, 16 slots batched | **167 s** | **608 s** | **263 s** |
+| exact, 17 slots one token a pass | 251 s | 687 s | 752 s |
+| exact, 17 slots in 256-token batches | 177 s | 616 s | 323 s |
+| lean 1, 16 slots batched | **77 s** | **264 s** | **144 s** |
+| lean 1, 17 slots one token a pass | 101 s | 275 s | 307 s |
+| lean 1, 17 slots in 256-token batches | 81 s | 266 s | 174 s |
+
+- **The runs repeat:** 16 slots batched read the follow-ups at 16.41 / 17.95 exact (step 41: 16.40 / 17.95) and 23.0 / 25.9 leaned (23.6 / 25.7); one token a pass at 17 slots within 1 % of step 38.
+- **16 slots in 512-token batches is the configuration for chat**, as registered: a 350-token question with a 500-token answer takes 167 s exact against 251 s at 17 slots one token a pass (registered about 180 against 260), 77 s leaned against 101 (registered 87 against 115). With these rates 17 slots one token a pass only wins a turn that writes more than about 3,100 tokens leaned (about 33,600 exact) for each 350 it reads.
+- **What batching costs the generation:** exact −0.9 % on the first turn (3.41 against 3.44), nothing measurable after the follow-ups. Leaned the first turn was −7.6 % (8.00 against 8.66), but leaned runs differ by a few percent from run to run (the lean follows the slots, which follow the loads' timing), and 17 slots in 256-token batches generated at 8.13, so most of that gap is the batched read leaving the slots and the RAM cache holding the last wave's experts instead of the last tokens', not the missing slot.
+- **17 slots fit with 256-token batches** (registered even odds): they read follow-ups at 11.1 / 11.6 exact (registered 11.5–13) and 17.1 / 18.6 leaned (registered 16–19), each follow-up split into two batches; they lose to 16 slots in 512-token batches on every turn in the table.
+- **18 slots did not fit** (registered even odds): tonight the desktop and two remote-desktop processes hold about 640 MiB of card 0. An 18th slot needs them closed.
+
+### Step 42, result: window B, a long prompt (2026-11-30 23:41–23:52, `results/mimo_measure_20261130_234126_longctx-exact-w/`, `…_234739_longctx-lean1-w/`)
+
+| 16 slots, 512-token batches | exact | lean 1 |
+|---|---|---|
+| **the prompt, 6,144 tokens** | **253.4 s, 24.24 tok/s** | **206.2 s, 29.80 tok/s** |
+| generation at a context of ~6,200 (255 tokens) | 2.95 tok/s (338.5 ms a token) | 6.49 tok/s (154.1 ms) |
+| of which waiting for loads / the rest, a token | 298 / 40 ms | 114 / 40 ms |
+| loads in the run, RAM share | 239,425, 85 % | 140,518, 96 % |
+| waves (non-empty), the waves' stall | 39,168 (33,685), 121 s | 39,168 (25,060), 89 s |
+
+- **A prompt of 6,144 tokens is read in 4.2 minutes exact and 3.4 leaned** (24.2 and 29.8 tok/s; registered 20–25 and 25–30), against about 31 minutes exact (3.3 tok/s) and 13 leaned (7.9) one token a pass. The prompt was longer than my estimate of 5,000 (numbers and tables tokenize densely). A full 512-token batch costs 41 ms a token exact against 61 ms in a 336-token follow-up: more tokens share each load. The answer is on topic (it reads from the notes that after the per-wave sum the batched read is bound by its loads again).
+- **Generation at that context was slower than registered:** 2.95 tok/s exact (registered 3.2–3.4) and 6.49 leaned (6.5–8). Two parts: this answer needed more loads (waiting 298 ms a token exact against 264 ms averaged over `e17`'s tokens, 114 against 88 ms leaned), and the cards' own work a token grew from about 27 to about 40 ms, which is attention over ~6,200 tokens. Neither is a cost of the batched read itself.
+
+## Step 43: a layer's batched output kept partial on each card, exchanged once (2026-12-01, night)
+
+Item 2 of the night. Step 41's per-wave sum shrank each wave's exchange between the cards to [n_embd, n_tokens], but every wave still has one: about 3,300 a follow-up (48 waves a layer at 16 slots, a quarter of them empty), 4.1 MB a card each in bf16, staged through pinned host memory down the PCIe links the uploads use (step 42's note), and each a point where both cards wait for each other.
+
+**`patch_wave_defer.py` (`LLAMA_MOE_STREAM_WAVE_DEFER=1`, with the per-wave sum):** sums are linear, so a layer's waves add their outputs into an accumulator that stays a partial sum on each card, and the cards exchange the layer's total once. The graph names every wave's accumulator but the last `moe_wacc_defer`; the two-card backend (`ggml-backend-meta.cpp`), when a subgraph's delayed exchange lands on a wave's sum and the next node adds it into such an accumulator (or starts one), takes the accumulator into the subgraph and does not exchange it; the last wave's accumulator is exchanged in its place, even where it ends the scheduler's split. The ordering token the next wave's host op takes (patch_skip_waves.py) now carries card 0's partial value, which that op never reads; the op still runs after both cards finish, because the scheduler synchronizes every card of the two-card backend before the copy. The same sum, its terms grouped differently and rounded to bf16 once a layer instead of once a wave.
+
+**Registered 23:44, before it runs.** The gate: on MiMo (2 × 512 tokens, the per-wave exchange at 16 slots as the base) the deferred exchange sits within what reordering alone does (the per-wave exchange at 15 slots against 16, other waves and so the same sums in another order); same for OLMoE on both cards if its layers split across them (its q/k norms span the whole hidden vector and may not). The window (`measure_followup.py`, 16 slots in 512-token batches and 17 in 256, exact and leaned, each against its per-wave reference): about 3,240 fewer exchanges a follow-up, some 13.6 GB a card off the links and as many waits, so **the follow-ups read 8–15 % faster exact (16.4 / 18.0 → 18–20 tok/s) and 12–25 % faster leaned (23 / 26 → 27–31)**, more at 256-token batches where the waves are as many for fewer tokens; generation unchanged.
+
+### Step 43, the gate (2026-12-01 00:03–00:21, `results/gate_20261201_wave_defer/`)
+
+OLMoE cannot run on both cards (`LLAMA_SPLIT_MODE_TENSOR not implemented for architecture 'olmoe'`), so the gate is MiMo's alone: `llama-perplexity` over 2 × 512 tokens, each one micro-batch in waves, step 42's batched configuration. At 16 slots it ran out of memory on card 1 (it keeps every token's logits, 347 MiB more than the server; `failed_16slots/`), so the bases are at 15. My first reference was none: 14 and 15 slots both make waves of 7 (`n_slots/2` rounds down) and gave identical logits; 12 slots make waves of 6.
+
+| against | per-wave exchange, 15 slots (PPL 2.2580) | deferred exchange, 15 slots (PPL 2.2828) |
+|---|---|---|
+| **deferred exchange, 15 slots** | **KLD 0.0082, max 0.154, same top 96.3 %, PPL ratio 1.011 ± 0.006** | |
+| per-wave exchange, 12 slots (other waves) | KLD 0.0077, max 0.398, same top 96.3 %, PPL ratio 1.008 ± 0.007 | |
+| deferred exchange, 12 slots (other waves) | | KLD 0.0061, max 0.135, same top 96.5 %, PPL ratio 1.000 ± 0.006 |
+| per-wave exchange, 14 slots (the same waves) | identical (KLD 0) | |
+
+- **The deferred exchange is exact up to the order of additions:** it moves the logits as much as running the per-wave exchange with other waves does (KLD 0.0082 against 0.0077), and the deferred runs agree with each other more closely (0.0061: their wave sums are added in f32 and rounded to bf16 once a layer, the per-wave ones each time). The per-wave base at 15 slots happens to be the low one: the other three runs' perplexities lie within 0.4 % of each other, 0.8–1.1 % above it, inside the 512 scored tokens' error.
+- The perplexity runs already show the deferred exchange reading faster: 1,024 tokens in 18.7–18.8 s against 19.9–23.5 s per-wave (one run each, not the registered window).
+
+## Step 44: the routing on the cards (2026-12-01, night)
+
+Item 3 of the night, as a prototype. One token a pass, every streamed layer runs the loader's remap as a CPU op between two parts of the graph: the cards finish the router and the lookahead, the scheduler waits for both cards, copies the routing to the host, runs the remap (which waits for any missing experts' loads), copies the slot ids back to both cards and launches the rest; about 140 such splits a token, the cards idle through each.
+
+**`patch_gpu_route.py` (`LLAMA_MOE_STREAM_GPU_ROUTE=1`, with the one-copy hint path and `-sm tensor` or one card):** at a one-pass layer the routing is a flagged CONT that ggml-cuda runs as a one-block kernel: card 0 writes the routing and guesses into the next entry of a ring in pinned host memory, then its request number; every card waits (polling with nanosleeps) for the answer number and copies the entry's slot ids into its output. A loader thread (`route_loop`) waits for requests, runs the same remap function on the same inputs (missing experts load as before, on the loader's own threads and streams), writes the slot ids, then the answer. Each card counts its calls in a device variable; the cards run the same graph, so the counts agree. A token's graph then runs on the cards from end to end. Batched prompts' waves keep their host ops.
+
+**Registered 23:44, before it runs.** The gate (OLMoE on one card, one token a pass): logits identical to the host op's (KL divergence 0, the same top token everywhere) and the same text. MiMo (`stripe_window.py`, the best configuration ± the switch, A B B A): **frozen experts (step 32's lean of 1,000, guessing paths on; 33.3 ms a token in step 36) 22–28 ms a token**; the routing round trips are most of what a frozen token spends outside the cards' computing. **Exact +2–6 % (3.45 → 3.5–3.65 tok/s), lean 1 +6–15 % (8.4–8.7 → 9–10)**, the same 7–17 ms a token saved, a larger share of a leaned token; exact text identical to the host op's.
+
+### Step 44, the first gate hung (2026-12-01 00:03–00:10, `results/gate_20261201_gpu_route/hung_lazy/`)
+
+Both runs with the switch hung on the first token and were stopped by their 10-minute timeouts; the host-op runs were fine. The main thread spun at 100 % in a CUDA wait, every other thread sat in a futex, and the routing thread had taken the first request (the loader's I/O threads, which the first remap starts, existed). **`spin_test.cu` reproduces it in 40 lines:** while one kernel spins waiting for the host, the main thread's first launch of another kernel returns at once, but under CUDA's default lazy module loading another thread's ordinary host-to-device copy then never returns; with `CUDA_MODULE_LOADING=EAGER` the same program passes (64 MiB copied in 11 ms). On the first token every kernel after the routing kernel is launched for the first time while it waits, so the loads it waits for can never be uploaded. (NVIDIA's notes on lazy loading warn of exactly this for kernels that wait on other work.) A second test (`spin_test2.cu`) found one more pair the driver serializes: while the main thread waits in a copy into pageable memory queued behind the spinning kernel, another thread's `cudaMalloc` or `cudaMallocHost` hangs; ordinary copies still pass, and the loader allocates nothing on its threads once started.
+
+**The patch now requires `CUDA_MODULE_LOADING=EAGER`**, and without it warns and routes on the host. Eager loading loads all 145 of the library's device images at start, which may cost card memory where 17 slots leave little.
+
+**Registered 00:22, before the rerun:** the predictions of 23:44 stand (the gate: identical logits and text; frozen 22–28 ms a token; exact +2–6 %, lean 1 +6–15 %), every step-44 arm, references included, with eager loading. A probe (16 tokens, 17 slots, lazy then eager) measures the memory: I expect 100–250 MiB a card more; if 17 slots then no longer fit beside the remote sessions, the windows will show it as out-of-memory arms.
+
+### Step 44, the gate with eager loading (2026-12-01 00:22–00:23, `results/gate_20261201_gpu_route/`)
+
+OLMoE on one card, one token a pass, both arms with `CUDA_MODULE_LOADING=EAGER`: the routing on the card served 15,360 requests (1,024 tokens × 15 streamed layers), and against the host op the logits sit at the KL-divergence tool's floor (mean 1 × 10⁻⁶, max 4.9 × 10⁻⁵, the top token the same everywhere; identical runs show a mean of 0 and a max near 6 × 10⁻⁵ in this tool); the 96 generated tokens are the same text (2,025 requests), at 39.4 tok/s both ways. So it works, and is exact for every practical purpose. My guess for the mean of 1 × 10⁻⁶ rather than 0, not checked: a token's graph is now one piece, so ggml-cuda can fuse kernels across what used to be split boundaries. (The gate ran on the 23:52 build: the eager check first failed to compile, an escaping slip in my patch script, fixed and rebuilt at 00:23; the routing code itself is the same. The chain's threshold demanded a KLD under 1 × 10⁻⁶, so step 44's windows run in a chain of their own after step 43's.)
+
+## Step 45: the batched read's waves through the routing mailbox (2026-12-01, night)
+
+An extension of item 3 to the batched read. A micro-batch read in waves runs, at every wave of every layer, a CPU op that makes the wave's experts resident (waiting for its loads), starts the next wave's preload into the slots the wave before used, and writes the wave's slot ids; the scheduler waits for both cards before it and copies the ids to both cards after it. Step 42's long prompt had 6,532 scheduler splits a 512-token micro-batch, and step 42's `e16w` spent about 3 ms a wave outside waiting for loads, which the step-43 window splits into the exchange's share and the rest.
+
+**`patch_gpu_waves.py` (`LLAMA_MOE_STREAM_GPU_WAVES=1`, with the routing on the cards and its eager loading):** a wave's slot op becomes the routing mailbox's second kind of request: card 0 writes the micro-batch's routing (up to 4,096 ids) and the wave's userdata into the ring entry, the loader thread runs the CPU op's own `llama_moe_stream_wave_ids` on them and writes the slot ids back, every card copies them into its ids tensor. The CPU op ran after the scheduler had waited for both cards, so it never refilled slots a card was still reading; now each card's kernel first records its call count in the mailbox, and the loader thread serves a request only once every card of the split has arrived (finished everything before it in its stream, the previous wave's GEMMs included). With the deferred exchange (step 43) and this, a micro-batch's layers run on the cards without a host round trip a wave.
+
+**Registered 00:29, before it runs.** The gate (`results/gate_20261201_gpu_waves/`): OLMoE on one card, 4 × 512 tokens in waves at 16 slots, and MiMo on both cards, 2 × 512 at 15 slots with the deferred exchange: logits at the tool's floor against the CPU op (the same slots, the same sums). The window (16 slots in 512-token batches, deferred exchange, routing on the cards, eager loading; with and without this switch; exact and leaned): **the follow-ups read 10–25 % faster** than with the deferred exchange alone, by how much of a wave's time outside its loads was the round trip; generation unchanged (one token a pass already routes on the cards).

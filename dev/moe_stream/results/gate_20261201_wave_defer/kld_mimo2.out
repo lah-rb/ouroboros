@@ -1,0 +1,4 @@
+mimo_defer15_base: exit 0 Final estimate: PPL = 2.2828 | KLD  | max  | same top  | 1 defer lines | prompt eval time =   18804.37 ms /  1024 toke
+mimo_defer12_vs_defer15: exit 0  | KLD 0.006129 ± 0.000612 | max 0.135401 | same top 96.471 ± 0.818 | 1 defer lines | prompt eval time =   18828.95 ms /  1024 toke
+mimo_sumk12_vs_sumk15: exit 0  | KLD 0.007749 ± 0.001057 | max 0.398127 | same top 96.275 ± 0.839 | 0 defer lines | prompt eval time =   20391.64 ms /  1024 toke
+GATE3 DONE

@@ -63,19 +63,58 @@ ARMS.update({
     "exact_w_all_sumk": {"slots": 16, "ub": 512, "env": {**_W, **_C, **_A, **_N, **_S}},
     "lean1_w_all_sumk": {"slots": 16, "ub": 512, "env": {**_W, **_C, **_A, **_N, **_S, **LEAN1}},
 })
+# step 42: the whole set together, and slots against batching. WB = the batched read's best (steps 39-41); G = the
+#   guess slot (step 37), which needs 18 slots and so a context of 4,096
+_WB = {**_W, **_C, **_A, **_N, **_S}
+_G = {"LLAMA_MOE_STREAM_GUESS_SLOT": "1"}
+ARMS.update({
+    "e17": {"slots": 17, "ub": 1, "env": {}},
+    "e16w": {"slots": 16, "ub": 512, "env": {**_WB}},
+    "e17w256": {"slots": 17, "ub": 256, "env": {**_WB}},
+    "e18g4k": {"slots": 18, "ub": 1, "ctx": 4096, "env": {**_G}},
+    "l17": {"slots": 17, "ub": 1, "env": {**LEAN1}},
+    "l16w": {"slots": 16, "ub": 512, "env": {**_WB, **LEAN1}},
+    "l17w256": {"slots": 17, "ub": 256, "env": {**_WB, **LEAN1}},
+    "l18g4k": {"slots": 18, "ub": 1, "ctx": 4096, "env": {**_G, **LEAN1}},
+})
+# step 43: a layer's batched output kept partial on each card, exchanged once a layer (patch_wave_defer.py)
+_D = {"LLAMA_MOE_STREAM_WAVE_DEFER": "1"}
+# step 44: the routing on the cards, through a mailbox a loader thread serves (patch_gpu_route.py)
+_E = {"CUDA_MODULE_LOADING": "EAGER"}  # the routing needs it (lazy loading deadlocks, spin_test.cu); its references get it too
+_R = {"LLAMA_MOE_STREAM_GPU_ROUTE": "1", **_E}
+ARMS.update({
+    "e16wd": {"slots": 16, "ub": 512, "env": {**_WB, **_D}},
+    "l16wd": {"slots": 16, "ub": 512, "env": {**_WB, **_D, **LEAN1}},
+    "e17w256d": {"slots": 17, "ub": 256, "env": {**_WB, **_D}},
+    "l17w256d": {"slots": 17, "ub": 256, "env": {**_WB, **_D, **LEAN1}},
+    "e17e": {"slots": 17, "ub": 1, "env": {**_E}},
+    "l17e": {"slots": 17, "ub": 1, "env": {**_E, **LEAN1}},
+    "e16wde": {"slots": 16, "ub": 512, "env": {**_WB, **_D, **_E}},
+    "l16wde": {"slots": 16, "ub": 512, "env": {**_WB, **_D, **_E, **LEAN1}},
+    "e17r": {"slots": 17, "ub": 1, "env": {**_R}},
+    "l17r": {"slots": 17, "ub": 1, "env": {**_R, **LEAN1}},
+    "e16wdr": {"slots": 16, "ub": 512, "env": {**_WB, **_D, **_R}},
+    "l16wdr": {"slots": 16, "ub": 512, "env": {**_WB, **_D, **_R, **LEAN1}},
+})
+# step 45: the batched read's waves through the routing mailbox too (patch_gpu_waves.py)
+_GW = {"LLAMA_MOE_STREAM_GPU_WAVES": "1"}
+ARMS.update({
+    "e16wdg": {"slots": 16, "ub": 512, "env": {**_WB, **_D, **_R, **_GW}},
+    "l16wdg": {"slots": 16, "ub": 512, "env": {**_WB, **_D, **_R, **_GW, **LEAN1}},
+})
 
 
 def run(name: str, n_first: int, n_follow: int) -> dict:
     arm = ARMS[name]
     out = HERE / "results" / f"mimo_followup_{time.strftime('%Y%m%d_%H%M%S')}_{name}"
     out.mkdir(parents=True, exist_ok=True)
-    cmd = [str(M.BIN / "llama-server"), "-m", str(M.STRIPE), "-ngl", "99", "-sm", "tensor", "-ts", "1,1", "-c", "8192", "-fa", "on",
+    cmd = [str(M.BIN / "llama-server"), "-m", str(M.STRIPE), "-ngl", "99", "-sm", "tensor", "-ts", "1,1", "-c", str(arm.get("ctx", 8192)), "-fa", "on",
            "-ub", str(arm["ub"]), "-b", "512", "--moe-stream-cache", f"{arm['slots']}s", "--moe-stream-io-threads", "8", "--moe-stream-direct",
            "--jinja", "--port", str(S.PORT), "-np", "1", "--no-webui", "-lv", "4"]  # fmt: skip
     for first in {p for p in (M.MODEL, M.SPLIT, M.STRIPE) if p.exists()}:
         M.evict(first)
     env = dict(os.environ, LD_LIBRARY_PATH=str(M.BIN), **S.ENV, **BASE_ENV, **arm["env"])
-    row: dict = {"arm": name, "slots": arm["slots"], "ub": arm["ub"], "env": {**BASE_ENV, **arm["env"]}, "dir": out.name, "turns": []}
+    row: dict = {"arm": name, "slots": arm["slots"], "ub": arm["ub"], "ctx": arm.get("ctx", 8192), "env": {**BASE_ENV, **arm["env"]}, "dir": out.name, "turns": []}
     with open(out / "server.log", "w") as fh:
         proc = subprocess.Popen(cmd, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True,
                                 preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_STACK, (resource.RLIM_INFINITY, resource.RLIM_INFINITY)),
