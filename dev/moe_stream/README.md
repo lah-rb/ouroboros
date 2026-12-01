@@ -2346,3 +2346,23 @@ Step 46 found 12 slots in 4,096-token batches the fastest for reading long promp
 - **The document configuration costs a chat turn 6 % exact and 16 % leaned** (registered 8–12 % exact). Its follow-ups read 1–2 % slower exact (registered 5–10 %) and 10 % leaned; its generation is 5.7 % slower exact (registered 6–10 %) and 15 % leaned (registered 10–15 %): the lean favours what is in the slots, and 12 hold less.
 - It wins any turn that reads a long prompt: a 2,000-token question is one micro-batch at 4,096 tokens but four at 512, about 27 s against 80 s by step 46's rates (the table's 2,000-token column uses the follow-ups' rate and so leaves that out).
 - So the advice stands: **16 slots in 512-token batches for conversation, 12 slots in 4,096-token batches for long documents**; with prompts of a few thousand tokens and answers of a few hundred, the document configuration is the better one even for chat.
+
+## Step 48: the fastest configurations at a lean of 0.5, context 8,192 (2026-12-01, morning)
+
+The operator (2026-12-01): "So what is the state of the fastest pro streaming config this morning in terms of prompt read and generation speed with the larger available context and minimal perplexity gain?" (and: RustDesk now closes its remote connections every 10 minutes). Card 0 holds 661 MiB at the start (the remote-desktop daemon 260, VS Code 92, the display), about what it held through the night's windows, so 18 slots still do not fit. The context stays at 8,192; the lean at 0.5 (+0.3 % perplexity, level with NCCL's reordering, step 33). Arms: step 38's conversation at 16 slots in 512-token batches with the deferred exchange (`h16wd`), the same at 17 slots (`h17wd`, if it fits now), 17 slots one token a pass (`h17`); and step 46's 6,144-token prompt at 12 slots in 4,096-token batches.
+
+**Registered 07:47, before it runs:** step 33 measured 5.99 tok/s at 0.5 (17 slots, one token a pass) before step 36's switches added 2–3 % to leaned runs: **`h17` 6.1–6.3 tok/s generation**, its follow-ups read at about that rate. **`h16wd`: follow-ups 21–24 tok/s** (between exact's 17.7 / 19.5 and lean 1's 27.1 / 30.0), **generation 5.8–6.1**. `h17wd`: even odds that it fits; if so the same reading and generation 2–4 % above `h16wd`. **The long prompt at 4,096: 98–106 tok/s** (exact 93.2; lean 1 read step 42's prompt 23 % faster than exact at 512, a lean of 0.5 about half that).
+
+### Step 48, result (2026-12-01 07:47–07:57, `results/followup_window_20261201_074730.json`, `results/mimo_measure_20261201_075549_longctx-ub4096-s12-lean05/`)
+
+| lean 0.5, context 8,192 | slots / `-ub` | first prompt, cold (89) | follow-ups, hot (336 / 368) | generation, first turn (256) | after the follow-ups | read 350, write 500 |
+|---|---|---|---|---|---|---|
+| batched, deferred exchange (`h16wd`) | 16 / 512 | 7.94 | 22.44 / 24.52 | 5.84 | 4.96 / 4.99 | 100 s |
+| **batched, deferred exchange (`h17wd`)** | **17 / 512** | 7.92 | **22.80 / 24.15** | **6.04** | 5.12 / 4.77 | **98 s** |
+| one token a pass (`h17`) | 17 / 1 | 5.51 | 5.58 / 5.88 | 5.93 | 5.24 / 4.97 | 145 s |
+| the 6,144-token prompt, batched, deferred | 12 / 4,096 | | **95.91 tok/s (64.1 s)** | 4.01 after it (63 tokens) | | |
+
+- **17 slots now fit with 512-token batches** (registered even odds; in step 39, with card 0 holding about 1 GB, they ran out of memory): the follow-ups read as at 16 slots and generation is 3.4 % faster (6.04 against 5.84, registered +2–4 %). **This is the configuration for conversation now:** a 350-token question with a 500-token answer in 98 s at a lean of 0.5.
+- **Batched reading no longer costs the generation anything:** 17 slots batched generated at 6.04, 17 slots one token a pass at 5.93 (leaned runs differ by a few percent from run to run), while reading a follow-up four times as fast.
+- Against registration: follow-ups 22.4–24.5 tok/s (registered 21–24), generation 5.84 at 16 slots (5.8–6.1); one token a pass 5.93 (registered 6.1–6.3, a little under); the long prompt 95.9 tok/s (registered 98–106, a little under: the lean narrows a 4,096-token batch's experts less than a 512-token one's; exact read it at 93.2).
+- Side by side at a context of 8,192, a 350-read + 500-written turn: exact 169 s (16 slots, step 43), **lean 0.5 98 s**, lean 1 74 s (16 slots, step 43); the leans cost +0.3 % and +1.7 % perplexity (step 33's fit).

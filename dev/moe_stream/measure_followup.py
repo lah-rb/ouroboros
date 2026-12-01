@@ -109,6 +109,13 @@ ARMS.update({
     "e12w4096d": {"slots": 12, "ub": 4096, "env": {**_WB, **_D}},
     "l12w4096d": {"slots": 12, "ub": 4096, "env": {**_WB, **_D, **LEAN1}},
 })
+# step 48: a lean of 0.5 (+0.3 % perplexity, level with harmless reordering, step 33) with the night's levers, context 8,192
+LEAN05 = {"LLAMA_MOE_STREAM_ROUTE_LEAN": "0.5", "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN": "0.5"}
+ARMS.update({
+    "h16wd": {"slots": 16, "ub": 512, "env": {**_WB, **_D, **LEAN05}},
+    "h17wd": {"slots": 17, "ub": 512, "env": {**_WB, **_D, **LEAN05}},
+    "h17": {"slots": 17, "ub": 1, "env": {**LEAN05}},
+})
 
 
 def run(name: str, n_first: int, n_follow: int) -> dict:

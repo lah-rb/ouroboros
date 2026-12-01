@@ -1,0 +1,81 @@
+{
+ "arm": "h16wd",
+ "slots": 16,
+ "ub": 512,
+ "ctx": 8192,
+ "env": {
+  "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+  "LLAMA_MOE_STREAM_PREFETCH": "2",
+  "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+  "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+  "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+  "GGML_META_GRAPH_CACHE": "1",
+  "LLAMA_MOE_STREAM_SKIP_WAVES": "1",
+  "LLAMA_MOE_STREAM_WAVE_CHUNK_KB": "1024",
+  "LLAMA_MOE_STREAM_WAVE_AHEAD": "4",
+  "LLAMA_MOE_STREAM_WAVE_NOCACHE": "1",
+  "LLAMA_MOE_STREAM_WAVE_SUMK": "1",
+  "LLAMA_MOE_STREAM_WAVE_DEFER": "1",
+  "LLAMA_MOE_STREAM_ROUTE_LEAN": "0.5",
+  "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN": "0.5"
+ },
+ "dir": "mimo_followup_20261201_074730_h16wd",
+ "turns": [
+  {
+   "turn": 0,
+   "wall_s": 54.9,
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 11212.444,
+    "prompt_per_token_ms": 125.98251685393258,
+    "prompt_per_second": 7.937609320501401,
+    "predicted_n": 256,
+    "predicted_ms": 43645.861,
+    "predicted_per_token_ms": 171.16023921568626,
+    "predicted_per_second": 5.842478396748778
+   },
+   "reasoning": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch CO3) 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending) 712 cm\u207b\u00b9, \u03bd2 (out-of-plane bending) ~282 cm\u207b\u00b9 (lattice/translation mode ~ 282 is actually the lattice mode T(Ca) or \u03bd2 out-of-plane bend at 282? Let's recall calcite Raman spectrum: 155 (lattice mode, Ca\u2013CO3 translation/rotation), 282 (lattice mode, also assigned to external mode), 712 (\u03bd4, in-plane bending O\u2013C\u2013O), 1086 (\u03bd1 symmetric stretch), 1435 (\u03bd3 asymmetric stretch, weak in Raman). Actually calcite's \u03bd2 out-of-plane bending is at 282 cm\u207b\u00b9? Let's check: For calcite, the internal modes: \u03bd1 = 1086, \u03bd",
+   "content": ""
+  },
+  {
+   "turn": 1,
+   "wall_s": 21.2,
+   "timings": {
+    "cache_n": 344,
+    "prompt_n": 336,
+    "prompt_ms": 14971.772,
+    "prompt_per_token_ms": 44.55884523809524,
+    "prompt_per_second": 22.44223329075543,
+    "predicted_n": 32,
+    "predicted_ms": 6249.319,
+    "predicted_per_token_ms": 201.590935483871,
+    "predicted_per_second": 4.960540500492933
+   },
+   "reasoning": "The question: second white grain, rhombohedral, weakly soluble in warm dilute HCl (dolomite is less soluble than calcite",
+   "content": ""
+  },
+  {
+   "turn": 2,
+   "wall_s": 21.2,
+   "timings": {
+    "cache_n": 711,
+    "prompt_n": 368,
+    "prompt_ms": 15010.364,
+    "prompt_per_token_ms": 40.78903260869565,
+    "prompt_per_second": 24.516394139409275,
+    "predicted_n": 32,
+    "predicted_ms": 6207.302,
+    "predicted_per_token_ms": 200.23554838709677,
+    "predicted_per_second": 4.994118217544433
+   },
+   "reasoning": "We need to identify phases in a mixed vein.\n\nBands:\n- 1085\u20131097 moving strongest band: calcite (",
+   "content": ""
+  }
+ ],
+ "exit": 0,
+ "stream_hits": "remap calls = 22489, expert hits = 161002, misses = 63965 (20561 cold), hit rate = 71.57%",
+ "stream_io": "io per load = read 0.744 ms, upload 2.741 ms, total 3.488 ms (108602 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 86485 of 98198 loads (88.07%)",
+ "aborted": null
+}

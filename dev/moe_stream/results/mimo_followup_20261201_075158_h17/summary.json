@@ -1,0 +1,75 @@
+{
+ "arm": "h17",
+ "slots": 17,
+ "ub": 1,
+ "ctx": 8192,
+ "env": {
+  "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+  "LLAMA_MOE_STREAM_PREFETCH": "2",
+  "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+  "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+  "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+  "GGML_META_GRAPH_CACHE": "1",
+  "LLAMA_MOE_STREAM_ROUTE_LEAN": "0.5",
+  "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN": "0.5"
+ },
+ "dir": "mimo_followup_20261201_075158_h17",
+ "turns": [
+  {
+   "turn": 0,
+   "wall_s": 59.2,
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 16162.689,
+    "prompt_per_token_ms": 181.60324719101123,
+    "prompt_per_second": 5.506509467576836,
+    "predicted_n": 256,
+    "predicted_ms": 42989.139,
+    "predicted_per_token_ms": 168.58485882352943,
+    "predicted_per_second": 5.931730802982585
+   },
+   "reasoning": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. White mineral \u2192 calcite (CaCO\u2083).\n\nCalcite Raman: \u03bd\u2081 symmetric stretch of CO\u2083\u00b2\u207b at 1086 cm\u207b\u00b9 (very strong), \u03bd\u2084 in-plane bending at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO\u2083 translation/libration) at 282 cm\u207b\u00b9, and lattice mode at 155 cm\u207b\u00b9. Also \u03bd\u2082 out-of-plane bend at ~712? No \u2014 \u03bd\u2082 is at ~875 cm\u207b\u00b9 (weak in Raman, strong in IR). Actually calcite's \u03bd\u2082 (out-of-plane bend) is at 875 cm\u207b\u00b9 and is weak in Raman. The 712 cm\u207b\u00b9 band is \u03bd\u2084 (in-plane bending, E symmetry). 282 cm\u207b\u00b9 is a lattice mode (external mode, Ca\u00b2\u207a\u2013CO\u2083\u00b2\u207b translation, A\u2081g? Actually calcite lattice modes: 15",
+   "content": ""
+  },
+  {
+   "turn": 1,
+   "wall_s": 66.1,
+   "timings": {
+    "cache_n": 344,
+    "prompt_n": 336,
+    "prompt_ms": 60194.726,
+    "prompt_per_token_ms": 179.15097023809525,
+    "prompt_per_second": 5.581884366414426,
+    "predicted_n": 32,
+    "predicted_ms": 5917.628,
+    "predicted_per_token_ms": 190.89122580645162,
+    "predicted_per_second": 5.238585460255359
+   },
+   "reasoning": "The question: second white grain, rhombohedral, faint pinkish tint, pearly cleavage, doesn't fizz in cold dilute HCl",
+   "content": ""
+  },
+  {
+   "turn": 2,
+   "wall_s": 68.8,
+   "timings": {
+    "cache_n": 711,
+    "prompt_n": 368,
+    "prompt_ms": 62608.627,
+    "prompt_per_token_ms": 170.13213858695653,
+    "prompt_per_second": 5.87778422293145,
+    "predicted_n": 32,
+    "predicted_ms": 6232.003,
+    "predicted_per_token_ms": 201.03235483870967,
+    "predicted_per_second": 4.974323664478338
+   },
+   "reasoning": "Let me work through this carefully.\n\nPoint types:\n1. Strongest band moves between 1085 and 1097 cm\u207b\u00b9",
+   "content": ""
+  }
+ ],
+ "exit": 0,
+ "stream_hits": "remap calls = 75937, expert hits = 393398, misses = 214098 (18594 cold), hit rate = 64.76%",
+ "stream_io": "io per load = read 0.309 ms, upload 1.671 ms, total 1.983 ms (218920 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 180707 of 218916 loads (82.55%)",
+ "aborted": null
+}
