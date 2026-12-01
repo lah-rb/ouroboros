@@ -152,6 +152,14 @@ class ModelConfig(BaseModel):
     # the n_batch=2048 default — so wiring them changes nothing until explicitly tuned.
     flash_attn_type: str = "auto"  # auto (-1, llama.cpp decides) | on (1) | off (0)
     n_batch: int = 2048  # logical prefill batch (the prior silent default)
+    # Micro-batch (llama.cpp n_ubatch); None = the binding's default, 512. A vision
+    # model with NON-CAUSAL image attention (gemma) must fit a whole image in one
+    # micro-batch -- past it llama.cpp aborts the process (refused upstream of the
+    # decode since 2026-12-01). The per-config choice (operator, 2026-12-01): a
+    # model that fits its machine with room raises n_ubatch to the projector's
+    # image budget (a larger compute buffer); a tight one caps the image instead
+    # (vision_image_max_tokens <= n_ubatch, what llama.cpp's own tools do).
+    n_ubatch: Optional[int] = None
 
     # ── RoPE / YaRN overrides ─────────────────────────────────────────
     # All None by default: unset means the parameter is NOT passed to
@@ -341,6 +349,9 @@ class ModelConfig(BaseModel):
     # tail and middle surgery); the snapshot, flow and reasoning bands are not
     # allocated (each reserved seq costs a whole recurrent state, 50-80 MB).
     # Requires decode_mode: batched + kv_unified; not resident_seq_cache/swa_full.
+    # Since 2026-12-01 the same profile also serves a sliding-window model run on
+    # WINDOWED caches (cache_strategy: windowed_batched, swa_full false): its whole-
+    # seq ops are exact on a window, and the pressure rewind checks the window.
     hybrid_batched: bool = False
     # In-place reasoning strip for RESIDENT memoryful sessions (Factor 4). When on
     # (and resident_seq_cache is active and the model is a thinking family), each
@@ -475,6 +486,10 @@ class ModelConfig(BaseModel):
     # carries no static prefix, so it needs room for one image plus a turn,
     # not a session.
     vision_n_ctx: int = 8192
+    # The projector's image token budget (mtmd image_max_tokens); None = the
+    # projector's own. Cap it at n_ubatch on a tight machine for a non-causal vision
+    # model (see n_ubatch); a smaller budget means a lower-resolution image.
+    vision_image_max_tokens: Optional[int] = None
     # How many PRIVATE single-sequence vision contexts to serve from.
     #
     # 1 (the default) preserves the original single-instance behaviour.
@@ -937,6 +952,18 @@ class Config(BaseModel):
                     "every persona in `personas` is warmed as a pinned head and "
                     "any seat can serve any persona"
                 )
+        if self.model.n_ubatch is not None and not (
+            1 <= self.model.n_ubatch <= self.model.n_batch
+        ):
+            raise ValueError(
+                f"model.n_ubatch ({self.model.n_ubatch}) must be between 1 and model.n_batch "
+                f"({self.model.n_batch})"
+            )
+        if (
+            self.model.vision_image_max_tokens is not None
+            and self.model.vision_image_max_tokens < 1
+        ):
+            raise ValueError("model.vision_image_max_tokens must be >= 1")
         if self.model.llama_backend not in ("fork", "ouro"):
             raise ValueError(
                 f"model.llama_backend must be 'fork' or 'ouro', got {self.model.llama_backend!r}"
@@ -1662,6 +1689,20 @@ CACHE_STRATEGIES: dict[str, dict[str, dict]] = {
     # full-replay, since the resident cache's purge / strip / window are
     # surgery recurrent state refuses or silently corrupts.
     "hybrid_batched": {
+        "model": {
+            "resident_seq_cache": False,
+            "session_full_replay": True,
+            "kv_unified": True,
+            "hybrid_batched": True,
+        },
+        "resources": {"decode_mode": "batched"},
+    },
+    # S4 on WINDOWED sliding-window caches (operator, 2026-12-01): the same
+    # restricted profile for an SWA model that cannot afford full-size SWA caches
+    # (gemma-4-12b on a 12 GB card: ~33 GB at 49k with swa_full). Whole-seq ops
+    # only; the pressure rewind checks the window (batched_engine._rewind_seq).
+    # The config states swa_full: false itself (architecture, never a strategy's).
+    "windowed_batched": {
         "model": {
             "resident_seq_cache": False,
             "session_full_replay": True,

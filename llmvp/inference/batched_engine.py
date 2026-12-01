@@ -90,6 +90,13 @@ class SeqMap:
     # HIT = whole-seq install onto a fresh seat (control op). Empty when
     # flow_kv_cache is off — the pre-2026-07-30 "flow is pool-only" layout.
     flow_seqs: range = range(0)
+    # Window reserve: ids above every band, never used. On WINDOWED sliding-window
+    # caches llama.cpp sizes the window cache as n_swa x n_seq_max + n_ubatch, one
+    # window per seq id -- but a pinned head holds its whole length there, and its
+    # cells left of the window stay shared with every seat forked from it, so
+    # llama.cpp never reclaims them (it reuses an out-of-window cell only when one
+    # seq owns it). These ids buy the room (2026-12-01, dev/llama_bindings M3d).
+    swa_reserve: int = 0
 
     def working_seqs(self) -> range:
         return range(self.n_working)
@@ -101,6 +108,7 @@ def plan_seq_map(
     reasoning_levels: List[str],
     snapshots: int = 0,
     flow_slots: int = 0,
+    swa_reserve: int = 0,
 ) -> SeqMap:
     """Lay out the seq bands: working seats, persona heads, reasoning heads,
     session snapshots.
@@ -116,6 +124,8 @@ def plan_seq_map(
         raise ValueError(f"snapshots must be >= 0, got {snapshots}")
     if flow_slots < 0:
         raise ValueError(f"flow_slots must be >= 0, got {flow_slots}")
+    if swa_reserve < 0:
+        raise ValueError(f"swa_reserve must be >= 0, got {swa_reserve}")
     names = list(dict.fromkeys(["default", *personas]))  # ordered, deduped
     persona_seqs = {name: n_working + i for i, name in enumerate(names)}
     base = n_working + len(names)
@@ -126,10 +136,20 @@ def plan_seq_map(
         n_working=n_working,
         persona_seqs=persona_seqs,
         reasoning_seqs=reasoning_seqs,
-        n_seq_max=flow_base + flow_slots,
+        n_seq_max=flow_base + flow_slots + swa_reserve,
         snap_seqs=range(snap_base, snap_base + snapshots),
         flow_seqs=range(flow_base, flow_base + flow_slots),
+        swa_reserve=swa_reserve,
     )
+
+
+def swa_reserve_for(head_lengths: List[int], n_swa: int) -> int:
+    """Window-reserve ids for pinned heads of these lengths on a windowed cache:
+    each head is budgeted one window by llama.cpp and holds its whole length."""
+    if n_swa <= 0:
+        return 0
+    dead = sum(max(0, int(n) - int(n_swa)) for n in head_lengths)
+    return -(-dead // int(n_swa))
 
 
 @dataclass
@@ -528,6 +548,9 @@ class BatchedEngine:
         self._llama = llama  # the primary Llama instance (owns ctx/model)
         # "hybrid": recurrent state -- the stateless subset only (module doc).
         self._hybrid = memory_profile == "hybrid"
+        # The sliding window when the model runs WINDOWED caches (swa_full off) on
+        # the restricted profile, else 0; set by the backend after construction.
+        self._swa_window = 0
         self.h_hybrid_refusals = 0  # unsafe ops refused before reaching llama.cpp
         self.h_hybrid_scrubs = (
             0  # seats emptied because their state could not be cut back
@@ -1995,8 +2018,9 @@ class BatchedEngine:
     def _refuse(self, op: str, slot: SeqSlot) -> None:
         self.h_hybrid_refusals += 1
         logger.warning(
-            "🧬 %s refused on seq %d: hybrid memory profile (recurrent state "
-            "cannot be cut, shifted or partially copied) -- refusal #%d",
+            "🧬 %s refused on seq %d: restricted memory profile (recurrent state "
+            "or a windowed cache cannot be cut, shifted or partially copied) "
+            "-- refusal #%d",
             op,
             slot.seq,
             self.h_hybrid_refusals,
@@ -2008,6 +2032,22 @@ class BatchedEngine:
         recurrent half refuses a cut through cells it already absorbed (False),
         and only a cache that now ends at pos - 1 counts as rewound."""
         ctx = self._llama._ctx
+        if self._hybrid and self._swa_window > 0:
+            # A windowed cache gives a cell away as soon as it leaves its seq's
+            # window (llama_kv_cache::find_slot: masked against seq_pos_max + 1),
+            # to any seq, in cache order -- so the cells below the window can be
+            # gone with holes, and llama.cpp accepts a cut there silently (the next
+            # decode attends to a window with holes). seq_pos_min cannot see holes.
+            # A cut is exact only where nothing the next position attends to was
+            # ever out of the window: an empty cut (pos past the seq's end -- the
+            # pressure rollback, since llama.cpp undoes a failed placement), or a
+            # seq that never outgrew its window. Standard and chunked windows.
+            pos_max = getattr(ctx, "memory_seq_pos_max", None)
+            if pos_max is None:
+                return False
+            last = int(pos_max(seq))
+            if int(pos) <= last and last + 1 >= int(self._swa_window):
+                return False
         ok = ctx.memory_seq_rm(seq, pos, -1)
         if not self._hybrid:
             return True

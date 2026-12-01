@@ -75,7 +75,14 @@ model:
   # preflight holds non-swa_full configs to HOST RAM — 10.4 GB on this VM —
   # so without this figure it refuses a load that fits the card at ~8.7 GB.
   # Same run: 46,808-token prefill at 930 tok/s, decode 32.7 tok/s at depth.
-  kv_bytes_per_token_measured: 26624
+  # RE-MEASURED 2026-12-01 for windowed_batched (box, 3090, fork-b11372 tree; cell
+  # bytes do not depend on the card): the window cache is n_swa x n_seq_max + n_ubatch
+  # cells, and n_seq_max is now 1 seat + 1 head + 1 window reserve (the 1,955-token
+  # head holds 931 cells left of its window, shared, never reclaimed) -> 3,584 cells,
+  # 1,120 MiB (+640 MiB). (768 + 1,120) MiB / 49,152 = 40,277 B/token; rounded UP.
+  # Process VRAM at boot: 9,354 MiB windowed batched vs 8,714 MiB on the old replay
+  # profile. dev/llama_bindings/RESULTS.md, M3d.
+  kv_bytes_per_token_measured: 40960
   # NO HOST-RAM CHECKPOINTS. SWA without swa_full makes the binding treat this
   # model as "hybrid" and keep up to 16 context-state copies (~0.5 GB each) in
   # host RAM; the box is a 10 GB VM and the first bench was OOM-killed on its
@@ -106,11 +113,10 @@ knowledge:
   tokens_bin: "./data/gemma-4-12b-3060.tokens.bin"
   token_limit: 16384
 
-# 2026-12-01: STAYS ON POOL (the fork) while batched replaces pool elsewhere. Batched requires swa_full,
-# and gemma-4-12b's 40 sliding-window layers at full size cost ~0.67 MB/token: ~33 GB of KV at this
-# n_ctx on a 12 GB card (dev/llama_bindings/RESULTS.md, M3c). Needs a windowed batched profile or a
-# much smaller n_ctx; the operator's call.
-cache_strategy: replay
+# 2026-12-01: batched on WINDOWED sliding-window caches (operator: "Build it to keep the sliding-window
+# caches"). Full-size SWA caches would cost ~0.33 MB/token (40 layers x 8 KV heads x 256 x K+V x f16), ~16 GB
+# at this n_ctx on a 12 GB card; the restricted profile keeps the 1,024-token windows (dev/llama_bindings/RESULTS.md, M3d).
+cache_strategy: windowed_batched
 
 resources:
   cpu_threads: 4

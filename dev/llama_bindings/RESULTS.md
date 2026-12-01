@@ -234,3 +234,66 @@ both bindings. On this one table the private path read every header right while 
 ("Harmatte"), which is a data point for the A/B, not the A/B. Vision on muse-glimmer-30b (base: the Mac's 131k
 vision context does not fit a 3090; the box runs -cuda) and qwen3.8-27b-cuda-translate (tensor split refuses a
 second context) fails on both bindings as it did in pool.
+
+## M3d: batched on windowed sliding-window caches (2026-12-01)
+
+The operator (2026-12-01): "Build it to keep the sliding-window caches (again, an outdated config option not
+needed now)." gemma-4-12b-3060 (+vl) was the one config family M3c left on pool, because batched required
+full-size SWA caches. The M3c row overstated that cost (header formula): it is ~0.33 MB/token (40 windowed
+layers × 8 KV heads × 256 × K+V × f16), ~16 GB at 49k, which still does not fit beside 6.6 GB of weights on 12 GB.
+
+**What was built.** `cache_strategy: windowed_batched`: the S4 restricted profile (whole-seq fork / append /
+clear; no windowing, splice, flow pins or speculation; sessions full-replay) on a sliding-window model with
+`swa_full: false`. The backend accepts `hybrid_batched` for a model that is hybrid OR windowed (n_swa > 0, no
+swa_full); swa_full stays out of the strategy (architecture-determined, the config states it). Two things the
+windowed cache needs that recurrent memory did not:
+
+1. **The pressure rewind's window rule.** llama.cpp (this tree's `llama_kv_cache::find_slot`) gives a window cell
+   to ANY seq once it leaves its own seq's window (masked against `seq_pos_max + 1`), in cache order, and accepts a
+   `seq_rm` below the window silently. So the cells left of the window may be gone with holes, and `seq_pos_min`
+   cannot see holes. My first rule (`seq_pos_min <= pos - n_swa`) was wrong both ways: one position too strict,
+   and blind to holes. The rule as built: a cut is exact only when it is empty (pos past the seq's end) or the
+   seq never outgrew its window. The pressure rollback is the empty case, because llama.cpp's `prepare()` undoes
+   a failed placement, so it never scrubs.
+2. **A window reserve for pinned heads.** llama.cpp sizes the window cache as n_swa × n_seq_max + n_ubatch, one
+   window per seq id. A pinned persona head holds its WHOLE length, though, and its cells left of the window stay
+   shared with every seat forked from it, so they are never reclaimed (an out-of-window cell is reused only when
+   one seq owns it). At the production geometry (1 seat + 1 head: 2,560 cells) the 1,955-token head filled the
+   cache: the first run there failed every request at 0 tokens with 56 KV-pressure events and empty texts. The
+   seq map now adds `swa_reserve` ids above every band, ceil(Σ max(0, head − n_swa) / n_swa), sized from the
+   GGUF header's window and the heads' lengths before the context exists. A boot check refuses heads that outgrow
+   the reserve. gemma: 1 reserve id, 3,584 window cells.
+
+**Probe** (`m3d_window.py`): six needle prompts of 5.5k tokens (a code word asked back from the first tenth of a
+long registry, so a corrupted window reads as a wrong answer); the same six three at once; a three-turn
+full-replay session asking two needles back. gemma-4-12b-3060, fork-b11372 bundle, the box.
+
+| arm | geometry | needles one at a time / three at once | session | concurrent text = sequential | pressure / scrubs |
+|---|---|---|---|---|---|
+| windowed, ouro | 16k, 3 seats | 6/6 / 6/6 | 2/2 | 6/6 | 0 / 0 |
+| windowed, fork | 16k, 3 seats | 6/6 / 6/6 (texts identical to ouro) | 2/2 | 6/6 | 0 / 0 |
+| full-size caches (S3, swa_full), ouro | 16k, 3 seats | 6/6 / 6/6 | 2/2 (identical) | 6/6 | 0 / 0 |
+| windowed, ouro, prompts 6.9k (two fit the pool) | 16k, 3 seats | 6/6 / 6/6 | 2/2 | 5/6 | 0 / 0 |
+| windowed, ouro, before the reserve | 49k, 1 seat (production) | 0/2 | 0/2 | | 56 / 0 |
+| windowed, ouro, with the reserve | 49k, 1 seat (production) | 6/6 / 6/6 | 2/2 | 6/6 | 0 / 0 |
+
+Windowed against full-size caches: 5 of 6 texts identical. The sixth gives the same code word wrapped in a JSON block
+(a first-token near-tie under a different cache layout). `m3_parity.py` on gemma-4-12b-3060 windowed (16k, 3
+seats, 300 tokens): every scenario identical across the bindings, concurrent included; PASSED. Admission control
+kept the global pool from over-committing in every run, so the pressure rollback was never reached live (unit test
+only).
+
+**VRAM** (process, at boot, one 3090, production n_ctx): gemma-4-12b-3060 9,354 MiB windowed batched vs 8,714 MiB
+on the old replay profile. gemma-4-12b-3060-vl 8,842 vs 8,202. The +640 MiB is exactly the window cache going
+from 1,536 to 3,584 cells (320 KiB a cell). Both fit the 3060's 12 GB. `kv_bytes_per_token_measured` was
+re-derived for both configs (40,960 and 51,200, rounded up). The VL config needs its own figure because the
+preflight scales one per-token figure over the text and vision contexts, and the window caches are fixed costs.
+Not yet run on the 3060 itself (it is serving).
+
+**The per-config n_ubatch / image cap** (the operator, 2026-12-01: "If the model is small enough to easily fit the
+machine n_ubatch would be the lever. It it is tight capping the image size."). `model.n_ubatch` (None = the
+binding's 512) and `model.vision_image_max_tokens` (None = the projector's own; passed to the fork's handler, the
+private path's MtmdEncoder and the batched encoder pool). The 3060 is tight, so gemma-4-12b-3060-vl caps images at
+512. `m3_parity.py` on it (windowed batched + private vision): every scenario identical across the bindings,
+vision included; PASSED. The full-size PTAL table that M3b had to refuse (962 tokens past n_ubatch 512) is now read
+on both bindings, all 11 rotated mineral headers right.

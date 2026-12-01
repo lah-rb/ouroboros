@@ -1648,6 +1648,7 @@ async def _run_vision_batched(
             size=int(getattr(mcfg, "vision_batched_encoders", 1) or 1),
             projector_device=getattr(mcfg, "vision_projector_device", None),
             use_gpu=bool(getattr(mcfg, "vision_projector_gpu", True)),
+            image_max_tokens=getattr(mcfg, "vision_image_max_tokens", None),
         )
         backend._vision_batched_encoder_pool = enc_pool
     try:

@@ -250,6 +250,9 @@
 #   cache_strategy: replay     # resident_seq_cache false, full_replay,   pool
 #   cache_strategy: resident   # resident + kv_unified,                   pool
 #   cache_strategy: batched    # resident + kv_unified,                   batched
+#   cache_strategy: hybrid_batched    # S4: the restricted profile, batched (hybrid/recurrent)
+#   cache_strategy: windowed_batched  # S4 on a sliding-window model with swa_full: false
+#                                     # (2026-12-01): the windows kept, whole-seq ops only
 #
 # It deliberately does NOT set `swa_full`: that is ARCHITECTURE-determined,
 # not strategy-determined. MLA (glm) and dense (hy3) models run resident with
@@ -428,6 +431,13 @@ model:
   # multi-seat shape; 512 made a shared slot fail deterministically at its
   # static boundary — see dev/archive/docs/CACHE_STATE.md)
   n_batch: 2048
+  # [O] Type: int — micro-batch (llama.cpp n_ubatch), <= n_batch. Default: unset
+  # (the binding's 512). A NON-CAUSAL vision model (gemma) must fit a whole image
+  # in one micro-batch; past it llama.cpp would abort, so LLMVP refuses the image.
+  # Per config (2026-12-01): a model that fits its machine with room raises
+  # n_ubatch to its image budget (a larger compute buffer); a tight one caps the
+  # image instead with vision_image_max_tokens <= n_ubatch.
+  # n_ubatch: 2048
   # [O] DEAD no-ops kept for config compatibility — silently ignored by the
   # binding (wrong kwarg names). Use flash_attn_type / n_batch above.
   # flash_attention: false
@@ -541,6 +551,10 @@ model:
   # ceiling-sized value is accounted for at boot rather than discovered later.
   # Default: 8192
   vision_n_ctx: 8192
+  # [O] Type: int — the projector's image token budget (mtmd image_max_tokens).
+  # Default: unset (the projector's own). Cap at n_ubatch on a tight machine for a
+  # non-causal vision model (see n_ubatch); fewer tokens = a lower-resolution image.
+  # vision_image_max_tokens: 512
   # [O] Type: int — how many PRIVATE single-sequence vision contexts to serve
   # from. 1 (the default) is the original single-instance behaviour. Raise it
   # for a workload that fans out: PaddleOCR fires region crops concurrently
@@ -636,7 +650,11 @@ model:
   # head splices, partial flow pins and speculative drafts refused; sessions
   # full-replay; no snapshot / flow / reasoning band. Needs decode_mode:
   # batched + kv_unified (not the resident stack). Probed on CPU, CUDA and
-  # Metal (dev/hybrid_seq_ops_probe.py). Default: false
+  # Metal (dev/hybrid_seq_ops_probe.py). Since 2026-12-01 it also serves a
+  # sliding-window model on WINDOWED caches (swa_full: false; cache_strategy:
+  # windowed_batched): the pressure rewind checks the window, and the seq map adds
+  # reserve ids for the pinned heads' out-of-window cells
+  # (dev/llama_bindings/RESULTS.md, M3d). Default: false
   hybrid_batched: false
   # [O] Type: bool — the legacy, resident-only spelling of
   # strip_prior_reasoning (below), kept as an alias: strip_prior_reasoning

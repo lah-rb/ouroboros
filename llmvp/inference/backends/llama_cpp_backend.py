@@ -276,6 +276,7 @@ class LlamaCppBackend(BaseBackend):
         self._tokenizer = None
         # Hybrid/recurrent model support
         self._is_hybrid = False
+        self._swa_window = 0  # windowed sliding-window caches (initialize)
         # Saved LlamaState per PERSONA after processing that persona's static
         # tokens (multi-persona pooling: each pool slot may carry a different
         # "SOUL"; states are only reused across same-persona slots).
@@ -777,6 +778,13 @@ class LlamaCppBackend(BaseBackend):
             # effective value was the 2048 default). draft_model wires the binding's
             # native n-gram speculative decoding (gated by config.model.speculative).
             n_batch=int(getattr(self.config.model, "n_batch", 2048) or 2048),
+            # n_ubatch only when a config sets it (model.n_ubatch: the non-causal
+            # vision lever); unset keeps the binding's default, byte for byte.
+            **(
+                {"n_ubatch": int(self.config.model.n_ubatch)}
+                if getattr(self.config.model, "n_ubatch", None)
+                else {}
+            ),
             draft_model=self._make_draft(),
             # The binding's own hybrid checkpoints OFF. On a hybrid/recurrent model
             # (and on SWA without swa_full) it snapshots the recurrent state twice
@@ -1108,6 +1116,8 @@ class LlamaCppBackend(BaseBackend):
             "verbose": False,
             "use_gpu": bool(getattr(mcfg, "vision_projector_gpu", True)),
         }
+        if getattr(mcfg, "vision_image_max_tokens", None):
+            handler_kwargs["image_max_tokens"] = int(mcfg.vision_image_max_tokens)
         if handler_cls.__name__ == "GenericMTMDChatHandler":
             handler_kwargs["chat_format"] = None
         proj_dev = getattr(mcfg, "vision_projector_device", None)
@@ -1165,6 +1175,7 @@ class LlamaCppBackend(BaseBackend):
             str(mcfg.mmproj_path),
             projector_device=getattr(mcfg, "vision_projector_device", None),
             use_gpu=bool(getattr(mcfg, "vision_projector_gpu", True)),
+            image_max_tokens=getattr(mcfg, "vision_image_max_tokens", None),
         )
         enc.ensure(inst._model)
         inst._private_mtmd = enc
@@ -1516,6 +1527,7 @@ class LlamaCppBackend(BaseBackend):
             # are resident-only (forced off for this profile) and every reserved
             # seq costs a whole recurrent state (50-80 MB) in the context.
             hybrid = bool(getattr(self.config.model, "hybrid_batched", False))
+            reserve = self._swa_reserve_ids(persona_names) if hybrid else 0
             self._batched_map = plan_seq_map(
                 self._pool_size,
                 persona_names,
@@ -1533,8 +1545,50 @@ class LlamaCppBackend(BaseBackend):
                     if getattr(self.config.model, "flow_kv_cache", False) and not hybrid
                     else 0
                 ),
+                swa_reserve=reserve,
             )
         return self._batched_map
+
+    def _header_n_swa(self) -> int:
+        """The sliding window from the GGUF header (0 = none), readable before any
+        context exists -- the seq map is planned before the model loads."""
+        try:
+            from gguf import GGUFReader
+
+            r = GGUFReader(str(self.config.model.path))
+            f = r.get_field("general.architecture")
+            arch = f.contents() if f is not None else None
+            w = r.get_field(f"{arch}.attention.sliding_window")
+            return int(w.contents()) if w is not None else 0
+        except Exception:  # noqa: BLE001 — no header, no window
+            return 0
+
+    def _swa_reserve_ids(self, persona_names: list) -> int:
+        """Window-reserve ids (SeqMap.swa_reserve) for a windowed sliding-window
+        model on the restricted profile; 0 otherwise. Sized from the pinned
+        heads' lengths, checked again when they are pinned."""
+        if bool(getattr(self.config.model, "swa_full", False)):
+            return 0
+        n_swa = self._header_n_swa()
+        if n_swa <= 0:
+            return 0
+        from inference.batched_engine import swa_reserve_for
+        from preprocessing.static_tokens import get_static_tokens
+
+        lengths = [
+            len(get_static_tokens(p, config=self.config))
+            for p in dict.fromkeys(["default", *persona_names])
+        ]
+        reserve = swa_reserve_for(lengths, n_swa)
+        self._swa_reserve_cells = reserve * n_swa
+        log.info(
+            "🪟 Windowed sliding-window cache: window %d, pinned heads %s -> %d "
+            "reserve seq id(s) for their out-of-window cells",
+            n_swa,
+            lengths,
+            reserve,
+        )
+        return reserve
 
     def _pin_batched_heads(self) -> tuple:
         """Eval + pin every persona static head (and reasoning heads) on the
@@ -1568,6 +1622,23 @@ class LlamaCppBackend(BaseBackend):
                 ctx.memory_seq_rm(head_seq, 0, -1)
                 ctx.memory_seq_cp(SEQ_WORKING, head_seq, -1, -1)
             heads[persona] = PersonaHead(name=persona, seq=head_seq, tokens=tokens)
+            window = int(getattr(self, "_swa_window", 0) or 0)
+            if window > 0:
+                from inference.batched_engine import swa_reserve_for
+
+                need = swa_reserve_for([len(h.tokens) for h in heads.values()], window)
+                planned = int(getattr(self, "_swa_reserve_cells", 0) or 0)
+                if need * window > planned:
+                    # Pressure on every request otherwise: the heads' out-of-window
+                    # cells would fill the window cache (M3d). Refused loudly.
+                    raise RuntimeError(
+                        f"windowed sliding-window cache: the pinned heads "
+                        f"{[len(h.tokens) for h in heads.values()]} need {need} reserve "
+                        f"seq id(s) at window {window}, but the context was planned with "
+                        f"{planned} reserve cells (from the GGUF header's window and the "
+                        "heads' lengths at planning) -- a head grew, or the header has no "
+                        "sliding_window key; restart to re-plan"
+                    )
             log.info(
                 "🧩 Pinned persona head [%s] — %d tokens on seq %d in %.2fs",
                 persona,
@@ -1890,6 +1961,8 @@ class LlamaCppBackend(BaseBackend):
             engine._repetition_guard_factory = lambda: None
         engine._reasoning_heads = reasoning_heads
         engine._spec = self._spec
+        # windowed sliding-window caches (0 = none): the rewind checks the window
+        engine._swa_window = int(getattr(self, "_swa_window", 0) or 0)
         # Cells the engine cannot see: the snapshot band lives in the backend's
         # registry, and under kv_unified those pins are free until their source
         # seat is cleared — then they are not. Admission over-reported free
@@ -3934,10 +4007,21 @@ class LlamaCppBackend(BaseBackend):
                     "model.hybrid_batched: true (the restricted stateless-subset "
                     "profile) — or use decode_mode: pool"
                 )
-            if hybrid_batched and not self._is_hybrid:
+            # The restricted profile also serves a sliding-window model run with
+            # WINDOWED caches (swa_full: false, operator 2026-12-01): its whole-seq
+            # fork / append / clear ops are exact on a window, and the one tail cut
+            # it keeps (the pressure rewind) is checked against the window first.
+            from inference.llama_compat import model_n_swa
+
+            n_swa = model_n_swa(self._primary_instance._model)
+            self._swa_window = (
+                n_swa if n_swa > 0 and not bool(self.config.model.swa_full) else 0
+            )
+            if hybrid_batched and not (self._is_hybrid or self._swa_window > 0):
                 raise RuntimeError(
-                    "model.hybrid_batched is set but this model is not "
-                    "hybrid/recurrent — remove it (the full profile serves it)"
+                    "model.hybrid_batched is set but this model is neither "
+                    "hybrid/recurrent nor a sliding-window model on windowed caches "
+                    "(swa_full: false) — remove it (the full profile serves it)"
                 )
             if self._jit_enabled:
                 raise RuntimeError(

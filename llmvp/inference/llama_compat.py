@@ -206,6 +206,18 @@ def model_rope_is_mrope(model: Any) -> bool:
     )
 
 
+def model_n_swa(model: Any) -> int:
+    """The model's sliding window (0 = no sliding-window layers, or unaskable)."""
+    try:
+        if is_ouro():
+            return int(model.int("n_swa"))
+        import llama_cpp as _lc
+
+        return int(_lc.llama_model_n_swa(model.model))
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def n_rs_seq(ctx: Any) -> int:
     """The context's recurrent-state snapshots per sequence (0 when unaskable)."""
     try:

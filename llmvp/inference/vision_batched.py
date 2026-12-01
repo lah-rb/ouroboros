@@ -112,11 +112,14 @@ class MtmdEncoder:
         n_threads: int = 4,
         projector_device: Optional[str] = None,
         use_gpu: bool = True,
+        image_max_tokens: Optional[int] = None,
     ) -> None:
         self.mmproj_path = mmproj_path
         self.n_threads = n_threads
         self.projector_device = projector_device
         self.use_gpu = use_gpu
+        # model.vision_image_max_tokens: the projector's image budget (None = its own)
+        self.image_max_tokens = int(image_max_tokens) if image_max_tokens else None
         self.lock = threading.Lock()
         self._ctx: Any = None
         self._marker: Optional[str] = None
@@ -145,6 +148,8 @@ class MtmdEncoder:
             params.print_timings = False
             params.n_threads = self.n_threads
             params.warmup = True
+            if self.image_max_tokens:
+                params.image_max_tokens = self.image_max_tokens
             prev = os.environ.get("MTMD_BACKEND_DEVICE")
             try:
                 if self.projector_device and self.use_gpu:
@@ -185,6 +190,11 @@ class MtmdEncoder:
                     "print_timings": False,
                     "n_threads": int(self.n_threads),
                     "warmup": True,
+                    **(
+                        {"image_max_tokens": self.image_max_tokens}
+                        if self.image_max_tokens
+                        else {}
+                    ),
                 },
             )
         except Exception as exc:  # noqa: BLE001
@@ -492,6 +502,7 @@ class MtmdEncoderPool:
         n_threads: int = 4,
         projector_device: Optional[str] = None,
         use_gpu: bool = True,
+        image_max_tokens: Optional[int] = None,
     ) -> None:
         self.size = max(1, int(size or 1))
         self._encoders: List[MtmdEncoder] = [
@@ -500,6 +511,7 @@ class MtmdEncoderPool:
                 n_threads=n_threads,
                 projector_device=projector_device,
                 use_gpu=use_gpu,
+                image_max_tokens=image_max_tokens,
             )
             for _ in range(self.size)
         ]

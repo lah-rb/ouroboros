@@ -39,6 +39,16 @@ model:
   # preflight (49,152 + vision was refused: 9.3 GB > 9.0 GB, 2026-10-06).
   # Repacks stay on gemma-4-12b-3060.
   n_ctx: 16384
+  # Non-causal image attention: a whole image must fit one micro-batch (n_ubatch 512 here). The 3060 is
+  # tight, so the image is capped rather than n_ubatch raised (operator, 2026-12-01).
+  vision_image_max_tokens: 512
+  # The preflight scales ONE per-token figure over the text context AND the vision
+  # context, and the window caches are fixed costs, so the base's figure understates
+  # here. 2026-12-01 (windowed_batched): text 16,384 x 16 KiB + 1,120 MiB window =
+  # 1,376 MiB; vision context 32,768 x 16 KiB + 480 MiB window (n_seq_max 1) =
+  # 992 MiB; 2,368 MiB / 49,152 tokens = 50,517 B/token, rounded UP. Boot VRAM
+  # 8,842 MiB vs 8,202 on the old replay profile (dev/llama_bindings/RESULTS.md, M3d).
+  kv_bytes_per_token_measured: 51200
   vision_n_ctx: 32768
   vision_pool_size: 1
   vision_projector_gpu: true

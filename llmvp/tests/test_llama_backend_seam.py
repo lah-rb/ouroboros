@@ -241,3 +241,76 @@ def test_a_non_causal_image_past_n_ubatch_is_refused_not_aborted():
             Ctx(), ok
         )  # fits, or causal (M-RoPE): no refusal
         ok._freed = True
+
+
+def test_n_ubatch_and_image_budget_are_validated_per_config():
+    assert _batched(n_ubatch=2048).model.n_ubatch == 2048
+    assert _batched(vision_image_max_tokens=512).model.vision_image_max_tokens == 512
+    with pytest.raises(ValueError, match="n_ubatch"):
+        _batched(n_ubatch=4096, n_batch=2048)
+    with pytest.raises(ValueError, match="vision_image_max_tokens"):
+        _batched(vision_image_max_tokens=0)
+
+
+def test_windowed_batched_is_the_restricted_profile_on_windowed_caches():
+    from core.config import CACHE_STRATEGIES
+
+    s = CACHE_STRATEGIES["windowed_batched"]
+    assert s["model"]["hybrid_batched"] is True and "swa_full" not in s["model"]
+    assert s["resources"]["decode_mode"] == "batched"
+
+
+def test_the_restricted_rewind_refuses_a_cut_into_a_window_that_moved():
+    # llama.cpp reuses a windowed cell once it leaves its seq's window, in cache
+    # order (holes possible), and accepts a cut there silently; the engine cuts
+    # only where nothing the next position attends to ever left the window
+    from types import SimpleNamespace
+
+    from inference.batched_engine import BatchedEngine
+
+    class Ctx:
+        def __init__(self, pos_max):
+            self.pos_max_v, self.cuts = pos_max, []
+
+        def memory_seq_rm(self, seq, p0, p1):
+            self.cuts.append((seq, p0, p1))
+            self.pos_max_v = min(self.pos_max_v, p0 - 1)
+            return True
+
+        def memory_seq_pos_max(self, seq):
+            return self.pos_max_v
+
+    def engine(ctx, window):
+        return SimpleNamespace(
+            _llama=SimpleNamespace(_ctx=ctx), _hybrid=True, _swa_window=window
+        )
+
+    long = Ctx(pos_max=4000)  # outgrew its 1,024 window: cells below 2977 may be gone
+    assert BatchedEngine._rewind_seq(engine(long, 1024), 0, 3500) is False
+    assert BatchedEngine._rewind_seq(engine(long, 1024), 0, 4000) is False  # even one
+    assert long.cuts == []
+    # the pressure rollback after a failed placement: nothing past the end to cut
+    assert BatchedEngine._rewind_seq(engine(long, 1024), 0, 4001) is True
+    short = Ctx(pos_max=900)  # never outgrew the window: every cell still held
+    assert BatchedEngine._rewind_seq(engine(short, 1024), 0, 400) is True
+    edge = Ctx(pos_max=1023)  # 1,024 tokens: position 0 has left the window
+    assert BatchedEngine._rewind_seq(engine(edge, 1024), 0, 400) is False
+    hybrid = Ctx(pos_max=4000)  # no window: llama.cpp's own answer decides
+    assert BatchedEngine._rewind_seq(engine(hybrid, 0), 0, 3500) is True
+
+
+def test_the_window_reserve_covers_pinned_heads_out_of_window_cells():
+    # llama.cpp budgets one window per seq id (n_swa x n_seq_max + n_ubatch); a
+    # pinned head holds its whole length, shared with its seats, never reclaimed
+    from inference.batched_engine import plan_seq_map, swa_reserve_for
+
+    assert swa_reserve_for([2547], 1024) == 2  # gemma-4-12b's head: 1,523 dead cells
+    assert swa_reserve_for([900, 0], 1024) == 0  # within one window: nothing dead
+    assert swa_reserve_for([2048, 1500], 1024) == 2  # 1,024 + 476 dead
+    assert swa_reserve_for([5000], 0) == 0  # no window
+    base = plan_seq_map(1, ["default"], [])
+    m = plan_seq_map(1, ["default"], [], swa_reserve=2)
+    assert m.n_seq_max == base.n_seq_max + 2 and m.swa_reserve == 2
+    assert m.persona_seqs == base.persona_seqs  # the reserve sits above every band
+    with pytest.raises(ValueError):
+        plan_seq_map(1, [], [], swa_reserve=-1)

@@ -33,6 +33,7 @@ save_state splice was deleted 2026-07-30. That leaves:
 | **S2** | pool + resident | `resident_seq_cache: true` + can_shift | 11 models |
 | **S3** | batched + resident | `decode_mode: batched` (+ resident, swa_full, kv_unified) | 4 configs (production) |
 | **S4** *(2026-10-11)* | batched, hybrid profile + replay sessions | `cache_strategy: hybrid_batched` (`model.hybrid_batched`, kv_unified; resident OFF) | 2 production configs (box qwen3.5-9b, Mac qwen3-next); see `HYBRID.md` |
+| **S4w** *(2026-12-01)* | S4 on windowed sliding-window caches | `cache_strategy: windowed_batched` (S4's flags; the config states `swa_full: false`) | gemma-4-12b-3060 (+vl); see `dev/llama_bindings/RESULTS.md`, M3d |
 
 **Head-swap belongs to RESIDENT, not to swa_full (2026-08-03).** The gate is
 `_reasoning_head_swap and _resident_active` (`llama_cpp_backend.py:2057`) — no
