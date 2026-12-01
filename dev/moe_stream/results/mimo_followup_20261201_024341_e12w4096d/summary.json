@@ -1,0 +1,79 @@
+{
+ "arm": "e12w4096d",
+ "slots": 12,
+ "ub": 4096,
+ "ctx": 8192,
+ "env": {
+  "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+  "LLAMA_MOE_STREAM_PREFETCH": "2",
+  "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+  "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+  "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+  "GGML_META_GRAPH_CACHE": "1",
+  "LLAMA_MOE_STREAM_SKIP_WAVES": "1",
+  "LLAMA_MOE_STREAM_WAVE_CHUNK_KB": "1024",
+  "LLAMA_MOE_STREAM_WAVE_AHEAD": "4",
+  "LLAMA_MOE_STREAM_WAVE_NOCACHE": "1",
+  "LLAMA_MOE_STREAM_WAVE_SUMK": "1",
+  "LLAMA_MOE_STREAM_WAVE_DEFER": "1"
+ },
+ "dir": "mimo_followup_20261201_024341_e12w4096d",
+ "turns": [
+  {
+   "turn": 0,
+   "wall_s": 95.5,
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 14138.185,
+    "prompt_per_token_ms": 158.85601123595504,
+    "prompt_per_second": 6.295008871365031,
+    "predicted_n": 256,
+    "predicted_ms": 81325.327,
+    "predicted_per_token_ms": 318.9228509803922,
+    "predicted_per_second": 3.1355545610041013
+   },
+   "reasoning": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite: \u03bd1 (symmetric stretch of CO3\u00b2\u207b) at 1086 cm\u207b\u00b9, \u03bd4 (in-plane bending, OCO bend) at 712 cm\u207b\u00b9, lattice mode (Ca\u2013CO3 translation/libration) at 282 cm\u207b\u00b9, and lattice mode at 155 cm\u207b\u00b9. Yes, calcite: 1085 (\u03bd1), 712 (\u03bd4), 282 (lattice, Ca\u2013CO3 translation), 155 (lattice, libration/translation). Actually calcite lattice modes: 155 and 282 cm\u207b\u00b9 (external modes: Ca\u2013CO3 translations and CO3 libration). Some assign 282 to Ca\u2013CO3 translation (T) and 155 to libration (L) \u2014 actually in calcite the two low-frequency modes at 155 and 282 cm\u207b\u00b9 are both transl",
+   "content": ""
+  },
+  {
+   "turn": 1,
+   "wall_s": 29.7,
+   "timings": {
+    "cache_n": 344,
+    "prompt_n": 336,
+    "prompt_ms": 19444.597,
+    "prompt_per_token_ms": 57.87082440476191,
+    "prompt_per_second": 17.279864427120806,
+    "predicted_n": 32,
+    "predicted_ms": 10285.136,
+    "predicted_per_token_ms": 331.7785806451613,
+    "predicted_per_second": 3.014058345947005
+   },
+   "reasoning": "The mineral: dolomite, CaMg(CO3)2. Raman bands: \u03bd1 ~1097\u20131099",
+   "content": ""
+  },
+  {
+   "turn": 2,
+   "wall_s": 29.8,
+   "timings": {
+    "cache_n": 711,
+    "prompt_n": 368,
+    "prompt_ms": 19067.24,
+    "prompt_per_token_ms": 51.813152173913046,
+    "prompt_per_second": 19.300118947472207,
+    "predicted_n": 32,
+    "predicted_ms": 10704.829,
+    "predicted_per_token_ms": 345.31706451612905,
+    "predicted_per_second": 2.8958893224730633
+   },
+   "reasoning": "Let me analyze the line scan data.\n\nPoint types:\n1. Strongest band moves between 1085 and 1097 cm\u207b",
+   "content": ""
+  }
+ ],
+ "exit": 0,
+ "stream_hits": "remap calls = 22489, expert hits = 110422, misses = 125745 (23616 cold), hit rate = 46.76%",
+ "stream_io": "io per load = read 0.890 ms, upload 2.556 ms, total 3.450 ms (184606 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 132702 of 172414 loads (76.97%)",
+ "aborted": null
+}

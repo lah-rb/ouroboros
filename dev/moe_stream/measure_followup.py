@@ -104,6 +104,11 @@ ARMS.update({
     "e16wdg": {"slots": 16, "ub": 512, "env": {**_WB, **_D, **_R, **_GW}},
     "l16wdg": {"slots": 16, "ub": 512, "env": {**_WB, **_D, **_R, **_GW, **LEAN1}},
 })
+# step 47: the long-document configuration of step 46 (12 slots, 4,096-token batches) in step 38's chat conversation
+ARMS.update({
+    "e12w4096d": {"slots": 12, "ub": 4096, "env": {**_WB, **_D}},
+    "l12w4096d": {"slots": 12, "ub": 4096, "env": {**_WB, **_D, **LEAN1}},
+})
 
 
 def run(name: str, n_first: int, n_follow: int) -> dict:
@@ -111,7 +116,7 @@ def run(name: str, n_first: int, n_follow: int) -> dict:
     out = HERE / "results" / f"mimo_followup_{time.strftime('%Y%m%d_%H%M%S')}_{name}"
     out.mkdir(parents=True, exist_ok=True)
     cmd = [str(M.BIN / "llama-server"), "-m", str(M.STRIPE), "-ngl", "99", "-sm", "tensor", "-ts", "1,1", "-c", str(arm.get("ctx", 8192)), "-fa", "on",
-           "-ub", str(arm["ub"]), "-b", "512", "--moe-stream-cache", f"{arm['slots']}s", "--moe-stream-io-threads", "8", "--moe-stream-direct",
+           "-ub", str(arm["ub"]), "-b", str(max(512, arm["ub"])), "--moe-stream-cache", f"{arm['slots']}s", "--moe-stream-io-threads", "8", "--moe-stream-direct",
            "--jinja", "--port", str(S.PORT), "-np", "1", "--no-webui", "-lv", "4"]  # fmt: skip
     for first in {p for p in (M.MODEL, M.SPLIT, M.STRIPE) if p.exists()}:
         M.evict(first)

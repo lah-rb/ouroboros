@@ -1,0 +1,81 @@
+{
+ "arm": "l12w4096d",
+ "slots": 12,
+ "ub": 4096,
+ "ctx": 8192,
+ "env": {
+  "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/mimo-v2.6-pro-rl-pack3",
+  "LLAMA_MOE_STREAM_PREFETCH": "2",
+  "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+  "LLAMA_MOE_STREAM_HINT_ONECOPY": "1",
+  "LLAMA_MOE_STREAM_HINT_TOPK": "1",
+  "GGML_META_GRAPH_CACHE": "1",
+  "LLAMA_MOE_STREAM_SKIP_WAVES": "1",
+  "LLAMA_MOE_STREAM_WAVE_CHUNK_KB": "1024",
+  "LLAMA_MOE_STREAM_WAVE_AHEAD": "4",
+  "LLAMA_MOE_STREAM_WAVE_NOCACHE": "1",
+  "LLAMA_MOE_STREAM_WAVE_SUMK": "1",
+  "LLAMA_MOE_STREAM_WAVE_DEFER": "1",
+  "LLAMA_MOE_STREAM_ROUTE_LEAN": "1",
+  "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN": "1"
+ },
+ "dir": "mimo_followup_20261201_024654_l12w4096d",
+ "turns": [
+  {
+   "turn": 0,
+   "wall_s": 47.4,
+   "timings": {
+    "cache_n": 0,
+    "prompt_n": 89,
+    "prompt_ms": 10281.899,
+    "prompt_per_token_ms": 115.52695505617977,
+    "prompt_per_second": 8.655988548418925,
+    "predicted_n": 256,
+    "predicted_ms": 37074.816,
+    "predicted_per_token_ms": 145.39143529411766,
+    "predicted_per_second": 6.877984235983801
+   },
+   "reasoning": "The Raman spectrum: strong bands at 1086, 712, 282, 155 cm\u207b\u00b9. Effervescence in dilute HCl \u2192 carbonate. Calcite's classic Raman: 1086 cm\u207b\u00b9 (\u03bd\u2081 symmetric stretch of CO\u2083\u00b2\u207b), 712 cm\u207b\u00b9 (\u03bd\u2084 in-plane bending), 282 cm\u207b\u00b9 (lattice mode, Ca\u2013CO\u2083 translation/libration), 155 cm\u207b\u00b9 (lattice mode). So calcite.\n\nAragonite: \u03bd\u2081 at 1085\u20131086 cm\u207b\u00b9 (nearly same), \u03bd\u2084 splits into doublet at 705 and 701 cm\u207b\u00b9 (two bands ~700\u2013706 cm\u207b\u00b9), lattice modes at 206 and 154 cm\u207b\u00b9 (and 180?). Actually aragonite Raman: 1085 (\u03bd\u2081), 705 (\u03bd\u2084), 701 (\u03bd\u2084), 206 (lattice), 154 (lattice).",
+   "content": ""
+  },
+  {
+   "turn": 1,
+   "wall_s": 19.1,
+   "timings": {
+    "cache_n": 344,
+    "prompt_n": 336,
+    "prompt_ms": 13849.62,
+    "prompt_per_token_ms": 41.21910714285715,
+    "prompt_per_second": 24.260593431444327,
+    "predicted_n": 32,
+    "predicted_ms": 5209.339,
+    "predicted_per_token_ms": 168.0431935483871,
+    "predicted_per_second": 5.950850962089432
+   },
+   "reasoning": "We need to identify: white mineral, rhombohedral, Ca and Mg roughly equal, Fe minor, Mn trace, no Sr. Reacts only",
+   "content": ""
+  },
+  {
+   "turn": 2,
+   "wall_s": 19.1,
+   "timings": {
+    "cache_n": 711,
+    "prompt_n": 368,
+    "prompt_ms": 13643.955,
+    "prompt_per_token_ms": 37.07596467391304,
+    "prompt_per_second": 26.971651548249756,
+    "predicted_n": 32,
+    "predicted_ms": 5464.154,
+    "predicted_per_token_ms": 176.26303225806453,
+    "predicted_per_second": 5.673339367814303
+   },
+   "reasoning": "Let me work through this carefully.\n\nPoint types:\n\n1. Strongest band moves between 1085 and 1097 cm\u207b\u00b9",
+   "content": ""
+  }
+ ],
+ "exit": 0,
+ "stream_hits": "remap calls = 22489, expert hits = 166130, misses = 52399 (18140 cold), hit rate = 76.02%",
+ "stream_io": "io per load = read 0.554 ms, upload 2.639 ms, total 3.196 ms (91634 loads, chunk 128 KiB, overlap, pinned)",
+ "stream_ram": "ram cache = 5278 slots (96.0 GiB, pinned), hits = 77611 of 84061 loads (92.33%)",
+ "aborted": null
+}

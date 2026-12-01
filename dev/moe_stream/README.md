@@ -2327,3 +2327,22 @@ The 6,144-token prompt of step 42, read exact with the deferred exchange and ste
 - **Larger micro-batches read a long prompt far faster: 4,096 tokens at 12 slots read the 6,144-token prompt in 66 s at 93.2 tok/s** (registered 90–105), 3.7 times 512-token batches and about 28 times one token a pass (31 minutes); 2,048 at 14 slots 74.8 tok/s (registered 60–70), 1,024 at 15 slots 45.8 (registered 40–45), 512 at 16 with the deferred exchange 25.1 (registered about 26). 11 slots at 4,096 were slower (85.6): waves of 5. Each micro-batch sweeps a layer's experts once, so fewer, larger ones sweep less, and at 2,048 tokens the waves hardly wait for loads any more (16 % of the read against 76 %).
 - **The slots matter little to the read** (13 against 14 slots at 2,048: 73.9 against 74.8 tok/s) and little to the answer after it (2.72–2.86 tok/s exact at 12–16 slots over 63 tokens, a few percent). The cost is the server's: the compute buffer is sized for the largest micro-batch at start, so a server set up for long prompts runs every answer with the fewer slots.
 - So: for chat (short follow-ups, long answers), 16 slots in 512-token batches; for reading long documents (long prompts, short answers), 12 slots in 4,096-token batches (14 in 2,048 if memory is tighter). At 4,096 tokens the two-card backend's fallback exchange buffer (sized for one wave's whole down projection, 768 MiB) failed to allocate on card 0 without harm: our exchanges never use it; at 2,048 it takes 384 MiB a card that sits unused, room a smarter sizing would give back. ("2 oom lines" in the chain's summary lines are the prompt's own words, these notes quoted back in the log, not errors.)
+
+## Step 47: what the long-document configuration costs a chat (2026-12-01, night)
+
+Step 46 found 12 slots in 4,096-token batches the fastest for reading long prompts; a server keeps one configuration, so what does it cost a conversation? `measure_followup.py` (now passing `-b` as at least `-ub`), step 38's three-turn conversation, arms `e12w4096d` and `l12w4096d` (12 slots, `-ub 4096`, the batched read's switches with the deferred exchange), against step 43's `e16wd` / `l16wd` (16 slots, `-ub 512`).
+
+**Registered 02:43, before it runs:** the follow-ups (336 and 368 tokens) are one micro-batch either way, but waves of 6 instead of 8 make about a third more waves: reading 5–10 % slower (exact 16–18 tok/s against 17.7 / 19.5). Generation at 12 slots against 16: about 6–10 % slower exact (3.05–3.15 against 3.33), 10–15 % leaned (the lean favours what is in the slots). So the long-document configuration costs a chat turn of 350 read + 500 written roughly 8–12 % (exact ~185 s against 169).
+
+### Step 47, result (2026-12-01 02:43–02:49, `results/followup_window_20261201_024341.json`, against step 43's `results/followup_window_20261201_002529.json`)
+
+| arm | slots / `-ub` | follow-ups, hot (336 / 368) | generation, first turn | after the follow-ups | read 350, write 500 | read 350, write 2,000 |
+|---|---|---|---|---|---|---|
+| exact, the chat configuration (`e16wd`) | 16 / 512 | 17.68 / 19.50 | 3.33 | 3.06 / 3.13 | **169 s** | **619 s** |
+| exact, the document configuration (`e12w4096d`) | 12 / 4,096 | 17.28 / 19.30 | 3.14 | 3.01 / 2.90 | 179 s | 657 s |
+| lean 1, the chat configuration (`l16wd`) | 16 / 512 | 27.10 / 30.03 | 8.13 | 6.64 / 6.25 | **74 s** | **258 s** |
+| lean 1, the document configuration (`l12w4096d`) | 12 / 4,096 | 24.26 / 26.97 | 6.88 | 5.95 / 5.67 | 86 s | 304 s |
+
+- **The document configuration costs a chat turn 6 % exact and 16 % leaned** (registered 8–12 % exact). Its follow-ups read 1–2 % slower exact (registered 5–10 %) and 10 % leaned; its generation is 5.7 % slower exact (registered 6–10 %) and 15 % leaned (registered 10–15 %): the lean favours what is in the slots, and 12 hold less.
+- It wins any turn that reads a long prompt: a 2,000-token question is one micro-batch at 4,096 tokens but four at 512, about 27 s against 80 s by step 46's rates (the table's 2,000-token column uses the follow-ups' rate and so leaves that out).
+- So the advice stands: **16 slots in 512-token batches for conversation, 12 slots in 4,096-token batches for long documents**; with prompts of a few thousand tokens and answers of a few hundred, the document configuration is the better one even for chat.
