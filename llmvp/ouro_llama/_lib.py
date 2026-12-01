@@ -1,0 +1,316 @@
+"""Load one ouro_llama bundle and declare the shim's C signatures (ouro_llama.h). ctypes over the shim only.
+
+A bundle is a directory with lib/ (the shim and its llama.cpp tree's libraries) and manifest.json, built by
+dev/llama_bindings/build_bundle.py. Which bundle: the argument to load(), else $OURO_LLAMA_BUNDLE; a bare name is
+looked up under $OURO_LLAMA_BACKENDS (default ~/llmvp_backends). One bundle per process: two libggml copies in one
+process would collide, so a second load() naming another bundle is an error.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import threading
+from ctypes import (
+    POINTER,
+    c_bool,
+    c_char_p,
+    c_double,
+    c_float,
+    c_int32,
+    c_int64,
+    c_size_t,
+    c_uint8,
+    c_uint32,
+    c_uint64,
+    c_void_p,
+)
+from pathlib import Path
+
+ABI_VERSION = 1
+
+# capability bits (ouro_llama.h)
+CAPS = {
+    "memory_api": 1 << 0,
+    "sampler_api": 1 << 1,
+    "state_seq_ext": 1 << 2,
+    "mtmd": 1 << 3,
+    "llama_ext": 1 << 4,
+    "split_tensor": 1 << 5,
+    "moe_stream": 1 << 6,
+    "swa_full": 1 << 7,
+    "kv_unified": 1 << 8,
+    "n_rs_seq": 1 << 9,
+    "load_mode": 1 << 10,
+}
+
+OK, ERR_UNKNOWN_KEY, ERR_UNSUPPORTED, ERR_BAD_VALUE, ERR_FULL, ERR_ARG = (
+    0,
+    -1,
+    -2,
+    -3,
+    -4,
+    -5,
+)
+
+# the tree's libraries, preloaded from the bundle in dependency order so nothing resolves outside it
+_PRELOAD = [
+    "ggml-base",
+    "ggml-cpu",
+    "ggml-blas",
+    "ggml-cuda",
+    "ggml-metal",
+    "ggml",
+    "llama",
+]
+
+_lock = threading.Lock()
+_loaded: "Bundle | None" = None
+
+c_float_p = POINTER(c_float)
+c_int32_p = POINTER(c_int32)
+c_uint8_p = POINTER(c_uint8)
+c_double_p = POINTER(c_double)
+LOG_CB = ctypes.CFUNCTYPE(None, c_int32, c_char_p, c_void_p)
+
+# name: (restype, argtypes)
+SIGNATURES: dict[str, tuple] = {
+    "ouro_abi_version": (c_int32, []),
+    "ouro_caps": (c_uint64, []),
+    "ouro_build_info": (c_char_p, []),
+    "ouro_last_error": (c_char_p, []),
+    "ouro_backend_init": (None, []),
+    "ouro_backend_free": (None, []),
+    "ouro_log_set": (None, [LOG_CB, c_void_p]),
+    # options
+    "ouro_params_new": (c_void_p, [c_int32]),
+    "ouro_params_free": (None, [c_void_p]),
+    "ouro_params_set_int": (c_int32, [c_void_p, c_char_p, c_int64]),
+    "ouro_params_set_float": (c_int32, [c_void_p, c_char_p, c_double]),
+    "ouro_params_set_bool": (c_int32, [c_void_p, c_char_p, c_bool]),
+    "ouro_params_set_str": (c_int32, [c_void_p, c_char_p, c_char_p]),
+    "ouro_params_set_floats": (c_int32, [c_void_p, c_char_p, c_float_p, c_int32]),
+    "ouro_params_add_kv_override": (
+        c_int32,
+        [c_void_p, c_char_p, c_int32, c_int64, c_double, c_char_p],
+    ),
+    "ouro_params_keys": (c_char_p, [c_int32]),
+    # model
+    "ouro_model_load": (c_void_p, [c_char_p, c_void_p]),
+    "ouro_model_free": (None, [c_void_p]),
+    "ouro_model_raw": (c_void_p, [c_void_p]),
+    "ouro_model_int": (c_int64, [c_void_p, c_char_p, POINTER(c_bool)]),
+    "ouro_model_flag": (c_bool, [c_void_p, c_char_p]),
+    "ouro_model_size": (c_uint64, [c_void_p]),
+    "ouro_model_n_params": (c_uint64, [c_void_p]),
+    "ouro_model_rope_freq_scale_train": (c_float, [c_void_p]),
+    "ouro_model_desc": (c_int32, [c_void_p, c_char_p, c_size_t]),
+    "ouro_model_meta_count": (c_int32, [c_void_p]),
+    "ouro_model_meta_key": (c_int32, [c_void_p, c_int32, c_char_p, c_size_t]),
+    "ouro_model_meta_val": (c_int32, [c_void_p, c_int32, c_char_p, c_size_t]),
+    "ouro_model_meta_get": (c_int32, [c_void_p, c_char_p, c_char_p, c_size_t]),
+    "ouro_model_chat_template": (c_char_p, [c_void_p, c_char_p]),
+    "ouro_model_target_layer_ids": (c_int32, [c_void_p, c_int32_p, c_int32]),
+    # vocab
+    "ouro_vocab_special": (c_int32, [c_void_p, c_char_p]),
+    "ouro_token_is_eog": (c_bool, [c_void_p, c_int32]),
+    "ouro_token_is_control": (c_bool, [c_void_p, c_int32]),
+    "ouro_token_attr": (c_int32, [c_void_p, c_int32]),
+    "ouro_token_score": (c_float, [c_void_p, c_int32]),
+    "ouro_token_text": (c_char_p, [c_void_p, c_int32]),
+    "ouro_tokenize": (
+        c_int32,
+        [c_void_p, c_char_p, c_int32, c_int32_p, c_int32, c_bool, c_bool],
+    ),
+    "ouro_token_to_piece": (
+        c_int32,
+        [c_void_p, c_int32, c_char_p, c_int32, c_int32, c_bool],
+    ),
+    "ouro_detokenize": (
+        c_int32,
+        [c_void_p, c_int32_p, c_int32, c_char_p, c_int32, c_bool, c_bool],
+    ),
+    # context
+    "ouro_context_new": (c_void_p, [c_void_p, c_void_p]),
+    "ouro_context_free": (None, [c_void_p]),
+    "ouro_context_raw": (c_void_p, [c_void_p]),
+    "ouro_context_int": (c_int64, [c_void_p, c_char_p, POINTER(c_bool)]),
+    "ouro_set_causal_attn": (None, [c_void_p, c_bool]),
+    "ouro_set_embeddings": (None, [c_void_p, c_bool]),
+    "ouro_set_n_threads": (None, [c_void_p, c_int32, c_int32]),
+    "ouro_synchronize": (None, [c_void_p]),
+    "ouro_decode": (c_int32, [c_void_p, c_void_p]),
+    "ouro_encode": (c_int32, [c_void_p, c_void_p]),
+    "ouro_get_logits": (c_float_p, [c_void_p]),
+    "ouro_get_logits_ith": (c_float_p, [c_void_p, c_int32]),
+    "ouro_get_embeddings": (c_float_p, [c_void_p]),
+    "ouro_get_embeddings_ith": (c_float_p, [c_void_p, c_int32]),
+    "ouro_get_embeddings_seq": (c_float_p, [c_void_p, c_int32]),
+    "ouro_set_embeddings_layer_inp": (c_int32, [c_void_p, c_uint32, c_bool]),
+    "ouro_set_embeddings_nextn": (c_int32, [c_void_p, c_bool, c_bool]),
+    "ouro_get_embeddings_nextn": (c_float_p, [c_void_p]),
+    "ouro_get_embeddings_nextn_ith": (c_float_p, [c_void_p, c_int32]),
+    "ouro_get_embeddings_layer_inp": (c_float_p, [c_void_p, c_uint32]),
+    # memory
+    "ouro_memory_clear": (None, [c_void_p, c_bool]),
+    "ouro_memory_seq_rm": (c_bool, [c_void_p, c_int32, c_int32, c_int32]),
+    "ouro_memory_seq_cp": (None, [c_void_p, c_int32, c_int32, c_int32, c_int32]),
+    "ouro_memory_seq_keep": (None, [c_void_p, c_int32]),
+    "ouro_memory_seq_add": (None, [c_void_p, c_int32, c_int32, c_int32, c_int32]),
+    "ouro_memory_seq_div": (None, [c_void_p, c_int32, c_int32, c_int32, c_int32]),
+    "ouro_memory_seq_pos_min": (c_int32, [c_void_p, c_int32]),
+    "ouro_memory_seq_pos_max": (c_int32, [c_void_p, c_int32]),
+    "ouro_memory_can_shift": (c_bool, [c_void_p]),
+    # state
+    "ouro_state_size": (c_size_t, [c_void_p]),
+    "ouro_state_get": (c_size_t, [c_void_p, c_uint8_p, c_size_t]),
+    "ouro_state_set": (c_size_t, [c_void_p, c_uint8_p, c_size_t]),
+    "ouro_state_seq_size": (c_size_t, [c_void_p, c_int32, c_uint32]),
+    "ouro_state_seq_get": (
+        c_size_t,
+        [c_void_p, c_uint8_p, c_size_t, c_int32, c_uint32],
+    ),
+    "ouro_state_seq_set": (
+        c_size_t,
+        [c_void_p, c_uint8_p, c_size_t, c_int32, c_uint32],
+    ),
+    # performance
+    "ouro_perf": (c_int32, [c_void_p, c_double_p, c_int32]),
+    "ouro_perf_reset": (None, [c_void_p]),
+    # batch
+    "ouro_batch_new": (c_void_p, [c_int32, c_int32, c_int32, c_int32]),
+    "ouro_batch_free": (None, [c_void_p]),
+    "ouro_batch_reset": (None, [c_void_p]),
+    "ouro_batch_n_tokens": (c_int32, [c_void_p]),
+    "ouro_batch_capacity": (c_int32, [c_void_p]),
+    "ouro_batch_add_token": (
+        c_int32,
+        [c_void_p, c_int32, c_int32, c_int32_p, c_int32, c_bool],
+    ),
+    "ouro_batch_add_tokens": (
+        c_int32,
+        [c_void_p, c_int32_p, c_int32_p, c_int32, c_int32_p, c_int32, c_uint8_p],
+    ),
+    "ouro_batch_add_embd": (
+        c_int32,
+        [c_void_p, c_float_p, c_int32_p, c_int32, c_int32_p, c_int32, c_uint8_p],
+    ),
+    "ouro_batch_set_logits": (c_int32, [c_void_p, c_int32, c_bool]),
+    "ouro_batch_pos": (c_int32, [c_void_p, c_int32]),
+    "ouro_batch_token": (c_int32, [c_void_p, c_int32]),
+    "ouro_batch_raw": (c_void_p, [c_void_p]),
+}
+
+
+class OuroError(RuntimeError):
+    """A shim call failed; the message is the shim's ouro_last_error()."""
+
+
+class UnknownOption(OuroError, KeyError):
+    """An option name the shim does not know (a misspelling never passes silently)."""
+
+
+class UnsupportedOption(OuroError):
+    """An option this llama.cpp tree does not have."""
+
+
+def backends_root() -> Path:
+    return Path(
+        os.environ.get("OURO_LLAMA_BACKENDS", Path.home() / "llmvp_backends")
+    ).expanduser()
+
+
+def resolve_bundle(bundle: str | os.PathLike | None) -> Path:
+    name = bundle if bundle is not None else os.environ.get("OURO_LLAMA_BUNDLE")
+    if not name:
+        raise OuroError(
+            "no ouro_llama bundle named: pass one to load() or set OURO_LLAMA_BUNDLE"
+        )
+    p = Path(name).expanduser()
+    if not (p.is_absolute() or os.sep in str(name)):
+        p = backends_root() / str(name)
+    if not (p / "lib").is_dir() or not (p / "manifest.json").is_file():
+        raise OuroError(f"{p} is not a bundle (lib/ and manifest.json expected)")
+    return p.resolve()
+
+
+class Bundle:
+    def __init__(self, path: Path):
+        self.path = path
+        self.manifest = json.loads((path / "manifest.json").read_text())
+        libdir = path / "lib"
+        self._deps = []
+        for base in _PRELOAD:
+            f = libdir / f"lib{base}.so"
+            if f.exists():
+                self._deps.append(ctypes.CDLL(str(f), mode=ctypes.RTLD_GLOBAL))
+        self.lib = ctypes.CDLL(
+            str(libdir / "libouro_llama.so"), mode=ctypes.RTLD_GLOBAL
+        )
+        for name, (res, args) in SIGNATURES.items():
+            fn = getattr(self.lib, name)
+            fn.restype = res
+            fn.argtypes = args
+        abi = self.lib.ouro_abi_version()
+        if abi != ABI_VERSION:
+            raise OuroError(
+                f"bundle {path} has shim ABI {abi}, this package speaks {ABI_VERSION}"
+            )
+        self.caps_bits = int(self.lib.ouro_caps())
+        self.build_info = json.loads(self.lib.ouro_build_info().decode())
+        self._log_cb = None  # keeps the ctypes callback alive
+        self.lib.ouro_backend_init()
+
+    def has(self, cap: str) -> bool:
+        return bool(self.caps_bits & CAPS[cap])
+
+    def caps(self) -> list[str]:
+        return [k for k, bit in CAPS.items() if self.caps_bits & bit]
+
+    def last_error(self) -> str:
+        e = self.lib.ouro_last_error()
+        return e.decode(errors="replace") if e else ""
+
+    def option_keys(self, kind: int) -> dict[str, bool]:
+        out = {}
+        for line in (self.lib.ouro_params_keys(kind) or b"").decode().splitlines():
+            k, _, v = line.partition("\t")
+            out[k] = v == "1"
+        return out
+
+    def set_log(self, fn) -> None:
+        """fn(level: int, text: str) or None for llama.cpp's own stderr logging."""
+        if fn is None:
+            self._log_cb = None
+            self.lib.ouro_log_set(ctypes.cast(None, LOG_CB), None)
+            return
+
+        def tramp(level, text, _user):
+            try:
+                fn(int(level), text.decode(errors="replace") if text else "")
+            except Exception:  # never raise through C
+                pass
+
+        self._log_cb = LOG_CB(tramp)
+        self.lib.ouro_log_set(self._log_cb, None)
+
+
+def load(bundle: str | os.PathLike | None = None) -> Bundle:
+    """The process's bundle, loading it on first use."""
+    global _loaded
+    with _lock:
+        if _loaded is not None:
+            if bundle is not None and resolve_bundle(bundle) != _loaded.path:
+                raise OuroError(
+                    f"this process already runs bundle {_loaded.path}; one bundle per process"
+                )
+            return _loaded
+        _loaded = Bundle(resolve_bundle(bundle))
+        return _loaded
+
+
+def loaded() -> Bundle:
+    if _loaded is None:
+        return load()
+    return _loaded

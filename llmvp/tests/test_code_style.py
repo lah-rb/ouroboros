@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 LLMVP = Path(__file__).resolve().parent.parent
-TARGETS = ["api", "core", "inference", "formats", "tests"]
+TARGETS = ["api", "core", "inference", "formats", "ouro_llama", "tests"]
 
 
 @pytest.mark.parametrize("target", TARGETS)

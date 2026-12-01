@@ -1,0 +1,118 @@
+"""ouro_llama, LLMVP's own llama.cpp bindings (dev/llama_bindings/PLAN.md, 2026-12-01).
+
+The bundle-loading checks run in a subprocess: one bundle per process, and this suite's process may hold the
+llama-cpp-python fork's libraries. They need a built bundle (default fork-b11372, or $OURO_LLAMA_TEST_BUNDLE) and
+skip without one; they load no model, so no GPU memory is used beyond the backend's own init.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+
+from ouro_llama._lib import OuroError, resolve_bundle
+
+LLMVP = Path(__file__).resolve().parents[1]
+BUNDLE = os.environ.get("OURO_LLAMA_TEST_BUNDLE", "fork-b11372")
+
+
+def _bundle_path() -> Path | None:
+    try:
+        return resolve_bundle(BUNDLE)
+    except OuroError:
+        return None
+
+
+def test_resolve_bundle_requires_a_name(monkeypatch):
+    monkeypatch.delenv("OURO_LLAMA_BUNDLE", raising=False)
+    with pytest.raises(OuroError, match="no ouro_llama bundle named"):
+        resolve_bundle(None)
+
+
+def test_resolve_bundle_rejects_a_directory_that_is_not_a_bundle(tmp_path):
+    with pytest.raises(OuroError, match="is not a bundle"):
+        resolve_bundle(tmp_path)
+
+
+def test_resolve_bundle_looks_names_up_under_the_backends_root(tmp_path, monkeypatch):
+    b = tmp_path / "mine"
+    (b / "lib").mkdir(parents=True)
+    (b / "manifest.json").write_text("{}")
+    monkeypatch.setenv("OURO_LLAMA_BACKENDS", str(tmp_path))
+    assert resolve_bundle("mine") == b.resolve()
+
+
+CONTRACT = textwrap.dedent("""
+    import ouro_llama as ol
+    from ouro_llama import _lib
+    b = ol.load(BUNDLE)
+    assert b.lib.ouro_abi_version() == _lib.ABI_VERSION
+    assert b.has("memory_api"), b.caps()
+    mk, ck = b.option_keys(0), b.option_keys(1)
+    assert mk["n_gpu_layers"] and mk["tensor_split"] and ck["n_ctx"] and ck["flash_attn"], (mk, ck)
+    assert ("moe_stream_slots" in mk) and (mk["moe_stream_slots"] == b.has("moe_stream"))
+
+    def raises(exc, fn):
+        try:
+            fn()
+        except exc:
+            return
+        raise AssertionError(f"{fn} did not raise {exc.__name__}")
+
+    from ouro_llama.core import _Params, MODEL, CONTEXT
+    raises(ol.UnknownOption, lambda: _Params(CONTEXT, {"n_ctxx": 4096}))      # a misspelling is an error
+    raises(ValueError, lambda: _Params(CONTEXT, {"flash_attn": "sometimes"}))  # an unknown enum name
+    raises(ValueError, lambda: _Params(CONTEXT, {"n_ctx": "4096"}))            # the wrong type
+    raises(ValueError, lambda: _Params(CONTEXT, {"type_k": "q9_9"}))
+    _Params(CONTEXT, {"n_ctx": 4096, "flash_attn": "on", "type_k": "q8_0", "swa_full": True}).close()
+    _Params(MODEL, {"n_gpu_layers": -1, "split_mode": "layer", "tensor_split": [1.0, 1.0], "use_mmap": False}).close()
+    if not b.has("moe_stream"):
+        raises(ol.UnsupportedOption, lambda: _Params(MODEL, {"moe_stream_slots": 16}))
+
+    bt = ol.Batch(4, 0, 2)
+    assert bt.n_tokens() == 0 and bt.capacity() == 4 and bt.space_left() == 4
+    assert bt.add_token(11, 0, [0], False) == 0
+    assert bt.add_sequence([12, 13], [1, 2], [0, 1], [False, True]) == 1
+    assert bt.n_tokens() == 3 and bt.pos(2) == 2 and bt.token(1) == 12
+    raises(IndexError, lambda: bt.add_sequence([1, 2], [3, 4], [0], [False, False]))
+    raises(ValueError, lambda: bt.add_token(1, 3, [2], False))          # seq id past n_seq_max
+    raises(ValueError, lambda: bt.add_token(1, 3, [], False))
+    raises(ValueError, lambda: bt.add_sequence([1], [3, 4], [0], [False]))
+    bt.reset()
+    assert bt.n_tokens() == 0
+    bt.close()
+
+    eb = ol.Batch(2, 8, 1)
+    import numpy as np
+    assert eb.add_embeddings(np.ones((2, 8), np.float32), [0, 1], [0], [False, True]) == 0
+    raises(ValueError, lambda: eb.add_embeddings(np.ones(7, np.float32), [2], [0]))
+    eb.close()
+    print("CONTRACT OK")
+    """)
+
+
+@pytest.mark.skipif(
+    _bundle_path() is None,
+    reason=f"no ouro_llama bundle {BUNDLE!r} built on this machine",
+)
+def test_bundle_contract_in_a_fresh_process():
+    env = dict(os.environ)
+    env.setdefault(
+        "CUDA_VISIBLE_DEVICES", ""
+    )  # no GPU needed: the backend registers no devices
+    r = subprocess.run(
+        [sys.executable, "-c", f"BUNDLE = {str(_bundle_path())!r}\n" + CONTRACT],
+        cwd=str(LLMVP),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert r.returncode == 0 and "CONTRACT OK" in r.stdout, (
+        r.stdout[-2000:] + r.stderr[-4000:]
+    )
