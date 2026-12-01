@@ -19,6 +19,13 @@ Two ways to name the tree:
 The default flags are the llama-cpp-python fork's (its CMakeLists forces shared libraries, common on, examples /
 tests / server / curl off) plus mtmd from tools/, with gcc-13 as the host compiler (the fork's 0.4.2 wheel was built
 with gcc 13.3) and sm_86 (both CUDA machines). An existing bundle of the same name is moved aside, never deleted.
+
+On macOS (the Mac's Metal bundles, 2026-12-01) the defaults follow the fork's Apple build instead: clang, no CUDA,
+Metal with bf16 and the embedded Metal library, arm64, Accelerate BLAS (llama.cpp's Apple default); the libraries
+are dylibs whose LC_RPATH becomes @loader_path, re-signed ad hoc (editing a Mach-O breaks its arm64 signature).
+
+    python dev/llama_bindings/build_bundle.py --name fork-b11372 \
+        --repo ~/build/llama-cpp-python-042/vendor/llama.cpp --commit cb7934c52      # on the Mac
 """
 
 from __future__ import annotations
@@ -34,6 +41,8 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+MAC = sys.platform == "darwin"
+SUFFIX = ".dylib" if MAC else ".so"
 SHIM_SRC = REPO / "llmvp" / "ouro_llama" / "shim"
 LIB_BASES = ["ggml-base", "ggml-cpu", "ggml-cuda", "ggml-metal", "ggml-blas", "ggml", "llama", "mtmd"]
 
@@ -42,6 +51,9 @@ FORK_FLAGS = [
     "-DLLAMA_BUILD_EXAMPLES=OFF", "-DLLAMA_BUILD_TESTS=OFF", "-DLLAMA_BUILD_SERVER=OFF", "-DLLAMA_CURL=OFF",
     "-DCMAKE_BUILD_RPATH_USE_ORIGIN=ON",
 ]
+# the fork's CMakeLists on APPLE (llama-cpp-python 0.4.2): Metal, bf16, the embedded Metal library, host arch
+MAC_FLAGS = ["-DGGML_METAL=ON", "-DGGML_METAL_USE_BF16=ON", "-DGGML_METAL_EMBED_LIBRARY=ON",
+             "-DCMAKE_OSX_ARCHITECTURES=arm64"]
 
 
 def run(cmd: list[str], cwd: Path | None = None, env: dict | None = None) -> str:
@@ -73,8 +85,36 @@ def nvcc_version() -> str:
         return "absent"
 
 
+def copy_dylib(build_bin: Path, base: str, dest: Path) -> list[str]:
+    """macOS: copy lib<base>.dylib's real file, recreate its install-name and dev links, replace the build tree's
+    LC_RPATH entries with @loader_path, and re-sign ad hoc."""
+    dev = build_bin / f"lib{base}.dylib"
+    if not dev.exists():
+        return []
+    real = dev.resolve()
+    out = dest / real.name
+    shutil.copy2(real, out)
+    os.chmod(out, 0o755)
+    install = subprocess.run(["otool", "-D", str(real)], text=True, capture_output=True).stdout.splitlines()
+    install_name = Path(install[1].strip()).name if len(install) > 1 else real.name
+    lines = subprocess.run(["otool", "-l", str(out)], text=True, capture_output=True).stdout.splitlines()
+    rpaths = [lines[i + 2].split()[1] for i, ln in enumerate(lines)
+              if ln.strip() == "cmd LC_RPATH" and i + 2 < len(lines) and lines[i + 2].strip().startswith("path ")]
+    for rp in rpaths:
+        run(["install_name_tool", "-delete_rpath", rp, str(out)])
+    run(["install_name_tool", "-add_rpath", "@loader_path", str(out)])
+    run(["codesign", "--force", "--sign", "-", str(out)])
+    names = [real.name]
+    for link in {install_name, dev.name} - {real.name, ""}:
+        (dest / link).symlink_to(real.name)
+        names.append(link)
+    return names
+
+
 def copy_lib(build_bin: Path, base: str, dest: Path) -> list[str]:
     """Copy lib<base>.so's real file into dest, recreate its soname and dev links, set RUNPATH $ORIGIN."""
+    if MAC:
+        return copy_dylib(build_bin, base, dest)
     dev = build_bin / f"lib{base}.so"
     if not dev.exists():
         return []
@@ -101,10 +141,10 @@ def main() -> None:
     ap.add_argument("--patches", nargs="*", default=[], help="patch scripts already applied to --tree (recorded)")
     ap.add_argument("--trees-root", type=Path, default=Path.home() / "build" / "ouro_trees")
     ap.add_argument("--bundles-root", type=Path, default=Path.home() / "llmvp_backends")
-    ap.add_argument("--cuda-arch", default="86-real", help="'' for a build without CUDA")
-    ap.add_argument("--cc", default="gcc-13")
-    ap.add_argument("--cxx", default="g++-13")
-    ap.add_argument("--jobs", type=int, default=20)
+    ap.add_argument("--cuda-arch", default="" if MAC else "86-real", help="'' for a build without CUDA")
+    ap.add_argument("--cc", default="clang" if MAC else "gcc-13")
+    ap.add_argument("--cxx", default="clang++" if MAC else "g++-13")
+    ap.add_argument("--jobs", type=int, default=min(20, os.cpu_count() or 8))
     ap.add_argument("--cmake-arg", action="append", default=[], help="extra -D arguments for the tree")
     a = ap.parse_args()
 
@@ -123,12 +163,15 @@ def main() -> None:
 
     env = dict(os.environ)
     cmake_args = list(FORK_FLAGS) + [f"-DCMAKE_C_COMPILER={a.cc}", f"-DCMAKE_CXX_COMPILER={a.cxx}"]
+    if MAC:
+        cmake_args += MAC_FLAGS
     if a.cuda_arch:
         cmake_args += ["-DGGML_CUDA=ON", f"-DCMAKE_CUDA_ARCHITECTURES={a.cuda_arch}"]
     cmake_args += a.cmake_arg
     if not a.no_build_tree:
         run(["cmake", "-S", tree, "-B", build, "-G", "Ninja", *cmake_args], env=env)
         targets = ["llama", "ggml", "ggml-base", "ggml-cpu", "mtmd"] + (["ggml-cuda"] if a.cuda_arch else [])
+        targets += ["ggml-metal", "ggml-blas"] if MAC else []
         run(["cmake", "--build", build, "-j", str(a.jobs), "--target", *targets], env=env)
     build_bin = build / "bin"
 
@@ -150,13 +193,13 @@ def main() -> None:
     libs: list[str] = []
     for base in LIB_BASES:
         libs += copy_lib(build_bin, base, staging / "lib")
-    shim = shim_build / "libouro_llama.so"
+    shim = shim_build / f"libouro_llama{SUFFIX}"
     shutil.copy2(shim, staging / "lib" / shim.name)
     libs.append(shim.name)
 
     # the shim's own report of what this tree can do, loaded from the staged bundle alone
-    for base in ["ggml-base", "ggml-cpu", "ggml-cuda", "ggml", "llama"]:
-        p = staging / "lib" / f"lib{base}.so"
+    for base in ["ggml-base", "ggml-cpu", "ggml-blas", "ggml-cuda", "ggml-metal", "ggml", "llama"]:
+        p = staging / "lib" / f"lib{base}{SUFFIX}"
         if p.exists():
             ctypes.CDLL(str(p), mode=ctypes.RTLD_GLOBAL)
     lib = ctypes.CDLL(str(staging / "lib" / shim.name))
@@ -176,6 +219,7 @@ def main() -> None:
         "cmake_args": cmake_args if not a.no_build_tree else "taken as built",
         "compilers": {"cc": version(a.cc), "cxx": version(a.cxx), "nvcc": nvcc_version()},
         "cuda_arch": a.cuda_arch,
+        "platform": sys.platform,
         "shim": info,
         "libs": sorted(libs),
     }

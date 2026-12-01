@@ -127,4 +127,9 @@ target_compile_definitions(ouro_llama PRIVATE ${OURO_DEFS})
 target_compile_options(ouro_llama PRIVATE -Wall -Wextra -Wno-unused-parameter)
 target_link_libraries(ouro_llama PRIVATE "${LIB_LLAMA}" "${LIB_GGML}" "${LIB_GGML_BASE}" ${LIB_MTMD} ${CMAKE_DL_LIBS})
 # a bundle keeps the shim beside the tree's libraries
-set_target_properties(ouro_llama PROPERTIES BUILD_RPATH "\$ORIGIN" INSTALL_RPATH "\$ORIGIN" BUILD_WITH_INSTALL_RPATH ON)
+if (APPLE)
+    set_target_properties(ouro_llama PROPERTIES BUILD_RPATH "@loader_path" INSTALL_RPATH "@loader_path"
+        BUILD_WITH_INSTALL_RPATH ON MACOSX_RPATH ON)
+else()
+    set_target_properties(ouro_llama PROPERTIES BUILD_RPATH "\$ORIGIN" INSTALL_RPATH "\$ORIGIN" BUILD_WITH_INSTALL_RPATH ON)
+endif()

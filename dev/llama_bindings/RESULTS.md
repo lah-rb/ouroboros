@@ -334,3 +334,39 @@ decode (a period-2 cycle; 0 of 34 numbers). Production falls back to region mode
 holds 31 of the 400 numbers. On the other differing pages it wins (20 vs 2 numbers, 6 vs 2). Adopting it is a
 two-variable change to a production OCR prompt (the schema's wrappers and the image order), so it is the operator's
 call; recommended, with a larger set first.
+
+## M4, the Mac: a Metal bundle and gate (a) on Metal (2026-12-01)
+
+The operator (2026-12-01): "The mac is free for testing and M4."
+
+**The Mac's repository is its own line.** Its `ingest-workspace-and-tb-comparison` is 149 commits ahead of origin
+(the latest at 14:41 today: "Proactive refresh", "Drafting by load", engine work), and none of them are on the box,
+whose line left origin at the same commit (963e9e96, 10-12). Merging the two lines is the operator's call, so the
+Mac's checkout was not touched. The box's tree (`llmvp/`, `dev/llama_bindings/`, `dev/caching/` at 559ee825 plus
+this port) went to `~/build/ouro_box` on the Mac (`BOX_COMMIT` records it), run with the Mac's own LLMVP venv
+(Python 3.12, the fork 0.4.2 at 528cf24, the same fork commit as the box's).
+
+**The port.** `_lib.py` loads `.dylib` bundles on macOS. The shim's CMake sets `@loader_path` on Apple.
+`build_bundle.py` gained a macOS branch: clang, no CUDA, the fork's Apple flags (Metal, bf16, the embedded Metal
+library, arm64; Accelerate BLAS is llama.cpp's Apple default), dylibs copied with their install-name links, the build
+tree's LC_RPATH entries replaced by `@loader_path`, then re-signed ad hoc. `neutrality.py` and `m3_parity.py` point
+the fork at a bundle with its own override variables (`LLAMA_CPP_LIB_PATH`, `MTMD_CPP_LIB`) and read dyld's image
+list in place of `/proc/self/maps`. The box is unchanged: `neutrality.py` on qwen25-7b after the port is identical.
+
+**The bundle.** `~/llmvp_backends/fork-b11372` on the Mac: cb7934c52 (the Mac fork's vendored commit, as on the
+box), Apple clang 21.0.0, caps 8127 (the CUDA bundle's). It built first time.
+
+**Gate (a) on Metal PASSED** (`neutrality.py --drift`, runs `~/tmp/llama_bindings/neutrality_mac_smoke/` and
+`neutrality_mac_m4/` on the Mac). Logits and greedy text are bit-identical, the fork's Python over the bundle against
+ouro_llama over the same bundle, on five families:
+
+| model | family | identical: gate / drift |
+|---|---|---|
+| Qwen3.5-0.8B Q8_0 | hybrid (Gated DeltaNet) | yes / yes |
+| gemma-4-31B QAT Q4_0 | iSWA, no swa_full | yes / yes |
+| Muse-Glimmer-30B Q8_0 | the Mac's muse: swa_full + kv_unified | yes / yes |
+| Qwen3-Coder-Next APEX | qwen3next hybrid MoE | yes / yes |
+| gpt-oss-120B F16 | iSWA MoE, swa_full + kv_unified | yes / yes |
+
+Drift (the fork on its own installed dylibs against ouro on the bundle) is identical too, so the bundle reproduces
+the fork's own Metal wheel bit for bit.

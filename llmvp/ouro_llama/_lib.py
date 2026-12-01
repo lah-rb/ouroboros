@@ -11,6 +11,7 @@ from __future__ import annotations
 import ctypes
 import json
 import os
+import sys
 import threading
 from ctypes import (
     POINTER,
@@ -55,6 +56,9 @@ OK, ERR_UNKNOWN_KEY, ERR_UNSUPPORTED, ERR_BAD_VALUE, ERR_FULL, ERR_ARG = (
     -4,
     -5,
 )
+
+# a bundle's shared-library suffix: Metal bundles (the Mac) are Mach-O dylibs
+LIB_SUFFIX = ".dylib" if sys.platform == "darwin" else ".so"
 
 # the tree's libraries, preloaded from the bundle in dependency order so nothing resolves outside it
 _PRELOAD = [
@@ -337,14 +341,14 @@ class Bundle:
         self._deps = []
         self.llama_lib = None  # the tree's libllama (resolves libggml's symbols too, e.g. device enumeration)
         for base in _PRELOAD:
-            f = libdir / f"lib{base}.so"
+            f = libdir / f"lib{base}{LIB_SUFFIX}"
             if f.exists():
                 h = ctypes.CDLL(str(f), mode=ctypes.RTLD_GLOBAL)
                 self._deps.append(h)
                 if base == "llama":
                     self.llama_lib = h
         self.lib = ctypes.CDLL(
-            str(libdir / "libouro_llama.so"), mode=ctypes.RTLD_GLOBAL
+            str(libdir / f"libouro_llama{LIB_SUFFIX}"), mode=ctypes.RTLD_GLOBAL
         )
         for name, (res, args) in SIGNATURES.items():
             fn = getattr(self.lib, name)

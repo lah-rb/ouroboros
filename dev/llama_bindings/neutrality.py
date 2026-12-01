@@ -37,6 +37,7 @@ REPO = Path(__file__).resolve().parents[2]
 LLMVP = REPO / "llmvp"
 PYTHON = LLMVP / ".venv" / "bin" / "python"
 CUDA_LIBS = Path.home() / "cuda-libs"
+MAC = sys.platform == "darwin"
 # a frozen copy of PLAN.md as M1 ran it (its sha is in every record); never edit it, or runs stop comparing
 PROMPT_FILE = Path(__file__).resolve().parent / "neutrality_prompt.txt"
 
@@ -65,6 +66,54 @@ MODELS = {
                "ctx_checkpoints": 0},
     },
 }
+
+# the Mac (Metal, one device; 2026-12-01): the families its disk holds
+LMS = "~/.lmstudio/models"
+MAC_MODELS = {
+    "qwen35-0.8b": {  # hybrid (Gated DeltaNet + attention)
+        "path": "~/models/unsloth/Qwen3.5-0.8B-GGUF/Qwen3.5-0.8B-Q8_0.gguf",
+        "kw": {"n_ctx": 8192, "n_gpu_layers": -1, "split_mode": 0, "main_gpu": 0, "flash_attn_type": -1,
+               "n_batch": 2048, "n_seq_max": 4, "ctx_checkpoints": 0},
+    },
+    "gemma4-31b": {  # iSWA without swa_full
+        "path": f"{LMS}/lmstudio-community/gemma-4-31B-it-QAT-GGUF/gemma-4-31B-it-QAT-Q4_0.gguf",
+        "kw": {"n_ctx": 8192, "n_gpu_layers": -1, "split_mode": 0, "main_gpu": 0, "flash_attn_type": -1,
+               "n_batch": 2048, "n_seq_max": 4, "swa_full": False},
+    },
+    "muse-30b-q8": {  # the Mac's muse: swa_full + kv_unified as its config
+        "path": f"{LMS}/unsloth/Muse-Glimmer-30B-GGUF/Muse-Glimmer-30B-Q8_0.gguf",
+        "kw": {"n_ctx": 32768, "n_gpu_layers": -1, "split_mode": 0, "main_gpu": 0, "flash_attn_type": -1,
+               "n_batch": 2048, "n_seq_max": 4, "swa_full": True, "kv_unified": True, "ctx_checkpoints": 0},
+    },
+    "gpt-oss-120b": {  # iSWA MoE, F16: swa_full + kv_unified
+        "path": f"{LMS}/unsloth/gpt-oss-120b-GGUF/gpt-oss-120b-F16.gguf",
+        "kw": {"n_ctx": 16384, "n_gpu_layers": -1, "split_mode": 0, "main_gpu": 0, "flash_attn_type": -1,
+               "n_batch": 2048, "n_seq_max": 4, "swa_full": True, "kv_unified": True},
+    },
+    "qwen3next-coder": {  # qwen3next hybrid MoE
+        "path": f"{LMS}/mudler/Qwen3-Coder-Next-APEX-GGUF/Qwen3-Coder-Next-APEX-I-Balanced.gguf",
+        "kw": {"n_ctx": 8192, "n_gpu_layers": -1, "split_mode": 0, "main_gpu": 0, "flash_attn_type": -1,
+               "n_batch": 2048, "n_seq_max": 4, "ctx_checkpoints": 0},
+    },
+}
+if MAC:
+    MODELS = MAC_MODELS
+
+
+def env_fork_on(bundle: Path) -> dict:
+    """The fork's Python computing with the bundle's libraries."""
+    if MAC:  # the fork's own override variables (its _ggml.py still maps its packaged libggml, unused here)
+        return {"LLAMA_CPP_LIB_PATH": str(bundle / "lib"), "MTMD_CPP_LIB": str(bundle / "lib" / "libmtmd.dylib")}
+    return {"LD_LIBRARY_PATH": f"{bundle / 'lib'}:{CUDA_LIBS}"}
+
+
+def env_ouro(bundle: Path) -> dict:
+    return ({} if MAC else {"LD_LIBRARY_PATH": str(CUDA_LIBS)}) | {"OURO_LLAMA_BUNDLE": str(bundle)}
+
+
+def env_fork_installed() -> dict:
+    return {} if MAC else {"LD_LIBRARY_PATH": str(CUDA_LIBS)}
+
 
 K_PREFILL_ROWS = 8   # logits rows kept from the prefill's tail
 CHUNK = 1024         # prefill chunk (two ubatches of 512 each)
@@ -341,6 +390,14 @@ def PROTOCOL(A, prompt: bytes) -> tuple[dict, dict]:
 
 
 def mapped_libs() -> list[str]:
+    if MAC:  # dyld's image list
+        import ctypes
+        libc = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+        libc._dyld_image_count.restype = ctypes.c_uint32
+        libc._dyld_get_image_name.restype = ctypes.c_char_p
+        libc._dyld_get_image_name.argtypes = [ctypes.c_uint32]
+        names = (libc._dyld_get_image_name(i).decode() for i in range(libc._dyld_image_count()))
+        return sorted({n for n in names if any(k in n for k in ("libllama", "libggml", "libouro", "libmtmd"))})
     out = set()
     for line in Path("/proc/self/maps").read_text().splitlines():
         parts = line.split()
@@ -459,7 +516,6 @@ def main() -> None:
     out = Path(a.out).expanduser() if a.out else \
         Path.home() / "tmp" / "llama_bindings" / f"neutrality_{dt.datetime.now():%Y%m%d_%H%M%S}"
     out.mkdir(parents=True, exist_ok=True)
-    cuda = str(CUDA_LIBS)
     summary = {"bundle": str(bundle), "manifest": json.loads((bundle / "manifest.json").read_text()), "models": {}}
     if a.against:
         # another bundle through ouro alone (the fork cannot run on a tree past its pin), with the options of an
@@ -469,7 +525,7 @@ def main() -> None:
             spec = MODELS[name]
             print(f"== {name}", flush=True)
             d_ouro = out / name / "ouro"
-            launch("ouro", name, spec, d_ouro, {"LD_LIBRARY_PATH": cuda, "OURO_LLAMA_BUNDLE": str(bundle)},
+            launch("ouro", name, spec, d_ouro, env_ouro(bundle),
                    params_from=ref / name / "fork_on_bundle" / "params.json", drop_unsupported=True)
             entry = {"against": str(ref / name / "ouro"), "drift": compare(ref / name / "ouro", d_ouro),
                      "dropped_options": json.loads((d_ouro / "record.json").read_text())["dropped_options"]}
@@ -483,18 +539,18 @@ def main() -> None:
         spec = MODELS[name]
         print(f"== {name}", flush=True)
         d_fork = out / name / "fork_on_bundle"
-        launch("fork", name, spec, d_fork, {"LD_LIBRARY_PATH": f"{bundle / 'lib'}:{cuda}"})
+        launch("fork", name, spec, d_fork, env_fork_on(bundle))
         rec = json.loads((d_fork / "record.json").read_text())
-        foreign = [p for p in rec["libs"] if "libllama.so" in p and not p.startswith(str(bundle))]
+        foreign = [p for p in rec["libs"] if Path(p).name.startswith("libllama")
+                   and not str(Path(p).resolve()).startswith(str(bundle))]
         if foreign:
             raise SystemExit(f"{name}: the fork worker mapped a libllama outside the bundle: {foreign}")
         d_ouro = out / name / "ouro"
-        launch("ouro", name, spec, d_ouro, {"LD_LIBRARY_PATH": cuda, "OURO_LLAMA_BUNDLE": str(bundle)},
-               params_from=d_fork / "params.json")
+        launch("ouro", name, spec, d_ouro, env_ouro(bundle), params_from=d_fork / "params.json")
         entry = {"gate": compare(d_fork, d_ouro)}
         if a.drift:
             d_inst = out / name / "fork_installed"
-            launch("fork", name, spec, d_inst, {"LD_LIBRARY_PATH": cuda})
+            launch("fork", name, spec, d_inst, env_fork_installed())
             entry["drift"] = compare(d_inst, d_ouro)
         summary["models"][name] = entry
         print(json.dumps({name: {"gate_identical": entry["gate"]["identical"],

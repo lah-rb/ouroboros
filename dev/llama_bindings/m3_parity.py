@@ -185,7 +185,12 @@ def main() -> None:
     runs = {}
     for binding in ([a.only] if a.only else ["fork", "ouro"]):
         env = dict(os.environ)
-        env["LD_LIBRARY_PATH"] = f"{bundle / 'lib'}:{cuda}" if binding == "fork" else cuda
+        if sys.platform == "darwin":  # the fork's own override variables (Metal bundles)
+            if binding == "fork":
+                env["LLAMA_CPP_LIB_PATH"] = str(bundle / "lib")
+                env["MTMD_CPP_LIB"] = str(bundle / "lib" / "libmtmd.dylib")
+        else:
+            env["LD_LIBRARY_PATH"] = f"{bundle / 'lib'}:{cuda}" if binding == "fork" else cuda
         rec = out / f"{binding}.json"
         cmd = [str(PYTHON), "-u", __file__, "--worker", "--binding", binding, "--bundle", str(bundle),
                "--config", a.config, "--max-tokens", str(a.max_tokens), "--n-ctx", str(a.n_ctx), "--out", str(rec)]
