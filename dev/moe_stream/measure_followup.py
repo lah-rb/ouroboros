@@ -116,6 +116,11 @@ ARMS.update({
     "h17wd": {"slots": 17, "ub": 512, "env": {**_WB, **_D, **LEAN05}},
     "h17": {"slots": 17, "ub": 1, "env": {**LEAN05}},
 })
+# step 49: 17 slots batched with a RustDesk session open, GNOME's RDP server stopped; exact; and an 18-slot probe
+ARMS.update({
+    "e17wd": {"slots": 17, "ub": 512, "env": {**_WB, **_D}},
+    "h18g": {"slots": 18, "ub": 1, "env": {**_G, **LEAN05}},
+})
 
 
 def run(name: str, n_first: int, n_follow: int) -> dict:
