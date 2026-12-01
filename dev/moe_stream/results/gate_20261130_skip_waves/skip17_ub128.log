@@ -1,0 +1,53 @@
+0.00.172.190 W llama_model_load: disabling mmap because MoE expert streaming is enabled
+0.00.268.593 I cmn          init: llama threadpool init, n_threads = 8
+0.00.269.337 I 
+0.00.269.382 I system_info: n_threads = 8 (n_threads_batch = 8) / 32 | CUDA : ARCHS = 860 | USE_GRAPHS = 1 | FA_QUANTS = q4_0-q4_0,q8_0-q8_0,f16-f16,bf16-bf16 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX_VNNI = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+0.00.276.354 I kl_divergence: computing over 4 chunks, n_ctx=512, batch_size=512, n_seq=1
+0.01.785.332 I kl_divergence: 1.51 seconds per pass - ETA 0.10 minutes
+
+chunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              Δp RMS            Same top p
+   1       8.1935 ±    1.4794       0.00276 ±    0.00820       0.00625 ±    0.00095     2.993 ±  0.446 %    97.255 ±  1.025 %
+   2      10.5457 ±    1.4875       0.00538 ±    0.01036       0.00604 ±    0.00060     2.574 ±  0.289 %    96.078 ±  0.860 %
+   3       9.5703 ±    1.0518       0.00174 ±    0.00752       0.00724 ±    0.00069     2.734 ±  0.355 %    96.209 ±  0.691 %
+   4       9.4804 ±    0.8730       0.00207 ±    0.00644       0.00701 ±    0.00054     2.608 ±  0.283 %    95.882 ±  0.622 %
+
+====== Perplexity statistics ======
+Mean PPL(Q)                   :   9.480366 ±   0.873049
+Mean PPL(base)                :   9.460726 ±   0.864477
+Cor(ln(PPL(Q)), ln(PPL(base))):  99.76%
+Mean ln(PPL(Q)/PPL(base))     :   0.002074 ±   0.006438
+Mean PPL(Q)/PPL(base)         :   1.002076 ±   0.006451
+Mean PPL(Q)-PPL(base)         :   0.019640 ±   0.061199
+
+====== KL divergence statistics ======
+Mean    KLD:   0.007013 ±   0.000536
+Maximum KLD:   0.299783
+99.9%   KLD:   0.215992
+99.0%   KLD:   0.062580
+95.0%   KLD:   0.025469
+90.0%   KLD:   0.015940
+Median  KLD:   0.002725
+10.0%   KLD:   0.000086
+ 5.0%   KLD:   0.000007
+ 1.0%   KLD:  -0.000000
+ 0.1%   KLD:  -0.000004
+Minimum KLD:  -0.000005
+
+====== Token probability statistics ======
+Mean    Δp: -0.052 ± 0.082 %
+Maximum Δp: 15.556%
+99.9%   Δp: 15.516%
+99.0%   Δp:  7.007%
+95.0%   Δp:  3.241%
+90.0%   Δp:  1.874%
+75.0%   Δp:  0.308%
+Median  Δp:  0.000%
+25.0%   Δp: -0.393%
+10.0%   Δp: -1.926%
+ 5.0%   Δp: -3.028%
+ 1.0%   Δp: -7.164%
+ 0.1%   Δp: -21.188%
+Minimum Δp: -35.638%
+RMS Δp    :  2.608 ± 0.283 %
+Same top p: 95.882 ± 0.622 %
+

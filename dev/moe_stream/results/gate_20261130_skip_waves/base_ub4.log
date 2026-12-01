@@ -1,0 +1,11 @@
+0.00.618.847 I cmn          init: llama threadpool init, n_threads = 8
+0.00.638.616 I 
+0.00.638.668 I system_info: n_threads = 8 (n_threads_batch = 8) / 32 | CUDA : ARCHS = 860 | USE_GRAPHS = 1 | FA_QUANTS = q4_0-q4_0,q8_0-q8_0,f16-f16,bf16-bf16 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX_VNNI = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+0.00.638.707 I perplexity: saving all logits to base_ub4.bin
+0.00.638.710 I perplexity: tokenizing the input ..
+0.00.642.183 I perplexity: tokenization took 3.47 ms
+0.00.642.190 I perplexity: calculating perplexity over 4 chunks, n_ctx=512, batch_size=512, n_seq=1
+0.01.123.811 I perplexity: 0.47 seconds per pass - ETA 0.02 minutes
+[1]8.2236,[2]10.5637,[3]9.5678,[4]9.4605,
+0.02.519.627 I Final estimate: PPL = 9.4605 +/- 0.86880
+

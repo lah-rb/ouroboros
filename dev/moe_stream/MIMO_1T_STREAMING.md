@@ -50,6 +50,7 @@ MiMo-V2.6-Pro-RL runs on this machine at **about 0.8 tokens/s**, for both readin
 - **No dip in the lean's cost** (step 35): the 1.7 that read low in step 33 reads between its neighbours on three new, longer texts and in repeats (+0.03 ± 0.35 points against its neighbours over six texts); single leaned runs move by 1–3 points, and how much a lean costs depends on the text (about 1 % at 1.5–1.9 on MiMo's own reasoning, 4–5 % on code, 6–12 % on the notes' prose).
 - **The guessing paths' overhead, mostly won back** (step 36): with nothing to load, the read-ahead and upload-ahead cost about 4 ms a token; fetching the routing and the guesses in one copy, a one-warp top-k for the guesses, and a cache that stops the two-card backend rebuilding every split's subgraphs on every call bring that to 1.7 ms. Exact speed does not move (the links are the wall); leaned runs gain 2–3 %. All exact, each behind a switch: `onecopy=1@topk=1@gcache=1`.
 - **A slot for the guess, and the 18th slot under a lean** (step 37): an 18th slot (context 4,096) is worth +1.45 % exact, +2.7 % at a lean of 0.8 and +6.6 % at 1, because the lean favours whatever is in the slots; reserving it for the upload-ahead's guess (`gslot=1`) adds +1.2 % / +0.65 % under those leans, is level exact, and made leaned runs come out the same twice. Fastest leaned so far: 8.63 tok/s at a lean of 1 with `ctx=4096@slots=18@gslot=1`. DFlash stays negative under a lean (−25 % at a lean of 1): two tokens' experts barely overlap, so a two-token pass still costs 1.92 times one.
+- **Reading the prompt in batches** (step 39): `patch_skip_waves.py` (`LLAMA_MOE_STREAM_SKIP_WAVES=1`, `-ub 512`, 16 slots) runs a large micro-batch in waves of eight experts, each loaded once a batch, skipping rather than computing the pairs of other waves. A ~350-token follow-up is read at 10.4 tok/s exact against 3.1 one token a pass, and 12.1 against 7.9 at a lean of 1, with generation unchanged; the result matches a run without streaming bit for bit where the GEMM's shape allows and within reordered sums otherwise (OLMoE). Batched reading is bound by the drives, so read-side levers now speed reading alone.
 - **The cards' spare memory** at 17 slots and an 8,192-token context: about 0.6 GB on card 0 (which also carries the desktop) and 1.2 GB on card 1, counting the 453 MiB a card the driver reserves. A slot takes 0.66 GB a card, so an 18th fits only with the context halved to 4,096 tokens, and is worth +1.4 % exact (3.50 tok/s) and nothing measurable under a lean (step 34).
 
 Whether this is useful depends on one thing: whether a 1T model's extra intelligence beats a smaller model that reaches a good answer faster. That calls for a quality-per-wall-clock comparison (see the end).
@@ -327,6 +328,7 @@ Levers not yet pulled:
    python dev/moe_stream/patch_hint_topk.py      # LLAMA_MOE_STREAM_HINT_TOPK=1: the guesses by a one-warp top-k
    python dev/moe_stream/patch_meta_graph_cache.py # GGML_META_GRAPH_CACHE=1: the two-card backend keeps every split's subgraphs
    python dev/moe_stream/patch_guess_slot.py     # LLAMA_MOE_STREAM_GUESS_SLOT=1: one slot a layer for the upload-ahead's guess
+   python dev/moe_stream/patch_skip_waves.py     # LLAMA_MOE_STREAM_SKIP_WAVES=1: large micro-batches in waves that skip, for reading prompts
    cmake -B build -G Ninja -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=86 -DCMAKE_BUILD_TYPE=Release
    cmake --build build --target llama-server llama-completion
    ```
@@ -356,9 +358,9 @@ Levers not yet pulled:
    ```
 
 Files in `dev/moe_stream/`:
-- `README.md`: lab notes, steps 1–37.
+- `README.md`: lab notes, steps 1–39.
 - `diskbench.py`, `validate_olmoe.py`, `run_mimo.py`, `measure_mimo.py`, `readpath_bench.py`, `resolve_merge.py`, `patch_tensor_split.py`, `patch_chunked_reads.py`, `patch_upload_overlap.py`, `resplit_by_tensor.py`.
 - Since 2026-11-28: `stripe_window.py` (arms in one window), `readahead_bench.py` (read-ahead and three-drive read bench, CPU only), `patch_fadvise_random.py`, `patch_direct_chunked.py`, `patch_parallel_upload.py`, `patch_ram_cache.py`, `patch_uring.py`, `patch_uring_fifo.py`.
 - Since 2026-11-29: `link_sampler.py`, `perf_profile.py` (the host profile), `patch_log_routing.py` and `routing_predict.py` (how well the routing can be guessed), `patch_prefetch.py` (reading ahead), `upload_bench.cpp` / `.py` (the copy benchmark), `patch_stall_split.py`, `patch_deferred_upload.py`, `reboot/` (the scripts and checklist of the restart), `patch_upload_ahead.py`, `patch_route_lean.py`, `lean_quality.py`, `patch_packed.py`, `moe_pack.cpp` / `moe_pack.py` (the packer), `unpack_bench*.cu`, `entropy_bounds.py`, `nvcomp_bench.cu` / `.py`, `slot_sim.py`, `slot_policy.py`, `cache_aware_sim.py`.
-- Since 2026-11-30: `format3_sizes.py`, `pack_probe.py` (step 31), `lean_knee.py` (step 33), `dip_check.py` (step 35), `hint_variants.py`, `patch_hint_onecopy.py`, `patch_hint_topk.py`, `patch_meta_graph_cache.py`, and for diagnosis only `patch_hint_diag.py`, `patch_meta_timing.py`, `patch_argsort_shared.py`, `argsort_bench.cu` (step 36), `patch_guess_slot.py` (step 37).
+- Since 2026-11-30: `format3_sizes.py`, `pack_probe.py` (step 31), `lean_knee.py` (step 33), `dip_check.py` (step 35), `hint_variants.py`, `patch_hint_onecopy.py`, `patch_hint_topk.py`, `patch_meta_graph_cache.py`, and for diagnosis only `patch_hint_diag.py`, `patch_meta_timing.py`, `patch_argsort_shared.py`, `argsort_bench.cu` (step 36), `patch_guess_slot.py` (step 37), `measure_followup.py` (step 38), `patch_skip_waves.py` (step 39).
 - `results/`.

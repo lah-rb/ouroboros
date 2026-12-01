@@ -39,6 +39,11 @@ ARMS = {
     "lean1_ub2": {"slots": 17, "ub": 2, "env": LEAN1},  # two prompt tokens a pass
     "exact_ub1": {"slots": 17, "ub": 1, "env": {}},
     "exact_ub2": {"slots": 17, "ub": 2, "env": {}},
+    # step 39: the prompt in batches of 512, run in waves that skip (patch_skip_waves.py); 16 slots leave the room
+    #   the batch's compute buffers need
+    "exact_ub512w": {"slots": 16, "ub": 512, "env": {"LLAMA_MOE_STREAM_SKIP_WAVES": "1"}},
+    "lean1_ub512w": {"slots": 16, "ub": 512, "env": {"LLAMA_MOE_STREAM_SKIP_WAVES": "1", **LEAN1}},
+    "exact_ub1_16": {"slots": 16, "ub": 1, "env": {}},
 }
 
 
