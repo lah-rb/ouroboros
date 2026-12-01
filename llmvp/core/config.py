@@ -453,6 +453,16 @@ class ModelConfig(BaseModel):
     # streams retire RETRIABLE (same client recovery as KV eviction) —
     # and the context rebuilds in-process (~7s; weights stay loaded).
     context_refresh_drain_s: float = 0.0
+    # Quiet period before a proactive refresh, in seconds (0 = none: the two
+    # triggers above fire as soon as they are met, as long missions want).
+    # When > 0, neither fires until no request has arrived and nothing has
+    # been generated for this long, so the rebuild lands in a lull and not at
+    # the start of a burst of questions. For a server whose static head takes
+    # minutes to pin again (Kippa's 29k tokens: about two minutes) a refresh
+    # fired just after the first question of a session made the next one wait
+    # (2026-12-01). It also keeps a refresh from firing while busy, drain or
+    # not.
+    context_refresh_quiet_s: float = 0.0
 
     # Per-request reasoning HEAD-SWAP (OPT-IN, default off). When on (+ resident
     # cache active + a thinking family), warmup builds a system head per reasoning

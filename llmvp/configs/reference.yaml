@@ -715,6 +715,13 @@ model:
   # listener path; streams retire RETRIABLE — same client recovery as KV
   # eviction), then the context rebuilds in-process (~7s). Default: 0.0
   context_refresh_drain_s: 300.0
+  # [O] Type: float — quiet period in seconds before either trigger may fire:
+  # no request arrived and the pool not seen busy for this long. 0 = none
+  # (the triggers fire as soon as they are met; right for long missions).
+  # >0 puts the rebuild in a lull, never while busy and never just after the
+  # first question of a session, for servers whose static head is slow to
+  # pin again (Kippa: about two minutes). Default: 0.0
+  context_refresh_quiet_s: 0.0
 
 # -----------------------------------------------------------------------------
 # PROMPT - persona / developer instructions

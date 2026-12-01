@@ -525,6 +525,16 @@ class LlamaCppBackend(BaseBackend):
         # Post-force-clear settle window (tests shrink it).
         self._refresh_settle_s = 30.0
         self._last_refresh_monotonic: Optional[float] = None
+        # Quiet period before a proactive refresh (0 = none). See
+        # core/config.ModelConfig.context_refresh_quiet_s. The last request's
+        # arrival and the last time the refresh loop saw the pool busy are
+        # what "quiet" is measured from.
+        self._refresh_quiet_s = float(
+            getattr(getattr(config, "model", None), "context_refresh_quiet_s", 0.0)
+            or 0.0
+        )
+        self._last_request_monotonic: Optional[float] = None
+        self._last_busy_monotonic: Optional[float] = None
         # Readiness gate — blocks acquire_instance() until initialize() completes
         self._ready_event: asyncio.Event = asyncio.Event()
         # Scaling gate — cleared during JIT scale-up/down to block all
@@ -2410,7 +2420,15 @@ class LlamaCppBackend(BaseBackend):
             return None
         idle = self._checked_out == 0 and self._active_generations == 0
         since = self._h_requests_since_refresh
-        elapsed = time.monotonic() - (self._last_refresh_monotonic or 0.0)
+        now = time.monotonic()
+        elapsed = now - (self._last_refresh_monotonic or 0.0)
+        if not idle:
+            self._last_busy_monotonic = now
+        if self._refresh_quiet_s > 0:
+            # Neither trigger fires until the server has been quiet this long.
+            last = max(self._last_request_monotonic or 0.0, self._last_busy_monotonic or 0.0)
+            if not idle or (last and now - last < self._refresh_quiet_s):
+                return None
         if idle and since >= self._refresh_interval:
             return "proactive-interval"
         if since > 0 and elapsed >= self._refresh_seconds:
@@ -5855,6 +5873,7 @@ class LlamaCppBackend(BaseBackend):
         nested = kwargs.pop("_nested_guard", False)
         async with self.generation_guard(nested=nested):
             self._h_requests_since_refresh += 1  # drives the periodic context refresh
+            self._last_request_monotonic = time.monotonic()  # the refresh's quiet period
             if self._decode_mode == "batched":
                 parts: List[str] = []
                 agen = self._batched_stream(
@@ -5908,6 +5927,7 @@ class LlamaCppBackend(BaseBackend):
         nested = kwargs.pop("_nested_guard", False)
         async with self.generation_guard(nested=nested):
             self._h_requests_since_refresh += 1  # drives the periodic context refresh
+            self._last_request_monotonic = time.monotonic()  # the refresh's quiet period
             if self._decode_mode == "batched":
                 agen = self._batched_stream(
                     instance, prompt_tokens, max_tokens, temperature, **kwargs
