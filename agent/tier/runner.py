@@ -384,7 +384,31 @@ VERDICT_HELP = {
 
 RUNS = Path.home() / "ouroboros-runs"
 ENDPOINT = "http://localhost:8008/graphql"
-PRODUCTION_CONFIG = "gpt-oss-120b-a5-swarm-524k"
+PRODUCTION_CONFIG = (
+    "gpt-oss-120b-a5-swarm-524k"  # fallback only: see _production_config
+)
+
+
+def _production_config(base: Path) -> str:
+    """The machine's own serving config, restored when a batch ends.
+
+    Recorded from llmvp/active_config.txt when the batch first starts (a resumed
+    batch reads the same record), so the restore lands on what this machine
+    served, not on one machine's production name (the constant above is the
+    Mac's: on the box it would leave the pointer naming a Mac config).
+    """
+    rec = base / "production_config.txt"
+    if rec.is_file() and rec.read_text().strip():
+        return rec.read_text().strip()
+    ptr = ROOT / "llmvp" / "active_config.txt"
+    cur = ptr.read_text().strip() if ptr.is_file() else ""
+    name = cur or PRODUCTION_CONFIG
+    try:
+        rec.write_text(name + "\n")
+    except OSError:
+        pass
+    return name
+
 
 RUBRIC = ROOT / "dev/blind_panel/TIER_RUBRIC_v2.md"
 
@@ -1234,6 +1258,7 @@ class TierRun:
     # ── the chain ─────────────────────────────────────────────────
     def execute(self) -> int:
         self.base.mkdir(parents=True, exist_ok=True)
+        self.production_config = _production_config(self.base)
         (self.base / "staged").mkdir(exist_ok=True)
         (self.base / "MANIFEST.txt").touch()
         if not self._claim_base():
@@ -1302,17 +1327,18 @@ class TierRun:
         paused = getattr(self, "_paused_state", None)
         self.log("\n=== pausing ===" if paused else "\n=== ending ===")
         self._stop_server()
-        (ROOT / "llmvp" / "active_config.txt").write_text(PRODUCTION_CONFIG)
+        prod = getattr(self, "production_config", None) or _production_config(self.base)
+        (ROOT / "llmvp" / "active_config.txt").write_text(prod)
         # A pause exists to free the machine for other work, so the server comes
         # down regardless of --leave-server-up.
         if self.leave_server_up and not paused:
             slog = self.base / "restore_server.log"
-            if self._boot_server(PRODUCTION_CONFIG, slog):
-                self.log(f"restored {PRODUCTION_CONFIG} (server UP, --leave-server-up)")
+            if self._boot_server(prod, slog):
+                self.log(f"restored {prod} (server UP, --leave-server-up)")
             else:
-                self.log(f"WARN {PRODUCTION_CONFIG} did not come back up")
+                self.log(f"WARN {prod} did not come back up")
         else:
-            self.log(f"server DOWN; active_config restored to {PRODUCTION_CONFIG}")
+            self.log(f"server DOWN; active_config restored to {prod}")
 
         self.log("\n=== SUMMARY ===")
         for r in self.results:

@@ -319,3 +319,26 @@ def test_the_window_reserve_covers_pinned_heads_out_of_window_cells():
     assert m.persona_seqs == base.persona_seqs  # the reserve sits above every band
     with pytest.raises(ValueError):
         plan_seq_map(1, [], [], swa_reserve=-1)
+
+
+def test_moe_streaming_is_ouro_only_and_reaches_the_model_options():
+    from ouro_llama.compat import _fork_kwargs_to_options
+
+    with pytest.raises(ValueError, match="streaming bundle"):
+        _batched(moe_stream=True)
+    with pytest.raises(ValueError, match="streaming bundle"):
+        _batched(ouro_env={"LLAMA_MOE_STREAM_PREFETCH": "2"})
+    c = _batched(llama_backend="ouro", ouro_bundle="moe-stream", moe_stream=True,
+                 moe_stream_slots=16, moe_stream_io_threads=8, moe_stream_direct=True,
+                 ouro_env={"LLAMA_MOE_STREAM_PREFETCH": "2"})  # fmt: skip
+    assert (
+        c.model.moe_stream_slots == 16
+        and c.model.ouro_env["LLAMA_MOE_STREAM_PREFETCH"] == "2"
+    )
+    mo, _co = _fork_kwargs_to_options(
+        {"n_ctx": 8192, "moe_stream": True, "moe_stream_slots": 16,
+         "moe_stream_io_threads": 8, "moe_stream_direct": True}  # fmt: skip
+    )
+    assert (mo["moe_stream"], mo["moe_stream_slots"], mo["moe_stream_io_threads"], mo["moe_stream_direct"]) == (
+        True, 16, 8, True)  # fmt: skip
+    assert "moe_stream" not in _fork_kwargs_to_options({"n_ctx": 8192})[0]

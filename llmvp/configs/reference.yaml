@@ -473,6 +473,16 @@ model:
   # handler) is fork-only. One binding per process.
   # llama_backend: fork                      # [O] fork | ouro, default fork
   # ouro_bundle: fork-b11372                 # [O] bundle name or path; default $OURO_LLAMA_BUNDLE
+  #
+  # MoE expert streaming (2026-12-01, M5): a streaming bundle (moe-stream, built from
+  # ~/build/moe_stream/llama.cpp) loads routed experts from disk into a per-layer cache
+  # on the cards. Ouro only; refused on the fork. See configs/mimo-v2.6-pro.
+  # moe_stream: false                        # [O] bool; stream the routed experts
+  # moe_stream_slots: 16                     # [O] int; experts cached per layer (--moe-stream-cache 16s)
+  # moe_stream_io_threads: 8                 # [O] int; expert-load I/O threads
+  # moe_stream_direct: false                 # [O] bool; O_DIRECT expert reads
+  # ouro_env: {}                             # [O] map; the bundle loader's environment
+  #                                          #     (LLAMA_MOE_STREAM_* / GGML_*), set before load
 
   # ── Thinking / reasoning ────────────────────────────────────────────────
   # [O] Type: bool — does the MODEL support thinking at all (a fact about the

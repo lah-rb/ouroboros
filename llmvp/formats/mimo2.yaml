@@ -1,0 +1,69 @@
+# MiMo-V2 format schema (Xiaomi MiMo-V2.6-Pro / -Flash, arch mimo2), 2026-12-01.
+#
+# From the GGUF's own template (banked: dev/mimo2_chat_template.jinja; byte-pinned by
+# tests/test_mimo2_template_golden.py):
+#   messages      '<|im_start|>' role '\n' body '<|im_end|>'   -- NO newline after <|im_end|>
+#   history       '<|im_start|>assistant\n<think>' reasoning '</think>' content '<|im_end|>'
+#                 (the empty pair when there is no reasoning)
+#   generation    '<|im_start|>assistant\n', and '<think></think>' when thinking is disabled;
+#                 enabled prefills NOTHING -- the model opens its own <think>
+#   no BOS (add_bos_token false), no default system message, EOS <|im_end|> (151645)
+# Tools render as a system <tools> block and calls as Qwen3-Coder XML
+# (<tool_call><function=...><parameter=...>); LLMVP does not render tools.
+
+family: mimo2
+display_name: "MiMo-V2 (Xiaomi)"
+
+tokens:
+  msg_open: "<|im_start|>"
+  msg_content: "\n"
+  msg_close: "<|im_end|>"
+  gen_stop: "<|im_end|>"
+  history_close: "<|im_end|>"
+
+roles:
+  system: "system"
+  user: "user"
+  assistant: "assistant"
+
+thinking:
+  style: inline_tags
+  open_tag: "<think>"
+  close_tag: "</think>"
+  open_tag_prefill_when_enabled: false
+  open_tag_newline: false
+  prefill_closed_literal: "<think></think>"
+  history_always_think: true
+  # The template's two branches are the per-turn dial: medium / high get the bare
+  # (enabled) generation prompt, and low -- every request without a level under
+  # thinking: per_request -- gets the closed pair. Without the list a no-level
+  # request reasoned through its whole budget (159 of 160 tokens, empty answer).
+  gate_levels: ["medium", "high"]
+
+system_block:
+  identity: ""
+  reasoning_default: ""
+  reasoning_prefix: ""
+  channel_directive: ""
+  template: "{persona}"
+
+traits:
+  fold_system_into_first_user: false
+  supports_developer_role: false
+
+generation:
+  temperature: 0.6
+  top_p: 0.95
+  top_k: 20
+  min_p: 0.0
+  repeat_penalty: 1.0
+
+turn_transition:
+  needs_close: true
+  after_generation: "<|im_end|>"
+
+reasoning:
+  levels:
+    low: "low"
+    medium: "medium"
+    high: "high"

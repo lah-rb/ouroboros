@@ -523,13 +523,15 @@ class FormatRenderer:
                 "assistant", content, channel=self.s.thinking.content_channel
             )
 
-        if thinking and self.s.thinking.style == "inline_tags":
+        if self.s.thinking.style == "inline_tags" and (
+            thinking or self.s.thinking.history_always_think
+        ):
             pre, post = self._message_frame("assistant")
             return (
                 pre
                 + [
                     (self.s.thinking.open_tag, True),
-                    (thinking, False),
+                    (thinking or "", False),
                     (self.s.thinking.close_tag, True),
                     (content, False),
                 ]

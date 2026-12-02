@@ -214,6 +214,18 @@ class ModelConfig(BaseModel):
     # 2026-12-01), so pool configs stay on the fork. One binding per process.
     llama_backend: str = "fork"
     ouro_bundle: Optional[str] = None
+    # MoE expert STREAMING (a streaming bundle, ouro only; 2026-12-01, M5): routed
+    # experts load from disk into a per-layer cache on the cards (llama.cpp PR
+    # #25294 + dev/moe_stream's patches). slots = experts cached per layer
+    # (llama-server's --moe-stream-cache Ns); io_threads / direct as its flags.
+    moe_stream: bool = False
+    moe_stream_slots: Optional[int] = None
+    moe_stream_io_threads: Optional[int] = None
+    moe_stream_direct: bool = False
+    # Environment for the bundle's loader, set in this process before the model
+    # loads (the streaming patches read LLAMA_MOE_STREAM_* / GGML_* knobs at
+    # load). Ouro only: the knobs belong to a bundle, and one bundle per process.
+    ouro_env: Dict[str, str] = Field(default_factory=dict)
     speculative_n_max: int = 3
     speculative_draft_cache_type: str = "q8_0"
     # ── THE TWO THINKING LEVERS (operator design, 2026-08-03) ──────────
@@ -986,6 +998,13 @@ class Config(BaseModel):
                     "llama_backend 'ouro' serves vision through the renderer-driven "
                     "private path (vision_path: auto) and batched vision"
                 )
+        elif self.model.moe_stream or self.model.ouro_env:
+            raise ValueError(
+                "model.moe_stream / model.ouro_env need llama_backend 'ouro' and a "
+                "streaming bundle (the fork has no expert streaming)"
+            )
+        if self.model.moe_stream_slots is not None and self.model.moe_stream_slots < 1:
+            raise ValueError("model.moe_stream_slots must be >= 1")
         if self.model.speculative_type is not None:
             if self.model.speculative_type != "dflash":
                 raise ValueError(

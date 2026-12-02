@@ -737,11 +737,35 @@ class LlamaCppBackend(BaseBackend):
             placement["tensor_split"] = [float(x) for x in _tsplit]
         return placement
 
+    def _stream_kwargs(self) -> dict:
+        """MoE expert streaming kwargs (ouro + a streaming bundle only; the config
+        refuses them otherwise), and the bundle loader's environment, which must be
+        in place before the model loads."""
+        m = self.config.model
+        env = dict(getattr(m, "ouro_env", None) or {})
+        if env:
+            os.environ.update({str(k): str(v) for k, v in env.items()})
+            log.info(
+                "🌊 bundle environment: %s",
+                " ".join(f"{k}={v}" for k, v in env.items()),
+            )
+        if not getattr(m, "moe_stream", False):
+            return {}
+        out: dict = {"moe_stream": True}
+        if getattr(m, "moe_stream_slots", None):
+            out["moe_stream_slots"] = int(m.moe_stream_slots)
+        if getattr(m, "moe_stream_io_threads", None):
+            out["moe_stream_io_threads"] = int(m.moe_stream_io_threads)
+        if getattr(m, "moe_stream_direct", False):
+            out["moe_stream_direct"] = True
+        return out
+
     def _create_primary_instance(self) -> Any:
         """Create the primary Llama instance that owns the model weights."""
         Llama = self._get_llama_class()
 
         placement = self._placement_kwargs()
+        placement.update(self._stream_kwargs())
 
         return Llama(
             model_path=str(self.config.model.path),
@@ -1622,6 +1646,20 @@ class LlamaCppBackend(BaseBackend):
                 ctx.memory_seq_rm(head_seq, 0, -1)
                 ctx.memory_seq_cp(SEQ_WORKING, head_seq, -1, -1)
             heads[persona] = PersonaHead(name=persona, seq=head_seq, tokens=tokens)
+            if tokens:
+                # Seed the cold-prefill rate (health's expectedEvalSeconds) from
+                # this genuine cache-free eval, as the pool path does. Without it
+                # a batched server had no estimate until its first request
+                # finished, and a client watchdog judged a slow model's first
+                # long prompt (MiMo streamed: ~20-25 tok/s) as stalled.
+                try:
+                    from core.generation_tracker import get_tracker
+
+                    get_tracker().seed_prefill_rate(
+                        len(tokens), time.perf_counter() - started
+                    )
+                except Exception:  # noqa: BLE001 — advisory only, never block boot
+                    pass
             window = int(getattr(self, "_swa_window", 0) or 0)
             if window > 0:
                 from inference.batched_engine import swa_reserve_for
@@ -4585,6 +4623,67 @@ class LlamaCppBackend(BaseBackend):
         )
         return per_tok * int(n_ctx)
 
+    def _stream_host_bytes(
+        self, m: Any, path: str, split_count: Any, kv_bytes: int, file_bytes: int
+    ) -> tuple:
+        """(kv, weights) host bytes for an EXPERT-STREAMED model (M5, 2026-12-01).
+
+        The routed experts never sit in host memory: they stream from disk into
+        the cards' slot cache. The host holds the loader's RAM cache of expert
+        slabs (LLAMA_MOE_STREAM_RAM_CACHE_GB in model.ouro_env). The always-
+        resident weights and the KV join it only where device memory IS host
+        memory (Apple's unified memory) or the model is not fully offloaded.
+        Counting the file refused MiMo-V2.6-Pro (554 GB) at 557 GB, where it
+        runs at ~100 GB of host memory on the box."""
+        import sys as _sys
+
+        env = dict(getattr(m, "ouro_env", None) or {})
+        ram_cache = int(
+            float(env.get("LLAMA_MOE_STREAM_RAM_CACHE_GB", 0) or 0) * 1024**3
+        )
+        ngl = int(getattr(m, "n_gpu_layers", 0) or 0)
+        on_host = _sys.platform == "darwin" or not (ngl < 0 or ngl >= 99)
+        resident = 0
+        if on_host:
+            resident = file_bytes - self._streamed_expert_bytes(path, split_count)
+        log.info(
+            "🧮 KV preflight (expert streaming): host = loader RAM cache %.1f GB%s",
+            ram_cache / 1e9,
+            (
+                f" + resident weights {resident / 1e9:.1f} GB + KV {kv_bytes / 1e9:.1f} GB"
+                if on_host
+                else " (weights and KV on the cards)"
+            ),
+        )
+        return (kv_bytes if on_host else 0), ram_cache + resident
+
+    def _streamed_expert_bytes(self, path: str, split_count: Any) -> int:
+        """Bytes of the routed-expert tensors (*_exps*) across every shard; 0 when
+        unreadable, which keeps the whole file counted (the safe direction)."""
+        try:
+            import re as _re
+
+            from gguf import GGUFReader
+
+            n = int(split_count or 1)
+            m = _re.search(r"-(\d{5})-of-(\d{5})\.gguf$", path)
+            shards = (
+                [
+                    path[: m.start()] + f"-{i:05d}-of-{n:05d}.gguf"
+                    for i in range(1, n + 1)
+                ]
+                if m and n > 1
+                else [path]
+            )
+            total = 0
+            for shard in shards:
+                for t in GGUFReader(shard).tensors:
+                    if "_exps" in t.name:
+                        total += int(t.n_bytes)
+            return total
+        except Exception:  # noqa: BLE001 — preflight must never block a load
+            return 0
+
     def _kv_preflight(self) -> None:
         """Refuse an arithmetically-impossible swa_full KV allocation BEFORE
         touching Metal. Three hard reboots (2026-07-24) were precomputable
@@ -4668,6 +4767,10 @@ class LlamaCppBackend(BaseBackend):
                 )
             split_count = _field("split.count")
             weights_bytes = self.weights_bytes_total(path, split_count)
+            if getattr(m, "moe_stream", False):
+                kv_bytes, weights_bytes = self._stream_host_bytes(
+                    m, path, split_count, kv_bytes, weights_bytes
+                )
         except Exception:  # noqa: BLE001 — preflight must never block a load
             return
         # ── THE HARD CEILING, WHICH NOTHING MAY RAISE ────────────────

@@ -208,6 +208,14 @@ def _fork_kwargs_to_options(kw: dict) -> tuple[dict, dict]:
     }
     if kw.get("tensor_split"):
         mo["tensor_split"] = [float(x) for x in kw["tensor_split"]]
+    # MoE expert streaming (a streaming bundle; LLMVP's model.moe_stream*)
+    if kw.get("moe_stream"):
+        mo["moe_stream"] = True
+        for key in ("moe_stream_slots", "moe_stream_io_threads"):
+            if kw.get(key):
+                mo[key] = int(kw[key])
+        if kw.get("moe_stream_direct"):
+            mo["moe_stream_direct"] = True
     n_ctx = int(kw.get("n_ctx", 512))
     n_batch = min(n_ctx, int(kw.get("n_batch", 2048)))
     co: dict = {
@@ -301,6 +309,10 @@ class OuroLlama:
         "draft_model",
         "n_keep",
         "logits_all",
+        "moe_stream",
+        "moe_stream_slots",
+        "moe_stream_io_threads",
+        "moe_stream_direct",
     }
 
     def __init__(self, model_path: str, *, bundle: Optional[str] = None, **kw: Any):

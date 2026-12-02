@@ -127,6 +127,11 @@ class ThinkingSpec(BaseModel):
     # immediate <channel|> close on every turn — silent thinking-OFF across
     # two full tier runs. False = enabled turns get a bare generation prompt.
     open_tag_prefill_when_enabled: bool = True
+    # MiMo-V2 (2026-12-01): the template writes '<think>' ~ reasoning ~
+    # '</think>' before EVERY previous assistant answer, the empty pair when
+    # there is no reasoning; without this a re-rendered history (full-replay
+    # sessions) drops the pair and the stream leaves the template.
+    history_always_think: bool = False
     # THINK-HOLD (laguna, 2026-08-02): ban the close tag for the first N
     # generated tokens whenever the generation prompt prefills the opener.
     # For families that treat the prefilled opener as ADVISORY and decide

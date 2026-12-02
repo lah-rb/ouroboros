@@ -492,3 +492,51 @@ the compiler emit the square root inline instead of calling libm. It needs at mo
 - **Parity (gate (b) scenarios):** every scenario identical on gemma-4-12b-3060 (windowed S4), qwen3.5-9b-3060
   (S4), paddle-ocr-vl-3060 and ovis-ocr2-3060 (vision included).
 - On the pre-guard checkout the paddle run hung in the snapshot scenario, as on the box. On 31a34901 it passed.
+
+## M5: the streaming bundle and MiMo-V2.6-Pro through LLMVP (2026-12-01)
+
+The operator (2026-12-01): "Go ahead and switch to ouro on this machine and the 3060 … After this lets plug in
+the streaming bin and run a few tests with v2.6 pro on Ouroboros."
+
+**The switch first.** `llama_backend: ouro` + `ouro_bundle: fork-b11372` in the six Linux roots: 18 configs on
+ouro. `fork-b11372` names each machine's own build: on the 3060 its glibc-2.41 build was installed under that
+name. Both servers boot on ouro from their pointers, with the shim mapped and no fork libllama: the box's
+muse-glimmer-30b-cuda (stopped again after the check, as it was before) and the 3060's gemma-4-12b-3060
+(serving).
+
+**The bundle.** `moe-stream`, from `~/build/moe_stream/llama.cpp` (`moe-stream-on-master` at 1248fd8fa plus the
+dev/moe_stream patches, its `build/` of 12-01 02:21 taken as built; system cc/c++, CUDA sm_86). Caps 8191: the
+shim's `moe_stream*` model options are live.
+
+**Gate: ouro reproduces the tree's own tool** (`m5_probe.py`). The best exact chat configuration (step 43's
+"e16wd": tensor split, context 8,192, flash attention, 512-token micro-batches, 16 slots, 8 I/O threads, O_DIRECT,
+its 19 environment knobs) on a raw-text prompt, 64 tokens greedy. The tree's `llama-completion` and ouro_llama over
+the bundle gave identical text. Load 27 s; 64 tokens in 27 s. One difference had to be stated: llama.cpp's C
+default is `swa_full = true` where the tools default it off, and MiMo's 60 windowed layers at full size do not fit
+beside 16 slots.
+
+**LLMVP on MiMo:**
+- **Format family `mimo2`.** The GGUF's template (banked: `dev/mimo2_chat_template.jinja`):
+  - a bare `<|im_end|>` closes each message;
+  - the generation prompt prefills nothing when thinking is enabled (the model opens `<think>` itself) and
+    `<think></think>` when disabled;
+  - the think pair comes before every past answer, empty without reasoning (new schema flag
+    `history_always_think`);
+  - `gate_levels: [medium, high]`: without it a no-level request reasoned through its whole budget (159 of 160
+    tokens, empty answer).
+
+  Byte-identical to the template in three golden cases. On a real completion: no level gives a direct answer
+  (91 tokens, 0 reasoning, EOS); high gives 119 reasoning tokens extracted, then the answer.
+- **Config fields** (ouro only, refused on the fork): `moe_stream`, `moe_stream_slots`, `moe_stream_io_threads`,
+  `moe_stream_direct`, and `ouro_env` (the loader's knobs, set in-process before load).
+- **The KV preflight learned streaming.** A streamed model's host footprint is the loader's RAM cache. Resident
+  weights and KV count too only on unified memory or partial offload. It had refused MiMo at "557 GB".
+- **Batched servers seed the cold prefill rate** from the head pin, as pool ones did. Health's
+  `expectedEvalSeconds` was empty until a first request finished, and a client watchdog would judge a slow first
+  prompt stalled.
+- **The config** `configs/mimo-v2.6-pro`: windowed batched (window 128); `thinking: per_request`.
+- **Scenarios through LLMVP's real backend, all coherent:** stateless, both reasoning levels, a three-turn session,
+  snapshot (by replay), flow, rebuild. No pressure, scrubs or decode failures; boot 116 s. A GBNF-constrained
+  answer degenerated (a 3 × 12 cycle).
+- **The tier runner** now restores the machine's own pointer, recorded when the batch starts. It had restored a
+  hard-coded Mac config.
