@@ -4640,3 +4640,32 @@ The model's own build carried the axes the candidate won outright. Treat this as
 **Disclosures:**
 - **Judge 2:** used `git diff --no-index` once as a plain diff tool, inside its scratch dir. It read no repository. Disclosed, not corrected.
 - **Packet builder:** when given `staged/armNN`, `make_judge_packet.py` copies `alpha/` plus `judge1/` (its `*/main.py` glob matches). The packet was rebuilt from `alpha/` before any judge launched.
+
+## 2026-12-02 — INTAKE: MiMo-V2.6-Pro (1.02T, NVMe-streamed, exact) → NO ARTIFACT · DISCARD CANDIDATE (config fault), no tier
+
+**Ladder unmoved. No blind flight: there was nothing to play.** Smoke (operator's session, unblind, TIER_RUBRIC v2.1
+§3) on `~/ouroboros-runs/tier_20261201-221056` (game_challenge_tier, grinder league by default, 2 h wall): **0 work
+cycles, 0 authored files, 0/41 goals**; the runner's TIME-UP KILL at 130 min staged nothing. First arm of a new
+format family (`llmvp/formats/mimo2.yaml`) and the first model streamed from NVMe (`configs/mimo-v2.6-pro`,
+`moe-stream` bundle; exact; 15 expert slots, 32k context).
+
+**Where the 130 minutes went** (server log; ~3.3 tok/s generation, prompts read at ~30 tok/s):
+- research (low): fine, ~1 min;
+- design_and_plan: design_initial and two design_gate_critique turns at **xhigh**, a reconcile at medium: ~85 min
+  (one 13,057-token prompt read in ~7 min; answers of 653 / 994 / 3,604 / 650 / 1,100 / 813 tokens). The design is
+  real (an 11,815-character architecture JSON was parsed);
+- build_structure / generate_all_files at **high**: attempt 1 reasoned to the **4,096-token cap** in ~25 min and
+  returned empty; attempt 2 the same; attempt 3 was 2,705 tokens in when the wall killed it.
+
+**Why this is a config fault, not the model's level.** The 4,096 cap was `generation.max_tokens_default` in the new
+config, set by the operator's assistant; every other tier config allows 16k–393k (clamped to the window). The
+agent sends no max_tokens for this step, so the build turn could not finish however well the model reasoned. Per
+the fix-and-discard doctrine (TIER_RUBRIC v2.1 attribution ruling) the remedy is fixing the config (now 32,768) and
+DISCARDING the run; left standing as a discard candidate pending the operator's call. An earlier arm the same
+night (`tier_20261201-220339`) ran at the measured 8k context and was stopped at 2 min: the agent reserves 8,192
+tokens for output, so at 8k it had no room for any prompt (now 32k).
+
+**Facts worth keeping** whatever the ruling: at exact speed one high-reasoning build turn costs ~25 min per 4,096
+tokens, so a 2 h grinder wall holds the design phase and little else; the league by measurement is contemplator
+(< 20 cyc/h), whose budget (30 cycles, 4 h safety wall) this model could not meet either at exact speed. The lean
+arms (0.5, 1; `mimo-v2.6-pro-lean05` / `-lean1`, not exact) run next on the corrected config.

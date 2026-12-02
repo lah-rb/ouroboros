@@ -89,7 +89,10 @@ prompt:
   persona_file: "./knowledge/SOUL.md"
 
 generation:
-  max_tokens_default: 4096
+  # The window bounds a turn, as on every other tier config (gpt-oss 131072, gemma 113664, muse 16384);
+  # the server clamps to what the prompt leaves. 4096 here (2026-12-01) cut the agent's "high" reasoning
+  # on generate_all_files at the cap twice (empty answers, ~25 min each): the exact arm never built.
+  max_tokens_default: 32768
   temperature_default: 0.6
   top_p: 0.95
   top_k: 20
