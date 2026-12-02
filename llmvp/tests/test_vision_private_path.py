@@ -244,6 +244,22 @@ def test_the_shared_intake_serves_one_user_message_and_refuses_history(monkeypat
     assert ci._vision_intake(history, mcfg, "<m>", "", "") is None
     no_image = [{"role": "user", "content": [{"type": "text", "text": "x"}]}]
     assert ci._vision_intake(no_image, mcfg, "<m>", "", "") is None
+    # media_first (PaddleOCR-VL's template): images ahead of the text, no separator
+    ocr = [{"role": "user", "content": [{"type": "text", "text": "OCR:"}, img]}]
+    assert ci._vision_intake(ocr, mcfg, "<m>", "", "", media_first=True)[1] == "<m>OCR:"
+
+
+def test_paddle_renders_its_own_template_and_leaves_the_brackets_to_mtmd():
+    # mtmd emits <|IMAGE_START|>/<|IMAGE_END|> around every paddle image; the
+    # schema writing them too doubled them (2026-12-01)
+    from core import inference as ci
+    from inference.vision_batched import render_vision_prompt
+
+    assert ci._vision_media_wrappers("paddleocr") == ("", "")
+    assert ci._vision_media_first("paddleocr") is True
+    assert ci._vision_media_first("gemma") is False
+    out = render_vision_prompt("paddleocr", "", "<__media__>OCR:", "<__media__>", 1)
+    assert out == "<|begin_of_sentence|>User: <__media__>OCR:\nAssistant:\n"
 
 
 def test_the_bitmap_helper_matches_either_binding_signature():

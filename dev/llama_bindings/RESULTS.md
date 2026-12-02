@@ -461,3 +461,15 @@ occupied in a 4,096-cell pool where ~2,200 were. The turn needed 17 + 512 cells,
 Tests: the paddle numbers (admitted shared, queued unshared, capped by what the seat holds, head prefix once, cut
 ends sharing), the backstop (fails after the grace with nothing running, waits while a stream runs), and capture /
 fork recording the sharing. LLMVP 1388, root 4762.
+
+**Applied (2026-12-01, the operator: "Apply the config options").** `formats/paddleocr.yaml` leaves the image
+brackets to mtmd (`media_open` / `media_close` empty) and sets the new schema flag `media_first: true`, which the
+one intake shared by the private and batched vision paths honours: images, then text, no separator, as the
+template renders. Replayed through the real code path on ouro, all 303 recorded requests are byte-identical to the
+exact-template arm (the one aborted page included), so production now serves what the A/B measured: crops at
+0.994 / 0.945, no page loop flags, 21 % fewer tokens than the previous private path.
+
+**The box soak (gate (c)) PASSED:** muse-glimmer-30b-cuda on ouro, in process, 2.0 h, 491 cycles. That is 1,964
+stateless, 491 three-turn sessions, 982 flow and 491 vision requests, with 0 errors, 0 decode failures and 0 heals.
+VRAM held at 42,240 → 42,242 MiB. RSS went 4,272 → 4,640 MB, all of it in the first half (second-half drift
+−30 MB/h).

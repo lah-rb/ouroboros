@@ -39,8 +39,15 @@ tokens:
   gen_stop: "</s>"
   history_close: "</s>"
   extra_gen_stops: ["<|end_of_sentence|>"]
-  media_open: "<|IMAGE_START|>"
-  media_close: "<|IMAGE_END|>"
+  # The image brackets are mtmd's to write: it emits <|IMAGE_START|> /
+  # <|IMAGE_END|> around every paddle image itself, so declaring them here
+  # doubled them. And the template renders images before the query. Both
+  # since 2026-12-01 (operator: "Apply the config options"), after the A/B on
+  # 303 real requests: no page loops (3 before), page span 0.805 -> 0.844,
+  # 21 % fewer tokens, crops unchanged (dev/llama_bindings/RESULTS.md).
+  media_open: ""
+  media_close: ""
+  media_first: true
 
 roles:
   system: "system"

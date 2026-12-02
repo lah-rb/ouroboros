@@ -1352,8 +1352,24 @@ def _vision_media_wrappers(family: str) -> Tuple[str, str]:
         return "", ""
 
 
+def _vision_media_first(family: str) -> bool:
+    """Whether the family's template renders every image ahead of the text
+    (PaddleOCR-VL); False for an unknown family (the request's part order)."""
+    try:
+        from formats.registry import load_schema
+
+        return bool(getattr(load_schema(family).tokens, "media_first", False))
+    except Exception:  # noqa: BLE001 — no schema, part order
+        return False
+
+
 def _vision_intake(
-    messages: list, mcfg, marker: str, media_open: str, media_close: str
+    messages: list,
+    mcfg,
+    marker: str,
+    media_open: str,
+    media_close: str,
+    media_first: bool = False,
 ):
     """(system_text, user_text, images) for the request shape the RENDERER-
     DRIVEN paths serve -- one user message (text + images) and an optional
@@ -1371,6 +1387,7 @@ def _vision_intake(
     limit = int(getattr(mcfg, "vision_max_image_bytes", 33_554_432))
     system_text = ""
     user_text_parts: list = []
+    media_parts: list = []  # media_first: the images, ahead of the text
     images: list = []
     user_seen = False
     for msg in messages:
@@ -1391,13 +1408,17 @@ def _vision_intake(
             ptype = (part or {}).get("type")
             if ptype in ("image_url", "image_path"):
                 images.append(resolve_image_part(part, roots, limit))
-                user_text_parts.append(media_open + marker + media_close)
+                (media_parts if media_first else user_text_parts).append(
+                    media_open + marker + media_close
+                )
             elif ptype == "text":
                 user_text_parts.append(str(part.get("text") or ""))
             else:
                 return None
     if not images or not user_seen:
         return None
+    if media_first:  # the template's own concatenation: images, then text, no separator
+        return system_text, "".join(media_parts) + "".join(user_text_parts), images
     return system_text, " ".join(user_text_parts), images
 
 
@@ -1498,7 +1519,12 @@ async def _run_vision_private(
                     inst._private_mtmd = enc
                 media_open, media_close = _vision_media_wrappers(mcfg.family)
                 intake = _vision_intake(
-                    messages, mcfg, enc.marker, media_open, media_close
+                    messages,
+                    mcfg,
+                    enc.marker,
+                    media_open,
+                    media_close,
+                    media_first=_vision_media_first(mcfg.family),
                 )
                 if intake is None:
                     return None
@@ -1659,7 +1685,14 @@ async def _run_vision_batched(
         return None
     marker = enc_pool.marker
     media_open, media_close = _vision_media_wrappers(mcfg.family)
-    intake = _vision_intake(messages, mcfg, marker, media_open, media_close)
+    intake = _vision_intake(
+        messages,
+        mcfg,
+        marker,
+        media_open,
+        media_close,
+        media_first=_vision_media_first(mcfg.family),
+    )
     if intake is None:
         return None
     system_text, user_text, images = intake

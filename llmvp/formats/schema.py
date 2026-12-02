@@ -47,14 +47,20 @@ class TokenSpec(BaseModel):
     # 2026-07-29 incident burned 70k tokens on via <|user|>. Audited by
     # dev/stop_token_audit.py against GGUF eot/eom headers.
     extra_gen_stops: list = []
-    # Wrappers around each media marker in a vision prompt. Families whose
-    # template brackets images with structural tokens (PaddleOCR-VL:
-    # <|IMAGE_START|>{img}<|IMAGE_END|>) declare them here so the batched
-    # vision path reproduces the pool handler's bytes; the model was
-    # trained with the brackets and localizes image boundaries by them.
-    # Empty (muse and everyone else) leaves the bare marker.
+    # Wrappers around each media marker in a vision prompt, as TEMPLATE TEXT.
+    # Only for a family whose image brackets llama.cpp's mtmd does NOT emit
+    # itself: mtmd brackets every image of most projectors (PaddleOCR-VL's
+    # <|IMAGE_START|> ... <|IMAGE_END|> included, PROJECTOR_TYPE_PADDLEOCR in
+    # both bundles' trees), and writing them here too DOUBLES them -- paddle
+    # carried doubled brackets until 2026-12-01 (dev/llama_bindings/RESULTS.md,
+    # "Paddle's vision path"). Empty (every family today) leaves the bare marker.
     media_open: str = ""
     media_close: str = ""
+    # Render every image ahead of the text, as the family's template does,
+    # instead of in the request's part order. PaddleOCR-VL's template renders
+    # all images, then all text, with no separator ("User: <img>OCR:\n"); the
+    # extraction tool sends [text, image], so part order put the query first.
+    media_first: bool = False
     # Closer for the REASONING block when it differs from msg_close.
     # Harmony closes both its analysis and final blocks with <|end|>, so it
     # leaves this empty. Muse-Glimmer does not: its template ends the
