@@ -4669,3 +4669,27 @@ tokens for output, so at 8k it had no room for any prompt (now 32k).
 tokens, so a 2 h grinder wall holds the design phase and little else; the league by measurement is contemplator
 (< 20 cyc/h), whose budget (30 cycles, 4 h safety wall) this model could not meet either at exact speed. The lean
 arms (0.5, 1; `mimo-v2.6-pro-lean05` / `-lean1`, not exact) run next on the corrected config.
+
+## 2026-12-02 — INTAKE: MiMo-V2.6-Pro, routing lean 0.5 (NOT exact) → NO ARTIFACT, no flight
+
+**Ladder unmoved; nothing to play.** Smoke (operator's session, unblind) on `~/ouroboros-runs/tier_20261202-002542`
+arm 1 (`mimo-v2.6-pro-lean05`: the exact config of the entry above, corrected cap 32,768, plus
+`moe_stream_lean: 0.5`; game_challenge_tier, grinder default, 2 h wall): **0 work cycles, 0 files, 0/49 goals**,
+TIME-UP KILL at 130 min.
+
+**It got much further than the exact arm, and the wall, not a config, stopped it:**
+- research and design_and_plan done in **45 min** (exact: ~85): one xhigh design turn of 7,489 tokens (~27 min,
+  prompt read included; a 13,655-character architecture JSON parsed), one gate critique;
+- build_structure / generate_all_files at **high**: started at 45 min and was **abandoned by the wall at 130 min
+  with 24,147 tokens generated, all of them still inside `<think>`** (runaway capture
+  `llmvp/logs/runaway_captures/20261202T093736_944037.json`: 100,325 characters of planning with 40 code drafts in
+  the reasoning, no repetition: a long plan, not a loop). It never closed its reasoning, so no file was written.
+
+**Speed:** ~4.9 tok/s in that turn against ~3.2 exact: ~1.55x at this configuration (32k context, 15 slots;
+step 33 measured 1.73x at 8k / 16-17 slots).
+
+**Reading:** the model's reasoning at "high" on the single-shot build turn runs past 24k tokens. `mimo2` has no
+effort dial (its template knows only thinking on / off, so medium and high are the same unbounded thinking), and
+ouro has no reasoning-budget sampler yet. At ~5 tok/s the 2 h grinder wall cannot hold that turn. By the rubric a
+never-built artifact is a tier-3 placement; recorded here as NO ARTIFACT with the cause stated, for the operator to
+weigh against the league question (contemplator budget) and a thinking cap. Lean 1 runs next in the same batch.
