@@ -41,6 +41,9 @@ What is fixed for a public caller:
     waited for a seat, when its first token and its first text came, how
     fast it was written and how many seats were busy (core/pair_times.py).
     The line is for the pair, so a second try is counted into the same line.
+  - the pace: the last chunk carries the line's tokens and tokens a second,
+    for a caller that asks for them (the site shows them when its player
+    has turned that on).
 
 The GraphQL names (HealthStatus, CompletionRequest, CompletionResponse,
 CompletionChunk) and the six health fields are those the first LLMvp server
@@ -49,7 +52,7 @@ offered, which is what its callers were written against.
 
 import asyncio
 import logging
-from typing import Any, AsyncGenerator, Tuple
+from typing import Any, AsyncGenerator, Optional, Tuple
 
 import strawberry
 from strawberry.extensions import (
@@ -131,6 +134,22 @@ class PublicChunk:
     # an empty notice. A caller that does not ask for the field sees such a
     # chunk as an empty piece of text.
     notice: str = ""
+    # How the answer was written, on its last chunk only (None on every
+    # other): the tokens the model wrote for it, its reasoning and every
+    # round of a tool loop included, and those tokens over the time spent
+    # writing them, each generation counted from its first token (the pace
+    # of the pair's log line, core/pair_times.py). A caller that does not
+    # ask for the fields never sees them.
+    tokens: Optional[int] = None
+    tokens_per_second: Optional[float] = None
+
+
+def _pace(times: PairTimes) -> dict:
+    """The last chunk's tokens and tokens a second (PublicChunk), or nothing
+    when no generation was counted."""
+    if times.writing <= 0:
+        return {}
+    return {"tokens": times.tokens, "tokens_per_second": round(times.speed, 1)}
 
 
 class _Notices:
@@ -338,9 +357,11 @@ class Subscription:
                             # The pair's line, BEFORE the last chunk: a caller
                             # that has its answer need not come back for more.
                             times.log()
-                        yield PublicChunk(text=text, is_complete=is_complete)
-                        if is_complete:
+                            yield PublicChunk(
+                                text=text, is_complete=True, **_pace(times)
+                            )
                             return
+                        yield PublicChunk(text=text, is_complete=False)
                 except Exception:
                     times.log("failed")
                     log.exception("🌐 public stream failed")
@@ -362,7 +383,7 @@ class Subscription:
                     notices.say(TAKING_LONGER)
                     yield PublicChunk(text="", is_complete=False, notice=TAKING_LONGER)
             times.log()  # every try came back with nothing
-            yield PublicChunk(text=NO_ANSWER, is_complete=True)
+            yield PublicChunk(text=NO_ANSWER, is_complete=True, **_pace(times))
         finally:
             times.log("asker left")  # written already unless the caller went
 

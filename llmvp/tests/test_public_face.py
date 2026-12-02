@@ -393,6 +393,55 @@ async def test_an_answer_with_text_is_never_asked_for_twice(schema, calls):
     assert [name for name, _ in calls] == ["stream"]
 
 
+_PACED = (
+    'subscription { streamCompletion(request: { prompt: "p" }) '
+    "{ text isComplete tokens tokensPerSecond } }"
+)
+
+
+@pytest.mark.asyncio
+async def test_the_last_chunk_carries_the_pace_for_a_caller_that_asks(
+    schema, monkeypatch
+):
+    """The site shows how fast an answer was written when its player has
+    turned that on: the pair's tokens over its time spent writing, each
+    generation from its first token, as the log line has them."""
+
+    async def model(**kwargs):
+        times = kwargs["times"]
+        yield ("It moves ", False)
+        times.generation(120, 4.0)  # a round that called a tool
+        yield ("1.", False)
+        times.generation(30, 2.0)
+        yield ("", True)
+
+    monkeypatch.setattr(inference, "stream_completion", model)
+    chunks = _chunks(await _subscribe(schema, _PACED))
+    assert [(c["tokens"], c["tokensPerSecond"]) for c in chunks] == [
+        (None, None),
+        (None, None),
+        (150, 25.0),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_the_pace_counts_both_tries_and_is_left_out_when_nothing_was_counted(
+    schema, monkeypatch
+):
+    async def empty(**kwargs):
+        kwargs["times"].generation(300, 10.0)
+        yield ("", True)
+
+    monkeypatch.setattr(inference, "stream_completion", empty)
+    chunks = _chunks(await _subscribe(schema, _PACED))
+    assert chunks[-1]["text"] == public_face.NO_ANSWER
+    assert (chunks[-1]["tokens"], chunks[-1]["tokensPerSecond"]) == (600, 30.0)
+
+    _scripted_stream(monkeypatch, [("Yes.", False), ("", True)])
+    chunks = _chunks(await _subscribe(schema, _PACED))
+    assert (chunks[-1]["tokens"], chunks[-1]["tokensPerSecond"]) == (None, None)
+
+
 @pytest.mark.asyncio
 async def test_a_caller_that_does_not_ask_for_the_notice_is_served_as_before(
     schema, monkeypatch
