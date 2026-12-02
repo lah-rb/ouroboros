@@ -22,7 +22,7 @@ import logging
 import os
 import tempfile
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Optional
 
 
 from agent.persistence.models import (
@@ -509,6 +509,42 @@ class PersistenceManager:
         except Exception as e:
             logger.error("Failed to push event: %s", e)
             return False
+
+    def drop_events(self, types: set[str]) -> Optional[int]:
+        """Remove the queued events of the given types, keeping the rest.
+
+        Under the same exclusive flock as push_event, and serialized before
+        the truncate, so a failure leaves the queue intact. Returns how many
+        were dropped (0 when there is no queue), or None on failure.
+        """
+        path = self._file_path(EVENTS_FILE)
+        if not os.path.isfile(path):
+            return 0
+        try:
+            with open(path, "r+", encoding="utf-8") as f:
+                self._lock_events_file(f.fileno(), exclusive=True)
+                try:
+                    content = f.read()
+                    if not content.strip():
+                        return 0
+                    data = json.loads(content)
+                    events = data.get("events", [])
+                    kept = [e for e in events if e.get("type") not in types]
+                    dropped = len(events) - len(kept)
+                    if dropped:
+                        data["events"] = kept
+                        payload = json.dumps(data, indent=2)
+                        f.seek(0)
+                        f.truncate()
+                        f.write(payload)
+                finally:
+                    self._unlock_events_file(f.fileno())
+            if dropped:
+                logger.debug("Dropped %d queued event(s) of %s", dropped, types)
+            return dropped
+        except Exception as e:
+            logger.error("Failed to drop events: %s", e)
+            return None
 
     def clear_events(self) -> bool:
         """Clear all events from .agent/events.json.

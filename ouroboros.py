@@ -528,6 +528,18 @@ def cmd_mission_resume(args: argparse.Namespace) -> None:
     """Resume a paused mission."""
     pm, mission = _load_mission_or_exit(args)
 
+    # A resume supersedes any pause still QUEUED. `mission pause` only queues
+    # the event; the agent applies it at a cycle boundary, applies every queued
+    # pause, and ignores resume events. An agent stopped mid-cycle (`tier
+    # pause` SIGTERMs it after a 30 min drain) leaves the mission `active` with
+    # the pause still queued, and the resumed agent parked itself after 0
+    # cycles (2026-12-02: the MiMo exact arm, recorded as completed).
+    if mission.status in ("paused", "active"):
+        dropped = pm.drop_events({"pause"})
+        if dropped is None:
+            print("⚠  Could not clear queued pause events; the agent may park.")
+    else:
+        dropped = 0
     if mission.status == "paused":
         mission.status = "active"
         pm.save_mission(mission)
@@ -535,7 +547,13 @@ def cmd_mission_resume(args: argparse.Namespace) -> None:
         pm.push_event(event)
         print("▶  Mission resumed.")
     elif mission.status == "active":
-        print("Mission is already active.")
+        if dropped:
+            print(
+                f"▶  Mission is active; dropped {dropped} queued pause event(s), "
+                f"so it will not park."
+            )
+        else:
+            print("Mission is already active.")
     elif mission.status == "completed":
         # Phase stacking: a completed mission reopens when its ceiling has
         # been RAISED above the phase it completed at (set-top-phase, or an
