@@ -591,12 +591,14 @@ def test_a_title_with_an_apostrophe_or_a_leading_the(monkeypatch):
     assert cards.names_in("Mira: Night Nurse") == ["Mira: Night Nurse"]
 
 
-def test_the_note_is_the_list_a_lookup_takes():
-    """What the model is shown under the question: the titles as the JSON
-    list card_lookup's ``cards`` takes. Nothing when no card is named."""
+def test_the_note_is_the_parameters_a_lookup_takes():
+    """What the model is shown under the question: the titles as card_lookup's
+    parameters, {"cards": [...]}, so that a model that copies the line writes
+    a whole call (until 2026-12-02 it was the bare list, and a model copied
+    it as the whole of the parameters). Nothing when no card is named."""
     (line,) = get_registry().question_notes("Can Mira heal the Ash Wolf?")
-    assert line == 'card_match: ["Mira: Field Medic", "Ash Wolf"]'
-    out = _call("card_lookup", cards=json.loads(line.split(": ", 1)[1]))
+    assert line == 'card_match: {"cards": ["Mira: Field Medic", "Ash Wolf"]}'
+    out = _call("card_lookup", **json.loads(line.split(": ", 1)[1]))
     assert [c["title"] for c in out["cards"]] == ["Mira: Field Medic", "Ash Wolf"]
     assert get_registry().question_notes("What is a storm roll?") == []
 

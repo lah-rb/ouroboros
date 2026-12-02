@@ -352,6 +352,14 @@ def _titles(found: List[Tuple[Dict, str]]) -> List[Dict[str, Any]]:
 # rules ("Glitch" is the last word of a card's title and the name of an
 # adaptation). The line says which cards are named in full. A card spoken of
 # by a nickname is still the model's to find, as before.
+#
+# The line is written as card_lookup's parameters, {"cards": [...]}. Until
+# 2026-12-02 it was the bare list of titles, and a model copied it as the
+# whole of the parameters ("params": ["To Catch a Spirit"]), at times so
+# mangled that the call could not be read: on Kippa's gold C011, with the
+# card's name kept from the server and the line written by hand, a lookup
+# well formed 1 time in 8 and unreadable 2 times under the list, 4 and none
+# under the parameters' shape (dev/kippa/gold/results/match_shape_20261202).
 
 _NAMES: Optional[Tuple[int, Dict[str, List[str]], int]] = None
 _NAME_WORD = re.compile(r"[a-z0-9]+(?:'[a-z0-9]+)*")
@@ -421,12 +429,14 @@ def names_in(text: str) -> List[str]:
 
 
 def _card_match_note(question: str) -> Optional[str]:
-    """The note on a question that names cards: their titles, as the list a
-    card_lookup takes."""
+    """The note on a question that names cards: their titles, as the
+    parameters a card_lookup takes."""
     titles = names_in(question)
     if not titles:
         return None
-    return "card_match: " + json.dumps(titles[:_MAX_TITLES], ensure_ascii=False)
+    return "card_match: " + json.dumps(
+        {"cards": titles[:_MAX_TITLES]}, ensure_ascii=False
+    )
 
 
 # ---------------------------------------------------------------------------
