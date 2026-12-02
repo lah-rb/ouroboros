@@ -102,8 +102,11 @@ The GraphQL endpoint is available at `http://localhost:8000/graphql` with an int
 **Queries:**
 - `health: HealthStatus!` - Health check
 - `completion(request: CompletionRequest!): CompletionResponse!` - Non-streaming completion
+- `peek(requestId: String, tail: Int, recent: Boolean): [GenerationPeek!]!` - What generations in flight have produced so far, split into `thinking` and `answer` (`now` says which one the latest text is in); `recent` adds the last few finished ones. CLI: `ouroboros.py llmvp peek [--follow] [--tail N]`
+- `thinking(requestId: String): ThinkingResponse!` - The thinking of a generation, live while it runs
 ```bash
 curl -X POST https://kippa.kipukas.us/graphql -H "Content-Type: application/json" -d '{"query": "query { health { status poolSize availableInstances } }"}'
+curl -X POST http://localhost:8008/graphql -H "Content-Type: application/json" -d '{"query": "query { peek(tail: 400) { requestId state now thinkingChars answerChars thinking answer } }"}'
 ```
 
 **Mutations:**

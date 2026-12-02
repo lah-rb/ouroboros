@@ -490,6 +490,32 @@ class ThinkingResponse:
 
 
 @strawberry.type
+class GenerationPeek:
+    """What a generation has produced so far, split into thinking and answer.
+
+    One row per generation in flight (and, on request, the last few that
+    finished), from the peek registry (core/peek.py). The split is the
+    completion path's own FSM, so a finished turn splits exactly as its
+    response did. ``now`` is the phase of the latest text: thinking, answer,
+    none (only delimiters so far), or unsplit (the labeller failed; the raw
+    text is in ``answer``). ``state``: generating, completed, cancelled or
+    failed. With ``tail`` the texts are cut to their last characters; the
+    ``*Chars`` fields keep the full lengths.
+    """
+
+    request_id: str
+    key: str
+    state: str
+    elapsed_seconds: float
+    now: str
+    thinking: str
+    answer: str
+    thinking_chars: int
+    answer_chars: int
+    raw_chars: int
+
+
+@strawberry.type
 class RunawayCaptureResponse:
     """Partial text of an aborted generation, looked up by request id.
 
@@ -1076,6 +1102,24 @@ class Query:
         Returns:
             ThinkingResponse with the captured thinking content.
         """
+        # Per-request and LIVE from the peek registry (the tracker's slot is
+        # filled only at completion and blends concurrent streams); the
+        # tracker answers only when the registry has nothing for the request.
+        from core.peek import GENERATING, view
+
+        rows = view(request_id or None, include_recent=True)
+        if rows:
+            live = [r for r in rows if r["state"] == GENERATING]
+            # the newest in flight; else the newest finished (rows list the
+            # finished ones newest first, after those in flight)
+            row = live[-1] if live else rows[0]
+            return ThinkingResponse(
+                request_id=row["request_id"],
+                content=row["thinking"],
+                complete=row["state"] != GENERATING or row["now"] == "answer",
+                active=row["state"] == GENERATING,
+            )
+
         from core.generation_tracker import get_tracker
 
         data = get_tracker().get_thinking(request_id or "")
@@ -1085,6 +1129,26 @@ class Query:
             complete=data["complete"],
             active=data["active"],
         )
+
+    @strawberry.field
+    def peek(
+        self,
+        request_id: Optional[str] = None,
+        tail: Optional[int] = None,
+        recent: bool = False,
+    ) -> List[GenerationPeek]:
+        """The text of generations in flight, split into thinking and answer.
+
+        Args:
+            request_id: the caller's correlation id (or a row's ``key``). If
+                omitted, every generation in flight.
+            tail: keep only the last ``tail`` characters of each text.
+            recent: also the last few finished generations (newest first).
+        """
+        from core.peek import view
+
+        rows = view(request_id, tail=tail, include_recent=recent)
+        return [GenerationPeek(**row) for row in rows]
 
     @strawberry.field
     def runaway_capture(self, request_id: str) -> RunawayCaptureResponse:

@@ -5454,7 +5454,75 @@ class LlamaCppBackend(BaseBackend):
             parts.append(chunk)
         return "".join(parts)
 
+    def _peek_open(self, request_id: Any, reasoning: Any, session_mode: bool) -> Any:
+        """Register a generation's live text with the peek registry
+        (core/peek.py). Never raises: peek is telemetry.
+
+        The split hint is the one the completion path hands the FSM at the end
+        (``prefills_think_opener`` at the rendered level). Session turns get
+        None (the FSM infers): their flag lives in the session layer."""
+        try:
+            from core.peek import get_registry
+
+            family = str(self.config.model.family or "")
+            prefilled = None
+            if not session_mode:
+                try:
+                    from formats.registry import get_renderer
+
+                    prefilled = bool(
+                        get_renderer(family).prefills_think_opener(reasoning)
+                    )
+                except Exception:  # noqa: BLE001 — no hint: the FSM infers
+                    prefilled = None
+            return get_registry().open(
+                str(request_id or ""), family=family, prefilled_think=prefilled
+            )
+        except Exception:  # noqa: BLE001
+            log.debug("peek registration failed", exc_info=True)
+            return None
+
     def generate_stream_sync(
+        self,
+        instance: Any,
+        prompt_tokens: List[int],
+        max_tokens: int,
+        temperature: float,
+        stop_texts: List[str] | None = None,
+        **kwargs,
+    ) -> Iterator[str]:
+        """Synchronous streaming text generation (the pool path), registered
+        with the peek registry as it streams. The generation itself is
+        ``_generate_stream_sync_body`` (see its docstring)."""
+        from core.peek import CANCELLED, COMPLETED, FAILED, get_registry
+
+        peek = get_registry()
+        live = self._peek_open(
+            kwargs.get("request_id", ""),
+            kwargs.get("reasoning"),
+            stop_texts is not None,
+        )
+        end = CANCELLED
+        inner = self._generate_stream_sync_body(
+            instance, prompt_tokens, max_tokens, temperature, stop_texts, **kwargs
+        )
+        try:
+            for chunk in inner:
+                peek.append(live, chunk)
+                yield chunk
+            end = COMPLETED
+        except GeneratorExit:
+            raise
+        except BaseException:
+            end = FAILED
+            raise
+        finally:
+            # Close the body NOW (its own finally releases per-request state),
+            # not whenever the abandoned generator is collected.
+            inner.close()
+            peek.close(live, end)
+
+    def _generate_stream_sync_body(
         self,
         instance: Any,
         prompt_tokens: List[int],
@@ -6103,10 +6171,15 @@ class LlamaCppBackend(BaseBackend):
         contract); the per-token loop itself lives in the engine.
         """
         from core.generation_tracker import get_tracker
+        from core.peek import COMPLETED, FAILED, CANCELLED
+        from core.peek import get_registry as _peek_registry
         from formats.registry import get_renderer
         from inference.batched_engine import OutputBridge, StreamRequest
 
         tracker = get_tracker()
+        # The level the prompt was RENDERED at (the head-swap below may refuse
+        # it, but the generation prompt already carries it): peek's split hint.
+        _peek_reasoning = kwargs.get("reasoning")
 
         static_in_prompt = kwargs.pop("static_in_prompt", True)
         # Stateless flow cache under batched (2026-07-30; was a documented
@@ -6245,12 +6318,23 @@ class LlamaCppBackend(BaseBackend):
             seat.seq,
             req.persona,
         )
+        peek = _peek_registry()
+        live = self._peek_open(request_id, _peek_reasoning, session_mode)
+        peek_end = CANCELLED
         completed = False
         try:
             async for chunk in bridge:
+                peek.append(live, chunk)
                 yield chunk
             completed = True
+            peek_end = COMPLETED
+        except (GeneratorExit, asyncio.CancelledError):
+            raise
+        except BaseException:
+            peek_end = FAILED
+            raise
         finally:
+            peek.close(live, peek_end)
             if not completed:
                 # Consumer abandoned (watchdog cancel / disconnect) — the
                 # engine retires the stream and captures the partial text.

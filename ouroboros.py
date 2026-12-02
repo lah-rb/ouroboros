@@ -1103,6 +1103,83 @@ def _llmvp_graphql(endpoint: str, query: str, variables: dict | None = None) -> 
     return data["data"]
 
 
+def cmd_llmvp_peek(args: argparse.Namespace) -> None:
+    """Show what generations in flight have produced so far (LLMVP's peek).
+
+    One shot by default; ``--follow`` re-reads every ``--interval`` seconds
+    and prints only what each row added since the last read."""
+    import time as _time
+
+    query = (
+        "query($id: String, $tail: Int, $recent: Boolean!) { "
+        "peek(requestId: $id, tail: $tail, recent: $recent) { requestId key "
+        "state elapsedSeconds now thinking answer thinkingChars answerChars "
+        "rawChars } }"
+    )
+
+    def read(tail):
+        return _llmvp_graphql(
+            args.endpoint,
+            query,
+            {"id": args.request_id, "tail": tail, "recent": bool(args.recent)},
+        )["peek"]
+
+    def header(row) -> str:
+        return (
+            f"── {row['key']}  {row['state']}  {row['elapsedSeconds']:.0f}s  "
+            f"now={row['now']}  thinking {row['thinkingChars']:,} / answer "
+            f"{row['answerChars']:,} chars"
+        )
+
+    if not args.follow:
+        rows = read(args.tail)
+        if not rows:
+            print(
+                "nothing in flight"
+                + ("" if args.recent else " (--recent for finished)")
+            )
+        for row in rows:
+            print(header(row))
+            if row["thinking"]:
+                print("[thinking]\n" + row["thinking"])
+            if row["answer"]:
+                print("[answer]\n" + row["answer"])
+        return
+
+    seen: dict = {}  # key -> (thinking chars, answer chars) already printed
+    done: set = set()
+    try:
+        while True:
+            rows = [r for r in read(None) if r["key"] not in done]
+            present = {r["key"] for r in rows}
+            for key in [k for k in seen if k not in present and k not in done]:
+                print(f"\n── {key} ended")  # gone from flight, not asked by id
+                done.add(key)
+            for row in rows:
+                t0, a0 = seen.get(row["key"], (None, None))
+                if t0 is None:
+                    print(header(row))
+                    keep = args.tail or 0
+                    t0 = max(0, row["thinkingChars"] - keep) if keep else 0
+                    a0 = max(0, row["answerChars"] - keep) if keep else 0
+                new_t, new_a = row["thinking"][t0:], row["answer"][a0:]
+                if new_t:
+                    print(new_t, end="", flush=True)
+                if new_a:
+                    if a0 == 0:
+                        print("\n[answer]")
+                    print(new_a, end="", flush=True)
+                seen[row["key"]] = (row["thinkingChars"], row["answerChars"])
+                if row["state"] != "generating":
+                    print(f"\n── {row['key']} {row['state']}")
+                    done.add(row["key"])
+            if args.request_id and seen and all(k in done for k in seen):
+                return
+            _time.sleep(args.interval)
+    except KeyboardInterrupt:
+        print()
+
+
 def cmd_llmvp_models(args: argparse.Namespace) -> None:
     """List the server's swappable model configs."""
     data = _llmvp_graphql(
@@ -1531,13 +1608,29 @@ def main() -> None:
 
     # ── llmvp subcommand ──────────────────────────────────────────
     llmvp_parser = subparsers.add_parser(
-        "llmvp", help="LLMVP server operations (model catalog, hotswap)"
+        "llmvp", help="LLMVP server operations (model catalog, hotswap, peek)"
     )
     llmvp_sub = llmvp_parser.add_subparsers(dest="llmvp_command")
     _default_endpoint = "http://localhost:8008/graphql"
 
     models_p = llmvp_sub.add_parser("models", help="List swappable model configs")
     models_p.add_argument("--endpoint", default=_default_endpoint)
+
+    peek_p = llmvp_sub.add_parser(
+        "peek", help="Show what generations in flight have produced so far"
+    )
+    peek_p.add_argument("--request-id", default=None, help="One request (or key)")
+    peek_p.add_argument(
+        "--tail", type=int, default=None, help="Only the last N characters"
+    )
+    peek_p.add_argument(
+        "--recent", action="store_true", help="Also the last finished generations"
+    )
+    peek_p.add_argument(
+        "--follow", action="store_true", help="Keep reading; print only new text"
+    )
+    peek_p.add_argument("--interval", type=float, default=2.0)
+    peek_p.add_argument("--endpoint", default=_default_endpoint)
 
     swap_p = llmvp_sub.add_parser(
         "swap", help="Hotswap the served model to a named config"
@@ -1608,6 +1701,7 @@ def main() -> None:
     elif args.command == "llmvp":
         dispatch = {
             "models": cmd_llmvp_models,
+            "peek": cmd_llmvp_peek,
             "swap": cmd_llmvp_swap,
         }
         handler = dispatch.get(args.llmvp_command)
