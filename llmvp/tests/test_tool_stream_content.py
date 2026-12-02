@@ -356,6 +356,27 @@ def test_a_call_in_the_last_round_is_not_run_and_not_shown(monkeypatch, whole):
     assert text.strip() == "Still looking."
 
 
+@pytest.mark.parametrize("whole", [False, True])
+def test_the_last_round_is_told_that_no_call_is_left(monkeypatch, whole):
+    # Kippa, 2026-12-02: both calls spent on cards, a third written in the
+    # last round, and nothing before it: the answer was empty on both tries.
+    # The result the last round reads says that no other call will be run;
+    # an earlier result does not.
+    from tools.protocol import LAST_CALL_NOTE
+
+    call = f"<tool_call>{_CALL}</tool_call>"
+    text, calls, backend = _run(
+        monkeypatch, "chatml", [call, call, "Brox it is."], whole=whole
+    )
+    assert len(calls) == 2
+    assert text.strip() == "Brox it is."
+    results = [m["content"] for m in backend.prompts[2] if isinstance(m, dict)]
+    results = [r for r in results if r.startswith("Tool result for")]
+    assert len(results) == 2
+    assert LAST_CALL_NOTE not in results[0]
+    assert results[1].endswith("\n\n" + LAST_CALL_NOTE)
+
+
 # ── A call inside a Markdown code fence (Qwen 3.8 27B, 2026-11-24) ───────
 # The tool instructions show the call's format inside a ``` fence, and the
 # model copied the fence: on Kippa's gold Q036, 3 tries in 10 wrote the form

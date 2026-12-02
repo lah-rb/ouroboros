@@ -573,13 +573,29 @@ def strip_tool_calls(text: str) -> str:
 # ------------------------------------------------------------------
 # Formatting
 # ------------------------------------------------------------------
-def format_tool_result(name: str, result_json: str) -> str:
+# Under the result read by a tool loop's last round. A call written in that
+# round is never run (no generation is left to read its result), and when
+# the model wrote nothing before it the answer is empty: on Kippa, 2026-12-02,
+# a question that needed three cards and their matchup spent both of its
+# calls on the cards, wrote a third in the last round, and came back empty
+# on both tries. The model is told before that round that it is the last.
+LAST_CALL_NOTE = (
+    "That was the last tool call this answer can make: no other call will be "
+    "run. Answer now from what you have."
+)
+
+
+def format_tool_result(name: str, result_json: str, last: bool = False) -> str:
     """
     Format a tool result for injection into the conversation.
 
+    ``last``: the round that reads it is the loop's last, where no call can
+    be run; the result says so (LAST_CALL_NOTE).
+
     Returns a string suitable for a follow-up user message.
     """
-    return f"Tool result for {name}: {result_json}"
+    text = f"Tool result for {name}: {result_json}"
+    return f"{text}\n\n{LAST_CALL_NOTE}" if last else text
 
 
 def format_tool_instructions(call_format: str = "markup") -> str:

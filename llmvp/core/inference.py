@@ -1698,7 +1698,10 @@ async def _run_tool_rounds(
         at = answer.index(tc.raw_match)
         pre_call = answer[:at].strip()
         assistant_msg = f"{pre_call}\n{tc.raw_match}" if pre_call else tc.raw_match
-        result_text = format_tool_result(tc.name, result_json)
+        # The round that reads this result is the last: it is told so.
+        result_text = format_tool_result(
+            tc.name, result_json, last=iteration + 2 == tools_cfg.max_iterations
+        )
         messages.append({"role": "assistant", "content": assistant_msg})
         messages.append({"role": "user", "content": result_text})
         # A whole generation always ends by itself: the seat can be built on
@@ -2174,7 +2177,10 @@ async def _stream_tool_rounds(
         at = accumulated.index(tc.raw_match)
         pre_call = accumulated[:at].strip()
         assistant_msg = f"{pre_call}\n{tc.raw_match}" if pre_call else tc.raw_match
-        result_text = format_tool_result(tc.name, result_json)
+        # The round that reads this result is the last: it is told so.
+        result_text = format_tool_result(
+            tc.name, result_json, last=iteration + 2 == tools_cfg.max_iterations
+        )
         messages.append({"role": "assistant", "content": assistant_msg})
         messages.append({"role": "user", "content": result_text})
         # The seat is built on when the stream ended by itself with the call
