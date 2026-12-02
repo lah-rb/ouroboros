@@ -37,8 +37,10 @@ works.
 """
 
 import json
+import math
 import re
 import statistics
+import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -428,6 +430,185 @@ def names_in(text: str) -> List[str]:
     return found
 
 
+# ---------------------------------------------------------------------------
+# A name misspelled
+# ---------------------------------------------------------------------------
+#
+# Asked about "milela", a lookup and a search found nothing, though the card
+# is Mihela (Kippa, 2026-12-02; the owner asked for "something entropy based
+# at least over the titles"). Names are matched as written above; where none
+# fits, they are matched by their spelling here.
+#
+# What a card may be called (its title, the name ahead of a colon, the title
+# without a leading "the", each word of four letters or more) is cut into
+# three-letter pieces, and each piece weighs what it tells: -log2 of the share
+# of those names that hold it. A piece most names share ("the", "ing") counts
+# for little; one that few do ("mih") counts for much. Two names are as alike
+# as the weight of the pieces they share over the weight of all of theirs;
+# for words of four letters or more, a slip of a letter or two (the edit
+# distance) is credited as well. How sure the best name is, is the entropy
+# of the leading names' scores taken as a distribution (_SPELLING_TOP of
+# them, at _SPELLING_TEMPERATURE): near zero bits when one stands out, a bit
+# or two when none does.
+#
+# Tried on the catalog of that day: seventeen misspelled names found their
+# card (0.69 to 0.95, under 0.07 bits); words of the rules found none
+# ("storm roll" 0.38, 1.5 bits; "base camp" 0.33, 2.0 bits); short or partial
+# names of no card could look sure ("mira" 0.75 for Tira Marvelous Myriad,
+# "dragon king" 0.73 for Pyrostegia Dragon). So a lookup takes the name
+# closest by spelling as the card asked for only when it is very sure
+# (_spelling_sure), and says that it did; else the closest names are offered.
+
+#: At or over this score, under _SPELLING_SURE_BITS and for a name of
+#: _SPELLING_SURE_LETTERS letters or more, a lookup takes the card.
+_SPELLING_SURE = 0.8
+_SPELLING_SURE_BITS = 0.5
+_SPELLING_SURE_LETTERS = 5
+#: At or over this score a name is offered as one that may be meant (the
+#: misspelled names tried scored 0.69 and up; names of nothing, 0.5 or so).
+_SPELLING_NEAR = 0.55
+_SPELLING_OFFERED = 3
+_SPELLING_TOP = 4
+_SPELLING_TEMPERATURE = 0.05
+
+_SPELLING: Optional[Tuple[int, Dict[str, set], Dict[str, float], float]] = None
+
+
+def _spelling_words(text: str) -> List[str]:
+    """The words of ``text`` as spellings are compared: lower case, without
+    accents or apostrophes, any other mark a break."""
+    plain = unicodedata.normalize("NFKD", str(text)).encode("ascii", "ignore")
+    flat = plain.decode().lower().replace("'", "")
+    return re.sub(r"[^a-z0-9]+", " ", flat).split()
+
+
+def _spelling_forms(title: str) -> set:
+    words = _spelling_words(title)
+    forms = {" ".join(words)}
+    if ":" in title:
+        forms.add(" ".join(_spelling_words(title.split(":")[0])))
+    if words[:1] == ["the"]:
+        forms.add(" ".join(words[1:]))
+    forms.update(w for w in words if len(w) >= 4)
+    forms.discard("")
+    return forms
+
+
+def _pieces(text: str) -> List[str]:
+    padded = f" {text} "
+    return [padded[i : i + 3] for i in range(len(padded) - 2)]
+
+
+def _spelling_index(catalog: List[Dict[str, Any]]):
+    """(title -> the forms it may be called by, piece -> its weight, the weight
+    of a piece no name has), read from the catalog."""
+    global _SPELLING
+    if _SPELLING is not None and _SPELLING[0] == id(catalog):
+        return _SPELLING[1], _SPELLING[2], _SPELLING[3]
+    forms = {
+        str(card.get("title") or ""): _spelling_forms(str(card.get("title") or ""))
+        for card in catalog
+        if card.get("title")
+    }
+    held: Dict[str, int] = {}
+    total = 0
+    for named in forms.values():
+        for form in named:
+            total += 1
+            for piece in set(_pieces(form)):
+                held[piece] = held.get(piece, 0) + 1
+    weight = {piece: math.log2(total / n) for piece, n in held.items()}
+    unseen = math.log2(total) if total > 1 else 1.0
+    _SPELLING = (id(catalog), forms, weight, unseen)
+    return forms, weight, unseen
+
+
+def _edits(a: str, b: str) -> int:
+    """The edit distance between ``a`` and ``b``, two letters swapped counting
+    as one edit."""
+    rows = [list(range(len(b) + 1))]
+    for i in range(1, len(a) + 1):
+        row = [i] + [0] * len(b)
+        for j in range(1, len(b) + 1):
+            row[j] = min(
+                rows[-1][j] + 1,
+                row[j - 1] + 1,
+                rows[-1][j - 1] + (a[i - 1] != b[j - 1]),
+            )
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                row[j] = min(row[j], rows[-2][j - 2] + 1)
+        rows.append(row)
+    return rows[-1][-1]
+
+
+def _spelling_alike(
+    asked: str, form: str, weight: Dict[str, float], unseen: float
+) -> float:
+    def counts(text: str) -> Dict[str, int]:
+        out: Dict[str, int] = {}
+        for piece in _pieces(text):
+            out[piece] = out.get(piece, 0) + 1
+        return out
+
+    a, b = counts(asked), counts(form)
+    shared = sum(weight.get(p, unseen) * min(n, b.get(p, 0)) for p, n in a.items())
+    whole = sum(weight.get(p, unseen) * n for p, n in a.items()) + sum(
+        weight.get(p, unseen) * n for p, n in b.items()
+    )
+    alike = 2 * shared / whole if whole else 0.0
+    if min(len(asked), len(form)) >= 4:
+        alike = max(alike, 1 - _edits(asked, form) / max(len(asked), len(form)))
+    return alike
+
+
+def spelled_like(
+    name: str, catalog: List[Dict[str, Any]]
+) -> Tuple[List[Tuple[float, Dict[str, Any]]], float]:
+    """The cards by how close their names are to ``name`` as spelled, closest
+    first, each with its score (0 to 1); and the entropy, in bits, of the
+    leading scores (see above)."""
+    asked = " ".join(_spelling_words(name))
+    if not asked:
+        return [], 0.0
+    forms, weight, unseen = _spelling_index(catalog)
+    by_title = {str(card.get("title") or ""): card for card in catalog}
+    ranked = sorted(
+        (
+            (max(_spelling_alike(asked, f, weight, unseen) for f in named), title)
+            for title, named in forms.items()
+        ),
+        key=lambda pair: (-pair[0], pair[1]),
+    )
+    top = [score for score, _ in ranked[:_SPELLING_TOP]]
+    if not top:
+        return [], 0.0
+    shares = [math.exp((s - top[0]) / _SPELLING_TEMPERATURE) for s in top]
+    shares = [s / sum(shares) for s in shares]
+    bits = -sum(p * math.log2(p) for p in shares if p > 0)
+    return [(score, by_title[title]) for score, title in ranked], bits
+
+
+def _spelling_sure(name: str, ranked: list, bits: float) -> bool:
+    """Whether a lookup may take the closest name by spelling as the card
+    asked for (see above)."""
+    letters = len("".join(_spelling_words(name)))
+    return (
+        bool(ranked)
+        and ranked[0][0] >= _SPELLING_SURE
+        and bits < _SPELLING_SURE_BITS
+        and letters >= _SPELLING_SURE_LETTERS
+    )
+
+
+def _spelling_near(ranked: list) -> List[Tuple[Dict[str, Any], str]]:
+    """The names close enough by spelling to offer, as a search's finds."""
+    return [
+        (card, "name (by spelling)")
+        for score, card in ranked[:_SPELLING_OFFERED]
+        if score >= _SPELLING_NEAR
+    ]
+
+
 def _card_match_note(question: str) -> Optional[str]:
     """The note on a question that names cards: their titles, as the
     parameters a card_lookup takes."""
@@ -499,6 +680,27 @@ def _exec_card_search(params: dict) -> str:
     if not catalog:
         return json.dumps({"error": "Card catalog not loaded"})
     found = _search(query, catalog)
+    spelled = (
+        []
+        if found
+        else _spelling_near(spelled_like(" ".join(_keywords(query)), catalog)[0])
+    )
+    if spelled:
+        # Nothing as written: the names closest by spelling (see "A name
+        # misspelled").
+        return json.dumps(
+            {
+                "matches": _titles(spelled),
+                "total_matches": len(spelled),
+                "message": (
+                    f"No card matches '{query}' as written. These are the "
+                    "closest names by spelling: if the player meant one of "
+                    "them, look it up by its title."
+                ),
+                "next": "card_lookup with the title(s) and the fields you need",
+            },
+            ensure_ascii=False,
+        )
     if not found:
         return json.dumps(
             {
@@ -515,6 +717,45 @@ def _exec_card_search(params: dict) -> str:
     out["fields"] = fields
     out["next"] = "card_lookup with the title(s) and the fields you need"
     return json.dumps(out, ensure_ascii=False)
+
+
+def _entry(
+    card: Dict[str, Any],
+    fields: List[str],
+    long_fields: List[str],
+    wanted: List[str],
+    everything: bool,
+) -> Dict[str, Any]:
+    """What a lookup gives of one card: what it is and does, and the fields
+    asked for (all of them, or its play data when none was named)."""
+    entry: Dict[str, Any] = {k: card.get(k) for k in _ALWAYS}
+    entry.update({k: card[k] for k in _IS if not _empty(card.get(k))})
+    does = {k: card[k] for k in _DOES if not _empty(card.get(k))}
+    who = _WHO_IS_WHO.get(_normalize(str(card.get("type") or "")))
+    if does and who:
+        entry["who_is_who"] = who
+    entry.update(does)
+    if everything:
+        entry.update({k: card.get(k) for k in fields if not _empty(card.get(k))})
+    elif wanted:
+        # What was asked for, said plainly even when the card has none of
+        # it: "tameability": null is an answer.
+        entry.update({k: card.get(k) for k in wanted})
+    else:
+        # No field named (or none the cards have): the play data.
+        entry.update(
+            {
+                k: card.get(k)
+                for k in fields
+                if k not in long_fields and not _empty(card.get(k))
+            }
+        )
+    if "who_is_who" in entry:
+        # Last, so that it holds however the fields were asked for.
+        for k in _DOES:
+            if isinstance(entry.get(k), str):
+                entry[k] = _in_roles(entry[k])
+    return entry
 
 
 def _exec_card_lookup(params: dict) -> str:
@@ -554,42 +795,39 @@ def _exec_card_lookup(params: dict) -> str:
         ]
         if len(exact) == 1 or len(named) == 1:
             card = (exact or named)[0]
-            entry: Dict[str, Any] = {k: card.get(k) for k in _ALWAYS}
-            entry.update({k: card[k] for k in _IS if not _empty(card.get(k))})
-            does = {k: card[k] for k in _DOES if not _empty(card.get(k))}
-            who = _WHO_IS_WHO.get(_normalize(str(card.get("type") or "")))
-            if does and who:
-                entry["who_is_who"] = who
-            entry.update(does)
-            if everything:
-                entry.update(
-                    {k: card.get(k) for k in fields if not _empty(card.get(k))}
-                )
-            elif wanted:
-                # What was asked for, said plainly even when the card has
-                # none of it: "tameability": null is an answer.
-                entry.update({k: card.get(k) for k in wanted})
-            else:
-                # No field named (or none the cards have): the play data.
-                entry.update(
-                    {
-                        k: card.get(k)
-                        for k in fields
-                        if k not in long_fields and not _empty(card.get(k))
-                    }
-                )
-            if "who_is_who" in entry:
-                # Last, so that it holds however the fields were asked for.
-                for k in _DOES:
-                    if isinstance(entry.get(k), str):
-                        entry[k] = _in_roles(entry[k])
-            cards_out.append(entry)
+            cards_out.append(_entry(card, fields, long_fields, wanted, everything))
             continue
+        spelled: List[Tuple[Dict[str, Any], str]] = []
+        if not named:
+            # No card has that name as written: by its spelling (see "A name
+            # misspelled"), taken when very sure, else offered.
+            ranked, bits = spelled_like(name, catalog)
+            if _spelling_sure(name, ranked, bits):
+                entry = _entry(ranked[0][1], fields, long_fields, wanted, everything)
+                entry["asked_as"] = name
+                entry["matched_by"] = (
+                    "spelling: no card has the name asked for, and this card's "
+                    "name is the closest to it. Tell the player which card you "
+                    "took it to be."
+                )
+                cards_out.append(entry)
+                continue
+            spelled = _spelling_near(ranked)
         candidates = [(c, "title") for c in named] or _search(name, catalog)
-        entry = {"card": name, "found": False, "matches": _titles(candidates)}
+        entry = {
+            "card": name,
+            "found": False,
+            "matches": _titles(candidates or spelled),
+        }
         if named:
             entry["message"] = (
                 "Several cards fit that name: look one up by its full title."
+            )
+        elif not candidates and spelled:
+            entry["message"] = (
+                "No card has that name. These are the closest names by "
+                "spelling: if the player meant one of them, look it up by its "
+                "title. The cards are not the rules."
             )
         elif candidates:
             entry["message"] = (

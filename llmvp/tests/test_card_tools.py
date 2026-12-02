@@ -91,10 +91,60 @@ def _small_catalog(monkeypatch):
     monkeypatch.setattr(cards, "_CATALOG", list(_CATALOG))
     monkeypatch.setattr(cards, "_PLAN", None)
     monkeypatch.setattr(cards, "_NAMES", None)
+    monkeypatch.setattr(cards, "_SPELLING", None)
 
 
 def _call(tool, **params):
     return json.loads(get_registry().execute(tool, params))
+
+
+# ── A name misspelled (2026-12-02) ──────────────────────────────────────
+# "milela" found nothing, though the card is Mihela. A name no card has as
+# written is matched by its spelling: taken when the lookup is very sure,
+# offered otherwise, and never made up from a word of the rules.
+
+
+def test_a_misspelled_name_is_looked_up_as_the_card_and_says_so():
+    out = _call("card_lookup", cards=["Alder Wulf"], fields=["tameability"])
+    (card,) = out["cards"]
+    assert card["title"] == "Alder Wolf: Night Singer"
+    assert card["tameability"] == 4
+    assert card["asked_as"] == "Alder Wulf"
+    assert card["matched_by"].startswith("spelling")
+    (card,) = _call("card_lookup", cards=["Tin Lanturn"])["cards"]
+    assert (card["title"], card["asked_as"]) == ("Tin Lantern", "Tin Lanturn")
+
+
+def test_a_short_name_is_only_offered_and_a_name_of_nothing_finds_nothing():
+    # Four letters, one off "snare": close, but too short to be taken.
+    (card,) = _call("card_lookup", cards=["Snre"])["cards"]
+    assert card["found"] is False and "asked_as" not in card
+    assert [m["title"] for m in card["matches"]] == ["Pit Snare"]
+    assert [m["found_in"] for m in card["matches"]] == ["name (by spelling)"]
+    assert "closest names by spelling" in card["message"]
+    (card,) = _call("card_lookup", cards=["Glimmer Toad"])["cards"]
+    assert card["found"] is False and card["matches"] == []
+
+
+def test_a_search_with_no_match_offers_the_names_closest_by_spelling():
+    out = _call("card_search", query="lanturn")
+    assert [m["title"] for m in out["matches"]] == ["Tin Lantern"]
+    assert out["matches"][0]["found_in"] == "name (by spelling)"
+    assert "closest names by spelling" in out["message"]
+    # A word found as written is found as before, and a word of nothing finds
+    # nothing.
+    assert [m["found_in"] for m in _call("card_search", query="lantern")["matches"]][
+        0
+    ] == "title"
+    assert _call("card_search", query="initiative")["matches"] == []
+
+
+def test_how_sure_is_the_entropy_of_the_leading_names():
+    ranked, bits = cards.spelled_like("Alder Wulf", cards._load_catalog())
+    assert ranked[0][1]["title"] == "Alder Wolf: Night Singer"
+    assert ranked[0][0] >= cards._SPELLING_SURE and bits < cards._SPELLING_SURE_BITS
+    _, flat = cards.spelled_like("qqqq", cards._load_catalog())
+    assert flat > 1.0  # nothing stands out
 
 
 # ── The search gives titles, and nothing of the cards themselves ─────────
