@@ -27,6 +27,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from core import inference  # noqa: E402
+from core.pair_times import PairTimes  # noqa: E402
 from tools.protocol import has_tool_call, parse_tool_call  # noqa: E402
 
 
@@ -70,10 +71,12 @@ def _run(
     tool_result='{"dice": "D8"}',
     whole=False,
     call_format="markup",
+    heard=None,
 ):
     """Ask one question through the streaming loop, or — ``whole`` — through
     the loop behind the ``completion`` field. Returns the reader's text, the
-    tool calls that ran, and the backend."""
+    tool calls that ran, and the backend. ``heard``: a list the stages of the
+    streamed pair are told to (core/pair_times.py)."""
     backend = _Backend(generations)
     cfg = SimpleNamespace(
         tools=SimpleNamespace(enabled=True, max_iterations=3, call_format=call_format),
@@ -103,6 +106,9 @@ def _run(
             calls.append((name, params))
             return tool_result
 
+        def notice_for(self, name, params):
+            return f"Running {name}..."
+
     import tools.registry as registry
 
     monkeypatch.setattr(registry, "get_registry", lambda: _Registry())
@@ -111,7 +117,13 @@ def _run(
         if whole:
             return (await inference.run_tool_completion("question")).text
         out = []
-        async for text, done in inference.stream_tool_completion("question"):
+        times = None
+        if heard is not None:
+            times = PairTimes("question", "test")
+            times.listen(lambda name, **detail: heard.append((name, detail)))
+        async for text, done in inference.stream_tool_completion(
+            "question", times=times
+        ):
             out.append(text)
         return "".join(out)
 
@@ -180,6 +192,25 @@ def test_flints_native_tool_call_runs_and_the_answer_follows(monkeypatch):
     # (after the one static token).
     assert len(backend.prompts) == 2
     assert [m["role"] for m in backend.prompts[1][1:]] == ["user", "assistant", "user"]
+
+
+def test_a_tool_call_is_told_to_whoever_listens_before_it_runs(monkeypatch):
+    heard = []
+    text, calls, _ = _run(
+        monkeypatch,
+        "flint",
+        [
+            "<think>Look it up.</think>"
+            '<tool_call>card_lookup<arg_key>params</arg_key><arg_value>{"query": "Liliel"}</tool_call>',
+            "Liliel rolls a **D8**.",
+        ],
+        heard=heard,
+    )
+    assert calls == [("card_lookup", {"query": "Liliel"})]
+    assert (
+        "tool",
+        {"tool": "card_lookup", "notice": "Running card_lookup..."},
+    ) in heard
 
 
 @pytest.mark.parametrize(

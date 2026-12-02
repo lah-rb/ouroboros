@@ -38,6 +38,23 @@ Covered: run_completion, stream_completion, run_tool_completion and
 stream_tool_completion. Sessions, raw completions and vision keep their own
 accounting. Time spent waiting for room in the KV pool AFTER a seat was taken
 is not told apart: it is part of first_token.
+
+The stages. Whoever keeps the times may also LISTEN to the pair (listen): it
+is then told, as they happen, of the stages that pass with no text to show
+for them, so that it can tell the asker what is going on (api/public_face.py
+sends a streaming asker a notice). The stages:
+
+  "asking"   a seat is asked for. ``outlook``: why it will not be handed out
+             at once, "full" (every seat is held) or "warming" (the backend
+             is starting, scaling or refreshing its context); None when one
+             is free.
+  "seated"   the seat is taken (with every seat_taken).
+  "tool"     the model called a tool, which runs now. ``tool``: its name;
+             ``notice``: what the tool says it is doing, "" when it says
+             nothing (tools/registry.py, Tool.notice).
+
+Nothing is told when nobody listens, and a listener that fails is not the
+answer's concern.
 """
 
 import hashlib
@@ -91,14 +108,30 @@ class PairTimes:
         self.seats_high: Optional[int] = None
         self.total: Optional[float] = None
         self.outcome = ""
+        self._listener: Optional[Callable[..., None]] = None
 
     def _since_asked(self, ago: float = 0.0) -> float:
         return max(0.0, self._clock() - self._asked - max(0.0, ago))
+
+    def listen(self, listener: Optional[Callable[..., None]]) -> None:
+        """Have ``listener(stage, **detail)`` called at each stage the pair
+        reaches (see the top of this module); None stops it."""
+        self._listener = listener
+
+    def stage(self, name: str, /, **detail: Any) -> None:
+        """The pair has reached stage ``name``: tell the listener, if any."""
+        if self._listener is None:
+            return
+        try:
+            self._listener(name, **detail)
+        except Exception:  # noqa: BLE001 — a word lost is not an answer lost
+            log.debug("pair %s: listener failed at %s", self.id, name, exc_info=True)
 
     def seat_taken(self, backend: Any, waited: float) -> None:
         """The pair has a seat, after ``waited`` seconds for it."""
         self.seat_wait += max(0.0, waited)
         self.seats(backend)
+        self.stage("seated")
 
     def seats(self, backend: Any) -> None:
         """Note how many seats are held just now."""

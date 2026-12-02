@@ -30,6 +30,13 @@ What is fixed for a public caller:
     of its own on the chunk, not part of the answer's text) that this is
     taking longer; if the second try is empty too, the answer is one fixed
     sentence saying so.
+  - the wait: a streaming caller is not left in silence while nothing of the
+    answer can be shown. It is sent a notice at each stage the pair reaches
+    with no text to show for it (core/pair_times.py, the stages): waiting for
+    a seat, warming up, thinking, and what a tool is doing while it runs
+    ("Looking up Hilbert...", the tool's own words, tools/registry.py). A
+    notice stands until text comes or the next notice replaces it, so the
+    same one is not sent twice in a row.
   - the log: one line for each question and its answer, with how long it
     waited for a seat, when its first token and its first text came, how
     fast it was written and how many seats were busy (core/pair_times.py).
@@ -40,8 +47,9 @@ CompletionChunk) and the six health fields are those the first LLMvp server
 offered, which is what its callers were written against.
 """
 
+import asyncio
 import logging
-from typing import AsyncGenerator
+from typing import Any, AsyncGenerator, Tuple
 
 import strawberry
 from strawberry.extensions import (
@@ -69,6 +77,13 @@ NO_ANSWER = (
 # What a streaming caller is told, beside the answer, when a try came back
 # with nothing and the question is being asked again.
 TAKING_LONGER = "This is taking longer than expected. Still working on it."
+# What a streaming caller is told at the stages that pass with no text
+# (_Notices). A tool says for itself what it is doing (Tool.notice); LOOKING
+# is for one that does not.
+WAITING = "Waiting for a seat..."
+WARMING = "Warming up..."
+THINKING = "Thinking..."
+LOOKING = "Looking something up..."
 
 
 class PublicError(Exception):
@@ -110,10 +125,101 @@ class PublicChunk:
 
     text: str
     is_complete: bool
-    # Word from the server about the answer, never part of it (TAKING_LONGER).
-    # Empty on every other chunk. A caller that does not ask for the field
-    # sees such a chunk as an empty piece of text.
+    # Word from the server about the answer, never part of it: where it has
+    # got to while no text comes (WAITING, THINKING, a tool's own words), or
+    # TAKING_LONGER. A chunk with a notice has no text; every other chunk has
+    # an empty notice. A caller that does not ask for the field sees such a
+    # chunk as an empty piece of text.
     notice: str = ""
+
+
+class _Notices:
+    """What one streaming caller is told of the pair's stages (see the top
+    of core/pair_times.py), one answer at a time. A notice stands until text
+    comes or another replaces it: the same one is not said twice in a row."""
+
+    def __init__(self) -> None:
+        self.last = ""  # the notice standing, "" once text has come
+
+    def text_came(self) -> None:
+        self.last = ""
+
+    def say(self, notice: str) -> str:
+        """``notice``, or "" when it is the one standing already."""
+        if not notice or notice == self.last:
+            return ""
+        self.last = notice
+        return notice
+
+    def at(self, stage: str, detail: dict) -> str:
+        """The notice for ``stage``, or "" when it calls for none."""
+        if stage == "asking":
+            outlook = detail.get("outlook")
+            if outlook == "warming":
+                return self.say(WARMING)
+            if outlook == "full":
+                return self.say(WAITING)
+            return ""  # a seat is free: "seated" follows at once
+        if stage == "seated":
+            # Thinking, unless what stands says more: what a tool is doing
+            # (a seat not kept is taken again for the round that reads the
+            # result) or that the question is being asked again.
+            if self.last in ("", WAITING, WARMING):
+                return self.say(THINKING)
+            return ""
+        if stage == "tool":
+            return self.say(detail.get("notice") or LOOKING)
+        return ""
+
+
+async def _pieces_and_stages(
+    stream: AsyncGenerator[Tuple[str, bool], None], times: PairTimes
+) -> AsyncGenerator[Tuple[str, Any, Any], None]:
+    """``stream``'s pieces as ("text", text, is_complete), and the stages the
+    pair reaches meanwhile as ("stage", name, detail).
+
+    A stage is mostly reached while the stream is silent (waiting for a
+    seat, thinking, a tool running), so the stream is read in a task of its
+    own and both are handed on as they come. The task reads a piece only when
+    the caller is back for more, as a caller reading the stream itself would:
+    the stream is never further ahead of the caller than that. When this
+    generator is closed, the task is cancelled and waited for; the stream
+    itself is the caller's to close."""
+    queue: asyncio.Queue = asyncio.Queue()
+    wanted = asyncio.Event()  # the caller is back for more
+
+    def heard(name: str, /, **detail: Any) -> None:
+        queue.put_nowait(("stage", name, detail))
+
+    async def read() -> None:
+        try:
+            async for text, is_complete in stream:
+                wanted.clear()
+                queue.put_nowait(("text", text, is_complete))
+                await wanted.wait()
+        except Exception as exc:  # noqa: BLE001 — handed on to the caller
+            queue.put_nowait(("error", exc, None))
+        else:
+            queue.put_nowait(("end", None, None))
+
+    times.listen(heard)
+    reader = asyncio.create_task(read())
+    try:
+        while True:
+            wanted.set()
+            kind, first, second = await queue.get()
+            if kind == "end":
+                return
+            if kind == "error":
+                raise first
+            yield kind, first, second
+    finally:
+        times.listen(None)
+        if not reader.done():
+            reader.cancel()
+        # Waited for, so that the stream is not running when its owner
+        # closes it; asyncio.wait never raises what the task raised.
+        await asyncio.wait({reader})
 
 
 def _prompt(request: PublicRequest) -> str:
@@ -205,16 +311,27 @@ class Subscription:
             else inference.stream_completion
         )
         times = PairTimes(prompt, "public stream")
+        notices = _Notices()
         try:
             for attempt in range(1, EMPTY_TRIES + 1):
                 times.tries = attempt
                 stream = stream_fn(prompt=prompt, times=times)
+                pieces = _pieces_and_stages(stream, times)
                 said = False  # this try has sent the caller some text
                 try:
-                    async for text, is_complete in stream:
+                    async for kind, first, second in pieces:
+                        if kind == "stage":
+                            notice = notices.at(first, second)
+                            if notice:
+                                yield PublicChunk(
+                                    text="", is_complete=False, notice=notice
+                                )
+                            continue
+                        text, is_complete = first, second
                         if text.strip():
                             said = True
                             times.text()
+                            notices.text_came()
                         if is_complete and not said:
                             break  # an answer with nothing in it is not sent
                         if is_complete:
@@ -232,7 +349,9 @@ class Subscription:
                     # A caller may stop listening mid-answer (the site does
                     # after two minutes). Close the stream here, so that its
                     # seat is given back now and in order, not whenever the
-                    # abandoned generator happens to be finalized.
+                    # abandoned generator happens to be finalized. Its reader
+                    # first: the stream must not be running when it is closed.
+                    await pieces.aclose()
                     await stream.aclose()
                 if said:
                     # text was sent and the stream ended without its last chunk
@@ -240,6 +359,7 @@ class Subscription:
                     return
                 log.info("🌐 empty answer (try %d of %d)", attempt, EMPTY_TRIES)
                 if attempt < EMPTY_TRIES:
+                    notices.say(TAKING_LONGER)
                     yield PublicChunk(text="", is_complete=False, notice=TAKING_LONGER)
             times.log()  # every try came back with nothing
             yield PublicChunk(text=NO_ANSWER, is_complete=True)

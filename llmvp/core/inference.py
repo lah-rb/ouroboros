@@ -509,7 +509,16 @@ async def _get_backend(model: Optional[str] = None):
 
 async def _take_instance(backend, times: PairTimes) -> Any:
     """backend.acquire_instance(), with the wait for it counted in the pair's
-    times (core/pair_times.py)."""
+    times (core/pair_times.py), and the stage told to whoever listens: why
+    the seat will not come at once, if it will not."""
+    outlook = None
+    seat_outlook = getattr(backend, "seat_outlook", None)
+    if callable(seat_outlook):
+        try:
+            outlook = seat_outlook()
+        except Exception:  # noqa: BLE001 — only ever a word for the asker
+            outlook = None
+    times.stage("asking", outlook=outlook)
     asked = time.monotonic()
     instance = await backend.acquire_instance()
     times.seat_taken(backend, time.monotonic() - asked)
@@ -2148,6 +2157,12 @@ async def _stream_tool_rounds(
         # As the model wrote it, markers and all: which form a model falls
         # into is what a call format is chosen by.
         log.info("🔧 call as written: %r", raw[-360:])
+        notice_for = getattr(registry, "notice_for", None)
+        seat.times.stage(
+            "tool",
+            tool=tc.name,
+            notice=notice_for(tc.name, tc.params) if notice_for else "",
+        )
         try:
             result_json = registry.execute(tc.name, tc.params)
         except KeyError:

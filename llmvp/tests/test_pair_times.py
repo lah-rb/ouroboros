@@ -106,3 +106,35 @@ def test_any_other_line_is_not_a_pair_s():
     assert (
         parse_line("📊 Generation complete: request=(unnamed), speed=9 tok/s") is None
     )
+
+
+# ── the stages, for whoever listens ───────────────────────────────────
+
+
+def test_a_listener_is_told_each_stage_with_its_detail():
+    heard = []
+    times = PairTimes("p", "public stream")
+    times.listen(lambda name, **detail: heard.append((name, detail)))
+    times.stage("asking", outlook="full")
+    times.seat_taken(_Backend((16, 16)), 3.0)
+    times.stage("tool", tool="card_lookup", notice="Looking up Raven...")
+    assert heard == [
+        ("asking", {"outlook": "full"}),
+        ("seated", {}),
+        ("tool", {"tool": "card_lookup", "notice": "Looking up Raven..."}),
+    ]
+    times.listen(None)
+    times.stage("asking", outlook=None)
+    assert len(heard) == 3
+
+
+def test_nothing_is_told_without_a_listener_and_a_failing_one_fails_nothing():
+    times = PairTimes("p", "stream")
+    times.stage("asking", outlook="warming")  # nobody listens
+
+    def broken(name, **detail):
+        raise RuntimeError("the socket is gone")
+
+    times.listen(broken)
+    times.seat_taken(object(), 0.5)  # no seat count, a broken listener
+    assert times.seat_wait == 0.5

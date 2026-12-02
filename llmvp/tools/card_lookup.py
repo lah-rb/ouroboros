@@ -446,6 +446,40 @@ def _as_list(value: Any) -> List[str]:
     return [str(v).strip() for v in value if str(v).strip()]
 
 
+def _said(names: List[str]) -> str:
+    """Names as a reader says them: "A", "A and B", "A, B and C"."""
+    if len(names) < 2:
+        return "".join(names)
+    return ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _search_notice(params: dict) -> str:
+    """card_search's word for the asker while it runs (Tool.notice)."""
+    query = str(params.get("query", "") or "").strip()[:60]
+    return (
+        f'Searching the cards for "{query}"...' if query else "Searching the cards..."
+    )
+
+
+def _lookup_notice(params: dict) -> str:
+    """card_lookup's word for the asker while it runs (Tool.notice): the
+    names as the model wrote them, which is how the asker wrote them too."""
+    names = [
+        n[:60]
+        for n in (
+            _as_list(params.get("cards"))
+            or _as_list(params.get("card"))
+            or _as_list(params.get("title"))
+            or _as_list(params.get("query"))
+        )
+    ]
+    if not names:
+        return "Looking up a card..."
+    if len(names) > 3:
+        return f"Looking up {len(names)} cards..."
+    return f"Looking up {_said(names)}..."
+
+
 def _exec_card_search(params: dict) -> str:
     """Execute the card_search tool: titles only."""
     query = str(params.get("query", "") or "").strip()
@@ -602,6 +636,7 @@ _registry.register(
             "required": ["query"],
         },
         execute=_exec_card_search,
+        notice=_search_notice,
     )
 )
 _registry.register(
@@ -644,5 +679,6 @@ _registry.register(
             "required": ["cards"],
         },
         execute=_exec_card_lookup,
+        notice=_lookup_notice,
     )
 )

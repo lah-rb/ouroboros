@@ -599,3 +599,46 @@ def test_the_note_is_the_list_a_lookup_takes():
     out = _call("card_lookup", cards=json.loads(line.split(": ", 1)[1]))
     assert [c["title"] for c in out["cards"]] == ["Mira: Field Medic", "Ash Wolf"]
     assert get_registry().question_notes("What is a storm roll?") == []
+
+
+# ── what a tool says the asker while it runs ──────────────────────────
+
+
+@pytest.mark.parametrize(
+    "params, notice",
+    [
+        ({"cards": ["Hilbert"]}, "Looking up Hilbert..."),
+        (
+            {"cards": ["Tejas", "Brox the Defiant"]},
+            "Looking up Tejas and Brox the Defiant...",
+        ),
+        ({"cards": "Tejas, Brox, Hilbert"}, "Looking up Tejas, Brox and Hilbert..."),
+        ({"cards": ["A", "B", "C", "D"]}, "Looking up 4 cards..."),
+        ({"card": "Ash Wolf"}, "Looking up Ash Wolf..."),
+        ({}, "Looking up a card..."),
+    ],
+)
+def test_a_lookup_names_the_cards_it_looks_up(params, notice):
+    assert get_registry().notice_for("card_lookup", params) == notice
+
+
+def test_a_search_says_what_it_searches_for():
+    registry = get_registry()
+    assert registry.notice_for("card_search", {"query": "wolf"}) == (
+        'Searching the cards for "wolf"...'
+    )
+    assert registry.notice_for("card_search", {}) == "Searching the cards..."
+
+
+def test_a_tool_with_nothing_to_say_or_none_at_all_says_nothing():
+    from tools.registry import Tool, ToolRegistry
+
+    registry = ToolRegistry()
+    registry.register(Tool("quiet", "", {}, execute=lambda p: "{}"))
+    registry.register(
+        Tool("broken", "", {}, execute=lambda p: "{}", notice=lambda p: p["x"])
+    )
+    assert registry.notice_for("quiet", {}) == ""
+    assert registry.notice_for("broken", {}) == ""  # a notice never holds a call up
+    assert registry.notice_for("missing", {}) == ""
+    assert registry.notice_for("broken", "not a dict") == ""

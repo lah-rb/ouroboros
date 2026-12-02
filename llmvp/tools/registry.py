@@ -37,12 +37,19 @@ class Tool:
         execute:     ``(params: dict) -> str`` — runs the tool and returns
                      a string result suitable for injection into an LLM
                      context window.
+        notice:      ``(params: dict) -> str``, optional — what the tool is
+                     doing, in a few words for the person waiting on the
+                     answer ("Looking up Hilbert..."). Never shown to the
+                     model. A public streaming caller is sent it while the
+                     tool runs and the model reads its result
+                     (api/public_face.py).
     """
 
     name: str
     description: str
     parameters: Dict[str, Any]
     execute: Callable[[Dict[str, Any]], str]
+    notice: Optional[Callable[[Dict[str, Any]], str]] = None
 
 
 # ------------------------------------------------------------------
@@ -91,6 +98,19 @@ class ToolRegistry:
         if tool is None:
             raise KeyError(f"Tool not found: {name!r}")
         return tool.execute(params)
+
+    def notice_for(self, name: str, params: Dict[str, Any]) -> str:
+        """What the tool *name* says it is doing with *params* (Tool.notice),
+        "" when it is not registered, says nothing, or fails to say: a call
+        is never held up by its notice."""
+        tool = self._tools.get(name)
+        if tool is None or tool.notice is None:
+            return ""
+        try:
+            return str(tool.notice(params if isinstance(params, dict) else {}) or "")
+        except Exception:  # noqa: BLE001
+            log.debug("🔧 notice of %s failed", name, exc_info=True)
+            return ""
 
     # ---- notes on the question ----
 

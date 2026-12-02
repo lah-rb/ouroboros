@@ -15,12 +15,17 @@ Pinned:
   - an answer with nothing in it is asked for once more here, with a notice
     to a streaming caller meanwhile, and is one fixed sentence if still empty.
   - a stream the caller stops listening to is closed at once.
+  - a streaming caller is told where the answer has got to while no text
+    comes (a seat awaited, warming up, thinking, a tool's own words), at
+    once, and the stream is read no further ahead than the caller.
   - each question and its answer leave ONE line in the log, a second try
     included, and the line does not hold the question.
   - app.public cannot be combined with app.openai_shim.
 """
 
 from __future__ import annotations
+
+import asyncio
 
 import pytest
 
@@ -570,6 +575,206 @@ async def test_a_stream_no_longer_listened_to_is_closed_at_once(
     assert closed == []
     await resolver.aclose()
     assert closed == [True]
+
+
+# ── where the answer has got to, while no text comes ─────────────────
+
+
+def _staged_stream(monkeypatch, *script):
+    """A stream that reaches the stages and yields the pieces in ``script``
+    in order: ("stage", name, detail) or (text, is_complete)."""
+
+    async def fn(**kwargs):
+        times = kwargs["times"]
+        for step in script:
+            if step[0] == "stage":
+                if step[1] == "seated":
+                    times.seat_taken(object(), 0.0)
+                else:
+                    times.stage(step[1], **step[2])
+                continue
+            yield step
+
+    monkeypatch.setattr(inference, "stream_completion", fn)
+
+
+def _said(chunks):
+    """The chunks as the asker sees them: notices and text, in order."""
+    return [("notice", c["notice"]) if c["notice"] else c["text"] for c in chunks]
+
+
+@pytest.mark.asyncio
+async def test_a_wait_for_a_seat_and_the_thinking_are_told(schema, monkeypatch):
+    _staged_stream(
+        monkeypatch,
+        ("stage", "asking", {"outlook": "full"}),
+        ("stage", "seated"),
+        ("It moves ", False),
+        ("1.", False),
+        ("", True),
+    )
+    chunks = _chunks(await _subscribe(schema, _STREAM))
+    assert _said(chunks) == [
+        ("notice", public_face.WAITING),
+        ("notice", public_face.THINKING),
+        "It moves ",
+        "1.",
+        "",
+    ]
+    assert all(c["text"] == "" for c in chunks if c["notice"])
+
+
+@pytest.mark.asyncio
+async def test_a_free_seat_goes_straight_to_thinking_and_warming_is_told(
+    schema, monkeypatch
+):
+    _staged_stream(
+        monkeypatch,
+        ("stage", "asking", {"outlook": None}),
+        ("stage", "seated"),
+        ("Yes.", False),
+        ("", True),
+    )
+    chunks = _chunks(await _subscribe(schema, _STREAM))
+    assert _said(chunks)[:2] == [("notice", public_face.THINKING), "Yes."]
+
+    _staged_stream(
+        monkeypatch,
+        ("stage", "asking", {"outlook": "warming"}),
+        ("stage", "seated"),
+        ("Yes.", False),
+        ("", True),
+    )
+    chunks = _chunks(await _subscribe(schema, _STREAM))
+    assert _said(chunks)[:2] == [
+        ("notice", public_face.WARMING),
+        ("notice", public_face.THINKING),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_tool_says_what_it_does_even_after_text_has_come(schema, monkeypatch):
+    _staged_stream(
+        monkeypatch,
+        ("stage", "asking", {"outlook": None}),
+        ("stage", "seated"),
+        ("Let me check. ", False),
+        ("stage", "tool", {"tool": "card_lookup", "notice": "Looking up Raven..."}),
+        # a seat that is not kept is taken again for the next round: the
+        # tool's words stand, not "Thinking..."
+        ("stage", "asking", {"outlook": None}),
+        ("stage", "seated"),
+        ("stage", "tool", {"tool": "card_lookup", "notice": "Looking up Raven..."}),
+        ("stage", "tool", {"tool": "mystery", "notice": ""}),
+        ("The Raven flies 3.", False),
+        ("", True),
+    )
+    chunks = _chunks(await _subscribe(schema, _STREAM))
+    assert _said(chunks) == [
+        ("notice", public_face.THINKING),
+        "Let me check. ",
+        ("notice", "Looking up Raven..."),  # once: the same is not said twice
+        ("notice", public_face.LOOKING),  # a tool with no words of its own
+        "The Raven flies 3.",
+        "",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_the_second_try_keeps_its_taking_longer_notice(schema, monkeypatch):
+    tries = []
+
+    async def fn(**kwargs):
+        tries.append(1)
+        kwargs["times"].seat_taken(object(), 0.0)
+        if len(tries) == 1:
+            yield ("", True)
+            return
+        yield ("Yes.", False)
+        yield ("", True)
+
+    monkeypatch.setattr(inference, "stream_completion", fn)
+    chunks = _chunks(await _subscribe(schema, _STREAM))
+    assert _said(chunks) == [
+        ("notice", public_face.THINKING),
+        ("notice", public_face.TAKING_LONGER),
+        "Yes.",
+        "",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_stage_reached_while_the_stream_is_silent_is_told_at_once(
+    installed_config, monkeypatch
+):
+    """The point of it all: the model thinks for a long time before its first
+    text, and the asker hears of it while it does, not after."""
+    go_on = asyncio.Event()
+
+    async def fn(**kwargs):
+        kwargs["times"].seat_taken(object(), 0.0)
+        await go_on.wait()  # thinking, with nothing to show
+        yield ("Yes.", False)
+        yield ("", True)
+
+    monkeypatch.setattr(inference, "stream_completion", fn)
+    resolver = public_face.Subscription().stream_completion(
+        request=public_face.PublicRequest(prompt="p")
+    )
+    first = await asyncio.wait_for(resolver.__anext__(), timeout=2)
+    assert first.notice == public_face.THINKING and not go_on.is_set()
+    go_on.set()
+    assert (await resolver.__anext__()).text == "Yes."
+    assert (await resolver.__anext__()).is_complete
+    await resolver.aclose()
+
+
+@pytest.mark.asyncio
+async def test_an_asker_who_leaves_while_the_model_is_silent_closes_the_stream(
+    installed_config, monkeypatch
+):
+    closed = []
+    never = asyncio.Event()
+
+    async def fn(**kwargs):
+        try:
+            kwargs["times"].seat_taken(object(), 0.0)
+            await never.wait()
+            yield ("never", False)
+        finally:
+            closed.append(True)
+
+    monkeypatch.setattr(inference, "stream_completion", fn)
+    resolver = public_face.Subscription().stream_completion(
+        request=public_face.PublicRequest(prompt="p")
+    )
+    assert (await resolver.__anext__()).notice == public_face.THINKING
+    await resolver.aclose()
+    assert closed == [True]
+    assert [t for t in asyncio.all_tasks() if t is not asyncio.current_task()] == []
+
+
+@pytest.mark.asyncio
+async def test_the_stream_is_read_no_further_than_the_asker_has_come(
+    installed_config, monkeypatch
+):
+    made = []
+
+    async def fn(**kwargs):
+        for piece in ("a", "b", "c"):
+            made.append(piece)
+            yield (piece, False)
+        yield ("", True)
+
+    monkeypatch.setattr(inference, "stream_completion", fn)
+    resolver = public_face.Subscription().stream_completion(
+        request=public_face.PublicRequest(prompt="p")
+    )
+    assert (await resolver.__anext__()).text == "a"
+    await asyncio.sleep(0.05)  # time for a reader that runs ahead to do so
+    assert made == ["a"]
+    assert (await resolver.__anext__()).text == "b"
+    await resolver.aclose()
 
 
 # ── the switch ────────────────────────────────────────────────────────

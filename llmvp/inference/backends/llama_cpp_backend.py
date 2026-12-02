@@ -6205,6 +6205,36 @@ class LlamaCppBackend(BaseBackend):
         counts, as it does in health's ``checked_out``."""
         return (int(self._checked_out), int(self._pool_size))
 
+    def seat_outlook(self, persona: Optional[str] = None) -> Optional[str]:
+        """Why a seat asked for now would not be handed out at once:
+        "warming" while the backend is starting, scaling its pool or
+        refreshing its context (acquire_instance's gates), or a JIT scale-up
+        is about to start; "full" while every seat is held; None when one is
+        free. Read just before acquire_instance, for the asker's sake only
+        (core/pair_times.py, the "asking" stage): it decides nothing."""
+        gates = (
+            self._ready_event,
+            self._scaling_gate,
+            getattr(self, "_refresh_admission_gate", None),
+        )
+        if any(gate is not None and not gate.is_set() for gate in gates):
+            return "warming"
+        if self._decode_mode == "batched" or not self._persona_queues:
+            queue = self._pool_queue
+        else:
+            queue = self._persona_queues.get(persona or "default")
+        if queue is None:
+            return "warming"
+        if queue.qsize() > 0:
+            return None
+        if (
+            self._jit_enabled
+            and len(self._all_instances) < self._jit_limit
+            and time.monotonic() >= self._scale_up_backoff_until
+        ):
+            return "warming"
+        return "full"
+
     def get_health_status(self) -> dict:
         """Get backend health status.
 

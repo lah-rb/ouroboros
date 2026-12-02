@@ -423,6 +423,7 @@ def register() -> None:
                 "required": ["attacker_types", "defender_types"],
             },
             execute=_exec_check,
+            notice=lambda params: "Working out the KEAL means bonus...",
         )
     )
 
@@ -473,6 +474,7 @@ def register() -> None:
                 "required": [],
             },
             execute=_exec_motive_check,
+            notice=lambda params: "Checking the motives...",
         )
     )
 
