@@ -22,7 +22,7 @@ import json
 import logging
 import re
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from tools.registry import get_registry
 
@@ -153,6 +153,7 @@ def parse_tool_call(text: str) -> Optional[ToolCallRequest]:
         return None
     if not params:
         params = _bare_value_params(payload) or params
+    params = _with_stray_parameters(name, payload, params)
 
     return ToolCallRequest(
         name=_named_tool(name, params), params=params, raw_match=raw_match
@@ -223,12 +224,16 @@ def _leading_object(body: str) -> Optional[tuple]:
         payload, end = json.JSONDecoder().raw_decode(body, lead)
     except json.JSONDecodeError:
         mended = _OBJECT_OPENED_AS_LIST_RE.sub(r"\1{\2", body, count=1)
+        mended = _closers_mended(mended, lead)
         if mended == body:
             return None
         try:
             payload, end = json.JSONDecoder().raw_decode(mended, lead)
         except json.JSONDecodeError:
             return None
+        # A closer to spare, left after the call by the slip mended: the
+        # call's, not words for the reader.
+        end += len(re.match(r"[\]}]*", mended[end:]).group(0))
     if not isinstance(payload, dict) or not isinstance(payload.get("name"), str):
         return None
     return payload, end
@@ -245,6 +250,44 @@ def _leading_object(body: str) -> Optional[tuple]:
 _OBJECT_OPENED_AS_LIST_RE = re.compile(
     r"""("(?:params|arguments|args)"\s*:\s*)\[(\s*"(?:[^"\\]|\\.)*"\s*:)"""
 )
+
+
+# ... and closed with a list's bracket too, once with one to spare (Qwen 3.8
+# 27B, low thinking, 2026-12-02, Kippa's gold C011, two answers in eight):
+#
+#     {"name": "card_lookup", "params": ["cards": ["To Catch a Spirit"]]}
+#     {"name": "card_lookup", "params": ["cards": ["To Catch a Spirit"]]]}
+#
+# With the opener put right, a bracket that closes a brace is a slip for one.
+def _closers_mended(body: str, start: int) -> str:
+    """*body* with each ``]`` that closes a ``{`` (outside strings) made a
+    ``}``, from *start* to the end of the object that opens there. One
+    character for one, so every position in the text stays what it was."""
+    out = list(body)
+    stack: List[str] = []
+    in_string = escaped = False
+    for i in range(start, len(body)):
+        c = body[i]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif c == "\\":
+                escaped = True
+            elif c == '"':
+                in_string = False
+            continue
+        if c == '"':
+            in_string = True
+        elif c in "{[":
+            stack.append(c)
+        elif c in "}]":
+            if not stack:
+                break
+            if stack.pop() == "{" and c == "]":
+                out[i] = "}"
+            if not stack:
+                break
+    return "".join(out)
 
 
 # ── A call with no tags at all ───────────────────────────────────────
@@ -548,8 +591,35 @@ def _bare_value_params(payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         if value is None or value == "" or value == []:
             continue
         lone = _lone_parameter(name)
-        return None if lone is None else {lone: value}
+        if lone is None:
+            return None
+        if isinstance(value, list) and len(value) > 1 and value[0] == lone:
+            # The parameter's name written as the list's first item (Qwen
+            # 3.8 27B, 2026-12-02, Kippa's gold C011: ["cards", "To Catch a
+            # Spirit"]): a key, not a value, and no card by that name.
+            value = value[1:]
+        return {lone: value}
     return None
+
+
+def _with_stray_parameters(
+    name: str, payload: Dict[str, Any], params: Dict[str, Any]
+) -> Dict[str, Any]:
+    """*params*, and beside them any parameter of tool *name* written next to
+    the parameters instead of inside them (Qwen 3.8 27B, 2026-12-02, Kippa's
+    gold C011: {"name": "card_lookup", "params": ["To Catch a Spirit"],
+    "fields": ["game_effects"]}). Only a key the tool declares is taken, and
+    never over one the parameters give."""
+    tool = get_registry().get(name)
+    properties = (getattr(tool, "parameters", None) or {}).get("properties") or {}
+    stray = {
+        key: value
+        for key, value in payload.items()
+        if key in properties
+        and key not in ("name", "params", "arguments", "args")
+        and key not in params
+    }
+    return {**params, **stray} if stray else params
 
 
 def has_tool_call(text: str) -> bool:

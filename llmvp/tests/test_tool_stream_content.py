@@ -1275,6 +1275,59 @@ def test_an_object_opened_as_a_list_is_read_as_the_call_it_was_meant_to_be(
     assert parse_tool_call(listed).params == {"query": ["Liliel"]}
 
 
+@pytest.fixture
+def probe_cards():
+    """A tool like card_lookup: cards required, fields optional."""
+    from tools.registry import Tool, get_registry
+
+    schema = {
+        "type": "object",
+        "properties": {"cards": {}, "fields": {}},
+        "required": ["cards"],
+    }
+    get_registry().register(Tool("probe_cards", "", schema, lambda p: ""))
+    yield
+    get_registry().unregister("probe_cards")
+
+
+def test_the_forms_gold_c011_wrote_are_read_as_the_calls_they_mean(probe_cards):
+    """Qwen 3.8 27B on Kippa's gold C011, 2026-12-02: the lookup's parameters
+    opened AND closed with a list's bracket (once with one to spare), the
+    parameter's name as a list's first item, and a parameter written beside
+    the parameters. Each is read as the call it was meant to be, and nothing
+    of it is left for the reader."""
+    from tools.protocol import bare_call_as_tagged
+
+    card = "To Catch a Spirit"
+    seen = {
+        '{"name": "probe_cards", "params": ["cards": ["%s"]]}'
+        % card: {"cards": [card]},
+        '{"name": "probe_cards", "params": ["cards": ["%s"]]]}'
+        % card: {"cards": [card]},
+        '{"name": "probe_cards", "params": ["cards", "%s"]}' % card: {"cards": [card]},
+        '{"name": "probe_cards", "params": ["%s"], "fields": ["game_effects"]}'
+        % card: {"cards": [card], "fields": ["game_effects"]},
+    }
+    for slip, meant in seen.items():
+        for text in (f"```json\n{slip}\n```", slip, f"<tool_call>{slip}</tool_call>"):
+            tagged = bare_call_as_tagged(text, anywhere=True)
+            call = parse_tool_call(tagged)
+            assert call is not None, text
+            assert (call.name, call.params) == ("probe_cards", meant), text
+            after = tagged[tagged.index("</tool_call>") + len("</tool_call>") :]
+            assert after.strip() == "", (text, after)
+    # A parameter given in the parameters is not taken from beside them, and
+    # a key the tool does not declare is left out.
+    both = (
+        '<tool_call>{"name": "probe_cards", "params": {"cards": ["A"], '
+        '"fields": ["die"]}, "fields": ["history"], "mood": "x"}</tool_call>'
+    )
+    assert parse_tool_call(both).params == {"cards": ["A"], "fields": ["die"]}
+    # A list whose first item is not the parameter's name stays as it is.
+    two = '<tool_call>{"name": "probe_cards", "params": ["Ash Wolf", "Sticks"]}</tool_call>'
+    assert parse_tool_call(two).params == {"cards": ["Ash Wolf", "Sticks"]}
+
+
 def test_where_an_unreadable_call_without_tags_begins(probe_bare):
     from tools.protocol import unreadable_bare_call_from
 
