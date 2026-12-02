@@ -4693,3 +4693,24 @@ effort dial (its template knows only thinking on / off, so medium and high are t
 ouro has no reasoning-budget sampler yet. At ~5 tok/s the 2 h grinder wall cannot hold that turn. By the rubric a
 never-built artifact is a tier-3 placement; recorded here as NO ARTIFACT with the cause stated, for the operator to
 weigh against the league question (contemplator budget) and a thinking cap. Lean 1 runs next in the same batch.
+
+## 2026-12-02 — INTAKE: MiMo-V2.6-Pro, routing lean 1 (NOT exact) → NO ARTIFACT, no flight
+
+**Ladder unmoved; nothing to play.** Smoke on `~/ouroboros-runs/tier_20261202-002542` arm 2 (`mimo-v2.6-pro-lean1`):
+**0 work cycles, 0 files**, TIME-UP KILL at 130 min.
+- research and design_and_plan done in **36 min** (lean 0.5: 45, exact: ~85): a 7,952-token xhigh design turn in
+  ~21 min, a 13,278-character architecture JSON parsed, one critique;
+- generate_all_files at **high**, attempt 1: **25,320 tokens in ~65 min, retired at the WINDOW's length limit**
+  (32,768 less the 6,424-token prompt) with no answer outside its reasoning ("empty response"); attempt 2 was 10,703
+  tokens in when the wall abandoned it.
+
+**Speed:** ~6.8 tok/s in the build turn, ~2.1x exact at this configuration.
+
+**Reading, across all three MiMo arms (exact, 0.5, 1):** the design phase scales with the speed (85 → 45 → 36 min)
+and every design was real and parsed. The build turn does not finish at any speed: MiMo's reasoning at "high" on the
+single-shot generate_all_files turn runs past ~25k tokens, more than the 32k window leaves after the prompt, so even
+an unlimited wall would end at the length limit with an empty answer. The lever is not speed but the turn's
+reasoning: a thinking budget (ouro has no reasoning-budget sampler yet; `mimo2` has no effort dial), thinking off or
+a lower level for the build step on this model, or a larger window (VRAM: fewer expert slots, slower). Operator's
+call; until then the three arms stand as NO ARTIFACT with their causes stated, the exact arm a discard candidate
+(config fault).
