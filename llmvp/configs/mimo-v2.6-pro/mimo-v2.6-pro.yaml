@@ -36,7 +36,11 @@ model:
   name: "mimo-v2.6-pro"
   family: "mimo2"
   path: /mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf
-  n_ctx: 8192
+  # 32k, not the measured 8k: Ouroboros reserves 8,192 tokens for a turn's output, so at 8k it had no
+  # room for any prompt (its first tier arm, 2026-12-01: "0 used + 8192 reserve + 0 static of a 8192
+  # window", a 12.5k research prompt refused). The full-attention KV (10 layers) costs ~51 KB a token,
+  # paid for by one expert slot fewer (below).
+  n_ctx: 32768
   model_max_context: 1048576
   n_gpu_layers: -1
   split_mode: tensor
@@ -50,7 +54,7 @@ model:
   llama_backend: ouro
   ouro_bundle: moe-stream
   moe_stream: true
-  moe_stream_slots: 16
+  moe_stream_slots: 15  # 16 measured best; one slot (~0.69 GB a card) buys the 32k context, ~-2 % speed
   moe_stream_io_threads: 8
   moe_stream_direct: true
   ouro_env:
