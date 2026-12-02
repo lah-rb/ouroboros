@@ -53,6 +53,11 @@ graphql:
   introspection_enabled: true
 
 model:
+  # 2026-12-01: LLMVP's own bindings (operator: "Go ahead and switch to ouro on this machine and the 3060").
+  # fork-b11372 is one name for each machine's own build (the box: CUDA, glibc 2.43; the 3060: its glibc-2.41
+  # build; the Mac: Metal). dev/llama_bindings/RESULTS.md, M4.
+  llama_backend: ouro
+  ouro_bundle: fork-b11372
   name: "gemma-4-12b-3060"
   family: "gemma"
   path: /home/lah-rb/models/gemma-4-12b-it-qat/gemma-4-12b-it-qat-q4_0.gguf

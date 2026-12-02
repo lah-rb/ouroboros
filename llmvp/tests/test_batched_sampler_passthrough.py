@@ -12,6 +12,33 @@ import pytest
 from inference.batched_engine import build_sampling_params
 
 
+@pytest.fixture(autouse=True)
+def _fork_config():
+    """build_sampling_params picks the binding's sampling module from the PROCESS
+    config. Pin a fork batched config so these tests do not ride on the machine's
+    active config, which may name ouro (the box's does since 2026-12-01) while an
+    earlier test in the process already fixed the binding to the fork."""
+    from conftest import make_config
+    from core.config import get_config, set_config
+
+    prev = getattr(get_config, "_config", None)
+    set_config(
+        make_config(
+            "batched",
+            model_extra={
+                "resident_seq_cache": True,
+                "swa_full": True,
+                "kv_unified": True,
+            },
+        )
+    )
+    yield
+    if prev is not None:
+        set_config(prev)
+    else:
+        get_config._config = None
+
+
 def _params(**kwargs):
     base = {"temp": 0.7, "top_p": 0.95, "top_k": 20, "min_p": 0.0}
     base.update(kwargs)

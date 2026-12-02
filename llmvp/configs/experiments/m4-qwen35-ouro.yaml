@@ -1,6 +1,0 @@
-# M4 gate (b) scratch (2026-12-01): qwen3.5-9b-3060-batched on the ouro binding (the swap target). Not a serving
-# config.
-extends: qwen3.5-9b-3060-batched
-model:
-  llama_backend: ouro
-  ouro_bundle: fork-b11372
