@@ -222,6 +222,12 @@ class ModelConfig(BaseModel):
     moe_stream_slots: Optional[int] = None
     moe_stream_io_threads: Optional[int] = None
     moe_stream_direct: bool = False
+    # The ROUTING LEAN (NOT exact): the router favours experts already in the
+    # slots, by this many logits, in both the routing and the read-ahead's guess
+    # (LLAMA_MOE_STREAM_ROUTE_LEAN / _LOOKAHEAD_LEAN). None = exact. Its own field
+    # so a lean config extends the base without restating its ouro_env (extends
+    # replaces a nested map, it does not merge it).
+    moe_stream_lean: Optional[float] = None
     # Environment for the bundle's loader, set in this process before the model
     # loads (the streaming patches read LLAMA_MOE_STREAM_* / GGML_* knobs at
     # load). Ouro only: the knobs belong to a bundle, and one bundle per process.
@@ -998,13 +1004,21 @@ class Config(BaseModel):
                     "llama_backend 'ouro' serves vision through the renderer-driven "
                     "private path (vision_path: auto) and batched vision"
                 )
-        elif self.model.moe_stream or self.model.ouro_env:
+        elif (
+            self.model.moe_stream
+            or self.model.ouro_env
+            or self.model.moe_stream_lean is not None
+        ):
             raise ValueError(
                 "model.moe_stream / model.ouro_env need llama_backend 'ouro' and a "
                 "streaming bundle (the fork has no expert streaming)"
             )
         if self.model.moe_stream_slots is not None and self.model.moe_stream_slots < 1:
             raise ValueError("model.moe_stream_slots must be >= 1")
+        if self.model.moe_stream_lean is not None and not (
+            self.model.moe_stream and self.model.moe_stream_lean >= 0
+        ):
+            raise ValueError("model.moe_stream_lean needs moe_stream and a value >= 0")
         if self.model.speculative_type is not None:
             if self.model.speculative_type != "dflash":
                 raise ValueError(

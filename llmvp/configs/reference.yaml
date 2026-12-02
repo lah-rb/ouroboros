@@ -481,6 +481,7 @@ model:
   # moe_stream_slots: 16                     # [O] int; experts cached per layer (--moe-stream-cache 16s)
   # moe_stream_io_threads: 8                 # [O] int; expert-load I/O threads
   # moe_stream_direct: false                 # [O] bool; O_DIRECT expert reads
+  # moe_stream_lean: null                    # [O] float; routing lean in logits (NOT exact); null = exact
   # ouro_env: {}                             # [O] map; the bundle loader's environment
   #                                          #     (LLAMA_MOE_STREAM_* / GGML_*), set before load
 

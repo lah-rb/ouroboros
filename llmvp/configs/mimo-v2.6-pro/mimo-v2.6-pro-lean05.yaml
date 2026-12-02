@@ -1,0 +1,10 @@
+# MiMo-V2.6-Pro with the ROUTING LEAN at 0.5 (operator 2026-12-01: "start runs with 0.5 and 1 leans
+# sequentially"). NOT exact: the router leans toward experts already in the cards' slots, trading
+# perplexity for speed. Measured (dev/moe_stream/MIMO_1T_STREAMING.md, step 33, 16-17 slots, 8k):
+# lean 0.5 = +0.3 % perplexity (level with harmless reordering), same top token as exact 92.9 %,
+# ~1.7x exact speed; lean 1 = +1.7 % perplexity, 91.4 %, ~2.3x. Task accuracy in free generation was
+# never measured -- these tier arms are that measurement. Everything else as mimo-v2.6-pro.
+extends: mimo-v2.6-pro
+model:
+  name: "mimo-v2.6-pro-lean05"
+  moe_stream_lean: 0.5  # both the routing and the read-ahead's guess

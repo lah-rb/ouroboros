@@ -743,6 +743,11 @@ class LlamaCppBackend(BaseBackend):
         in place before the model loads."""
         m = self.config.model
         env = dict(getattr(m, "ouro_env", None) or {})
+        lean = getattr(m, "moe_stream_lean", None)
+        if lean is not None:  # NOT exact: see core/config.py moe_stream_lean
+            env["LLAMA_MOE_STREAM_ROUTE_LEAN"] = env[
+                "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN"
+            ] = f"{float(lean):g}"
         if env:
             os.environ.update({str(k): str(v) for k, v in env.items()})
             log.info(
