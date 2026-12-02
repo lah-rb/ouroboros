@@ -247,6 +247,7 @@ class DFlashDrafter:
         self.h_steps = 0
         self.h_uncovered = 0
         self.h_injected_rows = 0
+        self.h_bridged_rows = 0
         self.h_skipped_rows = 0
         self.h_failures = 0
         self.h_forgotten = 0  # seqs the drafter dropped instead of shifting
@@ -491,9 +492,42 @@ class DFlashDrafter:
             feat[:n, k * self.n_embd_tgt : (k + 1) * self.n_embd_tgt] = src
         rows = feat[keep] if len(keep) != n else feat[:n]
         rows = np.ascontiguousarray(rows)
+        self._inject(
+            rows,
+            [int(raw.pos[i]) for i in keep],
+            [[int(raw.seq_id[i][k]) for k in range(int(raw.n_seq_id[i]))] for i in keep],
+        )
+
+    def bridge(self, seq: int, start: int, end: int) -> None:
+        """Keep ``seq`` covered across positions [start, end) that the target
+        wrote where the decode hook cannot see: mtmd's atomic image decode
+        (mtmd_helper_decode_image_chunk, the path for M-RoPE and non-causal
+        models, Qwen 3.8 among them). Without this the drafter's KV stopped at
+        the image and every later row of the seq was refused, so a stream with
+        an image anywhere before it (a head image, an image in the question)
+        decoded plainly. The drafter gets one row per position the image took,
+        with no features (zeros in their place): it drafts the text that
+        follows from the text around the image. The target verifies every
+        draft, so this can only cost acceptance, never correctness. Only a seq
+        covered up to ``start`` is bridged."""
+        if not self.enabled or self.ctx is None or end <= start:
+            return
+        if self._pos_max(seq) != int(start) - 1:
+            return
+        rows = np.zeros((int(end) - int(start), self.n_embd_enc), dtype=np.float32)
+        try:
+            self._inject(rows, list(range(int(start), int(end))), [[int(seq)]] * len(rows))
+            self.h_bridged_rows += len(rows)
+        except Exception as exc:  # noqa: BLE001 -- never the target's problem
+            self._fail(f"bridge: {exc}")
+
+    def _inject(self, rows: Any, positions: Sequence[int], seqs: Sequence[Sequence[int]]) -> None:
+        """Encode target-feature ``rows`` (n_embd_enc wide) and write them into
+        the drafter's KV at ``positions`` / ``seqs``, n_ubatch at a time."""
+        lc = self._lc
         inj = self._b_inject.batch
-        for off in range(0, len(keep), self.n_ubatch):
-            chunk = rows[off : off + self.n_ubatch]
+        for off in range(0, len(rows), self.n_ubatch):
+            chunk = np.ascontiguousarray(rows[off : off + self.n_ubatch])
             m = chunk.shape[0]
             if self.fused_inject:
                 # ONE decode encodes and injects (see fused_injection)
@@ -510,12 +544,11 @@ class DFlashDrafter:
                     raise RuntimeError("drafter encoder produced no output")
                 ctypes.memmove(inj.embd, g, m * self.n_embd_dec * 4)
             for j in range(m):
-                i = keep[off + j]
-                inj.pos[j] = raw.pos[i]
-                ns = int(raw.n_seq_id[i])
-                inj.n_seq_id[j] = ns
-                for k in range(ns):
-                    inj.seq_id[j][k] = raw.seq_id[i][k]
+                inj.pos[j] = int(positions[off + j])
+                row_seqs = seqs[off + j]
+                inj.n_seq_id[j] = len(row_seqs)
+                for k, sq in enumerate(row_seqs):
+                    inj.seq_id[j][k] = int(sq)
                 inj.logits[j] = 0
             inj.n_tokens = m
             rc = lc.llama_decode(self.ctx.ctx, inj)
@@ -627,6 +660,7 @@ class DFlashDrafter:
             "verify_steps": self.h_steps,
             "uncovered_skips": self.h_uncovered,
             "injected_rows": self.h_injected_rows,
+            "bridged_rows": getattr(self, "h_bridged_rows", 0),
             "skipped_rows": self.h_skipped_rows,
             "failures": self.h_failures,
             "forgotten_seqs": self.h_forgotten,

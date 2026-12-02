@@ -596,6 +596,11 @@ async def install_multimodal_prefix(
                             f"cells moved n_past by {delta} (expected "
                             "1..n_tokens) — refusing the install"
                         )
+                    # Past the drafter's decode hook too: keep the seat covered
+                    # (speculative_dflash.DFlashDrafter.bridge).
+                    drafter = getattr(engine._llama._ctx, "_dflash", None)
+                    if drafter is not None:
+                        drafter.bridge(slot.seq, before, new_past)
                     slot.input_ids.extend([engine.MEDIA_SENTINEL] * delta)
                     slot.cell_debt += seg.n_tokens - delta
                     slot.n_tokens = new_past

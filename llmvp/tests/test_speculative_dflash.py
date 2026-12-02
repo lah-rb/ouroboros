@@ -774,3 +774,41 @@ def test_legacy_injection_encodes_then_decodes_the_encoder_output():
     assert d._lc.decoded[0][1] == [7, 7, 7, 8, 8, 8]
     assert d._lc.decoded[1][1] == [7, 7, 7]
     assert d.h_injected_rows == 3
+
+
+def test_bridge_keeps_a_seq_covered_across_rows_the_hook_never_saw():
+    """mtmd's atomic image decode (M-RoPE / non-causal models) writes past the
+    decode hook; bridge() gives the drafter a row per position it took, with no
+    features, so the seq stays covered and later rows are injected as usual."""
+    import numpy as np
+
+    from inference.speculative_dflash import DFlashDrafter
+
+    d = object.__new__(DFlashDrafter)
+    d.enabled = True
+    d.ctx = object()
+    d.n_embd_enc = 4
+    d.h_bridged_rows = 0
+    kv_end = {3: 99}
+    calls = []
+    d._pos_max = lambda seq: kv_end.get(seq, -1)
+    d._fail = lambda msg: calls.append(("fail", msg))
+
+    def inject(rows, positions, seqs):
+        calls.append((rows.shape, list(positions), [list(s) for s in seqs], float(np.abs(rows).sum())))
+        for pos, ss in zip(positions, seqs):
+            for s in ss:
+                kv_end[s] = max(kv_end.get(s, -1), pos)
+
+    d._inject = inject
+    d.bridge(3, 100, 116)  # an image of 16 positions right after the KV end
+    assert calls == [((16, 4), list(range(100, 116)), [[3]] * 16, 0.0)]
+    assert kv_end[3] == 115 and d.h_bridged_rows == 16
+    calls.clear()
+    d.bridge(5, 10, 20)  # a seq not covered up to the image: left alone
+    d.bridge(3, 200, 210)  # a gap before the image: left alone
+    d.bridge(3, 116, 116)  # nothing written
+    assert calls == []
+    d.enabled = False
+    d.bridge(3, 116, 120)
+    assert calls == []

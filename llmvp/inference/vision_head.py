@@ -112,6 +112,11 @@ def eval_head_with_images(
                         f"{path.name}: {seg.n_tokens} cells moved the position "
                         f"by {delta}"
                     )
+                # The helper wrote these rows past the drafter's decode hook:
+                # keep seq 0 covered (speculative_dflash.DFlashDrafter.bridge).
+                drafter = getattr(llama._ctx, "_dflash", None)
+                if drafter is not None:
+                    drafter.bridge(0, before, new_past)
                 llama.input_ids[before:new_past] = sentinel
                 llama.n_tokens = new_past
                 out.extend([sentinel] * delta)
