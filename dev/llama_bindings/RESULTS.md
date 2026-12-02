@@ -473,3 +473,22 @@ exact-template arm (the one aborted page included), so production now serves wha
 stateless, 491 three-turn sessions, 982 flow and 491 vision requests, with 0 errors, 0 decode failures and 0 heals.
 VRAM held at 42,240 → 42,242 MiB. RSS went 4,272 → 4,640 MB, all of it in the first half (second-half drift
 −30 MB/h).
+
+## M4, the 3060 box (2026-12-01)
+
+The operator (2026-12-01): "The 3060 box is idle, so it can be advanced from the work here." Its checkout went from
+ca1b02f3 to 31a34901 by fast-forward only (pushed over SSH to a temp branch; no local changes, untracked files left
+alone, no dependency changes). The service runs gemma-4-12b-3060 on the new windowed batched profile, still on the
+fork binding: canary right, 9,487 MiB (+650 MiB, as the box measured).
+
+**Its own bundle.** The box's bundle needs GLIBC_2.43 for one symbol (`sqrtf`) and the 3060 (Debian 13.8) has 2.41.
+`fork-b11372-deb13` is the same commit and flags plus `-fno-math-errno` (C, C++ and nvcc host code), which makes
+the compiler emit the square root inline instead of calling libm. It needs at most GLIBC_2.38.
+`OURO_CUDA_LIBS` lets the scripts name the 3060's split CUDA library directories.
+
+**Gates, under its Python 3.13 venv:**
+- **Gate (a) PASSED:** gemma-4-12b and Qwen3.5-9B bit-identical, gate and drift. The drift side is the 3060's own
+  installed fork wheel, so `-fno-math-errno` changed nothing numerically.
+- **Parity (gate (b) scenarios):** every scenario identical on gemma-4-12b-3060 (windowed S4), qwen3.5-9b-3060
+  (S4), paddle-ocr-vl-3060 and ovis-ocr2-3060 (vision included).
+- On the pre-guard checkout the paddle run hung in the snapshot scenario, as on the box. On 31a34901 it passed.
