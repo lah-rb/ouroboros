@@ -370,3 +370,58 @@ ouro_llama over the same bundle, on five families:
 
 Drift (the fork on its own installed dylibs against ouro on the bundle) is identical too, so the bundle reproduces
 the fork's own Metal wheel bit for bit.
+
+## M4: gate (b), the feature matrix through LLMVP, and gate (c), soaks (2026-12-01)
+
+**Gate (b).** `m3_parity.py` gained M4's scenarios:
+- **snapshot:** a session's first turn is pinned, the session ended, a new session forked from the snapshot and
+  continued; purged after.
+- **flow:** one `static_prefix` + `flow_key`, two tails.
+- **stats:** the engine's counters after every sequential scenario, gated: speculative drafted / accepted /
+  verify steps, engine steps, pressure, refusals.
+- **swap (optional):** `swap_model` to another config and back.
+
+Fork vs ouro over the same bundle, LLMVP's real backend in process: every gated scenario identical.
+
+| machine | config | strategy | notes |
+|---|---|---|---|
+| box | muse-glimmer-30b-cuda | S3 + DFlash, tensor split | snapshot resident; DFlash 1,772 drafted / 884 accepted / 594 verify steps on both; vision identical |
+| box | qwen3.5-9b-3060-batched | S4 (hybrid) | snapshot by replay |
+| box | gemma-4-12b-3060 | S4 windowed (M3d) | |
+| Mac | gemma-4-31b | S3, flow_kv_cache | flow miss then hit (1,991 cached prefix tokens) on both; snapshot resident |
+| Mac | qwen3-next-coder-80b-a3 | S4 (hybrid MoE) | |
+
+Earlier M3 parity on Metal (gpt-oss-120b-a5 S3, qwen3-next-coder S4, gemma-4-31b S3) was identical too,
+concurrent included. paddle-ocr-vl's workload, vision, is covered by its A/B: 303 requests identical on both
+bindings.
+
+**Swap.** On ouro, a round trip muse-cuda → qwen3.5-9b → muse-cuda works and releases the cards: 23,105 / 19,894
+MiB before (with muse's vision encoder), 12,159 / 364 on qwen, 20,605 / 19,892 back. muse's answer after the round
+trip is byte-identical to before. Two requirements:
+- **Both configs must name ouro on disk.** `swap_model` loads configs from disk and a process holds one binding. Run
+  through scratch configs `configs/experiments/m4-muse-ouro.yaml` / `m4-qwen35-ouro.yaml`.
+- **`swap_model` rewrites `llmvp/active_config.txt`** ("so restarts agree with the swap"). The harness now puts the
+  machine's pointer back; my first runs did not, and the dev checkout was left naming a scratch config until it was
+  restored (to muse-glimmer-30b-cuda, read before the tests).
+
+On the fork the same round trip aborts the process: the swap back to muse runs out of memory on card 0 (6,240
+MiB for the KV, tensor split turns the failed allocation into `GGML_ASSERT(meta_buf_ctx->bufs[i])`). A plain
+load / shutdown / reload is clean on both bindings (680 / 324 MiB left, the CUDA contexts). So the fork's teardown
+keeps something from the run (its batched-vision encoder is the suspect: on the fork that encode also failed right
+after boot, `mtmd_encode_chunk rc=1`, where ouro's served). Recorded, not chased: the fork is being retired.
+
+**Found: an admission deadlock (engine, binding-independent code).** paddle-ocr-vl's text pool is 4,096 cells.
+With the snapshot pinned (~2,000 cells) and one stream held, the next request (2,236 cells) waits in
+`_drain_waiting` indefinitely: no error, GPU idle, 1.5 h before it was stopped (fork worker; py-spy locals). Paddle
+never serves text, but a request that can never be admitted should fail rather than wait. Owed: a guard.
+
+**Gate (c).** `m4_soak.py`: cycles of mixed load (4 concurrent stateless completions, a three-turn session, a
+flow pair, optionally a vision request), sampling engine health, RSS and VRAM; it runs LLMVP's backend in process
+(no pointer or port touched) or against a live server.
+
+| machine | config | binding | hours | requests | errors | decode failures / heals | RSS first → last | drift |
+|---|---|---|---|---|---|---|---|---|
+| Mac | gpt-oss-120b-a5 (F16, S3) | ouro | 2.0 | 1,620 stateless, 405 sessions × 3 turns, 810 flow | 0 | 0 / 0 | 71,978 → 71,985 MB | −7 MB/h |
+
+The 3060 box was not touched: it is serving gemma-4-12b-3060 from its own checkout at ca1b02f3 (10-16, 413 commits
+behind), and the Mac was the machine freed for testing.

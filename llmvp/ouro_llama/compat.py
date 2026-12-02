@@ -72,6 +72,10 @@ class CompatModel(Model):
     def token_eos(self) -> int:
         return self.special("eos")
 
+    def token_get_text(self, token: int) -> str:
+        """The fork's: the vocab's text for a token, decoded (inference/metadata.py)."""
+        return self.token_text(int(token)).decode("utf-8")
+
     # the fork's signatures: tokenize(text, add_bos, special), detokenize(tokens, special=...)
     def tokenize(self, text, add_bos: bool = True, special: bool = False) -> List[int]:  # type: ignore[override]
         return super().tokenize(text, add_special=add_bos, parse_special=special)

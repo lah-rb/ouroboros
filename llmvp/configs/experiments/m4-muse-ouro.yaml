@@ -1,0 +1,6 @@
+# M4 gate (b) scratch (2026-12-01): muse-glimmer-30b-cuda on the ouro binding, so a model swap inside one ouro
+# process can load it (swap_model reads configs from disk; one binding per process). Not a serving config.
+extends: muse-glimmer-30b-cuda
+model:
+  llama_backend: ouro
+  ouro_bundle: fork-b11372

@@ -11,9 +11,16 @@ same scenario in order:
   grammar     a GBNF-constrained completion (the batched grammar path, fixed in M3)
   session     a three-turn pinned session
   vision      one image + question through batched vision
+  snapshot    M4 gate (b): a session's first turn, pinned as a snapshot, the session ended, a NEW session forked
+              from the snapshot (hot on resident, re-prefill otherwise) and continued; purged after
+  flow        M4 gate (b): the same static_prefix + flow_key twice (the second a flow-cache hit where the config
+              runs flow_kv_cache); texts and hit / cached-prefix figures
   rebuild     refresh_context (the batched context rebuild), then a completion
+  stats       M4 gate (b): the engine's counters after every sequential scenario (speculative drafted / accepted /
+              verify steps, engine steps, pressure, refusals), gated: deterministic up to here
   concurrent  three identical completions at once (reported only: co-batching follows timing, and the fork's
               own output moves between runs)
+  swap        with --swap-to NAME: swap_model to NAME, a completion, swap back, a completion (M4 gate (b))
 
 The fork worker runs the fork's Python with LD_LIBRARY_PATH on the bundle, so both workers compute with the same
 libraries. Gate: every sequential scenario's text identical across the two.
@@ -47,6 +54,10 @@ PROMPTS = [
 ]
 TURNS = ["Name three noble gases.", "Which of those has the lowest atomic number?",
          "Use that element's name in one figurative sentence."]
+FLOW_HEAD = ("You are reviewing mineral identifications. Answer in one short paragraph. Name the mineral, give "
+             "its formula, and state one diagnostic property a field geologist could check without instruments.\n\n")
+FLOW_TAILS = ["Sample A: a brassy cubic crystal that streaks greenish black.",
+              "Sample B: a soft white mineral that fizzes in cold dilute acid."]
 GBNF = r'''root ::= answer " because " reason "."
 answer ::= "yes" | "no"
 reason ::= [a-z] [a-z ]+'''
@@ -124,6 +135,33 @@ def worker(a) -> None:
             sess.append({"error": f"{type(exc).__name__}: {exc}"})
         await mgr.end_session(info.session_id)
         out["session"] = sess
+        try:
+            s1 = await mgr.start_session(ttl_seconds=600)
+            first, _n, _ = await mgr.session_turn_complete(
+                s1.session_id, TURNS[0], max_tokens=a.max_tokens, temperature=T
+            )
+            snap = await mgr.session_snapshot(s1.session_id, "m4_snapshot")
+            await mgr.end_session(s1.session_id)
+            s2 = await mgr.start_session(ttl_seconds=600, from_snapshot="m4_snapshot")
+            second, _n, _ = await mgr.session_turn_complete(
+                s2.session_id, TURNS[1], max_tokens=a.max_tokens, temperature=T
+            )
+            await mgr.end_session(s2.session_id)
+            purged = await mgr.purge_snapshot("m4_snapshot")
+            out["snapshot"] = {"turns": [first, second], "tokens": snap.get("tokens"),
+                               "resident": snap.get("resident"), "purged": bool(purged)}
+        except Exception as exc:  # noqa: BLE001
+            out["snapshot"] = {"error": f"{type(exc).__name__}: {exc}"}
+        flow = []
+        for tail in FLOW_TAILS:
+            try:
+                r = await run_completion(tail, max_tokens=a.max_tokens, temperature=T, static_prefix=FLOW_HEAD,
+                                         flow_key="m4_flow")
+                flow.append({"text": getattr(r, "text", None), "cache_hit": getattr(r, "cache_hit", None),
+                             "cached_prefix_tokens": getattr(r, "cached_prefix_tokens", None)})
+            except Exception as exc:  # noqa: BLE001
+                flow.append({"error": f"{type(exc).__name__}: {exc}"})
+        out["flow"] = flow
         if getattr(config.model, "mmproj_path", None):  # batched vision, or the dedicated private path
             img = Path(a.image) if a.image else IMAGE
             uri = "data:image/png;base64," + base64.b64encode(img.read_bytes()).decode()
@@ -138,12 +176,65 @@ def worker(a) -> None:
         r = await refresh_context("m3_parity")
         out["rebuild_result"] = {k: r.get(k) for k in ("ok", "status", "mode", "reason") if isinstance(r, dict)}
         out["after_rebuild"] = await comp(PROMPTS[0])
+        eng = (backend.get_health_status() or {}).get("batched_engine") or {}
+        spec = eng.get("speculative") or {}
+        out["stats"] = json.loads(json.dumps({
+            "engine_steps": eng.get("engine_steps"), "kv_pressure_events": eng.get("kv_pressure_events"),
+            "hybrid_refusals": eng.get("hybrid_refusals"), "hybrid_scrubs": eng.get("hybrid_scrubs"),
+            "decode_failures": eng.get("decode_failures"),
+            "speculative": {k: spec.get(k) for k in ("enabled", "drafted", "accepted", "verify_steps", "failures")},
+        }, default=str))
         conc = await asyncio.gather(*(comp(PROMPTS[1]) for _ in range(3)))
         out["concurrent"] = list(conc)
         out["concurrent_equal"] = len({json.dumps(c, sort_keys=True) for c in conc}) == 1
         h = backend.get_health_status()
         out["health"] = json.loads(json.dumps({k: h.get(k) for k in ("status", "batched_engine", "speculative",
                                                                     "dflash", "sessionStrategy")}, default=str))
+        if a.swap_to:
+            import gc
+
+            from core.inference import _get_backend as _gb
+            from core.model_swap import swap_model
+
+            def vram() -> list:  # per-card MiB used (reported, not gated: the desktop holds card 0 too)
+                try:
+                    q = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+                                       capture_output=True, text=True, timeout=20).stdout
+                    return [int(x) for x in q.split()]
+                except Exception:  # noqa: BLE001 — no nvidia-smi (the Mac)
+                    return []
+
+            # As the GraphQL mutation does: the live SessionManager goes to the swap (drained, shut down), and no
+            # reference to the old backend survives here -- a held one keeps its native memory alive through the
+            # teardown (2026-12-01: the swap back to muse then OOMed on card 0).
+            backend = None
+            gc.collect()
+            marks = {"before": vram()}
+            # swap_model points llmvp/active_config.txt at each target "so restarts agree with the swap"; this
+            # harness is not a server, so the machine's pointer is put back whatever happens (2026-12-01: an
+            # unrestored pointer left the dev checkout naming a scratch config, and LLMVP's tests loaded it)
+            from core.config import POINTER_FILE
+
+            pointer = POINTER_FILE.read_text() if POINTER_FILE.exists() else None
+            try:
+                r1 = await swap_model(a.swap_to, session_manager=mgr)
+                mgr = None
+                marks["there"] = vram()
+                there = await comp(PROMPTS[1])
+                gc.collect()
+                r2 = await swap_model(a.config)
+                marks["back"] = vram()
+                back = await comp(PROMPTS[0])
+                out["swap"] = {"to": a.swap_to, "ok": [bool(r1.get("ok")), bool(r2.get("ok"))],
+                               "rolled_back": [r1.get("rolled_back"), r2.get("rolled_back")],
+                               "there": there, "back": back}
+            except Exception as exc:  # noqa: BLE001
+                out["swap"] = {"error": f"{type(exc).__name__}: {exc}"}
+            finally:
+                if pointer is not None:
+                    POINTER_FILE.write_text(pointer)
+            out["swap_vram_mib"] = marks
+            backend = await _gb()
         await backend.shutdown()
 
     asyncio.run(run())
@@ -155,7 +246,8 @@ def worker(a) -> None:
     os._exit(0)  # skip native finalizers, as dev/batched_parity.py does
 
 
-SCENARIOS = ["stateless", "reasoning", "grammar", "session", "vision", "after_rebuild", "concurrent"]
+SCENARIOS = ["stateless", "reasoning", "grammar", "session", "snapshot", "flow", "vision", "after_rebuild", "stats",
+             "concurrent", "swap"]
 
 
 def main() -> None:
@@ -170,6 +262,7 @@ def main() -> None:
     ap.add_argument("--only", choices=["fork", "ouro"], help="run one binding (no comparison)")
     ap.add_argument("--set", action="append", help="override a resolved config key: --set model.swa_full=true")
     ap.add_argument("--image", help="the vision scenario's image (default: the PTAL table)")
+    ap.add_argument("--swap-to", help="also swap_model to this config and back (M4 gate (b))")
     a = ap.parse_args()
     if a.worker:
         worker(a)
@@ -198,6 +291,8 @@ def main() -> None:
             cmd += ["--set", item]
         if a.image:
             cmd += ["--image", a.image]
+        if a.swap_to:
+            cmd += ["--swap-to", a.swap_to]
         print(f"== {binding}", flush=True)
         with open(out / f"{binding}.log", "w") as log:
             r = subprocess.run(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, cwd=str(REPO))
