@@ -9,7 +9,9 @@ Two tools are registered:
 
 **keal_means_check** — KEAL means calculation: every attacker type ×
 defender type, with itemised pairs and a summed total.  Works for both
-single-pair lookups (arrays of length 1) and full multi-type matchups.
+single-pair lookups (arrays of length 1) and full multi-type matchups,
+and for several KEAL means on either side at once (each attacker KEAL
+means against each defender KEAL means, a total for each matchup).
 
 **motive_check** — what two souls' motives do in a Final Blow: whether the
 attacker adds 10, and which of the two principal effects (what a motive
@@ -341,15 +343,78 @@ def calculate_keal_means_total(
 # ------------------------------------------------------------------
 # Tool wrappers (string-in → string-out for registry)
 # ------------------------------------------------------------------
+def _keal_means_of(params: Dict[str, Any], side: str) -> List[Dict[str, Any]]:
+    """One side's KEAL means, each as {"label", "adaptations"}: one from
+    ``<side>_types`` (its adaptations; label None), or several from
+    ``<side>_keal_means``, each a KEAL means as card_lookup gives it
+    ({"name", "adaptations"}, "hearts" and the like ignored, a "card" naming
+    its card) or a bare array of adaptations."""
+    many = params.get(f"{side}_keal_means")
+    if many is None:
+        one = params.get(f"{side}_types")
+        if one is None:
+            raise ValueError(
+                f"Give {side}_types (the adaptations of one KEAL means) or "
+                f"{side}_keal_means (several KEAL means)."
+            )
+        if not isinstance(one, list):
+            raise ValueError("attacker_types and defender_types must be arrays")
+        return [{"label": None, "adaptations": one}]
+    if not isinstance(many, list) or not many:
+        raise ValueError(f"{side}_keal_means must be a non-empty array of KEAL means")
+    out = []
+    for i, means in enumerate(many):
+        name = card = None
+        if isinstance(means, dict):
+            adaptations = means.get("adaptations")
+            name, card = means.get("name"), means.get("card")
+        else:
+            adaptations = means
+        if (
+            not isinstance(adaptations, list)
+            or not adaptations
+            or not all(isinstance(a, str) for a in adaptations)
+        ):
+            raise ValueError(
+                f"{side}_keal_means[{i}] needs its adaptations as an array of names"
+            )
+        label = str(name) if name else "-".join(_normalise(a) for a in adaptations)
+        if card:
+            label = f"{card}: {label}"
+        out.append({"label": label, "adaptations": adaptations})
+    return out
+
+
 def _exec_check(params: Dict[str, Any]) -> str:
-    """Execute KEAL means check tool."""
-    attacker_types = params.get("attacker_types", [])
-    defender_types = params.get("defender_types", [])
-    if not isinstance(attacker_types, list) or not isinstance(defender_types, list):
-        return json.dumps({"error": "attacker_types and defender_types must be arrays"})
+    """Execute KEAL means check tool: one KEAL means against one, or every
+    attacker KEAL means against every defender KEAL means (the 2026-12-02
+    extension: a question about which of several cards stands best against
+    another spent a call on each of their KEAL means)."""
     try:
-        result = calculate_keal_means_total(attacker_types, defender_types)
-        return json.dumps(result)
+        attackers = _keal_means_of(params, "attacker")
+        defenders = _keal_means_of(params, "defender")
+        if attackers[0]["label"] is None and defenders[0]["label"] is None:
+            return json.dumps(
+                calculate_keal_means_total(
+                    attackers[0]["adaptations"], defenders[0]["adaptations"]
+                )
+            )
+        matchups = []
+        for att in attackers:
+            for dfd in defenders:
+                result = calculate_keal_means_total(
+                    att["adaptations"], dfd["adaptations"]
+                )
+                matchups.append(
+                    {
+                        "attacker": att["label"]
+                        or "-".join(_normalise(a) for a in att["adaptations"]),
+                        "defender": dfd["label"]
+                        or "-".join(_normalise(a) for a in dfd["adaptations"]),
+                        **result,
+                    }
+                )
+        return json.dumps({"matchups": matchups})
     except ValueError as exc:
         return json.dumps({"error": str(exc)})
 
@@ -398,7 +463,11 @@ def register() -> None:
                 "Each KEAL means has up to 3 adaptations; every "
                 "attacker type is compared against every defender type "
                 "and the modifiers are summed.  For a single-pair lookup "
-                "pass one-element arrays."
+                "pass one-element arrays.  For several KEAL means on a "
+                "side (several cards, or a card's every KEAL means) pass "
+                "attacker_keal_means / defender_keal_means instead, as "
+                "card_lookup gives them: every attacker KEAL means is "
+                "checked against every defender KEAL means in one call."
             ),
             parameters={
                 "type": "object",
@@ -419,8 +488,24 @@ def register() -> None:
                             "adaptations (1-3 types)"
                         ),
                     },
+                    "attacker_keal_means": {
+                        "type": "array",
+                        "items": {"type": "object"},
+                        "description": (
+                            "Instead of attacker_types: several KEAL means, "
+                            "each {'card', 'name', 'adaptations'}"
+                        ),
+                    },
+                    "defender_keal_means": {
+                        "type": "array",
+                        "items": {"type": "object"},
+                        "description": (
+                            "Instead of defender_types: several KEAL means, "
+                            "each {'card', 'name', 'adaptations'}"
+                        ),
+                    },
                 },
-                "required": ["attacker_types", "defender_types"],
+                "required": [],
             },
             execute=_exec_check,
             notice=lambda params: "Working out the KEAL means bonus...",
