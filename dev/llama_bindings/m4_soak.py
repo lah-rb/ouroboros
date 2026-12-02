@@ -216,7 +216,10 @@ def main() -> None:
     ap.add_argument("--max-drift-mb-h", type=float, default=200.0)
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()
+    a.out = a.out.expanduser().resolve()
     a.out.mkdir(parents=True, exist_ok=True)
+    if a.image:  # in process the working directory moves to llmvp/
+        a.image = a.image.expanduser().resolve()
     if bool(a.url) == bool(a.config):
         raise SystemExit("give --url (a live server) or --config (in process)")
     if a.config:
