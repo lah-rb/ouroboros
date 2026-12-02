@@ -73,6 +73,13 @@ DRAFT_BATCH = 256
 #: Full-size SWA cache for the drafter (see create_ctx); False = windowed.
 DRAFT_SWA_FULL = False
 
+#: TRIMMING (see _trim). A drafter seq keeps its window and this many
+#: positions more before what lies behind them is dropped, so that a trim runs
+#: once in so many rows and not after every step; and a margin past the window
+#: is kept besides, against an off-by-one in what a window holds.
+TRIM_EVERY = 256
+TRIM_MARGIN = 32
+
 _MIRRORED = (
     "memory_seq_rm",
     "memory_seq_cp",
@@ -237,6 +244,10 @@ class DFlashDrafter:
             except Exception:  # noqa: BLE001 -- an older binding: the first kind
                 self.selector_top_k = 0
 
+        # The drafter's sliding window (0: none, and no seq is trimmed).
+        n_swa = getattr(llama_cpp, "llama_model_n_swa", None)
+        self.n_swa = max(0, int(n_swa(m))) if n_swa is not None else 0
+
         self.ctx: Any = None
         self.target: Any = None
         self._originals: Dict[str, Any] = {}
@@ -251,6 +262,7 @@ class DFlashDrafter:
         self.h_skipped_rows = 0
         self.h_failures = 0
         self.h_forgotten = 0  # seqs the drafter dropped instead of shifting
+        self.h_trimmed = 0  # positions dropped from behind a seq's window
         # Per stream KIND (the request's persona: "default", "vision", ...):
         # [drafted, accepted, verify steps, accepted-length histogram 0..n_max].
         # The pooled rate cannot say whether a vision answer drafts as well
@@ -430,6 +442,50 @@ class DFlashDrafter:
     def _pos_max(self, seq: int) -> int:
         return int(self._lc.llama_memory_seq_pos_max(self.ctx.get_memory(), int(seq)))
 
+    def _pos_min(self, seq: int) -> int:
+        return int(self._lc.llama_memory_seq_pos_min(self.ctx.get_memory(), int(seq)))
+
+    def _trim(self, seqs: Sequence[int]) -> None:
+        """Drop what each of ``seqs`` holds behind its window.
+
+        The windowed cache (create_ctx) has a window's cells for each seq and
+        one batch more: 35,072 for 17 seqs of 2,048 (Kippa, 2026-12-02). That
+        sizing counts on llama.cpp reusing a cell once it falls behind its
+        seq's window, and it reuses only a cell that ONE seq holds. The
+        static head is written in full (29,094 positions, nothing pressed for
+        room while it was) and every seat forks it, so all of it stayed, held
+        by the head and a seat at once, for as long as any seat was in use:
+        6,000 cells were left for every stream's own rows. Three streams with
+        a window of their own filled them, and the drafter's decodes failed
+        (rc=1) -- each failure leaves the streams in that batch to decode
+        plainly, and MAX_FAILURES of them switch speculation off.
+
+        No drafter layer attends behind its window, so nothing it reads is
+        lost; a drafter with a layer that did would only draft worse (the
+        target verifies every draft)."""
+        keep = int(getattr(self, "n_swa", 0) or 0)
+        if keep <= 0 or self.ctx is None:
+            return
+        keep += TRIM_MARGIN
+        for seq in dict.fromkeys(int(s) for s in seqs):
+            end = self._pos_max(seq)
+            start = self._pos_min(seq)
+            if start < 0 or end - start + 1 <= keep + TRIM_EVERY:
+                continue
+            cut = end + 1 - keep
+            self.ctx.memory_seq_rm(seq, 0, cut)
+            first = not getattr(self, "h_trimmed", 0)
+            self.h_trimmed = getattr(self, "h_trimmed", 0) + cut - start
+            if first:
+                logger.info(
+                    "DFlash: the drafter keeps %d positions of a seq, its window "
+                    "and %d more; seq %d had %d",
+                    keep,
+                    TRIM_MARGIN,
+                    seq,
+                    end - start + 1,
+                )
+
     def covered(self, seq: int, n_past: int) -> bool:
         """Does the drafter's KV for ``seq`` end exactly where the target's does
         (position n_past - 1)? Only then is a draft at n_past sound."""
@@ -562,6 +618,7 @@ class DFlashDrafter:
             if rc != 0:
                 raise RuntimeError(f"inject decode rc={rc} ({m} rows)")
             self.h_injected_rows += m
+            self._trim([s for ss in seqs[off : off + m] for s in ss])
 
     # ── draft() ───────────────────────────────────────────────────
 
@@ -671,6 +728,7 @@ class DFlashDrafter:
             "skipped_rows": self.h_skipped_rows,
             "failures": self.h_failures,
             "forgotten_seqs": self.h_forgotten,
+            "trimmed_positions": getattr(self, "h_trimmed", 0),
             "by_kind": {
                 kind: {
                     "drafted": d,

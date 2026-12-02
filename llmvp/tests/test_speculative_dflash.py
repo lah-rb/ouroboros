@@ -819,3 +819,57 @@ def test_bridge_keeps_a_seq_covered_across_rows_the_hook_never_saw():
     d.enabled = False
     d.bridge(3, 116, 120)
     assert calls == []
+
+
+def test_the_drafter_drops_what_a_seq_holds_behind_its_window():
+    """Kippa, 2026-12-02: the static head stayed whole in the windowed cache
+    (29,094 of its 35,072 cells, shared with every seat that forked it, so
+    never reused), and three streams with a window of their own each filled
+    the rest: draft and inject decodes failed with rc=1. A seq keeps its
+    window and a margin; what lies behind is dropped, once it has outgrown
+    that by TRIM_EVERY positions."""
+    from types import SimpleNamespace
+
+    from inference.speculative_dflash import TRIM_EVERY, TRIM_MARGIN, DFlashDrafter
+
+    d = object.__new__(DFlashDrafter)
+    d.n_swa = 100
+    d.h_trimmed = 0
+    held = {16: (0, 29093), 3: (29000, 29150)}  # the head, all of it; a seat
+    removed = []
+
+    def seq_rm(seq, p0, p1):
+        removed.append((seq, p0, p1))
+        held[seq] = (max(held[seq][0], p1), held[seq][1])
+        return True
+
+    d.ctx = SimpleNamespace(memory_seq_rm=seq_rm)
+    d._pos_min = lambda s: held.get(s, (-1, -1))[0]
+    d._pos_max = lambda s: held.get(s, (-1, -1))[1]
+    keep = 100 + TRIM_MARGIN
+    d._trim([16, 3, 16, 7])  # 7 holds nothing; 16 named twice is trimmed once
+    assert removed == [(16, 0, 29094 - keep)]
+    assert held[16] == (29094 - keep, 29093) and d.h_trimmed == 29094 - keep
+
+    removed.clear()
+    held[3] = (29000, 29000 + keep + TRIM_EVERY - 1)  # not yet outgrown
+    d._trim([3])
+    assert removed == []
+    held[3] = (29000, 29000 + keep + TRIM_EVERY)
+    d._trim([3])
+    assert removed == [(3, 0, 29000 + TRIM_EVERY + 1)]
+    assert held[3][1] - held[3][0] + 1 == keep
+
+    removed.clear()
+    d.n_swa = 0  # a drafter with no window: nothing is trimmed
+    held[16] = (0, 29093)
+    d._trim([16])
+    assert removed == []
+
+
+def test_each_injected_chunk_trims_the_seqs_it_wrote():
+    d = _process_drafter(fused=True)
+    trims = []
+    d._trim = lambda seqs: trims.append(list(seqs))
+    d.process(_target_batch(3))
+    assert trims == [[3, 3], [3]]  # chunked by n_ubatch (2)
