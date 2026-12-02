@@ -1651,6 +1651,7 @@ async def _run_tool_rounds(
             cut = unreadable_bare_call_from(answer, anywhere=json_calls)
             if cut != -1:
                 log.warning("⚠️ Unreadable tool call (no tags) — answering without it")
+                log.info("🔧 unreadable call as written: %r", answer[cut:][-360:])
                 answer = answer[:cut].rstrip()
             log_interaction(prompt=prompt, response=answer, mode="tool")
             return CompletionOutcome(
@@ -1668,6 +1669,7 @@ async def _run_tool_rounds(
             # the raw <tool_call> text as the answer.
             if tc is None:
                 log.warning("⚠️ Unreadable tool call — answering without it")
+                log.info("🔧 unreadable call as written: %r", whole[-360:])
             else:
                 log.warning(
                     "⚠️ Tool loop hit max iterations (%d)", tools_cfg.max_iterations
@@ -2121,6 +2123,9 @@ async def _stream_tool_rounds(
                 log.warning(
                     "⚠️ Unreadable tool call (no tags) in stream — ending without it"
                 )
+                # As written, as a readable call's is: which form a model
+                # falls into is what the reading is mended by.
+                log.info("🔧 unreadable call as written: %r", accumulated[cut:][-360:])
                 accumulated = accumulated[:cut]
             if len(accumulated) > yielded_up_to:
                 remaining = accumulated[yielded_up_to:].rstrip()
@@ -2141,6 +2146,7 @@ async def _stream_tool_rounds(
             await seat.release()  # before the last yield, as above
             if tc is None:
                 log.warning("⚠️ Unreadable tool call in stream — ending without it")
+                log.info("🔧 unreadable call as written: %r", raw[-360:])
             else:
                 log.warning(
                     "⚠️ Stream tool loop hit max iterations (%d)",
