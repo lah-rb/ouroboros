@@ -72,6 +72,7 @@ def _run(
     whole=False,
     call_format="markup",
     heard=None,
+    pieces=None,
 ):
     """Ask one question through the streaming loop, or — ``whole`` — through
     the loop behind the ``completion`` field. Returns the reader's text, the
@@ -125,6 +126,8 @@ def _run(
             "question", times=times
         ):
             out.append(text)
+            if pieces is not None and text:
+                pieces.append(text)
         return "".join(out)
 
     return asyncio.run(collect()), calls, backend
@@ -151,6 +154,35 @@ def test_reasoning_and_markers_never_reach_the_reader_inkling(monkeypatch):
         ],
     )
     assert text == "It moves 1."
+
+
+def test_slow_text_reaches_the_reader_as_it_comes_not_eight_chunks_at_a_time(
+    monkeypatch,
+):
+    """Kippa under load, 2026-12-02: ten tokens a second, the phases read
+    every eight chunks, and the answer reached the reader in bursts 800 ms
+    apart. Once the answer's text has begun it is read again whenever
+    _PHASE_EVERY_SECONDS has passed; while the model reasons it is not."""
+    answer = "One two three four five six seven eight nine ten eleven twelve."
+    script = ["<think>" + "pondering " * 12 + "</think>" + answer]
+
+    now = [0.0]
+
+    def slow_clock():  # every look at the clock is a quarter of a second on
+        now[0] += 0.25
+        return now[0]
+
+    def run(clock):
+        monkeypatch.setattr(inference, "_phase_clock", clock)
+        got = []
+        text, _, _ = _run(monkeypatch, "flint", list(script), pieces=got)
+        assert text == answer
+        return got
+
+    batched = run(lambda: 0.0)  # a clock that never moves: eight at a time
+    flowing = run(slow_clock)
+    assert len(flowing) > 2 * len(batched)
+    assert "".join(flowing) == answer
 
 
 def test_a_model_without_reasoning_streams_as_before(monkeypatch):

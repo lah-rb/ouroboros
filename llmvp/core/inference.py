@@ -409,6 +409,17 @@ def _strip_delimiter(
 #: every this-many chunks: the FSM walks the whole text each time.
 _PHASE_EVERY_CHUNKS = 8
 
+#: ... or, once the answer's text has begun, when this many seconds have
+#: passed since the last read, whatever the count. Eight chunks are a short
+#: wait at 30 tokens a second and most of a second at 10: under load the
+#: reader got the answer in bursts of five or six words, 800 ms apart (Kippa,
+#: 2026-12-02, four askers). A read costs 2 to 5 ms for an answer of some
+#: thousands of characters, its reasoning included, so this holds a stream
+#: to about ten a second; while the model is still reasoning nothing is read
+#: early (the end of a thought is a marker, which is read at once).
+_PHASE_EVERY_SECONDS = 0.1
+_phase_clock = time.monotonic
+
 
 def _content_so_far(raw: str, prefilled_think: bool | None = None) -> str:
     """The CONTENT phase of a stream that is still being written.
@@ -1854,6 +1865,7 @@ async def _stream_tool_rounds(
             unsent = ""  # ... before any was sent: the answer, if none follows
             found_tool = False
             unread = 0  # Chunks since the phases were last read
+            last_read = _phase_clock()  # ... and when they were
             after_call = 0  # Chunks read past a closed call, on a kept seat
             prefilled = _prefills_think(None)
             # Held back from the reader at the end of what has been read: a
@@ -1891,10 +1903,20 @@ async def _stream_tool_rounds(
                 # (no reasoning). A thinking model's whole deliberation, and
                 # markers like <|end_message|>, went to the reader with it.
                 # Markers arrive as whole tokens, so a chunk without a marker
-                # character cannot change the phase: those are batched.
-                if unread < _PHASE_EVERY_CHUNKS and not any(c in chunk for c in "<>[]"):
+                # character cannot change the phase: those are batched, and
+                # once the answer's text has begun, read again as often as
+                # _PHASE_EVERY_SECONDS allows (see there).
+                if (
+                    unread < _PHASE_EVERY_CHUNKS
+                    and not any(c in chunk for c in "<>[]")
+                    and not (
+                        accumulated
+                        and _phase_clock() - last_read >= _PHASE_EVERY_SECONDS
+                    )
+                ):
                     continue
                 unread = 0
+                last_read = _phase_clock()
                 accumulated = content_of(raw)
                 if not marked:
                     close_at = _unopened_think_close(raw, prefilled)
