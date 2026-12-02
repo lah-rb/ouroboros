@@ -795,7 +795,14 @@ def test_bridge_keeps_a_seq_covered_across_rows_the_hook_never_saw():
     d._fail = lambda msg: calls.append(("fail", msg))
 
     def inject(rows, positions, seqs):
-        calls.append((rows.shape, list(positions), [list(s) for s in seqs], float(np.abs(rows).sum())))
+        calls.append(
+            (
+                rows.shape,
+                list(positions),
+                [list(s) for s in seqs],
+                float(np.abs(rows).sum()),
+            )
+        )
         for pos, ss in zip(positions, seqs):
             for s in ss:
                 kv_end[s] = max(kv_end.get(s, -1), pos)

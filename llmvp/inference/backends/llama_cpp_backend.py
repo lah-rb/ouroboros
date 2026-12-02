@@ -2426,7 +2426,9 @@ class LlamaCppBackend(BaseBackend):
             self._last_busy_monotonic = now
         if self._refresh_quiet_s > 0:
             # Neither trigger fires until the server has been quiet this long.
-            last = max(self._last_request_monotonic or 0.0, self._last_busy_monotonic or 0.0)
+            last = max(
+                self._last_request_monotonic or 0.0, self._last_busy_monotonic or 0.0
+            )
             if not idle or (last and now - last < self._refresh_quiet_s):
                 return None
         if idle and since >= self._refresh_interval:
@@ -5873,7 +5875,9 @@ class LlamaCppBackend(BaseBackend):
         nested = kwargs.pop("_nested_guard", False)
         async with self.generation_guard(nested=nested):
             self._h_requests_since_refresh += 1  # drives the periodic context refresh
-            self._last_request_monotonic = time.monotonic()  # the refresh's quiet period
+            self._last_request_monotonic = (
+                time.monotonic()
+            )  # the refresh's quiet period
             if self._decode_mode == "batched":
                 parts: List[str] = []
                 agen = self._batched_stream(
@@ -5927,7 +5931,9 @@ class LlamaCppBackend(BaseBackend):
         nested = kwargs.pop("_nested_guard", False)
         async with self.generation_guard(nested=nested):
             self._h_requests_since_refresh += 1  # drives the periodic context refresh
-            self._last_request_monotonic = time.monotonic()  # the refresh's quiet period
+            self._last_request_monotonic = (
+                time.monotonic()
+            )  # the refresh's quiet period
             if self._decode_mode == "batched":
                 agen = self._batched_stream(
                     instance, prompt_tokens, max_tokens, temperature, **kwargs

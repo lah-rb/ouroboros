@@ -495,7 +495,10 @@ class DFlashDrafter:
         self._inject(
             rows,
             [int(raw.pos[i]) for i in keep],
-            [[int(raw.seq_id[i][k]) for k in range(int(raw.n_seq_id[i]))] for i in keep],
+            [
+                [int(raw.seq_id[i][k]) for k in range(int(raw.n_seq_id[i]))]
+                for i in keep
+            ],
         )
 
     def bridge(self, seq: int, start: int, end: int) -> None:
@@ -516,12 +519,16 @@ class DFlashDrafter:
             return
         rows = np.zeros((int(end) - int(start), self.n_embd_enc), dtype=np.float32)
         try:
-            self._inject(rows, list(range(int(start), int(end))), [[int(seq)]] * len(rows))
+            self._inject(
+                rows, list(range(int(start), int(end))), [[int(seq)]] * len(rows)
+            )
             self.h_bridged_rows += len(rows)
         except Exception as exc:  # noqa: BLE001 -- never the target's problem
             self._fail(f"bridge: {exc}")
 
-    def _inject(self, rows: Any, positions: Sequence[int], seqs: Sequence[Sequence[int]]) -> None:
+    def _inject(
+        self, rows: Any, positions: Sequence[int], seqs: Sequence[Sequence[int]]
+    ) -> None:
         """Encode target-feature ``rows`` (n_embd_enc wide) and write them into
         the drafter's KV at ``positions`` / ``seqs``, n_ubatch at a time."""
         lc = self._lc
