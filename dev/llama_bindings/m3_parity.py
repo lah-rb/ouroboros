@@ -45,7 +45,9 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 LLMVP = REPO / "llmvp"
 PYTHON = LLMVP / ".venv" / "bin" / "python"
-CUDA_LIBS = Path.home() / "cuda-libs"
+# the CUDA runtime libraries LLMVP loads (cuBLAS 12.9 here); a colon list where they are split (the 3060 box:
+# ~/cuda-libs/nvidia/cublas/lib:~/cuda-libs/nvidia/cuda_runtime/lib)
+CUDA_LIBS = os.environ.get("OURO_CUDA_LIBS") or str(Path.home() / "cuda-libs")
 IMAGE = REPO / "dev" / "extraction_gate_calibration" / "evidence" / "ptal_probe.png"
 
 PROMPTS = [

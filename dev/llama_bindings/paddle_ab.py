@@ -38,7 +38,9 @@ REPO = HERE.parents[1]
 LLMVP = REPO / "llmvp"
 TOOL = REPO / "tools" / "pdf_extract"
 PDFS = Path.home() / "corpora" / "ouroboros-spectra" / "pdfs"
-CUDA_LIBS = Path.home() / "cuda-libs"
+# the CUDA runtime libraries LLMVP loads (cuBLAS 12.9 here); a colon list where they are split (the 3060 box:
+# ~/cuda-libs/nvidia/cublas/lib:~/cuda-libs/nvidia/cuda_runtime/lib)
+CUDA_LIBS = os.environ.get("OURO_CUDA_LIBS") or str(Path.home() / "cuda-libs")
 ARMS = {
     "fork_handler": {"binding": "fork", "vision_path": "handler"},
     "fork_private": {"binding": "fork", "vision_path": "auto"},
