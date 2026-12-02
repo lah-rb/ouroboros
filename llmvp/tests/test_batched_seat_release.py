@@ -405,7 +405,9 @@ def test_clear_seat_refuses_an_occupied_seat():
         _waiting=[],
         _llama=SimpleNamespace(_ctx=ctx),
         h_clear_refusals=0,
+        _seats=[],
     )
+    eng._seat_rm = BatchedEngine._seat_rm.__get__(eng)
     seat = SimpleNamespace(
         seq=2, n_tokens=9595, static_len=1765, input_ids=[1], pinned=False
     )

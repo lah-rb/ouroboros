@@ -695,6 +695,10 @@ async def install_multimodal_prefix(
             ctx.memory_seq_rm(slot.seq, 0, -1)
             slot.n_tokens = 0
             slot.input_ids = []
+            if getattr(
+                slot, "shared_pins", None
+            ):  # its cells are gone (SeqSlot.shared_pins)
+                slot.cut_shared(0)
             slot.has_media = False
             slot.cell_debt = 0
 

@@ -262,6 +262,15 @@ class SeqSlot:
     cell_debt: int = 0
     pinned: bool = False  # held by a session between turns
     dead: bool = False  # context rebuilt underneath this seat
+    # Snapshot pins whose cells this seat SHARES: pin key -> leading positions
+    # shared. Under kv_unified a seq copy tags cells instead of duplicating
+    # them, so a seat forked from a snapshot -- and the seat a snapshot was
+    # captured from -- holds the very cells the snapshot band does. Admission
+    # counts them once (BatchedEngine._snapshot_band_net); every cut of this
+    # seat's cells below a shared length ends the sharing there (_seat_rm).
+    # 2026-12-01: counted twice, a 4,096-cell pool read 4,950 occupied where
+    # ~2,200 were, and a session turn queued forever.
+    shared_pins: Dict[str, int] = field(default_factory=dict)
     # Lease stamp (monotonic) set at acquire, cleared at release — read by
     # the backend's seat reaper to reclaim seats leaked by cancelled
     # consumers whose release never ran.
@@ -301,6 +310,15 @@ class SeqSlot:
             lambda: slot._engine_ref._purge_seat(slot, pos)
         ).result(timeout=30)
 
+    def cut_shared(self, pos: int) -> None:
+        """This seat's cells from ``pos`` on are gone: sharing ends there."""
+        for key in list(self.shared_pins):
+            n = min(int(self.shared_pins[key]), max(0, int(pos)))
+            if n > 0:
+                self.shared_pins[key] = n
+            else:
+                del self.shared_pins[key]
+
 
 @dataclass
 class StreamRequest:
@@ -333,6 +351,9 @@ class StreamRequest:
     temperature: float = 0.0
     kv_base: int = 0  # KV skipped (static head / restored session occupancy)
     fit_logged_at: float = 0.0  # last "does not fit" log (throttled per request)
+    # When this request, at the head of the queue, first failed to fit with
+    # nothing running (see _drain_waiting's backstop); None while it can wait.
+    stalled_since: Optional[float] = None
 
 
 def build_sampling_params(
@@ -473,6 +494,14 @@ _MIN_PREFILL_BUDGET = 16
 _MIN_ADMIT_BUDGET = 512
 #: Seconds between "does not fit" logs for one queued request.
 _FIT_LOG_EVERY_S = 60.0
+# The queue's liveness backstop. A queued request that does not fit while NO
+# stream is running cannot be helped by waiting: only a session ending or a
+# snapshot purge frees cells then. It is failed (retriable) after this grace
+# instead of waiting forever, and the stalled queue is re-checked at this
+# poll instead of spinning the decode thread (2026-12-01: a session turn on a
+# 4,096-cell pool queued 1.5 h with a core busy and the GPU idle).
+_STALL_GRACE_S = 30.0
+_STALL_POLL_S = 0.5
 # End reason for a stream ended early by KV pressure. Callers MUST be able to
 # tell this from a natural stop: the response carries real content and stops
 # BELOW max_tokens, so the derived "tokens_generated >= max_tokens" truncation
@@ -567,6 +596,12 @@ class BatchedEngine:
         # Injected by the backend: cells held on the snapshot band, which the
         # engine cannot see. Cached ints only — this runs on the decode thread.
         self.extra_occupancy_fn: Optional[Callable[[], int]] = None
+        # The same band PER PIN KEY ({key: cells}), so cells a live seat shares
+        # with a pin (SeqSlot.shared_pins) count once. Preferred when set.
+        self.extra_occupancy_by_key_fn: Optional[Callable[[], Dict[str, int]]] = None
+        # The queue head failed to fit with nothing running (the backstop).
+        self._queue_stalled = False
+        self.h_queue_stall_failures = 0
         self._persona_heads: Dict[str, PersonaHead] = dict(persona_heads or {})
         self._reasoning_heads: Dict[str, PersonaHead] = {}  # level -> head
         # Stateless flow cache (batched): key -> FlowPin on the seq map's flow
@@ -757,11 +792,17 @@ class BatchedEngine:
                     or self._control_inbox
                     or self._has_active_streams()
                     # A queued admission must not sleep here: with no active
-                    # streams the pool is at its emptiest, so _drain_waiting
-                    # will succeed on the next pass. Without this the engine
-                    # can idle forever holding work it is able to run.
-                    or self._waiting
+                    # streams the pool is usually at its emptiest, so
+                    # _drain_waiting succeeds on the next pass. Without this
+                    # the engine can idle forever holding work it can run.
+                    # Usually -- pinned sessions and snapshots hold cells no
+                    # stream will free, so a STALLED queue is polled instead
+                    # of spun (the backstop in _drain_waiting ends it).
+                    or (self._waiting and not self._queue_stalled)
                 ):
+                    if self._waiting:
+                        self._wake.wait(timeout=_STALL_POLL_S)
+                        break
                     self._wake.wait()
                 # A pool with nothing live is the one moment the ladder is
                 # certainly stale: whatever caused the pressure is gone.
@@ -865,13 +906,52 @@ class BatchedEngine:
         held = 0
         for pin in self._flow_pins.values():
             held += int(getattr(pin, "n_tokens", 0) or 0)
+        return held + self._snapshot_band_net()
+
+    def _snapshot_band_net(self) -> int:
+        """Snapshot-band cells counted nowhere else. A pin shares cells two ways,
+        and each is counted once:
+          - with a live seat forked from it or captured into it: the longest
+            prefix a seat shares (SeqSlot.shared_pins, capped at what the seat
+            still holds);
+          - with its persona head: its first static_len cells ARE the head's
+            (the seat it was captured from was forked from the head). A seat
+            holding that head already counts them (its static_len); with no
+            such seat, the first pin of the persona carries them.
+        """
+        by_key = self.extra_occupancy_by_key_fn
+        if by_key is not None:
+            try:
+                pins = dict(by_key() or {})
+            except Exception:  # noqa: BLE001 — never break the decode thread
+                pins = None
+            if pins is not None:
+                net = 0
+                heads_counted = {
+                    seat.persona for seat in self._seats if int(seat.static_len) > 0
+                }
+                for key, pin in pins.items():
+                    if not isinstance(pin, dict):  # a bare cell count
+                        pin = {"cells": int(pin), "static_len": 0, "persona": None}
+                    cells, persona = int(pin["cells"]), pin.get("persona")
+                    shared = 0
+                    if persona in heads_counted:
+                        shared = int(pin.get("static_len") or 0)
+                    elif persona is not None:
+                        heads_counted.add(persona)  # this pin carries the head
+                    for seat in self._seats:
+                        n = seat.shared_pins.get(key)
+                        if n:
+                            shared = max(shared, min(int(n), int(seat.n_tokens)))
+                    net += max(0, cells - shared)
+                return net
         fn = self.extra_occupancy_fn
         if fn is not None:
             try:
-                held += int(fn() or 0)
+                return int(fn() or 0)
             except Exception:  # noqa: BLE001 — never break the decode thread
-                pass
-        return held
+                return 0
+        return 0
 
     def _occupancy(self, exclude: Optional[StreamRequest] = None) -> int:
         """Per-seat max(pinned, live), SUMMED.
@@ -957,7 +1037,11 @@ class BatchedEngine:
                     usable,
                     _MIN_ADMIT_BUDGET,
                 )
-            # Can it EVER fit? Compare against the irreducible floor.
+            # Can it EVER fit? Compare against the irreducible floor. The
+            # snapshot band stays OUT of it: pins are purgeable (their owners
+            # purge them explicitly), so band pressure means wait, never
+            # impossible. A wait that nothing running can end is the queue's
+            # backstop's to fail, retriably (_drain_waiting, 2026-12-01).
             headroom = pool_n - self._pinned_occupancy() - self._pool_slack
             if headroom - prompt < _MIN_ADMIT_BUDGET:
                 return 0, _AdmitVerdict.IMPOSSIBLE
@@ -997,9 +1081,43 @@ class BatchedEngine:
             total = (int(slot.n_tokens) if slot else 0) + len(req.prompt_tokens)
             _, verdict = self._size_against_pool(req, n_ctx, total)
             if verdict is _AdmitVerdict.QUEUE:
-                return  # still no room — leave it (and the rest) queued
+                if self._has_active_streams():
+                    # a running stream will retire and free cells: wait
+                    req.stalled_since = None
+                    self._queue_stalled = False
+                    return  # still no room — leave it (and the rest) queued
+                # Nothing is running, so waiting frees nothing; only a session
+                # ending or a snapshot purge can. Give those a grace, then fail.
+                now = time.monotonic()
+                if req.stalled_since is None:
+                    req.stalled_since = now
+                if now - req.stalled_since < _STALL_GRACE_S:
+                    self._queue_stalled = True
+                    return
+                self._waiting.pop(0)
+                self.h_queue_stall_failures += 1
+                req.out.finish(RetriableEngineError(self._stall_message(req, n_ctx)))
+                continue
+            self._queue_stalled = False
             self._waiting.pop(0)
             self._admit(req)
+        self._queue_stalled = False
+
+    def _stall_message(self, req: StreamRequest, n_ctx: int) -> str:
+        pool = self._pool_for(n_ctx)
+        flow = sum(
+            int(getattr(p, "n_tokens", 0) or 0) for p in self._flow_pins.values()
+        )
+        msg = (
+            f"KV pool cannot seat this request and nothing is running to free "
+            f"cells (waited {_STALL_GRACE_S:.0f} s): it needs {len(req.prompt_tokens)} "
+            f"+ {_MIN_ADMIT_BUDGET} cells; the {pool}-cell pool holds seats "
+            f"{self._occupancy(exclude=req)}, snapshots {self._snapshot_band_net()}, "
+            f"flow pins {flow}, slack {self._pool_slack}. End a session or purge "
+            f"a snapshot, then retry."
+        )
+        logger.warning("⛔ %s", msg)
+        return msg
 
     def _admit(self, req: StreamRequest) -> None:
         """Register a stream on its (pre-acquired) seat and build its
@@ -1251,7 +1369,7 @@ class BatchedEngine:
                 written = base_past + 1 + len(draft)
                 if s.n_past < written:
                     # Mirrored onto the drafter's KV by the attachment.
-                    self._llama._ctx.memory_seq_rm(s.slot.seq, s.n_past, -1)
+                    self._seat_rm(s.slot.seq, s.n_past, -1)
                     del s.slot.input_ids[len(s.slot.input_ids) - (written - s.n_past) :]
             s.i_batch = -1
             s.draft = []
@@ -1632,7 +1750,7 @@ class BatchedEngine:
             )
             self._streams.pop(s.stream_id, None)
             if owner is None:
-                self._llama._ctx.memory_seq_rm(seq, 0, -1)
+                self._seat_rm(seq, 0, -1)
                 s.slot.n_tokens = 0
                 s.slot.input_ids = []
                 s.slot.has_media = False
@@ -1710,7 +1828,7 @@ class BatchedEngine:
                 f"(warmed: {sorted(self._persona_heads)})"
             )
         ctx = self._llama._ctx
-        ctx.memory_seq_rm(slot.seq, 0, -1)
+        self._seat_rm(slot.seq, 0, -1)
         if head.n_tokens > 0:
             ctx.memory_seq_cp(head.seq, slot.seq, -1, -1)
         slot.persona = persona
@@ -1761,7 +1879,7 @@ class BatchedEngine:
                 self.h_clear_refusals,
             )
             return False
-        self._llama._ctx.memory_seq_rm(slot.seq, 0, -1)
+        self._seat_rm(slot.seq, 0, -1)
         slot.n_tokens = 0
         slot.static_len = 0
         slot.input_ids = []
@@ -1800,7 +1918,7 @@ class BatchedEngine:
             n_discard = (n_tokens - n_keep) // 2
             if n_discard <= 0:
                 return n_tokens
-            ctx.memory_seq_rm(slot.seq, n_keep, n_keep + n_discard)
+            self._seat_rm(slot.seq, n_keep, n_keep + n_discard)
             ctx.memory_seq_add(slot.seq, n_keep + n_discard, n_tokens, -n_discard)
             slot.input_ids[n_keep : n_tokens - n_discard] = slot.input_ids[
                 n_keep + n_discard : n_tokens
@@ -1865,7 +1983,7 @@ class BatchedEngine:
 
         def _do() -> None:
             ctx = self._llama._ctx
-            ctx.memory_seq_rm(slot.seq, 0, -1)
+            self._seat_rm(slot.seq, 0, -1)
             ctx.memory_seq_cp(pin.seq, slot.seq, -1, -1)
             slot.n_tokens = pin.n_tokens
             slot.input_ids = list(pin.tokens)
@@ -1970,7 +2088,7 @@ class BatchedEngine:
 
         def _do() -> None:
             ctx = self._llama._ctx
-            ctx.memory_seq_rm(slot.seq, 0, -1)
+            self._seat_rm(slot.seq, 0, -1)
             if head.n_tokens > 0:
                 ctx.memory_seq_cp(head.seq, slot.seq, -1, -1)
             slot.n_tokens = head.n_tokens
@@ -2006,7 +2124,7 @@ class BatchedEngine:
                     slot.seq,
                 )
                 return False
-            ctx.memory_seq_rm(slot.seq, 0, hlen)
+            self._seat_rm(slot.seq, 0, hlen)
             ctx.memory_seq_cp(head.seq, slot.seq, -1, -1)
             slot.input_ids[:hlen] = list(head.tokens)
             return True
@@ -2025,6 +2143,15 @@ class BatchedEngine:
             slot.seq,
             self.h_hybrid_refusals,
         )
+
+    def _seat_rm(self, seq: int, p0: int, p1: int = -1):
+        """memory_seq_rm on a SEAT's cells (decode thread). Ends any snapshot
+        sharing the seat recorded from p0 on (SeqSlot.shared_pins)."""
+        ok = self._llama._ctx.memory_seq_rm(seq, p0, p1)
+        for seat in self._seats:
+            if int(seat.seq) == int(seq) and seat.shared_pins:
+                seat.cut_shared(p0)
+        return ok
 
     def _rewind_seq(self, seq: int, pos: int) -> bool:
         """Cut seq back to [0, pos). DECODE THREAD. The full profile trusts the
@@ -2048,7 +2175,7 @@ class BatchedEngine:
             last = int(pos_max(seq))
             if int(pos) <= last and last + 1 >= int(self._swa_window):
                 return False
-        ok = ctx.memory_seq_rm(seq, pos, -1)
+        ok = self._seat_rm(seq, pos, -1)
         if not self._hybrid:
             return True
         if ok is False:
@@ -2070,7 +2197,7 @@ class BatchedEngine:
         self._scrub_seat(s.slot, why)
 
     def _scrub_seat(self, slot: SeqSlot, why: str) -> None:
-        self._llama._ctx.memory_seq_rm(slot.seq, 0, -1)
+        self._seat_rm(slot.seq, 0, -1)
         slot.n_tokens = 0
         slot.input_ids = []
         slot.has_media = False
@@ -2087,7 +2214,7 @@ class BatchedEngine:
         clear + re-fork it (whole-seq ops); anywhere else -> scrub, and the
         owner's refresh flag sends it to replay."""
         if not self._hybrid:
-            self._llama._ctx.memory_seq_rm(slot.seq, pos, -1)
+            self._seat_rm(slot.seq, pos, -1)
             del slot.input_ids[pos:]
             slot.n_tokens = pos
             return
@@ -2096,7 +2223,7 @@ class BatchedEngine:
         head = self._persona_heads.get(slot.persona)
         if head is not None and pos == head.n_tokens == int(slot.static_len):
             ctx = self._llama._ctx
-            ctx.memory_seq_rm(slot.seq, 0, -1)
+            self._seat_rm(slot.seq, 0, -1)
             if head.n_tokens > 0:
                 ctx.memory_seq_cp(head.seq, slot.seq, -1, -1)
             slot.n_tokens = head.n_tokens
@@ -2284,6 +2411,7 @@ class BatchedEngine:
         )
         n_ctx = self._pool_n_ctx()
         return {
+            "queue_stall_failures": self.h_queue_stall_failures,
             "decode_mode": "batched",
             "active_streams": active,
             "waiting": len(self._waiting),

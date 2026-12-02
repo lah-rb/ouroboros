@@ -425,3 +425,39 @@ flow pair, optionally a vision request), sampling engine health, RSS and VRAM; i
 
 The 3060 box was not touched: it is serving gemma-4-12b-3060 from its own checkout at ca1b02f3 (10-16, 413 commits
 behind), and the Mac was the machine freed for testing.
+
+## The admission guard (2026-12-01)
+
+The operator (2026-12-01): "Apply the config options and build out the guard as specified." The deadlock found in
+M4 gate (b) reproduces on CPU under ouro (binding-independent engine code), and the tables show it exactly:
+after a session forked from a snapshot, its seat held 2,219 tokens and the snapshot band counted its own 2,219, the
+same cells (a seq copy under kv_unified tags cells, never duplicates them). With 512 cells of slack that read 4,950
+occupied in a 4,096-cell pool where ~2,200 were. The turn needed 17 + 512 cells, nothing was running, and the
+"can it ever fit" floor (which leaves the band out) kept it queued, with the decode loop spinning on the queue.
+
+**Built:**
+1. **Shared cells count once.** A seat records the snapshot pins it shares (`SeqSlot.shared_pins`: at capture for
+   the source seat, at fork for the forked one). The engine's snapshot tally (`_snapshot_band_net`, fed per pin by
+   the backend's `_batched_band_by_key`) subtracts the longest shared prefix a live seat still holds. Every engine
+   cut of a seat's cells goes through one helper (`_seat_rm`) that ends sharing below the cut. Same principle,
+   second case found while testing: a pin's first `static_len` cells are its persona head's. They are subtracted
+   when a seat already counts that head, and otherwise carried once across pins. Without that, a stateless request
+   on paddle's pool stalled falsely while any snapshot was pinned.
+2. **Snapshots stay out of the IMPOSSIBLE floor**, a change from the spec as written. An existing test encodes the
+   design that pins are purgeable by their owners, so band pressure means wait, never impossible. Putting them in
+   the floor would turn requests a later purge would serve into permanent failures.
+3. **The queue's liveness backstop.** A queue head that does not fit while no stream is running is failed with a
+   `RetriableEngineError` naming the breakdown after `_STALL_GRACE_S` (30 s). Until then the stalled queue is polled
+   every 0.5 s instead of spun. `queue_stall_failures` is in the engine's health.
+
+**Live (CPU, paddle-ocr-vl, ouro):**
+- **The deadlock:** after the fork the band counts 0 and 1,365 cells are free; the turn is admitted at once.
+  Paddle then degenerates on the text prompt as it always does: an error, not a hang.
+- **A stateless request beside a 2,064-token pin:** served in 0.2 s.
+- **A real stall:** a pin with 1,016 tokens of its own leaves a stateless request 512 cells short. It failed after
+  30.0 s with "it needs 14 + 512 cells; the 4096-cell pool holds seats 2047, snapshots 1016, flow pins 0, slack 512",
+  using 0.0 s of CPU over the wait.
+
+Tests: the paddle numbers (admitted shared, queued unshared, capped by what the seat holds, head prefix once, cut
+ends sharing), the backstop (fails after the grace with nothing running, waits while a stream runs), and capture /
+fork recording the sharing. LLMVP 1388, root 4762.

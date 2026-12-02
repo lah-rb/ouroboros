@@ -281,9 +281,14 @@ def test_the_restricted_rewind_refuses_a_cut_into_a_window_that_moved():
             return self.pos_max_v
 
     def engine(ctx, window):
-        return SimpleNamespace(
-            _llama=SimpleNamespace(_ctx=ctx), _hybrid=True, _swa_window=window
+        e = SimpleNamespace(
+            _llama=SimpleNamespace(_ctx=ctx),
+            _hybrid=True,
+            _swa_window=window,
+            _seats=[],
         )
+        e._seat_rm = BatchedEngine._seat_rm.__get__(e)
+        return e
 
     long = Ctx(pos_max=4000)  # outgrew its 1,024 window: cells below 2977 may be gone
     assert BatchedEngine._rewind_seq(engine(long, 1024), 0, 3500) is False

@@ -68,7 +68,9 @@ def _engine(flow_slots=2):
         h_flow_builds=0,
         h_flow_hits=0,
         h_flow_evicts=0,
+        _seats=[],
     )
+    e._seat_rm = mod.BatchedEngine._seat_rm.__get__(e)
     e._capture_flow = mod.BatchedEngine._capture_flow.__get__(e)
     e.control = lambda fn: SimpleNamespace(result=lambda timeout=None: fn())
     e.install_flow_sync = mod.BatchedEngine.install_flow_sync.__get__(e)

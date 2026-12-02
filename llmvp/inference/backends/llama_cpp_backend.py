@@ -1968,6 +1968,8 @@ class LlamaCppBackend(BaseBackend):
         # seat is cleared — then they are not. Admission over-reported free
         # cells by exactly this amount before 2026-08-25.
         engine.extra_occupancy_fn = self._batched_band_occupancy
+        # per pin, so cells a seat shares with a pin count once (2026-12-01)
+        engine.extra_occupancy_by_key_fn = self._batched_band_by_key
         for seat in self._engine_seats:
             seat._engine_ref = engine
         engine.start()
@@ -1985,14 +1987,25 @@ class LlamaCppBackend(BaseBackend):
         pins while leaving registry entries behind, and counting the stale
         ones would shrink the pool permanently.
         """
-        total = 0
+        return sum(v["cells"] for v in self._batched_band_by_key().values())
+
+    def _batched_band_by_key(self) -> Dict[str, dict]:
+        """_batched_band_occupancy per pin key (cached ints only, decode thread):
+        {key: {cells, static_len, persona}}. The engine subtracts the cells a
+        pin shares with a live seat (SeqSlot.shared_pins) and with its persona
+        head (the first static_len cells), so those count once."""
+        out: Dict[str, dict] = {}
         for key in list(self._batched_snap_seqs):
             entry = self._snap_registry.get(key)
             if not entry:
                 continue
-            total += int(entry.get("static_len") or 0)
-            total += len(entry.get("dyn_tokens") or ())
-        return total
+            static_len = int(entry.get("static_len") or 0)
+            out[key] = {
+                "cells": static_len + len(entry.get("dyn_tokens") or ()),
+                "static_len": static_len,
+                "persona": entry.get("persona", "default"),
+            }
+        return out
 
     def _refresh_context_sync(self, inst: Any) -> None:
         """Tier-4 in-process context refresh: drop + rebuild the ``llama_context``
@@ -3589,6 +3602,9 @@ class LlamaCppBackend(BaseBackend):
             ctx.memory_seq_cp(seat.seq, snap_seq, -1, -1)
 
         engine.control(_pin).result(timeout=30)
+        # The source seat holds the very cells the pin does (seq_cp tags cells):
+        # counted once while the session lives (SeqSlot.shared_pins).
+        seat.shared_pins[key] = n_tokens
         self._batched_snap_seqs[key] = snap_seq
         self._snap_registry[key] = {
             "dyn_tokens": [int(t) for t in seat.input_ids[static_len:n_tokens]],
@@ -3640,6 +3656,10 @@ class LlamaCppBackend(BaseBackend):
         engine.control(_fork).result(timeout=30)
         seat.input_ids = list(head_tokens) + [int(t) for t in entry["dyn_tokens"]]
         seat.n_tokens = n_total
+        # The forked seat holds the pin's cells (seq_cp tags, never copies):
+        # admission counts them once (SeqSlot.shared_pins).
+        seat.shared_pins.clear()
+        seat.shared_pins[key] = n_total
         log.info(
             "🌿 batched snapshot %r forked onto seat seq %d (%d tokens)",
             key,

@@ -123,6 +123,7 @@ def _seat(seq=1, n_tokens=8, static_len=3, persona="default"):
         static_len=static_len,
         input_ids=[7, 8, 9, 20, 21, 22, 23, 24],  # head(3) + 5 dynamic
         _engine_ref=_Engine(),
+        shared_pins={},
     )
 
 
@@ -183,6 +184,11 @@ class TestFork:
         snap_seq = b._batched_snap_seqs["doc:a"]
         assert ("rm", 2, 0, -1) in ctx.ops
         assert ("cp", snap_seq, 2, -1, -1) in ctx.ops
+        # both seats hold the pin's cells (seq_cp tags them): admission counts once
+        assert target.shared_pins == {"doc:a": 8}
+        pin = b._batched_band_by_key()["doc:a"]
+        assert pin == {"cells": 8, "static_len": 3, "persona": "default"}
+        assert b._batched_band_occupancy() == 8
 
     def test_cross_persona_fork_refused(self):
         b = _backend()

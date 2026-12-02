@@ -518,3 +518,107 @@ def test_the_backend_records_the_allocation_not_the_stream_clamp():
     assert (
         _pool_cells(327_680, 23_405) == 23_405
     )  # split: a seq never reaches past its share
+
+
+class TestCellsASeatSharesWithASnapshotCountOnce:
+    """A seq copy under kv_unified tags cells; it never duplicates them. A seat
+    forked from a snapshot (or the seat a snapshot was captured from) holds the
+    very cells the snapshot band does. Counted twice, paddle's 4,096-cell pool
+    read 4,950 occupied where ~2,200 were, and a session turn queued forever
+    (2026-12-01; the numbers below are that run's)."""
+
+    def _paddle(self, shared):
+        eng = _engine_with(
+            FakeCtx(decode_script=[0]), samplers={"t": FakeSampler([1, EOG])}
+        )
+        eng._llama._n_ctx = 4096
+        seat = _seat(0, n_ctx=4096, pinned=True, n_tokens=2219)
+        seat.static_len = 2047
+        if shared:
+            seat.shared_pins["m4_snapshot"] = 2219
+        eng._seats = [seat]
+        eng.extra_occupancy_by_key_fn = lambda: {"m4_snapshot": 2219}
+        req = _req("t", _prompt(17), max_tokens=160, slot=seat)
+        return eng, seat, req
+
+    def test_the_forked_session_turn_is_admitted(self):
+        eng, seat, req = self._paddle(shared=True)
+        assert eng._snapshot_band_net() == 0
+        _got, verdict = eng._size_against_pool(req, 4096, 2219 + 17)
+        assert verdict is _AdmitVerdict.ADMIT
+
+    def test_unshared_the_pin_still_counts_in_full(self):
+        eng, seat, req = self._paddle(shared=False)
+        assert eng._snapshot_band_net() == 2219
+        _got, verdict = eng._size_against_pool(req, 4096, 2219 + 17)
+        assert verdict is _AdmitVerdict.QUEUE  # band pressure waits, never impossible
+
+    def test_sharing_is_capped_at_what_the_seat_still_holds(self):
+        eng, seat, _ = self._paddle(shared=True)
+        seat.n_tokens = 2047  # only the head is left on the seat
+        assert eng._snapshot_band_net() == 2219 - 2047
+
+    def test_a_pins_head_prefix_counts_once_with_the_persona_head(self):
+        # after the session ended: the seat holds only the head (static 2047),
+        # the pin's first 2047 cells ARE the head's -- only its 172 own count
+        eng, seat, _ = self._paddle(shared=False)
+        seat.pinned, seat.n_tokens, seat.persona = False, 2047, "default"
+        eng.extra_occupancy_by_key_fn = lambda: {
+            "m4_snapshot": {"cells": 2219, "static_len": 2047, "persona": "default"}
+        }
+        assert eng._snapshot_band_net() == 172
+        seat.static_len = 0  # no seat holds the head: the pin carries it, once
+        assert eng._snapshot_band_net() == 2219
+
+    def test_a_cut_below_the_shared_length_ends_the_sharing_there(self):
+        eng, seat, _ = self._paddle(shared=True)
+        eng._seat_rm(0, 1000)
+        assert seat.shared_pins == {"m4_snapshot": 1000}
+        eng._seat_rm(0, 0)
+        assert seat.shared_pins == {}
+        assert eng._snapshot_band_net() == 2219
+
+
+class TestTheQueueBackstop:
+    """A queued request that does not fit while NOTHING is running cannot be
+    helped by waiting: only a session ending or a purge frees cells. It is
+    failed, retriably, after a grace, instead of waiting forever."""
+
+    def _stalled(self):
+        from inference.batched_engine import FlowPin
+
+        eng = _engine_with(
+            FakeCtx(decode_script=[0]),
+            samplers={"w": FakeSampler([1, EOG]), "x": FakeSampler([1, EOG])},
+        )
+        eng._llama._n_ctx = 4096
+        eng._flow_pins["k"] = FlowPin(key="k", seq=9, n_tokens=3_500, tokens=[])
+        req = _req("w", _prompt(17), max_tokens=160, slot=_seat(0, n_ctx=4096))
+        eng._admit(req)
+        assert eng._waiting == [req]
+        return eng, req
+
+    def test_nothing_running_fails_the_head_after_the_grace(self):
+        from inference.batched_engine import _STALL_GRACE_S, RetriableEngineError
+
+        eng, req = self._stalled()
+        eng._drain_waiting()
+        assert eng._waiting == [req] and req.stalled_since is not None
+        assert eng._queue_stalled and not req.out.done  # within the grace: waits
+        req.stalled_since -= _STALL_GRACE_S + 1
+        eng._drain_waiting()
+        assert eng._waiting == [] and req.out.done
+        assert isinstance(req.out.error, RetriableEngineError)
+        assert "nothing is running" in str(req.out.error)
+        assert eng.h_queue_stall_failures == 1 and not eng._queue_stalled
+
+    def test_a_running_stream_means_wait(self):
+        from inference.batched_engine import _STALL_GRACE_S
+
+        eng, req = self._stalled()
+        eng._drain_waiting()
+        req.stalled_since -= _STALL_GRACE_S + 1
+        _live(eng, "x", 5, 10, 10)
+        eng._drain_waiting()
+        assert eng._waiting == [req] and req.stalled_since is None
+        assert not req.out.done and not eng._queue_stalled
