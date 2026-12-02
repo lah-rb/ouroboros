@@ -540,3 +540,55 @@ beside 16 slots.
   answer degenerated (a 3 × 12 cycle).
 - **The tier runner** now restores the machine's own pointer, recorded when the batch starts. It had restored a
   hard-coded Mac config.
+
+## M5: expert slots against context and speed (2026-12-02)
+
+The operator (2026-12-02): "it looks like there is some room with the lean configs to improve context size still
+can you measure speeds and avaliable context incrementally down to 10 slots?"
+
+**Method** (`dev/moe_stream/slot_sweep.py`): one fresh process per point, running LLMVP's real backend on
+`configs/mimo-v2.6-pro` (windowed batched, the head pinned, the e16wd environment), overridden for slots, context
+and lean.
+- Warm-up: the first 16k characters of `MIMO_1T_STREAMING.md` plus a two-sentence question, 128 tokens.
+- Measured: the same document plus a long-answer question. 5,253 fresh prompt tokens; every run reached the
+  512-token cap.
+- Records: `dev/moe_stream/results/slot_sweep_20261202/`.
+
+**Calibration** (boot only, exact):
+- Context costs 25.8 MiB per 1k tokens a card (card 0 23.3, card 1 26.4).
+- One slot costs 568 MiB on card 0 and 660 on card 1.
+
+| slots | context | lean 0.5 read / gen tok/s | lean 1 read / gen tok/s | after the run, card 0 / card 1 MiB |
+|---|---|---|---|---|
+| 15 | 49,152 | 32.4 / 4.46 | 36.9 / 5.96 | 23,790 / 23,460 |
+| 14 | 69,632 | 31.8 / 4.27 | 36.2 / 5.70 | 23,661 / 23,332 |
+| 13 | 94,208 | 31.5 / 4.24 | 35.5 / 5.54 | 23,631 / 23,302 |
+| 12 | 114,688 | 31.0 / 4.11 | 35.0 / 5.32 | 23,477 / 23,144 |
+| 11 | 139,264 | 30.5 / 3.95 | 33.9 / 5.03 | 23,447 / 23,114 |
+| 10 | 159,744 | 30.2 / 3.75 | 33.2 / 4.83 | 23,317 / 22,972 |
+
+The VRAM column holds for both leans: they differ by at most 3 MiB. Card 0 has 24,576 MiB.
+
+- **Context:** each slot dropped buys 20–25k tokens; from 15 slots to 10 the context more than triples.
+- **Generation:** from 15 to 10 slots it falls 16 % at lean 0.5 and 19 % at lean 1. Lean 1 stays 1.27–1.34×
+  lean 0.5.
+- **Prompt reading:** it falls 7–10 %.
+- **Room left:** card 0 has 786 MiB free at 15 slots and 1,259 MiB at 10, so the low slot counts could take
+  more context.
+
+**The lean does not change VRAM.**
+- **The sweep:** three lean 0.5 runs (15, 14 and 12 slots) peaked 292–389 MiB higher, on card 0 only. Read as
+  lean 1 using less.
+- **Boot and after-run reads:** the two leans are the same to 13 MiB at boot and to 3 MiB after the run.
+- **Traced reruns** (`--trace`; 15 slots, 49,152, lean 0.5 twice and lean 1 once):
+  - The model's share was 23,242 MiB on both cards, flat from the end of the boot to exit (warm-up, prompt reading and
+    generation) on both leans.
+  - The rest of card 0 moved within 403–638 MiB. That is the desktop, which nvidia-smi does not list as compute
+    apps, plus the driver.
+  - Out of 4,677 samples, none rose more than 100 MiB over the median, and the spikes did not come back.
+- **Reading:** the spikes were not the model. At the same settings its share never moved, and the peaks fit the
+  desktop on card 0 caught by the sweep's 2-second sampler. Three of six against none of six is p = 0.18 (Fisher,
+  two-sided): chance.
+
+**For a tier arm:** 13 slots at 92k or 12 slots at 112k leaves room for the build turn, which ran past 25k tokens of
+reasoning in the 32k arms. Against 15 slots, generation costs 5–7 % at 13 slots and 8–11 % at 12. Which one to run is the operator's call.

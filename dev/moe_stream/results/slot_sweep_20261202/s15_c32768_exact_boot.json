@@ -1,0 +1,14 @@
+{
+ "slots": 15,
+ "ctx": 32768,
+ "lean": null,
+ "boot_s": 116.2,
+ "vram_after_boot": [
+  23314,
+  22970
+ ],
+ "vram_peak": [
+  23670,
+  22970
+ ]
+}

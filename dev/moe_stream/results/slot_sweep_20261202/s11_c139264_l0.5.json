@@ -1,0 +1,34 @@
+{
+ "slots": 11,
+ "ctx": 139264,
+ "lean": 0.5,
+ "boot_s": 110.0,
+ "vram_after_boot": [
+  23373,
+  23040
+ ],
+ "warm": {
+  "fresh_prompt_tokens": 5219,
+  "prefill_s": 185.0,
+  "gen_tokens": 125,
+  "decode_s": 41.5,
+  "read_tok_s": 28.2,
+  "gen_tok_s": 3.01
+ },
+ "measured": {
+  "fresh_prompt_tokens": 5253,
+  "prefill_s": 172.2,
+  "gen_tokens": 512,
+  "decode_s": 129.7,
+  "read_tok_s": 30.5,
+  "gen_tok_s": 3.95
+ },
+ "vram_after_run": [
+  23447,
+  23114
+ ],
+ "vram_peak": [
+  23448,
+  23114
+ ]
+}
