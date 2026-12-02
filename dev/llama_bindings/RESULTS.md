@@ -573,8 +573,14 @@ The VRAM column holds for both leans: they differ by at most 3 MiB. Card 0 has 2
 - **Generation:** from 15 to 10 slots it falls 16 % at lean 0.5 and 19 % at lean 1. Lean 1 stays 1.27–1.34×
   lean 0.5.
 - **Prompt reading:** it falls 7–10 %.
-- **Room left:** card 0 has 786 MiB free at 15 slots and 1,259 MiB at 10, so the low slot counts could take
-  more context.
+- **Room left:** free memory is 24,576 less the driver's reserve (453 MiB on card 0, 450 on card 1) less "used".
+  - Card 0 binds: it has 333 MiB free at 15 slots, 492 at 13, 646 at 12 and 806 at 10. Card 1 has 666–1,154.
+  - Card 0 also carries the desktop, which swung up to ~390 MiB in the sweep, so keep about 400 MiB for it.
+    Above that margin, 12 slots could take about 10k more tokens and 10 slots about 17k (23.3 MiB per 1k on
+    card 0).
+  - At 15 slots and 49,152 the desktop's worst peak left 41 MiB on card 0. The model's buffers are fixed at boot,
+    so the desktop's allocation would fail rather than the model's, but that point is at the edge. The served
+    config (15 slots at 32k) keeps about 700 MiB.
 
 **The lean does not change VRAM.**
 - **The sweep:** three lean 0.5 runs (15, 14 and 12 slots) peaked 292–389 MiB higher, on card 0 only. Read as
