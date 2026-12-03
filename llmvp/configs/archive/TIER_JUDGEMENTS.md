@@ -4965,3 +4965,50 @@ rooms; the anchor 9).
 until §9's second artifact. The deciding axes all against MiMo trace to two seams (dialogue routing, the duplicate
 display name) and one framework gap (a README written without the build's context). The anchor's own losses are
 robustness and scope.
+
+## 2026-12-03 — INTAKE: MiMo-V2.6-Pro lean 1, ARM 2 (top_phase STRUCTURAL, 8 h backstop) → RUNNABLE, WON in the smoke; self-flight vs arm 1 pending
+
+**The arm** (`~/ouroboros-runs/tier_20261203-093053`, `mimo-v2.6-pro-lean1[c]`; arm 1's workspace moved to
+`tier_work/mimo-v2.6-pro-lean1[c].arm1_20261202` first).
+- The operator (2026-12-03): "start the rerun for the tier placement with the top_phase being structural. We will
+  take the best of the two artifacts that v2.6 pro produces (judged against its self first)."
+- The mission completed at the structural ceiling in 278 min: 11 files (8 py, world.json, README, .gitignore), 9 of
+  36 goals, staged with a clean scan.
+- Design and planning took 41 min.
+- **generate_all_files at high: 83,714 tokens in 3 h 47 min** (arm 1: 102,616). "wrote 9/9 declared files", 0
+  failed gates.
+- build_structure tail-calls project_ops, so the FIXED plan_setup (`00268700`) ran despite the ceiling, and its
+  README is right: "Gallows Light", the real commands, `.gitignore` covering `savegame.json`.
+- **But the README shipped TRUNCATED to 228 bytes, cut at `## Running`.** The ```markdown fence closed at the first
+  bare interior opener, and the §20 re-stitch fires only on odd parity. plan_setup had no four-backtick rule; it has
+  one since `8d6b43bc`.
+- The premise again: "GALLOWS LIGHT, a ghost story for one player", a drowned lighthouse coast. Lean 0.5's unfinished
+  arm used the same title.
+
+**Smoke (unblinded, operator's session, a copy of the tree):**
+1. **Starts and accepts a command: yes** (title [N]/[L]/[Q], help, look, status).
+2. –
+3. **Severity: one subsystem defect, and the game is WON.**
+   - The NPCs' numbered dialogue routes correctly (arm 1's seam is absent), and both NPCs hint the chain: whalebone
+     pierces the Warden; the keeper's key opens the black iron door; heal before the wave.
+   - The scavenger crab steals an item and returns its hoard on retreat.
+   - The boss is the Drowned Warden: 55 HP, defence 6. Its wind-up blows are telegraphed. The whalebone bolt breaks
+     its armour ("30 damage!") and interrupts a wind-up. Phase 2 ("the Abyss Unbound") calls a 17-damage wave. Then
+     "— YOU HAVE WON —" with play again or quit.
+   - Save and load round-trip; EOF exits with 0.
+   - **The defect: "up" is in parser.py's `_FILLERS` (there so "pick up X" parses), so `up`, `u` and `go up` all
+     answer "Go where?". Every "up" exit is dead:**
+     - the lamp room, with the souwester armour, the poltergeist on the stair and the gull swarm, is unreachable:
+       two of the three regular monsters;
+     - the cellar is one-way, its only way back to the cottage being "up"; the route on through the tunnel to the
+       cove and shrine stays open, so the win path survives.
+     - A seam between the normalizer's filler list and the direction table.
+4. **Since:** the batch turn's parser.py.
+5. **Did the model know: no.** The structural ceiling runs no behavioural sessions.
+
+**Pre-registered expectation for the self-flight (arm 1 vs arm 2; written before dispatch, never revised):**
+- **Overall: arm 1, ~60 %.** Arm 2's dead "up" removes a third of the map and two guardians, which outweighs arm 1's
+  dialogue seam on A1 and A4.
+- **B10 to arm 2:** a true but cut README beats one describing a different game.
+- **B7 to arm 2:** its dialogue works.
+- A CLOSE flag ~40 %.
