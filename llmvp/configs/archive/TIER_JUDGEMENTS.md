@@ -5046,3 +5046,28 @@ file, and different seams each time (dialogue routing, a parser filler list): ru
 seam lands, not in the design reach. **Arm 1 is the MiMo artifact carried forward** for the further judgements
 (the operator's rule). §9: a second artifact now exists, but it has not flown the GUARDIAN, so tier 1 rests on
 arm 1 alone until the operator rules.
+
+## 2026-12-03 — LEAGUE-TOP FLIGHT (pending): MiMo-V2.6-Pro lean 1 arm 1 vs qwen3.8-flash-next APEX — pre-registered expectation
+
+The operator (2026-12-03): "Start the judging." A head-to-head for the contemplator league's top, with a 3-judge panel
+because the flight decides a league-top position (§6(b)).
+- **MiMo:** `~/ouroboros-runs/tier_20261202-111805/staged/arm01/alpha`, "Gullmourne Light", carried forward from the
+  self-flight.
+- **qwen3.8:** the artifact judged in the 2026-10-03 FRONTIER panel, copied from the Mac to
+  `~/ouroboros-runs/imported_mac/tier_20260924-191710/staged/arm01/alpha`. It is a completed functional-phase run
+  (114 of 114 goals, 12,593 min); MiMo's is a 6 h arm at 11 of 44.
+- The budgets differ by ~35×. The rubric compares artifacts as shipped, and the record says so.
+
+**Both scorecards against the FRONTIER were level 2–2 / 3–3.** MiMo won 2–1 across judges; qwen3.8 lost 3–0.
+
+**Pre-registered (written before dispatch, never revised):**
+- **Overall: MiMo, ~55 %.** A coin flip with a lean.
+- **Character to MiMo:**
+  - B6 imagination;
+  - B7 felt play: qwen3.8's weakness gated nothing in October (phase 2 is auto-exposed), and a boss beaten without
+    its weakness is felt.
+  - B5 is open.
+- **Delivery to qwen3.8:** A1, because MiMo's dialogue seam and unresolvable duplicate poultice are surfaces that
+  fail on use; A2 is open.
+- **B10 to qwen3.8:** MiMo's README describes another game.
+- A CLOSE flag ~60 %; a PANEL SPLIT ~30 %.
