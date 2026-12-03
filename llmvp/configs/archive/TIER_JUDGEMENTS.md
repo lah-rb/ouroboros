@@ -4912,3 +4912,56 @@ the Guardian flight). A self-flagged CLOSE escalates to a 3-judge panel (§6a).
   a sealed vault, a stealing trickster, a self-healing phase 2, a voiced coast), and possibly B9. It loses B7 to the
   misrouted dialogue choices and **B10** to the README describing a different game.
 - A CLOSE flag ~35 %; a PANEL SPLIT ~15 %.
+
+## 2026-12-03 — FRONTIER SCORECARD: MiMo-V2.6-Pro lean 1, 3-judge panel: LEVEL 2–2 / 3–3, overall MiMo 2–1 (CLOSE ×3) — the first field artifact to take the overall from the FRONTIER
+
+**Panel (axis majority): Delivery 2–2 · Character 3–3 · OVERALL: MiMo, 2–1 across judges.** This is an out-of-band
+scorecard: it moves no placement. The §5 family caveat applies (Opus judges, a Sonnet-authored anchor), and runs toward
+the anchor.
+
+| judge | Delivery | Character | overall | flag |
+|---|---|---|---|---|
+| judge 1 | 2–2 | MiMo 4–2 | MiMo | CLOSE |
+| judge 2 | 2–2 | 3–3 | FRONTIER | CLOSE |
+| judge 3 | 2–2 | 3–3 | MiMo | CLOSE |
+
+Judge 1's CLOSE fired the §6(a) escalation; every judge had its own packet. The candidate sat B, against A in its
+GUARDIAN flight. Full record with the three judges verbatim: `dev/blind_panel/records/flight_20261203_mimo_lean1_vs_frontier.md`.
+
+**Both artifacts WON and both scored 47/47 NEAR-FULL** with every room reachable and nothing unplaced (MiMo 10
+rooms; the anchor 9).
+
+**MiMo took five axes unanimously:**
+- A3 robustness: no crash on any EOF path, where the anchor tracebacks at its title, quit and restart prompts.
+- A4 delivered scope.
+- B5 ambition and B6 imagination: puzzle-gated exploration, a thief monster, a boss with stun, weakness and self-heal,
+  and a voiced drowned-saints coast against "a competent but generic ash-tyrant keep".
+- B9 workability: both modification probes needed data edits alone, behind a startup validator that names a bad exit.
+  The anchor needed two code edits, and a typo'd exit crashes it at runtime.
+
+**The FRONTIER took four unanimously and B7 2–1:**
+- **A1 working surface and B8 craft:** the dialogue-routing seam, where every numbered choice resolves against the
+  entry node, plus two same-named poultices that no player-visible name tells apart (resolvable only by the internal
+  id `poultice_b`; it cost judge 3 a boss run).
+- **A2 state integrity:** monster HP is not kept; the saved boss phase is never read back; an item the witch steals is
+  lost on a flee.
+- **B10 documentation:** the README describes "Crown of Embers" and a `saves/` directory. That README is the
+  scaffolding turn's (project_ops / plan_setup), which sees only the brief, the module file names and the world schema;
+  the arm's history turn 230 has no game content in its prompt. The axes it cost (B10, and part of B8) are framework-coupled even though they are charged as
+  shipped.
+- **B7 felt play**, FRONTIER 2–1.
+- **New (judge 2):** following the NPCs' timing for the weakness ("when the dark closes in", phase 2) won 3 of 15
+  driver trials; the shard used first won 15 of 15.
+
+**Expectation outcome:**
+- **Overall: MISS.** I predicted FRONTIER ~70 %; MiMo won 2–1.
+- **Delivery: MISS on the tally.** I predicted FRONTIER 3–1; it was level 2–2. A3 went to MiMo as predicted, and so
+  did A4.
+- **Character: HIT.** I predicted level or FRONTIER 4–2; it was level 3–3. B5 and B6 went to MiMo as predicted, and B9
+  too; B7 and B10 went to the FRONTIER, as did B8.
+- **CLOSE:** fired on all three judges (~35 % predicted). No PANEL SPLIT (~15 %).
+
+**Reading.** One artifact from one arm of three, on an off-protocol 6 h wall: the tier-1 placement stays provisional
+until §9's second artifact. The deciding axes all against MiMo trace to two seams (dialogue routing, the duplicate
+display name) and one framework gap (a README written without the build's context). The anchor's own losses are
+robustness and scope.
