@@ -66,6 +66,7 @@ def maybe_generate_tools_txt(knowledge_dir: Path, emit: Emit = _silent) -> None:
     try:
         import tools.archetypal_interactions  # noqa: F401
         import tools.card_lookup  # noqa: F401
+        import tools.recipe_lookup  # noqa: F401
         from tools.protocol import format_tool_instructions
 
         instructions = format_tool_instructions()

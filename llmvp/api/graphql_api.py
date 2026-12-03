@@ -1955,6 +1955,7 @@ async def startup_event() -> None:
     # Load tool modules — each auto-registers with the global ToolRegistry
     import tools.archetypal_interactions  # noqa: F401
     import tools.card_lookup  # noqa: F401
+    import tools.recipe_lookup  # noqa: F401
 
     from tools.registry import get_registry
 
