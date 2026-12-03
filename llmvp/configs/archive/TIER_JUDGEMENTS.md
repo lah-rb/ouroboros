@@ -5071,3 +5071,45 @@ because the flight decides a league-top position (§6(b)).
   fail on use; A2 is open.
 - **B10 to qwen3.8:** MiMo's README describes another game.
 - A CLOSE flag ~60 %; a PANEL SPLIT ~30 %.
+
+## 2026-12-03 — LEAGUE-TOP FLIGHT: MiMo-V2.6-Pro lean 1 beats qwen3.8-flash-next APEX 3–0 (Delivery 4–0 · Character 4–2, unanimous) → HEAD OF THE CONTEMPLATOR LEAGUE
+
+**Panel:** three Opus judges (`claude-opus-5-5`), each with its own packet. MiMo sat on A, drawn at random. **The judges
+made identical picks on all ten axes.** No PANEL SPLIT, no CLOSE flag. Full record with the three judges verbatim:
+`dev/blind_panel/records/flight_20261203_mimo_lean1_vs_qwen38_apex.md`.
+
+**MiMo took eight axes 3–0:** A1–A4, B5 ambition, B6 imagination, B7 felt play and B8 craft.
+
+**qwen3.8 took two 3–0:**
+- **B9 workability:** a data-driven engine for locks, weaknesses and phases, with 18 passing tests. One test deletes the
+  real save file.
+- **B10 documentation:** its thin README makes one false claim; MiMo's describes "Crown of Embers".
+
+**Both artifacts WON and both scored 47/47.** qwen3.8's decisive defects, which every judge found:
+- a flee that leaves you in the room with the monster back at full HP;
+- a boss weakness that gates nothing (phase 1 never attacks, and phase 2 exposes it by itself; won twice without the
+  chalice);
+- the only healing vial doubling as the Bog Thrall's weakness;
+- the ghost's shriek leaking to every monster;
+- a fallback "You use the relic" one-hit kill of the Sentinel;
+- malformed saves loading into a void;
+- NPCs that go silent after one conversation.
+
+MiMo's two seams (dialogue routing; the unresolvable duplicate poultices) were charged at full weight on B7 and B8 and
+did not change those axes.
+
+**Budgets:** MiMo is a 6 h arm at 11 of 44 goals (off-protocol wall); qwen3.8 is a completed functional phase at 114 of
+114 (12,593 min). Judged as shipped.
+
+**Expectation outcome:**
+- **Overall: HIT** (MiMo ~55 %), and wider than predicted (3–0, unanimous).
+- **Character to MiMo: HIT**, with B5–B8 all going to MiMo.
+- **Delivery to qwen3.8: MISS.** MiMo took 4–0; qwen3.8's flee trap, void loads and weakness-as-heal outweighed MiMo's
+  two seams.
+- **B10 to qwen3.8: HIT.**
+- **CLOSE: MISS** (~60 % predicted; none fired). PANEL SPLIT (~30 %): none.
+
+**Standing:**
+- **mimo-v2.6-pro-lean1[c] is the head of the contemplator league** (operator's league; LADDER.md updated).
+- qwen3.8-flash-next APEX had displaced hy3 there (the operator, 2026-12-03); it is now second.
+- Tier 1 for MiMo remains provisional under §9: arm 2 lost the self-flight and has not flown the GUARDIAN.
