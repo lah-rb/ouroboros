@@ -4896,3 +4896,19 @@ CLOSE flag. Full record: `dev/blind_panel/records/flight_20261203_mimo_lean1_vs_
 
 **Next by §6:** a FRONTIER flight for the scorecard (out-of-band). A head-to-head flight against hy3 (the
 contemplator league's top) would decide league-top standing; that is the operator's call.
+
+## 2026-12-03 — FRONTIER SCORECARD (pending): MiMo-V2.6-Pro lean 1 vs the FRONTIER anchor — pre-registered expectation
+
+The operator (2026-12-03): "run the frontier judgment." This is an out-of-band scorecard: it moves no placement. The
+§5 family caveat applies (Opus judges, a Sonnet-authored anchor). One judge, with the candidate on **B** (it sat A in
+the Guardian flight). A self-flagged CLOSE escalates to a 3-judge panel (§6a).
+
+**Pre-registered (written before dispatch, never revised):**
+- **Overall: FRONTIER, ~70 %.** Every field artifact so far has lost this flight. The closest was qwen3.8's level
+  panels, with FRONTIER winning 3–0 across judges.
+- **Delivery: FRONTIER 3–1.** The candidate takes **A3**: no tracebacks against the anchor's known title-screen
+  EOFError, the axis qwen3.6-27b took. The dialogue seam costs it A1.
+- **Character: level or FRONTIER 4–2.** The candidate takes **B5 ambition** and **B6 imagination** (fog-gated exits,
+  a sealed vault, a stealing trickster, a self-healing phase 2, a voiced coast), and possibly B9. It loses B7 to the
+  misrouted dialogue choices and **B10** to the README describing a different game.
+- A CLOSE flag ~35 %; a PANEL SPLIT ~15 %.
