@@ -1,0 +1,37 @@
+{
+ "config": "mimo-v2.6-flash",
+ "slots": 58,
+ "ctx": 114688,
+ "lean": 2.0,
+ "reasoning": "high",
+ "gen_tokens_cap": 1024,
+ "boot_s": 40.1,
+ "vram_after_boot": [
+  23300,
+  22946
+ ],
+ "warm": {
+  "fresh_prompt_tokens": 5219,
+  "prefill_s": 23.4,
+  "gen_tokens": 79,
+  "decode_s": 3.4,
+  "read_tok_s": 223.3,
+  "gen_tok_s": 22.97
+ },
+ "measured": {
+  "fresh_prompt_tokens": 5251,
+  "prefill_s": 22.4,
+  "gen_tokens": 1024,
+  "decode_s": 23.4,
+  "read_tok_s": 234.9,
+  "gen_tok_s": 43.8
+ },
+ "vram_after_run": [
+  23350,
+  22996
+ ],
+ "vram_peak": [
+  23374,
+  22996
+ ]
+}

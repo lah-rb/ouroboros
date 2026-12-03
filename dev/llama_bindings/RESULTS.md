@@ -655,3 +655,21 @@ no tier stub.
 - Nothing in S2–S5 needed changing.
 
 The weights (`/mnt/stream/mimo-v2.6-flash-rl`, 161 GB) and the pack (`-pack3`, 145 GB) await the operator's word (S9).
+
+**Lean speeds on v2.6-Flash** (operator 2026-12-03: "Test lean speeds on flash first.")
+- **Setup:** 58 slots at 114,688. The measured turn reasons at "high" to a fixed 1,024 tokens, so every point generates
+  the same count; the sweep's long-answer prompt ends early, and S6's lean-1 run stopped at 72 tokens. The new options
+  are `--slot-sweep --reasoning high --gen-tokens 1024`.
+
+| lean | read tok/s | gen tok/s | gen vs exact |
+|---|---|---|---|
+| exact | 97.6 | 13.99 | 1.00× |
+| 0.5 | 109.5 | 21.34 | 1.53× |
+| 1 | 134.0 | 29.15 | 2.08× |
+| 2 | 234.9 | 43.80 | 3.13× |
+
+- **Ratios:** the same as Pro's at 12 slots (lean 0.5 1.55×, lean 1 2.1×), although Flash holds 23 % of each layer's
+  experts against Pro's 3 %.
+- **Prompt reading** gains more steeply (+12 %, +37 %, +141 %).
+- **Quality:** a lean's cost on Flash was not measured. On Pro, lean 0.5 is within harmless reordering, lean 1 ~1.5–2 %
+  perplexity, and lean 2 ~8 % (dev/moe_stream/MIMO_1T_STREAMING.md).
