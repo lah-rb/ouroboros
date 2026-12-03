@@ -1,0 +1,100 @@
+{
+ "binding": "ouro",
+ "config": "mimo-v2.6-flash",
+ "boot_s": 48.6,
+ "stateless": [
+  "The first eight primes: **2, 3, 5, 7, 11, 13, 17, 19**.\n\nThe sieve terminates because each pass only marks multiples of a prime `p` starting at `p\u00b2`, and any composite below `N` has a smallest prime factor `p \u2264 \u221aN`, so once you reach `p > \u221aN` every remaining unmarked number is prime and there is nothing",
+  "Hematite (Fe\u2082O\u2083) \u2014 strong red-to-brownish-red streak.\n\nMagnetite (Fe\u2083O\u2084) \u2014 strongly magnetic; attracts a magnet.\n\nPyrite (FeS\u2082) \u2014 metallic brass-yellow color, often mistaken for gold (\"fool's gold\")."
+ ],
+ "reasoning": {
+  "low": "Hematite (Fe\u2082O\u2083) \u2014 strong red-to-brownish-red streak.\n\nMagnetite (Fe\u2083O\u2084) \u2014 strongly magnetic; attracts a magnet.\n\nPyrite (FeS\u2082) \u2014 metallic brass-yellow color, often mistaken for gold (\"fool's gold\").",
+  "high": "**1. Hematite (Fe\u2082O\u2083)**\nProperty: Strongly magnetic \u2014 it's one of the most important iron ores and exhibits strong attraction to a magnet (lodestone variety).\n\n**2. Magnetite (Fe\u2083O\u2084)**\nProperty: Naturally ferrimagnetic \u2014 it is one of the few minerals that is strongly magnetized on its own, which is why it was used to make"
+ },
+ "grammar": "yes because quartz ranks  ilderite  on the mohs hardness scale while calcite ranks  ilderite  so quartz can scratch calcite but not vice versa.",
+ "session": [
+  "Helium, neon, argon.",
+  "Helium (atomic number 2).",
+  "Her indifference left him floating alone, as weightless and unreachable as helium."
+ ],
+ "snapshot": {
+  "turns": [
+   "Helium, neon, argon.",
+   "Helium (atomic number 2)."
+  ],
+  "tokens": 22,
+  "resident": false,
+  "purged": true
+ },
+ "flow": [
+  {
+   "text": "**Chalcopyrite, CuFeS\u2082.** Its streak is greenish black, but the field check that separates it from pyrite is hardness and shape: chalcopyrite is soft enough (3.5\u20134) to be scratched by a knife, and its crystals are typically tetrahedral rather than perfect cubes.",
+   "cache_hit": false,
+   "cached_prefix_tokens": 1867
+  },
+  {
+   "text": "**Calcite, CaCO\u2083.** The diagnostic field test is exactly what's described: a drop of cold dilute HCl (10% HCl) produces brisk effervescence \u2014 visible CO\u2082 fizzing \u2014 even on an unweathered surface, distinguishing it from dolomite, which reacts only weakly or not at all in cold acid and requires heating or powdering to fizz noticeably. Its softness (Mohs 3, scratched by a",
+   "cache_hit": false,
+   "cached_prefix_tokens": 1867
+  }
+ ],
+ "rebuild_result": {
+  "ok": null,
+  "status": "ok",
+  "mode": null,
+  "reason": "m3_parity"
+ },
+ "after_rebuild": "The first eight primes: **2, 3, 5, 7, 11, 13, 17, 19**.\n\nThe sieve terminates because each pass only marks multiples of a prime `p` starting at `p\u00b2`, and any composite below `N` has a smallest prime factor `p \u2264 \u221aN`, so once you reach `p > \u221aN` every remaining unmarked number is prime and there is nothing",
+ "stats": {
+  "engine_steps": 669,
+  "kv_pressure_events": 0,
+  "hybrid_refusals": 0,
+  "hybrid_scrubs": 0,
+  "decode_failures": 0,
+  "speculative": {
+   "enabled": null,
+   "drafted": null,
+   "accepted": null,
+   "verify_steps": null,
+   "failures": null
+  }
+ },
+ "concurrent": [
+  "Hematite (Fe\u2082O\u2083) \u2014 strong red-to-brownish-red streak.\n\nMagnetite (Fe\u2083O\u2084) \u2014 strongly magnetic; attracts a magnet.\n\nPyrite (FeS\u2082) \u2014 metallic brass-yellow color, often mistaken for gold (\"fool's gold\").",
+  "Hematite (Fe\u2082O\u2083) \u2014 strong red-to-brownish-red streak.\n\nMagnetite (Fe\u2083O\u2084) \u2014 strongly magnetic; attracts a magnet.\n\nPyrite (FeS\u2082) \u2014 metallic brass-yellow color, often mistaken for gold (\"fool's gold\").",
+  "Hematite (Fe\u2082O\u2083) \u2014 strong red-to-brownish-red streak.\n\nMagnetite (Fe\u2083O\u2084) \u2014 strongly magnetic; attracts a magnet.\n\nPyrite (FeS\u2082) \u2014 metallic brass-yellow color, often mistaken for gold (\"fool's gold\")."
+ ],
+ "concurrent_equal": true,
+ "health": {
+  "status": "ok",
+  "batched_engine": {
+   "queue_stall_failures": 0,
+   "decode_mode": "batched",
+   "active_streams": 0,
+   "waiting": 0,
+   "free_cells": 113664,
+   "live_occupancy": 0,
+   "pinned_occupancy": 0,
+   "kv_pool_tokens": 114688,
+   "engine_steps": 858,
+   "prefill_budget": 512,
+   "kv_pressure_events": 0,
+   "consecutive_pressure": 0,
+   "prefill_recovery_credit": 0,
+   "kv_forced_windows": 0,
+   "kv_evictions": 0,
+   "decode_failures": 0,
+   "seq_conflicts": 0,
+   "latch_heals": 0,
+   "clear_refusals": 0,
+   "memory_profile": "hybrid",
+   "hybrid_refusals": 0,
+   "hybrid_scrubs": 0,
+   "engine_fatal": null,
+   "speculative": null
+  },
+  "speculative": null,
+  "dflash": null,
+  "sessionStrategy": null
+ },
+ "llama_cpp_imported": false
+}

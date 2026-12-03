@@ -614,3 +614,44 @@ the tool's own parser.
 
 Run them as `cd llmvp && .venv/bin/python llmvp.py <flag> …`, in `configs/reference.yaml`'s order for a streamed MoE
 model (S2 → S7). The sections above cite the old paths, as they were run.
+
+## The streamed-model procedure applied: MiMo-V2.6-Flash (2026-12-03)
+
+The operator (2026-12-03): "Once we have a procedure taken from the history for v2.6 pro and applied to v2.6 flash and
+we take basic measurements, we can delete the flash weights." The procedure is `configs/reference.yaml` S1–S9, run
+entirely through the `llmvp.py` onboarding flags (their first real use). Records are in
+`dev/moe_stream/results/flash_onboarding_20261203/`, and the config is `configs/mimo-v2.6-flash`, measurement only with
+no tier stub.
+
+| step | result | time |
+|---|---|---|
+| S1 fit | `mimo2`, 47 MoE layers × 256 experts (8 used), one slot 13.37 MB, experts 160.9 GB + dense ~6.5 GB (~309B total, ~15B active) | minutes |
+| S2 pack | `--pack-experts`: 145.0 GB (0.901 of raw), 47 layers at ~2.6 s each, 20 threads | 2 min |
+| S3 gate | `--stream-gate`: the tree's llama-completion and ouro_llama **identical**; ouro loaded in 19.7 s and ran 64 tokens in 9.8 s | 1 min |
+| S4 family | the GGUF's template differs from Pro's banked one by one blank line before a `{%-` (stripped), so `mimo2` as is | minutes |
+| S5 config | derived from Pro's; validates | minutes |
+| S6 measure | `--slot-sweep` (below) | 25 min |
+| S7 scenarios | `--parity --only ouro`: all coherent, no decode failures or pressure; GBNF degenerates (as on Pro); peek read a live "high" turn | 15 min |
+
+**S6.**
+- **Calibration:** 12.0 MiB per 1k context a card (Pro 25.8), ~300 MiB a slot (Pro ~570–660).
+
+| slots | context | read tok/s | gen tok/s | card 0 after the run, MiB |
+|---|---|---|---|---|
+| 32 | 114,688 | 94.2 | 9.64 | 15,538 |
+| 48 | 114,688 | 96.0 | 12.18 | 20,332 |
+| 58 | 114,688 | 97.7 | 13.05 | 23,331 (792 free) |
+| 52 | 262,144 | 96.7 | 12.35 | 23,298 (825 free) |
+| 58, lean 1 | 114,688 | 134.2 | — (72 tokens: not comparable) | 23,338 |
+
+- **Generation:** ~13 tok/s exact, ~4.5× Pro's exact speed. More slots pay less and less (9.6 → 12.2 → 13.1).
+- **Prompt reading:** about 97 tok/s, ~3× Pro's. Lean 1 reads 37 % faster still.
+
+**What applying the procedure changed in it** (reference.yaml, same commit):
+- S1: run the geometry on the part that holds the tensors; part 1 of a split GGUF is often headers only.
+- S6: a generation figure needs a few hundred generated tokens.
+- S7: give the peek check a cap the reasoning can finish under; Flash at "high" spent 4,000 tokens reasoning and
+  answered nothing, MiMo's habit as on Pro.
+- Nothing in S2–S5 needed changing.
+
+The weights (`/mnt/stream/mimo-v2.6-flash-rl`, 161 GB) and the pack (`-pack3`, 145 GB) await the operator's word (S9).

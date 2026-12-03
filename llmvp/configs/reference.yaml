@@ -254,7 +254,9 @@
 #
 # ── S1. FIT: DO THE SLOT ARITHMETIC FROM THE HEADERS ─────────────────
 #   python3 dev/gguf_geometry.py <part-1.gguf>
-# It prints experts (N, k used) and dense+attn vs expert GiB. One SLOT is one
+# It prints experts (N, k used) and dense+attn vs expert GiB; on a split GGUF
+# run it on the part that holds the tensors, since part 1 is often headers only
+# (v2.6-Flash's 5.7 MB part 1 showed 0 GiB of each). One SLOT is one
 # expert of one layer: expert bytes / (MoE layers × N). VRAM, both cards
 # (tensor split halves every tensor):
 #   dense + slots × MoE layers × slot + KV + ~1–2 GB compute
@@ -353,6 +355,9 @@
 # • Pick slots and context from the WORK. A tier arm's longest turn sets
 #   n_ctx: MiMo-V2.6-Pro's single-shot build turn ran ~100k tokens, so 12
 #   slots at 114,688.
+# • A generation figure needs a few hundred generated tokens. On v2.6-Flash
+#   the lean-1 run's long-answer prompt ended after 72 tokens, so its speed was
+#   not comparable; read `gen_tokens` before trusting `gen_tok_s`.
 # • Optional: what a lean costs against exact,
 #   dev/moe_stream/lean_quality.py (perplexity / KLD).
 #
@@ -365,7 +370,9 @@
 # Then one long reasoning completion watched live with
 #   ouroboros.py llmvp peek --follow
 # Thinking and answer must both be non-empty (step 3b), and the speed should
-# match S6.
+# match S6. Give it a cap the model's reasoning can finish under: v2.6-Flash at
+# "high" spent a 4,000-token cap reasoning and answered nothing (MiMo's habit,
+# as on Pro).
 #
 # ── S8. TIER READINESS ───────────────────────────────────────────────
 # A streamed model's turns are slow (MiMo-V2.6-Pro lean 1: generation 6.1

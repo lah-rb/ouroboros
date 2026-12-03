@@ -1,0 +1,15 @@
+{
+ "config": "mimo-v2.6-flash",
+ "slots": 32,
+ "ctx": 32768,
+ "lean": null,
+ "boot_s": 49.1,
+ "vram_after_boot": [
+  14516,
+  14174
+ ],
+ "vram_peak": [
+  14516,
+  14174
+ ]
+}

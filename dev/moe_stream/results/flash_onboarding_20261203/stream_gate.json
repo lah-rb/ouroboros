@@ -1,0 +1,16 @@
+{
+ "ref": {
+  "text": ":\n\n- A. malachite\n- B. calcite\n- C. olivine\n- D. pyrite\n- E. quartz\n\nRaman spectroscopy of a pale green mineral shows strong bands near 1086, 711 and 281 wavenumbers\n\n",
+  "rc": 0,
+  "s": 38.4,
+  "stderr_tail": "penalty = 0.000, presence_penalty = 0.000\n\tdry_multiplier = 0.000, dry_base = 1.750, dry_allowed_length = 2, dry_penalty_last_n = 64\n\ttop_k = 40, top_p = 0.950, min_p = 0.050, xtc_probability = 0.000, xtc_threshold = 0.100, typical_p = 1.000, top_n_sigma = -1.000, temp = 0.000\n\tmirostat = 0, mirostat_lr = 0.100, mirostat_ent = 5.000, adaptive_target = -1.000, adaptive_decay = 0.900\n0.22.123.287 I sampler chain: logits -> ?penalties -> ?dry -> ?top-n-sigma -> top-k -> ?typical -> top-p -> min-p -> ?xtc -> temp-ext -> greedy \n0.22.123.288 I generate: n_ctx = 8192, n_batch = 512, n_predict = 64, n_keep = 0\n0.22.123.288 I \n0.31.848.542 I common_perf_print:    sampling time =      15.07 ms\n0.31.848.543 I common_perf_print:    samplers time =       5.02 ms /   102 tokens\n0.31.848.545 I common_perf_print:        load time =    2958.69 ms\n0.31.848.546 I common_perf_print: prompt eval time =    2958.38 ms /    38 tokens (   77.85 ms per token,    12.84 tokens per second)\n0.31.848.546 I common_perf_print:        eval time =    6750.26 ms /    63 runs   (  107.15 ms per token,     9.33 tokens per second)\n0.31.848.546 I common_perf_print:       total time =    9725.52 ms /   101 tokens\n0.31.848.547 I common_perf_print: unaccounted time =       1.81 ms /   0.0 %      (total - sampling - prompt eval - eval) / (total)\n0.31.848.547 I common_perf_print:    graphs reused =         62\n0.31.848.547 I common_perf_print:   graph reallocs =          0    /     0        (same size) / (changed size)\n"
+ },
+ "ouro": {
+  "text": ":\n\n- A. malachite\n- B. calcite\n- C. olivine\n- D. pyrite\n- E. quartz\n\nRaman spectroscopy of a pale green mineral shows strong bands near 1086, 711 and 281 wavenumbers",
+  "n_prompt": 38,
+  "n_gen": 64,
+  "load_s": 19.7,
+  "gen_s": 9.8
+ },
+ "identical": true
+}
