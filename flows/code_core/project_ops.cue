@@ -156,7 +156,7 @@ project_ops: #FlowDefinition & {
 					{type: "role", template:        "personas/project_ops_setup"},
 					{type: "problem", template:     "project_ops/task"},
 					{type: "problem", ref:          {$ref: "input.setup_focus"}, title: "Focus"},
-					{type: "context_files", ref:    {$ref: "context.project_file_list"}},
+					{type: "context_files", ref:    {$ref: "context.project_listing"}},
 					{type: "dependencies", ref:     {$ref: "context.setup_brief"}},
 					{type: "instruction", template: "project_ops/plan_setup_instruction"},
 					{type: "envelope"},
@@ -174,8 +174,19 @@ project_ops: #FlowDefinition & {
 			pre_compute: [
 				{formatter: "render_project_setup_context", output_key: "setup_brief"
 					params: source:                                    {$ref: "input.project_setup_context"}},
-				{formatter: "format_project_file_list", output_key: "project_file_list"
-					params: source:                                {$ref: "context.project_manifest"}},
+				// format_project_listing, NOT format_project_file_list (2026-12-03),
+				// for the reason declare_artifacts gives above. This step writes the
+				// README, and at the environment rung the program already exists. Shown
+				// bare file names, MiMo-V2.6-Pro's arm documented a game it had never
+				// seen: "Crown of Embers", "a dying keep", saves in `saves/`. The game
+				// was Gullmourne Light, a lighthouse coast, writing `save.json`. The
+				// same title went into pyproject.toml and requirements.txt, and
+				// .gitignore missed the real save file. Three blind judges charged
+				// B10 for it. The listing carries what a README needs: the docstrings
+				// that name the program, the path constants it writes, each module's
+				// role, and the data files' heads.
+				{formatter: "format_project_listing", output_key: "project_listing"
+					params: source:                              {$ref: "context.project_manifest"}},
 			]
 			publishes: ["inference_response"]
 		}

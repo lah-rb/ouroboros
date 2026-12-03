@@ -9620,7 +9620,7 @@
             {
               "type": "context_files",
               "ref": {
-                "$ref": "context.project_file_list"
+                "$ref": "context.project_listing"
               },
               "required": false
             },
@@ -9667,8 +9667,8 @@
             }
           },
           {
-            "formatter": "format_project_file_list",
-            "output_key": "project_file_list",
+            "formatter": "format_project_listing",
+            "output_key": "project_listing",
             "params": {
               "source": {
                 "$ref": "context.project_manifest"
