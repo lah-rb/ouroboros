@@ -31,3 +31,18 @@ content: |
   fence is a `# === FILE: <path> ===` comment identifying the file —
   the downstream writer scans for this marker to know where content
   goes.
+
+  Markdown files are the ONE exception to the fence style: a ``` fence
+  cannot contain the ``` blocks a README needs, so wrap .md files in
+  FOUR backticks:
+
+  ````markdown
+  # === FILE: README.md ===
+  # Study CLI
+
+  ## Run
+
+  ```bash
+  python study.py
+  ```
+  ````

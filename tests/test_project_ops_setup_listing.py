@@ -60,3 +60,35 @@ def test_the_rendered_prompt_carries_the_programs_name_and_save_path(
     assert 'SAVE_PATH = "save.json"' in prompt
     assert "Describe the program the listing above shows" in prompt
     assert "the names its constants give" in prompt
+
+
+def test_markdown_files_get_the_four_backtick_fence(real_turn_renderer):
+    """A ```-fenced README ends at its first interior bare fence, and the
+    re-stitch backstop only fires on ODD parity: MiMo lean 1's second arm
+    (2026-12-03) shipped 228 bytes of README, cut at `## Running`, because its
+    first interior block was a bare ``` opener. The build prompt has carried
+    this rule since §20; plan_setup writes READMEs too."""
+    prompt = real_turn_renderer.render(
+        _plan_setup().turn,
+        namespaces={
+            "input": {"setup_focus": ""},
+            "context": {"project_listing": "- main.py", "setup_brief": ""},
+            "meta": {},
+        },
+    )
+    assert "wrap .md files in" in prompt and "FOUR backticks" in prompt
+    assert "````markdown" in prompt
+
+
+def test_a_four_backtick_readme_survives_its_interior_blocks():
+    """The fence the rule asks for keeps arm 2's README shape whole. (In a
+    ```markdown fence the same body is cut at its first bare interior opener,
+    and the §20 re-stitch does not fire on the even parity that leaves: a hole
+    in the backstop, which the rule routes around rather than this test
+    pinning.)"""
+    from agent.markdown_fence import parse_file_blocks
+
+    body = "# Gallows Light\n\n## Running\n\n```\npython main.py\n```\n\n## Commands\n\n- look\n"
+    four = "````markdown\n# === FILE: README.md ===\n" + body + "````\n"
+    whole = dict(parse_file_blocks(four))["README.md"]
+    assert "## Commands" in whole and "python main.py" in whole
