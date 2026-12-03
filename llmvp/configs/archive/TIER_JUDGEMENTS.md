@@ -4714,3 +4714,46 @@ reasoning: a thinking budget (ouro has no reasoning-budget sampler yet; `mimo2` 
 a lower level for the build step on this model, or a larger window (VRAM: fewer expert slots, slower). Operator's
 call; until then the three arms stand as NO ARTIFACT with their causes stated, the exact arm a discard candidate
 (config fault).
+
+## 2026-12-02 — INTAKE: MiMo-V2.6-Pro (exact), CONTEMPLATOR at 12 slots / 112k, 6 h wall (off-protocol) → NO ARTIFACT, no flight
+
+**Ladder unmoved; nothing to play.** Smoke on `~/ouroboros-runs/tier_20261202-111805` arm 1 (`mimo-v2.6-pro[c]`):
+**0 work cycles, 0 files**, TIME-UP KILL at 370 min.
+
+**Settings:**
+- The operator (2026-12-02): "Use 12 and 112k for the tier run"; "Don't edit it. Let's see how it does with the
+  extra context and dropping it into the contemplator tier."
+- `configs/mimo-v2.6-pro` at 12 expert slots and n_ctx 114,688, with the output cap the same (`d26d5210`).
+- The contemplator wall was raised to 6 h at 72 min, by a pause and resume (operator: "I would prefer to see the
+  character of the model rather than see if it beats a clock"). The batch is flagged off-protocol and is not
+  cycle-comparable.
+
+**Timeline:**
+- Research 12 min; design 37 min (5,886 tokens); critique and plan 14 min. Design and planning took 62 min in all,
+  against ~85 for the 32k exact arm.
+- The first build turn was lost to the pause (954 tokens).
+- A resume misfire (a queued pause event; fixed in `60d0e317`) cost 30 s and was repaired in the batch's STATE.
+- generate_all_files at **high** ran from 12:43 until the wall abandoned it at 17:40: **50,436 tokens in 4 h 57 min
+  (~2.9 tok/s), and it never closed `<think>`**. There are no FILE markers, so there was nothing to stage.
+
+**The trace** (`llmvp/logs/runaway_captures/20261203T004033_159822.json`, 196 KB, captured whole):
+- **Not degenerate.** The repetition guards never fired. "Hmm" appears 165 times, evenly at ~3.3 per 1k tokens (the
+  32k arms ran at 3.7–4.6). It records 6 explicit final decisions and 2 noted deviations from the content brief.
+- **Two passes over the whole game.**
+  - **0–75 % designs every system:** data shapes, a map with loops and gating, item placement and synonyms, all of
+    both dialogue trees written out, four monster behaviours with turn ordering, the damage formula with a balance
+    check, save, the parser grammar, the screens, the engine loop, and loader validation.
+  - **75–100 % implements it module by module:** models, loader, parser, engine, combat, behaviours, movement
+    gating, the equip handler. It says it will write 13 times from about the 40 % mark on, but it writes inside its
+    reasoning and in fragments.
+- **16 % of the reasoning is code:** 59 Python fragments, several drafted twice (the engine loop, the damage
+  function, the behaviours). It never wrote a complete file, although the prompt allows working notes between file
+  blocks.
+- **Unlike the 32k arms** (4 % code; circling over contradictions in their own blueprint), this is linear and
+  coherent: a careful designer that settles every open decision and drafts the program before it writes a single
+  file. At the wall it was still on the engine's handlers, with world.json's content and every file still to emit.
+
+**Reading:** the extra context removed the window's limit, and the turn then shows MiMo's habit on a single-shot
+nine-file write: plan everything, then draft everything inside the reasoning, before answering. At exact speed that
+is ~5 h with nothing kept. The lean 0.5 and lean 1 arms follow on the same settings; whether a faster arm reaches the
+answer at the same habit is the next reading.
