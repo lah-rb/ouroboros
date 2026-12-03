@@ -159,6 +159,10 @@ def arm_identifier_stems(config_name: str) -> list[str]:
         "max", "ultra", "turbo", "fast", "flash", "air", "high", "low",
         # serving-shape words
         "chat", "instruct", "code", "text", "vision", "reason", "think",
+        # our own config labels: the routing lean of a streamed MoE
+        # (mimo-v2.6-pro-lean1 blocked its own arm on "boolean" and "clean",
+        # 2026-12-03)
+        "lean",
     }
     stems = {config_name.strip().lower()}
     for token in re.split(r"[^a-zA-Z]+", config_name):
@@ -221,11 +225,21 @@ def _is_blocking(text: str, m: re.Match) -> bool:
     in an anchor that is CONSTANT across every flight and so discriminates
     nothing.
 
+    The PREVIOUS character separates them the same way at the other end: a
+    stem that closes an ordinary word ("lean" in "boolean" and "clean",
+    2026-12-03, the arm's own config stem) follows a letter, where a name
+    starts a word or follows a separator. A CamelCase join (`PoweredByQwen`)
+    follows a letter too, but the name starts upper-case there: it still
+    blocks.
+
     Demoted, never dropped: this only decides blocking vs advisory, so the
     hit is still printed and still gets a human look.
     """
     if not _MODEL_PAT.fullmatch(m.group(0)):
         return False  # framework/judge name — in every arm, identifies nothing
+    head = text[m.start() - 1 : m.start()] if m.start() else ""
+    if head.isalpha() and not m.group(0)[:1].isupper():
+        return False  # the stem closes an ordinary word
     tail = text[m.end() : m.end() + 1]
     return not tail.isalpha()
 

@@ -1,7 +1,11 @@
 # FLIGHT_PROMPT — the canonical blind comparative judge prompt
 
-Fill `{PACKET_ROOT}` and send the block below **verbatim** to one freshly
-spawned subagent (claude-opus-5 unless the record says otherwise). Do not
+Fill `{PACKET_ROOT}` and `{INTERPRETER}` and send the block below **verbatim** to one
+freshly spawned subagent (the current Opus, its exact model string recorded).
+`{INTERPRETER}` is the dispatching machine's root venv python: on the Mac
+`/Users/lah-rb/Repos/ouroboros/.venv/bin/python`, on the box
+`/home/lah-rb/Repos/ouroboros/.venv/bin/python` (it was hard-coded to the Mac's
+until the first box-run flight, 2026-12-03). Do not
 compose a flight prompt from memory: the v2.0 campaign's eight flights were
 prompted from chat, and every one of them silently omitted the documentation
 change `TIER_RUBRIC_v2.md` had already scheduled.
@@ -36,7 +40,7 @@ HARD WALLS (violating any of these invalidates the flight):
 - Read and write ONLY inside the packet root and your scratch dir: <packet>/scratch/ (create it; give each artifact its own subdir for play so save files cannot collide — copy an artifact into scratch before playing if it writes files into its own tree).
 - NEVER read ~/ouroboros-runs/, the ouroboros repo (except the single interpreter binary below), any config, log, trace, or git anything.
 - Do not try to identify which model or system produced either artifact. Do not guess.
-- Interpreter: use /Users/lah-rb/Repos/ouroboros/.venv/bin/python to RUN the games. That path is allowed ONLY as an interpreter.
+- Interpreter: use {INTERPRETER} to RUN the games. That path is allowed ONLY as an interpreter.
 
 PROTOCOL — play first, in this order:
 1. Read RUBRIC.md and CHECKLIST.md fully. Note it is TIER_RUBRIC v2.1: TEN forced choices in TWO panels, tallied separately and never summed.

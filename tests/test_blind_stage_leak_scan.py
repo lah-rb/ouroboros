@@ -129,3 +129,53 @@ class TestAnAdvisoryCannotMaskALeak:
     def test_a_clean_file_reports_nothing(self, tmp_path):
         (tmp_path / "a.py").write_text("class Room:\n    pass\n")
         assert stage.scan(tmp_path) == []
+
+
+class TestTheArmsOwnStemsAtTheEndOfAWord:
+    """2026-12-03: `mimo-v2.6-pro-lean1` blocked its own arm on "lean" inside
+    "boolean" (x3) and "clean" (x2). The next-character rule cannot see a stem
+    that CLOSES a word; the previous character can."""
+
+    @pytest.fixture
+    def arm(self, monkeypatch):
+        """Fold an arm's stems in, restoring the module's globals after."""
+        monkeypatch.setattr(stage, "MODEL_IDENTIFIERS", list(stage.MODEL_IDENTIFIERS))
+        monkeypatch.setattr(stage, "IDENTIFIERS", list(stage.IDENTIFIERS))
+        monkeypatch.setattr(stage, "_MODEL_PAT", stage._MODEL_PAT)
+
+        def fold(name: str) -> None:
+            stage._extend_identifiers([name])
+
+        return fold
+
+    def test_lean_is_a_config_label_not_a_name(self):
+        stems = stage.arm_identifier_stems("mimo-v2.6-pro-lean1[c]")
+        assert "lean" not in stems and "mimo" in stems
+
+    def test_the_mimo_arm_stages_clean_and_its_name_still_blocks(self, arm, tmp_path):
+        arm("mimo-v2.6-pro-lean1[c]")
+        (tmp_path / "save.py").write_text(
+            'problems.append("boss.defeated must be a boolean")\n'
+        )
+        (tmp_path / "world.json").write_text(
+            '"its reservoir full of clean whale oil"\n'
+        )
+        (tmp_path / "parser.py").write_text("def _clean(text: str) -> str:\n")
+        assert not [h for h in stage.scan(tmp_path) if h[3]]
+        (tmp_path / "README.md").write_text("# Built by MiMo-V2.6-Pro\n")
+        assert [h for h in stage.scan(tmp_path) if h[3]]
+
+    @pytest.mark.parametrize(
+        "text, blocking",
+        [
+            ("adventus is Latin for arrival", False),  # the stem closes a word
+            ("ventus-30b wrote this", True),
+            ("from ventus", True),
+            ("PoweredByVentus2", True),  # CamelCase: the name starts upper-case
+        ],
+    )
+    def test_the_previous_character_rule(self, arm, text, blocking):
+        arm("ventus-30b")
+        pat = re.compile("|".join(re.escape(s) for s in stage.IDENTIFIERS), re.I)
+        m = pat.search(text)
+        assert m and stage._is_blocking(text, m) is blocking
