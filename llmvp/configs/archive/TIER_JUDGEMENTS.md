@@ -4845,3 +4845,54 @@ and not cycle-comparable.
 - Character to the candidate, 4–2 or better (B5 ambition, B6 imagination, B7 felt play).
 - Delivery contested: the EOF loop should cost A3; the README's two contradictions should cost B10. A PANEL SPLIT
   (Delivery Guardian, Character candidate) ~25 %.
+
+## 2026-12-03 — GUARDIAN FLIGHT: MiMo-V2.6-Pro lean 1 (contemplator, off-protocol 6 h wall) WINS — Delivery 4–0 · Character 6–0 · overall → TIER 1 (provisional)
+
+**Flight:** one Opus judge (`claude-opus-5-5`, a fresh subagent; `FLIGHT_PROMPT.md` verbatim). The candidate sat A
+(side drawn at random), and the GUARDIAN anchor (`anchors/v2.0/guardian-gptoss-20260803`) sat B. No PANEL SPLIT and no
+CLOSE flag. Full record: `dev/blind_panel/records/flight_20261203_mimo_lean1_vs_guardian.md`.
+
+**Facts (the judge's):**
+- **Completability:** the candidate was WON. The judge also died without the shard, confirming the weakness gates the
+  boss. The Guardian is UNWINNABLE: no win state in its tree.
+- **Conformance:** the candidate scored 47/47 NEAR-FULL. The Guardian scored 41/47 SIGNIFICANTLY-DEVIATED (no win
+  path, no restart).
+- **Placement:** all 10 rooms are reachable and nothing is unplaced (the lantern and shard are placed by code from the
+  strongbox and the vault).
+- **Saves:** they round-trip in a fresh process; an old save loads into a modified world; corrupt saves are refused
+  with specific messages.
+- **No tracebacks** in any probe.
+- **The modification probe** passed with world.json edits alone.
+- **Decisive defects charged to the candidate:**
+  - **The dialogue seam:** every numbered choice resolves against the node the conversation opened on
+    (`_show_node` updates `npc_dialogue_nodes`, never `self._dialogue`). It is model-innate and did not stop play:
+    `ask <npc> about <topic>` reaches every hint.
+  - The README describes a different game ("Crown of Embers") and a `saves/` directory that is not used.
+  - Status ignores the shard's damage bonus.
+  - Quest logic is hard-coded in a 1,156-line game.py.
+
+**The judge took all ten axes.**
+- **Delivery 4–0** (A1–A4): the Guardian's combat turns every command into an attack, its weakness is dead (gated
+  on an equipment slot its key cannot occupy), it brings back defeated monsters and dead players, and it tracebacks on
+  EOF.
+- **Character 6–0:** "fog-hidden exits, a keyed strongbox, a witch-sealed vault, a guardian-gated passage, an
+  item-stealing trickster … a stunning light weakness with a self-healing phase 2, topic-routed and
+  inventory-dependent dialogue" (B5). "A specific, voiced world" (B6). Combat with tension (B7). On B10, both READMEs
+  are contradicted by play, and the candidate's less so.
+
+**Placement:** tier 1 (beat the Guardian), **provisional**:
+- §9 requires a second artifact before the config asserts the tier.
+- This artifact is the one arm in three that finished its build turn inside 6 h.
+- The wall was off-protocol, so the arm is not cycle-comparable. At the protocol's 4 h this arm would still have been
+  in its build turn: generate_all_files ended at 5 h 24 min of arm time.
+
+**Expectation outcome:**
+- **Overall: HIT** (predicted a win at ~60 %).
+- **Character: HIT** (predicted 4–2 or better; 6–0).
+- **Delivery: MISS** (predicted contested; 4–0). The A3 call rested on an error in my smoke: the "EOF re-prompts
+  forever" line in the intake record is WRONG. Rechecked: EOF exits with code 0 at the title and in play. The
+  repeated title screens in the smoke were the game answering each invalid piped line in turn. B10 went to the
+  candidate because the Guardian's README is wrong on more.
+
+**Next by §6:** a FRONTIER flight for the scorecard (out-of-band). A head-to-head flight against hy3 (the
+contemplator league's top) would decide league-top standing; that is the operator's call.

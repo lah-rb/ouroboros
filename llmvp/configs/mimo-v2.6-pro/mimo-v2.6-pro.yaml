@@ -120,3 +120,9 @@ tools: {}
 logging:
   enabled: true
   directory: "./logs"
+
+# Judged 2026-12-03 (lean 1 arm beat the GUARDIAN; exact and lean 0.5: no artifact). The league is the
+# operator's (2026-12-02: "dropping it into the contemplator tier"); the lean configs inherit it.
+tier:
+  league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
+  status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md

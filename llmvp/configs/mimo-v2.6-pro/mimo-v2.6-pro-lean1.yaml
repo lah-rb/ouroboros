@@ -8,3 +8,8 @@ extends: mimo-v2.6-pro
 model:
   name: "mimo-v2.6-pro-lean1"
   moe_stream_lean: 1  # both the routing and the read-ahead's guess
+
+# Judged: beat the GUARDIAN 4-0 / 6-0, tier 1 provisional (2026-12-03). config_league reads THIS file (it does not follow extends), so the stub is repeated here.
+tier:
+  league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
+  status: recorded  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md
