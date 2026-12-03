@@ -4757,3 +4757,38 @@ call; until then the three arms stand as NO ARTIFACT with their causes stated, t
 nine-file write: plan everything, then draft everything inside the reasoning, before answering. At exact speed that
 is ~5 h with nothing kept. The lean 0.5 and lean 1 arms follow on the same settings; whether a faster arm reaches the
 answer at the same habit is the next reading.
+
+## 2026-12-02 — INTAKE: MiMo-V2.6-Pro, routing lean 0.5 (NOT exact), CONTEMPLATOR at 12 slots / 112k, 6 h wall (off-protocol) → NO ARTIFACT, no flight
+
+**Ladder unmoved; nothing to play.** Smoke on `~/ouroboros-runs/tier_20261202-111805` arm 2
+(`mimo-v2.6-pro-lean05[c]`): **0 work cycles, 0 files**, TIME-UP KILL at 370 min. Settings as the exact arm above,
+plus `moe_stream_lean: 0.5`.
+
+**Timeline:**
+- Research 10 min (1,055 tokens); design 31 min (7,552 tokens, 28 % longer than exact's); critique and plan 446,
+  1,082 and 897 tokens. Design and planning took 54 min in all (exact: 62).
+- generate_all_files at **high** ran from 18:37 until the wall abandoned it at 23:52: **84,480 tokens in 5 h 16 min
+  (~4.5 tok/s, 1.6x exact), and it never closed `<think>`**.
+
+**The trace** (`llmvp/logs/runaway_captures/20261203T065234_589815.json`; 342 KB, of which the capture keeps the
+first 19 KB and the last 243 KB; the 80 KB between, early design prose, is elided):
+- **Not degenerate.** "Hmm" falls to 0.39 per KB of captured text, against exact's 0.85 (and 0 in the writing
+  phase). There is one explicit final decision.
+- **The same two passes as exact, then a third stage exact never reached.** Design, then implementation drafts per
+  module (fragments, the engine's handlers, main.py twice). From ~74 % of the captured text it **writes the files
+  themselves**, finished code with docstrings, ASCII title art and a versioned atomic save (an invented v1 → v2
+  migration in a new game):
+  - persistence.py in full but unmarked;
+  - then in FILE-marked fences exactly as the prompt asks: parser.py (7.4 KB), world.py (3.0 KB), dialogue.py
+    (4.7 KB), combat.py (18.8 KB) and persistence.py again (6.7 KB);
+  - game.py was cut mid-file.
+  - Still to come were entities.py, main.py and world.json.
+- **All of it inside the unclosed `<think>`.** Had the turn ended without closing its reasoning, the response
+  splitter would have filed every block as reasoning and returned an empty answer. Had it closed the reasoning, the
+  files would likely have been written a second time as the answer.
+
+**Reading (exact and lean 0.5, one arm each):** the same habit at both speeds: plan, draft, then write the final
+files, all in the reasoning. Speed only moved how far it got in 6 h: exact stopped in the drafts at 50k tokens; lean
+0.5 reached the files at ~68k (80 % of the turn, the elided bytes counted) and was most of the way through them at 84k. No quality loss attributable to the lean
+shows in the trace: the code is coherent, the decisions consistent, and it hedges less. One arm each, with
+different designs, cannot separate the lean from run-to-run variation. Lean 1 follows on the same settings.
