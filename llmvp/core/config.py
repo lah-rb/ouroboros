@@ -98,6 +98,24 @@ class ModelConfig(BaseModel):
     # Single unified KV cache cell allocation (vs per-sequence) — pairs with
     # swa_full to bound the memory cost on unified-memory (Metal) hardware.
     kv_unified: bool = False
+    # How attention reads a unified cache when several sequences write in one
+    # pass (llama.cpp's "kv_rows"). None = llama.cpp's default: ONE ATTENTION
+    # SLICE A SEQUENCE, each over that sequence's own cells. False = one
+    # attention over the whole cache with a dense mask, every row of the pass
+    # in it (the environment switch LLAMA_KV_ROWS_DISABLE, set before the
+    # context is made). True = the default, and the switch is cleared if the
+    # environment had it.
+    #
+    # Turn it OFF for many seats that share a long head and write a few rows
+    # a step. A backend picks its attention kernel by the rows in a slice
+    # (ggml-metal: the few-query kernel under 20 rows), so a slice a sequence
+    # leaves every writer on the slow kernel, each scanning the whole head.
+    # Qwen3.8-27B Q8_0, an M1 Ultra, a 31,500-token head forked to 16 seats
+    # (2026-12-03): 15 writers plain 56.0 -> 65.6 tok/s, drafting three a
+    # stream 54.7 -> 93.5. With it off a row scans every seat's cells, so
+    # measure on your own load; and measure speculative_scheme again, because
+    # where a draft pays moves with it. Only read under kv_unified.
+    kv_rows: Optional[bool] = None
     # Per-config ceiling (GB) for the swa_full KV preflight: weights + KV must
     # fit under it or the load is refused BEFORE touching Metal. Default 100
     # (see _kv_preflight). A model that legitimately sits above the default

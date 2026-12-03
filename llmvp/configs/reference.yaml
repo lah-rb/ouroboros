@@ -442,6 +442,17 @@ model:
   # pairs with swa_full to bound memory on unified-memory (Metal) hardware.
   # Required for decode_mode: batched. Default: false
   kv_unified: true
+  # [O] Type: bool | null — how attention reads the unified cache when several
+  # sequences write in one pass (llama.cpp's "kv_rows"). null: llama.cpp's
+  # default, one attention slice a sequence. false: one attention over the
+  # whole cache for every row of the pass (sets LLAMA_KV_ROWS_DISABLE before
+  # the context is made). true: the default, and the switch is cleared if
+  # the environment had it. Turn it off for many seats sharing a long head
+  # and writing a few rows a step: a backend picks its attention kernel by
+  # the rows in a slice (ggml-metal's few-query kernel under 20), so a slice
+  # a sequence keeps every writer on the slow one. Then measure
+  # speculative_scheme again (dev/draft_scheme.py). Default: null
+  kv_rows: null
   # [O] Type: str — flash attention: "auto" | "on" | "off". Default: "auto"
   flash_attn_type: "auto"
   # [O] Type: int — logical prefill batch. Default: 2048 (the known-good

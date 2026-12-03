@@ -29,7 +29,7 @@ import numpy as np
 from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
 
 from .base import BaseBackend, BackendCapabilities
-from inference.llama_compat import soft_reset
+from inference.llama_compat import KV_ROWS_DISABLE, apply_kv_rows, soft_reset
 from inference.repetition import DegenerateGenerationError, RepetitionGuard
 from inference.decode_constants import BUFFER_MODE_MAX_TOKENS, END_LENGTH
 from inference.token_pipeline import TokenPipeline, build_capture_meta
@@ -740,6 +740,22 @@ class LlamaCppBackend(BaseBackend):
         Llama = self._get_llama_class()
 
         placement = self._placement_kwargs()
+
+        # model.kv_rows: llama.cpp reads the switch from the environment when
+        # it makes a context, so it is set here, before the first one.
+        asked = getattr(self.config.model, "kv_rows", None)
+        if not apply_kv_rows(asked) and bool(
+            getattr(self.config.model, "kv_unified", False)
+        ):
+            log.info(
+                "🔧 kv_rows off (%s): one attention over the whole cache for "
+                "every row of a pass, not a slice a sequence",
+                (
+                    "model.kv_rows"
+                    if asked is False
+                    else f"{KV_ROWS_DISABLE} in the environment"
+                ),
+            )
 
         return Llama(
             model_path=str(self.config.model.path),
