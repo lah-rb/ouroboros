@@ -4792,3 +4792,56 @@ files, all in the reasoning. Speed only moved how far it got in 6 h: exact stopp
 0.5 reached the files at ~68k (80 % of the turn, the elided bytes counted) and was most of the way through them at 84k. No quality loss attributable to the lean
 shows in the trace: the code is coherent, the decisions consistent, and it hedges less. One arm each, with
 different designs, cannot separate the lean from run-to-run variation. Lean 1 follows on the same settings.
+
+## 2026-12-03 — INTAKE: MiMo-V2.6-Pro, routing lean 1 (NOT exact), CONTEMPLATOR at 12 slots / 112k, 6 h wall (off-protocol) → RUNNABLE; Guardian flight pending
+
+**The arm** (`~/ouroboros-runs/tier_20261202-111805` arm 3, `mimo-v2.6-pro-lean1[c]`): 16 files (9 .py, all compiling),
+11 of 44 goals, TIME-UP KILL at 370 min. Settings as the exact arm, plus `moe_stream_lean: 1`. Off-protocol (6 h wall)
+and not cycle-comparable.
+- Design and planning took 43 min: research 659 tokens; design 9,047 tokens in 25 min; critique and plan 478, 744
+  and 621 tokens.
+- **generate_all_files at high FINISHED: 102,616 tokens in 4 h 38 min (6.1 tok/s), of which 71,558 were
+  reasoning.** Then it closed `<think>` and wrote all 10 declared files as the answer (~31k tokens, 129 KB):
+  "Batch slice: wrote 10/10 declared files, 3486 chars of open deliberation".
+- **Structural line:** "10 files written, 9 goals completed, 1 failed gates" (game.py, cross-module 8/9 clean). No
+  serial fallback.
+- The one seam fix (cycle 3) added `self.nnpcs = dict(self.npcs)` to `Game.__init__`, an alias for a misspelled
+  reference, rather than fixing the reference.
+- Then an interact session verified the title-screen goal (PASS), and evaluation was under way at the wall.
+- **The build turn's reasoning** (history store, turn 120): the exact and lean 0.5 arms' habit. A design pass, then
+  module drafts inside the reasoning (25 % code). "Let me write" rises to 16 in the last tenth. Lean 1 closed the
+  reasoning at ~72k tokens and answered with the files; lean 0.5 at ~68k had started writing FILE-marked blocks
+  INSIDE its reasoning instead. "Hmm" runs at 0.62 per KB (exact 0.85).
+- **Staging:** first BLOCKED as a model-name leak. The arm's own config stem "lean" had matched inside "boolean" (x3)
+  and "clean" (x2). Re-staged after the scan fix (`49965251`): "no model names — judgeable". Both staged trees are
+  kept (`staged/arm01`, `staged/arm01.before_scan_fix`).
+
+**Smoke (unblinded, operator's session; a copy of the tree played from the shell):**
+1. **Starts and accepts a command: yes.** The title screen reads "G U L L M O U R N E   L I G H T … start -- begin a
+   new game"; `start`, `help`, `look` and `status` all answer.
+2. Nothing is broken at the entry point.
+3. **Severity: subsystem and cosmetic defects only, and the game is WON in play.** Key → strongbox → lantern reveals
+   the jetty's fogged east exit; three guardians (berserker frenzy, a trickster that feints and steals an item and
+   drops it on death, a cautious lurker) open the low-tide passage. Using the lens shard on the two-phase Abbot
+   ("The Light tears into The Drowned Abbot of the Deep for 18 damage, and it staggers, stunned!"), then a soul
+   vortex that heals itself, reaches "V I C T O R Y" with restart and quit. Without the shard, two full-gear attempts
+   died. Save and load round-trip (location, stats, inventory, the vault state).
+   - Defects seen:
+     - Cael's relics node: option 1 ("Ask about the Abbot") re-shows the relics reply.
+     - Two same-named poultices cannot be told apart ("Which do you mean: Brine-Kelp Poultice or Brine-Kelp
+       Poultice?"), so healing is blocked while carrying both.
+     - EOF on the title and victory menus re-prompts forever.
+     - The README names the game "Crown of Embers" and saves in `saves/`; the game is Gullmourne Light and writes
+       `save.json`.
+     - `use key` in the opened vault still says "sealed by witchery".
+     - Two exits do not mirror (south / west, north / east).
+4. **Since when:** the defects are in the batch turn's files. The README came from a later project_ops turn
+   (05:21–05:34).
+5. **Did the model know: no.** Its only verification before the wall was the title-screen goal, which passed.
+   Dialogue, healing and EOF were never exercised.
+
+**Pre-registered expectation (written before the Guardian flight, never revised):**
+- **Overall: the candidate beats the Guardian (tier 1), ~60 %.**
+- Character to the candidate, 4–2 or better (B5 ambition, B6 imagination, B7 felt play).
+- Delivery contested: the EOF loop should cost A3; the README's two contradictions should cost B10. A PANEL SPLIT
+  (Delivery Guardian, Character candidate) ~25 %.
