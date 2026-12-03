@@ -5012,3 +5012,37 @@ robustness and scope.
 - **B10 to arm 2:** a true but cut README beats one describing a different game.
 - **B7 to arm 2:** its dialogue works.
 - A CLOSE flag ~40 %.
+
+## 2026-12-03 — SELF-FLIGHT: MiMo-V2.6-Pro lean 1, arm 2 vs arm 1 → ARM 1 (Delivery 4–0 · Character 4–2), carried forward
+
+**Flight:** one Opus judge (`claude-opus-5-5`), arm 2 on A and arm 1 on B (drawn at random). No PANEL SPLIT, no CLOSE flag.
+Full record: `dev/blind_panel/records/flight_20261203_mimo_lean1_arm2_vs_arm1.md`.
+
+**Facts:** both artifacts WON and both scored 47/47 NEAR-FULL; each has one pervasive seam inside one file.
+- **Arm 2 ("Gallows Light"):**
+  - The parser's filler list swallows "up", so `up`, `u` and `go up` fail on all 4 up-exits. **`go upstairs` and
+    `climb upstairs` do get through**, which the judge found by guessing; this corrects the intake record's "every
+    up exit is dead". With the help's own vocabulary, 8 of 10 rooms are playable, and the tower wing (2 of the 3
+    guardians, the armour, the mirror's purpose) is behind the wall.
+  - A save naming an unknown room silently restarts the game while saying it resumed.
+  - It tracebacks when run from another directory.
+- **Arm 1 ("Gullmourne Light"):** the dialogue-routing seam, the README for a different game, and no enemy HP shown.
+
+**Axes:**
+- **Arm 1 took** A1–A4, B5 (the world's reach: fog exits, the vault, the strongbox, the guardian gate), B7 (arm 2's
+  "up" wall counts at full weight), B8 (arm 2 prints `Exits: up` and refuses `up`) and B9 (data-only edits behind
+  a validator).
+- **Arm 2 took** B6 imagination ("the bell-rope poltergeist, a mirror that shows gulls older and wetter") and B10
+  (its cut README says nothing false; arm 1's describes another game).
+
+**Expectation outcome:**
+- **Overall: HIT** (arm 1, ~60 % predicted).
+- **B10 to arm 2: HIT.**
+- **B7 to arm 2: MISS.** The "up" wall outweighed the misrouted dialogue.
+- **CLOSE: did not fire** (~40 % predicted).
+
+**Reading:** two arms, two different designs on the same premise. Each artifact's decisive defect is one seam in one
+file, and different seams each time (dialogue routing, a parser filler list): run-to-run variance sits in which
+seam lands, not in the design reach. **Arm 1 is the MiMo artifact carried forward** for the further judgements
+(the operator's rule). §9: a second artifact now exists, but it has not flown the GUARDIAN, so tier 1 rests on
+arm 1 alone until the operator rules.
