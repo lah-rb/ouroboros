@@ -41,7 +41,11 @@ they reach llama.cpp. Speculative drafts are made only where the context
 keeps a ring of recurrent-state snapshots (llama.cpp n_rs_seq, the qwen35
 architectures; 2026-11-29): inside it a cut of the last decode's rows is
 accepted and exact (dev/rs_rollback_probe.py), and the engine still checks
-each one.
+each one. "The last decode" holds only for a decode that llama.cpp runs as ONE
+pass, every sequence bringing the same number of rows: beside reads or
+shorter blocks a cut was refused or, worse, taken from another cell's
+snapshot (dev/rs_mixed_step_probe.py, 2026-12-03), so rows that may be cut
+decode on their own, ahead of the rest of the step (_cut_alone).
 """
 
 from __future__ import annotations
@@ -646,6 +650,9 @@ class BatchedEngine:
         # end = plain. Set with set_draft_scheme; None = n_max at any load.
         self._spec_scheme: Optional[Tuple[int, ...]] = None
         self.h_draft_stand_downs = 0  # steps decoded plainly by the load rule
+        # Steps whose drafting streams decoded ahead of the rest (_cut_alone).
+        self.h_split_steps = 0
+        self._step_decodes = 0  # decodes in the step under way
         # The block the last _draft_for chose (0 = the step decodes plainly).
         self._step_block = 0
         # STEP PROFILE: what a step of pure decoding costs and yields, by
@@ -1197,9 +1204,7 @@ class BatchedEngine:
 
     def _step(self) -> None:
         t_step = time.perf_counter()
-        batch = self._ensure_batch()
-        batch.reset()
-        rows = 0
+        self._step_decodes = 0
 
         active = [s for s in self._streams.values() if s.phase is not StreamPhase.DONE]
         active = self._drop_inconsistent_seqs(active)
@@ -1219,9 +1224,119 @@ class BatchedEngine:
         self._step_block = 0
         drafts = self._draft_for(active)
 
+        # 1-4. Rows, decode, sample: one pass, unless rows that may be cut
+        # share the step with rows of another shape (_cut_alone). Those
+        # streams decode first, a group at a time, and are sampled and cut
+        # before anything else is decoded.
+        rows = decode_rows = 0
+        rest = active
+        groups = self._cut_alone(active, drafts)
+        if groups:
+            self.h_split_steps += 1
+            first: set = set()
+            for group in groups:
+                got = self._decode_pass(group, drafts, active, last=False)
+                if got is None:
+                    return  # KV pressure, relieved: the rest waits a step
+                rows += got[0]
+                decode_rows += got[1]
+                first.update(s.stream_id for s in group)
+            rest = [s for s in active if s.stream_id not in first]
+        got = self._decode_pass(rest, drafts, active, last=True)
+        if got is None:
+            return
+        if groups and got[0] == 0:
+            # every row went in the passes above: the step landed with them
+            self._consecutive_pressure = 0
+            self._grow_prefill_budget()
+        rows += got[0]
+        decode_rows += got[1]
+
+        if rows and writing and rows == decode_rows:
+            self._profile_step(
+                len(writing),
+                self._step_block,
+                sum(len(s.completion_tokens) for s in writing) - written_before,
+                rows,
+                time.perf_counter() - t_step,
+            )
+
+    def _cut_alone(
+        self, active: List["StreamState"], drafts: Dict[str, List[int]]
+    ) -> List[List["StreamState"]]:
+        """The streams whose rows this step may have to cut, in groups that
+        each go through the context as ONE pass of equal rows ahead of the
+        rest of the step; [] when the step needs no such split. Drops from
+        ``drafts`` what cannot go that way. DECODE THREAD.
+
+        The hybrid profile's ring (llama.cpp n_rs_seq) holds the snapshots of
+        the LAST PASS that wrote a sequence, at the cell the sequence had
+        then. llama.cpp splits a decode whose sequences bring different
+        numbers of rows into several passes (ubatches), and a later pass can
+        move the cell of a sequence an earlier pass wrote and leave its
+        snapshots behind. The cut that follows is then refused -- or taken,
+        from a snapshot that is not the sequence's own, and the stream writes
+        on from the wrong state with nothing to show for it. Measured
+        2026-12-03 on bare Qwen3.8-27B, 16 seats drafting 3 beside reads: of
+        2,070 cuts 5 were refused and 31 times a seat was left wrong (its
+        next logits 2 to 10 off a clean recomputation; noise is 0.01). A
+        rollback that is PENDING when a later decode moves the cell is
+        carried along, so the cut only has to come before the next decode.
+
+        So rows that may be cut never share a decode with rows of another
+        shape: every stream with a whole block decodes first, is sampled and
+        cut, and only then the plain rows and the reads follow. A shorter
+        draft (a stream at the end of its budget) is dropped for the step,
+        and a group holds no more rows than one pass takes (n_ubatch)."""
+        if not drafts or not self._hybrid:
+            return []
+        block = max(len(d) for d in drafts.values())
+        whole: List[StreamState] = []
+        others = False
+        for s in active:
+            draft = drafts.get(s.stream_id)
+            if draft is not None and len(draft) == block:
+                whole.append(s)
+                continue
+            if draft is not None:
+                del drafts[s.stream_id]
+            if s.phase is StreamPhase.PREFILL or (
+                s.phase is StreamPhase.DECODING and s.last_token is not None
+            ):
+                others = True
+        per_pass = max(1, self._pass_rows() // (block + 1))
+        if not others and len(whole) <= per_pass:
+            return []  # the whole step is one pass of equal rows already
+        return [whole[i : i + per_pass] for i in range(0, len(whole), per_pass)]
+
+    def _pass_rows(self) -> int:
+        """Rows the context takes in one pass (llama.cpp n_ubatch)."""
+        fn = getattr(self._llama._ctx, "n_ubatch", None)
+        try:
+            n = int(fn()) if callable(fn) else 0
+        except Exception:  # noqa: BLE001 -- a fake or an older binding
+            n = 0
+        return n if n > 0 else int(self._n_batch)
+
+    def _decode_pass(
+        self,
+        streams: List["StreamState"],
+        drafts: Dict[str, List[int]],
+        active: List["StreamState"],
+        last: bool,
+    ) -> Optional[Tuple[int, int]]:
+        """One decode of ``streams``' rows and the sampling that follows it
+        (DECODE THREAD). ``last`` is the step's final pass: it alone carries
+        the reads. Returns (rows, generation rows), (0, 0) with nothing to
+        decode, or None when the decode met KV pressure -- handled here, and
+        the step ends with it."""
+        batch = self._ensure_batch()
+        batch.reset()
+        rows = 0
+
         # 1. Generation rows — one token per DECODING stream, then its drafted
         # tokens (logits on every row: each is a verification position).
-        for s in active:
+        for s in streams:
             if s.phase is StreamPhase.DECODING and s.last_token is not None:
                 batch.add_token(s.last_token, s.n_past, [s.slot.seq], True)
                 s.i_batch = rows
@@ -1237,8 +1352,8 @@ class BatchedEngine:
 
         # 2. Chunked prefill interleave (join order).
         decode_rows = rows
-        budget = min(self._live_prefill_budget, self._n_batch - rows)
-        for s in active:
+        budget = min(self._live_prefill_budget, self._n_batch - rows) if last else 0
+        for s in streams:
             if s.phase is not StreamPhase.PREFILL or budget <= 0:
                 continue
             take = min(budget, len(s.req.prompt_tokens) - s.prompt_pos)
@@ -1257,19 +1372,21 @@ class BatchedEngine:
             budget -= take
 
         if rows == 0:
-            return
+            return 0, 0
 
         # 3. Decode — fatal errors propagate to _run's handler; ret==1 is
         # KV pressure (recoverable): physically truncate every touched seq
         # back to its mark (sound even if the batch was PARTIALLY applied
-        # across ubatches), rewind bookkeeping, and relieve pressure.
+        # across ubatches), rewind bookkeeping, and relieve pressure. Streams
+        # an earlier pass of this step decoded keep what they wrote.
         ret = self._llama._ctx.decode(batch)
-        self._h_steps += 1
+        self._step_decodes += 1
+        if self._step_decodes == 1:
+            self._h_steps += 1
         if ret == 1:
             self._h_kv_pressure_events += 1
             self._consecutive_pressure += 1
-            kept: List[StreamState] = []
-            for s in active:
+            for s in streams:
                 mark_past, mark_pos = s.mark
                 if s.n_past != mark_past:
                     if not self._rewind_seq(s.slot.seq, mark_past):
@@ -1287,13 +1404,15 @@ class BatchedEngine:
                         s.phase = StreamPhase.PREFILL  # roll back mid-step join
                 s.i_batch = -1
                 s.draft = []
-                kept.append(s)
-            self._relieve_pressure(kept)
-            return
-        # The decode landed. This is the only evidence that justifies giving
-        # the prefill budget a rung back — see _grow_prefill_budget.
-        self._consecutive_pressure = 0
-        self._grow_prefill_budget()
+            self._relieve_pressure(
+                [s for s in active if s.phase is not StreamPhase.DONE]
+            )
+            return None
+        if last:
+            # The step landed. This is the only evidence that justifies giving
+            # the prefill budget a rung back — see _grow_prefill_budget.
+            self._consecutive_pressure = 0
+            self._grow_prefill_budget()
 
         # 4. Sample + per-stream hooks. A stream with drafts samples at each of
         # its rows in turn and keeps going while the sampled token IS the next
@@ -1302,7 +1421,9 @@ class BatchedEngine:
         # the output distribution is unchanged). Its position is set BEFORE
         # each token is consumed so a retire mid-acceptance books the right
         # n_past; rows past the last consumed token are rolled back after.
-        for s in sorted((x for x in active if x.i_batch >= 0), key=lambda x: x.i_batch):
+        for s in sorted(
+            (x for x in streams if x.i_batch >= 0), key=lambda x: x.i_batch
+        ):
             if s.phase is StreamPhase.DONE:
                 continue
             draft = s.draft
@@ -1348,15 +1469,7 @@ class BatchedEngine:
                         self._draft_cut_refused(s, written - s.n_past)
             s.i_batch = -1
             s.draft = []
-
-        if writing and rows == decode_rows:
-            self._profile_step(
-                len(writing),
-                self._step_block,
-                sum(len(s.completion_tokens) for s in writing) - written_before,
-                rows,
-                time.perf_counter() - t_step,
-            )
+        return rows, decode_rows
 
     # -- the step profile (dev/draft_scheme.py) ------------------------------
 
@@ -2531,6 +2644,7 @@ class BatchedEngine:
                 list(self._spec_scheme) if self._spec_scheme is not None else None
             ),
             "draft_stand_downs": self.h_draft_stand_downs,
+            "draft_split_steps": self.h_split_steps,
             "engine_fatal": str(self._fatal) if self._fatal else None,
             "speculative": self._spec.stats() if self._spec is not None else None,
         }
