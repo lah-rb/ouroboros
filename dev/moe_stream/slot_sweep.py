@@ -14,7 +14,7 @@ pinned, the e16wd environment), overridden for slots, context and lean, so the V
   --trace   samples every 0.25 s instead: each card's total and THIS process's own share, with the phases' times
             (2026-12-02: whether card 0's spikes in the sweep were the model's; they were not)
 
-    python dev/moe_stream/slot_sweep.py --slots 12 --ctx 98304 --lean 1 --out ~/tmp/slot_sweep
+    python dev/moe_stream/slot_sweep.py [--config mimo-v2.6-pro] --slots 12 --ctx 98304 --lean 1 --out ~/tmp/slot_sweep
 
 Results and reading: dev/llama_bindings/RESULTS.md, "M5: expert slots against context and speed".
 """
@@ -75,7 +75,7 @@ def worker(a) -> None:
     sys.path.insert(0, str(LLMVP))
     from core.config import Config, _resolve_raw_config, resolve_config_path, set_config
 
-    raw, _b, _o = _resolve_raw_config(Path(resolve_config_path("mimo-v2.6-pro")).resolve(),
+    raw, _b, _o = _resolve_raw_config(Path(resolve_config_path(a.config)).resolve(),
                                       logging.getLogger("sweep"), apply_n_ctx=True)
     raw["model"].update({"moe_stream_slots": a.slots, "n_ctx": a.ctx, "seed": 12345})
     if a.lean is not None:
@@ -106,7 +106,7 @@ def worker(a) -> None:
             stop.wait(0.25 if a.trace else 2.0)
 
     threading.Thread(target=sampler, daemon=True).start()
-    out: dict = {"slots": a.slots, "ctx": a.ctx, "lean": a.lean}
+    out: dict = {"config": a.config, "slots": a.slots, "ctx": a.ctx, "lean": a.lean}
 
     async def run() -> None:
         t = time.monotonic()
@@ -150,6 +150,7 @@ def worker(a) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--config", default="mimo-v2.6-pro", help="the streamed model's LLMVP config (reference.yaml S6)")
     ap.add_argument("--slots", type=int, required=True)
     ap.add_argument("--ctx", type=int, required=True)
     ap.add_argument("--lean", type=float, default=None)
@@ -168,7 +169,7 @@ def main() -> None:
     tag += "_boot" if a.boot_only else ""
     tag += "_trace" if a.trace else ""
     rec = out / f"{tag}.json"
-    cmd = [sys.executable, "-u", __file__, "--worker", "--slots", str(a.slots), "--ctx", str(a.ctx),
+    cmd = [sys.executable, "-u", __file__, "--worker", "--config", a.config, "--slots", str(a.slots), "--ctx", str(a.ctx),
            "--out-file", str(rec)] + (["--lean", str(a.lean)] if a.lean is not None else []) + \
           (["--boot-only"] if a.boot_only else []) + (["--trace"] if a.trace else [])
     env = dict(os.environ, LD_LIBRARY_PATH=str(Path.home() / "cuda-libs"))

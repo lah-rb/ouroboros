@@ -9,7 +9,10 @@ dev/moe_stream/MIMO_1T_STREAMING.md, step 43's "e16wd": tensor split over both c
   ouro   ouro_llama over the moe-stream bundle (built from that tree's build directory)
 Gate: the generated text identical.
 
-    python dev/llama_bindings/m5_probe.py [--n 64] [--slots 16] [--ub 512]
+    python dev/llama_bindings/m5_probe.py [--n 64] [--slots 16] [--ub 512] [--model <part-1.gguf>] [--packed <pack dir>]
+
+A new streamed model (llmvp/configs/reference.yaml S3): --model and --packed point it at that model; the rest of
+ENV is the loader's tuning and carries over.
 """
 
 from __future__ import annotations
@@ -43,7 +46,7 @@ ENV = {
 
 def ref(a) -> dict:
     env = dict(os.environ, LD_LIBRARY_PATH=str(TREE_BIN), **ENV)
-    cmd = [str(TREE_BIN / "llama-completion"), "-m", str(MODEL), "-ngl", "99", "-sm", "tensor", "-ts", "1,1",
+    cmd = [str(TREE_BIN / "llama-completion"), "-m", str(a.model), "-ngl", "99", "-sm", "tensor", "-ts", "1,1",
            "-c", "8192", "-fa", "on", "-ub", str(a.ub), "-b", str(max(512, a.ub)), "--moe-stream-cache", f"{a.slots}s",
            "--moe-stream-io-threads", "8", "--moe-stream-direct", "-no-cnv", "--temp", "0", "-n", str(a.n),
            "--no-display-prompt", "-p", PROMPT]  # fmt: skip
@@ -61,7 +64,7 @@ def ouro(a) -> dict:
 
     _lib.load("moe-stream")
     t = time.monotonic()
-    m = Model(str(MODEL), {"n_gpu_layers": 99, "split_mode": "tensor", "tensor_split": [1.0, 1.0], "moe_stream": True,
+    m = Model(str(a.model), {"n_gpu_layers": 99, "split_mode": "tensor", "tensor_split": [1.0, 1.0], "moe_stream": True,
                            "moe_stream_slots": a.slots, "moe_stream_io_threads": 8, "moe_stream_direct": True})
     # swa_full off as the tools have it (common_params), not llama.cpp's C default (on): MiMo's 60 windowed
     # layers at full size do not fit beside 16 expert slots
@@ -97,8 +100,11 @@ def main() -> None:
     ap.add_argument("--n", type=int, default=64)
     ap.add_argument("--slots", type=int, default=16)
     ap.add_argument("--ub", type=int, default=512)
+    ap.add_argument("--model", type=Path, default=MODEL, help="part 1 of the streamed model's GGUF")
+    ap.add_argument("--packed", default=ENV["LLAMA_MOE_STREAM_PACKED"], help="its packed experts (moe_pack.py --format 3)")
     ap.add_argument("--out", default=str(Path.home() / "tmp" / "llama_bindings" / "m5_probe.json"))
     a = ap.parse_args()
+    ENV["LLAMA_MOE_STREAM_PACKED"] = str(a.packed)
     if a.which == "ouro":
         print(json.dumps(ouro(a)))
         return
@@ -108,7 +114,8 @@ def main() -> None:
         print("ref", json.dumps({k: v for k, v in res["ref"].items() if k != "stderr_tail"})[:600], flush=True)
     if a.which == "both":
         r = subprocess.run([sys.executable, __file__, "--which", "ouro", "--n", str(a.n), "--slots", str(a.slots),
-                            "--ub", str(a.ub)], capture_output=True, text=True, timeout=1800,
+                            "--ub", str(a.ub), "--model", str(a.model), "--packed", str(a.packed)],
+                           capture_output=True, text=True, timeout=1800,
                            env=dict(os.environ, LD_LIBRARY_PATH=str(Path.home() / "cuda-libs")))
         lines = [ln for ln in r.stdout.splitlines() if ln.startswith("{")]
         res["ouro"] = json.loads(lines[-1]) if lines else {"error": r.stderr[-2000:]}

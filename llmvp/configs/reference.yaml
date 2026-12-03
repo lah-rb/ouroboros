@@ -240,6 +240,148 @@
 # Write the result back as a `probe_verified_cache:` block, and pre-register a
 # `tier:` expectation BEFORE the first arm — its job is to make a surprise
 # legible, not to be right.
+#
+# =============================================================================
+# A STREAMED MoE MODEL (routed experts from NVMe) — the steps that change
+# =============================================================================
+# For a MoE whose routed experts do not fit the cards: they stay on disk and a
+# per-layer cache of expert SLOTS lives on the GPUs (dev/moe_stream/
+# MIMO_1T_STREAMING.md is the mechanism and its history). Steps 1–5 and 8 above
+# still apply; the S-steps below add to them or replace them. Taken from
+# onboarding MiMo-V2.6-Pro (1.02T, 2026-12-01..03; dev/llama_bindings/RESULTS.md
+# M5). Start a new config from configs/mimo-v2.6-pro/mimo-v2.6-pro.yaml.
+#
+# ── S1. FIT: DO THE SLOT ARITHMETIC FROM THE HEADERS ─────────────────
+#   python3 dev/gguf_geometry.py <part-1.gguf>
+# It prints experts (N, k used) and dense+attn vs expert GiB. One SLOT is one
+# expert of one layer: expert bytes / (MoE layers × N). VRAM, both cards
+# (tensor split halves every tensor):
+#   dense + slots × MoE layers × slot + KV + ~1–2 GB compute
+#   ≤ 2 × (24,576 − 453 driver reserve) MiB, less ~400 MiB on card 0 (desktop)
+# • slots ≥ k: a token's k experts must all sit in the layer's slots while it
+#   computes. Slots above k are the cache, and the hit rate is the speed.
+# • A cache holding every expert is not streaming (the loader switches it
+#   off); load such a model resident instead.
+# MiMo-V2.6-Pro: 69 MoE layers × 384 experts, 8 used, 20.04 MB a slot, 22.85 GB
+# dense; 16 slots fit at 8k context, 12 at 112k.
+# Check that the streaming tree loads the ARCHITECTURE (`--moe-stream`), and
+# that tensor split's name rules match its expert tensors
+# (dev/moe_stream/patch_tensor_split.py; upstream refuses -sm tensor on
+# OLMoE, so a gate model may need another arch).
+#
+# ── S2. WEIGHTS ON THE STRIPE, EXPERTS PACKED ────────────────────────
+# GGUF parts go on /mnt/stream (three-member RAID0, 17.9 GB/s with
+# iommu.passthrough=1; dev/moe_stream/reboot/). Pack the MXFP4 experts
+# losslessly, CPU only:
+#   python -u dev/moe_stream/moe_pack.py --model <gguf dir> \
+#       --out /mnt/stream/<name>-pack3 --format 3
+# The encoder decodes every piece back against its source before writing,
+# so a .pack that exists is exact (MiMo-V2.6-Pro: 0.906 of raw).
+# A superseded pack set may be deleted, since it is rebuildable from the GGUF;
+# a GGUF only on the operator's word.
+#
+# ── S3. THE BUNDLE, THEN THE GATE: OURO REPRODUCES THE TREE ──────────
+# One `moe-stream` bundle serves every streamed model. Rebuild it only when
+# the tree (~/build/moe_stream/llama.cpp + the MIMO_1T_STREAMING.md
+# "Reproduce" patches) changes:
+#   python dev/llama_bindings/build_bundle.py --name moe-stream \
+#       --tree ~/build/moe_stream/llama.cpp --no-build-tree \
+#       --patches dev/moe_stream/patch_*.py
+# Gate:
+#   python dev/llama_bindings/m5_probe.py --model <part-1.gguf> \
+#       --packed /mnt/stream/<name>-pack3
+# It runs the tree's llama-completion and ouro_llama over the bundle at the
+# same settings, 64 tokens greedy, and the TEXT MUST BE IDENTICAL.
+# State `swa_full: False`. llama.cpp's C default is TRUE (the tools default
+# it off), and full-size sliding-window caches do not fit beside the slots:
+# M5's first probe ran out of memory on exactly that.
+#
+# ── S4. FAMILY: STEPS 3–3d, PLUS WHAT MiMo NEEDED ────────────────────
+# Bank the template (`gguf_geometry.py --template` →
+# dev/<family>_chat_template.jinja), and diff a sibling's against it before
+# reusing the family.
+# • If a request with NO level reasons without bound, set `gate_levels`
+#   (mimo2: a no-level request spent 159 of 160 tokens reasoning and
+#   answered nothing).
+# • If the template writes an empty think pair before every past answer,
+#   set `history_always_think`.
+# Extraction must be proven on a REAL completion at every level (step 3b).
+#
+# ── S5. THE CONFIG ───────────────────────────────────────────────────
+#   llama_backend: ouro · ouro_bundle: moe-stream · moe_stream: true
+#   moe_stream_slots (S1, S6) · moe_stream_io_threads: 8 ·
+#   moe_stream_direct: true
+#   split_mode: tensor · tensor_split: [1.0, 1.0] · flash_attn_type: on
+#   n_batch = n_ubatch = 512 (the batched prompt read runs in waves of
+#   slots/2 experts)
+#   ouro_env: the loader's 19 knobs, copied. LLAMA_MOE_STREAM_PACKED is
+#   THIS model's pack; RAM_CACHE_GB (96) is the host footprint the KV
+#   preflight counts.
+#   cache_strategy: windowed_batched (SWA, with swa_full: false) or
+#   hybrid_batched (recurrent) · ctx_checkpoints: 0 · flow_kv_cache: false
+#   max_concurrent_requests: 1 · app.backend_timeout ≥ 1800
+# • n_ctx, graphql.max_tokens and generation.max_tokens_default MOVE
+#   TOGETHER. Ouroboros reserves 8,192 tokens of every turn for output: at
+#   n_ctx 8k MiMo's first arm had no room for any prompt, and a
+#   max_tokens_default of 4096 cut its build turn twice (a discarded arm).
+# • Variants (routing leans) are `extends:` + `moe_stream_lean: <logits>`,
+#   NEVER an ouro_env entry in the child. `extends` REPLACES nested maps, and
+#   the first lean configs silently lost all 19 knobs.
+# • Every config, each variant included, carries its own `tier:` stub:
+#   config_league reads the file, not its `extends` parent.
+# • The KV preflight is streaming-aware: the host side is the loader's RAM
+#   cache, and resident weights + KV count only on unified memory or partial
+#   offload. Read `🧮 KV preflight … OK` at boot; before the fix it refused
+#   MiMo at 557 GB.
+# • A streamed model HOLDS BOTH CARDS: nothing else may run on the GPUs.
+#   One bundle per process, so there is no swap_model to or from fork
+#   configs.
+#
+# ── S6. MEASURE (in place of step 6's --probe-context) ───────────────
+#   python dev/moe_stream/slot_sweep.py --config <cfg> --slots S --ctx C \
+#       [--lean L] [--boot-only] [--trace]
+# Each point is one fresh process on the real backend. It reports boot VRAM,
+# then a warm-up, then prompt-read and generation tok/s and the per-card peak.
+# Calibrate with --boot-only first (MiMo-V2.6-Pro: 25.8 MiB per 1k context a
+# card, ~570 / 660 MiB a slot on card 0 / 1), then walk slots down while
+# raising the context.
+# • FREE = 24,576 − 453 reserved − used. nvidia-smi's "used" leaves the
+#   reserve out, and an 18th slot sized from "used" alone ran out of memory.
+#   Keep ~400 MiB on card 0 for the desktop, which swings that much;
+#   `--trace` attributes a card's memory by process.
+# • Pick slots and context from the WORK. A tier arm's longest turn sets
+#   n_ctx: MiMo-V2.6-Pro's single-shot build turn ran ~100k tokens, so 12
+#   slots at 114,688.
+# • Optional: what a lean costs against exact,
+#   dev/moe_stream/lean_quality.py (perplexity / KLD).
+#
+# ── S7. SCENARIOS THROUGH LLMVP ──────────────────────────────────────
+#   python dev/llama_bindings/m3_parity.py --config <cfg> \
+#       --bundle moe-stream --only ouro
+# Stateless, both reasoning levels, a three-turn session, snapshot, flow,
+# rebuild; grammar and vision as the model warrants (a GBNF answer degenerated
+# on MiMo).
+# Then one long reasoning completion watched live with
+#   ouroboros.py llmvp peek --follow
+# Thinking and answer must both be non-empty (step 3b), and the speed should
+# match S6.
+#
+# ── S8. TIER READINESS ───────────────────────────────────────────────
+# A streamed model's turns are slow (MiMo-V2.6-Pro lean 1: generation 6.1
+# tok/s, prompt reading ~35). Size the wall from the longest turn: MiMo's build
+# turn at "high" needed ~100k tokens (4.6 h), which the protocol's 4 h
+# contemplator wall cannot hold. Longer walls are off-protocol and the batch
+# says so.
+# • Re-running an arm label `rm -rf`s its workspace: move the old one aside
+#   first.
+# • Watch a long silent turn with peek before calling it stuck.
+#
+# ── S9. RECORD ───────────────────────────────────────────────────────
+# Measurements go in dev/llama_bindings/RESULTS.md or
+# dev/moe_stream/MIMO_1T_STREAMING.md, and the config header carries the
+# slot/context choice with its sweep row. A model onboarded only to test this
+# procedure has its weights deleted after the measurements, on the
+# operator's word (S2).
 # =============================================================================
 #
 # ── SHORTCUT: cache_strategy ─────────────────────────────────────────
@@ -476,7 +618,8 @@ model:
   #
   # MoE expert streaming (2026-12-01, M5): a streaming bundle (moe-stream, built from
   # ~/build/moe_stream/llama.cpp) loads routed experts from disk into a per-layer cache
-  # on the cards. Ouro only; refused on the fork. See configs/mimo-v2.6-pro.
+  # on the cards. Ouro only; refused on the fork. See configs/mimo-v2.6-pro, and the
+  # streamed-model procedure (steps S1–S9) at the top of this file.
   # moe_stream: false                        # [O] bool; stream the routed experts
   # moe_stream_slots: 16                     # [O] int; experts cached per layer (--moe-stream-cache 16s)
   # moe_stream_io_threads: 8                 # [O] int; expert-load I/O threads
