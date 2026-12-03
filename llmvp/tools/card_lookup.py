@@ -671,6 +671,25 @@ def _lookup_notice(params: dict) -> str:
     return f"Looking up {_said(names)}..."
 
 
+def _recipes_called(name: str, whole: bool = False) -> List[Dict[str, Any]]:
+    """The item recipes a name fits (tools/recipe_lookup.py), when that tool
+    is there. A crafted item is no card, and a player names it as one: asked
+    "Is a Jacket or a Tunic better in a storm?", a model searched the cards
+    for both, found neither and told the player they were from another
+    game."""
+    try:
+        from tools.recipe_lookup import recipes_called
+    except ImportError:
+        return []
+    return recipes_called(name, whole)
+
+
+_A_RECIPE = (
+    "{name!r} is no card: it is an item crafted by a recipe (below). "
+    "recipe_lookup has every recipe."
+)
+
+
 def _exec_card_search(params: dict) -> str:
     """Execute the card_search tool: titles only."""
     query = str(params.get("query", "") or "").strip()
@@ -680,6 +699,16 @@ def _exec_card_search(params: dict) -> str:
     if not catalog:
         return json.dumps({"error": "Card catalog not loaded"})
     found = _search(query, catalog)
+    crafted = _recipes_called(query, whole=bool(found))
+    if crafted and not found:
+        return json.dumps(
+            {
+                "matches": [],
+                "recipes": crafted,
+                "message": _A_RECIPE.format(name=query),
+            },
+            ensure_ascii=False,
+        )
     spelled = (
         []
         if found
@@ -716,6 +745,12 @@ def _exec_card_search(params: dict) -> str:
     out: Dict[str, Any] = {"matches": _titles(found), "total_matches": len(found)}
     out["fields"] = fields
     out["next"] = "card_lookup with the title(s) and the fields you need"
+    if crafted:
+        out["recipes"] = crafted
+        out["recipe_message"] = (
+            f"{query!r} is also an item crafted by a recipe (in recipes). "
+            "recipe_lookup has every recipe."
+        )
     return json.dumps(out, ensure_ascii=False)
 
 
@@ -798,6 +833,19 @@ def _exec_card_lookup(params: dict) -> str:
             cards_out.append(_entry(card, fields, long_fields, wanted, everything))
             continue
         spelled: List[Tuple[Dict[str, Any], str]] = []
+        crafted = [] if named else _recipes_called(name, whole=True)
+        if crafted:
+            # A crafted item's own name: its recipe, before any card it is
+            # spelled like.
+            cards_out.append(
+                {
+                    "card": name,
+                    "found": False,
+                    "recipes": crafted,
+                    "message": _A_RECIPE.format(name=name),
+                }
+            )
+            continue
         if not named:
             # No card has that name as written: by its spelling (see "A name
             # misspelled"), taken when very sure, else offered.
@@ -814,6 +862,17 @@ def _exec_card_lookup(params: dict) -> str:
                 continue
             spelled = _spelling_near(ranked)
         candidates = [(c, "title") for c in named] or _search(name, catalog)
+        crafted = [] if named else _recipes_called(name, whole=bool(candidates))
+        if crafted:
+            cards_out.append(
+                {
+                    "card": name,
+                    "found": False,
+                    "recipes": crafted,
+                    "message": _A_RECIPE.format(name=name),
+                }
+            )
+            continue
         entry = {
             "card": name,
             "found": False,

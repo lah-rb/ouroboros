@@ -17,6 +17,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import tools.card_lookup as cards  # noqa: E402
+import tools.recipe_lookup as recipes  # noqa: E402
 from tools.registry import get_registry  # noqa: E402
 
 _STORY = "A long story of where it came from and what it wants. " * 12
@@ -86,12 +87,25 @@ _CATALOG = [
 ]
 
 
+# Recipes of their own too: a crafted item's name is no card's (see "A
+# crafted item named as a card").
+_RECIPES = {
+    "page": "https://example.test/recipes",
+    "recipes": [
+        {"items": ["Bark"], "makes": "Scratchy", "does": "Add 1 to a climb roll."},
+        {"items": ["Bark", "Reeds"], "makes": "Raft", "does": "Cross one water stand."},
+        {"items": ["Bark", "Stones"], "makes": "Ember", "does": "Light a fire."},
+    ],
+}
+
+
 @pytest.fixture(autouse=True)
 def _small_catalog(monkeypatch):
     monkeypatch.setattr(cards, "_CATALOG", list(_CATALOG))
     monkeypatch.setattr(cards, "_PLAN", None)
     monkeypatch.setattr(cards, "_NAMES", None)
     monkeypatch.setattr(cards, "_SPELLING", None)
+    monkeypatch.setattr(recipes, "_LOADED", _RECIPES)
 
 
 def _call(tool, **params):
@@ -694,3 +708,41 @@ def test_a_tool_with_nothing_to_say_or_none_at_all_says_nothing():
     assert registry.notice_for("broken", {}) == ""  # a notice never holds a call up
     assert registry.notice_for("missing", {}) == ""
     assert registry.notice_for("broken", "not a dict") == ""
+
+
+# ── A crafted item named as a card (2026-12-02) ─────────────────────────
+# "Is a Jacket or a Tunic better in a storm?": the model searched the cards
+# for both, found neither and told the player they were from another game.
+# Both are crafted items. A name no card has that a recipe has comes back
+# with the recipe.
+
+
+def test_a_search_for_a_crafted_item_gives_its_recipe():
+    out = _call("card_search", query="raft")
+    assert out["matches"] == []
+    assert out["recipes"] == [
+        {
+            "crafted_from": ["Bark", "Reeds"],
+            "name": "Raft",
+            "does": "Cross one water stand.",
+        }
+    ]
+    assert "recipe_lookup" in out["message"]
+
+
+def test_a_lookup_of_a_crafted_item_gives_its_recipe():
+    out = _call("card_lookup", cards=["Raft", "Ash Wolf"])
+    raft, wolf = out["cards"]
+    assert raft["found"] is False and raft["recipes"][0]["name"] == "Raft"
+    assert wolf["title"] == "Ash Wolf"
+
+
+def test_a_word_that_finds_cards_and_names_a_recipe_gives_both():
+    out = _call("card_search", query="ember")
+    assert "Ash Wolf" in [m["title"] for m in out["matches"]]
+    assert [r["name"] for r in out["recipes"]] == ["Ember"]
+
+
+def test_what_an_item_does_alone_is_not_taken_for_a_crafted_item():
+    out = _call("card_search", query="scratchy")
+    assert "recipes" not in out

@@ -12,9 +12,10 @@ recipes are few (every combination of one to three of the five founder's
 items), but they are looked up as cards are, so that what Kippa says of one
 is what the binder's recipe lookup shows.
 
-Ask with ``items`` for what they craft together and for every larger recipe
+Ask with ``items`` for what they craft together, for every larger recipe
 that takes them too (one item gives what it does alone and every recipe it
-goes into); ask with ``makes`` for a recipe by the name of what it makes, or
+goes into) and for every recipe made from some of them (three items give
+their three pairs); ask with ``makes`` for a recipe by the name of what it makes, or
 a word of it ("bow", "trap"). With neither, every recipe is listed.
 
 The file is ``{"page": <the lookup's address>, "recipes": [{"items": [...],
@@ -37,6 +38,11 @@ _LOADED: Optional[Dict[str, Any]] = None
 
 #: How many items a recipe combines at most.
 _MOST = 3
+#: Said with the recipes made from some of the items asked for.
+_TAKEN = (
+    "A craft takes its item cards: from one card of each item, one craft can "
+    "be made, and the items it does not take are left over."
+)
 #: Words that name no item ("a stick and some string").
 _FILLER = {"a", "an", "the", "some", "and", "or", "with", "plus", "of", "item", "items"}
 
@@ -195,11 +201,44 @@ def _by_items(
     larger = [
         r for r in recipes if len(r["items"]) > len(found) and wanted <= set(r["items"])
     ]
+    smaller = [
+        r
+        for r in recipes
+        if 1 < len(r["items"]) < len(found) and set(r["items"]) < wanted
+    ]
     out["recipe"] = _shown(exact[0]) if exact else None
     if larger:
         out["also_taking_them"] = [_shown(r) for r in larger]
+    if smaller:
+        # Asked what three items make, a model looked up the three, then
+        # each pair, one call after another; and it told a player with one
+        # card of each that two pairs could be crafted from them.
+        out["from_some_of_them"] = [_shown(r) for r in smaller]
+        out["crafting_note"] = _TAKEN
     out["page"] = page
     return out
+
+
+def recipes_called(name: str, whole: bool = False) -> List[Dict[str, Any]]:
+    """The recipes a name fits, as the model is given them: for the card
+    tools, since a player names a crafted item as they would a card ("my
+    Jacket"). ``whole``: only a recipe of that very name. Nothing when the
+    recipes are not there."""
+    recipes = _load().get("recipes") or []
+    if whole:
+        found = [r for r in recipes if _plain(r["makes"]) == _plain(name)]
+    else:
+        words = [w for w in _plain(name).split() if w not in _FILLER]
+        found = [
+            r
+            for r in recipes
+            if words
+            and all(
+                any(_stem(w) == _stem(n) for n in _plain(r["makes"]).split())
+                for w in words
+            )
+        ]
+    return [_shown(r) for r in found if len(r["items"]) > 1]
 
 
 def _by_name(asked: str, recipes: List[Dict[str, Any]], page: str) -> Dict[str, Any]:
@@ -261,8 +300,9 @@ get_registry().register(
         description=(
             "Look up the item recipes: what item cards make when they are "
             "crafted together, and what one item does alone. Name the items "
-            "for the recipe they make together and every larger recipe that "
-            "takes them too, or name what a recipe makes (or a word of it, "
+            "for the recipe they make together, every larger recipe that "
+            "takes them too and every recipe made from some of them, or name "
+            "what a recipe makes (or a word of it, "
             "e.g. 'bow') for its recipe. With neither, every recipe is "
             "listed. Each result has the page where players look recipes up."
         ),

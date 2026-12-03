@@ -130,3 +130,27 @@ Look up Kipukas cards by name and get the fields you ask for. Name one card or s
   ]
 }
 ```
+
+### recipe_lookup
+Look up the item recipes: what item cards make when they are crafted together, and what one item does alone. Name the items for the recipe they make together, every larger recipe that takes them too and every recipe made from some of them, or name what a recipe makes (or a word of it, e.g. 'bow') for its recipe. With neither, every recipe is listed. Each result has the page where players look recipes up.
+
+**Parameters (JSON):**
+```json
+{
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Item cards to combine (e.g. ['Honey', 'String'])"
+    },
+    "makes": {
+      "type": "string",
+      "description": "What a recipe makes, or a word of it (e.g. 'Torch')"
+    }
+  },
+  "required": []
+}
+```

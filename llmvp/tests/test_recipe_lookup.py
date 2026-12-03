@@ -178,3 +178,34 @@ def test_without_the_file_the_tool_says_so(monkeypatch, tmp_path):
     recipes._LOADED = None
     monkeypatch.setattr(recipes, "_RECIPES_PATH", tmp_path / "none.json")
     assert _call(items=["Bark"]) == {"error": "Recipes not loaded"}
+
+
+def test_three_items_also_give_the_recipes_made_from_some_of_them():
+    # Asked what three items make, a model looked up the three and then each
+    # pair, one call after another.
+    out = _call(items=["Stones", "Bark", "Reeds"])
+    assert out["recipe"]["name"] == '"Heavy" reed trap?'
+    assert [r["name"] for r in out["from_some_of_them"]] == [
+        "Raft",
+        "Sling",
+        "Reed trap!",
+    ]
+    # ... and it told a player with one card of each that two pairs could be
+    # crafted from them.
+    assert "one craft" in out["crafting_note"]
+    # Two items have no smaller recipe: what one item does alone is not one.
+    assert "from_some_of_them" not in _call(items=["Bark", "Reeds"])
+
+
+def test_recipes_called_gives_the_card_tools_a_crafted_items_recipe():
+    assert [r["name"] for r in recipes.recipes_called("sling")] == ["Sling"]
+    assert [r["name"] for r in recipes.recipes_called("trap")] == [
+        "Reed trap!",
+        '"Heavy" reed trap?',
+    ]
+    assert [r["name"] for r in recipes.recipes_called("trap", whole=True)] == []
+    assert [r["name"] for r in recipes.recipes_called("Reed trap", whole=True)] == [
+        "Reed trap!"
+    ]
+    # What an item does alone is not a crafted item.
+    assert recipes.recipes_called("scratchy") == []
