@@ -234,7 +234,7 @@ def main() -> None:
     ap.add_argument("--ram-cache-gb", type=float, default=0.0,
                     help="GiB of host memory for the loader's own cache of expert slabs (patch_ram_cache.py); 0 = none")
     ap.add_argument("--packed", default="",
-                    help="take the experts packed from this directory (moe_pack.py) and decode them on the cards (patch_packed.py)")
+                    help="take the experts packed from this directory (llmvp.py --pack-experts) and decode them on the cards (patch_packed.py)")
     ap.add_argument("--packed-verify", action="store_true", help="read every decoded slot back and compare it with the model's file (slow)")
     ap.add_argument("--route-lean", type=float, default=0.0,
                     help="NOT EXACT: the router's choice leans this many logits towards the experts already in a layer's slots (patch_route_lean.py)")

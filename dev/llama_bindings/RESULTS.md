@@ -598,3 +598,19 @@ The VRAM column holds for both leans: they differ by at most 3 MiB. Card 0 has 2
 
 **For a tier arm:** 13 slots at 92k or 12 slots at 112k leaves room for the build turn, which ran past 25k tokens of
 reasoning in the 32k arms. Against 15 slots, generation costs 5–7 % at 13 slots and 8–11 % at 12. Which one to run is the operator's call.
+
+## Tools moved to llmvp.py flags (2026-12-03)
+
+The operator (2026-12-03): "move slot_sweep.py m5_probe.py m3_parity.py and moe_pack.py into LLMvp flags instead of
+separate scripts." They now live in `llmvp/onboarding/` behind flags; each flag hands the rest of the command line to
+the tool's own parser.
+
+| flag | module | was |
+|---|---|---|
+| `--pack-experts` | `expert_pack.py` + `moe_pack.cpp` | `dev/moe_stream/moe_pack.py` + `.cpp` (default format now 3) |
+| `--stream-gate` | `stream_gate.py` | `dev/llama_bindings/m5_probe.py` |
+| `--parity` | `parity.py` | `dev/llama_bindings/m3_parity.py` |
+| `--slot-sweep` | `slot_sweep.py` | `dev/moe_stream/slot_sweep.py` |
+
+Run them as `cd llmvp && .venv/bin/python llmvp.py <flag> …`, in `configs/reference.yaml`'s order for a streamed MoE
+model (S2 → S7). The sections above cite the old paths, as they were run.

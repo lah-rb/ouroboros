@@ -9,7 +9,8 @@ dev/moe_stream/MIMO_1T_STREAMING.md, step 43's "e16wd": tensor split over both c
   ouro   ouro_llama over the moe-stream bundle (built from that tree's build directory)
 Gate: the generated text identical.
 
-    python dev/llama_bindings/m5_probe.py [--n 64] [--slots 16] [--ub 512] [--model <part-1.gguf>] [--packed <pack dir>]
+    cd llmvp && .venv/bin/python llmvp.py --stream-gate [--n 64] [--slots 16] [--ub 512] [--model <part-1.gguf>] \
+        [--packed <pack dir>]
 
 A new streamed model (llmvp/configs/reference.yaml S3): --model and --packed point it at that model; the rest of
 ENV is the loader's tuning and carries over.
@@ -101,8 +102,8 @@ def main() -> None:
     ap.add_argument("--slots", type=int, default=16)
     ap.add_argument("--ub", type=int, default=512)
     ap.add_argument("--model", type=Path, default=MODEL, help="part 1 of the streamed model's GGUF")
-    ap.add_argument("--packed", default=ENV["LLAMA_MOE_STREAM_PACKED"], help="its packed experts (moe_pack.py --format 3)")
-    ap.add_argument("--out", default=str(Path.home() / "tmp" / "llama_bindings" / "m5_probe.json"))
+    ap.add_argument("--packed", default=ENV["LLAMA_MOE_STREAM_PACKED"], help="its packed experts (llmvp.py --pack-experts)")
+    ap.add_argument("--out", default=str(Path.home() / "tmp" / "llmvp_onboarding" / "stream_gate.json"))
     a = ap.parse_args()
     ENV["LLAMA_MOE_STREAM_PACKED"] = str(a.packed)
     if a.which == "ouro":
@@ -122,6 +123,7 @@ def main() -> None:
         print("ouro", json.dumps(res["ouro"])[:600], flush=True)
         res["identical"] = res["ref"].get("text", "").strip() == res["ouro"].get("text", "\0").strip()
         print("IDENTICAL" if res["identical"] else "DIFFERENT")
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(res, indent=1))
 
 

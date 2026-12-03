@@ -12,7 +12,7 @@ from early in a long registry) so a corrupted window shows as a wrong answer, no
   concurrent   the same N prompts, `--conc` at once (co-batched; texts may move with timing, answers must not)
   session      a three-turn full-replay session: a registry, then two needles asked back from it
 
-One worker per arm (one binding per process), LLMVP's real backend in process, as dev/llama_bindings/m3_parity.py
+One worker per arm (one binding per process), LLMVP's real backend in process, as llmvp/onboarding/parity.py (llmvp.py --parity)
 does. The reference arm is the full profile on full-size caches (--set model.swa_full=true ...).
 
     python dev/llama_bindings/m3d_window.py --config gemma-4-12b-3060 --binding ouro --label windowed \\

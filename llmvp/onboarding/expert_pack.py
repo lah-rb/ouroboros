@@ -5,8 +5,11 @@ Builds moe_pack.cpp and runs it for every layer that has expert tensors (the cod
 there). The encoder decodes every piece again and compares it with its source before writing, so a .pack file that
 exists is exact. The manifest lists each layer's sizes.
 
-    python -u dev/moe_stream/moe_pack.py --model /mnt/stream/mimo-v2.6-pro-rl --out /mnt/stream/mimo-v2.6-pro-rl-pack
-                                         [--layers 35] [--threads 24]
+    cd llmvp && .venv/bin/python -u llmvp.py --pack-experts --model /mnt/stream/mimo-v2.6-pro-rl \
+        --out /mnt/stream/mimo-v2.6-pro-rl-pack3
+        [--layers 35] [--threads 24] [--format 3]
+
+Format 3 (the default since 2026-12-03) is what the streaming loader's LLAMA_MOE_STREAM_PACKED reads in production.
 """
 
 from __future__ import annotations
@@ -48,7 +51,7 @@ def main() -> None:
     ap.add_argument("--layers", default="", help="comma-separated; default all")
     ap.add_argument("--threads", type=int, default=24)
     ap.add_argument("--sample-step", type=int, default=24, help="the tables are built from every this-many-th expert")
-    ap.add_argument("--format", type=int, default=2, choices=(1, 2, 3),
+    ap.add_argument("--format", type=int, default=3, choices=(1, 2, 3),
                     help="1: chunks of 32 blocks (step 25); 2: chunks of 8 in groups (step 26); 3: as 2, code tables by exponent, chunks bit by bit (step 31)")
     a = ap.parse_args()
     BUILD.mkdir(parents=True, exist_ok=True)

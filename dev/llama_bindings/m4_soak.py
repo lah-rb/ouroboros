@@ -15,7 +15,7 @@ failures, drift within --max-drift-mb-h.
 
 Two ways to drive it:
   --url      a live server (launched by the operator's usual means, running `model.llama_backend: ouro`)
-  --config   LLMVP's backend IN PROCESS (as m3_parity.py loads it), the binding chosen by --binding; nothing global
+  --config   LLMVP's backend IN PROCESS (as llmvp/onboarding/parity.py loads it), the binding chosen by --binding; nothing global
              is touched (no active_config pointer, no port), and RSS / VRAM are this process's own
 
     python dev/llama_bindings/m4_soak.py --config muse-glimmer-30b-cuda --binding ouro --hours 2 --out DIR
@@ -301,7 +301,7 @@ def main() -> None:
     if a.config:
         import os
 
-        os._exit(0 if summary["passed"] else 1)  # skip native finalizers, as m3_parity.py does
+        os._exit(0 if summary["passed"] else 1)  # skip native finalizers, as llmvp/onboarding/parity.py does
     sys.exit(0 if summary["passed"] else 1)
 
 

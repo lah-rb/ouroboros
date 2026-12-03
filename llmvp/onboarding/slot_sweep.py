@@ -14,7 +14,8 @@ pinned, the e16wd environment), overridden for slots, context and lean, so the V
   --trace   samples every 0.25 s instead: each card's total and THIS process's own share, with the phases' times
             (2026-12-02: whether card 0's spikes in the sweep were the model's; they were not)
 
-    python dev/moe_stream/slot_sweep.py [--config mimo-v2.6-pro] --slots 12 --ctx 98304 --lean 1 --out ~/tmp/slot_sweep
+    cd llmvp && .venv/bin/python llmvp.py --slot-sweep [--config mimo-v2.6-pro] --slots 12 --ctx 98304 --lean 1 \
+        --out ~/tmp/slot_sweep
 
 Results and reading: dev/llama_bindings/RESULTS.md, "M5: expert slots against context and speed".
 """
@@ -34,7 +35,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 LLMVP = HERE.parents[1] / "llmvp"
-DOC = (HERE / "MIMO_1T_STREAMING.md").read_text()[:16000]
+# the warm-up and measured prompts read the head of the streaming write-up (a fixed, long technical text)
+DOC = (HERE.parents[1] / "dev" / "moe_stream" / "MIMO_1T_STREAMING.md").read_text()[:16000]
 Q_WARM = "In two sentences, what is the document above about?"
 Q_MEASURE = ("Write a detailed, multi-section technical tutorial (at least 1,500 words) that teaches an engineer how to "
              "reproduce the setup described in the document above, step by step, with the reasoning behind each choice.")

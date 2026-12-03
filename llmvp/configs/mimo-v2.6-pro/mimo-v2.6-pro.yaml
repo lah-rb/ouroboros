@@ -9,7 +9,7 @@
 # defer), read-ahead and upload-ahead, a 96 GiB loader RAM cache. Exact = the same output as the
 # unstreamed model; no routing lean (a lean of 0.5 is ~1.7x faster at +0.3 % perplexity: the
 # operator's call). Reproduces the tree's own llama-completion byte for byte through ouro_llama
-# (dev/llama_bindings/m5_probe.py).
+# (llmvp.py --stream-gate).
 #
 # HOLDS BOTH CARDS (~22 GB each): nothing else may run on the GPUs while it serves. One bundle per
 # process, so it is its own LLMVP process (no swap to or from the fork-b11372 configs).

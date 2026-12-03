@@ -2,7 +2,7 @@
 """Packed expert weights: fewer bytes up the links, decoded on the cards. 2026-11-29, step 25 in README.md. Lossless.
 
 With LLAMA_MOE_STREAM_PACKED=<dir> the loader takes every streamed layer's experts from <dir>/blk.<layer>.pack
-(dev/moe_stream/moe_pack.cpp: each weight as the two halves the two cards hold, Huffman-coded, about 0.91 of the
+(llmvp/onboarding/moe_pack.cpp, was dev/moe_stream/: each weight as the two halves the two cards hold, Huffman-coded, about 0.91 of the
 bytes) instead of the GGUF. A load reads the expert's record (into its RAM cache slot, which is that much smaller),
 copies each piece to its card and decodes it there into the cache slot; all of a load's copies and decodes are
 launched without waiting and waited for once. The read-ahead and the upload-ahead work on packed records unchanged.

@@ -278,8 +278,41 @@ def run_collect_training():
     return asyncio.run(collect())
 
 
+# Onboarding tools (2026-12-03; operator: "move slot_sweep.py m5_probe.py m3_parity.py and
+# moe_pack.py into LLMvp flags"). Each flag hands every OTHER argument to its module's own
+# parser, so `llmvp.py --slot-sweep --help` lists the tool's options. Run for a streamed MoE
+# model in configs/reference.yaml's order (S2 pack, S3 gate, S6 sweep, S7 parity).
+ONBOARDING_FLAGS = {
+    "--pack-experts": "expert_pack",
+    "--stream-gate": "stream_gate",
+    "--parity": "parity",
+    "--slot-sweep": "slot_sweep",
+}
+
+
+def run_onboarding(flag: str) -> int:
+    """Run the onboarding tool behind ``flag`` with the rest of the command line."""
+    import importlib
+
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    module = importlib.import_module(f"onboarding.{ONBOARDING_FLAGS[flag]}")
+    sys.argv = [f"llmvp.py {flag}"] + [a for a in sys.argv[1:] if a != flag]
+    rc = module.main()
+    return int(rc or 0)
+
+
 def main():
     """Main CLI entry point that delegates to api/main.py or runs preprocessing/tests/benchmark"""
+    # Onboarding tools first: an onboarding flag must never fall through to a server start
+    onboarding = [f for f in ONBOARDING_FLAGS if f in sys.argv]
+    if len(onboarding) > 1:
+        print(f"one onboarding tool at a time: {' '.join(onboarding)}")
+        return 2
+    if onboarding:
+        return run_onboarding(onboarding[0])
+
     # Handle --prep flag before importing api modules
     if "--prep" in sys.argv:
         return 0 if run_preprocessing() else 1

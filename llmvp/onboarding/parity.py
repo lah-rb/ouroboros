@@ -25,7 +25,8 @@ same scenario in order:
 The fork worker runs the fork's Python with LD_LIBRARY_PATH on the bundle, so both workers compute with the same
 libraries. Gate: every sequential scenario's text identical across the two.
 
-    python dev/llama_bindings/m3_parity.py --bundle fork-b11372 --config muse-glimmer-30b-cuda
+    cd llmvp && .venv/bin/python llmvp.py --parity --bundle fork-b11372 --config muse-glimmer-30b-cuda
+    cd llmvp && .venv/bin/python llmvp.py --parity --bundle moe-stream --config mimo-v2.6-pro --only ouro
 """
 
 from __future__ import annotations

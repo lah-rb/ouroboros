@@ -249,7 +249,8 @@
 # MIMO_1T_STREAMING.md is the mechanism and its history). Steps 1–5 and 8 above
 # still apply; the S-steps below add to them or replace them. Taken from
 # onboarding MiMo-V2.6-Pro (1.02T, 2026-12-01..03; dev/llama_bindings/RESULTS.md
-# M5). Start a new config from configs/mimo-v2.6-pro/mimo-v2.6-pro.yaml.
+# M5). Start a new config from configs/mimo-v2.6-pro/mimo-v2.6-pro.yaml. The
+# tools are llmvp.py flags (llmvp/onboarding/; `llmvp.py <flag> --help`).
 #
 # ── S1. FIT: DO THE SLOT ARITHMETIC FROM THE HEADERS ─────────────────
 #   python3 dev/gguf_geometry.py <part-1.gguf>
@@ -273,8 +274,8 @@
 # GGUF parts go on /mnt/stream (three-member RAID0, 17.9 GB/s with
 # iommu.passthrough=1; dev/moe_stream/reboot/). Pack the MXFP4 experts
 # losslessly, CPU only:
-#   python -u dev/moe_stream/moe_pack.py --model <gguf dir> \
-#       --out /mnt/stream/<name>-pack3 --format 3
+#   cd llmvp && .venv/bin/python -u llmvp.py --pack-experts \
+#       --model <gguf dir> --out /mnt/stream/<name>-pack3      # format 3
 # The encoder decodes every piece back against its source before writing,
 # so a .pack that exists is exact (MiMo-V2.6-Pro: 0.906 of raw).
 # A superseded pack set may be deleted, since it is rebuildable from the GGUF;
@@ -288,7 +289,7 @@
 #       --tree ~/build/moe_stream/llama.cpp --no-build-tree \
 #       --patches dev/moe_stream/patch_*.py
 # Gate:
-#   python dev/llama_bindings/m5_probe.py --model <part-1.gguf> \
+#   .venv/bin/python llmvp.py --stream-gate --model <part-1.gguf> \
 #       --packed /mnt/stream/<name>-pack3
 # It runs the tree's llama-completion and ouro_llama over the bundle at the
 # same settings, 64 tokens greedy, and the TEXT MUST BE IDENTICAL.
@@ -338,8 +339,8 @@
 #   configs.
 #
 # ── S6. MEASURE (in place of step 6's --probe-context) ───────────────
-#   python dev/moe_stream/slot_sweep.py --config <cfg> --slots S --ctx C \
-#       [--lean L] [--boot-only] [--trace]
+#   .venv/bin/python llmvp.py --slot-sweep --config <cfg> --slots S \
+#       --ctx C [--lean L] [--boot-only] [--trace]
 # Each point is one fresh process on the real backend. It reports boot VRAM,
 # then a warm-up, then prompt-read and generation tok/s and the per-card peak.
 # Calibrate with --boot-only first (MiMo-V2.6-Pro: 25.8 MiB per 1k context a
@@ -356,7 +357,7 @@
 #   dev/moe_stream/lean_quality.py (perplexity / KLD).
 #
 # ── S7. SCENARIOS THROUGH LLMVP ──────────────────────────────────────
-#   python dev/llama_bindings/m3_parity.py --config <cfg> \
+#   .venv/bin/python llmvp.py --parity --config <cfg> \
 #       --bundle moe-stream --only ouro
 # Stateless, both reasoning levels, a three-turn session, snapshot, flow,
 # rebuild; grammar and vision as the model warrants (a GBNF answer degenerated

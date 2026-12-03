@@ -360,7 +360,8 @@ Levers not yet pulled:
    ```
    hf download ggml-org/MiMo-V2.6-Pro-RL-GGUF --include "MiMo-V2.6-Pro-RL-MXFP4-*" \
        --local-dir ~/models/moe_stream/mimo-v2.6-pro-rl
-   python dev/moe_stream/moe_pack.py --format 3 --out /mnt/stream/mimo-v2.6-pro-rl-pack3   # the packed experts (format 3)
+   cd llmvp && .venv/bin/python -u llmvp.py --pack-experts --model ~/models/moe_stream/mimo-v2.6-pro-rl \
+       --out /mnt/stream/mimo-v2.6-pro-rl-pack3   # the packed experts (format 3)
    ```
 3. Run. First pause the mission and stop LLMVP so the GPUs are free. Then:
    ```
@@ -385,7 +386,7 @@ Files in `dev/moe_stream/`:
 - `README.md`: lab notes, steps 1–46.
 - `diskbench.py`, `validate_olmoe.py`, `run_mimo.py`, `measure_mimo.py`, `readpath_bench.py`, `resolve_merge.py`, `patch_tensor_split.py`, `patch_chunked_reads.py`, `patch_upload_overlap.py`, `resplit_by_tensor.py`.
 - Since 2026-11-28: `stripe_window.py` (arms in one window), `readahead_bench.py` (read-ahead and three-drive read bench, CPU only), `patch_fadvise_random.py`, `patch_direct_chunked.py`, `patch_parallel_upload.py`, `patch_ram_cache.py`, `patch_uring.py`, `patch_uring_fifo.py`.
-- Since 2026-11-29: `link_sampler.py`, `perf_profile.py` (the host profile), `patch_log_routing.py` and `routing_predict.py` (how well the routing can be guessed), `patch_prefetch.py` (reading ahead), `upload_bench.cpp` / `.py` (the copy benchmark), `patch_stall_split.py`, `patch_deferred_upload.py`, `reboot/` (the scripts and checklist of the restart), `patch_upload_ahead.py`, `patch_route_lean.py`, `lean_quality.py`, `patch_packed.py`, `moe_pack.cpp` / `moe_pack.py` (the packer), `unpack_bench*.cu`, `entropy_bounds.py`, `nvcomp_bench.cu` / `.py`, `slot_sim.py`, `slot_policy.py`, `cache_aware_sim.py`.
+- Since 2026-11-29: `link_sampler.py`, `perf_profile.py` (the host profile), `patch_log_routing.py` and `routing_predict.py` (how well the routing can be guessed), `patch_prefetch.py` (reading ahead), `upload_bench.cpp` / `.py` (the copy benchmark), `patch_stall_split.py`, `patch_deferred_upload.py`, `reboot/` (the scripts and checklist of the restart), `patch_upload_ahead.py`, `patch_route_lean.py`, `lean_quality.py`, `patch_packed.py`, `moe_pack.cpp` / `moe_pack.py` (the packer; since 2026-12-03 `llmvp/onboarding/moe_pack.cpp` and `expert_pack.py`, run as `llmvp.py --pack-experts`), `unpack_bench*.cu`, `entropy_bounds.py`, `nvcomp_bench.cu` / `.py`, `slot_sim.py`, `slot_policy.py`, `cache_aware_sim.py`.
 - Since 2026-11-30: `format3_sizes.py`, `pack_probe.py` (step 31), `lean_knee.py` (step 33), `dip_check.py` (step 35), `hint_variants.py`, `patch_hint_onecopy.py`, `patch_hint_topk.py`, `patch_meta_graph_cache.py`, and for diagnosis only `patch_hint_diag.py`, `patch_meta_timing.py`, `patch_argsort_shared.py`, `argsort_bench.cu` (step 36), `patch_guess_slot.py` (step 37), `measure_followup.py` (step 38), `patch_skip_waves.py` (step 39), `patch_wave_reads.py`, `patch_wave_sumk.py` (step 41).
 - Since 2026-12-01: `followup_table.py` (a follow-up window's table and chat-turn times, step 42), `patch_wave_defer.py` (step 43), `patch_gpu_route.py`, `spin_test.cu`, `spin_test2.cu` (step 44: the routing on the cards and the deadlocks it met), `patch_gpu_waves.py`, `patch_route_prepare.py` (step 45), `patch_route_poll.py` (step 44's diagnosis); `measure_mimo.py --batch` (step 46).
 - `results/`.
