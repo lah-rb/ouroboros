@@ -1,0 +1,21 @@
+per_layer_token_embd.weight: [256, 768022850], 6144182800 blocks, 733 chunks, 16 workers; 202.76 GB in, 393.23 GB out
+11:29:05   5.5 %  1.03 GB/s written
+11:29:20  10.9 %  1.19 GB/s written
+11:29:34  16.4 %  1.28 GB/s written
+11:29:46  21.8 %  1.39 GB/s written
+11:29:58  27.3 %  1.45 GB/s written
+11:30:12  32.8 %  1.46 GB/s written
+11:30:23  38.2 %  1.51 GB/s written
+11:30:38  43.7 %  1.50 GB/s written
+11:30:53  49.2 %  1.50 GB/s written
+11:31:03  54.6 %  1.54 GB/s written
+11:31:18  60.1 %  1.53 GB/s written
+11:31:29  65.5 %  1.56 GB/s written
+11:31:45  71.0 %  1.54 GB/s written
+11:31:56  76.5 %  1.56 GB/s written
+11:32:08  81.9 %  1.57 GB/s written
+11:32:23  87.4 %  1.57 GB/s written
+11:32:35  92.8 %  1.58 GB/s written
+11:32:48  98.3 %  1.58 GB/s written
+11:32:50 100.0 %  1.59 GB/s written
+done in 247 s; header reads back as BF16; 64 sampled blocks match

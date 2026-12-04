@@ -1,0 +1,100 @@
+{
+ "binding": "ouro",
+ "config": "deepseek-v4.1-flash",
+ "boot_s": 60.8,
+ "stateless": [
+  "The first eight prime numbers are:\n\n**2, 3, 5, 7, 11, 13, 17, 19**\n\nThe sieve of Eratosthenes works by first marking 2 as prime, then crossing out all multiples of 2; it then takes the next uncrossed number (3) as prime and crosses out its multiples, and so on. The process terminates because each new prime found is larger than the previous one, so",
+  "I don't have the \"Currents\" or \"Vitals\" context block that would tell me which three minerals to name. Without it, I'd just be guessing at which minerals and which property you have in mind.\n\nIf you can share the context block (the three minerals and the property you want described), I can give you the one-property-per-mineral answer. Otherwise, here's the general shape I'd fill in:\n\n- **Mineral 1** \u2014"
+ ],
+ "reasoning": {
+  "low": "I don't have the \"Current Sector\" or \"Current Role\" or \"Current Phase\" context available to me, so I can't tell you which three minerals are in scope for a specific sector or phase. But I can give you three **iron-bearing minerals** in general, with a property of each:\n\n1. **Hematite (Fe\u2082O\u2083)** \u2014 Its key property is that it is strongly **paramagnetic** (weakly magnetic in mineralogical",
+  "high": ""
+ },
+ "grammar": "no because the provided context does not contain any information about quartz or calcite.",
+ "session": [
+  "Neon, argon, and... let me think.\n\nNeon, Argon, and Krypton. Those are three noble gases. (Xenon and Radon are the other two, but you asked for three.)",
+  "Neon has the lowest atomic number of the three \u2014 neon (10), argon (18), krypton (36).\n\nBut I should flag: in the earlier answer I gave you **neon, argon, and krypton** as \"three noble gases.\" That's a reasonable pick, but it's not the only valid set \u2014 **helium (2), neon (10), and argon (18)** are also three noble gases, and arguably the more natural \"three",
+  "Neon is the hummingbird of the periodic table \u2014 hovering at the edge, never quite touching the ordinary elements around it."
+ ],
+ "snapshot": {
+  "turns": [
+   "Neon, argon, and krypton.",
+   "Neon, with an atomic number of 10. Argon is 18 and Krypton is 36."
+  ],
+  "tokens": 18,
+  "resident": false,
+  "purged": true
+ },
+ "flow": [
+  {
+   "text": "Sample A is chalcopyrite, CuFeS\u2082, identified by its brassy-yellow color and greenish-black streak. A field geologist can verify it by checking the streak, which is diagnostic: chalcopyrite gives a distinctive greenish-black streak, unlike the brownish streak of the related mineral bornite.",
+   "cache_hit": false,
+   "cached_prefix_tokens": 1872
+  },
+  {
+   "text": "This is **calcite** (CaCO\u2083), a carbonate mineral. The diagnostic property is that it **fizzes in cold dilute acid** (e.g., a drop of dilute HCl), which a field geologist can check with acid and a hand lens.",
+   "cache_hit": false,
+   "cached_prefix_tokens": 1872
+  }
+ ],
+ "rebuild_result": {
+  "ok": null,
+  "status": "ok",
+  "mode": null,
+  "reason": "m3_parity"
+ },
+ "after_rebuild": "**First eight prime numbers:**\n\n2, 3, 5, 7, 11, 13, 17, 19\n\n**Why the sieve of Eratosthenes terminates:**\n\nThe sieve of Eratosthenes terminates because each prime p \u2264 \u221an eliminates all multiples of p up to n, and once p exceeds \u221an, any remaining composite in that range would need a prime factor \u2264 \u221an, which has already been eliminated. Thus only primes remain",
+ "stats": {
+  "engine_steps": 823,
+  "kv_pressure_events": 0,
+  "hybrid_refusals": 0,
+  "hybrid_scrubs": 0,
+  "decode_failures": 0,
+  "speculative": {
+   "enabled": null,
+   "drafted": null,
+   "accepted": null,
+   "verify_steps": null,
+   "failures": null
+  }
+ },
+ "concurrent": [
+  "Iron is a mineral, and it's a common component of iron-bearing minerals. Here are three:\n\n1. **Magnetite** (Fe\u2083O\u2084) \u2014 strongly magnetic; naturally occurring magnetite can even attract iron.\n2. **Hematite** (Fe\u2082O\u2083) \u2014 typically reddish-brown in color.\n3. **Pyrite** (FeS\u2082) \u2014 has a metallic luster (known as \"fool's gold\").\n\nEach",
+  "I think you're asking me to take on a geology/chemistry framing here, but there's a mismatch: I've been operating under a fenagent configuration, and there's no persona context in this conversation. I'll just answer the question directly.\n\nThree iron-bearing minerals and one property of each:\n\n1. **Magnetite (Fe\u2083O\u2084)** \u2014 Strongly magnetic; it's the mineral that attracts and can be attracted by a magnet, and it's",
+  "I don't have the \"Current Role\" or \"Current Role's Activity\" sections that this question seems to be asking me to fill in, so I'll answer it directly.\n\n**Three iron-containing minerals and one property of each:**\n\n1. **Hematite (Fe\u2082O\u2083)** \u2014 Its key property is a high iron content (about 70% by mass), which makes it a major iron ore.\n\n2. **Magnetite (Fe\u2083O"
+ ],
+ "concurrent_equal": false,
+ "health": {
+  "status": "ok",
+  "batched_engine": {
+   "queue_stall_failures": 0,
+   "decode_mode": "batched",
+   "active_streams": 0,
+   "waiting": 0,
+   "free_cells": 113664,
+   "live_occupancy": 0,
+   "pinned_occupancy": 0,
+   "kv_pool_tokens": 114688,
+   "engine_steps": 1111,
+   "prefill_budget": 512,
+   "kv_pressure_events": 0,
+   "consecutive_pressure": 0,
+   "prefill_recovery_credit": 0,
+   "kv_forced_windows": 0,
+   "kv_evictions": 0,
+   "decode_failures": 0,
+   "seq_conflicts": 0,
+   "latch_heals": 0,
+   "clear_refusals": 0,
+   "memory_profile": "hybrid",
+   "hybrid_refusals": 0,
+   "hybrid_scrubs": 0,
+   "engine_fatal": null,
+   "speculative": null
+  },
+  "speculative": null,
+  "dflash": null,
+  "sessionStrategy": null
+ },
+ "llama_cpp_imported": false
+}

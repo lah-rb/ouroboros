@@ -271,6 +271,21 @@
 # that tensor split's name rules match its expert tensors
 # (dev/moe_stream/patch_tensor_split.py; upstream refuses -sm tensor on
 # OLMoE, so a gate model may need another arch).
+# What DeepSeek-V4.1-Flash-1017 added (2026-12-04, dev/moe_stream/ds41_port/):
+# • A new architecture may be missing from the streaming tree. deepseek41 was,
+#   so the patch was ported onto a newer upstream in a separate tree
+#   (~/build/moe_stream_ds41, bundle moe-stream-ds41), gated against resident
+#   logits on a bias-free MoE first (gate_qwen.sh). The model's graph also
+#   needs a build_moe_stream_hint(...) call before build_moe_ffn, or the
+#   routing lean silently does nothing (nullptr next-layer weights when the
+#   read-ahead does not fit the architecture).
+# • A single KV head (DeepSeek's cache) cannot be divided by tensor split, so
+#   the KV sits WHOLE on each card: count it at full size per card
+#   (DeepSeek-V4.1: ~85 MiB a 1k tokens a card, the header's 80 KiB a token).
+# • Check each tensor's bytes against its type. A GGUF made with a vendor's
+#   llama.cpp PR can use a type ID that upstream later gave another meaning:
+#   unsloth's DeepSeek-V4.1 engram is their MXFP8 under type 43, upstream's
+#   plain F8_E4M3 (dev/moe_stream/ds41_engram_bf16.py rewrote it as BF16).
 #
 # ── S2. WEIGHTS ON THE STRIPE, EXPERTS PACKED ────────────────────────
 # GGUF parts go on /mnt/stream (three-member RAID0, 17.9 GB/s with
@@ -282,6 +297,8 @@
 # so a .pack that exists is exact (MiMo-V2.6-Pro: 0.906 of raw).
 # A superseded pack set may be deleted, since it is rebuildable from the GGUF;
 # a GGUF only on the operator's word.
+# A GGUF with types the live tree's gguf-py does not know needs
+# MOE_STREAM_TREE=<the tree that does> in front of --pack-experts.
 #
 # ── S3. THE BUNDLE, THEN THE GATE: OURO REPRODUCES THE TREE ──────────
 # One `moe-stream` bundle serves every streamed model. Rebuild it only when
@@ -294,7 +311,8 @@
 #   .venv/bin/python llmvp.py --stream-gate --model <part-1.gguf> \
 #       --packed /mnt/stream/<name>-pack3
 # It runs the tree's llama-completion and ouro_llama over the bundle at the
-# same settings, 64 tokens greedy, and the TEXT MUST BE IDENTICAL.
+# same settings, 64 tokens greedy, and the TEXT MUST BE IDENTICAL. For another
+# streaming tree add --tree <tree> --bundle <its bundle>.
 # State `swa_full: False`. llama.cpp's C default is TRUE (the tools default
 # it off), and full-size sliding-window caches do not fit beside the slots:
 # M5's first probe ran out of memory on exactly that.
@@ -371,6 +389,10 @@
 #     MiMo-V2.6-Pro: 0.5 free, 1 +1.6 %, 2 +8.2 %
 #     v2.6-Flash: 0.5 ~1 %, 1 +2.0 %, 2 +5.4 %
 #   Both have the same divergence at 0.5 and 1 (dev/llama_bindings/RESULTS.md).
+#   For another tree add --bin-dir <tree>/build/bin. Each text must give at
+#   least 2 × 512 tokens a chunk with the model's OWN tokenizer: DeepSeek's
+#   reads text_reasoning as 849 tokens, so its reasoning slot uses
+#   text_reasoning2 (labelled <model>_reasoning so lean_knee pools it).
 #
 # ── S7. SCENARIOS THROUGH LLMVP ──────────────────────────────────────
 #   .venv/bin/python llmvp.py --parity --config <cfg> \
@@ -383,7 +405,9 @@
 # Thinking and answer must both be non-empty (step 3b), and the speed should
 # match S6. Give it a cap the model's reasoning can finish under: v2.6-Flash at
 # "high" spent a 4,000-token cap reasoning and answered nothing (MiMo's habit,
-# as on Pro).
+# as on Pro). Without the server: run_completion in process, content from the
+# result, thinking from get_tracker()._last_thinking
+# (dev/moe_stream/results/ds41_onboarding_20261204/extract_probe.json).
 #
 # ── S8. TIER READINESS ───────────────────────────────────────────────
 # A streamed model's turns are slow (MiMo-V2.6-Pro lean 1: generation 6.1

@@ -735,3 +735,45 @@ The weights (`/mnt/stream/mimo-v2.6-flash-rl`, 161 GB) and the pack (`-pack3`, 1
   Flash than on Pro. Free-generation task accuracy is still not measured, on either model.
 - **A family result, not a general one:** the router behaves the same in two MiMo sizes. Any other model's lean cost
   must be measured on that model before any lean is set for it.
+
+## The streamed-model procedure applied: DeepSeek-V4.1-Flash-1017 (2026-12-04)
+
+The operator (2026-12-04): "Go ahead and remove the leftovers then start onboarding the streaming model." The
+comparison target for MiMo-V2.6-Pro in the contemplator league (2026-12-03). Records are in
+`dev/moe_stream/results/ds41_onboarding_20261204/`; the port of the streaming patch is in `dev/moe_stream/ds41_port/`;
+the config is `configs/deepseek-v4.1-flash`.
+
+| step | result |
+|---|---|
+| download | unsloth UD-Q8_K_XL, 508.4 GB, all nine shards sha256-verified (12-04 10:06) |
+| S1 fit | `deepseek41`: 40 MoE layers × 384 experts (6 used); experts 288.8 GB MXFP4 (the QAT's own bits), Engram 197.2 GB, dense 16.2 GB BF16; a slot is 18.8 MB |
+| tree | `deepseek41` is not in the live streaming tree: the patch was ported onto upstream `e5cd6e34b` (`~/build/moe_stream_ds41`), gated against resident logits (`ds41_port/README.md`) |
+| engram | unsloth's type 43 is their MXFP8, upstream's F8_E4M3: rewritten losslessly as BF16 (393.2 GB, 247 s); load `split-bf16engram/` |
+| S2 pack | `--pack-experts` (with `MOE_STREAM_TREE`): 262.9 GB, 0.9105 of raw, 3.3 min |
+| S3 gate | bundle `moe-stream-ds41`; `--stream-gate --tree … --bundle …`: **IDENTICAL** |
+| S4 family | `deepseek41`: byte for byte against the GGUF's template at every level, with and without a system message, in history; extraction proved on a real completion |
+| S5 config | derived from MiMo's; `windowed_batched`; the model card's sampling (temperature 1.0, top_p 1.0) |
+| S6 measure | below |
+| S7 scenarios | `--parity --only ouro`: stateless, session, snapshot, flow, grammar, rebuild all coherent; no decode failures, pressure or sequence conflicts |
+
+**S6.**
+- **Calibration:** a slot is 358 MiB a card. The KV is ~85 MiB a 1k tokens a card: the header's 80 KiB a token, held
+  WHOLE on each card, since one KV head cannot be divided by tensor split. Dense weights plus buffers take ~10.9 GB
+  on card 0.
+
+| slots | context | read tok/s | gen tok/s | card 0 free after the reserve |
+|---|---|---|---|---|
+| 9 | 114,688 | 55.5 | 6.27 | 109 MiB (too tight for the desktop's swings) |
+| **8** | **114,688** | **53.0** | **5.73** | **670 MiB (the config)** |
+| 20 | 65,536 | 60.2 | 7.54 | 568 MiB |
+| 28 | 32,768 | 60.7 | 8.36 | 468 MiB |
+
+- Each point read a ~4,900-token prompt and generated 512 tokens, exact.
+- **Against MiMo-V2.6-Pro** at its tier setting (12 slots, 112k): ~1.7× the generation speed (Pro ~3.4 tok/s exact)
+  and ~1.6× the prompt reading.
+- **Slots matter less than on MiMo:** tripling them (9 → 28) gains a third in generation.
+
+**S4 extraction** (`extract_probe.json`; the same physics question at both levels):
+- **medium** (effort 75): 820 characters of thinking, then a correct 386-character answer, in 59 s.
+- **low** (chat mode): a correct answer, no thinking.
+- No think tag leaked into either answer.

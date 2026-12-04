@@ -1,0 +1,37 @@
+{
+ "config": "deepseek-v4.1-flash",
+ "slots": 28,
+ "ctx": 32768,
+ "lean": null,
+ "reasoning": null,
+ "gen_tokens_cap": 512,
+ "boot_s": 57.6,
+ "vram_after_boot": [
+  23597,
+  23242
+ ],
+ "warm": {
+  "fresh_prompt_tokens": 4869,
+  "prefill_s": 86.4,
+  "gen_tokens": 128,
+  "decode_s": 22.6,
+  "read_tok_s": 56.4,
+  "gen_tok_s": 5.66
+ },
+ "measured": {
+  "fresh_prompt_tokens": 4901,
+  "prefill_s": 80.8,
+  "gen_tokens": 512,
+  "decode_s": 61.2,
+  "read_tok_s": 60.7,
+  "gen_tok_s": 8.36
+ },
+ "vram_after_run": [
+  23655,
+  23300
+ ],
+ "vram_peak": [
+  23655,
+  23300
+ ]
+}

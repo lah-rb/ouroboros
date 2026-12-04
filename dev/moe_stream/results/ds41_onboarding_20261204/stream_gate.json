@@ -1,0 +1,16 @@
+{
+ "ref": {
+  "text": " a member of the serpentine group of minerals. The mineral is most likely a member of the serpentine group of minerals. The mineral is most likely a member of the serpentine group of minerals. The mineral is most likely a member of the serpentine group of minerals. The mineral is most likely a member of the\n\n",
+  "rc": 0,
+  "s": 30.4,
+  "stderr_tail": "enalty = 0.000, presence_penalty = 0.000\n\tdry_multiplier = 0.000, dry_base = 1.750, dry_allowed_length = 2, dry_penalty_last_n = 64\n\ttop_k = 40, top_p = 1.000, min_p = 0.050, xtc_probability = 0.000, xtc_threshold = 0.100, typical_p = 1.000, top_n_sigma = -1.000, temp = 0.000\n\tmirostat = 0, mirostat_lr = 0.100, mirostat_ent = 5.000, adaptive_target = -1.000, adaptive_decay = 0.900\n0.17.508.375 I sampler chain: logits -> ?penalties -> ?dry -> ?top-n-sigma -> top-k -> ?typical -> ?top-p -> min-p -> ?xtc -> temp-ext -> greedy \n0.17.508.375 I generate: n_ctx = 8192, n_batch = 512, n_predict = 64, n_keep = 0\n0.17.508.375 I \n0.25.095.514 I common_perf_print:    sampling time =       8.96 ms\n0.25.095.515 I common_perf_print:    samplers time =       3.07 ms /    94 tokens\n0.25.095.518 I common_perf_print:        load time =    2558.58 ms\n0.25.095.519 I common_perf_print: prompt eval time =    2558.34 ms /    30 tokens (   85.28 ms per token,    11.73 tokens per second)\n0.25.095.519 I common_perf_print:        eval time =    5018.82 ms /    63 runs   (   79.66 ms per token,    12.55 tokens per second)\n0.25.095.520 I common_perf_print:       total time =    7587.34 ms /    93 tokens\n0.25.095.520 I common_perf_print: unaccounted time =       1.21 ms /   0.0 %      (total - sampling - prompt eval - eval) / (total)\n0.25.095.521 I common_perf_print:    graphs reused =         62\n0.25.095.522 I common_perf_print:   graph reallocs =          0    /     0        (same size) / (changed size)\n"
+ },
+ "ouro": {
+  "text": " a member of the serpentine group of minerals. The mineral is most likely a member of the serpentine group of minerals. The mineral is most likely a member of the serpentine group of minerals. The mineral is most likely a member of the serpentine group of minerals. The mineral is most likely a member of the",
+  "n_prompt": 30,
+  "n_gen": 64,
+  "load_s": 17.1,
+  "gen_s": 7.8
+ },
+ "identical": true
+}

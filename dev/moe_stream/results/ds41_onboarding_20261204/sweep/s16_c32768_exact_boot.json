@@ -1,0 +1,17 @@
+{
+ "config": "deepseek-v4.1-flash",
+ "slots": 16,
+ "ctx": 32768,
+ "lean": null,
+ "reasoning": null,
+ "gen_tokens_cap": 512,
+ "boot_s": 59.4,
+ "vram_after_boot": [
+  19294,
+  18938
+ ],
+ "vram_peak": [
+  19304,
+  18938
+ ]
+}

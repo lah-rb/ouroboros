@@ -1,0 +1,119 @@
+# DeepSeek-V4.1-Flash-1017 (DeepSeek; arch deepseek41: 40 MoE layers × 384 experts, 6 used, with Engram
+# n-gram tables and hyper-connections) STREAMED from NVMe on the box's two 3090s. Onboarded 2026-12-04 with
+# reference.yaml's streamed-model procedure (operator: "Go ahead and remove the leftovers then start
+# onboarding the streaming model"); the comparison target for MiMo-V2.6-Pro in the contemplator league
+# (operator 2026-12-03: "The smaller model to target for a tier run comparison is Deepseek v4.1 flash
+# 1017").
+#
+# Weights: unsloth UD-Q8_K_XL (sha256-verified). The experts are the QAT's own MXFP4 bits (288.8 GB),
+# packed losslessly to 0.9105 of their bytes on the stripe (/mnt/stream); the dense layers are BF16
+# (16.2 GB, resident on the cards). The Engram table, shipped as unsloth's MXFP8 (type 43 in their
+# PR, F8_E4M3 upstream), was rewritten losslessly as BF16 (dev/moe_stream/ds41_engram_bf16.py): it is
+# read row by row from disk through the mmap (upstream's lazy tensors), so it costs no VRAM.
+#
+# BUNDLE moe-stream-ds41: the streaming patch ported to upstream e5cd6e34b (dev/moe_stream/ds41_port/,
+# the live MiMo tree untouched). Reproduces the tree's own llama-completion byte for byte through
+# ouro_llama (llmvp.py --stream-gate --tree ~/build/moe_stream_ds41/llama.cpp --bundle moe-stream-ds41).
+#
+# HOLDS BOTH CARDS: nothing else may run on the GPUs while it serves. One bundle per process.
+#
+# Slots and context (S6, 2026-12-04; dev/llama_bindings/RESULTS.md): a slot is 358 MiB a card; the KV is
+# ~85 MiB a 1k tokens a card — the header's 80 KiB a token, held WHOLE on each card (one KV head: tensor
+# split cannot divide it, so it is mirrored); dense + buffers ~10.9 GB on card 0. 112k (MiMo's tier
+# window) leaves room for 8 slots: prompts read at 53 tok/s, generation 5.7 tok/s exact, card 0 keeps
+# 670 MiB after the driver's reserve. 20 slots / 64k: 60 / 7.5; 28 / 32k: 61 / 8.4.
+app:
+  host: "0.0.0.0"
+  port: 8008
+  log_level: "info"
+  cors_origins: ["*"]
+  backend_timeout: 1800
+
+graphql:
+  max_query_depth: 10
+  max_tokens: 114688
+  max_aliases: 50
+  introspection_enabled: true
+
+# The dsv4 cache keeps a 128-token sliding window and compressed layers; the restricted profile (whole-seq
+# ops, full-replay sessions, no snapshot/flow/reasoning bands) is the one MiMo's windowed caches run on.
+cache_strategy: windowed_batched
+model:
+  name: "deepseek-v4.1-flash"
+  family: "deepseek41"
+  path: /mnt/rockolmo2/deepseek-v4.1-flash-1017/split-bf16engram/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00001-of-00009.gguf
+  n_ctx: 114688
+  model_max_context: 1048576
+  n_gpu_layers: -1
+  split_mode: tensor
+  tensor_split: [1.0, 1.0]
+  seed: -1
+  verbose: false
+  flash_attn_type: "on"
+  n_batch: 512
+  n_ubatch: 512
+  swa_full: false
+  llama_backend: ouro
+  ouro_bundle: moe-stream-ds41
+  moe_stream: true
+  moe_stream_slots: 8  # 358 MiB a card each; 9 left card 0 109 MiB (no room for the desktop's swings)
+  moe_stream_io_threads: 8
+  moe_stream_direct: true
+  ouro_env:
+    # step 13: the loader
+    LLAMA_MOE_STREAM_READ_CHUNK_KB: "128"
+    LLAMA_MOE_STREAM_READ_THREADS: "32"
+    LLAMA_MOE_STREAM_OVERLAP: "1"
+    LLAMA_MOE_STREAM_PINNED: "1"
+    LLAMA_MOE_STREAM_DIRECT_CHUNKED: "1"
+    GGML_META_PARALLEL_SET: "1"
+    LLAMA_MOE_STREAM_RAM_CACHE_GB: "96"
+    # step 36: packed experts, upload-ahead. No read-ahead (PREFETCH / HINT_*): deepseek41 takes no
+    # lookahead router (with hyper-connections the next router's input is not the normed residual).
+    LLAMA_MOE_STREAM_PACKED: "/mnt/stream/deepseek-v4.1-flash-1017-pack3"
+    LLAMA_MOE_STREAM_UPLOAD_AHEAD: "1"
+    GGML_META_GRAPH_CACHE: "1"
+    # steps 39-43: prompts read in waves (skip, chunked, ahead, uncached, summed, deferred)
+    LLAMA_MOE_STREAM_SKIP_WAVES: "1"
+    LLAMA_MOE_STREAM_WAVE_CHUNK_KB: "1024"
+    LLAMA_MOE_STREAM_WAVE_AHEAD: "4"
+    LLAMA_MOE_STREAM_WAVE_NOCACHE: "1"
+    LLAMA_MOE_STREAM_WAVE_SUMK: "1"
+    LLAMA_MOE_STREAM_WAVE_DEFER: "1"
+  ctx_checkpoints: 0
+  flow_kv_cache: false
+  thinking_available: true
+  # no level / low -> chat mode (</think>); medium -> effort 75; high -> effort 100 (formats/deepseek41.yaml)
+  thinking: "per_request"
+
+prompt:
+  persona_file: "./knowledge/SOUL.md"
+
+generation:
+  # n_ctx, graphql.max_tokens and this move together (reference.yaml S5).
+  max_tokens_default: 114688
+  # the model card's recommendation (temperature 1.0, top_p 1.0)
+  temperature_default: 1.0
+  top_p: 1.0
+  top_k: 0
+  min_p: 0.0
+  repeat_penalty: 1.0
+  streaming_default: true
+
+knowledge:
+  tokens_bin: "./data/deepseek-v4.1-flash.tokens.bin"
+  token_limit: 16384
+
+resources:
+  cpu_threads: 16
+  max_concurrent_requests: 1
+
+tools: {}
+
+logging:
+  enabled: true
+  directory: "./logs"
+
+tier:
+  league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
+  status: not_yet_run
