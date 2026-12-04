@@ -132,6 +132,12 @@ class ThinkingSpec(BaseModel):
     # there is no reasoning; without this a re-rendered history (full-replay
     # sessions) drops the pair and the stream leaves the template.
     history_always_think: bool = False
+    # DeepSeek-V4.1 (2026-12-04): the template drops past reasoning
+    # (drop_thinking) and writes the CLOSE tag alone before every previous
+    # answer — '<｜Assistant｜></think>A1<｜end▁of▁sentence｜>' in both modes.
+    # History renders close tag + answer (any thinking passed is dropped),
+    # and the session strip replays the close tag before the clean answer.
+    history_close_only: bool = False
     # THINK-HOLD (laguna, 2026-08-02): ban the close tag for the first N
     # generated tokens whenever the generation prompt prefills the opener.
     # For families that treat the prefilled opener as ADVISORY and decide
@@ -226,6 +232,11 @@ class TraitsSpec(BaseModel):
 
     fold_system_into_first_user: bool = False
     supports_developer_role: bool = False
+    # DeepSeek-V4.1 (2026-12-04): the system role has its own opener
+    # (<｜System｜>), and the template writes it only when there is something
+    # to put in it — a system message, or the thinking-mode effort line. An
+    # empty system body renders NO frame at all, not an empty <｜System｜>.
+    omit_empty_system: bool = False
 
 
 class GenerationSpec(BaseModel):

@@ -122,7 +122,10 @@ def reasoning_span(
         opener = open_tag + ("\n" if getattr(_t, "open_tag_newline", True) else "")
         open_len = len(tokenize_text(tokenizer, opener, special=True))
         t0 = gen_start_pos - open_len
-        return (t0, "") if t0 >= 0 else None
+        # DeepSeek-V4.1 (history_close_only): the canonical past turn keeps the
+        # close tag alone before the answer — '<｜Assistant｜></think>A1'
+        replay = close_tag if getattr(_t, "history_close_only", False) else ""
+        return (t0, replay) if t0 >= 0 else None
 
     # Channel-style families — reasoning is a separate assistant message on a
     # reasoning channel/recipient (harmony's <|channel|>analysis, muse's

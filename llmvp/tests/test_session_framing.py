@@ -197,3 +197,19 @@ def test_segments_join_matches_string_render(family):
     assert (
         join_segments(r.render_turn_transition_segments()) == r.render_turn_transition()
     )
+
+
+def test_reasoning_span_deepseek41_replays_the_close_tag():
+    """DeepSeek-V4.1 (history_close_only): the stripped turn must read
+    '<｜Assistant｜></think>A1' — t0 backs over the single-token <think> the
+    gen-prompt prefilled, and the replay re-adds </think> before the answer."""
+    from core.session_manager import reasoning_span
+
+    class _Tok(_FakeTok):
+        _IDS = {**_FakeTok._IDS, "<think>": [128821], "</think>": [128822]}
+
+    tk = _Tok()
+    gen = [500, 501, 128822, 700, 701]  # reasoning, </think>, answer
+    assert reasoning_span("deepseek41", True, gen, 100, tk) == (99, "</think>")
+    assert reasoning_span("deepseek41", False, gen, 100, tk) is None
+    assert reasoning_span("deepseek41", True, [500, 501], 100, tk) is None  # no close

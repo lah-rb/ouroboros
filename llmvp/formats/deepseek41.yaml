@@ -1,0 +1,110 @@
+# DeepSeek-V4.1 (deepseek41 arch) — INTAKE 2026-12-04, DeepSeek-V4.1-Flash-1017.
+#
+# Derived from the GGUF-embedded template (unsloth's port of the official
+# encoding.py, banked byte-for-byte at dev/deepseek41_chat_template.jinja)
+# and rendered against it at every level before a token was served
+# (tests/test_config.py, the deepseek41 golden tests). The release itself
+# ships NO Jinja template, only encoding.py; unsloth's port is the
+# GGUF's.
+#
+# ── WHY THIS IS NOT deepseek4 ────────────────────────────────────────
+# Same role tokens and the same close-only thinking dial as V4, but three
+# structural differences, each of which would be off-distribution:
+#   1. The system block has its own opener, <｜System｜> (V4: raw).
+#   2. Depth is a NUMERIC effort line at the top of that block —
+#      'Reasoning Effort: N (range 1-100, the higher the value, the more
+#      thorough the reasoning)\n\n' — written in thinking mode only, and
+#      written even when there is no system message (V4: prose paragraphs).
+#   3. The template emits BOS itself (V4: none; we declared it).
+#
+# OFFICIAL FORMS (rendered, verbatim):
+#   chat (off)   : BOS<｜System｜>SYS<｜User｜>Q?<｜Assistant｜></think>
+#   thinking N   : BOS<｜System｜>Reasoning Effort: N (…)\n\nSYS<｜User｜>Q?<｜Assistant｜><think>
+#   no system    : BOS<｜User｜>Q?<｜Assistant｜></think>                       (off)
+#                  BOS<｜System｜>Reasoning Effort: N (…)\n\n<｜User｜>Q?…<think> (on)
+#   history      : …<｜Assistant｜></think>A1<｜end▁of▁sentence｜><｜User｜>Q2…  (both modes)
+#
+# Vocab (checked against the GGUF): <｜System｜> 128799, <｜User｜> 128803,
+# <｜Assistant｜> 128804, BOS 0, EOS 1 (no eot/eom), and — unlike V4 —
+# <think> 128821 / </think> 128822 are SINGLE user-defined tokens.
+
+family: "deepseek41"
+display_name: "DeepSeek-V4.1 Flash"
+
+tokens:
+  msg_open: "<｜"
+  msg_content: "｜>"
+  msg_close: ""
+  # An assistant turn ends on EOS: the vocab declares no eot and no eom.
+  gen_stop: "<｜end▁of▁sentence｜>"
+  history_close: "<｜end▁of▁sentence｜>"
+  # The template opens with it and the GGUF sets add_bos_token=false, so
+  # llama.cpp does not add it: the format owns it.
+  bos: "<｜begin▁of▁sentence｜>"
+
+# CASE IS LOAD-BEARING (the deepseek4 golden test caught '<｜assistant｜>').
+roles:
+  system: "System"
+  user: "User"
+  assistant: "Assistant"
+
+role_tokens:
+  system:
+    msg_open: "<｜System｜>"
+    msg_content: ""
+    msg_close: ""
+  user:
+    msg_open: "<｜User｜>"
+    msg_content: ""
+    msg_close: ""
+  assistant:
+    msg_open: "<｜Assistant｜>"
+    msg_content: ""
+    msg_close: "<｜end▁of▁sentence｜>"
+
+thinking:
+  style: inline_tags
+  open_tag: "<think>"
+  close_tag: "</think>"
+  # '<｜Assistant｜><think>' / '<｜Assistant｜></think>' — no newline either side.
+  open_tag_newline: false
+  prefill_closed_when_disabled: true
+  prefill_closed_close_only: true
+  open_tag_prefill_when_enabled: true
+  # Past reasoning is dropped (the template's drop_thinking) and the close
+  # tag alone precedes every previous answer, in both modes.
+  history_close_only: true
+  # low (and an unrouted request, which resolves to low) is chat mode.
+  gate_levels: ["medium", "high"]
+
+# ── THE DEPTH DIAL ───────────────────────────────────────────────────
+# The template's effort map: low 50, medium 62, high 75 (its default),
+# max 100. The user's reading of the model (2026-12-03): "a higher
+# intelligence at fewer tokens at high thinking, … considerably more
+# intelligence at max and a no think mode". Wired as the operator wired
+# deepseek4 (2026-08-03) — the router's canonical levels compress onto the
+# model's real positions:
+#     none/low -> chat mode (close-only prefill, no effort line)
+#     medium   -> effort 75 (the template's "high")
+#     high     -> effort 100 (the template's "max")
+# The text is the template's own, byte for byte, including the blank line
+# that separates it from the system content (or from <｜User｜> when there
+# is none).
+reasoning:
+  levels:
+    low: ""
+    medium: "Reasoning Effort: 75 (range 1-100, the higher the value, the more thorough the reasoning)\n\n"
+    high: "Reasoning Effort: 100 (range 1-100, the higher the value, the more thorough the reasoning)\n\n"
+
+system_block:
+  identity: ""
+  reasoning_default: ""
+  # Rendered at the top of the <｜System｜> block, exactly where the
+  # template writes it.
+  reasoning_prefix: "{reasoning}"
+  channel_directive: ""
+  template: "{reasoning_prefix}{persona}"
+
+traits:
+  # chat mode with no system message: no <｜System｜> at all
+  omit_empty_system: true

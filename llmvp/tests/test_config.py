@@ -1474,3 +1474,127 @@ class TestNemotronRendering:
     def test_turn_boundary_matches_the_template_loop(self):
         r = self._r()
         assert r.render_user("hello") == "<|im_start|>user\nhello<|im_end|>\n"
+
+
+# ── DeepSeek-V4.1 golden test vs the GGUF-embedded template ───────────
+#
+# INTAKE 2026-12-04 (DeepSeek-V4.1-Flash-1017). The template is unsloth's
+# port of the official encoding.py, banked at dev/deepseek41_chat_template.jinja.
+# Three things V4's family cannot express, each pinned here: the <｜System｜>
+# opener, the numeric effort line written in thinking mode only (even with no
+# system message, and never as an empty <｜System｜> in chat mode), and past
+# turns rendered close-tag-only with their reasoning dropped.
+
+
+def _deepseek41_template():
+    from pathlib import Path
+
+    import pytest
+
+    tpl_path = (
+        Path(__file__).parent.parent.parent / "dev" / "deepseek41_chat_template.jinja"
+    )
+    if not tpl_path.exists():
+        pytest.skip("deepseek41 template not banked")
+    jinja2 = pytest.importorskip("jinja2")
+    env = jinja2.Environment(keep_trailing_newline=True)
+
+    def _raise(msg):
+        raise ValueError(msg)
+
+    env.globals["raise_exception"] = _raise
+    return env.from_string(tpl_path.read_text())
+
+
+def _deepseek41_renderer(monkeypatch, policy="per_request"):
+    from types import SimpleNamespace
+
+    import core.config as ccfg
+    from formats.registry import clear_cache, get_renderer
+
+    cfg = SimpleNamespace(
+        model=SimpleNamespace(
+            thinking=policy, thinking_available=True, family="deepseek41"
+        )
+    )
+    monkeypatch.setattr(ccfg, "get_config", lambda: cfg)
+    clear_cache()
+    return get_renderer("deepseek41")
+
+
+# canonical level -> the template's own kwargs (the operator's deepseek4 wiring:
+# none/low chat mode, medium the template's "high" (75), high its "max" (100))
+_DS41_LEVELS = (
+    (None, dict(thinking=False)),
+    ("low", dict(thinking=False)),
+    ("medium", dict(thinking=True, reasoning_effort="high")),
+    ("high", dict(thinking=True, reasoning_effort="max")),
+)
+
+
+def test_deepseek41_rendering_matches_official_template(monkeypatch):
+    t = _deepseek41_template()
+    r = _deepseek41_renderer(monkeypatch)
+    for level, kw in _DS41_LEVELS:
+        for persona in ("SYS", ""):
+            ours = r.render_system(persona=persona, reasoning=level)
+            ours += r.render_user("Q?") + r.render_generation_prompt(reasoning=level)
+            msgs = [{"role": "system", "content": persona}] if persona else []
+            msgs += [{"role": "user", "content": "Q?"}]
+            official = t.render(messages=msgs, add_generation_prompt=True, **kw)
+            assert ours == official, f"{level}/{persona!r}: {ours!r} != {official!r}"
+
+
+def test_deepseek41_history_is_close_only_with_reasoning_dropped(monkeypatch):
+    t = _deepseek41_template()
+    r = _deepseek41_renderer(monkeypatch)
+    for level, kw in _DS41_LEVELS:
+        ours = r.render_system(persona="SYS", reasoning=level) + r.render_user("Q?")
+        ours += r.render_assistant_history("A1", thinking="R1")
+        ours += r.render_user("Q2") + r.render_generation_prompt(reasoning=level)
+        official = t.render(
+            messages=[
+                {"role": "system", "content": "SYS"},
+                {"role": "user", "content": "Q?"},
+                {"role": "assistant", "content": "A1", "reasoning_content": "R1"},
+                {"role": "user", "content": "Q2"},
+            ],
+            add_generation_prompt=True,
+            **kw,
+        )
+        assert ours == official, f"{level}: {ours!r} != {official!r}"
+    assert r.render_assistant_history("A1", thinking="R1") == (
+        "<｜Assistant｜></think>A1<｜end▁of▁sentence｜>"
+    )
+
+
+def test_deepseek41_chat_mode_without_system_has_no_system_frame(monkeypatch):
+    """omit_empty_system: '<｜System｜>' framing nothing is off-template."""
+    r = _deepseek41_renderer(monkeypatch)
+    assert r.render_system(persona="", reasoning="low") == "<｜begin▁of▁sentence｜>"
+    on = r.render_system(persona="", reasoning="high")
+    assert on.startswith("<｜begin▁of▁sentence｜><｜System｜>Reasoning Effort: 100 (")
+    assert on.endswith("reasoning)\n\n")
+
+
+def test_deepseek41_dial_prefills(monkeypatch):
+    r = _deepseek41_renderer(monkeypatch)
+    assert r.render_generation_prompt(reasoning=None) == "<｜Assistant｜></think>"
+    assert r.render_generation_prompt(reasoning="low") == "<｜Assistant｜></think>"
+    assert r.render_generation_prompt(reasoning="medium") == "<｜Assistant｜><think>"
+    assert r.render_generation_prompt(reasoning="high") == "<｜Assistant｜><think>"
+
+
+def test_deepseek41_is_registered_in_the_fsm_labeller():
+    from core.fsm_labeller import _shape_for, _structural_cats_for, _ThinkShape
+
+    assert _shape_for("deepseek41") is _ThinkShape.ANGLE
+    assert _structural_cats_for("deepseek41") == _structural_cats_for("chatml")
+
+
+def test_omit_empty_system_and_history_close_only_default_off():
+    """The two new switches are opt-in: every other family renders as before."""
+    from formats.schema import ThinkingSpec, TraitsSpec
+
+    assert TraitsSpec().omit_empty_system is False
+    assert ThinkingSpec(style="inline_tags").history_close_only is False

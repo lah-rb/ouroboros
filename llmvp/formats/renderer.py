@@ -249,6 +249,8 @@ class FormatRenderer:
             body = system_content[len(reasoning_prefix) :]
             pre, post = self._message_frame("system")
             segments = pre + [(reasoning_prefix, True), (body, False)] + post
+        elif self.s.traits.omit_empty_system and not system_content:
+            segments = []  # DeepSeek-V4.1: nothing to say, no <｜System｜> frame
         else:
             segments = self.render_message_segments("system", system_content)
 
@@ -522,6 +524,15 @@ class FormatRenderer:
             return think_segs + self.render_message_segments(
                 "assistant", content, channel=self.s.thinking.content_channel
             )
+
+        if (
+            self.s.thinking.style == "inline_tags"
+            and self.s.thinking.history_close_only
+        ):
+            # DeepSeek-V4.1: past reasoning is dropped; the close tag alone
+            # precedes the answer, in both modes
+            pre, post = self._message_frame("assistant")
+            return pre + [(self.s.thinking.close_tag, True), (content, False)] + post
 
         if self.s.thinking.style == "inline_tags" and (
             thinking or self.s.thinking.history_always_think
