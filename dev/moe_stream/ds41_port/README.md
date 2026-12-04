@@ -1,0 +1,80 @@
+# MoE streaming on upstream e5cd6e34b, for DeepSeek-V4.1-Flash-1017 (2026-12-04)
+
+The operator (2026-12-04): "Go ahead and remove the leftovers then start onboarding the streaming model."
+
+`deepseek41` (DeepSeek-V4.1) is not in the live streaming tree. That tree is `~/build/moe_stream/llama.cpp`: upstream as of 10-15 plus our patch, held as an uncommitted merge, and it builds every MiMo binary in use. The streaming patch was therefore ported onto upstream `e5cd6e34b` (12-01, the same commit as the fleet's `~/build/ouro_trees/upstream-b12902`), in a separate tree. The live tree was not touched.
+
+- **Tree:** `~/build/moe_stream_ds41/llama.cpp`, branch `ds41-stream`, commit `9604b56f1`.
+- **The patch:** `stream_e5cd6e34b.patch` (30 files, +4,540). It reproduces the tree from upstream `e5cd6e34b`.
+- **How it was made:**
+  - The October streaming diff (`git diff MERGE_HEAD` of the live tree: 27 files, +4,463) was applied 3-way. 19 files applied cleanly; 26 hunks in 8 files were resolved by hand.
+  - `llama-graph.{h,cpp}` was rebuilt from upstream's clean files by `port_graph.py`, which inserts `stream_block.cpp`, `waves_block.cpp` and `hint_block.cpp`. The later fixes below are only in the patch.
+- **Build:** the live tree's flags: CUDA sm_86, Release, shared libraries, no curl and no tests, io_uring off.
+
+## What upstream changed under us, and what the port does about it
+
+- **Upstream's own expert cache.** Upstream now has a GPU cache for experts kept in host RAM (#29887, #30966; `--moe-cache-mib`) and runs the expert GEMMs through `build_experts(cur, ids, mm_ids, cached)`.
+  - Streaming plugs in as `mm_ids` = the slot ids, `cached = false`. Upstream already keeps the GEMM ids separate from the bias/scale ids, so our `ids_scale` argument is gone.
+  - Streaming aborts if the same layer is also in the host cache.
+  - Streaming aborts on experts with separate weight or input scale tensors. The fused GEMM indexes those with the slot ids. MXFP4 experts have none.
+- **SKIP_WAVES flag slot.** The flag used `MUL_MAT_ID` op_params[0]. Upstream now keeps the accumulator precision in slot 0 and src1's in slot 3, so the flag moves to `GGML_MOE_SKIP_WAVES_PARAM = 8`, defined in `ggml-moe-route.h`.
+- **Down bias and post-expert norm.** Upstream applies both after the per-expert pipeline. WAVE_SUMK returns the weighted wave sum early, so it now falls back to the plain wave sum on a model that has either.
+- **Loader flag.** `TENSOR_STREAMED` is bit 7; upstream took bit 6 for `TENSOR_NO_SCALE`.
+- **Buffer helpers.** `weight_buft_supported` and `select_weight_buft` take upstream's new `scale_meta` argument, and stay non-static for our slot tensors.
+- **Node budget.** `graph_max_nodes()` lost its token-count argument; the wave bound uses `cparams.n_ubatch`.
+- **deepseek41 hook.** `deepseek41.cpp` calls `build_moe_stream_hint(cur, nullptr, nullptr, il)` so the routing lean gets its input. The read-ahead stays off: with hyper-connections, the next router's input is not the normed residual.
+- **Lazy tensors and mmap.** Upstream reads lazy tensors (DeepSeek-V4.1's 197 GB Engram) through mmap; streaming used to turn mmap off.
+  - When lazy mode is on, streaming now keeps mmap, mapped without prefetch.
+  - Neither the lazy table nor the streamed experts is faulted in.
+
+## Regressions found by the gate and fixed
+
+1. **MMQ tile specs (illegal memory access, SKIP_WAVES prefill).** Upstream's ids helper counts a −1 id below every expert, so the first n_skipped columns belong to no expert. The new tile kernel then reads tile specs that were never written. They are now zeroed under the flag, and a zeroed spec has `col_low == col_high`, which the kernel skips.
+2. **Wave-tag walk ran out of budget.** The walk that tags a wave's GEMMs follows sources from the down GEMM, 64 steps at most. A biased model's `ADD_ID` reads the router ids, so the walk spent its budget in the router graph and never reached the gate/up GEMMs. It now stops at the router ids, the wave ids and leaves, with 256 steps.
+3. **Fused gate/up/GLU MMQ (illegal memory access).** Upstream's fusion pass calls MMQ with the GLU node as `dst`, which carried no flag. The flag is now copied from the up GEMM.
+
+## The exactness gate
+
+Each run compares streamed logits against resident logits on the same 1,536-token text (`llama-perplexity --kl-divergence`). Exact means KLD 0 and 100 % same top token. "prod" is the MiMo config's streaming environment (SKIP_WAVES, WAVE_SUMK, WAVE_DEFER and the rest). Gate scripts: `gate.sh`, `gate_qwen.sh`.
+
+**Qwen3-30B-A3B Q4_K_M** (128 experts, 8 used, no expert biases, like MiMo and DeepSeek):
+
+| test | new tree | old tree |
+|---|---|---|
+| decode `-ub 1`, 16 slots, tensor and layer split | exact | exact |
+| `-ub 4`, 32 slots, tensor and layer split | exact | exact |
+| prefill `-ub 512`, 32 slots, prod, layer split | KLD 0.0019, 98.6 % | KLD 0.0048, 98.0 % |
+| prefill `-ub 512`, 32 slots, prod, tensor split | KLD 0.0020, 98.4 % | KLD 0.0037, 98.2 % |
+| prefill `-ub 512`, SKIP_WAVES only, layer split | **exact** | — |
+| prefill `-ub 512`, SKIP_WAVES only, tensor split | KLD 0.0024 | — |
+
+- The prefill residual is WAVE_SUMK's (and, under tensor split, the wave sums') different order of addition. It is half the old tree's, and a tenth of the NCCL reordering step 27 found harmless on MiMo (KLD 0.020).
+
+**gpt-oss-20b MXFP4** (32 experts, top-4, expert biases):
+
+| test | result |
+|---|---|
+| decode, both splits | exact |
+| prefill `-ub 512`, waves, layer split (plain and prod) | exact |
+| `-ub 4`, tensor split | KLD 0.0023, deterministic (repeats identical) |
+| prefill `-ub 512`, prod, tensor split | KLD 0.377 |
+
+- **What stays open (biased models under tensor split only):** upstream's two-card backend delays the AllReduce through a recognised MoE tail that includes the split bias, and a streamed graph changes where it lands.
+- Plain masked waves under tensor split were wrong in the old tree too (KLD 1.74). Production never used them.
+- MiMo and DeepSeek have no expert biases.
+
+## DeepSeek-V4.1-Flash-1017 itself
+
+- **Weights:** unsloth UD-Q8_K_XL, sha256-verified, in `/mnt/rockolmo2/deepseek-v4.1-flash-1017/UD-Q8_K_XL/`.
+  - Experts: 288.8 GB MXFP4 (40 MoE layers × 384, 6 used). These are the QAT's own bits.
+  - Engram: 202.8 GB. Dense: 16.2 GB BF16.
+- **Engram type collision:**
+  - unsloth's PR made GGML type 43 MXFP8: one E8M0 scale byte, then 32 E4M3 values. That matches rows 0–3 of the official checkpoint byte for byte.
+  - Upstream gave 43 to plain F8_E4M3 and has no MXFP8, so it refuses the shard.
+  - `../ds41_engram_bf16.py` rewrote it losslessly as BF16, the form upstream's own converter writes: 393.2 GB in 247 s, with 64 sampled blocks checked.
+  - The set to load is `/mnt/rockolmo2/deepseek-v4.1-flash-1017/split-bf16engram/`: the new shard 8 plus symlinks to the other eight.
+- **Pack:** `llmvp.py --pack-experts` (with `MOE_STREAM_TREE` pointing at this tree, whose gguf-py knows type 43) → `/mnt/stream/deepseek-v4.1-flash-1017-pack3`. 262.9 GB, 0.9105 of raw, 40 layers in 3.3 min.
+- **First run** (`smoke.sh`):
+  - 24 slots, 4,096 context, tensor split, prod environment with the pack.
+  - 64 greedy tokens, coherent: the plain prompt read as a quiz and was continued as one.
+  - Generation 11.3 tok/s, cold.
