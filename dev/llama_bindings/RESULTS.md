@@ -620,7 +620,7 @@ model (S2 → S7). The sections above cite the old paths, as they were run.
 The operator (2026-12-03): "Once we have a procedure taken from the history for v2.6 pro and applied to v2.6 flash and
 we take basic measurements, we can delete the flash weights." The procedure is `configs/reference.yaml` S1–S9, run
 entirely through the `llmvp.py` onboarding flags (their first real use). Records are in
-`dev/moe_stream/results/flash_onboarding_20261203/`, and the config is `configs/mimo-v2.6-flash`, measurement only with
+`dev/moe_stream/results/flash_onboarding_20261203/`, and the config is `configs/archive/mimo-v2.6-flash` (moved there when the weights were deleted), measurement only with
 no tier stub.
 
 | step | result | time |
@@ -654,7 +654,7 @@ no tier stub.
   answered nothing, MiMo's habit as on Pro.
 - Nothing in S2–S5 needed changing.
 
-The weights (`/mnt/stream/mimo-v2.6-flash-rl`, 161 GB) and the pack (`-pack3`, 145 GB) await the operator's word (S9).
+The weights (`/mnt/stream/mimo-v2.6-flash-rl`, 161 GB) and the pack (`-pack3`, 145 GB) were deleted on the operator's word after the lean measurements (S9; operator 2026-12-03: "Go ahead and delete the weights and start downloading Deepseek v4.1 Flash 1017.").
 
 **Lean speeds on v2.6-Flash** (operator 2026-12-03: "Test lean speeds on flash first.")
 - **Setup:** 58 slots at 114,688. The measured turn reasons at "high" to a fixed 1,024 tokens, so every point generates
