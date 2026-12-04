@@ -702,71 +702,227 @@ def test_prior_abandoned_stream_retired_before_reuse():
 
 
 # ── adaptive head-swap beyond harmony ─────────────────────────────────
+#
+# Pins key on the resolved effort point's LINE (formats/effort.py) since the
+# effort line (2026-12-04); the real family schemas are used, so these also
+# pin what each converted / shimmed family pins in production.
 
 
 def _backend_with_family(
-    family, levels, *, head_swap=True, resident=True, thinking_mode="medium"
+    family,
+    *,
+    head_swap=True,
+    resident=True,
+    default_effort=50,
+    thinking="per_request",
+    effort_points=None,
 ):
-    from unittest.mock import patch
     from types import SimpleNamespace
 
+    from formats.registry import clear_cache
+
+    clear_cache()
     backend = make_backend(jit_limit=None, max_concurrent=1)
     backend.config.model = SimpleNamespace(
         family=family,
         reasoning_head_swap=head_swap,
-        thinking_mode=thinking_mode,
+        default_effort=default_effort,
+        effort_points=effort_points,
+        thinking=thinking,
+        thinking_available=True,
         resident_seq_cache=resident,
     )
-    spec = SimpleNamespace(reasoning=SimpleNamespace(levels=levels))
-    with patch("formats.registry.get_renderer", return_value=SimpleNamespace(s=spec)):
-        LlamaCppBackend.__init__(backend, backend.config)
+    LlamaCppBackend.__init__(backend, backend.config)
     return backend
 
 
-def test_head_swap_enabled_for_family_declaring_levels():
-    """A non-harmony family qualifies by declaring reasoning.levels — that map
-    is what makes its levels renderable into the cached system head."""
-    b = _backend_with_family(
-        "gemma", {"low": "  ", "medium": "<|think|>", "high": "<|think|>"}
-    )
+def test_head_swap_enabled_for_a_bimodal_family():
+    """A family qualifies when its effort points render distinct lines into
+    the cached head. BIMODAL collapse (gemma, production default 100 =
+    <|think|>): the only other line is the padded off-state, so ONE extra
+    head is pinned, built at its point (0)."""
+    b = _backend_with_family("gemma", default_effort=100)
     assert b._reasoning_head_swap is True
-    # BIMODAL collapse (production gemma map: thinking-ON default, low = the
-    # padded off-state): high renders identically to the medium default, so
-    # only ONE extra head is pinned, not two.
-    assert b._reasoning_pin_levels == ["low"]
+    assert b._reasoning_default_line == "<|think|>"
+    assert b._reasoning_pins == {"  ": 0}
+    # gemma's points disagree on think: the session machinery stands down
+    assert b._reasoning_gate_family is True
 
 
 def test_head_swap_tekken_pins_only_high():
     """Tekken activation (2026-08-03): mistral-medium's dial is head-borne
-    ([MODEL_SETTINGS] reasoning_effort), so per-request levels need the head
-    swap. Parity is natural — both rendered heads tokenize to 12 tokens
-    ("none" and "high" are single tokens in the tekken vocab), no padding
-    trick required. With thinking_mode low (default text 'none'), medium
-    collapses onto the default and only the 'high' head is pinned."""
-    b = _backend_with_family(
-        "tekken",
-        {"low": "none", "medium": "none", "high": "high"},
-        thinking_mode="low",
+    ([MODEL_SETTINGS] reasoning_effort), so per-request efforts need the
+    head swap. Parity is natural — both rendered heads tokenize to 12
+    tokens ("none" and "high" are single tokens in the tekken vocab), no
+    padding trick required. With default_effort 10 (the old thinking_mode
+    low; text 'none'), the 0 and 50 points collapse onto the default and only
+    the 'high' head is pinned (tekken's points: 0 / 50 "none", 100 "high";
+    all think, so tekken is no gate family and its head-swap stays live)."""
+    b = _backend_with_family("tekken", default_effort=10)
+    assert b._reasoning_head_swap is True
+    assert b._reasoning_pins == {"high": 100}
+    assert b._reasoning_gate_family is False
+
+
+def test_head_swap_harmony_pins_the_two_other_words():
+    b = _backend_with_family("harmony", default_effort=50)
+    assert b._reasoning_head_swap is True
+    assert b._reasoning_default_line == "medium"
+    assert b._reasoning_pins == {"low": 10, "high": 100}
+
+
+def test_head_swap_disabled_for_a_family_whose_head_has_no_slot():
+    """glm4 renders no reasoning line into its head (no prefix, no
+    post_system, no {reasoning} in the template): every point builds the
+    same head, so pinning would be waste. Until 2026-12-04 the test was
+    "harmony, or a reasoning.levels map" — mimo2's map pinned three
+    identical heads."""
+    for fam in ("glm4", "mimo2"):
+        b = _backend_with_family(fam)
+        assert b._reasoning_head_swap is False, fam
+
+
+def test_head_swap_disabled_without_resident_or_flag():
+    assert _backend_with_family("harmony", resident=False)._reasoning_head_swap is False
+    assert (
+        _backend_with_family("harmony", head_swap=False)._reasoning_head_swap is False
     )
-    assert b._reasoning_head_swap is True
-    assert b._reasoning_pin_levels == ["high"]
 
 
-def test_head_swap_still_enabled_for_harmony_without_map():
-    b = _backend_with_family("harmony", {})
-    assert b._reasoning_head_swap is True
-    assert b._reasoning_pin_levels == ["low", "high"]
-
-
-def test_head_swap_disabled_for_family_without_map():
-    b = _backend_with_family("chatml", {})
+def test_head_swap_policy_on_pins_nothing():
+    """thinking: "on" serves the top point for every request — one line, no
+    head to swap to (the old code pinned every level's head regardless)."""
+    b = _backend_with_family("harmony", thinking="on")
+    assert b._reasoning_default_line == "high"
+    assert b._reasoning_pins == {}
     assert b._reasoning_head_swap is False
 
 
-def test_head_swap_chatml_level_collapse_pins_only_high():
-    """The production chatml map (Step-3.7 wiring): low/medium both render
-    "low" — medium IS the default head's text (thinking_mode: medium), so
-    the dedup leaves exactly one extra pinned head: high."""
-    b = _backend_with_family("chatml", {"low": "low", "medium": "low", "high": "high"})
-    assert b._reasoning_head_swap is True
-    assert b._reasoning_pin_levels == ["high"]
+def test_head_swap_config_override_moves_the_pins():
+    """model.effort_points replaces the family's points: a model whose card
+    places its settings differently gets ITS heads pinned."""
+    b = _backend_with_family(
+        "harmony",
+        default_effort=0,
+        effort_points=[
+            {"at": 0, "think": True, "line": "low"},
+            {"at": 90, "think": True, "line": "high"},
+        ],
+    )
+    assert b._reasoning_default_line == "low"
+    assert b._reasoning_pins == {"high": 90}
+
+
+def test_head_resolution_serves_the_family_ceiling():
+    """Replaces _clamp_reasoning_level (2026-08-16, operator: a ceiling
+    request on a family whose map stops lower serves the highest that
+    exists, never the default): 100 resolves to harmony's "high" point and
+    muse-glimmer's "xhigh"; every point's line is the default's or pinned."""
+    b = _backend_with_family("harmony", default_effort=10)
+    assert b._resolve_head(100).line == "high"
+    assert b._resolve_head(75).line == "high"  # tie 50/100 -> the higher
+    assert b._resolve_head("xhigh").line == "high"  # legacy alias
+    m = _backend_with_family("muse-glimmer", default_effort=10)
+    assert m._resolve_head(100).line == "xhigh"
+    assert m._resolve_head(75).line.strip() == "high"
+    for fam_backend in (b, m):
+        lines = set(fam_backend._reasoning_pins) | {fam_backend._reasoning_default_line}
+        for effort in range(0, 101):
+            assert fam_backend._resolve_head(effort).line in lines
+
+
+def _pinned_instance(backend, static=(1, 2, 3, 4)):
+    """A pool instance with the default head on SEQ_STATIC and the backend's
+    pins on the reasoning band, as _pin_reasoning_heads leaves it (the head
+    tokens are fakes: each pin's head is [9, at, at, at])."""
+    from tests.conftest import make_instance
+
+    inst = make_instance(n_tokens=len(static))
+    inst._static_tokens = list(static)
+    inst._static_len = len(static)
+    default = backend._reasoning_default_line
+    inst._reasoning_seqs = {default: 0}
+    inst._reasoning_head_tokens = {default: list(static)}
+    inst._reasoning_head_len = {default: len(static)}
+    for i, (line, at) in enumerate(backend._reasoning_pins.items()):
+        inst._reasoning_seqs[line] = 100 + i
+        inst._reasoning_head_tokens[line] = [9, at, at, at]
+        inst._reasoning_head_len[line] = 4
+    inst._reasoning_current = default
+    return inst
+
+
+def test_install_forks_the_head_the_resolved_point_renders():
+    b = _backend_with_family("harmony", default_effort=50)
+    b._decode_mode = "pool"
+    inst = _pinned_instance(b)
+    assert b._install_reasoning_head(inst, 100) is True
+    assert inst._reasoning_current == "high"
+    assert list(inst.input_ids[:4]) == [9, 100, 100, 100]
+    # the legacy alias and a nearby effort resolve to the same pinned head
+    assert b._install_reasoning_head(inst, "low") is True
+    assert inst._reasoning_current == "low"
+    assert b._install_reasoning_head(inst, 20) is True  # nearest: 10 = low
+    assert inst._reasoning_current == "low"
+
+
+def test_effort_zero_is_a_request_on_the_completion_path():
+    """0 must swap to the 0 point's head — a falsy check served the default."""
+    b = _backend_with_family("harmony", default_effort=50)
+    b._decode_mode = "pool"
+    b._resident_active = True
+    inst = _pinned_instance(b)
+    out = b._completion_reasoning_head(inst, [1, 2, 3, 4, 77], 0)
+    assert out == [9, 10, 10, 10, 77]  # the low head + the dynamic tail
+    # the default point's line needs no swap
+    inst = _pinned_instance(b)
+    assert b._completion_reasoning_head(inst, [1, 2, 3, 4, 77], 50) == [
+        1,
+        2,
+        3,
+        4,
+        77,
+    ]
+    assert b._completion_reasoning_head(inst, [1, 2, 3, 4, 77], None) == [
+        1,
+        2,
+        3,
+        4,
+        77,
+    ]
+
+
+def test_splice_keys_on_the_line_and_skips_the_installed_one():
+    b = _backend_with_family("harmony", default_effort=50)
+    b._decode_mode = "pool"
+    inst = _pinned_instance(b)
+    inst.n_tokens = 10
+    assert b._splice_reasoning_head(inst, 50) is False  # already installed
+    assert b._splice_reasoning_head(inst, 75) is True  # tie -> high
+    assert inst._reasoning_current == "high"
+    assert b._splice_reasoning_head(inst, 100) is False  # same line
+
+
+def test_gate_families_stand_the_session_heads_down():
+    b = _backend_with_family("gemma", default_effort=100)
+    b._decode_mode = "pool"
+    inst = _pinned_instance(b)
+    inst.n_tokens = 10
+    assert b._install_reasoning_head(inst, 0) is False
+    assert b._splice_reasoning_head(inst, 0) is False
+    assert inst._reasoning_current == "<|think|>"
+
+
+def test_a_native_range_value_has_no_pinned_head():
+    """deepseek41 pins only its POINTS (0 here, beside the default's 75): a
+    value inside the range is served by the gate on the default head, never
+    by an invented pin. (deepseek41 is a gate family, so the session path
+    stands down anyway; the stateless path must not misfire either.)"""
+    b = _backend_with_family("deepseek41", default_effort=75)
+    assert b._reasoning_default_line.startswith("Reasoning Effort: 75 (")
+    assert b._reasoning_pins == {"": 0}
+    assert b._reasoning_gate_family is True
+    b._decode_mode = "pool"
+    b._resident_active = True
+    inst = _pinned_instance(b)
+    assert b._completion_reasoning_head(inst, [1, 2, 3, 4, 5], 37) == [1, 2, 3, 4, 5]

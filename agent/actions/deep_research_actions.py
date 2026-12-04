@@ -18,7 +18,7 @@ politeness-bound resource, GPU streams are abundant):
 
   - NO memoryful session anywhere — every inference is a stateless completion
     (the batched engine's native currency; no seat pinning, per-request
-    reasoning levels work);
+    reasoning efforts work);
   - the evidence ledger is explicit context data (a list of finding dicts),
     not session history — merges are data operations, seam-free by shape;
   - select spends cheap GPU work to make each search count: a proposer
@@ -73,8 +73,12 @@ _EXA_CONCURRENCY = 3  # politeness bound on the search API (not the GPU)
 # Extract/verify prompts are bounded by construction (one 1500-char hit +
 # template) — the per-worker draw estimate the pool-fit gate sizes against.
 _EXTRACT_DRAW_EST = estimate_draw("x" * 2600, gen_margin=384)
-_EXTRACT_CFG = {"reasoning": "low", "temperature": "t*0.2", "max_tokens": 384}
-_VERIFY_CFG = {"reasoning": "low", "temperature": "t*0.2", "max_tokens": 384}
+# EFFORT 0 (2026-12-04, dev/effort_line; formerly reasoning "low"): both are
+# burst workers bounded to a 384-token answer, where thinking would spend the
+# budget the answer needs — "low" was chosen to mean "do not deliberate", which
+# the gate families already served as thinking OFF.
+_EXTRACT_CFG = {"effort": 0, "temperature": "t*0.2", "max_tokens": 384}
+_VERIFY_CFG = {"effort": 0, "temperature": "t*0.2", "max_tokens": 384}
 
 DECOMPOSE_PROMPT = load_prompt_text("deep_research/decompose")
 

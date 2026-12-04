@@ -80,7 +80,7 @@ create: #FlowDefinition & {
 					no_answer: "failed"
 				}
 				// HIGH: code-gen (serial create + test authoring; shared base) — dev/REASONING_DEPTH_POLICY_2026-08-16.md
-				config: reasoning: "high"
+				config: effort: 75
 				config: temperature: "t*0.4"
 				retries: 3
 			}

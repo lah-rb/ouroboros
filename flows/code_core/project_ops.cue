@@ -105,7 +105,10 @@ project_ops: #FlowDefinition & {
 					no_answer: "plan_setup"
 				}
 				// LOW: lists transient files as JSON — pure enumeration.
-				config: reasoning:   "low"
+				// EFFORT 0 (2026-12-04, dev/effort_line): this low meant "do not
+				// think" (pure enumeration) — the gate families already served it as thinking
+				// OFF; 0 asks that of every family that can switch it off.
+				config: effort:      0
 				config: temperature: "t*0.0"
 				retries: 3
 			}
@@ -150,7 +153,7 @@ project_ops: #FlowDefinition & {
 			context: optional: ["project_manifest", "repo_map_formatted"]
 			turn: #Turn & {
 				// MEDIUM: project setup planning — dev/REASONING_DEPTH_POLICY_2026-08-16.md
-				config: reasoning: "medium"
+				config: effort: 50
 				response_shape: "code"
 				sections: [
 					{type: "role", template:        "personas/project_ops_setup"},

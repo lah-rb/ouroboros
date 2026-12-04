@@ -25,16 +25,20 @@ model:
   family: "chatml"
   # ── THINKING LEVERS (2026-08-03 routing redesign) ─────────────
   # the family EXCEPTION (operator): per_request — the probe-measured gate (low omits the opener) + Reasoning-line depth dial IS its adaptive serving, correct before the redesign. Unrouted -> Reasoning: low, no opener; cue-flipped steps think at depth
+  # (2026-12-04, the effort line: 0 omits the opener; 10 / 50 / 100 = Reasoning: low / medium / high, opener prefilled; an unrouted request takes default_effort, 50)
   thinking_available: true
   thinking: "per_request"
   # ADAPTIVE THINKING (wired 2026-07-25, dev/step37_reasoning_probe.py):
-  # thinking is prefill-GATED (router low omits the <think> opener via
-  # chatml gate_levels) and the Reasoning line is the depth dial inside
-  # an opened block. Ouroboros->step level collapse lives in
-  # formats/chatml.yaml reasoning.levels (low=off, medium=step-low,
-  # high=step-high). thinking_mode: medium = the default head renders
-  # step-low; only the `high` head needs an extra pin.
-  thinking_mode: medium
+  # thinking is prefill-GATED (router low omitted the <think> opener via
+  # chatml gate_levels; the 0 point does since 2026-12-04) and the Reasoning
+  # line is the depth dial inside an opened block. The Ouroboros->step
+  # collapse lived in formats/chatml.yaml reasoning.levels (low=off,
+  # medium=step-low, high=step-high; revised 2026-08-03 to low=step-low);
+  # Step's points are its effort block now (0 off, 10 low, 50 medium,
+  # 100 high). default_effort 50 (thinking_mode: medium until 2026-12-04) =
+  # the default head renders "Reasoning: medium"; only the low and high
+  # heads would need pins (inert while resident_seq_cache is false, below).
+  default_effort: 50
   reasoning_head_swap: true
   # Required by the head swap AND the per-turn session splice path
   # (silent no-op without it).

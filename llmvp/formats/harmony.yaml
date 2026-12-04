@@ -33,7 +33,6 @@ thinking:
 system_block:
   identity: "You are ChatGPT, a large language model trained by OpenAI."
   cutoff: "2024-06"
-  reasoning_default: "medium"
   channel_directive: "# Valid channels: analysis, final. Channel must be included for every message."
   template: |
     {identity}
@@ -58,3 +57,28 @@ generation:
 turn_transition:
   needs_close: true
   after_generation: "<|end|>\n"
+
+# ── THE DEPTH DIAL ───────────────────────────────────────────────────
+# Harmony's `Reasoning: low|medium|high` line in the system message (the
+# template's reasoning_effort; gpt-oss has no off switch — it always opens
+# its analysis channel). Placed on the effort line (2026-12-04) as the
+# operator's own example has it ("gpt-oss: 10||50||100"): a request resolves
+# to the NEAREST point, a tie to the higher, so the legacy names land where
+# they rendered before (low 10, medium 50, high 75 -> high) and xhigh / max
+# (100) serve high. Until 2026-12-04 this family had NO map: the level NAME
+# was the line (identity), which is how a per-request head (vision, the
+# head-swap pins) could have rendered "Reasoning: xhigh" — a value gpt-oss
+# was never trained on; llama_cpp_backend._clamp_reasoning_level folded it
+# down for pinned heads only. "low"/"medium"/"high" are single tokens, so
+# every head tokenizes to the same length and the mid-session splice holds.
+effort:
+  points:
+    - at: 10
+      think: true
+      line: "low"
+    - at: 50
+      think: true
+      line: "medium"
+    - at: 100
+      think: true
+      line: "high"

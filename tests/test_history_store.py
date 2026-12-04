@@ -105,7 +105,7 @@ def _every_event() -> list:
             flow_key="design_and_plan",
             prefill_ms=30.0,
             decode_ms=80.0,
-            reasoning="high",
+            effort=75,
         ),
         StepEnd(
             mission_id="m1",

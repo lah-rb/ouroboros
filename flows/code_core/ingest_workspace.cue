@@ -129,7 +129,7 @@ ingest_workspace: #FlowDefinition & {
 					params: {source: {$ref: "context.project_manifest"}}},
 			]
 			// LOW: structured extraction from an existing tree — dev/REASONING_DEPTH_POLICY_2026-08-16.md
-			config: reasoning: "low"
+			config: effort: 10
 			config: temperature: "t*0.2"
 			resolver: {
 				type: "rule"

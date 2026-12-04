@@ -249,7 +249,7 @@ def test_text_prompt_tokens_are_identical_with_and_without_a_projector():
         try:
             renderer = get_renderer(get_config().model.family)
             segments = renderer.render_system_segments(
-                persona="You are a careful engineer.", reasoning="high", tools=""
+                persona="You are a careful engineer.", effort=75, tools=""
             ) + renderer.render_user_segments("Describe the KV cache.")
             return tokenize_segments(_Tok(), segments, add_bos=True)
         finally:
@@ -315,7 +315,7 @@ def test_preflight_counts_the_projector_only_when_configured():
 def _pinned_config():
     """Pin thinking=per_request for the dial tests.
 
-    resolve_thinking reads the GLOBAL config, so a sibling test that leaves a
+    resolve_effort reads the GLOBAL config, so a sibling test that leaves a
     thinking="off" or thinking_available=False config installed collapses every
     level onto one and these assertions fail only in full-suite order — which
     is exactly how they first failed. The gemma gate tests pin the same way.
@@ -325,13 +325,13 @@ def _pinned_config():
 
     cfg = SimpleNamespace(
         model=SimpleNamespace(
-            thinking="per_request", thinking_available=True, thinking_mode=None
+            thinking="per_request", thinking_available=True, default_effort=None
         )
     )
     return patch("core.config.get_config", return_value=cfg)
 
 
-def _vision_system_body(family: str, *, persona: str, reasoning: str) -> str:
+def _vision_system_body(family: str, *, persona: str, effort: int) -> str:
     """The system body run_vision_completion injects, by the same rule.
 
     Segments [0] and [-1] are the ROLE WRAPPER, which the model's own template
@@ -345,14 +345,14 @@ def _vision_system_body(family: str, *, persona: str, reasoning: str) -> str:
     with _pinned_config():
         clear_cache()
         segs = get_renderer(family).render_system_segments(
-            persona=persona, reasoning=reasoning
+            persona=persona, effort=effort
         )
     return "".join(t for t, _fr in segs[1:-1]) if len(segs) > 2 else ""
 
 
 @pytest.mark.parametrize("family", ["muse-glimmer", "qwen38"])
 def test_the_injected_block_carries_the_persona_not_just_the_directive(family):
-    body = _vision_system_body(family, persona="SENTINEL_PERSONA", reasoning="low")
+    body = _vision_system_body(family, persona="SENTINEL_PERSONA", effort=10)
     assert "SENTINEL_PERSONA" in body, (
         f"{family}: the vision system block dropped the persona — this is the "
         "exact shape that made qwen3.8 stop on its first token"
@@ -361,8 +361,8 @@ def test_the_injected_block_carries_the_persona_not_just_the_directive(family):
 
 @pytest.mark.parametrize("family", ["muse-glimmer", "qwen38"])
 def test_low_and_high_render_different_bodies(family):
-    low = _vision_system_body(family, persona="P", reasoning="low")
-    high = _vision_system_body(family, persona="P", reasoning="high")
+    low = _vision_system_body(family, persona="P", effort=10)
+    high = _vision_system_body(family, persona="P", effort=75)
     assert low != high, f"{family}: the dial is inert — low and high are identical"
 
 
@@ -370,7 +370,7 @@ def test_the_role_wrapper_is_excluded():
     # The template supplies its own <|im_start|>system / <|start|>system.
     # Leaking ours would double-wrap the message.
     for family, marker in (("muse-glimmer", "<|start|>"), ("qwen38", "<|im_start|>")):
-        body = _vision_system_body(family, persona="P", reasoning="low")
+        body = _vision_system_body(family, persona="P", effort=10)
         assert marker not in body, f"{family}: role framing leaked into the body"
 
 
@@ -378,4 +378,4 @@ def test_a_family_with_no_dial_yields_an_empty_body():
     # deepseek4's system template is "{reasoning_prefix}{persona}" with an
     # empty identity, so with no persona there is nothing to inject and the
     # caller must leave the request alone rather than prepend an empty system.
-    assert _vision_system_body("deepseek4", persona="", reasoning="low").strip() == ""
+    assert _vision_system_body("deepseek4", persona="", effort=0).strip() == ""

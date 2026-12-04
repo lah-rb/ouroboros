@@ -414,10 +414,18 @@ ITEMS = OUT / "items.json"
 def _reasoning(tt) -> str | None:
     """BENCH_REASONING: unset = the production level; "none" = no level (the
     content channel raw). Pool-path vision servers (the Mac's muse, the 3060)
-    returned only the reasoning with a level set -- the final never came."""
+    returned only the reasoning with a level set -- the final never came.
+
+    The production setting is an effort since 2026-12-04 (tt.TRIAGE_EFFORT,
+    the effort line). This bench posts the `reasoning` field itself, which an
+    old LLMVP (the Mac's muse) takes as a name and a new one takes as the
+    deprecated alias, so it sends the effort's legacy name ("medium" for 50)
+    by the same fixed table the agent uses for old servers."""
     raw = os.environ.get("BENCH_REASONING", "").strip()
     if not raw:
-        return tt.TRIAGE_REASONING
+        from agent.effort import legacy_reasoning_name
+
+        return legacy_reasoning_name(tt.TRIAGE_EFFORT)
     return None if raw == "none" else raw
 
 

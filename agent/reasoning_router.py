@@ -1,4 +1,15 @@
-"""Per-turn reasoning-level routing (adaptive_thinking).
+"""Per-turn reasoning-effort routing (adaptive_thinking).
+
+┌─ THE EFFORT LINE (2026-12-04, dev/effort_line/DESIGN.md) ──────────────────┐
+│ Everything below that says "level" now resolves to an EFFORT: one integer  │
+│ 0-100 that the step asks for, which LLMVP fits to the serving format's own │
+│ settings (nearest point; ties go higher). Cue-authored steps declare       │
+│ ``effort: <int>``; the high-steps list asks 75; the trained router's two   │
+│ classes map through LLMVP's fixed table (low 10, medium 50). The level     │
+│ names survive only in that table (agent/effort.py) and in the history      │
+│ below. 0 means "no thinking where the model can switch it off" — a real    │
+│ request, so every check here is ``is not None``, never truth.              │
+└────────────────────────────────────────────────────────────────────────────┘
 
 ┌─ THE LEARNED ROUTER (rule 3) IS **EXPERIMENTAL** — demoted 2026-07-25 ──────┐
 │ Do not enable it for production runs or treat its output as a quality win.  │
@@ -46,21 +57,25 @@ session-domain only; explicit config and the high-steps list steer both paths.
 
 Resolution order (first hit wins):
 
-1. Explicit ``reasoning`` in the step's config (cue-authored, e.g. a charter
-   step declaring ``reasoning: "high"``).
+1. Explicit ``effort`` in the step's config (cue-authored, e.g. a charter
+   step declaring ``effort: 75``; until 2026-12-04 ``reasoning: "high"``).
+   A leftover ``reasoning`` name in a Python-built config is read through
+   the fixed table with a warning (the CUE schema refuses it outright).
 2. Step name listed in ``OURO_REASONING_HIGH_STEPS`` — the structural "high
-   sprinkle" for important planning steps (comma-separated).
+   sprinkle" for important planning steps (comma-separated); asks 75.
 3. Step name listed in ``OURO_ROUTER_STEPS`` (default ``plan_interaction``) —
    the trained low/medium router: word+char TF-IDF union + logistic regression
    over the rendered turn prompt. Champion of the 2026-07 bake-off on
    task-held-out data (macro-F1 .622; route-low precision .976 at 38% coverage
    at the default threshold; see dev/archive/docs/ADAPTIVE_REASONING_DECISION_LAYER.md).
-   ``P(medium) >= OURO_ROUTER_THR`` (default 0.4) -> medium, else low.
-4. Otherwise None -> no level is attached and the server's RESTING head
-   applies (config.model.thinking_mode — an empirical per-model fit, e.g.
-   low on gpt-oss and muse today). None means "nothing requested", not
-   "no-think"; medium is a first-class level (operator clarification
-   2026-08-16 — the earlier never-medium note was a misunderstanding).
+   ``P(medium) >= OURO_ROUTER_THR`` (default 0.4) -> medium (50), else low
+   (10).
+4. Otherwise None -> no effort is attached and the server's RESTING setting
+   applies (config.model.thinking_mode, ``default_effort`` since 2026-12-04 —
+   an empirical per-model fit, e.g. low on gpt-oss and muse today). None
+   means "nothing requested", not "no-think" (that is effort 0); medium is a
+   first-class level (operator clarification 2026-08-16 — the earlier
+   never-medium note was a misunderstanding).
 
 Everything is INERT unless ``OURO_ADAPTIVE_REASONING=1``: no artifact load, no
 behavior change (the dormant-flag pattern). A missing/broken artifact disables
@@ -72,6 +87,8 @@ import os
 from pathlib import Path
 from typing import Any, Optional
 
+from agent.effort import LEGACY_NAMES, coerce_effort
+
 logger = logging.getLogger(__name__)
 
 # Running tally of router decisions for the activation-rate log line. Process
@@ -81,7 +98,11 @@ _decisions: dict[str, int] = {"low": 0, "medium": 0}
 # xhigh added 2026-08-16 — increasingly common in the local space (muse's
 # card documents it; its head-swap port maps it). Families without an
 # xhigh mapping degrade to no-swap server-side (heads.get -> None).
-VALID_LEVELS = ("low", "medium", "high", "xhigh")
+# 2026-12-04: the levels are retired for the effort line. The rungs below
+# that still produce a NAME (the high-steps list, the trained classifier's
+# two classes) map it through LLMVP's fixed table — one table, no
+# per-model guessing.
+HIGH_STEPS_EFFORT = LEGACY_NAMES["high"]  # 75
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_ARTIFACT = "models/reasoning_router_v1.joblib"
 
@@ -133,13 +154,50 @@ def _load_artifact(path_str: str) -> Optional[dict]:
     return artifact
 
 
-def resolve_reasoning(
+def _explicit_effort(step_name: str, step_config: dict[str, Any]) -> Optional[int]:
+    """The step's cue-authored effort, or None when it declares none.
+
+    A legacy ``reasoning`` name (a Python-built config; CUE refuses the key
+    since 2026-12-04) is read through the fixed table with a warning rather
+    than dropped: silently serving the default instead of a pinned level is
+    the failure this router's history keeps recording. An unreadable value is
+    ignored LOUDLY — the router must never sink a mission.
+    """
+    key = "effort" if step_config.get("effort") is not None else "reasoning"
+    raw = step_config.get(key)
+    if raw is None:
+        return None
+    try:
+        effort = coerce_effort(raw)
+    except ValueError as exc:
+        logger.warning(
+            "reasoning_router: step=%s has an unreadable %s %r (%s) — ignored",
+            step_name,
+            key,
+            raw,
+            exc,
+        )
+        return None
+    if key == "reasoning" and effort is not None:
+        logger.warning(
+            "reasoning_router: step=%s still declares reasoning %r — read as "
+            "effort %d; migrate it to `effort`",
+            step_name,
+            raw,
+            effort,
+        )
+    return effort
+
+
+def resolve_effort(
     step_name: str,
     step_config: Optional[dict[str, Any]],
     prompt: str,
     session: bool,
-) -> Optional[str]:
-    """Return the reasoning level for this turn, or None for the server default.
+) -> Optional[int]:
+    """Return the reasoning effort (0-100) for this turn, or None for the
+    server default. 0 is a real answer ("no thinking"): test with
+    ``is not None``.
 
     ``session`` must reflect whether the call actually routes through a
     memoryful inference session — the head-swap only exists on that path.
@@ -150,23 +208,26 @@ def resolve_reasoning(
     if os.environ.get("OURO_REASONING_OFF", "") == "1":
         return None
 
-    # Explicit cue-authored ``reasoning`` is static step config — honored like
-    # temperature, NOT gated behind the adaptive flag (the flag gates the
-    # adaptive machinery below, not flow-author intent). Works on BOTH paths:
-    # sessions swap/splice the head; stateless completions carry the field too.
-    explicit = (step_config or {}).get("reasoning")
-    if isinstance(explicit, str) and explicit.lower() in VALID_LEVELS:
-        logger.info(
-            "reasoning_router: step=%s explicit -> %s", step_name, explicit.lower()
-        )
-        return explicit.lower()
+    # Explicit cue-authored ``effort`` (formerly ``reasoning``) is static step
+    # config — honored like temperature, NOT gated behind the adaptive flag
+    # (the flag gates the adaptive machinery below, not flow-author intent).
+    # Works on BOTH paths: sessions swap/splice the head; stateless
+    # completions carry the field too.
+    explicit = _explicit_effort(step_name, step_config or {})
+    if explicit is not None:
+        logger.info("reasoning_router: step=%s explicit -> %d", step_name, explicit)
+        return explicit
 
     if not _enabled():
         return None
 
     if step_name in _csv_env("OURO_REASONING_HIGH_STEPS"):
-        logger.info("reasoning_router: step=%s high-steps list -> high", step_name)
-        return "high"
+        logger.info(
+            "reasoning_router: step=%s high-steps list -> %d",
+            step_name,
+            HIGH_STEPS_EFFORT,
+        )
+        return HIGH_STEPS_EFFORT
 
     # The trained router below is session-domain (plan_interaction turn
     # prompts); stateless steps stop here.
@@ -194,15 +255,18 @@ def resolve_reasoning(
         _decisions[level] += 1
         total = _decisions["low"] + _decisions["medium"]
         logger.info(
-            "reasoning_router: step=%s p_medium=%.3f -> %s "
+            "reasoning_router: step=%s p_medium=%.3f -> %s (effort %d) "
             "[activation %d/%d = %.1f%%]",
             step_name,
             p_medium,
             level,
+            LEGACY_NAMES[level],
             _decisions["medium"],
             total,
             100.0 * _decisions["medium"] / total,
         )
-        return level
+        # The artifact's classes are level NAMES (it was trained on them);
+        # the request is the name's place on the line by the fixed table.
+        return LEGACY_NAMES[level]
 
     return None

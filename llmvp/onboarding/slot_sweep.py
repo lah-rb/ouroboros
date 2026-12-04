@@ -108,7 +108,7 @@ def worker(a) -> None:
             stop.wait(0.25 if a.trace else 2.0)
 
     threading.Thread(target=sampler, daemon=True).start()
-    out: dict = {"config": a.config, "slots": a.slots, "ctx": a.ctx, "lean": a.lean, "reasoning": a.reasoning,
+    out: dict = {"config": a.config, "slots": a.slots, "ctx": a.ctx, "lean": a.lean, "effort": a.effort,
                  "gen_tokens_cap": a.gen_tokens}
 
     async def run() -> None:
@@ -126,10 +126,10 @@ def worker(a) -> None:
         phases.append({"phase": "boot_done", "t": round(time.monotonic() - t0, 2)})
         for tag, q, n in (("warm", Q_WARM, 128), ("measured", Q_MEASURE, a.gen_tokens)):
             t_req = time.monotonic() - t0
-            # --reasoning on the MEASURED turn only: a reasoning model at "high" runs to the cap, so the
-            # generation figure covers the same token count on every point (a short answer is not a speed)
-            level = a.reasoning if tag == "measured" else None
-            r = await run_completion(DOC + "\n\n" + q, max_tokens=n, temperature=0.0, reasoning=level)
+            # --effort on the MEASURED turn only: a reasoning model at 75 (the legacy "high") runs to the cap, so
+            # the generation figure covers the same token count on every point (a short answer is not a speed)
+            effort = a.effort if tag == "measured" else None
+            r = await run_completion(DOC + "\n\n" + q, max_tokens=n, temperature=0.0, effort=effort)
             fresh = int(getattr(r, "fresh_prefill_tokens", 0) or 0)
             pre, dec = float(r.prefill_ms or 0) / 1000, float(r.decode_ms or 0) / 1000
             gen = int(r.generated_tokens or 0)
@@ -160,7 +160,10 @@ def main() -> None:
     ap.add_argument("--slots", type=int, required=True)
     ap.add_argument("--ctx", type=int, required=True)
     ap.add_argument("--lean", type=float, default=None)
-    ap.add_argument("--reasoning", default=None, help="reasoning level for the measured turn (e.g. high)")
+    ap.add_argument("--effort", type=int, default=None, help="reasoning effort 0-100 for the measured turn (e.g. 75)")
+    ap.add_argument("--reasoning", default=None,
+                    help="DEPRECATED (2026-12-04, the effort line): a legacy level name, read as --effort by "
+                         "LEGACY_NAMES (high = 75); --effort wins")
     ap.add_argument("--gen-tokens", type=int, default=512, help="the measured turn's max tokens")
     ap.add_argument("--boot-only", action="store_true", help="boot, read VRAM, exit (the calibration loads)")
     ap.add_argument("--out", default=str(Path.home() / "tmp" / "slot_sweep"))
@@ -168,13 +171,19 @@ def main() -> None:
     ap.add_argument("--trace", action="store_true", help="0.25 s samples: card totals and this process's own share")
     ap.add_argument("--out-file")
     a = ap.parse_args()
+    if a.effort is not None or a.reasoning:
+        # one parse for both spellings: validated 0-100, a legacy name through formats.effort.LEGACY_NAMES
+        sys.path.insert(0, str(LLMVP))
+        from formats.effort import request_effort
+
+        a.effort = request_effort(a.effort, a.reasoning)
     if a.worker:
         worker(a)
         return
     out = Path(a.out).expanduser()
     out.mkdir(parents=True, exist_ok=True)
     tag = f"s{a.slots}_c{a.ctx}_l{'x' if a.lean is None else a.lean:g}" if a.lean is not None else f"s{a.slots}_c{a.ctx}_exact"
-    tag += f"_r{a.reasoning}" if a.reasoning else ""
+    tag += f"_e{a.effort}" if a.effort is not None else ""
     tag += f"_g{a.gen_tokens}" if a.gen_tokens != 512 else ""
     tag += "_boot" if a.boot_only else ""
     tag += "_trace" if a.trace else ""
@@ -182,7 +191,7 @@ def main() -> None:
     cmd = [sys.executable, "-u", __file__, "--worker", "--config", a.config, "--slots", str(a.slots), "--ctx", str(a.ctx),
            "--out-file", str(rec), "--gen-tokens", str(a.gen_tokens)] + \
           (["--lean", str(a.lean)] if a.lean is not None else []) + \
-          (["--reasoning", a.reasoning] if a.reasoning else []) + \
+          (["--effort", str(a.effort)] if a.effort is not None else []) + \
           (["--boot-only"] if a.boot_only else []) + (["--trace"] if a.trace else [])
     env = dict(os.environ, LD_LIBRARY_PATH=str(Path.home() / "cuda-libs"))
     with open(out / f"{tag}.log", "w") as log:

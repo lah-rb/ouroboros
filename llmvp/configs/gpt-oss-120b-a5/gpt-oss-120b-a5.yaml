@@ -35,7 +35,7 @@ model:
   # Metal/MoE (verify + logits_all overhead > accepted-draft gain) and not cleanly lossless
   # (truncated the rewrite output). Code is config-gated + dormant; revisit only with EAGLE-3.
   # ── THINKING LEVERS (2026-08-03 routing redesign) ─────────────
-  # adaptive/router serving; None routes LOW (operator rule)
+  # adaptive/router serving; an unrouted request takes default_effort (low)
   thinking_available: true
   thinking: "per_request"
   # low (2026-08-03): the per_request resting level. HISTORY CORRECTED
@@ -46,8 +46,9 @@ model:
   # measures well there; that is an empirical per-model fit, not fleet
   # policy, and does not translate to other families. Also the backend's
   # default-head level: medium and high get pinned reasoning heads; the
-  # resting head is the cheap one.
-  thinking_mode: low
+  # resting head is the cheap one. default_effort 10 = harmony's low point
+  # (thinking_mode: low until 2026-12-04); medium (50) and high (100) pin.
+  default_effort: 10
   # gpt-oss-120b uses sliding-window attention (128-tok window on alternating
   # layers). swa_full keeps the FULL KV for those layers so the ~1809-tok static
   # prefix is consistent across save_state/load_state — without it, restoring a

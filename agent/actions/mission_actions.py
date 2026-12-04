@@ -4513,9 +4513,10 @@ async def _untested_already_covered(effects: Any, mission: Any, text: str) -> bo
             finding=subject,
             completed_goals="\n".join(f"  - {c}" for c in completed),
         )
-        # none: the question is a comparison, not a deliberation, and this
+        # none (effort 0 since 2026-12-04, the same request by LLMVP's fixed
+        # table): the question is a comparison, not a deliberation, and this
         # runs once per candidate inside a gate that is already expensive.
-        res = await effects.run_inference(prompt, {"reasoning": "none"})
+        res = await effects.run_inference(prompt, {"effort": 0})
     except Exception:  # noqa: BLE001 — a dedup that breaks must not eat findings
         logger.debug(
             "untested equivalence check failed — keeping the finding", exc_info=True

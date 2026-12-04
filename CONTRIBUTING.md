@@ -15,10 +15,31 @@ For test philosophy and structure rules, see `TESTING.md`.*
    - `flow`, `version`, `description`, `input`, `entry` fields.
    - At least one terminal step with `terminal: true` and `status`.
    - A tail-call back to `mission_control` on terminal steps.
-   - Optional per-step `config`: `temperature` (`t*` specifier) and `reasoning`
-     (`"low" | "medium" | "high"` — cue-authored reasoning is honored like
-     temperature on both session and completion paths; see
-     `agent/reasoning_router.py` for the resolution ladder).
+   - Optional per-step `config`: `temperature` (`t*` specifier) and `effort`
+     (an integer 0–100 — how much reasoning the step asks for; cue-authored
+     effort is honored like temperature on both session and completion paths;
+     see `agent/reasoning_router.py` for the resolution ladder). State the
+     step's INTENT on the line, never a model's own vocabulary:
+     - `0` — no thinking, wherever the model can switch it off: menu picks,
+       enumerations, observation, condense/compression.
+     - `10` — the shallowest thinking the model offers.
+     - `50` — moderate deliberation: planning, charters, reflection.
+     - `75` — deep deliberation: code generation, verdicts, critiques.
+     - `100` — the model's most: singular, highest-consequence turns
+       (design, the design-gate critique, whole-file rewrite, the boss consult).
+
+     What each number CHANGES is the serving model's format's business: LLMVP
+     fits the request to the format's nearest native setting (ties go to the
+     higher one) — a binary model is off below 50 and on from 50 up, gpt-oss
+     serves low/medium/high at 10/50/100, DeepSeek-V4.1 takes 1–100 natively.
+     Leaving `effort` unset is NOT neutral: the serving config's
+     `default_effort` applies, and it differs per config (0 where the config
+     sets none; gemma-4-31b rests at 100, step-3.7 and hy3 at 50).
+     On a TURN step the effort goes in `turn.config` — a step-level one there
+     compiles and is never read. The named levels (`reasoning: "high"`) are
+     retired (2026-12-04) and fail `cue-compile`; the record behind each step's
+     value is `dev/REASONING_DEPTH_POLICY_2026-08-16.md` and
+     `dev/effort_line/DESIGN.md`.
 4. Create prompt templates in `prompts/<flow_name>/<step>.yaml` for inference steps.
 5. Rebuild: `uv run ouroboros.py cue-compile` (validates CUE and exports `flows/compiled.json`).
 6. Ensure `design_and_plan`'s planning prompt knows about the new flow (it selects flows by name).

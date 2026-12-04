@@ -171,7 +171,10 @@ rewrite: #FlowDefinition & {
 				}
 				// LOW: a context-selection menu — 99% thought share on the 10h arm
 				// for picks whose payload is one symbol reference.
-				config: reasoning:   "low"
+				// EFFORT 0 (2026-12-04, dev/effort_line): this low meant "do not
+				// think" (a context-selection menu) — the gate families already served it as thinking
+				// OFF; 0 asks that of every family that can switch it off.
+				config: effort:      0
 				config: {temperature: "t*0.3", max_tokens: 4096}
 				retries: 2
 			}
@@ -239,7 +242,7 @@ rewrite: #FlowDefinition & {
 				// XHIGH (2026-08-16): singular, low-frequency, highest-consequence turn —
 				// the research sandwich puts the ceiling at plan/verify ends, never in
 				// the loop body; families without xhigh serve HIGH via the server clamp.
-				config: reasoning: "xhigh"
+				config: effort: 100
 				config: temperature: "t*0.4"
 				retries: 3
 			}

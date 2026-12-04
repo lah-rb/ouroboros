@@ -67,3 +67,64 @@ def test_help_runs_through_the_launcher(flag):
     )
     assert r.returncode == 0, r.stderr[-400:]
     assert f"llmvp.py {flag}" in r.stdout
+
+
+# ── the effort line (2026-12-04, dev/effort_line/DESIGN.md) ───────────────
+
+
+@pytest.mark.parametrize(
+    "flags, effort",
+    [
+        (["--effort", "75"], "75"),
+        (["--effort", "0"], "0"),  # 0 is a request, not an absence
+        (["--reasoning", "high"], "75"),  # the deprecated spelling, by LEGACY_NAMES
+        (["--effort", "30", "--reasoning", "high"], "30"),  # --effort wins
+    ],
+)
+def test_slot_sweep_hands_the_worker_an_effort(monkeypatch, tmp_path, flags, effort):
+    """The measured turn's reasoning is an EFFORT; a legacy name is read once,
+    in the launcher, through formats.effort's one table."""
+    mod = importlib.import_module("onboarding.slot_sweep")
+    seen = {}
+
+    def fake_run(cmd, **_kw):
+        seen["cmd"] = cmd
+        return subprocess.CompletedProcess(cmd, 1)
+
+    monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["slot_sweep", "--slots", "12", "--ctx", "1024", "--out", str(tmp_path)]
+        + flags,
+    )
+    mod.main()
+    cmd = seen["cmd"]
+    assert "--reasoning" not in cmd
+    assert cmd[cmd.index("--effort") + 1] == effort
+    assert any(f"_e{effort}" in str(p) for p in tmp_path.iterdir())
+
+
+def test_slot_sweep_refuses_an_effort_off_the_line(monkeypatch, tmp_path):
+    mod = importlib.import_module("onboarding.slot_sweep")
+    monkeypatch.setattr(
+        mod.subprocess, "run", lambda *a, **k: pytest.fail("a worker was started")
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["slot_sweep", "--slots", "1", "--ctx", "1", "--out", str(tmp_path)]
+        + ["--reasoning", "ultra"],
+    )
+    with pytest.raises(ValueError):
+        mod.main()
+
+
+def test_no_onboarding_tool_passes_a_level_name():
+    """The engine's `reasoning=` keyword is the deprecated alias (engine.md
+    entry 13); the onboarding tools were its last callers inside LLMVP."""
+    import re
+
+    for path in sorted((LLMVP / "onboarding").glob("*.py")):
+        src = path.read_text()
+        assert not re.search(r"\breasoning=", src), path.name

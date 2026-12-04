@@ -34,15 +34,15 @@ thinking:
   open_tag_newline: false
   prefill_closed_literal: "<think></think>"
   history_always_think: true
-  # The template's two branches are the per-turn dial: medium / high get the bare
-  # (enabled) generation prompt, and low -- every request without a level under
-  # thinking: per_request -- gets the closed pair. Without the list a no-level
-  # request reasoned through its whole budget (159 of 160 tokens, empty answer).
-  gate_levels: ["medium", "high"]
+  # The template's two branches are the per-turn dial (the effort block's `think`,
+  # bottom of file): 100 gets the bare (enabled) generation prompt, and 0 -- every
+  # request without an effort under thinking: per_request when the config sets no
+  # default_effort -- gets the closed pair. Without the gate a no-level request
+  # reasoned through its whole budget (159 of 160 tokens, empty answer). Until
+  # 2026-12-04 this was gate_levels ["medium", "high"] (low closed).
 
 system_block:
   identity: ""
-  reasoning_default: ""
   reasoning_prefix: ""
   channel_directive: ""
   template: "{persona}"
@@ -62,8 +62,18 @@ turn_transition:
   needs_close: true
   after_generation: "<|im_end|>"
 
-reasoning:
-  levels:
-    low: "low"
-    medium: "medium"
-    high: "high"
+# THE DIAL ON THE EFFORT LINE (2026-12-04): binary, the template's two
+# branches. 0 = '<think></think>' (disabled), 100 = the bare enabled prompt.
+# A request resolves to the nearest point, a tie to the higher: 0-49 off,
+# 50-100 thinks (the old gate: low off; medium, high on). Both lines are
+# empty: no depth text in the template and no reasoning slot in this family
+# (the old identity map rendered nowhere; the head-swap pinned three
+# identical heads for it until 2026-12-04).
+effort:
+  points:
+    - at: 0
+      think: false
+      line: ""
+    - at: 100
+      think: true
+      line: ""

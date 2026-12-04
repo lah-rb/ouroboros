@@ -172,6 +172,11 @@ model:
   # close-only prefill (laguna's third form). per_request so the fleet
   # routing rule applies: none/low -> the disabled form, medium/high ->
   # the opener, with high/max additionally prepending the effort paragraph.
+  # On the effort line (2026-12-04, formats/deepseek4.yaml): 0 off, 75 the
+  # HIGH paragraph, 100 the MAX paragraph (0-37 / 38-87 / 88-100). No
+  # default_effort: the resting head carries no paragraph, so a thinking
+  # turn serves the plain enabled form — the depth is the operator's call
+  # (dev/effort_line/questions/formats.md).
   thinking_available: true
   thinking: "per_request"
 

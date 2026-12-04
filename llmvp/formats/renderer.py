@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import datetime
 
+from .effort import ResolvedEffort, request_effort, resolve_effort
 from .schema import FormatSchema
 
 
@@ -27,44 +28,16 @@ def _today() -> str:
 Segment = tuple  # (text: str, is_framing: bool)
 
 
-def resolve_thinking(requested: str | None) -> tuple:
-    """The single routing rule (operator design, 2026-08-03).
-
-    Returns (available, mode, effective_canonical_level):
-      unavailable       -> (False, "off", None)  every surface suppressed
-      mode "on"         -> (True, "on", "high")  always think, never adapt
-      mode "off"        -> (True, "off", "low")  always the family's lowest
-      mode "per_request"-> (True, "per_request", requested or "low")
-                           None -> LOW, never medium — an unrouted request
-                           is a cheap request. ALWAYS: thinking_mode does
-                           NOT reroute requests (2026-08-03 matrix finding —
-                           it briefly did, and hy3's None arm silently
-                           thought 6.7k chars against the operator's
-                           None->no_think table). thinking_mode is the
-                           BACKEND's resident-head choice: which head sits
-                           on SEQ_STATIC between swaps, a performance knob,
-                           never a routing input.
-    Config-less contexts (unit tests, tooling) behave as per_request.
-    """
-    available, mode = True, "per_request"
-    try:
-        from core.config import get_config
-
-        cfg = get_config()
-        if cfg and cfg.model:
-            available = bool(getattr(cfg.model, "thinking_available", True))
-            mode = getattr(cfg.model, "thinking", "per_request")
-            if isinstance(mode, bool):  # config objects predating the ternary
-                mode = "on" if mode else "off"
-    except Exception:  # noqa: BLE001 — config not initialized
-        pass
-    if not available:
-        return False, "off", None
-    if mode == "on":
-        return True, mode, "high"
-    if mode == "off":
-        return True, mode, "low"
-    return True, mode, requested or "low"
+# THE ROUTING RULE lives in formats/effort.py (resolve_effort) since the
+# effort line (2026-12-04); it was resolve_thinking here (operator design,
+# 2026-08-03: availability + the ternary policy -> one canonical level).
+# One change of meaning a reader of the old rule should know: an unrouted
+# request now resolves to model.default_effort (unset -> 0), where it
+# resolved to LOW regardless of thinking_mode. The old rule's reason —
+# hy3's None arm silently thought 6.7k chars against the operator's
+# None->no_think table when thinking_mode briefly rerouted requests — is
+# kept by the 0 default; a config that sets default_effort now says, in one
+# number, both its resting head and what an unrouted request gets.
 
 
 def join_segments(segments: list) -> str:
@@ -87,6 +60,19 @@ class FormatRenderer:
 
     def __init__(self, schema: FormatSchema):
         self.s = schema
+
+    def resolve(self, effort=None, reasoning=None) -> ResolvedEffort:
+        """This family's resolution of a request (formats/effort.py).
+
+        ``effort``: the request's int 0–100, None (the config's default), or
+        an already-resolved ``ResolvedEffort`` (a caller that resolved
+        against a specific model config — a hot secondary, the static-head
+        builder — passes it through so every render agrees).
+        ``reasoning``: DEPRECATED alias, transition only — a legacy level
+        name or digit string through LEGACY_NAMES; ``effort`` wins."""
+        if isinstance(effort, ResolvedEffort):
+            return effort
+        return resolve_effort(self.s, request_effort(effort, reasoning))
 
     # ── Primitive ────────────────────────────────────────────────
 
@@ -152,36 +138,33 @@ class FormatRenderer:
         self,
         *,
         persona: str = "",
-        reasoning: str | None = None,
+        effort=None,
         date: str | None = None,
         tools: str = "",
         emit_bos: bool | None = None,
+        reasoning: str | None = None,
     ) -> list:
         """Segments for the full static prefix (system block + developer block).
 
         Identity/persona/tools are content (is_framing=False) so any
         special-token-looking text inside them stays literal; only the role
         framing is special.
+
+        ``effort``: see ``resolve``. ``reasoning``: DEPRECATED alias.
         """
         # Build the system message content from the template.
-        # THE ROUTING RULE (2026-08-03): the head's reasoning line goes
-        # through the same resolver as the generation prompt, so the two
-        # halves of a family's dial cannot disagree. Unavailable -> no
-        # reasoning surface at all (no line, no post_system). The resolved
-        # CANONICAL level then maps through this family's level map
-        # (bimodal families collapse; hy3's low -> 'no_think'). The spec's
-        # reasoning_default remains only as a config-less fallback.
-        _avail, _mode, _effective = resolve_thinking(reasoning)
-        if not _avail:
-            reasoning_value = ""
-        else:
-            reasoning_value = _effective or self.s.system_block.reasoning_default
-        _level_map = self.s.reasoning.levels
-        if _level_map and reasoning_value in _level_map:
-            reasoning_value = _level_map[reasoning_value]
+        # THE ROUTING RULE (2026-08-03, the effort line since 2026-12-04):
+        # the head's reasoning line goes through the same resolver as the
+        # generation prompt, so the two halves of a family's dial cannot
+        # disagree. Unavailable -> no reasoning surface at all (no line, no
+        # post_system). The resolved POINT carries the family's own text
+        # (bimodal families collapse; hy3's off point -> 'no_think'), so no
+        # name is ever looked up here and an unmapped request can no longer
+        # reach the head as literal text.
+        reasoning_value = self.resolve(effort, reasoning).line
         # Top-of-system reasoning prefix (Step/chatml). Only emit when both a
-        # level and a prefix template exist — otherwise it collapses to "" so
-        # generic chatml (Qwen, no thinking_mode) renders exactly as before.
+        # line and a prefix template exist — otherwise it collapses to "" so
+        # generic chatml (Qwen, no default effort line) renders as before.
         reasoning_prefix = ""
         if reasoning_value and self.s.system_block.reasoning_prefix:
             reasoning_prefix = self.s.system_block.reasoning_prefix.format(
@@ -191,7 +174,7 @@ class FormatRenderer:
             "identity": self.s.system_block.identity,
             "cutoff": self.s.system_block.cutoff,
             "date": date or _today(),
-            "reasoning": reasoning_value,  # bare level, for harmony's inline slot
+            "reasoning": reasoning_value,  # the bare line, for harmony's inline slot
             "reasoning_prefix": reasoning_prefix,
             "channel_directive": self.s.system_block.channel_directive or "",
             "persona": "",  # persona goes in developer block for Harmony
@@ -263,8 +246,8 @@ class FormatRenderer:
 
         # Post-system control block (tekken's [MODEL_SETTINGS]) — outside the
         # system message, before the first user turn. Gated on the resolved
-        # reasoning value: thinking_available:false resolves it to "" (see
-        # above), and a control block with an EMPTY effort is off-template
+        # line: thinking_available:false resolves it to "" (see above), and
+        # a control block with an EMPTY effort is off-template
         # for everyone — devstral's template has no MODEL_SETTINGS at all,
         # and mistral's raises on efforts outside none|high.
         if self.s.system_block.post_system and reasoning_value:
@@ -293,9 +276,10 @@ class FormatRenderer:
         self,
         *,
         persona: str = "",
-        reasoning: str | None = None,
+        effort=None,
         date: str | None = None,
         tools: str = "",
+        reasoning: str | None = None,
     ) -> str:
         """Render the full static prefix: system block + developer block.
 
@@ -308,7 +292,11 @@ class FormatRenderer:
         """
         return join_segments(
             self.render_system_segments(
-                persona=persona, reasoning=reasoning, date=date, tools=tools
+                persona=persona,
+                effort=effort,
+                date=date,
+                tools=tools,
+                reasoning=reasoning,
             )
         )
 
@@ -336,7 +324,7 @@ class FormatRenderer:
         """
         return join_segments(self.render_developer_segments(content))
 
-    def render_generation_prompt(self, reasoning: str | None = None) -> str:
+    def render_generation_prompt(self, effort=None, *, reasoning=None) -> str:
         """Tokens that prompt the model to start generating.
 
         For Harmony: <|start|>assistant
@@ -344,15 +332,14 @@ class FormatRenderer:
         For ChatML (no think):  <|im_start|>assistant\\n
         For Tekken: empty — model generates bare text after [/INST]
 
-        The <think> tag is only injected when the model config has
-        thinking=True. Non-thinking models (e.g. Qwen3-Coder-Next)
-        don't understand <think> tags and produce garbage if forced.
+        The <think> tag is only injected when the resolved point thinks.
+        Non-thinking models (e.g. Qwen3-Coder-Next) don't understand <think>
+        tags and produce garbage if forced.
 
-        ``reasoning`` is the per-turn level: for families declaring
-        ``thinking.gate_levels`` (Step-3.7), an explicit level outside
-        that list closes the think gate for THIS turn by omitting the
-        prefill — the adaptive router's ``low``. None keeps the config
-        flag's behavior (families without gate_levels ignore it).
+        ``effort`` is the per-turn request (see ``resolve``): the resolved
+        point's ``think`` opens or closes the gate for THIS turn — gemma's
+        and deepseek41's 0 render the family's disabled form. ``reasoning``:
+        DEPRECATED alias.
         """
         # If assistant has per-role tokens with no msg_open, the model
         # generates immediately after the user's [/INST] close.
@@ -362,44 +349,25 @@ class FormatRenderer:
 
         parts = [self.s.tokens.msg_open, self.s.roles["assistant"]]
 
-        # THE ROUTING RULE (2026-08-03): availability + ternary policy
-        # resolve the request to one effective canonical level; the family
-        # gate then decides the structural prefill from that level. See
-        # resolve_thinking above.
-        available, mode, effective = resolve_thinking(reasoning)
-        gate = self.s.thinking.gate_levels
-        if not available:
-            thinking_enabled = False
-        elif mode == "off":
-            # Policy off beats the gate. Necessary once a family lists
-            # canonical `low` IN its gate (step-3.7, where low = the shallow
-            # depth): off resolves to effective low, which would otherwise
-            # open the gate it is supposed to close.
-            thinking_enabled = False
-        elif gate:
-            # Gated family: the EFFECTIVE level decides (Step-3.7 measured
-            # mechanics; gemma/hy3/qwen/laguna/glm4 official branches).
-            # RANK-ORDERED, not membership: the canonical ladder outgrew the
-            # gate lists. Every gate family declares ["medium","high"], and a
-            # literal `in` test made xhigh — the STRONGEST request — render
-            # the thinking-DISABLED form on all six of them (measured
-            # 2026-08-22: deepseek/gemma design steps at xhigh produced zero
-            # CoT while their high/medium steps thought fine; the inversion
-            # was silent because a closed gate and a quiet model look
-            # identical in the log). A level ABOVE the gate's floor opens
-            # the gate; only levels below it close. Unknown level strings
-            # keep the old membership behavior rather than guessing a rank.
-            _rank = {"none": 0, "low": 1, "medium": 2, "high": 3, "xhigh": 4}
-            _gate_ranks = [_rank[g] for g in gate if g in _rank]
-            if effective in _rank and _gate_ranks:
-                thinking_enabled = _rank[effective] >= min(_gate_ranks)
-            else:
-                thinking_enabled = effective in gate
-        else:
-            # Ungated family (olmo, and channel/tekken styles fall through
-            # harmlessly): no per-level form exists — only the policy's
-            # on/off matters.
-            thinking_enabled = mode != "off"
+        # THE ROUTING RULE (2026-08-03; the effort line since 2026-12-04):
+        # availability + the ternary policy + the family's points resolve
+        # the request to ONE point, and its `think` decides the structural
+        # prefill. Folded into that one bit (formats/effort.py):
+        #   * Policy off beats the gate. Necessary once a family lists its
+        #     shallow depth as thinking (step-3.7's low): off resolves to the
+        #     family's lowest point, which would otherwise open the gate it
+        #     is supposed to close.
+        #   * The gate was RANK-ORDERED, not membership, from 2026-08-22: a
+        #     literal `in` test against gate lists that stopped at high made
+        #     xhigh — the STRONGEST request — render the thinking-DISABLED
+        #     form on all six gate families (deepseek/gemma design steps at
+        #     xhigh produced zero CoT while high/medium thought fine; the
+        #     inversion was silent because a closed gate and a quiet model
+        #     look identical in the log). On the line, 100 resolves to the
+        #     family's top point, which thinks.
+        #   * Ungated families (olmo; channel/tekken styles fall through
+        #     harmlessly) think at every point: only the policy switches.
+        thinking_enabled = self.resolve(effort, reasoning).think
 
         # Non-channel families (ChatML inline-tags, Gemma none) need the
         # content separator after the role to match the template pattern.
@@ -453,12 +421,12 @@ class FormatRenderer:
 
         return "".join(parts)
 
-    def render_generation_prompt_segments(self, reasoning: str | None = None) -> list:
+    def render_generation_prompt_segments(self, effort=None, *, reasoning=None) -> list:
         """Generation-prompt as a single framing segment (empty if none)."""
-        s = self.render_generation_prompt(reasoning=reasoning)
+        s = self.render_generation_prompt(effort, reasoning=reasoning)
         return [(s, True)] if s else []
 
-    def prefills_think_opener(self, reasoning: str | None = None) -> bool:
+    def prefills_think_opener(self, effort=None, *, reasoning=None) -> bool:
         """Whether THIS request's generation prompt ends with the think opener.
 
         True means the generation starts INSIDE a think block whose opener
@@ -466,7 +434,7 @@ class FormatRenderer:
         announce the phase by CLOSING it. Decided by inspecting the rendered
         string rather than re-deriving the enablement branch, so it can never
         drift from ``render_generation_prompt``: a thinking-off config, a
-        gate-closed level, a closed-literal prefill (``<think>\\n\\n</think>``),
+        gate-closed point, a closed-literal prefill (``<think>\\n\\n</think>``),
         or a family that never prefills (gemma) all read False.
 
         Consumers: the think-hold below, and the FSM labeller's
@@ -477,15 +445,15 @@ class FormatRenderer:
         if t.style != "inline_tags" or not t.open_tag:
             return False
         tail = t.open_tag + ("\n" if t.open_tag_newline else "")
-        return self.render_generation_prompt(reasoning=reasoning).endswith(tail)
+        return self.render_generation_prompt(effort, reasoning=reasoning).endswith(tail)
 
-    def think_hold(self, reasoning: str | None = None) -> tuple | None:
+    def think_hold(self, effort=None, *, reasoning=None) -> tuple | None:
         """(close_tag, hold_tokens) when THIS request should think-hold.
 
         Engages iff the family declares ``force_open_hold_tokens`` AND the
         generation prompt this request would render actually PREFILLS the
         opener (``prefills_think_opener``). A thinking-off config, a
-        gate-closed level, or a family that never prefills (gemma) returns
+        gate-closed point, or a family that never prefills (gemma) returns
         None. See inference/think_hold.py for the mechanism and the laguna
         evidence.
         """
@@ -493,7 +461,7 @@ class FormatRenderer:
         n = int(getattr(t, "force_open_hold_tokens", 0) or 0)
         if n <= 0 or not t.close_tag:
             return None
-        if self.prefills_think_opener(reasoning):
+        if self.prefills_think_opener(effort, reasoning=reasoning):
             return (t.close_tag, n)
         return None
 

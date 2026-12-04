@@ -142,39 +142,70 @@
 # test_strip_template_golden.py renders the session's stripped turn beside the
 # template's no-reasoning branch; add the family there when you set the flag.
 #
-# ── 3d. WIRE THE REASONING DIAL, THEN PROVE IT SWAPS ─────────────────
-# Thinking dials are the fleet's most-repeated silent-no-op site — muse ran
-# every tier arm on its low bake while probes "measured" levels that never
-# applied (2026-08-16). Five steps, none optional:
+# ── 3d. PLACE THE DIAL ON THE EFFORT LINE, THEN PROVE IT SWAPS ───────
+# Reasoning is requested as ONE integer, `effort`, 0–100 (2026-12-04,
+# dev/effort_line/DESIGN.md): 0 = no thinking wherever the model can switch
+# it off, 100 = the model's most. The caller never names a model's own
+# levels; each format family declares where its NATIVE settings sit on the
+# line, and formats/effort.resolve_effort serves the nearest one (a tie goes
+# to the higher point) at every render site. (The deprecated `reasoning`
+# names map through formats/effort.LEGACY_NAMES: none 0, low 10, medium 50,
+# high 75, xhigh / max 100.) Thinking dials are the fleet's most-repeated
+# silent-no-op site — muse ran every tier arm on its low bake while probes
+# "measured" levels that never applied (2026-08-16). Five steps, none
+# optional:
 #
-#   1. MAP EVERY LEVEL THE CARD DOCUMENTS in the format yaml's
-#      reasoning.levels — including the top one. xhigh was once deliberately
-#      skipped as unused; when per-request levels became real it had nothing
-#      to ride on. An unmapped level degrades to no-swap, not to an error.
-#   2. EQUALIZE HEAD LENGTHS with the model's OWN tokenizer. Every level's
+#   1. PLACE EVERY SETTING THE CARD DOCUMENTS in the format yaml's `effort:`
+#      block — including the top one. xhigh was once deliberately skipped as
+#      unused; when per-request levels became real it had nothing to ride on.
+#      A point is {at, think, line}: `at` its place on 0–100; `think` whether
+#      the generation prompt opens thinking (the per-turn gate); `line` the
+#      text the family renders into its reasoning slot (reasoning_prefix,
+#      post_system, or harmony's inline {reasoning}; "" = nothing). Default
+#      placement: the off form 0; a low that thinks 10; medium 50; high 75,
+#      or 100 when it is the top; xhigh / max 100; a binary model 0 off /
+#      100 on. Where the card or a measurement says otherwise, follow it and
+#      write why in the yaml (qwen38's medium carries the low sentence,
+#      measured). When the model TAKES A NUMBER (DeepSeek-V4.1's effort
+#      1–100), add `range: {lo, hi, think, line}` with `{effort}` in the
+#      line: every integer inside it renders as itself. If a request with no
+#      effort reasons without bound, the family needs a `think: false` point
+#      at 0 (mimo2: a no-level request spent 159 of 160 tokens reasoning).
+#      Render every point against the banked template (the golden tests in
+#      tests/test_config.py) and pin the points in tests/test_effort_line.py.
+#      A config whose card places the settings differently from its family
+#      overrides them with `effort_points` (model block, below).
+#   2. EQUALIZE HEAD LENGTHS with the model's OWN tokenizer. Every point's
 #      rendered head must tokenize to exactly the default bake's length or
 #      the swap refuses (install AND mid-session splice). Measure the
-#      reasoning line per level; pad gemma-style — on muse TWO trailing
+#      line per point; pad gemma-style — on muse TWO trailing
 #      spaces add exactly one token while a single space merges into the
 #      period token. Then REGENERATE THE BAKE (delete data/*.tokens.bin;
 #      the builder rebuilds on boot — it watches persona/knowledge/config
 #      mtimes, NOT the format yaml, so it will not notice your edit).
 #   3. Set `reasoning_head_swap: true` on resident configs whose dial lives
-#      in the cached system head (harmony inline, or any family with a
-#      levels map). The default level reuses SEQ_STATIC; only the others
-#      pin heads.
+#      in the cached system head (a family whose points render two or more
+#      distinct lines into its slot: harmony's inline line, muse's strength
+#      line, tekken's post_system). The default point (`default_effort`)
+#      reuses SEQ_STATIC; only the others pin heads. A GATE family (points
+#      that disagree on `think`: gemma, deepseek41, hy3, the binary
+#      families) switches thinking per turn in the generation prompt, and
+#      its session head-swap stands down (the gemma 2026-08-21 lesson); its
+#      head carries `default_effort`'s line.
 #   4. VERIFY THE BOOT LOG, against the RIGHT config: `active_config.txt`
 #      names the model a probe talks to, and a verification round was once
 #      burned probing gpt-oss while believing it was muse. Expect
 #      "🧠 pinned N reasoning heads" with EVERY length equal to the static.
-#   5. NEVER TRUST A LEVEL WITHOUT ITS SWAP LINE. A levelled request must
-#      produce "🧠 reasoning head-swap → <level>" in the server log; its
-#      absence means a refusal (now WARNs) or an API drop — createCompletion
-#      silently discarded `reasoning` until ed4dcbd while its two sibling
-#      resolvers forwarded it, and two probe rounds measured the default
-#      head at every "level". Probe with the dev/muse_headswap_probe2.py
-#      shape: hard prompts, budget the deliberation cannot hit, the card's
-#      own sampling — and read the spread off swap-confirmed rows only.
+#   5. NEVER TRUST AN EFFORT WITHOUT ITS SWAP LINE. A request whose point
+#      differs from the default must produce "🧠 reasoning head-swap →
+#      effort N -> P (...)" in the server log; its absence means a refusal
+#      (now WARNs) or an API drop — createCompletion silently discarded
+#      `reasoning` until ed4dcbd while its two sibling resolvers forwarded
+#      it, and two probe rounds measured the default head at every "level".
+#      Responses report `requestedEffort` and the served `effortPoint`.
+#      Probe with the dev/muse_headswap_probe2.py shape: hard prompts,
+#      budget the deliberation cannot hit, the card's own sampling — and
+#      read the spread off swap-confirmed rows only.
 #
 # Fleet state after that audit: pool+resident+thinking configs (gpt-oss-120b-a5,
 # muse-glimmer-30b[-swarm], hy3, olmo-think, mistral-medium) carry the flag per
@@ -226,7 +257,8 @@
 # for what each feature buys. Load-bearing gotchas:
 #   • flow_kv_cache needs resident — without it there is nothing to pin onto
 #     and it counts a fallback per request (config validation now warns).
-#   • reasoning_head_swap needs resident AND a family with reasoning levels.
+#   • reasoning_head_swap needs resident AND a family whose effort points
+#     render two or more distinct lines into its head (step 3d).
 #   • snapshots: capture and HOT fork work everywhere; the COLD rebuild raises
 #     under batched.
 #   • kv_unified: true unless you have a reason — under `false` the per-seq
@@ -279,9 +311,14 @@
 #   needs a build_moe_stream_hint(...) call before build_moe_ffn, or the
 #   routing lean silently does nothing (nullptr next-layer weights when the
 #   read-ahead does not fit the architecture).
-# • A single KV head (DeepSeek's cache) cannot be divided by tensor split, so
-#   the KV sits WHOLE on each card: count it at full size per card
-#   (DeepSeek-V4.1: ~85 MiB a 1k tokens a card, the header's 80 KiB a token).
+# • Measure what grows with context; do not assume it is the KV. DeepSeek-V4.1
+#   grew ~85 MiB a 1k tokens a card under LLMVP, while llama.cpp's own tool
+#   held its whole dsv4 cache in ~230 MiB at 64k. The cause: dsv4 keeps a
+#   window stream PER SEQUENCE even under kv_unified, and the engine's
+#   window-reserve seq ids (one per window of the pinned persona) each cost a
+#   full stream. Fixed for dsv4 (_PER_SEQ_WINDOW_STREAM_ARCHS in
+#   llama_cpp_backend.py): 8 -> 31 slots at 112k. A new windowed architecture:
+#   compare the tool's memory breakdown (-lv 4) with LLMVP's first.
 # • Check each tensor's bytes against its type. A GGUF made with a vendor's
 #   llama.cpp PR can use a type ID that upstream later gave another meaning:
 #   unsloth's DeepSeek-V4.1 engram is their MXFP8 under type 43, upstream's
@@ -321,12 +358,13 @@
 # Bank the template (`gguf_geometry.py --template` →
 # dev/<family>_chat_template.jinja), and diff a sibling's against it before
 # reusing the family.
-# • If a request with NO level reasons without bound, set `gate_levels`
-#   (mimo2: a no-level request spent 159 of 160 tokens reasoning and
-#   answered nothing).
+# • If a request with NO effort reasons without bound, give the family a
+#   `think: false` point at 0 (step 3d; mimo2: a no-level request spent 159
+#   of 160 tokens reasoning and answered nothing).
 # • If the template writes an empty think pair before every past answer,
 #   set `history_always_think`.
-# Extraction must be proven on a REAL completion at every level (step 3b).
+# Extraction must be proven on a REAL completion at every effort point
+# (step 3b).
 #
 # ── S5. THE CONFIG ───────────────────────────────────────────────────
 #   llama_backend: ouro · ouro_bundle: moe-stream · moe_stream: true
@@ -376,8 +414,8 @@
 # • A generation figure needs a few hundred generated tokens. On v2.6-Flash
 #   the lean-1 run's long-answer prompt ended after 72 tokens, so its speed was
 #   not comparable; read `gen_tokens` before trusting `gen_tok_s`. For leans,
-#   add `--reasoning high --gen-tokens 1024` so every point generates the
-#   same count.
+#   add `--effort 75 --gen-tokens 1024` so every point generates the
+#   same count (`--reasoning high`, the legacy spelling, still reads as 75).
 # • A lean's COST is measured before any lean variant gets a config:
 #     .venv/bin/python dev/moe_stream/lean_quality.py --model <part 1> \
 #         --slots S --packed <pack> --label <model>_<text> \
@@ -397,7 +435,8 @@
 # ── S7. SCENARIOS THROUGH LLMVP ──────────────────────────────────────
 #   .venv/bin/python llmvp.py --parity --config <cfg> \
 #       --bundle moe-stream --only ouro
-# Stateless, both reasoning levels, a three-turn session, snapshot, flow,
+# Stateless, two efforts (the legacy "low" and "high": 10 and 75), a
+# three-turn session, snapshot, flow,
 # rebuild; grammar and vision as the model warrants (a GBNF answer degenerated
 # on MiMo).
 # Then one long reasoning completion watched live with
@@ -672,6 +711,13 @@ model:
   #                                          #     (LLAMA_MOE_STREAM_* / GGML_*), set before load
 
   # ── Thinking / reasoning ────────────────────────────────────────────────
+  # Reasoning is requested as ONE integer, `effort`, 0–100 (step 3d;
+  # dev/effort_line/DESIGN.md). The format family places the model's native
+  # settings on that line (its yaml's `effort:` block: points, plus a
+  # `range` when the model takes a number); the keys below say what THIS
+  # config serves. Every render site resolves a request through the same
+  # function (formats/effort.resolve_effort): the policy, then the request's
+  # effort (or default_effort), then the family's range or nearest point.
   # [O] Type: bool — does the MODEL support thinking at all (a fact about the
   # weights/template, not a policy). devstral: false, mistral-medium: true.
   # When false, every reasoning surface is suppressed and `thinking` is
@@ -679,22 +725,45 @@ model:
   thinking_available: true
   # [O] Type: str — the thinking POLICY, ternary (legacy bools coerce:
   # true->"on", false->"off").
-  #   "on"          -> every request routes to the family's HIGHEST level
-  #   "off"         -> every request routes to the LOWEST (None -> low)
-  #   "per_request" -> request levels honored; no level -> LOW, never medium
+  #   "on"          -> every request serves the family's TOP point (its most)
+  #   "off"         -> every request serves its BOTTOM point, gate closed
+  #                    (even where that point thinks: step-3.7, harmony)
+  #   "per_request" -> the request's effort; a request with none takes
+  #                    default_effort (unset -> 0)
   # Default: per_request
   thinking: "per_request"
-  # [O] Type: Optional[str] — reasoning effort rendered into the system
-  # block: "none" | "low" | "medium" | "high" | null (family default).
-  # Inert for binary families (tekken). Default: null
-  thinking_mode: "medium"
+  # [O] Type: Optional[int] 0–100 — the effort an UNROUTED request gets AND
+  # the point the static (cached) head is built at: the resting head. On a
+  # gate family only the per-turn generation prompt follows the request, so
+  # the head's line stays this point's (DeepSeek-V4.1's effort line lives
+  # there alone). Strict: an int, never a name or a digit string. Unset ->
+  # 0, the family's cheapest point. Write the POINT you mean, not a value
+  # that reaches it through the tie rule: gemma-4-31b rests at 100, the
+  # <|think|> point, not at 50. Default: null
+  default_effort: 50
+  # [O] Type: Optional[str] — DEPRECATED ALIAS of default_effort: the old
+  # level name (none | low | medium | high | xhigh | max), mapped through
+  # formats/effort.LEGACY_NAMES (none 0, low 10, medium 50, high 75,
+  # xhigh / max 100). default_effort wins when both are set. No config in
+  # this repo sets it since 2026-12-04 (the Mac's own checkout may).
+  # Default: null
+  # thinking_mode: null
+  # [O] Type: Optional[list] — overrides the FAMILY'S points for this config:
+  # the same {at, think, line} shape as a format yaml's effort.points (the
+  # family's `range`, if any, stays). For a model whose card places its
+  # settings differently from its family's default. No config sets it today.
+  # Default: null
+  # effort_points:
+  #   - {at: 0, think: false, line: ""}
+  #   - {at: 100, think: true, line: "high"}
   # [O] Type: bool — per-request reasoning HEAD-SWAP (requires resident
-  # cache active + a thinking family). Warmup pins a system head per level
-  # on a reserved seq band; sessions install at turn 0 and SPLICE
-  # mid-session; stateless completions swap the prompt head per request
-  # (zero re-prefill). The default level reuses SEQ_STATIC. Actuator for
-  # the adaptive-reasoning router (agent/reasoning_router.py).
-  # Default: false
+  # cache active + a family whose points render distinct lines into its
+  # head; step 3d). Warmup pins a system head per point whose line differs
+  # from the default's, on a reserved seq band; sessions install at turn 0
+  # and SPLICE mid-session; stateless completions swap the prompt head per
+  # request (zero re-prefill). The default point reuses SEQ_STATIC. Gate
+  # families stand the session half down. Actuator for the adaptive-
+  # reasoning router (agent/reasoning_router.py). Default: false
   reasoning_head_swap: true
 
   # ── VISION (mtmd) ───────────────────────────────────────────────────────

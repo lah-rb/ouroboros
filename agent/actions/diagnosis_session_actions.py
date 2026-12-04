@@ -1259,8 +1259,8 @@ async def _conclude_diagnosis(
         # happened in-session with all trace evidence in KV, and running
         # CONCLUDE_PROMPT anyway would reintroduce the second vocabulary
         # this path exists to remove. (Cost note: this skips the explicit
-        # reasoning:"high" ride the fallback inference carries — the menu
-        # turn runs at the family default. Measured acceptable: gpt-oss
+        # reasoning:"high" (effort 75) ride the fallback inference carries —
+        # the menu turn runs at the family default. Measured acceptable: gpt-oss
         # emitted 0 CoT at conclude-high anyway; watch qwen-class depth.)
         diagnosis_text = inline_text
     else:
@@ -1270,13 +1270,14 @@ async def _conclude_diagnosis(
             # greedy regime that worsens repetition looping on some models
             # (notably Qwen3-Next); t* tracks each model's base so the
             # conclude stays deterministic-ish without bottoming out.
-            # reasoning "high": conclude produces the change_spec that
-            # drives the repair dispatch. Custom actions bypass the
-            # runtime's reasoning_router (it routes TURN steps only), so
-            # the level rides config_overrides here; head-swap families
-            # splice mid-session, others no-op silently.
+            # reasoning "high" (effort 75 since 2026-12-04): conclude
+            # produces the change_spec that drives the repair dispatch.
+            # Custom actions bypass the runtime's reasoning_router (it routes
+            # TURN steps only), so the effort rides config_overrides here;
+            # head-swap families splice mid-session, gate families open the
+            # think gate for the turn.
             result = await effects.session_inference(
-                session_id, prompt, {"temperature": "t*0.7", "reasoning": "high"}
+                session_id, prompt, {"temperature": "t*0.7", "effort": 75}
             )
             diagnosis_text = result.text.strip() if result.text else ""
         except Exception as e:
@@ -1672,12 +1673,12 @@ async def action_systemic_scan(step_input: StepInput) -> StepOutput:
     try:
         # t* task-scaled (same rationale as conclude) — was a flat 0.3 overwrite;
         # this scan runs on the same large session and is equally loop-exposed.
-        # reasoning "high": the cross-file widening pass — seam bugs BETWEEN
-        # files are the campaign's decisive defect class, and this is the one
-        # turn that hunts them deliberately. Same router-bypass note as
-        # conclude above.
+        # reasoning "high" (effort 75 since 2026-12-04): the cross-file
+        # widening pass — seam bugs BETWEEN files are the campaign's decisive
+        # defect class, and this is the one turn that hunts them deliberately.
+        # Same router-bypass note as conclude above.
         result = await effects.session_inference(
-            session_id, scan_prompt, {"temperature": "t*0.5", "reasoning": "high"}
+            session_id, scan_prompt, {"temperature": "t*0.5", "effort": 75}
         )
         text = result.text.strip() if result.text else ""
     except Exception as e:  # noqa: BLE001 - never break the diagnosis on scan

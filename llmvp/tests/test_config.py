@@ -204,13 +204,13 @@ def test_format_renderer_harmony():
     r = get_renderer("harmony")
 
     # Pin the policy: get_config falls through to the ACTIVE production
-    # config, whose "on" would route everything high. per_request + no level
-    # exercises the None->low rule this test asserts.
+    # config, whose "on" would route everything high. per_request + no
+    # effort + no default_effort exercises the None -> 0 rule this asserts.
     from types import SimpleNamespace as _NS
     from unittest.mock import patch as _patch
 
     _cfg = _NS(
-        model=_NS(thinking="per_request", thinking_available=True, thinking_mode=None)
+        model=_NS(thinking="per_request", thinking_available=True, default_effort=None)
     )
     with _patch("core.config.get_config", return_value=_cfg):
         # System + developer split
@@ -219,8 +219,8 @@ def test_format_renderer_harmony():
     assert "<|start|>developer<|message|>" in output
     # Channel directive comes from harmony.yaml's system_block.channel_directive.
     assert "# Valid channels: analysis, final" in output
-    # None routes to LOW under the 2026-08-03 routing rule (an unrouted
-    # request is a cheap request — never medium).
+    # None -> default_effort, unset -> 0 -> harmony's nearest point, 10 =
+    # low (the 2026-08-03 rule: an unrouted request is a cheap request).
     assert "Reasoning: low" in output
     assert "Test persona" in output
 
@@ -264,39 +264,41 @@ def test_format_renderer_chatml():
     # User
     assert r.render_user("Hi") == "<|im_start|>user\nHi<|im_end|>"
 
-    # Generation prompt includes <think> tag at a THINKING level. (No-level
-    # requests route LOW under the 2026-08-03 rule, and the ambient config
-    # varies with test order — pin both.)
+    # Generation prompt includes <think> tag at a THINKING effort (high is
+    # Step's top, 100). (An unrouted request takes default_effort, and the
+    # ambient config varies with test order — pin both.)
     from types import SimpleNamespace as _NS0
     from unittest.mock import patch as _patch0
 
     _cfg0 = _NS0(
-        model=_NS0(thinking="per_request", thinking_available=True, thinking_mode=None)
+        model=_NS0(thinking="per_request", thinking_available=True, default_effort=None)
     )
     with _patch0("core.config.get_config", return_value=_cfg0):
-        gen = r.render_generation_prompt(reasoning="high")
+        gen = r.render_generation_prompt(100)
     assert "<|im_start|>assistant" in gen
     assert "<think>" in gen
 
-    # Per-level think GATE (Step-3.7 mechanics): chatml declares
-    # gate_levels [medium, high] — an explicit low OMITS the prefill for
-    # the turn; medium/high keep it; None keeps the config-flag behavior.
+    # The think GATE (Step-3.7 mechanics) is each effort point's `think`:
+    # 10 / 50 / 100 (low / medium / high) prefill the opener; the 0 point is
+    # the probe-measured off state, which OMITS it.
     from types import SimpleNamespace as _NS
     from unittest.mock import patch as _patch
 
     _cfg = _NS(
-        model=_NS(thinking="per_request", thinking_available=True, thinking_mode=None)
+        model=_NS(thinking="per_request", thinking_available=True, default_effort=None)
     )
     with _patch("core.config.get_config", return_value=_cfg):
-        # REVISED 2026-08-03 (operator): canonical low maps to STEP-LOW —
-        # shallow thinking WITH the opener; suppression is mode "off"'s job
-        # and beats the gate.
-        assert "<think>" in r.render_generation_prompt(reasoning="low")
-    _off = _NS(model=_NS(thinking="off", thinking_available=True, thinking_mode=None))
+        # REVISED 2026-08-03 (operator): low maps to STEP-LOW — shallow
+        # thinking WITH the opener; suppression is mode "off"'s job and beats
+        # the gate — and, since 2026-12-04, the 0 point's.
+        assert "<think>" in r.render_generation_prompt(10)
+        assert "<think>" in r.render_generation_prompt(50)
+        assert "<think>" in r.render_generation_prompt(100)
+        assert "<think>" not in r.render_generation_prompt(0)
+        assert r.render_generation_prompt(0) == "<|im_start|>assistant\n"
+    _off = _NS(model=_NS(thinking="off", thinking_available=True, default_effort=None))
     with _patch("core.config.get_config", return_value=_off):
-        assert "<think>" not in r.render_generation_prompt(reasoning="low")
-    assert "<think>" in r.render_generation_prompt(reasoning="medium")
-    assert "<think>" in r.render_generation_prompt(reasoning="high")
+        assert "<think>" not in r.render_generation_prompt(10)
 
     # Stop tokens — completion mode stops on im_end plus fake user turn
     assert r.stop_tokens() == ["<|im_end|>", "<|im_start|>user"]
@@ -311,7 +313,7 @@ def test_format_renderer_chatml():
     assert r.render_developer("anything") == ""
 
 
-# ── thinking_mode (reasoning effort) ───────────────────────────────
+# ── default_effort / effort_points / the thinking_mode alias ───────
 
 
 def _model_cfg(**overrides):
@@ -329,20 +331,60 @@ def _model_cfg(**overrides):
 
 
 def test_thinking_mode_validation():
-    """thinking_mode accepts none/low/medium/high (+None), normalizes, rejects junk."""
-    assert _model_cfg().thinking_mode is None  # default — preserves old behavior
-    for level in ("none", "low", "medium", "high"):
-        assert _model_cfg(thinking_mode=level).thinking_mode == level
+    """DEPRECATED ALIAS (transition): thinking_mode accepts the legacy names
+    (+None), normalizes, rejects junk — and maps into default_effort through
+    the one LEGACY_NAMES table."""
+    assert _model_cfg().thinking_mode is None
+    assert _model_cfg().default_effort is None  # -> 0 at resolution
+    for level, effort in (
+        ("none", 0),
+        ("low", 10),
+        ("medium", 50),
+        ("high", 75),
+        ("xhigh", 100),
+        ("max", 100),
+    ):
+        m = _model_cfg(thinking_mode=level)
+        assert (m.thinking_mode, m.default_effort) == (level, effort)
     # case-insensitive + whitespace normalization
     assert _model_cfg(thinking_mode=" High ").thinking_mode == "high"
     with pytest.raises(Exception):
         _model_cfg(thinking_mode="ultra")
+    # default_effort is the real field: stated, it wins over the alias
+    assert _model_cfg(thinking_mode="low", default_effort=90).default_effort == 90
+
+
+def test_default_effort_validation():
+    assert _model_cfg(default_effort=0).default_effort == 0
+    assert _model_cfg(default_effort=100).default_effort == 100
+    for bad in (-1, 101, "75", "high", True, 7.5):
+        with pytest.raises(Exception):
+            _model_cfg(default_effort=bad)
+
+
+def test_effort_points_override_is_validated_by_the_format_shape():
+    m = _model_cfg(
+        effort_points=[
+            {"at": 100, "think": True, "line": "high"},
+            {"at": 0, "think": False, "line": ""},
+        ]
+    )
+    assert [p.at for p in m.effort_points] == [0, 100]  # sorted
+    for bad in (
+        [],  # at least one point
+        [{"at": 5, "think": True}, {"at": 5, "think": False}],  # duplicate at
+        [{"at": 101, "think": True}],  # off the line
+        [{"at": 5, "think": True, "lne": "typo"}],  # unknown key
+        {"points": []},  # not the list shape
+    ):
+        with pytest.raises(Exception):
+            _model_cfg(effort_points=bad)
 
 
 def test_harmony_reasoning_driven_by_config():
-    """Harmony's inline {reasoning} slot reflects the passed level.
-    None routes to LOW under the 2026-08-03 routing rule (an unrouted
-    request is a cheap request); the old family default of medium is gone."""
+    """Harmony's inline {reasoning} slot reflects the requested effort.
+    None -> default_effort (unset -> 0) -> the nearest point, low (the
+    2026-08-03 rule: an unrouted request is a cheap request)."""
     from formats.registry import get_renderer, clear_cache
 
     clear_cache()
@@ -351,16 +393,22 @@ def test_harmony_reasoning_driven_by_config():
     from unittest.mock import patch as _patch
 
     _cfg = _NS(
-        model=_NS(thinking="per_request", thinking_available=True, thinking_mode=None)
+        model=_NS(thinking="per_request", thinking_available=True, default_effort=None)
     )
     with _patch("core.config.get_config", return_value=_cfg):
-        assert "Reasoning: high" in r.render_system(reasoning="high")
-        assert "Reasoning: low" in r.render_system(reasoning=None)
+        assert "Reasoning: high" in r.render_system(effort=75)
+        assert "Reasoning: low" in r.render_system(effort=None)
+    # default_effort (it was thinking_mode) is what an unrouted request gets
+    _cfg.model.default_effort = 50
+    with _patch("core.config.get_config", return_value=_cfg):
+        assert "Reasoning: medium" in r.render_system(effort=None)
+        assert "Reasoning: high" in r.render_system(effort=100)
 
 
 def test_chatml_reasoning_prefix_gated():
-    """Step/chatml render a top-of-system 'Reasoning:' prefix only when a level
-    is set; generic Qwen (reasoning=None) stays byte-identical to before."""
+    """Step/chatml render a top-of-system 'Reasoning:' prefix from the
+    resolved point's line (low / medium / high at 10 / 50 / 100; the 0 point
+    carries "low" so its head is the same length)."""
     from formats.registry import get_renderer, clear_cache
 
     clear_cache()
@@ -370,25 +418,26 @@ def test_chatml_reasoning_prefix_gated():
     from unittest.mock import patch as _patch
 
     _cfg = _NS(
-        model=_NS(thinking="per_request", thinking_available=True, thinking_mode=None)
+        model=_NS(thinking="per_request", thinking_available=True, default_effort=None)
     )
-    # IDENTITY mapping as of 2026-07-25 (revised after the blind boss panel):
-    # each canonical level renders Step's own dial; all three MUST stay
-    # equal-length so the mid-session head splice remains legal.
+    # IDENTITY lines as of 2026-07-25 (revised after the blind boss panel):
+    # each point renders Step's own dial word; all MUST stay equal-length so
+    # the mid-session head splice remains legal.
     with _patch("core.config.get_config", return_value=_cfg):
-        with_level = r.render_system(persona="P", reasoning="medium")
+        with_level = r.render_system(persona="P", effort=50)
         assert "Reasoning: medium" in with_level
-        assert "Reasoning: high" in r.render_system(persona="P", reasoning="high")
-        assert "Reasoning: low" in r.render_system(persona="P", reasoning="low")
+        assert "Reasoning: high" in r.render_system(persona="P", effort=100)
+        assert "Reasoning: low" in r.render_system(persona="P", effort=10)
+        assert "Reasoning: low" in r.render_system(persona="P", effort=0)
         # prefix sits at the very top of the system content (before identity)
         assert with_level.index("Reasoning: medium") < with_level.index(
             "helpful assistant"
         )
-        # None routes LOW under the 2026-08-03 rule — the line now RENDERS at
-        # the floor rather than disappearing. (The qwen family, split out of
+        # None takes default_effort (unset -> 0): the line RENDERS at the
+        # floor rather than disappearing. (The qwen family, split out of
         # this spec, has no Reasoning prefix at all — that is where the old
         # "no line for generic Qwen" property lives on.)
-        without = r.render_system(persona="P", reasoning=None)
+        without = r.render_system(persona="P", effort=None)
         assert "Reasoning: low" in without
 
 
@@ -399,7 +448,7 @@ def test_tekken_reasoning_mode_inert():
 
     clear_cache()
     r = get_renderer("tekken")
-    assert "Reasoning:" not in r.render_system(persona="P", reasoning="high")
+    assert "Reasoning:" not in r.render_system(persona="P", effort=100)
 
 
 def test_format_renderer_assistant_history():
@@ -422,29 +471,38 @@ def test_format_renderer_assistant_history():
     assert "<|channel|>analysis" not in history
 
 
-# ── per-family reasoning level map (ReasoningSpec) ─────────────────────
+# ── per-family reasoning settings on the effort line ───────────────────
 #
-# The agent-side router always speaks the CANONICAL levels (low/medium/high).
-# A family may declare how each maps to rendered text, so bimodal models
-# (thinking on/off) become expressible without touching the router or its
-# trained artifact. Absent block = identity, which is harmony's behavior.
+# The caller asks for ONE integer, 0-100 (formats/effort.py). Each family
+# places its native settings on that line (an `effort:` block); bimodal
+# models (thinking on/off) are two points. Families wave 2 has not converted
+# still declare the old canonical-level map (ReasoningSpec), which the
+# TRANSITION SHIM (formats/schema._legacy_effort_spec) places on the line.
+# Until 2026-12-04 an absent map was identity — harmony's behavior.
 
 
-def test_reasoning_map_absent_is_identity():
-    """Families without a `reasoning:` block render the level name verbatim —
-    harmony must be byte-identical to its pre-generalization output."""
+def test_harmony_effort_points_render_its_level_words():
+    """Harmony (converted, gpt-oss: 10||50||100) renders the same words it
+    rendered as an identity map, byte for byte, at the efforts that
+    correspond to the old levels — and 100 / the legacy xhigh serve "high",
+    never the literal "xhigh" gpt-oss was not trained on."""
     from formats.registry import get_renderer, clear_cache
 
     clear_cache()
     r = get_renderer("harmony")
-    assert r.s.reasoning.levels == {}
-    for level in ("low", "medium", "high"):
-        out = r.render_system(persona="P", reasoning=level, date="2026-01-01")
-        assert f"Reasoning: {level}" in out
+    assert not hasattr(r.s, "reasoning")  # the old map is retired
+    for effort, word in ((10, "low"), (50, "medium"), (75, "high"), (100, "high")):
+        out = r.render_system(persona="P", effort=effort, date="2026-01-01")
+        assert f"Reasoning: {word}\n" in out, (effort, out)
+    for legacy, word in (("low", "low"), ("medium", "medium"), ("high", "high")):
+        out = r.render_system(persona="P", reasoning=legacy, date="2026-01-01")
+        assert f"Reasoning: {word}\n" in out, (legacy, out)
+    assert "xhigh" not in r.render_system(persona="P", reasoning="xhigh")
 
 
-def test_reasoning_map_substitutes_family_text():
-    """A declared map replaces the canonical name with the family's text."""
+def test_effort_points_substitute_family_text():
+    """A declared point's line is the text the slot renders (it was the
+    reasoning.levels map's text until 2026-12-04)."""
     from formats.schema import FormatSchema
     from formats.renderer import FormatRenderer
 
@@ -463,22 +521,38 @@ def test_reasoning_map_substitutes_family_text():
             "system_block": {
                 "template": "{reasoning_prefix}{persona}",
                 "reasoning_prefix": "[{reasoning}]",
-                "reasoning_default": "medium",
             },
-            "reasoning": {"levels": {"low": "OFF", "medium": "OFF", "high": "ON"}},
+            "effort": {
+                "points": [
+                    {"at": 10, "think": True, "line": "OFF"},
+                    {"at": 50, "think": True, "line": "OFF"},
+                    {"at": 100, "think": True, "line": "ON"},
+                ]
+            },
         }
     )
     r = FormatRenderer(spec)
-    assert "[ON]" in r.render_system(persona="P", reasoning="high")
-    # bimodal collapse: two canonical levels render the SAME text, so the
-    # backend dedupes them to one pinned head rather than two.
-    assert "[OFF]" in r.render_system(persona="P", reasoning="low")
-    assert "[OFF]" in r.render_system(persona="P", reasoning="medium")
+    assert [(p.at, p.line) for p in spec.effort.points] == [
+        (10, "OFF"),
+        (50, "OFF"),
+        (100, "ON"),
+    ]
+    assert "[ON]" in r.render_system(persona="P", effort=100)
+    assert "[ON]" in r.render_system(persona="P", effort=75)  # tie -> 100
+    # bimodal collapse: two points render the SAME text, so the backend
+    # dedupes them to one pinned head rather than two.
+    assert "[OFF]" in r.render_system(persona="P", effort=10)
+    assert "[OFF]" in r.render_system(persona="P", effort=50)
+    assert "[OFF]" in r.render_system(persona="P", effort=0)
 
 
-def test_reasoning_map_passes_through_unknown_level():
-    """An unmapped level falls through unchanged rather than raising —
-    a bad/partial map degrades to the old behavior, never to a crash."""
+def test_no_request_renders_a_name_literally():
+    """Until 2026-12-04 an unmapped level FELL THROUGH as literal text
+    ("[low]" from a map that only knew high) — the defect the effort line
+    exists to end: the gate compared by rank while the head looked up by
+    name, so xhigh on a map that stopped at high wrote "xhigh" into the
+    system block. Now every request resolves to one of the family's own
+    points; a junk value raises at the boundary instead of rendering."""
     from formats.schema import FormatSchema
     from formats.renderer import FormatRenderer
 
@@ -498,12 +572,19 @@ def test_reasoning_map_passes_through_unknown_level():
                 "template": "{reasoning_prefix}{persona}",
                 "reasoning_prefix": "[{reasoning}]",
             },
-            "reasoning": {"levels": {"high": "ON"}},
+            # one native setting — the old map that only knew high
+            "effort": {"points": [{"at": 100, "think": True, "line": "ON"}]},
         }
     )
     r = FormatRenderer(spec)
-    assert "[ON]" in r.render_system(persona="P", reasoning="high")
-    assert "[low]" in r.render_system(persona="P", reasoning="low")
+    assert "[ON]" in r.render_system(persona="P", effort=100)
+    for legacy in ("none", "low", "medium", "xhigh", "max"):
+        out = r.render_system(persona="P", reasoning=legacy)
+        assert "[ON]" in out and f"[{legacy}]" not in out, (legacy, out)
+    for effort in range(0, 101):
+        assert "[ON]" in r.render_system(persona="P", effort=effort)
+    with pytest.raises(ValueError):
+        r.render_system(persona="P", reasoning="ultra")
 
 
 # ── Gemma 4 golden test vs the official chat template ─────────────────
@@ -538,32 +619,27 @@ def test_gemma4_rendering_matches_official_template():
         {"role": "user", "content": "Hello"},
     ]
 
-    def render_ours(reasoning=None):
+    def render_ours(effort=None):
         clear_cache()
         r = get_renderer("gemma")
-        # Production serves thinking: true (gemma-4-31b.yaml) — load-bearing:
-        # false would prefill the CLOSED empty thought channel and cancel the
-        # <|think|> head. The per-turn on/off toggle lives in the reasoning
-        # LEVEL (medium/high -> <|think|>, low -> padding), not this flag.
+        # per_request: the per-turn on/off toggle lives in the request's
+        # EFFORT (100 -> <|think|>, 0 -> padding), not the policy flag; "off"
+        # would prefill the CLOSED empty thought channel and cancel the
+        # <|think|> head.
         cfg = SimpleNamespace(
             model=SimpleNamespace(
-                thinking="per_request", thinking_available=True, thinking_mode=None
+                thinking="per_request", thinking_available=True, default_effort=None
             )
         )
         with patch("core.config.get_config", return_value=cfg):
-            kw = {"reasoning": reasoning} if reasoning else {}
-            segs = r.render_system_segments(persona="PERSONA", **kw)
+            segs = r.render_system_segments(persona="PERSONA", effort=effort)
             system = "".join(s[0] if isinstance(s, tuple) else str(s) for s in segs)
-            # Production (build_full_prompt) forwards the per-request level to
-            # the generation prompt too — that is where the gate_levels think
-            # gate lives, so the golden render must mirror it.
+            # Production (build_full_prompt) forwards the per-request effort
+            # to the generation prompt too — that is where the think gate
+            # lives, so the golden render must mirror it.
             # Spec owns BOS as of the 2026-08-03 fleet audit — the first
             # framing segment IS <bos>; prepending again doubles it.
-            return (
-                system
-                + r.render_user("Hello")
-                + r.render_generation_prompt(reasoning=reasoning)
-            )
+            return system + r.render_user("Hello") + r.render_generation_prompt(effort)
 
     def render_official(enable_thinking):
         return tpl.render(
@@ -574,22 +650,23 @@ def test_gemma4_rendering_matches_official_template():
             tools=None,
         )
 
-    # ── Thinking ON (explicit medium/high — under the 2026-08-03 routing
-    # rule an UNROUTED request is LOW, so the enabled branch needs a level).
-    # BYTE-EQUAL to the official enable_thinking branch, generation prompt
-    # included. The old pinned deviation (prefilling the <|channel>thought
+    # ── Thinking ON (the 100 point; the old medium/high levels are 50 and
+    # 75, which resolve to it — a tie goes to the higher point). With no
+    # default_effort an UNROUTED request is 0, so the enabled branch needs
+    # an effort. BYTE-EQUAL to the official enable_thinking branch,
+    # generation prompt included. The old pinned deviation (prefilling the <|channel>thought
     # opener) claimed behavioral equivalence off a short-prompt probe; two
     # full tier runs (2026-08-03) falsified it — under production prompts
     # both 26B-A4B and 31b answered the off-distribution opener with an
     # immediate <channel|> close on EVERY turn, i.e. silent thinking-OFF.
     expected_on = render_official(True)
-    for lvl in ("medium", "high"):
-        ours_on = render_ours(reasoning=lvl)
+    for effort in (100, 75, 50):
+        ours_on = render_ours(effort=effort)
         assert (
             ours_on == expected_on
-        ), f"{lvl}:\nexpected: {expected_on!r}\nours    : {ours_on!r}"
+        ), f"{effort}:\nexpected: {expected_on!r}\nours    : {ours_on!r}"
 
-    # ── Thinking OFF — the router's "low" level. ONE remaining known
+    # ── Thinking OFF — the 0 point (the router's old "low"). ONE remaining known
     # deviation: the off-state system slot is PADDED ("  \n",
     # token-length-matched to "<|think|>\n") so the mid-session head splice
     # stays legal; official emits nothing there. The generation prompt's
@@ -598,11 +675,12 @@ def test_gemma4_rendering_matches_official_template():
     official_off = render_official(False)
     assert official_off.endswith("<|channel>thought\n<channel|>")
     expected_off = official_off.replace("<|turn>system\n", "<|turn>system\n  \n", 1)
-    for lvl in ("low", None):  # None -> LOW: the unrouted default is off
-        ours_off = render_ours(reasoning=lvl)
+    # None -> 0 with no default_effort; 10 (the legacy "low") is nearest 0.
+    for effort in (0, 10, None):
+        ours_off = render_ours(effort=effort)
         assert (
             ours_off == expected_off
-        ), f"{lvl}:\nexpected: {expected_off!r}\nours    : {ours_off!r}"
+        ), f"{effort}:\nexpected: {expected_off!r}\nours    : {ours_off!r}"
 
 
 def test_gemma4_uses_turn_framing_not_gemma3():
@@ -639,15 +717,19 @@ def test_reasoning_prefix_survives_edge_trim():
             "system_block": {
                 "template": "{reasoning_prefix}{persona}",
                 "reasoning_prefix": "{reasoning}\n",
-                "reasoning_default": "medium",
             },
             # bimodal: the off-state is PADDED to keep both heads equal length
-            "reasoning": {"levels": {"medium": "  ", "high": "<|think|>"}},
+            "effort": {
+                "points": [
+                    {"at": 0, "think": False, "line": "  "},
+                    {"at": 100, "think": True, "line": "<|think|>"},
+                ]
+            },
         }
     )
     r = FormatRenderer(spec)
-    on = r.render_system(persona="P", reasoning="high")
-    off = r.render_system(persona="P", reasoning="medium")
+    on = r.render_system(persona="P", effort=100)
+    off = r.render_system(persona="P", effort=0)
     assert "<|think|>\n" in on
     assert "  \n" in off, f"padding was stripped: {off!r}"
 
@@ -714,15 +796,35 @@ def test_template_bos_per_model_override():
 
 def test_tekken_post_system_emits_valid_reasoning_effort():
     """The official template raises on any reasoning_effort outside
-    none|high, so an unmapped/empty level would emit a malformed block."""
+    none|high, so an unmapped/empty line would emit a malformed block.
+    0-74 serve "none" (the old low AND medium), 75-100 "high"."""
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
     from formats.registry import get_renderer, clear_cache
 
     clear_cache()
     r = get_renderer("tekken")
-    for level, expected in ((None, "none"), ("low", "none"), ("high", "high")):
-        segs = r.render_system_segments(persona="P", reasoning=level)
-        j = "".join(s[0] if isinstance(s, tuple) else str(s) for s in segs)
-        assert f'{{"reasoning_effort": "{expected}"}}' in j, (level, j[-90:])
+    cfg = SimpleNamespace(
+        model=SimpleNamespace(
+            thinking="per_request", thinking_available=True, default_effort=None
+        )
+    )
+    cases = (
+        (None, "none"),
+        (0, "none"),
+        (10, "none"),
+        (50, "none"),
+        (74, "none"),
+        (75, "high"),
+        (100, "high"),
+    )
+    with patch("core.config.get_config", return_value=cfg):
+        for effort, expected in cases:
+            segs = r.render_system_segments(persona="P", effort=effort)
+            j = "".join(s[0] if isinstance(s, tuple) else str(s) for s in segs)
+            assert f'{{"reasoning_effort": "{expected}"}}' in j, (effort, j[-90:])
+            assert r.render_generation_prompt(effort) == ""  # head-borne dial
 
 
 # ── OLMo 3.1 golden test vs the GGUF-embedded template ────────────────
@@ -763,7 +865,7 @@ def test_olmo_rendering_matches_gguf_template():
     r = get_renderer("olmo")
     cfg = SimpleNamespace(
         model=SimpleNamespace(
-            thinking="per_request", thinking_available=True, thinking_mode=None
+            thinking="per_request", thinking_available=True, default_effort=None
         )
     )
     with patch("core.config.get_config", return_value=cfg):
@@ -1003,7 +1105,7 @@ def test_laguna_gets_think_marker_handling_in_the_fsm():
 # GGUF's add_bos_token is absent (BPE -> no auto-BOS), so sequences had no
 # begin-of-sentence token at all. This pins ours byte-equal to the real
 # template (dev/hy3_chat_template.jinja, banked from the served GGUF) at
-# every canonical level including the default.
+# every effort point, including the default.
 
 
 def test_hy3_rendering_matches_official_template():
@@ -1042,33 +1144,31 @@ def test_hy3_rendering_matches_official_template():
     r = get_renderer("hunyuan3")
     cfg = SimpleNamespace(
         model=SimpleNamespace(
-            thinking="per_request", thinking_available=True, thinking_mode=None
+            thinking="per_request", thinking_available=True, default_effort=None
         )
     )
 
-    def render_ours(level):
+    def render_ours(effort):
         with patch("core.config.get_config", return_value=cfg):
-            kw = {"reasoning": level} if level else {}
-            segs = r.render_system_segments(persona="PERSONA", **kw)
+            segs = r.render_system_segments(persona="PERSONA", effort=effort)
             system = "".join(t for t, _ in segs)
-            return (
-                system
-                + r.render_user("Hello")
-                + r.render_generation_prompt(reasoning=level)
-            )
+            return system + r.render_user("Hello") + r.render_generation_prompt(effort)
 
-    # canonical level -> the hy3 effort the official template must agree at
-    # (operator routing table, 2026-08-03): None -> no_think, low -> no_think,
-    # medium -> low, high -> high.
-    for canonical, hy3_effort in (
-        (None, "no_think"),
-        ("low", "no_think"),
-        ("medium", "low"),
-        ("high", "high"),
+    # effort -> the hy3 effort the official template must agree at. The old
+    # routing table (operator, 2026-08-03: None/low -> no_think, medium ->
+    # low, high -> high) at the efforts that correspond now: 0, 10, 100.
+    # 50 and 75 (the legacy medium / high names) land on low and high.
+    for effort, hy3_effort in (
+        (None, "no_think"),  # no default_effort -> 0
+        (0, "no_think"),
+        (10, "low"),
+        (50, "low"),
+        (75, "high"),
+        (100, "high"),
     ):
-        ours, official = render_ours(canonical), render_official(hy3_effort)
+        ours, official = render_ours(effort), render_official(hy3_effort)
         assert ours == official, (
-            f"canonical={canonical} vs effort={hy3_effort}:\n"
+            f"effort={effort} vs hy3 {hy3_effort}:\n"
             f"ours    : {ours!r}\nofficial: {official!r}"
         )
 
@@ -1082,8 +1182,12 @@ def test_hy3_bos_is_the_real_token_and_thinking_gates():
     assert s.tokens.bos == "<｜hy_begin_of_sentence:opensource｜>"
     assert s.thinking.prefill_closed_when_disabled is True
     assert s.thinking.open_tag_newline is False
-    assert s.thinking.gate_levels == ["medium", "high"]
-    assert s.reasoning.levels["low"] == "no_think"
+    # the gate: no_think closes it, hy3's low and high open it
+    assert [(p.at, p.think, p.line) for p in s.effort.points] == [
+        (0, False, "no_think"),
+        (10, True, "low"),
+        (100, True, "high"),
+    ]
 
 
 # ── Qwen 3.5/3.6 golden test vs the GGUF-embedded template ────────────
@@ -1130,34 +1234,30 @@ def test_qwen_rendering_matches_official_template():
     r = get_renderer("qwen")
     cfg = SimpleNamespace(
         model=SimpleNamespace(
-            thinking="per_request", thinking_available=True, thinking_mode=None
+            thinking="per_request", thinking_available=True, default_effort=None
         )
     )
 
-    def render_ours(level):
+    def render_ours(effort):
         with patch("core.config.get_config", return_value=cfg):
-            kw = {"reasoning": level} if level else {}
-            segs = r.render_system_segments(persona="PERSONA", **kw)
+            segs = r.render_system_segments(persona="PERSONA", effort=effort)
             system = "".join(t for t, _ in segs)
-            return (
-                system
-                + r.render_user("Hello")
-                + r.render_generation_prompt(reasoning=level)
-            )
+            return system + r.render_user("Hello") + r.render_generation_prompt(effort)
 
-    # medium/high -> official enabled; low AND None -> official DISABLED
-    # (None routes LOW under the 2026-08-03 rule; production qwen configs run
-    # thinking: "on", which routes everything high -> enabled).
-    for canonical, enabled in (("medium", True), ("high", True)):
-        ours, official = render_ours(canonical), render_official(enabled)
+    # The 100 point (the old medium/high: 50, 75 resolve to it) -> official
+    # enabled; the 0 point (the old low: 10 resolves to it) AND None (no
+    # default_effort -> 0) -> official DISABLED. (Production qwen configs run
+    # thinking: "on", which serves the top point -> enabled.)
+    for effort in (50, 75, 100):
+        ours, official = render_ours(effort), render_official(True)
         assert (
             ours == official
-        ), f"canonical={canonical}:\nours    : {ours!r}\nofficial: {official!r}"
-    for canonical in ("low", None):
-        ours, official = render_ours(canonical), render_official(False)
+        ), f"effort={effort}:\nours    : {ours!r}\nofficial: {official!r}"
+    for effort in (0, 10, None):
+        ours, official = render_ours(effort), render_official(False)
         assert (
             ours == official
-        ), f"{canonical}/suppressed:\nours    : {ours!r}\nofficial: {official!r}"
+        ), f"{effort}/suppressed:\nours    : {ours!r}\nofficial: {official!r}"
     assert "<think>\n\n</think>\n\n" in ours  # the exact suppressed bytes
 
 
@@ -1207,60 +1307,58 @@ def test_qwen38_rendering_matches_official_template():
     r = get_renderer("qwen38")
     cfg = SimpleNamespace(
         model=SimpleNamespace(
-            thinking="per_request", thinking_available=True, thinking_mode=None
+            thinking="per_request", thinking_available=True, default_effort=None
         )
     )
 
-    def render_ours(level):
+    def render_ours(effort):
         with patch("core.config.get_config", return_value=cfg):
-            kw = {"reasoning": level} if level else {}
-            segs = r.render_system_segments(persona="PERSONA", **kw)
+            segs = r.render_system_segments(persona="PERSONA", effort=effort)
             system = "".join(t for t, _ in segs)
-            return (
-                system
-                + r.render_user("Hello")
-                + r.render_generation_prompt(reasoning=level)
-            )
+            return system + r.render_user("Hello") + r.render_generation_prompt(effort)
 
-    # Effort axis: our canonical name -> the official effort it must reproduce.
-    # high and xhigh collapse because the TEMPLATE aliases them (not us);
-    # medium collapses onto low because the official neutral measured
-    # near-xhigh depth live (8,939 vs 10,180 mean CoT tokens on the first
-    # tier arm) — the family has no genuine middle, and the ReasoningSpec
-    # bimodal-collapse convention maps the planning tier onto the elastic
-    # brief sentence rather than the unbounded neutral.
-    for canonical, effort in (
-        ("low", "low"),
-        ("medium", "low"),
-        ("high", "xhigh"),
-        ("xhigh", "xhigh"),
+    # Effort axis: our effort (the old level's) -> the official effort it
+    # must reproduce. 75 and 100 (high, xhigh) collapse because the TEMPLATE
+    # aliases them (not us); 50 (medium) collapses onto low because the
+    # official neutral measured near-xhigh depth live (8,939 vs 10,180 mean
+    # CoT tokens on the first tier arm) — the family has no genuine middle,
+    # and the bimodal-collapse convention maps the planning tier onto the
+    # elastic brief sentence rather than the unbounded neutral.
+    for effort, official_effort in (
+        (10, "low"),
+        (50, "low"),
+        (75, "xhigh"),
+        (100, "xhigh"),
     ):
-        ours, official = render_ours(canonical), render_official(effort=effort)
+        ours, official = render_ours(effort), render_official(effort=official_effort)
         assert (
             ours == official
-        ), f"canonical={canonical}:\nours    : {ours!r}\nofficial: {official!r}"
+        ), f"effort={effort}:\nours    : {ours!r}\nofficial: {official!r}"
 
-    # No canonical level renders the official NEUTRAL baseline any more —
-    # if medium ever renders it again, planning-tier steps silently regain
-    # near-xhigh depth. (Under this per_request harness None routes LOW by
-    # the 2026-08-03 rule, so the neutral is asserted structurally: the
-    # official medium form carries no effort sentence, and none of our four
-    # canonical renders reproduce it.)
+    # No effort renders the official NEUTRAL baseline any more — if 50 ever
+    # renders it again, planning-tier steps silently regain near-xhigh
+    # depth. The neutral is asserted structurally: the official medium form
+    # carries no effort sentence, and none of our thinking renders reproduce
+    # it.
     neutral_official = render_official(effort="medium")
     assert "Reasoning effort is set to" not in neutral_official
-    for canonical in ("low", "medium", "high", "xhigh"):
-        assert render_ours(canonical) != neutral_official
+    for effort in range(0, 101):
+        assert render_ours(effort) != neutral_official, effort
     # ...and the dial still moves: brief != deep.
-    assert render_ours("medium") == render_ours("low") != render_ours("xhigh")
+    assert render_ours(50) == render_ours(10) != render_ours(100)
 
     # low is SHALLOW, not off — the opener is still prefilled.
-    assert render_ours("low").endswith("<|im_start|>assistant\n<think>\n")
-    assert "brief and focused" in render_ours("low")
+    assert render_ours(10).endswith("<|im_start|>assistant\n<think>\n")
+    assert "brief and focused" in render_ours(10)
 
-    # Thinking-off is the other axis, and carries NO effort sentence.
+    # Thinking-off is the other axis, and carries NO effort sentence. Since
+    # 2026-12-04 it is the 0 point, byte-equal to the official form (and
+    # the default: no default_effort -> 0).
     off = render_official(enable_thinking=False)
     assert off.endswith("<think>\n\n</think>\n\n")
     assert "Reasoning effort is set to" not in off
+    assert render_ours(0) == off, f"\nours    : {render_ours(0)!r}\nofficial: {off!r}"
+    assert render_ours(None) == off
 
 
 def test_genprompt_newline_audit_families():
@@ -1275,20 +1373,18 @@ def test_genprompt_newline_audit_families():
     clear_cache()
     cfg = SimpleNamespace(
         model=SimpleNamespace(
-            thinking="per_request", thinking_available=True, thinking_mode=None
+            thinking="per_request", thinking_available=True, default_effort=None
         )
     )
     with patch("core.config.get_config", return_value=cfg):
-        # per_request + explicit high = the enabled branch (None routes LOW)
+        # per_request + the 100 point = the enabled branch (None -> 0, off)
         assert (
-            get_renderer("laguna").render_generation_prompt(reasoning="high")
-            == "<assistant><think>"
+            get_renderer("laguna").render_generation_prompt(100) == "<assistant><think>"
         )
         assert (
-            get_renderer("glm4").render_generation_prompt(reasoning="high")
-            == "<|assistant|><think>"
+            get_renderer("glm4").render_generation_prompt(100) == "<|assistant|><think>"
         )
-        olmo = get_renderer("olmo").render_generation_prompt(reasoning="high")
+        olmo = get_renderer("olmo").render_generation_prompt(100)
         assert olmo.endswith("<think>") and not olmo.endswith("<think>\n")
     # disabled forms: laguna/glm4 close-only, unchanged by the newline knob
     cfg_off = SimpleNamespace(model=SimpleNamespace(thinking=False))
@@ -1359,14 +1455,17 @@ def test_deepseek4_rendering_matches_official_template(monkeypatch):
     # The template supplies no BOS and the GGUF sets add_bos_token=false, so
     # we DECLARE one (see formats/deepseek4.yaml). Compare on the remainder.
     bos = "<｜begin▁of▁sentence｜>"
+    # The old levels at the efforts that correspond now: none/low -> 0,
+    # medium -> 75 (the HIGH paragraph), high -> 100 (MAX); 10 -> off too.
     for level, kw in (
         (None, dict(thinking=False)),
-        ("low", dict(thinking=False)),
-        ("medium", dict(thinking=True)),
-        ("high", dict(thinking=True)),
+        (0, dict(thinking=False)),
+        (10, dict(thinking=False)),
+        (75, dict(thinking=True)),
+        (100, dict(thinking=True)),
     ):
-        ours = r.render_system(persona="SYS") + r.render_user("Q?")
-        ours += r.render_generation_prompt(reasoning=level)
+        ours = r.render_system(persona="SYS", effort=level) + r.render_user("Q?")
+        ours += r.render_generation_prompt(level)
         assert ours.startswith(bos), f"{level}: BOS must lead — {ours[:30]!r}"
         official = _deepseek4_official(**kw)
         # high/max prepend an effort paragraph to the system block; compare
@@ -1381,8 +1480,8 @@ def test_deepseek4_thinking_dial_is_close_only_when_off(monkeypatch):
     CLOSE tag ALONE — no opener — and the enabled branch prefills the
     opener. Getting this backwards is silent thinking-OFF."""
     r = _deepseek4_renderer(monkeypatch)
-    off = r.render_generation_prompt(reasoning="low")
-    on = r.render_generation_prompt(reasoning="high")
+    off = r.render_generation_prompt(0)
+    on = r.render_generation_prompt(100)
     assert off == "<｜Assistant｜></think>", repr(off)
     assert on == "<｜Assistant｜><think>", repr(on)
     assert "<think>" not in off.replace("</think>", ""), "opener leaked into OFF"
@@ -1392,7 +1491,7 @@ def test_deepseek4_role_casing_is_exact(monkeypatch):
     """CASE IS LOAD-BEARING — '<｜Assistant｜>', never '<｜assistant｜>'."""
     r = _deepseek4_renderer(monkeypatch)
     assert r.render_user("x") == "<｜User｜>x"
-    assert r.render_generation_prompt(reasoning=None).startswith("<｜Assistant｜>")
+    assert r.render_generation_prompt(None).startswith("<｜Assistant｜>")
 
 
 def test_deepseek4_is_registered_in_the_fsm_labeller():
@@ -1408,22 +1507,25 @@ def test_deepseek4_is_registered_in_the_fsm_labeller():
 def test_deepseek4_ternary_depth_dial(monkeypatch):
     """OPERATOR WIRING 2026-08-03: the model is effectively TERNARY —
     off / high / max — because the template has a reasoning_effort branch
-    for 'high' and 'max' and nothing else. Canonical levels compress:
+    for 'high' and 'max' and nothing else. Canonical levels compressed:
     none/low -> no thinking, medium -> HIGH directive, high -> MAX
-    directive. Both HALVES must agree: the structural prefill (opener vs
-    close-only) AND the prose directive prepended to the system block.
-    Wiring one half only is how gemma shipped a dead dial."""
+    directive; on the effort line those are 0, 75 and 100 (DeepSeek's own
+    high and max, as on deepseek41). Both HALVES must agree: the structural
+    prefill (opener vs close-only) AND the prose directive prepended to the
+    system block. Wiring one half only is how gemma shipped a dead dial."""
     r = _deepseek4_renderer(monkeypatch)
 
-    for level in (None, "low"):
-        assert r.render_generation_prompt(reasoning=level).endswith("</think>")
-        body = r.render_system(persona="P", reasoning=level)
+    for level in (None, 0, 10, 37):
+        assert r.render_generation_prompt(level).endswith("</think>")
+        body = r.render_system(persona="P", effort=level)
         assert "Reasoning Effort" not in body, f"{level} must add no directive"
 
-    med = r.render_system(persona="P", reasoning="medium")
-    high = r.render_system(persona="P", reasoning="high")
-    assert r.render_generation_prompt(reasoning="medium").endswith("<think>")
-    assert r.render_generation_prompt(reasoning="high").endswith("<think>")
+    med = r.render_system(persona="P", effort=75)
+    high = r.render_system(persona="P", effort=100)
+    assert r.render_generation_prompt(75).endswith("<think>")
+    assert r.render_generation_prompt(100).endswith("<think>")
+    # the legacy medium (50) lands on the HIGH paragraph, as it rendered
+    assert r.render_system(persona="P", effort=50) == med
     assert med.count("Reasoning Effort") == 1 and high.count("Reasoning Effort") == 1
     # medium -> the template's HIGH paragraph; high -> its MAX paragraph.
     assert "Absolute maximum with no shortcuts" in med, med[:80]
@@ -1454,13 +1556,14 @@ class TestNemotronRendering:
 
     def test_enabled_branch_is_byte_exact(self):
         r = self._r()
-        for lvl in ("medium", "high"):
-            assert r.render_generation_prompt(reasoning=lvl) == self.OFFICIAL_ENABLED
+        for effort in (50, 75, 100):  # the 100 point
+            assert r.render_generation_prompt(effort) == self.OFFICIAL_ENABLED
 
     def test_disabled_branch_is_byte_exact_and_not_qwens(self):
         r = self._r()
-        got = r.render_generation_prompt(reasoning="low")
+        got = r.render_generation_prompt(0)
         assert got == self.OFFICIAL_DISABLED
+        assert r.render_generation_prompt(10) == self.OFFICIAL_DISABLED
         # The specific way this could regress: inheriting qwen's literal.
         assert got != "<|im_start|>assistant\n<think>\n\n</think>\n\n"
 
@@ -1468,7 +1571,7 @@ class TestNemotronRendering:
         """The template is dial-less (binary enable_thinking). A 'Reasoning:'
         line would be step-3.7's mechanic, off-template here."""
         r = self._r()
-        segs = r.render_system_segments(persona="P", reasoning="high", tools="")
+        segs = r.render_system_segments(persona="P", effort=100, tools="")
         assert "Reasoning:" not in "".join(t for t, _ in segs)
 
     def test_turn_boundary_matches_the_template_loop(self):
@@ -1522,36 +1625,42 @@ def _deepseek41_renderer(monkeypatch, policy="per_request"):
     return get_renderer("deepseek41")
 
 
-# canonical level -> the template's own kwargs (the operator's deepseek4 wiring:
-# none/low chat mode, medium the template's "high" (75), high its "max" (100))
-_DS41_LEVELS = (
-    (None, dict(thinking=False)),
-    ("low", dict(thinking=False)),
-    ("medium", dict(thinking=True, reasoning_effort="high")),
-    ("high", dict(thinking=True, reasoning_effort="max")),
+# effort -> the template's own kwargs. The first four are the old levels at
+# the efforts that correspond to them (the operator's deepseek4 wiring: none/
+# low chat mode = 0, medium the template's "high" = 75, high its "max" = 100);
+# the rest are NATIVE values inside the 1-100 range, which the template takes
+# as an integer reasoning_effort.
+_DS41_EFFORTS = (
+    (None, dict(thinking=False)),  # no default_effort -> 0
+    (0, dict(thinking=False)),
+    (75, dict(thinking=True, reasoning_effort="high")),
+    (100, dict(thinking=True, reasoning_effort="max")),
+    (1, dict(thinking=True, reasoning_effort=1)),
+    (37, dict(thinking=True, reasoning_effort=37)),
+    (50, dict(thinking=True, reasoning_effort="low")),  # the template's "low"
 )
 
 
 def test_deepseek41_rendering_matches_official_template(monkeypatch):
     t = _deepseek41_template()
     r = _deepseek41_renderer(monkeypatch)
-    for level, kw in _DS41_LEVELS:
+    for effort, kw in _DS41_EFFORTS:
         for persona in ("SYS", ""):
-            ours = r.render_system(persona=persona, reasoning=level)
-            ours += r.render_user("Q?") + r.render_generation_prompt(reasoning=level)
+            ours = r.render_system(persona=persona, effort=effort)
+            ours += r.render_user("Q?") + r.render_generation_prompt(effort)
             msgs = [{"role": "system", "content": persona}] if persona else []
             msgs += [{"role": "user", "content": "Q?"}]
             official = t.render(messages=msgs, add_generation_prompt=True, **kw)
-            assert ours == official, f"{level}/{persona!r}: {ours!r} != {official!r}"
+            assert ours == official, f"{effort}/{persona!r}: {ours!r} != {official!r}"
 
 
 def test_deepseek41_history_is_close_only_with_reasoning_dropped(monkeypatch):
     t = _deepseek41_template()
     r = _deepseek41_renderer(monkeypatch)
-    for level, kw in _DS41_LEVELS:
-        ours = r.render_system(persona="SYS", reasoning=level) + r.render_user("Q?")
+    for effort, kw in _DS41_EFFORTS:
+        ours = r.render_system(persona="SYS", effort=effort) + r.render_user("Q?")
         ours += r.render_assistant_history("A1", thinking="R1")
-        ours += r.render_user("Q2") + r.render_generation_prompt(reasoning=level)
+        ours += r.render_user("Q2") + r.render_generation_prompt(effort)
         official = t.render(
             messages=[
                 {"role": "system", "content": "SYS"},
@@ -1562,7 +1671,7 @@ def test_deepseek41_history_is_close_only_with_reasoning_dropped(monkeypatch):
             add_generation_prompt=True,
             **kw,
         )
-        assert ours == official, f"{level}: {ours!r} != {official!r}"
+        assert ours == official, f"{effort}: {ours!r} != {official!r}"
     assert r.render_assistant_history("A1", thinking="R1") == (
         "<｜Assistant｜></think>A1<｜end▁of▁sentence｜>"
     )
@@ -1571,18 +1680,36 @@ def test_deepseek41_history_is_close_only_with_reasoning_dropped(monkeypatch):
 def test_deepseek41_chat_mode_without_system_has_no_system_frame(monkeypatch):
     """omit_empty_system: '<｜System｜>' framing nothing is off-template."""
     r = _deepseek41_renderer(monkeypatch)
-    assert r.render_system(persona="", reasoning="low") == "<｜begin▁of▁sentence｜>"
-    on = r.render_system(persona="", reasoning="high")
+    assert r.render_system(persona="", effort=0) == "<｜begin▁of▁sentence｜>"
+    on = r.render_system(persona="", effort=100)
     assert on.startswith("<｜begin▁of▁sentence｜><｜System｜>Reasoning Effort: 100 (")
     assert on.endswith("reasoning)\n\n")
 
 
 def test_deepseek41_dial_prefills(monkeypatch):
     r = _deepseek41_renderer(monkeypatch)
-    assert r.render_generation_prompt(reasoning=None) == "<｜Assistant｜></think>"
-    assert r.render_generation_prompt(reasoning="low") == "<｜Assistant｜></think>"
-    assert r.render_generation_prompt(reasoning="medium") == "<｜Assistant｜><think>"
-    assert r.render_generation_prompt(reasoning="high") == "<｜Assistant｜><think>"
+    assert r.render_generation_prompt(None) == "<｜Assistant｜></think>"
+    assert r.render_generation_prompt(0) == "<｜Assistant｜></think>"
+    for effort in (1, 37, 75, 100):
+        assert r.render_generation_prompt(effort) == "<｜Assistant｜><think>"
+
+
+def test_deepseek41_effort_is_native_inside_its_range(monkeypatch):
+    """The effort line's own example (operator: "V4.1: 0-100"): every value
+    in 1-100 is written as itself, in the template's words."""
+    r = _deepseek41_renderer(monkeypatch)
+    out = r.render_system(persona="SYS", effort=37)
+    assert out == (
+        "<｜begin▁of▁sentence｜><｜System｜>Reasoning Effort: 37 (range 1-100, the "
+        "higher the value, the more thorough the reasoning)\n\nSYS"
+    )
+    point = r.resolve(37)
+    assert (point.at, point.native, point.think) == (37, True, True)
+    # The deprecated names map through LEGACY_NAMES — INSIDE the range, so a
+    # legacy "low" thinks at 10 here (chat mode is effort 0).
+    assert "Reasoning Effort: 10 (" in r.render_system(persona="", reasoning="low")
+    assert "Reasoning Effort: 75 (" in r.render_system(persona="", reasoning="high")
+    assert r.render_generation_prompt(reasoning="none") == "<｜Assistant｜></think>"
 
 
 def test_deepseek41_is_registered_in_the_fsm_labeller():

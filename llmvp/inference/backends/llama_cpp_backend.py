@@ -400,83 +400,92 @@ class LlamaCppBackend(BaseBackend):
         self._batched_snap_seqs: Dict[str, int] = {}
         self._h_snapshot_rebuilds = 0
         # Per-request reasoning HEAD-SWAP (config.model.reasoning_head_swap). Pin a
-        # system head per reasoning level on a band ABOVE the snapshot band; a
-        # session turn carrying reasoning=<level> forks that head onto the live seq
-        # at turn 0. Family-general since 2026-08-16: harmony qualifies via its
-        # inline steer, any other family by declaring a reasoning.levels map
-        # (muse-glimmer was the first port — its Reasoning-strength line lives
-        # in the cached system head, the same slot harmony swaps). The default level (thinking_mode) reuses SEQ_STATIC, so only
-        # the OTHER levels get a pinned head. Per-instance presence (_reasoning_seqs).
+        # system head per distinct effort-point LINE on a band ABOVE the
+        # snapshot band; a session turn carrying `effort` forks the head its
+        # point renders onto the live seq at turn 0. Family-general since
+        # 2026-08-16 (muse-glimmer was the first port beyond harmony — its
+        # Reasoning-strength line lives in the cached system head, the same
+        # slot harmony swaps). The default point (default_effort; it was
+        # thinking_mode's level) reuses SEQ_STATIC, so only the OTHER lines get
+        # a pinned head. Per-instance presence (_reasoning_seqs).
+        #
+        # THE EFFORT LINE (2026-12-04): every key below is a resolved point's
+        # LINE TEXT, from formats/effort.resolve_effort — the same resolution
+        # the renderer, the gate and vision use. Pins were already deduped by
+        # rendered text (a BIMODAL family collapses: Gemma-4's two points,
+        # one extra head); keying by the text too retires the name lookups
+        # whose mismatch was the 2026-08-03 gemma silent-off bug (see
+        # _reasoning_head_source).
         _model_cfg = getattr(config, "model", None)
-        # Canonical level order. The per-family subset is derived from the
-        # format's reasoning.levels map below — a family that declares xhigh
-        # (muse-glimmer, per its card) gets an xhigh head; harmony (no map,
-        # inline steer) keeps the trio. An unmapped requested level degrades
-        # to no-swap via _reasoning_heads.get() -> None.
-        self._reasoning_levels = ["low", "medium", "high", "xhigh"]
-        self._reasoning_default_level = getattr(_model_cfg, "thinking_mode", None)
-        # Distinct pinned heads are keyed by RENDERED TEXT, not level name: a
-        # BIMODAL family collapses two canonical levels onto one text (Gemma-4:
-        # low+medium -> the padding, high -> <|think|>), so it costs ONE extra
-        # head, not two.
         _fam = getattr(_model_cfg, "family", "") or ""
-        _level_map: dict = {}
+        self._effort_schema = None
         try:
             from formats.registry import get_renderer as _get_renderer
 
-            _level_map = dict(_get_renderer(_fam).s.reasoning.levels or {})
-        except Exception:  # noqa: BLE001 — a missing/invalid spec just means no map
-            _level_map = {}
-        if _level_map:
-            self._reasoning_levels = [
-                lv for lv in self._reasoning_levels if lv in _level_map
-            ] or ["low", "medium", "high"]
-        else:
-            # No map (harmony's inline steer): xhigh is not a trained value
-            # there — keep the trio.
-            self._reasoning_levels = ["low", "medium", "high"]
-        _default_text = _level_map.get(
-            self._reasoning_default_level, self._reasoning_default_level
-        )
-        _seen: set = set()
-        self._reasoning_pin_levels = []
-        for lv in self._reasoning_levels:
-            if lv == self._reasoning_default_level:
-                continue
-            text = _level_map.get(lv, lv)
-            if text == _default_text or text in _seen:
-                continue  # renders identically to the default / an earlier head
-            _seen.add(text)
-            self._reasoning_pin_levels.append(lv)
-        # Head-swap needs the reasoning steer to live in the CACHED system head.
-        # harmony expresses it inline ("Reasoning: <level>"); any other family
-        # qualifies by declaring a reasoning.levels map (formats/*.yaml), which
-        # is what makes its levels renderable into that head. The mid-session
-        # splice independently verifies equal head length and refuses a
-        # mismatched swap, so a badly-padded map degrades to "no swap".
+            self._effort_schema = _get_renderer(_fam).s
+        except Exception:  # noqa: BLE001 — a missing/invalid spec just means no dial
+            self._effort_schema = None
+        # line text -> a representative effort that resolves to it (the
+        # point's `at`), in point order: what the warmup builds each head at.
+        self._reasoning_pins: Dict[str, int] = {}
+        self._reasoning_default_line: str = ""
+        _distinct_lines: set = set()
+        _gated = False
+        _slot = False
+        if self._effort_schema is not None and getattr(
+            self._effort_schema, "effort", None
+        ):
+            from formats.effort import effective_spec, resolve_effort
+
+            try:
+                self._reasoning_default_line = resolve_effort(
+                    self._effort_schema, None, model_cfg=_model_cfg
+                ).line
+                _spec = effective_spec(self._effort_schema, _model_cfg)
+                for _pt in _spec.points:
+                    _line = resolve_effort(
+                        self._effort_schema, _pt.at, model_cfg=_model_cfg
+                    ).line
+                    _distinct_lines.add(_line)
+                    if _line != self._reasoning_default_line:
+                        self._reasoning_pins.setdefault(_line, _pt.at)
+                _gated = bool(_spec.gated)
+                _slot = bool(self._effort_schema.effort_slot)
+            except Exception as exc:  # noqa: BLE001 — a bad config: no head-swap
+                log.warning("effort points unresolvable (%s) — head-swap off", exc)
+                self._reasoning_pins = {}
+                _distinct_lines = set()
+        # The pinned lines, in point order — the seq map's reasoning band keys.
+        self._reasoning_pin_levels = list(self._reasoning_pins)
+        # Head-swap needs the reasoning steer to live in the CACHED system head:
+        # a slot the line renders into (harmony's inline "Reasoning: <line>",
+        # a reasoning_prefix, a post_system block) AND at least two distinct
+        # lines. Until 2026-12-04 the test was "harmony, or a reasoning.levels
+        # map" — which pinned identical heads for map families with no slot
+        # (mimo2). The mid-session splice independently verifies equal head
+        # length and refuses a mismatched swap, so a badly-padded line set
+        # degrades to "no swap".
         self._reasoning_head_swap = (
             self._resident_requested
             and bool(getattr(_model_cfg, "reasoning_head_swap", False))
-            and (_fam == "harmony" or bool(_level_map))
+            and _slot
+            and len(_distinct_lines) > 1
         )
-        # GATE-LEVEL families (gemma, hy3, ...): thinking is switched by the
-        # PER-TURN generation-prompt gate (gate_levels), not by which system
-        # head a session baked — and for gemma the head carries the
-        # activation token itself, so a session that bakes the low head at
-        # turn 0 loses <|think|> for its whole life. Measured 2026-08-21
-        # (gemma-4-31b gate arm): plan_interaction routes explicit low, it is
-        # turn 0 of every session, and the arm produced 0 CoT emissions in
-        # 117 calls where the 08-02 pre-head-swap arm thought 36 times. For
-        # these families the session-level head machinery must stand down:
-        # the default head keeps the activation and the gate forecloses the
-        # low TURNS. Stateless completions keep per-request installs — a
-        # whole-prompt build renders the official bytes for its own level.
-        _gate_levels: list = []
-        try:
-            _gate_levels = list(_get_renderer(_fam).s.thinking.gate_levels or [])
-        except Exception:  # noqa: BLE001 — no renderer/spec = not gated
-            _gate_levels = []
-        self._reasoning_gate_family = bool(_gate_levels)
+        # GATE families (gemma, deepseek41, hy3, ...): thinking is switched by
+        # the PER-TURN generation-prompt gate (each effort point's `think`;
+        # it was gate_levels), not by which system head a session baked — and
+        # for gemma the head carries the activation token itself, so a
+        # session that bakes the off head at turn 0 loses <|think|> for its
+        # whole life. Measured 2026-08-21 (gemma-4-31b gate arm):
+        # plan_interaction routes explicit low, it is turn 0 of every session,
+        # and the arm produced 0 CoT emissions in 117 calls where the 08-02
+        # pre-head-swap arm thought 36 times. For these families the
+        # session-level head machinery must stand down: the default head keeps
+        # the activation and the gate forecloses the off TURNS. Stateless
+        # completions keep per-request installs — a whole-prompt build renders
+        # the official bytes for its own point. A family is gated when its
+        # points disagree on `think` (EffortSpec.gated).
+        self._reasoning_gate_family = _gated
         self._h_reasoning_swaps = 0
         self._h_refresh_deferred = 0
         # JIT pool scaling
@@ -1500,8 +1509,9 @@ class LlamaCppBackend(BaseBackend):
                     persona,
                     idx,
                 )
-                # Reasoning HEAD-SWAP: pin a head per non-default level (re-pinned
-                # here on every refresh/rewarm since this is the single warm path).
+                # Reasoning HEAD-SWAP: pin a head per non-default effort-point
+                # line (re-pinned here on every refresh/rewarm since this is the
+                # single warm path).
                 self._pin_reasoning_heads(llm_inst)
         except Exception as exc:
             # Do NOT let a half-warmed slot serve silently (empty/partial
@@ -1592,6 +1602,36 @@ class LlamaCppBackend(BaseBackend):
         except Exception:  # noqa: BLE001 — no header, no window
             return 0
 
+    # Architectures whose cache keeps a window STREAM PER SEQUENCE even under
+    # kv_unified: llama.cpp's llama-kv-cache-dsv4.cpp ("Keep DSV4 KV/state streams
+    # per sequence even when public KV mode is unified", unified_raw = false). No
+    # cell is shared between seqs, so the window-reserve ids below hold nothing --
+    # and each one costs a full set of that architecture's caches. Measured
+    # 2026-12-04 on DeepSeek-V4.1 (window 128, a ~4,900-token persona -> ~38
+    # reserve ids): ~5.5 GB a card more than llama.cpp's own tool at 64k.
+    _PER_SEQ_WINDOW_STREAM_ARCHS = frozenset({"deepseek4", "deepseek41"})
+
+    def _header_arch(self) -> str:
+        """general.architecture from the GGUF header ('' when unreadable)."""
+        try:
+            from gguf import GGUFReader
+
+            f = GGUFReader(str(self.config.model.path)).get_field(
+                "general.architecture"
+            )
+            return str(f.contents()) if f is not None else ""
+        except Exception:  # noqa: BLE001 — no header, no architecture
+            return ""
+
+    def _per_seq_window_streams(self) -> bool:
+        """True when this model's cache keeps a window stream per sequence (see
+        _PER_SEQ_WINDOW_STREAM_ARCHS): window-reserve ids buy nothing there."""
+        cached = getattr(self, "_per_seq_window_streams_cached", None)
+        if cached is None:
+            cached = self._header_arch() in self._PER_SEQ_WINDOW_STREAM_ARCHS
+            self._per_seq_window_streams_cached = cached
+        return cached
+
     def _swa_reserve_ids(self, persona_names: list) -> int:
         """Window-reserve ids (SeqMap.swa_reserve) for a windowed sliding-window
         model on the restricted profile; 0 otherwise. Sized from the pinned
@@ -1600,6 +1640,14 @@ class LlamaCppBackend(BaseBackend):
             return 0
         n_swa = self._header_n_swa()
         if n_swa <= 0:
+            return 0
+        if self._per_seq_window_streams():
+            self._swa_reserve_cells = 0
+            log.info(
+                "🪟 Windowed cache with per-sequence window streams (%s): no "
+                "window-reserve ids (they would hold nothing and cost a full stream each)",
+                self._header_arch(),
+            )
             return 0
         from inference.batched_engine import swa_reserve_for
         from preprocessing.static_tokens import get_static_tokens
@@ -1666,7 +1714,9 @@ class LlamaCppBackend(BaseBackend):
                 except Exception:  # noqa: BLE001 — advisory only, never block boot
                     pass
             window = int(getattr(self, "_swa_window", 0) or 0)
-            if window > 0:
+            # per-sequence window streams (dsv4): the heads' out-of-window cells
+            # live in the head's own stream, so there is no reserve to check
+            if window > 0 and not self._per_seq_window_streams():
                 from inference.batched_engine import swa_reserve_for
 
                 need = swa_reserve_for([len(h.tokens) for h in heads.values()], window)
@@ -1696,18 +1746,17 @@ class LlamaCppBackend(BaseBackend):
                 primary._static_len = len(tokens)
                 primary._static_tokens = list(tokens)
         # Reasoning heads (head-swap band): built for the DEFAULT persona,
-        # same eval-then-pin pattern. The default level itself reuses the
-        # default persona head at install time.
+        # same eval-then-pin pattern. The default point itself reuses the
+        # default persona head at install time. Keyed by the point's LINE.
         reasoning_heads: Dict[str, Any] = {}
         if self._reasoning_head_swap and seq_map.reasoning_seqs:
             from preprocessing.builder import build_static_tokens
 
             try:
-                for level, seq in seq_map.reasoning_seqs.items():
+                for line, seq in seq_map.reasoning_seqs.items():
+                    at = self._reasoning_pins[line]
                     toks = list(
-                        build_static_tokens(
-                            self.config, reasoning=level, persona="default"
-                        )
+                        build_static_tokens(self.config, effort=at, persona="default")
                     )
                     ctx.memory_seq_rm(SEQ_WORKING, 0, -1)
                     soft_reset(primary)
@@ -1715,13 +1764,13 @@ class LlamaCppBackend(BaseBackend):
                         primary.eval(toks)
                         ctx.memory_seq_rm(seq, 0, -1)
                         ctx.memory_seq_cp(SEQ_WORKING, seq, -1, -1)
-                    reasoning_heads[level] = PersonaHead(
-                        name=level, seq=seq, tokens=toks
+                    reasoning_heads[line] = PersonaHead(
+                        name=f"effort@{at}", seq=seq, tokens=toks
                     )
                 log.info(
                     "🧠 pinned %d reasoning heads %s (batched band)",
                     len(reasoning_heads),
-                    {lv: h.n_tokens for lv, h in reasoning_heads.items()},
+                    {h.name: h.n_tokens for h in reasoning_heads.values()},
                 )
             except Exception as exc:  # noqa: BLE001 — head-swap off, stay safe
                 log.warning(
@@ -2730,9 +2779,9 @@ class LlamaCppBackend(BaseBackend):
             ctx.memory_seq_cp(SEQ_STATIC, SEQ_WORKING, -1, -1)
             inst.input_ids[:static_len] = np.array(static_tokens, dtype=np.intc)
         inst.n_tokens = static_len
-        # The restored head IS the default level's — reset the swap tracker so a
-        # later session's splice compares against reality.
-        inst._reasoning_current = self._reasoning_default_level
+        # The restored head IS the default point's — reset the swap tracker so
+        # a later session's splice compares against reality.
+        inst._reasoning_current = self._reasoning_default_line
 
     def _reasoning_seq_base(self) -> int:
         """Reasoning-head band base — ABOVE the snapshot band (highest ids), so it
@@ -2740,11 +2789,12 @@ class LlamaCppBackend(BaseBackend):
         return self._pool_seq_map().reasoning_base
 
     def _pin_reasoning_heads(self, inst: Any) -> None:
-        """Build + pin a system head per non-default reasoning level on the reasoning
-        band, forked onto the live seq at turn 0 by _install_reasoning_head. Called
-        from _warm_up_instance (so it covers initial warmup, context refresh, and
-        every pool slot). No-op unless reasoning_head_swap is enabled. Leaves seq 0
-        restored to the pristine static (the warmup post-condition acquire expects)."""
+        """Build + pin a system head per non-default effort-point LINE on the
+        reasoning band, forked onto the live seq at turn 0 by
+        _install_reasoning_head. Called from _warm_up_instance (so it covers
+        initial warmup, context refresh, and every pool slot). No-op unless
+        reasoning_head_swap is enabled. Leaves seq 0 restored to the pristine
+        static (the warmup post-condition acquire expects)."""
         if not self._reasoning_head_swap:
             return
         inst._reasoning_seqs = {}
@@ -2757,35 +2807,34 @@ class LlamaCppBackend(BaseBackend):
         inst_static_len = int(
             getattr(inst, "_static_len", self._resident_static_len) or 0
         )
-        # The default level (thinking_mode) reuses the already-pinned SEQ_STATIC
-        # (which holds THIS instance's persona head).
-        if self._reasoning_default_level in self._reasoning_levels:
-            inst._reasoning_seqs[self._reasoning_default_level] = SEQ_STATIC
-            inst._reasoning_head_tokens[self._reasoning_default_level] = list(
-                inst_static_tokens
-            )
-            inst._reasoning_head_len[self._reasoning_default_level] = inst_static_len
+        # The default point (default_effort; it was thinking_mode) reuses the
+        # already-pinned SEQ_STATIC (which holds THIS instance's persona head).
+        _default = self._reasoning_default_line
+        inst._reasoning_seqs[_default] = SEQ_STATIC
+        inst._reasoning_head_tokens[_default] = list(inst_static_tokens)
+        inst._reasoning_head_len[_default] = inst_static_len
         base = self._reasoning_seq_base()
         try:
             from preprocessing.builder import build_static_tokens
 
-            for i, level in enumerate(self._reasoning_pin_levels):
-                toks = build_static_tokens(
-                    self.config, reasoning=level, persona=persona
-                )
+            for i, (line, at) in enumerate(self._reasoning_pins.items()):
+                toks = build_static_tokens(self.config, effort=at, persona=persona)
                 seq = base + i
                 inst._ctx.memory_seq_rm(SEQ_WORKING, 0, -1)
                 inst.n_tokens = 0
                 inst.eval(list(toks))
                 inst._ctx.memory_seq_rm(seq, 0, -1)
                 inst._ctx.memory_seq_cp(SEQ_WORKING, seq, -1, -1)
-                inst._reasoning_seqs[level] = seq
-                inst._reasoning_head_tokens[level] = list(toks)
-                inst._reasoning_head_len[level] = len(toks)
+                inst._reasoning_seqs[line] = seq
+                inst._reasoning_head_tokens[line] = list(toks)
+                inst._reasoning_head_len[line] = len(toks)
             log.info(
                 "🧠 pinned %d reasoning heads %s (band base seq %d)",
-                len(self._reasoning_pin_levels),
-                {lv: inst._reasoning_head_len[lv] for lv in self._reasoning_pin_levels},
+                len(self._reasoning_pins),
+                {
+                    f"effort@{at}": inst._reasoning_head_len[line]
+                    for line, at in self._reasoning_pins.items()
+                },
                 base,
             )
         except (
@@ -2799,188 +2848,171 @@ class LlamaCppBackend(BaseBackend):
             # Restore seq 0 to the pristine static so acquire_instance's fork is sound.
             self._resident_restore_static(inst)
 
-    @staticmethod
-    def _clamp_reasoning_level(level: str, default: str, pinned) -> str:
-        """Resolve a requested level to one this family can actually serve.
+    def _resolve_head(self, effort: Any):
+        """THE ONE resolution (formats/effort.resolve_effort) of a request's
+        effort against THIS backend's model config: the ResolvedEffort whose
+        ``line`` keys the pinned heads. None when the family has no spec.
 
-        Walks the canonical ladder DOWNWARD from the request to the first
-        level that is either the default (rides SEQ_STATIC / persona head)
-        or has a pinned head. A request for xhigh on a family whose map
-        stops at high therefore serves HIGH — not, as before, a silent
-        fall-through to the default: the caller asked for the ceiling, so
-        give the highest ceiling that exists (2026-08-16, operator).
-        """
-        ladder = ("xhigh", "high", "medium", "low")
-        if level not in ladder:
-            return level
-        pinned = set(pinned or ())
-        for lv in ladder[ladder.index(level) :]:
-            if lv == default or lv in pinned:
-                return lv
-        return default
+        Replaces _clamp_reasoning_level (2026-08-16, operator: a request for
+        xhigh on a family whose map stops at high serves HIGH — "give the
+        highest ceiling that exists" — rather than silently falling through
+        to the default). The nearest-point rule does that for every site:
+        100 resolves to the family's top point, and every point's line is
+        either the default head's or pinned."""
+        if self._effort_schema is None:
+            return None
+        from formats.effort import resolve_effort
 
-    def _install_reasoning_head(self, inst: Any, level: str) -> bool:
-        """Fork the pinned head for ``level`` onto the live seq — the reasoning
-        HEAD-SWAP. Whole-seq replace (like _resident_restore_static), so it is sound
-        only at request/turn START (nothing above the head yet); the session
-        manager calls it at turn 0. Returns True if a head was installed."""
+        return resolve_effort(
+            self._effort_schema, effort, model_cfg=getattr(self.config, "model", None)
+        )
+
+    def _install_reasoning_head(self, inst: Any, effort: Any) -> bool:
+        """Fork the pinned head for ``effort``'s resolved point onto the live
+        seq — the reasoning HEAD-SWAP. Whole-seq replace (like
+        _resident_restore_static), so it is sound only at request/turn START
+        (nothing above the head yet); the session manager calls it at turn 0.
+        Returns True if a head was installed."""
         if self._reasoning_gate_family:
             # Gate family: the per-turn gate is the actuator; the session
             # keeps the default (activation) head. See __init__ note —
             # baking the low head here cost gemma every CoT of a tier arm.
             return False
-        _served = self._clamp_reasoning_level(
-            level, self._reasoning_default_level, self._reasoning_pin_levels
-        )
-        if _served != level:
-            log.info("reasoning %s → %s (family ceiling)", level, _served)
-            level = _served
+        point = self._resolve_head(effort)
+        if point is None:
+            return False
+        line = point.line
         if self._decode_mode == "batched":
             # Per-seq head install via the decode thread (control op). The
-            # default level reuses the seat's persona head.
-            if level == self._reasoning_default_level:
+            # default point reuses the seat's persona head.
+            if line == self._reasoning_default_line:
                 head = self._engine._persona_heads.get(
                     getattr(inst, "persona", "default")
                 )
             else:
-                head = self._engine._reasoning_heads.get(level)
+                head = self._engine._reasoning_heads.get(line)
             if head is None:
                 return False
             self._engine.install_head_sync(inst, head)
-            inst._reasoning_current = level
+            inst._reasoning_current = line
             self._h_reasoning_swaps += 1
             log.info(
                 "🧠 reasoning head-swap → %s (seat seq %d, %d tok, batched)",
-                level,
+                point.describe(),
                 inst.seq,
                 head.n_tokens,
             )
             return True
         seqs = getattr(inst, "_reasoning_seqs", None) or {}
-        if level not in seqs:
-            # WARNING, not silence: an unpinned level on THIS instance means the
-            # pin didn't survive (or never reached) this pool slot — the fully
-            # silent former return here cost a probe cycle (2026-08-16).
+        if line not in seqs:
+            # WARNING, not silence: an unpinned line on THIS instance means the
+            # pin didn't survive (or never reached) this pool slot — or the
+            # effort fell inside a native range, whose values are not pinned.
+            # The fully silent former return here cost a probe cycle
+            # (2026-08-16).
             log.warning(
-                "reasoning head-swap %s: level not pinned on instance (has %s)",
-                level,
-                sorted(seqs) or "none",
+                "reasoning head-swap %s: no pinned head on instance (%d pinned)",
+                point.describe(),
+                len(seqs),
             )
             return False
-        seq = seqs[level]
-        toks = inst._reasoning_head_tokens.get(level) or []
-        hlen = int(inst._reasoning_head_len.get(level, 0) or 0)
+        seq = seqs[line]
+        toks = inst._reasoning_head_tokens.get(line) or []
+        hlen = int(inst._reasoning_head_len.get(line, 0) or 0)
         ctx = inst._ctx
         ctx.memory_seq_rm(SEQ_WORKING, 0, -1)
         if hlen > 0:
             ctx.memory_seq_cp(seq, SEQ_WORKING, -1, -1)
             inst.input_ids[:hlen] = np.array(toks, dtype=np.intc)
         inst.n_tokens = hlen
-        inst._reasoning_current = level
+        inst._reasoning_current = line
         self._h_reasoning_swaps += 1
-        log.info("🧠 reasoning head-swap → %s (seq %d, %d tok)", level, seq, hlen)
+        log.info(
+            "🧠 reasoning head-swap → %s (seq %d, %d tok)", point.describe(), seq, hlen
+        )
         return True
 
-    def _reasoning_head_source(self, inst: Any, level: str):
-        """(src_seq, tokens, head_len) for ``level``'s pinned head, or None.
+    def _reasoning_head_source(self, inst: Any, line: str):
+        """(src_seq, tokens, head_len) for the head rendering ``line``, or None.
 
-        The default level's head IS the pristine static on SEQ_STATIC (that's
-        why only the non-default levels get hold seqs); other levels come from
-        the instance's reasoning band."""
-        if level == self._reasoning_default_level:
+        The default point's head IS the pristine static on SEQ_STATIC (that's
+        why only the non-default lines get hold seqs); other lines come from
+        the instance's reasoning band.
+
+        TEXT-KEYED (2026-08-03, the gemma-31b silent-off bug; the effort line
+        made it structural). Pinning deduped by RENDERED TEXT (bimodal
+        families collapse: gemma high rendered the same <|think|> as medium),
+        but this lookup was by LEVEL NAME — so a request for the deduped
+        level found nothing, was "ignored", and served the RESTING head,
+        which under per_request was the OFF state. gemma `high` measured 6
+        tokens of empty channel while `medium` thought 20k chars. The fix
+        then resolved the name through the family map to a pinned sibling's
+        text; since 2026-12-04 the pins are keyed by the line itself, so
+        there is no name to mismatch."""
+        if line == self._reasoning_default_line:
             toks = getattr(inst, "_static_tokens", None)
             if toks is None:
                 toks = self._resident_static_tokens
             hlen = int(getattr(inst, "_static_len", self._resident_static_len) or 0)
             return (SEQ_STATIC, toks, hlen) if hlen > 0 else None
         seqs = getattr(inst, "_reasoning_seqs", None) or {}
-        if level not in seqs:
-            # TEXT-RESOLVED ALIAS (2026-08-03, the gemma-31b silent-off bug).
-            # Pinning dedups by RENDERED TEXT (bimodal families collapse:
-            # gemma high renders the same <|think|> as medium), but this
-            # lookup was by LEVEL NAME — so a request for the deduped level
-            # found nothing, was "ignored", and served the RESTING head,
-            # which under per_request is the OFF state. gemma `high`
-            # measured 6 tokens of empty channel while `medium` thought 20k
-            # chars. Resolve through the family map: if the requested
-            # level's text matches a pinned sibling's (or the default's),
-            # use that head.
-            try:
-                from formats.registry import get_renderer
+        if line not in seqs:
+            return None
+        hlen = int(inst._reasoning_head_len.get(line, 0) or 0)
+        toks = inst._reasoning_head_tokens.get(line) or []
+        return (seqs[line], toks, hlen) if hlen > 0 else None
 
-                _lv = dict(
-                    get_renderer(self.config.model.family).s.reasoning.levels or {}
-                )
-            except Exception:  # noqa: BLE001 — no map, no alias
-                _lv = {}
-            want = _lv.get(level, level)
-            if (
-                _lv.get(self._reasoning_default_level, self._reasoning_default_level)
-                == want
-            ):
-                return self._reasoning_head_source(inst, self._reasoning_default_level)
-            for sib, seq in seqs.items():
-                if _lv.get(sib, sib) == want:
-                    level = sib
-                    break
-            else:
-                return None
-        hlen = int(inst._reasoning_head_len.get(level, 0) or 0)
-        toks = inst._reasoning_head_tokens.get(level) or []
-        return (seqs[level], toks, hlen) if hlen > 0 else None
-
-    def _splice_reasoning_head(self, inst: Any, level: str) -> bool:
+    def _splice_reasoning_head(self, inst: Any, effort: Any) -> bool:
         """Mid-session reasoning HEAD-SWAP SPLICE — replace ONLY the head span
-        [0, head_len) of the working seq with ``level``'s pinned head, leaving
-        the session body above it intact. The per-turn counterpart of
-        _install_reasoning_head (whole-seq replace, turn-0-only). Mechanism
-        validated 2026-06 (alternating spike + 54-min corewars full-agent run:
-        237 swaps, 0 corruption, 0.62 ms/swap), then reverted; re-applied here
-        as the adaptive router's actuator (Phase F).
+        [0, head_len) of the working seq with the head ``effort``'s resolved
+        point renders, leaving the session body above it intact. The per-turn
+        counterpart of _install_reasoning_head (whole-seq replace,
+        turn-0-only). Mechanism validated 2026-06 (alternating spike + 54-min
+        corewars full-agent run: 237 swaps, 0 corruption, 0.62 ms/swap), then
+        reverted; re-applied here as the adaptive router's actuator (Phase F).
 
         Sound iff the current and target heads have the SAME token length (the
-        level word tokenizes identically), so the body positions stay aligned —
+        line tokenizes identically), so the body positions stay aligned —
         verified per call; a mismatch refuses the splice (turn proceeds on the
-        current level). Returns True if the splice happened."""
+        current head). Returns True if the splice happened."""
         if self._reasoning_gate_family:
             # Gate family: same stand-down as _install_reasoning_head — a
             # low splice would strip the activation token mid-session.
             return False
-        _served = self._clamp_reasoning_level(
-            level, self._reasoning_default_level, self._reasoning_pin_levels
-        )
-        if _served != level:
-            log.info("reasoning %s → %s (family ceiling)", level, _served)
-            level = _served
+        point = self._resolve_head(effort)
+        if point is None:
+            return False
+        line = point.line
         if self._decode_mode == "batched":
-            cur = (
-                getattr(inst, "_reasoning_current", None)
-                or self._reasoning_default_level
-            )
-            if level == cur:
+            cur = getattr(inst, "_reasoning_current", None)
+            if cur is None:
+                cur = self._reasoning_default_line
+            if line == cur:
                 return False
-            if level == self._reasoning_default_level:
+            if line == self._reasoning_default_line:
                 head = self._engine._persona_heads.get(
                     getattr(inst, "persona", "default")
                 )
             else:
-                head = self._engine._reasoning_heads.get(level)
+                head = self._engine._reasoning_heads.get(line)
             if head is None:
                 return False
             if not self._engine.splice_head_sync(inst, head):
                 return False
-            inst._reasoning_current = level
+            inst._reasoning_current = line
             self._h_reasoning_swaps += 1
             log.info(
                 "🧠 reasoning head-splice → %s (seat seq %d, batched, body intact)",
-                level,
+                point.describe(),
                 inst.seq,
             )
             return True
-        cur = getattr(inst, "_reasoning_current", None) or self._reasoning_default_level
-        if level == cur:
+        cur = getattr(inst, "_reasoning_current", None)
+        if cur is None:
+            cur = self._reasoning_default_line
+        if line == cur:
             return False
-        target = self._reasoning_head_source(inst, level)
+        target = self._reasoning_head_source(inst, line)
         current = self._reasoning_head_source(inst, cur)
         if target is None or current is None:
             return False
@@ -2989,10 +3021,10 @@ class LlamaCppBackend(BaseBackend):
         n_tokens = int(getattr(inst, "n_tokens", 0) or 0)
         if hlen != cur_hlen or hlen > n_tokens:
             log.warning(
-                "🧠 reasoning splice refused: head-len mismatch (%s:%d vs %s:%d, n=%d)",
-                cur,
+                "🧠 reasoning splice refused: head-len mismatch "
+                "(current %d vs %s: %d, n=%d)",
                 cur_hlen,
-                level,
+                point.describe(),
                 hlen,
                 n_tokens,
             )
@@ -3001,20 +3033,20 @@ class LlamaCppBackend(BaseBackend):
         ctx.memory_seq_rm(SEQ_WORKING, 0, hlen)
         ctx.memory_seq_cp(src_seq, SEQ_WORKING, -1, -1)
         inst.input_ids[:hlen] = np.array(toks, dtype=np.intc)
-        inst._reasoning_current = level
+        inst._reasoning_current = line
         self._h_reasoning_swaps += 1
         log.info(
             "🧠 reasoning head-splice → %s (per-turn, %d tok head, %d tok body intact)",
-            level,
+            point.describe(),
             hlen,
             n_tokens - hlen,
         )
         return True
 
     def _completion_reasoning_head(
-        self, inst: Any, prompt_tokens: List[int], level: str
+        self, inst: Any, prompt_tokens: List[int], effort: Any
     ) -> List[int]:
-        """Per-request reasoning level for STATELESS completions.
+        """Per-request reasoning effort for STATELESS completions.
 
         Sessions get the head via turn-0 install / mid-session splice; a
         completion re-forks the pristine static every request, so the same
@@ -3023,68 +3055,68 @@ class LlamaCppBackend(BaseBackend):
         exact (and thus keep the zero-re-prefill property):
 
         1. ``_install_reasoning_head`` — the working seq's cache now holds the
-           level's pinned head (and ``input_ids[:hlen]`` its tokens);
+           point's pinned head (and ``input_ids[:hlen]`` its tokens);
         2. the SAME head tokens replace ``prompt_tokens[:static_len]`` — so the
            eval path sees cache == prompt head and evals only the dynamic tail.
 
         Returns the (possibly head-swapped) prompt tokens. Refuses (returning
-        the input unchanged) whenever any precondition fails: default level,
-        swap disabled, non-resident, flow-prefix caching in play (its pinned
-        KV assumes the default head), or length mismatches.
+        the input unchanged) whenever any precondition fails: the default
+        point's line, swap disabled, non-resident, flow-prefix caching in play
+        (its pinned KV assumes the default head), or length mismatches.
         """
-        if level:
-            _served = self._clamp_reasoning_level(
-                level, self._reasoning_default_level, self._reasoning_pin_levels
-            )
-            if _served != level:
-                log.info(
-                    "completion reasoning %s → %s (family ceiling)", level, _served
-                )
-                level = _served
-        if not level or level == self._reasoning_default_level:
+        if effort is None:
             return prompt_tokens
-        if not (self._reasoning_head_swap and getattr(self, "_resident_active", False)):
+        point = self._resolve_head(effort)
+        if point is None or point.line == self._reasoning_default_line:
+            return prompt_tokens
+        _swap_in_play = self._reasoning_head_swap and getattr(
+            self, "_resident_active", False
+        )
+        if not _swap_in_play or self._reasoning_gate_family:
+            # (A gate family with the swap in play ends here too: the pool
+            # install below refuses gate families, so the lookups after this
+            # could only warn about a head they would never fork — e.g. a
+            # deepseek41 value inside its native range, which has no pin.)
             if self._reasoning_gate_family:
-                # NOT ignored: on gate-level families the level already
-                # reached the renderer's per-turn think gate inside the
-                # prompt build (build_full_prompt), and the head-swap is
-                # merely the wrong actuator to also apply it. Warning here
-                # cried wolf on every request — and a false "ignored" is as
-                # costly as a silent no-op: it sent the 2026-08-22 deepseek
-                # CoT audit chasing a phantom for the exact defect class the
-                # warning exists to expose.
+                # NOT ignored: on gate families the effort already reached
+                # the renderer's per-turn think gate inside the prompt build
+                # (build_full_prompt), and the head-swap is merely the wrong
+                # actuator to also apply it. Warning here cried wolf on every
+                # request — and a false "ignored" is as costly as a silent
+                # no-op: it sent the 2026-08-22 deepseek CoT audit chasing a
+                # phantom for the exact defect class the warning exists to
+                # expose.
                 log.debug(
-                    "completion reasoning=%s applied via genprompt gate "
-                    "(head-swap not in play)",
-                    level,
+                    "completion %s applied via genprompt gate (gate family)",
+                    point.describe(),
                 )
                 return prompt_tokens
-            # WARNING, not debug: a requested level silently not applying is the
-            # exact no-op class that hid the muse dial for two probes
+            # WARNING, not debug: a requested effort silently not applying is
+            # the exact no-op class that hid the muse dial for two probes
             # (2026-08-16) — say WHICH gate refused.
             log.warning(
-                "completion reasoning=%s ignored (head_swap=%s resident_active=%s)",
-                level,
+                "completion %s ignored (head_swap=%s resident_active=%s)",
+                point.describe(),
                 self._reasoning_head_swap,
                 getattr(self, "_resident_active", False),
             )
             return prompt_tokens
-        source = self._reasoning_head_source(inst, level)
+        source = self._reasoning_head_source(inst, point.line)
         if source is None:
-            log.warning("completion reasoning=%s: no pinned head — ignored", level)
+            log.warning("completion %s: no pinned head — ignored", point.describe())
             return prompt_tokens
         _seq, head_toks, hlen = source
         static_len = int(getattr(inst, "_static_len", self._resident_static_len) or 0)
         if hlen != static_len or len(prompt_tokens) < static_len or static_len <= 0:
             log.warning(
-                "completion reasoning=%s refused: head len %d vs static %d (prompt %d)",
-                level,
+                "completion %s refused: head len %d vs static %d (prompt %d)",
+                point.describe(),
                 hlen,
                 static_len,
                 len(prompt_tokens),
             )
             return prompt_tokens
-        if not self._install_reasoning_head(inst, level):
+        if not self._install_reasoning_head(inst, effort):
             return prompt_tokens
         return list(head_toks) + list(prompt_tokens[static_len:])
 
@@ -5454,12 +5486,12 @@ class LlamaCppBackend(BaseBackend):
             parts.append(chunk)
         return "".join(parts)
 
-    def _peek_open(self, request_id: Any, reasoning: Any, session_mode: bool) -> Any:
+    def _peek_open(self, request_id: Any, effort: Any, session_mode: bool) -> Any:
         """Register a generation's live text with the peek registry
         (core/peek.py). Never raises: peek is telemetry.
 
         The split hint is the one the completion path hands the FSM at the end
-        (``prefills_think_opener`` at the rendered level). Session turns get
+        (``prefills_think_opener`` at the rendered effort). Session turns get
         None (the FSM infers): their flag lives in the session layer."""
         try:
             from core.peek import get_registry
@@ -5470,9 +5502,7 @@ class LlamaCppBackend(BaseBackend):
                 try:
                     from formats.registry import get_renderer
 
-                    prefilled = bool(
-                        get_renderer(family).prefills_think_opener(reasoning)
-                    )
+                    prefilled = bool(get_renderer(family).prefills_think_opener(effort))
                 except Exception:  # noqa: BLE001 — no hint: the FSM infers
                     prefilled = None
             return get_registry().open(
@@ -5499,7 +5529,7 @@ class LlamaCppBackend(BaseBackend):
         peek = get_registry()
         live = self._peek_open(
             kwargs.get("request_id", ""),
-            kwargs.get("reasoning"),
+            kwargs.get("effort"),
             stop_texts is not None,
         )
         end = CANCELLED
@@ -5581,16 +5611,17 @@ class LlamaCppBackend(BaseBackend):
         instance._last_gen_start_pos = None
         instance._last_temperature = None
 
-        # Per-request reasoning level for STATELESS completions. Only the
-        # completion path ever puts "reasoning" in generate kwargs (the session
+        # Per-request reasoning effort for STATELESS completions. Only the
+        # completion path ever puts "effort" in generate kwargs (the session
         # layer consumes it before generate — see session_manager gen_kwargs),
-        # so this cannot fire mid-session. Installs the level's pinned head AND
+        # so this cannot fire mid-session. Installs the point's pinned head AND
         # swaps the prompt's head tokens together, keeping the continuation
-        # prefix-match exact (zero extra prefill).
-        _reasoning = kwargs.pop("reasoning", None)
-        if _reasoning:
+        # prefix-match exact (zero extra prefill). `is not None`: effort 0 is
+        # a request (no thinking), not an absence.
+        _effort = kwargs.pop("effort", None)
+        if _effort is not None:
             prompt_tokens = self._completion_reasoning_head(
-                instance, prompt_tokens, str(_reasoning)
+                instance, prompt_tokens, _effort
             )
 
         # Think-hold on the POOL path: forwarded to Llama.generate() as a
@@ -6177,9 +6208,9 @@ class LlamaCppBackend(BaseBackend):
         from inference.batched_engine import OutputBridge, StreamRequest
 
         tracker = get_tracker()
-        # The level the prompt was RENDERED at (the head-swap below may refuse
+        # The effort the prompt was RENDERED at (the head-swap below may refuse
         # it, but the generation prompt already carries it): peek's split hint.
-        _peek_reasoning = kwargs.get("reasoning")
+        _peek_effort = kwargs.get("effort")
 
         static_in_prompt = kwargs.pop("static_in_prompt", True)
         # Stateless flow cache under batched (2026-07-30; was a documented
@@ -6216,29 +6247,28 @@ class LlamaCppBackend(BaseBackend):
         if kwargs.pop("sampling_overrides", None):
             log.debug("sampling_overrides is pool-only — ignored in batched mode")
 
-        # Per-request reasoning level for STATELESS completions (batched
+        # Per-request reasoning effort for STATELESS completions (batched
         # parity with generate_stream_sync). Session turns never carry the
         # kwarg. Preconditions: fresh seat (only its head in KV — the same
-        # contract the static split below already assumes), pinned level head
+        # contract the static split below already assumes), pinned point head
         # of equal length. Install head + swap prompt head tokens together so
         # the split stays exact; restore the persona head afterward so the
         # next request on this seat sees its contract intact.
-        _reasoning = kwargs.pop("reasoning", None)
+        _effort = kwargs.pop("effort", None)
         _restore_head = None
-        if flow_hit and _reasoning:
+        if flow_hit and _effort is not None:
             # Pool parity: the reasoning head-swap is refused under a pinned
             # flow prefix — the flow head REPLACED the seat's whole content and
             # a whole-seq reasoning install would throw the pin away.
-            log.debug(
-                "completion reasoning=%s refused (flow prefix pinned)", _reasoning
-            )
-            _reasoning = None
-        if _reasoning and str(_reasoning) != self._reasoning_default_level:
-            _level = str(_reasoning)
+            log.debug("completion effort=%s refused (flow prefix pinned)", _effort)
+            _effort = None
+        _point = self._resolve_head(_effort) if _effort is not None else None
+        if _point is not None and _point.line != self._reasoning_default_line:
+            _level = _point.describe()
             _persona_head = self._engine._persona_heads.get(
                 getattr(seat, "persona", "default")
             )
-            _level_head = self._engine._reasoning_heads.get(_level)
+            _level_head = self._engine._reasoning_heads.get(_point.line)
             if (
                 self._reasoning_head_swap
                 and static_in_prompt
@@ -6260,9 +6290,7 @@ class LlamaCppBackend(BaseBackend):
                     seat.seq,
                 )
             else:
-                log.debug(
-                    "completion reasoning=%s refused (batched preconditions)", _level
-                )
+                log.debug("completion %s refused (batched preconditions)", _level)
 
         if flow_hit:
             n_static = flow_prefix_len
@@ -6319,7 +6347,7 @@ class LlamaCppBackend(BaseBackend):
             req.persona,
         )
         peek = _peek_registry()
-        live = self._peek_open(request_id, _peek_reasoning, session_mode)
+        live = self._peek_open(request_id, _peek_effort, session_mode)
         peek_end = CANCELLED
         completed = False
         try:

@@ -63,7 +63,10 @@ model:
   # The resting head level: default renders reasoning_effort:none, and only
   # the 'high' head gets pinned on the reasoning band (medium collapses onto
   # none). Requires resident_seq_cache (on, above... below).
-  thinking_mode: low
+  # default_effort 10 (thinking_mode: low until 2026-12-04): tekken's points
+  # are "none" at 0 and 50, "high" at 100, so 0-74 rest on this head and
+  # 75-100 swap to the pinned 'high' head.
+  default_effort: 10
   reasoning_head_swap: true
   # Re-prefill sessions from history rather than per-turn KV surgery. This is
   # the default (config.py session_full_replay: bool = True) — stated

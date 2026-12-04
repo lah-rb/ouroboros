@@ -22,6 +22,7 @@ from typing import Any
 import httpx
 
 from agent.effects.protocol import InferenceResult
+from agent.effort import coerce_effort, legacy_reasoning_name
 
 logger = logging.getLogger(__name__)
 
@@ -31,8 +32,9 @@ def _reasoning_off() -> bool:
 
     OURO_REASONING_OFF=1 must restore pre-feature behavior EXACTLY. The
     router honors it, but action-level config dicts (e.g. deep_search's
-    _CONDENSE_CFG) reach here without passing through resolve_reasoning —
-    without this guard they leak reasoning levels into baseline A/B arms.
+    _CONDENSE_CFG) reach here without passing through resolve_effort —
+    without this guard they leak efforts (formerly levels) into baseline A/B
+    arms. Since 2026-12-04 it drops `effort` (and any legacy `reasoning`).
     """
     return os.environ.get("OURO_REASONING_OFF", "") == "1"
 
@@ -84,11 +86,11 @@ COMPLETION_QUERY = _completion_query()
 # `model` routes to a HOT SECONDARY (loadModel) — this is how paddle-ocr-vl is
 # reached without a second server or a private llama-server process.
 #
-# NOTE for callers: WITHOUT a `reasoning` level the vision path forces the
-# content channel, so a prompt that invites deliberation gets deliberation in
-# `text` -- ask that mode to TRANSCRIBE or DESCRIBE. WITH a level (batched
-# path, 2026-10-02) the model thinks in its own channel and `text` is the final
-# channel only, as on the text path.
+# NOTE for callers: WITHOUT an `effort` (formerly a `reasoning` level) the
+# vision path forces the content channel, so a prompt that invites deliberation
+# gets deliberation in `text` -- ask that mode to TRANSCRIBE or DESCRIBE. WITH
+# one (batched path, 2026-10-02) the model thinks in its own channel and `text`
+# is the final channel only, as on the text path.
 VISION_MUTATION = """
 mutation VisionCompletion($request: VisionCompletionRequest!) {
     visionCompletion(request: $request) {
@@ -453,6 +455,41 @@ def _unknown_temperature_field(error: str | None) -> bool:
     return bool(error) and "Cannot query field 'temperature'" in error
 
 
+# The REQUEST-side twin of the fields above (2026-12-04, dev/effort_line): an
+# LLMVP that predates `effort` rejects the whole request at variable coercion,
+# before anything runs — verified against graphql-core 3.2.8, the message is
+# "Variable '$request' got invalid value {...}; Field 'effort' is not defined by
+# type 'CompletionRequest'." (SessionTurnRequest / VisionCompletionRequest the
+# same). The Mac runs its own LLMVP line that will not take the field, and a
+# fleet server keeps serving its old checkout until it is restarted.
+_UNKNOWN_EFFORT = re.compile(r"Field 'effort' is not defined by type '\w+'")
+
+
+def _unknown_effort_field(error: str | None) -> bool:
+    """A GraphQL validation error naming the request's effort field — an LLMVP
+    that predates the effort line and still takes only `reasoning` names."""
+    return bool(error) and _UNKNOWN_EFFORT.search(error) is not None
+
+
+def _requested_effort(config_overrides: dict | None) -> int | None:
+    """The effort a call asks for, or None (the server's default_effort).
+
+    `effort` is the field; a legacy `reasoning` name still arriving in a
+    config dict (a dev script, an old history row) is read through the same
+    fixed table LLMVP uses for its deprecated alias, so the request goes out
+    in one form. OURO_REASONING_OFF=1 drops it either way.
+    """
+    if not config_overrides or _reasoning_off():
+        return None
+    value = config_overrides.get("effort")
+    if value is None:
+        value = config_overrides.get("reasoning")
+    try:
+        return coerce_effort(value)
+    except ValueError as e:
+        raise InferenceError(str(e)) from e
+
+
 def _degenerate_tokens(error_msg: str) -> int | None:
     m = _DEGENERATE_TOKENS.search(error_msg or "")
     return int(m.group(1)) if m else None
@@ -570,6 +607,13 @@ class InferenceEffect:
         # Whether the server reports the temperature it actually used. None =
         # not yet known; False = an older LLMVP, so both query paths omit it.
         self._temperature_field_supported: bool | None = None
+        # Whether the server takes the request's `effort` (the effort line,
+        # 2026-12-04). None = not yet known; False = an LLMVP that predates it
+        # (the Mac's own line, a fleet server not yet restarted), so every
+        # path sends the legacy `reasoning` name derived from the effort by
+        # LLMVP's fixed table (agent/effort.py). Learned per client, i.e. per
+        # endpoint|model route, from the server's own validation error.
+        self._effort_field_supported: bool | None = None
         # Health-watchdog timing. INSTANCE attributes, not function-local
         # constants, so tests can shrink them (TESTING.md: "timing knobs used
         # by drains/settles should be instance attributes"). The watchdog is
@@ -589,6 +633,42 @@ class InferenceEffect:
         self._transient_retries: int = int(
             os.environ.get("OURO_TRANSIENT_RETRIES", "3")
         )
+
+    def _put_effort(self, request_vars: dict, effort: int | None) -> None:
+        """Put ``effort`` on the request in the form this server takes.
+
+        None sends nothing (LLMVP applies the serving config's
+        default_effort). 0 is a real request — "no thinking where the model
+        can switch it off" — so never test it for truth. A server known to
+        predate the field gets the legacy ``reasoning`` name instead.
+        """
+        if effort is None:
+            return
+        if self._effort_field_supported is False:
+            request_vars["reasoning"] = legacy_reasoning_name(effort)
+        else:
+            request_vars["effort"] = int(effort)
+
+    def _effort_rejected(self, request_vars: dict, error: str | None) -> bool:
+        """After a rejection naming ``effort``: remember this server predates
+        it and move the request to the legacy name. True if the request
+        changed (re-sending is then safe — validation refused it before
+        anything ran)."""
+        if "effort" not in request_vars or not _unknown_effort_field(error):
+            return False
+        effort = request_vars.pop("effort")
+        name = legacy_reasoning_name(effort)
+        if self._effort_field_supported is not False:
+            logger.warning(
+                "LLMVP at %s predates the effort line — sending legacy "
+                "reasoning names (effort %s -> %r) on this route",
+                self._endpoint,
+                effort,
+                name,
+            )
+        self._effort_field_supported = False
+        request_vars["reasoning"] = name
+        return True
 
     async def _get_client(self) -> httpx.AsyncClient:
         """Lazy-initialize the HTTP client.
@@ -1003,7 +1083,9 @@ class InferenceEffect:
 
         Args:
             prompt: The prompt text.
-            config_overrides: Optional dict with 'temperature', 'max_tokens', etc.
+            config_overrides: Optional dict with 'temperature', 'max_tokens',
+                'effort' (int 0-100; 0 = no thinking, absent = the server's
+                default_effort), etc.
 
         Returns:
             InferenceResult with the model's response.
@@ -1044,11 +1126,12 @@ class InferenceEffect:
                 grammar = config_overrides["grammar"]
                 if grammar is not None:
                     request_vars["grammar"] = grammar
-            # Reasoning HEAD-SWAP level for stateless completions — the server
-            # installs the level's pinned head for this request only (resident
-            # path, config.model.reasoning_head_swap). None/absent → default.
-            if config_overrides.get("reasoning") and not _reasoning_off():
-                request_vars["reasoning"] = str(config_overrides["reasoning"])
+        # Reasoning EFFORT for stateless completions (0-100, the effort line,
+        # 2026-12-04; formerly a named HEAD-SWAP level). The server resolves it
+        # to the serving format's nearest setting for this request only — a
+        # pinned head on head-swap families, the think gate on gate families.
+        # None/absent → the config's default_effort.
+        self._put_effort(request_vars, _requested_effort(config_overrides))
 
         # Registry model routing (multi-model Phase 4): per-call override
         # beats the effect-level default; absent -> the server's resident
@@ -1072,14 +1155,25 @@ class InferenceEffect:
             request_body,
             runaway_token_ceiling=COMPLETION_RUNAWAY_TOKEN_CEILING,
         )
-        if with_temperature and _unknown_temperature_field(result.error):
-            # Validation rejected the query before anything ran, so re-sending
-            # without the field is safe.
-            logger.warning(
-                "LLMVP predates reporting the temperature it used — not asking"
+        # An older server rejects what it does not know, one validation stage
+        # at a time (the query's response fields first, then the request's
+        # variables), so a fully old server can take two downgrades.
+        # Validation rejected the request before anything ran, so re-sending
+        # without the field is safe.
+        for _ in range(2):
+            drop_temperature = with_temperature and _unknown_temperature_field(
+                result.error
             )
-            self._temperature_field_supported = False
-            request_body["query"] = _completion_query(False)
+            if drop_temperature:
+                logger.warning(
+                    "LLMVP predates reporting the temperature it used — not asking"
+                )
+                self._temperature_field_supported = False
+                with_temperature = False
+                request_body["query"] = _completion_query(False)
+            drop_effort = self._effort_rejected(request_vars, result.error)
+            if not (drop_temperature or drop_effort):
+                break
             result = await self._request_with_health_watchdog(
                 client,
                 request_body,
@@ -1095,7 +1189,7 @@ class InferenceEffect:
         model: str | None = None,
         max_tokens: int | None = None,
         temperature: float | None = None,
-        reasoning: str | None = None,
+        effort: int | None = None,
     ) -> InferenceResult:
         """One image + text in, completion out, over the SAME transport.
 
@@ -1108,11 +1202,12 @@ class InferenceEffect:
 
         `model` routes to a hot secondary (e.g. "paddle-ocr-vl" for OCR).
 
-        WITHOUT `reasoning` THE ANSWER IS RAW: the server forces the content
+        WITHOUT `effort` THE ANSWER IS RAW: the server forces the content
         channel, so a prompt that invites deliberation gets it in `text` --
-        give that mode transcription/description work. WITH a level the
-        model thinks in its own channel and `text` is the final channel only
-        (the text path's FSM; LLMVP 2026-10-02) -- the mode for judging.
+        give that mode transcription/description work. WITH an effort (0-100,
+        formerly a `reasoning` level) the model thinks in its own channel and
+        `text` is the final channel only (the text path's FSM; LLMVP
+        2026-10-02) -- the mode for judging.
         """
         client = await self._get_client()
         request_vars: dict[str, Any] = {
@@ -1131,13 +1226,26 @@ class InferenceEffect:
         model = model or self._model
         if model:
             request_vars["model"] = str(model)
-        if reasoning:
-            request_vars["reasoning"] = str(reasoning)
-        return await self._request_with_health_watchdog(
-            client,
-            {"query": VISION_MUTATION, "variables": {"request": request_vars}},
-            response_key="visionCompletion",
+        # `is not None`, never truth: 0 is a real request (no thinking).
+        try:
+            self._put_effort(request_vars, coerce_effort(effort))
+        except ValueError as e:
+            raise InferenceError(str(e)) from e
+        request_body = {
+            "query": VISION_MUTATION,
+            "variables": {"request": request_vars},
+        }
+        result = await self._request_with_health_watchdog(
+            client, request_body, response_key="visionCompletion"
         )
+        # The table-triage lanes read pages on the Mac's muse, whose LLMVP
+        # line predates `effort`: validation refused the request before
+        # anything ran, so it goes again with the legacy name.
+        if self._effort_rejected(request_vars, result.error):
+            result = await self._request_with_health_watchdog(
+                client, request_body, response_key="visionCompletion"
+            )
+        return result
 
     # Errors that mean "the infrastructure could not take this request right
     # now", as opposed to "the model produced nothing". ONLY these retry.
@@ -1839,12 +1947,13 @@ class InferenceEffect:
                 grammar = config_overrides["grammar"]
                 if grammar is not None:
                     request_vars["grammar"] = grammar
-            # Reasoning HEAD-SWAP level (low/medium/high) — the server installs the
-            # level's pinned head at turn 0 and SPLICES it mid-session
-            # (config.model.reasoning_head_swap). Stateless completions carry the
-            # same field (see the completion builder above). None/absent → default.
-            if config_overrides.get("reasoning") and not _reasoning_off():
-                request_vars["reasoning"] = str(config_overrides["reasoning"])
+        # Reasoning EFFORT (0-100; formerly the HEAD-SWAP level low/medium/high)
+        # — the server resolves it to the format's nearest setting: head-swap
+        # families install that setting's pinned head at turn 0 and SPLICE it
+        # mid-session (config.model.reasoning_head_swap), gate families open or
+        # close the per-turn think gate. Stateless completions carry the same
+        # field (see the completion builder above). None/absent → default.
+        self._put_effort(request_vars, _requested_effort(config_overrides))
 
         legacy = self._session_turn_fields_supported is False
         with_temperature = self._temperature_field_supported is not False
@@ -1868,9 +1977,17 @@ class InferenceEffect:
             response_key="sessionCompletion",
             runaway_token_ceiling=SESSION_RUNAWAY_TOKEN_CEILING,
         )
-        drop_turn = not legacy and _unknown_turn_fields(result.error)
-        drop_temperature = with_temperature and _unknown_temperature_field(result.error)
-        if drop_turn or drop_temperature:
+        # An older server rejects what it does not know one validation stage
+        # at a time — the query's response fields, then (2026-12-04) the
+        # request's `effort` — so a fully old server can take two rounds.
+        for _ in range(2):
+            drop_turn = not legacy and _unknown_turn_fields(result.error)
+            drop_temperature = with_temperature and _unknown_temperature_field(
+                result.error
+            )
+            drop_effort = self._effort_rejected(request_vars, result.error)
+            if not (drop_turn or drop_temperature or drop_effort):
+                break
             # An older server: GraphQL validation rejected the query before
             # anything ran, so re-sending without the unknown fields is safe.
             if drop_turn:
@@ -1878,11 +1995,13 @@ class InferenceEffect:
                     "LLMVP predates session turn ids — using the legacy session query"
                 )
                 self._session_turn_fields_supported = False
+                legacy = True
             if drop_temperature:
                 logger.warning(
                     "LLMVP predates reporting the temperature it used — not asking"
                 )
                 self._temperature_field_supported = False
+                with_temperature = False
             request_body["query"] = _session_query(
                 self._session_turn_fields_supported is not False,
                 self._temperature_field_supported is not False,

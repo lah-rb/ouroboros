@@ -31,6 +31,7 @@ from core.config import strip_prior_reasoning_effective
 from core.interaction_logger import log_interaction
 from inference.tokenizer import get_cached_tokenizer, tokenize_segments, tokenize_text
 from inference.repetition import DegenerateGenerationError
+from formats.effort import request_effort
 from formats.registry import get_renderer as _get_format_renderer
 
 log = logging.getLogger("llm-mvp")
@@ -58,6 +59,40 @@ def _think_strip_enabled() -> bool:
     On by default; set LLMVP_THINK_STRIP=0 to disable (e.g. A/B validation).
     """
     return os.environ.get("LLMVP_THINK_STRIP", "1") != "0"
+
+
+def _strip_think_on(turn_think: Optional[bool], config: Any) -> bool:
+    """The strip decision's thinking bit for the just-finished turn.
+
+    THE EFFORT LINE (2026-12-04): the turn's own resolved point decides
+    (``SessionState.last_think``, from formats/effort.resolve_effort — the
+    same resolution that rendered its gate), so a turn served at a gate
+    family's 0 is not searched for a span it cannot have. The resolution
+    already folds in availability and the policy ("off" closes every gate).
+    Before any turn rendered (None) the policy decides, as it did alone
+    until 2026-12-04 — ternary-aware (2026-08-03): "off" is a truthy STRING,
+    collapsed to the bool this wants; a model that cannot think has no span.
+    """
+    if turn_think is not None:
+        return bool(turn_think)
+    return bool(getattr(config.model, "thinking_available", True)) and (
+        config.model.thinking != "off"
+    )
+
+
+def _turn_effort_point(backend: Any, effort: Optional[int]) -> Optional[int]:
+    """The served point (``at``, or the native value inside a range) of a
+    session turn's effort, resolved against the backend's own model config.
+    Telemetry: never raises; None when unresolvable."""
+    try:
+        from formats.effort import resolve_effort
+
+        mcfg = backend.config.model
+        return resolve_effort(
+            _get_format_renderer(mcfg.family).s, effort, model_cfg=mcfg
+        ).at
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def reasoning_span(
@@ -109,7 +144,7 @@ def reasoning_span(
             return None  # no close tag (no thinking, or truncated) → skip
         if open_tag and sid(open_tag) in gen_tokens:
             # The model SELF-emitted the opener — the gen-prompt did not
-            # prefill it (a per-turn gate-closed level; gate_levels
+            # prefill it (a per-turn gate-closed effort point; gate
             # families). Subtracting open_len would cut role framing out
             # of the KV; skip the strip for this rare turn instead.
             return None
@@ -235,11 +270,15 @@ class SessionState:
     snapshot_key: Optional[str] = None
     snapshot_forked: bool = False
     # Whether the LAST turn's generation prompt prefilled the think opener
-    # (renderer.prefills_think_opener at that turn's reasoning level). The
-    # FSM needs it to tell an unterminated think from an answer: the opener
-    # is in the prompt, so the output stream can only show a closer — and a
-    # turn cut off mid-thought shows none.
+    # (renderer.prefills_think_opener at that turn's effort). The FSM needs
+    # it to tell an unterminated think from an answer: the opener is in the
+    # prompt, so the output stream can only show a closer — and a turn cut
+    # off mid-thought shows none.
     last_prefilled_think: Optional[bool] = None
+    # Whether the LAST turn's resolved effort point opened thinking (the
+    # effort line's `think`, formats/effort.py) — the strip decision's input.
+    # None = no turn rendered yet (the strip falls back to the policy).
+    last_think: Optional[bool] = None
     # A resident purge the memory refused (see session_turn's degenerate
     # handler): the live seq still holds a span no turn committed, and there
     # is no sound way back. Further turns raise instead of decoding on it.
@@ -623,13 +662,17 @@ class SessionManager:
         raw: bool = False,
         reasoning: str | None = None,
         sampling_overrides: dict | None = None,
+        effort: int | None = None,
     ) -> AsyncGenerator[str, None]:
         """Execute a turn within a memoryful session (streaming).
 
-        ``reasoning`` (low/medium/high) triggers the reasoning HEAD-SWAP at turn 0
-        for a non-flow session (backend.reasoning_head_swap): the level's pinned
-        system head is forked onto the live seq, so the whole session runs at that
-        reasoning effort. No-op unless enabled + a non-default level + turn 0.
+        ``effort`` (0-100; ``reasoning`` is its DEPRECATED alias) is THIS
+        turn's think gate, and triggers the reasoning HEAD-SWAP for a non-flow
+        session (backend.reasoning_head_swap): at turn 0 the head its resolved
+        point renders is forked onto the live seq; later turns SPLICE the head
+        span. No-op unless enabled + a line other than the installed one; gate
+        families keep the default head (the gate is their actuator).
+        None = the config's default_effort, and no head swap.
 
         1. Establish the turn's KV base: resident keeps seq 0 live;
            full replay restores the pristine static and re-prefills the
@@ -654,6 +697,7 @@ class SessionManager:
         This streaming generator always yields raw chunks — no
         inline delimiter detection.
         """
+        effort = request_effort(effort, reasoning)  # raises on an invalid value
         session = self._sessions.get(session_id)
         if session is None:
             log.error(
@@ -712,22 +756,23 @@ class SessionManager:
                     flow_turn_suffix = await self._resident_session_flow_fork(
                         instance, session, prompt
                     )
-                elif reasoning and getattr(
+                elif effort is not None and getattr(
                     self._backend, "_reasoning_head_swap", False
                 ):
+                    # `is not None`: effort 0 is a request (no thinking).
                     if session.turn_count == 0:
                         # Reasoning HEAD-SWAP: override acquire's default-static fork
-                        # with the requested level's pinned head. Whole-seq install is
+                        # with the requested point's pinned head. Whole-seq install is
                         # sound only before any turn sits above the head.
                         await run_in_threadpool(
-                            self._backend._install_reasoning_head, instance, reasoning
+                            self._backend._install_reasoning_head, instance, effort
                         )
                     else:
                         # Mid-session: SPLICE only the head span, body stays live —
                         # the adaptive router's per-turn actuator (no-op when the
-                        # requested level is already installed).
+                        # requested point's line is already installed).
                         await run_in_threadpool(
-                            self._backend._splice_reasoning_head, instance, reasoning
+                            self._backend._splice_reasoning_head, instance, effort
                         )
                 pre_turn_pos = int(getattr(instance, "n_tokens", 0) or 0)
             else:
@@ -818,19 +863,20 @@ class SessionManager:
                 turn_tokens = flow_turn_suffix
                 turn_only = turn_tokens
                 # build_full_prompt rendered this suffix's gen prompt at the
-                # default level.
+                # default effort.
                 session.last_prefilled_think = renderer.prefills_think_opener(None)
+                session.last_think = renderer.resolve(None).think
             else:
-                session.last_prefilled_think = renderer.prefills_think_opener(reasoning)
+                session.last_prefilled_think = renderer.prefills_think_opener(effort)
+                session.last_think = renderer.resolve(effort).think
                 segments: list = []
                 if session.turn_count > 0:
                     segments += renderer.render_turn_transition_segments()
                 segments += renderer.render_user_segments(prompt)
-                # Per-turn level reaches the think GATE here (gate_levels
-                # families: router low omits the prefill for this turn).
-                segments += renderer.render_generation_prompt_segments(
-                    reasoning=reasoning
-                )
+                # Per-turn effort reaches the think GATE here (the resolved
+                # point's `think`: gemma's / deepseek41's 0 closes it for
+                # this turn).
+                segments += renderer.render_generation_prompt_segments(effort)
 
                 tokenizer = get_cached_tokenizer()
                 turn_tokens = tokenize_segments(tokenizer, segments)
@@ -912,9 +958,7 @@ class SessionManager:
             # inference/think_hold.py; no-op for every other family/level.
             from inference.think_hold import resolve_think_hold_kwargs
 
-            _hold = resolve_think_hold_kwargs(
-                renderer, get_cached_tokenizer(), reasoning
-            )
+            _hold = resolve_think_hold_kwargs(renderer, get_cached_tokenizer(), effort)
             if _hold:
                 gen_kwargs["think_hold"] = _hold
 
@@ -1007,7 +1051,9 @@ class SessionManager:
                             "".join(generated_parts),
                             prefilled_think=session.last_prefilled_think,
                         )
-                        await self._maybe_strip_reasoning(instance, content)
+                        await self._maybe_strip_reasoning(
+                            instance, content, session.last_think
+                        )
                 else:
                     # Full replay — commit EXACTLY what the live KV now holds:
                     # the raw turn, its stripped form, or (an answerless turn,
@@ -1280,9 +1326,7 @@ class SessionManager:
             return None
         if pre_turn_pos + len(turn_only) != int(gen_start):
             return None  # the turn prompt does not end where generation began
-        think_on = bool(getattr(config.model, "thinking_available", True)) and (
-            config.model.thinking != "off"
-        )
+        think_on = _strip_think_on(session.last_think, config)
         tokenizer = get_cached_tokenizer()
         span = reasoning_span(
             config.model.family, think_on, gen_tokens, int(gen_start), tokenizer
@@ -1338,11 +1382,15 @@ class SessionManager:
         )
         return gen
 
-    async def _maybe_strip_reasoning(self, instance: Any, content: str) -> None:
+    async def _maybe_strip_reasoning(
+        self, instance: Any, content: str, turn_think: Optional[bool] = None
+    ) -> None:
         """Strip this turn's reasoning from the KV via truncate-and-replay
         (Factor 4): drop the reasoning + raw answer from ``t0`` to the end, then
         re-eval the canonical clean answer there. No-op when there's nothing to
         strip (non-thinking model/turn, or a truncated turn with no marker).
+        ``turn_think``: whether this turn's resolved effort point thought
+        (SessionState.last_think); None falls back to the policy.
         """
         gen_tokens = getattr(instance, "_last_completion_tokens", None)
         p = getattr(instance, "_last_gen_start_pos", None)
@@ -1356,13 +1404,7 @@ class SessionManager:
             # compounds across turns). Keep the raw generation instead.
             return
         config = self._backend.config
-        # Ternary-aware (2026-08-03): "off" is a truthy STRING — collapse the
-        # policy to the bool this function wants. Availability also gates:
-        # a model that cannot think has no span to strip.
-        _think_on = (
-            bool(getattr(config.model, "thinking_available", True))
-            and config.model.thinking != "off"
-        )
+        _think_on = _strip_think_on(turn_think, config)
         span = reasoning_span(
             config.model.family,
             _think_on,
@@ -1414,8 +1456,13 @@ class SessionManager:
         temperature: float = 0.7,
         grammar: str | None = None,
         reasoning: str | None = None,
+        effort: int | None = None,
     ) -> tuple[str, int, dict]:
         """Non-streaming session turn — returns full response.
+
+        ``effort``: see session_turn (``reasoning`` is its DEPRECATED alias).
+        The returned dict reports ``requested_effort`` and ``effort_point``
+        (the resolved point's ``at``, or the native value inside a range).
 
         Collects raw output from the streaming generator, then runs
         the FSM-based _strip_delimiter on the full text. This gives
@@ -1435,6 +1482,7 @@ class SessionManager:
             the post-strip character-based approximation that previous
             versions of this method returned.
         """
+        effort = request_effort(effort, reasoning)  # raises on an invalid value
         raw_parts: list[str] = []
         gen_cfg = self._backend.config.generation
         attempt = 0
@@ -1464,7 +1512,7 @@ class SessionManager:
                     max_tokens,
                     turn_temp,
                     grammar,
-                    reasoning=reasoning,
+                    effort=effort,
                     sampling_overrides=overrides,
                 ):
                     raw_parts.append(chunk)
@@ -1528,6 +1576,9 @@ class SessionManager:
             "turn_dropped": bool(getattr(_sess, "last_turn_dropped", False)),
             # The id a caller passes to rewindSessionTurn to take this turn back.
             "turn_id": getattr(getattr(_sess, "last_turn", None), "turn_id", None),
+            # THE EFFORT LINE: what the turn asked for and the point it got.
+            "requested_effort": effort,
+            "effort_point": _turn_effort_point(self._backend, effort),
             # Prefer the per-stream wall spans (batched seats stash them —
             # concurrency-accurate); the global tracker's single-generation
             # timing is only correct when one stream runs at a time (pool).

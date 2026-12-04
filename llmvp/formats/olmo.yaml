@@ -53,7 +53,6 @@ thinking:
 
 system_block:
   identity: "You are a helpful assistant."
-  reasoning_default: ""
   reasoning_prefix: ""
   channel_directive: ""
   # The trailing declaration (leading space included) mirrors the official
@@ -76,3 +75,18 @@ turn_transition:
   # Same rationale as chatml: re-insert the close broken on EOG, canonical
   # "<|im_end|><|im_start|>" boundary without a trailing newline.
   after_generation: "<|im_end|>"
+
+# ── THE DIAL ON THE EFFORT LINE (2026-12-04): there is none ──────────
+# OLMo-3.1-Think's template ALWAYS opens the think block ('assistant\n<think>')
+# and has no effort or enable_thinking switch, so the model has ONE setting:
+# thinking at its own depth. One point, at 100 (the model's most is its only
+# setting); every effort resolves to it. The line is empty — the family has
+# no reasoning slot. The policy still switches it: thinking "off" (or
+# thinking_available false, as on the Instruct base config) renders a bare
+# assistant turn. Until 2026-12-04 the family had no map at all (identity
+# low/medium/high, rendered nowhere).
+effort:
+  points:
+    - at: 100
+      think: true
+      line: ""

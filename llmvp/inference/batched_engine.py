@@ -77,7 +77,7 @@ class SeqMap:
 
     n_working: int
     persona_seqs: Dict[str, int]  # persona name -> pinned static-head seq
-    reasoning_seqs: Dict[str, int]  # reasoning level -> pinned head seq
+    reasoning_seqs: Dict[str, int]  # effort-point line -> pinned head seq
     n_seq_max: int
     # Snapshot band: seqs above the reasoning heads that hold pinned session
     # KV (capture = seq_cp from a seat; fork = seq_cp back onto a seat). Empty
@@ -603,7 +603,7 @@ class BatchedEngine:
         self._queue_stalled = False
         self.h_queue_stall_failures = 0
         self._persona_heads: Dict[str, PersonaHead] = dict(persona_heads or {})
-        self._reasoning_heads: Dict[str, PersonaHead] = {}  # level -> head
+        self._reasoning_heads: Dict[str, PersonaHead] = {}  # point line -> head
         # Stateless flow cache (batched): key -> FlowPin on the seq map's flow
         # band. LRU to the band size; cleared on context rebuild (cells die).
         self._flow_pins: "OrderedDict[str, FlowPin]" = OrderedDict()
@@ -2095,7 +2095,7 @@ class BatchedEngine:
             slot.static_len = head.n_tokens
             slot.input_ids = list(head.tokens)
             # Whole-seq install = the head IS whatever we just put there; the
-            # backend re-stamps the level right after a reasoning install.
+            # backend re-stamps the point's line right after a reasoning install.
             slot._reasoning_current = None
 
         self.control(_do).result(timeout=30)

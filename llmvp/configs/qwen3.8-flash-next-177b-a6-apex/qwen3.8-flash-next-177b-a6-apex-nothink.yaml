@@ -1,5 +1,7 @@
 # Qwen 3.8 Flash Next (177B-A6, APEX) with thinking OFF: every request takes the
-# pre-closed think block (canonical low). For short judgement calls -- the
+# pre-closed think block (canonical low; the 0 point since 2026-12-04, which
+# also drops the effort sentence, as the template's enable_thinking=false
+# form does). For short judgement calls -- the
 # long-document pre-OCR screen (dev/bench_long_doc_screen.py, operator
 # 2026-10-12) -- where the base config's `thinking: on` spends its budget
 # reasoning before a five-line verdict.

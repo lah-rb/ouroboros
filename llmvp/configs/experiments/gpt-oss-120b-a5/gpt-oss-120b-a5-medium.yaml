@@ -60,7 +60,9 @@ model:
   # medium (this variant): the resting level, so an unspecified step reasons
   # at medium rather than low. medium == SEQ_STATIC for the head swap, so
   # this is the cheapest of the three to serve as a resting head.
-  thinking_mode: medium
+  # default_effort 50 = harmony's medium point (thinking_mode: medium until
+  # 2026-12-04); the low (10) and high (100) heads get pinned.
+  default_effort: 50
   # gpt-oss-120b uses sliding-window attention (128-tok window on alternating
   # layers). swa_full keeps the FULL KV for those layers so the ~1809-tok static
   # prefix is consistent across save_state/load_state — without it, restoring a

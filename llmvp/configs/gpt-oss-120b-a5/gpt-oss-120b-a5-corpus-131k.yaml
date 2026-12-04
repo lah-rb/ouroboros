@@ -22,7 +22,8 @@
 # observed peak, so a long turn still cannot starve the pool: at 32k a
 # stream takes 2.25 GB, and four such streams still fit inside the pool.
 #
-# thinking_mode: MEDIUM. The swarm config runs low for throughput on
+# default_effort: 50 — MEDIUM (thinking_mode: medium until 2026-12-04).
+# The swarm config runs low for throughput on
 # mechanical fan-out; corpus work is judgement work — relevance tagging,
 # grounding, gate verdicts — and medium is the level that earns its tokens
 # there. It raises generated tokens, which the 3x per-stream headroom above
@@ -82,10 +83,10 @@ model:
   # per_request, matching the parent (2026-08-03 routing redesign) —
   # the harmony head-swap serves the per-level heads.
   thinking: "per_request"
-  # low (2026-08-03): the per_request resting level — None routes LOW, never
-  # medium (operator rule). Also the backend's default-head level: medium and
-  # high get pinned reasoning heads; the resting head is the cheap one.
-  thinking_mode: medium
+  # The per_request resting level (MEDIUM here, see the header; the swarm
+  # rests at low) and the backend's default-head level: the other two points,
+  # low (10) and high (100), get pinned reasoning heads.
+  default_effort: 50
   swa_full: true
   kv_unified: true
   # FLIPPED 2026-07-30: the batched flow band shipped (BUILD = range-copy

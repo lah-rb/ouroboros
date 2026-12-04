@@ -20,7 +20,7 @@ passthrough. One instance per stream — the counter is stream state.
 ACTIVATION. Driven by the family spec (``thinking.force_open_hold_tokens``)
 through ``FormatRenderer.think_hold``, which engages exactly when the
 rendered generation prompt prefills the opener — so a thinking-off config,
-a gate-closed level, or a family that never prefills (gemma) never holds.
+a gate-closed effort point, or a family that never prefills (gemma) never holds.
 """
 
 from __future__ import annotations
@@ -78,9 +78,7 @@ class ThinkHoldSampler:
         return self._custom
 
 
-def resolve_think_hold_kwargs(
-    renderer, tokenizer, reasoning: Optional[str]
-) -> Optional[dict]:
+def resolve_think_hold_kwargs(renderer, tokenizer, effort=None) -> Optional[dict]:
     """The request-level think_hold payload, or None.
 
     Asks the renderer whether THIS request's generation prompt prefills the
@@ -91,7 +89,7 @@ def resolve_think_hold_kwargs(
     hold = getattr(renderer, "think_hold", None)
     if hold is None:
         return None
-    resolved = renderer.think_hold(reasoning=reasoning)
+    resolved = renderer.think_hold(effort)
     if not resolved:
         return None
     close_tag, n = resolved

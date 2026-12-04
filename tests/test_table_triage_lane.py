@@ -170,7 +170,7 @@ async def test_a_round_corrects_the_table_and_releases_the_pack(tmp_path):
     assert out.result["outcomes"][0]["outcome"] == "done"
     image, kw = fx.vision_calls[0]
     assert image.endswith("_p2.png"), "the table's own page"
-    assert kw["reasoning"] == "medium"
+    assert kw["effort"] == 50  # "medium" by the fixed table (2026-12-04)
     side = json.loads((await fx.read_file("databank/table_triage/p.json")).content)
     e = side["tables"][0]
     assert e["apply"] and e["html"] == FIXED and e["numbers"] == "structure-only"
@@ -305,7 +305,8 @@ async def test_papers_with_the_fewest_tables_go_first(tmp_path):
 @pytest.mark.asyncio
 async def test_the_lane_runs_through_child_effects_as_the_mission_does(tmp_path):
     """Live 2026-10-03: ChildEffects.run_vision did not accept `reasoning`, so
-    every round raised TypeError -- the mock above takes any keyword."""
+    every round raised TypeError -- the mock above takes any keyword. The
+    keyword is `effort` since 2026-12-04; the same break would recur."""
     from agent.effects.child import ChildEffects
 
     answer = "VERDICT: fixed\nPROBLEMS:\n- header lost 'Sample'\nTABLE:\n" + FIXED
@@ -313,4 +314,4 @@ async def test_the_lane_runs_through_child_effects_as_the_mission_does(tmp_path)
     fx = ChildEffects(base, branch="lane:table_triage")
     out = await tl.action_table_triage_drain_batch(_si(fx))
     assert out.result["outcomes"][0]["outcome"] == "done"
-    assert base.vision_calls[0][1]["reasoning"] == "medium"
+    assert base.vision_calls[0][1]["effort"] == 50

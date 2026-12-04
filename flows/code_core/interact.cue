@@ -232,7 +232,10 @@ interact: #FlowDefinition & {
 					no_answer: "choose_charter"
 				}
 				// LOW: a context-selection menu whose payload is one pointer.
-				config: reasoning: "low"
+				// EFFORT 0 (2026-12-04, dev/effort_line): this low meant "do not
+				// think" (a context-selection menu) — the gate families already served it as thinking
+				// OFF; 0 asks that of every family that can switch it off.
+				config: effort: 0
 				config: temperature: "t*0.3"
 				retries: 2
 			}
@@ -276,7 +279,7 @@ interact: #FlowDefinition & {
 			context: optional: ["project_manifest", "repo_map_formatted", "interaction_context_view", "world_pulls_block"]
 			turn: #Turn & {
 				// MEDIUM: charter authoring — the literature's planning tier — dev/REASONING_DEPTH_POLICY_2026-08-16.md
-				config: reasoning: "medium"
+				config: effort: 50
 				response_shape: "prose"
 				sections: [
 					{type: "role", template:          "personas/charter_author"},
@@ -325,7 +328,7 @@ interact: #FlowDefinition & {
 			context: optional: ["project_manifest", "repo_map_formatted", "interaction_context_view", "world_pulls_block"]
 			turn: #Turn & {
 				// MEDIUM: explore-and-build charter authoring — dev/REASONING_DEPTH_POLICY_2026-08-16.md
-				config: reasoning: "medium"
+				config: effort: 50
 				response_shape: "prose"
 				sections: [
 					{type: "role", template:          "personas/charter_author"},
@@ -474,7 +477,7 @@ interact: #FlowDefinition & {
 			}
 			turn: #Turn & {
 				// HIGH: verdict: in-session goal_met twin of evaluate_outcome — dev/REASONING_DEPTH_POLICY_2026-08-16.md
-				config: reasoning: "high"
+				config: effort: 75
 				response_shape: "json_document"
 				sections: [
 					{type: "role", template:        "personas/interact_evaluator"},
@@ -601,7 +604,7 @@ interact: #FlowDefinition & {
 				// wrong fail burns a diagnose round (~19 min/charter, 10h muse arm).
 				// The judge-deliberation evidence (807 tok vs a 24-tok rubber stamp)
 				// is this step class.
-				config: reasoning:   "high"
+				config: effort:      75
 				config: temperature: "t*0.4"
 				retries: 3
 			}
@@ -721,7 +724,7 @@ interact: #FlowDefinition & {
 			// HIGH: writes the acceptance checks that gate goal_met — a badly
 			// derived check could permanently veto a correct pass (9819411);
 			// checks are derived once and consulted forever.
-			config: reasoning:   "high"
+			config: effort:      75
 			config: temperature: "t*0.1"
 			resolver: {
 				type: "rule"

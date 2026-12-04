@@ -121,7 +121,10 @@ consumer_session: #FlowDefinition & {
 				// LOW: a two-option menu pick. The deliberation that matters
 				// happens in the report and the reflection, not in choosing
 				// which key to press — dev/REASONING_DEPTH_POLICY_2026-08-16.md §(a).
-				config: reasoning:   "low"
+				// EFFORT 0 (2026-12-04, dev/effort_line): this low meant "do not
+				// think" (a two-option menu pick) — the gate families already served it as thinking
+				// OFF; 0 asks that of every family that can switch it off.
+				config: effort:      0
 				config: temperature: "t*1.0"
 				retries: 3
 			}

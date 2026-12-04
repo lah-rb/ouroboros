@@ -153,9 +153,11 @@ async def test_condense_folds_only_the_fact_not_raw_docs():
         "RAW_DOC_BODY_should_not_leak" not in folded
     )  # raw pages do NOT enter the session
     assert out.context_updates["search_round"] == 1  # spends one round
-    # Distilled in an ephemeral session steered LOW via the reasoning head-swap.
+    # Distilled in an ephemeral session steered to the least effort via the
+    # reasoning head-swap (effort 0 since 2026-12-04; formerly "low").
     calls = fx.calls_to("session_inference")
-    assert calls and calls[0].args["config_overrides"].get("reasoning") == "low"
+    assert calls and calls[0].args["config_overrides"].get("effort") == 0
+    assert "reasoning" not in calls[0].args["config_overrides"]
     assert calls[0].args["config_overrides"].get("temperature") == "t*0.2"
 
 

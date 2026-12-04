@@ -211,7 +211,7 @@ build_contracts: #FlowDefinition & {
 			}
 			turn: #Turn & {
 				// HIGH: critique: fresh-context cohesion review of the contract set — dev/REASONING_DEPTH_POLICY_2026-08-16.md
-				config: reasoning: "high"
+				config: effort: 75
 				response_shape: "json_document"
 				response: schema_id: "contract_review"
 				sections: [

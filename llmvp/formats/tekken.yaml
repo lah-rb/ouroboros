@@ -73,12 +73,14 @@ thinking:
 system_block:
   identity: "You are a helpful assistant."
   cutoff: ""
-  # Canonical default; the ReasoningSpec map turns it into "none".
-  # MUST resolve to none|high — the official template raises on anything else.
-  reasoning_default: "medium"
+  # (reasoning_default "medium" — rendered "none" through the old level map —
+  # lived here until 2026-12-04. The resting head is the config's
+  # model.default_effort.) Every effort point's line MUST be none|high — the
+  # official template raises on anything else.
+  #
   # Always emitted by the official template, between [/SYSTEM_PROMPT] and
   # the first [INST]. reasoning_effort is BINARY (none|high) and both values
-  # tokenize to 12 tokens, so the ReasoningSpec map below is a same-width
+  # tokenize to 12 tokens, so the effort points below are a same-width
   # value swap — head-swap ready with no padding.
   post_system: '[MODEL_SETTINGS]{{"reasoning_effort": "{reasoning}"}}[/MODEL_SETTINGS]'
   channel_directive: ""
@@ -104,10 +106,29 @@ turn_transition:
   # turn boundary (devstral degraded at turn 2 without this).
   after_generation: "</s>"
 
-# Canonical level -> Mistral's reasoning_effort. Bimodal: the model has only
-# none|high, so low+medium collapse onto "none".
-reasoning:
-  levels:
-    low: "none"
-    medium: "none"
-    high: "high"
+# Mistral's reasoning_effort on the effort line (2026-12-04). Bimodal: the
+# model has only none|high, and the level map collapsed canonical low+medium
+# onto "none" (only high thought). Kept as it was wired: "none" at 0 (the
+# model's own off value) AND at 50 (the old medium's collapse, the qwen38
+# convention: two points, one line), "high" at 100. A request resolves to
+# the nearest point, a tie to the higher: 0-74 none, 75-100 high — so the
+# legacy names render as before (low, medium none; high high). A plain
+# binary 0 / 100 would move the boundary to 50 and make medium steps think.
+#
+# `think` is TRUE at every point, deliberately. This family's switch is the
+# HEAD-borne [MODEL_SETTINGS] line, not the generation prompt (the assistant
+# turn has no framing, so the prompt is empty and the model writes [THINK]
+# itself). A `think: false` point would make tekken a GATE family (points
+# disagreeing on `think`), and gate families stand the session head-swap
+# down — the actuator mistral-medium-3.5-128b serves its dial with.
+effort:
+  points:
+    - at: 0
+      think: true
+      line: "none"
+    - at: 50
+      think: true
+      line: "none"
+    - at: 100
+      think: true
+      line: "high"

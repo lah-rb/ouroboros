@@ -13,7 +13,7 @@ import json
 import logging
 import os
 import time
-from typing import AsyncGenerator, List, Optional
+from typing import Any, AsyncGenerator, List, Optional
 
 import strawberry
 from strawberry.fastapi import GraphQLRouter
@@ -596,6 +596,11 @@ class CompletionResponse:
     # owns the model's parameters; a client only requests one, so this is the
     # number a client should record. None when the backend did not report it.
     temperature: Optional[float] = None
+    # THE EFFORT LINE: the request's effort (None = it sent none) and the
+    # point it was SERVED at — the resolved point's `at`, or the native value
+    # inside a range. LLMVP owns the mapping, so this is the number to record.
+    requested_effort: Optional[int] = None
+    effort_point: Optional[int] = None
 
 
 @strawberry.type
@@ -623,6 +628,9 @@ class RawCompletionResponse:
     raw_text: str
     tokens_generated: int
     finished: bool = True
+    # See CompletionResponse.
+    requested_effort: Optional[int] = None
+    effort_point: Optional[int] = None
 
 
 @strawberry.type
@@ -651,6 +659,9 @@ class VisionCompletionResponse:
     vision_model: str = ""
     handler: str = ""
     decode_ms: float = 0.0
+    # See CompletionResponse. None/None when the request asked for no effort.
+    requested_effort: Optional[int] = None
+    effort_point: Optional[int] = None
 
 
 @strawberry.input
@@ -677,11 +688,19 @@ class VisionCompletionRequest:
     # Route to a HOT SECONDARY (loadModel) instead of the primary. None =
     # the primary, which is every pre-existing caller.
     model: Optional[str] = strawberry.field(default=None)
-    # Reasoning DEPTH (low/medium/high/xhigh), delivered as a system block
-    # rendered by the family's spec. On the batched path an explicit level
-    # also OPENS the family's thinking channel and `text` is the final
-    # channel only (the text path's FSM strips the reasoning); None keeps the
-    # content channel forced -- what every figure/OCR caller relies on.
+    # THE EFFORT LINE (2026-12-04, dev/effort_line/DESIGN.md): reasoning as
+    # one integer, 0-100 (0 = no thinking wherever the model can switch it
+    # off, 100 = its most). LLMVP maps it onto the family's own settings
+    # (nearest point, ties to the higher; a native range such as
+    # DeepSeek-V4.1's 1-100 serves the value itself). Validated 0-100.
+    # Delivered as a system block rendered by the family's spec. On the
+    # batched path an explicit effort also OPENS the family's thinking
+    # channel and `text` is the final channel only (the text path's FSM
+    # strips the reasoning); None keeps the content channel forced -- what
+    # every figure/OCR caller relies on.
+    effort: Optional[int] = strawberry.field(default=None)
+    # DEPRECATED alias (low/medium/high/xhigh/max, or a digit string): mapped
+    # through formats.effort.LEGACY_NAMES; `effort` wins when both are set.
     reasoning: Optional[str] = strawberry.field(default=None)
 
 
@@ -697,10 +716,19 @@ class CompletionRequest:
     # the invariant head that leads `prompt`; flow_cache_key keys its pinned KV.
     static_prefix: Optional[str] = strawberry.field(default=None)
     flow_cache_key: Optional[str] = strawberry.field(default=None)
-    # Per-request reasoning HEAD-SWAP level (low/medium/high) for STATELESS
-    # completions — the pinned level head replaces the static head for this
-    # request only (config.model.reasoning_head_swap; resident path).
-    # None -> default level. gpt-oss/harmony.
+    # THE EFFORT LINE (2026-12-04, dev/effort_line/DESIGN.md): reasoning as
+    # one integer, 0-100 (0 = no thinking wherever the model can switch it
+    # off, 100 = its most). LLMVP maps it onto the family's own settings
+    # (nearest point, ties to the higher; a native range such as
+    # DeepSeek-V4.1's 1-100 serves the value itself). Validated 0-100.
+    # Reaches the think gate in the prompt build and, for STATELESS
+    # completions, the reasoning HEAD-SWAP — the pinned head of the resolved
+    # point replaces the static head for this request only
+    # (config.model.reasoning_head_swap; resident path). None -> the config's
+    # default_effort. Ignored by the tool path (useTools), as reasoning was.
+    effort: Optional[int] = strawberry.field(default=None)
+    # DEPRECATED alias (low/medium/high/xhigh/max, or a digit string): mapped
+    # through formats.effort.LEGACY_NAMES; `effort` wins when both are set.
     reasoning: Optional[str] = strawberry.field(default=None)
     # Registry model name to serve this request. None/active-local -> the
     # resident model as always. A REMOTE entry (provider yaml) -> its
@@ -783,9 +811,19 @@ class SessionTurnRequest:
     max_tokens: Optional[int] = strawberry.field(default=None)
     temperature: Optional[float] = strawberry.field(default=None)
     grammar: Optional[str] = strawberry.field(default=None)
-    # Per-request reasoning HEAD-SWAP level (low/medium/high). At turn 0 of a
-    # non-flow session it forks the level's pinned system head onto the live seq
-    # (config.model.reasoning_head_swap). None → default level. gpt-oss/harmony.
+    # THE EFFORT LINE (2026-12-04, dev/effort_line/DESIGN.md): reasoning as
+    # one integer, 0-100 (0 = no thinking wherever the model can switch it
+    # off, 100 = its most). LLMVP maps it onto the family's own settings
+    # (nearest point, ties to the higher; a native range such as
+    # DeepSeek-V4.1's 1-100 serves the value itself). Validated 0-100.
+    # THIS turn's think gate; and the reasoning HEAD-SWAP: at turn 0 of a
+    # non-flow session it forks the resolved point's pinned system head onto
+    # the live seq, later turns splice it (config.model.reasoning_head_swap).
+    # None -> the config's default_effort, no swap. Streaming (sessionTurn)
+    # and non-streaming (sessionCompletion) alike.
+    effort: Optional[int] = strawberry.field(default=None)
+    # DEPRECATED alias (low/medium/high/xhigh/max, or a digit string): mapped
+    # through formats.effort.LEGACY_NAMES; `effort` wins when both are set.
     reasoning: Optional[str] = strawberry.field(default=None)
 
 
@@ -936,6 +974,18 @@ async def _get_backend_for_mode():
     from core.inference import _get_backend
 
     return await _get_backend()
+
+
+def _request_effort(request: Any) -> Optional[int]:
+    """The request's effort: ``effort`` (validated 0-100), else the
+    DEPRECATED ``reasoning`` alias through formats.effort.LEGACY_NAMES (a digit
+    string parses as an effort); ``effort`` wins when both are set. Raises
+    ValueError on an invalid value — the request's GraphQL error."""
+    from formats.effort import request_effort
+
+    return request_effort(
+        getattr(request, "effort", None), getattr(request, "reasoning", None)
+    )
 
 
 async def _serve_remote_if_routed(
@@ -1197,6 +1247,7 @@ class Query:
         whole response and returned empty). Keep this in sync with
         session_turn below and with core/inference.py's fallback chain.
         """
+        effort = _request_effort(request)
         mgr = _get_session_manager()
         max_tokens = resolve_max_tokens(request.max_tokens)
         temperature = request.temperature or 0.7
@@ -1206,7 +1257,7 @@ class Query:
             max_tokens=max_tokens,
             temperature=temperature,
             grammar=request.grammar,
-            reasoning=request.reasoning,
+            effort=effort,
         )
         # Budget-derived OR engine-cut — see the completion path; a KV-pressure
         # force-window stops below the budget and the derivation misses it.
@@ -1230,6 +1281,8 @@ class Query:
             turn_committed=not cache.get("turn_dropped", False),
             end_reason=cache.get("end_reason", ""),
             temperature=cache.get("temperature"),
+            requested_effort=cache.get("requested_effort"),
+            effort_point=cache.get("effort_point"),
         )
 
     @strawberry.field
@@ -1257,19 +1310,21 @@ class Query:
             We recompute the effective value here to derive the flag —
             ``run_completion`` itself stays free of API-shape concerns.
         """
+        effort = _request_effort(request)  # validated before any routing
         remote = await _serve_remote_if_routed(request)
         if remote is not None:
             return remote
         run_fn = run_tool_completion if use_tools else run_completion
         effective_max = resolve_max_tokens(request.max_tokens)
-        # Flow-cache fields only apply to the plain completion path.
+        # Flow-cache fields (and the effort) only apply to the plain
+        # completion path.
         extra = (
             {}
             if use_tools
             else {
                 "static_prefix": request.static_prefix,
                 "flow_key": request.flow_cache_key,
-                "reasoning": request.reasoning,
+                "effort": effort,
             }
         )
         outcome = await _run_retiring_on_disconnect(
@@ -1303,6 +1358,8 @@ class Query:
             prefill_ms=outcome.prefill_ms,
             decode_ms=outcome.decode_ms,
             temperature=outcome.temperature,
+            requested_effort=getattr(outcome, "requested_effort", None),
+            effort_point=getattr(outcome, "effort_point", None),
         )
 
     @strawberry.field
@@ -1328,18 +1385,22 @@ class Query:
         Returns:
             RawCompletionResponse with unprocessed model output
         """
+        effort = _request_effort(request)
         raw_text, tokens_generated = await run_raw_completion(
             prompt=request.prompt,
             max_tokens=request.max_tokens,
             temperature=request.temperature,
             grammar=request.grammar,
             # Was silently DROPPED until 2026-07-26. The request type
-            # advertises `reasoning`, so callers reasonably believed a level
+            # advertised `reasoning`, so callers reasonably believed a level
             # was being applied; the raw path ignored it and returned
             # default-head output. Level A/Bs driven through rawCompletion
             # were comparing identical generations.
-            reasoning=request.reasoning,
+            effort=effort,
         )
+        from core.inference import _effort_report
+
+        _req, _point = _effort_report(effort)
         return RawCompletionResponse(
             raw_text=raw_text,
             tokens_generated=tokens_generated,
@@ -1348,6 +1409,8 @@ class Query:
             # token budget must read False), and a constant True reports "never
             # truncated" for every request ever made. Derive it.
             finished=tokens_generated < resolve_max_tokens(request.max_tokens),
+            requested_effort=_req,
+            effort_point=_point,
         )
 
     @strawberry.field
@@ -1486,6 +1549,7 @@ class Mutation:
         Returns:
             CompletionResponse with generated text
         """
+        effort = _request_effort(request)  # validated before any routing
         remote = await _serve_remote_if_routed(request)
         if remote is not None:
             return remote
@@ -1499,7 +1563,7 @@ class Mutation:
             # comment shape, and the `completion` QUERY always forwarded. The
             # mutation was the odd one out; both 2026-08-16 head-swap probes
             # ran through it and measured the default head at every "level".
-            reasoning=request.reasoning,
+            effort=effort,
         )
         return CompletionResponse(
             text=outcome.text,
@@ -1515,6 +1579,8 @@ class Mutation:
             prefill_ms=outcome.prefill_ms,
             decode_ms=outcome.decode_ms,
             temperature=outcome.temperature,
+            requested_effort=getattr(outcome, "requested_effort", None),
+            effort_point=getattr(outcome, "effort_point", None),
         )
 
     @strawberry.mutation
@@ -1537,10 +1603,11 @@ class Mutation:
                 parts.append({"type": "image_path", "path": img.path})
             elif img.url:
                 parts.append({"type": "image_url", "image_url": {"url": img.url}})
+        effort = _request_effort(request)
         try:
             outcome = await run_vision_completion(
                 messages=[{"role": "user", "content": parts}],
-                reasoning=request.reasoning,
+                effort=effort,
                 max_tokens=request.max_tokens,
                 temperature=request.temperature,
                 model=request.model,
@@ -1557,6 +1624,8 @@ class Mutation:
             vision_model=outcome.vision_model,
             handler=outcome.handler,
             decode_ms=outcome.decode_ms,
+            requested_effort=getattr(outcome, "requested_effort", None),
+            effort_point=getattr(outcome, "effort_point", None),
         )
 
     @strawberry.mutation
@@ -1831,12 +1900,18 @@ class Subscription:
         Yields:
             CompletionChunk with text and completion status
         """
+        effort = _request_effort(request)
         stream_fn = stream_tool_completion if use_tools else stream_completion
+        # The effort reaches the plain path only (the tool path takes none,
+        # as on the non-streaming query). The streaming path took no
+        # reasoning level at all until 2026-12-04.
+        extra = {} if use_tools else {"effort": effort}
         async for text, is_complete in stream_fn(
             prompt=request.prompt,
             max_tokens=request.max_tokens,
             temperature=request.temperature,
             grammar=request.grammar,
+            **extra,
         ):
             yield CompletionChunk(text=text, is_complete=is_complete)
 
@@ -1857,6 +1932,7 @@ class Subscription:
         can measure their own received token count against max_tokens
         if they care).
         """
+        effort = _request_effort(request)
         mgr = _get_session_manager()
         max_tokens = resolve_max_tokens(request.max_tokens)
         temperature = request.temperature or 0.7
@@ -1868,7 +1944,7 @@ class Subscription:
             grammar=request.grammar,
             # Parity with the non-streaming session_completion query — the
             # streaming path previously dropped the reasoning HEAD-SWAP level.
-            reasoning=request.reasoning,
+            effort=effort,
         ):
             yield CompletionChunk(text=chunk, is_complete=False)
         yield CompletionChunk(text="", is_complete=True)

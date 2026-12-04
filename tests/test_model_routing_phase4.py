@@ -115,7 +115,9 @@ async def test_do_consult_routes_stateless_with_model(monkeypatch):
     assert len(effects.run_calls) == 1
     overrides = effects.run_calls[0]["overrides"]
     assert overrides.get("model") == "boss-sonnet"
-    assert "reasoning" not in overrides  # head-swap is resident-local only
+    # head-swap is resident-local only: neither the authored effort (100 on
+    # do_consult, formerly xhigh) nor the high-steps rule reaches the boss
+    assert "effort" not in overrides and "reasoning" not in overrides
     prompt = effects.run_calls[0]["prompt"]
     assert "lint E402" in prompt and "stale workaround" in prompt
     assert out.context_updates.get("inference_response") == "direction"

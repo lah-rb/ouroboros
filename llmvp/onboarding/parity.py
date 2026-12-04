@@ -7,7 +7,8 @@ LlamaCppBackend (batched engine, persona and reasoning heads, DFlash, batched vi
 same scenario in order:
 
   stateless   two completions near-greedy (temperature 1e-6, fixed seed)
-  reasoning   the same prompt at reasoning "low" and "high" (the head swap)
+  reasoning   the same prompt at efforts 10 and 75 (the head swap; the legacy "low" and "high" until 2026-12-04,
+              the same requests by LEGACY_NAMES)
   grammar     a GBNF-constrained completion (the batched grammar path, fixed in M3)
   session     a three-turn pinned session
   vision      one image + question through batched vision
@@ -118,8 +119,10 @@ def worker(a) -> None:
 
         out["stateless"] = [await comp(p) for p in PROMPTS]
         try:
-            out["reasoning"] = {lv: await comp(PROMPTS[1], reasoning=lv) for lv in ("low", "high")}
-        except Exception as exc:  # noqa: BLE001 — a config without levels
+            # efforts, not level names (the effort line, 2026-12-04): 10 and 75 are what the legacy
+            # "low" and "high" mapped to, so the scenario asks for the same thing it always did
+            out["reasoning"] = {f"effort {e}": await comp(PROMPTS[1], effort=e) for e in (10, 75)}
+        except Exception as exc:  # noqa: BLE001 — a config without effort points
             out["reasoning"] = {"error": f"{type(exc).__name__}: {exc}"}
         try:
             out["grammar"] = await comp("Is quartz harder than calcite? Answer and give a reason.", grammar=GBNF)

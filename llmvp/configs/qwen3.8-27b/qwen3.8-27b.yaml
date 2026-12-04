@@ -107,12 +107,17 @@ model:
   # Always-on thinking with a depth dial (the step-3.7 shape), NOT a
   # think/no-think switch. The router supplies the level per step; `on` keeps
   # the <think> opener prefilled on every turn and lets the effort sentence do
-  # the work. Unrouted calls fall to the neutral medium baseline.
+  # the work. Unrouted calls fall to the neutral medium baseline. (2026-12-04:
+  # policy "on" serves the family's top point — the xhigh sentence — for
+  # every request, as "on" served canonical high before; the per-step effort
+  # does not move the head under "on".)
   thinking_available: true
   thinking: "on"
   # Native four-tier support: low / medium / high / xhigh, with high and xhigh
   # collapsing onto the same sentence because the OFFICIAL template aliases
   # them. No clamp ladder needed — this family answers every canonical name.
+  # (Effort points since 2026-12-04: 0 off, 10 / 50 low sentence, 75 / 100
+  # xhigh sentence — formats/qwen38.yaml.)
   # Kept from the 3.6 slot so the swap reads like-for-like.
   session_full_replay: true
   # ── STEP 3c: THE MULTI-TURN THINKING CONVENTION FLIPPED IN 3.8 ─────

@@ -171,6 +171,12 @@ Each step in the `steps` map has:
   a context key. Defined in `agent/formatters.py`.
 - **`config`**: Generation parameter overrides. Merged with flow-level defaults. Supports
   both absolute values (`temperature: 0.1`) and relative values (`temperature: "t*0.5"`).
+  `effort: <0–100>` asks for an amount of reasoning (0 no thinking where the model can
+  switch it off, 10 shallowest, 50 moderate, 75 deep, 100 the model's most); the serving
+  model's format decides what each number changes. Typed as `#Effort` in
+  `flows/shared/flow.cue`; on a turn step it lives in `turn.config`. The named levels
+  (`reasoning: "high"`) were retired 2026-12-04 — see `CONTRIBUTING.md` for when to use
+  which value.
 - **`resolver`**: How the next step is chosen. See §2.1.4.
 - **`publishes`**: List of context keys this step adds to the accumulator.
 - **`effects`**: Declared side effects the step performs.
@@ -764,7 +770,11 @@ CLI for create, start, pause, resume, abort, status, history, and interactive me
 trained TF-IDF router + cue-authored static-high steps (`agent/reasoning_router.py`,
 dormant flags), actuated server-side via reasoning head-swap/splice on sessions and
 per-request head-swap on completions. Kill-switch `OURO_REASONING_OFF=1` enforced at
-the effect choke point.
+the effect choke point. **The effort line (2026-12-04):** the request is an integer
+`effort` 0–100, not a level name; LLMVP fits it to each format's own settings. Every
+caller sends `effort`; an LLMVP that predates the field (the Mac's own line, a fleet
+server not yet restarted) is detected from its validation error per route and sent the
+legacy `reasoning` name derived by LLMVP's fixed table (`agent/effort.py`).
 
 **Grounded acceptance checks.** Per-goal shell acceptance checks derived from live
 session evidence (ops DoD port), stored tighten-only and re-run every verification

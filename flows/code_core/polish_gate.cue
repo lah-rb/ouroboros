@@ -95,7 +95,7 @@ polish_gate: #FlowDefinition & {
 			]
 			// MEDIUM: authoring a brief and a domain-specific question set —
 			// the planning tier — dev/REASONING_DEPTH_POLICY_2026-08-16.md §(c).
-			config: reasoning:   "medium"
+			config: effort:      50
 			config: temperature: "t*0.5"
 			resolver: {
 				type: "rule"
@@ -182,7 +182,7 @@ polish_gate: #FlowDefinition & {
 			}
 			// MEDIUM: a substantive account of an experience, not a menu pick —
 			// dev/REASONING_DEPTH_POLICY_2026-08-16.md §(f).
-			config: reasoning:   "medium"
+			config: effort:      50
 			config: temperature: "t*1.0"
 			resolver: {
 				type: "rule"
@@ -222,7 +222,7 @@ polish_gate: #FlowDefinition & {
 				input_keys: []
 			}
 			// MEDIUM: reflection — dev/REASONING_DEPTH_POLICY_2026-08-16.md §(f).
-			config: reasoning:   "medium"
+			config: effort:      50
 			config: temperature: "t*0.5"
 			resolver: {
 				type: "rule"
@@ -271,7 +271,7 @@ polish_gate: #FlowDefinition & {
 			// HIGH: a verdict step whose output becomes work items. A wrong
 			// finding here spends repair cycles on something no user asked for
 			// — dev/REASONING_DEPTH_POLICY_2026-08-16.md §(f), consequence of error.
-			config: reasoning:   "high"
+			config: effort:      75
 			config: temperature: "t*0.3"
 			resolver: {
 				type: "rule"
@@ -327,7 +327,7 @@ polish_gate: #FlowDefinition & {
 			// decomposition pass, and a wrong route either strands a compound
 			// complaint in the fix loop or spends a replan on a one-line fix —
 			// dev/REASONING_DEPTH_POLICY_2026-08-16.md §(f).
-			config: reasoning:   "high"
+			config: effort:      75
 			config: temperature: "t*0.3"
 			resolver: {
 				type: "rule"

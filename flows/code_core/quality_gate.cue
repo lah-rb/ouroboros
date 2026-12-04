@@ -115,7 +115,7 @@ quality_gate: #FlowDefinition & {
 			}]
 			config: temperature: "t*0.0"
 			// assessment/planning steps run deliberate (head-swap; session-path)
-			config: reasoning:   "high"
+			config: effort:      75
 			resolver: {
 				type: "rule"
 				rules: [
@@ -189,7 +189,7 @@ quality_gate: #FlowDefinition & {
 			}
 			config: temperature: "t*0.2"
 			// assessment/planning steps run deliberate (head-swap; session-path)
-			config: reasoning:   "high"
+			config: effort:      75
 			resolver: {
 				type: "rule"
 				rules: [
@@ -246,7 +246,10 @@ quality_gate: #FlowDefinition & {
 				input_keys: []
 			}
 			// LOW: mechanical import-vs-declared scan — dev/REASONING_DEPTH_POLICY_2026-08-16.md
-			config: reasoning: "low"
+			// EFFORT 0 (2026-12-04, dev/effort_line): this low meant "do not
+			// think" (a mechanical scan) — the gate families already served it as thinking
+			// OFF; 0 asks that of every family that can switch it off.
+			config: effort: 0
 			config: temperature: "t*0.0"
 			resolver: {
 				type: "rule"
@@ -389,7 +392,7 @@ quality_gate: #FlowDefinition & {
 				params: {source: {$ref: "context.project_manifest"}}
 			}]
 			// MEDIUM: exploratory UX charter authoring — dev/REASONING_DEPTH_POLICY_2026-08-16.md
-			config: reasoning: "medium"
+			config: effort: 50
 			config: temperature: "t*0.5"
 			resolver: {
 				type: "rule"
@@ -528,7 +531,7 @@ quality_gate: #FlowDefinition & {
 			// earlier — two goals, zero reports, pure vacuous re-verification.
 			// The paired change is positional (the settled-work list moved
 			// ahead of the evidence in prompts/quality_gate/summarize.yaml).
-			config: reasoning: "high"
+			config: effort: 75
 			config: temperature: "t*0.1"
 			resolver: {
 				type: "rule"
@@ -660,7 +663,7 @@ quality_gate: #FlowDefinition & {
 				input_keys: []
 			}
 			// HIGH: verdict: probe-transcript confirmation gates a claimed defect — dev/REASONING_DEPTH_POLICY_2026-08-16.md
-			config: reasoning: "high"
+			config: effort: 75
 			config: temperature: "t*0.2"
 			resolver: {
 				type: "rule"

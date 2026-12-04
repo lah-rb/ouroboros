@@ -70,7 +70,7 @@ research: #FlowDefinition & {
 					no_answer: "search"
 				}
 				// LOW: emits search-query strings — breadth beats deliberation here.
-				config: reasoning:   "low"
+				config: effort:      10
 				config: temperature: "t*0.6"
 				retries: 3
 			}
@@ -113,7 +113,10 @@ research: #FlowDefinition & {
 			context: required: ["raw_search_results"]
 			turn: #Turn & {
 				// LOW: compression — dev/REASONING_DEPTH_POLICY_2026-08-16.md
-				config: reasoning: "low"
+				// EFFORT 0 (2026-12-04, dev/effort_line): this low meant "do not
+				// think" (compression) — the gate families already served it as thinking
+				// OFF; 0 asks that of every family that can switch it off.
+				config: effort: 0
 				response_shape: "prose"
 				sections: [
 					{type: "role", template:        "personas/research_synthesizer"},

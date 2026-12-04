@@ -2,7 +2,7 @@
 #
 # Derived from the GGUF-embedded template (unsloth's port of the official
 # encoding.py, banked byte-for-byte at dev/deepseek41_chat_template.jinja)
-# and rendered against it at every level before a token was served
+# and rendered against it at every dial position before a token was served
 # (tests/test_config.py, the deepseek41 golden tests). The release itself
 # ships NO Jinja template, only encoding.py; unsloth's port is the
 # GGUF's.
@@ -74,31 +74,47 @@ thinking:
   # Past reasoning is dropped (the template's drop_thinking) and the close
   # tag alone precedes every previous answer, in both modes.
   history_close_only: true
-  # low (and an unrouted request, which resolves to low) is chat mode.
-  gate_levels: ["medium", "high"]
+  # The think GATE is the effort block's `think` (below): 0 is chat mode,
+  # 1-100 thinking. Until 2026-12-04 it was gate_levels ["medium", "high"]
+  # (low, and an unrouted request, which resolved to low, were chat mode).
 
 # ── THE DEPTH DIAL ───────────────────────────────────────────────────
 # The template's effort map: low 50, medium 62, high 75 (its default),
 # max 100. The user's reading of the model (2026-12-03): "a higher
 # intelligence at fewer tokens at high thinking, … considerably more
-# intelligence at max and a no think mode". Wired as the operator wired
-# deepseek4 (2026-08-03) — the router's canonical levels compress onto the
-# model's real positions:
-#     none/low -> chat mode (close-only prefill, no effort line)
-#     medium   -> effort 75 (the template's "high")
-#     high     -> effort 100 (the template's "max")
-# The text is the template's own, byte for byte, including the blank line
-# that separates it from the system content (or from <｜User｜> when there
-# is none).
-reasoning:
-  levels:
-    low: ""
-    medium: "Reasoning Effort: 75 (range 1-100, the higher the value, the more thorough the reasoning)\n\n"
-    high: "Reasoning Effort: 100 (range 1-100, the higher the value, the more thorough the reasoning)\n\n"
+# intelligence at max and a no think mode".
+#
+# THE EFFORT LINE (2026-12-04): V4.1's effort IS a number, so the line is
+# native — every integer 1-100 renders as itself, in the template's own
+# words, byte for byte, including the blank line that separates it from the
+# system content (or from <｜User｜> when there is none); 0 is chat mode
+# (close-only prefill, no effort line). This is the operator's own example:
+# "V4.1: 0-100".
+#
+# Until 2026-12-04 it was wired as the operator wired deepseek4
+# (2026-08-03) — the router's canonical levels compressed onto the model's
+# real positions:
+#     none/low -> chat mode           (now effort 0)
+#     medium   -> effort 75           (now effort 75; the template's "high")
+#     high     -> effort 100          (now effort 100; the template's "max")
+# The golden tests render those three efforts against the official
+# template. NOTE the deprecated `reasoning` names now map through the fixed
+# LEGACY_NAMES table (low 10, medium 50, high 75), which is INSIDE the range
+# — a legacy "low" thinks at effort 10 here rather than switching thinking
+# off. A caller that wants chat mode asks for 0.
+effort:
+  points:
+    - at: 0
+      think: false
+      line: ""
+  range:
+    lo: 1
+    hi: 100
+    think: true
+    line: "Reasoning Effort: {effort} (range 1-100, the higher the value, the more thorough the reasoning)\n\n"
 
 system_block:
   identity: ""
-  reasoning_default: ""
   # Rendered at the top of the <｜System｜> block, exactly where the
   # template writes it.
   reasoning_prefix: "{reasoning}"

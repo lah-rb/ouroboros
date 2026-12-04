@@ -25,10 +25,10 @@
 #
 # THINKING is activated by the presence of `<|think|>` at the top of the
 # system turn (the official `enable_thinking` chat-template kwarg) — it is
-# BINARY, with no graded levels. The reasoning.levels map at the bottom wires
-# this to the adaptive head-swap via the padding trick (dev/gemma_pad_probe.py);
-# gemma-4-31b.yaml serves `thinking: true`, so the default state is
-# thinking-ON and the adaptive router's low level is the OFF toggle.
+# BINARY, with no graded levels. The effort block at the bottom places it on
+# the 0–100 line (0 off, 100 on) and wires it to the adaptive head-swap via
+# the padding trick (dev/gemma_pad_probe.py). Until 2026-12-04 that was a
+# reasoning.levels map, with the router's low level as the OFF toggle.
 
 family: gemma
 display_name: "Google Gemma 4"
@@ -68,20 +68,20 @@ thinking:
   # The official enabled branch emits NOTHING — the model opens its own
   # thought channel. See open_tag_prefill_when_enabled in schema.py.
   open_tag_prefill_when_enabled: false
-  # The per-turn level IS the on/off switch (bimodal): low must render the
-  # official disabled generation prompt (pre-closed empty channel), and
-  # medium/high the enabled one (bare model turn — the model opens its own
-  # channel; prefilling the opener is off-distribution and made 26B-A4B
-  # close the channel immediately on every turn, 2026-08-03). Same gate
-  # mechanism as Step-3.7.
-  gate_levels: ["medium", "high"]
+  # The per-turn effort IS the on/off switch (bimodal): the 0 point must
+  # render the official disabled generation prompt (pre-closed empty
+  # channel), and the 100 point the enabled one (bare model turn — the model
+  # opens its own channel; prefilling the opener is off-distribution and
+  # made 26B-A4B close the channel immediately on every turn, 2026-08-03).
+  # Same gate mechanism as Step-3.7: each effort point's `think` (below).
+  # Until 2026-12-04 this was gate_levels ["medium", "high"] (low closed).
 
 system_block:
   identity: ""
   cutoff: ""
-  # Canonical default -> the ReasoningSpec map renders it as <|think|>, so
-  # non-adaptive serving is thinking-ON. Only the router's "low" pads it out.
-  reasoning_default: "medium"
+  # (reasoning_default "medium" lived here until 2026-12-04 — it rendered
+  # <|think|>, so non-adaptive serving was thinking-ON. The resting head is
+  # now the config's model.default_effort: 100 for thinking-ON.)
   channel_directive: ""
   # The reasoning slot renders ABOVE the persona: Gemma-4 activates thinking
   # with `<|think|>` at the top of the system turn.
@@ -110,14 +110,20 @@ turn_transition:
 
 # Gemma-4 is BIMODAL: thinking is activated by the PRESENCE of `<|think|>` in
 # the system turn (official `enable_thinking` kwarg); there are no graded
-# levels, so two canonical levels must collapse. The collapse STRADDLES the
-# router's operating range: the trained router emits low/medium and (in
-# practice) never high, so the original low+medium -> "off" mapping made
-# adaptive a structural no-op — every routed turn rendered the same padding
-# (discovered on the 2026-07-23 greenfield A/B, where both gemma arms were
-# byte-identical thinking-OFF). medium+high -> `<|think|>` puts the toggle on
-# the boundary the router actually exercises: low = off, medium/high = think.
-# Default (reasoning_default: medium) is therefore thinking-ON.
+# levels. On the effort line (2026-12-04) that is two points, 0 = off and
+# 100 = on — the operator's own example ("gemma: 0||100"). A request
+# resolves to the NEAREST point, a tie to the higher, so 1-49 is off and
+# 50-100 thinks: the legacy names land where the level map put them (low 10
+# -> off; medium 50, high 75 -> on).
+#
+# The history of that boundary, from the level map: two canonical levels had
+# to collapse, and the collapse STRADDLED the router's operating range: the
+# trained router emits low/medium and (in practice) never high, so the
+# original low+medium -> "off" mapping made adaptive a structural no-op —
+# every routed turn rendered the same padding (discovered on the 2026-07-23
+# greenfield A/B, where both gemma arms were byte-identical thinking-OFF).
+# medium+high -> `<|think|>` put the toggle on the boundary the router
+# actually exercised: low = off, medium/high = think.
 #
 # THE PADDING: Gemma's native toggle is an INSERT/DELETE, which would shift
 # every downstream token and make the mid-session head splice illegal (it
@@ -137,8 +143,11 @@ turn_transition:
 # 5 arms x 5 prompts): with the padding in the slot the model behaves as
 # ABSENCE (empty thought channel, ~39 out-tokens) and NOT as `<|think|>` (real
 # reasoning, ~131), with answers matching the canonical off-branch.
-reasoning:
-  levels:
-    low: "  "
-    medium: "<|think|>"
-    high: "<|think|>"
+effort:
+  points:
+    - at: 0
+      think: false
+      line: "  "
+    - at: 100
+      think: true
+      line: "<|think|>"

@@ -17,11 +17,14 @@
 #
 # HOLDS BOTH CARDS: nothing else may run on the GPUs while it serves. One bundle per process.
 #
-# Slots and context (S6, 2026-12-04; dev/llama_bindings/RESULTS.md): a slot is 358 MiB a card; the KV is
-# ~85 MiB a 1k tokens a card — the header's 80 KiB a token, held WHOLE on each card (one KV head: tensor
-# split cannot divide it, so it is mirrored); dense + buffers ~10.9 GB on card 0. 112k (MiMo's tier
-# window) leaves room for 8 slots: prompts read at 53 tok/s, generation 5.7 tok/s exact, card 0 keeps
-# 670 MiB after the driver's reserve. 20 slots / 64k: 60 / 7.5; 28 / 32k: 61 / 8.4.
+# Slots and context (S6, 2026-12-04; dev/llama_bindings/RESULTS.md): a slot is 358 MiB a card; dense +
+# buffers ~10.9 GB on card 0. FIRST measured at 8 slots (generation 5.7 tok/s): something grew ~85 MiB a 1k
+# tokens a card under LLMVP. Not the KV (llama.cpp's own tool holds the whole dsv4 cache in ~230 MiB at 64k;
+# an earlier "the KV is mirrored" reading was wrong) but the dsv4 cache keeping a window STREAM PER SEQUENCE
+# (llama-kv-cache-dsv4.cpp, unified_raw = false), multiplied by the engine's ~38 window-reserve seq ids.
+# Fixed the same day (llama_cpp_backend._per_seq_window_streams: no reserve ids for dsv4), which freed
+# ~8.3 GB a card: 31 slots at 112k (MiMo's tier window) read prompts at 61 tok/s and generate 8.9 tok/s
+# exact, card 0 keeping 690 MiB after the driver's reserve (30 slots: 61.4 / 8.63, 1,053 MiB).
 app:
   host: "0.0.0.0"
   port: 8008
@@ -56,7 +59,7 @@ model:
   llama_backend: ouro
   ouro_bundle: moe-stream-ds41
   moe_stream: true
-  moe_stream_slots: 8  # 358 MiB a card each; 9 left card 0 109 MiB (no room for the desktop's swings)
+  moe_stream_slots: 31  # 358 MiB a card each; card 0 keeps 690 MiB at 112k (since the per-seq-stream fix)
   moe_stream_io_threads: 8
   moe_stream_direct: true
   ouro_env:
@@ -83,7 +86,9 @@ model:
   ctx_checkpoints: 0
   flow_kv_cache: false
   thinking_available: true
-  # no level / low -> chat mode (</think>); medium -> effort 75; high -> effort 100 (formats/deepseek41.yaml)
+  # effort 0 -> chat mode (</think>); 1-100 -> thinking at that effort, written natively (formats/deepseek41.yaml).
+  # default_effort is UNSET on purpose: the tier depth is the operator's call, and the effort line lives in the
+  # cached head, so unset leaves thinking turns at "effort unstated" (dev/effort_line/questions/formats.md).
   thinking: "per_request"
 
 prompt:

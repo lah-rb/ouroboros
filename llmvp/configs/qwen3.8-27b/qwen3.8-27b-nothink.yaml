@@ -1,5 +1,8 @@
 # Qwen 3.8 27B with thinking OFF: every request takes the pre-closed think block
-# (canonical low). For short judgement calls -- the long-document pre-OCR screen
+# (canonical low; formats/qwen38.yaml's 0 point since 2026-12-04, whose head
+# also drops the effort sentence, as the template's enable_thinking=false form
+# does — the head carried the low sentence until then, so this bake rebuilds).
+# For short judgement calls -- the long-document pre-OCR screen
 # (dev/bench_long_doc_screen.py, operator 2026-10-12) -- where the base config's
 # `thinking: on` spends its budget reasoning before a five-line verdict.
 extends: qwen3.8-27b

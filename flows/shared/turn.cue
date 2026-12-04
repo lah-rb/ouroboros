@@ -485,6 +485,12 @@ _stock_options: {
 		temperature?: #Temperature
 		max_tokens?:  int & >0 // Rare. Used only when the output
 		// shape is inherently bounded.
+		// How much reasoning this turn asks for, 0–100 — see #Effort in
+		// flow.cue for what the numbers mean. This is where a turn step's
+		// effort is read (the runtime merges flow defaults under turn.config).
+		effort?: #Effort
+		// Retired 2026-12-04 — the named levels became `effort`.
+		reasoning?: _|_
 		[string]: _
 	} | *{}
 

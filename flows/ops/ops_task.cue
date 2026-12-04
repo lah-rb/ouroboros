@@ -145,7 +145,7 @@ ops_task: #FlowDefinition & {
 					params: {source: {$ref: "context.mission.task_definition"}}},
 			]
 			// MEDIUM: environment/setup planning — dev/REASONING_DEPTH_POLICY_2026-08-16.md
-			config: reasoning: "medium"
+			config: effort: 50
 			config: temperature: "t*0.2"
 			resolver: {
 				type: "rule"
@@ -198,7 +198,7 @@ ops_task: #FlowDefinition & {
 			]
 			config: temperature: "t*0.4"
 			// critical planning step: deliberate (per-request completion head-swap)
-			config: reasoning:   "high"
+			config: effort:      75
 			resolver: {
 				type: "rule"
 				rules: [
@@ -271,7 +271,7 @@ ops_task: #FlowDefinition & {
 			]
 			config: temperature: "t*0.1"
 			// assessment/planning steps run deliberate (head-swap; session-path)
-			config: reasoning:   "high"
+			config: effort:      75
 			resolver: {
 				type: "rule"
 				rules: [
@@ -362,7 +362,7 @@ ops_task: #FlowDefinition & {
 					params: {source: {$ref: "context.terminal_output"}}},
 			]
 			// MEDIUM: re-derive the output contract from the scanned world — dev/REASONING_DEPTH_POLICY_2026-08-16.md
-			config: reasoning: "medium"
+			config: effort: 50
 			config: temperature: "t*0.1"
 			resolver: {
 				type: "rule"
@@ -429,7 +429,7 @@ ops_task: #FlowDefinition & {
 			]
 			config: temperature: "t*0.1"
 			// assessment/planning steps run deliberate (head-swap; session-path)
-			config: reasoning:   "high"
+			config: effort:      75
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "record_sanity"}]
@@ -540,7 +540,7 @@ ops_task: #FlowDefinition & {
 			]
 			config: temperature: "t*0.1"
 			// assessment/planning steps run deliberate (head-swap; session-path)
-			config: reasoning:   "high"
+			config: effort:      75
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "reprobe_completion"}]
@@ -589,7 +589,7 @@ ops_task: #FlowDefinition & {
 			]
 			config: temperature: "t*0.1"
 			// assessment/planning steps run deliberate (head-swap; session-path)
-			config: reasoning:   "high"
+			config: effort:      75
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "record_completion_verify"}]

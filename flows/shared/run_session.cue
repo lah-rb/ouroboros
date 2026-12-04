@@ -142,7 +142,10 @@ run_session: #FlowDefinition & {
 				// of its 104K generated tokens spent thinking about which of three
 				// options to press. Mechanical turns pay for CoT they don't use;
 				// policy reversed 2026-08-16 (explicit low on mechanical steps).
-				config: reasoning:   "low"
+				// EFFORT 0 (2026-12-04, dev/effort_line): this low meant "do not
+				// think" (a menu pick) — the gate families already served it as thinking
+				// OFF; 0 asks that of every family that can switch it off.
+				config: effort:      0
 				config: temperature: "t*0.6"
 				retries: 3
 			}

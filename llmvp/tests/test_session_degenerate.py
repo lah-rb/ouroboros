@@ -60,10 +60,17 @@ class _FakeRenderer:
     def render_user_segments(self, prompt):
         return [(prompt, False)]
 
-    def render_generation_prompt_segments(self, reasoning=None):
+    def render_generation_prompt_segments(self, effort=None):
         return []
 
-    def prefills_think_opener(self, reasoning=None):
+    def resolve(self, effort=None, reasoning=None):
+        # The turn's resolved effort point: only `think` is read here
+        # (the strip decision); thinking on, as the per_request policy was.
+        from types import SimpleNamespace
+
+        return SimpleNamespace(think=True)
+
+    def prefills_think_opener(self, effort=None):
         return False  # the gen prompt above renders nothing, opener included
 
     def stop_tokens(self, mode=None):

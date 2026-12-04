@@ -365,7 +365,7 @@ async def triage_paper(effects, paper_key: str, rec: dict, budget: int) -> dict:
         t0 = time.monotonic()
         for _ in range(MAX_READS):
             res = await effects.run_vision(
-                prompt, out_abs, max_tokens=MAX_TOKENS, reasoning=tt.TRIAGE_REASONING
+                prompt, out_abs, max_tokens=MAX_TOKENS, effort=tt.TRIAGE_EFFORT
             )
             err = str(getattr(res, "error", None) or "")
             text = str(getattr(res, "text", "") or "")

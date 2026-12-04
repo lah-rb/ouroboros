@@ -33,7 +33,7 @@ model:
   flash_attn_type: auto
   n_batch: 2048
   thinking: true
-  thinking_mode: medium
+  default_effort: 50  # thinking_mode: medium until 2026-12-04 (LEGACY_NAMES)
   swa_full: true
   kv_unified: true
   flow_kv_cache: false

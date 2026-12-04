@@ -15,11 +15,13 @@ config, level, or model capability:
 
 Live validation (31b, production completion path): default level -> real
 CoT in the model-opened channel; reasoning=low -> direct answer, no
-channel. Plus the truncated-mid-CoT strip edge found in the same probe.
+channel. (On the effort line since 2026-12-04: 100 thinks, 0 is off.) Plus the truncated-mid-CoT strip edge found in the same probe.
 """
 
 import sys
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -37,7 +39,7 @@ def _pin():
 
     cfg = SimpleNamespace(
         model=SimpleNamespace(
-            thinking="per_request", thinking_available=True, thinking_mode=None
+            thinking="per_request", thinking_available=True, default_effort=None
         )
     )
     return patch("core.config.get_config", return_value=cfg)
@@ -46,13 +48,11 @@ def _pin():
 class TestActivationIsFraming:
     def test_think_token_is_its_own_framing_segment(self):
         r = _fresh()
-        # Explicit thinking level: None routes LOW (padding) under the
-        # 2026-08-03 routing rule; the framing-class property is what is
-        # under test here, so ask for the activation form.
+        # Explicit thinking effort: None routes to 0 (padding) with no
+        # default_effort; the framing-class property is what is under test
+        # here, so ask for the activation form.
         with _pin():
-            segs = r.render_system_segments(
-                persona="You are a test.", reasoning="medium"
-            )
+            segs = r.render_system_segments(persona="You are a test.", effort=100)
         framed = [t for t, f in segs if f]
         assert "<|think|>\n" in framed, segs
         # persona stays content — untrusted text must not gain specials
@@ -62,7 +62,7 @@ class TestActivationIsFraming:
     def test_low_padding_is_framing_with_identical_shape(self):
         r = _fresh()
         with _pin():
-            segs = r.render_system_segments(persona="P", reasoning="low")
+            segs = r.render_system_segments(persona="P", effort=0)
         framed = [t for t, f in segs if f]
         assert "  \n" in framed, segs
         assert "<|think|>\n" not in "".join(framed)
@@ -80,7 +80,7 @@ class TestGenerationPromptGate:
         # the low branch these tests exercise.
         cfg = SimpleNamespace(
             model=SimpleNamespace(
-                thinking="per_request", thinking_available=True, thinking_mode=None
+                thinking="per_request", thinking_available=True, default_effort=None
             )
         )
         return patch("core.config.get_config", return_value=cfg)
@@ -88,25 +88,24 @@ class TestGenerationPromptGate:
     def test_enabled_is_bare_model_turn(self):
         r = _fresh()
         with self._cfg():
-            for lvl in ("medium", "high"):  # None routes LOW (off) now
-                assert (
-                    r.render_generation_prompt(reasoning=lvl) == "<|turn>model\n"
-                ), lvl
+            for effort in (50, 75, 100):  # None routes to 0 (off)
+                assert r.render_generation_prompt(effort) == "<|turn>model\n", effort
 
     def test_low_prefills_the_closed_empty_channel(self):
         r = _fresh()
         with self._cfg():
-            assert (
-                r.render_generation_prompt(reasoning="low")
-                == "<|turn>model\n<|channel>thought\n<channel|>"
-            )
+            for effort in (0, 10, 49):  # nearest the 0 point
+                assert (
+                    r.render_generation_prompt(effort)
+                    == "<|turn>model\n<|channel>thought\n<channel|>"
+                ), effort
 
     def test_laguna_still_prefills_its_opener(self):
         clear_cache()
         laguna = get_renderer("laguna")
         with self._cfg():
-            # explicit thinking level: None routes LOW (close-only) now
-            assert "<think>" in laguna.render_generation_prompt(reasoning="high")
+            # the 100 point: None -> 0 (close-only) with no default_effort
+            assert "<think>" in laguna.render_generation_prompt(100)
 
 
 class TestStripEdges:
@@ -214,13 +213,17 @@ class TestInvChannelFSM:
 class TestGateRankOrdering:
     """The gate is rank-ordered, not a membership test (2026-08-22).
 
-    Every gate family declares gate_levels ["medium","high"] (chatml adds
+    Every gate family declared gate_levels ["medium","high"] (chatml added
     "low"), and the canonical ladder later grew xhigh above them. A literal
     `effective in gate` test therefore rendered the STRONGEST request as
     the thinking-DISABLED form on all six gate families at once — measured
     live: deepseek's and gemma's xhigh design steps produced zero CoT while
     their high/medium steps thought normally. A level above the gate's
     floor opens it; only levels below the floor close it.
+
+    On the effort line (2026-12-04) the gate is the resolved point's
+    `think`; the same properties hold for 100 vs 75 (the legacy xhigh and
+    high) on every family's declared points.
     """
 
     GATE_FAMILIES = ("deepseek4", "gemma", "qwen", "hunyuan3", "laguna", "glm4")
@@ -231,7 +234,7 @@ class TestGateRankOrdering:
 
         cfg = SimpleNamespace(
             model=SimpleNamespace(
-                thinking="per_request", thinking_available=True, thinking_mode=None
+                thinking="per_request", thinking_available=True, default_effort=None
             )
         )
         return patch("core.config.get_config", return_value=cfg)
@@ -241,35 +244,60 @@ class TestGateRankOrdering:
             for fam in self.GATE_FAMILIES:
                 clear_cache()
                 r = get_renderer(fam)
+                assert r.render_generation_prompt(100) == r.render_generation_prompt(
+                    75
+                ), fam
+                # the deprecated names agree (LEGACY_NAMES: xhigh 100, high 75)
                 assert r.render_generation_prompt(
                     reasoning="xhigh"
                 ) == r.render_generation_prompt(reasoning="high"), fam
 
     def test_low_and_none_still_close_the_gate_everywhere(self):
+        """0 (each family's off form — the old level low on every one of
+        them) and None (no default_effort -> 0) close the gate. 10 does too
+        wherever the family's nearest point is its off form; hunyuan3 is
+        the exception since 2026-12-04: its own "low" (cheap thinking) sits
+        at 10, so a legacy "low" thinks there, as on deepseek41."""
         with self._cfg():
             for fam in self.GATE_FAMILIES:
                 clear_cache()
                 r = get_renderer(fam)
-                low = r.render_generation_prompt(reasoning="low")
-                assert r.render_generation_prompt(reasoning=None) == low, fam
-                # xhigh must NOT collapse onto the closed form — that was
+                off = r.render_generation_prompt(0)
+                assert r.render_generation_prompt(None) == off, fam
+                if fam == "hunyuan3":
+                    low = r.render_generation_prompt(10)
+                    assert low != off and low.endswith("<think:opensource>"), low
+                    assert r.render_generation_prompt(reasoning="low") == low
+                else:
+                    assert r.render_generation_prompt(10) == off, fam
+                    assert r.render_generation_prompt(reasoning="low") == off, fam
+                # 100 must NOT collapse onto the closed form — that was
                 # the bug: strongest request, weakest behavior.
-                assert r.render_generation_prompt(reasoning="xhigh") != low, fam
+                assert r.render_generation_prompt(100) != off, fam
 
     def test_low_in_gate_still_opens_at_low(self):
-        # A step-3.7-style family listing canonical low IN its gate keeps
-        # low open under ranking (floor = low). chatml is the live example.
+        # A step-3.7-style family whose low THINKS (it listed canonical low
+        # IN its gate until 2026-12-04) keeps low open. chatml is the live
+        # example. Its probe-measured off state (the opener omitted) is the
+        # 0 point since 2026-12-04, so 0 closes it.
         with self._cfg():
             clear_cache()
             r = get_renderer("chatml")
             assert "<think>" in r.render_generation_prompt(reasoning="low")
+            assert "<think>" in r.render_generation_prompt(10)
+            assert "<think>" in r.render_generation_prompt(5)  # tie -> 10
+            assert "<think>" not in r.render_generation_prompt(0)
+            assert "<think>" not in r.render_generation_prompt(4)
 
-    def test_unknown_level_keeps_membership_semantics(self):
-        # A string outside the canonical ladder must not be guessed into a
-        # rank; it falls back to the literal membership test (closed unless
-        # a family literally lists it).
+    def test_unknown_level_is_refused_not_guessed(self):
+        # A string outside the legacy names must not be guessed into a
+        # rank. It used to fall back to a literal membership test (closed
+        # unless a family listed it); on the effort line it is refused at
+        # the boundary — a value no table knows can never reach a render.
         with self._cfg():
             clear_cache()
             r = get_renderer("gemma")
-            closed = r.render_generation_prompt(reasoning="low")
-            assert r.render_generation_prompt(reasoning="banana") == closed
+            with pytest.raises(ValueError):
+                r.render_generation_prompt(reasoning="banana")
+            with pytest.raises(ValueError):
+                r.render_generation_prompt(101)

@@ -118,7 +118,9 @@ model:
   # medium rests the head at <|think|> (the validated pre-redesign posture);
   # low requests still suppress via the padding head-swap (31b) and the
   # pre-closed genprompt (both).
-  thinking_mode: medium
+  # default_effort 100 = the <|think|> point itself (thinking_mode: medium
+  # until 2026-12-04; the table's 50 reaches it only through the tie rule).
+  default_effort: 100
   swa_full: true
   kv_unified: true
   session_full_replay: true

@@ -192,7 +192,7 @@ build_structure_integrated: #FlowDefinition & {
 			}
 			turn: #Turn & {
 				// HIGH: critique: fresh-context cohesion review of the contract set — dev/REASONING_DEPTH_POLICY_2026-08-16.md
-				config: reasoning: "high"
+				config: effort: 75
 				response_shape: "json_document"
 				response: schema_id: "contract_review"
 				sections: [
@@ -294,7 +294,7 @@ build_structure_integrated: #FlowDefinition & {
 				// XHIGH (2026-08-16): singular, low-frequency, highest-consequence turn —
 				// the research sandwich puts the ceiling at plan/verify ends, never in
 				// the loop body; families without xhigh serve HIGH via the server clamp.
-				config: reasoning: "xhigh"
+				config: effort: 100
 				response_shape: "code"
 				response: language: ""
 				sections: [

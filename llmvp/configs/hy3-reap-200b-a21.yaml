@@ -105,11 +105,18 @@ model:
   # the UNDEFINED branch, which is why the model "did not honor thinking
   # levels": the structural half of the dial was never delivered. With true,
   # the default state is low-effort thinking (reasoning_default: medium ->
-  # reasoning_effort:low + opener), canonical low = no_think + pre-closed
-  # block, high = deep CoT. Per-request toggling works on completions because
+  # reasoning_effort:low + opener; the resting head is default_effort below
+  # since 2026-12-04), canonical low = no_think + pre-closed block, high =
+  # deep CoT. Per-request toggling works on completions because
   # the generation prompt is rebuilt per request.
   # ── THINKING LEVERS (2026-08-03 routing redesign) ─────────────
   # operator table: None->no_think, low->no_think, medium->low, high->high
+  # (2026-12-04, the effort line — formats/hunyuan3.yaml: 0 -> no_think,
+  # 10 -> low, 100 -> high; the legacy names medium / high = 50 / 75 land on
+  # low / high. CHANGED: an unrouted request now takes default_effort below
+  # (50 -> hy3 low, thinking), not no_think, and a legacy "low" (10) thinks;
+  # a caller that wants no_think asks for 0. See
+  # dev/effort_line/questions/formats.md.)
   thinking_available: true
   thinking: "per_request"
   # RESTING HEAD = medium (2026-08-03 matrix finding). hy3 has NO head-swap,
@@ -122,7 +129,9 @@ model:
   # reasoning_effort:low (thinking-capable); None/low requests still
   # suppress STRUCTURALLY via the pre-closed genprompt (validated: zero CoT
   # even under a thinking head), and medium/high engage coherently.
-  thinking_mode: medium
+  # default_effort 50 (thinking_mode: medium until 2026-12-04, through the
+  # LEGACY_NAMES table) resolves to the 10 point: reasoning_effort:low.
+  default_effort: 50
   # dense attention, 81 layers — no SWA layers, so full-size costs nothing; batched requires the flag
   swa_full: true
   # FLIPPED 2026-07-30 per run cells_20260729-232251 (dev/caching/EXPERIMENT.md §Results): D2 = resident+unified is the

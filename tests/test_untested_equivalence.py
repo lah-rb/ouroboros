@@ -95,7 +95,9 @@ async def test_thinking_is_off_for_the_comparison():
 
     await _untested_already_covered(fx, m, "untested: drop was not exercised")
 
-    assert fx.configs[0].get("reasoning") == "none"
+    # effort 0 = "none" by LLMVP's fixed table (2026-12-04, dev/effort_line)
+    assert fx.configs[0].get("effort") == 0
+    assert "reasoning" not in fx.configs[0]
 
 
 @pytest.mark.asyncio

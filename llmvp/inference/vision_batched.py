@@ -570,12 +570,17 @@ def render_vision_prompt(
     user_text: str,
     marker: str,
     n_images: int,
-    reasoning: Optional[str] = None,
+    effort=None,
+    model_cfg: Any = None,
 ) -> str:
     """Render through the repo's OWN family renderer — the same machinery
     as the text path — rather than the GGUF Jinja template the dedicated
     handler resolves. `user_text` carries `marker` once per image (the
-    caller inserts them at part positions)."""
+    caller inserts them at part positions). ``effort``: the request's int
+    0-100; None = no reasoning asked for. ``model_cfg``: the SERVING model's
+    config block, so a hot secondary resolves against its own policy and
+    points (None = the active config's)."""
+    from formats.effort import resolve_effort
     from formats.registry import load_schema
     from formats.renderer import FormatRenderer
 
@@ -586,23 +591,33 @@ def render_vision_prompt(
     schema = load_schema(family)
     r = FormatRenderer(schema)
     parts = []
-    # AN EXPLICIT REASONING LEVEL OPENS THE THINKING CHANNEL (2026-10-02).
-    # The level rides the family's system block (muse: `Reasoning strength:
-    # <level>.` plus the recipients line), and the content channel below is
+    # AN EXPLICIT REASONING EFFORT OPENS THE THINKING CHANNEL (2026-10-02;
+    # a named level until 2026-12-04). The resolved point's line rides the
+    # family's system block (muse: `Reasoning strength: <level>.` plus the
+    # recipients line), and the content channel below is
     # NOT forced, so the model reasons in its own channel and the engine's
     # thinking FSM returns only the answer -- as the text path always has.
     # Forced, a task that needs deliberation (judging a table against its
     # page) deliberated INSIDE the answer: draft verdicts before the real
     # one, and two greedy loops ("The image shows 3.7830? The image shows
     # 3.7830? ..."). None keeps the old shape for every existing caller
-    # (figure reading and OCR send no level).
-    think = reasoning is not None
+    # (figure reading and OCR send no effort).
+    think = effort is not None
+    # NO EFFORT ASKED = the family's CHEAPEST point (0), not default_effort:
+    # it is what None resolved to before the effort line (LOW was always a
+    # family's lowest level), and the figure/OCR callers above depend on it
+    # — a gemma-style server resting at 100 would otherwise open thinking
+    # on every figure read. ONE resolution serves the head and the gate.
+    if model_cfg is not None:
+        resolved = resolve_effort(schema, effort if think else 0, model_cfg=model_cfg)
+    else:
+        resolved = r.resolve(effort if think else 0)
     if system_text or think:
-        parts.append(r.render_system(persona=system_text, reasoning=reasoning))
+        parts.append(r.render_system(persona=system_text, effort=resolved))
     parts.append(r.render_user(user_text))
-    gen = r.render_generation_prompt(reasoning)
+    gen = r.render_generation_prompt(resolved)
     # FORCE THE CONTENT CHANNEL for channel-thinking families (muse) when
-    # no level was asked for: the bare generation head lets the model open
+    # no effort was asked for: the bare generation head lets the model open
     # ` to=self` and spend the whole budget reasoning — the first live
     # batched request leaked exactly that. The dedicated pool path never had
     # the problem only because the GGUF template it renders with closes the

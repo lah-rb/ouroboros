@@ -321,6 +321,30 @@ def test_the_window_reserve_covers_pinned_heads_out_of_window_cells():
         plan_seq_map(1, [], [], swa_reserve=-1)
 
 
+def test_no_window_reserve_for_per_sequence_window_streams(monkeypatch):
+    """dsv4 (DeepSeek-V4 / V4.1) keeps a window stream PER SEQUENCE even under
+    kv_unified (llama-kv-cache-dsv4.cpp, unified_raw = false): reserve ids hold
+    nothing there and each costs a full stream (~5.5 GB a card at 64k for
+    DeepSeek-V4.1's ~38 ids, 2026-12-04). Other windowed archs keep theirs."""
+    from types import SimpleNamespace
+
+    from inference.backends.llama_cpp_backend import LlamaCppBackend
+
+    def backend(arch, n_swa=128):
+        b = LlamaCppBackend.__new__(LlamaCppBackend)
+        b.config = SimpleNamespace(model=SimpleNamespace(swa_full=False, path="x"))
+        monkeypatch.setattr(b, "_header_arch", lambda: arch, raising=False)
+        monkeypatch.setattr(b, "_header_n_swa", lambda: n_swa, raising=False)
+        return b
+
+    for arch in ("deepseek41", "deepseek4"):
+        b = backend(arch)
+        assert b._per_seq_window_streams() is True
+        assert b._swa_reserve_ids([]) == 0 and b._swa_reserve_cells == 0
+    assert backend("gemma3")._per_seq_window_streams() is False
+    assert backend("mimo2")._per_seq_window_streams() is False
+
+
 def test_moe_streaming_is_ouro_only_and_reaches_the_model_options():
     from ouro_llama.compat import _fork_kwargs_to_options
 

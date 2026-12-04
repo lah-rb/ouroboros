@@ -247,7 +247,7 @@ design_and_plan: #FlowDefinition & {
 			// XHIGH (2026-08-16): singular, low-frequency, highest-consequence turn —
 			// the research sandwich puts the ceiling at plan/verify ends, never in
 			// the loop body; families without xhigh serve HIGH via the server clamp.
-			config: reasoning: "xhigh"
+			config: effort: 100
 			pre_compute: _design_base_precompute
 			resolver: {
 				type: "rule"
@@ -286,7 +286,7 @@ design_and_plan: #FlowDefinition & {
 					params: {source: {$ref: "context.mission.architecture"}}},
 			]])
 			// MEDIUM: reconcile architecture with a drifted codebase — dev/REASONING_DEPTH_POLICY_2026-08-16.md
-			config: reasoning: "medium"
+			config: effort: 50
 			resolver: {
 				type: "rule"
 				rules: [
@@ -395,7 +395,7 @@ design_and_plan: #FlowDefinition & {
 			// XHIGH (2026-08-16): singular, low-frequency, highest-consequence turn —
 			// the research sandwich puts the ceiling at plan/verify ends, never in
 			// the loop body; families without xhigh serve HIGH via the server clamp.
-			config: reasoning: "xhigh"
+			config: effort: 100
 			config: temperature: "t*0.1"
 			resolver: {
 				type: "rule"

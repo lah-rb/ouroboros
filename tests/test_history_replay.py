@@ -84,7 +84,7 @@ def test_a_stateless_turn_is_resent_as_recorded_with_its_config(tmp_path):
             tokens_out=7,
             temperature=0.3,
             max_tokens=500,
-            reasoning="high",
+            effort=75,
             model="",
             endpoint="http://srv/graphql",
         ),
@@ -95,7 +95,7 @@ def test_a_stateless_turn_is_resent_as_recorded_with_its_config(tmp_path):
         {
             "endpoint": "http://srv/graphql",
             "prompt": "DYN",
-            "config": {"temperature": 0.3, "max_tokens": 500, "reasoning": "high"},
+            "config": {"temperature": 0.3, "max_tokens": 500, "effort": 75},
             "static": "STATIC+",
             "flow_key": "design:draft:ab",
         }

@@ -16,7 +16,8 @@ clean tables and corrupted 2 of them. v2, measured on the same 48 tables
   * a prompt that asks for evidence and says most transcriptions are right:
     clean tables flagged 4 of 13 (v1: 9), and no clean table corrupted;
   * the model thinks in its own channel -- the caller sends a reasoning
-    level, so the answer is the final channel only (LLMVP 2026-10-02);
+    level (an effort since 2026-12-04), so the answer is the final channel
+    only (LLMVP 2026-10-02);
   * plain VERDICT / PROBLEMS / TABLE lines (HTML inside JSON broke on
     unescaped quotes);
   * corrections: 30 better, 2 same, 3 worse of 35; number edits 99/106 right;
@@ -40,8 +41,11 @@ import collections
 import html as htmlmod
 import re
 
-#: Reasoning level (muse's own vocabulary) for the triage read.
-TRIAGE_REASONING = "medium"
+#: Reasoning effort (0-100, the effort line) for the triage read. It was the
+#: level "medium" in muse's own vocabulary, measured as v2 above; 50 is that
+#: level by LLMVP's fixed table, and an LLMVP that predates `effort` (the
+#: Mac's muse) is sent "medium" again (agent/effort.py).
+TRIAGE_EFFORT = 50
 
 TRIAGE_PROMPT = """The image is one page of a scientific paper. Below is an HTML transcription of ONE table on this page, made by an OCR model.
 

@@ -109,12 +109,11 @@ thinking:
   # INERT: a per-request `low` changed nothing and there was no per-request
   # off-switch. low -> the official disabled form; medium/high -> the
   # enabled opener. AND-gate semantics keep a thinking:false config pinned
-  # off regardless of level.
-  gate_levels: ["medium", "high"]
+  # off regardless of level. Since 2026-12-04 the gate is the effort
+  # block's `think` (bottom of file); it was gate_levels ["medium", "high"].
 
 system_block:
   identity: "You are a helpful assistant."
-  reasoning_default: ""
   reasoning_prefix: ""
   channel_directive: ""
   template: "{identity}\n{persona}"
@@ -136,3 +135,19 @@ generation:
 turn_transition:
   needs_close: true
   after_generation: "<|endoftext|>"
+
+# ── THE DIAL ON THE EFFORT LINE (2026-12-04) ─────────────────────────
+# Binary enable_thinking (see the thinking block): 0 = the official disabled
+# form (close-only </think>), 100 = the enabled opener. A request resolves to
+# the nearest point, a tie to the higher, so 0-49 is off and 50-100 thinks —
+# where the old gate put the canonical levels (low off; medium, high on).
+# Both lines are empty: GLM's template has no depth text, and this family
+# has no reasoning slot to render one into.
+effort:
+  points:
+    - at: 0
+      think: false
+      line: ""
+    - at: 100
+      think: true
+      line: ""

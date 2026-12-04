@@ -217,6 +217,33 @@ import "list"
 	delay?:    number & >= 0               // Seconds before dispatch
 }
 
+// ── Reasoning effort ────────────────────────────────────────────────
+//
+// How much reasoning an inference step asks for: one integer on a 0–100
+// line (2026-12-04, dev/effort_line/DESIGN.md), replacing the named levels
+// low/medium/high/xhigh. The step states its INTENT; the serving model's
+// format decides what each number changes — LLMVP fits the request to the
+// format's nearest native setting (ties go to the higher one), or serves it
+// natively where the model takes a range (DeepSeek-V4.1: effort 1–100).
+//
+//   0    no thinking, wherever the model can switch it off (menu picks,
+//        enumerations, observation, condense — work where CoT is waste)
+//   10   the shallowest thinking the model offers
+//   50   moderate deliberation (planning, charters, reflection)
+//   75   deep deliberation (code generation, verdicts, critiques)
+//   100  the model's most (singular, highest-consequence turns)
+//
+// Unset = nothing requested: the serving config's default_effort applies,
+// which is NOT neutral and differs per config (0 where a config sets none;
+// gemma-4-31b rests at 100). Until 2026-12-04 an unset level meant the
+// family's lowest on every per_request config.
+// The migration from levels used LLMVP's fixed table — low 10, medium 50,
+// high 75, xhigh 100 — except where low was chosen to mean "do not think"
+// (those steps ask 0). Each step's choice is listed for review in
+// dev/effort_line/questions/agent.md. Policy record behind the per-step
+// values: dev/REASONING_DEPTH_POLICY_2026-08-16.md.
+#Effort: int & >=0 & <=100
+
 // ── Step Definition ─────────────────────────────────────────────────
 
 #ActionType: "inference" | "flow" | "noop" | string
@@ -265,10 +292,19 @@ import "list"
 	config: {
 		temperature?: #Temperature
 		max_tokens?:  int & > 0
+		// How much reasoning the step asks for — see #Effort. Read from the
+		// step's config on prompt_template steps; a TURN step's effort lives
+		// in turn.config (a step-level one there compiles and is never read).
+		effort?: #Effort
+		// The named levels are retired (2026-12-04): a leftover
+		// `reasoning: "high"` fails here instead of silently serving the
+		// default. Migrate it to `effort` by the #Effort table.
+		reasoning?: _|_
 		// LLMVP registry model for THIS step (multi-model Phase 4): a
 		// remote provider entry (boss consult) or the active local
 		// config. Model-routed steps run stateless — no session, no
-		// reasoning head-swap (both are resident-local machinery).
+		// reasoning head-swap (both are resident-local machinery), and the
+		// runtime sends no effort on them.
 		model?: string
 		[string]: _
 	} | *{}
@@ -365,6 +401,8 @@ import "list"
 	config: {
 		temperature?: #Temperature
 		max_tokens?:  int & > 0
+		effort?:      #Effort // the floor turn steps merge under turn.config
+		reasoning?:   _|_     // retired 2026-12-04: use effort
 		[string]:     _
 	} | *{}
 }

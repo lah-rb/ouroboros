@@ -69,7 +69,6 @@ thinking:
 
 system_block:
   identity: ""
-  reasoning_default: ""
   template: "{persona}"
 
 traits:
@@ -84,3 +83,14 @@ generation:
   top_k: 0
   min_p: 0.0
   repeat_penalty: 1.0
+
+# THE EFFORT LINE (2026-12-04): PaddleOCR-VL does not think (thinking style
+# none, and its configs set thinking_available false). One point, at 0, that
+# does not think and renders nothing; every effort resolves to it. Until
+# 2026-12-04 the family had no map (identity low/medium/high, rendered
+# nowhere).
+effort:
+  points:
+    - at: 0
+      think: false
+      line: ""

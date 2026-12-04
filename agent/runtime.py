@@ -43,7 +43,7 @@ from agent.models import (
     StepOutput,
     action_type_for,
 )
-from agent.reasoning_router import resolve_reasoning
+from agent.reasoning_router import resolve_effort
 from agent.resolvers import resolve, ResolverError
 from agent.loader import (
     resolve_params,
@@ -1226,11 +1226,12 @@ async def _execute_inference_action(
         and not model_override
     )
 
-    # Adaptive reasoning level (dormant unless OURO_ADAPTIVE_REASONING=1).
-    # Session-path only — the head-swap field exists on SessionTurnRequest.
-    # Skipped under a model override: head-swap is resident-local machinery.
-    _reasoning = (
-        resolve_reasoning(
+    # Adaptive reasoning level (dormant unless OURO_ADAPTIVE_REASONING=1) —
+    # an EFFORT 0-100 since 2026-12-04 (dev/effort_line); cue-authored
+    # `effort` is honoured on both paths. Skipped under a model override:
+    # head-swap is resident-local machinery. `is not None`: 0 is a request.
+    _effort = (
+        resolve_effort(
             step_name=_step_name,
             step_config=dict(step_input.config),
             prompt=rendered_prompt,
@@ -1239,8 +1240,8 @@ async def _execute_inference_action(
         if not model_override
         else None
     )
-    if _reasoning:
-        config_overrides["reasoning"] = _reasoning
+    if _effort is not None:
+        config_overrides["effort"] = _effort
 
     with annotate_turn(
         purpose="step_inference",
@@ -1654,16 +1655,18 @@ async def _execute_turn_inference(
     # session fallthrough is still traced (soundness fix; mirrors legacy path).
     actually_session = bool(session_id) and hasattr(effects, "session_inference")
 
-    # Adaptive reasoning level (dormant unless OURO_ADAPTIVE_REASONING=1).
-    # Session-path only — the head-swap field exists on SessionTurnRequest.
-    _reasoning = resolve_reasoning(
+    # Adaptive reasoning level (dormant unless OURO_ADAPTIVE_REASONING=1) —
+    # an EFFORT 0-100 since 2026-12-04 (dev/effort_line); cue-authored
+    # `effort` in turn.config is honoured on both paths. `is not None`: 0 is
+    # a request ("no thinking"), not an absence.
+    _effort = resolve_effort(
         step_name=_step_name,
         step_config=merged_config,
         prompt=rendered_prompt,
         session=actually_session,
     )
-    if _reasoning:
-        config_overrides["reasoning"] = _reasoning
+    if _effort is not None:
+        config_overrides["effort"] = _effort
 
     # Retry loop: turn.retries additional attempts on empty response.
     # retries=0 means one attempt total (no retries). retries=3 (default)

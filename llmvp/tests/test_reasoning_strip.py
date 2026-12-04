@@ -213,24 +213,25 @@ def test_replay_is_deferred_in_batched_mode():
     assert inst._ctx.ops == []
 
 
-# ── Level clamp: a requested ceiling degrades to the highest SERVED level ──
+# ── Level clamp → nearest point (effort line, 2026-12-04) ──────────────
 #
 # A cue step pinned xhigh must serve HIGH on a family whose map stops at
 # high (gpt-oss/harmony trio) — not silently fall through to the default,
-# which is what an unpinned level did before 2026-08-16. The pure helper is
-# tested here; the three entry points (_completion_reasoning_head,
-# _install_reasoning_head, _splice_reasoning_head) all clamp through it.
+# which is what an unpinned level did before 2026-08-16. That was
+# _clamp_reasoning_level, a ladder walk the three head entry points shared;
+# formats/effort.resolve_effort's nearest-point rule now does it for every
+# site (tests/test_pool_scaling.py::test_head_resolution_serves_the_family_
+# ceiling pins the backend side). An unknown value is refused, not passed
+# through: "not ours to interpret" became "never rendered".
 
 
-def test_clamp_walks_down_to_the_family_ceiling():
-    f = LlamaCppBackend._clamp_reasoning_level
-    assert f("xhigh", "low", ["medium", "high"]) == "high"  # gpt-oss shape
-    assert f("xhigh", "low", ["medium", "high", "xhigh"]) == "xhigh"  # muse
-    assert f("high", "low", ["medium"]) == "medium"
-    assert f("xhigh", "low", []) == "low"  # nothing pinned → default
+def test_ceiling_request_serves_the_family_top_point():
+    from formats.effort import resolve_effort
+    from formats.registry import load_schema
 
-
-def test_clamp_leaves_default_and_unknown_levels_alone():
-    f = LlamaCppBackend._clamp_reasoning_level
-    assert f("medium", "medium", []) == "medium"
-    assert f("weird", "low", ["high"]) == "weird"  # not ours to interpret
+    harmony = load_schema("harmony")
+    assert resolve_effort(harmony, 100, model_cfg=None).line == "high"
+    muse = load_schema("muse-glimmer")
+    assert resolve_effort(muse, 100, model_cfg=None).line == "xhigh"
+    with pytest.raises(ValueError):
+        resolve_effort(harmony, "weird", model_cfg=None)

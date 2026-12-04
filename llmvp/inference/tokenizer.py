@@ -293,9 +293,7 @@ def detokenize(tokenizer: Any, ids: List[int]) -> str:
         raise ValueError(f"Unknown tokenizer type: {type(tokenizer)}")
 
 
-def build_full_prompt(
-    user_prompt: str, tokenizer: Any, reasoning: str | None = None
-) -> List[int]:
+def build_full_prompt(user_prompt: str, tokenizer: Any, effort=None) -> List[int]:
     """
     Build the dynamic portion of a prompt (user turn + generation prompt).
 
@@ -306,8 +304,9 @@ def build_full_prompt(
     Args:
         user_prompt: User's input text
         tokenizer: Tokenizer instance for tokenization
-        reasoning: Per-request level — reaches the think GATE for
-            gate_levels families (Step-3.7: low omits the <think> prefill)
+        effort: Per-request effort (0-100, None = the config's default) —
+            its resolved point's ``think`` is the think GATE (gemma's 0
+            pre-closes the channel; deepseek41's 0 prefills the close tag)
 
     Returns:
         List[int]: Tokenized dynamic prompt
@@ -318,7 +317,7 @@ def build_full_prompt(
     renderer = get_renderer(get_config().model.family)
     segments = renderer.render_user_segments(
         user_prompt
-    ) + renderer.render_generation_prompt_segments(reasoning=reasoning)
+    ) + renderer.render_generation_prompt_segments(effort)
 
     return tokenize_segments(tokenizer, segments)
 

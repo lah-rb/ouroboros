@@ -90,9 +90,10 @@
 #   * reasoning_head_swap — needs resident AND a family with reasoning
 #     levels. Muse has the levels, but the head-swap is unproven here and a
 #     swarm is not where you prove it.
-#   * thinking_mode: low. The gpt-oss swarm rests at low; Muse's card
-#     recommends high/xhigh for agentic work and the single-stream config
-#     runs high, so this holds high until a measurement says otherwise.
+#   * a low resting level (thinking_mode: low then, default_effort 10 since
+#     2026-12-04). The gpt-oss swarm rests at low; Muse's card recommends
+#     high/xhigh for agentic work and the single-stream config ran high, so
+#     this holds high (75) until a measurement says otherwise.
 #     Note this makes each stream EXPENSIVE in tokens — see the probe note
 #     in the single-stream config about how much it reasons before answering.
 
@@ -136,7 +137,8 @@ model:
   flash_attn_type: auto
   n_batch: 2048
   thinking: "per_request"
-  thinking_mode: high
+  # muse's high point (thinking_mode: high until 2026-12-04)
+  default_effort: 75
   # ARCHITECTURE-determined: sliding_window=2048. Required, or any pinned or
   # forked prefix corrupts at the window boundary.
   swa_full: true

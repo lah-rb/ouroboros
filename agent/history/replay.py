@@ -22,6 +22,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
+from agent.effort import coerce_effort
 from agent.history import reader
 from agent.history.store import HistoryStore, cli_lock, new_run_id
 from agent.trace import annotate_turn, build_inference_call, step_context
@@ -130,8 +131,17 @@ def _config(
     m = max_tokens if max_tokens is not None else (turn.get("max_tokens") or None)
     if m:
         cfg["max_tokens"] = int(m)
-    if turn.get("reasoning"):
-        cfg["reasoning"] = turn["reasoning"]
+    # The effort the turn asked for; a row from before the effort line
+    # (schema v<=2) carries the level NAME instead, read through LLMVP's fixed
+    # table (agent/effort.py) so the replay asks for the same thing.
+    effort = turn.get("effort")
+    if effort is None and turn.get("reasoning"):
+        try:
+            effort = coerce_effort(turn["reasoning"])
+        except ValueError:
+            effort = None
+    if effort is not None:
+        cfg["effort"] = int(effort)
     if model or turn.get("model"):
         cfg["model"] = model or turn["model"]
     return cfg

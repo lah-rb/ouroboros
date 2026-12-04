@@ -155,7 +155,7 @@ patch: #FlowDefinition & {
 			}
 			turn: #Turn & {
 				// HIGH: code-gen: symbol-scoped rewrite — dev/REASONING_DEPTH_POLICY_2026-08-16.md
-				config: reasoning: "high"
+				config: effort: 75
 				response_shape: "code"
 				sections: [
 					{type: "role", template:       "personas/code_author"},

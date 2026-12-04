@@ -73,6 +73,9 @@ model:
   # binary enable_thinking=false prefill (`<think>\n\n</think>\n\n`, byte-parity
   # pinned by test_qwen38_rendering_matches_official_template), so the model
   # goes straight to the translation and every generated token is output.
+  # Since 2026-12-04 "off" serves the effort line's 0 point, whose head drops
+  # the effort sentence too (the template writes it only when thinking is
+  # on); until then the head carried the low sentence.
   thinking: "off"
 
 resources:

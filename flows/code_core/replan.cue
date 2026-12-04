@@ -131,7 +131,7 @@ replan: #FlowDefinition & {
 			}
 			config: temperature: "t*0.2"
 			// critical planning step: deliberate (per-request completion head-swap)
-			config: reasoning:   "high"
+			config: effort:      75
 			resolver: {
 				type: "rule"
 				rules: [
@@ -185,7 +185,7 @@ replan: #FlowDefinition & {
 				input_keys: []
 			}
 			// MEDIUM: minimal-fix decomposition (directive twin stays high) — dev/REASONING_DEPTH_POLICY_2026-08-16.md
-			config: reasoning: "medium"
+			config: effort: 50
 			config: temperature: "t*0.2"
 			resolver: {
 				type: "rule"

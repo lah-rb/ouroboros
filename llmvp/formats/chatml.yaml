@@ -7,7 +7,7 @@
 # thinking:false: its template is dial-less, and this spec's disabled
 # branch renders a bare assistant turn, which matches it. Step-3.7 is this
 # spec's owner: the Reasoning-effort system line + the probe-measured
-# omit-the-opener low gate below.
+# omit-the-opener off state (the effort line's 0 point) below.
 #
 # Reference: https://huggingface.co/blog/qwen-3-chat-template-deep-dive
 
@@ -30,27 +30,30 @@ thinking:
   style: inline_tags
   open_tag: "<think>"
   close_tag: "</think>"
-  # Per-level think GATE (measured Step-3.7 mechanics, 2026-07-25,
+  # The think GATE (measured Step-3.7 mechanics, 2026-07-25,
   # dev/step37_reasoning_probe.py): thinking happens ONLY when the opener
   # is prefilled; the Reasoning line dials depth INSIDE the opened block
   # (measured means: low 961 / medium 1143 / high 2131 think chars).
+  # Each effort point's `think` (the effort block at the bottom) is the
+  # gate: 0 omits the opener, 10 / 50 / 100 prefill it.
   #
-  # REVISED 2026-08-03 (operator): canonical low now maps to STEP-LOW —
+  # REVISED 2026-08-03 (operator): canonical low maps to STEP-LOW —
   # shallow thinking with the opener — not to the omitted-opener off
-  # state. All three canonical levels think at their measured depths, and
-  # the unrouted default (None -> low) is shallow thinking. The off state
-  # is the POLICY's job: mode "off" suppresses before the gate is
-  # consulted (see renderer), which is also where the probe-validated
-  # omit-the-opener mechanic now lives.
-  gate_levels: ["low", "medium", "high"]
+  # state. All three canonical levels think at their measured depths. The
+  # off state was then the POLICY's job only (mode "off" suppresses before
+  # the gate is consulted, see renderer). Until 2026-12-04 this was
+  # gate_levels ["low", "medium", "high"]; on the effort line low is still
+  # step-low (10, thinks) and the omit-the-opener off state is ALSO the
+  # 0 point, so a caller can ask for "no thinking" explicitly.
 
 system_block:
   identity: "You are a helpful assistant."
-  reasoning_default: ""
   # Step-3.5/3.7 express reasoning effort exactly like Harmony: a
   # "Reasoning: <level>\n\n" line at the very top of the system message
-  # (mirrors their GGUF chat template). Driven by model.thinking_mode; stays
-  # empty for generic chatml/Qwen, which never set thinking_mode.
+  # (mirrors their GGUF chat template). Driven by the resolved effort
+  # point's line (the resting head: model.default_effort). Collapses for
+  # configs with thinking_available: false (qwen3-next), whose resolved
+  # line is empty.
   reasoning_prefix: "Reasoning: {reasoning}\n\n"
   channel_directive: ""
   template: "{reasoning_prefix}{identity}\n{persona}"
@@ -82,20 +85,32 @@ turn_transition:
   # "<|im_end|" forever (runaway). Match the canonical boundary exactly.
   after_generation: "<|im_end|>"
 
+# THE DEPTH DIAL ON THE EFFORT LINE (2026-12-04). Step's own vocabulary is
+# the template's `Reasoning: <reasoning_effort>` line; its documented values
+# are low / medium / high, placed as gpt-oss places the same three words
+# (10 / 50 / 100: high is the top). The 0 point is the probe-measured off
+# state — the opener OMITTED (Step's template always prefills it, so this is
+# our deliberate deviation, measured by dev/step37_reasoning_probe.py) — with
+# the "low" line so the head stays the same length and a 0/10 switch is
+# gate-only. A request resolves to the nearest point, a tie to the higher.
+# Before 2026-12-04 the head text was a reasoning.levels map (identity:
+# low/medium/high), and the history of that map follows.
+#
 # Reasoning-level map (head-swap eligibility + the dial): identity — the
 # rendered head text is the level name itself inside reasoning_prefix.
 # Verified equal-length under Step-3.7's tokenizer (2026-07-25):
 # "Reasoning: low|medium|high\n\n" all tokenize to exactly 5 tokens
 # (single-token level words), so the mid-session head splice's
-# equal-length invariant holds with no padding. Generic Qwen configs
-# never set thinking_mode -> reasoning_value "" -> the prefix collapses
-# and this map is inert for them.
+# equal-length invariant holds with no padding. Configs with
+# thinking_available: false (generic Qwen, qwen3-next) resolve to an empty
+# line -> the prefix collapses and these points are inert for them.
 # Level COLLAPSE (Luke 2026-07-25): step's measured low/medium dials are
 # nearly identical (961 vs 1,143 mean think chars), so Ouroboros levels
 # map as low=gate OFF (no prefill; the text below is inert but must stay
 # equal-length), medium=step-low (shallow dial), high=step-high (deep).
 # Bonus: medium renders the same text as the default head (thinking_mode:
-# medium) so only `high` needs an extra pinned head.
+# medium then; default_effort: 50 since 2026-12-04) so only `high` needs an
+# extra pinned head.
 # Canonical level -> Step's own depth dial. Revised 2026-07-25 after the
 # blind boss panel (3 Opus judges, unanimous: baseline 31.7/50 vs adaptive
 # 24.7/50 on artifacts built by the two arms).
@@ -113,15 +128,31 @@ turn_transition:
 # So: low still closes the gate (that is where the savings are — 199 of 201
 # routed turns, and plan_interaction fell from 1024 to 253 mean tokens), but
 # a turn the router judges worth thinking about now gets a real depth rather
-# than the floor.
+# than the floor. (SUPERSEDED 2026-08-03 by the operator's revision in the
+# thinking block above: low became step-low, thinking. The gate-off state
+# those 199 turns used is the 0 point since 2026-12-04.)
 #
 # LENGTH INVARIANT: "low"/"medium"/"high" are each a single token in Step's
-# vocabulary, so "Reasoning: X\n\n" is 5 tokens for every level and the
+# vocabulary, so "Reasoning: X\n\n" is 5 tokens for every point and the
 # mid-session head splice stays legal (llama_cpp_backend._splice_reasoning_head
 # verifies this per call and refuses a mismatched swap, so a bad map degrades
 # to "no swap" rather than corrupting the session).
-reasoning:
-  levels:
-    low: "low"
-    medium: "medium"
-    high: "high"
+#
+# NOTE the 0 point makes chatml a GATE family (its points disagree on
+# `think`), so the session head-swap stands down for it (the gemma
+# 2026-08-21 rule). No live effect: step37-flash-196b-a11 runs with
+# resident_seq_cache false, so its head-swap never runs.
+effort:
+  points:
+    - at: 0
+      think: false
+      line: "low"
+    - at: 10
+      think: true
+      line: "low"
+    - at: 50
+      think: true
+      line: "medium"
+    - at: 100
+      think: true
+      line: "high"

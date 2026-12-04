@@ -96,9 +96,12 @@ model:
   # the harmony head-swap serves the per-level heads.
   thinking: "per_request"
   # low (2026-08-03): the per_request resting level — None routes LOW, never
-  # medium (operator rule). Also the backend's default-head level: medium and
-  # high get pinned reasoning heads; the resting head is the cheap one.
-  thinking_mode: low
+  # medium (operator rule; the parent's note corrects that history,
+  # 2026-08-16). Also the backend's default-head level: medium and high get
+  # pinned reasoning heads; the resting head is the cheap one.
+  # default_effort 10 = harmony's low point (thinking_mode: low until
+  # 2026-12-04); an unrouted request takes it too.
+  default_effort: 10
   swa_full: true
   kv_unified: true
   # FLIPPED 2026-07-30: the batched flow band shipped (BUILD = range-copy

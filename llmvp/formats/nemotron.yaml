@@ -66,13 +66,12 @@ thinking:
   # newlines. The composed flags cannot produce this shape, which is why the
   # literal exists.
   prefill_closed_literal: "<think></think>"
-  # Binary family: canonical low = suppressed (the literal above);
-  # medium/high = the opener. Same shape as qwen 3.5/3.6.
-  gate_levels: ["medium", "high"]
+  # Binary family: the effort block's 0 point = suppressed (the literal
+  # above); 100 = the opener. Same shape as qwen 3.5/3.6. Until 2026-12-04
+  # this was gate_levels ["medium", "high"] (canonical low suppressed).
 
 system_block:
   identity: "You are a helpful assistant."
-  reasoning_default: ""
   # NO Reasoning-effort line — the template has no depth dial (see header).
   reasoning_prefix: ""
   channel_directive: ""
@@ -99,8 +98,16 @@ turn_transition:
   # the measured runaway — see chatml.yaml's note.
   after_generation: "<|im_end|>"
 
-reasoning:
-  levels:
-    low: "low"
-    medium: "medium"
-    high: "high"
+# THE DIAL ON THE EFFORT LINE (2026-12-04): binary `enable_thinking`.
+# 0 = the disabled literal, 100 = the opener. A request resolves to the
+# nearest point, a tie to the higher: 0-49 off, 50-100 thinks (the old gate:
+# low off; medium, high on). Both lines are empty — the template has no depth
+# dial (see header), and the family has no reasoning slot.
+effort:
+  points:
+    - at: 0
+      think: false
+      line: ""
+    - at: 100
+      think: true
+      line: ""

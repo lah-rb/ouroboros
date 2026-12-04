@@ -89,7 +89,7 @@ add_symbol: #FlowDefinition & {
 			]
 			turn: #Turn & {
 				// HIGH: code-gen: new symbol body — dev/REASONING_DEPTH_POLICY_2026-08-16.md
-				config: reasoning: "high"
+				config: effort: 75
 				response_shape: "code"
 				sections: [
 					{type: "role", template:       "personas/code_author"},

@@ -132,7 +132,8 @@
 #   without reasoning_head_swap, which this config does not enable. The
 #   prefill half of a dial is the half a model follows.
 #
-#   thinking_mode in the PREFIX (rebuild the tokens.bin to apply)
+#   thinking_mode in the PREFIX (rebuild the tokens.bin to apply; the key
+#   is default_effort since 2026-12-04: low = 10)
 #     json      high 240-290 tok / 12-15s  ->  low 151-178 tok / 7.6-9.0s
 #     decision  high 173-177 tok / 8.8s    ->  low 102-149 tok / 5.1-7.5s
 #   ~35-40% fewer tokens per turn, IDENTICAL answers in every sample.
@@ -196,7 +197,8 @@ model:
   flash_attn_type: auto
   n_batch: 2048
   thinking: "per_request"
-  thinking_mode: low
+  # muse's low point (thinking_mode: low until 2026-12-04) — see the header
+  default_effort: 10
   # ARCHITECTURE-determined, not strategy-determined: sliding_window=2048.
   swa_full: true
   kv_unified: true
@@ -214,8 +216,10 @@ model:
   # Per-request reasoning HEAD-SWAP (ported 2026-08-16). This family is the
   # textbook fit: its dial is a `Reasoning strength:` line in the cached
   # system head — the exact slot harmony swaps — and the backend gate was
-  # already family-general (any family with a reasoning.levels map). Levels
-  # low/medium/high/xhigh pin heads (default low reuses SEQ_STATIC); the
+  # already family-general (any family whose effort points render distinct
+  # lines into the head; it was "a reasoning.levels map" until 2026-12-04).
+  # Points 10/50/75/100 (low/medium/high/xhigh) pin heads (default 10
+  # reuses SEQ_STATIC); the
   # 2026-08-11 "per-request is a silent no-op" measurement above predates
   # this flag and is WHY it exists. VERIFY ON NEXT BOOT: expect a pinned
   # head per non-default level in the boot log, and an A/B on one arm

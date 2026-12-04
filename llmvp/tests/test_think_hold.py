@@ -89,11 +89,15 @@ def _laguna_renderer(thinking_policy: str):
 def test_laguna_think_hold_engages_on_enabled_levels_only():
     r, p = _laguna_renderer("per_request")
     try:
-        assert r.think_hold(reasoning="high") == ("</think>", 10)
-        assert r.think_hold(reasoning="medium") == ("</think>", 10)
-        # None routes to low; low is the official disabled form (close-only)
-        assert r.think_hold(reasoning=None) is None
-        assert r.think_hold(reasoning="low") is None
+        # the 100 point (the old medium / high: 50, 75 resolve to it)
+        assert r.think_hold(100) == ("</think>", 10)
+        assert r.think_hold(75) == ("</think>", 10)
+        assert r.think_hold(50) == ("</think>", 10)
+        # None -> 0 (no default_effort); the 0 point (the old low; 10
+        # resolves to it) is the official disabled form (close-only)
+        assert r.think_hold(None) is None
+        assert r.think_hold(0) is None
+        assert r.think_hold(10) is None
     finally:
         p.stop()
 
@@ -101,8 +105,8 @@ def test_laguna_think_hold_engages_on_enabled_levels_only():
 def test_laguna_think_hold_off_policy_never_engages():
     r, p = _laguna_renderer("off")
     try:
-        for lvl in (None, "low", "medium", "high"):
-            assert r.think_hold(reasoning=lvl) is None
+        for effort in (None, 0, 10, 50, 75, 100):
+            assert r.think_hold(effort) is None
     finally:
         p.stop()
 
@@ -122,8 +126,8 @@ def test_gemma_never_holds_no_opener_prefill():
     with patch.object(ccfg, "get_config", lambda: cfg):
         clear_cache()
         r = get_renderer("gemma")
-        for lvl in (None, "low", "medium", "high"):
-            assert r.think_hold(reasoning=lvl) is None
+        for effort in (None, 0, 10, 50, 75, 100):
+            assert r.think_hold(effort) is None
 
 
 # ── payload resolution ────────────────────────────────────────────────

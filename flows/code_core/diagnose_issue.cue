@@ -297,7 +297,7 @@ diagnose_issue: #FlowDefinition & {
 				// runtime reads turn.config; a step-level `config:` compiles fine
 				// and is never read — which is how the first attempt at this fix
 				// (19d61d2) shipped inert and had to be caught in a live arm.
-				config: reasoning:   "medium"
+				config: effort:      50
 				config: temperature: "t*0.3"
 				retries: 3
 			}

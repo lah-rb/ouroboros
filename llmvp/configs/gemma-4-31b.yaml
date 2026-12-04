@@ -27,12 +27,12 @@ model:
   # measured full-stack 2026-07-02 (resident-live 37/46 tok turns, hot
   # snapshot forks 1.2s).
   # Per-turn adaptive reasoning via the head swap. Gemma-4 is BIMODAL — the
-  # levels map in formats/gemma.yaml renders high -> <|think|> and low/medium
-  # -> a token-length-MATCHED padding, so the mid-session splice stays legal
+  # effort points in formats/gemma.yaml render 100 -> <|think|> and 0 -> a
+  # token-length-MATCHED padding, so the mid-session splice stays legal
   # (it refuses unequal heads). Requires resident_seq_cache, above.
   reasoning_head_swap: true
   # TRUE is load-bearing for the reasoning toggle: formats/gemma.yaml maps
-  # medium/high -> <|think|> (thinking-ON default; router's low pads it out).
+  # 50-100 -> <|think|> (thinking-ON default; 0-49 pads it out).
   # thinking:false would prefill the already-CLOSED empty thought channel in
   # every generation prompt (prefill_closed_when_disabled), structurally
   # foreclosing reasoning and cancelling the <|think|> head — so the flag must
@@ -42,6 +42,7 @@ model:
   # dev/gemma_pad_probe.py).
   # ── THINKING LEVERS (2026-08-03 routing redesign) ─────────────
   # per_request default (operator): unrouted -> padded head + pre-closed channel (resting off); medium/high -> <|think|> + model opens its channel. 31b's head-swap serves the per-level heads
+  # (2026-12-04: an unrouted request now takes default_effort, so it rests ON at 100 — gemma cannot rest the head at <|think|> and keep unrouted requests off; see dev/effort_line/questions/engine.md 2)
   thinking_available: true
   thinking: "per_request"
   # RESTING HEAD = medium (2026-08-03 matrix finding): with the resting level
@@ -51,7 +52,11 @@ model:
   # medium rests the head at <|think|> (the validated pre-redesign posture);
   # low requests still suppress via the padding head-swap (31b) and the
   # pre-closed genprompt (both).
-  thinking_mode: medium
+  # default_effort 100 = the <|think|> point itself (thinking_mode: medium
+  # until 2026-12-04). The LEGACY_NAMES table would give 50, which reaches
+  # <|think|> on gemma's 0 / 100 points only through the tie rule — a resting
+  # head must not depend on a tie (dev/effort_line/questions/formats.md).
+  default_effort: 100
   path: /Users/lah-rb/.lmstudio/models/lmstudio-community/gemma-4-31B-it-QAT-GGUF/gemma-4-31B-it-QAT-Q4_0.gguf
   # Full native context (Luke 2026-07-24): the old 65536 cap guarded a
   # semi-broken early release that blew up memory at full context without

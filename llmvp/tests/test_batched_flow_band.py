@@ -174,7 +174,8 @@ class TestBackendWiring:
         """Pin the CONDITION, not the log message — a mutant gutted the guard
         to `if False` while the message survived the first pass."""
         src = self._src()
-        assert "if flow_hit and _reasoning:" in src
+        # `is not None` since the effort line: effort 0 is a request too.
+        assert "if flow_hit and _effort is not None:" in src
         assert "refused (flow prefix pinned)" in src
 
     def test_rebuild_clears_the_pins(self):

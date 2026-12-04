@@ -19,7 +19,10 @@ from typing import Any
 
 import pyarrow as pa
 
-SCHEMA_VERSION = 2  # 2: turns.temperature_requested; temperature is the served value
+# 2: turns.temperature_requested; temperature is the served value
+# 3 (2026-12-04, dev/effort_line): turns.effort, the integer 0-100 the call asked
+#   for; turns.reasoning stays for the named levels rows before it carry
+SCHEMA_VERSION = 3
 
 # Columns the STORE owns on every table. A trace event field with one of these
 # names (CapacitySample has its own ``seq``) is preserved in the JSON column
@@ -94,7 +97,8 @@ TURNS_SCHEMA = pa.schema(
         pa.field("temperature", pa.float64()),
         pa.field("temperature_requested", pa.string()),
         pa.field("max_tokens", pa.int64()),
-        pa.field("reasoning", pa.string()),
+        pa.field("reasoning", pa.string()),  # the retired level name (v<=2 rows)
+        pa.field("effort", pa.int64()),
         pa.field("model", pa.string()),
         pa.field("endpoint", pa.string()),
         pa.field("domain", pa.string()),

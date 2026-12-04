@@ -43,22 +43,22 @@ def _renderer(family: str, thinking: str):
 # ── renderer truth table ──────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("level", [None, "low", "medium", "high", "xhigh"])
-def test_qwen38_thinking_on_prefills_at_every_level(level):
-    r, p = _renderer("qwen38", "on")
+@pytest.mark.parametrize("effort", [None, 0, 10, 50, 75, 100])
+def test_qwen38_thinking_on_prefills_at_every_level(effort):
+    r, p = _renderer("qwen38", "on")  # policy "on" serves the top point
     try:
-        assert r.prefills_think_opener(level) is True
+        assert r.prefills_think_opener(effort) is True
     finally:
         p.stop()
 
 
-@pytest.mark.parametrize("level", [None, "low", "high"])
-def test_qwen38_thinking_off_is_the_closed_literal_not_a_prefill(level):
+@pytest.mark.parametrize("effort", [None, 0, 10, 75, 100])
+def test_qwen38_thinking_off_is_the_closed_literal_not_a_prefill(effort):
     # `<think>\n\n</think>\n\n` ends with the CLOSER — the stream starts in
     # content, and the hint must not claim otherwise.
     r, p = _renderer("qwen38", "off")
     try:
-        assert r.prefills_think_opener(level) is False
+        assert r.prefills_think_opener(effort) is False
     finally:
         p.stop()
 
@@ -66,8 +66,9 @@ def test_qwen38_thinking_off_is_the_closed_literal_not_a_prefill(level):
 def test_qwen_gate_closed_low_does_not_prefill():
     r, p = _renderer("qwen", "per_request")
     try:
-        assert r.prefills_think_opener("low") is False
-        assert r.prefills_think_opener("high") is True
+        assert r.prefills_think_opener(0) is False
+        assert r.prefills_think_opener(10) is False  # nearest the 0 point
+        assert r.prefills_think_opener(100) is True
     finally:
         p.stop()
 
@@ -76,8 +77,8 @@ def test_qwen_gate_closed_low_does_not_prefill():
 def test_families_that_never_prefill_an_inline_opener(family):
     r, p = _renderer(family, "per_request")
     try:
-        for lvl in (None, "low", "medium", "high"):
-            assert r.prefills_think_opener(lvl) is False
+        for effort in (None, 0, 10, 50, 75, 100):
+            assert r.prefills_think_opener(effort) is False
     finally:
         p.stop()
 

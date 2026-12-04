@@ -120,10 +120,11 @@ thinking:
   # The official forms carry NO newline: `<think:opensource></think:opensource>`
   # closed-up, opener directly against generation when thinking.
   open_tag_newline: false
-  # Canonical levels that THINK. low maps to no_think (below) and renders the
-  # pre-closed block; medium/high prefill the opener — the official template's
-  # own gate, keyed the same way.
-  gate_levels: ["medium", "high"]
+  # The think GATE is each effort point's `think` (bottom of file): the 0
+  # point (no_think) renders the pre-closed block; 10 (hy3 low) and 100 (hy3
+  # high) prefill the opener — the official template's own gate, keyed the
+  # same way. Until 2026-12-04 this was gate_levels ["medium", "high"]
+  # (canonical low -> no_think closed it).
 
 system_block:
   identity: "You are a helpful assistant."
@@ -131,13 +132,13 @@ system_block:
   # exactly no_think | low | high — the template RAISES on anything else, so a
   # typo here is a hard failure at render rather than a silent downgrade.
   #
-  # Expressed in CANONICAL vocabulary (it feeds the reasoning.levels map):
-  # `medium` -> renders reasoning_effort:low. The default state is therefore
-  # LOW-EFFORT THINKING, coherent with the generation prompt's default branch
-  # (no per-request level -> config thinking:true -> opener prefilled). The
-  # old default `no_think` + a bare assistant opener was the INCOHERENT pair
-  # that made the 2026-07-28 measurement unreadable.
-  reasoning_default: "medium"
+  # (reasoning_default "medium" lived here until 2026-12-04, in CANONICAL
+  # vocabulary: it rendered reasoning_effort:low, so the default state was
+  # LOW-EFFORT THINKING, coherent with the generation prompt's default branch.
+  # The old default `no_think` + a bare assistant opener was the INCOHERENT
+  # pair that made the 2026-07-28 measurement unreadable. The resting head is
+  # now the config's model.default_effort — hy3-reap-200b-a21 rests at hy3
+  # low.)
   # EMPTY DELIBERATELY — see post_system below. reasoning_prefix is folded into
   # system_content, which tokenize_segments treats as CONTENT (special parsing
   # OFF, so untrusted text cannot forge a control token). That is the right
@@ -182,28 +183,48 @@ system_block:
   # empty think block it emitted unprompted is its trained no_think shape.
   post_system: "<｜reasoning_mode:opensource｜>reasoning_effort:{reasoning}"
 
-# The canonical router speaks low/medium/high; Hunyuan's template accepts ONLY
-# no_think | low | high and RAISES on anything else.
+# Hunyuan's template accepts ONLY no_think | low | high and RAISES on anything
+# else.
 #
-# REMAPPED 2026-08-03 to the full trimodal dial: canonical low IS the off
-# state (`no_think` + the pre-closed block via gate_levels), medium is cheap
-# thinking (hy3 `low`), high is deep thinking. The old map sent canonical low
-# to hy3 `low` — a THINKING level — leaving the router no way to switch
-# thinking off at all.
+# REMAPPED 2026-08-03 to the full trimodal dial: canonical low WAS the off
+# state (`no_think` + the pre-closed block), medium cheap thinking (hy3
+# `low`), high deep thinking. The map before that sent canonical low to hy3
+# `low` — a THINKING level — leaving the router no way to switch thinking off
+# at all.
 #
-# LENGTH INVARIANT (see ReasoningSpec): the mid-session head splice needs the
-# rendered levels to tokenize to the SAME length, and `no_think`/`low`/`high`
+# ON THE EFFORT LINE (2026-12-04) the router can ask for "off" directly (0),
+# which was the remap's whole reason, so each setting sits by its OWN name:
+#     no_think -> 0     (pre-closed block)
+#     low      -> 10    (cheap thinking: the design's "low that thinks")
+#     high     -> 100   (deep thinking; the family's top)
+# A request resolves to the nearest point, a tie to the higher: 0-4 no_think,
+# 5-54 low, 55-100 high. The old routing table's medium (hy3 low) and high
+# render byte-for-byte at 10 and 100, its low/None (no_think) at 0. NOTE the
+# deprecated `reasoning` names map through LEGACY_NAMES, so a legacy "low"
+# (10) now serves hy3 low — thinking — as it does on deepseek41; a caller
+# that wants no_think asks for 0. (Placing hy3 low at 50 instead would keep
+# every legacy name's render, at the cost of 10 not thinking here.)
+#
+# LENGTH INVARIANT (see EffortPoint): the mid-session head splice needs the
+# rendered lines to tokenize to the SAME length, and `no_think`/`low`/`high`
 # plainly do not. The splice verifies per call and refuses a mismatch, so this
 # degrades to "no mid-session swap" rather than corruption. Per-REQUEST
 # control on the completions path is a different story: the STRUCTURAL half
 # of the dial lives in the generation prompt, which is rebuilt per request —
 # so think/no-think toggling works per-request today; only the system-line
-# half stays at the static head's default between head swaps.
-reasoning:
-  levels:
-    low: "no_think"
-    medium: "low"
-    high: "high"
+# half stays at the static head's default (a gate family stands the session
+# head-swap down anyway).
+effort:
+  points:
+    - at: 0
+      think: false
+      line: "no_think"
+    - at: 10
+      think: true
+      line: "low"
+    - at: 100
+      think: true
+      line: "high"
 
 traits:
   fold_system_into_first_user: false

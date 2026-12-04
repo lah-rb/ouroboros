@@ -118,8 +118,8 @@
             "no_answer": "failed"
           },
           "config": {
-            "reasoning": "high",
-            "temperature": "t*0.4"
+            "temperature": "t*0.4",
+            "effort": 75
           },
           "response_shape": "code",
           "retries": 3,
@@ -346,8 +346,8 @@
             "no_answer": "slice_and_write"
           },
           "config": {
-            "reasoning": "high",
-            "temperature": "t*0.4"
+            "temperature": "t*0.4",
+            "effort": 75
           },
           "response_shape": "code",
           "retries": 2,
@@ -826,8 +826,8 @@
             "no_answer": "rewind_failed_file"
           },
           "config": {
-            "reasoning": "high",
-            "temperature": "t*0.4"
+            "temperature": "t*0.4",
+            "effort": 75
           },
           "response_shape": "code",
           "retries": 2,
@@ -975,8 +975,8 @@
             "no_answer": "rewind_failed_file"
           },
           "config": {
-            "reasoning": "high",
-            "temperature": "t*0.3"
+            "temperature": "t*0.3",
+            "effort": 75
           },
           "response_shape": "code",
           "retries": 1,
@@ -1276,8 +1276,8 @@
             "no_answer": "failed"
           },
           "config": {
-            "reasoning": "high",
-            "temperature": "t*0.4"
+            "temperature": "t*0.4",
+            "effort": 75
           },
           "retries": 3,
           "rewind_on_retry": false,
@@ -1377,8 +1377,8 @@
             "no_answer": "failed"
           },
           "config": {
-            "reasoning": "high",
-            "temperature": "t*0.4"
+            "temperature": "t*0.4",
+            "effort": 75
           },
           "retries": 3,
           "rewind_on_retry": false,
@@ -2052,7 +2052,7 @@
         ],
         "config": {
           "temperature": "t*0.2",
-          "reasoning": "xhigh"
+          "effort": 100
         },
         "resolver": {
           "type": "rule",
@@ -2136,7 +2136,7 @@
         ],
         "config": {
           "temperature": "t*0.2",
-          "reasoning": "medium"
+          "effort": 50
         },
         "resolver": {
           "type": "rule",
@@ -2323,8 +2323,8 @@
           }
         ],
         "config": {
-          "reasoning": "xhigh",
-          "temperature": "t*0.1"
+          "temperature": "t*0.1",
+          "effort": 100
         },
         "resolver": {
           "type": "rule",
@@ -2736,8 +2736,8 @@
             }
           },
           "config": {
-            "reasoning": "medium",
-            "temperature": "t*0.3"
+            "temperature": "t*0.3",
+            "effort": 50
           },
           "retries": 3,
           "rewind_on_retry": false,
@@ -4814,8 +4814,8 @@
           }
         ],
         "config": {
-          "reasoning": "low",
-          "temperature": "t*0.2"
+          "temperature": "t*0.2",
+          "effort": 10
         },
         "resolver": {
           "type": "rule",
@@ -5348,8 +5348,8 @@
             }
           },
           "config": {
-            "reasoning": "low",
-            "temperature": "t*0.3"
+            "temperature": "t*0.3",
+            "effort": 0
           },
           "retries": 2,
           "rewind_on_retry": false,
@@ -5505,8 +5505,8 @@
             "no_answer": "failed"
           },
           "config": {
-            "reasoning": "medium",
-            "temperature": "t*0.4"
+            "temperature": "t*0.4",
+            "effort": 50
           },
           "response_shape": "prose",
           "retries": 3,
@@ -5600,8 +5600,8 @@
             "no_answer": "failed"
           },
           "config": {
-            "reasoning": "medium",
-            "temperature": "t*0.4"
+            "temperature": "t*0.4",
+            "effort": 50
           },
           "response_shape": "prose",
           "retries": 3,
@@ -5842,8 +5842,8 @@
             "no_answer": "flush_transient_failure"
           },
           "config": {
-            "reasoning": "high",
-            "temperature": "t*0.4"
+            "temperature": "t*0.4",
+            "effort": 75
           },
           "response_shape": "json_document",
           "retries": 3,
@@ -5944,8 +5944,8 @@
             "no_answer": "flush_transient_failure"
           },
           "config": {
-            "reasoning": "high",
-            "temperature": "t*0.4"
+            "temperature": "t*0.4",
+            "effort": 75
           },
           "retries": 3,
           "rewind_on_retry": false,
@@ -6139,8 +6139,8 @@
           }
         ],
         "config": {
-          "reasoning": "high",
-          "temperature": "t*0.1"
+          "temperature": "t*0.1",
+          "effort": 75
         },
         "resolver": {
           "type": "rule",
@@ -8152,8 +8152,8 @@
             "no_answer": "write_file"
           },
           "config": {
-            "reasoning": "high",
-            "temperature": "t*0.4"
+            "temperature": "t*0.4",
+            "effort": 75
           },
           "response_shape": "code",
           "retries": 3,
@@ -8787,8 +8787,8 @@
           }
         ],
         "config": {
-          "reasoning": "medium",
-          "temperature": "t*0.5"
+          "temperature": "t*0.5",
+          "effort": 50
         },
         "resolver": {
           "type": "rule",
@@ -8928,8 +8928,8 @@
           "input_keys": []
         },
         "config": {
-          "reasoning": "medium",
-          "temperature": "t*1.0"
+          "temperature": "t*1.0",
+          "effort": 50
         },
         "resolver": {
           "type": "rule",
@@ -8997,8 +8997,8 @@
           "input_keys": []
         },
         "config": {
-          "reasoning": "medium",
-          "temperature": "t*0.5"
+          "temperature": "t*0.5",
+          "effort": 50
         },
         "resolver": {
           "type": "rule",
@@ -9071,8 +9071,8 @@
           }
         ],
         "config": {
-          "reasoning": "high",
-          "temperature": "t*0.3"
+          "temperature": "t*0.3",
+          "effort": 75
         },
         "resolver": {
           "type": "rule",
@@ -9154,8 +9154,8 @@
           }
         ],
         "config": {
-          "reasoning": "high",
-          "temperature": "t*0.3"
+          "temperature": "t*0.3",
+          "effort": 75
         },
         "resolver": {
           "type": "rule",
@@ -9533,8 +9533,8 @@
             "no_answer": "plan_setup"
           },
           "config": {
-            "reasoning": "low",
-            "temperature": "t*0.0"
+            "temperature": "t*0.0",
+            "effort": 0
           },
           "retries": 3,
           "rewind_on_retry": false,
@@ -9646,8 +9646,8 @@
             "no_answer": "build_report_failure"
           },
           "config": {
-            "reasoning": "medium",
-            "temperature": "t*0.4"
+            "temperature": "t*0.4",
+            "effort": 50
           },
           "response_shape": "code",
           "retries": 3,
@@ -10285,7 +10285,7 @@
         ],
         "config": {
           "temperature": "t*0.0",
-          "reasoning": "high"
+          "effort": 75
         },
         "resolver": {
           "type": "rule",
@@ -10413,7 +10413,7 @@
         },
         "config": {
           "temperature": "t*0.2",
-          "reasoning": "high"
+          "effort": 75
         },
         "resolver": {
           "type": "rule",
@@ -10518,8 +10518,8 @@
           "input_keys": []
         },
         "config": {
-          "reasoning": "low",
-          "temperature": "t*0.0"
+          "temperature": "t*0.0",
+          "effort": 0
         },
         "resolver": {
           "type": "rule",
@@ -10706,8 +10706,8 @@
           }
         ],
         "config": {
-          "reasoning": "medium",
-          "temperature": "t*0.5"
+          "temperature": "t*0.5",
+          "effort": 50
         },
         "resolver": {
           "type": "rule",
@@ -10921,8 +10921,8 @@
           }
         ],
         "config": {
-          "reasoning": "high",
-          "temperature": "t*0.1"
+          "temperature": "t*0.1",
+          "effort": 75
         },
         "resolver": {
           "type": "rule",
@@ -11109,8 +11109,8 @@
           "terminal_output": "tail"
         },
         "config": {
-          "reasoning": "high",
-          "temperature": "t*0.2"
+          "temperature": "t*0.2",
+          "effort": 75
         },
         "resolver": {
           "type": "rule",
@@ -11625,7 +11625,7 @@
         ],
         "config": {
           "temperature": "t*0.2",
-          "reasoning": "high"
+          "effort": 75
         },
         "resolver": {
           "type": "rule",
@@ -11734,8 +11734,8 @@
           }
         ],
         "config": {
-          "reasoning": "medium",
-          "temperature": "t*0.2"
+          "temperature": "t*0.2",
+          "effort": 50
         },
         "resolver": {
           "type": "rule",
@@ -12068,8 +12068,8 @@
             }
           },
           "config": {
-            "reasoning": "low",
             "temperature": "t*0.3",
+            "effort": 0,
             "max_tokens": 4096
           },
           "retries": 2,
@@ -12210,8 +12210,8 @@
             "no_answer": "failed"
           },
           "config": {
-            "reasoning": "xhigh",
-            "temperature": "t*0.4"
+            "temperature": "t*0.4",
+            "effort": 100
           },
           "retries": 3,
           "rewind_on_retry": false,
@@ -12451,8 +12451,8 @@
             "no_answer": "failed"
           },
           "config": {
-            "reasoning": "low",
-            "temperature": "t*0.0"
+            "temperature": "t*0.0",
+            "effort": 0
           },
           "retries": 3,
           "rewind_on_retry": false,
@@ -12663,8 +12663,8 @@
             }
           },
           "config": {
-            "reasoning": "low",
-            "temperature": "t*0.3"
+            "temperature": "t*0.3",
+            "effort": 0
           },
           "response_shape": "menu_compound",
           "retries": 3,
@@ -13084,8 +13084,8 @@
             }
           },
           "config": {
-            "reasoning": "low",
-            "temperature": "t*1.0"
+            "temperature": "t*1.0",
+            "effort": 0
           },
           "retries": 3,
           "rewind_on_retry": false,
@@ -14486,7 +14486,7 @@
           ]
         },
         "config": {
-          "reasoning": "xhigh",
+          "effort": 100,
           "model": "boss-sonnet",
           "temperature": 0.4,
           "max_tokens": 1024
@@ -15015,8 +15015,8 @@
             }
           },
           "config": {
-            "reasoning": "low",
-            "temperature": "t*0.6"
+            "temperature": "t*0.6",
+            "effort": 0
           },
           "retries": 3,
           "rewind_on_retry": false,
@@ -15466,8 +15466,8 @@
             "no_answer": "search"
           },
           "config": {
-            "reasoning": "low",
-            "temperature": "t*0.6"
+            "temperature": "t*0.6",
+            "effort": 10
           },
           "retries": 3,
           "rewind_on_retry": false,
@@ -15608,8 +15608,8 @@
             "no_answer": "no_results"
           },
           "config": {
-            "reasoning": "low",
-            "temperature": "t*0.6"
+            "temperature": "t*0.6",
+            "effort": 0
           },
           "response_shape": "prose",
           "retries": 3,
@@ -15998,9 +15998,9 @@
             "no_answer": "fan_out_workers"
           },
           "config": {
-            "reasoning": "high",
             "temperature": "t*0.3",
             "max_tokens": 4096,
+            "effort": 75,
             "model": ""
           },
           "response_shape": "json_document",
@@ -16751,8 +16751,8 @@
             "no_answer": "slice_and_write"
           },
           "config": {
-            "reasoning": "high",
-            "temperature": "t*0.4"
+            "temperature": "t*0.4",
+            "effort": 75
           },
           "response_shape": "code",
           "retries": 2,
@@ -17391,9 +17391,9 @@
             "no_answer": "fan_out_workers"
           },
           "config": {
-            "reasoning": "high",
             "temperature": "t*0.3",
             "max_tokens": 4096,
+            "effort": 75,
             "model": ""
           },
           "response_shape": "json_document",
@@ -17591,9 +17591,9 @@
             "no_answer": "lookup_env"
           },
           "config": {
-            "reasoning": "xhigh",
             "temperature": "t*0.2",
             "max_tokens": 16384,
+            "effort": 100,
             "model": ""
           },
           "response_shape": "code",
@@ -24378,8 +24378,8 @@
           }
         ],
         "config": {
-          "reasoning": "medium",
-          "temperature": "t*0.2"
+          "temperature": "t*0.2",
+          "effort": 50
         },
         "resolver": {
           "type": "rule",
@@ -24508,7 +24508,7 @@
         ],
         "config": {
           "temperature": "t*0.4",
-          "reasoning": "high"
+          "effort": 75
         },
         "resolver": {
           "type": "rule",
@@ -24659,7 +24659,7 @@
         ],
         "config": {
           "temperature": "t*0.1",
-          "reasoning": "high"
+          "effort": 75
         },
         "resolver": {
           "type": "rule",
@@ -24844,8 +24844,8 @@
           }
         ],
         "config": {
-          "reasoning": "medium",
-          "temperature": "t*0.1"
+          "temperature": "t*0.1",
+          "effort": 50
         },
         "resolver": {
           "type": "rule",
@@ -24963,7 +24963,7 @@
         ],
         "config": {
           "temperature": "t*0.1",
-          "reasoning": "high"
+          "effort": 75
         },
         "resolver": {
           "type": "rule",
@@ -25181,7 +25181,7 @@
         ],
         "config": {
           "temperature": "t*0.1",
-          "reasoning": "high"
+          "effort": 75
         },
         "resolver": {
           "type": "rule",
@@ -25267,7 +25267,7 @@
         ],
         "config": {
           "temperature": "t*0.1",
-          "reasoning": "high"
+          "effort": 75
         },
         "resolver": {
           "type": "rule",

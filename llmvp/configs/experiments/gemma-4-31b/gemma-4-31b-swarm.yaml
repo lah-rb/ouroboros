@@ -22,12 +22,12 @@ model:
   # RESIDENT cache economics (dev/CACHE_STATE.md matrix): SWA dense — measured full-stack 2026-07-02 (resident-live 37/46 tok turns, hot snapshot forks 1.2s).
   resident_seq_cache: true
   # Per-turn adaptive reasoning via the head swap. Gemma-4 is BIMODAL — the
-  # levels map in formats/gemma.yaml renders high -> <|think|> and low/medium
+  # effort points in formats/gemma.yaml render 100 -> <|think|> and 0
   # -> a token-length-MATCHED padding, so the mid-session splice stays legal
   # (it refuses unequal heads). Requires resident_seq_cache, above.
   reasoning_head_swap: true
   # TRUE is load-bearing for the reasoning toggle: formats/gemma.yaml maps
-  # medium/high -> <|think|> (thinking-ON default; router's low pads it out).
+  # 50-100 -> <|think|> (thinking-ON default; 0-49 pads it out).
   # thinking:false would prefill the already-CLOSED empty thought channel in
   # every generation prompt (prefill_closed_when_disabled), structurally
   # foreclosing reasoning and cancelling the <|think|> head — so the flag must

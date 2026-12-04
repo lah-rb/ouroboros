@@ -54,34 +54,48 @@ thinking:
 
 # The card sets reasoning effort with a `Reasoning strength: <level>` line
 # inside the system block, and recommends high/xhigh for agentic work —
-# which is what Ouroboros runs. Levels are the model's own vocabulary, so
-# the canonical router names map straight through except `low`.
-reasoning:
-  # EQUAL-LENGTH PADDING (2026-08-16, the gemma precedent): the head-swap
-  # requires every level's head to tokenize to the SAME length as the
-  # default static head, and "xhigh" is 2 tokens where low/medium/high are
-  # 1 — measured: "Reasoning strength: low." = 6 tokens, "...xhigh." = 7.
-  # All six xhigh requests in the verified probe were REFUSED on that
-  # mismatch (head 1766 vs static 1765). TWO trailing spaces add exactly
-  # one token (a single space merges into the period token — measured with
-  # this GGUF's own tokenizer, dev session 2026-08-16); one space does
-  # nothing. With the pad, all four levels render 7-token lines and every
-  # head — including the DEFAULT bake, which must be regenerated
-  # (delete data/*.tokens.bin; the builder auto-rebuilds on boot) — lands
-  # equal, which also unlocks the mid-session xhigh SPLICE.
-  levels:
-    low: "low  "
-    medium: "medium  "
-    high: "high  "
+# which is what Ouroboros runs. The four levels are the model's own
+# vocabulary, placed on the effort line (2026-12-04) by the design's default
+# table: low 10, medium 50, high 75, xhigh 100 (the top). The card offers no
+# off setting (thinking is still ~85-92 % of output at low, per the
+# muse-glimmer-30b config), so every point thinks and 0 serves low. A request
+# resolves to the nearest point, a tie to the higher.
+#
+# EQUAL-LENGTH PADDING (2026-08-16, the gemma precedent): the head-swap
+# requires every point's head to tokenize to the SAME length as the default
+# static head, and "xhigh" is 2 tokens where low/medium/high are 1 —
+# measured: "Reasoning strength: low." = 6 tokens, "...xhigh." = 7. All six
+# xhigh requests in the verified probe were REFUSED on that mismatch (head
+# 1766 vs static 1765). TWO trailing spaces add exactly one token (a single
+# space merges into the period token — measured with this GGUF's own
+# tokenizer, dev session 2026-08-16); one space does nothing. With the pad,
+# all four points render 7-token lines and every head — including the
+# DEFAULT bake, which must be regenerated (delete data/*.tokens.bin; the
+# builder auto-rebuilds on boot) — lands equal, which also unlocks the
+# mid-session xhigh SPLICE.
+effort:
+  points:
+    - at: 10
+      think: true
+      line: "low  "
+    - at: 50
+      think: true
+      line: "medium  "
+    - at: 75
+      think: true
+      line: "high  "
     # xhigh: on the card (recommended with high for agentic work), mapped
     # 2026-08-16 when the head-swap port made per-request levels REAL for
     # this family — until then an unmapped level had nothing to ride on.
-    xhigh: "xhigh"
+    - at: 100
+      think: true
+      line: "xhigh"
 
 system_block:
   identity: "You are a helpful AI assistant."
   cutoff: "2026-01-04"
-  reasoning_default: "high"
+  # (reasoning_default "high" lived here until 2026-12-04; it was dead in
+  # practice. The resting head is the config's model.default_effort.)
   channel_directive: "# Valid recipients: \"self\", \"user\"."
   # Mirrors the template's WITH-system-message branch: the supplied system
   # content replaces the identity/cutoff/date preamble entirely, then the

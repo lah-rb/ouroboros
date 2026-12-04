@@ -12,9 +12,9 @@ reader in inference/metadata.py.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class TokenSpec(BaseModel):
@@ -161,16 +161,8 @@ class ThinkingSpec(BaseModel):
     # no combination of the flags above emits. When set, the disabled branch
     # emits this string verbatim and ignores the composition flags.
     prefill_closed_literal: str = ""
-
-    # Per-level think GATE (Step-3.7 mechanics, 2026-07-25): for families
-    # where thinking only happens when the opener is PREFILLED, the
-    # per-turn reasoning level decides the prefill — levels listed here
-    # get the open tag; any other explicit level (the router's `low`)
-    # closes the gate by omitting it. Empty list = legacy behavior (the
-    # config `thinking` flag alone decides), so families/configs that
-    # don't declare it are untouched. Requests without a level always
-    # follow the config flag.
-    gate_levels: list[str] = Field(default_factory=list)
+    # (gate_levels — the per-level think GATE — lived here until 2026-12-04.
+    # It is each effort point's `think` now; see EffortPoint.)
 
 
 class SystemBlockSpec(BaseModel):
@@ -178,11 +170,15 @@ class SystemBlockSpec(BaseModel):
 
     identity: str = "You are a helpful assistant."
     cutoff: str = ""
-    reasoning_default: str = "medium"
+    # (reasoning_default — the config-less fallback level — lived here until
+    # 2026-12-04, dead in practice since the 2026-08-03 routing rule. The
+    # effort points carry every line, the resting head's included: the
+    # config's model.default_effort picks it.)
     # Optional reasoning-effort line rendered ABOVE the system content for
     # families that express effort as a top-of-system prefix (Step/chatml).
-    # A format string consuming {reasoning}; empty = no prefix. Collapses to
-    # "" whenever the resolved reasoning level is empty (e.g. generic Qwen).
+    # A format string consuming {reasoning} — the resolved effort point's
+    # `line`; empty = no prefix. Collapses to "" whenever the resolved line
+    # is empty (DeepSeek-V4.1's chat mode, generic Qwen).
     reasoning_prefix: str = ""
     channel_directive: str = ""
     template: str  # Python format string with {identity}, {cutoff}, etc.
@@ -191,40 +187,132 @@ class SystemBlockSpec(BaseModel):
     # system message. Mistral/tekken always emits
     #   [MODEL_SETTINGS]{"reasoning_effort": "none"|"high"}[/MODEL_SETTINGS]
     # there; it is both required for template fidelity and the model's
-    # reasoning toggle. Consumes {reasoning}, which the ReasoningSpec level
-    # map resolves, so it doubles as the adaptive-thinking actuator.
+    # reasoning toggle. Consumes {reasoning} — the resolved effort point's
+    # `line` (it was the retired reasoning.levels map's text until 2026-12-04) —
+    # so it doubles as the adaptive-thinking actuator.
     post_system: str = ""
 
 
-class ReasoningSpec(BaseModel):
-    """How a family expresses the CANONICAL reasoning levels.
+# ── The effort line (2026-12-04, dev/effort_line/DESIGN.md) ─────────────
+# A request asks for reasoning as ONE integer, 0–100: 0 = no thinking
+# wherever the model can switch it off, 100 = the model's most. Each family
+# says where its native settings sit on that line; formats/effort.py
+# resolves a request to one of them (the ONE resolution function every
+# render site uses). Replaces reasoning.levels + thinking.gate_levels.
 
-    The agent-side router always speaks the canonical names (low/medium/high —
-    see agent/reasoning_router.py). This map lets each family decide what text
-    each canonical level renders to, so the router, its trained artifact, and
-    the high-steps list stay model-agnostic.
 
-    ``levels`` maps canonical level -> the text substituted for {reasoning}.
-    Empty (the default) means IDENTITY: the level name is used verbatim, which
-    is harmony's behavior (``Reasoning: high``) — so omitting this block leaves
-    existing families byte-identical.
+class EffortPoint(BaseModel):
+    """One native setting of the model, placed on the 0–100 line.
 
-    BIMODAL families collapse: a model with only thinking-on/off maps two
-    canonical levels onto the same text (e.g. low+medium -> off-text,
-    high -> on-text). Distinct pinned heads are deduped by rendered TEXT, so a
-    bimodal family costs one extra head, not two.
+    ``think``: whether the generation prompt opens thinking (the gate).
+    ``line``: the text the family puts in its reasoning slot — substituted
+    for ``{reasoning}`` in ``system_block.reasoning_prefix`` /
+    ``post_system`` / ``template`` (harmony's inline ``Reasoning:`` value).
+    Empty = nothing (the prefix and post_system collapse).
+
+    History (until 2026-12-04 two fields did this job, both retired):
+    ``reasoning.levels`` mapped the router's canonical level names to each
+    family's text (absent = identity, the level name itself), and
+    ``thinking.gate_levels`` listed the levels whose generation prompt
+    prefilled the opener (Step-3.7 mechanics, 2026-07-25; RANK-ordered from
+    2026-08-22, so xhigh opened every gate). A point's ``line`` and
+    ``think`` are those two, placed on the line instead of named.
+
+    BIMODAL families collapse: a model with only thinking-on/off is two
+    points, and two points may carry the SAME line (qwen38's low sentence at
+    10 and 50, tekken's "none" at 0 and 50). Pinned heads are deduped by
+    rendered text, so a collapse costs no extra head.
 
     LENGTH INVARIANT: the mid-session head splice
-    (llama_cpp_backend._splice_reasoning_head) replaces only the head span and
-    is sound ONLY when the current and target heads tokenize to the SAME
-    length — otherwise the session body above it shifts. It verifies this per
-    call and refuses a mismatched splice, so a bad map degrades to "no swap",
-    never to corruption. Families whose native toggle is an insert/delete
-    (Gemma-4's `<|think|>`) must therefore PAD the off-state to equal token
-    length; see formats/gemma.yaml.
-    """
+    (llama_cpp_backend._splice_reasoning_head) replaces only the head span
+    and is sound ONLY when the current and target heads tokenize to the SAME
+    length — otherwise the session body above it shifts. It verifies this
+    per call and refuses a mismatched splice, so a bad line set degrades to
+    "no swap", never to corruption. Families whose native toggle is an
+    insert/delete (Gemma-4's ``<|think|>``) must therefore PAD the off line
+    to equal token length; see formats/gemma.yaml."""
 
-    levels: dict[str, str] = Field(default_factory=dict)
+    model_config = {"extra": "forbid"}
+
+    at: int = Field(ge=0, le=100)
+    think: bool
+    line: str = ""
+
+
+class EffortRange(BaseModel):
+    """Every integer in [lo, hi] is native (DeepSeek-V4.1's 1–100 effort):
+    the line is ``line`` with ``{effort}`` filled in, ``think`` is this."""
+
+    model_config = {"extra": "forbid"}
+
+    lo: int = Field(ge=0, le=100)
+    hi: int = Field(ge=0, le=100)
+    think: bool
+    line: str
+
+    @model_validator(mode="after")
+    def _ordered(self):
+        if self.lo > self.hi:
+            raise ValueError(f"effort.range lo {self.lo} > hi {self.hi}")
+        return self
+
+    def contains(self, effort: int) -> bool:
+        return self.lo <= effort <= self.hi
+
+    def render(self, effort: int) -> str:
+        # str.replace, not str.format: a line may carry literal braces.
+        return self.line.replace("{effort}", str(int(effort)))
+
+
+class EffortSpec(BaseModel):
+    """Where a family's native settings sit on the effort line."""
+
+    model_config = {"extra": "forbid"}
+
+    points: list[EffortPoint] = Field(min_length=1)
+    range: Optional[EffortRange] = None
+
+    @field_validator("points")
+    @classmethod
+    def _sorted_unique(cls, v: list) -> list:
+        ats = [p.at for p in v]
+        if len(set(ats)) != len(ats):
+            raise ValueError(f"effort.points: duplicate `at` in {ats}")
+        return sorted(v, key=lambda p: p.at)
+
+    @model_validator(mode="after")
+    def _no_point_inside_range(self):
+        # A point inside the range could never be served (the range wins):
+        # dead configuration that reads as live — refuse it.
+        if self.range is not None:
+            shadowed = [p.at for p in self.points if self.range.contains(p.at)]
+            if shadowed:
+                raise ValueError(
+                    f"effort.points {shadowed} lie inside effort.range "
+                    f"[{self.range.lo}, {self.range.hi}] and could never be served"
+                )
+        return self
+
+    @property
+    def top(self) -> int:
+        """The highest effort the family declares (thinking: "on" serves it)."""
+        hi = max(p.at for p in self.points)
+        return max(hi, self.range.hi) if self.range else hi
+
+    @property
+    def bottom(self) -> int:
+        """The lowest effort the family declares (thinking: "off" serves it)."""
+        lo = min(p.at for p in self.points)
+        return min(lo, self.range.lo) if self.range else lo
+
+    @property
+    def gated(self) -> bool:
+        """Settings disagree on ``think``: thinking is switched per turn by
+        the generation-prompt gate (gemma, deepseek41), not by the head."""
+        thinks = {p.think for p in self.points}
+        if self.range is not None:
+            thinks.add(self.range.think)
+        return len(thinks) > 1
 
 
 class TraitsSpec(BaseModel):
@@ -272,4 +360,46 @@ class FormatSchema(BaseModel):
     traits: TraitsSpec = Field(default_factory=TraitsSpec)
     generation: GenerationSpec = Field(default_factory=GenerationSpec)
     turn_transition: TurnTransitionSpec = Field(default_factory=TurnTransitionSpec)
-    reasoning: ReasoningSpec = Field(default_factory=ReasoningSpec)
+    # Where the family's native reasoning settings sit on the 0–100 effort
+    # line. REQUIRED: every family declares its points (wave 2 of the effort
+    # line, 2026-12-04, converted the last ones and retired the transition
+    # shim that derived points from the old level map).
+    effort: EffortSpec
+
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_the_retired_level_fields(cls, data):
+        """The level map, the gate list and the fallback level were retired
+        on 2026-12-04. Refuse them by name rather than ignore them: a yaml
+        that still carries one would read as live while doing nothing (one
+        source of truth — the effort block)."""
+        if not isinstance(data, dict):
+            return data
+        family = data.get("family", "?")
+        retired = []
+        if "reasoning" in data:
+            retired.append("reasoning.levels")
+        thinking = data.get("thinking")
+        if isinstance(thinking, dict) and "gate_levels" in thinking:
+            retired.append("thinking.gate_levels")
+        sb = data.get("system_block")
+        if isinstance(sb, dict) and "reasoning_default" in sb:
+            retired.append("system_block.reasoning_default")
+        if retired:
+            raise ValueError(
+                f"{family}: {', '.join(retired)} retired on 2026-12-04 — "
+                "declare the family's settings as an `effort:` block "
+                "(dev/effort_line/DESIGN.md)"
+            )
+        return data
+
+    @property
+    def effort_slot(self) -> bool:
+        """Whether a point's ``line`` can reach the rendered head at all —
+        a reasoning_prefix, a post_system block, or ``{reasoning}`` in the
+        system template (harmony). A family without one renders the same
+        head at every effort, so a pinned head per point would be waste."""
+        sb = self.system_block
+        return bool(sb.reasoning_prefix or sb.post_system) or (
+            "{reasoning}" in sb.template
+        )

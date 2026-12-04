@@ -80,7 +80,7 @@ def maybe_generate_tools_txt(knowledge_dir: Path, emit: Emit = _silent) -> None:
 def static_input_paths(config, persona: str = "default") -> list[Path]:
     """On-disk inputs whose modification invalidates the token cache: the
     persona file, every file under ``knowledge/``, and the active config
-    (captures family / thinking_mode / model-path edits). The auto-generated
+    (captures family / default_effort / model-path edits). The auto-generated
     ``tools.txt`` lives under ``knowledge/`` and is covered there."""
     paths: list[Path] = []
     persona_file, _ = _resolve_persona(config, persona)
@@ -153,20 +153,23 @@ def build_static_tokens(
     config,
     *,
     emit: Emit = _silent,
-    reasoning: str | None = "__default__",
+    effort: int | None = None,
     persona: str = "default",
 ) -> list[int]:
     """Render the static prefix and tokenize it with the active model's
     tokenizer. Returns the token id list; writes nothing.
 
-    ``reasoning`` overrides the harmony reasoning level for building an
-    alternate-level head (the reasoning HEAD-SWAP warmup). The sentinel
-    ``"__default__"`` uses ``config.model.thinking_mode`` (the normal build);
-    pass ``"low"``/``"medium"``/``"high"`` to render that level instead.
+    ``effort`` picks the head's effort point (formats/effort.py). None = the
+    normal build: ``config.model.default_effort``'s point (it was
+    ``thinking_mode``'s level until 2026-12-04). An int builds an
+    alternate head (the reasoning HEAD-SWAP warmup pins one per distinct
+    point line). Resolved against THIS config's model block, not the active
+    one, so a secondary's head follows its own policy and points.
 
     ``persona`` selects the SOUL source: "default" = the legacy
     ``prompt.persona_file``; any other name resolves through the config's
     ``personas`` map (multi-persona pooling — SOUL per pool slot)."""
+    from formats.effort import resolve_effort
     from formats.registry import get_renderer
     from formats.renderer import join_segments
     from inference.tokenizer import create_tokenizer, tokenize_segments
@@ -202,10 +205,11 @@ def build_static_tokens(
 
     # Render as (text, is_framing) segments so framing tokenizes as canonical
     # special tokens while persona/tools content stays plain text.
-    _reasoning = config.model.thinking_mode if reasoning == "__default__" else reasoning
+    _point = resolve_effort(renderer.s, effort, model_cfg=config.model)
+    emit(f"🧠 Head effort: {_point.describe()}")
     static_segments = renderer.render_system_segments(
         persona=persona_text,
-        reasoning=_reasoning,
+        effort=_point,
         tools=tools,
         # Per-model BOS override (config.model.template_bos); None defers to
         # the family spec. Mistral builds disagree — see ModelConfig.

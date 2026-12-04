@@ -56,7 +56,11 @@ CONDENSE_PROMPT = load_prompt_text("deep_search/condense")
 # condense session to LOW effort (server forks the low head at turn 0), plus a low
 # temperature + a token cap. Servers/models without the head-swap ignore
 # "reasoning" (Optional field) and fall back to their default level — still bounded.
-_CONDENSE_CFG = {"reasoning": "low", "temperature": "t*0.2", "max_tokens": 512}
+# EFFORT 0 since 2026-12-04 (dev/effort_line): "low" was chosen here to mean "do
+# not deliberate" (a distillation under a 512-token cap), which on the gate
+# families it already did; 0 now asks that of every family that can switch
+# thinking off, and the rest serve their shallowest setting.
+_CONDENSE_CFG = {"effort": 0, "temperature": "t*0.2", "max_tokens": 512}
 
 CONCLUDE_SEARCH_PROMPT = load_prompt_text("deep_search/conclude")
 
@@ -259,7 +263,8 @@ async def action_condense_results(step_input: StepInput) -> StepOutput:
 
     # Distill in an EPHEMERAL low-reasoning session: the raw hits go into a
     # throwaway session (never the main search session), and the reasoning
-    # HEAD-SWAP (reasoning=low in _CONDENSE_CFG) steers it to low effort at turn 0.
+    # HEAD-SWAP (effort=0 in _CONDENSE_CFG, formerly reasoning=low) steers it to
+    # the least effort at turn 0.
     #
     # BUSY-SKIP (2026-08-07): the ephemeral session is a SECOND concurrent
     # inference session, which a limit=1 pool can never grant while the main

@@ -194,9 +194,10 @@ def test_a_remote_paddle_restart_mid_request_is_a_toolchain_fault():
 
 
 @pytest.mark.asyncio
-async def test_run_vision_sends_a_reasoning_level_only_when_asked(tmp_path):
+async def test_run_vision_sends_an_effort_only_when_asked(tmp_path):
     """A level opens the model's thinking channel server-side (LLMVP,
-    2026-10-02); without one the request is byte-identical to before."""
+    2026-10-02); without one the request is byte-identical to before. The
+    level is an `effort` since 2026-12-04, and 0 is a request too."""
     from agent.effects.inference import InferenceEffect, InferenceResult
 
     img = tmp_path / "p.png"
@@ -213,7 +214,9 @@ async def test_run_vision_sends_a_reasoning_level_only_when_asked(tmp_path):
 
     fx._get_client = _client  # type: ignore[method-assign]
     fx._request_with_health_watchdog = _send  # type: ignore[method-assign]
-    await fx.run_vision("judge", str(img), reasoning="medium")
+    await fx.run_vision("judge", str(img), effort=50)
     await fx.run_vision("describe", str(img))
-    assert sent[0]["reasoning"] == "medium"
-    assert "reasoning" not in sent[1]
+    await fx.run_vision("no thinking", str(img), effort=0)
+    assert sent[0]["effort"] == 50 and "reasoning" not in sent[0]
+    assert "effort" not in sent[1] and "reasoning" not in sent[1]
+    assert sent[2]["effort"] == 0

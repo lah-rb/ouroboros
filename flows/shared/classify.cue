@@ -93,7 +93,10 @@ classify: #FlowDefinition & {
 			}
 			turn: #Turn & {
 				// LOW: workspace-scout menu pick — dev/REASONING_DEPTH_POLICY_2026-08-16.md
-				config: reasoning: "low"
+				// EFFORT 0 (2026-12-04, dev/effort_line): this low meant "do not
+				// think" (a scout menu pick) — the gate families already served it as thinking
+				// OFF; 0 asks that of every family that can switch it off.
+				config: effort: 0
 				response_shape: "menu_compound"
 				sections: [
 					{type: "instruction", template: "classify/explore_instruction"},

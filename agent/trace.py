@@ -18,6 +18,8 @@ import time
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 
+from agent.effort import coerce_effort
+
 
 def trace_enabled(effects) -> bool:
     """Whether an effects object can receive trace events.
@@ -332,7 +334,12 @@ class InferenceCall(TraceEvent):
     # Resolved reasoning level for this call ("" = server default). Set from
     # config_overrides["reasoning"] (cue-authored or adaptive router) so token
     # breakdowns can attribute decode cost to reasoning effort per step.
-    reasoning: str = ""
+    # 2026-12-04 (dev/effort_line): the level became `effort`, the integer
+    # 0-100 the call ASKED for (None = server default; 0 = no thinking). An
+    # LLMVP that predates the field is sent the legacy name derived from it,
+    # so this stays the request, whichever form went on the wire. History
+    # rows written before then carry the old name in `reasoning`.
+    effort: int | None = None
     # ── Identity and outcome (history store columns) ──────────────────
     # Where in the run this call sat: the step's visit count, the retry
     # index within the step, and the goal it served.
@@ -387,6 +394,20 @@ def _turn_temperature(result, cfg: dict) -> float | None:
         if isinstance(v, (int, float)) and not isinstance(v, bool):
             return float(v)
     return None
+
+
+def _call_effort(cfg: dict) -> int | None:
+    """The effort a call asked for (None = nothing asked). A legacy
+    `reasoning` name still in a config is read through the fixed table, as
+    the inference effect sends it; a value nothing could send records None
+    rather than failing the trace."""
+    value = cfg.get("effort")
+    if value is None:
+        value = cfg.get("reasoning")
+    try:
+        return coerce_effort(value)
+    except ValueError:
+        return None
 
 
 def _safe_int(value) -> int:
@@ -463,7 +484,7 @@ def build_inference_call(
         flow_key=str(flow_key or getattr(result, "flow_key", "") or ""),
         prefill_ms=_safe_float(getattr(result, "prefill_ms", 0.0)),
         decode_ms=_safe_float(getattr(result, "decode_ms", 0.0)),
-        reasoning=str(cfg.get("reasoning", "") or ""),
+        effort=_call_effort(cfg),
         request_id=str(getattr(result, "request_id", "") or ""),
         session_id=session_id or "",
         session_turn_id=getattr(result, "session_turn_id", None),

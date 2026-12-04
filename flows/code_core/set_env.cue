@@ -62,7 +62,10 @@ set_env: #FlowDefinition & {
 					no_answer: "failed"
 				}
 				// LOW: reports which tools exist on PATH — pure observation.
-				config: reasoning:   "low"
+				// EFFORT 0 (2026-12-04, dev/effort_line): this low meant "do not
+				// think" (pure observation) — the gate families already served it as thinking
+				// OFF; 0 asks that of every family that can switch it off.
+				config: effort:      0
 				config: temperature: "t*0.0"
 				retries: 3
 			}

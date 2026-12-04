@@ -243,21 +243,66 @@ class ModelConfig(BaseModel):
     # mistral-medium true. When false, every reasoning surface is
     # suppressed — no dial line, no opener, levels inert.
     thinking_available: bool = True
-    # thinking: the POLICY (ternary).
-    #   "on"          -> every request routes to the family's HIGHEST level
-    #                    (canonical high). Always think; never adapt.
-    #   "off"         -> every request routes to the LOWEST (canonical low:
-    #                    gpt-oss 'Reasoning: low', hy3 'no_think', qwen the
-    #                    pre-closed block).
-    #   "per_request" -> the request's level is honored; a request WITHOUT a
-    #                    level routes to the LOWEST (None -> low, never
-    #                    medium) — adaptive serving consults the router.
+    # thinking: the POLICY (ternary). Resolved by formats/effort.py.
+    #   "on"          -> every request serves the family's HIGHEST effort
+    #                    point. Always think; never adapt.
+    #   "off"         -> every request serves the LOWEST point with the
+    #                    think gate closed (gpt-oss 'Reasoning: low', hy3
+    #                    'no_think', qwen the pre-closed block).
+    #   "per_request" -> the request's effort is honored; a request WITHOUT
+    #                    one gets default_effort (unset -> 0, the cheapest
+    #                    point) — adaptive serving consults the router.
     # Legacy bools are coerced: true -> "on", false -> "off".
     thinking: str = "per_request"
-    # Reasoning effort level rendered as a "Reasoning: <level>" line in the
-    # system block (harmony + Step/chatml). None → use the family default.
-    # Inert for binary families (tekken/Mistral use the `thinking` bool only).
+    # ── THE EFFORT LINE (2026-12-04, dev/effort_line/DESIGN.md) ─────────
+    # default_effort: the effort (0-100) an unrouted request gets AND the
+    # point the cached static head is built at (the resting head on
+    # SEQ_STATIC between head swaps). None -> 0. Gate families (gemma,
+    # deepseek41) keep a per-turn gate, but their HEAD is this point's for
+    # the whole server: gemma needs >= 50 to keep <|think|> in the head;
+    # deepseek41 writes its effort line only when this lands in 1-100.
+    default_effort: Optional[int] = None
+    # effort_points: override the FAMILY's effort points for this model
+    # (the same shape as a format yaml's `effort.points`: a list of
+    # {at, think, line}); the family's native range, if any, stays. For a
+    # model whose card places its settings differently from its family's.
+    effort_points: Optional[List[Any]] = None
+    # DEPRECATED ALIAS (transition; wave 2 rewrites the configs): the old
+    # default-head LEVEL name. Mapped through formats.effort.LEGACY_NAMES
+    # into default_effort when default_effort is unset (low 10, medium 50,
+    # high 75, xhigh/max 100). It was "a reasoning effort level rendered as
+    # a 'Reasoning: <level>' line in the system block (harmony +
+    # Step/chatml); None -> the family default; inert for binary families".
     thinking_mode: Optional[str] = None
+
+    @field_validator("default_effort", mode="before")
+    @classmethod
+    def _validate_default_effort(cls, v):
+        if v is None:
+            return None
+        if isinstance(v, bool) or not isinstance(v, int):
+            raise ValueError(f"default_effort must be an integer 0-100, got {v!r}")
+        if not 0 <= v <= 100:
+            raise ValueError(f"default_effort must be within 0-100, got {v}")
+        return v
+
+    @field_validator("effort_points", mode="before")
+    @classmethod
+    def _validate_effort_points(cls, v):
+        # Validated by the format schema's own shape (formats/schema.py) so a
+        # config override and a family yaml can never accept different
+        # things. Imported here, not at module level: this module's BaseModel
+        # namespace is what reference.yaml's coverage test walks.
+        if v is None:
+            return None
+        from formats.schema import EffortSpec
+
+        if not isinstance(v, list):
+            raise ValueError(
+                "effort_points must be a list of {at, think, line} points "
+                f"(a format yaml's effort.points), got {type(v).__name__}"
+            )
+        return list(EffortSpec(points=v).points)
 
     @field_validator("thinking", mode="before")
     @classmethod
@@ -460,14 +505,16 @@ class ModelConfig(BaseModel):
     context_refresh_drain_s: float = 0.0
 
     # Per-request reasoning HEAD-SWAP (OPT-IN, default off). When on (+ resident
-    # cache active + a thinking family), warmup builds a system head per reasoning
-    # level (low/medium/high) on a reserved seq band ABOVE the snapshot band, and a
-    # session turn carrying `reasoning=<level>` forks that level's head onto the
-    # live seq at turn 0 — so a caller (e.g. deep_search condense) can run a whole
-    # session at LOW reasoning without a server restart. seq_cp only (no
-    # save_state). The default level (`thinking_mode`) reuses SEQ_STATIC, so only
-    # the OTHER levels get a pinned head. Mid-session per-turn swap (the adaptive
-    # decision layer) is a follow-up; this ships the turn-0/session install.
+    # cache active + a family whose effort points render distinct lines into
+    # the head), warmup builds a system head per distinct effort-point LINE on
+    # a reserved seq band ABOVE the snapshot band, and a session turn carrying
+    # `effort` forks the head its point renders onto the live seq at turn 0 —
+    # so a caller (e.g. deep_search condense) can run a whole session at a low
+    # effort without a server restart. seq_cp only (no save_state). The
+    # default point (`default_effort`; it was `thinking_mode`'s level) reuses
+    # SEQ_STATIC, so only the OTHER lines get a pinned head. A value inside a
+    # family's native range (deepseek41) has no pinned head. Gate families
+    # stand the session machinery down (llama_cpp_backend).
     reasoning_head_swap: bool = False
 
     # ── VISION ────────────────────────────────────────────────────────
@@ -591,18 +638,32 @@ class ModelConfig(BaseModel):
             )
         return normalized
 
+    # ── DEPRECATED ALIAS: thinking_mode -> default_effort (transition) ──
     @field_validator("thinking_mode")
     @classmethod
     def _validate_thinking_mode(cls, v: Optional[str]) -> Optional[str]:
         if v is None:
             return None
+        from formats.effort import LEGACY_NAMES
+
         normalized = v.strip().lower()
-        allowed = {"none", "low", "medium", "high"}
-        if normalized not in allowed:
+        if normalized not in LEGACY_NAMES:
             raise ValueError(
-                f"thinking_mode must be one of {sorted(allowed)} or null, got {v!r}"
+                f"thinking_mode (deprecated: use default_effort) must be one of "
+                f"{sorted(LEGACY_NAMES)} or null, got {v!r}"
             )
         return normalized
+
+    @model_validator(mode="after")
+    def _thinking_mode_alias(self):
+        # The old default-head level becomes default_effort through THE one
+        # legacy table. Both stated: default_effort is the real field and
+        # wins; the old name is ignored (it is a spelling, not a policy).
+        if self.default_effort is None and self.thinking_mode is not None:
+            from formats.effort import LEGACY_NAMES
+
+            self.default_effort = LEGACY_NAMES[self.thinking_mode]
+        return self
 
 
 class PromptConfig(BaseModel):

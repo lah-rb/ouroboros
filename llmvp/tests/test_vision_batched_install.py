@@ -553,11 +553,10 @@ def test_the_vision_prompt_forces_the_answer_channel_only_without_a_level():
         bare
         == "<|start|>user<|message|>see <m><|eot|><|start|>assistant to=user<|message|>"
     )
-    opened = render_vision_prompt(
-        "muse-glimmer", "", "see <m>", "<m>", 1, reasoning="medium"
-    )
-    # the LEVEL follows the server's thinking mode (resolve_thinking: "on"
-    # renders high whatever was asked); the CHANNEL opening is what matters
+    opened = render_vision_prompt("muse-glimmer", "", "see <m>", "<m>", 1, effort=50)
+    # the LINE follows the server's thinking policy (resolve_effort: "on"
+    # renders the top point whatever was asked); the CHANNEL opening is what
+    # matters
     assert opened.startswith("<|start|>system<|message|>Reasoning strength: ")
     assert '# Valid recipients: "self", "user".' in opened
     assert opened.endswith("<|start|>assistant"), "the model chooses to=self itself"
@@ -586,7 +585,7 @@ async def test_an_explicit_level_returns_the_final_channel_only(monkeypatch):
     monkeypatch.setattr(ci, "_get_fsm_family", lambda: "muse-glimmer")
     rig = _vision_rig(monkeypatch, _gen)
     out = await ci._run_vision_batched(
-        rig.backend, rig.mcfg, rig.msgs, 100, None, "medium", [], 100, 1.0
+        rig.backend, rig.mcfg, rig.msgs, 100, None, 50, [], 100, 1.0
     )
     assert out.text == "VERDICT: ok"
     assert rig.prompts[-1].endswith("<|start|>assistant")

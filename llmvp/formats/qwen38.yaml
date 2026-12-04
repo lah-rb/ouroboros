@@ -28,33 +28,40 @@
 #     {%- endif %}
 #     ... not in ('xhigh','medium','low') -> raise_exception
 #
-# so our canonical `high` and `xhigh` both render the xhigh sentence. That is
-# the model's own collapse, not ours. Default effort is xhigh.
+# so our `high` (75) and `xhigh` (100) both render the xhigh sentence. That
+# is the model's own collapse, not ours. Default effort is xhigh.
 #
 # THE OFFICIAL "MEDIUM" EMITS NOTHING — it is the neutral baseline: no
 # sentence, no blank line, an untouched system message (reasoning_prefix
-# collapses on an empty level). CANONICAL medium no longer maps to it: the
-# neutral measured near-xhigh depth live, so it collapses onto low — see the
-# reasoning block below. The neutral remains the unrouted default.
+# collapses on an empty line). CANONICAL medium (50) no longer maps to it:
+# the neutral measured near-xhigh depth live, so it collapses onto low — see
+# the effort block below. The neutral was meant to remain the unrouted
+# default (reasoning_default ""), but that fallback was dead from 2026-08-03
+# (an unrouted request resolved to low first), and since 2026-12-04 no point
+# renders it.
 #
 # LOW IS SHALLOW, NOT OFF. Its sentence asks for brief thinking; the <think>
-# opener is still prefilled. So this family declares NO gate_levels: the effort
-# dial does not gate thinking, and only the config `thinking` flag turns it off
-# (via prefill_closed_literal). This is the opposite of qwen.yaml, which HAD to
-# spend gate_levels to give `low` a meaning because 3.5/3.6 had no depth dial.
-# Same shape as step-3.7: always-on thinking with a depth dial.
+# opener is still prefilled. So until 2026-12-04 this family declared NO
+# gate_levels: the depth dial did not gate thinking, and only the config
+# `thinking` flag turned it off (via prefill_closed_literal). This is the
+# opposite of qwen.yaml, which HAD to spend gate_levels to give `low` a
+# meaning because 3.5/3.6 had no depth dial. Same shape as step-3.7:
+# always-on thinking with a depth dial. On the effort line low stays shallow
+# (10, thinks); the template's own enable_thinking=false form is the 0 point
+# (no sentence — the template writes the effort sentence only when thinking
+# is on — and the pre-closed literal), so "no thinking" can be asked for.
 #
-# HEAD-SWAP LIMITATION (deliberate). The levels are prose sentences of very
-# different token lengths (xhigh ~40, low ~20, medium 0), so the mid-session
+# HEAD-SWAP LIMITATION (deliberate). The lines are prose sentences of very
+# different token lengths (xhigh ~40, low ~20, off 0), so the mid-session
 # splice's equal-length check refuses a swap and the session keeps the head it
-# baked at turn 0 — the documented fail-safe in ReasoningSpec, not corruption.
+# baked at turn 0 — the documented fail-safe (EffortPoint), not corruption.
 # Turn-0 forking (the common path) works normally. Whitespace-padding to equal
 # length, as gemma/muse do for their one-token dials, is not viable across a
 # 40-token spread and would be off-distribution.
 #
 # Byte-parity with the official template is pinned by
 # test_qwen38_rendering_matches_official_template (llmvp/tests/test_config.py)
-# across all four canonical levels plus thinking-off.
+# at every point (the efforts of the four old levels plus 0, thinking-off).
 #
 # Reference: dev/qwen38_chat_template.jinja (embedded in the GGUF)
 
@@ -79,20 +86,23 @@ thinking:
   close_tag: "</think>"
   # Official disabled branch, byte-exact: two newlines inside, two trailing.
   # No composition of the boolean flags emits this (see ThinkingSpec).
+  # Rendered at the effort block's 0 point and under the policy "off".
   prefill_closed_literal: "<think>\n\n</think>\n\n"
-  # NO gate_levels — see the header. Effort and on/off are independent axes,
-  # so every level keeps the opener and the config flag alone decides off.
+  # (NO gate_levels until 2026-12-04 — see the header: every level kept the
+  # opener and the config flag alone decided off. The 0 point is the off
+  # form now; 10-100 keep the opener.)
 
 system_block:
   identity: "You are a helpful assistant."
-  # Unrouted requests get the NEUTRAL baseline (medium = no sentence), not
-  # Qwen's own xhigh default. Deliberate: the router sends an explicit level on
-  # every flow step, so this governs only ad-hoc calls, and inheriting xhigh
-  # there would silently prepend a "think carefully, validate assumptions,
-  # consider alternatives" instruction to work that never asked for depth.
-  # Matches the "" convention already used by qwen.yaml and chatml.yaml.
-  reasoning_default: ""
-  # The level map carries the whole sentence, so the prefix is just the
+  # (reasoning_default "" lived here until 2026-12-04, meant to give
+  # unrouted requests the NEUTRAL baseline rather than Qwen's own xhigh
+  # default — inheriting xhigh there would silently prepend a "think
+  # carefully, validate assumptions, consider alternatives" instruction to
+  # work that never asked for depth. It was dead from 2026-08-03. An unrouted
+  # request now gets the config's model.default_effort, 0 when unset; the
+  # production qwen38 configs run thinking "on" / "off", which serve the top
+  # and bottom points.)
+  # The point's line carries the whole sentence, so the prefix is just the
   # separator the official template puts between it and the system content.
   reasoning_prefix: "{reasoning}\n\n"
   channel_directive: ""
@@ -118,27 +128,47 @@ turn_transition:
   # runaway. See chatml.yaml's note.
   after_generation: "<|im_end|>"
 
-reasoning:
-  # Verbatim from the official template. Whitespace and wording are the trained
-  # shape — do not paraphrase.
-  #
-  # CANONICAL medium COLLAPSES ONTO low (2026-08-18, measured on the first
-  # tier arm). The official template's own "medium" is the EMPTY neutral
-  # baseline — and this checkpoint's unconstrained default is nearly as deep
-  # as xhigh: live means 8,939 CoT tokens at neutral vs 10,180 at xhigh
-  # (the onboarding probe agreed at ~80%). The family has no genuine middle —
-  # its dial is [brief | deep | slightly-deeper] — so mapping canonical
-  # medium to the neutral gave every planning-tier step near-xhigh depth
-  # (one charter-authoring turn hit 25,233 CoT tokens) and the arm ran at
-  # 1.3 cyc/h. The low sentence is ELASTIC, not a mute: live median 0 but
-  # stretched to 3,561 tokens when the task demanded — the right shape for
-  # the planning tier. This is the documented ReasoningSpec bimodal
-  # collapse; the true neutral remains reachable only as the unrouted
-  # default (reasoning_default "").
-  # Token lengths (model tokenizer): low 25 · neutral 0 · xhigh 37 — the
-  # equal-length splice constraint is inert under session_full_replay.
-  levels:
-    low: "Reasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration."
-    medium: "Reasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration."
-    high: "Reasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer."
-    xhigh: "Reasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer."
+# THE DIAL ON THE EFFORT LINE (2026-12-04) — the operator's own example
+# ("Qwen 3.8: 0||10||50||75||100"):
+#     0    thinking off: no sentence + the pre-closed literal (the template's
+#          enable_thinking=false form)
+#     10   low     -> the low sentence
+#     50   medium  -> the low sentence (the measured collapse, below)
+#     75   high    -> the xhigh sentence (the TEMPLATE aliases high -> xhigh)
+#     100  xhigh   -> the xhigh sentence (the family's top; policy "on")
+# A request resolves to the nearest point, a tie to the higher.
+#
+# Verbatim from the official template. Whitespace and wording are the trained
+# shape — do not paraphrase.
+#
+# CANONICAL medium COLLAPSES ONTO low (2026-08-18, measured on the first
+# tier arm). The official template's own "medium" is the EMPTY neutral
+# baseline — and this checkpoint's unconstrained default is nearly as deep
+# as xhigh: live means 8,939 CoT tokens at neutral vs 10,180 at xhigh
+# (the onboarding probe agreed at ~80%). The family has no genuine middle —
+# its dial is [brief | deep | slightly-deeper] — so mapping canonical
+# medium to the neutral gave every planning-tier step near-xhigh depth
+# (one charter-authoring turn hit 25,233 CoT tokens) and the arm ran at
+# 1.3 cyc/h. The low sentence is ELASTIC, not a mute: live median 0 but
+# stretched to 3,561 tokens when the task demanded — the right shape for
+# the planning tier. This is the documented bimodal collapse (two points,
+# one line); the true neutral is not placed on the line at all.
+# Token lengths (model tokenizer): low 25 · neutral/off 0 · xhigh 37 — the
+# equal-length splice constraint is inert under session_full_replay.
+effort:
+  points:
+    - at: 0
+      think: false
+      line: ""
+    - at: 10
+      think: true
+      line: "Reasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration."
+    - at: 50
+      think: true
+      line: "Reasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration."
+    - at: 75
+      think: true
+      line: "Reasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer."
+    - at: 100
+      think: true
+      line: "Reasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer."
