@@ -8,6 +8,7 @@ three texts with its error. A lean "costs" when that pooled change sits clearly 
 arithmetic (step 27) is printed as the reference for a harmless change.
 
     python dev/moe_stream/lean_knee.py [--speed results/stripe_window_20261130_045724.json]
+    python dev/moe_stream/lean_knee.py --prefix flash_    # v2.6-Flash's runs (results/lean_quality_flash_*), 2026-12-03
 """
 
 from __future__ import annotations
@@ -44,13 +45,14 @@ def main() -> None:
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--speed", type=Path, help="a stripe_window.py window JSON with one arm a lean (step 33's speed sweep)")
+    ap.add_argument("--prefix", default="", help="another model's runs: lean_quality.py --label <prefix><text> (e.g. flash_)")
     args = ap.parse_args()
     runs: dict = {}
     nccl: dict = {}
     # the mean KL divergence and the share of positions with exact's top token, per lean and text (the NCCL build's too)
     kld: dict = {}
     for label in ("code", "prose", "reasoning"):
-        for f in sorted(glob.glob(str(HERE / "results" / f"lean_quality_{label}_*" / "summary.json"))):
+        for f in sorted(glob.glob(str(HERE / "results" / f"lean_quality_{args.prefix}{label}_*" / "summary.json"))):
             for r in json.loads(Path(f).read_text())["rows"]:
                 v = num(r.get("ppl_ratio"))
                 if v is None or r.get("exit") != 0:
@@ -87,10 +89,12 @@ def main() -> None:
         pooled, perr = wx_sum / w_sum, 1 / math.sqrt(w_sum)
         out.append({"lean": lean, "pooled": pooled, "err": perr})
         print(f"| {lean} | " + " | ".join(cells) + f" | **{pooled:+.2f} ± {perr:.2f} %** | {pooled / perr:+.1f} |")
-    print("\nNCCL (reordered arithmetic, harmless): " + "; ".join(f"{k} {100 * (v[0][0] - 1):+.1f} ± {100 * v[0][1]:.1f} %" for k, v in nccl.items()))
-    w = [1 / (100 * v[0][1]) ** 2 for v in nccl.values()]
-    nm = sum(wi * 100 * (v[0][0] - 1) for wi, v in zip(w, nccl.values())) / sum(w)
-    print(f"NCCL pooled over the texts: {nm:+.2f} ± {1 / math.sqrt(sum(w)):.2f} %")
+    nm = None
+    if nccl:  # only Pro has an NCCL build run (step 27)
+        print("\nNCCL (reordered arithmetic, harmless): " + "; ".join(f"{k} {100 * (v[0][0] - 1):+.1f} ± {100 * v[0][1]:.1f} %" for k, v in nccl.items()))
+        w = [1 / (100 * v[0][1]) ** 2 for v in nccl.values()]
+        nm = sum(wi * 100 * (v[0][0] - 1) for wi, v in zip(w, nccl.values())) / sum(w)
+        print(f"NCCL pooled over the texts: {nm:+.2f} ± {1 / math.sqrt(sum(w)):.2f} %")
     # a smooth curve through every lean: cost = a * lean^p (no cost at no lean), weighted least squares on a grid
     import numpy as np
     x = np.array([o["lean"] for o in out]); y = np.array([o["pooled"] for o in out]); e = np.array([o["err"] for o in out])
@@ -134,7 +138,7 @@ def main() -> None:
         print(f"| {o['lean']} | {o['pooled']:+.2f} ± {o['err']:.2f} % | {o['fitted']:+.2f} % | "
               + (f"{d[0]:.4f} | {d[1]:.1f} % | " if d else "– | – | ")
               + (f"{s[0][0]:.1f} ms | {1000 / s[0][0]:.2f} | {ex / s[0][0]:.2f} | {s[0][1]:.1f} % |" if s and ex else "| | | |"))
-    (HERE / "results" / "lean_knee_latest.json").write_text(json.dumps({"leans": out, "fit": {"a_percent": a, "power": pw, "chi2": chi2},
+    (HERE / "results" / f"lean_knee_{args.prefix}latest.json").write_text(json.dumps({"leans": out, "fit": {"a_percent": a, "power": pw, "chi2": chi2},
                                                                          "nccl_pooled_percent": nm, "nccl_divergence": nd,
                                                                          "speed_window": str(args.speed) if args.speed else None,
                                                                          "exact_ms_per_token": ex}, indent=1))  # fmt: skip

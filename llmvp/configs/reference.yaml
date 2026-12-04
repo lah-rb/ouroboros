@@ -357,9 +357,20 @@
 #   slots at 114,688.
 # • A generation figure needs a few hundred generated tokens. On v2.6-Flash
 #   the lean-1 run's long-answer prompt ended after 72 tokens, so its speed was
-#   not comparable; read `gen_tokens` before trusting `gen_tok_s`.
-# • Optional: what a lean costs against exact,
-#   dev/moe_stream/lean_quality.py (perplexity / KLD).
+#   not comparable; read `gen_tokens` before trusting `gen_tok_s`. For leans,
+#   add `--reasoning high --gen-tokens 1024` so every point generates the
+#   same count.
+# • A lean's COST is measured before any lean variant gets a config:
+#     .venv/bin/python dev/moe_stream/lean_quality.py --model <part 1> \
+#         --slots S --packed <pack> --label <model>_<text> \
+#         --text ~/tmp/moe_stripe/lean_quality/text_<text>.txt \
+#         --chunks N --leans 0.5,1,2
+#   Run reasoning:2, code:3 and prose:3 (Pro's texts), twice each, then pool
+#   them with `dev/moe_stream/lean_knee.py --prefix <model>_`. The cost
+#   is per model, not per family:
+#     MiMo-V2.6-Pro: 0.5 free, 1 +1.6 %, 2 +8.2 %
+#     v2.6-Flash: 0.5 ~1 %, 1 +2.0 %, 2 +5.4 %
+#   Both have the same divergence at 0.5 and 1 (dev/llama_bindings/RESULTS.md).
 #
 # ── S7. SCENARIOS THROUGH LLMVP ──────────────────────────────────────
 #   .venv/bin/python llmvp.py --parity --config <cfg> \

@@ -35,6 +35,11 @@ ENV = {"LLAMA_MOE_STREAM_READ_CHUNK_KB": "128", "LLAMA_MOE_STREAM_READ_THREADS":
        "LLAMA_MOE_STREAM_PINNED": "1", "LLAMA_MOE_STREAM_PREFETCH": "2", "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1"}  # fmt: skip
 
 
+# The model and slot count for every run: v2.6-Pro's by default, set by --model / --slots (2026-12-03: the same
+# measurement on v2.6-Flash, to check that a lean's cost tracks Pro's).
+CFG: dict = {"model": None, "slots": 17}
+
+
 def text_file(n_chars: int) -> Path:
     import pyarrow.parquet as pq
 
@@ -51,8 +56,8 @@ def run(lean: float, text: Path, base: Path, chunks: int, out: Path, compare: bo
         tag += f"_la{lookahead}"
         extra_env = {**(extra_env or {}), "LLAMA_MOE_STREAM_LOOKAHEAD_LEAN": str(lookahead)}
     bin_dir = bin_dir or M.BIN
-    args = [str(bin_dir / "llama-perplexity"), "-m", str(M.STRIPE), "-f", str(text), "-ngl", "99", "-sm", "tensor", "-ts", "1,1",
-            "-c", "512", "-b", "512", "-ub", "1", "-fa", "on", "--chunks", str(chunks), "--moe-stream-cache", "17s",
+    args = [str(bin_dir / "llama-perplexity"), "-m", str(CFG["model"] or M.STRIPE), "-f", str(text), "-ngl", "99", "-sm", "tensor", "-ts", "1,1",
+            "-c", "512", "-b", "512", "-ub", "1", "-fa", "on", "--chunks", str(chunks), "--moe-stream-cache", f"{CFG['slots']}s",
             "--moe-stream-io-threads", "8", "--moe-stream-direct", "--no-warmup", "-lv", "4", "--kl-divergence-base", str(base)]  # fmt: skip
     if compare:
         args.append("--kl-divergence")
@@ -84,7 +89,10 @@ def main() -> None:
     ap.add_argument("--reference-build", default="", help="e.g. build-nccl: that build's exact configuration against the base, once")
     ap.add_argument("--base", type=Path, help="reuse these saved exact logits of the same text and chunks instead of an exact run")
     ap.add_argument("--exact-control", action="store_true", help="with --base: run this build's exact configuration once against them")
+    ap.add_argument("--model", type=Path, default=None, help="part 1 of the GGUF (default: v2.6-Pro's stripe copy)")
+    ap.add_argument("--slots", type=int, default=17, help="expert slots a layer (Pro's runs used 17)")
     a = ap.parse_args()
+    CFG.update(model=a.model, slots=a.slots)
     extra = {"LLAMA_MOE_STREAM_PACKED": a.packed} if a.packed else {}
     if a.control:
         out = HERE / "results" / f"lean_quality_control_{time.strftime('%Y%m%d_%H%M%S')}"
@@ -110,7 +118,7 @@ def main() -> None:
             rows.append(run(0.0, text, base, a.chunks, out, compare=True, bin_dir=M.BIN.parent.parent / ref / "bin", tag=f"_{ref}", extra_env=extra))
         else:
             rows.append(run(lean, text, base, a.chunks, out, extra_env=extra, lookahead=lookahead))
-        (out / "summary.json").write_text(json.dumps({"text": str(text), "label": a.label, "chunks": a.chunks, "base": str(base), "env": {**ENV, **extra}, "rows": rows}, indent=1))
+        (out / "summary.json").write_text(json.dumps({"text": str(text), "label": a.label, "chunks": a.chunks, "base": str(base), "model": str(CFG["model"] or M.STRIPE), "slots": CFG["slots"], "env": {**ENV, **extra}, "rows": rows}, indent=1))
         r = rows[-1]
         print(f"{time.strftime('%H:%M:%S')} {r['build']} lean {lean} lookahead {lookahead}: exit {r['exit']}, {r['wall_s']} s | PPL {r['ppl'] or r['mean_ppl_q']} | KLD {r['mean_kld']} | same top {r['same_top']} | {r['misses']}", flush=True)
         if r["exit"] != 0:

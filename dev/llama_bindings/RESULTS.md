@@ -671,5 +671,67 @@ The weights (`/mnt/stream/mimo-v2.6-flash-rl`, 161 GB) and the pack (`-pack3`, 1
 - **Ratios:** the same as Pro's at 12 slots (lean 0.5 1.55×, lean 1 2.1×), although Flash holds 23 % of each layer's
   experts against Pro's 3 %.
 - **Prompt reading** gains more steeply (+12 %, +37 %, +141 %).
-- **Quality:** a lean's cost on Flash was not measured. On Pro, lean 0.5 is within harmless reordering, lean 1 ~1.5–2 %
-  perplexity, and lean 2 ~8 % (dev/moe_stream/MIMO_1T_STREAMING.md).
+- **Quality:** below.
+
+**What a lean costs Flash, against Pro** (operator 2026-12-03: "lets verify that the lean tracks v2.6 pro")
+- **Method:** Pro's step-27/30/33 measurement unchanged: `dev/moe_stream/lean_quality.py`, with the new options
+  `--model` and `--slots 58`. Same three unseen texts and chunk counts: 768 tokens of code, 768 of prose, 512 of MiMo's
+  reasoning. Each lean is scored against Flash's own exact logits.
+- **Passes:** two per text, 16:29–17:04, with the guessing paths on as in Pro's runs.
+- **Pooling:** `lean_knee.py --prefix flash_` (new option) pools exactly as Pro's table did: the mean of a text's runs,
+  then inverse-variance over the texts. Records are `dev/moe_stream/results/lean_quality_flash_*` and
+  `lean_knee_flash_latest.json`.
+- **Pro's column:** step 33's table in `dev/moe_stream/README.md` (17 slots, 2–3 runs a text).
+
+| routing lean | perplexity, Flash | perplexity, Pro (Pro's fitted curve) | mean KL divergence, Flash / Pro | same top token, Flash / Pro | slot hits, Flash |
+|---|---|---|---|---|---|
+| exact | | | | | 71–80 % |
+| 0.5 | +1.30 ± 0.53 % | +0.13 ± 0.47 % (+0.32) | 0.047 / 0.045 | 90.8 / 92.9 % | 84–90 % |
+| 1 | +1.97 ± 0.64 % | +1.61 ± 0.68 % (+1.69) | 0.071 / 0.068 | 88.8 / 91.4 % | 90–94 % |
+| 2 | +5.40 ± 0.92 % | +8.20 ± 1.38 % (+9.04) | 0.125 / 0.159 | 85.5 / 85.8 % | 95–97 % |
+
+| routing lean | code, Flash / Pro | prose, Flash / Pro | reasoning, Flash / Pro |
+|---|---|---|---|
+| 0.5 | +0.58 / +1.03 % | +1.19 / −1.46 % | +1.89 / +0.25 % |
+| 1 | +0.09 / +1.38 % | +4.04 / +0.25 % | +2.33 / +2.25 % |
+| 2 | +8.02 / +7.72 % | +4.76 / +7.08 % | +4.25 / +8.86 % |
+
+- **At 0.5 and 1 the lean tracks Pro's.**
+  - The divergence is the same within 4 % (0.047 against 0.045, 0.071 against 0.068).
+  - The perplexity changes are level within their errors: Flash minus Pro is +1.2 ± 0.7 points at 0.5 (1.6 errors)
+    and +0.4 ± 0.9 at 1 (0.4 errors).
+  - The lean moves Flash's output as much as Pro's, for the same lean, while Flash keeps 23 % of a layer's experts
+    resident and Pro 3 %.
+- **The one difference at 0.5:** the cheap end is not shown free on Flash. It reads +1.30 ± 0.53 %, 2.5 errors above
+  zero and 1.9 above Pro's harmless NCCL reordering (+0.31 %). There is no Flash NCCL run.
+  - Most of it is the reasoning text, which read +1.9 on both passes.
+  - Pro's 0.5 was level with that reordering. Read Flash's as "about 1 %", not "free".
+- **At 2 Flash pays less.**
+  - Perplexity: +5.4 ± 0.9 % against Pro's +8.2 ± 1.4 % measured (1.7 errors), and +9.0 % on Pro's curve (4 errors
+    on Flash's error alone).
+  - Divergence: 21 % lower (0.125 against 0.159).
+  - The gap is in prose and reasoning; code costs the same (+8.0 against +7.7).
+  - Unproven guess: with 58 resident experts a layer, the lean more often finds a near-equal substitute among them than
+    with 17.
+- **Top token kept:** Flash keeps exact's top token 2–2.6 points less often than Pro at 0.5 and 1, with the same
+  divergence; at 2 the two are level.
+- **Repeats:** pass to pass, a text's reading moved 0–3 points. The reasoning text at lean 2 was identical to six
+  digits; prose at lean 2 read +3.3 then +6.2. This is step 30's one-to-two-point scatter, so the table, not a single
+  cell, is the reading.
+- **Errors are optimistic, as on Pro:** the pooling treats two runs on the same text as independent, but they share the
+  text's sampling error, so each ± is up to 1.4 times too small. Under the larger errors:
+  - "tracks at 0.5 and 1" holds (1.2 and 0.3 errors apart);
+  - Flash's 0.5 is 1.7 errors above zero (2.5 with the smaller errors);
+  - at 2 Flash is 2.8 errors under Pro's curve, but only 1.2 under Pro's measured value.
+- **Cost against speed on Flash:**
+
+| lean | perplexity | gen speed vs exact |
+|---|---|---|
+| 0.5 | ~1 % | 1.53× |
+| 1 | ~2 % | 2.08× |
+| 2 | ~5 % | 3.13× |
+
+  On Pro (17 slots), lean 0.5 is free for 1.73× and lean 2 costs ~8 % for 3.70×. Lean 2 is relatively cheaper on
+  Flash than on Pro. Free-generation task accuracy is still not measured, on either model.
+- **A family result, not a general one:** the router behaves the same in two MiMo sizes. Any other model's lean cost
+  must be measured on that model before any lean is set for it.
