@@ -3,5 +3,6 @@
 # boss-sonnet's, so a boss model bump is one edit here and the pipeline never names a model of its own
 # (operator, 2026-10-16). Tools stay the caller's policy (read-only), not this entry's.
 extends: boss-sonnet
-# medium keeps the thinking budget to what judging a document needs
-effort: medium
+# 50 = Claude's "medium" (was `effort: medium` until 2026-12-04, the effort line; see boss_reference.yaml):
+# it keeps the thinking budget to what judging a document needs
+default_effort: 50

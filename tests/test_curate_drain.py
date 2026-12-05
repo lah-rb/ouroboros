@@ -1028,9 +1028,9 @@ async def test_a_small_paper_is_one_window_and_the_prompt_is_unchanged(monkeypat
     seen: list[str] = []
     real_turn = CA._curate_turn
 
-    async def _capture(effects, prompt, max_tokens):
+    async def _capture(effects, prompt, max_tokens, effort=None):
         seen.append(prompt)
-        return await real_turn(effects, prompt, max_tokens)
+        return await real_turn(effects, prompt, max_tokens, effort=effort)
 
     monkeypatch.setattr(CA, "_curate_turn", _capture)
     fx = MockEffects(
@@ -1076,9 +1076,9 @@ async def test_a_large_paper_packs_window_by_window_and_a_fabricating_window_cos
     seen: list[str] = []
     real_turn = CA._curate_turn
 
-    async def _capture(effects, prompt, max_tokens):
+    async def _capture(effects, prompt, max_tokens, effort=None):
         seen.append(prompt)
-        return await real_turn(effects, prompt, max_tokens)
+        return await real_turn(effects, prompt, max_tokens, effort=effort)
 
     monkeypatch.setattr(CA, "_curate_turn", _capture)
     fx = MockEffects(

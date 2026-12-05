@@ -10,6 +10,12 @@ method for this project.
 This module provides /v1/completions (raw prompt) and /v1/chat/completions
 (OpenAI message list — for external chat agents like terminal-bench's Terminus)
 as thin shims over the shared inference logic in core.inference.
+
+TEXT ONLY. Vision is served through the GraphQL ``visionCompletion`` mutation
+and nowhere else: the REST vision routes (``/v1/vision`` and images on
+``/v1/chat/completions``) were removed on 2026-12-04 (operator: "basically
+depreciated in favor of vision behind graphql"). A chat request that carries an
+image part is refused with a 400 naming the GraphQL route (_VISION_IS_GRAPHQL).
 """
 
 import json
@@ -105,11 +111,22 @@ async def completions(request: Request):
             raise HTTPException(status_code=500, detail=str(exc))
 
 
+#: The 400 a chat request carrying an image gets. It names the route that does
+#: serve vision, so an OpenAI-shaped client learns where to go instead of
+#: reading a bare refusal.
+_VISION_IS_GRAPHQL = (
+    "image content parts are not served on /v1/chat/completions: LLMVP serves "
+    "vision through the GraphQL `visionCompletion` mutation (POST /graphql). "
+    "The REST vision endpoints were removed on 2026-12-04."
+)
+
+
 def _has_image_part(messages: list) -> bool:
     """Does any message carry an image content part?
 
     Shape-based on purpose (see the call site): the presence of an image is
-    what decides the pipeline, not the model name and not a flag.
+    what decides the refusal, not the model name and not a flag. Runs before
+    any other validation, so it tolerates malformed messages.
     """
     for msg in messages:
         content = (msg or {}).get("content")
@@ -119,51 +136,6 @@ def _has_image_part(messages: list) -> bool:
             if (part or {}).get("type") in ("image_url", "image_path"):
                 return True
     return False
-
-
-async def _serve_vision_as_chat(
-    messages: list,
-    max_tokens: Optional[int],
-    temperature: Optional[float],
-    model: Optional[str],
-):
-    """Run an image request through the vision path, answering in the OpenAI
-    chat envelope the caller expects."""
-    from fastapi.responses import JSONResponse
-
-    from core.inference import run_vision_completion
-    from inference.vision_images import ImageIntakeError
-
-    try:
-        outcome = await run_vision_completion(
-            messages=messages,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            model=model,
-        )
-    except ImageIntakeError as exc:
-        return JSONResponse(status_code=400, content={"error": str(exc)})
-    except KeyError as exc:
-        return JSONResponse(status_code=400, content={"error": str(exc).strip("\"'")})
-    except RuntimeError as exc:
-        return JSONResponse(status_code=503, content={"error": str(exc)})
-    return {
-        "id": "chatcmpl-llmvp",
-        "object": "chat.completion",
-        "model": outcome.vision_model,
-        "choices": [
-            {
-                "index": 0,
-                "message": {"role": "assistant", "content": outcome.text},
-                "finish_reason": "stop",
-            }
-        ],
-        "usage": {
-            "prompt_tokens": outcome.prompt_tokens,
-            "completion_tokens": outcome.generated_tokens,
-            "total_tokens": outcome.prompt_tokens + outcome.generated_tokens,
-        },
-    }
 
 
 @router.get("/models")
@@ -195,7 +167,8 @@ async def chat_completions(request: Request):
     through the model's format renderer. Lets external OpenAI-chat agents
     (terminal-bench's Terminus, litellm clients) drive the model. Run the
     server with ``--skip-knowledge`` so the external scaffold's own system
-    prompt isn't layered under SOUL.md. Non-streaming only for now.
+    prompt isn't layered under SOUL.md. Non-streaming only for now. Text
+    only: a message with an image part is refused (400, _VISION_IS_GRAPHQL).
     """
     body = await request.json()
     messages = body.get("messages")
@@ -208,19 +181,15 @@ async def chat_completions(request: Request):
     temperature = body.get("temperature")
     model = body.get("model") or config.model.name
 
-    # IMAGES ARRIVE HERE, not at /v1/vision, because that is where OpenAI
-    # clients send them — PaddleOCR's llama-cpp-server backend posts region
-    # crops to /v1/chat/completions and has no notion of a separate vision
-    # route. The message shape is already identical, so this is a delegation,
-    # not a translation: run_vision_completion re-normalises the parts and
-    # routes by `model` exactly as the vision endpoint does.
-    #
-    # Detection is on CONTENT SHAPE, not on the model name. A text request
-    # must keep going down the text path even when it names a vision model,
-    # and an image request must never fall through to run_chat_completion,
-    # which flattens content to str and would silently drop the image.
+    # IMAGES ARE REFUSED HERE, loudly. Vision is served through GraphQL
+    # `visionCompletion` only (the REST vision routes were removed
+    # 2026-12-04). An image request must never fall through to
+    # run_chat_completion, which flattens content to str and would silently
+    # drop the image: the model would answer the text alone, fluently and
+    # wrongly, with no error. Detection is on CONTENT SHAPE, not on the model
+    # name, so a text request naming a vision model still takes the text path.
     if _has_image_part(messages):
-        return await _serve_vision_as_chat(messages, max_tokens, temperature, model)
+        raise HTTPException(status_code=400, detail=_VISION_IS_GRAPHQL)
 
     try:
         answer, tokens_out = await run_chat_completion(
@@ -285,76 +254,3 @@ async def _stream_response(
         yield json.dumps({"error": str(exc)}).encode() + b"\n"
     except RuntimeError as exc:
         yield json.dumps({"error": str(exc)}).encode() + b"\n"
-
-
-@router.post("/vision")
-async def vision_completions(request: Request):
-    """OpenAI-shaped vision completion: messages with image content parts.
-
-    Separate from /chat/completions on purpose — the mtmd handler builds its
-    own prompt from the model's chat template, so this is a different pipeline,
-    not a flag on the text one. Non-streaming, matching /chat/completions.
-
-    Image parts accept either the standard base64 data URI::
-
-        {"type": "image_url", "image_url": {"url": "data:image/png;base64,..."}}
-
-    or a local path, which is only read when it resolves under
-    ``model.vision_image_roots``::
-
-        {"type": "image_path", "path": "/abs/path.png"}
-    """
-    from fastapi.responses import JSONResponse
-
-    from core.inference import run_vision_completion
-    from inference.vision_images import ImageIntakeError
-
-    body = await request.json()
-    messages = body.get("messages") or []
-    if not messages:
-        raise HTTPException(status_code=400, detail="messages is required")
-    try:
-        outcome = await run_vision_completion(
-            messages=messages,
-            max_tokens=body.get("max_tokens"),
-            temperature=body.get("temperature"),
-            # OpenAI clients already send `model`; honouring it routes to a
-            # hot secondary (loadModel). resolve_local_backend is STRICT — an
-            # unknown or not-hot name raises instead of quietly serving the
-            # primary under someone else's model name. Clients that send a
-            # cosmetic model string must omit it or name a real entry.
-            model=body.get("model"),
-        )
-    except ImageIntakeError as exc:
-        # 400, not 500: the caller sent an image we will not read (outside the
-        # allowlist, traversal, oversize, or a remote URL we refuse to fetch).
-        return JSONResponse(status_code=400, content={"error": str(exc)})
-    except KeyError as exc:
-        # An unknown `model` name. Caller error, and the ONE thing the caller
-        # needs to read — an OpenAI client that discovered its model string
-        # from somewhere else gets a name it can act on instead of a bare 500.
-        # KeyError stringifies with its own quotes; strip them.
-        return JSONResponse(status_code=400, content={"error": str(exc).strip("\"'")})
-    except RuntimeError as exc:
-        return JSONResponse(status_code=503, content={"error": str(exc)})
-    return {
-        "id": "visioncmpl-llmvp",
-        "object": "vision.completion",
-        "model": outcome.vision_model,
-        "choices": [
-            {
-                "index": 0,
-                "message": {"role": "assistant", "content": outcome.text},
-                "finish_reason": "stop",
-            }
-        ],
-        "usage": {
-            "prompt_tokens": outcome.prompt_tokens,
-            "completion_tokens": outcome.generated_tokens,
-        },
-        "vision": {
-            "image_count": outcome.image_count,
-            "handler": outcome.handler,
-            "decode_ms": outcome.decode_ms,
-        },
-    }

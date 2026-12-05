@@ -104,11 +104,12 @@ project_ops: #FlowDefinition & {
 					default:   "persist_artifacts"
 					no_answer: "plan_setup"
 				}
-				// LOW: lists transient files as JSON — pure enumeration.
-				// EFFORT 0 (2026-12-04, dev/effort_line): this low meant "do not
-				// think" (pure enumeration) — the gate families already served it as thinking
-				// OFF; 0 asks that of every family that can switch it off.
-				config: effort:      0
+				// LOW (2026-08-16): lists transient files as JSON.
+				// EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md), was 0
+				// as "pure enumeration": the paths are often derived (joins,
+				// f-strings), and a wrong list cost 22/22 flush misses and a 586 s
+				// diagnosis of working code (see above). A glance, not a deliberation.
+				config: effort:      10
 				config: temperature: "t*0.0"
 				retries: 3
 			}

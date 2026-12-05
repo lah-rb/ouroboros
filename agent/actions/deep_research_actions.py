@@ -175,11 +175,14 @@ async def action_research_decompose(step_input: StepInput) -> StepOutput:
 
     angles: list[str] = []
     try:
+        # EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md): query
+        # planning under a 1,024 cap; breadth comes later, from the lenses.
+        # Unset, it served default_effort (75–100 can think through the cap).
         res = await effects.run_inference(
             DECOMPOSE_PROMPT.format(
                 brief=_bounded(brief, 3000), max_angles=MAX_ANGLES_PER_WAVE
             ),
-            {"temperature": "t*0.4", "max_tokens": 1024},
+            {"temperature": "t*0.4", "max_tokens": 1024, "effort": 10},
         )
         parsed = parse_llm_json(getattr(res, "text", None) or "")
         if isinstance(parsed, dict):
@@ -260,7 +263,10 @@ async def action_research_select(step_input: StepInput) -> StepOutput:
                         ledger=ledger_digest,
                         n=MAX_ANGLES_PER_WAVE,
                     ),
-                    {"temperature": "t*0.6", "max_tokens": 768},
+                    # EFFORT 0 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
+                    # diversity comes from the lenses at t*0.6 and the panel
+                    # judges; 768 cap. Unset, it served default_effort.
+                    {"temperature": "t*0.6", "max_tokens": 768, "effort": 0},
                 )
                 parsed = parse_llm_json(getattr(res, "text", None) or "")
                 if isinstance(parsed, dict):
@@ -292,7 +298,10 @@ async def action_research_select(step_input: StepInput) -> StepOutput:
                         ledger=ledger_digest,
                         candidates=numbered,
                     ),
-                    {"temperature": "t*0.3", "max_tokens": 256},
+                    # EFFORT 0 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
+                    # a 256-token cap — any thinking empties the ballot, and an
+                    # empty panel silently falls back to candidate order below.
+                    {"temperature": "t*0.3", "max_tokens": 256, "effort": 0},
                 )
                 parsed = parse_llm_json(getattr(res, "text", None) or "")
                 if isinstance(parsed, dict):
@@ -678,7 +687,10 @@ async def action_research_merge_reflect(step_input: StepInput) -> StepOutput:
                     ledger=_ledger_block(ledger),
                     max_angles=MAX_ANGLES_PER_WAVE,
                 ),
-                {"temperature": "t*0.3", "max_tokens": 1024},
+                # EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
+                # a gap audit over the verdict-annotated ledger, once a wave,
+                # under a 1,024 cap. Unset, it served default_effort.
+                {"temperature": "t*0.3", "max_tokens": 1024, "effort": 10},
             )
             parsed = parse_llm_json(getattr(res, "text", None) or "")
             if isinstance(parsed, dict):
@@ -726,7 +738,10 @@ async def action_research_synthesize(step_input: StepInput) -> StepOutput:
                     # ones arrive flagged so the summary weights them honestly.
                     ledger=_ledger_block(ledger, include_contradicted=False),
                 ),
-                {"temperature": "t*0.3", "max_tokens": 4096},
+                # EFFORT 50 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
+                # the sweep's deliverable, once a run — it weighs flagged
+                # findings; the 4,096 cap leaves room for moderate thinking.
+                {"temperature": "t*0.3", "max_tokens": 4096, "effort": 50},
             )
             parsed = parse_llm_json(getattr(res, "text", None) or "")
             if isinstance(parsed, dict):

@@ -128,8 +128,12 @@ ingest_workspace: #FlowDefinition & {
 				{formatter: "format_project_listing", output_key: "project_file_list"
 					params: {source: {$ref: "context.project_manifest"}}},
 			]
-			// LOW: structured extraction from an existing tree — dev/REASONING_DEPTH_POLICY_2026-08-16.md
-			config: effort: 10
+			// LOW (2026-08-16): structured extraction from an existing tree — dev/REASONING_DEPTH_POLICY_2026-08-16.md
+			// EFFORT 50 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md): it infers
+			// the run command and import scheme from the code, which is analysis, not
+			// lookup, and every later step reads the result. It describes rather
+			// than designs, so not higher.
+			config: effort: 50
 			config: temperature: "t*0.2"
 			resolver: {
 				type: "rule"

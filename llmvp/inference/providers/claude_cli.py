@@ -8,6 +8,10 @@ keeps the call a pure completion — no agentic tool loops on our dime.
 Result JSON shape (claude CLI 2.x): {"type": "result", "result": <text>,
 "usage": {"input_tokens": N, "output_tokens": N, ...}, ...}. Fields are
 read defensively so CLI upgrades degrade to missing counts, not errors.
+
+EFFORT (2026-12-04, operator ruling A7): a request's effort (0-100) maps
+through CLAUDE_EFFORT below to one of the CLI's five levels and is sent as
+``--effort`` on THAT call. It used to be one fixed level from the entry.
 """
 
 from __future__ import annotations
@@ -17,11 +21,34 @@ import json
 import logging
 import os
 import shutil
-from typing import Optional
+from typing import Any, Optional
+
+from formats.effort import ResolvedEffort, parse_effort
+from formats.schema import EffortPoint, EffortSpec
 
 from .base import RemoteCompletion, RemoteProviderError
+from .native_effort import resolve_remote_effort
 
 log = logging.getLogger("llm-mvp")
+
+#: Claude 5.5 (Opus, Sonnet, Haiku) on the effort line, declared the way a format
+#: family declares its points (formats/*.yaml `effort:`). ``line`` is the value
+#: for `claude -p --effort` (low | medium | high | xhigh | max: `claude --help`,
+#: CLI 2.1.301). Every level thinks: Opus 5.5 cannot turn thinking off, and
+#: Sonnet 5.5 can only through an API thinking mode the CLI does not expose. So
+#: there is NO off point, and 0 serves "low". Placement: the default table (low
+#: 10, medium 50, high 75), xhigh at 90 (between high and max), and max at the
+#: top, 100. Nearest point, a tie to the higher: 0-29 low, 30-62 medium, 63-82
+#: high, 83-94 xhigh, 95-100 max.
+CLAUDE_EFFORT = EffortSpec(
+    points=[
+        EffortPoint(at=10, think=True, line="low"),
+        EffortPoint(at=50, think=True, line="medium"),
+        EffortPoint(at=75, think=True, line="high"),
+        EffortPoint(at=90, think=True, line="xhigh"),
+        EffortPoint(at=100, think=True, line="max"),
+    ]
+)
 
 
 def resolve_bin(claude_bin: str) -> str:
@@ -46,18 +73,30 @@ def resolve_bin(claude_bin: str) -> str:
 
 
 class ClaudeCliProvider:
+    #: Where this provider's native settings sit on the effort line.
+    EFFORT = CLAUDE_EFFORT
+
     def __init__(
         self,
         model: str,
         *,
         claude_bin: str = "claude",
         timeout_s: float = 300.0,
-        effort: Optional[str] = None,
+        default_effort: Optional[int] = None,
     ):
         self._model = model
         self._bin = resolve_bin(claude_bin)
         self._timeout_s = timeout_s
-        self._effort = effort
+        # The entry's effort for a request that sends none (None = send no
+        # --effort: the CLI's own default). Validated here, at adapter build.
+        self._default_effort = parse_effort(default_effort)
+
+    def resolve_effort(self, effort: Any = None) -> Optional[ResolvedEffort]:
+        """The request's effort on this provider's points, or None when no
+        ``--effort`` is sent (none requested and no default_effort)."""
+        return resolve_remote_effort(
+            self.EFFORT, effort, default_effort=self._default_effort
+        )
 
     async def complete(
         self,
@@ -66,7 +105,9 @@ class ClaudeCliProvider:
         system: Optional[str] = None,
         max_tokens: Optional[int] = None,  # noqa: ARG002 — CLI has no cap flag
         temperature: Optional[float] = None,  # noqa: ARG002 — CLI fixes sampling
+        effort: Optional[int] = None,
     ) -> RemoteCompletion:
+        served = self.resolve_effort(effort)
         cmd = [
             self._bin,
             "-p",
@@ -76,7 +117,10 @@ class ClaudeCliProvider:
             "json",
             "--max-turns",
             "1",
-            *(["--effort", self._effort] if self._effort else []),
+            # PER REQUEST: the request's effort (else the entry's
+            # default_effort) at its nearest Claude level; absent both, no
+            # flag and the CLI's own default.
+            *(["--effort", served.line] if served is not None else []),
             # Advisory text only — the consult contract (escalate is
             # read-only, 72d3901) wants a paragraph of direction, never an
             # investigation. Under --max-turns 1 an ATTEMPTED tool call is
@@ -181,6 +225,8 @@ class ClaudeCliProvider:
             output_tokens=tokens_out,
             model=self._model,
             raw=data,
+            effort_point=served.at if served is not None else None,
+            native_effort=served.line if served is not None else "",
         )
 
 

@@ -85,8 +85,9 @@ async def test_reasoning_reaches_the_backend(backend):
         "rawCompletion dropped the effort — comparisons driven through this "
         "path silently compare identical generations"
     )
-    # ... and reaches the think GATE in the same request's prompt build
-    assert backend.prompt_builds[0].get("effort") == 37
+    # ... and reaches the think GATE in the same request's prompt build, as
+    # the point resolved against the serving backend's config (D14)
+    assert backend.prompt_builds[0].get("effort").requested == 37
 
 
 @pytest.mark.asyncio

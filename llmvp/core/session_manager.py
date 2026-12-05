@@ -394,6 +394,20 @@ class SessionManager:
     def get_session_ids(self) -> list[str]:
         return list(self._sessions.keys())
 
+    def _turn_renderer(self) -> Any:
+        """The format renderer for this manager's turns, its effort
+        resolutions BOUND to the backend's own model config.
+
+        Phase 2a bound the session layer to its backend; the renderer still
+        resolved against the ACTIVE config until 2026-12-04
+        (dev/effort_line/EXPLAINED.md D14). Correct only while the primary
+        serves every turn: a co-resident text model would get its own head
+        but the primary's gate and think-hold. Every resolution of a turn
+        (the gate, ``last_think``, ``last_prefilled_think``, the think-hold,
+        the flow fork's suffix) goes through this one renderer."""
+        mcfg = self._backend.config.model
+        return _get_format_renderer(mcfg.family).for_config(mcfg)
+
     def _get_turn_transition(self) -> str:
         """Get the tokens that close a previous assistant turn.
 
@@ -489,7 +503,14 @@ class SessionManager:
                 session.flow_key,
             )
 
-        dynamic_full = build_full_prompt(prefix + prompt, tokenizer)
+        # The suffix's generation prompt renders at the default effort, resolved
+        # against THIS backend's config (D14), the same resolution session_turn
+        # records for the turn. build_full_prompt alone would read the active
+        # config's. flow_head_tokens' probes can stay unbound: they agree only
+        # up to the tails, so the gate never reaches the pinned head.
+        dynamic_full = build_full_prompt(
+            prefix + prompt, tokenizer, effort=self._turn_renderer().resolve(None)
+        )
         n = len(flow_head_tokens(prefix, tokenizer, confirm_with=dynamic_full))
         if n <= 0:
             session.static_base = glob
@@ -670,9 +691,13 @@ class SessionManager:
         turn's think gate, and triggers the reasoning HEAD-SWAP for a non-flow
         session (backend.reasoning_head_swap): at turn 0 the head its resolved
         point renders is forked onto the live seq; later turns SPLICE the head
-        span. No-op unless enabled + a line other than the installed one; gate
-        families keep the default head (the gate is their actuator).
-        None = the config's default_effort, and no head swap.
+        span. No-op unless enabled + a line other than the installed one.
+        None = the config's default_effort, for the gate AND the head: at turn
+        0 acquire's fork already holds the default head; later turns splice
+        back to it (2026-12-04; it used to mean "no head swap", which left a
+        sticky head under a default gate). On a gated family a non-thinking
+        point keeps the current head and the gate closes the turn (until
+        2026-12-04 gate families never swapped heads in a session at all).
 
         1. Establish the turn's KV base: resident keeps seq 0 live;
            full replay restores the pristine static and re-prefills the
@@ -756,21 +781,35 @@ class SessionManager:
                     flow_turn_suffix = await self._resident_session_flow_fork(
                         instance, session, prompt
                     )
-                elif effort is not None and getattr(
-                    self._backend, "_reasoning_head_swap", False
-                ):
-                    # `is not None`: effort 0 is a request (no thinking).
+                elif getattr(self._backend, "_reasoning_head_swap", False):
+                    # THE HEAD FOLLOWS THE TURN (2026-12-04, option (e) of
+                    # dev/effort_line/HEAD_SWAP.md). A turn without an effort
+                    # renders its gate at default_effort (below), so its head
+                    # must be the default point's too. Until then this branch
+                    # ran only `elif effort is not None`: such a turn kept
+                    # whatever head the last effort left — after a turn-0 off
+                    # head, an open gate on a head that cannot think, the
+                    # 2026-08-21 gemma failure (0 thoughts in 117 calls).
+                    # A gated family's non-thinking point keeps the current
+                    # head and lets the gate close the turn (option (b), in
+                    # the backend). `is not None`: effort 0 is a request.
                     if session.turn_count == 0:
-                        # Reasoning HEAD-SWAP: override acquire's default-static fork
-                        # with the requested point's pinned head. Whole-seq install is
-                        # sound only before any turn sits above the head.
-                        await run_in_threadpool(
-                            self._backend._install_reasoning_head, instance, effort
-                        )
+                        # Reasoning HEAD-SWAP: override acquire's default-static
+                        # fork with the requested point's pinned head. Whole-seq
+                        # install is sound only before any turn sits above the
+                        # head. Without an effort there is nothing to do: the
+                        # fork already holds the default point's head.
+                        if effort is not None:
+                            await run_in_threadpool(
+                                self._backend._install_reasoning_head,
+                                instance,
+                                effort,
+                            )
                     else:
                         # Mid-session: SPLICE only the head span, body stays live —
-                        # the adaptive router's per-turn actuator (no-op when the
-                        # requested point's line is already installed).
+                        # the adaptive router's per-turn actuator. effort None
+                        # resolves to the default point: a splice back to the
+                        # default head, a no-op when it is already installed.
                         await run_in_threadpool(
                             self._backend._splice_reasoning_head, instance, effort
                         )
@@ -816,8 +855,10 @@ class SessionManager:
                     # restore left a static-only KV marked clean, and the next
                     # turn appended onto a session with no history in it.
 
-            # Build turn tokens — different paths for first turn vs continuation
-            renderer = _get_format_renderer(config.model.family)
+            # Build turn tokens — different paths for first turn vs continuation.
+            # Bound to the backend's config: the gate, last_think and the
+            # think-hold below resolve against it (D14).
+            renderer = self._turn_renderer()
 
             # Global per-model floor first (any request kind), then the
             # session-depth floor on top — deep turns are repetition
@@ -863,7 +904,7 @@ class SessionManager:
                 turn_tokens = flow_turn_suffix
                 turn_only = turn_tokens
                 # build_full_prompt rendered this suffix's gen prompt at the
-                # default effort.
+                # default effort, resolved against the backend's config.
                 session.last_prefilled_think = renderer.prefills_think_opener(None)
                 session.last_think = renderer.resolve(None).think
             else:

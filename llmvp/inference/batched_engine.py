@@ -1839,6 +1839,14 @@ class BatchedEngine:
         slot.cell_debt = 0
         slot._needs_context_refresh = False
         slot._last_completion_tokens = None
+        # The persona head IS the default effort point's head: reset the
+        # reasoning-head tracker (None = the default), as install_head_sync
+        # does and the pool path's _resident_restore_static does. Left stale,
+        # a seat's next session compared its splices against the LAST
+        # session's head: a splice to that line was skipped as "installed",
+        # and the turn ran on the default head (2026-12-04, with the head
+        # following the turn: the splice decision needs the true head).
+        slot._reasoning_current = None
 
     def clear_seat(self, slot: SeqSlot) -> bool:
         """Strip a seat's KV for reuse — REFUSED while the seat is occupied.

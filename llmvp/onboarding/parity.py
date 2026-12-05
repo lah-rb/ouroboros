@@ -7,8 +7,10 @@ LlamaCppBackend (batched engine, persona and reasoning heads, DFlash, batched vi
 same scenario in order:
 
   stateless   two completions near-greedy (temperature 1e-6, fixed seed)
-  reasoning   the same prompt at efforts 10 and 75 (the head swap; the legacy "low" and "high" until 2026-12-04,
-              the same requests by LEGACY_NAMES)
+  reasoning   the same prompt at efforts 0, 50 and 100 (10 and 75 until 2026-12-04; D23). Answers gated; the
+              traces measured (reasoning tokens) and, unless --no-judge, judged blind for CHARACTER by a Claude
+              judge after both workers (reasoning_character.json): depth, verification, structure and focus per
+              effort, so models can be compared by how they reason, not only how long
   grammar     a GBNF-constrained completion (the batched grammar path, fixed in M3)
   session     a three-turn pinned session
   vision      one image + question through batched vision
@@ -69,9 +71,84 @@ FLOW_TAILS = [
     "Sample A: a brassy cubic crystal that streaks greenish black.",
     "Sample B: a soft white mineral that fizzes in cold dilute acid.",
 ]
+# The reasoning scenario's efforts (D23, operator 2026-12-04): off where a family has
+# one, the middle, the top.
+REASONING_EFFORTS = (0, 50, 100)
+JUDGE_MODEL = "claude-sonnet-5-5"
 GBNF = r"""root ::= answer " because " reason "."
 answer ::= "yes" | "no"
 reason ::= [a-z] [a-z ]+"""
+
+
+def judge_character(traces: dict, config: str) -> dict:
+    """The reasoning traces judged BLIND for character (D23, operator 2026-12-04: "0 / 50 / 100 if the traces are
+    measured and judged for character ... for better understanding and comparison of the models"). One claude -p
+    call (the invocation of inference/providers/claude_cli.py: no tools, MCP sealed, one turn), the traces in an
+    order fixed per config so reruns compare; the judge sees no effort, no token count.
+    """
+    import hashlib
+    import random
+    import re
+    import shutil
+    import tempfile
+
+    items = sorted(traces.items(), key=lambda kv: int(kv[0].split()[-1]))
+    order = list(range(len(items)))
+    random.Random(int(hashlib.sha256(config.encode()).hexdigest(), 16)).shuffle(order)
+    labels = [chr(ord("A") + i) for i in range(len(items))]
+    blocks = [
+        f"=== Trace {lab} ===\n{(items[idx][1].get('raw') or '')[:20000]}"
+        for lab, idx in zip(labels, order)
+    ]
+    keys = ", ".join(
+        f'"{lab}": {{"depth": n, "verification": n, "structure": n, "focus": n, '
+        f'"character": "<one sentence>"}}'
+        for lab in labels
+    )
+    prompt = (
+        "Below are reasoning traces from ONE language model answering the same question at different "
+        "reasoning-effort settings, shown in a random order.\n\n"
+        f"The question: {PROMPTS[1]}\n\n" + "\n\n".join(blocks) + "\n\n"
+        "Score each trace from 1 to 5 on: depth (distinct reasoning steps), verification (it checks its own "
+        "claims), structure (the reasoning is organized), focus (it stays on the question). Give one sentence "
+        "on its character. Then say whether the traces differ in KIND (approach) or only in LENGTH. Reply with "
+        f'ONLY a JSON object: {{"traces": {{{keys}}}, "differ_in": "kind|length|both", '
+        '"summary": "<one sentence>"}'
+    )
+    claude = shutil.which("claude") or str(Path.home() / ".local" / "bin" / "claude")
+    cmd = [
+        claude, "-p", "--model", JUDGE_MODEL, "--output-format", "text", "--max-turns", "1",
+        "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
+        "--system-prompt",
+        "You are an impartial judge of language-model reasoning traces. Reply in the exact format asked.",
+        "--no-session-persistence",
+    ]  # fmt: skip
+    try:
+        r = subprocess.run(
+            cmd,
+            input=prompt.encode(),
+            capture_output=True,
+            timeout=600,
+            cwd=tempfile.mkdtemp(prefix="parity_judge_"),
+        )
+        m = re.search(r"\{.*\}", r.stdout.decode(), re.S)
+        parsed = json.loads(m.group(0)) if m else None
+    except Exception as exc:  # noqa: BLE001 — the judge is reported, never gated
+        return {"error": f"{type(exc).__name__}: {exc}"}
+    if not parsed or not isinstance(parsed.get("traces"), dict):
+        return {"error": "unparseable judge reply", "raw": r.stdout.decode()[-800:]}
+    label_effort = {lab: items[idx][0] for lab, idx in zip(labels, order)}
+    return {
+        "judge": JUDGE_MODEL,
+        "label_effort": label_effort,
+        "by_effort": {
+            label_effort[lab]: v
+            for lab, v in parsed["traces"].items()
+            if lab in label_effort
+        },
+        "differ_in": parsed.get("differ_in"),
+        "summary": parsed.get("summary"),
+    }
 
 
 def worker(a) -> None:
@@ -139,11 +216,41 @@ def worker(a) -> None:
 
         out["stateless"] = [await comp(p) for p in PROMPTS]
         try:
-            # efforts, not level names (the effort line, 2026-12-04): 10 and 75 are what the legacy
-            # "low" and "high" mapped to, so the scenario asks for the same thing it always did
-            out["reasoning"] = {
-                f"effort {e}": await comp(PROMPTS[1], effort=e) for e in (10, 75)
-            }
+            # EFFORTS 0 / 50 / 100 (operator 2026-12-04, dev/effort_line/EXPLAINED.md D23):
+            # 0 is the off state wherever a family has one (10 and 75 both think on
+            # deepseek41, hy3 and qwen38, so the closed-gate path went untested), 50 the
+            # middle, 100 the top. The answers are gated across bindings as before; the
+            # traces are MEASURED (reasoning tokens) and kept whole for the parent's
+            # character judge (reasoning_traces, reported only).
+            import core.interaction_logger as _il
+
+            _raw: list = []
+            _orig_log = _il.log_raw_generation
+
+            def _capture(raw_text="", **kw):
+                _raw.append(raw_text)
+                return _orig_log(raw_text=raw_text, **kw)
+
+            _il.log_raw_generation = _capture
+            answers, traces = {}, {}
+            try:
+                for e in REASONING_EFFORTS:
+                    _raw.clear()
+                    r = await run_completion(
+                        PROMPTS[1], max_tokens=a.max_tokens, temperature=T, effort=e
+                    )
+                    text = getattr(r, "text", None)
+                    answers[f"effort {e}"] = text if text is not None else r[0]
+                    traces[f"effort {e}"] = {
+                        "reasoning_tokens": int(getattr(r, "reasoning_tokens", 0) or 0),
+                        "generated_tokens": int(getattr(r, "generated_tokens", 0) or 0),
+                        "answer_chars": len(answers[f"effort {e}"] or ""),
+                        "raw": _raw[-1] if _raw else "",
+                    }
+            finally:
+                _il.log_raw_generation = _orig_log
+            out["reasoning"] = answers
+            out["reasoning_traces"] = traces
         except Exception as exc:  # noqa: BLE001 — a config without effort points
             out["reasoning"] = {"error": f"{type(exc).__name__}: {exc}"}
         try:
@@ -396,6 +503,11 @@ def main() -> None:
     ap.add_argument(
         "--swap-to", help="also swap_model to this config and back (M4 gate (b))"
     )
+    ap.add_argument(
+        "--no-judge",
+        action="store_true",
+        help="skip the reasoning traces' character judge (a claude -p call)",
+    )
     a = ap.parse_args()
     if a.worker:
         worker(a)
@@ -500,6 +612,16 @@ def main() -> None:
         print(
             f"M3 parity {'PASSED' if summary['passed'] else 'FAILED'}; {out / 'summary.json'}"
         )
+    base = runs.get("ouro") or next(iter(runs.values()), {})
+    traces = base.get("reasoning_traces")
+    if traces:
+        measured = {k: v.get("reasoning_tokens") for k, v in traces.items()}
+        print(json.dumps({"reasoning_tokens": measured}))
+        if not a.no_judge:
+            verdict = judge_character(traces, a.config)
+            verdict["measured_reasoning_tokens"] = measured
+            (out / "reasoning_character.json").write_text(json.dumps(verdict, indent=1))
+            print(json.dumps(verdict.get("by_effort") or verdict, indent=1)[:3000])
 
 
 if __name__ == "__main__":

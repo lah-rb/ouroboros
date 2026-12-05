@@ -119,6 +119,11 @@ def _gql(endpoint: str, query: str, variables: dict, timeout: float = 900) -> di
     with urllib.request.urlopen(req, timeout=timeout) as fh:
         d = json.loads(fh.read())
     if d.get("errors"):
+        from agent.effects.inference import _UNKNOWN_EFFORT
+
+        m = _UNKNOWN_EFFORT.search(str(d["errors"]))
+        if m:  # the whole message would carry the request (page, base64)
+            raise _EffortFieldUnknown(m.group(0))
         raise RuntimeError(str(d["errors"])[:300])
     return d.get("data") or {}
 
@@ -136,11 +141,45 @@ def ensure_reader(endpoint: str) -> None:
         raise RuntimeError(f"loadModel({MODEL}) refused: {res.get('detail')}")
 
 
+#: The re-read's EFFORT (0-100, the effort line), declared by the caller (D1,
+#: operator 2026-12-04: "have the callers set the effort they expect and leave
+#: default_effort the global default"): a page transcription, no thinking.
+#: (ovis-ocr2 runs thinking "off" today; 0 keeps that true if it ever does not.)
+READ_EFFORT = 0
+#: Readers seen to predate the effort line (the box until the weekend sync).
+_NO_EFFORT_ENDPOINTS: set[str] = set()
+
+
+class _EffortFieldUnknown(RuntimeError):
+    """The reader's LLMVP predates the effort line: it refused the field at
+    validation, before anything ran."""
+
+
+def _vision_gql(endpoint: str, query: str, r: dict) -> dict:
+    """_gql for the visionCompletion request ``r``, with ``effort`` on it unless
+    ``endpoint`` is known to predate the field. An old server is asked again
+    WITHOUT it, never with a `reasoning` name: on its vision path any name
+    ("none" too) opens thinking, and its absent effort is the no-thinking shape.
+    The refusal is checked on the FULL message: graphql-core echoes the whole
+    request value (this page's base64) ahead of the clause, past _gql's cut."""
+    r = dict(r)
+    if endpoint not in _NO_EFFORT_ENDPOINTS:
+        r["effort"] = READ_EFFORT
+    try:
+        return _gql(endpoint, query, {"r": r})
+    except _EffortFieldUnknown:
+        if "effort" not in r:
+            raise
+        _NO_EFFORT_ENDPOINTS.add(endpoint)
+        r.pop("effort", None)
+        return _gql(endpoint, query, {"r": r})
+
+
 def read_page(endpoint: str, png: bytes) -> str:
     q = "mutation V($r: VisionCompletionRequest!) { visionCompletion(request: $r) { text visionModel } }"
     r = {"prompt": PROMPT, "images": [{"url": "data:image/png;base64," + base64.b64encode(png).decode()}],
          "model": MODEL, "maxTokens": 16000, "temperature": 0.0}  # fmt: skip
-    out = _gql(endpoint, q, {"r": r})["visionCompletion"]
+    out = _vision_gql(endpoint, q, r)["visionCompletion"]
     if out.get("visionModel") and out["visionModel"] != MODEL:
         raise RuntimeError(f"served by {out['visionModel']!r}, not {MODEL!r}")
     return out.get("text") or ""

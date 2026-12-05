@@ -428,8 +428,12 @@ ops_task: #FlowDefinition & {
 					params: {mission: {$ref: "context.mission"}, field: "objective"}},
 			]
 			config: temperature: "t*0.1"
-			// assessment/planning steps run deliberate (head-swap; session-path)
-			config: effort:      75
+			// EFFORT 50 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md;
+			// was 75): the light-inference rung — conservative, fails only on an
+			// obvious type/format/magnitude mismatch. Magnitude estimates want
+			// some thought (50 still thinks on binary families), not the verdict
+			// tier; judge_step and verify_completion follow.
+			config: effort:      50
 			resolver: {
 				type: "rule"
 				rules: [{condition: "true", transition: "record_sanity"}]
@@ -489,6 +493,11 @@ ops_task: #FlowDefinition & {
 					params: {mission: {$ref: "context.mission"}, field: "objective"}},
 			]
 			config: temperature: "t*0.2"
+			// EFFORT 75 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
+			// code-gen whose result becomes a REQUIRED check — a bad probe loops a
+			// correct task. Matches its quality_gate twin (high since a2442e96).
+			// Undeclared, it served default_effort.
+			config: effort:      75
 			resolver: {
 				type: "rule"
 				rules: [

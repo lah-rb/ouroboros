@@ -2993,7 +2993,9 @@ async def action_navigate_landing_page(step_input: StepInput) -> StepOutput:
                 page_url=page_url,
                 links="\n".join(f"- {u}  [{t}]" for u, t in links),
             ),
-            {"temperature": "0.1"},
+            # EFFORT 0 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
+            # a pick from a link list, answered as one token.
+            {"temperature": "0.1", "effort": 0},
         )
         answer = (getattr(res, "text", "") or "").strip().split()
         choice = answer[-1].strip("<>\"'`") if answer else ""

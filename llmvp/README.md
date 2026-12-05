@@ -9,8 +9,9 @@ A high-performance Graphql (Strawberry) server for local LLMs with static knowle
 - **Static Knowledge Base**: Memory-mapped token storage for large context windows
 - **Llama Instance Pooling**: Concurrent request handling with warm-up on startup
 - **Streaming Support**: Real-time token-by-token response streaming
-- **Vision (mtmd)**: Images as a first-class request type — `visionCompletion` /
-  `POST /v1/vision`. The projector binds the resident model (no second weight
+- **Vision (mtmd)**: Images as a first-class request type — the GraphQL
+  `visionCompletion` mutation (the only vision route; the REST shim serves
+  text only). The projector binds the resident model (no second weight
   load) and serves from a private single-sequence context the pool never sees,
   so the text path is untouched. Off unless `model.mmproj_path` is set.
 - **Configuration-Driven**: YAML-based configuration system
@@ -178,10 +179,16 @@ app:
 
 When enabled, the following endpoints are available:
 - `POST /v1/completions` - OpenAI-compatible completion endpoint
-- `POST /v1/chat/completions` - chat-shaped messages (non-streaming)
-- `POST /v1/vision` - messages carrying image parts; requires
-  `model.mmproj_path`, and image *paths* additionally require
-  `model.vision_image_roots` (empty = paths refused, base64 only)
+- `POST /v1/chat/completions` - chat-shaped messages (non-streaming, text only)
+- `GET /v1/models` - the active model plus any hot secondaries
+
+The shim serves text only. Vision is served through the GraphQL
+`visionCompletion` mutation (`POST /graphql`); it requires `model.mmproj_path`,
+and image *paths* additionally require `model.vision_image_roots` (empty =
+paths refused, base64 data URIs only). A `/v1/chat/completions` request that
+carries an image part is refused with a 400 naming `visionCompletion`. The REST
+vision routes (`POST /v1/vision`, images on `/v1/chat/completions`) were removed
+on 2026-12-04.
 
 ### REST Streaming Example
 

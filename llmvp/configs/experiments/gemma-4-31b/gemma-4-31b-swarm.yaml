@@ -36,6 +36,7 @@ model:
   # closes it immediately (it self-emits the empty channel anyway —
   # dev/gemma_pad_probe.py).
   thinking: true
+  default_effort: 100  # policy "on" serves this point to every request (D4, 2026-12-04); 100 = gemma's top, what "on" served before
   path: /Users/lah-rb/.lmstudio/models/lmstudio-community/gemma-4-31B-it-QAT-GGUF/gemma-4-31B-it-QAT-Q4_0.gguf
   # Curator bake-off ingests whole papers (long reviews ~35k tokens) plus
   # prompt + generation headroom; 32768 could not hold one.

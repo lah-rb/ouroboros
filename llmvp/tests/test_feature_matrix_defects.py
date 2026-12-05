@@ -143,7 +143,7 @@ model:
   thinking: false
   flow_kv_cache: %s
   resident_seq_cache: %s
-prompt: {system_prompt: hello}
+prompt: {}
 generation: {max_tokens_default: 512, temperature_default: 1.0}
 knowledge: {tokens_bin: ./data/t.tokens.bin, token_limit: 1024}
 resources: {decode_mode: pool, cpu_threads: 2}

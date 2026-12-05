@@ -54,6 +54,10 @@ class FakeBackend:
 
 
 class _FakeRenderer:
+    def for_config(self, model_cfg):
+        # The manager binds its backend's config (D14); the fake ignores it.
+        return self
+
     def render_turn_transition_segments(self):
         return []
 

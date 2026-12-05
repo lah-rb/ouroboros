@@ -287,8 +287,11 @@ async def _tag_lane(step_input: StepInput, batch: list) -> list:
                 # KV by ENTITLEMENT, not use, so an unset budget holds 16k
                 # cells to spend ~3k and starves every sibling lane. Measured
                 # over 954 live tag turns: p95 3,109, max 7,258.
+                # EFFORT 0 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
+                # as the flows' tag_papers -- screening decisions, the measured
+                # muse-overthink case; sampled tags are re-verified at the gate.
                 result = await effects.run_inference(
-                    prompt, {"temperature": "t*0.3", "max_tokens": 8192}
+                    prompt, {"temperature": "t*0.3", "max_tokens": 8192, "effort": 0}
                 )
             except Exception as exc:  # noqa: BLE001 — lane boundary
                 logger.warning("tag lane turn failed (%d paper(s)): %s", len(sub), exc)

@@ -25,6 +25,7 @@ class _Recorder:
 
     def __init__(self):
         self.calls: list[tuple[str, str]] = []
+        self.efforts: list[int | None] = []
         self.working_directory = "/tmp"
 
     async def run_vision(
@@ -35,8 +36,10 @@ class _Recorder:
         max_tokens=None,
         temperature=None,
         domain="",
+        effort=None,
     ):
         self.calls.append(("vision", domain))
+        self.efforts.append(effort)
         return types.SimpleNamespace(
             text="Raman spectra of calcite and aragonite. " * 10, error=None
         )
@@ -85,6 +88,27 @@ async def test_triage_reads_on_the_lane_and_judges_on_the_default(monkeypatch):
         ChildEffects(parent, "ocr", inference_domain="ocr"), "k1", "pdfs/k1.pdf"
     )
     assert parent.calls == [("vision", "ocr"), ("text", DEFAULT_DOMAIN)]
+    # the page read DECLARES no thinking (D1, 2026-12-04): absent would be the
+    # serving config's default_effort now
+    assert parent.efforts == [0]
+
+
+@pytest.mark.asyncio
+async def test_the_vl_triage_judge_declares_effort_zero(monkeypatch, tmp_path):
+    """triage_page_vl's five short lines ride a 300-token cap: it asks for no
+    thinking (muse: the content channel forced) instead of relying on absence,
+    which is the serving config's default_effort since 2026-12-04."""
+
+    async def _rendered(effects, pdf_rel, out_rel, dpi=None):
+        return True, ""
+
+    monkeypatch.setattr(pt, "render_first_page", _rendered)
+    parent = _Recorder()
+    parent.working_directory = str(tmp_path)
+    await pt.triage_page_vl(
+        ChildEffects(parent, "triage_vl"), "k1", "pdfs/k1.pdf", model="m", charter=""
+    )
+    assert parent.efforts == [pt.VL_TRIAGE_EFFORT] == [0]
 
 
 class _ModelRecorder(_Recorder):

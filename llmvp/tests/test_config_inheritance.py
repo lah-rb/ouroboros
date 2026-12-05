@@ -52,7 +52,7 @@ model:
   verbose: false
   thinking: false
   context_refresh_drain_s: 300
-prompt: {system_prompt: hello}
+prompt: {}
 generation:
   max_tokens_default: 4096
   temperature_default: 1.0

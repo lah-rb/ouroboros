@@ -134,7 +134,6 @@ model:
 
 prompt:
   persona_file: "./knowledge/SOUL.md"
-  system_prompt: "You are a helpful assistant."
 
 generation:
   max_tokens_default: 262144

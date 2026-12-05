@@ -124,6 +124,7 @@ model:
   # (needs reasoning_start_in_prompt=True for prefill families).
   thinking_available: true
   thinking: "on"
+  default_effort: 100  # policy "on" serves this point to every request (D4, 2026-12-04); 100 = laguna's top, what "on" served before
   swa_full: true
   kv_unified: true
   flow_kv_cache: false

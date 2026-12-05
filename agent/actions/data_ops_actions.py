@@ -127,7 +127,12 @@ async def action_translate_data_ops_turn(step_input: StepInput) -> StepOutput:
     prompt = _render(current)
 
     try:
-        res = await effects.run_inference(prompt)
+        # EFFORT 10 (2026-12-04, measured: dev/effort_line/disputed_calls/
+        # RESULTS.md), was undeclared (served default_effort). A blind panel
+        # over muse at 10/50/75/100: all 40 runs patched correctly and scored
+        # identically (9.30), so the cheapest level wins (13 % fewer tokens,
+        # 18 % less time than 50). A miss still falls back to the rewrite.
+        res = await effects.run_inference(prompt, {"effort": 10})
         text = getattr(res, "text", "") or ""
     except Exception as e:  # noqa: BLE001
         logger.debug("data-ops translation inference failed", exc_info=True)

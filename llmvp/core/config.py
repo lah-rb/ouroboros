@@ -12,14 +12,44 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # --------------------------------------------------------------------
 # 1️⃣ Configuration Models (Pydantic)
 # --------------------------------------------------------------------
 
 
-class ModelConfig(BaseModel):
+class _StrictSection(BaseModel):
+    """Base of every config model: an UNKNOWN KEY IS REFUSED at load.
+
+    Operator, 2026-12-04 (dev/effort_line/QUESTIONS.md D15): "Unknown fields
+    should be generally refused if possible." Until then pydantic's default
+    ("ignore") dropped any key no model declared, so a misspelt or retired
+    key read as live while doing nothing — `prompt.system_prompt` sat in six
+    config files (nine configs, counting inheritance) that no code read, and
+    every comment that called Config extra="forbid" was wrong. A key that
+    should not be validated belongs in DOC_ONLY_KEYS (documentation: tier,
+    notes, ...);
+    free-form MAPS stay open because they are values, not sections
+    (model.ouro_env, generation.logit_bias, the persona names)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+def _strict_default_effort(v: Any) -> Optional[int]:
+    """THE rule for a config's ``default_effort`` (a local model's and a
+    remote entry's): an int 0-100 or None — never a name, a digit string or
+    a bool (True is an int subclass, not "1")."""
+    if v is None:
+        return None
+    if isinstance(v, bool) or not isinstance(v, int):
+        raise ValueError(f"default_effort must be an integer 0-100, got {v!r}")
+    if not 0 <= v <= 100:
+        raise ValueError(f"default_effort must be within 0-100, got {v}")
+    return v
+
+
+class ModelConfig(_StrictSection):
     """Configuration for the LLM model architecture."""
 
     name: str
@@ -244,8 +274,12 @@ class ModelConfig(BaseModel):
     # suppressed — no dial line, no opener, levels inert.
     thinking_available: bool = True
     # thinking: the POLICY (ternary). Resolved by formats/effort.py.
-    #   "on"          -> every request serves the family's HIGHEST effort
-    #                    point. Always think; never adapt.
+    #   "on"          -> every request serves the default_effort point (the
+    #                    config states its own "on"; operator 2026-12-04,
+    #                    D4). That point must THINK — refused at load
+    #                    otherwise. default_effort unset -> the family's
+    #                    HIGHEST point (back-compat). Always think; never
+    #                    adapt.
     #   "off"         -> every request serves the LOWEST point with the
     #                    think gate closed (gpt-oss 'Reasoning: low', hy3
     #                    'no_think', qwen the pre-closed block).
@@ -257,8 +291,9 @@ class ModelConfig(BaseModel):
     # ── THE EFFORT LINE (2026-12-04, dev/effort_line/DESIGN.md) ─────────
     # default_effort: the effort (0-100) an unrouted request gets AND the
     # point the cached static head is built at (the resting head on
-    # SEQ_STATIC between head swaps). None -> 0. Gate families (gemma,
-    # deepseek41) keep a per-turn gate, but their HEAD is this point's for
+    # SEQ_STATIC between head swaps). None -> 0. Under thinking "on" it is
+    # the point EVERY request is served at (it must think). Gate families
+    # (gemma, deepseek41) keep a per-turn gate, but their HEAD is this point's for
     # the whole server: gemma needs >= 50 to keep <|think|> in the head;
     # deepseek41 writes its effort line only when this lands in 1-100.
     default_effort: Optional[int] = None
@@ -266,6 +301,9 @@ class ModelConfig(BaseModel):
     # (the same shape as a format yaml's `effort.points`: a list of
     # {at, think, line}); the family's native range, if any, stays. For a
     # model whose card places its settings differently from its family's.
+    # A point inside the family's range could never be served (the range
+    # wins), so it is refused at load (QUESTIONS.md #33; it used to fail
+    # only at boot, in the head build).
     effort_points: Optional[List[Any]] = None
     # DEPRECATED ALIAS (transition; wave 2 rewrites the configs): the old
     # default-head LEVEL name. Mapped through formats.effort.LEGACY_NAMES
@@ -278,13 +316,7 @@ class ModelConfig(BaseModel):
     @field_validator("default_effort", mode="before")
     @classmethod
     def _validate_default_effort(cls, v):
-        if v is None:
-            return None
-        if isinstance(v, bool) or not isinstance(v, int):
-            raise ValueError(f"default_effort must be an integer 0-100, got {v!r}")
-        if not 0 <= v <= 100:
-            raise ValueError(f"default_effort must be within 0-100, got {v}")
-        return v
+        return _strict_default_effort(v)
 
     @field_validator("effort_points", mode="before")
     @classmethod
@@ -665,8 +697,62 @@ class ModelConfig(BaseModel):
             self.default_effort = LEGACY_NAMES[self.thinking_mode]
         return self
 
+    @model_validator(mode="after")
+    def _effort_settings_fit_the_family(self):
+        """The effort settings, checked against the FAMILY's effort block at
+        LOAD (2026-12-04) rather than at boot:
 
-class PromptConfig(BaseModel):
+        * QUESTIONS.md #33 — an ``effort_points`` override with a point inside
+          the family's native ``range``: the range always wins there, so the
+          point could never be served (dead configuration that reads as
+          live). It used to surface only in the backend's head build.
+        * D4 — policy "on" serves ``default_effort``'s point to every request
+          (unset: the family's top point). "On" means always think, so the
+          point it serves must think.
+
+        Defined LAST so it runs after the thinking_mode alias has filled
+        default_effort and an unavailable model has been forced "off". A
+        family with no format yaml is the boot's error to report (nothing can
+        render it); this check stands down rather than refuse a config for a
+        reason it cannot name."""
+        if not self.effort_points and self.thinking != "on":
+            return self
+        from formats.registry import load_schema
+
+        try:
+            schema = load_schema(self.family)
+        except FileNotFoundError:
+            return self
+        rng = schema.effort.range
+        if self.effort_points and rng is not None:
+            inside = [p.at for p in self.effort_points if rng.contains(p.at)]
+            if inside:
+                raise ValueError(
+                    f"model.effort_points {inside} lie inside family "
+                    f"{self.family!r}'s native effort range [{rng.lo}, {rng.hi}] "
+                    "and could never be served (a value in the range renders "
+                    "natively); place the override's points outside it"
+                )
+        if self.thinking == "on":
+            from formats.effort import resolve_effort
+
+            served = resolve_effort(schema, None, model_cfg=self)
+            if not served.think:
+                where = (
+                    f"default_effort {self.default_effort}"
+                    if self.default_effort is not None
+                    else "the family's top point (default_effort unset)"
+                )
+                raise ValueError(
+                    f"model.thinking 'on' serves {where} to every request, and "
+                    f"that point ({served.at}, family {self.family!r}) does not "
+                    "think; set default_effort to a thinking point, or use "
+                    "thinking 'per_request' / 'off'"
+                )
+        return self
+
+
+class PromptConfig(_StrictSection):
     """Configuration for prompt formatting.
 
     Most prompt formatting is now driven by the format schema
@@ -678,7 +764,7 @@ class PromptConfig(BaseModel):
     tools_file: Optional[Path] = None  # Path to tools definition file
 
 
-class GenerationConfig(BaseModel):
+class GenerationConfig(_StrictSection):
     """Configuration for text generation parameters."""
 
     max_tokens_default: Optional[int] = None
@@ -783,14 +869,14 @@ class GenerationConfig(BaseModel):
     temperature_floor: Optional[float] = None
 
 
-class KnowledgeConfig(BaseModel):
+class KnowledgeConfig(_StrictSection):
     """Configuration for knowledge base processing."""
 
     tokens_bin: Path
     token_limit: int
 
 
-class PersonaConfig(BaseModel):
+class PersonaConfig(_StrictSection):
     """One named static-head persona ("SOUL") for multi-persona pooling.
 
     A persona is a *static head*, not a config: family/stops/temperature stay
@@ -807,7 +893,7 @@ class PersonaConfig(BaseModel):
     n_ctx: Optional[int] = None
 
 
-class AppConfig(BaseModel):
+class AppConfig(_StrictSection):
     """Configuration for FastAPI application."""
 
     host: str
@@ -818,7 +904,7 @@ class AppConfig(BaseModel):
     backend_timeout: int = 120  # Timeout in seconds for --backend pool ready wait
 
 
-class GraphQLSecurityConfig(BaseModel):
+class GraphQLSecurityConfig(_StrictSection):
     """Configuration for GraphQL security limits."""
 
     max_query_depth: int = 10
@@ -827,7 +913,7 @@ class GraphQLSecurityConfig(BaseModel):
     introspection_enabled: bool = True
 
 
-class ResourcesConfig(BaseModel):
+class ResourcesConfig(_StrictSection):
     """Configuration for system resources."""
 
     cpu_threads: int
@@ -881,14 +967,14 @@ class ResourcesConfig(BaseModel):
     scale_down_cooldown: int = 300
 
 
-class ToolsConfig(BaseModel):
+class ToolsConfig(_StrictSection):
     """Configuration for tool-augmented inference."""
 
     enabled: bool = False
     max_iterations: int = 3
 
 
-class LoggingConfig(BaseModel):
+class LoggingConfig(_StrictSection):
     """Configuration for interaction logging."""
 
     enabled: bool = False
@@ -918,7 +1004,7 @@ def resolve_working_seats(resources) -> int:
     return DEFAULT_BATCHED_SEATS if mode == "batched" else DEFAULT_POOL_SLOTS
 
 
-class Config(BaseModel):
+class Config(_StrictSection):
     """Root configuration object containing all settings."""
 
     app: AppConfig
@@ -935,6 +1021,16 @@ class Config(BaseModel):
     # knowledge.tokens_bin — and may be omitted from (or overridden in) this
     # map. Absent map => single-persona behavior, all existing configs valid.
     personas: Dict[str, PersonaConfig] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_documentation_keys(cls, data):
+        # Unknown keys are refused (_StrictSection), but the top-level
+        # DOCUMENTATION keys (DOC_ONLY_KEYS: tier, notes, results, ...) are
+        # not configuration. _build_config strips them; this covers the
+        # tools that validate a resolved raw dict directly (onboarding/
+        # parity.py, slot_sweep.py, the dev probes: `Config(**raw)`).
+        return _drop_doc_only_keys(data)
 
     @model_validator(mode="after")
     def _validate_decode_mode(self) -> "Config":
@@ -1221,7 +1317,7 @@ def set_config(config: Config):
     get_config._config = config
 
 
-class RemoteModelConfig(BaseModel):
+class RemoteModelConfig(_StrictSection):
     """A REMOTE model registry entry (MULTI_MODEL_PLAN Phase 3).
 
     Remote entries live in configs/*.yaml alongside local configs and are
@@ -1229,9 +1325,11 @@ class RemoteModelConfig(BaseModel):
     (never swapped in/out) and support chat/completion ONLY — no KV
     sessions, no tokens_bin personas, no reasoning head-swap. The persona
     equivalent is ``system_file``: raw text sent as the system prompt.
-    """
 
-    model_config = {"extra": "forbid"}
+    Unknown keys are refused (_StrictSection); the documentation keys are
+    dropped first, as for Config (list_models validates the raw entry).
+    Every field is documented in configs/boss/boss_reference.yaml.
+    """
 
     provider: Literal["claude_cli", "openai_compat"]
     model: str  # provider-side model id (e.g. "claude-opus-4-8")
@@ -1241,18 +1339,80 @@ class RemoteModelConfig(BaseModel):
     timeout_s: float = 300.0
     # claude_cli: binary override (tests point this at a fake).
     claude_bin: str = "claude"
-    # claude_cli: the CLI's --effort (thinking budget). Unset = the CLI's own default. A READER entry
-    # (boss-sonnet-reader: the pipeline's read-only `claude -p` runs) sets it.
+    # The entry's effort (0-100) for a request that sends none, mapped through
+    # the provider's native points (claude_cli: inference/providers/claude_cli
+    # CLAUDE_EFFORT — low 10 / medium 50 / high 75 / xhigh 90 / max 100;
+    # openai_compat: OPENAI_EFFORT, cut to the entry's reasoning_efforts).
+    # None = send no setting: the vendor's own default. Strict: an int, never a
+    # name or a digit string (the same rule as ModelConfig.default_effort).
+    # (Operator ruling A7, 2026-12-04; moved here from model_registry.BossConfig.)
+    default_effort: Optional[int] = None
+    # openai_compat only: the `reasoning_effort` levels the entry's server
+    # accepts, from inference/providers/openai_compat OPENAI_EFFORT (none 0 /
+    # minimal 5 / low 10 / medium 50 / high 75 / xhigh 100); a request resolves
+    # among these only. None = low, medium, high (the most widely accepted
+    # set); [] = the model does not reason, so nothing is ever sent (operator
+    # 2026-12-04: "accept it the same way OpenAI API accepts a reasoning level").
+    reasoning_efforts: Optional[List[str]] = None
+    # DEPRECATED (transition, 2026-12-04): the old fixed `claude -p --effort`
+    # level name. Still read — through formats/effort.LEGACY_NAMES, with a
+    # warning — by inference/providers/native_effort.boss_default_effort when
+    # default_effort is unset, and ignored (also with a warning) when both are
+    # set. Write default_effort instead (xhigh = 90: the legacy table puts
+    # xhigh at 100, Claude's max). No entry in this repo sets it. claude_cli
+    # only: refused on openai_compat, which never read it.
     effort: Optional[str] = None
     # openai_compat: base URL including /v1 (e.g. http://localhost:1234/v1)
     # and an optional ENV VAR NAME holding the API key (never the key).
     base_url: Optional[str] = None
     api_key_env: Optional[str] = None
 
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_documentation_keys(cls, data):
+        return _drop_doc_only_keys(data)
+
+    @field_validator("default_effort", mode="before")
+    @classmethod
+    def _validate_default_effort(cls, v):
+        return _strict_default_effort(v)
+
     @model_validator(mode="after")
     def _validate_provider_fields(self) -> "RemoteModelConfig":
         if self.provider == "openai_compat" and not self.base_url:
             raise ValueError("openai_compat entries require base_url")
+        return self
+
+    @field_validator("reasoning_efforts", mode="before")
+    @classmethod
+    def _validate_reasoning_efforts(cls, v):
+        # THE rule lives with the levels (the shim): known names, no repeats.
+        from inference.providers.openai_compat import check_reasoning_efforts
+
+        return check_reasoning_efforts(v)
+
+    @model_validator(mode="after")
+    def _effort_fields_fit_the_provider(self) -> "RemoteModelConfig":
+        # Each refusal below is dead configuration that reads as live.
+        if self.provider != "openai_compat":
+            if self.reasoning_efforts is not None:
+                raise ValueError(
+                    "reasoning_efforts: an openai_compat field (claude_cli's levels "
+                    "are fixed, CLAUDE_EFFORT; configs/boss/boss_reference.yaml); "
+                    "remove it"
+                )
+            return self
+        if self.effort:
+            raise ValueError(
+                f"effort: {self.effort!r} is the DEPRECATED fixed claude_cli level, "
+                "never read for openai_compat; write default_effort: <0-100> "
+                "(configs/boss/boss_reference.yaml)"
+            )
+        if self.reasoning_efforts == [] and self.default_effort is not None:
+            raise ValueError(
+                "default_effort: reasoning_efforts is [] (the model does not "
+                "reason), so no effort is ever sent; remove one of them"
+            )
         return self
 
 
@@ -1294,8 +1454,11 @@ SEARCH_DIRS = ("", "boss", "experiments")
 
 # Top-level keys that are documentation, not configuration: the experiment's
 # question and what the run answered. Stripped before validation because Config
-# is extra="forbid" — which is the right default, and the reason this list is
-# explicit rather than a loosened model.
+# is extra="forbid" (every section is, since 2026-12-04: _StrictSection) —
+# which is the right default, and the reason this list is explicit rather than
+# a loosened model. `cache_strategy` is not here: the loader EXPANDS it
+# (expand_cache_strategy) and pops it, so a raw dict that skipped the loader
+# and still carries it is refused rather than served without its flags.
 #
 # `tier` is the standing record from TIER_RUBRIC v1.0 — the star, and the
 # OBSERVED half a stripped artifact can never carry (speed, degeneration,
@@ -1309,6 +1472,17 @@ SEARCH_DIRS = ("", "boss", "experiments")
 # (operator half). Never merge the two: §7 of the rubric forbids a judge from
 # seeing the observed half, and keeping them in one blob invites a leak.
 DOC_ONLY_KEYS = ("results", "notes", "extends", "tier", "probe_verified_cache")
+
+
+def _drop_doc_only_keys(data: Any) -> Any:
+    """A raw top-level mapping minus the documentation keys, for the models'
+    own before-validators. `extends` is KEPT (and so refused as unknown): the
+    loader resolves the chain and removes it, so a dict that still carries it
+    skipped inheritance and would validate without its parent's settings."""
+    drop = [k for k in DOC_ONLY_KEYS if k != "extends"]
+    if isinstance(data, dict) and any(k in data for k in drop):
+        return {k: v for k, v in data.items() if k not in drop}
+    return data
 
 
 #: Directories under configs/ that are KINDS, not families: the root kind ("") never descends into them.

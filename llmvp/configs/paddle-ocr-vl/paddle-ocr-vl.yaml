@@ -23,11 +23,11 @@
 # text decoders are ~0.6. So OCR belongs paired with the TEXT lane.
 #
 # ── VISION-ONLY ENTRY, deliberately ─────────────────────────────────
-# Reachable only through the GraphQL `visionCompletion` mutation (the
-# optional OpenAI shim's /v1/vision reaches the same function) with
-# `model: paddle-ocr-vl`. The TEXT path must not route here and cannot:
-# run_completion builds its prompt from the ACTIVE config's tokenizer and
-# static buffer, so a text request routed to a secondary would tokenize with
+# Reachable only through the GraphQL `visionCompletion` mutation with
+# `model: paddle-ocr-vl` (the REST vision routes were removed 2026-12-04).
+# The TEXT path must not route here and cannot: run_completion builds its
+# prompt from the ACTIVE config's tokenizer and static buffer, so a text
+# request routed to a secondary would tokenize with
 # the primary's tokenizer and prepend the primary's static head — silently
 # wrong tokens, no error. Only the vision path is safe, because the mtmd
 # handler builds the prompt from THIS model's own chat template.

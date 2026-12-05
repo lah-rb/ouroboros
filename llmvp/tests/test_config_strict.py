@@ -1,0 +1,410 @@
+"""Strict configs and the effort settings checked at load (2026-12-04).
+
+The operator's rulings on dev/effort_line/QUESTIONS.md:
+
+  * D15 — "Unknown fields should be generally refused if possible": every
+    config section and every format-schema model refuses a key it does not
+    declare (pydantic dropped them silently before: `prompt.system_prompt`
+    sat in six config files that nothing read). Documentation keys, the
+    loader's own keys and free-form maps are the stated exceptions.
+  * #33 — an `effort_points` override with a point inside the family's
+    native range is refused when the config LOADS, not at boot.
+  * D4 — policy "on" serves the config's `default_effort` point to every
+    request; that point must think (refused at load otherwise); unset keeps
+    the family's top point.
+"""
+
+from __future__ import annotations
+
+import copy
+import logging
+
+import pytest
+import yaml
+from pydantic import ValidationError
+
+import core.config as C
+from core.config import Config, ModelConfig, RemoteModelConfig
+from formats.registry import _FORMATS_DIR, available_families
+from formats.schema import FormatSchema
+
+_RAW = {
+    "app": {"host": "0.0.0.0", "port": 8008, "log_level": "info"},
+    "model": {
+        "name": "t",
+        "family": "chatml",
+        "path": "/tmp/t.gguf",
+        "n_ctx": 4096,
+        "n_gpu_layers": -1,
+        "seed": -1,
+        "verbose": False,
+    },
+    "prompt": {},
+    "generation": {"max_tokens_default": 512},
+    "knowledge": {"tokens_bin": "./data/t.tokens.bin", "token_limit": 1024},
+    "resources": {"cpu_threads": 2},
+    "logging": {"enabled": False},
+}
+
+
+def _raw(**sections):
+    raw = copy.deepcopy(_RAW)
+    for key, val in sections.items():
+        if isinstance(val, dict) and isinstance(raw.get(key), dict):
+            raw[key].update(val)
+        else:
+            raw[key] = val
+    return raw
+
+
+def _model(**overrides):
+    base = dict(_RAW["model"])
+    base.update(overrides)
+    return ModelConfig(**base)
+
+
+# ── D15: unknown keys are refused ──────────────────────────────────────
+
+
+def _all_configs():
+    """Every yaml under configs/ (root, boss/, experiments/, archive/).
+    The two annotated references (reference.yaml, boss/boss_reference.yaml)
+    are included: they are never loaded as models (model_registry excludes
+    their stems by name), but their example values must validate, so the
+    documentation cannot drift into keys the schema refuses."""
+    root = C.CONFIGS_DIR
+    out = []
+    for p in sorted(root.rglob("*.yaml")):
+        rel = p.relative_to(root)
+        if any(part.startswith(".") for part in rel.parts):
+            continue
+        out.append(p)
+    return out
+
+
+def _model_configs():
+    """_all_configs minus the two documentation files."""
+    return [p for p in _all_configs() if p.stem not in ("reference", "boss_reference")]
+
+
+@pytest.mark.parametrize(
+    "path", _all_configs(), ids=lambda p: str(p.relative_to(C.CONFIGS_DIR))
+)
+def test_every_config_loads_strictly_through_the_real_loader(path):
+    """The whole catalog, archive included, through the loader's own steps
+    (the extends chain, the redirect, the cache_strategy expansion) and the
+    strict models. A stale key anywhere fails here, naming the config."""
+    raw, _base, _ovr = C._resolve_raw_config(
+        path, logging.getLogger("test"), apply_n_ctx=False, root=C.CONFIGS_DIR
+    )
+    if "provider" in raw:
+        RemoteModelConfig(**raw)
+        return
+    C._build_config(raw)
+    # the tools that validate a resolved raw dict directly (onboarding/
+    # parity.py, slot_sweep.py, the dev probes) see the same answer
+    Config(**raw)
+
+
+@pytest.mark.parametrize(
+    "where",
+    [
+        (),  # the top level
+        ("app",),
+        ("graphql",),
+        ("model",),
+        ("prompt",),
+        ("generation",),
+        ("knowledge",),
+        ("resources",),
+        ("tools",),
+        ("logging",),
+        ("personas", "sim"),
+    ],
+    ids=lambda w: ".".join(w) or "top",
+)
+def test_an_unknown_key_is_refused_in_every_section(where):
+    raw = _raw(
+        personas={
+            "sim": {"persona_file": "./p.md", "tokens_bin": "./data/p.tokens.bin"}
+        }
+    )
+    node = raw
+    for part in where:
+        node = node.setdefault(part, {})
+    node["system_promt"] = "a typo"
+    with pytest.raises(ValidationError, match="system_promt") as err:
+        Config(**raw)
+    assert "Extra inputs are not permitted" in str(err.value)
+
+
+def test_the_retired_system_prompt_key_is_refused():
+    """The key six config files carried while no code read it."""
+    with pytest.raises(ValidationError, match="system_prompt"):
+        Config(**_raw(prompt={"system_prompt": "You are a helpful assistant."}))
+
+
+def test_documentation_keys_are_not_configuration():
+    raw = _raw(
+        tier={"status": "provisional", "stars": 3},
+        notes="why this config exists",
+        results={"arm": "passed"},
+        probe_verified_cache={"n_ctx": 4096},
+    )
+    assert Config(**raw).model.name == "t"
+    assert C._build_config(raw).model.name == "t"
+
+
+@pytest.mark.parametrize(
+    "key,value", [("extends", "base-model"), ("cache_strategy", "resident")]
+)
+def test_a_raw_dict_that_skipped_the_loader_is_refused(key, value):
+    """The loader consumes `extends:` and `cache_strategy:`; a dict that
+    still carries one would validate without its parent's settings or its
+    strategy's flags, so it is refused rather than served."""
+    with pytest.raises(ValidationError, match=key):
+        Config(**_raw(**{key: value}))
+
+
+def test_free_form_maps_stay_open():
+    """Maps are values, not sections: their keys are the user's."""
+    c = Config(
+        **_raw(
+            generation={"logit_bias": {19: -100.0, "25": -50.0}},
+            personas={
+                "any-name": {
+                    "persona_file": "./p.md",
+                    "tokens_bin": "./data/p.tokens.bin",
+                }
+            },
+        )
+    )
+    assert set(c.personas) == {"any-name"}
+    m = _model(ouro_env={"LLAMA_MOE_STREAM_ANYTHING": "1", "GGML_X": "y"})
+    assert m.ouro_env["GGML_X"] == "y"
+
+
+def test_remote_entries_refuse_unknown_keys_and_drop_documentation():
+    base = {"provider": "claude_cli", "model": "claude-x"}
+    assert RemoteModelConfig(**base, tier={"stars": 2}, notes="n").model == "claude-x"
+    with pytest.raises(ValidationError, match="temprature_default"):
+        RemoteModelConfig(**base, temprature_default=0.3)
+
+
+def test_boss_reference_never_loads_as_a_model():
+    """boss_reference.yaml validates (above) but is documentation: the
+    registry excludes its stem by name, so it never lists or routes."""
+    import core.model_registry as reg
+
+    assert "boss_reference" in reg._EXCLUDED_NAMES
+    assert reg.remote_config("boss_reference") is None
+    assert "boss_reference" not in {e.name for e in reg.list_models()}
+
+
+# ── A remote entry's default_effort (A7; moved from model_registry.BossConfig)
+
+
+def test_remote_default_effort_is_a_strict_int():
+    base = {"provider": "claude_cli", "model": "claude-x"}
+    assert RemoteModelConfig(**base).default_effort is None
+    assert RemoteModelConfig(**base, default_effort=0).default_effort == 0
+    assert RemoteModelConfig(**base, default_effort=90).default_effort == 90
+    for bad in (-1, 101, "50", "medium", True, 7.5):
+        with pytest.raises(ValidationError, match="default_effort"):
+            RemoteModelConfig(**base, default_effort=bad)
+
+
+def test_remote_default_effort_is_taken_on_openai_compat():
+    """openai_compat sends the effort as `reasoning_effort` (operator 2026-12-04),
+    so default_effort is no longer refused there; its levels' rules
+    (reasoning_efforts) are pinned in test_boss_effort.py."""
+    base = {"provider": "openai_compat", "model": "m", "base_url": "http://h/v1"}
+    assert RemoteModelConfig(**base).default_effort is None
+    assert RemoteModelConfig(**base, default_effort=50).default_effort == 50
+    with pytest.raises(ValidationError, match="default_effort"):
+        RemoteModelConfig(**base, default_effort="50")
+
+
+def test_the_deprecated_remote_effort_name_still_loads():
+    """`effort: <name>` is DEPRECATED but still read (native_effort, through
+    LEGACY_NAMES with a warning), so an old entry keeps loading."""
+    m = RemoteModelConfig(provider="claude_cli", model="claude-x", effort="high")
+    assert (m.effort, m.default_effort) == ("high", None)
+
+
+def test_the_registry_validates_boss_entries_with_the_effort_field():
+    """remote_config (the registry's door) carries default_effort through
+    the extends chain: boss-sonnet-reader extends boss-sonnet."""
+    import core.model_registry as reg
+
+    reader = reg.remote_config("boss-sonnet-reader")
+    assert reader is not None and isinstance(reader, RemoteModelConfig)
+    assert isinstance(reader.default_effort, int)
+
+
+@pytest.mark.parametrize("family", available_families())
+def test_every_format_yaml_is_strict_clean(family):
+    raw = yaml.safe_load((_FORMATS_DIR / f"{family}.yaml").read_text())
+    FormatSchema.model_validate(raw)
+
+
+@pytest.mark.parametrize(
+    "where",
+    [
+        (),
+        ("tokens",),
+        ("thinking",),
+        ("system_block",),
+        ("traits",),
+        ("generation",),
+        ("turn_transition",),
+        ("effort",),
+    ],
+    ids=lambda w: ".".join(w) or "top",
+)
+def test_a_format_yaml_refuses_an_unknown_key(where):
+    raw = yaml.safe_load((_FORMATS_DIR / "qwen.yaml").read_text())
+    node = raw
+    for part in where:
+        node = node.setdefault(part, {})
+    node["open_tagg"] = "<think>"
+    with pytest.raises(ValidationError, match="open_tagg"):
+        FormatSchema.model_validate(raw)
+
+
+# ── #33: an effort_points override inside the family's range ───────────
+
+
+def test_effort_points_inside_the_familys_range_are_refused_at_load():
+    """deepseek41's native range is 1-100: a point at 50 could never be
+    served (the range renders 50 natively). Refused by ModelConfig, so a
+    config load fails — not the boot's head build."""
+    pts = [
+        {"at": 0, "think": False, "line": ""},
+        {"at": 50, "think": True, "line": "half"},
+    ]
+    with pytest.raises(ValidationError, match=r"\[50\] lie inside") as err:
+        _model(family="deepseek41", effort_points=pts)
+    assert "[1, 100]" in str(err.value)
+    with pytest.raises(ValidationError, match="inside"):
+        Config(**_raw(model={"family": "deepseek41", "effort_points": pts}))
+
+
+def test_effort_points_outside_the_range_or_without_one_load():
+    m = _model(
+        family="deepseek41", effort_points=[{"at": 0, "think": False, "line": "X"}]
+    )
+    assert [p.at for p in m.effort_points] == [0]
+    # a family with no range takes any points
+    h = _model(
+        family="harmony",
+        effort_points=[
+            {"at": 0, "think": True, "line": "low"},
+            {"at": 50, "think": True, "line": "high"},
+        ],
+    )
+    assert [p.at for p in h.effort_points] == [0, 50]
+
+
+def test_the_load_check_matches_the_boot_check():
+    """The boot's head build (effective_spec) refuses the same override."""
+    from formats.effort import effective_spec
+    from formats.registry import load_schema
+    from types import SimpleNamespace
+
+    pts = [{"at": 30, "think": True, "line": "x"}]
+    with pytest.raises(Exception, match="inside effort.range"):
+        effective_spec(load_schema("deepseek41"), SimpleNamespace(effort_points=pts))
+    with pytest.raises(ValidationError, match="inside"):
+        _model(family="deepseek41", effort_points=pts)
+
+
+# ── D4: policy "on" is set in the config ───────────────────────────────
+
+
+def test_policy_on_refuses_a_default_effort_that_does_not_think():
+    """qwen: 0 off / 100 on. "on" at 0 would serve the closed block to every
+    request — the config says two things; refuse it."""
+    with pytest.raises(ValidationError, match="does not") as err:
+        _model(family="qwen", thinking="on", default_effort=0)
+    assert "default_effort 0" in str(err.value)
+    # 30 resolves to the nearest point, 0 — still not thinking
+    with pytest.raises(ValidationError, match="does not"):
+        _model(family="qwen", thinking="on", default_effort=30)
+    # deepseek41's 0 is chat mode (outside the 1-100 range)
+    with pytest.raises(ValidationError, match="does not"):
+        _model(family="deepseek41", thinking="on", default_effort=0)
+    # the legacy bool spelling is the same policy
+    with pytest.raises(ValidationError, match="does not"):
+        Config(**_raw(model={"family": "qwen", "thinking": True, "default_effort": 0}))
+
+
+def test_policy_on_accepts_a_thinking_point_and_back_compat_unset():
+    assert (
+        _model(family="qwen", thinking="on", default_effort=100).default_effort == 100
+    )
+    assert (
+        _model(family="qwen", thinking="on", default_effort=50).thinking == "on"
+    )  # tie -> 100
+    assert (
+        _model(family="deepseek41", thinking="on", default_effort=37).thinking == "on"
+    )
+    assert _model(family="harmony", thinking="on", default_effort=10).thinking == "on"
+    # unset: the family's top point, which thinks
+    assert _model(family="qwen", thinking="on").default_effort is None
+
+
+def test_policy_on_check_sees_the_thinking_mode_alias_and_the_override():
+    """The check runs after the deprecated alias fills default_effort, and
+    against the config's own effort_points."""
+    with pytest.raises(ValidationError, match="does not"):
+        _model(family="qwen", thinking="on", thinking_mode="none")
+    with pytest.raises(ValidationError, match="does not"):
+        _model(
+            family="harmony",
+            thinking="on",
+            effort_points=[
+                {"at": 0, "think": False, "line": "low"},
+                {"at": 100, "think": True, "line": "high"},
+            ],
+            default_effort=0,
+        )
+
+
+def test_policy_on_check_stands_down_where_it_cannot_apply():
+    # an unavailable model is forced "off" first: no "on" point to check
+    m = _model(family="qwen", thinking="on", thinking_available=False, default_effort=0)
+    assert m.thinking == "off"
+    # a family with no format yaml is the boot's error to name
+    assert _model(family="no-such-family", thinking="on", default_effort=0)
+    # policy off / per_request keep any default
+    assert _model(family="qwen", thinking="off", default_effort=0).default_effort == 0
+    assert _model(family="qwen", default_effort=0).default_effort == 0
+
+
+def _policy_on_configs():
+    out = []
+    for path in _model_configs():
+        raw, _b, _o = C._resolve_raw_config(
+            path, logging.getLogger("test"), apply_n_ctx=False, root=C.CONFIGS_DIR
+        )
+        if "provider" in raw or "model" not in raw:
+            continue
+        if C._build_config(raw).model.thinking == "on":
+            out.append((path, raw))
+    return out
+
+
+@pytest.mark.parametrize(
+    "path,raw",
+    _policy_on_configs(),
+    ids=lambda v: (
+        str(v.relative_to(C.CONFIGS_DIR)) if hasattr(v, "relative_to") else ""
+    ),
+)
+def test_every_policy_on_config_states_its_point(path, raw):
+    """The operator: "on would be best set in the config itself". Unset
+    still means the top point (back-compat), but no config in this repo
+    leaves its "on" implicit: each states default_effort (2026-12-04 audit:
+    100, the top, in every one — what "on" served before)."""
+    assert raw["model"].get("default_effort") is not None, path

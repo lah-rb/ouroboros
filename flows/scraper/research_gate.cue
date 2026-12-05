@@ -96,7 +96,17 @@ research_gate: #FlowDefinition & {
 				context_keys: ["probe_abstract", "probe_tags"]
 				input_keys: []
 			}
-			config: temperature: "t*0.2"
+			// EFFORT 75 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
+			// the gate's only LLM verdict — a wrong pass ships an ungrounded
+			// tag, a wrong fail blocks the gate (the 08-16 pin "high", lost in
+			// merge a04b52fd); at most GROUNDING_SAMPLE_SIZE (6) papers a gate.
+			// BUDGET 4096, set with it: unset, the turn inherited the server's
+			// 16384 default, reserved by entitlement (see catalog_work).
+			config: {
+				temperature: "t*0.2"
+				max_tokens:  4096
+				effort:      75
+			}
 			resolver: {
 				type: "rule"
 				rules: [

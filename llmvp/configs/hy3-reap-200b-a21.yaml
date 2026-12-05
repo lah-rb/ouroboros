@@ -172,7 +172,6 @@ prompt:
   # budget deliberating, never closed the block, and returned empty content —
   # which read as three separate bugs before the cause was found (2026-07-28).
   persona_file: "./knowledge/SOUL.md"
-  system_prompt: "You are a helpful assistant."
 
 generation:
   max_tokens_default: 32768

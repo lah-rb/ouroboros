@@ -72,9 +72,13 @@ discover_round: #FlowDefinition & {
 			// (unset = the server's 16384 default, reserved by entitlement).
 			// Measured over 90 live refine turns: p50 ~500, p95 940, max 940.
 			// 3072 is 3x the observed max — generous, and still 5x cheaper.
+			// EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
+			// query strings, breadth beats deliberation (the 08-16 pin "low",
+			// lost in merge a04b52fd); as shared research plan_queries.
 			config: {
 				temperature: "t*0.5"
 				max_tokens:  3072
+				effort:      10
 			}
 			resolver: {
 				type: "rule"

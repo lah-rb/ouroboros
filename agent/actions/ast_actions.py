@@ -972,6 +972,36 @@ async def action_build_call_graph(step_input: StepInput) -> StepOutput:
 # ── rewrite_symbol_turn ──────────────────────────────────────────────
 
 
+def _wrapper_turn_config(
+    step_input: StepInput, turn: Any, temperature: float, prompt: str
+) -> dict[str, Any]:
+    """The config dict a turn-wrapper action sends to ``session_inference``.
+
+    Temperature, plus the turn's effort resolved by the runtime's own
+    resolver (``agent.reasoning_router.resolve_effort``: the explicit cue
+    value, ``OURO_REASONING_OFF``), over the same flow-defaults-then-turn
+    merge the runtime gives an ``action: "inference"`` turn. Until 2026-12-04
+    (dev/effort_line/STEP_RECOMMENDATIONS.md) the wrappers sent temperature
+    alone, so patch.cue's ``effort: 75`` on rewrite_symbol never reached the
+    server: the runtime resolves an effort only on its own inference paths.
+    """
+    from agent.reasoning_router import resolve_effort
+
+    merged = {**(step_input.config or {})}
+    if turn is not None and turn.config:
+        merged.update(turn.config)
+    effort = resolve_effort(
+        step_name=step_input.meta.step_id,
+        step_config=merged,
+        prompt=prompt,
+        session=True,
+    )
+    config: dict[str, Any] = {"temperature": temperature}
+    if effort is not None:  # 0 is a request ("no thinking"), not an absence
+        config["effort"] = effort
+    return config
+
+
 async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
     """Rewrite one symbol in the memoryful session.
 
@@ -1090,6 +1120,8 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
         )
         temperature = 0.4
     kind_label = "class" if kind == "class" else "function"
+    # Temperature AND effort from the turn (effort forwarded since 2026-12-04).
+    session_config = _wrapper_turn_config(step_input, turn, temperature, prompt)
 
     # Pending session injections (the edit-session seed from
     # start_edit_session, file-switch notices in cross-file batches)
@@ -1119,7 +1151,7 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
         r = await effects.session_inference(
             session_id,
             p,
-            {"temperature": temperature},
+            dict(session_config),
         )
         return r.text.strip() if r.text else ""
 
@@ -2106,10 +2138,12 @@ async def action_capture_bail_turn(step_input: StepInput) -> StepOutput:
         temperature = 0.4
 
     try:
+        # Temperature AND effort from the turn (effort forwarded since
+        # 2026-12-04; patch.cue asks 0 here).
         result = await effects.session_inference(
             session_id,
             prompt,
-            {"temperature": temperature},
+            _wrapper_turn_config(step_input, turn, temperature, prompt),
         )
         bail_reason = (
             result.text.strip() if result.text else "Model did not provide reasoning"

@@ -198,6 +198,13 @@ escalate: #FlowDefinition & {
 					default:   "conclude"
 					no_answer: "conclude"
 				}
+				// EFFORT 50 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
+				// the same REACT shape as diagnose_issue investigate (medium,
+				// operator 2026-08-22) — it decides what evidence to gather and
+				// when it is sufficient, reached only after a step failed, and
+				// propose_fix writes code inline. Undeclared, it served
+				// default_effort.
+				config: effort:      50
 				config: temperature: "t*0.3"
 				retries: 3
 			}
@@ -320,8 +327,12 @@ escalate: #FlowDefinition & {
 			// HIGH: stuck-goal boss consult — hard by construction — dev/REASONING_DEPTH_POLICY_2026-08-16.md
 			// XHIGH (2026-08-16): singular, low-frequency, highest-consequence turn —
 			// the research sandwich puts the ceiling at plan/verify ends, never in
-			// the loop body; families without xhigh serve HIGH via the server clamp.
-			config: effort: 100
+			// the loop body. Inert until 2026-12-04: a model-routed step never sent
+			// its effort. Boss routes now map it per provider
+			// (llmvp/configs/boss/boss_reference.yaml). EFFORT 90 = `--effort xhigh`
+			// on a claude_cli boss (operator 2026-12-04, "Bump it down to xhigh";
+			// 100 would be max).
+			config: effort: 90
 			config: {
 				model:       "boss-sonnet"
 				temperature: 0.4

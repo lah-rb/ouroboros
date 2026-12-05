@@ -745,8 +745,11 @@ def test_head_swap_enabled_for_a_bimodal_family():
     assert b._reasoning_head_swap is True
     assert b._reasoning_default_line == "<|think|>"
     assert b._reasoning_pins == {"  ": 0}
-    # gemma's points disagree on think: the session machinery stands down
-    assert b._reasoning_gate_family is True
+    # gemma's points disagree on think: a gated family. Until 2026-12-04 its
+    # session head machinery stood down; now only its non-thinking head is
+    # kept out of sessions (option (b)). The padded off line is quiet.
+    assert b._reasoning_gated is True
+    assert b._reasoning_quiet_lines == {"  "}
 
 
 def test_head_swap_tekken_pins_only_high():
@@ -761,7 +764,8 @@ def test_head_swap_tekken_pins_only_high():
     b = _backend_with_family("tekken", default_effort=10)
     assert b._reasoning_head_swap is True
     assert b._reasoning_pins == {"high": 100}
-    assert b._reasoning_gate_family is False
+    assert b._reasoning_gated is False
+    assert b._reasoning_quiet_lines == set()
 
 
 def test_head_swap_harmony_pins_the_two_other_words():
@@ -790,10 +794,16 @@ def test_head_swap_disabled_without_resident_or_flag():
 
 
 def test_head_swap_policy_on_pins_nothing():
-    """thinking: "on" serves the top point for every request — one line, no
-    head to swap to (the old code pinned every level's head regardless)."""
-    b = _backend_with_family("harmony", thinking="on")
+    """thinking: "on" serves ONE point for every request — one line, no head
+    to swap to (the old code pinned every level's head regardless). Since
+    D4 (2026-12-04) that point is the config's default_effort; with none
+    set, the family's top, as before."""
+    b = _backend_with_family("harmony", thinking="on", default_effort=None)
     assert b._reasoning_default_line == "high"
+    assert b._reasoning_pins == {}
+    assert b._reasoning_head_swap is False
+    b = _backend_with_family("harmony", thinking="on", default_effort=50)
+    assert b._reasoning_default_line == "medium"
     assert b._reasoning_pins == {}
     assert b._reasoning_head_swap is False
 
@@ -903,26 +913,390 @@ def test_splice_keys_on_the_line_and_skips_the_installed_one():
     assert b._splice_reasoning_head(inst, 100) is False  # same line
 
 
-def test_gate_families_stand_the_session_heads_down():
-    b = _backend_with_family("gemma", default_effort=100)
+# ── option (b): a gated family never installs a non-thinking head in a
+# session (2026-12-04, dev/effort_line/HEAD_SWAP.md; it replaced the
+# stand-down, under which gate families never swapped session heads at all).
+
+
+@pytest.mark.parametrize(
+    "family, default_effort, think_effort, think_line",
+    [
+        # gemma resting at 100: the only thinking head IS the default; a 100
+        # turn re-forks it. The off head never reaches a session.
+        ("gemma", 100, 100, "<|think|>"),
+        # chatml (step-3.7) resting at 50 ("medium"): its 0 point reuses the
+        # "low" line, a head that thinks — still not installed for a 0 turn
+        # (the gate closes it on the current head); 10 installs "low".
+        ("chatml", 50, 10, "low"),
+        # hy3 resting at 50 (nearest point 10, "low"): no_think never installs.
+        ("hunyuan3", 50, 100, "high"),
+    ],
+)
+def test_gated_session_keeps_its_head_on_a_zero_turn(
+    family, default_effort, think_effort, think_line
+):
+    b = _backend_with_family(family, default_effort=default_effort)
+    assert b._reasoning_head_swap is True and b._reasoning_gated is True
+    b._decode_mode = "pool"
+    default = b._reasoning_default_line
+    # turn 0 at 0: nothing installed, the default head stays
+    inst = _pinned_instance(b)
+    ops_before = len(inst._ctx.ops)
+    assert b._install_reasoning_head(inst, 0) is False
+    assert inst._reasoning_current == default
+    assert len(inst._ctx.ops) == ops_before  # no KV surgery at all
+    # a thinking turn swaps to its head
+    assert b._install_reasoning_head(inst, think_effort) is True
+    assert inst._reasoning_current == think_line
+    # mid-session at 0: the splice keeps the thinking head
+    inst.n_tokens = 10
+    ops_before = len(inst._ctx.ops)
+    assert b._splice_reasoning_head(inst, 0) is False
+    assert inst._reasoning_current == think_line
+    assert len(inst._ctx.ops) == ops_before
+
+
+def test_gated_session_splices_between_thinking_heads():
+    """hy3 swaps between its thinking heads like any family (per-turn depth,
+    which the stand-down used to block), and a turn without an effort
+    follows the default point back (option (e))."""
+    b = _backend_with_family("hunyuan3", default_effort=50)
     b._decode_mode = "pool"
     inst = _pinned_instance(b)
     inst.n_tokens = 10
-    assert b._install_reasoning_head(inst, 0) is False
+    assert b._splice_reasoning_head(inst, 100) is True
+    assert inst._reasoning_current == "high"
+    assert b._splice_reasoning_head(inst, 0) is False  # (b): high stays
+    assert inst._reasoning_current == "high"
+    assert b._splice_reasoning_head(inst, None) is True  # (e): back to low
+    assert inst._reasoning_current == "low"
+    assert b._splice_reasoning_head(inst, None) is False  # already there
+
+
+def test_gemma_resting_off_splices_to_think_and_never_back():
+    """A config whose default_effort rests on gemma's OFF point: the default
+    head is the off head. A thinking turn splices <|think|> in (the padded
+    heads are equal length); after that neither a 0 turn nor a turn without
+    an effort (which resolves to the default, 0) puts the off head back —
+    the gate closes those turns on the thinking head."""
+    b = _backend_with_family("gemma", default_effort=0)
+    assert b._reasoning_default_line == "  "
+    b._decode_mode = "pool"
+    inst = _pinned_instance(b)
+    inst.n_tokens = 10
     assert b._splice_reasoning_head(inst, 0) is False
+    assert b._splice_reasoning_head(inst, None) is False
+    assert inst._reasoning_current == "  "
+    assert b._splice_reasoning_head(inst, 100) is True
+    assert inst._reasoning_current == "<|think|>"
+    assert b._splice_reasoning_head(inst, 0) is False
+    assert b._splice_reasoning_head(inst, None) is False
     assert inst._reasoning_current == "<|think|>"
 
 
-def test_a_native_range_value_has_no_pinned_head():
-    """deepseek41 pins only its POINTS (0 here, beside the default's 75): a
-    value inside the range is served by the gate on the default head, never
-    by an invented pin. (deepseek41 is a gate family, so the session path
-    stands down anyway; the stateless path must not misfire either.)"""
-    b = _backend_with_family("deepseek41", default_effort=75)
-    assert b._reasoning_default_line.startswith("Reasoning Effort: 75 (")
-    assert b._reasoning_pins == {"": 0}
-    assert b._reasoning_gate_family is True
+def test_tekken_still_installs_none():
+    """tekken declares think True at "none" (it has no gate: the head is its
+    whole switch), so it is not gated and (b) never applies — a 0 request
+    installs "none" on a config resting at high, and a turn without an
+    effort splices back to the default "high" (option (e) stops a head from
+    sticking)."""
+    b = _backend_with_family("tekken", default_effort=100)
+    assert b._reasoning_gated is False
+    assert b._reasoning_pins == {"none": 0}
+    b._decode_mode = "pool"
+    inst = _pinned_instance(b)
+    assert b._install_reasoning_head(inst, 0) is True
+    assert inst._reasoning_current == "none"
+    assert list(inst.input_ids[:4]) == [9, 0, 0, 0]
+    inst.n_tokens = 10
+    assert b._splice_reasoning_head(inst, None) is True
+    assert inst._reasoning_current == "high"
+    assert b._splice_reasoning_head(inst, 0) is True
+    assert inst._reasoning_current == "none"
+
+
+def test_a_completion_on_a_gated_family_still_installs_the_off_head():
+    """(b) is a SESSION rule. A stateless completion installs the requested
+    point's head, off heads included, so its head and gate agree as in the
+    official template (until 2026-12-04 the pool path returned before the
+    install on gate families; the batched path never did)."""
+    b = _backend_with_family("gemma", default_effort=100)
     b._decode_mode = "pool"
     b._resident_active = True
     inst = _pinned_instance(b)
-    assert b._completion_reasoning_head(inst, [1, 2, 3, 4, 5], 37) == [1, 2, 3, 4, 5]
+    out = b._completion_reasoning_head(inst, [1, 2, 3, 4, 77], 0)
+    assert out == [9, 0, 0, 0, 77]  # the off head + the dynamic tail
+    assert inst._reasoning_current == "  "
+
+
+def test_a_refused_splice_onto_a_quiet_head_warns_the_thinking_is_lost(caplog):
+    """The edge (b) leaves: the head rests on a non-thinking point's head
+    (gemma resting at 0), a thinking turn needs a splice, and the splice is
+    refused (unequal head lengths). The turn is not failed; a WARNING names
+    the lost thinking."""
+    import logging
+
+    b = _backend_with_family("gemma", default_effort=0)
+    b._decode_mode = "pool"
+    inst = _pinned_instance(b)
+    inst._reasoning_head_tokens["<|think|>"] = [9, 100, 100, 100, 100]
+    inst._reasoning_head_len["<|think|>"] = 5  # unpadded: 5 vs the off head's 4
+    inst.n_tokens = 10
+    with caplog.at_level(logging.WARNING):
+        assert b._splice_reasoning_head(inst, 100) is False
+    assert inst._reasoning_current == "  "
+    lost = [r for r in caplog.records if "THINKING LOST" in r.getMessage()]
+    assert len(lost) == 1 and lost[0].levelno == logging.WARNING
+    assert "unequal head lengths" in lost[0].getMessage()
+
+
+def test_a_refused_splice_between_thinking_heads_loses_no_thinking(caplog):
+    """A refused splice from one thinking head to another (hy3 low -> high,
+    unequal lengths) keeps a head that can think: only the mismatch warning,
+    never the lost-thinking one."""
+    import logging
+
+    b = _backend_with_family("hunyuan3", default_effort=50)
+    b._decode_mode = "pool"
+    inst = _pinned_instance(b)
+    inst._reasoning_head_len["high"] = 5
+    inst.n_tokens = 10
+    with caplog.at_level(logging.WARNING):
+        assert b._splice_reasoning_head(inst, 100) is False
+    msgs = [r.getMessage() for r in caplog.records]
+    assert any("head-len mismatch" in m for m in msgs)
+    assert not any("THINKING LOST" in m for m in msgs)
+
+
+class _FakeHeadEngine:
+    """The batched engine's head surface: pinned heads + the two control
+    ops, recorded. splice_head_sync refuses unequal lengths like the real
+    one (head vs the seat's static_len)."""
+
+    def __init__(self, backend, persona_len=4, reasoning_len=4):
+        self._persona_heads = {
+            "default": SimpleNamespace(seq=1, n_tokens=persona_len, tokens=[1] * 4)
+        }
+        self._reasoning_heads = {
+            line: SimpleNamespace(seq=100 + i, n_tokens=reasoning_len, tokens=[9] * 4)
+            for i, line in enumerate(backend._reasoning_pins)
+        }
+        self.ops = []
+
+    def install_head_sync(self, slot, head):
+        self.ops.append(("install", head.seq))
+        slot.static_len = head.n_tokens
+        slot._reasoning_current = None
+
+    def splice_head_sync(self, slot, head):
+        if head.n_tokens != slot.static_len:
+            self.ops.append(("refused", head.seq))
+            return False
+        self.ops.append(("splice", head.seq))
+        return True
+
+
+def _batched_backend(family, default_effort, **engine_kw):
+    b = _backend_with_family(family, default_effort=default_effort)
+    b._decode_mode = "batched"
+    b._engine = _FakeHeadEngine(b, **engine_kw)
+    seat = SimpleNamespace(seq=7, persona="default", static_len=4, n_tokens=4)
+    return b, seat
+
+
+def test_batched_gated_session_never_installs_a_non_thinking_head():
+    b, seat = _batched_backend("gemma", 100)
+    assert b._install_reasoning_head(seat, 0) is False
+    seat.n_tokens = 10
+    assert b._splice_reasoning_head(seat, 0) is False
+    assert b._engine.ops == []  # no control op reached the decode thread
+    # hy3: no_think is kept out, high splices in, None follows the default
+    b, seat = _batched_backend("hunyuan3", 50)
+    seat.n_tokens = 10
+    assert b._splice_reasoning_head(seat, 0) is False
+    assert b._splice_reasoning_head(seat, 100) is True
+    assert seat._reasoning_current == "high"
+    assert b._splice_reasoning_head(seat, None) is True
+    assert seat._reasoning_current == "low"
+    assert b._engine.ops == [("splice", 101), ("splice", 1)]
+
+
+def test_batched_refused_splice_onto_a_quiet_head_warns(caplog):
+    import logging
+
+    b, seat = _batched_backend("gemma", 0, reasoning_len=5)
+    seat.n_tokens = 10
+    with caplog.at_level(logging.WARNING):
+        assert b._splice_reasoning_head(seat, 100) is False
+    assert any("THINKING LOST" in r.getMessage() for r in caplog.records)
+    assert b._engine.ops == [("refused", 100)]
+
+
+def test_a_native_range_value_has_no_pinned_head(caplog):
+    """deepseek41 pins only its POINTS (0 here, beside the default's 75): a
+    value inside the range is served by the gate on the default head, never
+    by an invented pin, and is no warning (the gate applies its think). (Until
+    2026-12-04 the session path stood down on gate families; now it is the
+    pins that have nothing to fork for a native value.)"""
+    import logging
+
+    b = _backend_with_family("deepseek41", default_effort=75)
+    assert b._reasoning_default_line.startswith("Reasoning Effort: 75 (")
+    assert b._reasoning_pins == {"": 0}
+    assert b._reasoning_gated is True
+    b._decode_mode = "pool"
+    b._resident_active = True
+    inst = _pinned_instance(b)
+    with caplog.at_level(logging.WARNING):
+        assert b._completion_reasoning_head(inst, [1, 2, 3, 4, 5], 37) == [
+            1,
+            2,
+            3,
+            4,
+            5,
+        ]
+        # the same with the swap in play: the native value has no pin
+        b._reasoning_head_swap = True
+        assert b._completion_reasoning_head(inst, [1, 2, 3, 4, 5], 37) == [
+            1,
+            2,
+            3,
+            4,
+            5,
+        ]
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert inst._reasoning_current == b._reasoning_default_line
+
+
+# ── option (e): the head follows the turn, through the real SessionManager ──
+
+
+def _drive_session(monkeypatch, backend, inst, efforts):
+    """Run ``efforts`` as consecutive turns of one resident session through
+    SessionManager.session_turn. The manager's backend is a thin double
+    whose head-swap actuators are ``backend``'s REAL methods (recorded); the
+    renderer, tokenizer and generation are stubbed as in
+    test_session_degenerate. Returns [(op, effort, returned, head after)]."""
+    import core.session_manager as sm
+    from core.session_manager import SessionManager, SessionState
+
+    class _Renderer:
+        def for_config(self, model_cfg):
+            return self  # the manager binds its backend's config (D14)
+
+        def render_turn_transition_segments(self):
+            return []
+
+        def render_user_segments(self, prompt):
+            return [(prompt, False)]
+
+        def render_generation_prompt_segments(self, effort=None):
+            return []
+
+        def resolve(self, effort=None, reasoning=None):
+            return SimpleNamespace(think=True)
+
+        def prefills_think_opener(self, effort=None):
+            return False
+
+        def stop_tokens(self, mode=None):
+            return []
+
+    monkeypatch.setattr(sm, "_get_format_renderer", lambda family: _Renderer())
+    monkeypatch.setattr(sm, "get_cached_tokenizer", lambda: object())
+    monkeypatch.setattr(sm, "tokenize_segments", lambda tok, segs: [1, 2, 3])
+    calls = []
+
+    class _Backend:
+        _resident_active = True
+        _resident_static_len = 4
+        _session_flow_fork = False
+        _reasoning_head_swap = True
+        config = SimpleNamespace(
+            model=SimpleNamespace(
+                family="test",
+                session_full_replay=True,
+                resident_strip_reasoning=False,
+            ),
+            generation=None,
+        )
+
+        def _install_reasoning_head(self, i, effort):
+            got = backend._install_reasoning_head(i, effort)
+            calls.append(("install", effort, got, i._reasoning_current))
+            return got
+
+        def _splice_reasoning_head(self, i, effort):
+            got = backend._splice_reasoning_head(i, effort)
+            calls.append(("splice", effort, got, i._reasoning_current))
+            return got
+
+        def _window_resident_seq(self, i, n_keep):
+            raise AssertionError("no turn here should window")
+
+        def generate_stream_async(self, **kw):
+            async def _gen():
+                i = kw["instance"]
+                i.n_tokens += len(kw["prompt_tokens"]) + 2  # the turn decodes
+                yield "ok"
+
+            return _gen()
+
+    mgr = SessionManager(_Backend())
+    mgr._sessions["s1"] = SessionState(instance=inst)
+
+    async def drive():
+        for effort in efforts:
+            async for _ in mgr.session_turn("s1", "q", max_tokens=16, effort=effort):
+                pass
+
+    asyncio.run(drive())
+    return calls
+
+
+def test_session_turn_without_effort_splices_back_to_the_default_head(monkeypatch):
+    """tekken resting at high: turn 0 asks 0 and installs "none"; the next
+    turn carries no effort, so its gate renders at default_effort — and its
+    head now follows (option (e)): a splice back to "high". Before
+    2026-12-04 no actuator ran on that turn and "none" stuck."""
+    b = _backend_with_family("tekken", default_effort=100)
+    b._decode_mode = "pool"
+    inst = _pinned_instance(b)
+    calls = _drive_session(monkeypatch, b, inst, [0, None, None])
+    assert calls == [
+        ("install", 0, True, "none"),
+        ("splice", None, True, "high"),
+        ("splice", None, False, "high"),  # already the default: a no-op
+    ]
+    assert inst._reasoning_current == "high"
+
+
+def test_session_turn_zero_without_effort_installs_nothing(monkeypatch):
+    """At turn 0 acquire's fork already holds the default head: an effort-less
+    first turn calls no actuator at all."""
+    b = _backend_with_family("tekken", default_effort=100)
+    b._decode_mode = "pool"
+    inst = _pinned_instance(b)
+    calls = _drive_session(monkeypatch, b, inst, [None, 0, None])
+    assert calls == [
+        ("splice", 0, True, "none"),
+        ("splice", None, True, "high"),
+    ]
+
+
+def test_session_gemma_zero_then_none_thinks_on_the_default_head(monkeypatch):
+    """The 08-21 shape (probe arm B: 0, then no effort) on gemma resting at
+    100: turn 0 installs nothing ((b): the gate closes it on <|think|>), and
+    the effort-less turn finds <|think|> under its open gate. Arm C (100, 0,
+    none) likewise never leaves <|think|>."""
+    b = _backend_with_family("gemma", default_effort=100)
+    b._decode_mode = "pool"
+    inst = _pinned_instance(b)
+    calls = _drive_session(monkeypatch, b, inst, [0, None])
+    assert calls == [
+        ("install", 0, False, "<|think|>"),
+        ("splice", None, False, "<|think|>"),
+    ]
+    inst = _pinned_instance(b)
+    calls = _drive_session(monkeypatch, b, inst, [100, 0, None])
+    assert [c[3] for c in calls] == ["<|think|>"] * 3

@@ -564,6 +564,102 @@ class MtmdEncoderPool:
         return _cm()
 
 
+@dataclass(frozen=True)
+class VisionEffort:
+    """ONE resolution of a vision request's effort, read by every site that
+    acts on it: the system block (the head), the generation prompt (the gate,
+    or the forced content channel), the reply's FSM split, the pool path's
+    injected system message and the response's served point. Built by
+    ``resolve_vision_effort``; never assembled by hand, so no two sites can
+    disagree about what a request means.
+
+    ``resolved``: formats.effort's ResolvedEffort (default_effort applied).
+    ``think``: the prompt lets the model think, so the reply is split by the
+    text path's FSM (content phase only). ``force_content``: a channel family
+    asked for no thinking -- the content channel is written into the
+    generation prompt, the one way a vision prompt can switch muse off.
+    """
+
+    resolved: Any
+    think: bool
+    force_content: bool
+
+    @property
+    def renders_head(self) -> bool:
+        """Whether the request's system block must be rendered even with no
+        system text: a thinking request, or a non-blank line that is not
+        overridden by the forced channel (hunyuan3's `no_think`). A closed
+        gate with a blank line (gemma 0) or a forced channel keeps the bare
+        no-thinking shape every figure and OCR read has always had."""
+        if self.think:
+            return True
+        return bool((self.resolved.line or "").strip()) and not self.force_content
+
+    @property
+    def point(self) -> Optional[int]:
+        """The point served, for responses and telemetry: the resolved point's
+        ``at`` (the native value inside a range), or 0 when the content channel
+        was forced -- the request was served with no thinking, whatever the
+        family's lowest point is (muse's 10 thinks)."""
+        return 0 if self.force_content else self.resolved.at
+
+    def describe(self) -> str:
+        if self.force_content:
+            return f"effort {self.resolved.requested} -> 0 (content channel forced)"
+        return self.resolved.describe()
+
+
+def resolve_vision_effort(family: Any, effort: Any = None, model_cfg: Any = None):
+    """THE vision resolution (D1, operator 2026-12-04: "ideally we have the
+    callers set the effort they expect and leave default_effort the global
+    default").
+
+    ``family``: a family name or its FormatSchema. ``effort``: the request's
+    int 0-100, None, or an already-built ``VisionEffort`` (passed through, so
+    a caller that resolved once hands the SAME object to every site).
+    ``model_cfg``: the SERVING model's config block, so a hot secondary
+    resolves against its own policy, points and default (None = the active
+    config's).
+
+    1. An ABSENT effort is the config's ``default_effort``, exactly as on the
+       text path (formats.effort.resolve_effort). Before 2026-12-04 vision
+       resolved None at 0 and forced the content channel; the figure and OCR
+       readers now ASK for 0 instead of relying on absence.
+    2. 0 means NO THINKING WHEREVER THE PATH CAN SWITCH IT OFF. A gate family
+       resolves 0 to its off point and the generation prompt closes the gate
+       (gemma's pre-closed thought channel), as on text. A CHANNEL family
+       (muse, harmony) has no off point -- its 0 resolves to low, which
+       thinks -- but the vision path CAN switch it off: it writes the content
+       channel into the generation prompt. The same holds for any request the
+       resolution itself serves without thinking (policy "off", thinking
+       unavailable).
+    """
+    if isinstance(effort, VisionEffort):
+        return effort
+    from formats.effort import resolve_effort
+    from formats.registry import load_schema
+
+    schema = load_schema(family) if isinstance(family, str) else family
+    if model_cfg is not None:
+        resolved = resolve_effort(schema, effort, model_cfg=model_cfg)
+    else:
+        resolved = resolve_effort(schema, effort)  # the active config's
+    off = (not resolved.think) or resolved.effort == 0
+    th = getattr(schema, "thinking", None)
+    channel = bool(
+        th is not None
+        and getattr(th, "style", "") == "channel"
+        and th.channel_token
+        and th.content_channel
+    )
+    force_content = off and channel
+    return VisionEffort(
+        resolved=resolved,
+        think=bool(resolved.think) and not force_content,
+        force_content=force_content,
+    )
+
+
 def render_vision_prompt(
     family: str,
     system_text: str,
@@ -577,10 +673,10 @@ def render_vision_prompt(
     as the text path — rather than the GGUF Jinja template the dedicated
     handler resolves. `user_text` carries `marker` once per image (the
     caller inserts them at part positions). ``effort``: the request's int
-    0-100; None = no reasoning asked for. ``model_cfg``: the SERVING model's
-    config block, so a hot secondary resolves against its own policy and
-    points (None = the active config's)."""
-    from formats.effort import resolve_effort
+    0-100 (None = the config's default_effort), or the ``VisionEffort`` the
+    caller already resolved (see resolve_vision_effort). ``model_cfg``: the
+    SERVING model's config block, so a hot secondary resolves against its
+    own policy and points (None = the active config's)."""
     from formats.registry import load_schema
     from formats.renderer import FormatRenderer
 
@@ -591,48 +687,32 @@ def render_vision_prompt(
     schema = load_schema(family)
     r = FormatRenderer(schema)
     parts = []
-    # AN EXPLICIT REASONING EFFORT OPENS THE THINKING CHANNEL (2026-10-02;
-    # a named level until 2026-12-04). The resolved point's line rides the
-    # family's system block (muse: `Reasoning strength: <level>.` plus the
-    # recipients line), and the content channel below is
-    # NOT forced, so the model reasons in its own channel and the engine's
-    # thinking FSM returns only the answer -- as the text path always has.
-    # Forced, a task that needs deliberation (judging a table against its
-    # page) deliberated INSIDE the answer: draft verdicts before the real
-    # one, and two greedy loops ("The image shows 3.7830? The image shows
-    # 3.7830? ..."). None keeps the old shape for every existing caller
-    # (figure reading and OCR send no effort).
-    think = effort is not None
-    # NO EFFORT ASKED = the family's CHEAPEST point (0), not default_effort:
-    # it is what None resolved to before the effort line (LOW was always a
-    # family's lowest level), and the figure/OCR callers above depend on it
-    # — a gemma-style server resting at 100 would otherwise open thinking
-    # on every figure read. ONE resolution serves the head and the gate.
-    if model_cfg is not None:
-        resolved = resolve_effort(schema, effort if think else 0, model_cfg=model_cfg)
-    else:
-        resolved = r.resolve(effort if think else 0)
-    if system_text or think:
+    # ONE resolution serves the head, the gate and the forced channel.
+    vis = resolve_vision_effort(schema, effort, model_cfg)
+    resolved = vis.resolved
+    # A THINKING REQUEST OPENS THE THINKING CHANNEL (2026-10-02; a named
+    # level until 2026-12-04). The resolved point's line rides the family's
+    # system block (muse: `Reasoning strength: <level>.` plus the recipients
+    # line), and the content channel below is NOT forced, so the model
+    # reasons in its own channel and the engine's thinking FSM returns only
+    # the answer -- as the text path always has. Forced, a task that needs
+    # deliberation (judging a table against its page) deliberated INSIDE the
+    # answer: draft verdicts before the real one, and two greedy loops ("The
+    # image shows 3.7830? The image shows 3.7830? ...").
+    if system_text or vis.renders_head:
         parts.append(r.render_system(persona=system_text, effort=resolved))
     parts.append(r.render_user(user_text))
     gen = r.render_generation_prompt(resolved)
-    # FORCE THE CONTENT CHANNEL for channel-thinking families (muse) when
-    # no effort was asked for: the bare generation head lets the model open
-    # ` to=self` and spend the whole budget reasoning — the first live
-    # batched request leaked exactly that. The dedicated pool path never had
-    # the problem only because the GGUF template it renders with closes the
-    # channel itself. Reconstructed from the same schema fields vision_text's
-    # _channel_heads uses, so the string matches byte for byte. Figure
-    # description is content work.
-    th = getattr(schema, "thinking", None)
-    if (
-        not think
-        and th is not None
-        and getattr(th, "style", "") == "channel"
-        and th.channel_token
-        and th.content_channel
-        and not gen.rstrip().endswith(schema.tokens.msg_content)
-    ):
+    # FORCE THE CONTENT CHANNEL for channel-thinking families (muse) when the
+    # request asks for no thinking (effort 0): the bare generation head lets
+    # the model open ` to=self` and spend the whole budget reasoning — the
+    # first live batched request leaked exactly that. The dedicated pool path
+    # never had the problem only because the GGUF template it renders with
+    # closes the channel itself. Reconstructed from the same schema fields
+    # vision_text's _channel_heads uses, so the string matches byte for byte.
+    # Figure description and transcription are content work.
+    th = schema.thinking
+    if vis.force_content and not gen.rstrip().endswith(schema.tokens.msg_content):
         gen = gen + f"{th.channel_token}{th.content_channel}{schema.tokens.msg_content}"
     parts.append(gen)
     return "".join(parts)

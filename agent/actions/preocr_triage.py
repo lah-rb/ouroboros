@@ -77,6 +77,14 @@ PRIO_NORMAL = 1  # research, on topic
 PRIO_LOW = 2  # a review/report: still processed, just later
 
 _OCR_PROMPT = "Transcribe all text on this page in reading order. Text only."
+#: EFFORTS of the two vision reads (0-100, the effort line), DECLARED by the
+#: caller (D1, operator 2026-12-04: "have the callers set the effort they
+#: expect and leave default_effort the global default"). An absent effort is
+#: the serving config's default_effort now (muse rests at 10, which thinks);
+#: 0 is no thinking -- muse's content channel forced, a gate family's gate
+#: closed -- the shape both reads had when they sent nothing.
+OCR_READ_EFFORT = 0  # the page-one transcription (paddle)
+VL_TRIAGE_EFFORT = 0  # triage_page_vl: five short lines under a 300-token cap
 
 #: The geological question names MATERIALS, not object types, because the
 #: first live batch removed three papers whose subject was a mineral phase
@@ -218,12 +226,15 @@ async def triage_one(effects, paper_key: str, pdf_rel: str) -> dict:
     ocr = None
     for attempt in (1, 2):
         try:
+            # EFFORT 0, declared: a transcription. paddle cannot think anyway,
+            # but a lane may route this read to a model that can.
             ocr = await effects.run_vision(
                 _OCR_PROMPT,
                 png_abs,
                 model=model,
                 max_tokens=1600,
                 temperature=0.0,
+                effort=OCR_READ_EFFORT,
             )
         except Exception as e:  # noqa: BLE001
             return {
@@ -274,9 +285,18 @@ async def triage_one(effects, paper_key: str, pdf_rel: str) -> dict:
         # serve text.
         from agent.effects.child import DEFAULT_DOMAIN
 
+        # EFFORT 0 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md): a
+        # 700-token cap, and the prompt already lets the model reason in its
+        # reply before the three lines. (The page read above and the VL judge
+        # send effort 0 too: on vision that forces the content channel.)
         res = await effects.run_inference(
             _TRIAGE_PROMPT.format(page=page[:6000]),
-            {"max_tokens": 700, "temperature": 0.1, "domain": DEFAULT_DOMAIN},
+            {
+                "max_tokens": 700,
+                "temperature": 0.1,
+                "domain": DEFAULT_DOMAIN,
+                "effort": 0,
+            },
         )
     except Exception as e:  # noqa: BLE001
         return {
@@ -533,6 +553,7 @@ async def triage_page_vl(
                 model=model,
                 max_tokens=_VL_MAX_TOKENS,
                 temperature=0.0,
+                effort=VL_TRIAGE_EFFORT,
             )
             err = str(getattr(res, "error", "") or "")
             if attempt == 1 and "not hot" in err.lower():

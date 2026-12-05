@@ -69,19 +69,21 @@ PROMPT = (
 )
 
 
-def ask(img_path: str) -> str:
+#: The caption transcription's EFFORT (0-100, the effort line), declared by the
+#: caller (D1, operator 2026-12-04): 0 = no thinking, muse's content channel
+#: forced -- the shape this pass had when it sent nothing (an absent effort is
+#: now the serving config's default_effort; muse rests at 10, which thinks).
+CAPTION_EFFORT = 0
+#: An LLMVP from before the effort line refuses the field at validation
+#: (agent/effects/inference.py _UNKNOWN_EFFORT); it is asked again WITHOUT the
+#: field, never with a `reasoning` name (any name opens thinking there).
+_NO_EFFORT_FIELD = re.compile(r"Field 'effort' is not defined by type '\w+'")
+_effort_unsupported = False
+
+
+def _post(request: dict) -> dict:
     payload = json.dumps(
-        {
-            "query": _VISION_MUTATION,
-            "variables": {
-                "request": {
-                    "prompt": PROMPT,
-                    "images": [{"path": os.path.abspath(img_path)}],
-                    "maxTokens": 700,
-                    "temperature": 0.1,
-                }
-            },
-        }
+        {"query": _VISION_MUTATION, "variables": {"request": request}}
     ).encode()
     req = urllib.request.Request(
         f"{LLMVP_URL}/graphql",
@@ -89,7 +91,25 @@ def ask(img_path: str) -> str:
         headers={"Content-Type": "application/json"},
     )
     with urllib.request.urlopen(req, timeout=300) as r:
-        d = json.loads(r.read())
+        return json.loads(r.read())
+
+
+def ask(img_path: str) -> str:
+    global _effort_unsupported
+    request = {
+        "prompt": PROMPT,
+        "images": [{"path": os.path.abspath(img_path)}],
+        "maxTokens": 700,
+        "temperature": 0.1,
+    }
+    if not _effort_unsupported:
+        request["effort"] = CAPTION_EFFORT
+    d = _post(request)
+    if d.get("errors") and "effort" in request:
+        if _NO_EFFORT_FIELD.search(json.dumps(d["errors"])):
+            _effort_unsupported = True
+            request.pop("effort")
+            d = _post(request)  # refused at validation: nothing ran
     if d.get("errors"):
         raise RuntimeError(str(d["errors"][0].get("message") or d["errors"][0]))
     text = ((d.get("data") or {}).get("visionCompletion") or {}).get("text") or ""

@@ -11,6 +11,22 @@
 #   - Remove optional fields to use their defaults
 #   - Update active_config.txt to point to your config file
 #
+# UNKNOWN KEYS ARE REFUSED (2026-12-04, operator: "Unknown fields should be
+# generally refused if possible"). Every section — and the top level — fails
+# the load on a key it does not declare, so a misspelt or retired key is an
+# error, never a setting that reads as live while doing nothing (until then
+# pydantic dropped such keys silently: `prompt.system_prompt` sat in six
+# config files that nothing read). The exceptions, by design:
+#   - documentation keys at the top level, stripped before validation:
+#     tier, notes, results, probe_verified_cache (core/config.DOC_ONLY_KEYS);
+#   - `extends:` and `cache_strategy:`, which the LOADER consumes (inheritance,
+#     the strategy expansion) — a raw dict that still carries one skipped the
+#     loader and is refused;
+#   - free-form MAPS, which are values, not sections: model.ouro_env,
+#     generation.logit_bias, and the persona names under `personas`.
+# A note about a setting belongs in a YAML comment, not in a key.
+# The format family yamls (llmvp/formats/*.yaml) refuse unknown keys too.
+#
 # =============================================================================
 # SETTING UP A NEW MODEL — the procedure, in order
 # =============================================================================
@@ -189,9 +205,13 @@
 #      line, tekken's post_system). The default point (`default_effort`)
 #      reuses SEQ_STATIC; only the others pin heads. A GATE family (points
 #      that disagree on `think`: gemma, deepseek41, hy3, the binary
-#      families) switches thinking per turn in the generation prompt, and
-#      its session head-swap stands down (the gemma 2026-08-21 lesson); its
-#      head carries `default_effort`'s line.
+#      families) switches thinking per turn in the generation prompt. Since
+#      2026-12-04 (dev/effort_line/HEAD_SWAP.md) a session turn's head follows
+#      the turn: a turn with no effort splices back to `default_effort`'s
+#      head, and on a gate family a non-thinking point keeps the current head
+#      (the gate closes the turn), so an off head is never installed into a
+#      session. Until then gate families stood the session head-swap down
+#      (the gemma 2026-08-21 lesson).
 #   4. VERIFY THE BOOT LOG, against the RIGHT config: `active_config.txt`
 #      names the model a probe talks to, and a verification round was once
 #      burned probing gpt-oss while believing it was muse. Expect
@@ -725,7 +745,13 @@ model:
   thinking_available: true
   # [O] Type: str — the thinking POLICY, ternary (legacy bools coerce:
   # true->"on", false->"off").
-  #   "on"          -> every request serves the family's TOP point (its most)
+  #   "on"          -> every request serves the default_effort POINT: the
+  #                    config states its own "on" (operator, 2026-12-04,
+  #                    QUESTIONS.md D4). That point must THINK — a config
+  #                    whose "on" point does not is refused at load.
+  #                    default_effort unset -> the family's TOP point (the
+  #                    rule before D4). State it: every "on" config in this
+  #                    repo sets default_effort (100 = the top, today).
   #   "off"         -> every request serves its BOTTOM point, gate closed
   #                    (even where that point thinks: step-3.7, harmony)
   #   "per_request" -> the request's effort; a request with none takes
@@ -733,10 +759,12 @@ model:
   # Default: per_request
   thinking: "per_request"
   # [O] Type: Optional[int] 0–100 — the effort an UNROUTED request gets AND
-  # the point the static (cached) head is built at: the resting head. On a
-  # gate family only the per-turn generation prompt follows the request, so
-  # the head's line stays this point's (DeepSeek-V4.1's effort line lives
-  # there alone). Strict: an int, never a name or a digit string. Unset ->
+  # the point the static (cached) head is built at: the resting head. Under
+  # thinking "on" it is the point EVERY request is served at. Without a
+  # resident head swap (DeepSeek-V4.1's windowed cache, any config with
+  # reasoning_head_swap off) only the per-turn generation prompt follows the
+  # request, so the head's line stays this point's (DeepSeek-V4.1's effort
+  # line lives there alone). Strict: an int, never a name or a digit string. Unset ->
   # 0, the family's cheapest point. Write the POINT you mean, not a value
   # that reaches it through the tie rule: gemma-4-31b rests at 100, the
   # <|think|> point, not at 50. Default: null
@@ -751,7 +779,10 @@ model:
   # [O] Type: Optional[list] — overrides the FAMILY'S points for this config:
   # the same {at, think, line} shape as a format yaml's effort.points (the
   # family's `range`, if any, stays). For a model whose card places its
-  # settings differently from its family's default. No config sets it today.
+  # settings differently from its family's default. A point INSIDE the
+  # family's range could never be served (the range renders natively), so
+  # the load refuses it (QUESTIONS.md #33; it used to fail only at boot, in
+  # the head build). No config sets it today.
   # Default: null
   # effort_points:
   #   - {at: 0, think: false, line: ""}
@@ -1174,9 +1205,16 @@ logging:
 # top-level configs/*.yaml files by design: model_registry scans that glob
 # and detects provider entries by shape, so they cannot live inside this
 # reference file. Current live entries (configs/boss/): boss-opus.yaml,
-# boss-sonnet.yaml, boss-haiku.yaml; boss-lmstudio.yaml is archived.)
+# boss-sonnet.yaml, boss-haiku.yaml, boss-sonnet-reader.yaml (extends
+# boss-sonnet); boss-lmstudio.yaml is archived.)
 #
-# Shape (MULTI_MODEL_PLAN Phase 3):
+# THE FULL REFERENCE IS configs/boss/boss_reference.yaml: every field with
+# its type and default, the setup procedure, and how a request's effort
+# reaches each provider. That file is documentation too (its stem is
+# excluded by name in core/model_registry.py, so it never lists or routes).
+# The summary below is a pointer, not a second source of truth.
+#
+# Shape (MULTI_MODEL_PLAN Phase 3; core/config.RemoteModelConfig):
 #   provider: claude_cli | openai_compat   # adapter selection
 #   model: <provider-side model id>        # addressed per-request via the
 #                                          # completion `model` field
@@ -1186,10 +1224,29 @@ logging:
 #                                          # tokens_bin
 #   claude_bin: claude                     # [O] claude_cli only: binary
 #                                          # override (tests point at a fake)
-#   effort: medium                         # [O] claude_cli only: the CLI's
-#                                          # --effort (thinking budget); unset =
-#                                          # the CLI default. boss-sonnet-reader
-#                                          # (extends boss-sonnet) sets it
+#   default_effort: 50                     # [O] int 0-100: the effort for a
+#                                          # request that sends none, mapped
+#                                          # through the provider's points —
+#                                          # claude_cli: low 10 / medium 50 /
+#                                          # high 75 / xhigh 90 / max 100
+#                                          # (`--effort`); openai_compat: none 0
+#                                          # / minimal 5 / low 10 / medium 50 /
+#                                          # high 75 / xhigh 100, cut to the
+#                                          # entry's reasoning_efforts (sent as
+#                                          # `reasoning_effort`). Nearest point,
+#                                          # a tie to the higher. Strict int;
+#                                          # unset = send nothing (the vendor's
+#                                          # default). boss-sonnet-reader sets 50.
+#   reasoning_efforts: [low, medium, high] # [O] openai_compat only: the levels
+#                                          # the server accepts (unset = these
+#                                          # three; [] = the model does not
+#                                          # reason, nothing is sent)
+#   effort: <name>                         # DEPRECATED (2026-12-04): the old
+#                                          # fixed CLI level; read through
+#                                          # LEGACY_NAMES with a warning when
+#                                          # default_effort is unset. Write
+#                                          # default_effort (xhigh = 90).
+#                                          # claude_cli only.
 #   base_url: http://host:1234/v1          # [O] openai_compat only, INCLUDING
 #                                          # the /v1 suffix
 #   api_key_env: MY_PROVIDER_KEY           # [O] openai_compat only: the ENV

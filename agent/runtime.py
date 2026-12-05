@@ -1194,7 +1194,8 @@ async def _execute_inference_action(
     # Registry model override (multi-model Phase 4): route this step to a
     # named model — a remote provider entry (boss consult) or the active
     # local config. Model-routed steps are ALWAYS stateless: sessions and
-    # the reasoning head-swap live on the resident local model only.
+    # the reasoning head-swap live on the resident local model only. The
+    # step's effort still rides along (see _effort below).
     model_override = step_input.config.get("model")
     if model_override:
         config_overrides["model"] = str(model_override)
@@ -1228,17 +1229,19 @@ async def _execute_inference_action(
 
     # Adaptive reasoning level (dormant unless OURO_ADAPTIVE_REASONING=1) —
     # an EFFORT 0-100 since 2026-12-04 (dev/effort_line); cue-authored
-    # `effort` is honoured on both paths. Skipped under a model override:
-    # head-swap is resident-local machinery. `is not None`: 0 is a request.
-    _effort = (
-        resolve_effort(
-            step_name=_step_name,
-            step_config=dict(step_input.config),
-            prompt=rendered_prompt,
-            session=actually_session,
-        )
-        if not model_override
-        else None
+    # `effort` is honoured on every path. `is not None`: 0 is a request.
+    # A MODEL OVERRIDE gets it too (operator ruling A7, 2026-12-04): a boss
+    # entry's provider maps the effort to its native setting per request
+    # (claude_cli: `--effort`, llmvp/configs/boss/boss_reference.yaml), so
+    # do_consult's 100 now reaches the boss. It used to be dropped here as
+    # "head-swap is resident-local machinery"; the route is still stateless
+    # (no session, no head swap: actually_session is False under an override,
+    # so the session-only router rung cannot fire).
+    _effort = resolve_effort(
+        step_name=_step_name,
+        step_config=dict(step_input.config),
+        prompt=rendered_prompt,
+        session=actually_session,
     )
     if _effort is not None:
         config_overrides["effort"] = _effort

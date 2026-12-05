@@ -335,8 +335,11 @@ async def action_conclude_search(step_input: StepInput) -> StepOutput:
     summary = ""
     sufficient = False
     try:
+        # EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md): puts
+        # together facts already condensed into the session. Unset, it served
+        # the config's default_effort.
         res = await effects.session_inference(
-            session_id, CONCLUDE_SEARCH_PROMPT, {"temperature": "t*0.3"}
+            session_id, CONCLUDE_SEARCH_PROMPT, {"temperature": "t*0.3", "effort": 10}
         )
         text = getattr(res, "text", None) or str(res or "")
         parsed = parse_llm_json(text)

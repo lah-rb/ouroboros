@@ -50,6 +50,9 @@ class KVInst(FakeGenLlama):
 
 
 class _Renderer:
+    def for_config(self, model_cfg):
+        return self  # the manager binds its backend's config (D14)
+
     def render_turn_transition_segments(self):
         return []
 

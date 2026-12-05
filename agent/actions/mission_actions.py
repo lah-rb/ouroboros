@@ -1185,9 +1185,12 @@ async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
         )
 
         try:
+            # EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md), was
+            # undeclared (served default_effort): creative briefs, low per the
+            # 08-16 policy's §(g).
             brief_result = await effects.run_inference(
                 prompt=content_brief_prompt,
-                config_overrides={"temperature": "t*1.0"},
+                config_overrides={"temperature": "t*1.0", "effort": 10},
             )
             if brief_result.text:
                 from agent.llm_json import parse_llm_json
@@ -1321,7 +1324,12 @@ async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
                 prompt=prompt,
                 # NOTE: No max_tokens cap — truncated JSON arrays are
                 # unparseable. See AGENT.md output preservation policy.
-                config_overrides={"temperature": 0.4},
+                # EFFORT 50 (2026-12-04, measured: dev/effort_line/disputed_calls/
+                # RESULTS.md), was undeclared (served default_effort). A blind
+                # panel over muse at 10/50/75/100 scored the lists level
+                # (7.33-7.53; 50 against 75 +0.03 ± 0.30), and 50 costs 27 %
+                # fewer tokens than 75.
+                config_overrides={"temperature": 0.4, "effort": 50},
             )
             if result.text:
                 from agent.llm_json import parse_llm_json

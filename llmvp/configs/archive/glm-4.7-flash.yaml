@@ -63,6 +63,7 @@ model:
   # same treatment as qwen3.6 (operator)
   thinking_available: true
   thinking: "on"
+  default_effort: 100  # policy "on" serves this point to every request (D4, 2026-12-04); 100 = glm4's top, what "on" served before
   swa_full: false
   # FLIPPED 2026-07-30 per run cells_20260729-232251 (dev/caching/EXPERIMENT.md §Results): B08 measured resident+unified
   # flat (9 tok/turn fresh, needles intact, full 202,752 window undivided).
@@ -80,7 +81,6 @@ model:
 
 prompt:
   persona_file: "./knowledge/SOUL.md"
-  system_prompt: "You are a helpful assistant."
 
 generation:
   # ── ZHIPU'S OWN AGENTIC SETTINGS (zai-org/GLM-4.7-Flash card) ───────

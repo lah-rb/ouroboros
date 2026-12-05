@@ -14,12 +14,21 @@ sites can disagree about what a request means — and no site looks a level up
 by NAME any more, which is what let an unmapped name ("xhigh" on a map that
 stopped at high) land in a system block as literal text.
 
+THE POLICY (model.thinking). "per_request" honours the request's effort
+(none: default_effort, unset -> 0). "off" serves the family's lowest point
+and closes the gate. "on" serves the CONFIG's default_effort point to every
+request — the config states its own "on" (operator, 2026-12-04, QUESTIONS.md
+D4: "off looks correct, on would be best set in the config itself"); with
+default_effort unset it serves the family's highest point, as before. The
+point "on" serves must think: core/config.py refuses a config whose "on"
+point does not, at load. thinking_available false suppresses every surface.
+
 What it replaced (history the reviewer may want):
   * ``renderer.resolve_thinking`` — the 2026-08-03 routing rule (availability
-    + the ternary policy). Its policy half survives here unchanged: "on"
-    serves the family's highest point, "off" its lowest (and closes the gate,
-    as "policy off beats the gate" always did), thinking_available false
-    suppresses every surface.
+    + the ternary policy). Its policy half survived here unchanged until
+    2026-12-04: "on" served the family's highest point (now: default_effort's,
+    D4), "off" its lowest (and closes the gate, as "policy off beats the
+    gate" always did), thinking_available false suppresses every surface.
   * the gate's RANK map {none:0, low:1, medium:2, high:3, xhigh:4} against
     thinking.gate_levels (renderer) — now each point's ``think``.
   * ``llama_cpp_backend._clamp_reasoning_level`` — walked the canonical ladder
@@ -118,8 +127,8 @@ class ResolvedEffort:
 
     ``requested``: the request's own effort (None when it carried none).
     ``effort``: the effort the policy settled on (default applied; "on" ->
-    the family's top, "off" -> its bottom). None when thinking is
-    unavailable. ``at``: the resolved point's ``at``, or the native value
+    default_effort, else the family's top; "off" -> its bottom). None when
+    thinking is unavailable. ``at``: the resolved point's ``at``, or the native value
     inside a range — what responses and telemetry report as the served
     point. ``think``: whether the generation prompt opens thinking.
     ``line``: the text for the family's reasoning slot ("" = nothing)."""
@@ -193,10 +202,13 @@ def resolve_effort(
        (An unrouted request still costs nothing on a config that sets no
        default — the 2026-08-03 "None -> low, a cheap request" rule, now
        configurable per model.)
-    2. The policy: "on" serves the family's highest point, "off" its lowest
-       with the gate CLOSED (it always beat the gate: step-3.7 lists its
-       shallow low IN the gate), "per_request" the request's effort.
-       thinking_available false suppresses every surface.
+    2. The policy: "on" serves ``model.default_effort`` to EVERY request
+       (the config states its own "on", D4 2026-12-04; unset -> the family's
+       highest point, the old rule; the load refuses an "on" point that does
+       not think), "off" the lowest point with the gate CLOSED (it always
+       beat the gate: step-3.7 lists its shallow low IN the gate),
+       "per_request" the request's effort. thinking_available false
+       suppresses every surface.
     3. Inside the family's range, the effort is native: the range's line with
        {effort} filled in, and the range's think.
     4. Otherwise the NEAREST point by |effort - at|; a tie goes to the HIGHER
@@ -218,7 +230,8 @@ def resolve_effort(
         )
     spec = effective_spec(schema, mcfg)
     if mode == "on":
-        value = spec.top
+        default = config_default_effort(mcfg)
+        value = spec.top if default is None else default
     elif mode == "off":
         value = spec.bottom
     elif requested is not None:

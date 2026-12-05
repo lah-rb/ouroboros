@@ -41,7 +41,10 @@ model:
                  # the shared slot FAIL DETERMINISTICALLY at its static boundary
                  # — 2048 + n_ctx 32768 is the best-known duo shape (57/60 green)
   thinking: true
-  default_effort: 50  # thinking_mode: medium until 2026-12-04 (LEGACY_NAMES)
+  # policy "on" (thinking: true) serves default_effort to every request since
+  # 2026-12-04 (D4). It was 50 (thinking_mode: medium), which "on" never
+  # served: "on" served harmony's top (high) until D4, and 100 keeps that.
+  default_effort: 100
   swa_full: true
   kv_unified: true
   flow_kv_cache: false

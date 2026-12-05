@@ -114,8 +114,11 @@ quality_gate: #FlowDefinition & {
 				params: {source: {$ref: "context.project_manifest"}}
 			}]
 			config: temperature: "t*0.0"
-			// assessment/planning steps run deliberate (head-swap; session-path)
-			config: effort:      75
+			// EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md), was 75
+			// ("assessment/planning steps run deliberate", a2442e96): a list of at
+			// most 8 commands read off the file listing. a2442e96's evidence came
+			// from ops judge_step, not from this step.
+			config: effort:      10
 			resolver: {
 				type: "rule"
 				rules: [
@@ -245,11 +248,12 @@ quality_gate: #FlowDefinition & {
 				context_keys: ["dep_check_imports", "dep_check_manifest"]
 				input_keys: []
 			}
-			// LOW: mechanical import-vs-declared scan — dev/REASONING_DEPTH_POLICY_2026-08-16.md
-			// EFFORT 0 (2026-12-04, dev/effort_line): this low meant "do not
-			// think" (a mechanical scan) — the gate families already served it as thinking
-			// OFF; 0 asks that of every family that can switch it off.
-			config: effort: 0
+			// LOW (2026-08-16): import-vs-declared scan — dev/REASONING_DEPTH_POLICY_2026-08-16.md
+			// EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md), was 0
+			// as "mechanical": local module vs third party, and import name vs
+			// distribution name (yaml -> PyYAML, tests/test_pipeline_actions.py), are
+			// judgements, and a false "missing" fails the gate.
+			config: effort: 10
 			config: temperature: "t*0.0"
 			resolver: {
 				type: "rule"
@@ -442,6 +446,11 @@ quality_gate: #FlowDefinition & {
 				context_keys: []
 				input_keys: ["mission_objective"]
 			}
+			// EFFORT 50 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md), was
+			// undeclared (served default_effort): the UX session's only route into the
+			// verdict, a substantive report rather than the verdict itself (summarize
+			// and judge_finding sit behind it).
+			config: effort:      50
 			config: temperature: "t*0.2"
 			resolver: {
 				type: "rule"

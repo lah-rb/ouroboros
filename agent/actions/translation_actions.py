@@ -1164,9 +1164,13 @@ async def action_translate_drain_batch(step_input: StepInput) -> StepOutput:
             engine's or the check's reason — the caller banks that."""
             text, problem, budget = "", "", out_tokens
             for temp in (temperature, 0.7):
+                # EFFORT 0 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
+                # the budget is sized to the span's own tokens, so thinking is
+                # truncation; muse spent ~46 % of decode on CoT here, and the
+                # lane's models since run thinking off.
                 result = await effects.run_inference(
                     _render_translate_prompt(text_src, hint),
-                    {"temperature": temp, "max_tokens": budget},
+                    {"temperature": temp, "max_tokens": budget, "effort": 0},
                 )
                 if getattr(result, "error", None):
                     raise RuntimeError(str(result.error))

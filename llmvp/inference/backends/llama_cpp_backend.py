@@ -402,7 +402,9 @@ class LlamaCppBackend(BaseBackend):
         # Per-request reasoning HEAD-SWAP (config.model.reasoning_head_swap). Pin a
         # system head per distinct effort-point LINE on a band ABOVE the
         # snapshot band; a session turn carrying `effort` forks the head its
-        # point renders onto the live seq at turn 0. Family-general since
+        # point renders onto the live seq at turn 0, and later turns splice
+        # the head span (a turn without an effort back to the default point's
+        # head since 2026-12-04, see the gate note below). Family-general since
         # 2026-08-16 (muse-glimmer was the first port beyond harmony — its
         # Reasoning-strength line lives in the cached system head, the same
         # slot harmony swaps). The default point (default_effort; it was
@@ -429,6 +431,12 @@ class LlamaCppBackend(BaseBackend):
         # point's `at`), in point order: what the warmup builds each head at.
         self._reasoning_pins: Dict[str, int] = {}
         self._reasoning_default_line: str = ""
+        # Lines that only NON-thinking points render (gemma's padded off
+        # line, hy3's no_think, qwen38's empty sentence). A line a thinking
+        # point also renders is not quiet: chatml's off point reuses "low",
+        # and that head thinks whenever the gate opens. Read by the edge
+        # warning in _warn_thinking_lost.
+        self._reasoning_quiet_lines: set = set()
         _distinct_lines: set = set()
         _gated = False
         _slot = False
@@ -442,18 +450,24 @@ class LlamaCppBackend(BaseBackend):
                     self._effort_schema, None, model_cfg=_model_cfg
                 ).line
                 _spec = effective_spec(self._effort_schema, _model_cfg)
+                _quiet: set = set()
+                _thinking: set = set()
                 for _pt in _spec.points:
-                    _line = resolve_effort(
+                    _res = resolve_effort(
                         self._effort_schema, _pt.at, model_cfg=_model_cfg
-                    ).line
+                    )
+                    _line = _res.line
                     _distinct_lines.add(_line)
+                    (_thinking if _res.think else _quiet).add(_line)
                     if _line != self._reasoning_default_line:
                         self._reasoning_pins.setdefault(_line, _pt.at)
+                self._reasoning_quiet_lines = _quiet - _thinking
                 _gated = bool(_spec.gated)
                 _slot = bool(self._effort_schema.effort_slot)
             except Exception as exc:  # noqa: BLE001 — a bad config: no head-swap
                 log.warning("effort points unresolvable (%s) — head-swap off", exc)
                 self._reasoning_pins = {}
+                self._reasoning_quiet_lines = set()
                 _distinct_lines = set()
         # The pinned lines, in point order — the seq map's reasoning band keys.
         self._reasoning_pin_levels = list(self._reasoning_pins)
@@ -471,21 +485,38 @@ class LlamaCppBackend(BaseBackend):
             and _slot
             and len(_distinct_lines) > 1
         )
-        # GATE families (gemma, deepseek41, hy3, ...): thinking is switched by
-        # the PER-TURN generation-prompt gate (each effort point's `think`;
-        # it was gate_levels), not by which system head a session baked — and
-        # for gemma the head carries the activation token itself, so a
-        # session that bakes the off head at turn 0 loses <|think|> for its
-        # whole life. Measured 2026-08-21 (gemma-4-31b gate arm):
-        # plan_interaction routes explicit low, it is turn 0 of every session,
-        # and the arm produced 0 CoT emissions in 117 calls where the 08-02
-        # pre-head-swap arm thought 36 times. For these families the
-        # session-level head machinery must stand down: the default head keeps
-        # the activation and the gate forecloses the off TURNS. Stateless
-        # completions keep per-request installs — a whole-prompt build renders
-        # the official bytes for its own point. A family is gated when its
-        # points disagree on `think` (EffortSpec.gated).
-        self._reasoning_gate_family = _gated
+        # GATE families (gemma, deepseek41, hy3, chatml, qwen38, ...): their
+        # points disagree on `think` (EffortSpec.gated), so the PER-TURN
+        # generation-prompt gate can close a turn whatever head sits above it.
+        #
+        # History. 2026-08-21 (gemma-4-31b gate arm): plan_interaction routes
+        # explicit low at turn 0 of every session, and the arm produced 0 CoT
+        # emissions in 117 calls where the 08-02 pre-head-swap arm thought 36
+        # times. gemma's head carries the activation token itself, so a
+        # session that baked the off head at turn 0 lost <|think|> for its
+        # whole life. The fix then was a STAND-DOWN: on gate families,
+        # sessions never swapped heads at all (install and splice returned
+        # False), and only the gate moved per turn.
+        #
+        # 2026-12-04 (dev/effort_line/HEAD_SWAP.md, operator-approved options
+        # (e) + (b)) replaced the stand-down. The cause was the STICKY head: a
+        # turn without an effort kept whatever head the last effort left,
+        # while its gate rendered at default_effort (session_manager spliced
+        # only `elif effort is not None`). The stand-down cost per-turn depth
+        # on families whose head only sets depth, and missed ungated families
+        # with the same sticky head (muse, tekken). Now:
+        #   (e) the head follows the turn — a session turn without an effort
+        #       splices to the default point's head, as its gate already
+        #       renders at the default (session_manager);
+        #   (b) a gated family never installs a NON-thinking point's head in a
+        #       session — the turn keeps its current head and the gate closes
+        #       it (a closed gate silenced every turn on a thinking head:
+        #       gemma-4-12b 0/12, Qwen3.8-27B 0/8). tekken declares think True
+        #       at "none" (no gate), so its "none" head still installs.
+        # Stateless and batched completions are unaffected: they install the
+        # requested point's head per request, off heads included, so head and
+        # gate agree as in the official template.
+        self._reasoning_gated = _gated
         self._h_reasoning_swaps = 0
         self._h_refresh_deferred = 0
         # JIT pool scaling
@@ -2867,19 +2898,71 @@ class LlamaCppBackend(BaseBackend):
             self._effort_schema, effort, model_cfg=getattr(self.config, "model", None)
         )
 
-    def _install_reasoning_head(self, inst: Any, effort: Any) -> bool:
+    def _current_reasoning_line(self, inst: Any) -> str:
+        """The line of the head the instance holds now. None on the tracker
+        means the default point's (a fresh seat or a restored static)."""
+        cur = getattr(inst, "_reasoning_current", None)
+        return self._reasoning_default_line if cur is None else cur
+
+    def _session_keeps_head(self, inst: Any, point: Any) -> bool:
+        """Option (b) of dev/effort_line/HEAD_SWAP.md (2026-12-04): a SESSION
+        on a gated family never installs a non-thinking point's head. The
+        turn keeps its current head and the gate closes it. A closed gate
+        silenced every turn on a thinking head (gemma-4-12b 0/12, Qwen3.8-27B
+        0/8; hy3's config records zero thought), so nothing is lost, and a
+        later turn's open gate always finds a head that can think. Families
+        whose points all think (tekken's "none", harmony, muse) have no gate
+        to close a turn, so their heads still swap freely. Stateless
+        completions never ask this: they install the requested point's head,
+        off heads included (head and gate agree, as in the template)."""
+        if not (self._reasoning_gated and not point.think):
+            return False
+        log.info(
+            "🧠 reasoning head kept for %s: the gate closes this turn "
+            "(a gated family never installs a non-thinking head; head %r stays)",
+            point.describe(),
+            self._current_reasoning_line(inst),
+        )
+        return True
+
+    def _warn_thinking_lost(self, inst: Any, point: Any, why: str) -> None:
+        """The one edge (b) leaves (HEAD_SWAP.md §6): the turn's point thinks,
+        but the head stays on a NON-thinking point's head because the swap
+        to a thinking head could not happen (a refused splice, unequal head
+        lengths; a missing pin). Only a config whose default_effort rests on
+        a non-thinking point can get here — (b) never installs one. The turn
+        is not failed; the warning names what it loses."""
+        cur = self._current_reasoning_line(inst)
+        if not point.think or cur not in self._reasoning_quiet_lines:
+            return
+        log.warning(
+            "🧠 THINKING LOST this turn: %s opens the gate, but the head stays "
+            "on a non-thinking point's head (%r) — %s. On a family whose head "
+            "carries the switch (gemma, hy3) the turn answers without thinking.",
+            point.describe(),
+            cur,
+            why,
+        )
+
+    def _install_reasoning_head(
+        self, inst: Any, effort: Any, *, session: bool = True
+    ) -> bool:
         """Fork the pinned head for ``effort``'s resolved point onto the live
         seq — the reasoning HEAD-SWAP. Whole-seq replace (like
         _resident_restore_static), so it is sound only at request/turn START
-        (nothing above the head yet); the session manager calls it at turn 0.
-        Returns True if a head was installed."""
-        if self._reasoning_gate_family:
-            # Gate family: the per-turn gate is the actuator; the session
-            # keeps the default (activation) head. See __init__ note —
-            # baking the low head here cost gemma every CoT of a tier arm.
-            return False
+        (nothing above the head yet); the session manager calls it at turn 0,
+        and _completion_reasoning_head per stateless request (``session``
+        False: option (b) is a session rule, see _session_keeps_head).
+        Returns True if a head was installed.
+
+        Until 2026-12-04 this returned False on every gate family (the
+        stand-down, see __init__): baking the low head here at turn 0 had
+        cost gemma every CoT of a tier arm (2026-08-21). (b) keeps exactly
+        that protection without blocking the thinking heads."""
         point = self._resolve_head(effort)
         if point is None:
+            return False
+        if session and self._session_keeps_head(inst, point):
             return False
         line = point.line
         if self._decode_mode == "batched":
@@ -2892,6 +2975,8 @@ class LlamaCppBackend(BaseBackend):
             else:
                 head = self._engine._reasoning_heads.get(line)
             if head is None:
+                if session:
+                    self._warn_thinking_lost(inst, point, "no pinned head (batched)")
                 return False
             self._engine.install_head_sync(inst, head)
             inst._reasoning_current = line
@@ -2915,6 +3000,8 @@ class LlamaCppBackend(BaseBackend):
                 point.describe(),
                 len(seqs),
             )
+            if session:
+                self._warn_thinking_lost(inst, point, "no pinned head on instance")
             return False
         seq = seqs[line]
         toks = inst._reasoning_head_tokens.get(line) or []
@@ -2974,19 +3061,25 @@ class LlamaCppBackend(BaseBackend):
         Sound iff the current and target heads have the SAME token length (the
         line tokenizes identically), so the body positions stay aligned —
         verified per call; a mismatch refuses the splice (turn proceeds on the
-        current head). Returns True if the splice happened."""
-        if self._reasoning_gate_family:
-            # Gate family: same stand-down as _install_reasoning_head — a
-            # low splice would strip the activation token mid-session.
-            return False
+        current head). Returns True if the splice happened.
+
+        ``effort`` None is a turn without an effort: it resolves to the
+        default point, so the head follows the turn back to the default
+        (option (e), 2026-12-04 — the gate of such a turn already renders at
+        default_effort; a no-op when the default head is installed). A
+        gated family's non-thinking point keeps the current head (option
+        (b), _session_keeps_head). Until 2026-12-04 a gate family returned
+        False here unconditionally (the stand-down: "a low splice would strip
+        the activation token mid-session"); (b) is that guard, narrowed to
+        the non-thinking heads."""
         point = self._resolve_head(effort)
         if point is None:
             return False
+        if self._session_keeps_head(inst, point):
+            return False
         line = point.line
         if self._decode_mode == "batched":
-            cur = getattr(inst, "_reasoning_current", None)
-            if cur is None:
-                cur = self._reasoning_default_line
+            cur = self._current_reasoning_line(inst)
             if line == cur:
                 return False
             if line == self._reasoning_default_line:
@@ -2996,8 +3089,15 @@ class LlamaCppBackend(BaseBackend):
             else:
                 head = self._engine._reasoning_heads.get(line)
             if head is None:
+                self._warn_thinking_lost(inst, point, "no pinned head (batched)")
                 return False
             if not self._engine.splice_head_sync(inst, head):
+                self._warn_thinking_lost(
+                    inst,
+                    point,
+                    f"the seat refused the splice ({head.n_tokens}-token head vs "
+                    f"its {getattr(inst, 'static_len', '?')}-token static)",
+                )
                 return False
             inst._reasoning_current = line
             self._h_reasoning_swaps += 1
@@ -3007,14 +3107,13 @@ class LlamaCppBackend(BaseBackend):
                 inst.seq,
             )
             return True
-        cur = getattr(inst, "_reasoning_current", None)
-        if cur is None:
-            cur = self._reasoning_default_line
+        cur = self._current_reasoning_line(inst)
         if line == cur:
             return False
         target = self._reasoning_head_source(inst, line)
         current = self._reasoning_head_source(inst, cur)
         if target is None or current is None:
+            self._warn_thinking_lost(inst, point, "no pinned head on instance")
             return False
         src_seq, toks, hlen = target
         cur_hlen = current[2]
@@ -3027,6 +3126,12 @@ class LlamaCppBackend(BaseBackend):
                 point.describe(),
                 hlen,
                 n_tokens,
+            )
+            self._warn_thinking_lost(
+                inst,
+                point,
+                f"the splice was refused (unequal head lengths: current {cur_hlen} "
+                f"vs target {hlen} tokens)",
             )
             return False
         ctx = inst._ctx
@@ -3063,6 +3168,11 @@ class LlamaCppBackend(BaseBackend):
         the input unchanged) whenever any precondition fails: the default
         point's line, swap disabled, non-resident, flow-prefix caching in play
         (its pinned KV assumes the default head), or length mismatches.
+
+        Gated families install here like every family, off heads included
+        (head and gate then agree, as in the official template). Until
+        2026-12-04 they returned before the install (the session stand-down,
+        see __init__); option (b) is a SESSION rule and does not apply here.
         """
         if effort is None:
             return prompt_tokens
@@ -3072,20 +3182,15 @@ class LlamaCppBackend(BaseBackend):
         _swap_in_play = self._reasoning_head_swap and getattr(
             self, "_resident_active", False
         )
-        if not _swap_in_play or self._reasoning_gate_family:
-            # (A gate family with the swap in play ends here too: the pool
-            # install below refuses gate families, so the lookups after this
-            # could only warn about a head they would never fork — e.g. a
-            # deepseek41 value inside its native range, which has no pin.)
-            if self._reasoning_gate_family:
-                # NOT ignored: on gate families the effort already reached
-                # the renderer's per-turn think gate inside the prompt build
-                # (build_full_prompt), and the head-swap is merely the wrong
-                # actuator to also apply it. Warning here cried wolf on every
-                # request — and a false "ignored" is as costly as a silent
-                # no-op: it sent the 2026-08-22 deepseek CoT audit chasing a
-                # phantom for the exact defect class the warning exists to
-                # expose.
+        if not _swap_in_play:
+            if self._reasoning_gated:
+                # NOT ignored: on gate families the effort's `think` already
+                # reached the renderer's per-turn gate inside the prompt build
+                # (build_full_prompt); only the head's line stays the
+                # default's. Warning here cried wolf on every request — and a
+                # false "ignored" is as costly as a silent no-op: it sent the
+                # 2026-08-22 deepseek CoT audit chasing a phantom for the
+                # exact defect class the warning exists to expose.
                 log.debug(
                     "completion %s applied via genprompt gate (gate family)",
                     point.describe(),
@@ -3103,6 +3208,16 @@ class LlamaCppBackend(BaseBackend):
             return prompt_tokens
         source = self._reasoning_head_source(inst, point.line)
         if source is None:
+            if point.native and self._reasoning_gated:
+                # A value inside a native range (deepseek41) is never pinned:
+                # the gate applies its `think`, the default head's line
+                # serves. A known limit of the pins, not a misfire; debug for
+                # the 2026-08-22 reason above.
+                log.debug(
+                    "completion %s: native value, no pinned head — gate only",
+                    point.describe(),
+                )
+                return prompt_tokens
             log.warning("completion %s: no pinned head — ignored", point.describe())
             return prompt_tokens
         _seq, head_toks, hlen = source
@@ -3116,7 +3231,7 @@ class LlamaCppBackend(BaseBackend):
                 len(prompt_tokens),
             )
             return prompt_tokens
-        if not self._install_reasoning_head(inst, effort):
+        if not self._install_reasoning_head(inst, effort, session=False):
             return prompt_tokens
         return list(head_toks) + list(prompt_tokens[static_len:])
 
@@ -5502,7 +5617,13 @@ class LlamaCppBackend(BaseBackend):
                 try:
                     from formats.registry import get_renderer
 
-                    prefilled = bool(get_renderer(family).prefills_think_opener(effort))
+                    # bound to THIS backend's config (D14, 2026-12-04): the hint
+                    # must agree with the gate the request was rendered under
+                    prefilled = bool(
+                        get_renderer(family)
+                        .for_config(self.config.model)
+                        .prefills_think_opener(effort)
+                    )
                 except Exception:  # noqa: BLE001 — no hint: the FSM infers
                     prefilled = None
             return get_registry().open(

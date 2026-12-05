@@ -19,10 +19,18 @@ from typing import List, Optional
 
 import yaml
 
-from core.config import CONFIGS_DIR, POINTER_FILE, resolve_config_path
+from core.config import (
+    CONFIGS_DIR,
+    DOC_ONLY_KEYS,
+    POINTER_FILE,
+    RemoteModelConfig,
+    resolve_config_path,
+)
 
-# reference.yaml is annotated documentation, not a loadable config.
-_EXCLUDED_NAMES = {"reference"}
+# reference.yaml and boss/boss_reference.yaml are annotated documentation, not
+# loadable configs: they never list, resolve to a swap, or route a request.
+_EXCLUDED_NAMES = {"reference", "boss_reference"}
+
 
 # What LISTS, which is distinct from what RESOLVES. Root holds one servable
 # config per model and boss/ holds remote entries the escalate path addresses
@@ -96,16 +104,14 @@ def resolve(name: str) -> Path:
 
 
 def remote_config(name: str):
-    """Load+validate a REMOTE entry by name; None when the name is not a
-    remote entry (missing file or a local config)."""
-    from core.config import RemoteModelConfig
-
+    """Load+validate a REMOTE entry by name (a RemoteModelConfig); None when the
+    name is not a remote entry (missing file or a local config)."""
     path = resolve_config_path(name, CONFIGS_DIR)
     if name in _EXCLUDED_NAMES or path is None:
         return None
     # Through its `extends:` chain, as list_models reads it: a boss entry that extends another
     # (boss-sonnet-reader extends boss-sonnet) carries its parent's model.
-    from core.config import DOC_ONLY_KEYS, _load_raw_with_inheritance
+    from core.config import _load_raw_with_inheritance
 
     raw, _base, _ovr = _load_raw_with_inheritance(path, CONFIGS_DIR)
     if not isinstance(raw, dict) or "provider" not in raw:
@@ -139,9 +145,9 @@ def list_models() -> List[ModelEntry]:
 
             raw, _base, _ovr = _load_raw_with_inheritance(path, CONFIGS_DIR)
             if isinstance(raw, dict) and "provider" in raw:
-                from core.config import RemoteModelConfig
-
-                rc = RemoteModelConfig(**raw)
+                rc = RemoteModelConfig(
+                    **{k: v for k, v in raw.items() if k not in DOC_ONLY_KEYS}
+                )
                 provider = rc.provider
                 family = "(remote)"
                 model_path = rc.model

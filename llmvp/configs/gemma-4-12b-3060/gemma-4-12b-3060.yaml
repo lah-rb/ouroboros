@@ -31,11 +31,12 @@
 # ≈ 38k. 49,152 leaves room for an oversize window's spill and registry growth.
 #
 # ── THINKING ────────────────────────────────────────────────────────
-# Mirrors muse's curate posture: per_request resting LOW. Curate turns never
-# request an effort, so they run on the resting head — for gemma that is the
-# padded head with the thought channel pre-closed (thinking off), which is
-# what muse's resting low amounts to on this workload. (default_effort 10,
-# thinking_mode: low until 2026-12-04, resolves to gemma's 0 point: off.)
+# Mirrors muse's curate posture: per_request resting LOW. Since 2026-12-04
+# (dev/effort_line/STEP_RECOMMENDATIONS.md) curate turns request 0 (pack
+# windows, re-asks) or 10 (reviews); both resolve to gemma's 0 point, the
+# padded head with the thought channel pre-closed (thinking off), as the
+# resting head did before. (default_effort 10, thinking_mode: low until
+# 2026-12-04, resolves to the same 0 point.)
 #
 # Launch on the box: systemd user unit llmvp.service (the cuBLAS
 # LD_LIBRARY_PATH convention is in the unit). Weights are not in git:

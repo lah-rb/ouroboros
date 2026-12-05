@@ -406,8 +406,13 @@ async def action_rewrite_frame_turn(step_input: StepInput) -> StepOutput:
     model_frame = ""
     if effects:
         try:
+            # EFFORT 50 (2026-12-04, measured: dev/effort_line/disputed_calls/
+            # RESULTS.md), was undeclared (served default_effort). A blind panel
+            # over muse at 10/50/75/100: every level spliced and made the change
+            # on 10 of 10; 50 scored highest (9.40) on one scenario's import
+            # placement, and 75 added nothing over 50 at 18 % more tokens.
             result = await effects.run_inference(
-                prompt=prompt, config_overrides={"temperature": 0.2}
+                prompt=prompt, config_overrides={"temperature": 0.2, "effort": 50}
             )
             if getattr(result, "error", None):
                 logger.warning("rewrite_frame_turn inference error: %s", result.error)
@@ -567,7 +572,11 @@ async def action_localize_fix_target(step_input: StepInput) -> StepOutput:
     parsed: dict = {}
     for attempt in (1, 2):
         try:
-            res = await effects.run_inference(prompt)
+            # EFFORT 50 (2026-12-04, measured: dev/effort_line/disputed_calls/
+            # RESULTS.md), was undeclared (served default_effort). A blind panel
+            # over muse at 10/50/75/100: 50 was right on 9 of 10 against 7 at
+            # 10 (+2.1 ± 0.95 judge points), and 75/100 did no better (8 of 10).
+            res = await effects.run_inference(prompt, {"effort": 50})
             got = parse_llm_json(getattr(res, "text", "") or "")
             if isinstance(got, dict) and (got.get("target_symbol") or got.get("scope")):
                 parsed = got

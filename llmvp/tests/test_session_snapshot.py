@@ -314,6 +314,9 @@ def test_windowing_forbid_on_snapshot_linked_sessions(monkeypatch):
     session and a context too small for the turn — must raise, not window."""
 
     class _Renderer:
+        def for_config(self, model_cfg):
+            return self  # the manager binds its backend's config (D14)
+
         def render_turn_transition_segments(self):
             return []
 

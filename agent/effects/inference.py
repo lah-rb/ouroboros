@@ -22,7 +22,11 @@ from typing import Any
 import httpx
 
 from agent.effects.protocol import InferenceResult
-from agent.effort import coerce_effort, legacy_reasoning_name
+from agent.effort import (
+    coerce_effort,
+    legacy_reasoning_name,
+    legacy_vision_reasoning_name,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -634,40 +638,59 @@ class InferenceEffect:
             os.environ.get("OURO_TRANSIENT_RETRIES", "3")
         )
 
-    def _put_effort(self, request_vars: dict, effort: int | None) -> None:
+    @staticmethod
+    def _legacy_name(effort: int, vision: bool) -> str | None:
+        """The legacy ``reasoning`` name for an old server, or None = send no
+        field. On VISION an effort that maps to "none" goes out as nothing: an
+        old server's absent effort is its no-thinking shape (muse's content
+        channel forced), and any name -- "none" too -- opens thinking there
+        (agent/effort.py legacy_vision_reasoning_name)."""
+        if vision:
+            return legacy_vision_reasoning_name(effort)
+        return legacy_reasoning_name(effort)
+
+    def _put_effort(
+        self, request_vars: dict, effort: int | None, *, vision: bool = False
+    ) -> None:
         """Put ``effort`` on the request in the form this server takes.
 
         None sends nothing (LLMVP applies the serving config's
         default_effort). 0 is a real request — "no thinking where the model
         can switch it off" — so never test it for truth. A server known to
-        predate the field gets the legacy ``reasoning`` name instead.
+        predate the field gets the legacy ``reasoning`` name instead (on
+        ``vision``, nothing for 0: see _legacy_name).
         """
         if effort is None:
             return
         if self._effort_field_supported is False:
-            request_vars["reasoning"] = legacy_reasoning_name(effort)
+            name = self._legacy_name(effort, vision)
+            if name is not None:
+                request_vars["reasoning"] = name
         else:
             request_vars["effort"] = int(effort)
 
-    def _effort_rejected(self, request_vars: dict, error: str | None) -> bool:
+    def _effort_rejected(
+        self, request_vars: dict, error: str | None, *, vision: bool = False
+    ) -> bool:
         """After a rejection naming ``effort``: remember this server predates
-        it and move the request to the legacy name. True if the request
-        changed (re-sending is then safe — validation refused it before
-        anything ran)."""
+        it and move the request to the legacy name (on ``vision``, no field
+        for 0: see _legacy_name). True if the request changed (re-sending is
+        then safe — validation refused it before anything ran)."""
         if "effort" not in request_vars or not _unknown_effort_field(error):
             return False
         effort = request_vars.pop("effort")
-        name = legacy_reasoning_name(effort)
+        name = self._legacy_name(effort, vision)
         if self._effort_field_supported is not False:
             logger.warning(
                 "LLMVP at %s predates the effort line — sending legacy "
-                "reasoning names (effort %s -> %r) on this route",
+                "reasoning names (effort %s -> %s) on this route",
                 self._endpoint,
                 effort,
-                name,
+                repr(name) if name is not None else "no field (vision, no thinking)",
             )
         self._effort_field_supported = False
-        request_vars["reasoning"] = name
+        if name is not None:
+            request_vars["reasoning"] = name
         return True
 
     async def _get_client(self) -> httpx.AsyncClient:
@@ -1202,12 +1225,21 @@ class InferenceEffect:
 
         `model` routes to a hot secondary (e.g. "paddle-ocr-vl" for OCR).
 
-        WITHOUT `effort` THE ANSWER IS RAW: the server forces the content
-        channel, so a prompt that invites deliberation gets it in `text` --
-        give that mode transcription/description work. WITH an effort (0-100,
-        formerly a `reasoning` level) the model thinks in its own channel and
-        `text` is the final channel only (the text path's FSM; LLMVP
-        2026-10-02) -- the mode for judging.
+        `effort` (0-100, formerly a `reasoning` level) is DECLARED BY THE
+        CALLER (D1, operator 2026-12-04: "have the callers set the effort they
+        expect and leave default_effort the global default"):
+          * 0 -- no thinking wherever the server can switch it off: muse's
+            content channel is forced, a gate family's gate closed. The
+            answer is raw, so a prompt that invites deliberation gets it in
+            `text`; give this mode transcription/description work (every
+            figure and OCR reader sends 0).
+          * > 0 -- the model thinks in its own channel and `text` is the final
+            channel only (the text path's FSM; LLMVP 2026-10-02): judging.
+          * None -- the serving config's default_effort (muse rests at 10,
+            which thinks).
+        A server from before the effort line gets no field for 0, never
+        "none": there ANY name opens thinking and absence is the no-thinking
+        shape (_legacy_name).
         """
         client = await self._get_client()
         request_vars: dict[str, Any] = {
@@ -1228,7 +1260,7 @@ class InferenceEffect:
             request_vars["model"] = str(model)
         # `is not None`, never truth: 0 is a real request (no thinking).
         try:
-            self._put_effort(request_vars, coerce_effort(effort))
+            self._put_effort(request_vars, coerce_effort(effort), vision=True)
         except ValueError as e:
             raise InferenceError(str(e)) from e
         request_body = {
@@ -1240,8 +1272,9 @@ class InferenceEffect:
         )
         # The table-triage lanes read pages on the Mac's muse, whose LLMVP
         # line predates `effort`: validation refused the request before
-        # anything ran, so it goes again with the legacy name.
-        if self._effort_rejected(request_vars, result.error):
+        # anything ran, so it goes again with the legacy name -- or, for 0,
+        # with no field (that server's no-thinking shape).
+        if self._effort_rejected(request_vars, result.error, vision=True):
             result = await self._request_with_health_watchdog(
                 client, request_body, response_key="visionCompletion"
             )
@@ -1415,6 +1448,19 @@ class InferenceEffect:
                         logger.warning(
                             "Server aborted the generation as degenerate: %s",
                             reason,
+                        )
+                    elif _unknown_effort_field(error_msg):
+                        # An LLMVP from before the effort line (#34, accepted
+                        # 2026-12-04). graphql-core's message echoes the WHOLE
+                        # request value -- the prompt, and on vision the base64
+                        # image -- so only the route and the refusal itself are
+                        # logged. The caller re-sends at once (_effort_rejected),
+                        # and the route then sends legacy names: once per route.
+                        logger.warning(
+                            "LLMVP at %s (model %s) refused the request: %s",
+                            self._endpoint,
+                            self._model or "primary",
+                            _UNKNOWN_EFFORT.search(error_msg).group(0),
                         )
                     else:
                         logger.error("GraphQL inference errors: %s", error_msg)

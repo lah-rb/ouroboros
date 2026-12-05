@@ -375,9 +375,14 @@ mission_control_contracted: #FlowDefinition & {
 				// at up to 130k tokens each, zero cycles of progress). The cap
 				// turns a runaway into a fast no_answer; the deterministic
 				// fallback below guarantees the loop exits.
+				// EFFORT 0 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md,
+				// operator ruling, matching code_core's mission_control): a menu
+				// pick under a cap that cannot afford thinking. Undeclared, it
+				// served default_effort (100 on gemma-4-31b, 75 on deepseek-v4.1).
 				config: {
 					temperature: "t*0.3"
 					max_tokens:  4096
+					effort:      0
 				}
 				retries: 3
 			}

@@ -545,23 +545,35 @@ async def test_a_degenerate_generation_raises_and_never_falls_back(monkeypatch):
     assert rig.backend._vision_batched_stats["fallbacks"] == 0
 
 
-def test_the_vision_prompt_forces_the_answer_channel_only_without_a_level():
+def test_the_vision_prompt_forces_the_answer_channel_only_at_effort_zero():
+    """Effort 0 forces muse's content channel; a thinking effort opens it.
+    The config is pinned: an absent effort is the SERVING config's
+    default_effort since 2026-12-04 (D1), so the active config must not leak
+    in (muse's own rests at 10, which thinks)."""
+    from types import SimpleNamespace
+
     from inference.vision_batched import render_vision_prompt
 
-    bare = render_vision_prompt("muse-glimmer", "", "see <m>", "<m>", 1)
+    cfg = SimpleNamespace(
+        thinking="per_request", thinking_available=True, default_effort=None
+    )
+    bare = render_vision_prompt(
+        "muse-glimmer", "", "see <m>", "<m>", 1, effort=0, model_cfg=cfg
+    )
     assert (
         bare
         == "<|start|>user<|message|>see <m><|eot|><|start|>assistant to=user<|message|>"
     )
-    opened = render_vision_prompt("muse-glimmer", "", "see <m>", "<m>", 1, effort=50)
-    # the LINE follows the server's thinking policy (resolve_effort: "on"
-    # renders the top point whatever was asked); the CHANNEL opening is what
-    # matters
-    assert opened.startswith("<|start|>system<|message|>Reasoning strength: ")
+    opened = render_vision_prompt(
+        "muse-glimmer", "", "see <m>", "<m>", 1, effort=50, model_cfg=cfg
+    )
+    assert opened.startswith("<|start|>system<|message|>Reasoning strength: medium")
     assert '# Valid recipients: "self", "user".' in opened
     assert opened.endswith("<|start|>assistant"), "the model chooses to=self itself"
     # a system message renders (it raised TypeError before: keyword-only API)
-    sys_ = render_vision_prompt("muse-glimmer", "You read tables.", "see <m>", "<m>", 1)
+    sys_ = render_vision_prompt(
+        "muse-glimmer", "You read tables.", "see <m>", "<m>", 1, effort=0, model_cfg=cfg
+    )
     assert sys_.startswith("<|start|>system<|message|>You read tables.")
     assert sys_.endswith("assistant to=user<|message|>")
 
@@ -596,6 +608,59 @@ async def test_an_explicit_level_returns_the_final_channel_only(monkeypatch):
     )
     assert rig2.prompts[-1].endswith("to=user<|message|>")
     assert "verdict" in out2.text, "forced path: the stream is taken as the answer"
+
+
+@pytest.mark.asyncio
+async def test_effort_zero_forces_the_channel_and_the_reply_is_not_fsm_split(
+    monkeypatch,
+):
+    """D1 (2026-12-04): the figure and OCR readers ASK for 0. On muse that is
+    the forced content channel, and the forced stream must come back as the
+    answer: the FSM labels a stream with no channel header all-delimiter, so
+    splitting it (what an explicit effort used to trigger) returned ""."""
+    from core import inference as ci
+
+    raw = "Figure 3: Raman spectra of calcite, 1086 cm-1 strongest.<|eot|>"
+
+    async def _gen(**kw):
+        return raw
+
+    monkeypatch.setattr(ci, "_get_delimiter", lambda: "x")
+    monkeypatch.setattr(ci, "_get_fsm_family", lambda: "muse-glimmer")
+    rig = _vision_rig(monkeypatch, _gen)
+    rig.mcfg.default_effort = 75  # a thinking default does not leak into 0
+    out = await ci._run_vision_batched(
+        rig.backend, rig.mcfg, rig.msgs, 100, None, 0, [], 100, 1.0
+    )
+    assert rig.prompts[-1].endswith("assistant to=user<|message|>")
+    assert out.text == "Figure 3: Raman spectra of calcite, 1086 cm-1 strongest."
+
+
+@pytest.mark.asyncio
+async def test_an_absent_effort_serves_default_effort_and_is_fsm_split(monkeypatch):
+    """An absent effort is the serving config's default_effort, as on text:
+    muse resting at 10 thinks in its own channel, and `text` is the final
+    channel only."""
+    from core import inference as ci
+
+    raw = (
+        " to=self<|message|>Row 2 sits one column left? No.<|eom|>"
+        "<|start|>assistant to=user<|message|>VERDICT: ok<|eot|>"
+    )
+
+    async def _gen(**kw):
+        return raw
+
+    monkeypatch.setattr(ci, "_get_delimiter", lambda: "x")
+    monkeypatch.setattr(ci, "_get_fsm_family", lambda: "muse-glimmer")
+    rig = _vision_rig(monkeypatch, _gen)
+    rig.mcfg.default_effort = 10
+    out = await ci._run_vision_batched(
+        rig.backend, rig.mcfg, rig.msgs, 100, None, None, [], 100, 1.0
+    )
+    assert "Reasoning strength: low" in rig.prompts[-1]
+    assert rig.prompts[-1].endswith("<|start|>assistant")
+    assert out.text == "VERDICT: ok"
 
 
 def test_preflight_refuses_a_seat_with_a_live_occupant_instead_of_scrubbing():

@@ -182,7 +182,9 @@ def test_a_turn_steps_effort_is_where_the_runtime_reads_it():
 def test_the_mechanical_steps_ask_for_no_thinking():
     """The judgment calls of the migration (dev/effort_line/questions/agent.md):
     a `low` chosen to mean "do not think" became 0. Pinned so a change to one
-    is a decision, not drift."""
+    is a decision, not drift. Five of them moved when the operator approved
+    dev/effort_line/STEP_RECOMMENDATIONS.md (2026-12-04); they are pinned at
+    their new values below."""
     raw = json.loads((_REPO / "flows" / "compiled.json").read_text())
 
     def effort(flow, step):
@@ -192,20 +194,21 @@ def test_the_mechanical_steps_ask_for_no_thinking():
         )
 
     for flow, step in [
-        ("run_session", "plan_interaction"),
         ("consumer_session", "plan_interaction"),
         ("classify", "explore"),
-        ("set_env", "detect_tooling"),
-        ("project_ops", "declare_artifacts"),
-        ("quality_gate", "analyze_deps"),
         ("rewrite", "offer_context_menu"),
         ("interact", "offer_world_menu"),
         ("research", "summarize"),
     ]:
         assert effort(flow, step) == 0, (flow, step)
-    # the two lows kept on the table's 10 (shallow thinking where offered)
+    # the low kept on the table's 10 (shallow thinking where offered)
     assert effort("research", "plan_queries") == 10
-    assert effort("ingest_workspace", "extract_architecture") == 10
+    # moved by STEP_RECOMMENDATIONS.md (2026-12-04)
+    assert effort("run_session", "plan_interaction") == 10
+    assert effort("project_ops", "declare_artifacts") == 10
+    assert effort("quality_gate", "analyze_deps") == 10
+    assert effort("set_env", "detect_tooling") == 50
+    assert effort("ingest_workspace", "extract_architecture") == 50
 
 
 _PROBE = """package ouroboros
@@ -272,15 +275,17 @@ async def test_an_authored_zero_reaches_the_effect():
     from agent.models import FlowMeta, StepInput
     from agent.runtime import _execute_inference_action
 
-    flow = _load_flows(str(_REPO / "flows"))["quality_gate"]
-    step_def = flow.steps["analyze_deps"]
+    # catalog_work's tag_papers: a legacy-path step (config, no turn) authored
+    # at 0 (analyze_deps served here until it moved to 10 on 2026-12-04).
+    flow = _load_flows(str(_REPO / "flows"))["catalog_work"]
+    step_def = flow.steps["tag_papers"]
     assert step_def.config.get("effort") == 0
     effects = _Effects()
     step_input = StepInput(
-        context={"dep_check_imports": "import os", "dep_check_manifest": "[]"},
+        context={"mission": {"objective": "x"}, "catalog_batch": []},
         params={},
         config=dict(step_def.config or {}),
-        meta=FlowMeta(flow_name="quality_gate", step_id="analyze_deps"),
+        meta=FlowMeta(flow_name="catalog_work", step_id="tag_papers"),
         effects=effects,
     )
     await _execute_inference_action(
@@ -288,7 +293,7 @@ async def test_an_authored_zero_reaches_the_effect():
         step_input,
         flow,
         inputs={},
-        _step_name="analyze_deps",
+        _step_name="tag_papers",
         effects=effects,
     )
     assert effects.calls and effects.calls[0].get("effort") == 0

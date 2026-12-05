@@ -180,9 +180,13 @@ polish_gate: #FlowDefinition & {
 				context_keys: ["question_current"]
 				input_keys: []
 			}
-			// MEDIUM: a substantive account of an experience, not a menu pick —
-			// dev/REASONING_DEPTH_POLICY_2026-08-16.md §(f).
-			config: effort:      50
+			// MEDIUM (2026-08-16): a substantive account of an experience, not a menu
+			// pick — dev/REASONING_DEPTH_POLICY_2026-08-16.md §(f).
+			// EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md): recall in
+			// the consumer's own voice, once per question; the pipeline's judgement
+			// happens later (conclude, triage_findings). Deep thinking pulls a user's
+			// account toward a reviewer's (policy §(g)).
+			config: effort:      10
 			config: temperature: "t*1.0"
 			resolver: {
 				type: "rule"

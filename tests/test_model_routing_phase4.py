@@ -4,8 +4,9 @@ Three layers pinned: InferenceEffect puts `model` on the GraphQL request
 (per-call override beats effect default beats absent), the runtime's
 inference executor routes a model-overridden step STATELESS (sessions
 and the reasoning head-swap are resident-local machinery) with the model
-in config_overrides, and the compiled escalate flow carries the
-consult_boss wiring end to end."""
+AND the step's effort in config_overrides (operator ruling A7, 2026-12-04:
+a boss's provider maps the effort per request), and the compiled escalate
+flow carries the consult_boss wiring end to end."""
 
 from __future__ import annotations
 
@@ -50,6 +51,19 @@ async def test_effect_model_override_beats_default_beats_absent():
     assert "model" not in bare.bodies[0]["variables"]["request"]
 
 
+@pytest.mark.asyncio
+async def test_effect_sends_the_effort_beside_a_model_override():
+    """A boss route carries the effort on the wire like any other call; LLMVP's
+    remote provider maps it (claude_cli: `--effort`)."""
+    eff = _CaptureEffect()
+    await eff.run_inference(
+        "hi", config_overrides={"model": "boss-sonnet", "effort": 100}
+    )
+    request = eff.bodies[0]["variables"]["request"]
+    assert request["model"] == "boss-sonnet"
+    assert request["effort"] == 100
+
+
 # ── Runtime: model-overridden step runs stateless ────────────────────
 
 
@@ -71,17 +85,7 @@ def _escalate_flow():
     return _load_flows(str(_REPO / "flows"))["escalate"]
 
 
-@pytest.mark.asyncio
-async def test_do_consult_routes_stateless_with_model(monkeypatch):
-    monkeypatch.setenv("OURO_ADAPTIVE_REASONING", "1")
-    # The flag ALONE routes nothing here (do_consult is not in the default
-    # router steps), so it could not have added reasoning whether the guard
-    # existed or not — deleting the guard left this green (verified
-    # 2026-07-25). Naming the step makes the rule fire, so only the
-    # model_override guard can keep `reasoning` out of the overrides.
-    monkeypatch.setenv("OURO_REASONING_HIGH_STEPS", "do_consult")
-    flow = _escalate_flow()
-    step_def = flow.steps["do_consult"]
+async def _run_do_consult(step_def, flow, config):
     effects = _ScriptedEffects()
     step_input = StepInput(
         # A live session handle is present — the model override must
@@ -92,7 +96,7 @@ async def test_do_consult_routes_stateless_with_model(monkeypatch):
             "escalation_choice_arg": "Am I fighting a stale workaround?",
         },
         params={},
-        config=dict(step_def.config or {}),
+        config=config,
         meta=FlowMeta(flow_name="escalate", step_id="do_consult"),
         effects=effects,
     )
@@ -105,22 +109,75 @@ async def test_do_consult_routes_stateless_with_model(monkeypatch):
             "expected_outcome": "engine.py passes its gates",
         },
         # Without _step_name the router sees "" and can never match a step
-        # rule, so `reasoning` could not appear whatever the guard did — the
-        # assertion below was unfailable (verified 2026-07-25).
+        # rule, so an effort from the high-steps rung could not appear
+        # whatever the runtime did (verified 2026-07-25).
         _step_name="do_consult",
         effects=effects,
     )
+    return effects, out
+
+
+@pytest.mark.asyncio
+async def test_do_consult_routes_stateless_with_model_and_its_effort():
+    """do_consult's cue-authored effort 90 (xhigh on a claude_cli boss) reaches the
+    boss (operator ruling A7, 2026-12-04; 100 = max until the operator "bump it
+    down to xhigh"); before, the runtime dropped every effort
+    under a model override and the boss never saw it."""
+    flow = _escalate_flow()
+    step_def = flow.steps["do_consult"]
+    assert (step_def.config or {}).get("effort") == 90  # the authored value
+    effects, out = await _run_do_consult(step_def, flow, dict(step_def.config))
 
     assert effects.session_calls == []  # never the session path
     assert len(effects.run_calls) == 1
     overrides = effects.run_calls[0]["overrides"]
     assert overrides.get("model") == "boss-sonnet"
-    # head-swap is resident-local only: neither the authored effort (100 on
-    # do_consult, formerly xhigh) nor the high-steps rule reaches the boss
-    assert "effort" not in overrides and "reasoning" not in overrides
+    assert overrides.get("effort") == 90
+    assert "reasoning" not in overrides
     prompt = effects.run_calls[0]["prompt"]
     assert "lint E402" in prompt and "stale workaround" in prompt
     assert out.context_updates.get("inference_response") == "direction"
+
+
+@pytest.mark.asyncio
+async def test_a_model_override_takes_the_high_steps_rung_too(monkeypatch):
+    """A boss step with no authored effort resolves like any stateless step:
+    the high-steps list (75) applies; the session-only router rung cannot
+    (the override forces the stateless path)."""
+    monkeypatch.setenv("OURO_ADAPTIVE_REASONING", "1")
+    monkeypatch.setenv("OURO_REASONING_HIGH_STEPS", "do_consult")
+    flow = _escalate_flow()
+    step_def = flow.steps["do_consult"]
+    config = {k: v for k, v in dict(step_def.config).items() if k != "effort"}
+    effects, _ = await _run_do_consult(step_def, flow, config)
+    assert effects.session_calls == []
+    overrides = effects.run_calls[0]["overrides"]
+    assert overrides.get("model") == "boss-sonnet"
+    assert overrides.get("effort") == 75
+
+
+@pytest.mark.asyncio
+async def test_a_model_override_with_no_effort_sends_none(monkeypatch):
+    """Nothing authored and no rung: no effort, so the boss entry's own
+    default_effort (or the vendor's default) serves."""
+    monkeypatch.delenv("OURO_ADAPTIVE_REASONING", raising=False)
+    flow = _escalate_flow()
+    step_def = flow.steps["do_consult"]
+    config = {k: v for k, v in dict(step_def.config).items() if k != "effort"}
+    effects, _ = await _run_do_consult(step_def, flow, config)
+    overrides = effects.run_calls[0]["overrides"]
+    assert overrides.get("model") == "boss-sonnet"
+    assert "effort" not in overrides and "reasoning" not in overrides
+
+
+@pytest.mark.asyncio
+async def test_reasoning_off_still_drops_a_boss_routes_effort(monkeypatch):
+    """OURO_REASONING_OFF=1 restores pre-feature behaviour on every route."""
+    monkeypatch.setenv("OURO_REASONING_OFF", "1")
+    flow = _escalate_flow()
+    step_def = flow.steps["do_consult"]
+    effects, _ = await _run_do_consult(step_def, flow, dict(step_def.config))
+    assert "effort" not in effects.run_calls[0]["overrides"]
 
 
 # ── Compiled-flow wiring pin ─────────────────────────────────────────

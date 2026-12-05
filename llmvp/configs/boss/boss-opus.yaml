@@ -8,4 +8,7 @@ model: claude-opus-5-5
 claude_bin: /Users/lah-rb/.local/bin/claude
 temperature_default: 0.4
 max_tokens_default: 2048
+# The boss's effort for a call that sends none (operator 2026-12-04: "Set opus and sonnet to default
+# high and haiku to xhigh"): 75 serves `--effort high` (configs/boss/boss_reference.yaml).
+default_effort: 75
 timeout_s: 300

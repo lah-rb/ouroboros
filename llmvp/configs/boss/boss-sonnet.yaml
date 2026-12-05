@@ -8,6 +8,9 @@ model: claude-sonnet-5-5
 claude_bin: /Users/lah-rb/.local/bin/claude
 temperature_default: 0.4
 max_tokens_default: 1024
+# The boss's effort for a call that sends none (operator 2026-12-04: "Set opus and sonnet to default
+# high and haiku to xhigh"): 75 serves `--effort high` (configs/boss/boss_reference.yaml).
+default_effort: 75
 # 600 s (2026-10-12): pipeline escalations read whole page maps of 300-500-page documents
 # (oversize stage B); a 240 s cap timed out a Greek thesis's slice plan. A consult still returns in seconds.
 timeout_s: 600

@@ -239,10 +239,13 @@ rewrite: #FlowDefinition & {
 				}
 				// HIGH: whole-file regeneration under the anti-gut guard — the step
 				// that can drop siblings' contracts wholesale if it reasons shallowly.
-				// XHIGH (2026-08-16): singular, low-frequency, highest-consequence turn —
-				// the research sandwich puts the ceiling at plan/verify ends, never in
-				// the loop body; families without xhigh serve HIGH via the server clamp.
-				config: effort: 100
+				// XHIGH (2026-08-16) read it as a singular, low-frequency turn.
+				// EFFORT 75 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md), was 100:
+				// it is not singular. It is the repair ladder's floor, firing again and
+				// again (9.4 min a call on dense mistral; 160 s x 7 and a 19 KB file x 2
+				// in recorded runs), which is the loop body the sandwich keeps below
+				// the ceiling, and its thinking shares the output budget with the file.
+				config: effort: 75
 				config: temperature: "t*0.4"
 				retries: 3
 			}

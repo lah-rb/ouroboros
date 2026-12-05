@@ -80,10 +80,14 @@ build_structure_contracted: #FlowDefinition & {
 					default:   "store_data_registry"
 					no_answer: "author_contracts"
 				}
+				// EFFORT 50 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
+				// as build_contracts' registry turn — several constraints, a small
+				// answer. Inert when `model` routes the turn to a boss (A7).
 				config: {
 					temperature: "t*0.2"
 					max_tokens:  4096
 					model:       string | *""
+					effort:      50
 				}
 				retries: 2
 			}
@@ -134,10 +138,15 @@ build_structure_contracted: #FlowDefinition & {
 					default:   "parse_contracts"
 					no_answer: "parse_contracts"
 				}
+				// EFFORT 75 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
+				// as build_contracts — here the contracts are the one-shot
+				// generate's only design input. Not 100: max_tokens is shared with
+				// the thinking. Inert when `model` routes it to a boss (A7).
 				config: {
 					temperature: "t*0.3"
 					max_tokens:  16384
 					model:       string | *""
+					effort:      75
 				}
 				retries: 2
 			}

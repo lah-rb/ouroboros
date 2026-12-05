@@ -1260,8 +1260,10 @@ async def _conclude_diagnosis(
         # CONCLUDE_PROMPT anyway would reintroduce the second vocabulary
         # this path exists to remove. (Cost note: this skips the explicit
         # reasoning:"high" (effort 75) ride the fallback inference carries —
-        # the menu turn runs at the family default. Measured acceptable: gpt-oss
-        # emitted 0 CoT at conclude-high anyway; watch qwen-class depth.)
+        # the menu turn runs at investigate's own effort, 50 since 2026-08-22
+        # (diagnose_issue.cue; it was the family default when this was written).
+        # Measured acceptable: gpt-oss emitted 0 CoT at conclude-high anyway;
+        # watch qwen-class depth.)
         diagnosis_text = inline_text
     else:
         try:

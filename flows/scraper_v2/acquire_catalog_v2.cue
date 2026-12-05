@@ -118,9 +118,14 @@ acquire_catalog_v2: #FlowDefinition & {
 			// unset budget reserves 16k cells to spend ~3k. Measured over 954
 			// live tag turns: p50 1,696, p95 3,109, max 7,258. 8192 clears the
 			// observed max with headroom and halves the reservation.
+			// EFFORT 0 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
+			// screening decisions, the measured muse-overthink case (the
+			// 08-16 pin "low", lost in merge a04b52fd); sampled tags are
+			// re-verified by research_gate's judge_grounding.
 			config: {
 				temperature: "t*0.3"
 				max_tokens:  8192
+				effort:      0
 			}
 			resolver: {
 				type: "rule"

@@ -406,7 +406,12 @@ mission_control: #FlowDefinition & {
 				// at up to 130k tokens each, zero cycles of progress). The cap
 				// turns a runaway into a fast no_answer; the deterministic
 				// fallback below guarantees the loop exits.
+				//
+				// EFFORT 0 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md): a menu
+				// pick under a 4,096-token cap that cannot afford thinking. Undeclared
+				// it was served default_effort (100 on gemma-4-31b).
 				config: {
+					effort:      0
 					temperature: "t*0.3"
 					max_tokens:  4096
 				}

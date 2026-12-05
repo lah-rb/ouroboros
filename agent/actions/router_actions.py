@@ -214,10 +214,16 @@ async def action_conclude_route(step_input: StepInput) -> StepOutput:
     # task_judge: a malformed/withheld JSON conclusion retries rather than
     # failing loudly to the (ops, plain) default. Accept the first attempt whose
     # flow_set is valid.
+    # EFFORT 50 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md): once a
+    # mission, and the route picks the controller and its oracles for the whole
+    # run — a two-label call on the scouting's evidence. Unset, it served the
+    # config's default_effort.
     for attempt in range(3):
         try:
             res = await effects.session_inference(
-                session_id, CONCLUDE_ROUTE_PROMPT, {"temperature": "t*0.2"}
+                session_id,
+                CONCLUDE_ROUTE_PROMPT,
+                {"temperature": "t*0.2", "effort": 50},
             )
             text = getattr(res, "text", None) or str(res or "")
             parsed = parse_llm_json(text)

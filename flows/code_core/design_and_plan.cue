@@ -285,8 +285,12 @@ design_and_plan: #FlowDefinition & {
 				{formatter: "format_existing_architecture", output_key: "existing_architecture"
 					params: {source: {$ref: "context.mission.architecture"}}},
 			]])
-			// MEDIUM: reconcile architecture with a drifted codebase — dev/REASONING_DEPTH_POLICY_2026-08-16.md
-			config: effort: 50
+			// MEDIUM (2026-08-16): reconcile architecture with a drifted codebase — dev/REASONING_DEPTH_POLICY_2026-08-16.md
+			// EFFORT 100 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md): it is
+			// also the design gate's repair path (design_gate_ground → here, at most
+			// twice, then the mission FAILS with zero files written: abcfb6c5). It
+			// emits the same whole architecture as design_initial.
+			config: effort: 100
 			resolver: {
 				type: "rule"
 				rules: [

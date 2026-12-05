@@ -250,15 +250,42 @@ def boss_entry(name: str, configs: str = "") -> dict:
     return merged
 
 
+#: Claude's points on the effort line, restated from LLMVP's own table
+#: (llmvp/inference/providers/claude_cli.py CLAUDE_EFFORT; pinned equal by
+#: tests/test_reader_effort.py): every level thinks, so 0 serves "low".
+CLAUDE_EFFORT_POINTS: tuple[tuple[int, str], ...] = (
+    (10, "low"),
+    (50, "medium"),
+    (75, "high"),
+    (90, "xhigh"),
+    (100, "max"),
+)
+
+
+def claude_effort_level(effort: int) -> str:
+    """The `claude -p --effort` level for an effort 0-100: the nearest point, a
+    tie to the higher (the effort line's rule, formats/effort.py)."""
+    return min(CLAUDE_EFFORT_POINTS, key=lambda p: (abs(p[0] - int(effort)), -p[0]))[1]
+
+
 def reader_cli(boss: str = "") -> tuple[str, str, str]:
     """(CLI binary, model id, effort) of a reader's boss entry. The entry's claude_bin when it exists on
     this machine (boss entries carry the Mac's path), else OUROBOROS_CLAUDE_BIN / PATH / ~/.local/bin.
+
+    The effort is the entry's `default_effort` (an int on the effort line, since 2026-12-04:
+    llmvp/configs/boss/boss_reference.yaml) mapped to Claude's level. The deprecated `effort:` level
+    string is still passed through as written, and "medium" when the entry sets neither (the reader's
+    old default). Until 2026-12-04 only `effort:` was read, so a `default_effort` was ignored.
     """
     e = boss_entry(boss or BOSS_READER)
     configured = str(e.get("claude_bin") or "")
     binary = (configured if configured and os.path.isabs(configured) and os.access(configured, os.X_OK)
               and not os.environ.get("OUROBOROS_CLAUDE_BIN") else _claude_bin())  # fmt: skip
-    return binary, str(e["model"]), str(e.get("effort") or "medium")
+    if e.get("default_effort") is not None:
+        effort = claude_effort_level(int(e["default_effort"]))
+    else:
+        effort = str(e.get("effort") or "medium")
+    return binary, str(e["model"]), effort
 
 
 def agent_command(prompt: str, *, max_turns: int, boss: str = "") -> list[str]:

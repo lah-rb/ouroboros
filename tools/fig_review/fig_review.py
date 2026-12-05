@@ -223,6 +223,22 @@ mutation VisionCompletion($request: VisionCompletionRequest!) {
 """
 
 
+#: The figure reading's EFFORT (0-100, the effort line), declared by the caller
+#: (D1, operator 2026-12-04: "have the callers set the effort they expect and
+#: leave default_effort the global default"). 0 = no thinking: muse's content
+#: channel forced -- the shape figtext had when it sent nothing. An absent
+#: effort is now the serving config's default_effort (muse rests at 10, which
+#: thinks inside the 800-token cap).
+_FIG_EFFORT = 0
+#: An LLMVP from before the effort line refuses the field at validation; the
+#: message, verbatim (agent/effects/inference.py _UNKNOWN_EFFORT -- this venv
+#: cannot import the agent package).
+_NO_EFFORT_FIELD = re.compile(r"Field 'effort' is not defined by type '\w+'")
+#: Servers seen to predate the effort line (the Mac's own LLMVP line, a fleet
+#: checkout before the weekend sync): asked without the field from then on.
+_NO_EFFORT_URLS: set[str] = set()
+
+
 def _graphql_vision(
     url: str,
     prompt: str,
@@ -240,8 +256,11 @@ def _graphql_vision(
 
     Fields are exactly VisionCompletionRequest's; `model` is sent only when
     given (the figtext default is the fleet's PRIMARY — muse vision — which
-    is what an unnamed request routes to). GraphQL errors are raised with
-    the server's message verbatim.
+    is what an unnamed request routes to). `effort` is _FIG_EFFORT (0), and
+    a server that predates the field is asked again WITHOUT it -- never with
+    a `reasoning` name: on its vision path any name ("none" too) opens
+    thinking, and its absent effort is the no-thinking shape. GraphQL errors
+    are raised with the server's message verbatim.
     """
     request: dict = {
         "prompt": prompt,
@@ -251,20 +270,32 @@ def _graphql_vision(
     }
     if model:
         request["model"] = model
-    req = urllib.request.Request(
-        f"{url}/graphql",
-        data=json.dumps(
-            {"query": _VISION_MUTATION, "variables": {"request": request}}
-        ).encode(),
-        headers={"Content-Type": "application/json"},
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        out = json.loads(resp.read())
-    if out.get("errors"):
-        first = out["errors"][0]
-        raise RuntimeError(
-            str(first.get("message") if isinstance(first, dict) else first)
+    if url not in _NO_EFFORT_URLS:
+        request["effort"] = _FIG_EFFORT
+
+    def _post() -> dict:
+        req = urllib.request.Request(
+            f"{url}/graphql",
+            data=json.dumps(
+                {"query": _VISION_MUTATION, "variables": {"request": request}}
+            ).encode(),
+            headers={"Content-Type": "application/json"},
         )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read())
+
+    def _message(out: dict) -> str:
+        first = out["errors"][0]
+        return str(first.get("message") if isinstance(first, dict) else first)
+
+    out = _post()
+    if out.get("errors") and "effort" in request:
+        if _NO_EFFORT_FIELD.search(_message(out)):
+            _NO_EFFORT_URLS.add(url)
+            request.pop("effort")
+            out = _post()  # refused at validation: nothing ran
+    if out.get("errors"):
+        raise RuntimeError(_message(out))
     res = (out.get("data") or {}).get("visionCompletion") or {}
     return str(res.get("text") or "").strip(), str(res.get("visionModel") or "")
 

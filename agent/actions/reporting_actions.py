@@ -220,9 +220,13 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
             f"Do NOT use JSON or structured format — just plain text."
         )
         try:
+            # EFFORT 0 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md): a
+            # 2-3 sentence compression at the end of every file_ops, diagnose
+            # and interact flow, the most frequent model call in code_core.
+            # Undeclared it was served default_effort (100 on gemma-4-31b).
             result = await effects.run_inference(
                 prompt=prompt,
-                config_overrides={"temperature": 0.1},
+                config_overrides={"temperature": 0.1, "effort": 0},
             )
             if result.text and result.text.strip():
                 summary = result.text.strip()

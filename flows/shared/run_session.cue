@@ -145,7 +145,14 @@ run_session: #FlowDefinition & {
 				// EFFORT 0 (2026-12-04, dev/effort_line): this low meant "do not
 				// think" (a menu pick) — the gate families already served it as thinking
 				// OFF; 0 asks that of every family that can switch it off.
-				config: effort:      0
+				// EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md,
+				// operator-approved): the menu is trivial but the arg is the work —
+				// in ops this turn writes the commands that solve the task. 10 is a
+				// glance where a family has a shallow setting (gpt-oss, qwen38, hy3,
+				// deepseek41, step-3.7) and still OFF on binary families, so the hot
+				// loop stays cheap. The 07-25 blind boss panel scored medium 31.7
+				// against router-low 24.7 on this step (confounded).
+				config: effort:      10
 				config: temperature: "t*0.6"
 				retries: 3
 			}

@@ -24,6 +24,7 @@ from inference.providers import (
     OpenAICompatProvider,
     RemoteCompletion,
 )
+from inference.providers.native_effort import boss_default_effort
 
 log = logging.getLogger("llm-mvp")
 
@@ -43,7 +44,9 @@ def _build_adapter(name: str):
             cfg.model,
             claude_bin=cfg.claude_bin,
             timeout_s=cfg.timeout_s,
-            effort=cfg.effort,
+            # default_effort, else the DEPRECATED fixed `effort:` name through
+            # the legacy table (warned); None = the CLI's own default.
+            default_effort=boss_default_effort(cfg, name),
         )
     else:
         adapter = OpenAICompatProvider(
@@ -51,6 +54,11 @@ def _build_adapter(name: str):
             base_url=cfg.base_url or "",
             api_key_env=cfg.api_key_env,
             timeout_s=cfg.timeout_s,
+            # `reasoning_effort` among the levels the entry's server accepts
+            # (None = low/medium/high, [] = none sent); default_effort for a
+            # request without one, None = the server's own default.
+            default_effort=cfg.default_effort,
+            reasoning_efforts=cfg.reasoning_efforts,
         )
     return cfg, adapter
 
@@ -160,9 +168,15 @@ async def remote_completion(
     *,
     max_tokens: Optional[int] = None,
     temperature: Optional[float] = None,
+    effort: Optional[int] = None,
 ) -> RemoteCompletion:
     """Serve one completion via a remote entry's adapter, applying the
-    entry's defaults and system_file persona."""
+    entry's defaults and system_file persona.
+
+    ``effort``: the request's effort (0-100; None = it sent none). The adapter
+    maps it through its provider's native points for this call only (the
+    entry's ``default_effort`` when None); the result's ``effort_point`` is
+    the point served. Still stateless: no session, no head swap."""
     routed = get_adapter(model)
     if routed is None:
         raise KeyError(f"{model!r} is not a remote entry")
@@ -182,12 +196,20 @@ async def remote_completion(
         temperature=(
             temperature if temperature is not None else cfg.temperature_default
         ),
+        effort=effort,
     )
+    point = getattr(result, "effort_point", None)
     log.info(
-        "🌐 remote completion [%s/%s]: in=%d out=%d",
+        "🌐 remote completion [%s/%s]: in=%d out=%d effort %s -> %s",
         cfg.provider,
         cfg.model,
         result.input_tokens,
         result.output_tokens,
+        "default" if effort is None else effort,
+        (
+            f"{point} ({getattr(result, 'native_effort', '')})"
+            if point is not None
+            else "none sent"
+        ),
     )
     return result

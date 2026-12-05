@@ -16,4 +16,7 @@ model: claude-haiku-5-5
 claude_bin: /home/lah-rb/.local/bin/claude
 temperature_default: 0.7
 max_tokens_default: 2500
+# The boss's effort for a call that sends none (operator 2026-12-04: "Set opus and sonnet to default
+# high and haiku to xhigh"): 90 serves `--effort xhigh` (configs/boss/boss_reference.yaml).
+default_effort: 90
 timeout_s: 600

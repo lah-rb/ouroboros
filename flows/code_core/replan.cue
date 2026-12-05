@@ -130,8 +130,11 @@ replan: #FlowDefinition & {
 				input_keys: []
 			}
 			config: temperature: "t*0.2"
-			// critical planning step: deliberate (per-request completion head-swap)
-			config: effort:      75
+			// critical planning step: deliberate (high since 2026-07-15, a2442e96)
+			// EFFORT 100 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md), was 75:
+			// the brownfield twin of design_initial, once per directive, at the
+			// plan end of the sandwich; every goal it appends descends from it.
+			config: effort:      100
 			resolver: {
 				type: "rule"
 				rules: [

@@ -73,6 +73,13 @@ DEFAULTS: dict[str, Any] = {
     "max_tokens": 2500,
     "temperature": "t*0.7",
     "retry_temperature": "t*0.4",
+    # EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md): creative
+    # wording under a slot contract synth_gate checks, inside the 2,500 budget
+    # above; null sends none (the server's default_effort). A cloud unit
+    # receives it too since 2026-12-04 (boss routes map effort per provider,
+    # llmvp/configs/boss/boss_reference.yaml): 10 runs a claude_cli boss at
+    # `--effort low`.
+    "effort": 10,
     "near_dup": 0.6,
 }
 
@@ -369,6 +376,8 @@ async def _one_unit(
             "temperature": temp,
             "max_tokens": cfg["max_tokens"],
         }
+        if cfg.get("effort") is not None:
+            overrides["effort"] = int(cfg["effort"])
         if use_cloud:
             overrides["domain"] = cfg["cloud_domain"]
         try:

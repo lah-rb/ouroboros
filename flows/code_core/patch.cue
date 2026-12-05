@@ -155,6 +155,10 @@ patch: #FlowDefinition & {
 			}
 			turn: #Turn & {
 				// HIGH: code-gen: symbol-scoped rewrite — dev/REASONING_DEPTH_POLICY_2026-08-16.md
+				// Inert until 2026-12-04 (dev/effort_line/STEP_RECOMMENDATIONS.md): the
+				// wrapper action rewrite_symbol_turn read only temperature from this
+				// turn, so the step ran at the server default. It now forwards effort
+				// too (agent/actions/ast_actions.py).
 				config: effort: 75
 				response_shape: "code"
 				sections: [
@@ -368,6 +372,10 @@ patch: #FlowDefinition & {
 					default:   "close_bail"
 					no_answer: "close_bail"
 				}
+				// EFFORT 0 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md): a rare
+				// one- or two-sentence explanation that routes nothing. The wrapper
+				// action capture_bail_turn forwards it (agent/actions/ast_actions.py).
+				config: effort:      0
 				config: temperature: "t*0.4"
 				retries: 3
 			}

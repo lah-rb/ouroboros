@@ -659,7 +659,9 @@ class VisionCompletionResponse:
     vision_model: str = ""
     handler: str = ""
     decode_ms: float = 0.0
-    # See CompletionResponse. None/None when the request asked for no effort.
+    # See CompletionResponse. requested_effort is None when the request asked
+    # for none; effort_point is then the default_effort's point (since
+    # 2026-12-04), and 0 when the content channel was forced.
     requested_effort: Optional[int] = None
     effort_point: Optional[int] = None
 
@@ -693,11 +695,14 @@ class VisionCompletionRequest:
     # off, 100 = its most). LLMVP maps it onto the family's own settings
     # (nearest point, ties to the higher; a native range such as
     # DeepSeek-V4.1's 1-100 serves the value itself). Validated 0-100.
-    # Delivered as a system block rendered by the family's spec. On the
-    # batched path an explicit effort also OPENS the family's thinking
-    # channel and `text` is the final channel only (the text path's FSM
-    # strips the reasoning); None keeps the content channel forced -- what
-    # every figure/OCR caller relies on.
+    # Delivered as a system block rendered by the family's spec. Since
+    # 2026-12-04 (dev/effort_line/QUESTIONS.md D1) the CALLER states the
+    # effort it expects: None means the config's default_effort, as on the
+    # text path; 0 means no thinking wherever the path can switch it off, so
+    # a channel-thinking family (muse) gets its content channel forced -- what
+    # the figure/OCR callers now send explicitly. A thinking point opens the
+    # family's channel and `text` is the final channel only.
+    # (inference/vision_batched.py resolve_vision_effort.)
     effort: Optional[int] = strawberry.field(default=None)
     # DEPRECATED alias (low/medium/high/xhigh/max, or a digit string): mapped
     # through formats.effort.LEGACY_NAMES; `effort` wins when both are set.
@@ -993,11 +998,17 @@ async def _serve_remote_if_routed(
 ) -> Optional[CompletionResponse]:
     """Serve via a remote provider when request.model names a remote
     registry entry; None means "serve locally as always". Raises on an
-    inactive local config or an unknown name (see core/remote_router)."""
+    inactive local config or an unknown name (see core/remote_router).
+
+    The request's effort (``_request_effort``, the same validation the
+    resolvers run first) goes to the provider, which maps it to its native
+    setting for this call (configs/boss/boss_reference.yaml); the response
+    reports it and the point served, as a local one does."""
     from core.remote_router import remote_completion, resolve_route
 
     if resolve_route(request.model) is None:
         return None
+    effort = _request_effort(request)
     # THE WHOLE PROMPT. `prompt` is the dynamic tail and `static_prefix` the
     # invariant head the local path prepends (core/inference.py's contract);
     # a remote model got the tail alone, so the escalate flow's boss consult
@@ -1013,6 +1024,7 @@ async def _serve_remote_if_routed(
         prompt,
         max_tokens=request.max_tokens,
         temperature=request.temperature,
+        effort=effort,
     )
     return CompletionResponse(
         text=r.text,
@@ -1021,6 +1033,8 @@ async def _serve_remote_if_routed(
         prompt_tokens=r.input_tokens,
         fresh_prefill_tokens=r.input_tokens,
         generated_tokens=r.output_tokens,
+        requested_effort=effort,
+        effort_point=getattr(r, "effort_point", None),
     )
 
 
@@ -1398,9 +1412,11 @@ class Query:
             # were comparing identical generations.
             effort=effort,
         )
-        from core.inference import _effort_report
+        from core.inference import _effort_report, _serving_model_cfg
 
-        _req, _point = _effort_report(effort)
+        # Against the serving (primary) backend's config, as the raw path's
+        # gate resolved it (D14); the active config's when it carries none.
+        _req, _point = _effort_report(effort, _serving_model_cfg())
         return RawCompletionResponse(
             raw_text=raw_text,
             tokens_generated=tokens_generated,

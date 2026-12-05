@@ -32,8 +32,9 @@
 #
 #   3. MULTIMODAL. Vision tower (qwen3_5_vision) + mmproj-F16.gguf ship beside
 #      the weights, image/video pad tokens are in the template. Serving it is
-#      the /v1/vision path's business, not this config's; recorded so nobody
-#      re-derives "text-only" from the config alone.
+#      the GraphQL visionCompletion path's business (the REST /v1/vision was
+#      removed 2026-12-04), not this config's; recorded so nobody re-derives
+#      "text-only" from the config alone.
 #
 #   4. STILL GDN-HYBRID, so the loop posture carries over unchanged. layer_types
 #      is 3x linear_attention + 1x full_attention repeating
@@ -113,6 +114,7 @@ model:
   # does not move the head under "on".)
   thinking_available: true
   thinking: "on"
+  default_effort: 100  # policy "on" serves this point to every request (D4, 2026-12-04); 100 = qwen38's top, what "on" served before
   # Native four-tier support: low / medium / high / xhigh, with high and xhigh
   # collapsing onto the same sentence because the OFFICIAL template aliases
   # them. No clamp ladder needed — this family answers every canonical name.

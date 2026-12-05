@@ -436,8 +436,11 @@ async def action_conclude_escalation(step_input: StepInput) -> StepOutput:
     outcome = "deferred"
     summary = ""
     try:
+        # EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md): a
+        # report of what the loop established; the invoker re-validates a
+        # "resolved". Unset, it served the config's default_effort.
         res = await effects.session_inference(
-            session_id, CONCLUDE_PROMPT, {"temperature": "t*0.2"}
+            session_id, CONCLUDE_PROMPT, {"temperature": "t*0.2", "effort": 10}
         )
         text = getattr(res, "text", None) or str(res or "")
         parsed = parse_llm_json(text)

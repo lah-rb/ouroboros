@@ -95,10 +95,17 @@ build_contracts: #FlowDefinition & {
 					default:   "store_data_registry"
 					no_answer: "author_contracts"
 				}
+				// EFFORT 50 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
+				// several constraints at once (stated quantities, one namespace,
+				// every reference resolving); the answer is small against the cap.
+				// Left unpinned 08-16 pending reason-then-format — a thinking
+				// channel already reasons before the fenced block. Inert when
+				// `model` routes the turn to a boss (A7).
 				config: {
 					temperature: "t*0.2"
 					max_tokens:  4096
 					model:       string | *""
+					effort:      50
 				}
 				retries: 2
 			}
@@ -154,10 +161,16 @@ build_contracts: #FlowDefinition & {
 				// Explicit max_tokens so the multi-file stub set is never
 				// starved by a low server default (the design step's empty-
 				// response failure mode — reasoning eats the whole budget).
+				// EFFORT 75 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
+				// every worker builds against these interfaces — the swarm's
+				// highest-leverage turn. Not 100: the cap above is shared with the
+				// thinking, and the turn re-runs per revision. Inert when `model`
+				// routes it to a boss (A7).
 				config: {
 					temperature: "t*0.3"
 					max_tokens:  16384
 					model:       string | *""
+					effort:      75
 				}
 				retries: 2
 			}
@@ -224,9 +237,13 @@ build_contracts: #FlowDefinition & {
 					default:   "apply_review"
 					no_answer: "fan_out_workers"
 				}
+				// CAP 8192 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md,
+				// operator ruling; was 4096): the thinking at 75 and the verdict
+				// share max_tokens, and a cut answer is a no_answer that sends the
+				// workers out unreviewed.
 				config: {
 					temperature: "t*0.3"
-					max_tokens:  4096
+					max_tokens:  8192
 					model:       string | *""
 				}
 				retries: 2

@@ -59,9 +59,15 @@ plan_research: #FlowDefinition & {
 			// Explicit budget (unset = the server's 16384 default, reserved by
 			// entitlement). A research plan is the longest single scraper
 			// output — measured 1,431 tokens — so this stays generous.
+			// EFFORT 75 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
+			// once a mission, and every tag, goal and coverage count keys on
+			// these aspect names (the 08-16 pin "medium", lost in merge
+			// a04b52fd). The budget doubled 6144 -> 12288 with it: thinking
+			// spends the same max_tokens as the plan.
 			config: {
 				temperature: "t*0.4"
-				max_tokens:  6144
+				max_tokens:  12288
+				effort:      75
 			}
 			resolver: {
 				type: "rule"

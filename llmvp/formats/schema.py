@@ -17,7 +17,19 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 
-class TokenSpec(BaseModel):
+class _StrictSpec(BaseModel):
+    """Base of every format-schema model: an UNKNOWN KEY in a family yaml is
+    refused at load (operator, 2026-12-04, QUESTIONS.md D15: "Unknown fields
+    should be generally refused if possible"). Before, pydantic's default
+    dropped it silently, so a misspelt flag read as live while the renderer
+    never saw it. The retired level fields keep their NAMED refusal below
+    (FormatSchema._refuse_the_retired_level_fields), which says what replaces
+    them; free-form maps (roles, role_tokens' names) stay open as values."""
+
+    model_config = {"extra": "forbid"}
+
+
+class TokenSpec(_StrictSpec):
     """Special tokens that delimit message structure."""
 
     msg_open: str  # e.g. "<|start|>"
@@ -73,7 +85,7 @@ class TokenSpec(BaseModel):
     thinking_close: str = ""
 
 
-class RoleTokens(BaseModel):
+class RoleTokens(_StrictSpec):
     """Per-role token overrides for families where roles use different
     structural tokens (e.g. Mistral Instruct: [INST]/[/INST] for user,
     [SYSTEM_PROMPT]/[/SYSTEM_PROMPT] for system, bare text for assistant).
@@ -87,7 +99,7 @@ class RoleTokens(BaseModel):
     msg_close: str = ""
 
 
-class ThinkingSpec(BaseModel):
+class ThinkingSpec(_StrictSpec):
     """How the model separates reasoning from content."""
 
     style: Literal["channel", "inline_tags", "none"]
@@ -165,7 +177,7 @@ class ThinkingSpec(BaseModel):
     # It is each effort point's `think` now; see EffortPoint.)
 
 
-class SystemBlockSpec(BaseModel):
+class SystemBlockSpec(_StrictSpec):
     """Template and defaults for the system message."""
 
     identity: str = "You are a helpful assistant."
@@ -201,7 +213,7 @@ class SystemBlockSpec(BaseModel):
 # render site uses). Replaces reasoning.levels + thinking.gate_levels.
 
 
-class EffortPoint(BaseModel):
+class EffortPoint(_StrictSpec):
     """One native setting of the model, placed on the 0–100 line.
 
     ``think``: whether the generation prompt opens thinking (the gate).
@@ -232,18 +244,14 @@ class EffortPoint(BaseModel):
     insert/delete (Gemma-4's ``<|think|>``) must therefore PAD the off line
     to equal token length; see formats/gemma.yaml."""
 
-    model_config = {"extra": "forbid"}
-
     at: int = Field(ge=0, le=100)
     think: bool
     line: str = ""
 
 
-class EffortRange(BaseModel):
+class EffortRange(_StrictSpec):
     """Every integer in [lo, hi] is native (DeepSeek-V4.1's 1–100 effort):
     the line is ``line`` with ``{effort}`` filled in, ``think`` is this."""
-
-    model_config = {"extra": "forbid"}
 
     lo: int = Field(ge=0, le=100)
     hi: int = Field(ge=0, le=100)
@@ -264,10 +272,8 @@ class EffortRange(BaseModel):
         return self.line.replace("{effort}", str(int(effort)))
 
 
-class EffortSpec(BaseModel):
+class EffortSpec(_StrictSpec):
     """Where a family's native settings sit on the effort line."""
-
-    model_config = {"extra": "forbid"}
 
     points: list[EffortPoint] = Field(min_length=1)
     range: Optional[EffortRange] = None
@@ -295,7 +301,8 @@ class EffortSpec(BaseModel):
 
     @property
     def top(self) -> int:
-        """The highest effort the family declares (thinking: "on" serves it)."""
+        """The highest effort the family declares (thinking: "on" serves it
+        when the config sets no default_effort; with one, "on" serves that)."""
         hi = max(p.at for p in self.points)
         return max(hi, self.range.hi) if self.range else hi
 
@@ -315,7 +322,7 @@ class EffortSpec(BaseModel):
         return len(thinks) > 1
 
 
-class TraitsSpec(BaseModel):
+class TraitsSpec(_StrictSpec):
     """Structural traits that affect rendering logic."""
 
     fold_system_into_first_user: bool = False
@@ -327,7 +334,7 @@ class TraitsSpec(BaseModel):
     omit_empty_system: bool = False
 
 
-class GenerationSpec(BaseModel):
+class GenerationSpec(_StrictSpec):
     """Recommended generation parameters for the family."""
 
     temperature: float = 0.7
@@ -337,14 +344,14 @@ class GenerationSpec(BaseModel):
     repeat_penalty: float = 1.0
 
 
-class TurnTransitionSpec(BaseModel):
+class TurnTransitionSpec(_StrictSpec):
     """How session turns are separated in the KV cache."""
 
     needs_close: bool = True
     after_generation: str = ""  # tokens appended after model's stop token
 
 
-class FormatSchema(BaseModel):
+class FormatSchema(_StrictSpec):
     """Complete format definition for a model family."""
 
     family: str  # e.g. "harmony", "chatml"

@@ -61,11 +61,15 @@ set_env: #FlowDefinition & {
 					default:   "persist_env"
 					no_answer: "failed"
 				}
-				// LOW: reports which tools exist on PATH — pure observation.
-				// EFFORT 0 (2026-12-04, dev/effort_line): this low meant "do not
-				// think" (pure observation) — the gate families already served it as thinking
-				// OFF; 0 asks that of every family that can switch it off.
-				config: effort:      0
+				// LOW (2026-08-16) read this as "reports which tools exist on PATH —
+				// pure observation", which the prompt no longer is.
+				// EFFORT 50 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md), was 0:
+				// set_env/detect_tooling_rules composes install, test-install (test
+				// extras plus conftest plugins), formatter, syntax, import,
+				// cross-import and lint commands and the interactive prompt, all
+				// persisted to .agent/env.json for every later validation. A missed
+				// test extra once left a whole test suite unrunnable.
+				config: effort:      50
 				config: temperature: "t*0.0"
 				retries: 3
 			}

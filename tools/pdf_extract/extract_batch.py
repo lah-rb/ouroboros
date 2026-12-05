@@ -323,6 +323,18 @@ mutation VisionCompletion($request: VisionCompletionRequest!) {
     }
 }
 """
+#: The page reads' EFFORT (0-100, the effort line), declared by the caller
+#: (D1, operator 2026-12-04: "have the callers set the effort they expect and
+#: leave default_effort the global default"). 0 = no thinking: paddle cannot
+#: think anyway, and a read addressed to the ACTIVE PRIMARY (muse, strict=False)
+#: keeps its content channel forced -- an absent effort is now the serving
+#: config's default_effort (muse rests at 10, which thinks).
+_VISION_EFFORT = 0
+#: An LLMVP from before the effort line refuses the field at validation; the
+#: message, verbatim (agent/effects/inference.py _UNKNOWN_EFFORT).
+_NO_EFFORT_FIELD = re.compile(r"Field 'effort' is not defined by type '\w+'")
+#: Servers seen to predate the effort line: asked without the field from then on.
+_NO_EFFORT_URLS: set[str] = set()
 _MODELS_QUERY = "{ models { name state } }"
 _LOAD_MUTATION = (
     "mutation($n:String!){ loadModel(name:$n){ ok state footprintGb detail } }"
@@ -588,7 +600,8 @@ def _vision_completion(
     """One `visionCompletion` for one image. Returns (text, served model).
 
     Fields are exactly LLMVP's VisionCompletionRequest: prompt, images, model,
-    maxTokens, temperature. NO topP and NO requestId — GraphQL rejects the
+    maxTokens, temperature, effort (dropped for a server that predates it).
+    NO topP and NO requestId — GraphQL rejects the
     WHOLE request for one undeclared field, and top_p was never transported
     on the vision path anyway (the REST shim dropped it on the floor).
 
@@ -606,16 +619,26 @@ def _vision_completion(
     cannot be answered by the wrong model, and requiring the name to match
     would refuse every page. Live: the first end-to-end run did exactly that.
     """
-    variables = {
-        "request": {
-            "prompt": prompt,
-            "images": [{"url": data_uri}],
-            "model": model,
-            "maxTokens": int(max_tokens),
-            "temperature": float(temperature),
-        }
+    request = {
+        "prompt": prompt,
+        "images": [{"url": data_uri}],
+        "model": model,
+        "maxTokens": int(max_tokens),
+        "temperature": float(temperature),
     }
-    data = _graphql(base_url, _VISION_MUTATION, variables, timeout)
+    # EFFORT 0 (_VISION_EFFORT): no thinking, as the page reads had when they
+    # sent nothing. A server that predates the field is asked again WITHOUT
+    # it, never with a `reasoning` name (any name opens thinking there).
+    if base_url not in _NO_EFFORT_URLS:
+        request["effort"] = _VISION_EFFORT
+    try:
+        data = _graphql(base_url, _VISION_MUTATION, {"request": request}, timeout)
+    except RuntimeError as exc:
+        if "effort" not in request or not _NO_EFFORT_FIELD.search(str(exc)):
+            raise
+        _NO_EFFORT_URLS.add(base_url)
+        request.pop("effort")
+        data = _graphql(base_url, _VISION_MUTATION, {"request": request}, timeout)
     res = data.get("visionCompletion") or {}
     served = str(res.get("visionModel") or "")
     if strict and served and served != model:

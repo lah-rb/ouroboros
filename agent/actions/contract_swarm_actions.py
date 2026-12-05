@@ -1141,7 +1141,13 @@ async def action_swarm_generate_symbols(step_input: StepInput) -> StepOutput:
                                 f"{error}\nOutput ONLY the corrected symbol."
                             )
                         ),
-                        config_overrides={"temperature": "t*0.4"},
+                        # EFFORT 50 (2026-12-04,
+                        # dev/effort_line/STEP_RECOMMENDATIONS.md): code-gen,
+                        # but the contract pins the signature and doctests (the
+                        # serial add_symbol asks 75). 50 thinks on binary
+                        # families; that generated KV is not in the pool-fit
+                        # estimate. Unset, it served default_effort.
+                        config_overrides={"temperature": "t*0.4", "effort": 50},
                     )
                 except Exception as e:  # noqa: BLE001 — contained per worker
                     error = f"inference error: {e}"
@@ -1996,7 +2002,13 @@ async def action_generate_content_batch(step_input: StepInput) -> StepOutput:
             outcome["attempts"] = attempt
             try:
                 async with sem:
-                    res = await effects.run_inference(prompt, {"temperature": "t*0.6"})
+                    # EFFORT 10 (2026-12-04,
+                    # dev/effort_line/STEP_RECOMMENDATIONS.md, operator ruling):
+                    # a cheap parse-gated batch with a deliberate serial fallback;
+                    # the serial twin (create _generate_step) stays at 75.
+                    res = await effects.run_inference(
+                        prompt, {"temperature": "t*0.6", "effort": 10}
+                    )
             except Exception as e:  # noqa: BLE001 — book the failure, never raise
                 outcome["error"] = f"inference failed: {e}"
                 break
@@ -2329,9 +2341,13 @@ async def action_swarm_diagnose_batch(step_input: StepInput) -> StepOutput:
         tokens = 0
         try:
             async with sem:
+                # EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
+                # triage under a 2,048 cap with a JSON answer; an unconfident
+                # answer falls back to the full diagnose_issue. Unset, it served
+                # default_effort (75–100 can think through the cap).
                 res = await effects.run_inference(
                     prompts[goal.id],
-                    {"temperature": "t*0.3", "max_tokens": 2048},
+                    {"temperature": "t*0.3", "max_tokens": 2048, "effort": 10},
                 )
             tokens = int(getattr(res, "tokens_generated", 0) or 0)
             if not getattr(res, "error", None):

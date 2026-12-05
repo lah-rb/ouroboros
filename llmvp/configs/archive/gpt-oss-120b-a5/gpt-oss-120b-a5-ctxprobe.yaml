@@ -33,7 +33,10 @@ model:
   flash_attn_type: auto
   n_batch: 2048
   thinking: true
-  default_effort: 50  # thinking_mode: medium until 2026-12-04 (LEGACY_NAMES)
+  # policy "on" (thinking: true) serves default_effort to every request since
+  # 2026-12-04 (D4). It was 50 (thinking_mode: medium), which "on" never
+  # served: "on" served harmony's top (high) until D4, and 100 keeps that.
+  default_effort: 100
   swa_full: true
   kv_unified: true
   flow_kv_cache: false

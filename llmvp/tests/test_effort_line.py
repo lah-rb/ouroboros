@@ -180,6 +180,41 @@ def test_policy_on_off_and_unavailable():
     assert gone.requested == 75
 
 
+def test_policy_on_serves_the_configs_default_effort_to_every_request():
+    """D4 (operator, 2026-12-04: "on would be best set in the config
+    itself"): "on" serves default_effort's point whatever the request asks;
+    unset keeps the family's top point (back-compat, asserted above)."""
+    h = load_schema("harmony")
+    on50 = _mcfg(thinking="on", default_effort=50)
+    for effort in (None, 0, 10, 75, 100):
+        r = resolve_effort(h, effort, model_cfg=on50)
+        assert (r.at, r.line, r.think, r.effort) == (50, "medium", True, 50), effort
+        assert r.requested == effort and r.mode == "on"
+    # a value inside a native range renders natively under "on" too
+    d = load_schema("deepseek41")
+    r = resolve_effort(d, 0, model_cfg=_mcfg(thinking="on", default_effort=37))
+    assert (r.at, r.native, r.think) == (37, True, True)
+    assert r.line.startswith("Reasoning Effort: 37 ")
+    # the nearest-point rule applies to the stated default (tie -> higher)
+    q = resolve_effort(
+        load_schema("qwen"), 0, model_cfg=_mcfg(thinking="on", default_effort=50)
+    )
+    assert (q.at, q.think) == (100, True)
+    # the config's override is what "on" resolves against
+    cfg = _mcfg(
+        thinking="on",
+        default_effort=60,
+        effort_points=[
+            {"at": 0, "think": True, "line": "low"},
+            {"at": 90, "think": True, "line": "high"},
+        ],
+    )
+    assert resolve_effort(h, 0, model_cfg=cfg).line == "high"
+    # policy "off" is unchanged: it ignores default_effort
+    off = resolve_effort(h, 100, model_cfg=_mcfg(thinking="off", default_effort=50))
+    assert (off.at, off.line, off.think) == (10, "low", False)
+
+
 def test_config_override_replaces_the_points_and_keeps_the_range():
     d = load_schema("deepseek41")
     cfg = _mcfg(effort_points=[{"at": 0, "think": False, "line": "OVERRIDE"}])

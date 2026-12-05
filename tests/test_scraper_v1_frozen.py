@@ -29,18 +29,22 @@ import pathlib
 
 FROZEN_DIR = pathlib.Path(__file__).resolve().parents[1] / "flows" / "scraper"
 
-# sha256 of each frozen flow, as of the freeze.
+# sha256 of each frozen flow, as of the freeze. Deliberate edits since:
+#   2026-12-04 — catalog_work, discover_work, plan_research, research_gate:
+#   the operator-approved effort restore (the 08-16 pins lost in merge
+#   a04b52fd; dev/effort_line/STEP_RECOMMENDATIONS.md). plan_research and
+#   research_gate are dispatched by the v2 and v3 controllers too.
 MANIFEST = {
     "acquire_catalog.cue": "f2125a1288af4865a8b6ff740a5e90a167f6317837d1234da0c019763f200a80",
-    "catalog_work.cue": "e5faf3a1925dd3c289a710aea8cf427836f03c80c5dec837dc3af091e55a8bca",
+    "catalog_work.cue": "fd888728185f2e70c3909df6f8c8161f082723af2c5fb3a0d5b60076fc78531a",
     "curate_drain.cue": "a2ea2fc70cc6d0d3b98663127b03cbf2560b00ab65e941652817a61653e57d5b",
     "discover.cue": "279811d62addcb2fe4783ba94765a1f76b89625ad7437ced7c237aca71a0d609",
-    "discover_work.cue": "15b000265b405ee6a3085bca2a9502c539104e69f41b309add674bbd896a246e",
+    "discover_work.cue": "4c8bab9ef620b4e0f5eb4c337e84e21ecb344a0af70215957ef52fe4a5ff6cc7",
     "figtext_drain.cue": "aaf4ab27f729af01bbadd97ab0e3d33463dd1d26e89f80288ff153d7bc264b89",
     "ocr_drain.cue": "421d93144f7cc891027caf6e139efdb7d22ab780f650567915aa2b93ae55d727",
-    "plan_research.cue": "8af6fb7ff6dde166fb22b89c14311fc2dacf9ab50948ea3a454c3d9e37da06a3",
+    "plan_research.cue": "9ecc1d05ed005f0ee794a82c25b05e6a64a8e28b1b69f2ab1e948cb9f0215cb5",
     "research_control.cue": "086cd8695302405374f1d37b6ebbf23a492c9a07c98c11e1e810e9181cac4f2b",
-    "research_gate.cue": "b1c697cdd15c045c3ce00edb10da51ee7a3eee1ccbfbc05d3d0ed7f526e9e552",
+    "research_gate.cue": "9787a322ab3f657ee6b4d9030b7168521e0c3b6ef42312b02256b53736c574fd",
     "translate_drain.cue": "084a9f767c21b13caa172547a9185d30510e991b09afa5713a9aa6a78a362de0",
 }
 

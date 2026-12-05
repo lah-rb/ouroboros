@@ -3078,17 +3078,50 @@ _DEGENERATE_TURN_RETRIES: contextvars.ContextVar[int] = contextvars.ContextVar(
 )
 
 
-async def _curate_turn(effects, prompt: str, max_tokens: int):
+#: EFFORTS of the curate turns (0-100, the effort line; 2026-12-04,
+#: dev/effort_line/STEP_RECOMMENDATIONS.md). Until then no curate turn sent
+#: one, so each served its server's default_effort -- harmless on muse (rests
+#: low) and gemma-4-12b (off), but 100 on gemma-4-31b and 75 on deepseek-v4.1,
+#: inside budgets sized for no thinking ("reasoning-swallowed budget", below).
+#:   review (review_data, both two-review draws; legacy review_paper): 10 -- a
+#:     glance; once per paper and prefill-bound, 4,096 out, and draw variance on
+#:     the costly denial is the two-review rule's job.
+#:   charter check: 0 -- a 1,024-token cap that real thinking would truncate;
+#:     the paper was read in the review turn.
+#:   pack window / curate_pack_data: 0 -- extraction graded by the whole-number
+#:     grounding gate; gemma-4-12b packs at muse quality with thinking off.
+#:   ambiguity review: 10 -- a glance per flagged value, 40 to a 4,096 budget.
+#:   verdict re-ask: 0 -- a format repair ("return ONLY the JSON").
+_REVIEW_EFFORT = 10
+_CHARTER_EFFORT = 0
+_PACK_EFFORT = 0
+_AMBIGUITY_EFFORT = 10
+_REASK_EFFORT = 0
+
+
+def _turn_config(max_tokens: int, effort: int | None) -> dict:
+    """A curate turn's config_overrides. `effort` (0-100, the effort line) is
+    sent only when given: None keeps the server's default_effort, which is
+    what every curate turn got before 2026-12-04."""
+    cfg: dict = {"max_tokens": max_tokens, "temperature": "t*0.4"}
+    if effort is not None:
+        cfg["effort"] = int(effort)
+    return cfg
+
+
+async def _curate_turn(
+    effects, prompt: str, max_tokens: int, effort: int | None = None
+):
     # No `domain` here ON PURPOSE. Which engine a curate turn runs on is a
     # property of the LANE, not of the action: worker_pool stamps it on the
     # branch's ChildEffects, so curate..curate5 stay local while curate_r1-4
     # run on the remote host, from this one code path. Setting it here would
     # force every lane onto one server and re-create the no-op it replaced.
+    # `effort` IS per call (2026-12-04): this one helper carries review, pack
+    # windows and ambiguity grading, which want different efforts.
     retries = _DEGENERATE_TURN_RETRIES.get()
     while True:
-        result = await effects.run_inference(
-            prompt, {"max_tokens": max_tokens, "temperature": "t*0.4"}
-        )
+        result = await effects.run_inference(prompt, _turn_config(max_tokens, effort))
         err = str(getattr(result, "error", None) or "")
         if err and retries > 0 and _is_degenerate_fault(err):
             retries -= 1
@@ -3123,13 +3156,16 @@ async def _end_session_quietly(effects, session_id: str) -> None:
         logger.warning("end_session failed for %s", session_id)
 
 
-async def _session_text(effects, session_id: str, prompt: str, max_tokens: int):
+async def _session_text(
+    effects, session_id: str, prompt: str, max_tokens: int, effort: int | None = None
+):
     """One curate session turn -> (text, turn id). Transport-class failures raise _CurateTransportFault, exactly
-    as _curate_turn's do: the round declines and the paper is never burned on them."""
+    as _curate_turn's do: the round declines and the paper is never burned on them. `effort` as _curate_turn's
+    (None = the server's default_effort)."""
     result = await effects.session_inference(
         session_id,
         prompt,
-        config_overrides={"max_tokens": max_tokens, "temperature": "t*0.4"},
+        config_overrides=_turn_config(max_tokens, effort),
     )
     if getattr(result, "error", None):
         raise _CurateTransportFault(str(result.error))
@@ -3166,7 +3202,9 @@ async def _review_with_charters(
     try:
         data = None
         for prompt in (doc + "\n\n---\n\n" + review_prompt, _DATA_NUDGE):
-            text, _ = await _session_text(effects, sid, prompt, 4096)
+            text, _ = await _session_text(
+                effects, sid, prompt, 4096, effort=_REVIEW_EFFORT
+            )
             data = ch.parse_data_review(parse_llm_json(text))
             if data is not None:
                 break
@@ -3238,7 +3276,10 @@ async def _review_with_charters(
             )
             second = None
             for prompt in (doc + "\n\n---\n\n" + review_prompt, _DATA_NUDGE):
-                text, _ = await _session_text(effects, sid, prompt, 4096)
+                # the SAME request as the first review: an independent re-draw
+                text, _ = await _session_text(
+                    effects, sid, prompt, 4096, effort=_REVIEW_EFFORT
+                )
                 second = ch.parse_data_review(parse_llm_json(text))
                 if second is not None:
                     break
@@ -3278,7 +3319,9 @@ async def _review_with_charters(
             for p in (ask, ask + _CHARTER_NUDGE):
                 if mode == "sequential":
                     p = _SEQUENTIAL_PREFACE + p
-                text, turn_id = await _session_text(effects, sid, p, 1024)
+                text, turn_id = await _session_text(
+                    effects, sid, p, 1024, effort=_CHARTER_EFFORT
+                )
                 verdict = ch.parse_charter_verdict(parse_llm_json(text))
                 if mode == "rewind":
                     back = {}
@@ -3408,7 +3451,10 @@ async def _curate_stateless(
             '("accept" or "deny"), "document_form", "summary", and "issues".',
         ):
             text = await _curate_turn(
-                effects, doc + "\n\n---\n\n" + review_prompt + nudge, 4096
+                effects,
+                doc + "\n\n---\n\n" + review_prompt + nudge,
+                4096,
+                effort=_REVIEW_EFFORT,
             )
             review = parse_llm_json(text)
             if isinstance(review, dict) and review.get("verdict") in (
@@ -3770,7 +3816,10 @@ async def _pack_one_window(
             ctx["prior_keys"] = ", ".join(prior_keys[:120])
         pack_prompt = await _render_prompt("curator/pack_data", ctx)
         text = await _curate_turn(
-            effects, preface + w.text + "\n\n---\n\n" + pack_prompt, 8192
+            effects,
+            preface + w.text + "\n\n---\n\n" + pack_prompt,
+            8192,
+            effort=_PACK_EFFORT,
         )
         parsed = parse_llm_json(text)
         why = no_data_claim(parsed)
@@ -4982,7 +5031,12 @@ async def resolve_ambiguous_values(effects, paper_key: str) -> dict:
         f" in: ...{_either_context(doc, str(f.get('printed') or ''))}..."
         for i, f in enumerate(batch)
     )
-    text = await _curate_turn(effects, _AMBIGUITY_PROMPT.format(items=items), 4096)
+    text = await _curate_turn(
+        effects,
+        _AMBIGUITY_PROMPT.format(items=items),
+        4096,
+        effort=_AMBIGUITY_EFFORT,
+    )
     parsed = parse_llm_json(text)
     parsed = parsed if isinstance(parsed, dict) else {}
     verdicts: dict[int, str] = {}
@@ -5812,7 +5866,7 @@ async def action_curate_ingest_review(step_input):
         result = await effects.session_inference(
             session_id,
             doc + "\n\n---\n\n" + review_prompt,
-            config_overrides={"max_tokens": 4096, "temperature": "t*0.4"},
+            config_overrides=_turn_config(4096, _REVIEW_EFFORT),
         )
         review = parse_llm_json(result.text or "")
         if not (
@@ -5823,7 +5877,7 @@ async def action_curate_ingest_review(step_input):
                 session_id,
                 'Return ONLY the fenced JSON verdict object with "verdict" '
                 '("accept" or "deny"), "document_form", "summary", and "issues".',
-                config_overrides={"max_tokens": 2048, "temperature": "t*0.4"},
+                config_overrides=_turn_config(2048, _REASK_EFFORT),
             )
             review = parse_llm_json(result.text or "")
 
@@ -5991,7 +6045,7 @@ async def action_curate_pack_data(step_input):
         result = await effects.session_inference(
             sid,
             prompt,
-            config_overrides={"max_tokens": 8192, "temperature": "t*0.4"},
+            config_overrides=_turn_config(8192, _PACK_EFFORT),
         )
         data = parse_llm_json(result.text or "")
         return (data if isinstance(data, dict) and data else None), (result.text or "")

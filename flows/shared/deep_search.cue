@@ -108,6 +108,12 @@ deep_search: #FlowDefinition & {
 					default:   "synthesize"
 					no_answer: "synthesize"
 				}
+				// EFFORT 10 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
+				// a glance — name the gap or stop. The instruction already has the
+				// model state what it knows in its output, and a weak query costs
+				// one of four rounds. Undeclared, it served default_effort (100 on
+				// gemma-4-31b, 75 on deepseek-v4.1).
+				config: effort:      10
 				config: temperature: "t*0.4"
 				retries: 3
 			}

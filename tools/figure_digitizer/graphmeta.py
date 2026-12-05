@@ -189,6 +189,17 @@ STRUCTURED_PROMPT = (
     "a wavelength from your own knowledge of which element a peak belongs to."
 )
 
+#: The axis read's EFFORT (0-100, the effort line), declared by the caller (D1,
+#: operator 2026-12-04): 0 = no thinking -- a transcription of printed labels,
+#: and the shape this ask had when it sent nothing (an absent effort is now the
+#: serving config's default_effort; muse rests at 10, which thinks).
+AXES_EFFORT = 0
+#: An LLMVP from before the effort line refuses the field at validation
+#: (agent/effects/inference.py _UNKNOWN_EFFORT); it is asked again WITHOUT the
+#: field, never with a `reasoning` name (any name opens thinking there).
+_NO_EFFORT_FIELD = re.compile(r"Field 'effort' is not defined by type '\w+'")
+_NO_EFFORT_URLS: set[str] = set()
+
 _JSON_BLOCK = re.compile(r"\{.*\}", re.S)
 
 
@@ -246,26 +257,39 @@ def ask_structured(
         b64 = base64.b64encode(fh.read()).decode()
     ext = os.path.splitext(image_path)[1].lstrip(".").lower() or "png"
     mime = "jpeg" if ext in ("jpg", "jpeg") else ext
-    payload = json.dumps(
-        {
-            "query": _VISION_MUTATION,
-            "variables": {
-                "request": {
-                    "prompt": STRUCTURED_PROMPT,
-                    "images": [{"url": f"data:image/{mime};base64,{b64}"}],
-                    "maxTokens": max_tokens,
-                    "temperature": 0.1,
-                }
-            },
-        }
-    ).encode()
-    req = urllib.request.Request(
-        url, data=payload, headers={"Content-Type": "application/json"}
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            body = json.loads(resp.read().decode())
-    except Exception:  # noqa: BLE001 — an unreachable server is a datum
+    request = {
+        "prompt": STRUCTURED_PROMPT,
+        "images": [{"url": f"data:image/{mime};base64,{b64}"}],
+        "maxTokens": max_tokens,
+        "temperature": 0.1,
+    }
+    if url not in _NO_EFFORT_URLS:
+        request["effort"] = AXES_EFFORT
+
+    def _post() -> dict | None:
+        payload = json.dumps(
+            {"query": _VISION_MUTATION, "variables": {"request": request}}
+        ).encode()
+        req = urllib.request.Request(
+            url, data=payload, headers={"Content-Type": "application/json"}
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode())
+        except Exception:  # noqa: BLE001 — an unreachable server is a datum
+            return None
+
+    body = _post()
+    if (
+        isinstance(body, dict)
+        and body.get("errors")
+        and "effort" in request
+        and _NO_EFFORT_FIELD.search(json.dumps(body["errors"]))
+    ):
+        _NO_EFFORT_URLS.add(url)
+        request.pop("effort")
+        body = _post()  # refused at validation: nothing ran
+    if body is None:
         return None
     text = ""
     if isinstance(body, dict) and not body.get("errors"):

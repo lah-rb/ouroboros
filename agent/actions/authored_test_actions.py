@@ -382,8 +382,12 @@ async def _author(step_input, effects, session_id, brief, goal_id, _out) -> Step
     turn_prompt = prompt
     for turn in (1, 2):
         try:
+            # EFFORT 75 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md), was
+            # undeclared (served default_effort): code-gen under a hard
+            # constraint (it must fail on the still-broken code), and a kept
+            # test persists on the goal.
             result = await effects.session_inference(
-                session_id, turn_prompt, {"temperature": "t*0.4"}
+                session_id, turn_prompt, {"temperature": "t*0.4", "effort": 75}
             )
             text = result.text or ""
         except Exception as exc:  # noqa: BLE001

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import datetime
 
-from .effort import ResolvedEffort, request_effort, resolve_effort
+from .effort import _ACTIVE, ResolvedEffort, request_effort, resolve_effort
 from .schema import FormatSchema
 
 
@@ -58,8 +58,47 @@ class FormatRenderer:
     is parsed as plain text.
     """
 
-    def __init__(self, schema: FormatSchema):
+    def __init__(self, schema: FormatSchema, *, model_cfg=_ACTIVE):
         self.s = schema
+        # The model config every resolution of this renderer reads (its
+        # default_effort, policy and effort_points). _ACTIVE, the default, is
+        # the global active config's, read at call time; ``for_config`` makes
+        # a view bound to a specific model's.
+        self._model_cfg = model_cfg
+
+    def for_config(self, model_cfg) -> "FormatRenderer":
+        """A view of this renderer whose resolutions read ``model_cfg``.
+
+        WHY (dev/effort_line/EXPLAINED.md D14, operator 2026-12-04): an
+        unbound renderer resolves against the ACTIVE config. The static heads
+        and vision resolve against the serving model's own config, so the
+        text path must too, or a second co-resident text model would get its
+        own heads but the primary's gate. The text paths (core/inference.py,
+        core/session_manager.py) bind the serving backend's config here.
+
+        ``model_cfg``: a model config block (``config.model``). A whole Config
+        is unwrapped to its ``.model``. None leaves the view UNBOUND (the
+        active config, today's behaviour): a backend that carries no config
+        has nothing else to bind.
+
+        Returns a NEW renderer sharing the schema. The registry caches one
+        renderer per family, so the cached instance is never changed. Every
+        method that resolves (``resolve``, ``render_system*``,
+        ``render_generation_prompt*``, ``prefills_think_opener``,
+        ``think_hold``) goes through ``resolve``, so all of them follow the
+        binding. A pre-resolved ``ResolvedEffort`` still passes through
+        unchanged."""
+        if model_cfg is None:
+            return FormatRenderer(self.s)
+        if hasattr(model_cfg, "model") and not hasattr(model_cfg, "family"):
+            model_cfg = model_cfg.model
+        return FormatRenderer(self.s, model_cfg=model_cfg)
+
+    @property
+    def bound_config(self):
+        """The model config this renderer is bound to, or None when it
+        resolves against the active config."""
+        return None if self._model_cfg is _ACTIVE else self._model_cfg
 
     def resolve(self, effort=None, reasoning=None) -> ResolvedEffort:
         """This family's resolution of a request (formats/effort.py).
@@ -69,10 +108,15 @@ class FormatRenderer:
         against a specific model config — a hot secondary, the static-head
         builder — passes it through so every render agrees).
         ``reasoning``: DEPRECATED alias, transition only — a legacy level
-        name or digit string through LEGACY_NAMES; ``effort`` wins."""
+        name or digit string through LEGACY_NAMES; ``effort`` wins.
+
+        Resolves against the bound config (``for_config``), or the active
+        config when unbound."""
         if isinstance(effort, ResolvedEffort):
             return effort
-        return resolve_effort(self.s, request_effort(effort, reasoning))
+        return resolve_effort(
+            self.s, request_effort(effort, reasoning), model_cfg=self._model_cfg
+        )
 
     # ── Primitive ────────────────────────────────────────────────
 

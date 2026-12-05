@@ -28,6 +28,9 @@ table is restated here, not shared). It serves two directions:
   checkout, a fleet server may not be restarted yet) still takes the old
   ``reasoning`` name, and the agent derives it from the effort by this same
   table (``legacy_reasoning_name``) instead of guessing a model's vocabulary.
+  On the VISION path "none" is never sent (``legacy_vision_reasoning_name``):
+  an old server's absent effort is its no-thinking shape, and any name opens
+  thinking there.
 
 Standard library only.
 """
@@ -120,3 +123,21 @@ def legacy_reasoning_name(effort: int) -> str:
         if abs(effort - at) <= abs(effort - best_at):
             best_name, best_at = name, at
     return best_name
+
+
+def legacy_vision_reasoning_name(effort: int) -> str | None:
+    """The deprecated ``reasoning`` name for a VISION request to an LLMVP that
+    predates ``effort``, or None: send NO reasoning field at all.
+
+    THE OLD-SERVER TRAP (2026-12-04, D1). On an old server's vision path ANY
+    name -- "none" included -- counts as "an effort was asked for": it renders
+    the family's reasoning head and stops forcing muse's content channel, so
+    muse thinks at its lowest level (low) inside a figure or OCR budget. That
+    server's ABSENT effort is its no-thinking shape (the content channel
+    forced, a gate family's cheapest point). So every effort that maps to
+    "none" (0-4) goes out as nothing; the others map as on text. The new
+    LLMVP needs no such care: it takes ``effort`` 0 and forces the channel
+    itself.
+    """
+    name = legacy_reasoning_name(effort)
+    return None if name == "none" else name

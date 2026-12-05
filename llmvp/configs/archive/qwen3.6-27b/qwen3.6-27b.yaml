@@ -42,6 +42,7 @@ model:
   # canon: always-on thinking model — always think, never adapt (operator)
   thinking_available: true
   thinking: "on"
+  default_effort: 100  # policy "on" serves this point to every request (D4, 2026-12-04); 100 = qwen's top, what "on" served before
   # 2026-07-22: was on the legacy save_state/load_state session path (no
   # replay, no resident_seq_cache) — the same exposure found on
   # mistral-small-4, where a corrupted saved state is reloaded every turn and

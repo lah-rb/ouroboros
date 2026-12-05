@@ -139,9 +139,11 @@ turn_transition:
 # to "no swap" rather than corrupting the session).
 #
 # NOTE the 0 point makes chatml a GATE family (its points disagree on
-# `think`), so the session head-swap stands down for it (the gemma
-# 2026-08-21 rule). No live effect: step37-flash-196b-a11 runs with
-# resident_seq_cache false, so its head-swap never runs.
+# `think`). Until 2026-12-04 that stood the session head-swap down (the
+# gemma 2026-08-21 rule); since then a gated session keeps its current head
+# on a 0 turn (the gate closes it) and swaps freely among low/medium/high
+# (dev/effort_line/HEAD_SWAP.md). Live only on a resident config:
+# step37-flash-196b-a11 runs with resident_seq_cache false.
 effort:
   points:
     - at: 0

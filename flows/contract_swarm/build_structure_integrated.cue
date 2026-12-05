@@ -94,10 +94,14 @@ build_structure_integrated: #FlowDefinition & {
 					default:   "store_data_registry"
 					no_answer: "author_contracts"
 				}
+				// EFFORT 50 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
+				// as build_contracts' registry turn — several constraints, a small
+				// answer. Inert when `model` routes the turn to a boss (A7).
 				config: {
 					temperature: "t*0.2"
 					max_tokens:  4096
 					model:       string | *""
+					effort:      50
 				}
 				retries: 2
 			}
@@ -145,10 +149,16 @@ build_structure_integrated: #FlowDefinition & {
 					default:   "parse_contracts"
 					no_answer: "parse_contracts"
 				}
+				// EFFORT 75 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md):
+				// as build_contracts — every worker builds against these
+				// interfaces. Not 100: max_tokens is shared with the thinking, and
+				// the turn re-runs per revision. Inert when `model` routes it to a
+				// boss (A7).
 				config: {
 					temperature: "t*0.3"
 					max_tokens:  16384
 					model:       string | *""
+					effort:      75
 				}
 				retries: 2
 			}
@@ -205,9 +215,13 @@ build_structure_integrated: #FlowDefinition & {
 					default:   "apply_review"
 					no_answer: "fan_out_workers"
 				}
+				// CAP 8192 (2026-12-04, dev/effort_line/STEP_RECOMMENDATIONS.md,
+				// operator ruling; was 4096): the thinking at 75 and the verdict
+				// share max_tokens, and a cut answer is a no_answer that sends the
+				// workers out unreviewed.
 				config: {
 					temperature: "t*0.3"
-					max_tokens:  4096
+					max_tokens:  8192
 					model:       string | *""
 				}
 				retries: 2

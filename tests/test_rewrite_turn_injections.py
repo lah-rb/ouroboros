@@ -73,3 +73,57 @@ async def test_injection_cleared_on_failed_rewrite_too():
     out = await action_rewrite_symbol_turn(si)
     assert out.result["rewrite_success"] is False
     assert out.context_updates["session_injections"] == []
+
+
+# ── the turn's effort reaches the server (2026-12-04) ─────────────────
+#
+# dev/effort_line/STEP_RECOMMENDATIONS.md §1: the wrapper sent temperature
+# alone, so patch.cue's `effort: 75` on rewrite_symbol never reached the
+# model (the runtime resolves an effort only on its own inference paths).
+# ast_actions._wrapper_turn_config now forwards it.
+
+
+def _si_with_config(effects, session_id, config) -> StepInput:
+    si = _si(effects, session_id)
+    return si.model_copy(update={"config": config})
+
+
+@pytest.mark.asyncio
+async def test_rewrite_turn_sends_the_steps_effort():
+    effects = MockEffects(inference_responses=[_RESPONSE])
+    session_id = await effects.start_inference_session()
+    await action_rewrite_symbol_turn(
+        _si_with_config(effects, session_id, {"effort": 75})
+    )
+    sent = effects._mock_sessions[session_id][0]["config"]
+    assert sent.get("effort") == 75
+    assert "temperature" in sent
+
+
+@pytest.mark.asyncio
+async def test_rewrite_turn_sends_zero_as_a_request():
+    effects = MockEffects(inference_responses=[_RESPONSE])
+    session_id = await effects.start_inference_session()
+    await action_rewrite_symbol_turn(
+        _si_with_config(effects, session_id, {"effort": 0})
+    )
+    assert effects._mock_sessions[session_id][0]["config"].get("effort") == 0
+
+
+@pytest.mark.asyncio
+async def test_rewrite_turn_without_an_effort_sends_none():
+    effects = MockEffects(inference_responses=[_RESPONSE])
+    session_id = await effects.start_inference_session()
+    await action_rewrite_symbol_turn(_si_with_config(effects, session_id, {}))
+    assert "effort" not in effects._mock_sessions[session_id][0]["config"]
+
+
+@pytest.mark.asyncio
+async def test_reasoning_off_drops_the_wrappers_effort(monkeypatch):
+    monkeypatch.setenv("OURO_REASONING_OFF", "1")
+    effects = MockEffects(inference_responses=[_RESPONSE])
+    session_id = await effects.start_inference_session()
+    await action_rewrite_symbol_turn(
+        _si_with_config(effects, session_id, {"effort": 75})
+    )
+    assert "effort" not in effects._mock_sessions[session_id][0]["config"]
