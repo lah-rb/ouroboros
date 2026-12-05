@@ -30,6 +30,11 @@ What is fixed for a public caller:
     of its own on the chunk, not part of the answer's text) that this is
     taking longer; if the second try is empty too, the answer is one fixed
     sentence saying so.
+  - a try the engine gave up on before any text was sent (a seat that
+    disagreed with the cache: the engine fails that stream alone and puts
+    the seat right): asked again HERE as well, with the same notice. Until
+    2026-12-04 the caller was told the server could not answer, though the
+    engine's own error said a retry would land on a clean seat.
   - the wait: a streaming caller is not left in silence while nothing of the
     answer can be shown. It is sent a notice at each stage the pair reaches
     with no text to show for it (core/pair_times.py, the stages): waiting for
@@ -71,7 +76,8 @@ log = logging.getLogger("llm-mvp")
 # The one thing a caller is told when the server could not answer.
 COULD_NOT_ANSWER = "The server could not answer just now. Please try again."
 # How many times a question is put to the model before an empty answer is
-# accepted as its answer.
+# accepted as its answer. A try the engine gave up on before any text was
+# sent counts as one of them.
 EMPTY_TRIES = 2
 # What the answer is when every try came back with nothing.
 NO_ANSWER = (
@@ -91,6 +97,18 @@ LOOKING = "Looking something up..."
 
 class PublicError(Exception):
     """An error whose message is written for the caller."""
+
+
+def _engine_gave_up(exc: BaseException) -> bool:
+    """Whether the engine failed this try in a way that a new try fixes (its
+    RetriableEngineError, raised as itself or as the cause of another)."""
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        if any(c.__name__ == "RetriableEngineError" for c in type(exc).__mro__):
+            return True
+        seen.add(id(exc))
+        exc = exc.__cause__ or exc.__context__
+    return False
 
 
 @strawberry.type(name="HealthStatus")
@@ -287,9 +305,20 @@ class Query:
         try:
             for attempt in range(1, EMPTY_TRIES + 1):
                 times.tries = attempt
-                outcome = await graphql_api._run_retiring_on_disconnect(
-                    info, lambda: run(prompt=prompt, times=times)
-                )
+                try:
+                    outcome = await graphql_api._run_retiring_on_disconnect(
+                        info, lambda: run(prompt=prompt, times=times)
+                    )
+                except Exception as exc:
+                    if attempt < EMPTY_TRIES and _engine_gave_up(exc):
+                        log.warning(
+                            "🌐 the engine gave up on try %d of %d (%s): asking again",
+                            attempt,
+                            EMPTY_TRIES,
+                            exc,
+                        )
+                        continue
+                    raise
                 if outcome.text.strip():
                     times.text()
                     break
@@ -337,6 +366,7 @@ class Subscription:
                 stream = stream_fn(prompt=prompt, times=times)
                 pieces = _pieces_and_stages(stream, times)
                 said = False  # this try has sent the caller some text
+                again = False  # the engine gave up on this try: ask again
                 try:
                     async for kind, first, second in pieces:
                         if kind == "stage":
@@ -362,10 +392,20 @@ class Subscription:
                             )
                             return
                         yield PublicChunk(text=text, is_complete=False)
-                except Exception:
-                    times.log("failed")
-                    log.exception("🌐 public stream failed")
-                    raise PublicError(COULD_NOT_ANSWER) from None
+                except Exception as exc:
+                    if not said and attempt < EMPTY_TRIES and _engine_gave_up(exc):
+                        log.warning(
+                            "🌐 the engine gave up on try %d of %d before any "
+                            "text (%s): asking again",
+                            attempt,
+                            EMPTY_TRIES,
+                            exc,
+                        )
+                        again = True
+                    else:
+                        times.log("failed")
+                        log.exception("🌐 public stream failed")
+                        raise PublicError(COULD_NOT_ANSWER) from None
                 finally:
                     # A caller may stop listening mid-answer (the site does
                     # after two minutes). Close the stream here, so that its
@@ -374,6 +414,10 @@ class Subscription:
                     # first: the stream must not be running when it is closed.
                     await pieces.aclose()
                     await stream.aclose()
+                if again:
+                    notices.say(TAKING_LONGER)
+                    yield PublicChunk(text="", is_complete=False, notice=TAKING_LONGER)
+                    continue
                 if said:
                     # text was sent and the stream ended without its last chunk
                     times.log()

@@ -1009,3 +1009,84 @@ def test_an_empty_seq_is_never_a_conflict():
     eng._admit(a)
     eng._step()
     assert not a.out.done and eng.h_seq_conflicts == 0
+
+
+def test_a_seat_waiting_in_the_join_inbox_is_never_cleared():
+    """2026-12-04: a request submitted but not yet admitted holds a seat
+    prepared for it; a clear then took the head from under its first chunk."""
+    ctx = _PosCtx({})
+    eng = _engine_with(ctx, samplers={"a": FakeSampler([10])})
+    slot = _slot(0)
+    eng._join_inbox.append(_req("a", [100], slot=slot))
+    assert eng.clear_seat(slot) is False
+    assert ctx.seq_rm_calls == [] and eng.h_clear_refusals == 1
+
+
+def test_a_conflicting_seat_is_scrubbed_before_its_stream_is_failed():
+    """Failing the stream wakes its consumer, whose release hands the seat
+    on: the next holder must find it scrubbed already (2026-12-04)."""
+    ctx = _PosCtx({1: 500})
+    eng = _engine_with(ctx, samplers={"b": FakeSampler([20])})
+    b = _req("b", [200], slot=_slot(1))
+    at_finish = {}
+    finish = b.out.finish
+
+    def recording_finish(error=None):
+        at_finish.update(
+            n_tokens=b.slot.n_tokens,
+            refresh=b.slot._needs_context_refresh,
+            removed=list(ctx.seq_rm_calls),
+        )
+        finish(error)
+
+    b.out.finish = recording_finish
+    b._stream_id = "b"
+    eng._admit(b)
+    eng._step()
+    assert at_finish == {"n_tokens": 0, "refresh": True, "removed": [(1, 0, -1)]}
+
+
+def test_a_seat_counts_the_streams_admitted_onto_it_and_retired_from_it():
+    ctx = FakeCtx()
+    eng = _engine_with(ctx, samplers={"a": FakeSampler([EOG])})
+    slot = _slot(0)
+    a = _req("a", [100], slot=slot)
+    a._stream_id = "a"
+    eng._admit(a)
+    assert slot.streams_seen == 1
+    for _ in range(5):
+        if a.out.done:
+            break
+        eng._step()
+    assert a.out.done and slot.streams_seen == 2
+
+
+class _TrackingCtx(_PosCtx):
+    """_PosCtx whose KV end follows memory_seq_rm."""
+
+    def memory_seq_rm(self, seq, p0, p1):
+        super().memory_seq_rm(seq, p0, p1)
+        if p0 <= self.pos.get(seq, -1):
+            self.pos[seq] = p0 - 1
+
+
+def test_chaos_seat_conflict_fails_one_stream_alone_and_scrubs_its_seat(
+    monkeypatch,
+):
+    from inference import chaos
+    from inference.batched_engine import RetriableEngineError, StreamPhase
+
+    monkeypatch.setitem(chaos.left, "seat_conflict", 1)
+    ctx = _TrackingCtx({})
+    eng = _engine_with(ctx, samplers={"c": FakeSampler([10])})
+    c = _req("c", [300], slot=_slot(1))
+    c._stream_id = "c"
+    eng._admit(c)
+    s = eng._streams["c"]
+    s.phase, s.last_token, s.n_past = StreamPhase.DECODING, 5, 20
+    ctx.pos[1] = 19  # the seat and the cache agree
+    assert eng._drop_inconsistent_seqs([s]) == []
+    assert chaos.left["seat_conflict"] == 0
+    assert isinstance(c.out.error, RetriableEngineError)
+    assert (1, 16, -1) in ctx.seq_rm_calls and (1, 0, -1) in ctx.seq_rm_calls
+    assert c.slot.n_tokens == 0 and c.slot._needs_context_refresh is True

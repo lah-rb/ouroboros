@@ -835,3 +835,102 @@ def test_public_and_the_openai_shim_cannot_be_combined():
     assert AppConfig(**base, public=True).public_prompt_chars == 48000
     with pytest.raises(ValueError, match="cannot both be true"):
         AppConfig(**base, public=True, openai_shim=True)
+
+
+# ── a try the engine gave up on (2026-12-04) ──────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_a_try_the_engine_gave_up_on_is_asked_again_with_a_notice(
+    schema, monkeypatch
+):
+    from inference.batched_engine import RetriableEngineError
+
+    seen = []
+    tries = ["give up", [("Yes.", False), ("", True)]]
+
+    async def fn(**kwargs):
+        t = tries.pop(0)
+        seen.append("started")
+        try:
+            if t == "give up":
+                raise RetriableEngineError(
+                    "seq 15 KV ends at 39010, stream starts at 64: the seat "
+                    "disagreed with the cache; retry lands on a clean seat"
+                )
+            for chunk in t:
+                yield chunk
+        finally:
+            seen.append("closed")
+
+    monkeypatch.setattr(inference, "stream_completion", fn)
+    chunks = _chunks(await _subscribe(schema, _STREAM))
+    assert chunks[0] == {
+        "text": "",
+        "isComplete": False,
+        "notice": public_face.TAKING_LONGER,
+    }
+    assert "".join(c["text"] for c in chunks) == "Yes."
+    assert chunks[-1]["isComplete"] is True
+    assert seen == ["started", "closed", "started", "closed"]
+
+
+@pytest.mark.asyncio
+async def test_after_text_an_engine_give_up_is_the_one_fixed_sentence(
+    schema, monkeypatch
+):
+    from inference.batched_engine import RetriableEngineError
+
+    tries = []
+
+    async def fn(**kwargs):
+        tries.append(1)
+        yield ("Half an ans", False)
+        raise RetriableEngineError("the seat disagreed with the cache")
+
+    monkeypatch.setattr(inference, "stream_completion", fn)
+    results = await _subscribe(schema, _STREAM)
+    assert [e.message for r in results for e in (r.errors or [])] == [
+        public_face.COULD_NOT_ANSWER
+    ]
+    assert len(tries) == 1  # text was sent: never asked again
+
+
+@pytest.mark.asyncio
+async def test_twice_given_up_is_the_one_fixed_sentence(schema, monkeypatch):
+    from inference.batched_engine import RetriableEngineError
+
+    tries = []
+
+    async def fn(**kwargs):
+        tries.append(1)
+        raise RetriableEngineError("the seat disagreed with the cache")
+        yield ("", True)  # pragma: no cover — makes this a generator
+
+    monkeypatch.setattr(inference, "stream_completion", fn)
+    results = await _subscribe(schema, _STREAM)
+    assert [e.message for r in results for e in (r.errors or [])] == [
+        public_face.COULD_NOT_ANSWER
+    ]
+    assert len(tries) == public_face.EMPTY_TRIES
+
+
+@pytest.mark.asyncio
+async def test_a_whole_answer_the_engine_gave_up_on_is_asked_again(schema, monkeypatch):
+    from inference.batched_engine import RetriableEngineError
+
+    asked = []
+
+    async def run(**kwargs):
+        asked.append(1)
+        if len(asked) == 1:
+            raise RetriableEngineError("the seat disagreed with the cache")
+        return CompletionOutcome(text="It moves 1.", tokens_generated=4)
+
+    monkeypatch.setattr(inference, "run_completion", run)
+    result = await schema.execute(
+        'query { completion(request: { prompt: "p" }) { text tokensGenerated } }'
+    )
+    assert result.errors is None
+    assert result.data["completion"] == {"text": "It moves 1.", "tokensGenerated": 4}
+    assert len(asked) == 2

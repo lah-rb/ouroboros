@@ -488,6 +488,9 @@ class LlamaCppBackend(BaseBackend):
         # holder still had the seat) -- each one is a seat that would
         # otherwise have been issued twice. Reported in health.
         self._h_stale_seat_releases = 0
+        # Requeues refused because the seat was already waiting in the pool
+        # (2026-12-04): a second copy in the pool is a seat issued twice.
+        self._h_duplicate_requeues = 0
         # Seats currently inside a batched-vision install window (acquire ->
         # stream submit). Mutated only on the event loop (core/inference);
         # read by the reaper sweep on the same loop.
@@ -2476,7 +2479,13 @@ class LlamaCppBackend(BaseBackend):
         Every 60s: any LEASED, unpinned seat with no live engine stream
         accrues a strike; two consecutive strikes (>60s idle-while-leased,
         comfortably past the acquire→submit gap) → loud warning + reclaim
-        through the normal release path. Deliberately NOT gated on
+        through the normal release path. Two strikes count only when no
+        stream was admitted onto the seat or retired from it between them,
+        and a seat whose release is in flight takes no strike at all
+        (2026-12-04: a 60 s answer put strike one in its lease's
+        acquire→submit gap and strike two 17 ms after its retirement, while
+        its consumer's release waited on the clear; the seat was requeued
+        twice and every stream on it failed until the restart). Deliberately NOT gated on
         _active_generations — the session orphan reaper self-disabled on
         exactly that counter when the leak inflated it. Counter drift is
         reported log-only: a GC-finalized guard still decrements later, so
@@ -2531,14 +2540,20 @@ class LlamaCppBackend(BaseBackend):
             # capture involved a large-prompt handoff. Both sets are read
             # inside one control op: the decode thread owns _streams and
             # _waiting, so this is the only race-free vantage.
-            live = await asyncio.wrap_future(
+            # And each seat's stream count, read on the decode thread too:
+            # a lease that served a stream since the last sweep was in use.
+            seats = list(self._engine_seats)
+            live, seen = await asyncio.wrap_future(
                 engine.control(
-                    lambda: {
-                        id(s.slot)
-                        for s in engine._streams.values()
-                        if s.phase is not StreamPhase.DONE
-                    }
-                    | {id(r.slot) for r in engine._waiting if r.slot is not None}
+                    lambda: (
+                        {
+                            id(s.slot)
+                            for s in engine._streams.values()
+                            if s.phase is not StreamPhase.DONE
+                        }
+                        | {id(r.slot) for r in engine._waiting if r.slot is not None},
+                        {id(seat): getattr(seat, "streams_seen", 0) for seat in seats},
+                    )
                 )
             )
         except Exception:  # noqa: BLE001 — engine busy/parked, try next sweep
@@ -2553,18 +2568,27 @@ class LlamaCppBackend(BaseBackend):
         now = time.monotonic()
         for seat in list(self._engine_seats):
             leased = getattr(seat, "_leased_at", None)
-            if leased is None or seat.pinned or id(seat) in live:
+            if (
+                leased is None
+                or seat.pinned
+                or id(seat) in live
+                or getattr(seat, "_releasing", False)
+            ):
                 strikes.pop(id(seat), None)
                 continue
             # STRIKES ARE PER LEASE, not per seat: tonight's captures show
             # "leased 2s — reclaiming" because a fresh lease inherited the
             # PREVIOUS lease's strike. Key the count to the lease timestamp
             # and reset when it changes.
+            # AND PER STRETCH OF IDLENESS (2026-12-04): a stream admitted
+            # or retired between two sweeps means the seat was working, even
+            # if neither sweep caught it at it. Start the count again.
+            now_seen = seen.get(id(seat), 0)
             prev = strikes.get(id(seat))
-            if prev is None or prev[0] != leased:
-                strikes[id(seat)] = (leased, 1)
+            if prev is None or prev[0] != leased or prev[2:3] != (now_seen,):
+                strikes[id(seat)] = (leased, 1, now_seen)
                 continue
-            strikes[id(seat)] = (leased, prev[1] + 1)
+            strikes[id(seat)] = (leased, prev[1] + 1, now_seen)
             if strikes[id(seat)][1] < 2:
                 continue
             strikes.pop(id(seat), None)
@@ -4915,6 +4939,11 @@ class LlamaCppBackend(BaseBackend):
         """
         engine = self._engine
         cleared: Any = None
+        # Releasing from here on: the reaper leaves the seat alone. On
+        # 2026-12-04 its strike two landed while a release waited on this
+        # clear; it reclaimed the seat and requeued it, and then this
+        # release requeued it a second time.
+        seat._releasing = True
         if (
             chaos.armed("race_reap")
             and seat._leased_at is not None
@@ -4943,16 +4972,35 @@ class LlamaCppBackend(BaseBackend):
                 )
             else:
                 seat._leased_at = None
-                if self._pool_queue is not None:
-                    self._pool_queue.put_nowait(seat)
-                self._checked_out = max(0, self._checked_out - 1)
-                log.debug(
-                    "🔧 Released seat seq %d (idle=%d, checked_out=%d)",
-                    seat.seq,
-                    self._pool_queue.qsize() if self._pool_queue else 0,
-                    self._checked_out,
-                )
+                if self._pool_queue is not None and self._seat_queued(seat):
+                    # Already waiting in the pool: a second copy there is a
+                    # seat issued twice, whatever released it twice.
+                    self._h_duplicate_requeues += 1
+                    log.warning(
+                        "🛑 seat seq %d is already waiting in the pool -- "
+                        "duplicate requeue #%d refused, so the seat is never "
+                        "issued twice",
+                        seat.seq,
+                        self._h_duplicate_requeues,
+                    )
+                else:
+                    if self._pool_queue is not None:
+                        self._pool_queue.put_nowait(seat)
+                    self._checked_out = max(0, self._checked_out - 1)
+                    log.debug(
+                        "🔧 Released seat seq %d (idle=%d, checked_out=%d)",
+                        seat.seq,
+                        self._pool_queue.qsize() if self._pool_queue else 0,
+                        self._checked_out,
+                    )
+            seat._releasing = False
         return cleared is not False
+
+    def _seat_queued(self, seat: Any) -> bool:
+        """Whether the seat is waiting in the pool already (asyncio.Queue
+        keeps its items in ``_queue``)."""
+        waiting = getattr(self._pool_queue, "_queue", None)
+        return waiting is not None and any(s is seat for s in waiting)
 
     async def _chaos_reap_now(self, seat: Any) -> None:
         """Chaos ``race_reap`` (inference/chaos.py): a reaper sweep in which
@@ -4966,7 +5014,7 @@ class LlamaCppBackend(BaseBackend):
     @staticmethod
     def _chaos_strike_one(seat: Any) -> tuple:
         """The reaper's record of one strike on the seat's current lease."""
-        return (seat._leased_at, 1)
+        return (seat._leased_at, 1, getattr(seat, "streams_seen", 0))
 
     async def release_instance(self, inst: Any) -> None:
         """Return a used instance back to the pool (async-safe).
@@ -6379,6 +6427,7 @@ class LlamaCppBackend(BaseBackend):
                 (engine_health or {}).get("clear_refusals") or 0
             )
             info["stale_seat_releases"] = self._h_stale_seat_releases
+            info["duplicate_seat_requeues"] = self._h_duplicate_requeues
         stats = getattr(self, "_vision_batched_stats", None)
         if stats:
             # health() is the free dict — NEVER capacity_fields() (a frozen

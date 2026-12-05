@@ -179,6 +179,8 @@ class HealthStatus:
     # doubly-issued seat shows as both climbing while status stays "ok".
     seat_clear_refusals: int = 0
     stale_seat_releases: int = 0
+    # Requeues refused because the seat was in the pool already (2026-12-04).
+    duplicate_seat_requeues: int = 0
     # Serving capacity — what a scheduler needs to decide whether work
     # FITS right now. Optional so a client written against a newer schema
     # degrades to the flat fields above rather than erroring.
@@ -1047,6 +1049,7 @@ class Query:
             ),
             seat_clear_refusals=status.get("seat_clear_refusals", 0),
             stale_seat_releases=status.get("stale_seat_releases", 0),
+            duplicate_seat_requeues=status.get("duplicate_seat_requeues", 0),
             capacity=_health_capacity(status),
             **{
                 k: trend_status.get(k)

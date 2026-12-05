@@ -261,6 +261,14 @@ class SeqSlot:
     # the backend's seat reaper to reclaim seats leaked by cancelled
     # consumers whose release never ran.
     _leased_at: Optional[float] = None
+    # Streams admitted onto this seat plus streams retired from it, counted
+    # on the decode thread. The reaper reclaims a lease only when this has
+    # not moved between its two strikes (2026-12-04): a seat that served a
+    # stream in between was in use, whatever it looked like at each sweep.
+    streams_seen: int = 0
+    # True while the backend releases the seat (its clear in flight): the
+    # reaper leaves such a seat alone (2026-12-04).
+    _releasing: bool = False
     _n_ctx: int = 0
     _needs_context_refresh: bool = False
     # Per-request telemetry contract (read by core/inference.py and
@@ -1188,6 +1196,7 @@ class BatchedEngine:
             req.out.finish(ValueError("empty dynamic prompt"))
             return
         self._streams[stream_id] = s
+        slot.streams_seen += 1
         logger.info(
             "🧵 stream %s admitted [seq %d, %s]: dynamic=%d tok, kv_base=%d, "
             "max_gen=%d%s",
@@ -1792,6 +1801,7 @@ class BatchedEngine:
         s.phase = StreamPhase.DONE
         s.end_reason = reason or (str(error) if error else "completed")
         self._streams.pop(s.stream_id, None)
+        s.slot.streams_seen += 1
         self._publish_capacity()  # occupancy shrank — the seat is claimable
 
         # Telemetry contract (read by core/inference + session_manager).
@@ -1961,13 +1971,11 @@ class BatchedEngine:
                 ),
             )
             s.phase = StreamPhase.DONE
-            s.req.out.finish(
-                RetriableEngineError(
-                    f"seq {seq} KV ends at {p0}, stream starts at {s.n_past}: "
-                    "the seat disagreed with the cache; retry lands on a clean seat"
-                )
-            )
             self._streams.pop(s.stream_id, None)
+            s.slot.streams_seen += 1
+            # The seat is put right BEFORE the stream is failed: failing it
+            # wakes its consumer, whose release hands the seat on, and the
+            # next holder must find it scrubbed already (2026-12-04).
             if owner is None:
                 self._llama._ctx.memory_seq_rm(seq, 0, -1)
                 s.slot.n_tokens = 0
@@ -1979,6 +1987,12 @@ class BatchedEngine:
             elif owner.slot is not s.slot:
                 # Two seats on one seq: the intruder's seat is the stale one.
                 s.slot._needs_context_refresh = True
+            s.req.out.finish(
+                RetriableEngineError(
+                    f"seq {seq} KV ends at {p0}, stream starts at {s.n_past}: "
+                    "the seat disagreed with the cache; retry lands on a clean seat"
+                )
+            )
         return keep
 
     def _on_fatal(self, exc: BaseException) -> None:
@@ -2088,6 +2102,14 @@ class BatchedEngine:
         )
         if occupant is None:
             occupant = next((r for r in self._waiting if r.slot is slot), None)
+        if occupant is None:
+            # Submitted, not yet admitted (2026-12-04): the request waits in
+            # the join inbox on a seat already prepared for it, and a clear
+            # now would take the head from under its first chunk.
+            occupant = next(
+                (r for r in list(getattr(self, "_join_inbox", ())) if r.slot is slot),
+                None,
+            )
         if occupant is not None:
             self.h_clear_refusals += 1
             logger.warning(
