@@ -56,15 +56,22 @@ PROMPTS = [
     "List the first eight prime numbers, then explain in two sentences why the sieve of Eratosthenes terminates.",
     "Name three minerals that contain iron and give one property of each.",
 ]
-TURNS = ["Name three noble gases.", "Which of those has the lowest atomic number?",
-         "Use that element's name in one figurative sentence."]
-FLOW_HEAD = ("You are reviewing mineral identifications. Answer in one short paragraph. Name the mineral, give "
-             "its formula, and state one diagnostic property a field geologist could check without instruments.\n\n")
-FLOW_TAILS = ["Sample A: a brassy cubic crystal that streaks greenish black.",
-              "Sample B: a soft white mineral that fizzes in cold dilute acid."]
-GBNF = r'''root ::= answer " because " reason "."
+TURNS = [
+    "Name three noble gases.",
+    "Which of those has the lowest atomic number?",
+    "Use that element's name in one figurative sentence.",
+]
+FLOW_HEAD = (
+    "You are reviewing mineral identifications. Answer in one short paragraph. Name the mineral, give "
+    "its formula, and state one diagnostic property a field geologist could check without instruments.\n\n"
+)
+FLOW_TAILS = [
+    "Sample A: a brassy cubic crystal that streaks greenish black.",
+    "Sample B: a soft white mineral that fizzes in cold dilute acid.",
+]
+GBNF = r"""root ::= answer " because " reason "."
 answer ::= "yes" | "no"
-reason ::= [a-z] [a-z ]+'''
+reason ::= [a-z] [a-z ]+"""
 
 
 def worker(a) -> None:
@@ -76,12 +83,16 @@ def worker(a) -> None:
 
     # resolved as LLMVP resolves a config at boot (the extends: chain, cache_strategy expansion)
     raw, _base, _overridden = _resolve_raw_config(
-        Path(resolve_config_path(a.config)).resolve(), logging.getLogger("m3"), apply_n_ctx=True
+        Path(resolve_config_path(a.config)).resolve(),
+        logging.getLogger("m3"),
+        apply_n_ctx=True,
     )
     raw.setdefault("resources", {})["decode_mode"] = "batched"
     import yaml
 
-    for item in a.set or []:  # --set model.swa_full=true (a YAML value), applied after resolution
+    for item in (
+        a.set or []
+    ):  # --set model.swa_full=true (a YAML value), applied after resolution
         key, _, value = item.partition("=")
         node = raw
         parts = key.split(".")
@@ -98,7 +109,12 @@ def worker(a) -> None:
     config = Config(**raw)
     set_config(config)
 
-    from core.inference import _get_backend, refresh_context, run_completion, run_vision_completion
+    from core.inference import (
+        _get_backend,
+        refresh_context,
+        run_completion,
+        run_vision_completion,
+    )
     from core.session_manager import SessionManager
 
     T = 1e-6
@@ -111,8 +127,12 @@ def worker(a) -> None:
 
         async def comp(prompt, **kw):
             try:
-                r = await run_completion(prompt, max_tokens=a.max_tokens, temperature=T, **kw)
-            except Exception as exc:  # noqa: BLE001 — recorded (an OCR model looping on text, say)
+                r = await run_completion(
+                    prompt, max_tokens=a.max_tokens, temperature=T, **kw
+                )
+            except (
+                Exception
+            ) as exc:  # noqa: BLE001 — recorded (an OCR model looping on text, say)
                 return {"error": f"{type(exc).__name__}: {exc}"}
             text = getattr(r, "text", None)
             return text if text is not None else r[0]
@@ -121,11 +141,15 @@ def worker(a) -> None:
         try:
             # efforts, not level names (the effort line, 2026-12-04): 10 and 75 are what the legacy
             # "low" and "high" mapped to, so the scenario asks for the same thing it always did
-            out["reasoning"] = {f"effort {e}": await comp(PROMPTS[1], effort=e) for e in (10, 75)}
+            out["reasoning"] = {
+                f"effort {e}": await comp(PROMPTS[1], effort=e) for e in (10, 75)
+            }
         except Exception as exc:  # noqa: BLE001 — a config without effort points
             out["reasoning"] = {"error": f"{type(exc).__name__}: {exc}"}
         try:
-            out["grammar"] = await comp("Is quartz harder than calcite? Answer and give a reason.", grammar=GBNF)
+            out["grammar"] = await comp(
+                "Is quartz harder than calcite? Answer and give a reason.", grammar=GBNF
+            )
         except Exception as exc:  # noqa: BLE001
             out["grammar"] = {"error": f"{type(exc).__name__}: {exc}"}
         mgr = SessionManager(backend)
@@ -154,58 +178,132 @@ def worker(a) -> None:
             )
             await mgr.end_session(s2.session_id)
             purged = await mgr.purge_snapshot("m4_snapshot")
-            out["snapshot"] = {"turns": [first, second], "tokens": snap.get("tokens"),
-                               "resident": snap.get("resident"), "purged": bool(purged)}
+            out["snapshot"] = {
+                "turns": [first, second],
+                "tokens": snap.get("tokens"),
+                "resident": snap.get("resident"),
+                "purged": bool(purged),
+            }
         except Exception as exc:  # noqa: BLE001
             out["snapshot"] = {"error": f"{type(exc).__name__}: {exc}"}
         flow = []
         for tail in FLOW_TAILS:
             try:
-                r = await run_completion(tail, max_tokens=a.max_tokens, temperature=T, static_prefix=FLOW_HEAD,
-                                         flow_key="m4_flow")
-                flow.append({"text": getattr(r, "text", None), "cache_hit": getattr(r, "cache_hit", None),
-                             "cached_prefix_tokens": getattr(r, "cached_prefix_tokens", None)})
+                r = await run_completion(
+                    tail,
+                    max_tokens=a.max_tokens,
+                    temperature=T,
+                    static_prefix=FLOW_HEAD,
+                    flow_key="m4_flow",
+                )
+                flow.append(
+                    {
+                        "text": getattr(r, "text", None),
+                        "cache_hit": getattr(r, "cache_hit", None),
+                        "cached_prefix_tokens": getattr(
+                            r, "cached_prefix_tokens", None
+                        ),
+                    }
+                )
             except Exception as exc:  # noqa: BLE001
                 flow.append({"error": f"{type(exc).__name__}: {exc}"})
         out["flow"] = flow
-        if getattr(config.model, "mmproj_path", None):  # batched vision, or the dedicated private path
+        if getattr(
+            config.model, "mmproj_path", None
+        ):  # batched vision, or the dedicated private path
             img = Path(a.image) if a.image else IMAGE
             uri = "data:image/png;base64," + base64.b64encode(img.read_bytes()).decode()
-            msgs = [{"role": "user", "content": [
-                {"type": "image_url", "image_url": {"url": uri}},
-                {"type": "text", "text": "List the mineral column headers in this table."}]}]
+            msgs = [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "image_url", "image_url": {"url": uri}},
+                        {
+                            "type": "text",
+                            "text": "List the mineral column headers in this table.",
+                        },
+                    ],
+                }
+            ]
             try:
-                v = await run_vision_completion(msgs, max_tokens=a.max_tokens, temperature=T)
+                v = await run_vision_completion(
+                    msgs, max_tokens=a.max_tokens, temperature=T
+                )
                 out["vision"] = getattr(v, "text", None) or str(v)
             except Exception as exc:  # noqa: BLE001
                 out["vision"] = {"error": f"{type(exc).__name__}: {exc}"}
         r = await refresh_context("m3_parity")
-        out["rebuild_result"] = {k: r.get(k) for k in ("ok", "status", "mode", "reason") if isinstance(r, dict)}
+        out["rebuild_result"] = {
+            k: r.get(k)
+            for k in ("ok", "status", "mode", "reason")
+            if isinstance(r, dict)
+        }
         out["after_rebuild"] = await comp(PROMPTS[0])
         eng = (backend.get_health_status() or {}).get("batched_engine") or {}
         spec = eng.get("speculative") or {}
-        out["stats"] = json.loads(json.dumps({
-            "engine_steps": eng.get("engine_steps"), "kv_pressure_events": eng.get("kv_pressure_events"),
-            "hybrid_refusals": eng.get("hybrid_refusals"), "hybrid_scrubs": eng.get("hybrid_scrubs"),
-            "decode_failures": eng.get("decode_failures"),
-            "speculative": {k: spec.get(k) for k in ("enabled", "drafted", "accepted", "verify_steps", "failures")},
-        }, default=str))
+        out["stats"] = json.loads(
+            json.dumps(
+                {
+                    "engine_steps": eng.get("engine_steps"),
+                    "kv_pressure_events": eng.get("kv_pressure_events"),
+                    "hybrid_refusals": eng.get("hybrid_refusals"),
+                    "hybrid_scrubs": eng.get("hybrid_scrubs"),
+                    "decode_failures": eng.get("decode_failures"),
+                    "speculative": {
+                        k: spec.get(k)
+                        for k in (
+                            "enabled",
+                            "drafted",
+                            "accepted",
+                            "verify_steps",
+                            "failures",
+                        )
+                    },
+                },
+                default=str,
+            )
+        )
         conc = await asyncio.gather(*(comp(PROMPTS[1]) for _ in range(3)))
         out["concurrent"] = list(conc)
-        out["concurrent_equal"] = len({json.dumps(c, sort_keys=True) for c in conc}) == 1
+        out["concurrent_equal"] = (
+            len({json.dumps(c, sort_keys=True) for c in conc}) == 1
+        )
         h = backend.get_health_status()
-        out["health"] = json.loads(json.dumps({k: h.get(k) for k in ("status", "batched_engine", "speculative",
-                                                                    "dflash", "sessionStrategy")}, default=str))
+        out["health"] = json.loads(
+            json.dumps(
+                {
+                    k: h.get(k)
+                    for k in (
+                        "status",
+                        "batched_engine",
+                        "speculative",
+                        "dflash",
+                        "sessionStrategy",
+                    )
+                },
+                default=str,
+            )
+        )
         if a.swap_to:
             import gc
 
             from core.inference import _get_backend as _gb
             from core.model_swap import swap_model
 
-            def vram() -> list:  # per-card MiB used (reported, not gated: the desktop holds card 0 too)
+            def vram() -> (
+                list
+            ):  # per-card MiB used (reported, not gated: the desktop holds card 0 too)
                 try:
-                    q = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
-                                       capture_output=True, text=True, timeout=20).stdout
+                    q = subprocess.run(
+                        [
+                            "nvidia-smi",
+                            "--query-gpu=memory.used",
+                            "--format=csv,noheader,nounits",
+                        ],
+                        capture_output=True,
+                        text=True,
+                        timeout=20,
+                    ).stdout
                     return [int(x) for x in q.split()]
                 except Exception:  # noqa: BLE001 — no nvidia-smi (the Mac)
                     return []
@@ -231,9 +329,13 @@ def worker(a) -> None:
                 r2 = await swap_model(a.config)
                 marks["back"] = vram()
                 back = await comp(PROMPTS[0])
-                out["swap"] = {"to": a.swap_to, "ok": [bool(r1.get("ok")), bool(r2.get("ok"))],
-                               "rolled_back": [r1.get("rolled_back"), r2.get("rolled_back")],
-                               "there": there, "back": back}
+                out["swap"] = {
+                    "to": a.swap_to,
+                    "ok": [bool(r1.get("ok")), bool(r2.get("ok"))],
+                    "rolled_back": [r1.get("rolled_back"), r2.get("rolled_back")],
+                    "there": there,
+                    "back": back,
+                }
             except Exception as exc:  # noqa: BLE001
                 out["swap"] = {"error": f"{type(exc).__name__}: {exc}"}
             finally:
@@ -252,23 +354,48 @@ def worker(a) -> None:
     os._exit(0)  # skip native finalizers, as dev/batched_parity.py does
 
 
-SCENARIOS = ["stateless", "reasoning", "grammar", "session", "snapshot", "flow", "vision", "after_rebuild", "stats",
-             "concurrent", "swap"]
+SCENARIOS = [
+    "stateless",
+    "reasoning",
+    "grammar",
+    "session",
+    "snapshot",
+    "flow",
+    "vision",
+    "after_rebuild",
+    "stats",
+    "concurrent",
+    "swap",
+]
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--worker", action="store_true")
     ap.add_argument("--binding", choices=["fork", "ouro"])
     ap.add_argument("--bundle", default="fork-b11372")
     ap.add_argument("--config", default="muse-glimmer-30b-cuda")
     ap.add_argument("--max-tokens", type=int, default=96)
-    ap.add_argument("--n-ctx", type=int, default=0, help="override model.n_ctx (0 = the config's)")
+    ap.add_argument(
+        "--n-ctx", type=int, default=0, help="override model.n_ctx (0 = the config's)"
+    )
     ap.add_argument("--out")
-    ap.add_argument("--only", choices=["fork", "ouro"], help="run one binding (no comparison)")
-    ap.add_argument("--set", action="append", help="override a resolved config key: --set model.swa_full=true")
-    ap.add_argument("--image", help="the vision scenario's image (default: the PTAL table)")
-    ap.add_argument("--swap-to", help="also swap_model to this config and back (M4 gate (b))")
+    ap.add_argument(
+        "--only", choices=["fork", "ouro"], help="run one binding (no comparison)"
+    )
+    ap.add_argument(
+        "--set",
+        action="append",
+        help="override a resolved config key: --set model.swa_full=true",
+    )
+    ap.add_argument(
+        "--image", help="the vision scenario's image (default: the PTAL table)"
+    )
+    ap.add_argument(
+        "--swap-to", help="also swap_model to this config and back (M4 gate (b))"
+    )
     a = ap.parse_args()
     if a.worker:
         worker(a)
@@ -277,22 +404,48 @@ def main() -> None:
     from ouro_llama._lib import resolve_bundle
 
     bundle = resolve_bundle(a.bundle)
-    out = Path(a.out).expanduser() if a.out else \
-        Path.home() / "tmp" / "llama_bindings" / f"m3_{a.config}_{dt.datetime.now():%Y%m%d_%H%M%S}"
+    out = (
+        Path(a.out).expanduser()
+        if a.out
+        else Path.home()
+        / "tmp"
+        / "llama_bindings"
+        / f"m3_{a.config}_{dt.datetime.now():%Y%m%d_%H%M%S}"
+    )
     out.mkdir(parents=True, exist_ok=True)
     cuda = str(CUDA_LIBS)
     runs = {}
     for binding in ([a.only] if a.only else ["fork", "ouro"]):
         env = dict(os.environ)
-        if sys.platform == "darwin":  # the fork's own override variables (Metal bundles)
+        if (
+            sys.platform == "darwin"
+        ):  # the fork's own override variables (Metal bundles)
             if binding == "fork":
                 env["LLAMA_CPP_LIB_PATH"] = str(bundle / "lib")
                 env["MTMD_CPP_LIB"] = str(bundle / "lib" / "libmtmd.dylib")
         else:
-            env["LD_LIBRARY_PATH"] = f"{bundle / 'lib'}:{cuda}" if binding == "fork" else cuda
+            env["LD_LIBRARY_PATH"] = (
+                f"{bundle / 'lib'}:{cuda}" if binding == "fork" else cuda
+            )
         rec = out / f"{binding}.json"
-        cmd = [str(PYTHON), "-u", __file__, "--worker", "--binding", binding, "--bundle", str(bundle),
-               "--config", a.config, "--max-tokens", str(a.max_tokens), "--n-ctx", str(a.n_ctx), "--out", str(rec)]
+        cmd = [
+            str(PYTHON),
+            "-u",
+            __file__,
+            "--worker",
+            "--binding",
+            binding,
+            "--bundle",
+            str(bundle),
+            "--config",
+            a.config,
+            "--max-tokens",
+            str(a.max_tokens),
+            "--n-ctx",
+            str(a.n_ctx),
+            "--out",
+            str(rec),
+        ]
         for item in a.set or []:
             cmd += ["--set", item]
         if a.image:
@@ -301,27 +454,52 @@ def main() -> None:
             cmd += ["--swap-to", a.swap_to]
         print(f"== {binding}", flush=True)
         with open(out / f"{binding}.log", "w") as log:
-            r = subprocess.run(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, cwd=str(REPO))
+            r = subprocess.run(
+                cmd, env=env, stdout=log, stderr=subprocess.STDOUT, cwd=str(REPO)
+            )
         if r.returncode != 0 or not rec.exists():
-            raise SystemExit(f"{binding} worker failed ({r.returncode}); see {out / f'{binding}.log'}")
+            raise SystemExit(
+                f"{binding} worker failed ({r.returncode}); see {out / f'{binding}.log'}"
+            )
         runs[binding] = json.loads(rec.read_text())
-        print(json.dumps({binding: {"boot_s": runs[binding].get("boot_s"),
-                                    "concurrent_equal": runs[binding].get("concurrent_equal"),
-                                    "llama_cpp_imported": runs[binding].get("llama_cpp_imported")}}), flush=True)
+        print(
+            json.dumps(
+                {
+                    binding: {
+                        "boot_s": runs[binding].get("boot_s"),
+                        "concurrent_equal": runs[binding].get("concurrent_equal"),
+                        "llama_cpp_imported": runs[binding].get("llama_cpp_imported"),
+                    }
+                }
+            ),
+            flush=True,
+        )
         if binding == "ouro" and runs[binding].get("llama_cpp_imported"):
-            raise SystemExit("the ouro worker imported llama_cpp: a fork import is still reachable on the ouro path")
+            raise SystemExit(
+                "the ouro worker imported llama_cpp: a fork import is still reachable on the ouro path"
+            )
     if len(runs) == 2:
         f, o = runs["fork"], runs["ouro"]
         res = {s: f.get(s) == o.get(s) for s in SCENARIOS if s in f or s in o}
         # concurrent streams are co-batched by timing, which moves the output on the fork itself between runs
         # (a control run of the fork, 2026-12-01): reported, not gated
         gated = {k: v for k, v in res.items() if k != "concurrent"}
-        summary = {"config": a.config, "bundle": str(bundle), "identical": res, "gated": sorted(gated),
-                   "concurrent_equal": {"fork": f.get("concurrent_equal"), "ouro": o.get("concurrent_equal")},
-                   "passed": all(gated.values())}
+        summary = {
+            "config": a.config,
+            "bundle": str(bundle),
+            "identical": res,
+            "gated": sorted(gated),
+            "concurrent_equal": {
+                "fork": f.get("concurrent_equal"),
+                "ouro": o.get("concurrent_equal"),
+            },
+            "passed": all(gated.values()),
+        }
         (out / "summary.json").write_text(json.dumps(summary, indent=1))
         print(json.dumps(summary["identical"]))
-        print(f"M3 parity {'PASSED' if summary['passed'] else 'FAILED'}; {out / 'summary.json'}")
+        print(
+            f"M3 parity {'PASSED' if summary['passed'] else 'FAILED'}; {out / 'summary.json'}"
+        )
 
 
 if __name__ == "__main__":

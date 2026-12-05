@@ -125,7 +125,11 @@ def _words(s: str) -> collections.Counter:
 
 
 def cmd_pages(a) -> int:
-    items = [i for b in sorted(AUDIT.glob("table_batch_*.json")) for i in json.loads(b.read_text())]
+    items = [
+        i
+        for b in sorted(AUDIT.glob("table_batch_*.json"))
+        for i in json.loads(b.read_text())
+    ]
     pinned = dict(p.split("=") for p in a.page) if a.page else {}
     papers = {}
     for line in (ROOT / "databank" / "papers.jsonl").read_text().splitlines():
@@ -159,7 +163,10 @@ def cmd_pages(a) -> int:
         moved = page != it.get("page")
         out.append({**it, "page": page, "page_image": str(png) + ".png", "page_moved": moved,
                     "page_score": scores[page - 1] if pages else 0})  # fmt: skip
-        print(f"{it['id']:<12} page {it.get('page')} -> {page}{'  (moved)' if moved else ''}", flush=True)
+        print(
+            f"{it['id']:<12} page {it.get('page')} -> {page}{'  (moved)' if moved else ''}",
+            flush=True,
+        )
     (OUT / "items.json").write_text(json.dumps(out, indent=1))
     print(f"{sum(o['page_moved'] for o in out)} of {len(out)} pages corrected")
     return 0
@@ -169,7 +176,12 @@ def cmd_pages(a) -> int:
 
 
 def vision(
-    prompt: str, png: Path, max_tokens: int, *, reasoning: str | None = None, temperature: float | None = 0.0
+    prompt: str,
+    png: Path,
+    max_tokens: int,
+    *,
+    reasoning: str | None = None,
+    temperature: float | None = 0.0,
 ) -> dict:
     uri = "data:image/png;base64," + base64.b64encode(png.read_bytes()).decode()
     req = {"prompt": prompt, "images": [{"url": uri}], "maxTokens": max_tokens}
@@ -215,7 +227,7 @@ def parse(text: str) -> dict | None:
         return None
     out = {"verdict": verdicts[-1], "problems": ["(JSON invalid; fields recovered)"]}
     if verdicts[-1] == "fixed" and "<table" in text:
-        tail = text[text.rindex("<table"):]
+        tail = text[text.rindex("<table") :]
         end = tail.find("</table>")
         out["html"] = tail[: end + len("</table>")] if end != -1 else ""
     return out
@@ -234,14 +246,23 @@ def _one(it: dict, max_tokens: int) -> dict:
         if row["html"]:
             row["digits"] = digits_check(table, row["html"])
     except Exception as e:  # noqa: BLE001
-        row = {"id": it["id"], "stratum": it["stratum"], "verdict": "error", "error": str(e)[:300]}
+        row = {
+            "id": it["id"],
+            "stratum": it["stratum"],
+            "verdict": "error",
+            "error": str(e)[:300],
+        }
     return row
 
 
 def cmd_run(a) -> int:
     items = json.loads((OUT / "items.json").read_text())[: a.limit or None]
     path = OUT / "results.jsonl"
-    done = {json.loads(x)["id"] for x in path.read_text().splitlines()} if path.exists() else set()
+    done = (
+        {json.loads(x)["id"] for x in path.read_text().splitlines()}
+        if path.exists()
+        else set()
+    )
     todo = [it for it in items if it["id"] not in done]
     with ThreadPoolExecutor(max_workers=a.concurrency) as pool:
         for fut in as_completed(pool.submit(_one, it, a.max_tokens) for it in todo):
@@ -249,7 +270,12 @@ def cmd_run(a) -> int:
             with open(path, "a", encoding="utf-8") as fh:
                 fh.write(json.dumps(row, ensure_ascii=False) + "\n")
             brief = {k: row.get(k) for k in ("id", "verdict", "seconds", "gen")}
-            print(json.dumps(brief | {"digits_ok": (row.get("digits") or {}).get("preserved")}), flush=True)
+            print(
+                json.dumps(
+                    brief | {"digits_ok": (row.get("digits") or {}).get("preserved")}
+                ),
+                flush=True,
+            )
     return 0
 
 
@@ -286,22 +312,38 @@ def numbers_outcome(r: dict) -> str:
 
 def cmd_score(a) -> int:
     items = {i["id"]: i for i in json.loads((OUT / "items.json").read_text())}
-    labels = {r["id"]: r for b in sorted(AUDIT.glob("table_result_*.json")) for r in json.loads(b.read_text())}
-    res = [json.loads(x) for x in (OUT / "results.jsonl").read_text().splitlines() if x.strip()]
+    labels = {
+        r["id"]: r
+        for b in sorted(AUDIT.glob("table_result_*.json"))
+        for r in json.loads(b.read_text())
+    }
+    res = [
+        json.loads(x)
+        for x in (OUT / "results.jsonl").read_text().splitlines()
+        if x.strip()
+    ]
     grid = collections.Counter()
     for r in res:
         lab = labels.get(r["id"], {})
-        truth = "structural" if lab.get("verdict") in STRUCTURAL else lab.get("verdict", "?")
+        truth = (
+            "structural"
+            if lab.get("verdict") in STRUCTURAL
+            else lab.get("verdict", "?")
+        )
         grid[(truth, effective(r, items))] += 1
     print(f"{len(res)} tables. reviewer truth x muse verdict (no-op fixes counted ok):")
     for (t, v), n in sorted(grid.items()):
         print(f"  {t:<16} {v:<10} {n}")
     fixed = [r for r in res if effective(r, items) == "fixed"]
-    print(f"fixed {len(fixed)}, numbers:", dict(collections.Counter(numbers_outcome(r) for r in fixed)))
+    print(
+        f"fixed {len(fixed)}, numbers:",
+        dict(collections.Counter(numbers_outcome(r) for r in fixed)),
+    )
     secs = sorted(r.get("seconds", 0) for r in res if r.get("seconds"))
     if secs:
         print(f"median {secs[len(secs) // 2]}s per table")
     return 0
+
 
 # ── judge: a second reviewer round on muse's corrections ──────────────
 
@@ -319,8 +361,16 @@ JUDGE_FIELDS = (
 
 def cmd_judge_batches(a) -> int:
     items = {i["id"]: i for i in json.loads((OUT / "items.json").read_text())}
-    labels = {r["id"]: r for b in sorted(AUDIT.glob("table_result_*.json")) for r in json.loads(b.read_text())}
-    res = [json.loads(x) for x in (OUT / "results.jsonl").read_text().splitlines() if x.strip()]
+    labels = {
+        r["id"]: r
+        for b in sorted(AUDIT.glob("table_result_*.json"))
+        for r in json.loads(b.read_text())
+    }
+    res = [
+        json.loads(x)
+        for x in (OUT / "results.jsonl").read_text().splitlines()
+        if x.strip()
+    ]
     (OUT / "muse_html").mkdir(exist_ok=True)
     papers = {}
     for line in (ROOT / "databank" / "papers.jsonl").read_text().splitlines():
@@ -350,7 +400,9 @@ def cmd_judge_batches(a) -> int:
         })  # fmt: skip
     n, first = a.batches, a.first_batch
     for k in range(n):
-        (OUT / f"judge_batch_{first + k}.json").write_text(json.dumps(rows[k::n], indent=1))
+        (OUT / f"judge_batch_{first + k}.json").write_text(
+            json.dumps(rows[k::n], indent=1)
+        )
     print(f"{len(rows)} rows in {n} batches; fields: {JUDGE_FIELDS}")
     return 0
 
@@ -358,7 +410,9 @@ def cmd_judge_batches(a) -> int:
 def cmd_judge_score(a) -> int:
     # a later batch re-judges a table (a re-run after a fix): the last word wins
     by_id = {}
-    for b in sorted(OUT.glob("judge_result_*.json"), key=lambda f: int(f.stem.rsplit("_", 1)[1])):
+    for b in sorted(
+        OUT.glob("judge_result_*.json"), key=lambda f: int(f.stem.rsplit("_", 1)[1])
+    ):
         for r in json.loads(b.read_text()):
             by_id[r["id"]] = r
     js = list(by_id.values())
@@ -380,7 +434,9 @@ def cmd_judge_score(a) -> int:
                         ("clean", [j for j in fixed if not bad[j["id"]]])):  # fmt: skip
         c = collections.Counter(j.get("correction") for j in group)
         ok = sum(bool(j.get("faithful_after")) for j in group)
-        print(f"  corrections on {name} tables ({len(group)}): {dict(c)}; faithful after {ok}")
+        print(
+            f"  corrections on {name} tables ({len(group)}): {dict(c)}; faithful after {ok}"
+        )
     by = collections.defaultdict(collections.Counter)
     for j in fixed:
         o = numbers_outcome(res[j["id"]])
@@ -390,12 +446,22 @@ def cmd_judge_score(a) -> int:
         print(f"  numbers {o:<15} {dict(c)}")
     rb = sum(j.get("rows_wrong_before") or 0 for j in fixed)
     ra = sum(j.get("rows_wrong_after") or 0 for j in fixed)
-    print(f"rows wrong {rb} -> {ra} of {sum(j.get('rows_checked') or 0 for j in fixed)} checked")
+    print(
+        f"rows wrong {rb} -> {ra} of {sum(j.get('rows_checked') or 0 for j in fixed)} checked"
+    )
     edits = [e for j in js for e in (j.get("digit_edits") or [])]
-    print(f"number edits judged {len(edits)}: right {sum(bool(e.get('right')) for e in edits)}")
+    print(
+        f"number edits judged {len(edits)}: right {sum(bool(e.get('right')) for e in edits)}"
+    )
     print("worse:", [j["id"] for j in fixed if j.get("correction") == "worse"])
-    print("earlier review right:", sum(bool(j.get("earlier_review_right")) for j in js), "of", len(js))
+    print(
+        "earlier review right:",
+        sum(bool(j.get("earlier_review_right")) for j in js),
+        "of",
+        len(js),
+    )
     return 0
+
 
 # ── v2: reasoning channel, evidence prompt, blind A/B verify, gate ──────
 #
@@ -463,14 +529,29 @@ def cmd_run2(a) -> int:
     V2.mkdir(parents=True, exist_ok=True)
     items = json.loads(ITEMS.read_text())[: a.limit or None]
     path = V2 / "results.jsonl"
-    done = {json.loads(x)["id"] for x in path.read_text().splitlines() if x.strip()} if path.exists() else set()
+    done = (
+        {json.loads(x)["id"] for x in path.read_text().splitlines() if x.strip()}
+        if path.exists()
+        else set()
+    )
     todo = [it for it in items if it["id"] not in done]
     with ThreadPoolExecutor(max_workers=a.concurrency) as pool:
         for fut in as_completed(pool.submit(_one_v2, it, a.max_tokens) for it in todo):
             row = fut.result()
             with open(path, "a", encoding="utf-8") as fh:
                 fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-            brief = {k: row.get(k) for k in ("id", "verdict", "numbers", "verify_choice", "apply", "seconds", "gen")}
+            brief = {
+                k: row.get(k)
+                for k in (
+                    "id",
+                    "verdict",
+                    "numbers",
+                    "verify_choice",
+                    "apply",
+                    "seconds",
+                    "gen",
+                )
+            }
             print(json.dumps(brief), flush=True)
     return 0
 
@@ -478,7 +559,9 @@ def cmd_run2(a) -> int:
 def _round1_truth() -> dict:
     """The page-judged state of each OCR table (round 1; a later batch wins)."""
     by_id = {}
-    for b in sorted(OUT.glob("judge_result_*.json"), key=lambda f: int(f.stem.rsplit("_", 1)[1])):
+    for b in sorted(
+        OUT.glob("judge_result_*.json"), key=lambda f: int(f.stem.rsplit("_", 1)[1])
+    ):
         for r in json.loads(b.read_text()):
             by_id[r["id"]] = r
     return by_id
@@ -499,16 +582,40 @@ def cmd_score2(a) -> int:
     for k, r in res.items():
         bad = truth.get(k, {}).get("ocr_had_errors")
         flagged = r.get("verdict") == "fixed" and r.get("gate_reason") != "no-op fix"
-        grid[("damaged" if bad else "clean", r.get("verdict") if r.get("verdict") in ("error", "unparsed") else ("flagged" if flagged or r.get("verdict") == "unfixable" else "passed"))] += 1
+        grid[
+            (
+                "damaged" if bad else "clean",
+                (
+                    r.get("verdict")
+                    if r.get("verdict") in ("error", "unparsed")
+                    else (
+                        "flagged"
+                        if flagged or r.get("verdict") == "unfixable"
+                        else "passed"
+                    )
+                ),
+            )
+        ] += 1
     print(f"{len(res)} tables. OCR truth (round 1) x v2 call:")
     for (t, v), n in sorted(grid.items()):
         print(f"  {t:<8} {v:<9} {n}")
-    print("gate:", dict(collections.Counter(r.get("gate_reason") for r in res.values())))
-    print("verify choices on fixes:", dict(collections.Counter(r.get("prefers_fix") for r in res.values() if "verify_choice" in r)))
+    print(
+        "gate:", dict(collections.Counter(r.get("gate_reason") for r in res.values()))
+    )
+    print(
+        "verify choices on fixes:",
+        dict(
+            collections.Counter(
+                r.get("prefers_fix") for r in res.values() if "verify_choice" in r
+            )
+        ),
+    )
     secs = sorted(r.get("seconds", 0) for r in res.values() if r.get("seconds"))
     gens = sorted(r.get("gen") or 0 for r in res.values() if r.get("gen"))
     if secs:
-        print(f"median {secs[len(secs) // 2]} s per table (triage + verify), median {gens[len(gens) // 2]} generated tokens")
+        print(
+            f"median {secs[len(secs) // 2]} s per table (triage + verify), median {gens[len(gens) // 2]} generated tokens"
+        )
     return 0
 
 
@@ -568,13 +675,21 @@ def cmd_judge_score2(a) -> int:
                 w = (j or t).get("rows_wrong_before") or 0
                 before += w
                 after += w
-        worse = [k for k, r in res.items() if k in judged and take(r) and judged[k].get("correction") == "worse"]
+        worse = [
+            k
+            for k, r in res.items()
+            if k in judged and take(r) and judged[k].get("correction") == "worse"
+        ]
         print(f"  {name:<34} {dict(c)}; rows wrong {before} -> {after}; worse {worse}")
 
     print("policies:")
     policy("apply every fix", lambda r: bool(r.get("numbers")))
     policy("v2 gate", lambda r: bool(r.get("apply")))
-    policy("verify every fix (not lost)", lambda r: r.get("numbers") in ("from-image", "structure-only") and r.get("prefers_fix") is True)
+    policy(
+        "verify every fix (not lost)",
+        lambda r: r.get("numbers") in ("from-image", "structure-only")
+        and r.get("prefers_fix") is True,
+    )
 
     from agent import table_triage as tt
 
@@ -592,7 +707,9 @@ def cmd_judge_score2(a) -> int:
     for key, c in sorted(by.items(), key=str):
         print(f"  {str(key):<34} {dict(c)}")
     edits = [e for j in judged.values() for e in (j.get("digit_edits") or [])]
-    print(f"number edits judged {len(edits)}: right {sum(bool(e.get('right')) for e in edits)}")
+    print(
+        f"number edits judged {len(edits)}: right {sum(bool(e.get('right')) for e in edits)}"
+    )
     return 0
 
 
@@ -617,7 +734,9 @@ def cmd_sample(a) -> int:
     FRESH.mkdir(parents=True, exist_ok=True)
     (FRESH / "tables").mkdir(exist_ok=True)
     (FRESH / "pages").mkdir(exist_ok=True)
-    bench_papers = {i["paper_key"] for i in json.loads((OUT / "items.json").read_text())}
+    bench_papers = {
+        i["paper_key"] for i in json.loads((OUT / "items.json").read_text())
+    }
     db = asyncio.run(read_databank(LocalEffects(working_directory=str(ROOT))))
     pool = []
     for k, r in sorted(db.items()):
@@ -695,7 +814,9 @@ def cmd_judge_batches_fresh(a) -> int:
     n = a.batches
     for i in range(n):
         (V2 / f"judge_batch_{i + 1}.json").write_text(json.dumps(rows[i::n], indent=1))
-    print(f"{len(rows)} fresh tables in {n} batches ({sum(1 for r in rows if r['muse_table'])} with a changed table)")
+    print(
+        f"{len(rows)} fresh tables in {n} batches ({sum(1 for r in rows if r['muse_table'])} with a changed table)"
+    )
     return 0
 
 
@@ -715,8 +836,24 @@ def cmd_score_fresh(a) -> int:
         if not j:
             continue
         bad = bool(j.get("ocr_had_errors"))
-        flagged = r.get("verdict") in ("fixed", "unfixable") and r.get("gate_reason") != "no-op fix"
-        det[("damaged" if bad else "clean", "flagged" if flagged else r.get("verdict") if r.get("verdict") in ("error", "unparsed") else "passed")] += 1
+        flagged = (
+            r.get("verdict") in ("fixed", "unfixable")
+            and r.get("gate_reason") != "no-op fix"
+        )
+        det[
+            (
+                "damaged" if bad else "clean",
+                (
+                    "flagged"
+                    if flagged
+                    else (
+                        r.get("verdict")
+                        if r.get("verdict") in ("error", "unparsed")
+                        else "passed"
+                    )
+                ),
+            )
+        ] += 1
     print("OCR truth x call:", dict(sorted(det.items())))
     applied = collections.Counter()
     before = after = 0
@@ -734,12 +871,18 @@ def cmd_score_fresh(a) -> int:
             if corr == "worse":
                 worse.append(k)
     print("gate x correction:", dict(sorted(applied.items())))
-    print(f"applied: rows wrong {before} -> {after}; worse among applied: {len(worse)} {worse}")
+    print(
+        f"applied: rows wrong {before} -> {after}; worse among applied: {len(worse)} {worse}"
+    )
     n_applied = sum(v for (g, _), v in applied.items() if g == "applied")
     verdict = "PASS" if len(worse) <= 1 and after < before else "FAIL"
-    print(f"PRE-REGISTERED BAR (<= 1 worse of {n_applied} applied, rows wrong falls): {verdict}")
+    print(
+        f"PRE-REGISTERED BAR (<= 1 worse of {n_applied} applied, rows wrong falls): {verdict}"
+    )
     edits = [e for j in judged.values() for e in (j.get("digit_edits") or [])]
-    print(f"number edits judged {len(edits)}: right {sum(bool(e.get('right')) for e in edits)}")
+    print(
+        f"number edits judged {len(edits)}: right {sum(bool(e.get('right')) for e in edits)}"
+    )
     secs = sorted(r.get("seconds", 0) for r in res.values() if r.get("seconds"))
     print(f"retried empties: {sum(1 for r in res.values() if r.get('retried_empty'))}; "
           f"median {secs[len(secs) // 2] if secs else 0} s per table")  # fmt: skip
@@ -748,29 +891,64 @@ def cmd_score_fresh(a) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=("pages", "run", "score", "judge-batches", "judge-score",
-                                    "run2", "score2", "judge-batches2", "judge-score2",
-                                    "sample", "judge-batches-fresh", "score-fresh"))
+    ap.add_argument(
+        "cmd",
+        choices=(
+            "pages",
+            "run",
+            "score",
+            "judge-batches",
+            "judge-score",
+            "run2",
+            "score2",
+            "judge-batches2",
+            "judge-score2",
+            "sample",
+            "judge-batches-fresh",
+            "score-fresh",
+        ),
+    )
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--max-tokens", type=int, default=12000)
     ap.add_argument("--concurrency", type=int, default=2)
     ap.add_argument("--batches", type=int, default=4)
-    ap.add_argument("--set", choices=("v2", "fresh"), default="v2", help="which item set the v2 commands use")
+    ap.add_argument(
+        "--set",
+        choices=("v2", "fresh"),
+        default="v2",
+        help="which item set the v2 commands use",
+    )
     ap.add_argument("--n", type=int, default=60)
     ap.add_argument("--seed", type=int, default=20261003)
     ap.add_argument("--first-batch", type=int, default=1)
-    ap.add_argument("--ids", default="", help="judge-batches: only these ids (comma list)")
-    ap.add_argument("--page", action="append", default=[], help="id=page (pin a page the reviewers found)")
+    ap.add_argument(
+        "--ids", default="", help="judge-batches: only these ids (comma list)"
+    )
+    ap.add_argument(
+        "--page",
+        action="append",
+        default=[],
+        help="id=page (pin a page the reviewers found)",
+    )
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     if a.set == "fresh":
         global V2, ITEMS
         V2, ITEMS = FRESH, FRESH / "items.json"
-    cmds = {"pages": cmd_pages, "run": cmd_run, "score": cmd_score,
-            "judge-batches": cmd_judge_batches, "judge-score": cmd_judge_score,
-            "run2": cmd_run2, "score2": cmd_score2, "judge-batches2": cmd_judge_batches2,
-            "judge-score2": cmd_judge_score2, "sample": cmd_sample,
-            "judge-batches-fresh": cmd_judge_batches_fresh, "score-fresh": cmd_score_fresh}
+    cmds = {
+        "pages": cmd_pages,
+        "run": cmd_run,
+        "score": cmd_score,
+        "judge-batches": cmd_judge_batches,
+        "judge-score": cmd_judge_score,
+        "run2": cmd_run2,
+        "score2": cmd_score2,
+        "judge-batches2": cmd_judge_batches2,
+        "judge-score2": cmd_judge_score2,
+        "sample": cmd_sample,
+        "judge-batches-fresh": cmd_judge_batches_fresh,
+        "score-fresh": cmd_score_fresh,
+    }
     return cmds[a.cmd](a)
 
 

@@ -32,8 +32,10 @@ HERE = Path(__file__).resolve().parent
 LLMVP = HERE.parents[1] / "llmvp"
 TREE_BIN = Path.home() / "build" / "moe_stream" / "llama.cpp" / "build" / "bin"
 MODEL = Path("/mnt/stream/mimo-v2.6-pro-rl/MiMo-V2.6-Pro-RL-MXFP4-00001-of-00007.gguf")
-PROMPT = ("Raman spectroscopy of a pale green mineral shows strong bands near 1086, 711 and 281 wavenumbers. "
-          "The mineral is most likely")
+PROMPT = (
+    "Raman spectroscopy of a pale green mineral shows strong bands near 1086, 711 and 281 wavenumbers. "
+    "The mineral is most likely"
+)
 # the e16wd environment: step 13's loader, step 36's packing and guessing, step 39-43's batched waves
 ENV = {
     "LLAMA_MOE_STREAM_READ_CHUNK_KB": "128", "LLAMA_MOE_STREAM_READ_THREADS": "32", "LLAMA_MOE_STREAM_OVERLAP": "1",
@@ -55,8 +57,15 @@ def ref(a) -> dict:
            "--moe-stream-io-threads", "8", "--moe-stream-direct", "-no-cnv", "--temp", "0", "-n", str(a.n),
            "--no-display-prompt", "-p", PROMPT]  # fmt: skip
     t = time.monotonic()
-    r = subprocess.run(cmd, env=env, capture_output=True, text=True, errors="replace", timeout=1800)
-    return {"text": r.stdout, "rc": r.returncode, "s": round(time.monotonic() - t, 1), "stderr_tail": r.stderr[-1500:]}
+    r = subprocess.run(
+        cmd, env=env, capture_output=True, text=True, errors="replace", timeout=1800
+    )
+    return {
+        "text": r.stdout,
+        "rc": r.returncode,
+        "s": round(time.monotonic() - t, 1),
+        "stderr_tail": r.stderr[-1500:],
+    }
 
 
 def ouro(a) -> dict:
@@ -68,12 +77,31 @@ def ouro(a) -> dict:
 
     _lib.load(a.bundle)
     t = time.monotonic()
-    m = Model(str(a.model), {"n_gpu_layers": 99, "split_mode": "tensor", "tensor_split": [1.0, 1.0], "moe_stream": True,
-                           "moe_stream_slots": a.slots, "moe_stream_io_threads": 8, "moe_stream_direct": True})
+    m = Model(
+        str(a.model),
+        {
+            "n_gpu_layers": 99,
+            "split_mode": "tensor",
+            "tensor_split": [1.0, 1.0],
+            "moe_stream": True,
+            "moe_stream_slots": a.slots,
+            "moe_stream_io_threads": 8,
+            "moe_stream_direct": True,
+        },
+    )
     # swa_full off as the tools have it (common_params), not llama.cpp's C default (on): MiMo's 60 windowed
     # layers at full size do not fit beside 16 expert slots
-    c = Context(m, {"n_ctx": 8192, "n_batch": max(512, a.ub), "n_ubatch": a.ub, "flash_attn": "enabled",
-                    "n_seq_max": 1, "swa_full": False})
+    c = Context(
+        m,
+        {
+            "n_ctx": 8192,
+            "n_batch": max(512, a.ub),
+            "n_ubatch": a.ub,
+            "flash_attn": "enabled",
+            "n_seq_max": 1,
+            "swa_full": False,
+        },
+    )
     t_load = time.monotonic() - t
     toks = m.tokenize(PROMPT.encode(), add_special=True, parse_special=False)
     b = Batch(max(512, len(toks) + 1), 0, 1)
@@ -94,21 +122,46 @@ def ouro(a) -> dict:
         pos += 1
         assert c.decode(b) == 0
     text = m.detokenize(out).decode("utf-8", errors="replace")
-    return {"text": text, "n_prompt": len(toks), "n_gen": len(out), "load_s": round(t_load, 1),
-            "gen_s": round(time.monotonic() - t, 1)}
+    return {
+        "text": text,
+        "n_prompt": len(toks),
+        "n_gen": len(out),
+        "load_s": round(t_load, 1),
+        "gen_s": round(time.monotonic() - t, 1),
+    }
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--which", choices=["ref", "ouro", "both"], default="both")
     ap.add_argument("--n", type=int, default=64)
     ap.add_argument("--slots", type=int, default=16)
     ap.add_argument("--ub", type=int, default=512)
-    ap.add_argument("--model", type=Path, default=MODEL, help="part 1 of the streamed model's GGUF")
-    ap.add_argument("--packed", default=ENV["LLAMA_MOE_STREAM_PACKED"], help="its packed experts (llmvp.py --pack-experts)")
-    ap.add_argument("--out", default=str(Path.home() / "tmp" / "llmvp_onboarding" / "stream_gate.json"))
-    ap.add_argument("--tree", type=Path, default=TREE_BIN.parents[1], help="the streaming tree (its build/bin runs the reference)")
-    ap.add_argument("--bundle", default="moe-stream", help="the ouro_llama bundle built from that tree")
+    ap.add_argument(
+        "--model", type=Path, default=MODEL, help="part 1 of the streamed model's GGUF"
+    )
+    ap.add_argument(
+        "--packed",
+        default=ENV["LLAMA_MOE_STREAM_PACKED"],
+        help="its packed experts (llmvp.py --pack-experts)",
+    )
+    ap.add_argument(
+        "--out",
+        default=str(Path.home() / "tmp" / "llmvp_onboarding" / "stream_gate.json"),
+    )
+    ap.add_argument(
+        "--tree",
+        type=Path,
+        default=TREE_BIN.parents[1],
+        help="the streaming tree (its build/bin runs the reference)",
+    )
+    ap.add_argument(
+        "--bundle",
+        default="moe-stream",
+        help="the ouro_llama bundle built from that tree",
+    )
     a = ap.parse_args()
     ENV["LLAMA_MOE_STREAM_PACKED"] = str(a.packed)
     if a.which == "ouro":
@@ -117,17 +170,47 @@ def main() -> None:
     res = {}
     if a.which in ("ref", "both"):
         res["ref"] = ref(a)
-        print("ref", json.dumps({k: v for k, v in res["ref"].items() if k != "stderr_tail"})[:600], flush=True)
+        print(
+            "ref",
+            json.dumps({k: v for k, v in res["ref"].items() if k != "stderr_tail"})[
+                :600
+            ],
+            flush=True,
+        )
     if a.which == "both":
-        r = subprocess.run([sys.executable, __file__, "--which", "ouro", "--n", str(a.n), "--slots", str(a.slots),
-                            "--ub", str(a.ub), "--model", str(a.model), "--packed", str(a.packed),
-                            "--tree", str(a.tree), "--bundle", a.bundle],
-                           capture_output=True, text=True, errors="replace", timeout=1800,
-                           env=dict(os.environ, LD_LIBRARY_PATH=str(Path.home() / "cuda-libs")))
+        r = subprocess.run(
+            [
+                sys.executable,
+                __file__,
+                "--which",
+                "ouro",
+                "--n",
+                str(a.n),
+                "--slots",
+                str(a.slots),
+                "--ub",
+                str(a.ub),
+                "--model",
+                str(a.model),
+                "--packed",
+                str(a.packed),
+                "--tree",
+                str(a.tree),
+                "--bundle",
+                a.bundle,
+            ],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=1800,
+            env=dict(os.environ, LD_LIBRARY_PATH=str(Path.home() / "cuda-libs")),
+        )
         lines = [ln for ln in r.stdout.splitlines() if ln.startswith("{")]
         res["ouro"] = json.loads(lines[-1]) if lines else {"error": r.stderr[-2000:]}
         print("ouro", json.dumps(res["ouro"])[:600], flush=True)
-        res["identical"] = res["ref"].get("text", "").strip() == res["ouro"].get("text", "\0").strip()
+        res["identical"] = (
+            res["ref"].get("text", "").strip() == res["ouro"].get("text", "\0").strip()
+        )
         print("IDENTICAL" if res["identical"] else "DIFFERENT")
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(res, indent=1))
