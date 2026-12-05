@@ -29,6 +29,7 @@ import numpy as np
 from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
 
 from .base import BaseBackend, BackendCapabilities
+from inference import chaos
 from inference.llama_compat import KV_ROWS_DISABLE, apply_kv_rows, soft_reset
 from inference.repetition import DegenerateGenerationError, RepetitionGuard
 from inference.decode_constants import BUFFER_MODE_MAX_TOKENS, END_LENGTH
@@ -4914,6 +4915,15 @@ class LlamaCppBackend(BaseBackend):
         """
         engine = self._engine
         cleared: Any = None
+        if (
+            chaos.armed("race_reap")
+            and seat._leased_at is not None
+            and not getattr(seat, "_chaos_reaping", False)
+            and chaos.take(
+                "race_reap", f"seat seq {seat.seq} swept while its release is in flight"
+            )
+        ):
+            await self._chaos_reap_now(seat)
         try:
             with anyio.CancelScope(shield=True):
                 cleared = await asyncio.wrap_future(
@@ -4944,6 +4954,20 @@ class LlamaCppBackend(BaseBackend):
                 )
         return cleared is not False
 
+    async def _chaos_reap_now(self, seat: Any) -> None:
+        """Chaos ``race_reap`` (inference/chaos.py): a reaper sweep in which
+        this seat's strikes are already at one, so the sweep is its second."""
+        seat._chaos_reaping = True
+        try:
+            await self._seat_reaper_sweep({id(seat): self._chaos_strike_one(seat)})
+        finally:
+            seat._chaos_reaping = False
+
+    @staticmethod
+    def _chaos_strike_one(seat: Any) -> tuple:
+        """The reaper's record of one strike on the seat's current lease."""
+        return (seat._leased_at, 1)
+
     async def release_instance(self, inst: Any) -> None:
         """Return a used instance back to the pool (async-safe).
 
@@ -4958,6 +4982,11 @@ class LlamaCppBackend(BaseBackend):
         """
         if self._decode_mode == "batched":
             seat = inst
+            if chaos.armed("leak_seat") and chaos.take(
+                "leak_seat",
+                f"seat seq {seat.seq}'s release skipped: left for the reaper",
+            ):
+                return
             if id(seat) in self._reaper_reclaimed:
                 # The seat reaper already reclaimed this lease (leaked by a
                 # GC-deferred consumer whose finally fired late) — a second

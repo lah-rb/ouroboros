@@ -60,6 +60,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from inference import chaos
 from inference.decode_constants import BUFFER_MODE_MAX_TOKENS, END_LENGTH
 from inference.token_pipeline import (  # noqa: F401 — Verdict re-exported
     TokenPipeline,
@@ -1915,6 +1916,19 @@ class BatchedEngine:
         pos_max = getattr(self._llama._ctx, "memory_seq_pos_max", None)
         if pos_max is None:
             return active
+        if chaos.armed("seat_conflict"):
+            for s in active:
+                if (
+                    s.phase is StreamPhase.DECODING
+                    and s.last_token is not None
+                    and s.n_past > s.slot.static_len + 8
+                ):
+                    if chaos.take(
+                        "seat_conflict",
+                        f"seq {s.slot.seq}'s KV cut back 4 cells under stream {s.stream_id}",
+                    ):
+                        self._llama._ctx.memory_seq_rm(s.slot.seq, s.n_past - 4, -1)
+                    break
         keep: List[StreamState] = []
         bad: List[tuple] = []
         for s in active:
