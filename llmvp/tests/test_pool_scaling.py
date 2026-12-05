@@ -913,6 +913,22 @@ def test_splice_keys_on_the_line_and_skips_the_installed_one():
     assert b._splice_reasoning_head(inst, 100) is False  # same line
 
 
+def test_a_hybrid_never_splices_but_still_installs_at_turn_0():
+    """dev/effort_line/HYBRID_CHECK.md: a mid-session splice on a recurrent
+    model loses the body's state (§25(d): logits off by 4.8-8.3), so it is
+    refused and the session keeps its head; the turn-0 whole-sequence install
+    is exact and stays allowed."""
+    b = _backend_with_family("harmony", default_effort=50)
+    b._decode_mode = "pool"
+    b._is_hybrid = True
+    inst = _pinned_instance(b)
+    inst.n_tokens = 10
+    assert b._splice_reasoning_head(inst, 100) is False
+    assert inst._reasoning_current == "medium"
+    assert b._install_reasoning_head(inst, 100) is True  # turn 0: whole-seq fork
+    assert inst._reasoning_current == "high"
+
+
 # ── option (b): a gated family never installs a non-thinking head in a
 # session (2026-12-04, dev/effort_line/HEAD_SWAP.md; it replaced the
 # stand-down, under which gate families never swapped session heads at all).

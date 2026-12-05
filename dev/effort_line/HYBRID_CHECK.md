@@ -1,0 +1,143 @@
+# Hybrid check: head swap, splice and graft on recurrent models (2026-12-04)
+
+Two claims about hybrid models were checked against the §25 work, both code lines and the configs. Paths are
+repo-relative on the box. "Mac:" marks the Mac's own repo line, read over SSH without writing anything.
+
+**Verdicts**
+- **Claim 1 is partly true.**
+  - A turn-0 head install works on hybrids.
+  - A mid-session splice is impossible, and so is a token-level graft inside a head. No checkpoint changes that: the
+    only exact mid-session route is to replay the whole body.
+- **Claim 2 holds on the box, but its premise is wrong on the Mac.** The swap is unreachable on both, and for four
+  separate reasons, not one.
+- **No workaround for a hybrid splice or graft exists on either line.** The workaround that does exist is §25(d)'s
+  design: one head per level, forked at turn 0, and a replay to change level mid-session. It is measured but not
+  wired.
+
+## 1. Claim 1: what works on a hybrid, and what it costs
+
+| operation | on a hybrid | evidence | cost |
+|---|---|---|---|
+| **Turn-0 install** (whole-seq fork of a pinned per-level head) | **works, exact** | §25(d) H1 (`dev/hybrid_probe_results/think_swap_0p8b_cpu.jsonl` rows 1–2; `dev/caching/HYBRID.md` §6): max \|Δlogit\| 0.97 / 1.02 against a monolithic prefill, argmax held. N0's chunking alone reaches 0.69–0.85. Whole-seq fork is in the stateless subset on CPU, CUDA and Metal for both families (HYBRID.md §3). On Inkling the recurrent part also copies cleanly (`head_cost_probe/RESULTS.md`). | 0.07–0.11 ms, against 874–910 ms to prefill the head. Memory: each pinned level holds a whole recurrent state: 20–79 MB at 619 tokens on GDN / DeltaNet (HYBRID.md §1), ~113 MiB on qwen4exp (606f00ee), ~3.7 MiB on Inkling (Mac boot: 25.6 MiB for 7 sequences, Mac: `configs/inkling-2-mini-26b-a3/inkling-2-mini-26b-a3.yaml` header §5). |
+| **Mid-session splice** (front `seq_rm` + whole `seq_cp`) | **silently wrong**: the body is lost, not kept stale | §25(d) H2: `pos_max` after the splice is the head's end (415). Logits are off by 4.8 / 7.6 / 8.3 at 49 / 392 / 1,176 history tokens. S4 refuses it: `llmvp/inference/batched_engine.py:2122-2125`; Mac: `batched_engine.py:2340-2343`. | — |
+| **Mid-session via a checkpoint** | **no help** | Turn checkpoints (606f00ee, `llmvp/inference/turn_checkpoint.py:14-25`) save the recurrent state at the LAST turn boundary, one per instance, and that state was computed under the old head. A checkpoint at the head boundary is simply the pinned head. Either way the body must be recomputed under the new head. | — |
+| **Mid-session replay** (clear, fork the other head, re-prefill the history) | **works, exact** | §25(d) H3: 0.94 / 0.58 / 0.67 | the WHOLE body every time, not only the turns since a checkpoint: 117 / 828 / 2,734 ms, ~2.3 ms per history token (CPU, 0.8B). For scale, the Mac's S4 rewind replays 125k tokens in ~7 min (memory note mac-qwen3-next-sizing). |
+| **Token-level graft inside a head** | **impossible on the recurrent half** | No state exists for "the head tokens after the change, under the old prefix" to keep. A partial `seq_cp` is accepted and silently wrong on every backend (HYBRID.md §3: 3.66–14.3 logits). | — |
+| **Prefix-pinned head creation** (pin the prefix up to the first changed token, whole-seq fork, eval to the head's end) | **works, exact** | `head_cost_probe.py:109-137`, run on Inkling 2 Mini. Inkling is a hybrid: `inkling2_loop` is in `llm_arch_is_hybrid` (`~/build/moe_stream_ds41/llama.cpp/src/llama-arch.cpp:1520`), and the Mac boot logs "🧬 Hybrid/recurrent model detected". Same top token, max Δlogit 1.35 / 0.90. | every token from the change to the head's end. When the line ends the head (Inkling's `post_system`), this costs the same as a graft. When the line opens the head, it is about a full head: qwen38's `reasoning_prefix` is the first thing in its system block (`llmvp/formats/qwen38.yaml:107-109`), as are gpt-oss's and DeepSeek-V4.1's lines. |
+
+**On the claim's wording.** "Accumulates across the whole sequence" fits GDN and DeltaNet: every qwen hybrid and
+qwen4exp. Inkling's recurrent part is a short convolution, a window of recent inputs. Its splice error has not been
+measured. The code refuses the same operations on every hybrid either way.
+
+## 2. Claim 2: qwen3.8 and the head swap
+
+- **Box: true.** Since 01251bfd (2026-12-01), every qwen3.8 config is S4:
+  - `qwen3.8-27b.yaml:90` and `qwen3.8-flash-next-177b-a6-apex.yaml:105` set it, and their children inherit it by
+    `extends`;
+  - S4 means resident off (`llmvp/core/config.py:1959-1967`);
+  - the backend forces `_reasoning_head_swap = False` (`llama_cpp_backend.py:4335-4345`);
+  - no reasoning band is allocated (`:1596-1607`).
+- **Mac: the premise is wrong.** 01251bfd and the effort line (38195ce5) are not on the Mac's line.
+  - Mac qwen3.8-27b sets no `cache_strategy`, so it takes the defaults `resident_seq_cache: false` and
+    `decode_mode: pool` (Mac: `core/config.py:362, 848`): S1 replay, one seat.
+  - flash-next is `cache_strategy: replay` (Mac: `qwen3.8-flash-next-177b-a6-apex.yaml:104`).
+  - The swap is off there all the same: `_reasoning_head_swap` requires `_resident_requested` (Mac:
+    `llama_cpp_backend.py:445-449`; box: `:482-487`).
+- **Three more reasons hold on both lines, so "no resident cache" is not the only bar:**
+  1. Every qwen3.8 config runs `thinking: "on"` or `"off"`, which serves one point to every request
+     (`llmvp/formats/effort.py:17-23`; `qwen3.8-27b.yaml:116-117`).
+  2. No hybrid config sets `reasoning_head_swap`. The 13 configs that set it, the same set on both machines (plus
+     `reference.yaml`), are gemma, gpt-oss, mistral, muse and step37.
+  3. qwen38's heads are 18 / 44 / 56 tokens long, so a splice would be refused on length anyway (HEAD_SWAP.md §4).
+- **Reachable on any hybrid config today: no, on either machine.**
+  - The Mac does have S2 resident hybrids: the qwen3-next base (`resident_seq_cache: true`, Mac:
+    `qwen3-next-80b-a3.yaml:42`) and the Inkling base (`cache_strategy: resident`, :120; boot "Resident-seq cache
+    ACTIVE (memory_can_shift=True)").
+  - Neither sets the swap. The Mac serves the S4 qwen3-next child (`active_config.txt`).
+- **What §25(d) concluded** (1e82f561; HYBRID.md §6, §8.6):
+  - Gate families (qwen) need no head work: the level lives in each turn's prefill.
+  - Head-dial hybrids should keep one head sequence per level and fork it at turn 0: "Never splice a recurrent seat."
+  - A mid-session switch costs a replay.
+  - "Nothing is owed until one arrives." Two have arrived since:
+    - qwen38's head is a partial switch: with no sentence, 4 of 8 open-gate turns thought (HEAD_SWAP.md §5);
+    - Inkling (Mac, 2026-11-22) takes its effort number in the head.
+
+## 3. Workarounds on file
+
+| mechanism | head swap? | where |
+|---|---|---|
+| One head per level, forked at turn 0; replay on a mid-session change (§25(d)) | yes: install exact; switch = body replay. **Not wired:** replay sessions always restore the persona static (`llmvp/core/session_manager.py:843-844`), and the swap branch runs only for resident sessions (`:766-816`) | design and measurement on both lines (shared history); code on neither |
+| Turn rollback, a PARTIAL_ONLY recurrent checkpoint per turn (606f00ee, built on the Mac line, merged here in 08d1d07a) | no: it rolls back the last turn only (strip, drop, repair, rewind), and is "none" on batched seats (box `:3442`; Mac `:3290`), so S4 rewinds fall back to replay (`session_manager.py:1795-1803`) | both |
+| Recurrent rollback ring `n_rs_seq` (8dc8138a, 78b3ab29, c7ee1a06, d33feaea) | no: it reaches back speculative_n_max + 1 tokens of the last decode, for rejected drafts | Mac only. The box still refuses a drafter on a hybrid (`config.py:1112-1117`) |
+| The binding's `HybridCheckpointCache` (`ctx_checkpoints`) | no: it is keyed by prefix, so the changed line invalidates every checkpoint after it. It is also off (`llama_cpp_backend.py:70-73`) and was not ported to ouro (62ccd897) | — |
+| Prefix-pinned head creation (`head_cost_probe.py`) | creates a head for a new value exactly. It replaces the graft on hybrids. | box dev probe only |
+
+**Not found anywhere (an idea, untested):** a "stale-body" hybrid splice. It would need three steps:
+1. capture the body-end recurrent state with PARTIAL_ONLY;
+2. splice the head's attention KV;
+3. restore the captured state.
+
+That is the hybrid counterpart of the attention splice's stale body, built from turn_checkpoint's existing moves. The
+recurrent layers would keep reading the old line.
+
+**What to use:** one pinned head per distinct line, a turn-0 install, a stateless install per request, and a replay
+(or option (b)'s keep-the-head) for mid-session changes. To make it reachable on S4, three changes are needed:
+1. allocate a reasoning band (one recurrent state per line);
+2. let installs past `:4340`, which today turns off both install and splice; the splice refusal at
+   `batched_engine.py:2122` should stay;
+3. have a replay session's restore fork the level's head rather than the persona static.
+
+## 4. Corrections to the effort-line docs
+
+1. **HEAD_SWAP.md:22**, "A stateless completion renders both halves from the same effort, so they always agree."
+   - This holds only where the swap is in play: resident, `reasoning_head_swap` on, and equal lengths.
+   - Everywhere else, which includes every hybrid config today, a stateless completion keeps `default_effort`'s head
+     and only the gate follows the request: pool `llama_cpp_backend.py:3182-3208`, batched `:6386-6414` ("refused
+     (batched preconditions)", logged at debug).
+   - It is moot on qwen3.8 (one point by policy). It applies to a per_request head-dial hybrid such as the Mac's
+     Inkling configs.
+2. **HEAD_SWAP.md:40-42**, "qwen3.8 is hybrid (no resident cache), DeepSeek runs a windowed cache".
+   - Being a hybrid does not mean having no resident cache: qwen3-next and Inkling are hybrids that grant
+     `memory_can_shift` and run S2 on the Mac.
+   - The GDN qwens are refused resident by IMROPE, and the M-RoPE exception excludes hybrids
+     (`llama_cpp_backend.py:4278-4284`).
+   - qwen3.8 is S4 on the box and S1 on the Mac.
+   - DeepSeek-V4.1's `windowed_batched` is the same S4 flag (`config.py:1973-1981`, `hybrid_batched: true`), and
+     `DEEPSEEK41` is in llama.cpp's `llm_arch_is_hybrid` in the ds41 tree (`llama-arch.cpp:1516`). I did not confirm
+     from a boot log that LLMVP reports it as hybrid.
+3. **HEAD_SWAP.md:207**, "qwen3.8 and DeepSeek: unequal, so turn 0 only".
+   - On today's configs the answer is none: S4 forces the swap off, and qwen3.8's policy pins one point.
+   - As a design statement it is right: on a hybrid, a turn-0 install is the only cheap swap.
+4. **RESULTS.md:40-41**, "so a mid-session splice between any two values is legal."
+   - Equal length is necessary, not sufficient: Inkling is a hybrid.
+   - What equal length makes legal is a turn-0 install or a stateless install.
+   - S4 refuses a mid-session splice.
+   - On an S2 resident pool config (the Mac's Inkling base), the splice would run unguarded: see §5.
+5. **RESULTS.md:18-21**, the table.
+   - "Swap of a pinned value into the live seq" is a whole-seq replace (`head_cost_probe.py:155-160`): the turn-0
+     install, not the mid-session splice.
+   - "KV per pinned value 0.2–0.6 MB" leaves out the whole recurrent state each pinned seq holds: ~3.7 MiB on
+     Inkling, and 20–79 MB on GDN qwens. The GDN figure is why S4 pins no band.
+6. **RESULTS.md:64-65**, "Pins could then be made on demand, with an LRU cap".
+   - On S4 there is no band, and the swap is forced off.
+   - Today only an S2 config could hold such pins (the Mac's Inkling base). The Mac line also has no effort line yet.
+7. **QUESTIONS.md**: claim 2's sentence is not in it. #6, "DeepSeek's windowed cache cannot swap heads at all", is
+   right in effect. The gate that does it is S4 plus resident off (see 2).
+
+## 5. Side findings on the hybrid paths
+
+- **A latent hazard on both lines.** The pool path's swap gate and splice never check `_is_hybrid`:
+  - box: `llama_cpp_backend.py:482-487` and `:3110-3149`;
+  - Mac: `:445-449` and `:2995`.
+
+  If `reasoning_head_swap: true` were set on an S2 resident hybrid (the Mac's Inkling base, or its qwen3-next
+  base / coder), every mid-session splice would run unguarded. §25(d) measured that operation as silently wrong on
+  GDN. This is the same class as HYBRID.md §8.1 (the unchecked strip and window on S2 qwen3-next). Gate it on
+  `_is_hybrid` before any such config ships.
+- **The strip override on qwen3.8-flash-next has been inert on the box since 01251bfd.**
+  - The override is `strip_prior_reasoning: true` at :210.
+  - S4 sets turn rollback to none (`:3442`). The boot warns that prior-turn CoT will accumulate (`:2018-2022`), and
+    `reference.yaml:153-156` records it.
+  - The 09-23 A/B that justified the override (walk 305 → 144 min, depth 184k → 21k) ran on pool replay with partial
+    rollback.
+  - The Mac's flash-next still runs replay, so it still strips.

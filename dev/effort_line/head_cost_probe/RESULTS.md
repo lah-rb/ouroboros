@@ -15,13 +15,21 @@ even at the beginning. Download Inkling 2 Small and report the results."
   `<|message_system|><|content_text|>Thinking effort level: {value}<|end_message|>`.
   So a new value needs only the tokens from the number onward computed, beside a prefix pinned once.
 
-| head (persona) | full head prefill | new value from the pinned prefix (1–3 tokens) | swap of a pinned value into the live seq | KV per pinned value |
+| head (persona) | full head prefill | new value from the pinned prefix (1–3 tokens) | turn-0 install of a pinned value (a whole-seq fork) | KV per pinned value (plus ~3.7 MiB recurrent state) |
 |---|---|---|---|---|
 | 2,055 tokens (SOUL.md) | 2.67 s | **71 ms** (102 ms padded) | 0.2 ms | 0.2–0.6 MB |
 | 16,342 tokens (SOUL.md ×8) | 30.8 s | **0.31 s** | 1.9 ms | 0.2–0.6 MB |
 
 Three runs per cell, medians shown; [inkling2_mini_soul.json](inkling2_mini_soul.json) and
 [inkling2_mini_16k.json](inkling2_mini_16k.json) have every run.
+
+**Correction (HYBRID_CHECK.md, the same day).** llama.cpp classifies Inkling 2 Mini as a HYBRID: a short-convolution
+recurrent state sits beside its KV. Three statements below are narrowed by that:
+- The "swap" column measured a turn-0 whole-sequence fork, not a mid-session splice.
+- Each pinned value also holds a whole recurrent state, about 3.7 MiB.
+- Equal head length is necessary for a splice but not sufficient: a splice on a hybrid loses the body's recurrent
+  state. §25(d) measured logits off by 4.8–8.3 on the qwen hybrids; Inkling's short convolution has not been
+  measured. So on Inkling, values are swappable at turn 0 (and per stateless completion), not mid-session.
 
 **Findings.**
 - **A new value is nearly free.** It costs one small decode step over the existing context: about 37× cheaper than
@@ -38,7 +46,7 @@ Three runs per cell, medians shown; [inkling2_mini_soul.json](inkling2_mini_soul
   - Every two-decimal value ("0.00" to "0.99") gives the same head length (2,055 / 16,342 tokens).
   - So do natural values with one or two decimals ("0.1", "0.37").
   - Only a bare "0" is 2 tokens shorter. Writing 0 as "0.00" makes every value the same length, so a mid-session
-    splice between any two values is legal.
+    splice between any two values is legal on a non-hybrid model (Inkling is a hybrid: see the correction above).
 - **Not yet measured:** whether a padded value reads the same to the model as the template's natural form ("0.20"
   against "0.2"). That is the probe gemma's padding got (07-22). Only "0" actually needs padding here, so the
   question is narrow: does "0.00" read like "0"?
@@ -56,8 +64,13 @@ its head. That nearly free swap is what motivated the splice technique." Both ho
 - D10 asks about the second cost, which only appears when the values are arbitrary (a range family): 100 values
   cannot all be pinned at boot.
 - With the number at the END (Inkling), creating on demand is cheap.
-- With it at the TOP (gpt-oss, DeepSeek-V4.1), each new value costs one head prefill the first time, then swaps free
-  like any pin. The gpt-oss pattern still applies: pin the common values at boot, and keep an LRU for the rest.
+- With it at the TOP (gpt-oss, DeepSeek-V4.1), an EXACT new value costs one head prefill the first time, then swaps
+  free like any pin.
+- **Measured later the same day on gpt-oss-20b ([graft_probe/RESULTS.md](../graft_probe/RESULTS.md)): exactness is
+  not needed past the line's own message.** Recomputing from the level token to the end of its system message
+  (19 tokens) and keeping the persona's KV from another level's pin was near-exact (trajectory KL 0.0089) and judged
+  level in quality, at 20 ms against 194 ms. A one-token graft did nothing. So on an attention-only model a top-of-head
+  line is cheap too. DeepSeek-V4.1 stays out: windowed, and a hybrid by llama.cpp's classification.
 
 **What it means for the effort line.**
 - Inkling is a range family: its native value is continuous (the template's default is 0.9). It could be declared

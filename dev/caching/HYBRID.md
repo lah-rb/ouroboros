@@ -403,3 +403,14 @@ sizes the pool from the allocation), which the Mac got in the 2026-10-15 sync.
    are frequent enough to pay for it.
 6. **Head-dial hybrids:** per-level head sequences, never a splice (§6). There
    is nothing to build until such a family arrives.
+   - **2026-12-04: two have arrived.**
+     - **Qwen3.8:** its head is a partial switch; no sentence under an open gate thought on 4 of 8.
+     - **Inkling 2 Mini:** a hybrid by llama.cpp's classification (a short convolution); its numeric effort line
+       ends the head. Exact per-value heads from a pinned prefix cost 71 ms at a 2k head and 0.31 s at 16k, plus
+       about 3.7 MiB of recurrent state per pinned value (`dev/effort_line/head_cost_probe/RESULTS.md`).
+   - **The splice is now refused on hybrids in code** (`_splice_reasoning_head`, both paths, test
+     `test_a_hybrid_never_splices_but_still_installs_at_turn_0`). Until then the single-context path never checked:
+     a resident hybrid with `reasoning_head_swap` would have spliced. The head-follows-the-turn change of the same
+     day made splices per turn.
+   - The review behind it is `dev/effort_line/HYBRID_CHECK.md`. No hybrid config sets `reasoning_head_swap` today,
+     on either machine.

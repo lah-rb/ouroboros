@@ -37,6 +37,33 @@ authoritative *snapshot of 2026-07-12* and is pointed here from its header.
 > - **"pure recurrent" (qwen3.6) was a misnomer [S].** It is a GDN hybrid.
 >   No pure-recurrent model has run here.
 
+> **ADDENDUM 2026-12-04 — reasoning heads (M13).** The effort line replaced named
+> levels (an integer 0–100, `dev/effort_line/DESIGN.md`). Five readings of M13 change:
+> - **The gate-family stand-down is gone [M]** (`dev/effort_line/HEAD_SWAP.md`). Its
+>   08-21 cause was a STICKY head: a session turn with no effort kept the last
+>   installed head while its gate rendered at `default_effort`. Now a turn with no
+>   effort splices back to the default head, and a gated family never installs a
+>   non-thinking head (its gate closes that turn). On gemma-4-12b the quiet turns now
+>   think; the batched engine also resets a seat's head record per session.
+> - **The mid-session splice steers [M]** (first dial measurement; the 2026-06 spike
+>   checked coherence only). On gpt-oss-20b, a session answered under low and spliced
+>   to high reasons like a fresh high session. Body stale, head exact.
+> - **A head for a new level need not be a full prefill [M]**
+>   (`dev/effort_line/graft_probe/RESULTS.md`, §4.8 below).
+>   - On gpt-oss (line at the top of the system message), recomputing only the level
+>     token fails: the graft reasons like its source pin.
+>   - Recomputing to the end of the line's MESSAGE (19 tokens) and keeping the
+>     persona's KV from the other pin is near-exact: 20 ms against 194 ms.
+> - **Creating a head and swapping one are different costs [M]**
+>   (`dev/effort_line/head_cost_probe/RESULTS.md`). A swap is a KV copy wherever the
+>   line sits. Creating a head for a new value recomputes what follows the value:
+>   71 ms / 0.31 s on Inkling 2 Mini (line at the head's end) against 2.67 s / 30.8 s
+>   full heads.
+> - **Never splice a hybrid, now enforced [M]** (`dev/effort_line/HYBRID_CHECK.md`).
+>   `HYBRID.md` §6 said so in October, but the single-context path never checked.
+>   `_splice_reasoning_head` now refuses on hybrids. The turn-0 whole-sequence fork
+>   stays allowed.
+
 Caching was the original concern that fueled building LLMVP. This corpus exists
 because the evidence had fragmented across ~29 sources, "cache hit rate" had
 come to name three different quantities, and at least one doctrine statement
@@ -145,7 +172,7 @@ exposure is temp/experiment configs (how hy3 failed) and any future naive flip.
 | M10 | Session flow fork | `resident_session_flow_fork` (**True**) | session turn 0 | resident, pool only | **allocates the 8-seq band even if never used** — the dominant hidden cost |
 | M11 | Session snapshots (hot) | `session_snapshot_max` (2), TTL 7200 | fan-out / ingest-once | resident + **pool only** (batched raises) | 2 seqs always; capacity-rejected, never evicted |
 | M12 | Snapshot replay fallback | same knobs | same | resident inactive | full re-prefill on fork [M: 1849 tok · 14.5 s vs 21 · 0.5 s hot] |
-| M13 | Reasoning head-swap | `reasoning_head_swap` (False) | 3 shapes (stateless / turn-0 / mid-session splice) | resident or batched; family levels | +k seqs [M: 0.62 ms/swap] |
+| M13 | Reasoning head-swap | `reasoning_head_swap` (False) | 3 shapes (stateless / turn-0 / mid-session splice) | resident or batched; family levels; *(since 2026-12-04: effort points, the head follows the turn, no gate-family stand-down, never on a hybrid; §4.8)* | +k seqs [M: 0.62 ms/swap] |
 | M14 | Batched engine | `decode_mode: batched` | all, concurrently | resident+swa_full+kv_unified validated; non-hybrid *(until 2026-10-11: hybrids run the restricted profile, `HYBRID.md` §4)*; eager | n_seq_max = W+P+R; shared pool; admission + pressure ladder |
 | M15 | Windowing `_window_resident_seq` | none (`_WINDOW_GEN_RESERVE`=16384) | resident sessions | resident | free; **silently forgets old turns**; forbidden on snapshot-linked (hard error) |
 | M16 | Context refresh | `context_refresh_*` (75 req / 1800 s) | — | — | **the cache destroyer**: wipes flow band, demotes hot snapshots, kills live sessions; `_heal_instance` on decode −3 is the same wipe |
@@ -296,6 +323,51 @@ seq primitives instead of a second backend.
 | step37 boss | 0.2487 | 28.6% | 34.2 | |
 | glm tier arm | 0.262 | 26.3% | 31.8 | decode-dominated counterweight to hy3 |
 | hy3 tier arm | "33.4" (mislabeled — F5) | 60.8% | 19.6–25.7 | the full_replay baseline arm |
+
+### 4.8 Reasoning heads: create, swap, splice, graft (2026-12-04) [M]
+
+Sources:
+- `dev/effort_line/HEAD_SWAP.md` (the stand-down, the sticky head, gemma and qwen3.8 probes);
+- `dev/effort_line/graft_probe/RESULTS.md` (gpt-oss-20b);
+- `dev/effort_line/head_cost_probe/RESULTS.md` (Inkling 2 Mini);
+- `dev/effort_line/HYBRID_CHECK.md` (hybrids).
+
+All on the box's 3090s through LLMVP's own binding.
+
+**Where a family's thinking switch lives** (head × gate, raw):
+- **gemma-4-12b:** the off head under an open gate thought 0/12, so the head IS the switch.
+- **Qwen3.8-27B:** no effort sentence under an open gate thought 4/8, a partial switch.
+- **Both:** a closed gate silenced every turn under any head (0/12, 0/8).
+- **Qwen3.8 under a closed gate with the xhigh sentence:** no more reasoning in the visible answer than the trained
+  off form (2,039 vs 1,920 chars, markers 21 vs 23).
+
+**The sticky head (the 08-21 incident), live on gemma-4-12b:**
+- **Before the fix:** a session turn with no effort after a 0 turn stayed quiet (4/4), on an empty thought channel.
+- **After the head-follows-the-turn change:** those turns think, byte-identical to an explicit 100.
+
+**Creating a head for a new value vs swapping one in:**
+
+| model (where the level sits) | full head | new value, exact (recompute what follows) | new value, message-tail graft | swap / turn-0 fork |
+|---|---|---|---|---|
+| Inkling 2 Mini (end of head), 2k / 16k head | 2.67 s / 30.8 s | 71 ms / 0.31 s | — (already the tail) | 0.2 / 1.9 ms |
+| gpt-oss-20b (token 40 of 1,897) | 194 ms | 194 ms | **20 ms** (19 tokens: to the end of the system message) | (0.62 ms, the 2026-06 spike) |
+
+**gpt-oss-20b, how much must be recomputed:**
+- Trajectory KL against the exact head, by tokens recomputed: 1 → 0.278 (the graft fails: it reasons like its source
+  pin); 19 → 0.0074; 64 → 0.0072; 256 → 0.0068; 1,024 → 0.0049; full → 0.0012 (the batch-numerics floor).
+- Mean reasoning tokens: graft 240, message tail 1,048, exact 1,150.
+- **The level acts through the rest of its own message, not the persona.** The persona's KV can be the other level's,
+  the same standard the splice applies to a session body.
+- **The message-tail graft, all 10 prompts × both directions:** builds in 19–21 ms; trajectory KL median 0.0089; judged quality level with the exact head (paired +0.11 ± 0.26, n = 20, 3 blind Claude judges); it delivers the level it names, with a mild pull toward the source pin's level.
+
+**The splice under a live body (gpt-oss-20b, 4 pairs × 2 samples):**
+- Spliced to high, the session reasons like a fresh high session (e.g. 1,035 / 684 against 541 / 313 fresh, and
+  226 / 78 with no swap).
+- Judged quality on uncapped answers: fresh 8.24, splice 7.06, no swap 4.50. The splice's gap is mostly two capped
+  staircase runs.
+
+**Hybrids:** a turn-0 whole-sequence fork is exact; a splice loses the recurrent state (`HYBRID.md` §6). A graft
+inside a hybrid's head is not possible for the recurrent part.
 
 ---
 

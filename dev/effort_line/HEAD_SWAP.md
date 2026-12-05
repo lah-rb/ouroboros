@@ -19,8 +19,10 @@ A family's thinking dial can have two halves:
   closes with a pre-closed empty channel; qwen, step and hy3 close with a pre-closed `<think></think>` block or by
   omitting the opener; DeepSeek closes with `</think>`.
 
-A stateless completion renders both halves from the same effort, so they always agree. Only a resident SESSION can
-make them disagree, because its head is computed once and kept in the KV cache across turns.
+Where the head swap is on, a stateless completion renders both halves from the same effort, so they always agree.
+Only a resident SESSION can make them disagree, because its head is computed once and kept in the KV cache across
+turns. (Correction, dev/effort_line/HYBRID_CHECK.md: where the swap is OFF, which includes every hybrid config today,
+the head stays at the config's `default_effort` for completions too, and only the per-turn gate follows the request.)
 
 ## 2. What the head swap does, and what the stand-down blocks
 
@@ -38,8 +40,11 @@ return False on "gate families", defined since 12-04 as families whose points di
 keep the default head, and only the gate moves per turn. Stateless completions are not affected.
 
 **Live effect today: gemma-4-31b only.** It is the one resident config with the swap on and a gated family. Of the
-other gated families: step37 has no resident cache, qwen3.8 is hybrid (no resident cache), DeepSeek runs a windowed
-cache, and hy3 has no swap configured.
+other gated families: step37 has no resident cache; the qwen3.8 configs run the restricted hybrid profile on this box
+(`hybrid_batched`, which forces the swap off) and a fixed thinking policy on both machines; DeepSeek runs a windowed
+cache (the same restricted flag); hy3 has no swap configured. (Correction, HYBRID_CHECK.md: being a hybrid does not
+mean having no resident cache. qwen3-next and Inkling run it on the Mac. No hybrid config sets `reasoning_head_swap`
+today, on either machine.)
 
 ## 3. Why it was added: 2026-08-21
 
@@ -204,7 +209,8 @@ What each family gets:
 |---|---|
 | gemma | never leaves `<|think|>` when resting at 100: today's behaviour, without a special case |
 | hy3 | swaps between low and high, never to no_think (its splice lengths are unmeasured; a refused splice leaves a thinking head) |
-| chatml (step37), deepseek4/41, qwen38 | per-turn depth wherever their caches allow a swap and the head lengths match (step37: 5 tokens each; qwen3.8 and DeepSeek: unequal, so turn 0 only) |
+| chatml (step37), deepseek4/41, qwen38 | per-turn depth wherever their caches allow a swap and the head lengths match (step37: 5 tokens each). qwen3.8 and DeepSeek: none on today's configs (correction, HYBRID_CHECK.md); as hybrids they
+could at most fork a head at turn 0, never splice |
 | tekken | has no gate, so it keeps installing `none` for 0 (its lengths match); (e) stops a 100 head from sticking |
 | muse | stops a low head from sticking |
 

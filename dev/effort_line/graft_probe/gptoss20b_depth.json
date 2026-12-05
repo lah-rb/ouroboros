@@ -1,0 +1,253 @@
+{
+ "head_tokens": 1897,
+ "changed_at": 40,
+ "system_end": 59,
+ "rows": [
+  {
+   "recompute_tokens": 1,
+   "label": "",
+   "build_s": 0.005109034995257389,
+   "mean_traj_kl": 0.2780402723030361,
+   "mean_reasoning": 239.75,
+   "per": [
+    {
+     "prompt": 0,
+     "traj_kl": 0.17040817405377934,
+     "reasoning_tokens": [
+      82,
+      79
+     ]
+    },
+    {
+     "prompt": 1,
+     "traj_kl": 0.3556486057211186,
+     "reasoning_tokens": [
+      795,
+      645
+     ]
+    },
+    {
+     "prompt": 5,
+     "traj_kl": 0.1928458332633646,
+     "reasoning_tokens": [
+      144,
+      97
+     ]
+    },
+    {
+     "prompt": 6,
+     "traj_kl": 0.3932584761738819,
+     "reasoning_tokens": [
+      48,
+      28
+     ]
+    }
+   ]
+  },
+  {
+   "recompute_tokens": 19,
+   "label": "system tail",
+   "build_s": 0.019611734998761676,
+   "mean_traj_kl": 0.007408110827661118,
+   "mean_reasoning": 1047.625,
+   "per": [
+    {
+     "prompt": 0,
+     "traj_kl": 0.004901636585262595,
+     "reasoning_tokens": [
+      324,
+      342
+     ]
+    },
+    {
+     "prompt": 1,
+     "traj_kl": 0.007771112642671896,
+     "reasoning_tokens": [
+      3069,
+      3069
+     ]
+    },
+    {
+     "prompt": 5,
+     "traj_kl": 0.006429450830834823,
+     "reasoning_tokens": [
+      581,
+      578
+     ]
+    },
+    {
+     "prompt": 6,
+     "traj_kl": 0.010530243251875158,
+     "reasoning_tokens": [
+      147,
+      271
+     ]
+    }
+   ]
+  },
+  {
+   "recompute_tokens": 64,
+   "label": "",
+   "build_s": 0.033793345995945856,
+   "mean_traj_kl": 0.007196395894199237,
+   "mean_reasoning": 1000.75,
+   "per": [
+    {
+     "prompt": 0,
+     "traj_kl": 0.004849817759520826,
+     "reasoning_tokens": [
+      265,
+      282
+     ]
+    },
+    {
+     "prompt": 1,
+     "traj_kl": 0.007197735839261968,
+     "reasoning_tokens": [
+      3069,
+      2800
+     ]
+    },
+    {
+     "prompt": 5,
+     "traj_kl": 0.006317693044439124,
+     "reasoning_tokens": [
+      489,
+      617
+     ]
+    },
+    {
+     "prompt": 6,
+     "traj_kl": 0.010420336933575029,
+     "reasoning_tokens": [
+      133,
+      351
+     ]
+    }
+   ]
+  },
+  {
+   "recompute_tokens": 256,
+   "label": "",
+   "build_s": 0.052266136997786816,
+   "mean_traj_kl": 0.006795337639465949,
+   "mean_reasoning": 837.25,
+   "per": [
+    {
+     "prompt": 0,
+     "traj_kl": 0.004615354613718515,
+     "reasoning_tokens": [
+      401,
+      203
+     ]
+    },
+    {
+     "prompt": 1,
+     "traj_kl": 0.0061401778990679955,
+     "reasoning_tokens": [
+      2309,
+      1647
+     ]
+    },
+    {
+     "prompt": 5,
+     "traj_kl": 0.0058067145904956916,
+     "reasoning_tokens": [
+      451,
+      1063
+     ]
+    },
+    {
+     "prompt": 6,
+     "traj_kl": 0.010619103454581594,
+     "reasoning_tokens": [
+      313,
+      311
+     ]
+    }
+   ]
+  },
+  {
+   "recompute_tokens": 1024,
+   "label": "",
+   "build_s": 0.12257864800631069,
+   "mean_traj_kl": 0.004914811860455665,
+   "mean_reasoning": 1065.25,
+   "per": [
+    {
+     "prompt": 0,
+     "traj_kl": 0.003989003222372796,
+     "reasoning_tokens": [
+      287,
+      434
+     ]
+    },
+    {
+     "prompt": 1,
+     "traj_kl": 0.004457909959584554,
+     "reasoning_tokens": [
+      2845,
+      3069
+     ]
+    },
+    {
+     "prompt": 5,
+     "traj_kl": 0.003841743900486278,
+     "reasoning_tokens": [
+      513,
+      1003
+     ]
+    },
+    {
+     "prompt": 6,
+     "traj_kl": 0.007370590359379034,
+     "reasoning_tokens": [
+      141,
+      230
+     ]
+    }
+   ]
+  },
+  {
+   "recompute_tokens": 1857,
+   "label": "exact",
+   "build_s": 0.19396996499563102,
+   "mean_traj_kl": 0.001166667809100163,
+   "mean_reasoning": 1150.5,
+   "per": [
+    {
+     "prompt": 0,
+     "traj_kl": 0.0016538464441009332,
+     "reasoning_tokens": [
+      413,
+      261
+     ]
+    },
+    {
+     "prompt": 1,
+     "traj_kl": 0.00077667516667913,
+     "reasoning_tokens": [
+      3069,
+      3069
+     ]
+    },
+    {
+     "prompt": 5,
+     "traj_kl": 0.0007655567171647137,
+     "reasoning_tokens": [
+      915,
+      774
+     ]
+    },
+    {
+     "prompt": 6,
+     "traj_kl": 0.0014705929084558754,
+     "reasoning_tokens": [
+      272,
+      431
+     ]
+    }
+   ]
+  }
+ ]
+}

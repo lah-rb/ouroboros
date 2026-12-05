@@ -79,8 +79,10 @@ splice), there are two costs:
 - The SWAP of an already computed head is a KV copy, free wherever the line sits: 0.62 ms on gpt-oss, 0.2–1.9 ms here.
 - CREATING a head for a new value costs a recompute of everything after the value. gpt-oss paid that once at warmup
   for its three fixed levels, so it never showed per request.
-- D10's arbitrary values are where creating matters: cheap with the number at the end (Inkling), one head prefill per
-  new value with it at the top (pin the common values, keep an LRU).
+- D10's arbitrary values are where creating matters. With the number at the end it is cheap (Inkling). With it at the
+  top, an exact head costs one prefill per new value, but on gpt-oss-20b recomputing only the rest of the line's
+  message (19 tokens) and reusing the persona's KV was near-exact and judged level in quality, at 20 ms
+  ([graft_probe/RESULTS.md](graft_probe/RESULTS.md)). A one-token graft did nothing.
 - Detail in [head_cost_probe/RESULTS.md](head_cost_probe/RESULTS.md).
 
 ## D14. Which config an effort resolves against

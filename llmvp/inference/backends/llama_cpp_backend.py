@@ -3071,9 +3071,35 @@ class LlamaCppBackend(BaseBackend):
         (b), _session_keeps_head). Until 2026-12-04 a gate family returned
         False here unconditionally (the stand-down: "a low splice would strip
         the activation token mid-session"); (b) is that guard, narrowed to
-        the non-thinking heads."""
+        the non-thinking heads.
+
+        NEVER ON A HYBRID (2026-12-04, dev/effort_line/HYBRID_CHECK.md): a
+        recurrent state integrates the whole sequence, so replacing the head
+        span under a live body does not leave the body "stale", it loses the
+        body's state (§25(d) measured logits off by 4.8-8.3, growing with the
+        history). The turn-0 install (a whole-sequence fork) stays exact and
+        is still allowed; changing level mid-session on a hybrid needs a
+        replay of the body, which this path does not do."""
         point = self._resolve_head(effort)
         if point is None:
+            return False
+        if self._is_hybrid:
+            cur = (
+                getattr(inst, "_reasoning_current", None)
+                or self._reasoning_default_line
+            )
+            if point.line != cur:
+                if not getattr(self, "_hybrid_splice_warned", False):
+                    self._hybrid_splice_warned = True
+                    log.warning(
+                        "🧠 reasoning splice refused: hybrid/recurrent model — a "
+                        "mid-session head splice would lose the body's recurrent "
+                        "state; the session keeps its head (%s requested). "
+                        "Further refusals log at debug.",
+                        point.describe(),
+                    )
+                else:
+                    log.debug("hybrid: splice to %s refused", point.describe())
             return False
         if self._session_keeps_head(inst, point):
             return False
