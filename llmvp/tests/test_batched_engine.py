@@ -1061,15 +1061,6 @@ def test_a_seat_counts_the_streams_admitted_onto_it_and_retired_from_it():
     assert a.out.done and slot.streams_seen == 2
 
 
-class _TrackingCtx(_PosCtx):
-    """_PosCtx whose KV end follows memory_seq_rm."""
-
-    def memory_seq_rm(self, seq, p0, p1):
-        super().memory_seq_rm(seq, p0, p1)
-        if p0 <= self.pos.get(seq, -1):
-            self.pos[seq] = p0 - 1
-
-
 def test_chaos_seat_conflict_fails_one_stream_alone_and_scrubs_its_seat(
     monkeypatch,
 ):
@@ -1077,7 +1068,7 @@ def test_chaos_seat_conflict_fails_one_stream_alone_and_scrubs_its_seat(
     from inference.batched_engine import RetriableEngineError, StreamPhase
 
     monkeypatch.setitem(chaos.left, "seat_conflict", 1)
-    ctx = _TrackingCtx({})
+    ctx = _PosCtx({})
     eng = _engine_with(ctx, samplers={"c": FakeSampler([10])})
     c = _req("c", [300], slot=_slot(1))
     c._stream_id = "c"
@@ -1088,5 +1079,6 @@ def test_chaos_seat_conflict_fails_one_stream_alone_and_scrubs_its_seat(
     assert eng._drop_inconsistent_seqs([s]) == []
     assert chaos.left["seat_conflict"] == 0
     assert isinstance(c.out.error, RetriableEngineError)
-    assert (1, 16, -1) in ctx.seq_rm_calls and (1, 0, -1) in ctx.seq_rm_calls
+    assert "stream starts at 23" in str(c.out.error)  # 20, put 3 ahead
+    assert ctx.seq_rm_calls == [(1, 0, -1)]  # the scrub, nothing else
     assert c.slot.n_tokens == 0 and c.slot._needs_context_refresh is True

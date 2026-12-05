@@ -1935,9 +1935,9 @@ class BatchedEngine:
                 ):
                     if chaos.take(
                         "seat_conflict",
-                        f"seq {s.slot.seq}'s KV cut back 4 cells under stream {s.stream_id}",
+                        f"stream {s.stream_id} put 3 ahead of seq {s.slot.seq}'s KV",
                     ):
-                        self._llama._ctx.memory_seq_rm(s.slot.seq, s.n_past - 4, -1)
+                        s.n_past += 3
                     break
         keep: List[StreamState] = []
         bad: List[tuple] = []

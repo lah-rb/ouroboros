@@ -15,9 +15,12 @@ server started without these variables.
       without releasing: the lease is left for the reaper to reclaim (a
       rightful reap).
   LLMVP_CHAOS_SEAT_CONFLICT=N
-      The KV of a decoding stream's seq is cut back a few cells, so the seat
-      no longer agrees with the cache: the engine fails that stream alone,
+      A decoding stream's position is put three ahead of its seat's KV, as
+      when seat 15's prefill was lost on 2026-12-04 ("KV ends at 39010 but
+      stream starts at 39041"): the engine fails that stream alone,
       retriably, as it does when a seat really disagrees with the cache.
+      (Cutting the KV back instead does not work on a hybrid model, whose
+      memory may refuse a partial cut: tried on Qwen 3.8 27B, 2026-12-04.)
 
 Each firing is logged at WARNING with "🧪 chaos:".
 """
