@@ -1,0 +1,340 @@
+0.00.125.781 I cmn  common_fit_a: fitting params to device memory ...
+0.00.125.784 I cmn  common_fit_a: (for bugs during this step try to reproduce them with -fit off, or provide --verbose logs if the bug only occurs with -fit on)
+0.00.125.864 W common_fit_params: failed to fit params to free device memory: llama_params_fit is not implemented for SPLIT_MODE_TENSOR, abort
+0.00.125.872 I common_fit_params: fitting params to free memory took 0.00 seconds
+0.00.125.881 I llama_model_load: MoE expert streaming: keeping mmap, without prefetch, for lazily read tensors
+0.00.147.575 I llama_model_loader: additional 8 GGUFs metadata loaded.
+0.00.147.578 I llama_model_loader: loaded meta data with 92 key-value pairs and 1043 tensors from /mnt/rockolmo2/deepseek-v4.1-flash-1017/split-bf16engram/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00001-of-00009.gguf (version GGUF V3 (latest))
+0.00.147.593 I llama_model_loader: Dumping metadata keys/values. Note: KV overrides do not apply in this output.
+0.00.147.598 I llama_model_loader: - kv   0:                       general.architecture str              = deepseek41
+0.00.147.599 I llama_model_loader: - kv   1:                               general.type str              = model
+0.00.147.599 I llama_model_loader: - kv   2:                               general.name str              = DeepSeek-V4.1-Flash-1017
+0.00.147.599 I llama_model_loader: - kv   3:                            general.version str              = 1017
+0.00.147.599 I llama_model_loader: - kv   4:                           general.basename str              = DeepSeek-V4.1-Flash
+0.00.147.600 I llama_model_loader: - kv   5:                         general.size_label str              = 748B-A16B
+0.00.147.600 I llama_model_loader: - kv   6:                            general.license str              = mit
+0.00.147.602 I llama_model_loader: - kv   7:                               general.tags arr[str,1]       = ["unsloth"]
+0.00.147.603 I llama_model_loader: - kv   8:                     deepseek41.block_count u32              = 40
+0.00.147.603 I llama_model_loader: - kv   9:                  deepseek41.context_length u32              = 1048576
+0.00.147.604 I llama_model_loader: - kv  10:                deepseek41.embedding_length u32              = 5120
+0.00.147.604 I llama_model_loader: - kv  11:            deepseek41.attention.head_count u32              = 64
+0.00.147.604 I llama_model_loader: - kv  12:         deepseek41.attention.head_count_kv u32              = 1
+0.00.147.604 I llama_model_loader: - kv  13:               deepseek41.rope.scaling.type str              = yarn
+0.00.147.607 I llama_model_loader: - kv  14:             deepseek41.rope.scaling.factor f32              = 16.000000
+0.00.147.607 I llama_model_loader: - kv  15: deepseek41.rope.scaling.original_context_length u32              = 65536
+0.00.147.608 I llama_model_loader: - kv  16:     deepseek41.rope.scaling.yarn_beta_fast f32              = 32.000000
+0.00.147.608 I llama_model_loader: - kv  17:     deepseek41.rope.scaling.yarn_beta_slow f32              = 1.000000
+0.00.147.609 I llama_model_loader: - kv  18:                  deepseek41.rope.freq_base f32              = 10000.000000
+0.00.147.609 I llama_model_loader: - kv  19: deepseek41.attention.layer_norm_rms_epsilon f32              = 0.000000
+0.00.147.610 I llama_model_loader: - kv  20:                    deepseek41.expert_count u32              = 384
+0.00.147.610 I llama_model_loader: - kv  21:               deepseek41.expert_used_count u32              = 6
+0.00.147.610 I llama_model_loader: - kv  22:              deepseek41.expert_gating_func u32              = 4
+0.00.147.610 I llama_model_loader: - kv  23:            deepseek41.attention.key_length u32              = 512
+0.00.147.611 I llama_model_loader: - kv  24:          deepseek41.attention.value_length u32              = 512
+0.00.147.611 I llama_model_loader: - kv  25:                          general.file_type u32              = 38
+0.00.147.611 I llama_model_loader: - kv  26:            deepseek41.rope.dimension_count u32              = 64
+0.00.147.611 I llama_model_loader: - kv  27:           deepseek41.attention.q_lora_rank u32              = 1280
+0.00.147.611 I llama_model_loader: - kv  28:        deepseek41.attention.sliding_window u32              = 128
+0.00.147.612 I llama_model_loader: - kv  29:      deepseek41.expert_feed_forward_length u32              = 2304
+0.00.147.612 I llama_model_loader: - kv  30:             deepseek41.expert_shared_count u32              = 1
+0.00.147.612 I llama_model_loader: - kv  31:            deepseek41.expert_weights_scale f32              = 1.500000
+0.00.147.613 I llama_model_loader: - kv  32:             deepseek41.expert_weights_norm bool             = true
+0.00.147.615 I llama_model_loader: - kv  33:                deepseek41.swiglu_clamp_exp arr[f32,40]      = [10.000000, 10.000000, 10.000000, 10....
+0.00.147.617 I llama_model_loader: - kv  34:              deepseek41.swiglu_clamp_shexp arr[f32,40]      = [10.000000, 10.000000, 10.000000, 10....
+0.00.147.617 I llama_model_loader: - kv  35:    deepseek41.attention.indexer.head_count u32              = 32
+0.00.147.617 I llama_model_loader: - kv  36:    deepseek41.attention.indexer.key_length u32              = 128
+0.00.147.617 I llama_model_loader: - kv  37:         deepseek41.attention.indexer.top_k u32              = 512
+0.00.147.618 I llama_model_loader: - kv  38:    deepseek41.attention.output_group_count u32              = 8
+0.00.147.618 I llama_model_loader: - kv  39:      deepseek41.attention.output_lora_rank u32              = 1024
+0.00.147.619 I llama_model_loader: - kv  40:       deepseek41.attention.compress_ratios arr[i32,43]      = [0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, ...
+0.00.147.619 I llama_model_loader: - kv  41: deepseek41.attention.compress_rope_freq_base f32              = 160000.000000
+0.00.147.620 I llama_model_loader: - kv  42:          deepseek41.hyper_connection.count u32              = 4
+0.00.147.620 I llama_model_loader: - kv  43: deepseek41.hyper_connection.sinkhorn_iterations u32              = 20
+0.00.147.620 I llama_model_loader: - kv  44:        deepseek41.hyper_connection.epsilon f32              = 0.000001
+0.00.147.621 I llama_model_loader: - kv  45:            deepseek41.embedding_length_out u32              = 20480
+0.00.147.621 I llama_model_loader: - kv  46:      deepseek41.attention.kv_source_layers arr[u32,4]       = [2, 8, 14, 20]
+0.00.147.622 I llama_model_loader: - kv  47: deepseek41.attention.indexer.source_layers arr[u32,8]       = [2, 8, 14, 20, 24, 28, 32, 36]
+0.00.147.622 I llama_model_loader: - kv  48: deepseek41.attention.indexer.candidate_source_layer i32              = 20
+0.00.147.622 I llama_model_loader: - kv  49: deepseek41.attention.indexer.candidate_top_k_blocks u32              = 2048
+0.00.147.623 I llama_model_loader: - kv  50: deepseek41.attention.indexer.candidate_block_size u32              = 8
+0.00.147.623 I llama_model_loader: - kv  51:                      deepseek41.ple.layers arr[u32,2]       = [1, 14]
+0.00.147.623 I llama_model_loader: - kv  52:                  deepseek41.ple.ngram_size u32              = 4
+0.00.147.624 I llama_model_loader: - kv  53:             deepseek41.ple.heads_per_ngram u32              = 8
+0.00.147.624 I llama_model_loader: - kv  54: deepseek41.embedding_length_per_layer_input u32              = 256
+0.00.147.625 I llama_model_loader: - kv  55:           deepseek41.ple.layer_multipliers arr[u64,8]       = [76632096046245, 4839876093313, 35959...
+0.00.147.625 I llama_model_loader: - kv  56:                deepseek41.ple.head_offsets arr[u64,48]      = [0, 16000057, 32000136, 48000217, 640...
+0.00.147.626 I llama_model_loader: - kv  57:            deepseek41.ple.head_vocab_sizes arr[u64,48]      = [16000057, 16000079, 16000081, 160000...
+0.00.147.626 I llama_model_loader: - kv  58:                deepseek41.hash_layer_count u32              = 0
+0.00.147.627 I llama_model_loader: - kv  59:               deepseek41.engram.vocab_size u32              = 16000000
+0.00.147.627 I llama_model_loader: - kv  60:             deepseek41.engram.pad_token_id u32              = 2
+0.00.147.627 I llama_model_loader: - kv  61:    deepseek41.engram.compressed_vocab_size u32              = 99092
+0.00.147.628 I llama_model_loader: - kv  62:                deepseek41.engram.token_map arr[i32,129280]  = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11...
+0.00.147.628 I llama_model_loader: - kv  63:               deepseek41.dspark.block_size u32              = 5
+0.00.147.629 I llama_model_loader: - kv  64:           deepseek41.dspark.noise_token_id u32              = 128799
+0.00.147.629 I llama_model_loader: - kv  65:            deepseek41.dspark.target_layers arr[u32,3]       = [37, 38, 39]
+0.00.147.629 I llama_model_loader: - kv  66:              deepseek41.dspark.markov_rank u32              = 256
+0.00.147.630 I llama_model_loader: - kv  67:             deepseek41.dspark.expert_count u32              = 128
+0.00.147.630 I llama_model_loader: - kv  68:        deepseek41.dspark.expert_used_count u32              = 3
+0.00.147.630 I llama_model_loader: - kv  69:               general.quantization_version u32              = 2
+0.00.147.630 I llama_model_loader: - kv  70:                       tokenizer.ggml.model str              = gpt2
+0.00.147.631 I llama_model_loader: - kv  71:                         tokenizer.ggml.pre str              = joyai-llm
+0.00.147.631 I llama_model_loader: - kv  72:                      tokenizer.ggml.tokens arr[str,129280]  = ["<｜begin▁of▁sentence｜>", "<�...
+0.00.147.632 I llama_model_loader: - kv  73:                  tokenizer.ggml.token_type arr[i32,129280]  = [3, 3, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, ...
+0.00.147.633 I llama_model_loader: - kv  74:                      tokenizer.ggml.merges arr[str,127741]  = ["Ġ t", "Ġ a", "i n", "Ġ Ġ", "h e...
+0.00.147.633 I llama_model_loader: - kv  75:                tokenizer.ggml.bos_token_id u32              = 0
+0.00.147.634 I llama_model_loader: - kv  76:                tokenizer.ggml.eos_token_id u32              = 1
+0.00.147.634 I llama_model_loader: - kv  77:            tokenizer.ggml.padding_token_id u32              = 1
+0.00.147.634 I llama_model_loader: - kv  78:               tokenizer.ggml.add_bos_token bool             = false
+0.00.147.634 I llama_model_loader: - kv  79:               tokenizer.ggml.add_eos_token bool             = false
+0.00.147.635 I llama_model_loader: - kv  80:                       general.quantized_by str              = Unsloth
+0.00.147.635 I llama_model_loader: - kv  81:                           general.repo_url str              = https://huggingface.co/unsloth
+0.00.147.635 I llama_model_loader: - kv  82:                      general.sampling.temp f32              = 1.000000
+0.00.147.636 I llama_model_loader: - kv  83:                     general.sampling.top_p f32              = 1.000000
+0.00.147.636 I llama_model_loader: - kv  84:                   general.base_model.count u32              = 1
+0.00.147.636 I llama_model_loader: - kv  85:                  general.base_model.0.name str              = DeepSeek V4.1 Flash 1017
+0.00.147.636 I llama_model_loader: - kv  86:          general.base_model.0.organization str              = Deepseek Ai
+0.00.147.637 I llama_model_loader: - kv  87:              general.base_model.0.repo_url str              = https://huggingface.co/deepseek-ai/De...
+0.00.147.637 I llama_model_loader: - kv  88:                                   split.no u16              = 0
+0.00.147.637 I llama_model_loader: - kv  89:                                split.count u16              = 9
+0.00.147.638 I llama_model_loader: - kv  90:                        split.tensors.count i32              = 1043
+0.00.147.639 I llama_model_loader: - kv  91:                    tokenizer.chat_template str              = {#- Unsloth port of DS41 #}\n{%- set I...
+0.00.147.640 I llama_model_loader: - type  f32:  571 tensors
+0.00.147.640 I llama_model_loader: - type bf16:  352 tensors
+0.00.147.640 I llama_model_loader: - type mxfp4:  120 tensors
+0.00.147.641 I print_info: file format = GGUF V3 (latest)
+0.00.147.642 I print_info: file type   = MXFP4 MoE
+0.00.147.643 I print_info: file size   = 650.85 GiB (7.47 BPW) 
+0.00.147.657 I llama_prepare_model_devices: skipping CPU (13th Gen Intel(R) Core(TM) i9-13900KF) for tensor parallelism
+0.00.147.657 I llama_prepare_model_devices: creating a Meta device for tensor parallelism from 2 devices:
+0.00.147.658 I llama_prepare_model_devices: - device 0: CUDA0 (NVIDIA GeForce RTX 3090)
+0.00.147.658 I llama_prepare_model_devices: - device 1: CUDA1 (NVIDIA GeForce RTX 3090)
+0.00.316.635 I llama_prepare_model_devices: using device Meta() (Meta()) (unknown id) - 47334 MiB free
+0.00.342.260 I load: 0 unused tokens
+0.00.348.848 I load: printing all EOG tokens:
+0.00.348.849 I load:   - 1 ('<｜end▁of▁sentence｜>')
+0.00.348.946 I load: special tokens cache size = 1283
+0.00.357.515 I load: token to piece cache size = 0.8347 MB
+0.00.357.528 I print_info: arch                  = deepseek41
+0.00.357.528 I print_info: vocab_only            = 0
+0.00.357.529 I print_info: no_alloc              = 0
+0.00.357.530 I print_info: n_ctx_train           = 1048576
+0.00.357.530 I print_info: n_embd_inp            = 5120
+0.00.357.530 I print_info: n_embd                = 5120
+0.00.357.531 I print_info: n_embd_out            = 5120
+0.00.357.532 I print_info: n_layer               = 40
+0.00.357.532 I print_info: n_layer_all           = 40
+0.00.357.545 I print_info: n_head                = 64
+0.00.357.547 I print_info: n_head_kv             = 1
+0.00.357.547 I print_info: n_rot                 = 64
+0.00.357.547 I print_info: n_swa                 = 128
+0.00.357.548 I print_info: is_swa_any            = 1
+0.00.357.548 I print_info: non_causal_type       = 2
+0.00.357.548 I print_info: n_embd_head_k         = 512
+0.00.357.548 I print_info: n_embd_head_v         = 512
+0.00.357.549 I print_info: n_gqa                 = 64
+0.00.357.552 I print_info: n_embd_k_gqa          = 512
+0.00.357.554 I print_info: n_embd_v_gqa          = 512
+0.00.357.554 I print_info: f_norm_eps            = 0.0e+00
+0.00.357.555 I print_info: f_norm_rms_eps        = 1.0e-20
+0.00.357.555 I print_info: f_clamp_kqv           = 0.0e+00
+0.00.357.555 I print_info: f_max_alibi_bias      = 0.0e+00
+0.00.357.556 I print_info: f_logit_scale         = 0.0e+00
+0.00.357.556 I print_info: f_attn_scale          = 0.0e+00
+0.00.357.556 I print_info: f_attn_value_scale    = 0.0000
+0.00.357.557 I print_info: n_ff                  = 0
+0.00.357.557 I print_info: n_expert              = 384
+0.00.357.557 I print_info: n_expert_used         = 6
+0.00.357.557 I print_info: n_expert_groups       = 0
+0.00.357.557 I print_info: n_group_used          = 0
+0.00.357.557 I print_info: causal attn           = 1
+0.00.357.557 I print_info: pooling type          = -1
+0.00.357.558 I print_info: rope type             = 0
+0.00.357.558 I print_info: rope scaling          = yarn
+0.00.357.558 I print_info: freq_base_train       = 10000.0
+0.00.357.559 I print_info: freq_scale_train      = 0.0625
+0.00.357.559 I print_info: freq_base_swa         = 10000.0
+0.00.357.559 I print_info: freq_scale_swa        = 1
+0.00.357.560 I print_info: n_embd_head_k_swa     = 512
+0.00.357.560 I print_info: n_embd_head_v_swa     = 512
+0.00.357.560 I print_info: n_rot_swa             = 64
+0.00.357.560 I print_info: n_ctx_orig_yarn       = 65536
+0.00.357.560 I print_info: rope_yarn_log_mul     = 0.0000
+0.00.357.560 I print_info: rope_finetuned        = unknown
+0.00.357.561 I print_info: model type            = ?B
+0.00.357.562 I print_info: model params          = 748.49 B
+0.00.357.562 I print_info: general.name          = DeepSeek-V4.1-Flash-1017
+0.00.357.564 I print_info: vocab type            = BPE
+0.00.357.565 I print_info: n_vocab               = 129280
+0.00.357.565 I print_info: n_merges              = 127741
+0.00.357.565 I print_info: BOS token             = 0 '<｜begin▁of▁sentence｜>'
+0.00.357.565 I print_info: EOS token             = 1 '<｜end▁of▁sentence｜>'
+0.00.357.566 I print_info: EOT token             = 1 '<｜end▁of▁sentence｜>'
+0.00.357.566 I print_info: PAD token             = 1 '<｜end▁of▁sentence｜>'
+0.00.357.566 I print_info: LF token              = 201 'Ċ'
+0.00.357.566 I print_info: FIM PRE token         = 128801 '<｜fim▁begin｜>'
+0.00.357.566 I print_info: FIM SUF token         = 128800 '<｜fim▁hole｜>'
+0.00.357.566 I print_info: FIM MID token         = 128802 '<｜fim▁end｜>'
+0.00.357.566 I print_info: EOG token             = 1 '<｜end▁of▁sentence｜>'
+0.00.357.566 I print_info: max token length      = 256
+0.00.360.025 I load_tensors: loading model tensors, this can take a while... (load_mode = mmap)
+0.00.360.071 W llama_moe_stream: MoE expert streaming leans the router towards loaded experts by 2.000 logits: the output is NOT the model's exact one
+0.00.360.081 I llama_moe_stream: MoE expert streaming reads ahead: up to 2 guesses a layer from the lookahead's top 8, a pool of 128 RAM slots, 4 threads
+0.00.360.082 I llama_moe_stream: MoE expert streaming uploads ahead: up to 1 of the lookahead's top 4 a layer, while the cards compute
+0.00.360.083 I llama_moe_stream: MoE expert streaming reads in 128 KiB chunks on 32 reader threads, uploads overlapped with reads, O_DIRECT
+0.00.360.083 I load_tensors: MoE expert SSD streaming enabled, 8 of 384 experts cached per layer, 8 I/O threads
+0.00.360.176 I add: tensor per_layer_token_embd.weight (size = 375011 MiB) lazy read enabled
+0.00.363.696 I load_tensors: enabling prefetch for 'per_layer_token_embd.weight'
+0.00.379.286 I alloc_bufs:       Meta() expert cache size =  2868.76 MiB (8 slots per layer)
+0.00.379.288 I alloc_bufs: MoE expert streaming staging: CUDA_Host
+0.00.379.303 I impl: file '/mnt/rockolmo2/deepseek-v4.1-flash-1017/split-bf16engram/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00001-of-00009.gguf' opened with direct I/O (alignment: 4096 bytes)
+0.00.379.305 I impl: file '/mnt/rockolmo2/deepseek-v4.1-flash-1017/split-bf16engram/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00002-of-00009.gguf' opened with direct I/O (alignment: 4096 bytes)
+0.00.379.307 I impl: file '/mnt/rockolmo2/deepseek-v4.1-flash-1017/split-bf16engram/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00003-of-00009.gguf' opened with direct I/O (alignment: 4096 bytes)
+0.00.379.309 I impl: file '/mnt/rockolmo2/deepseek-v4.1-flash-1017/split-bf16engram/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00004-of-00009.gguf' opened with direct I/O (alignment: 4096 bytes)
+0.00.379.311 I impl: file '/mnt/rockolmo2/deepseek-v4.1-flash-1017/split-bf16engram/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00005-of-00009.gguf' opened with direct I/O (alignment: 4096 bytes)
+0.00.379.313 I impl: file '/mnt/rockolmo2/deepseek-v4.1-flash-1017/split-bf16engram/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00006-of-00009.gguf' opened with direct I/O (alignment: 4096 bytes)
+0.00.379.315 I impl: file '/mnt/rockolmo2/deepseek-v4.1-flash-1017/split-bf16engram/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00007-of-00009.gguf' opened with direct I/O (alignment: 4096 bytes)
+0.00.379.317 I impl: file '/mnt/rockolmo2/deepseek-v4.1-flash-1017/split-bf16engram/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00008-of-00009.gguf' opened with direct I/O (alignment: 4096 bytes)
+0.00.379.318 I impl: file '/mnt/rockolmo2/deepseek-v4.1-flash-1017/split-bf16engram/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00009-of-00009.gguf' opened with direct I/O (alignment: 4096 bytes)
+0.00.379.682 I open_files: MoE expert streaming uses O_DIRECT (page cache bypassed)
+0.00.382.033 I open_packs: MoE expert streaming takes 40 layers' experts packed (format 3) from /mnt/stream/deepseek-v4.1-flash-1017-pack3 (largest record 17.85 MiB), decoded on the cards
+0.16.131.240 I alloc_ram_cache: MoE expert streaming RAM cache: 5507 slots of 17.85 MiB = 96.0 GiB (pinned), 5507 asked for, allocated in 15.7 s
+0.16.131.245 I load_tensors: offloading output layer to GPU
+0.16.131.245 I load_tensors: offloading 39 repeating layers to GPU
+0.16.131.245 I load_tensors: offloaded 41/41 layers to GPU
+0.16.131.247 I load_tensors:   CPU_Mapped model buffer size =  1262.50 MiB
+0.16.131.248 I load_tensors:       Meta() model buffer size =  8962.66 MiB
+0.16.131.249 I load_tensors:   CPU_Mapped model buffer size = 375011.16 MiB
+.....
+0.17.338.576 I cmn  common_init_: added <｜end▁of▁sentence｜> logit bias = -inf
+0.17.338.868 I llama_context: constructing llama_context
+0.17.338.872 I llama_context: MoE expert streaming with 8 cache slots, n_ubatch = 1
+0.17.338.875 I llama_context: n_seq_max             = 1
+0.17.338.875 I llama_context: n_ctx                 = 512
+0.17.338.875 I llama_context: n_ctx_seq             = 512
+0.17.338.875 I llama_context: n_batch               = 512
+0.17.338.875 I llama_context: n_ubatch              = 1
+0.17.338.875 I llama_context: causal_attn           = 1
+0.17.338.876 I llama_context: flash_attn            = enabled
+0.17.338.876 I llama_context: kv_unified            = false
+0.17.338.878 I llama_context: freq_base             = 10000.0
+0.17.338.878 I llama_context: freq_scale            = 0.0625
+0.17.338.879 I llama_context: n_rs_seq              = 0
+0.17.338.879 I llama_context: rs_replay             = false
+0.17.338.879 I llama_context: n_outputs_max         = 512
+0.17.338.879 I llama_context: n_outputs_max_per_seq = 1
+0.17.338.879 I llama_context: n_ctx_seq (512) < n_ctx_train (1048576) -- the full capacity of the model will not be utilized
+0.17.338.932 W NCCL not compiled in; falling back to internal AllReduce.  Recompile with -DGGML_CUDA_NCCL=ON for best multi-GPU performance.
+0.17.351.508 I ggml_cuda_ar_pipeline_init: initialized AllReduce pipeline: 2 GPUs, 1024 KB chunked kernel staging + 32 MB copy-engine staging per GPU
+0.17.351.559 I llama_context:  CUDA_Host  output buffer size =     0.49 MiB
+0.17.351.574 I llama_kv_cache_dsv4: creating DSV4 raw KV cache
+0.17.351.578 I llama_kv_cache_iswa: creating non-SWA KV cache, size = 512 cells
+0.17.351.594 I llama_kv_cache: size =    0.00 MiB (   512 cells,   0 layers,  1/1 seqs), K (f16):    0.00 MiB, V (f16):    0.00 MiB
+0.17.351.596 I llama_kv_cache: n_rot_k = 0, n_embd_head_k_all = 0
+0.17.351.596 I llama_kv_cache: n_rot_v = 0, n_embd_head_k_all = 0
+0.17.351.598 I llama_kv_cache_iswa: creating     SWA KV cache, size = 256 cells
+0.17.351.883 I llama_kv_cache:     Meta() KV buffer size =    10.00 MiB
+0.17.351.885 I llama_kv_cache: size =   10.00 MiB (   256 cells,  40 layers,  1/1 seqs), K (f16):   10.00 MiB, V (f16):    0.00 MiB
+0.17.351.885 I llama_kv_cache: n_rot_k = 0, n_embd_head_k_all = 512
+0.17.351.886 I llama_kv_cache: n_rot_v = 0, n_embd_head_k_all = 0
+0.17.351.888 I llama_kv_cache_dsv4: creating DSV4 CSA compressed KV cache, size = 256 cells
+0.17.351.976 I llama_kv_cache:     Meta() KV buffer size =     0.94 MiB
+0.17.351.977 I llama_kv_cache: size =    0.94 MiB (   256 cells,   3 layers,  1/1 seqs), K (f16):    0.94 MiB, V (f16):    0.00 MiB
+0.17.351.978 I llama_kv_cache: n_rot_k = 0, n_embd_head_k_all = 640
+0.17.351.978 I llama_kv_cache: n_rot_v = 0, n_embd_head_k_all = 0
+0.17.351.978 I llama_kv_cache_dsv4: creating DSV4 HCA compressed KV cache, size = 512 cells
+0.17.352.004 I llama_kv_cache:     Meta() KV buffer size =     0.62 MiB
+0.17.352.004 I llama_kv_cache: size =    0.62 MiB (   512 cells,   1 layers,  1/1 seqs), K (f16):    0.62 MiB, V (f16):    0.00 MiB
+0.17.352.005 I llama_kv_cache: n_rot_k = 0, n_embd_head_k_all = 640
+0.17.352.005 I llama_kv_cache: n_rot_v = 0, n_embd_head_k_all = 0
+0.17.352.005 I llama_kv_cache_dsv4: creating DSV4 lightning-indexer KV cache, size = 256 cells
+0.17.352.009 I llama_kv_cache: size =    0.00 MiB (   256 cells,   0 layers,  1/1 seqs), K (f16):    0.00 MiB, V (f16):    0.00 MiB
+0.17.352.009 I llama_kv_cache: n_rot_k = 0, n_embd_head_k_all = 0
+0.17.352.009 I llama_kv_cache: n_rot_v = 0, n_embd_head_k_all = 0
+0.17.352.010 I llama_kv_cache_dsv4: creating DSV4 CSA compressor state
+0.17.352.051 I llama_dsv4_comp_state:     Meta() DSV4 csa state buffer size =     0.02 MiB
+0.17.352.052 I llama_dsv4_comp_state: csa ratio = 2, state = 2 x 512, streams = 1, rs_seq = 0, layers = 3, size =    0.02 MiB
+0.17.352.053 I llama_kv_cache_dsv4: creating DSV4 HCA compressor state
+0.17.352.072 I llama_dsv4_comp_state:     Meta() DSV4 hca state buffer size =     0.00 MiB
+0.17.352.072 I llama_dsv4_comp_state: hca ratio = 1, state = 1 x 512, streams = 1, rs_seq = 0, layers = 1, size =    0.00 MiB
+0.17.352.072 I llama_kv_cache_dsv4: creating DSV4 lightning-indexer compressor state
+0.17.352.073 I llama_dsv4_comp_state: lid ratio = 4, state = 8 x 256, streams = 1, rs_seq = 0, layers = 0, size =    0.00 MiB
+0.17.352.117 I sched_reserve: reserving ...
+0.17.355.117 I resolve_fused_ops: resolving fused DeepSeek V4 HC support:
+0.17.356.860 I resolve_fused_ops: fused DeepSeek V4 HC pre enabled
+0.17.357.753 I resolve_fused_ops: fused DeepSeek V4 HC comb enabled
+0.17.358.593 I resolve_fused_ops: fused DeepSeek V4 HC post enabled
+0.17.358.594 I resolve_fused_ops: resolving fused top-k mask support:
+0.17.359.417 I resolve_fused_ops: fused top-k mask enabled
+0.17.365.081 I sched_reserve:     Meta() compute buffer size =     1.97 MiB
+0.17.365.084 I sched_reserve:  CUDA_Host compute buffer size =     0.15 MiB
+0.17.365.085 I sched_reserve: graph: nodes = 5146, splits = 82, input objects = 6, input tensors = 21
+0.17.365.086 I sched_reserve: reserve took 12.97 ms, sched copies = 1
+0.17.365.230 I cmn          init: llama threadpool init, n_threads = 8
+0.17.365.244 I 
+0.17.365.284 I system_info: n_threads = 8 (n_threads_batch = 8) / 32 | CUDA : ARCHS = 860 | USE_GRAPHS = 1 | FA_QUANTS = q4_0-q4_0,q8_0-q8_0,f16-f16,bf16-bf16,f8_e4m3-f8_e4m3 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX_VNNI = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+0.17.381.734 I kl_divergence: computing over 3 chunks, n_ctx=512, batch_size=512, n_seq=1
+0.58.969.190 I kl_divergence: 41.59 seconds per pass - ETA 2.07 minutes
+
+chunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              Δp RMS            Same top p
+   1      12.5727 ±    2.0448       0.13304 ±    0.03512       0.15473 ±    0.01209     8.315 ±  0.746 %    80.392 ±  2.491 %
+   2      11.8767 ±    1.4033       0.17331 ±    0.02782       0.17617 ±    0.01017    10.274 ±  0.763 %    80.392 ±  1.760 %
+   3      11.2188 ±    1.0728       0.16649 ±    0.02228       0.15315 ±    0.00738     9.621 ±  0.595 %    81.830 ±  1.395 %
+
+====== Perplexity statistics ======
+Mean PPL(Q)                   :  11.218804 ±   1.072837
+Mean PPL(base)                :   9.498235 ±   0.880542
+Cor(ln(PPL(Q)), ln(PPL(base))):  97.25%
+Mean ln(PPL(Q)/PPL(base))     :   0.166485 ±   0.022280
+Mean PPL(Q)/PPL(base)         :   1.181146 ±   0.026316
+Mean PPL(Q)-PPL(base)         :   1.720569 ±   0.298269
+
+====== KL divergence statistics ======
+Mean    KLD:   0.153154 ±   0.007385
+Maximum KLD:   1.830379
+99.9%   KLD:   1.665206
+99.0%   KLD:   1.208377
+95.0%   KLD:   0.484159
+90.0%   KLD:   0.358962
+Median  KLD:   0.091993
+10.0%   KLD:   0.006318
+ 5.0%   KLD:   0.001435
+ 1.0%   KLD:   0.000085
+ 0.1%   KLD:   0.000012
+Minimum KLD:   0.000003
+
+====== Token probability statistics ======
+Mean    Δp: -2.503 ± 0.336 %
+Maximum Δp: 40.362%
+99.9%   Δp: 36.462%
+99.0%   Δp: 19.676%
+95.0%   Δp:  7.446%
+90.0%   Δp:  4.435%
+75.0%   Δp:  0.482%
+Median  Δp: -0.297%
+25.0%   Δp: -4.317%
+10.0%   Δp: -11.835%
+ 5.0%   Δp: -18.147%
+ 1.0%   Δp: -40.733%
+ 0.1%   Δp: -57.393%
+Minimum Δp: -62.713%
+RMS Δp    :  9.621 ± 0.595 %
+Same top p: 81.830 ± 1.395 %
+
+2.20.134.839 I llama_perf_context_print:        load time =   17071.07 ms
+2.20.134.840 I llama_perf_context_print: prompt eval time =   81125.81 ms /  1536 tokens (   52.82 ms per token,    18.93 tokens per second)
+2.20.134.841 I llama_perf_context_print:        eval time =       0.00 ms /     1 runs   (    0.00 ms per token,      inf tokens per second)
+2.20.134.842 I llama_perf_context_print:       total time =  139818.20 ms /  1537 tokens
+2.20.134.842 I llama_perf_context_print:    graphs reused =       1530
+2.20.134.842 I llama_perf_context_print:   graph reallocs =          0    /     0        (same size) / (changed size)
+2.20.134.845 I print_stats: moe stream: remap calls = 61440, expert hits = 262154, misses = 106486 (8061 cold), hit rate = 71.11%
+2.20.134.845 I print_stats: moe stream: load stall = 83357.61 ms total (1.357 ms per remap call)
+2.20.134.847 I print_stats: moe stream: io per load = read 0.122 ms, upload 1.517 ms, total 1.642 ms (106486 loads, chunk 128 KiB, overlap, pinned)
+2.20.134.848 I print_stats: moe stream: stall split = 0.033 ms before the first copy, 1.319 ms with a copy in flight (24.70 GB/s to the cards then), 0.003 ms after the last (per remap call)
+2.20.134.849 I print_stats: moe stream: ram cache = 5507 slots (96.0 GiB, pinned), hits = 95670 of 106486 loads (89.84%)
+2.20.134.849 I print_stats: moe stream: read-ahead = 0 guesses queued, 0 read, 0 used (0.0% of those read), 0 joined in flight, 0 dropped
+2.20.134.850 I print_stats: moe stream: packed = 106486 loads, 0.9109 of the raw bytes sent to the cards, 0 slots verified against the model's file
+2.20.134.850 I print_stats: moe stream: route lean = 2.000 logits towards loaded experts (not exact)
+2.20.134.850 I print_stats: moe stream: upload-ahead = 0 loads issued ahead, 0 asked for by their layer (0.0%)
+2.20.136.441 I common_memory_breakdown_print: | memory breakdown [MiB] | total    free      self    model   context   compute    unaccounted |
+2.20.136.442 I common_memory_breakdown_print: |   - Meta() (Meta())    | 48249 = 22793 + (  8976 =   8962 +      11 +       1) +       16479 |
+2.20.136.442 I common_memory_breakdown_print: |   - Host               |                  376273 = 376273 +       0 +       0                |

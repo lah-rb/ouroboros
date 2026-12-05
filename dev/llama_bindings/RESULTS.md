@@ -757,9 +757,30 @@ the config is `configs/deepseek-v4.1-flash`.
 | S7 scenarios | `--parity --only ouro`: stateless, session, snapshot, flow, grammar, rebuild all coherent; no decode failures, pressure or sequence conflicts |
 
 **S6.**
-- **Calibration:** a slot is 358 MiB a card. The KV is ~85 MiB a 1k tokens a card: the header's 80 KiB a token, held
-  WHOLE on each card, since one KV head cannot be divided by tensor split. Dense weights plus buffers take ~10.9 GB
-  on card 0.
+- **Calibration:** a slot is 358 MiB a card. Under LLMVP, something grows ~85 MiB a 1k tokens a card. Dense weights
+  plus buffers take ~10.9 GB on card 0.
+- **Correction:** the context-scaling memory is not the KV, and it is not "mirrored", as first written here.
+  - llama.cpp's own tool, at 64k and 8 slots, holds DeepSeek's whole dsv4 cache in ~230 MiB: sliding window 30,
+    compressed 120 + 80, indexer 0. Its compute buffers are 852 MiB at 512-token micro-batches, 458 at 256 (both
+    cards).
+  - That tool leaves 21.3 GB free across the two cards where LLMVP left ~10 GB, so LLMVP's setup costs ~5.5 GB more
+    a card.
+  - **Cause, found and fixed the same day:** llama.cpp's dsv4 cache keeps a window STREAM PER SEQUENCE even under
+    kv_unified (`llama-kv-cache-dsv4.cpp`: "Keep DSV4 KV/state streams per sequence even when public KV mode is
+    unified", `unified_raw = false`).
+    - The batched engine reserves one seq id per 128-token window of the pinned persona (~38 for DeepSeek's
+      ~4,900-token persona). That was a fix for MiMo's shared sliding-window cache. Here those ids hold nothing,
+      and each costs a full set of dsv4's caches.
+    - `llama_cpp_backend._per_seq_window_streams` now skips them for dsv4 architectures (deepseek4, deepseek41).
+      That freed ~8.3 GB a card at 112k (card 0 after boot at 8 slots: ~23,400 → 15,140 MiB).
+
+| slots | context | read tok/s | gen tok/s | card 0 free after the reserve |
+|---|---|---|---|---|
+| 30 | 114,688 | 61.4 | 8.63 | 1,053 MiB |
+| **31** | **114,688** | **61.2** | **8.90** | **690 MiB (the config since the fix)** |
+
+  At 31 slots, 112k generates 1.55× faster than the 8-slot setting, with no lean, and it is faster than the old
+  28-slot / 32k point. That puts DeepSeek at ~2.6× MiMo-V2.6-Pro's exact speed at the same window.
 
 | slots | context | read tok/s | gen tok/s | card 0 free after the reserve |
 |---|---|---|---|---|
@@ -777,3 +798,76 @@ the config is `configs/deepseek-v4.1-flash`.
 - **medium** (effort 75): 820 characters of thinking, then a correct 386-character answer, in 59 s.
 - **low** (chat mode): a correct answer, no thinking.
 - No think tag leaked into either answer.
+
+**What a lean costs DeepSeek-V4.1, and what it buys** (reference.yaml S6's required step)
+- **Method:** `lean_quality.py` at the config's 8 slots, with `--bin-dir` pointing at the ported tree. Pro's code and
+  prose texts. The reasoning slot uses `text_reasoning2`, because DeepSeek's tokenizer reads `text_reasoning` as only
+  849 tokens, too few for two 512-token chunks. Two passes; `lean_knee.py --prefix ds41_`. Records:
+  `dev/moe_stream/results/lean_quality_ds41_*`, `lean_knee_ds41_latest.json`.
+- **The passes were identical to the last digit.** With no read-ahead on DeepSeek, nothing guesses, so the runs are
+  deterministic. The second pass adds nothing, and the pooled errors below are the printed ones × √2.
+- **Speed:** measured straight through the tree's `llama-completion`, not LLMVP, whose code was being edited at the
+  time. 8 slots, 114,688 context, 512 generated tokens, the same prompt each run.
+
+| lean | perplexity, pooled | code / prose / reasoning | mean KLD | same top | gen tok/s | vs exact |
+|---|---|---|---|---|---|---|
+| exact | | | | | 6.93 | 1.00× |
+| 0.5 | −0.18 ± 0.34 % | +0.1 / +1.4 / −0.4 | 0.022 | 94.1 % | 8.25 | 1.19× |
+| 1 | +0.29 ± 0.52 % | −0.4 / +1.8 / +0.1 | 0.035 | 93.4 % | 10.50 | 1.52× |
+| 1.5 | +1.64 ± 0.66 % | +3.0 / +8.4 / −0.1 | 0.059 | 91.5 % | 10.95 | 1.58× |
+| 2 | +3.8 ± 0.9 % | +7.2 / **+18.1** / +0.7 | 0.092 | 89.0 % | 13.77 | 1.99× |
+
+- **Lean 1.5 is NOT within error** (the operator asked, 2026-12-04): +1.64 ± 0.66 %, 2.5 errors above zero (one
+  pass, so its error is not understated), with prose +8.4 %. It is barely faster than lean 1: 10.95 against
+  10.50 tok/s, inside a single run's 1–3 %.
+- **WITHDRAWN (2026-12-04, the same day): the speed columns above.** They came from raw-prompt `llama-completion`
+  runs with `--ignore-eos`.
+  - A raw prompt without the chat template invites the model to continue the instructions. Several runs fell into
+    repetition loops: lean 0.5 and lean 1 at 8 slots, lean 1 at 31 slots (32 tok/s).
+  - A loop reuses the same experts, so its speed is inflated.
+  - Speeds are re-measured through LLMVP below (chat template, persona, a thinking turn, the same token count at
+    every lean).
+- **Leans 0.5 and 1 are free within error.**
+  - Their divergence is about half MiMo's at the same lean (Pro 0.045 / 0.068, Flash 0.047 / 0.071).
+  - Lean 1 buys 1.5× generation.
+- **Lean 2 splits by text:** prose +18 %, code +7 %, reasoning +0.7 %. Inverse-variance pooling leans on the
+  reasoning text's small error, so the +3.8 % understates it; the plain mean of the three is +8.7 %.
+- **The cost rises steeply:** the fit lands on its grid's upper bound (lean^4.0).
+- **Not measured:** free-generation task accuracy under a lean, as on MiMo.
+- **The tier run's lean is the operator's call.**
+
+**The lean again at 31 slots** (after the per-seq-stream fix; one pass per text, since the runs are deterministic, so
+the errors are not understated; `lean_quality_ds41s31_*`, `lean_knee_ds41s31_latest.json`)
+
+| lean | perplexity, pooled | code / prose / reasoning | mean KLD | same top | slot hits (reasoning text) |
+|---|---|---|---|---|---|
+| exact | | | | | 75.6 % |
+| 0.5 | +0.33 ± 0.38 % | +0.8 / +1.8 / −0.1 | 0.023 | 94.2 % | 84.8 % |
+| 1 | +0.75 ± 0.54 % | +0.8 / +2.3 / +0.3 | 0.037 | 92.9 % | 89.2 % |
+| 1.5 | +0.37 ± 0.63 % | +0.5 / +4.5 / −0.5 | 0.051 | 91.7 % | 91.9 % |
+| 2 | +2.48 ± 0.81 % | +9.2 / +13.0 / +0.2 | 0.096 | 89.0 % | 93.7 % |
+
+- **With four times the resident experts, the lean costs less.**
+  - Lean 1.5 pools within error here: +0.37 ± 0.63 %, against +1.64 ± 0.66 % at 8 slots.
+  - Prose still shows a cost at 1.5 (+4.5 ± 1.7 %) and at 1 (+2.3 ± 1.4 %). The pooled figure leans on the reasoning
+    text's small error.
+- **Lean 2 is out:** code +9 %, prose +13 %.
+
+**The lean's speed at 31 slots, through LLMVP** (`slot_sweep.py --slots 31 --ctx 114688 --effort 75 --gen-tokens
+1024 [--lean L]`, 2026-12-04; one run per lean; the chat template and persona; a 4.9k-token document, then a thinking
+turn that runs to the 1,024-token cap at every lean; results in ~/tmp/ds41_onboarding/sweep_lean/)
+
+| lean | prompt read tok/s | generation tok/s | vs exact |
+|---|---|---|---|
+| exact | 61.0 | 9.36 | |
+| 0.5 | 63.3 | 10.71 | 1.14× |
+| 1 | 72.1 | 13.81 | 1.48× |
+| 1.5 | 82.4 | 17.85 | 1.91× |
+| 2 | 96.6 | 18.07 | 1.93× |
+
+- The exact run (9.36) matches the S6 measurement at this setting (8.90) within a run's spread.
+- **Not yet checked for loops.** slot_sweep decodes greedily (temperature 0) and does not save the text, and a loop
+  reuses the same experts, which inflates speed (the reason the earlier columns were withdrawn).
+  - The flat step from 1.5 to 2 (17.85 → 18.07) while the slot hits keep rising (91.9 → 93.7 %) is the shape to
+    doubt.
+  - To settle it: rerun lean 1 and 1.5 with the generated text saved.

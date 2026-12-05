@@ -1,0 +1,42 @@
+{
+ "text": "/home/lah-rb/tmp/moe_stripe/lean_quality/text_code.txt",
+ "label": "ds41_code",
+ "chunks": 3,
+ "base": "/home/lah-rb/tmp/moe_stripe/lean_quality/base_logits_lean_quality_ds41_code_20261204_135127.bin",
+ "model": "/mnt/rockolmo2/deepseek-v4.1-flash-1017/split-bf16engram/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00001-of-00009.gguf",
+ "slots": 8,
+ "env": {
+  "LLAMA_MOE_STREAM_READ_CHUNK_KB": "128",
+  "LLAMA_MOE_STREAM_READ_THREADS": "32",
+  "LLAMA_MOE_STREAM_OVERLAP": "1",
+  "LLAMA_MOE_STREAM_DIRECT_CHUNKED": "1",
+  "GGML_META_PARALLEL_SET": "1",
+  "LLAMA_MOE_STREAM_RAM_CACHE_GB": "96",
+  "LLAMA_MOE_STREAM_PINNED": "1",
+  "LLAMA_MOE_STREAM_PREFETCH": "2",
+  "LLAMA_MOE_STREAM_UPLOAD_AHEAD": "1",
+  "LLAMA_MOE_STREAM_PACKED": "/mnt/stream/deepseek-v4.1-flash-1017-pack3"
+ },
+ "rows": [
+  {
+   "lean": 1.5,
+   "lookahead": 0.0,
+   "build": "build",
+   "exit": 0,
+   "wall_s": 163,
+   "ppl": null,
+   "mean_ppl_q": "3.125157 \u00b1   0.246241",
+   "mean_ppl_base": "3.033475 \u00b1   0.236070",
+   "ppl_ratio": "1.030223 \u00b1   0.014249",
+   "mean_kld": "0.064055 \u00b1   0.009347",
+   "median_kld": "0.012071",
+   "p99_kld": "0.577438",
+   "max_kld": "6.470159",
+   "same_top": "93.333 \u00b1 0.902 %",
+   "rms_dp": "7.064 \u00b1 0.552 %",
+   "prompt_eval": "93109.25 ms /  1536 tokens (   60.62 ms per token,    16.50 tokens per second)",
+   "misses": "remap calls = 61440, expert hits = 245584, misses = 123056 (9250 cold), hit rate = 66.62%",
+   "stall": "load stall = 98311.04 ms total (1.600 ms per remap call)"
+  }
+ ]
+}

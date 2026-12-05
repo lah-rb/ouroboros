@@ -81,7 +81,7 @@
 # exactly the profile where BATCHING wins big: concurrent streams would fill
 # idle compute rather than contend for it. Batched is deferred here only
 # because it requires swa_full, which would forfeit the 12x the per-layer KV
-# compression buys (see decode_mode_note below) — but the wattage says the
+# compression buys (see the decode-mode note below) — but the wattage says the
 # headroom for it is real, and a batched path that dodged the swa_full
 # requirement would be worth more on THIS model than on any dense one.
 #
@@ -173,10 +173,11 @@ model:
   # routing rule applies: none/low -> the disabled form, medium/high ->
   # the opener, with high/max additionally prepending the effort paragraph.
   # On the effort line (2026-12-04, formats/deepseek4.yaml): 0 off, 75 the
-  # HIGH paragraph, 100 the MAX paragraph (0-37 / 38-87 / 88-100). No
-  # default_effort: the resting head carries no paragraph, so a thinking
-  # turn serves the plain enabled form — the depth is the operator's call
-  # (dev/effort_line/questions/formats.md).
+  # HIGH paragraph, 100 the MAX paragraph (0-37 / 38-87 / 88-100).
+  # default_effort 75 = the HIGH paragraph in the resting head (operator,
+  # 2026-12-04, for both DeepSeek configs: "75 for default"). This repo's
+  # copy only: the Mac's checkout is its own line.
+  default_effort: 75
   thinking_available: true
   thinking: "per_request"
 
@@ -189,7 +190,9 @@ model:
   # Probe done; batched still deferred — it REQUIRES swa_full, which on a
   # 128-token sliding window would inflate KV toward the 86 KiB/token
   # upper bound and throw away the 12x the compression buys.
-  decode_mode_note: "pool; batched deferred — swa_full would forfeit the KV win"
+  # decode mode: pool; batched deferred — swa_full would forfeit the KV win.
+  # (Was the key `decode_mode_note`, which no code read: a comment since
+  # 2026-12-04, when unknown config keys started being refused.)
   swa_full: false
   kv_unified: false
   session_full_replay: true
@@ -198,7 +201,6 @@ model:
 
 prompt:
   persona_file: "./knowledge/SOUL.md"
-  system_prompt: "You are a helpful assistant."
 
 generation:
   max_tokens_default: 196608
@@ -218,7 +220,7 @@ knowledge:
   token_limit: 32768
 
 resources:
-  # 2026-12-01: STAYS ON POOL: batched requires swa_full (decode_mode_note), and the model is absent from
+  # 2026-12-01: STAYS ON POOL: batched requires swa_full (the decode-mode note), and the model is absent from
   # the Mac; size swa_full from its GGUF header when it returns (dev/llama_bindings/RESULTS.md, M3c).
   decode_mode: pool
   cpu_threads: 16
