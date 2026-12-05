@@ -545,9 +545,26 @@ class ModelConfig(_StrictSection):
     # effort without a server restart. seq_cp only (no save_state). The
     # default point (`default_effort`; it was `thinking_mode`'s level) reuses
     # SEQ_STATIC, so only the OTHER lines get a pinned head. A value inside a
-    # family's native range (deepseek41) has no pinned head. Gate families
-    # stand the session machinery down (llama_cpp_backend).
+    # family's native range (deepseek41) has no pinned head. Since 2026-12-04
+    # a gate family keeps its non-thinking heads out of sessions (the gate
+    # closes those turns; dev/effort_line/HEAD_SWAP.md §7).
     reasoning_head_swap: bool = False
+    # SHORT-WINDOW GRAFT PINS (2026-12-04, inference/head_graft.py; the
+    # operator: "an economy play that should be supported where available").
+    # A pinned head is assembled from the default head: its prefix copied, the
+    # changed tokens plus `reasoning_head_graft_window` after them evaluated,
+    # the rest copied. Near-exact as measured (trajectory KL 0.0075 on
+    # gpt-oss-20b, 0.0015 on gemma-4-12b; quality judged level), a few ms
+    # instead of a head prefill, and under kv_unified each pinned level shares
+    # the default head's cells outside its window. Applies only where it is
+    # sound -- an attention-only model, kv_unified, full-size SWA caches, a
+    # head of the default's length -- and falls back to the full build
+    # otherwise; the boot log says which and why.
+    reasoning_head_graft: bool = True
+    # Tokens recomputed after the last changed one. Measured need: 2 on
+    # gpt-oss-20b, 4 on gemma-4-12b; the one-token graft (no window) reasons
+    # like its source head, so the floor is 1. 16 is margin.
+    reasoning_head_graft_window: int = Field(default=16, ge=1)
 
     # ── VISION ────────────────────────────────────────────────────────
     # The multimodal projector that sits beside a VL-capable model. Setting

@@ -1316,3 +1316,328 @@ def test_session_gemma_zero_then_none_thinks_on_the_default_head(monkeypatch):
     inst = _pinned_instance(b)
     calls = _drive_session(monkeypatch, b, inst, [100, 0, None])
     assert [c[3] for c in calls] == ["<|think|>"] * 3
+
+
+# ── short-window graft pins (2026-12-04, inference/head_graft.py) ──────
+#
+# A non-default head is assembled from the default head where the boot's
+# conditions hold: the prefix copied, the changed tokens plus the window
+# evaluated, the rest copied. Otherwise the full build, as before. The fake
+# heads are 40 tokens with the level at position 5 (medium 1005, low 510,
+# high 600); harmony at default 50 pins low (effort 10) and high (100).
+
+_GL = 40
+_G_STATIC = [1000 + i for i in range(_GL)]
+
+
+def _g_head(pos, tok, length=_GL):
+    head = [1000 + i for i in range(length)]
+    head[pos] = tok
+    return head
+
+
+def _graft_instance(static=tuple(_G_STATIC)):
+    """A pool instance holding ``static`` on SEQ_STATIC, whose eval writes the
+    ledger as the real one does, and whose ctx records the ledger at every
+    whole-seq copy OFF seq 0 (what a band pin captures)."""
+    from tests.conftest import RecordingCtx, make_instance
+
+    inst = make_instance(n_tokens=len(static), n_ctx=128)
+    inst.input_ids[: len(static)] = list(static)
+    inst._static_tokens = list(static)
+    inst._static_len = len(static)
+    inst._persona = "default"
+    inst.at_pin = {}
+
+    class _Ctx(RecordingCtx):
+        def memory_seq_cp(self, src, dst, p0, p1):
+            super().memory_seq_cp(src, dst, p0, p1)
+            if src == 0 and (p0, p1) == (-1, -1):
+                inst.at_pin[dst] = (
+                    inst.n_tokens,
+                    [int(t) for t in inst.input_ids[: inst.n_tokens]],
+                )
+
+    inst._ctx = _Ctx()
+
+    def _eval(toks):
+        toks = list(toks)
+        inst.eval_calls.append(toks)
+        inst.input_ids[inst.n_tokens : inst.n_tokens + len(toks)] = toks
+        inst.n_tokens += len(toks)
+
+    inst.eval = _eval
+    return inst
+
+
+def _graft_backend(
+    monkeypatch,
+    heads,
+    *,
+    family="harmony",
+    default_effort=50,
+    kv_unified=True,
+    graft=True,
+    window=16,
+    hybrid=False,
+):
+    b = _backend_with_family(family, default_effort=default_effort)
+    b.config.model.kv_unified = kv_unified
+    b.config.model.reasoning_head_graft = graft
+    b.config.model.reasoning_head_graft_window = window
+    b._is_hybrid = hybrid
+    b._reasoning_seq_base = lambda: 50
+    monkeypatch.setattr(
+        "preprocessing.builder.build_static_tokens",
+        lambda config, effort=None, persona="default": list(heads[effort]),
+    )
+    return b
+
+
+def _g_graft_ops(src, seq, p0=5, q=22, n=_GL):
+    ops = [("rm", 0, 0, -1), ("cp", src, 0, 0, p0)]
+    if q < n:
+        ops.append(("cp", src, 0, q, n))
+    return ops + [("rm", seq, 0, -1), ("cp", 0, seq, -1, -1)]
+
+
+def _g_full_ops(seq):
+    return [("rm", 0, 0, -1), ("rm", seq, 0, -1), ("cp", 0, seq, -1, -1)]
+
+
+_G_RESTORE = [("rm", 0, 0, -1), ("cp", 1, 0, -1, -1)]
+
+
+def _pin_lines(caplog):
+    return [
+        r.getMessage() for r in caplog.records if "reasoning heads by" in r.getMessage()
+    ]
+
+
+def test_pool_pins_reasoning_heads_by_graft(monkeypatch, caplog):
+    import logging
+
+    low, high = _g_head(5, 510), _g_head(5, 600)
+    b = _graft_backend(monkeypatch, {10: low, 100: high})
+    inst = _graft_instance()
+    with caplog.at_level(logging.INFO):
+        b._pin_reasoning_heads(inst)
+    assert inst._ctx.ops == _g_graft_ops(1, 50) + _g_graft_ops(1, 51) + _G_RESTORE
+    assert inst.eval_calls == [low[5:22], high[5:22]]  # the level + 16
+    # each pin captured the ledger a full build leaves
+    assert inst.at_pin == {50: (_GL, low), 51: (_GL, high)}
+    assert inst._reasoning_seqs == {"medium": 1, "low": 50, "high": 51}
+    assert inst._reasoning_head_tokens["high"] == high
+    assert inst._reasoning_head_len == {"medium": _GL, "low": _GL, "high": _GL}
+    # seq 0 is back on the pristine static
+    assert inst.n_tokens == _GL and list(inst.input_ids[:_GL]) == _G_STATIC
+    (line,) = _pin_lines(caplog)
+    assert line.startswith(
+        "🧠 pinned 2 reasoning heads by graft (window 16): effort@10 17/40 tok "
+        "recomputed, effort@100 17/40 tok recomputed | 46 head cells shared with "
+        "the default head | band base seq 50 | "
+    ), line
+
+
+def test_pool_graft_leaves_what_a_full_build_leaves(monkeypatch):
+    heads = {10: _g_head(5, 510), 100: _g_head(5, 600)}
+    out = {}
+    for graft in (True, False):
+        b = _graft_backend(monkeypatch, heads, graft=graft)
+        inst = _graft_instance()
+        b._pin_reasoning_heads(inst)
+        out[graft] = (
+            inst.at_pin,
+            inst._reasoning_seqs,
+            inst._reasoning_head_tokens,
+            inst._reasoning_head_len,
+            inst.n_tokens,
+            list(inst.input_ids[:_GL]),
+        )
+    assert out[True] == out[False]
+
+
+@pytest.mark.parametrize(
+    "kw,why",
+    [
+        ({"hybrid": True}, "hybrid/recurrent model"),
+        ({"graft": False}, "model.reasoning_head_graft is false"),
+        ({"kv_unified": False}, "kv_unified is false"),
+    ],
+)
+def test_pool_graft_falls_back_to_the_full_build(monkeypatch, caplog, kw, why):
+    import logging
+
+    low, high = _g_head(5, 510), _g_head(5, 600)
+    b = _graft_backend(monkeypatch, {10: low, 100: high}, **kw)
+    inst = _graft_instance()
+    with caplog.at_level(logging.INFO):
+        b._pin_reasoning_heads(inst)
+    assert inst._ctx.ops == _g_full_ops(50) + _g_full_ops(51) + _G_RESTORE
+    assert inst.eval_calls == [low, high]
+    assert inst.at_pin == {50: (_GL, low), 51: (_GL, high)}
+    (line,) = _pin_lines(caplog)
+    assert line.startswith(f"🧠 pinned 2 reasoning heads by full ({why}"), line
+    assert "effort@10 40 tok, effort@100 40 tok" in line
+    assert "graft (" not in line
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        SimpleNamespace(options={"kv_unified": False}),  # ouro compat
+        SimpleNamespace(kv_unified=False),  # the fork's ctypes struct
+    ],
+)
+def test_pool_graft_refused_when_the_context_reports_split_kv(monkeypatch, params):
+    """The config says kv_unified, the context says otherwise: a partial
+    cross-stream seq_cp would abort llama.cpp, so the full build."""
+    low, high = _g_head(5, 510), _g_head(5, 600)
+    b = _graft_backend(monkeypatch, {10: low, 100: high})
+    inst = _graft_instance()
+    inst.context_params = params
+    assert (
+        b._reasoning_graft_refusal(inst) == "the context was built without kv_unified"
+    )
+    b._pin_reasoning_heads(inst)
+    assert inst.eval_calls == [low, high]
+    inst.context_params = SimpleNamespace(options={"kv_unified": True})
+    assert b._reasoning_graft_refusal(inst) is None
+
+
+def test_pool_graft_falls_back_per_head_on_unequal_lengths(monkeypatch, caplog):
+    import logging
+
+    low, high = _g_head(5, 510), _g_head(5, 600, length=_GL + 1)
+    b = _graft_backend(monkeypatch, {10: low, 100: high})
+    inst = _graft_instance()
+    with caplog.at_level(logging.INFO):
+        b._pin_reasoning_heads(inst)
+    assert inst._ctx.ops == _g_graft_ops(1, 50) + _g_full_ops(51) + _G_RESTORE
+    assert inst.eval_calls == [low[5:22], high]
+    assert inst._reasoning_head_len["high"] == _GL + 1
+    (line,) = _pin_lines(caplog)
+    assert (
+        "by graft (window 16): effort@10 17/40 tok recomputed | full (head length "
+        "41 != default 40): effort@100 41 tok | 23 head cells shared" in line
+    ), line
+
+
+def test_pool_graft_window_clamped_at_the_head_end(monkeypatch):
+    """A family whose level ENDS the head (tekken's post_system): the window
+    reaches the end, so the tail is recomputed exactly and only the prefix is
+    shared. tekken at 10 pins only high (100)."""
+    high = _g_head(37, 7)
+    b = _graft_backend(monkeypatch, {100: high}, family="tekken", default_effort=10)
+    inst = _graft_instance()
+    b._pin_reasoning_heads(inst)
+    assert inst._ctx.ops == _g_graft_ops(1, 50, p0=37, q=_GL) + _G_RESTORE
+    assert inst.eval_calls == [high[37:]]
+    assert inst.at_pin == {50: (_GL, high)}
+
+
+def test_pool_graft_window_follows_the_config(monkeypatch):
+    low, high = _g_head(5, 510), _g_head(5, 600)
+    b = _graft_backend(monkeypatch, {10: low, 100: high}, window=1)
+    inst = _graft_instance()
+    b._pin_reasoning_heads(inst)
+    assert inst.eval_calls == [low[5:7], high[5:7]]  # the level + 1
+    assert inst.at_pin == {50: (_GL, low), 51: (_GL, high)}
+    # an unvalidated config's window below 1 still never plans the one-token graft
+    b.config.model.reasoning_head_graft_window = 0
+    assert b._reasoning_graft_window() == 1
+
+
+def test_pool_pin_line_logs_once_per_method(monkeypatch, caplog):
+    """N pool slots and every refresh repeat the same pins: INFO once, then
+    DEBUG; a change of method is news again."""
+    import logging
+
+    heads = {10: _g_head(5, 510), 100: _g_head(5, 600)}
+    b = _graft_backend(monkeypatch, heads)
+    with caplog.at_level(logging.DEBUG):
+        b._pin_reasoning_heads(_graft_instance())
+        b._pin_reasoning_heads(_graft_instance())
+        b.config.model.reasoning_head_graft = False
+        b._pin_reasoning_heads(_graft_instance())
+    levels = [
+        r.levelno for r in caplog.records if "reasoning heads by" in r.getMessage()
+    ]
+    assert levels == [logging.INFO, logging.DEBUG, logging.INFO]
+
+
+def _graft_batched(monkeypatch, heads, **kw):
+    from inference.batched_engine import plan_seq_map
+
+    b = _graft_backend(monkeypatch, heads, **kw)
+    b._decode_mode = "batched"
+    b.config.model.vision_batched = False
+    # 4 seats; default persona head on seq 4; low on 5, high on 6
+    b._batched_map = plan_seq_map(4, [], list(b._reasoning_pins))
+    monkeypatch.setattr(
+        "preprocessing.static_tokens.get_static_tokens",
+        lambda persona, config=None: list(_G_STATIC),
+    )
+    primary = _graft_instance(static=())
+    b._primary_instance = primary
+    return b, primary
+
+
+_G_PERSONA_OPS = [("rm", 0, 0, -1), ("rm", 4, 0, -1), ("cp", 0, 4, -1, -1)]
+
+
+def test_batched_pins_reasoning_heads_by_graft(monkeypatch, caplog):
+    import logging
+
+    low, high = _g_head(5, 510), _g_head(5, 600)
+    b, primary = _graft_batched(monkeypatch, {10: low, 100: high})
+    with caplog.at_level(logging.INFO):
+        heads, reasoning = b._pin_batched_heads()
+    assert primary._ctx.ops == (
+        _G_PERSONA_OPS
+        + _g_graft_ops(4, 5)  # grafted from the default persona head's seq
+        + _g_graft_ops(4, 6)
+        + [("rm", 0, 0, -1)]
+    )
+    assert primary.eval_calls == [_G_STATIC, low[5:22], high[5:22]]
+    assert primary.at_pin == {4: (_GL, _G_STATIC), 5: (_GL, low), 6: (_GL, high)}
+    assert {k: (h.seq, h.tokens) for k, h in reasoning.items()} == {
+        "low": (5, low),
+        "high": (6, high),
+    }
+    assert heads["default"].seq == 4
+    (line,) = _pin_lines(caplog)
+    assert line.startswith(
+        "🧠 pinned 2 reasoning heads by graft (window 16): effort@10 17/40 tok "
+        "recomputed, effort@100 17/40 tok recomputed | 46 head cells shared with "
+        "the default head | batched band | "
+    ), line
+
+
+@pytest.mark.parametrize(
+    "kw,lengths,why",
+    [
+        ({"hybrid": True}, (_GL, _GL), "hybrid/recurrent model"),
+        ({"graft": False}, (_GL, _GL), "model.reasoning_head_graft is false"),
+        ({"kv_unified": False}, (_GL, _GL), "kv_unified is false"),
+        ({}, (_GL + 1, _GL + 2), "head length 41 != default 40"),
+    ],
+)
+def test_batched_graft_falls_back_to_the_full_build(
+    monkeypatch, caplog, kw, lengths, why
+):
+    import logging
+
+    low, high = _g_head(5, 510, lengths[0]), _g_head(5, 600, lengths[1])
+    b, primary = _graft_batched(monkeypatch, {10: low, 100: high}, **kw)
+    with caplog.at_level(logging.INFO):
+        _heads, reasoning = b._pin_batched_heads()
+    assert primary._ctx.ops == (
+        _G_PERSONA_OPS + _g_full_ops(5) + _g_full_ops(6) + [("rm", 0, 0, -1)]
+    )
+    assert primary.eval_calls == [_G_STATIC, low, high]
+    assert primary.at_pin[5] == (len(low), low)
+    assert reasoning["high"].tokens == high
+    (line,) = _pin_lines(caplog)
+    assert f"full ({why}" in line, line
+    assert "graft (" not in line

@@ -140,7 +140,8 @@ Conditions:
 - partial `memory_seq_cp` (unified KV; `swa_full` on iSWA models).
 
 Not yet:
-- built into LLMVP (pins are still full heads);
+- ~~built into LLMVP (pins are still full heads)~~ built 2026-12-04 (`model.reasoning_head_graft`, default on, window
+  16; `dev/caching/CORPUS.md` §4.8); its live check, [graft_pin_check.py](../graft_pin_check.py), is not yet run;
 - measured with a long persona, where the saving is largest;
 - measured on a third family.
 

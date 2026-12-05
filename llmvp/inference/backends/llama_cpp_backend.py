@@ -29,6 +29,12 @@ import numpy as np
 from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
 
 from .base import BaseBackend, BackendCapabilities
+from inference.head_graft import (
+    DEFAULT_WINDOW as GRAFT_DEFAULT_WINDOW,
+    GraftPlan,
+    build_grafted_head,
+    plan_graft,
+)
 from inference.llama_compat import soft_reset
 from inference.repetition import DegenerateGenerationError, RepetitionGuard
 from inference.decode_constants import BUFFER_MODE_MAX_TOKENS, END_LENGTH
@@ -517,6 +523,10 @@ class LlamaCppBackend(BaseBackend):
         # requested point's head per request, off heads included, so head and
         # gate agree as in the official template.
         self._reasoning_gated = _gated
+        # SHORT-WINDOW GRAFT PINS (2026-12-04, inference/head_graft.py): the
+        # pin summaries already logged at INFO, so a pool of N slots and every
+        # refresh say which method built the heads once (later at debug).
+        self._reasoning_pin_logged: set = set()
         self._h_reasoning_swaps = 0
         self._h_refresh_deferred = 0
         # JIT pool scaling
@@ -1779,30 +1789,45 @@ class LlamaCppBackend(BaseBackend):
         # Reasoning heads (head-swap band): built for the DEFAULT persona,
         # same eval-then-pin pattern. The default point itself reuses the
         # default persona head at install time. Keyed by the point's LINE.
+        # SHORT-WINDOW GRAFT (2026-12-04, inference/head_graft.py): where the
+        # conditions hold (see _pin_reasoning_heads), a head is assembled from
+        # the default persona head's band seq instead of a full eval, and
+        # shares that head's cells outside its window.
         reasoning_heads: Dict[str, Any] = {}
         if self._reasoning_head_swap and seq_map.reasoning_seqs:
             from preprocessing.builder import build_static_tokens
 
+            source = heads.get("default")
+            refusal = self._reasoning_graft_refusal(primary)
+            if refusal is None and (
+                source is None or source.n_tokens == 0 or source.seq < 0
+            ):
+                refusal = "no pinned default persona head"
+            window = self._reasoning_graft_window()
+            built: list = []
+            started = time.perf_counter()
             try:
                 for line, seq in seq_map.reasoning_seqs.items():
                     at = self._reasoning_pins[line]
                     toks = list(
                         build_static_tokens(self.config, effort=at, persona="default")
                     )
-                    ctx.memory_seq_rm(SEQ_WORKING, 0, -1)
-                    soft_reset(primary)
+                    how = refusal or plan_graft(source.tokens, toks, window)
+                    if isinstance(how, GraftPlan):
+                        build_grafted_head(primary, ctx, source.seq, toks, how)
+                    else:
+                        ctx.memory_seq_rm(SEQ_WORKING, 0, -1)
+                        soft_reset(primary)
+                        if toks:
+                            primary.eval(toks)
                     if toks:
-                        primary.eval(toks)
                         ctx.memory_seq_rm(seq, 0, -1)
                         ctx.memory_seq_cp(SEQ_WORKING, seq, -1, -1)
                     reasoning_heads[line] = PersonaHead(
                         name=f"effort@{at}", seq=seq, tokens=toks
                     )
-                log.info(
-                    "🧠 pinned %d reasoning heads %s (batched band)",
-                    len(reasoning_heads),
-                    {h.name: h.n_tokens for h in reasoning_heads.values()},
-                )
+                    built.append((f"effort@{at}", len(toks), how))
+                self._log_reasoning_pins(built, window, "batched band", started)
             except Exception as exc:  # noqa: BLE001 — head-swap off, stay safe
                 log.warning(
                     "reasoning head pin failed (%s) — head-swap off (batched)",
@@ -2819,13 +2844,124 @@ class LlamaCppBackend(BaseBackend):
         never collides with the flow LRU or the snapshot allocator."""
         return self._pool_seq_map().reasoning_base
 
+    @staticmethod
+    def _context_kv_unified(inst: Any) -> Optional[bool]:
+        """Whether ``inst``'s context was BUILT with kv_unified, when it can
+        say: ouro's compat keeps the options dict, the fork the ctypes params
+        struct. None when it cannot tell (test doubles)."""
+        params = getattr(inst, "context_params", None)
+        if params is None:
+            return None
+        opts = getattr(params, "options", None)
+        if isinstance(opts, dict):
+            return bool(opts["kv_unified"]) if "kv_unified" in opts else None
+        val = getattr(params, "kv_unified", None)
+        return val if isinstance(val, bool) else None
+
+    def _reasoning_graft_refusal(self, inst: Any = None) -> Optional[str]:
+        """Why this boot cannot build reasoning heads as SHORT-WINDOW GRAFTS
+        (inference/head_graft.py), or None when it can. Equal head lengths are
+        checked per head (plan_graft); this covers what holds for every head:
+
+        * model.reasoning_head_graft (default true: "supported where
+          available", the operator 2026-12-04);
+        * an attention-only model: a recurrent state cannot be assembled from
+          pieces (dev/effort_line/HYBRID_CHECK.md);
+        * ONE unified KV cell pool: across split streams llama.cpp's seq_cp
+          ABORTS the process on a partial range (GGML_ASSERT "seq_cp() is only
+          supported for full KV buffers") -- no exception would reach us, so
+          an instance that reports anything but unified also refuses;
+        * full-size SWA caches: no windowed cache, no per-sequence window
+          streams (the dsv4 caches keep no shared cells).
+        The effort spec's two or more lines are _reasoning_head_swap's own
+        condition (no pins otherwise)."""
+        mcfg = getattr(self.config, "model", None)
+        if not bool(getattr(mcfg, "reasoning_head_graft", True)):
+            return "model.reasoning_head_graft is false"
+        if self._is_hybrid:
+            return "hybrid/recurrent model: a recurrent state cannot be grafted"
+        if not bool(getattr(mcfg, "kv_unified", False)):
+            return "kv_unified is false: a partial cross-seq copy needs one cell pool"
+        if inst is not None and self._context_kv_unified(inst) is False:
+            return "the context was built without kv_unified"
+        if int(getattr(self, "_swa_window", 0) or 0) > 0:
+            return "windowed sliding-window cache (swa_full: false)"
+        if self._per_seq_window_streams():
+            return f"per-sequence window streams ({self._header_arch()})"
+        return None
+
+    def _reasoning_graft_window(self) -> int:
+        """model.reasoning_head_graft_window: tokens recomputed after the last
+        changed one (>= 1; the one-token graft fails, see head_graft)."""
+        raw = getattr(
+            getattr(self.config, "model", None),
+            "reasoning_head_graft_window",
+            GRAFT_DEFAULT_WINDOW,
+        )
+        try:
+            return max(1, int(raw))
+        except (TypeError, ValueError):
+            return GRAFT_DEFAULT_WINDOW
+
+    def _log_reasoning_pins(
+        self, built: list, window: int, where: str, started: float
+    ) -> None:
+        """The one pin-summary line: which method built each head, and why.
+        ``built`` is [(name, n_tokens, GraftPlan | the full build's reason)].
+        INFO the first time a method mix is seen (a pool's N slots and every
+        refresh repeat it), DEBUG after."""
+        grafted = [(n, k, h) for n, k, h in built if isinstance(h, GraftPlan)]
+        full: Dict[str, list] = {}
+        for name, n_tok, how in built:
+            if not isinstance(how, GraftPlan):
+                full.setdefault(how, []).append(f"{name} {n_tok} tok")
+        parts = []
+        if grafted:
+            parts.append(
+                f"graft (window {window}): "
+                + ", ".join(
+                    f"{n} {h.recomputed}/{k} tok recomputed" for n, k, h in grafted
+                )
+            )
+        for why, heads in full.items():
+            parts.append(f"full ({why}): " + ", ".join(heads))
+        tail = [where, f"{1000 * (time.perf_counter() - started):.0f} ms"]
+        if grafted:
+            shared = sum(h.shared for _, _, h in grafted)
+            tail.insert(0, f"{shared:,} head cells shared with the default head")
+        key = (
+            where,
+            tuple((n, "graft" if isinstance(h, GraftPlan) else h) for n, _, h in built),
+        )
+        seen = getattr(self, "_reasoning_pin_logged", None)
+        if seen is None:  # a backend assembled without __init__ (test doubles)
+            seen = self._reasoning_pin_logged = set()
+        level = logging.DEBUG if key in seen else logging.INFO
+        seen.add(key)
+        log.log(
+            level,
+            "🧠 pinned %d reasoning heads by %s | %s",
+            len(built),
+            " | ".join(parts),
+            " | ".join(tail),
+        )
+
     def _pin_reasoning_heads(self, inst: Any) -> None:
         """Build + pin a system head per non-default effort-point LINE on the
         reasoning band, forked onto the live seq at turn 0 by
         _install_reasoning_head. Called from _warm_up_instance (so it covers
         initial warmup, context refresh, and every pool slot). No-op unless
         reasoning_head_swap is enabled. Leaves seq 0 restored to the pristine
-        static (the warmup post-condition acquire expects)."""
+        static (the warmup post-condition acquire expects).
+
+        SHORT-WINDOW GRAFT (2026-12-04, inference/head_graft.py): where
+        _reasoning_graft_refusal allows and the head tokenizes to the default
+        head's length, a head is assembled from the default head on
+        SEQ_STATIC -- its prefix copied, the changed tokens plus
+        reasoning_head_graft_window after them evaluated, the rest copied --
+        instead of a full eval. Near-exact as measured, a few ms, and under
+        kv_unified the copied cells stay shared with SEQ_STATIC. The ledger
+        ends as a full build leaves it. Otherwise the full build, as before."""
         if not self._reasoning_head_swap:
             return
         inst._reasoning_seqs = {}
@@ -2845,29 +2981,37 @@ class LlamaCppBackend(BaseBackend):
         inst._reasoning_head_tokens[_default] = list(inst_static_tokens)
         inst._reasoning_head_len[_default] = inst_static_len
         base = self._reasoning_seq_base()
+        refusal = self._reasoning_graft_refusal(inst)
+        if refusal is None and inst_static_len != len(inst_static_tokens):
+            refusal = (
+                f"SEQ_STATIC holds {inst_static_len} tokens, its ledger "
+                f"{len(inst_static_tokens)}"
+            )
+        window = self._reasoning_graft_window()
+        built: list = []
+        started = time.perf_counter()
         try:
             from preprocessing.builder import build_static_tokens
 
             for i, (line, at) in enumerate(self._reasoning_pins.items()):
-                toks = build_static_tokens(self.config, effort=at, persona=persona)
+                toks = list(
+                    build_static_tokens(self.config, effort=at, persona=persona)
+                )
                 seq = base + i
-                inst._ctx.memory_seq_rm(SEQ_WORKING, 0, -1)
-                inst.n_tokens = 0
-                inst.eval(list(toks))
+                how = refusal or plan_graft(inst_static_tokens, toks, window)
+                if isinstance(how, GraftPlan):
+                    build_grafted_head(inst, inst._ctx, SEQ_STATIC, toks, how)
+                else:
+                    inst._ctx.memory_seq_rm(SEQ_WORKING, 0, -1)
+                    inst.n_tokens = 0
+                    inst.eval(toks)
                 inst._ctx.memory_seq_rm(seq, 0, -1)
                 inst._ctx.memory_seq_cp(SEQ_WORKING, seq, -1, -1)
                 inst._reasoning_seqs[line] = seq
-                inst._reasoning_head_tokens[line] = list(toks)
+                inst._reasoning_head_tokens[line] = toks
                 inst._reasoning_head_len[line] = len(toks)
-            log.info(
-                "🧠 pinned %d reasoning heads %s (band base seq %d)",
-                len(self._reasoning_pins),
-                {
-                    f"effort@{at}": inst._reasoning_head_len[line]
-                    for line, at in self._reasoning_pins.items()
-                },
-                base,
-            )
+                built.append((f"effort@{at}", len(toks), how))
+            self._log_reasoning_pins(built, window, f"band base seq {base}", started)
         except (
             Exception
         ) as exc:  # noqa: BLE001 — disable head-swap for this inst, stay safe

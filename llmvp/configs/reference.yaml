@@ -215,7 +215,10 @@
 #   4. VERIFY THE BOOT LOG, against the RIGHT config: `active_config.txt`
 #      names the model a probe talks to, and a verification round was once
 #      burned probing gpt-oss while believing it was muse. Expect
-#      "🧠 pinned N reasoning heads" with EVERY length equal to the static.
+#      "🧠 pinned N reasoning heads" with EVERY length equal to the static,
+#      and "by graft (window W)" on an attention-only kv_unified config
+#      (since 2026-12-04, reasoning_head_graft); "by full (<reason>)" names
+#      what refused the graft.
 #   5. NEVER TRUST AN EFFORT WITHOUT ITS SWAP LINE. A request whose point
 #      differs from the default must produce "🧠 reasoning head-swap →
 #      effort N -> P (...)" in the server log; its absence means a refusal
@@ -792,10 +795,34 @@ model:
   # head; step 3d). Warmup pins a system head per point whose line differs
   # from the default's, on a reserved seq band; sessions install at turn 0
   # and SPLICE mid-session; stateless completions swap the prompt head per
-  # request (zero re-prefill). The default point reuses SEQ_STATIC. Gate
-  # families stand the session half down. Actuator for the adaptive-
-  # reasoning router (agent/reasoning_router.py). Default: false
+  # request (zero re-prefill). The default point reuses SEQ_STATIC. Since
+  # 2026-12-04 a gate family keeps its non-thinking heads out of sessions
+  # (the gate closes those turns; dev/effort_line/HEAD_SWAP.md §7). Actuator
+  # for the adaptive-reasoning router (agent/reasoning_router.py).
+  # Default: false
   reasoning_head_swap: true
+  # [O] Type: bool — SHORT-WINDOW GRAFT PINS (2026-12-04; inference/
+  # head_graft.py, dev/effort_line/graft_probe/RESULTS.md). Each pinned head
+  # is assembled from the default head instead of a full prefill: the prefix
+  # before the first changed token is copied, the changed tokens plus
+  # reasoning_head_graft_window after them are evaluated, and every later
+  # position is copied. Near-exact (trajectory KL 0.0075 on gpt-oss-20b,
+  # 0.0015 on gemma-4-12b; quality judged level with the full head), a few
+  # ms instead of a head prefill, and under kv_unified each pinned level
+  # shares the default head's cells outside its window (a per-seat memory
+  # saving). Applies only where sound: not a hybrid, kv_unified true,
+  # full-size SWA caches, the head the default's length; otherwise the full
+  # build. The boot line says which and why: "🧠 pinned N reasoning heads by
+  # graft (window W): effort@P r/L tok recomputed ..." or "... by full
+  # (<reason>): ...". A family whose level ends the head (muse-glimmer,
+  # tekken, hunyuan3) recomputes its tail exactly and still shares the
+  # prefix. Default: true
+  reasoning_head_graft: true
+  # [O] Type: int >= 1 — tokens recomputed AFTER the last changed token of a
+  # grafted head. Measured need: 2 on gpt-oss-20b, 4 on gemma-4-12b; the
+  # one-token graft (no window) reasons like its source head, hence the floor
+  # of 1. Default: 16
+  reasoning_head_graft_window: 16
 
   # ── VISION (mtmd) ───────────────────────────────────────────────────────
   # Setting mmproj_path is what turns the vision endpoint on. Absent = the

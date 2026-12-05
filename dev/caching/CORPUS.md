@@ -174,7 +174,7 @@ exposure is temp/experiment configs (how hy3 failed) and any future naive flip.
 | M10 | Session flow fork | `resident_session_flow_fork` (**True**) | session turn 0 | resident, pool only | **allocates the 8-seq band even if never used** — the dominant hidden cost |
 | M11 | Session snapshots (hot) | `session_snapshot_max` (2), TTL 7200 | fan-out / ingest-once | resident + **pool only** (batched raises) | 2 seqs always; capacity-rejected, never evicted |
 | M12 | Snapshot replay fallback | same knobs | same | resident inactive | full re-prefill on fork [M: 1849 tok · 14.5 s vs 21 · 0.5 s hot] |
-| M13 | Reasoning head-swap | `reasoning_head_swap` (False) | 3 shapes (stateless / turn-0 / mid-session splice) | resident or batched; family levels; *(since 2026-12-04: effort points, the head follows the turn, no gate-family stand-down, never on a hybrid; §4.8)* | +k seqs [M: 0.62 ms/swap] |
+| M13 | Reasoning head-swap | `reasoning_head_swap` (False) | 3 shapes (stateless / turn-0 / mid-session splice) | resident or batched; family levels; *(since 2026-12-04: effort points, the head follows the turn, no gate-family stand-down, never on a hybrid; pins built by short-window graft where sound, `reasoning_head_graft`; §4.8)* | +k seqs [M: 0.62 ms/swap] |
 | M14 | Batched engine | `decode_mode: batched` | all, concurrently | resident+swa_full+kv_unified validated; non-hybrid *(until 2026-10-11: hybrids run the restricted profile, `HYBRID.md` §4)*; eager | n_seq_max = W+P+R; shared pool; admission + pressure ladder |
 | M15 | Windowing `_window_resident_seq` | none (`_WINDOW_GEN_RESERVE`=16384) | resident sessions | resident | free; **silently forgets old turns**; forbidden on snapshot-linked (hard error) |
 | M16 | Context refresh | `context_refresh_*` (75 req / 1800 s) | — | — | **the cache destroyer**: wipes flow band, demotes hot snapshots, kills live sessions; `_heal_instance` on decode −3 is the same wipe |
@@ -380,6 +380,24 @@ All on the box's 3090s through LLMVP's own binding.
 
 **Hybrids:** a turn-0 whole-sequence fork is exact; a splice loses the recurrent state (`HYBRID.md` §6). A graft
 inside a hybrid's head is not possible for the recurrent part.
+
+**Built into LLMVP (2026-12-04; unit-tested, the live check is owed):** M13's pins are now short-window grafts where
+that is sound.
+- `model.reasoning_head_graft` (default true) and `reasoning_head_graft_window` (default 16, minimum 1: tokens recomputed
+  after the last changed one). The operation is `llmvp/inference/head_graft.py`; the pool pins
+  (`_pin_reasoning_heads`) graft from SEQ_STATIC, the batched pins (`_pin_batched_heads`) from the default persona
+  head's band seq. The ledger ends as a full build leaves it.
+- Full build instead, logged once with the reason: a hybrid; `kv_unified: false` (llama.cpp aborts a partial
+  cross-stream `seq_cp`: `GGML_ASSERT` "only supported for full KV buffers"); a windowed SWA cache or per-sequence
+  window streams; a head whose token length differs from the default's (per head).
+- Boot line: `🧠 pinned N reasoning heads by graft (window 16): effort@P r/L tok recomputed, … | S head cells shared
+  with the default head | …`, or `… by full (<reason>): …`.
+- Memory: under kv_unified a pinned level holds only its recomputed cells (17 for a one-token level at window 16)
+  instead of the whole ~1.9k-token head. Estimated per context (per pool slot on the pool path, once on the batched
+  band): gpt-oss-120b ~128 MiB a pin (2 pins), gemma-4-31b ~1.6 GiB (1 pin, 880 KiB/token), muse-glimmer-30b
+  ~93 MiB a pin (3 pins; its level ends the head, so its tail is recomputed exactly).
+- Live check: `dev/effort_line/graft_pin_check.py` (pins built both ways by LLMVP's own pin function; next-token
+  max |Δlogit|, KL and a forced trajectory, beside the no-swap reference). Not yet run.
 
 ---
 

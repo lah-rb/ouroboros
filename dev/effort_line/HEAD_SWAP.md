@@ -4,6 +4,11 @@
 analysis as it stood before the change (line references are to the code of that morning); §7 records the change and
 the probe rerun.
 
+**Later still, 2026-12-04:** the pinned heads are now built as short-window grafts from the default head where that is
+sound (`model.reasoning_head_graft`, default on; window 16), and as full prefills otherwise; the boot line names the
+method and the reason. The swap rules below are unchanged. See [graft_probe/RESULTS.md](graft_probe/RESULTS.md) and
+`dev/caching/CORPUS.md` §4.8.
+
 The operator (2026-12-04, on QUESTIONS.md A6): "I need a little clarification for the issue with head swapping on
 these families. I have not seen any evidence that it actually needs to be gated. so I would like a full explaination
 and possibly tests before offering direction."
