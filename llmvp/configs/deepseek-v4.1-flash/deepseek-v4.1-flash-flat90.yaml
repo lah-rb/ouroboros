@@ -1,0 +1,19 @@
+# DeepSeek-V4.1-Flash at a FLAT effort 90 for its tier placement (operator 2026-12-04: "run deep seak for a tier
+# judgement on a flat 90 thinking with the same back stop Mimo v2.6 pro had with a top_phase of structural").
+#
+# Flat 90: thinking policy "on" serves default_effort's point for EVERY request (formats/effort.py, the D4 rule of
+# 2026-12-04), whatever effort a step asks for. deepseek41 serves 90 natively from its 1-100 range, so the cached head
+# and every turn carry "Reasoning Effort: 90" with the gate open. Exact (no lean), as the base config.
+#
+# Its own static-token bake: the head differs from the base config's (90 against 75), and the two must not overwrite
+# each other's data/*.tokens.bin.
+extends: deepseek-v4.1-flash
+model:
+  thinking: "on"
+  default_effort: 90
+knowledge:
+  tokens_bin: "./data/deepseek-v4.1-flash-flat90.tokens.bin"
+  token_limit: 16384
+tier:
+  league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league (does not follow extends)
+  status: not_yet_run

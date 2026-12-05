@@ -381,7 +381,7 @@ All on the box's 3090s through LLMVP's own binding.
 **Hybrids:** a turn-0 whole-sequence fork is exact; a splice loses the recurrent state (`HYBRID.md` §6). A graft
 inside a hybrid's head is not possible for the recurrent part.
 
-**Built into LLMVP (2026-12-04; unit-tested, the live check is owed):** M13's pins are now short-window grafts where
+**Built into LLMVP (2026-12-04; unit-tested; the live check passed 2026-12-05):** M13's pins are now short-window grafts where
 that is sound.
 - `model.reasoning_head_graft` (default true) and `reasoning_head_graft_window` (default 16, minimum 1: tokens recomputed
   after the last changed one). The operation is `llmvp/inference/head_graft.py`; the pool pins
@@ -397,7 +397,12 @@ that is sound.
   band): gpt-oss-120b ~128 MiB a pin (2 pins), gemma-4-31b ~1.6 GiB (1 pin, 880 KiB/token), muse-glimmer-30b
   ~93 MiB a pin (3 pins; its level ends the head, so its tail is recomputed exactly).
 - Live check: `dev/effort_line/graft_pin_check.py` (pins built both ways by LLMVP's own pin function; next-token
-  max |Δlogit|, KL and a forced trajectory, beside the no-swap reference). Not yet run.
+  max |Δlogit|, KL and a forced trajectory, beside the no-swap reference). **PASSED 2026-12-05** on gemma-4-12b, the
+  thinking head grafted from the off head:
+  - batched: 17 of 1,955 tokens recomputed, 1,938 cells shared, 28 ms against 717 ms; trajectory KL 0.0015 (no-swap
+    0.597); argmax 6/6;
+  - pool: 254 ms against 26.6 s; trajectory KL 0.0010 (no-swap 0.605); argmax 6/6.
+  [M]
 
 ---
 

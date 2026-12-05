@@ -141,7 +141,12 @@ Conditions:
 
 Not yet:
 - ~~built into LLMVP (pins are still full heads)~~ built 2026-12-04 (`model.reasoning_head_graft`, default on, window
-  16; `dev/caching/CORPUS.md` §4.8); its live check, [graft_pin_check.py](../graft_pin_check.py), is not yet run;
+  16; `dev/caching/CORPUS.md` §4.8). Its live check passed 2026-12-05 ([graft_pin_check.py](../graft_pin_check.py),
+  gemma-4-12b, the thinking head grafted from the off head through LLMVP's own pin function):
+  - batched path: 17 of 1,955 tokens recomputed and 1,938 cells shared; 28 ms against 717 ms; trajectory KL 0.0015
+    (max 0.031), argmax 6/6, no-swap reference 0.597;
+  - pool path: 254 ms against 26.6 s; trajectory KL 0.0010, argmax 6/6, no-swap 0.605;
+  - rows: `graft_pin_check_gemma-4-12b-3060_{batched,pool}_w16.json`;
 - measured with a long persona, where the saving is largest;
 - measured on a third family.
 
