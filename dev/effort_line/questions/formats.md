@@ -275,6 +275,8 @@ closes the gate on chatml (entry 1, which restores the pre-wave-1 behavior) and 
   today.
 - **Why:** outside my partition. Recorded so the stand-down rule does not silently block a future resident
   step-3.7 / qwen38 config.
+- **Resolved 2026-12-04** (QUESTIONS.md A6, dev/effort_line/HEAD_SWAP.md): the stand-down is removed. A session
+  turn's head follows the turn, and a gated family never installs a non-thinking point's head.
 
 ### 19. CALL — reference.yaml now documents the effort line
 

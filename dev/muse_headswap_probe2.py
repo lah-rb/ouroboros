@@ -21,7 +21,9 @@ import urllib.request
 ENDPOINT = "http://localhost:8008/graphql"
 
 PROMPTS = {
-    # Multi-step math with a definite answer (correct: 204).
+    # Multi-step math with a definite answer (correct: 821; this said 204 until
+    # 2026-12-04, which is wrong: recomputed by enumeration in
+    # dev/effort_line/head_switch_probe.py's closed-gate probe).
     "math": (
         "A staircase has 12 steps. You can climb 1, 2, or 3 steps at a time, "
         "but you may never take two 3-step climbs in a row. How many distinct "
