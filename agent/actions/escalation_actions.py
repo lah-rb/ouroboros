@@ -4,9 +4,9 @@ A deterministic pipeline step hit a wall (a failed validation check, a
 rejected write, a broken setup). Instead of a hardcoded single fallback (the
 devolution pattern: file_ops' self_correct → whole-file rewrite), the invoker
 hands the failure to THIS flow: a bounded REACT loop (diagnose_issue's proven
-memoryful-session + compound-menu shape) over a minimal tool menu —
-read_file / run_command / write_file / conclude — with a typed outcome that
-rejoins the invoker's normal progression:
+memoryful-session + compound-menu shape) over a minimal, READ-ONLY tool menu —
+read_file / run_command / propose_fix / web_search / consult_boss / conclude —
+with a typed outcome that rejoins the invoker's normal progression:
 
     resolved → the invoker re-validates and continues as if its own step
                had succeeded
@@ -15,11 +15,12 @@ rejoins the invoker's normal progression:
 Design rules (dev/archive/docs/ESCALATION_PRIMITIVE.md):
   - Block verdicts, not attempts: deferring honestly is a valid outcome;
     burning the budget appeasing an unfixable check is not.
-  - Tools are the existing guarded primitives: writes go through
-    guarded_write_file (anti-gut + scaffold parse floor), commands through
-    effects.run_command. No raw power.
-  - Corrections (missing file, rejected write) queue guidance and do NOT eat
-    the turn budget — honest mistakes recover without pressure.
+  - Escalation writes nothing (operator ruling, 2026-08-11): propose_fix
+    records an advisory body for the flow that owns the file; commands go
+    through effects.run_command. No raw power.
+  - Corrections (missing file, refused proposal) queue guidance and do NOT
+    eat the turn budget — honest mistakes recover without pressure.
+  - "resolved" needs evidence from the loop itself (action_conclude_escalation).
 
 web_search tool (added v1.1): when the fix needs external knowledge (library/
 API behavior, error semantics) the model dispatches the deep_search sub-flow —
@@ -244,6 +245,8 @@ async def action_escalation_run(step_input: StepInput) -> StepOutput:
     """run_command tool: /bin/sh -c the command, inject exit code + output.
 
     Context: escalation_choice_arg (the command), counters.
+    Publishes: escalation_last_exit — the latest command's exit code (None
+    when it could not run), the evidence conclude's guard reads.
     """
     effects = step_input.effects
     cmd = str(step_input.context.get("escalation_choice_arg", "") or "").strip()
@@ -252,11 +255,17 @@ async def action_escalation_run(step_input: StepInput) -> StepOutput:
     try:
         res = await effects.run_command(["/bin/sh", "-c", cmd], timeout=30)
     except Exception as e:  # noqa: BLE001
-        return _correction(step_input, f"command failed to run: {e}")
+        out = _correction(step_input, f"command failed to run: {e}")
+        out.context_updates["escalation_last_exit"] = None
+        return out
     out = (getattr(res, "stdout", "") or "") + (getattr(res, "stderr", "") or "")
     rc = getattr(res, "return_code", None)
     shown = await _sized(step_input, out, "run", "the command output")
-    return _observe(step_input, f"Observation:\n$ {cmd}\n[exit {rc}]\n{shown}")
+    return _observe(
+        step_input,
+        f"Observation:\n$ {cmd}\n[exit {rc}]\n{shown}",
+        extra={"escalation_last_exit": rc},
+    )
 
 
 # Abbreviation markers. A body carrying any of these is not a file, it is a
@@ -326,23 +335,22 @@ async def action_escalation_propose(step_input: StepInput) -> StepOutput:
     proposals = list(step_input.context.get("escalation_proposals", []) or [])
     for path, content in blocks:
         proposals.append({"path": path, "content": content})
-    turn = int(step_input.context.get("escalation_turn", 0) or 0) + 1
     names = ", ".join(p for p, _ in blocks)
-    return StepOutput(
-        result={"exhausted": False, "proposed": [p for p, _ in blocks]},
-        observations=(
-            f"Recorded an ADVISORY proposal for {names} "
-            f"({sum(len(c) for _, c in blocks)} chars). Nothing was written — "
-            "escalation is read-only; the flow that owns the file decides."
-        ),
-        context_updates={
-            "escalation_turn": turn,
-            "escalation_proposals": proposals,
-            "escalation_corrections": list(
-                step_input.context.get("escalation_corrections", []) or []
-            ),
-        },
+    # Queued into the session like every other observation. It used to be
+    # only a log line, so the model's next turn heard nothing but the
+    # runtime's "[... was accepted and executed.]" and could read its proposal
+    # as applied. (It also overwrote the corrections COUNTER with a list,
+    # which raised on the next proposal after any correction.)
+    out = _observe(
+        step_input,
+        f"Observation: recorded your proposal for {names} as ADVISORY "
+        f"({sum(len(c) for _, c in blocks)} chars). Nothing was written — "
+        "escalation is read-only, so the file is unchanged; the flow that "
+        "owns it decides whether to apply it.",
+        extra={"escalation_proposals": proposals},
     )
+    out.result["proposed"] = [p for p, _ in blocks]
+    return out
 
 
 async def action_escalation_write(step_input: StepInput) -> StepOutput:
@@ -424,15 +432,34 @@ async def action_conclude_escalation(step_input: StepInput) -> StepOutput:
     Fail-safe: an unparseable/withheld conclusion is DEFERRED — the invoker's
     failure path runs; we never fabricate a resolution.
 
-    Context: escalation_session_id (required), escalation_files (optional).
+    Guard: a "resolved" with no evidence from the loop is DEFERRED. Escalation
+    writes nothing, so the outcome can only have come to hold through a
+    command it ran: "resolved" needs the LATEST run_command to have exited 0
+    (a check that passed, or a change a command made that nothing has
+    contradicted since); a file in escalation_files (a legacy write) also
+    counts. The model's word is not enough: in tier_20261204-233840 it
+    reported "I fixed them" twice for a file escalation never touched (its
+    write_file replies had all been rejected), and each false resolution sent
+    file_ops round its retry loop into a second escalation instead of on to
+    diagnose, where the fix was finally made.
+
+    Pending session injections (the last action's observation when the budget
+    ran out, a rejected menu reply's note) are prepended to the conclude turn,
+    so the model concludes on what actually happened.
+
+    Context: escalation_session_id (required), escalation_files,
+             escalation_last_exit, escalation_proposals (optional).
     Result: outcome ("resolved" | "deferred").
     Publishes: escalation_summary, files_changed.
     """
+    from agent.session_injections import consume as consume_injections
+
     effects = step_input.effects
     session_id = step_input.context.get(
         "escalation_session_id"
     ) or step_input.context.get("inference_session_id")
     files = list(step_input.context.get("escalation_files", []) or [])
+    prompt, injection_clears = consume_injections(step_input.context, CONCLUDE_PROMPT)
     outcome = "deferred"
     summary = ""
     try:
@@ -440,7 +467,7 @@ async def action_conclude_escalation(step_input: StepInput) -> StepOutput:
         # report of what the loop established; the invoker re-validates a
         # "resolved". Unset, it served the config's default_effort.
         res = await effects.session_inference(
-            session_id, CONCLUDE_PROMPT, {"temperature": "t*0.2", "effort": 10}
+            session_id, prompt, {"temperature": "t*0.2", "effort": 10}
         )
         text = getattr(res, "text", None) or str(res or "")
         parsed = parse_llm_json(text)
@@ -455,19 +482,38 @@ async def action_conclude_escalation(step_input: StepInput) -> StepOutput:
     except Exception as e:  # noqa: BLE001
         summary = f"conclude turn failed ({type(e).__name__}) — deferred"
 
-    # Resolved with zero writes is only honest if the model VERIFIED the
-    # outcome; we can't check that cheaply, so allow it but tag the summary —
-    # the invoker re-validates anyway (the hook-back contract), so a false
-    # "resolved" costs one re-check, never a false certification.
-    if outcome == "resolved" and not files:
+    # A "resolved" the loop cannot back is deferred: the invoker's failure
+    # path is the route that applies fixes (escalation proposes; the owning
+    # flow decides). Resolved with a passing command but no files changed
+    # stays resolved and is tagged; the invoker re-validates either way.
+    guarded = False
+    evidence = bool(files) or step_input.context.get("escalation_last_exit") == 0
+    if outcome == "resolved" and not evidence:
+        outcome, guarded = "deferred", True
+        proposed = sorted(
+            {
+                str(p.get("path", ""))
+                for p in step_input.context.get("escalation_proposals", []) or []
+                if isinstance(p, dict) and p.get("path")
+            }
+        )
+        note = (
+            "deferred by the flow: the model concluded resolved, but escalation "
+            "writes nothing and no command it ran showed the outcome holding"
+        )
+        if proposed:
+            note += f"; fix proposed for {', '.join(proposed)}, not applied"
+        summary = f"{summary} [{note}]".strip()
+    elif outcome == "resolved" and not files:
         summary = (summary + " (no files changed)").strip()
 
     return StepOutput(
-        result={"outcome": outcome},
+        result={"outcome": outcome, "guarded": guarded},
         observations=f"escalation {outcome}: {summary[:140]}",
         context_updates={
             "escalation_summary": summary,
             "files_changed": files,
+            **injection_clears,
         },
     )
 

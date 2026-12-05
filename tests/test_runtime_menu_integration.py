@@ -283,6 +283,12 @@ async def test_menu_invalid_choice_key_treated_as_unparseable(
 
     assert out.result["turn_outcome"] == "no_answer"
     assert effects.calls_made == 2
+    # The retry is never the identical prompt: it names the rejected choice
+    # and the valid keys (a stateless retry has no context to show it why).
+    first, retry = effects.prompts_seen
+    assert retry != first
+    assert "chose 'nonexistent.py'" in retry and "nothing was done" in retry
+    assert "Valid options: file_a.py." in retry
 
 
 # ──────────────────────────────────────────────────────────────────────

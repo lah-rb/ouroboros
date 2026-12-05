@@ -87,16 +87,67 @@ def project_file_context(mission: MissionState, params: dict) -> dict:
 
     Centered on one target file with architecture-guided context:
       - Target file: full content + symbol table
-      - Import dependencies: responsibility + imported symbol bodies
+      - Import dependencies: responsibility + imported symbol bodies, the
+        whole file when it fits (see ``_build_import_deps``)
       - Data files: full content when data_shapes link to target
       - Reverse deps: responsibility + what they need from us
       - Contracts: interfaces and data_shapes
+      - The mission brief every file needs whatever it is: the objective,
+        the capability list derived from it, the architect's notes and the
+        content canon (see ``_mission_brief``)
 
     When target_file is empty, returns project-wide architecture context
     suitable for diagnosis without a specific file target.
 
     Schema shape: see state.cue file_context documentation.
     """
+    ctx = _file_context(mission, params)
+    ctx.update(_mission_brief(mission, mission.architecture))
+    return ctx
+
+
+def _mission_brief(mission: MissionState, arch: Any) -> dict:
+    """What every per-file author needs from the mission and its design,
+    whatever the file: the objective verbatim (the user-facing capabilities
+    and commands), the capability list the design derived from it (the
+    functional goals: the fallback when the objective is too long to show
+    whole), the architect's notes, and the content canon of every data file.
+
+    The batch blueprint always carried the objective, the notes and the
+    content briefs; only the per-file path dropped them. On
+    tier_20261204-233840 (dev/TIER_EXAM_deepseek-v4.1-flash-flat90_2026-12-05.md
+    §1–3) the agent built files one at a time after the batch failed, and:
+    parser.py shipped without six of the verbs the objective names while
+    help advertised them; the note "load_game validates version and types"
+    never reached game_state.py's prompt; combat.py's prompt named no item,
+    effect or monster behaviour, and the model looped on it for 325 minutes.
+
+    The canon is project-wide, like the state contracts: any module may name
+    a data file's entities (combat names monsters, main names the start),
+    and a brief is a paragraph. The data shapes' structure and exemplar stay
+    filtered by relevance (``_data_shape_relevant``).
+    """
+    canon = []
+    for ds in getattr(arch, "data_shapes", None) or []:
+        brief = (getattr(ds, "content_brief", "") or "").strip()
+        if brief:
+            canon.append(
+                {"file": ds.file, "consumed_by": ds.consumed_by, "content_brief": brief}
+            )
+    return {
+        "objective": mission.objective or "",
+        "capabilities": [
+            g.description
+            for g in mission.goals
+            if g.type == "functional" and (g.description or "").strip()
+        ],
+        "design_notes": (getattr(arch, "notes", "") or "") if arch else "",
+        "content_canon": canon,
+    }
+
+
+def _file_context(mission: MissionState, params: dict) -> dict:
+    """The file-centred part of ``project_file_context``."""
     target_file = params.get("target_file", "")
     arch = mission.architecture
     working_dir = mission.config.working_directory
@@ -581,7 +632,11 @@ def project_setup_context(mission: MissionState, params: dict) -> dict:
 
 
 def _empty_file_context(target_file: str) -> dict:
-    """Return an empty file_context shell when no architecture exists."""
+    """Return an empty file_context shell when no architecture exists.
+
+    The mission brief (objective, capabilities) is merged on top by
+    ``project_file_context``: a mission without an architecture still has
+    an objective."""
     return {
         "target_file": target_file,
         "target_content": "",
@@ -792,15 +847,29 @@ def _build_import_deps(
 ) -> list[dict]:
     """Build import dependency list with smart content selection.
 
-    Strategy: include the specific symbols we import, not the whole file.
-    For small files (< 200 lines), include full content.
-    Falls back to full content if tree-sitter is unavailable.
+    Strategy: small files (<= 200 lines) are included whole. A larger file
+    carries the bodies of the symbols we import AND, when it fits, its whole
+    content as well (the whole-if-it-fits rule, agent/context_fit.py): the
+    whole dependency content of the target, small files included, stays
+    within one read's share of the serving window. Falls back to full
+    content if symbol extraction fails.
+
+    Why whole: the imported symbols are rarely all a file needs from a
+    dependency. combat.py imported World, Monster and Boss from a 290-line
+    world.py and saw only those three class bodies, never the body of
+    build_world, so it had no item, monster or boss in front of it and
+    looped on the questions the world already answered
+    (tier_20261204-233840, 325 model-minutes). Renderers that show a file
+    whole prefer ``content``; the architecture spec keeps the imported
+    bodies (render_file_context), so the added text is shown once.
 
     When the architecture has no module (or an empty ``imports_from``) for
     the target, the map is derived from the target's actual import
     statements instead of returning [] — see
     ``_derive_imports_from_source``.
     """
+    from agent.context_fit import share_chars
+
     imports_map: dict[str, list[str]] = {}
     if target_mod and getattr(target_mod, "imports_from", None):
         imports_map = target_mod.imports_from
@@ -809,6 +878,12 @@ def _build_import_deps(
     if not imports_map:
         return []
 
+    # One read's share of the window for the dependency content as a whole.
+    # Files already shown whole (small ones, failed extractions) count
+    # against it and are never cut (they never were); the large files are
+    # then made whole in import order while the total stays within it.
+    whole_used = 0
+    promotable: list[tuple[dict[str, Any], str]] = []
     import_deps = []
     for dep_module_name, imported_symbols in imports_map.items():
         dep_file, dep_resp, dep_defines = _module_name_to_file(
@@ -847,18 +922,28 @@ def _build_import_deps(
             if line_count <= 200:
                 # Small file — include fully
                 dep_entry["content"] = dep_content
+                whole_used += len(dep_content)
             else:
-                # Large file — extract only the imported symbols' bodies
+                # Large file — the imported symbols' bodies, and the whole
+                # file too while the dependency content fits the share
                 symbol_bodies = _extract_imported_symbol_bodies(
                     dep_file, dep_content, list(imported_symbols)
                 )
                 if symbol_bodies:
                     dep_entry["symbol_bodies"] = symbol_bodies
+                    promotable.append((dep_entry, dep_content))
                 else:
                     # Fallback: include full content if extraction failed
                     dep_entry["content"] = dep_content
+                    whole_used += len(dep_content)
 
         import_deps.append(dep_entry)
+
+    whole_budget = share_chars()
+    for dep_entry, dep_content in promotable:
+        if whole_used + len(dep_content) <= whole_budget:
+            dep_entry["content"] = dep_content
+            whole_used += len(dep_content)
 
     return import_deps
 

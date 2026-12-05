@@ -84,14 +84,20 @@ MIGRATED = [
         1481,
         "8e73508214",
     ),
+    # Re-frozen 2026-12-05 (both): ESCALATION IS READ-ONLY. The seed still
+    # offered "write a file" and the conclude prompt asked about "your applied
+    # change", four months after the 08-11 ruling retired the write. In
+    # tier_20261204-233840 the model chose the retired write_file four times a
+    # session and then concluded "resolved" for a file it never changed. Text
+    # change only; the seed's KV head takes a new key with it.
     (
         "personas/escalation_seed",
         "escalation_actions",
         "SYSTEM_PROMPT",
-        922,
-        "9583884a24",
+        1007,
+        "b4035d1c6b",
     ),
-    ("escalate/conclude", "escalation_actions", "CONCLUDE_PROMPT", 521, "878ba1a0f6"),
+    ("escalate/conclude", "escalation_actions", "CONCLUDE_PROMPT", 651, "56c0c7fff3"),
     # Re-frozen 2026-08-16: PREFILL POSITION. The standing session conduct
     # (PTY vs shell, the worked example, PERSISTENCE, COMPLETENESS) moved here
     # from run_in_terminal/plan_interaction_rules. That template is re-sent on

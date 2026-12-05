@@ -4,11 +4,16 @@ content: |
   must:
 
   - Fully satisfy the task description above
+  - Deliver every part of the project objective that falls to this
+    file: each command, option and behaviour the objective names that
+    this file handles, under the name the objective gives it
   - Honor every signature, type, and field in the data contracts —
     these are the observable surface the rest of the system expects
   - Work with the existing files as shown in their excerpts —
     imports, call conventions, shared utilities
-  - Fit cleanly into the architecture sketched above
+  - Fit cleanly into the architecture sketched above, and follow the
+    design decisions: the architecture notes, and the content canon's
+    names wherever this file refers to its entities
 
   Write production-quality code — every function complete, every import
   correct, every branch realized. No placeholders, no TODOs, no

@@ -74,6 +74,90 @@ class TestImportDepsFallback:
         assert pj._build_import_deps(_Arch(), "/nowhere", None, "m.py", "x = 1\n") == []
 
 
+class TestLargeDepWholeIfItFits:
+    """A large dependency is shown whole when the target's dependency
+    content fits one read's share of the window (agent/context_fit.py).
+
+    tier_20261204-233840: combat.py imported World, Monster and Boss from a
+    290-line world.py and saw only those class bodies, never build_world,
+    so its prompt held no item, monster or boss; the model looped on it
+    for 325 minutes.
+    """
+
+    BIG = UI_PY + "".join(f"\nLEVEL_{i} = {i}\n" for i in range(5))
+
+    @staticmethod
+    def _deps(tmp_path, target_src: str):
+        class _Arch:
+            modules: list = []
+
+        return pj._build_import_deps(
+            _Arch(), str(tmp_path), None, "engine.py", target_src
+        )
+
+    def test_fits_the_share_whole_and_keeps_the_bodies(self, tmp_path, monkeypatch):
+        import agent.context_fit as cf
+
+        monkeypatch.setattr(cf, "_last_window", None)  # assumed 32k: ~25k chars
+        assert self.BIG.count("\n") + 1 > 200
+        (tmp_path / "ui.py").write_text(self.BIG)
+        (d,) = self._deps(tmp_path, ENGINE_PY)
+        assert d["content"] == self.BIG
+        assert "UI" in d["symbol_bodies"]  # the architecture spec's view stays
+
+    def test_over_the_share_keeps_the_imported_bodies_only(self, tmp_path, monkeypatch):
+        import agent.context_fit as cf
+
+        monkeypatch.setattr(cf, "_last_window", 2000)  # ~1,538 chars
+        (tmp_path / "ui.py").write_text(self.BIG)
+        (d,) = self._deps(tmp_path, ENGINE_PY)
+        assert "content" not in d
+        assert "UI" in d["symbol_bodies"]
+
+    def test_small_files_count_against_the_share_in_any_import_order(
+        self, tmp_path, monkeypatch
+    ):
+        """The small file is imported AFTER the large one and still counts:
+        promotion is decided once every whole file is known, and the small
+        file itself is never cut."""
+        import agent.context_fit as cf
+
+        share = cf.share_chars(6000)
+        monkeypatch.setattr(cf, "_last_window", 6000)
+        (tmp_path / "ui.py").write_text(self.BIG)
+        small = "".join(f"V{i} = {i}\n" for i in range(150))
+        (tmp_path / "util.py").write_text(small)
+        assert len(self.BIG) <= share < len(self.BIG) + len(small)
+        deps = self._deps(tmp_path, "from ui import UI\nfrom util import V1\n")
+        by_file = {d["file"]: d for d in deps}
+        assert by_file["util.py"]["content"] == small
+        assert "content" not in by_file["ui.py"]
+
+    def test_excerpts_show_it_whole_and_the_spec_keeps_the_bodies(self):
+        """Shown once: the dependency excerpts prefer the whole file, the
+        architecture spec keeps the imported bodies it always showed."""
+        from agent.renderers import render_file_context
+
+        ctx = {
+            "target_file": "engine.py",
+            "import_deps": [
+                {
+                    "file": "ui.py",
+                    "content": self.BIG,
+                    "symbol_bodies": {"UI.display_title": "def display_title..."},
+                    "symbols": [],
+                }
+            ],
+            "data_file_contents": {},
+        }
+        excerpts = render_dependency_excerpts({"source": ctx}, {})
+        assert "──── ui.py ────" in excerpts and "LEVEL_4 = 4" in excerpts
+        assert "(imported symbols)" not in excerpts
+        spec = render_file_context({"source": ctx}, {})
+        assert "--- Imported symbols from ui.py ---" in spec
+        assert "LEVEL_4 = 4" not in spec
+
+
 class TestRendererSignatures:
     def test_large_dep_shows_bodies_and_all_signatures(self):
         ctx = {

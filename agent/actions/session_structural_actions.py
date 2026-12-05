@@ -301,9 +301,13 @@ async def action_open_structural_session(step_input: StepInput) -> StepOutput:
       * the seed rides `session_injections`, consumed once before the first
         turn's retry loop rather than re-sent per turn.
 
-    The seed is the SAME blueprint the batch prompt gets
-    (`render_batch_blueprint`), so the two modes start from identical
-    information and the A/B measures the walk, not the briefing.
+    The seed is the SAME brief the batch prompt gets — the objective under
+    "## Task" (prompts/build_structure/task.yaml) and the blueprint
+    (`render_batch_blueprint`) — so the two modes start from identical
+    information and the A/B measures the walk, not the briefing. The seed
+    carried the blueprint alone until 2026-12-05: the objective's command
+    and capability list reached no file written in session mode (the
+    per-file create prompt had the same gap, tier_20261204-233840).
     """
     from agent.renderers import render_batch_blueprint
     from agent.session_injections import queue as queue_injection
@@ -332,11 +336,14 @@ async def action_open_structural_session(step_input: StepInput) -> StepOutput:
             observations=f"Failed to open structural session: {e}",
         )
 
+    objective = (getattr(mission, "objective", "") or "").strip()
     seed = (
         "You are about to write a project one file at a time, in dependency "
         "order. Every file you write stays in front of you, so each later file "
         "must bind to the names the earlier ones actually declared — not to a "
-        "plausible variant of them.\n\n" + blueprint
+        "plausible variant of them.\n\n"
+        + (f"## Task\n{objective}\n\n" if objective else "")
+        + blueprint
     )
     context_updates: dict[str, Any] = {
         "structural_session_id": session_id,

@@ -64,9 +64,17 @@ MAX_DISTINCT_RATIO = 0.125
 # a ~3.2KB / ~800-token deliberation cycle repeated 47x, whose 8KB
 # ratio plateaued at 0.29 while the 32KB ratio fell to 0.036 (trips at
 # ~12k tokens, ~8 min before the agent watchdog's raw ceiling).
+# The 128KB tier catches periods up to ~16KB. Live failure
+# (DeepSeek-V4.1-Flash at flat effort 90, tier_20261204-233840): a
+# combat.py create turn re-drafted its answer inside the reasoning in an
+# exact ~7.2KB cycle, a ratio of ~0.22 at 32KB, so it ran 105,608 and
+# 67,527 tokens (191 and 115 min) undetected
+# (dev/TIER_EXAM_deepseek-v4.1-flash-flat90_2026-12-05.md). At 128KB that
+# cycle measures ~0.06 and trips once ~112KB of it has accumulated.
 WINDOW_TIERS = (
     (WINDOW_BYTES, MAX_DISTINCT_RATIO),
     (32768, MAX_DISTINCT_RATIO),
+    (131072, MAX_DISTINCT_RATIO),
 )
 
 # Capture at most this much text per dump — enough to see the loop

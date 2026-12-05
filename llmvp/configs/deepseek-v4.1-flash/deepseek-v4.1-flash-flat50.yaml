@@ -1,0 +1,18 @@
+# DeepSeek-V4.1-Flash at a FLAT effort 50 for its second tier arm (operator 2026-12-05: "This was a much rougher start
+# for the v4.1 than I expected from bench and index assessments. Let's see how it does at thinking 50 flat after the
+# fixes are in."). The first arm (flat 90, deepseek-v4.1-flash-flat90.yaml) lost 394 of 490 minutes to reasoning loops
+# (dev/TIER_EXAM_deepseek-v4.1-flash-flat90_2026-12-05.md); the fixes since: a 128KB long-cycle tier, the escalate
+# loop, and the create prompts' missing objective and world detail.
+#
+# Flat 50: thinking policy "on" serves default_effort's point for EVERY request (the D4 rule): every head and turn
+# carry "Reasoning Effort: 50" with the gate open. Exact (no lean), as the base config. Its own static-token bake.
+extends: deepseek-v4.1-flash
+model:
+  thinking: "on"
+  default_effort: 50
+knowledge:
+  tokens_bin: "./data/deepseek-v4.1-flash-flat50.tokens.bin"
+  token_limit: 16384
+tier:
+  league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league (does not follow extends)
+  status: not_yet_run

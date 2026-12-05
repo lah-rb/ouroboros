@@ -494,6 +494,27 @@ async def test_the_walk_follows_creation_order():
 
 
 @pytest.mark.asyncio
+async def test_the_seed_carries_the_objective_like_the_batch_prompt():
+    """The batch prompt opens on the objective (build_structure/task) and
+    then the blueprint; the session seed carried the blueprint alone, so
+    the objective's command list reached no file written in session mode
+    (the per-file create prompt had the same gap, tier_20261204-233840)."""
+    from agent.actions.session_structural_actions import (
+        action_open_structural_session,
+    )
+    from agent.session_injections import peek
+
+    m = _mission(["parser.py", "main.py"], notes="The parser owns the verbs.")
+    m.objective = "Write a CLI with the commands add, list and quit."
+    out = await action_open_structural_session(_si(MockEffects(), mission=m))
+    assert out.result["session_started"] is True
+    (seed,) = peek(out.context_updates)
+    assert "## Task\nWrite a CLI with the commands add, list and quit." in seed
+    assert seed.index("## Task") < seed.index("---PROJECT BLUEPRINT---")
+    assert "Architecture notes: The parser owns the verbs." in seed
+
+
+@pytest.mark.asyncio
 async def test_the_walk_terminates_on_an_empty_architecture():
     m = _mission([])
     out = await action_session_next_file(_si(MockEffects(), mission=m))

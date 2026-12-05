@@ -1238,6 +1238,14 @@
             },
             {
               "type": "problem",
+              "ref": {
+                "$ref": "context.objective_brief"
+              },
+              "title": "Project objective",
+              "required": false
+            },
+            {
+              "type": "problem",
               "template": "create_file/task",
               "required": false
             },
@@ -1259,6 +1267,14 @@
               "ref": {
                 "$ref": "context.architecture_spec"
               },
+              "required": false
+            },
+            {
+              "type": "context_files",
+              "ref": {
+                "$ref": "context.design_canon"
+              },
+              "title": "Design decisions",
               "required": false
             },
             {
@@ -1312,6 +1328,24 @@
                 "$ref": "input.file_context"
               }
             }
+          },
+          {
+            "formatter": "render_objective_brief",
+            "output_key": "objective_brief",
+            "params": {
+              "source": {
+                "$ref": "input.file_context"
+              }
+            }
+          },
+          {
+            "formatter": "render_design_canon",
+            "output_key": "design_canon",
+            "params": {
+              "source": {
+                "$ref": "input.file_context"
+              }
+            }
           }
         ],
         "config": {},
@@ -1339,6 +1373,14 @@
             },
             {
               "type": "problem",
+              "ref": {
+                "$ref": "context.objective_brief"
+              },
+              "title": "Project objective",
+              "required": false
+            },
+            {
+              "type": "problem",
               "template": "create_file/task",
               "required": false
             },
@@ -1360,6 +1402,14 @@
               "ref": {
                 "$ref": "context.architecture_spec"
               },
+              "required": false
+            },
+            {
+              "type": "context_files",
+              "ref": {
+                "$ref": "context.design_canon"
+              },
+              "title": "Design decisions",
               "required": false
             },
             {
@@ -1408,6 +1458,24 @@
           {
             "formatter": "render_data_contracts",
             "output_key": "data_contract_block",
+            "params": {
+              "source": {
+                "$ref": "input.file_context"
+              }
+            }
+          },
+          {
+            "formatter": "render_objective_brief",
+            "output_key": "objective_brief",
+            "params": {
+              "source": {
+                "$ref": "input.file_context"
+              }
+            }
+          },
+          {
+            "formatter": "render_design_canon",
+            "output_key": "design_canon",
             "params": {
               "source": {
                 "$ref": "input.file_context"
@@ -14199,7 +14267,7 @@
       },
       "work": {
         "action": "inference",
-        "description": "Pick one action: read a file, run a command, write a fix, or conclude",
+        "description": "Pick one action: read a file, run a command, propose a fix, research, consult, or conclude",
         "context": {
           "required": [
             "escalation_session_id"
@@ -14367,7 +14435,8 @@
         },
         "publishes": [
           "escalation_turn",
-          "escalation_corrections"
+          "escalation_corrections",
+          "escalation_last_exit"
         ],
         "effects": [],
         "terminal": false
@@ -14573,14 +14642,16 @@
       },
       "conclude": {
         "action": "conclude_escalation",
-        "description": "One conclude turn \u2192 outcome resolved | deferred (fail-safe: deferred)",
+        "description": "One conclude turn \u2192 outcome resolved | deferred (fail-safe: deferred; resolved needs a passing command)",
         "context": {
           "required": [
             "escalation_session_id"
           ],
           "optional": [
             "escalation_files",
-            "inference_session_id"
+            "inference_session_id",
+            "escalation_last_exit",
+            "escalation_proposals"
           ]
         },
         "params": {},

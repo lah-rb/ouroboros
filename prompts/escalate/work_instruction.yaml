@@ -2,7 +2,7 @@ id: escalate/work_instruction
 content: |
   Turn {context.escalation_turn} of 6.
 
-  Each turn you pick ONE action: `read_file`, `run_command`, `write_file`,
+  Each turn you pick ONE action: `read_file`, `run_command`, `propose_fix`,
   `web_search`, `consult_boss`, or `conclude`.
 
   Response format:
@@ -11,10 +11,17 @@ content: |
       {"choice": "read_file", "path": "<path>:/<pointer>"}    (one data entry)
       {"choice": "read_file", "path": "<path>:<first>-<last>"} (a line range)
       {"choice": "run_command", "command": "<exact shell command>"}
-      {"choice": "write_file", "path": "<workspace-relative path>"}
+      {"choice": "propose_fix", "path": "<workspace-relative path>"}
       {"choice": "web_search", "question": "<specific external question>"}
       {"choice": "consult_boss", "question": "<situation summary + your question>"}
       {"choice": "conclude"}
+
+  You cannot write or edit files from here: escalation is read-only. When
+  you have found the fix, choose `propose_fix`. It records your fix for the
+  flow that owns the file, and that flow applies it; nothing you propose
+  reaches disk. Then `conclude` deferred and name the fix in the summary.
+  Conclude resolved only when the expected outcome already holds and a
+  command you ran here shows it.
 
   Use `web_search` only for knowledge you cannot get from the repo itself
   (library/API behavior, an error's meaning, a spec detail) — it researches
@@ -26,19 +33,19 @@ content: |
   what you have tried and what you believe is happening; a vague question
   gets a vague answer.
 
-  For `write_file`, this SAME response must also contain the COMPLETE new
-  file content in a fenced code block whose first line is the file marker:
+  For `propose_fix`, this SAME response must also contain the COMPLETE
+  proposed file content in a fenced code block whose first line is the file
+  marker:
 
-      {"choice": "write_file", "path": "src/module.py"}
+      {"choice": "propose_fix", "path": "src/module.py"}
       ```python
       # === FILE: src/module.py ===
       ...the complete file content...
       ```
 
-  Partial content is not applied — the fence replaces the whole file, so
-  include everything the file must contain. For a Markdown (.md) file use a
-  FOUR-backtick outer fence (````) so the file's own ``` blocks survive. Guarded writes reject a gutting
-  rewrite or a config file that no longer parses; if a write is rejected,
-  read the rejection and make a smaller, valid change instead.
+  A proposal that abbreviates ("rest of file unchanged" or "(unchanged)" in
+  place of code) is refused: whoever applies it cannot tell what was left
+  out. For a Markdown (.md) file use a FOUR-backtick outer fence (````) so
+  the file's own ``` blocks survive.
 
-  Emit the one JSON action first; only `write_file` carries a fence after it.
+  Emit the one JSON action first; only `propose_fix` carries a fence after it.

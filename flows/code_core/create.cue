@@ -62,12 +62,25 @@ create: #FlowDefinition & {
 
 		// Shared turn shape for generate_content and generate_tests.
 		// They share everything except the instruction template.
+		//
+		// The objective and the design decisions ride in every create
+		// prompt (2026-12-05). The batch blueprint always carried them; the
+		// per-file prompt carried only the module's responsibility, so on
+		// tier_20261204-233840 parser.py shipped without six of the verbs
+		// the objective names, the note "load_game validates version and
+		// types" never reached game_state.py, and combat.py, whose prompt
+		// named no item, effect or monster behaviour, looped for 325
+		// minutes (dev/TIER_EXAM_deepseek-v4.1-flash-flat90_2026-12-05.md
+		// §1–3). The objective comes before the per-file task, so every
+		// create of a mission shares it as a prompt prefix.
 		let _pre_instruction_sections = [
 			{type: "role", template:          "personas/code_author"},
+			{type: "problem", ref:            {$ref: "context.objective_brief"}, title: "Project objective"},
 			{type: "problem", template:       "create_file/task"},
 			{type: "target_entity", ref:      {$ref: "input.target_file_path"}, title: "Target file"},
 			{type: "dependencies", template:  "create_file/dependencies"},
 			{type: "context_files", ref:      {$ref: "context.architecture_spec"}},
+			{type: "context_files", ref:      {$ref: "context.design_canon"}, title: "Design decisions"},
 		]
 
 		let _generate_step = {
@@ -91,6 +104,13 @@ create: #FlowDefinition & {
 					params: source:                                  {$ref: "input.file_context"}},
 				{formatter: "render_data_contracts", output_key: "data_contract_block"
 					params: source:                             {$ref: "input.file_context"}},
+				// Each fitted to one read's share of the window inside the
+				// formatter (agent/context_fit.py): whole when it fits,
+				// otherwise named or outlined, never cut.
+				{formatter: "render_objective_brief", output_key: "objective_brief"
+					params: source:                             {$ref: "input.file_context"}},
+				{formatter: "render_design_canon", output_key: "design_canon"
+					params: source:                         {$ref: "input.file_context"}},
 			]
 			publishes: ["inference_response"]
 		}

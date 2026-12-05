@@ -452,11 +452,17 @@ def render_dependency_excerpts(params: dict, namespaces: dict) -> str:
         if not dep_file:
             continue
 
-        # Prefer symbol_bodies (selective), fall back to content (full)
+        # The whole file when the projection carries it (small files, and
+        # large ones that fit the window's share — _build_import_deps);
+        # otherwise the imported bodies plus every other signature.
         symbol_bodies = dep.get("symbol_bodies", {})
         content = dep.get("content", "")
 
-        if symbol_bodies:
+        if content:
+            lines.append(f"──── {dep_file} ────")
+            lines.append(content)
+            lines.append("")
+        elif symbol_bodies:
             lines.append(f"──── {dep_file} (imported symbols) ────")
             for sym_name, body in symbol_bodies.items():
                 lines.append(body)
@@ -479,10 +485,6 @@ def render_dependency_excerpts(params: dict, namespaces: dict) -> str:
             if other_sigs:
                 lines.append(f"(all other definitions in {dep_file}:)")
                 lines.extend(other_sigs)
-            lines.append("")
-        elif content:
-            lines.append(f"──── {dep_file} ────")
-            lines.append(content)
             lines.append("")
 
     # Also include data file contents if present
@@ -591,6 +593,126 @@ def render_data_contracts(params: dict, namespaces: dict) -> str:
     lines.append("---END DATA CONTRACTS---")
 
     return "\n".join(lines)
+
+
+# ── Mission brief renderers (per-file authoring) ─────────────────────
+#
+# What a file's author needs from the mission and the design whatever the
+# file: the objective, the architect's notes and the content canon. The
+# batch blueprint always carried them; the per-file create prompt did not,
+# until tier_20261204-233840 (dev/TIER_EXAM_deepseek-v4.1-flash-flat90_
+# 2026-12-05.md §1–3) built a parser without six of the objective's verbs
+# and looped 325 minutes on a combat module whose prompt named no item,
+# effect or monster behaviour.
+
+
+def render_objective_brief(params: dict, namespaces: dict) -> str:
+    """The mission objective for a per-file author: the user-facing
+    capabilities and commands the whole project must deliver.
+
+    Whole when it fits one read's share of the serving window (the
+    whole-if-it-fits rule, agent/context_fit.py). Over the share, the
+    capability list the design derived from it (the functional goals, one
+    per line) stands in under a line saying so; with no such list, the
+    objective's line outline. Never a silent cut.
+
+    Input: file_context projection dict (objective, capabilities).
+    Output key: objective_brief
+    """
+    from agent.context_fit import share_chars, text_index
+
+    ctx = params.get("source")
+    if not ctx or not isinstance(ctx, dict):
+        return ""
+    objective = (ctx.get("objective") or "").strip()
+    if not objective:
+        return ""
+    budget = share_chars()
+    if len(objective) <= budget:
+        return objective
+    too_long = (
+        "(The objective is too long to show whole here: it is over one "
+        "read's share of this model's window. "
+    )
+    capabilities = [
+        str(c).strip() for c in ctx.get("capabilities") or [] if str(c).strip()
+    ]
+    listing = "\n".join(f"- {c}" for c in capabilities)
+    if capabilities and len(listing) <= budget:
+        return (
+            too_long + "These are the capabilities the design derived from "
+            "it, one per line:)\n" + listing
+        )
+    return too_long + "Its outline:)\n" + text_index(objective)
+
+
+def render_design_canon(params: dict, namespaces: dict) -> str:
+    """The design's decisions every file follows: the architect's notes,
+    and the content canon of each data file (its names, places, entities).
+
+    The canon is the text the batch blueprint renders verbatim
+    (render_batch_blueprint). Each block is shown whole while the total
+    fits one read's share of the serving window (agent/context_fit.py); a
+    block past it is named, never cut.
+
+    Input: file_context projection dict (design_notes, content_canon).
+    Output key: design_canon
+    """
+    from agent.context_fit import share_chars
+
+    ctx = params.get("source")
+    if not ctx or not isinstance(ctx, dict):
+        return ""
+
+    blocks: list[tuple[str, str]] = []
+    notes = (ctx.get("design_notes") or "").strip()
+    if notes:
+        blocks.append(
+            (
+                "the architecture notes",
+                "Architecture notes (the architect's decisions; they bind "
+                "every file):\n" + notes,
+            )
+        )
+    for entry in ctx.get("content_canon") or []:
+        if not isinstance(entry, dict):
+            continue
+        path = (entry.get("file") or "").strip()
+        brief = (entry.get("content_brief") or "").strip()
+        if not path or not brief:
+            continue
+        consumer = (entry.get("consumed_by") or "").strip()
+        head = f"Content canon for {path}" + (
+            f" (read by {consumer})" if consumer else ""
+        )
+        blocks.append(
+            (
+                f"the content canon for {path}",
+                head + ": the design's names, places and entities. Use them "
+                "verbatim wherever this file refers to them; invent only "
+                "where the canon is silent.\n" + brief,
+            )
+        )
+    if not blocks:
+        return ""
+
+    budget = share_chars()
+    shown: list[str] = []
+    held: list[str] = []
+    used = 0
+    for label, text in blocks:
+        if used + len(text) <= budget:
+            shown.append(text)
+            used += len(text)
+        else:
+            held.append(label)
+    if held:
+        shown.append(
+            "(Not shown, being over one read's share of this model's window: "
+            + ", ".join(held)
+            + ".)"
+        )
+    return "\n\n".join(shown)
 
 
 # ── Data Flow Renderer ───────────────────────────────────────────────
@@ -924,6 +1046,8 @@ RENDERER_REGISTRY: dict[str, Any] = {
     "render_dependency_excerpts": render_dependency_excerpts,
     "render_drilldown_bodies": render_drilldown_bodies,
     "render_data_contracts": render_data_contracts,
+    "render_objective_brief": render_objective_brief,
+    "render_design_canon": render_design_canon,
     "render_director_overview": render_director_overview,
     "render_quality_overview": render_quality_overview,
     "render_interaction_context": render_interaction_context,

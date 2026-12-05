@@ -50,6 +50,13 @@ sections:
 
     3. **Module Responsibilities**: For each file, specify what it defines,
        what it imports from other project modules, and its public API.
+       Each file is written later by an author who sees this blueprint,
+       not your reasoning, so write each responsibility in the objective's
+       own terms: name every command, option or operation the objective
+       lists that the module handles, spelled as the objective spells it,
+       and every capability the objective asks of that module. "Validates
+       input against the supported command set" leaves the author to guess
+       which commands; the list itself does not.
 
     4. **Interface Contracts**: For each cross-module dependency,
        specify caller, callee, symbol name, and expected signature.

@@ -109,11 +109,16 @@ escalate: #FlowDefinition & {
 		}
 
 		// One compound menu per turn: pick a tool or conclude. The runtime
-		// parses {"choice": ...} + arg, retries malformed responses, and
-		// routes via transitions.options — nothing hand-rolled here.
+		// parses {"choice": ...} + arg and routes via transitions.options —
+		// nothing hand-rolled here. A reply naming no option is retried with
+		// the rejected reply taken back and a note naming it and the valid
+		// keys (agent/runtime.py _menu_rejection_note). The instruction's
+		// examples must name exactly these options: it offered the retired
+		// write_file until 2026-12-05, and the model chose it four times a
+		// session (tests/test_escalation_layer.py pins the agreement).
 		work: #StepDefinition & {
 			action:      "inference"
-			description: "Pick one action: read a file, run a command, write a fix, or conclude"
+			description: "Pick one action: read a file, run a command, propose a fix, research, consult, or conclude"
 			context: {
 				required: ["escalation_session_id"]
 				optional: ["escalation_turn"]
@@ -249,7 +254,9 @@ escalate: #FlowDefinition & {
 					{condition: "true", transition: "check_budget"},
 				]
 			}
-			publishes: ["escalation_turn", "escalation_corrections"]
+			// escalation_last_exit: the latest command's exit code — the
+			// evidence conclude needs before it may report "resolved".
+			publishes: ["escalation_turn", "escalation_corrections", "escalation_last_exit"]
 		}
 
 		do_propose: #StepDefinition & {
@@ -371,14 +378,23 @@ escalate: #FlowDefinition & {
 			_continue:         "work"
 		}
 
+		// "resolved" needs evidence from the loop: escalation writes nothing,
+		// so the latest run_command must have exited 0 (escalation_last_exit);
+		// otherwise the action defers whatever the model says. Two false
+		// "resolved"s (tier_20261204-233840, cycle 6) each sent file_ops into
+		// another escalation instead of on to diagnose, which made the fix.
 		conclude: #StepDefinition & {
 			action:      "conclude_escalation"
-			description: "One conclude turn → outcome resolved | deferred (fail-safe: deferred)"
+			description: "One conclude turn → outcome resolved | deferred (fail-safe: deferred; resolved needs a passing command)"
 			context: {
 				required: ["escalation_session_id"]
 				// inference_session_id: fallback session handle the action
 				// accepts when the escalation-specific key is absent.
-				optional: ["escalation_files", "inference_session_id"]
+				// escalation_proposals: named in a guarded deferral's summary.
+				optional: [
+					"escalation_files", "inference_session_id",
+					"escalation_last_exit", "escalation_proposals",
+				]
 			}
 			resolver: {
 				type: "rule"

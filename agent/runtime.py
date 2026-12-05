@@ -1353,9 +1353,10 @@ async def _rewind_failed_attempt(
     effects: Any, session_id: str, prior: Any, step_name: str
 ) -> None:
     """Before a session-turn retry, take the failed attempt back so the retry
-    runs on the context before it (#Turn.rewind_on_retry). Skipped when the
-    attempt never entered the context (the server rolled an answerless turn
-    out at commit) or the server/effects predate turn ids."""
+    runs on the context before it (#Turn.rewind_on_retry, and always after a
+    rejected menu reply). Skipped when the attempt never entered the context
+    (the server rolled an answerless turn out at commit) or the server/effects
+    predate turn ids."""
     turn_id = getattr(prior, "session_turn_id", None)
     if turn_id is None or not getattr(prior, "turn_committed", True):
         return
@@ -1370,6 +1371,71 @@ async def _rewind_failed_attempt(
         turn_id,
         outcome.get("reason", "?"),
     )
+
+
+# ── A rejected menu reply ────────────────────────────────────────────
+#
+# A menu reply with no valid choice used to be retried by re-sending the
+# IDENTICAL prompt, with no word of why, on top of the rejected reply in an
+# unrewound session. At a low temperature the model sees its own answer and
+# the same question again, and gives the same answer: the escalate work step
+# returned the same rejected `write_file` four times in each of two sessions
+# (tier_20261204-233840, cycle 6), then concluded it had fixed the file. A
+# retry now takes the rejected reply back (where the session supports it)
+# and says what was wrong; a rejection that exhausts the retries is queued
+# for the session's next turn, so nothing downstream believes it was acted on.
+
+# A menu longer than this is named by reference to its "Valid keys" line
+# rather than listed again in the note.
+_REJECTION_NOTE_MAX_KEYS = 12
+
+
+def _menu_rejection_note(
+    turn: Any,  # TurnDefinition
+    namespaces: dict[str, Any],
+    response_text: str,
+    rejections: int,
+    *,
+    retry: bool,
+) -> str:
+    """Why a menu reply was rejected, as one bracketed note: the choice it
+    named (or that it named none), that nothing was done, and — for a retry —
+    the options it may pick from."""
+    from agent.llm_json import parse_llm_json
+
+    data = parse_llm_json(response_text)
+    choice = data.get("choice") if isinstance(data, dict) else None
+    if choice:
+        why = f"chose {str(choice).strip()[:60]!r}, which is not one of this step's options"
+    else:
+        why = 'had no JSON object with a "choice" field'
+    if rejections > 1:
+        head = f"Your last {rejections} replies to this menu were rejected; the latest {why}"
+    else:
+        head = f"Your last reply to this menu was rejected: it {why}"
+    note = f"[{head}, so nothing was done."
+    if retry:
+        try:
+            keys = [
+                o["key"] for o in _get_turn_renderer().resolve_options(turn, namespaces)
+            ]
+        except Exception:  # noqa: BLE001 — the note degrades, the retry still runs
+            keys = []
+        if keys and len(keys) <= _REJECTION_NOTE_MAX_KEYS:
+            note += f" Valid options: {', '.join(keys)}. Answer again with exactly one of them."
+        else:
+            note += " Answer again with exactly one of the valid keys listed above."
+    return note + "]"
+
+
+def _with_turn_feedback(prompt: str, note: str) -> str:
+    """The prompt with a feedback note just above its ready-for-input
+    terminator (the menu envelope's closing ``> `` line), else at the end."""
+    body = prompt.rstrip()
+    head, _, last = body.rpartition("\n")
+    if last.strip() == ">":
+        return f"{head.rstrip()}\n\n{note}\n\n> "
+    return f"{body}\n\n{note}"
 
 
 # ── Fitting a section to the serving window ──────────────────────────
@@ -1575,6 +1641,10 @@ async def _execute_turn_inference(
        `turn_outcome="no_answer"` and the transition loop routes to
        `turn.transitions.no_answer`. Non-empty responses publish
        `turn_outcome="default"` and route to `turn.transitions.default`.
+       A menu reply naming no valid option is retried too, but never
+       identically: the retry takes the rejected reply back (session
+       turns) and carries a note naming what was wrong and the valid
+       options (_menu_rejection_note).
     """
     assert step_def.turn is not None  # dispatched only when turn present
     turn = step_def.turn
@@ -1678,13 +1748,18 @@ async def _execute_turn_inference(
     result: Any = None
     attempts_made = 0
     last_error: str | None = None
+    # A menu reply that named no valid option: the next attempt takes it back
+    # and carries a note saying why (see _menu_rejection_note).
+    attempt_prompt = rendered_prompt
+    menu_rejected = False
+    menu_rejections = 0
 
     for attempt in range(max_attempts):
         attempts_made = attempt + 1
 
         with annotate_turn(
             purpose="step_inference",
-            prompt_full=rendered_prompt,
+            prompt_full=attempt_prompt,
             # One-time setup costs (render/pre_compute/injection) happen before
             # the retry loop — attributed to the first attempt only.
             prompt_render_ms=prompt_render_ms if attempt == 0 else 0.0,
@@ -1699,13 +1774,16 @@ async def _execute_turn_inference(
                         _step_name,
                         session_id,
                     )
-                elif turn.rewind_on_retry:
+                elif menu_rejected or turn.rewind_on_retry:
+                    # A rejected menu reply is always taken back: the retry's
+                    # note says what was wrong with it, so leaving it in the
+                    # context only shows the model its own answer again.
                     await _rewind_failed_attempt(
                         effects, session_id, result, _step_name
                     )
                 result = await effects.session_inference(
                     session_id=session_id,
-                    prompt=rendered_prompt,
+                    prompt=attempt_prompt,
                     config_overrides=config_overrides if config_overrides else None,
                 )
             else:
@@ -1716,9 +1794,10 @@ async def _execute_turn_inference(
                         session_id,
                     )
                 result = await effects.run_inference(
-                    prompt=rendered_prompt,
+                    prompt=attempt_prompt,
                     config_overrides=config_overrides if config_overrides else None,
                 )
+        menu_rejected = False
 
         if result.error:
             last_error = result.error
@@ -1738,13 +1817,25 @@ async def _execute_turn_inference(
                 if menu_choice is not None:
                     last_error = None
                     break
+                menu_rejected = True
+                menu_rejections += 1
+                attempt_prompt = _with_turn_feedback(
+                    rendered_prompt,
+                    _menu_rejection_note(
+                        turn, namespaces, response_text, menu_rejections, retry=True
+                    ),
+                )
                 logger.info(
                     "Turn inference step %r: menu response unparseable on "
                     "attempt %d/%d — %s",
                     _step_name,
                     attempt + 1,
                     max_attempts,
-                    "retrying" if attempt + 1 < max_attempts else "exhausted retries",
+                    (
+                        "retrying with a rejection note"
+                        if attempt + 1 < max_attempts
+                        else "exhausted retries"
+                    ),
                 )
                 continue
             # Non-menu shape with non-empty text — accept and exit loop.
@@ -1833,6 +1924,21 @@ async def _execute_turn_inference(
     # session_inference in the same flow.
     if injection_clears:
         context_updates.update(injection_clears)
+    # The retries ran out on a rejected menu reply. That reply stays in the
+    # session (it may carry the model's findings), so tell the session's next
+    # turn it was rejected and nothing was done — otherwise the model reads
+    # its own unanswered action as executed (escalate's conclude reported a
+    # fix that had been rejected four times).
+    if menu_rejected and actually_session:
+        from agent.session_injections import queue as queue_injection
+
+        queue_injection(
+            context_updates,
+            step_input.context,
+            _menu_rejection_note(
+                turn, namespaces, response_text, menu_rejections, retry=False
+            ),
+        )
     for key in step_def.publishes:
         context_updates[key] = response_text
 

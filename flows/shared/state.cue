@@ -39,7 +39,9 @@ _projections: {
 	//   imports_from:    {mod: [...sym]} — what it imports from other modules
 	//   import_deps:     [...{           — expanded ModuleSpecs for dependencies
 	//       file: string, responsibility: string, defines: [...string],
-	//       field_signatures: {class: sig}, content: string (small files),
+	//       field_signatures: {class: sig},
+	//       content: string (small files, and large ones while the whole
+	//         dependency content fits one read's share of the window),
 	//       symbol_bodies: {name: body} (large files — imported symbols only)
 	//   }]
 	//   reverse_deps:    [...{           — modules that import from this one
@@ -65,9 +67,18 @@ _projections: {
 	//   import_scheme:   string          — "flat" | "package" | "relative"
 	//   run_command:     string          — how to run the project
 	//   relevant_notes:  [...string]     — notes filtered for this file
+	//   objective:       string          — mission objective, verbatim
+	//   capabilities:    [...string]     — functional goal descriptions (the
+	//                                      objective's capabilities as the
+	//                                      design derived them)
+	//   design_notes:    string          — architecture.notes
+	//   content_canon:   [...{           — every data shape's content brief
+	//       file: string, consumed_by: string, content_brief: string
+	//   }]
 	//
 	// Consumer flows: file_ops, create, rewrite, patch, diagnose_issue
 	// Consumed by renderers: render_file_context (code gen),
+	//   render_objective_brief + render_design_canon (create),
 	//   render_diagnosis_context (diagnosis)
 
 	file_context: #ProjectionSchema & {

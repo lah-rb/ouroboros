@@ -504,7 +504,10 @@ _stock_options: {
 	// failed attempt instead of on top of it. Off by default — some
 	// session steps retry by design on top of the bad reply (a
 	// correction that quotes it). Best-effort: an unsupported server
-	// leaves the retry as it always was.
+	// leaves the retry as it always was. A REJECTED MENU REPLY (no valid
+	// choice) is taken back whatever this says, because its retry carries
+	// a note naming the rejected choice and the valid keys (agent/runtime.py
+	// _menu_rejection_note, 2026-12-05).
 	rewind_on_retry: bool | *false
 }
 

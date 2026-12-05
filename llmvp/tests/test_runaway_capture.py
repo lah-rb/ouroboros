@@ -59,6 +59,40 @@ def test_paragraph_orbit_trips_second_tier():
     assert "32768B" in reason  # caught by the second tier, not the 8KB one
 
 
+def test_long_period_orbit_trips_third_tier():
+    # The 2026-12-04 DeepSeek-V4.1 shape: an answer re-drafted inside the
+    # reasoning in an exact ~7.2KB cycle. Its 32KB ratio sits near 0.22,
+    # above the 0.125 trip, so only the 128KB tier catches it.
+    paras = [
+        (
+            "Draft section %d: " % i + " ".join(f"w{i}_{j}" for j in range(60)) + "\n\n"
+        ).encode()
+        for i in range(18)
+    ]
+    cycle = b"".join(paras)
+    assert 6000 < len(cycle) < 9000  # past the 32KB tier's ~4KB horizon
+    assert detect_long_cycle(cycle * (32768 // len(cycle) + 2)) is None
+    text = cycle * (131072 // len(cycle) + 2)
+    reason = detect_long_cycle(text)
+    assert reason is not None
+    assert "131072B" in reason
+
+
+def test_varied_template_beyond_third_tier_does_not_trip():
+    # Legitimate output past 128KB on a shared template (a large world
+    # file): every block distinct, so the ratio stays far above the trip.
+    rooms = [
+        (
+            f"room_{i}:\n  name: Chamber {i}\n  description: A room numbered {i} "
+            f"with its own distinct furnishings and lore.\n  exits:\n    north: room_{i + 1}\n"
+        ).encode()
+        for i in range(1200)
+    ]
+    text = b"".join(rooms)
+    assert len(text) > 131072
+    assert detect_long_cycle(text) is None
+
+
 def test_varied_prose_beyond_second_tier_does_not_trip():
     # Legitimate long varied output filling the 32KB window — every
     # block distinct content on a shared template (world-file shape).
