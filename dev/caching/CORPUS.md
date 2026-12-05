@@ -52,8 +52,10 @@ authoritative *snapshot of 2026-07-12* and is pointed here from its header.
 >   (`dev/effort_line/graft_probe/RESULTS.md`, §4.8 below).
 >   - On gpt-oss (line at the top of the system message), recomputing only the level
 >     token fails: the graft reasons like its source pin.
->   - Recomputing to the end of the line's MESSAGE (19 tokens) and keeping the
->     persona's KV from the other pin is near-exact: 20 ms against 194 ms.
+>   - Recomputing the level token plus the next few tokens (2 on gpt-oss, 4 on
+>     gemma-4-12b, whose level opens the persona's own message) and keeping every
+>     later token's KV from the other pin is near-exact and judged level in
+>     quality, at a few ms against a full head.
 > - **Creating a head and swapping one are different costs [M]**
 >   (`dev/effort_line/head_cost_probe/RESULTS.md`). A swap is a KV copy wherever the
 >   line sits. Creating a head for a new value recomputes what follows the value:
@@ -347,17 +349,27 @@ All on the box's 3090s through LLMVP's own binding.
 
 **Creating a head for a new value vs swapping one in:**
 
-| model (where the level sits) | full head | new value, exact (recompute what follows) | new value, message-tail graft | swap / turn-0 fork |
+| model (where the level sits) | full head | new value, exact (recompute what follows) | new value, short-window graft | swap / turn-0 fork |
 |---|---|---|---|---|
 | Inkling 2 Mini (end of head), 2k / 16k head | 2.67 s / 30.8 s | 71 ms / 0.31 s | — (already the tail) | 0.2 / 1.9 ms |
-| gpt-oss-20b (token 40 of 1,897) | 194 ms | 194 ms | **20 ms** (19 tokens: to the end of the system message) | (0.62 ms, the 2026-06 spike) |
+| gpt-oss-20b (token 40 of 1,897; own system message) | 194 ms | 194 ms | **2 tokens** (19 tokens = the message end, 20 ms) | (0.62 ms, the 2026-06 spike) |
+| gemma-4-12b (token 4 of 1,955; opens the persona's message) | — | — | **4 tokens** (on from off); 1 (off from on) | — |
 
 **gpt-oss-20b, how much must be recomputed:**
 - Trajectory KL against the exact head, by tokens recomputed: 1 → 0.278 (the graft fails: it reasons like its source
-  pin); 19 → 0.0074; 64 → 0.0072; 256 → 0.0068; 1,024 → 0.0049; full → 0.0012 (the batch-numerics floor).
-- Mean reasoning tokens: graft 240, message tail 1,048, exact 1,150.
-- **The level acts through the rest of its own message, not the persona.** The persona's KV can be the other level's,
-  the same standard the splice applies to a session body.
+  pin); 2 → 0.0075; 4 → 0.0077; 8 → 0.0077; 19 → 0.0074; 64 → 0.0072; 256 → 0.0068; 1,024 → 0.0049; full → 0.0012
+  (the batch-numerics floor).
+- Mean reasoning tokens: graft 240, 2 tokens 1,072, message tail 1,048, exact 1,150.
+- **The level acts through the token just after it, not the persona or the message.** Everything later can keep the
+  other level's KV: the standard the splice applies to a session body.
+
+**gemma-4-12b** (the level opens the persona's own message; `window_probe.py`):
+- Trajectory KL by tokens recomputed, on from the off pin: 1 → 0.151, 4 → 0.0015, 8 → 0.0014, full → 0.0002. Off
+  from the on pin: 1 → 0.0036, 4 → 0.0011.
+- **Generated:** exact thought 20/20, the 4-token window 20/20 (median 711 thought tokens against 693), and the
+  1-token graft 2/20.
+- **Judged:** 4-token window against exact +0.07 ± 0.11 (n = 10).
+- **The rule** on both families: the changed token plus a few after it (default 8–16 for margin).
 - **The message-tail graft, all 10 prompts × both directions:** builds in 19–21 ms; trajectory KL median 0.0089; judged quality level with the exact head (paired +0.11 ± 0.26, n = 20, 3 blind Claude judges); it delivers the level it names, with a mild pull toward the source pin's level.
 
 **The splice under a live body (gpt-oss-20b, 4 pairs × 2 samples):**

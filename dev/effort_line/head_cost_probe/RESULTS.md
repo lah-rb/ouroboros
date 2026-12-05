@@ -67,10 +67,9 @@ its head. That nearly free swap is what motivated the splice technique." Both ho
 - With it at the TOP (gpt-oss, DeepSeek-V4.1), an EXACT new value costs one head prefill the first time, then swaps
   free like any pin.
 - **Measured later the same day on gpt-oss-20b ([graft_probe/RESULTS.md](../graft_probe/RESULTS.md)): exactness is
-  not needed past the line's own message.** Recomputing from the level token to the end of its system message
-  (19 tokens) and keeping the persona's KV from another level's pin was near-exact (trajectory KL 0.0089) and judged
-  level in quality, at 20 ms against 194 ms. A one-token graft did nothing. So on an attention-only model a top-of-head
-  line is cheap too. DeepSeek-V4.1 stays out: windowed, and a hybrid by llama.cpp's classification.
+  not needed past a few tokens after the level.** Recomputing the level token plus the next one to three tokens (2 on
+  gpt-oss, 4 on gemma-4-12b) and keeping everything after from another level's pin was near-exact and judged level in
+  quality, at a few ms. A one-token graft did nothing. So on an attention-only model a top-of-head line is cheap too. DeepSeek-V4.1 stays out: windowed, and a hybrid by llama.cpp's classification.
 
 **What it means for the effort line.**
 - Inkling is a range family: its native value is continuous (the template's default is 0.9). It could be declared

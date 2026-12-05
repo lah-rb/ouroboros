@@ -80,9 +80,9 @@ splice), there are two costs:
 - CREATING a head for a new value costs a recompute of everything after the value. gpt-oss paid that once at warmup
   for its three fixed levels, so it never showed per request.
 - D10's arbitrary values are where creating matters. With the number at the end it is cheap (Inkling). With it at the
-  top, an exact head costs one prefill per new value, but on gpt-oss-20b recomputing only the rest of the line's
-  message (19 tokens) and reusing the persona's KV was near-exact and judged level in quality, at 20 ms
-  ([graft_probe/RESULTS.md](graft_probe/RESULTS.md)). A one-token graft did nothing.
+  top, an exact head costs one prefill per new value. But recomputing only the level token plus the next few tokens
+  (2 on gpt-oss-20b, 4 on gemma-4-12b) and reusing everything after was near-exact and judged level in quality,
+  at a few ms ([graft_probe/RESULTS.md](graft_probe/RESULTS.md)). A one-token graft did nothing.
 - Detail in [head_cost_probe/RESULTS.md](head_cost_probe/RESULTS.md).
 
 ## D14. Which config an effort resolves against

@@ -28,7 +28,7 @@ Over 10 prompts × both directions, the graft behaves like the head it came from
   7.90, graft 8.02, no swap 8.68. These prompts are easy enough that gpt-oss answers well at either level. So the
   graft does not corrupt anything; it simply fails to deliver the level.
 
-## 2. The level lives in the rest of ITS message
+## 2. The level lives in the tokens just after it
 
 Recompute from the changed token for N tokens, and keep the source pin's KV after that. Four prompts, target high from
 the low pin:
@@ -36,18 +36,23 @@ the low pin:
 | tokens recomputed | build | trajectory divergence | mean reasoning tokens |
 |---|---|---|---|
 | 1 (the graft) | 5 ms | 0.278 | 240 |
-| **19 (to the end of the system message)** | **20 ms** | **0.0074** | **1,048** |
+| **2** | — | **0.0075** | **1,072** |
+| 4 | — | 0.0077 | 885 |
+| 8 | — | 0.0077 | 1,036 |
+| 19 (to the end of the system message) | 20 ms | 0.0074 | 1,048 |
 | 64 | 34 ms | 0.0072 | 1,001 |
 | 256 | 52 ms | 0.0068 | 837 |
 | 1,024 | 123 ms | 0.0049 | 1,065 |
 | 1,857 (exact head) | 194 ms | 0.0012 (batch-numerics floor) | 1,150 |
 
-- Recomputing the rest of the system message, 19 tokens, recovers near-exact behaviour.
-- The 1,838-token developer persona can keep the other level's KV.
-- That is the splice's own standard (a stale body under an exact head), applied inside the head at the message
-  boundary.
+- Recomputing **two tokens** (the level and the one after it) already recovers near-exact behaviour. The 2/4/8 rows
+  were measured after §3 (`gptoss20b_depth_short.json`); the message boundary at 19 tokens does not matter.
+- Everything after that can keep the other level's KV, including the 1,838-token developer persona.
+- That is the splice's own standard (a stale body under an exact head), applied inside the head.
+- The token just after the level (here the line's newline) seems to be where the instruction is taken in. Later
+  tokens and the generation attend to it, so it must be recomputed. The level token alone is not enough.
 
-## 3. The message-tail graft, judged
+## 3. The message-tail graft (19 tokens), judged
 
 All 10 prompts, both directions (high from the low pin, low from the high pin), 2 samples each, against the exact
 head ([near_graft_probe.py](../near_graft_probe.py), rows `gptoss20b_near*.jsonl`):
@@ -66,7 +71,36 @@ head ([near_graft_probe.py](../near_graft_probe.py), rows `gptoss20b_near*.jsonl
 - **The graft delivers the level it names.** High reasons far more than low, though slightly less far apart than the
   exact head: a mild pull toward the source pin's level.
 
-## 4. The existing mid-session splice steers (first measurement of it)
+## 4. gemma-4-12b: the level opens the persona's own message (window_probe.py)
+
+On gemma the level (`<|think|>`, or the padded off form) is token 4 of a 1,955-token head, and the persona follows IN
+THE SAME MESSAGE: no boundary is near. An open gate, so the head alone decides thinking. Recompute N tokens from the
+level and keep the other pin's KV for the rest. Ten prompts per direction:
+
+| tokens recomputed | on, built from the off pin: divergence | off, built from the on pin: divergence |
+|---|---|---|
+| 1 (the graft) | 0.151 | 0.0036 |
+| **4** | **0.0015** | 0.0011 |
+| 8 | 0.0014 | 0.0011 |
+| 16 | 0.0012 | 0.0009 |
+| 32 / 64 / 256 | 0.0011 / 0.0011 / 0.0009 | 0.0012 / 0.0010 / 0.0010 |
+| 1,951 (exact head) | 0.0002 | 0.0005 |
+
+Generated and judged (2 samples per prompt, 3 blind Claude judges, 60 judgements each way, all parsed):
+
+| head built | exact | 4-token window | 1-token graft |
+|---|---|---|---|
+| on (thinking), from the off pin | thought 20/20, median 693 tokens; quality 7.95 | thought **20/20**, median 711; quality **8.02** | thought **2/20**, mean 7 tokens; quality 7.65 |
+| off, from the on pin | thought 0/20; quality 8.83 | (the window was 1 token) | thought 0/20; quality 8.10 |
+
+- **On:** the 4-token window matches the exact head (paired quality +0.07 ± 0.11, n = 10). The 1-token graft fails to
+  think, as on gpt-oss.
+- **Off:** the 1-token graft stays quiet, as the exact head does. Its quality leans lower (−0.73 ± 0.80, n = 10, not
+  significant), and its divergence (0.0036) is three times the 4-token window's, so use the window both ways.
+- **The Qwen follow-up was not run,** at the operator's word: a hybrid was the intended architecture, and a graft
+  cannot be assembled on a hybrid's recurrent state.
+
+## 5. The existing mid-session splice steers (first measurement of it)
 
 A turn was answered under the low head. Then three variants answered a second, harder turn:
 - **fresh:** the high head with the history re-evaluated;
@@ -88,22 +122,27 @@ A turn was answered under the low head. Then three variants answered a second, h
 
 ## What it means
 
-**The economy play holds on gpt-oss, with a rule: recompute from the changed token to the end of its MESSAGE, keep the
-rest.**
-- **Creating a level costs ~20 ms instead of a head prefill**, and the cost does not grow with the persona: the
-  persona's KV is reused.
-- **Pinned levels could share the persona's cells.** Each extra level then costs its message tail, 19 tokens, instead
-  of a whole head (1,897 tokens here; 24k on a long persona).
-- **Numeric dials could get heads per value**, on attention-only resident models, with the line anywhere in the head.
+**The economy play holds on both attention-only families tested, with one rule: recompute the changed token and the
+few tokens after it (2 on gpt-oss, 4 on gemma; a default of 8–16 leaves margin), keep everything else.**
+- **The line's position and the message layout do not matter.** gpt-oss's level sits in its own system message and
+  gemma's opens the persona's message; both need only a few tokens.
+- **Creating a level costs a few milliseconds** instead of a head prefill (194 ms for gpt-oss's 1.9k head; 30 s for a
+  16k head on Inkling-class models), and the cost does not grow with the persona.
+- **Pinned levels can share the persona's cells.** Each extra level costs its window, under 16 tokens, instead of a
+  whole head.
+- **Numeric dials could get heads per value**, built on demand in milliseconds, on attention-only resident models.
+- **Quality is level with the exact head** where judged: gpt-oss message tail +0.11 ± 0.26 (n = 20); gemma 4-token
+  window +0.07 ± 0.11 (n = 10).
 
 Conditions:
 - an attention-only (non-hybrid) model;
 - equal head lengths, padded where needed;
-- partial `memory_seq_cp` (unified KV; `swa_full` on iSWA models);
-- a known message boundary after the line.
+- partial `memory_seq_cp` (unified KV; `swa_full` on iSWA models).
 
-Not yet: built into LLMVP (pins are still full heads); measured on a second family; measured with a long persona,
-where the saving is largest.
+Not yet:
+- built into LLMVP (pins are still full heads);
+- measured with a long persona, where the saving is largest;
+- measured on a third family.
 
 **Hybrids** ([HYBRID_CHECK.md](../HYBRID_CHECK.md)): none of this applies to a recurrent model's state.
 - A turn-0 whole-sequence fork is exact.
