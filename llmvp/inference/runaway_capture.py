@@ -162,6 +162,62 @@ def dump_capture(
         return None
 
 
+# build_capture_meta's prompt_tail when the detokenization failed.
+PROMPT_TAIL_FAILED = "(detokenization failed)"
+
+
+def response_text(record: dict, family: str) -> Optional[str]:
+    """The RESPONSE part of a captured generation: its text outside the
+    model's reasoning. None when the two cannot be told apart.
+
+    A capture's ``text`` is the full raw stream. On a thinking model that is
+    mostly, and for a loop inside the think block wholly, REASONING, and a
+    code block in reasoning is a working draft: DeepSeek-V4.1's batch turn
+    (tier_20261205-234225) looped before it ever closed its think block, the
+    salvage sliced five "FILE blocks" out of that reasoning, and two of them
+    were sketches abbreviated with ``...``. Salvage may read only complete
+    fenced code in the response (operator, 2026-12-06), so a client that
+    wants partial WORK back reads this, never ``text``.
+
+    The split is the completion path's own (``core.peek.split``, the FSM
+    labeller), so a capture divides exactly as a finished turn would have.
+    The hint it needs (did the generation start INSIDE a think block opened
+    by the prompt?) is read off the captured prompt tail: what the model
+    actually saw, the same on the pool path, the batched path and a session
+    turn. Without the hint a prefilled think that never closes reads as
+    plain content, which is precisely the case that must come back empty; so
+    for a family that can prefill its opener, a capture with no usable
+    prompt tail is unknown (None), not content. An over-cap capture whose
+    elided middle held the close tag yields an empty response: salvage is
+    missed there, never taken from reasoning.
+    """
+    text = str(record.get("text") or "")
+    if not text:
+        return ""
+    try:
+        from core.peek import split
+        from formats.registry import get_renderer
+
+        prefilled: Optional[bool] = None
+        thinking = get_renderer(family).s.thinking if family else None
+        if (
+            thinking is not None
+            and thinking.style == "inline_tags"
+            and thinking.open_tag
+        ):
+            tail = str((record.get("meta") or {}).get("prompt_tail") or "")
+            if not tail or tail == PROMPT_TAIL_FAILED:
+                return None
+            prefilled = tail.rstrip().endswith(thinking.open_tag)
+        _thinking, answer, now = split(text, family, prefilled)
+    except Exception:  # noqa: BLE001 — a forensics reader must never raise
+        log.warning("Runaway capture split failed", exc_info=True)
+        return None
+    if now == "unsplit":
+        return None
+    return answer
+
+
 # Bound the by-request lookup: captures are written moments before the
 # client asks, so the match is virtually always in the newest handful.
 FIND_SCAN_LIMIT = 50

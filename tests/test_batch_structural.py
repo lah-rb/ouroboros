@@ -699,7 +699,12 @@ async def test_slice_salvages_file_blocks_from_degenerate_capture():
         + "```python\n# === FILE: main.py ===\nfrom engine import"  # severed
     )
     fx = _SalvageEffects(
-        {"text": capture_text, "reason": "long-cycle: test", "elided_bytes": 0},
+        {
+            "response": capture_text,
+            "text": capture_text,
+            "reason": "long-cycle: test",
+            "elided_bytes": 0,
+        },
         mission=_mission(),
     )
     out = await action_slice_batch_files(
@@ -720,6 +725,78 @@ async def test_slice_salvages_file_blocks_from_degenerate_capture():
     # The severed trailing block stays MISSING for the serial sweep.
     assert "main.py" in manifest["missing"]
     assert "SALVAGED" in out.observations
+
+
+@pytest.mark.asyncio
+async def test_slice_salvages_only_the_response_never_the_reasoning():
+    """THE DEEPSEEK WIRING BUG (tier_20261205-234225, operator 2026-12-06:
+    "Salvage is supposed to apply only to complete fenced code in the
+    response. Pulling from CoT is simply a wiring bug."). The capture is the
+    whole raw stream; on a thinking model the FILE blocks inside the
+    reasoning are drafts. Only the server's `response` part is sliced."""
+    draft = _batch_response(("models.py", "class Deck: ..."))  # a reasoning sketch
+    final = _batch_response(("engine.py", "import models"))
+    fx = _SalvageEffects(
+        {
+            "response": final,
+            "text": "Need draft each.\n" + draft + "\nNeed complete.</think>" + final,
+            "reason": "long-cycle: test",
+            "elided_bytes": 0,
+        },
+        mission=_mission(),
+    )
+    out = await action_slice_batch_files(
+        _si(
+            fx,
+            {
+                "inference_response": "",
+                "mission": _mission(),
+                "inference_degenerate": True,
+                "inference_request_id": "ouro-think1",
+            },
+        )
+    )
+    manifest = out.context_updates["batch_manifest"]
+    assert manifest["salvaged"] is True
+    assert manifest["written"] == ["engine.py"]
+    assert "models.py" in manifest["missing"]  # the draft was not written
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("response", ["", None])
+async def test_slice_salvages_nothing_from_a_reasoning_only_capture(response):
+    """The live shape: the batch turn looped before it closed its think
+    block, so the capture holds five drafted "files" and NO response
+    ("" = never left its reasoning; None = the server could not split it).
+    Nothing is written, the attempt reads as severed (truncated) so the
+    ladder does not resample a model that just looped, and the sweep falls
+    back to serial."""
+    drafts = _batch_response(
+        ("models.py", "class Deck: ..."),
+        ("engine.py", "import models"),
+    )
+    fx = _SalvageEffects(
+        {"response": response, "text": drafts, "reason": "long-cycle: test"},
+        mission=_mission(),
+    )
+    out = await action_slice_batch_files(
+        _si(
+            fx,
+            {
+                "inference_response": "",
+                "mission": _mission(),
+                "inference_degenerate": True,
+                "inference_request_id": "ouro-think2",
+                "inference_tokens_generated": 0,
+            },
+        )
+    )
+    manifest = out.context_updates["batch_manifest"]
+    assert fx.capture_requests == ["ouro-think2"]
+    assert out.result == {"files_written": 0, "wrote_any": False, "retry_batch": False}
+    assert manifest["written"] == [] and manifest["salvaged"] is False
+    assert manifest["truncated"] is True
+    assert "reasoning" in out.observations
 
 
 @pytest.mark.asyncio

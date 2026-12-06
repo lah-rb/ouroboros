@@ -301,6 +301,7 @@ query RunawayCapture($requestId: String!) {
         found
         reason
         text
+        responseText
         tokensGenerated
         elidedBytes
     }
@@ -892,9 +893,19 @@ class InferenceEffect:
         to salvage completed FILE blocks out of an aborted mega-turn
         instead of regenerating everything serially.
 
-        Returns {"text", "reason", "tokens_generated", "elided_bytes"} or
-        None when no capture matched (older server, capture rotation, or
-        a dump that failed server-side). Never raises.
+        Returns {"response", "text", "reason", "tokens_generated",
+        "elided_bytes"} or None when no capture matched (older server,
+        capture rotation, or a dump that failed server-side). Never raises.
+
+        "response" is the part of the capture OUTSIDE the model's reasoning,
+        and the only part to salvage from: a code block inside reasoning is a
+        working draft (DeepSeek-V4.1, tier_20261205-234225: five "files"
+        sliced out of a batch turn that never left its think block, two of
+        them sketches abbreviated with ``...``). It is "" when the generation
+        never left its reasoning and None when the server could not tell the
+        two apart. "text" is the whole raw stream, for logs only. A server
+        that predates ``responseText`` rejects the query, which reads as no
+        capture: no salvage rather than a salvage from reasoning.
         """
         if not request_id:
             return None
@@ -917,6 +928,7 @@ class InferenceEffect:
             if not cap.get("found"):
                 return None
             return {
+                "response": cap.get("responseText"),
                 "text": cap.get("text", "") or "",
                 "reason": cap.get("reason", "") or "",
                 "tokens_generated": int(cap.get("tokensGenerated") or 0),

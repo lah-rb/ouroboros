@@ -15,10 +15,12 @@ from inference.runaway_capture import (
     CAPTURE_HEAD_SPLIT,
     CAPTURE_TAIL_BYTES,
     CHECK_INTERVAL,
+    PROMPT_TAIL_FAILED,
     WINDOW_BYTES,
     detect_long_cycle,
     dump_capture,
     find_capture,
+    response_text,
 )
 
 
@@ -209,3 +211,64 @@ def test_find_capture_matches_by_request_id(tmp_path: Path):
     assert find_capture(tmp_path, "ouro-missing") is None
     assert find_capture(tmp_path, "") is None
     assert find_capture("/dev/null/not-a-dir", "ouro-aaa") is None
+
+
+# ── response_text: the part of a capture a client may salvage from ──────
+#
+# tier_20261205-234225 (DeepSeek-V4.1, flat effort 90): the batch turn
+# looped before it closed its think block, and the agent's salvage sliced
+# five "FILE blocks" out of that REASONING, two of them sketches abbreviated
+# with `...`. Operator, 2026-12-06: "Salvage is supposed to apply only to
+# complete fenced code in the response. Pulling from CoT is simply a wiring
+# bug." The capture's `text` stays the raw stream; `response_text` is what
+# lies outside the reasoning.
+
+_DS_TAIL = "Respond with one or more fenced code blocks.\n\n> <｜Assistant｜><think>"
+_DRAFT = "```python\n# === FILE: world.py ===\nWORLD = {\n...\n}\n```"
+_FILE = "```python\n# === FILE: state.py ===\nX = 1\n```"
+
+
+def _record(text: str, prompt_tail: str | None = _DS_TAIL) -> dict:
+    meta = {"request_id": "ouro-x"}
+    if prompt_tail is not None:
+        meta["prompt_tail"] = prompt_tail
+    return {"text": text, "meta": meta}
+
+
+def test_response_text_is_empty_when_the_reasoning_never_closed():
+    # The live shape: drafts inside a think block the prompt opened, then a
+    # loop, no close tag. None of it is response.
+    text = "Need draft each.\nworld.py:\n" + _DRAFT + "\nNeed complete. " * 40
+    assert response_text(_record(text), "deepseek41") == ""
+
+
+def test_response_text_is_only_what_follows_the_reasoning():
+    text = "Need draft.\n" + _DRAFT + "\nGood.</think>\n\n" + _FILE
+    out = response_text(_record(text), "deepseek41")
+    assert out == _FILE
+    assert "world.py" not in out  # the reasoning's draft stays out
+
+
+def test_response_text_unknown_without_the_prompt_tail():
+    # A family that can prefill its opener: with no prompt tail, an unclosed
+    # think is indistinguishable from plain content. Unknown, never content.
+    text = "Need draft.\n" + _DRAFT
+    assert response_text(_record(text, prompt_tail=None), "deepseek41") is None
+    assert response_text(_record(text, PROMPT_TAIL_FAILED), "deepseek41") is None
+
+
+def test_response_text_when_the_prompt_closed_the_think_block():
+    # Thinking off: the prompt ends with the CLOSED think literal, so the
+    # generation starts in the answer and all of it is response.
+    tail = "> <｜Assistant｜></think>"
+    assert response_text(_record(_FILE, tail), "deepseek41") == _FILE
+
+
+def test_response_text_family_without_thinking_is_all_response():
+    # No family (or one with no delimiter pattern) has no reasoning to cut.
+    assert response_text(_record(_FILE, prompt_tail=None), "") == _FILE
+
+
+def test_response_text_empty_capture_and_bad_family_never_raise():
+    assert response_text({"text": ""}, "deepseek41") == ""
+    assert response_text(_record(_FILE), "no-such-family") in (None, _FILE)

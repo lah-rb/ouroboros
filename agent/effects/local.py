@@ -1914,8 +1914,10 @@ class LocalEffects:
         """Partial text of an aborted generation, by correlation id.
 
         Delegates to the LLMVP runawayCapture endpoint; the batch slicer
-        uses it to salvage FILE blocks from a degenerate-aborted turn.
-        None when nothing matched or the fetch failed. Never raises.
+        uses it to salvage FILE blocks from the RESPONSE of a
+        degenerate-aborted turn (the record's "response"; never its
+        reasoning). None when nothing matched or the fetch failed. Never
+        raises.
         """
         try:
             inference = self._get_inference(domain)

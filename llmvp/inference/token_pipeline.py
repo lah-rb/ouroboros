@@ -58,7 +58,9 @@ def build_capture_meta(
             list(prompt_tokens[-768:]), special=True
         ).decode("utf-8", errors="replace")
     except Exception:  # noqa: BLE001 — forensics must not break the request
-        meta["prompt_tail"] = "(detokenization failed)"
+        from inference.runaway_capture import PROMPT_TAIL_FAILED
+
+        meta["prompt_tail"] = PROMPT_TAIL_FAILED
     return meta
 
 

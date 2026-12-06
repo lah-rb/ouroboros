@@ -531,6 +531,13 @@ class RunawayCaptureResponse:
 
     ``found=False`` means no capture matched: not every abort dumps
     (the dump is best-effort), and captures rotate.
+
+    ``text`` is the whole raw stream, reasoning included: forensics.
+    ``response_text`` is the part OUTSIDE the model's reasoning, and the only
+    part a client may salvage work from (a code block in reasoning is a
+    draft). Empty when the generation never left its reasoning; null when the
+    server could not tell the two apart
+    (``inference.runaway_capture.response_text``).
     """
 
     found: bool
@@ -539,6 +546,7 @@ class RunawayCaptureResponse:
     text: str
     tokens_generated: int
     elided_bytes: int
+    response_text: Optional[str] = None
 
 
 @strawberry.type
@@ -1217,7 +1225,7 @@ class Query:
     @strawberry.field
     def runaway_capture(self, request_id: str) -> RunawayCaptureResponse:
         """Partial text of an aborted generation (see RunawayCaptureResponse)."""
-        from inference.runaway_capture import find_capture
+        from inference.runaway_capture import find_capture, response_text
 
         record = find_capture(config.logging.directory, request_id)
         if record is None:
@@ -1236,6 +1244,7 @@ class Query:
             text=str(record.get("text") or ""),
             tokens_generated=int(record.get("tokens_generated") or 0),
             elided_bytes=int(record.get("elided_bytes") or 0),
+            response_text=response_text(record, str(config.model.family or "")),
         )
 
     @strawberry.field

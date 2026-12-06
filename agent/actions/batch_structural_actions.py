@@ -1067,7 +1067,19 @@ async def action_slice_batch_files(step_input: StepInput) -> StepOutput:
     # text is treated as TRUNCATED — the fence-parity check drops an
     # unterminated last block, and every salvaged file still passes the
     # same write guard and per-file gates as a normal slice.
+    #
+    # ONLY THE RESPONSE IS SALVAGED (operator, 2026-12-06: "Salvage is
+    # supposed to apply only to complete fenced code in the response.
+    # Pulling from CoT is simply a wiring bug."). The capture is the whole
+    # raw stream, and on a thinking model that is mostly reasoning, where a
+    # code block is a working draft. DeepSeek-V4.1 (tier_20261205-234225)
+    # looped before it ever closed its think block; the slicer took five
+    # "files" out of that reasoning, two of them sketches abbreviated with
+    # `...`, and the run built on them. The server splits the capture the
+    # way it splits a finished turn and hands back `response`; an abort
+    # that never left its reasoning has none, and nothing is salvaged.
     salvaged = False
+    reasoning_only = False
     if (
         not raw
         and declared
@@ -1077,18 +1089,41 @@ async def action_slice_batch_files(step_input: StepInput) -> StepOutput:
         and hasattr(effects, "fetch_runaway_capture")
     ):
         capture = await effects.fetch_runaway_capture(ctx["inference_request_id"])
-        if capture and capture.get("text"):
-            raw = capture["text"]
+        response = (capture or {}).get("response")
+        if response:
+            raw = response
             truncated = True
             salvaged = True
             logger.warning(
-                "🩹 batch salvage: recovered %d chars from the runaway capture "
-                "of aborted generation %s (%s) — slicing for completed FILE "
-                "blocks; %s elided bytes",
+                "🩹 batch salvage: recovered %d chars of RESPONSE (of %d captured) "
+                "from the runaway capture of aborted generation %s (%s) — slicing "
+                "for completed FILE blocks; %s elided bytes",
                 len(raw),
+                len(capture.get("text") or ""),
                 ctx["inference_request_id"],
                 (capture.get("reason") or "")[:80],
                 capture.get("elided_bytes", 0),
+            )
+        elif capture and capture.get("text"):
+            # A capture, but no response in it: the generation was cut
+            # inside its reasoning (or the server could not split it).
+            # Severed all the same, so it reads as TRUNCATED: the ladder
+            # does not resample a model that just looped, and the sweep
+            # falls back to serial.
+            reasoning_only = True
+            truncated = True
+            logger.warning(
+                "🩹 batch salvage: nothing to salvage from aborted generation %s "
+                "(%s) — its %d captured chars hold no response%s; drafts inside "
+                "reasoning are not files",
+                ctx["inference_request_id"],
+                (capture.get("reason") or "")[:80],
+                len(capture.get("text") or ""),
+                (
+                    " (the generation never left its reasoning)"
+                    if response == ""
+                    else " the server could tell from reasoning"
+                ),
             )
     if not effects or not raw or not declared:
         # An empty response against a real blueprint is the CHEAPEST possible
@@ -1119,7 +1154,12 @@ async def action_slice_batch_files(step_input: StepInput) -> StepOutput:
                 )
         return StepOutput(
             result={"files_written": 0, "wrote_any": False, "retry_batch": False},
-            observations="No effects, response, or architecture manifest — nothing to write",
+            observations=(
+                "Batch generation was aborted inside its reasoning — no response "
+                "to salvage, nothing written"
+                if reasoning_only
+                else "No effects, response, or architecture manifest — nothing to write"
+            ),
             context_updates={
                 "batch_manifest": {
                     "written": [],

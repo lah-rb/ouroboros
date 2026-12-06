@@ -1,3 +1,8 @@
+# WEIGHTS DELETED 2026-12-06 (operator: "Delete the weights and commit."). Four tier arms lost most of their
+# wall to reasoning loops, the last with the temperature floor below
+# (dev/TIER_EXAM_deepseek-v4.1-flash-flat90_2026-12-06.md, addendum). Neither model.path nor the pack exists
+# any more; this config and its flat-50 / flat-90 arms stay as the record of the onboarding.
+#
 # DeepSeek-V4.1-Flash-1017 (DeepSeek; arch deepseek41: 40 MoE layers × 384 experts, 6 used, with Engram
 # n-gram tables and hyper-connections) STREAMED from NVMe on the box's two 3090s. Onboarded 2026-12-04 with
 # reference.yaml's streamed-model procedure (operator: "Go ahead and remove the leftovers then start
@@ -101,6 +106,21 @@ generation:
   max_tokens_default: 114688
   # the model card's recommendation (temperature 1.0, top_p 1.0)
   temperature_default: 1.0
+  # The onboarding floor this config shipped without (operator 2026-12-06, the
+  # last try for v4.1). Ouroboros scales temperature DOWN per step against a
+  # 0.7 base, so creates ran at 0.28, design at 0.14 and the critic at 0.07,
+  # against a card that documents 1.0 only. Three tier arms lost 80-90 % of
+  # their wall to reasoning loops there, most of them verbatim cycles of up
+  # to 22 KB, which only near-greedy sampling sustains
+  # (dev/TIER_EXAM_deepseek-v4.1-flash-flat90_2026-12-06.md). 0.7 is Qwen3's
+  # value (its paragraph orbits survived 0.5). It reaches every request,
+  # sessions included, so no session_temp_floor beside it.
+  #
+  # NOT set, on purpose: degen_retry_* re-drives SESSION turns only, and the
+  # turns that loop here are single completions; under this config's batched
+  # engine it is a temperature-only re-draw besides. penalty_last_n widens a
+  # penalty window no penalty uses (repeat 1.0, presence 0).
+  temperature_floor: 0.7
   top_p: 1.0
   top_k: 0
   min_p: 0.0
