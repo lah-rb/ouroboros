@@ -44,6 +44,13 @@ model:
   # to true), unlike Qwen 3.8's.
   strip_prior_reasoning: false
   speculative: false
+  # This llama.cpp does not know the pre-tokenizer "qwen4", which upstream
+  # reads as QWEN35 plus ignore_merges. Vocab and merges equal Qwen 3.8's, and
+  # the merges reach every whole-token word that ignore_merges would take
+  # (checked on 1.87 M characters: 0 of 7,889 differ), so "qwen35" tokenizes
+  # the same. Remove when the binding knows "qwen4".
+  kv_overrides:
+    tokenizer.ggml.pre: "qwen35"
   mmproj_path: /Users/lah-rb/.lmstudio/models/unsloth/Qwen4-35B-A3B-GGUF/mmproj-F32.gguf
   vision_n_ctx: 8192
 

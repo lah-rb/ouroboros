@@ -116,6 +116,16 @@ class ModelConfig(BaseModel):
     # measure on your own load; and measure speculative_scheme again, because
     # where a draft pays moves with it. Only read under kv_unified.
     kv_rows: Optional[bool] = None
+    # GGUF metadata the model is loaded with, over the file's own (llama.cpp's
+    # kv_overrides): each key to a bool, int, float or string. For a file whose
+    # metadata names something this llama.cpp does not know yet, when what it
+    # names is known under another name and is SHOWN to be the same. Qwen 4
+    # (2026-12-06): `tokenizer.ggml.pre` is "qwen4", which upstream reads as
+    # the QWEN35 pre-tokenizer plus ignore_merges; the vocab and merges equal
+    # Qwen 3.8's, and on Kippa's texts the merges reach every whole-token word
+    # ignore_merges would take (0 of 7,889), so "qwen35" tokenizes the same.
+    # Passed to every load of the model: the backend and the tokenizer.
+    kv_overrides: Optional[Dict[str, Any]] = None
     # Per-config ceiling (GB) for the swa_full KV preflight: weights + KV must
     # fit under it or the load is refused BEFORE touching Metal. Default 100
     # (see _kv_preflight). A model that legitimately sits above the default

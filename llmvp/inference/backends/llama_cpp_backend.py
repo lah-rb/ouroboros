@@ -761,6 +761,12 @@ class LlamaCppBackend(BaseBackend):
                 ),
             )
 
+        # model.kv_overrides: GGUF metadata over the file's own (config.py).
+        overrides = getattr(self.config.model, "kv_overrides", None)
+        if overrides:
+            placement["kv_overrides"] = dict(overrides)
+            log.info("🔧 GGUF metadata overridden: %s", dict(overrides))
+
         return Llama(
             model_path=str(self.config.model.path),
             n_ctx=self.config.model.n_ctx,

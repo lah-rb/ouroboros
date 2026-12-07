@@ -34,12 +34,14 @@ def _create_llama_tokenizer(config):
     """Create a llama.cpp tokenizer for GGUF models."""
     from llama_cpp import Llama
 
+    overrides = getattr(config.model, "kv_overrides", None)
     return Llama(
         model_path=str(config.model.path),
         n_ctx=4096,
         n_gpu_layers=-1,
         vocab_only=True,
         verbose=False,
+        **({"kv_overrides": dict(overrides)} if overrides else {}),
     )
 
 

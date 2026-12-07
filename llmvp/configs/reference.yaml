@@ -453,6 +453,13 @@ model:
   # a sequence keeps every writer on the slow one. Then measure
   # speculative_scheme again (dev/draft_scheme.py). Default: null
   kv_rows: null
+  # [O] Type: map of str to bool | int | float | str | null — GGUF metadata
+  # the model is loaded with, over the file's own (llama.cpp's kv_overrides),
+  # at every load: the backend's instance and the tokenizer. For metadata
+  # naming something this llama.cpp does not know yet, when it is known under
+  # another name and shown to be the same: Qwen 4's tokenizer.ggml.pre
+  # "qwen4" is read as "qwen35" (configs/qwen4-35b-a3). Default: null
+  kv_overrides: null
   # [O] Type: str — flash attention: "auto" | "on" | "off". Default: "auto"
   flash_attn_type: "auto"
   # [O] Type: int — logical prefill batch. Default: 2048 (the known-good
