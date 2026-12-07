@@ -1,0 +1,17 @@
+{
+ "config": "glm-5.3-flash",
+ "slots": 32,
+ "ctx": 114688,
+ "lean": null,
+ "effort": null,
+ "gen_tokens_cap": 512,
+ "boot_s": 61.6,
+ "vram_after_boot": [
+  18261,
+  17842
+ ],
+ "vram_peak": [
+  18279,
+  17842
+ ]
+}

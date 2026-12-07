@@ -1,0 +1,4 @@
+F1_layer_faoff_ub512: 0.56.466.240 I Final estimate: PPL = 3.7778 +/- 0.32716 
+F1v_vsA: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p Mean PPL(Q) : 3.777772 ± 0.327160 Mean KLD: 0.026752 ± 0.001788 Maximum KLD: 0.795308 Same top p: 94.641 ± 0.815 % 
+F2_layer_faon_ub512: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p Mean PPL(Q) : 3.816714 ± 0.333074 Mean KLD: 0.023474 ± 0.001452 Maximum KLD: 0.566422 Same top p: 95.425 ± 0.756 % 
+F3_layer_faon_bf16kv: chunk PPL ln(PPL(Q)/PPL(base)) KL Divergence Δp RMS Same top p Mean PPL(Q) : 3.814762 ± 0.331285 Mean KLD: 0.029484 ± 0.002622 Maximum KLD: 1.577093 Same top p: 94.379 ± 0.833 % 

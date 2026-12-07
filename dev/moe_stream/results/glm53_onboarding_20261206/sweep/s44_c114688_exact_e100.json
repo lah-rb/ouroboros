@@ -1,0 +1,37 @@
+{
+ "config": "glm-5.3-flash",
+ "slots": 44,
+ "ctx": 114688,
+ "lean": null,
+ "effort": 100,
+ "gen_tokens_cap": 512,
+ "boot_s": 61.8,
+ "vram_after_boot": [
+  21946,
+  21528
+ ],
+ "warm": {
+  "fresh_prompt_tokens": 4828,
+  "prefill_s": 79.9,
+  "gen_tokens": 128,
+  "decode_s": 26.1,
+  "read_tok_s": 60.4,
+  "gen_tok_s": 4.9
+ },
+ "measured": {
+  "fresh_prompt_tokens": 4860,
+  "prefill_s": 79.1,
+  "gen_tokens": 512,
+  "decode_s": 80.3,
+  "read_tok_s": 61.4,
+  "gen_tok_s": 6.37
+ },
+ "vram_after_run": [
+  22046,
+  21608
+ ],
+ "vram_peak": [
+  22047,
+  21608
+ ]
+}

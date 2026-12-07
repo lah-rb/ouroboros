@@ -15,7 +15,7 @@ This is the onboarding record, in the order of `llmvp/configs/reference.yaml` (s
 | S2. weights on the stripe | DONE (no pack: K-quant experts) |
 | S3. bundle and stream gate | DONE: IDENTICAL |
 | 4, 5, S5. strategy, config, boot | DONE: boots, hybrid profile, 48 slots at 114,688 |
-| S6. slots and context | DONE for the exact arm; the lean's cost RUNNING (`~/tmp/glm53_onboarding/lean_chain.log`) |
+| S6. slots and context | DONE: the exact arm, and the routing lean's cost and speed |
 | S7. scenarios through LLMVP | DONE (grammar: empty, see below) |
 | 8, S8, S9. record, tier readiness | recorded here and in `dev/llama_bindings/RESULTS.md`; no tier arm yet |
 
@@ -158,7 +158,37 @@ Calibration (boot only): 307 MiB a card for each slot; about 21 MiB a card per 1
 - 48 slots leaves 889 MiB on card 0; 49 leaves 543, too close to the desktop's ~400 MiB swing.
 - Slots are not the limit: 44 → 49 bought 5 %.
 - For scale: MiMo-V2.6-Pro runs 3.45 tok/s exact and 6.0 / 8.2 at lean 0.5 / 1; DeepSeek-V4.1 ran 8.9 exact.
-- **Running:** the routing lean's cost and speed on this model (S6's `lean_quality.py` on code, prose and reasoning text, twice each, then `lean_knee.py --prefix glm53_`; `~/tmp/glm53_onboarding/lean_chain.sh`).
+### The routing lean: cost and speed
+
+Measured before any lean variant gets a config (reference.yaml S6). Records: `../results/lean_quality_glm53_*`, `../results/lean_knee_glm53_latest.json`, `../results/glm53_onboarding_20261206/`.
+
+**Cost** (`lean_quality.py`, 48 slots, one token at a time; code and prose 3 chunks, reasoning 2 chunks of `text_reasoning2.txt`, since GLM's tokenizer reads `text_reasoning.txt` as 915 tokens; pooled by `lean_knee.py --prefix glm53_`): perplexity against exact.
+
+| lean | pooled | code | prose | reasoning | mean KLD | same top token | slot hits |
+|---|---|---|---|---|---|---|---|
+| exact | — | 3.865 | 11.812 | 1.271 | — | — | 57–60 % |
+| 0.5 | −0.02 ± 0.56 % | +1.29 ± 1.19 | −0.05 ± 1.45 | −0.47 ± 0.71 | 0.078 | 89.7 % | 78–81 % |
+| 1 | −0.07 ± 0.64 % | +2.46 ± 1.56 | +1.46 ± 1.85 | −0.92 ± 0.76 | 0.116 | 87.2 % | 87–90 % |
+| 2 | +5.51 ± 0.97 % | +7.83 ± 2.02 | +11.92 ± 2.63 | +3.30 ± 1.22 | 0.208 | 82.6 % | 95–96 % |
+
+**Speed** (`llmvp.py --slot-sweep --config glm-5.3-flash --slots 48 --ctx 114688 --effort 75 --gen-tokens 1024`; 1,024 generated tokens after a 4.9k-token prompt):
+
+| lean | prompt read | generation | against exact | card 0 peak |
+|---|---|---|---|---|
+| exact | 62.4 tok/s | 8.48 tok/s | 1.00× | 23,213 MiB |
+| 0.5 | 68.3 | 12.12 | 1.43× | 23,226 |
+| 1 | 88.3 | 17.20 | 2.03× | 23,344 |
+| 2 | 166.7 | 27.21 | 3.21× | 23,488 |
+
+- **Lean 0.5 is free within error** on every text, for 1.43× the speed.
+- **Lean 1 pools to zero, and that is the reasoning text's doing** (the smallest error). Code and prose each lean +1.5 to +2.5 %, inside their own errors. Read it as about a percent on real work, for 2.0× the speed.
+- **Lean 2 costs**: +5.5 % pooled, +12 % on prose.
+- **The two repetitions are identical.** This model is deterministic on a fixed path, so the second run of each text added nothing; the errors are the per-token sampling errors.
+- **Against the model's floor:** a harmless change of arithmetic order moves it 0.025 KLD and 5–6 % of top tokens. Lean 0.5 moves it 0.078 and 10 %.
+- **The exact arm is 8.5 tok/s at 1,024 tokens** (7.3 at 512: the slots and the RAM cache keep warming).
+- **For scale:** MiMo-V2.6-Pro runs 3.45 tok/s exact, 6.0 at lean 0.5 and 8.2 at lean 1.
+- **Not measured:** task accuracy in free generation at a lean, and whether leans 1 and above loop (these runs are greedy scoring passes; the sweep's text is not kept).
+- **No lean variant has a config yet:** which arm runs is the operator's choice.
 
 ## S7. Scenarios through LLMVP (`llmvp.py --parity --config glm-5.3-flash --bundle moe-stream-ds41 --only ouro --no-judge`)
 

@@ -1,0 +1,6 @@
+ROW {"doc_chars": 0, "rep": 0, "prompt_tokens": 1899, "fresh": 24, "prefill_s": 0.0, "gen": 256, "ms_tok": 126.0, "tok_s": 7.94, "wall_s": 32.3, "n_eval": 255, "t_eval_ms_tok": 115.0, "n_reused": 252}
+ROW {"doc_chars": 0, "rep": 1, "prompt_tokens": 1899, "fresh": 24, "prefill_s": 0.0, "gen": 256, "ms_tok": 120.9, "tok_s": 8.27, "wall_s": 31.0, "n_eval": 255, "t_eval_ms_tok": 111.9, "n_reused": 252}
+ROW {"doc_chars": 10000, "rep": 0, "prompt_tokens": 4686, "fresh": 2811, "prefill_s": 42.9, "gen": 256, "ms_tok": 157.4, "tok_s": 6.35, "wall_s": 83.2, "n_eval": 255, "t_eval_ms_tok": 125.5, "n_reused": 252}
+ROW {"doc_chars": 10000, "rep": 1, "prompt_tokens": 4686, "fresh": 2811, "prefill_s": 43.0, "gen": 256, "ms_tok": 156.7, "tok_s": 6.38, "wall_s": 83.1, "n_eval": 255, "t_eval_ms_tok": 124.8, "n_reused": 252}
+ROW {"doc_chars": 20000, "rep": 0, "prompt_tokens": 6552, "fresh": 4677, "prefill_s": 78.7, "gen": 256, "ms_tok": 141.7, "tok_s": 7.06, "wall_s": 115.0, "n_eval": 255, "t_eval_ms_tok": 120.5, "n_reused": 252}
+ROW {"doc_chars": 20000, "rep": 1, "prompt_tokens": 6552, "fresh": 4677, "prefill_s": 78.8, "gen": 256, "ms_tok": 140.6, "tok_s": 7.11, "wall_s": 114.8, "n_eval": 255, "t_eval_ms_tok": 119.5, "n_reused": 252}

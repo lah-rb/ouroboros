@@ -1,0 +1,121 @@
+{
+ "binding": "ouro",
+ "config": "glm-5.3-flash",
+ "boot_s": 61.3,
+ "stateless": [
+  "",
+  ""
+ ],
+ "reasoning": {
+  "effort 0": "",
+  "effort 50": "",
+  "effort 100": ""
+ },
+ "reasoning_traces": {
+  "effort 0": {
+   "reasoning_tokens": 96,
+   "generated_tokens": 96,
+   "answer_chars": 0,
+   "raw": "The user is asking a general knowledge question: \"Name three minerals that contain iron and give one property of each.\"\n\nThis is completely outside my role as Ouroboros, the developer agent in a programming shop. There's no step prompt, no code to write, no files, no commands, no JSON format requested. This looks like either a test of the system, a misdirected prompt, or just a simple question.\n\nHow should I handle this? The system prompt"
+  },
+  "effort 50": {
+   "reasoning_tokens": 96,
+   "generated_tokens": 96,
+   "answer_chars": 0,
+   "raw": "The user is asking a general knowledge question: \"Name three minerals that contain iron and give one property of each.\"\n\nThis is completely outside my role as Ouroboros, the developer agent in a programming shop. There's no step prompt, no code to write, no files, no commands, no JSON format requested. This looks like either a test of the system, a misdirected prompt, or just a simple question.\n\nHow should I handle this? The system prompt"
+  },
+  "effort 100": {
+   "reasoning_tokens": 96,
+   "generated_tokens": 96,
+   "answer_chars": 0,
+   "raw": "The user is asking a general knowledge question: \"Name three minerals that contain iron and give one property of each.\"\n\nThis is completely outside my role as Ouroboros, the developer agent in a programming shop. There's no step prompt, no code to write, no files, no commands, no JSON format requested. This looks like either a test of the system, a misdirected prompt, or just a simple question.\n\nHow should I handle this? The system prompt"
+  }
+ },
+ "grammar": "",
+ "session": [
+  "",
+  "Helium \u2014 atomic number 2.",
+  "Her spirits, filled with helium, lifted the whole room above its ordinary gravity."
+ ],
+ "snapshot": {
+  "turns": [
+   "",
+   "Helium \u2014 atomic number 2, compared to neon (10) and argon (18"
+  ],
+  "tokens": 103,
+  "resident": false,
+  "purged": true
+ },
+ "flow": [
+  {
+   "text": "",
+   "cache_hit": false,
+   "cached_prefix_tokens": 1875
+  },
+  {
+   "text": "",
+   "cache_hit": false,
+   "cached_prefix_tokens": 1875
+  }
+ ],
+ "rebuild_result": {
+  "ok": null,
+  "status": "ok",
+  "mode": null,
+  "reason": "m3_parity"
+ },
+ "after_rebuild": "",
+ "stats": {
+  "engine_steps": 1180,
+  "kv_pressure_events": 0,
+  "hybrid_refusals": 0,
+  "hybrid_scrubs": 0,
+  "decode_failures": 0,
+  "speculative": {
+   "enabled": null,
+   "drafted": null,
+   "accepted": null,
+   "verify_steps": null,
+   "failures": null
+  }
+ },
+ "concurrent": [
+  "",
+  "",
+  ""
+ ],
+ "concurrent_equal": true,
+ "health": {
+  "status": "ok",
+  "batched_engine": {
+   "queue_stall_failures": 0,
+   "decode_mode": "batched",
+   "active_streams": 0,
+   "waiting": 0,
+   "free_cells": 113664,
+   "live_occupancy": 0,
+   "pinned_occupancy": 0,
+   "kv_pool_tokens": 114688,
+   "engine_steps": 1468,
+   "prefill_budget": 512,
+   "kv_pressure_events": 0,
+   "consecutive_pressure": 0,
+   "prefill_recovery_credit": 0,
+   "kv_forced_windows": 0,
+   "kv_evictions": 0,
+   "decode_failures": 0,
+   "seq_conflicts": 0,
+   "latch_heals": 0,
+   "clear_refusals": 0,
+   "memory_profile": "hybrid",
+   "hybrid_refusals": 0,
+   "hybrid_scrubs": 0,
+   "engine_fatal": null,
+   "speculative": null
+  },
+  "speculative": null,
+  "dflash": null,
+  "sessionStrategy": null
+ },
+ "llama_cpp_imported": false
+}

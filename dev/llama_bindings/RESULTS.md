@@ -889,5 +889,6 @@ streaming steps and the others in reference.yaml." The record, with every measur
 | S3 gate | bundle `moe-stream-ds41` rebuilt; `--stream-gate`: **IDENTICAL** |
 | S4 family | new `glm5` (Low / High / Max in a system block of its own, no off form): byte for byte against the GGUF's template; extraction proved |
 | S5 config | `hybrid_batched`; the card's agentic sampling (1.0 / 1.0); `temperature_floor` 0.7; `default_effort` 75 (operator) |
-| S6 measure | 307 MiB a card a slot, ~21 MiB a card per 1k context; **48 slots at 114,688: read 62.1 tok/s, generation 7.32 tok/s exact** |
+| S6 measure | 307 MiB a card a slot, ~21 MiB a card per 1k context; **48 slots at 114,688: read 62 tok/s, generation 8.5 tok/s exact** (1,024 tokens; 7.3 at 512) |
+| S6 lean | cost (pooled perplexity): 0.5 −0.02 ± 0.56 %, 1 −0.07 ± 0.64 % (code +2.5, prose +1.5), 2 +5.5 ± 1.0 %; generation 12.1 / 17.2 / 27.2 tok/s (1.43× / 2.03× / 3.21×) |
 | S7 scenarios | `--parity --only ouro --max-tokens 1536`: stateless, reasoning, session, snapshot, flow, rebuild coherent; grammar empty (it binds the reasoning span); no decode failures |

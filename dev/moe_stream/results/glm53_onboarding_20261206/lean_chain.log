@@ -1,0 +1,43 @@
+17:55:02 lean chain start
+17:55:02 rep 1 code
+17:58:32 build lean 0.0 lookahead 0.0: exit 0, 210 s | PPL 3.8653 +/- 0.33963 | KLD None | same top None | remap calls = 64512, expert hits = 293082, misses = 223014 (11855 cold), hit rate = 56.79%
+18:00:49 build lean 0.5 lookahead 0.0: exit 0, 137 s | PPL 3.915096 ±   0.348714 | KLD 0.086703 ±   0.005983 | same top 90.327 ± 1.069 % | remap calls = 64512, expert hits = 403397, misses = 112699 (11190 cold), hit rate = 78.16%
+18:02:32 build lean 1.0 lookahead 0.0: exit 0, 102 s | PPL 3.960386 ±   0.352034 | KLD 0.137370 ±   0.010590 | same top 86.797 ± 1.225 % | remap calls = 64512, expert hits = 456585, misses = 59511 (9325 cold), hit rate = 88.47%
+18:03:48 build lean 2.0 lookahead 0.0: exit 0, 76 s | PPL 4.167823 ±   0.371701 | KLD 0.225018 ±   0.013053 | same top 84.183 ± 1.320 % | remap calls = 64512, expert hits = 492017, misses = 24079 (6772 cold), hit rate = 95.33%
+wrote /home/lah-rb/Repos/ouroboros/dev/moe_stream/results/lean_quality_glm53_code_20261206_175502
+18:03:48 rep 1 prose
+18:07:03 build lean 0.0 lookahead 0.0: exit 0, 196 s | PPL 11.8124 +/- 1.18112 | KLD None | same top None | remap calls = 64512, expert hits = 310176, misses = 205920 (11567 cold), hit rate = 60.10%
+18:09:21 build lean 0.5 lookahead 0.0: exit 0, 138 s | PPL 11.806684 ±   1.172295 | KLD 0.122311 ±   0.005477 | same top 83.007 ± 1.359 % | remap calls = 64512, expert hits = 401713, misses = 114383 (10701 cold), hit rate = 77.84%
+18:11:07 build lean 1.0 lookahead 0.0: exit 0, 105 s | PPL 11.985305 ±   1.170703 | KLD 0.180054 ±   0.008806 | same top 78.824 ± 1.478 % | remap calls = 64512, expert hits = 450338, misses = 65758 (9121 cold), hit rate = 87.26%
+18:12:24 build lean 2.0 lookahead 0.0: exit 0, 78 s | PPL 13.220278 ±   1.323472 | KLD 0.319537 ±   0.013510 | same top 70.850 ± 1.644 % | remap calls = 64512, expert hits = 490270, misses = 25826 (6625 cold), hit rate = 95.00%
+wrote /home/lah-rb/Repos/ouroboros/dev/moe_stream/results/lean_quality_glm53_prose_20261206_180348
+18:12:25 rep 1 reasoning
+18:14:49 build lean 0.0 lookahead 0.0: exit 0, 145 s | PPL 1.2706 +/- 0.03292 | KLD None | same top None | remap calls = 43008, expert hits = 197190, misses = 146874 (11317 cold), hit rate = 57.31%
+18:16:20 build lean 0.5 lookahead 0.0: exit 0, 91 s | PPL 1.264611 ±   0.033692 | KLD 0.025427 ±   0.003393 | same top 95.882 ± 0.881 % | remap calls = 43008, expert hits = 279376, misses = 64688 (9774 cold), hit rate = 81.20%
+18:17:30 build lean 1.0 lookahead 0.0: exit 0, 70 s | PPL 1.258918 ±   0.035095 | KLD 0.031106 ±   0.004459 | same top 95.882 ± 0.881 % | remap calls = 43008, expert hits = 310868, misses = 33196 (7307 cold), hit rate = 90.35%
+18:18:26 build lean 2.0 lookahead 0.0: exit 0, 55 s | PPL 1.312604 ±   0.039592 | KLD 0.080751 ±   0.011201 | same top 92.745 ± 1.150 % | remap calls = 43008, expert hits = 331442, misses = 12622 (4754 cold), hit rate = 96.33%
+wrote /home/lah-rb/Repos/ouroboros/dev/moe_stream/results/lean_quality_glm53_reasoning_20261206_181225
+18:18:26 rep 2 code
+18:21:52 build lean 0.0 lookahead 0.0: exit 0, 206 s | PPL 3.8653 +/- 0.33963 | KLD None | same top None | remap calls = 64512, expert hits = 293082, misses = 223014 (11855 cold), hit rate = 56.79%
+18:24:09 build lean 0.5 lookahead 0.0: exit 0, 137 s | PPL 3.915096 ±   0.348714 | KLD 0.086703 ±   0.005983 | same top 90.327 ± 1.069 % | remap calls = 64512, expert hits = 403397, misses = 112699 (11190 cold), hit rate = 78.16%
+18:25:49 build lean 1.0 lookahead 0.0: exit 0, 100 s | PPL 3.960386 ±   0.352034 | KLD 0.137370 ±   0.010590 | same top 86.797 ± 1.225 % | remap calls = 64512, expert hits = 456585, misses = 59511 (9325 cold), hit rate = 88.47%
+18:27:05 build lean 2.0 lookahead 0.0: exit 0, 75 s | PPL 4.167823 ±   0.371701 | KLD 0.225018 ±   0.013053 | same top 84.183 ± 1.320 % | remap calls = 64512, expert hits = 492017, misses = 24079 (6772 cold), hit rate = 95.33%
+wrote /home/lah-rb/Repos/ouroboros/dev/moe_stream/results/lean_quality_glm53_code_20261206_181826
+18:27:05 rep 2 prose
+18:30:20 build lean 0.0 lookahead 0.0: exit 0, 195 s | PPL 11.8124 +/- 1.18112 | KLD None | same top None | remap calls = 64512, expert hits = 310176, misses = 205920 (11567 cold), hit rate = 60.10%
+18:32:37 build lean 0.5 lookahead 0.0: exit 0, 137 s | PPL 11.806684 ±   1.172295 | KLD 0.122311 ±   0.005477 | same top 83.007 ± 1.359 % | remap calls = 64512, expert hits = 401713, misses = 114383 (10701 cold), hit rate = 77.84%
+18:34:20 build lean 1.0 lookahead 0.0: exit 0, 104 s | PPL 11.985305 ±   1.170703 | KLD 0.180054 ±   0.008806 | same top 78.824 ± 1.478 % | remap calls = 64512, expert hits = 450338, misses = 65758 (9121 cold), hit rate = 87.26%
+18:35:37 build lean 2.0 lookahead 0.0: exit 0, 76 s | PPL 13.220278 ±   1.323472 | KLD 0.319537 ±   0.013510 | same top 70.850 ± 1.644 % | remap calls = 64512, expert hits = 490270, misses = 25826 (6625 cold), hit rate = 95.00%
+wrote /home/lah-rb/Repos/ouroboros/dev/moe_stream/results/lean_quality_glm53_prose_20261206_182705
+18:35:37 rep 2 reasoning
+18:38:01 build lean 0.0 lookahead 0.0: exit 0, 144 s | PPL 1.2707 +/- 0.03292 | KLD None | same top None | remap calls = 43008, expert hits = 197173, misses = 146891 (11317 cold), hit rate = 57.31%
+18:39:32 build lean 0.5 lookahead 0.0: exit 0, 91 s | PPL 1.264611 ±   0.033692 | KLD 0.025439 ±   0.003382 | same top 95.882 ± 0.881 % | remap calls = 43008, expert hits = 279376, misses = 64688 (9774 cold), hit rate = 81.20%
+18:40:42 build lean 1.0 lookahead 0.0: exit 0, 71 s | PPL 1.258918 ±   0.035095 | KLD 0.031087 ±   0.004429 | same top 95.882 ± 0.881 % | remap calls = 43008, expert hits = 310868, misses = 33196 (7307 cold), hit rate = 90.35%
+18:41:38 build lean 2.0 lookahead 0.0: exit 0, 56 s | PPL 1.312604 ±   0.039592 | KLD 0.080661 ±   0.011169 | same top 92.745 ± 1.150 % | remap calls = 43008, expert hits = 331442, misses = 12622 (4754 cold), hit rate = 96.33%
+wrote /home/lah-rb/Repos/ouroboros/dev/moe_stream/results/lean_quality_glm53_reasoning_20261206_183537
+18:41:38 QUALITY DONE
+18:41:38 speed exact
+18:47:45 speed 0.5
+18:52:55 speed 1
+18:56:57 speed 2
+18:59:33 LEAN CHAIN DONE

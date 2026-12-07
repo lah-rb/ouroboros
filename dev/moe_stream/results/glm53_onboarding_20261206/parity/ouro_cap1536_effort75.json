@@ -1,0 +1,121 @@
+{
+ "binding": "ouro",
+ "config": "glm-5.3-flash",
+ "boot_s": 61.7,
+ "stateless": [
+  "The first eight prime numbers are: 2, 3, 5, 7, 11, 13, 17, 19.\n\nThe sieve of Eratosthenes terminates because each pass only eliminates multiples of a prime, and there are finitely many numbers up to n to eliminate. Once the current candidate exceeds \u221an, every remaining unmarked number must be prime, so the algorithm stops marking and simply collects what's left.",
+  "Three iron-containing minerals:\n\n1. **Hematite (Fe\u2082O\u2083)** \u2014 Has a distinctive reddish-brown streak, even when the sample itself looks silver or black. It's a primary ore of iron.\n\n2. **Magnetite (Fe\u2083O\u2084)** \u2014 Naturally magnetic, which makes it easy to identify in the field. Also a major iron ore.\n\n3. **Pyrite (FeS\u2082)** \u2014 Known as \"fool's gold\" for its brassy, metallic luster. It's much harder than gold (6\u20136.5 on Mohs scale) and produces sparks when struck against steel."
+ ],
+ "reasoning": {
+  "effort 0": "Three iron-containing minerals:\n\n1. **Hematite (Fe\u2082O\u2083)** \u2014 Has a distinctive reddish-brown streak, even when the sample itself looks silver or black. It's a primary ore of iron.\n\n2. **Magnetite (Fe\u2083O\u2084)** \u2014 Naturally magnetic, which makes it easy to identify in the field. Also a major iron ore.\n\n3. **Pyrite (FeS\u2082)** \u2014 Known as \"fool's gold\" for its brassy, metallic luster. It's much harder than gold (6\u20136.5 on Mohs scale) and produces sparks when struck against steel.",
+  "effort 50": "Three iron-containing minerals:\n\n1. **Hematite (Fe\u2082O\u2083)** \u2014 Has a distinctive reddish-brown streak, even when the sample itself looks silver or black. It's a primary ore of iron.\n\n2. **Magnetite (Fe\u2083O\u2084)** \u2014 Naturally magnetic, which makes it easy to identify in the field. Also a major iron ore.\n\n3. **Pyrite (FeS\u2082)** \u2014 Known as \"fool's gold\" for its brassy, metallic luster. It's much harder than gold (6\u20136.5 on Mohs scale) and produces sparks when struck against steel.",
+  "effort 100": "Three iron-containing minerals:\n\n1. **Hematite (Fe\u2082O\u2083)** \u2014 Has a distinctive reddish-brown streak, even when the sample itself looks silver or black. It's a primary ore of iron.\n\n2. **Magnetite (Fe\u2083O\u2084)** \u2014 Naturally magnetic, which makes it easy to identify in the field. Also a major iron ore.\n\n3. **Pyrite (FeS\u2082)** \u2014 Known as \"fool's gold\" for its brassy, metallic luster. It's much harder than gold (6\u20136.5 on Mohs scale) and produces sparks when struck against steel."
+ },
+ "reasoning_traces": {
+  "effort 0": {
+   "reasoning_tokens": 7,
+   "generated_tokens": 141,
+   "answer_chars": 470,
+   "raw": "Simple factual question. Answer briefly.</think>Three iron-containing minerals:\n\n1. **Hematite (Fe\u2082O\u2083)** \u2014 Has a distinctive reddish-brown streak, even when the sample itself looks silver or black. It's a primary ore of iron.\n\n2. **Magnetite (Fe\u2083O\u2084)** \u2014 Naturally magnetic, which makes it easy to identify in the field. Also a major iron ore.\n\n3. **Pyrite (FeS\u2082)** \u2014 Known as \"fool's gold\" for its brassy, metallic luster. It's much harder than gold (6\u20136.5 on Mohs scale) and produces sparks when struck against steel."
+  },
+  "effort 50": {
+   "reasoning_tokens": 7,
+   "generated_tokens": 141,
+   "answer_chars": 470,
+   "raw": "Simple factual question. Answer briefly.</think>Three iron-containing minerals:\n\n1. **Hematite (Fe\u2082O\u2083)** \u2014 Has a distinctive reddish-brown streak, even when the sample itself looks silver or black. It's a primary ore of iron.\n\n2. **Magnetite (Fe\u2083O\u2084)** \u2014 Naturally magnetic, which makes it easy to identify in the field. Also a major iron ore.\n\n3. **Pyrite (FeS\u2082)** \u2014 Known as \"fool's gold\" for its brassy, metallic luster. It's much harder than gold (6\u20136.5 on Mohs scale) and produces sparks when struck against steel."
+  },
+  "effort 100": {
+   "reasoning_tokens": 7,
+   "generated_tokens": 141,
+   "answer_chars": 470,
+   "raw": "Simple factual question. Answer briefly.</think>Three iron-containing minerals:\n\n1. **Hematite (Fe\u2082O\u2083)** \u2014 Has a distinctive reddish-brown streak, even when the sample itself looks silver or black. It's a primary ore of iron.\n\n2. **Magnetite (Fe\u2083O\u2084)** \u2014 Naturally magnetic, which makes it easy to identify in the field. Also a major iron ore.\n\n3. **Pyrite (FeS\u2082)** \u2014 Known as \"fool's gold\" for its brassy, metallic luster. It's much harder than gold (6\u20136.5 on Mohs scale) and produces sparks when struck against steel."
+  }
+ },
+ "grammar": "",
+ "session": [
+  "Three noble gases are:\n\n1. **Helium** (He)\n2. **Neon** (Ne)\n3. **Argon** (Ar)\n\n(The other two commonly cited members of the group are krypton and xenon, plus the radioactive radon.)",
+  "**Helium** has the lowest atomic number of the three \u2014 it's atomic number 2, making it the second-lightest element in the universe (after hydrogen). Neon is 10 and argon is 18.",
+  "After months of grim budget meetings, her spirits rose with helium, lifting the whole office toward something lighter."
+ ],
+ "snapshot": {
+  "turns": [
+   "Three noble gases are:\n\n1. **Helium** (He)\n2. **Neon** (Ne)\n3. **Argon** (Ar)\n\n(The other two commonly cited members of the group are krypton and xenon, plus the radioactive radon.)",
+   "**Helium** has the lowest atomic number of the three \u2014 it's atomic number **2**, making it the second-lightest element in the universe (after hydrogen). Neon is 10 and argon is 18."
+  ],
+  "tokens": 79,
+  "resident": false,
+  "purged": true
+ },
+ "flow": [
+  {
+   "text": "Pyrite (FeS\u2082). Its brassy color, cubic crystal habit, and greenish-black streak are diagnostic, but the easiest field check without instruments is hardness \u2014 pyrite scratches glass and a steel knife blade (hardness ~6\u20136.5), and it also lacks galena's perfect cubic cleavage, showing instead uneven fracture and conchoidal to uneven broken faces.",
+   "cache_hit": false,
+   "cached_prefix_tokens": 1875
+  },
+  {
+   "text": "Sample B is calcite, CaCO\u2083. The decisive clue is that it effervesces vigorously in cold dilute HCl \u2014 unlike dolomite, which reacts only weakly or when powdered \u2014 and its softness (H = 3, scratched by a copper coin) rules out harder white minerals like feldspar or quartz. A field geologist can confirm it without instruments by applying a drop of dilute acid (or even strong vinegar, which will bubble more slowly) to a fresh surface and watching for the characteristic fizz of released CO\u2082; the rhombohedral cleavage and perfect cleavage into tilted blocks is a helpful visual backup check.",
+   "cache_hit": false,
+   "cached_prefix_tokens": 1875
+  }
+ ],
+ "rebuild_result": {
+  "ok": null,
+  "status": "ok",
+  "mode": null,
+  "reason": "m3_parity"
+ },
+ "after_rebuild": "The first eight prime numbers are: 2, 3, 5, 7, 11, 13, 17, 19.\n\nThe sieve of Eratosthenes terminates because each pass only eliminates multiples of a prime, and there are finitely many numbers up to n to eliminate. Once the current candidate exceeds \u221an, every remaining unmarked number must be prime, so the algorithm stops marking and simply collects what's left.",
+ "stats": {
+  "engine_steps": 1348,
+  "kv_pressure_events": 0,
+  "hybrid_refusals": 0,
+  "hybrid_scrubs": 0,
+  "decode_failures": 0,
+  "speculative": {
+   "enabled": null,
+   "drafted": null,
+   "accepted": null,
+   "verify_steps": null,
+   "failures": null
+  }
+ },
+ "concurrent": [
+  "Three iron-containing minerals:\n\n1. **Hematite (Fe\u2082O\u2083)** \u2014 Has a distinctive reddish-brown streak, even when the sample itself looks silver or black. It's a primary ore of iron.\n\n2. **Magnetite (Fe\u2083O\u2084)** \u2014 Naturally magnetic, which makes it easy to identify in the field. Also a major iron ore.\n\n3. **Pyrite (FeS\u2082)** \u2014 Known as \"fool's gold\" for its brassy, metallic luster. It's much harder than gold (6\u20136.5 on Mohs scale) and produces sparks when struck against steel.",
+  "Three iron-containing minerals:\n\n1. **Hematite (Fe\u2082O\u2083)** \u2014 Has a distinctive reddish-brown streak, even when the sample itself looks silver or black. It's a primary ore of iron.\n\n2. **Magnetite (Fe\u2083O\u2084)** \u2014 Naturally magnetic, which makes it easy to identify in the field. Also a major iron ore.\n\n3. **Pyrite (FeS\u2082)** \u2014 Known as \"fool's gold\" for its brassy, metallic luster. It's much harder than gold (6\u20136.5 on Mohs scale) and produces sparks when struck against steel.",
+  "Three iron-containing minerals:\n\n1. **Hematite (Fe\u2082O\u2083)** \u2014 Has a distinctive reddish-brown streak, even when the sample itself looks silver or black. It's a primary ore of iron.\n\n2. **Magnetite (Fe\u2083O\u2084)** \u2014 Naturally magnetic, which makes it easy to identify in the field. Also a major iron ore.\n\n3. **Pyrite (FeS\u2082)** \u2014 Known as \"fool's gold\" for its brassy, metallic luster. It's much harder than gold (6\u20136.5 on Mohs scale) and produces sparks when struck against steel."
+ ],
+ "concurrent_equal": true,
+ "health": {
+  "status": "ok",
+  "batched_engine": {
+   "queue_stall_failures": 0,
+   "decode_mode": "batched",
+   "active_streams": 0,
+   "waiting": 0,
+   "free_cells": 113664,
+   "live_occupancy": 0,
+   "pinned_occupancy": 0,
+   "kv_pool_tokens": 114688,
+   "engine_steps": 1774,
+   "prefill_budget": 512,
+   "kv_pressure_events": 0,
+   "consecutive_pressure": 0,
+   "prefill_recovery_credit": 0,
+   "kv_forced_windows": 0,
+   "kv_evictions": 0,
+   "decode_failures": 0,
+   "seq_conflicts": 0,
+   "latch_heals": 0,
+   "clear_refusals": 0,
+   "memory_profile": "hybrid",
+   "hybrid_refusals": 0,
+   "hybrid_scrubs": 0,
+   "engine_fatal": null,
+   "speculative": null
+  },
+  "speculative": null,
+  "dflash": null,
+  "sessionStrategy": null
+ },
+ "llama_cpp_imported": false
+}
