@@ -226,6 +226,12 @@ class ModelConfig(BaseModel):
     speculative_draft_model: Optional[str] = None
     speculative_n_max: int = 3
     speculative_draft_cache_type: str = "q8_0"
+    # GGUF metadata the DRAFTER is loaded with, over its file's own: what
+    # kv_overrides below is for the model, for the drafter's own load. Kept
+    # apart because a drafter is another architecture, whose keys are not the
+    # model's. Qwen 4's drafter (2026-12-06) names the pre-tokenizer "qwen4"
+    # as the model does, and needs the same "qwen35".
+    speculative_draft_kv_overrides: Optional[Dict[str, Any]] = None
     # Draft only while at most this many streams are writing in the step;
     # with more, every stream decodes plainly that step. The choice is made
     # each step, so drafting takes up again the moment streams finish: the

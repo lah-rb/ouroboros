@@ -150,6 +150,47 @@ def covered_rows(rows: Sequence[Tuple[int, List[int]]], pos_max: Any) -> List[in
     return keep
 
 
+def kv_override_array(lc: Any, overrides: Optional[Dict[str, Any]]) -> Any:
+    """llama.cpp's kv_overrides for a model loaded through the low-level API:
+    a ctypes array of llama_model_kv_override ending in an empty key, built as
+    llama_cpp.Llama builds its own (bool before int: a bool IS an int). None
+    for no overrides. The caller keeps the array alive while the model loads."""
+    if not overrides:
+        return None
+    kinds = lc.LlamaModelKVOverrideType
+    arr = (lc.llama_model_kv_override * (len(overrides) + 1))()
+    for i, (key, val) in enumerate(overrides.items()):
+        arr[i].key = str(key).encode("utf-8")
+        if isinstance(val, bool):
+            arr[i].tag = kinds.LLAMA_KV_OVERRIDE_TYPE_BOOL.value
+            arr[i].value.val_bool = val
+        elif isinstance(val, int):
+            arr[i].tag = kinds.LLAMA_KV_OVERRIDE_TYPE_INT.value
+            arr[i].value.val_i64 = val
+        elif isinstance(val, float):
+            arr[i].tag = kinds.LLAMA_KV_OVERRIDE_TYPE_FLOAT.value
+            arr[i].value.val_f64 = val
+        elif isinstance(val, str):
+            raw = val.encode("utf-8")
+            if len(raw) >= 128:
+                raise ValueError(f"kv override {key!r}: a string of 128 bytes or more")
+            arr[i].tag = kinds.LLAMA_KV_OVERRIDE_TYPE_STR.value
+            arr[i].value.val_str = raw
+        else:
+            raise ValueError(f"kv override {key!r}: {type(val).__name__} is not bool, int, float or str")
+    arr[len(overrides)].key = b"\0"
+    return arr
+
+
+def drafter_attends_causally(meta_value: Optional[str]) -> bool:
+    """A drafter's block attention, from its ``dflash.attention.causal``
+    metadata: causal only when the file says "true". DFlash proper attends
+    across its block (non-causal), and files from before the key say nothing;
+    some conversions are trained causal and say so (Qwen 4's, 2026-12-06).
+    llama.cpp's own loop reads the key the same way (common/speculative.cpp)."""
+    return str(meta_value or "").strip().lower() == "true"
+
+
 def walk_lattice(rows: Any, first: int, k: int, top_k: int) -> List[int]:
     """The draft a DFlash2 selector wrote for one block: ``k`` tokens.
 
@@ -182,6 +223,7 @@ class DFlashDrafter:
         *,
         n_max: int = 3,
         cache_type: str = "q8_0",
+        kv_overrides: Optional[Dict[str, Any]] = None,
     ):
         import llama_cpp
         from llama_cpp import _internals as internals
@@ -206,6 +248,12 @@ class DFlashDrafter:
         mp.main_gpu = src.main_gpu
         mp.tensor_split = src.tensor_split
         mp.devices = src.devices
+        # model.speculative_draft_kv_overrides (core/config.py); kept on self
+        # so the array outlives the load that reads it.
+        self._kv_overrides_array = kv_override_array(llama_cpp, kv_overrides)
+        if self._kv_overrides_array is not None:
+            mp.kv_overrides = self._kv_overrides_array
+            logger.info("🔧 DFlash drafter metadata overrides: %s", dict(kv_overrides))
         t0 = time.perf_counter()
         self.model = internals.LlamaModel(
             path_model=self.draft_path, params=mp, verbose=False
@@ -234,6 +282,10 @@ class DFlashDrafter:
                 pass
         # DFlash denoises [id_last, mask * (block-1)] in place: at most block-1.
         self.n_max = max(1, min(int(n_max), block - 1))
+        # Block attention as the file says (drafter_attends_causally).
+        cbuf = ctypes.create_string_buffer(16)
+        got = llama_cpp.llama_model_meta_val_str(m, b"dflash.attention.causal", cbuf, 16)
+        self.causal = drafter_attends_causally(cbuf.value.decode() if got >= 0 else None)
         # DFlash2: the selector's candidates a position (0 = the first kind,
         # whose draft is each row's argmax). See the module docstring.
         self.selector_top_k = 0
@@ -275,12 +327,13 @@ class DFlashDrafter:
         self.create_ctx(primary._ctx)
         logger.info(
             "🚀 DFlash drafter loaded in %.1fs: %s (target layers %s, n_max %d, "
-            "block %d, KV %s, %s)",
+            "block %d, %s block attention, KV %s, %s)",
             time.perf_counter() - t0,
             self.draft_path,
             self.layers,
             self.n_max,
             block,
+            "causal" if self.causal else "non-causal",
             self.cache_type,
             (
                 f"selector top-{self.selector_top_k}: drafts walk its lattice"
@@ -315,7 +368,7 @@ class DFlashDrafter:
             model=self.model, params=cp, verbose=False
         )
         lc.llama_set_embeddings_nextn(self.ctx.ctx, True, True)
-        lc.llama_set_causal_attn(self.ctx.ctx, False)
+        lc.llama_set_causal_attn(self.ctx.ctx, bool(getattr(self, "causal", False)))
         for lid in self.layers:
             lc.llama_set_embeddings_layer_inp(target_ctx.ctx, lid, True)
         self.n_batch = int(cp.n_batch)
@@ -623,8 +676,9 @@ class DFlashDrafter:
     # ── draft() ───────────────────────────────────────────────────
 
     def draft(self, items: Sequence[Tuple[int, int, int, int]]) -> Dict[int, List[int]]:
-        """Draft for every (seq, n_past, last_token, k): one non-causal pass over
-        [last_token, mask * k] per seq. Returns {seq: [k tokens]}; the drafter's
+        """Draft for every (seq, n_past, last_token, k): one pass over
+        [last_token, mask * k] per seq (non-causal unless the drafter's file
+        says it attends causally). Returns {seq: [k tokens]}; the drafter's
         mask block is removed again (the verify batch injects the real rows)."""
         if not items or not self.enabled or self.ctx is None:
             return {}

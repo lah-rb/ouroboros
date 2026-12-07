@@ -17,6 +17,10 @@ return value is checked: a refusal ends the run.
 
   .venv/bin/python dev/dflash_hybrid_smoke.py TARGET.gguf DRAFTER.gguf \\
       [--streams 1,4,8,16] [--tokens 160] [--n-max 3] [--out rows.jsonl]
+      [--override KEY=VALUE ...]
+
+--override sets GGUF metadata over the files' own, for the target and the
+drafter alike (model.kv_overrides): Qwen 4's tokenizer.ggml.pre=qwen35.
 
 Needs the GPU to itself for timings worth reading: stop LLMVP first.
 """
@@ -58,7 +62,8 @@ TEMPLATE = (
 
 class Run:
     def __init__(
-        self, target: str, drafter: str | None, n_seq: int, ring: int, n_max: int
+        self, target: str, drafter: str | None, n_seq: int, ring: int, n_max: int,
+        overrides: dict | None = None,
     ):
         import llama_cpp
         import numpy as np
@@ -66,6 +71,8 @@ class Run:
 
         self.lc, self.np = llama_cpp, np
         kw = {"n_rs_seq": ring} if ring else {}
+        if overrides:
+            kw["kv_overrides"] = dict(overrides)
         self.llm = llama_cpp.Llama(
             model_path=target,
             n_ctx=32768,
@@ -89,7 +96,9 @@ class Run:
         if drafter:
             from inference.speculative_dflash import DFlashDrafter
 
-            self.spec = DFlashDrafter(self.llm, drafter, n_max=n_max)
+            self.spec = DFlashDrafter(
+                self.llm, drafter, n_max=n_max, kv_overrides=overrides or None
+            )
 
     def close(self):
         if self.spec is not None:
@@ -216,10 +225,35 @@ class Run:
         return row
 
 
+def parse_overrides(items) -> dict:
+    """KEY=VALUE pairs to a kv_overrides dict: true/false a bool, a whole
+    number an int, a number with a point a float, else a string."""
+    out = {}
+    for item in items or []:
+        key, sep, val = str(item).partition("=")
+        if not sep or not key:
+            raise SystemExit(f"--override {item!r}: KEY=VALUE")
+        low = val.lower()
+        if low in ("true", "false"):
+            out[key] = low == "true"
+            continue
+        try:
+            out[key] = int(val)
+            continue
+        except ValueError:
+            pass
+        try:
+            out[key] = float(val) if "." in val else val
+        except ValueError:
+            out[key] = val
+    return out
+
+
 def child(a) -> int:
     counts = [int(x) for x in a.streams.split(",")]
     r = Run(a.target, a.drafter if a.mode == "dflash" else None, max(counts) + 1,
-            a.n_max + 1 if a.mode != "plain" else 0, a.n_max)  # fmt: skip
+            a.n_max + 1 if a.mode != "plain" else 0, a.n_max,
+            parse_overrides(a.override))  # fmt: skip
     out = {"mode": a.mode, "ring": r.ring, "n_max": a.n_max, "runs": []}
     try:
         prompts = [r.tok(TEMPLATE.format(q=q)) for q in QUESTIONS]
@@ -247,6 +281,7 @@ def main() -> int:
     ap.add_argument("--n-max", type=int, default=3)
     ap.add_argument("--mode", choices=("plain", "ring", "dflash"))
     ap.add_argument("--out")
+    ap.add_argument("--override", action="append", default=[])
     a = ap.parse_args()
     if a.mode:
         return child(a)
@@ -255,6 +290,8 @@ def main() -> int:
     for mode in ("plain", "ring", "dflash"):
         cmd = [sys.executable, "-u", __file__, a.target, a.drafter, "--mode", mode,
                "--streams", a.streams, "--tokens", str(a.tokens), "--n-max", str(a.n_max)]  # fmt: skip
+        for item in a.override:
+            cmd += ["--override", item]
         pr = subprocess.run(cmd, capture_output=True, text=True, timeout=7200)
         line = next((x for x in pr.stdout.splitlines() if x.startswith("ROW ")), "")
         rows[mode] = (

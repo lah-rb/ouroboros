@@ -1729,6 +1729,7 @@ class LlamaCppBackend(BaseBackend):
                 cache_type=str(
                     getattr(mcfg, "speculative_draft_cache_type", "q8_0") or "q8_0"
                 ),
+                kv_overrides=getattr(mcfg, "speculative_draft_kv_overrides", None),
             )
         except Exception:  # noqa: BLE001
             log.exception(
