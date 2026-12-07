@@ -64,10 +64,10 @@ def write_token_file(token_ids: list[int], out_path: Path, n_vocab: int = 0) -> 
 def maybe_generate_tools_txt(knowledge_dir: Path, emit: Emit = _silent) -> None:
     """Auto-generate ``tools.txt`` from the tool registry if any are registered."""
     try:
-        import tools.archetypal_interactions  # noqa: F401
-        import tools.card_lookup  # noqa: F401
-        import tools.recipe_lookup  # noqa: F401
+        from tools import load_tools
         from tools.protocol import format_tool_instructions
+
+        load_tools()
 
         instructions = format_tool_instructions()
         if instructions:
