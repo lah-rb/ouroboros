@@ -1,0 +1,30 @@
+# GLM-5.3-Flash with the ROUTING LEAN at 1 (operator 2026-12-06: "Let's go with lean 1 since Mimo seemed to
+# benefit from the speed without too much compormise in skill."). NOT exact: the router leans toward experts
+# already in the cards' slots, trading perplexity for speed. Measured at 48 slots, 114,688 context, effort 75
+# (dev/moe_stream/glm53_port/README.md, S6):
+#   perplexity against exact, pooled   -0.07 +/- 0.64 %  (code +2.5 +/- 1.6, prose +1.5 +/- 1.9, reasoning -0.9 +/- 0.8)
+#   same top token as exact            87.2 %   (a harmless change of arithmetic order alone: 94-95 %)
+#   generation                         17.2 tok/s, 2.03x exact (8.48); prompt read 88 tok/s
+# Task accuracy in free generation at a lean was never measured, nor whether it loops: the tier arm is that
+# measurement. Everything else as glm-5.3-flash. No ouro_env here: `extends` replaces nested maps.
+extends: glm-5.3-flash
+model:
+  name: "glm-5.3-flash-lean1"
+  moe_stream_lean: 1  # the routing's lean, in logits
+
+# config_league reads THIS file (it does not follow extends), so the stub is repeated here.
+tier:
+  league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league. First arm: the 2 h window ([g])
+  status: run_not_judged
+  # First arm, tier_20261206-192032 (2 h grinder window, structural): COMPLETED at the phase ceiling in 46 min.
+  # The batch turn wrote all 7 files in one generation (37,982 tokens at 21.1 tok/s, 30 min), 7/7 type-clean,
+  # smoke OK, 0 degenerations. Better than the expectation below. Not yet judged.
+  # Pre-registered before the first arm (reference.yaml step 8), 2026-12-06. Its job is to make a surprise
+  # legible, not to be right.
+  expectation: >
+    First arm: the standard 2 h window for an unknown model, top_phase structural. At ~17 tok/s the window is
+    roughly 100-120k generated tokens. Expect research, design, the critic and derive_goals to pass first try
+    at High. The batch turn is the risk: DeepSeek-V4.1 looped there in every arm, and MiMo-V2.6-Pro's batch
+    needed ~100k tokens. Expect either a batch that lands inside ~40 min or a serial fallback that writes most
+    modules; a complete structural phase inside 2 h would be better than expected, and no file at all worse.
+    Watch for reasoning loops (the model has no thinking-off form) and for turns that end on <|user|>.
