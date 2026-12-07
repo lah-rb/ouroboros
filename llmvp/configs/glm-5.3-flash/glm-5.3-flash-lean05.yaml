@@ -1,0 +1,20 @@
+# GLM-5.3-Flash with the ROUTING LEAN at 0.5 (operator 2026-12-07: "start a repeat run at lean 0.5 and see if it
+# still sticks"). The lean-1 placement arm ended one import from runnable: seven correct diagnoses of the crash,
+# every one routed to `retest`, so no fix was dispatched (TIER_JUDGEMENTS.md, 2026-12-07). This arm repeats that
+# protocol with half the lean, to see whether the stall is the lean's or the model's.
+#
+# NOT exact, but inside the measurement's noise. Measured at 48 slots, 114,688 context, effort 75
+# (dev/moe_stream/glm53_port/README.md, S6):
+#   perplexity against exact, pooled   -0.02 +/- 0.56 %  (lean 1: -0.07 +/- 0.64, code +2.5, prose +1.5)
+#   generation                         12.12 tok/s, 1.43x exact (8.48); lean 1 is 17.20
+# So a turn takes ~1.4x as long as at lean 1. Everything else as glm-5.3-flash. No ouro_env here: `extends`
+# replaces nested maps.
+extends: glm-5.3-flash
+model:
+  name: "glm-5.3-flash-lean05"
+  moe_stream_lean: 0.5  # the routing's lean, in logits
+
+# config_league reads THIS file (it does not follow extends), so the stub is repeated here.
+tier:
+  league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
+  status: recorded  # repeat arm cut short at 192 min: the retest stall recurred 3 of 3; runnable, not flown

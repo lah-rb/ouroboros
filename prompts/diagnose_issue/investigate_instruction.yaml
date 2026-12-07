@@ -32,11 +32,20 @@ content: |
 
   `conclude` carries the diagnosis IN THE SAME OBJECT — there is no
   separate diagnosis turn. A bare {"choice": "conclude"} is not a
-  conclusion. If the code is actually correct and the failing session
-  simply never reached the behavior, use recommended_flow "retest" and
-  add "test_guidance": the concrete steps that reach it. If success
-  means an input must now RAISE, add "expected_error": the exception
-  type.
+  conclusion.
+
+  "recommended_flow" picks the ONE step that runs next:
+      file_ops     a code or data file must change (a fix, or a missing
+                   feature): your change_spec is applied, then the goal
+                   is tested again
+      project_ops  the environment must change, not a project file (a
+                   missing package, the Python path, build tooling)
+      retest       NOTHING is edited: the code is already correct and the
+                   failing session simply never reached the behavior.
+                   Add "test_guidance": the concrete steps that reach it
+
+  If success means an input must now RAISE, add "expected_error": the
+  exception type.
 
   Placeholder format reference only (do NOT pick this symbol —
   it's not in the project):

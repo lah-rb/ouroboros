@@ -1,0 +1,25 @@
+# GLM-5.3-Flash at routing lean 0.5 with the effort line at MAX (default_effort 100). A DIAGNOSTIC config
+# (operator 2026-12-07: "Reverse the run to a commit made just before the diagnosis step and see if it changes
+# at max reasoning."). Two placement arms (lean 1 and lean 0.5, both at effort 75 = "Reasoning Effort: High")
+# stalled the same way: a correct diagnosis of a code defect, concluded with recommended_flow "retest", so no
+# fix was dispatched (TIER_JUDGEMENTS.md, 2026-12-07). This config is the lean-0.5 arm's with ONE key changed.
+#
+# Under hybrid_batched no reasoning heads are pinned, so default_effort is the depth of EVERY turn: every
+# request reads "Reasoning Effort: Max", whatever effort the flow asks for. Speed at Max was not measured.
+extends: glm-5.3-flash-lean05
+model:
+  name: "glm-5.3-flash-lean05-max"
+  default_effort: 100  # glm5's Max point; the base config's is 75 (High)
+
+# ITS OWN HEAD CACHE, and this is load-bearing. The static head carries the effort line, and the cache is
+# judged stale by file times alone (preprocessing/builder.py cache_is_stale), not by what the head says. On
+# 2026-12-07 this config shared the base's tokens.bin: it rebuilt that file at Max, and the next boot of
+# glm-5.3-flash-lean05 loaded the Max head without a word (caught at boot by the missing "Head effort" line;
+# the run was stopped before it produced anything).
+knowledge:
+  tokens_bin: "./data/glm-5.3-flash-max.tokens.bin"
+
+# config_league reads THIS file (it does not follow extends), so the stub is repeated here.
+tier:
+  league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
+  status: not_yet_run  # diagnostic only: no arm of its own

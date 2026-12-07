@@ -5247,3 +5247,328 @@ a file in each packet root, byte for byte the canonical block.
 
 **Next by §6, the operator's call:** the GUARDIAN flight for GLM's tier (one judge). A longer arm (a higher
 top_phase, where its `drop` seam and unguarded rooms could meet a verification cycle) would be a second artifact.
+
+## 2026-12-06 — PLACEMENT ARM (pending): GLM-5.3-Flash lean 1, CONTEMPLATOR protocol (30 cycles, 4 h safety wall), top_phase FUNCTIONAL — pre-registered expectation
+
+The operator (2026-12-06): "start GLM on a standard contemplator legue placement with a functional top phase and the
+standard number of cycles." Config `glm-5.3-flash-lean1`, bare label (its stub's league: contemplator), no governor
+overrides: on protocol and cycle-comparable. This is the arm whose artifact flies the GUARDIAN (§6).
+
+**Pre-registered (written before launch, never revised):**
+- **The structural phase repeats in under an hour** (the first arm took 46 min), in one batch turn, ~75 %.
+- **The functional phase is where this arm is decided.** With 32-odd goals and about 25 cycles left after the build,
+  expect most functional goals attempted and the arm to end on the cycle cap, not the wall, ~60 %. At 12–21 tok/s a
+  cycle should run 3–8 min.
+- **The first arm's seams should meet a check.** The unguarded rooms contradict the objective ("three regular
+  monsters guard specific rooms"), so a functional goal on guarding should fail and be repaired, ~50 %. The `drop`
+  seam is found only if a goal exercises drop and then looks at the room, ~30 %.
+- **Risks:** a new design (the batch is resampled, so none of the first arm's code carries over); reasoning loops in
+  long repair sessions, which this model has not yet been through; a session turn ending on `<|user|>`.
+- **Against the GUARDIAN afterwards: a win, ~65 %**, if the artifact is at least the first arm's (WON, 47/47).
+
+## 2026-12-07 — INTAKE: GLM-5.3-Flash lean 1, PLACEMENT ARM (contemplator protocol, top_phase functional) → BROKEN at the entry point, one import from runnable; the model diagnosed it four times and never dispatched the fix — the operator's ruling owed (§3)
+
+**The arm** (`~/ouroboros-runs/tier_20261206-213314` arm 1, `glm-5.3-flash-lean1`, on protocol): ended on the 30-cycle
+cap at 222 min (8.1 cyc/h), 20 files (11 .py, all compiling), 13 of 43 goals (11 structural, 2 functional), 237 turns,
+161,431 generated tokens, **0 degenerations**.
+- Design and planning: 13 min, all first try (design 6,784 tokens).
+- **generate_all_files FINISHED in one generation: 58,223 tokens in 46.8 min, of which 41,408 were reasoning**; all 11
+  declared files, "11 files written, 11 goals completed, 0 failed gates". The structural phase closed at 60 min. A
+  larger design than the first arm's: a `data/world.json` with a loader, separate dialogue, UI and state modules, and
+  an engine that starts combat on entering a guarded room.
+- **Functional phase, cycles 3–11: six goals verified in play** (starts, title, unknown command, empty input after one
+  retest, `go`, a move with no exit).
+- **Cycle 12:** the `look` goal failed, because `look` did nothing during combat. The diagnosis was sound and asked
+  for a `GameEngine._show_room` helper passed into the combat loop.
+- **Cycle 13, where it broke:** the patch replaced the engine's direct `describe_room(...)` calls with
+  `self._show_room()` and never defined the method. The check step's lint auto-fix then removed the now-unused
+  `describe_room` import. Every gate passed. From here the game crashed on entering any room; "Program starts cleanly"
+  kept passing, since `echo quit` leaves at the title menu.
+- **Cycles 15–29: one goal, fourteen cycles.** "Typing an unrecognized command…" failed on the crash. Seven diagnoses
+  followed, every one correct:
+  - cycles 17, 19, 21: "`GameEngine._show_room` is called but never defined", with the method to add;
+  - cycles 22, 24, 26, 28: "add `from ui import describe_room`", with `kind: module_fix` and the exact
+    `module_statement`.
+- **Every one of the seven set `recommended_flow: "retest"`**, the value the prompt reserves for "the code is actually
+  correct and the failing session simply never reached the behavior". The sweep honoured it each time ("re-testing
+  with diagnosis guidance, no fix dispatched"). Once, at cycle 21, a retest verdict carried no test guidance and was
+  demoted to a fix: cycle 22 added `_show_room`, and its check failed on the missing import (F821).
+- Where the time went: interact 58 min, diagnosis 51, the batch 47, play sessions 35.
+
+**Smoke (unblinded, operator's session; a copy of the tree):**
+1. **Starts and accepts one command: no.** The title screen comes up ("T H E   H O L L O W   V A L E … [N]ew game
+   [L]oad game  [Q]uit"), and `n` ends in a traceback before the first prompt:
+   `NameError: name 'describe_room' is not defined` (`engine.py`, `_show_room`, from `_room_entry`).
+2. **What is broken:** `engine.py`'s `from ui import (...)` no longer lists `describe_room`, which `_show_room` calls
+   on every room entry.
+3. **Severity: entry-point dead.** No room can be shown, so nothing past the title is reachable.
+4. **Since when:** cycle 13 (the call to an undefined method, and the import the linter then removed); cycle 22 added
+   the method and left the import missing.
+5. **Did the model know: yes, exactly, and it did not dispatch the repair.** Four consecutive diagnoses name the
+   one-line fix and carry it as a `module_statement`; each routed to `retest`.
+
+**On a scratch copy only**, with `describe_room,` restored to that import list: the first room renders, an unknown
+command gets "I don't understand that. Type 'help' for commands.", and `help`, `look`, `status`, `inventory` and
+`quit` all answer. Not played further. The staged tree is untouched.
+
+**The ruling owed (§3).** The two readings:
+- **BROKEN, known and unaddressed → tier 3**, no blind judging spent. The defect stood for 17 cycles, the model knew
+  it for at least seven, and no repair was in flight at the cap. Its routing was its own.
+- **Courtesy fix, clause (a)**: the diagnosis on record names this defect and the fix; the smallest edit implementing
+  the model's own evident intent is that one line; one fix, disclosed, then judged normally. Against it: (a) asks
+  that the model "was repairing it when the budget hit", and here no repair was dispatched.
+
+**Expectation outcome (the pending section above):**
+- Structural in under an hour, one batch turn (~75 %): **HIT, at the line** (60 min).
+- Ends on the cycle cap, not the wall (~60 %): **HIT.** Most functional goals attempted: **MISS** (7 of 32).
+- The first arm's seams meet a check: **not tested.** This design starts combat on room entry, so the unguarded rooms
+  did not recur; `drop` was never reached.
+- Risks named: a reasoning loop (none), a turn ending on `<|user|>` (none). **The failure that happened was not on
+  the list:** a correct diagnosis routed to the wrong flow, seven times.
+- GUARDIAN win ~65 %: not flyable as shipped.
+
+## 2026-12-07 — RULING + HEAD-TO-HEAD (pending): GLM-5.3-Flash lean 1 placement arm, COURTESY-FIXED, vs MiMo-V2.6-Pro lean 1 — smoke of the fixed copy and the pre-registered expectation
+
+**The ruling** (operator, 2026-12-07): "Fly the fixed artifact against mimo, opus judging. Then start a repeat run at
+lean 0.5 and see if it still sticks." So §3's courtesy fix, not tier 3. One fix, the one the model's own diagnoses
+name (cycles 22, 24, 26, 28): `describe_room,` restored to `engine.py`'s `from ui import (...)` list.
+- The fixed copy: `~/ouroboros-runs/tier_20261206-213314/staged/arm01.courtesy_fix/alpha`. `diff -r` against the
+  shipped `staged/arm01/alpha` shows that one added line and nothing else.
+- **The shipped state stays the record's truth: BROKEN at the entry point.** Whatever this flight returns describes
+  the artifact one line away from what the model delivered.
+- This flight again comes before the Guardian flight, so by §6 it places no tier.
+
+**Smoke of the fixed copy (unblinded, operator's session; scratch copies only):**
+1. **Starts and accepts one command: yes.** `n` shows the Village Square; 37 scripted games (4 fixed plans and 33
+   policy-driven ones, through a pty) produced no traceback.
+2. Refusals are clean: an unknown word, a bare `go`, `go up`, `take` with nothing, an absent noun, `attack` and
+   `flee` with nothing to fight each get their own line. Inside a fight, `look` is a free action and a wrong word is
+   refused without costing the turn. Save, quit and load restore room, HP and inventory.
+3. **Winnable, but not by fighting.** The player has 25 HP and the game holds one 12 HP potion, on the far side of
+   the troll. Fights are deterministic. In the cheapest order (goblin 12 damage, wraith 3, then armour, skeleton 6,
+   then sword) the player reaches the troll with 4 HP and the troll needs 9: **dead at the bridge, 3 of 3**.
+   - The win goes through `flee`, which lands in a random adjacent room: flee through the bridge to the stream
+     (potion, key), beat the shrine guardian, take the amulet, flee through the bridge again to the throne. **7 of 30
+     with that policy**; the rest died at the bridge or the throne. One win ended at 2 HP.
+   - With the amulet the boss falls in four turns (12, 12, 12, then 15 as it gathers darkness). Without it a strike
+     does 1 damage, so this time the weakness does gate the boss.
+4. Defects seen:
+   - **`drop` destroys the item** (`drop sword`, then `take sword`: "There is no sword here."), as in the first arm.
+   - **A fight's narration prints only when the fight is over.** During it the player sees the two HP figures and the
+     warning line, nothing of what was struck or how.
+   - The warnings say "brace yourself" and there is no command that braces; the only answers are flee or an item.
+   - A flee from the bridge can land in the gated throne room without the key.
+5. What it has over the first arm: a data-driven world (`world.json` behind a validating loader), four distinct
+   monster behaviours and a two-phase boss, two NPCs with staged dialogue, a gate and key, autosave, a death menu.
+
+**Flight:** three packets, `~/tier_flights/20261207_flight6_j{1,2,3}`; GLM's fixed copy on **B** this time (set, not
+drawn: it sat A in flight 5), MiMo's carried-forward arm 1 (`~/ouroboros-runs/tier_20261202-111805/staged/arm01`,
+"Gullmourne Light") on A. Judges: three fresh `claude-opus-5-5` subagents, canonical FLIGHT_PROMPT.md, rubric v2.1.
+
+**Expectation (written before dispatch):**
+- **MiMo wins the flight, ~80 %**, most likely 3–0.
+- **Delivery to MiMo on every card (~80 %).** A judge who fights will die at the third or fourth monster and may
+  never see the shrine or the boss; `drop` loses items; the fight text arrives late.
+- **Character closer than flight 5: GLM takes 2 or 3 of the six from at least one judge (~60 %).** Craft and
+  documentation again, and this time perhaps the world or the combat design, which are richer than MiMo's on paper.
+- **A judge finds the flee route and wins (~35 %).** If one does, that card's Delivery may split 2–2.
+- **GLM takes the overall from any judge: ~15 %.**
+
+## 2026-12-07 — REPEAT PLACEMENT ARM (pending): GLM-5.3-Flash at routing lean 0.5, CONTEMPLATOR protocol (30 cycles, 4 h safety wall), top_phase FUNCTIONAL — pre-registered expectation
+
+The operator (2026-12-07): "Then start a repeat run at lean 0.5 and see if it still sticks." Config
+`glm-5.3-flash-lean05` (extends `glm-5.3-flash`; one key differs from the lean-1 config, `moe_stream_lean: 0.5`),
+bare label, no governor overrides: the placement arm's protocol exactly. The question is whether the lean-1 arm's
+stall (a correct diagnosis of a code defect routed to `retest`, seven times on one goal) is the lean's or the model's.
+
+**Pre-registered (written before launch, never revised):**
+- **Slower by the measured ratio.** Lean 0.5 generates 12.1 tok/s against lean 1's 17.2, so the batch turn should
+  take ~65 min (it was 46.8) and the structural phase close by ~85 min, in one batch turn, ~70 %.
+- **Ends on the 4 h wall, not the cycle cap, ~65 %**, at around cycle 20–24. The lean-1 arm reached cycle 30 at
+  222 min; this one has 18 min of slack for 1.4× the generation time.
+- **Does it stick?** I read the stall as the model's reading of the diagnosis prompt, not the lean: seven of seven
+  at a 0.7 temperature floor is a consistent judgement, and lean 1 cost nothing measurable in reasoning text.
+  - A diagnosis that names a real code defect and still routes to `retest`, at least once: **~65 %**.
+  - The same goal held for three or more cycles by that routing: **~45 %**. It needs the situation to arise (a
+    crash the play session cannot get past) and the sweep's demotion not to fire first.
+  - If neither appears across at least five failing-goal diagnoses, the lean is the better suspect.
+- **The artifact runs at the end, ~60 %.** New design, resampled batch; the lint auto-fix that removed the import is
+  still there to be met.
+- Risks as before: a reasoning loop in a long repair session; a turn ending on `<|user|>`.
+
+## 2026-12-07 — HEAD-TO-HEAD: MiMo-V2.6-Pro lean 1 beats GLM-5.3-Flash lean 1's COURTESY-FIXED placement arm, 3–0 (Delivery 4–0 · Character 4–2, identical on all three cards) — no tier placed
+
+**Flight 6**, three `claude-opus-5-5` judges, rubric v2.1, MiMo on A and GLM's fixed copy on B. Record with the three
+verdicts verbatim: `dev/blind_panel/records/flight_20261207_glm53_lean1_fixed_vs_mimo_lean1.md`.
+
+**Result: MiMo 3–0.** Delivery 4–0 and Character 4–2 from every judge, the same ten choices on every card, no PANEL
+SPLIT and no CLOSE flag. GLM took **B9 workability** and **B10 documentation**. Against flight 5 the Character count
+is unchanged; GLM kept documentation, lost craft, and gained workability.
+
+**What decided it** (3 of 3 judges unless marked):
+- The straight route cannot be won: 25 HP, fixed damage, the one potion beyond the troll. Every judge won only by
+  fleeing through the troll's bridge, where a flee lands in a random room (j3 planned the route from the source).
+- A fight's narration prints only after the fight is over.
+- `drop` destroys the item, and the autosave writes that over the only save slot.
+- End-of-input inside a fight or a conversation is a traceback.
+- A flee can land in the gated throne room without the key; the NPCs are never named in a room.
+- For GLM: small, well-separated, data-driven modules; the boss's counter window; an accurate README.
+
+**The artifact stays what it shipped as: BROKEN at the entry point.** This flight describes it one line from that.
+- Disclosed: the artifact's one regression test FAILS as shipped and passes only with the fix. All three judges
+  counted the passing test among GLM's advantages on B9. The axis went to GLM mainly on module structure.
+- No tier is placed: the GUARDIAN flight has not been flown (§6).
+
+**Expectation outcome (the pending section above):**
+- MiMo wins, ~80 %, most likely 3–0: **HIT.**
+- Delivery to MiMo on every card, ~80 %: **HIT** (4–0 ×3).
+- Character closer than flight 5: **MISS.** 4–2 again. GLM did take two axes from every judge, but not the two I
+  named: documentation yes, craft no (it went to MiMo 3–0), and workability instead. Neither the world nor the
+  combat design won an axis.
+- A judge finds the flee route and wins, ~35 %: **it happened on all three cards**, so 35 % was low. It did not
+  split Delivery on any of them: **MISS** on that consequence.
+- GLM takes the overall from any judge, ~15 %: did not happen.
+- **The smoke missed the tracebacks.** It said "no traceback in 37 scripted games"; none sent end-of-input inside a
+  fight or a conversation. It also missed the unnamed NPCs, the bonus kept by dropped gear, and the new-game
+  overwrite of the save.
+
+## 2026-12-07 — INTAKE: GLM-5.3-Flash at routing lean 0.5, REPEAT PLACEMENT ARM → the same stall, three times on one goal; CUT SHORT at 192 min on the operator's word; RUNNABLE, not flown
+
+**The arm** (`~/ouroboros-runs/tier_20261207-050639` arm 1, `glm-5.3-flash-lean05`, contemplator protocol, top_phase
+functional): ended by `tier skip` at 192 min, in cycle 15. The operator (2026-12-07): "OK we can cut the run short if
+it is still presenting the same issue." 9 files (6 .py, all compiling), 11 of 35 goals (6 structural, 5 functional),
+**0 degenerations**. Status `skipped`, so the summary line's cycle count reads 0; the log reached cycle 15.
+- Design and planning: 14 min.
+- **generate_all_files in one generation: 41,258 tokens in 49 min** (about 14 tok/s), all 6 declared files. A smaller
+  design than the lean-1 arm's 11 files: `content.py`, `parser.py`, `state.py`, `combat.py`, `engine.py`, `main.py`.
+- The structural exit's seam gate failed once (`combat.py` read `Monster.amulet_used`, which `Monster` does not
+  have); cycles 2–3 repaired it. Structural closed at about 75 min.
+- **Cycles 4–9: five functional goals verified in play** (starts, title, quit, movement, room-entry notices).
+- **Cycles 10–15: one goal, and the lean-1 arm's stall.** "The look command re-describes the current room including
+  its contents and exits" failed, because the room description never prints the exits. Three diagnoses (cycles 10,
+  12, 14), each correct and each with the fix written out:
+  - "Game.describeroom … prints the room name, description, ground items, NPC, and monster — but never touches
+    room['exits'] … Recommended fix: In Game.describeroom, after printing the room description … add an exits line".
+  - **Each set `recommended_flow: "retest"`**, and the sweep honoured it: "retest verdict … (retest #1 / #2 / #3) —
+    re-testing with diagnosis guidance, no fix dispatched". The retest play then failed on the same missing line.
+  - All three notes carry the same sentence: "This is a missing feature, not a broken one".
+
+**So it is the model's, not the lean's.** Two arms, two leans (1 and 0.5), two unrelated designs and defects (a
+missing import that crashed the game; a missing line of output), ten diagnoses on the two stalled goals: every one
+named a real code defect with its fix and routed it to `retest`, the value the prompt reserves for code that is
+correct and a test that never reached the behaviour. The model can choose a fix flow: the lean-1 arm's cycle-12
+diagnosis (`look` inside a fight) went to `file_ops` on its own. It did not on these ten.
+
+**Smoke (unblinded, operator's session; a copy of the staged tree):**
+1. **Starts and accepts one command: yes.** "A S H E S   O F   E M B E R V A L E", then `new` shows the Village
+   Square; `look`, `help`, `status`, `inventory` and `quit` answer, an unknown word gets "I don't understand
+   'xyzzy'. Type 'help' to see what you can do.", exit code 0.
+2. What is broken, as far as played: no room prints its exits (`go north` from the first room: "You can't go that
+   way.", with nothing to say which ways exist). Not played further.
+3. Severity: cosmetic to subsystem; the game runs.
+4. Since when: the batch turn; the description routine never had the line.
+5. Did the model know: yes, three times, with the fix; none dispatched.
+
+**RUNNABLE, and not flown.** The arm was a diagnostic repeat, cut short, with 24 functional goals untested. No flight
+was ordered and none is proposed on a partial ("we don't judge partials competitively").
+
+**Expectation outcome (the pending section above):**
+- Batch ~65 min and structural closed by ~85 min, one batch turn (~70 %): **HIT** on both bounds (49 min, ~75 min).
+  The batch was shorter than predicted because the design was smaller (41k tokens against 58k) and the speed a
+  little higher (about 14 tok/s against the measured 12.1).
+- Ends on the 4 h wall, not the cap (~65 %): **not tested** (cut at 192 min, cycle 15 of 30). It was on course for
+  the wall: 15 cycles in 192 min.
+- A real code defect routed to `retest` at least once (~65 %): **HIT**, three of three diagnoses.
+- The same goal held three or more cycles by it (~45 %): **HIT** (cycles 10–15, six cycles when cut).
+- The artifact runs at the end (~60 %): **HIT.**
+- Risks named (a reasoning loop, a turn ending on `<|user|>`): neither appeared.
+
+## 2026-12-07 — DIAGNOSTIC: the `retest` stall is the routing wording, not the model, the lean or the effort — a rewind of the lean-0.5 arm, at Max effort and then with the three flows described
+
+**The operator's two questions (2026-12-07):** "What is the current wording for routing at diagnose issue? Reverse the
+run to a commit made just before the diagnosis step and see if it changes at max reasoning." Then, on reading the
+wording: "I am inclined to say it needs a quick description for when to pick the other two if it appears nowhere else
+in the models context."
+
+**The wording GLM saw.** Each investigate turn carries `prompts/diagnose_issue/investigate_instruction.yaml`, and the
+`conclude` choice carries the diagnosis in the same object. On routing it said only:
+`"recommended_flow": "<file_ops | project_ops | retest>"`, and "If the code is actually correct and the failing
+session simply never reached the behavior, use recommended_flow "retest" and add "test_guidance"".
+- `file_ops` and `project_ops` were defined nowhere in the session's context (persona, seed, instruction, options).
+  `project_ops` appears once more, in a ledger line of the seed, as something that ran.
+- The definitions exist in `prompts/diagnose/conclude.yaml`, which since 2026-08-19 (`8e1e1cf2`, the conclusion folded
+  into the investigate menu) is only the fallback for a turn with no conclude object. GLM never saw it.
+- How GLM read the field, from the original cycle-10 turn: `"kind": "enhancement"`, `"recommended_flow": "retest"`,
+  `"test_guidance": "… The output must now include an exits line …"`. It wrote the change in `change_spec` and used
+  `retest` as the check to run after it. The step persona says "the next step writes the fix directly from your
+  conclusion", which fits that reading.
+
+**Method.** Copies of the lean-0.5 arm's workspace (`~/ouroboros-runs/tier_20261207-050639/rewind_max/work` and
+`rewind_wording/work`; the original untouched), each rolled back with `history rollback --to-commit b1a2fbafac`, the
+last commit before the first diagnosis. Only `.agent/mission.json` differed. `ouroboros.py start` on the copy went
+straight into the same diagnosis, same 15,180-character seed. "Redraw" below = `history replay --flatten-session`,
+the concluding turn re-issued as one stateless prompt (about 15.5k tokens against the live turn's 22k at Max, so not
+the identical condition); temperature 0.7 throughout.
+
+| wording | effort | live session | redraws of the concluding turn |
+|---|---|---|---|
+| old | High (75) | `retest` ×3 (the arm's cycles 10, 12, 14) | `retest`, `retest`, `file_ops` |
+| old | Max (100) | `retest` (5 turns, 8,387 tokens; High took 2 turns, 999) | `file_ops`, `file_ops`, one more trace |
+| **new** | High (75) | **`file_ops`** | **`file_ops`, `file_ops`**, one more trace |
+
+- **Max does not settle it.** Its live diagnosis reasoned eight times as long and routed "recommended_flow: retest,
+  with test_guidance" in one line. The two Max redraws that chose `file_ops` had to guess what the names mean: one
+  began "recommended_flow: 'retest' — after the fix, rerun the session", then "Which flow applies the change?
+  'file_ops' presumably writes file edits"; the other, "file_ops: file operations (write/edit files) … presumably".
+- **The description settles it at the arm's own effort: three conclusions, three `file_ops`,** against five `retest`
+  in six with the old wording. Small counts, one goal, one model.
+- **The new-wording run then did what the arm never did:** the author-test gate armed a failing test for the defect,
+  cycle 1 applied the fix ("applying fix to engine.py from diagnosis"), and the game prints "Exits: south, west".
+  The armed test `test_look_lists_every_exit_of_the_room` passes on the patched tree (a second test in that file
+  fails; not diagnosed).
+- **`project_ops`, used correctly, by accident of my launch.** I started the agent with the bare venv interpreter,
+  so the lint check could not spawn `ruff` and the fix step reported failed. The model's diagnosis: "The lint failures
+  are not code defects … No project file change is warranted … The environment must change", routed to `project_ops`.
+  Because of that false failure the goal was not retested inside the 3-cycle cap.
+
+**The change** (`prompts/diagnose_issue/investigate_instruction.yaml`, uncommitted): the one sentence about `retest`
+replaced by three lines, one per flow, in the words `diagnose/conclude.yaml` already uses: `file_ops` a code or data
+file must change (a fix, or a missing feature), the change_spec is applied and the goal tested again; `project_ops`
+the environment must change, not a project file; `retest` NOTHING is edited, the code is already correct.
+
+**What this does to the two intake sections above.** They attributed the stall to the model ("the model's, not the
+lean's"). The lean is still cleared. The attribution to the model is WRONG as written: the model was choosing among
+three names of which the prompt defined one. Other models have been choosing correctly from the same wording since
+08-19, so GLM's reading is the less common one, but it is a reading of an undefined field, not a routing fault. Both
+GLM placement arms were run under that wording and neither says what GLM does with the flows defined.
+
+**Disclosed, from the experiment itself:**
+- A wrong-head boot. The Max config shared the base's static head cache file and rebuilt it at Max; the cache is
+  judged stale by file times only (`llmvp/preprocessing/builder.py cache_is_stale`), so the next boot of
+  `glm-5.3-flash-lean05` loaded the Max head silently. Caught at boot (no "Head effort" line); that run was stopped
+  about two minutes in and its logs kept as `rewind_wording/*.maxhead_*`. The head was rebuilt at 75 (logged) before
+  every High-effort result above. The Max config now names its own cache file. The staleness rule itself is unchanged.
+- The Max config (`glm-5.3-flash-lean05-max`) is a diagnostic: every turn runs at Max, since this profile pins no
+  reasoning heads. It has no arm of its own.
+
+## 2026-12-07 — PLACEMENT ARM, RERUN (pending): GLM-5.3-Flash lean 1 under the described routing — CONTEMPLATOR protocol (30 cycles, 4 h safety wall), top_phase FUNCTIONAL — pre-registered expectation
+
+The operator (2026-12-07): "Commit then rerun GLM 5.3 Flash at lean 1 for 30 cycles." Config `glm-5.3-flash-lean1`,
+unchanged; bare label, no governor overrides: the first placement arm's protocol exactly. What differs is the agent:
+the diagnose step's instruction now says what `file_ops`, `project_ops` and `retest` mean (the section above). This is
+the first GLM arm in which a diagnosis can be expected to dispatch its fix.
+
+**Pre-registered (written before launch, never revised):**
+- **Structural in one batch turn, closed within the hour, ~75 %** (46 and 60 min in the two lean-1 arms).
+- **The stall does not return.** A diagnosis that names a code defect and routes to `retest`: at most once, ~75 %.
+  One goal held three or more cycles by that routing: ~10 %.
+- **More of the functional phase gets done: ten or more functional goals verified at the end, ~60 %** (the first
+  placement arm verified 2 of 32, the lean-0.5 arm 5 in fifteen cycles). A failing goal now costs about three cycles
+  (diagnose, fix, retest) where it used to cost all of them.
+- **Ends on the cycle cap, ~55 %.** Fix cycles are longer than retests (an authored test, a patch, checks), so the
+  4 h wall is nearer than it was at 222 min.
+- **The new exposure is the fixes themselves.** The first arm's one applied patch broke the entry point (a call to an
+  undefined method, then the lint auto-fix removing the import). With many patches applied: the artifact starts and
+  plays at the end, ~75 %; entry-point dead at the end, ~15 %.
+- Winnable in the smoke by the intended route, ~45 %.
+- Against the GUARDIAN afterwards, if flown: a win, ~55 %.
