@@ -5113,3 +5113,137 @@ did not change those axes.
 - **mimo-v2.6-pro-lean1[c] is the head of the contemplator league** (operator's league; LADDER.md updated).
 - qwen3.8-flash-next APEX had displaced hy3 there (the operator, 2026-12-03); it is now second.
 - Tier 1 for MiMo remains provisional under §9: arm 2 lost the self-flight and has not flown the GUARDIAN.
+
+## 2026-12-06 — INTAKE: GLM-5.3-Flash, routing lean 1 (NOT exact), the 2 h GRINDER window at 48 slots / 112k, top_phase STRUCTURAL → RUNNABLE, WON in the smoke; head-to-head vs MiMo pending
+
+**The arm** (`~/ouroboros-runs/tier_20261206-192032` arm 1, `glm-5.3-flash-lean1[g]`): 9 files (7 .py, all compiling),
+7 of 32 goals, **COMPLETED at the phase ceiling in 46 min** ("top_phase 'structural' satisfied — mission complete at
+ceiling"). The model's first arm on this ladder. Config `glm-5.3-flash-lean1`: unsloth UD-Q4_K_XL streamed at 48 slots
+and 114,688 context, `moe_stream_lean: 1`, effort High on every turn (the profile pins one head), temperature floor
+0.7. The operator chose the lean (2026-12-06): "Let's go with lean 1 since Mimo seemed to benefit from the speed
+without too much compormise in skill." The `[g]` label is the 2 h window for an unknown model; the config's league
+stub says contemplator.
+- Design and planning took 11 min: research 170 and 1,053 tokens; design 5,998 tokens in 5.4 min (2,600 reasoning);
+  critique 403; derive_goals 655. All first try.
+- **generate_all_files FINISHED in one generation: 37,982 tokens in 30.7 min (21.1 tok/s), of which 23,933 were
+  reasoning.** Then it closed `<think>` and wrote all 7 declared files as the answer (62 KB): "Batch slice: wrote
+  7/7 declared files, 1371 chars of open deliberation".
+- **Structural line:** "7 files written, 7 goals completed, 0 failed gates. Generation cost: 37982 tokens." Cross-module
+  7/7 clean. No salvage, no resample, no serial fallback, no repair turn.
+- Then project_ops (README, .gitignore), the environment check, and the smoke baseline ("OK (`echo quit | python
+  main.py`)"). 10 generations in all, 0 degenerations, 12–21 tok/s.
+- **Staging:** "scan clean".
+
+**The arm's expectation** (written into the config's `tier:` stub before the arm, commit `254410e9`; moved here, since
+a stub keeps two keys):
+> First arm: the standard 2 h window for an unknown model, top_phase structural. At ~17 tok/s the window is roughly
+> 100-120k generated tokens. Expect research, design, the critic and derive_goals to pass first try at High. The batch
+> turn is the risk: DeepSeek-V4.1 looped there in every arm, and MiMo-V2.6-Pro's batch needed ~100k tokens. Expect
+> either a batch that lands inside ~40 min or a serial fallback that writes most modules; a complete structural phase
+> inside 2 h would be better than expected, and no file at all worse. Watch for reasoning loops (the model has no
+> thinking-off form) and for turns that end on <|user|>.
+
+- **Outcome: better than expected.** The early steps passed first try (HIT). The batch landed in 30.7 min (HIT), and
+  the whole structural phase completed in 46 min, which the expectation had called better than expected. No loop, and
+  no turn ended on `<|user|>`.
+
+**Smoke (unblinded, operator's session; copies of the tree played from the shell):**
+1. **Starts and accepts a command: yes.** The title screen reads "M O O N L I G H T   A N D   S H A D O W … a text
+   adventure in the village of Hollowmere … N)ew game  L)oad save  Q)uit"; `help`, `status`, `look`, `inventory`
+   and movement all answer.
+2. Nothing is broken at the entry point.
+3. **Severity: one logic defect and cosmetic ones, and the game is WON in play.** Both NPCs name the moonstone ("a
+   shard of the old moonstone still lies among the crystals in the deep cave, east of the cavern entrance");
+   `examine crystals` reveals it. Held up as a combat move it breaks the wyrm's armour ("every blow you land counts
+   twice! You strike the shadow wyrm for 20 damage!"), phase 2 fires at half health ("rears back and ROARS"), and
+   the second blow reaches "THE SHADOW WYRM IS SLAIN … You have won", with a restart prompt. Without the shard, two
+   attempts in full gear died in phase 2 ("YOU DIED", restart offered). Save and load round-trip in a fresh process
+   (location, health, equipment, inventory, monsters defeated).
+   - Defects seen:
+     - **The three guardians guard nothing.** Each room prints "A cave troll blocks the way here!", and `north`
+       walks past it. A fight starts only on `attack`. The game was won with "Monsters defeated: 0".
+     - `use moonstone` outside a fight prints flavour and does nothing; the weakness counts only as a combat move.
+     - The README is titled "Moonstone Shard"; the game calls itself "Moonlight and Shadow".
+4. **Since when:** every source file is from the one batch turn (cycle 1). The README is from the project_ops turn
+   after it.
+5. **Did the model know: no.** The arm ended at the structural ceiling; its only run of the program was the smoke
+   command. Passage past a guarded room was never exercised.
+
+**The flight.** The operator (2026-12-06): "run the judged flight against MiMo". A head-to-head against the head of
+the contemplator league, `mimo-v2.6-pro-lean1[c]` arm 1 ("Gullmourne Light",
+`~/ouroboros-runs/tier_20261202-111805/staged/arm01/alpha`), with a 3-judge panel (§6(b)).
+- **Flown before the GUARDIAN flight**, on the operator's instruction. §6 flies the Guardian first, so this flight
+  places no tier.
+- **The budgets differ.** GLM's is a 46-minute arm that stopped at the structural ceiling (7 of 32 goals). MiMo's is
+  a 6 h off-protocol contemplator arm, killed at the wall at 11 of 44 goals with an interact session behind it. Both
+  are single batch turns at a lean of 1. The rubric compares artifacts as shipped, and the record says so.
+- §2 states standings within a league. This arm ran in the grinder window; which league GLM's standing is stated in
+  is the operator's ruling.
+
+**Pre-registered (written before dispatch, never revised):**
+- **Overall: MiMo, ~70 %.**
+- **Character to MiMo, 4–2:**
+  - B5 ambition and B6 imagination to MiMo: ten rooms with fog-hidden exits, a keyed strongbox, a sealed vault, an
+    item-stealing trickster and topic-routed dialogue, against eight rooms on a straight road.
+  - B7 felt play to MiMo: GLM's guardians can be walked past, so its middle game is optional.
+  - B8 craft is open.
+  - B9 workability and B10 documentation to GLM: 1,651 lines in seven modules against a 1,156-line game.py with
+    hard-coded quest logic, and a README that matches play against one that describes another game.
+- **Delivery contested, 2–2:** A4 scope to MiMo; A1 open (GLM's unguarded rooms against MiMo's dialogue seam and
+  its unresolvable duplicate poultices); A2 and A3 open, both round-trip saves and neither tracebacked in a smoke.
+- A CLOSE flag ~35 %; a PANEL SPLIT ~20 %.
+
+## 2026-12-06 — HEAD-TO-HEAD: MiMo-V2.6-Pro lean 1 beats GLM-5.3-Flash lean 1, 3–0 (Delivery 4–0 / 3–1 / 4–0 · Character 4–2, unanimous) — no tier placed
+
+**Panel:** three Opus judges (`claude-opus-5-5`), each with its own packet. GLM sat on A, drawn at random. No PANEL
+SPLIT, no CLOSE flag. Full record with the three judges verbatim:
+`dev/blind_panel/records/flight_20261206_glm53_lean1_vs_mimo_lean1.md`.
+
+**MiMo took seven axes 3–0:** A1 working surface, A2 state integrity, A4 scope, B5 ambition, B6 imagination, B7 felt
+play and B9 workability. It took A3 robustness 2–1.
+
+**GLM took two 3–0:**
+- **B8 craft:** it accepts every name and choice it prints and shows both health bars every round; MiMo prints two
+  identical poultice names it cannot tell apart, and numbered dialogue choices it resolves against the wrong node.
+- **B10 documentation:** its README matches play apart from the title, an armour claim and "quit at any prompt".
+  MiMo's describes "Crown of Embers" and a `saves/` directory.
+
+**Both artifacts WON with every judge and both scored 47/47.** GLM's decisive defects, all model-innate, which every
+judge found:
+- **`drop` destroys items.** The dropped item's id stays in `taken_items`, which the room display filters on, so it
+  is gone for good, across save and load. A dropped equipped item stays equipped. Dropping the shard locks the
+  weakness out.
+- **The guardians guard nothing:** "blocks the way", and the player walks past.
+- **The weakness is optional:** two judges beat the boss with steel alone, 9 times in 9, against the game's own "Steel
+  will not be enough".
+- No world validation: a mistyped exit crashes when walked.
+
+Also found: the weakness flag is game-wide (it doubles damage on any monster once raised); an overkill blow skips
+phase 2.
+
+**Budgets:** GLM is a 46-minute arm that stopped at the structural ceiling, 7 of 32 goals; MiMo is a 6 h off-protocol
+arm at 11 of 44. Judged as shipped.
+
+**Expectation outcome:**
+- **Overall: HIT** (MiMo ~70 %), and wider than predicted (3–0, unanimous).
+- **Character 4–2 to MiMo: HIT on the tally, half right on the axes.** B10 to GLM: HIT. B9 to GLM: MISS; all three
+  gave it to MiMo for its data-only edit and validating loader. B8, called open, went to GLM 3–0.
+- **Delivery 2–2: MISS.** MiMo took 4–0 from two judges and 3–1 from the third. The `drop` seam decided A1 and A2, and
+  the smoke never tried `drop`.
+- **CLOSE: none** (~35 % predicted). **PANEL SPLIT: none** (~20 %).
+- **The smoke was wrong on one point:** it said the weakness gates the boss. Its two deaths without the shard were
+  real; two judges won without it every time.
+
+**Disclosed:** judge 3 wrote one scratch file to `/tmp/x` by mistake (removed) and used `git diff --no-index` once as a
+plain diff; judge 1 wrote and deleted a 0-byte file in `/tmp`. Nothing outside the walls was read. The prompt went as
+a file in each packet root, byte for byte the canonical block.
+
+**Standing:**
+- **mimo-v2.6-pro-lean1[c] stays the head of the contemplator league.**
+- **GLM-5.3-Flash lean 1 is not placed.** It has not flown the GUARDIAN (§6), and which league its standing is stated
+  in is the operator's ruling: the arm ran in the 2 h grinder window and its config stub says contemplator.
+- What the arm showed outside the flight: the first streamed model to finish a structural phase inside the 2 h
+  window, in 46 min, in one batch turn with no repair. MiMo's batch turn alone took 4 h 38 min.
+
+**Next by §6, the operator's call:** the GUARDIAN flight for GLM's tier (one judge). A longer arm (a higher
+top_phase, where its `drop` seam and unguarded rooms could meet a verification cycle) would be a second artifact.

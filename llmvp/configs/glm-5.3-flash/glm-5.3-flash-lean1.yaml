@@ -12,19 +12,8 @@ model:
   name: "glm-5.3-flash-lean1"
   moe_stream_lean: 1  # the routing's lean, in logits
 
-# config_league reads THIS file (it does not follow extends), so the stub is repeated here.
+# config_league reads THIS file (it does not follow extends), so the stub is repeated here. The arm, its
+# pre-registered expectation and the flight are in llmvp/configs/archive/TIER_JUDGEMENTS.md (2026-12-06).
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league. First arm: the 2 h window ([g])
-  status: run_not_judged
-  # First arm, tier_20261206-192032 (2 h grinder window, structural): COMPLETED at the phase ceiling in 46 min.
-  # The batch turn wrote all 7 files in one generation (37,982 tokens at 21.1 tok/s, 30 min), 7/7 type-clean,
-  # smoke OK, 0 degenerations. Better than the expectation below. Not yet judged.
-  # Pre-registered before the first arm (reference.yaml step 8), 2026-12-06. Its job is to make a surprise
-  # legible, not to be right.
-  expectation: >
-    First arm: the standard 2 h window for an unknown model, top_phase structural. At ~17 tok/s the window is
-    roughly 100-120k generated tokens. Expect research, design, the critic and derive_goals to pass first try
-    at High. The batch turn is the risk: DeepSeek-V4.1 looped there in every arm, and MiMo-V2.6-Pro's batch
-    needed ~100k tokens. Expect either a batch that lands inside ~40 min or a serial fallback that writes most
-    modules; a complete structural phase inside 2 h would be better than expected, and no file at all worse.
-    Watch for reasoning loops (the model has no thinking-off form) and for turns that end on <|user|>.
+  status: recorded  # head-to-head vs MiMo lost 0-3; GUARDIAN not flown, no tier placed
