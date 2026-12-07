@@ -871,3 +871,23 @@ turn that runs to the 1,024-token cap at every lean; results in ~/tmp/ds41_onboa
   - The flat step from 1.5 to 2 (17.85 → 18.07) while the slot hits keep rising (91.9 → 93.7 %) is the shape to
     doubt.
   - To settle it: rerun lean 1 and 1.5 with the generated text saved.
+
+## The streamed-model procedure applied: GLM-5.3-Flash (2026-12-06)
+
+The operator (2026-12-06), after DeepSeek-V4.1 was dropped: "Go ahead and start on boarding following the nvme
+streaming steps and the others in reference.yaml." The record, with every measurement, is
+`dev/moe_stream/glm53_port/README.md`; the config is `configs/glm-5.3-flash`.
+
+| step | result |
+|---|---|
+| download | unsloth UD-Q4_K_XL, 199.7 GB, six parts sha256-verified; the operator's choice of build (speed against v2.6-Pro) |
+| S1 fit | `glm5-next`: 42 MoE layers × 288 experts (8 used) plus an unused NextN block; experts 176.8 GiB (Q4_K / Q5_K), dense 9.2 GiB Q8_0; a slot is 14.62 MiB |
+| tree | upstream's own `glm5-next.cpp` in `~/build/moe_stream_ds41`; loads and streams unchanged; the lean hook added (`880ab168c`) |
+| precision | unsloth's closed PR flags (TF32 off, FA off) are not needed: TF32 is bit-identical, and any change of arithmetic order moves this model ~0.025 KLD with the perplexity unchanged |
+| graph reuse | upstream never reused the graph for the K-only attention input under a unified cache (0 of 199); fixed in the tree (`b1e9d6554`): 6.4 → 7.3 tok/s |
+| S2 weights | the GGUF on the stripe; no pack (the packer is MXFP4 only) |
+| S3 gate | bundle `moe-stream-ds41` rebuilt; `--stream-gate`: **IDENTICAL** |
+| S4 family | new `glm5` (Low / High / Max in a system block of its own, no off form): byte for byte against the GGUF's template; extraction proved |
+| S5 config | `hybrid_batched`; the card's agentic sampling (1.0 / 1.0); `temperature_floor` 0.7; `default_effort` 75 (operator) |
+| S6 measure | 307 MiB a card a slot, ~21 MiB a card per 1k context; **48 slots at 114,688: read 62.1 tok/s, generation 7.32 tok/s exact** |
+| S7 scenarios | `--parity --only ouro --max-tokens 1536`: stateless, reasoning, session, snapshot, flow, rebuild coherent; grammar empty (it binds the reasoning span); no decode failures |

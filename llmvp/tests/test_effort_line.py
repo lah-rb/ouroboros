@@ -357,6 +357,12 @@ _WAVE2_POINTS = {
     ],
     # none|high, the old medium collapse kept; think everywhere (head-borne)
     "tekken": [(0, True, "none"), (50, True, "none"), (100, True, "high")],
+    # GLM-5.3-Flash (2026-12-06): the template's Low / High / Max; no off form
+    "glm5": [
+        (10, True, "Reasoning Effort: Low"),
+        (75, True, "Reasoning Effort: High"),
+        (100, True, "Reasoning Effort: Max"),
+    ],
 }
 
 

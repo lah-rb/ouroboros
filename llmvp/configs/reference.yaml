@@ -346,6 +346,27 @@
 #   llama.cpp PR can use a type ID that upstream later gave another meaning:
 #   unsloth's DeepSeek-V4.1 engram is their MXFP8 under type 43, upstream's
 #   plain F8_E4M3 (dev/moe_stream/ds41_engram_bf16.py rewrote it as BF16).
+# What GLM-5.3-Flash added (2026-12-06, dev/moe_stream/glm53_port/):
+# • A split set can keep every key in part 1 and every tensor in the other
+#   parts (unsloth's). gguf_geometry.py reads the set whole and prints the slot
+#   arithmetic; either part alone reads as an empty model.
+# • Search the card for a vendor's llama.cpp PR, and read whether it MERGED.
+#   unsloth's GLM-5.3 PR was closed unmerged and names two flags "required for
+#   correct output" (TF32 off, flash attention off); the tree carries
+#   upstream's implementation, where neither is needed. Measure such a claim
+#   (glm53_port/gate_flags.sh) before following it or dismissing it.
+# • A logit gate between two arithmetic paths has a FLOOR that is the model's:
+#   GLM-5.3-Flash moves ~0.025 KLD and 5-6 % of its top tokens when only the
+#   micro-batch size changes, with the perplexity unchanged (MiMo and DeepSeek:
+#   0.002-0.005). Measure the floor (the same flags at another batch size)
+#   before reading a difference as damage. The same path twice is exact.
+# • Check that llama.cpp REUSES ITS GRAPH under LLMVP: ctx.perf()["n_reused"]
+#   after a generation should be all but one of the decodes
+#   (glm53_port/reuse_probe.py, depth_probe.py). The tree's own tool is not
+#   that test, since it does not use the unified cache LLMVP's batched
+#   profiles require. GLM-5.3-Flash reused 0 of 199 (an upstream reuse check
+#   that never matches the K-only attention input's mask; fixed in the tree),
+#   which cost ~30 ms a token.
 #
 # ── S2. WEIGHTS ON THE STRIPE, EXPERTS PACKED ────────────────────────
 # GGUF parts go on /mnt/stream (three-member RAID0, 17.9 GB/s with
@@ -359,6 +380,9 @@
 # a GGUF only on the operator's word.
 # A GGUF with types the live tree's gguf-py does not know needs
 # MOE_STREAM_TREE=<the tree that does> in front of --pack-experts.
+# The packer is for MXFP4 only. K-quant experts (GLM-5.3-Flash's Q4_K / Q5_K)
+# are not packed: they stream straight from the GGUF on the stripe, and the
+# config sets no LLAMA_MOE_STREAM_PACKED.
 #
 # ── S3. THE BUNDLE, THEN THE GATE: OURO REPRODUCES THE TREE ──────────
 # One `moe-stream` bundle serves every streamed model. Rebuild it only when
@@ -467,7 +491,9 @@
 # Thinking and answer must both be non-empty (step 3b), and the speed should
 # match S6. Give it a cap the model's reasoning can finish under: v2.6-Flash at
 # "high" spent a 4,000-token cap reasoning and answered nothing (MiMo's habit,
-# as on Pro). Without the server: run_completion in process, content from the
+# as on Pro). The same goes for --parity on a model with no thinking-off form:
+# GLM-5.3-Flash spent the default 96-token cap reasoning in every stateless
+# scenario and answered nothing until --max-tokens 1536. Without the server: run_completion in process, content from the
 # result, thinking from get_tracker()._last_thinking
 # (dev/moe_stream/results/ds41_onboarding_20261204/extract_probe.json).
 #

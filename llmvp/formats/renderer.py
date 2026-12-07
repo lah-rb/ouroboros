@@ -275,7 +275,12 @@ class FormatRenderer:
         if reasoning_prefix and system_content.startswith(reasoning_prefix):
             body = system_content[len(reasoning_prefix) :]
             pre, post = self._message_frame("system")
-            segments = pre + [(reasoning_prefix, True), (body, False)] + post
+            # GLM-5: the effort line is a system block of its own, and a
+            # second role token opens the system message's block when there
+            # is one (SystemBlockSpec.reasoning_block_sep).
+            sep = self.s.system_block.reasoning_block_sep
+            mid = [(sep, True)] if sep and body else []
+            segments = pre + [(reasoning_prefix, True)] + mid + [(body, False)] + post
         elif self.s.traits.omit_empty_system and not system_content:
             segments = []  # DeepSeek-V4.1: nothing to say, no <｜System｜> frame
         else:

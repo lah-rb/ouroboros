@@ -1719,6 +1719,143 @@ def test_deepseek41_is_registered_in_the_fsm_labeller():
     assert _structural_cats_for("deepseek41") == _structural_cats_for("chatml")
 
 
+# ── GLM-5 golden test vs the GGUF-embedded template ───────────────────
+#
+# INTAKE 2026-12-06 (GLM-5.3-Flash, unsloth UD-Q4_K_XL), banked at
+# dev/glm5_chat_template.jinja. What glm4's family cannot express, each pinned
+# here: the effort line in a system block of its own (written on every render,
+# and alone when there is no system message), a generation prompt that always
+# opens <think>, the think pair before every past answer, and no turn closer.
+
+
+def _glm5_template():
+    from pathlib import Path
+
+    import pytest
+
+    tpl_path = Path(__file__).parent.parent.parent / "dev" / "glm5_chat_template.jinja"
+    if not tpl_path.exists():
+        pytest.skip("glm5 template not banked")
+    jinja2 = pytest.importorskip("jinja2")
+    # the template uses {% break %}
+    env = jinja2.Environment(
+        keep_trailing_newline=True, extensions=["jinja2.ext.loopcontrols"]
+    )
+    return env.from_string(tpl_path.read_text())
+
+
+def _glm5_renderer(monkeypatch, policy="per_request"):
+    from types import SimpleNamespace
+
+    import core.config as ccfg
+    from formats.registry import clear_cache, get_renderer
+
+    cfg = SimpleNamespace(
+        model=SimpleNamespace(
+            thinking=policy,
+            thinking_available=True,
+            family="glm5",
+            default_effort=None,
+        )
+    )
+    monkeypatch.setattr(ccfg, "get_config", lambda: cfg)
+    clear_cache()
+    return get_renderer("glm5")
+
+
+# effort -> the template's own kwargs. The template knows low / high / max and
+# reads anything else, and an unset effort, as max; there is no off form, so 0
+# is its Low, and an effort between two points goes to the nearer one.
+_GLM5_EFFORTS = (
+    (0, dict(reasoning_effort="low")),
+    (10, dict(reasoning_effort="low")),
+    (50, dict(reasoning_effort="high")),
+    (75, dict(reasoning_effort="high")),
+    (90, dict(reasoning_effort="max")),
+    (100, dict(reasoning_effort="max")),
+    (100, dict()),  # the template's own default
+)
+
+
+def test_glm5_rendering_matches_official_template(monkeypatch):
+    t = _glm5_template()
+    r = _glm5_renderer(monkeypatch)
+    for effort, kw in _GLM5_EFFORTS:
+        for persona in ("SYS", ""):
+            ours = r.render_system(persona=persona, effort=effort)
+            ours += r.render_user("Q?") + r.render_generation_prompt(effort)
+            msgs = [{"role": "system", "content": persona}] if persona else []
+            msgs += [{"role": "user", "content": "Q?"}]
+            official = t.render(messages=msgs, add_generation_prompt=True, **kw)
+            assert ours == official, f"{effort}/{persona!r}: {ours!r} != {official!r}"
+
+
+def test_glm5_history_keeps_the_think_pair_and_has_no_closer(monkeypatch):
+    t = _glm5_template()
+    r = _glm5_renderer(monkeypatch)
+    for thinking in ("R1", None):
+        ours = r.render_system(persona="SYS", effort=100) + r.render_user("Q?")
+        ours += r.render_assistant_history("A1", thinking=thinking)
+        ours += r.render_user("Q2") + r.render_generation_prompt(100)
+        past = {"role": "assistant", "content": "A1"}
+        if thinking:
+            past["reasoning_content"] = thinking
+        official = t.render(
+            messages=[
+                {"role": "system", "content": "SYS"},
+                {"role": "user", "content": "Q?"},
+                past,
+                {"role": "user", "content": "Q2"},
+            ],
+            add_generation_prompt=True,
+        )
+        assert ours == official, f"{thinking}: {ours!r} != {official!r}"
+    assert r.render_assistant_history("A1") == "<|assistant|><think></think>A1"
+    assert r.render_assistant_history("A1", thinking="R1") == (
+        "<|assistant|><think>R1</think>A1"
+    )
+    assert r.render_turn_transition() == ""
+
+
+def test_glm5_effort_block_stands_alone_without_a_system_message(monkeypatch):
+    """reasoning_block_sep: the second <|system|> opens the system message's
+    block, so with no system message it must not be written."""
+    r = _glm5_renderer(monkeypatch)
+    assert r.render_system(persona="", effort=100) == (
+        "[gMASK]<sop><|system|>Reasoning Effort: Max"
+    )
+    assert r.render_system(persona="SYS", effort=10) == (
+        "[gMASK]<sop><|system|>Reasoning Effort: Low<|system|>SYS"
+    )
+    # the role token is FRAMING (a control token), the persona content
+    segs = r.render_system_segments(persona="SYS", effort=75)
+    assert ("<|system|>", True) in segs and ("SYS", False) in segs
+
+
+def test_glm5_always_opens_thinking_and_stops_on_its_three_terminators(monkeypatch):
+    r = _glm5_renderer(monkeypatch)
+    for effort in (None, 0, 10, 50, 75, 100):
+        assert r.render_generation_prompt(effort) == "<|assistant|><think>"
+        assert r.prefills_think_opener(effort) is True
+    stops = r.stop_tokens()
+    for tok in ("<|endoftext|>", "<|user|>", "<|observation|>"):
+        assert tok in stops, (tok, stops)
+
+
+def test_glm5_is_registered_in_the_fsm_labeller():
+    from core.fsm_labeller import _shape_for, _structural_cats_for, _ThinkShape
+
+    assert _shape_for("glm5") is _ThinkShape.ANGLE
+    assert _structural_cats_for("glm5") == _structural_cats_for("glm4")
+
+
+def test_reasoning_block_sep_defaults_off():
+    """Opt-in: every other family's system block renders as before."""
+    from formats.schema import SystemBlockSpec
+
+    assert SystemBlockSpec(template="{persona}").reasoning_block_sep == ""
+
+
 def test_omit_empty_system_and_history_close_only_default_off():
     """The two new switches are opt-in: every other family renders as before."""
     from formats.schema import ThinkingSpec, TraitsSpec

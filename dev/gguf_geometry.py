@@ -3,6 +3,8 @@
 
     python3 dev/gguf_geometry.py <file.gguf> [--template] [--vocab PATTERN]
 
+Name any part of a split set (<stem>-NNNNN-of-MMMMM.gguf): the whole set is read.
+
 WHY THIS LIVES IN dev/ RATHER THAN A SCRATCHPAD. Every config in this repo is
 sized from these numbers, and getting them wrong has cost real time: gemma-4's
 formula over-predicted KV ~2x (hence kv_bytes_per_token_measured), laguna's
@@ -20,6 +22,7 @@ from __future__ import annotations
 import argparse
 import glob
 import os
+import re
 import struct
 import sys
 from collections import defaultdict
@@ -126,6 +129,23 @@ def read(path: str):
     return kv, tensors
 
 
+def split_set(path: str) -> list[str]:
+    """Every part of the split set `path` belongs to (just [path] if it is not
+    one): the files beside it named <stem>-NNNNN-of-MMMMM.gguf."""
+    m = re.match(r"^(.*)-(\d{5})-of-(\d{5})\.gguf$", os.path.basename(path))
+    if not m:
+        return [path]
+    d = os.path.dirname(path) or "."
+    parts = sorted(
+        glob.glob(
+            os.path.join(
+                glob.escape(d), glob.escape(m.group(1)) + f"-?????-of-{m.group(3)}.gguf"
+            )
+        )
+    )
+    return parts or [path]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("path")
@@ -134,6 +154,19 @@ def main() -> int:
     args = ap.parse_args()
 
     kv, tensors = read(args.path)
+    # A SPLIT SET IS ONE MODEL. unsloth's splits keep every key in part 1 (no
+    # tensors) and every tensor in parts 2..N (no keys), so either part alone
+    # reads as an empty model: GLM-5.3-Flash's part 2 printed arch=? and died
+    # on the KV arithmetic (2026-12-06). Read the whole set: the keys from
+    # the part that has them, the tensors from all of them.
+    merged = split_set(args.path)
+    if len(merged) > 1:
+        tensors = []
+        for part in merged:
+            pkv, pt = read(part)
+            if "general.architecture" in pkv and "general.architecture" not in kv:
+                kv = pkv
+            tensors += pt
     arch = kv.get("general.architecture", "?")
 
     def g(k, d=None):
@@ -176,9 +209,10 @@ def main() -> int:
         f"add_bos={kv.get('tokenizer.ggml.add_bos_token')}"
     )
 
-    per_tok = 2 * layers * kvh * head_dim * 2
+    # No keys at all (a lone tensor-only part): the tensor table below still prints.
+    per_tok = 2 * layers * kvh * head_dim * 2 if layers and kvh and head_dim else 0
     total_b = sum((n // GGML[t][1]) * GGML[t][2] for _, t, n in tensors if t in GGML)
-    # Tensors are only in THIS shard; scale by the on-disk total for the real figure.
+    # Tensors are only in the parts read (a whole split set, or the one file named).
     w_gb = wb / 1e9
     print(
         f"\n  weights: {w_gb:.1f} GB decimal ({wb/1024**3:.1f} GiB, {len(shards)} shard(s))"
@@ -208,8 +242,24 @@ def main() -> int:
     print(
         f"\n  dense+attn {hot/1024**3:6.2f} GiB · experts {cold/1024**3:6.2f} GiB"
         f" · read/token {(hot + cold*frac)/1024**3:.2f} GiB"
-        f" · avg {total_b*8/max(1,sum(n for _,_,n in tensors)):.3f} bpw  (this shard)"
+        f" · avg {total_b*8/max(1,sum(n for _,_,n in tensors)):.3f} bpw"
+        f"  ({'all ' + str(len(merged)) + ' parts' if len(merged) > 1 else 'this shard'})"
     )
+    for (tname, cls), b in sorted(by.items(), key=lambda kv_: -kv_[1]):
+        print(f"    {cls:6s} {tname:8s} {b/1024**3:8.2f} GiB")
+    # S1's slot arithmetic (reference.yaml): one SLOT is one expert of one layer.
+    moe_layers = {
+        m.group(1)
+        for name, _, _ in tensors
+        if "_exps" in name and (m := re.match(r"blk\.(\d+)\.", name))
+    }
+    if ne and moe_layers:
+        slot = cold / (len(moe_layers) * ne)
+        print(
+            f"  MoE layers {len(moe_layers)} × {ne} experts ({nu} used): one slot = "
+            f"{slot/1e6:.2f} MB ({slot/1024**2:.2f} MiB); a token reads {nu * len(moe_layers)} "
+            f"slots = {nu * len(moe_layers) * slot/1e9:.2f} GB"
+        )
     print(
         "  NOTE: read/token has NOT predicted decode speed on this hardware "
         "(laguna: 36 GiB file spread, same tok/s). Measure."

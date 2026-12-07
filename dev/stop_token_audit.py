@@ -100,6 +100,13 @@ def _resolve_config(path: str, depth: int = 0) -> dict:
         for cand in (
             os.path.join(os.path.dirname(path), f"{parent}.yaml"),
             os.path.join(ROOT, "llmvp/configs", f"{parent}.yaml"),
+            # a parent in another model's directory
+            *sorted(
+                glob.glob(
+                    os.path.join(ROOT, "llmvp/configs/**", f"{parent}.yaml"),
+                    recursive=True,
+                )
+            ),
         ):
             if os.path.exists(cand):
                 base = _resolve_config(cand, depth + 1)
@@ -108,8 +115,10 @@ def _resolve_config(path: str, depth: int = 0) -> dict:
                 # child declares only `path`/`name`, so a naive update
                 # dropped the inherited `family` and every extends-child
                 # audited as FAMILY NOT FOUND.
-                merged_model = dict(base.get("model") or {})
-                merged_model.update(dict(d.get("model") or {}))
+                # `model` is a string in the remote (boss) configs
+                bm, dm = base.get("model"), d.get("model")
+                merged_model = dict(bm) if isinstance(bm, dict) else {}
+                merged_model.update(dm if isinstance(dm, dict) else {})
                 base.update({k: v for k, v in d.items() if v is not None})
                 base["model"] = merged_model
                 return base
@@ -120,7 +129,13 @@ def main() -> int:
     stop_sets = _family_stop_sets()
 
     rows, seen = [], set()
-    for c in sorted(glob.glob(os.path.join(ROOT, "llmvp/configs/*.yaml"))):
+    # RECURSIVE: configs moved into per-model directories, and the flat glob
+    # then matched only the handful left at the top, none with a GGUF on this
+    # machine: the audit printed "0 of 0 models" and read as a pass (found
+    # onboarding GLM-5.3-Flash, 2026-12-06).
+    for c in sorted(
+        glob.glob(os.path.join(ROOT, "llmvp/configs/**/*.yaml"), recursive=True)
+    ):
         d = _resolve_config(c)
         path, family = find(d, "path"), find(d, "family")
         if not path or not os.path.exists(path) or path in seen:
@@ -158,6 +173,9 @@ def main() -> int:
         print(f"{n:<30}{f:<11}{str(s):<22}{str(eot):<17}{str(eom):<17}{flag}")
 
     bad = [r for r in rows if r[5]]
+    if not rows:
+        print("\nNO MODEL AUDITED: no config's GGUF is on this machine. Not a pass.")
+        return 1
     print(
         f"\n{len(bad)} of {len(rows)} models declare a turn-terminator "
         f"the family does not stop on."

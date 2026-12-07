@@ -1440,7 +1440,7 @@ index 88cc05630..27476b4d7 100644
  
  void llama_perf_context_reset(llama_context * ctx) {
 diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
-index 948a02ce7..69ba854c3 100644
+index 948a02ce7..cdea50698 100644
 --- a/src/llama-graph.cpp
 +++ b/src/llama-graph.cpp
 @@ -3,6 +3,7 @@
@@ -1468,7 +1468,30 @@ index 948a02ce7..69ba854c3 100644
  void llm_graph_input_pos::set_input(const llama_ubatch * ubatch) {
      if (ubatch->pos && pos) {
          const int64_t n_tokens = ubatch->n_tokens;
-@@ -1762,6 +1773,7 @@ llm_graph_context::llm_graph_context(const llm_graph_params & params) :
+@@ -752,7 +763,11 @@ bool llm_graph_input_attn_k::can_reuse_impl(const llm_graph_params & params) {
+ 
+     res &= self_k_idxs->ne[0] == params.ubatch.n_tokens;
+ 
+-    res &= can_reuse_attn_mask(self_attn_mask, mctx, params.ubatch, params.cparams);
++    // build_attn_inp_k_impl() always builds the dense mask (no kv_rows), so check that one. can_reuse_attn_mask()
++    //   takes the layout from the cache, which reports rows under a unified cache with flash attention
++    //   (auto_fkvr): the two never agreed and the graph was rebuilt on every token (GLM-5.3-Flash under LLMVP,
++    //   2026-12-06: 0 graphs reused of 199, ~30 ms a token)
++    res &= can_reuse_kq_mask(self_attn_mask.raw, mctx, params.ubatch, params.cparams);
+ 
+     return res;
+ }
+@@ -1350,7 +1365,8 @@ bool llm_graph_input_mem_hybrid_k::can_reuse(const llm_graph_params & params) {
+ 
+     res &= inp_attn->self_k_idxs->ne[0] == params.ubatch.n_tokens;
+ 
+-    res &= can_reuse_attn_mask(inp_attn->self_attn_mask, mctx->get_attn(), params.ubatch, params.cparams);
++    // the K-only input's mask is always dense: see llm_graph_input_attn_k::can_reuse_impl()
++    res &= can_reuse_kq_mask(inp_attn->self_attn_mask.raw, mctx->get_attn(), params.ubatch, params.cparams);
+ 
+     res &= inp_rs->s_copy->ne[0] == mctx->get_recr()->get_n_rs();
+ 
+@@ -1762,6 +1778,7 @@ llm_graph_context::llm_graph_context(const llm_graph_params & params) :
      h_nextn_dev      (params.h_nextn_dev),
      h_nextn_src      (params.h_nextn_src),
      w_scales         (params.w_scales),
@@ -1476,7 +1499,7 @@ index 948a02ce7..69ba854c3 100644
      samplers         (params.samplers),
      cb_func          (params.cb),
      res              (params.res),
-@@ -2434,8 +2446,22 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+@@ -2434,8 +2451,22 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
      // add experts selection bias - introduced in DeepSeek V3
      // leave probs unbiased as it's later used to get expert weights
      ggml_tensor * selection_probs = probs;
@@ -1500,7 +1523,7 @@ index 948a02ce7..69ba854c3 100644
          cb(selection_probs, "ffn_moe_probs_biased", il);
      }
  
-@@ -2554,6 +2580,86 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+@@ -2554,6 +2585,86 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
      const llama_moe_cache_lookup cache = moe_cache == nullptr ? llama_moe_cache_lookup{} :
          moe_cache->build_lookup(*this, { il, up_exps, gate_exps, down_exps, gate_up_exps, weight_before_ffn }, selected_experts);
  
@@ -1587,7 +1610,7 @@ index 948a02ce7..69ba854c3 100644
      cur = ggml_reshape_3d(ctx0, cur, n_embd, 1, n_tokens);
  
      if (weight_before_ffn) {
-@@ -2714,12 +2820,129 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+@@ -2714,12 +2825,129 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
          return experts;
      };
  
@@ -1723,7 +1746,7 @@ index 948a02ce7..69ba854c3 100644
  
      if (down_exps_b) {
          experts = ggml_add_id(ctx0, experts, down_exps_b, selected_experts);
-@@ -2774,6 +2997,36 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+@@ -2774,6 +3002,36 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
      return moe_out;
  }
  
@@ -5280,6 +5303,22 @@ index dccb067cb..2a5bd1516 100644
          // the reference normalizes only when it routes to more than one expert
          ggml_tensor * moe_out = build_moe_ffn(cur,
                  layer.ffn_gate_inp,
+diff --git a/src/models/glm5-next.cpp b/src/models/glm5-next.cpp
+index 1d8c8d705..dd45e52af 100644
+--- a/src/models/glm5-next.cpp
++++ b/src/models/glm5-next.cpp
+@@ -735,6 +735,11 @@ llama_model_glm5_next::graph::graph(const llm_graph_params & params) :
+                     nullptr, LLM_FFN_SILU, LLM_FFN_PAR, il);
+             cb(cur, "ffn_out", il);
+         } else {
++            // MoE expert streaming: creates the routing lean's input (LLAMA_MOE_STREAM_ROUTE_LEAN); the read-ahead stays
++            //   off here (null next-layer weights), since with hyper-connections the next router's input is not this
++            //   layer's normed residual (as deepseek41)
++            build_moe_stream_hint(cur, nullptr, nullptr, il);
++
+             ggml_tensor * moe_out = build_moe_ffn(cur,
+                     layer.ffn_gate_inp,
+                     layer.ffn_up_exps,
 diff --git a/src/models/mimo2.cpp b/src/models/mimo2.cpp
 index 06f0adf00..b473ad123 100644
 --- a/src/models/mimo2.cpp

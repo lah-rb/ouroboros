@@ -1,0 +1,131 @@
+# GLM-5.3-Flash (Z.ai; arch glm5-next: 45 layers, the first 3 dense, 42 MoE layers × 288 experts, 8 used;
+# hybrid linear (KDA) + sparse MLA attention with a k-pool indexer, hyper-connections, 320B / 18B active)
+# STREAMED from NVMe on the box's two 3090s. Onboarding STARTED 2026-12-06 with reference.yaml's
+# streamed-model procedure (operator: "Go ahead and start on boarding following the nvme streaming steps and
+# the others in reference.yaml."), after DeepSeek-V4.1 was dropped. The record, step by step, is
+# dev/moe_stream/glm53_port/README.md.
+#
+# Weights: unsloth UD-Q4_K_XL (sha256-verified; 199.7 GB), on the stripe. The build is the operator's choice
+# (2026-12-06): "I think the Q4 model has a better chance of running at a speed that will allow it to be more
+# competitive with v2.6 pro" (native precision was for tuning the infrastructure on MiMo). unsloth measures it
+# at 92.2 % top-1 agreement with BF16, mean KLD 0.049. All standard tensor types: experts gate / up Q4_K and
+# down Q5_K (176.8 GiB, 14.62 MiB a slot), dense Q8_0 (9.2 GiB, resident on the cards). The experts stream
+# straight from the GGUF: the packer (llmvp.py --pack-experts) is for MXFP4 only.
+#
+# Tree: ~/build/moe_stream_ds41/llama.cpp (upstream e5cd6e34b + the streaming patch; src/models/glm5-next.cpp
+# is upstream's own implementation). unsloth's PR for this model (#27754) was closed unmerged; its two
+# "required for correct output" flags (TF32 off, flash attention off) are measured against upstream's code in
+# dev/moe_stream/glm53_port/gate_flags.sh.
+#
+# Card (https://huggingface.co/zai-org/GLM-5.3-Flash, https://unsloth.ai/docs/models/glm-5.3-flash):
+#   default ("most tasks")        temperature 1.0, top_p 0.95   (also the GGUF's general.sampling keys)
+#   Terminal-Bench 2.1, NL2Repo   temperature 1.0, top_p 1.0    <- CHOSEN: the agentic shape Ouroboros runs
+#   DeepSWE                       temperature 0.95, top_p 1.0
+# Thinking: Low / High / Max, Max when unset, and no off form (formats/glm5.yaml).
+
+app:
+  host: "0.0.0.0"
+  port: 8008
+  log_level: "info"
+  cors_origins: ["*"]
+  backend_timeout: 1800
+
+graphql:
+  max_query_depth: 10
+  max_tokens: 114688
+  max_aliases: 50
+  introspection_enabled: true
+
+# Recurrent (KDA) state: the restricted hybrid profile. Sessions full-replay; no head splice, no partial
+# rollback (dev/caching/HYBRID.md).
+cache_strategy: hybrid_batched
+model:
+  name: "glm-5.3-flash"
+  family: "glm5"
+  path: /mnt/stream/glm-5.3-flash/GLM-5.3-Flash-UD-Q4_K_XL-00001-of-00006.gguf
+  n_ctx: 114688
+  model_max_context: 1048576
+  n_gpu_layers: -1
+  split_mode: tensor
+  tensor_split: [1.0, 1.0]
+  seed: -1
+  verbose: false
+  # tensor split requires flash attention ("SPLIT_MODE_TENSOR requires flash_attn to be enabled")
+  flash_attn_type: "on"
+  n_batch: 512
+  n_ubatch: 512
+  # MLA + KDA, no sliding window: nothing for swa_full to keep
+  swa_full: false
+  llama_backend: ouro
+  ouro_bundle: moe-stream-ds41
+  moe_stream: true
+  # S6 (2026-12-06; ~/tmp/glm53_onboarding/sweep): 307 MiB a card a slot, ~21 MiB a card per 1k of context.
+  # 48 slots at 114,688: prompt read 62.1 tok/s, generation 7.32 tok/s exact (512 tokens after a 4.9k prompt),
+  # card 0 peak 23,234 MiB = 889 MiB free. 49 left 543 MiB (too close to the desktop's ~400 MiB swing).
+  moe_stream_slots: 48
+  moe_stream_io_threads: 8
+  moe_stream_direct: true
+  ouro_env:
+    # step 13: the loader
+    LLAMA_MOE_STREAM_READ_CHUNK_KB: "128"
+    LLAMA_MOE_STREAM_READ_THREADS: "32"
+    LLAMA_MOE_STREAM_OVERLAP: "1"
+    LLAMA_MOE_STREAM_PINNED: "1"
+    LLAMA_MOE_STREAM_DIRECT_CHUNKED: "1"
+    GGML_META_PARALLEL_SET: "1"
+    LLAMA_MOE_STREAM_RAM_CACHE_GB: "96"
+    # step 36: upload-ahead. No pack (K-quant experts) and no read-ahead (PREFETCH / HINT_*): with
+    # hyper-connections the next router's input is not the normed residual, as on deepseek41.
+    LLAMA_MOE_STREAM_UPLOAD_AHEAD: "1"
+    GGML_META_GRAPH_CACHE: "1"
+    # steps 39-43: prompts read in waves (skip, chunked, ahead, uncached, summed, deferred)
+    LLAMA_MOE_STREAM_SKIP_WAVES: "1"
+    LLAMA_MOE_STREAM_WAVE_CHUNK_KB: "1024"
+    LLAMA_MOE_STREAM_WAVE_AHEAD: "4"
+    LLAMA_MOE_STREAM_WAVE_NOCACHE: "1"
+    LLAMA_MOE_STREAM_WAVE_SUMK: "1"
+    LLAMA_MOE_STREAM_WAVE_DEFER: "1"
+  ctx_checkpoints: 0
+  flow_kv_cache: false
+  thinking_available: true
+  # The effort line lives in the cached head and this profile pins no other head, so default_effort is the
+  # depth of EVERY turn. 75 = High. Operator, 2026-12-06: "I think our other models usually default to medium
+  # or high, so lets stick with high for this model." (The template's own default, and the vendor's, is Max;
+  # there is no medium and no off form.)
+  default_effort: 75
+  thinking: "per_request"
+
+prompt:
+  persona_file: "./knowledge/SOUL.md"
+
+generation:
+  # n_ctx, graphql.max_tokens and this move together (reference.yaml S5).
+  max_tokens_default: 114688
+  # the card's agentic profile (header)
+  temperature_default: 1.0
+  top_p: 1.0
+  top_k: 0
+  min_p: 0.0
+  repeat_penalty: 1.0
+  # The onboarding floor (reference.yaml step 2; DeepSeek shipped without one). Ouroboros scales temperature
+  # DOWN per step against a 0.7 base, to 0.07-0.42, and no profile on the card is below 0.95.
+  temperature_floor: 0.7
+  streaming_default: true
+
+knowledge:
+  tokens_bin: "./data/glm-5.3-flash.tokens.bin"
+  token_limit: 16384
+
+resources:
+  cpu_threads: 16
+  max_concurrent_requests: 1
+
+tools: {}
+
+logging:
+  enabled: true
+  directory: "./logs"
+
+tier:
+  league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league. First arm: the 2 h window ([g])
+  status: not_yet_run

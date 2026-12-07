@@ -192,6 +192,14 @@ class SystemBlockSpec(_StrictSpec):
     # `line`; empty = no prefix. Collapses to "" whenever the resolved line
     # is empty (DeepSeek-V4.1's chat mode, generic Qwen).
     reasoning_prefix: str = ""
+    # Framing written BETWEEN the reasoning prefix and the system content,
+    # and only when both are there. GLM-5 (2026-12-06) writes its effort line
+    # as a system block of its OWN, ahead of the system message's block:
+    #   [gMASK]<sop><|system|>Reasoning Effort: Max<|system|>{system}
+    # and, with no system message, the effort block alone. The second
+    # <|system|> is a control token, so it cannot ride in the content, and it
+    # must not follow the line when there is nothing for it to open.
+    reasoning_block_sep: str = ""
     channel_directive: str = ""
     template: str  # Python format string with {identity}, {cutoff}, etc.
     # Text emitted AFTER the closed system block and BEFORE the first user

@@ -4,8 +4,10 @@ The operator (2026-12-04): "Go ahead and remove the leftovers then start onboard
 
 `deepseek41` (DeepSeek-V4.1) is not in the live streaming tree. That tree is `~/build/moe_stream/llama.cpp`: upstream as of 10-15 plus our patch, held as an uncommitted merge, and it builds every MiMo binary in use. The streaming patch was therefore ported onto upstream `e5cd6e34b` (12-01, the same commit as the fleet's `~/build/ouro_trees/upstream-b12902`), in a separate tree. The live tree was not touched.
 
-- **Tree:** `~/build/moe_stream_ds41/llama.cpp`, branch `ds41-stream`, commit `9604b56f1`.
-- **The patch:** `stream_e5cd6e34b.patch` (30 files, +4,540). It reproduces the tree from upstream `e5cd6e34b`.
+- **Tree:** `~/build/moe_stream_ds41/llama.cpp`, branch `ds41-stream`, commit `b1e9d6554`.
+  - `9604b56f1` (2026-12-04): the port, for DeepSeek-V4.1.
+  - `880ab168c` and `b1e9d6554` (2026-12-06, GLM-5.3-Flash, `../glm53_port/README.md`): the routing lean's hook in `glm5-next.cpp`, and graph reuse for the K-only attention input under a unified cache.
+- **The patch:** `stream_e5cd6e34b.patch` (31 files, +4,552). It reproduces the tree from upstream `e5cd6e34b`.
 - **How it was made:**
   - The October streaming diff (`git diff MERGE_HEAD` of the live tree: 27 files, +4,463) was applied 3-way. 19 files applied cleanly; 26 hunks in 8 files were resolved by hand.
   - `llama-graph.{h,cpp}` was rebuilt from upstream's clean files by `port_graph.py`, which inserts `stream_block.cpp`, `waves_block.cpp` and `hint_block.cpp`. The later fixes below are only in the patch.
