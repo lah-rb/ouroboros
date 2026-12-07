@@ -177,7 +177,9 @@ def kv_override_array(lc: Any, overrides: Optional[Dict[str, Any]]) -> Any:
             arr[i].tag = kinds.LLAMA_KV_OVERRIDE_TYPE_STR.value
             arr[i].value.val_str = raw
         else:
-            raise ValueError(f"kv override {key!r}: {type(val).__name__} is not bool, int, float or str")
+            raise ValueError(
+                f"kv override {key!r}: {type(val).__name__} is not bool, int, float or str"
+            )
     arr[len(overrides)].key = b"\0"
     return arr
 
@@ -284,8 +286,12 @@ class DFlashDrafter:
         self.n_max = max(1, min(int(n_max), block - 1))
         # Block attention as the file says (drafter_attends_causally).
         cbuf = ctypes.create_string_buffer(16)
-        got = llama_cpp.llama_model_meta_val_str(m, b"dflash.attention.causal", cbuf, 16)
-        self.causal = drafter_attends_causally(cbuf.value.decode() if got >= 0 else None)
+        got = llama_cpp.llama_model_meta_val_str(
+            m, b"dflash.attention.causal", cbuf, 16
+        )
+        self.causal = drafter_attends_causally(
+            cbuf.value.decode() if got >= 0 else None
+        )
         # DFlash2: the selector's candidates a position (0 = the first kind,
         # whose draft is each row's argmax). See the module docstring.
         self.selector_top_k = 0

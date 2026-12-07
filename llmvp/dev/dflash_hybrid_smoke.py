@@ -62,7 +62,12 @@ TEMPLATE = (
 
 class Run:
     def __init__(
-        self, target: str, drafter: str | None, n_seq: int, ring: int, n_max: int,
+        self,
+        target: str,
+        drafter: str | None,
+        n_seq: int,
+        ring: int,
+        n_max: int,
         overrides: dict | None = None,
     ):
         import llama_cpp
