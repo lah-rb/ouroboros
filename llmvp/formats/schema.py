@@ -234,6 +234,11 @@ class TraitsSpec(BaseModel):
 
     fold_system_into_first_user: bool = False
     supports_developer_role: bool = False
+    # Qwen 4 (2026-12-06): the template's own system turn holds the
+    # reasoning line alone, and a system message the caller supplies (the
+    # persona) follows as a SECOND system turn. True renders the persona,
+    # and tools after it, in a system turn of their own.
+    persona_own_system_turn: bool = False
 
 
 class GenerationSpec(BaseModel):

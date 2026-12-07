@@ -1,0 +1,88 @@
+# Qwen 4 35B-A3B (unsloth Q8_0, two shards; mmproj F32 beside it), added
+# 2026-12-06. Architecture qwen4exp, as Qwen 3.8 Flash Next: 40 layers and
+# one next-token prediction layer, gated delta-net recurrence with full
+# attention every 4th layer, 256 experts with 8 active, a sparse-attention
+# indexer and per-layer embeddings. Format family qwen4 (formats/qwen4.yaml:
+# the reasoning line is a system turn of its own; efforts off, low, high,
+# xhigh).
+#
+# KV GEOMETRY, from the GGUF headers: full attention on 10 of the 40 layers,
+# K and V of 2 heads x 256 plus the indexer's 128-wide key, in f16:
+#   10 x (2 x 2 x 256 + 128) x 2 = 23,040 bytes a token.
+# The same arithmetic gives Qwen 3.8 Flash Next's MEASURED 27,648 (12 of 48
+# layers) exactly, and the header formula over-counts this architecture, so
+# the computed figure is written below until --probe-context measures it on
+# this machine.
+app:
+  host: "0.0.0.0"
+  port: 8008
+  log_level: "info"
+  cors_origins: ["*"]
+  backend_timeout: 180
+
+graphql:
+  max_query_depth: 10
+  max_tokens: 262144
+  max_aliases: 50
+  introspection_enabled: true
+
+model:
+  name: "qwen4-35b-a3"
+  family: "qwen4"
+  path: /Users/lah-rb/.lmstudio/models/unsloth/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf
+  n_ctx: 32768
+  kv_bytes_per_token_measured: 23040  # computed (above), not yet measured
+  n_gpu_layers: -1
+  seed: -1
+  verbose: false
+  swa_full: false
+  kv_unified: true
+  session_full_replay: true
+  thinking_available: true
+  thinking: "on"
+  # The template keeps earlier turns' reasoning (preserve_thinking defaults
+  # to true), unlike Qwen 3.8's.
+  strip_prior_reasoning: false
+  speculative: false
+  mmproj_path: /Users/lah-rb/.lmstudio/models/unsloth/Qwen4-35B-A3B-GGUF/mmproj-F32.gguf
+  vision_n_ctx: 8192
+
+prompt:
+  persona_file: "./knowledge/SOUL.md"
+
+generation:
+  max_tokens_default: 131072
+  temperature_default: 0.7
+  temperature_floor: 0.7
+  session_temp_floor: 0.7
+  top_p: 0.95
+  top_k: 20
+  min_p: 0.00
+  presence_penalty: 0.0
+  repeat_penalty: 1.0
+  penalty_last_n: 2048
+  degen_retry_enabled: true
+  degen_retry_temperature: 1.0
+  degen_retry_presence_penalty: 1.5
+  streaming_default: true
+
+knowledge:
+  tokens_bin: "./data/qwen4-35b-a3.tokens.bin"
+  token_limit: 32768
+
+resources:
+  cpu_threads: 15
+  max_concurrent_requests: 1
+  jit_concurrency_limit: null
+
+tools:
+  enabled: false
+  max_iterations: 3
+
+logging:
+  enabled: true
+  directory: "./logs"
+
+tier:
+  league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
+  status: not_yet_run  # history: llmvp/configs/archive/TIER_JUDGEMENTS.md

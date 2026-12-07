@@ -1,0 +1,68 @@
+# Qwen 4 format schema (2026-12-06), read from Qwen4-35B-A3B-Q8_0.gguf's
+# embedded template (architecture qwen4exp, as Qwen 3.8 Flash Next).
+#
+# WHY NOT qwen38. Three differences in the template, each byte-visible:
+#
+#   1. The reasoning line is the template's OWN system turn, alone:
+#        '<|im_start|>system\nReasoning effort is set to {effort}.<|im_end|>\n'
+#      A system message from the caller (the persona) follows as a second
+#      system turn (traits.persona_own_system_turn). No default identity.
+#   2. The line is short ("Reasoning effort is set to low.", no further
+#      sentence) and the efforts are xhigh, high, low and off.
+#   3. The think prefill has no newlines: '<think>' when thinking,
+#      '<think></think>' when the effort is off.
+#
+# Canonical levels map as qwen38's do, one step up the model's own scale:
+# low -> low, medium -> high, high -> xhigh, and off -> off.
+family: qwen4
+display_name: "Qwen 4"
+
+tokens:
+  msg_open: "<|im_start|>"
+  msg_content: "\n"
+  msg_close: "<|im_end|>\n"
+  gen_stop: "<|im_end|>"
+  history_close: "<|im_end|>\n"
+
+roles:
+  system: "system"
+  user: "user"
+  assistant: "assistant"
+
+thinking:
+  style: inline_tags
+  open_tag: "<think>"
+  close_tag: "</think>"
+  open_tag_newline: false
+  prefill_closed_literal: "<think></think>"
+
+system_block:
+  identity: ""
+  reasoning_default: ""
+  reasoning_prefix: "{reasoning}"
+  channel_directive: ""
+  template: "{reasoning_prefix}{identity}"
+
+traits:
+  fold_system_into_first_user: false
+  supports_developer_role: false
+  persona_own_system_turn: true
+
+generation:
+  temperature: 0.6
+  top_p: 0.95
+  top_k: 20
+  min_p: 0.0
+  repeat_penalty: 1.0
+
+turn_transition:
+  needs_close: true
+  after_generation: "<|im_end|>"
+
+reasoning:
+  levels:
+    none: "Reasoning effort is set to off."
+    low: "Reasoning effort is set to low."
+    medium: "Reasoning effort is set to high."
+    high: "Reasoning effort is set to xhigh."
+    xhigh: "Reasoning effort is set to xhigh."

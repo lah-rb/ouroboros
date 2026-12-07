@@ -207,8 +207,12 @@ class FormatRenderer:
             "persona": "",  # persona goes in developer block for Harmony
         }
 
-        # For families without a developer role, persona goes in the system block
-        if not self.s.traits.supports_developer_role:
+        # For families without a developer role, persona goes in the system
+        # block, unless the family gives it a system turn of its own (below)
+        if (
+            not self.s.traits.supports_developer_role
+            and not self.s.traits.persona_own_system_turn
+        ):
             template_vars["persona"] = persona
 
         system_content = self.s.system_block.template.format(**template_vars)
@@ -261,6 +265,11 @@ class FormatRenderer:
             segments = pre + [(reasoning_prefix, True), (body, False)] + post
         else:
             segments = self.render_message_segments("system", system_content)
+
+        # The persona's own system turn (Qwen 4), after the template's.
+        if self.s.traits.persona_own_system_turn and (persona or tools):
+            body = f"{persona}\n\n{tools}" if persona and tools else persona or tools
+            segments = segments + self.render_message_segments("system", body)
 
         # Template-supplied BOS (families whose GGUF sets add_bos_token=false,
         # so llama.cpp does NOT prepend it — the template owns it). Emitted
