@@ -1,0 +1,330 @@
+0.00.119.062 I cmn  common_fit_a: fitting params to device memory ...
+0.00.119.064 I cmn  common_fit_a: (for bugs during this step try to reproduce them with -fit off, or provide --verbose logs if the bug only occurs with -fit on)
+0.00.119.362 W common_fit_params: failed to fit params to free device memory: llama_params_fit is not implemented for SPLIT_MODE_TENSOR, abort
+0.00.119.373 I common_fit_params: fitting params to free memory took 0.00 seconds
+0.00.119.385 I llama_model_load: MoE expert streaming: keeping mmap, without prefetch, for lazily read tensors
+0.00.155.016 I llama_model_loader: additional 10 GGUFs metadata loaded.
+0.00.155.020 I llama_model_loader: loaded meta data with 64 key-value pairs and 1809 tensors from /mnt/stream/glm-5.3/GLM-5.3-UD-Q4_K_XL-00001-of-00011.gguf (version GGUF V3 (latest))
+0.00.155.047 I llama_model_loader: Dumping metadata keys/values. Note: KV overrides do not apply in this output.
+0.00.155.053 I llama_model_loader: - kv   0:                       general.architecture str              = glm-dsa
+0.00.155.053 I llama_model_loader: - kv   1:                               general.type str              = model
+0.00.155.056 I llama_model_loader: - kv   2:                     general.sampling.top_p f32              = 0.950000
+0.00.155.057 I llama_model_loader: - kv   3:                      general.sampling.temp f32              = 1.000000
+0.00.155.057 I llama_model_loader: - kv   4:                               general.name str              = Glm-5.3
+0.00.155.057 I llama_model_loader: - kv   5:                            general.version str              = 5.3
+0.00.155.058 I llama_model_loader: - kv   6:                           general.basename str              = Glm-5.3
+0.00.155.058 I llama_model_loader: - kv   7:                       general.quantized_by str              = Unsloth
+0.00.155.058 I llama_model_loader: - kv   8:                         general.size_label str              = 256x22B
+0.00.155.058 I llama_model_loader: - kv   9:                            general.license str              = other
+0.00.155.059 I llama_model_loader: - kv  10:                           general.repo_url str              = https://huggingface.co/unsloth
+0.00.155.061 I llama_model_loader: - kv  11:                               general.tags arr[str,1]       = ["text-generation"]
+0.00.155.061 I llama_model_loader: - kv  12:                          general.languages arr[str,2]       = ["en", "zh"]
+0.00.155.062 I llama_model_loader: - kv  13:                        glm-dsa.block_count u32              = 79
+0.00.155.062 I llama_model_loader: - kv  14:                     glm-dsa.context_length u32              = 1048576
+0.00.155.062 I llama_model_loader: - kv  15:                   glm-dsa.embedding_length u32              = 6144
+0.00.155.062 I llama_model_loader: - kv  16:                glm-dsa.feed_forward_length u32              = 12288
+0.00.155.063 I llama_model_loader: - kv  17:               glm-dsa.attention.head_count u32              = 64
+0.00.155.063 I llama_model_loader: - kv  18:            glm-dsa.attention.head_count_kv u32              = 1
+0.00.155.064 I llama_model_loader: - kv  19:                     glm-dsa.rope.freq_base f32              = 8000000.000000
+0.00.155.064 I llama_model_loader: - kv  20:   glm-dsa.attention.layer_norm_rms_epsilon f32              = 0.000010
+0.00.155.065 I llama_model_loader: - kv  21:                       glm-dsa.expert_count u32              = 256
+0.00.155.065 I llama_model_loader: - kv  22:                  glm-dsa.expert_used_count u32              = 8
+0.00.155.065 I llama_model_loader: - kv  23:                 glm-dsa.expert_group_count u32              = 1
+0.00.155.065 I llama_model_loader: - kv  24:            glm-dsa.expert_group_used_count u32              = 1
+0.00.155.065 I llama_model_loader: - kv  25:                 glm-dsa.expert_gating_func u32              = 2
+0.00.155.066 I llama_model_loader: - kv  26:               glm-dsa.attention.key_length u32              = 576
+0.00.155.066 I llama_model_loader: - kv  27:             glm-dsa.attention.value_length u32              = 512
+0.00.155.066 I llama_model_loader: - kv  28:          glm-dsa.leading_dense_block_count u32              = 3
+0.00.155.066 I llama_model_loader: - kv  29:                         glm-dsa.vocab_size u32              = 154880
+0.00.155.067 I llama_model_loader: - kv  30:              glm-dsa.attention.q_lora_rank u32              = 2048
+0.00.155.067 I llama_model_loader: - kv  31:             glm-dsa.attention.kv_lora_rank u32              = 512
+0.00.155.067 I llama_model_loader: - kv  32:           glm-dsa.attention.key_length_mla u32              = 256
+0.00.155.067 I llama_model_loader: - kv  33:         glm-dsa.attention.value_length_mla u32              = 256
+0.00.155.068 I llama_model_loader: - kv  34:         glm-dsa.expert_feed_forward_length u32              = 2048
+0.00.155.068 I llama_model_loader: - kv  35:                glm-dsa.expert_shared_count u32              = 1
+0.00.155.068 I llama_model_loader: - kv  36:               glm-dsa.expert_weights_scale f32              = 2.500000
+0.00.155.069 I llama_model_loader: - kv  37:                glm-dsa.expert_weights_norm bool             = true
+0.00.155.069 I llama_model_loader: - kv  38:               glm-dsa.rope.dimension_count u32              = 64
+0.00.155.069 I llama_model_loader: - kv  39:               glm-dsa.nextn_predict_layers u32              = 1
+0.00.155.070 I llama_model_loader: - kv  40:       glm-dsa.attention.indexer.head_count u32              = 32
+0.00.155.070 I llama_model_loader: - kv  41:       glm-dsa.attention.indexer.key_length u32              = 128
+0.00.155.070 I llama_model_loader: - kv  42:            glm-dsa.attention.indexer.top_k u32              = 2048
+0.00.155.070 I llama_model_loader: - kv  43:                       tokenizer.ggml.model str              = gpt2
+0.00.155.070 I llama_model_loader: - kv  44:                         tokenizer.ggml.pre str              = glm4
+0.00.155.072 I llama_model_loader: - kv  45:                      tokenizer.ggml.tokens arr[str,154880]  = ["!", "\"", "#", "$", "%", "&", "'", ...
+0.00.155.073 I llama_model_loader: - kv  46:                  tokenizer.ggml.token_type arr[i32,154880]  = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, ...
+0.00.155.074 I llama_model_loader: - kv  47:                      tokenizer.ggml.merges arr[str,321649]  = ["Ġ Ġ", "Ġ ĠĠĠ", "ĠĠ ĠĠ", "...
+0.00.155.075 I llama_model_loader: - kv  48:                tokenizer.ggml.eos_token_id u32              = 154820
+0.00.155.075 I llama_model_loader: - kv  49:            tokenizer.ggml.padding_token_id u32              = 154821
+0.00.155.075 I llama_model_loader: - kv  50:                tokenizer.ggml.bos_token_id u32              = 154822
+0.00.155.075 I llama_model_loader: - kv  51:                tokenizer.ggml.eot_token_id u32              = 154827
+0.00.155.075 I llama_model_loader: - kv  52:            tokenizer.ggml.unknown_token_id u32              = 154820
+0.00.155.076 I llama_model_loader: - kv  53:                tokenizer.ggml.eom_token_id u32              = 154829
+0.00.155.076 I llama_model_loader: - kv  54:               general.quantization_version u32              = 2
+0.00.155.076 I llama_model_loader: - kv  55:                          general.file_type u32              = 15
+0.00.155.076 I llama_model_loader: - kv  56:                      quantize.imatrix.file str              = GLM-5.3-GGUF/imatrix_unsloth.gguf
+0.00.155.077 I llama_model_loader: - kv  57:                   quantize.imatrix.dataset str              = unsloth_calibration_GLM-5.3.txt
+0.00.155.077 I llama_model_loader: - kv  58:             quantize.imatrix.entries_count u32              = 1065
+0.00.155.077 I llama_model_loader: - kv  59:              quantize.imatrix.chunks_count u32              = 209
+0.00.155.077 I llama_model_loader: - kv  60:                                   split.no u16              = 0
+0.00.155.078 I llama_model_loader: - kv  61:                        split.tensors.count i32              = 1809
+0.00.155.078 I llama_model_loader: - kv  62:                                split.count u16              = 11
+0.00.155.079 I llama_model_loader: - kv  63:                    tokenizer.chat_template str              = [gMASK]<sop>\n{%- set effective_reason...
+0.00.155.080 I llama_model_loader: - type  f32:  709 tensors
+0.00.155.080 I llama_model_loader: - type q8_0:  872 tensors
+0.00.155.080 I llama_model_loader: - type q4_K:  150 tensors
+0.00.155.080 I llama_model_loader: - type q5_K:   74 tensors
+0.00.155.080 I llama_model_loader: - type q6_K:    4 tensors
+0.00.155.082 I print_info: file format = GGUF V3 (latest)
+0.00.155.082 I print_info: file type   = Q4_K - Medium
+0.00.155.083 I print_info: file size   = 435.19 GiB (4.96 BPW) 
+0.00.155.097 I llama_prepare_model_devices: skipping CPU (13th Gen Intel(R) Core(TM) i9-13900KF) for tensor parallelism
+0.00.155.097 I llama_prepare_model_devices: creating a Meta device for tensor parallelism from 2 devices:
+0.00.155.097 I llama_prepare_model_devices: - device 0: CUDA0 (NVIDIA GeForce RTX 3090)
+0.00.155.098 I llama_prepare_model_devices: - device 1: CUDA1 (NVIDIA GeForce RTX 3090)
+0.00.319.956 I llama_prepare_model_devices: using device Meta() (Meta()) (unknown id) - 47282 MiB free
+0.00.368.057 I load: 0 unused tokens
+0.00.376.109 W load: special_eot_id is not in special_eog_ids - the tokenizer config may be incorrect
+0.00.376.110 W load: special_eom_id is not in special_eog_ids - the tokenizer config may be incorrect
+0.00.376.110 I load: printing all EOG tokens:
+0.00.376.110 I load:   - 154820 ('<|endoftext|>')
+0.00.376.111 I load:   - 154827 ('<|user|>')
+0.00.376.111 I load:   - 154829 ('<|observation|>')
+0.00.376.206 I load: special tokens cache size = 36
+0.00.386.516 I load: token to piece cache size = 0.9811 MB
+0.00.386.524 I print_info: arch                  = glm-dsa
+0.00.386.524 I print_info: vocab_only            = 0
+0.00.386.525 I print_info: no_alloc              = 0
+0.00.386.525 I print_info: n_ctx_train           = 1048576
+0.00.386.526 I print_info: n_embd_inp            = 6144
+0.00.386.526 I print_info: n_embd                = 6144
+0.00.386.527 I print_info: n_embd_out            = 6144
+0.00.386.527 I print_info: n_layer               = 78
+0.00.386.527 I print_info: n_layer_all           = 79
+0.00.386.543 I print_info: n_head                = 64
+0.00.386.545 I print_info: n_head_kv             = 1
+0.00.386.545 I print_info: n_rot                 = 64
+0.00.386.545 I print_info: n_swa                 = 0
+0.00.386.546 I print_info: is_swa_any            = 0
+0.00.386.546 I print_info: non_causal_type       = 0
+0.00.386.546 I print_info: n_embd_head_k         = 576
+0.00.386.546 I print_info: n_embd_head_v         = 512
+0.00.386.548 I print_info: n_gqa                 = 64
+0.00.386.550 I print_info: n_embd_k_gqa          = 576
+0.00.386.552 I print_info: n_embd_v_gqa          = 512
+0.00.386.553 I print_info: f_norm_eps            = 0.0e+00
+0.00.386.554 I print_info: f_norm_rms_eps        = 1.0e-05
+0.00.386.554 I print_info: f_clamp_kqv           = 0.0e+00
+0.00.386.554 I print_info: f_max_alibi_bias      = 0.0e+00
+0.00.386.554 I print_info: f_logit_scale         = 0.0e+00
+0.00.386.554 I print_info: f_attn_scale          = 0.0e+00
+0.00.386.554 I print_info: f_attn_value_scale    = 0.0000
+0.00.386.555 I print_info: n_ff                  = 12288
+0.00.386.556 I print_info: n_expert              = 256
+0.00.386.556 I print_info: n_expert_used         = 8
+0.00.386.556 I print_info: n_expert_groups       = 1
+0.00.386.556 I print_info: n_group_used          = 1
+0.00.386.556 I print_info: causal attn           = 1
+0.00.386.556 I print_info: pooling type          = -1
+0.00.386.556 I print_info: rope type             = 0
+0.00.386.556 I print_info: rope scaling          = linear
+0.00.386.557 I print_info: freq_base_train       = 8000000.0
+0.00.386.558 I print_info: freq_scale_train      = 1
+0.00.386.558 I print_info: n_ctx_orig_yarn       = 1048576
+0.00.386.558 I print_info: rope_yarn_log_mul     = 0.0000
+0.00.386.558 I print_info: rope_finetuned        = unknown
+0.00.386.559 I print_info: model type            = 744B.A40B
+0.00.386.559 I print_info: model params          = 753.86 B
+0.00.386.559 I print_info: general.name          = Glm-5.3
+0.00.386.560 I print_info: n_layer_dense_lead    = 3
+0.00.386.560 I print_info: n_lora_q              = 2048
+0.00.386.560 I print_info: n_lora_kv             = 512
+0.00.386.561 I print_info: n_embd_head_k_mla     = 256
+0.00.386.561 I print_info: n_embd_head_v_mla     = 256
+0.00.386.562 I print_info: n_ff_exp              = 2048
+0.00.386.562 I print_info: n_expert_shared       = 1
+0.00.386.562 I print_info: expert_weights_scale  = 2.5
+0.00.386.562 I print_info: expert_weights_norm   = 1
+0.00.386.563 I print_info: expert_gating_func    = sigmoid
+0.00.386.565 I print_info: vocab type            = BPE
+0.00.386.565 I print_info: n_vocab               = 154880
+0.00.386.565 I print_info: n_merges              = 321649
+0.00.386.566 I print_info: BOS token             = 154822 '[gMASK]'
+0.00.386.566 I print_info: EOS token             = 154820 '<|endoftext|>'
+0.00.386.566 I print_info: EOT token             = 154827 '<|user|>'
+0.00.386.566 I print_info: EOM token             = 154829 '<|observation|>'
+0.00.386.566 I print_info: UNK token             = 154820 '<|endoftext|>'
+0.00.386.566 I print_info: PAD token             = 154821 '[MASK]'
+0.00.386.566 I print_info: LF token              = 198 'Ċ'
+0.00.386.566 I print_info: FIM PRE token         = 154838 '<|code_prefix|>'
+0.00.386.567 I print_info: FIM SUF token         = 154840 '<|code_suffix|>'
+0.00.386.567 I print_info: FIM MID token         = 154839 '<|code_middle|>'
+0.00.386.567 I print_info: EOG token             = 154820 '<|endoftext|>'
+0.00.386.567 I print_info: EOG token             = 154827 '<|user|>'
+0.00.386.567 I print_info: EOG token             = 154829 '<|observation|>'
+0.00.386.567 I print_info: max token length      = 1024
+0.00.389.074 I load_tensors: loading model tensors, this can take a while... (load_mode = mmap)
+0.00.389.116 W llama_moe_stream: MoE expert streaming leans the router towards loaded experts by 0.500 logits: the output is NOT the model's exact one
+0.00.389.121 I llama_moe_stream: MoE expert streaming reads ahead: up to 2 guesses a layer from the lookahead's top 8, a pool of 128 RAM slots, 4 threads
+0.00.389.121 I llama_moe_stream: MoE expert streaming uploads ahead: up to 1 of the lookahead's top 4 a layer, while the cards compute
+0.00.389.122 I llama_moe_stream: MoE expert streaming reads in 128 KiB chunks on 32 reader threads, uploads overlapped with reads, O_DIRECT
+0.00.389.122 I load_tensors: MoE expert SSD streaming enabled, 8 of 256 experts cached per layer, 8 I/O threads
+0.00.395.690 W model has unused tensor blk.78.attn_norm.weight (size = 24576 bytes) -- ignoring
+0.00.395.692 W model has unused tensor blk.78.attn_q_a_norm.weight (size = 8192 bytes) -- ignoring
+0.00.395.694 W model has unused tensor blk.78.attn_kv_a_norm.weight (size = 2048 bytes) -- ignoring
+0.00.395.696 W model has unused tensor blk.78.attn_q_a.weight (size = 13369344 bytes) -- ignoring
+0.00.395.700 W model has unused tensor blk.78.attn_q_b.weight (size = 35651584 bytes) -- ignoring
+0.00.395.705 W model has unused tensor blk.78.attn_kv_a_mqa.weight (size = 3760128 bytes) -- ignoring
+0.00.395.709 W model has unused tensor blk.78.attn_k_b.weight (size = 6684672 bytes) -- ignoring
+0.00.395.713 W model has unused tensor blk.78.attn_v_b.weight (size = 8912896 bytes) -- ignoring
+0.00.395.717 W model has unused tensor blk.78.attn_output.weight (size = 106954752 bytes) -- ignoring
+0.00.395.722 W model has unused tensor blk.78.ffn_norm.weight (size = 24576 bytes) -- ignoring
+0.00.395.723 W model has unused tensor blk.78.indexer.k_norm.weight (size = 512 bytes) -- ignoring
+0.00.395.725 W model has unused tensor blk.78.indexer.k_norm.bias (size = 512 bytes) -- ignoring
+0.00.395.727 W model has unused tensor blk.78.indexer.proj.weight (size = 786432 bytes) -- ignoring
+0.00.395.732 W model has unused tensor blk.78.indexer.attn_k.weight (size = 835584 bytes) -- ignoring
+0.00.395.736 W model has unused tensor blk.78.indexer.attn_q_b.weight (size = 8912896 bytes) -- ignoring
+0.00.395.741 W model has unused tensor blk.78.ffn_gate_inp.weight (size = 6291456 bytes) -- ignoring
+0.00.395.747 W model has unused tensor blk.78.ffn_gate_exps.weight (size = 1811939328 bytes) -- ignoring
+0.00.395.751 W model has unused tensor blk.78.ffn_down_exps.weight (size = 2214592512 bytes) -- ignoring
+0.00.395.756 W model has unused tensor blk.78.ffn_up_exps.weight (size = 1811939328 bytes) -- ignoring
+0.00.395.760 W model has unused tensor blk.78.ffn_gate_shexp.weight (size = 13369344 bytes) -- ignoring
+0.00.395.765 W model has unused tensor blk.78.ffn_down_shexp.weight (size = 13369344 bytes) -- ignoring
+0.00.395.769 W model has unused tensor blk.78.ffn_up_shexp.weight (size = 13369344 bytes) -- ignoring
+0.00.395.774 W model has unused tensor blk.78.nextn.eh_proj.weight (size = 80216064 bytes) -- ignoring
+0.00.395.779 W model has unused tensor blk.78.nextn.enorm.weight (size = 24576 bytes) -- ignoring
+0.00.395.781 W model has unused tensor blk.78.nextn.hnorm.weight (size = 24576 bytes) -- ignoring
+0.00.395.798 W model has unused tensor blk.78.nextn.shared_head_norm.weight (size = 24576 bytes) -- ignoring
+0.00.424.538 I alloc_bufs:       Meta() expert cache size =  6562.50 MiB (8 slots per layer)
+0.00.424.541 I alloc_bufs: MoE expert streaming staging: CUDA_Host
+0.00.424.557 I impl: file '/mnt/stream/glm-5.3/GLM-5.3-UD-Q4_K_XL-00001-of-00011.gguf' opened with direct I/O (alignment: 4096 bytes)
+0.00.424.559 I impl: file '/mnt/stream/glm-5.3/GLM-5.3-UD-Q4_K_XL-00002-of-00011.gguf' opened with direct I/O (alignment: 4096 bytes)
+0.00.424.560 I impl: file '/mnt/stream/glm-5.3/GLM-5.3-UD-Q4_K_XL-00003-of-00011.gguf' opened with direct I/O (alignment: 4096 bytes)
+0.00.424.562 I impl: file '/mnt/stream/glm-5.3/GLM-5.3-UD-Q4_K_XL-00004-of-00011.gguf' opened with direct I/O (alignment: 4096 bytes)
+0.00.424.563 I impl: file '/mnt/stream/glm-5.3/GLM-5.3-UD-Q4_K_XL-00005-of-00011.gguf' opened with direct I/O (alignment: 4096 bytes)
+0.00.424.565 I impl: file '/mnt/stream/glm-5.3/GLM-5.3-UD-Q4_K_XL-00006-of-00011.gguf' opened with direct I/O (alignment: 4096 bytes)
+0.00.424.566 I impl: file '/mnt/stream/glm-5.3/GLM-5.3-UD-Q4_K_XL-00007-of-00011.gguf' opened with direct I/O (alignment: 4096 bytes)
+0.00.424.568 I impl: file '/mnt/stream/glm-5.3/GLM-5.3-UD-Q4_K_XL-00008-of-00011.gguf' opened with direct I/O (alignment: 4096 bytes)
+0.00.424.569 I impl: file '/mnt/stream/glm-5.3/GLM-5.3-UD-Q4_K_XL-00009-of-00011.gguf' opened with direct I/O (alignment: 4096 bytes)
+0.00.424.571 I impl: file '/mnt/stream/glm-5.3/GLM-5.3-UD-Q4_K_XL-00010-of-00011.gguf' opened with direct I/O (alignment: 4096 bytes)
+0.00.424.572 I impl: file '/mnt/stream/glm-5.3/GLM-5.3-UD-Q4_K_XL-00011-of-00011.gguf' opened with direct I/O (alignment: 4096 bytes)
+0.00.424.901 I open_files: MoE expert streaming uses O_DIRECT (page cache bypassed)
+0.16.275.185 I alloc_ram_cache: MoE expert streaming RAM cache: 3727 slots of 26.38 MiB = 96.0 GiB (pinned), 3727 asked for, allocated in 15.9 s
+0.16.275.190 I load_tensors: offloading output layer to GPU
+0.16.275.191 I load_tensors: offloading 78 repeating layers to GPU
+0.16.275.191 I load_tensors: offloaded 80/80 layers to GPU
+0.16.275.193 I load_tensors:   CPU_Mapped model buffer size =   964.22 MiB
+0.16.275.194 I load_tensors:       Meta() model buffer size = 10657.34 MiB
+.............................................................................................
+0.23.225.465 I cmn  common_init_: added <|endoftext|> logit bias = -inf
+0.23.225.467 I cmn  common_init_: added <|user|> logit bias = -inf
+0.23.225.467 I cmn  common_init_: added <|observation|> logit bias = -inf
+0.23.225.536 I llama_context: constructing llama_context
+0.23.225.704 I llama_context: MoE expert streaming with 8 cache slots, n_ubatch = 1
+0.23.225.710 I llama_context: n_seq_max             = 1
+0.23.225.710 I llama_context: n_ctx                 = 512
+0.23.225.710 I llama_context: n_ctx_seq             = 512
+0.23.225.710 I llama_context: n_batch               = 512
+0.23.225.710 I llama_context: n_ubatch              = 1
+0.23.225.710 I llama_context: causal_attn           = 1
+0.23.225.711 I llama_context: flash_attn            = enabled
+0.23.225.711 I llama_context: kv_unified            = false
+0.23.225.713 I llama_context: freq_base             = 8000000.0
+0.23.225.713 I llama_context: freq_scale            = 1
+0.23.225.713 I llama_context: n_rs_seq              = 0
+0.23.225.714 I llama_context: rs_replay             = false
+0.23.225.714 I llama_context: n_outputs_max         = 512
+0.23.225.714 I llama_context: n_outputs_max_per_seq = 1
+0.23.225.714 I llama_context: n_ctx_seq (512) < n_ctx_train (1048576) -- the full capacity of the model will not be utilized
+0.23.225.774 W NCCL not compiled in; falling back to internal AllReduce.  Recompile with -DGGML_CUDA_NCCL=ON for best multi-GPU performance.
+0.23.238.599 I ggml_cuda_ar_pipeline_init: initialized AllReduce pipeline: 2 GPUs, 1024 KB chunked kernel staging + 32 MB copy-engine staging per GPU
+0.23.238.659 I llama_context:  CUDA_Host  output buffer size =     0.59 MiB
+0.23.238.669 I llama_kv_cache_dsa: creating main KV cache, size = 512 cells
+0.23.239.526 I llama_kv_cache:     Meta() KV buffer size =    43.88 MiB
+0.23.239.530 I llama_kv_cache: size =   43.88 MiB (   512 cells,  78 layers,  1/1 seqs), K (f16):   43.88 MiB, V (f16):    0.00 MiB
+0.23.239.534 I llama_kv_cache: n_rot_k = 0, n_embd_head_k_all = 576
+0.23.239.534 I llama_kv_cache: n_rot_v = 0, n_embd_head_k_all = 0
+0.23.239.536 I llama_kv_cache_dsa: creating indexer KV cache, size = 512 cells
+0.23.239.682 I llama_kv_cache:     Meta() KV buffer size =     2.62 MiB
+0.23.239.684 I llama_kv_cache: size =    2.62 MiB (   512 cells,  21 layers,  1/1 seqs), K (f16):    2.62 MiB, V (f16):    0.00 MiB
+0.23.239.684 I llama_kv_cache: n_rot_k = 128, n_embd_head_k_all = 128
+0.23.239.684 I llama_kv_cache: n_rot_v = 0, n_embd_head_k_all = 0
+0.23.239.830 I init_rotation:     Meta() rotation buffer size =     1.31 MiB
+0.23.240.344 I sched_reserve: reserving ...
+0.23.243.416 I resolve_fused_ops: resolving fused DeepSeek V4 HC support:
+0.23.246.034 I resolve_fused_ops: fused DeepSeek V4 HC pre enabled
+0.23.247.306 I resolve_fused_ops: fused DeepSeek V4 HC comb enabled
+0.23.248.587 I resolve_fused_ops: fused DeepSeek V4 HC post enabled
+0.23.248.588 I resolve_fused_ops: resolving fused top-k mask support:
+0.23.249.843 I resolve_fused_ops: fused top-k mask enabled
+0.23.258.106 I sched_reserve:     Meta() compute buffer size =     0.69 MiB
+0.23.258.107 I sched_reserve:  CUDA_Host compute buffer size =     0.17 MiB
+0.23.258.109 I sched_reserve: graph: nodes = 7713, splits = 152, input objects = 5, input tensors = 10
+0.23.258.110 I sched_reserve: reserve took 17.76 ms, sched copies = 1
+0.23.258.321 I cmn          init: llama threadpool init, n_threads = 8
+0.23.258.339 I 
+0.23.258.397 I system_info: n_threads = 8 (n_threads_batch = 8) / 32 | CUDA : ARCHS = 860 | USE_GRAPHS = 1 | FA_QUANTS = q4_0-q4_0,q8_0-q8_0,f16-f16,bf16-bf16,f8_e4m3-f8_e4m3 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX_VNNI = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+0.23.279.294 I kl_divergence: computing over 2 chunks, n_ctx=512, batch_size=512, n_seq=1
+3.29.223.127 I kl_divergence: 185.94 seconds per pass - ETA 6.18 minutes
+
+chunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              Δp RMS            Same top p
+   1       5.5764 ±    0.9416       0.01069 ±    0.02198       0.05139 ±    0.00614     7.387 ±  1.260 %    90.588 ±  1.832 %
+   2       3.5230 ±    0.3533       0.01117 ±    0.01423       0.03936 ±    0.00365     6.706 ±  0.863 %    92.353 ±  1.178 %
+
+====== Perplexity statistics ======
+Mean PPL(Q)                   :   3.523013 ±   0.353320
+Mean PPL(base)                :   3.483874 ±   0.347779
+Cor(ln(PPL(Q)), ln(PPL(base))):  98.99%
+Mean ln(PPL(Q)/PPL(base))     :   0.011172 ±   0.014229
+Mean PPL(Q)/PPL(base)         :   1.011234 ±   0.014389
+Mean PPL(Q)-PPL(base)         :   0.039139 ±   0.050131
+
+====== KL divergence statistics ======
+Mean    KLD:   0.039364 ±   0.003649
+Maximum KLD:   0.880723
+99.9%   KLD:   0.834073
+99.0%   KLD:   0.404816
+95.0%   KLD:   0.140852
+90.0%   KLD:   0.102877
+Median  KLD:   0.009876
+10.0%   KLD:   0.000022
+ 5.0%   KLD:   0.000005
+ 1.0%   KLD:   0.000001
+ 0.1%   KLD:  -0.000000
+Minimum KLD:  -0.000000
+
+====== Token probability statistics ======
+Mean    Δp: -0.392 ± 0.297 %
+Maximum Δp: 62.855%
+99.9%   Δp: 46.062%
+99.0%   Δp: 19.146%
+95.0%   Δp:  7.155%
+90.0%   Δp:  3.739%
+75.0%   Δp:  0.374%
+Median  Δp: -0.003%
+25.0%   Δp: -0.861%
+10.0%   Δp: -5.296%
+ 5.0%   Δp: -8.594%
+ 1.0%   Δp: -20.285%
+ 0.1%   Δp: -51.603%
+Minimum Δp: -57.768%
+RMS Δp    :  6.706 ± 0.863 %
+Same top p: 92.353 ± 1.178 %
+
+6.41.751.127 I llama_perf_context_print:        load time =   22964.06 ms
+6.41.751.128 I llama_perf_context_print: prompt eval time =  192497.43 ms /  1024 tokens (  187.99 ms per token,     5.32 tokens per second)
+6.41.751.129 I llama_perf_context_print:        eval time =       0.00 ms /     1 runs   (    0.00 ms per token,      inf tokens per second)
+6.41.751.129 I llama_perf_context_print:       total time =  401431.16 ms /  1025 tokens
+6.41.751.130 I llama_perf_context_print:    graphs reused =       1020
+6.41.751.130 I llama_perf_context_print:   graph reallocs =          0    /     0        (same size) / (changed size)
+6.41.751.132 I print_stats: moe stream: remap calls = 76288, expert hits = 256893, misses = 353411 (17767 cold), hit rate = 42.09%
+6.41.751.133 I print_stats: moe stream: load stall = 305744.65 ms total (4.008 ms per remap call)
+6.41.751.135 I print_stats: moe stream: io per load = read 0.327 ms, upload 3.192 ms, total 3.531 ms (375229 loads, chunk 128 KiB, overlap, pinned)
+6.41.751.137 I print_stats: moe stream: stall split = 0.022 ms before the first copy, 3.946 ms with a copy in flight (34.43 GB/s to the cards then), 0.004 ms after the last (per remap call)
+6.41.751.138 I print_stats: moe stream: ram cache = 3727 slots (96.0 GiB, pinned), hits = 290819 of 375221 loads (77.51%)
+6.41.751.139 I print_stats: moe stream: read-ahead = 134329 guesses queued, 133899 read, 74249 used (55.5% of those read), 15605 joined in flight, 430 dropped
+6.41.751.139 I print_stats: moe stream: route lean = 0.500 logits towards loaded experts (not exact)
+6.41.751.139 I print_stats: moe stream: upload-ahead = 74261 loads issued ahead, 52443 asked for by their layer (70.6%)
+6.41.752.749 I common_memory_breakdown_print: | memory breakdown [MiB] | total    free     self   model   context   compute    unaccounted |
+6.41.752.751 I common_memory_breakdown_print: |   - Meta() (Meta())    | 48249 = 11974 + (10705 = 10657 +      47 +       0) +       25569 |
+6.41.752.751 I common_memory_breakdown_print: |   - Host               |                    964 =   964 +       0 +       0                |

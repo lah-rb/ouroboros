@@ -1365,6 +1365,18 @@ index 824601ed6..a4d56df4f 100644
              throw std::runtime_error("LoRA tensor '" + name + "' does not exist in base model (hint: maybe wrong base model?)");
          }
          // build_lora_mm feeds a folded weight's LoRA delta the primal input, so folded matmul weights are fine;
+diff --git a/src/llama-arch.cpp b/src/llama-arch.cpp
+index e78c3d2a8..f0782be09 100644
+--- a/src/llama-arch.cpp
++++ b/src/llama-arch.cpp
+@@ -1608,7 +1608,6 @@ bool llm_arch_supports_sm_tensor(const llm_arch & arch) {
+         case LLM_ARCH_HY_V4_FLASH:
+         case LLM_ARCH_DOTS3NOTE:
+         case LLM_ARCH_XING4_0:
+-        case LLM_ARCH_GLM_DSA:
+         case LLM_ARCH_BITNET:
+         case LLM_ARCH_T5:
+         case LLM_ARCH_NEMOTRON_H:
 diff --git a/src/llama-context.cpp b/src/llama-context.cpp
 index 88cc05630..27476b4d7 100644
 --- a/src/llama-context.cpp
@@ -1440,7 +1452,7 @@ index 88cc05630..27476b4d7 100644
  
  void llama_perf_context_reset(llama_context * ctx) {
 diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
-index 948a02ce7..cdea50698 100644
+index 948a02ce7..951933c9c 100644
 --- a/src/llama-graph.cpp
 +++ b/src/llama-graph.cpp
 @@ -3,6 +3,7 @@
@@ -1481,7 +1493,22 @@ index 948a02ce7..cdea50698 100644
  
      return res;
  }
-@@ -1350,7 +1365,8 @@ bool llm_graph_input_mem_hybrid_k::can_reuse(const llm_graph_params & params) {
+@@ -816,8 +831,12 @@ bool llm_graph_input_attn_k_dsa::can_reuse_impl(const llm_graph_params & params)
+     res &= self_k_idxs_mla->ne[0] == params.ubatch.n_tokens;
+     res &= self_k_idxs_lid->ne[0] == params.ubatch.n_tokens;
+ 
+-    res &= can_reuse_attn_mask(self_attn_mask_mla, mctx->get_mla(), params.ubatch, params.cparams);
+-    res &= can_reuse_attn_mask(self_attn_mask_lid, mctx->get_lid(), params.ubatch, params.cparams);
++    // build_attn_inp_k_dsa_impl() always builds the dense masks (no kv_rows), so check those, as
++    //   llm_graph_input_attn_k does. can_reuse_attn_mask() takes the layout from the cache, which reports rows
++    //   under a unified cache with flash attention: the two never agreed and the graph was rebuilt on every
++    //   token (GLM-5.3 under LLMVP, 2026-12-07: 0 graphs reused of 22)
++    res &= can_reuse_kq_mask(self_attn_mask_mla.raw, mctx->get_mla(), params.ubatch, params.cparams);
++    res &= can_reuse_kq_mask(self_attn_mask_lid.raw, mctx->get_lid(), params.ubatch, params.cparams);
+ 
+     return res;
+ }
+@@ -1350,7 +1369,8 @@ bool llm_graph_input_mem_hybrid_k::can_reuse(const llm_graph_params & params) {
  
      res &= inp_attn->self_k_idxs->ne[0] == params.ubatch.n_tokens;
  
@@ -1491,7 +1518,7 @@ index 948a02ce7..cdea50698 100644
  
      res &= inp_rs->s_copy->ne[0] == mctx->get_recr()->get_n_rs();
  
-@@ -1762,6 +1778,7 @@ llm_graph_context::llm_graph_context(const llm_graph_params & params) :
+@@ -1762,6 +1782,7 @@ llm_graph_context::llm_graph_context(const llm_graph_params & params) :
      h_nextn_dev      (params.h_nextn_dev),
      h_nextn_src      (params.h_nextn_src),
      w_scales         (params.w_scales),
@@ -1499,7 +1526,7 @@ index 948a02ce7..cdea50698 100644
      samplers         (params.samplers),
      cb_func          (params.cb),
      res              (params.res),
-@@ -2434,8 +2451,22 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+@@ -2434,8 +2455,22 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
      // add experts selection bias - introduced in DeepSeek V3
      // leave probs unbiased as it's later used to get expert weights
      ggml_tensor * selection_probs = probs;
@@ -1523,7 +1550,7 @@ index 948a02ce7..cdea50698 100644
          cb(selection_probs, "ffn_moe_probs_biased", il);
      }
  
-@@ -2554,6 +2585,86 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+@@ -2554,6 +2589,86 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
      const llama_moe_cache_lookup cache = moe_cache == nullptr ? llama_moe_cache_lookup{} :
          moe_cache->build_lookup(*this, { il, up_exps, gate_exps, down_exps, gate_up_exps, weight_before_ffn }, selected_experts);
  
@@ -1610,7 +1637,7 @@ index 948a02ce7..cdea50698 100644
      cur = ggml_reshape_3d(ctx0, cur, n_embd, 1, n_tokens);
  
      if (weight_before_ffn) {
-@@ -2714,12 +2825,129 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+@@ -2714,12 +2829,129 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
          return experts;
      };
  
@@ -1746,7 +1773,7 @@ index 948a02ce7..cdea50698 100644
  
      if (down_exps_b) {
          experts = ggml_add_id(ctx0, experts, down_exps_b, selected_experts);
-@@ -2774,6 +3002,36 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+@@ -2774,6 +3006,36 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
      return moe_out;
  }
  
@@ -1942,7 +1969,7 @@ index e2db7395b..3e8dbce95 100644
      llama_fver  fver;
  
 diff --git a/src/llama-model.cpp b/src/llama-model.cpp
-index 7b6e9ea11..48d0bd83a 100644
+index 7b6e9ea11..0acf1dc13 100644
 --- a/src/llama-model.cpp
 +++ b/src/llama-model.cpp
 @@ -7,6 +7,7 @@
@@ -1953,7 +1980,7 @@ index 7b6e9ea11..48d0bd83a 100644
  
  #include "llama-kv-cache.h"
  #include "llama-kv-cache-iswa.h"
-@@ -438,7 +439,16 @@ llama_model * llama_model_create(llama_model_loader & ml, const llama_model_para
+@@ -438,10 +439,20 @@ llama_model * llama_model_create(llama_model_loader & ml, const llama_model_para
  struct ggml_backend_meta_split_state llama_meta_device_get_split_state(const struct ggml_tensor * tensor, void * userdata) {
      const llama_meta_device_get_split_state_userdata * ud = (const llama_meta_device_get_split_state_userdata *) userdata;
      const llama_hparams & hparams = ud->model->hparams;
@@ -1971,7 +1998,11 @@ index 7b6e9ea11..48d0bd83a 100644
      const bool is_dsv4 = ud->model->arch == LLM_ARCH_DEEPSEEK4 || ud->model->arch == LLM_ARCH_DEEPSEEK41 ||
          (ud->model->arch == LLM_ARCH_DFLASH && hparams.dsv4_hc_mult > 0);
      const bool is_glm5_next = ud->model->arch == LLM_ARCH_GLM5_NEXT;
-@@ -555,10 +565,27 @@ struct ggml_backend_meta_split_state llama_meta_device_get_split_state(const str
++    const bool is_glm_dsa = ud->model->arch == LLM_ARCH_GLM_DSA; // absorbed MLA with glm5-next's tensor layouts
+ 
+     // a per-output-channel scale indexes the weight's ne[1], so it splits on ne[0] to match
+     if (tensor_name.size() >= 6 && tensor_name.compare(tensor_name.size() - 6, 6, ".scale") == 0) {
+@@ -555,10 +566,27 @@ struct ggml_backend_meta_split_state llama_meta_device_get_split_state(const str
              il = 0;
              rotation = hparams.n_layer() % ud->n_devices;
          }
@@ -2001,7 +2032,37 @@ index 7b6e9ea11..48d0bd83a 100644
          }
          GGML_ASSERT(tensor_axis_0 != nullptr);
          return {axis, tensor_axis_0, il, rotation};
-@@ -1476,6 +1503,9 @@ struct llama_model::impl {
+@@ -606,7 +634,19 @@ struct ggml_backend_meta_split_state llama_meta_device_get_split_state(const str
+                 return get_tensor_config_impl(GGML_BACKEND_SPLIT_AXIS_0, "attn_output.weight");
+             }
+         }
+-        if (is_dsv4 || is_glm5_next) {
++        if (is_glm_dsa) {
++            // split the MLA heads; the latent cache (one head) stays mirrored, as the indexer does below
++            if (std::regex_match(tensor_name, pattern_kv_cache)) {
++                return get_tensor_config_impl(GGML_BACKEND_SPLIT_AXIS_MIRRORED);
++            }
++            if (std::regex_match(tensor_name, pattern_attn_q_b_weight)) {
++                return get_tensor_config_impl(GGML_BACKEND_SPLIT_AXIS_1, "attn_output.weight");
++            }
++            if (std::regex_match(tensor_name, pattern_attn_kv_b_weight)) {
++                return get_tensor_config_impl(GGML_BACKEND_SPLIT_AXIS_2, "attn_output.weight");
++            }
++        }
++        if (is_dsv4 || is_glm5_next || is_glm_dsa) {
+             if (std::regex_match(tensor_name, pattern_ffn_up_shexp_weight) ||
+                     std::regex_match(tensor_name, pattern_ffn_gate_shexp_weight)) {
+                 return get_tensor_config_impl(GGML_BACKEND_SPLIT_AXIS_1, "ffn_down_shexp.weight");
+@@ -883,7 +923,7 @@ struct ggml_backend_meta_split_state llama_meta_device_get_split_state(const str
+             if (std::regex_match(tensor_name, pattern_s_cache)) {
+                 return {granularity_qkv * head_dim};
+             }
+-        } else if (is_glm5_next) {
++        } else if (is_glm5_next || is_glm_dsa) {
+             // MLA, each device holds whole heads
+             // an even number of heads per device, the HIP tile FA kernel for D=512 needs an even GQA ratio
+             const int64_t granularity_head = std::lcm(std::lcm(hparams.n_embd_head_v_mla(), blck_size) / hparams.n_embd_head_v_mla(), int64_t(2));
+@@ -1476,6 +1516,9 @@ struct llama_model::impl {
  
      bool has_tensor_overrides;
  
@@ -2011,7 +2072,7 @@ index 7b6e9ea11..48d0bd83a 100644
      std::vector<float> tensor_split_owned;
  };
  
-@@ -1832,6 +1862,79 @@ void llama_model_base::load_prec_policy(llama_model_loader & ml) {
+@@ -1832,6 +1875,79 @@ void llama_model_base::load_prec_policy(llama_model_loader & ml) {
      prec_policy.load(ml, *this);
  }
  
@@ -2091,7 +2152,7 @@ index 7b6e9ea11..48d0bd83a 100644
  bool llama_model_base::load_tensors(llama_model_loader & ml) {
      const auto & split_mode   = params.split_mode;
      const bool use_mlock      = params.load_mode == LLAMA_LOAD_MODE_MLOCK || params.load_mode == LLAMA_LOAD_MODE_MMAP_MLOCK;
-@@ -1948,6 +2051,20 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+@@ -1948,6 +2064,20 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
      // assign the output layer
      pimpl->dev_output = get_layer_buft_list(n_layer_all);
  
@@ -2112,7 +2173,7 @@ index 7b6e9ea11..48d0bd83a 100644
      const auto TENSOR_NOT_REQUIRED = llama_model_loader::TENSOR_NOT_REQUIRED;
  
      // create tensors for the weights
-@@ -1999,7 +2116,8 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+@@ -1999,7 +2129,8 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
  
      load_prec_policy(ml);
  
@@ -2122,7 +2183,7 @@ index 7b6e9ea11..48d0bd83a 100644
      pimpl->mappings.reserve(ml.mappings.size());
  
      // create the backend buffers
-@@ -2107,6 +2225,18 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+@@ -2107,6 +2238,18 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
          ctx_bufs.emplace_back(ctx, std::move(buf_ptrs));
      }
  
@@ -2141,7 +2202,7 @@ index 7b6e9ea11..48d0bd83a 100644
      if (llama_supports_gpu_offload()) {
          const int n_gpu = std::min(n_gpu_layers, n_layer_all);
  
-@@ -2510,6 +2640,39 @@ ggml_tensor * llama_model_base::create_tensor(llama_model_loader & ml, const LLM
+@@ -2510,6 +2653,39 @@ ggml_tensor * llama_model_base::create_tensor(llama_model_loader & ml, const LLM
          // blocks that are not model layers (e.g. the blocks of a head) go with the output
          buft_list_layer = (size_t) tn.bid < pimpl->dev_layer.size() ? pimpl->dev_layer.at(tn.bid).buft_list : pimpl->dev_output.buft_list;
      }
@@ -2181,7 +2242,7 @@ index 7b6e9ea11..48d0bd83a 100644
      ggml_tensor * t = ml.create_tensor(
          hparams, &pimpl->cpu_buft_list, pimpl->dev_input.buft_list, pimpl->dev_output.buft_list, buft_list_layer,
          tn, ne, flags);
-@@ -2919,6 +3082,16 @@ bool llama_model::has_tensor_overrides() const {
+@@ -2919,6 +3095,16 @@ bool llama_model::has_tensor_overrides() const {
      return pimpl->has_tensor_overrides;
  }
  
@@ -2198,7 +2259,7 @@ index 7b6e9ea11..48d0bd83a 100644
  const ggml_tensor * llama_model::get_tensor(const char * name) const {
      auto it = std::find_if(tensors_by_name.begin(), tensors_by_name.end(),
              [name](const std::pair<std::string, ggml_tensor *> & it) {
-@@ -3673,11 +3846,16 @@ llama_model_params llama_model_default_params() {
+@@ -3673,11 +3859,16 @@ llama_model_params llama_model_default_params() {
          /*.progress_callback           =*/ nullptr,
          /*.progress_callback_user_data =*/ nullptr,
          /*.kv_overrides                =*/ nullptr,
@@ -2215,7 +2276,7 @@ index 7b6e9ea11..48d0bd83a 100644
          /*.load_mtp                    =*/ false,
      };
  
-@@ -4176,7 +4354,8 @@ llama_model_base::llama_model_base(const struct llama_model_params & params) : l
+@@ -4176,7 +4367,8 @@ llama_model_base::llama_model_base(const struct llama_model_params & params) : l
      TENSOR_SKIP_IF_VIRTUAL(llama_model_loader::TENSOR_SKIP_IF_VIRTUAL),
      TENSOR_ALLOW_RESHAPE  (llama_model_loader::TENSOR_ALLOW_RESHAPE),
      TENSOR_READ_LAZY      (llama_model_loader::TENSOR_READ_LAZY),
@@ -5303,6 +5364,35 @@ index dccb067cb..2a5bd1516 100644
          // the reference normalizes only when it routes to more than one expert
          ggml_tensor * moe_out = build_moe_ffn(cur,
                  layer.ffn_gate_inp,
+diff --git a/src/models/glm-dsa.cpp b/src/models/glm-dsa.cpp
+index 5881933b2..dbf2b4319 100644
+--- a/src/models/glm-dsa.cpp
++++ b/src/models/glm-dsa.cpp
+@@ -325,6 +325,12 @@ llama_model_glm_dsa::graph::graph(const llm_graph_params & params) :
+             ggml_tensor * q = build_lora_mm(model.layers[il].wq_b, qr);
+             cb(q, "q", il);
+ 
++            // -sm tensor: q is split by heads. Give the heads their own axis in a tensor of its own before taking the
++            //   nope / rope views: ggml-backend-meta keeps a view offset as it is only when it lies inside one unit of
++            //   the SOURCE's split axis, and scales any other by the device's share. On the flat q the rope view's
++            //   offset (qk_nope, inside every head) was scaled, and the rope part read the wrong columns.
++            q = ggml_cont(ctx0, ggml_reshape_3d(ctx0, q, n_embd_head_k, n_head, n_tokens));
++
+             // split into {n_embd_head_qk_nope, n_head, n_tokens}
+             ggml_tensor * q_nope =
+                 ggml_view_3d(ctx0, q, n_embd_head_qk_nope, n_head, n_tokens, ggml_row_size(q->type, n_embd_head_k),
+@@ -419,6 +425,11 @@ llama_model_glm_dsa::graph::graph(const llm_graph_params & params) :
+             cb(cur, "ffn_out", il);
+         } else {
+             // MoE branch
++            // MoE expert streaming: the routing lean's input (LLAMA_MOE_STREAM_ROUTE_LEAN) and the read-ahead's guess of
++            //   the next layer's experts (LLAMA_MOE_STREAM_PREFETCH). Plain pre-norm residual blocks, as mimo2: the
++            //   next router reads its own norm of a residual this layer's ffn_inp approximates.
++            build_moe_stream_hint(ffn_inp, il + 1 < n_layer ? model.layers[il + 1].ffn_norm : nullptr,
++                    il + 1 < n_layer ? model.layers[il + 1].ffn_gate_inp : nullptr, il);
+             ggml_tensor * moe_out = build_moe_ffn(cur,
+                 model.layers[il].ffn_gate_inp,
+                 model.layers[il].ffn_up_exps,
 diff --git a/src/models/glm5-next.cpp b/src/models/glm5-next.cpp
 index 1d8c8d705..dd45e52af 100644
 --- a/src/models/glm5-next.cpp

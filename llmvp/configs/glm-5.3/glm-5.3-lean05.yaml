@@ -1,0 +1,19 @@
+# GLM-5.3 with the ROUTING LEAN at 0.5: the overnight arm's config (operator 2026-12-07: "I would like to see what
+# it can do with Ouroboros overnight with a top_phase of structural."). NOT exact: the router leans toward experts
+# already in the cards' slots.
+#
+# Why 0.5 and not the lean 1 MiMo and Flash ran. With 8 slots for 8 routed experts the lean has little to lean
+# toward, and it costs more here (dev/moe_stream/glm53_full_port/README.md; 8 slots, 2 x 512 tokens a text):
+#   lean 0.5   perplexity +1.1 +/- 1.4 % on code, +2.8 +/- 2.2 % on prose    1.51 tok/s (exact: 1.12)
+#   lean 1     perplexity +5.4 +/- 2.2 % on code, +3.7 +/- 2.6 % on prose    2.14 tok/s
+# (layer split, tree's tool, 192 tokens.) Lean 1's cost is where Flash's rejected lean 2 was (+5.5 %).
+# Everything else as glm-5.3. No ouro_env here: `extends` replaces nested maps.
+extends: glm-5.3
+model:
+  name: "glm-5.3-lean05"
+  moe_stream_lean: 0.5  # the routing's lean, in logits
+
+# config_league reads THIS file (it does not follow extends), so the stub is repeated here.
+tier:
+  league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
+  status: not_yet_run

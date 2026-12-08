@@ -1,0 +1,139 @@
+# GLM-5.3 (Z.ai; the full model, NOT Flash; arch glm-dsa: 78 layers + one unused NextN block, the first 3 dense;
+# 754B parameters) STREAMED from NVMe on the box's two 3090s. Onboarded 2026-12-07 with
+# reference.yaml's streamed-model procedure (operator: "Go ahead with on boarding.", then "We have come this far,
+# let onboard and test the model. It probably won't get passed used much passed the first run, however I would
+# like to see what it can do with Ouroboros overnight with a top_phase of structural."). The record, step by
+# step, is dev/moe_stream/glm53_full_port/README.md.
+#
+# Architecture: 75 trunk MoE layers (the tool counts 76 with the NextN block) x 256 experts (8 used) + 1 shared, expert width 2048, hidden 6144; MLA attention
+# (latent rank 512) with a DSA indexer (top-k 2,048; full on layers 0-2 and every 4th after, shared between).
+#
+# Weights: unsloth UD-Q4_K_XL (sha256-verified; 467.3 GB in 11 parts), on the stripe. The ~4-bit rule (operator,
+# 2026-12-06). All standard tensor types: experts gate / up Q4_K and down Q5_K (415.6 GiB, 21.87 MiB a slot),
+# dense Q8_0 (19.6 GiB, resident on the cards). The experts stream straight from the GGUF: no pack.
+#
+# Tree: ~/build/moe_stream_ds41/llama.cpp at 5616842ae (bundle moe-stream-ds41). Upstream refuses tensor split
+# for glm-dsa; the tree enables it and it gates clean against layer split (glm53_full_port/gate_split.sh).
+#
+# THIS CONFIG IS LAYER SPLIT, and that is the context's doing. The MLA latent cache has one head, so under
+# tensor split it is MIRRORED on both cards and a 1k of context costs ~92 MiB a card, against ~51 under layer
+# split (tree's tool). With 8 slots, the minimum (8 experts are used per token):
+#   layer split    114,688 context    1.12 tok/s exact, 1.51 at lean 0.5, 2.14 at lean 1
+#   tensor split   ~55k context       2.07 tok/s exact, 2.88 at lean 0.5, 3.91 at lean 1   (10 slots, ~38k: 2.18 / 4.87)
+# (192 tokens after a short prompt, tree's tool.) The uploads to the cards are the wall: ~70 % of a token's 600
+# expert slots are loaded fresh, since 8 slots leave no spare cache.
+#
+# Card (https://huggingface.co/zai-org/GLM-5.3, unsloth/GLM-5.3-GGUF): the same profiles as Flash.
+#   default                       temperature 1.0, top_p 0.95   (also the GGUF's general.sampling keys)
+#   Terminal-Bench 2.1, NL2Repo   temperature 1.0, top_p 1.0    <- CHOSEN: the agentic shape Ouroboros runs
+#   DeepSWE                       temperature 0.95, top_p 1.0
+# Thinking: Low / High / Max, Max when unset, and no off form. The template differs from Flash's only where a
+# message carries media, so the family is glm5 (dev/glm_dsa_chat_template.jinja, golden-tested beside Flash's).
+
+app:
+  host: "0.0.0.0"
+  port: 8008
+  log_level: "info"
+  cors_origins: ["*"]
+  backend_timeout: 1800
+
+graphql:
+  max_query_depth: 10
+  max_tokens: 114688
+  max_aliases: 50
+  introspection_enabled: true
+
+# The FULL batched profile (resident sessions on a unified cache), not Flash's restricted one: this model has no
+# recurrent state and no sliding window, and the loader refuses the restricted profile for it ("neither
+# hybrid/recurrent nor a sliding-window model ... the full profile serves it"). So sessions keep their cache
+# between turns. reasoning_head_swap is NOT set, so no other head is pinned and every turn runs at default_effort,
+# as on Flash (the scenario check: 26 / 26 / 30 reasoning tokens at efforts 0 / 50 / 100).
+cache_strategy: batched
+model:
+  name: "glm-5.3"
+  family: "glm5"
+  path: /mnt/stream/glm-5.3/GLM-5.3-UD-Q4_K_XL-00001-of-00011.gguf
+  n_ctx: 114688
+  model_max_context: 1048576
+  n_gpu_layers: -1
+  split_mode: layer  # see the header: tensor split works and is ~1.8x faster, but halves the context that fits
+  tensor_split: [1.0, 1.0]
+  seed: -1
+  verbose: false
+  flash_attn_type: "on"
+  n_batch: 512
+  n_ubatch: 512
+  # The full batched profile requires swa_full stated true ("decode_mode 'batched' requires model.swa_full"). On
+  # this model it costs nothing: MLA with a sparse indexer, no sliding-window layers, so there is no window to keep
+  # whole. (S3's warning is for SWA models, whose full-size caches do not fit beside the slots.)
+  swa_full: true
+  llama_backend: ouro
+  ouro_bundle: moe-stream-ds41
+  moe_stream: true
+  # 8 = the experts a token uses: the minimum. ~807 MiB a card a slot (tree's tool).
+  moe_stream_slots: 8
+  moe_stream_io_threads: 8
+  moe_stream_direct: true
+  ouro_env:
+    # step 13: the loader
+    LLAMA_MOE_STREAM_READ_CHUNK_KB: "128"
+    LLAMA_MOE_STREAM_READ_THREADS: "32"
+    LLAMA_MOE_STREAM_OVERLAP: "1"
+    LLAMA_MOE_STREAM_PINNED: "1"
+    LLAMA_MOE_STREAM_DIRECT_CHUNKED: "1"
+    GGML_META_PARALLEL_SET: "1"
+    LLAMA_MOE_STREAM_RAM_CACHE_GB: "96"
+    # step 36: upload-ahead. No pack (K-quant experts). The read-ahead (PREFETCH / HINT_*) is OFF on purpose:
+    # the graph has the hook and its guesses are decent (57 % of what it read was used), but with 8 slots there
+    # is nowhere on the cards to put a guess, and the upload is the wall: exact 2.07 -> 2.08 tok/s, lean 1
+    # 3.91 -> 3.47 (tensor split, 2026-12-07).
+    LLAMA_MOE_STREAM_UPLOAD_AHEAD: "1"
+    GGML_META_GRAPH_CACHE: "1"
+    # steps 39-43: prompts read in waves (skip, chunked, ahead, uncached, summed, deferred)
+    LLAMA_MOE_STREAM_SKIP_WAVES: "1"
+    LLAMA_MOE_STREAM_WAVE_CHUNK_KB: "1024"
+    LLAMA_MOE_STREAM_WAVE_AHEAD: "4"
+    LLAMA_MOE_STREAM_WAVE_NOCACHE: "1"
+    LLAMA_MOE_STREAM_WAVE_SUMK: "1"
+    LLAMA_MOE_STREAM_WAVE_DEFER: "1"
+  ctx_checkpoints: 0
+  flow_kv_cache: false
+  thinking_available: true
+  # 75 = High, as Flash (operator, 2026-12-06): the resting head, and with no head swap the depth of EVERY turn.
+  default_effort: 75
+  thinking: "per_request"
+
+prompt:
+  persona_file: "./knowledge/SOUL.md"
+
+generation:
+  # n_ctx, graphql.max_tokens and this move together (reference.yaml S5).
+  max_tokens_default: 114688
+  # the card's agentic profile (header)
+  temperature_default: 1.0
+  top_p: 1.0
+  top_k: 0
+  min_p: 0.0
+  repeat_penalty: 1.0
+  # The onboarding floor (reference.yaml step 2): Ouroboros scales temperature DOWN per step against a 0.7 base.
+  temperature_floor: 0.7
+  streaming_default: true
+
+knowledge:
+  # its own head cache: the cache is judged stale by file times only (ops note, 2026-12-07)
+  tokens_bin: "./data/glm-5.3.tokens.bin"
+  token_limit: 16384
+
+resources:
+  cpu_threads: 16
+  max_concurrent_requests: 1
+
+tools: {}
+
+logging:
+  enabled: true
+  directory: "./logs"
+
+tier:
+  league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
+  status: not_yet_run

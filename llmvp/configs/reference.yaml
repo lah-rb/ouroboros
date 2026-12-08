@@ -367,6 +367,26 @@
 #   profiles require. GLM-5.3-Flash reused 0 of 199 (an upstream reuse check
 #   that never matches the K-only attention input's mask; fixed in the tree),
 #   which cost ~30 ms a token.
+# What GLM-5.3 (the full model, arch glm-dsa) added (2026-12-07, dev/moe_stream/glm53_full_port/):
+# • A sibling release can be ANOTHER ARCHITECTURE. Read general.architecture from part 1 before the pull
+#   (Flash is glm5-next, the full model glm-dsa), and check three things in the tree for it: a model file, a
+#   build_moe_stream_hint call in its graph, and whether tensor split accepts it.
+# • Upstream REFUSES tensor split for some architectures ("LLAMA_SPLIT_MODE_TENSOR not implemented for
+#   architecture"). Layer split still streams. Enabling tensor split is three things: the allow-list, split rules
+#   for the attention tensors (llama-model.cpp), and a graph whose views survive the split. A strided view with
+#   an offset INSIDE the split unit is scaled by the device's share unless its source carries the split on that
+#   axis: the model runs and writes garbage. llama-eval-callback's per-node sums, in both modes, find the node.
+#   Gate the result against layer split with the floor beside it (glm53_full_port/gate_split.sh).
+# • Memory against context DEPENDS ON THE SPLIT. A one-head latent cache (MLA) is mirrored on both cards under
+#   tensor split: GLM-5.3 costs 51 MiB a card per 1k under layer split and 92 under tensor split. Calibrate both
+#   before choosing; the faster split can be the one that does not hold the context.
+# • slots == experts used leaves no cache: ~70 % of a token's experts are uploaded fresh, the uploads are the
+#   wall, and a read-ahead that guesses well buys nothing (nowhere on the cards to put a guess). Read the
+#   loader's own statistics (LLAMA_MOE_STREAM_STATS_AT_EXIT=1, the tool at -v) before crediting or blaming it.
+# • A model with no recurrent state and no sliding window is REFUSED the restricted profile: it takes
+#   cache_strategy: batched, which wants swa_full stated true (free without sliding-window layers).
+# • The graph-reuse check is per attention INPUT CLASS. The fix made for Flash's K-only input did not cover the
+#   DSA input; run reuse_probe.py (PROBE_CONFIG=<config>) on every new architecture.
 #
 # ── S2. WEIGHTS ON THE STRIPE, EXPERTS PACKED ────────────────────────
 # GGUF parts go on /mnt/stream (three-member RAID0, 17.9 GB/s with

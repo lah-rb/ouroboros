@@ -1728,14 +1728,22 @@ def test_deepseek41_is_registered_in_the_fsm_labeller():
 # opens <think>, the think pair before every past answer, and no turn closer.
 
 
-def _glm5_template():
+# TWO templates share the family. GLM-5.3 (the full model, arch glm-dsa; intake
+# 2026-12-07, banked at dev/glm_dsa_chat_template.jinja) differs from Flash's
+# only where a message carries media: it has no image / video / audio markers
+# and writes a <reminder> instead. Text renders byte for byte the same, and
+# these tests hold both to that.
+_GLM5_TEMPLATES = ("glm5_chat_template.jinja", "glm_dsa_chat_template.jinja")
+
+
+def _glm5_template(name="glm5_chat_template.jinja"):
     from pathlib import Path
 
     import pytest
 
-    tpl_path = Path(__file__).parent.parent.parent / "dev" / "glm5_chat_template.jinja"
+    tpl_path = Path(__file__).parent.parent.parent / "dev" / name
     if not tpl_path.exists():
-        pytest.skip("glm5 template not banked")
+        pytest.skip(f"{name} not banked")
     jinja2 = pytest.importorskip("jinja2")
     # the template uses {% break %}
     env = jinja2.Environment(
@@ -1777,8 +1785,9 @@ _GLM5_EFFORTS = (
 )
 
 
-def test_glm5_rendering_matches_official_template(monkeypatch):
-    t = _glm5_template()
+@pytest.mark.parametrize("template_name", _GLM5_TEMPLATES)
+def test_glm5_rendering_matches_official_template(monkeypatch, template_name):
+    t = _glm5_template(template_name)
     r = _glm5_renderer(monkeypatch)
     for effort, kw in _GLM5_EFFORTS:
         for persona in ("SYS", ""):
@@ -1790,8 +1799,11 @@ def test_glm5_rendering_matches_official_template(monkeypatch):
             assert ours == official, f"{effort}/{persona!r}: {ours!r} != {official!r}"
 
 
-def test_glm5_history_keeps_the_think_pair_and_has_no_closer(monkeypatch):
-    t = _glm5_template()
+@pytest.mark.parametrize("template_name", _GLM5_TEMPLATES)
+def test_glm5_history_keeps_the_think_pair_and_has_no_closer(
+    monkeypatch, template_name
+):
+    t = _glm5_template(template_name)
     r = _glm5_renderer(monkeypatch)
     for thinking in ("R1", None):
         ours = r.render_system(persona="SYS", effort=100) + r.render_user("Q?")

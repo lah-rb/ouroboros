@@ -1,3 +1,8 @@
+# WEIGHTS DELETED 2026-12-07 (operator: "This is better than deep seek but not at Mimo's level. Lets delete the
+# weights and download GLM 5.3 (not flash)."). Four tier arms, two head-to-heads lost to MiMo-V2.6-Pro lean 1 (0-3
+# each), no tier placed (llmvp/configs/archive/TIER_JUDGEMENTS.md, 2026-12-06 and 2026-12-07). model.path no longer
+# exists; this config and its lean variants stay as the record of the onboarding (dev/moe_stream/glm53_port/).
+#
 # GLM-5.3-Flash (Z.ai; arch glm5-next: 45 layers, the first 3 dense, 42 MoE layers × 288 experts, 8 used;
 # hybrid linear (KDA) + sparse MLA attention with a k-pool indexer, hyper-connections, 320B / 18B active)
 # STREAMED from NVMe on the box's two 3090s. Onboarding STARTED 2026-12-06 with reference.yaml's

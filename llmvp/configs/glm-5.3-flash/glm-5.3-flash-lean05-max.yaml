@@ -22,4 +22,4 @@ knowledge:
 # config_league reads THIS file (it does not follow extends), so the stub is repeated here.
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
-  status: not_yet_run  # diagnostic only: no arm of its own
+  status: not_yet_run  # diagnostic only: no arm of its own. Weights deleted 2026-12-07

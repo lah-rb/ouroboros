@@ -5572,3 +5572,95 @@ the first GLM arm in which a diagnosis can be expected to dispatch its fix.
   plays at the end, ~75 %; entry-point dead at the end, ~15 %.
 - Winnable in the smoke by the intended route, ~45 %.
 - Against the GUARDIAN afterwards, if flown: a win, ~55 %.
+
+## 2026-12-07 — INTAKE: GLM-5.3-Flash lean 1, PLACEMENT RERUN under the described routing → every diagnosis dispatched its fix, and the arm never left the structural phase; STOPPED at 90 min on the operator's word. GLM-5.3-Flash DROPPED, weights deleted.
+
+**The arm** (`~/ouroboros-runs/tier_20261207-104917` arm 1, `glm-5.3-flash-lean1`, contemplator protocol, top_phase
+functional; agent at `cce6110d`): ended by `tier skip` at 90 min, in cycle 12 of 30. 11 files (8 .py, all compiling),
+7 of 31 goals, all structural; 23 functional goals never tested. 0 degenerations. Status `skipped`.
+- Batch: 28,419 tokens, all 8 files in one turn, 0 failed gates reported, done at about 35 min.
+- **The routing held: six diagnoses, six `file_ops`, no `retest`.** A fix was dispatched after each one.
+- **Cycles 3–12 went to one structural goal, `parser.py`'s lint gate, and none of the fixes closed it.**
+  - The defect: the batch wrote `import re` below the `Command` class (ruff E402).
+  - Cycle 3's batch triage was right in content and form (`diagnosis_kind: "module_fix"`, `module_statement:
+    "import re"`, "move it to the top"). `file_ops` declines a module fix whose line is already present
+    (`check_module_fix`: "line already present" falls through to symbol routing), found no such symbol, and went to
+    `add_symbol`, which failed. **No repair flow can move a module-level line.**
+  - Cycle 5 diagnosed something else (capture groups in the grammar); cycle 6 patched three files; lint unchanged.
+  - Cycle 7 named the import again, as `kind: "code_fix"` on `target_symbol: "<module>"`. Cycle 8's `add_symbol`
+    accepted a whole rewritten module as the "new symbol" and appended it: **`parser.py` now holds two copies of the
+    module**, four lint errors instead of one (two E402, two F811).
+  - Cycle 9 diagnosed the duplication exactly ("delete the first block, lines 1–85"); cycle 10 went to `add_symbol`
+    again, which cannot delete, and failed.
+  - Cycle 11 (ten investigate turns) found an extra `inventory` verb against the contract; cycle 12 was patching it
+    when stopped.
+- The game boots throughout: Python runs the second copy, so syntax, import and smoke pass. Only the linter objects.
+
+**Smoke (unblinded, operator's session; a copy of the staged tree), minimal:** starts ("S H A D O W   of   the
+W A R D E N", then the Entrance Hall with its exits and NPC) and `quit` exits with code 0. Not played further.
+
+**The operator's ruling (2026-12-07):** "I agree, stop the run. This is better than deep seek but not at Mimo's
+level. Lets delete the weights and download GLM 5.3 (not flash)."
+- **GLM-5.3-Flash is dropped.** It holds no tier: no GUARDIAN flight was flown. Its record is two head-to-heads lost
+  to MiMo-V2.6-Pro lean 1, 0–3 each (the second on a courtesy-fixed arm).
+- Weights deleted the same day: `/mnt/stream/glm-5.3-flash` (the served copy) and `/mnt/rockolmo2/glm-5.3-flash`
+  (the download and `mmproj-F16.gguf`). The configs stay as the record of the onboarding.
+- Next candidate: GLM-5.3 (the full model), unsloth UD-Q4_K_XL, 467.3 GB, downloading to `/mnt/rockolmo2/glm-5.3`.
+
+**What the four arms say, with the attribution kept at its source:**
+- Arm 1 (2 h window): structural ceiling in 46 min, WON in the smoke, lost to MiMo 0–3.
+- Arms 2 and 3 (lean 1 and lean 0.5): stalled on the undefined `recommended_flow` names. The wording's, since fixed.
+- Arm 4 (this one): stalled on a misplaced module-level import that the repair flows cannot express, after the
+  model's own batch produced it. The first diagnosis was correct; the model's later ones drifted
+  (`code_fix` on `<module>`, a whole module as a new symbol). Shared between the model and the flows.
+- No arm reached the end of a functional phase, so GLM-5.3-Flash's functional-phase ability was never measured.
+
+**Open in the flows (found here, not changed):** a module fix for a line that is present but misplaced has no path;
+`add_symbol` accepts a body that redefines existing top-level names.
+
+**Expectation outcome (the pending section above):**
+- Structural in one batch turn, closed within the hour (~75 %): **MISS.** One batch turn, yes; the structural phase
+  never closed.
+- A code defect routed to `retest` at most once (~75 %): **HIT**, none in six. A goal held three or more cycles by
+  that routing (~10 %): did not happen.
+- Ten or more functional goals verified (~60 %): **MISS**, none tested.
+- Ends on the cycle cap (~55 %): **not tested** (stopped).
+- "The new exposure is the fixes themselves": **HIT in kind, wrong in place.** I expected an applied patch to break
+  the entry point; what happened was that the fixes could not be applied, and one appended a second module.
+- The artifact starts at the end (~75 %): **HIT.** Winnable, GUARDIAN: not tested.
+
+## 2026-12-07 — OVERNIGHT ARM (pending): GLM-5.3 (the full model) at routing lean 0.5, top_phase STRUCTURAL, a 16 h wall (off-protocol) — pre-registered expectation
+
+The operator (2026-12-07), on seeing the model's speed: "We have come this far, let onboard and test the model. It
+probably won't get passed used much passed the first run, however I would like to see what it can do with Ouroboros
+overnight with a top_phase of structural." Config `glm-5.3-lean05` (onboarding record:
+`dev/moe_stream/glm53_full_port/README.md`), bare label, `--top-phase structural --contemplator-wall 16h`.
+
+**What this arm is, and is not.**
+- **Off-protocol, and not comparable with any other arm on time.** The protocol's 4 h wall cannot hold one build
+  turn: the model generates about 1.2–1.5 tok/s here, a third of MiMo's exact speed.
+- **Its serving shape is its own:** layer split (tensor split works and is 1.8× faster, but its mirrored latent cache
+  holds only ~50k of context at 8 slots), 8 slots (the minimum: no spare cache), the full 114,688 context, lean 0.5.
+- **The lean is 0.5, not the 1 MiMo and Flash ran.** Measured here: lean 0.5 costs +1.1 ± 1.4 % perplexity on code
+  and +2.8 ± 2.2 % on prose; lean 1 costs +5.4 ± 2.2 % and +3.7 ± 2.6 %.
+- **Every turn runs at High**, as Flash's did: head swap is not configured, so a request's effort changes nothing.
+  (This line first said the opposite; corrected before launch, when the scenario check showed 26 / 26 / 30
+  reasoning tokens at efforts 0 / 50 / 100 and the config turned out not to set `reasoning_head_swap`.)
+- Sessions keep their cache between turns here (the full cache profile); Flash's re-read every turn.
+- It runs the agent at `cce6110d` plus the working tree, with the described routing flows.
+- No flight is planned from it: a first look, one arm.
+
+**Pre-registered (written before launch, never revised):**
+- **The build turn finishes in one generation, ~70 %,** at 25–60k tokens, taking 5–12 h. If it runs past the
+  context it is cut and the sweep creates the rest file by file.
+- **The structural phase completes inside the wall, ~55 %.** Against it: the slow repair cycles if a gate fails
+  (each diagnosis and patch is 20–40 min here), and the repair flows' gaps Flash's last arm met.
+- **The arm is still running at 08:00, ~60 %.**
+- **The artifact starts and accepts a command at the end, ~65 %**; WON in the smoke by the intended route, ~35 %.
+- **Its design is at least as rich as Flash's placement arms'** (a data-driven world, distinct monster behaviours,
+  staged dialogue), ~60 %. This is the one place the bigger model should show.
+- **Risks named:**
+  - 685 MiB free on card 0 after boot, against a desktop that swings ~400 MiB: an out-of-memory abort, ~10 %.
+  - The full cache profile's session machinery, first night on this architecture (the scenario check covers it).
+  - A turn that outlives a client timeout at this speed.
+  - A reasoning loop in the build turn (none in four Flash arms).

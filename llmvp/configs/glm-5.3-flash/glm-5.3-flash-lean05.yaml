@@ -17,4 +17,4 @@ model:
 # config_league reads THIS file (it does not follow extends), so the stub is repeated here.
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
-  status: recorded  # repeat arm cut short at 192 min: the retest stall recurred 3 of 3; runnable, not flown
+  status: recorded  # DROPPED 2026-12-07, weights deleted. Repeat arm cut short at 192 min (the retest stall, since traced to the routing wording)

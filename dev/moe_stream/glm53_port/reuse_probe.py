@@ -9,6 +9,9 @@ through the config's own stack, and reads llama.cpp's n_reused after each arrang
   forked   a head on seq 1, seq 0 forked from it (the engine's pinned persona head), then single tokens on seq 0
 
     cd llmvp && LD_LIBRARY_PATH=~/cuda-libs .venv/bin/python -u ../dev/moe_stream/glm53_port/reuse_probe.py
+
+Another streamed config: PROBE_CONFIG=<name> [PROBE_SLOTS=<n>] in front (2026-12-07, GLM-5.3: PROBE_CONFIG=glm-5.3
+PROBE_SLOTS=8). The split mode is the config's.
 """
 
 from __future__ import annotations
@@ -29,7 +32,7 @@ def main() -> None:
     from core.config import _resolve_raw_config, resolve_config_path
 
     raw, *_ = _resolve_raw_config(
-        pathlib.Path(resolve_config_path("glm-5.3-flash")).resolve(),
+        pathlib.Path(resolve_config_path(os.environ.get("PROBE_CONFIG", "glm-5.3-flash"))).resolve(),
         logging.getLogger("p"),
         apply_n_ctx=True,
     )
@@ -41,9 +44,9 @@ def main() -> None:
 
     ll = OuroLlama(
         m["path"], bundle=m["ouro_bundle"], n_ctx=8192, n_seq_max=2, n_gpu_layers=-1,
-        split_mode=3, tensor_split=m.get("tensor_split", [1.0, 1.0]), n_batch=512, n_ubatch=512,
+        split_mode={"layer": 1, "tensor": 3}[str(m.get("split_mode") or "tensor")], tensor_split=m.get("tensor_split", [1.0, 1.0]), n_batch=512, n_ubatch=512,
         flash_attn_type=1, swa_full=False, kv_unified=True, seed=1, verbose=bool(os.environ.get("PROBE_VERBOSE")),
-        moe_stream=True, moe_stream_slots=24,
+        moe_stream=True, moe_stream_slots=int(os.environ.get("PROBE_SLOTS", "24")),
         moe_stream_io_threads=int(m.get("moe_stream_io_threads", 8)), moe_stream_direct=bool(m.get("moe_stream_direct")),
     )  # fmt: skip
     ctx, b = ll._ctx, ll._batch

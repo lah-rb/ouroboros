@@ -293,6 +293,9 @@ def main() -> None:
         + (["--trace"] if a.trace else [])
     )
     env = dict(os.environ, LD_LIBRARY_PATH=str(Path.home() / "cuda-libs"))
+    # A worker that dies before writing leaves the PREVIOUS run's record in place, and this would print it as
+    # the new result (2026-12-07: a config validation error read as the earlier boot error, twice).
+    rec.unlink(missing_ok=True)
     with open(out / f"{tag}.log", "w") as log:
         r = subprocess.run(
             cmd, env=env, stdout=log, stderr=subprocess.STDOUT, cwd=str(LLMVP)

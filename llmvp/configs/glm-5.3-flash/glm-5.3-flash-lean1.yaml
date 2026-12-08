@@ -16,4 +16,4 @@ model:
 # pre-registered expectation and the flight are in llmvp/configs/archive/TIER_JUDGEMENTS.md (2026-12-06).
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league. First arm: the 2 h window ([g])
-  status: recorded  # two head-to-heads vs MiMo lost 0-3 (the second on a courtesy-fixed arm); GUARDIAN not flown, no tier placed
+  status: recorded  # DROPPED 2026-12-07, weights deleted. Two head-to-heads vs MiMo lost 0-3; GUARDIAN not flown, no tier placed
