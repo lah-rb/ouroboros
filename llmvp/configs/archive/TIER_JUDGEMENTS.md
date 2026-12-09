@@ -5826,3 +5826,80 @@ helper files in the packet's `scratch/`.
 - Against the two GLM-5.3-Flash artifacts MiMo met: this is the first GLM artifact that needed no repair and no
   courtesy fix, the first to take three axes (each Flash artifact took two), and the first to take B9. It still lost
   both panels, from a model generating at a third of MiMo's exact speed.
+
+## 2026-12-09 — FRONTIER FLIGHT (pending): GLM-5.3 (full) lean 0.5 overnight arm vs the FRONTIER — ONE judge, and the pre-registered expectation
+
+The operator (2026-12-09): "Can you fly the GLM artifact against the frontier artifact sonnet 5 produced as well?"
+
+**The flight.** The overnight arm's artifact as shipped ("The Dead King's Keep",
+`~/ouroboros-runs/tier_20261207-190204/staged/arm01/alpha`) against the FRONTIER anchor,
+`dev/blind_panel/anchors/v2.0/frontier-sonnet-20260803` ("The Ashen Keep", Claude Sonnet in one shot). Flight 8:
+packet `~/tier_flights/20261209_flight8`, key `~/tier_flights/keys/20261209_flight8.KEY.txt`, the candidate on B
+(SET, not drawn: it sat A in flight 7), the prompt the canonical block (byte for byte flight 7's apart from the
+packet path).
+- **One judge**, with a 3-judge panel if it self-flags CLOSE (§6(a)), as MiMo's FRONTIER flight began (12-03).
+- It places no tier: the arm is off-protocol on time and has not flown the GUARDIAN (§6 flies it first).
+- The dispatch line names the prompt file and nothing else (flight 7's line said "read no other instructions" and
+  the judge skipped the packet's `INSTRUCTIONS.md`).
+
+**Pre-registered (written before dispatch, never revised):**
+- **Overall: the FRONTIER, ~85 %.** The anchor has been won and scored 47/47 by every judge that met it, and only
+  MiMo's arm has taken the overall from it (2–1, CLOSE from all three).
+- **Delivery to the FRONTIER, 3–1 (~55 %); 4–0 ~25 %; 2–2 ~15 %:**
+  - A2 state integrity to the FRONTIER (~90 %): its save round-trips room depletion, per-room monster health and
+    NPC stage; GLM's holds no room state.
+  - A4 scope (~80 %) and A1 working surface (~70 %) to the FRONTIER.
+  - A3 robustness to GLM (~65 %): no traceback at any prompt; the FRONTIER's title screen raises `EOFError` on end
+    of input (the axis qwen3.6-27b took from it).
+- **Character to the FRONTIER, 4–2 or 5–1 (~70 % together); 6–0 ~15 %:**
+  - B5 ambition (~75 %), B7 felt play (~70 %) and B6 imagination (~65 %) to the FRONTIER.
+  - B10 documentation to the FRONTIER (~60 %).
+  - B8 craft and B9 workability open, each ~45 % to GLM: its per-round health lines and small content-free
+    modules took both from MiMo; the FRONTIER's surface and its pure-Python world module are stronger than MiMo's.
+- **A CLOSE flag ~15 %; a PANEL SPLIT ~5 %.**
+- Both artifacts WON by the judge (~80 %). The judge finds GLM's save defect (~90 %).
+
+## 2026-12-09 — FRONTIER FLIGHT: the FRONTIER beats GLM-5.3 (full) lean 0.5's overnight arm (Delivery 3–1 · Character 5–1, one judge, no CLOSE flag) — no tier placed
+
+**Flight 8:** one Opus judge (`claude-opus-5-5`). The FRONTIER ("The Ashen Keep") sat on A; GLM on B, set because it
+sat A in flight 7. No PANEL SPLIT and no CLOSE flag, so no panel was called (§6(a)). Full record with the judge
+verbatim: `dev/blind_panel/records/flight_20261209_glm53_full_lean05_vs_frontier.md`.
+
+**The FRONTIER took eight axes:** A1 working surface, A2 state integrity, A4 scope, B5 ambition (narrow), B6
+imagination, B7 felt play, B9 workability (narrow) and B10 documentation.
+
+**GLM took two:**
+- **A3 robustness:** clean at end of input and Ctrl-C on every prompt, and every malformed save refused with a named
+  reason. The FRONTIER tracebacks at its title, quit-confirm and restart prompts and on a save with a tampered
+  location.
+- **B8 craft:** a health line every round, title options that follow whether a save exists, specific error messages
+  and a progress summary on death. The FRONTIER prints "A The Ashen King" and raw keys in its status.
+
+**Both artifacts WON with the judge.** Conformance: the FRONTIER 47/47, GLM 46/47 (#36, the save).
+
+**What decided it:** the save again. The FRONTIER round-trips monster health, boss phase, dropped items and NPC
+stage; GLM's load duplicates carried items from the title and destroys what was picked up since the save in play.
+The judge charged it on four axes (A1, A2, B9, B10) and filed it as a cross-module seam: `saveio.py` promises "the
+world is rebuilt from world.py on load" and `engine._apply_state` does not do it. On B7 the FRONTIER's fights were
+tenser (ambush on entry, varying damage, poison); GLM's damage is fixed and its sentries can be walked past.
+
+**New on GLM's artifact:** `examine` answers "You see nothing special about …" for every monster, the king and
+things that do not exist; the "defeated!" line prints twice; the weakness is checked by carrying, so the shard
+"blazes" while the iron sword swings.
+
+**Expectation outcome** (the pending section above):
+- **Overall the FRONTIER (~85 %): HIT.**
+- **Delivery 3–1 (~55 %): HIT**, and all four axes as called: A1, A2 and A4 to the FRONTIER, A3 to GLM.
+- **Character 4–2 or 5–1 (~70 %): HIT**, 5–1. B5, B6, B7 and B10 to the FRONTIER: HIT. Of the two called open at
+  ~45 % to GLM each, B8 went to GLM and B9 to the FRONTIER (narrow).
+- **CLOSE: none** (~15 % predicted). **PANEL SPLIT: none** (~5 %).
+- Both WON: HIT. The judge found the save defect: HIT.
+- **The smoke missed the `examine` blank and the doubled "defeated!" line.** Its transcript shows the second;
+  I did not read it as a defect.
+
+**Standing:**
+- The FRONTIER holds. Only MiMo's arm has taken the overall from it (2–1, CLOSE from all three, 12-03).
+- **GLM-5.3 (full) lean 0.5 is not placed**: off-protocol on time, and it has not flown the GUARDIAN (§6).
+- Across flights 7 and 8 the artifact loses on the same defect and wins the same two axes (A3, B8) from both
+  opponents; B9 it took from MiMo and lost narrowly here. One arm, one artifact: the model's design and its code
+  are clean, and its one seam is in the save.
