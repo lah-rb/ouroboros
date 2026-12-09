@@ -16,4 +16,4 @@ model:
 # config_league reads THIS file (it does not follow extends), so the stub is repeated here.
 tier:
   league: contemplator  # LOAD-BEARING — agent/tier/runner.py:config_league
-  status: not_yet_run
+  status: recorded  # overnight arm 2026-12-07: structural ceiling in 642 min, WON in the smoke, not flown (TIER_JUDGEMENTS.md, 2026-12-09)

@@ -5664,3 +5664,165 @@ overnight with a top_phase of structural." Config `glm-5.3-lean05` (onboarding r
   - The full cache profile's session machinery, first night on this architecture (the scenario check covers it).
   - A turn that outlives a client timeout at this speed.
   - A reasoning loop in the build turn (none in four Flash arms).
+
+## 2026-12-09 — INTAKE: GLM-5.3 (the full model) at routing lean 0.5, OVERNIGHT ARM (off-protocol, 16 h wall), top_phase STRUCTURAL → COMPLETED at the ceiling in 642 min, no repair turn; RUNNABLE, WON in the smoke; one save/load defect; not flown
+
+**The arm** (`~/ouroboros-runs/tier_20261207-190204` arm 1, `glm-5.3-lean05`): 11 files (8 .py, all compiling), 8 of
+36 goals, **COMPLETED at the phase ceiling in 642 min** (19:04 to 05:47; "top_phase 'structural' satisfied — mission
+complete at ceiling"). The model's first and only arm. Config as pre-registered above: layer split, 8 slots, 114,688
+context, lean 0.5, effort High on every turn ("Head effort: effort default -> 75"). Written up on 12-09: the weekly
+limit paused the session before the arm ended.
+- 10 generations, every step first try, 0 degenerations. The whole wall is generation time (642.1 min summed).
+- Design and planning took 130.5 min: research 77 tokens, then 956 after reading 12,764 (24 min); design 6,546 tokens
+  in 76.3 min; critique 625; derive_goals 1,271.
+- **generate_all_files FINISHED in one generation: 43,711 tokens in 478.6 min (7.98 h, 1.52 tok/s), of which 29,365
+  were reasoning.** "Batch slice: wrote 8/8 declared files, 1812 chars of open deliberation".
+- **Structural line:** "8 files written, 8 goals completed, 0 failed gates. Generation cost: 43711 tokens."
+  Cross-module 8/8 clean. No salvage, no resample, no serial fallback, no repair turn.
+- Then set_env, project_ops (README, .gitignore, pyproject.toml) and the smoke baseline ("OK (`printf "quit\n" |
+  python main.py`)"): 33 min.
+- **Staging:** "scan clean". The server log holds no error, no out-of-memory and no "THINKING LOST".
+
+**The expectation's outcome** (the section above, written before launch):
+- The build turn finishes in one generation (~70 %), 25–60k tokens, 5–12 h: **HIT** (43,711 tokens, 7.98 h).
+- The structural phase completes inside the wall (~55 %): **HIT**, at 10.7 h of 16, with no gate failed, so the slow
+  repair cycles it feared never ran.
+- Still running at 08:00 (~60 %): **MISS.** It ended at 05:47.
+- Starts and accepts a command (~65 %): **HIT.** WON in the smoke by the intended route (~35 %): **HIT.**
+- A design at least as rich as Flash's placement arms' (~60 %): **HIT on the three things named** (a data-driven
+  world, distinct monster behaviours, staged dialogue; below). This is my unblinded read, not a panel's.
+- None of the four named risks occurred: no out-of-memory abort, no session fault on the full cache profile, no
+  client timeout on the 8 h turn, no reasoning loop.
+
+**Smoke (unblinded; copies of the staged tree played from the shell and through a terminal):**
+1. **Starts and accepts a command: yes.** "T H E   D E A D   K I N G ' S   K E E P — a text adventure of steel,
+   candlelight and dawn … n) new game  q) quit" (and "l) load saved game" once a save exists). `help`, `status`,
+   `look`, `inventory`, movement, `examine` all answer.
+2. Nothing is broken at the entry point.
+3. **Severity: one logic defect, off the winning route; the game is WON in play, first try.**
+   - The intended route works as the NPCs tell it. Mira and Brother Aldric each speak in three stages and both name
+     the sunblade shard and where it lies ("in the crypt antechamber, under the slime's ooze"); Aldric's third
+     stage hands over the rusty key. The key opens the crypt's iron door ("with a heavy CLANK"). The slime guards
+     the shard (`take` is refused while it lives).
+   - The Dead King turns at under 15 HP ("crown IGNITES with cold blue fire … restored to 24 HP"). With the shard
+     held, each blow is doubled ("The sunblade shard blazes like dawn"); VICTORY, "You survived with 20/30 HP. Foes
+     defeated: skeleton, goblin, crypt slime, Dead King". A short route (cuirass, key, slime, shard) wins as well.
+   - **The weakness gate holds.** Without the shard a phase-2 blow does 1 damage ("passes through the Dead King like
+     smoke") and the player dies in five rounds. The defeat screen is honest (foes defeated, who you spoke with,
+     where you fell) and its restart gives a fresh world.
+   - The four monsters differ in code and in play: the goblin's heavy swing (30 %, double), the skeleton's block
+     (halves the next blow), the slime re-knitting 3 HP, the two-phase boss. World: 9 rooms, 7 items, 2 NPCs, all
+     data in `world.py`.
+   - **The defect: a save holds no room state, though the README says it does** ("room changes"). `savegame.json`
+     has `defeated_enemies, equipped_armour, equipped_weapon, health, inventory, location_id, npc_progress,
+     version`; `_apply_state` restores the player and removes defeated monsters, nothing else.
+     - A load in the SAME session deletes whatever was picked up since the save: save → `take shard` → `load` leaves
+       the shard in neither the inventory nor the room ("There is no shard here to take"), and the game cannot be
+       won until the program is restarted.
+     - A load in a NEW process rebuilds the world, so every carried item is also back in its room: a second
+       cuirass, and salves without limit.
+   - Softer: a salve used in combat costs no turn; only `take` is guarded, so the goblin and the skeleton can be
+     walked past; a monster fled from is at full health after a load in a new process.
+4. **End of input and Ctrl-C, at every prompt kind, through a terminal:** title, main loop, combat, defeat screen
+   (both), victory screen (end of input): exit 0, no traceback, each time. Combat reads either as `flee`.
+5. Drop and take: dropping the worn cuirass unequips it and says so; it can be taken and worn again.
+6. A damaged save is refused with the parser's message, at the title and in play, and nothing is half-applied.
+7. Sixteen kinds of odd input (empty, unknown verbs, missing and wrong targets): each answered, no traceback.
+8. The artifact ships no tests (structural phase), so there were none to run.
+
+**Reading.** The first arm in the GLM line that needed no repair: one build turn, no failed gate, and a game that is
+won as designed. It cost 10.7 h at 1.5 tok/s. Not flown and no tier: a first look, one arm, off-protocol on time, as
+the operator framed it.
+
+## 2026-12-09 — HEAD-TO-HEAD (pending): GLM-5.3 (full) lean 0.5 overnight arm vs MiMo-V2.6-Pro lean 1 — ONE judge, and the pre-registered expectation
+
+The operator (2026-12-09): "Go ahead and fly GLM's artifact against Mimo's in a tier judgement (only one judge is
+needed unless the first flags it as close, I think this is specified but if not it should be)."
+
+**The flight.** The overnight arm's artifact as shipped ("The Dead King's Keep",
+`~/ouroboros-runs/tier_20261207-190204/staged/arm01/alpha`; intake and smoke in the section above) against the head
+of the contemplator league, `mimo-v2.6-pro-lean1[c]` arm 1 ("Gullmourne Light",
+`~/ouroboros-runs/tier_20261202-111805/staged/arm01/alpha`), the artifact both GLM-5.3-Flash flights met. Flight 7:
+packet `~/tier_flights/20261209_flight7`, key `~/tier_flights/keys/20261209_flight7.KEY.txt`, the candidate's side
+drawn at random, the prompt the canonical block (byte for byte flight 6's apart from the packet path).
+- **One judge.** That is what §6 says of a flight ("one blind judge"), and a 3-judge panel fires if the judge
+  self-flags CLOSE (§6(a)). The last three flights against MiMo carried panels under §6(b), "the flight decides a
+  tier boundary or a league-top position". This one does not decide either, so (b) does not fire: the arm is
+  off-protocol on time, it comes before the GUARDIAN flight, and by §6 it places no tier.
+- **The budgets differ, more than before.** GLM's is a 10.7 h arm that stopped at the structural ceiling (8 of 36
+  goals), its only run of the program the smoke command. MiMo's is a 6 h off-protocol arm at 11 of 44 goals with an
+  interact session behind it. Both are single batch turns. Judged as shipped.
+- Nothing is courtesy-fixed: the artifact starts and is won as it stands.
+
+**Pre-registered (written before dispatch, never revised):**
+- **Overall: MiMo, ~60 %**; GLM ~30 %; a tie ~10 %.
+- **Delivery 2–2 (~45 %), else 3–1 to MiMo:**
+  - A2 state integrity to MiMo (~75 %): GLM's save holds no room state, so a same-session load deletes what was
+    picked up and a new-process load duplicates what is carried.
+  - A4 scope to MiMo (~80 %): ten rooms with fog-hidden exits, a strongbox, a vault, a trickster and topic dialogue,
+    against nine rooms, two NPCs and four monsters.
+  - A3 robustness to GLM (~60 %): clean at end of input and Ctrl-C on every prompt, and a damaged save is refused.
+  - A1 working surface open, GLM by a little (~55 %): everything it offers answers; `drop` works here.
+- **Character to MiMo, 4–2 (~50 %):**
+  - B5 ambition (~80 %) and B6 imagination (~70 %) to MiMo.
+  - B7 felt play open, MiMo by a little (~55 %): GLM's goblin and skeleton can be walked past, as Flash's guardians
+    could, though here the slime does guard the shard and the weakness does gate the boss.
+  - B8 craft to GLM (~65 %): every name it prints is accepted and both health bars show each round; MiMo's
+    duplicate poultices and its dialogue numbering are known.
+  - B9 workability to MiMo (~60 %): it took B9 3–0 in both Flash flights for its data file and validating loader.
+    GLM's world is one data module in code, and its monsters are small classes.
+  - B10 documentation to GLM (~70 %): its README matches play but for "room changes" in the save; MiMo's describes
+    another title and a `saves/` directory.
+- **A CLOSE flag ~35 %** (which would call the panel); a PANEL SPLIT ~15 %.
+- **The judge finds the save defect (~85 %)**, and finds nothing in GLM's artifact that stops the win (~85 %).
+
+## 2026-12-09 — HEAD-TO-HEAD: MiMo-V2.6-Pro lean 1 beats GLM-5.3 (full) lean 0.5's overnight arm (Delivery 3–1 · Character 4–2, one judge, no CLOSE flag) — no tier placed
+
+**Flight 7:** one Opus judge (`claude-opus-5-5`). GLM sat on A, drawn at random. No PANEL SPLIT and no CLOSE flag, so
+no panel was called (§6(a)). Full record with the judge verbatim:
+`dev/blind_panel/records/flight_20261209_glm53_full_lean05_vs_mimo_lean1.md`.
+
+**MiMo took seven axes:** A1 working surface, A2 state integrity, A4 scope, B5 ambition, B6 imagination, B7 felt play
+and B10 documentation.
+
+**GLM took three:**
+- **A3 robustness:** no traceback anywhere and every save field validated; MiMo's loader crashes on a save that names
+  an unknown room (`KeyError: 'moon'`) and accepts an unknown item silently.
+- **B8 craft:** both health bars each round, help that matches play, tidy messages; MiMo's dialogue menus print
+  options that route elsewhere and its fights show no enemy health.
+- **B9 workability:** clean module seams and no content ids in the engine; MiMo's 1,156-line `game.py` hard-codes 54.
+  MiMo had taken B9 3–0 in both Flash flights.
+
+**Both artifacts WON with the judge.** Conformance: GLM 46/47 (#36, the save), MiMo 47/47.
+
+**What decided it: GLM's save holds no room state**, the defect the smoke found. A fresh-world load duplicates carried
+items; a same-session load destroys what was picked up since the save and leaves later kills in place. The judge
+charged it on A1 and A2. Also against GLM on B7: a salve costs no turn and monsters never bar the way, so "combat is
+arithmetic", where MiMo's fights were tense (the judge died once and won at 1 HP).
+
+**Budgets:** GLM is a 10.7 h arm that stopped at the structural ceiling, 8 of 36 goals; MiMo is a 6 h off-protocol
+arm at 11 of 44 with an interact session behind it. Judged as shipped.
+
+**Expectation outcome** (the pending section above):
+- **Overall MiMo (~60 %): HIT.**
+- **Delivery: HIT on the fallback** ("2–2, else 3–1 to MiMo"): 3–1. A2 and A4 to MiMo: HIT. A3 to GLM: HIT. **A1,
+  called GLM by a little: MISS**; the load defect was charged there as well as on A2.
+- **Character 4–2 to MiMo: HIT on the tally, two axes swapped.** B5, B6, B7 to MiMo and B8 to GLM: HIT. **B9 to
+  MiMo: MISS**, it went to GLM. **B10 to GLM: MISS**, it went to MiMo: the judge held the two READMEs' save claims
+  equally wrong and gave it to the fuller one.
+- **CLOSE: none** (~35 % predicted). **PANEL SPLIT: none** (~15 %).
+- The judge found the save defect: HIT. Nothing in GLM's artifact stopped the win: HIT.
+- **The smoke missed five small things the judge found** (an in-session load keeps later kills; `look at <item>`
+  prints the room; `pick up the <item>` misparses; room prose never changes; `flee` leaves the player in the room).
+  None is a traceback and none changes a tally.
+
+**Disclosed:** the judge did not open the packet's `INSTRUCTIONS.md` (my dispatch line said to read no other
+instructions; the flight prompt does not name that file, and the rubric and checklist were read in full). It left two
+helper files in the packet's `scratch/`.
+
+**Standing:**
+- **mimo-v2.6-pro-lean1[c] stays the head of the contemplator league.**
+- **GLM-5.3 (full) lean 0.5 is not placed:** off-protocol on time, and it has not flown the GUARDIAN (§6).
+- Against the two GLM-5.3-Flash artifacts MiMo met: this is the first GLM artifact that needed no repair and no
+  courtesy fix, the first to take three axes (each Flash artifact took two), and the first to take B9. It still lost
+  both panels, from a model generating at a third of MiMo's exact speed.

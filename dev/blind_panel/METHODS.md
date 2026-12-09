@@ -38,7 +38,7 @@ which is the direction people forget to check for.
 
 ## Protocol
 
-1. **Stage blind.** `python stage.py --judges 3 <run_a> <run_b>`
+1. **Stage blind.** `python stage.py --judges <N> <run_a> <run_b>` (N by step 3)
    - randomized label assignment; key written where judges never look
    - strips `.agent/` (goal ledger AND objective), run/create logs, traces,
      figures, venvs, caches
@@ -51,7 +51,12 @@ which is the direction people forget to check for.
    are instructed to treat every such claim as unverified until play confirms
    it.
 
-3. **Judges: 3 independent, no contact.** One judge is not enough — judge
+3. **How many judges is `TIER_RUBRIC_v2.md` §6's rule, and this file does not
+   restate it.** (Until 2026-12-09 this step read "Judges: 3 independent … One
+   judge is not enough", the pre-v2 protocol, against §6's one-judge flight
+   with a panel on its named exceptions. Two files answering one question is
+   how the wrong one gets followed.) What stays binding here is how a panel
+   sits and why it exists: its judges are independent, with no contact. Judge
    severity drifts between rounds (gemma placed 2nd in finals and a distant 3rd
    on the same artifact in the promotion round). Convergence across independent
    judges is the reliability signal; when three strangers name the same
